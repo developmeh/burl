@@ -508,6 +508,29 @@ expect 0 "...and --partial holds the zero back, being an absence" -- \
   env REGION_DRAWN_MIN_PANELS=1 \
   bash "$drawn_check" "$work/strip.cr" "$work/strip" --partial
 
+# ...and PER PANEL (the support seat, on slice 4): the zero refusal
+# counts (frame, panel) pairs, so one panel slipping out passes it. The
+# shape only this can catch is a panel whose region and ring are both
+# still drawn -- so rules 1 and 2 are satisfied -- but never in the same
+# frame, so rule 5 never checks it. Measured on a real corpus copy with
+# panel.serve's region moved off its frame: HEAD's script said ok with
+# 59 covering-panel frames; this names panel.serve.
+write_regions "$work/apart.cr" panel.alpha panel.alpha.border panel.beta panel.beta.border
+write_manifest_with_overlay "$work/apart-a" panel.alpha panel.alpha panel.alpha.border
+write_manifest_with_overlay "$work/apart-b" null panel.beta
+write_manifest_with_overlay "$work/apart-c" null panel.beta.border
+mkdir -p "$work/apart"
+cp "$work/apart-a/frame.json" "$work/apart/a.json"
+cp "$work/apart-b/frame.json" "$work/apart/b.json"
+cp "$work/apart-c/frame.json" "$work/apart/c.json"
+expect_saying 1 "panel.beta is promised with its" \
+  "a covering panel whose region and ring never share a frame is named" -- \
+  bash "$drawn_check" "$work/apart.cr" "$work/apart"
+
+# ...and --partial holds it back, being an absence.
+expect 0 "...and --partial holds the per-panel absence back" -- \
+  bash "$drawn_check" "$work/apart.cr" "$work/apart" --partial
+
 # The count on the ok line is how a green run says it looked: one
 # covering-panel frame in this corpus of one.
 expect_saying 0 "1 covering-panel frame(s) checked" \

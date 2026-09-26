@@ -489,6 +489,7 @@ done <"$table_file"
 # region and label are one object's answers.
 frame_regions="$work/frame-regions"
 panels_checked=0
+: >"$work/panels-seen"
 
 for manifest in "$manifest_dir"/*.json; do
   [ -e "$manifest" ] || continue
@@ -534,6 +535,7 @@ for manifest in "$manifest_dir"/*.json; do
     case "$panel" in panel.*.border | panel) continue ;; panel.*) ;; *) continue ;; esac
     grep -qxF -- "$panel.border" "$frame_regions" || continue
     panels_checked=$((panels_checked + 1))
+    echo "$panel" >>"$work/panels-seen"
     if [ -z "$overlay_name" ]; then
       print_rule
       echo "region-drawn-check: $(basename "$manifest" .json) draws the" \
@@ -580,6 +582,33 @@ if [ "$partial" -eq 0 ] && [ "$panels_checked" -lt "$min_panels" ]; then
     "the prefix changed shape and this rule has stopped looking, not that" \
     "every overlay is right." >&2
   rc=1
+fi
+
+# ...and PER PANEL (the support seat, on slice 4): the zero refusal above
+# counts (frame, panel) pairs, so 59 of 60 covering-panel frames going
+# missing -- every frame of one panel whose ring stopped being drawn or
+# was renamed -- still passes it. The hand list this rule used to read
+# had an absence half for exactly this, and it went with the list. It is
+# back, read from the data rule 2 already reads rather than from a list:
+# every PROMISED `panel.<name>` whose `panel.<name>.border` is promised
+# too is a covering panel, and a full corpus must show it as one --
+# region and ring in one frame -- at least once, or this names it.
+# `--partial` holds it back for rule 2's reason.
+if [ "$partial" -eq 0 ]; then
+  sort -u -o "$work/panels-seen" "$work/panels-seen"
+  while IFS= read -r promised; do
+    case "$promised" in panel.*.border | panel) continue ;; panel.*) ;; *) continue ;; esac
+    grep -qxF -- "$promised.border" "$promised_file" || continue
+    if ! grep -qxF -- "$promised" "$work/panels-seen"; then
+      print_rule
+      echo "region-drawn-check: $promised is promised with its" \
+        "$promised.border ring, so it is a covering panel, and no frame" \
+        "draws the two together. Either no scenario opens it any more, or" \
+        "its ring stopped being recorded or changed its name -- and while" \
+        "either is true, rule 5 cannot check its overlay." >&2
+      rc=1
+    fi
+  done <"$promised_file"
 fi
 
 if [ "$rc" -eq 0 ]; then

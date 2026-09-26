@@ -130,9 +130,24 @@ readonly HOME_METHOD='update_tree'
 # `case` exhaustive, and puts the drawer live under that mode -- green
 # on both guards while the constraint is broken. So `#update_tree`
 # itself is allowed exactly one caller, and it has to be the dispatch's
-# own `in Mode::Tree` arm.
+# own Tree arm.
+#
+# **Since #571 slice 5 that arm is one hop further out, and the check
+# follows it hop by hop.** The mode dispatch is `App#mode_answer`, the one
+# registry (app_kit.cr): it answers `Mode::Tree` with
+# `host_mode(HostMode::Id::Tree)`, `App#update_after_layout` calls
+# `#update_mode_answer` where the `case @mode` stood, that calls
+# `HostMode#update` for a mode that opens no panel, and that calls
+# `#host_mode_update`, whose `.tree?` arm is `#update_tree`'s one caller.
+# Measured when it moved: each hop has exactly one caller, and every
+# modal mode answers a panel, never a HostMode. The invariant #510 wants
+# -- tree_press only in Tree mode, only after the dispatch, never under a
+# modal -- holds through that chain, and each hop is asserted below, so
+# that no single edit can reroute it: a mode arm answering
+# `HostMode::Id::Tree` for a modal, a second caller of any hop, or the
+# dispatch called from anywhere but `#update_after_layout`.
 readonly HOME_CALL='update_tree'
-readonly HOME_CALLER='update_after_layout'
+readonly HOME_CALLER='host_mode_update'
 
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
@@ -279,8 +294,79 @@ else
   fi
 fi
 
+# --- the hops between the dispatch and `#update_tree` (#571 slice 5) --
+#
+# `path:line:enclosing-method` for every code line matching `pat`,
+# comment-stripped exactly as above, definition lines excluded.
+code_sites() { # pat, out
+  : >"$2"
+  while IFS= read -r -d '' file; do
+    awk -v file="$file" -v pat="$1" '
+      {
+        line = $0
+        gsub(/#\{/, "\001", line)
+        gsub(/`[^`]*`/, " ", line)
+        sub(/^[ \t]*#.*$/, "", line)
+        sub(/[ \t]#.*$/, "", line)
+        if (match(line, /^      (private |protected )?def [a-z_]/)) {
+          rest = substr(line, RSTART + RLENGTH - 1)
+          sub(/^def[ \t]+/, "", rest)
+          sub(/[^A-Za-z0-9_?!].*$/, "", rest)
+          current = rest
+        }
+        if (line ~ /^[ \t]*(private |protected )?(abstract )?def [a-z_]/) next
+        if (line ~ pat) printf "%s:%d:%s:%s\n", file, NR, (current == "" ? "(top level)" : current), line
+      }
+    ' "$file" >>"$2"
+  done <"$work/files"
+  sort -o "$2" "$2"
+}
+
+# One site, in the named method (and, if given, the named file).
+expect_one_site() { # what, sites-file, method, file-suffix-or-empty, why
+  local n method file
+  n="$(grep -c . "$2")"
+  if [ "$n" != "1" ]; then
+    print_rule
+    echo "tree-press-check: $1 has $n site(s), expected 1 in #$3." >&2
+    cut -d: -f1-3 "$2" | sed 's/^/    /' >&2
+    echo "  $5" >&2
+    rc=1
+    return
+  fi
+  method="$(cut -d: -f3 "$2")"
+  file="$(cut -d: -f1 "$2")"
+  if [ "$method" != "$3" ] || { [ -n "$4" ] && [ "${file%"$4"}" = "$file" ]; }; then
+    print_rule
+    echo "tree-press-check: $1 is at $(cut -d: -f1-2 "$2") in #$method," \
+      "expected #$3${4:+ in $4}." >&2
+    echo "  $5" >&2
+    rc=1
+  fi
+}
+
+code_sites '(^|[^A-Za-z0-9_])host_mode_update([^A-Za-z0-9_]|$)' "$work/hop-host"
+expect_one_site "a call to #host_mode_update" "$work/hop-host" "update" "host_mode.cr" \
+  "Only HostMode#update may reach it: any other caller runs #update_tree without the registry having answered Mode::Tree."
+
+code_sites '(^|[^A-Za-z0-9_.])update_mode_answer([^A-Za-z0-9_]|$)' "$work/hop-dispatch"
+expect_one_site "a call to #update_mode_answer" "$work/hop-dispatch" "update_after_layout" "" \
+  "The dispatch runs where the case @mode always did; called anywhere else it runs outside the order the offers and the link cursor depend on."
+
+code_sites 'HostMode::Id::Tree' "$work/hop-tree"
+expect_one_site "HostMode::Id::Tree" "$work/hop-tree" "mode_answer" "" \
+  "Only the registry's Mode::Tree arm may answer it; a modal mode answering it would put the drawer live under that modal."
+if [ "$(grep -c . "$work/hop-tree")" = "1" ] &&
+  ! grep -qE ':[ \t]+in Mode::Tree[ \t]+then host_mode\(HostMode::Id::Tree\)[ \t]*$' "$work/hop-tree"; then
+  print_rule
+  echo "tree-press-check: HostMode::Id::Tree is in #mode_answer but not as the" \
+    "whole of its 'in Mode::Tree' arm:" >&2
+  cut -d: -f4- "$work/hop-tree" | sed 's/^/    /' >&2
+  rc=1
+fi
+
 if [ "$rc" -eq 0 ]; then
   echo "tree-press-check: ok -- PressRoute.tree_press called once from" \
-    "#$HOME_METHOD, which has one caller (#$HOME_CALLER)"
+    "#$HOME_METHOD, which has one caller (#$HOME_CALLER), reached only from the registry's Mode::Tree arm"
 fi
 exit "$rc"

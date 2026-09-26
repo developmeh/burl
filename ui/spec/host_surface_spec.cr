@@ -15,6 +15,12 @@ private class FakeHost
   def host_surface_draw(id : Burl::UI::HostSurface::Id) : Nil
     @log << "draw #{id}"
   end
+
+  property body_region : String? = nil
+
+  def host_body_region_name : String?
+    @body_region
+  end
 end
 
 private RECT = RaylibCompose::Rect.new(0, 402, 800, 28)
@@ -39,6 +45,33 @@ describe Burl::UI::HostSurface do
     Burl::UI::HostSurface.new(FakeHost.new, Burl::UI::HostSurface::Id::LinkPicker)
       .each_region(RECT) { |n, _| none << n }
     none.should be_empty
+  end
+
+  # The three panes and the divider (#571 slice 5): each declares its
+  # whole rectangle under the name `#layout_regions` gave it, and the
+  # body pane's name is the host's state -- `body.results`, `body`, or
+  # no region at all while nothing is shown there.
+  it "declares each pane and the divider under the name it had, and the body under the host's current name" do
+    {
+      Burl::UI::HostSurface::Id::TreePane    => "tree",
+      Burl::UI::HostSurface::Id::Divider     => "divider",
+      Burl::UI::HostSurface::Id::ContextPane => "context",
+    }.each do |id, name|
+      got = [] of {String, {Int32, Int32, Int32, Int32}}
+      Burl::UI::HostSurface.new(FakeHost.new, id).each_region(RECT) { |n, r| got << {n, r.to_tuple} }
+      got.should eq [{name, RECT.to_tuple}]
+    end
+    host = FakeHost.new
+    body = Burl::UI::HostSurface.new(host, Burl::UI::HostSurface::Id::BodyPane)
+    [nil, "body", "body.results"].each do |state|
+      host.body_region = state
+      got = [] of String
+      body.each_region(RECT) { |n, _| got << n }
+      got.should eq(state ? [state] : [] of String)
+      # `#name` agrees with the region in every state (the support seat,
+      # on slice 5), and is the pane's own `body` when it declares none.
+      body.name.should eq(state || "body")
+    end
   end
 
   it "names the shader offer as its region was named" do

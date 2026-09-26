@@ -5065,91 +5065,13 @@ module Burl
         # occlusion -- and each returns false for a press outside
         # itself, so the chain is an ordering and not a priority.
         unless update_guidance_offer || update_shader_offer
-          case @mode
-          in Mode::Rename
-            update_rename
-          in Mode::EditBody
-            # The wikilink dropdown (ticket #41) is a *sub-state* of this
-            # mode rather than a mode of its own, and this is the one place
-            # that decides which of the two owns a frame's input.
-            # `#update_link_picker` handles the four keys the list owns and
-            # then calls `#update_edit_body` itself, so typing never stops
-            # reaching the buffer -- the caret has not gone anywhere, which
-            # is exactly why the picker is not a mode. See
-            # `app_link_picker.cr`.
-            link_picker_open? ? update_link_picker : update_edit_body
-          in Mode::Settings
-            update_open_kit_panel
-          in Mode::ThemeEditor
-            update_open_kit_panel
-          in Mode::ContextMenu
-            update_open_kit_panel
-          in Mode::ViewMenu
-            update_open_kit_panel
-          in Mode::SectionMenu
-            update_open_kit_panel
-          in Mode::IconPicker
-            update_open_kit_panel
-          in Mode::SpellMenu
-            update_open_kit_panel
-          in Mode::FileMenu
-            update_open_kit_panel
-          in Mode::FileBrowser
-            update_open_kit_panel
-          in Mode::Find
-            update_find
-          in Mode::Conflicts
-            update_open_kit_panel
-          in Mode::MergeEditor
-            update_open_kit_panel
-          in Mode::Tasks
-            update_tasks
-          in Mode::Search
-            update_search
-          in Mode::Dictionary
-            update_dictionary
-          in Mode::LineConflict
-            update_open_kit_panel
-          in Mode::EditGuidance
-            update_edit_guidance
-          in Mode::Help
-            update_open_kit_panel
-          in Mode::Serve
-            update_open_kit_panel
-          in Mode::MergePreview
-            update_open_kit_panel
-          in Mode::ImportPick
-            update_open_kit_panel
-          in Mode::Tracing
-            update_open_kit_panel
-            # **`in Mode::Tree` with no `else`, and that is a guard
-            # rather than a tidy-up (#510).**
-            #
-            # This was `else update_tree`, and an `else` silently adopts
-            # every mode nobody wrote an arm for. Measured when it was
-            # changed: `Mode` has 22 members and this dispatch named 21,
-            # so exactly one mode reached the `else` -- and nothing
-            # anywhere said so. Add a mode tomorrow and forget its arm
-            # and it lands in `#update_tree`, which is the one update
-            # method that offers a press to the search drawer
-            # (`PressRoute.tree_press`). A modal overlay mode would then
-            # take drawer clicks through the panel drawn over the top of
-            # it, and nothing in this tree could see it: a scripted
-            # `click:x:y` already reaches the drawer in every mode, and
-            # `app_*.cr` is in no spec's require graph.
-            #
-            # Exhausting the `case` makes that a **compile error in the
-            # `burl-ui` build**. That the file is unreachable from any
-            # spec is exactly what makes the compiler the only instrument
-            # that can reach it, and it fails safe: the arm cannot be
-            # forgotten rather than being reported after it shipped.
-            #
-            # A future mode that genuinely wants the tree's frame is
-            # `in Mode::Tree, Mode::Whatever` -- one token, and a
-            # decision somebody made on purpose.
-          in Mode::Tree
-            update_tree
-          end
+          # Every mode's update, from the one registry (#571 slice 5,
+          # `App#mode_answer` in `app_kit.cr`): a panel through its kit
+          # declaration, a mode that opens nothing through its own update.
+          # The exhaustive `case @mode` that stood here moved into that
+          # registry whole, with its #510 argument for `in` with no `else`
+          # and #41's for the link picker being a sub-state of EditBody.
+          update_mode_answer
         end
 
         # After the mode dispatch, because it describes what a click

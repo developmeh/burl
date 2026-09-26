@@ -126,7 +126,7 @@ module Burl
         # them would let a pane draw over the footer with the "no ink
         # outside" rule none the wiser -- which is the one rule that would
         # otherwise have caught it.
-        emit.call("tree", 0, 0, @tree_pane_width, content_h)
+        each_host_surface_region(HostSurface::Id::TreePane) { |name, x, y, w, h| emit.call(name, x, y, w, h) }
         # Two pixels wide for a one-pixel line: `draw_line(380, ...)`
         # actually rasterises at x=379 here, and which side of the
         # coordinate a thin line lands on is a GL/driver detail rather
@@ -142,7 +142,7 @@ module Burl
         # offset *from*, so narrowing this to match it would turn the
         # one independent record of where the line actually lands into a
         # restatement of the code it is meant to check.
-        emit.call("divider", @tree_pane_width - 1, 0, 2, content_h)
+        each_host_surface_region(HostSurface::Id::Divider) { |name, x, y, w, h| emit.call(name, x, y, w, h) }
         # The footer bar, declared unconditionally -- it is drawn on every
         # frame in every mode, which is exactly what makes it assertable
         # (see the ink rule in rules.cr).
@@ -163,11 +163,7 @@ module Burl
         # declares one) and there is none on these frames; the tree
         # still holds a selection underneath, and its buffer is loaded,
         # but nothing draws it while the reference is shown.
-        if virtual_note_shown?
-          emit.call("body.results", @body_pane_x, 0, @body_pane_width, content_h)
-        elsif @body_note_id
-          emit.call("body", @body_pane_x, 0, @body_pane_width, content_h)
-        end
+        each_host_surface_region(HostSurface::Id::BodyPane) { |name, x, y, w, h| emit.call(name, x, y, w, h) }
         # The CONTEXT column, declared unconditionally for the same reason
         # the footer above is: it is chrome, drawn in every mode and with
         # or without a selected note (`App#draw_context_pane` degrades to
@@ -177,8 +173,7 @@ module Burl
         # divider's own region allows for it: which side of the coordinate
         # a thin line rasterises on is a GL/driver detail, not something
         # raylib pins down.
-        emit.call("context", @context_pane_x - 1, 0,
-          @context_pane_width + 1, content_h)
+        each_host_surface_region(HostSurface::Id::ContextPane) { |name, x, y, w, h| emit.call(name, x, y, w, h) }
         # The empty state's right-hand placeholder
         # (`app_empty_state.cr`), which occupies the rectangle the body
         # pane would have if there were a note to select.
@@ -265,8 +260,7 @@ module Burl
         # own two regions (`HostSurface#each_region`) over the rectangle its
         # draw is handed; the condition is unchanged.
         if shader_offer_visible?
-          id = HostSurface::Id::ShaderOffer
-          each_kit_surface_region(kit_surface(id), kit_surface_rect(id)) { |name, x, y, w, h| emit.call(name, x, y, w, h) }
+          each_host_surface_region(HostSurface::Id::ShaderOffer) { |name, x, y, w, h| emit.call(name, x, y, w, h) }
         end
         # The search drawer (#496), declared on the predicate
         # `#draw_search_drawer` paints on and `#content_h` subtracts on.

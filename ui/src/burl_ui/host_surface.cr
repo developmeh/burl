@@ -30,10 +30,18 @@ module Burl
         GuidanceOffer
         LinkPicker
         ConflictHover
+        TreePane
+        Divider
+        BodyPane
+        ContextPane
       end
 
       module Host
         abstract def host_surface_draw(id : Id) : Nil
+        # The body pane's region name, which is state: `body.results`
+        # while a result list is shown, `body` while a note is, nothing
+        # while neither is (#571 slice 5, from `#layout_regions`).
+        abstract def host_body_region_name : String?
       end
 
       getter id : Id
@@ -41,12 +49,23 @@ module Burl
       def initialize(@host : Host, @id : Id)
       end
 
+      # The region name each surface declares. The body pane's is the host's
+      # state (`body.results` while a result list is shown, `body` while a
+      # note is), read here as well as in `#each_region` so the two cannot
+      # disagree (the support seat, on slice 5: this arm said `body` on
+      # every frame, false on the 41 `body.results` ones, and nothing read
+      # it). While the pane shows neither it declares no region, and its
+      # name is then the pane's own, `body`.
       def name : String
         case @id
         in .shader_offer?   then "panel.shader_offer"
         in .guidance_offer? then "panel.guidance_offer"
         in .link_picker?    then "link_picker"
         in .conflict_hover? then "body.conflict_hover"
+        in .tree_pane?      then "tree"
+        in .divider?        then "divider"
+        in .body_pane?      then @host.host_body_region_name || "body"
+        in .context_pane?   then "context"
         end
       end
 
@@ -81,6 +100,10 @@ module Burl
           yield name, rect
         in .link_picker?
           nil
+        in .tree_pane?, .divider?, .context_pane?
+          yield name, rect
+        in .body_pane?
+          yield name, rect if @host.host_body_region_name
         end
       end
     end

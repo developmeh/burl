@@ -4,6 +4,7 @@ require "./app"
 require "./host_panel"
 require "./host_surface"
 require "./kit_colours"
+require "./host_mode"
 
 module Burl
   module UI
@@ -156,14 +157,26 @@ module Burl
         @kit_panels[id] ||= HostPanel.new(self, id)
       end
 
-      # The panel or menu the current mode opens, or nil when it opens
-      # nothing that covers the frame. Since #571 slice 4 every mode with
-      # an overlay is here, so this is the whole of what
-      # `#modal_overlay` reports: one exhaustive map again, as that
-      # method's comment asked. `in` with no `else` (#510): a mode added
-      # to `App::Mode` fails to compile until it says here whether it
-      # opens anything.
-      private def open_kit_panel : RaylibCompose::Panel?
+      # **The one registry of modes (#571 slice 5).** For every `App::Mode`,
+      # what it opens: a kit panel (a covering panel or a popup menu,
+      # whose declaration answers its regions, its overlay label, its
+      # draw and its update), or a `HostMode` (a mode that opens nothing
+      # and only updates). `#open_kit_panel`, `#modal_overlay`,
+      # `#layout_regions`, `#draw` and `#update` all read it, so a mode is
+      # mapped to what it opens in exactly one place.
+      #
+      # `in` with no `else` (#510): a mode added to `App::Mode` fails to
+      # compile until it says here what it opens. That refusal is plan
+      # 191 slice 5's acceptance criterion, and it was shown with a
+      # deliberately missing arm before this landed (see the commit).
+      #
+      # Two exhaustive `case @mode`s used to do this between them --
+      # `App#update`'s dispatch and this method's panel map -- and a mode
+      # answered in one could be forgotten in the other. The nine other
+      # `case @mode` sites in the app (text focus, the clipboard, typing,
+      # the footer chip) answer input and chrome questions, not "what does
+      # this mode open", and are not this registry's; see the commit.
+      private def mode_answer : RaylibCompose::Panel | HostMode
         case @mode
         in Mode::FileBrowser  then kit_panel(HostPanel::Id::FileBrowser)
         in Mode::IconPicker   then kit_panel(HostPanel::Id::IconPicker)
@@ -198,17 +211,108 @@ module Burl
           # it, and `app_shader_offer.cr` accepts presses through it.
           # Every one of the five fails confident.
           #
-          # So the modes that cover nothing say so by name. These seven
-          # are whole-window modes with no panel at all.
-        in Mode::Tree, Mode::EditBody, Mode::EditGuidance, Mode::Rename, Mode::Find,
-           Mode::Tasks, Mode::Dictionary, Mode::Search
-          nil
+          # So the modes that cover nothing say so by name. These eight open
+          # no panel, and answer a `HostMode`, which only updates.
+          #
+          # **`in Mode::Tree` with no `else`, and that is a guard rather
+          # than a tidy-up (#510)**, from `App#update`'s own dispatch, which
+          # this registry absorbed:
+          #
+          # This was `else update_tree`, and an `else` silently adopts
+          # every mode nobody wrote an arm for. Measured when it was
+          # changed: `Mode` has 22 members and this dispatch named 21,
+          # so exactly one mode reached the `else` -- and nothing
+          # anywhere said so. Add a mode tomorrow and forget its arm
+          # and it lands in `#update_tree`, which is the one update
+          # method that offers a press to the search drawer
+          # (`PressRoute.tree_press`). A modal overlay mode would then
+          # take drawer clicks through the panel drawn over the top of
+          # it, and nothing in this tree could see it: a scripted
+          # `click:x:y` already reaches the drawer in every mode, and
+          # `app_*.cr` is in no spec's require graph.
+          #
+          # Exhausting the `case` makes that a **compile error in the
+          # `burl-ui` build**. That the file is unreachable from any
+          # spec is exactly what makes the compiler the only instrument
+          # that can reach it, and it fails safe: the arm cannot be
+          # forgotten rather than being reported after it shipped.
+          #
+          # A future mode that genuinely wants the tree's frame is
+          # `in Mode::Tree, Mode::Whatever` -- one token, and a
+          # decision somebody made on purpose.
+        in Mode::Tree         then host_mode(HostMode::Id::Tree)
+        in Mode::EditBody     then host_mode(HostMode::Id::EditBody)
+        in Mode::EditGuidance then host_mode(HostMode::Id::EditGuidance)
+        in Mode::Rename       then host_mode(HostMode::Id::Rename)
+        in Mode::Find         then host_mode(HostMode::Id::Find)
+        in Mode::Tasks        then host_mode(HostMode::Id::Tasks)
+        in Mode::Search       then host_mode(HostMode::Id::Search)
+        in Mode::Dictionary   then host_mode(HostMode::Id::Dictionary)
         end
       end
 
+      # The panel or menu the current mode opens, or nil when it opens
+      # nothing that covers the frame: `#mode_answer`'s panels, projected.
+      private def open_kit_panel : RaylibCompose::Panel?
+        mode_answer.as?(RaylibCompose::Panel)
+      end
+
+      include HostMode::Host
+
+      @host_modes = {} of HostMode::Id => HostMode
+
+      private def host_mode(id : HostMode::Id) : HostMode
+        @host_modes[id] ||= HostMode.new(self, id)
+      end
+
+      # The frame's mode dispatch, from the registry: a panel updates
+      # through its kit declaration, a mode that opens nothing through
+      # its own update.
+      private def update_mode_answer : Nil
+        case answer = mode_answer
+        in RaylibCompose::Panel then update_kit_panel(answer)
+        in HostMode             then answer.update
+        end
+      end
+
+      # Each mode-without-a-panel's update, the method `App#update`'s
+      # `case` called for it before the registry.
+      def host_mode_update(id : HostMode::Id) : Nil
+        case id
+        in .tree?          then update_tree
+        in .rename?        then update_rename
+        in .find?          then update_find
+        in .tasks?         then update_tasks
+        in .search?        then update_search
+        in .dictionary?    then update_dictionary
+        in .edit_guidance? then update_edit_guidance
+        in .edit_body?
+          # The wikilink dropdown (ticket #41) is a *sub-state* of this
+          # mode rather than a mode of its own, and this is the one place
+          # that decides which of the two owns a frame's input.
+          # `#update_link_picker` handles the four keys the list owns and
+          # then calls `#update_edit_body` itself, so typing never stops
+          # reaching the buffer -- the caret has not gone anywhere, which
+          # is exactly why the picker is not a mode. See
+          # `app_link_picker.cr`.
+          link_picker_open? ? update_link_picker : update_edit_body
+        end
+      end
+
+      # `in` with no `else` at both levels, on `#open_kit_panel`'s own #510
+      # argument (the support seat, on slice 4): a default layer would draw a
+      # future in-body panel outside the body scissor, silently. So a new
+      # kind of panel fails to compile until it says which layer it is in,
+      # and so does a new `HostPanel::Id`.
       private def kit_panel_layer(panel : RaylibCompose::Panel) : KitLayer
-        return KitLayer::Floating unless panel.is_a?(HostPanel)
-        case panel.id
+        case panel
+        in HelpPanel then KitLayer::Floating
+        in HostPanel then host_panel_layer(panel.id)
+        end
+      end
+
+      private def host_panel_layer(id : HostPanel::Id) : KitLayer
+        case id
         in .spell_menu?                then KitLayer::BodyMenu
         in .line_conflict?             then KitLayer::BodyPanel
         in .section_menu?, .view_menu? then KitLayer::AboveContext
@@ -225,10 +329,6 @@ module Burl
         return unless panel = open_kit_panel
         return unless kit_panel_layer(panel) == layer
         draw_kit_panel(panel)
-      end
-
-      private def update_open_kit_panel : Nil
-        open_kit_panel.try { |panel| update_kit_panel(panel) }
       end
 
       # Each panel's rectangle: the `*_bounds` method it has today, which
@@ -407,8 +507,16 @@ module Burl
             # The cards are handed the body pane they are clipped to --
             # the scissor rectangle `#draw` opens around them -- and
             # place themselves inside it, as they always have.
-          in .link_picker?, .conflict_hover?
+          in .link_picker?, .conflict_hover?, .body_pane?
             {@body_pane_x, 0, @body_pane_width, content_h}
+            # The three panes and the divider (#571 slice 5): the
+            # rectangles `#layout_regions` declared them over, unchanged.
+            # The divider is two columns, `x - 1` and `x`, because the
+            # rule it draws lands on `x - 1` (#329) and which side of a
+            # coordinate a thin line rasterises on is a driver detail.
+          in .tree_pane?    then {0, 0, @tree_pane_width, content_h}
+          in .divider?      then {@tree_pane_width - 1, 0, 2, content_h}
+          in .context_pane? then {@context_pane_x - 1, 0, @context_pane_width + 1, content_h}
           end
         RaylibCompose::Rect.new(x, y, w, h)
       end
@@ -417,12 +525,34 @@ module Burl
         draw_kit_surface(kit_surface(id), kit_surface_rect(id))
       end
 
+      # A declared surface's regions over the rectangle it is drawn in.
+      private def each_host_surface_region(id : HostSurface::Id, & : String, Int32, Int32, Int32, Int32 ->) : Nil
+        each_kit_surface_region(kit_surface(id), kit_surface_rect(id)) { |name, x, y, w, h| yield name, x, y, w, h }
+      end
+
       def host_surface_draw(id : HostSurface::Id) : Nil
         case id
         in .shader_offer?   then draw_shader_offer
         in .guidance_offer? then draw_guidance_offer
         in .link_picker?    then draw_link_picker
         in .conflict_hover? then draw_body_conflict_hover
+        in .tree_pane?      then draw_tree_pane
+        in .divider?        then draw_vrule(@tree_pane_width, 0, content_h, Chrome.rule)
+        in .body_pane?      then draw_body_surface
+        in .context_pane?   then draw_context_pane
+        end
+      end
+
+      # The body pane's region name (#571 slice 5): the condition
+      # `#layout_regions` had, moved with the declaration. `body.results`
+      # while `#draw_body_pane` shows a result list (ADR-0041), `body` while
+      # it shows a note, and no region at all otherwise, because then
+      # nothing is drawn there.
+      def host_body_region_name : String?
+        if virtual_note_shown?
+          "body.results"
+        elsif @body_note_id
+          "body"
         end
       end
     end
