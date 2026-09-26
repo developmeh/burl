@@ -439,6 +439,33 @@ module Burl
         @burl01 || @base05.toward(@base00, CHROME_DARK_MIX)
       end
 
+      # `burl02`: the chrome's error ink, a muted red (`Chrome.error`) --
+      # first for the guidance editor's "Not saved" line (note 203).
+      #
+      # Paul, 2026-09-26: "a NEW 'error' chrome role, a muted red derived
+      # per theme like the other chrome roles". **Why a slot, as for
+      # `burl01`:** base16 puts red in base08, so every base16 scheme derives
+      # it as `burl01` derives -- base08 moved 30% toward base00, the same
+      # mix. But `BURL`'s base08 is a link BLUE, so the bare rule would draw
+      # `BURL`'s error line in the colour of a link. `BURL` therefore sets
+      # `burl02` explicitly (its maroon, base09, under the same mix), and
+      # any other scheme may. The coordinator ruled the slot, 2026-09-26.
+      #
+      # Raw and nilable, and outside `#slots` like `burl01`, for the same
+      # reasons: nil means "derive", a fork keeps its parent's choice, and
+      # no swatch is added to the editor.
+      getter burl02 : RGB?
+
+      # The colour `Chrome.error` draws with: `burl02`, or base08 30% of
+      # the way toward base00.
+      def chrome_error : RGB
+        @burl02 || @base08.toward(@base00, CHROME_ERROR_MIX)
+      end
+
+      # The same 30 as `CHROME_DARK_MIX`, on purpose: one rule for how a
+      # chrome role softens its source slot.
+      CHROME_ERROR_MIX = CHROME_DARK_MIX
+
       # The 30 in the ruled formula `round(0.7*base05 + 0.3*base00)`.
       CHROME_DARK_MIX = 30
 
@@ -452,7 +479,7 @@ module Burl
                      @base04, @base05, @base06, @base07,
                      @base08, @base09, @base0A, @base0B,
                      @base0C, @base0D, @base0E, @base0F,
-                     burl00 : RGB? = nil, @burl01 : RGB? = nil)
+                     burl00 : RGB? = nil, @burl01 : RGB? = nil, @burl02 : RGB? = nil)
         @burl00 = burl00 || @base09
       end
 
@@ -645,7 +672,7 @@ module Burl
           base04: values[4], base05: values[5], base06: values[6], base07: values[7],
           base08: values[8], base09: values[9], base0A: values[10], base0B: values[11],
           base0C: values[12], base0D: values[13], base0E: values[14], base0F: values[15],
-          burl00: values[16], burl01: @burl01)
+          burl00: values[16], burl01: @burl01, burl02: @burl02)
       end
 
       # The scheme #166 edits: `parent`'s sixteen colours (or `values`,
@@ -687,7 +714,8 @@ module Burl
       # instead of being thrown away for being the wrong length. One
       # rule, stated once in the `burl00` getter, reached from both
       # sides.
-      def self.derive(parent : Theme, values : Array(RGB)? = nil, burl01 : RGB? = parent.burl01) : Theme
+      def self.derive(parent : Theme, values : Array(RGB)? = nil, burl01 : RGB? = parent.burl01,
+                      burl02 : RGB? = parent.burl02) : Theme
         v = values || parent.slots
         name = parent.id == CUSTOM_ID ? parent.name : "Custom (after #{parent.name})"
         Theme.new(
@@ -698,7 +726,7 @@ module Burl
           base04: v[4], base05: v[5], base06: v[6], base07: v[7],
           base08: v[8], base09: v[9], base0A: v[10], base0B: v[11],
           base0C: v[12], base0D: v[13], base0E: v[14], base0F: v[15],
-          burl00: v[16]?, burl01: burl01)
+          burl00: v[16]?, burl01: burl01, burl02: burl02)
       end
 
       # The custom scheme `settings.json` describes: its parent's id, its
@@ -713,14 +741,18 @@ module Burl
       # to `Theme.default` stays, since a name has to come from
       # somewhere, but it is kept apart from the ink: an unresolvable
       # parent must not turn a fork of One Light's borders into BURL's.
-      def self.restore(parent_id : String, hexes : Array(String)?, burl01_hex : String?) : Theme
+      def self.restore(parent_id : String, hexes : Array(String)?, burl01_hex : String?,
+                       burl02_hex : String? = nil) : Theme
         found = Theme.find?(parent_id)
         parent = found || Theme.default
         # No stored colours: the scheme IS its parent (or the default),
         # ink included.
         return Theme.derive(parent) unless hexes
         burl01 = burl01_hex.try { |h| RGB.hex(h) } || found.try(&.burl01)
-        Theme.derive(parent, hexes.map { |h| RGB.hex(h) }, burl01)
+        # `burl02` in the same order, for the same reason: never BURL's by
+        # fallback, so an unresolvable parent derives from its own base08.
+        burl02 = burl02_hex.try { |h| RGB.hex(h) } || found.try(&.burl02)
+        Theme.derive(parent, hexes.map { |h| RGB.hex(h) }, burl01, burl02)
       end
 
       # How legible slot `index` is against this scheme's own page, or
@@ -866,6 +898,7 @@ module Burl
         base0F: RGB.new(0, 82, 172),    # DARKBLUE   -- a list bullet; equal to base0E by coincidence
         burl00: RGB.new(0, 82, 172),    # DARKBLUE   -- a `@context`; equal to base0E/base0F by coincidence (#173)
         burl01: RGB.new(80, 80, 80),    # DARKGRAY   -- the chrome's dark ink, so BURL's borders stay put (#250)
+        burl02: RGB.new(207, 97, 112),  # MAROON (190,33,55) 30% toward base00 -- the chrome's error ink; base08 is a link blue here
       )
 
       # Solarized Light, Ethan Schoonover's, in its base16 rendition.

@@ -96,6 +96,13 @@ module Burl
       def self.ink : Raylib::Color
         color(Palette.current.base07)
       end
+
+      # A failure the person has to act on -- first the guidance editor's
+      # "Not saved" line (note 203). `Theme#chrome_error`: `burl02`, or the
+      # scheme's base08 (base16's red) softened as `#border` softens base05.
+      def self.error : Raylib::Color
+        color(Palette.current.chrome_error)
+      end
     end
   end
 end

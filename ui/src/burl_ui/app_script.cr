@@ -320,6 +320,13 @@ module Burl
       end
 
       private def run_script_step(step : String) : Nil
+        # Test hook for note 203's failure state: the next guidance write
+        # raises what a busy file raises. A step, not an action, so no
+        # person can arm it -- see `GuidanceWriteFault`.
+        if step == "guidance-write-fails"
+          arm_guidance_write_fault!
+          return
+        end
         if step.starts_with?("click:")
           x_s, y_s = step[6..].split(':')
           handle_click(x_s.to_i, y_s.to_i)

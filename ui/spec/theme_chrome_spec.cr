@@ -123,3 +123,57 @@ describe "a custom scheme's burl01 on disk" do
     settings.custom_theme_burl01_hex.should be_nil
   end
 end
+
+# `burl02`, the chrome's error ink (note 203; Paul, 2026-09-26: "a NEW
+# 'error' chrome role, a muted red derived per theme like the other chrome
+# roles"). The same shape as `burl01` above, and the expected hexes below
+# are worked by hand from `RGB#toward`'s arithmetic, not read back from it.
+describe "Theme#chrome_error" do
+  it "is BURL's burl02, its maroon softened, because BURL's base08 is a link blue" do
+    Theme::BURL.base08.should eq RGB.new(0, 121, 241)
+    Theme::BURL.burl02.should eq RGB.new(207, 97, 112)
+    Theme::BURL.chrome_error.to_hex.should eq "#cf6170"
+    Theme::BURL.base09.toward(Theme::BURL.base00, 30).should eq Theme::BURL.burl02
+  end
+
+  it "derives base08 30% toward base00 for a scheme that does not set it" do
+    Theme::SOLARIZED_LIGHT.burl02.should be_nil
+    Theme::SOLARIZED_LIGHT.chrome_error.to_hex.should eq "#e66d65"
+    Theme::ONE_LIGHT.burl02.should be_nil
+    Theme::ONE_LIGHT.chrome_error.to_hex.should eq "#d8587a"
+  end
+
+  it "survives #with_slot and passes through .derive, as burl01 does" do
+    Theme::BURL.with_slot(8, RGB.hex("#000000")).burl02.should eq RGB.new(207, 97, 112)
+    Theme.derive(Theme::BURL).burl02.should eq RGB.new(207, 97, 112)
+    Theme.derive(Theme::ONE_LIGHT).burl02.should be_nil
+  end
+end
+
+describe "a custom scheme's burl02 on disk" do
+  it "round-trips through settings.json" do
+    settings = Burl::UI::Settings.new
+    settings.set_custom_theme!(Theme::BURL.slots.map(&.to_hex), "burl", "#123456", "#abcdef")
+    back = Burl::UI::Settings.from_json(settings.to_json)
+    back.custom_theme_burl02_hex.should eq "#abcdef"
+    restored = Theme.restore(back.custom_theme_parent, back.custom_theme_hexes,
+      back.custom_theme_burl01_hex, back.custom_theme_burl02_hex)
+    restored.chrome_error.should eq RGB.hex("#abcdef")
+  end
+
+  it "keeps a resolvable BURL parent's burl02 for a file written before burl02 existed" do
+    hexes = Theme::BURL.slots.map(&.to_hex)
+    Theme.restore("burl", hexes, nil).chrome_error.to_hex.should eq "#cf6170"
+  end
+
+  it "derives from the scheme's OWN base08 when the parent id does not resolve" do
+    hexes = Theme::ONE_LIGHT.slots.map(&.to_hex)
+    Theme.restore("a-scheme-renamed-since", hexes, nil).chrome_error.to_hex.should eq "#d8587a"
+  end
+
+  it "ignores a stored burl02 that is not one #rrggbb" do
+    settings = Burl::UI::Settings.new
+    settings.custom_theme_burl02 = "red"
+    settings.custom_theme_burl02_hex.should be_nil
+  end
+end

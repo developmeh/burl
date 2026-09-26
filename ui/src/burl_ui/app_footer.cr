@@ -2,6 +2,7 @@ require "./app_kit"
 require "./app"
 require "./footer"
 require "./footer_surface"
+require "./tracing_notice"
 
 module Burl
   module UI
@@ -212,6 +213,10 @@ module Burl
         if (notice = link_notice) && @db_file_size.nil?
           return notice
         end
+        # Note 203: a guidance write that failed, until one succeeds. The
+        # state of the person's own save, so it answers here, in the slot
+        # that already says whether their work is on disk.
+        return GUIDANCE_NOT_SAVED if guidance_write_failed
         # #563: this field's whole job is to say when this file was last
         # written to, and on a read-only file the honest answer is that
         # it will not be -- `saved 14:22` on a file nothing can write to
@@ -247,7 +252,7 @@ module Burl
       # wrongly. `Footer` argues the placement at length.
       def footer_file_details : String
         drag_status_text || unreadable_text || serve_notice_text || serving_status_text || link_status_text ||
-          spans_unreadable_text || external_change_text || Footer.file_details(
+          spans_unreadable_text || tracing_notice_text || external_change_text || Footer.file_details(
           @db_file_size ? File.basename(@db.path) : nil, @db_file_size, @note_count,
           @queued_conflicts, @queued_write_conflicts)
       end
@@ -442,6 +447,19 @@ module Burl
       # Frames rather than wall-clock, so it behaves identically under
       # `BURL_UI_SCREENSHOT_FRAMES` and needs no clock override the way
       # `saved HH:MM` did.
+      # #563's one line on the first tracing failure (note 201, option A).
+      # Where it sits in this chain is where the frame drew it: below
+      # everything a hand or the file is doing now, above the notice about
+      # an external change. Paul, 2026-09-26, on collisions between notices:
+      # "lets just leave it as is if they collide and plan out a notices
+      # dialog to hold the history" -- so no collision logic here.
+      @tracing_notice = TracingNotice.new
+      @tracing_notice_line : String? = nil
+
+      private def tracing_notice_text : String?
+        @tracing_notice_line
+      end
+
       private def external_change_text : String?
         return nil if @frame - @external_change_frame >= EXTERNAL_CHANGE_FRAMES
         Footer::EXTERNAL_CHANGE

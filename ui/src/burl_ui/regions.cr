@@ -236,6 +236,7 @@ module Burl
         body.conflict_hover.border
         body.results
         body.guidance
+        body.guidance.error
         context
         context.rule
         context.header_rule

@@ -104,7 +104,15 @@ module Burl
             # typed into the box and pressed `escape` was asserting a
             # discard the person at the keyboard never gets. Found by
             # `guidance-markdown-kept` reading back the seed (ADR-0045).
-            leave_guidance_editor! if @mode == Mode::EditGuidance
+            if @mode == Mode::EditGuidance
+              leave_guidance_editor!
+              # Note 203: a write that failed does not leave, and the reset
+              # below must not leave for it either -- the real key returns
+              # here too (`#update_edit_guidance`), so the text stays in the
+              # box with the line saying why. Falling through closed the
+              # editor and discarded what was typed.
+              return if @mode == Mode::EditGuidance && guidance_write_failed
+            end
             if @mode == Mode::Settings
               @settings_menu.close
               # Leaving the panel with the dropdown still flagged open

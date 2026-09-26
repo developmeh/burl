@@ -1,4 +1,5 @@
 require "./app"
+require "./guidance_write_fault"
 
 module Burl
   module UI
@@ -55,6 +56,61 @@ module Burl
       GUIDANCE_HEADER_H = 20
       GUIDANCE_PAD      =  6
       GUIDANCE_FONT     = 13
+
+      # Note 203, option B (Paul, 2026-09-26, via the coordinator: "option B,
+      # with the wording as drawn and the editor never closing on a
+      # failure"). A write that fails keeps the editor open with the text,
+      # says so on one line under the box, and the footer's save slot says
+      # `GUIDANCE_NOT_SAVED` until a write succeeds.
+      #
+      # The drawn wording is for a busy file. A write can also fail for
+      # other reasons (a full disk), where "the file is busy" would be
+      # false, so those say the file could not be written instead -- the
+      # same sentence otherwise.
+      GUIDANCE_NOT_SAVED_BUSY  = "Not saved: the file is busy. Your text is still here - leave the editor to try again."
+      GUIDANCE_NOT_SAVED_OTHER = "Not saved: the file could not be written. Your text is still here - leave the editor to try again."
+      GUIDANCE_NOT_SAVED       = "guidance not saved"
+
+      # The inline line, while a failed write stands; nil otherwise.
+      @guidance_write_failed : String? = nil
+      # Armed by the `guidance-write-fails` script step only.
+      @guidance_write_fault_armed = false
+
+      def guidance_write_failed : String?
+        @guidance_write_failed
+      end
+
+      def arm_guidance_write_fault! : Nil
+        @guidance_write_fault_armed = true
+      end
+
+      # The error line is a row of the section, below the text, while the
+      # editor is open over a failed write.
+      private def guidance_error_shown? : Bool
+        @mode == Mode::EditGuidance && !@guidance_write_failed.nil?
+      end
+
+      # The failure line wrapped to the section's width, one row each. At
+      # 1280 wide it is the one line note 203 drew; at the harness's 800
+      # the body pane is 160 px and the sentence would otherwise run across
+      # the CONTEXT column -- and a clipped line loses "your text is still
+      # here", the half that matters. Capped at four rows, `Footer.wrap`'s
+      # own guard against a message eating what it is drawn over.
+      private def guidance_error_lines : Array(String)
+        failed = @guidance_write_failed
+        return [] of String unless failed && guidance_error_shown?
+        width = guidance_header_bounds[2] - 2 * GUIDANCE_PAD
+        Footer.wrap(failed, width, 4) { |s| measure_text(s, GUIDANCE_FONT) }
+      end
+
+      # A lock, not a broken file: SQLite's BUSY (5) or LOCKED (6), extended
+      # codes masked to their primary code, or burl's own `CheckpointBusy`.
+      private def busy?(ex : SQLite3::Exception) : Bool
+        return true if ex.is_a?(Burl::Database::CheckpointBusy)
+        code = ex.code
+        return false unless code.is_a?(Int)
+        {5, 6}.includes?(code & 0xff)
+      end
 
       # The strip at the bottom, the shader offer's numbers exactly --
       # not similar to them, the same, because "lets not be special"
@@ -210,6 +266,7 @@ module Burl
       def guidance_section_h : Int32
         return 0 unless guidance_section_shown?
         want = GUIDANCE_HEADER_H + guidance_row_count * ROW_HEIGHT + GUIDANCE_PAD
+        want += guidance_error_lines.size * ROW_HEIGHT
         {want, guidance_section_max_h}.min
       end
 
@@ -331,6 +388,22 @@ module Burl
 
       # --- drawing the section ---------------------------------------------
 
+      # Note 203's failure line, in the section's bottom rows so it holds
+      # when the section is capped. Its own method so `#draw_guidance_section`
+      # stays under arch-lib's 60-line branching-def rule.
+      private def draw_guidance_error(x : Int32, y : Int32) : Nil
+        error_lines = guidance_error_lines
+        return if error_lines.empty?
+        error_y = y + guidance_section_h - error_lines.size * ROW_HEIGHT
+        error_lines.each_with_index do |text, i|
+          draw_text(text, x + GUIDANCE_PAD, error_y + i * ROW_HEIGHT + (ROW_HEIGHT - GUIDANCE_FONT) // 2,
+            GUIDANCE_FONT, Chrome.error)
+        end
+        widest = error_lines.max_of { |t| measure_text(t, GUIDANCE_FONT) }
+        record_region("body.guidance.error", x + GUIDANCE_PAD, error_y, widest,
+          error_lines.size * ROW_HEIGHT)
+      end
+
       # Zero pixels and no region when there is nothing to say, which is
       # what keeps a guidance-free notebook's frames identical to what
       # they were before this feature.
@@ -443,6 +516,7 @@ module Burl
           end
           line_y += ROW_HEIGHT
         end
+        draw_guidance_error(x, y)
         draw_guidance_scroll_hint(x, y + h + 1, w, guidance_section_h - h - 1)
       end
 
@@ -706,6 +780,7 @@ module Burl
       # would write a copy while leaving the original still governing.
       def enter_guidance_editor! : Nil
         return unless id = @tree.selected_row.try(&.item.id)
+        @guidance_write_failed = nil
         @guidance_shown_note = id
         own = Burl::Guidance.new(@db.db).of(id).map(&.text)
         @guidance_editor = RaylibWidgets::TextEditor.new(own.join("\n"))
@@ -755,9 +830,20 @@ module Burl
         # pressing Escape without typing put the accept strip back. Found
         # when the scripted `escape` started writing (ADR-0045); the real
         # key had done it all along.
-        guidance = Burl::Guidance.new(@db.db)
+        merkle = @guidance_write_fault_armed ? GuidanceWriteFaultMerkle.new(@db.db) : nil
+        guidance = Burl::Guidance.new(@db.db, merkle: merkle)
         return true if guidance.of(id).map(&.text) == lines
-        guidance.set(id, lines)
+        begin
+          guidance.set(id, lines)
+        rescue ex : SQLite3::Exception
+          # Note 203: the editor stays open with the text (the caller sees
+          # false and does not leave), the section says why, the footer's
+          # save slot agrees. `Guidance#set` rolls the rows and the rehash
+          # back together, so nothing half-applied is left behind.
+          @guidance_write_failed = busy?(ex) ? GUIDANCE_NOT_SAVED_BUSY : GUIDANCE_NOT_SAVED_OTHER
+          return false
+        end
+        @guidance_write_failed = nil
         # Re-read rather than patch: the marks, the section and the
         # strip all derive from the database, and a view edited by hand
         # here would disagree with it until the next frame refreshed it
@@ -1006,7 +1092,9 @@ module Burl
       # height. At least one: a box showing zero rows is one whose
       # scroll cannot be understood from looking at it.
       def guidance_visible_rows : Int32
-        {(guidance_section_h - GUIDANCE_HEADER_H - GUIDANCE_PAD) // ROW_HEIGHT, 1}.max
+        rows = (guidance_section_h - GUIDANCE_HEADER_H - GUIDANCE_PAD) // ROW_HEIGHT
+        rows -= guidance_error_lines.size
+        {rows, 1}.max
       end
 
       # The rows this frame draws, and the one place the offset is
