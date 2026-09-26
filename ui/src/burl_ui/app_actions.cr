@@ -52,8 +52,8 @@ module Burl
       # Anything added to the keyboard model belongs in one of the tables
       # merged here, and a render scenario naming it belongs in
       # ui/spec/render/scenarios.tsv.
-      private def build_actions : Hash(String, Proc(Nil))
-        actions = {} of String => Proc(Nil)
+      private def build_actions : RaylibCompose::ActionTable
+        actions = RaylibCompose::ActionTable.new
         actions.merge!(editing_actions)
         actions.merge!(mode_actions)
         actions.merge!(panel_actions)

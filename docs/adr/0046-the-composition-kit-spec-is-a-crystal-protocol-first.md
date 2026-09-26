@@ -237,3 +237,27 @@ two slice-1 choices.
   footer's trigger runs a verb mid-draw, so the chips read after it see
   its effect. `FooterSurface::Host` is asked in the order the old draw
   computed each value, and a spec pins that order.
+
+## Decided in slice 6
+
+**2026-09-26, lane-571.** The action table is a kit type,
+`RaylibCompose::ActionTable`: named, zero-argument verbs (this ADR's
+rule, kept), with the consumer's call sites unchanged (`table["x"].call`,
+`table["x"]?`). The call sites stay the same shape; two things differ
+from the Hash it replaces:
+
+- **A name registered twice is refused** (`DuplicateAction`) instead of
+  the later silently replacing the earlier. burl has no duplicate today,
+  which building its `App` proves. A literal colliding with a minted
+  family (`open-recent:0`) is caught at startup, where the Hash had kept
+  whichever came second.
+- **Every dispatch passes one observer.** Each verb is wrapped once at
+  registration, so a key, a menu entry and a script that name the same
+  verb are seen to reach the same entry. burl exposes it as
+  `BURL_UI_ACTION_LOG` (one name per line, unset by default), which is
+  how the real display shows the key and the menu routes, because a
+  spec cannot press a key.
+
+Not decided here: whether the key bindings themselves become a table,
+since today each binding names its verb at the key's own poll; or
+whether a verb ever takes arguments.
