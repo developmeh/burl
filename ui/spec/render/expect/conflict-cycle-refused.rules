@@ -24,3 +24,18 @@ conflict_scalar true
 # `#message` to the CLI unchanged, so this line failing means the app
 # and `burl resolve` have started saying different things.
 conflict_refusal theirs files this note under one of its own descendants, which no tree can hold. Move that descendant out first, or resolve as mine to keep the arrangement you have.
+
+# #250 coverage: every distinct rectangle set these names take in the
+# corpus is asserted by at least one scenario, and this is the first
+# scenario (by name) to draw these. Read off master 974b399f's manifests;
+# the frame count is how many scenarios share this exact geometry.
+# context.rule: 10 frame(s)
+# Its height IS `App#content_h` (equal on all 507 of 974b399f's frames),
+# so the search drawer (SEARCH_PAD/SEARCH_ROW_H) and the guidance offer
+# strip change it: a drawer or strip change fails here first, and the
+# subsystem to look at is the strip, not this rule.
+region context.rule 779 0 1 680
+# footer.rule: 11 frame(s)
+region footer.rule 0 680 1000 1
+# panel.conflicts: 3 frame(s)
+region panel.conflicts 239 174 522 332

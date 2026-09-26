@@ -47,3 +47,16 @@ calendar_scroll 3
 body_drawn Aug 2026 5/6\nMTWTFSS\n272829303112\n3456789\n10111213141516\n171819202122[23]\n24252627282930\n31123456\nDUE 5\nAug 25[ ] (A) Ship the\nrelease\ndue:2026-08-25\n[ ] (B) Draft the\nsummary\ndue:2026-08-25\nAug 31[ ] Water the plants\nrec:1m\ndue:2026-08-31\nSep 02[ ] Send the invoice
 body_lines 19
 task_counts 9 open - 0 done
+
+# #250 coverage: every distinct rectangle set these names take in the
+# corpus is asserted by at least one scenario, and this is the first
+# scenario (by name) to draw these. Read off master 974b399f's manifests;
+# the frame count is how many scenarios share this exact geometry.
+# context.rule: 13 frame(s)
+# Its height IS `App#content_h` (equal on all 507 of 974b399f's frames),
+# so the search drawer (SEARCH_PAD/SEARCH_ROW_H) and the guidance offer
+# strip change it: a drawer or strip change fails here first, and the
+# subsystem to look at is the strip, not this rule.
+region context.rule 629 0 1 430
+# footer.rule: 11 frame(s)
+region footer.rule 0 430 850 1

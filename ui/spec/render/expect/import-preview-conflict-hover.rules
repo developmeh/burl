@@ -19,3 +19,13 @@ overlay panel.merge_preview 180 85 440 260
 write_conflicts_queued 1
 write_conflicts_marked 1
 write_conflict_hover false
+
+# #250 coverage: every distinct rectangle set these names take in the
+# corpus is asserted by at least one scenario, and this is the first
+# scenario (by name) to draw these. Read off master 974b399f's manifests;
+# the frame count is how many scenarios share this exact geometry.
+# panel.merge_preview.border: 3 frame(s)
+region panel.merge_preview.border 180 85 440 1
+region panel.merge_preview.border 180 344 440 1
+region panel.merge_preview.border 180 86 1 258
+region panel.merge_preview.border 619 86 1 258
