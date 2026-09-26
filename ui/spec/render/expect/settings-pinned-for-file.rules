@@ -26,13 +26,18 @@ setting font_size 18
 setting wrap_at window
 setting tab_size 4
 
-# Sixteen rows exist since the section (eleven before it), fourteen fit
-# at this window, and five `settings-scroll-down`s clamp to the bottom:
-# offset 2 shows Theme through the section's last line.
+# Twenty rows exist (sixteen when the section landed, eleven before it)
+# and fourteen fit at this window, so the offset clamps at 6. Five
+# `settings-scroll-down`s stop one short of that clamp: offset 5 shows
+# "Link above" through "Rows: attachments", with "Rows: links out" a
+# scroll further on. (This used to say the five clamped at offset 2,
+# which was true of sixteen rows and stopped being true at twenty.)
 settings_scroll 5 14 20
 
-# The panel's rectangle: 410px is fourteen rows of 26 plus the popup
-# strip, and 21 rather than the anchored 60 is `overlay_budget.top_for`
-# pulling a panel taller than its anchor allows up to fit. Same numbers
-# as `settings-open` at this window since the section landed.
+# The panel's rectangle: fourteen rows of 26 (364) plus the three-row
+# popup strip (66) is 430, which is the whole of this window's content
+# area, so `overlay_budget.top_for` puts it at y 0 rather than the
+# anchored 60, and 39 -1 302 432 is that box with its 1px border. (This
+# used to say 410px at 21: that was the two-row strip, before #563
+# added `Tracing...`.) Same numbers as `settings-open` at this window.
 region panel.settings 39 -1 302 432

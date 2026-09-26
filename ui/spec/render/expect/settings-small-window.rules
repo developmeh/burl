@@ -56,9 +56,11 @@
 # `app_settings.cr` argues that a popup row "overhangs nothing", and
 # that is true of the *drawn box* and not of the budget. Worth reading
 # as a cost rather than as a surprise: the next row added to that strip
-# takes a tenth row off this window, and at `settings-open`'s geometry
-# there is no slack left at all -- the panel already ends exactly on the
-# footer.
+# takes another form row off this window, 8 down to 7, and no invariant
+# fails: only this file's own pinned numbers and the golden move. At `settings-open`'s geometry
+# there is no room left to slide -- the panel already ends exactly on the
+# footer -- so there too the next strip row is paid for in form rows.
+# (This used to say "a tenth row", which was never the number.)
 mode Settings
 region panel.settings 39 5 302 276
 settings_scroll 0 8 20
