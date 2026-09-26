@@ -22,10 +22,14 @@ mode Tree
 format markdown
 
 body_text see burl://note/0de00000000000000000000000000002 and https://example.com and [[Getting started]]\n\n[Second root note](burl://note/0de00000000000000000000000000006)
-# The address is one row, clipped at the column's edge rather than
-# wrapped: an unbreakable run does that in the reading view, and a long
-# `https` URL does it today too. Recorded, not changed here (on Open).
-body_drawn see\nburl://note/0de00000000000000000000000000002\nand\nhttps://example.com\nand [[Getting\nstarted]]\n\nSecond root note
+# The address is wider than the column, so it wraps by note 200's
+# option B (2026-09-26): after the `/` of `burl://note/`, then the hex
+# id -- the one segment wider than the column -- by character. It had
+# been one row clipped at the column's edge, recorded here as the Open
+# line. The address starts its own row after `see` ("fresh row first",
+# Paul, 2026-09-26) exactly as it did while it was clipped.
+body_drawn see\nburl://note/\n0de00000000000000\n000000000000002\nand\nhttps://example.com\nand [[Getting\nstarted]]\n\nSecond root note
+body_links_fit
 
 # Still no edge: a `burl://` address names a note, it does not claim a
 # relationship, exactly as `burl-link-in-body` asserts. The one edge is

@@ -26,9 +26,12 @@ format todotxt
 # The paste replaced the whole body. Asserted as the exact bytes
 # because the address is the subject: a truncation or an escaping
 # change here would be a link that no longer parses, and `body_drawn`
-# below shows it wrapping across four rows without those bytes moving.
+# below shows it wrapping across six rows without those bytes moving --
+# the address itself across three, by note 200's option B, where it had
+# been one row clipped at the column's edge.
 body_text see burl://note/0de00000000000000000000000000002 and https://example.com
-body_drawn [ ] see\nburl://note/0de00000000000000000000000000002\nand\nhttps://example.com
+body_drawn [ ] see\nburl://note/\n0de00000000000000\n000000000000002\nand\nhttps://example.com
+body_links_fit
 
 # **No outbound edge.** A `burl://` link is not a `[[Wiki link]]`: it
 # addresses a note and does not claim a relationship between two, so

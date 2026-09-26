@@ -459,7 +459,22 @@ burl-link-in-body	expand-all,down,down,down,down,down,edit-body,select-all,clipb
 burl-link-md-nav	expand-all,edit-body,select-all,clipboard:see burl://note/0de00000000000000000000000000002 and https://example.com and [[Getting started]]\n\n[Second root note](burl://note/0de00000000000000000000000000006),paste,escape
 burl-link-md-edit	expand-all,edit-body,select-all,clipboard:see burl://note/0de00000000000000000000000000002 and https://example.com and [[Getting started]]\n\n[Second root note](burl://note/0de00000000000000000000000000006),paste
 burl-link-md-nav-click-bare	expand-all,edit-body,select-all,clipboard:see burl://note/0de00000000000000000000000000002 and https://example.com and [[Getting started]]\n\n[Second root note](burl://note/0de00000000000000000000000000006),paste,escape,click:470:40
-burl-link-md-nav-click-bracketed	expand-all,edit-body,select-all,clipboard:see burl://note/0de00000000000000000000000000002 and https://example.com and [[Getting started]]\n\n[Second root note](burl://note/0de00000000000000000000000000006),paste,escape,click:450:172
+# `click:450:216` targets the `[Second root note](burl://...06)` link's
+# row, the last row of the body ([400,208,124,22] in
+# `burl-link-md-nav`'s manifest). **It is a pixel, so it moves when the
+# wrapping above it changes**: it was `450:172` until note 200's
+# long-URL wrap put the `burl://` address above it on three rows, and
+# the old pixel then landed on `[[Getting started]]` and followed that
+# instead. `follow-link:` would not drift, and would not test this
+# either -- it reaches the follow path by name, never the hit test.
+burl-link-md-nav-click-bracketed	expand-all,edit-body,select-all,clipboard:see burl://note/0de00000000000000000000000000002 and https://example.com and [[Getting started]]\n\n[Second root note](burl://note/0de00000000000000000000000000006),paste,escape,click:450:216
+# **Note 200, option B (Paul, 2026-09-26): a long address in the NAV
+# view wraps after / ? # = - . and character-breaks only inside a
+# segment wider than the column.** The frame's own note, at the frame's
+# own 800x450 geometry: a github URL, a `burl://` address whose 32-hex
+# id is that one wider segment, and prose after both that wraps as it
+# always has.
+url-wrap-nav	expand-all,edit-body,select-all,clipboard:A long address in its own paragraph:\n\nhttps://github.com/ninjapanzer/burl/blob/master/backend/src/burl/serve/host.cr?plain=1#L720-L760\n\nAnd a note link:\n\nburl://note/0de00000000000000000000000000002\n\nText after them wraps normally at the column edge the way prose in the reading view always has.,paste,escape
 
 # The switch with no menu in front of it, so the golden is nothing but
 # the rendering change: `Welcome` is seeded as markdown with the body
