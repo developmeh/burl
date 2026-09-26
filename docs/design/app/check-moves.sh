@@ -11,11 +11,17 @@
 #                swallow the continuation); the file holds no heredoc.
 #   2. VERBATIM  every removed comment line, indentation and `# `
 #                stripped, is a line of a doc in docs-dir -- or, for a
-#                comment that was relocated rather than moved, one of
-#                app.cr's added comment lines.
+#                comment that was relocated rather than moved, a line
+#                among the ADDED comment lines of this same diff of
+#                app.cr. Nothing else counts as relocated: not another
+#                file, not an unchanged line of app.cr. Accepted by the
+#                coordinator with region 1, 2026-09-26, on that scope.
 #   3. POINTERS  every `# Why: docs/design/app/<file>.md#<anchor>` in
 #                app.cr names a file that exists and holds
 #                `id="<anchor>"`.
+#   4. SECTIONS  every `id="<anchor>"` in a doc is named by some
+#                `# Why:` in app.cr -- the converse of 3, so a moved
+#                section whose pointer was never written is caught.
 #
 # Prints one verdict line per proof and exits nonzero if any fails.
 # docs-dir defaults to this directory; pass another to run the planted-
@@ -72,5 +78,23 @@ while IFS= read -r ref; do
 done < <(grep -oE '# Why: docs/design/app/[^ ]+\.md#[A-Za-z0-9_-]+' "$app" | sed 's/^# Why: //')
 echo "POINTERS: $pointers \`# Why:\` pointer(s) in $app, $broken broken"
 [ "$broken" -eq 0 ] || rc=1
+
+# The converse, which the first run of region 2 needed: a section with no
+# pointer passes every check above (its text is found, and no pointer is
+# broken because none exists). Every anchor in the docs must be named by
+# some `# Why:` in app.cr.
+grep -oE '# Why: docs/design/app/[^ ]+\.md#[A-Za-z0-9_-]+' "$app" | sed 's/^.*#//' | sort -u >"$work/pointed"
+anchors=0 orphans=0
+for d in "$docs"/*.md; do
+  while IFS= read -r a; do
+    anchors=$((anchors + 1))
+    if ! grep -qxF -- "$a" "$work/pointed"; then
+      orphans=$((orphans + 1))
+      echo "  ORPHAN: $(basename "$d")#$a"
+    fi
+  done < <(grep -oE 'id="[A-Za-z0-9_-]+"' "$d" | sed -E 's/^id="(.*)"$/\1/')
+done
+echo "SECTIONS: $anchors anchored section(s) in $docs, $orphans with no pointer in $app"
+[ "$orphans" -eq 0 ] || rc=1
 
 exit "$rc"
