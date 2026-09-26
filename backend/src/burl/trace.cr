@@ -150,5 +150,41 @@ module Burl
         @@tracer = previous
       end
     end
+
+    # The span a seam deep below its caller should name as its parent,
+    # for the fiber asking. `Tracer#span` has no ambient current span on
+    # purpose (burl-otel's tracer.cr), so this is burl's, and it is
+    # narrow: it is set only by `.with_parent`, only around one call, and
+    # only for the fiber that set it. `nil` means "a root span", which is
+    # what every seam produced before this existed.
+    #
+    # Per fiber rather than one class variable, because a span named as
+    # parent by a fiber that has since yielded would otherwise become the
+    # parent of whatever another fiber does next.
+    @@parents = {} of Fiber => Burl::OTel::Span
+
+    def self.parent : Burl::OTel::Span?
+      @@parents[Fiber.current]?
+    end
+
+    # Make `span` the parent `.parent` answers, for this fiber, for the
+    # duration of the block; then put back whatever was there. The one
+    # user today is burl-mcp's `burl.mcp.tool`, so that the structural
+    # spans `Notes` emits (`burl.notes.*`) nest under the tool call that
+    # caused them.
+    def self.with_parent(span : Burl::OTel::Span, &)
+      fiber = Fiber.current
+      previous = @@parents[fiber]?
+      @@parents[fiber] = span
+      begin
+        yield
+      ensure
+        if previous
+          @@parents[fiber] = previous
+        else
+          @@parents.delete(fiber)
+        end
+      end
+    end
   end
 end
