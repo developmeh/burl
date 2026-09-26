@@ -1,0 +1,27 @@
+# #572's frame, and #265's: the theme editor over the guidance offer
+# strip, in the smallest window the corpus renders.
+#
+# Four `down`s is note 5 (`Another one`), whose guidance this machine
+# has not accepted, so the offer strip is up (see
+# `guidance-accept-offer`). At 500x300 the footer is at 280 and the strip
+# takes 28 px above it, so `content_h` is 252. The theme editor's bounds
+# were a fixed `{40, 24, 300, 250}`, ending at 274, 22 px over the strip,
+# and #572's overlay rule reported exactly that.
+#
+# Since #265 (option B, Paul 2026-09-26) the colour picker is the row
+# that gives: it takes what the budget leaves below its row at the
+# panel's anchored y, up to its full 76. Here that is
+# 252 - 24 - 162 - 12 = 54, so the panel is 162 + 54 + 12 = 228 tall and
+# ends at 252, on the strip and not under it. The picker is still drawn,
+# and the golden is what shows it at 54.
+mode ThemeEditor
+
+# The strip, full width, in the band between the panes and the footer.
+region panel.guidance_offer 0 252 500 28
+
+# The panel, still at its anchored y, now 228 tall.
+overlay panel.theme_editor 40 24 300 228
+region panel.theme_editor.border 40 24 300 1
+region panel.theme_editor.border 40 251 300 1
+region panel.theme_editor.border 40 25 1 226
+region panel.theme_editor.border 339 25 1 226

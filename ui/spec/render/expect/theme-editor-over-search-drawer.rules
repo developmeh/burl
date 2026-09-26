@@ -1,0 +1,31 @@
+# The theme editor with the search drawer open (#265, measured by lane
+# burl-db for the burl note "265 -- the theme editor at the 500x300
+# minimum window"). Opening search, then settings, then the theme editor
+# leaves the drawer up, and at 500x300 it takes the content area down to
+# 174. Before #265 the panel was a fixed `{40, 24, 300, 250}` and the
+# drawer was drawn over its last 100 px: half the hex field, both reset
+# buttons and the whole colour picker. No scenario opened both, so
+# nothing reported it.
+#
+# Option B: 174 - 24 - 162 - 12 is negative, less than the 32 px the
+# picker needs to be worth drawing, so the picker steps aside and the
+# panel ends after the hex field row -- 162 px. That does not fit at the
+# anchored y either, so `Overlay::Budget#top_for` slides it up to
+# 174 - 162 = 12, where it ends on the drawer. The hex field and
+# Ctrl+arrows still edit every slot.
+#
+# `Reset all` is drawn in raygui's hover state, and that is the harness
+# rather than the panel: no pointer moves in a scripted run, raylib
+# starts it at the window's centre, (250, 150), and the slide put the
+# button (y 144..166) under it -- the same artefact as the blue `50` in
+# `settings-small-window`, whose spinner sits there. Nothing is pressed.
+mode ThemeEditor
+
+# The drawer, from the top of which the content area is measured.
+region drawer 0 174 500 106
+
+overlay panel.theme_editor 40 12 300 162
+region panel.theme_editor.border 40 12 300 1
+region panel.theme_editor.border 40 173 300 1
+region panel.theme_editor.border 40 13 1 160
+region panel.theme_editor.border 339 13 1 160

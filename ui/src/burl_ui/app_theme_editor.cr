@@ -104,10 +104,15 @@ module Burl
       #
       # Higher and taller than the settings panel, because it has to be:
       # `THEME_PANEL_Y + THEME_PANEL_H` is 274, and `ui.cr`'s minimum
-      # 500x300 window has 280px of content above the footer. That is
-      # the same budget the settings dropdowns are measured against and
-      # this one is six pixels inside it -- worth checking again if any
-      # row below grows.
+      # 500x300 window has 280px of content above the footer.
+      #
+      # **These are the panel at full size and where it would rather sit,
+      # not where it is** (#265). The content area is the footer minus
+      # whatever strips are up, and a strip takes it well under 274: the
+      # guidance offer leaves 252 at 500x300 and the search drawer 174.
+      # So the colour picker is the row that gives (`#theme_picker_h`)
+      # and `Overlay::Budget` places what is left (`#theme_panel_y`), and
+      # every site below reads those two rather than these constants.
       THEME_PANEL_X =  40
       THEME_PANEL_Y =  24
       THEME_PANEL_W = 300
@@ -227,6 +232,21 @@ module Burl
       # the panel's padding -- which is still inside the panel, but only
       # by accident rather than by measurement.
       THEME_PICKER_INSET = 4
+
+      # The panel below the picker: what `THEME_PANEL_H` has left after
+      # the rows above it and a full-height picker. 12, kept whatever
+      # height the picker is given.
+      THEME_PANEL_TAIL = THEME_PANEL_H - THEME_ROW_PICKER - THEME_PICKER_H
+
+      # The shortest picker worth drawing (#265). raygui's square takes
+      # any height, but under this a drag across it chooses among too
+      # few values to be a control, and the hex field below says the same
+      # thing exactly. So under 32 the picker steps aside instead.
+      THEME_PICKER_MIN_H = 32
+
+      # The panel with the picker stepped aside: it ends after the hex
+      # field's row, with the panel's own padding under it.
+      THEME_PANEL_NO_PICKER_H = THEME_ROW_FIELD + THEME_FIELD_H + THEME_PAD
 
       # The scheme `Settings` describes, with `"custom"` rebuilt from
       # its sixteen stored hex strings.
@@ -603,8 +623,47 @@ module Burl
       end
 
       private def in_theme_panel?(px : Int32, py : Int32) : Bool
-        px >= THEME_PANEL_X && px < THEME_PANEL_X + THEME_PANEL_W &&
-          py >= THEME_PANEL_Y && py < THEME_PANEL_Y + THEME_PANEL_H
+        x, y, w, h = theme_panel_bounds
+        px >= x && px < x + w && py >= y && py < y + h
+      end
+
+      # How tall the colour picker is this frame, or 0 when it has
+      # stepped aside (#265, option B on the burl note "265 -- the theme
+      # editor at the 500x300 minimum window", Paul 2026-09-26).
+      #
+      # **The picker is the one row that gives.** Every other row is a
+      # fixed height of text or a fixed grid, and raygui's colour picker
+      # takes whatever rectangle it is handed, so it takes what the
+      # budget leaves below its row at the panel's anchored y, up to its
+      # full `THEME_PICKER_H`: 76 at every window with no strip, 54 at
+      # 500x300 under the guidance offer. Under `THEME_PICKER_MIN_H` it
+      # is not drawn at all, and the slot is still editable by the hex
+      # field and Ctrl+arrows -- that is the search drawer at 500x300.
+      #
+      # Shrink first, then slide: measured at `THEME_PANEL_Y` rather
+      # than at wherever `#theme_panel_y` ends up, so the panel keeps its
+      # place while the picker can give, and only a panel with nothing
+      # left to give moves. Which is also what makes this well-defined:
+      # `#theme_panel_y` reads the height this decides, and nothing here
+      # reads `#theme_panel_y`.
+      def theme_picker_h : Int32
+        room = overlay_budget.content_h - THEME_PANEL_Y - THEME_ROW_PICKER - THEME_PANEL_TAIL
+        return 0 if room < THEME_PICKER_MIN_H
+        {room, THEME_PICKER_H}.min
+      end
+
+      private def theme_panel_h : Int32
+        picker = theme_picker_h
+        picker.zero? ? THEME_PANEL_NO_PICKER_H : THEME_ROW_PICKER + picker + THEME_PANEL_TAIL
+      end
+
+      # Where the panel's top edge is this frame. `THEME_PANEL_Y`
+      # whenever the panel fits under it, which is every frame the
+      # picker is drawn at all, so the only frames that move are the ones
+      # where it has stepped aside. Every row below is an offset from
+      # this, for the reason `THEME_ROW_*` gives.
+      def theme_panel_y : Int32
+        overlay_budget.top_for(THEME_PANEL_Y, theme_panel_h)
       end
 
       # Every pixel the panel can be responsible for. Nothing overhangs
@@ -613,7 +672,7 @@ module Burl
       # `#modal_overlay_bounds` uses it for the manifest's occlusion
       # bookkeeping: a tree row underneath really is covered.
       def theme_panel_bounds : Tuple(Int32, Int32, Int32, Int32)
-        {THEME_PANEL_X, THEME_PANEL_Y, THEME_PANEL_W, THEME_PANEL_H}
+        {THEME_PANEL_X, theme_panel_y, THEME_PANEL_W, theme_panel_h}
       end
 
       # Which row swatch `index` sits on, and which column. The grid's
@@ -635,7 +694,7 @@ module Burl
       def theme_swatch_bounds(index : Int32) : Tuple(Int32, Int32, Int32, Int32)
         row, col = App.theme_swatch_cell(index)
         {THEME_PANEL_X + THEME_PAD + col * (THEME_SWATCH_W + THEME_SWATCH_GAP),
-         THEME_PANEL_Y + THEME_ROW_SWATCH + row * (THEME_SWATCH_H + THEME_SWATCH_GAP),
+         theme_panel_y + THEME_ROW_SWATCH + row * (THEME_SWATCH_H + THEME_SWATCH_GAP),
          THEME_SWATCH_W, THEME_SWATCH_H}
       end
 
@@ -664,7 +723,7 @@ module Burl
         x += THEME_BUTTON_W + 4 unless slot
         Raylib::Rectangle.new(
           x: x.to_f32,
-          y: (THEME_PANEL_Y + THEME_ROW_FIELD).to_f32,
+          y: (theme_panel_y + THEME_ROW_FIELD).to_f32,
           width: THEME_BUTTON_W.to_f32,
           height: THEME_FIELD_H.to_f32)
       end
@@ -821,7 +880,7 @@ module Burl
       # inventing a third look for a text field.
       private def draw_theme_hex_field : Nil
         x = THEME_PANEL_X + THEME_PAD
-        y = THEME_PANEL_Y + THEME_ROW_FIELD
+        y = theme_panel_y + THEME_ROW_FIELD
         Raylib.draw_rectangle(x, y, THEME_FIELD_W, THEME_FIELD_H, RENAME_FIELD_BG)
         draw_thin_outline(x, y, THEME_FIELD_W, THEME_FIELD_H, find_border_color)
         text_y = y + (THEME_FIELD_H - MENU_FONT_SIZE) // 2
@@ -862,14 +921,21 @@ module Burl
       # after a drag would apply it back on the next keystroke -- which
       # is the field-and-swatch hazard `#select_theme_slot!` is about,
       # arriving from the other direction.
+      #
+      # Not drawn at all when `#theme_picker_h` has stepped it aside, and
+      # that is the whole of its absence: raygui's controls hit-test
+      # themselves inside the call, so a picker that is not called has
+      # no rectangle a press could land in (#265).
       private def draw_theme_picker(theme : Theme) : Nil
+        picker_h = theme_picker_h
+        return if picker_h.zero?
         c = theme.slot(@theme_slot)
         colour = Raylib::Color.new(r: c.r, g: c.g, b: c.b, a: 255_u8)
         bounds = Raylib::Rectangle.new(
           x: (THEME_PANEL_X + THEME_PAD + THEME_PICKER_INSET).to_f32,
-          y: (THEME_PANEL_Y + THEME_ROW_PICKER).to_f32,
+          y: (theme_panel_y + THEME_ROW_PICKER).to_f32,
           width: THEME_PICKER_W.to_f32,
-          height: THEME_PICKER_H.to_f32)
+          height: picker_h.to_f32)
         Raygui.color_picker(bounds, Pointer(LibC::Char).null, pointerof(colour))
         picked = Theme::RGB.new(colour.r, colour.g, colour.b)
         return if picked == c

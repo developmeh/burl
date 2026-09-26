@@ -3027,6 +3027,23 @@ settings-narrow-tree-dropdown-open	split-drag:200,settings,theme-dropdown-toggle
 # committing, because the next person to argue for clamping the width
 # can look at this frame and see what they would be trading.
 theme-editor-narrow-tree	expand-all,down,down,edit-body,clipboard:# Heading\n\nA line with **strong** and *emphasis* and a [[Getting started]] link.\n\n- a bullet\n\n```crystal\n# a comment\ndef greet\n  puts "hi"\nend\n```,paste,escape,split-drag:200,settings,theme-editor
+
+# #265 (option B on the burl note "265 -- the theme editor at the 500x300
+# minimum window", Paul 2026-09-26): the theme editor placed by
+# `Overlay::Budget`, with the colour picker as the row that gives. Both
+# at the minimum window, because that is the only size where the picker
+# has to give: at 800x450 there is room for all of it even under a strip,
+# which is why none of the eight theme-editor frames above moved.
+#
+# Under the guidance offer strip (#572 handed this one to #265): four
+# `down`s is a note whose guidance is not accepted, so the strip is up
+# and `content_h` is 252. The picker shrinks from 76 to 54 and the panel
+# ends on the strip.
+theme-editor-over-guidance-offer	expand-all,down,down,down,down,settings,theme-editor	4	500x300
+# With the search drawer open, which settings and then the theme editor
+# leave up: `content_h` is 174, too little for a picker of even 32px, so
+# the picker steps aside and the panel ends after the hex field.
+theme-editor-over-search-drawer	search,settings,theme-editor	4	500x300
 # --- #180 / #495: the top-level task list, as a virtual note ---------
 #
 # Every todo.txt task in the file, in one place, and the same list
