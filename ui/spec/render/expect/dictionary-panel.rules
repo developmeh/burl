@@ -38,3 +38,6 @@ selected 0
 # the scenario's own note for why the second misspelling has to be back
 # at column 0.
 body_text adn.
+
+# Script autosave (Open, 2026-09-26): both autosavers dirty, and the footer counts down to the sooner one, the body's (1.5 s idle). Red without the body mark: it read "... in 5s".
+footer_save unsaved - autosave in 2s
