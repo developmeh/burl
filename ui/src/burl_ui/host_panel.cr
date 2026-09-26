@@ -2,8 +2,9 @@ require "raylib-compose"
 
 module Burl
   module UI
-    # A floating panel declared through the composition kit whose drawing
-    # and input are still `App`'s own (#571 slice 3).
+    # A floating panel or popup menu declared through the composition kit
+    # whose drawing and input are still `App`'s own (#571 slices 3 and 4:
+    # the modal panels, then the five popup menus).
     #
     # ADR-0048 puts a modal overlay inside the kit's spec so that "one
     # declaration is the only way the region/overlay-label equality stops
@@ -36,6 +37,11 @@ module Burl
         MergePreview
         ImportPick
         Tracing
+        FileMenu
+        ContextMenu
+        ViewMenu
+        SectionMenu
+        SpellMenu
       end
 
       # `App`, answering for each panel with the method that did the job
@@ -68,6 +74,11 @@ module Burl
         in .merge_preview? then "panel.merge_preview"
         in .import_pick?   then "panel.import_pick"
         in .tracing?       then "panel.tracing"
+        in .file_menu?     then "file_menu"
+        in .context_menu?  then "context_menu"
+        in .view_menu?     then "view_menu"
+        in .section_menu?  then "section_menu"
+        in .spell_menu?    then "spell_menu"
         end
       end
 
@@ -96,10 +107,18 @@ module Burl
         Outcome::Stay
       end
 
-      # Every panel declares the kit's two regions except the icon
-      # picker, which has none (see `#name`).
+      # Every panel declares the kit's two regions except the icon picker
+      # and the five popup menus (#571 slice 4), which have none: they
+      # were only ever overlay labels, and `regions.cr`'s note on the
+      # `overlay` key refuses the menus a region on purpose.
       def region? : Bool
-        !@id.icon_picker?
+        case @id
+        in .icon_picker?, .file_menu?, .context_menu?, .view_menu?, .section_menu?, .spell_menu?
+          false
+        in .file_browser?, .settings?, .theme_editor?, .conflicts?, .merge_editor?,
+           .line_conflict?, .serve?, .merge_preview?, .import_pick?, .tracing?
+          true
+        end
       end
     end
   end

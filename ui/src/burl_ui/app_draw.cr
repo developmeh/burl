@@ -31,7 +31,7 @@ module Burl
       # rasterise the same way twice.** raylib 6.0 draws it as four
       # `RL_LINES` segments whose vertices sit on pixel *centres*
       # (`rshapes.c`'s `xOffset = 0.5f/mat.m0`), which is precisely the
-      # case OpenGL's diamond-exit rule leaves ambiguous at the ends —
+      # case OpenGL's diamond-exit rule leaves ambiguous at the ends â
       # a segment lights its first pixel and drops its last, so which
       # corner of a box survives depends on which way each edge runs in
       # *device* space. raylib's own commented-out previous
@@ -47,8 +47,8 @@ module Burl
       # The half that was missing is that **the framebuffer is the other
       # axis**. Mesa gives a window's framebuffer and an off-screen FBO
       # opposite y orientations, so every edge runs the other way in one
-      # of them, and #324's compositor — which draws the frame into an
-      # FBO — moved the corner pixel of eleven of the 245 render
+      # of them, and #324's compositor â which draws the frame into an
+      # FBO â moved the corner pixel of eleven of the 245 render
       # scenarios' boxes. Nothing about the frame had changed; the
       # rasteriser had been asked the ambiguous question from the other
       # side.
@@ -163,7 +163,7 @@ module Burl
         end
       end
 
-      # The rectangle an icon is drawn into (ADR-0023 §4, tickets #120,
+      # The rectangle an icon is drawn into (ADR-0023 Â§4, tickets #120,
       # #132 and #134).
       #
       # The marker used to be *spelled*, not drawn: one `DrawTextEx` took
@@ -224,7 +224,7 @@ module Burl
         # claim about the origin; `nil` is the truth, and `rules.cr`
         # fails a `slot_bbox` expectation on it by name.
         slot : Slot?,
-        # What went into that rectangle (ADR-0023 §3, ticket #122):
+        # What went into that rectangle (ADR-0023 Â§3, ticket #122):
         # `"marker"` for the chevron the tree has always spelled,
         # `"glyph"` for a built-in, `"shader"` for a quad, `"none"` for
         # a row that has no slot.
@@ -238,7 +238,7 @@ module Burl
         # which wear an icon and paint the chevron. A rule can hold that
         # boundary without a golden having to photograph a GPU.
         slot_paint : String,
-        # The note's `notes.icon`, exactly as stored (ADR-0023 §4,
+        # The note's `notes.icon`, exactly as stored (ADR-0023 Â§4,
         # ticket #123). Nil for the default, which is every note in
         # every render fixture and every note in existence before this
         # ticket shipped a writer.
@@ -442,13 +442,13 @@ module Burl
         # `app_manifest.cr` declares, so a dropdown anchored near the
         # pane's edge is clipped rather than becoming ink outside a
         # declared region -- which fails every render scenario at once.
-        draw_link_picker
+        draw_host_surface(HostSurface::Id::LinkPicker)
         # The spell menu (#115), inside the same scissor and for the
         # identical reason the link picker is: it is anchored under a
         # pointer that may be near the pane's right edge, and the scissor
         # rectangle is what makes the "body" region a true statement
         # about where these pixels can land.
-        draw_spell_menu if @mode == Mode::SpellMenu
+        draw_open_kit_panel(KitLayer::BodyMenu)
         # #338's two body-pane overlays, inside the same scissor and for
         # the link picker's reason exactly: both are anchored to a mark
         # in the gutter, which can be on any row and near either edge, so
@@ -459,8 +459,8 @@ module Burl
         # mutually exclusive by construction (`#draw_body_conflict_hover`
         # returns on `Mode::LineConflict`), so the order only has to be
         # *an* order; this one reads in the sequence a person meets them.
-        draw_body_conflict_hover
-        draw_open_kit_panel(KitLayer::InBody)
+        draw_host_surface(HostSurface::Id::ConflictHover)
+        draw_open_kit_panel(KitLayer::BodyPanel)
         Raylib.end_scissor_mode
 
         # The third column, after the body pane it now bounds and before
@@ -512,19 +512,18 @@ module Burl
         # Each was gated on its own mode and the modes are mutually
         # exclusive, so at most one ever drew; the order the list kept
         # ("the order the modes were added") was arbitrary by its own
-        # account, and nothing between those lines but the two popup menus
-        # below, which are other modes again. A run that never opens a
-        # panel still draws not one pixel of it -- `#open_kit_panel` is
-        # nil -- which is what keeps the goldens still.
+        # account. Since slice 4 the context and File menus, which were
+        # the two lines drawn between them (other modes again), come
+        # through the same call. A run that never opens a panel still draws
+        # not one pixel of it -- `#open_kit_panel` is nil -- which is what
+        # keeps the goldens still.
         #
         # Two facts the old lines carried and the call cannot: the theme
         # editor sits inside the tree pane on purpose, because the note
         # beside it is the live preview (#166); and the icon picker
-        # (ADR-0023 §4, #123) is unreached in every scenario, since none
+        # (ADR-0023 Â§4, #123) is unreached in every scenario, since none
         # dispatches `"icon"`.
         draw_open_kit_panel(KitLayer::Floating)
-        draw_context_menu if @mode == Mode::ContextMenu
-        draw_file_menu if @mode == Mode::FileMenu
 
         # #494's section-header menu, **after the column rather than with
         # the other menus above**, and this is the one line of it that a
@@ -539,8 +538,7 @@ module Burl
         # is what caught it: the manifest, the mode and every region rule
         # were correct on that frame, because they describe what was
         # *asked for* rather than what survived to the framebuffer.
-        draw_section_menu if @mode == Mode::SectionMenu
-
+        #
         # The view-menu button's own popup (#403, #441), moved down here
         # with the section menu by #497 -- it used to be drawn with the
         # tree's context menu, above `#draw_context_pane`.
@@ -559,9 +557,13 @@ module Burl
         # general form: every rule on such a frame passes, because the
         # manifest describes what was asked for rather than what survived
         # to the framebuffer.
-        draw_view_menu if @mode == Mode::ViewMenu
+        #
+        # Both through one call since #571 slice 4's kit declarations: the
+        # two modes are mutually exclusive and nothing was drawn between
+        # their two lines, so the order is unchanged.
+        draw_open_kit_panel(KitLayer::AboveContext)
 
-        # The shader-trust offer (ADR-0023 §5, ticket #124), in the strip
+        # The shader-trust offer (ADR-0023 Â§5, ticket #124), in the strip
         # `#content_h` reserved for it directly above the footer.
         #
         # Position in this list barely matters and that is the point: it
@@ -578,11 +580,11 @@ module Burl
         # between the panes and the shader offer. Not an overlay, for the
         # offer's reason: every pane above stopped at `#content_h`.
         draw_search_drawer
-        draw_kit_strip(HostSurface::Id::ShaderOffer)
+        draw_host_surface(HostSurface::Id::ShaderOffer)
         # #525's accept strip, stacked above both and reserved out of
         # `#content_h` the same way. Drawn after them so the chain reads
         # bottom-up in the same order the geometry stacks.
-        draw_kit_strip(HostSurface::Id::GuidanceOffer)
+        draw_host_surface(HostSurface::Id::GuidanceOffer)
 
         # After both panes and all three overlays, and before the file
         # browser: the footer owns pixels no other surface is allowed
@@ -695,7 +697,7 @@ module Burl
           end
           renaming = @mode == Mode::Rename && i == selected
           # The row draws as `[indent][chevron][icon][title]` (ADR-0023
-          # §4, tickets #120, #132 and #134), where it used to draw as
+          # Â§4, tickets #120, #132 and #134), where it used to draw as
           # one `DrawTextEx` over indent + marker + title.
           #
           # #120 made that split while changing **zero pixels**, which is
@@ -736,7 +738,7 @@ module Burl
           # some rows have. `Fonts.pen_advance` exists for that reason
           # alone and its comment has the full argument.
           slot = nil
-          # What the slot actually painted (ADR-0023 §3, ticket #122):
+          # What the slot actually painted (ADR-0023 Â§3, ticket #122):
           # the chevron, a built-in glyph, or a shader's quad. `"none"`
           # for a row that has no slot at all, which is the rename field
           # replacing the whole band -- the same three-way distinction
@@ -915,7 +917,7 @@ module Burl
         end
 
         # Every shader icon this frame queued, in one pass grouped by
-        # program (ADR-0023 §3, ticket #122). Here rather than inside the
+        # program (ADR-0023 Â§3, ticket #122). Here rather than inside the
         # loop for two reasons that happen to agree: #125 measured the
         # interleaved ordering at +14.5% of a 60fps budget at 46 rows,
         # and a quad drawn after every band and title lands *over* the
@@ -948,7 +950,7 @@ module Burl
 
       # The tree's left gutter is `[indent][chevron cell][icon cell]`,
       # and the two cells are constants: **neither depends on the row**
-      # (ADR-0023 §4, tickets #132 and #134).
+      # (ADR-0023 Â§4, tickets #132 and #134).
       #
       # Before this, the gutter *was* the marker string, so it was
       # 13-14px on a parent and 9px on a leaf. Three things came out of
@@ -1059,7 +1061,7 @@ module Burl
       # a bug fix rather than tidiness** (ticket #126). The hit test used
       # to compute its own `(row.depth + 1) * 2 * 8` on an "~8px/char"
       # assumption, against a real indent of ~9px. At depth 0 that made
-      # the live region `px < 16` while the marker drew at x 10-24 — so
+      # the live region `px < 16` while the marker drew at x 10-24 â so
       # clicking the chevron did not toggle it and clicking the empty
       # padding at x 2 did. Nothing noticed for as long as the marker was
       # two characters of grey text; painting an icon into the slot
@@ -1067,7 +1069,7 @@ module Burl
       # invites the click that a `>` does not.
       #
       # The gutter makes that sharing cheaper rather than more expensive,
-      # which is what ADR-0023 §4 predicted: the boundary is now one
+      # which is what ADR-0023 Â§4 predicted: the boundary is now one
       # measured term plus two constants, and it no longer depends on
       # `expanded` or `has_children` at all -- so toggling a row can no
       # longer move its own hit region out from under the pointer.
@@ -1095,7 +1097,7 @@ module Burl
       #
       # **This makes guided rows a third right-anchored contributor
       # against #517's 500px title clamp**, after the icon and the
-      # chevron — #134's standing warning about a gutter cell whose
+      # chevron â #134's standing warning about a gutter cell whose
       # width depends on the row. The shift is `font_size` on a guided
       # row and zero elsewhere, and `app_guidance_spec` measures
       # `title_pen_x` on one of each rather than asserting it is small.
@@ -1119,7 +1121,7 @@ module Burl
       # two days of exactly that: a glyph that looks like something not
       # working rather than something not yet done. So the unaccepted
       # mark is drawn in the ALERT colour at full strength, never
-      # greyed or dimmed — dimming is this codebase's disabled
+      # greyed or dimmed â dimming is this codebase's disabled
       # vocabulary, and borrowing it here would say "this does not
       # work" where the truth is "you have not agreed to this yet".
       #
@@ -1316,72 +1318,19 @@ module Burl
       # `ui/region-drawn-check.sh` enforces it: a frame that draws a
       # panel must name that same panel as its overlay. That equality is
       # why these labels moved with the regions in the `panel.<mode>`
-      # rename (ADR-0024 §10).
+      # rename (ADR-0024 Â§10).
       private def modal_overlay : Tuple(String, Tuple(Int32, Int32, Int32, Int32))?
-        # Since #571 slice 3 every floating panel's label comes from its
-        # kit declaration, the same object `#layout_regions` asks for
-        # its region, so the two cannot disagree about membership (#514)
-        # as well as about where. The per-panel reasons each is listed
-        # moved beside its bounds, in `app_kit.cr`'s `#host_panel_bounds`.
-        if panel = open_kit_panel
-          return kit_panel_overlay(panel)
-        end
-        popup_menu_overlay
-      end
-
-      # The five popup menus, which are overlay labels and NOT regions
-      # (`regions.cr`'s note on the `overlay` key) and move into the kit
-      # with #571 slice 4.
-      #
-      # **Two exhaustive `case`s where there was one, which this method's
-      # own comment above warns against, and why it holds.** The warning
-      # is about a mode one of two cases forgets, so that a name and a
-      # rectangle come from different answers. Here every mode is named in
-      # both, and each covering mode is non-nil in exactly one:
-      # `#open_kit_panel` for the panels, this for the menus. What stays
-      # possible is the blind spot the single case always had: a mode
-      # listed as covering nothing in both. The compiler still makes that
-      # a line somebody writes, never a default.
-      private def popup_menu_overlay : Tuple(String, Tuple(Int32, Int32, Int32, Int32))?
-        case @mode
-        in Mode::FileMenu
-          {"file_menu", popup_bounds(@file_menu)}
-        in Mode::ContextMenu
-          {"context_menu", popup_bounds(@context_menu)}
-        in Mode::ViewMenu
-          {"view_menu", popup_bounds(@view_menu)}
-        in Mode::SectionMenu
-          {"section_menu", section_menu_bounds}
-        in Mode::SpellMenu
-          {"spell_menu", popup_bounds(@spell_menu)}
-          # The kit's panels, answered by `#open_kit_panel` before this
-          # was asked.
-        in Mode::FileBrowser, Mode::IconPicker, Mode::Settings, Mode::ThemeEditor,
-           Mode::Conflicts, Mode::MergeEditor, Mode::LineConflict, Mode::Help,
-           Mode::Serve, Mode::MergePreview, Mode::ImportPick, Mode::Tracing
-          nil
-          # --- the modes that cover nothing, named rather than defaulted ---
-          #
-          # **`in` with no `else`, and it is the guard this method's own
-          # comment has been asking for (#510).** That comment already
-          # says an overlay the manifest forgot to name is an overlay the
-          # "no ink outside the declared regions" rule cannot see, and
-          # calls it the shape `ContextMenu`'s missing arm took once. An
-          # `else` is how a *new* mode joins that shape: it returns nil,
-          # and five readers all take nil to mean no overlay is up.
-          # `app_manifest.cr` writes no region for it,
-          # `#draw_tree_column` stops reporting the rows under it as
-          # occluded, `app_body.cr`'s link cursor and
-          # `app_write_conflicts.cr`'s conflict hover both draw *through*
-          # it, and `app_shader_offer.cr` accepts presses through it.
-          # Every one of the five fails confident.
-          #
-          # So the modes that cover nothing say so by name. These seven
-          # are whole-window modes with no panel at all.
-        in Mode::Tree, Mode::EditBody, Mode::EditGuidance, Mode::Rename, Mode::Find,
-           Mode::Tasks, Mode::Dictionary, Mode::Search
-          nil
-        end
+        # Since #571 slice 4 every overlay label -- the panels' and the
+        # five popup menus' -- comes from its kit declaration, the same
+        # object `#layout_regions` asks for its region, so the two cannot
+        # disagree about membership (#514) as well as about where. One
+        # exhaustive map, `#open_kit_panel`, as this method's comment
+        # asks; the per-panel reasons each is listed moved beside its
+        # bounds, in `app_kit.cr`'s `#host_panel_bounds`, and the #510
+        # argument for naming the modes that cover nothing moved with the
+        # map. The menus are overlay labels and NOT regions (`regions.cr`'s
+        # note on the `overlay` key); their declarations say so.
+        open_kit_panel.try { |panel| kit_panel_overlay(panel) }
       end
 
       private def popup_bounds(menu : RaylibWidgets::PopupMenu) : Tuple(Int32, Int32, Int32, Int32)
@@ -1455,7 +1404,7 @@ module Burl
       # shape is the load-bearing part.** The obvious alternative is a
       # positional string like `"line 2 83 parent none"`, which is fewer
       # characters here and pays for them at the other end: it has to be
-      # split by word index in two places, and — worse — its "nothing
+      # split by word index in two places, and â worse â its "nothing
       # drawn" value is the empty string, which is what a reader also
       # sees for a manifest written before this field existed. An absence
       # meaning *not drawn* and an absence meaning *not measured* would be

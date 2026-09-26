@@ -554,6 +554,34 @@ for manifest in "$manifest_dir"/*.json; do
   done <"$frame_regions"
 done
 
+# ...and rule 5's own absence half: a corpus in which it found NO
+# covering panel at all. Found by the support seat on d6f5be84, after
+# this rule stopped reading a list: `panels_checked` was printed and
+# never refused on. So renaming the `.border` suffix, moving the ring out
+# of the kit canvas's `#outline`, or changing the `panel.` prefix would
+# have made rule 5 examine nothing and pass, printing "0 covering-panel
+# frame(s) checked" in the line nobody reads on a green run. Tightening
+# the ring test cannot fix that, because the ring is also what separates
+# a strip from a panel (`HostSurface`); the fix is to refuse a zero.
+#
+# **Held back by `--partial`, for rule 2's reason**: a holed corpus may
+# simply be missing every panel frame, so "none found" is not a
+# statement it can make. `REGION_DRAWN_MIN_PANELS` (default 1) is the
+# seam `ui/region-check-selftest.sh` sets to 0 for fixtures that carry no
+# panel, the way it once emptied the hand list this replaced. Nothing in
+# the flake sets it.
+min_panels="${REGION_DRAWN_MIN_PANELS:-1}"
+if [ "$partial" -eq 0 ] && [ "$panels_checked" -lt "$min_panels" ]; then
+  print_rule
+  echo "region-drawn-check: rule 5 found $panels_checked covering-panel" \
+    "frame(s) in $found_manifests, and needs at least $min_panels. It finds" \
+    "a covering panel as a 'panel.<name>' region drawn with its" \
+    "'panel.<name>.border' ring, so a corpus with none means the ring or" \
+    "the prefix changed shape and this rule has stopped looking, not that" \
+    "every overlay is right." >&2
+  rc=1
+fi
+
 if [ "$rc" -eq 0 ]; then
   promised_n="$(grep -c . "$promised_file")"
   reserved_n="$(grep -c . "$reserved_file")"

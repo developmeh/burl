@@ -5083,17 +5083,17 @@ module Burl
           in Mode::ThemeEditor
             update_open_kit_panel
           in Mode::ContextMenu
-            update_context_menu
+            update_open_kit_panel
           in Mode::ViewMenu
-            update_view_menu
+            update_open_kit_panel
           in Mode::SectionMenu
-            update_section_menu
+            update_open_kit_panel
           in Mode::IconPicker
             update_open_kit_panel
           in Mode::SpellMenu
-            update_spell_menu
+            update_open_kit_panel
           in Mode::FileMenu
-            update_file_menu
+            update_open_kit_panel
           in Mode::FileBrowser
             update_open_kit_panel
           in Mode::Find

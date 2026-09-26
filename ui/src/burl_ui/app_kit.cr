@@ -3,6 +3,7 @@ require "raylib-compose/raylib_adapter"
 require "./app"
 require "./host_panel"
 require "./host_surface"
+require "./kit_colours"
 
 module Burl
   module UI
@@ -62,16 +63,20 @@ module Burl
       # outline (`Palette.background`, `Palette.text`, `Chrome.border`);
       # the footer's rule, text, chips and lit band (`Chrome.rule`,
       # `Chrome.text`, `Chrome.hint`, `Chrome.ink`, `HIGHLIGHT`).
+      #
+      # Which call a role reads is `KitColours.source` (`kit_colours.cr`),
+      # pinned by name there because Border and Label coincide in colour
+      # today; this only resolves each name to the call it spells.
       def kit_colour(role : RaylibCompose::Role) : Raylib::Color
-        case role
-        in .background? then Palette.background
-        in .text?       then Palette.text
-        in .border?     then Chrome.border
-        in .rule?       then Chrome.rule
-        in .label?      then Chrome.text
-        in .hint?       then Chrome.hint
-        in .ink?        then Chrome.ink
-        in .highlight?  then HIGHLIGHT
+        case KitColours.source(role)
+        in .palette_background? then Palette.background
+        in .palette_text?       then Palette.text
+        in .chrome_border?      then Chrome.border
+        in .chrome_rule?        then Chrome.rule
+        in .chrome_text?        then Chrome.text
+        in .chrome_hint?        then Chrome.hint
+        in .chrome_ink?         then Chrome.ink
+        in .highlight?          then HIGHLIGHT
         end
       end
 
@@ -126,13 +131,22 @@ module Burl
 
       # Where in `App#draw`'s order a panel is painted. Reproduces today's
       # order and decides nothing more (ADR-0048 leaves the kit's z-order
-      # model open): most panels float over both panes, the line-conflict
-      # resolver is anchored in the body and clipped by its scissor
-      # (#338), and the file browser is drawn last of all, over the
-      # footer (#71).
+      # model open). Five positions, in the order `#draw` reaches them;
+      # each member says what is drawn there and why it cannot move.
       enum KitLayer
+        # Inside the body scissor, before the conflict hover card: the
+        # spell menu, which the card can be up beside.
+        BodyMenu
+        # Inside the body scissor, after it: the line-conflict resolver,
+        # which suppresses the card.
+        BodyPanel
+        # Over both panes, before the CONTEXT column.
         Floating
-        InBody
+        # After the CONTEXT column, which would otherwise paint its rows
+        # through a menu opened over it (#494, #497): the section and
+        # view menus.
+        AboveContext
+        # Last of all, over the footer: the file browser (#71).
         AboveFooter
       end
 
@@ -142,12 +156,13 @@ module Burl
         @kit_panels[id] ||= HostPanel.new(self, id)
       end
 
-      # The panel the current mode opens, or nil when it opens none that
-      # is declared through the kit. `in` with no `else` (#510): a mode
-      # added to `App::Mode` fails to compile until it says here whether
-      # it opens a panel. The five popup menus answer nil because they
-      # are slice 4's; their overlay labels are still
-      # `#popup_menu_overlay`'s.
+      # The panel or menu the current mode opens, or nil when it opens
+      # nothing that covers the frame. Since #571 slice 4 every mode with
+      # an overlay is here, so this is the whole of what
+      # `#modal_overlay` reports: one exhaustive map again, as that
+      # method's comment asked. `in` with no `else` (#510): a mode added
+      # to `App::Mode` fails to compile until it says here whether it
+      # opens anything.
       private def open_kit_panel : RaylibCompose::Panel?
         case @mode
         in Mode::FileBrowser  then kit_panel(HostPanel::Id::FileBrowser)
@@ -162,8 +177,30 @@ module Burl
         in Mode::MergePreview then kit_panel(HostPanel::Id::MergePreview)
         in Mode::ImportPick   then kit_panel(HostPanel::Id::ImportPick)
         in Mode::Tracing      then kit_panel(HostPanel::Id::Tracing)
-        in Mode::FileMenu, Mode::ContextMenu, Mode::ViewMenu, Mode::SectionMenu, Mode::SpellMenu,
-           Mode::Tree, Mode::EditBody, Mode::EditGuidance, Mode::Rename, Mode::Find,
+        in Mode::FileMenu     then kit_panel(HostPanel::Id::FileMenu)
+        in Mode::ContextMenu  then kit_panel(HostPanel::Id::ContextMenu)
+        in Mode::ViewMenu     then kit_panel(HostPanel::Id::ViewMenu)
+        in Mode::SectionMenu  then kit_panel(HostPanel::Id::SectionMenu)
+        in Mode::SpellMenu    then kit_panel(HostPanel::Id::SpellMenu)
+          # --- the modes that cover nothing, named rather than defaulted ---
+          #
+          # **`in` with no `else`, and it is the guard this method's own
+          # comment has been asking for (#510).** That comment already
+          # says an overlay the manifest forgot to name is an overlay the
+          # "no ink outside the declared regions" rule cannot see, and
+          # calls it the shape `ContextMenu`'s missing arm took once. An
+          # `else` is how a *new* mode joins that shape: it returns nil,
+          # and five readers all take nil to mean no overlay is up.
+          # `app_manifest.cr` writes no region for it,
+          # `#draw_tree_column` stops reporting the rows under it as
+          # occluded, `app_body.cr`'s link cursor and
+          # `app_write_conflicts.cr`'s conflict hover both draw *through*
+          # it, and `app_shader_offer.cr` accepts presses through it.
+          # Every one of the five fails confident.
+          #
+          # So the modes that cover nothing say so by name. These seven
+          # are whole-window modes with no panel at all.
+        in Mode::Tree, Mode::EditBody, Mode::EditGuidance, Mode::Rename, Mode::Find,
            Mode::Tasks, Mode::Dictionary, Mode::Search
           nil
         end
@@ -172,10 +209,12 @@ module Burl
       private def kit_panel_layer(panel : RaylibCompose::Panel) : KitLayer
         return KitLayer::Floating unless panel.is_a?(HostPanel)
         case panel.id
-        in .file_browser?  then KitLayer::AboveFooter
-        in .line_conflict? then KitLayer::InBody
+        in .spell_menu?                then KitLayer::BodyMenu
+        in .line_conflict?             then KitLayer::BodyPanel
+        in .section_menu?, .view_menu? then KitLayer::AboveContext
+        in .file_browser?              then KitLayer::AboveFooter
         in .icon_picker?, .settings?, .theme_editor?, .conflicts?, .merge_editor?,
-           .serve?, .merge_preview?, .import_pick?, .tracing?
+           .serve?, .merge_preview?, .import_pick?, .tracing?, .file_menu?, .context_menu?
           KitLayer::Floating
         end
       end
@@ -294,6 +333,11 @@ module Burl
         in .merge_preview? then merge_preview_bounds
         in .import_pick?   then import_pick_bounds
         in .tracing?       then tracing_panel_bounds
+        in .file_menu?     then popup_bounds(@file_menu)
+        in .context_menu?  then popup_bounds(@context_menu)
+        in .view_menu?     then popup_bounds(@view_menu)
+        in .section_menu?  then section_menu_bounds
+        in .spell_menu?    then popup_bounds(@spell_menu)
         end
       end
 
@@ -310,6 +354,11 @@ module Burl
         in .merge_preview? then draw_merge_preview_panel
         in .import_pick?   then draw_import_pick
         in .tracing?       then draw_tracing_panel
+        in .file_menu?     then draw_file_menu
+        in .context_menu?  then draw_context_menu
+        in .view_menu?     then draw_view_menu
+        in .section_menu?  then draw_section_menu
+        in .spell_menu?    then draw_spell_menu
         end
       end
 
@@ -326,15 +375,21 @@ module Burl
         in .merge_preview? then update_merge_preview
         in .import_pick?   then update_import_pick
         in .tracing?       then update_tracing
+        in .file_menu?     then update_file_menu
+        in .context_menu?  then update_context_menu
+        in .view_menu?     then update_view_menu
+        in .section_menu?  then update_section_menu
+        in .spell_menu?    then update_spell_menu
         end
       end
 
-      # --- the two offer strips (#571 slice 3) -------------------------
+      # --- the offer strips and the in-body cards (#571 slices 3, 4) ----
       #
       # Declared as kit Surfaces: the name and the regions come from the
-      # declaration, and the drawing is still the strip's own method. The
-      # host computes each rectangle from the bounds method both already
-      # had, every frame.
+      # declaration, and the drawing is still each one's own method. The
+      # host computes each rectangle every frame: a strip's from the
+      # bounds method it already had, a card's as the body pane it is
+      # clipped to.
 
       include HostSurface::Host
 
@@ -349,11 +404,16 @@ module Burl
           case id
           in .shader_offer?   then shader_offer_bounds
           in .guidance_offer? then guidance_offer_bounds
+            # The cards are handed the body pane they are clipped to --
+            # the scissor rectangle `#draw` opens around them -- and
+            # place themselves inside it, as they always have.
+          in .link_picker?, .conflict_hover?
+            {@body_pane_x, 0, @body_pane_width, content_h}
           end
         RaylibCompose::Rect.new(x, y, w, h)
       end
 
-      private def draw_kit_strip(id : HostSurface::Id) : Nil
+      private def draw_host_surface(id : HostSurface::Id) : Nil
         draw_kit_surface(kit_surface(id), kit_surface_rect(id))
       end
 
@@ -361,6 +421,8 @@ module Burl
         case id
         in .shader_offer?   then draw_shader_offer
         in .guidance_offer? then draw_guidance_offer
+        in .link_picker?    then draw_link_picker
+        in .conflict_hover? then draw_body_conflict_hover
         end
       end
     end
