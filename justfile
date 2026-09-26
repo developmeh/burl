@@ -372,7 +372,7 @@ check:
     fi
 
 # ---------------------------------------------------------------------
-# The local Crystal loop: `just spec [todotxt|plantuml|raylib-widgets|backend|ui] [args]`.
+# The local Crystal loop: `just spec [todotxt|plantuml|raylib-widgets|raylib-compose|backend|ui] [args]`.
 #
 # Not a substitute for `just check` -- it runs against this checkout's
 # `lib/`, which is a hand-vendored symlink farm rather than the pinned
@@ -396,19 +396,19 @@ check:
 # rather than a list of the fast ones: a new zero-dependency shard
 # should get the fast path by default rather than by being remembered.
 
-# The local Crystal loop -- one shard or all five, seconds instead of minutes.
+# The local Crystal loop -- one shard or all six, seconds instead of minutes.
 spec *ARGS:
     #!/usr/bin/env bash
     set -uo pipefail
     cd "{{ justfile_directory() }}"
     set -- {{ ARGS }}
 
-    shards=(todotxt plantuml raylib-widgets backend ui)
+    shards=(todotxt plantuml raylib-widgets raylib-compose backend ui)
     case "${1:-}" in
-      todotxt|plantuml|raylib-widgets|backend|ui) shards=("$1"); shift ;;
+      todotxt|plantuml|raylib-widgets|raylib-compose|backend|ui) shards=("$1"); shift ;;
       "") ;;
       -*) ;;
-      *) echo "unknown shard ${1:?}; expected todotxt, plantuml, raylib-widgets, backend or ui" >&2; exit 2 ;;
+      *) echo "unknown shard ${1:?}; expected todotxt, plantuml, raylib-widgets, raylib-compose, backend or ui" >&2; exit 2 ;;
     esac
 
     rc=0
@@ -594,7 +594,7 @@ format:
     # in, and no two of them are compared by anything. The grid of which
     # shard is in which, measured rather than recalled, is in
     # CONTRIBUTING.md under "Adding a shard".
-    paths=(backend burl-otel todotxt plantuml raylib-widgets ui play.cr seed_playground.cr)
+    paths=(backend burl-otel todotxt plantuml raylib-widgets raylib-compose ui play.cr seed_playground.cr)
 
     # `just spec`'s rule: use the `crystal` on PATH if there is one, and
     # fall back to the dev shell only if there is not. The formatter
@@ -705,7 +705,7 @@ lint:
     # answer, so a scratch file anywhere else is not this gate's
     # business and blocking on it would teach people to skip the gate.
     untracked="$(git ls-files --others --exclude-standard -- \
-      .ameba.yml backend/src todotxt/src plantuml/src raylib-widgets/src \
+      .ameba.yml backend/src todotxt/src plantuml/src raylib-widgets/src raylib-compose/src \
       ui/src play.cr seed_playground.cr)"
     if [ -n "$untracked" ]; then
       echo "refusing to run: nix cannot see these, so ameba would not read them." >&2

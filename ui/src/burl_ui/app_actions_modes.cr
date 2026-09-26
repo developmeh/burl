@@ -274,7 +274,7 @@ module Burl
           # reopening the panel is not resuming a task in it.
           "help" => -> {
             @mode = Mode::Help
-            @help_scroll = RaylibWidgets::Scrollbar.new
+            @help_panel = HelpPanel.new(MENU_FONT_SIZE)
             nil
           },
           # #394's serve panel. Opening it never starts the server on its

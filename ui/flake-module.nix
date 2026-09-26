@@ -98,6 +98,17 @@
           ../raylib-widgets/shard.yml
         ];
       };
+      # raylib-compose (#571), the composition kit, required DIRECTLY by
+      # `ui/`. Headless like the others: its protocol is raylib-free, and
+      # only `raylib_adapter.cr` needs raylib-cr, which `vendorShards`
+      # already brings.
+      composeSrc = lib.fileset.toSource {
+        root = ../raylib-compose;
+        fileset = lib.fileset.unions [
+          ../raylib-compose/src
+          ../raylib-compose/shard.yml
+        ];
+      };
 
       # The UI's text font (ui/src/burl_ui/fonts.cr). A nixpkgs store
       # path rather than a .ttf committed into this repo, for the same
@@ -525,9 +536,10 @@
       # of that list, and this is exactly the second copy it means.
       backendVendorShards = (import ../backend/shards.nix { inherit pkgs lib; }).vendorShards;
       vendorShardsHeadless = ''
-        mkdir -p lib/burl-backend lib/raylib-widgets lib/todotxt lib/burl-otel lib/db lib/sqlite3 lib/cmark lib/clay-cr
+        mkdir -p lib/burl-backend lib/raylib-widgets lib/raylib-compose lib/todotxt lib/burl-otel lib/db lib/sqlite3 lib/cmark lib/clay-cr
         cp -r ${backendSrc}/. lib/burl-backend/
         cp -r ${widgetsSrc}/. lib/raylib-widgets/
+        cp -r ${composeSrc}/. lib/raylib-compose/
         cp -r ${todotxtSrc}/. lib/todotxt/
         cp -r ${burlOtelSrc}/. lib/burl-otel/
         cp -r ${crystal-db-src}/. lib/db/
@@ -1469,11 +1481,12 @@
         # next to the Crystal build below, and it needs no display --
         # a darwin `nix flake check` refuses a new `draw_line` too.
         burl-gl-primitives = pkgs.runCommand "burl-gl-primitives" { } ''
-          mkdir -p ui raylib-widgets
+          mkdir -p ui raylib-widgets raylib-compose
           cp -r ${./src} ui/src
           cp -r ${../raylib-widgets/src} raylib-widgets/src
+          cp -r ${../raylib-compose/src} raylib-compose/src
           cp ${./gl-primitive-check.sh} gl-primitive-check.sh
-          bash gl-primitive-check.sh ui/src raylib-widgets/src
+          bash gl-primitive-check.sh ui/src raylib-widgets/src raylib-compose/src
           touch $out
         '';
 

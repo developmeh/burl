@@ -539,7 +539,7 @@ module Burl
         # "list order matches when each mode was added" reason above --
         # it is opened from the File menu, which every other overlay
         # here can close first, so ordering against them is arbitrary.
-        draw_help_panel if @mode == Mode::Help
+        draw_kit_panel(@help_panel) if @mode == Mode::Help
         # #394's serve panel, same gating as everything above it -- a run
         # that never clicks "Serve..." draws not one pixel of it and
         # constructs no `Burl::Serve::Host`.
@@ -1402,7 +1402,7 @@ module Burl
         in Mode::Help
           # :ditto: -- a fixed box, no dropdown, no anchoring
           # arithmetic. #352.
-          {"panel.help", help_panel_bounds}
+          kit_panel_overlay(@help_panel)
         in Mode::Serve
           # :ditto: -- a fixed box, no dropdown, no anchoring arithmetic.
           # #394.

@@ -34,7 +34,7 @@
 # self, so a fixture change that quietly selected a different note would
 # still photograph something and still pass.
 mode Help
-# The panel at the geometry `#help_panel_bounds` computes for 800x450.
+# The panel at the geometry `HelpPanel#placement` computes for 800x450.
 # Pinned because a panel that stopped crossing the body pane would stop
 # exercising #474 while still satisfying every other line here.
 region panel.help 119 24 562 382

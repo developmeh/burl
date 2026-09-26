@@ -1,20 +1,24 @@
 require "./spec_helper"
-require "../src/burl_ui/thin_lines"
+require "../src/raylib-compose/thin_lines"
 
 # `ThinLines` is the one copy of the arithmetic that both draws a 1px
-# line or outline (`App#draw_thin_outline`, `#draw_hrule`, `#draw_vrule`)
-# and records it as a region (`#record_thin_outline`, `#record_hrule`,
-# `#record_vrule`, #250). Neither side can be specced here -- both are on
-# `App`, which needs raylib, and this binary vendors none (#272) -- so
-# these examples pin the rectangles themselves. A change to any of them
-# moves the ink and the recorded region together, and fails here first.
+# line or outline (burl's `App#draw_thin_outline`, `#draw_hrule`,
+# `#draw_vrule`, and this kit's `RaylibCanvas#outline`) and records it as
+# a region (`#record_thin_outline`, `#record_hrule`, `#record_vrule`,
+# #250). No draw side can be specced here -- each needs raylib, and this
+# binary links none -- so these examples pin the rectangles themselves. A
+# change to any of them moves the ink and the recorded region together,
+# and fails here first.
+#
+# Moved here from `ui/spec/` with the module (#571 slice 1), unchanged
+# but for the namespace.
 private def outline(x, y, w, h)
   rects = [] of Tuple(Int32, Int32, Int32, Int32)
-  Burl::UI::ThinLines.each_outline_rect(x, y, w, h) { |rx, ry, rw, rh| rects << {rx, ry, rw, rh} }
+  RaylibCompose::ThinLines.each_outline_rect(x, y, w, h) { |rx, ry, rw, rh| rects << {rx, ry, rw, rh} }
   rects
 end
 
-describe Burl::UI::ThinLines do
+describe RaylibCompose::ThinLines do
   describe ".each_outline_rect" do
     it "is top, bottom, left, right for an ordinary box" do
       outline(10, 20, 5, 4).should eq [
@@ -67,23 +71,23 @@ describe Burl::UI::ThinLines do
 
   describe ".hrule_rect" do
     it "is one row at y, w wide" do
-      Burl::UI::ThinLines.hrule_rect(0, 430, 800).should eq({0, 430, 800, 1})
+      RaylibCompose::ThinLines.hrule_rect(0, 430, 800).should eq({0, 430, 800, 1})
     end
 
     it "is nil with no width" do
-      Burl::UI::ThinLines.hrule_rect(0, 430, 0).should be_nil
-      Burl::UI::ThinLines.hrule_rect(0, 430, -1).should be_nil
+      RaylibCompose::ThinLines.hrule_rect(0, 430, 0).should be_nil
+      RaylibCompose::ThinLines.hrule_rect(0, 430, -1).should be_nil
     end
   end
 
   describe ".vrule_rect" do
     it "is the column to the left of x, which is where #329 pinned the rule" do
-      Burl::UI::ThinLines.vrule_rect(580, 0, 430).should eq({579, 0, 1, 430})
+      RaylibCompose::ThinLines.vrule_rect(580, 0, 430).should eq({579, 0, 1, 430})
     end
 
     it "is nil with no height" do
-      Burl::UI::ThinLines.vrule_rect(580, 0, 0).should be_nil
-      Burl::UI::ThinLines.vrule_rect(580, 0, -1).should be_nil
+      RaylibCompose::ThinLines.vrule_rect(580, 0, 0).should be_nil
+      RaylibCompose::ThinLines.vrule_rect(580, 0, -1).should be_nil
     end
   end
 end

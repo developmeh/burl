@@ -64,8 +64,8 @@
 @footer_file_text ui/src/burl_ui/app_footer.cr multi-writer
 @footer_save_text ui/src/burl_ui/app.cr multi-writer
 @footer_save_text ui/src/burl_ui/app_footer.cr multi-writer
-@help_scroll ui/src/burl_ui/app_actions_modes.cr multi-writer
-@help_scroll ui/src/burl_ui/app_help.cr multi-writer
+@help_panel ui/src/burl_ui/app_actions_modes.cr multi-writer
+@help_panel ui/src/burl_ui/app_help.cr multi-writer
 @link_status ui/src/burl_ui/app.cr multi-writer
 @link_status ui/src/burl_ui/app_attachments.cr multi-writer
 @link_status ui/src/burl_ui/app_context_menu.cr multi-writer

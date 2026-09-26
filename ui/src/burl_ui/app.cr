@@ -287,7 +287,7 @@ module Burl
         # `#editing_body?` gets no arm (the keyboard was never in the
         # body), `mode_chip` gets no arm either (it is an overlay over
         # the tree, not a third place the keyboard is), and `"escape"`
-        # needs no cleanup arm of its own -- `@help_scroll` is rebuilt
+        # needs no cleanup arm of its own -- `@help_panel` is rebuilt
         # fresh every time the row opens it (`app_actions.cr`), so there
         # is nothing in the panel that is only true while it is open.
         # See `app_help.cr`.
@@ -5113,7 +5113,7 @@ module Burl
           in Mode::EditGuidance
             update_edit_guidance
           in Mode::Help
-            update_help
+            update_kit_panel(@help_panel)
           in Mode::Serve
             update_serve
           in Mode::MergePreview

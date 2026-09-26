@@ -206,6 +206,101 @@ module Burl
         true
       end
 
+      # The three wheel steps that need nothing from the steps around
+      # them (#327, #525, #571): true when `step` was one. Split out of
+      # `#run_script_step` for its cyclomatic budget when `help-wheel:`
+      # arrived, on `#run_link_arrival_step?`'s precedent; the steps and
+      # their comments are unchanged.
+      private def run_wheel_step?(step : String) : Bool
+        # "context-wheel:x:y:notches" -- #327's wheel over the CONTEXT
+        # column, turned `notches` times at (x, y). The sign convention
+        # and the negation are `matrix-wheel:`'s in `#run_script_step`, restated here
+        # only by copying it: positive scrolls the column's contents up,
+        # which is what a reader means by "scroll down".
+        #
+        # Through `#handle_context_wheel`, the same method a real wheel
+        # reaches, so a step cannot scroll a column the pointer could not
+        # -- over the tree, over the body, or over a column with nothing
+        # below the fold, this moves nothing exactly as a real wheel
+        # moves nothing.
+        #
+        # **What this cannot see is which of the two call sites exists.**
+        # `#run_script` replays its steps before the first frame and
+        # never touches `Raylib.get_mouse_wheel_move`, so it reaches the
+        # handler without going through either `#update_tree`'s wheel
+        # block or `#update_edit_body`'s. Those two are the half of #211
+        # and #217 that keeps getting fixed once; a scenario proves the
+        # column scrolls, and only xdotool on a real display proves it
+        # scrolls in both modes.
+        # "guidance-wheel:x:y:notches" -- #525's wheel over the guidance
+        # box, and it carries `context-wheel:`'s own caveat verbatim
+        # because it is the same one: this calls the handler directly
+        # and never asks `Raylib.get_mouse_wheel_move`, so it proves the
+        # box scrolls and proves nothing about WHICH of the three real
+        # call sites exist. Only xdotool on a real display can answer
+        # that, and the three are `app.cr`'s tree block,
+        # `app_body.cr`'s edit-body block, and
+        # `app_guidance.cr`'s own `#update_edit_guidance`.
+        if step.starts_with?("guidance-wheel:")
+          x_s, y_s, n_s = step[15..].split(':')
+          # **Refuses rather than returning quietly.** `#327` is the
+          # precedent and it cost two scenarios recording
+          # byte-identical goldens several notches apart: a wheel step
+          # whose handler declines does nothing, SILENTLY, and the
+          # harness passes. `context-wheel:` still has that shape.
+          #
+          # This one raises, so a scenario that scrolls nothing is a
+          # red run with a sentence in it rather than a golden of an
+          # unscrolled box. The handler returns false for a pointer
+          # outside the box and for a box that cannot scroll, and both
+          # of those are authoring mistakes in a scenario whose whole
+          # subject is scrolling.
+          unless handle_guidance_wheel(x_s.to_i, y_s.to_i, -n_s.to_f32)
+            bx, by, bw, _ = guidance_header_bounds
+            raise "guidance-wheel: declined at (#{x_s}, #{y_s}) -- " \
+                  "shown=#{guidance_section_shown?} shown_note=#{@guidance_shown_note} " \
+                  "box=#{bx},#{by},#{bw},#{guidance_section_h} " \
+                  "max_offset=#{@guidance_scroll.max_offset} " \
+                  "total=#{@guidance_scroll.total} visible=#{@guidance_scroll.visible}"
+          end
+          return true
+        end
+        if step.starts_with?("context-wheel:")
+          x_s, y_s, n_s = step[14..].split(':')
+          handle_context_wheel(x_s.to_i, y_s.to_i, -n_s.to_f32)
+          return true
+        end
+        # "help-wheel:notches" -- the wheel over burl-ui(1)'s panel
+        # (#352), turned `notches` times; positive scrolls down, with the
+        # negation `matrix-wheel:` argues for. No coordinates, because the
+        # panel scrolls wherever the pointer is.
+        #
+        # Added for #571 slice 1, which moves the panel into the
+        # composition kit: no scenario had ever drawn the panel at an
+        # offset above 0, so nothing could see the move get the scrolled
+        # draw wrong. Through `HelpPanel#update`, the method a real wheel
+        # reaches, handed an `Input` carrying only the wheel: the kit's
+        # input is a value, so a step builds one rather than stubbing
+        # raylib. (Before the move it went through `#scroll_help`, the
+        # same three lines split out of `#update_help`.)
+        #
+        # It raises when the offset does not move, on `guidance-wheel:`'s
+        # argument: a wheel step that declines silently records a golden
+        # of an unscrolled panel. And it carries this file's caveat:
+        # `#run_script` never asks `Raylib.get_mouse_wheel_move`.
+        if step.starts_with?("help-wheel:")
+          before = @help_panel.scroll_offset
+          wheel = RaylibCompose::Input.new(escape_pressed: false, left_pressed: false,
+            wheel: -step[11..].to_f32, mouse_x: 0, mouse_y: 0)
+          @help_panel.update(wheel, @help_panel.placement(kit_viewport))
+          if @help_panel.scroll_offset == before
+            raise "help-wheel: declined -- mode=#{@mode} offset=#{before} lines=#{HelpText::LINES.size}"
+          end
+          return true
+        end
+        false
+      end
+
       private def run_script_step(step : String) : Nil
         if step.starts_with?("click:")
           x_s, y_s = step[6..].split(':')
@@ -327,64 +422,7 @@ module Burl
           handle_calendar_wheel(x_s.to_i, y_s.to_i, -n_s.to_f32)
           return
         end
-        # "context-wheel:x:y:notches" -- #327's wheel over the CONTEXT
-        # column, turned `notches` times at (x, y). The sign convention
-        # and the negation are `matrix-wheel:`'s above, restated here
-        # only by copying it: positive scrolls the column's contents up,
-        # which is what a reader means by "scroll down".
-        #
-        # Through `#handle_context_wheel`, the same method a real wheel
-        # reaches, so a step cannot scroll a column the pointer could not
-        # -- over the tree, over the body, or over a column with nothing
-        # below the fold, this moves nothing exactly as a real wheel
-        # moves nothing.
-        #
-        # **What this cannot see is which of the two call sites exists.**
-        # `#run_script` replays its steps before the first frame and
-        # never touches `Raylib.get_mouse_wheel_move`, so it reaches the
-        # handler without going through either `#update_tree`'s wheel
-        # block or `#update_edit_body`'s. Those two are the half of #211
-        # and #217 that keeps getting fixed once; a scenario proves the
-        # column scrolls, and only xdotool on a real display proves it
-        # scrolls in both modes.
-        # "guidance-wheel:x:y:notches" -- #525's wheel over the guidance
-        # box, and it carries `context-wheel:`'s own caveat verbatim
-        # because it is the same one: this calls the handler directly
-        # and never asks `Raylib.get_mouse_wheel_move`, so it proves the
-        # box scrolls and proves nothing about WHICH of the three real
-        # call sites exist. Only xdotool on a real display can answer
-        # that, and the three are `app.cr`'s tree block,
-        # `app_body.cr`'s edit-body block, and
-        # `app_guidance.cr`'s own `#update_edit_guidance`.
-        if step.starts_with?("guidance-wheel:")
-          x_s, y_s, n_s = step[15..].split(':')
-          # **Refuses rather than returning quietly.** `#327` is the
-          # precedent and it cost two scenarios recording
-          # byte-identical goldens several notches apart: a wheel step
-          # whose handler declines does nothing, SILENTLY, and the
-          # harness passes. `context-wheel:` still has that shape.
-          #
-          # This one raises, so a scenario that scrolls nothing is a
-          # red run with a sentence in it rather than a golden of an
-          # unscrolled box. The handler returns false for a pointer
-          # outside the box and for a box that cannot scroll, and both
-          # of those are authoring mistakes in a scenario whose whole
-          # subject is scrolling.
-          unless handle_guidance_wheel(x_s.to_i, y_s.to_i, -n_s.to_f32)
-            bx, by, bw, _ = guidance_header_bounds
-            raise "guidance-wheel: declined at (#{x_s}, #{y_s}) -- " \
-                  "shown=#{guidance_section_shown?} shown_note=#{@guidance_shown_note} " \
-                  "box=#{bx},#{by},#{bw},#{guidance_section_h} " \
-                  "max_offset=#{@guidance_scroll.max_offset} " \
-                  "total=#{@guidance_scroll.total} visible=#{@guidance_scroll.visible}"
-          end
-          return
-        end
-        if step.starts_with?("context-wheel:")
-          x_s, y_s, n_s = step[14..].split(':')
-          handle_context_wheel(x_s.to_i, y_s.to_i, -n_s.to_f32)
-          return
-        end
+        return if run_wheel_step?(step)
         # "split-drag:x" -- moves the tree/body divider to x, the way a
         # real mouse moves it: press near the divider where it currently
         # is, move to x while held, release. Three calls to

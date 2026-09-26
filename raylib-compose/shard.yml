@@ -1,0 +1,43 @@
+name: raylib-compose
+version: 0.1.0
+
+authors:
+  - Paul Scarrone <paul@scarrone.co>
+
+description: >
+  A UI-composition kit: the Surface, panel and action protocols a
+  consumer composes its screen from, with a renderer adapter as the only
+  layer allowed to name a raylib type. burl is its first consumer
+  (#571; ADRs 0046-0048).
+
+license: MIT
+
+# The canonical repository, which is burl's while this shard lives
+# inside it -- burl-otel's own shard.yml says the same for the same
+# reason. It is a `path:` dependency from `ui/`, so nothing resolves
+# against this URL yet.
+repository: https://git.sr.ht/~ninjapanzer/burl
+homepage: https://sr.ht/~ninjapanzer/burl
+
+# **raylib-cr is the adapter's dependency, not the protocol's.** Only
+# `src/raylib-compose/raylib_adapter.cr` requires it, and `raylib-compose.cr`
+# does not require that file, so this shard's own specs compile and run
+# with `crystal spec` and no `lib/` at all. Pinned to the commit
+# ui/shard.yml pins, because an unpinned binding to a C library fails as
+# struct-layout corruption at runtime rather than as a build error, and
+# two pins that disagree would be resolved by whichever `shards` read
+# last.
+#
+# `raylib-widgets` is deliberately NOT a dependency. A panel owns
+# whatever widget state it needs (burl's help panel holds a
+# `RaylibWidgets::Scrollbar`), and the protocol needs no widget to say
+# where a panel goes, what it draws or what it declares.
+dependencies:
+  raylib-cr:
+    github: sol-vin/raylib-cr
+    commit: efaf862aa45a3b0f76b2a27f7b7968feb2c469e5
+
+# 1.14.0, measured the way burl-otel's shard.yml measures its floor:
+# nothing in `src/` calls a 1.19-only API (`Time.instant` and
+# `Time::Instant` grep to nothing here).
+crystal: ">= 1.14.0"

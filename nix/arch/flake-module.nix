@@ -50,6 +50,9 @@
           # nothing, and without the `find` entry the source arrives in
           # the sandbox and nothing walks it.
           ../../burl-otel/src
+          # #571: the composition kit, in both of arch's lists, and read
+          # by `layering-check.sh`'s rule 4 as well as the shape rules.
+          ../../raylib-compose/src
         ];
       };
     in

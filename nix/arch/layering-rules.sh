@@ -215,3 +215,80 @@ layering_rule3_violations() {
     }
   ' "$lines" | sort -u >"$out"
 }
+
+# Where raylib-compose names a raylib type or requires raylib-cr, outside
+# its renderer adapter (#571: "no raylib type is named in the shard
+# outside its renderer adapter").
+#
+# Input is `grep -Hn ''` over every `.cr` under `raylib-compose/src`:
+# `<path>:<line>:<text>`. Output is `<path> <token> names-raylib`, with no
+# line number, on this file's rule that a violation which merely moved
+# must not read as new.
+#
+# Two arms, each with a selftest fixture only it catches:
+#
+#   A. a raylib identifier: `Raylib::` or `Raylib.`, on a word boundary,
+#      so the shard's own `RaylibCompose::` and `RaylibWidgets::` are
+#      not violations;
+#   B. `require "raylib-cr..."`.
+#
+# **The adapter is exempt by its one path, not by its name**:
+# `raylib-compose/src/raylib-compose/raylib_adapter.cr`, compared exactly
+# after the repo root is stripped. The first version exempted any line
+# whose path merely contained `/raylib_adapter.cr:`, so a second file of
+# that name anywhere in the shard -- or a directory named so -- was
+# exempt too, and nothing said so (the support seat, on 1307f63e).
+#
+# **A comment is cut at the first `#` that does not open an
+# interpolation.** The first version cut at the first `#` of any kind,
+# which is also where `#{` starts, so `raise "bad #{Raylib.get_mouse_x}"`
+# scored 0 -- measured with this function by the support seat, and it is
+# the selftest's `rc-interp` fixture now.
+#
+# **It still fails confident, for two reasons.** It is lexical, so a
+# name reached through a macro or an alias is invisible to it. And a `#`
+# inside a string literal that is not an interpolation -- `"#fff"` --
+# still reads as a comment, so a raylib name after one on the same line
+# is dropped. A red is always real; a green is weaker than it looks.
+RULE4_ADAPTER="raylib-compose/src/raylib-compose/raylib_adapter.cr"
+
+layering_rule4_violations() {
+  local lines="$1" out="$2" strip="${3:-}"
+  while IFS=: read -r path _ text; do
+    [ -n "$strip" ] && path="${path#"$strip"/}"
+    [ "$path" = "$RULE4_ADAPTER" ] && continue
+    printf '%s\n' "$text" |
+      sed -E 's/#([^{].*)?$//' |
+      grep -oE '(^|[^A-Za-z0-9_])Raylib(::|\.)[A-Za-z_]*|require[[:space:]]+"raylib-cr[^"]*"' |
+      sed -E 's/^[^A-Za-z]//; s/[[:space:]]+/ /g; s/ /_/g' |
+      while IFS= read -r token; do
+        echo "$path $token names-raylib"
+      done
+  done <"$lines" | sort -u >"$out"
+}
+
+# Whether rule 4 has anything to rule ON: the adapter exists in the
+# population, at its one path, and arm A matches in it. **A rule that
+# looks for an absence needs a case producing a presence**, and the
+# adapter is that case: if the pattern stops matching raylib there, it
+# cannot match it anywhere, and every green after that is worthless.
+layering_rule4_standing() {
+  local lines="$1" strip="${2:-}"
+  local found=0 path text
+  while IFS=: read -r path _ text; do
+    [ -n "$strip" ] && path="${path#"$strip"/}"
+    [ "$path" = "$RULE4_ADAPTER" ] || continue
+    if printf '%s\n' "$text" | grep -qE '(^|[^A-Za-z0-9_])Raylib(::|\.)'; then
+      found=1
+      break
+    fi
+  done <"$lines"
+  if [ "$found" -ne 1 ]; then
+    echo "layering-check: refusing -- raylib-compose's adapter" \
+      "($RULE4_ADAPTER) is missing from the population or names no raylib" \
+      "identifier this rule's pattern matches, so the pattern could not see" \
+      "a raylib name outside the adapter either." >&2
+    return 2
+  fi
+  return 0
+}

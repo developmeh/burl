@@ -818,6 +818,16 @@ file-menu-open	file-menu
 # what asserts the fix. Worth knowing before somebody adds a rule here
 # expecting it to catch a regression.
 help-over-markdown-note	expand-all,down,down,down,help
+# #571 slice 1: the same panel scrolled two notches, so its first drawn
+# line is the page's seventh (offset 6: three lines a notch, the
+# arithmetic `#scroll_help` shares with a real wheel). Every other frame
+# of this panel draws it at offset 0, so a move of the panel into the
+# composition kit that got the scrolled draw wrong -- the offset, the
+# `first...last` window, the row stepping -- was invisible to the corpus.
+# Recorded on the code BEFORE that move, so the move is measured against
+# it rather than blessed by it. `help-wheel:` raises if the offset does
+# not move, so this cannot quietly record an unscrolled panel.
+help-scrolled	expand-all,down,down,down,help,help-wheel:2
 
 # "Open recent >" (ticket #11): the same dropdown, with the remembered
 # databases in it instead of the fixed entries. This scenario is only

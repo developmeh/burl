@@ -77,7 +77,14 @@ absences are decisions and which are drift.
 | todotxt | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — |
 | plantuml | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — | — | — | — |
 | burl-otel | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — | — | — | — |
+| raylib-compose | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — | — | — | — |
 | pglite-embed | ✓ | — | — | — | — | — | — | — | ✓ | ✓ | ✓ | — |
+
+The `raylib-compose` row was added with the shard (#571, 2026-09-25).
+Its fmt and ameba columns were proved by planting a defect, and each
+gate named the planted file. Coverage and docs are absent on purpose,
+as they are for `burl-otel`: its specs run in `checks.raylib-compose-spec`,
+and nothing measures their coverage yet.
 
 Where each column lives:
 

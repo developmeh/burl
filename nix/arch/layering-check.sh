@@ -5,6 +5,7 @@
 #   1. backend never requires ui or raylib
 #   2. raylib-widgets never requires burl
 #   3. no mcp tool section reaches into another section
+#   4. raylib-compose names raylib only in its adapter (#571)
 #
 # Rule 3 arrived with the `tools.cr` split, and it is the rule that makes
 # that split a layering rather than a filing system: the eight sections
@@ -149,5 +150,23 @@ layering_rule3_standing "$mcp_root/tools" "$work/mcp-lines" 8 || exit 2
 
 layering_rule3_violations "$work/mcp-lines" "$work/rule3" "$root"
 arch_rule "no mcp tool section reaches into another section" "$work/rule3"
+
+
+# --- rule 4: raylib-compose names raylib only in its adapter -------------
+#
+# #571: "no raylib type is named in the shard outside its renderer
+# adapter". The population is every line of the shard's source, the
+# adapter included, because the adapter is this rule's presence control
+# (`layering_rule4_standing`).
+echo "rule: raylib-compose names raylib only in its adapter"
+
+find "$root/raylib-compose/src" -name '*.cr' -print0 |
+  xargs -0 grep -Hn '' >"$work/rc-lines" || true
+
+arch_population "lines in raylib-compose/src" "$work/rc-lines"
+layering_rule4_standing "$work/rc-lines" "$root" || exit 2
+
+layering_rule4_violations "$work/rc-lines" "$work/rule4" "$root"
+arch_rule "raylib-compose names raylib only in its adapter" "$work/rule4"
 
 exit "$arch_rc"

@@ -42,6 +42,7 @@
           ../../todotxt/src
           ../../plantuml/src
           ../../raylib-widgets/src
+          ../../raylib-compose/src
           ../../ui/src
           ../../play.cr
           ../../seed_playground.cr
