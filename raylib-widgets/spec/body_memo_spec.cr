@@ -60,6 +60,24 @@ describe RaylibWidgets::BodyMemo do
     memo.hits.should eq 2
   end
 
+  # Texture safety, not only allocation. `App#reset_to!` unloads every
+  # texture while `@body_structured_memo`'s cached spans still hold them
+  # by value, and installs a NEW editor, into which the reopened note is
+  # read as new Strings. This miss is the only thing that keeps a
+  # post-swap hit -- a draw of freed texture ids, the second route to
+  # #477's symptom -- unreachable. Equal text, same key, fresh editor:
+  # it must recompute.
+  it "misses on equal text in a fresh editor" do
+    body = "![card](test-card.png)\nsecond line"
+    memo = RaylibWidgets::BodyMemo(String, Int32).new
+    memo.get(RaylibWidgets::TextEditor.new(body), 1) { |_| "old textures" }
+
+    reloaded = String.build { |io| io << body }
+    fresh = RaylibWidgets::TextEditor.new(reloaded)
+    memo.get(fresh, 1) { |_| "new textures" }.should eq "new textures"
+    memo.hits.should eq 0
+  end
+
   it "caches a nil value rather than treating it as an empty cache" do
     # `#structured_body_lines` returns nil for "this note has no
     # structural rendering", and an empty body is precisely the case
