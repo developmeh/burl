@@ -8,7 +8,7 @@ module Burl
     # merged.
     class App
       private def todo_actions : Hash(String, Proc(Nil))
-        {
+        verb_table({
           # --- #178's TODO section (`app_todo_context.cr`) ----------------
           #
           # The CONTEXT column's first *per-line* controls: they act on
@@ -111,7 +111,7 @@ module Burl
           "todo-ike-delegate" => -> { set_todo_ike_named!(Burl::Ike::DELEGATE) },
           "todo-ike-drop"     => -> { set_todo_ike_named!(Burl::Ike::DROP) },
           "todo-ike-remove"   => -> { remove_todo_ike! },
-        }
+        })
       end
     end
   end

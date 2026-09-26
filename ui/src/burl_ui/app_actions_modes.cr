@@ -21,7 +21,7 @@ module Burl
     # the seam count where it was.
     class App
       private def mode_actions : Hash(String, Proc(Nil))
-        {
+        verb_table({
           # D4. Hands the caret to the body pane. It no longer *opens*
           # anything: the selected note's body is already loaded and
           # already on screen (`#sync_body_to_selection!`), so all that
@@ -252,11 +252,11 @@ module Burl
             @mode = Mode::Tree unless @find_results.empty?
             nil
           },
-        }
+        })
       end
 
       private def panel_actions : Hash(String, Proc(Nil))
-        {
+        verb_table({
           # Settings/fonts (this session) -- a small floating panel built
           # on `RaylibWidgets::PopupMenu`, the same widget a future
           # right-click context menu will use. `refresh_settings_menu`
@@ -308,7 +308,7 @@ module Burl
           # already reach.
           "serve-copy-code" => -> { copy_serve_code! },
           "serve-open-url"  => -> { open_serve_url! },
-        }
+        })
       end
     end
   end

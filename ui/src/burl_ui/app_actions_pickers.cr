@@ -9,7 +9,7 @@ module Burl
     # for how they are merged.
     class App
       private def picker_actions : Hash(String, Proc(Nil))
-        {
+        verb_table({
           # --- #252's personal dictionary panel --------------------------
           #
           # The door (the File menu's `Dictionary (n)` row), the two
@@ -95,11 +95,11 @@ module Burl
           # render scenario reach the written state at all, the same
           # reason every other entry here is one.
           "browse-confirm" => -> { confirm_browse_destination; nil },
-        }
+        })
       end
 
       private def note_actions : Hash(String, Proc(Nil))
-        {
+        verb_table({
           # --- #296's reading-view filter -------------------------------
           #
           # The CONTEXT column's own toggle, and the *only* entry in this
@@ -307,7 +307,7 @@ module Burl
           App.extension_action(".nix") => -> { set_selected_extension!(".nix") },
           App.extension_action(".sh")  => -> { set_selected_extension!(".sh") },
           EXTENSION_NONE_ACTION        => -> { set_selected_extension!(nil) },
-        }
+        })
       end
     end
   end

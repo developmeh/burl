@@ -8,7 +8,7 @@ module Burl
     # see `app_actions.cr` for how they are merged.
     class App
       private def settings_actions : Hash(String, Proc(Nil))
-        {
+        verb_table({
           # The keyboard's (and a scenario's) way to every value the
           # panel's raygui controls can set with the mouse. They are not
           # a parallel implementation of those controls: each one calls
@@ -107,11 +107,11 @@ module Burl
           # different tables -- and a person who meant one and got the
           # other would put a rule in a note or a note in a rule.
           "edit-guidance" => -> { enter_guidance_editor! },
-        }
+        })
       end
 
       private def layout_actions : Hash(String, Proc(Nil))
-        {
+        verb_table({
           "wrap-at-next" => -> { set_wrap_at_index!(@settings.wrap_at_index + 1) },
           # #164's scheme picker, in the same stepping-verb shape and
           # here for the same reason every other settings verb is: a
@@ -246,7 +246,7 @@ module Burl
           "theme-slot-down"  => -> { select_theme_slot!(App.theme_swatch_other_row(@theme_slot)) },
           "theme-slot-reset" => -> { reset_theme_slot! },
           "theme-reset-all"  => -> { reset_theme! },
-        }
+        })
       end
     end
   end

@@ -608,7 +608,7 @@ module Burl
       # every motion without a keypress, and so the keys above name
       # nothing a script cannot.
       private def read_actions : Hash(String, Proc(Nil))
-        {
+        verb_table({
           "read-left"              => -> { read_motion!(:left, false); nil },
           "read-right"             => -> { read_motion!(:right, false); nil },
           "read-word-left"         => -> { read_motion!(:word_left, false); nil },
@@ -627,7 +627,7 @@ module Burl
           "read-extend-end"        => -> { read_motion!(:end, true); nil },
           "read-edit"              => -> { enter_edit_from_read!; nil },
           "read-blur"              => -> { read_blur!; nil },
-        } of String => Proc(Nil)
+        } of String => Proc(Nil))
       end
 
       # --- entering the editor from elsewhere ---------------------------

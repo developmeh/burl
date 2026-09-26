@@ -1463,15 +1463,6 @@ module Burl
         # kept beside the picker rather than in the 429-line table --
         # the direction Paul chose for that table on 2026-09-22.
         @actions = build_actions.merge!(import_pick_actions).merge!(read_actions)
-        # #571 slice 6: every verb dispatched, one name per line, to
-        # `BURL_UI_ACTION_LOG` when it is set -- the instrument that shows
-        # a key, a menu entry and a script reaching the same verb, since a
-        # key is read from raylib and no spec can press one. The kit table
-        # passes every dispatch through this one observer, however the
-        # verb was reached. Unset, nothing is observed and nothing written.
-        if log = ENV["BURL_UI_ACTION_LOG"]?
-          @actions.observe { |name| File.write(log, "#{name}\n", mode: "a") }
-        end
 
         reset_to!(@notes, @db)
       end
