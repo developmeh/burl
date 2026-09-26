@@ -564,6 +564,12 @@ module Burl
 
         Raylib.draw_rectangle(x, y, w, h, Palette.background)
         draw_thin_outline(x, y, w, h, line_conflict_border_color)
+        # The hover card as a region (#250): it had none, so it could be
+        # neither asserted nor decorated. It sits inside the body pane, which
+        # is its parent. The card is not `panel.line_conflict` -- that panel
+        # draws only in `Mode::LineConflict`, and this card never does.
+        record_region("body.conflict_hover", x, y, w, h)
+        record_thin_outline("body.conflict_hover.border", x, y, w, h)
         text_w = w - 2 * LINE_CONFLICT_PAD
         row_y = y + LINE_CONFLICT_PAD
         draw_conflict_line(x, row_y, text_w, "mine", rows[0].mine_text, Palette.text)

@@ -19,6 +19,17 @@ consumer exists, a boundary documented is worth more than a shard
 published; a *correction* to an existing boundary is the different case,
 and is what #152 was.
 
+**Overridden for the UI-composition kit, by Paul on 2026-09-07 (D4,
+`burl.burl` note 82 §10):** *"extract the UI-composition shard now"*.
+The sentence above still governs every other context in this document,
+and for this one it no longer does: the kit is extracted with burl as its
+only consumer. The risk the rule protected against is accepted rather
+than removed. Note 82 records it as *"An extraction with one consumer has
+no external pressure to keep its interface honest"*, which is why the
+kit's first three decisions were written before its engine: ADR-0046
+(the spec language), ADR-0047 (when composition happens) and ADR-0048
+(modal overlays). #571 holds the work.
+
 ## Diagrams
 
 - [`c4/context.puml`](c4/context.puml) — burl among its neighbours,

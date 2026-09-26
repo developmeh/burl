@@ -19,3 +19,15 @@ write_conflict_versions 1
 write_conflict_version 1 submitted theirs on the train
 write_conflict_mine mine at the desk
 body_text mine at the desk
+
+# The hover card as a region (#250): it had no name, so nothing could
+# assert or decorate it. `body.conflict_hover` is its rectangle, inside
+# the body pane, and its border is the ring `#draw_thin_outline` draws,
+# recorded as four 1px edges (top, bottom, left, right). Read off this
+# frame: DARKGRAY on all four edges at (402,30) (557,105) (402,60)
+# (557,60), with page one pixel inside and outside the ring.
+region body.conflict_hover 402 30 156 76
+region body.conflict_hover.border 402 30 156 1
+region body.conflict_hover.border 402 105 156 1
+region body.conflict_hover.border 402 31 1 74
+region body.conflict_hover.border 557 31 1 74

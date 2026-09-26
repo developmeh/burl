@@ -19,3 +19,6 @@ footer_chip src
 # bottom with page on both sides.
 region footer.rule 0 430 800 1
 region context.rule 579 0 1 430
+# The CONTEXT header's underline as a region (#250): LIGHTGRAY along
+# y=22 from x=580 to the window's edge, with page above and below.
+region context.header_rule 580 22 220 1
