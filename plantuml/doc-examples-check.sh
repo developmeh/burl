@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Run every example in src/plantuml.cr's doc comments and check its
+# Run every example in the doc comments of src/**/*.cr and check its
 # `# => ` expectation.
 #
 # Lifted wholesale from todotxt/doc-examples-check.sh (#281, #290),
@@ -31,8 +31,12 @@
 set -uo pipefail
 cd "$(dirname "$0")"
 
-src=src/plantuml.cr
-[ -f "$src" ] || { echo "doc-examples: $src is missing" >&2; exit 1; }
+# Every source file under src/, walked rather than named: the parser is
+# one file per spec area, and a file this list missed would be a file
+# whose examples silently stopped running.
+src="src/**/*.cr"
+mapfile -t srcs < <(find src -name '*.cr' | LC_ALL=C sort)
+[ "${#srcs[@]}" -gt 0 ] || { echo "doc-examples: no .cr files under src/" >&2; exit 1; }
 
 gen=$(mktemp -d)
 trap 'rm -rf "$gen"' EXIT
@@ -114,7 +118,7 @@ END {
   print "puts \"doc-examples: #{checks} example expectation(s) checked\""
   print "exit(failures > 0 ? 1 : 0)"
 }
-' "$src" > "$out"
+' "${srcs[@]}" > "$out"
 
 # Compiled from the shard root so `require "./src/plantuml"` resolves.
 cp "$out" ./doc_examples_generated.cr
@@ -129,7 +133,7 @@ crystal run --no-color ./doc_examples_generated.cr > "$run_log"
 status=$?
 cat "$run_log"
 
-population=$(grep -oF '# =>' "$src" | wc -l)
+population=$(cat "${srcs[@]}" | grep -oF '# =>' | wc -l)
 checked=$(grep -oE '^doc-examples: [0-9]+' "$run_log" | grep -oE '[0-9]+')
 
 if [ -z "$checked" ]; then

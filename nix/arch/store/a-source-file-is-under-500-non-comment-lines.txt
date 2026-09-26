@@ -7,7 +7,6 @@ backend/src/burl/mcp/tools/tasks.cr file-lines over-500
 backend/src/burl/merkle.cr file-lines over-500
 backend/src/burl/migrate.cr file-lines over-500
 backend/src/burl/notes.cr file-lines over-500
-plantuml/src/plantuml.cr file-lines over-500
 raylib-widgets/src/raylib-widgets/text_editor.cr file-lines over-500
 ui/src/burl_ui/app.cr file-lines over-500
 ui/src/burl_ui/app_body.cr file-lines over-500

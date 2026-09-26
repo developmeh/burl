@@ -87,7 +87,8 @@ cd plantuml && crystal spec        # no nix shell needed; zero dependencies
 
 All four run inside `nix flake check` as `checks.plantuml-spec`,
 `checks.plantuml-conformance`, `checks.plantuml-doc-examples` and
-`checks.plantuml-corpus`.
+`checks.plantuml-corpus`, and `features/check.sh` as
+`checks.plantuml-features`.
 
 **The oracle is not one of them.** The official native PlantUML image is
 50 MB and is a *generation-time* tool: it is run by hand, its verdicts
@@ -95,6 +96,43 @@ are written into `CONFORMANCE.md` and into the spec suite, and nothing
 in `nix flake check` downloads it. What guards against drift is the
 Oracle row naming the version, which `conformance-check.sh` refuses to
 run without.
+
+## Where the source lives
+
+The parser is **one source file per spec area**, so that work on one
+area of [`formal-spec/`](formal-spec/README.md) touches one file.
+`src/plantuml.cr` holds the module doc comment, the requires and
+`PlantUML.parse`; `src/plantuml/types.cr` the shared enums, `Element`
+and `Diagram`; `src/plantuml/parser.cr` the `Parser` skeleton (its
+state, the line loop and `dispatch`), which every area file reopens with
+its own private defs. The areas: `frame.cr` (01, headings and the
+multi-line skip -- the frame loop and comment stripping are inside
+`Parser#parse`), `participants.cr` (02), `arrows.cr` (03),
+`lifelines.cr` (04), `groups_notes.cr` (05), `autonumber.cr` (06),
+`skinparam.cr` (07) and `unsupported.cr` (09). Area 08, layout, has no
+parser code. `doc-examples-check.sh` walks every `src/**/*.cr`.
+
+## The formal spec and the features
+
+`CONFORMANCE.md` records what this parser does about each rule it met.
+[`formal-spec/`](formal-spec/README.md) is the next step, started
+2026-09-25: **a specification written from the implementation**, one
+document per area (lexical and frame, participants, arrows and
+messages, lifelines and activation, groups and notes, autonumber,
+skinparam, layout, errors), every grammar rule citing the Java regex it
+was read from at a named commit and every behavioural claim citing a
+numbered oracle transcript. [`features/`](features/README.md) holds one
+Gherkin feature per area, written against a fixed step vocabulary, with
+five tags saying what each scenario is runnable against. The parser
+scenarios run inside `crystal spec` (`spec/features_spec.cr`), the rest
+are reported pending, and `features/check.sh` (`checks.plantuml-features`)
+keeps all of them to that shape. `oracle.sh` is the instrument behind both.
+
+The two directories were written by nine agents in one evening against
+PlantUML 1.2026.3 (the nix-provided binary) and the Java at `87fe16c0`;
+those two are different programs -- the binary still lays out with the
+older engine by default, the source has only teoz -- and every document
+says which of the two each claim comes from.
 
 ## Version
 

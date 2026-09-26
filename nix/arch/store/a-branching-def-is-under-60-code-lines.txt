@@ -16,7 +16,6 @@ backend/src/burl/serve/client.cr self.blob? def-lines over-60
 backend/src/burl/serve/client.cr self.fetch def-lines over-60
 backend/src/burl/serve/host.cr serve_receive def-lines over-60
 backend/src/burl/smart_view.cr self.parse def-lines over-60
-plantuml/src/plantuml.cr dispatch def-lines over-60
 todotxt/src/todotxt.cr self.parse_line def-lines over-60
 ui/src/burl_ui/app.cr initialize def-lines over-60
 ui/src/burl_ui/app.cr reset_to! def-lines over-60
@@ -27,7 +26,6 @@ ui/src/burl_ui/app_calendar.cr calendar_layout def-lines over-60
 ui/src/burl_ui/app_draw.cr draw_tree_column def-lines over-60
 ui/src/burl_ui/app_markdown.cr append_table def-lines over-60
 ui/src/burl_ui/app_matrix.cr matrix_layout def-lines over-60
-ui/src/burl_ui/app_regions.cr layout_regions def-lines over-60
 ui/src/burl_ui/app_script.cr run_script_step def-lines over-60
 ui/src/burl_ui/app_settings.cr draw_settings_row def-lines over-60
 ui/src/burl_ui/app_structured_view.cr wrap_rows def-lines over-60

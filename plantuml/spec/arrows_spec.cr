@@ -1,0 +1,362 @@
+require "./spec_helper"
+
+# Area 03, formal-spec/03-arrows-and-messages.md: one example per row of
+# its *Where burl differs* table that was fixed, named for the row and
+# asserting the oracle's answer (the transcript `Tn` it cites).
+
+private def parse(source : String)
+  PlantUML.parse(source)
+end
+
+private def msg(line : String) : PlantUML::Message
+  d = PlantUML.parse(line)
+  d.unsupported.should eq [] of PlantUML::Unsupported
+  d.messages.size.should eq 1
+  d.messages.first
+end
+
+private def refused(line : String)
+  d = PlantUML.parse(line)
+  d.renderable?.should be_false
+  d.messages.should be_empty
+  d.unsupported.size.should eq 1
+  d.unsupported.first.line_number.should eq 1
+  d.unsupported.first.source.should eq line
+end
+
+describe "area 03: arrows and messages" do
+  describe "the head model" do
+    it "D1: o adds a circle and keeps the head beside it (T23, T26, T36, T117, T131)" do
+      a = msg("A ->o B").arrow
+      a.right_head.should eq PlantUML::Head::Open
+      a.right_circle?.should be_true
+      a.left_circle?.should be_false
+
+      a = msg("A o->o B").arrow
+      {a.left_head, a.left_circle?, a.right_head, a.right_circle?}.should eq({PlantUML::Head::Circle, true, PlantUML::Head::Open, true})
+
+      a = msg("A o<->o B").arrow
+      {a.left_head, a.left_circle?, a.right_head, a.right_circle?}.should eq({PlantUML::Head::Open, true, PlantUML::Head::Open, true})
+
+      a = msg("A ->>o B").arrow
+      {a.right_head, a.right_circle?}.should eq({PlantUML::Head::Thin, true})
+
+      a = msg("A -->o B").arrow
+      {a.style, a.right_head, a.right_circle?}.should eq({PlantUML::LineStyle::Dotted, PlantUML::Head::Open, true})
+    end
+
+    it "D1: an o at an end with no head is that end's only glyph (T25)" do
+      a = msg("A o-> B").arrow
+      {a.left_head, a.left_circle?, a.right_head}.should eq({PlantUML::Head::Circle, true, PlantUML::Head::Open})
+    end
+
+    it "D1: an edge message's o keeps the head too (T96, T97)" do
+      a = msg("[->o A : x").arrow
+      {a.right_head, a.right_circle?}.should eq({PlantUML::Head::Open, true})
+      a = msg("A ->o] : y").arrow
+      {a.right_head, a.right_circle?}.should eq({PlantUML::Head::Open, true})
+      a = msg("A o->] : x").arrow
+      {a.left_head, a.left_circle?, a.right_head}.should eq({PlantUML::Head::Circle, true, PlantUML::Head::Open})
+    end
+
+    it "D2: a half head on the left end is the bottom half for \\ and the top for / (T14, T15)" do
+      msg("A \\- B").arrow.left_head.should eq PlantUML::Head::HalfBottom
+      msg("A /- B").arrow.left_head.should eq PlantUML::Head::HalfTop
+      # the right end is unchanged (T12, T13)
+      msg("A -\\ B").arrow.right_head.should eq PlantUML::Head::HalfTop
+      msg("A -/ B").arrow.right_head.should eq PlantUML::Head::HalfBottom
+    end
+
+    it "D2: an edge message's half follows the side it is drawn on (T140, T98)" do
+      msg("A \\-] : x").arrow.left_head.should eq PlantUML::Head::HalfBottom
+      msg("[-\\ A : y").arrow.right_head.should eq PlantUML::Head::HalfTop
+      msg("[-/ A : z").arrow.right_head.should eq PlantUML::Head::HalfBottom
+    end
+
+    it "D3: only the right head of /-\\ and \\-/ is halved (T20, T21)" do
+      a = msg("A /-\\ B").arrow
+      {a.left_head, a.right_head, a.direction}.should eq({PlantUML::Head::Open, PlantUML::Head::HalfTop, PlantUML::Direction::Bidirectional})
+      a = msg("A \\-/ B").arrow
+      {a.left_head, a.right_head}.should eq({PlantUML::Head::Open, PlantUML::Head::HalfBottom})
+    end
+
+    it "D4: a doubled slash is one open (async) barb (T16-T19, T130)" do
+      msg("A -\\\\ B").arrow.right_head.should eq PlantUML::Head::ThinHalfTop
+      msg("A -// B").arrow.right_head.should eq PlantUML::Head::ThinHalfBottom
+      msg("A \\\\- B").arrow.left_head.should eq PlantUML::Head::ThinHalfBottom
+      msg("A //- B").arrow.left_head.should eq PlantUML::Head::ThinHalfTop
+      a = msg("A --\\\\ B : x").arrow
+      {a.style, a.right_head}.should eq({PlantUML::LineStyle::Dotted, PlantUML::Head::ThinHalfTop})
+    end
+
+    it "D5: x- is a cross at the source and a filled head at the target (T29)" do
+      a = msg("A x- B").arrow
+      {a.left_head, a.right_head, a.direction}.should eq({PlantUML::Head::Cross, PlantUML::Head::Open, PlantUML::Direction::LeftToRight})
+    end
+
+    it "keeps every head the transcripts agreed on (T22, T24, T27, T28, T34, T35, T37, T38)" do
+      {
+        "A ->x B"   => {PlantUML::Head::None, PlantUML::Head::Cross},
+        "A x-> B"   => {PlantUML::Head::Cross, PlantUML::Head::Open},
+        "A x->x B"  => {PlantUML::Head::Cross, PlantUML::Head::Cross},
+        "A -x B"    => {PlantUML::Head::None, PlantUML::Head::Cross},
+        "A <-x B"   => {PlantUML::Head::Open, PlantUML::Head::Cross},
+        "A x<- B"   => {PlantUML::Head::Cross, PlantUML::Head::None},
+        "A <->x B"  => {PlantUML::Head::Open, PlantUML::Head::Cross},
+        "A x<->x B" => {PlantUML::Head::Cross, PlantUML::Head::Cross},
+        "A <<- B"   => {PlantUML::Head::Thin, PlantUML::Head::None},
+        "A <<->> B" => {PlantUML::Head::Thin, PlantUML::Head::Thin},
+      }.each do |line, (left, right)|
+        a = msg(line).arrow
+        {line, a.left_head, a.right_head}.should eq({line, left, right})
+      end
+    end
+  end
+
+  describe "the legality predicate and the bracket" do
+    it "D8: an arrow with no head, half head or x is refused (T30-T33, T122, T101)" do
+      ["A -o B", "A o- B", "A - B", "A -- B", "A -[#red]- B", "[- A : x"].each do |line|
+        refused(line)
+      end
+    end
+
+    it "D9: [dashed] and [dotted] make the line dotted whatever the dash count (T46, T47, T49)" do
+      msg("A -[dashed]> B").arrow.style.should eq PlantUML::LineStyle::Dotted
+      msg("A -[dotted]> B").arrow.style.should eq PlantUML::LineStyle::Dotted
+      a = msg("A -[#red,dashed]> B").arrow
+      {a.style, a.color}.should eq({PlantUML::LineStyle::Dotted, "#red,dashed"})
+      # bold changes nothing (T44, T45)
+      msg("A -[bold]> B").arrow.style.should eq PlantUML::LineStyle::Solid
+    end
+
+    it "D9: [hidden] is recorded on the arrow and the message keeps its place (T48)" do
+      d = parse("A -[hidden]> B\nA -> B : visible")
+      d.renderable?.should be_true
+      d.messages.map(&.arrow.hidden?).should eq [true, false]
+    end
+
+    it "D10: a bracket keyword that is not a colour, a colour with no #, and ; are refused (T50, T51, T52, T126)" do
+      ["A -[plain]> B", "A -[thickness=3]> B", "A -[red]> B", "A -[#red;#blue]> B : x"].each do |line|
+        refused(line)
+      end
+    end
+  end
+
+  describe "the message line" do
+    it "D14: ++ touching the target is an activation, not part of the name (T76)" do
+      d = parse("A -> B++ : x")
+      d.participants.map(&.id).should eq ["A", "B"]
+      m = d.messages.first
+      {m.to, m.activates?, m.activation}.should eq({"B", true, "++"})
+    end
+
+    it "D6: an x touching the target name belongs to the name (T39, T121)" do
+      m = msg("A ->xB")
+      {m.to, m.arrow.right_head}.should eq({"xB", PlantUML::Head::Open})
+      m = msg("A->xB:y")
+      {m.to, m.arrow.right_head, m.label}.should eq({"xB", PlantUML::Head::Open, "y"})
+    end
+
+    it "D7: X and O are terminators too, the patterns being case-insensitive (T41)" do
+      a = msg("A X-> B").arrow
+      {a.left_head, a.right_head}.should eq({PlantUML::Head::Cross, PlantUML::Head::Open})
+      msg("A ->O B").arrow.right_circle?.should be_true
+    end
+
+    it "D11: the bracket may come before the only dash (T53)" do
+      a = msg("A [#red]-> B").arrow
+      {a.style, a.color, a.right_head}.should eq({PlantUML::LineStyle::Solid, "#red", PlantUML::Head::Open})
+    end
+
+    it "D12: _ beside a head is stripped, and (N) is an inclination recorded and not drawn (T57, T58, T118, T158)" do
+      a = msg("A -_> B").arrow
+      {a.right_head, a.inclination}.should eq({PlantUML::Head::Open, 0})
+      msg("A ->(10) B").arrow.inclination.should eq 10
+      a = msg("A (10)<- B : x").arrow
+      {a.left_head, a.direction, a.inclination}.should eq({PlantUML::Head::Open, PlantUML::Direction::RightToLeft, 10})
+      msg("A (5)<->(5) B : x").arrow.inclination.should eq 10
+    end
+
+    it "D15: a lifeline colour needs no activation, and is recorded either way (T77, T71, T72, T150)" do
+      m = msg("A -> B #red : x")
+      {m.life_color, m.activates?, m.label}.should eq({"#red", false, "x"})
+      m = msg("A -> B ++#gold : x")
+      {m.life_color, m.activates?}.should eq({"#gold", true})
+      msg("A -> B ++ #00FF00 : x").life_color.should eq "#00FF00"
+      msg("A -> B : x").life_color.should be_nil
+    end
+
+    it "D16: the activation is one token of six spellings, and its order is kept (T73, T74, T75, T142-T144)" do
+      {"++" => {true, false}, "--" => {false, true}, "--++" => {true, true}, "++--" => {true, true}}.each do |spec, (act, deact)|
+        m = msg("A -> B #{spec} : x")
+        {spec, m.activation, m.activates?, m.deactivates?}.should eq({spec, spec, act, deact})
+      end
+      msg("A -> B ** : x").creates?.should be_true
+      msg("A -> B !! : x").destroys?.should be_true
+      ["A -> B ++ -- : x", "A -> B **++ : x", "A -> B !!++ : x", "A -> B ++!! : x", "A -> B ++ ++ : x"].each do |line|
+        refused(line)
+      end
+    end
+
+    it "D23: a name with a character outside [letters digits _ . @] is not a sequence message (T109)" do
+      refused("A$ -> B : x")
+      parse("A$ -> B : x").participants.should be_empty
+    end
+
+    it "D25: an anchor link is refused by name and creates no participants (T104, T157)" do
+      d = parse("{s} <-> {e} : dur")
+      d.participants.should be_empty
+      d.unsupported.map(&.construct).should eq ["{s} <-> {e}"]
+      d.unsupported.first.reason.should eq PlantUML::Unsupported::Reason::NotImplemented
+    end
+
+    it "keeps the unicode letters and digits a name may hold (G0, T127)" do
+      msg("A.b -> c@d : x").to.should eq "c@d"
+      msg("Zoë -> Ω9 : x").to.should eq "Ω9"
+    end
+  end
+
+  describe "edge messages" do
+    it "D18: ? is a short message from or to the edge, not a participant (T91, T92, T134, T135)" do
+      {
+        "?-> A : x" => {"[", "A", PlantUML::Direction::LeftToRight},
+        "A ->? : x" => {"A", "]", PlantUML::Direction::LeftToRight},
+        "?<- A : x" => {"[", "A", PlantUML::Direction::RightToLeft},
+        "A <-? : x" => {"A", "]", PlantUML::Direction::RightToLeft},
+      }.each do |line, (from, to, dir)|
+        d = parse(line)
+        d.participants.map(&.id).should eq ["A"]
+        m = d.messages.first
+        {line, m.from, m.to, m.arrow.direction, m.short?}.should eq({line, from, to, dir, true})
+      end
+      msg("[-> A : x").short?.should be_false
+    end
+
+    it "D19: an omitted endpoint is the edge on its side (T93, T94)" do
+      m = msg("-> A : x")
+      {m.from, m.to, m.short?, m.label}.should eq({"[", "A", false, "x"})
+      m = msg("A -> : x")
+      {m.from, m.to, m.short?}.should eq({"A", "]", false})
+    end
+
+    it "D20: an edge activation is any run of + * ! -, and only its first character is read (T100)" do
+      m = msg("[-> A +-*! : y")
+      {m.activation, m.activates?, m.deactivates?, m.creates?, m.destroys?, m.label}.should eq({"+-*!", true, false, false, false, "y"})
+      msg("A ->] -- : y").deactivates?.should be_true
+    end
+
+    it "D22: the edge glyph must touch the arrow (T139, T153, T154)" do
+      ["A -> ] : x", "[ -> A : x", "A -\\ ] : x"].each do |line|
+        refused(line)
+      end
+    end
+
+    it "keeps what the edge transcripts agreed on (T81-T90, T95, T98, T99, T132, T133)" do
+      {
+        "[-> A : x"        => {"[", "A", PlantUML::Head::None, PlantUML::Head::Open, PlantUML::LineStyle::Solid},
+        "[--> A : x"       => {"[", "A", PlantUML::Head::None, PlantUML::Head::Open, PlantUML::LineStyle::Dotted},
+        "[<- A : x"        => {"[", "A", PlantUML::Head::Open, PlantUML::Head::None, PlantUML::LineStyle::Solid},
+        "[<-> A : x"       => {"[", "A", PlantUML::Head::Open, PlantUML::Head::Open, PlantUML::LineStyle::Solid},
+        "]-> A : x"        => {"]", "A", PlantUML::Head::None, PlantUML::Head::Open, PlantUML::LineStyle::Solid},
+        "]<- A : x"        => {"]", "A", PlantUML::Head::Open, PlantUML::Head::None, PlantUML::LineStyle::Solid},
+        "A ->] : x"        => {"A", "]", PlantUML::Head::None, PlantUML::Head::Open, PlantUML::LineStyle::Solid},
+        "A <-] : x"        => {"A", "]", PlantUML::Head::Open, PlantUML::Head::None, PlantUML::LineStyle::Solid},
+        "A ->[ : x"        => {"A", "[", PlantUML::Head::None, PlantUML::Head::Open, PlantUML::LineStyle::Solid},
+        "A <-[ : x"        => {"A", "[", PlantUML::Head::Open, PlantUML::Head::None, PlantUML::LineStyle::Solid},
+        "[x-> A : y"       => {"[", "A", PlantUML::Head::Cross, PlantUML::Head::Open, PlantUML::LineStyle::Solid},
+        "[->x A : y"       => {"[", "A", PlantUML::Head::None, PlantUML::Head::Cross, PlantUML::LineStyle::Solid},
+        "[->> A : x"       => {"[", "A", PlantUML::Head::None, PlantUML::Head::Thin, PlantUML::LineStyle::Solid},
+        "[-[#red]-> A : x" => {"[", "A", PlantUML::Head::None, PlantUML::Head::Open, PlantUML::LineStyle::Dotted},
+        "[x<- A : x"       => {"[", "A", PlantUML::Head::Cross, PlantUML::Head::None, PlantUML::LineStyle::Solid},
+        "A <-x] : x"       => {"A", "]", PlantUML::Head::Open, PlantUML::Head::Cross, PlantUML::LineStyle::Solid},
+        "A ->x] : z"       => {"A", "]", PlantUML::Head::None, PlantUML::Head::Cross, PlantUML::LineStyle::Solid},
+      }.each do |line, (from, to, left, right, style)|
+        m = msg(line)
+        {line, m.from, m.to, m.arrow.left_head, m.arrow.right_head, m.arrow.style}.should eq({line, from, to, left, right, style})
+      end
+    end
+
+    it "follows the drawn side for an edge message's half head (probes p038, p039)" do
+      msg("A -\\[ : x").arrow.right_head.should eq PlantUML::Head::HalfBottom
+      msg("]-\\ A : x").arrow.right_head.should eq PlantUML::Head::HalfBottom
+    end
+
+    it "reads an edge message's x and o only in lower case, as the Java does (probe p035)" do
+      msg("[X-> A : x").arrow.left_head.should eq PlantUML::Head::None
+    end
+  end
+end
+
+describe "area 03: what a message may carry (D21)" do
+  it "D21: & before a message is a parallel message (T103)" do
+    d = PlantUML.parse("A -> B : x\n& A -> C : y")
+    d.renderable?.should be_true
+    d.messages.map(&.parallel?).should eq [false, true]
+    d.messages.last.to.should eq "C"
+    PlantUML.parse("& [-> A : x").messages.first.parallel?.should be_true
+  end
+
+  it "D21: & C after the target is a multicast, and C is a participant (T102)" do
+    d = PlantUML.parse("A -> B & C & D : x")
+    d.renderable?.should be_true
+    m = d.messages.first
+    {m.to, m.multicast, m.label}.should eq({"B", ["C", "D"], "x"})
+    d.participants.map(&.id).should eq ["A", "B", "C", "D"]
+    PlantUML.parse("A -> B &C : x").renderable?.should be_false
+  end
+
+  it "D21: a stereotype and a URL on a message are recorded (T105, T106)" do
+    d = PlantUML.parse("A -> B <<a>> <<b>> [[http://x]] : x")
+    d.renderable?.should be_true
+    m = d.messages.first
+    {m.stereotype, m.url, m.label}.should eq({"<<a>> <<b>>", "http://x", "x"})
+    PlantUML.parse("A -> B [[u]] <<s>> : x").renderable?.should be_false
+    PlantUML.parse("A -> B <<>> : x").renderable?.should be_false
+    PlantUML.parse("A -> B [[]] : x").renderable?.should be_false
+    PlantUML.parse("[-> A [[u]] : x").messages.first.url.should eq "u"
+    PlantUML.parse("[-> A <<s>> : x").renderable?.should be_false
+  end
+
+  it "D21: an endpoint may be \"Long\" as code or code as \"Long\" (T108)" do
+    d = PlantUML.parse("\"Long A\" as LA -> B as \"Bee\" : x")
+    d.renderable?.should be_true
+    m = d.messages.first
+    {m.from, m.to}.should eq({"LA", "B"})
+    d.participants.map { |p| {p.id, p.name} }.should eq [{"LA", "Long A"}, {"B", "Bee"}]
+  end
+
+  it "D21: an anchor is refused by name, NotImplemented (T104)" do
+    d = PlantUML.parse("{s} A -> B : x")
+    d.unsupported.map { |u| {u.construct, u.reason} }.should eq [{"{s}", PlantUML::Unsupported::Reason::NotImplemented}]
+  end
+end
+
+describe "area 03: who sends (D13, deliberate)" do
+  it "D13: from/to are as written, and sender/receiver follow the arrow (T4, T86, T90, T141, T34)" do
+    {
+      "A -> B"         => {"A", "B", "A", "B"},
+      "A <- B"         => {"A", "B", "B", "A"},
+      "A <-> B"        => {"A", "B", "A", "B"},
+      "A <-x B"        => {"A", "B", "B", "A"},
+      "A x<- B"        => {"A", "B", "B", "A"},
+      "Zed <- Amy : x" => {"Zed", "Amy", "Amy", "Zed"},
+      "]<- A : x"      => {"]", "A", "A", "]"},
+      "A <-[ : x"      => {"A", "[", "[", "A"},
+      "[-> A : x"      => {"[", "A", "[", "A"},
+    }.each do |line, (from, to, sender, receiver)|
+      m = PlantUML.parse(line).messages.first
+      {line, m.from, m.to, m.sender, m.receiver}.should eq({line, from, to, sender, receiver})
+    end
+  end
+end
+
+describe "area 03: colours (D26)" do
+  it "D26: an unknown colour name is refused, in the bracket and after the target (probes p022, p023)" do
+    ["A -[#zzz]> B : x", "A -> B #zzz : x", "A -[#red,#zzz]> B : x", "[-[#zzz]-> A : x", "[-> A #zzz : x"].each do |line|
+      d = PlantUML.parse(line)
+      {line, d.renderable?, d.messages.size, d.unsupported.map(&.construct)}.should eq({line, false, 0, ["#zzz"]})
+    end
+    PlantUML.parse("A -[#red,#FF0000]> B : x").renderable?.should be_true
+    PlantUML.parse("A -> B ++ #gold : x").renderable?.should be_true
+  end
+end

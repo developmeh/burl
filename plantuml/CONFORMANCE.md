@@ -55,6 +55,10 @@ Two notes on driving it, which cost an hour to find:
   frames -- it throws `UnsupportedOperationException` from
   `AsciiBlock`. That is a renderer limit and **not** a syntax verdict;
   reading it as one would have marked five correct constructs invalid.
+  **Not reproduced under 1.2026.3**: there `utxt` draws all four
+  (`formal-spec/05-groups-notes-dividers.md`, T29, T40, T68, T74), so
+  the limit is 1.2026.8's, or the machine's it was first seen on.
+  It was not re-measured under 1.2026.8.
   A parse failure is exit 200 with a `Syntax Error?` banner.
 
 ## Scope
@@ -72,7 +76,8 @@ Out of scope, stated here rather than discovered:
 | The preprocessor: `!include`, `!define`, `!if`, `!procedure` | Names the directive and refuses the diagram |
 | Sprites (`sprite $x`, `<$x>`) | Not recognised; refused as an unknown line |
 | Creole beyond what a label happens to contain | Labels are kept verbatim, unparsed |
-| Themes (`!theme`), `!pragma` | Refused as preprocessor directives |
+| Themes (`!theme`) | Refused as a preprocessor directive |
+| `!pragma` | Not the preprocessor: the reference implementation hands it to the diagram, and burl records it as a `Pragma` element. `!pragma teoz` is a no-op, because burl has one engine and draws teoz; a pragma the oracle rejects is refused |
 | Class, component, state, deployment, activity, mindmap, JSON, ... | `@startmindmap` and friends are refused by name |
 | Colour, font and every cosmetic `skinparam` | Read and recorded; changes no geometry, because burl draws in its own theme |
 
@@ -82,12 +87,12 @@ Out of scope, stated here rather than discovered:
 
 | The rule | This shard | Asserted by |
 |---|---|---|
-| A diagram is bracketed by `@startuml` and `@enduml` | Both optional: a bare body parses, which is what a markdown fence holds | `parses a bare body with no @startuml frame at all` |
+| A diagram is bracketed by `@startuml` and `@enduml` | Both optional: a bare body parses, which is what a markdown fence holds. `\` may stand for `@` in either. A diagram with no participants is refused, as the oracle never draws one (`formal-spec/01-lexical-and-frame.md`, D3, D4) | `parses a bare body with no @startuml frame at all` |
 | `@startuml <name>` names the diagram | Read into `#name` | `reads the name a @startuml line carries` |
 | An unclosed `@startuml` is not a diagram | `#complete?` is false, and `#renderable?` with it | `is incomplete when @startuml is never closed` |
 | `@start<anything else>` is a different diagram type | Refused by name; none of them are in scope | `refuses a diagram type that is not a sequence diagram` |
 | Several diagrams may share one file | Refused: one fence is one picture | `refuses a second @startuml in one source` |
-| `'` starts a line comment; `/'` ... `'/` is a block comment | Both dropped before anything else looks at the line | `drops a ' line comment and a /' block '/ comment` |
+| `'` starts a line comment; `/'` ... `'/` is a block comment | Both dropped before anything else looks at the line. A block comment ends only at a line whose text *ends* in `'/`; an inline `/' ... '/` is removed only at the start or the end of a line, and is text in the middle (`formal-spec/01-lexical-and-frame.md`, G9-G11) | `drops a ' line comment and a /' block '/ comment` |
 | A trailing `'` on a content line is **not** a comment | Left in the label, as the oracle leaves it | `drops a ' line comment and a /' block '/ comment` |
 
 ### Participants
@@ -98,33 +103,40 @@ Out of scope, stated here rather than discovered:
 | Eight declaration keywords: `participant`, `actor`, `boundary`, `control`, `entity`, `database`, `collections`, `queue` | All eight, into `ParticipantKind` | `reads every participant kind keyword` |
 | `X as Y` gives a participant a display name and an id | **The id is always the unquoted half**, on whichever side it is written | `takes the id from the unquoted half of an alias, whichever side it is on` |
 | Quoting both halves of `as` leaves no id | Refused. The oracle rejects it, and this is the case that proves the rule above is one rule and not two orderings | `refuses a declaration that quotes both halves of as, as the reference implementation does` |
-| A declaration may carry `<<stereotype>>` and a trailing `#colour` | Both read; the colour is recorded and not acted on | `reads an alias, a stereotype and a colour off one declaration` |
-| `order N` customises column position | **Every participant without an `order` is drawn first, in first-mention order; the ordered ones follow, ascending.** See below | `puts every unordered participant before every ordered one, whatever the source order` |
-| Ordered participants sort among themselves | Ascending by the number | `sorts the ordered participants among themselves, ascending` |
-| A low `order` does not reach the left edge | It cannot: it is in the second group | `does not let a low order number jump ahead of an unordered participant` |
-| `box "Label" ... end box` groups adjacent columns | Recorded on each participant as `#box`; it does not reorder anything | `records the box a participant was declared inside` |
+| A declaration may carry `<<stereotype>>`, `order N`, `[[url]]` and `#colour`, **in that order** | All read; a line with them out of order, or with any other trailing text, is refused. The colour must be one the oracle knows (a name, 3/6/8-digit hex, or a two-colour gradient) and is then recorded and not acted on | `reads an alias, a stereotype and a colour off one declaration` |
+| `order N` customises column position | **A stable sort by `order`, a participant with no `order` counting as 0**, over the participants in the order they were last inserted. See below | `puts every unordered participant before every ordered one, whatever the source order` |
+| Ordered participants sort among themselves | Ascending by the number; equal numbers keep insertion order | `sorts the ordered participants among themselves, ascending` |
+| A positive `order` does not reach the left edge; `order 0` is no order; a negative `order` does | Positive orders sort after every unordered participant, `order 0` keeps its place, `order -1` draws first (`formal-spec/02-participants.md`, T29, T30; the zero and negative cases are asserted in `spec/participants_spec.cr`, D2, which this check does not read) | `does not let a low order number jump ahead of an unordered participant` |
+| Re-declaring a participant moves it and changes nothing else | Moved to the end of its order group and into the box open now; kind, display, order, stereotype and colour on the line are ignored (`02-participants.md`, D3) | not yet -- asserted in `spec/participants_spec.cr` (D3), which this check does not read |
+| `box "Label" ... end box` groups adjacent columns | Recorded on each participant: `#enclosure` is the innermost `Box`, `#box` its label (`""` for an unlabelled box), and boxes nest through `Box#parent`. It does not reorder anything | `records the box a participant was declared inside` |
 | A participant's display name is **not** an addressable id | `participant "Long Name" as L` then `"Long Name" -> Bob` makes a *second* column, in the oracle. This shard agrees by construction: lookup is by id | not yet -- asserted only indirectly, by the id rule above |
 
-#### `order` is not a sort key, and this took six probes
+#### `order` is a stable sort, and it took two rounds of probes
 
-The obvious reading of `order 10` is "put this participant tenth", or at
-least "sort everything by this number". Neither is what happens. The
-measured rule is that `order` moves a participant **out of the natural
-sequence entirely**, into a group that always follows every participant
-that has no `order` at all.
+The obvious reading of `order 10` is "put this participant tenth". It is
+not that. The rule, read off the oracle's `addWithOrder` and re-measured
+on 1.2026.3 (`formal-spec/02-participants.md`, *Column order*), is **a
+stable sort by `order` of the participants in the order they were last
+inserted, where no `order` counts as 0**. Inserted means first mention,
+first declaration, or any re-declaration -- and a re-declaration ignores
+the `order` it gives.
 
-| Source | Oracle draws | Refutes |
+| Source | Oracle draws | What it shows |
 |---|---|---|
-| `participant Big order 99` then `Zed -> Amy` | `Zed Amy Big` | "declaration order wins" |
-| `Zed -> Amy` then `participant Later order 1` | `Zed Amy Later` | "the number is a global sort key" |
-| `Zed -> Amy` then `participant Zero order 0` | `Zed Amy Zero` | "0 means first" |
-| `Third order 30`, `First order 10`, then `Zed -> Amy`, `First -> Third` | `Zed Amy First Third` | "declared participants come first" |
-| `Last 30`, `Middle 20`, `First 10` | `First Middle Last` | -- confirms the within-group sort |
-| `Zed -> Amy` then `participant Zed order 99` | `Amy Zed` | -- an implicit participant can be *given* an order later, and moves |
+| `participant Big order 99` then `Zed -> Amy` | `Zed Amy Big` | 99 sorts after two 0s |
+| `Zed -> Amy` then `participant Later order 1` | `Zed Amy Later` | 1 sorts after two 0s |
+| `Zed -> Amy` then `participant Zero order 0` | `Zed Amy Zero` | three 0s, in insertion order |
+| `Third order 30`, `First order 10`, then `Zed -> Amy`, `First -> Third` | `Zed Amy First Third` | the 0s first, then 10, 30 |
+| `Last 30`, `Middle 20`, `First 10` | `First Middle Last` | ascending |
+| `Zed -> Amy` then `participant Zed order 99` | `Amy Zed` | the re-declaration moves Zed last among the 0s; the 99 is ignored |
+| `Zed -> Amy` then `participant Neg order -1` | `Neg Zed Amy` | a negative order goes first |
+| `participant Zero order 0` then `Zed -> Amy` | `Zero Zed Amy` | `order 0` is no order |
 
-The fifth row is why an "implicit index" model looked right for a while
-and is wrong: under it, `Later order 1` in row two would tie with `Zed`
-and draw second. It draws third.
+The first six rows were this document's original probes, and the rule it
+drew from them -- "every unordered participant first, then the ordered
+ones ascending" -- is the stable sort restricted to orders of 1 and
+above. The last two rows, and `Zed -> Amy` then `participant Zed order
+-5` drawing `Amy Zed`, are what it got wrong.
 
 ### The hyphen rule
 
@@ -133,7 +145,7 @@ its own section because the failure mode is not an error message.
 
 | The rule | This shard | Asserted by |
 |---|---|---|
-| **An unquoted participant name may not contain `-`** | Refused, naming the hyphen and saying to quote it | `refuses an unquoted participant name containing a hyphen` |
+| **An unquoted participant name may not contain `-`** | Refused wherever a participant is named -- a declaration, or either side of an arrow -- naming the hyphenated name and saying to quote it | `refuses an unquoted participant name containing a hyphen` |
 | Quoting it makes it legal everywhere | Parses; the id is the name with its hyphen | `accepts the same name once it is quoted` |
 | A hyphen is fine in a label, a title, a group label, a note or a divider | All of them; only *names* are constrained | `allows a hyphen anywhere that is not a name` |
 
@@ -167,9 +179,9 @@ was never reached.
 | `<` on the left and `>` on the right set direction; both set bidirectional | `Direction` | `reads direction off < and > and off the half-head slashes` |
 | `\` and `/` are half arrowheads and **also** set direction | `-\` points right, `\-` points left | `reads direction off < and > and off the half-head slashes` |
 | `x` and `o` decorate an end without pointing anywhere | `x->` still travels left-to-right, with a cross at the source | `treats x and o as decorations rather than as a direction` |
-| An end can be two glyphs deep: `->x`, `->o` | The terminator wins over the arrowhead, because that is the glyph drawn | `treats x and o as decorations rather than as a direction` |
+| An end can be two glyphs deep: `->x`, `->o` | `x` replaces the head (`Head::Cross`); `o` adds a circle and **keeps** the head (`->o` is `Head::Open` with `#right_circle?`) -- "the terminator wins" holds for `x` only (formal-spec/03, D1, T23) | `treats x and o as decorations rather than as a direction` |
 | `>>` is the thin async arrowhead | `Head::Thin` | `reads a doubled head as the thin async arrowhead` |
-| `[...]` carries a colour or a line style | Kept verbatim in `#color`, uninterpreted | `counts the dashes across a bracketed decoration, so -[bold]-> is dotted` |
+| `[...]` carries a colour or a line style | Kept verbatim in `#color`; `dashed`/`dotted` also make `#style` dotted and `hidden` sets `#hidden?`, and a keyword that is not a colour (`plain`, `thickness=N`) is refused, as the oracle does (formal-spec/03, D9, D10) | `counts the dashes across a bracketed decoration, so -[bold]-> is dotted` |
 | A lexeme with no dash is not a sequence arrow | `Arrow.parse` is nil for `..>` -- that is class-diagram syntax | `is nil for a lexeme with no dash in it at all` |
 
 ### Messages
@@ -181,8 +193,8 @@ was never reached.
 | The label is optional, and may be empty | Both give `#label` of nil | `accepts a message with no label and one with an empty label` |
 | A message may name the same participant twice | One column; `#self_message?` | `reads a self-message as one participant on both ends` |
 | `[` and `]` are the diagram's edges, for found and lost messages | Endpoints, never participants | `reads [ and ] as the diagram's edges rather than as participants` |
-| `++` and `--` after the target activate and deactivate | Read off the message, label unaffected | `reads the ++ and -- activation shorthands off the end of a message` |
-| `**` creates and `!!` destroys, in the same slot | Read into `#creates?` / `#destroys?` | not yet -- read but unasserted; no oracle transcript for the pair |
+| `++` and `--` are written after the target; `++` activates the **receiver** and `--` deactivates the **sender**, not the target (04, T26; 03, S4, T68, T151) | Read off the message into `#activates?` / `#deactivates?`, label unaffected; the flags carry no side, because the side is fixed by the token | `reads the ++ and -- activation shorthands off the end of a message` |
+| `**` creates and `!!` destroys, in the same slot | Read into `#creates?` / `#destroys?` | `D16: the activation is one token of six spellings, and its order is kept (T73, T74, T75, T142-T144)` |
 | A message may cross a `box` boundary | Nothing special: boxes do not constrain messages | not yet |
 
 ### Lifelines
@@ -193,7 +205,8 @@ was never reached.
 | `activate X #colour` tints the activation bar | Read, recorded, not acted on | `reads activate, deactivate and destroy, with an optional colour` |
 | `return` is a dotted reply that also deactivates | Its own element, not a message -- it names no participants and a renderer has to resolve it against the activation stack | `reads return as its own element rather than as a message` |
 | `create X` before a message draws the participant at that point | Parsed as a `Lifeline::Action::Create`; the *vertical* placement it implies is a renderer question | not yet |
-| Activation nests, and an unbalanced `deactivate` is an error | Nothing checks the balance | not yet |
+| Activation nests | Nothing to parse: nesting is the renderer's depth fold (04, T2, T28, T42) | not yet |
+| An unbalanced `deactivate` is an error only before the first message, group `end` or `==` divider; after one it is accepted and draws nothing (04, T8, T4) | Refused as `Unsupported`, with the oracle's message, by the parser's pass over the activation fold's refusals, as are the rest of 04's *What is refused* | not yet cited here: `conformance-check.sh` reads only `spec/plantuml_spec.cr`, and the examples are in `spec/lifelines_spec.cr` (`refuses deactivate and destroy before any message of a participant never activated (T8)`, `accepts deactivate of an inactive participant after a message (T4)`) |
 
 ### Notes
 
@@ -205,17 +218,20 @@ was never reached.
 | A note may carry a background colour before its `:` | Read, recorded, not acted on | `reads a note's background colour without acting on it` |
 | A note may name a participant that does not exist yet | It is created, like any first mention | `reads every note placement` |
 | `note over X, Y` spans the columns *between* X and Y as well | The span is a renderer question; this records the two named ends | not yet |
+| Three more placements: `top`, `bottom` (arrow notes, drawn as left notes by 1.2026.3) and `across` (every column); `accross` is rejected by name | `NotePosition::Top`, `::Bottom`, `::Across`, with no participant; `accross` refused, quoting the oracle | `reads note across, one-line and as a block, and refuses accross by the oracle's message (D15, T50, T51)`, `reads note top and note bottom as arrow notes (D22, T60)` |
+| A `:` makes a note one-line, even with no text after it | `note over A :` is a note with text `""`; only a line with no `:` opens a block | `reads a colon with no text as a one-line empty note and keeps the rest (D20, T58)` |
+| A block note loses only the indentation its lines share | The rest is kept, so `  four` over `two` stays indented | `removes only the indentation a block note's lines share (D31, T99)` |
 
 ### Grouping
 
 | The rule | This shard | Asserted by |
 |---|---|---|
-| Seven opening keywords: `alt`, `opt`, `loop`, `par`, `break`, `critical`, `group` | `GroupKind` (plus `par2`) | `reads every group-opening keyword` |
+| Seven opening keywords: `alt`, `opt`, `loop`, `par`, `break`, `critical`, `group` -- and two more, `par2` and `partition` (area 05, T1, T26) | `GroupKind`, which has all nine | `reads every group-opening keyword`, `reads partition as a group keyword (D2, T26)` |
 | `else` separates branches, and may repeat | `GroupElse`, with its optional label | `reads every group-opening keyword` |
 | **`and` is not a keyword.** `par ... and ... end` is a syntax error | Refused by name, saying to use `else` | `refuses and as a par separator, because the reference implementation does` |
 | Every group closes with `end` | `GroupEnd` | `reads every group-opening keyword` |
-| `end group`, `end note`, `end box`, `end title` are all accepted | The qualified forms close the same way | `accepts end group as well as a bare end` |
-| `group Label [second]` draws a second label on the frame | `#secondary_label` | `reads a group's bracketed second label` |
+| `end` followed by any words closes a group: `end group`, `end alt`, `end note`, `end whatever words` (area 05, T12, T94). `end box` is not one of them: it is the box's closer, claimed before grouping | One rule, `end` plus any comment | `accepts end group as well as a bare end`, `reads end followed by any words, end note included, as closing a group (D6, T12, T94)` |
+| `group Label [second]` draws a second label on the frame -- on `group` only; any other keyword keeps the bracket in its label (area 05, T6) | `#secondary_label`, split off `group` only | `reads a group's bracketed second label`, `splits a trailing bracket off group only (D5, T6)` |
 | A group's label is free text | `loop 1000 times` is one label, not a count | `reads every group-opening keyword` |
 | An unclosed group is not an error to the oracle | Nothing checks the balance here either | not yet |
 | Groups nest | The elements are a flat stream with open/close markers; nesting is the renderer's to rebuild | not yet |
@@ -240,38 +256,57 @@ takes the whole diagram down.
 | `autonumber` numbers every following message | `Autonumber::Action::Start` | `reads a bare autonumber, a start, and a start with an increment` |
 | `autonumber N` starts at N; `autonumber N M` steps by M | Both read | `reads a bare autonumber, a start, and a start with an increment` |
 | `autonumber stop` and `autonumber resume` | Both read | `reads autonumber stop and resume` |
-| A quoted format string styles the number | Kept verbatim; the `<b>` and `[000]` mini-language is not parsed | `keeps an autonumber format string verbatim rather than interpreting it` |
-| `autonumber resume M` changes the increment on resume | Not read | not yet |
+| A quoted format string styles the number | Kept verbatim, and refused if it is not a pattern `java.text.DecimalFormat` compiles (06 D9); what the `<b>` and `[000]` mini-language draws is not computed | `keeps an autonumber format string verbatim rather than interpreting it` |
+| `autonumber resume M` changes the increment on resume | Read: `Autonumber::Action::Resume` with `increment` = M (06 D1); applying it is the fold's | not yet -- the parser half is asserted in `spec/autonumber_spec.cr`, which this table cannot cite |
 | The number a given message actually gets | Not computed. It is a fold over the element stream, and belongs with the renderer | not yet |
 
 ### Titles and captions
 
 | The rule | This shard | Asserted by |
 |---|---|---|
-| `title`, `header`, `footer`, `caption` take the rest of the line | Four fields on the diagram | `reads title, header, footer and caption` |
-| Any of them may open a block closed by `end title` etc. | Lines joined with newlines | `reads a multi-line title terminated by end title` |
-| `legend` ... `end legend` | Refused by name, block skipped | not yet |
+| `title`, `header`, `footer`, `caption` take the rest of the line | Four fields on the diagram, the text after a `:` or spaces, with surrounding quotes dropped. An unquoted text needs a letter, digit, `_` or `.`, or the line is refused, as the oracle rejects it. `left`/`right`/`center` before `header` and `footer` is read and not acted on (`formal-spec/01-lexical-and-frame.md`, G19-G23) | `reads title, header, footer and caption` |
+| Any of them may open a block closed by `end title` etc. | Lines joined with newlines, comment lines removed. At most one space between `end` and the keyword; a block that never closes, or holds nothing, is refused on its opening line, and the lines after an unclosed one are read (`formal-spec/01-lexical-and-frame.md`, G20, G22) | `reads a multi-line title terminated by end title` |
+| `legend` ... `end legend`, and the one-line `legend text` | Both refused by name, `NotImplemented`; the block is skipped, the one-line form is not taken for a block | not yet |
 
 ### skinparam
 
 | The rule | This shard | Asserted by |
 |---|---|---|
-| `skinparam key value` sets one parameter | Recorded in `#skinparams`, in source order | `separates the layout-affecting skinparams from the cosmetic ones` |
-| Only some of them change layout | `Skinparam#layout?` against a short explicit list; everything else is read and changes no geometry | `separates the layout-affecting skinparams from the cosmetic ones` |
-| `skinparam name { ... }` sets several with a shared prefix | Flattened to `namekey` -- which is what PlantUML's own flat form spells | `flattens a skinparam block into prefixed keys` |
-| `hide footbox` removes the repeated participant boxes at the bottom | `#footbox?` | `reads the hide footbox directive` |
-| `hide`/`show` of anything else | Refused by name | not yet |
-| What each layout skinparam *does* to geometry | Nothing here. The list says which ones a renderer must not ignore; it does not say what they mean | not yet |
+| `skinparam key value` sets one parameter; `skinparamlocked` is the same command | Recorded in `#skinparams` under the key as written, in source order. `Skinparam#normalized_key` is the key the reference implementation compares (`SkinParam.cleanForKeySlow`: case, `_` and `.`, `sequenceParticipant`, `<x>Arrow`, `Align`), so `ArrowThickness` and `sequenceArrowThickness` are one setting | `separates the layout-affecting skinparams from the cosmetic ones` |
+| Only some of them change layout | `Skinparam#layout?` normalises the key, then checks it against the geometric rows of `formal-spec/07-skinparam-and-style.md`'s parameter table, each measured on the oracle; `style` counts only for `strictuml`. Everything else -- colours, strokes, and the keys the oracle ignores, `ParticipantPadding` among them -- is read and changes no geometry | `separates the layout-affecting skinparams from the cosmetic ones` |
+| `skinparam name { ... }` sets several with a shared prefix | Flattened to `namekey` -- which is what PlantUML's own flat form spells. A nameless `skinparam {` and nested blocks flatten the same way; a one-line block, a brace in a value and an unterminated block are refused, as the oracle refuses them | `flattens a skinparam block into prefixed keys` |
+| `hide footbox` removes the repeated participant boxes at the bottom | `#footbox?`, which also reads `show footbox`, `footbox on`/`off`, `hidefootbox`, `skinparam footbox` and `skinparam style strictuml`, in the reference implementation's order: strictuml hides it whatever follows | `reads the hide footbox directive` |
+| `hide`/`show` of anything else | Refused by name: not implemented for the hides a sequence diagram accepts (`unlinked`, `stereotype`, `circle`, `members`, `empty description`), out of scope for any other, which the reference implementation answers by drawing a class diagram | `records hide unlinked and hide stereotype as not implemented, by name (T104, T109)`, `refuses an unknown hide as out of scope: the oracle reclassifies the diagram (T113)` |
+| `<style> ... </style>` restyles the diagram | One `Unsupported` `<style>` element holding the whole block, not implemented; none of its lines is read as a declaration | `records a style block as one element and never reads its lines as participants (T82)`, `refuses a one-line style block, as the oracle does with exit 200 (T85, T86)` |
+| `scale` scales the whole image | A `Scale` element, geometric and uniform, which leaves the diagram renderable; `scale 0` is refused | `records scale as a uniform, layout-affecting scale (T69-T72)`, `refuses a zero scale, as the oracle does (T73)` |
+| `!pragma name [value]` sets a pragma | A `Pragma` element: `teoz`, with any value, is a no-op (burl draws that engine); `sequence_message_span` is layout; the rest are recorded and read by nobody, as on the oracle. `graphviz_dot`, a malformed name, and `layout`/`svgsize` with no value are refused, as the oracle refuses them | `records !pragma teoz, with any value or none, as a no-op the diagram can be drawn with (T115-T117)`, `records other pragmas like skinparams: sequence_message_span is layout, an unknown one is not (T118, T120)`, `refuses the pragmas the oracle rejects, naming !pragma (T97, T98, T128)` |
+| What each layout skinparam *does* to geometry | Nothing here. The list says which ones a renderer must not ignore; it does not say what they mean. `formal-spec/07-skinparam-and-style.md`'s parameter table does | not yet |
 
 ### What it refuses, and how
 
 The rule ticket #339 asks for: a note using something unsupported must
 **say so, naming the construct**, rather than rendering silently wrong.
 
+Every refusal is an `Unsupported` element carrying one of three
+`Unsupported::Reason`s, and `Unsupported#message` is worded by the
+reason, so only the first one promises anything:
+
+| Reason | What it means | `#message` |
+|---|---|---|
+| `NotImplemented` | The oracle reads the line as sequence syntax, in some context; burl does not draw it yet. A gap in burl | `burl does not draw this yet: <construct>` |
+| `OutOfScope` | Not sequence syntax: another diagram type, a second diagram, or a line the oracle rejects or reads as some other diagram type. A mistake in the note | `not sequence-diagram syntax: <construct>` |
+| `Preprocessor` | A line whose first non-blank character is `!`. Told apart by the enum, not by a detail string | `burl does not run the PlantUML preprocessor: <directive>` |
+
+A detail, when the refusal has one, follows in parentheses. **Not yet
+right:** a bare `deactivate`, `scale`, `skin`, `-> Bob` and `Alice ->`
+are sequence syntax the oracle accepts in context and are still refused
+as `OutOfScope`; the dispatch that picks their reason belongs to the
+areas that own them (`formal-spec/09-errors-and-refusal.md`, N9).
+
 | The rule | This shard | Asserted by |
 |---|---|---|
-| A preprocessor directive is named, not run | `!include`, `!define`, `!theme`, ... | `names the preprocessor directive it will not run` |
-| A construct that is in the grammar and not implemented is distinguished from one that is out of scope | `Unsupported::Reason` has both | `names a ref frame as not implemented rather than dropping it` |
+| A preprocessor directive is named, not run | `!include`, `!define`, `!theme`, ..., reason `Preprocessor` | `names the preprocessor directive it will not run` |
+| A construct that is in the grammar and not implemented is distinguished from one that is out of scope and from a preprocessor line | `Unsupported::Reason` has all three | `names a ref frame as not implemented rather than dropping it` |
 | An unsupported line keeps its number and its text | So a reader can be pointed at the line, not just told a feature is missing | `keeps an unsupported line's number and source so a reader can be pointed at it` |
 | A diagram holding anything unsupported must not be drawn | `#renderable?` is false | `is not renderable when anything in it is unsupported` |
 | **No line is ever discarded** | An unrecognised line becomes an element like any other. This is the structural rule the whole parser is built around: dropping is not expressible | `turns an unrecognised line into an element rather than discarding it` |

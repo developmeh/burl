@@ -572,7 +572,7 @@ missing and `require "cmark"` fails. Run those two under nix.
 The checks are `burl-backend-spec`, `burl-ui-spec`, `raylib-widgets-spec`,
 `todotxt-spec`, `todotxt-conformance`, `todotxt-doc-examples`,
 `plantuml-spec`, `plantuml-conformance`, `plantuml-doc-examples`,
-`plantuml-corpus`,
+`plantuml-corpus`, `plantuml-features`,
 `pglite-embed-spec`, `burl-ui-render` and `burl-macos-bundle` — the last
 one xmllints the bundle's `Info.plist` and asserts the `.icns` container's
 header length matches the file, on whatever system runs the check. Both of

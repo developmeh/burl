@@ -1,0 +1,3143 @@
+# 07. Skinparam and style
+
+Source: `87fe16c0d75e95191e5d2434d0609e7f298c1428` of plantuml/plantuml,
+2026-09-25; oracle `PlantUML version 1.2026.3 / 208af3a [2026-05-08
+16:11:48 UTC]` (T0). `CONFORMANCE.md` measured 1.2026.8; nothing here
+was re-run against that binary.
+
+**Read this first: the two sources describe different layout engines.**
+At `87fe16c` the puma engine is gone. `getSequenceDiagramPngMaker`
+returns `SequenceDiagramFileMakerTeoz` unconditionally, with the
+`if (modeTeoz())` test commented out
+(`SequenceDiagram.java:311-312 @ 87fe16c`), and
+`sequencediagram/puma/` holds only push-strategy helpers. The 1.2026.3
+oracle still draws with puma unless `!pragma teoz true` is given: its
+default SVG carries classed groups (`participant-head`, `message`), and
+the teoz SVG (T115) carries none and has a different canvas (110x130
+against 115x138 for the same source, T93 and T115). So:
+
+- **Grammar** is read from the Java and confirmed on the oracle. The
+  command regexes are shared by both engines.
+- **Geometry** is read from the oracle, and for 1.2026.3 that means
+  puma. Where the Java names the reader of a parameter (`Rose.java`,
+  `SkinParam.java`, `FromSkinparamToStyle.java`), that code is shared
+  by both engines and is cited. Where only puma read it, the Java at
+  `87fe16c` has no reader left, and the sentence says so.
+- A geometry claim about teoz is made only where a teoz transcript
+  backs it (T115-T123, T125).
+
+"Geometric" below means **moves or resizes something**: an x, a y, a
+width, a height, or the canvas. "Cosmetic" means only colour, stroke
+width, dash pattern, corner radius, text decoration or jitter changes,
+and every coordinate the probe reads stays put. By that test a font
+size is geometric: text metrics size the boxes. burl draws in its own
+theme and ignores fonts and colours by design (`CONFORMANCE.md`, scope
+table, last row). The table still records which ones move things,
+because a renderer that ignores one needs to know it is ignoring
+geometry and not just paint.
+
+The probe instrument: every SVG was reduced by `geo.pl` in the probe
+directory to one line per classed group (`participant-head#part1`,
+`message#msg1`, ...), listing the `x`/`y`/`width`/`height` of each
+`rect`, `line`, `polygon` and `text` and the stroke width `sw`. The
+transparent hit-area rects (`fill-opacity="0.00000"`) are dropped. The
+teoz output has no classed groups, so its transcripts give the canvas
+and a box count instead.
+
+## Grammar
+
+All command regexes compile case-insensitively: `Pattern2.compileInternal`
+passes `Pattern.CASE_INSENSITIVE` (`regex/Pattern2.java:114 @ 87fe16c`).
+Confirmed: `SKINPARAM SEQUENCEMESSAGEALIGN RIGHT` acts exactly like the
+lower-case line (T13 against T12). In the rules below, `WS+` is
+`RegexLeaf.spaceOneOrMore()`, `WS*` is `spaceZeroOrMore()`, and a
+command matches the whole trimmed line.
+
+The sequence factory registers the common commands first
+(`CommonCommands.addCommonCommands1`, `SequenceDiagramFactory.java:100 @
+87fe16c`). Those include `!pragma`, the three skinparam commands, `skin`,
+the three `<style>` commands, `scale` and the class/state `hide`
+commands (`CommonCommands.java:52-122 @ 87fe16c`). Next come
+`CommandHideUnlinked` (`SequenceDiagramFactory.java:101`), then
+`CommandFootbox` (`:151`), and last `CommandFootboxOld` (`:153`).
+
+### G1. The single-line skinparam
+
+```
+skinparam-line ::= ("skinparam" | "skinparamlocked") WS+ name WS+ value
+name           ::= [\w.]* ( "<<" [^<>]* ">>" )? [\w.]*
+value          ::= [^{}]*
+```
+
+Read from `CommandSkinParam.java:63-68 @ 87fe16c`:
+`(skinparam|skinparamlocked)`, `spaceOneOrMore`,
+`([\w.]*(?:\<\<[^<>]*\>\>)?[\w.]*)`, `spaceOneOrMore`, `([^{}]*)`.
+
+- The value is everything after the second run of whitespace. It may
+  hold spaces. It may not hold `{` or `}` (T90: exit 200).
+- A value is required: `skinparam maxMessageSize` with nothing after it
+  is refused (T89: exit 200). The oracle names line 3, the line
+  *after* the skinparam, and not the skinparam line itself (see Open
+  questions).
+- `skinparamlocked` is captured in `TYPE` and never read.
+  `executeArg` calls `diagram.setParam(name, value)` whatever it is
+  (`CommandSkinParam.java:109 @ 87fe16c`). Measured the same as
+  `skinparam` (T19 = T12).
+- A stereotype may sit inside the name:
+  `participantBackgroundColor<<X>>` is accepted (T124).
+
+### G2. The block skinparam and its flattening
+
+```
+skinparam-block ::= "skinparam" ( WS+ name )? WS* "{" NEWLINE
+                    { block-line NEWLINE }
+                    "}"
+block-line      ::= name WS+ "{"          (* opens a nested block *)
+                  | name WS+ value        (* one parameter *)
+                  | "}"                   (* closes the innermost block *)
+                  | comment-line
+comment-line    ::= WS* ( "'" .* | "/'" .* "'/" WS* )
+```
+
+- The opening line is
+  `^skinparam[%s]*(?:[%s]+([\w.]*(?:\<\<.*\>\>)?[\w.]*))?[%s]*\{$`
+  (`CommandSkinParamMultilines.java:56 @ 87fe16c`). **The name is
+  optional**, so `skinparam {` opens a nameless block (T17, T18).
+- Each inner line must match `SkinLoader.p1`:
+  `^([\w.]*(?:\<\<.*\>\>)?[\w.]*)[%s]+(?:(\{)|(.*))$|^\}?$`
+  (`SkinLoader.java:51 @ 87fe16c`). A comment line also passes
+  (`COMMENT_SINGLE_LINE`, `CommandSkinParamMultilines.java:52`). Only
+  the `'` form was measured (T17). The `/' ... '/` form is UNMEASURED.
+- The block ends when the brace depth returns to zero. Depth rises on a
+  trimmed line ending `{` and falls on one ending `}`
+  (`CommandMultilinesBracket.java:78-95 @ 87fe16c`). Before that the
+  command is `OK_PARTIAL`. An unclosed block is refused (T92: exit 200,
+  line 2).
+- **Flattening.** `SkinLoader` keeps a stack of names. A nested `x {`
+  pushes `x` and `}` pops. A parameter line sets the key
+  *concatenation of the stack* + *its own name*
+  (`SkinLoader.java:68-74, 98-102 @ 87fe16c`). No separator is
+  inserted. So `skinparam sequence { MessageAlign right }` sets
+  `sequenceMessageAlign` (T16), and a nameless block holding
+  `sequence { MessageAlign right }` sets the same key (T17).
+- The block must span lines. `skinparam sequence { MessageAlign right }`
+  on one line is refused (T91: exit 200). The single-line form's value
+  forbids braces (G1), and the block form's opening line must end at
+  the `{`.
+- Blocks folded by the Jaws preprocessor into one line are unfolded by
+  `CommandSkinParamJaws` and delegated block by block
+  (`CommandSkinParamJaws.java @ 87fe16c`, `executeArg`). UNMEASURED:
+  no probe produced a Jaws-folded line.
+
+### G3. Key normalisation
+
+The key is not compared as written. `SkinParam.setParam` stores the
+value under every key `cleanForKey` returns
+(`SkinParam.java:225-231 @ 87fe16c`), and `getValue` looks up the same
+way (`SkinParam.java:324-338`). `cleanForKeySlow`
+(`SkinParam.java:283-301`) does five things:
+
+1. lower-cases and trims;
+2. deletes every `_` and `.` (`patternCleanUnderscoreDot`, `:277`);
+3. rewrites `sequenceparticipant` to `participant` and `sequenceactor`
+   to `actor` (`patternCleanSequence`, `:278`);
+4. rewrites `(activity|class|component|object|sequence|state|usecase)arrow`
+   to `arrow` (`patternCleanArrow`, `:279-280`);
+5. rewrites a trailing `align` to `alignment` (`patternCleanAlign`,
+   `:281`).
+
+A `<<stereo>>` part is split off and re-attached as a suffix (`:291-298`).
+
+Consequences, all measured:
+
+- `sequenceMessageAlign`, `SequenceMessageAlignment` and
+  `sequence_message_align` are one key (T12, T14, T15).
+- `sequenceArrowThickness`, `ArrowThickness` and the block
+  `sequence { ArrowThickness }` are one key (T29, T30, T31).
+- `ParticipantPadding` and `sequenceParticipantPadding` are one key,
+  `participantpadding`. Only the first spelling draws the warning banner
+  (T22 against T24), because the warning compares the raw name
+  (`CommandSkinParam.java:102 @ 87fe16c`).
+- Keys are case-insensitive (T13).
+- An unknown key is stored and read by nobody. It is accepted silently
+  (T80: exit 0, geometry identical to T1).
+
+### G4. `<style>`
+
+```
+style-block  ::= "<style>" NEWLINE { css-line NEWLINE } ( "</style>" | "<style>" )
+style-inline ::= "<style>" [-#.\w\s;:{}]+ "</style>"
+style-import ::= "<style" WS* \w+ WS* "=" WS* quote? path quote? ">"
+```
+
+- The block opens on `^<style>$` (`CommandStyleMultilinesCSS.java:69-70
+  @ 87fe16c`). It closes on `^[%s]*\</?style\>[%s]*$`
+  (`CommandStyleMultilinesCSS.java:60`), so **a second `<style>` closes
+  it as well as `</style>` does** (T84: the Alice head is 70.79x59.07 with text inset 20, the same as in T83, against 44.79x33.07 in T93).
+- **It is accepted in a sequence diagram, and it changes geometry.**
+  `sequenceDiagram { participant { Padding 20 } }` widens every
+  participant box by 26 and lifts its height by 26 (T82). Top-level
+  `participant { Padding 20 }` does exactly the same (T83). The body is
+  parsed by `StyleLoader.parseStyleText` and merged into the current
+  style (`CommandStyleMultilinesCSS.java`, `executeNow @ 87fe16c`).
+- A `MaximumWidth` in `arrow { }` wraps message labels, as
+  `maxMessageSize` does (T5 = T2).
+- An unterminated block is refused (T87: exit 200, line 2). A property
+  with no value crashes the style parser (T88: exit 200, a
+  `NullPointerException` in `StyleParser.parse`).
+- The one-line form is in the grammar
+  (`CommandStyleSingleLineCSS.java:66-69 @ 87fe16c`). **Both probes of
+  it were refused** (T85 with spaces, T86 without: exit 200, line 2).
+  Why is an open question.
+- `<style file=...>` (`CommandStyleImport.java @ 87fe16c`) reads a file
+  or a URL. UNMEASURED, and out of scope for burl on the same grounds
+  as `!include`.
+
+### G5. Footbox
+
+```
+footbox     ::= ( "hide" | "show" )? WS* "footbox"
+footbox-old ::= "footbox" WS* ( "on" | "off" )? WS*
+```
+
+- `CommandFootbox`: `(hide|show)?`, `spaceZeroOrMore`, `footbox`
+  (`CommandFootbox.java:57-60 @ 87fe16c`). The space is optional, so
+  `hidefootbox` hides (T99).
+- `CommandFootboxOld`: `footbox`, `spaceZeroOrMore`, `(on|off)?`
+  (`CommandFootboxOld.java:62-65`). `footbox off` hides (T96), and
+  `footbox on` shows again (T97).
+- **A bare `footbox` line crashes the 1.2026.3 oracle.** It throws a
+  `NullPointerException` at `CommandFootbox.java:62` of *that* build.
+  The sequence factory then gives up, and the diagram is reclassified
+  and drawn as a class diagram (T98: `data-diagram-type CLASS`). At
+  `87fe16c`, `CommandFootbox.executeArg` compares
+  `"show".equalsIgnoreCase(TYPE)`, which is null-safe, so a bare
+  `footbox` would *hide* the footbox there
+  (`CommandFootbox.java:81-82 @ 87fe16c`). The two sources disagree;
+  the oracle is older.
+
+### G6. `hide` and `show`
+
+```
+unlinked ::= ( "hide" | "show" ) WS+ "@"? "unlinked"
+```
+
+- `CommandHideUnlinked.java:61-64 @ 87fe16c`. `@unlinked` is the same
+  (T105).
+- The class-diagram hide commands are common commands, so a sequence
+  diagram accepts them as well:
+  - `CommandHideShowByGender`: `(hide|show) WS+ <gender>* (empty WS+)?
+    (members?|attributes?|fields?|methods?|circles?|circled?|stereotypes?)`
+    (`classdiagram/command/CommandHideShowByGender.java:75-86 @
+    87fe16c`). For a sequence diagram it calls
+    `diagram.hideOrShow(portion)`
+    (`CommandHideShowByGender.java:166-169`,
+    `SequenceDiagram.java:605`).
+  - `CommandHideShowByVisibility`
+    (`classdiagram/command/CommandHideShowByVisibility.java:70-76`).
+  - `CommandHideEmptyDescription`: `(hide|show) WS+ empty WS+ description`
+    (`statediagram/command/CommandHideEmptyDescription.java:63-68`).
+- **Anything else after `hide`/`show` is not sequence syntax.** `hide foo`
+  and `show foo` make the sequence factory fail, and the oracle draws
+  the source as a *class* diagram, exit 0 (T113, T114). This is the
+  reclassification `CONFORMANCE.md` already records for unknown lines.
+
+### G7. Pragma
+
+```
+pragma ::= "!pragma" WS+ name ( WS+ value )?
+name   ::= [A-Za-z_][A-Za-z_0-9]*
+```
+
+- `CommandPragma.java:65-72 @ 87fe16c`. The name is lower-cased and
+  stored with `Pragma.define` (`CommandPragma.java`, `executeArg`).
+- A `PragmaKey` is matched on letters only, ignoring case, `_` and
+  digits (`PragmaKey.simplify`/`lazyFrom`, `skin/PragmaKey.java:85-100 @
+  87fe16c`). So `sequence_message_span` is
+  `PragmaKey.SEQUENCE_MESSAGE_SPAN`.
+- `TEOZ` has the default value `"true"` (`PragmaKey.java:64`), so
+  `!pragma teoz` with no value turns teoz on (T117 = T115).
+- An unknown pragma is accepted and changes nothing (T118 = T93).
+
+### G8. `scale` and `skin`
+
+```
+scale ::= "scale" WS+ number ( WS* "/" WS* number )?
+        | (the width/height/max variants)
+skin  ::= "skin" WS+ [\w.]+
+```
+
+- `CommandScale.java:62-71 @ 87fe16c`. A zero scale or divisor is refused
+  with `Scale cannot be zero` (`CommandScale.java`, `executeArg`; T73:
+  exit 200). The variants (`scale 300 width` and others) are separate
+  commands (`CommonCommands.java:95-100`, T72).
+- `CommandSkin.java:64-67 @ 87fe16c` loads a named skin. `skin rose` is
+  accepted and changes geometry (T81).
+
+## Semantics
+
+### The parser's element
+
+Each skinparam line, and each parameter line of a block, produces one
+`Skinparam` element carrying `key` and `value`. For a block, the key is
+the flattened key of G2. This is the parser's shape
+(`src/plantuml/skinparam.cr`, `Skinparam`). What the oracle stores under the key
+is the **normalised** key of G3. A renderer that looks a key up must
+normalise it the same way, or `ArrowThickness` and
+`sequenceArrowThickness` will be two different settings to it:
+`Skinparam.normalize` is that function, and `Skinparam#normalized_key`
+applies it. `#key` and `Diagram#skinparams` keep the spelling as
+written.
+
+A later value for a key replaces an earlier one. `setParam` is a
+`params.put` (`SkinParam.java:227 @ 87fe16c`). UNMEASURED on the oracle
+as an ordering probe.
+
+A skinparam applies to the whole diagram wherever it appears.
+`hide footbox` on the last line hides the footbox as well as on the
+first (T102). `hide unlinked` on the last line removes the unlinked
+participant (T107). A skinparam placed after a message was not probed:
+UNMEASURED.
+
+### Parameter table
+
+Every parameter the probes exercised, on the 1.2026.3 oracle (puma)
+unless the row says teoz. "Baseline" is T1 unless the row names
+another. Coordinates are SVG user units.
+
+| parameter | geometric or cosmetic | what it changes | default | transcript |
+|---|---|---|---|---|
+| `maxMessageSize N` | **geometric** | Wraps a message label to width N at word breaks. `hello world` becomes two lines; the row grows by 17.7 (reply arrow y 104.48 -> 122.19); Bob's column moves in from x 99.42 to 66.10 because the label no longer holds it apart. `utxt` ignores it. Read by `SkinParam.maxMessageSize` (`SkinParam.java:970-976`) and handed to the arrow by `Rose.createComponentArrow` (`Rose.java:289-292`) | no wrap | T2 |
+| `wrapMessageWidth N` | **geometric** | Same as `maxMessageSize`. It is read first and wins when both are set (`SkinParam.java:971-973`) | unset | T4 |
+| `wrapWidth N` | **geometric** | Same wrap, through the style: `FromSkinparamToStyle` maps it to `element.MaximumWidth` (`FromSkinparamToStyle.java:253`), and `Rose.java:289-292` prefers a style width over `maxMessageSize` | unset | T3 |
+| `sequenceMessageAlign V` (also `...Alignment`, `sequence_message_align`, block `sequence { MessageAlign }`) | **geometric** | x of the label along its arrow. `left`: the label starts near the arrow's left end. `right`: near the right end. `center`: centred. `direction`: the arrow's source end on L-to-R and the right end on R-to-L. `reverseDirection`: the mirror of `direction`. `first`: the source end, with a reverse-defined arrow (`A <-- C`) counting from the side it was written. Mapped to `arrow.HorizontalAlignment` (`FromSkinparamToStyle.java:123`) and resolved in `Rose.java:300-336` | `left` (`plantuml.skin:12`, root `HorizontalAlignment left`) | T6-T18 |
+| `responseMessageBelowArrow true` | **geometric** | For a reverse-defined arrow only (`A <-- B`, `ComponentRoseArrow.java:196`), the label goes *below* the line. The arrow rises from y 104.48 to 84.77, and the label moves from 98.67 to 99.67 | false | T20, T21 |
+| `ParticipantPadding N` | **neither: ignored** | No participant moves (Alice x 5, Bob x 99.42 in both). The only effect is a warning banner, "Please use CSS style instead of skinparam ParticipantPadding", drawn above the diagram: canvas 150x162 -> 387x184, and everything shifts down 21.64. At `87fe16c` the warning reads "'skinparam ParticipantPadding' is ignored: use a style instead" (`CommandSkinParam.java:102-104`). The effective replacement is `<style> participant { Padding N } </style>` | -- | T22; teoz T123 |
+| `sequenceParticipantPadding N` / `sequence { ParticipantPadding N }` | **neither: ignored** | Nothing moves, and no banner. It is the same normalised key as `ParticipantPadding`, but the warning tests the raw name | -- | T23, T24, T25 |
+| `BoxPadding N` | **geometric** | Adds N outside each `box` on both sides. Everything shifts right by N (Alice x 5 -> 35, the box rect x 1 -> 31); the box keeps its width (102.97); the canvas grows by 2N (169 -> 229). Read as `PaddingParam.BOX` -> key `boxPadding` (`PaddingParam.java`, `Doll.java:268-274`) | 0 | T26, T27 |
+| `sequenceBoxPadding N` | **neither: ignored** | Nothing moves. The key normalises to `sequenceboxpadding`, which nobody reads | -- | T28 |
+| `sequenceArrowThickness N` / `ArrowThickness N` | cosmetic (stroke) | The arrow line's stroke width goes 1 -> 4. The arrowhead polygon keeps stroke 1, and no coordinate moves. Normalises to `arrowthickness` -> `arrow.LineThickness` (`FromSkinparamToStyle.java:153`) | 1 (`plantuml.skin:15`) | T29, T30, T31 |
+| `lifelineStrategy solid` / `nosolid` | **neither: no effect** | Geometry is identical, and the lifeline keeps `stroke-dasharray:5,5`. At `87fe16c` the only mention is commented out (`FromSkinparamToStyle.java:252, 314-316`) | -- | T32, T33, T34 |
+| `style strictuml` | **geometric** | Removes the footbox (canvas height 162 -> 123, no `participant-tail`). This overrides a later `show footbox` (`SequenceDiagram.java:480-482`). Arrowheads become open: 3-point polygons instead of 4 (`niceArrow = !strictUmlStyle`, `Rose.java:296, 339`). It also loads `strictuml.skin`, which sets `Shadowing 0.0` (`SkinParam.java:233-249`). `utxt` drops the footbox too | off | T35, T36, T126, T127 |
+| `sequenceReferenceAlign V` | **neither: no effect** | The `ref` body text stays at x 78.59 (centred) for `left` and for `right`. No reader at `87fe16c`: `AlignmentParam.sequenceReferenceAlignment` is defined (`AlignmentParam.java:44`) and referenced nowhere else in the checked-out tree | center (`plantuml.skin`, `reference { HorizontalAlignment center }`) | T37, T38, T39 |
+| `Shadowing true` | **geometric** (small) | Adds a drop-shadow filter and 3 units of room for it: canvas 150x162 -> 153x168, lifeline x 27 -> 28, lifeline top y 39.07 -> 42.07. The heads stay at x 5 | false (`plantuml.skin:18`, `Shadowing: 0.0`) | T40, T41 |
+| `Padding N` | **geometric** | Pads every textual component by N on every side. The Alice head goes from 44.79x33.07 to 84.79x73.07, and its text inset from 7 to 27; each message label sits 27 from its arrow's start. It also draws a warning banner, "Please use CSS style instead of skinparam padding" (+21.64 down, 321x344 overall). At `87fe16c` that warning is commented out (`CommandSkinParam.java:107`) | 0 (`SkinParam.java:1145-1167`) | T42 |
+| `RoundCorner N` | cosmetic (shape) | Only the participant `rx` changes, 2.5 -> 10. Mapped to `root.RoundCorner` (`FromSkinparamToStyle.java:167`) | participant 5 (`plantuml.skin:194`) | T43 |
+| `sequenceParticipantBorderThickness N` / block form | cosmetic (stroke) | The participant rect's stroke goes 0.5 -> 4, with no coordinate moved. Normalises to `participantborderthickness` -> `participant.LineThickness` (`addMagic`, `FromSkinparamToStyle.java:81, 277`) | 0.5 | T44, T45 |
+| `defaultFontSize N` | **geometric** (text metrics) | All text goes to N; boxes and rows grow (Alice head 44.79x33.07 -> 66.78x46.69; canvas 150x162 -> 228x219). `FromSkinparamToStyle.java:94` | 14 (`plantuml.skin:10`) | T46 |
+| `defaultFontName F` | **geometric** (text metrics) | The Alice head goes 44.79 -> 56.14 wide and 33.07 -> 30.30 tall with `Courier` (`FromSkinparamToStyle.java:159`) | SansSerif | T47 |
+| `ArrowFontSize N`, `participantFontSize N`, `titleFontSize N` (every `<x>FontSize`/`<x>FontName`) | **geometric** (text metrics) | Canvas 110x130 -> 110x140 (arrow), 135x147 (participant), 110x170 -> 110x192 (title). Generated per element by `addConFont`/`addMagic` (`FromSkinparamToStyle.java:284-287, 428-433`) | 14 / 13 for arrows | T48, T49, T50, T52 |
+| `sequenceTitleFontSize N` | **neither: no effect** | The title stays font-size 14 and the canvas stays 110x170. No such key is converted or read | -- | T50, T51 |
+| `sameClassWidth true` | **neither: no effect** in a sequence diagram | Participants keep their own widths. `SkinParam.sameClassWidth` (`:1015`) has no caller under `sequencediagram/` or `skin/` | false | T53, T54 |
+| `MinClassWidth N` | **geometric** | Every participant box is at least N+14 wide (114 for N=100: N plus the participant padding of 7 each side). Columns spread (canvas 150 -> 254). Mapped to `MinimumWidth` (`FromSkinparamToStyle.java:244`) and read by `Rose.getMinClassWidth` (`Rose.java:139-151, 276`) | 0 | T55 |
+| `SequenceMessagePadding N` | **geometric** | Draws a box around each label, padded by N (label rect 88.12x37.71 for `hello world`), and each row grows by 20. `SkinParam.sequenceDiagramPadder` (`:1214-1228`), used by `AbstractComponentRoseArrow.java:74` | 0 | T56 |
+| `SequenceMessageMargin N` | **geometric** | Draws a label box with a margin of N. Rows grow by 20, as in T56 | 0 | T57 |
+| `defaultTextAlignment center` | **geometric** | Centres each label along its arrow and each line within a multi-line label (`hi` x 34.39 -> 71.74). Mapped to `root.HorizontalAlignment` (`FromSkinparamToStyle.java:158`) | left | T58, T59 |
+| `actorStyle awesome` / `hollow` | **geometric** | Changes the actor figure: canvas 102x220 -> 121x222 (awesome) and 102x166 (hollow). `SkinParam.actorStyle` (`:1230`) | stickman | T60, T61, T62 |
+| `skinparam handwritten true` | cosmetic (jitter) | Rects become polygons and lines become paths; the text x positions are unchanged. Also draws the banner "Please use '!option handwritten true' to enable handwritten" (+21.64 down, width 387). `CommandSkinParam.java:99-100` at `87fe16c` words it differently | false | T63 |
+| `!option handwritten true` | cosmetic (jitter) | The same jittered shapes, with no banner and the canvas unchanged | false | T64 |
+| `monochrome true` / `reverse` | cosmetic | Colours only. With `true`, fill `#E2E2F0` becomes `#E3E3E3`. With `reverse`, the palette goes dark: fills `#1C1C1C` and `#FFFFFF`, strokes `#E7E7E7`. Every coordinate is identical | false | T65, T66 |
+| `dpi N` | **geometric** (whole image) | Scales every coordinate by N/96: 192 gives 150x162 -> 300x324, font 14 -> 28; 48 gives 110x130 -> 55x65. `SkinParam.getDpi`, default 96 (`SkinParam.java:648-654`) | 96 | T67, T68 |
+| `scale` (a command, not a skinparam) | **geometric** (whole image) | `scale 2` = `dpi 192` exactly (T69 = T67). `0.5` gives 55x65, `3/2` gives 165x195, `300 width` gives 300x354. `scale 0` is refused | 1 | T69-T73 |
+| `maxAsciiMessageLength N` | **geometric** (`utxt`); unexplained in svg | In `utxt` the columns stop making room for labels: the gap between the Alice and Bob boxes shrinks from 10 characters to 2, and `hello world` runs past both lifelines. In svg the canvas loses 8 (150 -> 142) and every x shifts left by 4 (head x 5 -> 1), which no Java reader explains (see Open questions) | -1 (`SkinParam.java:1099-1101`) | T74 |
+| `footbox hide` (as a skinparam) | **geometric** | Hides the footbox, as `hide footbox` does. `isShowFootbox` reads `getValue("footbox")` (`SequenceDiagram.java:484-490`) | shown | T100 |
+| colours: `sequenceLifeLineBorderColor`, `ArrowColor`, `sequenceGroupBodyBackgroundColor`, `participantBackgroundColor<<X>>`, every `...Color` | cosmetic | Fills and strokes only; geometry identical to the baseline | theme | T75, T77, T79, T124 |
+| `sequenceParticipant underline` | cosmetic | Adds `text-decoration="underline"` to participant names; geometry identical. `SkinParam.forceSequenceParticipantUnderlined` (`:990`) | off | T76 |
+| unknown key (`fooBarBaz`) | **neither** | Accepted and stored, and changes nothing | -- | T80 |
+| `skin rose` (a command) | **geometric** | Loads another skin: stroke 1.5, no rounded corners, rows +4 (canvas 150x162 -> 154x170) | `plantuml.skin` | T81 |
+
+Counted: **38 rows: 22 geometric, 8 cosmetic, and 8 with no effect**
+("neither"). The multi-parameter rows count once each. The teoz rows
+follow.
+
+### Under teoz (`!pragma teoz true`)
+
+- teoz draws the same source differently: canvas 110x130 -> 115x138,
+  and the first head sits at x 10, y 10 instead of x 5, y 5 (T93 against T115). At `87fe16c`, `getDefaultMargins` is `same(5)` under teoz and `topRightBottomLeft(5, 5, 5, 0)` otherwise (`SequenceDiagram.java:629-632`). That accounts for a right margin but not for the extra 5 on the left; where the rest comes from is UNMEASURED
+- teoz honours `hide footbox`: 4 boxes -> 2, and height 138 -> 104
+  (T121 against T115).
+- teoz honours `maxMessageSize`: the label splits into `hello` /
+  `world`, the canvas goes 155x138 -> 122x156, and Bob's text moves from
+  x 111.42 to 78.10 (T122 against T125).
+- `!pragma sequence_message_span true` is read only by teoz
+  (`AbstractCommunicationTile.java:52-54 @ 87fe16c`). It narrows the
+  measured diagram from 296x170 to 245x170. The Bob->Carol line
+  shortens from x2 255.50 to 133.25 (T120 against T119).
+- `ParticipantPadding` draws the same banner under teoz (T123).
+
+### `hide` / `show`
+
+- `hide footbox` removes the participant boxes repeated at the bottom:
+  110x130 -> 110x91, and the `participant-tail` count goes 2 -> 0 (T94
+  against T93). `show footbox` after it restores them (T95).
+  Keyword case does not matter (T101). The last line wins, and position
+  in the source does not matter (T102). In `utxt` the lifelines run out
+  and no boxes are drawn (T94).
+- `hide unlinked` removes every participant that takes part in no
+  message or other event: 3 heads -> 2, canvas 159 -> 110 wide (T104
+  against T103). `SequenceDiagram.removeHiddenParticipants`
+  (`SequenceDiagram.java:526, 597`). `show unlinked` after it restores
+  the participant (T106). It applies from the end of the source
+  (T107).
+- `hide stereotype` removes the stereotype line from the participant
+  head: canvas 113x168 -> 110x130 (T109 against T108). This is
+  **geometric**.
+- `hide circle` is accepted and changes nothing here (T110).
+  `hide empty description` and `hide members` are accepted and change
+  nothing (T111, T112).
+- Anything else reclassifies the diagram (G6, T113, T114).
+
+### Pragmas that change sequence layout
+
+- `teoz`: switches the engine (T115-T117). `false` keeps puma (T116 =
+  T93).
+- `sequence_message_span`: teoz only (T120).
+- No other `PragmaKey` is read under `sequencediagram/` at `87fe16c`.
+  The only readers of `getPragma().isTrue` there are `TEOZ`
+  (`SequenceDiagram.java:318`) and `SEQUENCE_MESSAGE_SPAN`
+  (`AbstractCommunicationTile.java:53`). The other uses of `getPragma()`
+  there pass the pragma into `Display.getWithNewlines`. What that does
+  with it is UNMEASURED.
+
+### `handwritten`, `monochrome`, `dpi`, `scale`: the classification asked for
+
+- `handwritten`: **cosmetic.** It jitters shapes, and no text position
+  moves (T63, T64). The skinparam spelling adds a banner, which is
+  chrome and not layout.
+- `monochrome`: **cosmetic.** Every coordinate is identical (T65, T66).
+- `dpi`: **geometric, uniformly.** It multiplies the whole image by
+  dpi/96 (T67, T68). It changes no *relative* layout. A renderer that
+  lays out in its own units can treat it as an output scale.
+- `scale`: **geometric, uniformly**, and the same as `dpi` (T69 = T67).
+
+## Oracle transcripts
+
+Every probe lives in the probe directory `oracle/07/` of the session scratchpad and was run as
+`PLANTUML=/nix/store/rlkpajyz8b8756n2a24s4rk1j5xbp6sb-plantuml-1.2026.3/bin/plantuml plantuml/oracle.sh svg < <probe>.puml`.
+The geometry block under each is `geo.pl`'s summary of that SVG (see the top of this document). `utxt` output is quoted where a claim is about it.
+
+### T0. Version
+
+```
+$ oracle.sh version
+PlantUML version 1.2026.3 / 208af3a [2026-05-08 16:11:48 UTC]
+```
+
+### T1. Baseline: two participants, a call and a dotted reply
+
+Probe `p00-base.puml`:
+
+```
+@startuml
+
+participant Alice
+participant Bob
+Alice -> Bob : hello world
+Bob --> Alice : ok
+@enduml
+```
+
+`oracle.sh svg` exit 0; canvas 150x162; data-diagram-type SEQUENCE.
+
+```
+participant-lifeline#part1: line(x1=27,x2=27,y1=39.0679,y2=122.4799,sw=0.5)
+participant-lifeline#part2: line(x1=119.423,x2=119.423,y1=39.0679,y2=122.4799,sw=0.5)
+participant-head#part1: rect(x=5,y=5,width=44.7859,height=33.0679,rx=2.5,sw=0.5) text(x=12,y=26.9659,font-size=14 'Alice')
+participant-tail#part1: rect(x=5,y=121.4799,width=44.7859,height=33.0679,rx=2.5,sw=0.5) text(x=12,y=143.4459,font-size=14 'Alice')
+participant-head#part2: rect(x=99.423,y=5,width=40.1799,height=33.0679,rx=2.5,sw=0.5) text(x=106.423,y=26.9659,font-size=14 'Bob')
+participant-tail#part2: rect(x=99.423,y=121.4799,width=40.1799,height=33.0679,rx=2.5,sw=0.5) text(x=106.423,y=143.4459,font-size=14 'Bob')
+message#msg1: polygon(sw=1 pts=107.513,68.7739,117.513,72.7739,107.513,76.7739,111.513,72.7739) line(x1=27.3929,x2=113.513,y1=72.7739,y2=72.7739,sw=1) text(x=34.3929,y=66.9649,font-size=13 'hello world')
+message#msg2: polygon(sw=1 pts=38.3929,100.4799,28.3929,104.4799,38.3929,108.4799,34.3929,104.4799) line(x1=32.3929,x2=118.513,y1=104.4799,y2=104.4799,sw=1) text(x=44.3929,y=98.6709,font-size=13 'ok')
+```
+
+### T2. `maxMessageSize 40` wraps a message label
+
+Probe `p01-maxmsg.puml`:
+
+```
+@startuml
+skinparam maxMessageSize 40
+participant Alice
+participant Bob
+Alice -> Bob : hello world
+Bob --> Alice : ok
+@enduml
+```
+
+`oracle.sh svg` exit 0; canvas 117x180; data-diagram-type SEQUENCE.
+
+```
+message#msg1: polygon(sw=1 pts=74.194,86.4799,84.194,90.4799,74.194,94.4799,78.194,90.4799) line(x1=27.3929,x2=80.194,y1=90.4799,y2=90.4799,sw=1) text(x=34.3929,y=66.9649,font-size=13 'hello') text(x=34.3929,y=84.6709,font-size=13 'world')
+message#msg2: polygon(sw=1 pts=38.3929,118.186,28.3929,122.186,38.3929,126.186,34.3929,122.186) line(x1=32.3929,x2=85.194,y1=122.186,y2=122.186,sw=1) text(x=44.3929,y=116.377,font-size=13 'ok')
+```
+
+`oracle.sh utxt` exit 0:
+
+```
+     ┌─────┐          ┌───┐
+     │Alice│          │Bob│
+     └──┬──┘          └─┬─┘
+        │ hello world   │
+        │──────────────>│
+        │               │
+        │      ok       │
+        │<─ ─ ─ ─ ─ ─ ─ │
+     ┌──┴──┐          ┌─┴─┐
+     │Alice│          │Bob│
+     └─────┘          └───┘
+```
+
+### T3. `wrapWidth 40` wraps a message label exactly as `maxMessageSize` does
+
+Probe `p02-wrapwidth.puml`:
+
+```
+@startuml
+skinparam wrapWidth 40
+participant Alice
+participant Bob
+Alice -> Bob : hello world
+Bob --> Alice : ok
+@enduml
+```
+
+`oracle.sh svg` exit 0; canvas 117x180; data-diagram-type SEQUENCE.
+
+```
+message#msg1: polygon(sw=1 pts=74.194,86.4799,84.194,90.4799,74.194,94.4799,78.194,90.4799) line(x1=27.3929,x2=80.194,y1=90.4799,y2=90.4799,sw=1) text(x=34.3929,y=66.9649,font-size=13 'hello') text(x=34.3929,y=84.6709,font-size=13 'world')
+message#msg2: polygon(sw=1 pts=38.3929,118.186,28.3929,122.186,38.3929,126.186,34.3929,122.186) line(x1=32.3929,x2=85.194,y1=122.186,y2=122.186,sw=1) text(x=44.3929,y=116.377,font-size=13 'ok')
+```
+
+### T4. `wrapMessageWidth 40` is a third spelling of the same wrap
+
+Probe `p48-wrapmsgwidth.puml`:
+
+```
+@startuml
+skinparam wrapMessageWidth 40
+participant Alice
+participant Bob
+Alice -> Bob : hello world
+Bob --> Alice : ok
+@enduml
+```
+
+`oracle.sh svg` exit 0; canvas 117x180; data-diagram-type SEQUENCE.
+
+```
+message#msg1: polygon(sw=1 pts=74.194,86.4799,84.194,90.4799,74.194,94.4799,78.194,90.4799) line(x1=27.3929,x2=80.194,y1=90.4799,y2=90.4799,sw=1) text(x=34.3929,y=66.9649,font-size=13 'hello') text(x=34.3929,y=84.6709,font-size=13 'world')
+message#msg2: polygon(sw=1 pts=38.3929,118.186,28.3929,122.186,38.3929,126.186,34.3929,122.186) line(x1=32.3929,x2=85.194,y1=122.186,y2=122.186,sw=1) text(x=44.3929,y=116.377,font-size=13 'ok')
+```
+
+### T5. A `<style>` `arrow { MaximumWidth 40 }` wraps the same label the same way
+
+Probe `p41-style-maxw.puml`:
+
+```
+@startuml
+<style>
+sequenceDiagram {
+  arrow {
+    MaximumWidth 40
+  }
+}
+</style>
+participant Alice
+participant Bob
+Alice -> Bob : hello world
+Bob --> Alice : ok
+@enduml
+```
+
+`oracle.sh svg` exit 0; canvas 117x180; data-diagram-type SEQUENCE.
+
+```
+message#msg1: polygon(sw=1 pts=74.194,86.4799,84.194,90.4799,74.194,94.4799,78.194,90.4799) line(x1=27.3929,x2=80.194,y1=90.4799,y2=90.4799,sw=1) text(x=34.3929,y=66.9649,font-size=13 'hello') text(x=34.3929,y=84.6709,font-size=13 'world')
+message#msg2: polygon(sw=1 pts=38.3929,118.186,28.3929,122.186,38.3929,126.186,34.3929,122.186) line(x1=32.3929,x2=85.194,y1=122.186,y2=122.186,sw=1) text(x=44.3929,y=116.377,font-size=13 'ok')
+```
+
+### T6. Alignment baseline: three participants, L-to-R, R-to-L, and a reverse-defined R-to-L
+
+Probe `q00-align-base.puml`:
+
+```
+@startuml
+participant Alice
+participant Bob
+participant Carol
+Alice -> Carol : hi
+Carol -> Alice : yo
+Alice <-- Carol : back
+@enduml
+```
+
+`oracle.sh svg` exit 0; canvas 169x194; data-diagram-type SEQUENCE.
+
+```
+message#msg1: polygon(sw=1 pts=122.2487,68.7739,132.2487,72.7739,122.2487,76.7739,126.2487,72.7739) line(x1=27.3929,x2=128.2487,y1=72.7739,y2=72.7739,sw=1) text(x=34.3929,y=66.9649,font-size=13 'hi')
+message#msg2: polygon(sw=1 pts=38.3929,100.4799,28.3929,104.4799,38.3929,108.4799,34.3929,104.4799) line(x1=32.3929,x2=133.2487,y1=104.4799,y2=104.4799,sw=1) text(x=44.3929,y=98.6709,font-size=13 'yo')
+message#msg3: polygon(sw=1 pts=38.3929,132.186,28.3929,136.186,38.3929,140.186,34.3929,136.186) line(x1=32.3929,x2=133.2487,y1=136.186,y2=136.186,sw=1) text(x=44.3929,y=130.377,font-size=13 'back')
+```
+
+### T7. `sequenceMessageAlign right`
+
+Probe `q03-align-right.puml`:
+
+```
+@startuml
+skinparam sequenceMessageAlign right
+participant Alice
+participant Bob
+participant Carol
+Alice -> Carol : hi
+Carol -> Alice : yo
+Alice <-- Carol : back
+@enduml
+```
+
+`oracle.sh svg` exit 0; canvas 169x194; data-diagram-type SEQUENCE.
+
+```
+message#msg1: polygon(sw=1 pts=122.2487,68.7739,132.2487,72.7739,122.2487,76.7739,126.2487,72.7739) line(x1=27.3929,x2=128.2487,y1=72.7739,y2=72.7739,sw=1) text(x=105.8607,y=66.9649,font-size=13 'hi')
+message#msg2: polygon(sw=1 pts=38.3929,100.4799,28.3929,104.4799,38.3929,108.4799,34.3929,104.4799) line(x1=32.3929,x2=133.2487,y1=104.4799,y2=104.4799,sw=1) text(x=112.7537,y=98.6709,font-size=13 'yo')
+message#msg3: polygon(sw=1 pts=38.3929,132.186,28.3929,136.186,38.3929,140.186,34.3929,136.186) line(x1=32.3929,x2=133.2487,y1=136.186,y2=136.186,sw=1) text(x=98.7787,y=130.377,font-size=13 'back')
+```
+
+### T8. `sequenceMessageAlign center`
+
+Probe `q04-align-center.puml`:
+
+```
+@startuml
+skinparam sequenceMessageAlign center
+participant Alice
+participant Bob
+participant Carol
+Alice -> Carol : hi
+Carol -> Alice : yo
+Alice <-- Carol : back
+@enduml
+```
+
+`oracle.sh svg` exit 0; canvas 169x194; data-diagram-type SEQUENCE.
+
+```
+message#msg1: polygon(sw=1 pts=122.2487,68.7739,132.2487,72.7739,122.2487,76.7739,126.2487,72.7739) line(x1=27.3929,x2=128.2487,y1=72.7739,y2=72.7739,sw=1) text(x=75.1268,y=66.9649,font-size=13 'hi')
+message#msg2: polygon(sw=1 pts=38.3929,100.4799,28.3929,104.4799,38.3929,108.4799,34.3929,104.4799) line(x1=32.3929,x2=133.2487,y1=104.4799,y2=104.4799,sw=1) text(x=73.5733,y=98.6709,font-size=13 'yo')
+message#msg3: polygon(sw=1 pts=38.3929,132.186,28.3929,136.186,38.3929,140.186,34.3929,136.186) line(x1=32.3929,x2=133.2487,y1=136.186,y2=136.186,sw=1) text(x=66.5858,y=130.377,font-size=13 'back')
+```
+
+### T9. `sequenceMessageAlign direction`
+
+Probe `q01-align-direction.puml`:
+
+```
+@startuml
+skinparam sequenceMessageAlign direction
+participant Alice
+participant Bob
+participant Carol
+Alice -> Carol : hi
+Carol -> Alice : yo
+Alice <-- Carol : back
+@enduml
+```
+
+`oracle.sh svg` exit 0; canvas 169x194; data-diagram-type SEQUENCE.
+
+```
+message#msg1: polygon(sw=1 pts=122.2487,68.7739,132.2487,72.7739,122.2487,76.7739,126.2487,72.7739) line(x1=27.3929,x2=128.2487,y1=72.7739,y2=72.7739,sw=1) text(x=34.3929,y=66.9649,font-size=13 'hi')
+message#msg2: polygon(sw=1 pts=38.3929,100.4799,28.3929,104.4799,38.3929,108.4799,34.3929,104.4799) line(x1=32.3929,x2=133.2487,y1=104.4799,y2=104.4799,sw=1) text(x=112.7537,y=98.6709,font-size=13 'yo')
+message#msg3: polygon(sw=1 pts=38.3929,132.186,28.3929,136.186,38.3929,140.186,34.3929,136.186) line(x1=32.3929,x2=133.2487,y1=136.186,y2=136.186,sw=1) text(x=98.7787,y=130.377,font-size=13 'back')
+```
+
+### T10. `sequenceMessageAlign reverseDirection`
+
+Probe `q02-align-revdir.puml`:
+
+```
+@startuml
+skinparam sequenceMessageAlign reverseDirection
+participant Alice
+participant Bob
+participant Carol
+Alice -> Carol : hi
+Carol -> Alice : yo
+Alice <-- Carol : back
+@enduml
+```
+
+`oracle.sh svg` exit 0; canvas 169x194; data-diagram-type SEQUENCE.
+
+```
+message#msg1: polygon(sw=1 pts=122.2487,68.7739,132.2487,72.7739,122.2487,76.7739,126.2487,72.7739) line(x1=27.3929,x2=128.2487,y1=72.7739,y2=72.7739,sw=1) text(x=105.8607,y=66.9649,font-size=13 'hi')
+message#msg2: polygon(sw=1 pts=38.3929,100.4799,28.3929,104.4799,38.3929,108.4799,34.3929,104.4799) line(x1=32.3929,x2=133.2487,y1=104.4799,y2=104.4799,sw=1) text(x=44.3929,y=98.6709,font-size=13 'yo')
+message#msg3: polygon(sw=1 pts=38.3929,132.186,28.3929,136.186,38.3929,140.186,34.3929,136.186) line(x1=32.3929,x2=133.2487,y1=136.186,y2=136.186,sw=1) text(x=44.3929,y=130.377,font-size=13 'back')
+```
+
+### T11. `sequenceMessageAlign first`
+
+Probe `q05-align-first.puml`:
+
+```
+@startuml
+skinparam sequenceMessageAlign first
+participant Alice
+participant Bob
+participant Carol
+Alice -> Carol : hi
+Carol -> Alice : yo
+Alice <-- Carol : back
+@enduml
+```
+
+`oracle.sh svg` exit 0; canvas 169x194; data-diagram-type SEQUENCE.
+
+```
+message#msg1: polygon(sw=1 pts=122.2487,68.7739,132.2487,72.7739,122.2487,76.7739,126.2487,72.7739) line(x1=27.3929,x2=128.2487,y1=72.7739,y2=72.7739,sw=1) text(x=34.3929,y=66.9649,font-size=13 'hi')
+message#msg2: polygon(sw=1 pts=38.3929,100.4799,28.3929,104.4799,38.3929,108.4799,34.3929,104.4799) line(x1=32.3929,x2=133.2487,y1=104.4799,y2=104.4799,sw=1) text(x=112.7537,y=98.6709,font-size=13 'yo')
+message#msg3: polygon(sw=1 pts=38.3929,132.186,28.3929,136.186,38.3929,140.186,34.3929,136.186) line(x1=32.3929,x2=133.2487,y1=136.186,y2=136.186,sw=1) text(x=44.3929,y=130.377,font-size=13 'back')
+```
+
+### T12. `sequenceMessageAlign right` on the two-participant baseline
+
+Probe `p05-align-right.puml`:
+
+```
+@startuml
+skinparam sequenceMessageAlign right
+participant Alice
+participant Bob
+Alice -> Bob : hello world
+Bob --> Alice : ok
+@enduml
+```
+
+`oracle.sh svg` exit 0; canvas 150x162; data-diagram-type SEQUENCE.
+
+```
+message#msg1: polygon(sw=1 pts=107.513,68.7739,117.513,72.7739,107.513,76.7739,111.513,72.7739) line(x1=27.3929,x2=113.513,y1=72.7739,y2=72.7739,sw=1) text(x=34.3929,y=66.9649,font-size=13 'hello world')
+message#msg2: polygon(sw=1 pts=38.3929,100.4799,28.3929,104.4799,38.3929,108.4799,34.3929,104.4799) line(x1=32.3929,x2=118.513,y1=104.4799,y2=104.4799,sw=1) text(x=97.706,y=98.6709,font-size=13 'ok')
+```
+
+### T13. Keyword, key and value in upper case
+
+Probe `p31-align-upper.puml`:
+
+```
+@startuml
+SKINPARAM SEQUENCEMESSAGEALIGN RIGHT
+participant Alice
+participant Bob
+Alice -> Bob : hello world
+Bob --> Alice : ok
+@enduml
+```
+
+`oracle.sh svg` exit 0; canvas 150x162; data-diagram-type SEQUENCE.
+
+```
+message#msg1: polygon(sw=1 pts=107.513,68.7739,117.513,72.7739,107.513,76.7739,111.513,72.7739) line(x1=27.3929,x2=113.513,y1=72.7739,y2=72.7739,sw=1) text(x=34.3929,y=66.9649,font-size=13 'hello world')
+message#msg2: polygon(sw=1 pts=38.3929,100.4799,28.3929,104.4799,38.3929,108.4799,34.3929,104.4799) line(x1=32.3929,x2=118.513,y1=104.4799,y2=104.4799,sw=1) text(x=97.706,y=98.6709,font-size=13 'ok')
+```
+
+### T14. The key spelled `SequenceMessageAlignment`
+
+Probe `p32-align-full.puml`:
+
+```
+@startuml
+skinparam SequenceMessageAlignment right
+participant Alice
+participant Bob
+Alice -> Bob : hello world
+Bob --> Alice : ok
+@enduml
+```
+
+`oracle.sh svg` exit 0; canvas 150x162; data-diagram-type SEQUENCE.
+
+```
+message#msg1: polygon(sw=1 pts=107.513,68.7739,117.513,72.7739,107.513,76.7739,111.513,72.7739) line(x1=27.3929,x2=113.513,y1=72.7739,y2=72.7739,sw=1) text(x=34.3929,y=66.9649,font-size=13 'hello world')
+message#msg2: polygon(sw=1 pts=38.3929,100.4799,28.3929,104.4799,38.3929,108.4799,34.3929,104.4799) line(x1=32.3929,x2=118.513,y1=104.4799,y2=104.4799,sw=1) text(x=97.706,y=98.6709,font-size=13 'ok')
+```
+
+### T15. The key spelled `sequence_message_align`
+
+Probe `p33-align-underscore.puml`:
+
+```
+@startuml
+skinparam sequence_message_align right
+participant Alice
+participant Bob
+Alice -> Bob : hello world
+Bob --> Alice : ok
+@enduml
+```
+
+`oracle.sh svg` exit 0; canvas 150x162; data-diagram-type SEQUENCE.
+
+```
+message#msg1: polygon(sw=1 pts=107.513,68.7739,117.513,72.7739,107.513,76.7739,111.513,72.7739) line(x1=27.3929,x2=113.513,y1=72.7739,y2=72.7739,sw=1) text(x=34.3929,y=66.9649,font-size=13 'hello world')
+message#msg2: polygon(sw=1 pts=38.3929,100.4799,28.3929,104.4799,38.3929,108.4799,34.3929,104.4799) line(x1=32.3929,x2=118.513,y1=104.4799,y2=104.4799,sw=1) text(x=97.706,y=98.6709,font-size=13 'ok')
+```
+
+### T16. `skinparam sequence { MessageAlign right }` as a block
+
+Probe `p34-block.puml`:
+
+```
+@startuml
+skinparam sequence {
+  MessageAlign right
+}
+participant Alice
+participant Bob
+Alice -> Bob : hello world
+Bob --> Alice : ok
+@enduml
+```
+
+`oracle.sh svg` exit 0; canvas 150x162; data-diagram-type SEQUENCE.
+
+```
+message#msg1: polygon(sw=1 pts=107.513,68.7739,117.513,72.7739,107.513,76.7739,111.513,72.7739) line(x1=27.3929,x2=113.513,y1=72.7739,y2=72.7739,sw=1) text(x=34.3929,y=66.9649,font-size=13 'hello world')
+message#msg2: polygon(sw=1 pts=38.3929,100.4799,28.3929,104.4799,38.3929,108.4799,34.3929,104.4799) line(x1=32.3929,x2=118.513,y1=104.4799,y2=104.4799,sw=1) text(x=97.706,y=98.6709,font-size=13 'ok')
+```
+
+### T17. A nameless block holding a nested `sequence {` block and a comment line
+
+Probe `p35-nested.puml`:
+
+```
+@startuml
+skinparam {
+  sequence {
+    ' a comment
+    MessageAlign right
+  }
+}
+participant Alice
+participant Bob
+Alice -> Bob : hello world
+Bob --> Alice : ok
+@enduml
+```
+
+`oracle.sh svg` exit 0; canvas 150x162; data-diagram-type SEQUENCE.
+
+```
+message#msg1: polygon(sw=1 pts=107.513,68.7739,117.513,72.7739,107.513,76.7739,111.513,72.7739) line(x1=27.3929,x2=113.513,y1=72.7739,y2=72.7739,sw=1) text(x=34.3929,y=66.9649,font-size=13 'hello world')
+message#msg2: polygon(sw=1 pts=38.3929,100.4799,28.3929,104.4799,38.3929,108.4799,34.3929,104.4799) line(x1=32.3929,x2=118.513,y1=104.4799,y2=104.4799,sw=1) text(x=97.706,y=98.6709,font-size=13 'ok')
+```
+
+### T18. A nameless `skinparam {` block holding a full key
+
+Probe `r37-skinparam-noname.puml`:
+
+```
+@startuml
+skinparam {
+  sequenceMessageAlign right
+}
+Bob --> Alice : ok
+Alice -> Bob : hello world
+@enduml
+```
+
+`oracle.sh svg` exit 0; canvas 150x162; data-diagram-type SEQUENCE.
+
+```
+message#msg1: polygon(sw=1 pts=105.21,68.7739,115.21,72.7739,105.21,76.7739,109.21,72.7739) line(x1=25.09,x2=111.21,y1=72.7739,y2=72.7739,sw=1) text(x=85.403,y=66.9649,font-size=13 'ok')
+message#msg2: polygon(sw=1 pts=36.09,100.4799,26.09,104.4799,36.09,108.4799,32.09,104.4799) line(x1=30.09,x2=116.21,y1=104.4799,y2=104.4799,sw=1) text(x=42.09,y=98.6709,font-size=13 'hello world')
+```
+
+### T19. `skinparamlocked` behaves as `skinparam`
+
+Probe `p36-locked.puml`:
+
+```
+@startuml
+skinparamlocked sequenceMessageAlign right
+participant Alice
+participant Bob
+Alice -> Bob : hello world
+Bob --> Alice : ok
+@enduml
+```
+
+`oracle.sh svg` exit 0; canvas 150x162; data-diagram-type SEQUENCE.
+
+```
+message#msg1: polygon(sw=1 pts=107.513,68.7739,117.513,72.7739,107.513,76.7739,111.513,72.7739) line(x1=27.3929,x2=113.513,y1=72.7739,y2=72.7739,sw=1) text(x=34.3929,y=66.9649,font-size=13 'hello world')
+message#msg2: polygon(sw=1 pts=38.3929,100.4799,28.3929,104.4799,38.3929,108.4799,34.3929,104.4799) line(x1=32.3929,x2=118.513,y1=104.4799,y2=104.4799,sw=1) text(x=97.706,y=98.6709,font-size=13 'ok')
+```
+
+### T20. `responseMessageBelowArrow` baseline: a reverse-defined reply
+
+Probe `q06-respbelow-base.puml`:
+
+```
+@startuml
+Alice -> Bob : ask
+Alice <-- Bob : answer
+@enduml
+```
+
+`oracle.sh svg` exit 0; canvas 126x162; data-diagram-type SEQUENCE.
+
+```
+message#msg1: polygon(sw=1 pts=83.866,68.7739,93.866,72.7739,83.866,76.7739,87.866,72.7739) line(x1=27.3929,x2=89.866,y1=72.7739,y2=72.7739,sw=1) text(x=34.3929,y=66.9649,font-size=13 'ask')
+message#msg2: polygon(sw=1 pts=38.3929,100.4799,28.3929,104.4799,38.3929,108.4799,34.3929,104.4799) line(x1=32.3929,x2=94.866,y1=104.4799,y2=104.4799,sw=1) text(x=44.3929,y=98.6709,font-size=13 'answer')
+```
+
+### T21. `responseMessageBelowArrow true`
+
+Probe `q07-respbelow.puml`:
+
+```
+@startuml
+skinparam responseMessageBelowArrow true
+Alice -> Bob : ask
+Alice <-- Bob : answer
+@enduml
+```
+
+`oracle.sh svg` exit 0; canvas 126x162; data-diagram-type SEQUENCE.
+
+```
+message#msg1: polygon(sw=1 pts=83.866,68.7739,93.866,72.7739,83.866,76.7739,87.866,72.7739) line(x1=27.3929,x2=89.866,y1=72.7739,y2=72.7739,sw=1) text(x=34.3929,y=66.9649,font-size=13 'ask')
+message#msg2: polygon(sw=1 pts=38.3929,80.7739,28.3929,84.7739,38.3929,88.7739,34.3929,84.7739) line(x1=32.3929,x2=94.866,y1=84.7739,y2=84.7739,sw=1) text(x=44.3929,y=99.6709,font-size=13 'answer')
+```
+
+### T22. `ParticipantPadding 40`: columns do not move; a warning banner is drawn
+
+Probe `p09-partpad.puml`:
+
+```
+@startuml
+skinparam ParticipantPadding 40
+participant Alice
+participant Bob
+Alice -> Bob : hello world
+Bob --> Alice : ok
+@enduml
+```
+
+`oracle.sh svg` exit 0; canvas 387x184; data-diagram-type SEQUENCE.
+
+```
+participant-head#part1: rect(x=5,y=26.6406,width=44.7859,height=33.0679,rx=2.5,sw=0.5) text(x=12,y=48.6066,font-size=14 'Alice')
+participant-head#part2: rect(x=99.423,y=26.6406,width=40.1799,height=33.0679,rx=2.5,sw=0.5) text(x=106.423,y=48.6066,font-size=14 'Bob')
+message#msg1: polygon(sw=1 pts=107.513,90.4146,117.513,94.4146,107.513,98.4146,111.513,94.4146) line(x1=27.3929,x2=113.513,y1=94.4146,y2=94.4146,sw=1) text(x=34.3929,y=88.6056,font-size=13 'hello world')
+```
+
+Warning banner drawn above the diagram: "Please use CSS style instead of skinparam ParticipantPadding".
+
+### T23. Baseline for T24
+
+Probe `q14b-base.puml`:
+
+```
+@startuml
+Alice -> Bob : hello world
+@enduml
+```
+
+`oracle.sh svg` exit 0; canvas 150x130; data-diagram-type SEQUENCE.
+
+```
+participant-head#part1: rect(x=5,y=5,width=44.7859,height=33.0679,rx=2.5,sw=0.5) text(x=12,y=26.9659,font-size=14 'Alice')
+participant-head#part2: rect(x=99.423,y=5,width=40.1799,height=33.0679,rx=2.5,sw=0.5) text(x=106.423,y=26.9659,font-size=14 'Bob')
+```
+
+### T24. `sequenceParticipantPadding 40`: nothing moves and no banner
+
+Probe `q14-seqpartpad.puml`:
+
+```
+@startuml
+skinparam sequenceParticipantPadding 40
+Alice -> Bob : hello world
+@enduml
+```
+
+`oracle.sh svg` exit 0; canvas 150x130; data-diagram-type SEQUENCE.
+
+```
+participant-head#part1: rect(x=5,y=5,width=44.7859,height=33.0679,rx=2.5,sw=0.5) text(x=12,y=26.9659,font-size=14 'Alice')
+participant-head#part2: rect(x=99.423,y=5,width=40.1799,height=33.0679,rx=2.5,sw=0.5) text(x=106.423,y=26.9659,font-size=14 'Bob')
+```
+
+### T25. `sequence { ParticipantPadding 40 }`: nothing moves and no banner
+
+Probe `p38-partpad-block.puml`:
+
+```
+@startuml
+skinparam sequence {
+  ParticipantPadding 40
+}
+participant Alice
+participant Bob
+Alice -> Bob : hello world
+Bob --> Alice : ok
+@enduml
+```
+
+`oracle.sh svg` exit 0; canvas 150x162; data-diagram-type SEQUENCE.
+
+```
+participant-head#part1: rect(x=5,y=5,width=44.7859,height=33.0679,rx=2.5,sw=0.5) text(x=12,y=26.9659,font-size=14 'Alice')
+participant-head#part2: rect(x=99.423,y=5,width=40.1799,height=33.0679,rx=2.5,sw=0.5) text(x=106.423,y=26.9659,font-size=14 'Bob')
+```
+
+### T26. Box baseline
+
+Probe `q11-box-base.puml`:
+
+```
+@startuml
+box "B1"
+participant Alice
+participant Bob
+end box
+participant Carol
+Alice -> Carol : hi
+@enduml
+```
+
+`oracle.sh svg` exit 0; canvas 169x157; data-diagram-type SEQUENCE.
+
+```
+participant-head#part1: rect(x=5,y=27.706,width=44.7859,height=33.0679,rx=2.5,sw=0.5) text(x=12,y=49.672,font-size=14 'Alice')
+participant-head#part2: rect(x=59.7859,y=27.706,width=40.1799,height=33.0679,rx=2.5,sw=0.5) text(x=66.7859,y=49.672,font-size=14 'Bob')
+participant-head#part3: rect(x=109.9658,y=27.706,width=48.5659,height=33.0679,rx=2.5,sw=0.5) text(x=116.9658,y=49.672,font-size=14 'Carol')
+message#msg1: polygon(sw=1 pts=122.2487,91.4799,132.2487,95.4799,122.2487,99.4799,126.2487,95.4799) line(x1=27.3929,x2=128.2487,y1=95.4799,y2=95.4799,sw=1) text(x=34.3929,y=89.6709,font-size=13 'hi')
+```
+
+### T27. `BoxPadding 30`
+
+Probe `q12-boxpad.puml`:
+
+```
+@startuml
+skinparam BoxPadding 30
+box "B1"
+participant Alice
+participant Bob
+end box
+participant Carol
+Alice -> Carol : hi
+@enduml
+```
+
+`oracle.sh svg` exit 0; canvas 229x157; data-diagram-type SEQUENCE.
+
+```
+participant-head#part1: rect(x=35,y=27.706,width=44.7859,height=33.0679,rx=2.5,sw=0.5) text(x=42,y=49.672,font-size=14 'Alice')
+participant-head#part2: rect(x=89.7859,y=27.706,width=40.1799,height=33.0679,rx=2.5,sw=0.5) text(x=96.7859,y=49.672,font-size=14 'Bob')
+participant-head#part3: rect(x=169.9658,y=27.706,width=48.5659,height=33.0679,rx=2.5,sw=0.5) text(x=176.9658,y=49.672,font-size=14 'Carol')
+message#msg1: polygon(sw=1 pts=182.2487,91.4799,192.2487,95.4799,182.2487,99.4799,186.2487,95.4799) line(x1=57.3929,x2=188.2487,y1=95.4799,y2=95.4799,sw=1) text(x=64.3929,y=89.6709,font-size=13 'hi')
+```
+
+### T28. `sequenceBoxPadding 30`
+
+Probe `q13-seqboxpad.puml`:
+
+```
+@startuml
+skinparam sequenceBoxPadding 30
+box "B1"
+participant Alice
+participant Bob
+end box
+participant Carol
+Alice -> Carol : hi
+@enduml
+```
+
+`oracle.sh svg` exit 0; canvas 169x157; data-diagram-type SEQUENCE.
+
+```
+participant-head#part1: rect(x=5,y=27.706,width=44.7859,height=33.0679,rx=2.5,sw=0.5) text(x=12,y=49.672,font-size=14 'Alice')
+participant-head#part2: rect(x=59.7859,y=27.706,width=40.1799,height=33.0679,rx=2.5,sw=0.5) text(x=66.7859,y=49.672,font-size=14 'Bob')
+participant-head#part3: rect(x=109.9658,y=27.706,width=48.5659,height=33.0679,rx=2.5,sw=0.5) text(x=116.9658,y=49.672,font-size=14 'Carol')
+```
+
+### T29. `sequenceArrowThickness 4`
+
+Probe `p10-arrowthick.puml`:
+
+```
+@startuml
+skinparam sequenceArrowThickness 4
+participant Alice
+participant Bob
+Alice -> Bob : hello world
+Bob --> Alice : ok
+@enduml
+```
+
+`oracle.sh svg` exit 0; canvas 150x162; data-diagram-type SEQUENCE.
+
+```
+message#msg1: polygon(sw=1 pts=107.513,68.7739,117.513,72.7739,107.513,76.7739,111.513,72.7739) line(x1=27.3929,x2=113.513,y1=72.7739,y2=72.7739,sw=4) text(x=34.3929,y=66.9649,font-size=13 'hello world')
+message#msg2: polygon(sw=1 pts=38.3929,100.4799,28.3929,104.4799,38.3929,108.4799,34.3929,104.4799) line(x1=32.3929,x2=118.513,y1=104.4799,y2=104.4799,sw=4) text(x=44.3929,y=98.6709,font-size=13 'ok')
+```
+
+### T30. `ArrowThickness 4`
+
+Probe `s02-arrowthick-flat.puml`:
+
+```
+@startuml
+skinparam ArrowThickness 4
+participant Alice
+participant Bob
+Alice -> Bob : hello world
+Bob --> Alice : ok
+@enduml
+```
+
+`oracle.sh svg` exit 0; canvas 150x162; data-diagram-type SEQUENCE.
+
+```
+message#msg1: polygon(sw=1 pts=107.513,68.7739,117.513,72.7739,107.513,76.7739,111.513,72.7739) line(x1=27.3929,x2=113.513,y1=72.7739,y2=72.7739,sw=4) text(x=34.3929,y=66.9649,font-size=13 'hello world')
+message#msg2: polygon(sw=1 pts=38.3929,100.4799,28.3929,104.4799,38.3929,108.4799,34.3929,104.4799) line(x1=32.3929,x2=118.513,y1=104.4799,y2=104.4799,sw=4) text(x=44.3929,y=98.6709,font-size=13 'ok')
+```
+
+### T31. `sequence { ArrowThickness 4 }`
+
+Probe `p46-arrowthick-block.puml`:
+
+```
+@startuml
+skinparam sequence {
+  ArrowThickness 4
+}
+participant Alice
+participant Bob
+Alice -> Bob : hello world
+Bob --> Alice : ok
+@enduml
+```
+
+`oracle.sh svg` exit 0; canvas 150x162; data-diagram-type SEQUENCE.
+
+```
+message#msg1: polygon(sw=1 pts=107.513,68.7739,117.513,72.7739,107.513,76.7739,111.513,72.7739) line(x1=27.3929,x2=113.513,y1=72.7739,y2=72.7739,sw=4) text(x=34.3929,y=66.9649,font-size=13 'hello world')
+message#msg2: polygon(sw=1 pts=38.3929,100.4799,28.3929,104.4799,38.3929,108.4799,34.3929,104.4799) line(x1=32.3929,x2=118.513,y1=104.4799,y2=104.4799,sw=4) text(x=44.3929,y=98.6709,font-size=13 'ok')
+```
+
+### T32. Lifeline baseline with an activation
+
+Probe `q15-life-base.puml`:
+
+```
+@startuml
+Alice -> Bob : go
+activate Bob
+Bob --> Alice : done
+deactivate Bob
+@enduml
+```
+
+`oracle.sh svg` exit 0; canvas 118x162; data-diagram-type SEQUENCE.
+
+```
+participant-lifeline#part1: line(x1=27,x2=27,y1=39.0679,y2=122.4799,sw=0.5)
+participant-lifeline#part2: line(x1=87.529,x2=87.529,y1=39.0679,y2=122.4799,sw=0.5)
+```
+
+### T33. `lifelineStrategy solid`
+
+Probe `q16-life-solid.puml`:
+
+```
+@startuml
+skinparam lifelineStrategy solid
+Alice -> Bob : go
+activate Bob
+Bob --> Alice : done
+deactivate Bob
+@enduml
+```
+
+`oracle.sh svg` exit 0; canvas 118x162; data-diagram-type SEQUENCE.
+
+```
+participant-lifeline#part1: line(x1=27,x2=27,y1=39.0679,y2=122.4799,sw=0.5)
+participant-lifeline#part2: line(x1=87.529,x2=87.529,y1=39.0679,y2=122.4799,sw=0.5)
+```
+
+### T34. `lifelineStrategy nosolid`
+
+Probe `q17-life-nosolid.puml`:
+
+```
+@startuml
+skinparam lifelineStrategy nosolid
+Alice -> Bob : go
+activate Bob
+Bob --> Alice : done
+deactivate Bob
+@enduml
+```
+
+`oracle.sh svg` exit 0; canvas 118x162; data-diagram-type SEQUENCE.
+
+```
+participant-lifeline#part1: line(x1=27,x2=27,y1=39.0679,y2=122.4799,sw=0.5)
+participant-lifeline#part2: line(x1=87.529,x2=87.529,y1=39.0679,y2=122.4799,sw=0.5)
+```
+
+### T35. `style strictuml`
+
+Probe `p12-strict.puml`:
+
+```
+@startuml
+skinparam style strictuml
+participant Alice
+participant Bob
+Alice -> Bob : hello world
+Bob --> Alice : ok
+@enduml
+```
+
+`oracle.sh svg` exit 0; canvas 150x123; data-diagram-type SEQUENCE.
+
+```
+message#msg1: polygon(sw=1 pts=107.513,68.7739,117.513,72.7739,107.513,76.7739) line(x1=27.3929,x2=113.513,y1=72.7739,y2=72.7739,sw=1) text(x=34.3929,y=66.9649,font-size=13 'hello world')
+message#msg2: polygon(sw=1 pts=38.3929,100.4799,28.3929,104.4799,38.3929,108.4799) line(x1=32.3929,x2=118.513,y1=104.4799,y2=104.4799,sw=1) text(x=44.3929,y=98.6709,font-size=13 'ok')
+```
+
+`oracle.sh utxt` exit 0:
+
+```
+     ┌─────┐          ┌───┐
+     │Alice│          │Bob│
+     └──┬──┘          └─┬─┘
+        │ hello world   │
+        │──────────────>│
+        │               │
+        │      ok       │
+        │<─ ─ ─ ─ ─ ─ ─ │
+        │               │
+        │               │
+```
+
+### T36. `style strictuml` then `show footbox`
+
+Probe `q28-strict-show.puml`:
+
+```
+@startuml
+skinparam style strictuml
+show footbox
+Alice -> Bob : hi
+@enduml
+```
+
+`oracle.sh svg` exit 0; canvas 110x91; data-diagram-type SEQUENCE.
+
+### T37. Reference baseline
+
+Probe `q08-ref-base.puml`:
+
+```
+@startuml
+participant Alice
+participant Bob
+participant Carol
+Alice -> Carol : hi
+ref over Alice, Carol : x
+@enduml
+```
+
+`oracle.sh svg` exit 0; canvas 169x179; data-diagram-type SEQUENCE.
+
+```
+message#msg1: polygon(sw=1 pts=122.2487,68.7739,132.2487,72.7739,122.2487,76.7739,126.2487,72.7739) line(x1=27.3929,x2=128.2487,y1=72.7739,y2=72.7739,sw=1) text(x=34.3929,y=66.9649,font-size=13 'hi') rect(x=2,y=80.7739,width=159.5316,height
+```
+
+### T38. `sequenceReferenceAlign right`
+
+Probe `q09-ref-right.puml`:
+
+```
+@startuml
+skinparam sequenceReferenceAlign right
+participant Alice
+participant Bob
+participant Carol
+Alice -> Carol : hi
+ref over Alice, Carol : x
+@enduml
+```
+
+`oracle.sh svg` exit 0; canvas 169x179; data-diagram-type SEQUENCE.
+
+```
+message#msg1: polygon(sw=1 pts=122.2487,68.7739,132.2487,72.7739,122.2487,76.7739,126.2487,72.7739) line(x1=27.3929,x2=128.2487,y1=72.7739,y2=72.7739,sw=1) text(x=34.3929,y=66.9649,font-size=13 'hi') rect(x=2,y=80.7739,width=159.5316,height
+```
+
+### T39. `sequenceReferenceAlign left`
+
+Probe `q10-ref-left.puml`:
+
+```
+@startuml
+skinparam sequenceReferenceAlign left
+participant Alice
+participant Bob
+participant Carol
+Alice -> Carol : hi
+ref over Alice, Carol : x
+@enduml
+```
+
+`oracle.sh svg` exit 0; canvas 169x179; data-diagram-type SEQUENCE.
+
+```
+message#msg1: polygon(sw=1 pts=122.2487,68.7739,132.2487,72.7739,122.2487,76.7739,126.2487,72.7739) line(x1=27.3929,x2=128.2487,y1=72.7739,y2=72.7739,sw=1) text(x=34.3929,y=66.9649,font-size=13 'hi') rect(x=2,y=80.7739,width=159.5316,height
+```
+
+### T40. `Shadowing true`
+
+Probe `p13-shadow.puml`:
+
+```
+@startuml
+skinparam Shadowing true
+participant Alice
+participant Bob
+Alice -> Bob : hello world
+Bob --> Alice : ok
+@enduml
+```
+
+`oracle.sh svg` exit 0; canvas 153x168; data-diagram-type SEQUENCE.
+
+```
+participant-lifeline#part1: line(x1=28,x2=28,y1=42.0679,y2=125.4799,sw=0.5)
+participant-head#part1: rect(x=5,y=5,width=44.7859,height=33.0679,rx=2.5,sw=0.5) text(x=12,y=26.9659,font-size=14 'Alice')
+```
+
+### T41. `Shadowing false`
+
+Probe `r26-shadow-false.puml`:
+
+```
+@startuml
+skinparam Shadowing false
+Alice -> Bob : hi
+@enduml
+```
+
+`oracle.sh svg` exit 0; canvas 110x130; data-diagram-type SEQUENCE.
+
+```
+participant-head#part1: rect(x=5,y=5,width=44.7859,height=33.0679,rx=2.5,sw=0.5) text(x=12,y=26.9659,font-size=14 'Alice')
+```
+
+### T42. `Padding 20`
+
+Probe `p14-padding.puml`:
+
+```
+@startuml
+skinparam Padding 20
+participant Alice
+participant Bob
+Alice -> Bob : hello world
+Bob --> Alice : ok
+@enduml
+```
+
+`oracle.sh svg` exit 0; canvas 321x344; data-diagram-type SEQUENCE.
+
+```
+participant-head#part1: rect(x=5,y=26.6406,width=84.7859,height=73.0679,rx=2.5,sw=0.5) text(x=32,y=68.6066,font-size=14 'Alice')
+participant-head#part2: rect(x=139.423,y=26.6406,width=80.1799,height=73.0679,rx=2.5,sw=0.5) text(x=166.423,y=68.6066,font-size=14 'Bob')
+message#msg1: polygon(sw=1 pts=167.513,170.4146,177.513,174.4146,167.513,178.4146,171.513,174.4146) line(x1=47.3929,x2=173.513,y1=174.4146,y2=174.4146,sw=1) text(x=74.3929,y=148.6056,font-size=13 'hello world')
+message#msg2: polygon(sw=1 pts=58.3929,242.1206,48.3929,246.1206,58.3929,250.1206,54.3929,246.1206) line(x1=52.3929,x2=178.513,y1=246.1206,y2=246.1206,sw=1) text(x=84.3929,y=220.3116,font-size=13 'ok')
+```
+
+Warning banner drawn above the diagram: "Please use CSS style instead of skinparam padding".
+
+### T43. `RoundCorner 20`
+
+Probe `p15-round.puml`:
+
+```
+@startuml
+skinparam RoundCorner 20
+participant Alice
+participant Bob
+Alice -> Bob : hello world
+Bob --> Alice : ok
+@enduml
+```
+
+`oracle.sh svg` exit 0; canvas 150x162; data-diagram-type SEQUENCE.
+
+```
+participant-head#part1: rect(x=5,y=5,width=44.7859,height=33.0679,rx=10,sw=0.5) text(x=12,y=26.9659,font-size=14 'Alice')
+participant-head#part2: rect(x=99.423,y=5,width=40.1799,height=33.0679,rx=10,sw=0.5) text(x=106.423,y=26.9659,font-size=14 'Bob')
+```
+
+### T44. `sequenceParticipantBorderThickness 4`
+
+Probe `p16-partborder.puml`:
+
+```
+@startuml
+skinparam sequenceParticipantBorderThickness 4
+participant Alice
+participant Bob
+Alice -> Bob : hello world
+Bob --> Alice : ok
+@enduml
+```
+
+`oracle.sh svg` exit 0; canvas 150x162; data-diagram-type SEQUENCE.
+
+```
+participant-head#part1: rect(x=5,y=5,width=44.7859,height=33.0679,rx=2.5,sw=4) text(x=12,y=26.9659,font-size=14 'Alice')
+participant-head#part2: rect(x=99.423,y=5,width=40.1799,height=33.0679,rx=2.5,sw=4) text(x=106.423,y=26.9659,font-size=14 'Bob')
+```
+
+### T45. `sequence { ParticipantBorderThickness 4 }`
+
+Probe `r34-seqpart-block.puml`:
+
+```
+@startuml
+skinparam sequence {
+  ParticipantBorderThickness 4
+}
+Alice -> Bob : hi
+@enduml
+```
+
+`oracle.sh svg` exit 0; canvas 110x130; data-diagram-type SEQUENCE.
+
+```
+participant-head#part1: rect(x=5,y=5,width=44.7859,height=33.0679,rx=2.5,sw=4) text(x=12,y=26.9659,font-size=14 'Alice')
+participant-head#part2: rect(x=59.7859,y=5,width=40.1799,height=33.0679,rx=2.5,sw=4) text(x=66.7859,y=26.9659,font-size=14 'Bob')
+```
+
+### T46. `defaultFontSize 24`
+
+Probe `p17-fontsize.puml`:
+
+```
+@startuml
+skinparam defaultFontSize 24
+participant Alice
+participant Bob
+Alice -> Bob : hello world
+Bob --> Alice : ok
+@enduml
+```
+
+`oracle.sh svg` exit 0; canvas 228x219; data-diagram-type SEQUENCE.
+
+```
+participant-head#part1: rect(x=5,y=5,width=66.7759,height=46.6879,rx=2.5,sw=0.5) text(x=12,y=37.6559,font-size=24 'Alice')
+participant-head#part2: rect(x=158.7076,y=5,width=58.8799,height=46.6879,rx=2.5,sw=0.5) text(x=165.7076,y=37.6559,font-size=24 'Bob')
+message#msg1: polygon(sw=1 pts=176.1476,97.3758,186.1476,101.3758,176.1476,105.3758,180.1476,101.3758) line(x1=38.3879,x2=182.1476,y1=101.3758,y2=101.3758,sw=1) text(x=45.3879,y=92.3438,font-size=24 'hello world')
+message#msg2: polygon(sw=1 pts=49.3879,144.0637,39.3879,148.0637,49.3879,152.0637,45.3879,148.0637) line(x1=43.3879,x2=187.1476,y1=148.0637,y2=148.0637,sw=1) text(x=55.3879,y=139.0317,font-size=24 'ok')
+```
+
+### T47. `defaultFontName Courier`
+
+Probe `p28-fontname.puml`:
+
+```
+@startuml
+skinparam defaultFontName Courier
+participant Alice
+participant Bob
+Alice -> Bob : hello world
+Bob --> Alice : ok
+@enduml
+```
+
+`oracle.sh svg` exit 0; canvas 173x151; data-diagram-type SEQUENCE.
+
+```
+participant-head#part1: rect(x=5,y=5,width=56.1436,height=30.2969,rx=2.5,sw=0.5) text(x=12,y=24.9951,font-size=14 'Alice')
+participant-head#part2: rect(x=123.522,y=5,width=39.2861,height=30.2969,rx=2.5,sw=0.5) text(x=130.522,y=24.9951,font-size=14 'Bob')
+```
+
+### T48. `ArrowFontSize 20`
+
+Probe `r21-arrowfontsize.puml`:
+
+```
+@startuml
+skinparam ArrowFontSize 20
+Alice -> Bob : hi
+@enduml
+```
+
+`oracle.sh svg` exit 0; canvas 110x140; data-diagram-type SEQUENCE.
+
+```
+message#msg1: polygon(sw=1 pts=67.8758,78.3079,77.8758,82.3079,67.8758,86.3079,71.8758,82.3079) line(x1=27.3929,x2=73.8758,y1=82.3079,y2=82.3079,sw=1) text(x=34.3929,y=74.4479,font-size=20 'hi')
+```
+
+### T49. `participantFontSize 20`
+
+Probe `r22-partfontsize.puml`:
+
+```
+@startuml
+skinparam participantFontSize 20
+Alice -> Bob : hi
+@enduml
+```
+
+`oracle.sh svg` exit 0; canvas 135x147; data-diagram-type SEQUENCE.
+
+```
+participant-head#part1: rect(x=5,y=5,width=57.9799,height=41.24,rx=2.5,sw=0.5) text(x=12,y=33.38,font-size=20 'Alice')
+participant-head#part2: rect(x=72.9799,y=5,width=51.4,height=41.24,rx=2.5,sw=0.5) text(x=79.9799,y=33.38,font-size=20 'Bob')
+```
+
+### T50. Title baseline
+
+Probe `r32b-title-base.puml`:
+
+```
+@startuml
+title T
+Alice -> Bob : hi
+@enduml
+```
+
+`oracle.sh svg` exit 0; canvas 110x170; data-diagram-type SEQUENCE.
+
+### T51. `sequenceTitleFontSize 30`: no effect
+
+Probe `r32-titlefont.puml`:
+
+```
+@startuml
+skinparam sequenceTitleFontSize 30
+title T
+Alice -> Bob : hi
+@enduml
+```
+
+`oracle.sh svg` exit 0; canvas 110x170; data-diagram-type SEQUENCE.
+
+### T52. `titleFontSize 30`: the title grows
+
+Probe `s01-titlefontsize.puml`:
+
+```
+@startuml
+skinparam titleFontSize 30
+title T
+Alice -> Bob : hi
+@enduml
+```
+
+`oracle.sh svg` exit 0; canvas 110x192; data-diagram-type SEQUENCE.
+
+### T53. sameClassWidth baseline
+
+Probe `r33b-sameclass-long-base.puml`:
+
+```
+@startuml
+participant "A very long name" as A
+participant B
+A -> B : hi
+@enduml
+```
+
+`oracle.sh svg` exit 0; canvas 177x130; data-diagram-type SEQUENCE.
+
+```
+participant-head#part1: rect(x=5,y=5,width=128.6315,height=33.0679,rx=2.5,sw=0.5) text(x=12,y=26.9659,font-size=14 'A very long name')
+participant-head#part2: rect(x=143.6315,y=5,width=23.1,height=33.0679,rx=2.5,sw=0.5) text(x=150.6315,y=26.9659,font-size=14 'B')
+```
+
+### T54. `sameClassWidth true`: no effect
+
+Probe `r33-sameclass-long.puml`:
+
+```
+@startuml
+skinparam sameClassWidth true
+participant "A very long name" as A
+participant B
+A -> B : hi
+@enduml
+```
+
+`oracle.sh svg` exit 0; canvas 177x130; data-diagram-type SEQUENCE.
+
+```
+participant-head#part1: rect(x=5,y=5,width=128.6315,height=33.0679,rx=2.5,sw=0.5) text(x=12,y=26.9659,font-size=14 'A very long name')
+participant-head#part2: rect(x=143.6315,y=5,width=23.1,height=33.0679,rx=2.5,sw=0.5) text(x=150.6315,y=26.9659,font-size=14 'B')
+```
+
+### T55. `MinClassWidth 100`
+
+Probe `p24-minclass.puml`:
+
+```
+@startuml
+skinparam MinClassWidth 100
+participant Alice
+participant Bob
+Alice -> Bob : hello world
+Bob --> Alice : ok
+@enduml
+```
+
+`oracle.sh svg` exit 0; canvas 254x162; data-diagram-type SEQUENCE.
+
+```
+participant-head#part1: rect(x=5,y=5,width=114,height=33.0679,rx=2.5,sw=0.5) text(x=12,y=26.9659,font-size=14 'Alice')
+participant-head#part2: rect(x=129,y=5,width=114,height=33.0679,rx=2.5,sw=0.5) text(x=136,y=26.9659,font-size=14 'Bob')
+```
+
+### T56. `SequenceMessagePadding 10`
+
+Probe `p23-msgpad.puml`:
+
+```
+@startuml
+skinparam SequenceMessagePadding 10
+participant Alice
+participant Bob
+Alice -> Bob : hello world
+Bob --> Alice : ok
+@enduml
+```
+
+`oracle.sh svg` exit 0; canvas 170x202; data-diagram-type SEQUENCE.
+
+```
+message#msg1: polygon(sw=1 pts=127.513,88.7739,137.513,92.7739,127.513,96.7739,131.513,92.7739) line(x1=27.3929,x2=133.513,y1=92.7739,y2=92.7739,sw=1) rect(x=34.3929,y=53.0679,width=88.1201,height=37.706,sw=1) text(x=44.3929,y=76.9649,font-
+message#msg2: polygon(sw=1 pts=38.3929,140.4799,28.3929,144.4799,38.3929,148.4799,34.3929,144.4799) line(x1=32.3929,x2=138.513,y1=144.4799,y2=144.4799,sw=1) rect(x=44.3929,y=104.7739,width=34.807,height=37.706,sw=1) text(x=54.3929,y=128.670
+```
+
+### T57. `SequenceMessageMargin 10`
+
+Probe `p42-msgmargin.puml`:
+
+```
+@startuml
+skinparam SequenceMessageMargin 10
+participant Alice
+participant Bob
+Alice -> Bob : hello world
+Bob --> Alice : ok
+@enduml
+```
+
+`oracle.sh svg` exit 0; canvas 170x202; data-diagram-type SEQUENCE.
+
+```
+message#msg1: polygon(sw=1 pts=127.513,88.7739,137.513,92.7739,127.513,96.7739,131.513,92.7739) line(x1=27.3929,x2=133.513,y1=92.7739,y2=92.7739,sw=1) rect(x=44.3929,y=63.0679,width=68.1201,height=17.706,sw=1) text(x=44.3929,y=76.9649,font-
+message#msg2: polygon(sw=1 pts=38.3929,140.4799,28.3929,144.4799,38.3929,148.4799,34.3929,144.4799) line(x1=32.3929,x2=138.513,y1=144.4799,y2=144.4799,sw=1) rect(x=54.3929,y=114.7739,width=14.807,height=17.706,sw=1) text(x=54.3929,y=128.670
+```
+
+### T58. defaultTextAlignment baseline
+
+Probe `r23b-deftextalign-base.puml`:
+
+```
+@startuml
+Alice -> Bob : hi
+Alice -> Bob : a longer line\nx
+@enduml
+```
+
+`oracle.sh svg` exit 0; canvas 158x180; data-diagram-type SEQUENCE.
+
+```
+message#msg1: polygon(sw=1 pts=115.469,68.7739,125.469,72.7739,115.469,76.7739,119.469,72.7739) line(x1=27.3929,x2=121.469,y1=72.7739,y2=72.7739,sw=1) text(x=34.3929,y=66.9649,font-size=13 'hi')
+message#msg2: polygon(sw=1 pts=115.469,118.186,125.469,122.186,115.469,126.186,119.469,122.186) line(x1=27.3929,x2=121.469,y1=122.186,y2=122.186,sw=1) text(x=34.3929,y=98.6709,font-size=13 'a longer line') text(x=34.3929,y=116.377,font-size
+```
+
+### T59. `defaultTextAlignment center`
+
+Probe `r23-deftextalign.puml`:
+
+```
+@startuml
+skinparam defaultTextAlignment center
+Alice -> Bob : hi
+Alice -> Bob : a longer line\nx
+@enduml
+```
+
+`oracle.sh svg` exit 0; canvas 158x180; data-diagram-type SEQUENCE.
+
+```
+message#msg1: polygon(sw=1 pts=115.469,68.7739,125.469,72.7739,115.469,76.7739,119.469,72.7739) line(x1=27.3929,x2=121.469,y1=72.7739,y2=72.7739,sw=1) text(x=71.737,y=66.9649,font-size=13 'hi')
+message#msg2: polygon(sw=1 pts=115.469,118.186,125.469,122.186,115.469,126.186,119.469,122.186) line(x1=27.3929,x2=121.469,y1=122.186,y2=122.186,sw=1) text(x=39.3929,y=98.6709,font-size=13 'a longer line') text(x=73.9925,y=116.377,font-size
+```
+
+### T60. Actor baseline
+
+Probe `q18-actor-base.puml`:
+
+```
+@startuml
+actor Alice
+Alice -> Bob : hi
+@enduml
+```
+
+`oracle.sh svg` exit 0; canvas 102x220; data-diagram-type SEQUENCE.
+
+### T61. `actorStyle awesome`
+
+Probe `q19-actor-awesome.puml`:
+
+```
+@startuml
+skinparam actorStyle awesome
+actor Alice
+Alice -> Bob : hi
+@enduml
+```
+
+`oracle.sh svg` exit 0; canvas 121x222; data-diagram-type SEQUENCE.
+
+### T62. `actorStyle hollow`
+
+Probe `q20-actor-hollow.puml`:
+
+```
+@startuml
+skinparam actorStyle hollow
+actor Alice
+Alice -> Bob : hi
+@enduml
+```
+
+`oracle.sh svg` exit 0; canvas 102x166; data-diagram-type SEQUENCE.
+
+### T63. `skinparam handwritten true`
+
+Probe `p19-handwritten.puml`:
+
+```
+@startuml
+skinparam handwritten true
+participant Alice
+participant Bob
+Alice -> Bob : hello world
+Bob --> Alice : ok
+@enduml
+```
+
+`oracle.sh svg` exit 0; canvas 387x184; data-diagram-type SEQUENCE.
+
+```
+participant-head#part1: polygon(sw=0.5) text(x=12,y=48.6066,font-size=14 'Alice')
+message#msg1: polygon(sw=1) path(sw=1) text(x=34.3929,y=88.6056,font-size=13 'hello world')
+```
+
+Warning banner drawn above the diagram: "Please use '!option handwritten true' to enable handwritten".
+
+### T64. `!option handwritten true`
+
+Probe `r25-handwritten-option.puml`:
+
+```
+@startuml
+!option handwritten true
+Alice -> Bob : hi
+@enduml
+```
+
+`oracle.sh svg` exit 0; canvas 110x130; data-diagram-type SEQUENCE.
+
+```
+participant-head#part1: polygon(sw=0.5) text(x=12,y=26.9659,font-size=14 'Alice')
+message#msg1: polygon(sw=1) path(sw=1) text(x=34.3929,y=66.9649,font-size=13 'hi')
+```
+
+### T65. `monochrome true`
+
+Probe `p20-mono.puml`:
+
+```
+@startuml
+skinparam monochrome true
+participant Alice
+participant Bob
+Alice -> Bob : hello world
+Bob --> Alice : ok
+@enduml
+```
+
+`oracle.sh svg` exit 0; canvas 150x162; data-diagram-type SEQUENCE.
+
+```
+participant-lifeline#part1: line(x1=27,x2=27,y1=39.0679,y2=122.4799,sw=0.5)
+participant-lifeline#part2: line(x1=119.423,x2=119.423,y1=39.0679,y2=122.4799,sw=0.5)
+participant-head#part1: rect(x=5,y=5,width=44.7859,height=33.0679,rx=2.5,sw=0.5) text(x=12,y=26.9659,font-size=14 'Alice')
+participant-tail#part1: rect(x=5,y=121.4799,width=44.7859,height=33.0679,rx=2.5,sw=0.5) text(x=12,y=143.4459,font-size=14 'Alice')
+participant-head#part2: rect(x=99.423,y=5,width=40.1799,height=33.0679,rx=2.5,sw=0.5) text(x=106.423,y=26.9659,font-size=14 'Bob')
+participant-tail#part2: rect(x=99.423,y=121.4799,width=40.1799,height=33.0679,rx=2.5,sw=0.5) text(x=106.423,y=143.4459,font-size=14 'Bob')
+message#msg1: polygon(sw=1 pts=107.513,68.7739,117.513,72.7739,107.513,76.7739,111.513,72.7739) line(x1=27.3929,x2=113.513,y1=72.7739,y2=72.7739,sw=1) text(x=34.3929,y=66.9649,font-size=13 'hello world')
+message#msg2: polygon(sw=1 pts=38.3929,100.4799,28.3929,104.4799,38.3929,108.4799,34.3929,104.4799) line(x1=32.3929,x2=118.513,y1=104.4799,y2=104.4799,sw=1) text(x=44.3929,y=98.6709,font-size=13 'ok')
+```
+
+### T66. `monochrome reverse`
+
+Probe `r10-mono-reverse.puml`:
+
+```
+@startuml
+skinparam monochrome reverse
+Alice -> Bob : hi
+@enduml
+```
+
+`oracle.sh svg` exit 0; canvas 110x130; data-diagram-type SEQUENCE.
+
+```
+participant-head#part1: rect(x=5,y=5,width=44.7859,height=33.0679,rx=2.5,sw=0.5) text(x=12,y=26.9659,font-size=14 'Alice')
+```
+
+### T67. `dpi 192`
+
+Probe `p21-dpi.puml`:
+
+```
+@startuml
+skinparam dpi 192
+participant Alice
+participant Bob
+Alice -> Bob : hello world
+Bob --> Alice : ok
+@enduml
+```
+
+`oracle.sh svg` exit 0; canvas 300x324; data-diagram-type SEQUENCE.
+
+```
+participant-head#part1: rect(x=10,y=10,width=89.5717,height=66.1358,rx=5,sw=1) text(x=24,y=53.9319,font-size=28 'Alice')
+```
+
+### T68. `dpi 48`
+
+Probe `r24-dpi-50.puml`:
+
+```
+@startuml
+skinparam dpi 48
+Alice -> Bob : hi
+@enduml
+```
+
+`oracle.sh svg` exit 0; canvas 55x65; data-diagram-type SEQUENCE.
+
+### T69. `scale 2`
+
+Probe `p22-scale.puml`:
+
+```
+@startuml
+scale 2
+participant Alice
+participant Bob
+Alice -> Bob : hello world
+Bob --> Alice : ok
+@enduml
+```
+
+`oracle.sh svg` exit 0; canvas 300x324; data-diagram-type SEQUENCE.
+
+```
+participant-head#part1: rect(x=10,y=10,width=89.5717,height=66.1358,rx=5,sw=1) text(x=24,y=53.9319,font-size=28 'Alice')
+```
+
+### T70. `scale 0.5`
+
+Probe `r06-scale-half.puml`:
+
+```
+@startuml
+scale 0.5
+Alice -> Bob : hi
+@enduml
+```
+
+`oracle.sh svg` exit 0; canvas 55x65; data-diagram-type SEQUENCE.
+
+### T71. `scale 3/2`
+
+Probe `r09-scale-frac.puml`:
+
+```
+@startuml
+scale 3/2
+Alice -> Bob : hi
+@enduml
+```
+
+`oracle.sh svg` exit 0; canvas 165x195; data-diagram-type SEQUENCE.
+
+### T72. `scale 300 width`
+
+Probe `r08-scale-width.puml`:
+
+```
+@startuml
+scale 300 width
+Alice -> Bob : hi
+@enduml
+```
+
+`oracle.sh svg` exit 0; canvas 300x354; data-diagram-type SEQUENCE.
+
+### T73. `scale 0` is refused
+
+Probe `r07-scale-zero.puml`:
+
+```
+@startuml
+scale 0
+Alice -> Bob : hi
+@enduml
+```
+
+`oracle.sh svg` exit 200; canvas 567x418; data-diagram-type (none: error image).
+
+`oracle.sh utxt` names the failing line: `From string (line 2)` (1-based, counting `@startuml` as line 1).
+
+stderr (first lines):
+
+```
+ERROR
+1
+Scale cannot be zero (Assumed diagram type: sequence)
+```
+
+### T74. `maxAsciiMessageLength 3`
+
+Probe `p45-maxascii.puml`:
+
+```
+@startuml
+skinparam maxAsciiMessageLength 3
+participant Alice
+participant Bob
+Alice -> Bob : hello world
+Bob --> Alice : ok
+@enduml
+```
+
+`oracle.sh svg` exit 0; canvas 142x162; data-diagram-type SEQUENCE.
+
+```
+participant-head#part1: rect(x=1,y=5,width=44.7859,height=33.0679,rx=2.5,sw=0.5) text(x=8,y=26.9659,font-size=14 'Alice')
+```
+
+`oracle.sh utxt` exit 0:
+
+```
+ ┌─────┐  ┌───┐
+ │Alice│  │Bob│
+ └──┬──┘  └─┬─┘
+   hello world
+    │──────>│
+    │       │
+    │  ok   │
+    │<─ ─ ─ │
+ ┌──┴──┐  ┌─┴─┐
+ │Alice│  │Bob│
+ └─────┘  └───┘
+```
+
+### T75. `sequenceLifeLineBorderColor red`: geometry unchanged
+
+Probe `p25-lifecolor.puml`:
+
+```
+@startuml
+skinparam sequenceLifeLineBorderColor red
+participant Alice
+participant Bob
+Alice -> Bob : hello world
+Bob --> Alice : ok
+@enduml
+```
+
+`oracle.sh svg` exit 0; canvas 150x162; data-diagram-type SEQUENCE.
+
+### T76. `sequenceParticipant underline`: geometry unchanged
+
+Probe `r28-underline.puml`:
+
+```
+@startuml
+skinparam sequenceParticipant underline
+Alice -> Bob : hi
+@enduml
+```
+
+`oracle.sh svg` exit 0; canvas 110x130; data-diagram-type SEQUENCE.
+
+```
+participant-head#part1: rect(x=5,y=5,width=44.7859,height=33.0679,rx=2.5,sw=0.5) text(x=12,y=26.9659,font-size=14 'Alice')
+```
+
+### T77. `ArrowColor red`: geometry unchanged
+
+Probe `r20-arrowcolor.puml`:
+
+```
+@startuml
+skinparam ArrowColor red
+Alice -> Bob : hi
+@enduml
+```
+
+`oracle.sh svg` exit 0; canvas 110x130; data-diagram-type SEQUENCE.
+
+```
+message#msg1: polygon(sw=1 pts=67.8758,68.7739,77.8758,72.7739,67.8758,76.7739,71.8758,72.7739) line(x1=27.3929,x2=73.8758,y1=72.7739,y2=72.7739,sw=1) text(x=34.3929,y=66.9649,font-size=13 'hi')
+```
+
+### T78. Group baseline
+
+Probe `r27b-group-base.puml`:
+
+```
+@startuml
+group g
+Alice -> Bob : hi
+end
+@enduml
+```
+
+`oracle.sh svg` exit 0; canvas 140x164; data-diagram-type SEQUENCE.
+
+### T79. `sequenceGroupBodyBackgroundColor`: geometry unchanged
+
+Probe `r27-group-body.puml`:
+
+```
+@startuml
+skinparam sequenceGroupBodyBackgroundColor #FFEEEE
+group g
+Alice -> Bob : hi
+end
+@enduml
+```
+
+`oracle.sh svg` exit 0; canvas 140x164; data-diagram-type SEQUENCE.
+
+### T80. An unknown key is accepted silently
+
+Probe `p37-unknown.puml`:
+
+```
+@startuml
+skinparam fooBarBaz 12
+participant Alice
+participant Bob
+Alice -> Bob : hello world
+Bob --> Alice : ok
+@enduml
+```
+
+`oracle.sh svg` exit 0; canvas 150x162; data-diagram-type SEQUENCE.
+
+### T81. `skin rose`
+
+Probe `p44-skinrose.puml`:
+
+```
+@startuml
+skin rose
+participant Alice
+participant Bob
+Alice -> Bob : hello world
+Bob --> Alice : ok
+@enduml
+```
+
+`oracle.sh svg` exit 0; canvas 154x170; data-diagram-type SEQUENCE.
+
+```
+participant-head#part1: rect(x=5,y=5,width=44.7859,height=33.0679,sw=1.5) text(x=12,y=26.9659,font-size=14 'Alice')
+```
+
+### T82. A `<style>` block: `sequenceDiagram { participant { Padding 20 } }`
+
+Probe `p39-style-pad.puml`:
+
+```
+@startuml
+<style>
+sequenceDiagram {
+  participant {
+    Padding 20
+  }
+}
+</style>
+participant Alice
+participant Bob
+Alice -> Bob : hello world
+Bob --> Alice : ok
+@enduml
+```
+
+`oracle.sh svg` exit 0; canvas 176x214; data-diagram-type SEQUENCE.
+
+```
+participant-head#part1: rect(x=5,y=5,width=70.7859,height=59.0679,rx=2.5,sw=0.5) text(x=25,y=39.9659,font-size=14 'Alice')
+participant-head#part2: rect(x=99.423,y=5,width=66.1799,height=59.0679,rx=2.5,sw=0.5) text(x=119.423,y=39.9659,font-size=14 'Bob')
+```
+
+### T83. A `<style>` block: `participant { Padding 20 }`
+
+Probe `p47-partpad-style.puml`:
+
+```
+@startuml
+<style>
+participant {
+  Padding 20
+}
+</style>
+participant Alice
+participant Bob
+Alice -> Bob : hello world
+Bob --> Alice : ok
+@enduml
+```
+
+`oracle.sh svg` exit 0; canvas 176x214; data-diagram-type SEQUENCE.
+
+```
+participant-head#part1: rect(x=5,y=5,width=70.7859,height=59.0679,rx=2.5,sw=0.5) text(x=25,y=39.9659,font-size=14 'Alice')
+participant-head#part2: rect(x=99.423,y=5,width=66.1799,height=59.0679,rx=2.5,sw=0.5) text(x=119.423,y=39.9659,font-size=14 'Bob')
+```
+
+### T84. A `<style>` block closed by a second `<style>`
+
+Probe `r16-style-ml-closeopen.puml`:
+
+```
+@startuml
+<style>
+participant {
+  Padding 20
+}
+<style>
+Alice -> Bob : hi
+@enduml
+```
+
+`oracle.sh svg` exit 0; canvas 162x182; data-diagram-type SEQUENCE.
+
+```
+participant-head#part1: rect(x=5,y=5,width=70.7859,height=59.0679,rx=2.5,sw=0.5) text(x=25,y=39.9659,font-size=14 'Alice')
+```
+
+### T85. A one-line `<style>...</style>` with spaces is refused
+
+Probe `p40-style-oneline.puml`:
+
+```
+@startuml
+<style>participant { Padding 20 }</style>
+participant Alice
+participant Bob
+Alice -> Bob : hello world
+Bob --> Alice : ok
+@enduml
+```
+
+`oracle.sh svg` exit 200; canvas 389x276; data-diagram-type (none: error image).
+
+`oracle.sh utxt` names the failing line: `From string (line 2)` (1-based, counting `@startuml` as line 1).
+
+stderr (first lines):
+
+```
+ERROR
+1
+Syntax Error? (Assumed diagram type: sequence)
+```
+
+### T86. A one-line `<style>...</style>` without spaces is refused too
+
+Probe `r17-style-oneline-nospace.puml`:
+
+```
+@startuml
+<style>participant{Padding 20}</style>
+Alice -> Bob : hi
+@enduml
+```
+
+`oracle.sh svg` exit 200; canvas 567x418; data-diagram-type (none: error image).
+
+`oracle.sh utxt` names the failing line: `From string (line 2)` (1-based, counting `@startuml` as line 1).
+
+stderr (first lines):
+
+```
+ERROR
+1
+Syntax Error? (Assumed diagram type: sequence)
+```
+
+### T87. An unterminated `<style>` block is refused
+
+Probe `r18-style-unterminated.puml`:
+
+```
+@startuml
+<style>
+participant {
+  Padding 20
+}
+Alice -> Bob : hi
+@enduml
+```
+
+`oracle.sh svg` exit 200; canvas 389x184; data-diagram-type (none: error image).
+
+`oracle.sh utxt` names the failing line: `From string (line 2)` (1-based, counting `@startuml` as line 1).
+
+stderr (first lines):
+
+```
+ERROR
+1
+Syntax Error? (Assumed diagram type: sequence)
+```
+
+### T88. A property with no value inside `<style>` crashes the parser
+
+Probe `r19-style-bad.puml`:
+
+```
+@startuml
+<style>
+participant {
+  Padding
+</style>
+Alice -> Bob : hi
+@enduml
+```
+
+`oracle.sh svg` exit 200; canvas 2103x241; data-diagram-type (none: error image).
+
+`oracle.sh utxt` names the failing line: `From string (line 5)` (1-based, counting `@startuml` as line 1).
+
+stderr (first lines):
+
+```
+Error java.lang.NullPointerException: Cannot invoke "net.sourceforge.plantuml.style.parser.StyleToken.getType()" because the return value of "net.sourceforge.plantuml.utils.Peeker.peek(int)" is null
+java.lang.NullPointerException: Cannot invoke "net.sourceforge.plantuml.style.parser.StyleToken.getType()" because the return value of "net.sourceforge.plantuml.utils.Peeker.peek(int)" is null
+	at net.sourceforge.plantuml.style.parser.StyleParser.parse(StyleParser.java:106)
+```
+
+### T89. `skinparam key` with no value is refused
+
+Probe `r11-novalue.puml`:
+
+```
+@startuml
+skinparam maxMessageSize
+Alice -> Bob : hi
+@enduml
+```
+
+`oracle.sh svg` exit 200; canvas 567x418; data-diagram-type (none: error image).
+
+`oracle.sh utxt` names the failing line: `From string (line 3)` (1-based, counting `@startuml` as line 1).
+
+stderr (first lines):
+
+```
+ERROR
+2
+Syntax Error? (Assumed diagram type: sequence)
+```
+
+### T90. A value containing braces is refused
+
+Probe `r12-brace-value.puml`:
+
+```
+@startuml
+skinparam foo {bar}
+Alice -> Bob : hi
+@enduml
+```
+
+`oracle.sh svg` exit 200; canvas 567x418; data-diagram-type (none: error image).
+
+`oracle.sh utxt` names the failing line: `From string (line 3)` (1-based, counting `@startuml` as line 1).
+
+stderr (first lines):
+
+```
+ERROR
+2
+Syntax Error? (Assumed diagram type: sequence)
+```
+
+### T91. A one-line block `skinparam sequence { ... }` is refused
+
+Probe `r13-block-oneline.puml`:
+
+```
+@startuml
+skinparam sequence { MessageAlign right }
+Alice -> Bob : hi
+@enduml
+```
+
+`oracle.sh svg` exit 200; canvas 567x418; data-diagram-type (none: error image).
+
+`oracle.sh utxt` names the failing line: `From string (line 3)` (1-based, counting `@startuml` as line 1).
+
+stderr (first lines):
+
+```
+ERROR
+2
+Syntax Error? (Assumed diagram type: sequence)
+```
+
+### T92. An unterminated block is refused
+
+Probe `r14-block-unterminated.puml`:
+
+```
+@startuml
+skinparam sequence {
+  MessageAlign right
+Alice -> Bob : hi
+@enduml
+```
+
+`oracle.sh svg` exit 200; canvas 389x184; data-diagram-type (none: error image).
+
+`oracle.sh utxt` names the failing line: `From string (line 2)` (1-based, counting `@startuml` as line 1).
+
+stderr (first lines):
+
+```
+ERROR
+1
+Syntax Error? (Assumed diagram type: sequence)
+```
+
+### T93. Footbox baseline
+
+Probe `r00-base.puml`:
+
+```
+@startuml
+Alice -> Bob : hi
+@enduml
+```
+
+`oracle.sh svg` exit 0; canvas 110x130; data-diagram-type SEQUENCE.
+
+```
+participant-tail#part1: rect(x=5,y=89.7739,width=44.7859,height=33.0679,rx=2.5,sw=0.5) text(x=12,y=111.7399,font-size=14 'Alice')
+participant-tail#part2: rect(x=59.7859,y=89.7739,width=40.1799,height=33.0679,rx=2.5,sw=0.5) text(x=66.7859,y=111.7399,font-size=14 'Bob')
+```
+
+`oracle.sh utxt` exit 0:
+
+```
+     ┌─────┐          ┌───┐
+     │Alice│          │Bob│
+     └──┬──┘          └─┬─┘
+        │      hi       │
+        │──────────────>│
+     ┌──┴──┐          ┌─┴─┐
+     │Alice│          │Bob│
+     └─────┘          └───┘
+```
+
+### T94. `hide footbox`
+
+Probe `q21-hide-footbox.puml`:
+
+```
+@startuml
+hide footbox
+Alice -> Bob : hi
+@enduml
+```
+
+`oracle.sh svg` exit 0; canvas 110x91; data-diagram-type SEQUENCE.
+
+`oracle.sh utxt` exit 0:
+
+```
+     ┌─────┐          ┌───┐
+     │Alice│          │Bob│
+     └──┬──┘          └─┬─┘
+        │      hi       │
+        │──────────────>│
+        │               │
+        │               │
+```
+
+### T95. `hide footbox` then `show footbox`
+
+Probe `q22-show-footbox.puml`:
+
+```
+@startuml
+hide footbox
+show footbox
+Alice -> Bob : hi
+@enduml
+```
+
+`oracle.sh svg` exit 0; canvas 110x130; data-diagram-type SEQUENCE.
+
+```
+participant-tail#part1: rect(x=5,y=89.7739,width=44.7859,height=33.0679,rx=2.5,sw=0.5) text(x=12,y=111.7399,font-size=14 'Alice')
+participant-tail#part2: rect(x=59.7859,y=89.7739,width=40.1799,height=33.0679,rx=2.5,sw=0.5) text(x=66.7859,y=111.7399,font-size=14 'Bob')
+```
+
+### T96. `footbox off`
+
+Probe `q23-footbox-off.puml`:
+
+```
+@startuml
+footbox off
+Alice -> Bob : hi
+@enduml
+```
+
+`oracle.sh svg` exit 0; canvas 110x91; data-diagram-type SEQUENCE.
+
+### T97. `hide footbox` then `footbox on`
+
+Probe `q24-footbox-on.puml`:
+
+```
+@startuml
+hide footbox
+footbox on
+Alice -> Bob : hi
+@enduml
+```
+
+`oracle.sh svg` exit 0; canvas 110x130; data-diagram-type SEQUENCE.
+
+```
+participant-tail#part1: rect(x=5,y=89.7739,width=44.7859,height=33.0679,rx=2.5,sw=0.5) text(x=12,y=111.7399,font-size=14 'Alice')
+participant-tail#part2: rect(x=59.7859,y=89.7739,width=40.1799,height=33.0679,rx=2.5,sw=0.5) text(x=66.7859,y=111.7399,font-size=14 'Bob')
+```
+
+### T98. A bare `footbox` line
+
+Probe `q25-footbox-bare.puml`:
+
+```
+@startuml
+footbox
+Alice -> Bob : hi
+@enduml
+```
+
+`oracle.sh svg` exit 0; canvas 190x70; data-diagram-type CLASS.
+
+stderr (first lines):
+
+```
+Error java.lang.NullPointerException: Cannot invoke "String.equalsIgnoreCase(String)" because the return value of "net.sourceforge.plantuml.regex.RegexResult.get(String, int)" is null
+java.lang.NullPointerException: Cannot invoke "String.equalsIgnoreCase(String)" because the return value of "net.sourceforge.plantuml.regex.RegexResult.get(String, int)" is null
+	at net.sourceforge.plantuml.sequencediagram.command.CommandFootbox.executeArg(CommandFootbox.java:62)
+```
+
+### T99. `hidefootbox` with no space
+
+Probe `q26-hidefootbox.puml`:
+
+```
+@startuml
+hidefootbox
+Alice -> Bob : hi
+@enduml
+```
+
+`oracle.sh svg` exit 0; canvas 110x91; data-diagram-type SEQUENCE.
+
+### T100. `skinparam footbox hide`
+
+Probe `q27-skin-footbox.puml`:
+
+```
+@startuml
+skinparam footbox hide
+Alice -> Bob : hi
+@enduml
+```
+
+`oracle.sh svg` exit 0; canvas 110x91; data-diagram-type SEQUENCE.
+
+### T101. `HIDE FOOTBOX`
+
+Probe `q29-HIDE-FOOTBOX.puml`:
+
+```
+@startuml
+HIDE FOOTBOX
+Alice -> Bob : hi
+@enduml
+```
+
+`oracle.sh svg` exit 0; canvas 110x91; data-diagram-type SEQUENCE.
+
+### T102. `hide footbox` as the last line
+
+Probe `q30-footbox-at-end.puml`:
+
+```
+@startuml
+Alice -> Bob : hi
+hide footbox
+@enduml
+```
+
+`oracle.sh svg` exit 0; canvas 110x91; data-diagram-type SEQUENCE.
+
+### T103. hide unlinked baseline: a declared participant nobody talks to
+
+Probe `q31-unlinked-base.puml`:
+
+```
+@startuml
+participant Alice
+participant Bob
+participant Idle
+Alice -> Bob : hi
+@enduml
+```
+
+`oracle.sh svg` exit 0; canvas 159x130; data-diagram-type SEQUENCE.
+
+```
+participant-head#part1: rect(x=5,y=5,width=44.7859,height=33.0679,rx=2.5,sw=0.5) text(x=12,y=26.9659,font-size=14 'Alice')
+participant-head#part2: rect(x=59.7859,y=5,width=40.1799,height=33.0679,rx=2.5,sw=0.5) text(x=66.7859,y=26.9659,font-size=14 'Bob')
+participant-head#part3: rect(x=109.9658,y=5,width=38.8639,height=33.0679,rx=2.5,sw=0.5) text(x=116.9658,y=26.9659,font-size=14 'Idle')
+```
+
+### T104. `hide unlinked`
+
+Probe `q32-hide-unlinked.puml`:
+
+```
+@startuml
+hide unlinked
+participant Alice
+participant Bob
+participant Idle
+Alice -> Bob : hi
+@enduml
+```
+
+`oracle.sh svg` exit 0; canvas 110x130; data-diagram-type SEQUENCE.
+
+```
+participant-head#part1: rect(x=5,y=5,width=44.7859,height=33.0679,rx=2.5,sw=0.5) text(x=12,y=26.9659,font-size=14 'Alice')
+participant-head#part2: rect(x=59.7859,y=5,width=40.1799,height=33.0679,rx=2.5,sw=0.5) text(x=66.7859,y=26.9659,font-size=14 'Bob')
+```
+
+`oracle.sh utxt` exit 0:
+
+```
+     ┌─────┐          ┌───┐
+     │Alice│          │Bob│
+     └──┬──┘          └─┬─┘
+        │      hi       │
+        │──────────────>│
+     ┌──┴──┐          ┌─┴─┐
+     │Alice│          │Bob│
+     └─────┘          └───┘
+```
+
+### T105. `hide @unlinked`
+
+Probe `q33-hide-atunlinked.puml`:
+
+```
+@startuml
+hide @unlinked
+participant Alice
+participant Bob
+participant Idle
+Alice -> Bob : hi
+@enduml
+```
+
+`oracle.sh svg` exit 0; canvas 110x130; data-diagram-type SEQUENCE.
+
+```
+participant-head#part1: rect(x=5,y=5,width=44.7859,height=33.0679,rx=2.5,sw=0.5) text(x=12,y=26.9659,font-size=14 'Alice')
+participant-head#part2: rect(x=59.7859,y=5,width=40.1799,height=33.0679,rx=2.5,sw=0.5) text(x=66.7859,y=26.9659,font-size=14 'Bob')
+```
+
+### T106. `hide unlinked` then `show unlinked`
+
+Probe `q34-show-unlinked.puml`:
+
+```
+@startuml
+hide unlinked
+show unlinked
+participant Alice
+participant Bob
+participant Idle
+Alice -> Bob : hi
+@enduml
+```
+
+`oracle.sh svg` exit 0; canvas 159x130; data-diagram-type SEQUENCE.
+
+```
+participant-head#part1: rect(x=5,y=5,width=44.7859,height=33.0679,rx=2.5,sw=0.5) text(x=12,y=26.9659,font-size=14 'Alice')
+participant-head#part2: rect(x=59.7859,y=5,width=40.1799,height=33.0679,rx=2.5,sw=0.5) text(x=66.7859,y=26.9659,font-size=14 'Bob')
+participant-head#part3: rect(x=109.9658,y=5,width=38.8639,height=33.0679,rx=2.5,sw=0.5) text(x=116.9658,y=26.9659,font-size=14 'Idle')
+```
+
+### T107. `hide unlinked` as the last line
+
+Probe `q35-hide-unlinked-late.puml`:
+
+```
+@startuml
+participant Alice
+participant Bob
+participant Idle
+Alice -> Bob : hi
+hide unlinked
+@enduml
+```
+
+`oracle.sh svg` exit 0; canvas 110x130; data-diagram-type SEQUENCE.
+
+```
+participant-head#part1: rect(x=5,y=5,width=44.7859,height=33.0679,rx=2.5,sw=0.5) text(x=12,y=26.9659,font-size=14 'Alice')
+participant-head#part2: rect(x=59.7859,y=5,width=40.1799,height=33.0679,rx=2.5,sw=0.5) text(x=66.7859,y=26.9659,font-size=14 'Bob')
+```
+
+### T108. Stereotype baseline
+
+Probe `q36-stereo-base.puml`:
+
+```
+@startuml
+participant Alice <<Svc>>
+Alice -> Bob : hi
+@enduml
+```
+
+`oracle.sh svg` exit 0; canvas 113x168; data-diagram-type SEQUENCE.
+
+```
+participant-head#part1: rect(x=5,y=5,width=47.3059,height=52.1358,rx=2.5,sw=0.5) text(x=12,y=26.9659,font-size=14 '&#171;Svc&#187;') text(x=13.26,y=46.0339,font-size=14 'Alice')
+```
+
+### T109. `hide stereotype`
+
+Probe `q37-hide-stereotype.puml`:
+
+```
+@startuml
+hide stereotype
+participant Alice <<Svc>>
+Alice -> Bob : hi
+@enduml
+```
+
+`oracle.sh svg` exit 0; canvas 110x130; data-diagram-type SEQUENCE.
+
+```
+participant-head#part1: rect(x=5,y=5,width=44.7859,height=33.0679,rx=2.5,sw=0.5) text(x=12,y=26.9659,font-size=14 'Alice')
+```
+
+### T110. `hide circle`
+
+Probe `q38-hide-circle.puml`:
+
+```
+@startuml
+hide circle
+participant Alice <<Svc>>
+Alice -> Bob : hi
+@enduml
+```
+
+`oracle.sh svg` exit 0; canvas 113x168; data-diagram-type SEQUENCE.
+
+```
+participant-head#part1: rect(x=5,y=5,width=47.3059,height=52.1358,rx=2.5,sw=0.5) text(x=12,y=26.9659,font-size=14 '&#171;Svc&#187;') text(x=13.26,y=46.0339,font-size=14 'Alice')
+```
+
+### T111. `hide empty description`
+
+Probe `q40-hide-empty-desc.puml`:
+
+```
+@startuml
+hide empty description
+Alice -> Bob : hi
+@enduml
+```
+
+`oracle.sh svg` exit 0; canvas 110x130; data-diagram-type SEQUENCE.
+
+### T112. `hide members`
+
+Probe `q41-hide-members.puml`:
+
+```
+@startuml
+hide members
+Alice -> Bob : hi
+@enduml
+```
+
+`oracle.sh svg` exit 0; canvas 110x130; data-diagram-type SEQUENCE.
+
+### T113. `hide foo` reclassifies the diagram
+
+Probe `q39-hide-foo.puml`:
+
+```
+@startuml
+hide foo
+Alice -> Bob : hi
+@enduml
+```
+
+`oracle.sh svg` exit 0; canvas 190x70; data-diagram-type CLASS.
+
+`oracle.sh utxt` exit 0:
+
+```
+┌─────┐  ┌───┐
+│Alice│  │Bob│
+├─────┤--├───┤
+└─────┘  └───┘
+```
+
+### T114. `show foo` reclassifies the diagram
+
+Probe `q42-show-foo.puml`:
+
+```
+@startuml
+show foo
+Alice -> Bob : hi
+@enduml
+```
+
+`oracle.sh svg` exit 0; canvas 190x70; data-diagram-type CLASS.
+
+### T115. `!pragma teoz true`
+
+Probe `r01-teoz-true.puml`:
+
+```
+@startuml
+!pragma teoz true
+Alice -> Bob : hi
+@enduml
+```
+
+`oracle.sh svg` exit 0; canvas 115x138; data-diagram-type SEQUENCE.
+
+Unclassed (teoz) output: 4 participant boxes (fill #E2E2F0).
+
+### T116. `!pragma teoz false`
+
+Probe `r02-teoz-false.puml`:
+
+```
+@startuml
+!pragma teoz false
+Alice -> Bob : hi
+@enduml
+```
+
+`oracle.sh svg` exit 0; canvas 110x130; data-diagram-type SEQUENCE.
+
+```
+participant-head#part1: rect(x=5,y=5,width=44.7859,height=33.0679,rx=2.5,sw=0.5) text(x=12,y=26.9659,font-size=14 'Alice')
+participant-head#part2: rect(x=59.7859,y=5,width=40.1799,height=33.0679,rx=2.5,sw=0.5) text(x=66.7859,y=26.9659,font-size=14 'Bob')
+```
+
+### T117. `!pragma teoz` with no value
+
+Probe `r04-pragma-novalue.puml`:
+
+```
+@startuml
+!pragma teoz
+Alice -> Bob : hi
+@enduml
+```
+
+`oracle.sh svg` exit 0; canvas 115x138; data-diagram-type SEQUENCE.
+
+Unclassed (teoz) output: 4 participant boxes (fill #E2E2F0).
+
+### T118. An unknown pragma is accepted
+
+Probe `r03-pragma-unknown.puml`:
+
+```
+@startuml
+!pragma fooBar baz
+Alice -> Bob : hi
+@enduml
+```
+
+`oracle.sh svg` exit 0; canvas 110x130; data-diagram-type SEQUENCE.
+
+```
+participant-head#part1: rect(x=5,y=5,width=44.7859,height=33.0679,rx=2.5,sw=0.5) text(x=12,y=26.9659,font-size=14 'Alice')
+participant-head#part2: rect(x=59.7859,y=5,width=40.1799,height=33.0679,rx=2.5,sw=0.5) text(x=66.7859,y=26.9659,font-size=14 'Bob')
+```
+
+### T119. teoz baseline for sequence_message_span
+
+Probe `r05b-msgspan-base.puml`:
+
+```
+@startuml
+!pragma teoz true
+Alice -> Bob : hi
+Bob -> Carol : a much longer label here
+@enduml
+```
+
+`oracle.sh svg` exit 0; canvas 296x170; data-diagram-type SEQUENCE.
+
+Unclassed (teoz) output: 6 participant boxes (fill #E2E2F0).
+
+### T120. `!pragma sequence_message_span true` under teoz
+
+Probe `r05-msgspan.puml`:
+
+```
+@startuml
+!pragma teoz true
+!pragma sequence_message_span true
+Alice -> Bob : hi
+Bob -> Carol : a much longer label here
+@enduml
+```
+
+`oracle.sh svg` exit 0; canvas 245x170; data-diagram-type SEQUENCE.
+
+Unclassed (teoz) output: 6 participant boxes (fill #E2E2F0).
+
+### T121. teoz honours `hide footbox`
+
+Probe `r31-teoz-footbox.puml`:
+
+```
+@startuml
+!pragma teoz true
+hide footbox
+Alice -> Bob : hi
+@enduml
+```
+
+`oracle.sh svg` exit 0; canvas 115x104; data-diagram-type SEQUENCE.
+
+Unclassed (teoz) output: 2 participant boxes (fill #E2E2F0).
+
+### T122. teoz honours `maxMessageSize`
+
+Probe `r30-teoz-maxmsg.puml`:
+
+```
+@startuml
+!pragma teoz true
+skinparam maxMessageSize 40
+Alice -> Bob : hello world
+@enduml
+```
+
+`oracle.sh svg` exit 0; canvas 122x156; data-diagram-type SEQUENCE.
+
+Unclassed (teoz) output: 4 participant boxes (fill #E2E2F0).
+
+### T123. teoz draws the ParticipantPadding banner too
+
+Probe `r29-teoz-partpad.puml`:
+
+```
+@startuml
+!pragma teoz true
+skinparam ParticipantPadding 40
+Alice -> Bob : hi
+@enduml
+```
+
+`oracle.sh svg` exit 0; canvas 392x160; data-diagram-type SEQUENCE.
+
+Warning banner drawn above the diagram: "Please use CSS style instead of skinparam ParticipantPadding".
+
+Unclassed (teoz) output: 4 participant boxes (fill #E2E2F0).
+
+### T124. A stereotype-qualified key `participantBackgroundColor<<X>>`
+
+Probe `r15-stereo.puml`:
+
+```
+@startuml
+skinparam participantBackgroundColor<<X>> red
+participant Alice <<X>>
+Alice -> Bob : hi
+@enduml
+```
+
+`oracle.sh svg` exit 0; canvas 110x168; data-diagram-type SEQUENCE.
+
+```
+participant-head#part1: rect(x=5,y=5,width=44.7859,height=52.1358,rx=2.5,sw=0.5) text(x=17.026,y=26.9659,font-size=14 '&#171;X&#187;') text(x=12,y=46.0339,font-size=14 'Alice')
+```
+
+### T125. teoz baseline for T122
+
+Probe `r30b-teoz-maxmsg-base.puml`:
+
+```
+@startuml
+!pragma teoz true
+Alice -> Bob : hello world
+@enduml
+```
+
+`oracle.sh svg` exit 0; canvas 155x138; data-diagram-type SEQUENCE.
+
+Unclassed (teoz) output: 4 participant boxes (fill #E2E2F0).
+
+### T126. Self-message baseline
+
+Probe `r36b-self-base.puml`:
+
+```
+@startuml
+Alice -> Alice : self
+@enduml
+```
+
+`oracle.sh svg` exit 0; canvas 83x143; data-diagram-type SEQUENCE.
+
+### T127. `style strictuml` with a self-message
+
+Probe `r36-strict-self.puml`:
+
+```
+@startuml
+skinparam style strictuml
+Alice -> Alice : self
+@enduml
+```
+
+`oracle.sh svg` exit 0; canvas 83x104; data-diagram-type SEQUENCE.
+
+
+## Where burl differs
+
+### From `CONFORMANCE.md` (skinparam section, copied at `3c46edd5`; `CONFORMANCE.md` now carries the rows as `7e970ed0` left them)
+
+| The rule | This shard | Asserted by |
+|---|---|---|
+| `skinparam key value` sets one parameter | Recorded in `#skinparams`, in source order | `separates the layout-affecting skinparams from the cosmetic ones` |
+| Only some of them change layout | `Skinparam#layout?` against a short explicit list; everything else is read and changes no geometry | `separates the layout-affecting skinparams from the cosmetic ones` |
+| `skinparam name { ... }` sets several with a shared prefix | Flattened to `namekey` -- which is what PlantUML's own flat form spells | `flattens a skinparam block into prefixed keys` |
+| `hide footbox` removes the repeated participant boxes at the bottom | `#footbox?` | `reads the hide footbox directive` |
+| `hide`/`show` of anything else | Refused by name | not yet |
+| What each layout skinparam *does* to geometry | Nothing here. The list says which ones a renderer must not ignore; it does not say what they mean | not yet |
+
+The last row is what this document answers. The *Parameter table* in
+Semantics is the meaning.
+
+### Measured against the parser before the fixes
+
+The parser was measured with a scratch driver that calls
+`PlantUML.parse` on the same probe files and prints each element. It
+was built from a copy of `src/` in the probe directory; the tree was
+not touched. Its output (B-numbers) is quoted where it is used below.
+**This is the parser at `3c46edd5`, before `7e970ed0`**: the Status
+columns of the next two tables say what each row is now.
+
+| # | Probe | burl parser output |
+|---|---|---|
+| B1 | `p34-block` | `Skinparam sequenceMessageAlign="right" layout=true` |
+| B2 | `p35-nested` | `renderable=false`; `Unsupported` on lines 2, 3, 5, 6, 7 (`skinparam {`, `sequence {`, `MessageAlign right`, `}`, `}`) |
+| B3 | `r37-skinparam-noname` | `Unsupported line=2 "skinparam {"`, `Unsupported line=3 "sequenceMessageAlign right"`, ... |
+| B4 | `p38-partpad-block` | `Skinparam sequenceParticipantPadding="40" layout=false` |
+| B5 | `p09-partpad` | `Skinparam ParticipantPadding="40" layout=true` |
+| B6 | `q14-seqpartpad` | `Skinparam sequenceParticipantPadding="40" layout=false` |
+| B7 | `p32-align-full` | `Skinparam SequenceMessageAlignment="right" layout=false` |
+| B8 | `p33-align-underscore` | `Skinparam sequence_message_align="right" layout=false` |
+| B9 | `s02-arrowthick-flat` | `Skinparam ArrowThickness="4" layout=false` |
+| B10 | `p10-arrowthick` | `Skinparam sequenceArrowThickness="4" layout=true` |
+| B11 | `p48-wrapmsgwidth` | `Skinparam wrapMessageWidth="40" layout=false` |
+| B12 | `p24-minclass` | `Skinparam MinClassWidth="100" layout=false` |
+| B13 | `p23-msgpad` | `Skinparam SequenceMessagePadding="10" layout=false` |
+| B14 | `p21-dpi` | `Skinparam dpi="192" layout=false` |
+| B15 | `q27-skin-footbox` | `footbox=true`; `Skinparam footbox="hide" layout=false` |
+| B16 | `p12-strict` | `footbox=true`; `Skinparam style="strictuml" layout=true` |
+| B17 | `r13-block-oneline` | `renderable=true`; `Skinparam sequence="{ MessageAlign right }" layout=false` |
+| B18 | `p36-locked` | `Unsupported line=2 "skinparamlocked sequenceMessageAlign right"` |
+| B19 | `q23-footbox-off` / `q26-hidefootbox` | `Unsupported line=2 "footbox off"` / `"hidefootbox"`, `footbox=true` |
+| B20 | `q32-hide-unlinked` / `q37-hide-stereotype` | `Unsupported line=2 "hide unlinked"` / `"hide stereotype"` |
+| B21 | `p39-style-pad` | `renderable=false`; lines 2, 3, 5, 6, 7 and 8 are `Unsupported`, and line 4, `participant {` inside the style block, **becomes a `ParticipantDecl`** |
+| B22 | `p30-teoz` | `Unsupported line=2 "!pragma teoz true"` |
+| B23 | `p22-scale` | `Unsupported line=2 "scale 2"` |
+| B24 | `r11-novalue` | `Unsupported line=2 "skinparam maxMessageSize"` |
+| B25 | `p31-align-upper` | `Skinparam SEQUENCEMESSAGEALIGN="RIGHT" layout=true` |
+| B26 | `p17-fontsize`, `p14-padding` | `layout=true` for `defaultFontSize` and `Padding` |
+| B27 | `q12-boxpad` | `Skinparam BoxPadding="30" layout=true` |
+| B28 | `p37-unknown` | `Skinparam fooBarBaz="12" layout=false` |
+
+### The `layout?` list against the oracle
+
+Before the fix, `Skinparam::LAYOUT` held `sequencemessagealign
+maxmessagesize wrapwidth participantpadding boxpadding
+sequenceboxpadding responsemessagebelowarrow lifelinestrategy
+sequencereferencealign defaultfontsize defaultfontname padding style
+sequencearrowthickness sequenceparticipant` and compared `key.downcase`
+with no other normalisation. Now `Skinparam.layout?` normalises the key
+with G3's rules and looks it up in a list rebuilt from the *Parameter
+table*: its 22 geometric rows in (the two commands, `scale` and `skin`,
+are not skinparams; `scale` is its own `Scale` element, always
+geometric), its 8 cosmetic and 8 no-effect rows out, and every
+`<element>FontSize`/`FontName` in except `sequenceTitleFontSize` (and,
+read off the Java rather than measured, `sequenceTitleFontName`), whose
+key no converter reads. "Parser says" is the parser before the fix.
+
+| # | Key | Parser says | Oracle does | Evidence | Status |
+|---|---|---|---|---|---|
+| D1 | `participantpadding` | layout | nothing moves; only a warning banner | T22, B5 | FIXED (`7e970ed0`) |
+| D2 | `sequenceboxpadding` | layout | nothing | T28 | FIXED (`7e970ed0`) |
+| D3 | `lifelinestrategy` | layout | nothing | T33, T34 | FIXED (`7e970ed0`) |
+| D4 | `sequencereferencealign` | layout | nothing | T38, T39 | FIXED (`7e970ed0`) |
+| D5 | `sequenceparticipant` | layout | `underline` only: text decoration, no geometry | T76 | FIXED (`7e970ed0`) |
+| D6 | `sequencearrowthickness` | layout | stroke width only; no coordinate moves | T29, B10 | FIXED (`7e970ed0`) |
+| D7 | `wrapmessagewidth` | not layout | wraps labels, and wins over `maxMessageSize` | T4, B11 | FIXED (`7e970ed0`) |
+| D8 | `minclasswidth` | not layout | widens participant boxes | T55, B12 | FIXED (`7e970ed0`) |
+| D9 | `sequencemessagepadding`, `sequencemessagemargin` | not layout | add label boxes and row height | T56, T57, B13 | FIXED (`7e970ed0`) |
+| D10 | `shadowing` | not layout | +3 units of room | T40 | FIXED (`7e970ed0`) |
+| D11 | `dpi` | not layout | scales the whole image | T67, B14 | FIXED (`7e970ed0`) |
+| D12 | `footbox` | not layout, and `#footbox?` stays true | hides the footbox | T100, B15 | FIXED (`7e970ed0`): layout, and `#footbox?` follows it |
+| D13 | `actorstyle` | not layout | resizes actor figures | T61, T62 | FIXED (`7e970ed0`) |
+| D14 | `defaulttextalignment` | not layout | moves every label | T59 | FIXED (`7e970ed0`) |
+| D15 | every `<element>FontSize` / `<element>FontName` other than the two defaults | not layout | text metrics move boxes | T48, T49, T52 | FIXED (`7e970ed0`) |
+| D16 | `maxasciimessagelength` | not layout | changes `utxt` column spacing | T74 | FIXED (`7e970ed0`) |
+| D17 | spellings the oracle normalises: `SequenceMessageAlignment`, `sequence_message_align`, `ArrowThickness`, `sequenceParticipantPadding` | not layout | identical to the listed spelling | T14, T15, T30, T24; B7, B8, B9, B6 | FIXED (`7e970ed0`): `Skinparam.normalize` is `cleanForKeySlow`, and `layout?` uses it |
+| D18 | `style` | layout for **any** value | only `strictuml` does anything (`SkinParam.java:233`) | T35 | FIXED (`7e970ed0`) |
+
+D17 was the structural one: **`layout?` needed `cleanForKey`'s five
+rules (G3) before the list lookup**, or the same parameter was layout
+in one spelling and cosmetic in another. D18 is `style`, the one key
+whose *value* decides. Each row's example is in
+`spec/skinparam_spec.cr`, and its scenario in the feature file is
+`@parser` now.
+
+### Other departures
+
+"This shard" is the parser before `7e970ed0`.
+
+| The question | The oracle | This shard | Why / status |
+|---|---|---|---|
+| Nameless and nested blocks (`skinparam {`, `sequence {` inside) | Accepted and flattened (T17, T18) | Every line `Unsupported` (B2, B3) | FIXED (`7e970ed0`): read the way `SkinLoader` reads them, a stack of prefixes concatenated with no separator |
+| A one-line block `skinparam sequence { X y }` | Refused, exit 200 (T91) | Accepted as key `sequence`, value `{ X y }` (B17) | FIXED (`7e970ed0`): refused, `Unsupported` `skinparam`; so is a brace in a value (T90) |
+| An unterminated block | Refused, exit 200 (T92) | The block reader ran to the end of the source, **swallowing `@enduml`** (so `#complete?` went false) and reading every later line as a parameter | FIXED (`7e970ed0`): one `Unsupported` holding the lines it claimed, stopping at the frame's `@end`. A line `SkinLoader` cannot read, which was silently dropped, is refused; so is a parameter on a block's closing line, which the oracle drops (probed: `MessageAlign right }` leaves the label left-aligned) |
+| `skinparamlocked` | The same as `skinparam` (T19) | `Unsupported` (B18) | FIXED (`7e970ed0`) |
+| `style strictuml` | Hides the footbox and overrides `show footbox` (T35, T36) | `#footbox?` stays true (B16) | FIXED (`7e970ed0`): `#footbox?` follows `SequenceDiagram.isShowFootbox` -- strictuml first, then a `skinparam footbox` value, then the commands. Probed: `skinparam footbox hide` beats a later `show footbox`, `skinparam footbox foo` beats `hide footbox` (shown), and strictuml is case-insensitive |
+| `skinparam footbox hide` | Hides the footbox (T100) | `#footbox?` stays true (B15) | FIXED (`7e970ed0`) |
+| `footbox off`, `footbox on`, `hidefootbox` | Accepted (T96, T97, T99) | `Unsupported` (B19) | FIXED (`7e970ed0`), with `showfootbox` (probed: shows) |
+| A bare `footbox` | A crash, then reclassified as a class diagram, in 1.2026.3 (T98). It would hide the footbox at `87fe16c` (G5) | Not recognised: `Unsupported` | DELIBERATE: the two oracle versions disagree, so burl refuses it by name (`OutOfScope`) rather than pick one |
+| `hide unlinked`, `hide stereotype`, and the other accepted hides | Accepted, and they change geometry (T104, T109) | Refused by name as not implemented (B20) | DELIBERATE, per #339: refuse rather than draw wrong. Still `Unsupported` `NotImplemented`, named `hide unlinked` etc. `hide circle`, `hide members` and `hide empty description` change nothing here (T110-T112) and are refused with them, on the same ruling |
+| `hide foo` | Reclassified as a class diagram (T113) | Refused by name | DELIBERATE; the same reasoning as `CONFORMANCE.md`'s reclassification row. The reason is now `OutOfScope` (it is not sequence syntax), where it was `NotImplemented` |
+| `<style>` blocks | Accepted, and they change geometry (T82, T83) | Mostly `Unsupported`, one element per line, but a `participant {` line inside the block is read as a participant declaration (B21) | FIXED (`7e970ed0`): one `Unsupported` `<style>`, `NotImplemented`, holding the whole block, closed by `</style>` or a second `<style>` (T84); none of its lines is read as anything else. A one-line `<style>` (T85, T86), an unterminated block (T87) and `<style file=...>` are `OutOfScope`. The style language is not read |
+| `!pragma teoz` and other pragmas | Accepted; teoz changes the layout (T115); an unknown pragma changes nothing (T118) | Refused as a preprocessor directive (B22) | FIXED (this commit, on the ruling that area 07 owns `!pragma`): `preprocessor` (area 09) hands a `!pragma` line to `pragma` in `skinparam.cr`, which records a `Pragma` element. `teoz`, with any value or none, is a no-op: burl has one layout engine, modelled on teoz (`08-layout.md`), so neither value changes what it draws, and the diagram stays renderable. `sequence_message_span` is `#layout?` (T120); every other pragma is recorded and read by nobody, as on the oracle (T118). Refused (`OutOfScope`, naming `!pragma`) where the oracle refuses: a malformed name (09 T128), any `graphviz_dot` (09 T97, T98), and `layout` or `svgsize` with no value (probed: exit 200 for both, the value is dereferenced). 07's scenario is `@parser` again, and 09's "A pragma is refused by name" is rewritten to "A pragma is recorded rather than refused" |
+| `scale` | Scales the image (T69) | `Unsupported` (B23) | FIXED (`7e970ed0`): a `Scale` element, geometric and uniform (`scale 2` = `dpi 192`), which does not make the diagram unrenderable; every `scale` form of G8 (probed: `2 height`, `200*100`, `max 300 height`, `max 200x100` all exit 0). `scale 0` and a zero divisor are refused (T73), and so is a malformed number (probed: `1.2.3`, exit 200); since the pragma commit the reason is `NotImplemented`, per 09's N9: `scale` is sequence syntax, and the error is about its argument |
+| `skin name` | Loads another skin, which moves geometry (T81); an unknown skin is rejected, exit 200 (09 T96) | `Unsupported` `skin`, `OutOfScope`, "not a line of the sequence grammar" | FIXED (this commit): refused by name as `NotImplemented`, per 09's N9: it is sequence syntax, and burl draws in its own theme |
+| `skinparam key` with no value | Refused, exit 200 (T89) | `Unsupported` (B24) | Agree; the refusal now names `skinparam` and says why |
+| A comment inside a block | `'` and single-line `/' '/` accepted (G2) | Skips `'` lines only (`skinparam_block`) | FIXED (`7e970ed0`) as far as it was measured: `'` and `/' ... '/` (single- or multi-line) are skipped. Probed: a single-line `/' c '/` inside a nameless block is accepted and the parameter after it applies: the label moves right exactly as without the comment, x 34.39 -> 51.49 (Open question 8) |
+
+## Open questions
+
+1. **Which engine does the 1.2026.8 oracle use by default?** 1.2026.3 is
+   puma unless teoz is asked for (T93, T115). At `87fe16c` it is teoz
+   always (`SequenceDiagram.java:311-312`). If 1.2026.8 is teoz, every
+   puma number here is historical. *Settles it:* run T93 through the
+   1.2026.8 binary and look for classed `participant-head` groups.
+2. **Why are both one-line `<style>...</style>` probes refused** (T85,
+   T86), when `CommandStyleSingleLineCSS`'s regex admits them? *Settles
+   it:* run the same line under `-v` or a debugger, or bisect the body
+   down to `<style>x</style>`.
+3. **Why does `skinparam key`, with no value, report line 3 and not
+   line 2?** The same holds for a brace value and a one-line block (T89,
+   T90, T91). Some multi-line command seems to claim the skinparam line
+   and fail on the next one. *Settles it:* the same probe with a blank
+   line or a comment as line 3, to see whether the reported line
+   follows.
+4. **What does `maxAsciiMessageLength` do to SVG?** It shifts all x by -4
+   and narrows the canvas by 8 (T74), and no reader under `skin/` or
+   `sequencediagram/` explains it. *Settles it:* grep the full Java tree,
+   not the sparse checkout, for `maxAsciiMessageLength()` callers, and
+   probe with N = 3, 30 and 300.
+5. **Is `ParticipantPadding` ignored at 1.2026.8, or does it act?**
+   CONFORMANCE's list treats it as layout. At 1.2026.3 it only draws a
+   banner (T22), and at `87fe16c` the warning says outright that it is
+   ignored. *Settles it:* T22 on 1.2026.8.
+6. **`lifelineStrategy`, `sequenceReferenceAlign`,
+   `sequenceBoxPadding`, `sameClassWidth`** were measured as no-ops on
+   1.2026.3 puma. Under teoz they were not probed. *Settles it:* the
+   T32-T39 and T53-T54 sources with `!pragma teoz true`.
+7. **Does a later skinparam override an earlier one**, and does a
+   skinparam after the first message still apply to it? The Java says
+   the last `put` wins and values are read at layout time, but no probe
+   ordered two values or placed one late. *Settles it:*
+   `maxMessageSize 40` then `maxMessageSize 400`, and each order around a
+   message.
+8. **The `/' ... '/` comment inside a skinparam block.** SETTLED for the
+   single-line form: a nameless block holding `/' c '/` and then
+   `sequenceMessageAlign right`, over `Alice -> Bob : hi`, is accepted and
+   the parameter applies (label x 34.39 -> 51.49, the same as the block
+   without the comment; probe `fix/07/a5` against `c3`). A
+   comment spanning several lines inside a block is still UNMEASURED.
+9. **Why do teoz heads sit at x 10 when `getDefaultMargins` says 5?**
+   (T115). *Settles it:* read `SequenceDiagramFileMakerTeoz` for a
+   second margin.
+10. **What a `<style>` block can reach.** Only `Padding` and
+    `MaximumWidth` were probed. The style grammar (selectors, nesting,
+    `--var`, stereotypes) is a language of its own and is not specified
+    here. *Settles it:* a separate area, if burl ever reads `<style>`.

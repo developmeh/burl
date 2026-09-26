@@ -1,0 +1,451 @@
+# Area 07 (formal-spec/07-skinparam-and-style.md): `skinparam`, one-line
+# and block, `<style>`, the footbox, `hide`/`show` and `scale`.
+
+module PlantUML
+  # `skinparam key value`, or one entry of a `skinparam name { ... }`
+  # block flattened to the same shape.
+  class Skinparam < Element
+    # The key as written, or as a block flattened it (`sequence {
+    # MessageAlign }` gives `sequenceMessageAlign`). `#normalized_key` is
+    # the one the reference implementation actually stores it under.
+    getter key : String
+    getter value : String
+    # True for the subset that changes *layout* rather than only colour.
+    # `Skinparam.layout?` is the list.
+    getter? layout : Bool
+
+    def initialize(@line_number, @source, @key, @value, @layout)
+    end
+
+    # `#key` as the reference implementation compares it. See
+    # `Skinparam.normalize`.
+    def normalized_key : String
+      Skinparam.normalize(key)
+    end
+
+    # A key the way PlantUML's `SkinParam.cleanForKeySlow` reads it, which
+    # is how every lookup compares it: lower-cased and trimmed; every `_`
+    # and `.` deleted; `sequenceparticipant` and `sequenceactor` shortened
+    # to `participant` and `actor`; `<diagram>arrow` shortened to `arrow`;
+    # a trailing `align` lengthened to `alignment`. A `<<stereotype>>` is
+    # split off and put back at the end. So three spellings are one key:
+    #
+    # ```
+    # PlantUML::Skinparam.normalize("sequence_message_align")     # => "sequencemessagealignment"
+    # PlantUML::Skinparam.normalize("SequenceMessageAlignment")   # => "sequencemessagealignment"
+    # PlantUML::Skinparam.normalize("sequenceParticipantPadding") # => "participantpadding"
+    # ```
+    def self.normalize(key : String) : String
+      k = key.strip.downcase
+      k = k.gsub(/[_.]/, "")
+      k = k.gsub(/sequence(participant|actor)/, "\\1")
+      k = k.gsub(/(activity|class|component|object|sequence|state|usecase)arrow/, "arrow")
+      k = k.sub(/align\z/, "alignment")
+      if m = /<<(.*?)>>/.match(k)
+        k.gsub(/<<(.*?)>>/, "") + "<<#{m[1]}>>"
+      else
+        k
+      end
+    end
+
+    # The skinparams that move something, as normalised keys: the
+    # **geometric** rows of the spec's parameter table, measured on the
+    # reference implementation one at a time.
+    #
+    # Everything else is read and recorded and changes no geometry. That
+    # is two kinds of thing, and neither is here. The *cosmetic* ones
+    # (`ArrowThickness`, `RoundCorner`, `...BorderThickness`,
+    # `handwritten`, `monochrome`, colours, `sequenceParticipant
+    # underline`) change paint and not one coordinate. The *no-effect*
+    # ones change nothing at all on the oracle: `ParticipantPadding` in
+    # both spellings draws a deprecation banner and moves no participant
+    # (T22, T24), and `sequenceBoxPadding`, `lifelineStrategy`,
+    # `sequenceReferenceAlign`, `sequenceTitleFontSize`, `sameClassWidth`
+    # and an unknown key move nothing (T28, T33, T38, T51, T54, T80).
+    LAYOUT = %w[
+      maxmessagesize
+      wrapmessagewidth
+      wrapwidth
+      sequencemessagealignment
+      responsemessagebelowarrow
+      boxpadding
+      shadowing
+      padding
+      defaultfontsize
+      defaultfontname
+      minclasswidth
+      sequencemessagepadding
+      sequencemessagemargin
+      defaulttextalignment
+      actorstyle
+      dpi
+      maxasciimessagelength
+      footbox
+    ]
+
+    # Font keys no converter reads (T51): the title's size is `titleFontSize`.
+    FONT_KEYS_READ_BY_NOBODY = %w[sequencetitlefontsize sequencetitlefontname]
+
+    # Whether a skinparam changes layout. The key is normalised first, so
+    # every spelling of one parameter gets one answer. `style` is the one
+    # key whose *value* decides: only `strictuml` does anything
+    # (`SkinParam.java:233`), and what it does is drop the footbox and
+    # change the arrowheads (T35).
+    #
+    # ```
+    # PlantUML::Skinparam.layout?("maxMessageSize")           # => true
+    # PlantUML::Skinparam.layout?("SequenceMessageAlignment") # => true
+    # PlantUML::Skinparam.layout?("ArrowColor")               # => false
+    # PlantUML::Skinparam.layout?("ParticipantPadding")       # => false
+    # PlantUML::Skinparam.layout?("participantFontSize")      # => true
+    # PlantUML::Skinparam.layout?("style", "strictuml")       # => true
+    # PlantUML::Skinparam.layout?("style", "other")           # => false
+    # ```
+    def self.layout?(key : String, value : String? = nil) : Bool
+      k = normalize(key)
+      return value.try(&.strip.compare("strictuml", case_insensitive: true)) == 0 if k == "style"
+      return true if LAYOUT.includes?(k)
+      (k.ends_with?("fontsize") || k.ends_with?("fontname")) && !FONT_KEYS_READ_BY_NOBODY.includes?(k)
+    end
+  end
+
+  # `scale 2`, `scale 3/2`, `scale 300 width` and the other `scale`
+  # commands, kept verbatim in `#value`.
+  #
+  # **Geometric, and uniformly so**: the reference implementation
+  # multiplies the whole image by the factor and changes no relative
+  # layout (`scale 2` draws exactly as `skinparam dpi 192`, T69 = T67). A
+  # renderer that lays out in its own units can treat it as an output
+  # scale, which is why it does not make a diagram unrenderable.
+  class Scale < Element
+    getter value : String
+
+    def initialize(@line_number, @source, @value)
+    end
+
+    def layout? : Bool
+      true
+    end
+  end
+
+  # `!pragma name [value]`, which the reference implementation hands to
+  # the diagram rather than running it as a preprocessor directive
+  # (`CommandPragma`), recorded the way a skinparam is.
+  #
+  # `#name` is lower-cased, as `CommandPragma` stores it; `#value` is nil
+  # when none was given (for `teoz` that means `true`, T117).
+  #
+  # **`teoz` is a no-op here, whatever its value.** It picks between the
+  # reference implementation's two sequence engines, puma and teoz
+  # (T115, T116). burl has one layout engine, modelled on teoz (see
+  # `formal-spec/08-layout.md`), so the pragma cannot change what burl
+  # draws: it is recorded, `#no_op?` is true, and it never makes a
+  # diagram unrenderable. Of the other pragmas only `sequence_message_span`
+  # moves anything in a sequence diagram (teoz only, T120), and it is the
+  # one with `#layout?`; the rest are stored and read by nobody here, as
+  # an unknown pragma is on the oracle (T118).
+  #
+  # ```
+  # d = PlantUML.parse("!pragma teoz true\nAlice -> Bob : hi")
+  # d.renderable?                                # => true
+  # d.elements.first.as(PlantUML::Pragma).no_op? # => true
+  # ```
+  class Pragma < Element
+    getter name : String
+    getter value : String?
+
+    def initialize(@line_number, @source, @name, @value)
+    end
+
+    # `PragmaKey.lazyFrom` compares letters only, ignoring case, `_` and
+    # digits.
+    private def key : String
+      name.gsub(/[^a-z]/, "")
+    end
+
+    def no_op? : Bool
+      key == "teoz"
+    end
+
+    def layout? : Bool
+      key == "sequencemessagespan"
+    end
+  end
+
+  # :nodoc:
+  class Parser
+    # The footbox as the `hide`/`show footbox` and `footbox on|off`
+    # commands left it. `#footbox?` on the diagram is this, overridden by
+    # `skinparam style strictuml` and by `skinparam footbox`.
+    @footbox_command : Bool = true
+    # Every skinparam's value under its normalised key, last one winning,
+    # which is how the reference implementation looks them up.
+    @normalized_skinparams = {} of String => String
+
+    SKINPARAM_NAME = %q([\w.]*(?:<<[^<>]*>>)?[\w.]*)
+    SKINPARAM_LINE = /\Askinparam(?:locked)?\s+(#{SKINPARAM_NAME})\s+([^{}]*)\z/i
+    # The opening line of a block; the name is optional (T17, T18).
+    SKINPARAM_OPEN = /\Askinparam\s*(?:\s+([\w.]*(?:<<.*>>)?[\w.]*))?\s*\{\z/i
+    # One line inside a block: `SkinLoader.p1`.
+    SKINPARAM_BLOCK_LINE = /\A([\w.]*(?:<<.*>>)?[\w.]*)\s+(?:(\{)|(.*))\z/
+    SCALE_FORMS          = [
+      /\Ascale\s+([0-9.]+)\s+(?:width|height)\z/i,
+      /\Ascale\s+([0-9.]+)\s*[*x]\s*([0-9.]+)\z/i,
+      /\Ascale\s+max\s+([0-9.]+)\s+(?:width|height)\z/i,
+      /\Ascale\s+max\s+([0-9.]+)\s*[*x]\s*([0-9.]+)\z/i,
+    ]
+    # `CommandHideShowByGender`, `CommandHideEmptyDescription` and
+    # `CommandHideUnlinked`: the hides a sequence diagram accepts.
+    KNOWN_HIDE = /\A(?:@?unlinked|empty\s+description|(?:(?:[\p{L}\p{N}_.]+|"[^"]+"|<<.*>>)\s+)*?(?:empty\s+)?(?:members?|attributes?|fields?|methods?|circles?|circled?|stereotypes?))\z/i
+
+    # Every line of area 07, from one line of `dispatch`. Returns the
+    # index to continue from, or nil when the line is not this area's.
+    private def skinparam_area(text, raw, number, lines, index) : Int32?
+      case
+      when m = SKINPARAM_OPEN.match(text)
+        return skinparam_block(m[1]?, raw, number, lines, index)
+      when m = SKINPARAM_LINE.match(text)
+        skinparam(m[1], m[2].strip, raw, number)
+      when text =~ /\Askinparam(?:locked)?\s/i
+        detail = if text.includes?('{')
+                   "a skinparam value may not hold a brace, and a block must open " \
+                   "on a line of its own; the reference implementation rejects this line"
+                 else
+                   "a skinparam needs a name and a value; the reference " \
+                   "implementation rejects this line"
+                 end
+        unsupported(number, raw, "skinparam", Unsupported::Reason::OutOfScope, detail)
+      when text.starts_with?('<') && (i = style(text, raw, number, lines, index))
+        return i
+      when m = /\A(hide|show)?\s*footbox\z/i.match(text)
+        if verb = m[1]?
+          footbox_command(verb.downcase == "show")
+        else
+          unsupported(number, raw, "footbox", Unsupported::Reason::OutOfScope,
+            "a bare footbox crashes the reference implementation, which then " \
+            "draws the source as a class diagram (T98)")
+        end
+      when m = /\Afootbox\s*(on|off)\z/i.match(text)
+        footbox_command(m[1].downcase == "on")
+      when m = /\A(hide|show)\s+(.+)\z/i.match(text)
+        hide_show(m[1], m[2], raw, number)
+      when text =~ /\Ascale\s/i
+        return nil unless scale(text, raw, number)
+      when text =~ /\Askin\s+[\w.]+\z/i
+        unsupported(number, raw, "skin", Unsupported::Reason::NotImplemented,
+          "a skin restyles the whole diagram and moves its geometry (T81); " \
+          "burl draws in its own theme")
+      else
+        return nil
+      end
+      index
+    end
+
+    private def skinparam(key, value, raw, number)
+      @skinparams[key] = value
+      @normalized_skinparams[Skinparam.normalize(key)] = value
+      @elements << Skinparam.new(number, raw, key, value, Skinparam.layout?(key, value))
+      resolve_footbox
+    end
+
+    # A block, read the way `CommandSkinParamMultilines` and `SkinLoader`
+    # read it. It ends where the brace depth returns to zero; a nested
+    # `name {` pushes a prefix and `}` pops it, and each parameter's key
+    # is the prefixes concatenated with its own name, with no separator.
+    #
+    # An unterminated block is refused whole, as one element holding
+    # every line it claimed: the reference implementation reads the rest
+    # of the source as part of it and then rejects the diagram (T92).
+    # Stopping at the frame's `@end` line keeps `@enduml` out of it.
+    private def skinparam_block(name, raw, number, lines, index) : Int32
+      depth = 1
+      close = nil
+      j = index
+      while j < lines.size
+        s = lines[j].strip
+        break if s.starts_with?("@end")
+        depth += 1 if s.ends_with?('{')
+        depth -= 1 if s.ends_with?('}')
+        if depth <= 0
+          close = j
+          break
+        end
+        j += 1
+      end
+
+      unless close
+        unsupported(number, ([raw] + lines[index...j]).join("\n"), "skinparam",
+          Unsupported::Reason::OutOfScope,
+          "an unterminated skinparam block; the reference implementation " \
+          "rejects the diagram")
+        return j
+      end
+
+      stack = [] of String
+      stack << name if name
+      k = index
+      in_comment = false
+      while k < close
+        line = lines[k]
+        s = line.strip
+        k += 1
+        if in_comment
+          in_comment = false if s.includes?("'/")
+          next
+        end
+        next if s.empty? || s.starts_with?("'")
+        if s.starts_with?("/'")
+          in_comment = true unless s.includes?("'/")
+          next
+        end
+        if s == "}"
+          stack.pop?
+        elsif (m = SKINPARAM_BLOCK_LINE.match(s)) && m[2]?
+          stack << m[1]
+        elsif m && (v = m[3]?)
+          skinparam(stack.join + m[1], v.strip, line, k)
+        else
+          unsupported(k, line, s.split(/\s+/).first,
+            Unsupported::Reason::OutOfScope,
+            "not a skinparam line: a block line is a name and a value, " \
+            "`name {`, or `}`; the reference implementation rejects the block")
+        end
+      end
+
+      closing = lines[close]
+      unless closing.strip == "}"
+        unsupported(close + 1, closing, closing.strip.split(/\s+/).first,
+          Unsupported::Reason::OutOfScope,
+          "a block's closing line is discarded by the reference implementation, " \
+          "so what is written before its `}` is never set")
+      end
+      close + 1
+    end
+
+    # `<style> ... </style>`, recorded as one element holding the whole
+    # block, and refused: a style block changes geometry (T82, T83) and
+    # burl does not read the style language. None of its lines is read as
+    # anything else -- its `participant {` is a selector, not a
+    # declaration. A second `<style>` closes the block as `</style>`
+    # does (T84). Returns nil when the line is not a `<style` form.
+    private def style(text, raw, number, lines, index) : Int32?
+      if text =~ /\A<style>\z/i
+        j = index
+        while j < lines.size
+          s = lines[j].strip
+          break if s.starts_with?("@end")
+          if s =~ /\A<\/?style>\z/i
+            unsupported(number, ([raw] + lines[index..j]).join("\n"), "<style>",
+              Unsupported::Reason::NotImplemented,
+              "a <style> block changes geometry, and burl does not read the style language")
+            return j + 1
+          end
+          j += 1
+        end
+        unsupported(number, ([raw] + lines[index...j]).join("\n"), "<style>",
+          Unsupported::Reason::OutOfScope,
+          "an unterminated <style> block; the reference implementation rejects the diagram")
+        j
+      elsif text =~ /\A<style>.*<\/style>\z/i
+        unsupported(number, raw, "<style>", Unsupported::Reason::OutOfScope,
+          "the reference implementation rejects a one-line <style> (T85, T86)")
+        index
+      elsif text =~ /\A<style\s*\w+\s*=/i
+        unsupported(number, raw, "<style>", Unsupported::Reason::OutOfScope,
+          "an imported style reads a file or a URL, which is out of scope as !include is")
+        index
+      end
+    end
+
+    private def footbox_command(show : Bool)
+      @footbox_command = show
+      resolve_footbox
+    end
+
+    # `SequenceDiagram.isShowFootbox`: `style strictuml` hides it whatever
+    # else says, then a `skinparam footbox` value decides (anything but
+    # `hide` shows it), and only then the commands. Recomputed on every
+    # line that can move it, so the last word is the diagram's.
+    private def resolve_footbox
+      style = @normalized_skinparams["style"]?
+      footbox = @normalized_skinparams["footbox"]?
+      @footbox = if style && style.compare("strictuml", case_insensitive: true) == 0
+                   false
+                 elsif footbox
+                   footbox.compare("hide", case_insensitive: true) != 0
+                 else
+                   @footbox_command
+                 end
+    end
+
+    # A `hide`/`show` that is not about the footbox. The ones a sequence
+    # diagram accepts are refused as not implemented, deliberately (#339):
+    # `hide unlinked` and `hide stereotype` change what is drawn (T104,
+    # T109), and drawing without them would be drawing wrong. Anything
+    # else is not sequence syntax at all.
+    private def hide_show(verb, what, raw, number)
+      if KNOWN_HIDE.match(what)
+        unsupported(number, raw, "#{verb} #{what}", Unsupported::Reason::NotImplemented)
+      else
+        unsupported(number, raw, "#{verb} #{what}", Unsupported::Reason::OutOfScope,
+          "not a hide a sequence diagram accepts; the reference implementation " \
+          "draws the source as a class diagram instead (T113, T114)")
+      end
+    end
+
+    # Returns false when the line is not a `scale` command at all, so
+    # `dispatch` goes on to read it as something else.
+    private def scale(text, raw, number) : Bool
+      value = text.sub(/\Ascale\s+/i, "")
+      numbers = if m = /\Ascale\s+([0-9.]+)(?:\s*\/\s*([0-9.]+))?\z/i.match(text)
+                  factor = m[1].to_f?
+                  divisor = m[2]?.try(&.to_f?)
+                  if factor == 0 || divisor == 0
+                    unsupported(number, raw, "scale", Unsupported::Reason::NotImplemented,
+                      "Scale cannot be zero, and the reference implementation rejects it (T73)")
+                    return true
+                  end
+                  [m[1], m[2]?].compact
+                elsif m = SCALE_FORMS.each.compact_map(&.match(text)).first?
+                  [m[1], m[2]?].compact
+                else
+                  return false
+                end
+      if numbers.any? { |n| n.to_f?.nil? }
+        unsupported(number, raw, "scale", Unsupported::Reason::NotImplemented,
+          "not a number; the reference implementation rejects it")
+      else
+        @elements << Scale.new(number, raw, value)
+      end
+      true
+    end
+
+    # A `!pragma` line, handed over by `preprocessor` (area 09) before it
+    # refuses a `!` line: `CommandPragma`'s grammar, `!pragma WS+ name
+    # (WS+ value)?`, recorded as a `Pragma`. Refused where the oracle
+    # refuses: a name that is not `[A-Za-z_][A-Za-z_0-9]*` (T128), any
+    # `graphviz_dot` (renamed to `layout`, T97, T98), and a `layout` or
+    # `svgsize` with no value, which the oracle dereferences and fails on
+    # (probed: exit 200 for both).
+    private def pragma(number, raw, text)
+      m = /\A!pragma\s+([A-Za-z_][A-Za-z_0-9]*)(?:\s+(.*))?\z/i.match(text)
+      unless m
+        return unsupported(number, raw, "!pragma", Unsupported::Reason::OutOfScope,
+          "a pragma is `!pragma name [value]`, the name a letter or `_` then " \
+          "letters, digits or `_`; the reference implementation rejects this line")
+      end
+      name = m[1].downcase
+      value = m[2]?.try(&.strip).presence
+      if name == "graphviz_dot"
+        unsupported(number, raw, "!pragma", Unsupported::Reason::OutOfScope,
+          "the reference implementation rejects graphviz_dot: " \
+          "\"This directive has been renamed to '!pragma layout ...'\"")
+      elsif value.nil? && (name == "layout" || name == "svgsize")
+        unsupported(number, raw, "!pragma", Unsupported::Reason::OutOfScope,
+          "`!pragma #{name}` needs a value; the reference implementation fails without one")
+      else
+        @elements << Pragma.new(number, raw, name, value)
+      end
+    end
+  end
+end

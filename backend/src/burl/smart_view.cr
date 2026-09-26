@@ -213,7 +213,7 @@ module Burl
     # loss that followed.
     #
     # `PlantUML::Unsupported` is the worked example this copies
-    # (`plantuml/src/plantuml.cr:465`): the element carries its own
+    # (`plantuml/src/plantuml/unsupported.cr`): the element carries its own
     # bytes and its own reason, so a caller can reproduce it, count it
     # or name it without going back to the file.
     enum ElementKind
