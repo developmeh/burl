@@ -25,4 +25,30 @@ describe "Database.open against a write lock held elsewhere" do
       Burl::Database.open(path).close
     end
   end
+
+  # #578: a file not yet in WAL mode (a rollback-journal .burl, e.g. one
+  # built with `sqlite3 f.burl < schema.sql`) fails earlier, in `connect`'s
+  # switch to WAL, which sat outside the conversion above and escaped as
+  # a bare SQLite3::Exception -- exit 1 and a crash report in burl-ui.
+  it "refuses with OpenBusy for a file still in a rollback journal mode" do
+    path = File.tempname("burl-spec-delete-mode", ".burl")
+    begin
+      Burl::Database.create(path).close
+      uri = "sqlite3://#{URI.encode_path(File.expand_path(path))}"
+      DB.open(uri) { |db| db.exec "PRAGMA journal_mode=DELETE" }
+      # The fixture fired: the file really is out of WAL before the lock.
+      DB.open(uri) { |db| db.scalar("PRAGMA journal_mode").should eq("delete") }
+      DB.open(uri) do |holder|
+        holder.using_connection do |conn|
+          conn.exec "BEGIN IMMEDIATE"
+          refusal = expect_raises(Burl::Database::OpenBusy) { Burl::Database.open(path) }
+          refusal.path.should eq(path)
+          conn.exec "ROLLBACK"
+        end
+      end
+      Burl::Database.open(path).close
+    ensure
+      {path, "#{path}-wal", "#{path}-shm", "#{path}-journal"}.each { |f| File.delete(f) if File.exists?(f) }
+    end
+  end
 end

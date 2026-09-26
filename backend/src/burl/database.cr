@@ -384,7 +384,19 @@ module Burl
         # ADR-0044 §3.
         Trace::Db.identify(span, path, false)
         raise NotFoundError.new(path) unless File.exists?(path)
-        database = new(path, connect(path))
+        # #578: `connect` is inside the busy-to-`OpenBusy` conversion too.
+        # A file not yet in WAL mode is switched to it there, a step
+        # `busy_timeout` does not cover (see `.enter_wal_mode`), and its own
+        # deadline re-raised a bare SQLite3::Exception that burl-ui turned
+        # into a crash. `connect` closes its own handle before re-raising,
+        # so there is nothing to close here.
+        connection = begin
+          connect(path)
+        rescue exception : SQLite3::Exception
+          raise OpenBusy.new(path) if exception.code == SQLITE_BUSY
+          raise exception
+        end
+        database = new(path, connection)
         begin
           # Parented explicitly, because this shard has no ambient current
           # span (ADR-0044 §6 propagates no context) and a migration that
