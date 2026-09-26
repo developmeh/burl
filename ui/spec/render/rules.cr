@@ -252,6 +252,10 @@ end
 
 class Manifest
   getter window_w : Int32, window_h : Int32
+  # `App#content_h`, required: a manifest without it is from a binary that
+  # predates #572, and the overlay invariant has nothing honest to compare
+  # against, so the parse fails rather than falling back to the footer.
+  getter content_h : Int32
   getter panel : Array(Int32)
   getter background : RGB, highlight : RGB
   # The selected tree row's fill: `highlight`, except while the reading
@@ -694,6 +698,7 @@ class Manifest
     j = JSON.parse(File.read(path))
     @window_w = j["window"]["w"].as_i
     @window_h = j["window"]["h"].as_i
+    @content_h = j["content_h"].as_i
     @panel = ["x", "y", "w", "h"].map { |k| j["panel"][k].as_i }
     @background = RGB.from_json_array(j["colors"]["background"])
     @highlight = RGB.from_json_array(j["colors"]["highlight"])
@@ -1682,26 +1687,28 @@ class Rules
     #
     # So it is checked here rather than by the ink rule, from the
     # manifest's `overlay` field rather than from the region of the same
-    # name (see `Overlay`), and the three 500x300 scenarios in
-    # `scenarios.tsv` are what make it a live assertion rather than a
+    # name (see `Overlay`), and the 500x300 scenarios in `scenarios.tsv`
+    # are what make it a live assertion rather than a
     # true statement about frames that could never fail it.
     #
     # An unconditional invariant and not an opt-in rule, on #205's
     # argument exactly: a scenario that has to remember to ask is a
     # scenario the next one inherits not asking from.
     if overlay = m.overlay
-      # The footer's own region is where the content area ends -- it is
-      # declared on every frame in every mode, and it is `App#footer_y`
-      # by construction. Asking it beats restating `FOOTER_H` here,
-      # which would be this file's copy of a number `app_footer.cr`
-      # owns.
-      if footer = m.regions.find { |r| r.name == "footer" }
-        content_h = footer.bbox[1]
-        bottom = overlay.y + overlay.h
-        check "the #{overlay.name} overlay fits above the footer " \
-              "(y #{overlay.y}, #{overlay.h}px tall, ends at #{bottom}, content is #{content_h}px)" do
-          overlay.y >= 0 && bottom <= content_h
-        end
+      # Against the manifest's `content_h`, which is `App#content_h`
+      # itself -- the same ceiling `Overlay::Budget#fits?` holds a panel
+      # to. It used to be the footer region's top edge, `App#footer_y`,
+      # which is higher by whichever strips are reserved above the
+      # footer (the guidance offer, the shader offer, an open search
+      # drawer), so a panel could cover a strip and this reported `ok`
+      # (#572). The footer is still named in the message because it is
+      # the number a reader will otherwise go and measure.
+      bottom = overlay.y + overlay.h
+      footer_y = m.regions.find { |r| r.name == "footer" }.try(&.bbox[1])
+      check "the #{overlay.name} overlay fits above the content area's floor " \
+            "(y #{overlay.y}, #{overlay.h}px tall, ends at #{bottom}, content is #{m.content_h}px, " \
+            "footer at #{footer_y || "?"})" do
+        overlay.y >= 0 && bottom <= m.content_h
       end
     end
 

@@ -69,6 +69,13 @@ module Burl
       private def manifest_frame(j : JSON::Builder) : Nil
         colour = ->(c : Raylib::Color) { [c.r.to_i, c.g.to_i, c.b.to_i] }
         j.field "window" { j.object { j.field "w", @window_w; j.field "h", @window_h } }
+        # The ceiling every floating panel must stay under (#572):
+        # `#content_h`, the window less the footer and whichever strips
+        # are reserved above it. Emitted rather than rebuilt in the rule
+        # checker from the footer and the strips' regions, because a
+        # rebuilt copy is a second definition that can drift -- and the
+        # footer alone, which is what the rule used, is not it.
+        j.field "content_h", content_h
         j.field "panel" do
           j.object do
             j.field "x", PANEL_X; j.field "y", PANEL_Y
