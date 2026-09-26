@@ -86,7 +86,8 @@ Burl::UI::StickyMain.record!
 
 class Fiber::ExecutionContext::Monitor
   # Upstream's body (1.21.0, `fiber/execution_context/monitor.cr:75-86`),
-  # identical but for the one `next if` guard and these comments.
+  # identical but for the guard (the `thread =` and `next if` lines) and
+  # these comments.
   #
   # **The guard comes BEFORE `detach_syscall?`, and must stay there.**
   # `detach_syscall?` is not a question: it is a compare-and-set that
@@ -95,11 +96,35 @@ class Fiber::ExecutionContext::Monitor
   # out. The blocked thread's own `leave_syscall?` would then fail its
   # CAS, re-enqueue the frame fiber and return itself to the pool,
   # leaving a scheduler with no thread: a hang.
+  #
+  # **And the guard reads `thread?`, never `thread`.** Running before
+  # `detach_syscall?` means it sees EVERY scheduler of EVERY context, and
+  # `Parallel::Scheduler#thread` is a `property!` that raises
+  # `NilAssertionError` while the ivar is nil. It is nil on any scheduler
+  # that has never been checked out: `Parallel#initialize` builds all of
+  # a non-default context's schedulers threadless, and only
+  # `ThreadPool#attach`, on the first spawn, sets one. burl-network
+  # (`network.cr`) is such a context from its first access until its
+  # first spawn. Upstream never met this because it touches `.thread` only
+  # after `detach_syscall?` has succeeded, when a thread is known to be
+  # set. The raise aborted the whole tick, every 10 ms: this pass over
+  # the later contexts, and `increase_parallelism` and `collect_stacks`
+  # after it, which share the same `every` block
+  # ("BUG: ...Monitor#every crashed: ...Scheduler#thread cannot be nil").
+  # A scheduler with no thread cannot be the main thread's scheduler, so
+  # falling through to `detach_syscall?` for it is exactly upstream's
+  # behaviour.
+  #
+  # `thread?` exists only on `Parallel::Scheduler`. The other scheduler,
+  # `Isolated`, has a plain `getter thread : Thread`, which cannot be nil
+  # by the time it is iterable: `Isolated#initialize` pushes itself onto
+  # `execution_contexts` only after `start_thread` has assigned it.
   private def transfer_schedulers_blocked_on_syscall : Nil
     main = Burl::UI::StickyMain.thread?
     ExecutionContext.each do |execution_context|
       execution_context.each_scheduler do |scheduler|
-        next if main && scheduler.thread.same?(main)
+        thread = scheduler.is_a?(Parallel::Scheduler) ? scheduler.thread? : scheduler.thread
+        next if main && thread && thread.same?(main)
         next unless scheduler.detach_syscall?
 
         Crystal.trace :sched, "reassociate",

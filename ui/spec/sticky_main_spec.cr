@@ -27,5 +27,41 @@ require "../src/burl_ui/sticky_main"
       end
       Thread.current.same?(Burl::UI::StickyMain.thread?).should be_true
     end
+
+    # The reopen's guard runs before `detach_syscall?`, so it sees every
+    # scheduler of every context, including one that has never had a
+    # thread: a non-default context before its first spawn (burl-network,
+    # in burl-ui). Reading `scheduler.thread` there raised
+    # NilAssertionError, which aborted the monitor's pass on every tick.
+    # This calls the reopened method directly, on a monitor that is never
+    # started, so the result does not depend on the real SYSMON's timing.
+    # Red with `scheduler.thread` in the guard; green with `thread?`.
+    it "passes over a scheduler that has no thread yet" do
+      unstarted = Fiber::ExecutionContext::Concurrent.new("sticky-main-unstarted")
+      # The fixture fired: the probe context's scheduler really is
+      # threadless, or the example below would pass for the wrong reason.
+      unstarted.burl_spec_threadless_schedulers.should eq 1
+      Fiber::ExecutionContext::Monitor.allocate.burl_spec_transfer!
+      # Still threadless: the pass neither started nor moved it.
+      unstarted.burl_spec_threadless_schedulers.should eq 1
+      Thread.current.same?(Burl::UI::StickyMain.thread?).should be_true
+    end
+  end
+
+  # Spec-only doors into two protected/private stdlib members. They live
+  # in the stdlib's own namespace because that is where Crystal lets a
+  # protected method be called from.
+  class Fiber::ExecutionContext::Parallel
+    def burl_spec_threadless_schedulers : Int32
+      count = 0
+      each_scheduler { |scheduler| count += 1 if scheduler.thread?.nil? }
+      count
+    end
+  end
+
+  class Fiber::ExecutionContext::Monitor
+    def burl_spec_transfer! : Nil
+      transfer_schedulers_blocked_on_syscall
+    end
   end
 {% end %}
