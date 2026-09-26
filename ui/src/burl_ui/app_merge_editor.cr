@@ -86,13 +86,20 @@ module Burl
       # -- only `#merge_editor_confirm!` does, once, on the way out).
       @merge_conflict : Burl::Conflicts::Pending?
 
-      MERGE_MARGIN      = 16
-      MERGE_PAD         = 10
-      MERGE_TITLE_H     = 26
-      MERGE_BUTTON_H    = 28
-      MERGE_BUTTON_GAP  =  8
-      MERGE_DIVIDER_W   =  6
-      MERGE_BORDER      = Chrome.border
+      MERGE_MARGIN     = 16
+      MERGE_PAD        = 10
+      MERGE_TITLE_H    = 26
+      MERGE_BUTTON_H   = 28
+      MERGE_BUTTON_GAP =  8
+      MERGE_DIVIDER_W  =  6
+
+      private def merge_border_color : Raylib::Color
+        Chrome.border
+      end
+
+      # Not chrome roles, deliberately (#250). No `Theme::BURL` slot holds 160
+      # or 250, so reading any role here would move `merge-editor-open` under
+      # BURL. Routing them through the scheme needs its own frame first.
       MERGE_DIVIDER_BG  = Raylib::Color.new(r: 160, g: 160, b: 160, a: 255)
       MERGE_PANE_BG     = Raylib::Color.new(r: 250, g: 250, b: 250, a: 255)
       MERGE_CHANGED_FG  = Raylib::Color.new(r: 150, g: 110, b: 20, a: 255)
@@ -434,13 +441,13 @@ module Burl
 
         x, y, w, h = merge_editor_panel_bounds
         Raylib.draw_rectangle(x, y, w, h, Palette.background)
-        draw_thin_outline(x, y, w, h, MERGE_BORDER)
+        draw_thin_outline(x, y, w, h, merge_border_color)
         record_thin_outline("panel.merge_editor.border", x, y, w, h)
 
         title = "Editing merge conflict -- #{conflict.note_title || "(untitled)"}"
         draw_text(Footer.truncate(title, w - 2 * MERGE_PAD) { |s| measure_text(s, MENU_FONT_SIZE) },
           x + MERGE_PAD, y + 5, MENU_FONT_SIZE, Palette.text)
-        draw_hrule(x + 1, y + MERGE_TITLE_H, w - 2, MERGE_BORDER)
+        draw_hrule(x + 1, y + MERGE_TITLE_H, w - 2, merge_border_color)
 
         px, py, pw, ph = merge_editor_panes_rect
         left_w, mid_w, right_w = editor.pane_widths(pw, MERGE_DIVIDER_W)

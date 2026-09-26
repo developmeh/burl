@@ -90,8 +90,13 @@ module Burl
       # touch the glyphs it is completing.
       LINK_PICKER_GAP = 2
 
-      LINK_PICKER_BORDER = Chrome.border
-      LINK_PICKER_DETAIL = Chrome.hint
+      private def link_picker_border_color : Raylib::Color
+        Chrome.border
+      end
+
+      private def link_picker_detail_color : Raylib::Color
+        Chrome.hint
+      end
 
       # Is the picker owning this frame's Up/Down/Enter/Escape?
       #
@@ -520,7 +525,7 @@ module Burl
         # the text it covers. `Palette.background` rather than white so it stays
         # the app's own paper colour.
         Raylib.draw_rectangle(x, y, w, h, Palette.background)
-        draw_thin_outline(x, y, w, h, LINK_PICKER_BORDER)
+        draw_thin_outline(x, y, w, h, link_picker_border_color)
 
         each_visible_list_row(rows, @link_picker_scroll, y + LINK_PICKER_PAD,
           visible, @link_picker_selected) do |row, i, row_y|
@@ -549,7 +554,7 @@ module Burl
           # to skip. A completion popup is a list of identities you move
           # through, not a document you read.
           #
-          # `LINK_PICKER_DETAIL`, the same muted chrome as the path:
+          # `link_picker_detail_color`, the same muted chrome as the path:
           # both are things *about* the candidate rather than the name
           # you are choosing, and the name is the only black text here.
           # **This branch is degradation, not a rule with a witness, and
@@ -601,7 +606,7 @@ module Burl
             draw_text(marker,
               x + LINK_PICKER_PAD + measure_text(row.text, @settings.font_size) + LINK_PICKER_PAD,
               row_y + (@settings.font_size - MENU_FONT_SIZE) // 2, MENU_FONT_SIZE,
-              LINK_PICKER_DETAIL)
+              link_picker_detail_color)
             marker_w = measure_text(marker, MENU_FONT_SIZE) + LINK_PICKER_PAD
           end
           next if row.detail.empty?
@@ -623,7 +628,7 @@ module Burl
           next if detail.empty?
           draw_text(detail, x + w - LINK_PICKER_PAD - measure_text(detail, MENU_FONT_SIZE),
             row_y + (@settings.font_size - MENU_FONT_SIZE) // 2, MENU_FONT_SIZE,
-            LINK_PICKER_DETAIL)
+            link_picker_detail_color)
         end
       end
 

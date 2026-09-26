@@ -100,30 +100,40 @@ module Burl
       # reach every tag past the cap (`TaskList.step_filter`).
       TASKS_CHIP_MAX_ROWS = 3
 
-      # The header's greys. The same values `FIND_LABEL`/`FIND_CHIP_OFF`/
-      # `FIND_CHIP_ON` hold, and deliberately their own names: two
+      # The header's greys. The same values `find_label_color`/`find_chip_off_color`/
+      # `find_chip_on_color` hold, and deliberately their own names: two
       # surfaces agreeing on a grey today is not the same fact as one
       # grey shared between them (#173 is where these become themed).
       #
-      # **Four, not three: `TASKS_CHIP_DIM` below belongs to this set**
+      # **Four, not three: `tasks_chip_dim_color` below belongs to this set**
       # and is named here so #173 cannot theme the chip row and leave
       # one of its states behind. A themed palette that gave `OFF` and
       # `DIM` the same value would silently undo #498 -- see there for
       # why those two being distinguishable *is* the feature.
-      TASKS_LABEL    = Chrome.hint
-      TASKS_CHIP_OFF = Chrome.hint
-      TASKS_CHIP_ON  = Chrome.ink
+      private def tasks_label_color : Raylib::Color
+        Chrome.hint
+      end
+
+      private def tasks_chip_off_color : Raylib::Color
+        Chrome.hint
+      end
+
+      private def tasks_chip_on_color : Raylib::Color
+        Chrome.ink
+      end
 
       # A lens chip that cannot do anything -- #498, Paul 2026-09-10.
       #
-      # **A third grey rather than `TASKS_CHIP_OFF` again**, and that
+      # **A third grey rather than `tasks_chip_off_color` again**, and that
       # is the whole point of the constant: "off" and "unavailable"
       # drawn the same colour would be two states in one picture,
       # which is the defect this greying exists to remove rather than
       # a way to implement it. `LIGHTGRAY` is 200,200,200 against
       # `GRAY`'s 130 (`theme.cr`'s ramp), so the difference survives a
       # photograph.
-      TASKS_CHIP_DIM = Chrome.faint
+      private def tasks_chip_dim_color : Raylib::Color
+        Chrome.faint
+      end
 
       # What the header says when the last write was refused. ASCII,
       # for `task_list.cr`'s reason.
@@ -641,14 +651,14 @@ module Burl
         # this only ever sees a `TaskSource` note, where the two
         # coincide. A document goes to `#results_lines` instead.
         if note.empty?
-          lines << StyledLine.new([StyledSpan.new(TaskList.empty_text(@tasks_filter), TASKS_LABEL, size)], 0)
+          lines << StyledLine.new([StyledSpan.new(TaskList.empty_text(@tasks_filter), tasks_label_color, size)], 0)
           rows << nil
           return lines
         end
         note.sections.each do |section|
           # A note header, in the app's chrome size: a label about the
           # list, not an item in it.
-          lines << StyledLine.new([StyledSpan.new(section.title, TASKS_LABEL, MENU_FONT_SIZE)], 0)
+          lines << StyledLine.new([StyledSpan.new(section.title, tasks_label_color, MENU_FONT_SIZE)], 0)
           rows << nil
           section.range.each do |index|
             next unless todo = note.task(index).try(&.todo)
@@ -930,13 +940,13 @@ module Burl
         # where a search's number is drawn, and it reads
         # `#hit_count`.
         title = ref.source.is_a?(VirtualNote::TaskSource) ? TaskList.header(ref.note.count) : ref.label
-        draw_text(title, virtual_header_x, y, MENU_FONT_SIZE, TASKS_LABEL)
+        draw_text(title, virtual_header_x, y, MENU_FONT_SIZE, tasks_label_color)
         note = @virtual_notice || TaskList::HINT
         note_x = virtual_header_x + measure_text(title, MENU_FONT_SIZE) + 2 * TASKS_CHIP_PAD
         # Only when it fits: a search reference's title is as long as its
         # query, and a hint cut by the pane's scissor reads as a word.
         if note_x + measure_text(note, MENU_FONT_SIZE) <= @body_pane_x + @body_pane_width - CONTEXT_PAD
-          draw_text(note, note_x, y, MENU_FONT_SIZE, TASKS_LABEL)
+          draw_text(note, note_x, y, MENU_FONT_SIZE, tasks_label_color)
         end
         each_virtual_lens do |view, x, ly, w|
           lit = view == ref.lens
@@ -945,11 +955,11 @@ module Burl
           # the pane unexplained.
           Raylib.draw_rectangle(x, ly, w, TASKS_CHIP_H, HIGHLIGHT) if lit
           colour = if lit
-                     TASKS_CHIP_ON
+                     tasks_chip_on_color
                    elsif lens_available?(ref, view)
-                     TASKS_CHIP_OFF
+                     tasks_chip_off_color
                    else
-                     TASKS_CHIP_DIM
+                     tasks_chip_dim_color
                    end
           draw_text(view || CONTEXT_MENU_VIEW_LIST, x + TASKS_CHIP_PAD,
             ly + (TASKS_CHIP_H - MENU_FONT_SIZE) // 2, MENU_FONT_SIZE, colour)
@@ -966,7 +976,7 @@ module Burl
           Raylib.draw_rectangle(x, y, w, TASKS_CHIP_H, HIGHLIGHT) if lit
           draw_text(TaskList.chip_label(tag), x + TASKS_CHIP_PAD,
             y + (TASKS_CHIP_H - MENU_FONT_SIZE) // 2, MENU_FONT_SIZE,
-            lit ? TASKS_CHIP_ON : TASKS_CHIP_OFF)
+            lit ? tasks_chip_on_color : tasks_chip_off_color)
         end
       end
     end

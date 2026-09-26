@@ -296,6 +296,22 @@ module Burl
         def dimmed : RGB
           desaturated(DIMMED)
         end
+
+        # This colour moved `percent` of the way toward `other`, per
+        # channel, in **sRGB byte space**: `round(v + (o - v) * p/100)`.
+        #
+        # Byte space, not linear light, and against `#desaturated`'s
+        # argument above, on purpose. This is the formula Paul ruled on
+        # for the chrome's dark roles (#250, 2026-09-25), and he ruled on
+        # the swatches drawn with exactly this arithmetic in note 181. A
+        # linear mix would give different bytes from the ones approved.
+        # Integer arithmetic, with halves rounding up, so every channel
+        # matches those frames exactly.
+        def toward(other : RGB, percent : Int32) : RGB
+          p = percent.clamp(0, 100)
+          mix = ->(v : UInt8, o : UInt8) { ((v.to_i * (100 - p) + o.to_i * p + 50) // 100).to_u8 }
+          RGB.new(mix.call(@r, other.r), mix.call(@g, other.g), mix.call(@b, other.b))
+        end
       end
 
       # The settings value -- what `Settings#theme` stores and what
@@ -391,6 +407,41 @@ module Burl
       # same assertion base16-gruvbox-light's comments failed.
       getter burl00 : RGB # burl: a qualifier -- @context (#173)
 
+      # `burl01`: the chrome's dark ink, for borders, secondary chrome
+      # text and a pressed control (`Chrome.border`, `.text` and
+      # `.control_on`, #250).
+      #
+      # **Why a slot at all.** Those roles were `DARKGRAY` (80), and no
+      # spare base16 slot holds 80 under `BURL`. The only one that does is
+      # base05, which is body prose, and reading base05 would make every
+      # panel border as heavy as the text in a scheme with dark prose
+      # (One Light's #383a42). So the rule, as Paul ruled it on
+      # 2026-09-25 (note 181's SVGs, option B), is **`burl01` if the
+      # scheme sets it, else base05 moved 30% toward base00**. `BURL`
+      # sets it to #505050, and that is what keeps every `BURL` frame
+      # identical. The bare mix would give #828282 there and move every
+      # border.
+      #
+      # Raw and nilable, unlike `burl00`: `nil` means "this scheme did
+      # not choose", and `#chrome_dark` derives from the scheme's own
+      # current base05 and base00. So an edited base05 in a scheme that
+      # never set `burl01` carries its borders with it, while a fork of
+      # `BURL` keeps `BURL`'s choice (`.derive` passes it through).
+      #
+      # **Not in `#slots`, `SLOT_NAMES` or `SLOT_COUNT`**, so the editor
+      # still shows seventeen swatches. Adding a swatch would move every
+      # theme-editor golden, and nobody has drawn that frame yet.
+      getter burl01 : RGB?
+
+      # The colour `Chrome.border`, `.text` and `.control_on` draw with:
+      # `burl01`, or base05 30% of the way toward base00.
+      def chrome_dark : RGB
+        @burl01 || @base05.toward(@base00, CHROME_DARK_MIX)
+      end
+
+      # The 30 in the ruled formula `round(0.7*base05 + 0.3*base00)`.
+      CHROME_DARK_MIX = 30
+
       # `burl00` defaults rather than being required, and that default
       # **is** the format's compatibility rule -- see the getter above
       # for the argument, and this file's header for why the rule has to
@@ -401,7 +452,7 @@ module Burl
                      @base04, @base05, @base06, @base07,
                      @base08, @base09, @base0A, @base0B,
                      @base0C, @base0D, @base0E, @base0F,
-                     burl00 : RGB? = nil)
+                     burl00 : RGB? = nil, @burl01 : RGB? = nil)
         @burl00 = burl00 || @base09
       end
 
@@ -465,6 +516,11 @@ module Burl
       # become untrue quietly if a later burl slot were speculative.
       # #173's rule against that is the one above it: one slot, because
       # each is a sentence burl says on a scheme author's behalf.
+      # **Stale for three slots since #250, knowingly.** The chrome now reads
+      # base01, base04 and base07 (`chrome.cr`), so the `nil`s below for
+      # them are false and the editor calls them unused. Fixing it moves
+      # every theme-editor golden, so it waits for a frame: Open, "#250
+      # theme editor calls base01/04/07 unused".
       SLOT_ROLES = [
         "background",   # base00
         nil,            # base01
@@ -589,7 +645,7 @@ module Burl
           base04: values[4], base05: values[5], base06: values[6], base07: values[7],
           base08: values[8], base09: values[9], base0A: values[10], base0B: values[11],
           base0C: values[12], base0D: values[13], base0E: values[14], base0F: values[15],
-          burl00: values[16])
+          burl00: values[16], burl01: @burl01)
       end
 
       # The scheme #166 edits: `parent`'s sixteen colours (or `values`,
@@ -631,7 +687,7 @@ module Burl
       # instead of being thrown away for being the wrong length. One
       # rule, stated once in the `burl00` getter, reached from both
       # sides.
-      def self.derive(parent : Theme, values : Array(RGB)? = nil) : Theme
+      def self.derive(parent : Theme, values : Array(RGB)? = nil, burl01 : RGB? = parent.burl01) : Theme
         v = values || parent.slots
         name = parent.id == CUSTOM_ID ? parent.name : "Custom (after #{parent.name})"
         Theme.new(
@@ -642,7 +698,29 @@ module Burl
           base04: v[4], base05: v[5], base06: v[6], base07: v[7],
           base08: v[8], base09: v[9], base0A: v[10], base0B: v[11],
           base0C: v[12], base0D: v[13], base0E: v[14], base0F: v[15],
-          burl00: v[16]?)
+          burl00: v[16]?, burl01: burl01)
+      end
+
+      # The custom scheme `settings.json` describes: its parent's id, its
+      # stored hexes (already validated, or nil), and its stored `burl01`
+      # (validated, or nil). Raylib-free, so `theme_spec.cr` can run it;
+      # `App#settings_theme` is a one-line call to this.
+      #
+      # `burl01` is decided in this order: the stored value; else the
+      # parent's, but only if the parent id still resolves; else nothing,
+      # so `#chrome_dark` derives from this scheme's own base05 and
+      # base00. It is never BURL's by fallback. The attribution fallback
+      # to `Theme.default` stays, since a name has to come from
+      # somewhere, but it is kept apart from the ink: an unresolvable
+      # parent must not turn a fork of One Light's borders into BURL's.
+      def self.restore(parent_id : String, hexes : Array(String)?, burl01_hex : String?) : Theme
+        found = Theme.find?(parent_id)
+        parent = found || Theme.default
+        # No stored colours: the scheme IS its parent (or the default),
+        # ink included.
+        return Theme.derive(parent) unless hexes
+        burl01 = burl01_hex.try { |h| RGB.hex(h) } || found.try(&.burl01)
+        Theme.derive(parent, hexes.map { |h| RGB.hex(h) }, burl01)
       end
 
       # How legible slot `index` is against this scheme's own page, or
@@ -787,6 +865,7 @@ module Burl
         base0E: RGB.new(0, 82, 172),    # DARKBLUE   -- a keyword; equal to base0F and burl00 by coincidence
         base0F: RGB.new(0, 82, 172),    # DARKBLUE   -- a list bullet; equal to base0E by coincidence
         burl00: RGB.new(0, 82, 172),    # DARKBLUE   -- a `@context`; equal to base0E/base0F by coincidence (#173)
+        burl01: RGB.new(80, 80, 80),    # DARKGRAY   -- the chrome's dark ink, so BURL's borders stay put (#250)
       )
 
       # Solarized Light, Ethan Schoonover's, in its base16 rendition.

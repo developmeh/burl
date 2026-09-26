@@ -167,7 +167,7 @@ module Burl
       # an item in it.
       CONTEXT_ATTACHMENT_ADD = "+ add file"
       # The armed row, and the whole of the confirm step. Red rather than
-      # `CONTEXT_TEXT`, because the one thing this row has to say that
+      # `context_text_color`, because the one thing this row has to say that
       # its words alone cannot is "this is not the state you were just
       # in".
       CONTEXT_ATTACHMENT_ARMED_COLOR = Raylib::RED
@@ -467,7 +467,7 @@ module Burl
         # row would be the same fact twice.
         section = attachments_section
         if context_band_visible?(top, ROW_HEIGHT)
-          draw_context_row(x, top, section.header_text, CONTEXT_SECTION,
+          draw_context_row(x, top, section.header_text, context_section_color,
             CONTEXT_SECTION_FONT_SIZE)
         end
 
@@ -487,7 +487,7 @@ module Burl
           # first would make this the one section in the column with no
           # empty state, to save 22px.
           empty_y = attachment_row_y(0)
-          draw_context_row(x, empty_y, CONTEXT_EMPTY, CONTEXT_SECTION) if context_band_visible?(empty_y, ROW_HEIGHT)
+          draw_context_row(x, empty_y, CONTEXT_EMPTY, context_section_color) if context_band_visible?(empty_y, ROW_HEIGHT)
         else
           armed = @armed_attachment
           # `#shown_rows`, not `@attachments` -- the bound is applied
@@ -509,7 +509,7 @@ module Burl
             # for rather than restated, so there is one copy of it.
             row_w = context_row_width(x)
             text = is_armed ? armed_attachment_label(attachment, row_w) : attachment_label(attachment, row_w)
-            color = is_armed ? CONTEXT_ATTACHMENT_ARMED_COLOR : CONTEXT_TEXT
+            color = is_armed ? CONTEXT_ATTACHMENT_ARMED_COLOR : context_text_color
             drawn = draw_context_row(x, y, text, color)
             # The row grid is a pure function of the layout (see the
             # geometry block above), so what this records is the *text*
@@ -533,7 +533,7 @@ module Burl
         draw_context_overflow_row(x, overflow_y, section)
 
         add_y = add_attachment_row_y
-        draw_context_row(x, add_y, CONTEXT_ATTACHMENT_ADD, CONTEXT_SECTION) if context_band_visible?(add_y, ROW_HEIGHT)
+        draw_context_row(x, add_y, CONTEXT_ATTACHMENT_ADD, context_section_color) if context_band_visible?(add_y, ROW_HEIGHT)
       end
 
       # --- hit testing --------------------------------------------------

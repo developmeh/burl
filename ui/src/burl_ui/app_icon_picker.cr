@@ -84,11 +84,16 @@ module Burl
       # (`Icon::BUILTINS`), so this does not have to be measured.
       ICON_PICKER_PREVIEW_W = 18
 
-      ICON_PICKER_BORDER = Chrome.border
+      private def icon_picker_border_color : Raylib::Color
+        Chrome.border
+      end
+
       # Same greyed chrome the link picker's tree paths use, and for the
       # same job: a right-aligned annotation that must not compete with
       # the row's own label.
-      ICON_PICKER_DETAIL = Chrome.hint
+      private def icon_picker_detail_color : Raylib::Color
+        Chrome.hint
+      end
 
       # How the current icon is marked. The identical `[x]`/`[ ]` pair
       # `app_context_menu.cr` uses for `Format:`, and deliberately so —
@@ -525,7 +530,7 @@ module Burl
         # stays the app's own paper colour, the same as the link picker's
         # box and the settings panel's.
         Raylib.draw_rectangle(x, y, w, h, Palette.background)
-        draw_thin_outline(x, y, w, h, ICON_PICKER_BORDER)
+        draw_thin_outline(x, y, w, h, icon_picker_border_color)
 
         # The title strip: what this panel is, and which note it is about.
         # The note's title rather than "the selected note", because the
@@ -559,7 +564,7 @@ module Burl
         draw_text(title, x + ICON_PICKER_PAD, y + ICON_PICKER_PAD,
           MENU_FONT_SIZE, Chrome.text)
         strip_y = y + ICON_PICKER_PAD + icon_picker_row_h - 2
-        draw_hrule(x + 1, strip_y, w - 2, ICON_PICKER_BORDER)
+        draw_hrule(x + 1, strip_y, w - 2, icon_picker_border_color)
 
         font_size = @settings.font_size
         each_visible_list_row(@icon_picker_entries, @icon_picker_scroll,
@@ -593,7 +598,7 @@ module Burl
           next if entry.detail.empty?
           draw_text(entry.detail,
             x + w - ICON_PICKER_PAD - measure_text(entry.detail, MENU_FONT_SIZE),
-            row_y + (font_size - MENU_FONT_SIZE) // 2, MENU_FONT_SIZE, ICON_PICKER_DETAIL)
+            row_y + (font_size - MENU_FONT_SIZE) // 2, MENU_FONT_SIZE, icon_picker_detail_color)
         end
       end
     end

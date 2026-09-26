@@ -98,9 +98,17 @@ module Burl
       EMPTY_TITLE_SIZE = MENU_FONT_SIZE
       EMPTY_TEXT_SIZE  = 14
 
-      EMPTY_TITLE_COLOR = Chrome.ink
-      EMPTY_TEXT_COLOR  = Chrome.text
-      EMPTY_HINT_COLOR  = Chrome.hint
+      private def empty_title_color : Raylib::Color
+        Chrome.ink
+      end
+
+      private def empty_text_color : Raylib::Color
+        Chrome.text
+      end
+
+      private def empty_hint_color : Raylib::Color
+        Chrome.hint
+      end
 
       # The outline column, with nothing in it. The mockup's own two
       # lines, less the `⏎`.
@@ -152,8 +160,8 @@ module Burl
         h = EMPTY_TITLE_SIZE + EMPTY_LINE_GAP + EMPTY_TEXT_SIZE
         y = (content_h - h) // 2
         w = @tree_pane_width
-        y = draw_empty_line(EMPTY_OUTLINE_TITLE, 0, w, y, EMPTY_TITLE_SIZE, EMPTY_TEXT_COLOR)
-        draw_empty_line(EMPTY_OUTLINE_HINT, 0, w, y, EMPTY_TEXT_SIZE, EMPTY_HINT_COLOR)
+        y = draw_empty_line(EMPTY_OUTLINE_TITLE, 0, w, y, EMPTY_TITLE_SIZE, empty_text_color)
+        draw_empty_line(EMPTY_OUTLINE_HINT, 0, w, y, EMPTY_TEXT_SIZE, empty_hint_color)
       end
 
       private def draw_empty_body : Nil
@@ -162,12 +170,12 @@ module Burl
         h = EMPTY_TITLE_SIZE + EMPTY_LINE_GAP + EMPTY_TEXT_SIZE +
             2 * EMPTY_LINE_GAP + EMPTY_TEXT_SIZE
         y = (content_h - h) // 2
-        y = draw_empty_line(EMPTY_BODY_TITLE, x, w, y, EMPTY_TITLE_SIZE, EMPTY_TITLE_COLOR)
-        y = draw_empty_line(EMPTY_BODY_TAGLINE, x, w, y, EMPTY_TEXT_SIZE, EMPTY_TEXT_COLOR)
+        y = draw_empty_line(EMPTY_BODY_TITLE, x, w, y, EMPTY_TITLE_SIZE, empty_title_color)
+        y = draw_empty_line(EMPTY_BODY_TAGLINE, x, w, y, EMPTY_TEXT_SIZE, empty_text_color)
         # One extra gap before the hints: they are a different kind of
         # thing from the sentence above them (what this is vs. what to
         # press), and the mockup separates them the same way.
-        draw_empty_line(hints, x, w, y + EMPTY_LINE_GAP, EMPTY_TEXT_SIZE, EMPTY_HINT_COLOR)
+        draw_empty_line(hints, x, w, y + EMPTY_LINE_GAP, EMPTY_TEXT_SIZE, empty_hint_color)
       end
 
       # One centred, width-clamped line; returns the `y` the next one

@@ -105,14 +105,32 @@ module Burl
       # The widest a typed query or scope line may grow, the rename
       # field's own limit.
       SEARCH_MAX_CHARS = RENAME_MAX_CHARS
+
       # The drawer's greys: the find panel's, under their own names for
       # `app_tasks.cr`'s reason.
-      SEARCH_LABEL    = Chrome.hint
-      SEARCH_BORDER   = Chrome.border
-      SEARCH_RULE     = Chrome.rule
-      SEARCH_CHIP_OFF = Chrome.hint
-      SEARCH_CHIP_ON  = Chrome.ink
-      SEARCH_GREYED   = Chrome.faint
+      private def search_label_color : Raylib::Color
+        Chrome.hint
+      end
+
+      private def search_border_color : Raylib::Color
+        Chrome.border
+      end
+
+      private def search_rule_color : Raylib::Color
+        Chrome.rule
+      end
+
+      private def search_chip_off_color : Raylib::Color
+        Chrome.hint
+      end
+
+      private def search_chip_on_color : Raylib::Color
+        Chrome.ink
+      end
+
+      private def search_greyed_color : Raylib::Color
+        Chrome.faint
+      end
 
       SEARCH_FOCUS_FIND   = "find"
       SEARCH_FOCUS_IN     = "in"
@@ -1470,7 +1488,7 @@ module Burl
         return unless @search_open
         x, y, w, h = search_drawer_bounds
         Raylib.draw_rectangle(x, y, w, h, Palette.background)
-        Raylib.draw_rectangle(x, y, w, 1, SEARCH_RULE)
+        Raylib.draw_rectangle(x, y, w, 1, search_rule_color)
         focused = @mode == Mode::Search
 
         each_search_toggle do |_, label, lit, greyed, tx, ty, tw|
@@ -1478,7 +1496,7 @@ module Burl
           # Outlined whether lit, unlit or greyed: all three are states
           # of a control (#529).
           draw_control_outline(tx, ty, tw)
-          color = greyed ? SEARCH_GREYED : (lit ? SEARCH_CHIP_ON : SEARCH_CHIP_OFF)
+          color = greyed ? search_greyed_color : (lit ? search_chip_on_color : search_chip_off_color)
           draw_text(label, tx + SEARCH_CHIP_PAD, ty + (SEARCH_CHIP_H - MENU_FONT_SIZE) // 2,
             MENU_FONT_SIZE, color)
         end
@@ -1486,12 +1504,12 @@ module Burl
         row1_text_y = search_row_y(SEARCH_FIND_ROW) + (SEARCH_ROW_H - MENU_FONT_SIZE) // 2
         fx, fy, fw, fh = search_field_bounds
         draw_text(SearchDrawer::FIND_LABEL, fx - SEARCH_GAP - measure_text(SearchDrawer::FIND_LABEL, MENU_FONT_SIZE),
-          row1_text_y, MENU_FONT_SIZE, SEARCH_LABEL)
+          row1_text_y, MENU_FONT_SIZE, search_label_color)
         draw_search_field(@search_field, fx, fy, fw, fh, focused && @search_focus == SEARCH_FOCUS_FIND)
         draw_search_acts
 
         row2_text_y = search_row_y(search_scope_row) + (SEARCH_ROW_H - MENU_FONT_SIZE) // 2
-        draw_text(SearchDrawer::IN_LABEL, TEXT_X, row2_text_y, MENU_FONT_SIZE, SEARCH_LABEL)
+        draw_text(SearchDrawer::IN_LABEL, TEXT_X, row2_text_y, MENU_FONT_SIZE, search_label_color)
         each_search_chip do |place, label, cx, cy, cw|
           Raylib.draw_rectangle(cx, cy, cw, SEARCH_CHIP_H, HIGHLIGHT) unless place.exclude
           # An excluded scope chip is still a chip you can click to drop
@@ -1499,7 +1517,7 @@ module Burl
           # excluding one removed the only sign it was operable.
           draw_control_outline(cx, cy, cw)
           draw_text(label, cx + SEARCH_CHIP_PAD, cy + (SEARCH_CHIP_H - MENU_FONT_SIZE) // 2,
-            MENU_FONT_SIZE, place.exclude ? SEARCH_CHIP_OFF : SEARCH_CHIP_ON)
+            MENU_FONT_SIZE, place.exclude ? search_chip_off_color : search_chip_on_color)
         end
         sx, sy, sw, sh = search_scope_field_bounds
         draw_search_field(@search_scope_field, sx, sy, sw, sh, focused && @search_focus == SEARCH_FOCUS_IN)
@@ -1518,8 +1536,8 @@ module Burl
       #
       #   * **outline** -- is this operable *at all*: control or label;
       #   * **fill** -- is this control currently *on*;
-      #   * **text colour** -- on (`SEARCH_CHIP_ON`), off
-      #     (`SEARCH_CHIP_OFF`), or unavailable (`SEARCH_GREYED`).
+      #   * **text colour** -- on (`search_chip_on_color`), off
+      #     (`search_chip_off_color`), or unavailable (`search_greyed_color`).
       #
       # A greyed control keeps its outline: it is still a control, and
       # that it cannot be used *now* is what the colour says. Separating
@@ -1534,14 +1552,14 @@ module Burl
       #
       # **This is what Paul reported in #510 and it took two days to
       # read.** He clicked the greyed word `and`, which is a label
-      # painted in `SEARCH_LABEL` -- the same `Chrome.hint` as
-      # `SEARCH_CHIP_OFF`, same size, same row as the chips beside it.
+      # painted in `search_label_color` -- the same `Chrome.hint` as
+      # `search_chip_off_color`, same size, same row as the chips beside it.
       # The model is unchanged and correct: `chips_pass?` is
       # `query.groups.all?`, groups are ANDed, and `and` says so
       # accurately. It was never a wrong word, only a word wearing a
       # control's clothes.
       private def draw_control_outline(x : Int32, y : Int32, w : Int32) : Nil
-        draw_thin_outline(x, y, w, SEARCH_CHIP_H, SEARCH_BORDER)
+        draw_thin_outline(x, y, w, SEARCH_CHIP_H, search_border_color)
       end
 
       # `Save as view...` and the transient `x`, at row 0's right end.
@@ -1554,7 +1572,7 @@ module Burl
       private def draw_search_acts : Nil
         sx, sy, sw, _ = search_save_bounds
         dx, dy, dw, _ = search_discard_bounds
-        act = @search_transient ? SEARCH_CHIP_ON : SEARCH_GREYED
+        act = @search_transient ? search_chip_on_color : search_greyed_color
         # #538's archived toggle, drawn with these two because it shares
         # their row and their right-anchored chain -- but **lit by the
         # query rather than greyed by the transient**. Save and discard
@@ -1565,7 +1583,7 @@ module Burl
         draw_control_outline(ax, ay, aw)
         draw_text(SearchDrawer::ARCHIVED_LABEL, ax + SEARCH_CHIP_PAD,
           ay + (SEARCH_CHIP_H - MENU_FONT_SIZE) // 2, MENU_FONT_SIZE,
-          @search_query.include_archived? ? SEARCH_CHIP_ON : SEARCH_GREYED)
+          @search_query.include_archived? ? search_chip_on_color : search_greyed_color)
         # Outlined even with no transient to keep or discard (#529).
         # These two are the clearest case for separating control-ness
         # from availability: greyed, unoutlined and sitting in a row of
@@ -1605,7 +1623,7 @@ module Burl
         end
         draw_text(status, @window_w - TEXT_X - measure_text(status, MENU_FONT_SIZE),
           search_row_y(search_status_row) + (SEARCH_ROW_H - MENU_FONT_SIZE) // 2,
-          MENU_FONT_SIZE, SEARCH_LABEL)
+          MENU_FONT_SIZE, search_label_color)
       end
 
       # Rows 3 and down (#507 AC 3, W11-B): one row per group -- its
@@ -1615,7 +1633,7 @@ module Burl
         groups = @search_query.groups
         groups.each_with_index do |group, index|
           text_y = search_row_y(search_group_first_row(index)) + (SEARCH_ROW_H - MENU_FONT_SIZE) // 2
-          draw_text(search_group_label(index), TEXT_X, text_y, MENU_FONT_SIZE, SEARCH_LABEL)
+          draw_text(search_group_label(index), TEXT_X, text_y, MENU_FONT_SIZE, search_label_color)
           # The join chip, lit on `all`. Lit-means-`all` rather than
           # lit-means-set, because `any` is the value a group is born
           # with: a strip of lit chips saying `any` would be four
@@ -1629,11 +1647,11 @@ module Burl
           draw_control_outline(jx, jy, jw)
           draw_text(SearchDrawer.join_label(group.join), jx + SEARCH_CHIP_PAD,
             jy + (SEARCH_CHIP_H - MENU_FONT_SIZE) // 2, MENU_FONT_SIZE,
-            group.join.all? ? SEARCH_CHIP_ON : SEARCH_CHIP_OFF)
+            group.join.all? ? search_chip_on_color : search_chip_off_color)
           rx, ry, rw, _ = search_group_remove_bounds(index)
           draw_control_outline(rx, ry, rw)
           draw_text(SearchDrawer::DISCARD_LABEL, rx + SEARCH_CHIP_PAD,
-            ry + (SEARCH_CHIP_H - MENU_FONT_SIZE) // 2, MENU_FONT_SIZE, SEARCH_CHIP_OFF)
+            ry + (SEARCH_CHIP_H - MENU_FONT_SIZE) // 2, MENU_FONT_SIZE, search_chip_off_color)
           draw_search_filter_control(index, focused)
         end
 
@@ -1644,18 +1662,18 @@ module Burl
           # with nothing at all saying so (#529).
           draw_control_outline(cx, cy, cw)
           draw_text(text, cx + SEARCH_CHIP_PAD, cy + (SEARCH_CHIP_H - MENU_FONT_SIZE) // 2,
-            MENU_FONT_SIZE, term.exclude ? SEARCH_CHIP_OFF : SEARCH_CHIP_ON)
+            MENU_FONT_SIZE, term.exclude ? search_chip_off_color : search_chip_on_color)
         end
 
         add_text_y = search_row_y(search_add_group_row) + (SEARCH_ROW_H - MENU_FONT_SIZE) // 2
-        draw_text(search_group_label(groups.size), TEXT_X, add_text_y, MENU_FONT_SIZE, SEARCH_LABEL)
+        draw_text(search_group_label(groups.size), TEXT_X, add_text_y, MENU_FONT_SIZE, search_label_color)
         # With no groups at all the one `+ filter` shares this row, and
         # adds under the default grouping rather than to any group.
         draw_search_filter_control(0, focused) if groups.empty?
         gx, gy, gw, gh = search_add_group_bounds
-        draw_thin_outline(gx, gy, gw, gh, SEARCH_BORDER)
+        draw_thin_outline(gx, gy, gw, gh, search_border_color)
         draw_text(SearchDrawer::GROUP_LABEL, gx + SEARCH_CHIP_PAD,
-          gy + (gh - MENU_FONT_SIZE) // 2, MENU_FONT_SIZE, SEARCH_CHIP_ON)
+          gy + (gh - MENU_FONT_SIZE) // 2, MENU_FONT_SIZE, search_chip_on_color)
       end
 
       # One group's `+ filter`: the button, or the field standing where
@@ -1666,9 +1684,9 @@ module Burl
           draw_search_field(@search_filter_field, bx, by, bw, bh,
             focused && @search_focus == SEARCH_FOCUS_FILTER)
         else
-          draw_thin_outline(bx, by, bw, bh, SEARCH_BORDER)
+          draw_thin_outline(bx, by, bw, bh, search_border_color)
           draw_text(SearchDrawer::FILTER_LABEL, bx + SEARCH_CHIP_PAD,
-            by + (bh - MENU_FONT_SIZE) // 2, MENU_FONT_SIZE, SEARCH_CHIP_ON)
+            by + (bh - MENU_FONT_SIZE) // 2, MENU_FONT_SIZE, search_chip_on_color)
         end
       end
 
@@ -1682,15 +1700,15 @@ module Burl
         rows = @search_picker_rows
         visible = {rows.size, SEARCH_PICKER_ROWS}.min
         Raylib.draw_rectangle(x, y, w, h, Palette.background)
-        draw_thin_outline(x, y, w, h, LINK_PICKER_BORDER)
+        draw_thin_outline(x, y, w, h, link_picker_border_color)
         each_visible_list_row(rows, @search_picker_scroll, y + SEARCH_PICKER_PAD,
           visible, @search_picker_selected) do |row, i, row_y|
           Raylib.draw_rectangle(x + 1, row_y - 2, w - 2, ROW_HEIGHT, HIGHLIGHT) if i == @search_picker_selected
-          color = row.acceptable? ? SEARCH_CHIP_ON : SEARCH_GREYED
+          color = row.acceptable? ? search_chip_on_color : search_greyed_color
           draw_text(row.label, x + SEARCH_PICKER_PAD, row_y, MENU_FONT_SIZE, color)
           count = row.count.to_s
           draw_text(count, x + w - SEARCH_PICKER_PAD - measure_text(count, MENU_FONT_SIZE), row_y,
-            MENU_FONT_SIZE, LINK_PICKER_DETAIL)
+            MENU_FONT_SIZE, link_picker_detail_color)
         end
       end
 
@@ -1698,7 +1716,7 @@ module Burl
       # field that has the keys -- two carets would be two claims.
       private def draw_search_field(field : RaylibWidgets::LineEdit, x : Int32, y : Int32,
                                     w : Int32, h : Int32, focused : Bool) : Nil
-        draw_thin_outline(x, y, w, h, focused ? SEARCH_BORDER : SEARCH_RULE)
+        draw_thin_outline(x, y, w, h, focused ? search_border_color : search_rule_color)
         text_y = y + (h - MENU_FONT_SIZE) // 2
         if focused
           draw_line_edit(field, x + SEARCH_CHIP_PAD, text_y, MENU_FONT_SIZE)

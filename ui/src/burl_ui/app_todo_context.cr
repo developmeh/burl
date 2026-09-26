@@ -157,9 +157,17 @@ module Burl
       # between hardware GL and llvmpipe, which would make these goldens
       # meaningful only on the renderer they were recorded with. Every
       # border below is two filled rects, an outer and an inner.
-      TODO_CONTROL_BG   = Chrome.control
-      TODO_CONTROL_TEXT = Chrome.ink
-      TODO_DISABLED     = Chrome.hint
+      private def todo_control_bg_color : Raylib::Color
+        Chrome.control
+      end
+
+      private def todo_control_text_color : Raylib::Color
+        Chrome.ink
+      end
+
+      private def todo_disabled_color : Raylib::Color
+        Chrome.hint
+      end
 
       # What a control says when the line has no such token, and what the
       # first entry of every one of the three dropdowns is. It is a real
@@ -426,16 +434,33 @@ module Burl
       TODO_CAL_FONT_SIZE = 11
       TODO_CAL_NAV_W     = 18
 
-      TODO_CAL_BG       = Raylib::RAYWHITE
-      TODO_CAL_BORDER   = Chrome.rule
-      TODO_CAL_TEXT     = Chrome.text
-      TODO_CAL_SPILL    = Chrome.hint
-      TODO_CAL_SELECTED = Chrome.control_on
-      TODO_CAL_ON_TEXT  = Raylib::RAYWHITE
-      TODO_CAL_FOCUS    = Chrome.selection_dim
+      TODO_CAL_BG = Raylib::RAYWHITE
+
+      private def todo_cal_border_color : Raylib::Color
+        Chrome.rule
+      end
+
+      private def todo_cal_text_color : Raylib::Color
+        Chrome.text
+      end
+
+      private def todo_cal_spill_color : Raylib::Color
+        Chrome.hint
+      end
+
+      private def todo_cal_selected_color : Raylib::Color
+        Chrome.control_on
+      end
+
+      TODO_CAL_ON_TEXT = Raylib::RAYWHITE
+
+      private def todo_cal_focus_color : Raylib::Color
+        Chrome.selection_dim
+      end
+
       # The ring every calendar draws around today, which here is a bar
       # under it -- a ring is `draw_rectangle_lines` and that primitive
-      # is not available to a golden (see `TODO_CONTROL_BG`).
+      # is not available to a golden (see `todo_control_bg_color`).
       TODO_CAL_TODAY = Raylib::MAROON
 
       # Three letters is what fits a 22px cell; the *order* comes from
@@ -1143,7 +1168,7 @@ module Burl
         # landing in a field the user had not opened.
         sync_todo_row!
         return unless todo_section_drawn?
-        draw_context_row(x, top, todo_section.header_text, CONTEXT_SECTION,
+        draw_context_row(x, top, todo_section.header_text, context_section_color,
           CONTEXT_SECTION_FONT_SIZE)
         # Before the placement, for the reason `#draw_reflow_section`
         # states -- and it matters more here than there, because
@@ -1220,7 +1245,7 @@ module Burl
         end
         draw_text(drawn, @context_pane_x + CONTEXT_PAD,
           bounds.y.to_i + (TODO_CONTROL_H - TODO_FONT_SIZE) // 2,
-          TODO_FONT_SIZE, live ? CONTEXT_SECTION : TODO_DISABLED)
+          TODO_FONT_SIZE, live ? context_section_color : todo_disabled_color)
       end
 
       # `Raygui.dropdown_box` takes one `;`-separated string of options
@@ -1295,11 +1320,11 @@ module Burl
                                         & : Int32 -> String) : Nil
         bounds = todo_control_bounds(row)
         Raylib.draw_rectangle(bounds.x.to_i, bounds.y.to_i,
-          bounds.width.to_i, bounds.height.to_i, TODO_CONTROL_BG)
+          bounds.width.to_i, bounds.height.to_i, todo_control_bg_color)
         text = live ? yield(bounds.width.to_i - TODO_LABEL_GAP) : TODO_NONE_LABEL
         draw_text(text, bounds.x.to_i + 4,
           bounds.y.to_i + (TODO_CONTROL_H - TODO_FONT_SIZE) // 2,
-          TODO_FONT_SIZE, live ? TODO_CONTROL_TEXT : TODO_DISABLED)
+          TODO_FONT_SIZE, live ? todo_control_text_color : todo_disabled_color)
       end
 
       # What a tag box says: every tag on the line that fits, and a count
@@ -1391,14 +1416,14 @@ module Burl
       private def draw_todo_due_control(live : Bool) : Nil
         bounds = todo_control_bounds(TODO_ROW_DUE)
         Raylib.draw_rectangle(bounds.x.to_i, bounds.y.to_i,
-          bounds.width.to_i, bounds.height.to_i, TODO_CONTROL_BG)
+          bounds.width.to_i, bounds.height.to_i, todo_control_bg_color)
         value = todo_line.try(&.due) || TODO_NONE_LABEL
         drawn = Footer.truncate(value, bounds.width.to_i - TODO_LABEL_GAP) do |s|
           measure_text(s, TODO_FONT_SIZE)
         end
         draw_text(drawn, bounds.x.to_i + 4,
           bounds.y.to_i + (TODO_CONTROL_H - TODO_FONT_SIZE) // 2,
-          TODO_FONT_SIZE, live ? TODO_CONTROL_TEXT : TODO_DISABLED)
+          TODO_FONT_SIZE, live ? todo_control_text_color : todo_disabled_color)
       end
 
       # --- drawing: the calendar ------------------------------------------
@@ -1407,8 +1432,8 @@ module Burl
         return unless picker = @todo_due_picker
         x, y, w, h = todo_calendar_bounds
         # A border made of two filled rectangles rather than
-        # `draw_rectangle_lines` -- see `TODO_CONTROL_BG`.
-        Raylib.draw_rectangle(x - 1, y - 1, w + 2, h + 2, TODO_CAL_BORDER)
+        # `draw_rectangle_lines` -- see `todo_control_bg_color`.
+        Raylib.draw_rectangle(x - 1, y - 1, w + 2, h + 2, todo_cal_border_color)
         Raylib.draw_rectangle(x, y, w, h, TODO_CAL_BG)
         draw_todo_calendar_header(picker, x, y, w)
         draw_todo_calendar_weekdays(picker, x, y + TODO_CAL_HEADER_H)
@@ -1429,7 +1454,7 @@ module Burl
         title_w = measure_text(title, TODO_CAL_FONT_SIZE)
         draw_text(title, x + (w - title_w) // 2,
           y + (TODO_CAL_HEADER_H - TODO_CAL_FONT_SIZE) // 2,
-          TODO_CAL_FONT_SIZE, TODO_CAL_TEXT)
+          TODO_CAL_FONT_SIZE, todo_cal_text_color)
       end
 
       # Labelled from `#weekday_order`, never from a list of seven
@@ -1443,7 +1468,7 @@ module Burl
           draw_text(letter,
             x + column * TODO_CAL_CELL_W + (TODO_CAL_CELL_W - letter_w) // 2,
             y + (TODO_CAL_WEEKDAY_H - TODO_CAL_FONT_SIZE) // 2,
-            TODO_CAL_FONT_SIZE, TODO_CAL_SPILL)
+            TODO_CAL_FONT_SIZE, todo_cal_spill_color)
         end
       end
 
@@ -1455,10 +1480,10 @@ module Burl
             cy = y + row * TODO_CAL_CELL_H
             if cell.selected?
               Raylib.draw_rectangle(cx, cy, TODO_CAL_CELL_W, TODO_CAL_CELL_H,
-                TODO_CAL_SELECTED)
+                todo_cal_selected_color)
             elsif cell.focused?
               Raylib.draw_rectangle(cx, cy, TODO_CAL_CELL_W, TODO_CAL_CELL_H,
-                TODO_CAL_FOCUS)
+                todo_cal_focus_color)
             end
             # Today's marker is a bar under the number rather than a ring
             # around it, because a ring is `draw_rectangle_lines`.
@@ -1474,9 +1499,9 @@ module Burl
             color = if cell.selected?
                       TODO_CAL_ON_TEXT
                     elsif cell.spill?
-                      TODO_CAL_SPILL
+                      todo_cal_spill_color
                     else
-                      TODO_CAL_TEXT
+                      todo_cal_text_color
                     end
             draw_text(label, cx + (TODO_CAL_CELL_W - label_w) // 2,
               cy + (TODO_CAL_CELL_H - TODO_CAL_FONT_SIZE) // 2 - 1,
@@ -1505,11 +1530,11 @@ module Burl
       # `#draw_reflow_row` and `#draw_extension_row` both already make.
       private def draw_todo_button(button : RaylibWidgets::Button) : Nil
         b = button.bounds
-        Raylib.draw_rectangle(b.x, b.y, b.w, b.h, TODO_CONTROL_BG)
+        Raylib.draw_rectangle(b.x, b.y, b.w, b.h, todo_control_bg_color)
         label_w = measure_text(button.label, TODO_CAL_FONT_SIZE)
         draw_text(button.label, b.x + (b.w - label_w) // 2,
           b.y + (b.h - TODO_CAL_FONT_SIZE) // 2, TODO_CAL_FONT_SIZE,
-          button.enabled? ? TODO_CONTROL_TEXT : TODO_DISABLED)
+          button.enabled? ? todo_control_text_color : todo_disabled_color)
       end
 
       # --- drawing: the tag editor (#183) ----------------------------------
@@ -1528,8 +1553,8 @@ module Burl
         return unless kind = @todo_tag_panel
         x, y, w, h = todo_tag_panel_bounds
         # A border of two filled rectangles rather than
-        # `draw_rectangle_lines` -- see `TODO_CONTROL_BG`.
-        Raylib.draw_rectangle(x - 1, y - 1, w + 2, h + 2, TODO_CAL_BORDER)
+        # `draw_rectangle_lines` -- see `todo_control_bg_color`.
+        Raylib.draw_rectangle(x - 1, y - 1, w + 2, h + 2, todo_cal_border_color)
         Raylib.draw_rectangle(x, y, w, h, TODO_CAL_BG)
         on, add = todo_tag_sections
         top = y + TODO_TAG_PANEL_PAD
@@ -1551,10 +1576,10 @@ module Burl
                                          max_rows : Int32 = TODO_TAG_MAX_ROWS) : Int32
         chips_top = top + TODO_TAG_HEADER_H
         placement = todo_chip_placement(labels, chips_top, max_rows) do |index, cx, cy, cw|
-          Raylib.draw_rectangle(cx, cy, cw, TODO_TAG_CHIP_H, TODO_CONTROL_BG)
+          Raylib.draw_rectangle(cx, cy, cw, TODO_TAG_CHIP_H, todo_control_bg_color)
           draw_text(labels[index], cx + TODO_TAG_CHIP_PAD,
             cy + (TODO_TAG_CHIP_H - TODO_TAG_FONT_SIZE) // 2,
-            TODO_TAG_FONT_SIZE, TODO_CONTROL_TEXT)
+            TODO_TAG_FONT_SIZE, todo_control_text_color)
         end
         # What the cap cut, said out loud in the header -- the caller's
         # half of the bargain `ChipRow::Placement#dropped` exists for.
@@ -1565,7 +1590,7 @@ module Burl
         header = placement.dropped? ? "#{label} (#{placement.dropped} more)" : label
         draw_text(header, @context_pane_x + CONTEXT_PAD + TODO_TAG_PANEL_PAD,
           top + (TODO_TAG_HEADER_H - TODO_TAG_FONT_SIZE) // 2,
-          TODO_TAG_FONT_SIZE, TODO_CAL_SPILL)
+          TODO_TAG_FONT_SIZE, todo_cal_spill_color)
         # An empty section keeps its one row and says so, rather than
         # collapsing: a REMOVE header with nothing under it reads as a
         # panel that failed to draw, and the row is `ChipRow`'s
@@ -1574,7 +1599,7 @@ module Burl
           draw_text(TODO_TAG_EMPTY_LABEL,
             @context_pane_x + CONTEXT_PAD + TODO_TAG_PANEL_PAD,
             chips_top + (TODO_TAG_CHIP_H - TODO_TAG_FONT_SIZE) // 2,
-            TODO_TAG_FONT_SIZE, TODO_DISABLED)
+            TODO_TAG_FONT_SIZE, todo_disabled_color)
         end
         chips_top + placement.rows * (TODO_TAG_CHIP_H + TODO_TAG_CHIP_GAP)
       end
@@ -1587,7 +1612,7 @@ module Burl
       private def draw_todo_pairs_panel : Nil
         return unless @todo_pairs_panel
         x, y, w, h = todo_pairs_panel_bounds
-        Raylib.draw_rectangle(x - 1, y - 1, w + 2, h + 2, TODO_CAL_BORDER)
+        Raylib.draw_rectangle(x - 1, y - 1, w + 2, h + 2, todo_cal_border_color)
         Raylib.draw_rectangle(x, y, w, h, TODO_CAL_BG)
         top = y + TODO_TAG_PANEL_PAD
         top = draw_todo_chip_section(todo_pairs_on_line, TODO_TAG_REMOVE_LABEL, top)
@@ -1599,7 +1624,7 @@ module Burl
           TODO_IKE_MAX_ROWS)
         draw_text(TODO_PAIRS_SET_LABEL, x + TODO_TAG_PANEL_PAD,
           top + (TODO_TAG_HEADER_H - TODO_TAG_FONT_SIZE) // 2,
-          TODO_TAG_FONT_SIZE, TODO_CAL_SPILL)
+          TODO_TAG_FONT_SIZE, todo_cal_spill_color)
         field_y = top + TODO_TAG_HEADER_H
         draw_todo_pairs_field(x + TODO_TAG_PANEL_PAD, field_y, w - 2 * TODO_TAG_PANEL_PAD)
         return unless message = @todo_pairs_error
@@ -1618,7 +1643,7 @@ module Burl
       # it, for the reason `#draw_find_field` gives. Scissored to its
       # box: see `TODO_PAIRS_MAX_CHARS`.
       private def draw_todo_pairs_field(x : Int32, y : Int32, w : Int32) : Nil
-        Raylib.draw_rectangle(x, y, w, TODO_PAIRS_FIELD_H, TODO_CONTROL_BG)
+        Raylib.draw_rectangle(x, y, w, TODO_PAIRS_FIELD_H, todo_control_bg_color)
         text_x = x + 4
         text_y = y + (TODO_PAIRS_FIELD_H - TODO_TAG_FONT_SIZE) // 2
         Raylib.begin_scissor_mode(x, y, w, TODO_PAIRS_FIELD_H)
@@ -1626,7 +1651,7 @@ module Burl
         if @todo_pairs_field.empty?
           caret_x = line_edit_caret_x(@todo_pairs_field, text_x, TODO_TAG_FONT_SIZE)
           draw_text(TODO_PAIRS_PLACEHOLDER, caret_x + FIND_CARET_W + 4, text_y,
-            TODO_TAG_FONT_SIZE, TODO_DISABLED)
+            TODO_TAG_FONT_SIZE, todo_disabled_color)
         end
         Raylib.end_scissor_mode
       end

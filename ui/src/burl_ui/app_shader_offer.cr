@@ -82,9 +82,16 @@ module Burl
       # whichever button is nearest. It appears only for a file that
       # actually carries shaders, so it costs nothing on any other
       # frame.
-      SHADER_OFFER_BG     = Raylib::GOLD
-      SHADER_OFFER_LINE   = Chrome.border
-      SHADER_OFFER_TEXT   = Chrome.ink
+      SHADER_OFFER_BG = Raylib::GOLD
+
+      private def shader_offer_line_color : Raylib::Color
+        Chrome.border
+      end
+
+      private def shader_offer_text_color : Raylib::Color
+        Chrome.ink
+      end
+
       SHADER_OFFER_BTN_BG = Raylib::RAYWHITE
 
       # One button in the strip: what it says and which `@actions` entry
@@ -543,7 +550,7 @@ module Burl
         # arrived rather than as the bottom of the page having changed
         # colour. Nothing along the bottom: the footer's own bar starts
         # on the next pixel.
-        draw_hrule(x, y, w, SHADER_OFFER_LINE)
+        draw_hrule(x, y, w, shader_offer_line_color)
 
         buttons = shader_offer_buttons
         # Recorded here, at the moment they are drawn, for the manifest
@@ -559,16 +566,16 @@ module Burl
         message = Footer.truncate(shader_offer_message, {text_limit - text_x, 0}.max) do |candidate|
           measure_text(candidate, SHADER_OFFER_FONT_SIZE)
         end
-        draw_text(message, text_x, text_y, SHADER_OFFER_FONT_SIZE, SHADER_OFFER_TEXT)
+        draw_text(message, text_x, text_y, SHADER_OFFER_FONT_SIZE, shader_offer_text_color)
 
         buttons.each do |button|
           Raylib.draw_rectangle(button.x, button.y, button.w, button.h, SHADER_OFFER_BTN_BG)
-          draw_thin_outline(button.x, button.y, button.w, button.h, SHADER_OFFER_LINE)
+          draw_thin_outline(button.x, button.y, button.w, button.h, shader_offer_line_color)
           label_w = measure_text(button.label, SHADER_OFFER_FONT_SIZE)
           draw_text(button.label,
             button.x + (button.w - label_w) // 2,
             button.y + (button.h - SHADER_OFFER_FONT_SIZE) // 2,
-            SHADER_OFFER_FONT_SIZE, SHADER_OFFER_TEXT)
+            SHADER_OFFER_FONT_SIZE, shader_offer_text_color)
         end
       end
     end

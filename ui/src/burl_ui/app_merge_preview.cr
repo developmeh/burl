@@ -58,7 +58,11 @@ module Burl
       MERGE_PREVIEW_TITLE_H  =  26
       MERGE_PREVIEW_LINE_H   =  18
       MERGE_PREVIEW_BUTTON_H =  28
-      MERGE_PREVIEW_BORDER   = Chrome.border
+
+      private def merge_preview_border_color : Raylib::Color
+        Chrome.border
+      end
+
       # How many change rows the panel lists before it stops and says how
       # many it did not draw. A drain of a long-diverged copy can name
       # hundreds; a panel that grew to fit them would stop being a panel.
@@ -177,12 +181,12 @@ module Burl
         return unless report = @merge_preview
         x, y, w, h = merge_preview_bounds
         Raylib.draw_rectangle(x, y, w, h, Palette.background)
-        draw_thin_outline(x, y, w, h, MERGE_PREVIEW_BORDER)
+        draw_thin_outline(x, y, w, h, merge_preview_border_color)
         record_thin_outline("panel.merge_preview.border", x, y, w, h)
 
         draw_text("Import from a copy", x + MERGE_PREVIEW_PAD, y + 5,
           MENU_FONT_SIZE, Palette.text)
-        draw_hrule(x + 1, y + MERGE_PREVIEW_TITLE_H, w - 2, MERGE_PREVIEW_BORDER)
+        draw_hrule(x + 1, y + MERGE_PREVIEW_TITLE_H, w - 2, merge_preview_border_color)
 
         Raygui.set_style(Raygui::Control::Default.value,
           Raygui::DefaultProperty::TextSize.value, MENU_FONT_SIZE)

@@ -42,7 +42,10 @@ module Burl
       HELP_PANEL_MARGIN =  16
       HELP_PANEL_PAD    =  10
       HELP_LINE_H       =  16
-      HELP_BORDER       = Chrome.border
+
+      private def help_border_color : Raylib::Color
+        Chrome.border
+      end
 
       # Rebuilt fresh every time the "help" action opens the panel
       # (`app_actions.cr`), the same "nothing here survives a close"
@@ -99,7 +102,7 @@ module Burl
       private def draw_help_panel : Nil
         x, y, w, h = help_panel_bounds
         Raylib.draw_rectangle(x, y, w, h, Palette.background)
-        draw_thin_outline(x, y, w, h, HELP_BORDER)
+        draw_thin_outline(x, y, w, h, help_border_color)
         record_thin_outline("panel.help.border", x, y, w, h)
 
         @help_scroll.update(HelpText::LINES.size, help_visible_rows(h))

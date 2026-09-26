@@ -1,104 +1,100 @@
 require "raylib-cr"
+require "./palette"
+require "./theme"
 
 module Burl
   module UI
-    # **These roles do NOT follow the colour scheme yet**: every one
-    # resolves to the stock Raylib grey it replaced, under every theme,
-    # and that is deliberate (#250, ADR-0024 §10; note 82 §4 in
-    # `burl.burl`).
+    # The chrome's colours, by what a thing is for, **read from the live
+    # colour scheme at draw time** (#250, ruled 2026-09-25 as option B of
+    # note 181 in `burl.burl`).
     #
-    # Reading base16 slots instead would move pixels by construction.
-    # `theme-solarized-light` and `theme-one-light` render the whole chrome
-    # under schemes whose spare slots are not these greys, and
-    # `theme-editor-illegible` types `#f0f0f0` into base05. And one of the
-    # four greys has no free slot to read at all: `DARKGRAY` (80) is held
-    # only by base05, which is `Palette.text`, while base01 (200), base04
-    # (130) and base06/base07 (0) are spare under `Theme::BURL`. Chrome
-    # that follows the scheme is a visible change for anybody on those
-    # themes, so it is its own slice, and it starts with before/after
-    # frames rather than with this file.
+    # Every role reads a base16 slot of `Palette.current`, so a scheme
+    # switch or an edit in the theme editor reaches the chrome on the next
+    # frame. Under `Theme::BURL` every role lands on exactly the stock grey
+    # it replaced (LIGHTGRAY 200, GRAY 130, DARKGRAY 80, BLACK 0). That is
+    # what keeps the `BURL` frames identical, and it is a property of
+    # `BURL`'s values, not of this file:
     #
-    # What this file IS, today: the one seam. The chrome's colour is
-    # decided here, by what a thing is for, rather than by 118 stock
-    # constants in 33 files. So when the scheme is allowed in, it comes in
-    # at eleven readers, not at every call site. Each role is one grey
-    # because every use it covers already drew that grey. The set was
-    # measured from the uses, not designed first:
+    #   role           slot                    BURL value
+    #   rule           base01                  #c8c8c8  thin separators: the
+    #                                                   divider, the footer and
+    #                                                   CONTEXT rules, search and
+    #                                                   views rules, table
+    #                                                   columns, calendar cells
+    #   control        base01                  #c8c8c8  the fill of a button, chip
+    #                                                   or scrollbar track
+    #   faint          base01                  #c8c8c8  greyed-out text, dimmed chips
+    #   selection_dim  base01                  #c8c8c8  a highlight band that is not
+    #                                                   the live one
+    #   hint           base04                  #828282  labels, details, counts,
+    #                                                   credits, disabled controls,
+    #                                                   off chips, the read caret
+    #   border_quiet   base04                  #828282  an outline that recedes
+    #   thumb          base04                  #828282  a scrollbar thumb
+    #   border         Theme#chrome_dark       #505050  a panel, popup or field
+    #   text           Theme#chrome_dark       #505050  secondary chrome text
+    #   control_on     Theme#chrome_dark       #505050  a pressed or selected control
+    #   ink            base07                  #000000  full-strength chrome text
+    #                                                   and marks, the caret
     #
-    #   role           grey       what it is for
-    #   rule           LIGHTGRAY  thin separators: the divider, the footer and
-    #                             CONTEXT rules, search and views rules, table
-    #                             columns, calendar cells
-    #   control        LIGHTGRAY  the fill of a button, chip or scrollbar track
-    #   faint          LIGHTGRAY  greyed-out text and dimmed chips
-    #   selection_dim  LIGHTGRAY  a highlight band that is not the live one
-    #   hint           GRAY       labels, details, counts, credits, disabled
-    #                             controls, off chips, the read-mode caret
-    #   border_quiet   GRAY       an outline that recedes: a dragged row, an
-    #                             unselected swatch, a view field, a table rule
-    #   thumb          GRAY       a scrollbar thumb
-    #   border         DARKGRAY   the outline of a panel, popup or field
-    #   text           DARKGRAY   secondary chrome text: the footer, CONTEXT,
-    #                             the empty state, a menu row that does nothing
-    #   control_on     DARKGRAY   a pressed or selected control
-    #   ink            BLACK      full-strength chrome text and marks: panel
-    #                             and list text, button labels, on chips,
-    #                             the caret
+    # `chrome_dark` is `burl01` where a scheme sets it (`BURL` does, at
+    # #505050), and otherwise base05 moved 30% toward base00. base05 alone
+    # would tie every border to body prose. `theme.cr`'s `burl01` getter
+    # has the argument.
     #
-    # They are methods rather than constants so that call sites already
-    # read at draw time, which is what the scheme-following slice needs.
-    # **A constant assigned FROM a role (`FOOTER_LINE = Chrome.rule`)
-    # captures it once**, at load. That is correct while roles are fixed
-    # and is exactly what that slice has to undo: every `X = Chrome.*` in
-    # `ui/src` becomes a read.
-    #
-    # raygui is a third set of greys and is not covered here. burl sets
-    # only raygui's text size, so its buttons, dropdowns, spinners and
-    # checkboxes draw in raygui's own default palette, which is none of
-    # these four.
+    # **What does not go through here, and why.** raygui draws its
+    # controls in its own palette (0xc9c9c9 / 0x838383 / 0x686868), and no
+    # `BURL` slot holds those greys, so pushing roles into raygui would
+    # move every `BURL` frame. The merge editor's divider (160) and pane
+    # (250) greys are in the same position. `App::HIGHLIGHT` stays a fixed
+    # SKYBLUE. Each of those is its own decision, on Open.
     module Chrome
+      private def self.color(c : Theme::RGB) : Raylib::Color
+        Raylib::Color.new(r: c.r, g: c.g, b: c.b, a: 255_u8)
+      end
+
       def self.rule : Raylib::Color
-        Raylib::LIGHTGRAY
+        color(Palette.current.base01)
       end
 
       def self.control : Raylib::Color
-        Raylib::LIGHTGRAY
+        color(Palette.current.base01)
       end
 
       def self.faint : Raylib::Color
-        Raylib::LIGHTGRAY
+        color(Palette.current.base01)
       end
 
       def self.selection_dim : Raylib::Color
-        Raylib::LIGHTGRAY
+        color(Palette.current.base01)
       end
 
       def self.hint : Raylib::Color
-        Raylib::GRAY
+        color(Palette.current.base04)
       end
 
       def self.border_quiet : Raylib::Color
-        Raylib::GRAY
+        color(Palette.current.base04)
       end
 
       def self.thumb : Raylib::Color
-        Raylib::GRAY
+        color(Palette.current.base04)
       end
 
       def self.border : Raylib::Color
-        Raylib::DARKGRAY
+        color(Palette.current.chrome_dark)
       end
 
       def self.text : Raylib::Color
-        Raylib::DARKGRAY
+        color(Palette.current.chrome_dark)
       end
 
       def self.control_on : Raylib::Color
-        Raylib::DARKGRAY
+        color(Palette.current.chrome_dark)
       end
 
       def self.ink : Raylib::Color
-        Raylib::BLACK
+        color(Palette.current.base07)
       end
     end
   end

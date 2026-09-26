@@ -101,11 +101,11 @@ module Burl
       private def draw_import_pick : Nil
         x, y, w, h = import_pick_bounds
         Raylib.draw_rectangle(x, y, w, h, Palette.background)
-        draw_thin_outline(x, y, w, h, FILE_BROWSER_BORDER)
+        draw_thin_outline(x, y, w, h, file_browser_border_color)
         record_thin_outline("panel.import_pick.border", x, y, w, h)
         draw_text(IMPORT_PICK_TITLE, x + FILE_BROWSER_PAD,
           y + (FILE_BROWSER_TITLE_H - MENU_FONT_SIZE) // 2, MENU_FONT_SIZE, Chrome.ink)
-        draw_hrule(x + 1, y + FILE_BROWSER_TITLE_H, w - 2, FILE_BROWSER_BORDER)
+        draw_hrule(x + 1, y + FILE_BROWSER_TITLE_H, w - 2, file_browser_border_color)
         if address = import_link_address
           draw_text("from #{address}", x + FILE_BROWSER_PAD, y + FILE_BROWSER_TITLE_H + 2,
             MENU_FONT_SIZE, Palette.muted)
@@ -132,7 +132,7 @@ module Burl
 
         hint = @import_pick_error || IMPORT_PICK_HINT
         hint_y = y + h - FILE_BROWSER_PAD - FILE_BROWSER_BUTTON_H - FILE_BROWSER_HINT_H
-        draw_text(hint, inner_x, hint_y + 4, MENU_FONT_SIZE, @import_pick_error ? Raylib::RED : FILE_BROWSER_LABEL)
+        draw_text(hint, inner_x, hint_y + 4, MENU_FONT_SIZE, @import_pick_error ? Raylib::RED : file_browser_label_color)
 
         open_clicked = Raygui.button(file_browser_button_bounds(0), "Open") != 0
         cancel_clicked = Raygui.button(file_browser_button_bounds(1), "Cancel") != 0

@@ -80,7 +80,7 @@ module Burl
       # The chip's fill and the air either side of its label.
       #
       # `LIGHTGRAY` and a filled rectangle, which is
-      # `REFLOW_BUTTON_BG`'s and `EXTENSION_BUTTON_BG`'s choice and
+      # `reflow_button_bg_color`'s and `extension_button_bg_color`'s choice and
       # their reason: HANDOFF records `draw_rectangle_lines` rasterising
       # about 122 pixels differently between hardware GL and llvmpipe,
       # so an outlined chip would make this feature's goldens meaningful
@@ -90,7 +90,10 @@ module Burl
       # colour of its own: a chip is a thing you can click that points
       # somewhere, which is what that blue already means everywhere else
       # in this pane.
-      CHIP_BG    = Chrome.control
+      private def chip_bg_color : Raylib::Color
+        Chrome.control
+      end
+
       CHIP_PAD_X = 4
 
       # What a chip's click will do, in the manifest's words.
@@ -377,7 +380,7 @@ module Burl
             # pinned text span would advance by both and push whatever
             # came next off by the label's width.
             Raylib.draw_rectangle(placed.x, placed.y + box.dy, box.w, box.h,
-              CHIP_BG)
+              chip_bg_color)
             draw_text(span.text, placed.x + CHIP_PAD_X, placed.y, span.size,
               span.color, span.face)
           elsif box = span.box

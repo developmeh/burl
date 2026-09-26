@@ -48,9 +48,17 @@ module Burl
       # records that primitive rasterising ~122 pixels differently
       # between hardware GL and llvmpipe, which would make these goldens
       # meaningful only on the renderer they were recorded with.
-      REFLOW_BUTTON_BG       = Chrome.control
-      REFLOW_BUTTON_TEXT     = Chrome.ink
-      REFLOW_BUTTON_DISABLED = Chrome.hint
+      private def reflow_button_bg_color : Raylib::Color
+        Chrome.control
+      end
+
+      private def reflow_button_text_color : Raylib::Color
+        Chrome.ink
+      end
+
+      private def reflow_button_disabled_color : Raylib::Color
+        Chrome.hint
+      end
 
       # The `-`/`+` pair, whose `enabled` state is the clamp made
       # visible: at 20 and at 200 the button that cannot move the number
@@ -165,7 +173,7 @@ module Burl
         # through its clipped half. Scrolling one row further brings the
         # whole section, which is what the scroll bought.
         return unless context_band_inside?(top, context_reflow_height)
-        draw_context_row(x, top, reflow_section.header_text, CONTEXT_SECTION,
+        draw_context_row(x, top, reflow_section.header_text, context_section_color,
           CONTEXT_SECTION_FONT_SIZE)
         # **Before `#place_reflow_buttons!`, not after** (#493). Placing
         # is what gives a `Button` its rectangle, and `Button#hit?`
@@ -184,7 +192,7 @@ module Burl
         readout_x = @reflow_columns.bounds.x + @reflow_columns.width + REFLOW_GAP
         draw_text("#{@settings.fill_columns_clamped} cols", readout_x,
           top + ROW_HEIGHT + (ROW_HEIGHT - CONTEXT_FONT_SIZE) // 2,
-          CONTEXT_FONT_SIZE, CONTEXT_TEXT)
+          CONTEXT_FONT_SIZE, context_text_color)
         draw_reflow_row(@reflow_verbs)
       end
 
@@ -195,11 +203,11 @@ module Burl
       private def draw_reflow_row(row : RaylibWidgets::ButtonRow) : Nil
         row.buttons.each do |button|
           b = button.bounds
-          Raylib.draw_rectangle(b.x, b.y, b.w, b.h, REFLOW_BUTTON_BG)
+          Raylib.draw_rectangle(b.x, b.y, b.w, b.h, reflow_button_bg_color)
           label_w = measure_text(button.label, REFLOW_FONT_SIZE)
           draw_text(button.label, b.x + (b.w - label_w) // 2,
             b.y + (b.h - REFLOW_FONT_SIZE) // 2, REFLOW_FONT_SIZE,
-            button.enabled? ? REFLOW_BUTTON_TEXT : REFLOW_BUTTON_DISABLED)
+            button.enabled? ? reflow_button_text_color : reflow_button_disabled_color)
         end
       end
 

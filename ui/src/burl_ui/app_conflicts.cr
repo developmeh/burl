@@ -36,12 +36,16 @@ module Burl
     # answers, and the honest surface for a queue of those is the next
     # one, with a count so the size of the job is never hidden.
     class App
-      CONFLICT_MAX_W      = 520
-      CONFLICT_MAX_H      = 330
-      CONFLICT_MARGIN     =  16
-      CONFLICT_PAD        =  10
-      CONFLICT_TITLE_H    =  26
-      CONFLICT_BORDER     = Chrome.border
+      CONFLICT_MAX_W   = 520
+      CONFLICT_MAX_H   = 330
+      CONFLICT_MARGIN  =  16
+      CONFLICT_PAD     =  10
+      CONFLICT_TITLE_H =  26
+
+      private def conflict_border_color : Raylib::Color
+        Chrome.border
+      end
+
       CONFLICT_BUTTON_H   = 28
       CONFLICT_BUTTON_GAP =  8
       # Lines of each side shown before the text is cut off. Three,
@@ -505,12 +509,12 @@ module Burl
         return unless conflict = current_conflict
         x, y, w, h = conflict_panel_bounds
         Raylib.draw_rectangle(x, y, w, h, Palette.background)
-        draw_thin_outline(x, y, w, h, CONFLICT_BORDER)
+        draw_thin_outline(x, y, w, h, conflict_border_color)
         record_thin_outline("panel.conflicts.border", x, y, w, h)
 
         title = "Merge conflict #{@conflict_index + 1} of #{@conflicts.size}"
         draw_text(title, x + CONFLICT_PAD, y + 5, MENU_FONT_SIZE, Palette.text)
-        draw_hrule(x + 1, y + CONFLICT_TITLE_H, w - 2, CONFLICT_BORDER)
+        draw_hrule(x + 1, y + CONFLICT_TITLE_H, w - 2, conflict_border_color)
 
         text_w = w - 2 * CONFLICT_PAD
         row = y + CONFLICT_TITLE_H + 6

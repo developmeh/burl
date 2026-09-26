@@ -190,13 +190,18 @@ module Burl
       # llvmpipe, which would make a golden of this view meaningful only
       # on the renderer it happened to be recorded with.
       #
-      # Sharing `MD_TABLE_RULE`/`MD_TABLE_COLUMN`'s roles rather than
+      # Sharing `md_table_rule_color`/`md_table_column_color`'s roles rather than
       # minting a third pair, on `#draw_tasks_filter_button`'s call
-      # about `REFLOW_BUTTON_BG`: this is the same kind of thing a table
+      # about `reflow_button_bg_color`: this is the same kind of thing a table
       # rule is -- chrome separating cells of a grid -- and its own grey
       # would claim it was a different kind of thing.
-      MATRIX_RULE   = MD_TABLE_RULE
-      MATRIX_COLUMN = MD_TABLE_COLUMN
+      private def matrix_rule_color : Raylib::Color
+        md_table_rule_color
+      end
+
+      private def matrix_column_color : Raylib::Color
+        md_table_column_color
+      end
 
       # What a quadrant with nothing in it says. A real answer rather
       # than an empty box: "you have nothing to delegate" is worth
@@ -378,12 +383,12 @@ module Burl
         # hit-testable control in the CONTEXT column keeps since #327.
         # See `App#context_band_inside?`.
         return unless context_band_inside?(b.y, b.h)
-        Raylib.draw_rectangle(b.x, b.y, b.w, b.h, REFLOW_BUTTON_BG)
+        Raylib.draw_rectangle(b.x, b.y, b.w, b.h, reflow_button_bg_color)
         label = matrix_view_label
         label_w = measure_text(label, CONTEXT_SECTION_FONT_SIZE)
         draw_text(label, b.x + (b.w - label_w) // 2,
           b.y + (b.h - CONTEXT_SECTION_FONT_SIZE) // 2,
-          CONTEXT_SECTION_FONT_SIZE, REFLOW_BUTTON_TEXT)
+          CONTEXT_SECTION_FONT_SIZE, reflow_button_text_color)
       end
 
       # --- the verb ------------------------------------------------------
@@ -504,11 +509,11 @@ module Burl
         place_view_menu_button!
         b = @view_menu_button.bounds
         return unless context_band_inside?(b.y, b.h)
-        Raylib.draw_rectangle(b.x, b.y, b.w, b.h, REFLOW_BUTTON_BG)
+        Raylib.draw_rectangle(b.x, b.y, b.w, b.h, reflow_button_bg_color)
         label_w = measure_text(VIEW_MENU_BTN_LABEL, CONTEXT_SECTION_FONT_SIZE)
         draw_text(VIEW_MENU_BTN_LABEL, b.x + (b.w - label_w) // 2,
           b.y + (b.h - CONTEXT_SECTION_FONT_SIZE) // 2,
-          CONTEXT_SECTION_FONT_SIZE, REFLOW_BUTTON_TEXT)
+          CONTEXT_SECTION_FONT_SIZE, reflow_button_text_color)
       end
 
       # Opens beside the button that triggered it, listing every view
@@ -811,7 +816,7 @@ module Burl
         # `#append_table` does the identical thing with its column
         # rules, and for the identical reason: ASCII has no vertical
         # line that is not a `|` glyph with its own leading and gaps.
-        column_rule = StyledSpan.new("", MATRIX_COLUMN, size,
+        column_rule = StyledSpan.new("", matrix_column_color, size,
           x: split_x, box: SpanBox.new(dy: 0, w: 1, h: ROW_HEIGHT))
 
         lines = [] of StyledLine
@@ -829,7 +834,7 @@ module Burl
           if band_index > 0
             lines << StyledLine.new([
               column_rule,
-              StyledSpan.new("", MATRIX_RULE, size,
+              StyledSpan.new("", matrix_rule_color, size,
                 x: 0, box: SpanBox.new(dy: ROW_HEIGHT // 2, w: @body_pane_width, h: 1)),
             ], 0)
             cells << [nil, nil] of MatrixCell?
@@ -863,7 +868,7 @@ module Burl
             header << StyledSpan.new(
               matrix_header_text(quadrant, buckets[quadrant]?.try(&.size) || 0, size, col_w[side]),
               Palette.heading, size, x: col_x[side])
-            header << StyledSpan.new("", MATRIX_RULE, size,
+            header << StyledSpan.new("", matrix_rule_color, size,
               x: col_x[side], box: SpanBox.new(dy: ROW_HEIGHT - 2, w: col_w[side], h: 1))
           end
           lines << StyledLine.new(header, 0)

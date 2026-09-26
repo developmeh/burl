@@ -88,7 +88,10 @@ module Burl
       # replaced did.
       DICTIONARY_TEXT_X = TEXT_X
 
-      DICTIONARY_LABEL = Chrome.hint
+      private def dictionary_label_color : Raylib::Color
+        Chrome.hint
+      end
+
       # An armed row's colour, and it is `CONTEXT_ATTACHMENT_ARMED_COLOR`
       # by name as well as by value: this is the same gesture the
       # CONTEXT column already has ("press it once to ask, again to
@@ -339,9 +342,9 @@ module Burl
       private def draw_dictionary_header : Nil
         y = PANEL_Y + (DICTIONARY_HEADER_H - MENU_FONT_SIZE) // 2
         draw_text(WordList.header(@dictionary_words.size),
-          DICTIONARY_TEXT_X, y, MENU_FONT_SIZE, DICTIONARY_LABEL)
+          DICTIONARY_TEXT_X, y, MENU_FONT_SIZE, dictionary_label_color)
         hint_w = measure_text(WordList::HINT, MENU_FONT_SIZE)
-        draw_text(WordList::HINT, PANEL_X + @panel_w - hint_w, y, MENU_FONT_SIZE, DICTIONARY_LABEL)
+        draw_text(WordList::HINT, PANEL_X + @panel_w - hint_w, y, MENU_FONT_SIZE, dictionary_label_color)
       end
 
       # The words themselves, on the same `ROW_HEIGHT` grid and through
@@ -365,7 +368,7 @@ module Burl
             measure_text(s, MENU_FONT_SIZE)
           end
           draw_text(text, DICTIONARY_TEXT_X, dictionary_list_top,
-            MENU_FONT_SIZE, DICTIONARY_LABEL)
+            MENU_FONT_SIZE, dictionary_label_color)
           return
         end
 

@@ -896,6 +896,14 @@ module Burl
       # builds a `Settings` with.
       property custom_theme : Array(String) = [] of String
       property custom_theme_parent : String = DEFAULT_THEME
+
+      # The custom scheme's `burl01` (the chrome's dark ink, #250), as
+      # `#rrggbb`, or nil when it never chose one. Stored because it is
+      # NOT among the seventeen hexes, and recovering it from the parent
+      # alone is only right while the parent id still resolves -- a
+      # hand-edited, renamed or foreign id used to hand a fork of One Light
+      # BURL's #505050. Read through `#custom_theme_burl01_hex`.
+      property custom_theme_burl01 : String? = nil
       # See the long note above `MAX_RECENT_PATHS` for why this rides
       # here. Deliberately *not* a constructor parameter, unlike every
       # other property on this class: those are values a caller might
@@ -1102,15 +1110,26 @@ module Burl
         @custom_theme
       end
 
+      # The stored `burl01`, or nil when it is absent or is not one
+      # `#rrggbb` -- the same tolerance as `#custom_theme_hexes`: a
+      # hand-edit costs the value, not the app, and `Theme.restore` then
+      # derives the ink from the scheme's own colours.
+      def custom_theme_burl01_hex : String?
+        value = @custom_theme_burl01
+        return nil unless value && HEX_COLOUR.matches?(value)
+        value
+      end
+
       # Store `hexes` as the custom scheme, forked from `parent`.
       #
       # Both halves in one call because they are one fact: a scheme's
       # colours whose attribution nobody recorded is exactly the failure
       # `Theme#author` exists to prevent, and two setters would be two
       # chances to write half of it.
-      def set_custom_theme!(hexes : Array(String), parent : String) : Nil
+      def set_custom_theme!(hexes : Array(String), parent : String, burl01 : String? = nil) : Nil
         @custom_theme = hexes
         @custom_theme_parent = parent
+        @custom_theme_burl01 = burl01
       end
 
       # Remembers `path` as the most recently opened database (ticket

@@ -91,19 +91,25 @@ module Burl
       RICH_TOOLBAR_BTN_W = 22
       RICH_TOOLBAR_BTN_H = ROW_HEIGHT - 4
       RICH_TOOLBAR_GAP   = 4
+
       # Filled, not outlined. `draw_rectangle_lines` is exactly the thin
       # primitive HANDOFF.md records as rasterising ~122 pixels
       # differently between hardware GL and llvmpipe; a filled rectangle
       # is byte-identical on both, so the goldens for this stay
       # meaningful under either renderer rather than only the one they
       # were recorded on.
-      RICH_TOOLBAR_BG = Chrome.control
+      private def rich_toolbar_bg_color : Raylib::Color
+        Chrome.control
+      end
 
       # The lit bar under a toggled toolbar button, and its height. Black
       # rather than an accent: it has to read against `LIGHTGRAY` on the
       # letter buttons and against a saturated red or blue on the
       # swatches, and black is the only one of the palette that does both.
-      RICH_TOOLBAR_BAR   = Chrome.ink
+      private def rich_toolbar_bar_color : Raylib::Color
+        Chrome.ink
+      end
+
       RICH_TOOLBAR_BAR_H = 2
 
       # Whether the toolbar's row is *reserved* in the body pane's
@@ -1301,7 +1307,7 @@ module Burl
             Raylib.draw_rectangle(x, y, w, h,
               Raylib::Color.new(r: swatch[0], g: swatch[1], b: swatch[2], a: 255_u8))
           else
-            Raylib.draw_rectangle(x, y, w, h, RICH_TOOLBAR_BG)
+            Raylib.draw_rectangle(x, y, w, h, rich_toolbar_bg_color)
             # Centred by measuring the label with the same primitive it
             # is drawn with, not by a guessed half-width -- `MENU_FONT_SIZE`
             # is the app's other fixed chrome size (the popup menus'),
@@ -1343,11 +1349,11 @@ module Burl
           # look identical, because they are the same claim.
         in RaylibWidgets::Button::Toggle::On
           Raylib.draw_rectangle(x, y + h - RICH_TOOLBAR_BAR_H, w, RICH_TOOLBAR_BAR_H,
-            RICH_TOOLBAR_BAR)
+            rich_toolbar_bar_color)
         in RaylibWidgets::Button::Toggle::Indeterminate
           half = w // 2
           Raylib.draw_rectangle(x + (w - half) // 2, y + h - RICH_TOOLBAR_BAR_H, half,
-            RICH_TOOLBAR_BAR_H, RICH_TOOLBAR_BAR)
+            RICH_TOOLBAR_BAR_H, rich_toolbar_bar_color)
         end
       end
     end

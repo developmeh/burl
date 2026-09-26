@@ -629,7 +629,7 @@ module Burl
             # see it only as pixels nobody named.
             #
             # `greyed` rather than `unacceptable`, because this
-            # field says what the frame drew and `SEARCH_GREYED` is
+            # field says what the frame drew and `search_greyed_color` is
             # the colour's own name (`app_search.cr`, the one line
             # that branches on `row.acceptable?`). A manifest
             # reporting the model's predicate through a drawing

@@ -233,13 +233,18 @@ module Burl
       CALENDAR_SMALL_LABELS = {CALENDAR_SMALL_LABEL, "Small", "!"}
 
       # The rules, sharing the markdown table's two roles for
-      # `MATRIX_RULE`'s reason: this is the same kind of thing a table
+      # `matrix_rule_color`'s reason: this is the same kind of thing a table
       # rule is -- chrome separating the cells of a grid -- and a third
       # pair of greys would claim it was a different kind of thing.
       # Filled rectangles only, never `draw_line`, on the same HANDOFF
       # note about llvmpipe.
-      CALENDAR_RULE   = MD_TABLE_RULE
-      CALENDAR_COLUMN = MD_TABLE_COLUMN
+      private def calendar_rule_color : Raylib::Color
+        md_table_rule_color
+      end
+
+      private def calendar_column_color : Raylib::Color
+        md_table_column_color
+      end
 
       # The agenda's two section headers. `DUE` is what the grid placed;
       # `UNDATED` is what it could not.
@@ -532,7 +537,7 @@ module Burl
             weekday_names ? CALENDAR_WEEKDAY_NAMES[day] : TODO_WEEKDAY_LETTERS[day],
             Palette.muted, size, x: col_x[i])
         end
-        header << StyledSpan.new("", CALENDAR_RULE, size,
+        header << StyledSpan.new("", calendar_rule_color, size,
           x: 0, box: SpanBox.new(dy: ROW_HEIGHT - 2, w: @body_pane_width, h: 1))
         lines << StyledLine.new(header, 0)
 
@@ -550,10 +555,10 @@ module Burl
               calendar_day_color(cell, count), size, x: col_x[i])
             spans << calendar_marker_span(size, col_x[i]) if count > 0
             next if i.zero?
-            spans << StyledSpan.new("", CALENDAR_COLUMN, size,
+            spans << StyledSpan.new("", calendar_column_color, size,
               x: col_x[i] - 1, box: SpanBox.new(dy: 0, w: 1, h: ROW_HEIGHT))
           end
-          spans << StyledSpan.new("", CALENDAR_COLUMN, size,
+          spans << StyledSpan.new("", calendar_column_color, size,
             x: 0, box: SpanBox.new(dy: ROW_HEIGHT - 1, w: @body_pane_width, h: 1))
           lines << StyledLine.new(spans, 0)
         end
@@ -573,7 +578,7 @@ module Burl
         # the grid is eight rows and the pane is nineteen, so a row
         # spent on a rule is a row the agenda does not get.
         lines << StyledLine.new([
-          StyledSpan.new("", CALENDAR_RULE, size,
+          StyledSpan.new("", calendar_rule_color, size,
             x: 0, box: SpanBox.new(dy: 0, w: @body_pane_width, h: 1)),
           StyledSpan.new(
             calendar_section_text(CALENDAR_AGENDA_LABEL, placed_in_grid(dated),
@@ -749,7 +754,7 @@ module Burl
 
         unless undated.empty?
           rows << [
-            StyledSpan.new("", CALENDAR_RULE, size,
+            StyledSpan.new("", calendar_rule_color, size,
               x: 0, box: SpanBox.new(dy: ROW_HEIGHT - 2, w: @body_pane_width, h: 1)),
             StyledSpan.new(
               calendar_section_text(CALENDAR_UNDATED_LABEL, undated.size,

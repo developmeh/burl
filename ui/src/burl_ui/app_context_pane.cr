@@ -301,10 +301,21 @@ module Burl
       # starting rather than as one more row of the list above it.
       CONTEXT_SECTION_GAP = 6
 
-      CONTEXT_LINE    = Chrome.rule
-      CONTEXT_HEADER  = Chrome.ink
-      CONTEXT_SECTION = Chrome.hint
-      CONTEXT_TEXT    = Chrome.text
+      private def context_line_color : Raylib::Color
+        Chrome.rule
+      end
+
+      private def context_header_color : Raylib::Color
+        Chrome.ink
+      end
+
+      private def context_section_color : Raylib::Color
+        Chrome.hint
+      end
+
+      private def context_text_color : Raylib::Color
+        Chrome.text
+      end
 
       # `CONTEXT ⌄` in the mockup, and the chevron is deliberately not
       # substituted here the way the footer substitutes `·` for ` - `.
@@ -1796,7 +1807,7 @@ module Burl
         # The column's own edge, drawn like the tree/body divider and
         # stopping where that one does: the footer is one bar across the
         # whole width, and a rule running through it would cut it in two.
-        draw_vrule(x, 0, content_h, CONTEXT_LINE)
+        draw_vrule(x, 0, content_h, context_line_color)
         # The rule as a region (#250, ADR-0024 §10 D2): the column
         # `#draw_vrule` fills (at `x - 1`), from the same arguments and
         # through the same `ThinLines` arithmetic, zero-height guard included.
@@ -1804,7 +1815,7 @@ module Burl
 
         draw_context_header(x)
         unless @body_note_id
-          draw_context_row(x, context_backlinks_top, CONTEXT_EMPTY, CONTEXT_SECTION)
+          draw_context_row(x, context_backlinks_top, CONTEXT_EMPTY, context_section_color)
           return
         end
 
@@ -1956,7 +1967,7 @@ module Burl
         open, done = task_counts
         if context_band_visible?(top, ROW_HEIGHT)
           draw_context_row(x, top, section.header_text,
-            CONTEXT_SECTION, CONTEXT_SECTION_FONT_SIZE)
+            context_section_color, CONTEXT_SECTION_FONT_SIZE)
         end
         # A closed chevron takes the counts row and all three lens
         # buttons with it, and `@drawn_task_counts` is left as
@@ -1971,7 +1982,7 @@ module Burl
         counts_y = top + ROW_HEIGHT
         if context_band_visible?(counts_y, ROW_HEIGHT)
           @drawn_task_counts = draw_context_row(x, counts_y,
-            TaskList.context_counts(open, done), CONTEXT_TEXT)
+            TaskList.context_counts(open, done), context_text_color)
         end
         draw_tasks_filter_button if tasks_filter_visible?
         draw_matrix_view_button if matrix_view_visible?
@@ -1985,7 +1996,7 @@ module Burl
       # reusing their colours rather than minting a third pair: this is
       # the same kind of thing they are -- a small chrome control in the
       # CONTEXT column -- and a button here in its own grey would say it
-      # was a different kind of thing. `REFLOW_BUTTON_BG` is named for
+      # was a different kind of thing. `reflow_button_bg_color` is named for
       # the section that first needed it and not for the section that
       # owns it, which is a naming debt worth less than a fourth
       # `LIGHTGRAY` constant.
@@ -2012,12 +2023,12 @@ module Burl
         # whatever the scissor let through underneath it. The reader
         # scrolls a row further and gets the whole button.
         return unless context_band_inside?(b.y, b.h)
-        Raylib.draw_rectangle(b.x, b.y, b.w, b.h, REFLOW_BUTTON_BG)
+        Raylib.draw_rectangle(b.x, b.y, b.w, b.h, reflow_button_bg_color)
         label = TaskList.filter_label(hide_completed_tasks?)
         label_w = measure_text(label, CONTEXT_SECTION_FONT_SIZE)
         draw_text(label, b.x + (b.w - label_w) // 2,
           b.y + (b.h - CONTEXT_SECTION_FONT_SIZE) // 2,
-          CONTEXT_SECTION_FONT_SIZE, REFLOW_BUTTON_TEXT)
+          CONTEXT_SECTION_FONT_SIZE, reflow_button_text_color)
         @drawn_task_filter = hide_completed_tasks? ? "hidden" : "shown"
       end
 
@@ -2080,10 +2091,10 @@ module Burl
       # `ROW_HEIGHT` this app already uses, which is the one measurement
       # of the mockup's that needed no scaling at all).
       private def draw_context_header(x : Int32) : Nil
-        draw_context_row(x, 0, CONTEXT_HEADER_LABEL, CONTEXT_HEADER)
+        draw_context_row(x, 0, CONTEXT_HEADER_LABEL, context_header_color)
         # A rectangle rather than `draw_line`, for the reason spelled
         # out at `App#draw_hrule` (#324, #329).
-        draw_hrule(x, ROW_HEIGHT, @window_w - x, CONTEXT_LINE)
+        draw_hrule(x, ROW_HEIGHT, @window_w - x, context_line_color)
       end
 
       # One section: its label, then a row per title, then an explicit
@@ -2176,7 +2187,7 @@ module Burl
         # `#draw_context_pane`'s scissor is what keeps the half-rows at
         # either edge inside the column.
         if context_band_visible?(y, ROW_HEIGHT)
-          draw_context_row(x, y, section.header_text, CONTEXT_SECTION,
+          draw_context_row(x, y, section.header_text, context_section_color,
             CONTEXT_SECTION_FONT_SIZE)
         end
         y += ROW_HEIGHT
@@ -2189,7 +2200,7 @@ module Burl
         return if section.collapsed?
 
         if titles.empty?
-          draw_context_row(x, y, CONTEXT_EMPTY, CONTEXT_SECTION) if context_band_visible?(y, ROW_HEIGHT)
+          draw_context_row(x, y, CONTEXT_EMPTY, context_section_color) if context_band_visible?(y, ROW_HEIGHT)
           return
         end
 
@@ -2205,7 +2216,7 @@ module Burl
           if context_band_visible?(y, ROW_HEIGHT)
             dimmed = dimmed_from && index >= dimmed_from
             drawn = draw_context_row(x, y, "#{marker}#{title}",
-              dimmed ? CONTEXT_SECTION : CONTEXT_TEXT)
+              dimmed ? context_section_color : context_text_color)
             # `record` therefore holds the rows that were *drawn*, which
             # is what it has always promised and now means something
             # narrower: the visible window, not the whole list. That is
@@ -2225,14 +2236,14 @@ module Burl
       # Drawn in the section face rather than the row face, which is the
       # one styling call here worth stating: it is chrome about the list
       # rather than a member of it, the same way the heading above it is,
-      # and a row in `CONTEXT_TEXT` would read as a note called "... 7
+      # and a row in `context_text_color` would read as a note called "... 7
       # more". `CONTEXT_EMPTY`'s `(none)` already makes that distinction
       # in this column and this follows it.
       private def draw_context_overflow_row(x : Int32, y : Int32,
                                             section : ContextSection) : Nil
         return unless text = section.overflow_text
         return unless context_band_visible?(y, ROW_HEIGHT)
-        draw_context_row(x, y, text, CONTEXT_SECTION, CONTEXT_SECTION_FONT_SIZE)
+        draw_context_row(x, y, text, context_section_color, CONTEXT_SECTION_FONT_SIZE)
       end
 
       # --- hit tests ----------------------------------------------------

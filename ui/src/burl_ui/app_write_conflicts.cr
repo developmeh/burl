@@ -61,10 +61,14 @@ module Burl
       # render suite compares at `MAX_DIFF_PIXELS=0`.
       BODY_MARK_W = 3
 
-      LINE_CONFLICT_MAX_W  = 420
-      LINE_CONFLICT_PAD    =   8
-      LINE_CONFLICT_ROW_H  =  20
-      LINE_CONFLICT_BORDER = Chrome.border
+      LINE_CONFLICT_MAX_W = 420
+      LINE_CONFLICT_PAD   =   8
+      LINE_CONFLICT_ROW_H =  20
+
+      private def line_conflict_border_color : Raylib::Color
+        Chrome.border
+      end
+
       # Versions listed in the panel before the list is cut off. Eight is
       # far past what anybody will see -- it takes eight concurrent
       # writers colliding on one line without the person answering once
@@ -559,7 +563,7 @@ module Burl
         y = y.clamp(2, {content_h - h - 2, 2}.max)
 
         Raylib.draw_rectangle(x, y, w, h, Palette.background)
-        draw_thin_outline(x, y, w, h, LINE_CONFLICT_BORDER)
+        draw_thin_outline(x, y, w, h, line_conflict_border_color)
         text_w = w - 2 * LINE_CONFLICT_PAD
         row_y = y + LINE_CONFLICT_PAD
         draw_conflict_line(x, row_y, text_w, "mine", rows[0].mine_text, Palette.text)
@@ -583,7 +587,7 @@ module Burl
         rows = @line_conflict_rows
         x, y, w, h = line_conflict_panel_bounds
         Raylib.draw_rectangle(x, y, w, h, Palette.background)
-        draw_thin_outline(x, y, w, h, LINE_CONFLICT_BORDER)
+        draw_thin_outline(x, y, w, h, line_conflict_border_color)
         record_thin_outline("panel.line_conflict.border", x, y, w, h)
         text_w = w - 2 * LINE_CONFLICT_PAD
 
