@@ -209,7 +209,7 @@ module Burl
         # slot that would otherwise read "unsaved -- never written", and
         # only while the session still has no file -- the moment it has
         # one, the save state is the thing worth knowing again.
-        if (notice = import_link_notice) && @db_file_size.nil?
+        if (notice = link_notice) && @db_file_size.nil?
           return notice
         end
         # #563: this field's whole job is to say when this file was last

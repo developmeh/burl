@@ -117,16 +117,14 @@ module Burl
       # is the ordinary outcome for a link that came from somebody
       # else's file -- and the reason the address carries no path is
       # that burl has no way to open theirs (#482).
+      #
+      # `NoteRef.note_id_in` owns it, so the handoff vet (#520) and this
+      # follow answer "is it here" the same way. The integer id is checked
+      # there rather than trusted: `#navigate_to!` on an id this file does
+      # not have would reveal nothing and leave the caret move below acting
+      # on the previous note.
       private def resolve_burl_note(target : NoteRef::Target) : Int64?
-        if stable_id = target.note_stable_id
-          Burl::Notes.new(@db.db).resolve_stable_id(stable_id)
-        elsif id = target.note_id
-          # Checked rather than trusted: an integer id is a number
-          # somebody may have typed, and `#navigate_to!` on an id this
-          # file does not have would reveal nothing and leave the caret
-          # move below acting on the previous note.
-          @db.db.query_one?("SELECT id FROM notes WHERE id = :id", id, as: Int64)
-        end
+        NoteRef.note_id_in(target, @db.db)
       end
 
       # The line half. A thin adapter: it fetches this note's block

@@ -151,6 +151,35 @@ module Burl
         extract(text).find(&.at?(pos))
       end
 
+      # The links inside one cmark text node of the **reading** view, in
+      # order: every `[[wikilink]]`, and every bare `burl://` address
+      # (#520). What `App#append_text_with_links` splits a text node by.
+      #
+      # **Only `burl://` among the URL schemes**, because the others
+      # never reach a text node: cmark's autolink extension turns a bare
+      # `https://` into a `link` node first, and `#append_link` draws it.
+      # It knows `www.`, `http`, `https` and `ftp` and nothing else, so a
+      # bare `burl://` arrived as plain text and was drawn grey and
+      # unclickable in the reading view -- while the editing view, which
+      # scans with `.extract`, drew the same characters blue. Scanning
+      # `http` here too would give the two producers of that view a
+      # second chance to disagree about one run.
+      #
+      # A URL overlapping a wikilink loses to it, the precedence
+      # `BodyTokens.with_link_tokens` gives the editing view, so
+      # `[[see burl://note/x]]` is one wikilink in both.
+      def self.reading_view_refs(text : String) : Array(Burl::WikiLinks::Ref | Ref)
+        wiki = Burl::WikiLinks.extract(text)
+        refs = wiki.map(&.as(Burl::WikiLinks::Ref | Ref))
+        return refs unless text.includes?("://")
+        extract(text).each do |url|
+          next unless url.url.downcase.starts_with?("#{Platform::NOTE_SCHEME}://")
+          next if wiki.any? { |w| url.start < w.end_index && w.start < url.end_index }
+          refs << url
+        end
+        refs.sort_by!(&.start)
+      end
+
       # A scheme has to start a word. Without this, `xhttps://y` and
       # `mailto:http://y` both scan as links -- and the second one is the
       # interesting case, because it would take a scheme burl refuses and

@@ -1,0 +1,16 @@
+# **#520: clicking a bare `burl://` address in the reading view follows it.**
+#
+# The click lands on the address's row in `burl-link-md-nav`
+# (`burl://note/0de...02`, the second body row). It names *Getting
+# started* by `stable_id`, so following it selects that note -- row 1
+# once the tree is expanded.
+#
+# Red on master: the run was plain text, so the click was an ordinary
+# click on the body and *Welcome* stayed selected (`selected 0`),
+# measured on master's binary.
+mode Tree
+selected 1
+row 1 title Getting started
+# A note-level link lands in whatever mode the reader was in
+# (`App#follow_burl_link!`): it named a note, not a position in one.
+body_drawn D2 tree spike.

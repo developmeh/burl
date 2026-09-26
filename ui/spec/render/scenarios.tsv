@@ -456,6 +456,10 @@ burl-link-followed	follow-link:burl://note/0de00000000000000000000000000006#L3
 # follow path above is reached by name and would pass with the
 # scheme still unrecognised in text.
 burl-link-in-body	expand-all,down,down,down,down,down,edit-body,select-all,clipboard:see burl://note/0de00000000000000000000000000002 and https://example.com,paste,escape
+burl-link-md-nav	expand-all,edit-body,select-all,clipboard:see burl://note/0de00000000000000000000000000002 and https://example.com and [[Getting started]]\n\n[Second root note](burl://note/0de00000000000000000000000000006),paste,escape
+burl-link-md-edit	expand-all,edit-body,select-all,clipboard:see burl://note/0de00000000000000000000000000002 and https://example.com and [[Getting started]]\n\n[Second root note](burl://note/0de00000000000000000000000000006),paste
+burl-link-md-nav-click-bare	expand-all,edit-body,select-all,clipboard:see burl://note/0de00000000000000000000000000002 and https://example.com and [[Getting started]]\n\n[Second root note](burl://note/0de00000000000000000000000000006),paste,escape,click:470:40
+burl-link-md-nav-click-bracketed	expand-all,edit-body,select-all,clipboard:see burl://note/0de00000000000000000000000000002 and https://example.com and [[Getting started]]\n\n[Second root note](burl://note/0de00000000000000000000000000006),paste,escape,click:450:172
 
 # The switch with no menu in front of it, so the golden is nothing but
 # the rendering change: `Welcome` is seeded as markdown with the body
@@ -3827,6 +3831,7 @@ import-pick-browse-back	cold-import-link:burl://import/studio.invalid:7373/tok,i
 # the empty window and says so in the footer, in full. In-memory first,
 # because the notice is only shown while the session has no file.
 import-link-refused	new-empty-database,cold-import-link:burl://import/127.0.0.1:7373/tok
+note-link-unheld	new-empty-database,unheld-note-link:burl://note/0de000000000000000000000000000ff
 # Cancel is the only way out of the picker, and the footer says the link
 # went unused -- nothing was fetched, so its token is still unspent.
 import-link-unused	new-empty-database,cold-import-link:burl://import/studio.invalid:7373/tok,import-pick-cancel

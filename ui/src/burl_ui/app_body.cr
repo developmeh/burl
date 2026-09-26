@@ -1106,6 +1106,14 @@ module Burl
           # same treatment a dangling `[[wikilink]]` gets, for the same
           # reason: what a person can actually do about a link that goes
           # nowhere is edit it.
+          #
+          # **Ours first (#520)**, exactly as `#follow_external_link_at?`
+          # does it for the editing view. Without this a `burl://` link
+          # was drawn blue here and went to `#open_url`, whose allowlist
+          # refuses the scheme -- a link that looked live and did nothing.
+          # A `burl://` address naming a note this file does not hold is
+          # `false` from both, and falls through like a dangling link.
+          return true if follow_burl_link!(target.url)
           Platform.open_url(target.url)
         end
       end

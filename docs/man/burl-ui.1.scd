@@ -34,6 +34,12 @@ read are each refused with their own sentence. With no burl running, the
 link starts one with no notebook open and asks *Import into which
 notebook?* -- recent notebooks first, *Browse...* under them -- and a
 link naming this machine opens an empty window that says so.
+*burl://note/*_ID_ goes to the running burl whose notebook holds that
+note, and moves to it there. With none, burl opens the recent notebook
+that holds it in a new window, at the note -- a window already open on
+another notebook is never switched -- and with no recent notebook
+holding it, an empty window says so. A numeric _ID_ names no notebook
+and goes to the most recently opened running burl.
 
 *-v*, *--version*
 	Print the version and exit. Answers with no display and no GPU

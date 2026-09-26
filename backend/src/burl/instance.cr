@@ -77,6 +77,15 @@ module Burl
     # it should fall back to opening a window of its own.
     ACK = "ok"
 
+    # What a listener hands back to say **this request is not for me**
+    # (#520): the listener's `vet` looked at it and declined, and it was
+    # not queued. To the sender it means what a refused connect means --
+    # nobody took it -- so `.deliver_to_most_recent` moves on to the next
+    # socket. That is the whole of how a `burl://note/<stable_id>` link
+    # finds the one running burl whose notebook holds the note, rather
+    # than the most recent one.
+    NAK = "no"
+
     # "Is anybody holding this file" as a question that **changes
     # nothing**. Acked like any request and deliberately *not* queued, so
     # asking cannot raise somebody's window.
@@ -219,15 +228,51 @@ module Burl
     # running is still the connect, on this file's own rule -- a stale
     # socket fails to answer and the next newest is tried.
     def self.deliver_to_most_recent(request : String, dir : String = Database.lock_dir) : Bool
+      sockets_newest_first(dir).any? { |path| exchange_at(path, request) }
+    end
+
+    # The sockets in `dir`, most recently bound first.
+    private def self.sockets_newest_first(dir : String) : Array(String)
       sockets = Dir.glob(File.join(dir, "*.sock")).compact_map do |path|
         {path, File.info(path).modification_time}
       rescue File::Error
         nil
       end
-      sockets.sort_by { |(_, mtime)| mtime }.reverse_each do |(path, _)|
-        return true if exchange_at(path, request)
+      sockets.sort_by { |(_, mtime)| mtime }.reverse!.map(&.first)
+    end
+
+    # How long a silent socket gets on its second chance (#520). Long
+    # against `EXCHANGE_TIMEOUT` on purpose: this is paid only when a burl
+    # has already failed to answer once, and what it buys is not opening a
+    # second window on a notebook that burl may be holding.
+    NOTE_PATIENCE = 10.seconds
+
+    # The outcome of offering a `note` link to every running burl.
+    # `busy` is the socket paths that stayed silent through the retry:
+    # each is a burl that is alive and may hold the note, so the caller
+    # must not open a window on the notebook such a socket serves.
+    record NoteDelivery, taken : Bool, busy : Array(String)
+
+    # Offer `request` (a `note <url>` line) newest first, like
+    # `.deliver_to_most_recent`, except that **silence is not a no**
+    # (Paul, 2026-09-25: never a second window on a notebook that is
+    # already open). A silent socket is asked once more with
+    # `patience`; one that is still silent is reported in `busy` rather
+    # than skipped.
+    #
+    # A retry can deliver twice: the first request may still be read and
+    # queued after this side gave up on it. For a note link that is two
+    # moves to the same note, which is the same as one.
+    def self.deliver_note(request : String, dir : String = Database.lock_dir,
+                          patience : Time::Span = NOTE_PATIENCE) : NoteDelivery
+      busy = [] of String
+      sockets_newest_first(dir).each do |path|
+        answer = ask(path, request)
+        answer = ask(path, request, patience) if answer.silent?
+        return NoteDelivery.new(true, busy) if answer.ack?
+        busy << path if answer.silent?
       end
-      false
+      NoteDelivery.new(false, busy)
     end
 
     # The one round trip both public questions are made of. Connect,
@@ -263,8 +308,31 @@ module Burl
     # because `.bind` has to ask the same question about a socket it is
     # *failing to bind* and there is no database handy to derive it from.
     private def self.exchange_at(path : String, request : String) : Bool
+      ask(path, request).ack?
+    end
+
+    # What came back from one round trip (#520). `exchange_at` folds all
+    # but `Ack` into `false`, which is right for every question except
+    # one: for a `note` link, **a burl too busy to answer in time is not
+    # a burl that declined** -- it may be the holder, and treating its
+    # silence as a no is what opens a second window on its notebook.
+    #
+    #   - `Ack`    took it.
+    #   - `Nak`    answered, and declined (its vet said no).
+    #   - `Silent` connected, and said nothing before the timeout: alive
+    #              and busy, or wedged. Only this one is worth a retry.
+    #   - `Absent` nobody there: no file, a refused connect (debris), or a
+    #              peer that hung up.
+    enum Answer
+      Ack
+      Nak
+      Silent
+      Absent
+    end
+
+    private def self.ask(path : String, request : String, timeout : Time::Span = EXCHANGE_TIMEOUT) : Answer
       raise Error.new("a request cannot contain a newline: #{request.inspect}") if request.includes?('\n')
-      return false unless File.exists?(path)
+      return Answer::Absent unless File.exists?(path)
 
       socket = begin
         UNIXSocket.new(path)
@@ -276,25 +344,31 @@ module Burl
         # socket. `.bind` is the one place that clears debris, because
         # it is the only caller that needs it gone and it holds the
         # outcome either way.
-        return false
+        return Answer::Absent
       rescue IO::Error
         # Anything else the connect itself can fail with -- a path that
         # is not a socket, a permission change -- and it means what the
         # refusal means: carry on starting.
-        return false
+        return Answer::Absent
       end
 
       begin
-        socket.read_timeout = EXCHANGE_TIMEOUT
-        socket.write_timeout = EXCHANGE_TIMEOUT
+        socket.read_timeout = timeout
+        socket.write_timeout = timeout
         socket.puts(request)
         socket.flush
-        socket.gets.try(&.chomp) == ACK
+        case socket.gets.try(&.chomp)
+        when ACK then Answer::Ack
+        when NAK then Answer::Nak
+        else          Answer::Absent
+        end
+      rescue IO::TimeoutError
+        # Connected and said nothing in time. Its own answer, because
+        # for a note link it is the one that must not read as a no.
+        Answer::Silent
       rescue IO::Error
-        # `IO::TimeoutError` is an `IO::Error`, so a peer that never
-        # answers lands here with every other transport failure and
-        # means the same thing to the caller: nobody took it.
-        false
+        # The peer went away mid-exchange: nobody took it.
+        Answer::Absent
       ensure
         socket.close rescue nil
       end
@@ -306,7 +380,12 @@ module Burl
     # `nil` is not a failure: it is the answer that says this process
     # should have handed off rather than started, and the only caller
     # has already tried `.deliver` before reaching here.
-    def self.listen(db_path : String) : Listener?
+    #
+    # `vet`, when given, is asked about every request except a ping before
+    # it is queued, and a `false` answers `NAK` instead (#520). It runs in
+    # the listener's own fiber -- see `Listener#handle` for why that is
+    # safe for a read and would not be for anything that acts.
+    def self.listen(db_path : String, vet : Proc(String, Bool)? = nil) : Listener?
       # Before anything else, because the alternative is an
       # `ArgumentError` out of `UNIXServer.new` that reaches `ui.cr` and
       # stops burl opening. See `SOCKET_PATH_MAX`.
@@ -317,7 +396,7 @@ module Burl
       # 0700: the socket is this user's, and a mode a second user could
       # connect to would let them tell this burl which file to open.
       File.chmod(path, 0o700) rescue nil
-      Listener.new(server, path)
+      Listener.new(server, path, vet)
     end
 
     # Take the socket, or `nil` when a live burl already has it.
@@ -368,6 +447,61 @@ module Burl
       nil
     end
 
+    # A burl's end of the handoff, **following whichever file it has open**
+    # (#520).
+    #
+    # It used to be a `Listener` bound once, to the file burl was launched
+    # on, and kept for the life of the process. File > Open, File > New,
+    # Save as and the cold-start picker all change the file without
+    # touching it, so a burl that had moved from X to Y went on answering
+    # for X -- a double-click on X raised a window showing Y, and a click
+    # on Y opened a second window beside the one already holding it.
+    # Measured on master's binary before this: after a switch X -> Y, X
+    # probed HELD and Y probed free; after File > New, X probed HELD.
+    #
+    # `#follow` is called with the path the app has open now, every frame;
+    # it is a string comparison until the path changes, and then the old
+    # socket is closed (and unlinked) before the new one is bound. `nil`
+    # is "no file on disk", which binds nothing.
+    class Handoff
+      getter identity : String? = nil
+      @listener : Listener? = nil
+      @followed : String? = nil
+      @started = false
+
+      def initialize(@vet : Proc(String, Bool)? = nil)
+      end
+
+      def follow(db_path : String?) : Nil
+        return if @started && db_path == @followed
+        @started = true
+        @followed = db_path
+        @listener.try(&.close)
+        @listener = nil
+        @identity = nil
+        return unless db_path && File.exists?(db_path)
+        # `nil` when another burl already holds the new file: two windows
+        # on one file is what File > Open did before the handoff existed,
+        # and this one keeps its window rather than answering for a file
+        # somebody else answers for.
+        @listener = Instance.listen(db_path, @vet)
+        @identity = Instance.identity(db_path) if @listener
+      rescue File::Error
+        # The file went between the check and `realpath`. Nothing bound.
+        @identity = nil
+      end
+
+      # Requests since the last call, from whichever socket is bound now.
+      def take : Array(String)
+        @listener.try(&.take) || [] of String
+      end
+
+      def close : Nil
+        @listener.try(&.close)
+        @listener = nil
+      end
+    end
+
     # The accepting half. Requests are queued rather than acted on, so
     # that the thing acting on them is the main loop rather than a fiber
     # holding a socket -- raylib is not reentrant and a window raised
@@ -376,7 +510,7 @@ module Burl
     class Listener
       getter path : String
 
-      def initialize(@server : UNIXServer, @path : String)
+      def initialize(@server : UNIXServer, @path : String, @vet : Proc(String, Bool)? = nil)
         @queue = [] of String
         @mutex = Mutex.new
         spawn { accept_loop }
@@ -424,6 +558,26 @@ module Burl
         # is holding the file must not be a way to raise their window --
         # see `PING`.
         unless line == PING
+          # Declined requests are answered `NAK` and never queued (#520).
+          #
+          # **`vet` runs here, in this fiber, and that is safe only because
+          # it reads.** The binary is not `-Dpreview_mt`, so this fiber runs
+          # only while the frame loop is parked at its one `Fiber.yield`,
+          # between frames, with no statement of its own in flight. Asking
+          # a question there is the same as asking it at the top of the
+          # next frame, and answers inside this exchange rather than a
+          # frame later: queueing the question for the main loop to answer
+          # would cost up to two frames, and at the 1 fps idle floor that
+          # is the whole of `EXCHANGE_TIMEOUT`. Acting stays the main
+          # loop's, which is what the class comment is about.
+          #
+          # A `vet` that raises declines: the sender then tries the next
+          # burl, which is the direction to be wrong in.
+          if (vet = @vet) && !(vet.call(line) rescue false)
+            socket.puts(NAK)
+            socket.flush
+            return
+          end
           @mutex.synchronize { @queue << line }
         end
         # Acked **after** queueing, so the sender's `true` means the

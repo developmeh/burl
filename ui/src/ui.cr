@@ -18,6 +18,7 @@ require "./burl_ui/external_write"
 require "./burl_ui/scenario_seed"
 require "./burl_ui/burl_url"
 require "./burl_ui/local_address"
+require "./burl_ui/note_locator"
 require "./burl_ui/mac_open"
 require "./burl_ui/demo_seed"
 require "./burl_ui/fonts"
@@ -259,11 +260,12 @@ end
 #
 # `burl://note/<id>` is a different shape -- it addresses a note
 # *inside* a database and names no file -- so it cannot answer "what
-# should I open". It is recognised here rather than silently expanded
-# into a nonsense path, and refused with a sentence. Making it work
-# from outside needs the delivery seam (#520's second slice): it has
-# to reach a burl that already has the right file open, and there is
-# no IPC to reach one with.
+# should I open" by itself. Paul's ruling (#520, 2026-09-25) is the
+# order it is answered in, in the `OpenNote` arm below: a running burl
+# whose notebook holds the note; else a new window on the recent
+# notebook that holds it, at the note; else an empty window saying no
+# recent notebook does. **An existing window is never switched to
+# another file** -- "so we don't pollute the old instance".
 #
 # `burl://import/<host>/<token>` is a third shape, and it is not in the
 # `case` below at all: it is delivered to a running burl before `.parse`
@@ -300,6 +302,11 @@ if argument && Burl::UI::BurlUrl.import_source(argument)
   argument = nil
 end
 
+# #520: a `burl://note/` link this process opened a notebook for, followed
+# once the app exists; or one no recent notebook holds, said in its footer.
+note_link_to_follow = nil.as(String?)
+unheld_note_link = nil.as(String?)
+
 if argument
   case request = Burl::UI::BurlUrl.parse(argument)
   when Burl::UI::BurlUrl::OpenDatabase
@@ -322,11 +329,58 @@ if argument
     end
     path = candidate
   when Burl::UI::BurlUrl::OpenNote
-    STDERR.puts "burl: #{argument}"
-    STDERR.puts "  a burl://note/ address names a note inside a database, not a file to open,"
-    STDERR.puts "  so there is nothing for a fresh burl to resolve it against. Delivering one"
-    STDERR.puts "  to a running burl is not built."
-    exit 1
+    # 1. A running burl whose notebook holds the note. Each listener vets
+    #    `note <url>` against the file it has open and declines (`NAK`)
+    #    otherwise, so the newest-first walk reaches the holder rather
+    #    than the most recent. The integer form names no notebook and is
+    #    accepted by any burl, so it goes to the most recent, as an
+    #    import link does.
+    #
+    #    A burl that does not answer in time is not a burl that declined:
+    #    it may be the holder, busy. `.deliver_note` retries it once and
+    #    reports it in `busy`, and 2. and 3. below then refuse rather than
+    #    open a window beside it (the seat's finding on N2).
+    delivery = begin
+      Burl::Instance.deliver_note("note #{argument}")
+    rescue Burl::Instance::Error
+      Burl::Instance::NoteDelivery.new(false, [] of String)
+    end
+    exit 0 if delivery.taken
+    busy_note_holder = ->(notebook : String) do
+      delivery.busy.includes?((Burl::Instance.socket_path_for(notebook) rescue ""))
+    end
+    unless stable_id = request.target.note_stable_id
+      STDERR.puts "burl: #{argument}"
+      STDERR.puts "  burl://note/<number> names no notebook, and no burl is running to resolve it in."
+      exit 1
+    end
+    # 2. The recent notebook that holds it, in a new window, at the note.
+    # 3. Neither: an empty window, and the footer says so (the approved
+    #    frame, 2026-09-25). A browser-launched process's stderr is read
+    #    by nobody, so the window is the refusal.
+    found = Burl::UI::NoteLocator.find(Burl::UI::Settings.load.existing_recent_paths, stable_id)
+    if found && busy_note_holder.call(found)
+      # The notebook that holds it is open in a burl that did not answer.
+      # A second window on it is the one outcome Paul ruled out, so this
+      # refuses instead -- on stderr only for now; a visible refusal is
+      # an on-screen state and has no approved frame.
+      STDERR.puts "burl: #{argument}"
+      STDERR.puts "  #{found} is open in a burl that is not answering; try the link again."
+      exit 1
+    elsif found
+      path = found
+      note_link_to_follow = argument
+    elsif !delivery.busy.empty?
+      # No recent notebook holds it, but a running burl did not answer and
+      # may be holding it in a notebook the recents do not list. "No
+      # recent notebook holds this note" would then be a claim nobody
+      # checked, so this refuses the same way.
+      STDERR.puts "burl: #{argument}"
+      STDERR.puts "  a running burl is not answering and may hold this note; try the link again."
+      exit 1
+    else
+      unheld_note_link = argument
+    end
   else
     # A `burl://` URL that did not parse is REFUSED, never taken as a
     # path (#520 S2): expanded, it named a file under a directory called
@@ -509,6 +563,10 @@ app = Burl::UI::App.new(Burl::Notes.new(initial_db.db), initial_db)
 crash_app = app
 # #520 S3: the import link no running burl took (see where it was kept).
 cold_import_link.try { |link| app.arrive_cold_import_link!(link) }
+# #520: a `burl://note/` link that opened this window, or that nothing held.
+# Followed before the first frame, as a scripted `follow-link` is.
+note_link_to_follow.try { |link| app.follow_burl_link!(link) }
+unheld_note_link.try { |link| app.arrive_unheld_note_link!(link) }
 
 # The other end of the handoff above (#520). Bound after the database is
 # open, because until then this process is not yet the holder and a
@@ -522,16 +580,24 @@ cold_import_link.try { |link| app.arrive_cold_import_link!(link) }
 # process has the file open by now, and exiting would close a database
 # it has already opened.
 #
-# The listener is dropped, not stored: nothing takes a second reference
-# and `#close` runs from the shutdown below.
-instance_listener = path ? Burl::Instance.listen(path) : nil
-# Resolved once, here, rather than per request in the frame loop: it is
-# a syscall, it cannot change for a file this process holds open, and
-# the comparison it feeds runs inside the loop. **It is the sender's own
-# spelling** -- `Burl::Instance.identity` is the one function either end
-# uses -- so a `.burl` reached through a symlink is one name on both
-# sides rather than two that agree only when nothing is symlinked.
-instance_identity = path.try { |p| Burl::Instance.identity(p) }
+# `handoff.close` runs from the shutdown below.
+#
+# Followed by `db.path` and `in_memory?`, not by `#db_on_disk?`: the size
+# behind that is nil until the first `#update`, and the loop follows
+# before updating, so it would drop this socket on frame 1 and bind it
+# again on frame 2. An in-memory session's `path` is `untitled_path`,
+# which names a file that may exist and is not this session's.
+# #520: a `note <url>` request is taken only by a burl whose notebook
+# holds that note, and declined otherwise so the sender tries the next
+# burl (`NoteRef.handoff_accepts?`). Every other verb is taken as before.
+note_vet = ->(line : String) { Burl::UI::NoteRef.handoff_accepts?(line, app.db.db) }
+# `Handoff` rather than one listener bound here for good (#520): the file
+# changes under File > Open, File > New, Save as and the cold-start
+# picker, and the socket has to change with it -- see `Handoff` for what
+# answering for the launch file cost. Bound here for the first time and
+# followed once a frame in the loop below.
+handoff = Burl::Instance::Handoff.new(note_vet)
+handoff.follow(app.db.in_memory? ? nil : app.db.path)
 
 # `BURL_UI_CRASH_TEST=startup` (ticket #312's harness hook). Here rather
 # than in the frame loop because this point needs no display: the
@@ -995,12 +1061,14 @@ until Raylib.close_window? || app.quit_requested?
   # dispatch a Linux argv reaches. Empty on every other platform.
   Burl::UI::MacOpen.take.each { |entry| app.receive_os_open!(entry) }
 
-  if (listener = instance_listener) && (held = instance_identity)
+  # A string comparison until the file changes; see `Handoff#follow`.
+  handoff.follow(app.db.in_memory? ? nil : app.db.path)
+  if held = handoff.identity
     # `line` rather than `request`, which shadows the parsed-URL local
     # of the same name a few hundred lines up. Two different things --
     # a `BurlUrl::Request` and a handoff line -- and ameba caught the
     # collision before a reader had to.
-    listener.take.each do |line|
+    handoff.take.each do |line|
       verb, _, wanted = line.partition(' ')
       case verb
       when "open"
@@ -1011,6 +1079,11 @@ until Raylib.close_window? || app.quit_requested?
         # `held` has nothing to be compared with. The app opens the
         # Serve-or-pull panel onto it and does every refusal there.
         app.start_link_pull!(wanted)
+      when "note"
+        # #520: vetted by `note_vet` already, so this burl holds the note
+        # -- or held it a frame ago; a note deleted in between is a
+        # follow that moves nothing, like any dangling link.
+        app.follow_burl_link!(wanted)
       else
         next
       end
@@ -1169,7 +1242,7 @@ Raylib.close_window
 # refused connect as debris and replaces it -- which means an orderly
 # close is a tidiness, not a correctness requirement. A seam that needed
 # its own cleanup to have run would be broken by the first crash.
-instance_listener.try(&.close)
+handoff.close
 
 # #563: drain and stop the export fiber, and **the ordering above it is
 # what decides this line's position rather than anything about tracing.**

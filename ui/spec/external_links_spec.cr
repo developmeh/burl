@@ -119,6 +119,27 @@ describe Burl::UI::ExternalLinks do
   # schemes that method allows. The allowlist still lives there and is
   # still what the opener asks -- cmark is the *other* producer, and it
   # will hand back a `javascript:` destination all day.
+  # #520: what the reading view splits a cmark text node by.
+  describe ".reading_view_refs" do
+    it "finds a bare burl:// address and a wikilink, in order" do
+      refs = Burl::UI::ExternalLinks.reading_view_refs("see burl://note/0de00000000000000000000000000002 then [[Getting started]]")
+      refs.map { |r| r.is_a?(Burl::UI::ExternalLinks::Ref) ? r.url : "wiki" }
+        .should eq(["burl://note/0de00000000000000000000000000002", "wiki"])
+    end
+
+    # cmark already made http(s) a link node; finding it here too would be
+    # a second producer for one run in one view.
+    it "leaves http and https to cmark" do
+      Burl::UI::ExternalLinks.reading_view_refs("see https://example.com and http://x.test").should be_empty
+    end
+
+    it "gives a URL inside a wikilink to the wikilink" do
+      refs = Burl::UI::ExternalLinks.reading_view_refs("[[see burl://note/x]]")
+      refs.size.should eq(1)
+      refs.first.should be_a(Burl::WikiLinks::Ref)
+    end
+  end
+
   describe "the allowlist" do
     it "does not find a scheme burl would refuse" do
       urls("file:///etc/passwd").should be_empty
