@@ -45,42 +45,16 @@ module Burl
   module UI
     # Everything `ui.cr`'s frame loop needs between one frame and the
     # next: which mode it's in, the tree/body widgets, the mouse/scroll
-    # state, the layout numbers recomputed every frame. Pulled out of
-    # `ui.cr` into its own class specifically because Crystal does not
-    # share top-level local variables across `require`d files (checked,
-    # not assumed) -- the ~15 loose locals this used to be (`mode`,
-    # `tree`, `body_editor`, `splitter`, the autosavers, ...) had nowhere
-    # else to go if `ui.cr` itself was ever going to shrink below one
-    # file holding the whole app.
+    # state, the layout numbers recomputed every frame.
+    # Why: docs/design/app/header-and-mode.md#app-is-a-class
     #
-    # Every `app_*.cr` file reopens this one class rather than each
-    # owning a fragment of unrelated state -- this file is construction
-    # (every ivar's declaration, since Crystal rejects indirect
-    # initialization), the keyboard/mouse-model action table, `#update`'s
-    # mode dispatch, and the tree's own input handling; `app_draw.cr` is
-    # `#draw`'s composition plus the tree rows; `app_body.cr` is the
-    # body editor's input and drawing; `app_structured_view.cr` is the
-    # read-only views' layout engine, with `app_markdown.cr` and
-    # `app_todotxt.cr` the two producers feeding it; `app_settings.cr` is the
-    # settings panel; `app_footer.cr` is the footer bar; `app_find.cr`
-    # is find-as-you-type; `app_tasks.cr` is the top-level task list,
-    # which is the *other* occupant of the outline column and is written
-    # on find's own shape for that reason (its raylib-free half is
-    # `task_list.cr`, as `find.cr` is find's);
-    # `app_context_pane.cr` is the CONTEXT column's frame and its two
-    # link sections; `app_attachments.cr` is that column's ATTACHMENTS
-    # section, whole -- its query, its rows, its hit testing and the
-    # add/open/remove verbs a click on one can mean;
-    # `app_manifest.cr` is the ADR-0013 render-harness support;
-    # `app_context_menu.cr` is the tree's right-click menu;
-    # `app_file_menu.cr` is the File menu and "Open database" browser;
-    # `app_rich_text.cr` is the rich-text toolbar and span plumbing --
-    # each holds one concern's state/update/draw together, since
-    # splitting a concern by *kind* across two growing files is what
-    # made every one of them expensive to read.
-    # `ui.cr` itself is left as
-    # a thin entrypoint: env vars, window setup, the frame loop's own
-    # begin/end-drawing bracket, nothing else.
+    # Every `app_*.cr` file reopens this one class. This file is where
+    # `#initialize`, `#reset_to!`, `#update` and the tree's own input
+    # (`#update_tree`) live. The action table is `#build_actions`
+    # (`app_actions.cr`), and the per-mode dispatch is
+    # `#update_mode_answer` (`app_kit.cr`). `ui.cr` requires these files,
+    # opens the window and runs the frame loop.
+    # Why: docs/design/app/header-and-mode.md#app-file-map
     class App
       # `Tree` and `EditBody` are not "body hidden" and "body shown" --
       # that reading is what made the body pane a hidden mode nobody
@@ -88,11 +62,13 @@ module Burl
       # of the selected note and is drawn in both; the modes differ only
       # in **who has the caret**. `Tree` = keys drive the tree, body
       # shown read-only (no caret). `EditBody` = keys drive the body
-      # editor, caret drawn. See `#sync_body_to_selection!` for the one
-      # place that keeps the shown body and the tree selection agreeing.
+      # editor, caret drawn. `#sync_body_to_selection!` keeps the shown
+      # body and the tree selection agreeing.
       # `Settings` and `ContextMenu` are both modal overlays over the
       # tree: a floating surface owns the input, Escape or a click away
-      # returns to `Tree`. Both are drawn by `RaylibWidgets::PopupMenu`
+      # returns to `Tree`. While a reference is shown, `#update` then
+      # hands the keys to `Tasks` (ADR-0041 §2), and that holds for every
+      # "back to `Tree`" below. Both are drawn by `RaylibWidgets::PopupMenu`
       # (`burl_ui/app_context_menu.cr` says why the context menu is drawn
       # by burl rather than by a toolkit).
       enum Mode
@@ -140,39 +116,39 @@ module Burl
         # inside the editor and the caret has not gone anywhere. See
         # `app_spell_menu.cr`.
         SpellMenu
-        # The system menu (new/open/save/save a copy/settings/export/
-        # quit), and the file browser four of its entries lead to. Both
-        # are modal overlays over the tree exactly the way `Settings`
-        # already is -- same shape, deliberately, rather than a second
-        # mechanism: each gets an `update_*`/`draw_*` pair
-        # (`app_file_menu.cr`) and leaves by the one `"escape"` action
-        # every other mode leaves by.
+        # The system menu (its entries are `app_file_menu.cr`'s), and the
+        # file browser its path-choosing entries lead to. Both are modal
+        # overlays over the tree exactly the way `Settings` already is --
+        # same shape, deliberately, rather than a second mechanism: each
+        # gets an `update_*`/`draw_*` pair (`app_file_menu.cr`) and
+        # leaves by the `"escape"` action, except that an import target's
+        # browser goes back to `ImportPick` (`#browse_escape!`).
         #
-        # `FileBrowser` was `OpenDatabase` until the system menu grew
-        # four more entries that all need a path chosen ("New
-        # database...", "Save a copy...", and the two exports). It is one
-        # panel serving five verbs, not five panels -- which one is being
-        # served is `@browse_purpose` (`app_file_menu.cr`), and the mode
-        # is named for the surface rather than for whichever verb opened
-        # it, so that "the file browser is up" stays one fact.
+        # `FileBrowser` is one panel serving every `BrowsePurpose`, not a
+        # panel per verb -- which one is being served is
+        # `@browse_purpose` (`app_file_menu.cr`), and the mode is named
+        # for the surface rather than for whichever verb opened it, so
+        # that "the file browser is up" stays one fact.
+        # Why: docs/design/app/header-and-mode.md#file-browser-one-panel
         FileMenu
         FileBrowser
-        # The theme editor (#166): sixteen swatches, a colour picker and
-        # a hex field, over the tree. A modal overlay over the tree
-        # exactly as `Settings` is -- it is opened *from* that panel and
-        # Escape goes back to `Tree` -- so it takes the `Settings`
+        # The theme editor (#166): a swatch per `Theme::SLOT_COUNT`
+        # slot, a colour picker and a hex field, over the tree. A modal
+        # overlay over the tree exactly as `Settings` is -- it is opened
+        # *from* that panel and Escape goes back to `Tree` -- so it takes
+        # the `Settings`
         # shape whole rather than the `SpellMenu` one, and in particular
         # `#editing_body?` gets no arm for it: the keyboard was never in
         # the body. See `app_theme_editor.cr`.
         ThemeEditor
-        # Find-as-you-type (Ctrl/Cmd+F, mockup rev 2 frame 4). The first
-        # mode here that is *not* a modal overlay over the tree: it takes
-        # the outline column's contents rather than floating above them,
-        # and is a third place the keyboard can genuinely be -- which is why
-        # it is the case the footer's `find` chip exists for
-        # (`app_footer.cr`'s `#mode_chip`, which had already reserved
-        # it), while every overlay above still falls to `nav`. Leaves by
-        # the same one `"escape"` action every other mode leaves by.
+        # Find-as-you-type (Ctrl/Cmd+F, mockup rev 2 frame 4). *Not* a
+        # modal overlay over the tree: it takes the outline column's
+        # contents rather than floating above them, and is a place the
+        # keyboard can genuinely be -- which is why it is the case the
+        # footer's `find` chip exists for (`app_footer.cr`'s
+        # `#mode_chip`, which had already reserved it), while every
+        # overlay falls to `nav` except `SpellMenu`, which opens over the
+        # body and reads `src`. Leaves by the `"escape"` action.
         Find
         # The icon picker (ADR-0023 §4, ticket #123) -- the surface that
         # finally writes `notes.icon`. A modal overlay in the tree pane,
@@ -183,20 +159,18 @@ module Burl
         IconPicker
         # The top-level task list (#180): every todo.txt task in the
         # file, and the same list filtered to one `+project` or one
-        # `@context`. The *second* mode that is not an overlay -- it
-        # replaces the outline column's contents exactly as `Find` does,
-        # and for the same reason it is a mode at all rather than a row
-        # in the tree: the tree is notes, an aggregate of task lines is
-        # not a note, and it must never become one. `app_tasks.cr` argues
-        # that out against the two alternatives the ticket named (a
-        # synthetic tree root, a pane).
+        # `@context`. Since #495 (ADR-0041) it is a virtual note, held as
+        # a reference and drawn in the body pane, and this mode says that
+        # reference has the keys (`#show_reference!`, `app_tasks.cr`).
+        # The tree stays in the outline column beside it.
+        # Why: docs/design/app/header-and-mode.md#tasks-was-a-column
         #
         # Its own footer chip, like `Find`'s and for the same reason:
         # this is a place the keyboard genuinely is, not an overlay over
         # the tree. `#editing_body?` gets no arm for it -- the keyboard
-        # was never in the body -- and `"escape"` needs no cleanup arm,
-        # because everything the panel holds is rebuilt on the way *in*
-        # (`#open_tasks!`).
+        # was never in the body. `"escape"` hides the reference
+        # (`#hide_reference!`), which stays held (#497), and leaves to
+        # `Tree`.
         Tasks
         # The search drawer (#496): the strip across the bottom has the
         # keys. Its own mode on `Find`'s terms -- Escape leaves it, a
@@ -208,24 +182,22 @@ module Burl
         # merge, one row at a time, with the two answers. A modal overlay
         # over the tree, so it takes the `Settings`/`ThemeEditor` shape
         # whole -- `#editing_body?` gets no arm for it (the keyboard was
-        # never in the body), it leaves by the one `"escape"` action
-        # every other mode leaves by, and its bounds go in
-        # `#modal_overlay_bounds`' switch.
+        # never in the body), it leaves by the `"escape"` action, and
+        # `#mode_answer` answers its kit panel.
         #
-        # Reached from `#import_copy!` and not from a menu row, which is
-        # the wiring rather than an omission: the queue only ever exists
-        # because a drain just made it, so the surface that shows it is
-        # where that drain lands. A "Merge conflicts" row reading zero on
-        # every day but two is an entry that teaches people to skip over
-        # it. See `app_conflicts.cr`.
+        # Opened by `#open_conflicts!`: after a drain that queued
+        # conflicts (`app_merge_preview.cr`), and from the File menu's
+        # `Resolve conflicts (N)` row, which is there only while the
+        # queue is non-empty (#230). See `app_conflicts.cr`.
+        # Why: docs/design/app/header-and-mode.md#conflicts-no-menu-row
         Conflicts
         # ADR-0027 (#215): the editable three-way diff a `Conflicts` row's
         # "Edit..." button opens on the one conflict currently on screen.
-        # Same modal-overlay shape as `Conflicts` itself -- `#modal_overlay_bounds`
-        # gets an arm, `#editing_body?` gets none -- but it leaves back to
-        # `Conflicts`, not to `Tree`, because confirming or cancelling an
-        # edit is answering *one row* of a queue that is still open, not
-        # leaving the resolver. See `app_merge_editor.cr`.
+        # Same modal-overlay shape as `Conflicts` itself -- `#mode_answer`
+        # answers its kit panel, `#editing_body?` gets no arm -- but it
+        # leaves back to `Conflicts`, not to `Tree`, because confirming
+        # or cancelling an edit is answering *one row* of a queue that is
+        # still open, not leaving the resolver. See `app_merge_editor.cr`.
         MergeEditor
         # The preview a drain gets before it happens (#434, #149).
         # `Database#import_report` was written so "the UI and the MCP
@@ -246,15 +218,16 @@ module Burl
         ImportPick
         # The personal dictionary's word list (#252): what this `.burl`
         # has learned, and the only place a word can be taken back out.
-        # The **third** mode that is not an overlay -- it replaces the
-        # outline column's contents exactly as `Find` and `Tasks` do,
-        # and for the same reason it is a mode at all rather than a row
-        # in the tree: the tree is notes, a table of words is not a
-        # note, and it must never become one.
+        # It is not an overlay -- it replaces the outline column's
+        # contents exactly as `Find` does (`#draw_tree_pane`), and it is
+        # a mode at all rather than a row in the tree because the tree
+        # is notes, a table of words is not a note, and it must never
+        # become one.
         #
-        # Its own footer chip, like those two and for their reason: this
-        # is a place the keyboard genuinely is. `#editing_body?` gets no
-        # arm -- the keyboard was never in the body -- and `"escape"`
+        # Its own footer chip, like `Find`'s and `Tasks`' and for their
+        # reason: this is a place the keyboard genuinely is.
+        # `#editing_body?` gets no arm -- the keyboard was never in the
+        # body -- and `"escape"`
         # gets one line, `#disarm_dictionary!`, which is the only thing
         # the panel holds that is not rebuilt on the way *in*.
         # `app_dictionary.cr` argues the shape out against the three
@@ -263,22 +236,17 @@ module Burl
         # Ticket #338: the three-way for **one line**, opened by clicking
         # that line's mark in the body editor's gutter.
         #
-        # An overlay like `Conflicts` and unlike `Dictionary` -- it gets
-        # a `#modal_overlay_bounds` arm -- but it is not centred on the
-        # window and that is the whole design. A live-write conflict
-        # happens in the note somebody is typing in, about a line that is
-        # on screen, so the panel is anchored under its own mark and the
-        # surrounding text stays visible. Lifting the person out of that
-        # into a modal would throw away the context that makes the
-        # decision easy.
+        # An overlay like `Conflicts` and unlike `Dictionary` --
+        # `#mode_answer` answers its kit panel -- but anchored under its
+        # own mark rather than centred on the window, so the surrounding
+        # text stays visible.
+        # Why: docs/design/app/header-and-mode.md#line-conflict-anchored
         #
         # `#editing_body?` **does** get an arm, and it is `SpellMenu`'s
         # rather than `Conflicts`': this panel is opened from inside the
         # buffer and floats over it, so the caret has not gone anywhere
-        # and neither has the editor's rendering. Leaving that arm out
-        # was a real bug for one build -- the pane flipped to the
-        # rendered view under the panel, which draws no marks, so the
-        # panel lost the very anchor it is attached to.
+        # and neither has the editor's rendering.
+        # Why: docs/design/app/header-and-mode.md#line-conflict-editing-body
         #
         # It leaves back to whichever mode opened it -- `EditBody` if the
         # caret was in the body, `Tree` otherwise -- because answering
@@ -291,7 +259,7 @@ module Burl
         # body), `mode_chip` gets no arm either (it is an overlay over
         # the tree, not a third place the keyboard is), and `"escape"`
         # needs no cleanup arm of its own -- `@help_panel` is rebuilt
-        # fresh every time the row opens it (`app_actions.cr`), so there
+        # fresh every time the row opens it (`app_actions_modes.cr`), so there
         # is nothing in the panel that is only true while it is open.
         # See `app_help.cr`.
         Help
@@ -300,8 +268,8 @@ module Burl
         # Start/Stop button for `Burl::Serve::Host`. A modal overlay over
         # the tree, taking the `Help`/`ThemeEditor` shape whole:
         # `#editing_body?` gets no arm (the keyboard was never in the
-        # body), it leaves by the one `"escape"` action every other mode
-        # leaves by, and it gets a `#modal_overlay_bounds` arm.
+        # body), it leaves by the `"escape"` action, and `#mode_answer`
+        # answers its kit panel.
         #
         # **What does not stop at Escape, and is the one way this mode
         # differs from every neighbour above it**: a running
@@ -322,13 +290,12 @@ module Burl
         #
         # A modal overlay over the tree, taking the `ThemeEditor` shape
         # whole rather than `Serve`'s: `#editing_body?` gets no arm (the
-        # keyboard was never in the body), it leaves by the one
-        # `"escape"` action every other mode leaves by, it gets a
-        # `#modal_overlay_bounds` arm, and -- unlike `Serve` -- **nothing
-        # it starts outlives it**, because this panel starts nothing. It
-        # writes `settings.json` and reads `Burl::Trace.tracer.health`;
-        # installing a tracer is an entry point's job (`Burl::Trace`'s
-        # own header). See `app_tracing.cr`.
+        # keyboard was never in the body), it leaves by the `"escape"`
+        # action, `#mode_answer` answers its kit panel, and -- unlike
+        # `Serve` -- **nothing it starts outlives it**, because this
+        # panel starts nothing. It writes `settings.json` and reads
+        # `Burl::Trace.tracer.health`; installing a tracer is an entry
+        # point's job (`Burl::Trace`'s own header). See `app_tracing.cr`.
         Tracing
       end
 
@@ -5554,9 +5521,10 @@ module Burl
         # Why: docs/design/app/tree-input.md#tree-press-routing
         #
         # **Deliberately here, inside the mode's own method, rather than
-        # in `#update`, which dispatches every mode through `#mode_answer`
-        # (app_kit.cr).** Every mode `#mode_answer` maps to a panel is a
-        # modal overlay, and a press on furniture behind a modal belongs
+        # in `#update`'s call tree, where `#update_after_layout` dispatches
+        # every mode through `#update_mode_answer` (app_kit.cr).** Every
+        # mode `#mode_answer` maps to a panel is a modal overlay, and a
+        # press on furniture behind a modal belongs
         # to the modal. An arm in `#update` would make the drawer
         # clickable under every one of them, and nothing would go red:
         # `#handle_click` offers a click to the search surface before it
