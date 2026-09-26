@@ -1,4 +1,5 @@
 require "./burl/version"
+require "./burl/runtime"
 require "./burl/zip_writer"
 require "./burl/sort_key"
 require "./burl/paths"

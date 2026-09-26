@@ -29,13 +29,17 @@ module Burl
     #
     # ## There is no Mutex here, and that is deliberate
     #
-    # burl is not built `-Dpreview_mt`. Crystal fibers are cooperative
-    # and single-threaded, so the producing fiber and the export fiber
-    # never run at the same instant, and a plain `Deque` between them is
+    # Both fibers run in burl's default execution context, which has one
+    # scheduler (burl asserts it at startup, in `Burl::Runtime`; before
+    # Crystal 1.21 the reason given here was "not built `-Dpreview_mt`").
+    # So the producing fiber and the export fiber never run Crystal code
+    # at the same instant, and a plain `Deque` between them is
     # safe with nothing around it. A `Mutex` added "to be safe" would
     # cost an atomic on every span for a race that cannot occur.
     #
-    # **What would have to change if `-Dpreview_mt` ever arrived:**
+    # **What would have to change if the export fiber ever ran in a
+    # context of its own, or the default context gained a scheduler
+    # (#569's network context would be the first):**
     # `#push`, `#drain` and `#take_dropped` each read-modify-write
     # `@items`, `@dropped` or `@batch_opened_at`, so all three would need
     # one lock between them -- and `#batch_ready?` would need to be

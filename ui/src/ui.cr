@@ -1,3 +1,6 @@
+# #569, ADR-0049 (v-a): FIRST, so the main thread is recorded before any
+# File.open of ours can run. See `StickyMain`.
+require "./burl_ui/sticky_main"
 require "raylib-cr"
 require "raylib-cr/raygui"
 require "burl-backend/burl"
@@ -28,6 +31,8 @@ require "./burl_ui/fonts"
 require "./burl_ui/note_ref"
 require "./burl_ui/clipboard"
 require "./burl_ui/platform"
+require "./burl_ui/frame_log"
+require "./burl_ui/frame_pin"
 require "./burl_ui/external_links"
 require "./burl_ui/crash_report"
 require "./burl_ui/app"
@@ -740,6 +745,13 @@ end
 # A no-op everywhere else. UNVERIFIED ON macOS; see `mac_open.cr`.
 Burl::UI::MacOpen.install
 Raylib.init_window(window_w, window_h, "burl")
+# #569 S1, ADR-0049: the thread that just made the GL context current is
+# the frame's from here on. Pinned before the readiness check below, so
+# even the refusal runs on the recorded thread. See `FramePin`.
+Burl::UI::FramePin.pin!
+# #569: and the default context still has the one scheduler every
+# cooperative-safety comment in this tree rests on. See `Burl::Runtime`.
+Burl::Runtime.assert_default_context_has_one_scheduler!
 
 # GLFW/GLX init failure leaves raylib's window handle unset; every raylib
 # call after that dereferences it and segfaults rather than raising a
@@ -940,9 +952,12 @@ end
 #
 # **`Socket::Addrinfo.resolve` is a blocking `getaddrinfo` on the calling
 # thread** (ADR-0044's consequences, and `exporter.cr`'s own header).
-# Crystal's fibers are cooperative and this binary is not built
-# `-Dpreview_mt`, so a lookup anywhere on the frame's path stalls the
-# frame for as long as the resolver takes -- and burl's whole frame loop
+# The default execution context has one scheduler (`Burl::Runtime`
+# asserts it), so a lookup anywhere on the frame's path stalls the frame
+# for as long as the resolver takes. On Crystal 1.21 it can do worse: a
+# `getaddrinfo` in flight when the execution-context monitor ticks hands
+# the frame's scheduler to another OS thread, off the GL context (#569,
+# ADR-0049's 2026-09-26 amendment). And burl's whole frame loop
 # yields to the scheduler exactly **once**, at the `Fiber.yield` below,
 # which #394 added after a spawned listener was measured never running.
 # `Exporter` pays the resolve once, at construction, on whichever fiber
@@ -1016,7 +1031,14 @@ composite = Burl::UI::Composite.new(app.settings)
 # nothing at all -- see `pacer.cr` for what it does measure here.
 pacer = Burl::UI::Pacer.new(app.settings)
 
+# #569 S0: `BURL_UI_FRAME_LOG`, nil unless set. See `FrameLog` for why it
+# ticks first in the frame and what one line is.
+frame_log = Burl::UI::FrameLog.from_env
+
 until Raylib.close_window? || app.quit_requested?
+  frame_log.try(&.tick)
+  Burl::UI::FramePin.check!
+
   # `BURL_UI_CRASH_TEST=frame:<n>`, the second half of #312's hook: a
   # crash from inside a running app, after `BURL_UI_SCRIPT` has had a
   # chance to open a note and type into it, so the report has a real
@@ -1146,8 +1168,10 @@ until Raylib.close_window? || app.quit_requested?
   # into raylib/GLFW/OpenGL -- `Raylib.close_window?`, `app.update`'s
   # raylib input polling, and (below) `composite.frame`'s `BeginDrawing`/
   # `EndDrawing` -- and none of it is a call Crystal's own scheduler ever
-  # sees. Crystal's fibers are cooperative and this binary is not built
-  # `-Dpreview_mt` (`serve/gate.cr`'s own comment says so), so a fiber
+  # sees. Crystal's fibers are cooperative and the default execution
+  # context has exactly one scheduler (`Burl::Runtime` asserts it at
+  # startup; before Crystal 1.21 this said "not built `-Dpreview_mt`",
+  # which is no longer the reason), so a fiber
   # only runs when the *currently running* one yields through something
   # the scheduler is watching: `sleep`, a `Channel` op, or blocking
   # Crystal IO. A raw FFI call blocks the OS thread without ever touching
@@ -1192,6 +1216,10 @@ until Raylib.close_window? || app.quit_requested?
     break
   end
 end
+
+# #569 S0: the frame log is flushed line by line, so this only releases the
+# descriptor. burl-unreachable found `#close` called by nothing.
+frame_log.try(&.close)
 
 # Final flush on window close -- whatever the debounce timers hadn't
 # gotten to yet still has to land before the process exits. This used to

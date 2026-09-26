@@ -101,8 +101,9 @@ module Burl
     # ## No Mutex, same reason as `Queue`
     #
     # A span is mutated by the fiber that created it and read by the
-    # export fiber after `#finish`, and burl is not built
-    # `-Dpreview_mt`, so those two never run at once. See `Queue`'s note
+    # export fiber after `#finish`, and both run in burl's default
+    # execution context, which has one scheduler, so those two never run
+    # at once. See `Queue`'s note
     # for what would have to change if that ever stopped being true.
     class Span
       # OTLP's id widths, and the spec's: a 16-byte trace id and an

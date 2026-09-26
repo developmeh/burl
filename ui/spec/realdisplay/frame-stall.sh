@@ -1,0 +1,228 @@
+#!/usr/bin/env bash
+# realdisplay: helper
+# #569 S0: does the frame stall? One run of burl-ui on a private Xvfb with
+# the frame-time instrument on (`BURL_UI_FRAME_LOG`, `frame_log.cr`),
+# under one control, and a verdict read off the log.
+#
+#   frame-stall.sh CONTROL EXPECT [NOTEBOOK]
+#
+#   CONTROL  resolver  -- tracing on, endpoint http://localhost:<port>, a
+#                         collector that closes every connection
+#                         (`collector.sh`), and `slow_resolver.so`
+#                         LD_PRELOADed, delaying every getaddrinfo by
+#                         BURL_SLOW_RESOLVER_MS (default 3000). Every export
+#                         after the first reconnects and resolves again.
+#            save      -- NOTEBOOK (a copy is used, never the file itself)
+#                         opened with a script that dirties it, so the
+#                         5 s tail autosave lands inside the loop.
+#            idle      -- the same launch as `save` with no script: the
+#                         absence control for both of the above.
+#   EXPECT   stall | none   -- the exit status says whether it held.
+#            Whatever EXPECT says, a frame drawn off the main thread fails
+#            the run as MIGRATED (the log's fourth column, #569): on
+#            Crystal 1.21 such a frame has no GL context and fails fast,
+#            so its interval reads as a healthy 16.7 ms.
+#
+# Needs on PATH: Xvfb, xdpyinfo, xdotool, socat (resolver only). Needs in
+# the environment: BURL_UI (the built binary) and, for `resolver`,
+# BURL_SLOW_RESOLVER_SO (the built shim).
+#
+# ## Why the thresholds are what they are
+#
+# `BURL_UI_IDLE_FPS=60` pins the idle rate to the active one, so every
+# ordinary interval is about 16.7 ms and there is no 1 fps idle floor for
+# a stall to hide inside. STALL_MS (default 1000) is what counts as a
+# stall, and QUIET_MS (default 250) is the most the `none` expectation
+# tolerates, which is fifteen frames: generous on purpose, because a
+# loaded box drops frames and this is not a perf gate. The two differ by
+# 4x so that neither verdict sits near the other.
+#
+# ## What it does not do
+#
+# It sends no input. A real-display pass that needs input sources lib.sh
+# for its held gestures; this one needs only time. The script dirties the
+# notebook through `BURL_UI_SCRIPT`, which runs before the first frame,
+# so the work it causes (the autosave, then the export) lands in the loop
+# where the log can see it.
+set -uo pipefail
+
+control=${1:?usage: frame-stall.sh resolver|save|idle stall|none [NOTEBOOK]}
+expect=${2:?usage: frame-stall.sh resolver|save|idle stall|none [NOTEBOOK]}
+notebook=${3:-}
+seconds=${FRAME_STALL_SECONDS:-25}
+stall_ms=${STALL_MS:-1000}
+quiet_ms=${QUIET_MS:-250}
+here="$(cd "$(dirname "$0")" && pwd)"
+
+die() { echo "FAIL: $*" >&2; exit 2; }
+
+[ -n "${BURL_UI:-}" ] && [ -x "$BURL_UI" ] || die "set BURL_UI to the built binary"
+case "$expect" in stall|none) ;; *) die "EXPECT must be stall or none" ;; esac
+command -v Xvfb >/dev/null && command -v xdpyinfo >/dev/null && command -v xdotool >/dev/null \
+  || die "Xvfb, xdpyinfo and xdotool must be on PATH"
+
+work="$(mktemp -d)"
+app_pid="" xvfb_pid="" collector_pid=""
+cleanup() {
+  [ -n "$app_pid" ] && kill "$app_pid" 2>/dev/null
+  [ -n "$collector_pid" ] && kill "$collector_pid" 2>/dev/null
+  [ -n "$xvfb_pid" ] && kill "$xvfb_pid" 2>/dev/null
+  if [ -n "${FRAME_STALL_KEEP:-}" ]; then echo "kept: $work"; else rm -rf "$work"; fi
+}
+trap cleanup EXIT
+
+# Everything burl writes outside the notebook goes under $work: settings,
+# the handoff socket, crash reports, the save lock. burl-ui writes the
+# real user config otherwise.
+export HOME="$work/home" XDG_CONFIG_HOME="$work/config" XDG_CACHE_HOME="$work/cache" \
+  XDG_STATE_HOME="$work/state" XDG_DATA_HOME="$work/data"
+mkdir -p "$HOME" "$XDG_CONFIG_HOME" "$XDG_CACHE_HOME" "$XDG_STATE_HOME" "$XDG_DATA_HOME"
+export BURL_UI_SETTINGS="$XDG_CONFIG_HOME/burl-settings.json"
+
+disp=""
+for d in $(seq 90 99); do
+  [ -e "/tmp/.X${d}-lock" ] && continue
+  disp=":$d"; break
+done
+[ -n "$disp" ] || die "no free display between :90 and :99"
+Xvfb "$disp" -screen 0 1280x800x24 +extension GLX >"$work/xvfb.log" 2>&1 &
+xvfb_pid=$!
+for _ in $(seq 1 50); do
+  DISPLAY="$disp" xdpyinfo >"$work/xdpy.txt" 2>&1 && break
+  kill -0 "$xvfb_pid" 2>/dev/null || die "Xvfb died: $(cat "$work/xvfb.log")"
+  sleep 0.1
+done
+grep -q "^    GLX$" "$work/xdpy.txt" || die "Xvfb came up without GLX"
+
+db="$work/run.burl"
+if [ -n "$notebook" ]; then
+  [ -f "$notebook" ] || die "no notebook at $notebook"
+  cp "$notebook" "$db"
+fi
+
+env_extra=()
+case "$control" in
+  resolver)
+    command -v socat >/dev/null || die "socat must be on PATH"
+    [ -n "${BURL_SLOW_RESOLVER_SO:-}" ] && [ -f "$BURL_SLOW_RESOLVER_SO" ] || die "set BURL_SLOW_RESOLVER_SO"
+    port=$((43180 + ${disp#:} - 90))
+    bash "$here/collector.sh" "$port" "$work/spans" >"$work/collector.log" 2>&1 &
+    collector_pid=$!
+    env_extra+=(BURL_TRACE=1 "BURL_TRACE_ENDPOINT=http://localhost:$port"
+                "LD_PRELOAD=$BURL_SLOW_RESOLVER_SO"
+                "BURL_SLOW_RESOLVER_MS=${BURL_SLOW_RESOLVER_MS:-3000}"
+                "BURL_UI_SCRIPT=create-child")
+    ;;
+  save) env_extra+=("BURL_UI_SCRIPT=create-child") ;;
+  idle) ;;
+  *) die "CONTROL must be resolver, save or idle" ;;
+esac
+
+env DISPLAY="$disp" BURL_UI_WINDOW=1280x800 BURL_UI_IDLE_FPS=60 \
+  BURL_UI_FRAME_LOG="$work/frames.tsv" "${env_extra[@]}" \
+  "$BURL_UI" "$db" >"$work/app.log" 2>&1 &
+app_pid=$!
+
+# Bind to our own window, by pid, and refuse otherwise (lib.sh's trap 2).
+win=""
+# 60 s: a large notebook is opened, and migrated, before the window exists
+# (`ui.cr` opens the database above `init_window`).
+for _ in $(seq 1 600); do
+  kill -0 "$app_pid" 2>/dev/null || die "burl exited: $(tail -5 "$work/app.log")"
+  win="$(DISPLAY="$disp" xdotool search --pid "$app_pid" --onlyvisible 2>/dev/null | head -1)"
+  [ -n "$win" ] && break
+  sleep 0.1
+done
+[ -n "$win" ] || die "no window for pid $app_pid -- refusing to fall back to a search by name"
+[ "$(DISPLAY="$disp" xdotool getwindowpid "$win" 2>/dev/null)" = "$app_pid" ] \
+  || die "window $win is not pid $app_pid's"
+
+# The thread column is judged against this pid: on Linux the main thread's
+# id IS the process id. That holds only if the nix wrapper exec'd into the
+# binary rather than forking it, so assert it rather than assume it.
+main_tid=$app_pid
+case "$(cat /proc/$app_pid/comm 2>/dev/null)" in
+  *burl-ui*) ;;
+  *) die "pid $app_pid is '$(cat /proc/$app_pid/comm 2>/dev/null)', not burl-ui -- the thread column cannot be judged against it" ;;
+esac
+
+sleep "$seconds"
+# A crash mid-run (FramePin raising Unpinned, say) still leaves a frame
+# log worth reading, so it is analysed first and failed afterwards.
+exited=""
+if kill -0 "$app_pid" 2>/dev/null; then
+  kill "$app_pid"
+  wait "$app_pid" 2>/dev/null
+else
+  exited="burl exited during the run: $(grep -m1 'Unhandled exception' "$work/app.log" || tail -1 "$work/app.log")"
+fi
+app_pid=""
+
+# An empty log after a crash is the crash, not a silent instrument: FramePin
+# raises on frame 1 after a migration before startup, and the first tick
+# writes nothing (an interval needs two).
+[ -s "$work/frames.tsv" ] || die "${exited:-the frame log is empty -- the instrument did not fire}"
+
+# Every line must carry the thread column. A log from a binary older than
+# it would otherwise pass the thread check by having nothing to judge.
+awk -F'\t' 'NF != 4 { bad++ } END { exit bad > 0 }' "$work/frames.tsv" \
+  || die "frame log lines without a thread column -- this binary predates it; refusing a verdict"
+awk -F'\t' -v main="$main_tid" '
+  $4 != main { off++; if (!first) { first = $1; firstw = $2; firstt = $4 } }
+  END {
+    printf "frames_off_main_thread: %d\n", off
+    if (off) printf "first_off_main_thread: frame %d, wall %d, tid %d (main %d)\n", first, firstw, firstt, main
+  }' "$work/frames.tsv" | tee "$work/threads.txt"
+
+# Every number below is read off files, and every line is labelled.
+awk -F'\t' -v stall="$stall_ms" '
+  # Frame 1: its interval spans the first frame one-time work (fonts, GL
+  # programs): 348 ms against 16.7 for frames 2-10 on the first idle run.
+  # It is reported, never judged.
+  $1 == 1 { printf "first_frame_ms: %.3f (not judged)\n", $3; next }
+  { n++; v[n]=$3; if ($3>max) {max=$3; maxf=$1; maxw=$2}; if ($3>=stall) s++ }
+  END {
+    asort(v)
+    printf "frames: %d\n", n
+    printf "median_ms: %.3f\n", v[int((n+1)/2)]
+    printf "p99_ms: %.3f\n", v[(int(n*0.99) > 0) ? int(n*0.99) : 1]
+    printf "max_ms: %.3f (frame %d, wall %d)\n", max, maxf, maxw
+    printf "frames_at_or_over_%d_ms: %d\n", stall, s
+  }' "$work/frames.tsv" | tee "$work/summary.txt"
+
+if [ "$control" = resolver ]; then
+  first_wall="$(head -1 "$work/frames.tsv" | cut -f2)"
+  grep '^slow-resolver:' "$work/app.log" >"$work/resolves.txt"
+  echo "resolves_total: $(wc -l <"$work/resolves.txt")"
+  awk -v first="$first_wall" -v pid="$(grep -o 'pid=[0-9]*' "$work/resolves.txt" | head -1 | cut -d= -f2)" '
+    { for (i=1;i<=NF;i++) { split($i,kv,"="); f[kv[1]]=kv[2] }
+      if (f["start_ms"] >= first) { inloop++; if (f["tid"]==pid) main++ } }
+    END { printf "resolves_in_loop: %d\nresolves_in_loop_on_main_thread: %d\n", inloop, main }' "$work/resolves.txt"
+  echo "export_bodies_received: $(ls "$work/spans" 2>/dev/null | wc -l)"
+fi
+
+# A frame off the main thread fails the run whatever EXPECT says: it drew
+# from a thread without the GL context, and its interval is meaningless.
+# On 1.21 this is what S0's resolver control called "NO STALL".
+off="$(sed -n 's/^frames_off_main_thread: \([0-9]*\)/\1/p' "$work/threads.txt")"
+case "$off" in ''|*[!0-9]*) die "no frames_off_main_thread count -- refusing a verdict" ;; esac
+if [ "$off" -gt 0 ]; then
+  echo "verdict: MIGRATED -- $off frame(s) drawn off the main thread ($control)${exited:+; $exited}"
+  exit 1
+fi
+[ -z "$exited" ] || die "$exited"
+
+max="$(sed -n 's/^max_ms: \([0-9.]*\).*/\1/p' "$work/summary.txt")"
+# An empty max is a broken instrument, never a quiet frame: `"" < 250` is
+# true in awk, and the first run of this script printed QUIET off exactly
+# that.
+case "$max" in ''|*[!0-9.]*) die "no max_ms in the summary -- refusing a verdict" ;; esac
+if [ "$expect" = stall ]; then
+  awk -v m="$max" -v t="$stall_ms" 'BEGIN { exit !(m >= t) }' \
+    && { echo "verdict: STALL as expected ($control, max ${max} ms >= ${stall_ms})"; exit 0; } \
+    || { echo "verdict: NO STALL, expected one ($control, max ${max} ms < ${stall_ms})"; exit 1; }
+else
+  awk -v m="$max" -v t="$quiet_ms" 'BEGIN { exit !(m < t) }' \
+    && { echo "verdict: QUIET as expected ($control, max ${max} ms < ${quiet_ms})"; exit 0; } \
+    || { echo "verdict: STALLED, expected quiet ($control, max ${max} ms >= ${quiet_ms})"; exit 1; }
+fi

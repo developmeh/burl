@@ -135,6 +135,29 @@
                   ++ [ "-DSUPPORT_BUSY_WAIT_LOOP:BOOL=FALSE" "-DSUPPORT_PARTIALBUSY_WAIT_LOOP:BOOL=FALSE" ];
               });
             })
+            # #569: Crystal 1.21.0 from Paul's nixpkgs PR 563879
+            # (https://github.com/NixOS/nixpkgs/pull/563879, head
+            # dd950bb1ac5285600e345f5b8ea26559e28d75c0). The pinned
+            # nixpkgs stops at 1.19.1, and ADR-0049 was ruled on the
+            # condition that the compiler is bumped first (Paul,
+            # 2026-09-25).
+            #
+            # `nix/crystal-pr/` holds that commit's three files,
+            # byte-identical to it. They are called against THIS
+            # nixpkgs, so the compiler changes and the libraries it
+            # links do not. The PR's head is newer than our pin, and one
+            # line of its build-package.nix (CRYSTAL_WORKERS in
+            # preConfigure) comes from nixpkgs master rather than from
+            # the PR.
+            #
+            # This replaces `crystal` itself rather than adding a second
+            # attribute. So everything here that names `pkgs.crystal`
+            # compiles with 1.21, and that includes `shards` and
+            # crystalline's `buildCrystalPackage`. Delete this overlay
+            # and the directory once `inputs.nixpkgs` carries the PR.
+            (final: prev: {
+              crystal = (final.callPackage ./nix/crystal-pr/default.nix { }).crystal_1_21;
+            })
           ];
         };
         devShells.default = pkgs.mkShell {
