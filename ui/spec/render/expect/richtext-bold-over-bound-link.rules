@@ -117,3 +117,29 @@ rich_spans [{"from":0,"to":63,"bold":true,"italic":false},{"from":63,"to":69,"bo
 # blue is off because that run is on the third line and outside it.
 rich_toolbar bold:on italic:mixed color-red:mixed color-blue:off
 rich_pending none
+
+# The rich-text WRAP, measured (Open, 2026-09-26). The editing view
+# wraps a richtext note by measuring each row in the faces it is drawn
+# in (`App#body_measure_with`'s richtext arm, #95). Measure it in plain
+# faces instead and the bold rows here are drawn wider than they were
+# measured, so they overflow and are clipped at the pane's right edge.
+# Measured with that arm reverted: "started]]Bold, italic" runs into the
+# edge and loses its comma.
+#
+# `body_lines` is the rule that sees it: 7 wrapped rows on master and 6
+# with the arm reverted, since the overflowing wrap packs the note into
+# one fewer row. (`body_selection 4` above also goes red, 4 bands to 3,
+# but only because select-all draws one band per wrapped row -- an
+# accident of this script, where `body_lines` states the wrap itself.)
+# `body_right_margin` CANNOT see it: it fails only when
+# ink stops MORE than N px short of the edge (#209's under-fill), and an
+# overflow reaches the edge (gap 0, measured), so it passes. It is here
+# for the under-fill it does guard: master stops 17 px short.
+#
+# There is no "ink on the last column" rule to add instead, and that is
+# deliberate. The wrapper keeps no right margin -- text starts at
+# `#body_text_x` and wraps at `#body_text_width`, the pane less only the
+# conflict gutter (app_write_conflicts.cr) -- so a row that exactly fills
+# the width legitimately inks the last column.
+body_lines 7
+body_right_margin 20

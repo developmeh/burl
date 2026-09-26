@@ -715,6 +715,26 @@ describe Burl::SmartView do
       SV.parse(SV.body(opened)).query.should eq(every)
     end
 
+    # #538's `archived:` takes exactly one value, `include`, and the
+    # round trip above specs only that ACCEPT. These are the refusals:
+    # anything else is refused rather than read as "yes" (ADR-0039's
+    # "refuse, do not guess"). `archived:exclude` staying a refusal is
+    # ruled: absent already means excluded, and a second spelling of the
+    # default would be a population invented here. Each value is its own
+    # example so each can go red on its own.
+    {
+      "archived:exclude" => "the default spelled out",
+      "archived:Include" => "the right word in the wrong case",
+      "archived:"        => "no value at all",
+      "archived:yes"     => "a plausible junk value",
+    }.each do |line, why|
+      it "refuses #{line} (#{why}) and does not include archived notes" do
+        parsed = SV.parse("find:needle\n#{line}")
+        parsed.refused.should eq([line])
+        parsed.query.include_archived?.should be_false
+      end
+    end
+
     it "fails when Query grows a field this round trip does not set" do
       # The tripwire, and it is the guard that matters. A round trip
       # only ever covers what its own fixture sets, so a field added
