@@ -69,6 +69,10 @@ empty_table="$work/empty-table"
 : >"$empty_table"
 export REGION_DRAWN_TABLE="$empty_table"
 export REGION_EXEMPTIONS="$empty_table"
+# ...and rule 5's minimum, for the same reason: almost every fixture here
+# carries no covering panel, and "found none" is a true statement about
+# a fixture and a meaningless one. The cases for rule 5 set it back to 1.
+export REGION_DRAWN_MIN_PANELS=0
 
 failures=0
 checked=0
@@ -479,6 +483,30 @@ expect 0 "a region with no border ring is not a covering panel" -- \
 write_manifest_with_overlay "$work/card" null body.card body.card.border
 expect 0 "a ring outside the panel. namespace is not a covering panel" -- \
   bash "$drawn_check" "$work/card.cr" "$work/card"
+
+# Rule 5's absence half (the support seat, on d6f5be84): a corpus with
+# no covering panel is refused, because it means the ring or the prefix
+# changed shape and the rule has stopped looking. The positive control
+# is the seat's own scenario: the same frame as `panel-named`, its ring
+# renamed. With the minimum at its real value of 1 it goes red...
+write_regions "$work/ring.cr" panel.alpha panel.alpha.ring
+write_manifest_with_overlay "$work/ring-renamed" panel.alpha panel.alpha panel.alpha.ring
+expect_saying 1 "rule 5 found 0 covering-panel" \
+  "a corpus whose rings were renamed is refused, not passed with 0 checked" -- \
+  env REGION_DRAWN_MIN_PANELS=1 \
+  bash "$drawn_check" "$work/ring.cr" "$work/ring-renamed"
+
+# ...while the frame with its ring intact passes at the same minimum...
+expect 0 "...and the same frame with its ring intact passes at a minimum of 1" -- \
+  env REGION_DRAWN_MIN_PANELS=1 \
+  bash "$drawn_check" "$work/panel.cr" "$work/panel-named"
+
+# ...and --partial holds the refusal back: a holed corpus may just be
+# missing every panel frame. The absence control, on a subset with no
+# panel in it at all.
+expect 0 "...and --partial holds the zero back, being an absence" -- \
+  env REGION_DRAWN_MIN_PANELS=1 \
+  bash "$drawn_check" "$work/strip.cr" "$work/strip" --partial
 
 # The count on the ok line is how a green run says it looked: one
 # covering-panel frame in this corpus of one.

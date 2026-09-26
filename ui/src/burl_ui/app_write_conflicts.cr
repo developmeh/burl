@@ -568,7 +568,11 @@ module Burl
         # neither asserted nor decorated. It sits inside the body pane, which
         # is its parent. The card is not `panel.line_conflict` -- that panel
         # draws only in `Mode::LineConflict`, and this card never does.
-        record_region("body.conflict_hover", x, y, w, h)
+        # Declared by the card's kit Surface (#571 slice 4), at the point in
+        # the draw it always was; the ring below is still recorded here, as
+        # every panel's is by its drawer.
+        each_kit_surface_region(kit_surface(HostSurface::Id::ConflictHover),
+          RaylibCompose::Rect.new(x, y, w, h)) { |name, rx, ry, rw, rh| record_region(name, rx, ry, rw, rh) }
         record_thin_outline("body.conflict_hover.border", x, y, w, h)
         text_w = w - 2 * LINE_CONFLICT_PAD
         row_y = y + LINE_CONFLICT_PAD

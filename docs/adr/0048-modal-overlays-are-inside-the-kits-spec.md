@@ -152,3 +152,25 @@ outside, for slice 4.
 
 Moving each `HostPanel`'s drawing into the canvas is one change per
 panel, priced when slice 3 closed, and is not this ADR's to require.
+
+## Decided in slice 4
+
+**2026-09-26, lane-571, on slice 3's reading.** The five popup menus
+(file, context, view, section, spell) are `HostPanel`s too, declaring no
+region (`Panel#region?` false). They were only ever overlay labels, and
+`regions.cr` refuses them a region on purpose. So `App#open_kit_panel`
+now answers for every mode with an overlay, and `#modal_overlay` is that
+one exhaustive map rather than two.
+
+The two in-body cards -- the link picker (#41) and the write-conflict
+hover card (#338) -- cover nothing and are never the overlay. So they
+are kit `Surface`s (`HostSurface`), handed the body pane they are
+clipped to. The hover card declares `body.conflict_hover` and the link
+picker declares nothing, as before.
+
+The kit's z-order is still today's order and nothing more, now five
+positions: inside the body scissor before the hover card (the spell
+menu, which the card can be up beside), inside it after (the
+line-conflict resolver), over both panes, after the CONTEXT column (the
+section and view menus, #494, #497), and over the footer (the file
+browser). Every overlay stays under the body scissor where it was.

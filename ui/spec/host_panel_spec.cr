@@ -43,6 +43,11 @@ private NAMES = {
   Burl::UI::HostPanel::Id::MergePreview => "panel.merge_preview",
   Burl::UI::HostPanel::Id::ImportPick   => "panel.import_pick",
   Burl::UI::HostPanel::Id::Tracing      => "panel.tracing",
+  Burl::UI::HostPanel::Id::FileMenu     => "file_menu",
+  Burl::UI::HostPanel::Id::ContextMenu  => "context_menu",
+  Burl::UI::HostPanel::Id::ViewMenu     => "view_menu",
+  Burl::UI::HostPanel::Id::SectionMenu  => "section_menu",
+  Burl::UI::HostPanel::Id::SpellMenu    => "spell_menu",
 }
 
 describe Burl::UI::HostPanel do
@@ -69,14 +74,22 @@ describe Burl::UI::HostPanel do
     got.should eq [{"panel.merge_preview", {17, 19, 302, 202}}, {"panel", {17, 19, 302, 202}}]
   end
 
-  # ADR-0024 §10 left the picker out of the promise list: it covers the
-  # frame without being a region anybody can bind to.
-  it "declares no region for the icon picker, which is an overlay label only" do
-    panel = Burl::UI::HostPanel.new(FakeHost.new, Burl::UI::HostPanel::Id::IconPicker)
-    got = [] of String
-    panel.each_region(panel.placement(VIEW)) { |n, _| got << n }
-    got.should be_empty
-    panel.overlay(panel.placement(VIEW))[0].should eq "icon_picker"
+  # ADR-0024 §10 left the picker out of the promise list, and `regions.cr`
+  # refuses the five popup menus a region: each covers the frame without
+  # being a region anybody can bind to. Every other panel has both.
+  it "declares no region for the icon picker or a popup menu, which are overlay labels only" do
+    label_only = %w[icon_picker file_menu context_menu view_menu section_menu spell_menu]
+    Burl::UI::HostPanel::Id.values.each do |id|
+      panel = Burl::UI::HostPanel.new(FakeHost.new, id)
+      got = [] of String
+      panel.each_region(panel.placement(VIEW)) { |n, _| got << n }
+      if label_only.includes?(panel.name)
+        got.should be_empty
+      else
+        got.should eq [panel.name, "panel"]
+      end
+      panel.overlay(panel.placement(VIEW))[0].should eq panel.name
+    end
   end
 
   it "draws by the host's own drawer and touches no canvas" do

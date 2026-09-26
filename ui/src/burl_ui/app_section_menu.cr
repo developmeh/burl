@@ -195,7 +195,8 @@ module Burl
         draw_popup_menu(@section_menu)
       end
 
-      # The menu's rectangle, for `#modal_overlay_bounds`.
+      # The menu's rectangle, for its kit declaration (`#host_panel_bounds`,
+      # #571 slice 4), which is what `#modal_overlay_bounds` reads.
       def section_menu_bounds : Tuple(Int32, Int32, Int32, Int32)?
         popup_bounds(@section_menu)
       end
