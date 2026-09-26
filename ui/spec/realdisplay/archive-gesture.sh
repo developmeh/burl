@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# realdisplay: case
 # #538's archive gesture, driven by a real mouse and a real keyboard
 # (#428). Run it with `just realdisplay`.
 #
@@ -47,7 +48,8 @@ cd "$(dirname "$0")" || exit 1
 
 MENU_ROW_H=22
 MENU_W=170
-ARCHIVE_INDEX=5   # New sibling, New child, Rename, Icon..., Copy reference >, ARCHIVE, Delete
+# ARCHIVE_INDEX is NOT written here: it is read out of the app at run time,
+# by label, in `find_archive_row` below.
 
 # `PopupMenu#open_at(x, y, ...)` puts the menu's origin exactly at the
 # click, so row N sits at `y + N*22 + 11`. Derived rather than measured
@@ -77,7 +79,51 @@ arm() {
   rd_click $(( 10 + MENU_W / 2 )) $(( 31 + ARCHIVE_INDEX * MENU_ROW_H + MENU_ROW_H / 2 ))
 }
 
+# --- 0: where Archive IS, read off the app's own record -------------
+#
+# **By label, not by index.** This case used to hard-code `ARCHIVE_INDEX=5`
+# (New sibling, New child, Rename, Icon..., Copy reference >, ARCHIVE,
+# Delete). 4461ca16 (2026-09-24) put `Format >`, `View >` and `Search in...`
+# above Archive, so row 5 became a submenu, and the case went red at "a
+# real click on the menu row arms it" while archiving worked for a person.
+# The row-1 note is todo.txt, so `View >` is present and Archive is 8th of
+# 10; for any other format it would be 7th. A number here would go stale
+# the next time the menu changes, the same way.
+#
+# So a one-shot probe opens the same menu `arm` opens and quits, and the
+# case reads the manifest's `context_menu` array: the labels the open menu
+# actually holds, in order (app_manifest_pickers.cr). Rows are still derived,
+# since the menu has no regions: origin at the click, 22 px each.
+#
+# The probe is SCRIPTED (`right-click:10:31,quit`), a second burl-ui on the
+# same private display, against its own copy of the same seeded demo. It
+# has to be. The manifest is written only when the frame loop ends cleanly;
+# with the menu open, a real Ctrl+Q is taken by the menu, and there is no
+# SIGTERM handler (measured: no manifest either way). It only READS the
+# menu. The gesture under test stays real, and the controls below run after
+# it, against the real window.
+#
+# A missing "Archive" is a FAIL, named, and the case stops: every check
+# below would otherwise be clicking an unknown row. **If "arms it" ever goes
+# red while this passed, suspect the row geometry next, not the product.**
+menu_labels() { # manifest -> the open context menu's labels, one per line
+  perl -MJSON::PP -e 'local $/; open my $f, "<", $ARGV[0] or exit; my $j = eval { decode_json(<$f>) } or exit; print "$_\n" for @{ $j->{context_menu} // [] }' "$1"
+}
+find_archive_row() { # manifest -> 0-based index of "Archive", or nothing
+  menu_labels "$1" | grep -nx 'Archive' | head -1 | cut -d: -f1 | awk '{ print $1 - 1 }'
+}
 rd_start
+MENU_MANIFEST="$RD_WORK/menu.json"
+BURL_UI_WINDOW="${RD_WINDOW:-800x450}" DISPLAY="$RD_DISP" BURL_UI_MANIFEST="$MENU_MANIFEST" \
+  BURL_UI_SCRIPT="right-click:10:31,quit" timeout 60 "$BURL_UI" "$RD_WORK/menu-probe.burl" >"$RD_WORK/menu-probe.log" 2>&1
+ARCHIVE_INDEX="$( [ -s "$MENU_MANIFEST" ] && find_archive_row "$MENU_MANIFEST")"
+if [ -z "$ARCHIVE_INDEX" ]; then
+  labels="$( [ -s "$MENU_MANIFEST" ] && menu_labels "$MENU_MANIFEST" | paste -sd, - )"
+  printf '  %-4s %-56s %s\n' FAIL "the context menu has an Archive row" "${labels:-<no manifest written>}"
+  exit 1
+fi
+rd_note "Archive is row $ARCHIVE_INDEX of the context menu (read from the manifest, by label)"
+
 rd_note "fixture: $(rd_sql 'SELECT COUNT(*) FROM notes WHERE parent_id IS NULL AND archived = 0;') unarchived root(s), $(rd_sql 'SELECT COUNT(*) FROM notes WHERE archived = 1;') archived"
 [ "$(rd_sql 'SELECT COUNT(*) FROM notes WHERE parent_id IS NULL AND archived = 0;')" -ge 2 ] \
   || rd_die "fixture did not seed -- every result below would be vacuous"

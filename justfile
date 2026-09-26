@@ -1450,10 +1450,58 @@ realdisplay:
     # One `nix shell` for the whole run, never one per call: a per-call
     # shell is what #428 blames for stretching a nominal 0.3s hold past
     # the repeat threshold, turning one press into four.
+    #
+    # ## Every case, each with its own verdict
+    #
+    # A case is a `.sh` under ui/spec/realdisplay/ carrying the exact line
+    # `# realdisplay: case`; its exit status is its verdict. A support
+    # file carries `# realdisplay: helper` (lib.sh). **A `.sh` carrying
+    # neither is refused, not skipped**: the directory also holds things
+    # that are neither (#569 S0 adds frame-stall.sh, which takes
+    # arguments, and collector.sh, a server), and a glob that quietly
+    # dropped an undeclared file would read as "all cases passed" about a
+    # case that never ran. For the same reason, an empty case list is
+    # refused rather than reported green.
+    dir=ui/spec/realdisplay
+    cases=()
+    undeclared=()
+    for f in "$dir"/*.sh; do
+      [ -e "$f" ] || continue
+      if grep -qx '# realdisplay: case' "$f"; then
+        cases+=("$f")
+      elif ! grep -qx '# realdisplay: helper' "$f"; then
+        undeclared+=("$f")
+      fi
+    done
+    if [ "${#undeclared[@]}" -gt 0 ]; then
+      echo "realdisplay: refusing -- these declare neither '# realdisplay: case' nor '# realdisplay: helper':" >&2
+      printf '  %s\n' "${undeclared[@]}" >&2
+      exit 2
+    fi
+    if [ "${#cases[@]}" -eq 0 ]; then
+      echo "realdisplay: refusing -- no '# realdisplay: case' under $dir, and nothing run is not a pass" >&2
+      exit 2
+    fi
+
     export BURL_UI="$PWD/result-ui/bin/burl-ui"
     nix shell nixpkgs#xdotool nixpkgs#xorg.xdpyinfo nixpkgs#imagemagick \
               nixpkgs#xorg.xorgserver nixpkgs#sqlite \
-      -c bash ui/spec/realdisplay/archive-gesture.sh
+      -c bash -c '
+        failed=0
+        for c in "$@"; do
+          echo "== realdisplay: $c"
+          bash "$c"
+          rc=$?
+          if [ "$rc" -eq 0 ]; then
+            echo "realdisplay: PASS $c"
+          else
+            echo "realdisplay: FAIL $c (exit $rc)"
+            failed=$((failed + 1))
+          fi
+        done
+        echo "realdisplay: $# case(s), $failed failed"
+        [ "$failed" -eq 0 ]
+      ' realdisplay "${cases[@]}"
     status=$?
 
     if [ "$status" -ne 0 ]; then

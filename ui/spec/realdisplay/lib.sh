@@ -1,3 +1,4 @@
+# realdisplay: helper
 # Shared scaffolding for a real-display pass (#428).
 #
 # `BURL_UI_SCRIPT` dispatches straight into `App#build_actions` and never
