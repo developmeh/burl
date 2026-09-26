@@ -2029,6 +2029,21 @@
           mkdir -p $out
           ${harnessInvocation { outDir = "$out"; }}
         '';
+
+        # #331's monitor clamp, end to end (#463): the real binary on an
+        # Xvfb whose screen is the monitor, with NO `BURL_UI_WINDOW`, at
+        # four screen sizes and one override control. The render suite
+        # cannot reach this path (it sets `BURL_UI_WINDOW` on every
+        # scenario); `window_clamp_spec.cr` pins the arithmetic, and this
+        # pins that `ui.cr` runs it and X honours it. The script carries
+        # the cases and the measurement that made it a gate.
+        burl-monitor-clamp = pkgs.runCommand "burl-monitor-clamp"
+          { nativeBuildInputs = renderDeps ++ [ pkgs.jq ]; } ''
+          export HOME=$TMPDIR
+          export LIBGL_DRIVERS_PATH="${pkgs.mesa}/lib/dri"
+          export LIBGL_ALWAYS_SOFTWARE=1
+          bash ${./spec/monitor-clamp-check.sh} ${renderClient}/bin/burl-ui $out
+        '';
       };
     };
 }
