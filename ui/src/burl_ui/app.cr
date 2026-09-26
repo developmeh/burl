@@ -4132,26 +4132,10 @@ module Burl
         row_index = @tree_scroll.offset + (py - top) // ROW_HEIGHT
         rows = @tree.visible_rows
         return unless row = rows[row_index]?
-        # Everything left of the title toggles: the indent and both
-        # gutter cells, the chevron's and the icon's. Derived from the
-        # same expression that *draws* the row rather than from an
-        # "~8px/char" estimate of it -- see `#title_pen_x` for what the
-        # estimate cost (ticket #126: at depth 0 the live region stopped
-        # at 16px while the marker drew out to 24, so clicking the
-        # chevron did nothing and clicking the padding at 2 toggled), and
-        # for why the icon cell is deliberately live too (#132/#134).
-        #
-        # **This is also #208's fix, and it supersedes it.** That ticket
-        # found the same bug from the other side and answered it with
-        # `TreeHit.marker_column_width`, an estimate widened to include
-        # `TEXT_X` -- 26px at depth 0, "two pixels short of the label"
-        # against a title that then started at 28. With the icon gutter
-        # the title starts at 45, so that number now stops halfway
-        # through the icon cell: right about the old layout, wrong about
-        # this one, and wrong silently. `#title_pen_x` cannot drift that
-        # way because it is the expression the draw pass uses. See
-        # `tree_hit.cr`, which still holds #208's arithmetic and its
-        # spec and is no longer what this line asks.
+        # Everything left of the title toggles: the indent and both gutter
+        # cells. Derived from `#title_pen_x`, the expression the draw pass
+        # uses, never an estimate (#126, #208).
+        # Why: docs/design/app/tree-input.md#tree-click-toggle-zone
         if row.has_children && px < title_pen_x(row, @settings.font_size)
           @tree.toggle_expand(row.item.id)
           # A second click on the expand marker is a second *toggle*, not
@@ -5394,20 +5378,10 @@ module Burl
         # also fell through to `"up"` would reorder the row *and* walk
         # off it in the same frame.
         #
-        # Alt+Left is the mockup's "go back through followed links", and
-        # it is real since D7 (ticket #1) -- it was left as plain
-        # collapse until then rather than binding half of a navigation
-        # pair. Alt+Right stays expand: there is no forward, on purpose
-        # (see `#navigate_back!`), and binding one would be the same
-        # half-a-pair mistake in the other direction.
-        #
-        # All four repeat (`#key_repeated?`, ticket #32): walking a long
-        # outline by tapping Down once per row is the complaint that
-        # opened that ticket. Alt+Up/Alt+Down repeat too, and that is a
-        # deliberate call rather than an oversight -- holding them drags
-        # a note up through its siblings, which is the same "the hold is
-        # the gesture" argument, and each step is a single undoable
-        # reorder either way.
+        # Alt+Left goes back through followed links; Alt+Right expands, and
+        # there is no forward, on purpose (`#navigate_back!`). All four
+        # repeat, Alt+Up/Alt+Down included (#32).
+        # Why: docs/design/app/tree-input.md#tree-alt-arrows
         #
         # An arrow also hands the view back to the selection, whether or
         # not it moves one (ticket #75): `Scrollbar#follow` re-arms itself
@@ -5453,21 +5427,9 @@ module Burl
         # Escape, and it is asked **before the mouse arms below rather
         # than after them**, which it did not have to be until #325.
         #
-        # The tree's drag is answered by `#handle_tree_mouse` at the
-        # bottom of this method, so an Escape block sitting above that
-        # call was reached on every frame of a tree drag whatever the
-        # button was doing. `#handle_matrix_mouse` is not at the bottom
-        # -- it has to intercept the *press*, ahead of the arm that
-        # opens the editor -- and it consumes the frame for as long as
-        # the button is held. Left where it was, this branch was
-        # unreachable for the whole of a quadrant drag, and Escape
-        # cancelled nothing.
-        #
-        # Found by driving the built binary with xdotool, which is the
-        # only thing that could: a scripted step reaches
-        # `#assign_matrix_task!` directly and never runs this method at
-        # all, so no render scenario is capable of seeing it. HANDOFF
-        # says that in general; this is the specific case.
+        # It must stay above `#handle_matrix_mouse`, which consumes every
+        # frame of a quadrant drag (#325); only a real display can see it.
+        # Why: docs/design/app/tree-input.md#escape-before-the-mouse
         #
         # In `Tree` mode Escape means abandon whatever gesture is
         # half-finished: the tree drag (the `esc cancels` the footer's
@@ -5487,27 +5449,10 @@ module Burl
         # is the key that closes what is visible. Without this arm the
         # strip could be drawn in `Tree` with no key reaching it.
         #
-        # ...and #538's armed archive, which is the sixth member and was
-        # **missed when it was added**. The gesture landed with
-        # `disarm_archive!` inside the `"escape"` entry, which is correct
-        # and was unreachable: this guard is an explicit enumeration of
-        # the states Escape may leave, and a state not named here cannot
-        # dispatch the action that would leave it. So Escape did nothing
-        # at all on an armed row.
-        #
-        # Worth the paragraph because of how it stayed hidden. The
-        # scenario written for it -- `archive-disarmed`, script
-        # `archive,escape` -- dispatches `"escape"` straight into
-        # `#build_actions` and **never runs this method**, so it passed
-        # against the broken build and would pass against it forever.
-        # That is precisely what the note at the top of this comment
-        # says about `#assign_matrix_task!`, one member and one lane
-        # apart, and it was read while this was being written.
-        #
-        # This one is the most costly of the six to have missing: the
-        # other five abandon a drag, a removal, an offer or a strip, and
-        # this one is the only question standing in front of a step that
-        # squashes a note's history.
+        # ...and #538's armed archive. This guard is an explicit enumeration
+        # of the states Escape may leave: a state not named here cannot
+        # dispatch the action that would leave it.
+        # Why: docs/design/app/tree-input.md#escape-armed-archive
         if !cell_keys && Raylib::KeyboardKey::Escape.pressed? &&
            (@drag_item_id || matrix_dragging? || @armed_attachment ||
            shader_offer_visible? || @search_open || @armed_archive)
@@ -5534,27 +5479,10 @@ module Burl
           return if @read_dragging
         end
 
-        # The three arms below used to be three hit tests written out
-        # here; since #510 they are `PressRoute.tree_press`'s arms, for
-        # the reason that module was built and the reason it had only
-        # half of what it needed.
-        #
-        # **The drawer's arm is the one that was missing, and it is why
-        # this is a table now.** All three of these arms were pane-shaped
-        # -- the body pane, the CONTEXT column, and `#handle_tree_mouse`,
-        # which hit-tests the tree pane alone. The search strip is in
-        # none of them: it sits below `#content_h`, where no pane
-        # reaches. So a press in it reached no router at all in this
-        # mode, and every gesture the drawer has was inert here (#510).
-        #
-        # `Mode::Search` was never meant to be the only mode the strip is
-        # live in. `Mode`'s own comment says a click into the tree or the
-        # pane leaves the mode and leaves the strip up, and that "a click
-        # back into a field takes the keys again" -- the half that was
-        # never wired. `#update_tasks`, `#update_dictionary` and
-        # `#update_find` each call `#handle_click` unconditionally and so
-        # were always fine; this mode is the one that hit-tests instead,
-        # which is exactly how it acquired a hole the others could not.
+        # The three arms are `PressRoute.tree_press`'s (#510), and the search
+        # strip has one because it sits below `#content_h`, where no pane
+        # reaches.
+        # Why: docs/design/app/tree-input.md#tree-press-routing
         #
         # **Deliberately here, inside the mode's own method, rather than
         # before the `case @mode` in `#update`.** Fifteen modes are modal
@@ -5605,16 +5533,9 @@ module Burl
         # real, readable view now, not a pane that only exists while it
         # has the caret.
         #
-        # Over the body *pane*, which is narrower than the `mx >=
-        # @body_pane_x` this used to ask (#211): that reached everything
-        # to the right of the divider, so a wheel over the CONTEXT
-        # column's backlink list scrolled the note underneath it.
-        #
-        # Through `PressRoute` since #235, which is the same predicate
-        # `#update_edit_body` now asks. These were two lines in two
-        # files, and that is precisely why #211 fixed this one and left
-        # the editor's copy reading an unbounded x-band until #217 found
-        # it again.
+        # Over the body *pane*, not everything right of the divider, through
+        # `PressRoute` -- the same predicate `#update_edit_body` asks.
+        # Why: docs/design/app/tree-input.md#tree-wheel-body-pane
         #
         # #332's matrix gets first refusal, and only in this mode: the
         # body pane holds four independently scrolled cells there, so
@@ -5694,23 +5615,8 @@ module Burl
             # chain is what makes the keyboard model readable in one
             # place.
             #
-            # `F` rather than `K` because search is not the place to be
-            # original: every other application the user has open binds
-            # it here, and the cost of being wrong is that people
-            # conclude burl has no search. "Or Cmd" needed nothing new --
-            # `@accel_down` has meant "Ctrl on Linux, Cmd on darwin"
-            # since it was written.
-            #
-            # Ctrl-K is *not* kept as an alias, and that is a decision
-            # rather than an oversight (#150 left it open). Two `elsif`
-            # arms are free at runtime but not free in the keyboard
-            # model, which is a document people read; and in an app whose
-            # bodies are full of `[[wiki links]]`, `K` is the letter an
-            # insert-link chord will want, which an alias for a verb that
-            # already has a menu row would be squatting on. The
-            # discoverable route #150 named as the condition for retiring
-            # it -- the File menu's "Find" row -- landed with this change
-            # (#151), so the condition is met rather than deferred.
+            # Ctrl-K is deliberately not an alias.
+            # Why: docs/design/app/tree-input.md#ctrl-f-find
             # With Shift, the search drawer (#496): Sublime's own "Find in
             # Files" chord, the reference note 81 §2 names, ratified by
             # Paul 2026-09-10. Ctrl+F stays the title quick-jump (§14 Q6).
@@ -5722,16 +5628,8 @@ module Burl
             # every chord in one place is what makes the keyboard model
             # readable at all.
             #
-            # `T` for tasks, and it was free: this app has no tabs for it
-            # to mean what a browser means by it, and nothing else here
-            # wanted the letter. The closing half of the binding lives in
-            # `#update_tasks` (Ctrl+T again dismisses), which is the same
-            # one-binding-written-twice `Ctrl+F` documents above.
-            #
-            # The File menu's "Tasks" row is the discoverable route --
-            # #150's own condition for a chord not being the only way to
-            # learn a feature exists, met on the way in rather than
-            # deferred this time.
+            # Ctrl+T again, in `#update_tasks`, dismisses it.
+            # Why: docs/design/app/tree-input.md#ctrl-t-tasks
             @actions["tasks"].call
             # The four file verbs the mockup's keyboard model gives a
             # chord (frame 7). `"open-database"` and `"quit"` already
