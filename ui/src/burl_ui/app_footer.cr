@@ -522,10 +522,22 @@ module Burl
 
       # --- drawing ----------------------------------------------------
 
-      FOOTER_LINE     = Chrome.rule
-      FOOTER_TEXT     = Chrome.text
-      FOOTER_CHIP_OFF = Chrome.hint
-      FOOTER_CHIP_ON  = Chrome.ink
+      private def footer_line_color : Raylib::Color
+        Chrome.rule
+      end
+
+      private def footer_text_color : Raylib::Color
+        Chrome.text
+      end
+
+      private def footer_chip_off_color : Raylib::Color
+        Chrome.hint
+      end
+
+      private def footer_chip_on_color : Raylib::Color
+        Chrome.ink
+      end
+
       # Horizontal padding inside a chip, and the gap between two of
       # them. Small: the pair is one control, not two buttons.
       FOOTER_CHIP_PAD = 4
@@ -565,7 +577,7 @@ module Burl
         # This was the first of the two sites #324 converted by hand;
         # #329 finished the other nine and gave all eleven one spelling,
         # which is where the argument above now lives in full.
-        draw_hrule(0, y, @window_w, FOOTER_LINE)
+        draw_hrule(0, y, @window_w, footer_line_color)
         # The rule as a region (#250, ADR-0024 §10 D2: edges carry character
         # first): the rectangle `#draw_hrule` fills, from the same arguments
         # and through the same `ThinLines` arithmetic, zero-width guard
@@ -580,7 +592,7 @@ module Burl
         save_text = footer_save_state
         save_w = measure_text(save_text, FOOTER_FONT_SIZE)
         save_x = @window_w - FOOTER_PAD - save_w
-        draw_text(save_text, save_x, text_y, FOOTER_FONT_SIZE, FOOTER_TEXT)
+        draw_text(save_text, save_x, text_y, FOOTER_FONT_SIZE, footer_text_color)
         # Ticket #140. Every zone below is recorded with the width it was
         # actually measured at, not a nominal one -- the same "cannot
         # disagree with the pixels" contract `@footer_file_text` keeps for
@@ -607,7 +619,7 @@ module Burl
           # this app's word for "this is the active one" everywhere else.
           Raylib.draw_rectangle(x, y + 2, widths[i], FOOTER_H - 4, HIGHLIGHT) if lit
           draw_text(label, x + FOOTER_CHIP_PAD, text_y, FOOTER_FONT_SIZE,
-            lit ? FOOTER_CHIP_ON : FOOTER_CHIP_OFF)
+            lit ? footer_chip_on_color : footer_chip_off_color)
           x += widths[i] + FOOTER_CHIP_GAP
         end
         # The chip strip as one target rather than one per chip. A chip is
@@ -626,7 +638,7 @@ module Burl
         file_text = Footer.truncate(footer_file_details, chips_x - FOOTER_PAD - file_x) do |s|
           measure_text(s, FOOTER_FONT_SIZE)
         end
-        draw_text(file_text, file_x, text_y, FOOTER_FONT_SIZE, FOOTER_TEXT)
+        draw_text(file_text, file_x, text_y, FOOTER_FONT_SIZE, footer_text_color)
         # The *truncated* string's width, for the same reason
         # `@footer_file_text` records the truncated string: the zone is as
         # wide as what reached the framebuffer, not as wide as the path

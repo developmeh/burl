@@ -1,0 +1,125 @@
+require "./spec_helper"
+require "../src/burl_ui/theme"
+require "../src/burl_ui/settings"
+
+# The data half of "the chrome follows the theme" (#250). `chrome.cr`
+# itself cannot be required here -- it builds `Raylib::Color`s and this
+# binary vendors no raylib-cr (#272) -- but every colour it returns is
+# one of four `Theme` reads, and those are plain data.
+private alias Theme = Burl::UI::Theme
+private alias RGB = Burl::UI::Theme::RGB
+
+describe "the chrome's slots" do
+  # **The zero-pixel property of every BURL frame rests on these four
+  # values, not on `chrome.cr`.** The roles read these slots, and these
+  # are exactly the stock greys the roles replaced. If one is retuned,
+  # every BURL golden that draws that role moves.
+  it "puts BURL's chrome slots on the stock greys the roles replaced" do
+    Theme::BURL.base01.should eq RGB.new(200, 200, 200)   # LIGHTGRAY: rule, control, faint, selection_dim
+    Theme::BURL.base04.should eq RGB.new(130, 130, 130)   # GRAY: hint, border_quiet, thumb
+    Theme::BURL.chrome_dark.should eq RGB.new(80, 80, 80) # DARKGRAY: border, text, control_on
+    Theme::BURL.base07.should eq RGB.new(0, 0, 0)         # BLACK: ink
+  end
+end
+
+describe Theme do
+  describe "#chrome_dark" do
+    it "is burl01 where the scheme sets it" do
+      Theme::BURL.burl01.should eq RGB.new(80, 80, 80)
+      Theme::BURL.chrome_dark.should eq Theme::BURL.burl01
+    end
+
+    # The values drawn in note 181's option B and ruled on: base05 moved
+    # 30% toward base00, rounded per channel.
+    it "derives base05 30% toward base00 for a scheme that does not" do
+      Theme::SOLARIZED_LIGHT.burl01.should be_nil
+      Theme::SOLARIZED_LIGHT.chrome_dark.to_hex.should eq "#8a9796"
+      Theme::ONE_LIGHT.burl01.should be_nil
+      Theme::ONE_LIGHT.chrome_dark.to_hex.should eq "#727479"
+    end
+
+    # The reason BURL needs the slot: the bare formula would move every
+    # BURL border from #505050 to #828282.
+    it "is not what the bare formula gives under BURL" do
+      Theme::BURL.base05.toward(Theme::BURL.base00, Theme::CHROME_DARK_MIX).to_hex.should eq "#828282"
+    end
+  end
+
+  describe "RGB#toward" do
+    it "mixes per channel in byte space, halves rounding up" do
+      RGB.new(0, 0, 0).toward(RGB.new(255, 255, 255), 30).should eq RGB.new(77, 77, 77) # 76.5 -> 77
+      RGB.new(10, 20, 30).toward(RGB.new(10, 20, 30), 30).should eq RGB.new(10, 20, 30)
+    end
+
+    it "is the colour itself at 0 and the other at 100" do
+      a = RGB.new(88, 110, 117)
+      b = RGB.new(253, 246, 227)
+      a.toward(b, 0).should eq a
+      a.toward(b, 100).should eq b
+    end
+  end
+
+  describe "burl01 through an edit" do
+    it "survives #with_slot, so an edited BURL keeps BURL's borders" do
+      edited = Theme::BURL.with_slot(5, RGB.hex("#f0f0f0"))
+      edited.chrome_dark.should eq RGB.new(80, 80, 80)
+    end
+
+    # theme-editor-illegible's shape: a custom scheme forked from BURL,
+    # with base05 retyped. The borders stay put because the fork carries
+    # BURL's choice.
+    it "passes through .derive from its parent" do
+      custom = Theme.derive(Theme::BURL, Theme::BURL.with_slot(5, RGB.hex("#f0f0f0")).slots)
+      custom.burl01.should eq RGB.new(80, 80, 80)
+      custom.chrome_dark.should eq RGB.new(80, 80, 80)
+    end
+
+    it "follows the edited base05 in a scheme that never set it" do
+      custom = Theme.derive(Theme::ONE_LIGHT, Theme::ONE_LIGHT.with_slot(5, RGB.new(0, 0, 0)).slots)
+      custom.burl01.should be_nil
+      custom.chrome_dark.should eq RGB.new(0, 0, 0).toward(Theme::ONE_LIGHT.base00, 30)
+    end
+  end
+end
+
+# A custom scheme's `burl01` through settings.json (#250). It is not
+# among the seventeen stored hexes, so it is stored beside them; and a
+# parent id that no longer resolves must not hand a fork of another
+# scheme BURL's #505050 borders.
+describe "a custom scheme's burl01 on disk" do
+  it "round-trips through settings.json" do
+    edited = Theme::BURL.with_slot(5, RGB.hex("#f0f0f0"))
+    settings = Burl::UI::Settings.new
+    settings.set_custom_theme!(edited.slots.map(&.to_hex), "burl", "#123456")
+    back = Burl::UI::Settings.from_json(settings.to_json)
+    back.custom_theme_burl01_hex.should eq "#123456"
+    restored = Theme.restore(back.custom_theme_parent, back.custom_theme_hexes, back.custom_theme_burl01_hex)
+    restored.chrome_dark.should eq RGB.hex("#123456")
+  end
+
+  it "derives from the scheme's OWN colours when the parent id does not resolve" do
+    hexes = Theme::ONE_LIGHT.slots.map(&.to_hex)
+    restored = Theme.restore("a-scheme-renamed-since", hexes, nil)
+    restored.chrome_dark.to_hex.should eq "#727479" # One Light's own mix, not BURL's #505050
+  end
+
+  it "derives from the scheme's own colours for a file written before burl01 existed" do
+    hexes = Theme::SOLARIZED_LIGHT.slots.map(&.to_hex)
+    restored = Theme.restore("solarized-light", hexes, nil)
+    restored.chrome_dark.to_hex.should eq "#8a9796"
+  end
+
+  # A fork of BURL written before burl01 existed had #505050 borders,
+  # because the chrome was fixed; its parent still resolves, so it keeps
+  # BURL's choice rather than jumping to the bare mix.
+  it "keeps a resolvable BURL parent's burl01 for an old file" do
+    hexes = Theme::BURL.with_slot(5, RGB.hex("#f0f0f0")).slots.map(&.to_hex)
+    Theme.restore("burl", hexes, nil).chrome_dark.should eq RGB.new(80, 80, 80)
+  end
+
+  it "ignores a stored burl01 that is not one #rrggbb" do
+    settings = Burl::UI::Settings.new
+    settings.set_custom_theme!(Theme::ONE_LIGHT.slots.map(&.to_hex), "one-light", "teal")
+    settings.custom_theme_burl01_hex.should be_nil
+  end
+end

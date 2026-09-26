@@ -1,0 +1,35 @@
+# settings-open under Solarized Light, reached by `theme-next` AFTER load
+# -- so this frame is also the witness that a scheme switch at runtime
+# reaches the chrome now that its colours are read at draw time (#250).
+#
+# Why it exists: the two other non-BURL frames (theme-solarized-light,
+# theme-one-light) draw no panel, scrollbar or border, so a mutation of
+# `Chrome.border` stayed green in both. This one draws the chrome roles
+# that the settings panel, the footer and the CONTEXT column use:
+#
+#   border   the panel's ring, the scrollbar outline  -> chrome_dark #8a9796
+#   control  the scrollbar track                       -> base01 #eee8d5
+#   thumb    the scrollbar thumb                       -> base04 #657b83
+#   ink      the panel's labels and menu rows          -> base07 #002b36
+#   text     the footer's file details and save line   -> chrome_dark #8a9796
+#   hint     CONTEXT section headers, the off chip     -> base04 #657b83
+#   rule     the divider, CONTEXT and footer rules     -> base01 #eee8d5
+#
+# **Not covered here, and it is worth saying rather than implying:**
+# `control_on` (the code-extension button, a selected calendar day),
+# `border_quiet` (drag outlines, table rules, view fields, theme swatches),
+# `faint` and `selection_dim` draw nothing in this frame. raygui's controls
+# keep raygui's own palette, which no chrome role reaches.
+#
+# The geometry is settings-open's, unchanged by the scheme: the rectangles
+# below are its numbers, because a colour switch must move no box.
+mode Settings
+theme solarized-light
+settings_scroll 0 14 20
+region panel.settings 39 -1 302 432
+region panel 39 -1 302 432
+settings_menu Edit theme...=theme-editor, Tracing...=tracing, Close=escape
+region panel.settings.border 40 0 300 1
+region panel.settings.border 40 429 300 1
+region panel.settings.border 40 1 1 428
+region panel.settings.border 339 1 1 428

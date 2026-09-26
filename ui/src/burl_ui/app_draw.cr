@@ -718,7 +718,7 @@ module Burl
               # #476: dimmed while the reading view has the keys, so it is
               # visible which pane the arrows go to (Paul's F5).
               Raylib.draw_rectangle(PANEL_X, y - 2, @panel_w, ROW_HEIGHT,
-                read_focus? ? TREE_DIMMED_HIGHLIGHT : HIGHLIGHT)
+                read_focus? ? tree_dimmed_highlight_color : HIGHLIGHT)
             end
           end
           renaming = @mode == Mode::Rename && i == selected
@@ -1611,7 +1611,7 @@ module Burl
       private def draw_rename_field(y : Int32) : Nil
         w = @tree_pane_width - TEXT_X - 10
         Raylib.draw_rectangle(TEXT_X, y - 2, w, ROW_HEIGHT, RENAME_FIELD_BG)
-        draw_thin_outline(TEXT_X, y - 2, w, ROW_HEIGHT, FIND_BORDER)
+        draw_thin_outline(TEXT_X, y - 2, w, ROW_HEIGHT, find_border_color)
         # Ticket #140. The field's own box, which is the one it fills and
         # outlines above -- not the text inside it, and not the row it
         # replaces. A rename field is up for a few seconds at a time, so
@@ -1658,7 +1658,7 @@ module Burl
         end
         draw_text(field.text, x, y, font_size, Chrome.ink)
         Raylib.draw_rectangle(line_edit_caret_x(field, x, font_size), y,
-          FIND_CARET_W, font_size, FIND_CARET)
+          FIND_CARET_W, font_size, find_caret_color)
       end
 
       # Where the caret sits, for a caller that needs it for something

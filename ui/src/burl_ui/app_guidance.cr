@@ -590,7 +590,7 @@ module Burl
         end
         x, y, w, h = guidance_offer_bounds
         Raylib.draw_rectangle(x, y, w, h, SHADER_OFFER_BG)
-        draw_hrule(x, y, w, SHADER_OFFER_LINE)
+        draw_hrule(x, y, w, shader_offer_line_color)
         buttons = guidance_offer_buttons
         @drawn_guidance_offer_buttons = buttons
         # `panel.guidance_offer` before `panel`, and the order is load-bearing:
@@ -605,15 +605,15 @@ module Burl
         message = Footer.truncate(guidance_offer_message, {text_limit - text_x, 0}.max) do |candidate|
           measure_text(candidate, GUIDANCE_OFFER_FONT_SIZE)
         end
-        draw_text(message, text_x, text_y, GUIDANCE_OFFER_FONT_SIZE, SHADER_OFFER_TEXT)
+        draw_text(message, text_x, text_y, GUIDANCE_OFFER_FONT_SIZE, shader_offer_text_color)
         buttons.each do |button|
           Raylib.draw_rectangle(button.x, button.y, button.w, button.h, SHADER_OFFER_BTN_BG)
-          draw_thin_outline(button.x, button.y, button.w, button.h, SHADER_OFFER_LINE)
+          draw_thin_outline(button.x, button.y, button.w, button.h, shader_offer_line_color)
           label_w = measure_text(button.label, GUIDANCE_OFFER_FONT_SIZE)
           draw_text(button.label,
             button.x + (button.w - label_w) // 2,
             button.y + (button.h - GUIDANCE_OFFER_FONT_SIZE) // 2,
-            GUIDANCE_OFFER_FONT_SIZE, SHADER_OFFER_TEXT)
+            GUIDANCE_OFFER_FONT_SIZE, shader_offer_text_color)
         end
       end
 

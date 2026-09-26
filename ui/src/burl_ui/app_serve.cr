@@ -62,8 +62,12 @@ module Burl
       SERVE_LINE_H       =  20
       SERVE_CONTROL_H    =  22
       SERVE_BUTTON_H     =  28
-      SERVE_BORDER       = Chrome.border
-      SERVE_ERROR        = Raylib::RED
+
+      private def serve_border_color : Raylib::Color
+        Chrome.border
+      end
+
+      SERVE_ERROR = Raylib::RED
       # How many lines `Footer.wrap` may spend on either of this panel's
       # two instruction sentences (#436) -- `app_conflicts.cr`'s
       # `CONFLICT_REFUSAL_MAX_LINES` and `app_file_menu.cr`'s
@@ -407,7 +411,7 @@ module Burl
       private def draw_serve_panel : Nil
         x, y, w, h = serve_panel_bounds
         Raylib.draw_rectangle(x, y, w, h, Palette.background)
-        draw_thin_outline(x, y, w, h, SERVE_BORDER)
+        draw_thin_outline(x, y, w, h, serve_border_color)
         record_thin_outline("panel.serve.border", x, y, w, h)
 
         # The panel does both directions since #434, so the title says
@@ -416,7 +420,7 @@ module Burl
         # a noun for the pair.
         title = "Serve or pull"
         draw_text(title, x + SERVE_PANEL_PAD, y + 5, MENU_FONT_SIZE, Palette.text)
-        draw_hrule(x + 1, y + SERVE_TITLE_H, w - 2, SERVE_BORDER)
+        draw_hrule(x + 1, y + SERVE_TITLE_H, w - 2, serve_border_color)
 
         Raygui.set_style(Raygui::Control::Default.value,
           Raygui::DefaultProperty::TextSize.value, MENU_FONT_SIZE)
@@ -445,7 +449,7 @@ module Burl
         # notebooks -- separated by a rule rather than by a mode. Above
         # it, what this machine offers; below it, what it can reach.
         row += SERVE_PANEL_PAD // 2
-        draw_hrule(x + SERVE_PANEL_PAD, row, text_w, SERVE_BORDER)
+        draw_hrule(x + SERVE_PANEL_PAD, row, text_w, serve_border_color)
         row += SERVE_PANEL_PAD
         draw_pull_section(x + SERVE_PANEL_PAD, row, text_w)
 

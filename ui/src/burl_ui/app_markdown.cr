@@ -98,14 +98,19 @@ module Burl
       # file's colours** (#163), which is a line worth stating because it
       # is the only markdown colour left behind: `Palette` is ink that
       # forms a glyph in the user's own words, and these two draw a rule
-      # *around* words. `MD_TABLE_RULE` sharing `GRAY` with
+      # *around* words. `md_table_rule_color` sharing `GRAY` with
       # `Palette.muted` is one more coincidence, not a
       # relationship. A theme will very likely want both of these
       # eventually; when it does they arrive on the strength of being
       # chrome a theme should own, not on the strength of the value they
       # already hold.
-      MD_TABLE_RULE   = Chrome.border_quiet
-      MD_TABLE_COLUMN = Chrome.rule
+      private def md_table_rule_color : Raylib::Color
+        Chrome.border_quiet
+      end
+
+      private def md_table_column_color : Raylib::Color
+        Chrome.rule
+      end
 
       # Indent, in pixels, for a code block's or block quote's contents.
       STRUCT_INDENT_PX = 16
@@ -751,7 +756,7 @@ module Burl
         # own leading and its own gaps; a 1px rectangle is the thing
         # itself.
         column_rules = (1...columns).map do |k|
-          StyledSpan.new("", MD_TABLE_COLUMN, size,
+          StyledSpan.new("", md_table_column_color, size,
             x: col_x[k] - TABLE_GUTTER_PX // 2,
             box: SpanBox.new(dy: 0, w: 1, h: ROW_HEIGHT))
         end
@@ -761,7 +766,7 @@ module Burl
         # whose tallest cell holds a thumbnail ends several grid rows
         # below where its glyphs are, and the rule has to land under the
         # *last* of them or it would be drawn through the picture.
-        header_rule = StyledSpan.new("", MD_TABLE_RULE, size,
+        header_rule = StyledSpan.new("", md_table_rule_color, size,
           x: 0, box: SpanBox.new(dy: ROW_HEIGHT - 2, w: table_width, h: 1))
 
         rows.each_with_index do |row, r|

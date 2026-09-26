@@ -380,7 +380,7 @@ module Burl
         section = searches_section
         top = context_searches_top
         if context_band_visible?(top, ROW_HEIGHT)
-          draw_context_row(x, top, section.header_text, CONTEXT_SECTION,
+          draw_context_row(x, top, section.header_text, context_section_color,
             CONTEXT_SECTION_FONT_SIZE)
         end
         return if section.collapsed?
@@ -420,7 +420,7 @@ module Burl
           measure_text(s, CONTEXT_FONT_SIZE)
         end
         shown = shown_reference.try(&.same?(ref)) || false
-        color = shown ? CONTEXT_TEXT : CONTEXT_SECTION
+        color = shown ? context_text_color : context_section_color
         draw_text(head, x + CONTEXT_PAD, y + (ROW_HEIGHT - CONTEXT_FONT_SIZE) // 2,
           CONTEXT_FONT_SIZE, color)
         draw_text(tail, right - tail_w, y + (ROW_HEIGHT - CONTEXT_FONT_SIZE) // 2,
@@ -433,7 +433,7 @@ module Burl
         section = filters_section
         top = context_filters_top
         if context_band_visible?(top, ROW_HEIGHT)
-          draw_context_row(x, top, section.header_text, CONTEXT_SECTION,
+          draw_context_row(x, top, section.header_text, context_section_color,
             CONTEXT_SECTION_FONT_SIZE)
         end
         return if section.collapsed?
@@ -450,7 +450,7 @@ module Burl
           elsif row[0] == "context.filters.chips"
             @drawn_filters << draw_chip_row(x, y, row[1])
           else
-            @drawn_filters << draw_context_row(x, y, row[1], CONTEXT_TEXT)
+            @drawn_filters << draw_context_row(x, y, row[1], context_text_color)
           end
         end
       end
@@ -469,8 +469,8 @@ module Burl
           measure_text(s, CONTEXT_FONT_SIZE)
         end
         top = y + (ROW_HEIGHT - CONTEXT_FONT_SIZE) // 2
-        draw_text(drawn, x + CONTEXT_PAD, top, CONTEXT_FONT_SIZE, CONTEXT_TEXT)
-        draw_text(tail, right - tail_w, top, CONTEXT_FONT_SIZE, CONTEXT_TEXT)
+        draw_text(drawn, x + CONTEXT_PAD, top, CONTEXT_FONT_SIZE, context_text_color)
+        draw_text(tail, right - tail_w, top, CONTEXT_FONT_SIZE, context_text_color)
         "#{drawn}  #{tail}"
       end
 

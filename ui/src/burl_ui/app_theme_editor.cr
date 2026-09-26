@@ -250,10 +250,7 @@ module Burl
       def settings_theme : Theme
         id = @settings.theme
         return Theme.find?(id) || Theme.default unless id == Theme::CUSTOM_ID
-        parent = Theme.find?(@settings.custom_theme_parent) || Theme.default
-        hexes = @settings.custom_theme_hexes
-        return Theme.derive(parent) unless hexes
-        Theme.derive(parent, hexes.map { |h| Theme::RGB.hex(h) })
+        Theme.restore(@settings.custom_theme_parent, @settings.custom_theme_hexes, @settings.custom_theme_burl01_hex)
       end
 
       # Open the editor on the live scheme.
@@ -349,7 +346,7 @@ module Burl
         return if live.slot(index) == colour
         parent = live.id == Theme::CUSTOM_ID ? @settings.custom_theme_parent : live.id
         edited = Theme.derive(live, live.with_slot(index, colour).slots)
-        @settings.set_custom_theme!(edited.slots.map(&.to_hex), parent)
+        @settings.set_custom_theme!(edited.slots.map(&.to_hex), parent, edited.burl01.try(&.to_hex))
         @settings.theme = Theme::CUSTOM_ID
         @settings.save
         # The one writer of the module state every glyph reads, and it
@@ -826,7 +823,7 @@ module Burl
         x = THEME_PANEL_X + THEME_PAD
         y = THEME_PANEL_Y + THEME_ROW_FIELD
         Raylib.draw_rectangle(x, y, THEME_FIELD_W, THEME_FIELD_H, RENAME_FIELD_BG)
-        draw_thin_outline(x, y, THEME_FIELD_W, THEME_FIELD_H, FIND_BORDER)
+        draw_thin_outline(x, y, THEME_FIELD_W, THEME_FIELD_H, find_border_color)
         text_y = y + (THEME_FIELD_H - MENU_FONT_SIZE) // 2
         draw_line_edit(@theme_hex_field, x + 4, text_y, MENU_FONT_SIZE)
       end

@@ -90,11 +90,25 @@ module Burl
       # long "one line" is.
       FIND_QUERY_MAX_CHARS = RENAME_MAX_CHARS
 
-      FIND_LABEL    = Chrome.hint
-      FIND_BORDER   = Chrome.border
-      FIND_CARET    = Chrome.ink
-      FIND_CHIP_OFF = Chrome.hint
-      FIND_CHIP_ON  = Chrome.ink
+      private def find_label_color : Raylib::Color
+        Chrome.hint
+      end
+
+      private def find_border_color : Raylib::Color
+        Chrome.border
+      end
+
+      private def find_caret_color : Raylib::Color
+        Chrome.ink
+      end
+
+      private def find_chip_off_color : Raylib::Color
+        Chrome.hint
+      end
+
+      private def find_chip_on_color : Raylib::Color
+        Chrome.ink
+      end
 
       # `esc ↩` in the mockup's header. ASCII, for the reason
       # `Burl::UI::Footer`'s own comment gives at length: the atlas holds
@@ -483,9 +497,9 @@ module Burl
 
       private def draw_find_header : Nil
         y = PANEL_Y + (FIND_HEADER_H - MENU_FONT_SIZE) // 2
-        draw_text(Find.header(@find_results), FIND_TEXT_X, y, MENU_FONT_SIZE, FIND_LABEL)
+        draw_text(Find.header(@find_results), FIND_TEXT_X, y, MENU_FONT_SIZE, find_label_color)
         hint_w = measure_text(FIND_HINT, MENU_FONT_SIZE)
-        draw_text(FIND_HINT, PANEL_X + @panel_w - hint_w, y, MENU_FONT_SIZE, FIND_LABEL)
+        draw_text(FIND_HINT, PANEL_X + @panel_w - hint_w, y, MENU_FONT_SIZE, find_label_color)
       end
 
       # The query box: a border, the query in the app's own font, and a
@@ -524,7 +538,7 @@ module Burl
       # now and `#draw_line_edit` (app_draw.cr) draws all three of them.
       private def draw_find_field : Nil
         y = find_field_y
-        draw_thin_outline(PANEL_X, y, @panel_w, FIND_FIELD_H, FIND_BORDER)
+        draw_thin_outline(PANEL_X, y, @panel_w, FIND_FIELD_H, find_border_color)
         text_y = y + (FIND_FIELD_H - @settings.font_size) // 2
         draw_line_edit(@find_field, FIND_TEXT_X, text_y, @settings.font_size)
         return unless @find_field.empty?
@@ -536,7 +550,7 @@ module Burl
         # replaced, not moved.
         caret_x = line_edit_caret_x(@find_field, FIND_TEXT_X, @settings.font_size)
         draw_text(Find::PLACEHOLDER,
-          caret_x + FIND_CARET_W + 4, text_y, @settings.font_size, FIND_LABEL)
+          caret_x + FIND_CARET_W + 4, text_y, @settings.font_size, find_label_color)
       end
 
       # The three chips, drawn the way the footer's mode chips are: a
@@ -552,7 +566,7 @@ module Burl
           Raylib.draw_rectangle(x, y, w, h, HIGHLIGHT) if lit
           draw_text(Find.chip_label(scope), x + FIND_CHIP_PAD,
             y + (h - MENU_FONT_SIZE) // 2, MENU_FONT_SIZE,
-            lit ? FIND_CHIP_ON : FIND_CHIP_OFF)
+            lit ? find_chip_on_color : find_chip_off_color)
         end
       end
 
@@ -582,7 +596,7 @@ module Burl
           # placeholder is already saying what to do, and repeating it
           # here said the same thing twice in one column.
           if text = Find.empty_text(find_query, @find_results)
-            draw_text(text, FIND_TEXT_X, find_list_top, @settings.font_size, FIND_LABEL)
+            draw_text(text, FIND_TEXT_X, find_list_top, @settings.font_size, find_label_color)
           end
           return
         end
@@ -598,7 +612,7 @@ module Burl
             # A section header, in the app's fixed chrome size rather
             # than the document font: it is a label about the list, not
             # an item in it.
-            draw_text(row.text, FIND_TEXT_X, y, MENU_FONT_SIZE, FIND_LABEL)
+            draw_text(row.text, FIND_TEXT_X, y, MENU_FONT_SIZE, find_label_color)
             next
           end
           selected = index == @find_selected

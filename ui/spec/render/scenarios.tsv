@@ -484,6 +484,7 @@ format-richtext-round-trip	expand-all,down,down,down,down,set-format-plain,set-f
 # action here -- a settings-panel click and a keyboard +/- both dispatch
 # through the very same App#build_actions entries these scenarios use.
 settings-open	settings
+settings-open-solarized-light	theme-next,settings
 settings-font-increased	settings,font-increase,font-increase
 
 # Settings expansion (this item): three rows with real backing, built

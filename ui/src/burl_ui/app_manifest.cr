@@ -85,7 +85,7 @@ module Burl
             # #476: the tree's selected row, which is dimmed while the
             # reading view has the keys -- a colour of its own, so the
             # built-in row rules check what was meant to be painted.
-            j.field "tree_highlight" { j.array { colour.call(read_focus? ? TREE_DIMMED_HIGHLIGHT : HIGHLIGHT).each { |v| j.number v } } }
+            j.field "tree_highlight" { j.array { colour.call(read_focus? ? tree_dimmed_highlight_color : HIGHLIGHT).each { |v| j.number v } } }
           end
         end
         # Every region this frame is allowed to have drawn into.

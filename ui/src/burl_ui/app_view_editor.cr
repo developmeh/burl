@@ -176,7 +176,7 @@ module Burl
         text = view_query_text
         top = y + (ROW_HEIGHT - CONTEXT_FONT_SIZE) // 2
         unless view_query_focused?
-          return draw_context_row(x, y, text, CONTEXT_TEXT)
+          return draw_context_row(x, y, text, context_text_color)
         end
         right = @window_w - CONTEXT_PAD
         draw_thin_outline(x + CONTEXT_PAD - 2, y, right - x - CONTEXT_PAD + 2, ROW_HEIGHT,

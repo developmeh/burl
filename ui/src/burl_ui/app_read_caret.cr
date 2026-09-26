@@ -386,10 +386,16 @@ module Burl
       # own `HIGHLIGHT`, the same blue in both views (#476).
       # Paul chose a thin grey bar that does not blink: it must not look
       # like the editor's caret, because typing here does not type.
-      READ_CARET_COLOR = Chrome.hint
+      private def read_caret_color : Raylib::Color
+        Chrome.hint
+      end
+
       READ_CARET_WIDTH = 1
+
       # The tree's selected row while the body has the keys (#476, F5).
-      TREE_DIMMED_HIGHLIGHT = Chrome.selection_dim
+      private def tree_dimmed_highlight_color : Raylib::Color
+        Chrome.selection_dim
+      end
 
       # The selection under the text and the caret over it, for the lines
       # `#draw_structured` is about to draw. Split in two because the
@@ -411,7 +417,7 @@ module Burl
         return if matrix_view?
         return unless stop = read_caret_stop(lines, caret)
         return unless y = read_row_y(stop.row)
-        Raylib.draw_rectangle(body_text_x + stop.x, y, READ_CARET_WIDTH, ROW_HEIGHT, READ_CARET_COLOR)
+        Raylib.draw_rectangle(body_text_x + stop.x, y, READ_CARET_WIDTH, ROW_HEIGHT, read_caret_color)
         @drawn_read_caret = {body_text_x + stop.x, y}
       end
 

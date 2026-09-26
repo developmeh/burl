@@ -86,9 +86,17 @@ module Burl
       # records that primitive rasterising ~122 pixels differently
       # between hardware GL and llvmpipe, which would make these goldens
       # meaningful only on the renderer they were recorded with.
-      EXTENSION_BUTTON_BG       = Chrome.control
-      EXTENSION_BUTTON_TEXT     = Chrome.ink
-      EXTENSION_BUTTON_DISABLED = Chrome.hint
+      private def extension_button_bg_color : Raylib::Color
+        Chrome.control
+      end
+
+      private def extension_button_text_color : Raylib::Color
+        Chrome.ink
+      end
+
+      private def extension_button_disabled_color : Raylib::Color
+        Chrome.hint
+      end
 
       # The note's current extension, drawn as a filled swatch rather
       # than as a `[x]` prefix: there is no room for two more glyphs in a
@@ -98,7 +106,10 @@ module Burl
       # that offered five languages without saying which one is live
       # would leave the user's only way of finding out being to look at
       # how the body is coloured.
-      EXTENSION_BUTTON_ON      = Chrome.control_on
+      private def extension_button_on_color : Raylib::Color
+        Chrome.control_on
+      end
+
       EXTENSION_BUTTON_ON_TEXT = Raylib::RAYWHITE
 
       # One button per extension, at this section's fixed width.
@@ -257,7 +268,7 @@ module Burl
         # declares is now `#draw_context_pane`'s scissor, which is a
         # stronger promise than a guard per section could make.
         return unless context_band_inside?(top, context_extension_height)
-        draw_context_row(x, top, extension_section.header_text, CONTEXT_SECTION,
+        draw_context_row(x, top, extension_section.header_text, context_section_color,
           CONTEXT_SECTION_FONT_SIZE)
         # Before the placement, for the reason `#draw_reflow_section`
         # states: a placed `Button` is hit-testable whether or not it
@@ -277,14 +288,14 @@ module Burl
           b = button.bounds
           on = extension_button_current?(button)
           Raylib.draw_rectangle(b.x, b.y, b.w, b.h,
-            on ? EXTENSION_BUTTON_ON : EXTENSION_BUTTON_BG)
+            on ? extension_button_on_color : extension_button_bg_color)
           label_w = measure_text(button.label, EXTENSION_FONT_SIZE)
           color = if !button.enabled?
-                    EXTENSION_BUTTON_DISABLED
+                    extension_button_disabled_color
                   elsif on
                     EXTENSION_BUTTON_ON_TEXT
                   else
-                    EXTENSION_BUTTON_TEXT
+                    extension_button_text_color
                   end
           draw_text(button.label, b.x + (b.w - label_w) // 2,
             b.y + (b.h - EXTENSION_FONT_SIZE) // 2, EXTENSION_FONT_SIZE, color)

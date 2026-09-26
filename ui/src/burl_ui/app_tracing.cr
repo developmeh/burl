@@ -71,7 +71,11 @@ module Burl
       TRACING_CONTROL_H    =  22
       TRACING_FIELD_H      =  24
       TRACING_BUTTON_H     =  28
-      TRACING_BORDER       = Chrome.border
+
+      private def tracing_border_color : Raylib::Color
+        Chrome.border
+      end
+
       # The refusal colour, on `SERVE_ERROR`'s terms: the one line in
       # this panel that is a warning rather than a status earns a colour
       # the rest of it does not.
@@ -384,7 +388,7 @@ module Burl
       private def draw_tracing_panel : Nil
         x, y, w, h = tracing_panel_bounds
         Raylib.draw_rectangle(x, y, w, h, Palette.background)
-        draw_thin_outline(x, y, w, h, TRACING_BORDER)
+        draw_thin_outline(x, y, w, h, tracing_border_color)
         record_thin_outline("panel.tracing.border", x, y, w, h)
 
         # `#draw_theme_editor`'s own read-then-clear, and its comment's
@@ -396,7 +400,7 @@ module Burl
         Raygui.lock if swallow
 
         draw_text("Tracing", x + TRACING_PANEL_PAD, y + 5, MENU_FONT_SIZE, Palette.text)
-        draw_hrule(x + 1, y + TRACING_TITLE_H, w - 2, TRACING_BORDER)
+        draw_hrule(x + 1, y + TRACING_TITLE_H, w - 2, tracing_border_color)
 
         Raygui.set_style(Raygui::Control::Default.value,
           Raygui::DefaultProperty::TextSize.value, MENU_FONT_SIZE)
@@ -417,7 +421,7 @@ module Burl
 
         row = draw_tracing_checkbox(left, row)
         row += TRACING_PANEL_PAD // 2
-        draw_hrule(left, row, text_w, TRACING_BORDER)
+        draw_hrule(left, row, text_w, tracing_border_color)
         row += TRACING_PANEL_PAD
 
         row = draw_tracing_field_block("Collector address", @tracing_endpoint_field,
@@ -497,14 +501,14 @@ module Burl
         row += TRACING_LINE_H
         Raylib.draw_rectangle(x, row, text_w, TRACING_FIELD_H, RENAME_FIELD_BG)
         draw_thin_outline(x, row, text_w, TRACING_FIELD_H,
-          focused ? Palette.text : FIND_BORDER)
+          focused ? Palette.text : find_border_color)
         text_y = row + (TRACING_FIELD_H - MENU_FONT_SIZE) // 2
         # **Only the focused field draws a caret**, and that is a
         # correction of the serve panel rather than a copy of it.
         # `#draw_pull_field` calls `draw_line_edit` for both of its
         # boxes, so both draw a caret, and the only thing distinguishing
         # them is a one-pixel outline in `Palette.text` against one in
-        # `FIND_BORDER` -- two dark greys, side by side, at 16px. Read
+        # `find_border_color` -- two dark greys, side by side, at 16px. Read
         # off the first rendered frame of this panel: two identical
         # boxes each with a bar in it, which says the keyboard is in both
         # and is the one thing a two-field panel has to get right.

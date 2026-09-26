@@ -61,7 +61,7 @@ module Burl
     #
     # **Three cases used to sit close enough to the line to say so
     # where they lived**, because the omission would have read as an
-    # oversight. One still does: `MD_TABLE_RULE`/`MD_TABLE_COLUMN` in
+    # oversight. One still does: `md_table_rule_color`/`md_table_column_color` in
     # `app_markdown.cr`, which rules a table rather than writing in it.
     #
     # The other two have crossed. `LINK_DANGLING` came in with #172 as

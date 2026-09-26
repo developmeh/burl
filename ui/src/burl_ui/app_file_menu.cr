@@ -292,8 +292,14 @@ module Burl
       # both, the same pair the settings panel outlines itself with --
       # this is chrome around the app's own paper colour, not a second
       # toolkit's grey box over it (ADR-0018).
-      FILE_BROWSER_BORDER = Chrome.border
-      FILE_BROWSER_LABEL  = Chrome.text
+      private def file_browser_border_color : Raylib::Color
+        Chrome.border
+      end
+
+      private def file_browser_label_color : Raylib::Color
+        Chrome.text
+      end
+
       # An error in the hint line, in the same red
       # `CONTEXT_ATTACHMENT_ARMED_COLOR` uses for the other place in this
       # app where a line of text has to say "this did not go well".
@@ -2026,7 +2032,7 @@ module Burl
         # is that this is the app's own paper with the app's own font on
         # it, rather than a second toolkit's idea of a window.
         Raylib.draw_rectangle(x, y, w, h, Palette.background)
-        draw_thin_outline(x, y, w, h, FILE_BROWSER_BORDER)
+        draw_thin_outline(x, y, w, h, file_browser_border_color)
         record_thin_outline("panel.file_browser.border", x, y, w, h)
 
         # The title bar: the purpose's own name, and a rule under it.
@@ -2035,7 +2041,7 @@ module Burl
         # list around every time the reading size changed.
         draw_text(browse_title, x + FILE_BROWSER_PAD,
           y + (FILE_BROWSER_TITLE_H - MENU_FONT_SIZE) // 2, MENU_FONT_SIZE, Chrome.ink)
-        draw_hrule(x + 1, y + FILE_BROWSER_TITLE_H, w - 2, FILE_BROWSER_BORDER)
+        draw_hrule(x + 1, y + FILE_BROWSER_TITLE_H, w - 2, file_browser_border_color)
         if source = browse_source_line
           draw_text(source, x + FILE_BROWSER_PAD, y + FILE_BROWSER_TITLE_H + 2,
             MENU_FONT_SIZE, Palette.muted)
@@ -2098,7 +2104,7 @@ module Burl
         return if lh <= 0
         if browser.entries.empty?
           draw_text(FILE_BROWSER_EMPTY, lx + FILE_BROWSER_PAD, ly + 2,
-            @settings.font_size, FILE_BROWSER_LABEL)
+            @settings.font_size, file_browser_label_color)
           return
         end
         # The mark sits where the first glyph used to (#249): the
@@ -2153,9 +2159,9 @@ module Burl
         return if fw <= 0
         draw_text(FILE_BROWSER_NAME_LABEL, nx,
           ny + (FILE_BROWSER_NAME_H - MENU_FONT_SIZE) // 2, MENU_FONT_SIZE,
-          FILE_BROWSER_LABEL)
+          file_browser_label_color)
         Raylib.draw_rectangle(fx, fy, fw, fh, RENAME_FIELD_BG)
-        draw_thin_outline(fx, fy, fw, fh, FIND_BORDER)
+        draw_thin_outline(fx, fy, fw, fh, find_border_color)
         draw_line_edit(@browse_name_field, fx + 4,
           fy + (fh - MENU_FONT_SIZE) // 2, MENU_FONT_SIZE)
       end
@@ -2214,7 +2220,7 @@ module Burl
 
       private def draw_file_browser_hint : Nil
         hx, top, _, _ = file_browser_hint_bounds
-        colour = browse_hint_error? ? FILE_BROWSER_ERROR : FILE_BROWSER_LABEL
+        colour = browse_hint_error? ? FILE_BROWSER_ERROR : file_browser_label_color
         browse_hint_lines.each_with_index do |line, i|
           draw_text(line, hx,
             top + i * FILE_BROWSER_HINT_H + (FILE_BROWSER_HINT_H - MENU_FONT_SIZE) // 2,

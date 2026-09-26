@@ -435,7 +435,7 @@ module Burl
                                   x : Int32, y : Int32, w : Int32,
                                   focused : Bool) : Nil
         Raylib.draw_rectangle(x, y, w, PULL_FIELD_H, RENAME_FIELD_BG)
-        draw_thin_outline(x, y, w, PULL_FIELD_H, focused ? Palette.text : FIND_BORDER)
+        draw_thin_outline(x, y, w, PULL_FIELD_H, focused ? Palette.text : find_border_color)
         draw_line_edit(field, x + 4, y + (PULL_FIELD_H - MENU_FONT_SIZE) // 2, MENU_FONT_SIZE)
       end
 
