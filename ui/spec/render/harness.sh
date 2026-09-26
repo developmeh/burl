@@ -221,17 +221,37 @@ ran=0
 # no cleanup leaked ~2000 directories per pass outside the nix sandbox
 # (inside it /build is discarded, which is why nothing noticed) and
 # filled the shared box.
-# Every `XDG_*` in this environment, as `env -u` arguments for the
-# scenario's burl-ui; see the comment above its invocation.
-xdg_unset=()
-# `${!XDG_@}`, the names of every set variable with that prefix: plain
-# parameter expansion. Not `compgen -e`, which is a completion builtin
-# that the bash this runs under is built without -- it failed, the
-# pipeline's `|| true` hid it, and the first version of this unset
-# nothing while looking finished.
-for v in ${!XDG_@}; do
-  xdg_unset+=(-u "$v")
+# ## One environment for everything this harness runs
+#
+# burl-ui AND the instruments that judge it -- magick, render-rules and
+# diff-pixels.sh -- run under `env -i` with only what `clean_env` names
+# (Open, 2026-09-26). It is an allowlist, not a denylist: the previous
+# version unset `XDG_*` for burl-ui alone, so a local run still handed
+# every other host variable (FONTCONFIG_FILE, MAGICK_*, LANG, LC_*, ...)
+# to the app, and ALL of them to the instruments.
+#
+# What the sandbox actually has, measured by dumping `env` from inside
+# `checks.burl-ui-render` (2026-09-26), not recalled: PATH; HOME and
+# TMPDIR, both /build; TZ=UTC; TERM; no LANG and no LC_* at all; the
+# preamble's DISPLAY, LD_LIBRARY_PATH (mesa), LIBGL_DRIVERS_PATH and
+# LIBGL_ALWAYS_SOFTWARE; XDG_DATA_DIRS from the inputs' setup hooks;
+# then nix bookkeeping (NIX_*, the stdenv attributes) and this script's
+# own inputs. So the allowlist is PATH, TMPDIR, TZ pinned to the
+# sandbox's UTC rather than passed through, the four GL variables and
+# XAUTHORITY when they are set (XAUTHORITY is for `BURL_RENDER_HOST_GL`
+# on a real display: absent in the sandbox, and not measured here), and
+# a HOME each caller chooses. Nothing else reaches any of them, in the
+# sandbox or out, and LANG, LC_* and XDG_* are dropped rather than
+# pointed anywhere.
+clean_env=(PATH="$PATH" TMPDIR="${TMPDIR:-/tmp}" TZ=UTC)
+for v in DISPLAY XAUTHORITY LD_LIBRARY_PATH LIBGL_DRIVERS_PATH LIBGL_ALWAYS_SOFTWARE; do
+  [ -n "${!v:-}" ] && clean_env+=("$v=${!v}")
 done
+# The instruments' HOME: empty, private, gone at exit. Not the person's
+# (magick reads ~/.config/ImageMagick), and not `$OUT_DIR`, which in the
+# sandbox is the store output.
+instrument_home="$(mktemp -d "${TMPDIR:-/tmp}/burl-harness-home.XXXXXX")"
+clean() { env -i "${clean_env[@]}" HOME="$instrument_home" "$@"; }
 
 scenario_tmp=""
 demo_tmp=""
@@ -242,7 +262,7 @@ cleanup_scenario() {
   scenario_tmp=""
   demo_tmp=""
 }
-trap cleanup_scenario EXIT
+trap 'cleanup_scenario; rm -rf "$instrument_home"' EXIT
 
 # The rules checker writes its own verdict -- `N rule(s) passed`, or a
 # `RULE FAIL:` line each -- and it has to run long before this script
@@ -555,30 +575,18 @@ while IFS=$'\t' read -r name script frames window || [ -n "${name:-}" ]; do
   # burl-ui writes under an unset XDG_* landed in the person's own
   # config; now it lands beside the scenario and is removed with it.
   #
-  # **And every `XDG_*` is unset for it**, which `HOME` alone did not do
-  # (Open, 2026-09-25, found by lane-520). burl resolves its config, cache
-  # and state directories from `XDG_CONFIG_HOME`, `XDG_CACHE_HOME` and
-  # `XDG_STATE_HOME` before it ever looks at `HOME` (`Burl::Paths`), so
-  # where those were set a local `just render` put its save locks and
-  # handoff sockets in the person's real cache. A scenario's burl then
-  # bound a real per-file socket, and since #520 N4 the no-file one too,
-  # and could be the most recent burl a real import or note link landed
-  # on. Unset rather than pointed at `$demo_tmp`, so a local run sees
-  # what the sandbox sees (no `XDG_*` at all) and everything falls back
-  # under this `HOME`. All of them, not the three burl reads, because
-  # the libraries under it read others -- fontconfig and mesa's shader
-  # cache both look at `XDG_CACHE_HOME` -- and the sandbox has none.
-  #
-  # On the box this was written on, none of those three was set, so its
-  # sockets and locks already fell back under this `HOME` and nothing
-  # leaked -- the leak is real wherever they ARE set (the control in the
-  # commit sets one). What did reach every scenario here was eleven
-  # others: `XDG_RUNTIME_DIR`, `XDG_DATA_DIRS`, `XDG_CONFIG_DIRS` and the
-  # session variables. burl reads none of them (`XDG_RUNTIME_DIR` was
-  # considered for the sockets and rejected, `instance.cr`), whether a
-  # library under it does is unmeasured, and unsetting them moved no
-  # pixel of 507 goldens recorded with them set.
-  if ! HOME="$demo_tmp" BURL_UI_SCREENSHOT="$actual" BURL_UI_MANIFEST="$manifest" BURL_UI_SCRIPT="$script" \
+  # **And nothing else from this environment reaches it**: `env -i` with
+  # `clean_env` (see its definition near the top), which is what the
+  # sandbox measured. This used to be `env -u` over every `XDG_*` (Open,
+  # 2026-09-25, lane-520): burl resolves config, cache and state from
+  # `XDG_*` before `HOME` (`Burl::Paths`), so where those were set a local
+  # `just render` put save locks and handoff sockets in the person's real
+  # cache, where a scenario's burl could be the one a real link landed on.
+  # The allowlist keeps that fix (no `XDG_*` passes), and stops the
+  # denylist's gap: every other host variable used to pass. The sandbox
+  # itself has `XDG_DATA_DIRS` from the inputs' setup hooks, which burl-ui
+  # never received there either.
+  if ! env -i "${clean_env[@]}" HOME="$demo_tmp" BURL_UI_SCREENSHOT="$actual" BURL_UI_MANIFEST="$manifest" BURL_UI_SCRIPT="$script" \
        BURL_UI_SETTINGS="$settings" BURL_UI_CLOCK="14:32" BURL_UI_TODAY="2026-08-23" \
        BURL_DEVICE_ID="burl-demo-fixture" \
        BURL_STABLE_ID_SEED="$name" \
@@ -588,7 +596,7 @@ while IFS=$'\t' read -r name script frames window || [ -n "${name:-}" ]; do
        BURL_UI_SEED_SQL="$seed_sql" \
        BURL_UI_SCREENSHOT_FRAMES="${frames:-4}" \
        BURL_UI_WINDOW="${window:-$HARNESS_WINDOW}" \
-       env ${xdg_unset[@]+"${xdg_unset[@]}"} "$BURL_UI" "$demo" >"$OUT_DIR/$name.log" 2>&1; then
+       "$BURL_UI" "$demo" >"$OUT_DIR/$name.log" 2>&1; then
     echo "FAIL $name: burl-ui exited nonzero"
     sed 's/^/    /' "$OUT_DIR/$name.log" | tail -20
     failed=$((failed + 1))
@@ -655,10 +663,10 @@ while IFS=$'\t' read -r name script frames window || [ -n "${name:-}" ]; do
     # has no PNG reader), so it goes to scratch rather than the output
     # directory — 1MB per scenario of nothing anyone would look at.
     ppm="$scenario_tmp/$name.ppm"
-    magick "$actual" "$ppm"
+    clean magick "$actual" "$ppm"
     # stderr too: a usage error or an unhandled exception from the
     # checker is exactly the output that most needs to name its scenario.
-    if ! rules_out=$("$RENDER_RULES" "$manifest" "$ppm" \
+    if ! rules_out=$(clean "$RENDER_RULES" "$manifest" "$ppm" \
          "${EXPECT_DIR:-}/$name.rules" 2>&1); then
       echo "FAIL $name: region rules"
       flush_rules
@@ -669,7 +677,7 @@ while IFS=$'\t' read -r name script frames window || [ -n "${name:-}" ]; do
   # Independent of any golden: a window that opens but draws nothing
   # still yields a perfectly valid single-colour PNG. Catch that here so
   # it reports as "drew nothing" rather than as a golden mismatch.
-  colors=$(magick identify -format '%k' "$actual")
+  colors=$(clean magick identify -format '%k' "$actual")
   if [ "$colors" -lt 2 ]; then
     echo "FAIL $name: rendered $colors unique colour(s) -- window opened but drew nothing"
     flush_rules
@@ -687,7 +695,7 @@ while IFS=$'\t' read -r name script frames window || [ -n "${name:-}" ]; do
       continue
     fi
     cp "$actual" "$golden"
-    echo "WROTE $name ($(magick identify -format '%wx%h, %k colours' "$actual"))"
+    echo "WROTE $name ($(clean magick identify -format '%wx%h, %k colours' "$actual"))"
     flush_rules
     continue
   fi
@@ -744,7 +752,7 @@ while IFS=$'\t' read -r name script frames window || [ -n "${name:-}" ]; do
   # It does not fail quietly -- the whole corpus went red with "could not
   # compare against golden" -- but it fails a long way from its cause.
   diff_err=$(mktemp)
-  diff_pixels=$(bash "$DIFF_PIXELS" "$golden" "$actual" "$gate_fuzz" 2>"$diff_err")
+  diff_pixels=$(clean bash "$DIFF_PIXELS" "$golden" "$actual" "$gate_fuzz" 2>"$diff_err")
   diff_reason=$(cat "$diff_err" 2>/dev/null)
   rm -f "$diff_err"
 
@@ -754,8 +762,8 @@ while IFS=$'\t' read -r name script frames window || [ -n "${name:-}" ]; do
     # were both 800x450 (#547), which sends the reader to measure images
     # that agree. Ask the images rather than guessing, and when they do
     # agree, print what the comparison itself said went wrong.
-    golden_geom=$(magick identify -format '%wx%h' "$golden" 2>&1)
-    actual_geom=$(magick identify -format '%wx%h' "$actual" 2>&1)
+    golden_geom=$(clean magick identify -format '%wx%h' "$golden" 2>&1)
+    actual_geom=$(clean magick identify -format '%wx%h' "$actual" 2>&1)
     if [ "$golden_geom" != "$actual_geom" ]; then
       echo "FAIL $name: golden and actual differ in geometry"
     else
@@ -785,7 +793,7 @@ while IFS=$'\t' read -r name script frames window || [ -n "${name:-}" ]; do
     # A correctness fix that also makes the suite slower is one change
     # with two effects, and shipping the second separately is how a check
     # gets slow with nobody able to say which commit did it.
-    magick compare -metric AE -fuzz "$gate_fuzz" \
+    clean magick compare -metric AE -fuzz "$gate_fuzz" \
       "$golden" "$actual" "$OUT_DIR/$name.diff.png" >/dev/null 2>&1
     echo "FAIL $name: $diff_pixels pixel(s) differ from golden (allowed $MAX_DIFF_PIXELS)"
     echo "    actual: $actual"
@@ -821,11 +829,11 @@ while IFS=$'\t' read -r name script frames window || [ -n "${name:-}" ]; do
     # and "everything differs", #547's report quotes it as the first,
     # and the non-degenerate case is worse: it names a region, and the
     # region it names is the one that was fine.
-    echo "    counted bbox:        $(bash "$DIFF_PIXELS" --bbox \
+    echo "    counted bbox:        $(clean bash "$DIFF_PIXELS" --bbox \
       "$golden" "$actual" "$gate_fuzz" 2>/dev/null)"
-    echo "    any-difference bbox: $(bash "$DIFF_PIXELS" --bbox \
+    echo "    any-difference bbox: $(clean bash "$DIFF_PIXELS" --bbox \
       "$golden" "$actual" 0 2>/dev/null)"
-    echo "    PSNR:      $(magick compare -metric PSNR "$golden" "$actual" \
+    echo "    PSNR:      $(clean magick compare -metric PSNR "$golden" "$actual" \
       null: 2>&1 >/dev/null)"
     flush_rules
     scenario_failed=1
