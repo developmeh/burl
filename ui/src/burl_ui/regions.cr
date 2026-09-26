@@ -232,10 +232,13 @@ module Burl
         tree.guidance_mark
         body
         body.caret
+        body.conflict_hover
+        body.conflict_hover.border
         body.results
         body.guidance
         context
         context.rule
+        context.header_rule
         context.searches
         context.filters
         context.filters.query

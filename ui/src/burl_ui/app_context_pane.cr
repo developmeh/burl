@@ -2095,6 +2095,9 @@ module Burl
         # A rectangle rather than `draw_line`, for the reason spelled
         # out at `App#draw_hrule` (#324, #329).
         draw_hrule(x, ROW_HEIGHT, @window_w - x, context_line_color)
+        # The header's underline as a region (#250, ADR-0024 §10 D2: edges
+        # first), from the same arguments as the draw call above.
+        record_hrule("context.header_rule", x, ROW_HEIGHT, @window_w - x)
       end
 
       # One section: its label, then a row per title, then an explicit
