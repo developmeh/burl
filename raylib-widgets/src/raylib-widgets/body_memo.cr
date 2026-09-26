@@ -129,6 +129,15 @@ module RaylibWidgets
       @misses = 0
     end
 
+    # `same?`, not `==`, and not only for the allocation argument above.
+    # **The identity comparison is also what keeps a post-swap hit
+    # unreachable in burl.** `App#reset_to!` unloads every texture
+    # (`@textures.clear`) while `@body_structured_memo`'s cached spans
+    # still hold those textures by value. It survives that only because a
+    # swap installs a NEW editor, and the reopened note's lines are new
+    # String objects, so this misses. Loosened to `==`, equal text would
+    # hit and draw freed texture ids: the second route to #477's symptom.
+    # `body_memo_spec.cr`, "misses on equal text in a fresh editor", pins it.
     private def lines_unchanged?(editor : TextEditor) : Bool
       return false unless @lines.size == editor.line_count
       @lines.each_with_index do |line, i|
