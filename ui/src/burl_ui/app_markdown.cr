@@ -1314,7 +1314,7 @@ module Burl
       private def append_text_with_links(spans : Array(StyledSpan), text : String,
                                          color : Raylib::Color, size : Int32,
                                          face : Fonts::Face = Fonts::Face::Regular, strike : Bool = false) : Nil
-        refs = Burl::WikiLinks.extract(text)
+        refs = ExternalLinks.reading_view_refs(text)
         if refs.empty?
           spans << StyledSpan.new(text, color, size, face: face, strike: strike)
           return
@@ -1322,6 +1322,14 @@ module Burl
         at = 0
         refs.each do |ref|
           spans << StyledSpan.new(text[at...ref.start], color, size, face: face, strike: strike) if ref.start > at
+          if ref.is_a?(ExternalLinks::Ref)
+            # A bare `burl://` run (#520): the colour a cmark link node
+            # gets, and the target `#follow_body_link_at?` routes.
+            spans << StyledSpan.new(text[ref.start, ref.size], Palette.link, size, ref,
+              face: face, strike: strike)
+            at = ref.end_index
+            next
+          end
           # The one place a span is given a `link` (ticket #17): this is
           # where `Burl::WikiLinks` -- the one scanner -- has already
           # said where the link starts and ends, so the span that gets

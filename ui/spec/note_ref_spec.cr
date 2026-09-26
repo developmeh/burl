@@ -335,3 +335,32 @@ describe Burl::UI::NoteRef do
     end
   end
 end
+
+# #520: the handoff vet. A running burl takes a `note` link only when its
+# open notebook holds the note, so a click lands on the holder rather
+# than on whichever burl opened last.
+describe "Burl::UI::NoteRef.handoff_accepts?" do
+  it "takes a note link its notebook holds and declines one it does not" do
+    directory = File.tempname("note-ref-vet-spec", "")
+    Dir.mkdir_p(directory)
+    db = Burl::Database.create(File.join(directory, "book.burl"))
+    begin
+      note = Burl::Notes.new(db.db).create(nil, "Held here")
+      held = db.db.query_one("SELECT stable_id FROM notes WHERE id = ?", note.id, as: String)
+      # Both arms, so the answer cannot be a constant.
+      Burl::UI::NoteRef.handoff_accepts?("note burl://note/#{held}", db.db).should be_true
+      Burl::UI::NoteRef.handoff_accepts?("note burl://note/#{"f" * 32}", db.db).should be_false
+      # The integer form names no notebook: any burl takes it, and the
+      # sender asks the most recent first.
+      Burl::UI::NoteRef.handoff_accepts?("note burl://note/999", db.db).should be_true
+      # A note line that does not parse is declined, not taken.
+      Burl::UI::NoteRef.handoff_accepts?("note burl://nonsense", db.db).should be_false
+      # Every other verb is taken, exactly as before the vet existed.
+      Burl::UI::NoteRef.handoff_accepts?("open /some/file.burl", db.db).should be_true
+      Burl::UI::NoteRef.handoff_accepts?("import burl://import/h:1/t", db.db).should be_true
+    ensure
+      db.close
+      FileUtils.rm_rf(directory)
+    end
+  end
+end

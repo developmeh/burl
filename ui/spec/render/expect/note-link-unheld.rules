@@ -1,0 +1,13 @@
+# #520 N2, as Paul approved it (2026-09-25): a `burl://note/` link that no
+# running burl and no recent notebook holds opens an empty window, and
+# the footer's save slot says so. The WHOLE string, as
+# `import-link-refused` asserts its own: the frame was approved at this
+# width, and a truncated sentence would still pass a prefix.
+#
+# Reached through `unheld-note-link:`, which calls the method `ui.cr`
+# calls, after `new-empty-database` gives the session no file -- the
+# notice shows only while there is none.
+mode Tree
+rows 0
+footer_file no file - in-memory
+footer_save no recent notebook holds this note

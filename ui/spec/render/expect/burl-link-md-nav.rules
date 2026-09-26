@@ -1,0 +1,33 @@
+# **#520: a bare `burl://` address in a MARKDOWN note is a link in the
+# reading view too.**
+#
+# `burl-link-in-body` next door covers the scanner, but on a todo.txt
+# note. A markdown note's reading view is cmark's structure, and cmark's
+# autolink extension knows `www.`, `http`, `https` and `ftp` only -- so a
+# bare `burl://` reached `App#append_text_with_links` as plain text and
+# was drawn grey and unclickable, while the editing view coloured the same
+# characters. Paul hit it on his Journal, a lone link in its own
+# paragraph. The approved frame (2026-09-25) is this golden: the burl run
+# in `Palette.link`, exactly as the `https` run beside it.
+#
+# **The colour is the golden's to assert; the manifest has no field for
+# the colour of a run.** What a rule can hold is that the run is a
+# *link*, and `burl-link-md-nav-click-bare` holds that by clicking it.
+#
+# `[Second root note](burl://...)` is here as the other form: cmark
+# already made it a link node, coloured it, and routed its click to the
+# http-only opener, which refused it. Its click is
+# `burl-link-md-nav-click-bracketed`.
+mode Tree
+format markdown
+
+body_text see burl://note/0de00000000000000000000000000002 and https://example.com and [[Getting started]]\n\n[Second root note](burl://note/0de00000000000000000000000000006)
+# The address is one row, clipped at the column's edge rather than
+# wrapped: an unbreakable run does that in the reading view, and a long
+# `https` URL does it today too. Recorded, not changed here (on Open).
+body_drawn see\nburl://note/0de00000000000000000000000000002\nand\nhttps://example.com\nand [[Getting\nstarted]]\n\nSecond root note
+
+# Still no edge: a `burl://` address names a note, it does not claim a
+# relationship, exactly as `burl-link-in-body` asserts. The one edge is
+# the wikilink's.
+links_out Getting started

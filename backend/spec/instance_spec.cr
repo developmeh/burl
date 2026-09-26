@@ -57,14 +57,37 @@ private def with_instance_db(&)
   end
 end
 
-private def listening(path : String, &)
-  listener = Burl::Instance.listen(path)
+private def listening(path : String, vet : Proc(String, Bool)? = nil, &)
+  listener = Burl::Instance.listen(path, vet)
   listener.should_not be_nil
   listener = listener.not_nil!
   begin
     yield listener
   ensure
     listener.close
+  end
+end
+
+# A socket in the lock directory that accepts and never answers: a burl
+# that is alive and too busy to reply. Connections are held open, not
+# closed, so the sender sees silence rather than a hang-up.
+private def silent_socket(&)
+  path = File.join(Burl::Database.lock_dir, "#{"e" * 32}.sock")
+  Dir.mkdir_p(File.dirname(path))
+  server = UNIXServer.new(path)
+  held = [] of UNIXSocket
+  spawn do
+    while socket = server.accept?
+      held << socket
+    end
+  rescue IO::Error
+  end
+  begin
+    yield path
+  ensure
+    held.each { |s| s.close rescue nil }
+    server.close rescue nil
+    File.delete(path) rescue nil
   end
 end
 
@@ -342,6 +365,162 @@ describe Burl::Instance do
     it "is false when no burl is running, and does not raise" do
       with_isolated_cache do
         Burl::Instance.deliver_to_most_recent("import x").should be_false
+      end
+    end
+
+    # #520: a `burl://note/<stable_id>` link is for the burl whose notebook
+    # holds the note, so a listener can decline one. A decline is `NAK`,
+    # which the sender reads as "nobody took it" and moves on -- newest
+    # first still, but only among burls that say yes.
+    it "passes over a newer burl that declines and reaches one that accepts" do
+      with_instance_db do |older|
+        with_scratch_path do |newer|
+          Burl::Database.create(newer).close
+          declines = ->(_line : String) { false }
+          accepts = ->(line : String) { line.starts_with?("note ") }
+          listening(older, accepts) do |old_listener|
+            listening(newer, declines) do |new_listener|
+              File.touch(Burl::Instance.socket_path_for(older), Time.utc - 1.minute)
+              File.touch(Burl::Instance.socket_path_for(newer), Time.utc)
+              Burl::Instance.deliver_to_most_recent("note burl://note/x").should be_true
+              old_listener.take.should eq(["note burl://note/x"])
+              # Declined is not queued: asking must not raise a window.
+              new_listener.take.should be_empty
+            end
+          end
+        end
+      end
+    end
+
+    it "is false when every running burl declines" do
+      with_instance_db do |path|
+        listening(path, ->(_line : String) { false }) do |listener|
+          Burl::Instance.deliver_to_most_recent("note burl://note/x").should be_false
+          listener.take.should be_empty
+        end
+      end
+    end
+
+    # A vet that raises must not take the listener's fiber down with it,
+    # and must not read as a yes.
+    it "reads a vet that raises as a decline" do
+      with_instance_db do |path|
+        boom = ->(_line : String) { raise "vet failed"; true }
+        listening(path, boom) do |listener|
+          Burl::Instance.deliver_to_most_recent("note burl://note/x").should be_false
+          listener.take.should be_empty
+          # And the listener still answers afterwards.
+          Burl::Instance.holder?(path).should be_true
+        end
+      end
+    end
+
+    # The harness guard asks `.holder?`, which must stay true of a burl
+    # whose vet would decline everything else it could be sent.
+    it "never vets a ping" do
+      with_instance_db do |path|
+        listening(path, ->(_line : String) { false }) do |_listener|
+          Burl::Instance.holder?(path).should be_true
+        end
+      end
+    end
+  end
+
+  # #520: the socket follows the file the app has open, not the file it
+  # was launched on. Master's binary, measured: after X -> Y, X answered
+  # held and Y answered free.
+  # #520, the seat's finding on N2: for a note link, a burl that does
+  # not answer in time may be the HOLDER, busy (a big save, a drain, a
+  # loaded box). Read as a no, the sender went on to open a second window
+  # on that notebook -- the outcome Paul ruled out.
+  describe ".deliver_note" do
+    it "reports a socket that never answers as busy, not as a decline" do
+      with_isolated_cache do
+        silent_socket do |path|
+          result = Burl::Instance.deliver_note("note burl://note/x", patience: 200.milliseconds)
+          result.taken.should be_false
+          result.busy.should eq([path])
+        end
+      end
+    end
+
+    it "still reaches an older holder past a silent newer socket" do
+      with_instance_db do |held|
+        listening(held, ->(line : String) { line.starts_with?("note ") }) do |listener|
+          File.touch(Burl::Instance.socket_path_for(held), Time.utc - 1.minute)
+          silent_socket do |silent|
+            result = Burl::Instance.deliver_note("note burl://note/x", patience: 200.milliseconds)
+            result.taken.should be_true
+            listener.take.should eq(["note burl://note/x"])
+            result.busy.should eq([silent])
+          end
+        end
+      end
+    end
+
+    # The control: a burl that answers NAK declined, and is not busy.
+    it "does not report a burl that declined as busy" do
+      with_instance_db do |path|
+        listening(path, ->(_line : String) { false }) do |_listener|
+          result = Burl::Instance.deliver_note("note burl://note/x", patience: 200.milliseconds)
+          result.taken.should be_false
+          result.busy.should be_empty
+        end
+      end
+    end
+  end
+
+  describe Burl::Instance::Handoff do
+    it "stops answering for the old file and answers for the new one" do
+      with_instance_db do |x|
+        with_scratch_path do |y|
+          Burl::Database.create(y).close
+          handoff = Burl::Instance::Handoff.new
+          begin
+            handoff.follow(x)
+            # The presence, so the absences below mean something.
+            Burl::Instance.holder?(x).should be_true
+            Burl::Instance.holder?(y).should be_false
+
+            handoff.follow(y)
+            Burl::Instance.holder?(x).should be_false
+            Burl::Instance.holder?(y).should be_true
+            handoff.identity.should eq(Burl::Instance.identity(y))
+          ensure
+            handoff.close
+          end
+        end
+      end
+    end
+
+    it "holds nothing once the app has no file" do
+      with_instance_db do |x|
+        handoff = Burl::Instance::Handoff.new
+        begin
+          handoff.follow(x)
+          Burl::Instance.holder?(x).should be_true
+          handoff.follow(nil)
+          Burl::Instance.holder?(x).should be_false
+          handoff.identity.should be_nil
+        ensure
+          handoff.close
+        end
+      end
+    end
+
+    # Following the same path again must not drop and rebind: a request
+    # queued between the two calls would be lost with the old listener.
+    it "keeps its queue across a follow of the same file" do
+      with_instance_db do |x|
+        handoff = Burl::Instance::Handoff.new
+        begin
+          handoff.follow(x)
+          Burl::Instance.deliver(x, "open #{x}").should be_true
+          handoff.follow(x)
+          handoff.take.should eq(["open #{x}"])
+        ensure
+          handoff.close
+        end
       end
     end
   end

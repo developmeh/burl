@@ -194,6 +194,18 @@ module Burl
       # two hundred lines: every branch here leaves through a bare
       # `return`, and a bare `return` in the middle of a loop body
       # cannot be followed by anything.
+      # The two link-arrival steps (#520): true when `step` was one.
+      private def run_link_arrival_step?(step : String) : Bool
+        if step.starts_with?("cold-import-link:")
+          arrive_cold_import_link!(step["cold-import-link:".size..])
+        elsif step.starts_with?("unheld-note-link:")
+          arrive_unheld_note_link!(step["unheld-note-link:".size..])
+        else
+          return false
+        end
+        true
+      end
+
       private def run_script_step(step : String) : Nil
         if step.starts_with?("click:")
           x_s, y_s = step[6..].split(':')
@@ -509,10 +521,12 @@ module Burl
         # method `ui.cr` calls, so a scenario photographs the real
         # outcome rather than a harness-only copy of it. The link may
         # contain colons and slashes; the whole remainder is the URL.
-        if step.starts_with?("cold-import-link:")
-          arrive_cold_import_link!(step["cold-import-link:".size..])
-          return
-        end
+        #
+        # "unheld-note-link:burl://note/..." (#520 N2) is its sibling: a note
+        # link no running burl and no recent notebook holds -- the empty
+        # window, saying so in its footer. One branch for both, so the
+        # dispatch below stays under ameba's complexity limit.
+        return if run_link_arrival_step?(step)
         # "remote-write:row:text" (#338) -- ADR-0015's *second* writer,
         # in this process, against the note the body pane has open.
         #

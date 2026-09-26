@@ -1,3 +1,5 @@
+require "burl-backend/burl"
+
 module Burl
   module UI
     # What "Copy reference" puts on the clipboard: a description of one
@@ -314,6 +316,38 @@ module Burl
           # here on, which is what `TextEditor::Pos` counts in.
           number - 1
         end
+      end
+
+      # The note `target` names in `db`, or nil when this database does not
+      # hold it. `App#follow_burl_link!` resolves through this, and so does
+      # the handoff vet below, so "is it here" and "go to it" cannot
+      # disagree.
+      #
+      # An integer id is checked rather than trusted: it is a number
+      # somebody may have typed.
+      def self.note_id_in(target : Target, db : DB::Database) : Int64?
+        if stable_id = target.note_stable_id
+          Burl::Notes.new(db).resolve_stable_id(stable_id)
+        elsif id = target.note_id
+          db.query_one?("SELECT id FROM notes WHERE id = :id", id, as: Int64)
+        end
+      end
+
+      # The handoff vet (#520): should a running burl with `db` open take
+      # this request line? Every verb but `note` is taken, as before the
+      # vet existed. A `note` link is taken only when it parses and, for
+      # the `stable_id` form, when this notebook holds the note -- so the
+      # sender's newest-first walk lands on the holder, not on whichever
+      # burl opened last. The integer form names no notebook, so any burl
+      # takes it and the most recent is asked first.
+      #
+      # Raylib-free so it has a spec; `ui.cr` hands it to the listener.
+      def self.handoff_accepts?(line : String, db : DB::Database) : Bool
+        verb, _, url = line.partition(' ')
+        return true unless verb == "note"
+        return false unless target = parse(url)
+        return true unless target.note_stable_id
+        !note_id_in(target, db).nil?
       end
     end
   end

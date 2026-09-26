@@ -1,0 +1,14 @@
+# **#520: clicking `[text](burl://...)` in the reading view follows it.**
+#
+# cmark made this a link node, and `#append_link` coloured it, so it has
+# always LOOKED live. Its click went to `Platform.open_url`, whose
+# allowlist is http/https, and was refused: a blue link that did nothing
+# (`selected 0` on master's binary, measured). `#follow_body_link_at?`
+# now resolves ours first, as `#follow_external_link_at?` already did for
+# the editing view.
+#
+# `burl://note/0de...06` is *Second root note*, row 5 of the expanded
+# tree, a todo.txt note -- so its first line below is its body, drawn.
+mode Tree
+selected 5
+row 5 title Second root note

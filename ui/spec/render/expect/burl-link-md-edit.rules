@@ -1,0 +1,12 @@
+# **#520: the editing view of `burl-link-md-nav`'s note, unchanged.**
+#
+# The control for that frame. The source view's scanner is
+# `ExternalLinks` over `Platform::LINK_SCHEMES`, which has included
+# `burl` since #458, so this view already drew the bare address as a
+# link. Kept as a golden so that the reading-view fix is seen to have
+# moved nothing here: measured against master's binary before the change,
+# this frame was identical to the pixel.
+mode EditBody
+format markdown
+
+body_text see burl://note/0de00000000000000000000000000002 and https://example.com and [[Getting started]]\n\n[Second root note](burl://note/0de00000000000000000000000000006)

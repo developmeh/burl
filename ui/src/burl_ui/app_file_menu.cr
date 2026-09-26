@@ -2244,11 +2244,16 @@ module Burl
       IMPORT_LINK_REFUSED = "import link refused: it points at this machine"
       IMPORT_LINK_UNUSED  = "import link not used; nothing was fetched"
 
+      # #520, Paul's approved frame (2026-09-25): a `burl://note/` link that
+      # no running burl and no recent notebook holds opens an empty window,
+      # and this is what its footer says. Same slot, same reason.
+      NOTE_LINK_UNHELD = "no recent notebook holds this note"
+
       # The link being placed, from arrival until it is handed to
       # `#start_link_pull!` or cancelled.
       @import_link : String? = nil
       # What the footer says about a link this session did not use.
-      @import_link_notice : String? = nil
+      @link_notice : String? = nil
       # The recent notebooks as they were when the picker opened, so a
       # row index keeps meaning one file while the picker is up.
       @import_pick_rows = [] of String
@@ -2256,7 +2261,15 @@ module Burl
       # picker's hint line rather than lost.
       @import_pick_error : String? = nil
 
-      getter import_link_notice : String?
+      getter link_notice : String?
+
+      # A `burl://note/` link nothing held (#520): the empty window's footer
+      # says so, until a notebook is opened.
+      def arrive_unheld_note_link!(url : String) : Nil
+        STDERR.puts "burl: #{url}"
+        STDERR.puts "  #{NOTE_LINK_UNHELD}"
+        @link_notice = NOTE_LINK_UNHELD
+      end
 
       # "host:port" of the link being placed, or nil.
       private def import_link_address : String?
@@ -2271,13 +2284,13 @@ module Burl
       # refusal in the footer (his F2). The scripted step
       # `cold-import-link:` calls exactly this.
       def arrive_cold_import_link!(url : String) : Nil
-        @import_link_notice = nil
+        @link_notice = nil
         @import_pick_error = nil
         return unless source = BurlUrl.import_source(url)
         if BurlUrl::SELF_HOSTS.includes?(source.host) || LocalAddress.this_machine?(source.host)
           STDERR.puts "burl: #{url}"
           STDERR.puts "  #{PULL_SAME_MACHINE}"
-          @import_link_notice = IMPORT_LINK_REFUSED
+          @link_notice = IMPORT_LINK_REFUSED
           return
         end
         @import_link = url
@@ -2312,7 +2325,7 @@ module Burl
       private def import_pick_cancel! : Nil
         @import_link = nil
         @import_pick_error = nil
-        @import_link_notice = IMPORT_LINK_UNUSED
+        @link_notice = IMPORT_LINK_UNUSED
         @mode = Mode::Tree
       end
 
@@ -2334,7 +2347,7 @@ module Burl
         open_database!(path)
         close_file_browser!
         @import_link = nil
-        @import_link_notice = nil
+        @link_notice = nil
         @import_pick_error = nil
         start_link_pull!(link)
       end
