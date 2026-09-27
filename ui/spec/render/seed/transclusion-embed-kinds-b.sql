@@ -7,9 +7,9 @@
 --   b3  Bold, italic, and coloured runs         a RICHTEXT line: drawn as
 --                                               plain text until its own
 --                                               slice (on Open)
---   b4  ```crystal                             a fence line: its text,
---                                               until the whole-block
---                                               slice (Paul ruled it)
+--   b4  ```crystal                             a fence line: the whole
+--                                               block it opens (Open
+--                                               line 348, frame L11)
 --
 -- Then `\![[...]]`, alone on its line and ESCAPED: not an embed (the
 -- coordinator's ruling on ba186c62), so a `!` and a link and no card. It names

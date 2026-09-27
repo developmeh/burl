@@ -1,0 +1,24 @@
+# Open line 348, note 254's L11 and plan note 188's Q6b-2: an
+# eleven-line fence is longer than a card's eight-row budget, so each
+# card shows a window holding its cited line, and a `⋯ N more lines` row
+# on the side that was cut.
+#
+#   The third code line cited: the top seven, the tint on row three,
+#   `⋯ 4 more lines` below.
+#   The CLOSING fence cited: `⋯ 4 more lines` above, the last seven, no
+#   tint -- a fence line is not a code row. Read alone that line is a
+#   bare ``` and would pass for an opener; the source note's parse is
+#   what says it closes, which is why this card shows the bottom.
+#
+# Both headers name the block `c` (its opening fence's tag), including
+# the one that cites the closing fence. A window cut on both sides needs
+# a longer block than the fixture has lines: `fence_window_spec.cr`.
+#
+# The trailing `\n` is the margin row a card leaves under itself when
+# it is the last thing in the note.
+mode Tree
+selected 1
+body_drawn Getting started\n\nA long block, cited on its third line and on its closing fence:\n\nA nested note ›c\n/* pick the card's rows */\nint window(int n, int at) {\n  if (n <= 8) return 0;\n  int from = at - 3;\n  if (from < 1) from = 1;\n  return from;\n}\n⋯ 4 more lines\n\nA nested note ›c\n⋯ 4 more lines\n  if (from < 1) from = 1;\n  return from;\n}\n\nint main(void) {\n  return window(20, 10);\n}\n
+body_lines 24
+body_actions none
+links_out A nested note

@@ -5,8 +5,8 @@
 #     box, the priority, `+burl`; a done one `[x]` and muted (the golden);
 #   - a plain line is its text (frame Q8);
 #   - a RICHTEXT line keeps its spans (Q8's callout; `-richtext` asserts them);
-#   - a fence line is its text -- Paul ruled the whole block, a later
-#     slice, on Open;
+#   - a fence line is the WHOLE block it opens, `crystal` in the header
+#     (Open line 348, frame L11; `-fence-marked` and `-fence-window`);
 #   - `\![[...]]` alone on its line is ESCAPED (the coordinator's ruling
 #     on ba186c62): no card, a `!` and a link. It names a line id no note
 #     has, so it is what the plan says a line id without the prefix is --
@@ -20,7 +20,7 @@
 # its box and words one muted run (see `#embed_rows`).
 mode Tree
 selected 1
-body_drawn Getting started\n\nA todo.txt line open and done, a plain line, a richtext line and a fence line:\n\nSecond root note ›\n[ ] (B) Review the render goldens +burl\n\nSecond root note ›\n[x] Buy milk @errands\n\nWelcome ›\nStart here.\n\nAnother one ›\nBold, italic, and coloured runs\n\nA nested note ›\n```crystal\n\n![[Another one|escaped]]\n\nInside a sentence ![[A nested note|Depth 2]] is not a card, and ![[Welcome]] is not an\nembed.
+body_drawn Getting started\n\nA todo.txt line open and done, a plain line, a richtext line and a fence line:\n\nSecond root note ›\n[ ] (B) Review the render goldens +burl\n\nSecond root note ›\n[x] Buy milk @errands\n\nWelcome ›\nStart here.\n\nAnother one ›\nBold, italic, and coloured runs\n\nA nested note ›crystal\nputs "hello"\n\n![[Another one|escaped]]\n\nInside a sentence ![[A nested note|Depth 2]] is not a card, and ![[Welcome]] is not an\nembed.
 body_lines 23
 body_links Another one, A nested note, Welcome
 body_links_dangling Another one

@@ -1,0 +1,18 @@
+# Open line 348, frame L10b: a code block's language is named in a
+# header row above the code, as a chip capped at 120 px. A tag longer
+# than that is cut from the right with an ellipsis, so its head -- the
+# part that says what it is -- survives: `typescript-react-experimental`
+# draws as `typescript-react-ex…`.
+#
+# `body_drawn` is the assertion: the header row is a laid-out line of
+# its own, holding the chip's label and nothing else, between the
+# paragraph and the code. `body_text` beside it is the control -- the
+# buffer still holds the whole tag, so the cut is the rendering's.
+rows 6
+selected 2
+mode Tree
+row 2 title Examples
+row 2 depth 1
+body_text Above.\n\n```typescript-react-experimental\nconst x = 1;\n```
+body_drawn Above.\n\ntypescript-react-ex…\nconst x = 1;
+body_lines 4

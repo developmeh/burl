@@ -44,8 +44,8 @@ region panel.help 119 24 562 382
 # these was drawn across the man page -- `puts "hello"` through the
 # SYNOPSIS, `[[Getting started]]` through the DESCRIPTION.
 format markdown
-body_lines 16
-body_drawn A nested note\n\nDepth 2, with a bold\nclaim, an italic aside,\nand some inline code.\nIt also points at\n[[Getting started]],\nwhich is what gives\nD7 a link to draw, to\nlist and to follow.\n\n- first item\n- second item\n- a nested one\n\nputs "hello"
+body_lines 17
+body_drawn A nested note\n\nDepth 2, with a bold\nclaim, an italic aside,\nand some inline code.\nIt also points at\n[[Getting started]],\nwhich is what gives\nD7 a link to draw, to\nlist and to follow.\n\n- first item\n- second item\n- a nested one\n\ncrystal\nputs "hello"
 selected 3
 footer_file scenario.burl - 310.1 KB - 6 notes
 
