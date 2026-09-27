@@ -24,8 +24,9 @@ module Burl
     #     `"font-increase"`/`"wrap-dropdown-toggle"`/... entries in
     #     `build_actions`, because that table staying whole in one
     #     findable place is the "no back door" rule itself.
-    #   - `app.cr`'s `"escape"` action keeps the panel's dismissal
-    #     cleanup (closing the menu, clearing the dropdown flag): escape
+    #   - the `"escape"` action (`app_actions_modes.cr`) keeps the
+    #     panel's dismissal cleanup (closing the menu, clearing the
+    #     dropdown flag): escape
     #     is one shared action with a branch per mode, not per-mode
     #     copies.
     #   - `app_draw.cr` keeps `#modal_overlay_bounds`' `Mode::Settings`

@@ -21,7 +21,6 @@ require "./autosaver"
 require "./settings"
 require "./spell"
 require "./footer"
-require "./tree_hit"
 require "./press_route"
 require "./find"
 require "./link_picker"
@@ -794,13 +793,10 @@ module Burl
         # --- placeholders, immediately replaced by `reset_to!` below ---
         #
         # Everything derived from a `Notes`+`Database` pair is built by
-        # `#reset_to!`, which `#open_database!` calls again when the user
-        # opens a different file. It would be assigned *only* there if
-        # Crystal allowed it, but it does not: assigning an instance
-        # variable inside a method `initialize` calls is rejected outright
-        # ("instance variable '@tree' ... was not initialized directly in
-        # all of the 'initialize' methods ... Indirect initialization is
-        # not supported" -- checked against the compiler, not assumed).
+        # `#reset_to!`, which runs again whenever the App comes to look at
+        # another database. Crystal rejects indirect initialization, so each
+        # of those ivars is also assigned here.
+        # Why: docs/design/app/initialize-and-reset.md#placeholders
         #
         # So these are deliberately the emptiest possible values rather
         # than a second copy of the real construction: `reset_to!` on the
@@ -810,21 +806,16 @@ module Burl
         @ctl = EditController.new(@notes, @tree)
         # #507: the saved-view band is the second projection of the query
         # the tree is the first projection of, so every verb that changes
-        # the set of notes rebuilds both. `EditController#refresh` is the
-        # one place all of them funnel through -- undo and redo included,
-        # which is how this stopped being a pair of special cases in the
-        # action table.
+        # the set of notes rebuilds both, through `EditController#refresh`
+        # -- the one place all of them funnel through, undo and redo
+        # included.
+        # Why: docs/design/app/initialize-and-reset.md#notes-changed-seam
         @ctl.on_notes_changed = -> { seed_smart_views! }
         # #538: an undo of the archive gesture acknowledges itself --
-        # `un-archived "Foo"` -- so a person knows the key landed. It
-        # carried a count of versions the undo could not restore until
-        # that premise was refuted (`EditController#archive_selected`);
-        # it restores everything a delete undo restores. Wired at BOTH
-        # construction sites, here and in
-        # `#reset_to!`, because a reporter set in one of them is a
-        # sentence that goes missing after opening a second database and
-        # nowhere else, which is the shape of bug that gets found by a
-        # person and never by a spec.
+        # `un-archived "Foo"` -- so a person knows the key landed. Wired
+        # at BOTH construction sites, here and in `#reset_to!`: a reporter
+        # set in only one goes missing after opening a second database.
+        # Why: docs/design/app/initialize-and-reset.md#archive-undone
         @ctl.on_archive_undone = ->(title : String) do
           say_status!(Footer.un_archived_note(title))
         end
@@ -880,13 +871,10 @@ module Burl
         #
         # The *drawn* position rather than the target the model resolved,
         # and that distinction is the only reason these exist.
-        # `#insertion_index_for` was right about the row throughout #508
-        # and the drawing was a band-height above it, so a field
-        # reporting what the app *meant* would have read identically
-        # before and after the fix and asserted nothing. `matrix_drag`
-        # one pane over is deliberately the other way round, because
-        # there it is the hit test that goes wrong -- see its own note in
-        # `app_manifest.cr`.
+        # A field reporting what the app *meant* could not catch a drawing a
+        # band off the row it resolved. `matrix_drag` is deliberately the
+        # other way round (`#matrix_drag_summary`, app_matrix.cr).
+        # Why: docs/design/app/initialize-and-reset.md#drag-target-drawn
         @drag_target_parent = nil.as(Tuple(Int32, Int32)?)
         @drag_target_line = nil.as(Tuple(Int32, Int32)?)
         @body_lines = 0
@@ -1023,19 +1011,14 @@ module Burl
         # path, which must not sweep away a selection the same gesture's
         # press just made. Here rather than in `app_body.cr` for the
         # reason that file's header gives: Crystal rejects indirect
-        # initialization, so every ivar is declared in this `initialize`
-        # whatever else owns it.
+        # initialization, and this `initialize` assigns the body's ivars.
         @body_word_selected = false
 
         # ...and did it land on the rich-text toolbar (#98)? The same
-        # latch one gesture over, and here for the same declaration
-        # reason. A press on the strip is answered and returned in
-        # `#update_edit_body`'s routing block, but a real click stays
-        # down for several frames after it, and those frames reach the
-        # caret block with the pointer over a strip `#in_body_pane?`
-        # says yes to -- so the drag path moved the selection's active
-        # end to wherever the pointer had got to, and `B` then `I`
-        # styled different characters.
+        # latch one gesture over: the frames after a press on the strip
+        # reach the caret block, whose drag path must not move the
+        # selection's active end.
+        # Why: docs/design/app/initialize-and-reset.md#toolbar-press
         #
         # Written on the press and cleared when the button comes back
         # up, so it answers "did this gesture start on the toolbar",
@@ -1043,7 +1026,7 @@ module Burl
         # in the text and wanders up onto the strip is still a drag.
         @body_toolbar_press = false
 
-        # App-level preferences (currently just font size) -- loaded once
+        # App-level preferences (`Settings`) -- loaded once
         # at startup and saved back immediately on every change (a JSON
         # file this small doesn't need the body editor's debounce), not
         # per `.burl` file (see `Settings`'s own comment for why).
@@ -1089,17 +1072,12 @@ module Burl
         @shader_cache = ShaderCache.new
         # The text palette, before anything can draw with it (#164).
         # `Palette` is module state rather than something `App` holds,
-        # because everything that draws a glyph reaches it directly and
-        # threading a `Theme` through eleven call sites would be a
-        # parameter nobody could forget to pass *and* nobody could see.
-        # An id `Theme.find?` does not know -- a scheme removed since
-        # this `settings.json` was written, or one a newer burl added --
-        # falls back to burl's own rather than raising, matching what
-        # `Settings#theme_index` shows in the dropdown for it. Since
-        # #166 that resolution also has to rebuild `"custom"` out of
-        # sixteen stored hex strings, which is why it is a method
-        # (`#settings_theme`, app_theme_editor.cr) rather than the one
-        # expression it used to be.
+        # because everything that draws a glyph reaches it directly. An id
+        # `Theme.find?` does not know falls back to burl's own rather than
+        # raising, matching what `Settings#theme_index` shows in the dropdown
+        # for it; `#settings_theme` (app_theme_editor.cr) is that resolution,
+        # and rebuilds `"custom"` from its stored hex strings.
+        # Why: docs/design/app/initialize-and-reset.md#palette
         Palette.current = settings_theme
         # The spellchecker (ADR-0022) and this file's personal dictionary
         # (#116) are both opened by `#reset_to!` at the bottom of this
@@ -1112,8 +1090,8 @@ module Burl
         @speller = nil
         # The file's pins (ADR-0040) go onto `@settings` before anything
         # reads an effective value, and the palette is resolved again
-        # afterwards because the theme may be one of them -- the line
-        # above this block chose a scheme off settings.json alone.
+        # afterwards because the theme may be one of them -- the
+        # `Palette.current` above chose a scheme off settings.json alone.
         @file_settings = FileSettings.new(@db.db, @db.merkle)
         load_pins!
         Palette.current = settings_theme
@@ -1141,16 +1119,19 @@ module Burl
         # `App#settings_scroll` clamps it against a `Overlay::Scroll`
         # derived from the live window every time it is read, so this
         # ivar is a request rather than a state and a resize can never
-        # strand it out of range. Written only by `#update_settings`,
-        # which is what makes the offset a frame uses fixed before that
-        # frame is drawn -- see `Overlay::Scroll` for why that matters.
+        # strand it out of range. Written only on the update side, by
+        # `#set_settings_scroll!` and `#update_settings_scroll`'s reset
+        # (app_settings.cr), which is what makes the offset a frame uses
+        # fixed before that frame is drawn -- see `Overlay::Scroll` for
+        # why that matters.
         @settings_scroll_row = 0
         # The theme editor's two pieces of state (#166): which of the
-        # sixteen slots is selected, and what is in the hex field.
+        # `Theme::SLOT_COUNT` slots is selected, and what is in the hex
+        # field.
         #
-        # Here rather than in `app_theme_editor.cr` for the reason every
-        # other reopened file's ivars are here -- Crystal rejects
-        # indirect initialization, so `initialize` has to name them all.
+        # Here rather than declared with a default in `app_theme_editor.cr`,
+        # beside the settings panel's own. Either satisfies Crystal's rule
+        # against indirect initialization.
         #
         # There is deliberately no third ivar holding the theme being
         # edited. `Palette.current` is the theme being edited: it is
@@ -1170,7 +1151,7 @@ module Burl
         # below a label)" as the second shape it was built for, and this
         # is that shape.
         # Row height and width stated rather than defaulted: the menu now
-        # opens *upward* from the footer, so `#build_actions` has to know
+        # opens *upward* from the footer, so `#open_menu_with` has to know
         # how tall it will be before it can say where its top edge goes
         # (see `FILE_MENU_X`).
         @file_menu = RaylibWidgets::PopupMenu.new(row_height: FILE_MENU_ROW_H, width: FILE_MENU_WIDTH)
@@ -1184,12 +1165,8 @@ module Burl
         @browse_notice = nil.as(String?)
 
         # Mouse widgets (raylib-widgets): the divider drag, and the
-        # tree/body panes' scroll position. Both start life owning
-        # exactly the fixed values `ui.cr` used to hardcode (380, and
-        # the keep-selection-visible arithmetic that used to be inlined
-        # in the draw loop), so a default run's first frame is pixel-
-        # identical to before either widget existed -- verified by the
-        # unchanged golden images, not assumed.
+        # tree/body panes' scroll position.
+        # Why: docs/design/app/initialize-and-reset.md#splitter-first-frame
         #
         # The splitter is *not* rebuilt by `#reset_to!`: where the user
         # put the divider is a property of the window, not of the file
@@ -1202,7 +1179,7 @@ module Burl
         # The CONTEXT column's own divider (#451), and the one thing to
         # know before reading it anywhere else: **it is driven in width
         # space, not in x**. Its `position` is how wide the column is,
-        # and `#update` is fed `@window_w - mouse_x` rather than
+        # and `#drive_splitters!` feeds it `@window_w - mouse_x` rather than
         # `mouse_x`.
         #
         # That is what lets its `min`/`max` be constants. `Splitter`
@@ -1226,26 +1203,18 @@ module Burl
           min: Settings::MIN_CONTEXT_PANE_W,
           max: Settings::MAX_CONTEXT_PANE_W)
 
-        # Two-tier autosave (HANDOFF.md's previously-open question): a
-        # short debounce flushes the in-memory `TextEditor` buffer into
-        # `Notes#set_body` -- a single cheap `UPDATE`, WAL-protected the
-        # instant it runs -- so an in-progress edit doesn't sit undurable
-        # in memory for minutes just because the user hasn't pressed
-        # Escape yet. A longer debounce drives the actual `Database#save`
-        # (WAL checkpoint + lean-tail ZIP rebuild), which is O(every
-        # note) and not worth paying on every keystroke now that WAL
-        # (not `#save`) is what makes committed writes crash-safe --
-        # `#save`'s remaining job is keeping the derived tail fresh and
-        # bounding WAL file growth.
+        # Two-tier autosave. The body tier flushes the `TextEditor` buffer
+        # into `Notes#set_body` -- one `UPDATE`, WAL-protected the instant it
+        # runs -- so an edit is durable without leaving the editor. The tail
+        # tier drives `Database#save`, which is O(every note): it keeps the
+        # derived tail fresh and bounds WAL growth, and WAL, not `#save`, is
+        # what makes a committed write crash-safe.
         #
-        # The tail autosaver's ceiling is the one the user can now see
-        # and set (`Settings#autosave_interval_seconds`, default 30s,
-        # replacing the 60 that was hardcoded here). That tier and not
-        # the body one, because `Database#save` is what "autosave" means
-        # to someone watching a file: the body flush is a sub-second
-        # detail of not losing a half-typed sentence, has its own 1.5s
-        # debounce, and is not something a preference should be able to
-        # push out to ten minutes.
+        # Only the tail tier's ceiling is a preference
+        # (`Settings#autosave_interval_seconds`): `Database#save` is what
+        # "autosave" means to someone watching a file, and the body flush is
+        # not something a preference should push out to minutes.
+        # Why: docs/design/app/initialize-and-reset.md#two-tier-autosave
         @body_autosaver = Autosaver.new(idle_seconds: 1.5, max_interval_seconds: 15.0)
         @tail_autosaver = Autosaver.new(idle_seconds: 5.0,
           max_interval_seconds: @settings.autosave_interval_seconds.to_f64)
@@ -1253,27 +1222,18 @@ module Burl
         # The pane geometry, given real values here rather than left at
         # the getters' zeros until the first `#update`, because
         # `#in_body_pane?` has an upper bound and `#run_script`
-        # hit-tests against it *before* any frame has run: a zero-width
-        # body pane made every scripted click into the editor land in
-        # the tree instead. Found by the render harness, which failed
-        # `body-click-to-edit` and `body-two-carets-typed` the moment
-        # the bound went in.
-        #
-        # The five formulas that used to stand here -- byte-identical to
-        # the five in `#recompute_layout!` except for reading
-        # `INITIAL_TREE_PANE_WIDTH` where that one reads
-        # `@splitter.position` -- are gone (#211). The divider's starting
-        # position is still the only difference between the two calls,
-        # but it is now an *argument* to one layout rather than the first
-        # line of a second copy of it.
+        # hit-tests against it *before* any frame has run. It is the layout
+        # `#recompute_layout!` runs, from the divider's starting position.
+        # Why: docs/design/app/initialize-and-reset.md#pane-geometry
         apply_pane_row!(INITIAL_TREE_PANE_WIDTH)
         @backlinks = [] of Note
         @drawn_backlinks = [] of String
         # D7's other half of the same pair. `@links_out` is the resolved
         # edges (`Notes#links_out`); `@dangling_links` is the link
         # *text* that names no note -- unknowable from the `links` table,
-        # since an unresolved link has no row to be. Both are refreshed
-        # per frame beside `@backlinks`.
+        # since an unresolved link has no row to be. `@links_out` is
+        # refreshed per frame beside `@backlinks`; `@dangling_links` whenever
+        # the body is loaded or written (`#refresh_dangling_links!`).
         @links_out = [] of Note
         @dangling_links = [] of DanglingLink
         @drawn_links_out = [] of String
@@ -1287,9 +1247,9 @@ module Burl
         @attachments = [] of Attachment
         @drawn_attachments = [] of DrawnAttachment
 
-        # Footer state. The three text fields are recorded by
-        # `#draw_footer` at the moment it draws them and read back by
-        # `#write_manifest`, the same "ground truth of what was actually
+        # Footer state. The three text fields are recorded through
+        # `#footer_drawn` (app_footer.cr) as the footer draws them, and read
+        # back by `#write_manifest`, the same "ground truth of what was actually
         # drawn" contract `@drawn_rows` follows -- a manifest that
         # recomputed them would be free to disagree with the pixels.
         @db_file_size = nil.as(Int64?)
@@ -1337,12 +1297,6 @@ module Burl
         # The accelerator modifier -- Ctrl everywhere, and Command as
         # well on macOS (ticket #118).
         #
-        # It was `@ctrl_down` and hardcoded to Control alone, which made
-        # every one of burl's twelve chords reachable on a Mac only by
-        # pressing a key no Mac user's hands go to. The rename is not
-        # cosmetic: the name is what a reader trusts about which physical
-        # key this is, and "ctrl" stopped being the answer here.
-        #
         # **Both, not either.** Command is what macOS expects and Control
         # is what somebody arriving from Linux will press; accepting both
         # costs one `||` and no ambiguity, because burl binds nothing to
@@ -1352,15 +1306,11 @@ module Burl
         # for the reason every other platform decision here is
         # compile-time: this runs inside the per-frame input poll.
         #
-        # No character can leak past this. GLFW only fires its character
-        # callback when the keypress is "plain", and both backends
-        # exclude exactly these modifiers -- `!(mods & GLFW_MOD_SUPER)`
-        # in `cocoa_window.m`, `!(mods & (GLFW_MOD_CONTROL |
-        # GLFW_MOD_ALT))` in `x11_window.c`, with `input.c` gating the
-        # callback on it. So the `else` branches that drain
-        # `GetCharPressed` cannot receive a chord's letter and no
-        # defensive drain is needed here. Read out of the GLFW raylib
-        # bundles, not assumed -- it was the open question on #118.
+        # No character can leak past this: GLFW fires its character callback
+        # only for a "plain" keypress, so the `else` branches that drain
+        # `GetCharPressed` cannot receive a chord's letter and no defensive
+        # drain is needed here.
+        # Why: docs/design/app/initialize-and-reset.md#accel-history
         @accel_down = -> {
           {% if flag?(:darwin) %}
             return true if Raylib::KeyboardKey::LeftSuper.down? ||
@@ -1371,7 +1321,7 @@ module Burl
         @shift_down = -> { Raylib::KeyboardKey::LeftShift.down? || Raylib::KeyboardKey::RightShift.down? }
         @alt_down = -> { Raylib::KeyboardKey::LeftAlt.down? || Raylib::KeyboardKey::RightAlt.down? }
         # `#import_pick_actions` (#520 S3) are the picker's own names,
-        # kept beside the picker rather than in the 429-line table --
+        # kept beside the picker rather than in `#build_actions`' table --
         # the direction Paul chose for that table on 2026-09-22.
         @actions = build_actions.merge!(import_pick_actions).merge!(read_actions)
 
@@ -1379,16 +1329,20 @@ module Burl
       end
 
       # (Re)builds everything that is a function of one `Notes`+`Database`
-      # pair. Called once from `#initialize` and again from
-      # `#open_database!` -- the two ways an App can come to be looking at
-      # a database, deliberately sharing one implementation so "open a
-      # different file" and "start up against a file" cannot diverge.
+      # pair. Called from `#initialize` and from every way an App comes to
+      # be looking at another database -- `#open_database!`,
+      # `#new_database!`, the `"new-empty-database"` action
+      # (`app_actions_file.cr`) and the reload after a merge
+      # (`app_merge_preview.cr`) -- deliberately sharing one implementation
+      # so "open a different file" and "start up against a file" cannot
+      # diverge.
       #
-      # What is *not* here is as deliberate: `@settings`, `@splitter`, the
-      # font, the action table and the two autosavers all outlive a
-      # database swap, because none of them describe the document. The
-      # autosavers are reset rather than replaced (`#saved` clears the
-      # dirty flag and the timers) -- a pending "this needs saving" from
+      # What is *not* here is as deliberate: `@settings`, both splitters,
+      # `@faces`, the shader trust store and cache, the action table and the
+      # two autosavers all outlive a database swap, because none of them
+      # describe the document. The autosavers are reset rather than
+      # replaced (`#saved` clears the dirty flag and the timers) -- a
+      # pending "this needs saving" from
       # the file just closed must not survive into the new one, where it
       # would trigger a `Database#save` of something nothing had edited.
       private def reset_to!(notes : Notes, db : Database) : Nil
@@ -1417,16 +1371,7 @@ module Burl
         @ctl = EditController.new(notes, @tree)
         # As in `#initialize`: both projections, one seam.
         @ctl.on_notes_changed = -> { seed_smart_views! }
-        # #538: an undo of the archive gesture acknowledges itself --
-        # `un-archived "Foo"` -- so a person knows the key landed. It
-        # carried a count of versions the undo could not restore until
-        # that premise was refuted (`EditController#archive_selected`);
-        # it restores everything a delete undo restores. Wired at BOTH
-        # construction sites, here and in
-        # `#reset_to!`, because a reporter set in one of them is a
-        # sentence that goes missing after opening a second database and
-        # nowhere else, which is the shape of bug that gets found by a
-        # person and never by a spec.
+        # As in `#initialize` (#538): the archive undo's reporter.
         @ctl.on_archive_undone = ->(title : String) do
           say_status!(Footer.un_archived_note(title))
         end
@@ -1503,8 +1448,7 @@ module Burl
         @search_result = nil
         # Cleared with the result rather than left holding the closed
         # file's query: a stale marker driven by a notebook that is no
-        # longer open would be the same class of wrong this whole change
-        # exists to remove.
+        # longer open would describe a file nobody is looking at.
         @search_result_query = nil
         # The vocabulary is the closed file's; the field and its offer
         # go with it.
@@ -1514,7 +1458,7 @@ module Burl
         @results_last = nil
         @results_dropped = nil
         # The words belong to the file that was just closed -- the same
-        # rule `@dictionary` itself follows two dozen lines up, where it
+        # rule `@dictionary` itself follows at the top of this method, where it
         # is rebuilt rather than reused. Leaving the list would show the
         # previous notebook's vocabulary over the new one's notes, and
         # `#forget_dictionary_word!` would then delete out of the file
@@ -1542,10 +1486,9 @@ module Burl
         # handle; this is a note's version history.
         #
         # The named method rather than a bare assignment, matching
-        # `#disarm_attachment!` twenty lines down -- this file already
-        # cleared BOTH other arms here, which is what makes this an
-        # omission from a complete enumeration rather than a gap in an
-        # incomplete one.
+        # `#disarm_attachment!` below; with `@dictionary_armed` above, this
+        # method clears all three of the app's arms.
+        # Why: docs/design/app/initialize-and-reset.md#armed-archive-enumeration
         #
         # `initialize` needs no such line: `@armed_archive` is declared
         # with a default in `app_archive_gesture.cr`. This method is the
@@ -2944,33 +2887,16 @@ module Burl
       # How long the database must go on being unreadable before the
       # footer says so (#311).
       #
-      # **Seconds, not frames, and this is `Composite::FLOOR_SECONDS`'s
-      # argument arriving one file late (#351).** It was
-      # `TORN_READ_FRAMES_BEFORE_NOTICE = 120`, commented "two seconds at
-      # 60fps", and 60fps is exactly what the window is not while this
-      # counter runs. A torn read against a clean buffer *is* the idle
-      # case: nothing in `#repaint_hint?` is true of it -- `@saving` is
-      # down, both autosavers are clean, and `@external_change_frame` is
-      # only advanced by a reload that *succeeded* -- so no input for
-      # `Pacer::IDLE_AFTER_SECONDS` and the window is already at
-      # `Settings::DEFAULT_IDLE_FPS`, 15. 120 frames at 15fps is **eight
-      # seconds**, so the one frame constant in this file the pacer could
-      # stretch is the one it stretched; the other three sit behind
-      # `#repaint_hint?` and are held at 60fps by it. `#elapsed` does not
-      # care what the frame rate is, and unlike `Raylib.get_time` it is
-      # the clock the render harness can hold still.
+      # **Seconds, not frames** (#351). `Pacer` slows an idle window, and
+      # a torn read against a clean buffer is the idle case, so a frame
+      # count would stretch. `#elapsed` does not care what the frame rate
+      # is, and unlike `Raylib.get_time` it is the clock the render harness
+      # can hold still.
       #
-      # The number is chosen against what the failure it is reporting
-      # actually looks like. A save's window is milliseconds -- ADR-0011's
-      # checkpoint, truncate and append, measured at 1.7 ms for a
-      # steady-state save in ADR-0017 -- so a real one costs a frame or
-      # two and must stay invisible: a status line that flickered on every
-      # `burl-mcp` write would be narrating burl working exactly as
-      # designed. Two seconds of *continuous* failure is not that. It is a
-      # file being rewritten over and over underneath the app, or one that
-      # has stopped being a database, and either way the person is looking
-      # at contents that are no longer what is on disk and deserves to be
-      # told rather than left to find out.
+      # A real save costs a frame or two and must stay invisible. Two
+      # seconds of *continuous* failure is a file being rewritten over and
+      # over, or one that has stopped being a database.
+      # Why: docs/design/app/external-change.md#torn-read-seconds
       TORN_READ_SECONDS_BEFORE_NOTICE = 2.0
 
       # ...and, on the write side, how long the frame waits before trying
@@ -2983,44 +2909,20 @@ module Burl
 
       # ## And why there is no footer state to go with them
       #
-      # The pair above look symmetrical and are not, and the asymmetry is
-      # the whole answer to "should a writer that cannot save say so".
-      #
-      # #311's `Footer::UNREADABLE` earned its own string because a
-      # failed *read* is otherwise silent: the app knows the file moved,
-      # cannot say what it now holds, and goes on drawing the contents it
-      # last managed to read. Nothing on screen contradicts that, so
-      # without a message the person is looking at a lie and has no way
-      # to know.
-      #
-      # A failed *write* has no such silence to break. The save indicator
-      # is already lit and already saying the true thing -- `unsaved -
-      # autosave in 0s`, because the edits really are not on disk and a
-      # save really is overdue -- and it says it in the vocabulary
-      # `Footer.save_state` has had since the mockup. A second string
-      # beside it would have to distinguish "not saved yet" from "cannot
-      # save", and the person's answer to both is the same: keep working,
-      # or press Ctrl+S. There is nothing burl could offer that `unsaved`
-      # does not already cover.
-      #
-      # It would also be *worse* than nothing at this rate. #311's
-      # threshold exists because "a status line that flickered on every
-      # `burl-mcp` write would be narrating burl working exactly as
-      # designed", and a refused write is far commoner than a torn read:
-      # three writers on one `.burl` refuse each other constantly, and
-      # every one of those refusals ends in a save a moment later.
-      #
-      # What does get a word is the write a *person* asked for and did
-      # not get -- `#save_now!` and `App#resolve_current!`, both of which
-      # would otherwise be a keystroke that silently did nothing. See
-      # `Footer.write_refused`.
+      # A failed *read* is silent without `Footer::UNREADABLE`: nothing on
+      # screen contradicts the stale contents. A failed *write* is not
+      # silent, because the save indicator already says `unsaved`, truly,
+      # and writers on one `.burl` refuse each other constantly. What does
+      # get a word is a write a person asked for and did not get:
+      # `#refuse_write!` and `Footer.write_refused`.
+      # Why: docs/design/app/external-change.md#no-write-footer
 
       # Once a frame: has another connection committed since we last
       # looked, and if so, does this app's view of the database still
       # match it?
       #
       # Two questions rather than one, because they have different costs.
-      # `Database#data_version` is two header reads and answers "has
+      # `Database#data_version` is one `PRAGMA` and answers "has
       # *anything* changed" — cheap enough to sit beside the `stat` and
       # the `COUNT(*)` already here. `#reload_from_disk!` reads every row
       # and answers "has anything changed *that we are showing*", which
@@ -3028,71 +2930,29 @@ module Burl
       #
       # ## Why this reads a file that is sometimes not a database (#311)
       #
-      # `Database#save`'s comment lists who is exposed to ADR-0011's
-      # checkpoint-truncate-append window -- "an outside observer --
-      # `rsync`, a Drive client, `cp` -- holds neither the `flock` nor any
-      # SQLite lock". **This method is an outside observer too**, and that
-      # list did not say so until #311; the comment was written thinking
-      # about backup tools, and the one observer the project actually
-      # ships is a second burl process.
-      #
-      # SQLite's own locking cannot cover it. `flock_exclusive` is taken
-      # in exactly one place in this codebase -- `Database#save`'s
-      # `#with_exclusive_file` -- so writers serialise against writers,
-      # and readers take nothing and normally need nothing, because WAL
-      # hands a reader a consistent snapshot. What breaks that here is
-      # that the truncate and the append happen *behind SQLite's back*:
-      # plain file operations on a file SQLite has open, which it never
-      # sees and therefore cannot serialise against. Hence
-      # `database disk image is malformed` rather than
-      # `database is locked`.
-      #
-      # Measured, live, before this rescue existed: seven `burl-mcp` saves
-      # landing while burl-ui had the same `.burl` open killed the window
-      # twice. That is the ~19% ADR-0017 measured for a racing `cp`,
-      # arriving at a different victim, and it is high rather than rare
-      # because this poll is not sampling occasionally -- at 60fps it is
-      # ~120 header reads a second, and every note switch widens that to
-      # `#reload_from_disk!`'s full every-row read.
+      # This method is an outside observer of ADR-0011's
+      # checkpoint-truncate-append window. The truncate and the append
+      # happen behind SQLite's back, so SQLite's locking cannot cover them,
+      # and a read here can raise `database disk image is malformed`.
+      # Why: docs/design/app/external-change.md#outside-observer
       #
       # ## Why the version is consumed *after* the reload and not before
       #
-      # It used to be the line above the reload, and the obvious rescue on
-      # top of that would have been worse than the crash. Swallowing the
-      # error having already recorded the version as seen makes the app
-      # never retry it: it sits showing stale content until some later,
-      # unrelated write happens to bump the counter again. "Fails to
-      # reload" becomes permanent instead of momentary, and silent instead
-      # of loud.
+      # Why: docs/design/app/external-change.md#version-consumed-after
       #
       # So the failed poll leaves `@db_data_version` where it was and the
-      # next frame tries the whole thing again -- 16 ms later, against a
+      # next frame tries the whole thing again, against a
       # window that lasts milliseconds. `@db.data_version` can raise for
       # the same reason and sits above anything being consumed, which is
       # why one rescue covers both.
       #
       # ## The failure this rescue could never have caught (#319)
       #
-      # Everything above is about a read that *raises*, and #319 is a
-      # read that does not. A refused write leaves a statement active on
-      # the pooled connection, an active statement holds that
-      # connection's implicit read transaction open, and from the next
-      # read onward the connection answers every query -- this poll
-      # included -- out of one frozen snapshot. `#data_version` returns
-      # the same integer for the rest of the session, `#reload_from_disk!`
-      # is never called because nothing looks changed, `@torn_read_since`
-      # stays nil so `Footer::UNREADABLE` never lights, and the app
-      # goes on drawing content it believes is current. Live: 2h15m of
-      # it, two writes out of date, `body unsaved: no`.
-      #
-      # **No rescue here was ever going to see that, and no footer string
-      # could have been decided on.** A pinned connection is internally
-      # consistent -- every read agrees with every other -- so the app
-      # holds no observation that distinguishes "nothing has changed"
-      # from "I stopped being able to notice". That is why the remedy is
-      # in `Database#data_version` and `WriteTransaction.open` rather
-      # than here: the condition has to be made impossible, because it
-      # cannot be made visible.
+      # A read that does not raise: a connection pinned to one frozen
+      # snapshot answers every poll consistently and wrongly. That cannot
+      # be detected here, so it is prevented, in `Database#data_version`
+      # and `WriteTransaction.open`.
+      # Why: docs/design/app/external-change.md#pinned-snapshot
       #
       # `SQLite3::Exception` specifically, never a bare `rescue`: a nil
       # dereference inside the reload is a bug in burl, and
@@ -3149,9 +3009,8 @@ module Burl
         end
       end
 
-      # The body `#detect_external_change!` used to carry, unchanged,
-      # moved down so the method above can be the boundary. `#write_body!`
-      # sits under `#flush_body!` for the same reason.
+      # The work, one method down so the method above can be the boundary.
+      # `#write_body!` sits under `#flush_body!` for the same reason.
       private def adopt_external_change_work!(version : Int64) : Nil
         # The write may have been to `shaders` rather than to `notes`,
         # and `#reload_from_disk!` compares notes -- so it would answer
@@ -3179,8 +3038,8 @@ module Burl
         # actually true: something wrote to this file.
         refresh_body_conflicts!
         # ...and the saved-view band (#507), hoisted here for the reason
-        # the two lines above were, and #543 is what it cost to have it
-        # inside instead.
+        # the two lines above were (#543).
+        # Why: docs/design/app/external-change.md#wrong-gate
         #
         # **A view is a row `#reload_from_disk!` cannot see.** That
         # method's early return compares `@notes.all` against
@@ -3191,13 +3050,6 @@ module Burl
         # all: it returns `false` before reaching anything, and the band
         # never learns. Exactly #129's shape one table over, and exactly
         # the sentence `#refresh_body_conflicts!` already carries above.
-        #
-        # **The comment this replaces was true about the wrong gate.** It
-        # said the call was unconditional "where the line above is
-        # gated", meaning `refresh_references! unless @references.empty?`
-        # -- and it really did beat that one. The gate that stopped it is
-        # the early return 120 lines earlier, which nothing in that
-        # paragraph was looking at.
         #
         # Three writers reach this and none of them can call the seed by
         # hand: a view created over the MCP (#540's `burl_view_create`,
@@ -3256,17 +3108,9 @@ module Burl
       # A frame in which the database could not be read, opening a run if
       # one is not already open (#311).
       #
-      # **`||=` is the whole of what used to be a frame guard**, and
-      # #351's move to a clock is what retired it. Both rescues call
-      # this, and they can both fire in one frame -- this method swallows
-      # its own exception rather than re-raising, so a failure here does
-      # not stop `#refresh_from_database!` going on to try the five reads
-      # below it and failing again. While this incremented a counter that
-      # had to be caught: two increments in one frame put the footer's
-      # notice up in half the time on exactly the frames where the most
-      # had gone wrong. A run's *start* cannot be reached twice -- the
-      # second call finds it already set and leaves it -- so the guarantee
-      # is the same one with nothing left to keep in sync.
+      # Both rescues call this, and both can fire in one frame. `||=` makes
+      # that harmless: a run's *start* cannot be reached twice.
+      # Why: docs/design/app/external-change.md#torn-read-guard
       private def note_torn_read! : Nil
         @torn_read_since ||= @elapsed
       end
@@ -3280,19 +3124,14 @@ module Burl
       # collapses and the selection drops to row 0), new
       # `EditController`, cleared mode, find and history -- because it
       # means "this is a different file". `EditController#refresh` keeps
-      # the place but is one private line that only touches the tree.
+      # the place but only replaces the tree's items and fires
+      # `on_notes_changed`.
       # This is the third thing: same file, same place, new contents.
       #
-      # Written for ADR-0015's second writer and no longer only about
-      # one. `App#resolve_current!` (app_conflicts.cr) is the second
-      # caller since #240, because "same file, same place, new contents"
-      # turns out to describe answering a merge conflict word for word --
-      # the writer is us, and every consequence below is identical. That
-      # method's own comment argues why reusing this beat keeping the
-      # two-line refresh it had; what matters here is that a caller
-      # arriving from a write *it* just made must flush before making it,
-      # not leave the flush on line 3 of this method to land on the far
-      # side of its own change.
+      # Its callers are the version bump and the two conflict resolutions
+      # (`app_conflicts.cr`, `app_write_conflicts.cr`). A caller arriving
+      # from a write *it* just made must flush before making it.
+      # Why: docs/design/app/external-change.md#reload-callers
       #
       # **Everything above describes the work, and the work is now
       # `#adopt_database_rows!` one method down.** This method is the
@@ -3349,7 +3188,7 @@ module Burl
 
         # ## Everything past here mutates, and any of it can raise
         #
-        # This method reads the database in five more places after the
+        # This method reads the database several more times after the
         # first thing it changes -- `#flush_body!` writes, then
         # `@notes.all` again, then the caret-preserving body reload, then
         # the find/task/dictionary refreshes -- and every one of those
@@ -3456,14 +3295,15 @@ module Burl
         true
       end
 
-      # Reload the body pane's four ivars from the tree's current
-      # snapshot of the selected row.
+      # Reload the body pane's state from the tree's current snapshot of
+      # the selected row.
       #
       # Extracted from `#sync_body_to_selection!`, which cannot be reused
       # wholesale here: it returns early when the selected id has not
       # changed, and that is precisely this case -- same note, different
-      # contents. Its other two jobs (flushing the outgoing note, resetting
-      # the scroll) belong to a selection *move* and would be wrong here,
+      # contents. Its other jobs (committing a table cell, leaving and
+      # flushing the editor, resetting the scroll, the matrix and the
+      # calendar) belong to a selection *move* and would be wrong here,
       # where the reading position should survive.
       private def reload_body_from_tree! : Nil
         row = @tree.selected_row
@@ -4156,9 +3996,7 @@ module Burl
         return unless row = rows[row_index]?
         # Everything left of the title toggles: the indent and both gutter
         # cells. Derived from `#title_pen_x`, the expression the draw pass
-        # uses, never an estimate (#126, #208). In particular it is not
-        # `TreeHit.marker_column_width`: that is #208's estimate, still
-        # spec'd in `ui/spec/tree_hit_spec.cr` and superseded here.
+        # uses, never an estimate (#126, #208).
         # Why: docs/design/app/tree-input.md#tree-click-toggle-zone
         if row.has_children && px < title_pen_x(row, @settings.font_size)
           @tree.toggle_expand(row.item.id)

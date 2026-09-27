@@ -1322,8 +1322,9 @@ module Burl
       # The same answer with the panel's name on it, for
       # `#write_manifest` (#191, #256).
       #
-      # One `case` producing both rather than a second one producing the
-      # name: the render suite now fails a frame whose overlay does not
+      # One `case` producing both -- `#mode_answer`'s (app_kit.cr), read
+      # through `#open_kit_panel` -- rather than a second one producing
+      # the name: the render suite now fails a frame whose overlay does not
       # fit above the footer, and an overlay the manifest forgot to name
       # is an overlay that rule cannot see. Two case statements is one
       # arm short of exactly that, which is the shape `ContextMenu`'s

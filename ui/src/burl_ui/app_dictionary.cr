@@ -192,8 +192,9 @@ module Burl
         disarm_dictionary!
       end
 
-      # Public because `app.cr`'s one `"escape"` action reaches it, which
-      # is exactly why `#disarm_attachment!` is public too.
+      # Public because the one `"escape"` action (`app_actions_modes.cr`)
+      # reaches it, which is exactly why `#disarm_attachment!` is public
+      # too.
       def disarm_dictionary! : Nil
         @dictionary_armed = nil
       end

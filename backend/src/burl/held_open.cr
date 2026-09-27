@@ -157,14 +157,20 @@ module Burl
     # `query_only` is per connection, and `DB::Database#setup_connection`
     # re-runs its hook over the pool's IDLE connections only
     # (`Pool#each_resource` walks `@idle`). A connection checked out at the
-    # moment of the upgrade -- `Serve::Host`'s fiber mid-fetch is the one
-    # burl-ui has -- would keep `query_only=1`, go back to the pool later,
-    # and fail the first write it was handed with `SQLITE_READONLY`, far
-    # from anything that explains it. Found by the seat (burl-a1) and the
-    # coordinator reading ce79132a, before it was ever seen. So the upgrade
-    # does not happen while one is out; the next probe asks again. Then
-    # "every connection" and "every idle connection" are the same set, by
-    # construction rather than by timing.
+    # moment of the upgrade would keep `query_only=1`, go back to the pool
+    # later, and fail the first write it was handed with `SQLITE_READONLY`,
+    # far from anything that explains it. Found by the seat (burl-a1) and
+    # the coordinator reading ce79132a, before it was ever seen. So the
+    # upgrade does not happen while one is out; the next probe asks again.
+    # Then "every connection" and "every idle connection" are the same set,
+    # by construction rather than by timing.
+    #
+    # No caller is known to be out at that moment today. This was first
+    # argued from `Serve::Host`'s fiber mid-fetch, but serve holds no
+    # connection across a socket write: an attachment is read one
+    # statement per chunk (`Attachments#read_chunks`, #345), and its other
+    # routes finish their query before they print. The guard stays because
+    # it makes the premise true by construction rather than by that reading.
     def upgrade_if_free! : Bool
       return false unless held?
       return false unless every_connection_idle?
