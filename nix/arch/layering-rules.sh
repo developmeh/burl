@@ -289,7 +289,7 @@ layering_rule4_standing() {
   while IFS=: read -r path _ text; do
     [ -n "$strip" ] && path="${path#"$strip"/}"
     [ "$path" = "$RULE4_ADAPTER" ] || continue
-    if printf '%s\n' "$text" | grep -qE '(^|[^A-Za-z0-9_])Raylib(::|\.)'; then
+    if grep -qE '(^|[^A-Za-z0-9_])Raylib(::|\.)' <<<"$text"; then
       found=1
       break
     fi

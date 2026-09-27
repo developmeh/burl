@@ -1,0 +1,12 @@
+# Plan note 284, slice 4 (Paul's P1): File > Open on a notebook another
+# program is writing opens it READ-ONLY at once -- note 257's chip and
+# `waiting N s`, the relaunch's state -- instead of freezing the window
+# for BUSY_TIMEOUT_MS and refusing in the panel (frame O1).
+#
+# The panel closed and the other notebook is the one on screen: that is
+# what the file zone names. `inapp-open-free` is the same gesture with
+# no lock, and differs in exactly the chip and the save zone.
+mode Tree
+footer_file a-other.burl - 288.0 KB - 1 note
+footer_chip read-only
+footer_save waiting 0 s

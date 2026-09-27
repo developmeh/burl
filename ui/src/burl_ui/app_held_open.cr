@@ -52,6 +52,18 @@ module Burl
         @db.held?
       end
 
+      # From `#reset_to!`: the count, the probe's cadence and R2's line
+      # describe the file being closed. Without this, opening a second
+      # held file from a first would carry the first one's count, and a
+      # file opened just after the last one became writable would show
+      # "writable now" under the wrong name (plan note 284, slice 4).
+      private def reset_held_state! : Nil
+        @held_since = nil
+        @held_probe_at = 0.0
+        @held_writable_frame = -1_000_000
+        @held_drawn_seconds = nil
+      end
+
       # Whole seconds since this app first saw the file held.
       def held_waiting_seconds : Int32
         seconds = (since = @held_since) ? (elapsed - since).floor.to_i : 0

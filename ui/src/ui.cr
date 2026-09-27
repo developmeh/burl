@@ -130,6 +130,7 @@ require "./burl_ui/app_code"
 require "./burl_ui/app_todo_context"
 require "./burl_ui/app_read_only"
 require "./burl_ui/app_held_open"
+require "./burl_ui/app_script_other"
 
 # The entrypoint: env vars, window setup, and the frame loop's own
 # begin/end-drawing bracket. Everything else -- state, input, drawing,

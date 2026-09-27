@@ -701,18 +701,18 @@ fi
 # because `?` is a branch and a rule that missed it would excuse every
 # conditional written the short way.
 checked=$((checked + 1))
-if ! grep -q 'branching .*:2 branching$' "$work/shape/defs" && ! awk '$4 == "branching" && $2 == "branching"' "$work/shape/defs" | grep -q .; then
+if ! grep -q 'branching .*:2 branching$' "$work/shape/defs" && ! grep -q . <<<"$(awk '$4 == "branching" && $2 == "branching"' "$work/shape/defs")"; then
   echo "arch-selftest: FAIL -- shape: the if/else def was not classified branching" >&2
   failures=$((failures + 1))
 fi
 checked=$((checked + 1))
-if ! awk '$4 == "table" && $2 == "table"' "$work/shape/defs" | grep -q .; then
+if ! grep -q . <<<"$(awk '$4 == "table" && $2 == "table"' "$work/shape/defs")"; then
   echo "arch-selftest: FAIL -- shape: the branchless def was not classified a table" >&2
   sed 's/^/    /' "$work/shape/defs" >&2
   failures=$((failures + 1))
 fi
 checked=$((checked + 1))
-if ! awk '$4 == "ternary" && $2 == "branching"' "$work/shape/defs" | grep -q .; then
+if ! grep -q . <<<"$(awk '$4 == "ternary" && $2 == "branching"' "$work/shape/defs")"; then
   echo "arch-selftest: FAIL -- shape: a ternary is a branch and was not counted as one" >&2
   failures=$((failures + 1))
 fi
@@ -842,7 +842,7 @@ if [ "$(shard_targets "$work/inter/shard.yml" | wc -l)" != "2" ]; then
   failures=$((failures + 1))
 fi
 checked=$((checked + 1))
-if ! shard_targets "$work/inter/shard.yml" | grep -qx 'beta src/beta.cr'; then
+if ! grep -qx 'beta src/beta.cr' <<<"$(shard_targets "$work/inter/shard.yml")"; then
   echo "arch-selftest: FAIL -- shard_targets: did not read the second target correctly" >&2
   failures=$((failures + 1))
 fi

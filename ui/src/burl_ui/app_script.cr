@@ -238,13 +238,19 @@ module Burl
       # `return`, and a bare `return` in the middle of a loop body
       # cannot be followed by anything.
       # The two link-arrival steps (#520): true when `step` was one.
+      #
+      # And, by the same door, plan note 284 slice 4's second notebook and
+      # another program's lock on it (`app_script_other.cr`) -- folded in
+      # here rather than given its own line in `#run_script_step`, whose
+      # cyclomatic budget it would take one over, on this method's own
+      # precedent.
       private def run_link_arrival_step?(step : String) : Bool
         if step.starts_with?("cold-import-link:")
           arrive_cold_import_link!(step["cold-import-link:".size..])
         elsif step.starts_with?("unheld-note-link:")
           arrive_unheld_note_link!(step["unheld-note-link:".size..])
         else
-          return false
+          return run_other_notebook_step?(step)
         end
         true
       end

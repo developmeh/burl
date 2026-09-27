@@ -181,4 +181,37 @@ describe "Database.open_or_hold" do
       database.close
     end
   end
+
+  it "refuses a held file behind this build at once, with no wait, when asked not to wait" do
+    # Plan note 284 slice 4: an open made from a window already on screen
+    # must not freeze it for BUSY_TIMEOUT_MS.
+    with_test_db do |db|
+      path = db.path
+      db.db.exec "PRAGMA user_version = #{Burl::Migrate::CURRENT_VERSION - 1}"
+      hold_lock(path) do
+        started = Time.instant
+        expect_raises(Burl::Database::HeldBehind) do
+          Burl::Database.open_or_hold(path, wait_when_behind: false)
+        end
+        (Time.instant - started).should be < 1.second
+      end
+      # The flag changes only what a HELD file does: unheld, the same file
+      # opens and migrates as ever.
+      database = Burl::Database.open_or_hold(path, wait_when_behind: false)
+      database.held?.should be_false
+      database.db.scalar("PRAGMA user_version").should eq(Burl::Migrate::CURRENT_VERSION)
+      database.close
+    end
+  end
+
+  it "still opens a held file of this build read-only when asked not to wait" do
+    with_test_db do |db|
+      path = db.path
+      hold_lock(path) do
+        held = Burl::Database.open_or_hold(path, wait_when_behind: false)
+        held.held?.should be_true
+        held.close
+      end
+    end
+  end
 end

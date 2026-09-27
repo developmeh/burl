@@ -1003,13 +1003,41 @@ module Burl
         end
         if (stable_id = target.note_stable_id) &&
            (found = NoteLocator.find(@settings.existing_recent_paths, stable_id))
-          open_database!(found)
+          begin
+            open_database!(found)
+          rescue ex
+            # On screen as well as on stderr (plan note 284, slice 4): the
+            # window this link arrived in is the only place a desktop
+            # launch's person is looking.
+            STDERR.puts "burl: #{url}: #{ex.class}: #{ex.message}"
+            say_status!(open_failure_text(found, ex))
+            return
+          end
           follow_burl_link!(url)
         else
           arrive_unheld_note_link!(url)
         end
       rescue ex
         STDERR.puts "burl: #{url}: #{ex.class}: #{ex.message}"
+      end
+
+      # Is this failed open only a file somebody else is writing, which a
+      # later try will open? Distinct from every other failure, which
+      # means the file is not one burl can read.
+      private def open_busy?(ex : Exception) : Bool
+        ex.is_a?(Burl::Database::HeldBehind) || ex.is_a?(Burl::Database::OpenBusy)
+      end
+
+      # What the footer says when an open made from inside this window
+      # fails. A busy file gets `Footer.write_refused`'s sentence -- the
+      # words of the approved frame P2 on plan note 284, which Paul's P1
+      # ruling gives the one held file that cannot be held (older than
+      # this build). Anything else names the file, with the reason on
+      # stderr beside it, because a full path and an exception's text do
+      # not fit a footer.
+      private def open_failure_text(path : String, ex : Exception) : String
+        name = File.basename(path)
+        open_busy?(ex) ? Footer.write_refused("open #{name}") : "could not open #{name}"
       end
 
       # Start another burl with `url` as its argument, and reap it.
@@ -1038,12 +1066,14 @@ module Burl
         unless path && File.exists?(path) && Burl::Database.database_file?(path)
           reason = entry.starts_with?(BurlUrl::SCHEME) ? PULL_UNREADABLE_LINK : "not a burl database, so it was not opened"
           STDERR.puts "burl: #{entry}: #{reason}"
+          say_status!(path ? "#{File.basename(path)}#{Footer::SEPARATOR}#{reason}" : reason)
           return
         end
         begin
           open_database!(path)
         rescue ex
           STDERR.puts "burl: could not open #{path}: #{ex.class}: #{ex.message}"
+          say_status!(open_failure_text(path, ex))
         end
       end
 
@@ -1065,6 +1095,12 @@ module Burl
       # waiting for a volume to be mounted will fix. The list is then
       # shown again, minus the row that failed, which is also the
       # feedback: the row the user clicked is visibly gone.
+      #
+      # **Except a file that is only busy** (plan note 284, slice 4). A
+      # file another program is writing is not "not a database": it opens
+      # read-only now, and the one busy case left (`#open_busy?`) says so
+      # in the footer and keeps its row. Forgetting it was measured
+      # dropping a notebook from the list for being in use.
       private def open_recent!(index : Int32) : Nil
         return unless path = @settings.existing_recent_paths[index]?
         @file_menu.close
@@ -1078,6 +1114,10 @@ module Burl
           # the reason rather than like there wasn't one. Verified by
           # doing it, not assumed.
           STDERR.puts "burl: could not open recent database #{path}: #{ex.class}: #{ex.message}"
+          if open_busy?(ex)
+            say_status!(open_failure_text(path, ex))
+            return
+          end
           @settings.forget_recent!(path)
           begin
             @settings.save
@@ -1488,7 +1528,13 @@ module Burl
             return
           end
         rescue ex
-          @browse_error = "could not use #{File.basename(path)}: #{ex.message}"
+          # A busy file says what the approved frame P2 says (plan note
+          # 284), in the panel the person is looking at.
+          @browse_error = if open_busy?(ex)
+                            open_failure_text(path, ex)
+                          else
+                            "could not use #{File.basename(path)}: #{ex.message}"
+                          end
         end
       end
 
@@ -1692,7 +1738,9 @@ module Burl
       private def browse_hint_lines : Array(String)
         _, _, w, _ = file_browser_bounds
         avail = w - 2 * FILE_BROWSER_PAD
-        Footer.wrap(browse_hint, avail, HINT_MAX_LINES) do |s|
+        # `break_words`: a refusal naming a long path used to run past the
+        # panel's right edge (plan note 284, slice 4, frame O1).
+        Footer.wrap(browse_hint, avail, HINT_MAX_LINES, break_words: true) do |s|
           measure_text(s, MENU_FONT_SIZE)
         end
       end

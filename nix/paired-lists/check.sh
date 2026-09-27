@@ -106,7 +106,7 @@ text[spec-check]=$(grep -rhoE '(^|[^A-Za-z0-9-])(checks\.)?[a-z0-9-]+-spec *=' -
   while read -r n; do
     # `burl-otel-spec` names the burl-otel shard; `burl-backend-spec`
     # names backend. Keep a name that is a shard, else drop `burl-`.
-    if printf '%s\n' "$shards" | grep -qxF -- "$n"; then echo "$n"; else echo "${n#burl-}"; fi
+    if grep -qxF -- "$n" <<<"$shards"; then echo "$n"; else echo "${n#burl-}"; fi
   done)
 truth[spec-check]=with_spec
 text[coverage]=$(between nix/coverage/flake-module.nix 'suites = [' '];' | grep -oE 'name = "[^"]+"' | cut -d'"' -f2)
@@ -165,7 +165,7 @@ for l in $lists; do
     with_spec) want="$with_spec" ;;
   esac
   for m in $(printf '%s\n' "$want" | grep -v '^$' | LC_ALL=C sort -u); do
-    present=0; printf '%s\n' "$members" | grep -qxF -- "$m" && present=1
+    present=0; grep -qxF -- "$m" <<<"$members" && present=1
     st=$(exclusion_status "$l" "$m")
     if [ -n "$st" ]; then
       if [ "$present" = 1 ]; then fail "${where[$l]}: $m is excluded ($st) in exclusions.tsv but present; drop the exclusion"; cell[$l,$m]="!"
@@ -178,7 +178,7 @@ for l in $lists; do
   # or one this list claims that the rule does not.
   for m in $members; do
     [ "$l" = flake ] && continue  # flake.nix also imports non-shard modules
-    printf '%s\n' "$want" | grep -qxF -- "$m" || fail "${where[$l]}: names $m, which the truth ($(echo "${truth[$l]}")) does not contain"
+    grep -qxF -- "$m" <<<"$want" || fail "${where[$l]}: names $m, which the truth ($(echo "${truth[$l]}")) does not contain"
   done
 done
 
