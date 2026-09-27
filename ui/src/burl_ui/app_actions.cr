@@ -202,6 +202,12 @@ module Burl
         MAX_EMBED_TICKS.times do |i|
           actions[App.embed_tick_action(i)] = -> { tick_embed!(i); nil }
         end
+        # A citation's marker (plan note 188, slice 6): a click and a scripted
+        # `cite:1` both scroll to that card in the foot. Numbered from 1, as
+        # the markers are. Bounded by `App::MAX_CITATIONS` (app_citations.cr).
+        (1..MAX_CITATIONS).each do |n|
+          actions[App.citation_action(n)] = -> { scroll_to_citation!(n); nil }
+        end
         # The search drawer's four kind toggles (#496): a closed set, so
         # one named action each, minted from the same label the chip
         # draws (`SearchDrawer.kind_label`) so a scenario names what it

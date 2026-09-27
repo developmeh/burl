@@ -1,0 +1,6 @@
+# Plan note 188, slice 6: the control for `-tick-foot` -- the same world,
+# nothing clicked. The cited task is open and its box is live.
+mode Tree
+selected 5
+body_drawn Second root note\n\nThe plan says so,1 and it is not done.\n\n\nSOURCES\n\n1  A nested note ›\n[ ] write the ADR\n
+body_actions cite:1 | embed-tick:0

@@ -621,8 +621,8 @@ module Burl
       # so they cannot collide, and none has to know the others exist to
       # stay correct.
       def context_todo_top : Int32
-        context_links_out_top + links_out_section.height(ROW_HEIGHT) +
-          CONTEXT_SECTION_GAP
+        # Under CITATIONS when it is drawn (plan note 188, app_citations.cr).
+        context_after_citations_top
       end
 
       # Its label and four control rows. No trailing gap: nothing follows

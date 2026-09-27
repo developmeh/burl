@@ -1,0 +1,11 @@
+# Plan note 188, slice 6: `cite:2` -- what a click on the second marker
+# resolves to -- scrolls the body so card 2's top margin row is the first
+# row on screen. The layout (seed/citation-scroll-marker.sql, read off
+# `-none`): title, blank, three rows of paragraph, blank, the rule row,
+# SOURCES, a margin row, then card n's header at row 9 + 3(n - 1). Card 2's
+# header is row 12, so its margin is 11 -- short of the end of the note,
+# which is what makes this an arrival and not a scroll to the bottom.
+# `-none` is the control.
+mode Tree
+selected 5
+body_scroll 11

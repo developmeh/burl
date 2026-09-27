@@ -209,8 +209,8 @@ module Burl
       # cannot collide, and neither has to know the other exists to stay
       # correct.
       def context_extension_top : Int32
-        context_links_out_top + links_out_section.height(ROW_HEIGHT) +
-          CONTEXT_SECTION_GAP
+        # Under CITATIONS when it is drawn (plan note 188, app_citations.cr).
+        context_after_citations_top
       end
 
       # Its label and two button rows. No trailing gap: nothing follows.

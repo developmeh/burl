@@ -2482,7 +2482,7 @@ module Burl
       HtmlExport.embedded_line_ids(selected).each do |line_id|
         next unless block = notes.blocks.find(line_id)
         next unless source = notes.find(block.note_id)
-        lines[line_id] = HtmlExport::EmbeddedLine.new(block.text, source.format)
+        lines[line_id] = HtmlExport::EmbeddedLine.new(block.text, source.format, source.id)
       end
       write_export_tree(directory, "html") do |temp|
         HtmlExport.write(selected, temp, title: File.basename(@path), lines: lines)

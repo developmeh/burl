@@ -1,0 +1,9 @@
+# Plan note 188, slice 6, frame C4: a click on the CITATIONS row `1  A
+# nested note` scrolls the body to card 1, as its marker would. A pixel
+# click, since a CONTEXT row is hit-tested by position and has no name.
+# Card 1's header is row 9 (see `-marker`), so the body lands at 8; the
+# row is at y 392 on `-none`'s frame, under LINKS OUT's five rows and its
+# `... 11 more`.
+mode Tree
+selected 5
+body_scroll 8

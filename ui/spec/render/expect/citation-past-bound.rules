@@ -1,0 +1,8 @@
+# Plan note 188, slice 6: one past MAX_CITATIONS (64). `body_actions`
+# carries cite:1 to cite:64 and nothing for the 65th: its marker is drawn
+# inert, as a box past MAX_EMBED_TICKS is. CITATIONS lists the first five
+# under its default bound; the golden shows `(65)` and the 65th card.
+mode Tree
+selected 5
+body_actions cite:1 | cite:2 | cite:3 | cite:4 | cite:5 | cite:6 | cite:7 | cite:8 | cite:9 | cite:10 | cite:11 | cite:12 | cite:13 | cite:14 | cite:15 | cite:16 | cite:17 | cite:18 | cite:19 | cite:20 | cite:21 | cite:22 | cite:23 | cite:24 | cite:25 | cite:26 | cite:27 | cite:28 | cite:29 | cite:30 | cite:31 | cite:32 | cite:33 | cite:34 | cite:35 | cite:36 | cite:37 | cite:38 | cite:39 | cite:40 | cite:41 | cite:42 | cite:43 | cite:44 | cite:45 | cite:46 | cite:47 | cite:48 | cite:49 | cite:50 | cite:51 | cite:52 | cite:53 | cite:54 | cite:55 | cite:56 | cite:57 | cite:58 | cite:59 | cite:60 | cite:61 | cite:62 | cite:63 | cite:64
+citations 1  Welcome (line missing), 2  Welcome (line missing), 3  Welcome (line missing), 4  Welcome (line missing), 5  Welcome (line missing)

@@ -127,6 +127,10 @@ module Burl
         # message and a source comment both said it did. See
         # `app_results.cr` for the correction; this field is where
         # the claim became true.
+        # How far the body is scrolled, in rows. A citation's click scrolls to
+        # its card (plan note 188, slice 6), and a scrolled body and a short
+        # one photograph alike -- `context_scroll`'s reason, one pane over.
+        j.field "body_scroll", @body_scroll.offset
         j.field "body_actions" do
           j.array { @body_actions.each { |a| j.string a } }
         end

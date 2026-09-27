@@ -1218,6 +1218,7 @@ module Burl
                    {Raylib.get_mouse_x, Raylib.get_mouse_y}
                  end
         ref, action = blocked ? {nil, nil} : body_interaction_at(px, py)
+        note_citation_hover(action)
         # `#followable_link?` rather than `#dangling_link?` since #156:
         # the two kinds of link have two ways of pointing at nothing (a
         # target that does not resolve, a scheme burl will not hand to

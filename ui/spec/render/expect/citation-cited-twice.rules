@@ -1,0 +1,9 @@
+# Plan note 188, slice 6, frame C3: the same line cited twice, under two
+# labels, is ONE citation -- `1` at both places, one card, one CITATIONS
+# row. The second label does not make a second citation (C3's callout).
+mode Tree
+selected 5
+body_drawn Second root note\n\nThe page count moved when the store was rebuilt.1\n\nLater, the same claim again, for a second argument.1\n\n\nSOURCES\n\n1  A nested note ›\nDepth 2, with a bold claim, an italic aside, and some inline code.\n
+body_actions cite:1 | cite:1
+links_out A nested note
+citations 1  A nested note

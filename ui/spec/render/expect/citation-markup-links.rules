@@ -1,0 +1,18 @@
+# Plan note 188, slice 6: a bound wikilink with markup in its text half
+# (`[[Getting **started**::id]]`, split by cmark at the bold) beside a real
+# citation on the same line (the support seat's prediction, 2026-09-26).
+# Every one of the five real citations is a number: bold before it, bold
+# after it, italic, inline code, and the plain-link control -- so
+# `cite:1` five times. A count guard kept only the control and the
+# bold-after case. Then six probes where the literal is shorter than its
+# source before the citation -- `&amp;`, `\*`, non-ASCII, an autolink, all
+# four, and the split link amid non-ASCII: six more, eleven in all.
+#
+# `body_drawn` is deliberately not asserted: the split link draws its raw
+# text, id included, which is the reading view's behaviour for a bound
+# link with markup in it since before this slice, and not this slice's to
+# settle.
+mode Tree
+selected 5
+body_actions cite:1 | cite:1 | cite:1 | cite:1 | cite:1 | cite:1 | cite:1 | cite:1 | cite:1 | cite:1 | cite:1
+citations 1  A nested note

@@ -385,6 +385,13 @@ class Manifest
   # that predates D7, which is what those frames meant (that section
   # drew `(none)` for every note until ticket #1).
   getter links_out : Array(String)
+  # Its CITATIONS rows, as drawn (plan note 188, slice 6): `1  A nested
+  # note`, a missing line's with `(line missing)`. Empty where the
+  # section is not drawn, and for a manifest that predates it.
+  getter citations : Array(String)
+  # How far the body pane is scrolled, in rows; -1 for a manifest that
+  # predates the field.
+  getter body_scroll : Int32
   # Its TASKS count row, as drawn (ticket #293) -- `3 open - 4 done`.
   # Empty on every frame where the section is not drawn, which is every
   # frame whose note has no task in either grammar, and for any manifest
@@ -767,6 +774,8 @@ class Manifest
     @views = j["views"]?.try(&.as_a.map(&.as_s)) || [] of String
     @attachments = j["attachments"]?.try(&.as_a.map(&.as_s)) || [] of String
     @links_out = j["links_out"]?.try(&.as_a.map(&.as_s)) || [] of String
+    @citations = j["citations"]?.try(&.as_a.map(&.as_s)) || [] of String
+    @body_scroll = j["body_scroll"]?.try(&.as_i) || -1
     @task_counts = j["task_counts"]?.try(&.as_s) || ""
     @completed_tasks = j["completed_tasks"]?.try(&.as_s) || ""
     @todo_labels = j["todo_labels"]?.try(&.as_a.map(&.as_s)) || [] of String
@@ -1847,6 +1856,8 @@ class Rules
   #   backlinks A nested note, Second root note
   #   attachments outline.md (1.2 KB), talk.pdf (link)
   #   links_out Getting started, Stroage engine (new)
+  #   citations 1  A nested note, 2  Getting started (line missing)
+  #   body_scroll 12
   #   task_counts 3 open - 1 done
   #   completed_tasks hidden
   #   todo_labels PRIORITY, DUE, PROJECT, CONTEXT, PAIRS
@@ -3647,6 +3658,28 @@ class Rules
         got_links = @manifest.links_out.map { |t| t.lchop("-> ") }
         check "links_out: expected #{expected_links.inspect}, got #{got_links.inspect}" do
           got_links == expected_links
+        end
+      when "citations"
+        # The CONTEXT column's CITATIONS rows (plan note 188, slice 6, frame
+        # C4), as drawn, comma-separated, in number order: `1  A nested note`,
+        # the number and two spaces and the source's title. A missing line's
+        # row keeps the title as written and says `(line missing)`, as its
+        # LINKS OUT row does. `citations none` where the section is absent --
+        # which is every note with no reference inside a sentence.
+        want_cites = line.split(' ', 2)[1]? || ""
+        want_cites = "" if want_cites == "none"
+        expected_rows = want_cites.split(',').map(&.strip).reject(&.empty?)
+        check "citations: expected #{expected_rows.inspect}, got #{@manifest.citations.inspect}" do
+          @manifest.citations == expected_rows
+        end
+      when "body_scroll"
+        # `body_scroll <rows>` -- how far the body pane is scrolled. A
+        # citation's marker and its CITATIONS row both scroll to its card;
+        # a scrolled body and a short one photograph alike, so this is the
+        # number that says the click moved it (`context_scroll`'s reason).
+        want_rows = parts[1].to_i
+        check "expected body_scroll #{want_rows}, got #{@manifest.body_scroll}" do
+          @manifest.body_scroll == want_rows
         end
       when "task_counts"
         # The CONTEXT column's TASKS count row (ticket #293), as drawn:

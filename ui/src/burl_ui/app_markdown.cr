@@ -197,6 +197,8 @@ module Burl
         # counters above are armed here to avoid.
         forget_card_margin!
         forget_embed_ticks!
+        # Slice 6's numbers, before any block is drawn (app_citations.cr).
+        arm_citations!(document, source)
         @md_indent = 0
         Markdown.blocks(document).each_with_index do |block, i|
           # ...unless an embed card just left its margin row here (plan note
@@ -204,6 +206,7 @@ module Burl
           lines << StyledLine.new([] of StyledSpan, 0) unless i.zero? || @md_card_margin_at == lines.size
           append_block(lines, block, 0)
         end
+        append_sources_foot(lines)
         lines
       end
 
@@ -1181,9 +1184,9 @@ module Burl
         nodes.each do |child|
           case
           when child.type.text?
-            first = spans.size
-            append_text_with_links(spans, child.literal, color, size, face, strike)
-            attach_source(spans, first, child)
+            # Its links, its citations' markers (plan note 188, slice 6) and
+            # where each character came from: app_citations.cr.
+            append_text_node(spans, child, color, size, face, strike)
           when child.type.code?
             # Stripped for the same reason a fenced block is; see there.
             # Regular weight even inside a `**bold**` run: inline code is
@@ -1358,7 +1361,7 @@ module Burl
         target = ExternalLinks::Ref.new(url)
         (first...spans.size).each do |i|
           span = spans[i]
-          next if span.link
+          next if span.link || span.action
           next if span.text.empty?
           spans[i] = span.copy_with(link: target)
         end
@@ -1435,7 +1438,9 @@ module Burl
         end
         at = 0
         refs.each do |ref|
-          spans << StyledSpan.new(text[at...ref.start], color, size, face: face, strike: strike) if ref.start > at
+          # A citation's marker can begin one before its ref (app_citations.cr).
+          lead = ref.is_a?(Burl::WikiLinks::Ref) ? citation_lead(ref) : ref.start
+          spans << StyledSpan.new(text[at...lead], color, size, face: face, strike: strike) if lead > at
           if ref.is_a?(ExternalLinks::Ref)
             # A bare `burl://` run (#520): the colour a cmark link node
             # gets, and the target `#follow_body_link_at?` routes.
@@ -1453,6 +1458,14 @@ module Burl
           # `Palette.link_dangling`, from the list
           # `#refresh_dangling_links!` keeps, so this stays a layout
           # pass with no database in it.
+          #
+          # An embed inside a sentence is a citation: its number, raised
+          # (plan note 188, slice 6, app_citations.cr).
+          if marker = citation_marker(ref, size)
+            spans << marker
+            at = ref.end_index
+            next
+          end
           link_color = dangling_link?(ref) ? Palette.link_dangling : Palette.link
           spans << StyledSpan.new(ref.literal(text), link_color, size, ref,
             face: face, strike: strike)

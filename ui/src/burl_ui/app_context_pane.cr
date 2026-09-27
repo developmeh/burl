@@ -503,6 +503,7 @@ module Burl
         list << backlinks_section
         list << attachments_section
         list << links_out_section
+        list << citations_section if citations_section_visible?
         if reflow_section_visible?
           list << reflow_section
         elsif extension_section_visible?
@@ -1075,6 +1076,7 @@ module Burl
         when "context.backlinks"   then context_backlinks_top
         when "context.attachments" then context_attachments_top
         when "context.links_out"   then context_links_out_top
+        when "context.citations"   then citations_section_visible? ? context_citations_top : nil
         when "context.reflow"      then reflow_section_visible? ? context_reflow_top : nil
         when "context.extension"   then extension_section_visible? ? context_extension_top : nil
         when "context.todo"        then todo_section_visible? ? context_todo_top : nil
@@ -1403,8 +1405,8 @@ module Burl
       # about *which* section is in the slot rather than about which
       # convention its height happened to be written in.
       def context_tasks_top : Int32
-        slot = context_links_out_top + links_out_section.height(ROW_HEIGHT) +
-               CONTEXT_SECTION_GAP
+        # Under CITATIONS when it is drawn (plan note 188, app_citations.cr).
+        slot = context_after_citations_top
         if reflow_section_visible?
           slot + context_reflow_height + CONTEXT_SECTION_GAP
         elsif extension_section_visible?
@@ -1776,6 +1778,7 @@ module Burl
           @dangling_links = [] of DanglingLink
           @embed_links = [] of EmbedLink
           @embed_line_ids = [] of String
+          forget_citation_rows!
           return
         end
         text = body_text
@@ -1791,6 +1794,14 @@ module Burl
         # format -- is a `ref` row and listed from `@links_out` (the
         # coordinator, 2026-09-26, superseding that ruling).
         cards = @body_format == "markdown" ? card_embed_ids(text) : Set(String).new
+        # A citation is listed as a card is, missing or not (frame C2), and
+        # CITATIONS is refreshed on this clock from the same body (C4).
+        if @body_format == "markdown"
+          refresh_citation_rows!(text)
+          @citation_rows.each { |row| cards << row.line_id }
+        else
+          forget_citation_rows!
+        end
         Burl::WikiLinks.distinct(text).each do |ref|
           if ref.transclude && (line_id = ref.id)
             source = @notes.blocks.find(line_id).try { |block| @notes.find(block.note_id) }
@@ -1967,6 +1978,8 @@ module Burl
         draw_context_section(x, context_links_out_top, links_out_section,
           links_out_rows, CONTEXT_LINK_OUT_MARKER,
           record: @drawn_links_out, dimmed_from: @links_out.size)
+        # Plan note 188, slice 6 (frame C4): the citations, by number.
+        draw_citations_section(x)
         # #158's REFLOW controls (`app_reflow.cr`), last in the column
         # and only for a markdown note being edited. Last is what lets it
         # come and go with the mode without moving a single row above it;
