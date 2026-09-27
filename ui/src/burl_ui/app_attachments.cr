@@ -781,8 +781,8 @@ module Burl
 
       # Called from `#refresh_attachments`, from both click handlers,
       # from `App`'s one `"escape"` action, and from the two verbs
-      # themselves. Public because `app.cr`'s `"escape"` reaches it --
-      # the same reason `#handle_context_click` is.
+      # themselves. Public because `"escape"` (`app_actions_modes.cr`)
+      # reaches it -- the same reason `#handle_context_click` is.
       def disarm_attachment! : Nil
         @armed_attachment = nil
         @armed_note_id = nil

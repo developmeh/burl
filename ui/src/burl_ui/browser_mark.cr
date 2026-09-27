@@ -24,7 +24,7 @@ module Burl
     # mechanisms share a word and nothing else; nothing in this file
     # reaches for the shader machinery, and nothing should.
     #
-    # ## Its own raylib-free module, like `TreeHit` and `Footer`
+    # ## Its own raylib-free module, like `Footer`
     #
     # `checks.burl-ui-spec` runs `crystal spec` with no raylib-cr
     # vendored, no GPU and no display, so the *classification* below --

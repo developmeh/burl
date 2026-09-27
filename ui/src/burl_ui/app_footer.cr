@@ -524,18 +524,18 @@ module Burl
         # not the `SpellMenu` one, and the rule above already covers it.
         when Mode::EditBody, Mode::SpellMenu then Footer::SRC
         when Mode::Find                      then Footer::FIND
-          # `Mode::Tasks` (#180) gets an arm for `Mode::Find`'s reason and
-          # not for `ThemeEditor`'s: it is not an overlay over the tree, it
-          # *is* what the outline column currently is, and the keyboard is
-          # in it -- Up/Down move a selection there, Tab cycles its chips.
-          # A chip saying `nav` would be describing the tree, which is not
-          # on screen.
+          # `Mode::Tasks` (#180) gets an arm because the keyboard is in the
+          # task list -- Up/Down move a selection there, Tab cycles its
+          # chips. Since #495 that list is a virtual note in the *body*
+          # pane (ADR-0041), and the tree stays in the outline column
+          # without the keys, so a chip saying `nav` would put them in the
+          # wrong pane.
         when Mode::Tasks then Footer::TASKS
           # The search drawer (#496) has the keys: the chip says so for
           # `Find`'s reason, and the strip is on screen either way.
         when Mode::Search then Footer::SEARCH
-          # `Mode::Dictionary` (#252) gets an arm for the reason those two
-          # do: it is not an overlay over the tree, it *is* what the
+          # `Mode::Dictionary` (#252) gets an arm for `Mode::Find`'s
+          # reason: it is not an overlay over the tree, it *is* what the
           # outline column currently is, and the keyboard is in it --
           # Up/Down move a selection there and Delete answers a question
           # only that panel is asking.

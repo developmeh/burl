@@ -38,8 +38,9 @@ module Burl
     #     staying whole in one findable place is the "no back door" rule
     #     itself -- and keeps `Ctrl/Cmd+F` beside the other accelerator
     #     bindings in `#update_tree`.
-    #   - `app.cr`'s `"escape"` action is the one way out, with a branch
-    #     per mode rather than a second dismissal mechanism per overlay.
+    #   - the `"escape"` action (`app_actions_modes.cr`) is the one way
+    #     out, with a branch per mode rather than a second dismissal
+    #     mechanism per overlay.
     #   - `app.cr` keeps `#handle_click`, the one router that decides
     #     which surface a click belongs to; it gains a `Mode::Find` arm
     #     rather than this file growing a second mouse entry point.
