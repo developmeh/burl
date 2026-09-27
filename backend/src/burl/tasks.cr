@@ -285,7 +285,10 @@ module Burl
         if parsed = todo
           parsed
         else
-          Todotxt.parse_line(markdown!.after_sentinel)
+          # With its box: since #584 the checked box is the done mark, so
+          # `- [x] 2026-09-03 2026-09-02 Call Mom` is done, completed on the
+          # 3rd and created on the 2nd (`MarkdownTasks.meaning`).
+          MarkdownTasks.meaning(markdown!.checked, markdown!.after_sentinel)
         end
       end
 

@@ -32,7 +32,7 @@ row 3 title A nested note
 
 # The whole of it, in one line. Line 1 adopted and was completed on its
 # own evidence; lines 0 and 2 are the bytes that were pasted in.
-body_text - [ ] write the ADR\n- [x] x 2026-08-23 2026-08-23 read the ticket now\n- [ ] record the goldens
+body_text - [ ] write the ADR\n- [x] 2026-08-23 2026-08-23 read the ticket now\n- [ ] record the goldens
 
 # Unchanged by adoption, which is the point: the box said done before
 # and the text says done now, so nothing about the count moved. A flush

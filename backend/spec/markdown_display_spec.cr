@@ -18,6 +18,15 @@ describe Burl::MarkdownDisplay do
       hidden.size.should eq 24
     end
 
+    it "hides both dates of a completed line in #584's form, with no marker to hide" do
+      # Paul, 2026-09-26: `- [x] <completed> <created> text`, the box being
+      # the done mark. Read as the old form reads, both dates are hidden.
+      hidden = Burl::MarkdownDisplay.hidden(
+        "- [x] 2026-09-03 2026-09-02 Call Mom @phone +family").not_nil!
+      hidden.at.should eq 0
+      hidden.run.should eq "2026-09-03 2026-09-02 "
+    end
+
     it "hides the creation date of an open adopted line" do
       hidden = Burl::MarkdownDisplay.hidden("- [ ] 2026-09-02 record the goldens").not_nil!
       hidden.at.should eq 0

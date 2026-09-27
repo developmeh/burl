@@ -451,6 +451,21 @@ describe Burl::Tasks do
       tasks.map(&.done).should eq([true, true])
     end
 
+    it "reads #584's form -- the box as the done mark -- exactly as the old form" do
+      # Paul, 2026-09-26: `- [x] <completed> <created> text`. The old
+      # `- [x] x <completed> <created> text` is still stored in notes and
+      # must read identically, which is what makes not rewriting it safe.
+      body = "- [x] 2026-09-03 2026-09-02 Call Mom +family\n- [x] x 2026-09-03 2026-09-02 Call Mom +family"
+      tasks = Burl::Tasks.of_body(1_i64, "Plan", body, "markdown")
+
+      tasks.map(&.adopted?).should eq([true, true])
+      tasks.map(&.done).should eq([true, true])
+      tasks.map(&.sentinel_todo.completion_date).should eq(["2026-09-03", "2026-09-03"])
+      tasks.map(&.sentinel_todo.creation_date).should eq(["2026-09-02", "2026-09-02"])
+      tasks.map(&.sentinel_todo.text).should eq(["Call Mom +family", "Call Mom +family"])
+      tasks.map(&.sentinel_todo.projects).should eq([["family"], ["family"]])
+    end
+
     it "parses `x marks the spot` as done, because the parser is the only opinion" do
       # #284's rule, and #292 restates it: the view says what the parser
       # read. The odd reading is visible rather than special-cased, and

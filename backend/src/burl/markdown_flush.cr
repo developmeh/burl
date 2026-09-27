@@ -126,14 +126,25 @@ module Burl
       parts = MarkdownTasks.split_sentinel(raw)
       return nil unless parts
       sentinel, text = parts
-      todo = Todotxt.parse_line(text)
+      # #584: the box is the done mark, and either mark reads as done
+      # (`MarkdownTasks.meaning`).
+      todo = MarkdownTasks.meaning(checked, text, on)
 
       if todo.creation_date.nil?
         return nil unless adopt
         todo = stamp_adoption(text, checked, on)
       end
 
-      rebuilt = MarkdownTasks.set_checked(sentinel + todo.to_line, todo.done)
+      # A line stored in #292's form (`- [x] x <completed> <created>`) whose
+      # two marks agree is left exactly as it is: it reads the same as the
+      # new form, and a flush runs over every line of a note on every save,
+      # so rewriting it here would migrate stored notes wholesale. It moves
+      # to the new form when something writes that line (a tick, a reopen).
+      # Adopted means dated: `- [x] x marks the spot` is prose still to be
+      # adopted, and is not exempt.
+      stored = Todotxt.parse_line(text)
+      return nil if checked && stored.done && stored.creation_date && todo.done
+      rebuilt = MarkdownTasks.compose(sentinel, todo)
       return nil unless rebuilt && rebuilt != raw
       rebuilt
     end
@@ -159,10 +170,10 @@ module Burl
       parts = MarkdownTasks.split_sentinel(raw)
       return nil unless parts
       sentinel, text = parts
-      todo = Todotxt.parse_line(text)
+      todo = MarkdownTasks.meaning(MarkdownTasks.checked?(raw) || false, text)
       return nil if todo.done == done
       todo = done ? todo.completed(on: on) : todo.reopened
-      rebuilt = MarkdownTasks.set_checked(sentinel + todo.to_line, todo.done)
+      rebuilt = MarkdownTasks.compose(sentinel, todo)
       return nil unless rebuilt && rebuilt != raw
       rebuilt
     end
@@ -221,7 +232,7 @@ module Burl
       parts = MarkdownTasks.split_sentinel(raw)
       return nil unless parts
       sentinel, text = parts
-      todo = Todotxt.parse_line(text)
+      todo = MarkdownTasks.meaning(checked, text)
       # **This guard is redundant and is kept anyway, which is measured
       # rather than assumed.** `TaskDates.stamp` opens with `return todo
       # if todo.creation_date`, so calling `.stamp_adoption` on an
@@ -259,7 +270,7 @@ module Burl
         # of the text rather than through the parser, which is a change
         # to #292's adoption and to `#flush` with it, not a change here.
         if todo.creation_date.nil?
-          prose = MarkdownTasks.set_checked(sentinel + todo.to_line, todo.done)
+          prose = MarkdownTasks.compose(sentinel, todo)
           return nil unless prose && prose != raw
           return prose
         end
@@ -285,7 +296,7 @@ module Burl
              else
                todo.done ? todo.reopened : todo
              end
-      rebuilt = MarkdownTasks.set_checked(sentinel + todo.to_line, todo.done)
+      rebuilt = MarkdownTasks.compose(sentinel, todo)
       return nil unless rebuilt && rebuilt != raw
       rebuilt
     end
@@ -374,12 +385,12 @@ module Burl
     #
     # ## Why an open box on a done line is evidence
     #
-    # `#flush` sets the box from the text on every leave, for every
-    # adopted line — that is #292's whole direction of travel and
-    # `markdown-flush-box-follows-text` is the frame of it. So **burl
-    # never leaves a line whose box disagrees with its own text**, and a
-    # line saying *not done* in its box and *done* in its text is one
-    # somebody has typed into since the last flush.
+    # `#flush` reconciles an adopted line's two marks on every leave: since
+    # #584 either one means done, and the line it writes carries the mark
+    # in the box (`markdown-flush-either-mark` is the frame of it). So
+    # **burl never leaves an open box over a line whose text says done**,
+    # and a line saying *not done* in its box and *done* in its text is
+    # one somebody has typed into since the last flush.
     #
     # That invariant is the load-bearing part of this method and it is a
     # property of a *different* method, so it is asserted rather than
@@ -402,7 +413,7 @@ module Burl
       return nil unless parts
       sentinel, text = parts
       return nil unless repaired = TaskDates.restamp_marker(text, on)
-      rebuilt = MarkdownTasks.set_checked(sentinel + repaired, true)
+      rebuilt = MarkdownTasks.compose(sentinel, Todotxt.parse_line(repaired))
       return nil unless rebuilt && rebuilt != raw
       rebuilt
     end
