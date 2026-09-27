@@ -1,0 +1,20 @@
+# ...and released there. "Another one" is now "Getting started"'s only
+# child: "Getting started" turns from a leaf into a collapsed parent
+# (`>`), and "Another one" is no longer drawn under "Examples", which is
+# down to its one child. The drag is over.
+#
+# `selected` is deliberately not asserted. After this drop the selection
+# index lands on "Second root note", a row the gesture never touched,
+# because the moved note is hidden inside a collapsed parent. Today's
+# `drag:` step to the same point does the same thing (lane-365-drag
+# measured both), so it is `#commit_drag`'s and not the hold's, and it is
+# reported separately rather than pinned here.
+rows 5
+row 1 title Getting started
+row 1 marker >
+row 2 title Examples
+row 3 title A nested note
+row 3 depth 2
+lifted none
+drag_target none
+footer_chip nav

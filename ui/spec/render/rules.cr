@@ -316,6 +316,17 @@ class Manifest
   # The drawn `y`, not the row the model resolved, and the whole value of
   # the field is in that choice -- see its note in `app_manifest.cr`.
   getter drag_target : DragTarget?
+  # The tree row drawn raised by a hold this frame (Open 365), or nil;
+  # `tree_lifted_present` is false for a manifest written before the
+  # field existed, which `lifted none` must refuse rather than pass --
+  # the same line `drag_target` draws above.
+  getter tree_lifted : Int32?
+  getter tree_lifted_present : Bool
+  # The carried copy's drawn top-left and the pointer it was drawn for
+  # (Open 365), or nil; `drag_copy_present` false for a manifest that
+  # predates the field.
+  getter drag_copy : {Int32, Int32, Int32, Int32}?
+  getter drag_copy_present : Bool
   # Where each of #332's four quadrants is scrolled to, exactly as the
   # manifest spells it -- `"do 0 schedule 0 delegate 3 drop 0"`. Empty
   # for a manifest that predates the field.
@@ -725,6 +736,13 @@ class Manifest
       end
       DragTarget.new(line: half.call("line"), parent: half.call("parent"))
     end
+    @tree_lifted_present = j.as_h.has_key?("tree_lifted")
+    @tree_lifted = j["tree_lifted"]?.try(&.as_i?)
+    @drag_copy_present = j.as_h.has_key?("drag_copy")
+    @drag_copy = j["drag_copy"]?.try do |c|
+      h = c.as_h?
+      h ? {h["x"].as_i, h["y"].as_i, h["pointer_x"].as_i, h["pointer_y"].as_i} : nil
+    end
     @matrix_scroll = j["matrix_scroll"]?.try(&.as_s) || ""
     @calendar_month = j["calendar_month"]?.try(&.as_s) || ""
     @calendar_scroll = j["calendar_scroll"]?.try(&.as_i) || -1
@@ -1005,6 +1023,8 @@ class Rules
   # drawn here" report the highlight itself as ink.
   private def row_background(row : Row) : RGB
     return @manifest.background if row.rendered_as == "drag_outline"
+    # A lifted row (Open 365) is a page-coloured card, not a band.
+    return @manifest.background if row.rendered_as == "lifted"
     row.selected ? @manifest.tree_highlight : @manifest.background
   end
 
@@ -1195,7 +1215,7 @@ class Rules
       # wrong there as anywhere else, and the row it replaces is one
       # press from archiving a note it was not asked about.
       if row.rendered_as == "text" || row.rendered_as == "drag_outline" ||
-         row.rendered_as == "archive_armed"
+         row.rendered_as == "archive_armed" || row.rendered_as == "lifted"
         check "row #{row.index} ink ratio #{row_ratio.round(3)} looks like text, not a solid block" do
           row_ratio < 0.9
         end
@@ -1328,6 +1348,15 @@ class Rules
         outline_ratio = f.ink_ratio(x, y, w, h, m.background)
         check "dragged row #{row.index} shows a visible outline (ink ratio #{outline_ratio.round(3)})" do
           outline_ratio > 0.0
+        end
+      elsif row.rendered_as == "lifted"
+        # A lifted row (Open 365) is the selection drawn raised: a card
+        # the page colour, over a shadow. Its band is therefore mostly
+        # background, like a dragged row's, and what must reach the
+        # framebuffer is the shadow in the rows just under the card.
+        shadow_ratio = f.ink_ratio(x, y + h, w, 3, m.background)
+        check "lifted row #{row.index} casts a visible shadow (ink ratio #{shadow_ratio.round(3)} under it)" do
+          shadow_ratio > 0.5
         end
       else
         check "selected row #{row.index} is painted #{m.tree_highlight} (got #{actual})" do
@@ -1803,6 +1832,8 @@ class Rules
   #   format todotxt
   #   view matrix
   #   matrix_drag delegate
+  #   lifted 4
+  #   drag_copy grab 96 9
   #   matrix_scroll do 3
   #   calendar_month 2026-09
   #   calendar_scroll 3
@@ -2477,6 +2508,40 @@ class Rules
           check "expected drag target line #{want_line.inspect} parent #{want_parent.inspect}, " \
                 "got line #{got_line.inspect} parent #{got_parent.inspect}" do
             got_line == want_line && got_parent == want_parent
+          end
+        end
+      when "lifted"
+        # Which tree row the frame drew raised by a hold (Open 365), as
+        # `lifted 4`, or `lifted none`. Drawn rather than meant: the
+        # draw loop records the row it raised.
+        want_lifted = parts[1]? == "none" ? nil : parts[1]?.try(&.to_i?)
+        if !@manifest.tree_lifted_present
+          check "lifted asserted, but the manifest has no tree_lifted " \
+                "field (rendered by a burl predating Open 365)" { false }
+        else
+          got_lifted = @manifest.tree_lifted
+          check "expected lifted row #{want_lifted.inspect}, got #{got_lifted.inspect}" do
+            got_lifted == want_lifted
+          end
+        end
+      when "drag_copy"
+        # Where the carried copy sits against the pointer (Open 365), as
+        # `drag_copy grab 96 9` -- the pointer minus the card's drawn
+        # top-left, which Paul's ruling says stays the grab point however
+        # the tree scrolls -- or `drag_copy none` for a frame with no
+        # copy. Relative on purpose: a rule naming the card's absolute
+        # position would restate the pointer.
+        if !@manifest.drag_copy_present
+          check "drag_copy asserted, but the manifest has no drag_copy " \
+                "field (rendered by a burl predating Open 365)" { false }
+        elsif parts[1]? == "none"
+          check "expected no drag copy, got #{@manifest.drag_copy.inspect}" { @manifest.drag_copy.nil? }
+        else
+          want_grab = {parts[2]?.try(&.to_i?), parts[3]?.try(&.to_i?)}
+          got_copy = @manifest.drag_copy
+          got_grab = got_copy ? {got_copy[2] - got_copy[0], got_copy[3] - got_copy[1]} : nil
+          check "expected drag copy grab #{want_grab.inspect}, got #{got_grab.inspect} (copy #{got_copy.inspect})" do
+            got_grab == want_grab
           end
         end
       when "matrix_drag"

@@ -16,7 +16,8 @@ module Burl
     # table. The exceptions are the steps that take arguments and so
     # cannot be zero-argument table entries -- `click:x:y`,
     # `right-click:x:y`, `add-cursor:x:y`, `select:`, `drag:`,
-    # `drag-hover:`, `split-drag:`, `context-split-drag:`, `type:`,
+    # `drag-hover:`, `tree-press:`, `tree-move:`, `tree-release:`,
+    # `split-drag:`, `context-split-drag:`, `type:`,
     # `clipboard:`, `wait:`, `attach:`, `remove-attachment:` -- each of
     # which calls the same handler a real mouse or keyboard would
     # reach.
@@ -283,6 +284,25 @@ module Burl
         # that, and the three are `app.cr`'s tree block,
         # `app_body.cr`'s edit-body block, and
         # `app_guidance.cr`'s own `#update_edit_guidance`.
+        # "tree-wheel:notches" -- the tree's wheel, three rows a notch,
+        # positive scrolling down, through `#scroll_tree!` as a real wheel
+        # over the tree does. Open 365 needs it mid-drag: the carried
+        # copy must stay on the pointer however the tree scrolls under
+        # it. Refuses when nothing scrolled, on `guidance-wheel:`'s
+        # argument below.
+        if step.starts_with?("tree-wheel:")
+          notches = step[11..].to_i
+          # Sized here as `#draw_tree_column` sizes it, because a script
+          # runs before the first frame and the bar has never been drawn:
+          # total 0, so every scroll clamps to nothing -- #327's shape,
+          # which `#run_script` answers for the CONTEXT column with
+          # `update_context_scroll!`. Found by the refusal below firing.
+          @tree_scroll.update(@tree.visible_rows.size, @visible_rows)
+          unless scroll_tree!(notches * 3)
+            raise "tree-wheel:#{notches} scrolled nothing -- the tree cannot scroll in this scenario"
+          end
+          return true
+        end
         if step.starts_with?("guidance-wheel:")
           x_s, y_s, n_s = step[15..].split(':')
           # **Refuses rather than returning quietly.** `#327` is the
@@ -343,6 +363,24 @@ module Burl
         false
       end
 
+      # The three `tree-*` steps described in `#run_script_step`, apart
+      # from it so that method stays under the complexity ceiling.
+      # Returns whether `step` was one of them.
+      private def run_tree_press_step?(step : String) : Bool
+        if step.starts_with?("tree-press:")
+          x_s, y_s = step[11..].split(':')
+          tree_press!(x_s.to_i, y_s.to_i, @elapsed)
+        elsif step.starts_with?("tree-move:")
+          x_s, y_s, after_s = step[10..].split(':')
+          tree_press_held!(x_s.to_i, y_s.to_i, @elapsed + after_s.to_f)
+        elsif step.starts_with?("tree-release:")
+          tree_press_released!(@elapsed + step[13..].to_f)
+        else
+          return false
+        end
+        true
+      end
+
       private def run_script_step(step : String) : Nil
         # Test hook for note 203's failure state: the next guidance write
         # raises what a busy file raises. A step, not an action, so no
@@ -383,10 +421,22 @@ module Burl
           if item_id = tree_item_at(x1_s.to_i, y1_s.to_i)
             @drag_item_id = item_id
             @tree.select_item(item_id)
+            # The raised copy's grab point and pointer (Open 365).
+            carry_from!(x1_s.to_i, y1_s.to_i, x2_s.to_i, y2_s.to_i)
             @drag_target = @tree.drop_target(item_id, insertion_index_for(y2_s.to_i), desired_depth_for(x2_s.to_i))
           end
           return
         end
+        # "tree-press:x:y", "tree-move:x:y:after", "tree-release:after"
+        # -- Open 365's press and hold, through the three methods the
+        # real mouse calls (`App#handle_tree_mouse`), so a scenario can
+        # reach the lift, the early move and the drag only the way a
+        # hand can. `after` is seconds since the press: a script runs
+        # before the first frame, so `@elapsed` stands still and the
+        # hold has to be stated rather than waited out. A `tree-move:`
+        # is one frame with the button down; a hold is a `tree-move:`
+        # that has not moved.
+        return if run_tree_press_step?(step)
         # "matrix-drag:x1:y1:x2:y2" -- #325's quadrant drag, on
         # `"drag:"`'s exact terms one pane over: pick the task up at the
         # first point, resolve the quadrant under the second, commit.
@@ -777,7 +827,7 @@ module Burl
         end
         unless action = @actions[step]?
           STDERR.puts "burl: unknown script action #{step.inspect}"
-          STDERR.puts "  known actions: #{known_action_names.join(", ")}, or click:x:y / right-click:x:y / add-cursor:x:y / select:x1:y1:x2:y2 / drag:x1:y1:x2:y2 / drag-hover:x1:y1:x2:y2 / split-drag:x / context-split-drag:width / type:text / clipboard:text / wait:seconds / attach:path / remove-attachment:n / remote-write:row:text / remote-line:id[:text]"
+          STDERR.puts "  known actions: #{known_action_names.join(", ")}, or click:x:y / right-click:x:y / add-cursor:x:y / select:x1:y1:x2:y2 / drag:x1:y1:x2:y2 / drag-hover:x1:y1:x2:y2 / tree-press:x:y / tree-move:x:y:after / tree-release:after / tree-wheel:notches / split-drag:x / context-split-drag:width / type:text / clipboard:text / wait:seconds / attach:path / remove-attachment:n / remote-write:row:text / remote-line:id[:text]"
           Raylib.close_window
           @db.close
           exit 2

@@ -1,0 +1,6 @@
+# The same triangle press, still held at 0.5 s: no lift, because a press
+# in the toggle zone never arms the hold. Nothing has toggled yet --
+# that happens on release -- so the tree is as `expand-all` left it.
+rows 6
+lifted none
+drag_target none

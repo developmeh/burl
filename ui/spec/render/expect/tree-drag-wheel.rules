@@ -1,0 +1,8 @@
+# "Another one" pressed at 100,103 (its band starts at 4,96, so the grab
+# point is 96,7, plus the 2 px lift: 96,9), carried to 100,140, and the
+# tree scrolled one notch (three rows) under it. The copy is still the
+# grab point away from the pointer. Before the fix it was drawn from the
+# row's scrolled slot, three rows (66 px) above where it belonged.
+drag_copy grab 96 9
+lifted none
+footer_chip move

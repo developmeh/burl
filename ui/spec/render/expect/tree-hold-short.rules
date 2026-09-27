@@ -1,0 +1,8 @@
+# The same hold as `tree-hold-lifted`, 10 ms short of it. Nothing is
+# lifted and nothing is selected by the press: the selection is where
+# `expand-all` left it. The absence control for `lifted 4` there.
+rows 6
+selected 0
+lifted none
+drag_target none
+footer_chip nav

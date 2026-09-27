@@ -196,6 +196,72 @@ drag-hover-reparent	expand-all,drag-hover:100:103:45:52
 # live would look identical for one frame and diverge on the next).
 drag-cancelled	expand-all,drag-hover:100:103:45:52,escape
 
+# Open 365, press and hold before a tree drag (frames and Paul's rulings
+# on burl note 271). `tree-press:`, `tree-move:` and `tree-release:` go
+# through the three methods a real mouse does, and each move or release
+# says how many seconds after the press it lands -- a script runs before
+# the first frame, so a hold is stated, not waited out. The row and the
+# pointer are `drag-hover-reparent`'s: "Another one"(row 4) pressed at
+# 100,103, the gap under "Getting started" at 45,52.
+#
+# Held still past the hold: the row lifts and is selected, and nothing
+# else changes -- no drop line, no footer move.
+tree-hold-lifted	expand-all,tree-press:100:103,tree-move:100:103:0.35
+# ...and the same hold stopped 10 ms short: nothing is lifted.
+tree-hold-short	expand-all,tree-press:100:103,tree-move:100:103:0.29
+# Lifted, then moved: the drag, reached the way a hand reaches it. The
+# same state `drag-hover-reparent` sets directly, so the two frames are
+# the same picture.
+tree-hold-drag	expand-all,tree-press:100:103,tree-move:100:103:0.35,tree-move:45:52:0.5
+# ...and released there: the note moves under "Getting started".
+tree-hold-drop	expand-all,tree-press:100:103,tree-move:100:103:0.35,tree-move:45:52:0.5,tree-release:0.6
+# Moved before the hold: no lift, no drag, however long it is then held,
+# and nothing moves.
+tree-early-move-held	expand-all,tree-press:100:103,tree-move:45:52:0.1,tree-move:100:103:0.5
+# ...and released: a click at the press point. The click before it is
+# what makes that visible -- two clicks on one row inside the double-
+# click window are a rename, so `Rename` here proves the release reached
+# `#handle_click`, and at the press point rather than the pointer.
+tree-early-move-is-a-click	expand-all,click:100:103,tree-press:100:103,tree-move:45:52:0.1,tree-release:0.15
+# Lifted, then let go without moving: nothing happens. The same leading
+# click, so a release that fell through to `#handle_click` would show up
+# here as a rename.
+tree-lift-release	expand-all,click:100:103,tree-press:100:103,tree-move:100:103:0.35,tree-release:0.5
+# A slow press on a disclosure triangle is a click, however long: the
+# toggle zone (left of the title on a row with children) never arms the
+# hold. Paul's ruling is about dragging a note, and a triangle is not
+# one. "Examples"(row 2)'s triangle at 30,63 -- the support seat's
+# point -- held past the hold and released: the subtree collapses.
+tree-hold-toggle	expand-all,tree-press:30:63,tree-move:30:63:0.5,tree-release:0.6
+# ...and the same press before the release: nothing is lifted.
+tree-hold-toggle-held	expand-all,tree-press:30:63,tree-move:30:63:0.5
+# ...and a triangle press that is then dragged: a triangle never arms
+# the hold, so nothing is carried and nothing moves. The release is a
+# click at the press point, on the triangle, so "Examples" collapses.
+tree-toggle-then-drag	expand-all,tree-press:30:63,tree-move:30:63:0.35,tree-move:45:120:0.5,tree-release:0.6
+# ...and the other side of that line: a childless row has no triangle,
+# so its gutter is not a toggle zone and still drags (Paul, 2026-09-26:
+# a parent is dragged by its title; the ruling is about the triangle
+# only). "Another one"(row 4, a leaf) pressed at 40,103, left of its
+# title, held and carried to `drag-hover-reparent`'s drop point. This is
+# what stops the triangle's exemption from quietly widening to the
+# whole gutter.
+tree-hold-drag-leaf-gutter	expand-all,tree-press:40:103,tree-move:40:103:0.35,tree-move:45:52:0.5
+# A wheel in the middle of a drag (the support seat's second finding on
+# 365). "Another one" is lifted, carried down to 100,140, and the tree is
+# scrolled one notch under it. The copy has to stay on the pointer at the
+# grab point, however far the tree moved; the drop target is the tree's
+# business and follows the scroll on its own. The seed adds ten root
+# notes so a 500x300 tree has somewhere to scroll.
+tree-drag-wheel	expand-all,tree-press:100:103,tree-move:100:103:0.35,tree-move:100:140:0.5,tree-wheel:1	4	500x300
+# ...and the grab point under a saved-view band (the support seat, on
+# the wheel fix). The band pushes every row down 31 px, which is not a
+# whole row, so a grab measured from a different top than the one the
+# rows are drawn from would put the card 9 px off the pointer. The
+# setup is `views-band-drag-hover`'s; the gesture is the real one, on
+# row 3 at y=105 -- the first pixel of its band.
+tree-hold-drag-views-band	search,type:burl,search-submit,search-keep,escape,expand-all,tree-press:100:105,tree-move:100:105:0.35,tree-move:45:83:0.5
+
 # `"drag:x1:y1:x2:y2"` is the committing form -- this captures the
 # *result*, same as every other D3 mutation scenario above. Drags
 # "Getting started"(row 1) all the way down past "Examples"'s whole

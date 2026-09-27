@@ -475,7 +475,8 @@ module Burl
       # when no drag is in progress.
       #
       # Reads the drag state `#handle_tree_mouse` already keeps
-      # (`@drag_item_id` becomes non-nil only past `DRAG_THRESHOLD_PX`,
+      # (`@drag_item_id` becomes non-nil only once a hold has lifted the
+      # row and it has then moved past `DRAG_THRESHOLD_PX` -- Open 365 --
       # and `@drag_target` is recomputed every frame for the insertion
       # line) -- this adds no state to the drag and does not touch it.
       # Titles come from the same `visible_rows` snapshot the rows are

@@ -1,0 +1,11 @@
+# "Examples"'s triangle pressed, held, carried down and released. No
+# drag happened -- "Examples" is still row 2 at depth 1 and nothing was
+# reparented -- and the release toggled it, as any click on the
+# triangle does, so its two children are hidden.
+rows 4
+row 2 title Examples
+row 2 depth 1
+row 2 marker >
+lifted none
+drag_target none
+footer_chip nav
