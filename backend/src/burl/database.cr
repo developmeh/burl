@@ -6,6 +6,7 @@ require "file_utils"
 require "./zip_writer"
 require "./sql_export"
 require "./html_export"
+require "./citations"
 # `Notes` only for `#export_html`'s subtree selection: tree traversal is
 # a recursive CTE that ADR-0006 put in exactly one place, and a second
 # copy of it here to avoid one `require` would be the wrong trade.
@@ -2608,17 +2609,39 @@ module Burl
       entries
     end
 
+    #
+    # A markdown note's citations -- an embed inside a sentence -- are GFM
+    # footnotes here, as in the HTML export and numbered by the same
+    # `Burl::Citations` (Paul, 2026-09-26 night, plan note 188): `[^n]` where
+    # each sat and a definition carrying the cited line. Everything else is
+    # the note as written. Only a body holding `![[` is scanned, and a cited
+    # line is looked up only once the whole result set has been read, so no
+    # query runs inside another.
     private def notes_as_markdown : Hash(String, String)
-      out = {} of String => String
-      @db.query "SELECT id, title, body FROM notes ORDER BY id" do |rs|
+      rows = [] of {Int64, String, String, String}
+      @db.query "SELECT id, title, body, format FROM notes ORDER BY id" do |rs|
         rs.each do
-          id = rs.read(Int64)
-          title = rs.read(String)
-          body = rs.read(String)
-          out["notes/#{id}-#{title}.md"] = "# #{title}\n\n#{body}\n"
+          rows << {rs.read(Int64), rs.read(String), rs.read(String), rs.read(String)}
         end
       end
+      notes = Notes.new(@db)
+      out = {} of String => String
+      rows.each do |(id, title, body, format)|
+        body = cited_as_footnotes(notes, body) if format == "markdown"
+        out["notes/#{id}-#{title}.md"] = "# #{title}\n\n#{body}\n"
+      end
       out
+    end
+
+    # `body` with its citations written as footnotes (`Citations
+    # .to_markdown_footnotes`), each cited line looked up by its id.
+    private def cited_as_footnotes(notes : Notes, body : String) : String
+      return body unless body.includes?("![[")
+      Citations.to_markdown_footnotes(body) do |line_id|
+        block = notes.blocks.find(line_id)
+        source = block.try { |b| notes.find(b.note_id) }
+        Citations::Line.new(block.not_nil!.text, source.title) if block && source
+      end
     end
 
     # Applies schema.sql to a brand-new file via a raw sqlite3_exec call,

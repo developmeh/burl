@@ -1,0 +1,102 @@
+require "./wiki_links"
+
+module Burl
+  # Citations as the exports see them (plan note 188, slice 6): an embed
+  # `![[Title::<line id>|alt]]` INSIDE a sentence, as opposed to one alone on
+  # its line, which is a card. The reading view draws a citation as a
+  # raised number and its line as a card at the foot; both exports write
+  # it as a GFM footnote.
+  #
+  # One definition of "which references are citations" and "what number
+  # each gets" for the HTML export and the Markdown export (and the
+  # `.burl` ZIP tail, which is the Markdown export's text), so the two
+  # files a person exports from one note cannot disagree about which
+  # footnote is which. Moved here from `HtmlExport` when the Markdown
+  # export learned footnotes (Paul, 2026-09-26 night); the reading view
+  # asks the same questions of cmark's parse in `ui/.../app_citations.cr`.
+  module Citations
+    # A line holding nothing but the embed, after any list, quote or task
+    # marker: the reading view's card rather than a citation (decision F,
+    # "alone on its source line"). A heading's embed is inline in the
+    # reading view, whose heading arm makes no card, and so it is here.
+    CARD_PREFIX = /\A[ \t]*(?:>[ \t]*)*(?:(?:[-*+]|\d+[.)])[ \t]+(?:\[[ xX]\][ \t]+)?)?\z/
+
+    # Is `ref` a citation -- a bound embed somewhere other than alone on
+    # its line? Read off the line's text, which is what "alone" means:
+    # the reading view asks cmark the same question of the parse
+    # (`App#embed_alone`), and the two agree on a paragraph line, a list
+    # item, a quote and a task. They can disagree inside a fence, where
+    # the reading view draws code and this still substitutes, as slice 2
+    # already did for a card. An escaped `\![[...]]` is not a transclude
+    # to `WikiLinks.extract`, so it is never one.
+    def self.citation?(body : String, ref : WikiLinks::Ref) : Bool
+      return false unless ref.transclude && ref.bound?
+      line_start = ref.start.zero? ? 0 : (body.rindex('\n', ref.start - 1).try(&.+(1)) || 0)
+      line_end = body.index('\n', ref.end_index) || body.size
+      after = body[ref.end_index...line_end]
+      !(after.strip.empty? && CARD_PREFIX.matches?(body[line_start...ref.start]))
+    end
+
+    # A body's citations, by line id, in order of first appearance -- the
+    # reading view's numbering (one number per line; the first reference's
+    # label is the one a missing line shows). A citation's number is its
+    # position here, plus one.
+    def self.of(body : String) : Hash(String, WikiLinks::Ref)
+      found = {} of String => WikiLinks::Ref
+      return found unless body.includes?("![[")
+      WikiLinks.extract(body).each do |ref|
+        next unless citation?(body, ref)
+        id = ref.id.not_nil!
+        found[id] = ref unless found.has_key?(id)
+      end
+      found
+    end
+
+    # A cited line as the Markdown export writes it: its text, and the
+    # title of the note it is in.
+    record Line, text : String, title : String
+
+    # `body` as the Markdown export writes it (Paul, 2026-09-26 night): each
+    # citation is `[^n]` where it sat, and after the body one GFM footnote
+    # definition per citation, in number order, carrying the cited line as
+    # written and the title of its note --
+    #
+    #     The count moved,[^1] and more.
+    #
+    #     [^1]: A **bold** claim -- Source one
+    #
+    # A missing line is its label, saying so, with the title as written --
+    # the greyed card's words. `lines` looks a line id up; nil means gone.
+    # Everything that is not a citation -- a card, an escaped reference, a
+    # plain link -- is left exactly as written: this export is otherwise a
+    # copy of the note.
+    #
+    # The line goes in as its source text, id and all: the Markdown export
+    # is burl's own text, and every other link in it keeps its `::id` too.
+    # Titles are plain rather than links, because what a link to another
+    # exported file should look like is the export's path question, not
+    # this one.
+    def self.to_markdown_footnotes(body : String, & : String -> Line?) : String
+      citations = of(body)
+      return body if citations.empty?
+      numbers = citations.keys.each_with_index.to_h { |id, i| {id, i + 1} }
+      String.build do |io|
+        at = 0
+        WikiLinks.extract(body).each do |ref|
+          next unless citation?(body, ref) && (number = numbers[ref.id]?)
+          io << body[at...ref.start] << "[^" << number << ']'
+          at = ref.end_index
+        end
+        io << body[at..] << "\n"
+        citations.each_with_index do |(id, ref), i|
+          io << "\n[^" << i + 1 << "]: "
+          if line = yield id
+            io << line.text << " -- " << line.title
+          else
+            io << ref.display << " (line missing) -- " << ref.target
+          end
+        end
+      end
+    end
+  end
+end
