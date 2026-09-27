@@ -300,9 +300,14 @@ module Burl
           # verbatim, and `WikiLinks` has no code-fence awareness -- a
           # `[[like this]]` inside a fence *is* extracted and so *is*
           # bound, which would otherwise leave a fenced block as the one
-          # place in the app an id is still on screen. It is not coloured
-          # or clickable in here, and does not become so; only the 34
+          # place in the app an id is still on screen. Only the 34
           # characters nobody typed go.
+          #
+          # **A link in here is a link** (#583; Paul, 2026-09-26: "a
+          # [[link]] inside code IS a link"). This comment used to say it
+          # was not coloured or clickable and never would be. Each line's
+          # links are laid over its highlighting by `#link_code_runs`
+          # (app_code_block.cr), on the raw line the id was hidden from.
           #
           # Syntax highlighted since ticket #85, and the highlighting is
           # careful to be *within* a line rather than across one: each
@@ -349,10 +354,12 @@ module Burl
           language = RaylibWidgets::SyntaxHighlighter.language(Markdown.code_language(node))
           open = nil.as(RaylibWidgets::SyntaxHighlighter::Delimiter?)
           first_line = lines.size
-          BodyDisplay.strip(node.literal).chomp('\n').split('\n').each do |code|
+          raw = node.literal.chomp('\n').split('\n')
+          BodyDisplay.strip(node.literal).chomp('\n').split('\n').each_with_index do |code, i|
             result = RaylibWidgets::SyntaxHighlighter.tokenize_code(code, language, open)
             open = result.open
-            lines << StyledLine.new(code_spans(code, size, result.tokens), indent + STRUCT_INDENT_PX)
+            spans = link_code_runs(code_spans(code, size, result.tokens), raw[i]? || code)
+            lines << StyledLine.new(spans, indent + STRUCT_INDENT_PX)
           end
           attach_code_block_source(lines, first_line, node)
           band_code_block(lines, header, indent) unless @md_embedding
@@ -1181,6 +1188,9 @@ module Burl
       private def append_inline_nodes(spans : Array(StyledSpan), nodes : Array(Markdown::Node),
                                       color : Raylib::Color, size : Int32,
                                       face : Fonts::Face = Fonts::Face::Regular, strike : Bool = false) : Nil
+        # A bound link cmark split at the markup in its text half draws as
+        # one link (app_split_links.cr), and that draws the whole run.
+        return if append_split_links(spans, nodes, color, size, face, strike)
         nodes.each do |child|
           case
           when child.type.text?
@@ -1188,14 +1198,15 @@ module Burl
             # where each character came from: app_citations.cr.
             append_text_node(spans, child, color, size, face, strike)
           when child.type.code?
-            # Stripped for the same reason a fenced block is; see there.
+            # Stripped for the same reason a fenced block is, and its links
+            # made links the same way (#583); see there.
             # Regular weight even inside a `**bold**` run: inline code is
             # a quotation of source, and the one thing that must stay
             # true of it is that it looks like the characters that were
             # typed.
             first = spans.size
-            spans << StyledSpan.new(BodyDisplay.strip(child.literal), Palette.code, size,
-              strike: strike)
+            spans.concat(link_code_runs([StyledSpan.new(BodyDisplay.strip(child.literal), Palette.code, size,
+              strike: strike)], child.literal))
             attach_source(spans, first, child)
           when Markdown.strong?(child)
             # Bold is *weight* now, not only a colour (ticket #64). The

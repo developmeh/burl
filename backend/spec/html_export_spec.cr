@@ -394,6 +394,102 @@ describe Burl::HtmlExport do
     end
   end
 
+  # #583, as Paul ruled it (2026-09-26): "a [[link]] inside code IS a
+  # link", written in the HTML as a link to the bound page. Before, the
+  # export rewrote it into markdown before cmark, and cmark printed that
+  # verbatim in the code: `[Target](<2-Target.html>)`, or a dangling
+  # link's literal with its id gone.
+  describe "links inside code (#583)" do
+    target_id = fixture_stable_id(2_i64)
+
+    it "writes a bound link in a fence, an indented block and a code span as an anchor" do
+      body = "```\na = \"[[Target::#{target_id}]]\"\n```\n\n    b = [[Target::#{target_id}]]\n\nSpan `[[Target::#{target_id}]]` here."
+      export([note(1_i64, "Host", body), note(2_i64, "Target")]) do |dir|
+        page = read_page(dir, "1-Host.html")
+        page.scan("<a href=\"2-Target.html\">[[Target]]</a>").size.should eq(3)
+        page.should contain("<pre><code>a = &quot;<a href=\"2-Target.html\">[[Target]]</a>&quot;")
+        page.should contain("<code><a href=\"2-Target.html\">[[Target]]</a></code>")
+        page.should_not contain("](")
+        page.should_not contain(target_id)
+      end
+    end
+
+    it "leaves a dangling link in code as its literal, without the id" do
+      gone = "0" * 31 + "9"
+      body = "```\n[[Gone::#{gone}]]\n```"
+      export([note(1_i64, "Host", body)]) do |dir|
+        page = read_page(dir, "1-Host.html")
+        page.should contain("<pre><code>[[Gone]]\n</code></pre>")
+        page.should_not contain(gone)
+        page.should_not contain("[[Gone]]</a>")
+      end
+    end
+
+    it "escapes the link's text inside the anchor" do
+      body = "`[[A <b> & c::#{target_id}]]`"
+      export([note(1_i64, "Host", body), note(2_i64, "A <b> & c")]) do |dir|
+        read_page(dir, "1-Host.html").should contain("[[A &lt;b&gt; &amp; c]]</a>")
+      end
+    end
+
+    it "links an embed quoted in code to its line's note, never expanding the line" do
+      line_id = "00000000000000000000000000000188"
+      body = "```\n![[Target::#{line_id}]]\n```"
+      lines = {line_id => Burl::HtmlExport::EmbeddedLine.new("NEVER EXPANDED", "markdown", 2_i64)}
+      with_scratch_path(".html-export") do |dir|
+        Burl::HtmlExport.write([note(1_i64, "Host", body), note(2_i64, "Target")], dir, "spec.burl", lines: lines)
+        page = read_page(dir, "1-Host.html")
+        page.should contain("<a href=\"2-Target.html\">![[Target]]</a>")
+        page.should_not contain("NEVER EXPANDED")
+      end
+    end
+
+    it "still writes a link outside code as a markdown link (the control)" do
+      body = "See [[Target::#{target_id}]] and `code`."
+      export([note(1_i64, "Host", body), note(2_i64, "Target")]) do |dir|
+        read_page(dir, "1-Host.html").should contain("<a href=\"2-Target.html\">Target</a>")
+      end
+    end
+  end
+
+  # #583's second half: relative or absolute paths between pages, chosen
+  # at export time (Paul, 2026-09-26). Absolute rewrites every href the
+  # export writes, not only a body's links.
+  describe "absolute link paths" do
+    it "writes every inter-page href under the base URL" do
+      notes = [note(1_i64, "Root", "See [[Kid]] and `[[Kid]]`."), note(2_i64, "Kid", parent_id: 1_i64)]
+      with_scratch_path(".html-export") do |dir|
+        Burl::HtmlExport.write(notes, dir, "spec.burl", base_url: "https://example.org/site")
+        root = read_page(dir, "1-Root.html")
+        kid = read_page(dir, "2-Kid.html")
+        index = File.read(File.join(dir, "index.html"))
+        root.should contain("<a href=\"https://example.org/site/notes/2-Kid.html\">Kid</a>")
+        root.should contain("<code><a href=\"https://example.org/site/notes/2-Kid.html\">[[Kid]]</a></code>")
+        root.should contain("<li><a href=\"https://example.org/site/notes/2-Kid.html\">Kid</a></li>")
+        kid.should contain("<a href=\"https://example.org/site/index.html\">index</a>")
+        kid.should contain("<a href=\"https://example.org/site/notes/1-Root.html\">Root</a>")
+        index.should contain("<a href=\"https://example.org/site/notes/1-Root.html\">Root</a>")
+        (root + kid + index).should_not contain("href=\"../")
+      end
+    end
+
+    it "keeps a trailing slash on the base URL single" do
+      with_scratch_path(".html-export") do |dir|
+        Burl::HtmlExport.write([note(1_i64, "Root")], dir, "spec.burl", base_url: "https://example.org/")
+        File.read(File.join(dir, "index.html")).should contain("href=\"https://example.org/notes/1-Root.html\"")
+      end
+    end
+
+    it "is relative by default (the control)" do
+      notes = [note(1_i64, "Root", "See [[Kid]]."), note(2_i64, "Kid", parent_id: 1_i64)]
+      export(notes) do |dir|
+        read_page(dir, "1-Root.html").should contain("<a href=\"2-Kid.html\">Kid</a>")
+        read_page(dir, "2-Kid.html").should contain("<a href=\"../index.html\">index</a>")
+        File.read(File.join(dir, "index.html")).should contain("href=\"notes/1-Root.html\"")
+      end
+    end
+  end
+
   describe "markdown rendering" do
     it "renders GFM, extensions included" do
       body = "# Heading\n\n- [ ] a task\n\n| a | b |\n|---|---|\n| 1 | 2 |\n"

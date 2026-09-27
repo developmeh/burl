@@ -164,6 +164,8 @@ module Burl
                                      [--done=true|false] [--due-before=YYYY-MM-DD]
                                      [--source=todotxt|markdown]
              burl-backend export PATH NOTE [--depth=N|--depth=all]
+             burl-backend export-html PATH DIRECTORY [--root=NOTE] [--depth=N|--depth=all]
+                                     [--links=relative|absolute] [--base-url=URL]
              burl-backend snapshot PATH DESTINATION
                                      [--without-attachments=true|false]
              burl-backend serve PATH [--bind=ADDRESS] [--port=N]
@@ -184,6 +186,13 @@ module Burl
       NOTE is a note id or a 32-character stable id.
       stats, tasks, export, snapshot and absent write one JSON object per
       line to stdout.
+
+      export-html writes the notes as a static site -- an index.html and
+      one page per note -- into DIRECTORY, which must not exist: the whole
+      database, or --root and its descendants (--depth levels, default
+      all). Links between pages are relative (the default), or absolute
+      with --links=absolute: under --base-url, or without it under
+      DIRECTORY's own absolute path.
 
       snapshot writes a whole .burl to DESTINATION, which must not exist,
       and never modifies PATH. --without-attachments=true leaves every
@@ -282,6 +291,7 @@ module Burl
         tasks(rest, stdout, stderr)
       when "export"
         export(rest, stdout, stderr)
+      when "export-html" then export_html(rest, stdout, stderr)
       when "snapshot"
         snapshot(rest, stdout, stderr)
         # The network verbs, for the same reason the read verbs take
@@ -1097,6 +1107,44 @@ module Burl
         # recursion stops at `depth < 0` and its projection drops the
         # seed row, so this needs no guard to mean "just this one".
         notes.subtree(note.id, depth).each { |child| write_note(stdout, child) }
+        OK
+      end
+    end
+
+    # The HTML export as a verb (#583; the coordinator's ruling,
+    # 2026-09-26). It was only the File menu's until now, and the link-path
+    # option Paul asked for -- relative or absolute, chosen at export time
+    # -- needed a home that a script can reach.
+    #
+    # **Its own verb, not a flag on `export`.** `export` writes JSON to
+    # stdout; this writes a directory tree. Two outputs behind one name
+    # would make the positional arity depend on a flag.
+    #
+    # `--depth` without `--root` is refused rather than ignored: it only
+    # means something below a note, and a silently dropped option reads
+    # as a smaller export than the one that was written. Likewise
+    # `--base-url` with relative links, which would be ignored.
+    # `--links=absolute` WITHOUT `--base-url` is not refused: it writes
+    # every link under the export directory's own absolute path (Paul,
+    # 2026-09-26: "export absolute to the export location").
+    private def self.export_html(argv : Array(String), stdout : IO, stderr : IO) : Int32
+      positional, opts = options(argv, %w[root depth links base-url])
+      return usage(stderr) unless positional.size == 2
+      if opts.has_key?("depth") && !opts.has_key?("root")
+        raise BadArgument.new("--depth needs --root: it counts levels below a note")
+      end
+      links = opts["links"]? || "relative"
+      unless links.in?("relative", "absolute")
+        raise BadArgument.new("--links must be relative or absolute, got #{links.inspect}")
+      end
+      base_url = opts["base-url"]?
+      raise BadArgument.new("--base-url is only used with --links=absolute") if links == "relative" && base_url
+      depth = opts.has_key?("depth") ? depth_of(opts) : Database::HTML_EXPORT_MAX_DEPTH
+
+      with_database(positional[0]) do |db|
+        root_id = opts["root"]?.try { |argument| resolve_note(Notes.new(db.db), argument).id }
+        db.export_html(positional[1], root_id, depth, links == "absolute", base_url)
+        stdout.puts positional[1]
         OK
       end
     end

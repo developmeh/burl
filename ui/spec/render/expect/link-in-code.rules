@@ -1,0 +1,25 @@
+# #583, as Paul ruled it on 2026-09-26: a [[link]] inside code IS a link.
+# `[[Getting started::<id>]]` and `![[...]]` inside a fence, an indented
+# block and a code span each draw as a link, clickable, with the id
+# hidden, exactly as a link anywhere else. Before the fix they drew with
+# the id hidden but INERT: no link, and nothing to follow.
+#
+# `body_links` is the assertion: four links, one per quotation, in the
+# order drawn. `body_drawn` is the control: the text is what it was
+# before the fix, ids hidden, highlighting untouched -- only the colour
+# and the link moved. `body_text` holds the ids, so the difference
+# between the two lines is the rendering's.
+#
+# `body_links_dangling` is the colour check: the three `[[...]]` resolve
+# and draw live; the quoted `![[...]]` names a line id no note has
+# (`...0583`), so it alone draws dangling. It carries its own id on
+# purpose -- an embed carrying the NOTE's id would make every link to
+# that note draw dangling, because the dangling list is keyed by id and
+# target alone (pre-existing; plan 188 backlog: "a malformed embed turns
+# same-note links dangling").
+mode Tree
+selected 2
+body_text Fence:\n\n```\na = "[[Getting started::0de00000000000000000000000000002]]"\nb = "![[Getting started::00000000000000000000000000000583]]"\n```\n\nIndented:\n\n    c = [[Getting started::0de00000000000000000000000000002]]\n\nSpan `[[Getting started::0de00000000000000000000000000002]]` here.
+body_drawn Fence:\n\n¯\_(ツ)_/¯\na = "[[Getting started]]"\nb = "![[Getting started]]"\n\nIndented:\n\n¯\_(ツ)_/¯\nc = [[Getting started]]\n\nSpan [[Getting started]] here.
+body_links Getting started, Getting started, Getting started, Getting started
+body_links_dangling Getting started

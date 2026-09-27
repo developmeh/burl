@@ -1675,15 +1675,21 @@ module Burl
       # that proved it), and a band measured from the slice would drift
       # away from the glyphs it is meant to sit under by a pixel per
       # rounding. Two prefix measurements subtract exactly.
+      #
+      # `caret: false` draws the field without its caret: the export
+      # browser's Name field while the keyboard is on its Links choice
+      # (frame E5, #583), where a caret would say two places have it.
       private def draw_line_edit(field : RaylibWidgets::LineEdit, x : Int32, y : Int32,
                                  font_size : Int32,
-                                 band_y : Int32? = nil, band_h : Int32? = nil) : Nil
+                                 band_y : Int32? = nil, band_h : Int32? = nil,
+                                 caret : Bool = true) : Nil
         if r = field.selection_range
           x0 = x + measure_prefix(field, r[0], font_size)
           x1 = x + measure_prefix(field, r[1], font_size)
           Raylib.draw_rectangle(x0, band_y || y, x1 - x0, band_h || font_size, HIGHLIGHT)
         end
         draw_text(field.text, x, y, font_size, Chrome.ink)
+        return unless caret
         Raylib.draw_rectangle(line_edit_caret_x(field, x, font_size), y,
           FIND_CARET_W, font_size, find_caret_color)
       end

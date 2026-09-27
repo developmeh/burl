@@ -276,6 +276,20 @@ module Burl
             @table_row_line, @url, @tasklist_item_line, @source_start, @source_end)
         end
 
+        # A text node's slice: `text`, taken from this node's literal, at
+        # the source range it came from. For a bound link cmark split
+        # across nodes at its markup (app_split_links.cr): the text either
+        # side of the link is drawn as a text node of its own, and has to
+        # carry its own range or its characters align onto the link's.
+        # Narrow for `#with_literal`'s reason -- the type, the children and
+        # every other field come from this node.
+        def with_literal(text : String, from : Int32, to : Int32) : Node
+          Node.new(@type, text, @heading_level, @list_type, @list_start,
+            @fence_info, @tasklist_item, @tasklist_item_checked, @children,
+            @table_columns, @table_alignments, @table_header_row,
+            @table_row_line, @url, @tasklist_item_line, from, to)
+        end
+
         # :ditto: — for `children`, which is the rest of the same edit:
         # a literal several levels down is replaced by rebuilding the
         # spine above it.

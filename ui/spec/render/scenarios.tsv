@@ -1045,6 +1045,14 @@ export-sql-written	export-sql,browse-confirm
 # the menu entry reaches it.
 export-html-written	export-html,browse-confirm
 
+# #583: Export HTML's link paths, chosen at export time (Paul, 2026-09-26;
+# frames E2, E5 and E3 on plan note 188). Relative every time the browser
+# opens; Tab reaches the choice (it wears an outline then); absolute adds
+# a Base URL field, and the hint says what the links will look like.
+export-html-links-relative	export-html
+export-html-links-focused	export-html,browse-focus-next
+export-html-links-absolute	export-html,browse-links-absolute,browse-focus-next,browse-focus-next,type:https://notes.example.org/burl/
+
 # "Export without attachments..." (#336, ADR-0037), and the two frames
 # it takes rather than one. The panel is where the *wording* lives and
 # the footer is where the *numbers* do, and neither can be photographed
@@ -2485,6 +2493,26 @@ code-block-indented-reading	expand-all,down,down,edit-body,clipboard:Above.\n\n 
 # The editing half of the pair above: same note, same paste, no
 # `escape`, so this is the raw source with the caret in it.
 code-block-indented-editing	expand-all,down,down,edit-body,clipboard:Above.\n\n    def greet\n    end\n\n- an item\n    hanging indent,paste
+
+# #583 as Paul ruled it (2026-09-26): a [[link]] inside code IS a link.
+# `[[Title::id]]` and `![[Title::id]]` inside a fence, an indented block
+# and a code span draw as links, clickable, with the id hidden -- as a
+# link anywhere else. `link-in-code-clicked` follows one.
+link-in-code	expand-all,down,down,edit-body,clipboard:Fence:\n\n```\na = "[[Getting started::0de00000000000000000000000000002]]"\nb = "![[Getting started::00000000000000000000000000000583]]"\n```\n\nIndented:\n\n    c = [[Getting started::0de00000000000000000000000000002]]\n\nSpan `[[Getting started::0de00000000000000000000000000002]]` here.,paste,escape	4	1280x800
+
+# #583's "a click follows it": the same note, and a click on the link in
+# the fence's first line (`a = "[[Getting started]]"`, drawn at
+# 453..583 x 76..98) opens Getting started, as a link anywhere else does.
+link-in-code-clicked	expand-all,down,down,edit-body,clipboard:Fence:\n\n```\na = "[[Getting started::0de00000000000000000000000000002]]"\nb = "![[Getting started::00000000000000000000000000000583]]"\n```\n\nIndented:\n\n    c = [[Getting started::0de00000000000000000000000000002]]\n\nSpan `[[Getting started::0de00000000000000000000000000002]]` here.,paste,escape,click:500:87	4	1280x800
+
+# The mirror of #583 (lane-583-link-ids, 2026-09-26): a bound link whose
+# text half carries markup is one link to `WikiLinks`, but cmark splits
+# it at the markup, and each text node alone held half a link, so the
+# pieces drew raw with the `::id` showing. Each draws as a link, as typed
+# minus the id: bold, italic and a code span in the text half, beside a
+# plain link, the plain one and the italic one sharing text nodes with
+# their neighbours.
+link-markup-text-half	expand-all,down,down,edit-body,clipboard:See [[Getting **started**::0de00000000000000000000000000002]] and [[Getting started::0de00000000000000000000000000002]] then [[Getting *started*::0de00000000000000000000000000002]] beside [[Getting `started`::0de00000000000000000000000000002]] too.,paste,escape	4	1280x800
 
 # Headings have weight (ticket #64). The bug this photographs was that
 # `###` and deeper drew at *exactly* body-text size, leaving

@@ -2465,8 +2465,23 @@ module Burl
     # Refuses to overwrite, the same call `#export_markdown` makes, and
     # for the same reason built in a hidden sibling and renamed in
     # (#229) -- see `#write_export_tree`.
+    #
+    # `absolute` false writes relative links (the default). True writes
+    # every inter-page href absolute (#583, `HtmlExport::Page`): under
+    # `base_url`, or -- when that is nil or empty -- under `directory`'s
+    # own absolute path (Paul, 2026-09-26: "export absolute to the export
+    # location"). The FINAL directory, not the hidden sibling the tree is
+    # written into first: a link has to name where the pages end up.
     def export_html(directory : String, root_id : Int64? = nil,
-                    depth : Int32 = HTML_EXPORT_MAX_DEPTH) : Nil
+                    depth : Int32 = HTML_EXPORT_MAX_DEPTH, absolute : Bool = false,
+                    base_url : String? = nil) : Nil
+      base = if !absolute
+               nil
+             elsif (url = base_url) && !url.empty?
+               url
+             else
+               URI.encode_path(File.expand_path(directory))
+             end
       raise AlreadyExistsError.new(directory) if File.exists?(directory)
       notes = Notes.new(@db)
       selected =
@@ -2486,7 +2501,7 @@ module Burl
         lines[line_id] = HtmlExport::EmbeddedLine.new(block.text, source.format, source.id)
       end
       write_export_tree(directory, "html") do |temp|
-        HtmlExport.write(selected, temp, title: File.basename(@path), lines: lines)
+        HtmlExport.write(selected, temp, title: File.basename(@path), lines: lines, base_url: base)
       end
     end
 

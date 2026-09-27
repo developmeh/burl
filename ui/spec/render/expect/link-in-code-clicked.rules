@@ -1,0 +1,9 @@
+# #583: a link inside code is followed like a link anywhere else. The
+# click lands on `[[Getting started]]` in the fence's first line, and the
+# tree moves to Getting started (row 1) with its body shown.
+#
+# `selected 1` is the assertion. The control is `link-in-code`: the same
+# frame with no click stays on Examples (`selected 2`).
+mode Tree
+selected 1
+row 1 title Getting started

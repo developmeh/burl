@@ -1,6 +1,7 @@
 require "cmark"
 require "html"
 require "uri"
+require "./markdown_code"
 require "./link_identity"
 require "./note"
 require "./wiki_links"
@@ -117,15 +118,14 @@ module Burl
   #     "stays plain text" requirement (verified in
   #     `backend/spec/html_export_spec.cr`, not assumed).
   #
-  # The known wart, deliberate: a `[[link]]` inside a fenced code block
-  # *is* rewritten, so it shows up in the code block as
-  # `[label](<...>)` rather than as typed. `WikiLinks` documents the
-  # same v1 limitation for the same reason -- it is a plain string
-  # scanner that does not know a note's format -- and the editor's
-  # highlighter and Ctrl+Enter already behave that way, so this export
-  # agrees with the rest of the app rather than inventing a second
-  # answer. Fixing it means teaching one of them about code fences, and
-  # then all of them, which is its own change.
+  # A `[[link]]` inside code used to be rewritten here too, and came out
+  # in the `<code>` as `[label](<...>)` -- or, dangling, as a literal
+  # with its id gone. This comment called that a deliberate wart. #583
+  # replaced it: Paul, 2026-09-26, "a [[link]] inside code IS a link",
+  # written in the HTML as a link to the bound page. A link that starts
+  # inside code is therefore written *after* cmark, as an anchor, and
+  # `#markdown_with_links` says how. `WikiLinks` itself still does not
+  # know where code is, and does not need to: `MarkdownCode` does.
   #
   # ## Resolution is *within the export*, not against the database
   #
@@ -203,23 +203,30 @@ module Burl
     # and the format of the note it is a line of, which decides whether
     # that text is markdown or has to be kept from reading as markdown.
     # `note_id` is the note the line is in, which a citation's footnote
-    # links to (slice 6); nil where a caller did not say.
+    # links to (slice 6), and an embed quoted inside code links to (#583,
+    # `#code_link`); nil where a caller did not say.
     record EmbeddedLine, text : String, format : String, note_id : Int64? = nil
 
-    # One exported note and the file it went to.
-    private record Page, note : Note, filename : String do
+    # One exported note and the file it went to, and the base URL every
+    # href is written against: nil for relative paths (the default), or
+    # the site's root -- ending in `/` -- for absolute ones, chosen at
+    # export time (#583, Paul, 2026-09-26). Absolute rewrites EVERY
+    # inter-page href the export writes, not only a body's links: a
+    # published site that was half relative would break wherever it was
+    # not served from its own root.
+    private record Page, note : Note, filename : String, base : String? = nil do
       # The page's own `<a href>`, from a sibling page in `notes/`.
       # Percent-encoded, so a note called `Q & A #2` is still a working
       # link -- `URI.encode_path` escapes everything outside the
       # unreserved set except `/`, and a filename has had its `/`s
       # removed by the time it gets here.
       def href : String
-        URI.encode_path(filename)
+        base ? index_href : URI.encode_path(filename)
       end
 
       # ...and from `index.html`, one directory up.
       def index_href : String
-        "#{NOTES_DIR}/#{href}"
+        "#{base}#{NOTES_DIR}/#{URI.encode_path(filename)}"
       end
     end
 
@@ -232,7 +239,10 @@ module Burl
     private class Site
       getter pages : Hash(Int64, Page)
 
-      def initialize(notes : Array(Note), @lines : Hash(String, EmbeddedLine) = {} of String => EmbeddedLine)
+      getter base : String?
+
+      def initialize(notes : Array(Note), @lines : Hash(String, EmbeddedLine) = {} of String => EmbeddedLine,
+                     @base : String? = nil)
         @pages = {} of Int64 => Page
         @by_title = {} of String => Int64
         @by_stable_id = {} of String => Int64
@@ -240,7 +250,7 @@ module Burl
         @roots = [] of Note
 
         notes.each do |note|
-          @pages[note.id] = Page.new(note, HtmlExport.filename_for(note))
+          @pages[note.id] = Page.new(note, HtmlExport.filename_for(note), @base)
           # No tie-break here, unlike titles below: `notes.stable_id` is
           # UNIQUE in the schema, so two notes in one export cannot
           # share one and there is no "oldest wins" question to answer.
@@ -352,8 +362,9 @@ module Burl
     # name, keyed by line id, looked up by the caller (`.embedded_line_ids`
     # says which) so a line stays a plain value here too.
     def self.write(notes : Array(Note), directory : String, title : String,
-                   lines : Hash(String, EmbeddedLine) = {} of String => EmbeddedLine) : Nil
-      site = Site.new(notes, lines)
+                   lines : Hash(String, EmbeddedLine) = {} of String => EmbeddedLine,
+                   base_url : String? = nil) : Nil
+      site = Site.new(notes, lines, base_url.try { |url| url.ends_with?('/') ? url : "#{url}/" })
       Dir.mkdir_p(File.join(directory, NOTES_DIR))
       File.write(File.join(directory, INDEX_FILE), index_html(site, title))
       site.pages.each_value do |page|
@@ -411,7 +422,7 @@ module Burl
     private def self.note_html(page : Page, site : Site) : String
       note = page.note
       body = String.build do |io|
-        io << "<nav class=\"burl-nav\"><a href=\"../" << INDEX_FILE << "\">index</a>"
+        io << "<nav class=\"burl-nav\"><a href=\"" << (site.base || "../") << INDEX_FILE << "\">index</a>"
         # The parent is a link only when it was exported too -- the top
         # of a subtree has a `parent_id` pointing at a page that is not
         # here.
@@ -462,7 +473,9 @@ module Burl
         # page renders exactly as it did: a `[^x]` a person typed stays text.
         citations = Citations.of(note.body)
         options = citations.empty? ? Cmark::Option::None : Cmark::Option::Footnotes
-        Cmark.gfm_to_html(markdown_with_links(note.body, site, citations), options)
+        anchors = [] of String
+        html = Cmark.gfm_to_html(markdown_with_links(note.body, site, anchors, citations), options)
+        anchors.empty? ? html : html.gsub(CODE_LINK) { anchors[$1.to_i] }
       else
         "<pre class=\"burl-source\">#{escaped_with_links(note.body, site)}</pre>\n"
       end
@@ -479,11 +492,27 @@ module Burl
     #
     # A citation (plan note 188, slice 6) is `[^n]` where it sits, and its
     # definition joins the foot: see `#footnotes`.
-    private def self.markdown_with_links(body : String, site : Site,
+    #
+    # **A link inside code is the exception to both** (#583; Paul,
+    # 2026-09-26: "a [[link]] inside code IS a link", and in the HTML "a
+    # link to the bound page"). Rewritten here it would not be one --
+    # cmark prints `[label](<href>)` verbatim in a `<code>`, and a `[^n]`
+    # too. So a link that starts inside code (`MarkdownCode`) leaves a
+    # sentinel in the markdown, and `#render_body` puts the anchor in its
+    # place after cmark: the link as typed, id hidden (`#code_link`),
+    # which is what the reading view draws in code too. Asked first, so a
+    # citation-shaped embed quoted in code is a link, not a footnote. The
+    # sentinel is two private-use characters around a number, which cmark
+    # prints inside code untouched and nobody types.
+    private def self.markdown_with_links(body : String, site : Site, anchors : Array(String),
                                          citations : Hash(String, WikiLinks::Ref) = {} of String => WikiLinks::Ref) : String
       numbers = citations.keys.each_with_index.to_h { |id, i| {id, i + 1} }
+      code = MarkdownCode.ranges(body)
       text = substitute(body, site) do |ref, page|
-        if Citations.citation?(body, ref) && (number = numbers[ref.id]?)
+        if MarkdownCode.inside?(code, ref.start)
+          anchors << code_link(ref, page, site, body)
+          "#{CODE_LINK_OPEN}#{anchors.size - 1}#{CODE_LINK_CLOSE}"
+        elsif Citations.citation?(body, ref) && (number = numbers[ref.id]?)
           "[^#{number}]"
         elsif line = site.line(ref)
           embedded_markdown(line, site)
@@ -519,6 +548,21 @@ module Burl
           io << "\n"
         end
       end
+    end
+
+    CODE_LINK_OPEN  = '\u{E000}'
+    CODE_LINK_CLOSE = '\u{E001}'
+    CODE_LINK       = /\x{E000}(\d+)\x{E001}/
+
+    # One `[[link]]` inside code, as HTML: an anchor around the link as
+    # typed minus its id when it resolves, the escaped literal when it
+    # does not. An embed (`![[Title::<line id>]]`) links to the page of
+    # the note its line is in -- inside code it is a reference, never an
+    # expanded line (the coordinator's mechanics on #583, 2026-09-26).
+    private def self.code_link(ref : WikiLinks::Ref, page : Page?, site : Site, body : String) : String
+      page ||= site.line(ref).try(&.note_id).try { |id| site.page(id) }
+      text = HTML.escape(ref.literal(body))
+      page ? "<a href=\"#{page.href}\">#{text}</a>" : text
     end
 
     # Every line id an embed in `notes` names: what `.write`'s caller
