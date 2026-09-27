@@ -93,6 +93,14 @@ module Burl
       # The pointer minus the card is the grab point, which Paul's ruling
       # on note 271 says the copy keeps.
       @drawn_drag_copy : {Int32, Int32, Int32, Int32}? = nil
+      # `#layout_regions` as it was when this frame was drawn, for
+      # `#frame_regions` -- recorded rather than recomputed, on
+      # `@footer_save_text`'s contract. The manifest is written after
+      # `#shutdown!`, and since #579 a quit can write (a rename, guidance)
+      # before it is: a guidance write un-accepts the note, the accept
+      # strip takes 28 px, and a live `content_h` then described panes 28
+      # px shorter than the frame that was photographed.
+      @drawn_layout_regions : Array(Regions::Region)? = nil
 
       LIFT_SHADOW_BELOW = [74, 66, 56, 45, 33, 23, 14, 8, 4]
       LIFT_SHADOW_SIDES = [38, 27, 18]
@@ -557,6 +565,9 @@ module Burl
         # own drawing, so the ordering here is plain z-order and nothing
         # else.
         draw_open_kit_panel(KitLayer::AboveFooter)
+        # The pane layout this frame was drawn with, recorded now for the
+        # manifest -- see `@drawn_layout_regions`.
+        @drawn_layout_regions = layout_regions
       end
 
       # The tree pane's own drawing, moved unchanged out of `#draw` when the

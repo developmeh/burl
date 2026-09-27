@@ -1,0 +1,10 @@
+# #579 in a held file: text was typed into the body when the edits were
+# kept for a quit, and the file refuses writes while another program
+# holds it. Keeping writes nothing and raises nothing. That this frame
+# exists at all is the assertion -- without the rescue, the body flush's
+# HeldElsewhereRefused escaped `#shutdown!` and burl-ui exited nonzero
+# (master's `#shutdown!` flushed the body the same way, so it did too) --
+# and the typed text is still only in the buffer.
+footer_chip read-only
+row 0 title Other notebook
+body_text Refused text

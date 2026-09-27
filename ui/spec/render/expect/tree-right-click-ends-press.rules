@@ -1,0 +1,8 @@
+# #581: pressed, lifted, right-clicked, then carried and released. The
+# right-click ended the left gesture, so nothing was dragged and the
+# note is where it was: "Another one", row 4 at depth 2.
+rows 6
+row 4 title Another one
+row 4 depth 2
+lifted none
+drag_target none

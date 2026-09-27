@@ -484,9 +484,15 @@ module Burl
       # screen.
       private def drag_status_text : String?
         return nil unless id = @drag_item_id
+        # No target while the pointer is outside the tree (#582): the
+        # status line would otherwise read "-> <root>" for a release that
+        # moves nothing. Paul ruled 2026-09-26 that the footer falls back
+        # to file details then, and the `move` chip and the carried copy
+        # are the signs a drag is still live.
+        return nil unless target = @drag_target
         rows = @tree.visible_rows
         return nil unless dragged = rows.find { |r| r.item.id == id }
-        parent_id = @drag_target.try(&.parent_id)
+        parent_id = target.parent_id
         parent = parent_id ? rows.find { |r| r.item.id == parent_id }.try(&.item.title) : nil
         Footer.drag_status(dragged.item.title, parent)
       end

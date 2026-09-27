@@ -6,3 +6,11 @@
 drag_copy grab 96 9
 lifted none
 footer_chip move
+# ...and the drop target follows the scroll at once (handoff note 290,
+# fixed on lane-580). After three rows of scroll the pointer's y=140 is
+# the top of visible row 6, which is gap 9 -- between "Filler 3" and
+# "Filler 4" -- and x=100 asks deeper than the tree allows there, so the
+# note would land as "Filler 3"'s child. Without the re-aim on scroll a
+# script kept the pre-scroll target (gap 6, under "Second root note")
+# until the next move.
+drag_target line 9 parent 8

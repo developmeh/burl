@@ -281,7 +281,16 @@ module Burl
         # golden image, not by reading this method, since nothing had
         # exercised an arbitrary (as opposed to keyboard-fixed) reorder
         # through this path before.
-        @tree.select_item(id)
+        #
+        # `#reveal`, not `#select_item` (#580): a drop under a row that was
+        # a leaf makes it a parent, and a new parent starts collapsed, so
+        # the moved note is hidden -- and `#select_item` is a deliberate
+        # no-op on a hidden row, which left the selection index on
+        # whatever row now sat there. Revealing expands every ancestor and
+        # then selects, so the note a person just moved is on screen and
+        # selected: `#indent_selected`'s `expand` + `select_item`, for
+        # any parent rather than only the previous sibling.
+        @tree.reveal(id)
       end
 
       # Delete/Backspace: removes the selected row and, via the schema's

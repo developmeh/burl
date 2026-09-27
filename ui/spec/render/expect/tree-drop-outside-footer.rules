@@ -1,0 +1,10 @@
+# #582: "Another one" lifted, carried out of the tree over the footer, and
+# released there. Nothing moved -- it is still row 4 at depth 2 under
+# "Examples" -- and the drag is over.
+rows 6
+row 4 title Another one
+row 4 depth 2
+selected 4
+lifted none
+drag_target none
+footer_chip nav
