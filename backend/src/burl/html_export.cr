@@ -4,6 +4,7 @@ require "uri"
 require "./link_identity"
 require "./note"
 require "./wiki_links"
+require "./citations"
 
 module Burl
   # "Export HTML...": a whole `.burl` (or one subtree of it) written out
@@ -459,7 +460,7 @@ module Burl
       if note.format == "markdown"
         # Footnotes only for a body that cites (slice 6), so every other
         # page renders exactly as it did: a `[^x]` a person typed stays text.
-        citations = citations_of(note.body)
+        citations = Citations.of(note.body)
         options = citations.empty? ? Cmark::Option::None : Cmark::Option::Footnotes
         Cmark.gfm_to_html(markdown_with_links(note.body, site, citations), options)
       else
@@ -482,7 +483,7 @@ module Burl
                                          citations : Hash(String, WikiLinks::Ref) = {} of String => WikiLinks::Ref) : String
       numbers = citations.keys.each_with_index.to_h { |id, i| {id, i + 1} }
       text = substitute(body, site) do |ref, page|
-        if citation?(body, ref) && (number = numbers[ref.id]?)
+        if Citations.citation?(body, ref) && (number = numbers[ref.id]?)
           "[^#{number}]"
         elsif line = site.line(ref)
           embedded_markdown(line, site)
@@ -493,40 +494,9 @@ module Burl
       citations.empty? ? text : text + footnotes(site, citations)
     end
 
-    # A line holding nothing but the embed, after any list, quote or task
-    # marker: the reading view's card rather than a citation (decision F,
-    # "alone on its source line"). A heading's embed is inline in the
-    # reading view, whose heading arm makes no card, and so it is here.
-    CARD_PREFIX = /\A[ \t]*(?:>[ \t]*)*(?:(?:[-*+]|\d+[.)])[ \t]+(?:\[[ xX]\][ \t]+)?)?\z/
-
-    # Is `ref` a citation -- a bound embed somewhere other than alone on
-    # its line? Read off the line's text, which is what "alone" means:
-    # the reading view asks cmark the same question of the parse
-    # (`App#embed_alone`), and the two agree on a paragraph line, a list
-    # item, a quote and a task. They can disagree inside a fence, where
-    # the reading view draws code and this still substitutes, as slice 2
-    # already did for a card.
-    private def self.citation?(body : String, ref : WikiLinks::Ref) : Bool
-      return false unless ref.transclude && ref.bound?
-      line_start = ref.start.zero? ? 0 : (body.rindex('\n', ref.start - 1).try(&.+(1)) || 0)
-      line_end = body.index('\n', ref.end_index) || body.size
-      after = body[ref.end_index...line_end]
-      !(after.strip.empty? && CARD_PREFIX.matches?(body[line_start...ref.start]))
-    end
-
-    # A body's citations, by line id, in order of first appearance -- the
-    # reading view's numbering (one number per line; the first reference's
-    # label is the one a missing line shows).
-    private def self.citations_of(body : String) : Hash(String, WikiLinks::Ref)
-      found = {} of String => WikiLinks::Ref
-      return found unless body.includes?("![[")
-      WikiLinks.extract(body).each do |ref|
-        next unless citation?(body, ref)
-        id = ref.id.not_nil!
-        found[id] = ref unless found.has_key?(id)
-      end
-      found
-    end
+    # Which references are citations, and their numbers, are `Burl::Citations`'
+    # (`citations.cr`): the Markdown export and the ZIP tail number them the
+    # same way.
 
     # The foot: one GFM footnote definition per citation, in number order,
     # holding the line as `#embedded_markdown` writes it in place and a link

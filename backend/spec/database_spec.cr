@@ -1,4 +1,5 @@
 require "./spec_helper"
+require "compress/zip"
 
 # `Database.in_memory` and the `#save` guard that comes with it — the
 # never-written database the UI's empty-state first launch opens against
@@ -1146,6 +1147,103 @@ describe Burl::Database do
       end
     end
 
+    # Plan note 188 (Paul, 2026-09-26 night): an embed INSIDE a sentence is
+    # a citation, and the Markdown export writes it as a GFM footnote --
+    # `[^n]` where it sat and a definition carrying the cited line -- with
+    # the numbering and dedupe the HTML export uses (`Burl::Citations`). An
+    # embed alone on its line, an escaped one, and one in a note that is not
+    # markdown are written as they were.
+    describe "citations" do
+      it "writes two citations as numbered footnotes carrying their lines" do
+        with_test_db do |db|
+          notes = Burl::Notes.new(db.db)
+          one = notes.create(nil, "Source one", body: "A **bold** claim")
+          two = notes.create(nil, "Source two", body: "first\nThe other line")
+          a = line_id(notes, one.id, "A **bold** claim")
+          b = line_id(notes, two.id, "The other line")
+          host = notes.create(nil, "Host", body: "The count moved,![[Source one::#{a}|x]] and ![[Source two::#{b}|y]] too.")
+
+          with_scratch_path("") do |dir|
+            db.export_markdown(dir)
+            File.read(File.join(dir, "notes", "#{host.id}-Host.md")).should eq(
+              "# Host\n\nThe count moved,[^1] and [^2] too.\n\n" \
+              "[^1]: A **bold** claim -- Source one\n" \
+              "[^2]: The other line -- Source two\n")
+          end
+        end
+      end
+
+      it "gives the same line cited twice one number and one definition" do
+        with_test_db do |db|
+          notes = Burl::Notes.new(db.db)
+          one = notes.create(nil, "Source", body: "the claim")
+          a = line_id(notes, one.id, "the claim")
+          host = notes.create(nil, "Host", body: "First,![[Source::#{a}|one]] then![[Source::#{a}|two]] again.")
+
+          with_scratch_path("") do |dir|
+            db.export_markdown(dir)
+            File.read(File.join(dir, "notes", "#{host.id}-Host.md")).should eq(
+              "# Host\n\nFirst,[^1] then[^1] again.\n\n[^1]: the claim -- Source\n")
+          end
+        end
+      end
+
+      it "writes a missing line's definition as its label, saying so" do
+        with_test_db do |db|
+          notes = Burl::Notes.new(db.db)
+          gone = "0000000000000000000000000000dead"
+          host = notes.create(nil, "Host", body: "See,![[Source::#{gone}|the claim]] here.")
+
+          with_scratch_path("") do |dir|
+            db.export_markdown(dir)
+            File.read(File.join(dir, "notes", "#{host.id}-Host.md")).should eq(
+              "# Host\n\nSee,[^1] here.\n\n[^1]: the claim (line missing) -- Source\n")
+          end
+        end
+      end
+
+      it "leaves an escaped reference and an embed alone on its line as written (the control)" do
+        with_test_db do |db|
+          notes = Burl::Notes.new(db.db)
+          one = notes.create(nil, "Source", body: "the claim")
+          a = line_id(notes, one.id, "the claim")
+          body = "Escaped \\![[Source::#{a}|e]] here.\n![[Source::#{a}|card]]"
+          host = notes.create(nil, "Host", body: body)
+
+          with_scratch_path("") do |dir|
+            db.export_markdown(dir)
+            File.read(File.join(dir, "notes", "#{host.id}-Host.md")).should eq("# Host\n\n#{body}\n")
+          end
+        end
+      end
+
+      it "leaves a non-markdown note's reference as written" do
+        with_test_db do |db|
+          notes = Burl::Notes.new(db.db)
+          one = notes.create(nil, "Source", body: "the claim")
+          a = line_id(notes, one.id, "the claim")
+          host = notes.create(nil, "Host", body: "x ![[Source::#{a}|y]] z", format: "plain")
+
+          with_scratch_path("") do |dir|
+            db.export_markdown(dir)
+            File.read(File.join(dir, "notes", "#{host.id}-Host.md")).should eq("# Host\n\nx ![[Source::#{a}|y]] z\n")
+          end
+        end
+      end
+
+      it "writes the same footnotes into the saved file's ZIP tail" do
+        with_test_db do |db|
+          notes = Burl::Notes.new(db.db)
+          one = notes.create(nil, "Source", body: "the claim")
+          a = line_id(notes, one.id, "the claim")
+          host = notes.create(nil, "Host", body: "See,![[Source::#{a}|x]] here.")
+          db.save
+
+          tail_note(db, "notes/#{host.id}-Host.md").should eq("# Host\n\nSee,[^1] here.\n\n[^1]: the claim -- Source\n")
+        end
+      end
+    end
+
     it "refuses to write into an existing directory" do
       with_test_db do |db|
         with_scratch_path("") do |dir|
@@ -1256,5 +1354,21 @@ describe "Burl::Database.database_file?" do
     ensure
       Dir.glob("#{path}*").each { |f| File.delete(f) if File.exists?(f) }
     end
+  end
+end
+
+# The stable id of the line of `note_id` reading exactly `text` -- a line
+# id is a fresh UUIDv7 per database, so a citation has to be written with
+# the one this database minted.
+private def line_id(notes : Burl::Notes, note_id : Int64, text : String) : String
+  notes.blocks.of(note_id).find { |b| b.text == text }.not_nil!.stable_id
+end
+
+# One note's markdown out of the saved file's ZIP tail, sliced at the
+# offset the SQLite header declares (atomic_save_spec.cr's `tail_bytes`).
+private def tail_note(db : Burl::Database, name : String) : String
+  bytes = File.read(db.path).to_slice[sqlite_image_bytes(db.path)..]
+  Compress::Zip::File.open(IO::Memory.new(bytes)) do |zip|
+    zip[name].open(&.gets_to_end)
   end
 end
