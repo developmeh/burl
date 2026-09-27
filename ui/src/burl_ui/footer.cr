@@ -703,8 +703,14 @@ module Burl
       # report the untruncated string beside the drawn lines and the
       # render harness compares them (`rules.cr`'s hint invariant, and
       # the conflict-refusal one beside it).
+      #
+      # `break_words: true` breaks a word no line can hold at the edge
+      # instead of giving it a line of its own that runs past the panel.
+      # Opt-in, for the file browser's hint alone (plan note 284, slice 4:
+      # a refusal's path ran off File > Open's panel); the conflict
+      # refusal keeps a stable id whole, as its example asserts.
       def self.wrap(text : String, max_width : Int32, max_lines : Int32,
-                    & : String -> Int32) : Array(String)
+                    break_words : Bool = false, & : String -> Int32) : Array(String)
         wrapped = [] of String
         current = ""
         text.split(' ').each do |word|
@@ -714,6 +720,16 @@ module Burl
           else
             wrapped << current
             current = word
+          end
+          # Only ever a lone word: a candidate with a space in it that did
+          # not fit was sent to the next line above.
+          while break_words && current.size > 1 && yield(current) > max_width
+            cut = 1
+            while cut < current.size && yield(current[0, cut + 1]) <= max_width
+              cut += 1
+            end
+            wrapped << current[0, cut]
+            current = current[cut..]
           end
         end
         wrapped << current

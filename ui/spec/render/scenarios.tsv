@@ -5991,6 +5991,56 @@ held-drag-ignored	expand-all,drag:60:186:20:320
 held-writable-now	down	24	1280x800
 archive-readonly-chip	expand-all,down,down,down,down,down,down,down	4	1280x800
 
+# --- Plan note 284, slice 4: a held notebook opened from inside burl ---
+#
+# Paul's P1 (plan 284's frames O1-O4, P1, P2): File > Open and Open
+# recent open a notebook another program is writing READ-ONLY at once,
+# as the relaunch does above, instead of freezing the window for
+# BUSY_TIMEOUT_MS and refusing. `hold-other:NAME` (app_script_other.cr)
+# makes a second notebook beside scenario.burl and takes its write lock
+# on a raw SQLite connection, so the open meets a real SQLITE_BUSY;
+# `hold-other-behind` also marks it one schema version older than this
+# build, the one held file that cannot be held and is refused at once.
+#
+#   inapp-open-held            File > Open: the chip and `waiting 0 s`
+#   inapp-open-free            the control: the same gesture, no lock,
+#                              opens writable (nav chip, saved)
+#   inapp-recent-held          Open recent, after the file was opened
+#                              once unheld so it is in the list: read-only
+#   inapp-recent-held-behind   Open recent on an older held file: P2's
+#                              footer sentence, and the menu reopened
+#                              still lists it (it used to be forgotten)
+#   inapp-open-held-behind     File > Open on an older held file: P2's
+#                              sentence in the panel, nothing switched
+#   inapp-open-held-behind-long-name  the same with a name wider than
+#                              the panel: the hint breaks it at the edge
+#                              instead of running past the panel (O1)
+inapp-open-held	hold-other:a-other.burl,file-menu,open-database,browse-down,browse-open	4	1280x800
+inapp-open-free	make-other:a-other.burl,file-menu,open-database,browse-down,browse-open	4	1280x800
+inapp-recent-held	make-other:a-other.burl,file-menu,open-database,browse-down,browse-open,file-menu,open-recent,open-recent:1,hold-other:a-other.burl,file-menu,open-recent,open-recent:1	4	1280x800
+inapp-recent-held-behind	make-other:a-other.burl,file-menu,open-database,browse-down,browse-open,file-menu,open-recent,open-recent:1,hold-other-behind:a-other.burl,file-menu,open-recent,open-recent:1,file-menu,open-recent	4	1280x800
+inapp-open-held-behind	hold-other-behind:a-other.burl,file-menu,open-database,browse-down,browse-open	4	1280x800
+inapp-open-held-behind-long-name	hold-other-behind:a-notebook-somebody-else-is-still-writing-to-from-another-machine-on-the-network.burl,file-menu,open-database,browse-down,browse-open	4	1280x800
+#
+# The desktop's open and a burl:// note link, arriving in a running burl:
+# `os-open:ENTRY` calls `#receive_os_open!` as macOS's `MacOpen` does
+# (its only caller, so on Linux these paths exist only here). A note link
+# opens in-process only from an empty window -- with a notebook open,
+# burl starts a new process for it instead -- hence `new-empty-database`.
+# The stable ids are the seeded ones this scenario's name produces
+# (`BURL_STABLE_ID_SEED`), read off a dry run.
+#
+#   inapp-os-open-held          desktop open of a held file: read-only
+#   inapp-os-open-held-behind   ...of an older held file: P2's footer
+#                               sentence (it used to go to stderr only)
+#   inapp-note-link-held        a link to a note in a held recent
+#                               notebook: read-only, at the note
+#   inapp-note-link-held-behind ...in an older held one: P2's sentence
+inapp-os-open-held	hold-other:a-other.burl,os-open:a-other.burl	4	1280x800
+inapp-os-open-held-behind	hold-other-behind:a-other.burl,os-open:a-other.burl	4	1280x800
+inapp-note-link-held	make-other:a-other.burl,file-menu,open-database,browse-down,browse-open,file-menu,open-recent,open-recent:1,hold-other:a-other.burl,new-empty-database,os-open:burl://note/e8fd714dd6b4ed49c66b148714098b50	4	1280x800
+inapp-note-link-held-behind	make-other:a-other.burl,file-menu,open-database,browse-down,browse-open,file-menu,open-recent,open-recent:1,hold-other-behind:a-other.burl,new-empty-database,os-open:burl://note/4ab36bd7a31dd4674f3bbb7ab19a92a7	4	1280x800
+
 # Plan note 188, slice 1: transclusion -- another note's line drawn in
 # place as a card. At 1280x800 because the frames are drawn there (Paul,
 # 2026-09-25: "it's also ok to treat these renders at normal desktop

@@ -1,0 +1,9 @@
+# The control for `inapp-open-held`: the same File > Open with nobody
+# holding the lock opens the notebook writable, as it always did -- the
+# ordinary nav chip and a saved zone, not the read-only chip. Without
+# this, the held scenario's chip could be the harness's doing rather
+# than the lock's.
+mode Tree
+footer_file a-other.burl - 288.0 KB - 1 note
+footer_chip nav
+footer_save saved 14:32

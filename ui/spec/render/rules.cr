@@ -1575,12 +1575,15 @@ class Rules
     # in an ellipsis. Comparing the two strings asks the question the
     # ticket actually asks -- is the hint on screen the hint.
     #
-    # Whitespace-normalised on both sides, because the wrapper splits on
-    # spaces and rejoins on single ones. That is a fact about the wrap,
-    # not a thing worth failing a frame over.
+    # Compared with ALL whitespace removed, on both sides. The wrapper
+    # splits on spaces and rejoins on single ones, and since plan note
+    # 284's slice 4 it also breaks a word too wide for any line (a path)
+    # at the panel's edge, which puts a line break where no space was.
+    # Both are facts about the wrap; the question is whether any
+    # character was lost.
     unless m.hint_lines.empty?
-      hint_drawn = m.hint_lines.join(" ").split.join(" ")
-      hint_whole = m.hint_full.split.join(" ")
+      hint_drawn = m.hint_lines.join.gsub(/\s+/, "")
+      hint_whole = m.hint_full.gsub(/\s+/, "")
       # The failure message is the deliverable here: whoever sees this
       # has to decide between shortening the message and giving the
       # panel more room, so it prints what was lost and what it was

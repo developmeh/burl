@@ -1,0 +1,9 @@
+# Plan note 284, slice 4: File > Open's refusal ran past the panel's
+# right edge when it named a long path (frame O1). The hint now breaks a
+# word no line can hold at the edge (`Footer.wrap`'s `break_words`), so
+# this name, wider than the panel, is drawn on two lines inside it.
+# `rules.cr`'s hint invariant compares the drawn lines with the whole
+# hint, whitespace removed, so a break that lost a character fails.
+mode FileBrowser
+hint could not open a-notebook-somebody-else-is-still-writing-to-from-another-machine-on-the-network.burl - another program is writing
+footer_file scenario.burl - 310.1 KB - 6 notes

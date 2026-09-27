@@ -1,0 +1,10 @@
+# Plan note 284, slice 4 (Paul's P1): Open recent on a notebook another
+# program is writing. The script first opens a-other.burl unheld, so it
+# is in the recent list, goes back to scenario.burl, THEN takes the
+# lock, and picks it from the list. Read-only at once, the menu gone --
+# not the 5 s freeze and the silent refusal of frame O3.
+mode Tree
+menu none
+footer_file a-other.burl - 288.0 KB - 1 note
+footer_chip read-only
+footer_save waiting 0 s

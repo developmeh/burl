@@ -1,0 +1,13 @@
+# Plan note 284, slice 4: the one held notebook that cannot be held --
+# one schema version older than this build -- chosen from Open recent.
+# Refused at once, in the footer, in the words of the approved frame P2
+# (`Footer.write_refused`), and scenario.burl stays open.
+#
+# The last two steps reopen the recent menu: a-other.burl is STILL in
+# it. `open_recent!` used to forget any file it could not open, which
+# dropped a notebook from the list for being in use (frame O3).
+mode FileMenu
+menu scenario.burl, a-other.burl
+footer_file could not open a-other.burl - another program is writing
+footer_chip nav
+footer_save saved 14:32

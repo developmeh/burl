@@ -1,0 +1,11 @@
+# Plan note 284, slice 4 (Paul's P1): the desktop opening a notebook
+# another program is writing into a running burl (macOS's path,
+# `#receive_os_open!`, driven here by `os-open:`). Read-only at once,
+# the notebook on screen -- not the 5 s freeze and the silent refusal of
+# frame O4.
+mode Tree
+rows 1
+row 0 title Other notebook
+footer_file a-other.burl - 288.0 KB - 1 note
+footer_chip read-only
+footer_save waiting 0 s

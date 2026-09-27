@@ -566,6 +566,19 @@ describe Burl::UI::Footer do
       lines.join(" ").should_not eq("one two three four five")
     end
 
+    # The file browser's opt-in (plan note 284, slice 4): File > Open's
+    # refusal named a long path, and "its own line" meant a line that ran
+    # past the panel's right edge.
+    it "breaks a word too wide for the column at the edge when asked to" do
+      lines = Burl::UI::Footer.wrap("a wwwwwwwwww b", 20, 5, break_words: true) { |s| measure.call(s) }
+      # 20px is three characters. The word's last "w" then shares a line
+      # with "b", which is ordinary greedy wrapping resuming.
+      lines.should eq(["a", "www", "www", "www", "w b"])
+      lines.each { |line| measure.call(line).should be <= 20 }
+      # Nothing is lost: `rules.cr`'s hint comparison, whitespace removed.
+      lines.join.gsub(/\s+/, "").should eq("a#{"w" * 10}b")
+    end
+
     it "does not touch a string that fits inside the cap" do
       Burl::UI::Footer.wrap("one two", 30, 2) { |s| measure.call(s) }
         .should eq(["one", "two"])

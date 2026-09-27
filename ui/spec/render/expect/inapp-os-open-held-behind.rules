@@ -1,0 +1,9 @@
+# Plan note 284, slice 4: the desktop opening an OLDER held notebook,
+# which cannot be held. P2's sentence in the footer at once; it used to
+# be a line on stderr only, which a desktop launch never shows (O4).
+# scenario.burl stays open.
+mode Tree
+rows 2
+row 0 title Welcome
+footer_file could not open a-other.burl - another program is writing
+footer_chip nav

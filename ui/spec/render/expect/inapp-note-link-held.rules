@@ -1,0 +1,12 @@
+# Plan note 284, slice 4 (Paul's P1): a burl:// note link, arriving in
+# an empty window, to a note in a recent notebook another program is
+# writing. It opens read-only at once and lands on the note. The script
+# first opens a-other.burl unheld so it is in the recent list, then
+# takes its lock, then empties the window.
+mode Tree
+rows 1
+selected 0
+row 0 title Other notebook
+footer_file a-other.burl - 288.0 KB - 1 note
+footer_chip read-only
+footer_save waiting 0 s

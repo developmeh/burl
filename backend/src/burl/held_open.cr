@@ -89,7 +89,12 @@ module Burl
     # is the hint a closing burl of this build leaves, which is the case
     # this exists for. The fallback is today's behaviour: a wait, then
     # `OpenBusy`.
-    def self.open_or_hold(path : String) : Database
+    #
+    # `wait_when_behind: false` is for an open a person makes from inside
+    # a running burl (plan note 284, slice 4; Paul's P1 ruling): there the
+    # wait freezes a window that is already on screen, so the same case
+    # raises `HeldBehind` at once instead, and the caller says so.
+    def self.open_or_hold(path : String, wait_when_behind : Bool = true) : Database
       database = hold(path)
       return database if database.upgrade_if_free!
       return database unless database.behind_this_build?
@@ -97,7 +102,20 @@ module Burl
       # The pool is not the last connection to close -- somebody holds the
       # lock -- so this close checkpoints nothing.
       database.close
+      raise HeldBehind.new(path) unless wait_when_behind
       open(path)
+    end
+
+    # A file another process is writing whose schema is older than this
+    # build's, refused at once rather than waited on (`.open_or_hold`'s
+    # `wait_when_behind: false`). A held pool cannot migrate it, so there
+    # is nothing to show until the other process lets go.
+    class HeldBehind < Exception
+      getter path : String
+
+      def initialize(@path : String)
+        super("#{@path} is being written by another program and is older than this burl")
+      end
     end
 
     # The held open itself: a `query_only` pool, no WAL switch, no

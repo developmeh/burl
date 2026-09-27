@@ -1599,6 +1599,9 @@ module Burl
         # one's contention.
         @write_refusals = 0
         @write_retry_frame = 0
+        # ...and the held-open count and probe (plan note 284, slice 4),
+        # which describe the file being left as much as these do.
+        reset_held_state!
         # Whether *this* file's shaders may run, and whether to offer
         # (ADR-0023 §5, ticket #124). Here for the same reason
         # `#record_recent_database!` below is: this is the one choke
@@ -1704,12 +1707,19 @@ module Burl
         # direct question, and it is true in exactly the cases where a
         # write is needed, in any mode.
         flush_body! if @body_autosaver.dirty?
-        opened = Burl::Database.open(path)
+        # A file another process is writing opens read-only at once, as a
+        # launch does, instead of freezing this window for
+        # `BUSY_TIMEOUT_MS` and refusing (plan note 284, slice 4; Paul's
+        # P1). One held file cannot be held -- older than this build -- and
+        # raises `Database::HeldBehind` at once; each caller says so.
+        opened = Burl::Database.open_or_hold(path, wait_when_behind: false)
         # The outgoing file gets the same treatment `#shutdown!` gives it
         # -- the lean tail is derived from the notes and would otherwise
         # be left stale on disk (ADR-0011) just because the user switched
-        # files instead of quitting.
-        @db.save if dirty_needs_save?
+        # files instead of quitting. Not when the outgoing file is itself
+        # held: `#save` refuses there, and would abort the switch after
+        # `opened` was already open (`#close_database!`'s own guard).
+        @db.save if dirty_needs_save? && !held_elsewhere?
         # #394: a `Burl::Serve::Host` was constructed against *this*
         # `@db` and its background fiber reads it on every request. `@db`
         # is about to become a different object below, and a request that

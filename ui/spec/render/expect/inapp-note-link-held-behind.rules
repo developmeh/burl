@@ -1,0 +1,7 @@
+# Plan note 284, slice 4: the same link into an OLDER held notebook.
+# P2's sentence in the footer, where it used to reach stderr only, and
+# the window stays empty rather than switching.
+mode Tree
+rows 0
+footer_file could not open a-other.burl - another program is writing
+footer_chip nav
