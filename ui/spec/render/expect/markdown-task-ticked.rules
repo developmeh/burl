@@ -22,7 +22,7 @@ row 3 title A nested note
 #
 # The second line is untouched, which says the ordinal resolved to the
 # line that was clicked rather than to the first task in the note.
-body_text - [x] x 2026-08-23 2026-08-22 write the ADR\n- [ ] 2026-08-22 record the goldens
+body_text - [x] 2026-08-23 2026-08-22 write the ADR\n- [ ] 2026-08-22 record the goldens
 
 # ...and the screen, which holds none of it (#309). Both lines are
 # adopted, so `MarkdownDisplay` suppresses the marker and both dates,

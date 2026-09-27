@@ -27,7 +27,7 @@ row 3 title A nested note
 # date. `markdown-legacy-edited-adopts` makes that claim about the
 # editor's leave pass; this makes it about the gesture, which is a
 # different caller reaching the same rule.
-body_text - [x] x 2026-08-23 2026-08-23 write the ADR\n- [x] read the ticket\n- [ ] record the goldens
+body_text - [x] 2026-08-23 2026-08-23 write the ADR\n- [x] read the ticket\n- [ ] record the goldens
 
 # And the reason #309 made this a defect worth fixing rather than a
 # cosmetic complaint: **all three lines draw identically**, one adopted

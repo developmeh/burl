@@ -276,11 +276,11 @@ describe Burl::TaskWrite do
         result.line.should eq(2)
         # `App#toggle_markdown_task!`'s bytes: adopted on the click, with
         # the creation date and the completion date, and the box ticked.
-        result.after.should eq("- [x] x 2026-09-10 2026-09-10 write the ADR")
+        result.after.should eq("- [x] 2026-09-10 2026-09-10 write the ADR")
         notes.blocks.find(id).not_nil!.text.should eq(result.after)
         notes.blocks.of(note.id).map(&.stable_id).should eq(ids)
         Burl::Blocks.split(notes.find(note.id).not_nil!.body).should eq(
-          ["Notes for the week", "", "- [x] x 2026-09-10 2026-09-10 write the ADR", "- [x] read the ticket", ""])
+          ["Notes for the week", "", "- [x] 2026-09-10 2026-09-10 write the ADR", "- [x] read the ticket", ""])
       end
     end
 
@@ -378,7 +378,7 @@ describe Burl::TaskWrite do
         merge = result.merge.not_nil!
         merge.diverged.should be_true
         merge.conflicts.should eq(0)
-        notes.blocks.find(id).not_nil!.text.should eq("- [x] x 2026-09-10 2026-09-10 write the ADR by Friday")
+        notes.blocks.find(id).not_nil!.text.should eq("- [x] 2026-09-10 2026-09-10 write the ADR by Friday")
         Burl::WriteConflicts.pending_for_block(db, id).should be_empty
       end
     end
@@ -401,7 +401,7 @@ describe Burl::TaskWrite do
         notes.blocks.find(id).not_nil!.text.should eq("- [-] write the ADR")
         pending = Burl::WriteConflicts.pending_for_block(db, id)
         pending.size.should eq(1)
-        pending[0].theirs_text.should eq("- [x] x 2026-09-10 2026-09-10 write the ADR")
+        pending[0].theirs_text.should eq("- [x] 2026-09-10 2026-09-10 write the ADR")
       end
     end
 

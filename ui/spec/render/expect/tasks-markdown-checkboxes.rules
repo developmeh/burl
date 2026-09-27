@@ -49,7 +49,7 @@ links_out none
 # `BURL_UI_TODAY` pins both. The counts above are unmoved by any of it,
 # which is the point: adoption changes *where* `Task#done` reads its
 # answer, not what the answer is.
-body_text - [ ] 2026-08-23 write the ADR\n- [x] x 2026-08-23 2026-08-23 read the ticket\n- [ ] 2026-08-23 record the goldens
+body_text - [ ] 2026-08-23 write the ADR\n- [x] 2026-08-23 2026-08-23 read the ticket\n- [ ] 2026-08-23 record the goldens
 
 # ...and what they look like once they have (#309). All three adopted on
 # the leave pass above, so all three draw as tasks -- the dates the

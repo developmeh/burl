@@ -1306,8 +1306,10 @@ module Burl
                        "its line carries in pairs, one value per key (due included; it keeps " \
                        "its own field too). A #{Tasks::MARKDOWN_FORMAT} checkbox item reports " \
                        "those fields only once burl has written its line: such a line holds a " \
-                       "whole #{Tasks::FORMAT} line behind its \"- [ ] \", creation date first, " \
-                       "and adopted true says so. An item burl has never written is prose with " \
+                       "whole #{Tasks::FORMAT} line behind its \"- [ ] \", creation date first " \
+                       "(a ticked one: \"- [x] <completed> <created> text\", the box being its " \
+                       "done mark in place of the \"x \"), and adopted true says so. An item " \
+                       "burl has never written is prose with " \
                        "a box on it -- adopted false, pairs empty, every #{Tasks::FORMAT} field " \
                        "null -- because +project, @context and due: are #{Tasks::FORMAT} " \
                        "vocabulary and in markdown prose they are ordinary words. " \
@@ -1389,10 +1391,11 @@ module Burl
                        "completion date; on an unadopted #{Tasks::MARKDOWN_FORMAT} item the " \
                        "checkbox cell becomes [x] -- one character of one line, the rest of " \
                        "the line untouched. An adopted #{Tasks::MARKDOWN_FORMAT} item (see " \
-                       "adopted in burl_task_list) gets both: the \"x \" and the completion " \
-                       "date go into the todo.txt line behind its \"- [ ] \", and the cell " \
-                       "is set to match, because on such a line the text is the task and the " \
-                       "box only shows what it says. This is the same edit as ticking the " \
+                       "adopted in burl_task_list) gets both: the cell becomes [x], which is " \
+                       "its done mark, and the completion date goes in front of the " \
+                       "creation date behind it -- \"- [x] <completed> <created> text\", with " \
+                       "no todo.txt \"x \" (a line still spelled \"- [x] x <completed> " \
+                       "<created> text\" reads the same). This is the same edit as ticking the " \
                        "task in " \
                        "burl, so the result is indistinguishable from one. Address the task " \
                        "with the note_id and line burl_task_list reports; line is an index " \

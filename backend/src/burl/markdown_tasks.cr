@@ -1,4 +1,5 @@
 require "cmark"
+require "todotxt"
 require "./blocks"
 require "./cmark_doc"
 
@@ -195,6 +196,74 @@ module Burl
       return nil unless match
       cell = match[1].size
       line[0, cell] + (checked ? 'x' : ' ') + line[cell + 1..]
+    end
+
+    # Is `line`'s checkbox cell ticked? Nil when it has none.
+    def self.checked?(line : String) : Bool?
+      match = CHECKBOX.match(line)
+      return nil unless match
+      line[match[1].size] != ' '
+    end
+
+    # ## The ticked form (#584)
+    #
+    # Paul, 2026-09-26: a ticked markdown task line holds
+    #
+    #     - [x] 2026-08-23 2026-08-22 write the ADR     completed, then created
+    #
+    # -- the date order burl's todo.txt lines use, WITHOUT the todo.txt
+    # `x`, because the checked box is the done mark. It replaced #292's
+    # `- [x] x 2026-08-23 2026-08-22 write the ADR` (a891e5d8), which put
+    # the marker in both halves; a tick on the day a line was created then
+    # read as one date written twice. The open form is unchanged:
+    # `- [ ] 2026-08-22 write the ADR`.
+    #
+    # `.meaning` is the one reading and `.compose` the one writing, so every
+    # reader (`Tasks::Task#sentinel_todo`, the reading view's date hiding)
+    # and every writer (`MarkdownFlush`) agree on it.
+
+    # What an adopted line's text half means, given its box: a
+    # `Todotxt::TodoLine` whose `done`, completion and creation dates are
+    # the line's own.
+    #
+    # **Either mark means done.** A ticked box does (#584), and so does a
+    # todo.txt `x` in the text: lines stored in #292's form carry it, and a
+    # person can type it -- both still read, and nothing rewrites them to
+    # read. Only `.compose` moves the mark into the box, when something
+    # writes the line anyway.
+    #
+    # A ticked box over an open line with ONE date is a box ticked by hand
+    # in the editor: done, created on that date, completed `on` when the
+    # caller has a day to give (a flush writing it), else on the creation
+    # date so a pure reading still answers. A ticked box over a line with
+    # no date is prose burl never adopted -- its box is read separately
+    # (`Tasks::Task#done`), and the text is returned as it parses.
+    #
+    # The one reading this cannot make: a box ticked BY HAND over an open
+    # line whose sentence itself begins with a date
+    # (`- [x] 2026-09-02 2026-10-01 meeting`) reads the second date as the
+    # creation date. A click never produces that line -- it knows which is
+    # which and writes the completion date in front -- so only a hand edit
+    # of a date-led sentence can, and the ruled form cannot tell them apart.
+    def self.meaning(checked : Bool, text : String, on : String? = nil) : Todotxt::TodoLine
+      todo = Todotxt.parse_line(text)
+      return todo if todo.done || !checked
+      boxed = Todotxt.parse_line("x #{text}")
+      return boxed if boxed.completion_date && boxed.creation_date
+      return todo unless created = todo.creation_date
+      todo.completed(on: on || created)
+    end
+
+    # `sentinel` and `todo` written as one line: the box ticked when the
+    # task is done, and an ADOPTED done task's todo.txt `x` left out,
+    # because the box is the mark (#584). An unadopted line keeps its text
+    # exactly as its parse spells it -- `x marks the spot` is a sentence
+    # there, and moving its `x` into the box would delete a word. Nil when
+    # the sentinel has no checkbox cell.
+    def self.compose(sentinel : String, todo : Todotxt::TodoLine) : String?
+      text = todo.to_line
+      text = text.sub(/\Ax[ \t]+/, "") if todo.done && todo.creation_date
+      set_checked(sentinel + text, todo.done)
     end
 
     # `line` cut in two at its sentinel: what markdown owns, and what

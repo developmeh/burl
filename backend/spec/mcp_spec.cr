@@ -4274,16 +4274,15 @@ describe Burl::MCP::Tools do
         result = JSON.parse(tools.call("burl_task_complete",
           args(%({"note_id":#{note.id},"line":0}))))
         result["changed"].as_bool.should be_true
-        # The marker, the completion date *and* the cell. Flipping the
-        # cell alone would leave the line saying it is open -- `done`
-        # reads the text on an adopted line -- and burl's own next flush
-        # would put the box straight back.
-        result["task"]["raw"].as_s.should eq("- [x] x #{today} 2026-09-02 Call Mom +Family")
+        # The completion date *and* the cell, in #584's form: the checked
+        # box is the done mark, so no todo.txt `x` goes behind it (Paul,
+        # 2026-09-26).
+        result["task"]["raw"].as_s.should eq("- [x] #{today} 2026-09-02 Call Mom +Family")
         result["task"]["done"].as_bool.should be_true
         result["task"]["completion_date"].as_s.should eq(today)
         result["task"]["creation_date"].as_s.should eq("2026-09-02")
         notes.find(note.id).not_nil!.body
-          .should eq("- [x] x #{today} 2026-09-02 Call Mom +Family")
+          .should eq("- [x] #{today} 2026-09-02 Call Mom +Family")
 
         # A second call changes nothing, so a retry cannot restamp the
         # date -- the markdown reading of the rule the todotxt path has

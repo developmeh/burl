@@ -22,7 +22,7 @@ completed_tasks hidden
 # wrote these lines and `#todo_creation_date` returns today whenever
 # `BURL_UI_TODAY` is set, which is `tasks-hidden-markdown`'s own
 # reading one entry up.
-body_text - [ ] 2026-08-23 write the ADR\n- [x] x 2026-08-23 2026-08-23 read the ticket\n- [x] x 2026-08-23 2026-08-23 record the goldens
+body_text - [ ] 2026-08-23 write the ADR\n- [x] 2026-08-23 2026-08-23 read the ticket\n- [x] 2026-08-23 2026-08-23 record the goldens
 
 # ...and the filter swallows the task the click just completed, which is
 # the second half of the same gesture and is why `body_drawn` is one

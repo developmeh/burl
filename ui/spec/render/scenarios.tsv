@@ -4423,20 +4423,20 @@ markdown-legacy-untouched	expand-all,down,down,down,set-format-plain,edit-body,s
 #
 # The edited line is the ticked one on purpose: adoption is the one
 # write that runs checkbox to text, so `- [x] read the ticket now`
-# gains the `x` and the two dates its box had been claiming on its own.
+# gains the two dates its box had been claiming on its own (no `x`
+# behind the box since #584: the box is the done mark).
 markdown-legacy-edited-adopts	expand-all,down,down,down,set-format-plain,edit-body,select-all,clipboard:- [ ] write the ADR\n- [x] read the ticket\n- [ ] record the goldens,paste,escape,set-format-markdown,up,down,edit-body,click:555:35,type: now,escape
 
 # The flush's other direction of travel, on a line that is already
-# adopted: a box hand-ticked in the editor is corrected on the next
-# leave, because the line is the task and the box only shows what it
-# says. Known and accepted -- the reading view is the way to tick.
+# adopted, and since #584 (Paul, 2026-09-26) the checked box is the done
+# mark: a box hand-ticked in the editor is honoured on the next leave, and
+# a typed `x` moves into the box. Was `markdown-flush-box-follows-text`.
 #
 # The pasted body is already adopted (both lines carry a creation date),
 # so `adopt` decides nothing here and the flush runs regardless. The
-# second line's `x` says done and its box does not; the first line's box
-# says done and its text does not. One leave, and both boxes end up
-# saying what their lines say.
-markdown-flush-box-follows-text	expand-all,down,down,down,edit-body,select-all,clipboard:- [x] 2026-08-23 write the ADR\n- [ ] x 2026-08-23 2026-08-22 read the ticket,paste,escape
+# first line's box says done, the second line's `x` does; one leave,
+# and both are ticked lines in the ruled form.
+markdown-flush-either-mark	expand-all,down,down,down,edit-body,select-all,clipboard:- [x] 2026-08-23 write the ADR\n- [ ] x 2026-08-23 2026-08-22 read the ticket,paste,escape
 
 # The other half of the same fix, in the other grammar (#292, closing a
 # gap #289 left).
@@ -4491,7 +4491,7 @@ todotxt-stamp-survives-a-midway-save	expand-all,down,down,down,down,down,edit-bo
 # Both lines are pasted already adopted and already agreeing with their
 # boxes, so the leave pass writes nothing and `body_text` is the bytes
 # that went in -- this scenario is about the producer, and
-# `markdown-flush-box-follows-text` above owns the flush.
+# `markdown-flush-either-mark` above owns the flush.
 markdown-adopted-item-drawn	expand-all,down,down,down,edit-body,select-all,clipboard:- [x] x 2026-08-23 2026-08-22 Call Mom about the weekend plans @phone +family\n- [ ] 2026-08-22 record the goldens,paste,escape
 
 # ...and the line that must keep every character it has.

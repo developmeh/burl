@@ -1,0 +1,44 @@
+# Ticket #584 (Paul, 2026-09-26): on an adopted line the **checked box is
+# the done mark**, and a ticked line holds `- [x] <completed> <created>
+# text` with no todo.txt `x` behind the box. Was
+# `markdown-flush-box-follows-text`, whose premise -- #292's "the text is
+# the task and the box shows what it says" -- the ruling reverses.
+#
+# The two lines pasted here already carry creation dates, so both are
+# adopted before the leave pass runs and `adopt` decides nothing. Each
+# carries ONE mark of done, in opposite halves:
+#
+#     - [x] 2026-08-23 write the ADR                  the box says done
+#     - [ ] x 2026-08-23 2026-08-22 read the ticket   a typed `x` says done
+#
+# **Either mark means done** (`MarkdownTasks.meaning`), and a flush that
+# writes the line puts the mark where the ruling puts it -- in the box --
+# with the completion date in front of the creation date. So one leave
+# completes both: the first, ticked by hand in the editor, is honoured
+# and gains its completion date (it used to be un-ticked back to its
+# text); the second's typed `x` moves into the box.
+#
+# Still no arbitration and no three-way comparison: the reading is a
+# pure function of the line -- box OR `x` -- and never asks which side
+# moved, which was the base-reading design #292 rejected.
+mode Tree
+format markdown
+rows 6
+selected 3
+row 3 title A nested note
+
+# Both lines completed, both sentences untouched. The first line's one
+# date was its creation date; under `BURL_UI_TODAY` the completion date
+# the leave stamps is the same day.
+body_text - [x] 2026-08-23 2026-08-23 write the ADR\n- [x] 2026-08-23 2026-08-22 read the ticket
+
+# Both done, read off either mark -- the counts and the boxes are the
+# same fact.
+task_counts 0 open - 2 done
+
+todo_labels none
+links_out none
+
+# What the reader sees of it (#309): both lines drawn as ticked tasks,
+# every date on no pixel of the frame.
+body_drawn [x] write the ADR\n[x] read the ticket

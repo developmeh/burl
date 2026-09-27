@@ -123,8 +123,10 @@ module Burl
       parts = MarkdownTasks.split_sentinel(raw)
       return nil unless parts
       text = parts[1]
-      todo = Todotxt.parse_line(text)
-      # #292's marker, read the one way it is read everywhere else.
+      # #292's marker, read the one way it is read everywhere else -- with
+      # the box, which since #584 is the done mark, so both dates of
+      # `- [x] 2026-09-03 2026-09-02 Call Mom` are hidden.
+      todo = MarkdownTasks.meaning(MarkdownTasks.checked?(raw) || false, text)
       return nil if todo.creation_date.nil?
       shown = todo.copy_with(done: false, completion_date: nil,
         creation_date: nil).to_line

@@ -27,7 +27,7 @@ task_counts 2 open - 1 done
 # leave pass ran before `toggle-completed-tasks` did -- so the two
 # frames stay the same note before and after the filter, which is the
 # whole reason this file quotes the body at all.
-body_text - [ ] 2026-08-23 write the ADR\n- [x] x 2026-08-23 2026-08-23 read the ticket\n- [ ] 2026-08-23 record the goldens
+body_text - [ ] 2026-08-23 write the ADR\n- [x] 2026-08-23 2026-08-23 read the ticket\n- [ ] 2026-08-23 record the goldens
 
 # The paste replaced the whole body, `[[Getting started]]` with it --
 # inherited from `tasks-markdown-checkboxes`, asserted here for the same

@@ -55,18 +55,19 @@ describe Burl::MarkdownFlush do
       # to get either: for a task ticked and left alone, the block's
       # uuid timestamp is when it was ticked.
       Burl::MarkdownFlush.flush("- [x] read the ticket", true, "2026-08-15", adopt: true)
-        .should eq("- [x] x 2026-08-15 2026-08-15 read the ticket")
+        .should eq("- [x] 2026-08-15 2026-08-15 read the ticket")
     end
 
-    it "sets the box from the text on an adopted line, without being asked to adopt" do
+    it "reconciles an adopted line's two marks, without being asked to adopt" do
       # `adopt` gates the *first* write only. A line burl has already
-      # written is flushed on every pass, which is what corrects a box
-      # ticked by hand in the editor -- known, accepted, and the reason
-      # the reading view is the place to tick.
+      # written is flushed on every pass. Since #584 (Paul, 2026-09-26)
+      # the checked box IS the done mark, so a typed `x` moves into the
+      # box, and a box ticked by hand in the editor completes the task --
+      # it used to be un-ticked back to the text.
       Burl::MarkdownFlush.flush("- [ ] x 2026-09-03 2026-09-02 Call Mom", false, "2026-09-09")
-        .should eq("- [x] x 2026-09-03 2026-09-02 Call Mom")
+        .should eq("- [x] 2026-09-03 2026-09-02 Call Mom")
       Burl::MarkdownFlush.flush("- [x] 2026-09-02 Call Mom", true, "2026-09-09")
-        .should eq("- [ ] 2026-09-02 Call Mom")
+        .should eq("- [x] 2026-09-09 2026-09-02 Call Mom")
     end
 
     it "is nil when the box already says what the text says" do
@@ -110,7 +111,7 @@ describe Burl::MarkdownFlush do
       # refuses to date a task the parser already calls done, so it
       # adopted to nothing and the box was all it had.
       Burl::MarkdownFlush.flush("- [x] x marks the spot", true, "2026-09-02", adopt: true)
-        .should eq("- [x] x 2026-09-02 2026-09-02 x marks the spot")
+        .should eq("- [x] 2026-09-02 2026-09-02 x marks the spot")
     end
 
     it "refuses to date a task after its own completion, and still flushes the box" do
@@ -142,7 +143,7 @@ describe Burl::MarkdownFlush do
   describe ".set_done" do
     it "writes the marker, the date and the box together" do
       Burl::MarkdownFlush.set_done("- [ ] 2026-09-02 Call Mom", true, "2026-09-03")
-        .should eq("- [x] x 2026-09-03 2026-09-02 Call Mom")
+        .should eq("- [x] 2026-09-03 2026-09-02 Call Mom")
     end
 
     it "reopening clears the completion date with the marker and keeps the creation date" do
@@ -176,7 +177,7 @@ describe Burl::MarkdownFlush do
       # ADR-0031 rule 3 derives from the row's block id; `2026-09-12` is
       # when the click happened.
       Burl::MarkdownFlush.toggle("- [ ] Call Mom +family", false, "2026-09-12", "2026-09-02")
-        .should eq("- [x] x 2026-09-12 2026-09-02 Call Mom +family")
+        .should eq("- [x] 2026-09-12 2026-09-02 Call Mom +family")
     end
 
     it "un-ticks a legacy ticked box, which is what was clicked" do
@@ -208,7 +209,7 @@ describe Burl::MarkdownFlush do
       # file green. So what this pins is the *outcome*, and the guard it
       # looks like it defends is defended one layer down.
       Burl::MarkdownFlush.toggle("- [ ] 2026-09-02 Call Mom", false, "2026-09-12", "2026-08-01")
-        .should eq("- [x] x 2026-09-12 2026-09-02 Call Mom")
+        .should eq("- [x] 2026-09-12 2026-09-02 Call Mom")
     end
 
     it "gives back the line it was, byte for byte, on the click that un-ticks it" do
@@ -217,7 +218,7 @@ describe Burl::MarkdownFlush do
       # different path.
       line = "- [ ] 2026-09-02 Call Mom"
       ticked = Burl::MarkdownFlush.toggle(line, false, "2026-09-12", "2026-09-12")
-      ticked.should eq("- [x] x 2026-09-12 2026-09-02 Call Mom")
+      ticked.should eq("- [x] 2026-09-12 2026-09-02 Call Mom")
       Burl::MarkdownFlush.toggle(ticked.not_nil!, true, "2026-09-19", "2026-09-19")
         .should eq(line)
     end
@@ -234,7 +235,7 @@ describe Burl::MarkdownFlush do
       # pressed pixel looking exactly as it did.
       Burl::MarkdownFlush.toggle("- [ ] x 2026-09-03 2026-09-02 Call Mom", false,
         "2026-09-12", "2026-09-12")
-        .should eq("- [x] x 2026-09-03 2026-09-02 Call Mom")
+        .should eq("- [x] 2026-09-03 2026-09-02 Call Mom")
       Burl::MarkdownFlush.toggle("- [x] 2026-09-02 Call Mom", true, "2026-09-12", "2026-09-12")
         .should eq("- [ ] 2026-09-02 Call Mom")
     end
@@ -259,7 +260,7 @@ describe Burl::MarkdownFlush do
       Burl::MarkdownFlush.toggle("- [x] x marks the spot", true, "2026-09-12", "2026-09-02")
         .should eq("- [ ] 2026-09-02 x marks the spot")
       Burl::MarkdownFlush.toggle("- [ ] x marks the spot", false, "2026-09-12", "2026-09-02")
-        .should eq("- [x] x 2026-09-12 2026-09-02 x marks the spot")
+        .should eq("- [x] 2026-09-12 2026-09-02 x marks the spot")
     end
 
     it "writes not one character of a line already past the repair's reach" do
@@ -298,7 +299,7 @@ describe Burl::MarkdownFlush do
       #     - [ ] x 2026-08-22 Call Mom    creation date now reads as a completion date
       #
       Burl::MarkdownFlush.restamp("- [ ] x 2026-08-22 Call Mom", false, "2026-09-12")
-        .should eq("- [x] x 2026-09-12 2026-08-22 Call Mom")
+        .should eq("- [x] 2026-09-12 2026-08-22 Call Mom")
     end
 
     it "takes the open box as its whole evidence, and refuses without it" do
@@ -323,8 +324,12 @@ describe Burl::MarkdownFlush do
       #
       # Every shape in this file that `#flush` can be handed, run
       # through it and read back with cmark: the box the line ends up
-      # with and the done-ness its todo.txt half parses to must be the
-      # same answer, always.
+      # with and the done-ness the line reads as must be the same answer,
+      # always -- and an OPEN box never sits over a text that parses done,
+      # which is exactly the shape `.restamp` takes for a typed marker.
+      # Since #584 a ticked box needs no `x` behind it (the box is the
+      # mark), so the reading is `MarkdownTasks.meaning`, not the bare
+      # todo.txt parse #292 compared.
       [
         {"- [ ] 2026-09-02 Call Mom", false},
         {"- [x] 2026-09-02 Call Mom", true},
@@ -338,7 +343,8 @@ describe Burl::MarkdownFlush do
         written = Burl::MarkdownFlush.flush(raw, checked, "2026-09-09", adopt: true) || raw
         item = Burl::MarkdownTasks.scan(written).first
         item.raw.should eq(written)
-        Todotxt.parse_line(item.after_sentinel).done.should eq(item.checked)
+        Burl::MarkdownTasks.meaning(item.checked, item.after_sentinel).done.should eq(item.checked)
+        Todotxt.parse_line(item.after_sentinel).done.should be_false unless item.checked
       end
     end
 
@@ -362,14 +368,56 @@ describe Burl::MarkdownFlush do
         items[0].raw.should eq(line)
         # The box and the task agree, which is the invariant `#flush`
         # spends every leave restoring and which a toggle must not be
-        # able to break in the first place.
+        # able to break in the first place -- read with the box as the
+        # done mark (#584).
         items[0].checked.should eq(!checked)
-        Todotxt.parse_line(items[0].after_sentinel).done.should eq(!checked)
+        Burl::MarkdownTasks.meaning(items[0].checked, items[0].after_sentinel).done.should eq(!checked)
       end
     end
 
     it "is nil for a line that carries no sentinel" do
       Burl::MarkdownFlush.toggle("just prose", false, "2026-09-12", "2026-09-02").should be_nil
+    end
+  end
+
+  # #584 (Paul, 2026-09-26): a ticked markdown line holds
+  # `- [x] <completed> <created> text` -- the todo.txt date order, WITHOUT
+  # the todo.txt `x`, because the checked box is the done mark. Lines stored
+  # in the old `- [x] x <completed> <created> text` form read the same and
+  # are not rewritten until something writes that line.
+  describe "the ticked form (#584)" do
+    it "writes no todo.txt `x` behind a ticked box, and no date twice from one tick" do
+      Burl::MarkdownFlush.toggle("- [ ] 2026-08-23 write the ADR", false, "2026-08-23", "2026-08-23")
+        .should eq("- [x] 2026-08-23 2026-08-23 write the ADR")
+      Burl::MarkdownFlush.toggle("- [ ] write the ADR", false, "2026-08-23", "2026-08-23")
+        .should eq("- [x] 2026-08-23 2026-08-23 write the ADR")
+    end
+
+    it "unticks the ruled form back to the open form, keeping the creation date" do
+      Burl::MarkdownFlush.toggle("- [x] 2026-09-12 2026-09-02 Call Mom", true, "2026-09-19", "2026-09-19")
+        .should eq("- [ ] 2026-09-02 Call Mom")
+      Burl::MarkdownFlush.set_done("- [x] 2026-09-12 2026-09-02 Call Mom", false, "2026-09-19")
+        .should eq("- [ ] 2026-09-02 Call Mom")
+    end
+
+    it "leaves a line stored in the old form alone on a flush, and reads it the same" do
+      # Read either way, rewritten only when something writes that line:
+      # a flush runs over every line of a note on every save, and turning
+      # it into a migration would rewrite stored notes wholesale.
+      Burl::MarkdownFlush.flush("- [x] x 2026-09-03 2026-09-02 Call Mom", true, "2026-09-09").should be_nil
+      Burl::MarkdownFlush.flush("- [x] 2026-09-03 2026-09-02 Call Mom", true, "2026-09-09").should be_nil
+      Burl::MarkdownFlush.adopted?("- [x] 2026-09-03 2026-09-02 Call Mom").should be_true
+    end
+
+    it "writes the old form over to the new one when that line is ticked or unticked" do
+      Burl::MarkdownFlush.set_done("- [x] x 2026-09-03 2026-09-02 Call Mom", true, "2026-09-09").should be_nil
+      Burl::MarkdownFlush.toggle("- [x] x 2026-09-03 2026-09-02 Call Mom", true, "2026-09-09", "2026-09-09")
+        .should eq("- [ ] 2026-09-02 Call Mom")
+    end
+
+    it "keeps a prose line's `x` as a word: only an adopted line's marker moves into the box" do
+      Burl::MarkdownFlush.flush("- [ ] x 2026-08-01 Buy milk", false, "2026-09-02", adopt: true)
+        .should eq("- [x] x 2026-08-01 Buy milk")
     end
   end
 end
