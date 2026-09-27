@@ -2498,8 +2498,8 @@ module Burl
             end
           elsif Raylib::KeyboardKey::S.pressed?
             # The one binding from `#update_tree`'s Ctrl block that also
-            # belongs here, and the only one: Ctrl+O/Ctrl+N/Ctrl+Q all
-            # abandon the note being typed into, which is not something
+            # belongs here, and the only one: Ctrl+O/Ctrl+N both abandon
+            # the note being typed into, which is not something
             # a chord pressed mid-sentence should do without asking,
             # while "save now" is exactly what someone mid-sentence
             # means by it. Same `"save"` action the menu entry and the

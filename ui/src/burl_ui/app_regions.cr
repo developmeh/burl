@@ -107,7 +107,7 @@ module Burl
       # A region that genuinely enlarged the union would be a different
       # matter, and there is not one.
       def frame_regions : Array(Regions::Region)
-        layout_regions + @drawn_regions
+        (@drawn_layout_regions || layout_regions) + @drawn_regions
       end
 
       # The eight ADR-0013 declared, moved here verbatim from

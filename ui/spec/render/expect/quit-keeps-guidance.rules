@@ -1,0 +1,13 @@
+# #579: guidance was being typed into "Getting started"'s box when the
+# edits were kept for a quit. It is written, as Escape writes it, while
+# the editor stays open (keeping writes, it does not leave). The proof is
+# the accept strip: writing guidance re-hashes it, so this machine no
+# longer accepts it and the strip comes up. `guidance-editing`, the same
+# box open with nothing written, has no strip. (Not the tree's guidance
+# mark: "Getting started" already has guidance in the fixture, so the
+# mark is there either way.)
+mode EditGuidance
+rows 6
+selected 1
+row 1 title Getting started
+region panel.guidance_offer 0 402 800 28

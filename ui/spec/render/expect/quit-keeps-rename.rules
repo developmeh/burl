@@ -1,0 +1,10 @@
+# #579: "Getting started" was being renamed to "Kept on quit" when the
+# edits were kept for a quit. The rename is written, as Enter writes it:
+# the row's title -- its identity, which the manifest reports whatever is
+# drawn over it -- is now "Kept on quit". The field stays open, because
+# keeping an edit writes it and does not leave it; the screen is about
+# to go.
+mode Rename
+rows 6
+selected 1
+row 1 title Kept on quit

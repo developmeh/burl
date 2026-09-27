@@ -1,0 +1,8 @@
+# #579: a merge was open in the merge editor when the edits were kept
+# for a quit. It is not written. Writing a merge is a decision, not a
+# flush (Paul, 2026-09-26), so the conflict stays queued exactly as
+# `merge-editor-open` shows it: the editor still up, one conflict still
+# waiting, the footer still counting it.
+mode MergeEditor
+conflicts_queued 1
+footer_file scenario.burl - 310.1 KB - 6 notes - 1 conflict

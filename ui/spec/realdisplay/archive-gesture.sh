@@ -98,7 +98,8 @@ arm() {
 # The probe is SCRIPTED (`right-click:10:31,quit`), a second burl-ui on the
 # same private display, against its own copy of the same seeded demo. It
 # has to be. The manifest is written only when the frame loop ends cleanly;
-# with the menu open, a real Ctrl+Q is taken by the menu, and there is no
+# with the menu open, a real Ctrl+Q was taken by the menu until #579 (it now
+# quits from every mode, so this could become a real chord), and there is no
 # SIGTERM handler (measured: no manifest either way). It only READS the
 # menu. The gesture under test stays real, and the controls below run after
 # it, against the real window.

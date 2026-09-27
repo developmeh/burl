@@ -215,6 +215,53 @@ tree-hold-short	expand-all,tree-press:100:103,tree-move:100:103:0.29
 tree-hold-drag	expand-all,tree-press:100:103,tree-move:100:103:0.35,tree-move:45:52:0.5
 # ...and released there: the note moves under "Getting started".
 tree-hold-drop	expand-all,tree-press:100:103,tree-move:100:103:0.35,tree-move:45:52:0.5,tree-release:0.6
+
+# #582: a tree drag released outside the tree pane moves nothing. The
+# row and the hold are `tree-hold-drop`'s, which is the in-tree positive
+# control; only where the pointer is let go differs -- the body, the
+# CONTEXT column and the footer of the 800x450 window. Before the fix the
+# drop target kept resolving for a pointer anywhere, and each of these
+# moved "Another one" to the end of the tree.
+tree-drop-outside-body	expand-all,tree-press:100:103,tree-move:100:103:0.35,tree-move:480:300:0.5,tree-release:0.6
+tree-drop-outside-context	expand-all,tree-press:100:103,tree-move:100:103:0.35,tree-move:700:300:0.5,tree-release:0.6
+tree-drop-outside-footer	expand-all,tree-press:100:103,tree-move:100:103:0.35,tree-move:200:440:0.5,tree-release:0.6
+# ...and the drag still held over the body: no drop target, so no drop
+# line is drawn anywhere.
+tree-drag-outside-held	expand-all,tree-press:100:103,tree-move:100:103:0.35,tree-move:480:300:0.5
+# #581: a right-click during a held left press ends the left gesture.
+# "Another one" is pressed and lifted, then right-clicked (the context
+# menu opens), and the steps the left button would have gone on to make
+# -- a carry to `tree-hold-drop`'s drop point and a release -- arrive
+# anyway. A script cannot reproduce the menu swallowing the real release
+# (that is the real-display pass's job); what it can show is that the
+# press did not survive the right-click, so nothing is carried and
+# nothing is dropped. Before the fix the stale press dragged and the
+# release reparented the note.
+tree-right-click-ends-press	expand-all,tree-press:100:103,tree-move:100:103:0.35,right-click:100:103,tree-move:45:52:0.5,tree-release:0.6
+
+# #579, Paul's ruling of 2026-09-26: quitting -- Ctrl+Q from any mode,
+# File > Quit, or the window's X -- keeps what a person was typing. The
+# `keep-open-edits` step runs `App#keep_open_edits!`, the method
+# `#shutdown!` runs first on every way out, and the frame shows what it
+# wrote. (The chord itself is a key, which no script step presses; its
+# evidence is the real-display pass.)
+#
+# A rename in progress is committed, as Enter commits it.
+quit-keeps-rename	expand-all,down,rename,type:Kept on quit,keep-open-edits
+# Guidance being typed is written, as Escape writes it: the row gains the
+# guidance mark a note with guidance wears, and the editor is left.
+quit-keeps-guidance	expand-all,down,toggle-guidance-box,click:470:70,type:Kept on quit,keep-open-edits
+# A merge in progress is NOT written. It is a decision, not an edit, and
+# stays queued exactly as it was: the merge editor still open, one
+# conflict still waiting.
+quit-leaves-merge-queued	edit-body,select-all,clipboard:hello,paste,escape,save-as,browse-confirm,edit-body,select-all,clipboard:THEIRS on the train,paste,escape,open-database,browse-down,browse-down,browse-open,edit-body,select-all,clipboard:MINE at the desk,paste,escape,import-copy,browse-down,browse-open,merge-preview-apply,conflict-edit,keep-open-edits
+# ...and a quit in a file another program holds (plan 284 slice 4's
+# read-only), with text typed into the body. The body's flush at quit
+# is refused, and must not take the process down on the way out: the held
+# file's HeldElsewhereRefused is rescued, as the newer file's is. (The
+# guidance box cannot witness this -- `#write_guidance!` rescues its own
+# refusal -- and a rename cannot start in a held file at all.)
+quit-keeps-nothing-when-held	hold-other:a-other.burl,file-menu,open-database,browse-down,browse-open,click:470:70,type:Refused text,keep-open-edits	4	1280x800
 # Moved before the hold: no lift, no drag, however long it is then held,
 # and nothing moves.
 tree-early-move-held	expand-all,tree-press:100:103,tree-move:45:52:0.1,tree-move:100:103:0.5

@@ -387,14 +387,31 @@ module Burl
         true
       end
 
-      private def run_script_step(step : String) : Nil
-        # Test hook for note 203's failure state: the next guidance write
-        # raises what a busy file raises. A step, not an action, so no
-        # person can arm it -- see `GuidanceWriteFault`.
-        if step == "guidance-write-fails"
+      # The steps that are test hooks rather than gestures: true when
+      # `step` was one. Apart from `#run_script_step` for its cyclomatic
+      # budget, on `#run_wheel_step?`'s precedent.
+      private def run_hook_step?(step : String) : Bool
+        case step
+        when "guidance-write-fails"
+          # Test hook for note 203's failure state: the next guidance
+          # write raises what a busy file raises. A step, not an action,
+          # so no person can arm it -- see `GuidanceWriteFault`.
           arm_guidance_write_fault!
-          return
+        when "keep-open-edits"
+          # #579: what quitting keeps, without quitting -- the method
+          # `#shutdown!` runs first on every way out (Ctrl+Q, File >
+          # Quit, the window's X), so a scenario can photograph what it
+          # wrote. A step, not an action: nobody keeps edits except by
+          # leaving.
+          keep_open_edits!
+        else
+          return false
         end
+        true
+      end
+
+      private def run_script_step(step : String) : Nil
+        return if run_hook_step?(step)
         if step.starts_with?("click:")
           x_s, y_s = step[6..].split(':')
           handle_click(x_s.to_i, y_s.to_i)

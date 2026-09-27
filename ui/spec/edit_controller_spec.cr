@@ -351,6 +351,27 @@ describe Burl::UI::EditController do
     end
   end
 
+  it "reveals and selects a note moved under a leaf, which is now a collapsed parent (#580)" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      leaf = notes.create(nil, "Leaf")
+      root = notes.create(nil, "Root")
+      a = notes.create(root.id, "A")
+      trailing_root = notes.create(nil, "Trailing root")
+      tree = RaylibWidgets::TreeView(Burl::Note).new(notes.all)
+      tree.expand(root.id)
+      tree.select_item(a.id)
+      ctl = Burl::UI::EditController.new(notes, tree)
+
+      ctl.move_selected_to(leaf.id, notes.next_sort_key(leaf.id))
+
+      notes.find(a.id).try(&.parent_id).should eq(leaf.id)
+      ctl.tree.expanded?(leaf.id).should be_true
+      ctl.tree.selected_row.try(&.item.id).should eq(a.id)
+      ctl.tree.visible_rows.map(&.item.title).should eq(["Leaf", "A", "Root", "Trailing root"])
+    end
+  end
+
   it "undoes and redoes a move_selected_to" do
     with_test_db do |db|
       notes = Burl::Notes.new(db.db)

@@ -1919,6 +1919,56 @@ module Burl
       # moved because it now carries the gate's full garbage walk (841 ms
       # on a copy of burl.burl) and any compaction that walk fires, and
       # nobody should watch a frozen window through either.
+      # What quitting keeps (#579, Paul's ruling of 2026-09-26), run first
+      # by `#shutdown!` on every way out -- Ctrl+Q from any mode, File >
+      # Quit, the window's X -- and by the `keep-open-edits` script step,
+      # so a scenario can photograph exactly this.
+      #
+      # - **The body is flushed**, as autosave flushes it. `dirty?` rather
+      #   than the mode, for the reason spelled out on `#open_database!`
+      #   -- and it is not hypothetical here either: quitting through the
+      #   menu (Ctrl+E, type, F10, Quit) leaves the mode at `FileMenu`, so
+      #   a mode-gated flush would silently drop the last edit on the way
+      #   out.
+      # - **Guidance being typed is written**, as Escape writes it.
+      # - **A rename in progress is committed**, as Enter commits it.
+      # - **A merge in progress is NOT written.** Writing a merge is a
+      #   decision, not a flush, so it stays queued exactly as it was.
+      #
+      # The writes only, never the mode: Enter's write without Enter's
+      # leaving (`#write_rename!`) and Escape's without Escape's
+      # (`#write_guidance!`). What is kept is what reaches the file; the
+      # screen is about to go. It also matters to the render harness,
+      # whose manifest is written after `#shutdown!` from the frame it
+      # photographed -- a keep that left the mode made every scenario
+      # ending in a rename or the guidance editor report `Tree`.
+      #
+      # The rename and guidance keeps are keyed on the mode, and can be:
+      # the footer's menu button refuses to open over a rename, so a
+      # pending rename is always `Mode::Rename` at quit. Guidance has no
+      # such guard -- opening the File menu from the guidance editor
+      # already abandons its buffer before quit is involved (reported
+      # with #579, not fixed here).
+      #
+      # **Nothing is kept from a file that refuses writes** -- one a newer
+      # burl wrote (#563, `NewerFileRefused`) or one another program holds
+      # (plan 284 slice 4, `HeldElsewhereRefused`). The frame loop in
+      # `ui.cr` answers both, but this runs after the loop, where nothing
+      # would catch them, and an unhandled one takes the process down on
+      # the way out. So both are rescued here by name, the way `ui.cr`
+      # does, rather than asked about first: the refusal is raised at the
+      # write chokepoint, so a new kind of read-only reaches this rescue
+      # without anyone keeping a list. There is nothing to keep, because
+      # the edit could not have been written.
+      def keep_open_edits! : Nil
+        case @mode
+        when Mode::Rename       then write_rename!
+        when Mode::EditGuidance then write_guidance!
+        end
+        flush_body! if @body_autosaver.dirty?
+      rescue Burl::NewerFileRefused | Burl::HeldElsewhereRefused
+      end
+
       def shutdown! : Nil
         # #331, and first rather than last on purpose. This is a
         # *preferences* write, and a preferences write must never be
@@ -1931,15 +1981,10 @@ module Burl
         # half's by necessity.
         remember_window_size!
         remember_context_pane_width!
-        # `dirty?` rather than the mode, for the reason spelled out on
-        # `#open_database!` -- and it is not hypothetical here either:
-        # quitting through the menu (Ctrl+E, type, F10, Quit) leaves the
-        # mode at `FileMenu`, so the mode-gated flush this used to do
-        # would silently drop the last edit on the way out. In this half
-        # rather than the other because it is one cheap `UPDATE`, and the
-        # edit should be in the file before the window that showed it
-        # goes.
-        flush_body! if @body_autosaver.dirty?
+        # What quitting keeps (#579). In this half rather than the other
+        # because each keep is one cheap write, and the edit should be in
+        # the file before the window that showed it goes.
+        keep_open_edits!
         # The GPU's turn (#87, ADR-0029). `ui.cr` calls this method
         # *before* `Raylib.close_window`, and `UnloadTexture` after that
         # window is gone is a call into a destroyed GL context -- the same
@@ -3969,6 +4014,16 @@ module Burl
       # declines the gutter on its own. Asking the pane is the same
       # answer arrived at once instead of twice.
       def handle_right_click(px : Int32, py : Int32) : Nil
+        # A right-click ends any left-button tree gesture in progress
+        # (#581). Whatever it opens owns `#update` from here, so the left
+        # button's release is never seen by `#handle_tree_mouse`: the
+        # pressed row and its hold survived, and the press that later
+        # dismissed the menu carried them on into a drop. Here, at the one
+        # door every right-click menu goes through, rather than at each of
+        # its callers -- the tree, the body, CONTEXT and the drawer all
+        # arrive here.
+        cancel_drag
+        @press_in_views_band = false
         # The search drawer (#499), first for `#handle_click`'s reason: the
         # strip is below every pane, and a right-click on a scope chip is
         # the one gesture that excludes a note from a search.
@@ -4215,7 +4270,29 @@ module Burl
       private def scroll_tree!(lines : Int32) : Bool
         before = @tree_scroll.offset
         @tree_scroll.scroll(lines)
-        @tree_scroll.offset != before
+        moved = @tree_scroll.offset != before
+        # A scroll under a live drag moves the rows under a still pointer,
+        # so the drop target is re-aimed now rather than on the next
+        # frame's `#tree_press_held!` -- one frame stale in the app, and
+        # stale until the next `tree-move:` in a script (handoff note 290).
+        if moved && (dragging_id = @drag_item_id) && (pointer = @drag_pointer)
+          aim_drag!(dragging_id, pointer[0], pointer[1])
+        end
+        moved
+      end
+
+      # Where a drag at `mx`,`my` would drop. Only a pointer over the tree
+      # has a drop target (#582): outside it -- the body, CONTEXT, the
+      # footer -- `#insertion_index_for` and `#desired_depth_for` still
+      # resolve a row for any `y`, and a release there reparented the note
+      # to the end of the tree. Nil instead: no drop line, `#commit_drag`
+      # moves nothing, and the footer falls back to file details
+      # (`#drag_status_text`). The copy still follows the pointer out, as
+      # Paul ruled for 365.
+      private def aim_drag!(dragging_id : Int64, mx : Int32, my : Int32) : Nil
+        @drag_target = if @panes.tree.contains?(mx, my)
+                         @tree.drop_target(dragging_id, insertion_index_for(my), desired_depth_for(mx))
+                       end
       end
 
       private def tree_press!(mx : Int32, my : Int32, now : Float64) : Nil
@@ -4260,7 +4337,8 @@ module Burl
         if phase.dragging?
           @drag_item_id ||= pressed_id
           @drag_pointer = {mx, my}
-          @drag_target = @tree.drop_target(pressed_id, insertion_index_for(my), desired_depth_for(mx))
+          # Nil outside the tree pane (#582); see `#aim_drag!`.
+          aim_drag!(pressed_id, mx, my)
         end
       end
 
@@ -4857,6 +4935,17 @@ module Burl
       end
 
       private def update_after_layout : Nil
+        # Ctrl+Q quits from every mode (#579, Paul's ruling of 2026-09-26),
+        # so it is asked here, before the offers and before any mode's own
+        # keys, rather than as one arm of `#update_tree`'s chord chain --
+        # where it used to be, and where a burl in EditBody (or any mode
+        # whose update does not run that chain) never heard it. What is
+        # kept on the way out is `#keep_open_edits!`'s, which
+        # `#shutdown!` runs for every way of leaving.
+        if @accel_down.call && Raylib::KeyboardKey::Q.pressed?
+          @actions["quit"].call
+          return
+        end
         # Everything this frame asks the database, in one place and under
         # one rescue (#311). Its own comment carries the ordering, which
         # is load-bearing, and the argument for the rescue.
@@ -5278,6 +5367,14 @@ module Burl
       # there was no scenario for a title too long for its column until
       # this existed.
       def commit_rename! : Nil
+        write_rename!
+        @mode = Mode::Tree
+      end
+
+      # Enter's write, without leaving the field: `#commit_rename!`'s
+      # first half, and all of what `#keep_open_edits!` does with a
+      # rename in progress at quit (#579).
+      private def write_rename! : Nil
         # An all-whitespace title is as unusable as an empty one and
         # arrives the same way (select-all, space, Enter), so both are
         # refused by the same guard -- refused as in "keep the old
@@ -5297,7 +5394,6 @@ module Burl
           announce_new_links!(@tree.selected_row.try(&.item), before)
         end
         @tail_autosaver.edited
-        @mode = Mode::Tree
       end
 
       private def update_rename : Nil
@@ -5657,8 +5753,9 @@ module Burl
             @actions["open-database"].call
           elsif Raylib::KeyboardKey::N.pressed?
             @actions["new-database"].call
-          elsif Raylib::KeyboardKey::Q.pressed?
-            @actions["quit"].call
+            # Ctrl+Q is not here any more: it quits from every mode, so it
+            # is answered in `#update_after_layout`, ahead of every mode's
+            # own keys (#579).
           end
         else
           if read_keys && (Raylib::KeyboardKey::Delete.pressed? || Raylib::KeyboardKey::Backspace.pressed? ||

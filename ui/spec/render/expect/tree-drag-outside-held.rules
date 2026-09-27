@@ -1,0 +1,12 @@
+# #582: the drag still held with the pointer over the body. There is no
+# drop target, so there is no drop line, and a release here would move
+# nothing (`tree-drop-outside-body`). The drag itself is still live.
+rows 6
+selected 4
+drag_target none
+footer_chip move
+# Paul's ruling (2026-09-26): with the pointer outside the tree the
+# footer's status line falls back to file details -- it does not claim a
+# destination the release would not go to -- and the `move` chip above
+# is what still says a drag is live.
+footer_file scenario.burl - 310.1 KB - 6 notes
