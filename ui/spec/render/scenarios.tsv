@@ -2346,6 +2346,14 @@ code-block-highlighted	expand-all,down,down,edit-body,clipboard:```crystal\n# a 
 # view, for the reason `code-block-highlighted` gives above.
 code-block-languages	expand-all,down,down,edit-body,clipboard:```sql\n-- a comment\nSELECT id # a hash\n```\n\n```\n-- a comment\nSELECT id # a hash\n```,paste,escape
 
+# Open line 348: a tag longer than the header chip's 120 px cap is cut
+# with an ellipsis, from the right, so the head of the tag -- the part
+# that says what it is -- survives (frame L10b, approved). The one code
+# block shape no other scenario draws: `code-block-highlighted` and
+# `code-block-languages` carry a tag and a bare fence (the shrug), and
+# `code-block-indented-reading` an indented block.
+code-block-long-tag	expand-all,down,down,edit-body,clipboard:Above.\n\n```typescript-react-experimental\nconst x = 1;\n```,paste,escape
+
 # A comment that outlives the line it opened on (ticket #165), and the
 # language whose comments are mostly that shape.
 #
@@ -5969,6 +5977,15 @@ transclusion-embed-follows-edit	expand-all,down,down,down,edit-body,click:400:62
 transclusion-embed-kinds-a	expand-all,down	4	1280x800
 transclusion-embed-kinds-a-hide-done	expand-all,down,toggle-completed-tasks	4	1280x800
 transclusion-embed-kinds-b	expand-all,down	4	1280x800
+
+# Open line 348, frame L11 (A) on note 254: the whole-block fence card.
+#   -fence-marked  Q6b-3 exactly: a four-line crystal fence, its second
+#                  code line cited and tinted, `crystal` in the header
+#   -fence-window  an eleven-line C fence, two cards: the third line cited
+#                  (top window, `⋯ 4 more lines` below) and the CLOSING
+#                  fence cited (bottom window, `⋯ 4 more lines` above)
+transclusion-embed-fence-marked	expand-all,down	4	1280x800
+transclusion-embed-fence-window	expand-all,down	4	1280x800
 transclusion-embed-cycles	expand-all,down,down,down	4	1280x800
 transclusion-embed-follows-tasks-tick	expand-all,down,tasks,click:406:194,escape	4	1280x800
 transclusion-embed-tick	expand-all,down,click:419:326	4	1280x800

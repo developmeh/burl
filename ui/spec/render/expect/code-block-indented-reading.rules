@@ -25,4 +25,4 @@ body_text Above.\n\n    def greet\n    end\n\n- an item\n    hanging indent
 # item. Both are decisions `#markdown_lines` makes and neither is
 # visible in the buffer: `body_text` holds the leading spaces that
 # distinguish them, and this line holds what the reader was shown.
-body_drawn Above.\n\ndef greet\nend\n\n- an item hanging\nindent
+body_drawn Above.\n\n¯\_(ツ)_/¯\ndef greet\nend\n\n- an item hanging\nindent

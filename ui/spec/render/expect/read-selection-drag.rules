@@ -6,4 +6,4 @@ mode Tree
 read_focus yes
 read_selection *italic* aside
 body_selection 1
-body_drawn A nested note\n\nDepth 2, with a bold\nclaim, an italic aside,\nand some inline code.\nIt also points at\n[[Getting started]],\nwhich is what gives\nD7 a link to draw, to\nlist and to follow.\n\n- first item\n- second item\n- a nested one\n\nputs "hello"
+body_drawn A nested note\n\nDepth 2, with a bold\nclaim, an italic aside,\nand some inline code.\nIt also points at\n[[Getting started]],\nwhich is what gives\nD7 a link to draw, to\nlist and to follow.\n\n- first item\n- second item\n- a nested one\n\ncrystal\nputs "hello"

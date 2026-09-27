@@ -293,6 +293,16 @@ module Burl
       # it is carried through `#wrap_rows` and `#coalesce` like every
       # other field, which is the only way a word split off a run keeps
       # knowing where it came from.
+      #
+      # ## `dy`: text lowered within its row (Open line 348)
+      #
+      # Pixels below the row's top that a text run is drawn at, which is
+      # `SpanBox#dy` for text. Every run is drawn from the top of its row,
+      # so text smaller than the body's sits high in it -- right for the
+      # embed card's header, which frame L6 draws there, and wrong for the
+      # code header's label, which L7 centres in a chip lower in the row.
+      # Only the glyphs move: the row grid, the hit test and the strike
+      # and underline rules do not read it.
       record StyledSpan, text : String, color : Raylib::Color, size : Int32,
         link : LinkTarget? = nil,
         x : Int32? = nil,
@@ -304,7 +314,8 @@ module Burl
         hard_break : Bool = false,
         underline : LinkRule::Kind = LinkRule::Kind::None,
         action : String? = nil,
-        src : Array(Int32)? = nil
+        src : Array(Int32)? = nil,
+        dy : Int32 = 0
 
       # One laid-out line: its spans left to right, and the pixel indent
       # its left edge sits at within the body pane.
@@ -436,7 +447,7 @@ module Burl
             next if span.color.a.zero?
             Raylib.draw_rectangle(placed.x, placed.y + box.dy, box.w, box.h, span.color)
           else
-            draw_text(span.text, placed.x, placed.y, span.size, span.color, span.face)
+            draw_text(span.text, placed.x, placed.y + span.dy, span.size, span.color, span.face)
             # Strikethrough (#86), drawn after the glyphs and in their
             # own colour, so a struck link stays blue and a struck
             # `**bold**` run stays `Palette.strong`. Deliberately a

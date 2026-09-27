@@ -150,6 +150,8 @@ module Burl
         @@link_dangling = build_link_dangling
         @@embed_band = build_embed_band
         @@embed_band_dangling = build_embed_band_dangling
+        @@code_chip = build_code_chip
+        @@embed_band_mark = build_embed_band_mark
         theme
       end
 
@@ -608,6 +610,46 @@ module Burl
         color(@@current.base00.toward(@@current.base05, EMBED_BAND_DANGLING_MIX))
       end
 
+      # The row of a fence card that the reference names: the page moved
+      # **14%** toward `#link`, twice the band's 7%, so the line cited
+      # reads as "this one" inside the whole block the card shows (plan
+      # note 188, frame Q6b-3, "B, marked"). (211, 228, 244) under
+      # `Theme::BURL`, the frame's bytes. A tint and nothing else -- no
+      # weight, no glyph -- so the block still reads as code.
+      EMBED_BAND_MARK_MIX = 14
+
+      # Cached with one writer, `.current=`, like `#link_dangling`.
+      def self.embed_band_mark : Raylib::Color
+        @@embed_band_mark ||= build_embed_band_mark
+      end
+
+      private def self.build_embed_band_mark : Raylib::Color
+        color(@@current.base00.toward(@@current.base08, EMBED_BAND_MARK_MIX))
+      end
+
+      # --- the code block's language chip (Open line 348) ----------------
+      #
+      # The fill behind the language a code block's header row names:
+      # the page moved **6%** toward `#text`, neutral for
+      # `#embed_band_dangling`'s reason -- the chip says what the block
+      # is, not where it points, so it takes no hue. The coordinator's
+      # mechanics on note 254, and the fill frames L6 and L7 draw: (235,
+      # 235, 235) under `Theme::BURL`. Its ink is `#muted`.
+      #
+      # Its own role rather than `#embed_band_dangling`, whose bytes are
+      # close and whose name is wrong: a chip retuned for contrast would
+      # otherwise move every dangling card with it.
+      CODE_CHIP_MIX = 6
+
+      # Cached with one writer, `.current=`, like `#link_dangling`.
+      def self.code_chip : Raylib::Color
+        @@code_chip ||= build_code_chip
+      end
+
+      private def self.build_code_chip : Raylib::Color
+        color(@@current.base00.toward(@@current.base05, CODE_CHIP_MIX))
+      end
+
       # --- code roles ---------------------------------------------------
       #
       # The four kinds `body_tokens.cr` emits inside a fenced block, and
@@ -736,6 +778,8 @@ module Burl
       @@link_dangling : Raylib::Color? = nil
       @@embed_band : Raylib::Color? = nil
       @@embed_band_dangling : Raylib::Color? = nil
+      @@code_chip : Raylib::Color? = nil
+      @@embed_band_mark : Raylib::Color? = nil
 
       # Starts at zero rather than at one, so "nothing has set the
       # palette yet" and "the palette is the default" are the same

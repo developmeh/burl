@@ -15,7 +15,7 @@
 # padding, its bullet under the band.
 mode Tree
 selected 3
-body_drawn A nested note\n\nA nested note ›\n![[A nested note|me]]\n\nGetting started ›\n![[A nested note|back]]\n\nA nested note ›\n![[A nested note|quote]]\n\n- first item\n- \nA nested note ›\n- ![[A nested note|item]]\n\n- a nested one\n\nputs "hello"
-body_lines 19
+body_drawn A nested note\n\nA nested note ›\n![[A nested note|me]]\n\nGetting started ›\n![[A nested note|back]]\n\nA nested note ›\n![[A nested note|quote]]\n\n- first item\n- \nA nested note ›\n- ![[A nested note|item]]\n\n- a nested one\n\ncrystal\nputs "hello"
+body_lines 20
 body_links none
 links_out Getting started, A nested note

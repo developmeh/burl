@@ -16,5 +16,5 @@ theme solarized-light
 rows 6
 selected 2
 format markdown
-body_lines 13
+body_lines 14
 body_links Getting started

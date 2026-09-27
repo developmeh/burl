@@ -1,6 +1,7 @@
 require "./app"
 require "./app_structured_view"
 require "./body_display"
+require "./fence_window"
 require "./markdown"
 
 module Burl
@@ -220,12 +221,18 @@ module Burl
         width = {body_text_width - indent, EMBED_TEXT_X + EMBED_PAD + 1}.max
         block = ref.id.try { |id| @notes.blocks.find(id) }
         source = block.try { |b| @notes.find(b.note_id) }
+        fence = nil.as(EmbedFence?)
 
         if source && block
           ink = Palette.link
           band = Palette.embed_band
           header = "#{source.title} ›"
-          rows = embed_rows(block.text, source.format, indent, block.stable_id, source)
+          fence = embed_fence(source, block)
+          rows = if fence
+                   fence_card_rows(fence, width)
+                 else
+                   embed_rows(block.text, source.format, indent, block.stable_id, source)
+                 end
         else
           # T4: the label as minted, greyed, and the header saying why.
           # Nothing resolves by content -- that is the citations plan.
@@ -244,6 +251,13 @@ module Burl
         head = embed_band(band, width, top: true, bottom: false)
         head << embed_rule(ink, top: true, bottom: false)
         head << StyledSpan.new(header, ink, EMBED_HEADER_SIZE, x: EMBED_TEXT_X)
+        # A fence card names the block's language in the header it
+        # already has (frame L11 (A), approved): the card's band is the
+        # block's band, so there is no second header row to put it in.
+        if fence
+          head.concat(code_chip_spans(Markdown.code_language(fence.node), width - EMBED_PAD,
+            EMBED_CHIP_DY, 0))
+        end
         lines << StyledLine.new(head, indent)
 
         rows.each_with_index do |(row, row_x), k|
@@ -327,8 +341,8 @@ module Burl
       # untick". A done task stays visible under the host's *Hide done*
       # (`#append_list` asks `@md_embedding`).
       #
-      # A fence line itself (```` ``` ````) draws its text: Paul ruled the
-      # card shows the whole block, which is a later slice. A richtext
+      # A line inside a fence never reaches here: `#append_embed_card` draws
+      # the whole block for it (`#fence_card_rows`). A richtext
       # line keeps its spans (frame Q8's callout, approved): see
       # `#embed_richtext_lines`.
       #
@@ -514,6 +528,109 @@ module Burl
         lines = embedded_block_lines(text, node, base)
         lines.empty? ? nil : lines
       end
+
+      # --- the fence card (plan note 188, Q6b; note 254, L11) -------------
+      #
+      # A card whose line lies inside a fenced code block -- the opening
+      # fence, a line of code, or the closing fence -- shows the WHOLE
+      # block, highlighted as the reading view highlights it, with the
+      # cited line tinted ("B, marked") and the language in the header.
+      #
+      # **Decided from the source note's parse, never the line alone**
+      # (Paul, 2026-09-26 night). Read alone, a closing ```` ``` ```` and
+      # a bare opener are the same text, and a line of code is prose; only
+      # the note it sits in says which block it belongs to and what that
+      # block's language is. So this parses the source note, once per card
+      # per layout -- a layout the embed generation already re-runs when
+      # any source moves.
+      #
+      # An indented code block is not a fence, and a card of one of its
+      # lines keeps what it drew before: the line, read alone, as code.
+      record EmbedFence, node : Markdown::Node, cited : Int32
+
+      # The chip's box in a card header, against the header row's top: the
+      # 12 px title is drawn from the row's top, and frame L6 puts the
+      # chip 2 px above it, its label on the title's baseline.
+      EMBED_CHIP_DY = -2
+
+      # The fenced block `block` sits in, in `source`, or nil. `cited` is
+      # the block's code line the reference names: -1 for the opening
+      # fence and the code line count for the closing one.
+      private def embed_fence(source : Burl::Note, block : Burl::Blocks::Block) : EmbedFence?
+        return nil unless source.format == "markdown"
+        line = @notes.blocks.of(source.id).index { |b| b.stable_id == block.stable_id }
+        return nil unless line
+        body = source.body
+        starts = [0]
+        body.each_char_with_index { |c, i| starts << i + 1 if c == '\n' }
+        return nil unless at = starts[line]?
+        node = fenced_block_at(Markdown.blocks(Markdown.parse(body)), at, SourceAlign::Source.new(body))
+        return nil unless node
+        opener = (starts.bsearch_index { |s| s > node.source_start } || starts.size) - 1
+        EmbedFence.new(node, line - opener - 1)
+      end
+
+      # The fenced code block whose source range holds character `at`,
+      # searched through every container (a fence in a list item is still
+      # a fence).
+      private def fenced_block_at(nodes : Array(Markdown::Node), at : Int32,
+                                  text : SourceAlign::Source) : Markdown::Node?
+        nodes.each do |node|
+          next if node.source_start < 0 || at < node.source_start || at >= node.source_end
+          if Markdown.code_block?(node)
+            return text.fence?(node.source_start, node.source_end) ? node : nil
+          end
+          if found = fenced_block_at(node.children, at, text)
+            return found
+          end
+        end
+        nil
+      end
+
+      # The card's body rows for a fence: every code line in the block's
+      # own highlighting (tokenised from the block's first line, since a
+      # `/* */` can open above the window), held to
+      # `FenceWindow::MAX_ROWS` by `FenceWindow.window`, with a `⋯ N more lines`
+      # row on each side that was cut and the cited line on
+      # `Palette.embed_band_mark`.
+      #
+      # Rows are `{spans, x}` on `#embed_rows`' terms. A code row is
+      # `STRUCT_INDENT_PX` in, as in the reading view; its first span is
+      # pinned, because the tint before it is a pinned box and would
+      # otherwise move the pen to its own right end.
+      private def fence_card_rows(fence : EmbedFence, width : Int32) : Array({Array(StyledSpan), Int32})
+        size = @settings.font_size
+        language = RaylibWidgets::SyntaxHighlighter.language(Markdown.code_language(fence.node))
+        open = nil.as(RaylibWidgets::SyntaxHighlighter::Delimiter?)
+        code = BodyDisplay.strip(fence.node.literal).chomp('\n').split('\n').map do |text|
+          result = RaylibWidgets::SyntaxHighlighter.tokenize_code(text, language, open)
+          open = result.open
+          code_spans(text, size, result.tokens)
+        end
+        from, to = FenceWindow.window(code.size, fence.cited)
+        more = ->(n : Int32) do
+          {[StyledSpan.new("⋯ #{n} more lines", Palette.muted, EMBED_HEADER_SIZE,
+            x: 0, dy: EMBED_MORE_DY)], STRUCT_INDENT_PX}
+        end
+        rows = [] of {Array(StyledSpan), Int32}
+        rows << more.call(from) if from > 0
+        (from...to).each do |i|
+          spans = code[i]
+          spans = [spans[0].copy_with(x: 0)] + spans[1..] unless spans.empty?
+          if i == fence.cited
+            spans.unshift(StyledSpan.new("", Palette.embed_band_mark, 0,
+              x: EMBED_RULE_W - EMBED_TEXT_X - STRUCT_INDENT_PX,
+              box: SpanBox.new(dy: 0, w: width - EMBED_RULE_W, h: ROW_HEIGHT)))
+          end
+          rows << {spans, STRUCT_INDENT_PX}
+        end
+        rows << more.call(code.size - to) if to < code.size
+        rows
+      end
+
+      # `⋯ N more lines` on the code's baseline: 14 px into the row, where
+      # a 12 px run drawn from the row's top would sit at 9.
+      EMBED_MORE_DY = 5
 
       # Where the last card left its bottom margin row (`lines.size` just
       # after it), or -1. Written only here: `#markdown_lines` resets it

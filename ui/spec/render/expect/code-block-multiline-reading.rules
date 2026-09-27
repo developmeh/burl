@@ -21,4 +21,4 @@ body_text ```c\n/* a note\n   over lines */\n#include <x>\n```
 # characters in the block rather than a layout decision. The directive
 # reports what was laid out, so the distinction between an indent that
 # is text and an indent that is geometry is visible in this one line.
-body_drawn /* a note\n   over lines */\n#include <x>
+body_drawn c\n/* a note\n   over lines */\n#include <x>

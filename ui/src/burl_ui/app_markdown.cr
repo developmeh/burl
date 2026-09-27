@@ -332,6 +332,17 @@ module Burl
           # and this loop is the only thing here that sees a block as a
           # block. `#code_spans` below now colours the tokens it is
           # handed instead of finding them.
+          #
+          # **A header row above the code names its language, and the
+          # block lies on a band** (Open line 348; Paul, 2026-09-26, "l6
+          # everywhere for code blocks" and "the blue offset", frames L10
+          # and L10b on note 254). The header goes in before `first_line`,
+          # so the source alignment below never sees it: the row is
+          # chrome, drawn from no character of the body. Neither inside a
+          # card (`@md_embedding`): a card is already a band with a header
+          # row, and that header is where a card names its language (L11).
+          header = lines.size
+          lines << code_header_line(Markdown.code_language(node), indent) unless @md_embedding
           language = RaylibWidgets::SyntaxHighlighter.language(Markdown.code_language(node))
           open = nil.as(RaylibWidgets::SyntaxHighlighter::Delimiter?)
           first_line = lines.size
@@ -341,6 +352,7 @@ module Burl
             lines << StyledLine.new(code_spans(code, size, result.tokens), indent + STRUCT_INDENT_PX)
           end
           attach_code_block_source(lines, first_line, node)
+          band_code_block(lines, header, indent) unless @md_embedding
         when Markdown.table?(node)
           append_table(lines, node, indent)
         when node.type.block_quote?

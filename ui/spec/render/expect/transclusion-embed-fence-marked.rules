@@ -1,0 +1,20 @@
+# Open line 348, frame L11 (A) on note 254, over plan note 188's Q6b-3
+# ("B, marked"): a card whose line sits inside a fenced block shows the
+# WHOLE block -- all four code lines, highlighted -- with the cited line
+# (`"hello, #{name}"`) on `Palette.embed_band_mark` and the block's
+# language in the card's own header. The card's band is the block's
+# band: there is no second header row and no band inside the card.
+#
+# `body_drawn` carries the shape: the header line reads `A nested note
+# ›crystal` (the title and the chip's label, one laid-out line), then the
+# four code lines, where before this the card drew one line of text. The
+# tint and the colours are the golden's claim.
+#
+# `body_actions none` is the absence half: a code row is never a tick,
+# and nothing in the block is clickable.
+mode Tree
+selected 1
+body_drawn Getting started\n\nThe claim I keep citing, which lives in another note and follows it:\n\nA nested note ›crystal\ndef greet(name : String) : String\n  "hello, #{name}"\nend\nputs greet("burl")\n\nAnd my own line after it, back at the host's margin with a blank row between.
+body_lines 11
+body_actions none
+links_out A nested note

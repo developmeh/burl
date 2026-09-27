@@ -50,6 +50,11 @@ module Burl
                     0x21D0, 0x21D1, 0x21D2, 0x21D3,
                     0x21D4, 0x21D5,
                     0x2212, 0x221E,
+                    # U+22EF MIDLINE HORIZONTAL ELLIPSIS -- a fence card's
+                    # `⋯ 7 more lines` row (plan note 188, frame Q6b-2,
+                    # approved). DejaVuSans covers it: `fc-query` on the
+                    # flake's `dejavu_fonts` reports the range `2190-2311`.
+                    0x22EF,
                     # U+FFFC OBJECT REPLACEMENT CHARACTER -- the anchor a richtext
                     # image occupies (#91). Unicode's own "an object is here",
                     # and chosen because it is the one thing in this list a person
