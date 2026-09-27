@@ -1,0 +1,10 @@
+# Plan note 188, slice 6: a cited open task's card in the foot keeps the
+# line's look and its box ticks the SOURCE task -- the slice-1 card
+# (Paul, via the coordinator, 2026-09-26). `embed-tick:0` is what a click
+# on that box resolves to. After it the card re-reads the source: `[x]`,
+# and a done box is inert ("Refresh; no untick"), so the only action left
+# is the marker's. `-tick-foot-none` is the control, unclicked.
+mode Tree
+selected 5
+body_drawn Second root note\n\nThe plan says so,1 and it is not done.\n\n\nSOURCES\n\n1  A nested note ›\n[x] write the ADR\n
+body_actions cite:1

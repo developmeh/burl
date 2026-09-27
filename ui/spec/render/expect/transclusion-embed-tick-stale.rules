@@ -9,5 +9,6 @@
 # `-tick` is the control: the same click with the text unchanged ticks.
 mode Tree
 selected 1
-body_drawn Getting started\n\nA heading, a list item, a nested item, two tasks and a quote:\n\nA nested note ›\nA nested note\n\nA nested note ›\n- second item\n\nA nested note ›\n- a nested one\n\nA nested note ›\n[ ] write the ADR and the plan\n\nA nested note ›\n[x] read the ticket\n\nA nested note ›\nThe render is deterministic across sessions on this host.\n\nA citation of ![[Welcome|start]] inside a sentence, and wow![[Welcome|wow]]\n\n¯\_(ツ)_/¯\n![[Welcome|code]]\n\n[x] a done task of the host's own\n[ ] an open one of the host's own
-body_actions embed-tick:0 | todo-toggle:0 | todo-toggle:1
+citations 1  Welcome
+body_drawn Getting started\n\nA heading, a list item, a nested item, two tasks and a quote:\n\nA nested note ›\nA nested note\n\nA nested note ›\n- second item\n\nA nested note ›\n- a nested one\n\nA nested note ›\n[ ] write the ADR and the plan\n\nA nested note ›\n[x] read the ticket\n\nA nested note ›\nThe render is deterministic across sessions on this host.\n\nA citation of 1 inside a sentence, and wow1\n\n¯\_(ツ)_/¯\n![[Welcome|code]]\n\n[x] a done task of the host's own\n[ ] an open one of the host's own\n\n\nSOURCES\n\n1  Welcome ›\nStart here.\n
+body_actions embed-tick:0 | cite:1 | cite:1 | todo-toggle:0 | todo-toggle:1

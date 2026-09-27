@@ -702,6 +702,11 @@ module Burl
           end
           return
         end
+        # Plan note 188, slice 6: a CITATIONS row scrolls to its card.
+        if number = citation_row_at(px, py)
+          scroll_to_citation!(number)
+          return
+        end
         if index = links_out_row_at(px, py)
           # Only the resolved rows are notes to go to. A dangling row is
           # dimmed text naming something that does not exist yet, and it

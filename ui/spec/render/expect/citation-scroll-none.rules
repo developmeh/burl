@@ -1,0 +1,9 @@
+# Plan note 188, slice 6: the control for `-marker` and `-context`. The
+# same host -- sixteen citations, a foot taller than the pane -- with
+# nothing clicked: the body is at the top, so a `body_scroll` other than
+# 0 in those two is the click's doing. CITATIONS shows its first five
+# rows, the section's default bound; a missing line's row says so.
+mode Tree
+selected 5
+body_scroll 0
+citations 1  A nested note, 2  Getting started, 3  Welcome (line missing), 4  Welcome (line missing), 5  Welcome (line missing)

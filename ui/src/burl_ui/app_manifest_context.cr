@@ -114,6 +114,11 @@ module Burl
         j.field "links_out" do
           j.array { @drawn_links_out.each { |t| j.string t } }
         end
+        # Plan note 188, slice 6 (frame C4): the CITATIONS rows as drawn,
+        # `1  A nested note`, and a missing line's with `(line missing)`.
+        j.field "citations" do
+          j.array { drawn_citations.each { |t| j.string t } }
+        end
         # The same, for the ATTACHMENTS section (D5), and worth its
         # own field for a reason backlinks did not have: an
         # attachment row carries a *size* it derived from the

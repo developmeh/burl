@@ -1,0 +1,24 @@
+# Plan note 188, slice 6, frames C1 and C4: two references INSIDE a
+# sentence are citations. seed/citation-inline.sql builds the world.
+#
+# `body_drawn` is the claim (C1): each reference is its number where it
+# sat -- `rebuilt,1 and`, the id and the label nowhere -- and the foot
+# follows the last block: a blank row, the row carrying the rule, the
+# SOURCES label, then each cited line as the slice-1 card with its number
+# bold in the header, in number order.
+#
+# `body_actions` is the markers' half: each number is a click that
+# scrolls to its card (`cite:<n>`), and nothing in the foot is clickable.
+# `body_links none`: a marker is an action, not a link.
+#
+# `citations` is C4: CONTEXT lists them by number, after LINKS OUT,
+# which lists both source notes as C1 draws it.
+mode Tree
+selected 5
+format markdown
+body_drawn Second root note\n\nThe page count moved when the store was rebuilt,1 and the matrix proved a view can\nrewrite a pair on drag.2 My own line follows.\n\n\nSOURCES\n\n1  A nested note ›\nDepth 2, with a bold claim, an italic aside, and some inline code.\n\n2  Getting started ›\nD2 tree spike.\n
+body_actions cite:1 | cite:2
+body_links none
+links_out A nested note, Getting started
+citations 1  A nested note, 2  Getting started
+body_scroll 0

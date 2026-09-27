@@ -335,6 +335,65 @@ describe Burl::HtmlExport do
     end
   end
 
+  # Plan note 188, slice 6: an embed INSIDE a sentence is a citation, and
+  # exports as a GFM footnote -- `[^n]` where it sits and a definition at
+  # the foot holding the line and a link to its note (frame C2's callout;
+  # Paul, via the coordinator, 2026-09-26: export is in the slice).
+  describe "citations" do
+    line_id = "00000000000000000000000000000188"
+    other_id = "00000000000000000000000000000189"
+
+    it "writes an inline reference as a numbered footnote with the line and its source" do
+      body = "The count moved,![[Source::#{line_id}|the claim]] and more."
+      lines = {line_id => Burl::HtmlExport::EmbeddedLine.new("A **bold** claim", "markdown", 2_i64)}
+      with_scratch_path(".html-export") do |dir|
+        Burl::HtmlExport.write([note(1_i64, "Host", body), note(2_i64, "Source")], dir, "spec.burl", lines: lines)
+        page = read_page(dir, "1-Host.html")
+        page.should contain(%(The count moved,<sup class="footnote-ref"><a href="#fn-1"))
+        page.should contain(%(<section class="footnotes"))
+        page.should contain("A <strong>bold</strong> claim")
+        page.should contain(%(<a href="2-Source.html">Source</a>))
+        page.should_not contain("the claim")
+        page.should_not contain(line_id)
+      end
+    end
+
+    it "gives the same line cited twice one number and one definition" do
+      body = "First,![[Source::#{line_id}|one]] then,![[Source::#{line_id}|two]] and ![[Other::#{other_id}|x]] too."
+      lines = {line_id  => Burl::HtmlExport::EmbeddedLine.new("the claim", "markdown", 2_i64),
+               other_id => Burl::HtmlExport::EmbeddedLine.new("the other", "markdown", 2_i64)}
+      with_scratch_path(".html-export") do |dir|
+        Burl::HtmlExport.write([note(1_i64, "Host", body), note(2_i64, "Source")], dir, "spec.burl", lines: lines)
+        page = read_page(dir, "1-Host.html")
+        page.scan(%(<li id="fn-1")).size.should eq(1)
+        page.scan(%(<li id="fn-2")).size.should eq(1)
+        page.scan(%(href="#fn-1")).size.should eq(2)
+        page.index!("the claim").should be < page.index!("the other")
+      end
+    end
+
+    it "writes a missing line's definition as its label, saying so" do
+      body = "See,![[Source::#{line_id}|the claim]] here."
+      export([note(1_i64, "Host", body)]) do |dir|
+        page = read_page(dir, "1-Host.html")
+        page.should contain(%(<li id="fn-1"))
+        page.should contain("the claim (line missing)")
+        page.should_not contain(line_id)
+      end
+    end
+
+    it "leaves an embed alone on its line in place, with no footnotes (the control)" do
+      body = "Cited:\n- ![[Source::#{line_id}|the claim]]\n\n\\![[Source::#{line_id}|escaped]] is text."
+      lines = {line_id => Burl::HtmlExport::EmbeddedLine.new("A **bold** claim", "markdown", 2_i64)}
+      with_scratch_path(".html-export") do |dir|
+        Burl::HtmlExport.write([note(1_i64, "Host", body)], dir, "spec.burl", lines: lines)
+        page = read_page(dir, "1-Host.html")
+        page.should contain("<li>A <strong>bold</strong> claim</li>")
+        page.should_not contain("footnote")
+      end
+    end
+  end
+
   describe "markdown rendering" do
     it "renders GFM, extensions included" do
       body = "# Heading\n\n- [ ] a task\n\n| a | b |\n|---|---|\n| 1 | 2 |\n"

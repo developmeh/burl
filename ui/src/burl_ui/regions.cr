@@ -253,6 +253,7 @@ module Burl
         context.backlinks
         context.attachments
         context.links_out
+        context.citations
         context.reflow
         context.extension
         context.todo

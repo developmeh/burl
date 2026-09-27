@@ -215,9 +215,11 @@ module Burl
       end
 
       # One card, appended to `lines`: a margin row unless the line above
-      # is already blank, the header row, and the body rows.
+      # is already blank, the header row, and the body rows. Answers the
+      # header's row. `number` is a citation's, drawn bold before the
+      # title in the foot (plan note 188, slice 6, frames C1-C3).
       private def append_embed_card(lines : Array(StyledLine), ref : Burl::WikiLinks::Ref,
-                                    indent : Int32) : Nil
+                                    indent : Int32, number : Int32? = nil) : Int32
         width = {body_text_width - indent, EMBED_TEXT_X + EMBED_PAD + 1}.max
         block = ref.id.try { |id| @notes.blocks.find(id) }
         source = block.try { |b| @notes.find(b.note_id) }
@@ -250,7 +252,13 @@ module Burl
 
         head = embed_band(band, width, top: true, bottom: false)
         head << embed_rule(ink, top: true, bottom: false)
-        head << StyledSpan.new(header, ink, EMBED_HEADER_SIZE, x: EMBED_TEXT_X)
+        title_x = EMBED_TEXT_X
+        if number
+          label = "#{number}  "
+          head << StyledSpan.new(label, ink, EMBED_HEADER_SIZE, x: EMBED_TEXT_X, face: Fonts::Face::Bold)
+          title_x += measure_text(label, EMBED_HEADER_SIZE, Fonts::Face::Bold)
+        end
+        head << StyledSpan.new(header, ink, EMBED_HEADER_SIZE, x: title_x)
         # A fence card names the block's language in the header it
         # already has (frame L11 (A), approved): the card's band is the
         # block's band, so there is no second header row to put it in.
@@ -258,6 +266,7 @@ module Burl
           head.concat(code_chip_spans(Markdown.code_language(fence.node), width - EMBED_PAD,
             EMBED_CHIP_DY, 0))
         end
+        header_row = lines.size
         lines << StyledLine.new(head, indent)
 
         rows.each_with_index do |(row, row_x), k|
@@ -276,6 +285,7 @@ module Burl
           end
           lines << StyledLine.new(spans, indent)
         end
+        header_row
       end
 
       # The band's rectangles for one row. The first row reaches `EMBED_PAD`

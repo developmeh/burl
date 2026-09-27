@@ -1,0 +1,17 @@
+# Plan note 188, slice 6: which escapes make a citation (the support seat's
+# predictions, 2026-09-26). seed/citation-escaped.sql, one case a paragraph.
+#
+# Every `\![[...]]` -- before AND after a real citation of the same line on one
+# source line, two on a line with no real one (the control), right after
+# bold, inline code, a link or a hard break, and alone -- draws as a `!` and
+# a link, never a number. Exactly two numbers: `1` (at `real` and `Real`,
+# one line cited twice), and the even run
+# `\2` (`\\![[...]]` is an escaped backslash and a live embed, so the
+# backslash stays drawn and the marker replaces `![[...]]`). A by-id or a
+# from-the-node check numbered escaped ones -- `body_actions` would then
+# carry more than these three `cite:`, or a `cite:3`.
+mode Tree
+selected 5
+body_drawn Second root note\n\nEscaped ![[A nested note|e1]] then real1 one.\n\nReal1 then escaped ![[A nested note|e0]] one.\n\nOnly escaped ![[Welcome|x1]] and ![[Welcome|x2]] here.\n\nbold![[A nested note|e2]] after bold.\n\ncode![[A nested note|e3]] after code.\n\nt![[A nested note|e4]] after a link.\n\na hard break\n![[A nested note|e5]] after it.\n\nAn even run \2 is live.\n\n![[Getting started|escaped alone]]\n\n\nSOURCES\n\n1  A nested note ›\nDepth 2, with a bold claim, an italic aside, and some inline code.\n\n2  Getting started ›\nD2 tree spike.\n
+body_actions cite:1 | cite:1 | cite:2
+citations 1  A nested note, 2  Getting started

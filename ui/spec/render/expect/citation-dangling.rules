@@ -1,0 +1,12 @@
+# Plan note 188, slice 6, frame C2: `citation-inline`'s host with the
+# second cited line gone. The number stays, drawn in `link_dangling`;
+# its card sits in place in the foot, greyed, the header reading
+# `Getting started › line missing` and the body the label as minted.
+# LINKS OUT says `(line missing)`, as for a missing card, and CITATIONS
+# dims the row the same way (Paul, via the coordinator, 2026-09-26).
+mode Tree
+selected 5
+body_drawn Second root note\n\nThe page count moved when the store was rebuilt,1 and the matrix proved a view can\nrewrite a pair on drag.2 My own line follows.\n\n\nSOURCES\n\n1  A nested note ›\nDepth 2, with a bold claim, an italic aside, and some inline code.\n\n2  Getting started › line missing\nD2 tree spike\n
+body_actions cite:1 | cite:2
+links_out A nested note, Getting started (line missing)
+citations 1  A nested note, 2  Getting started (line missing)

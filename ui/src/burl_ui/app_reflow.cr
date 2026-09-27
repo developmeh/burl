@@ -117,8 +117,8 @@ module Burl
       # rectangle a scripted click has nothing to resolve against.
 
       def context_reflow_top : Int32
-        context_links_out_top + links_out_section.height(ROW_HEIGHT) +
-          CONTEXT_SECTION_GAP
+        # Under CITATIONS when it is drawn (plan note 188, app_citations.cr).
+        context_after_citations_top
       end
 
       # Its label, the `-`/`+` row, and the verbs row. No trailing gap:

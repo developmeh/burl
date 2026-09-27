@@ -6025,3 +6025,39 @@ unicode-latin-typed	expand-all,edit-body,select-all,clipboard:é ñ ü ß ¯,pas
 # business, not the atlas's). ツ comes from IPAex Gothic and ಠ from Noto
 # Sans Kannada, packed into the same atlas as DejaVu (`Fonts::FALLBACKS`).
 unicode-decorations-typed	expand-all,edit-body,select-all,clipboard:¯\_(ツ)_/¯ ಠ_ಠ,paste
+
+# Plan note 188, slice 6: citations -- an embed INSIDE a sentence draws as
+# a raised number, and its line as a card under SOURCES at the foot
+# (frames C1-C4, approved by Paul 2026-09-26). At 1280x800, the frames'
+# resolution. Each world is `seed/<name>.sql`; `-scroll-*` share one.
+#
+#   -inline         C1 + C4: two citations, numbered; the foot; CITATIONS
+#   -dangling       C2: the second line gone -- greyed in place, number kept
+#   -cited-twice    C3: one line cited twice, two labels -- one number
+#   -typed          the AC as a gesture: type one in edit mode, leave it
+#   -escaped        every `\![[..]]` (beside a real one, after bold, code, a
+#                   link, a hard break, alone) is text; `\\![[..]]` is a
+#                   citation (the seat, 2026-09-26)
+#   -tick-foot      a cited open task ticks its SOURCE from the foot card
+#   -tick-foot-none ...the control, unclicked
+#   -past-bound     65 citations, one past MAX_CITATIONS: the 65th is inert
+#   -blank-line     a citation of a blank source line: the slice-1 empty card
+#   -markup-links   a bound link with markup in its text beside a real
+#                   citation: the citation survives (the seat, 2026-09-26)
+#   -scroll-none    sixteen citations, a foot taller than the pane, nothing
+#                   clicked: the control for the two below
+#   -scroll-marker  `cite:2`, a marker's click by name: scrolls to card 2
+#   -scroll-context a click on CITATIONS' first row: scrolls to card 1
+citation-inline	expand-all,down,down,down,down,down	4	1280x800
+citation-dangling	expand-all,down,down,down,down,down	4	1280x800
+citation-cited-twice	expand-all,down,down,down,down,down	4	1280x800
+citation-typed	expand-all,down,down,down,down,down,edit-body,type:The claim![[A nested note::00000000000000000000000000000188|the claim]] holds.,escape	4	1280x800
+citation-escaped	expand-all,down,down,down,down,down	4	1280x800
+citation-tick-foot	expand-all,down,down,down,down,down,embed-tick:0	4	1280x800
+citation-tick-foot-none	expand-all,down,down,down,down,down	4	1280x800
+citation-past-bound	expand-all,down,down,down,down,down	4	1280x800
+citation-blank-line	expand-all,down,down,down,down,down	4	1280x800
+citation-markup-links	expand-all,down,down,down,down,down	4	1280x800
+citation-scroll-none	expand-all,down,down,down,down,down	4	1280x800
+citation-scroll-marker	expand-all,down,down,down,down,down,cite:2	4	1280x800
+citation-scroll-context	expand-all,down,down,down,down,down,click:1100:392	4	1280x800
