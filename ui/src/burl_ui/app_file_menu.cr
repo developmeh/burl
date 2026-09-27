@@ -1197,6 +1197,7 @@ module Burl
         # field from a typed one if both halves start equal.
         @browse_name_proposed = ""
         @browse_name_field.clear
+        forget_export_links!
         @mode = Mode::FileBrowser
         sync_browse_name!
       end
@@ -1587,7 +1588,7 @@ module Burl
             # system menu has no note under the pointer to mean, and the
             # place that does (the tree's right-click menu) is a
             # different file and a different item.
-          in BrowsePurpose::ExportHtml then @db.export_html(path)
+          in BrowsePurpose::ExportHtml then export_html_with_links!(path)
             # #336. The only arm here that says anything afterwards, and
             # `#export_stripped!` is where the argument for that lives.
           in BrowsePurpose::ExportStripped then export_stripped!(path)
@@ -1649,7 +1650,9 @@ module Burl
       # decided -- which is when that indicator matters most.
       def file_browser_bounds : Tuple(Int32, Int32, Int32, Int32)
         w = {FILE_BROWSER_MAX_W, @window_w - 2 * FILE_BROWSER_MARGIN}.min
-        h = {FILE_BROWSER_MAX_H, content_h - 2 * FILE_BROWSER_MARGIN}.min
+        # Export HTML's Links rows (app_export_links.cr) grow the panel
+        # rather than the list shrinking for them (frames E2, E3).
+        h = {FILE_BROWSER_MAX_H + export_links_h, content_h - 2 * FILE_BROWSER_MARGIN}.min
         {(@window_w - w) // 2, (content_h - h) // 2, w, h}
       end
 
@@ -1688,7 +1691,7 @@ module Burl
       private def file_browser_chrome_h : Int32
         FILE_BROWSER_TITLE_H + browse_source_h + browse_hint_lines.size * FILE_BROWSER_HINT_H +
           FILE_BROWSER_BUTTON_H + 2 * FILE_BROWSER_PAD +
-          (@browse_purpose.destination? ? FILE_BROWSER_NAME_H : 0)
+          (@browse_purpose.destination? ? FILE_BROWSER_NAME_H : 0) + export_links_h
       end
 
       # The filename row's band (#248), between the list and the hint.
@@ -1815,6 +1818,7 @@ module Burl
           browse_escape!
           return
         end
+        update_export_links
 
         # The keyboard, split on whether this panel has a field in it
         # (#248).
@@ -1965,6 +1969,7 @@ module Burl
       # not repeated here.
       def browse_type_char(ch : Char) : Nil
         return unless @browse_purpose.destination?
+        return @export_base_field.insert_char(ch) if @browse_focus == BROWSE_FOCUS_BASE
         return if ch == '/' || ch == '\\'
         @browse_name_field.insert_char(ch)
       end
@@ -1982,6 +1987,7 @@ module Burl
       # anyway.
       def browse_paste! : Nil
         return unless @browse_purpose.destination?
+        return @export_base_field.insert(clipboard_single_line) if @browse_focus == BROWSE_FOCUS_BASE
         text = clipboard_single_line.gsub('/', "").gsub('\\', "")
         return if text.empty?
         @browse_name_field.insert(text)
@@ -2154,6 +2160,7 @@ module Burl
         draw_file_browser_list(browser)
         draw_file_browser_name
         draw_file_browser_hint
+        draw_export_links
 
         # raygui sizes its own text from a global style property rather
         # than from the font it was handed, and that default is 10px --
@@ -2267,7 +2274,7 @@ module Burl
         Raylib.draw_rectangle(fx, fy, fw, fh, RENAME_FIELD_BG)
         draw_thin_outline(fx, fy, fw, fh, find_border_color)
         draw_line_edit(@browse_name_field, fx + 4,
-          fy + (fh - MENU_FONT_SIZE) // 2, MENU_FONT_SIZE)
+          fy + (fh - MENU_FONT_SIZE) // 2, MENU_FONT_SIZE, caret: @browse_focus == BROWSE_FOCUS_NAME)
       end
 
       # The band the hint's lines occupy, however many there are.
@@ -2290,7 +2297,7 @@ module Burl
         x, y, w, h = file_browser_bounds
         count = browse_hint_lines.size
         {x + FILE_BROWSER_PAD,
-         y + h - FILE_BROWSER_PAD - FILE_BROWSER_BUTTON_H - count * FILE_BROWSER_HINT_H,
+         y + h - FILE_BROWSER_PAD - FILE_BROWSER_BUTTON_H - export_links_h - count * FILE_BROWSER_HINT_H,
          w - 2 * FILE_BROWSER_PAD,
          count * FILE_BROWSER_HINT_H}
       end

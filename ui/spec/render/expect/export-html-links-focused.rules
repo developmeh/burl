@@ -1,0 +1,7 @@
+# #583, frame E5 (approved): Tab from Name puts the keyboard on the Links
+# choice, which wears a 1px outline in the panel's border colour; the
+# Name field's caret goes, so one place has the keyboard. Nothing is
+# chosen by moving there: the choice is still relative.
+file_browser_open true
+file_browser_links relative
+file_browser_focus links

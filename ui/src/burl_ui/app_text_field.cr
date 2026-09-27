@@ -117,7 +117,15 @@ module Burl
           # there" convention every other field-shaped key in that object
           # keeps.
         when Mode::FileBrowser
-          @browse_purpose.destination? ? @browse_name_field : nil
+          # Export HTML's Base URL is this mode's second field, and its
+          # Links choice a stop with no field (#583, app_export_links.cr).
+          if !@browse_purpose.destination? || @browse_focus == BROWSE_FOCUS_LINKS
+            nil
+          elsif @browse_focus == BROWSE_FOCUS_BASE
+            @export_base_field
+          else
+            @browse_name_field
+          end
           # The sixth (#434), and the first to have *two* fields in one
           # mode. A host is an address and a code; neither is guessable
           # from the other, so the router picks by `@pull_focus` and Tab

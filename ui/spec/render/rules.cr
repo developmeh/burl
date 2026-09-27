@@ -583,6 +583,10 @@ class Manifest
   getter link_picker_archived : Array(Int32)
   getter file_browser_open : Bool
   getter file_browser_selected : String
+  getter file_browser_links : String
+  getter file_browser_focus : String
+  getter file_browser_base_url : String
+  getter file_browser_links_hint : String
   getter file_browser_rows : Array(String)
   # The rename field's model side: what it holds, and whether all of it
   # is still selected. Empty/false for a manifest that predates
@@ -888,6 +892,10 @@ class Manifest
     browser = j["file_browser"]?
     @file_browser_open = browser.try(&.["open"].as_bool) || false
     @file_browser_selected = browser.try(&.["selected"].as_s) || ""
+    @file_browser_links = browser.try(&.["links"]?.try(&.as_s)) || ""
+    @file_browser_focus = browser.try(&.["focus"]?.try(&.as_s)) || ""
+    @file_browser_base_url = browser.try(&.["base_url"]?.try(&.as_s)) || ""
+    @file_browser_links_hint = browser.try(&.["links_hint"]?.try(&.as_s)) || ""
     @file_browser_rows = browser.try(&.["rows"].as_a.map(&.as_s)) || [] of String
     @body_links = j["body_links"]?.try(&.as_a.map { |l|
       BodyLink.new(target: l["target"].as_s, bbox: l["bbox"].as_a.map(&.as_i),
@@ -3398,6 +3406,22 @@ class Rules
         check "expected file_browser_selected #{browser_sel.inspect}, " \
               "got #{@manifest.file_browser_selected.inspect}" do
           @manifest.file_browser_selected == browser_sel
+        end
+      when "file_browser_links", "file_browser_focus", "file_browser_base_url", "file_browser_links_hint"
+        # Export HTML's Links choice (#583, app_export_links.cr): the
+        # choice (`relative`/`absolute`), which control has the keyboard
+        # (`name`/`links`/`base`), the Base URL as typed and the hint line
+        # as drawn. The rest of the line is the value; `none` is empty.
+        want = line.split(' ', 2)[1]? || ""
+        want = "" if want == "none"
+        got = case parts[0]
+              when "file_browser_links"    then @manifest.file_browser_links
+              when "file_browser_focus"    then @manifest.file_browser_focus
+              when "file_browser_base_url" then @manifest.file_browser_base_url
+              else                              @manifest.file_browser_links_hint
+              end
+        check "expected #{parts[0]} #{want.inspect}, got #{got.inspect}" do
+          got == want
         end
       when "file_browser_rows"
         # The rows as drawn, `, `-separated, each `<mark> <name>` -- so

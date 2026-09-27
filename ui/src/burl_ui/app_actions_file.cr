@@ -141,10 +141,16 @@ module Burl
           # stages and a field router, and every one of them is named
           # for `build_actions`' own rule: a control reachable only by a
           # direct call is a control no render scenario can reach.
-          "pull-focus-next"   => -> { @pull_focus = @pull_focus == "url" ? "code" : "url"; nil },
-          "pull-check"        => -> { pull_check!; nil },
-          "pull-fetch"        => -> { pull_fetch!; nil },
-          "resolve-conflicts" => -> {
+          # Export HTML's Links choice (#583, app_export_links.cr): Tab's
+          # focus move and the two choices, named so a scenario reaches
+          # each state without a key the script cannot press.
+          "browse-focus-next"     => -> { browse_focus_next!; nil },
+          "browse-links-relative" => -> { choose_export_links!(false); nil },
+          "browse-links-absolute" => -> { choose_export_links!(true); nil },
+          "pull-focus-next"       => -> { @pull_focus = @pull_focus == "url" ? "code" : "url"; nil },
+          "pull-check"            => -> { pull_check!; nil },
+          "pull-fetch"            => -> { pull_fetch!; nil },
+          "resolve-conflicts"     => -> {
             @file_menu.close
             open_conflicts!
             nil

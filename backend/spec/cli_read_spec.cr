@@ -630,4 +630,82 @@ describe Burl::CLI do
       end
     end
   end
+
+  # #583, the coordinator's ruling (2026-09-26): the HTML export as a
+  # verb, and relative or absolute links between its pages.
+  describe "export-html" do
+    it "writes the site into a new directory, relative links by default" do
+      with_read_db do |path|
+        with_scratch_path(".site") do |dir|
+          run = cli("export-html", path, dir)
+          run.status.should eq(Burl::CLI::OK)
+          run.stderr.should be_empty
+          File.exists?(File.join(dir, "index.html")).should be_true
+          index = File.read(File.join(dir, "index.html"))
+          index.should contain("href=\"notes/")
+          index.should_not contain("https://")
+        end
+      end
+    end
+
+    it "writes every link under --base-url with --links=absolute" do
+      with_read_db do |path|
+        with_scratch_path(".site") do |dir|
+          run = cli("export-html", path, dir, "--links=absolute", "--base-url=https://example.org/notes-site")
+          run.status.should eq(Burl::CLI::OK)
+          File.read(File.join(dir, "index.html")).should contain("href=\"https://example.org/notes-site/notes/")
+        end
+      end
+    end
+
+    # Paul, 2026-09-26: "export absolute to the export location" -- the
+    # directory the person named, never the hidden sibling the tree is
+    # written into before it is renamed there.
+    it "writes --links=absolute with no --base-url under the directory's own absolute path" do
+      with_read_db do |path|
+        with_scratch_path(".site") do |dir|
+          cli("export-html", path, dir, "--links=absolute").status.should eq(Burl::CLI::OK)
+          index = File.read(File.join(dir, "index.html"))
+          index.should contain("href=\"#{URI.encode_path(File.expand_path(dir))}/notes/")
+          index.should_not contain(".html-")
+          index.should_not contain("href=\"notes/")
+        end
+      end
+    end
+
+    it "exports --root and its subtree only" do
+      with_read_db do |path|
+        with_scratch_path(".site") do |dir|
+          alpha = note_titled(path, "Alpha")
+          cli("export-html", path, dir, "--root=#{alpha.stable_id}", "--depth=1").status.should eq(Burl::CLI::OK)
+          Dir.children(File.join(dir, "notes")).map { |name| name.sub(/^\d+-/, "") }.sort
+            .should eq(["Alpha child.html", "Alpha.html"])
+        end
+      end
+    end
+
+    it "refuses what it cannot honour, and writes nothing" do
+      with_read_db do |path|
+        with_scratch_path(".site") do |dir|
+          [["--base-url=https://example.org"], ["--links=sideways"], ["--depth=1"]].each do |flags|
+            run = cli(["export-html", path, dir] + flags)
+            run.status.should eq(Burl::CLI::REFUSED)
+            run.stderr.should_not be_empty
+            File.exists?(dir).should be_false
+          end
+        end
+      end
+    end
+
+    it "refuses a directory that already exists" do
+      with_read_db do |path|
+        with_scratch_path(".site") do |dir|
+          Dir.mkdir(dir)
+          run = cli("export-html", path, dir)
+          run.status.should eq(Burl::CLI::REFUSED)
+          run.stderr.should contain("already exists")
+        end
+      end
+    end
+  end
 end

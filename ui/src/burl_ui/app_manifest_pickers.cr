@@ -204,11 +204,22 @@ module Burl
                   end
                 end
               end
+              # Export HTML's Links choice (#583): what it is, where the
+              # keyboard is, the Base URL typed and the hint drawn. "" for
+              # every other purpose, which has no such row.
+              j.field "links", export_links? ? (@export_links_absolute ? "absolute" : "relative") : ""
+              j.field "focus", @browse_focus
+              j.field "base_url", @export_base_field.text
+              j.field "links_hint", export_links? ? export_links_hint : ""
             else
               j.field "open", false
               j.field "directory", ""
               j.field "selected", ""
               j.field "rows" { j.array { } }
+              j.field "links", ""
+              j.field "focus", ""
+              j.field "base_url", ""
+              j.field "links_hint", ""
             end
           end
         end

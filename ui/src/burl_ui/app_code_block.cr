@@ -124,6 +124,56 @@ module Burl
         end
         "…"
       end
+
+      # A code run's links, made links (#583; Paul, 2026-09-26: "a [[link]]
+      # inside code IS a link"). `spans` is one line of code as drawn --
+      # ids already hidden, colours already the highlighter's -- and
+      # `line` is the same line as stored, ids and all.
+      #
+      # The refs are found in `line` by the scanner the prose uses
+      # (`ExternalLinks.reading_view_refs`, which is `#append_text_with_links`'
+      # own), and each is placed in the drawn text through
+      # `BodyDisplay.visible_col`: the columns it covers once its id is
+      # gone. The spans are then cut at those columns, and every piece
+      # inside a link takes the link's colour and target -- so the text
+      # drawn is exactly what it was before, character for character, and
+      # the highlighter's colours stand everywhere outside a link.
+      #
+      # **Laid over, not re-tokenised.** A link is not a token the
+      # highlighter knows, and teaching it one would change what every
+      # language's rules see; this leaves them alone.
+      private def link_code_runs(spans : Array(StyledSpan), line : String) : Array(StyledSpan)
+        refs = ExternalLinks.reading_view_refs(line)
+        return spans if refs.empty?
+        runs = BodyDisplay.runs(line)
+        ranges = refs.map do |ref|
+          {BodyDisplay.visible_col(runs, ref.start), BodyDisplay.visible_col(runs, ref.end_index), ref}
+        end
+        out = [] of StyledSpan
+        at = 0
+        spans.each do |span|
+          if span.text.empty?
+            out << span
+            next
+          end
+          from, to = at, at + span.text.size
+          at = to
+          cuts = [from, to]
+          ranges.each { |(a, b, _)| cuts << a << b }
+          cuts = cuts.select { |c| c >= from && c <= to }.uniq!.sort!
+          cuts.each_cons_pair do |a, b|
+            next if b <= a
+            piece = span.copy_with(text: span.text[(a - from)...(b - from)])
+            if hit = ranges.find { |(ra, rb, _)| a >= ra && b <= rb }
+              ref = hit[2]
+              dangling = ref.is_a?(Burl::WikiLinks::Ref) && dangling_link?(ref)
+              piece = piece.copy_with(color: dangling ? Palette.link_dangling : Palette.link, link: ref)
+            end
+            out << piece
+          end
+        end
+        out
+      end
     end
   end
 end

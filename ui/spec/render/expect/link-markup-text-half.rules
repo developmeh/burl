@@ -1,0 +1,18 @@
+# A bound link whose text half carries markup is ONE link to
+# `WikiLinks` -- target `Getting **started**`, bound by id -- but cmark
+# splits it at the markup. Before the fix each text node held half a
+# link: the pieces drew raw with the `::id` showing, and nothing could
+# be clicked.
+#
+# Each draws as every link in this view draws: as typed minus the id
+# (`Ref#literal`, #42), so the markup characters show and the id does
+# not. The plain link is the control: it was always right. It shares a
+# text node with the bold link's end, and the italic link's end shares
+# one with the code-span link's start -- the two ways one split link's
+# neighbour can live in its node.
+mode Tree
+selected 2
+body_text See [[Getting **started**::0de00000000000000000000000000002]] and [[Getting started::0de00000000000000000000000000002]] then [[Getting *started*::0de00000000000000000000000000002]] beside [[Getting `started`::0de00000000000000000000000000002]] too.
+body_drawn See [[Getting **started**]] and [[Getting started]] then [[Getting *started*]] beside\n[[Getting `started`]] too.
+body_links Getting **started**, Getting started, Getting *started*, Getting `started`
+body_links_dangling none
