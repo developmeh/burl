@@ -1597,3 +1597,104 @@ Feature: Lifelines and activation
       """
     When it is run through the oracle
     Then the oracle's output matches transcript 10 of 04-lifelines-and-activation.md
+
+  # ------------------------------------------------------------------
+  # Every colour of an activation and a return is looked up (T61, T62,
+  # B14).
+  # ------------------------------------------------------------------
+
+  @parser
+  Scenario: activate with a colour the oracle does not know is refused
+    # T61; B14
+    Given the diagram:
+      """
+      @startuml
+      participant A
+      A -> A : m
+      activate A #yllow
+      @enduml
+      """
+    When it is parsed
+    Then line 4 is unsupported as "#yllow"
+    And it is not renderable
+
+  @parser
+  Scenario: the border colour of activate is looked up too
+    # T61; B14
+    Given the diagram:
+      """
+      @startuml
+      participant A
+      A -> A : m
+      activate A #red #12345Z
+      @enduml
+      """
+    When it is parsed
+    Then line 4 is unsupported as "#12345Z"
+
+  @parser
+  Scenario: deactivate, destroy and the ++ shorthand check their colour
+    # T61; B14
+    Given the diagram:
+      """
+      @startuml
+      participant A
+      A -> A : m
+      deactivate A #yllow
+      destroy A #yllow
+      A ++ #yllow
+      @enduml
+      """
+    When it is parsed
+    Then line 4 is unsupported as "#yllow"
+    And line 5 is unsupported as "#yllow"
+    And line 6 is unsupported as "#yllow"
+
+  @parser
+  Scenario: an activation colour the oracle knows is kept, in any case or as hex
+    # T61; B14 (controls)
+    Given the diagram:
+      """
+      @startuml
+      participant A
+      A -> A : m
+      activate A #yellow
+      activate A #YELLOW
+      activate A #123456
+      @enduml
+      """
+    When it is parsed
+    Then the lifeline at element 3 has colour "#yellow"
+    And the lifeline at element 4 has colour "#YELLOW"
+    And the lifeline at element 5 has colour "#123456"
+    And it is renderable
+
+  @parser
+  Scenario: a return with a colour the oracle does not know is refused
+    # T62; B14
+    Given the diagram:
+      """
+      @startuml
+      participant A
+      A -> A : m
+      return #yllow r
+      @enduml
+      """
+    When it is parsed
+    Then line 4 is unsupported as "#yllow"
+    And it is not renderable
+
+  @parser
+  Scenario: a return colour the oracle knows is kept
+    # T62; B14 (control)
+    Given the diagram:
+      """
+      @startuml
+      participant A
+      A -> A : m
+      return #red r
+      @enduml
+      """
+    When it is parsed
+    Then element 3 is a Return
+    And it is renderable

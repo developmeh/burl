@@ -416,6 +416,10 @@ module PlantUML
     # both could read is a message first. Returns false for a line none
     # of them matches, which the dispatch then refuses.
     private def message(text, raw, number) : Bool
+      if (LINE.matches?(text) || EXO_LEFT.matches?(text) || EXO_RIGHT.matches?(text)) &&
+         java_line_break?(raw, number)
+        return true
+      end
       if m = LINE.match(text)
         message_line(m, raw, number)
       elsif m = EXO_LEFT.match(text)
@@ -428,6 +432,24 @@ module PlantUML
       else
         return false
       end
+      true
+    end
+
+    # U+0085, U+2028 and U+2029: Java's `.` does not match them, and `$`
+    # matches only before one of them that ends the input (`Pattern`
+    # without `DOTALL`). So the oracle's message rule fails on a line
+    # that carries one anywhere but at its very end, once the line is
+    # trimmed, and the line is a syntax error (T162). PCRE's `.` matches
+    # them, so the rule is checked here: refuses the line naming the
+    # character, and returns true when it did.
+    JAVA_LINE_BREAK = /[\x{85}\x{2028}\x{2029}]/
+
+    private def java_line_break?(raw, number) : Bool
+      line = raw.strip { |c| c.ord <= 0x20 }
+      i = line.index(JAVA_LINE_BREAK)
+      return false if i.nil? || i == line.size - 1
+      unsupported(number, raw, "U+%04X" % line[i].ord, Unsupported::Reason::OutOfScope,
+        "a line break to the reference implementation's patterns, inside a message; it rejects the line")
       true
     end
 

@@ -1773,9 +1773,9 @@ Feature: Errors and refusal
     Then line 2 is unsupported as "participant"
     And it is not renderable
 
-  # T79 -- N5
-  @parser @differs
-  Scenario: The parser accepts an activation colour the oracle does not know
+  # T79 -- N5, fixed in area 04 (lifelines.cr, `no_such_colour?`; 04 T61)
+  @parser
+  Scenario: The parser refuses an activation colour the oracle does not know
     Given the diagram:
       """
       @startuml
@@ -1784,7 +1784,8 @@ Feature: Errors and refusal
       @enduml
       """
     When it is parsed
-    Then it is renderable
+    Then line 3 is unsupported as "#notacolour"
+    And it is not renderable
 
   # T82 -- N5. Fixed by area 06 (autonumber.cr, 06-autonumber.md D9).
   @parser

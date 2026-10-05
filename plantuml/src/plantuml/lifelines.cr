@@ -92,11 +92,13 @@ module PlantUML
       elsif /\Adeactivate\s*\z/i.match(text)
         @elements << BareDeactivate.new(number, raw)
       elsif m = LIFELINE_RETURN.match(text)
+        return if no_such_colour?([m["color"]?], raw, number)
         @elements << Return.new(number, raw, m["label"].strip.presence,
           m["color"]?, !m["par"]?.nil?)
       elsif m = /\Aautoactivate\s+(on|off)\z/i.match(text)
         @elements << Autoactivate.new(number, raw, m[1].downcase == "on")
       elsif m = LIFELINE_SHORT.match(text)
+        return if no_such_colour?([m["back"]?], raw, number)
         action = m["act"] == "++" ? Lifeline::Action::Activate : Lifeline::Action::Deactivate
         touch(m["who"], number)
         @elements << Lifeline.new(number, raw, action, m["who"], m["back"]?)
@@ -110,6 +112,7 @@ module PlantUML
     end
 
     private def lifeline(m : Regex::MatchData, raw, number)
+      return if no_such_colour?([m["back"]?, m["line"]?], raw, number)
       action = case m["word"].downcase
                when "activate"   then Lifeline::Action::Activate
                when "deactivate" then Lifeline::Action::Deactivate

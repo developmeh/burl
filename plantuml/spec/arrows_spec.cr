@@ -360,3 +360,48 @@ describe "area 03: colours (D26)" do
     PlantUML.parse("A -> B ++ #gold : x").renderable?.should be_true
   end
 end
+
+# D27 and D28 need raw control and line-break characters in the source,
+# which the feature files never carry (a byte the reader or an editor
+# can silently drop is a scenario that asserts nothing), so they are
+# examples here, with the characters written as escapes.
+private def framed(line : String) : String
+  "@startuml\nparticipant A\nparticipant B\n#{line}\n@enduml\n"
+end
+
+describe "area 03: control characters and Java's line breaks (D27, D28)" do
+  it "D27: controls ending the line are trimmed with it; leading and interior ones in the label stay (T161)" do
+    {
+      "A -> B : abc\u0001\u001f"    => "abc",
+      "A -> B : abc \u0001\t\u001f" => "abc",
+      "A -> B : \u0001\u001fabc"    => "\u0001\u001fabc",
+      "A -> B : a\u0001b"           => "a\u0001b",
+      "\u0001A -> B : m"            => "m",
+    }.each do |line, label|
+      d = PlantUML.parse(framed(line))
+      {line, d.renderable?, d.messages.map(&.label)}.should eq({line, true, [label]})
+    end
+    PlantUML.parse(framed("A -> B : \u0001\u001f")).messages.map(&.label).should eq [nil]
+    d = PlantUML.parse("@startuml\nparticipant A\u0001\u001f\nparticipant B\nA -> B : m\n@enduml\n")
+    {d.renderable?, d.participants.map(&.id)}.should eq({true, ["A", "B"]})
+  end
+
+  it "D28: U+0085, U+2028 or U+2029 inside a message line is refused by name; one ending the line is not (T162)" do
+    {
+      "A -> B : a\u0085b"          => "U+0085",
+      "A -> B : \u0085abc"         => "U+0085",
+      "A -> B : x\u0085B -> A : y" => "U+0085",
+      "A -> B : abc\u0085\u0085"   => "U+0085",
+      "A -> B : a b"               => "U+2028",
+      "A -> B : a b"               => "U+2029",
+      "[-> B : a\u0085b"           => "U+0085",
+    }.each do |line, construct|
+      d = PlantUML.parse(framed(line))
+      {line, d.renderable?, d.messages.size, d.unsupported.map(&.construct)}.should eq({line, false, 0, [construct]})
+    end
+    ["A -> B : abc\u0085", "A -> B : abc\u0085 ", "A -> B : abc "].each do |line|
+      d = PlantUML.parse(framed(line))
+      {line, d.renderable?, d.messages.map(&.label)}.should eq({line, true, ["abc"]})
+    end
+  end
+end

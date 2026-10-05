@@ -232,7 +232,19 @@ module PlantUML
       if text.ends_with?("'/") && (k = text.rindex("/'"))
         text = text[0, k]
       end
-      {text.strip, after}
+      {command_trim(text), after}
+    end
+
+    # The text a command matches: the oracle trims every character up to
+    # U+0020 from both ends of a single-line command (`myTrim`, G14), C0
+    # controls included, so `A -> B : abc\u0001` is labelled `abc` and
+    # `participant A\u0001` declares `A` (03 T161). Crystal's `strip`
+    # alone keeps the controls; it also takes the Unicode spaces, which
+    # burl did before and still does. A final U+0085 goes too: Java's `$`
+    # matches before it, so no command sees it (T162; one inside the line
+    # is area 03's `java_line_break?`).
+    private def command_trim(text : String) : String
+      text.strip { |c| c.ord <= 0x20 || c.whitespace? || c == '\u{85}' }
     end
 
     private def joins?(line : String) : Bool

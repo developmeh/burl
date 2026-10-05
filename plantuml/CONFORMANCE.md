@@ -210,7 +210,7 @@ was never reached.
 | The rule | This shard | Asserted by |
 |---|---|---|
 | `activate` / `deactivate` / `destroy` name a participant | `Lifeline::Action` | `reads activate, deactivate and destroy, with an optional colour` |
-| `activate X #colour` tints the activation bar | Read, recorded, not acted on | `reads activate, deactivate and destroy, with an optional colour` |
+| `activate X #colour` tints the activation bar | Read, recorded, not acted on. The colour must be one the oracle knows, or the line is refused naming it, as the oracle refuses it (04 T61) | `reads activate, deactivate and destroy, with an optional colour`, `features/04-lifelines-and-activation.feature: activate with a colour the oracle does not know is refused` |
 | `return` is a dotted reply that also deactivates | Its own element, not a message -- it names no participants and a renderer has to resolve it against the activation stack | `reads return as its own element rather than as a message` |
 | `create X` before a message makes that message the creating one | Parsed as a `Lifeline::Action::Create`; the activation fold (`PlantUML::ActivationFold`) names the message that creates the participant (04, T18) | `features/04-lifelines-and-activation.feature: create before a message makes that message the creating one` |
 | The created participant's head is drawn in that message's row | Nothing yet: this is the layout's (08, §8.11), slice 5's to draw | not yet |
@@ -224,7 +224,7 @@ was never reached.
 | Six placements: `left`, `right`, `left of X`, `right of X`, `over X`, `over X, Y` | `NotePosition`, with the named participants | `reads every note placement` |
 | A note with no `:` runs until `end note` | Lines joined with newlines | `reads a multi-line note terminated by end note` |
 | `hnote` is a hexagon and `rnote` is a rectangle | `NoteShape` | `reads hnote and rnote as note shapes` |
-| A note may carry a background colour before its `:` | Read, recorded, not acted on | `reads a note's background colour without acting on it` |
+| A note may carry a background colour before its `:` | Read, recorded, not acted on. The colour must be one the oracle knows, or the line is refused naming it, as the oracle refuses it (05 T109) | `reads a note's background colour without acting on it`, `features/05-groups-notes-dividers.feature: a note with a colour the oracle does not know is refused` |
 | A note may name a participant that does not exist yet | It is created, like any first mention | `reads every note placement` |
 | `note over X, Y` spans the columns *between* X and Y as well | The note fold resolves the span from the two named ends, in either order (05, *The group fold*; T41) | `features/05-groups-notes-dividers.feature: note over two participants spans the columns between them`, `features/05-groups-notes-dividers.feature: note over two participants written in reverse spans the same columns` |
 | Three more placements: `top`, `bottom` (arrow notes, drawn as left notes by 1.2026.3) and `across` (every column); `accross` is rejected by name | `NotePosition::Top`, `::Bottom`, `::Across`, with no participant; `accross` refused, quoting the oracle | `reads note across, one-line and as a block, and refuses accross by the oracle's message (D15, T50, T51)`, `reads note top and note bottom as arrow notes (D22, T60)` |

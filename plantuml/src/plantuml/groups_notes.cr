@@ -15,10 +15,24 @@ module PlantUML
     getter stereotype : String?
     # A leading `/` or `&`: drawn on the previous note's row (T56).
     getter? merged : Bool
+    # How many lines the text was written on: 1 for a one-line note, and
+    # a block's body-line count, blank lines included. `text` is `""` for
+    # all three of `note over A :`, a block with one blank body line and
+    # a block with none, and the oracle draws the first two as an empty
+    # box and the third as nothing at all (05 T96, T112); this is what
+    # tells them apart. Zero only for a block whose closer follows its
+    # opener at once.
+    getter body_lines : Int32
 
     def initialize(@line_number, @source, @position, @shape,
                    @participants, @text, @color = nil, @stereotype = nil,
-                   @merged = false)
+                   @merged = false, @body_lines = 1)
+    end
+
+    # False only for a block note with no body lines, which the oracle
+    # does not draw (T96).
+    def drawn? : Bool
+      body_lines > 0
     end
   end
 
@@ -151,6 +165,9 @@ module PlantUML
       comment = m["comment"]?.try(&.strip).presence
       unless kw.in?("else", "also", "end")
         @group_depth += 1
+        # Counted as open even when refused, so its `end` closes it and
+        # the one refusal stands alone, as the oracle's one error does.
+        return if no_such_colour?([m["c1"]?, m["c2"]?], raw, number)
         return group(kw, comment, m["c1"]?, m["c2"]?, !!m["amp"]?, raw, number)
       end
       if m["c1"]?
@@ -161,9 +178,9 @@ module PlantUML
           "Cannot create group -- no group is open here, and the reference implementation rejects the diagram")
       elsif kw == "end"
         @group_depth -= 1
-        @elements << GroupEnd.new(number, raw)
+        @elements << GroupEnd.new(number, raw) unless no_such_colour?([m["c2"]?], raw, number)
       else
-        @elements << GroupElse.new(number, raw, comment, m["c2"]?)
+        @elements << GroupElse.new(number, raw, comment, m["c2"]?) unless no_such_colour?([m["c2"]?], raw, number)
       end
     end
 
@@ -187,7 +204,7 @@ module PlantUML
       case
       when m = GROUP_LINE.match(text)
         grouping(m, raw, number)
-      when /\A(?:&\s*)?(?:\/\s*)?[hr]?note\b/i.match(text)
+      when /\A(?:&\s*)?(?:\/\s*)?[hr]?note\b/i.match(text), glued_note?(text)
         return note(text, raw, number, lines, index)
       when /\Aref\b/i.match(text)
         return reference(text, raw, number, lines, index)
@@ -273,6 +290,7 @@ module PlantUML
     # pattern the grammar matched them with, unquoted, each once in
     # first-written order (S11), and each created if new (S10, T33).
     private def ref(m, body : String, raw, number) : Nil
+      return if no_such_colour?([m["color"]?], raw, number)
       ids = [] of String
       m["parts"].scan(REF_PART) do |part|
         id = unquote(part[0])
@@ -315,6 +333,17 @@ module PlantUML
     NOTE_END       = /\Aend\s?[hr]?note\z/i
     ARROW_NOTE_END = /\Aend\s?note\z/i
 
+    # `noteleft of A : n`: the keyword glued to its position word. The
+    # oracle's `style stereo` is `[hr]?note` then `ws*` (the optional
+    # `<<...>>` is wrapped in `ws*`), so no space is needed before the
+    # position (G25, T106, T107). Only a line one of the note forms
+    # matches is a note this way; anything else that begins `note...`
+    # (`notebook -> A`, T108) is left to the rest of dispatch.
+    private def glued_note?(text) : Bool
+      return false unless /\A(?:&\s*)?(?:\/\s*)?[hr]?note/i.match(text)
+      NOTE_LINES.any?(&.matches?(text)) || NOTE_BLOCKS.any?(&.matches?(text))
+    end
+
     private def note(text, raw, number, lines, index) : Int32
       block = false
       m = NOTE_LINES.each.compact_map(&.match(text)).first?
@@ -342,14 +371,7 @@ module PlantUML
       end
 
       targets = [m["p1"]?, m["p2"]?].compact.map { |t| unquote(t) }
-      position = case pos
-                 when "across" then NotePosition::Across
-                 when "top"    then NotePosition::Top
-                 when "bottom" then NotePosition::Bottom
-                 when "over"   then NotePosition::Over
-                 when "left"   then targets.empty? ? NotePosition::Left : NotePosition::LeftOf
-                 else               targets.empty? ? NotePosition::Right : NotePosition::RightOf
-                 end
+      position = note_position(pos, targets.empty?)
 
       if block
         arrow = position.left? || position.right? || position.top? || position.bottom?
@@ -360,10 +382,15 @@ module PlantUML
           return index
         end
         body = shared_indent_removed(lines[index...closer])
+        count = closer - index
         index = closer + 1
       else
         body = m["text"].strip
+        count = 1
       end
+      # After the block's closer is found, so a refused block note takes
+      # its body with it and the refusal stands alone.
+      return index if no_such_colour?([m["color"]?], raw, number)
 
       if position.in?(NotePosition::Left, NotePosition::Right, NotePosition::Top, NotePosition::Bottom) &&
          note_anchor_is_else?
@@ -373,14 +400,30 @@ module PlantUML
       end
 
       targets.each { |t| touch(t, number) }
-      shape = case style
-              when "hnote" then NoteShape::Hexagon
-              when "rnote" then NoteShape::Rectangle
-              else              NoteShape::Folded
-              end
-      @elements << Note.new(number, raw, position, shape, targets, body,
-        m["color"]?, m["stereo1"]? || m["stereo2"]?, !!(m["amp"]? || m["slash"]?))
+      @elements << Note.new(number, raw, position, note_shape(style), targets, body,
+        m["color"]?, m["stereo1"]? || m["stereo2"]?, !!(m["amp"]? || m["slash"]?), count)
       index
+    end
+
+    # The note's position word, read with whether it named a participant:
+    # `left`/`right` alone sit against the previous message.
+    private def note_position(pos : String, no_target : Bool) : NotePosition
+      case pos
+      when "across" then NotePosition::Across
+      when "top"    then NotePosition::Top
+      when "bottom" then NotePosition::Bottom
+      when "over"   then NotePosition::Over
+      when "left"   then no_target ? NotePosition::Left : NotePosition::LeftOf
+      else               no_target ? NotePosition::Right : NotePosition::RightOf
+      end
+    end
+
+    private def note_shape(style : String) : NoteShape
+      case style
+      when "hnote" then NoteShape::Hexagon
+      when "rnote" then NoteShape::Rectangle
+      else              NoteShape::Folded
+      end
     end
 
     # Whether an arrow note written now would be drawn against an `else`:

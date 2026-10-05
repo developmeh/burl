@@ -357,6 +357,7 @@ the transcript:
 | `activate X` after `deactivate X` on the same message | `Activate/Deactivate already done on X` | T29, T56 |
 | `create X` then a message not to X | `After create command, you have to send a message to "X"` | T19 |
 | a hyphen in a bare `who` | `Syntax Error?` | T53 |
+| an unknown colour name or malformed hex in a colour slot of `activate`, `deactivate`, `destroy`, `create`, `X ++` or `return` | `No such color` | T61, T62 |
 
 It **accepts** a `deactivate` of a participant at depth 0 once any anchor
 exists (T4), a `return` with nothing open (T5), and more `return`s than
@@ -2052,6 +2053,51 @@ divider is an anchor), and not for the 1.2026.3 binary (built from
 `208af3a`, where it is not). Not measured against 1.2026.8.
 
 
+### T61. An activation's colours must be ones the oracle knows
+
+Measured 2026-10-05 by lane-puml-h23 with the 1.2026.3 / 208af3a binary
+run directly (`$PLANTUML -tutxt -pipe`, and `-syntax -pipe` for the
+last column), not through `oracle.sh`. Every source is this frame with
+the line in the first column as its line 4 (four lines, because a
+three-line source is always `Syntax Error?`):
+
+```
+@startuml
+participant A
+A -> A : m
+<line 4>
+@enduml
+```
+
+`ERROR` / `3` is the error's position counted from `@startuml` as 0:
+line 4 (09, S3).
+
+| line 4 | exit | `-syntax` |
+|---|---|---|
+| `activate A #yllow` | 200 | `ERROR` / `3` / `No such color (Assumed diagram type: sequence)` |
+| `activate A #12345Z` | 200 | `ERROR` / `3` / `No such color (Assumed diagram type: sequence)` |
+| `activate A #red #yllow` | 200 | `ERROR` / `3` / `No such color (Assumed diagram type: sequence)` |
+| `deactivate A #yllow` | 200 | `ERROR` / `3` / `No such color (Assumed diagram type: sequence)` |
+| `destroy A #yllow` | 200 | `ERROR` / `3` / `No such color (Assumed diagram type: sequence)` |
+| `A ++ #yllow` | 200 | `ERROR` / `3` / `No such color (Assumed diagram type: sequence)` |
+| `create C #yllow` | 200 | `ERROR` / `3` / `No such color (Assumed diagram type: sequence)` |
+| `activate A #yellow` | 0 | `SEQUENCE` / `(1 participants)` |
+| `activate A #YELLOW` | 0 | `SEQUENCE` / `(1 participants)` |
+| `activate A #123456` | 0 | `SEQUENCE` / `(1 participants)` |
+
+Both colours of `activate A #back #line` are looked up: the border's
+`#yllow` fails the line as the background's does. 09's T79 is the same
+refusal with `#notacolour`.
+
+### T62. A `return`'s colour must be one the oracle knows
+
+Measured as T61, same frame.
+
+| line 4 | exit | `-syntax` |
+|---|---|---|
+| `return #yllow r` | 200 | `ERROR` / `3` / `No such color (Assumed diagram type: sequence)` |
+| `return #red r` | 0 | `SEQUENCE` / `(1 participants)` |
+
 ## Where burl differs
 
 The first table is `CONFORMANCE.md`'s *Lifelines* section, together with its two
@@ -2068,7 +2114,7 @@ rows on the activation shorthands from *Messages*, reconciled against the transc
 | Activation nests, and an unbalanced `deactivate` is an error | Nothing checks the balance | **Half wrong.** Nesting is confirmed (T2, T28, T42). An unbalanced `deactivate` is an error only before the first message (T8). After one it is accepted and draws nothing (T4). Split into two rows in `CONFORMANCE.md`, and the parser now refuses the T8 case (B12). |
 
 Where the parser disagreed with the oracle, and what became of each row.
-None of B1 to B12 was a deliberate departure; B13 is, and says why. Rows B1 to B9 and B12 were fixed
+None of B1 to B12 or B14 was a deliberate departure; B13 is, and says why. Rows B1 to B9, B12 and B14 were fixed
 in the commit named in the status column; B10 and B11 are area 03's to
 fix, because both live in `Parser::MESSAGE` and `Message`
 (`src/plantuml/arrows.cr`).
@@ -2088,6 +2134,7 @@ fix, because both live in `Parser::MESSAGE` and `Message`
 | B11 | `A -> B ++ #gold : x` | `#gold` colours B's bar | `Message` has no field for it, so the colour is dropped. This is consistent with CONFORMANCE's "Colour, anywhere" row | T17, T47 | DEFECT (open): the field belongs on `Message` (`arrows.cr`, area 03; its D15 is the same colour without an activation). `Message` also does not tell `++--` from `--++`, which the depth fold will need |
 | B12 | The refusals in *What is refused* | Exit 200 | All parse as renderable. They are the renderer's to refuse, and the feature asserts them as `@renderer` | T7, T8, T19, T29, T30, T54, T56 | FIXED (44fb5e9f): the refused element becomes `Unsupported` (`OutOfScope`, the oracle's message in `#detail`), the pass stopping at the first. It follows `87fe16c`'s fold, so T55 is accepted where 1.2026.3 refuses it (*Open questions* 1). Two edges were probed rather than read: `**` straight after `...` is accepted, and `A -> A --++` is accepted, so the "already done" refusal is for lifeline commands only |
 | B13 | `deactivate A` straight after `== d ==`, with no message before it | Exit 200, `You cannot deactivate here` (1.2026.3) | Renderable | T60 | DIFFERS, deliberately (recorded 2026-10-04, plan 193): burl follows the `87fe16c` sources, where a divider anchors the event; 1.2026.3 refuses with `You cannot deactivate here`; unmeasured against 1.2026.8. *Open questions* 1 settles it with T33 and T55. Asserted by `spec/lifelines_spec.cr`'s "follows 87fe16c, not the 1.2026.3 oracle, on a deactivate straight after a divider with no message before it (T60)" |
+| B14 | `activate A #yllow`, `activate A #red #12345Z`, `deactivate`/`destroy A #yllow`, `A ++ #yllow`, `return #yllow r` | Exit 200, `No such color` (both colours of `activate` are looked up) | Renderable, the colour recorded verbatim | T61, T62 (09 T79) | FIXED (lane-puml-h23, 2026-10-05): each colour goes through `Parser#no_such_colour?`, area 02's colour table, and the line is refused as `Unsupported "<the colour>"`, OutOfScope. `create C #yllow` was already refused, by the participant declaration it is (02). 09's `@differs` scenario for T79 now asserts the refusal |
 
 The old parser gave B1 to B3 and B7 the reason `OutOfScope` and the text
 "not a line of the sequence grammar", which was the `else` branch of

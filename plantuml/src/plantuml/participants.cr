@@ -254,6 +254,21 @@ module PlantUML
       part.matches?(/\A(?:[0-9A-Fa-f]{3}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})\z/)
     end
 
+    # The colour check every `#colour` slot of a note, an activation, a
+    # group line, a `ref` and a `return` makes (04 T61, T62; 05 G26,
+    # T109-T111): the oracle resolves each through `HColorSet`, and an
+    # unknown name or malformed hex is `No such color`, exit 200. The
+    # table is this area's (`valid_color?`, `COLOR_NAMES`). Refuses the
+    # line naming the first bad colour, and returns true when it did. An
+    # arrow's bracket is checked by area 03's `unknown_color` (D26, T160).
+    private def no_such_colour?(colours : Array(String?), raw, number) : Bool
+      bad = colours.compact.find { |c| !valid_color?(c) }
+      return false unless bad
+      unsupported(number, raw, bad, Unsupported::Reason::OutOfScope,
+        "no such colour; the reference implementation rejects the line")
+      true
+    end
+
     # Handle a line that starts with a declaration keyword. Returns the
     # index to continue from when the line was a declaration (or was
     # refused as one), and `nil` when it is some other command: a
