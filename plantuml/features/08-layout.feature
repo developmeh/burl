@@ -1166,9 +1166,10 @@ Feature: Layout of a sequence diagram
     Then message 1's row is above the row of element 2
     And the row of element 2 is above message 2's row
 
-  # T46: burl's parser refuses newpage; the layout of pages is recorded, not required
+  # T46: burl reads newpage (Paul, 2026-10-04: "Read it now"); drawing the
+  # pages it starts is the renderer's, required by slice 5's AC
   @parser
-  Scenario: newpage is refused, so no layout sees it
+  Scenario: newpage reaches the layout as an element of the stream
     Given the diagram:
       """
       @startuml
@@ -1178,8 +1179,8 @@ Feature: Layout of a sequence diagram
       @enduml
       """
     When it is parsed
-    Then it is not renderable
-    And line 3 is unsupported as "newpage"
+    Then it is renderable
+    And element 2 is a Newpage
 
   # --- 8.11 Create and destroy ---------------------------------------
 

@@ -436,7 +436,15 @@ T68). Empty block: "No caption defined", exit 200 (T69).
 **S26. `legend` has a one-line form and a block form.** The one-line
 form draws a legend (T74). The block form takes `top`/`bottom` and
 `left`/`right`/`center` (T72, T73) and closes with `end legend` or
-`endlegend` (T71, T72).
+`endlegend` (T71, T72). **Only the block form takes a position.** In the
+one-line form every word after `legend` is text, position words
+included (T83). A position word not written is drawn as **bottom** and
+**center** (T82). **The last legend wins, whole**: its text and its own
+position words, nothing kept from an earlier one, whatever the two
+forms (T81). An empty block is an error, "No legend defined" (09, T90).
+burl records the text and the written words, nil for each word not
+written (Paul, 2026-10-04: "Record the words"), and draws nothing yet:
+`Diagram#legend`, `#legend_vertical`, `#legend_horizontal`.
 
 **S27. `!exit` ends the diagram.** Lines after it are not read (T76;
 `BlockUmlBuilder.java:110-113`).
@@ -1447,6 +1455,95 @@ T78-T80 were taken after the rest, by the fixer lane, as
 `scratchpad/fix/01/p1.puml`, `p4.puml`, `p3.puml`; `p5.puml`
 (`participant A` alone) drew one participant, exit 0.
 
+Transcripts T81-T83 were measured 2026-10-04 by lane-puml-gaps-66 with
+the 1.2026.3 binary run directly (`$PLANTUML -tsvg -pipe`, `$PLANTUML`
+the nix store path named at the top of this document), not through
+`oracle.sh`, and reduced to svg-text as above. In every probe the
+diagram's own texts are identical (`Alice` x=12, `Bob` x=66.7859, `hi`
+x=34.3929; heads at y=26.9659 unless a legend is on top) and the
+canvas is `viewBox="0 0 110 184"`; only the legend's text is listed.
+
+**T81** (g1-g3) -- two legends in one diagram. Exit 0 each; **the last
+one wins, whole**: its text and its own position, nothing merged from
+the first. One-line after one-line:
+```
+@startuml
+legend First
+legend Second
+Alice -> Bob : hi
+@enduml
+```
+
+```
+Second x=27.966 y=156.8078
+```
+
+A block `top left` then a block `bottom right`: only `L2`, at the right (as T72) and the bottom:
+
+```
+@startuml
+legend top left
+L1
+end legend
+legend bottom right
+L2
+end legend
+Alice -> Bob : hi
+@enduml
+```
+
+```
+L2 x=71.6218 y=156.8078
+```
+
+A block then a one-line legend: only the one-line one:
+
+```
+@startuml
+legend
+BlockLeg
+end legend
+legend LineLeg
+Alice -> Bob : hi
+@enduml
+```
+
+```
+LineLeg x=26.314 y=156.8078
+```
+
+**T82** (g4-g10) -- the position a legend takes when it does not say.
+Exit 0 each. A block with no position words, `bottom` alone, `center`
+alone, `bottom center` and the one-line form all draw `L1` at the same
+point, x=44.3109 y=156.8078: **the default is bottom, center**. For
+contrast, `bottom left` puts it at x=17 and `top` (alone, so centred)
+above the diagram at y=36.9659, pushing the heads down to y=81.0339;
+`right` is T72's x=71.6218.
+
+| probe | first line(s) | `L1` |
+|---|---|---|
+| g4 | `legend` | x=44.3109 y=156.8078 |
+| g5 | `legend bottom` | x=44.3109 y=156.8078 |
+| g6 | `legend center` | x=44.3109 y=156.8078 |
+| g7 | `legend bottom center` | x=44.3109 y=156.8078 |
+| g8 | `legend L1` | x=44.3109 y=156.8078 |
+| g9 | `legend bottom left` | x=17 y=156.8078 |
+| g10 | `legend top` | x=44.3109 y=36.9659 |
+
+The sources are T71's with the opening line changed (`legend` ->
+`legend bottom`, ...); g8 is T74's shape, `legend L1`.
+
+**T83** (g11-g13) -- the one-line form takes no position. Exit 0 each.
+The words after `legend` are the text, position words included; a
+colon is a separator only directly after the keyword:
+
+| probe | line | legend text drawn |
+|---|---|---|
+| g11 | `legend right Foo` | right Foo |
+| g12 | `legend top : Foo` | top : Foo |
+| g13 | `legend: Foo` | Foo |
+
+
 ## Where burl differs
 
 `CONFORMANCE.md`'s rows for this area first, then this document's
@@ -1466,7 +1563,7 @@ probe file, against `src/plantuml.cr` at `c43f5ab2`.
 | A trailing `'` is not a comment | kept | kept (T26, T27) | agrees |
 | `title`/`header`/`footer`/`caption` take the rest of the line | four fields | yes, **after a `:` or spaces separator, with quotes stripped** (T50, T51, T67) | disagreed, D10-D11: **FIXED** (`71ea4af6`), CONFORMANCE's row rewritten |
 | Any of them may open a block closed by `end title` etc. | yes | yes (T52-T54, T68) | agrees, except D12-D14: D12 and D14 **FIXED** (`71ea4af6`), D13 open; CONFORMANCE's row rewritten |
-| `legend` ... `end legend` | refused by name, block skipped | drawn (T71) | deliberate (not implemented): burl does not draw a legend. D17 **FIXED** (`71ea4af6`); CONFORMANCE's row now names the one-line form |
+| `legend` ... `end legend` | refused by name, block skipped | drawn (T71) | deliberate (not implemented): burl does not draw a legend. D17 **FIXED** (`71ea4af6`); CONFORMANCE's row now names the one-line form. **Read since 2026-10-04** (Paul: "Record the words"): `Diagram#legend` and its two position words, nil when not written (S26; T81-T83); drawing it is the renderer's |
 | Case of a keyword | case-insensitive | case-insensitive (T47, T54, T60, T75) -- **but `@startuml`/`@enduml` are case-sensitive** (T13) | agrees; burl also refuses `@STARTUML` (**burl:** `Unsupported construct="@STARTUML"`, not renderable), matching the oracle's rejection |
 | A rejected line reclassifies the diagram | one `Unsupported` element | T18/T19/T21: reclassified to `CLASS` **and drawn** with no `dot` on `PATH` | deliberate departure: burl reads sequence diagrams only, and refuses a line of another type by name. CONFORMANCE says the reclassified diagram then dies on `dot`; under 1.2026.3 it did not (open question Q3) |
 
@@ -1492,7 +1589,7 @@ feature file a fixed row's scenario is `@parser`, a deliberate one's is
 | D6 | `Alice -> Bob : hi /' tail '/` | label `hi` (T31) | label `"hi /' tail '/"` | **FIXED** (`71ea4af6`) |
 | D7 | A block comment whose `'/` is not at the end of its line | does not close; eats the rest, exit 200 (T33) | closes at any line *containing* `'/`, drops that line, parses on: t21 gives one message, renderable | **FIXED** (`71ea4af6`) |
 | D8 | Trailing `\` joins lines | joined (T36, T37, T39) | not joined: t25 gives label `"one \\"` and `Unsupported construct="two"`; t26 gives two `Unsupported` lines | **FIXED** (`71ea4af6`); it joins into `@enduml` too (T79) |
-| D9 | `newpage`, `@newpage`, `ignore newpage`, `autonewpage N` | in the sequence grammar (G16-G18; T43-T48) | refused with **`Reason::OutOfScope`, "not a line of the sequence grammar"** -- the wrong reason: they are in the grammar and not implemented, which is `NotImplemented` | **FIXED** (`71ea4af6`): `NotImplemented`, constructs `newpage` (also for `@newpage`), `ignore newpage`, `autonewpage` |
+| D9 | `newpage`, `@newpage`, `ignore newpage`, `autonewpage N` | in the sequence grammar (G16-G18; T43-T48) | refused with **`Reason::OutOfScope`, "not a line of the sequence grammar"** -- the wrong reason: they are in the grammar and not implemented, which is `NotImplemented` | **FIXED** (`71ea4af6`): `NotImplemented`, constructs `newpage` (also for `@newpage`), `ignore newpage`, `autonewpage`. *2026-10-04, lane-puml-06b, on Paul's ruling "Read it now":* `newpage`, `@newpage` and a titled `newpage` are read as a `Newpage` element, title kept; `ignore newpage` and `autonewpage` stay refused, `NotImplemented` |
 | D10 | `title: X`, `header: X`, `footer: X`, `caption: X` | text is `X` (T50, T67) | text keeps the colon: `title=": Colon Title"`, `header=": Colon Head"`, etc. | **FIXED** (`71ea4af6`) |
 | D11 | `title "X"` | text is `X` (T51) | `title="\"Quoted Title\""` | **FIXED** (`71ea4af6`) |
 | D12 | `end  title` (two spaces) | not a terminator; exit 200 (T55) | accepted (`\Aend\s*title\z`): `title="One"`, renderable | **FIXED** (`71ea4af6`): the block does not close, and is refused on its `title` line (`OutOfScope`, "a title block with no end title") |
@@ -1500,7 +1597,7 @@ feature file a fixed row's scenario is `@parser`, a deliberate one's is
 | D14 | A one-line text with no letter, digit, `_` or `.` (`title ---`) | exit 200 (T58) | `title="---"`, renderable | **FIXED** (`71ea4af6`): refused, `OutOfScope`, construct `title` |
 | D15 | A comment line inside a title block | removed (T64) | kept: `title="' hidden\nOne"` (the block is read raw, past the comment filter) | **FIXED** (`71ea4af6`) |
 | D16 | `left`/`right`/`center` before `header`/`footer` | accepted, one-line and block (T66, T68) | refused as `Unsupported construct="left"`, `"right"`, `"center"`; for the block form each body line and `endheader` become `Unsupported` too (t56: four elements) | **FIXED** (`71ea4af6`): read, and not recorded -- cosmetic |
-| D17 | One-line `legend X` | drawn (T74) | treated as a block opener: everything to end of source is skipped looking for `end legend`, so t60 is **incomplete** with one element | **FIXED** (`71ea4af6`): refused by name, `NotImplemented`, and the rest parses. The block form is tried first, as T72 and T80 show |
+| D17 | One-line `legend X` | drawn (T74) | treated as a block opener: everything to end of source is skipped looking for `end legend`, so t60 is **incomplete** with one element | **FIXED** (`71ea4af6`): refused by name, `NotImplemented`, and the rest parses. The block form is tried first, as T72 and T80 show. Since 2026-10-04 the one-line form is read as `Diagram#legend`, with no position (T83) |
 | D18 | An unclosed `title` block | exit 200 (T56) | not renderable, but `#title` swallows the rest: `title="One\nAlice -> Bob : hi\n@enduml"`, `complete=false`. Same outcome, recorded because the title text is wrong | **FIXED** (`71ea4af6`): the `title` line is refused and the lines after it are read; `complete` is true |
 | D19 | A second `@startuml` before `@enduml` | the first part is discarded (T9) | refused, as for two diagrams -- consistent with the deliberate row above | **DELIBERATE**: one fence is one picture, and a restart that discards the lines before it would break "no line is ever discarded" |
 | D20 | An unclosed block comment with two or more body lines before it | the frame is closed and what precedes the comment is drawn, exit 0 (T78) | the comment eats `@enduml`, so `complete=false` and nothing is drawn | **FIXED** (`c415a877`): the frame counts as closed when an end directive followed the comment, so what precedes it is drawn; with one body line or none it is D4's refusal (T35, T33). A frame with no end directive at all stays incomplete |

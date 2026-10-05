@@ -142,13 +142,20 @@ module PlantUML
     getter? footbox : Bool
     # `hide unlinked` and `hide stereotype`, as the source left them.
     getter hides : Hides
+    # The last `legend`'s text, and the position words its block opener
+    # wrote: nil for a word not written (drawn bottom center, 01 T82), and
+    # both nil for a one-line legend, which takes no position (T83).
+    getter legend : String?
+    getter legend_vertical : LegendVertical?
+    getter legend_horizontal : LegendHorizontal?
     # `false` when the source never closed its `@startuml` with an
     # `@enduml`, or never opened one.
     getter? complete : Bool
 
     def initialize(@name, @title, @header, @footer, @caption, @elements,
                    @participants : Array(Participant), @skinparams,
-                   @footbox, @complete, @hides = Hides.new)
+                   @footbox, @complete, @hides = Hides.new,
+                   @legend = nil, @legend_vertical = nil, @legend_horizontal = nil)
     end
 
     # Columns in the order they are drawn: **a stable sort, by `order`,

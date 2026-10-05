@@ -182,7 +182,7 @@ describe "01 lexical structure and the frame" do
   end
 
   describe "newpage" do
-    it "D9/T43-T48: refuses newpage and its friends as not implemented" do
+    it "D9/T43-T48: reads newpage, @newpage and a titled newpage, and refuses ignore newpage and autonewpage as not implemented" do
       d = parse(<<-PUML)
         @startuml
         ignore newpage
@@ -194,8 +194,10 @@ describe "01 lexical structure and the frame" do
         Alice -> Bob : two
         @enduml
         PUML
-      constructs(d).should eq ["ignore newpage", "autonewpage", "newpage", "newpage", "newpage"]
+      constructs(d).should eq ["ignore newpage", "autonewpage"]
       d.unsupported.map(&.reason).uniq.should eq [PlantUML::Unsupported::Reason::NotImplemented]
+      pages = d.elements.compact_map(&.as?(PlantUML::Newpage))
+      pages.map { |p| {p.line_number, p.title} }.should eq [{5, nil}, {6, nil}, {7, "Second Page"}]
       d.messages.size.should eq 2
     end
   end
@@ -272,18 +274,36 @@ describe "01 lexical structure and the frame" do
   end
 
   describe "legend" do
-    it "D17/T74: refuses a one-line legend by name without swallowing the rest" do
+    it "reads a legend's text and its opener's position words, nil when not written (T71-T74, T82)" do
+      d = parse("@startuml\nlegend\nL1\nL2\nend legend\nAlice -> Bob : hi\n@enduml")
+      {d.legend, d.legend_vertical, d.legend_horizontal}.should eq({"L1\nL2", nil, nil})
+      d.renderable?.should be_true
+      d = parse("@startuml\nlegend right\nL1\nendlegend\nAlice -> Bob : hi\n@enduml")
+      {d.legend, d.legend_vertical, d.legend_horizontal}
+        .should eq({"L1", nil, PlantUML::LegendHorizontal::Right})
+      d = parse("@startuml\nLEGEND TOP LEFT\nL1\nEND LEGEND\nAlice -> Bob : hi\n@enduml")
+      {d.legend, d.legend_vertical, d.legend_horizontal}
+        .should eq({"L1", PlantUML::LegendVertical::Top, PlantUML::LegendHorizontal::Left})
       d = parse("@startuml\nlegend Single Line Legend\nAlice -> Bob : hi\n@enduml")
-      constructs(d).should eq ["legend"]
-      d.unsupported.first.reason.should eq PlantUML::Unsupported::Reason::NotImplemented
+      {d.legend, d.legend_vertical, d.legend_horizontal}.should eq({"Single Line Legend", nil, nil})
       d.messages.size.should eq 1
       d.complete?.should be_true
+      parse("Alice -> Bob : hi").legend.should be_nil
     end
 
-    it "D17/T72: still reads `legend right` ... `endlegend` as a block" do
-      d = parse("@startuml\nlegend right\nL1\nendlegend\nAlice -> Bob : hi\n@enduml")
+    it "keeps the last legend whole, its position with it (T81)" do
+      d = parse("@startuml\nlegend top left\nL1\nend legend\nlegend LineLeg\nAlice -> Bob : hi\n@enduml")
+      {d.legend, d.legend_vertical, d.legend_horizontal}.should eq({"LineLeg", nil, nil})
+      d = parse("@startuml\nlegend First\nlegend bottom right\nL2\nend legend\nAlice -> Bob : hi\n@enduml")
+      {d.legend, d.legend_vertical, d.legend_horizontal}
+        .should eq({"L2", PlantUML::LegendVertical::Bottom, PlantUML::LegendHorizontal::Right})
+    end
+
+    it "refuses an empty legend block as out of scope, as the oracle does (09 T90, M27)" do
+      d = parse("@startuml\nlegend\nend legend\nAlice -> Bob : hi\n@enduml")
       constructs(d).should eq ["legend"]
-      d.messages.size.should eq 1
+      d.unsupported.first.reason.should eq PlantUML::Unsupported::Reason::OutOfScope
+      d.legend.should be_nil
     end
   end
 end

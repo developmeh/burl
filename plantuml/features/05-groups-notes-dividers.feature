@@ -2223,8 +2223,8 @@ Feature: Groups, notes, dividers, delays, gaps and references
     Then the oracle's output matches transcript 85 of 05-groups-notes-dividers.md
 
   @parser
-  Scenario: burl refuses newpage by name
-    # T85; D29
+  Scenario: burl reads newpage as a page break between messages
+    # T85; D29, read since Paul's 2026-10-04 ruling "Read it now"
     Given the diagram:
       """
       @startuml
@@ -2234,8 +2234,9 @@ Feature: Groups, notes, dividers, delays, gaps and references
       @enduml
       """
     When it is parsed
-    Then line 3 is unsupported as "newpage"
+    Then element 2 is a Newpage
     And there are 2 messages
+    And it is renderable
 
   @oracle
   Scenario: ignore newpage makes every later newpage a no-op

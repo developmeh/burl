@@ -468,12 +468,11 @@ Feature: Autonumber
     When it is parsed
     Then line 2 is unsupported as "autonumber"
 
-  # D13; T22
-  # DEFECT: not this area's to fix -- `newpage` is refused by area 01/05's
-  # dispatch, and the numbering across pages is the fold's (renderer).
-  # Flips when newpage is read.
-  @parser @defect
-  Scenario: A numbered diagram with newpage is not renderable in burl
+  # D13; T22. Fixed by reading `newpage` (Paul, 2026-10-04: "Read it
+  # now"); the numbering across it is asserted by "The numbering carries
+  # across newpage" below.
+  @parser
+  Scenario: A numbered diagram with newpage is renderable
     Given the diagram:
       """
       @startuml
@@ -484,7 +483,7 @@ Feature: Autonumber
       @enduml
       """
     When it is parsed
-    Then it is not renderable
+    Then it is renderable
 
   # ------------------------------------------------------ renderer: the fold
 

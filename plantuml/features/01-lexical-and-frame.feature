@@ -1080,7 +1080,7 @@ Feature: The lexical layer and the frame of a PlantUML sequence diagram
     When it is run through the oracle as svg
     Then the oracle's output contains "Upper"
 
-  # T75 minus the legend, which burl refuses
+  # T75 minus the legend, which burl refused when this was written (it is read now: see the legend section)
   @parser
   Scenario: The header, footer and caption keywords are case-insensitive
     Given the diagram:
@@ -1121,10 +1121,11 @@ Feature: The lexical layer and the frame of a PlantUML sequence diagram
 
   # ---------------------------------------------------------------- newpage
 
-  # D9, fixed: refused as NotImplemented, no longer OutOfScope. No step
-  # reads the reason; spec/frame_spec.cr asserts it.
+  # D9, read since Paul's 2026-10-04 ruling "Read it now" (it was
+  # refused as NotImplemented). Drawing it as separate pages is the
+  # renderer's (plan 193, slice 5's AC).
   @parser
-  Scenario: newpage is refused
+  Scenario: newpage is read as a page break and the diagram stays renderable
     Given the diagram:
       """
       @startuml
@@ -1134,8 +1135,25 @@ Feature: The lexical layer and the frame of a PlantUML sequence diagram
       @enduml
       """
     When it is parsed
-    Then line 3 is unsupported as "newpage"
-    And it is not renderable
+    Then element 2 is a Newpage
+    And the newpage at element 2 has no title
+    And there are 2 messages
+    And it is renderable
+
+  # T44: the title is read and kept, though 1.2026.3 does not draw it
+  @parser
+  Scenario: newpage keeps the title written after it
+    Given the diagram:
+      """
+      @startuml
+      Alice -> Bob : page one
+      newpage Second Page
+      Alice -> Bob : page two
+      @enduml
+      """
+    When it is parsed
+    Then element 2 is a Newpage
+    And the newpage at element 2 is titled "Second Page"
 
   # T43
   @oracle
@@ -1198,9 +1216,9 @@ Feature: The lexical layer and the frame of a PlantUML sequence diagram
     Then the oracle exits 0
     And the oracle's output does not contain "Second Page"
 
-  # D9, fixed: named as the construct it is, newpage.
+  # D9: read as the construct it is, newpage.
   @parser
-  Scenario: @newpage is refused as newpage
+  Scenario: @newpage is read as a newpage
     Given the diagram:
       """
       @startuml
@@ -1210,7 +1228,8 @@ Feature: The lexical layer and the frame of a PlantUML sequence diagram
       @enduml
       """
     When it is parsed
-    Then line 3 is unsupported as "newpage"
+    Then element 2 is a Newpage
+    And it is renderable
 
   # T46
   @oracle
@@ -1256,7 +1275,7 @@ Feature: The lexical layer and the frame of a PlantUML sequence diagram
       """
     When it is parsed
     Then line 2 is unsupported as "ignore newpage"
-    And line 4 is unsupported as "newpage"
+    And element 3 is a Newpage
 
   # T45
   @oracle
@@ -1306,7 +1325,7 @@ Feature: The lexical layer and the frame of a PlantUML sequence diagram
   # ---------------------------------------------------------------- title
 
   # CONFORMANCE.md: "reads title, header, footer and caption". T49 minus
-  # the one-line legend (D17).
+  # the one-line legend (D17), which is read now: see the legend section.
   @parser
   Scenario: title, header, footer and caption each take the rest of their line
     Given the diagram:
@@ -1966,23 +1985,122 @@ Feature: The lexical layer and the frame of a PlantUML sequence diagram
 
   # ---------------------------------------------------------------- legend
 
-  # CONFORMANCE.md: legend ... end legend, "not yet". Deliberate: not implemented.
+  # CONFORMANCE.md: legend ... end legend. Read since 2026-10-04 (Paul:
+  # "Record the words"): the text, and the position words, nil when not written
   @parser
-  Scenario: A legend block is refused by name and the rest still parses
+  Scenario: A legend block is read, with no placement when its opener writes none
     Given the diagram:
       """
       @startuml
       legend
       L1
+      end legend
+      Alice -> Bob : hi
+      @enduml
+      """
+    When it is parsed
+    Then the diagram's legend is "L1"
+    And the diagram's legend has no placement
+    And there are 1 messages
+    And it is renderable
+
+  # T72
+  @parser
+  Scenario: A legend block's horizontal word is recorded alone
+    Given the diagram:
+      """
+      @startuml
+      legend right
+      L1
+      endlegend
+      Alice -> Bob : hi
+      @enduml
+      """
+    When it is parsed
+    Then the diagram's legend is "L1"
+    And the diagram's legend is placed right
+
+  # T73
+  @parser
+  Scenario: A legend block's vertical and horizontal words are both recorded
+    Given the diagram:
+      """
+      @startuml
+      legend top left
+      L1
+      end legend
+      Alice -> Bob : hi
+      @enduml
+      """
+    When it is parsed
+    Then the diagram's legend is "L1"
+    And the diagram's legend is placed top left
+
+  # T82 (probe g5): bottom alone, drawn at the default's point; recorded as written
+  @parser
+  Scenario: A legend block's vertical word is recorded alone
+    Given the diagram:
+      """
+      @startuml
+      legend bottom
+      L1
+      end legend
+      Alice -> Bob : hi
+      @enduml
+      """
+    When it is parsed
+    Then the diagram's legend is "L1"
+    And the diagram's legend is placed bottom
+
+  # T81 (g2): the last legend wins whole, its own position with it
+  @parser
+  Scenario: The last legend block wins, with its own placement
+    Given the diagram:
+      """
+      @startuml
+      legend top left
+      L1
+      end legend
+      legend bottom right
       L2
       end legend
       Alice -> Bob : hi
       @enduml
       """
     When it is parsed
-    Then line 2 is unsupported as "legend"
-    And there are 1 messages
-    And it is not renderable
+    Then the diagram's legend is "L2"
+    And the diagram's legend is placed bottom right
+
+  # T81 (g3): a later legend with no position words resets the placement
+  @parser
+  Scenario: A later one-line legend replaces a placed block and leaves no placement
+    Given the diagram:
+      """
+      @startuml
+      legend top left
+      BlockLeg
+      end legend
+      legend LineLeg
+      Alice -> Bob : hi
+      @enduml
+      """
+    When it is parsed
+    Then the diagram's legend is "LineLeg"
+    And the diagram's legend has no placement
+
+  # T81 (g1)
+  @parser
+  Scenario: The last one-line legend wins
+    Given the diagram:
+      """
+      @startuml
+      legend First
+      legend Second
+      Alice -> Bob : hi
+      @enduml
+      """
+    When it is parsed
+    Then the diagram's legend is "Second"
 
   # T71
   @oracle
@@ -2032,10 +2150,10 @@ Feature: The lexical layer and the frame of a PlantUML sequence diagram
     When it is run through the oracle as svg
     Then the oracle's output matches transcript 73 of 01-lexical-and-frame.md
 
-  # D17, fixed: the one-line form is refused by name (the legend is not
-  # implemented) and no longer taken for a block opener.
+  # D17, fixed twice: no longer taken for a block opener (71ea4af6), and
+  # read since 2026-10-04 rather than refused by name
   @parser
-  Scenario: A one-line legend is refused by name and the rest still parses
+  Scenario: A one-line legend is read and the rest still parses
     Given the diagram:
       """
       @startuml
@@ -2044,9 +2162,51 @@ Feature: The lexical layer and the frame of a PlantUML sequence diagram
       @enduml
       """
     When it is parsed
-    Then line 2 is unsupported as "legend"
+    Then the diagram's legend is "Single Line Legend"
+    And the diagram's legend has no placement
     And there are 1 messages
-    And it is not renderable
+    And it is renderable
+
+  # T83 (g11): the one-line form takes no position; the words are its text
+  @parser
+  Scenario: A one-line legend's position words are its text
+    Given the diagram:
+      """
+      @startuml
+      legend right Foo
+      Alice -> Bob : hi
+      @enduml
+      """
+    When it is parsed
+    Then the diagram's legend is "right Foo"
+    And the diagram's legend has no placement
+
+  # T83 (g12): a colon separates only directly after the keyword
+  @parser
+  Scenario: A colon after a one-line legend's first word is text
+    Given the diagram:
+      """
+      @startuml
+      legend top : Foo
+      Alice -> Bob : hi
+      @enduml
+      """
+    When it is parsed
+    Then the diagram's legend is "top : Foo"
+    And the diagram's legend has no placement
+
+  # T83 (g13)
+  @parser
+  Scenario: A colon directly after legend separates its text
+    Given the diagram:
+      """
+      @startuml
+      legend: Foo
+      Alice -> Bob : hi
+      @enduml
+      """
+    When it is parsed
+    Then the diagram's legend is "Foo"
 
   # T74
   @oracle

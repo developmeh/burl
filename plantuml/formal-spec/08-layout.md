@@ -560,6 +560,9 @@ tile 12 taller (T37). The spec follows 1.2026.8.
   line at the break (T46); 1.2026.3's teoz drew page one with the full
   diagram's height. burl's parser refuses `newpage` (it is
   `Unsupported`, out of scope), so this is recorded, not required.
+  *2026-10-04:* the parser reads `newpage` now (Paul, "Read it now"), as
+  a `Newpage` element, so this layout is required: plan 193's slice 5
+  AC says a diagram with `newpage` is drawn as separate pages.
 
 ### 8.11 Create and destroy
 
@@ -694,7 +697,7 @@ measure, not from a constant.
 | divider padding / extra height / extra width | 4 / +20 / +30 | `ComponentRoseDivider.java:67, 129-136` | `divider_*` |
 | delay padding / extra height | 4 top-bottom / +20 | `ComponentRoseDelayText.java:54, 73-75` | `delay_height` |
 | default gap | 25 | `SequenceDiagram.java:278-279` | `gap_default` |
-| newpage height | 1 + 2 × 10 | `NewpageTile.java:52, 103-105` | not needed (burl refuses `newpage`) |
+| newpage height | 1 + 2 × 10 | `NewpageTile.java:52, 103-105` | needed since 2026-10-04: burl reads `newpage` (slice 5) |
 | box frame overhang | 4 | `Doll.java:206-207` | `box_overhang` |
 | box separation | 10 + pad before, 20 + 2 pad between | `Doll.java:253, 269` | `box_gap`, `box_padding` |
 | group clearance for the next column (1.2026.8) | 16 + 9 | `GroupingTile.java:425, 433` | `frame_padding_x + frame_margin_right` |
@@ -3665,7 +3668,7 @@ first, then extended.
 | The column after a group | 1.2026.3: the frame may overlap it; 1.2026.8: pushed 9 clear (T41) | 1.2026.8 | Follows the `CONFORMANCE.md` oracle |
 | `else` row height | 1.2026.3: 12 taller than 1.2026.8 (T37) | 1.2026.8 | Same |
 | A destroyed participant's lifeline | 1.2026.3: to the footbox; 1.2026.8: stops at the destroy (T49) | 1.2026.8 | Same |
-| `newpage`, `ref over`, `note across`, `&` | Laid out (§8.10, T46, T59, §8.8, T58) | Refused by the parser today (`Unsupported`); the layout here is recorded for when they are admitted | A refused construct is named, never drawn wrong (`CONFORMANCE.md`, *What it refuses*) |
+| `newpage`, `ref over`, `note across`, `&` | Laid out (§8.10, T46, T59, §8.8, T58) | Refused by the parser when this was written (`Unsupported`); the layout here is recorded for when they are admitted. *2026-10-04:* `newpage` is admitted (a `Newpage` element), so its pages are slice 5's to draw | A refused construct is named, never drawn wrong (`CONFORMANCE.md`, *What it refuses*) |
 | `skinparam ParticipantPadding` | Ignored by teoz, with a warning banner drawn on the canvas (T55) | Ignored, no banner | `Skinparam::LAYOUT` lists it; under teoz it changes no geometry. A banner in the picture is not layout |
 
 ### `CONFORMANCE.md`'s nine layout rows

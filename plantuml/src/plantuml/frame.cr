@@ -5,8 +5,31 @@
 # `dispatch`.
 
 module PlantUML
+  # The vertical word of a `legend top|bottom ...` block opener (G24).
+  # `Diagram#legend_vertical` is nil when none was written, which the
+  # reference implementation draws as bottom (T82).
+  enum LegendVertical
+    Top
+    Bottom
+  end
+
+  # The horizontal word of a `legend ... left|right|center` block opener
+  # (G24). `Diagram#legend_horizontal` is nil when none was written, which
+  # the reference implementation draws as center (T82).
+  enum LegendHorizontal
+    Left
+    Right
+    Center
+  end
+
   # :nodoc:
   class Parser
+    # The last legend read, whole: its text and the position words its
+    # own opener wrote, nil for each word not written (T81).
+    @legend : String? = nil
+    @legend_vertical : LegendVertical? = nil
+    @legend_horizontal : LegendHorizontal? = nil
+
     # PlantUML's `%s`: `\s` plus the non-breaking space (the grammar's `ws`).
     private FRAME_WS = %q([\s\x{00A0}])
 
@@ -32,7 +55,7 @@ module PlantUML
 
     # G20, G22, G23, G24: the block openers.
     private HEADING_BLOCK = /\A(?:(?:left|right|center)#{FRAME_WS}*)?(?:title|header|footer|caption)\z/i
-    private LEGEND_BLOCK  = /\Alegend(?:#{FRAME_WS}+(?:top|bottom))?(?:#{FRAME_WS}+(?:left|right|center))?\z/i
+    private LEGEND_BLOCK  = /\Alegend(?:#{FRAME_WS}+(top|bottom))?(?:#{FRAME_WS}+(left|right|center))?\z/i
 
     # G16-G18.
     private NEWPAGE     = /\A@?newpage(?:(?:#{FRAME_WS}*:#{FRAME_WS}*|#{FRAME_WS}+)(.*))?\z/i
@@ -209,28 +232,25 @@ module PlantUML
       return nil if head[1]? && !{"header", "footer"}.includes?(key)
 
       # The block forms are tried first (T72: `legend right` opens one).
-      opener = key == "legend" ? LEGEND_BLOCK.matches?(text) : HEADING_BLOCK.matches?(text)
+      opener = key == "legend" ? LEGEND_BLOCK.match(text) : HEADING_BLOCK.match(text)
       if opener && (block = read_block(key, lines, index))
         body, after = block
-        if key == "legend"
-          unsupported(number, raw, "legend", Unsupported::Reason::NotImplemented)
-        elsif body.empty?
-          # D13: an empty block is an error in the oracle (T57, T69, T70).
+        if body.empty?
+          # D13: an empty block is an error in the oracle (T57, T69, T70);
+          # for a legend it is "No legend defined" (09, T90, M27).
           unsupported(number, raw, key, Unsupported::Reason::OutOfScope,
             "an empty #{key} block")
         else
-          set_heading(key, body.join("\n"))
+          set_heading(key, body.join("\n"), opener)
         end
         return after
       end
 
       # Then the one-line form (T74; and `legend right` with no end, p3).
+      # A one-line legend takes no position: every word after `legend` is
+      # its text, `right` and `top` included (T83).
       if (m = HEADING_LINE.match(text)) && (value = heading_text(m[1]))
-        if key == "legend"
-          unsupported(number, raw, "legend", Unsupported::Reason::NotImplemented)
-        else
-          set_heading(key, value)
-        end
+        set_heading(key, value)
       elsif opener
         # D12, D18: a block that never closes is a syntax error on its
         # opening line (T55, T56). The lines after it are read again.
@@ -252,12 +272,20 @@ module PlantUML
       end
     end
 
-    private def set_heading(key, value) : Nil
+    # `opener` is the block opener's match, or nil for the one-line form.
+    # Only a legend's carries anything: `LEGEND_BLOCK`'s two position words.
+    private def set_heading(key, value, opener : Regex::MatchData? = nil) : Nil
       case key
       when "title"   then @title = value
       when "header"  then @header = value
       when "footer"  then @footer = value
       when "caption" then @caption = value
+      when "legend"
+        # The last legend wins whole, its position included: a later legend
+        # with no position words leaves both nil, whatever came before (T81).
+        @legend = value
+        @legend_vertical = opener.try(&.[1]?).try { |w| LegendVertical.parse(w) }
+        @legend_horizontal = opener.try(&.[2]?).try { |w| LegendHorizontal.parse(w) }
       end
     end
 
@@ -281,20 +309,24 @@ module PlantUML
       nil
     end
 
-    # D9: in the sequence grammar (G16-G18) and not implemented. False
-    # when the line is not one of them after all.
+    # G16-G18. `newpage`, with or without a title, is a `Newpage`
+    # element (Paul, 2026-10-04: "Read it now"); `ignore newpage` and
+    # `autonewpage` are still refused, not implemented (D9). False when
+    # the line is not one of them after all.
     private def newpage(text, raw, number) : Bool
       construct = if IGNORE_PAGE.matches?(text)
                     "ignore newpage"
                   elsif AUTONEWPAGE.matches?(text)
                     "autonewpage"
-                  else
-                    title = NEWPAGE.match!(text)[1]?
-                    # G16's page title needs a letter, digit, `_` or `.`.
-                    return false if title && !TEXT_CHAR.matches?(title)
-                    "newpage"
                   end
-      unsupported(number, raw, construct, Unsupported::Reason::NotImplemented)
+      if construct
+        unsupported(number, raw, construct, Unsupported::Reason::NotImplemented)
+        return true
+      end
+      title = NEWPAGE.match!(text)[1]?
+      # G16's page title needs a letter, digit, `_` or `.`.
+      return false if title && !TEXT_CHAR.matches?(title)
+      @elements << Newpage.new(number, raw, title)
       true
     end
 
@@ -305,6 +337,23 @@ module PlantUML
         break if terminator.match(line.strip)
       end
       index
+    end
+  end
+
+  # `newpage` and `newpage title` (G16): the diagram continues on a new
+  # page. The element stream runs straight through it -- autonumber
+  # keeps counting across it (06, T22) -- and splitting the picture into
+  # pages is the renderer's.
+  #
+  # ```
+  # d = PlantUML.parse("A -> B : one\nnewpage second\nA -> B : two")
+  # d.elements[1].as(PlantUML::Newpage).title # => "second"
+  # ```
+  class Newpage < Element
+    # The page's title, as written; nil for a bare `newpage`.
+    getter title : String?
+
+    def initialize(@line_number, @source, @title = nil)
     end
   end
 end
