@@ -1,0 +1,11 @@
+@startuml
+A -> B : x
+note left : one
+note right
+a
+b
+c
+end note
+B -> B : self
+note right : a note on the rightmost column
+@enduml

@@ -1,0 +1,7 @@
+@startuml
+participant A
+participant LongName
+A -> LongName : a label much longer than the gap here
+LongName ->] : x
+[-> A : y
+@enduml

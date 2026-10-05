@@ -109,18 +109,25 @@ module TxtTranscripts
 
   # One transcript's pictures, fragments and rows. Its first fence is the
   # source, unless that fence is itself a picture (a transcript whose
-  # source is given in prose), and then it has none. A row is a
-  # one-line fragment.
+  # source is given in prose), and then it has none. A later fence that
+  # opens with `@startuml` is the source of the pictures after it: a
+  # transcript may record several diagrams, each with its picture (05
+  # T112). A row is a one-line fragment, of the first source.
   def self.of_transcript(file : String, label : String?, fences : Array(Fence), rows : Array({Int32, String})) : Array(Picture)
     return [] of Picture if label.nil? || fences.empty?
     first = fences.first[1]
     source = first.any? { |x| BOX.matches?(x) } ? nil : first.join('\n')
+    current = source
     result = [] of Picture
     fences.each_with_index do |(at, body, range), i|
       next if i == 0 && source
+      if body.first?.try(&.strip) == "@startuml"
+        current = body.join('\n')
+        next
+      end
       fragment = fragment?(body)
       next unless fragment || picture?(body)
-      result << Picture.new(file, label, result.size + 1, at, source, body, range, fragment)
+      result << Picture.new(file, label, result.size + 1, at, current, body, range, fragment)
     end
     rows.each do |(at, row)|
       result << Picture.new(file, label, result.size + 1, at, source, [row], nil, true, row: true)
