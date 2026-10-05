@@ -1,0 +1,5 @@
+@startuml
+create Zed
+Bob --> Zed ++
+deactivate C
+@enduml

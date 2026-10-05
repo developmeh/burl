@@ -1,0 +1,5 @@
+@startuml
+A -> New ** : star
+activate Bob
+deactivate New
+@enduml

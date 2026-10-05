@@ -18,6 +18,8 @@ module PlantUML
         getter height : Int32
         # Its activation bars.
         getter life = Life.new
+        # The y its creating message gives it (`LivingParticipantBox.create`).
+        property create : Float64? = nil
 
         def initialize(@x, @lines)
           @width = Width.display(@lines).tdiv(2) * 2 + 3
@@ -63,6 +65,8 @@ module PlantUML
         # The columns its life events deactivated or destroyed
         # (`noActivationAuthorized2`).
         getter ended = [] of Int32
+        # It creates its receiver (`create`, `**`).
+        property? creates = false
 
         def initialize(@from, @to, @lines, @dotted, @both, @reverse_define, @hidden)
         end
@@ -81,9 +85,13 @@ module PlantUML
 
         # `AbstractMessage.isActivateAndDeactive`: its first life event
         # activates, and one deactivates or destroys. Such a message is
-        # given 30 more (`marginActivateAndDeactive`) -- 30 rows of text.
+        # given 30 more (`marginActivateAndDeactive`) -- 30 rows of text. A
+        # message that creates never is: its first life event is the CREATE
+        # queued before it (`SequenceDiagram.addMessage` adds `pendingCreate`
+        # first, and `**` queues one the same way), so `firstIsActivate`
+        # stays false whatever is tied to it after.
         def activate_and_deactivate? : Bool
-          @life_kinds.first? == LifeEv::Kind::Activate &&
+          !@creates && @life_kinds.first? == LifeEv::Kind::Activate &&
             (deactivates? || @life_kinds.includes?(LifeEv::Kind::Destroy))
         end
 
@@ -240,9 +248,14 @@ module PlantUML
         anchors = GroupFold.group_fold(@diagram.elements).note_anchor
         msgs = {} of Int32 => Msg
         last = nil.as(Msg?)
+        pending = nil.as(Int32?)
         @diagram.elements.each_with_index do |el, i|
           case el
           when Lifeline
+            if el.action.create?
+              pending = index[el.target]
+              next
+            end
             life_event(index[el.target], LifeEv::Kind.parse(el.action.to_s), last, command: true)
           when Message
             if el.sender.in?("[", "]") || el.receiver.in?("[", "]")
@@ -252,6 +265,8 @@ module PlantUML
             a = el.arrow
             m = Msg.new(index[el.sender], index[el.receiver], Classic.display(el.label),
               a.style.dotted?, Classic.both_ways?(a), a.direction.right_to_left?, a.hidden?)
+            m.creates = el.creates? || pending == m.to
+            pending = nil
             msgs[i] = m
             @events << m
             last = m
@@ -352,6 +367,12 @@ module PlantUML
             next
           end
           row = m.row_height
+          if m.creates?
+            # `ArrowAndParticipant.getPreferredHeight`; the column is created
+            # half way down the row.
+            row = {row, @boxes[m.to].height}.max
+            @boxes[m.to].create = m.y + row / 2.0
+          end
           # The reference pushes the arrow once per note, inside its loop
           # over them: two notes move it the whole difference.
           m.dy = (row - m.height) / 2.0 * m.notes.size
@@ -381,6 +402,7 @@ module PlantUML
         else
           l, r = ends(m)
           len = m.width + @boxes[l].life.right_shift(m.arrow_y) + @boxes[r].life.left_shift(m.arrow_y)
+          len += create_pad(m) if m.creates? # `getArrowOnlyWidth`
           constrain(slot(m.from), slot(m.to), len)
         end
       end
@@ -512,6 +534,7 @@ module PlantUML
         in LifeEv then ev.kind.destroy? ? {@boxes[ev.col].center - 1.5, 3.0} : {0.0, 0.0}
         in Msg
           w = ev.self? ? self_width(ev) : {ev.width.to_f, actual_width(ev)}.max
+          w += create_pad(ev) if ev.creates?
           start = start_x(ev)
           ev.notes.each do |n|
             shift = n.place.right? ? @boxes[n.p1].life.right_shift(ev.arrow_y) + 5 : 0.0
@@ -570,26 +593,27 @@ module PlantUML
       # and a note blanks the lifeline inside it and marks where its
       # rules cross one.
       private def draw(area : CharArea) : Nil
-        playground(area)
-        @boxes.each { |b| draw_lifeline(area, b) }
-        @boxes.each { |b| draw_head(area, b, (@head_height - b.height).to_f, true) }
+        playground(area, false)
+        @boxes.each { |b| draw_lifeline(area, b) unless shown(b).none? }
+        @boxes.each { |b| draw_head(area, b, (@head_height - b.height).to_f, true) if shown(b).normal? }
         if @diagram.footbox?
-          @boxes.each { |b| draw_head(area, b, (@total_height - @head_height - 1).to_f, false) }
+          @boxes.each { |b| draw_head(area, b, (@total_height - @head_height - 1).to_f, false) unless shown(b).none? }
         end
-        playground(area)
+        playground(area, true)
       end
 
       # `DrawableSet.drawPlaygroundU`: every column's bars, then every
       # event.
-      private def playground(area : CharArea) : Nil
+      private def playground(area : CharArea, foreground : Bool) : Nil
         @boxes.each { |b| draw_bars(area, b) }
-        @events.each { |ev| draw_event(area, ev) }
+        @events.each { |ev| draw_event(area, ev, foreground) }
       end
 
-      private def draw_event(area : CharArea, ev : Event) : Nil
+      private def draw_event(area : CharArea, ev : Event, foreground : Bool) : Nil
         case ev
         in Msg
           draw_msg(area, ev)
+          draw_created_head(area, ev) if foreground && ev.creates?
           ev.notes.each { |n| draw_note(area, n) }
         in NoteEv then draw_note(area, ev)
         in ExoEv  then draw_exo(area, ev)
@@ -618,8 +642,9 @@ module PlantUML
       # and `hide footbox` shows.
       private def draw_lifeline(area : CharArea, b : Box) : Nil
         width = b.width + 2 * OUT_MARGIN
-        g = Translated.new(area, b.x.to_i, @head_height)
-        g.v_line('│', (width - 1).tdiv(2), -3, @free_y - @head_height + 1)
+        top = shown(b).created? ? b.create.not_nil!.to_i : @head_height
+        g = Translated.new(area, b.x.to_i, top)
+        g.v_line('│', (width - 1).tdiv(2), -3, @free_y + 1 - top)
       end
 
       # `ComponentTextParticipant.drawU`, as a head or a footbox.
@@ -638,7 +663,9 @@ module PlantUML
 
       private def draw_msg(area : CharArea, m : Msg) : Nil
         dy = m.self? ? m.self_dy : 0.0
-        g = Translated.new(area, start_x(m).to_i, (m.arrow_y + dy).to_i)
+        x = start_x(m)
+        x += create_pad(m) if m.creates? && x >= @boxes[m.to].x
+        g = Translated.new(area, x.to_i, (m.arrow_y + dy).to_i)
         return if m.hidden?
         m.self? ? draw_self(g, m) : draw_arrow(g, m)
       end
@@ -646,7 +673,8 @@ module PlantUML
       # `ComponentTextArrow.drawU`.
       private def draw_arrow(g : Translated, m : Msg) : Nil
         rightward = @boxes[m.to].center > @boxes[m.from].center
-        draw_arrow_body(g, actual_width(m).to_i, m.height, m.lines, m.dotted?, rightward, m.both?)
+        width = actual_width(m) - (m.creates? ? create_pad(m) : 0.0)
+        draw_arrow_body(g, width.to_i, m.height, m.lines, m.dotted?, rightward, m.both?)
       end
 
       # `ComponentTextArrow.drawU` itself, for a message between columns or

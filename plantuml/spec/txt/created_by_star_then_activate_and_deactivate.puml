@@ -1,0 +1,6 @@
+@startuml
+participant A
+A -> Z ** : star
+activate A
+deactivate A
+@enduml

@@ -1,0 +1,8 @@
+@startuml
+participant A
+participant B
+create Z
+A -> Z : new
+activate B
+deactivate B
+@enduml

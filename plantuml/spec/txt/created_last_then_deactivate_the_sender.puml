@@ -1,0 +1,5 @@
+@startuml
+create New
+New <- Bob ++ : new
+deactivate Bob
+@enduml

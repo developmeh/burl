@@ -1,0 +1,6 @@
+@startuml
+A -> B : hi
+create C
+A -> C : make
+C -> A : back
+@enduml

@@ -1,0 +1,7 @@
+@startuml
+participant A
+participant B
+create C
+B -> C : new
+A -> C : x
+@enduml
