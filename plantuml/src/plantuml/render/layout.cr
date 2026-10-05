@@ -113,7 +113,9 @@ module PlantUML::Render
     # `from_anchor`. `from` must be an earlier column.
     def at_least(column : Int32, anchor : Anchor, from : Int32, from_anchor : Anchor, gap : Float64) : Nil
       raise ArgumentError.new("a constraint must point from an earlier column (#{from} -> #{column})") unless from < column
-      @constraints << Constraint.new(column, anchor, from, from_anchor, gap)
+      k = Constraint.new(column, anchor, from, from_anchor, gap)
+      @constraints << k
+      @log << -> { raise_to(@columns[column], bound(k)) }
     end
 
     # `column`'s `anchor` is at least `gap` right of body x 0, the
@@ -121,6 +123,7 @@ module PlantUML::Render
     # message, §8.6: C_A >= 0 + W).
     def at_least_origin(column : Int32, anchor : Anchor, gap : Float64) : Nil
       @origin << {column, anchor, gap}
+      @log << -> { raise_to(@columns[column], gap - offset(@columns[column], anchor)) }
     end
 
     @origin = [] of {Int32, Anchor, Float64}
@@ -133,6 +136,7 @@ module PlantUML::Render
     # make `solve` repeat its pass.
     def at_least_x(column : Int32, anchor : Anchor, &bound : -> Float64) : Nil
       @placed << {column, anchor, bound}
+      @log << -> { raise_to(@columns[column], bound.call - offset(@columns[column], anchor)) }
     end
 
     @placed = [] of {Int32, Anchor, Proc(Float64)}
@@ -154,12 +158,44 @@ module PlantUML::Render
           moved ||= (left - c.left).abs > 1e-9
           c.left = left
         end
-        return unless moved
+        return check_first_reads unless moved
       end
       raise Refused.new("a layout whose columns do not settle in #{PASSES} passes")
     end
 
     PASSES = 100
+
+    # Every registration as one application of it, in the order it was
+    # made: what 1.2026.8's `RealLine.compile` does on its first pass,
+    # each force once, from the columns as their spacing first puts them.
+    @log = [] of Proc(Nil)
+
+    private def raise_to(c : Column, left : Float64) : Nil
+      c.left = left if left > c.left
+    end
+
+    # A value 1.2026.8 reads once and caches (`RealMax`, `RealMin`): `read`
+    # is taken at this point in the first pass, and `check` given it once
+    # x is solved, the columns back where `solve` put them (T82, G2).
+    def first_read(read : -> Float64, &check : Float64 -> Nil) : Nil
+      @reads << {@log.size, read, check}
+    end
+
+    @reads = [] of {Int32, Proc(Float64), Proc(Float64, Nil)}
+
+    private def check_first_reads : Nil
+      return if @reads.empty?
+      solved = @columns.map(&.left)
+      @columns.each { |c| c.left = 0.0 }
+      values = [] of Float64
+      @log.each_with_index do |apply, i|
+        @reads.each { |mark, read, _| values << read.call if mark == i }
+        apply.call
+      end
+      @reads.each { |mark, read, _| values << read.call if mark == @log.size }
+      @columns.each_with_index { |c, i| c.left = solved[i] }
+      @reads.zip(values).each { |(_, _, check), v| check.call(v) }
+    end
 
     private def bound(k : Constraint) : Float64
       from = @columns[k.from]
@@ -224,6 +260,11 @@ module PlantUML::Render
 
     def open(tile : Tile) : Nil
       add(tile)
+      @open << tile
+    end
+
+    # Opens a container already placed: a `&` group, in its row.
+    def open_placed(tile : Tile) : Nil
       @open << tile
     end
 
@@ -492,6 +533,16 @@ module PlantUML::Render
     # A1 over A4's spacing and every tile's constraints.
     private def solve_x(ctx : Context, tiles : Array(Tile)) : Nil
       x = XSolver.new(ctx.columns)
+      # In 1.2026.8's order (`SequenceDiagramFileMakerTeoz.java:112-115`):
+      # boxes, the columns' spacing, then the tiles, a group's children
+      # before its own (`GroupingTile.addConstraints`), and the `&` pushes
+      # last (`PlayingSpace.addConstraints`). The solution does not depend
+      # on it; the first pass `XSolver#first_read` replays does.
+      # (Measured on burl-ff's 302 group sources: children-first alone or the
+      # pushes last alone gives the same verdicts; what matters is that a
+      # push comes after its own members, as group-126 in render_groups_spec
+      # shows.)
+      ctx.box_frames.each(&.constrain(ctx, x))
       (1...ctx.columns.size).each do |i|
         # 1.2026.8 counts margins in this gap too (posA >= posE + 10), but
         # every margin today is a box's, and a box's own constraints
@@ -499,9 +550,14 @@ module PlantUML::Render
         # left out here until something else grows one.
         x.at_least(i, XSolver::Anchor::Left, i - 1, XSolver::Anchor::Right, COLUMN_GAP)
       end
-      ctx.box_frames.each(&.constrain(ctx, x))
-      tiles.each { |t| t.each_tile(&.constrain(ctx, x)) }
+      tiles.each { |t| constrain_children_first(t, ctx, x, top: true) }
+      tiles.each { |t| t.constrain(ctx, x) if t.is_a?(ParallelRow) }
       x.solve
+    end
+
+    private def constrain_children_first(t : Tile, ctx : Context, x : XSolver, top = false) : Nil
+      t.children.each { |c| constrain_children_first(c, ctx, x) }
+      t.constrain(ctx, x) unless top && t.is_a?(ParallelRow)
     end
 
     # A2: tiles stack from body y 8; returns where the last one ends.

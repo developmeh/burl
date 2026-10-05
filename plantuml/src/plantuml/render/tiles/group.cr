@@ -98,6 +98,15 @@ module PlantUML::Render
       when MessageTile
         xs = c.ends.map { |id| ctx.column(id).centre }
         {xs.min, xs.max}
+      when SelfMessageTile
+        # What the loop draws, not the room it keeps (`getDrawnMinX`/
+        # `getDrawnMaxX`, 1.2026.8; burl-ff's G1): the lifeline to the
+        # further of the loop's far leg and the label's end. Measured
+        # 2026-10-05: `loop 2` / `A -> A : wider label text` frames A at 29
+        # to the label's end + 16 (145.951), and B clears it by 9.
+        x = ctx.column(c.message.from).centre
+        reach = {SelfMessageTile::LOOP_WIDTH, MessageTile::LABEL_X + (c.label(ctx).try(&.width(ctx)) || 0.0)}.max
+        c.leftward? ? {x - reach, x} : {x, x + reach}
       when NoteTile, GroupTile, RefTile, DividerTile, DelayTile
         c.extent(ctx)
       when AttachedRow
@@ -134,9 +143,10 @@ module PlantUML::Render
       cols = [] of Int32
       each_tile do |t|
         case t
-        when MessageTile then t.ends.each { |id| cols << ctx.column(id).index }
-        when NoteTile    then t.note.participants.each { |id| cols << ctx.column(id).index }
-        when RefTile     then t.ref.participants.each { |id| cols << ctx.column(id).index }
+        when MessageTile     then t.ends.each { |id| cols << ctx.column(id).index }
+        when NoteTile        then t.note.participants.each { |id| cols << ctx.column(id).index }
+        when RefTile         then t.ref.participants.each { |id| cols << ctx.column(id).index }
+        when SelfMessageTile then cols << ctx.column(t.message.from).index
         end
       end
       cols.uniq.sort!
@@ -211,6 +221,9 @@ module PlantUML::Render
           c.clear_right(ctx, x, nxt, margin + CLEARANCE)
         when NoteTile, RefTile, DividerTile
           x.at_least_x(nxt, XSolver::Anchor::Left) { c.extent(ctx).not_nil![1] + margin }
+        when SelfMessageTile
+          # `stableMaxX`: a self-message's drawn edge, as for a note (G1).
+          x.at_least_x(nxt, XSolver::Anchor::Left) { GroupTile.child_span(ctx, c).not_nil![1] + margin }
         when AttachedRow
           # A message with a note on its right is one tile in Java
           # (`CommunicationTileNoteRight`), and its drawn right edge is the
@@ -241,6 +254,12 @@ module PlantUML::Render
         case c
         when GroupTile
           c.clear_left(ctx, x, prev, margin + CLEARANCE)
+        when SelfMessageTile
+          # `stableMinX`: a self-message's drawn edge (G1).
+          anchor = ctx.column(c.message.from)
+          x.at_least_x(anchor.index, XSolver::Anchor::Centre) do
+            anchor.centre + (ctx.columns[prev].centre + margin - GroupTile.child_span(ctx, c).not_nil![0])
+          end
         when NoteTile, RefTile
           anchor = c.is_a?(NoteTile) ? c.anchor(ctx) : c.as(RefTile).ends(ctx)[0]
           x.at_least_x(anchor.index, XSolver::Anchor::Centre) do
@@ -296,7 +315,6 @@ module PlantUML::Render
       ln = g.line_number
       raise Refused.new("a par2 group", ln) if g.kind.par2?
       raise Refused.new("a partition", ln) if g.kind.partition?
-      raise Refused.new("a parallel group", ln) if g.parallel?
       raise Refused.new("a group's colour", ln) if g.color || g.body_color
       # `group [bar]` draws a tab 2 tall whose cut runs above it.
       raise Refused.new("a group with only a second label", ln) if g.kind.group? && g.secondary_label && !g.label
@@ -338,7 +356,16 @@ module PlantUML::Render
   Tiles.register(GroupStart) do |el, index, ctx|
     g = el.as(GroupStart)
     GroupTile.check(g)
-    ctx.open(GroupTile.new(g, index))
+    tile = GroupTile.new(g, index)
+    # `& alt ...`: in the previous tile's row (§8.14, T80); with nothing
+    # before it, a group like any other (alike under both versions).
+    if g.parallel? && ctx.last_tile
+      raise Refused.new("a parallel group inside a group", g.line_number) if ctx.nested?
+      ParallelRow.join(ctx, tile, g.line_number)
+      ctx.open_placed(tile)
+    else
+      ctx.open(tile)
+    end
     nil
   end
 
