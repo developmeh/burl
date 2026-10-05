@@ -1,5 +1,6 @@
 require "../plantuml"
 require "./render"
+require "./pdf"
 
 module PlantUML
   # The `plantuml` command line (plan 318, slice 7): PlantUML's own
@@ -73,13 +74,13 @@ module PlantUML
         return 0
       end
       return syntax(stdin.gets_to_end, stdout) if opts.syntax?
-      unless opts.format.in?("svg", "utxt")
-        stderr.puts "burl's plantuml does not draw #{opts.format.upcase} yet: use -tsvg or -tutxt"
+      unless opts.format.in?("svg", "utxt", "pdf")
+        stderr.puts "burl's plantuml does not draw #{opts.format.upcase} yet: use -tsvg, -tutxt or -tpdf"
         return 1
       end
       return pipe(stdin.gets_to_end, opts.format, stdout, stderr) if opts.pipe?
       if opts.files.empty?
-        stderr.puts "usage: plantuml [-tsvg|-tutxt] [-o DIR] FILE... | -pipe | -syntax | -version"
+        stderr.puts "usage: plantuml [-tsvg|-tutxt|-tpdf] [-o DIR] FILE... | -pipe | -syntax | -version"
         return 1
       end
       opts.files.max_of { |f| file(f, opts, stderr) }
@@ -158,6 +159,33 @@ module PlantUML
       Refusal.new(e.construct, nil, e.message || e.construct)
     end
 
+    # Page `page` of a block in `format`, or its refusal. A PDF is drawn
+    # from the SVG (plan 318 slice 9, ruling M: "Own layout, Noto
+    # embedded"), so a refusal is the same in both.
+    def self.output(d : Diagram, page : Int32, format : String) : Bytes | Refusal
+      case format
+      when "utxt"
+        res = utxt(d)
+        res.is_a?(Refusal) ? res : res.to_slice
+      when "pdf"
+        res = svg(d, page)
+        res.is_a?(Refusal) ? res : PDF.from_svg(res)
+      else
+        res = svg(d, page)
+        res.is_a?(Refusal) ? res : res.to_slice
+      end
+    rescue e : PDF::NotDrawn
+      Refusal.new(e.construct, nil, e.message || e.construct)
+    end
+
+    def self.refusal_output(r : Refusal, format : String) : Bytes
+      case format
+      when "utxt" then refusal_text(r).to_slice
+      when "pdf"  then PDF.from_svg(refusal_svg(r))
+      else             refusal_svg(r).to_slice
+      end
+    end
+
     def self.text_pages(d : Diagram) : Int32
       d.elements.count(&.is_a?(Newpage)) + 1
     end
@@ -168,13 +196,13 @@ module PlantUML
       bs = [whole(source)] if bs.empty?
       bs.max_of do |b|
         d = PlantUML.parse(b.text)
-        res = format == "utxt" ? utxt(d) : svg(d, 0)
+        res = output(d, 0, format)
         case res
-        in String
-          stdout << res
+        in Bytes
+          stdout.write(res)
           0
         in Refusal
-          stdout << (format == "utxt" ? refusal_text(res) : refusal_svg(res))
+          stdout.write(refusal_output(res, format))
           stderr.puts "ERROR", pipe_line(b, res), res.reason
           200
         end
@@ -196,14 +224,14 @@ module PlantUML
         d = PlantUML.parse(b.text)
         pages = opts.format == "utxt" ? text_pages(d) : page_count(d)
         pages.times do |page|
-          res = opts.format == "utxt" ? utxt(d) : svg(d, page)
+          res = output(d, page, opts.format)
           name = n == 0 ? "#{stem}.#{opts.format}" : "#{stem}_#{n.to_s.rjust(3, '0')}.#{opts.format}"
           n += 1
           case res
-          in String
+          in Bytes
             File.write(File.join(dir, name), res)
           in Refusal
-            File.write(File.join(dir, name), opts.format == "utxt" ? refusal_text(res) : refusal_svg(res))
+            File.write(File.join(dir, name), refusal_output(res, opts.format))
             stderr.puts "Error line #{b.offset + (res.line || 1)} in file: #{path}", res.reason
             rc = 200
           end
