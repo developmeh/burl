@@ -1,0 +1,18 @@
+                       ┌─┐                         
+                       │A│                         
+                       └┬┘                         
+                        │ ────┐                    
+                        │     │ x                  
+                        │ <───┘                    
+                        │                          
+                        .                          
+a delay text far wider than this one column diagram
+                        .                          
+                        .                          
+                        .                          
+                        │ ────┐                    
+                        │     │ y                  
+                        │ <───┘                    
+                       ┌┴┐                         
+                       │A│                         
+                       └─┘                         

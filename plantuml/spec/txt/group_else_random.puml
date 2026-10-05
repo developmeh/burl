@@ -1,0 +1,8 @@
+@startuml
+activate Dave
+alt success
+deactivate Dave
+else [x]
+X1 <- X1 : ok
+end
+@enduml

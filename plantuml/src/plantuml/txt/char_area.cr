@@ -144,6 +144,10 @@ module PlantUML
         @area.note_unicode(x + @dx, y + @dy, w, h)
       end
 
+      def h_line(c : Char, y : Int32, col1 : Int32, col2 : Int32, if_found : Char, then_use : Char) : Nil
+        @area.h_line(c, y + @dy, col1 + @dx, col2 + @dx, if_found, then_use)
+      end
+
       def string(s : String, x : Int32, y : Int32) : Nil
         @area.string(s, x + @dx, y + @dy)
       end

@@ -1,0 +1,5 @@
+@startuml
+participant A
+== d ==
+deactivate A
+@enduml

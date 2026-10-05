@@ -1,0 +1,8 @@
+@startuml
+alt
+Dave --> A : hi
+end
+A --> A ++ : hi
+Dave -> Dave : z
+activate A
+@enduml

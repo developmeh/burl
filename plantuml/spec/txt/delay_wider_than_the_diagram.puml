@@ -1,0 +1,6 @@
+@startuml
+participant A
+A -> A : x
+...a delay text far wider than this one column diagram...
+A -> A : y
+@enduml

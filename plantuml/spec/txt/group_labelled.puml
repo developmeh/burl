@@ -1,0 +1,5 @@
+@startuml
+group My own label
+A -> B : x
+end
+@enduml

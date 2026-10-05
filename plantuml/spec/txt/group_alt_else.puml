@@ -1,0 +1,8 @@
+@startuml
+A -> B : x
+alt success
+B -> A : ok
+else failure
+B -> A : no
+end
+@enduml

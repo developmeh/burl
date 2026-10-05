@@ -1,0 +1,10 @@
+@startuml
+break oops
+A -> B : x
+end
+par
+A -> B : y
+else
+B -> A : z
+end
+@enduml
