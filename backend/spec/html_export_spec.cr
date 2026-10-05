@@ -349,7 +349,7 @@ describe Burl::HtmlExport do
       with_scratch_path(".html-export") do |dir|
         Burl::HtmlExport.write([note(1_i64, "Host", body), note(2_i64, "Source")], dir, "spec.burl", lines: lines)
         page = read_page(dir, "1-Host.html")
-        page.should contain(%(The count moved,<sup class="footnote-ref"><a href="#fn-1"))
+        page.should contain(%(The count moved,<sup class="footnote-ref"><a href="#fn-cite-1" id="fnref-cite-1" data-footnote-ref>1</a></sup>))
         page.should contain(%(<section class="footnotes"))
         page.should contain("A <strong>bold</strong> claim")
         page.should contain(%(<a href="2-Source.html">Source</a>))
@@ -365,9 +365,9 @@ describe Burl::HtmlExport do
       with_scratch_path(".html-export") do |dir|
         Burl::HtmlExport.write([note(1_i64, "Host", body), note(2_i64, "Source")], dir, "spec.burl", lines: lines)
         page = read_page(dir, "1-Host.html")
-        page.scan(%(<li id="fn-1")).size.should eq(1)
-        page.scan(%(<li id="fn-2")).size.should eq(1)
-        page.scan(%(href="#fn-1")).size.should eq(2)
+        page.scan(%(<li id="fn-cite-1")).size.should eq(1)
+        page.scan(%(<li id="fn-cite-2")).size.should eq(1)
+        page.scan(%(href="#fn-cite-1")).size.should eq(2)
         page.index!("the claim").should be < page.index!("the other")
       end
     end
@@ -376,9 +376,58 @@ describe Burl::HtmlExport do
       body = "See,![[Source::#{line_id}|the claim]] here."
       export([note(1_i64, "Host", body)]) do |dir|
         page = read_page(dir, "1-Host.html")
-        page.should contain(%(<li id="fn-1"))
+        page.should contain(%(<li id="fn-cite-1"))
         page.should contain("the claim (line missing)")
         page.should_not contain(line_id)
+      end
+    end
+
+    # Paul, 2026-10-05 (plan note 188): citations get their own label
+    # prefix, so a note's own `[^1]` and its first citation are two
+    # footnotes rather than two definitions of one. Readers still see 1
+    # and 2, numbered by first reference.
+    it "keeps a note's own [^1] and a citation as two distinct footnotes" do
+      body = "Mine.[^1] The count moved,![[Source::#{line_id}|the claim]] and more.\n\n[^1]: my own footnote"
+      lines = {line_id => Burl::HtmlExport::EmbeddedLine.new("A **bold** claim", "markdown", 2_i64)}
+      with_scratch_path(".html-export") do |dir|
+        Burl::HtmlExport.write([note(1_i64, "Host", body), note(2_i64, "Source")], dir, "spec.burl", lines: lines)
+        page = read_page(dir, "1-Host.html")
+        foot = page[page.index!(%(<section class="footnotes"))..]
+        foot.scan(/<li id="fn-/).size.should eq(2)
+        foot.should contain("my own footnote")
+        foot.should contain("A <strong>bold</strong> claim")
+        foot.index!("my own footnote").should be < foot.index!("A <strong>bold</strong> claim")
+        page.scan(/<sup class="footnote-ref"><a [^>]*>(\d+)<\/a><\/sup>/).map(&.[1]).should eq(["1", "2"])
+        page.should_not contain("[^")
+      end
+    end
+
+    # Plan note 188's backlog (folded from lane-583-link-ids): a citation
+    # quoted in code is a link (#583), so it is not counted as a citation
+    # either -- no definition with nothing referring to it, no skipped
+    # number.
+    it "writes no footnotes for a body whose only citation is quoted in code" do
+      body = "Quoted `x ![[Source::#{line_id}|the claim]] y` here."
+      lines = {line_id => Burl::HtmlExport::EmbeddedLine.new("A **bold** claim", "markdown", 2_i64)}
+      with_scratch_path(".html-export") do |dir|
+        Burl::HtmlExport.write([note(1_i64, "Host", body), note(2_i64, "Source")], dir, "spec.burl", lines: lines)
+        page = read_page(dir, "1-Host.html")
+        page.should_not contain("footnote")
+        page.should_not contain("A <strong>bold</strong> claim")
+      end
+    end
+
+    it "numbers a citation in prose 1 when one in code comes before it" do
+      body = "Quoted `x ![[Source::#{other_id}|code]] y` first, then cited,![[Source::#{line_id}|prose]] here."
+      lines = {line_id  => Burl::HtmlExport::EmbeddedLine.new("the prose line", "markdown", 2_i64),
+               other_id => Burl::HtmlExport::EmbeddedLine.new("the code line", "markdown", 2_i64)}
+      with_scratch_path(".html-export") do |dir|
+        Burl::HtmlExport.write([note(1_i64, "Host", body), note(2_i64, "Source")], dir, "spec.burl", lines: lines)
+        page = read_page(dir, "1-Host.html")
+        page.scan(/<li id="fn-/).size.should eq(1)
+        page.scan(/<sup class="footnote-ref"><a [^>]*>(\d+)<\/a><\/sup>/).map(&.[1]).should eq(["1"])
+        page.should contain("the prose line")
+        page.should_not contain("the code line")
       end
     end
 

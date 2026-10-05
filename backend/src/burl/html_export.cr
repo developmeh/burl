@@ -490,7 +490,7 @@ module Burl
     # property of the *syntax* rather than of the encoder staying
     # correct forever.
     #
-    # A citation (plan note 188, slice 6) is `[^n]` where it sits, and its
+    # A citation (plan note 188, slice 6) is `[^cite-n]` where it sits, and its
     # definition joins the foot: see `#footnotes`.
     #
     # **A link inside code is the exception to both** (#583; Paul,
@@ -513,7 +513,7 @@ module Burl
           anchors << code_link(ref, page, site, body)
           "#{CODE_LINK_OPEN}#{anchors.size - 1}#{CODE_LINK_CLOSE}"
         elsif Citations.citation?(body, ref) && (number = numbers[ref.id]?)
-          "[^#{number}]"
+          "[^#{Citations.label(number)}]"
         elsif line = site.line(ref)
           embedded_markdown(line, site)
         else
@@ -537,7 +537,7 @@ module Burl
       String.build do |io|
         io << "\n"
         citations.each_with_index do |(id, ref), i|
-          io << "\n[^" << i + 1 << "]: "
+          io << "\n[^" << Citations.label(i + 1) << "]: "
           if line = site.line(ref)
             source = line.note_id.try { |note_id| site.page(note_id) }
             io << embedded_markdown(line, site) << " -- "

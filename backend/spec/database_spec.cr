@@ -1166,9 +1166,9 @@ describe Burl::Database do
           with_scratch_path("") do |dir|
             db.export_markdown(dir)
             File.read(File.join(dir, "notes", "#{host.id}-Host.md")).should eq(
-              "# Host\n\nThe count moved,[^1] and [^2] too.\n\n" \
-              "[^1]: A **bold** claim -- Source one\n" \
-              "[^2]: The other line -- Source two\n")
+              "# Host\n\nThe count moved,[^cite-1] and [^cite-2] too.\n\n" \
+              "[^cite-1]: A **bold** claim -- Source one\n" \
+              "[^cite-2]: The other line -- Source two\n")
           end
         end
       end
@@ -1183,7 +1183,57 @@ describe Burl::Database do
           with_scratch_path("") do |dir|
             db.export_markdown(dir)
             File.read(File.join(dir, "notes", "#{host.id}-Host.md")).should eq(
-              "# Host\n\nFirst,[^1] then[^1] again.\n\n[^1]: the claim -- Source\n")
+              "# Host\n\nFirst,[^cite-1] then[^cite-1] again.\n\n[^cite-1]: the claim -- Source\n")
+          end
+        end
+      end
+
+      # Paul, 2026-10-05 (plan note 188): a citation's label is its own,
+      # `[^cite-n]`, so it never redefines a footnote the note wrote.
+      it "keeps a note's own [^1] apart from a citation's footnote" do
+        with_test_db do |db|
+          notes = Burl::Notes.new(db.db)
+          one = notes.create(nil, "Source", body: "the claim")
+          a = line_id(notes, one.id, "the claim")
+          host = notes.create(nil, "Host", body: "Mine.[^1] See,![[Source::#{a}|x]] here.\n\n[^1]: my own footnote")
+
+          with_scratch_path("") do |dir|
+            db.export_markdown(dir)
+            File.read(File.join(dir, "notes", "#{host.id}-Host.md")).should eq(
+              "# Host\n\nMine.[^1] See,[^cite-1] here.\n\n[^1]: my own footnote\n\n[^cite-1]: the claim -- Source\n")
+          end
+        end
+      end
+
+      # Plan note 188's backlog: a citation quoted in code is code, so the
+      # export leaves it as written and numbers only the prose one.
+      it "leaves a citation quoted in code as written and numbers the prose one 1" do
+        with_test_db do |db|
+          notes = Burl::Notes.new(db.db)
+          one = notes.create(nil, "Source", body: "the claim\nthe code line")
+          a = line_id(notes, one.id, "the claim")
+          b = line_id(notes, one.id, "the code line")
+          host = notes.create(nil, "Host", body: "Quoted `x ![[Source::#{b}|c]] y` first, then,![[Source::#{a}|x]] here.")
+
+          with_scratch_path("") do |dir|
+            db.export_markdown(dir)
+            File.read(File.join(dir, "notes", "#{host.id}-Host.md")).should eq(
+              "# Host\n\nQuoted `x ![[Source::#{b}|c]] y` first, then,[^cite-1] here.\n\n[^cite-1]: the claim -- Source\n")
+          end
+        end
+      end
+
+      it "leaves a line quoted in code as written when the same line is cited in prose too" do
+        with_test_db do |db|
+          notes = Burl::Notes.new(db.db)
+          one = notes.create(nil, "Source", body: "the claim")
+          a = line_id(notes, one.id, "the claim")
+          host = notes.create(nil, "Host", body: "Cited,![[Source::#{a}|x]] and quoted `![[Source::#{a}|x]]` here.")
+
+          with_scratch_path("") do |dir|
+            db.export_markdown(dir)
+            File.read(File.join(dir, "notes", "#{host.id}-Host.md")).should eq(
+              "# Host\n\nCited,[^cite-1] and quoted `![[Source::#{a}|x]]` here.\n\n[^cite-1]: the claim -- Source\n")
           end
         end
       end
@@ -1197,7 +1247,7 @@ describe Burl::Database do
           with_scratch_path("") do |dir|
             db.export_markdown(dir)
             File.read(File.join(dir, "notes", "#{host.id}-Host.md")).should eq(
-              "# Host\n\nSee,[^1] here.\n\n[^1]: the claim (line missing) -- Source\n")
+              "# Host\n\nSee,[^cite-1] here.\n\n[^cite-1]: the claim (line missing) -- Source\n")
           end
         end
       end
@@ -1239,7 +1289,7 @@ describe Burl::Database do
           host = notes.create(nil, "Host", body: "See,![[Source::#{a}|x]] here.")
           db.save
 
-          tail_note(db, "notes/#{host.id}-Host.md").should eq("# Host\n\nSee,[^1] here.\n\n[^1]: the claim -- Source\n")
+          tail_note(db, "notes/#{host.id}-Host.md").should eq("# Host\n\nSee,[^cite-1] here.\n\n[^cite-1]: the claim -- Source\n")
         end
       end
     end

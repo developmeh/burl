@@ -1,4 +1,5 @@
 require "./wiki_links"
+require "./markdown_code"
 
 module Burl
   # Citations as the exports see them (plan note 188, slice 6): an embed
@@ -41,10 +42,17 @@ module Burl
     # reading view's numbering (one number per line; the first reference's
     # label is the one a missing line shows). A citation's number is its
     # position here, plus one.
+    #
+    # A reference quoted in code is not one (plan note 188's backlog): the
+    # HTML export writes it as a link (#583) and the Markdown export leaves
+    # it as written. Counted, it put a `[^n]` inside the Markdown export's
+    # code and gave the prose citation after it the next number.
     def self.of(body : String) : Hash(String, WikiLinks::Ref)
       found = {} of String => WikiLinks::Ref
       return found unless body.includes?("![[")
+      code = MarkdownCode.ranges(body)
       WikiLinks.extract(body).each do |ref|
+        next if MarkdownCode.inside?(code, ref.start)
         next unless citation?(body, ref)
         id = ref.id.not_nil!
         found[id] = ref unless found.has_key?(id)
@@ -52,18 +60,28 @@ module Burl
       found
     end
 
+    # The footnote label citation `number` is written under, in both
+    # exports: `cite-1`, never a bare `1` (Paul, 2026-10-05, plan note 188).
+    # A note may carry its own `[^1]`, and a second definition of a label
+    # shadows the first. GFM readers number footnotes by first reference,
+    # not by label, so a reader still sees 1, 2, 3. A `[^cite-1]` a person
+    # typed themselves still collides: the accepted cost of the ruling.
+    def self.label(number : Int32) : String
+      "cite-#{number}"
+    end
+
     # A cited line as the Markdown export writes it: its text, and the
     # title of the note it is in.
     record Line, text : String, title : String
 
     # `body` as the Markdown export writes it (Paul, 2026-09-26 night): each
-    # citation is `[^n]` where it sat, and after the body one GFM footnote
+    # citation is `[^cite-n]` where it sat, and after the body one GFM footnote
     # definition per citation, in number order, carrying the cited line as
     # written and the title of its note --
     #
-    #     The count moved,[^1] and more.
+    #     The count moved,[^cite-1] and more.
     #
-    #     [^1]: A **bold** claim -- Source one
+    #     [^cite-1]: A **bold** claim -- Source one
     #
     # A missing line is its label, saying so, with the title as written --
     # the greyed card's words. `lines` looks a line id up; nil means gone.
@@ -82,14 +100,16 @@ module Burl
       numbers = citations.keys.each_with_index.to_h { |id, i| {id, i + 1} }
       String.build do |io|
         at = 0
+        code = MarkdownCode.ranges(body)
         WikiLinks.extract(body).each do |ref|
+          next if MarkdownCode.inside?(code, ref.start)
           next unless citation?(body, ref) && (number = numbers[ref.id]?)
-          io << body[at...ref.start] << "[^" << number << ']'
+          io << body[at...ref.start] << "[^" << label(number) << ']'
           at = ref.end_index
         end
         io << body[at..] << "\n"
         citations.each_with_index do |(id, ref), i|
-          io << "\n[^" << i + 1 << "]: "
+          io << "\n[^" << label(i + 1) << "]: "
           if line = yield id
             io << line.text << " -- " << line.title
           else
