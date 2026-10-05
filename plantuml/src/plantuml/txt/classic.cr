@@ -16,6 +16,8 @@ module PlantUML
         getter width : Int32
         # `ComponentTextParticipant.getPreferredHeight`: lines + 2.
         getter height : Int32
+        # Its activation bars.
+        getter life = Life.new
 
         def initialize(@x, @lines)
           @width = Width.display(@lines).tdiv(2) * 2 + 3
@@ -55,12 +57,51 @@ module PlantUML
         # How far the arrow sits below the row's top when a note is taller
         # (`ArrowAndNoteBox`'s `pushToDown`: half the difference, once per note).
         property dy = 0.0
+        # The kinds of the life events tied to it, in order
+        # (`AbstractMessage.lifeEventsType`).
+        getter life_kinds = [] of LifeEv::Kind
+        # The columns its life events deactivated or destroyed
+        # (`noActivationAuthorized2`).
+        getter ended = [] of Int32
 
         def initialize(@from, @to, @lines, @dotted, @both, @reverse_define, @hidden)
         end
 
         def self? : Bool
           @from == @to
+        end
+
+        def activates? : Bool
+          @life_kinds.includes?(LifeEv::Kind::Activate)
+        end
+
+        def deactivates? : Bool
+          @life_kinds.includes?(LifeEv::Kind::Deactivate)
+        end
+
+        # `AbstractMessage.isActivateAndDeactive`: its first life event
+        # activates, and one deactivates or destroys. Such a message is
+        # given 30 more (`marginActivateAndDeactive`) -- 30 rows of text.
+        def activate_and_deactivate? : Bool
+          @life_kinds.first? == LifeEv::Kind::Activate &&
+            (deactivates? || @life_kinds.includes?(LifeEv::Kind::Destroy))
+        end
+
+        # `getArrowYStartLevel`: the row's top, pushed down past a taller
+        # note (`ArrowAndNoteBox`).
+        def arrow_y : Float64
+          @y + @dy
+        end
+
+        # `getPosYendLevel`: the arrow's y, after that margin.
+        def y_end : Float64
+          arrow_y + (activate_and_deactivate? ? 30 : 0)
+        end
+
+        # `Step1Message.createMessageSelfArrow`'s `deltaY`: half a bar up
+        # when it activates, half down when it deactivates.
+        def self_dy : Float64
+          (activates? ? -Life::BAR / 2 : 0.0) + (deactivates? ? Life::BAR / 2 : 0.0)
         end
 
         # `ComponentTextArrow` / `ComponentTextSelfArrow` preferred sizes.
@@ -115,7 +156,7 @@ module PlantUML
       end
 
       @boxes = [] of Box
-      alias Event = Msg | NoteEv | ExoEv
+      alias Event = Msg | NoteEv | ExoEv | LifeEv
 
       @events = [] of Event
       # `ConstraintSet`'s list: the LEFT border, the boxes, the RIGHT
@@ -190,7 +231,7 @@ module PlantUML
         free_x = 0.0
         index = {} of String => Int32
         UnlinkedFold.columns(@diagram).each do |p|
-          box = Box.new(free_x, Classic.display(p.name))
+          box = Box.new(free_x, head_lines(p))
           index[p.id] = @boxes.size
           @boxes << box
           free_x = box.max_x # `DrawableSetInitializer.prepareParticipant`
@@ -198,8 +239,11 @@ module PlantUML
         @right = free_x
         anchors = GroupFold.group_fold(@diagram.elements).note_anchor
         msgs = {} of Int32 => Msg
+        last = nil.as(Msg?)
         @diagram.elements.each_with_index do |el, i|
           case el
+          when Lifeline
+            life_event(index[el.target], LifeEv::Kind.parse(el.action.to_s), last, command: true)
           when Message
             if el.sender.in?("[", "]") || el.receiver.in?("[", "]")
               @events << exo_event(el, index)
@@ -210,6 +254,8 @@ module PlantUML
               a.style.dotted?, Classic.both_ways?(a), a.direction.right_to_left?, a.hidden?)
             msgs[i] = m
             @events << m
+            last = m
+            message_life(el, m)
           when Note
             # A block note with no body lines is not drawn at all; an empty
             # one-line note, or a block with one blank line, is an empty box
@@ -239,12 +285,7 @@ module PlantUML
                 a, b = m.from, m.to
                 (@boxes[a].center < @boxes[b].center) == left ? a : b
               end
-        ev = NoteEv.new(left ? NoteEv::Place::Left : NoteEv::Place::Right, col, col, lines, n.shape)
-        if m.self?
-          ev.dx = m.width.to_f if !left && !m.reverse_define?
-          ev.dx = -m.width.to_f if left && m.reverse_define?
-        end
-        ev
+        NoteEv.new(left ? NoteEv::Place::Left : NoteEv::Place::Right, col, col, lines, n.shape)
       end
 
       # `DrawableSetInitializer.createNoteBox`: over two columns, the two
@@ -263,6 +304,15 @@ module PlantUML
           a, b = b, a if @boxes[a].center > @boxes[b].center
           NoteEv.new(NoteEv::Place::Several, a, b, lines, n.shape)
         end
+      end
+
+      # `Participant.getDisplay`: the name's lines, with the stereotype as a
+      # first line `<<text>>` -- unless `hide stereotype` hides it.
+      private def head_lines(p : Participant) : Array(String)
+        lines = Classic.display(p.name)
+        s = p.stereotype
+        return lines if s.nil? || @diagram.hides.stereotype?
+        ["<<#{s}>>"] + lines
       end
 
       # `ArrowConfiguration.getArrowDirection` is `BOTH_DIRECTION` when
@@ -286,6 +336,7 @@ module PlantUML
       private def layout : Nil
         @head_height = @boxes.max_of(&.height)
         @free_y = @head_height
+        initial_life
         @events.each do |m|
           m.y = @free_y.to_f
           case m
@@ -296,22 +347,79 @@ module PlantUML
             @free_y += m.height
             constrain_exo(m)
             next
+          when LifeEv
+            prepare_life(m)
+            next
           end
           row = m.row_height
           # The reference pushes the arrow once per note, inside its loop
           # over them: two notes move it the whole difference.
           m.dy = (row - m.height) / 2.0 * m.notes.size
           m.notes.each { |n| n.y = m.y + (row - n.height) / 2.0 }
-          @free_y += row
-          if m.self?
-            i = slot(m.from)
-            constrain(i, m.reverse_define? ? i - 1 : i + 1, m.width.to_f)
-          else
-            constrain(slot(m.from), slot(m.to), m.width.to_f)
-          end
+          self_note_push(m) if m.self?
+          @free_y += row + (m.activate_and_deactivate? ? 30 : 0)
+          constrain_message(m)
         end
+        # `DrawableSet.getTailHeight`: as tall as the head, or 1 with no footbox.
+        @total_height = @free_y + (@diagram.footbox? ? @head_height : 1)
         take_constraints
         missing_space
+      end
+
+      @total_height = 0
+
+      # `Step1Message.prepareMessage`'s constraint, against the bars as they
+      # stand when the message is laid out -- its own `++` comes after it.
+      # Between two columns: the arrow, plus the left column's bar reaching
+      # right and the right column's reaching left. To oneself: the loop,
+      # whose width already holds the bar, and the bar again.
+      private def constrain_message(m : Msg) : Nil
+        if m.self?
+          i = slot(m.from)
+          len = self_width(m) + seg_length(m.from, m.arrow_y)
+          constrain(i, m.reverse_define? ? i - 1 : i + 1, len)
+        else
+          l, r = ends(m)
+          len = m.width + @boxes[l].life.right_shift(m.arrow_y) + @boxes[r].life.left_shift(m.arrow_y)
+          constrain(slot(m.from), slot(m.to), len)
+        end
+      end
+
+      # `Step1Abstract.createNoteBox`'s push for a note on a self-message:
+      # `note right` past the loop, `note left` of a reversed one back by
+      # it -- the loop's width when the message is laid out.
+      private def self_note_push(m : Msg) : Nil
+        w = self_width(m)
+        m.notes.each do |n|
+          n.dx = w if n.place.right? && !m.reverse_define?
+          n.dx = -w if n.place.left? && m.reverse_define?
+        end
+      end
+
+      # `DrawableSetInitializer.createDrawableSet`: one bar opened at the
+      # body's top for each `activate` written before any message
+      # (`Participant.incInitialLife`).
+      private def initial_life : Nil
+        @events.each do |e|
+          next unless e.is_a?(LifeEv) && e.kind.activate? && e.msg.nil?
+          @boxes[e.col].life.add(true, @head_height.to_f)
+        end
+      end
+
+      # The message's left and right columns, by centre.
+      private def ends(m : Msg) : {Int32, Int32}
+        @boxes[m.from].center < @boxes[m.to].center ? {m.from, m.to} : {m.to, m.from}
+      end
+
+      # `MessageSelfArrow.getPreferredWidth`: the loop, plus the bar it
+      # leaves from.
+      private def self_width(m : Msg) : Float64
+        m.width + seg_length(m.from, m.arrow_y)
+      end
+
+      private def seg_length(col : Int32, y : Float64) : Float64
+        a, b = seg(col, y)
+        b - a
       end
 
       # A box's place in `ConstraintSet`'s list: after the LEFT border.
@@ -401,11 +509,13 @@ module PlantUML
         case ev
         in NoteEv then {start_x(ev), note_width(ev)}
         in ExoEv  then {start_x(ev), ev.width}
+        in LifeEv then ev.kind.destroy? ? {@boxes[ev.col].center - 1.5, 3.0} : {0.0, 0.0}
         in Msg
-          w = ev.self? ? ev.width.to_f : {ev.width.to_f, actual_width(ev)}.max
+          w = ev.self? ? self_width(ev) : {ev.width.to_f, actual_width(ev)}.max
           start = start_x(ev)
           ev.notes.each do |n|
-            w += note_width(n) + (n.place.right? ? 5 : 0)
+            shift = n.place.right? ? @boxes[n.p1].life.right_shift(ev.arrow_y) + 5 : 0.0
+            w += note_width(n) + shift
             start = {start, start_x(n)}.min
           end
           {start, w}
@@ -415,9 +525,12 @@ module PlantUML
       # `MessageArrow.getStartingX` (the left column's centre) and
       # `MessageSelfArrow.getStartingX`.
       private def start_x(m : Msg) : Float64
-        c = @boxes[m.from].center
-        return (m.reverse_define? ? c - m.width : c) if m.self?
-        {c, @boxes[m.to].center}.min
+        if m.self?
+          pos2 = seg(m.from, m.arrow_y)[1]
+          # `STRICT_SELFMESSAGE_POSITION`: an activating loop starts 5 right.
+          return m.reverse_define? ? pos2 - self_width(m) : pos2 + (m.activates? ? 5 : 0)
+        end
+        seg(ends(m)[0], m.arrow_y)[1]
       end
 
       # `NoteBox.getStartingX`, with every lifeline at level 0, so its
@@ -426,9 +539,11 @@ module PlantUML
       private def start_x(n : NoteEv) : Float64
         w = note_width(n)
         c = @boxes[n.p1].center
+        a1, b1 = seg(n.p1, n.y)
+        a2, b2 = seg(n.p1, n.y + n.height)
         x = case n.place
-            in .left?    then c - w
-            in .right?   then c
+            in .left?    then {a1, a2}.min - w
+            in .right?   then {b1, b2}.max
             in .over?    then c - w / 2
             in .several? then (c + @boxes[n.p2].center) / 2.0 - w / 2.0
             end
@@ -446,7 +561,8 @@ module PlantUML
 
       # `MessageArrow.getActualWidth`: centre to centre.
       private def actual_width(m : Msg) : Float64
-        (@boxes[m.to].center - @boxes[m.from].center).abs
+        a, b = seg(ends(m)[1], m.arrow_y)
+        (b - a == 0 ? a : b - Life::BAR) - start_x(m)
       end
 
       # `DrawableSet.drawU22`: every event, the lifelines, heads and tails,
@@ -454,11 +570,19 @@ module PlantUML
       # and a note blanks the lifeline inside it and marks where its
       # rules cross one.
       private def draw(area : CharArea) : Nil
-        total = @free_y + @head_height # the tail is as tall as the head
-        @events.each { |ev| draw_event(area, ev) }
+        playground(area)
         @boxes.each { |b| draw_lifeline(area, b) }
         @boxes.each { |b| draw_head(area, b, (@head_height - b.height).to_f, true) }
-        @boxes.each { |b| draw_head(area, b, (total - @head_height - 1).to_f, false) }
+        if @diagram.footbox?
+          @boxes.each { |b| draw_head(area, b, (@total_height - @head_height - 1).to_f, false) }
+        end
+        playground(area)
+      end
+
+      # `DrawableSet.drawPlaygroundU`: every column's bars, then every
+      # event.
+      private def playground(area : CharArea) : Nil
+        @boxes.each { |b| draw_bars(area, b) }
         @events.each { |ev| draw_event(area, ev) }
       end
 
@@ -469,6 +593,7 @@ module PlantUML
           ev.notes.each { |n| draw_note(area, n) }
         in NoteEv then draw_note(area, ev)
         in ExoEv  then draw_exo(area, ev)
+        in LifeEv then (draw_cross(area, ev) if ev.kind.destroy?)
         end
       end
 
@@ -489,11 +614,12 @@ module PlantUML
 
       # `ParticipantBox.drawLineU22` with `ComponentTextLine`: the column
       # `(width - 1) / 2` of the box's full width, from three lines above
-      # the body's top to its bottom.
+      # the body's top to one row past its bottom -- a row a footbox covers,
+      # and `hide footbox` shows.
       private def draw_lifeline(area : CharArea, b : Box) : Nil
         width = b.width + 2 * OUT_MARGIN
         g = Translated.new(area, b.x.to_i, @head_height)
-        g.v_line('│', (width - 1).tdiv(2), -3, @free_y - @head_height)
+        g.v_line('│', (width - 1).tdiv(2), -3, @free_y - @head_height + 1)
       end
 
       # `ComponentTextParticipant.drawU`, as a head or a footbox.
@@ -511,7 +637,8 @@ module PlantUML
       end
 
       private def draw_msg(area : CharArea, m : Msg) : Nil
-        g = Translated.new(area, start_x(m).to_i, (m.y + m.dy).to_i)
+        dy = m.self? ? m.self_dy : 0.0
+        g = Translated.new(area, start_x(m).to_i, (m.arrow_y + dy).to_i)
         return if m.hidden?
         m.self? ? draw_self(g, m) : draw_arrow(g, m)
       end
@@ -538,7 +665,7 @@ module PlantUML
       # `ComponentTextSelfArrow.drawU` -- the dotted form draws an ASCII
       # `|` even in Unicode text art, as the reference implementation does.
       private def draw_self(g : Translated, m : Msg) : Nil
-        width = m.width
+        width = self_width(m).to_i
         height = m.height - 1
         g.fill_rect(' ', 1, 0, width - 2, height)
         if m.dotted?

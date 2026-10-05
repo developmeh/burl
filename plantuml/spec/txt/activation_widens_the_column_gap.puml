@@ -1,0 +1,11 @@
+@startuml
+Bo --> Bo : x
+Bo -> Dave ++ : ok
+Dave <- Bo !! : a longer label here
+X1 ->x Dave : ok
+Bo -> Bo --++ : z
+Bo ->x X1 : a longer label here
+Dave <- Dave ++ : x
+Bo <- Bo ++ : a longer label here
+Dave <- Bo ++ : z
+@enduml

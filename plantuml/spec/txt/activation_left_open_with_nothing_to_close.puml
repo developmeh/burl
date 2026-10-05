@@ -1,0 +1,8 @@
+@startuml
+Bo -> A : ok
+A -> Bo !! : ok
+Bo <- Bo ++ : hi
+Bo --> A : do it
+Bo <- A
+deactivate Bo
+@enduml

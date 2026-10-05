@@ -1,0 +1,6 @@
+@startuml
+A -> B ++ : opens
+B --> A -- : closes
+A -> B !! : kill
+A -> C ++-- : both at once
+@enduml

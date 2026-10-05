@@ -1,0 +1,5 @@
+@startuml
+hide footbox
+A -> B ++ : hi
+B -> B : self
+@enduml

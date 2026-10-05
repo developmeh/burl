@@ -1,0 +1,9 @@
+@startuml
+X1 ->x X1 : z
+Bo -> X1 : z
+Bo ->x Bo ++--
+Bo ->x Dave : x
+deactivate Cat
+activate Cat
+Cat --> Cat : ok
+@enduml
