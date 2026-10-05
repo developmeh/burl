@@ -4,10 +4,28 @@ require "../src/burl/mcp"
 # Plan 308, slice 4: burl_question_ask and burl_question_answers, the
 # MCP pair over burl-md.
 
-private def with_question_tools(&)
+# The session socket is injected, so what `announce` says never depends on
+# the process running the spec (under an agent's shell, under nix).
+QUESTIONS_NO_SESSION = Burl::MCP::SessionSocket.new(nil, nil, "4000 (bash): /run/fake/4000.sock is absent")
+
+private def with_question_tools(session : Burl::MCP::SessionSocket = QUESTIONS_NO_SESSION, &)
   with_test_db do |db|
     notes = Burl::Notes.new(db.db)
-    yield Burl::MCP::Tools.new(notes, db), notes
+    announcer = Burl::MCP::Announcer.new(notes, db, resolver: -> { session },
+      sender: ->(_p : String, _l : String) { nil }, interval: 1.hour, log: IO::Memory.new)
+    yield Burl::MCP::Tools.new(notes, db, announcer), notes, announcer
+  end
+end
+
+# A peer that appends the same text right after every append, inside
+# the window between `burl_question_ask`'s write and its read-back.
+private class PeerAppendsToo < Burl::Notes
+  property peer : Burl::Notes? = nil
+
+  def append_body(id : Int64, text : String) : Array(String)
+    written = super
+    peer.try &.append_body(id, text)
+    written
   end
 end
 
@@ -56,7 +74,23 @@ describe "burl_question_ask" do
       result["ask"]["note_id"].as_i64.should eq(note.id)
       result["ask"]["line"].as_i.should eq(2)
       result["announce"].as_h.should eq({"socket" => JSON::Any.new(nil),
-                                         "reason" => JSON::Any.new("announcing not built")})
+                                         "reason" => JSON::Any.new(QUESTIONS_NO_SESSION.reason)})
+    end
+  end
+
+  it "reports the session socket resolved at ask time, and holds the ask only when there is one" do
+    session = Burl::MCP::SessionSocket.new("/run/fake/9726.sock", "9726 (.claude-unwrapp) owns /run/fake/9726.sock", nil)
+    with_question_tools(session) do |tools, notes, announcer|
+      note = notes.create(nil, "Plan")
+      result = ask(tools, note.id)
+      result["announce"].as_h.should eq({"socket" => JSON::Any.new("/run/fake/9726.sock"),
+                                         "reason" => JSON::Any.new(nil)})
+      announcer.outstanding.should eq(1)
+    end
+    with_question_tools do |tools, notes, announcer|
+      ask(tools, notes.create(nil, "Plan").id)
+      announcer.outstanding.should eq(0)
+      announcer.polling?.should be_false
     end
   end
 
@@ -77,6 +111,28 @@ describe "burl_question_ask" do
       answers = call_json(tools, "burl_question_answers", %({"note_id":#{note.id}}))
       answers["questions"][0]["line"].as_i.should eq(3)
       answers["questions"][0]["stable_id"].as_s.should eq(stable_id)
+    end
+  end
+
+  # burl-ff, 2026-10-05: a peer appends the identical question after this
+  # call's append and before its read-back. Matching by text keyed this
+  # ask on the peer's heading -- this asker was never announced, and the
+  # peer's answer reached both. The ask must name the row it wrote.
+  it "keys the ask on the row it wrote when a peer appends the same question in between" do
+    with_test_db do |db|
+      notes = PeerAppendsToo.new(db.db)
+      notes.peer = Burl::Notes.new(db.db)
+      announcer = Burl::MCP::Announcer.new(notes, db, resolver: -> { QUESTIONS_NO_SESSION },
+        sender: ->(_p : String, _l : String) { nil }, log: IO::Memory.new)
+      tools = Burl::MCP::Tools.new(notes, db, announcer)
+      note = notes.create(nil, "Plan")
+      result = ask(tools, note.id)
+
+      headings = BurlMd.questions(notes.find(note.id).not_nil!.body).map(&.line)
+      headings.should eq([0, 5]) # the fixture fired: two identical questions
+      ours = notes.blocks.of(note.id)[0].stable_id
+      result["ask"]["stable_id"].as_s.should eq(ours)
+      result["question"]["line"].as_i.should eq(0)
     end
   end
 

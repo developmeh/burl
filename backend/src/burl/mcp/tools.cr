@@ -14,6 +14,7 @@ require "../write_conflicts"
 require "../search"
 require "../search_vocabulary"
 require "../smart_view"
+require "./announcer"
 
 # The nine sections (#518; `questions.cr` is plan 308's). **This is
 # the only file that requires them**, and `layering-rules.sh` is the
@@ -242,7 +243,13 @@ module Burl
       # payload.
       ICON_SHADER_PREFIX = "shader:"
 
-      def initialize(@notes : Notes, @db : Database)
+      # Plan 309, slice 2: the asks `burl_question_ask` is waiting on.
+      # Injectable so a spec can hand it a fake session socket; the
+      # default resolves the real one, from `/proc`.
+      @announcer : Announcer
+
+      def initialize(@notes : Notes, @db : Database, announcer : Announcer? = nil)
+        @announcer = announcer || Announcer.new(@notes, @db)
         # Built here rather than injected, unlike `@notes`. There is
         # nothing to choose: `Attachments` is a stateless wrapper over
         # the same `DB::Database` the `Database` above already owns, and
@@ -509,6 +516,10 @@ module Burl
         raise UnknownTool.new("Unknown tool: #{name}") if text.nil?
 
         if MUTATING.includes?(name)
+          # A write through this server answers a question as surely as
+          # one from burl-ui, and `data_version` cannot see it: the counter
+          # moves only for other connections' commits (plan 309).
+          @announcer.wrote
           begin
             @db.save
           rescue Database::CheckpointBusy
