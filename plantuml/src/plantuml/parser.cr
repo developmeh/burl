@@ -36,6 +36,7 @@ module PlantUML
         skinparams: @skinparams, footbox: @footbox, complete: complete,
         hides: @hides,
         legend: @legend, legend_vertical: @legend_vertical, legend_horizontal: @legend_horizontal,
+        legend_line: @legend_line,
       )
     end
 

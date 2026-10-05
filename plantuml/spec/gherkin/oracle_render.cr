@@ -50,6 +50,21 @@ module OracleRender
     # Slice 5: hide unlinked, footbox and stereotype.
     "hide unlinked\nparticipant A\nparticipant C\nparticipant B\nA -> B : hi",
     "hide footbox\nhide stereotype\nparticipant A <<S>>\nA -> B : hi",
+    # Boxes, none last (a last box's canvas is 1.2026.8's, ruling I).
+    "box \"one\"\nparticipant A\nparticipant B\nend box\nparticipant C\nA -> C : x",
+    "box \"outer\"\nbox \"inner\"\nparticipant A\nend box\nparticipant B\nend box\nparticipant C\nA -> C : x",
+    "box \"s\"\nparticipant A\nend box\nparticipant B\nA -> A : self loop label\nA -> B",
+    "box \"n\"\nparticipant A\nend box\nparticipant B\nnote left of A : a note\nA -> B",
+    "box \"f\"\nparticipant A\nend box\nparticipant B\n[-> A : found\nA ->] : lost",
+    "skinparam BoxPadding 30\nbox \"one\"\nparticipant A\nend box\nparticipant B\nA -> B : x",
+    "box \"a much longer outer title\"\nbox \"in\"\nparticipant A\nend box\nparticipant B\nend box\nparticipant C\nA -> C : x",
+    # Legends (slice 5): each placement, a wide one, two lines, one-line.
+    "A -> B : hi\nlegend\nhello\nendlegend",
+    "A -> B : hi\nlegend top right\nhello\nendlegend",
+    "A -> B : hi\nlegend bottom left\nfirst line\nsecond longer line\nendlegend",
+    "A -> B : hi\nlegend hello one line",
+    "A -> B : hi\n== d ==\nA -> B\n[-> A : f\nlegend\na legend line much wider than the whole diagram is\nendlegend",
+    "box \"bx\"\nparticipant A\nend box\nparticipant B\nparticipant C\nA -> C : hi\nlegend top\nhello\nendlegend",
   ]
 
   def self.source(body : String) : String
@@ -99,9 +114,29 @@ module OracleRender
     !PlantUML::AutonumberFold.fold(d)[i]?.nil?
   end
 
+  # A legend's rect and lines as drawn: one entry per element in its
+  # `<g class="legend">`, its name (or its text) and its numbers.
+  def self.legend(svg : String) : Array({String, Array(Float64)})
+    group = nil
+    OracleSvg.parse(svg).each_descendant { |n| group ||= n if n.name == "g" && n.classes.includes?("legend") }
+    return [] of {String, Array(Float64)} unless g = group
+    g.children.compact_map do |n|
+      case n.name
+      when "rect" then {"rect", %w(x y width height).map { |k| n.f(k) }}
+      when "text" then {n.text, %w(x y).map { |k| n.f(k) }}
+      end
+    end
+  end
+
   def self.compare(source : String) : Nil
     oracle = OracleSteps.run("svg", source)
     raise OracleSteps::Failure.new("the oracle exits #{oracle.exit}") unless oracle.exit == 0
+    # The legend (slice 5): its rect and each line, where either side
+    # draws one. The steps have no legend ref, so it is read here.
+    a, b = legend(oracle.stdout), legend(shard_svg(source))
+    unless a.size == b.size && a.zip(b).all? { |p, q| p[0] == q[0] && p[1].zip(q[1]).all? { |u, v| (u - v).abs < 0.0005 } }
+      raise OracleSteps::Failure.new("the legend: the oracle draws #{a}, the shard #{b}")
+    end
     o = geometry(oracle.stdout, source)
     s = geometry(shard_svg(source), source)
     d = PlantUML.parse(source)

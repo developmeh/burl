@@ -78,6 +78,10 @@ class OracleGeometry < GeometrySteps::Geometry
     n.children.each do |c|
       case c.name
       when "g"
+        # A legend is drawn around the diagram, not in it: no ref reads it
+        # (`OracleRender.legend` compares it), and its rect would
+        # otherwise pass for a head or a footbox (slice 5).
+        next if c.classes.includes?("legend")
         title = c.children.find(&.name.==("title"))
         collect(c, title ? title.text : group)
       when "title", "defs", "a"
@@ -266,9 +270,13 @@ class OracleGeometry < GeometrySteps::Geometry
     arrows = drawn_elements
     unless found.size == arrows.size
       parallel = arrows.index { |el| el.is_a?(PlantUML::Message) ? el.parallel? : el.as(PlantUML::Return).parallel? }
-      raise Failure.new("the SVG draws #{found.size} arrows and the parser has #{arrows.size} " \
+      # The count is of what this rule grouped, not of what the SVG draws:
+      # a `&` pair whose heads are drawn as lines (`->>`, `x`) and that has
+      # no label groups into one (coordinator, 2026-10-05, from burl-ff).
+      raise Failure.new("this rule groups the SVG's arrow shapes into #{found.size} and the parser has #{arrows.size} " \
                         "(messages and returns); the rule cannot say which is which" \
-                        "#{parallel ? " (arrow #{parallel + 1} is drawn in parallel, `&`, and its members were not told apart)" : ""}")
+                        "#{parallel ? " (arrow #{parallel + 1} is drawn in parallel, `&`, and its members were not told apart: " \
+                           "an unlabelled member with a head drawn as lines cannot be split from its neighbour)" : ""}")
     end
     found
   end

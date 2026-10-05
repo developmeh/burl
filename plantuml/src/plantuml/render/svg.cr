@@ -23,7 +23,7 @@ module PlantUML::Render
 
     def self.render(layout : Layout) : String
       ops = SvgOut.new
-      layout.tiles.each(&.draw(layout, ops))
+      layout.tiles.each { |t| t.draw(layout, ops) if layout.on_page?(t) }
       DRAWERS.each(&.call(layout, ops))
       w, h = layout.width_px, layout.height_px
       String.build do |io|
@@ -31,6 +31,8 @@ module PlantUML::Render
         io << %(data-diagram-type="SEQUENCE" height="#{h}px" preserveAspectRatio="none" )
         io << %(style="width:#{w}px;height:#{h}px;background:#FFFFFF;" version="1.1" viewBox="0 0 #{w} #{h}" )
         io << %(width="#{w}px" zoomAndPan="magnify"><defs/><g>)
+        layout.legend.try { |l| legend(io, l) if l.top? }
+        layout.boxes.each { |b| box(io, b) }
         breaks = layout.lifeline_breaks
         layout.columns.each do |c|
           lifeline(io, c, breaks, title(c.participant, layout.context.diagram.hides.stereotype?))
@@ -39,6 +41,7 @@ module PlantUML::Render
         layout.columns.each { |c| head(io, c.head, c.head_name) }
         layout.columns.each { |c| (f = c.foot) && (n = c.foot_name) && head(io, f, n) }
         io << ops.body.to_s
+        layout.legend.try { |l| legend(io, l) unless l.top? }
         io << %(</g></svg>)
       end
     end

@@ -67,6 +67,11 @@ module PlantUML::Render
     property lifeline_from : Float64? = nil
     property lifeline_to : Float64? = nil
     property created_at : {Float64, Float64}? = nil
+    # How far this column's `posA` and `posE` reach past its head on the
+    # left and right (1.2026.8's `LivingSpace` `marginBefore` and
+    # `marginAfter`): grown by a box title wider than its columns.
+    property margin_before : Float64 = 0.0
+    property margin_after : Float64 = 0.0
 
     def initialize(@participant, @index, @width, @head_pref)
     end
@@ -194,6 +199,11 @@ module PlantUML::Render
     # element's builder, so tiles nest without the layout knowing kinds.
     getter top_tiles = [] of Tile
     @open = [] of Tile
+
+    # Whether a container (a group) is open, so a new tile would be nested.
+    def nested? : Bool
+      !@open.empty?
+    end
 
     # Where every lifeline is broken (a delay, slice 4), in body y, in
     # the order the tiles asked. A tile calls this from `place`, so the
@@ -328,8 +338,17 @@ module PlantUML::Render
     getter ox : Float64
     getter oy : Float64
     getter context : Context
+    # Where the diagram's own block sits on the canvas, and its size: the
+    # whole canvas unless a legend (slice 5) adds to it. A legend wider
+    # than the diagram centres the diagram; one on top moves it down.
+    property dx : Float64 = 0.0
+    property dy : Float64 = 0.0
+    property diagram_width : Float64 = 0.0
+    property diagram_height : Float64 = 0.0
+    property legend : LegendDraw? = nil
 
     def initialize(@width, @height, @columns, @tiles, @ox, @oy, @context)
+      @diagram_width, @diagram_height = @width, @height
     end
 
     def cx(x : Float64) : Float64
@@ -353,13 +372,16 @@ module PlantUML::Render
     end
 
     # The diagram's left and right borders on the canvas: the drawn
-    # extent, inside the margin. An edge message runs to them (§8.6).
+    # extent, inside the margin. An edge message and a divider run to
+    # them (§8.6), and a wide legend leaves them where the diagram is,
+    # not at the canvas's edges (2026-10-05: `== d ==` under a 350-wide
+    # legend spans 155.223..230.633 of a 386-wide canvas).
     def left_border : Float64
-      Constants::CANVAS_MARGIN
+      @dx + Constants::CANVAS_MARGIN
     end
 
     def right_border : Float64
-      @width - Constants::CANVAS_MARGIN
+      @dx + @diagram_width - Constants::CANVAS_MARGIN
     end
 
     # The SVG's width and height attributes: the canvas rounded up (T1
@@ -378,8 +400,10 @@ module PlantUML::Render
     # 08's layout model as a pure pass (plan 318): the diagram-level
     # checks, columns (A3, A4), one tile per element from the registered
     # builders, x by A1, y by A2, the canvas by A17.
-    def self.compute(d : Diagram, measure : TextMeasure = TableMeasure.default) : Layout
-      LayoutPass.new(d, measure).run
+    # `page` picks one page of a diagram that `newpage` splits (slice 5),
+    # counted from 0; `Layout#page_count` says how many there are.
+    def self.compute(d : Diagram, measure : TextMeasure = TableMeasure.default, page : Int32 = 0) : Layout
+      LayoutPass.new(d, measure, page).run
     rescue e : Unmeasurable
       raise Refused.new("text the measure cannot size: #{e.message}")
     end
@@ -407,11 +431,6 @@ module PlantUML::Render
       {"title" => d.title, "header" => d.header, "footer" => d.footer, "caption" => d.caption}.each do |what, value|
         raise Refused.new(what) if value
       end
-      # Until slice 5 draws it: the oracle draws a legend under the body
-      # (`A -> B : hi` with `legend` / `hello` / `endlegend`: 79 by 192
-      # against 79 by 138 without), and master dropped it silently
-      # (burl-ff, 2026-10-05).
-      raise Refused.new("legend") if d.legend
       d.skinparams.each_key do |key|
         raise Refused.new("skinparam #{key}") unless ACCEPTED_SKINPARAMS.includes?(Skinparam.normalize(key))
       end
@@ -421,7 +440,10 @@ module PlantUML::Render
     private def self.participant(p : Participant, hide_stereotype : Bool) : Nil
       kind = p.kind.to_s.downcase
       raise Refused.new("#{kind[0].in?('a', 'e', 'i', 'o', 'u') ? "an" : "a"} #{kind} head", p.line_number) unless p.kind.participant?
-      raise Refused.new("a participant in a box", p.line_number) if p.enclosure
+      p.boxes.each do |b|
+        raise Refused.new("a box's colour", b.line_number) if b.color
+        raise Refused.new("a box's stereotype", b.line_number) if b.stereotype
+      end
       raise Refused.new("a participant's stereotype", p.line_number) if p.stereotype && !hide_stereotype
       raise Refused.new("a participant's colour", p.line_number) if p.color
       raise Refused.new("a multi-line participant name", p.line_number) if p.name.includes?("\\n") || p.name.includes?('\n')
@@ -433,7 +455,7 @@ module PlantUML::Render
   class LayoutPass
     include Constants
 
-    def initialize(@d : Diagram, @measure : TextMeasure)
+    def initialize(@d : Diagram, @measure : TextMeasure, @page : Int32 = 0)
     end
 
     def run : Layout
@@ -446,19 +468,29 @@ module PlantUML::Render
         Column.new(p, i, @measure.width(p.name, PARTICIPANT_SIZE) + 2 * HEAD_PADDING, line14 + 2 * HEAD_PADDING + HEAD_EXTRA)
       end
       ctx = Context.new(@d, @measure, columns)
+      BoxFrame.prepare(ctx)
       @d.elements.each_with_index { |el, i| Tiles.build(el, i, ctx).try { |t| ctx.add(t) } }
       tiles = ctx.top_tiles
       solve_x(ctx, tiles)
       body_h = solve_y(ctx, tiles) + BODY_BOTTOM
-      canvas(ctx, tiles, body_h)
+      spans = Pages.spans(tiles, body_h)
+      span = spans[@page]? || raise ArgumentError.new("page #{@page} of #{spans.size}")
+      layout = canvas(ctx, tiles, body_h, span)
+      layout.page, layout.page_count, layout.page_span = @page, spans.size, span
+      layout
     end
 
     # A1 over A4's spacing and every tile's constraints.
     private def solve_x(ctx : Context, tiles : Array(Tile)) : Nil
       x = XSolver.new(ctx.columns)
       (1...ctx.columns.size).each do |i|
+        # 1.2026.8 counts margins in this gap too (posA >= posE + 10), but
+        # every margin today is a box's, and a box's own constraints
+        # (`BoxFrame#constrain`) always reach further, so the margins are
+        # left out here until something else grows one.
         x.at_least(i, XSolver::Anchor::Left, i - 1, XSolver::Anchor::Right, COLUMN_GAP)
       end
+      ctx.box_frames.each(&.constrain(ctx, x))
       tiles.each { |t| t.each_tile(&.constrain(ctx, x)) }
       x.solve
     end
@@ -474,41 +506,61 @@ module PlantUML::Render
     # column mapped onto it. A head is drawn bottom-aligned in the head
     # row (T12), its box one shorter than its preferred height, its name
     # inset 7 on its baseline; the footbox repeats it under the body.
-    private def canvas(ctx : Context, tiles : Array(Tile), body_h : Float64) : Layout
+    private def canvas(ctx : Context, tiles : Array(Tile), body_h : Float64, span : {Float64, Float64}) : Layout
+      ymin, ymax = span
+      page_h = ymax - ymin
       cols = ctx.columns
       extents = [] of {Float64, Float64}
       tiles.each { |t| t.each_tile { |u| u.extent(ctx).try { |e| extents << e } } }
+      ctx.box_frames.each { |b| extents << b.extent }
       min_x = ([0.0] + extents.map(&.[0])).min
       max_x = (cols.map(&.right) + extents.map(&.[1])).max
       head_h = cols.max_of?(&.head_pref) || 0.0
-      ox = CANVAS_MARGIN - min_x
-      oy = CANVAS_MARGIN + head_h
-      cols.each { |c| place(c, ox, oy, head_h, body_h) }
+      # Boxes push everything down by their deepest stack of titles, and
+      # the canvas by 10 more (`SequenceDiagramFileMakerTeoz`:
+      # heightEnglober1 and 2).
+      e1 = BoxFrame.title_stack(ctx)
+      e2 = ctx.box_frames.empty? ? 0.0 : BoxFrame::BELOW
       width = (max_x - min_x) + 2 * CANVAS_MARGIN
       # `hide footbox` drops the foot row and nothing else (T47: 104 against
       # 138 for `A -> B : x`, every other coordinate the same).
-      height = CANVAS_MARGIN + head_h + body_h + (@d.footbox? ? head_h : 0.0) + CANVAS_MARGIN
-      Layout.new(width, height, cols, tiles, ox, oy, ctx)
+      height = CANVAS_MARGIN + e1 + head_h + page_h + (@d.footbox? ? head_h : 0.0) + e2 + CANVAS_MARGIN
+      # A legend (slice 5) puts the diagram's block somewhere in a larger
+      # canvas; with none, the block is the canvas.
+      legend = LegendBox.of(ctx)
+      total_w, total_h, dx, dy = legend ? legend.canvas(width, height) : {width, height, 0.0, 0.0}
+      ox = CANVAS_MARGIN - min_x + dx
+      # A page shows the body from `ymin`: body y `ymin` is the top of the
+      # lifelines on the canvas.
+      oy = CANVAS_MARGIN + dy + e1 + head_h - ymin
+      cols.each { |c| place(c, ox, oy, dy + e1, head_h, body_h, span) }
+      layout = Layout.new(total_w, total_h, cols, tiles, ox, oy, ctx)
+      layout.dx, layout.dy, layout.diagram_width, layout.diagram_height = dx, dy, width, height
+      layout.legend = legend.try(&.drawn(ctx, total_w, height))
+      layout
     end
 
-    private def place(c : Column, ox : Float64, oy : Float64, head_h : Float64, body_h : Float64) : Nil
+    private def place(c : Column, ox : Float64, oy : Float64, e1 : Float64, head_h : Float64, body_h : Float64, span : {Float64, Float64}) : Nil
+      ymin, ymax = span
       ascent = @measure.ascent(PARTICIPANT_SIZE)
       name_w = @measure.width(c.participant.name, PARTICIPANT_SIZE)
       c.head = if at = c.created_at
                  Rect.new(at[0] + ox, at[1] + oy, c.width, c.head_pref - HEAD_EXTRA)
                else
-                 Rect.new(c.left + ox, CANVAS_MARGIN + head_h - c.head_pref, c.width, c.head_pref - HEAD_EXTRA)
+                 Rect.new(c.left + ox, CANVAS_MARGIN + e1 + head_h - c.head_pref, c.width, c.head_pref - HEAD_EXTRA)
                end
       name = c.participant.name
       c.head_name = TextRun.new(name, c.head.x + HEAD_PADDING, c.head.y + HEAD_PADDING + ascent, name_w, PARTICIPANT_SIZE)
       if @d.footbox?
-        foot = Rect.new(c.left + ox, oy + body_h, c.width, c.head_pref - HEAD_EXTRA)
+        foot = Rect.new(c.left + ox, oy + ymax, c.width, c.head_pref - HEAD_EXTRA)
         c.foot = foot
         c.foot_name = TextRun.new(name, foot.x + HEAD_PADDING, foot.y + HEAD_PADDING + ascent, name_w, PARTICIPANT_SIZE)
       end
       c.x = c.centre + ox
-      c.top = oy + (c.lifeline_from || 0.0)
-      c.bottom = oy + (c.lifeline_to || body_h)
+      # Lifelines are drawn whole and clipped to the page, which reaches 1
+      # past its end (1.2026.8's `UClip`; the last page ends with the body).
+      c.top = oy + {c.lifeline_from || 0.0, ymin}.max
+      c.bottom = oy + {c.lifeline_to || body_h, ymax + Pages::CLIP}.min
     end
   end
 end
