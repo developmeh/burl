@@ -198,6 +198,22 @@ note-end    = "end" [ ws ] ( "note" | "hnote" | "rnote" )
   with no closer is a syntax error on its opening line (T63).
 - **G20. The space before `:` is optional** (T66). Leading `/` and
   `&` come before the style keyword (T56).
+- **G25. Nothing separates the keyword from its position word but
+  optional whitespace.** `style stereo` is `[hr]?note` followed by
+  `ws*` around an optional `<<...>>`, so `noteleft of A : n`,
+  `noteover A : n`, `hnoteleft of A : n`, the arrow note `noteleft : n`,
+  `noteacross : n` and every block form are notes (T106, T107). The
+  whitespace *after* the position word is still `ws+`: `noteleftof A`
+  is a syntax error. A line that begins `note` and matches no note form
+  is not a note at all: `notebook -> A : x` is a message (T108).
+- **G26. Every colour slot of a note, a group line and a `ref` is looked
+  up, and an unknown name or malformed hex fails the line** with
+  `No such color`, exit 200: a note's colour in every form (T109), both
+  colour slots of a group opener and the one of `else` and `end`
+  (T110), and the colour glued to `ref` (T111). A name is looked up
+  case-insensitively, hex is 3, 6 or 8 digits, and a gradient's two
+  halves are each looked up: the table is area 02's. A block note's
+  error is reported on its closer.
 
 ### Dividers, delays, gaps
 
@@ -3987,6 +4003,254 @@ exit 0; the two labels:
 𝟐 m2
 ```
 
+### T106. The note keyword glued to its position word is a note
+
+Measured 2026-10-05 by lane-puml-h23 with the 1.2026.3 / 208af3a binary
+run directly (`$PLANTUML -tutxt -pipe`, and `-syntax -pipe` for the
+second column), not through `oracle.sh`. Every source is the frame
+below with the line in the first column as its line 4; a three-line
+source is always `Syntax Error?`, so the frame has four.
+
+```
+@startuml
+participant A
+A -> A : m
+<line 4>
+@enduml
+```
+
+| line 4 | exit | `-syntax` |
+|---|---|---|
+| `noteleft of A : n` | 0 | `SEQUENCE` / `(1 participants)` |
+| `noteright of A : n` | 0 | `SEQUENCE` / `(1 participants)` |
+| `noteover A : n` | 0 | `SEQUENCE` / `(1 participants)` |
+| `hnoteleft of A : n` | 0 | `SEQUENCE` / `(1 participants)` |
+| `rnoteleft of A : n` | 0 | `SEQUENCE` / `(1 participants)` |
+| `NOTELEFT of A : n` | 0 | `SEQUENCE` / `(1 participants)` |
+| `/noteleft of A : n` | 0 | `SEQUENCE` / `(1 participants)` |
+
+`noteleft of A : n`, stdout, trailing blanks stripped:
+
+```
+      ┌─┐
+      │A│
+      └┬┘
+       │────┐
+       │    │ m
+       │<───┘
+       │
+  ╔═══╗│
+  ║n ░║│
+  ╚═══╝┴┐
+      │A│
+      └─┘
+```
+
+The note is drawn left of A, as `note left of A : n` draws it. The
+grammar allows it: `style` is followed by `stereo`, which is `ws*`
+around an optional `<<...>>` (G25), so nothing separates `note` from
+`left` but optional whitespace.
+
+### T107. Glued arrow notes, `noteacross`, `noteover` two, and the block forms
+
+Measured as T106, same frame; a multi-line entry is lines 4 onward,
+`⏎` marking a line break. The last row's frame declares `participant B`
+as its line 3 in place of `A -> A : m`.
+
+| line 4 on | exit | `-syntax` |
+|---|---|---|
+| `noteleft : n` | 0 | `SEQUENCE` / `(1 participants)` |
+| `noteright : n` | 0 | `SEQUENCE` / `(1 participants)` |
+| `noteacross : n` | 0 | `SEQUENCE` / `(1 participants)` |
+| `noteleft of A ⏎ n ⏎ end note` | 0 | `SEQUENCE` / `(1 participants)` |
+| `noteleft ⏎ n ⏎ end note` | 0 | `SEQUENCE` / `(1 participants)` |
+| `noteacross ⏎ n ⏎ endnote` | 0 | `SEQUENCE` / `(1 participants)` |
+| `hnoteover A ⏎ n ⏎ endhnote` | 0 | `SEQUENCE` / `(1 participants)` |
+| `noteover A, B : n` | 0 | `SEQUENCE` / `(2 participants)` |
+
+`noteleft : n`, stdout, trailing blanks stripped: the note sits against
+the self-message, as an arrow note does (T45).
+
+```
+      ┌─┐
+      │A│
+      └┬┘
+  ╔═══╗│────┐
+  ║n ░║│    │ m
+  ╚═══╝│<───┘
+      ┌┴┐
+      │A│
+      └─┘
+```
+
+### T108. What gluing does not allow
+
+Measured as T106, same frame. The whitespace after the position word is
+still required (`noteleftof`), the keyword is still `note` (`notes`),
+and a line beginning `note...` that no note form matches is not a note:
+`notebook -> A` is a message from a participant named `notebook`.
+
+| line 4 | exit | `-syntax` |
+|---|---|---|
+| `noteleftof A : n` | 200 | `ERROR` / `3` / `Syntax Error? (Assumed diagram type: sequence)` |
+| `notes left of A : n` | 200 | `ERROR` / `3` / `Syntax Error? (Assumed diagram type: sequence)` |
+| `notebook -> A : x` | 0 | `SEQUENCE` / `(2 participants)` |
+
+### T109. A note's colour must be one the oracle knows, in every note form
+
+Measured as T106, same frame (the over-two row with `participant B` as
+line 3). `ERROR` / `N` is the error's position counted from
+`@startuml` as 0, so `3` is line 4 and `5` is line 6 (09, S3).
+
+| line 4 on | exit | `-syntax` |
+|---|---|---|
+| `note left of A #yllow : y` | 200 | `ERROR` / `3` / `No such color (Assumed diagram type: sequence)` |
+| `note left of A #12345Z : y` | 200 | `ERROR` / `3` / `No such color (Assumed diagram type: sequence)` |
+| `note left of A #red-yllow : y` | 200 | `ERROR` / `3` / `No such color (Assumed diagram type: sequence)` |
+| `note over A #yllow : y` | 200 | `ERROR` / `3` / `No such color (Assumed diagram type: sequence)` |
+| `note over A, B #yllow : y` | 200 | `ERROR` / `3` / `No such color (Assumed diagram type: sequence)` |
+| `note across #yllow : y` | 200 | `ERROR` / `3` / `No such color (Assumed diagram type: sequence)` |
+| `note left #yllow : y` | 200 | `ERROR` / `3` / `No such color (Assumed diagram type: sequence)` |
+| `note left of A #yllow ⏎ y ⏎ end note` | 200 | `ERROR` / `5` / `No such color (Assumed diagram type: sequence)` |
+| `note left of A #yellow : y` | 0 | `SEQUENCE` / `(1 participants)` |
+| `note left of A #YELLOW : y` | 0 | `SEQUENCE` / `(1 participants)` |
+| `note left of A #123456 : y` | 0 | `SEQUENCE` / `(1 participants)` |
+
+The block note's error is reported on its closer, line 6: the block
+command reads its colour when the block is complete. `note left of A
+#yllow : y`, stdout, the last lines:
+
+```
+     ^^^^^^^^^^^^^^^^^^^^
+      No such color (Assumed diagram type: sequence)
+```
+
+### T110. A group line's colours must be ones the oracle knows
+
+Measured as T106, with this frame; the group is lines 4 onward:
+
+```
+@startuml
+participant A
+participant B
+<lines 4 on>
+@enduml
+```
+
+| lines 4 on | exit | `-syntax` |
+|---|---|---|
+| `alt #yllow x ⏎ A -> B : m ⏎ end` | 200 | `ERROR` / `3` / `No such color (Assumed diagram type: sequence)` |
+| `alt#yllow x ⏎ A -> B : m ⏎ end` | 200 | `ERROR` / `3` / `No such color (Assumed diagram type: sequence)` |
+| `alt #12345Z x ⏎ A -> B : m ⏎ end` | 200 | `ERROR` / `3` / `No such color (Assumed diagram type: sequence)` |
+| `alt x ⏎ A -> B : m ⏎ else #yllow y ⏎ A -> B : m ⏎ end` | 200 | `ERROR` / `5` / `No such color (Assumed diagram type: sequence)` |
+| `alt x ⏎ A -> B : m ⏎ end #yllow` | 200 | `ERROR` / `5` / `No such color (Assumed diagram type: sequence)` |
+| `alt #yellow x ⏎ A -> B : m ⏎ end` | 0 | `SEQUENCE` / `(2 participants)` |
+| `alt #red #yllow x ⏎ A -> B : m ⏎ end` | 0 | `SEQUENCE` / `(2 participants)` |
+| `alt #yllow-red x ⏎ A -> B : m ⏎ end` | 0 | `SEQUENCE` / `(2 participants)` |
+
+Only the two colour slots of the grammar are checked (G1:
+`[#colour1] [ws #colour2]`). In `alt #red #yllow x` the second `#` token
+is the start of the comment, so `#yllow x` is the label and nothing
+looks it up. `#yllow-red` is not a `\#\w+` slot followed by whitespace,
+so it is the comment too.
+
+### T111. A `ref`'s colour must be one the oracle knows
+
+Measured as T110, same frame.
+
+| lines 4 on | exit | `-syntax` |
+|---|---|---|
+| `ref#yllow over A : r ⏎ A -> B : m` | 200 | `ERROR` / `3` / `No such color (Assumed diagram type: sequence)` |
+| `ref#pink over A : r ⏎ A -> B : m` | 0 | `SEQUENCE` / `(2 participants)` |
+
+### T112. An empty one-line note and a block with one blank line are drawn as an empty box; a block with no body lines is not drawn
+
+Measured 2026-10-05 by lane-puml-h23 with the 1.2026.3 / 208af3a binary
+run directly (`$PLANTUML -tutxt -pipe`), not through `oracle.sh`. All
+three give burl's parser the text `""`, so the text alone cannot say
+which is drawn; `Note#body_lines` (1, 1, 0) does.
+
+An empty one-line note (as T58), exit 0:
+
+```
+@startuml
+A -> B : m1
+note over A :
+A -> B : m2
+@enduml
+```
+
+```
+     ┌─┐          ┌─┐
+     │A│          │B│
+     └┬┘          └┬┘
+      │    m1      │
+      │───────────>│
+      │            │
+    ╔═╧═╗          │
+    ║  ░║          │
+    ╚═╤═╝          │
+      │    m2      │
+      │───────────>│
+     ┌┴┐          ┌┴┐
+     │A│          │B│
+     └─┘          └─┘
+```
+
+A block note whose body is one blank line, exit 0: the same picture.
+
+```
+@startuml
+A -> B : m1
+note over A
+
+end note
+A -> B : m2
+@enduml
+```
+
+```
+     ┌─┐          ┌─┐
+     │A│          │B│
+     └┬┘          └┬┘
+      │    m1      │
+      │───────────>│
+      │            │
+    ╔═╧═╗          │
+    ║  ░║          │
+    ╚═╤═╝          │
+      │    m2      │
+      │───────────>│
+     ┌┴┐          ┌┴┐
+     │A│          │B│
+     └─┘          └─┘
+```
+
+A block note with no body lines (T96, re-run), exit 0: no note.
+
+```
+@startuml
+A -> B : m1
+note over A
+end note
+A -> B : m2
+@enduml
+```
+
+```
+     ┌─┐          ┌─┐
+     │A│          │B│
+     └┬┘          └┬┘
+      │    m1      │
+      │───────────>│
+      │            │
+      │    m2      │
+      │───────────>│
+     ┌┴┐          ┌┴┐
+     │A│          │B│
+     └─┘          └─┘
+```
+
 ## Where burl differs
 
 ### CONFORMANCE.md's rows for this area, re-read against 1.2026.3
@@ -4055,7 +4319,7 @@ as they read after the fix.
 | D18 | `/ note ...` (merge onto the previous row) | Accepted, deprecated (T56) | `Unsupported "/"` | **FIXED** (lane 05). Was a gap. A leading `/` or `&` is read as `Note#merged?` | `a leading slash merges a note onto the previous note's row` |
 | D19 | `note over A <<warn>> : x` | The stereotype styles the note; participants stay A and B (T57) | Creates a participant `A <<warn>>` | **FIXED** (lane 05). Was a defect. The stereotype, in either slot, is `Note#stereotype`, read and not acted on | `a note stereotype is not part of the participant name` |
 | D20 | `note over A :` (a colon and no text) | A one-line empty note; the diagram continues (T58) | Taken as a block note. It swallows every later line, `@enduml` included, so the diagram is incomplete | **FIXED** (lane 05). Was the worst defect here. A `:` makes the note one-line whatever follows it; the text is `""` | `a one-line note with empty text is a note, and the diagram continues` |
-| D21 | A block note with no body lines; an arrow note with nothing before it | Not drawn (T96, T46) | A `Note` with text `""`; a `Left` note with no anchor | **DELIBERATE (renderer).** The parser records the note; not drawing it is the renderer's to honour | `burl keeps a block note with no body lines as an empty note`, `an arrow note with nothing before it attaches to nothing` |
+| D21 | A block note with no body lines; an arrow note with nothing before it | Not drawn (T96, T46) | A `Note` with text `""`; a `Left` note with no anchor | **DELIBERATE (renderer).** The parser records the note; not drawing it is the renderer's to honour. Since 2026-10-05 (lane-puml-h23) the model says which: `Note#body_lines` is 0 for a block with no body lines and `Note#drawn?` is false, while an empty one-line note and a block with one blank line, both drawn as an empty box, have 1 (T112) | `burl keeps a block note with no body lines as an empty note`, `an arrow note with nothing before it attaches to nothing`, `an empty one-line note has one body line`, `a block note with one blank line has one body line`, `a block note with no body lines has none` |
 | D22 | `note top :`, `note bottom :` | Accepted; drawn as left notes by 1.2026.3 (T60) | `Unsupported "note"` | **FIXED** (lane 05). Was a gap. `NotePosition::Top` / `::Bottom`, arrow notes with no participant | `note top is an arrow note` |
 | D23 | `note left A : x` (no `of`) | `left of A` (T92) | `NotePosition::Left` (an arrow note) that also names A | **FIXED** (lane 05). Was a defect. `LeftOf` / `RightOf` with the participant, one-line and block | not yet (no step names `Left` with a participant) |
 | D24 | `note over : x` | Syntax error (T93) | An `Over` note with no participant | **FIXED** (lane 05). Was a defect. Refused as `Unsupported "note"`, OutOfScope | `burl refuses note over with no participant` |
@@ -4067,6 +4331,8 @@ as they read after the fix.
 | D30 | `end  note` (two spaces) | Not a closer; the note is unclosed and the diagram is a syntax error (T98) | Closes the note (`end\s*[hr]?note`) | **FIXED** (lane 05). Was a defect. The closer is `end [ws] (note\|hnote\|rnote)` with at most one whitespace character; a note with no closer is refused OutOfScope on its opening line, and the lines after it are read as usual (T63) | `end with two spaces before note does not close a note` |
 | D31 | A block note with unequal indentation | Only the shared indentation is removed; `  four` keeps two spaces (T99) | Each line is stripped: `four` | **FIXED** (lane 05). Was a defect. Only the shared indentation is removed; blank lines are kept and do not count | `a block note keeps the indentation its lines do not share` |
 | D32 | An arrow note (`left`, `right`, `top`, `bottom`) whose anchor is an `else` | Accepted, exit 0, the note silently not drawn, both engines (T102) | -- (new row, 2026-10-04: before this the note was kept, and the group fold attached it to the else) | **DELIBERATE.** Paul, 2026-10-04: "Refuse it by name". The shard's rule that no line is ever discarded wins over following the oracle into a silent drop. Refused as `Unsupported "note"`, OutOfScope, "a note after `else` is not drawn by PlantUML". The anchor is the group fold's (S20): the `else` is the last anchor before the note, looking back past notes, dividers, spacers and lifeline events | `burl refuses an arrow note after else, which the oracle drops` |
+| D33 | `noteleft of A : n`, `noteleft : n`, `noteacross : n` and the other glued forms (G25) | Notes, exit 0 (T106, T107) | `Unsupported "noteleft"`, OutOfScope, "not a line of the sequence grammar": dispatch required a word boundary after `note` | **FIXED** (lane-puml-h23, 2026-10-05). Was a defect, found by the support seat. A line beginning `[hr]?note` with no word boundary is read as a note when one of the note forms matches it, and is left to the rest of dispatch otherwise, so `notebook -> A` stays a message (T108) | `a note glued to its position word is read as a note`, `glued note, hnote and rnote forms are notes`, `a glued arrow note is placed against the message`, `glued across and over-two notes are notes`, `a glued block note is a note`, `the position word still needs a space after it`, `a line beginning note that no note form matches is not a note` |
+| D34 | An unknown colour name or malformed hex on a note, a group line or a `ref` (G26) | Exit 200, `No such color` (T109-T111) | Accepted, the colour recorded verbatim | **FIXED** (lane-puml-h23, 2026-10-05). Was a defect. Each slot goes through `Parser#no_such_colour?`, which uses area 02's colour table and refuses the line as `Unsupported "<the colour>"`, OutOfScope, as a participant's colour is refused. A refused group opener still counts as open, so its `end` is read and the one refusal stands alone, as the oracle's one error does. A refused block note takes its body with it; it is refused on its opening line, where the oracle reports its closer (T109) | `a note with a colour the oracle does not know is refused`, `a note with malformed hex is refused`, `an arrow note and a note over two check their colour`, `a block note with a bad colour is refused with its body`, `a note colour the oracle knows is kept, in any case or as hex`, `a group opener with a colour the oracle does not know is refused alone`, `a colour glued to a group keyword is checked`, `else and end check their colour`, `only the group's two colour slots are checked`, `a ref with a colour the oracle does not know is refused` |
 
 ## Open questions
 

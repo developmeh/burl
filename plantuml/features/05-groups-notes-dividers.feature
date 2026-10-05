@@ -2372,3 +2372,356 @@ Feature: Groups, notes, dividers, delays, gaps and references
       """
     When it is parsed
     Then line 2 is unsupported as "autonewpage"
+
+  # ------------------------------------------------------------------
+  # The note keyword glued to its position word (G25, D33), and the
+  # colour every note, group line and ref carries (G26, D34).
+  # ------------------------------------------------------------------
+
+  @parser
+  Scenario: a note glued to its position word is read as a note
+    # T106; D33
+    Given the diagram:
+      """
+      @startuml
+      participant A
+      A -> A : m
+      noteleft of A : n
+      @enduml
+      """
+    When it is parsed
+    Then the note at element 3 is placed left "A"
+    And it is renderable
+
+  @parser
+  Scenario: glued note, hnote and rnote forms are notes
+    # T106; D33
+    Given the diagram:
+      """
+      @startuml
+      participant A
+      A -> A : m
+      noteright of A : r
+      noteover A : o
+      hnoteleft of A : h
+      rnoteleft of A : q
+      @enduml
+      """
+    When it is parsed
+    Then the note at element 3 is placed right "A"
+    And the note at element 4 is placed over "A"
+    And the note at element 5 is a hexagon
+    And the note at element 6 is a rectangle
+    And it is renderable
+
+  @parser
+  Scenario: a glued arrow note is placed against the message
+    # T107; D33
+    Given the diagram:
+      """
+      @startuml
+      participant A
+      A -> A : m
+      noteleft : n
+      @enduml
+      """
+    When it is parsed
+    Then the note at element 3 is placed left with no participant
+    And it is renderable
+
+  @parser
+  Scenario: glued across and over-two notes are notes
+    # T107; D33
+    Given the diagram:
+      """
+      @startuml
+      participant A
+      participant B
+      noteacross : a
+      noteover A, B : n
+      @enduml
+      """
+    When it is parsed
+    Then element 3 is a Note
+    And the note at element 4 is placed over "A" and "B"
+    And it is renderable
+
+  @parser
+  Scenario: a glued block note is a note
+    # T107; D33
+    Given the diagram:
+      """
+      @startuml
+      participant A
+      A -> A : m
+      noteleft of A
+      n
+      end note
+      @enduml
+      """
+    When it is parsed
+    Then the note at element 3 is placed left "A"
+    And the note at element 3 reads:
+      """
+      n
+      """
+    And it is renderable
+
+  @parser
+  Scenario: the position word still needs a space after it
+    # T108; D33
+    Given the diagram:
+      """
+      @startuml
+      participant A
+      A -> A : m
+      noteleftof A : n
+      @enduml
+      """
+    When it is parsed
+    Then line 4 is unsupported as "noteleftof"
+
+  @parser
+  Scenario: a line beginning note that no note form matches is not a note
+    # T108; D33
+    Given the diagram:
+      """
+      @startuml
+      participant A
+      A -> A : m
+      notebook -> A : x
+      @enduml
+      """
+    When it is parsed
+    Then message 2 goes from "notebook" to "A"
+    And it is renderable
+
+  @parser
+  Scenario: a note with a colour the oracle does not know is refused
+    # T109; D34
+    Given the diagram:
+      """
+      @startuml
+      participant A
+      A -> A : m
+      note left of A #yllow : y
+      @enduml
+      """
+    When it is parsed
+    Then line 4 is unsupported as "#yllow"
+    And it is not renderable
+
+  @parser
+  Scenario: a note with malformed hex is refused
+    # T109; D34
+    Given the diagram:
+      """
+      @startuml
+      participant A
+      A -> A : m
+      note left of A #12345Z : y
+      @enduml
+      """
+    When it is parsed
+    Then line 4 is unsupported as "#12345Z"
+
+  @parser
+  Scenario: an arrow note and a note over two check their colour
+    # T109; D34
+    Given the diagram:
+      """
+      @startuml
+      participant A
+      participant B
+      A -> B : m
+      note left #yllow : y
+      note over A, B #red-yllow : z
+      @enduml
+      """
+    When it is parsed
+    Then line 5 is unsupported as "#yllow"
+    And line 6 is unsupported as "#red-yllow"
+
+  @parser
+  Scenario: a block note with a bad colour is refused with its body
+    # T109; D34. The oracle reports the closer's line; burl the opener's.
+    Given the diagram:
+      """
+      @startuml
+      participant A
+      A -> A : m
+      note left of A #yllow
+      y
+      end note
+      A -> A : again
+      @enduml
+      """
+    When it is parsed
+    Then line 4 is unsupported as "#yllow"
+    And element 4 is a Message
+    And there are 2 messages
+
+  @parser
+  Scenario: a note colour the oracle knows is kept, in any case or as hex
+    # T109; D34 (controls)
+    Given the diagram:
+      """
+      @startuml
+      participant A
+      A -> A : m
+      note left of A #yellow : y
+      note left of A #YELLOW : y
+      note left of A #123456 : y
+      @enduml
+      """
+    When it is parsed
+    Then the note at element 3 has colour "#yellow"
+    And the note at element 4 has colour "#YELLOW"
+    And the note at element 5 has colour "#123456"
+    And it is renderable
+
+  @parser
+  Scenario: a group opener with a colour the oracle does not know is refused alone
+    # T110; D34. The end still closes it, so it is the only refusal.
+    Given the diagram:
+      """
+      @startuml
+      participant A
+      participant B
+      alt #yllow x
+      A -> B : m
+      end
+      @enduml
+      """
+    When it is parsed
+    Then line 4 is unsupported as "#yllow"
+    And element 5 is a GroupEnd
+    And it is not renderable
+
+  @parser
+  Scenario: a colour glued to a group keyword is checked
+    # T110; D34
+    Given the diagram:
+      """
+      @startuml
+      participant A
+      participant B
+      alt#12345Z x
+      A -> B : m
+      end
+      @enduml
+      """
+    When it is parsed
+    Then line 4 is unsupported as "#12345Z"
+
+  @parser
+  Scenario: else and end check their colour
+    # T110; D34
+    Given the diagram:
+      """
+      @startuml
+      participant A
+      participant B
+      alt x
+      A -> B : m
+      else #yllow y
+      A -> B : m
+      end #yllow
+      @enduml
+      """
+    When it is parsed
+    Then line 6 is unsupported as "#yllow"
+    And line 8 is unsupported as "#yllow"
+
+  @parser
+  Scenario: only the group's two colour slots are checked
+    # T110; D34 (controls)
+    Given the diagram:
+      """
+      @startuml
+      participant A
+      participant B
+      alt #yellow x
+      A -> B : m
+      end
+      alt #red #yllow y
+      A -> B : m
+      end
+      @enduml
+      """
+    When it is parsed
+    Then the group at element 3 is a alt labelled "x"
+    And the group at element 6 is a alt labelled "#yllow y"
+    And it is renderable
+
+  @parser
+  Scenario: a ref with a colour the oracle does not know is refused
+    # T111; D34
+    Given the diagram:
+      """
+      @startuml
+      participant A
+      participant B
+      ref#yllow over A : r
+      A -> B : m
+      @enduml
+      """
+    When it is parsed
+    Then line 4 is unsupported as "#yllow"
+    And it is not renderable
+
+  # Three notes with text "" that the oracle draws differently (D21):
+  # the body-line count is what tells them apart.
+  @parser
+  Scenario: an empty one-line note has one body line
+    # T112; D21
+    Given the diagram:
+      """
+      @startuml
+      A -> B : m1
+      note over A :
+      A -> B : m2
+      @enduml
+      """
+    When it is parsed
+    Then the note at element 2 reads:
+      """
+      """
+    And the note at element 2 has 1 body line
+
+  @parser
+  Scenario: a block note with one blank line has one body line
+    # T112; D21
+    Given the diagram:
+      """
+      @startuml
+      A -> B : m1
+      note over A
+
+      end note
+      A -> B : m2
+      @enduml
+      """
+    When it is parsed
+    Then the note at element 2 reads:
+      """
+      """
+    And the note at element 2 has 1 body line
+
+  @parser
+  Scenario: a block note with no body lines has none
+    # T96, T112; D21
+    Given the diagram:
+      """
+      @startuml
+      A -> B : m1
+      note over A
+      end note
+      A -> B : m2
+      @enduml
+      """
+    When it is parsed
+    Then the note at element 2 reads:
+      """
+      """
+    And the note at element 2 has 0 body lines

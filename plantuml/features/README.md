@@ -105,6 +105,7 @@ Then the else at element <n> is labelled "<text>"
 Then the else at element <n> has no label
 Then the note at element <n> is placed <left|right> with no participant
 Then the note at element <n> has colour "<colour>"
+Then the note at element <n> has <n> body <line|lines>   # Note#body_lines: 1 for a one-line note, a block's body-line count; 0 is a block the oracle does not draw (05 T96, T112)
 Then the ref at element <n> is over <id>, <id>, ...   # Ref#participants: each once, in first-written order (05 S11)
 Then the ref at element <n> reads:
   """

@@ -3544,3 +3544,35 @@ Feature: Arrows and messages
     When it is parsed
     Then it is not renderable
     And there are 0 messages
+
+  # T160: D26 re-measured in a diagram the oracle reads as a sequence
+  # diagram. The exit 0 a probe with no participant line sees is the
+  # class-diagram fallback.
+  @parser
+  Scenario: An unknown colour in the bracket is refused in a sequence diagram
+    Given the diagram:
+      """
+      @startuml
+      participant A
+      participant B
+      A -[#yllow]> B : m
+      @enduml
+      """
+    When it is parsed
+    Then line 4 is unsupported as "#yllow"
+    And it is not renderable
+
+  # T160 (control)
+  @parser
+  Scenario: A colour the oracle knows in the bracket is kept
+    Given the diagram:
+      """
+      @startuml
+      participant A
+      participant B
+      A -[#yellow]> B : m
+      @enduml
+      """
+    When it is parsed
+    Then there are 1 messages
+    And it is renderable

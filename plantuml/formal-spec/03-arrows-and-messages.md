@@ -2568,6 +2568,119 @@ utxt **exit 0** · svg `SEQUENCE`
      └─┘          └─┘          └─┘
 ```
 
+### T160. A bad colour in the bracket is refused in a sequence diagram; the "accepted" reading is a class diagram
+
+Measured 2026-10-05 by lane-puml-h23 with the 1.2026.3 / 208af3a binary
+run directly (`$PLANTUML -tutxt -pipe`, and `-syntax -pipe` for the
+last column), not through `oracle.sh`. A support-seat probe reported
+`A -[#yllow]> B : m` as accepted, exit 0. It is, but only where no line
+before it fixes the diagram as a sequence diagram: there the oracle
+falls back to a class diagram (09 T40, D26). With a `participant` line
+first, the bracket's colour is looked up and an unknown one fails the
+line.
+
+```
+@startuml
+participant A
+participant B
+<line 4>
+@enduml
+```
+
+| line 4 | exit | `-syntax` |
+|---|---|---|
+| `A -[#yllow]> B : m` | 200 | `ERROR` / `3` / `No such color (Assumed diagram type: sequence)` |
+| `A -[#12345Z]> B : m` | 200 | `ERROR` / `3` / `No such color (Assumed diagram type: sequence)` |
+| `A -[#yllow,dashed]> B : m` | 200 | `ERROR` / `3` / `No such color (Assumed diagram type: sequence)` |
+| `A -> B #yllow : m` | 200 | `ERROR` / `3` / `No such color (Assumed diagram type: sequence)` |
+| `A -[#yellow]> B : m` | 0 | `SEQUENCE` / `(2 participants)` |
+
+The class-diagram case, whole:
+
+```
+@startuml
+A -> B : x
+A -[#yllow]> B : m
+@enduml
+```
+
+exit 0; `-syntax` prints `CLASS` / `(2 entities)`, and the svg carries
+`data-diagram-type="CLASS"`. So burl's refusal of an unknown bracket
+colour (D26) stands: in a sequence diagram the oracle refuses it too.
+
+### T161. Every character up to U+0020 is trimmed from both ends of a line, C0 controls included
+
+Measured 2026-10-05 by lane-puml-h23 with the 1.2026.3 / 208af3a binary
+run directly (`$PLANTUML -tutxt -pipe` for the picture and exit code,
+`-syntax -pipe` for the diagram type), not through `oracle.sh`. The
+sources carry raw control bytes, so this document writes each varying
+line as its bytes (`od -An -tx1`, the final `0a` being the newline)
+and never contains the bytes themselves. Frame, with the line as line
+4 unless the row says otherwise:
+
+```
+@startuml
+participant A
+participant B
+<line 4>
+@enduml
+```
+
+| case | line 4 bytes | exit | what `-tutxt` draws |
+|---|---|---|---|
+| trailing controls | `41 20 2d 3e 20 42 20 3a 20 61 62 63 01 1f 0a` | 0 | label `abc` |
+| trailing space, controls and a tab | `41 20 2d 3e 20 42 20 3a 20 61 62 63 20 01 09 1f 0a` | 0 | label `abc` |
+| trailing space then a control | `41 20 2d 3e 20 42 20 3a 20 61 62 63 20 01 0a` | 0 | label `abc` |
+| a label of controls only | `41 20 2d 3e 20 42 20 3a 20 01 1f 0a` | 0 | no label (the arrow, blank above it) |
+| leading controls in the label | `41 20 2d 3e 20 42 20 3a 20 01 1f 61 62 63 0a` | 0 | label `^A^_abc` (the two bytes kept, `cat -v`) |
+| an interior control | `41 20 2d 3e 20 42 20 3a 20 61 01 62 0a` | 0 | label `a^Ab` (kept) |
+| a control leading the line | `01 41 20 2d 3e 20 42 20 3a 20 6d 0a` | 0 | the message `m` from A to B |
+| a control after the target, no label | `41 20 2d 3e 20 42 01 0a` | 0 | the message A to B, no label |
+| a trailing NBSP | `41 20 2d 3e 20 42 20 3a 20 61 62 63 c2 a0 0a` | 0 | label `abc` then U+00A0 (`c2 a0` kept) |
+
+And on a declaration, as line 2 (line 4 `A -> B : m`): `participant A`
+then `01 1f` (bytes `70 61 72 74 69 63 69 70 61 6e 74 20 41 01 1f 0a`),
+exit 0, `-syntax` `SEQUENCE` / `(2 participants)`: A and B, the
+controls gone. A note's text the same: `note left of A : n` then `01`
+as line 5, exit 0.
+
+So the trim is the line's, not the label's: a single-line command
+matches its line with every character up to U+0020 removed from both
+ends (`myTrim`, 01 G14), which is why a control at the end of a label
+goes and one at its start (after `: `, inside the line) stays. The
+trim is not Unicode's: a trailing U+00A0 is above U+0020 and is kept.
+The svg of the leading-control case draws `abc` with the same
+`textLength` as plain `abc` (21.528); the interior-control svg is an
+`Invalid XML character (Unicode: 0x1)` error page, exit 0. Both are the
+svg backend's, not the parse.
+
+### T162. U+0085, U+2028 and U+2029 inside a message line are a syntax error; one ending the line is not
+
+Measured as T161, same frame. Java's `.` does not match these three
+characters, and `$` matches only before a single one of them that ends
+the input (`java.util.regex.Pattern` without `DOTALL`), so a message
+rule fails on a line that carries one anywhere but at its very end.
+
+| case | line 4 bytes | exit | `-syntax` / what `-tutxt` draws |
+|---|---|---|---|
+| NEL inside the label | `41 20 2d 3e 20 42 20 3a 20 61 c2 85 62 0a` | 200 | `ERROR` / `3` / `Syntax Error? (Assumed diagram type: sequence)` |
+| NEL inside a longer label | `41 20 2d 3e 20 42 20 3a 20 61 62 63 c2 85 64 65 66 0a` | 200 | the same |
+| NEL leading the label | `41 20 2d 3e 20 42 20 3a 20 c2 85 61 62 63 0a` | 200 | the same |
+| NEL before the colon | `41 20 2d 3e 20 42 c2 85 20 3a 20 61 62 63 0a` | 200 | the same |
+| NEL inside an edge message's label | `5b 2d 3e 20 42 20 3a 20 61 c2 85 62 0a` | 200 | the same |
+| LS (U+2028) inside the label | `41 20 2d 3e 20 42 20 3a 20 61 e2 80 a8 62 0a` | 200 | the same |
+| PS (U+2029) inside the label | `41 20 2d 3e 20 42 20 3a 20 61 e2 80 a9 62 0a` | 200 | the same |
+| a message, NEL, a second message | `41 20 2d 3e 20 42 20 3a 20 78 c2 85 42 20 2d 3e 20 41 20 3a 20 79 0a` | 200 | the same |
+| two NELs ending the line | `41 20 2d 3e 20 42 20 3a 20 61 62 63 c2 85 c2 85 0a` | 200 | the same |
+| one NEL ending the line | `41 20 2d 3e 20 42 20 3a 20 61 62 63 c2 85 0a` | 0 | `SEQUENCE`; label `abc` |
+| one NEL, then a space | `41 20 2d 3e 20 42 20 3a 20 61 62 63 c2 85 20 0a` | 0 | `SEQUENCE`; label `abc` |
+| one LS ending the line | `41 20 2d 3e 20 42 20 3a 20 61 62 63 e2 80 a8 0a` | 0 | `SEQUENCE`; label `abc` |
+
+The NEL is not a line break: the row with a second message after it is
+refused rather than read as two messages, and the error is on line 4
+(position 3), not on a fifth line. The space after a final NEL is
+trimmed first (T161), and then `$` matches before the NEL.
+
 ## Where burl differs
 
 ### CONFORMANCE.md's rows for this area, reconciled
@@ -2632,7 +2745,9 @@ row has a crystal example in `spec/arrows_spec.cr` named for it and a
 | D23 | `A$ -> B` | not a sequence message: class diagram (T109) | participant `A$` (`BARE_NAME` is a negated class, much wider than G0's `code`) | no; area 02 owns the name rule | FIXED (01f947ae) |
 | D24 | `\n` in a label | two lines (T63) | the label is kept verbatim, `line1\nline2` | deliberate (labels are unparsed); the renderer must apply G9 | DELIBERATE: labels are kept unparsed, verbatim; G9 is the renderer's |
 | D25 | `{s} <-> {e} : dur` (the anchor link, G7) | an anchor link under teoz (T104); alone, with no anchors set, a syntax error (T157) | a bidirectional `Message` between two new participants `{s}` and `{e}` | no: a real bug, hidden in T104 by the `!pragma` refusal only because that makes the whole diagram unrenderable anyway | FIXED (01f947ae) |
-| D26 | `A -[#zzz]> B`, `A -> B #zzz : x` | refused: an unknown colour name throws `NoSuchColorException`; class (probe p023) or activity diagram (p022) | accepted, the text recorded verbatim | no | FIXED (this commit): every `#` token of the bracket and the lifeline colour is checked against area 02's colour table (`valid_color?`), and an unknown one is refused by name (probes p022, p023, p059-p061) |
+| D26 | `A -[#zzz]> B`, `A -> B #zzz : x` | refused: an unknown colour name throws `NoSuchColorException`; class (probe p023) or activity diagram (p022) | accepted, the text recorded verbatim | no | FIXED (this commit): every `#` token of the bracket and the lifeline colour is checked against area 02's colour table (`valid_color?`), and an unknown one is refused by name (probes p022, p023, p059-p061). Re-measured 2026-10-05 (T160): in a sequence diagram the oracle refuses an unknown bracket colour with `No such color`, exit 200; the exit 0 a probe with no `participant` line sees is the class-diagram fallback |
+| D27 | A C0 control at either end of a line: `A -> B : abc` then `01 1f`, `participant A` then `01 1f`, `01` then `A -> B : m` | trimmed with the line: every character up to U+0020 goes from both ends before a command matches (T161) | kept: the line was trimmed with Crystal's `strip`, which takes Unicode spaces but not controls, so the label kept them and `participant A` + controls was refused | no | FIXED (lane-puml-h23, 2026-10-05): the line a command sees is trimmed of every character up to U+0020 as well (`frame.cr`, `command_trim`). Leading and interior controls inside the label stay, as the oracle keeps them. Still differs: a trailing U+00A0 (and the other Unicode spaces) the oracle keeps and burl trims, as before |
+| D28 | U+0085, U+2028 or U+2029 inside a message line | a syntax error, exit 200: Java's `.` does not match them, and `$` matches only before one that ends the line (T162) | accepted: PCRE's `.` matches them, so the label carried the character | no | FIXED (lane-puml-h23, 2026-10-05): a message or edge-message line carrying one anywhere but at its very end, after the T161 trim, is refused as `Unsupported "U+0085"` (or `"U+2028"`, `"U+2029"`), OutOfScope (`arrows.cr`, `java_line_break?`). One ending the line is dropped with the line's trim. Only message lines are checked: whether the other commands fail the same way is unmeasured |
 
 ## Open questions
 
