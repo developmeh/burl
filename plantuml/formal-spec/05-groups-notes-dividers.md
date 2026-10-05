@@ -3681,6 +3681,13 @@ note right : on the ref
      └─┘                    └─┘
 ```
 
+**The engines differ on this note** (measured 2026-10-05 by
+lane-puml-ref on the 1.2026.3 binary, `-tsvg -pipe`, on the source
+above): the default engine's `svg` draws the ref and **drops the note**
+(no `on the ref` text), while `utxt` (above) and teoz (`!pragma teoz
+true`: `on the ref` at y 107.67, between the ref's texts at 99.67 and
+119.60) draw it on the ref's row. The shard follows teoz (Decision A).
+
 ### T98. Two spaces between end and note
 
 ```

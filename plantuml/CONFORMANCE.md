@@ -389,6 +389,11 @@ history, each count as the check printed it:
   lane-puml-legend):** its text and position words are recorded, and
   its row cites its examples. The check printed 87 rules
   asserted and 4 `not yet`.
+- **After `ref` was read (2026-10-05, Paul: "Read and draw it";
+  lane-puml-ref):** the References section's four rows -- both forms
+  read, each participant once and created if new, the forms the oracle
+  rejects refused, and an arrow note after a ref attached to it. The
+  check printed 91 rules asserted and 4 `not yet`.
 
 The four left say what is still missing, and all four are layout,
 which no fold reaches: where a created participant's head is drawn,
