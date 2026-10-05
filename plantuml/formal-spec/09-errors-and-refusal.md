@@ -648,7 +648,7 @@ oracle disagree, and each such row is in *Where burl differs*.
 | `destroy Nobody`, never mentioned | 0 | T87 | renderable |
 | `alt` never closed | 0 | T88 | renderable |
 | a multi-line `note` never closed | 200 on the `note` line | T89 | not renderable **only because the note swallowed `@enduml`**: `complete?` false, no `Unsupported` |
-| empty `legend` block | 200, M27 | T90 | refuses `legend`, NotImplemented |
+| empty `legend` block | 200, M27 | T90 | refuses `legend`, OutOfScope, "an empty legend block" (NotImplemented until 2026-10-04, when burl began reading legends) |
 | empty `title`, `caption`, `header`, `footer` block | 200, M28-M31 | T91-T94 | **renderable, the field set to the empty string** |
 | `scale 0` | 200, M32 | T95 | refuses `scale` **as not in the grammar** |
 | `skin nosuchskin` | 200, M40 | T96 | refuses `skin` **as not in the grammar** |

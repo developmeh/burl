@@ -275,7 +275,7 @@ takes the whole diagram down.
 |---|---|---|
 | `title`, `header`, `footer`, `caption` take the rest of the line | Four fields on the diagram, the text after a `:` or spaces, with surrounding quotes dropped. An unquoted text needs a letter, digit, `_` or `.`, or the line is refused, as the oracle rejects it. `left`/`right`/`center` before `header` and `footer` is read and not acted on (`formal-spec/01-lexical-and-frame.md`, G19-G23) | `reads title, header, footer and caption` |
 | Any of them may open a block closed by `end title` etc. | Lines joined with newlines, comment lines removed. At most one space between `end` and the keyword; a block that never closes, or holds nothing, is refused on its opening line, and the lines after an unclosed one are read (`formal-spec/01-lexical-and-frame.md`, G20, G22) | `reads a multi-line title terminated by end title` |
-| `legend` ... `end legend`, and the one-line `legend text` | Both refused by name, `NotImplemented`; the block is skipped, the one-line form is not taken for a block | not yet |
+| `legend` ... `end legend`, and the one-line `legend text` | Both read (Paul, 2026-10-04: "Record the words"). `Diagram#legend` is the text, and `#legend_vertical` and `#legend_horizontal` are the position words the block opener wrote, nil for each word not written, which the reference implementation draws as bottom center. The one-line form takes no position: its words are its text. The last legend wins whole, position included. An empty block is refused, out of scope, as the oracle refuses it. Drawing it is the renderer's | `reads a legend's text and its opener's position words, nil when not written (T71-T74, T82)`, `keeps the last legend whole, its position with it (T81)`, `refuses an empty legend block as out of scope, as the oracle does (09 T90, M27)` |
 
 ### skinparam
 
@@ -374,4 +374,4 @@ message may cross a `box` boundary, and what each layout skinparam does
 to geometry. All three wait on the shard's renderer. The fourth,
 `legend`, is refused by name today; Paul has ruled that its text and
 placement be recorded (plan 193, 2026-10-04), and the row changes when
-that lands.
+that lands. **It landed the same day** (lane-puml-legend): the legend row cites its examples now, and the check prints 3 `not yet`, the three layout rows above.
