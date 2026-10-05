@@ -135,5 +135,151 @@ awk -F'\t' '!/^#/ && NF {printf "accepted\t%s\tselftest\n", $1}' "$tmp/surv.tsv"
 expect_ok      'audit: every survivor ruled' \
   bash "$here/ratchet.sh" audit "$tmp/surv.tsv" "$tmp/all-ruled.tsv"
 
+# A CRASHED row is its own term in the chain. Without it in `bysub` the
+# two derivations of `judged` disagree and the chain refuses -- which is
+# the loudness the ticket asked for until the verdict was enumerated.
+awk -F'\t' 'BEGIN{OFS="\t"} NR==1{print;next} $6=="yes" && $9=="KILLED-BY-AFFINE" && !done {$9="CRASHED"; $10="readings:x"; done=1} {print}' "$real" > "$tmp/crashed.tsv"
+expect_ok      'chain: CRASHED is its own term' \
+  awk -F"\t" -f "$here/chain.awk" "$tmp/crashed.tsv"
+
+# --- a mutant's run: mut_run_outcome (lib.sh) ----------------------------
+#
+# Each case is one branch, on a JUnit directory built to the shape that
+# branch exists for, so neutering a branch turns exactly its own case red
+# (`selftest-mutations.sh`).
+. "$here/lib.sh"
+expect_eq() {                      # expect_eq <label> <want> <cmd...>
+  local label="$1" want="$2"; shift 2
+  local got; got="$("$@" 2>/dev/null)"
+  if [ "$got" = "$want" ]; then printf 'ok    %-34s %s\n' "$label" "$got"
+  else printf 'FAIL  %-34s expected %s, got %s\n' "$label" "$want" "${got:-<nothing>}"; fail=1; fi
+}
+junit() {                          # junit <dir> <testcases>
+  mkdir -p "$1"; : > "$1/stdout.log"
+  { echo '<testsuite>'; i=0; while [ "$i" -lt "$2" ]; do echo "<testcase name=\"t$i\"/>"; i=$((i+1)); done; echo '</testsuite>'; } > "$1/output.xml"
+}
+mkdir -p "$tmp/o-none"; echo 'Stack overflow (e.g., infinite or very deep recursion)' > "$tmp/o-none/stdout.log"
+junit "$tmp/o-five" 5; junit "$tmp/o-two" 2
+expect_eq 'outcome: the deadline'               DID-NOT-FINISH mut_run_outcome "$tmp/o-none" 124 ""  affine
+expect_eq 'outcome: an affine run that died'    CRASHED        mut_run_outcome "$tmp/o-none" 1   ""  affine
+expect_eq 'outcome: a full run at the baseline' RAN            mut_run_outcome "$tmp/o-five" 1   5   full
+# Cut short by a SEGV: the verdict, and the readings naming the signal --
+# one case, because they are one branch.
+expect_eq 'outcome: a full run cut short'       CRASHED/SEGV \
+  bash -c '. "$1/lib.sh"; v="$(mut_run_outcome "$2" 139 5 full)"; printf "%s/%s" "$v" "$(sed -n "s/^# crashed: exit 139, signal //p" "$2/crash.txt")"' _ "$here" "$tmp/o-two"
+expect_refusal 'outcome: exit 0 and no JUnit'   'Neither a finished run' \
+  mut_run_outcome "$tmp/o-none" 0 "" affine
+# Crystal's own SIGSEGV handler: `exit 11`, the signal only in the log --
+# the shape the end-to-end run at a4e57272 produced.
+mkdir -p "$tmp/o-segv"; echo '....Invalid memory access (signal 11) at address 0x0' > "$tmp/o-segv/stdout.log"
+expect_eq 'outcome: the log names the signal'   SEGV \
+  bash -c '. "$1/lib.sh"; mut_crash_readings "$2" 11 0 -; sed -n "s/^# crashed: exit 11, signal //p" "$2/crash.txt"' _ "$here" "$tmp/o-segv"
+# The signature is recorded, so the streak below can tell a stack
+# overflow from the environment failing.
+expect_eq 'readings: the signature is recorded' 'Stack overflow' \
+  bash -c '. "$1/lib.sh"; mut_crash_readings "$2" 1 0 -; sed -n "s/^# signature: //p" "$2/crash.txt"' _ "$here" "$tmp/o-none"
+# The status reaches the caller and the output reaches the log -- the
+# two halves a redirect around the call swapped, which left every `rc`
+# empty on master and `DID-NOT-FINISH` unreachable.
+expect_eq 'run: status to caller, output to log' 3/out \
+  bash -c '. "$1/lib.sh"; rc="$(mut_run_logged 5 "$2/r.tsv" "$2" "$2/run.log" -- bash -c "echo out; exit 3")"; printf "%s/%s" "$rc" "$(cat "$2/run.log")"' _ "$here" "$tmp"
+
+# --- the per-mutant build entry: mut_write_entry (lib.sh) ---------------
+#
+# **Compared with Crystal's own glob, not with this file's idea of it.**
+# The entry is right exactly when it is `crystal spec`'s file set, so the
+# oracle is the compiler. Two trees, so each guard owns one case:
+#
+#   set/   specs at three depths and one under a hidden directory, and NO
+#          non-spec file -- the completeness and hidden-path cases.
+#   clash/ two specs and a non-spec helper that redefines a spec's
+#          constant, which is the shape of seed_large.cr (`already
+#          initialized constant Burl::VERSION`) -- the non-spec case.
+command -v crystal >/dev/null 2>&1 || {
+  echo "selftest: REFUSING -- crystal is not on PATH, and the entry cases compare" >&2
+  echo "  with Crystal's own glob. Skipping them would pass a generator nobody checked." >&2
+  exit 2; }
+export CRYSTAL_CACHE_DIR="${MUT_SELFTEST_CRYSTAL_CACHE:-$tmp/crystal-cache}"
+set_t="$tmp/set"; mkdir -p "$set_t/spec/sub/deeper" "$set_t/spec/.hidden"
+echo 'A = 1' > "$set_t/spec/a_spec.cr"; echo 'B = 1' > "$set_t/spec/sub/b_spec.cr"
+echo 'C = 1' > "$set_t/spec/sub/deeper/c_spec.cr"; echo 'D = 1' > "$set_t/spec/.hidden/d_spec.cr"
+# A symlinked spec, which Crystal's glob includes and `find -type f` drops
+# (burl-ff). The target is outside spec/, so only the link can list it.
+mkdir -p "$tmp/elsewhere"; echo 'E = 1' > "$tmp/elsewhere/e.cr"
+ln -s "$tmp/elsewhere/e.cr" "$set_t/spec/sub/e_spec.cr"
+( cd "$set_t" && crystal eval 'puts Dir["spec/**/*_spec.cr"].join("\n")' ) 2>/dev/null \
+  | sed 's|^spec/||' | LC_ALL=C sort > "$tmp/set-crystal.txt"
+mut_write_entry "$set_t" 2>/dev/null
+sed -n 's|^require "\./\(.*\)"$|\1|p' "$set_t/spec/__mut_entry.cr" | LC_ALL=C sort > "$tmp/set-entry.txt"
+# The oracle itself, asserted before it is used: an empty Crystal answer
+# would make both comparisons below vacuously true.
+expect_eq 'entry: crystal glob answered'        yes bash -c '[ "$(grep -c . "$1")" -ge 3 ] && echo yes' _ "$tmp/set-crystal.txt"
+expect_eq 'entry: every spec crystal compiles'  "" bash -c 'LC_ALL=C comm -23 "$1" "$2" | tr "\n" " "' _ "$tmp/set-crystal.txt" "$tmp/set-entry.txt"
+expect_eq 'entry: nothing crystal spec skips'   "" bash -c 'LC_ALL=C comm -13 "$1" "$2" | tr "\n" " "' _ "$tmp/set-crystal.txt" "$tmp/set-entry.txt"
+
+clash="$tmp/clash"; mkdir -p "$clash/spec/support"
+echo 'A = 1' > "$clash/spec/a_spec.cr"; echo 'VERSION = 1' > "$clash/spec/b_spec.cr"
+echo 'VERSION = 2' > "$clash/spec/support/seed.cr"
+# The fixture fired: `require "./**"` on this tree fails the way master's
+# ui entry did. Without this, the case below could pass on a tree that
+# never clashed.
+echo 'require "./**"' > "$clash/spec/__glob_entry.cr"
+expect_refusal 'entry: ./** breaks on the clash'  'already initialized constant' \
+  bash -c 'cd "$1" && crystal build --no-codegen spec/__glob_entry.cr' _ "$clash"
+rm -f "$clash/spec/__glob_entry.cr"
+mut_write_entry "$clash" 2>/dev/null
+expect_ok      'entry: a non-spec file cannot break it' \
+  bash -c 'cd "$1" && crystal build --no-codegen spec/__mut_entry.cr' _ "$clash"
+mkdir -p "$tmp/nospecs/spec"; echo 'not crystal' > "$tmp/nospecs/spec/README"
+expect_refusal 'entry: a spec dir with no specs' 'holds no *_spec.cr' \
+  mut_write_entry "$tmp/nospecs"
+
+# --- the per-mutant build: mut_build (lib.sh), burl-ff F1 --------------
+#
+# A fake `nix` first on PATH, so the real function runs and only the
+# thing it calls is replaced. Two shapes: crystal refusing the mutant
+# (its `Error:` line), and nix itself failing before crystal ran.
+#
+# **The shebang is bash's absolute path, not `/usr/bin/env bash`**: the
+# nix sandbox has no `/usr/bin/env`, so a fake written that way never
+# runs there. It failed with 127 -- and "nix failing is refused" PASSED
+# on it, because an unrunnable fake also refuses. "a build that passes"
+# is what caught it, and it stays as the fake's liveness control.
+fake="$tmp/fakebin"; mkdir -p "$fake"
+printf '#!%s\n' "$(command -v bash)" > "$fake/nix"
+cat >> "$fake/nix" <<'FAKE'
+case "${FAKE_NIX:-}" in
+  compiler) printf 'In src/x.cr:1:1\n\n 1 | x\n     ^\nError: undefined local variable or method x\n'; exit 1 ;;
+  nixfails) printf "error: cannot open connection to remote store 'daemon'\n"; exit 1 ;;
+  *) exit 0 ;;
+esac
+FAKE
+chmod +x "$fake/nix"
+expect_eq 'build: the compiler Error is STILLBORN' STILLBORN \
+  env PATH="$fake:$PATH" FAKE_NIX=compiler bash -c '. "$1/lib.sh"; mut_build "$2" x "$2/b1.log"' _ "$here" "$tmp"
+expect_eq 'build: a build that passes'          BUILT \
+  env PATH="$fake:$PATH" FAKE_NIX=ok bash -c '. "$1/lib.sh"; mut_build "$2" x "$2/b2.log"' _ "$here" "$tmp"
+expect_refusal 'build: nix failing is refused'  "exited 1 with no compiler 'Error:' line" \
+  env PATH="$fake:$PATH" FAKE_NIX=nixfails bash -c '. "$1/lib.sh"; mut_build "$2" x "$2/b3.log"' _ "$here" "$tmp"
+
+# --- a streak of unexplained crashes: mut_crash_streak_or_refuse --------
+#
+# crash.txt files in the shape mut_crash_readings writes: one that says
+# nothing, and one explained by each of the three things that can.
+crash() {                          # crash <file> <signal> <testcases> <signature>
+  printf '# crashed: exit 1, signal %s\n# testcases recorded %s, baseline -\n# signature: %s\n' "$2" "$3" "$4" > "$1"
+}
+crash "$tmp/c-quiet" - 0 none
+crash "$tmp/c-sig"   - 0 'Stack overflow'
+crash "$tmp/c-tc"    - 4 none
+crash "$tmp/c-segv"  SEGV 0 none
+expect_refusal 'streak: three quiet crashes refuse' 'in a row died with no' \
+  bash -c '. "$1/lib.sh"; for i in 1 2 3; do mut_crash_streak_or_refuse CRASHED "$2" || exit $?; done' _ "$here" "$tmp/c-quiet"
+# Never three quiet in a row: each explained crash between must reset.
+expect_ok      'streak: an explained crash resets it' \
+  bash -c '. "$1/lib.sh"; q="$2/c-quiet"
+           for c in "$q" "$q" "$2/c-sig" "$q" "$q" "$2/c-tc" "$q" "$q" "$2/c-segv" "$q" "$q"; do
+             mut_crash_streak_or_refuse CRASHED "$c" || exit $?; done' _ "$here" "$tmp"
+
 [ "$fail" = "0" ] && echo "mutation selftest: all guards refuse when they should, and accept when they should." || echo "mutation selftest: FAILURES above." >&2
 exit "$fail"

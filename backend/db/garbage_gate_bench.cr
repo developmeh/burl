@@ -3,7 +3,7 @@
 #   cd backend && crystal run db/garbage_gate_bench.cr -- DIR [SIZES...]
 #
 # Seeds one notebook per size into DIR the way #569's
-# `ui/spec/realdisplay/seed_large.cr` does (groups of 50 under one root
+# `backend/db/seed_large.cr` does (groups of 50 under one root
 # each, 40 body lines, a wiki link per line), reusing a seed already in
 # DIR. Then, for each, it times the gate and its two terms separately, and
 # each of `Merkle#garbage_bytes`'s three subtractions on its own. Every

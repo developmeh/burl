@@ -1,6 +1,6 @@
 # #569 S0: the long-save positive control's notebook.
 #
-#   nix develop .#backend -c crystal run ui/spec/realdisplay/seed_large.cr -- PATH [NOTES] [LINES]
+#   cd backend && crystal run db/seed_large.cr -- PATH [NOTES] [LINES]
 #
 # Writes a fresh `.burl` at PATH holding NOTES notes (default 4000), in
 # groups of 50 under one root per group, each with LINES body lines
@@ -11,7 +11,7 @@
 # enough that a save takes at least a second on master" is a property of
 # this machine as well as of the file. Pick the size by measuring, and
 # record the size and the frame together.
-require "../../../backend/src/burl"
+require "../src/burl"
 
 path = ARGV[0]? || abort "usage: seed_large.cr PATH [NOTES] [LINES]"
 count = (ARGV[1]? || "4000").to_i

@@ -15,7 +15,7 @@
     # this awk does not enumerate appears in exactly one of them. Every
     # stage summing correctly is what a wrong denominator looks like, so
     # the check is between two derivations rather than within one.
-    bysub = applied - v["STILLBORN"] - v["NO-AFFINE"] - v["AFFINE-UNUSABLE"] - v["DID-NOT-FINISH"]
+    bysub = applied - v["STILLBORN"] - v["NO-AFFINE"] - v["AFFINE-UNUSABLE"] - v["DID-NOT-FINISH"] - v["CRASHED"]
     byadd = killed + v["AFFINE-SURVIVOR"] + v["SURVIVED"]
     if (bysub != byadd) {
       printf "survivors: REFUSING -- `judged` is %d by subtraction and %d by addition.\n", bysub, byadd > "/dev/stderr"
@@ -37,6 +37,7 @@
     printf "#       - no affine spec file      %5d   pays the full suite; a FLOOR term\n", v["NO-AFFINE"]+0
     printf "#       - affine file unusable     %5d   will not compile alone; a FLOOR term\n", v["AFFINE-UNUSABLE"]+0
     printf "#       - did not finish           %5d   no verdict; see the row for which cause\n", v["DID-NOT-FINISH"]+0
+    printf "#       - crashed                  %5d   the spec binary died; no verdict, see the row\n", v["CRASHED"]+0
     printf "#       = judged                   %5d   <- the denominator any ratio is over\n", bysub
     printf "#           killed                 %5d\n", killed+0
     printf "#             by assertion         %5d\n", byassert+0

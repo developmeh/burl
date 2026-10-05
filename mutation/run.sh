@@ -79,16 +79,26 @@ grep -v '^#' "$SITES" > "$SITES_BODY"
 
 # The runner owns its own entry files: written here, removed on the way
 # out, and gitignored so no check compiles them and `just check` has
-# nothing untracked to refuse on.
-for _s in backend ui; do printf %s\\n 'require "./**"' > "$W/$_s/spec/__mut_entry.cr"; done
+# nothing untracked to refuse on. Each requires exactly the files
+# `crystal spec` compiles -- see `mut_write_entry` for the two non-spec
+# files that broke a `require "./**"` entry, silently.
+for _s in backend ui; do mut_write_entry "$W/$_s" || exit $?; done
 
 mut_require_private_cache || exit $?
 mut_assert_clean "$W" "before the baseline" || exit $?
 
 
 spec_run() {                       # spec_run <shard> <target> <junit-dir>
-  local shard="$1" target="$2" jdir="$3" flake="$W"
-  [ "$shard" = ui ] && flake="$W#ui"
+  local shard="$1" target="$2" jdir="$3" flake="$W" link=()
+  # **`-lraygui` for the ui shard, and the dev shell is why.** It puts
+  # `pkg-config` on PATH, nixpkgs' `raygui.pc` has an empty `Libs:`, and
+  # Crystal prefers pkg-config's empty answer to its own `-lraygui`
+  # (`ui/bench/measure_text_bench.cr` met it first). Measured at
+  # 331716e1: the full ui suite fails to link in `nix develop .#ui` with
+  # 58 undefined `Gui*` references, so the ui BASELINE recorded 0
+  # testcases and the run refused before mutant 1. A single spec that
+  # never calls raygui links, which is why one file does not show it.
+  [ "$shard" = ui ] && { flake="$W#ui"; link=(--link-flags -lraygui); }
   rm -rf "$jdir"; mkdir -p "$jdir"
   # `--junit_output` is given an explicit FILE path, never the directory.
   # Measured 2026-09-14, crystal 1.19.1, same command three ways:
@@ -106,35 +116,28 @@ spec_run() {                       # spec_run <shard> <target> <junit-dir>
   # mutants across days, with no deadline, that stalls an unattended run
   # silently. The readings taken at the kill go beside the run's log so
   # the row can say WHICH of the two causes it was.
+  #
+  # The log is written by `mut_run_logged`, never by a redirect around
+  # the call -- see it in lib.sh for the status that redirect swallowed.
   local rc
   if [ -n "$target" ]; then
-    rc=$(mut_run_with_deadline "$DEADLINE" "$jdir/readings.tsv" "$W" -- \
+    rc=$(mut_run_logged "$DEADLINE" "$jdir/readings.tsv" "$W" "$jdir/stdout.log" -- \
       env -C "$W/$shard" nix develop "$flake" -c \
-        crystal spec --no-color --junit_output "$jdir/output.xml" "$target" \
-      > "$jdir/stdout.log" 2>&1)
+        crystal spec --no-color "${link[@]}" --junit_output "$jdir/output.xml" "$target")
   else
-    rc=$(mut_run_with_deadline "$DEADLINE" "$jdir/readings.tsv" "$W" -- \
+    rc=$(mut_run_logged "$DEADLINE" "$jdir/readings.tsv" "$W" "$jdir/stdout.log" -- \
       env -C "$W/$shard" nix develop "$flake" -c \
-        crystal spec --no-color --junit_output "$jdir/output.xml" \
-      > "$jdir/stdout.log" 2>&1)
+        crystal spec --no-color "${link[@]}" --junit_output "$jdir/output.xml")
   fi
   echo "$rc"
 }
 identities() { cat "$1"/*.xml 2>/dev/null | awk -f "$here/junit.awk" | sort -u; }
 
-# How many testcases a run actually recorded.
-#
-# **This is the difference between a green run and a run that did not
-# happen**, and nothing else in the loop can tell them apart: `identities`
-# returns empty for both, and empty means "nothing failed". A baseline
-# taken from a run that never executed makes every later mutant compare
-# against an empty set, so every mutant reads as KILLED -- flattering,
-# silent, and the survivors file comes back short.
-#
-# Found by this runner's own smoke test, which reported
-# `baseline backend: exit 0, 0 non-passing` over an empty log.
-cases() { cat "$1"/*.xml 2>/dev/null | grep -o '<testcase' | grep -c . ; }
-
+# The baselines' floor. **Only the baselines are refused here now**: a
+# mutant's run goes through `mut_run_outcome` (lib.sh), which scores a
+# crash rather than ending the run. A baseline runs the unmutated tree,
+# so it has no crash to score -- one that did not run is the box or the
+# harness, and every later comparison is against it.
 mut_assert_ran() {
   local jdir="$1" what="$2" floor="$3" n
   n="$(cases "$jdir")"
@@ -204,9 +207,13 @@ affine_precheck "$OUT/affine-targets.txt"
 # rather than become a verdict, because every later comparison is against
 # it. `mut_assert_ran` refusing on the missing JUnit is the correct
 # behaviour and says so in its own message.
+declare -A BASE_CASES
 for shard in backend ui; do
   rc=$(spec_run "$shard" "" "$OUT/baseline-$shard")
   mut_assert_ran "$OUT/baseline-$shard" "the $shard baseline" 100 || exit $?
+  # What every full-suite run of a mutant in this shard must record
+  # (`mut_run_outcome`): the baseline's count, not the floor above.
+  BASE_CASES[$shard]="$(cases "$OUT/baseline-$shard")"
   identities "$OUT/baseline-$shard" > "$OUT/baseline-$shard.ids"
   printf 'baseline %s: exit %s, %s non-passing example(s)\n' \
     "$shard" "$rc" "$(grep -c . "$OUT/baseline-$shard.ids")"
@@ -248,11 +255,12 @@ while IFS=: read -r f ln op tok; do
     # own non-zero exit with its own message, which is a positive test.
     # Keying it on a missing JUnit file cannot separate "the compiler
     # refused" from "the binary crashed before writing anything".
+    # `mut_build` scores STILLBORN only on the compiler's own `Error:`
+    # line, and refuses any other failure (lib.sh says why).
     flake="$W"; [ "$shard" = ui ] && flake="$W#ui"
-    ( cd "$W/$shard" && nix develop "$flake" -c crystal build --no-codegen spec/__mut_entry.cr ) \
-      > "$OUT/build-$n.log" 2>&1
-    build=$?
-    if [ "$build" -ne 0 ]; then
+    built="$(mut_build "$W/$shard" "$flake" "$OUT/build-$n.log")" || exit $?
+    [ "$built" = BUILT ] && build=0 || build=1
+    if [ "$built" = STILLBORN ]; then
       verdict=STILLBORN
     elif [ -z "$affine" ]; then
       verdict=NO-AFFINE            # no mapping; pays the full suite -- a FLOOR term
@@ -260,17 +268,18 @@ while IFS=: read -r f ln op tok; do
       verdict=AFFINE-UNUSABLE      # mapping exists, file will not compile alone -- also a FLOOR term
     else
       rc=$(spec_run "$shard" "$affine_rel" "$OUT/affine-$n")
-      # **`DID-NOT-FINISH` before `assert_ran`, and the order matters.**
-      # A killed run leaves no JUnit, so `assert_ran` would refuse the
-      # whole loop for a single mutant that hangs -- turning one
-      # unscorable mutant into a dead unattended run. It is a verdict,
-      # not a refusal, which is why `chain.awk` subtracts it as its own
-      # term rather than folding it into survived.
-      if [ "$rc" = "124" ]; then
-        verdict=DID-NOT-FINISH
-        killers="readings:$OUT/affine-$n/readings.tsv"
-      else
-      mut_assert_ran "$OUT/affine-$n" "mutant $n's affine run ($affine_rel)" 1 || exit $?
+      # **The outcome before any failure is compared, and the order
+      # matters.** A killed run (`DID-NOT-FINISH`) and a dead one
+      # (`CRASHED`) both leave no JUnit, so comparing first would read
+      # "nothing failed"; refusing instead would turn one unscorable
+      # mutant into a dead unattended run. Both are verdicts, and
+      # `chain.awk` subtracts each as its own term rather than folding
+      # it into killed or survived.
+      outcome="$(mut_run_outcome "$OUT/affine-$n" "$rc" "" "mutant $n's affine run ($affine_rel)")" || exit $?
+      case "$outcome" in
+        DID-NOT-FINISH) verdict=DID-NOT-FINISH; killers="readings:$OUT/affine-$n/readings.tsv" ;;
+        CRASHED)        verdict=CRASHED;        killers="readings:$OUT/affine-$n/crash.txt" ;;
+        *)
       killers="$(comm -13 "$OUT/baseline-$shard.ids" <(identities "$OUT/affine-$n") | tr '\n' ';')"
       if [ -n "$killers" ]; then verdict=KILLED-BY-AFFINE
       else
@@ -278,22 +287,22 @@ while IFS=: read -r f ln op tok; do
         if [ "$full_left" -gt 0 ]; then
           full_left=$((full_left-1))
           rc=$(spec_run "$shard" "" "$OUT/full-$n")
-          # The same deadline branch as the affine step above.  Omitting
-          # it here would leave the expensive path -- the one most likely
-          # to meet a non-terminating mutant, because it runs every
-          # example rather than one file's -- as the only way a hang can
-          # still kill the run.
-          if [ "$rc" = "124" ]; then
-            verdict=DID-NOT-FINISH
-            killers="readings:$OUT/full-$n/readings.tsv"
-          else
-            mut_assert_ran "$OUT/full-$n" "mutant $n's full-suite run" 100 || exit $?
-            killers="$(comm -13 "$OUT/baseline-$shard.ids" <(identities "$OUT/full-$n") | tr '\n' ';')"
-            [ -n "$killers" ] && verdict=KILLED-BY-SUITE || verdict=SURVIVED
-          fi
+          # The same outcome step as the affine run above, held to the
+          # baseline's count. Omitting it here would leave the expensive
+          # path -- the one most likely to meet a non-terminating or
+          # crashing mutant, because it runs every example rather than
+          # one file's -- as the only way one mutant can end the run.
+          outcome="$(mut_run_outcome "$OUT/full-$n" "$rc" "${BASE_CASES[$shard]}" "mutant $n's full-suite run")" || exit $?
+          case "$outcome" in
+            DID-NOT-FINISH) verdict=DID-NOT-FINISH; killers="readings:$OUT/full-$n/readings.tsv" ;;
+            CRASHED)        verdict=CRASHED;        killers="readings:$OUT/full-$n/crash.txt" ;;
+            *)
+              killers="$(comm -13 "$OUT/baseline-$shard.ids" <(identities "$OUT/full-$n") | tr '\n' ';')"
+              [ -n "$killers" ] && verdict=KILLED-BY-SUITE || verdict=SURVIVED ;;
+          esac
         fi
-      fi
-      fi
+      fi ;;
+      esac
     fi
   fi
   secs=$(( $(date +%s) - start ))
@@ -304,5 +313,9 @@ while IFS=: read -r f ln op tok; do
   mut_reap_or_refuse "$W" || exit $?
   mut_restore "$W"
   mut_assert_clean "$W" "after restoring mutant $n" || exit $?
+  # After the row is written and the tree restored, so a refusal here
+  # leaves both behind intact.
+  crash=""; case "$killers" in readings:*/crash.txt) crash="${killers#readings:}" ;; esac
+  mut_crash_streak_or_refuse "$verdict" "$crash" || exit $?
 done < "$SITES_BODY"
 echo "mutation: $n mutants, results in $OUT/results.tsv"

@@ -38,6 +38,10 @@ src="$(cd "$(dirname "$0")" && pwd)"
 tmp="$(mktemp -d)"; g="$tmp/gate"
 trap 'rm -rf "$tmp"' EXIT
 mkdir -p "$g" && cp -r "$src" "$g/mutation"
+# One crystal cache for every gate run below, so the entry cases compile
+# from warm after the first. It is this script's own directory, used by
+# nothing else, and goes with it.
+export MUT_SELFTEST_CRYSTAL_CACHE="$tmp/crystal-cache"
 
 # Baseline first: the unmutated suite must be GREEN and must actually run.
 #
@@ -98,6 +102,29 @@ try 'fresh: zero survivors' 'fresh: zero survivors'     mutation/ratchet.sh   's
 try 'fresh: commit match'   'fresh: recorded elsewhere' mutation/ratchet.sh   's|^  if \[ "\$rec" != "\$want" \]; then|  if false; then|'
 try 'fresh: operator set'   'fresh: other operator set' mutation/ratchet.sh   's|^  if \[ "\$opset" != "\$now" \]; then|  if false; then|'
 try 'audit: unruled'        'audit: unruled survivors'  mutation/ratchet.sh   's|^  if \[ "\$undecided" -gt 0 \]; then|  if false; then|'
+# The runner's own guards (#532 slice 1, and the build entry).
+try 'chain: CRASHED term'    'chain: CRASHED is its own'  mutation/chain.awk  's| - v\["CRASHED"\]||'
+try 'outcome: deadline'      'outcome: the deadline'      mutation/lib.sh     's|^  if \[ "\$rc" = "124" \]; then echo DID-NOT-FINISH; return 0; fi|  :|'
+try 'outcome: affine crash'  'outcome: an affine run that' mutation/lib.sh    's|^    if \[ "\$rc" != "0" \]; then$|    if false; then|'
+try 'outcome: baseline count' 'outcome: a full run at the' mutation/lib.sh    's|^    if \[ "\$n" -eq "\$want" \]; then echo RAN; return 0; fi|    :|'
+try 'outcome: full crash'    'outcome: a full run cut'    mutation/lib.sh     's|^    if \[ "\$rc" != "0" \] && \[ "\$n" -lt "\$want" \]; then|    if false; then|'
+try 'outcome: refusal'       'outcome: exit 0 and no'     mutation/lib.sh     's|^  return 5$|  echo RAN; return 0|'
+try 'entry: spec names only' 'entry: a non-spec file'     mutation/lib.sh     "s#find spec -name '\\*_spec.cr'#find spec -name '*.cr'#"
+try 'entry: hidden paths'    'entry: nothing crystal'     mutation/lib.sh     "s# -not -path '\\*/\\.\\*'##"
+try 'entry: every spec'      'entry: every spec crystal'  mutation/lib.sh     's#    | LC_ALL=C sort | sed #    | LC_ALL=C sort | sed 1d | sed #'
+try 'entry: no specs'        'entry: a spec dir with no'  mutation/lib.sh     's|^  if \[ "\${n:-0}" -eq 0 \]; then|  if false; then|'
+try 'readings: logged signal' 'outcome: the log names the' mutation/lib.sh    's|^  elif logged="\$(grep|  elif false \&\& logged="$(grep|'
+# burl-ff F1: STILLBORN needs the compiler's line; quiet crashes in a row refuse.
+try 'build: Error line'      'build: nix failing is'      mutation/lib.sh     "s|^  if grep -q '^Error:' \"\$log\" 2>/dev/null; then echo STILLBORN; return 0; fi|  echo STILLBORN; return 0|"
+try 'readings: signature'    'readings: the signature is' mutation/lib.sh     's|^  said="\$(grep -o -m1 -E "\$MUT_CRASH_SIGNATURES" "\$jdir/stdout.log" 2>/dev/null)"|  said="$(false)"|'
+try 'streak: threshold'      'streak: three quiet'        mutation/lib.sh     's|^  if \[ "\$MUT_CRASH_STREAK" -ge "\$MUT_CRASH_STREAK_MAX" \]; then|  if false; then|'
+try 'streak: signal explains' 'streak: an explained'      mutation/lib.sh     "s|^  grep -q '^# crashed: exit \[0-9\]\*, signal -\$' \"\$c\" \|\| return 0\$|  :|"
+try 'streak: signature explains' 'streak: an explained'   mutation/lib.sh     "s|^  grep -q '^# signature: none\$' \"\$c\" \|\| return 0\$|  :|"
+try 'streak: testcases explain' 'streak: an explained'    mutation/lib.sh     "s|^  grep -q '^# testcases recorded 0,' \"\$c\" \|\| return 0\$|  :|"
+try 'streak: reset'          'streak: an explained'       mutation/lib.sh     's|^    MUT_CRASH_STREAK=0$|    :|'
+try 'entry: symlinked spec'  'entry: every spec crystal'  mutation/lib.sh     's|-xtype f|-type f|'
+# The redirect moved back around the call, which is master's shape.
+try 'run: logged status'     'run: status to caller'      mutation/lib.sh     's#^    bash -c .exec "\$@" > "\$0" 2>&1. "\$log" "\$@"$#    "$@" > "$log" 2>\&1#'
 
 
 # --- tautology arm -----------------------------------------------------
@@ -110,6 +137,11 @@ try 'fresh: zero rows (taut)'  'fresh: zero survivors'     mutation/ratchet.sh  
 try 'fresh: commit (taut)'     'fresh: recorded elsewhere' mutation/ratchet.sh   's|if \[ "\$rec" != "\$want" \]; then|if [ "$rec" != "$rec" ]; then|'
 try 'fresh: opset (taut)'      'fresh: other operator set' mutation/ratchet.sh   's|if \[ "\$opset" != "\$now" \]; then|if [ "$opset" != "$opset" ]; then|'
 try 'audit: undecided (taut)'  'audit: unruled survivors'  mutation/ratchet.sh   's|if \[ "\$undecided" -gt 0 \]; then|if [ "$undecided" -gt "$undecided" ]; then|'
+# The baseline count, compared with itself: every full run reads RAN,
+# so the run cut short is the case that goes red.
+try 'baseline count (taut)'    'outcome: a full run cut'   mutation/lib.sh       's|if \[ "\$n" -eq "\$want" \]; then echo RAN|if [ "$n" -eq "$n" ]; then echo RAN|'
+try 'full crash (taut)'        'outcome: a full run cut'   mutation/lib.sh       's|\[ "\$n" -lt "\$want" \]; then|[ "$n" -lt "$n" ]; then|'
+try 'streak threshold (taut)'  'streak: three quiet'       mutation/lib.sh       's|-ge "\$MUT_CRASH_STREAK_MAX" \]; then|-ge "$((MUT_CRASH_STREAK + 1))" ]; then|'
 echo
 echo "no tautology arm -- these are EXISTENCE checks, so removal is the only mutation:"
 echo "    results-missing check, token_present (drift), fresh: file exists"

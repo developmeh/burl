@@ -40,6 +40,19 @@
 #   - **there is no global identity**, so the selftest passes
 #     `user.email` and `user.name` per commit.
 #
+# **`crystal` is an input since #532's entry fix**, and still nothing
+# outside `mutation/` is: the entry cases build their own throwaway
+# spec trees and ask the compiler what `crystal spec` would compile
+# (`Dir["spec/**/*_spec.cr"]`), so the oracle for the generator is
+# Crystal rather than this directory's idea of it. The REAL entries are
+# compiled by `checks.burl-mutation-entry-backend` and `-ui`, beside the
+# spec checks whose sources they share.
+#
+# **`util-linux` and `procps` too**, for `setsid` and `ps` in
+# `mut_run_with_deadline`. Measured: without them the case that runs a
+# command through it read status `127` -- command not found -- which is
+# a fourth sandbox fact of the same kind as the three above.
+#
 # The selftests were made to build their own repo rather than borrow the
 # one they stand in precisely so this check can exist -- see the commit
 # before this one. A sandbox gets git's tracked set and no `.git`, so the
@@ -51,7 +64,7 @@
     {
       checks.burl-mutation-selftest =
         pkgs.runCommand "burl-mutation-selftest"
-          { nativeBuildInputs = [ pkgs.git ]; } ''
+          { nativeBuildInputs = [ pkgs.git pkgs.crystal pkgs.util-linux pkgs.procps ]; } ''
           cp -r ${../../mutation} mutation
           chmod -R u+w mutation
           export HOME=$TMPDIR

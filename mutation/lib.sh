@@ -315,6 +315,248 @@ mut_run_with_deadline() {
   return 0
 }
 
+# The per-mutant build's entry: **exactly the files `crystal spec`
+# compiles, and nothing else.**
+#
+#     mut_write_entry <shard-dir>     # writes <shard-dir>/spec/__mut_entry.cr
+#
+# `crystal spec` with no target compiles `Dir["spec/**/*_spec.cr"]`
+# (`crystal/compiler/crystal/command/spec.cr:53` at 1.21.0), and the
+# runner's runs are all `crystal spec`. The build that decides STILLBORN
+# is the only thing that compiles this entry (run.sh's loop), so the
+# entry must be that same file set, or a mutant's verdict depends on a
+# file no run loads.
+#
+# It was `require "./**"`, which also pulls in every NON-spec file under
+# `spec/`, and two of those broke it on master (measured at 331716e1):
+# `ui/spec/realdisplay/seed_large.cr` required the backend by a relative
+# path (`already initialized constant Burl::VERSION`), and
+# `ui/spec/render/rules.cr`'s top-level `record Row` turned
+# `FilterPicker::EMPTY`'s element type into a union once a spec
+# instantiated `App` (#571). **Neither stopped the run.** The baselines
+# never compile this entry, so a broken one scored every ui mutant
+# STILLBORN, exit 0 -- and the chain subtracts STILLBORN from `judged`
+# as "the compiler caught it", so the whole ui half left the
+# denominator in the flattering direction.
+#
+# Sorted, with LC_ALL=C, so the entry is the same bytes on every box.
+# Hidden paths are excluded as Crystal's glob excludes them, and a
+# symlinked spec is followed (`-xtype f`) as the glob follows it (burl-ff);
+# `selftest-gate.sh` compares this list with Crystal's own `Dir[...]` on
+# a tree built to disagree, rather than trusting either reading.
+mut_write_entry() {
+  local shard="$1" out="$1/spec/__mut_entry.cr" n
+  ( cd "$shard" && find spec -name '*_spec.cr' -xtype f -not -path '*/.*' ) \
+    | LC_ALL=C sort | sed 's|^spec/\(.*\)$|require "./\1"|' > "$out.tmp"
+  # Through a temporary file that is not a `.cr`, so the walk above can
+  # never meet the entry it is writing.
+  mv "$out.tmp" "$out"
+  n="$(grep -c '^require ' "$out")"
+  if [ "${n:-0}" -eq 0 ]; then
+    echo "mutation: REFUSING -- $shard/spec holds no *_spec.cr, so the build" \
+         "entry requires nothing and every mutant would compile." >&2
+    return 8
+  fi
+  return 0
+}
+
+# How many testcases a run actually recorded.
+#
+# **This is the difference between a green run and a run that did not
+# happen**, and nothing else in the loop can tell them apart: `identities`
+# returns empty for both, and empty means "nothing failed". A baseline
+# taken from a run that never executed makes every later mutant compare
+# against an empty set, so every mutant reads as KILLED -- flattering,
+# silent, and the survivors file comes back short.
+#
+# Found by this runner's own smoke test, which reported
+# `baseline backend: exit 0, 0 non-passing` over an empty log.
+cases() { cat "$1"/*.xml 2>/dev/null | grep -o '<testcase' | grep -c . ; }
+
+# What a mutant's spec run amounts to, before anything compares failures.
+#
+#     mut_run_outcome <junit-dir> <rc> <expected-cases> <what>
+#
+# Echoes `RAN`, `CRASHED` or `DID-NOT-FINISH`, or REFUSES (return 5) on a
+# run nothing here can explain. `<expected-cases>` is the baseline's
+# testcase count for a full-suite run, and empty for an affine run,
+# which has no baseline of its own.
+#
+# ## CRASHED is a verdict, not a refusal (#532)
+#
+# A spec binary that dies -- a stack overflow from a mutated recursion
+# guard (`LibC._exit(1)`, no unwind, no JUnit), a segfault, the box's
+# OOM killer -- used to fall through to `mut_assert_ran`, which refused
+# and ended the whole unattended run at that mutant with no row. That is
+# the stall `DID-NOT-FINISH` was added to close, reached by exit status
+# instead of by clock. So it is scored, as its own term: **not KILLED**
+# (a crash counted as a kill is the count-oracle failure `junit.awk`
+# warns about) and **not SURVIVED**. `chain.awk` subtracts it from
+# `judged` beside `DID-NOT-FINISH`.
+#
+# ## The full run is held to the BASELINE's count, not a floor
+#
+# Crystal writes a partial JUnit when an exception escapes
+# `execute_examples` (`spec/dsl.cr:196-203`), so a run that recorded 100
+# of 1,711 testcases passed the old floor of 100 and was scored over the
+# examples that happened to run. A full-suite run now records exactly
+# the baseline's count, or it crashed (non-zero exit, fewer), or it is
+# refused (anything else: more testcases than the baseline, or fewer
+# with exit 0, which no mutant explains).
+#
+# ## Exit 0 with no JUnit is still refused
+#
+# That is the harness failing, not the mutant -- the `--junit_output`
+# directory trap in run.sh produces exactly it -- and scoring it CRASHED
+# would turn an instrument fault into a column of verdicts.
+mut_run_outcome() {
+  local jdir="$1" rc="$2" want="$3" what="$4" n
+  if [ "$rc" = "124" ]; then echo DID-NOT-FINISH; return 0; fi
+  n="$(cases "$jdir")"; n="${n:-0}"
+  if [ -n "$want" ]; then
+    if [ "$n" -eq "$want" ]; then echo RAN; return 0; fi
+    if [ "$rc" != "0" ] && [ "$n" -lt "$want" ]; then
+      mut_crash_readings "$jdir" "$rc" "$n" "$want"; echo CRASHED; return 0
+    fi
+  else
+    if [ "$n" -ge 1 ]; then echo RAN; return 0; fi
+    if [ "$rc" != "0" ]; then
+      mut_crash_readings "$jdir" "$rc" "$n" "-"; echo CRASHED; return 0
+    fi
+  fi
+  echo "mutation: REFUSING -- $what exited $rc and recorded $n testcase(s)" \
+       "${want:+against a baseline count of $want}. Neither a finished run nor a" \
+       "crash explains it; an empty or missing JUnit file reads as 'nothing" \
+       "failed', which is the same answer a green run gives." >&2
+  [ -s "$jdir/stdout.log" ] && tail -5 "$jdir/stdout.log" >&2
+  return 5
+}
+
+# A crash's readings, beside the run, for the row to point at. The
+# process is already gone, so there is no `/proc` to sample as
+# `mut_run_with_deadline` does: what is left is the exit status, the
+# signal it encodes, how far the run got, and the log's last lines.
+#
+# **The signal is read from the log when the status does not carry it.**
+# A shell reports a death by signal N as 128+N, but Crystal's own SIGSEGV
+# handler prints `Invalid memory access (signal 11)` and exits **11** --
+# measured end to end on this runner, where a SIGSEGV to a spec worker
+# came back as `exit 11`.
+mut_crash_readings() {
+  local jdir="$1" rc="$2" n="$3" want="$4" sig="-" logged
+  if [ "$rc" -gt 128 ] 2>/dev/null; then
+    sig="$(kill -l $((rc - 128)) 2>/dev/null || echo "?")"
+  elif logged="$(grep -o -m1 '(signal [0-9]*)' "$jdir/stdout.log" 2>/dev/null | tr -dc '0-9')" && [ -n "$logged" ]; then
+    sig="$(kill -l "$logged" 2>/dev/null || echo "?")"
+  fi
+  local said
+  said="$(grep -o -m1 -E "$MUT_CRASH_SIGNATURES" "$jdir/stdout.log" 2>/dev/null)" || said=none
+  {
+    printf '# crashed: exit %s, signal %s\n' "$rc" "$sig"
+    printf '# testcases recorded %s, baseline %s\n' "$n" "$want"
+    printf '# signature: %s\n' "${said:-none}"
+    printf '# last 20 lines of stdout.log:\n'
+    tail -20 "$jdir/stdout.log" 2>/dev/null
+  } > "$jdir/crash.txt"
+}
+
+# What a spec binary that died says on its way out. Crystal's runtime
+# prints the first three itself (`crystal/system/unix/signal.cr`,
+# `exception/call_stack`); the spec runner prints `Aborted!` when an
+# exception escapes `execute_examples`; `Killed` is the shell's word for
+# a SIGKILL it reports. None of them is printed by `nix develop` failing
+# to start, which is the point.
+MUT_CRASH_SIGNATURES='Invalid memory access|Stack overflow|Unhandled exception|Aborted!|Segmentation fault|Killed'
+
+# Whether a crash.txt explains itself: a signal, a signature, or any
+# testcase recorded before it died. One that has none of the three is
+# indistinguishable from the ENVIRONMENT failing -- `nix develop` unable
+# to start, a store lock, a full disk -- which is not the mutant at all.
+mut_crash_explained() {
+  local c="$1"
+  grep -q '^# crashed: exit [0-9]*, signal -$' "$c" || return 0
+  grep -q '^# signature: none$' "$c" || return 0
+  grep -q '^# testcases recorded 0,' "$c" || return 0
+  return 1
+}
+
+# Refuse after a streak of CRASHED rows that explain nothing (burl-ff F1).
+#
+#     mut_crash_streak_or_refuse <verdict> <crash.txt|"">
+#
+# One such row is a crash with a quiet death. **Three in a row is the
+# environment**, and every mutant after it would score CRASHED for the
+# same reason -- a run that loses its remaining population to one store
+# lock with exit 0. Three, not one: a single quiet crash is plausible
+# for a real mutant and refusing on it would kill an unattended run for
+# nothing; an environment fault is per-run, not per-mutant, so it
+# reaches three within three mutants. Any other row resets the count.
+MUT_CRASH_STREAK_MAX="${MUT_CRASH_STREAK_MAX:-3}"
+MUT_CRASH_STREAK=0
+mut_crash_streak_or_refuse() {
+  local verdict="$1" c="$2"
+  if [ "$verdict" = CRASHED ] && ! mut_crash_explained "$c"; then
+    MUT_CRASH_STREAK=$((MUT_CRASH_STREAK + 1))
+  else
+    MUT_CRASH_STREAK=0
+  fi
+  if [ "$MUT_CRASH_STREAK" -ge "$MUT_CRASH_STREAK_MAX" ]; then
+    echo "mutation: REFUSING -- $MUT_CRASH_STREAK CRASHED rows in a row died with no" \
+         "signal, no crash signature and no testcase (last: $c). That is the" \
+         "environment failing, not the mutants, and every row after it would" \
+         "score the same." >&2
+    return 10
+  fi
+  return 0
+}
+
+# The per-mutant build and its verdict.
+#
+#     mut_build <shard-dir> <flake> <log>     # echoes BUILT or STILLBORN, or REFUSES (9)
+#
+# **STILLBORN is the compiler's own refusal, read off its own line**
+# (`^Error:`, the line `affine_precheck` greps), never any non-zero exit.
+# burl-ff F1: a store lock, a GC'd dev-shell closure, an eval error or a
+# full disk fail `nix develop` before crystal runs, and each scored
+# every remaining mutant STILLBORN -- which `chain.awk` prints as "the
+# COMPILER caught it" and subtracts from the denominator. Nix's own
+# errors are lowercase `error:`; crystal's are `Error:` at line start.
+mut_build() {
+  local dir="$1" flake="$2" log="$3" rc
+  ( cd "$dir" && nix develop "$flake" -c crystal build --no-codegen spec/__mut_entry.cr ) > "$log" 2>&1
+  rc=$?
+  if [ "$rc" -eq 0 ]; then echo BUILT; return 0; fi
+  if grep -q '^Error:' "$log" 2>/dev/null; then echo STILLBORN; return 0; fi
+  echo "mutation: REFUSING -- the build exited $rc with no compiler 'Error:' line" \
+       "($log). That is not a mutant the compiler refused; scoring it STILLBORN" \
+       "would drop it from the denominator as one." >&2
+  tail -5 "$log" >&2 2>/dev/null
+  return 9
+}
+
+# `mut_run_with_deadline` with the COMMAND's output in a log and its
+# status on stdout.
+#
+#     mut_run_logged <secs> <readings-file> <worktree> <log> -- cmd...
+#
+# **The redirection has to be inside, on the command, never around the
+# call.** run.sh's `spec_run` wrote
+#
+#     rc=$(mut_run_with_deadline ... -- crystal spec ... > "$jdir/stdout.log" 2>&1)
+#
+# and that redirect applies to the whole function, so the status it
+# echoes went into the log too: measured at 331716e1, every
+# `stdout.log` ended in a bare `0` or `1` and every `rc` was EMPTY. So
+# `[ "$rc" = "124" ]` could never be true and **`DID-NOT-FINISH` never
+# fired**: a hung mutant was killed at the deadline, left no JUnit, and
+# the refusal ended the run -- the stall the deadline was written to
+# prevent. The baselines printed `exit ,` for the same reason.
+mut_run_logged() {
+  local secs="$1" readings="$2" w="$3" log="$4"; shift 5   # the 5th is the literal --
+  mut_run_with_deadline "$secs" "$readings" "$w" -- \
+    bash -c 'exec "$@" > "$0" 2>&1' "$log" "$@"
+}
+
 # Restore is unconditional and idempotent: correct after a crash as well
 # as after a loop that is still sane, where a hunk-by-hunk revert is only
 # correct in the second case.

@@ -92,8 +92,18 @@ That is why the guards refuse instead of warning, and why they test for a
 - `mut_assert_landed` — the only step that compares **two independent
   readings of the same line**, which is how the heredoc over-count was
   caught.
-- `mut_assert_ran` — a floor on **testcases recorded**, because a green
-  suite and a suite that did not run produce the same artefact.
+- `mut_assert_ran` — a floor on **testcases recorded** by the two
+  baselines, because a green suite and a suite that did not run produce
+  the same artefact.
+- `mut_run_outcome` — a mutant's run, before any failure is compared:
+  `DID-NOT-FINISH` on the deadline, **`CRASHED`** when the spec binary
+  died (non-zero exit with no JUnit, or a full run short of the
+  **baseline's** testcase count), a refusal for anything else. A crash
+  is a row, never the end of the run, and neither a kill nor a survivor.
+- `mut_write_entry` — the per-mutant build compiles exactly the files
+  `crystal spec` does (`spec/**/*_spec.cr`). A `require "./**"` entry
+  compiled every non-spec file under `spec/` too, and two of them broke
+  it on master, which scored every ui mutant `STILLBORN` with exit 0.
 - `mut_reap_or_refuse` — by executable path, never by pattern; `pgrep -f`
   matches the shell running it and the neighbours too. **The path is the
   cache**: the worker runs out of `$CRYSTAL_CACHE_DIR`, never out of the
