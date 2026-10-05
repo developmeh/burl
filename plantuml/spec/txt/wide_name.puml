@@ -1,0 +1,4 @@
+@startuml
+participant "数据" as P
+P -> Bob : hi
+@enduml
