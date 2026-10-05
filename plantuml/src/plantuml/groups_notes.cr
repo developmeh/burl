@@ -213,7 +213,7 @@ module PlantUML
       case
       when m = GROUP_LINE.match(text)
         grouping(m, raw, number)
-      when /\A(?:&\s*)?(?:\/\s*)?[hr]?note\b/i.match(text), glued_note?(text)
+      when /\A(?:&[ \t\n\x0B\f\r\x{00A0}]*)?(?:\/[ \t\n\x0B\f\r\x{00A0}]*)?[hr]?note\b/i.match(text), glued_note?(text)
         return note(text, raw, number, lines, index)
       when /\Aref\b/i.match(text)
         return reference(text, raw, number, lines, index)
@@ -261,12 +261,12 @@ module PlantUML
     COLOUR    = %q{\#\w+[-\\|/]?\w+}
     NOTE_LINK = %q{\[\[[^\]]*\]\]}
 
-    REF_OVER  = /\Aref(?<color>#{COLOUR})?\s+over\s+(?<parts>#{QNAME}(?:\s*,\s*#{QNAME})*)\s*(?<url>#{NOTE_LINK})?\s*/i
+    REF_OVER  = /\Aref(?<color>#{COLOUR})?[ \t\n\x0B\f\r\x{00A0}]+over[ \t\n\x0B\f\r\x{00A0}]+(?<parts>#{QNAME}(?:[ \t\n\x0B\f\r\x{00A0}]*,[ \t\n\x0B\f\r\x{00A0}]*#{QNAME})*)[ \t\n\x0B\f\r\x{00A0}]*(?<url>#{NOTE_LINK})?[ \t\n\x0B\f\r\x{00A0}]*/i
     REF_LINE  = /#{REF_OVER}:(?<text>.*)\z/i
     REF_BLOCK = /#{REF_OVER}(?:\#\w+)?\z/i
     REF_PART  = Regex.new(QNAME)
     # `"end" [ws] ["ref"]`: a bare `end` closes a ref too (G12, T34).
-    REF_END = /\Aend(?:\s?ref)?\z/i
+    REF_END = /\Aend(?:[ \t\n\x0B\f\r\x{00A0}]?ref)?\z/i
 
     # `ref`, read in both forms the oracle accepts (Paul, 2026-10-04:
     # "Read and draw it"; D11 was a refusal until then). The block form
@@ -327,17 +327,17 @@ module PlantUML
     # the order they are tried there: a participant note, a note over two,
     # a note across, and an arrow note -- each first with its `: text`,
     # and then as a block. `NOTE_TAIL` is `stereo [colour] ws* [url] ws*`.
-    NOTE_PREFIX = %q{\A(?:(?<amp>&)\s*)?(?<slash>/)?\s*}
-    NOTE_STYLE  = %q{(?<style>[hr]?note)\s*(?:<<(?<stereo1>.*?)>>)?\s*}
-    NOTE_TAIL   = %q{\s*(?:<<(?<stereo2>.*?)>>)?\s*(?<color>} + COLOUR + %q{)?\s*(?<url>} + NOTE_LINK + %q{)?\s*}
+    NOTE_PREFIX = %q{\A(?:(?<amp>&)[ \t\n\x0B\f\r\x{00A0}]*)?(?<slash>/)?[ \t\n\x0B\f\r\x{00A0}]*}
+    NOTE_STYLE  = %q{(?<style>[hr]?note)[ \t\n\x0B\f\r\x{00A0}]*(?:<<(?<stereo1>.*?)>>)?[ \t\n\x0B\f\r\x{00A0}]*}
+    NOTE_TAIL   = %q{[ \t\n\x0B\f\r\x{00A0}]*(?:<<(?<stereo2>.*?)>>)?[ \t\n\x0B\f\r\x{00A0}]*(?<color>} + COLOUR + %q{)?[ \t\n\x0B\f\r\x{00A0}]*(?<url>} + NOTE_LINK + %q{)?[ \t\n\x0B\f\r\x{00A0}]*}
 
     # `of` takes any amount of whitespace here, where the oracle's
     # one-line form takes exactly one character of it (D16, T52: two
     # spaces there reclassify the whole diagram as a class diagram).
     # Undecided -- open question 4 of the spec -- so burl stays lenient.
-    NOTE_ON     = /#{NOTE_PREFIX}#{NOTE_STYLE}(?<pos>right|left|over)\s+(?:of\s+)?(?<p1>#{QNAME})#{NOTE_TAIL}/i
-    NOTE_OVER2  = /#{NOTE_PREFIX}#{NOTE_STYLE}(?<pos>over)\s+(?<p1>#{QNAME})\s*,\s*(?<p2>#{QNAME})#{NOTE_TAIL}/i
-    NOTE_ACROSS = /\A(?<slash>\/)?\s*#{NOTE_STYLE}(?<pos>across|accross)#{NOTE_TAIL}/i
+    NOTE_ON     = /#{NOTE_PREFIX}#{NOTE_STYLE}(?<pos>right|left|over)[ \t\n\x0B\f\r\x{00A0}]+(?:of[ \t\n\x0B\f\r\x{00A0}]+)?(?<p1>#{QNAME})#{NOTE_TAIL}/i
+    NOTE_OVER2  = /#{NOTE_PREFIX}#{NOTE_STYLE}(?<pos>over)[ \t\n\x0B\f\r\x{00A0}]+(?<p1>#{QNAME})[ \t\n\x0B\f\r\x{00A0}]*,[ \t\n\x0B\f\r\x{00A0}]*(?<p2>#{QNAME})#{NOTE_TAIL}/i
+    NOTE_ACROSS = /\A(?<slash>\/)?[ \t\n\x0B\f\r\x{00A0}]*#{NOTE_STYLE}(?<pos>across|accross)#{NOTE_TAIL}/i
     NOTE_ARROW  = /\A#{NOTE_STYLE}(?<pos>right|left|bottom|top)#{NOTE_TAIL}/i
 
     NOTE_FORMS  = [NOTE_ON, NOTE_OVER2, NOTE_ACROSS, NOTE_ARROW]
@@ -347,8 +347,8 @@ module PlantUML
     # Any closer closes any participant note, with at most one whitespace
     # character after `end` (G19, T53, T98); an arrow note's block closes
     # only on `end note` (`FactorySequenceNoteOnArrowCommand.java:185`).
-    NOTE_END       = /\Aend\s?[hr]?note\z/i
-    ARROW_NOTE_END = /\Aend\s?note\z/i
+    NOTE_END       = /\Aend[ \t\n\x0B\f\r\x{00A0}]?[hr]?note\z/i
+    ARROW_NOTE_END = /\Aend[ \t\n\x0B\f\r\x{00A0}]?note\z/i
 
     # `noteleft of A : n`: the keyword glued to its position word. The
     # oracle's `style stereo` is `[hr]?note` then `ws*` (the optional
@@ -357,7 +357,7 @@ module PlantUML
     # matches is a note this way; anything else that begins `note...`
     # (`notebook -> A`, T108) is left to the rest of dispatch.
     private def glued_note?(text) : Bool
-      return false unless /\A(?:&\s*)?(?:\/\s*)?[hr]?note/i.match(text)
+      return false unless /\A(?:&[ \t\n\x0B\f\r\x{00A0}]*)?(?:\/[ \t\n\x0B\f\r\x{00A0}]*)?[hr]?note/i.match(text)
       NOTE_LINES.any?(&.matches?(text)) || NOTE_BLOCKS.any?(&.matches?(text))
     end
 
@@ -368,7 +368,7 @@ module PlantUML
         m = NOTE_BLOCKS.each.compact_map(&.match(text)).first?
         block = true
       end
-      style = /\A[&\/\s]*([hr]?note)/i.match(text).try(&.[1].downcase) || "note"
+      style = /\A[&\/ \t\n\x0B\f\r\x{00A0}]*([hr]?note)/i.match(text).try(&.[1].downcase) || "note"
       unless m
         unsupported(number, raw, style, Unsupported::Reason::OutOfScope,
           "not a note the sequence grammar accepts; the reference implementation rejects this line")

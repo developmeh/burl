@@ -2098,6 +2098,38 @@ Measured as T61, same frame.
 | `return #yllow r` | 200 | `ERROR` / `3` / `No such color (Assumed diagram type: sequence)` |
 | `return #red r` | 0 | `SEQUENCE` / `(1 participants)` |
 
+### T63. An `activate` after a detached `deactivate` or `destroy`: 1.2026.3 refuses it, 1.2026.8 does not
+
+Repros from burl-44 (text art, 2026-10-05), measured 2026-10-05 by
+lane-puml-parse2 with both binaries run directly (`-syntax`): the nix
+1.2026.3 / 208af3a and the 1.2026.8 / 149874a release jar. `ERROR` / `N`
+counts from `@startuml` as 0 (09, S3).
+
+```
+r1: A -> B ++ : m ⏎ deactivate B ⏎ activate B
+r2: A -> B : m ⏎ destroy B ⏎ activate B
+r3: activate A ⏎ A -> A --++ : m
+r4: X1 ->x X1 : z ⏎ Bo -> X1 : z ⏎ Bo ->x Bo ++-- ⏎ Bo ->x Dave : x ⏎ deactivate Cat ⏎ activate Cat ⏎ Cat --> Cat : ok
+r5: A -> A : ok ⏎ A --> X1 !! ⏎ X1 --> X1 ++ : a longer label here ⏎ activate Cat ⏎ X1 --> Cat : do it ⏎ deactivate A ⏎ activate A
+r6: Bo ->x Q : a longer label here ⏎ Bo <- Q --++ : z ⏎ activate X1 ⏎ destroy X1 ⏎ activate X1 ⏎ Q ->x Q !! : a longer label here ⏎ X1 <- Q ++ ⏎ X1 --> Q : a longer label here ⏎ note right : n
+```
+
+| | 1.2026.3 | 1.2026.8 |
+|---|---|---|
+| r1 | `ERROR` / `3` / `Activate/Deactivate already done on B` | the same |
+| r2 | `ERROR` / `3` / `Activate/Deactivate already done on B` | the same |
+| r3 | `SEQUENCE` / `(1 participants)` | the same |
+| r4 | `ERROR` / `6` / `Activate/Deactivate already done on Cat` | `SEQUENCE` / `(4 participants)` |
+| r5 | `ERROR` / `7` / `Activate/Deactivate already done on A` | `SEQUENCE` / `(3 participants)` |
+| r6 | `ERROR` / `5` / `Activate/Deactivate already done on X1` | `SEQUENCE` / `(3 participants)` |
+
+In r4-r6 the `deactivate` or `destroy` and the `activate` name a
+participant the last message does not involve. At 208af3a the event
+still attaches to that message (LIFE step 4 does not exist), so the
+second one is "already done"; from 87fe16c, and in 1.2026.8, it is
+detached and attaches to nothing, so nothing is done twice. r3's
+`--++` is accepted by both: the `++` route never reaches the check.
+
 ## Where burl differs
 
 The first table is `CONFORMANCE.md`'s *Lifelines* section, together with its two
@@ -2135,6 +2167,7 @@ fix, because both live in `Parser::MESSAGE` and `Message`
 | B12 | The refusals in *What is refused* | Exit 200 | All parse as renderable. They are the renderer's to refuse, and the feature asserts them as `@renderer` | T7, T8, T19, T29, T30, T54, T56 | FIXED (44fb5e9f): the refused element becomes `Unsupported` (`OutOfScope`, the oracle's message in `#detail`), the pass stopping at the first. It follows `87fe16c`'s fold, so T55 is accepted where 1.2026.3 refuses it (*Open questions* 1). Two edges were probed rather than read: `**` straight after `...` is accepted, and `A -> A --++` is accepted, so the "already done" refusal is for lifeline commands only |
 | B13 | `deactivate A` straight after `== d ==`, with no message before it | Exit 200, `You cannot deactivate here` (1.2026.3) | Renderable | T60 | DIFFERS, deliberately (recorded 2026-10-04, plan 193): burl follows the `87fe16c` sources, where a divider anchors the event; 1.2026.3 refuses with `You cannot deactivate here`; unmeasured against 1.2026.8. *Open questions* 1 settles it with T33 and T55. Asserted by `spec/lifelines_spec.cr`'s "follows 87fe16c, not the 1.2026.3 oracle, on a deactivate straight after a divider with no message before it (T60)" |
 | B14 | `activate A #yllow`, `activate A #red #12345Z`, `deactivate`/`destroy A #yllow`, `A ++ #yllow`, `return #yllow r` | Exit 200, `No such color` (both colours of `activate` are looked up) | Renderable, the colour recorded verbatim | T61, T62 (09 T79) | FIXED (lane-puml-h23, 2026-10-05): each colour goes through `Parser#no_such_colour?`, area 02's colour table, and the line is refused as `Unsupported "<the colour>"`, OutOfScope. `create C #yllow` was already refused, by the participant declaration it is (02). 09's `@differs` scenario for T79 now asserts the refusal |
+| B15 | An `activate` after a `deactivate` or `destroy` of a participant the last message does not involve (T63 r4-r6) | 1.2026.3: exit 200, `Activate/Deactivate already done on X`; 1.2026.8: drawn | Renderable | T63 | DIFFERS from 1.2026.3, deliberately (coordinator, 2026-10-05, under plan 193's decision C, "either for grammar"): the parse follows 1.2026.8 and `87fe16c`, where such an event is detached (LIFE step 4), as `ActivationFold` implements on purpose. The text art reproduces 1.2026.3's classic engine (plan 318, decision K), so it refuses r4-r6 by name itself, as its rule rather than an interim. Asserted by `spec/lifelines_spec.cr`'s "follows 1.2026.8, not 1.2026.3, on an activate after a detached deactivate or destroy (T63)" |
 
 The old parser gave B1 to B3 and B7 the reason `OutOfScope` and the text
 "not a line of the sequence grammar", which was the `else` branch of

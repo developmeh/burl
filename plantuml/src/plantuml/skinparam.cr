@@ -204,26 +204,26 @@ module PlantUML
     @normalized_skinparams = {} of String => String
 
     SKINPARAM_NAME = %q([\w.]*(?:<<[^<>]*>>)?[\w.]*)
-    SKINPARAM_LINE = /\Askinparam(?:locked)?\s+(#{SKINPARAM_NAME})\s+([^{}]*)\z/i
+    SKINPARAM_LINE = /\Askinparam(?:locked)?[ \t\n\x0B\f\r\x{00A0}]+(#{SKINPARAM_NAME})[ \t\n\x0B\f\r\x{00A0}]+([^{}]*)\z/i
     # The opening line of a block; the name is optional (T17, T18).
-    SKINPARAM_OPEN = /\Askinparam\s*(?:\s+([\w.]*(?:<<.*>>)?[\w.]*))?\s*\{\z/i
+    SKINPARAM_OPEN = /\Askinparam[ \t\n\x0B\f\r\x{00A0}]*(?:[ \t\n\x0B\f\r\x{00A0}]+([\w.]*(?:<<.*>>)?[\w.]*))?[ \t\n\x0B\f\r\x{00A0}]*\{\z/i
     # One line inside a block: `SkinLoader.p1`.
-    SKINPARAM_BLOCK_LINE = /\A([\w.]*(?:<<.*>>)?[\w.]*)\s+(?:(\{)|(.*))\z/
+    SKINPARAM_BLOCK_LINE = /\A([\w.]*(?:<<.*>>)?[\w.]*)[ \t\n\x0B\f\r\x{00A0}]+(?:(\{)|(.*))\z/
     SCALE_FORMS          = [
-      /\Ascale\s+([0-9.]+)\s+(?:width|height)\z/i,
-      /\Ascale\s+([0-9.]+)\s*[*x]\s*([0-9.]+)\z/i,
-      /\Ascale\s+max\s+([0-9.]+)\s+(?:width|height)\z/i,
-      /\Ascale\s+max\s+([0-9.]+)\s*[*x]\s*([0-9.]+)\z/i,
+      /\Ascale[ \t\n\x0B\f\r\x{00A0}]+([0-9.]+)[ \t\n\x0B\f\r\x{00A0}]+(?:width|height)\z/i,
+      /\Ascale[ \t\n\x0B\f\r\x{00A0}]+([0-9.]+)[ \t\n\x0B\f\r\x{00A0}]*[*x][ \t\n\x0B\f\r\x{00A0}]*([0-9.]+)\z/i,
+      /\Ascale[ \t\n\x0B\f\r\x{00A0}]+max[ \t\n\x0B\f\r\x{00A0}]+([0-9.]+)[ \t\n\x0B\f\r\x{00A0}]+(?:width|height)\z/i,
+      /\Ascale[ \t\n\x0B\f\r\x{00A0}]+max[ \t\n\x0B\f\r\x{00A0}]+([0-9.]+)[ \t\n\x0B\f\r\x{00A0}]*[*x][ \t\n\x0B\f\r\x{00A0}]*([0-9.]+)\z/i,
     ]
     # `CommandHideShowByGender`, `CommandHideEmptyDescription` and
     # `CommandHideUnlinked`: the hides a sequence diagram accepts.
-    KNOWN_HIDE = /\A(?:@?unlinked|empty\s+description|(?:(?:[\p{L}\p{N}_.]+|"[^"]+"|<<.*>>)\s+)*?(?:empty\s+)?(?:members?|attributes?|fields?|methods?|circles?|circled?|stereotypes?))\z/i
+    KNOWN_HIDE = /\A(?:@?unlinked|empty[ \t\n\x0B\f\r\x{00A0}]+description|(?:(?:[\p{L}\p{N}_.]+|"[^"]+"|<<.*>>)[ \t\n\x0B\f\r\x{00A0}]+)*?(?:empty[ \t\n\x0B\f\r\x{00A0}]+)?(?:members?|attributes?|fields?|methods?|circles?|circled?|stereotypes?))\z/i
     # The bare forms of those that are read (`hide_show`). `unlinked` and
     # `stereotype` change what is drawn; the rest are accepted with no
     # effect.
     HIDE_UNLINKED   = /\A@?unlinked\z/i
     HIDE_STEREOTYPE = /\Astereotypes?\z/i
-    HIDE_NO_EFFECT  = /\A(?:empty\s+description|members?|attributes?|fields?|methods?|circles?|circled?)\z/i
+    HIDE_NO_EFFECT  = /\A(?:empty[ \t\n\x0B\f\r\x{00A0}]+description|members?|attributes?|fields?|methods?|circles?|circled?)\z/i
 
     # Every line of area 07, from one line of `dispatch`. Returns the
     # index to continue from, or nil when the line is not this area's.
@@ -233,7 +233,7 @@ module PlantUML
         return skinparam_block(m[1]?, raw, number, lines, index)
       when m = SKINPARAM_LINE.match(text)
         skinparam(m[1], m[2].strip, raw, number)
-      when text =~ /\Askinparam(?:locked)?\s/i
+      when text =~ /\Askinparam(?:locked)?[ \t\n\x0B\f\r\x{00A0}]/i
         detail = if text.includes?('{')
                    "a skinparam value may not hold a brace, and a block must open " \
                    "on a line of its own; the reference implementation rejects this line"
@@ -244,7 +244,7 @@ module PlantUML
         unsupported(number, raw, "skinparam", Unsupported::Reason::OutOfScope, detail)
       when text.starts_with?('<') && (i = style(text, raw, number, lines, index))
         return i
-      when m = /\A(hide|show)?\s*footbox\z/i.match(text)
+      when m = /\A(hide|show)?[ \t\n\x0B\f\r\x{00A0}]*footbox\z/i.match(text)
         if verb = m[1]?
           footbox_command(verb.downcase == "show")
         else
@@ -252,13 +252,13 @@ module PlantUML
             "a bare footbox crashes the reference implementation, which then " \
             "draws the source as a class diagram (T98)")
         end
-      when m = /\Afootbox\s*(on|off)\z/i.match(text)
+      when m = /\Afootbox[ \t\n\x0B\f\r\x{00A0}]*(on|off)\z/i.match(text)
         footbox_command(m[1].downcase == "on")
-      when m = /\A(hide|show)\s+(.+)\z/i.match(text)
+      when m = /\A(hide|show)[ \t\n\x0B\f\r\x{00A0}]+(.+)\z/i.match(text)
         hide_show(m[1], m[2], raw, number)
-      when text =~ /\Ascale\s/i
+      when text =~ /\Ascale[ \t\n\x0B\f\r\x{00A0}]/i
         return nil unless scale(text, raw, number)
-      when text =~ /\Askin\s+[\w.]+\z/i
+      when text =~ /\Askin[ \t\n\x0B\f\r\x{00A0}]+[\w.]+\z/i
         unsupported(number, raw, "skin", Unsupported::Reason::NotImplemented,
           "a skin restyles the whole diagram and moves its geometry (T81); " \
           "burl draws in its own theme")
@@ -332,7 +332,7 @@ module PlantUML
         elsif m && (v = m[3]?)
           skinparam(stack.join + m[1], v.strip, line, k)
         else
-          unsupported(k, line, s.split(/\s+/).first,
+          unsupported(k, line, s.split(/[ \t\n\x0B\f\r\x{00A0}]+/).first,
             Unsupported::Reason::OutOfScope,
             "not a skinparam line: a block line is a name and a value, " \
             "`name {`, or `}`; the reference implementation rejects the block")
@@ -341,7 +341,7 @@ module PlantUML
 
       closing = lines[close]
       unless closing.strip == "}"
-        unsupported(close + 1, closing, closing.strip.split(/\s+/).first,
+        unsupported(close + 1, closing, closing.strip.split(/[ \t\n\x0B\f\r\x{00A0}]+/).first,
           Unsupported::Reason::OutOfScope,
           "a block's closing line is discarded by the reference implementation, " \
           "so what is written before its `}` is never set")
@@ -377,7 +377,7 @@ module PlantUML
         unsupported(number, raw, "<style>", Unsupported::Reason::OutOfScope,
           "the reference implementation rejects a one-line <style> (T85, T86)")
         index
-      elsif text =~ /\A<style\s*\w+\s*=/i
+      elsif text =~ /\A<style[ \t\n\x0B\f\r\x{00A0}]*\w+[ \t\n\x0B\f\r\x{00A0}]*=/i
         unsupported(number, raw, "<style>", Unsupported::Reason::OutOfScope,
           "an imported style reads a file or a URL, which is out of scope as !include is")
         index
@@ -429,7 +429,7 @@ module PlantUML
         # Accepted, and nothing to record (07, T110-T112, T132-T134).
       when KNOWN_HIDE
         # Qualified: only the portion counts (07, T135-T137).
-        if HIDE_STEREOTYPE.matches?(what.split(/\s+/).last)
+        if HIDE_STEREOTYPE.matches?(what.split(/[ \t\n\x0B\f\r\x{00A0}]+/).last)
           @hides = Hides.new(@hides.unlinked?, hide)
         end
       else
@@ -442,8 +442,8 @@ module PlantUML
     # Returns false when the line is not a `scale` command at all, so
     # `dispatch` goes on to read it as something else.
     private def scale(text, raw, number) : Bool
-      value = text.sub(/\Ascale\s+/i, "")
-      numbers = if m = /\Ascale\s+([0-9.]+)(?:\s*\/\s*([0-9.]+))?\z/i.match(text)
+      value = text.sub(/\Ascale[ \t\n\x0B\f\r\x{00A0}]+/i, "")
+      numbers = if m = /\Ascale[ \t\n\x0B\f\r\x{00A0}]+([0-9.]+)(?:[ \t\n\x0B\f\r\x{00A0}]*\/[ \t\n\x0B\f\r\x{00A0}]*([0-9.]+))?\z/i.match(text)
                   factor = m[1].to_f?
                   divisor = m[2]?.try(&.to_f?)
                   if factor == 0 || divisor == 0
@@ -474,7 +474,7 @@ module PlantUML
     # `svgsize` with no value, which the oracle dereferences and fails on
     # (probed: exit 200 for both).
     private def pragma(number, raw, text)
-      m = /\A!pragma\s+([A-Za-z_][A-Za-z_0-9]*)(?:\s+(.*))?\z/i.match(text)
+      m = /\A!pragma[ \t\n\x0B\f\r\x{00A0}]+([A-Za-z_][A-Za-z_0-9]*)(?:[ \t\n\x0B\f\r\x{00A0}]+(.*))?\z/i.match(text)
       unless m
         return unsupported(number, raw, "!pragma", Unsupported::Reason::OutOfScope,
           "a pragma is `!pragma name [value]`, the name a letter or `_` then " \

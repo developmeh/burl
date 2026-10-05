@@ -35,7 +35,7 @@ module PlantUML
 
     # G2. `start` is case-sensitive, the type word is not; `\` may stand
     # for `@` (D3, T15).
-    private START_DIRECTIVE = /\A[@\\]start([A-Za-z0-9_]*)(?:[\s\x{00A0}{](.*))?\z/
+    private START_DIRECTIVE = /\A[@\\]start([A-Za-z0-9_]*)(?:[ \t\n\x0B\f\r\x{00A0}\x{00A0}{](.*))?\z/
 
     # G3. Any `@end...` closes, whatever follows it (T12), `\` or `@`.
     private END_DIRECTIVE = /\A[@\\]end/
@@ -43,7 +43,7 @@ module PlantUML
     # The keywords this file owns when they begin a line: a line that
     # starts with one of them followed by a separator or the end of the
     # line is read here, and refused here if it fits no form.
-    private HEADING_HEAD = /\A(?:(left|right|center)#{FRAME_WS}*)?(title|header|footer|caption|legend)(?=[\s\x{00A0}:]|\z)/i
+    private HEADING_HEAD = /\A(?:(left|right|center)#{FRAME_WS}*)?(title|header|footer|caption|legend)(?=[ \t\n\x0B\f\r\x{00A0}\x{00A0}:]|\z)/i
 
     # G19, G21, G23, G24: the one-line form, `keyword sep text`.
     private HEADING_LINE = /\A(?:(?:left|right|center)#{FRAME_WS}*)?(?:title|header|footer|caption|legend)(?:#{FRAME_WS}*:#{FRAME_WS}*|#{FRAME_WS}+)(.*)\z/i
@@ -91,7 +91,7 @@ module PlantUML
             start_directive(text, raw, number)
             outside = false
           elsif !(text.empty? || text.starts_with?('\'') || END_DIRECTIVE.matches?(text))
-            unsupported(number, raw, text.split(/\s+/).first,
+            unsupported(number, raw, text.split(/[ \t\n\x0B\f\r\x{00A0}]+/).first,
               Unsupported::Reason::OutOfScope,
               "outside the @startuml ... @enduml frame")
           end

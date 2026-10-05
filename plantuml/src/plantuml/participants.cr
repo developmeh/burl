@@ -125,7 +125,7 @@ module PlantUML
     # could be read as part of an arrow is a name PlantUML rejects.
     # Declarations do not use it: they use the oracle's own `code` class,
     # `DECL_CODE`, below.
-    BARE_NAME = /[^\s\-<>\\\/:,\[\]"]+/
+    BARE_NAME = /[^ \t\n\x0B\f\r\x{00A0}\-<>\\\/:,\[\]"]+/
     NAME      = /"[^"]*"|#{BARE_NAME}/
     # `[` and `]` are the diagram's own edges -- a found or a lost
     # message -- and are endpoints without being names.
@@ -139,7 +139,7 @@ module PlantUML
     # with any of `"`, U+201C, U+201D and holds at least one character
     # that is none of them. Keywords, `as` and `order` are
     # case-insensitive, ASCII letters only.
-    private DECL_WS     = %q([\t\n\v\f\r \x{00A0}])
+    private DECL_WS     = %q([\t\n\x0B\f\r \x{00A0}])
     private DECL_CODE   = %q([\p{L}\p{N}_.@]+)
     private DECL_QUOTE  = %q(["\x{201C}\x{201D}])
     private DECL_QUOTED = %q(["\x{201C}\x{201D}]([^"\x{201C}\x{201D}]+)["\x{201C}\x{201D}])
@@ -155,7 +155,7 @@ module PlantUML
     # The colour slot is deliberately loose; `valid_color?` decides.
     private DECL_TAIL = "#{DECL_WS}*(?:(?<stereo><<.+?>>))?#{DECL_WS}*" \
                         "(?:(?i:order)#{DECL_WS}+(?<order>-?[0-9]{1,7}))?#{DECL_WS}*" \
-                        "(?<url>\\[\\[.*?\\]\\])?#{DECL_WS}*(?<color>\\#\\S*)?"
+                        "(?<url>\\[\\[.*?\\]\\])?#{DECL_WS}*(?<color>\\#[^ \\t\\n\\x0B\\f\\r\\x{00A0}]*)?"
 
     private DECL_AS = "#{DECL_WS}+(?i:as)#{DECL_WS}+"
 
@@ -173,7 +173,7 @@ module PlantUML
     DECL_BLOCK = Regex.new(
       "\\A(?i:participant)#{DECL_WS}+(?<code>#{DECL_CODE})#{DECL_WS}*(?:(?<stereo><<.+?>>))?#{DECL_WS}*" \
       "(?:(?i:order)#{DECL_WS}+(?<order>-?[0-9]{1,7}))?#{DECL_WS}*(?<url>\\[\\[.*?\\]\\])?#{DECL_WS}*" \
-      "(?<color>\\#\\S*?)?#{DECL_WS}*\\[\\z")
+      "(?<color>\\#[^ \\t\\n\\x0B\\f\\r\\x{00A0}]*?)?#{DECL_WS}*\\[\\z")
     DECL_BLOCK_END = /\A([^\[\]]*)\]\z/
 
     # Any line that starts like a declaration: a keyword and a space.
@@ -406,7 +406,7 @@ module PlantUML
     # an optional stereotype and an optional colour.
     BOX_START = Regex.new(
       "\\A(?i:box)(?:#{DECL_WS}+#{DECL_QUOTED}|#{DECL_WS}+(?<bare>[^#]+))?" \
-      "#{DECL_WS}*(?:(?<stereo><<.+?>>))?#{DECL_WS}*(?<color>\\#\\S*)?\\z")
+      "#{DECL_WS}*(?:(?<stereo><<.+?>>))?#{DECL_WS}*(?<color>\\#[^ \\t\\n\\x0B\\f\\r\\x{00A0}]*)?\\z")
     # `CommandBoxEnd`: `end`, any whitespace or none, `box`.
     BOX_END = Regex.new("\\A(?i:end)#{DECL_WS}*(?i:box)\\z")
 

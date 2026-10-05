@@ -490,4 +490,28 @@ describe "area 03: control characters and Java's line breaks (D27, D28)" do
       {src, d.renderable?, d.unsupported.first?.try(&.line_number)}.should eq({src, false, 5})
     end
   end
+
+  # T165: Crystal's `\s` is Unicode's (PCRE2 with UCP), Java's ASCII; the
+  # parser's patterns now spell Java's `\s` plus U+00A0. One command per
+  # family, each with U+2003 (refused by the oracle) and U+00A0 (taken,
+  # where the oracle takes it) after its last word.
+  it "D29: a command's whitespace is Java's and U+00A0, never U+2003 or a line break (T165)" do
+    [
+      "activate A\u2003", "activate A\nA -> B : m\ndeactivate A\u2003", "A -> B : m\ndestroy B\u2003",
+      "autonumber\u2003\nA -> B : m", "participant C\u2003", "alt\u2003\nA -> B : m\nend",
+      "participant \u0085C", "participant \u2028C", "actor \u2029C",
+      "A -> B : m\nactivate\u2003A",
+    ].each do |src|
+      d = PlantUML.parse(framed(src))
+      {src, d.renderable?}.should eq({src, false})
+    end
+    [
+      "activate A\u00A0", "activate A\nA -> B : m\ndeactivate A\u00A0", "A -> B : m\ndestroy B\u00A0",
+      "autonumber\u00A0\nA -> B : m", "participant C\u00A0", "alt\u00A0\nA -> B : m\nend",
+      "participant C\u0085", "skinparam sequenceMessageAlign center\u2003",
+    ].each do |src|
+      d = PlantUML.parse(framed(src))
+      {src, d.renderable?}.should eq({src, true})
+    end
+  end
 end
