@@ -281,20 +281,24 @@ module PlantUML
       nil
     end
 
-    # D9: in the sequence grammar (G16-G18) and not implemented. False
-    # when the line is not one of them after all.
+    # G16-G18. `newpage`, with or without a title, is a `Newpage`
+    # element (Paul, 2026-10-04: "Read it now"); `ignore newpage` and
+    # `autonewpage` are still refused, not implemented (D9). False when
+    # the line is not one of them after all.
     private def newpage(text, raw, number) : Bool
       construct = if IGNORE_PAGE.matches?(text)
                     "ignore newpage"
                   elsif AUTONEWPAGE.matches?(text)
                     "autonewpage"
-                  else
-                    title = NEWPAGE.match!(text)[1]?
-                    # G16's page title needs a letter, digit, `_` or `.`.
-                    return false if title && !TEXT_CHAR.matches?(title)
-                    "newpage"
                   end
-      unsupported(number, raw, construct, Unsupported::Reason::NotImplemented)
+      if construct
+        unsupported(number, raw, construct, Unsupported::Reason::NotImplemented)
+        return true
+      end
+      title = NEWPAGE.match!(text)[1]?
+      # G16's page title needs a letter, digit, `_` or `.`.
+      return false if title && !TEXT_CHAR.matches?(title)
+      @elements << Newpage.new(number, raw, title)
       true
     end
 
@@ -305,6 +309,23 @@ module PlantUML
         break if terminator.match(line.strip)
       end
       index
+    end
+  end
+
+  # `newpage` and `newpage title` (G16): the diagram continues on a new
+  # page. The element stream runs straight through it -- autonumber
+  # keeps counting across it (06, T22) -- and splitting the picture into
+  # pages is the renderer's.
+  #
+  # ```
+  # d = PlantUML.parse("A -> B : one\nnewpage second\nA -> B : two")
+  # d.elements[1].as(PlantUML::Newpage).title # => "second"
+  # ```
+  class Newpage < Element
+    # The page's title, as written; nil for a bare `newpage`.
+    getter title : String?
+
+    def initialize(@line_number, @source, @title = nil)
     end
   end
 end

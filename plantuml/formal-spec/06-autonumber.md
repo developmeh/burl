@@ -394,13 +394,28 @@ represented). A mutation that dropped the unclosed-quote test made 12347
 lines differ. The harness is `scratchpad/fix/06/{DV.java,dv.cr,gen.cr}`.
 What a pattern *formats to* is the numbering fold's
 (`PlantUML::AutonumberFold.format`, `src/plantuml/folds/autonumber.cr`,
-plan 193 slice 4), for a subset ruled by Paul on 2026-10-04: a literal
-prefix, a run of `#` and `0` with zero padding, a literal suffix, `'`
-quoting, en-US. Grouping, a fraction, `%`, `‰`, `¤`, an exponent,
-digits that rejoin the number after a literal (T25) and a negative
-value under a negative subpattern (T46) are refused by name, not
-approximated; burl-ff ran the subset against the oracle's JDK 21
-`DecimalFormat` over 3,638 patterns and found no disagreement.
+plan 193 slice 4), for a subset ruled by Paul on 2026-10-04 ("Subset,
+refuse the rest", widened the same day by "Grouping and fraction"): a
+literal prefix, `#` and `0` digits with zero padding, `,` grouping, a
+`.` with its fraction digits, a literal suffix, `'` quoting, en-US. The
+digits are counted as `DecimalFormat.applyPattern` counts them and
+formatted as `subformat` formats an integer: so `#,##0` groups by three
+and `#,#0` by two, `0.00` prints two zeros after the point, `0.` and
+`#.` keep a bare point (`5.`) and `.0` prints `.0` for zero. `%`, `‰`,
+`¤`, an exponent, digits that rejoin the number after a literal (T25)
+and a negative value under a negative subpattern (T46) are refused by
+name, not approximated. Against the oracle's JDK 21 `DecimalFormat`
+(`new DecimalFormat(p, DecimalFormatSymbols.getInstance(Locale.US))`):
+burl-ff found no disagreement over 3,638 patterns before grouping and
+fraction were added; after, lane-puml-06b ran 14,003 patterns the
+parser accepts (32 hand-picked grouping and fraction seeds, the rest
+random strings of up to eight tokens weighted toward `0 # , .`) at 14
+values -- 0, 1, 5, 12, 123, 999, 1000, 1234, 12345, 1234567,
+2147483647, -2147483648, -5, -1234567 -- and found 108,679 results
+equal, 0 different and 87,363 refused by name. 5,710 of the equal
+results contain a grouping separator and 25,822 a decimal point.
+Mutations: grouping off by one made 1,384 results differ, and dropping
+the fraction digits 4,714.
 
 ## Oracle transcripts
 
@@ -981,8 +996,10 @@ Each is `@startuml`, the line(s) shown, `A -> B : one`, `@enduml`
 exits 200 with `Syntax Error?` in the `ERROR` block on stderr; the
 number in that block counts `@startuml` as line 0. stdout carries the
 same report as `[From string (line N) ]`, N 1-based in the file (a: 2,
-b: 2, d: 4, f: 2, i: 3) -- the line a feature's "syntax error on line"
-names.
+b: 2, d: 4, f: 2, i: 3). The line a feature's "syntax error on line"
+names is the `ERROR` position plus one (09's S3, adopted as README's
+definition on 2026-10-04); every source here is framed, so that is
+the banner's N too.
 
 | | source line(s) | exit | `ERROR` block |
 |---|---|---|---|
@@ -1344,7 +1361,7 @@ renderer's or another area's say so.
 | D10 | `resume` or `inc` before any start crashes the oracle | Read (`Resume`, or `Start` for `inc`); a renderer must choose what to do. Refusing by name is the rule #339 suggests | T37, T38 | FIXED (b5c8109e): refused by name, `OutOfScope`. `inc` at its own line (it crashes there); a `resume` only when a numbered message follows it while it is running, since that is where the oracle crashes and a `resume` nothing follows is harmless. `inc` with a letter past the latest start's last component (T39) is refused the same way |
 | D11 | `autonumber -1` reclassifies the whole diagram | `Start` with `start = 1` | T40 | FIXED (b5c8109e): `Unsupported` `autonumber`, `OutOfScope`, detail naming the reclassification |
 | D12 | `%autonumber%` in a label or a note is replaced | The label is kept verbatim; the renderer must substitute | T29, T30 | RENDERER'S: the substitution needs the fold's `last`; the parser keeps the label verbatim, as it should |
-| D13 | `newpage` carries the numbering across pages | `newpage` is `Unsupported` (area 01/05), so such a diagram is not renderable at all | T22 | ANOTHER AREA'S: `newpage` is refused by area 01/05's dispatch; the scenario is `@defect` until it is read. Carrying the number across pages is then the fold's, which needs nothing new: it walks every element in order |
+| D13 | `newpage` carries the numbering across pages | `newpage` is `Unsupported` (area 01/05), so such a diagram is not renderable at all | T22 | FIXED 2026-10-04 (lane-puml-06b, on Paul's ruling "Read it now"): `newpage` is a `Newpage` element, the diagram is renderable, and the fold numbers across it with nothing new -- it walks every element in order. "A numbered diagram with newpage is renderable" (`@parser`) and "The numbering carries across newpage" (`@renderer`) assert it |
 | D14 | A `return` is numbered | It is a `Return` element, not a `Message`: the fold must count it, and a message index does not reach it | T16 | RENDERER'S: the fold counts `Return` elements as messages; nothing in the parser is missing |
 | D15 | The locale sets `,` and `.` in the output | No locale; a renderer should fix en-US, the oracle's measured default, rather than follow the host | T44 | RENDERER'S: the formatter fixes en-US |
 | N3 (area 09) | `autonumber 1 99999999999` stops with `NumberFormatException`, exit 200 (09 T84); so does any `START` component, `STEP` or `resume` increment past 2147483647 | `PlantUML.parse` raised `ArgumentError: Invalid Int32` | 09 T84 | FIXED (b5c8109e): `Unsupported` naming the command, `OutOfScope`; the parse is total |
@@ -1360,6 +1377,7 @@ elements now or named as missing.
   (exo arrows, each half of a teoz `&` pair, and a multicast, which is
   one element) and every `Return`; nothing else consumes a number.
   `newpage` does not reset, but is `Unsupported` today (D13).
+  *2026-10-04:* `newpage` is read now, and does not reset (D13).
 - **State**, as *The state* above: `running`, `current` (a copy of the
   latest start's `components` and `separators`; `[1]` and `[]` for a
   bare `autonumber`), `increment`, `format`, `last`.
@@ -1404,6 +1422,9 @@ elements now or named as missing.
   `,`, quoting, literal prefix and suffix -- with the rest refused by
   name would cover every pattern in PlantUML's own documentation;
   settled by a decision (an ADR), not a measurement.
+  *Settled 2026-10-04 by Paul, through question prompts: "Subset,
+  refuse the rest", then "Grouping and fraction". See *What the parser
+  checks* for what the formatter takes and how it was measured.*
 - **What burl does where the oracle crashes** (D10, T37-T39). Settled
   for the parser: each is refused by name, `OutOfScope`, as the fixer
   lane's brief ruled ("the oracle crashes, burl refuses by name").

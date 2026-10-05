@@ -106,6 +106,8 @@ Then the note at element <n> is placed <left|right> with no participant
 Then the note at element <n> has colour "<colour>"
 Then the divider at element <n> reads "<text>"
 Then the divider at element <n> has no text
+Then the newpage at element <n> is titled "<text>"
+Then the newpage at element <n> has no title
 Then the spacer at element <n> is a <delay|gap> of <n> pixels   # pixels optional
 Then the spacer at element <n> is a <delay|gap>
 Then the delay at element <n> reads "<text>"
@@ -296,6 +298,24 @@ Then the oracle writes a file named "<name>"
 Then the oracle's output matches transcript <n> of <NN-area.md>
 ```
 
+`reports a syntax error on line <n>` is `09-errors-and-refusal.md`'s S3
+definition (Paul, 2026-10-04: "Adopt S3 in README"): the oracle exits
+200 and its `ERROR` report's position plus one is `<n>`, whatever the
+message. Two consequences of S3 a scenario must allow for:
+
+- **Only the first failure is reported.** The sequence factory stops at
+  the first bad line, so a source with two bad lines names only the
+  first (09, G4, T51).
+- **Pipe mode wraps an unframed source.** A source with no `@startuml`
+  gets one added above it (09, G2), so its first line is position 1,
+  not 0 (T26). For a framed source, `<n>` is the bad line's number in
+  the file, counting `@startuml` as line 1. For an unframed source it is
+  one more than that, because the added `@startuml` is counted. The
+  `[From string (line N)]` banner counts the same way, so it agrees with
+  `<n>` in both cases. Measured 2026-10-04 on 1.2026.3 with
+  `autonumber 1 1 1` on file line 3 of a framed source and file line 2
+  of an unframed one: both report position 2 and banner line 3.
+
 `reports "<message>" on line <n>` is an exit-200 refusal whose banner
 names line `<n>` (counting `@startuml` as line 1, as the oracle's
 `[From string (line N)]` does) and whose message contains `<message>`,
@@ -322,9 +342,9 @@ Ruled for the oracle runner (2026-10-04, plan 193 decision D;
 - `the oracle's output` is stdout then stderr for utxt, syntax and file
   modes (file mode adds the names of the files it wrote), and the
   `<text>` contents for svg.
-- `reports a syntax error on line <n>` is what
-  `09-errors-and-refusal.feature` states: exit 200 and an `ERROR` report
-  whose position plus one is `<n>`, whatever its message (S3).
+- `reports a syntax error on line <n>` is defined with the vocabulary
+  above (S3): exit 200 and an `ERROR` report whose position plus one is
+  `<n>`, whatever its message.
   `reports "<message>" on line <n>` reads the `[From string (line N)]`
   banner, and **refuses a three-line source** unless the message is
   `Syntax Error?`, because the easter-egg factory answers those

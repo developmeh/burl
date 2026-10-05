@@ -257,6 +257,8 @@ takes the whole diagram down.
 | `== text ==` is a divider across every lifeline | `Divider` | `reads a == divider and its text` |
 | `...` is a delay, and `...text...` a labelled one | `Spacer::Kind::Delay` | `reads ... as a delay, with or without text` |
 | `\|\|\|` is vertical space, and `\|\|42\|\|` is 42 pixels of it | `Spacer::Kind::Gap` | `reads both vertical-gap forms, bare and with a pixel count` |
+| `newpage`, `@newpage` and `newpage title` are lines of the sequence grammar, and the numbering continues across them (01 T43-T47; 06 T22) | `Newpage`, with its title (Paul, 2026-10-04: "Read it now"); `ignore newpage` and `autonewpage` stay refused, `NotImplemented` | `features/01-lexical-and-frame.feature: newpage is read as a page break and the diagram stays renderable`, `features/01-lexical-and-frame.feature: newpage keeps the title written after it`, `features/06-autonumber.feature: The numbering carries across newpage` |
+| A `newpage` starts a new page in the drawing (08 §8.10, T46) | Nothing yet: drawing the pages is the renderer's, slice 5's AC | not yet |
 
 ### Autonumber
 
@@ -367,11 +369,15 @@ history, each count as the check printed it:
   printed 85 rules asserted and 4 `not yet`. The citation total is not
   kept here, because it moves whenever a citation is added;
   `conformance-check.sh` prints it on every run.
+- **After `newpage` was read (2026-10-04, Paul: "Read it now"):** two
+  rows, one asserted (it is read, titled, numbered across) and one `not
+  yet` (it starts a new page in the drawing). The check printed 86
+  rules asserted and 5 `not yet`.
 
-The four left say what is still missing. Three are layout, which no
+The five left say what is still missing. Four are layout, which no
 fold reaches: where a created participant's head is drawn, that a
-message may cross a `box` boundary, and what each layout skinparam does
-to geometry. All three wait on the shard's renderer. The fourth,
-`legend`, is refused by name today; Paul has ruled that its text and
-placement be recorded (plan 193, 2026-10-04), and the row changes when
-that lands.
+message may cross a `box` boundary, what each layout skinparam does to
+geometry, and the pages a `newpage` starts. All four wait on the
+shard's renderer. The fifth, `legend`, is refused by name today; Paul
+has ruled that its text and placement be recorded (plan 193,
+2026-10-04), and the row changes when that lands.

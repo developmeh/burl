@@ -551,6 +551,14 @@ module FeatureSteps
     eq("text of divider at element #{m[1]}", element(w, int(m, 1), PlantUML::Divider).text, "")
   end
 
+  step(/\Athe newpage at element (\d+) is titled "(.*)"\z/) do |w, m|
+    eq("title of newpage at element #{m[1]}", element(w, int(m, 1), PlantUML::Newpage).title, m[2])
+  end
+
+  step(/\Athe newpage at element (\d+) has no title\z/) do |w, m|
+    eq("title of newpage at element #{m[1]}", element(w, int(m, 1), PlantUML::Newpage).title, nil)
+  end
+
   step(/\Athe spacer at element (\d+) is an? (delay|gap) of (\d+) pixels\z/) do |w, m|
     s = element(w, int(m, 1), PlantUML::Spacer)
     kind = m[2] == "delay" ? PlantUML::Spacer::Kind::Delay : PlantUML::Spacer::Kind::Gap

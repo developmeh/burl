@@ -238,82 +238,154 @@ module PlantUML
       numbers
     end
 
-    # `new DecimalFormat(pattern).format(value)`, for the subset of
-    # patterns that are a literal prefix, a run of `#` and `0`, and a
-    # literal suffix, with `'` quoting. Under en-US, the reference
-    # implementation's measured default (D15). Anything else raises
-    # `NotImplemented` naming the feature.
+    # `new DecimalFormat(pattern).format(value)` under en-US, the
+    # reference implementation's measured default (D15), for the subset
+    # Paul ruled on 2026-10-04 ("Subset, refuse the rest", then "Grouping
+    # and fraction"): a literal prefix and suffix with `'` quoting, `#`
+    # and `0` digits, `,` grouping and a `.` with fraction digits. Percent,
+    # per mille, currency, an exponent, digits that rejoin the number
+    # after a literal (T25) and a negative value under a negative
+    # subpattern (T46) raise `NotImplemented` naming the feature.
     def self.format(pattern : String, value : Int32) : String
-      prefix, zeros, suffix, negative = parse(pattern)
-      raise NotImplemented.new("negative subpattern ;", pattern) if negative && value < 0
-      digits = value.to_i64.abs.to_s.rjust({zeros, 1}.max, '0')
-      "#{value < 0 ? "-" : ""}#{prefix}#{digits}#{suffix}"
+      FormatPattern.new(pattern).format(value)
     end
 
-    # The pattern as {prefix, minimum integer digits, suffix, whether it
-    # has a negative subpattern}.
-    private def self.parse(pattern : String) : {String, Int32, String, Bool}
-      prefix = String::Builder.new
-      suffix = String::Builder.new
-      zeros = 0
-      phase = 0 # 0 prefix, 1 number, 2 suffix
-      in_quote = false
-      negative = false
-      chars = pattern.chars
-      pos = 0
-      while pos < chars.size
+    # One pattern, read with the counters of the JDK's
+    # `DecimalFormat.applyPattern` (positive subpattern), and formatted
+    # the way `DecimalFormat.subformat` formats an integer.
+    private class FormatPattern
+      @prefix = IO::Memory.new
+      @suffix = IO::Memory.new
+      @left = 0      # `#` before any `0`
+      @zeros = 0     # every `0`, either side of the point
+      @right = 0     # `#` after a `0`
+      @grouping = -1 # digits since the last `,`, before the point; -1 with no `,`
+      @decimal = -1  # digits before the `.`; -1 with no `.`
+      @phase = 0     # 0 prefix, 1 number, 2 suffix
+      @in_quote = false
+      @negative = false
+
+      def initialize(@pattern : String)
+        chars = @pattern.chars
+        pos = 0
+        while pos < chars.size && !@negative
+          pos = read(chars, pos)
+        end
+      end
+
+      def format(value : Int32) : String
+        raise NotImplemented.new("negative subpattern ;", @pattern) if @negative && value < 0
+        raise NotImplemented.new("grouping size past 127", @pattern) if @grouping > 127
+        left, zeros, right = @left, @zeros, @right
+        if zeros == 0 && left > 0 && @decimal >= 0 # "#.##", "#.", ".#"
+          n = @decimal == 0 ? 1 : @decimal
+          right = left - n
+          left = n - 1
+          zeros = 1
+        end
+        total = left + zeros + right
+        min_int = (@decimal >= 0 ? @decimal : total) - left
+        min_frac = @decimal >= 0 ? left + zeros - @decimal : 0
+        point = min_frac > 0 || @decimal == 0 || (@decimal >= 0 && @decimal == total)
+        int = integer_part(value, min_int)
+        int = "0" if int.empty? && min_frac == 0
+        frac = point ? "." + "0" * min_frac : ""
+        "#{value < 0 ? "-" : ""}#{@prefix}#{int}#{frac}#{@suffix}"
+      end
+
+      # The integer digits, zero-padded to `min_int` and grouped. Zero
+      # has no digits of its own.
+      private def integer_part(value : Int32, min_int : Int32) : String
+        digits = value == 0 ? "" : value.to_i64.abs.to_s
+        digits = digits.rjust(min_int, '0')
+        return digits unless @grouping > 0
+        String.build do |io|
+          digits.each_char_with_index do |ch, i|
+            left_of = digits.size - i
+            io << ',' if i > 0 && left_of % @grouping == 0
+            io << ch
+          end
+        end
+      end
+
+      # One character, returning the position of the next.
+      private def read(chars : Array(Char), pos : Int32) : Int32
         ch = chars[pos]
-        affix = phase == 0 ? prefix : suffix
-        if in_quote
-          if ch == '\'' && chars[pos + 1]? == '\''
-            affix << '\''
-            pos += 1
-          elsif ch == '\''
-            in_quote = false
-          else
-            affix << ch
-          end
-        elsif phase == 1 && (ch == '#' || ch == '0')
-          zeros += 1 if ch == '0'
-        elsif ch == '#' || ch == '0' || ch == ',' || ch == '.'
-          feature_refused(ch, phase, pattern)
-          phase = 1
-          zeros += 1 if ch == '0'
-        elsif ch == 'E' && phase == 1
-          raise NotImplemented.new("exponent E", pattern)
+        if @in_quote
+          return quoted(chars, pos)
+        elsif number_char?(ch)
+          raise NotImplemented.new("digits rejoining the number after a literal", @pattern) if @phase == 2
+          @phase = 1
+          number(ch)
+        elsif ch == 'E' && @phase == 1
+          raise NotImplemented.new("exponent E", @pattern)
         elsif ch == '\''
-          phase = 2 if phase == 1
-          affix = phase == 0 ? prefix : suffix
-          if chars[pos + 1]? == '\''
-            affix << '\''
-            pos += 1
-          else
-            in_quote = true
-          end
+          return quote(chars, pos)
         elsif ch == ';'
           # The negative subpattern: a non-negative value never uses it
           # (T24 `0;(0)`), and a negative one, which the 32-bit wrap
           # reaches, is refused by `format` (T46).
-          negative = true
-          break
+          @negative = true
         elsif ch == '%' || ch == '‰' || ch == '¤'
-          raise NotImplemented.new({'%' => "percent %", '‰' => "per mille ‰", '¤' => "currency ¤"}[ch], pattern)
+          raise NotImplemented.new({'%' => "percent %", '‰' => "per mille ‰", '¤' => "currency ¤"}[ch], @pattern)
         else
-          phase = 2 if phase == 1
-          (phase == 0 ? prefix : suffix) << ch
+          @phase = 2 if @phase == 1
+          affix << ch
         end
-        pos += 1
+        pos + 1
       end
-      {prefix.to_s, zeros, suffix.to_s, negative}
-    end
 
-    # A number character the subset does not take: grouping, a decimal
-    # point, or any number character once the suffix has begun (T25:
-    # the reference implementation joins it back to the number).
-    private def self.feature_refused(ch : Char, phase : Int32, pattern : String) : Nil
-      raise NotImplemented.new("digits rejoining the number after a literal", pattern) if phase == 2
-      raise NotImplemented.new("grouping ,", pattern) if ch == ','
-      raise NotImplemented.new("fraction .", pattern) if ch == '.'
+      private def number_char?(ch : Char) : Bool
+        ch == '#' || ch == '0' || ch == ',' || ch == '.'
+      end
+
+      # A number character, counted as `applyPattern` counts it. The
+      # parser (`DecimalPattern.error`) has already refused every
+      # pattern where these counts are malformed.
+      private def number(ch : Char) : Nil
+        case ch
+        when '#'
+          @zeros > 0 ? (@right += 1) : (@left += 1)
+          @grouping += 1 if @grouping >= 0 && @decimal < 0
+        when '0'
+          @zeros += 1
+          @grouping += 1 if @grouping >= 0 && @decimal < 0
+        when ','
+          @grouping = 0
+        else
+          @decimal = @left + @zeros + @right
+        end
+      end
+
+      private def affix : IO::Memory
+        @phase == 0 ? @prefix : @suffix
+      end
+
+      # A `'` outside quotes: `''` is a literal quote, a lone one opens a
+      # quoted run. Either ends the number part.
+      private def quote(chars : Array(Char), pos : Int32) : Int32
+        @phase = 2 if @phase == 1
+        if chars[pos + 1]? == '\''
+          affix << '\''
+          return pos + 2
+        end
+        @in_quote = true
+        pos + 1
+      end
+
+      private def quoted(chars : Array(Char), pos : Int32) : Int32
+        ch = chars[pos]
+        if ch == '\'' && chars[pos + 1]? == '\''
+          affix << '\''
+          return pos + 2
+        end
+        if ch == '\''
+          @in_quote = false
+        else
+          affix << ch
+        end
+        pos + 1
+      end
     end
   end
 end

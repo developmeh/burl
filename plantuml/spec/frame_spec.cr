@@ -182,7 +182,7 @@ describe "01 lexical structure and the frame" do
   end
 
   describe "newpage" do
-    it "D9/T43-T48: refuses newpage and its friends as not implemented" do
+    it "D9/T43-T48: reads newpage, @newpage and a titled newpage, and refuses ignore newpage and autonewpage as not implemented" do
       d = parse(<<-PUML)
         @startuml
         ignore newpage
@@ -194,8 +194,10 @@ describe "01 lexical structure and the frame" do
         Alice -> Bob : two
         @enduml
         PUML
-      constructs(d).should eq ["ignore newpage", "autonewpage", "newpage", "newpage", "newpage"]
+      constructs(d).should eq ["ignore newpage", "autonewpage"]
       d.unsupported.map(&.reason).uniq.should eq [PlantUML::Unsupported::Reason::NotImplemented]
+      pages = d.elements.compact_map(&.as?(PlantUML::Newpage))
+      pages.map { |p| {p.line_number, p.title} }.should eq [{5, nil}, {6, nil}, {7, "Second Page"}]
       d.messages.size.should eq 2
     end
   end
