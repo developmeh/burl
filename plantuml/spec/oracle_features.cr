@@ -1,0 +1,169 @@
+require "spec"
+require "file_utils"
+require "./gherkin/reader"
+require "./gherkin/oracle_steps"
+
+# The Gherkin features in `../features/`, run against the oracle.
+#
+# **Not a `_spec.cr` file, on purpose.** A bare `crystal spec` -- and so
+# `checks.plantuml-spec` -- never loads it, so the parser suite stays
+# free of the plantuml binary and keeps reporting the oracle scenarios
+# as pending. `checks.plantuml-oracle` runs this file alone:
+#
+#     crystal spec spec/oracle_features.cr
+#
+# with `PLANTUML` naming the pinned binary; by hand, `oracle.sh` finds
+# that binary through the flake when `PLANTUML` is unset (plan 193,
+# decision D).
+#
+# **What runs** is chosen by the `When`, not by the tag: a scenario runs
+# here if one of its `When`s is an oracle `When` (README.md's four), and
+# is then pending only if a step has no oracle definition or cites a
+# transcript this layer cannot read -- each named as the reason. The
+# tags are reported beside the counts so the two can be reconciled: an
+# `@oracle` scenario whose only `When` asks for the parser or the layout
+# is not this runner's, and an untagged-oracle scenario with an oracle
+# `When` is.
+module OracleRunner
+  DIR = Path[__DIR__, "..", "features"].normalize
+
+  def self.oracle_when(sc : Gherkin::Scenario) : String?
+    sc.steps.each do |s|
+      next unless s.keyword == "When"
+      if mode = OracleSteps::ORACLE_WHENS[s.text]?
+        return mode
+      end
+    end
+    nil
+  end
+
+  # nil when the scenario runs, or why it is pending.
+  def self.pending_reason(sc : Gherkin::Scenario) : String?
+    sc.steps.each do |s|
+      return "no oracle step: #{s}" unless OracleSteps.defined?(s.text)
+      if m = /\Athe oracle's output matches transcript (\d+) of (\S+\.md)\z/.match(s.text)
+        begin
+          if why = OracleTranscript.find(m[2], m[1].to_i).unreadable
+            return why
+          end
+        rescue e : OracleTranscript::Unreadable
+          return e.message
+        end
+      end
+    end
+    nil
+  end
+
+  # Every run a scenario's steps read, so they can be made in parallel.
+  def self.requests(sc : Gherkin::Scenario, mode : String) : Array({String, String})
+    source = sc.steps.find(&.keyword.==("Given")).try(&.docstring)
+    return [] of {String, String} unless source
+    modes = [mode]
+    sc.steps.each do |s|
+      modes << "svg" if s.text.matches?(/\Athe oracle draws/)
+      if m = /\Athe oracle's output matches transcript (\d+) of (\S+\.md)\z/.match(s.text)
+        modes.concat(OracleTranscript.find(m[2], m[1].to_i).modes(mode))
+      end
+    end
+    modes.uniq.map { |md| {md, source} }
+  end
+
+  def self.run(sc : Gherkin::Scenario, path : String) : Nil
+    world = OracleSteps::World.new
+    sc.steps.each do |step|
+      begin
+        OracleSteps.run(world, step)
+      rescue e : OracleSteps::Failure
+        fail "#{File.basename(path)}:#{step.line}: #{step}\n  #{e.message}", path, step.line
+      rescue e
+        fail "#{File.basename(path)}:#{step.line}: #{step}\n  raised #{e.class}: #{e.message}", path, step.line
+      end
+    end
+  end
+end
+
+# The binary, settled once: `oracle.sh` resolves it through the flake
+# when `PLANTUML` is unset, which is a nix evaluation per call.
+unless ENV["PLANTUML"]?
+  captured = IO::Memory.new
+  status = Process.run(OracleSteps::ORACLE_SH, ["which"], output: captured, error: STDERR)
+  abort "oracle.sh which: #{status}" unless status.success?
+  ENV["PLANTUML"] = captured.to_s.strip
+end
+
+version = IO::Memory.new
+Process.run(OracleSteps::ORACLE_SH, ["version"], output: version, error: version)
+
+selected = [] of {Gherkin::Scenario, String, String}
+census = Hash(String, Int32).new(0)
+pending_reasons = Hash(String, Int32).new(0)
+filter = ENV["ORACLE_FILTER"]? || ""
+Dir.glob((OracleRunner::DIR / "*.feature").to_s).sort.each do |path|
+  next unless File.basename(path).includes?(filter)
+  Gherkin.read_file(path).scenarios.each do |sc|
+    mode = OracleRunner.oracle_when(sc)
+    tags = sc.tags.select(&.in?("parser", "renderer", "oracle", "unmeasured")).sort.map { |t| "@#{t}" }.join(' ')
+    census["#{mode ? "oracle When" : "no oracle When"}, tagged #{tags.empty? ? "(none of the four)" : tags}"] += 1
+    selected << {sc, path, mode} if mode
+  end
+end
+
+requests = [] of {String, String}
+selected.each do |sc, _, mode|
+  next if OracleRunner.pending_reason(sc)
+  requests.concat(OracleRunner.requests(sc, mode))
+end
+started = Time.instant
+workers = (ENV["ORACLE_WORKERS"]? || System.cpu_count.clamp(1, 8).to_s).to_i
+OracleSteps.prefetch(requests, workers) if version.to_s.starts_with?(OracleSteps::ORACLE_VERSION)
+
+puts "oracle: #{version.to_s.lines.first?} (PLANTUML=#{ENV["PLANTUML"]})"
+puts "oracle: #{requests.uniq.size} runs in #{(Time.instant - started).total_seconds.round(1)} s, #{workers} at a time"
+census.to_a.sort.each { |k, v| puts "oracle census: #{v} #{k}" }
+
+describe "oracle features" do
+  it "runs the pinned oracle, #{OracleSteps::ORACLE_VERSION}" do
+    version.to_s.should start_with(OracleSteps::ORACLE_VERSION)
+  end
+
+  selected.each do |sc, path, _|
+    title = "#{File.basename(path)}: #{sc.title}"
+    if reason = OracleRunner.pending_reason(sc)
+      pending_reasons[reason.sub(/\A(no oracle step: \S+ \S+ \S+ \S+).*/, "\\1 ...")] += 1
+      pending "#{title} (#{reason})", file: path, line: sc.line, tags: sc.tags do
+      end
+    else
+      it title, file: path, line: sc.line, tags: sc.tags do
+        OracleRunner.run(sc, path)
+      end
+    end
+  end
+
+  pending_reasons.to_a.sort_by { |k, v| {-v, k} }.each { |k, v| puts "oracle pending: #{v} #{k}" }
+
+  # Every line of README.md's *Then, for the oracle* has a definition,
+  # and every oracle `When` does: the vocabulary this layer owns is
+  # whole, so a scenario is pending only for a step it does not own.
+  it "defines every oracle step in README.md" do
+    section = ""
+    fenced = false
+    missing = [] of String
+    File.read_lines(OracleRunner::DIR / "README.md").each do |line|
+      if line.starts_with?("```")
+        fenced = !fenced
+        next
+      end
+      if !fenced && (m = /\A###\s+(.*)\z/.match(line))
+        section = m[1]
+        next
+      end
+      next unless fenced && section.starts_with?("Then, for the oracle") && line.starts_with?("Then ")
+      text = line.sub(/\s+#.*\z/, "").rstrip.lchop("Then ")
+      example = text.gsub(/<n>|<NN-area\.md>/) { |p| p == "<n>" ? "1" : "01-x.md" }
+        .gsub(/<[^>]*>/, "A").gsub(", ...", "")
+      missing << line unless OracleSteps.defined?(example)
+    end
+    OracleSteps::ORACLE_WHENS.each_key { |w| missing << "When #{w}" unless OracleSteps.defined?(w) }
+    missing.should eq([] of String)
+  end
+end

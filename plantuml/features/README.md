@@ -303,11 +303,43 @@ others. `an unlabelled box` is a frame with no label text. utxt does not
 draw boxes at all, so both need `as svg`. Two frames with the same label
 are two boxes, and the step holds if either one matches.
 
+Ruled for the oracle runner (2026-10-04, plan 193 decision D;
+`../spec/oracle_features.cr`, `../spec/gherkin/oracle_steps.cr`):
+
+- **A scenario is the oracle runner's when one of its `When`s is an
+  oracle `When`**, whatever its tags. The parser runner keeps reporting
+  the same scenarios as pending.
+- `draws, left to right` and `draws box` read the SVG whatever the
+  `When` was: participants are ordered by their lifeline's x, each named
+  by its head's texts joined with a space (a two-line name reads as
+  one). utxt would need an actor's glyph parsed out of ASCII art.
+- `the oracle's output` is stdout then stderr for utxt, syntax and file
+  modes (file mode adds the names of the files it wrote), and the
+  `<text>` contents for svg.
+- `reports a syntax error on line <n>` is what
+  `09-errors-and-refusal.feature` states: exit 200 and an `ERROR` report
+  whose position plus one is `<n>`, whatever its message (S3).
+  `reports "<message>" on line <n>` reads the `[From string (line N)]`
+  banner, and **refuses a three-line source** unless the message is
+  `Syntax Error?`, because the easter-egg factory answers those
+  (`09-errors-and-refusal.md`, Q10).
+- `matches transcript <n> of <NN-area.md>` checks every claim of that
+  transcript the runner can read: its source against the docstring, its
+  exit codes, and each fence (utxt pictures with `[...]` elisions, utxt
+  fragments, and the five SVG reductions the areas wrote). A fence it
+  cannot read makes the scenario pending, with the fence named. Prose
+  beyond those patterns is not read. The list is in
+  `../spec/gherkin/oracle_transcript.cr`.
+- The renderer `<ref>` geometry steps under `as svg` (08's 33
+  scenarios) have no oracle definition yet, so those scenarios are
+  pending. Teoz SVG is flat, with no element classes, so every ref would
+  need a heuristic to recover it.
+
 ## Tags
 
 - `@parser` -- runnable against `PlantUML.parse` as it stands.
 - `@renderer` -- needs the renderer; the scenario is the acceptance test for it.
-- `@oracle` -- reproduces a transcript; runs only when `PLANTUML` is set.
+- `@oracle` -- reproduces a transcript; runs under `checks.plantuml-oracle`, against the pinned binary.
 - `@unmeasured` -- the spec sentence behind it says UNMEASURED; the scenario is a hypothesis.
 - `@differs` -- burl deliberately departs from the oracle here; the scenario asserts burl's behaviour and the spec's *Where burl differs* row says why.
 - `@defect` -- burl's parser is WRONG here and nobody chose it: the scenario asserts today's behaviour so that fixing the parser flips exactly one scenario, and a sibling `@oracle` scenario asserts the right answer. The nine areas were written before this tag existed and mark these with `@differs` plus a `# DEFECT` comment; retagging them is the first task of the plan's slice 3.
