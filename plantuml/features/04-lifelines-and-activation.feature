@@ -587,6 +587,49 @@ Feature: Lifelines and activation
     When it is parsed
     Then it is renderable
 
+  @parser
+  Scenario: --++ closes the sender before it opens the receiver, so a bare deactivate after it is accepted
+    # T57 -- exit 0: the pop meets an empty stack, then the push leaves B on top
+    Given the diagram:
+      """
+      @startuml
+      A -> B --++ : m
+      deactivate
+      @enduml
+      """
+    When it is parsed
+    Then it is renderable
+
+  @parser
+  Scenario: ++-- opens the receiver before it closes the sender, so a bare deactivate after it is refused
+    # T57 -- exit 200 on line 3, "Nothing to deactivate.": the pop takes the entry the push made
+    Given the diagram:
+      """
+      @startuml
+      A -> B ++-- : m
+      deactivate
+      @enduml
+      """
+    When it is parsed
+    Then line 3 is unsupported as "deactivate"
+    And it is not renderable
+
+  @parser
+  Scenario: a return after --++ and a divider still finds the receiver on the stack
+    # T58 -- exit 0
+    Given the diagram:
+      """
+      @startuml
+      A -> B --++ : m
+      == d ==
+      |||
+      B--
+      return ok
+      @enduml
+      """
+    When it is parsed
+    Then it is renderable
+
   # ------------------------------------------ renderer: the activation fold
 
   @renderer @oracle
@@ -772,6 +815,22 @@ Feature: Lifelines and activation
     When it is laid out
     Then the return at element 3 answers message 2
 
+  @renderer
+  Scenario: nested boxes of one participant close innermost first
+    # T11 -- B's outer box runs y=72.77 to 193.9, from message 1 to the second return;
+    # the inner one y=112.48 to 155.2, from message 2 to the first
+    Given the diagram:
+      """
+      @startuml
+      A -> B ++ : one
+      B -> B ++ : self
+      return r-self
+      return r-one
+      @enduml
+      """
+    When it is laid out
+    Then participant "B" is active from message 1 to the return at element 4
+
   @renderer @oracle
   Scenario: deactivate pops the top of the return stack whoever it names
     # T12 -- deactivate B pops the entry for B -> C, so the return answers A -> B
@@ -841,6 +900,21 @@ Feature: Lifelines and activation
       """
     When it is laid out
     Then participant "B" has activation depth 0 at message 1
+
+  @renderer
+  Scenario: a return with nothing on the stack leaves an initial activation open
+    # T59 -- B's bar runs from the top of the lifeline past the reply to the last message
+    Given the diagram:
+      """
+      @startuml
+      activate B
+      A -> B : m
+      return
+      A -> B : later
+      @enduml
+      """
+    When it is laid out
+    Then participant "B" is active from the start to the end
 
   @renderer
   Scenario: an extra return answers the previous return

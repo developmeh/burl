@@ -1842,6 +1842,186 @@ line y=120.4799 x1=22.473 x2=63.473 solid w=1
 text y=101.6709 'after'
 ```
 
+### T57. `--++` closes the sender before it opens the receiver, so a bare `deactivate` after it finds the receiver
+
+Added 2026-10-04 by lane-puml-fold04, after burl-ff's fuzz probe found
+burl's old refusal pass applied the two halves the other way round. Run
+directly on the nix binary,
+`/nix/store/rlkpajyz8b8756n2a24s4rk1j5xbp6sb-plantuml-1.2026.3/bin/plantuml
+-tutxt -pipe` and `-tsvg -pipe`, not through `oracle.sh`; each exit code
+was read straight off the command, with no pipeline after it.
+
+```
+@startuml
+A -> B --++ : m
+deactivate
+@enduml
+```
+
+utxt -- exit 0. svg -- exit 0: `box B x=47.628 y1=72.7739 y2=81.7739`,
+so B's bar opens and closes at the message.
+
+The same source with `++--` (open first, then close) -- utxt exit 200:
+
+```
+ERROR
+2
+Nothing to deactivate. (Assumed diagram type: sequence)
+```
+
+`++--` opens B's bar, pushing the message, and then closes A's, which
+pops it (fold step 5 pops whatever is on top), so the bare `deactivate`
+finds the stack empty. `--++` pops first, against an empty stack, and
+then pushes. Two orders, two verdicts. This is the transcript behind
+*What the message shorthands do*'s order rule (T27 draws the order, but
+on two different participants, where no verdict depends on it).
+
+### T58. `--++`, then a divider, a gap, `B--` and `return`
+
+Run directly on the nix binary, as T57 was.
+
+```
+@startuml
+A -> B --++ : m
+== d ==
+|||
+B--
+return ok
+@enduml
+```
+
+utxt -- exit 0. svg -- exit 0: `box B x=55.28 y1=72.7739 y2=184.1859`,
+the reply `line y=175.186 x1=21.473 x2=54.28 dashed`. The oracle
+accepts it, and that verdict is what this transcript pins.
+
+How the fold reads it at 87fe16c (derived from the fold steps, not
+measured): `--++` pops the empty stack, then pushes message 1, so B's
+ACTIVATE is attached to message 1. `B--` straight after the divider has
+the divider as its anchor, which involves nobody, so the event is
+detached (fold step 4). It touches no stack, and the depth fold pairs it
+with B's ACTIVATE (depth step 3), **so it is the detached `B--` that
+closes B's bar, at its own place in the stream**. `return` still finds
+message 1 on top of the stack, so it answers message 1, and its reply's
+DEACTIVATE of B meets level 0 and closes nothing (depth step 3, a
+closing event at level 0). The other order, `++--`, would push and then
+pop at message 1, leaving `return` an empty stack and the divider as
+the last anchor: `Nowhere to return to.`
+
+**Puma, the engine this transcript was read on, does not draw that
+reading; Teoz in the same binary does.** The bar above runs to y=184.19,
+the reply's row plus 9. Under `!pragma teoz true` the same source ends
+B's bar at y=154.48, at the detached `B--`'s place and before the reply
+(T58z). The `|||` gap is not the variable, and neither is the divider.
+burl-ff's 17-variant matrix (2026-10-04, oracle 1.2026.3, run directly)
+isolated `--++` under Puma: Puma does not close a bar that `--++` opened
+when a later deactivate attaches to that same message. With `++` in
+place of `--++`, the same source's bar ends at y=102.77, at message 1,
+the [208af3a] reading (no divider anchor, so `B--` attaches to message
+1). Without the divider and the gap (`A -> B --++ : m` / `B--` /
+`A -> B : x`), the bar again runs to the last message plus 9, and with
+`++` it ends at message 1. Teoz agrees with the fold on every variant,
+and so does T35 under Teoz (T35z). This spec models Teoz (plan 193,
+decision A), so the Puma behaviour is recorded here and not followed.
+
+### T59. A `return` with nothing on the stack closes no bar, even one an initial `activate` opened
+
+Run directly on the nix binary, as T57 was.
+
+```
+@startuml
+activate B
+A -> B : m
+return
+A -> B : later
+@enduml
+```
+
+utxt -- exit 0. svg -- exit 0:
+
+```
+line y=72.7739 x1=26.55 x2=72.591 solid
+line y=86.7739 x1=21.55 x2=67.591 dashed
+line y=118.4799 x1=26.55 x2=72.591 solid
+box B x=11.55 y1=49.0679 y2=127.4799
+```
+
+`activate B` before any message raises an initial activation and pushes
+nothing (fold step 3), so `return` finds the stack empty, answers
+message 1 and closes nothing (RETURN step 2). The bar runs from the top
+of the lifeline past the reply (y=86.77) to `later` (y=118.48 + 9), its
+end of diagram. **Without the fourth line the picture cannot tell the
+two readings apart**: the same source minus `later` gives
+`box B y1=49.0679 y2=95.7739`, which is the reply's row plus 9. That is
+where a bar closed at the reply would end, and also where an unclosed
+bar ends when the reply is the last message (T2: an unclosed bar ends at
+the last message plus 9). The same source under `!pragma teoz true`
+exits 0 too. Its bars are drawn differently, and they were not read here.
+
+
+### T58z. T58 under `!pragma teoz true`
+
+Run directly on the nix binary,
+`/nix/store/rlkpajyz8b8756n2a24s4rk1j5xbp6sb-plantuml-1.2026.3/bin/plantuml
+-tsvg -pipe`, not through `oracle.sh`. burl-ff's matrix measured the
+same numbers independently.
+
+```
+@startuml
+!pragma teoz true
+A -> B --++ : m
+== d ==
+|||
+B--
+return ok
+@enduml
+```
+
+svg -- exit 0:
+
+```
+box B x=57.628 y1=75.7739 y2=154.4799
+line y=75.7739 x1=21.473 x2=51.628 solid
+line y=105.6269 x1=10 x2=74.178 solid
+line y=108.6269 x1=10 x2=74.178 solid
+line y=178.186 x1=26.473 x2=61.628 dashed
+```
+
+B's bar ends at y=154.48, after the divider (y=105.63-108.63) and the
+gap, and before the reply (y=178.19): at the detached `B--`'s place, as
+the fold's depth step 3 says. Compare T58's Puma picture, where it runs
+past the reply.
+
+### T35z. T35 under `!pragma teoz true`
+
+Run directly on the nix binary, as T58z was.
+
+```
+@startuml
+!pragma teoz true
+A -> B ++ : call
+== phase ==
+deactivate B
+A -> B : again
+@enduml
+```
+
+svg -- exit 0:
+
+```
+box B x=74.442 y1=75.7739 y2=129.4799
+line y=75.7739 x1=21.473 x2=68.442 solid
+line y=105.6269 x1=10 x2=90.992 solid
+line y=108.6269 x1=10 x2=90.992 solid
+line y=153.186 x1=21.473 x2=73.442 solid
+```
+
+B's bar ends at y=129.48, below the divider and above `again`
+(y=153.19): at the detached `deactivate`'s own place. Puma (T35) ends it
+at message 1, above the divider, because at 208af3a a divider is no
+anchor. This is the Teoz picture of the 87fe16c divider-anchor rule,
+from the 1.2026.3 binary. It is not yet asserted by a scenario, and
+plan 193's open T33/T55 probe of 87fe16c itself still decides it.
+
 
 ## Where burl differs
 
