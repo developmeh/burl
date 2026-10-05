@@ -15,22 +15,18 @@
 # ## The `announce` and `ask` fields, and who fills them
 #
 # Plan 309 has the burl-mcp that took an ask announce its answer to the
-# asking session's socket. Until 309's slice 2 lands, `announce` is the
-# placeholder `{socket: null, reason: "announcing not built"}`. Its shape
-# was agreed with lane-309a on 2026-10-05 so that slice 2 fills it with
-# no schema change: always present, exactly one key non-null, `reason`
-# a short lowercase phrase. `ask` keys the question by its heading
-# line's block stable_id, which survives text inserted above it where a
-# line number would not.
+# asking session's socket (`Announcer`). `announce` is that socket,
+# resolved at ask time, or null and why: always present, exactly one key
+# non-null, `reason` a short lowercase phrase (the shape agreed with
+# lane-309a on 2026-10-05). Only an ask with a socket is held, so a
+# burl-mcp no session launched holds nothing and never polls. `ask`
+# keys the question by its heading line's block stable_id, which
+# survives text inserted above it where a line number would not.
 require "burl-md"
 
 module Burl
   module MCP
     class Tools
-      # 309 slice 2 replaces this with the session socket resolved at ask
-      # time.
-      ANNOUNCE_NOT_BUILT = "announcing not built"
-
       private def question_ask(args : JSON::Any) : String
         note_id = arg_i64(args, "note_id")
         note = fetch(note_id)
@@ -48,10 +44,14 @@ module Burl
           raise ToolFailure.new(ex.message || "the question could not be written")
         end
 
-        @notes.append_body(note_id, block)
+        written = @notes.append_body(note_id, block)
 
         note, hash, conflicts = note_snapshot(fetch(note_id))
-        question, stable_id = asked_question(note_id, note.body, block)
+        question, stable_id = asked_question(note_id, note.body, written)
+        # Resolved now, not taken from the startup line: what the agent
+        # is told is what holds at the moment it asks.
+        session = @announcer.resolve
+        @announcer.register(note_id, stable_id) if session.path
         JSON.build do |json|
           json.object do
             write_note_fields(json, note, body: false)
@@ -67,8 +67,8 @@ module Burl
             end
             json.field "announce" do
               json.object do
-                json.field "socket", nil
-                json.field "reason", ANNOUNCE_NOT_BUILT
+                json.field "socket", session.path
+                json.field "reason", session.reason
               end
             end
           end
@@ -111,25 +111,21 @@ module Burl
       # The question just appended, read back off the stored body, and its
       # heading line's stable_id.
       #
-      # **The last question whose lines are the block's, not simply the
-      # last question.** A peer may append after this write and before the
-      # read, so the note's final question is not necessarily this one.
-      # Two identical asks in a row are indistinguishable by text, and
-      # either answer is the same question; the later one is taken,
-      # because it is the one this call appended.
-      private def asked_question(note_id : Int64, body : String, block : String) : {BurlMd::Question, String}
-        lines = body.split('\n')
-        block_lines = block.split('\n')
-        question = BurlMd.questions(body).reverse.find do |q|
-          lines[q.line, block_lines.size]? == block_lines
-        end
+      # **Found by the heading row this call wrote, never by matching
+      # text.** A peer may append after this write and before the read, so
+      # the note's last question is not necessarily this one, and two
+      # identical asks are indistinguishable by text: matching the block's
+      # lines took the later of two, so the first asker was keyed on the
+      # second's heading, never announced, and the second's answer went to
+      # both (burl-ff, 2026-10-05). `Notes#append_body` hands back the ids
+      # it minted, and the block's first line is its heading.
+      private def asked_question(note_id : Int64, body : String, written : Array(String)) : {BurlMd::Question, String}
+        stable_id = written.first? ||
+                    raise ToolFailure.new("note #{note_id}: the question was written but no line came back")
+        line = @notes.blocks.of(note_id).index { |b| b.stable_id == stable_id }
+        question = line && BurlMd.questions(body).find { |q| q.line == line }
         raise ToolFailure.new("note #{note_id}: the question was written but could not be read back") unless question
-        blocks = @notes.blocks.of(note_id)
-        heading = blocks[question.line]?
-        unless heading && heading.text == lines[question.line]
-          raise ToolFailure.new("note #{note_id}: the question's heading line has no block to name it")
-        end
-        {question, heading.stable_id}
+        {question, stable_id}
       end
 
       private def write_question(json : JSON::Builder, q : BurlMd::Question, stable_id : String?) : Nil

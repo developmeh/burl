@@ -30,7 +30,13 @@ private class FakeProc
   # A socket bound at `<dir>/<name>` to `inode`, held open by `holder`
   # when there is one.
   def socket(name : String, inode : Int32, holder : Int64?) : Nil
-    path = File.join(@dir, name)
+    socket_at(File.join(@dir, name), inode, holder)
+  end
+
+  # The same, at a path outside `dir`: where `$CLAUDE_CODE_MESSAGING_SOCKET`
+  # points when Claude Code bound somewhere else.
+  def socket_at(path : String, inode : Int32, holder : Int64?) : Nil
+    Dir.mkdir_p(File.dirname(path))
     File.write(path, "")
     @unix << "0000000000000000: 00000002 00000000 00010000 0001 01 #{inode} #{path}"
     flush
@@ -40,14 +46,25 @@ private class FakeProc
     end
   end
 
+  # A connection to `<dir>/<name>` the listener has not accepted yet: a
+  # second line under the same path, state 02 and inode 0 (burl-ff,
+  # measured 2026-10-05). Written after whatever is already listed.
+  def pending(name : String) : Nil
+    @unix << "0000000000000000: 00000002 00000000 00000000 0001 02 0 #{File.join(@dir, name)}"
+    flush
+  end
+
   # A socket file left behind by a process that is gone: on disk, not
   # bound.
   def stale(name : String) : Nil
     File.write(File.join(@dir, name), "")
   end
 
-  def resolve(pid : Int64) : Burl::MCP::SessionSocket
-    Burl::MCP::SessionSocket.resolve(proc: @root, dir: @dir, pid: pid)
+  # `hint` is passed even when nil, so the spec process's own
+  # `$CLAUDE_CODE_MESSAGING_SOCKET` (set when run from an agent's shell)
+  # cannot reach the resolver.
+  def resolve(pid : Int64, hint : String? = nil) : Burl::MCP::SessionSocket
+    Burl::MCP::SessionSocket.resolve(proc: @root, dir: @dir, pid: pid, hint: hint)
   end
 
   def cleanup : Nil
@@ -148,6 +165,53 @@ describe Burl::MCP::SessionSocket do
       fake.process(9726, ".claude-unwrapp", 3497)
       fake.process(9809, "burl (mcp) 2", 9726)
       fake.socket("9726.sock", 31505, holder: 9726)
+      fake.resolve(9809).path.should eq(File.join(fake.dir, "9726.sock"))
+    end
+  end
+
+  # Claude Code bound outside `cc-socks` (a path past 103 bytes falls
+  # back to `/tmp/cc-socks-<uid>`, or `--messaging-socket-path`) and
+  # exported where: the hint is tried after the name, under the same test.
+  it "resolves the exported path when the session bound its socket elsewhere" do
+    with_fake_proc do |fake|
+      fake.process(9726, ".claude-unwrapp", 3497)
+      fake.process(9809, "burl-mcp", 9726)
+      elsewhere = File.join(fake.root, "tmp", "cc-socks-1000", "9726.sock")
+      fake.socket_at(elsewhere, 31505, holder: 9726)
+      fake.resolve(9809).path.should be_nil # the control: the name alone misses it
+      found = fake.resolve(9809, hint: elsewhere)
+      found.path.should eq(elsewhere)
+      found.owner.should eq("9726 (.claude-unwrapp) owns #{elsewhere}")
+    end
+  end
+
+  # The hint with no standing: an agent's Bash tool inherits the session's
+  # variable, so a burl-mcp started there carries the session's real,
+  # bound path. Its parent is the shell, which does not hold it.
+  it "refuses the exported path when its parent does not hold it" do
+    with_fake_proc do |fake|
+      fake.process(9726, ".claude-unwrapp", 3497)
+      fake.socket("9726.sock", 31505, holder: 9726)
+      fake.process(1780914, "bash", 9726)
+      fake.process(1780990, "burl-mcp", 1780914)
+      hint = File.join(fake.dir, "9726.sock")
+      found = fake.resolve(1780990, hint: hint)
+      found.path.should be_nil
+      found.reason.not_nil!.should contain("#{hint} is bound, but not by 1780914")
+    end
+  end
+
+  # burl-ff, 2026-10-05: one connection waiting on the session's inbox
+  # lists the path twice, the listener first and the pending one after
+  # it with inode 0. Keeping one inode per path kept the 0, and the
+  # session's own socket read "bound, but not by" it.
+  it "resolves the session's socket while a connection to it is pending" do
+    with_fake_proc do |fake|
+      fake.process(9726, ".claude-unwrapp", 3497)
+      fake.process(9809, "burl-mcp", 9726)
+      fake.socket("9726.sock", 31505, holder: 9726)
+      fake.pending("9726.sock")
+      File.read(File.join(fake.root, "net", "unix")).lines.count(&.ends_with?("9726.sock")).should eq(2)
       fake.resolve(9809).path.should eq(File.join(fake.dir, "9726.sock"))
     end
   end

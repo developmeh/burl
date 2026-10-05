@@ -334,8 +334,13 @@ module Burl
     # what makes this identical to the `body.rstrip('\n')` it replaces
     # rather than merely similar: `rstrip` on a body of nothing but
     # newlines leaves `""`, and `""` is one empty line, not none.
-    def append_paragraph(note_id : Int64, text : String) : Nil
+    #
+    # Returns the stable ids minted for `text`'s own lines, in order, not
+    # the separating blank: the only way a caller can name what *it*
+    # appended when a peer may append the same text in the same moment.
+    def append_paragraph(note_id : Int64, text : String) : Array(String)
       lines = Blocks.split(text)
+      minted = [] of String
       deferring(note_id) do |conn|
         existing = of(conn, note_id)
         # A note whose body is `""` is exactly one empty block, and the
@@ -360,10 +365,11 @@ module Burl
         end
         write.each do |line|
           previous = SortKey.key_between(previous, nil, @device_id)
-          insert_row(conn, note_id, previous.not_nil!, line)
+          minted << insert_row(conn, note_id, previous.not_nil!, line)
         end
       end
       touch_or_defer!(note_id)
+      minted.last(lines.size)
     end
 
     def delete(stable_id : String) : Nil
@@ -1385,11 +1391,13 @@ module Burl
     end
 
     private def insert_row(conn : DB::Connection, note_id : Int64,
-                           ordinal : String, text : String) : Nil
-      conn.exec(<<-SQL, note_id, ordinal, text, Blocks.new_stable_id)
+                           ordinal : String, text : String) : String
+      stable_id = Blocks.new_stable_id
+      conn.exec(<<-SQL, note_id, ordinal, text, stable_id)
         INSERT INTO blocks (note_id, ordinal, text, stable_id)
         VALUES (:note_id, :ordinal, :text, :stable_id)
         SQL
+      stable_id
     end
 
     private def rows(session : DB::Database | DB::Connection, sql : String, *args) : Array(Block)

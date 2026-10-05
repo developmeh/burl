@@ -55,7 +55,8 @@ module Burl
       end
 
       def self.resolve(proc : String = "/proc", dir : String = default_dir,
-                       pid : Int64 = Process.pid, depth : Int32 = DEPTH) : SessionSocket
+                       pid : Int64 = Process.pid, depth : Int32 = DEPTH,
+                       hint : String? = ENV["CLAUDE_CODE_MESSAGING_SOCKET"]?) : SessionSocket
         bound = bound_sockets(proc)
         why = [] of String
         current = pid
@@ -65,18 +66,36 @@ module Burl
             why << "no parent past #{current}"
             break
           end
-          name = File.join(dir, "#{parent}.sock")
           label = "#{parent} (#{comm_of(proc, parent) || "?"})"
-          if !(inode = bound[name]?)
-            why << "#{label}: #{name} is #{File.exists?(name) ? "not bound (stale)" : "absent"}"
-          elsif !holds?(proc, parent, inode)
-            why << "#{label}: #{name} is bound, but not by #{parent}"
-          else
-            return new(name, "#{label} owns #{name}", nil)
+          candidates(dir, parent, hint).each do |name|
+            if !(inodes = bound[name]?)
+              why << "#{label}: #{name} is #{File.exists?(name) ? "not bound (stale)" : "absent"}"
+            elsif inodes.none? { |inode| holds?(proc, parent, inode) }
+              why << "#{label}: #{name} is bound, but not by #{parent}"
+            else
+              return new(name, "#{label} owns #{name}", nil)
+            end
           end
           current = parent
         end
         new(nil, nil, why.join("; "))
+      end
+
+      # Where the parent's socket may be: `<dir>/<pid>.sock` first, then
+      # the path Claude Code exported to its children, when that is
+      # somewhere else. Claude Code binds `/tmp/cc-socks-<uid>/<pid>.sock`
+      # when the runtime-dir path would pass 103 bytes, and
+      # `--messaging-socket-path` names any path at all (cc-uds README;
+      # burl-ff, 2026-10-05), so the name alone misses both.
+      #
+      # **The variable is a hint and never proof.** Every child inherits
+      # it: an agent's Bash tool does, so a burl-mcp started from that
+      # shell carries the session's path too. It is held to the same test
+      # as the name -- bound, and its inode in the *parent's* fds -- which
+      # that shell's burl-mcp fails, its parent being the shell.
+      private def self.candidates(dir : String, parent : Int64, hint : String?) : Array(String)
+        named = File.join(dir, "#{parent}.sock")
+        hint.nil? || hint.empty? || hint == named ? [named] : [named, hint]
       end
 
       # `$XDG_RUNTIME_DIR/cc-socks`, where cc-uds puts one socket per
@@ -86,18 +105,30 @@ module Burl
         File.join(runtime, "cc-socks")
       end
 
-      # Every bound unix socket path, to its inode: `net/unix`'s 7th
-      # column, and the 8th when there is one.
-      private def self.bound_sockets(proc : String) : Hash(String, String)
-        found = {} of String => String
+      # Every bound unix socket path, to the inodes listed under it:
+      # `net/unix`'s 7th column, and the 8th when there is one.
+      #
+      # **A path can be listed more than once, and only one line is the
+      # listener** (burl-ff, measured 2026-10-05). A connection the session
+      # has not yet accepted shows as a second line under the same path,
+      # state 02 and inode 0, beside the listener's state 01 and real
+      # inode. Keeping one inode per path let whichever line came last
+      # win, so one pending connection made the session's own socket
+      # read "bound, but not by" it -- and the ask was not held, or the
+      # answer not sent, in silence. So every inode is kept, an inode of
+      # 0 is no socket anybody holds and is skipped, and the caller asks
+      # whether ANY of them is in the parent's fds.
+      private def self.bound_sockets(proc : String) : Hash(String, Array(String))
+        found = {} of String => Array(String)
         File.each_line(File.join(proc, "net", "unix")) do |line|
           fields = line.split
           next unless fields.size >= 8 && fields[6].each_char.all?(&.ascii_number?)
-          found[fields[7]] = fields[6]
+          next if fields[6] == "0"
+          (found[fields[7]] ||= [] of String) << fields[6]
         end
         found
       rescue File::Error
-        found || {} of String => String
+        found || {} of String => Array(String)
       end
 
       # The PPID, read after the last `)` of `stat`: the comm before it

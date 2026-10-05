@@ -874,15 +874,21 @@ module Burl
     # gets indexed is what the database actually holds -- including any
     # line a peer appended in between, which is the right answer and the
     # one `#set_body` gives too.
-    def append_body(id : Int64, text : String) : Nil
+    #
+    # Returns the stable ids of `text`'s own lines, in order, as
+    # `Blocks#append_paragraph` minted them (plan 309: a question is keyed
+    # on the heading row this call wrote, never on a row matched by text).
+    def append_body(id : Int64, text : String) : Array(String)
       spans = rich_spans_before(id)
+      written = [] of String
       publishing(id) do
-        @blocks.append_paragraph(id, text)
+        written = @blocks.append_paragraph(id, text)
         body = @db.query_one?("SELECT body FROM notes WHERE id = :id", id, as: String) ||
                raise Blocks::Error.new("no note #{id} to append to")
         sync_links!(id, body)
         remap_rich_spans!(id, spans, body)
       end
+      written
     end
 
     # The `{rich_spans, body}` a span re-map needs, or nil when this note
