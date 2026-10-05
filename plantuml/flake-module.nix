@@ -247,6 +247,14 @@
           export PLANTUML=${plantumlOracle}/bin/plantuml
           mkdir -p "$HOME/.java/.userPrefs"
           patchShebangs oracle.sh
+          # The renderer's width tables (plan 318, decision E) are
+          # generated from the same two fonts the oracle measures with;
+          # regenerate them here and refuse a committed table that has
+          # drifted from the pinned fonts.
+          crystal run tools/font_metrics.cr -- \
+            ${pkgs.noto-fonts}/share/fonts/noto/NotoSans.ttf \
+            ${pkgs.hack-font}/share/fonts/truetype/Hack-Regular.ttf > $TMPDIR/font_tables.cr
+          diff -u src/plantuml/render/font_tables.cr $TMPDIR/font_tables.cr
           crystal spec --no-color spec/oracle_features.cr
         '';
         installPhase = "touch $out";

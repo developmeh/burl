@@ -1,0 +1,379 @@
+module PlantUML::Render
+  # A diagram this layout does not draw yet, naming the construct and
+  # its line. The shard refuses rather than draw part of a diagram: the
+  # shard's rule is that no line is silently discarded, and plan 318
+  # adds the renderer's constructs a slice at a time.
+  class Refused < Exception
+    getter construct : String
+    getter line_number : Int32?
+
+    def initialize(@construct, @line_number = nil)
+      super(@line_number ? "not laid out yet: #{@construct} (line #{@line_number})" : "not laid out yet: #{@construct}")
+    end
+  end
+
+  # The constants of `08-layout.md` §8.15 that more than one tile kind
+  # uses, under the names the renderer parameterises them by. A tile
+  # kind's own constants live in its file under `tiles/`.
+  module Constants
+    CANVAS_MARGIN    = 10.0 # §8.13 A17: 5 margin + 5 translate, each side
+    BODY_TOP         =  8.0 # A2: the first tile's top, body y
+    BODY_BOTTOM      = 10.0 # A2: after the last tile
+    COLUMN_GAP       = 10.0 # A4: B(i+1) >= D(i) + 10 (T7)
+    PARTICIPANT_SIZE = 14.0 # a participant's name, in points
+    HEAD_PADDING     =  7.0 # A3: the name inset in its box, each side
+    HEAD_EXTRA       =  1.0 # A3: a head's preferred height is its box + 1 (T2)
+    LIFELINE_HALF    =  3.5 # the lifeline's hit rect: 8 wide, 3.5 left of it
+  end
+
+  # A box on the canvas.
+  record Rect, x : Float64, y : Float64, w : Float64, h : Float64 do
+    def right : Float64
+      x + w
+    end
+
+    def bottom : Float64
+      y + h
+    end
+  end
+
+  # A line of text: its left edge, its baseline, its measured width and
+  # its size.
+  record TextRun, text : String, x : Float64, y : Float64, width : Float64, size : Float64
+
+  # One participant's column. `width` is its head's width (A3); `left`
+  # is B, its head's left edge in body x, which the solver sets; the
+  # canvas fields are set when the layout is mapped to the canvas (A17).
+  class Column
+    getter participant : Participant
+    getter index : Int32
+    getter width : Float64
+    getter head_pref : Float64
+    property left : Float64 = 0.0
+    property head : Rect = Rect.new(0, 0, 0, 0)
+    property head_name : TextRun = TextRun.new("", 0, 0, 0, 0)
+    property foot : Rect = Rect.new(0, 0, 0, 0)
+    property foot_name : TextRun = TextRun.new("", 0, 0, 0, 0)
+    property x : Float64 = 0.0
+    property top : Float64 = 0.0
+    property bottom : Float64 = 0.0
+
+    def initialize(@participant, @index, @width, @head_pref)
+    end
+
+    # A4's anchors, in body x.
+    def centre : Float64
+      @left + @width / 2
+    end
+
+    def right : Float64
+      @left + @width
+    end
+  end
+
+  # A1: every x the layout needs is a column anchor, and every constraint
+  # says one anchor is at least `gap` right of an anchor of an EARLIER
+  # column, so one pass over the columns, left to right, solves them. A
+  # tile kind registers its constraints in `Tile#constrain`; A4's column
+  # spacing is registered by the layout itself.
+  class XSolver
+    enum Anchor
+      Left   # B
+      Centre # C
+      Right  # D
+    end
+
+    record Constraint, column : Int32, anchor : Anchor, from : Int32, from_anchor : Anchor, gap : Float64
+
+    getter constraints = [] of Constraint
+
+    def initialize(@columns : Array(Column))
+    end
+
+    # `column`'s `anchor` is at least `gap` right of `from`'s
+    # `from_anchor`. `from` must be an earlier column.
+    def at_least(column : Int32, anchor : Anchor, from : Int32, from_anchor : Anchor, gap : Float64) : Nil
+      raise ArgumentError.new("a constraint must point from an earlier column (#{from} -> #{column})") unless from < column
+      @constraints << Constraint.new(column, anchor, from, from_anchor, gap)
+    end
+
+    def solve : Nil
+      @columns.each do |c|
+        bounds = @constraints.select(&.column.==(c.index)).map { |k| bound(k) }
+        c.left = (bounds + [0.0]).max
+      end
+    end
+
+    private def bound(k : Constraint) : Float64
+      from = @columns[k.from]
+      from.left + offset(from, k.from_anchor) + k.gap - offset(@columns[k.column], k.anchor)
+    end
+
+    private def offset(c : Column, a : Anchor) : Float64
+      case a
+      in .left?   then 0.0
+      in .centre? then c.width / 2
+      in .right?  then c.width
+      end
+    end
+  end
+
+  # What a tile can ask of the layout while it is built and placed.
+  class Context
+    getter diagram : Diagram
+    getter measure : TextMeasure
+    getter columns : Array(Column)
+
+    def initialize(@diagram, @measure, @columns)
+    end
+
+    def column(id : String) : Column
+      @columns.find(&.participant.id.==(id)) || raise Refused.new("an end that is not a participant: #{id}")
+    end
+
+    # The tile tree. The layout adds each built tile to the innermost open
+    # container, the top level when none is open. A container kind (a
+    # group, A15) opens itself from its builder and closes from its end
+    # element's builder, so tiles nest without the layout knowing kinds.
+    getter top_tiles = [] of Tile
+    @open = [] of Tile
+
+    def add(tile : Tile) : Nil
+      (@open.last?.try(&.children) || @top_tiles) << tile
+    end
+
+    def open(tile : Tile) : Nil
+      add(tile)
+      @open << tile
+    end
+
+    def close : Tile
+      @open.pop? || raise Refused.new("a container closed that was never opened")
+    end
+  end
+
+  # Where a tile's drawing goes, in the order the oracle draws: after a
+  # column's lifeline group, or in the body after every head and footbox.
+  class SvgOut
+    getter body = IO::Memory.new
+    @after_lifeline = {} of Int32 => IO::Memory
+
+    def after_lifeline(column : Int32) : IO::Memory
+      @after_lifeline[column] ||= IO::Memory.new
+    end
+
+    def after_lifeline?(column : Int32) : IO::Memory?
+      @after_lifeline[column]?
+    end
+  end
+
+  # One element's tile (A2): its height, the x constraints it adds, its x
+  # extent once x is solved, and what it draws. Each element kind's tile
+  # lives in its own file under `tiles/` and registers its builder with
+  # `Tiles.register`, so a slice adds a kind without editing this file.
+  # `index` is the element's 0-based index in `Diagram#elements`.
+  abstract class Tile
+    getter element : Element
+    getter index : Int32
+    property top : Float64 = 0.0
+
+    def initialize(@element, @index)
+    end
+
+    abstract def height(ctx : Context) : Float64
+
+    # The tiles inside this one (a group's), empty for every other kind.
+    getter children = [] of Tile
+
+    # A2 for this tile: its top is `top`, and it returns its height. A
+    # container overrides this to place its children inside itself.
+    def place(ctx : Context, top : Float64) : Float64
+      @top = top
+      height(ctx)
+    end
+
+    # This tile and every tile inside it, depth first.
+    def each_tile(&block : Tile ->) : Nil
+      block.call(self)
+      @children.each(&.each_tile(&block))
+    end
+
+    def constrain(ctx : Context, x : XSolver) : Nil
+    end
+
+    # The tile's x extent in body coordinates once x is solved, or nil if
+    # it adds none beyond its columns' heads (A17's minX and maxX).
+    def extent(ctx : Context) : {Float64, Float64}?
+      nil
+    end
+
+    def draw(layout : Layout, svg : SvgOut) : Nil
+    end
+  end
+
+  # The builders, by element class. A builder returns the element's
+  # tile, nil for an element that has none (a declaration), or raises
+  # `Refused`. An element class with no builder is refused by name.
+  # A container's builder calls `ctx.open(tile)` and returns nil, and its
+  # end element's builder calls `ctx.close`; the tiles built between are
+  # its children.
+  module Tiles
+    alias Builder = Element, Int32, Context -> Tile?
+
+    BUILDERS = {} of String => Builder
+
+    def self.register(klass : Class, &builder : Builder) : Nil
+      BUILDERS[klass.name] = builder
+    end
+
+    def self.build(el : Element, index : Int32, ctx : Context) : Tile?
+      builder = BUILDERS[el.class.name]? || raise Refused.new(el.class.name.sub("PlantUML::", ""), el.line_number)
+      builder.call(el, index, ctx)
+    end
+  end
+
+  # The laid-out diagram. Columns carry canvas coordinates; tiles keep
+  # body coordinates, which `cx` and `cy` map to the canvas (A17).
+  class Layout
+    getter width : Float64
+    getter height : Float64
+    getter columns : Array(Column)
+    getter tiles : Array(Tile)
+    getter ox : Float64
+    getter oy : Float64
+    getter context : Context
+
+    def initialize(@width, @height, @columns, @tiles, @ox, @oy, @context)
+    end
+
+    def cx(x : Float64) : Float64
+      x + @ox
+    end
+
+    def cy(y : Float64) : Float64
+      y + @oy
+    end
+
+    # The SVG's width and height attributes: the canvas rounded up (T1
+    # p02: 116.422 is drawn 117, 137.842 is drawn 138). Rounding up and
+    # truncating plus one differ only at an exact integer, which no
+    # canvas measured so far has been; which the oracle does there is
+    # unmeasured.
+    def width_px : Int32
+      @width.ceil.to_i
+    end
+
+    def height_px : Int32
+      @height.ceil.to_i
+    end
+
+    # 08's layout model as a pure pass (plan 318): the diagram-level
+    # checks, columns (A3, A4), one tile per element from the registered
+    # builders, x by A1, y by A2, the canvas by A17.
+    def self.compute(d : Diagram, measure : TextMeasure = TableMeasure.default) : Layout
+      LayoutPass.new(d, measure).run
+    rescue e : Unmeasurable
+      raise Refused.new("text the measure cannot size: #{e.message}")
+    end
+  end
+
+  # What this layout draws of a diagram as a whole and of its heads; an
+  # element kind's own refusals live with its tile. Slice 5 (title,
+  # legend, footbox) and slice 6 (glyph heads) lift these.
+  module DiagramChecks
+    # Characters the oracle reads as creole, escapes or links: a text
+    # holding one may be drawn styled, which no slice draws yet.
+    CREOLE = /[*_~<>\[\]"\\#|^]/
+
+    def self.check(d : Diagram) : Nil
+      raise Refused.new("an incomplete or refused diagram") unless d.renderable?
+      {"title" => d.title, "header" => d.header, "footer" => d.footer, "caption" => d.caption}.each do |what, value|
+        raise Refused.new(what) if value
+      end
+      raise Refused.new("skinparam") unless d.skinparams.empty?
+      raise Refused.new("hide footbox") unless d.footbox?
+      d.participants.each { |p| participant(p) }
+    end
+
+    private def self.participant(p : Participant) : Nil
+      kind = p.kind.to_s.downcase
+      raise Refused.new("#{kind[0].in?('a', 'e', 'i', 'o', 'u') ? "an" : "a"} #{kind} head", p.line_number) unless p.kind.participant?
+      raise Refused.new("a participant in a box", p.line_number) if p.enclosure
+      raise Refused.new("a participant's stereotype", p.line_number) if p.stereotype
+      raise Refused.new("a participant's colour", p.line_number) if p.color
+      raise Refused.new("a multi-line participant name", p.line_number) if p.name.includes?("\\n") || p.name.includes?('\n')
+      raise Refused.new("creole or an escape in a participant name", p.line_number) if p.name.matches?(CREOLE)
+    end
+  end
+
+  # The pass itself: columns, tiles, x, y, canvas.
+  class LayoutPass
+    include Constants
+
+    def initialize(@d : Diagram, @measure : TextMeasure)
+    end
+
+    def run : Layout
+      DiagramChecks.check(@d)
+      line14 = @measure.line_height(PARTICIPANT_SIZE)
+      columns = @d.participants.map_with_index do |p, i|
+        Column.new(p, i, @measure.width(p.name, PARTICIPANT_SIZE) + 2 * HEAD_PADDING, line14 + 2 * HEAD_PADDING + HEAD_EXTRA)
+      end
+      ctx = Context.new(@d, @measure, columns)
+      @d.elements.each_with_index { |el, i| Tiles.build(el, i, ctx).try { |t| ctx.add(t) } }
+      tiles = ctx.top_tiles
+      solve_x(ctx, tiles)
+      body_h = solve_y(ctx, tiles) + BODY_BOTTOM
+      canvas(ctx, tiles, body_h)
+    end
+
+    # A1 over A4's spacing and every tile's constraints.
+    private def solve_x(ctx : Context, tiles : Array(Tile)) : Nil
+      x = XSolver.new(ctx.columns)
+      (1...ctx.columns.size).each do |i|
+        x.at_least(i, XSolver::Anchor::Left, i - 1, XSolver::Anchor::Right, COLUMN_GAP)
+      end
+      tiles.each { |t| t.each_tile(&.constrain(ctx, x)) }
+      x.solve
+    end
+
+    # A2: tiles stack from body y 8; returns where the last one ends.
+    private def solve_y(ctx : Context, tiles : Array(Tile)) : Float64
+      y = BODY_TOP
+      tiles.each { |t| y += t.place(ctx, y) }
+      y
+    end
+
+    # A17: the canvas from the heads and the tiles' extents, and every
+    # column mapped onto it. A head is drawn bottom-aligned in the head
+    # row (T12), its box one shorter than its preferred height, its name
+    # inset 7 on its baseline; the footbox repeats it under the body.
+    private def canvas(ctx : Context, tiles : Array(Tile), body_h : Float64) : Layout
+      cols = ctx.columns
+      extents = [] of {Float64, Float64}
+      tiles.each { |t| t.each_tile { |u| u.extent(ctx).try { |e| extents << e } } }
+      min_x = ([0.0] + extents.map(&.[0])).min
+      max_x = (cols.map(&.right) + extents.map(&.[1])).max
+      head_h = cols.max_of?(&.head_pref) || 0.0
+      ox = CANVAS_MARGIN - min_x
+      oy = CANVAS_MARGIN + head_h
+      cols.each { |c| place(c, ox, oy, head_h, body_h) }
+      width = (max_x - min_x) + 2 * CANVAS_MARGIN
+      height = CANVAS_MARGIN + head_h + body_h + head_h + CANVAS_MARGIN
+      Layout.new(width, height, cols, tiles, ox, oy, ctx)
+    end
+
+    private def place(c : Column, ox : Float64, oy : Float64, head_h : Float64, body_h : Float64) : Nil
+      ascent = @measure.ascent(PARTICIPANT_SIZE)
+      name_w = @measure.width(c.participant.name, PARTICIPANT_SIZE)
+      c.head = Rect.new(c.left + ox, CANVAS_MARGIN + head_h - c.head_pref, c.width, c.head_pref - HEAD_EXTRA)
+      c.foot = Rect.new(c.left + ox, oy + body_h, c.width, c.head_pref - HEAD_EXTRA)
+      name = c.participant.name
+      c.head_name = TextRun.new(name, c.head.x + HEAD_PADDING, c.head.y + HEAD_PADDING + ascent, name_w, PARTICIPANT_SIZE)
+      c.foot_name = TextRun.new(name, c.foot.x + HEAD_PADDING, c.foot.y + HEAD_PADDING + ascent, name_w, PARTICIPANT_SIZE)
+      c.x, c.top, c.bottom = c.centre + ox, oy, oy + body_h
+    end
+  end
+end
+
+require "./tiles/*"

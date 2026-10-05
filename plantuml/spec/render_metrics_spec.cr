@@ -1,0 +1,51 @@
+require "./spec_helper"
+require "../src/plantuml/render"
+
+# The default measure against the oracle's own numbers: each value is a
+# `textLength` (or a position it implies) read off PlantUML 1.2026.3 /
+# 208af3a's SVG on 2026-10-04, printed by the oracle to four decimals.
+# Plan 318, *Text measurement*.
+describe PlantUML::Render::TableMeasure do
+  m = PlantUML::Render::TableMeasure.default
+
+  {
+    {"Alice", 14.0, false, 30.7859},
+    {"Bob", 14.0, false, 26.1799},
+    {"Long Name WAVE", 14.0, false, 117.9775},
+    {"Ünïcödé", 14.0, false, 54.1938},
+    {"hello", 13.0, false, 29.939},
+    {"hello world", 13.0, false, 68.1201},
+    {"x", 13.0, false, 6.877},
+    {"AV Ta fi ffl Wo yo 0123456789", 13.0, false, 179.8421},
+    {"iiiiiiiiii WWWWWWWWWW", 13.0, false, 157.8202},
+    {"a note line", 13.0, false, 64.0511},
+    {"ref body", 12.0, false, 47.1124},
+    {"alt", 13.0, true, 16.5588},
+    {"ref", 13.0, true, 18.3918},
+    {"divider text", 13.0, true, 73.4468},
+    {"[else label]", 11.0, true, 59.2099},
+    {"[kerning AV To]", 11.0, true, 83.6462},
+  }.each do |text, size, bold, want|
+    it "measures #{text.inspect} at #{size}#{bold ? " bold" : ""} as the oracle does (#{want})" do
+      m.width(text, size, bold).should be_close(want, 0.0001)
+    end
+  end
+
+  it "measures the oracle's monospace banner in Hack (361.2305)" do
+    m.width("Please use CSS style instead of skinparam ParticipantPadding", 10.0, mono: true).should be_close(361.2305, 0.0001)
+  end
+
+  # T1 p02: the name's baseline is 31.9659 = 10 + 7 + ascent, the head
+  # 33.0679 = line + 14; a 13-pt label's baseline is 69.9649 = 52.0679 +
+  # 4 + ascent, and its arrow 75.7739 = 44.0679 + 8 + line + 6.
+  it "has the oracle's ascent and line height at 13 and 14 pt" do
+    m.ascent(14.0).should be_close(14.9659, 0.0001)
+    m.line_height(14.0).should be_close(19.0679, 0.0001)
+    m.ascent(13.0).should be_close(13.897, 0.0001)
+    (44.0679 + 8 + m.line_height(13.0) + 6).should be_close(75.7739, 0.0001)
+  end
+
+  it "refuses a codepoint Noto Sans does not carry, rather than guess at the fallback" do
+    expect_raises(PlantUML::Render::Unmeasurable, /U\+4E2D/) { m.width("中", 13.0) }
+  end
+end
