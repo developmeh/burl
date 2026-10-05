@@ -323,6 +323,7 @@ module PlantUML
         @legend_vertical = opener.try(&.[1]?).try { |w| LegendVertical.parse(w) }
         @legend_horizontal = opener.try(&.[2]?).try { |w| LegendHorizontal.parse(w) }
       end
+      @heading_lines[key] = number unless key == "legend"
     end
 
     # The body of a block opened by `key`, read through the comment

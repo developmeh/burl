@@ -13,6 +13,7 @@ module PlantUML
       @header = nil.as(String?)
       @footer = nil.as(String?)
       @caption = nil.as(String?)
+      @heading_lines = {} of String => Int32
       @footbox = true
       @opened = false
       @closed = false
@@ -36,7 +37,7 @@ module PlantUML
         skinparams: @skinparams, footbox: @footbox, complete: complete,
         hides: @hides,
         legend: @legend, legend_vertical: @legend_vertical, legend_horizontal: @legend_horizontal,
-        legend_line: @legend_line,
+        legend_line: @legend_line, heading_lines: @heading_lines,
       )
     end
 

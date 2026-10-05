@@ -35,7 +35,23 @@ module PlantUML
 
     # One block of a source: its text, `@startuml` to `@enduml`, and the
     # 0-based line of the source its `@startuml` is on.
-    record Block, text : String, offset : Int32
+    # `framed` is false for a source with no `@startuml` at all, which the
+    # oracle reads as if one stood before its first line: its lines are
+    # numbered from 1 there, not from 0 (burl-ff, 2026-10-05: `no blocks
+    # here` is `ERROR` / `1`; measured on line 2 and 3 alike).
+    record Block, text : String, offset : Int32, framed : Bool = true
+
+    # A source with no complete block, as one block.
+    def self.whole(source : String) : Block
+      Block.new(wrapped(source), 0, source.lines.any? { |l| START.matches?(l.strip) })
+    end
+
+    # The line stderr names in pipe mode: counted from the block's
+    # `@startuml` as 0, or from 1 in an unframed source.
+    def self.pipe_line(b : Block, r : Refusal) : Int32
+      line = r.line || 1
+      b.framed ? line - 1 : line
+    end
 
     # What a refused block reports: the construct, its line within the
     # block (1-based, `@startuml` being 1), and the reason in words.
@@ -149,7 +165,7 @@ module PlantUML
     def self.pipe(source : String, format : String, stdout : IO, stderr : IO) : Int32
       return 50 if source.blank?
       bs = blocks(source)
-      bs = [Block.new(wrapped(source), 0)] if bs.empty?
+      bs = [whole(source)] if bs.empty?
       bs.max_of do |b|
         d = PlantUML.parse(b.text)
         res = format == "utxt" ? utxt(d) : svg(d, 0)
@@ -159,7 +175,7 @@ module PlantUML
           0
         in Refusal
           stdout << (format == "utxt" ? refusal_text(res) : refusal_svg(res))
-          stderr.puts "ERROR", (res.line ? res.line.not_nil! - 1 : 0), res.reason
+          stderr.puts "ERROR", pipe_line(b, res), res.reason
           200
         end
       end
@@ -199,11 +215,11 @@ module PlantUML
     def self.syntax(source : String, stdout : IO) : Int32
       return 50 if source.blank?
       bs = blocks(source)
-      bs = [Block.new(wrapped(source), 0)] if bs.empty?
+      bs = [whole(source)] if bs.empty?
       bs.max_of do |b|
         d = PlantUML.parse(b.text)
         if r = parse_refusal(d)
-          stdout.puts "ERROR", (r.line ? r.line.not_nil! - 1 : 0), r.reason
+          stdout.puts "ERROR", pipe_line(b, r), r.reason
           200
         else
           stdout.puts "SEQUENCE", "(#{d.participants.size} participants)"

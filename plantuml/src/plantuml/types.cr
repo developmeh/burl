@@ -150,6 +150,9 @@ module PlantUML
     getter legend_horizontal : LegendHorizontal?
     # The line the last legend opened on, 1-based, as `Element#line_number`.
     getter legend_line : Int32?
+    # The line each of `title`, `header`, `footer` and `caption` was last
+    # set on, 1-based: what a refusal of it names.
+    getter heading_lines : Hash(String, Int32)
     # `false` when the source never closed its `@startuml` with an
     # `@enduml`, or never opened one.
     getter? complete : Bool
@@ -158,7 +161,7 @@ module PlantUML
                    @participants : Array(Participant), @skinparams,
                    @footbox, @complete, @hides = Hides.new,
                    @legend = nil, @legend_vertical = nil, @legend_horizontal = nil,
-                   @legend_line = nil)
+                   @legend_line = nil, @heading_lines = {} of String => Int32)
     end
 
     # Columns in the order they are drawn: **a stable sort, by `order`,

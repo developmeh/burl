@@ -455,6 +455,21 @@ module PlantUML::Render
       LayoutPass.new(d, measure, page).run
     rescue e : Unmeasurable
       raise Refused.new("text the measure cannot size: #{e.message}")
+    rescue e : Refused
+      raise e if e.line_number
+      raise Refused.new(e.construct, line_of(d, e.construct))
+    end
+
+    # The line a refusal names when the check that raised it had none
+    # (burl-ff, on the CLI, 2026-10-05: `skinparam backgroundColor red` on
+    # line 4 was reported as line 0): a skinparam's last line with that key,
+    # since the last one wins, or a heading's line.
+    def self.line_of(d : Diagram, construct : String) : Int32?
+      if m = construct.match(/\Askinparam (\S+)/)
+        key = Skinparam.normalize(m[1])
+        d.elements.reverse_each { |e| return e.line_number if e.is_a?(Skinparam) && e.normalized_key == key }
+      end
+      d.heading_lines[construct]?
     end
   end
 
