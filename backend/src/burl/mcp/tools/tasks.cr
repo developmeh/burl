@@ -1547,14 +1547,41 @@ module Burl
       # message describes is one a second, drifted copy of this lookup
       # would walk straight back into.
       private def task_at(note : Note, line : Int32) : Tasks::Task
-        task = Tasks.of_body(note.id, note.title, note.body, note.format)
-          .find { |found| found.line == line }
-        return task if task
+        tasks = Tasks.of_body(note.id, note.title, note.body, note.format)
+        if task = tasks.find { |found| found.line == line }
+          refuse_question(note, task)
+          return task
+        end
+        if asked = tasks.compact_map(&.question).find { |a| a.question.items.any? { |i| i.line == line } }
+          refuse_question(note, line, asked)
+        end
         raise ToolFailure.new(
           "No task on line #{line} of note #{note.id}. Lines are numbered from 0 and blank " \
           "ones are counted, so a blank line has no task on it; the note has " \
           "#{Blocks.split(note.body).size} lines. burl_task_list reports the line of " \
           "every task it finds.")
+      end
+
+      # A question (plan 308) is one task, on its heading line, and no
+      # task tool writes it or its options. Its answer is its options'
+      # boxes, which only burl-md's answer edit writes: completing the
+      # heading would mean nothing, and ticking an option through
+      # `MarkdownFlush` would stamp dates on an answer line. Refused in
+      # `#task_at`, the lookup every task tool shares, so a tool added
+      # later refuses too.
+      private def refuse_question(note : Note, task : Tasks::Task) : Nil
+        asked = task.question || return
+        refuse_question(note, task.line, asked)
+      end
+
+      private def refuse_question(note : Note, line : Int32, asked : Tasks::Asked) : NoReturn
+        q = asked.question
+        what = line == q.line ? "is the question" : "is an option of the question on line #{q.line}"
+        raise ToolFailure.new(
+          "Line #{line} of note #{note.id} #{what} #{q.title.inspect} " \
+          "(#{q.kind.to_s.downcase}), and the task tools do not answer questions. Answer it " \
+          "in burl by choosing an option, or edit an option line with burl_note_set_line; " \
+          "the options are read as its answer, not as tasks.")
       end
 
       # The `kv` argument, parsed and refused before anything is read or
