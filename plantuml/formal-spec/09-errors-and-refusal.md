@@ -5205,6 +5205,52 @@ stdout of the `-tutxt -pipe` run, trailing blanks stripped; 10 boilerplate line(
 ```
 
 
+### T143. The command line: pipe and file modes, file naming, exit codes
+
+Measured 2026-10-05 by lane-puml-cli (plan 318, slice 7) with the
+1.2026.3 / 208af3a binary, re-running burl-44's slice-7 table and
+extending it. Sources: `np` (`!pragma teoz true`, `A -> B : one`,
+`newpage`, `A -> B : two`), `two` (two blocks), `bad` (`foo bar baz` on
+line 3), `bad2` (two blocks, `foo bar baz` on line 7, the second
+block's line 2), `noframe` (a bare body), `empty`, `noend` (`@startuml`
+and a message, no `@enduml`), `around` (`title t` before the block,
+`trailing` after it).
+
+| invocation | exit | output |
+|---|---|---|
+| `-tsvg -pipe < np` | 0 | one `<svg>`: page 1 only |
+| `-tsvg -pipe < two` | 0 | two `<svg>`, back to back |
+| `-tsvg -pipe < bad` | 200 | an error `<svg>` on stdout; stderr `ERROR` / `2` / `Syntax Error? (Assumed diagram type: sequence)` |
+| `-tsvg -pipe < bad2` | 200 | two `<svg>`; stderr's line is `2`, counted from the second block's `@startuml` as 0 |
+| `-tsvg -pipe < noframe`, `< noend`, `< around` | 0 | one `<svg>`: a bare body is wrapped, an open `@startuml` closed at the end, text outside a block ignored |
+| `-tsvg -pipe` with empty stdin, `"  \n\n"` or `"\n"` | 50 | nothing |
+| `-tutxt -pipe < np` | 0 | one page, the `newpage` a `═` rule across it, ending `\n` |
+| `-tutxt -pipe < two` | 0 | the two pages back to back, no separator |
+| `-tsvg -o out np` | 0 | `np.svg`, `np_001.svg` |
+| `-tsvg -o out two` | 0 | `two.svg`, `two_001.svg` |
+| `-tsvg -o out bad2` | 200 | `bad2.svg`, `bad2_001.svg` (the error image); stderr `Error line 7 in file: bad2.puml` / `Some diagram description contains errors` |
+| `-tsvg -o out noframe`, `empty`, `noend` | 100 | no file; stderr `Warning: no image in <file>` / `No diagram found` |
+| `-tsvg -o out around` | 0 | `around.svg` |
+| `-tutxt -o out np` | 0 | `np.utxt` and `np_001.utxt`, **each the whole one page** with its rule |
+| `-tsvg -o rel sub/np.puml` | 0 | `sub/rel/np.svg`: `-o` is relative to the file's directory |
+| `-tsvg sub/bad.puml` | 200 | `sub/bad.svg`; stderr names `sub/bad.puml`, as given |
+| `-syntax < np`, `< two`, `< bad` | 0, 0, 200 | `SEQUENCE` / `(2 participants)` per block; `ERROR` / `2` / the reason |
+| `-syntax np.puml` | -- | waits on stdin: the file argument is not read (empty stdin: 50) |
+| `-version` | 0 | `PlantUML version 1.2026.3 / 208af3a [...]` and the JVM's details |
+| `-tpdf -pipe` | 1 | `java.lang.UnsupportedOperationException: PDF` |
+| `-tfoo -pipe`, no `-t` | 0 | a PNG: PNG is the default, and an unknown type falls back to it |
+| `-zork -tsvg -pipe` | 0 | an unknown flag is ignored |
+
+burl's `plantuml` (`src/plantuml/cli.cr`, `spec/cli_spec.cr`) follows
+every row, with three ruled differences: a refusal names burl's
+construct and reason where the oracle says `Syntax Error?`, and draws an
+SVG naming the line instead of the oracle's error picture (Paul: "An
+error SVG + exit 200"), or under `-tutxt` the same as plain text (Paul:
+"Refusal text + exit 200"); `-tpng`, `-tpdf`, an unknown type and no
+`-t` exit 1, refused by name (Paul: "Refuse by name, exit 1"); and
+`-version` prints the shard's version. With no file and no `-pipe` it
+prints its usage and exits 1, where the oracle waits for a GUI.
+
 ## Where burl differs
 
 ### Copied from `CONFORMANCE.md`
