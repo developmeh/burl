@@ -48,6 +48,16 @@ let
       ../burl-otel/shard.yml
     ];
   };
+  # burl-md (plan 308), the third `path:` dependency, narrowed on
+  # `todotxtSrc`'s reasoning: `${../burl-md}` would hash its spec/ and
+  # flake-module.nix, relinking both binaries for an edit to either.
+  burlMdSrc = lib.fileset.toSource {
+    root = ../burl-md;
+    fileset = lib.fileset.unions [
+      ../burl-md/src
+      ../burl-md/shard.yml
+    ];
+  };
   crystal-db-src = pkgs.fetchFromGitHub {
     owner = "crystal-lang";
     repo = "crystal-db";
@@ -76,11 +86,12 @@ in
   # all relative for that reason -- `checks.burl-coverage` runs it
   # after a `cd backend` from a repo-rooted source.
   vendorShards = ''
-    mkdir -p lib/db lib/sqlite3 lib/cmark lib/todotxt lib/burl-otel
+    mkdir -p lib/db lib/sqlite3 lib/cmark lib/todotxt lib/burl-otel lib/burl-md
     cp -r ${crystal-db-src}/. lib/db/
     cp -r ${crystal-sqlite3-src}/. lib/sqlite3/
     cp -r ${cmark-gfm-src}/. lib/cmark/
     cp -r ${todotxtSrc}/. lib/todotxt/
     cp -r ${burlOtelSrc}/. lib/burl-otel/
+    cp -r ${burlMdSrc}/. lib/burl-md/
   '' + cmark.archives;
 }

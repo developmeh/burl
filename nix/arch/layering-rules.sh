@@ -368,3 +368,70 @@ layering_rule5_standing() {
   fi
   return 0
 }
+
+
+# Lines of burl-md that name burl, burl-ui or raylib (plan 308; proposed
+# by burl-44 and ruled by the coordinator, 2026-10-05). burl-md is the
+# grammar and model that backend/ adapts, so the dependency runs one
+# way: backend requires burl-md, and burl-md names nothing of burl's and
+# nothing that draws. Rule 1 cannot see the reverse direction -- it asks
+# what backend requires -- so a `require "burl-backend"` in burl-md, or
+# a `Burl::Blocks` named with no require at all inside burl-mcp's
+# program, would pass every other check.
+#
+# Input is `grep -Hn ''` over every `.cr` under `burl-md/src`. Three
+# arms, each with a selftest fixture only it catches; A and B are rule
+# 5's, copied rather than shared, because the two shards' own names
+# differ (`burl-md` is itself a `burl-` name and is not a violation):
+#
+#   A. a require naming burl: a `burl-...` or `burl/...` shard other
+#      than burl-md itself, or a relative path into burl's own source
+#      trees (`backend/src/`, `ui/src/`);
+#   B. the `Burl` namespace used in code: `Burl::` or `Burl.` on a word
+#      boundary, which `BurlMd::` is not. Inside burl-mcp's program
+#      `Burl::Blocks` is already loaded, so burl-md could name it with no
+#      require and still compile; only this arm sees that;
+#   C. anything that draws: a `raylib...` require, or `Raylib`, `Raygui`,
+#      `RaylibWidgets` or `RaylibCompose` used in code. Plan 308 rules
+#      that burl-md "owns grammar and model, not drawing".
+#
+# Comments are cut exactly as rules 4 and 5 cut them, with the same two
+# known weaknesses: it is lexical, and a `#` inside a non-interpolating
+# string still reads as a comment. A red is always real; a green is
+# weaker than it looks.
+layering_rule6_violations() {
+  local lines="$1" out="$2" strip="${3:-}"
+  while IFS=: read -r path _ text; do
+    [ -n "$strip" ] && path="${path#"$strip"/}"
+    printf '%s\n' "$text" |
+      sed -E 's/#([^{].*)?$//' |
+      grep -oE 'require[[:space:]]+"(burl[-/][^"]*|[^"]*(backend|ui)/src/[^"]*|raylib[^"]*)"|(^|[^A-Za-z0-9_])(Burl|Raylib|Raygui|RaylibWidgets|RaylibCompose)(::|\.)[A-Za-z_]*' |
+      sed -E 's/^[^A-Za-z]//; s/[[:space:]]+/ /g; s/ /_/g' |
+      grep -vE '^require_"burl-md(/[^"]*)?"$' |
+      while IFS= read -r token; do
+        echo "$path $token names-burl-or-raylib"
+      done
+  done <"$lines" | sort -u >"$out"
+}
+
+# Whether rule 6's pattern can see anything at all, here, with this grep.
+# burl-md legitimately names none of it, so -- as for rule 5 -- the
+# presence is supplied: one canned line per arm, and the rule refuses if
+# any comes back empty rather than reporting green over a population it
+# could not have seen into.
+layering_rule6_standing() {
+  local work="$1" arm
+  printf '%s\n' 'burl-md/src/burl-md/x.cr:1:require "burl-backend"' >"$work/rule6-probe-a"
+  printf '%s\n' 'burl-md/src/burl-md/x.cr:1:  x = Burl::Blocks' >"$work/rule6-probe-b"
+  printf '%s\n' 'burl-md/src/burl-md/x.cr:1:  x = Raylib::Color' >"$work/rule6-probe-c"
+  for arm in a b c; do
+    layering_rule6_violations "$work/rule6-probe-$arm" "$work/rule6-probe-$arm.out"
+    if [ ! -s "$work/rule6-probe-$arm.out" ]; then
+      echo "layering-check: refusing -- rule 6's pattern did not match its own" \
+        "canned presence line for arm $arm, so it could not see that name in" \
+        "burl-md either. Check the grep in use." >&2
+      return 2
+    fi
+  done
+  return 0
+}

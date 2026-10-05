@@ -283,6 +283,65 @@ expect 0 "rule 5 does not fire on a burl name in a comment" -- \
 # The standing check has to stand in the environment it runs in.
 expect_exit 0 "rule 5's canned presence lines match with this grep" -- \
   layering_rule5_standing "$work"
+# --- rule 6: burl-md names no burl, ui or raylib module (plan 308) -------
+#
+# Rule 5's two arms plus one for drawing, over burl-md's own lines. Each
+# arm has a fixture only it can catch.
+cat >"$work/md-clean" <<'EOF2'
+burl-md/src/burl-md.cr:1:require "./burl-md/doc"
+burl-md/src/burl-md/doc.cr:1:require "cmark"
+burl-md/src/burl-md/doc.cr:2:require "burl-md/question"
+burl-md/src/burl-md/reader.cr:3:  kind = BurlMd::Kind::Single
+burl-md/src/burl-md/reader.cr:4:  @cloth = Burlap.new
+EOF2
+expect 0 "rule 6 is silent on burl-md's own names, its own require, and a word that merely starts with Burl" -- \
+  layering_rule6_violations "$work/md-clean" "$work/out"
+
+# Arm A: a burl shard by name. Arms B and C cannot catch this.
+cat >"$work/md-shard" <<'EOF2'
+burl-md/src/burl-md/doc.cr:1:require "burl-backend"
+EOF2
+expect 1 "rule 6 arm A: goes red on requiring a burl shard" -- \
+  layering_rule6_violations "$work/md-shard" "$work/out"
+
+# Arm A: a relative path into backend's source, naming no shard.
+cat >"$work/md-rel" <<'EOF2'
+burl-md/src/burl-md/doc.cr:1:require "../../../backend/src/burl/blocks"
+EOF2
+expect 1 "rule 6 arm A: goes red on a relative path into burl's source" -- \
+  layering_rule6_violations "$work/md-rel" "$work/out"
+
+# Arm B: inside burl-mcp's program burl-md could name `Burl::Blocks`
+# with no require and still compile.
+cat >"$work/md-name" <<'EOF2'
+burl-md/src/burl-md/reader.cr:30:      lines = Burl::Blocks.split(body)
+EOF2
+expect 1 "rule 6 arm B: goes red on the Burl namespace" -- \
+  layering_rule6_violations "$work/md-name" "$work/out"
+
+# Arm C, by require and by name: burl-md owns no drawing.
+cat >"$work/md-raylib-req" <<'EOF2'
+burl-md/src/burl-md/answer.cr:1:require "raylib-cr"
+EOF2
+expect 1 "rule 6 arm C: goes red on requiring raylib" -- \
+  layering_rule6_violations "$work/md-raylib-req" "$work/out"
+
+cat >"$work/md-raylib-name" <<'EOF2'
+burl-md/src/burl-md/answer.cr:9:    @editor = RaylibWidgets::TextEditor.new
+EOF2
+expect 1 "rule 6 arm C: goes red on a raylib widget named with no require" -- \
+  layering_rule6_violations "$work/md-raylib-name" "$work/out"
+
+cat >"$work/md-comment" <<'EOF2'
+burl-md/src/burl-md/answer.cr:4:  # burl writes this through `Burl::Notes#append_body`
+EOF2
+expect 0 "rule 6 does not fire on a burl name in a comment" -- \
+  layering_rule6_violations "$work/md-comment" "$work/out"
+
+# The standing check has to stand in the environment it runs in.
+expect_exit 0 "rule 6's canned presence lines match with this grep" -- \
+  layering_rule6_standing "$work"
+
 # --- rule 3: no MCP section reaches into another section (#518) ----------
 #
 # Every fixture below is `grep -Hn ''` output over the split files:
