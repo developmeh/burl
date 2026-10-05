@@ -1,6 +1,7 @@
 require "./spec_helper"
 require "./gherkin/reader"
 require "./gherkin/steps"
+require "./gherkin/folds/*"
 
 # The Gherkin features in `../features/`, run against `PlantUML.parse`.
 #
@@ -25,6 +26,7 @@ module FeatureRunner
 
   # nil when the scenario runs, or why it is pending.
   def self.pending_reason(sc : Gherkin::Scenario) : String?
+    return layout_pending_reason(sc) if sc.tag?("renderer") && !sc.tag?("parser")
     unless sc.tag?("parser")
       if tag = sc.tags.find { |t| NOT_PARSER.includes?(t) }
         return "@#{tag}"
@@ -36,11 +38,37 @@ module FeatureRunner
     nil
   end
 
+  # A @renderer scenario runs when its only When is `When it is laid out`
+  # and every step README.md's vocabulary has is defined: the folds need
+  # no pixels. Otherwise it is pending, saying which. A step in no
+  # vocabulary section is not a reason to wait -- the scenario runs and
+  # fails on it, as a parser scenario would. Its other tags do not decide
+  # it: on a @renderer scenario, @oracle means it also reproduces a
+  # transcript.
+  def self.layout_pending_reason(sc : Gherkin::Scenario) : String?
+    if other = sc.steps.find { |s| s.keyword == "When" && s.text != "it is laid out" }
+      return "@renderer: When #{other.text}"
+    end
+    if missing = sc.steps.find { |s| !FeatureSteps.defined?(s.text) && matches_readme?(VOCABULARY, s) }
+      return "@renderer: no definition yet for #{missing}"
+    end
+    nil
+  end
+
   def self.run(sc : Gherkin::Scenario, path : String) : Nil
     world = FeatureSteps::World.new
     sc.steps.each do |step|
       begin
         FeatureSteps.run(world, step)
+      rescue e : Spec::ExamplePending
+        # A fold step that cannot run on this diagram (its `pending!`):
+        # pending in a renderer scenario, a failure in a parser one.
+        # Crystal's spec reports a pending example without its message,
+        # so the reason is printed here, naming the step.
+        where = "#{File.basename(path)}:#{step.line}: #{step}"
+        fail "#{where}\n  pending! in a parser scenario: #{e.message}", path, step.line unless side(sc).renderer?
+        STDOUT.puts "\npending: #{where} -- #{e.message}"
+        pending!("#{where} -- #{e.message}", path, step.line)
       rescue e : FeatureSteps::Failure | FeatureSteps::Undefined
         fail "#{File.basename(path)}:#{step.line}: #{step}\n  #{e.message}", path, step.line
       rescue e
@@ -94,8 +122,8 @@ module FeatureRunner
     by_section
   end
 
-  # The README patterns the runner is responsible for: Given, the one
-  # When it runs, and every parser Then.
+  # The README patterns the parser steps answer to: Given, the one When
+  # they run, and every parser Then.
   def self.parser_patterns : Array(Regex)
     steps = readme_steps
     lines = steps["Given"] + steps["When"].select { |l| l == "When it is parsed" } +
@@ -103,6 +131,25 @@ module FeatureRunner
     raise "README.md: no parser step lines found" if lines.size < 40
     lines.map { |l| readme_pattern(l) }
   end
+
+  # The README patterns the renderer steps (`FeatureSteps.renderer_step`)
+  # answer to: `When it is laid out` and every renderer Then.
+  def self.renderer_patterns : Array(Regex)
+    steps = readme_steps
+    lines = steps["When"].select { |l| l == "When it is laid out" } +
+            steps.select { |k, _| k.starts_with?("Then, for the renderer") }.values.flatten
+    raise "README.md: no renderer step lines found" if lines.size < 20
+    lines.map { |l| readme_pattern(l) }
+  end
+
+  # The side a scenario's steps must come from: a @renderer scenario
+  # without @parser is the renderer's, every other one the parser's.
+  def self.side(sc : Gherkin::Scenario) : FeatureSteps::Side
+    sc.tag?("renderer") && !sc.tag?("parser") ? FeatureSteps::Side::Renderer : FeatureSteps::Side::Parser
+  end
+
+  # Every step line README.md has, in any section.
+  VOCABULARY = readme_steps.values.flatten.map { |l| readme_pattern(l) }
 
   def self.matches_readme?(patterns : Array(Regex), step : Gherkin::Step) : Bool
     {"Given", "When", "Then"}.any? { |k| patterns.any? { |p| p.matches?("#{k} #{step.text}") } }
@@ -147,23 +194,38 @@ describe "features" do
   # a scenario that runs and fits a parser-group pattern has a
   # definition. (A running step that fits no parser pattern -- an oracle
   # Then in a @parser scenario -- is the scenario's own failure.)
+  # Each definition is held to its own section: a parser step to the
+  # parser vocabulary, a renderer step to the renderer one, so a renderer
+  # step that leaks into the parser table is overreach.
   it "the step table agrees with README.md's parser vocabulary" do
-    patterns = FeatureRunner.parser_patterns
+    patterns = {
+      FeatureSteps::Side::Parser   => FeatureRunner.parser_patterns,
+      FeatureSteps::Side::Renderer => FeatureRunner.renderer_patterns,
+    }
+    either = patterns.values.flatten
     overreach = [] of String
     missing = [] of String
+    crossed = [] of String
     features.each do |feature|
       feature.scenarios.each do |sc|
         runs = FeatureRunner.pending_reason(sc).nil?
         sc.steps.each do |step|
-          defined = FeatureSteps.defined?(step.text)
-          readme = FeatureRunner.matches_readme?(patterns, step)
+          found = FeatureSteps.matches(step.text)
+          readme = FeatureRunner.matches_readme?(either, step)
           where = "#{File.basename(feature.path)}:#{step.line}: #{step}"
-          overreach << where if defined && !readme
-          missing << where if runs && readme && !defined
+          found.each do |d, _|
+            overreach << "#{where} (a #{d.side} step)" unless FeatureRunner.matches_readme?(patterns[d.side], step)
+            # A running scenario takes its steps from its own side; Given
+            # is shared.
+            next if !runs || step.keyword == "Given" || d.side == FeatureRunner.side(sc)
+            crossed << "#{where} (a #{d.side} step in a #{FeatureRunner.side(sc)} scenario)"
+          end
+          missing << where if runs && readme && found.empty?
         end
       end
     end
     overreach.should eq([] of String)
     missing.should eq([] of String)
+    crossed.should eq([] of String)
   end
 end

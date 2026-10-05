@@ -398,14 +398,21 @@ and inset from it (T13).
   `note over C, A` from x=10 to x=93. The lifelines are at x=19, 51.9
   and 85, so both notes cover B.
 - **S19. `note across` spans every column** (T50).
-- **S20. An arrow note attaches to the most recent message, reference or
-  group end**, which Java calls the last `EventWithNote`
-  (`SequenceDiagram.java:154-159`). The search skips notes and
-  dividers: T95 attaches a note written after `== divider ==` to the
-  message before it. Measured targets:
+- **S20. An arrow note attaches to the most recent message, `return`,
+  reference, `else` or group end**, which Java calls the last
+  `EventWithNote` (`SequenceDiagram.java:154-159`). Its implementers
+  are `AbstractMessage` (a `return` is built as one), `Reference` and
+  `GroupingLeaf`, which is an `else` as well as an `end`
+  (`GroupingLeaf.java:48 @ 87fe16c0`). The search skips every other
+  event, not only notes and dividers: T95 attaches a note written after
+  `== divider ==` to the message before it. Measured targets:
   - found and lost messages (T55);
   - a `ref` (T97);
-  - a group's end, drawn right of the frame (T59).
+  - a group's end, drawn right of the frame (T59);
+  - a `return`, drawn on the return's row (T101; amended 2026-10-04,
+    this rule said "message, reference or group end" before);
+  - an `else`: accepted, exit 0, and **not drawn** under either engine
+    (T102). burl refuses such a note by name (D32).
 - **S21. An arrow note with nothing to attach to is dropped silently,
   exit 0** (`FactorySequenceNoteOnArrowCommand.java:229-231`; T46).
 - **S22. Several arrow notes on one message are all kept.** They are
@@ -3766,6 +3773,135 @@ end
 ```
 
 
+### T101. An arrow note after `return` attaches to the return
+
+Measured 2026-10-04 by lane-puml-fold05, from burl-ff's probe sources,
+with the binary run directly (`$PLANTUML -tsvg -pipe`, `$PLANTUML` the
+1.2026.3 path above) rather than through `oracle.sh`. teoz first:
+
+```
+@startuml
+!pragma teoz true
+participant A
+participant B
+A -> B ++ : m1
+return r1
+note right : NOTEONRET
+@enduml
+```
+
+exit 0; `<text>` elements other than the heads (content, x, y), and the
+horizontal `<line>`s (the arrows):
+
+```
+m1        x=28.473 y=69.9649
+r1        x=38.473 y=101.6709
+NOTEONRET x=86.064 y=107.6709
+arrow x1=21.473 x2=59.064 y=75.7739    (m1)
+arrow x1=26.473 x2=64.064 y=107.4799   (r1, the return)
+```
+
+The default engine, the same source without the pragma:
+
+```
+m1        x=23.473 y=66.9649
+r1        x=33.473 y=101.6709
+NOTEONRET x=76 y=104.6709
+arrow x1=16.473 x2=49.064 y=72.7739    (m1)
+arrow x1=21.473 x2=59.064 y=107.4799   (r1)
+```
+
+The note is on the return's row under both engines (107.67 against
+107.48; 104.67 against 107.48), not on m1's (75.77; 72.77). The
+absence control, a note after a gap and no return, stays on m1's row:
+
+```
+@startuml
+!pragma teoz true
+participant A
+participant B
+A -> B : m1
+|||
+note right : NOTEAFTERGAP
+@enduml
+```
+
+```
+m1           x=28.473 y=69.9649
+NOTEAFTERGAP x=76.064 y=75.9649
+arrow x1=21.473 x2=59.064 y=75.7739    (m1)
+```
+
+### T102. An arrow note after `else` is accepted and not drawn
+
+Measured as T101. The default engine, `-tutxt -pipe`, exit 0:
+
+```
+@startuml
+
+participant A
+participant B
+alt x
+A -> B : m1
+else y
+note right : NOTEONELSE
+A -> B : m2
+end
+@enduml
+```
+
+```
+                    ┌─┐          ┌─┐
+                    │A│          │B│
+                    └┬┘          └┬┘
+                     │            │
+          ╔══════╤═══╪════════════╪══════════╗
+          ║ ALT  │  x│            │          ║
+          ╟──────┘   │            │          ║
+          ║          │    m1      │          ║
+          ║          │───────────>│          ║
+          ╠══════════╪════════════╪══════════╣
+          ║ [y]      │            │          ║
+          ║          │    m2      │          ║
+          ║          │───────────>│          ║
+          ╚══════════╪════════════╪══════════╝
+                    ┌┴┐          ┌┴┐
+                    │A│          │B│
+                    └─┘          └─┘
+```
+
+`NOTEONELSE` is in no `<text>` element of either engine's `svg` (teoz:
+`alt`, `[x]`, `[y]`, `m1`, `m2` and the heads; default engine the same),
+and both exit 0. The positive control, the same note after `end`, is
+drawn (T59):
+
+```
+@startuml
+participant A
+participant B
+alt x
+A -> B : m1
+end
+note right : NOTEONEND
+@enduml
+```
+
+```
+                    ┌─┐          ┌─┐
+                    │A│          │B│
+                    └┬┘          └┬┘
+                     │            │
+          ╔══════╤═══╪════════════╪══════════╗  ╔═══════════╗
+          ║ ALT  │  x│            │          ║  ║NOTEONEND ░║
+          ╟──────┘   │            │          ║  ╚═══════════╝
+          ║          │    m1      │          ║
+          ║          │───────────>│          ║
+          ╚══════════╪════════════╪══════════╝
+                    ┌┴┐          ┌┴┐
+                    │A│          │B│
+                    └─┘          └─┘
+```
+
 ## Where burl differs
 
 ### CONFORMANCE.md's rows for this area, re-read against 1.2026.3
@@ -3845,6 +3981,7 @@ as they read after the fix.
 | D29 | `newpage [title]`, `@newpage`, `ignore newpage`, `autonewpage N` | Accepted (T85-T91) | `Unsupported`, **OutOfScope**, "not a line of the sequence grammar" | **FIXED** (lane 01, `frame.cr` `frame_line`, its D9; tried before this area's dispatch). All four are `Unsupported`, **NotImplemented**, as `newpage`, `ignore newpage` or `autonewpage`. Not parsed as a page element: areas 01, 06 and 08 assert a diagram with `newpage` is refused, and nothing draws pages | `burl refuses newpage by name`, `burl refuses autonewpage by name` |
 | D30 | `end  note` (two spaces) | Not a closer; the note is unclosed and the diagram is a syntax error (T98) | Closes the note (`end\s*[hr]?note`) | **FIXED** (lane 05). Was a defect. The closer is `end [ws] (note\|hnote\|rnote)` with at most one whitespace character; a note with no closer is refused OutOfScope on its opening line, and the lines after it are read as usual (T63) | `end with two spaces before note does not close a note` |
 | D31 | A block note with unequal indentation | Only the shared indentation is removed; `  four` keeps two spaces (T99) | Each line is stripped: `four` | **FIXED** (lane 05). Was a defect. Only the shared indentation is removed; blank lines are kept and do not count | `a block note keeps the indentation its lines do not share` |
+| D32 | An arrow note (`left`, `right`, `top`, `bottom`) whose anchor is an `else` | Accepted, exit 0, the note silently not drawn, both engines (T102) | -- (new row, 2026-10-04: before this the note was kept, and the group fold attached it to the else) | **DELIBERATE.** Paul, 2026-10-04: "Refuse it by name". The shard's rule that no line is ever discarded wins over following the oracle into a silent drop. Refused as `Unsupported "note"`, OutOfScope, "a note after `else` is not drawn by PlantUML". The anchor is the group fold's (S20): the `else` is the last anchor before the note, looking back past notes, dividers, spacers and lifeline events | `burl refuses an arrow note after else, which the oracle drops` |
 
 ## Open questions
 

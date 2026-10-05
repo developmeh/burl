@@ -37,6 +37,11 @@ module FeatureSteps
     property diagram : PlantUML::Diagram? = nil
     property error : Exception? = nil
     property? parsed = false
+    # Set by `When it is laid out`. A fold keeps its own state here under
+    # a property prefixed with its name (`activation_`, `group_`,
+    # `numbering_`), in its own file: a reopened class silently replaces a
+    # same-named property.
+    property? laid_out = false
     property doc : String? = nil
 
     # The parsed diagram. A step that asserts against it cannot run
@@ -56,12 +61,23 @@ module FeatureSteps
 
   alias Body = World, Regex::MatchData -> Nil
 
-  record Definition, pattern : Regex, body : Body
+  # Which README.md section a definition answers to.
+  enum Side
+    Parser
+    Renderer
+  end
+
+  record Definition, pattern : Regex, body : Body, side : Side = Side::Parser
 
   DEFINITIONS = [] of Definition
 
   def self.step(pattern : Regex, &body : Body)
     DEFINITIONS << Definition.new(pattern, body)
+  end
+
+  # A step of *When it is laid out* or *Then, for the renderer*.
+  def self.renderer_step(pattern : Regex, &body : Body)
+    DEFINITIONS << Definition.new(pattern, body, Side::Renderer)
   end
 
   # Every definition whose pattern matches `text`. More than one is a bug
@@ -167,6 +183,21 @@ module FeatureSteps
   step(/\Ait is parsed\z/) do |w, _|
     source = w.source || raise Failure.new("`When it is parsed` with no `Given the diagram:` before it")
     w.parsed = true
+    begin
+      w.diagram = PlantUML.parse(source)
+    rescue e
+      w.error = e
+    end
+  end
+
+  # The parse, marked as laid out; nothing more. Each fold computes its
+  # own result lazily, from its own file under `folds/`. A diagram the
+  # parser refused is laid out all the same: whether that is a refused
+  # layout or a step that cannot run is each Then's to say.
+  renderer_step(/\Ait is laid out\z/) do |w, _|
+    source = w.source || raise Failure.new("`When it is laid out` with no `Given the diagram:` before it")
+    w.parsed = true
+    w.laid_out = true
     begin
       w.diagram = PlantUML.parse(source)
     rescue e

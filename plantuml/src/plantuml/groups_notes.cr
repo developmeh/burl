@@ -321,6 +321,13 @@ module PlantUML
         body = m["text"].strip
       end
 
+      if position.in?(NotePosition::Left, NotePosition::Right, NotePosition::Top, NotePosition::Bottom) &&
+         note_anchor_is_else?
+        unsupported(number, raw, style, Unsupported::Reason::OutOfScope,
+          "a note after `else` is not drawn by PlantUML: it attaches to the else and the reference implementation drops it silently")
+        return index
+      end
+
       targets.each { |t| touch(t, number) }
       shape = case style
               when "hnote" then NoteShape::Hexagon
@@ -330,6 +337,18 @@ module PlantUML
       @elements << Note.new(number, raw, position, shape, targets, body,
         m["color"]?, m["stereo1"]? || m["stereo2"]?, !!(m["amp"]? || m["slash"]?))
       index
+    end
+
+    # Whether an arrow note written now would be drawn against an `else`:
+    # the last element the group fold counts as an anchor is a
+    # `GroupElse`. The oracle attaches the note there and draws nothing
+    # (T102), so burl refuses it by name rather than keeping a line that
+    # would vanish (D32; Paul, 2026-10-04: "Refuse it by name").
+    private def note_anchor_is_else? : Bool
+      @elements.reverse_each do |el|
+        return el.is_a?(GroupElse) if GroupFold.group_fold_anchor?(el)
+      end
+      false
     end
 
     # A block's lines, with only the indentation they all share removed
