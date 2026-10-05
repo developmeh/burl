@@ -29,6 +29,14 @@ only evidence there is. A rule is either asserted by a named example or
 its last cell says `not yet` -- there is no third state, and
 `conformance-check.sh` enforces it.
 
+A named example is a spec `it`, or (since 2026-10-04, plan 193) a
+Gherkin scenario: the feature file's path under `features/`, a colon,
+a space and the scenario's exact title, all in one pair of backticks.
+The check refuses a scenario that does not exist or that is tagged
+neither @parser nor @renderer, and `spec/conformance_citations_spec.cr`
+runs every cited scenario and fails if it is pending, so a row cannot
+lean on a scenario that asserts nothing.
+
 ## The oracle
 
 | | |
@@ -257,8 +265,8 @@ takes the whole diagram down.
 | `autonumber N` starts at N; `autonumber N M` steps by M | Both read | `reads a bare autonumber, a start, and a start with an increment` |
 | `autonumber stop` and `autonumber resume` | Both read | `reads autonumber stop and resume` |
 | A quoted format string styles the number | Kept verbatim, and refused if it is not a pattern `java.text.DecimalFormat` compiles (06 D9); what the `<b>` and `[000]` mini-language draws is not computed | `keeps an autonumber format string verbatim rather than interpreting it` |
-| `autonumber resume M` changes the increment on resume | Read: `Autonumber::Action::Resume` with `increment` = M (06 D1); applying it is the fold's | not yet -- the parser half is asserted in `spec/autonumber_spec.cr`, which this table cannot cite |
-| The number a given message actually gets | Not computed. It is a fold over the element stream, and belongs with the renderer | not yet |
+| `autonumber resume M` changes the increment on resume | Read: `Autonumber::Action::Resume` with `increment` = M (06 D1), and applied by the numbering fold (`PlantUML::AutonumberFold`, plan 193 slice 4): the value is kept, the step becomes M | `features/06-autonumber.feature: autonumber resume M keeps the value and changes the step to M`, `features/06-autonumber.feature: autonumber resume M "F" replaces both the step and the format` |
+| The number a given message actually gets | `PlantUML::AutonumberFold.fold` (`src/plantuml/folds/autonumber.cr`, plan 193 slice 4): start, stop, resume, inc, the 32-bit wrap, a dotted number in bold whatever its format; a plain one formatted by a `DecimalFormat` subset, the rest refused by name; also asserted by the `@renderer` scenarios of `06-autonumber.feature` | `numbers each message and return by folding the autonumber commands over the element stream` |
 
 ### Titles and captions
 

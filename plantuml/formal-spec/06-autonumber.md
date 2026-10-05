@@ -392,7 +392,15 @@ through the port; the two outputs, `OK` or the exception message, agree
 on every line (18704 accepted, 47061 refused, all seven JDK messages
 represented). A mutation that dropped the unclosed-quote test made 12347
 lines differ. The harness is `scratchpad/fix/06/{DV.java,dv.cr,gen.cr}`.
-What a pattern *formats to* is not implemented anywhere yet.
+What a pattern *formats to* is the numbering fold's
+(`PlantUML::AutonumberFold.format`, `src/plantuml/folds/autonumber.cr`,
+plan 193 slice 4), for a subset ruled by Paul on 2026-10-04: a literal
+prefix, a run of `#` and `0` with zero padding, a literal suffix, `'`
+quoting, en-US. Grouping, a fraction, `%`, `‰`, `¤`, an exponent,
+digits that rejoin the number after a literal (T25) and a negative
+value under a negative subpattern (T46) are refused by name, not
+approximated; burl-ff ran the subset against the oracle's JDK 21
+`DecimalFormat` over 3,638 patterns and found no disagreement.
 
 ## Oracle transcripts
 
@@ -1146,6 +1154,161 @@ A -> B : two
 ```
 `utxt`, exit 0: `(1) one`, `𝟏 two`.
 
+### T46. The number wraps past 2147483647; a negative one takes the negative subpattern (p13)
+
+Recorded 2026-10-04 by lane-puml-fold06 for the numbering fold (plan
+193, slice 4), under the binary named at the top, by
+`PLANTUML=/nix/store/rlkpajyz8b8756n2a24s4rk1j5xbp6sb-plantuml-1.2026.3/bin/plantuml`.
+(a) is the fixer lane's probe p13, which until now was a note under
+*What the numbering fold will need* with no transcript.
+
+(a)
+```
+@startuml
+autonumber 2147483647
+A -> B : one
+A -> B : two
+@enduml
+```
+`utxt`, exit 0: `𝟐𝟏𝟒𝟕𝟒𝟖𝟑𝟔𝟒𝟕 one`, `-𝟐𝟏𝟒𝟕𝟒𝟖𝟑𝟔𝟒𝟖 two`.
+`svg`: `'2147483647' {b}` `'one'` / `'-'` `'2147483648' {b}` `'two'` --
+the `-` is outside the bold: `<b>0</b>` formats -2147483648 to
+`-<b>2147483648</b>`, the minus before the prefix.
+
+(b) The same with `autonumber 2147483647 "0;(0)"`:
+`utxt`, exit 0: `2147483647 one`, `(2147483648) two`.
+`svg`: `'2147483647'` `'one'` / `'(2147483648)'` `'two'`. The negative
+subpattern, unused by every non-negative value (T24), is reached
+through the wrap. burl-ff (support seat) measured (b) first, under
+`!pragma teoz true`, with the same texts.
+
+### T47. Which creole a number's tags and marks draw as (cre1-cre18)
+
+Recorded 2026-10-04 as T46, from burl-ff's 18 patterns: each is
+`autonumber 7 "P"` / `A -> B : MSG`, `svg`, exit 0 for all 18. The
+number's `<text>` node(s), joined, entities unescaped:
+
+| P | drawn |
+|---|---|
+| `--0--` | `7` |
+| `~~0~~` | `7` |
+| `~[0]` | `[7]` |
+| `[0]~` | `[7]~` |
+| `<0>` | `<7>` |
+| `<x>0` | `<x>7` |
+| `0<x>` | `7<x>` |
+| `<<0>>` | `«7»` |
+| `[[0]]` | `7` |
+| `0 ~ x` | `7 ~ x` |
+| `\\0` | `\\7` |
+| `<u>0</u>` | `7` |
+| `<i>0</i>` | `7` |
+| `<s>0</s>` | `7` |
+| `<color:red>0</color>` | `7` |
+| `<back:yellow>0</back>` | `7` |
+| `x&y 0` | `x&y 7` |
+| `<&star>0` | `7` (and the icon) |
+
+So a tag the creole does not know is drawn literally, `<<`/`>>` are
+guillemets, and `--`, `~~`, `[[...]]` and `~` are marks that draw no
+characters of their own. burl's visible text (the fold, `Number#text`)
+drops only the tags measured here and in T24, T26 and T27, and refuses
+every other mark and tag by name rather than guess.
+
+### T48. The rest of the creole a number can carry, and where `~` escapes (cre2, cre3)
+
+Recorded 2026-10-04 by lane-puml-fold06, as T47 (`autonumber 7 "P"` /
+`A -> B : MSG`, `svg`, the number's text node, entities unescaped).
+What to probe was read off the creole parser at `87fe16c0`: the
+doubled marks `** // __ ~~ --` (`klimt/font/FontStyle.java:207-222`),
+the tags (`klimt/creole/command/Splitter.java:50-80`, `FontStyle`'s
+activation patterns), `[[` links (`Splitter.linkPattern`), `""`
+monospace (`CommandCreoleMonospaced.java:57`), and the line-level
+shapes (`klimt/creole/legacy/CreoleStripeSimpleParser.java:69-76`).
+`""` cannot reach a number: the format is delimited by quotes and
+holds none (*Grammar*). There is no `^^` or `,,` command at that
+commit, and the probes agree. Characters DecimalFormat claims are
+quoted (`'..'`, `',,'`, `'%'`).
+
+| P | exit | drawn | |
+|---|---|---|---|
+| `~a0` | 0 | `~a7` | `~` before a letter is literal |
+| `~10` | 0 | `~17` | before a digit |
+| `~0` | 0 | `~7` | |
+| `x~y0` | 0 | `x~y7` | |
+| `~~0` | 0 | `~~7` | an unclosed `~~` is literal |
+| `0~~` | 0 | `7~~` | |
+| `~**0**` | 0 | `**7**` | `~` escapes a creole mark |
+| `~<b>0` | 0 | `<b>7` | and a tag |
+| `'^^'0'^^'` | 0 | `^^7^^` | not creole |
+| `',,'0',,'` | 0 | `,,7,,` | not creole |
+| `'%'0` | 0 | `%7` | |
+| `=0` | 0 | `7` | line-level: heading |
+| `==0==` | 0 | `7` | section title |
+| `*0` | 0 | `7` | list |
+| `* 0` | 0 | `7` | list |
+| `\|0\|` | 0 | `7` | table row |
+| `'..'0'..'` | 0 | `7` | dotted line |
+| `0 = x` | 0 | `7 = x` | only at the start |
+| `0*` | 0 | `7*` | |
+| `x*y0` | 0 | `x*y7` | |
+| `x\|y0` | 0 | `x\|y7` | |
+| `'&#65;'0` | 0 | `A7` | a decimal entity is decoded |
+| `'&#x41;'0` | 0 | `&#x41;7` | a hex one is not |
+| `x&lt;0` | 200 | -- | `;` unquoted: `Error in pattern` |
+| `a\nb0` | 0 | `a\nb7` | |
+| `\t0` | 0 | `7` | |
+| `\x0` | 0 | `\x7` | |
+| `<0` | 0 | `<7` | a lone `<` is literal |
+| `0<` | 0 | `7<` | |
+| `>0` | 0 | `>7` | |
+| `0>>` | 0 | `7>>` | |
+| `[[0` | 0 | `[[7` | an unclosed `[[` is literal |
+| `<b>[0]` | 0 | `[7]` | |
+
+With T47's `~[0]` (`[7]`), `[0]~` (`[7]~`) and `0 ~ x` (`7 ~ x`): a
+single `~` is literal before a letter, a digit, a space or the end, and
+escapes whatever else follows it. `Number#text` keeps exactly the shapes
+drawn as their characters here and refuses by name every shape that is
+not, and every `<...>` it does not list.
+
+### T49. A closing tag with nothing to close is drawn (cre4)
+
+Found by burl-ff (support seat) on 2026-10-04 and re-run here, as T47:
+`autonumber 7 "P"` / `A -> B : MSG`, `svg`, exit 0 for all 18, the
+number's text node(s) joined with `|` where the oracle split them,
+entities unescaped. burl-ff's 54 further probes (a line mark after a
+tag is literal, `<b>=0` is `=7`; tags around `~` match T48; a
+whitespace-only run is drawn as an x offset, not a text node) found
+nothing else.
+
+| P | drawn |
+|---|---|
+| `</b>0` | `</b>7` |
+| `0</b>` | `7</b>` |
+| `<b>0</b></b>` | `7` \| `</b>` |
+| `<b>0</b>x</b>` | `7` \| `x</b>` |
+| `<u>0</u></u>` | `7` \| `</u>` |
+| `</color>0` | `</color>7` |
+| `</font>0` | `</font>7` |
+| `0<b></b>` | `7` \| `</b>` |
+| `<b></b>0` | `</b>7` |
+| `<u></u>0` | `</u>7` |
+| `<i></i>0` | `</i>7` |
+| `<s></s>0` | `</s>7` |
+| `<back:red></back>0` | `</back>7` |
+| `<color:red></color>0` | `7` |
+| `<size:12></size>0` | `7` |
+| `<b><b>0` | `7` |
+| `<b><u>0</u></b>` | `7` |
+| `<b>x</b>0` | `x` \| `7` |
+
+A closer is styling only when it closes an open tag of its name with
+something drawn inside; otherwise the oracle draws it, except an empty
+`color` or `size` pair, which it drops. `Number#text` strips the plain
+case and refuses every other closer by name, the `color`/`size`
+exception included.
+
 ## Where burl differs
 
 `CONFORMANCE.md`'s Autonumber table, verbatim first, then this area's
@@ -1163,8 +1326,8 @@ renderer's or another area's say so.
 | `autonumber N` starts at N; `autonumber N M` steps by M | Both read | `reads a bare autonumber, a start, and a start with an increment` |
 | `autonumber stop` and `autonumber resume` | Both read | `reads autonumber stop and resume` |
 | A quoted format string styles the number | Kept verbatim, and refused if it is not a pattern `java.text.DecimalFormat` compiles (06 D9); what the `<b>` and `[000]` mini-language draws is not computed | `keeps an autonumber format string verbatim rather than interpreting it` |
-| `autonumber resume M` changes the increment on resume | Read: `Autonumber::Action::Resume` with `increment` = M (06 D1); applying it is the fold's | not yet -- the parser half is asserted in `spec/autonumber_spec.cr`, which this table cannot cite |
-| The number a given message actually gets | Not computed. It is a fold over the element stream, and belongs with the renderer | not yet |
+| `autonumber resume M` changes the increment on resume | Read: `Autonumber::Action::Resume` with `increment` = M (06 D1), and applied by the numbering fold (`PlantUML::AutonumberFold`, plan 193 slice 4): the value is kept, the step becomes M | `features/06-autonumber.feature: autonumber resume M keeps the value and changes the step to M`, `features/06-autonumber.feature: autonumber resume M "F" replaces both the step and the format` |
+| The number a given message actually gets | `PlantUML::AutonumberFold.fold` (`src/plantuml/folds/autonumber.cr`, plan 193 slice 4): start, stop, resume, inc, the 32-bit wrap, a dotted number in bold whatever its format; a plain one formatted by a `DecimalFormat` subset, the rest refused by name; also asserted by the `@renderer` scenarios of `06-autonumber.feature` | `numbers each message and return by folding the autonumber commands over the element stream` |
 
 | # | oracle | burl before area 06's fixer lane | transcript | status |
 |---|---|---|---|---|
@@ -1221,6 +1384,8 @@ elements now or named as missing.
   D9); the formatter -- padding, grouping, `%`, `‰`, `E`, quoting,
   digits that rejoin the number part after a literal (T25) -- is still
   to write, and the format table above is its test list.
+  *2026-10-04, lane-puml-fold06:* written, as a subset; see *What the
+  parser checks* above for what it formats and what it refuses.
 - **`%autonumber%`** (D12) is `last` with only `<b>` and `</b>` removed,
   substituted in `Message` labels and notes, not in `Return` labels.
 

@@ -15,6 +15,10 @@
 # because its table was written against a published format; this one is
 # the format, so an unbacked row is not a gap, it is a fabrication.
 #
+# A citation is a spec example's name, or a Gherkin scenario as
+# `features/NN-<area>.feature: <exact title>`, tagged @parser or
+# @renderer (plan 193, 2026-10-04).
+#
 # It does NOT check that every example is cited. A spec example with no
 # row is fine and common: the suite covers parser structure, element
 # identity and the corpus, none of which are rules in a format that has
@@ -94,6 +98,70 @@ while IFS= read -r cell; do
   while IFS= read -r name; do
     [ -n "$name" ] || continue
     cited=$((cited + 1))
+    # A Gherkin scenario, cited as `features/NN-<area>.feature: <exact
+    # title>` (plan 193 decision B: the features are the point). The
+    # title is compared whole and as a fixed string, and the scenario
+    # must carry @parser or @renderer -- a tag the runner executes under
+    # `crystal spec` -- so an @oracle-only scenario nothing runs cannot
+    # back a row. Whether a running @renderer scenario pends at runtime
+    # is not visible here; that is the spec suite's to report.
+    #
+    # The file part is exactly `features/NN-<area>.feature` -- no `./`,
+    # `//` or `..`, which would name the same file by another spelling
+    # that spec/conformance_citations_spec.cr would not recognise -- and
+    # anything that mentions `.feature` without that shape is refused
+    # rather than read as an `it` name. A title two scenarios of one
+    # file share (an @oracle scenario and its @parser twin, say) is
+    # refused as ambiguous: which of them backs the row is not decidable
+    # from the citation.
+    feature_re='^features/[0-9][0-9]-[a-z0-9-]+\.feature: (.+)$'
+    if [[ "$name" =~ $feature_re ]]; then
+      file=${name%%: *}
+      title=${BASH_REMATCH[1]}
+      if [ ! -f "$file" ]; then
+        echo "conformance: CONFORMANCE.md cites a feature file that does not exist:" >&2
+        echo "    $file" >&2
+        missing=$((missing + 1))
+        continue
+      fi
+      TITLE="$title" awk '
+        /^[[:space:]]*@/ { tags = tags " " $0; next }
+        /^[[:space:]]*#/ { next }
+        /^[[:space:]]*Scenario:/ {
+          s = $0
+          sub(/^[[:space:]]*Scenario:[[:space:]]*/, "", s)
+          sub(/[[:space:]]+$/, "", s)
+          if (s == ENVIRON["TITLE"]) {
+            found++
+            if (tags ~ /@(parser|renderer)([[:space:]]|$)/) runs = 1
+          }
+          tags = ""
+          next
+        }
+        { tags = "" }
+        END { exit found == 0 ? 1 : (found > 1 ? 3 : (runs ? 0 : 2)) }
+      ' "$file"
+      verdict=$?
+      if [ "$verdict" -ne 0 ]; then
+        case $verdict in
+          1) echo "conformance: CONFORMANCE.md cites a scenario that does not exist:" >&2 ;;
+          2) echo "conformance: CONFORMANCE.md cites a scenario nothing runs (no @parser or @renderer):" >&2 ;;
+          3) echo "conformance: CONFORMANCE.md cites an ambiguous title (more than one scenario in the file has it):" >&2 ;;
+          *) echo "conformance: reading a cited scenario failed (awk exit $verdict):" >&2 ;;
+        esac
+        echo "    $file: Scenario: $title" >&2
+        missing=$((missing + 1))
+      fi
+      continue
+    fi
+    case "$name" in
+      *.feature*|features/*)
+        echo "conformance: CONFORMANCE.md has a feature citation not of the form features/NN-<area>.feature: <title>:" >&2
+        echo "    $name" >&2
+        missing=$((missing + 1))
+        continue
+        ;;
+    esac
     # Fixed-string match against the example's own quoted name, so a
     # regex metacharacter in a description (`+`, `(`, `?`, `[` -- all of
     # which are in there) cannot make a missing example look present.

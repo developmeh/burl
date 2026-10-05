@@ -1227,6 +1227,37 @@ Feature: Autonumber
     When it is laid out
     Then message 1 is numbered "1,234.00"
 
+  # T46 (a)
+  @renderer
+  Scenario: The number wraps past 2147483647 as a 32-bit integer, the minus outside the bold
+    Given the diagram:
+      """
+      @startuml
+      autonumber 2147483647
+      A -> B : one
+      A -> B : two
+      @enduml
+      """
+    When it is laid out
+    Then message 1 is numbered "2147483647"
+    And message 2 is numbered "-2147483648"
+    And message 2's number markup is "-<b>2147483648</b>"
+
+  # T46 (b)
+  @renderer
+  Scenario: A wrapped negative number takes the pattern's negative subpattern
+    Given the diagram:
+      """
+      @startuml
+      autonumber 2147483647 "0;(0)"
+      A -> B : one
+      A -> B : two
+      @enduml
+      """
+    When it is laid out
+    Then message 1 is numbered "2147483647"
+    And message 2 is numbered "(2147483648)"
+
   # ------------------------------------------------------------------ oracle
 
   # T6
