@@ -363,8 +363,10 @@ history, each count as the check printed it:
   answer.
 - **After plan 193's folds (slice 4, 2026-10-04):** the activation,
   group and numbering folds answer most of them, and a row may now cite
-  a Gherkin scenario as well as a spec `it`. 85 rules by 107
-  citations, 4 `not yet`.
+  a Gherkin scenario as well as a spec `it`. On 2026-10-04 the check
+  printed 85 rules asserted and 4 `not yet`. The citation total is not
+  kept here, because it moves whenever a citation is added;
+  `conformance-check.sh` prints it on every run.
 
 The four left say what is still missing. Three are layout, which no
 fold reaches: where a created participant's head is drawn, that a
