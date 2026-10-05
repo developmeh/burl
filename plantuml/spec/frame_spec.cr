@@ -14,6 +14,19 @@ private def constructs(d : PlantUML::Diagram)
 end
 
 describe "01 lexical structure and the frame" do
+  # D21, T84: one U+FEFF at the front of a line is dropped before the
+  # line is read; inside a line it is kept; two, or one after a space,
+  # leave a line no command matches.
+  it "D21: drops one U+FEFF from the front of every line (T84)" do
+    d = parse("\uFEFF@startuml\n\uFEFFparticipant A\n\uFEFFA -> B : \uFEFFm\n\uFEFF== d ==\nnote over A\n\uFEFFx y\n\uFEFF\uFEFFtwo\nend note\n\uFEFF@enduml\n")
+    d.renderable?.should be_true
+    d.participants.map(&.id).should eq ["A", "B"]
+    d.messages.first.label.should eq "\uFEFFm"
+    d.notes.first.text.should eq "x y\n\uFEFFtwo"
+    ["@startuml\n\uFEFF\uFEFFA -> B : m\n@enduml\n", "@startuml\n \uFEFFA -> B : m\n@enduml\n"].each do |src|
+      {src, parse(src).renderable?}.should eq({src, false})
+    end
+  end
   describe "comments" do
     it "D5/T30: keeps the text after a leading inline block comment" do
       d = parse("@startuml\n/' lead '/ Alice -> Bob : hi\n@enduml")

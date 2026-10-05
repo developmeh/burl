@@ -21,7 +21,12 @@ module PlantUML
 
     def parse : Diagram
       # The frame loop, comments and line joining: frame.cr (area 01).
-      complete = read_frame(@source.lines)
+      # The oracle drops ONE U+FEFF from the front of every line before it
+      # reads it (01 T84; measured 2026-10-05: `<FEFF>participant A`,
+      # `<FEFF>== d ==` and a block note's `<FEFF>x y` read as without it,
+      # and `<FEFF><FEFF>two` as `<FEFF>two`; two in front of a command,
+      # or one after a space, is a syntax error).
+      complete = read_frame(@source.lines.map(&.lchop('\u{FEFF}')))
       autonumber_refuse_unstarted_resumes
       refuse_activation_errors
 
@@ -36,7 +41,7 @@ module PlantUML
 
     # Java's `\s` and U+00A0: what the oracle's `[%s]` matches between the
     # parts of a command (02 G1, `Pattern2.java:57`).
-    JAVA_SPACE = {' ', '\t', '\n', '\v', '\f', '\r', ' '}
+    JAVA_SPACE = {' ', '\t', '\n', '\v', '\f', '\r', '\u00A0'}
     # The same as a regex class. Crystal's `\s` is Unicode's (PCRE2 with
     # UCP: it matches U+2003 and U+3000 too), where Java's is ASCII, so a
     # pattern that stands for the oracle's `[%s]` spells it out.
@@ -86,7 +91,7 @@ module PlantUML
         # area 03, arrows.cr: a message, an edge message or an anchor link
       when hyphenated(text, raw, number)
       else
-        unsupported(number, raw, text.split(/\s+/).first,
+        unsupported(number, raw, text.split(/[ \t\n\x0B\f\r\x{00A0}]+/).first,
           Unsupported::Reason::OutOfScope,
           "not a line of the sequence grammar")
       end

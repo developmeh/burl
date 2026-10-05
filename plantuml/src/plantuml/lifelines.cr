@@ -64,22 +64,22 @@ module PlantUML
     # this and none of the rules below is refused here, as the oracle's
     # syntax error, rather than falling through to another area.
     LIFELINE_LINE = /
-      \A(?:(?:activate|deactivate|destroy|create)\s
-      | deactivate\s*\z
-      | &?\s*return\b
+      \A(?:(?:activate|deactivate|destroy|create)[ \t\n\x0B\f\r\x{00A0}]
+      | deactivate[ \t\n\x0B\f\r\x{00A0}]*\z
+      | &?[ \t\n\x0B\f\r\x{00A0}]*return\b
       | autoactivate\b
-      | [\p{L}\p{N}_.@]+\s*(?:\+\+|--)\s*(?:\#\w+)?\z)
+      | [\p{L}\p{N}_.@]+[ \t\n\x0B\f\r\x{00A0}]*(?:\+\+|--)[ \t\n\x0B\f\r\x{00A0}]*(?:\#\w+)?\z)
     /ix
 
     # G2: a bare name has no hyphen; a quoted one loses its quotes.
     LIFELINE_WHO = /[\p{L}\p{N}_.@]+|"[^"]+"/
     # G1.
     LIFELINE_CMD = /
-      \A(?<word>activate|deactivate|destroy|create)\s+
-      (?<who>#{LIFELINE_WHO})\s*(?<back>\#\w+)?(?:\s+(?<line>\#\w+))?\z
+      \A(?<word>activate|deactivate|destroy|create)[ \t\n\x0B\f\r\x{00A0}]+
+      (?<who>#{LIFELINE_WHO})[ \t\n\x0B\f\r\x{00A0}]*(?<back>\#\w+)?(?:[ \t\n\x0B\f\r\x{00A0}]+(?<line>\#\w+))?\z
     /ix
     # G4.
-    LIFELINE_SHORT = /\A(?<who>[\p{L}\p{N}_.@]+)\s*(?<act>\+\+|--)\s*(?<back>\#\w+)?\z/
+    LIFELINE_SHORT = /\A(?<who>[\p{L}\p{N}_.@]+)[ \t\n\x0B\f\r\x{00A0}]*(?<act>\+\+|--)[ \t\n\x0B\f\r\x{00A0}]*(?<back>\#\w+)?\z/
     # G6. The colour needs a space after it, so `return #red` is the
     # label `#red`.
     LIFELINE_RETURN = /\A(?<par>&#{JAVA_WS}*)?return#{JAVA_WS}*(?:(?<color>\#\w+)#{JAVA_WS}+)?(?<label>.*)\z/i
@@ -87,16 +87,16 @@ module PlantUML
     private def lifeline_line(text, raw, number)
       if m = LIFELINE_CMD.match(text)
         lifeline(m, raw, number)
-      elsif /\Acreate\s/i.match(text)
+      elsif /\Acreate[ \t\n\x0B\f\r\x{00A0}]/i.match(text)
         create_declaration(text, raw, number)
-      elsif /\Adeactivate\s*\z/i.match(text)
+      elsif /\Adeactivate[ \t\n\x0B\f\r\x{00A0}]*\z/i.match(text)
         @elements << BareDeactivate.new(number, raw)
       elsif m = LIFELINE_RETURN.match(text)
         return if java_line_break?(raw, number, "a return")
         return if no_such_colour?([m["color"]?], raw, number)
         @elements << Return.new(number, raw, text_trim(m["label"]).presence,
           m["color"]?, !m["par"]?.nil?)
-      elsif m = /\Aautoactivate\s+(on|off)\z/i.match(text)
+      elsif m = /\Aautoactivate[ \t\n\x0B\f\r\x{00A0}]+(on|off)\z/i.match(text)
         @elements << Autoactivate.new(number, raw, m[1].downcase == "on")
       elsif m = LIFELINE_SHORT.match(text)
         return if no_such_colour?([m["back"]?], raw, number)
@@ -104,7 +104,7 @@ module PlantUML
         touch(m["who"], number)
         @elements << Lifeline.new(number, raw, action, m["who"], m["back"]?)
       else
-        unsupported(number, raw, text.split(/\s+/).first.downcase,
+        unsupported(number, raw, text.split(/[ \t\n\x0B\f\r\x{00A0}]+/).first.downcase,
           Unsupported::Reason::OutOfScope,
           "a syntax error in the reference implementation: a lifeline " \
           "target is one unquoted name without a hyphen, or a quoted one, " \
@@ -137,8 +137,8 @@ module PlantUML
     # its transcript 64), so the line stays a `ParticipantDecl`.
     private def create_declaration(text, raw, number)
       word = "participant"
-      rest = text.sub(/\Acreate\s+/i, "")
-      if m = /\Acreate(\s+)(#{PARTICIPANT_KEYWORDS.keys.join("|")})\s+(.+)\z/i.match(text)
+      rest = text.sub(/\Acreate[ \t\n\x0B\f\r\x{00A0}]+/i, "")
+      if m = /\Acreate([ \t\n\x0B\f\r\x{00A0}]+)(#{PARTICIPANT_KEYWORDS.keys.join("|")})[ \t\n\x0B\f\r\x{00A0}]+(.+)\z/i.match(text)
         if m[1].size != 1
           unsupported(number, raw, "create", Unsupported::Reason::OutOfScope,
             "a syntax error in the reference implementation: `create` and " \

@@ -69,8 +69,8 @@ module PlantUML
     # here: the reference implementation hands it to the diagram, and
     # area 07's `pragma` (skinparam.cr) records it.
     private def preprocessor(number, raw, text)
-      return pragma(number, raw, text) if text =~ /\A!pragma(?:\s|\z)/i
-      unsupported(number, raw, text.split(/\s/).first, Unsupported::Reason::Preprocessor)
+      return pragma(number, raw, text) if text =~ /\A!pragma(?:[ \t\n\x0B\f\r\x{00A0}]|\z)/i
+      unsupported(number, raw, text.split(/[ \t\n\x0B\f\r\x{00A0}]/).first, Unsupported::Reason::Preprocessor)
     end
   end
 end

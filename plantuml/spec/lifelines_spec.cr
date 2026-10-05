@@ -223,6 +223,18 @@ describe "lifelines and activation (04)" do
       parse("A -> B -- : x\nactivate A\nA -> B : y").elements[1].should be_a PlantUML::Unsupported
     end
 
+    it "follows 1.2026.8, not 1.2026.3, on an activate after a detached deactivate or destroy (T63)" do
+      # r4-r6: the participant is not in the last message, so the event is
+      # detached (87fe16c, 1.2026.8) and nothing is done twice; 1.2026.3
+      # refuses them, which the text art does itself (04 B15).
+      parse("X1 ->x X1 : z\nBo -> X1 : z\nBo ->x Bo ++--\nBo ->x Dave : x\ndeactivate Cat\nactivate Cat\nCat --> Cat : ok").renderable?.should be_true
+      parse("A -> A : ok\nA --> X1 !!\nX1 --> X1 ++ : a longer label here\nactivate Cat\nX1 --> Cat : do it\ndeactivate A\nactivate A").renderable?.should be_true
+      parse("Bo ->x Q : a longer label here\nBo <- Q --++ : z\nactivate X1\ndestroy X1\nactivate X1\nQ ->x Q !! : a longer label here\nX1 <- Q ++\nX1 --> Q : a longer label here\nnote right : n").renderable?.should be_true
+      # r1, r2: the participant is in it, and both versions refuse.
+      parse("A -> B ++ : m\ndeactivate B\nactivate B").renderable?.should be_false
+      parse("A -> B : m\ndestroy B\nactivate B").renderable?.should be_false
+    end
+
     it "refuses activate straight after a return that deactivated the same participant (T56)" do
       d = parse("A -> B ++ : call\nreturn done\nactivate B")
       d.elements[2].as(PlantUML::Unsupported).construct.should eq "activate"

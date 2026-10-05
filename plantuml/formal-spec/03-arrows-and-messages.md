@@ -2757,6 +2757,38 @@ U+00A0 off its front. A block's body line, a delay and a quoted name
 have no such `[%s]*`, so a leading U+00A0 stays. U+2003 is in neither
 class, and stays wherever it is.
 
+### T165. A command's whitespace is Java's and U+00A0: not U+2003, and not a line break
+
+Measured 2026-10-05 by lane-puml-parse2 with the 1.2026.3 / 208af3a
+binary run directly (`-syntax`), each line after `A -> B : m` (`⟨NB⟩`
+U+00A0, `⟨EM⟩` U+2003, `⟨LB⟩` U+0085, U+2028 or U+2029):
+
+| line | with `⟨NB⟩` | with `⟨EM⟩` |
+|---|---|---|
+| `activate A…` | `SEQUENCE` | `ERROR` on its line |
+| `deactivate A…` (after `activate A` and a message) | `SEQUENCE` | `ERROR` |
+| `destroy B…` | `SEQUENCE` | `ERROR` |
+| `autonumber…` | `SEQUENCE` | `ERROR` |
+| `participant C…` | `SEQUENCE` | `ERROR` |
+| `alt…` (a group with no label) | `SEQUENCE` | `ERROR` |
+| `skinparam sequenceMessageAlign center…` | `SEQUENCE` | `SEQUENCE` (the value takes it) |
+| `create C…` | `ERROR` | `ERROR` |
+| `\|\|45\|\|…` | `ERROR` | `ERROR` |
+
+| line | `-syntax` |
+|---|---|
+| `participant ⟨LB⟩X`, `actor ⟨LB⟩X` (each of the three) | `ERROR` / `1` |
+| `participant X⟨LB⟩` | `SEQUENCE`: one ending the line is before `$` |
+| `participant X⟨LB⟩Y` | `ERROR` / `1` |
+
+Java's `\s` is `[ \t\n\x0B\f\r]` and the grammar's `%s` adds U+00A0,
+so a U+2003, or a line break where the pattern wants whitespace, ends
+the match. Crystal's `\s` matched every Unicode space and the three
+line breaks, and PCRE2's `\v` (in `participants.cr`'s `DECL_WS`) the
+line breaks; burl took all of these until lane-puml-parse2. 58
+non-text commands with `⟨NB⟩` or `⟨EM⟩` at the end, these 12 and T163's
+77 compared against burl's parser afterwards: all agree.
+
 ## Where burl differs
 
 ### CONFORMANCE.md's rows for this area, reconciled
@@ -2824,7 +2856,7 @@ row has a crystal example in `spec/arrows_spec.cr` named for it and a
 | D26 | `A -[#zzz]> B`, `A -> B #zzz : x` | refused: an unknown colour name throws `NoSuchColorException`; class (probe p023) or activity diagram (p022) | accepted, the text recorded verbatim | no | FIXED (this commit): every `#` token of the bracket and the lifeline colour is checked against area 02's colour table (`valid_color?`), and an unknown one is refused by name (probes p022, p023, p059-p061). Re-measured 2026-10-05 (T160): in a sequence diagram the oracle refuses an unknown bracket colour with `No such color`, exit 200; the exit 0 a probe with no `participant` line sees is the class-diagram fallback |
 | D27 | A C0 control at either end of a line: `A -> B : abc` then `01 1f`, `participant A` then `01 1f`, `01` then `A -> B : m` | trimmed with the line: every character up to U+0020 goes from both ends before a command matches (T161) | kept: the line was trimmed with Crystal's `strip`, which takes Unicode spaces but not controls, so the label kept them and `participant A` + controls was refused | no | FIXED (lane-puml-h23, 2026-10-05): the line a command sees is trimmed of every character up to U+0020 as well (`frame.cr`, `command_trim`). Leading and interior controls inside the label stay, as the oracle keeps them. Still differs: a trailing U+00A0 (and the other Unicode spaces) the oracle keeps and burl trims, as before |
 | D28 | U+0085, U+2028 or U+2029 inside a message line | a syntax error, exit 200: Java's `.` does not match them, and `$` matches only before one that ends the line (T162) | accepted: PCRE's `.` matches them, so the label carried the character | no | FIXED (lane-puml-h23, 2026-10-05): a message or edge-message line carrying one anywhere but at its very end, after the T161 trim, is refused as `Unsupported "U+0085"` (or `"U+2028"`, `"U+2029"`), OutOfScope (`arrows.cr`, `java_line_break?`). One ending the line is dropped with the line's trim. Every other command whose text the oracle matches with `.` is checked the same way since lane-puml-parse2 (2026-10-05, T163): a note, group, else or `end` line, a divider, a delay, a one-line ref, a return, a one-line title, header, footer, caption or legend, and a newpage. Until then only message lines were, and "whether the other commands fail the same way is unmeasured" stood here |
-| D29 | A U+00A0, U+2003 or other Unicode space at a text's end, or U+2003 at its front | kept and drawn; only characters up to U+0020 are trimmed off a command, and a pattern's `[%s]*` takes U+00A0 off a text's front (T164) | trimmed: Crystal's `strip` takes every Unicode space at both ends, and Crystal's `\s` is Unicode's (PCRE2 with UCP), so `== abc ==` then U+00A0 was still a divider and `end note` then U+00A0 still a closer | no | FIXED (lane-puml-parse2, 2026-10-05): `Parser#command_trim` takes only characters up to U+0020 (and a final U+0085, U+2028 or U+2029), `Parser#text_trim` gives a text the oracle's front and end, block body lines and closers are trimmed the same way, and the group, divider, return and heading patterns use `JAVA_WS` for the oracle's `[%s]`. **Still open:** the parser's other `\s` and `\S` (103 occurrences in nine files, comments included, counted 2026-10-05) match U+2003 and U+3000 where Java's do not, so `activate A`, `deactivate A`, `destroy B` or `autonumber` followed by U+2003 is accepted where the oracle refuses it, and `create C` followed by it is refused a line late (measured in the same run; on plan 193's backlog) |
+| D29 | A U+00A0, U+2003 or other Unicode space at a text's end, or U+2003 at its front | kept and drawn; only characters up to U+0020 are trimmed off a command, and a pattern's `[%s]*` takes U+00A0 off a text's front (T164) | trimmed: Crystal's `strip` takes every Unicode space at both ends, and Crystal's `\s` is Unicode's (PCRE2 with UCP), so `== abc ==` then U+00A0 was still a divider and `end note` then U+00A0 still a closer | no | FIXED (lane-puml-parse2, 2026-10-05): `Parser#command_trim` takes only characters up to U+0020 (and a final U+0085, U+2028 or U+2029), `Parser#text_trim` gives a text the oracle's front and end, block body lines and closers are trimmed the same way, and the group, divider, return and heading patterns use `JAVA_WS` for the oracle's `[%s]`. **Fixed too, the same day** (T165): every `\s` and `\S` in the parser's patterns (60 sites outside comments) now spells Java's `\s` plus U+00A0, and `DECL_WS`'s `\v` (which PCRE2 reads as the line breaks) is `\x0B`. Until then this row said "**Still open:** the parser's other `\s` and `\S` (103 occurrences in nine files, comments included) match U+2003 and U+3000 where Java's do not, so `activate A`, `deactivate A`, `destroy B` or `autonumber` followed by U+2003 is accepted where the oracle refuses it, and `create C` followed by it is refused a line late" |
 
 ## Open questions
 

@@ -1544,6 +1544,22 @@ colon is a separator only directly after the keyword:
 | g13 | `legend: Foo` | Foo |
 
 
+**T84** -- one U+FEFF at the front of a line is dropped before it is
+read. Measured 2026-10-05 by lane-puml-parse2 with the 1.2026.3 /
+208af3a binary run directly, `!pragma teoz true` omitted; `⟨BOM⟩` is
+U+FEFF, written into the source as its UTF-8 bytes:
+
+| probe | `-syntax` | drawn |
+|---|---|---|
+| `⟨BOM⟩participant A` then `A -> B : m` | `SEQUENCE` / `(2 participants)` | as without it |
+| `⟨BOM⟩A -> B : m` | the same | the same |
+| `A -> B : m` then `⟨BOM⟩== d ==` | the same | the divider `d` |
+| `⟨BOM⟩@startuml`, and `⟨BOM⟩@enduml` | the same | as without it |
+| `A -> B : ⟨BOM⟩m` | the same | the label `&#65279;m`: inside a line it is kept |
+| a block note's lines `⟨BOM⟩x y` and `⟨BOM⟩⟨BOM⟩two` | the same | `x y` and `&#65279;two`: one goes |
+| `⟨BOM⟩⟨BOM⟩A -> B : m` | `ERROR` / `1` / `Syntax Error?` | the error page |
+| ` ⟨BOM⟩A -> B : m` (a space first) | `ERROR` / `1` / `Syntax Error?` | the error page |
+
 ## Where burl differs
 
 `CONFORMANCE.md`'s rows for this area first, then this document's
@@ -1601,6 +1617,7 @@ feature file a fixed row's scenario is `@parser`, a deliberate one's is
 | D18 | An unclosed `title` block | exit 200 (T56) | not renderable, but `#title` swallows the rest: `title="One\nAlice -> Bob : hi\n@enduml"`, `complete=false`. Same outcome, recorded because the title text is wrong | **FIXED** (`71ea4af6`): the `title` line is refused and the lines after it are read; `complete` is true |
 | D19 | A second `@startuml` before `@enduml` | the first part is discarded (T9) | refused, as for two diagrams -- consistent with the deliberate row above | **DELIBERATE**: one fence is one picture, and a restart that discards the lines before it would break "no line is ever discarded" |
 | D20 | An unclosed block comment with two or more body lines before it | the frame is closed and what precedes the comment is drawn, exit 0 (T78) | the comment eats `@enduml`, so `complete=false` and nothing is drawn | **FIXED** (`c415a877`): the frame counts as closed when an end directive followed the comment, so what precedes it is drawn; with one body line or none it is D4's refusal (T35, T33). A frame with no end directive at all stays incomplete |
+| D21 | A U+FEFF at the front of a line (`⟨BOM⟩participant A`) | one is dropped before the line is read; two, or one after a space, is a syntax error (T84) | refused: the line did not match | **FIXED** (lane-puml-parse2, 2026-10-05): `Parser#parse` drops one U+FEFF from the front of every line, block bodies and the frame directives included |
 
 Not differences, recorded because they are easy to get wrong:
 

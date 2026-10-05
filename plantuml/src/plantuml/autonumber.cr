@@ -270,7 +270,7 @@ module PlantUML
   class Parser
     # The grammar's macros (06-autonumber.md, *Grammar*): `%s`, `%g`, and
     # what a format may hold.
-    AUTONUMBER_WS      = %q([\s\x{00A0}])
+    AUTONUMBER_WS      = %q([ \t\n\x0B\f\r\x{00A0}\x{00A0}])
     AUTONUMBER_QUOTE   = %q(["\x{201C}\x{201D}\x{E121}])
     AUTONUMBER_UNQUOTE = %q([^"\x{201C}\x{201D}\x{E121}])
     AUTONUMBER_FORMAT  = "(?:#{AUTONUMBER_WS}+#{AUTONUMBER_QUOTE}(?<format>#{AUTONUMBER_UNQUOTE}+)#{AUTONUMBER_QUOTE})?"
@@ -279,7 +279,7 @@ module PlantUML
     # same language without the nested quantifier.
     AUTONUMBER_START = Regex.new(
       "\\Aautonumber#{AUTONUMBER_WS}*" \
-      "(?<start>\\d(?:(?:\\d|[^\\p{L}\\p{N}\\s\\x{00A0}])*\\d)?)?" \
+      "(?<start>\\d(?:(?:\\d|[^\\p{L}\\p{N} \\t\\n\\x0B\\f\\r\\x{00A0}\\x{00A0}])*\\d)?)?" \
       "(?:#{AUTONUMBER_WS}+(?<step>\\d+))?" \
       "#{AUTONUMBER_FORMAT}#{AUTONUMBER_WS}*\\z", Regex::Options::IGNORE_CASE)
     AUTONUMBER_STOP = Regex.new(
