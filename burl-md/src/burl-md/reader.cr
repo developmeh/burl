@@ -19,6 +19,10 @@ module BurlMd
     # An open field: three or more underscores ending the item's text.
     FIELD = /_{3,}\z/
 
+    # An ATX heading's opening run of `#`, and its optional closing one.
+    ATX_OPEN  = /\A {0,3}\#{1,6}(?:[ \t]+|\z)/
+    ATX_CLOSE = /(?:\A|[ \t]+)#+\z/
+
     def self.questions(body : String) : Array(Question)
       lines = body.split('\n')
       found = [] of Question
@@ -61,11 +65,32 @@ module BurlMd
       m = MARKER.match(text) || return nil
       breaks = 0
       Doc.children(heading) { |c| breaks += 1 if Doc.type(c).softbreak? || Doc.type(c).linebreak? }
-      raw = lines[Doc.line(heading) + breaks]? || return nil
-      raw = raw.rstrip.sub(/(?:\A|[ \t]+)#+\z/, "").rstrip
+      first = Doc.line(heading)
+      written_lines = (first..first + breaks).map { |i| lines[i]? || return nil }
+      raw = written_lines.last.rstrip.sub(ATX_CLOSE, "").rstrip
       written = "{#{m[1]}}"
       return nil if raw.ends_with?("\\#{written}") || !raw.ends_with?(written)
-      {m[1] == "single" ? Kind::Single : Kind::Multi, text[0, m.begin(0)].rstrip}
+      title = written_title(heading, written_lines, written) || text[0, m.begin(0)].rstrip
+      {m[1] == "single" ? Kind::Single : Kind::Multi, title}
+    end
+
+    # A heading's title as written, markup kept, as an item's text is: an
+    # agent asking "Use `burl-md`?" reads back its backticks, where
+    # cmark's text drops them. The ATX opener and closing sequence are
+    # cut, and the marker; a setext heading's lines are joined with
+    # spaces, as cmark joins them. Nil for a heading inside a block quote
+    # or a list item, whose raw line carries that container's prefix:
+    # cutting it here would be a second markdown grammar, so such a
+    # heading keeps cmark's text.
+    private def self.written_title(heading : Doc::NodeP, written_lines : Array(String), marker : String) : String?
+      return nil unless Doc.type(Doc::Lib.cmark_node_parent(heading)).document?
+      head = written_lines.first
+      text = if open = ATX_OPEN.match(head)
+               head[open[0].size..].rstrip.sub(ATX_CLOSE, "")
+             else
+               written_lines.join(' ', &.strip)
+             end
+      text.rstrip.rchop(marker).rstrip
     end
 
     # The question's list: the first list among the heading's following

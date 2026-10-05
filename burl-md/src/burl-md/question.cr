@@ -54,7 +54,9 @@ module BurlMd
     # 0-based line of the heading. For a setext heading, its first line.
     getter line : Int32
     getter level : Int32
-    # The heading's text with the marker removed.
+    # The heading's text as written, markup kept, with the marker
+    # removed. A heading inside a block quote or list item has cmark's
+    # text instead (see `Reader.written_title`).
     getter title : String
     getter kind : Kind
     # The list's own checkboxes, in order. A nested list's checkboxes

@@ -87,7 +87,8 @@ describe "#558: every note row the MCP returns says whether it is archived" do
                     "burl_task_list", "burl_merge_report", "burl_conflict_list",
                     "burl_write_conflict_list", "burl_shader_list", "burl_binding_list",
                     "burl_url",
-                    "burl_database_create", "burl_guidance_read"
+                    "burl_database_create", "burl_guidance_read",
+                    "burl_question_answers"
                  # Named rather than defaulted. These answer with
                  # something that is not a note row -- a hit, a word, a
                  # queue entry, an edge, a filename, a task line -- and
@@ -108,6 +109,10 @@ describe "#558: every note row the MCP returns says whether it is archived" do
                  # archived does not change what it instructs, and adding
                  # `archived` would invite reading the reply as a note
                  # listing, which it is not.
+                 #
+                 # `burl_question_answers` (plan 308) answers with the
+                 # note's questions -- headings and boxes read out of
+                 # one body -- not with note rows.
                  exempt << name
                  nil
                else
