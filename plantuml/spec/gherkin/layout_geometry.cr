@@ -52,7 +52,11 @@ class LayoutGeometry < GeometrySteps::Geometry
   end
 
   def label_lines(n : Int32) : Int32
-    draw(n).label ? 1 : 0
+    msg = @diagram.messages[n - 1]? || raise GeometrySteps::Failure.new("message #{n}: the parser has #{@diagram.messages.size}")
+    labels = @layout.messages.find(&.message.same?(msg)).try(&.labels) ||
+             @layout.self_messages.find(&.message.same?(msg)).try(&.labels) ||
+             raise GeometrySteps::Failure.new("message #{n} is not laid out")
+    labels.reject(&.bold).map(&.y).uniq.size
   end
 
   def base_box(ref : GeometrySteps::Ref) : Box?
@@ -71,7 +75,8 @@ class LayoutGeometry < GeometrySteps::Geometry
   # The drawn content's border: the least x and y of every head and
   # message, as `OracleGeometry` reads it off the SVG.
   ref("diagram left") do |g, _|
-    xs = g.layout.columns.map(&.head.x) + g.layout.messages.flat_map { |m| m.head.map(&.[0]) + [m.shaft[0], m.shaft[1]] }
+    xs = g.layout.columns.map(&.head.x) + g.layout.messages.flat_map { |m| m.head.map(&.[0]) + [m.shaft[0], m.shaft[1]] } +
+         g.layout.self_messages.flat_map { |m| m.legs.flat_map { |l| [l[0], l[2]] } }
     Box.new(Span.new(xs.min, xs.min), nil)
   end
 

@@ -39,7 +39,7 @@ module PlantUML::Render
 
   # A line of text: its left edge, its baseline, its measured width and
   # its size.
-  record TextRun, text : String, x : Float64, y : Float64, width : Float64, size : Float64
+  record TextRun, text : String, x : Float64, y : Float64, width : Float64, size : Float64, bold : Bool = false
 
   # One participant's column. `width` is its head's width (A3); `left`
   # is B, its head's left edge in body x, which the solver sets; the
@@ -57,6 +57,15 @@ module PlantUML::Render
     property x : Float64 = 0.0
     property top : Float64 = 0.0
     property bottom : Float64 = 0.0
+    # Set by a tile during A2 (slice 3, §8.11), in body y: where this
+    # column's lifeline starts and stops when not at the head row and the
+    # footbox (a created participant starts at its creating row; a
+    # destroyed one stops at its destroying row), and where its head is
+    # drawn when not in the head row (a created participant: its head's
+    # top-left corner). nil keeps the default.
+    property lifeline_from : Float64? = nil
+    property lifeline_to : Float64? = nil
+    property created_at : {Float64, Float64}? = nil
 
     def initialize(@participant, @index, @width, @head_pref)
     end
@@ -98,6 +107,15 @@ module PlantUML::Render
       @constraints << Constraint.new(column, anchor, from, from_anchor, gap)
     end
 
+    # `column`'s `anchor` is at least `gap` right of body x 0, the
+    # first column's left edge before anything pushes it (a found
+    # message, §8.6: C_A >= 0 + W).
+    def at_least_origin(column : Int32, anchor : Anchor, gap : Float64) : Nil
+      @origin << {column, anchor, gap}
+    end
+
+    @origin = [] of {Int32, Anchor, Float64}
+
     # `column`'s `anchor` is at least the body x `bound` returns. The
     # bound may read any column's current position, the constrained one
     # included: a note inside a group is pushed clear of the lifeline
@@ -122,6 +140,7 @@ module PlantUML::Render
         @columns.each do |c|
           bounds = @constraints.select(&.column.==(c.index)).map { |k| bound(k) }
           @placed.each { |col, anchor, b| bounds << b.call - offset(c, anchor) if col == c.index }
+          @origin.each { |col, anchor, gap| bounds << gap - offset(c, anchor) if col == c.index }
           left = (bounds + [0.0]).max
           moved ||= (left - c.left).abs > 1e-9
           c.left = left
@@ -156,6 +175,14 @@ module PlantUML::Render
     def initialize(@diagram, @measure, @columns)
     end
 
+    # A skinparam's value by its normalised key, the last one written
+    # winning, or nil.
+    def skinparam(normalized : String) : String?
+      found = nil
+      @diagram.skinparams.each { |k, v| found = v if Skinparam.normalize(k) == normalized }
+      found
+    end
+
     def column(id : String) : Column
       @columns.find(&.participant.id.==(id)) || raise Refused.new("an end that is not a participant: #{id}")
     end
@@ -166,6 +193,16 @@ module PlantUML::Render
     # element's builder, so tiles nest without the layout knowing kinds.
     getter top_tiles = [] of Tile
     @open = [] of Tile
+
+    # Where every lifeline is broken (a delay, slice 4), in body y, in
+    # the order the tiles asked. A tile calls this from `place`, so the
+    # breaks are known before anything is drawn. Each is drawn dotted
+    # between two titled pieces; none leaves every lifeline whole.
+    getter breaks = [] of {Float64, Float64}
+
+    def break_lifelines(top : Float64, bottom : Float64) : Nil
+      @breaks << {top, bottom}
+    end
 
     def add(tile : Tile) : Nil
       (@open.last?.try(&.children) || @top_tiles) << tile
@@ -178,6 +215,19 @@ module PlantUML::Render
 
     def close : Tile
       @open.pop? || raise Refused.new("a container closed that was never opened")
+    end
+
+    # The tile most recently added to the current container, which a
+    # parallel (`&`) tile joins.
+    def last_tile : Tile?
+      (@open.last?.try(&.children) || @top_tiles).last?
+    end
+
+    # Replaces the current container's last tile with `tile` (a
+    # parallel row that now holds it).
+    def replace_last(tile : Tile) : Nil
+      list = @open.last?.try(&.children) || @top_tiles
+      list[-1] = tile
     end
   end
 
@@ -210,6 +260,12 @@ module PlantUML::Render
     end
 
     abstract def height(ctx : Context) : Float64
+
+    # Where the tile's arrow is, from its top, or nil for a tile with
+    # none (A2: a `&` tile shares its neighbour's contact line).
+    def contact(ctx : Context) : Float64?
+      nil
+    end
 
     # The tiles inside this one (a group's), empty for every other kind.
     getter children = [] of Tile
@@ -279,8 +335,30 @@ module PlantUML::Render
       x + @ox
     end
 
+    # Every tile, nested ones included, in element order.
+    def all_tiles : Array(Tile)
+      all = [] of Tile
+      @tiles.each { |t| t.each_tile { |u| all << u } }
+      all
+    end
+
     def cy(y : Float64) : Float64
       y + @oy
+    end
+
+    # The lifeline breaks on the canvas, in the order they were asked for.
+    def lifeline_breaks : Array({Float64, Float64})
+      @context.breaks.map { |top, bottom| {cy(top), cy(bottom)} }
+    end
+
+    # The diagram's left and right borders on the canvas: the drawn
+    # extent, inside the margin. An edge message runs to them (§8.6).
+    def left_border : Float64
+      Constants::CANVAS_MARGIN
+    end
+
+    def right_border : Float64
+      @width - Constants::CANVAS_MARGIN
     end
 
     # The SVG's width and height attributes: the canvas rounded up (T1
@@ -314,12 +392,23 @@ module PlantUML::Render
     # holding one may be drawn styled, which no slice draws yet.
     CREOLE = /[*_~<>\[\]"\\#|^]/
 
+    # The skinparams some slice draws, as normalised keys
+    # (`Skinparam.normalize`). Each tile kind's file accepts its own with
+    # `accept_skinparam`; any other is refused by name.
+    ACCEPTED_SKINPARAMS = Set(String).new
+
+    def self.accept_skinparam(normalized : String) : Nil
+      ACCEPTED_SKINPARAMS << normalized
+    end
+
     def self.check(d : Diagram) : Nil
       raise Refused.new("an incomplete or refused diagram") unless d.renderable?
       {"title" => d.title, "header" => d.header, "footer" => d.footer, "caption" => d.caption}.each do |what, value|
         raise Refused.new(what) if value
       end
-      raise Refused.new("skinparam") unless d.skinparams.empty?
+      d.skinparams.each_key do |key|
+        raise Refused.new("skinparam #{key}") unless ACCEPTED_SKINPARAMS.includes?(Skinparam.normalize(key))
+      end
       raise Refused.new("hide footbox") unless d.footbox?
       d.participants.each { |p| participant(p) }
     end
@@ -395,12 +484,18 @@ module PlantUML::Render
     private def place(c : Column, ox : Float64, oy : Float64, head_h : Float64, body_h : Float64) : Nil
       ascent = @measure.ascent(PARTICIPANT_SIZE)
       name_w = @measure.width(c.participant.name, PARTICIPANT_SIZE)
-      c.head = Rect.new(c.left + ox, CANVAS_MARGIN + head_h - c.head_pref, c.width, c.head_pref - HEAD_EXTRA)
+      c.head = if at = c.created_at
+                 Rect.new(at[0] + ox, at[1] + oy, c.width, c.head_pref - HEAD_EXTRA)
+               else
+                 Rect.new(c.left + ox, CANVAS_MARGIN + head_h - c.head_pref, c.width, c.head_pref - HEAD_EXTRA)
+               end
       c.foot = Rect.new(c.left + ox, oy + body_h, c.width, c.head_pref - HEAD_EXTRA)
       name = c.participant.name
       c.head_name = TextRun.new(name, c.head.x + HEAD_PADDING, c.head.y + HEAD_PADDING + ascent, name_w, PARTICIPANT_SIZE)
       c.foot_name = TextRun.new(name, c.foot.x + HEAD_PADDING, c.foot.y + HEAD_PADDING + ascent, name_w, PARTICIPANT_SIZE)
-      c.x, c.top, c.bottom = c.centre + ox, oy, oy + body_h
+      c.x = c.centre + ox
+      c.top = oy + (c.lifeline_from || 0.0)
+      c.bottom = oy + (c.lifeline_to || body_h)
     end
   end
 end
