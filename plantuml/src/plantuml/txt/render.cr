@@ -5,8 +5,10 @@ module PlantUML
   # 2026-10-04: "1.2026.3 classic"). It shares nothing with the teoz SVG
   # layout but the parse and the folds.
   #
-  # Slice 11a draws participant heads and footboxes, lifelines, and
-  # messages between two participants or to oneself, with their labels.
+  # Slices 11a and 11b draw participant heads and footboxes, lifelines,
+  # and messages between two participants or to oneself, with their
+  # labels, under every arrowhead and decoration (the text art draws
+  # them all as `>` and `<`) and hidden.
   # Anything else raises `NotDrawn`, naming the construct, rather than
   # being drawn approximately.
   #

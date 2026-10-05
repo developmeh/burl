@@ -1,0 +1,8 @@
+@startuml
+A x-> B : a
+A x- B : b
+A <-x B : c
+A o->x B : d
+A x<- B : e
+A -x B : f
+@enduml

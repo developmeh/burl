@@ -147,6 +147,20 @@ module TxtTranscripts
     lines.reject(&.matches?(ELISION)).all?(&.starts_with?(' '))
   end
 
+  # nil when `got`, the text art's lines, holds `pic`, else why not. A
+  # picture with a `range` is matched against those lines of `got`, and a
+  # range `got` does not reach is a failure: matching the whole output
+  # instead would pass a picture against rows it never claimed.
+  def self.compare(pic : Picture, got : Array(String)) : String?
+    if r = pic.range
+      if r[0] < 1 || r[0] > r[1] || r[1] > got.size
+        return "the picture shows lines #{r[0]}-#{r[1]}, and the text art has #{got.size}:\n#{got.join('\n')}"
+      end
+      got = got[r[0] - 1, r[1] - r[0] + 1]
+    end
+    pic.fragment ? fragment_mismatch(pic.lines, got) : mismatch(pic.lines, got)
+  end
+
   def self.norm(lines : Array(String)) : Array(String)
     l = lines.map(&.rstrip.gsub(NAG_DAYS, "is N days old"))
     first = l.index { |x| x != "" } || return [] of String

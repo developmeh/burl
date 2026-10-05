@@ -45,7 +45,11 @@ module PlantUML
         getter? reverse_define : Bool
         property y = 0.0
 
-        def initialize(@from, @to, @lines, @dotted, @both, @reverse_define)
+        # `-[hidden]>`: the components' `drawU` return before drawing,
+        # so the message keeps its rows and its width and shows nothing.
+        getter? hidden : Bool
+
+        def initialize(@from, @to, @lines, @dotted, @both, @reverse_define, @hidden)
         end
 
         def self? : Bool
@@ -85,47 +89,56 @@ module PlantUML
         area.lines
       end
 
-      # The constructs slice 11a draws; anything else is `NotDrawn`.
+      # The constructs slice 11a draws; anything else is `NotDrawn`,
+      # naming the first construct `blockers` finds.
       def self.check(d : Diagram) : Nil
-        raise NotDrawn.new("a refused diagram") unless d.renderable?
-        raise NotDrawn.new("title, header, footer, caption or legend") if d.title || d.header || d.footer || d.caption || d.legend
-        raise NotDrawn.new("skinparam") unless d.skinparams.empty?
-        raise NotDrawn.new("hide footbox") unless d.footbox?
+        if first = blockers(d).first?
+          raise NotDrawn.new(first)
+        end
+      end
+
+      # Every construct in `d` the text art does not draw yet, once each,
+      # in the order the diagram meets them.
+      def self.blockers(d : Diagram) : Array(String)
+        found = [] of String
+        found << "a refused diagram" unless d.renderable?
+        found << "title, header, footer, caption or legend" if d.title || d.header || d.footer || d.caption || d.legend
+        found << "skinparam" unless d.skinparams.empty?
+        found << "hide footbox" unless d.footbox?
         UnlinkedFold.columns(d).each do |p|
-          raise NotDrawn.new("#{p.kind.to_s.downcase} head") unless p.kind.participant?
-          raise NotDrawn.new("box") if p.enclosure
-          raise NotDrawn.new("stereotype") if p.stereotype
-          check_text(p.name)
+          found << "#{p.kind.to_s.downcase} head" unless p.kind.participant?
+          found << "box" if p.enclosure
+          found << "stereotype" if p.stereotype
+          text_blockers(p.name, found)
         end
         d.elements.each do |el|
           case el
           when ParticipantDecl
-          when Message then check_message(el)
-          else              raise NotDrawn.new(el.class.name.sub("PlantUML::", ""))
+          when Message then message_blockers(el, found)
+          else              found << el.class.name.sub("PlantUML::", "")
           end
         end
+        found.uniq
       end
 
-      private def self.check_message(m : Message) : Nil
-        raise NotDrawn.new("message to or from the diagram's edge") if m.from.in?("[", "]") || m.to.in?("[", "]")
-        raise NotDrawn.new("activation, creation or destruction on a message") if m.activates? || m.deactivates? || m.creates? || m.destroys?
-        raise NotDrawn.new("& parallel message") if m.parallel?
-        raise NotDrawn.new("multicast message") unless m.multicast.empty?
-        m.label.try { |l| check_text(l) }
-        a = m.arrow
-        raise NotDrawn.new("hidden arrow") if a.hidden?
-        raise NotDrawn.new("o circle on an arrow") if a.left_circle? || a.right_circle?
-        {a.left_head, a.right_head}.each do |h|
-          raise NotDrawn.new("#{h.to_s.downcase} arrowhead") unless h.none? || h.open?
-        end
+      private def self.message_blockers(m : Message, found : Array(String)) : Nil
+        found << "message to or from the diagram's edge" if m.from.in?("[", "]") || m.to.in?("[", "]")
+        found << "activation, creation or destruction on a message" if m.activates? || m.deactivates? || m.creates? || m.destroys?
+        found << "& parallel message" if m.parallel?
+        found << "multicast message" unless m.multicast.empty?
+        m.label.try { |l| text_blockers(l, found) }
+        # Nothing of the arrow itself is a blocker. `ComponentTextArrow`
+        # and `ComponentTextSelfArrow` read only its direction, whether
+        # it is dotted and whether it is hidden: a cross, a thin or half
+        # head, a circle, a colour or a slant all draw as `>` and `<`.
       end
 
       # Text the preprocessor would have rewritten: a builtin call such as
       # `%upper("hi")` (09 T132) or `%autonumber%`. The shard has no
       # preprocessor, so the text art refuses it rather than print it raw.
-      private def self.check_text(text : String) : Nil
+      private def self.text_blockers(text : String, found : Array(String)) : Nil
         if m = text.match(/%[A-Za-z_]\w*(?:\s*\(|%)/)
-          raise NotDrawn.new("preprocessor call #{m[0]}")
+          found << "preprocessor call #{m[0]}"
         end
       end
 
@@ -190,8 +203,20 @@ module PlantUML
         @diagram.messages.each do |m|
           a = m.arrow
           @msgs << Msg.new(index[m.sender], index[m.receiver], Classic.display(m.label),
-            a.style.dotted?, a.direction.bidirectional?, a.direction.right_to_left?)
+            a.style.dotted?, Classic.both_ways?(a), a.direction.right_to_left?, a.hidden?)
         end
+      end
+
+      # `ArrowConfiguration.getArrowDirection` is `BOTH_DIRECTION` when
+      # both its heads are something other than NONE, and `CommandArrow`
+      # gives the pointing end a head always, so the question is the
+      # other end. A cross there is a head (`x->`, `x-`, `<-x` draw as
+      # `<──>`); a circle is a decoration, not a head (`o->x` points one
+      # way). Measured against 1.2026.3: 03 T24, T27, T29.
+      def self.both_ways?(a : Arrow) : Bool
+        return true if a.direction.bidirectional?
+        tail = a.direction.left_to_right? ? a.left_head : a.right_head
+        !tail.none? && !tail.circle?
       end
 
       # `DrawableSetInitializer.createDrawableSet`, for 11a's events.
@@ -335,6 +360,7 @@ module PlantUML
 
       private def draw_msg(area : CharArea, m : Msg) : Nil
         g = Translated.new(area, start_x(m).to_i, m.y.to_i)
+        return if m.hidden?
         m.self? ? draw_self(g, m) : draw_arrow(g, m)
       end
 
