@@ -1,0 +1,334 @@
+module PlantUML::Render
+  # A group as drawn, on the canvas: its frame, its tab's text and its
+  # else lines, which the ref readers and the SVG both use.
+  record GroupDraw, frame : Rect, tab : Rect, keyword : TextRun, second : TextRun?, elses : Array({Float64, TextRun?})
+
+  # A group (08-layout.md §8.9, A14-A16): one tile containing its
+  # children's tiles. Its builder opens it on the context and its `end`
+  # closes it, so tiles nest as the group fold pairs them (05, *The
+  # group fold*); a group left open at the end is closed there, as teoz
+  # draws it (05 D8, T20).
+  #
+  # Geometry is 1.2026.8's where the two versions differ (Paul, ruling I):
+  # the column after a group is pushed clear of its frame (T41), and an
+  # `else` is a 20.982 tile with its line 1 below its top (T37). The SVG
+  # is drawn in 1.2026.3's conventions, the ones slice 1 draws in.
+  class GroupTile < Tile
+    KEYWORD_SIZE = 13.0 # the tab's text, bold (`plantuml.skin:123-129`)
+    LABEL_SIZE   = 11.0 # the bracketed second label, bold
+    MARGIN_X     = 16.0 # A15: the frame around its children
+    OUTER_LEFT   =  3.0 # A15: a nested frame's extent, left
+    OUTER_RIGHT  =  9.0 # A15: and right
+    MARGIN_Y     =  4.0 # A15: the frame starts 4 below the tile's top
+    BODY_GAP     = 10.0 # A15: header to the first child, and body to bottom
+    TILE_EXTRA   = 28.0 # A15: the tile is hh + body + 20 + 8
+    TAB_LEFT     = 15.0 # A14: the tab's padding (1, 30, 1, 15)
+    TAB_RIGHT    = 30.0
+    TAB_CUT      = 10.0 # A14: the tab's lower-right corner, cut 10 x 10
+    SECOND_GAP   = 15.0 # A14: the second label starts 15 right of the tab
+    CLEARANCE    = 25.0 # MARGINX + EXTERNAL_MARGINX2 (`GroupingTile.java:425`)
+
+    getter start : GroupStart
+    @body = 0.0
+
+    def initialize(@start, index)
+      super(@start, index)
+    end
+
+    # The tab's text and the bracketed second label (A14, 05 G8, G9):
+    # `group` shows its first label, or the word `group`; every other
+    # keyword shows itself, and its label in brackets.
+    def keyword : String
+      @start.kind.group? ? (@start.label || "group") : @start.kind.keyword
+    end
+
+    def second : String?
+      (@start.kind.group? ? @start.secondary_label : @start.label).try { |l| "[#{l}]" }
+    end
+
+    def header_height(ctx : Context) : Float64
+      ctx.measure.line_height(KEYWORD_SIZE) + 2
+    end
+
+    # The tab is sized by `group`'s first label as written, with the
+    # whitespace before its `[` (measured 2026-10-05 under 1.2026.3:
+    # `group foo[bar]`, `group foo [bar]` and `group foo  [bar]` draw
+    # tabs 66.42, 69.80 and 73.18 wide, a space apiece), while its text
+    # is drawn trimmed.
+    def tab_width(ctx : Context) : Float64
+      ctx.measure.width(keyword + label_trailer, KEYWORD_SIZE, bold: true) + TAB_LEFT + TAB_RIGHT
+    end
+
+    private def label_trailer : String
+      return "" unless @start.kind.group? && (s = @start.secondary_label)
+      before = @start.source.rstrip.rchop("[#{s}]")
+      before[before.rstrip.size..]
+    end
+
+    # A14: the tab, then 15 and the second label if there is one.
+    def header_width(ctx : Context) : Float64
+      tab_width(ctx) + (second.try { |s| SECOND_GAP + ctx.measure.width(s, LABEL_SIZE, bold: true) } || 0.0)
+    end
+
+    def place(ctx : Context, top : Float64) : Float64
+      @top = top
+      y = top + MARGIN_Y + header_height(ctx) + BODY_GAP
+      first = y
+      @children.each { |c| y += c.place(ctx, y) }
+      @body = y - first
+      height(ctx)
+    end
+
+    def height(ctx : Context) : Float64
+      header_height(ctx) + @body + TILE_EXTRA
+    end
+
+    # A15's x extent of the children, in body x once x is solved: a
+    # message's two ends, a note's or a ref's box, a nested group's frame
+    # plus 3 and 9, a divider from x 0 to its own width (G1d). Nil when no
+    # child has one.
+    private def children_span(ctx : Context) : {Float64, Float64}?
+      spans = @children.compact_map { |c| GroupTile.child_span(ctx, c) }
+      return nil if spans.empty?
+      {spans.min_of(&.[0]), spans.max_of(&.[1])}
+    end
+
+    def self.child_span(ctx : Context, c : Tile) : {Float64, Float64}?
+      case c
+      when MessageTile
+        xs = c.ends.map { |id| ctx.column(id).centre }
+        {xs.min, xs.max}
+      when NoteTile, GroupTile, RefTile, DividerTile
+        c.extent(ctx)
+      end
+    end
+
+    # The frame in body x (A15): 16 outside the children, and wide
+    # enough for the header plus 16 and for every else label. An empty
+    # group's frame starts at the first head's left, x 0 (burl-ff's G1c:
+    # `loop c1` / `end` draws its frame at the canvas's left + 3 under
+    # both versions).
+    def frame_x(ctx : Context) : {Float64, Float64}
+      lo, hi = children_span(ctx) || {MARGIN_X, MARGIN_X}
+      left = lo - MARGIN_X
+      right = {hi + MARGIN_X, left + header_width(ctx) + MARGIN_X}.max
+      @children.each do |c|
+        next unless c.is_a?(ElseTile) && (l = c.label)
+        right = {right, left + ElseTile::LABEL_X + ctx.measure.width(l, LABEL_SIZE, bold: true) + ElseTile::LABEL_END}.max
+      end
+      {left, right}
+    end
+
+    # What this group adds to the canvas, and to a parent's frame: its
+    # frame plus 3 on the left and 9 on the right (A15).
+    def extent(ctx : Context) : {Float64, Float64}?
+      left, right = frame_x(ctx)
+      {left - OUTER_LEFT, right + OUTER_RIGHT}
+    end
+
+    # The columns this group's children name, by index.
+    def touched(ctx : Context) : Array(Int32)
+      cols = [] of Int32
+      each_tile do |t|
+        case t
+        when MessageTile then t.ends.each { |id| cols << ctx.column(id).index }
+        when NoteTile    then t.note.participants.each { |id| cols << ctx.column(id).index }
+        when RefTile     then t.ref.participants.each { |id| cols << ctx.column(id).index }
+        end
+      end
+      cols.uniq.sort!
+    end
+
+    # T41 under 1.2026.8 (ruling I), as 1.2026.8's `GroupingTile` writes
+    # it (`ensureFollowingParticipantClearsFrame`,
+    # `ensurePrecedingParticipantClearsFrame`, read at the v1.2026.8 tag):
+    # separate constraints, not the drawn frame.
+    #
+    # - **Right.** The column after the rightmost touched one starts 25
+    #   right of that lifeline, 25 right of every note, ref and divider
+    #   in the group, and 9 right of the header measured from the leftmost
+    #   touched lifeline, less the overhang of a note anchored on it (a
+    #   `note left of` its width, a `note over` one column half of it).
+    #   Messages count only through the lifeline; else labels not at all
+    #   (g11). A nested group repeats all of this 25 further out.
+    # - **Left.** Every note and ref in the group starts 25 right of the
+    #   lifeline before the leftmost touched one; a nested group's 25
+    #   further. A divider does not count on this side.
+    #
+    # Measured: g4 and g10 (2026-10-05), and burl-ff's G1a-G1e
+    # (2026-10-06), 59 + 13 probes clean against the 1.2026.8 jar. Two
+    # earlier forms are wrong: offsets from the touched columns' centres
+    # (messages only), and "9 right of the frame as drawn", which misses
+    # that the header is measured from a lifeline, not the frame, and
+    # that a note's box pushes the group's own columns (G1e).
+    def constrain(ctx : Context, x : XSolver) : Nil
+      cols = touched(ctx)
+      return if cols.empty?
+      lo, hi = cols.first, cols.last
+      if hi + 1 < ctx.columns.size
+        x.at_least(hi + 1, XSolver::Anchor::Left, hi, XSolver::Anchor::Centre, CLEARANCE)
+        clear_right(ctx, x, hi + 1, CLEARANCE)
+      end
+      if lo > 0
+        x.at_least(lo, XSolver::Anchor::Centre, lo - 1, XSolver::Anchor::Centre, CLEARANCE)
+        clear_left(ctx, x, lo - 1, CLEARANCE)
+      end
+    end
+
+    protected def clear_right(ctx : Context, x : XSolver, nxt : Int32, margin : Float64) : Nil
+      title_right(ctx, x, nxt, margin)
+      @children.each do |c|
+        case c
+        when GroupTile
+          c.clear_right(ctx, x, nxt, margin + CLEARANCE)
+        when NoteTile, RefTile, DividerTile
+          x.at_least_x(nxt, XSolver::Anchor::Left) { c.extent(ctx).not_nil![1] + margin }
+        end
+      end
+    end
+
+    # `ensureClearsTitleOf`: the frame's header edge is `min + width + 16`
+    # with `min` the leftmost touched lifeline - 16, so 9 separate it from
+    # the next column at the top level, and 25 more per nesting level.
+    private def title_right(ctx : Context, x : XSolver, nxt : Int32, margin : Float64) : Nil
+      cols = touched(ctx)
+      return if cols.empty?
+      first = ctx.columns[cols.first]
+      overhang = @children.compact_map { |c| c.as?(NoteTile).try(&.left_overhang(ctx, first)) }.max? || 0.0
+      x.at_least_x(nxt, XSolver::Anchor::Left) { first.centre + header_width(ctx) + 16 - 2 * MARGIN_X - overhang + margin }
+    end
+
+    # A note's or a ref's left edge moves with the column it is drawn
+    # from, so the bound is written relative to that column's own centre.
+    protected def clear_left(ctx : Context, x : XSolver, prev : Int32, margin : Float64) : Nil
+      @children.each do |c|
+        case c
+        when GroupTile
+          c.clear_left(ctx, x, prev, margin + CLEARANCE)
+        when NoteTile, RefTile
+          anchor = c.is_a?(NoteTile) ? c.anchor(ctx) : c.as(RefTile).ends(ctx)[0]
+          x.at_least_x(anchor.index, XSolver::Anchor::Centre) do
+            anchor.centre + (ctx.columns[prev].centre + margin - c.extent(ctx).not_nil![0])
+          end
+        end
+      end
+    end
+
+    def drawn(layout : Layout) : GroupDraw
+      ctx = layout.context
+      left, right = frame_x(ctx)
+      hh = header_height(ctx)
+      top = layout.cy(@top) + MARGIN_Y
+      frame = Rect.new(layout.cx(left), top, right - left, hh + @body + BODY_GAP)
+      tab = Rect.new(frame.x, top, tab_width(ctx), hh)
+      kw = TextRun.new(keyword, frame.x + TAB_LEFT, top + 1 + ctx.measure.ascent(KEYWORD_SIZE),
+        ctx.measure.width(keyword, KEYWORD_SIZE, bold: true), KEYWORD_SIZE)
+      sec = second.try do |s|
+        TextRun.new(s, tab.right + SECOND_GAP, top + 2 + ctx.measure.ascent(LABEL_SIZE),
+          ctx.measure.width(s, LABEL_SIZE, bold: true), LABEL_SIZE)
+      end
+      elses = @children.compact_map do |c|
+        next unless c.is_a?(ElseTile)
+        line = layout.cy(c.top) + ElseTile::LINE_TOP
+        label = c.label.try do |l|
+          TextRun.new(l, frame.x + ElseTile::LABEL_X, line + 2 + ctx.measure.ascent(LABEL_SIZE),
+            ctx.measure.width(l, LABEL_SIZE, bold: true), LABEL_SIZE)
+        end
+        {line, label}
+      end
+      GroupDraw.new(frame, tab, kw, sec, elses)
+    end
+
+    # 1.2026.3's order: the tab, the frame, the keyword, the second
+    # label, every else line with its label, then the children.
+    def draw(layout : Layout, svg : SvgOut) : Nil
+      Svg.group(svg.body, drawn(layout))
+      @children.each(&.draw(layout, svg))
+    end
+
+    def self.check(g : GroupStart) : Nil
+      ln = g.line_number
+      raise Refused.new("a par2 group", ln) if g.kind.par2?
+      raise Refused.new("a partition", ln) if g.kind.partition?
+      raise Refused.new("a parallel group", ln) if g.parallel?
+      raise Refused.new("a group's colour", ln) if g.color || g.body_color
+      # `group [bar]` draws a tab 2 tall whose cut runs above it.
+      raise Refused.new("a group with only a second label", ln) if g.kind.group? && g.secondary_label && !g.label
+      {g.label, g.secondary_label}.each do |l|
+        raise Refused.new("creole or an escape in a group label", ln) if l && l.matches?(DiagramChecks::CREOLE)
+      end
+    end
+  end
+
+  # An `else` (A16), a tile inside its group: under 1.2026.8 it is
+  # lh(11) + 2 + 4 tall with its dashed line 1 below its top (T37:
+  # 150.186 under a tile ending 149.186); 1.2026.3 draws it 12 taller
+  # and the line 10 lower. Its group draws it.
+  class ElseTile < Tile
+    LINE_TOP = 1.0
+    LABEL_X  = 5.0 # the label's padding (1, 5, 1, 5)
+    # An else label wider than its frame widens it to the label plus 7
+    # (measured 2026-10-05 under 1.2026.8, g11: a 176.219 label, a
+    # 183.219 frame); it does not push the next column (T41 is the
+    # header and the children only).
+    LABEL_END = 2.0
+
+    def initialize(@els : GroupElse, index)
+      super(@els, index)
+    end
+
+    def label : String?
+      @els.label.try { |l| "[#{l}]" }
+    end
+
+    def height(ctx : Context) : Float64
+      ctx.measure.line_height(GroupTile::LABEL_SIZE) + 2 + 4
+    end
+  end
+
+  Tiles.register(GroupStart) do |el, index, ctx|
+    g = el.as(GroupStart)
+    GroupTile.check(g)
+    ctx.open(GroupTile.new(g, index))
+    nil
+  end
+
+  Tiles.register(GroupElse) do |el, index, _|
+    e = el.as(GroupElse)
+    raise Refused.new("an else's colour", e.line_number) if e.color
+    raise Refused.new("creole or an escape in an else label", e.line_number) if e.label.try(&.matches?(DiagramChecks::CREOLE))
+    ElseTile.new(e, index)
+  end
+
+  Tiles.register(GroupEnd) do |_el, _index, ctx|
+    ctx.close
+    nil
+  end
+
+  class Layout
+    def groups : Array({GroupTile, GroupDraw})
+      all_tiles.compact_map { |t| t.as?(GroupTile).try { |g| {g, g.drawn(self)} } }
+    end
+  end
+
+  module Svg
+    def self.group(io : IO, g : GroupDraw) : Nil
+      t, f, cut = g.tab, g.frame, GroupTile::TAB_CUT
+      io << %(<path d="M#{num(t.x)},#{num(t.y)} L#{num(t.right)},#{num(t.y)} L#{num(t.right)},#{num(t.bottom - cut)} )
+      io << %(L#{num(t.right - cut)},#{num(t.bottom)} L#{num(t.x)},#{num(t.bottom)} L#{num(t.x)},#{num(t.y)}" )
+      io << %(fill="#EEEEEE" style="stroke:#000000;stroke-width:1.5;"/>)
+      io << %(<rect fill="none" height="#{num(f.h)}" style="stroke:#000000;stroke-width:1.5;" width="#{num(f.w)}" x="#{num(f.x)}" y="#{num(f.y)}"/>)
+      bold(io, g.keyword)
+      g.second.try { |s| bold(io, s) }
+      g.elses.each do |y, label|
+        io << %(<line style="stroke:#000000;stroke-width:1;stroke-dasharray:2,2;" x1="#{num(f.x)}" x2="#{num(f.right)}" y1="#{num(y)}" y2="#{num(y)}"/>)
+        label.try { |l| bold(io, l) }
+      end
+    end
+
+    def self.bold(io : IO, t : TextRun) : Nil
+      io << %(<text fill="#000000" font-family="sans-serif" font-size="#{num(t.size)}" font-weight="700" lengthAdjust="spacing" )
+      io << %(textLength="#{num(t.width)}" x="#{num(t.x)}" y="#{num(t.y)}">#{escape(t.text)}</text>)
+    end
+  end
+end

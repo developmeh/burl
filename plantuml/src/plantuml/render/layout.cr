@@ -73,9 +73,10 @@ module PlantUML::Render
 
   # A1: every x the layout needs is a column anchor, and every constraint
   # says one anchor is at least `gap` right of an anchor of an EARLIER
-  # column, so one pass over the columns, left to right, solves them. A
-  # tile kind registers its constraints in `Tile#constrain`; A4's column
-  # spacing is registered by the layout itself.
+  # column, so one pass over the columns, left to right, solves them (a
+  # bound from `at_least_x` may take more, see `solve`). A tile kind
+  # registers its constraints in `Tile#constrain`; A4's column spacing is
+  # registered by the layout itself.
   class XSolver
     enum Anchor
       Left   # B
@@ -97,12 +98,40 @@ module PlantUML::Render
       @constraints << Constraint.new(column, anchor, from, from_anchor, gap)
     end
 
-    def solve : Nil
-      @columns.each do |c|
-        bounds = @constraints.select(&.column.==(c.index)).map { |k| bound(k) }
-        c.left = (bounds + [0.0]).max
-      end
+    # `column`'s `anchor` is at least the body x `bound` returns. The
+    # bound may read any column's current position, the constrained one
+    # included: a note inside a group is pushed clear of the lifeline
+    # before the group by its own box, which moves with the column it is
+    # drawn on (A15, T41; 1.2026.8's `GroupingTile`). Such bounds are what
+    # make `solve` repeat its pass.
+    def at_least_x(column : Int32, anchor : Anchor, &bound : -> Float64) : Nil
+      @placed << {column, anchor, bound}
     end
+
+    @placed = [] of {Int32, Anchor, Proc(Float64)}
+
+    # One pass left to right places every column against the earlier ones.
+    # A bound from `at_least_x` can also read a later column, or the one it
+    # constrains, so the pass repeats until no column moves. Every bound
+    # only rises as columns move right, so the passes converge on the least
+    # placement that meets them all, as 1.2026.8's solver does; the first
+    # pass is the whole answer whenever no such bound binds.
+    def solve : Nil
+      PASSES.times do
+        moved = false
+        @columns.each do |c|
+          bounds = @constraints.select(&.column.==(c.index)).map { |k| bound(k) }
+          @placed.each { |col, anchor, b| bounds << b.call - offset(c, anchor) if col == c.index }
+          left = (bounds + [0.0]).max
+          moved ||= (left - c.left).abs > 1e-9
+          c.left = left
+        end
+        return unless moved
+      end
+      raise Refused.new("a layout whose columns do not settle in #{PASSES} passes")
+    end
+
+    PASSES = 100
 
     private def bound(k : Constraint) : Float64
       from = @columns[k.from]
