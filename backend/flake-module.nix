@@ -82,6 +82,30 @@
         installPhase = "touch $out";
       };
 
+      # #532: the mutation runner's per-mutant build entry, written by
+      # `mutation/lib.sh`'s own `mut_write_entry` exactly as `run.sh`
+      # writes it, and compiled the way the runner compiles it, with
+      # `--no-codegen`. That build is what scores a mutant STILLBORN, and
+      # it is the one compile no other check makes: `crystal spec` writes
+      # its own entry. When it broke on master (a non-spec file under
+      # `ui/spec`), nothing went red -- every ui mutant would have scored
+      # STILLBORN with exit 0. `ui/flake-module.nix` has the ui half.
+      checks.burl-mutation-entry-backend = pkgs.stdenv.mkDerivation {
+        name = "burl-mutation-entry-backend";
+        src = narrowSrc (backendCode ++ [ ./spec ]);
+        nativeBuildInputs = [ pkgs.crystal ];
+        buildInputs = [ pkgs.sqlite pkgs.cmark-gfm ];
+        buildPhase = ''
+          export HOME=$TMPDIR
+          ${vendorShards}
+          . ${../mutation/lib.sh}
+          mut_write_entry .
+          echo "entry: $(grep -c '^require ' spec/__mut_entry.cr) spec file(s)"
+          crystal build --no-codegen spec/__mut_entry.cr
+        '';
+        installPhase = "touch $out";
+      };
+
       # The MCP server (ticket #28, ADR-0015). Its own derivation rather
       # than a second binary out of `packages.burl-backend`, because the
       # two have nothing to do with each other operationally: this one is

@@ -1973,6 +1973,26 @@
           '';
           installPhase = "touch $out";
         };
+
+        # #532: the mutation runner's per-mutant build entry for `ui/`,
+        # the half of `checks.burl-mutation-entry-backend` (whose comment
+        # says why) that broke on master. Written by `mutation/lib.sh`'s
+        # own `mut_write_entry` and compiled `--no-codegen`, as the
+        # runner does. `burl-ui-spec`'s source and inputs unchanged:
+        # `spec/render/` holds no `*_spec.cr`, so its exclusion leaves
+        # the entry the same, and that exclusion is the point -- a
+        # non-spec file can no longer decide this build.
+        burl-mutation-entry-ui = config.checks.burl-ui-spec.overrideAttrs (_: {
+          name = "burl-mutation-entry-ui";
+          buildPhase = ''
+            export HOME=$TMPDIR
+            ${vendorShards}
+            . ${../mutation/lib.sh}
+            mut_write_entry .
+            echo "entry: $(grep -c '^require ' spec/__mut_entry.cr) spec file(s)"
+            crystal build --no-codegen spec/__mut_entry.cr
+          '';
+        });
       } // lib.optionalAttrs isLinux {
         # burl-register-desktop's launcher follows the PROFILE, never a
         # build (Open, 2026-09-26; Paul's ruling). The script runs against
