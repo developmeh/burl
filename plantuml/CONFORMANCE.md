@@ -231,6 +231,18 @@ was never reached.
 | A `:` makes a note one-line, even with no text after it | `note over A :` is a note with text `""`; only a line with no `:` opens a block | `reads a colon with no text as a one-line empty note and keeps the rest (D20, T58)` |
 | A block note loses only the indentation its lines share | The rest is kept, so `  four` over `two` stays indented | `removes only the indentation a block note's lines share (D31, T99)` |
 
+### References
+
+Read since Paul's ruling of 2026-10-04, "Read and draw it"; refused by
+name as not implemented until then (area 05, D11).
+
+| The rule | This shard | Asserted by |
+|---|---|---|
+| `ref over X[, Y...] : text`, and the block form closed by `end`, `end ref` or `endref`, are read (area 05, T29, T30, T34, T39) | `Ref`, with its participants, its text (a block's body lines with only their shared indentation removed) and the colour glued to `ref` | `features/05-groups-notes-dividers.feature: a one-line ref is read over the participants it names`, `features/05-groups-notes-dividers.feature: a block ref loses only the indentation its lines share`, `closes a multi-line ref on endref and on end ref (D12, T39, T30)` |
+| A ref names each participant once, in the order first written, and creates any it names that do not exist (area 05, T33, T35) | `Ref#participants` deduplicated; each one created like a first mention | `features/05-groups-notes-dividers.feature: a ref names each participant once, in the order first written`, `features/05-groups-notes-dividers.feature: burl creates a participant a ref names` |
+| `ref` without `over`, and a block with no closer, are syntax errors (area 05, T37, T38) | Refused as out of scope, on the opening line, and the lines after an unclosed block are read as usual | `refuses ref without over as out of scope, because the oracle rejects it (D13, T37)`, `refuses an unclosed multi-line ref on its opening line and keeps the rest (D12, T38)` |
+| An arrow note written after a ref is drawn against it (area 05, S14, T97) | The group fold anchors it to the `Ref` | `features/05-groups-notes-dividers.feature: an arrow note after a ref attaches to the ref` |
+
 ### Grouping
 
 | The rule | This shard | Asserted by |
@@ -317,7 +329,7 @@ areas that own them (`formal-spec/09-errors-and-refusal.md`, N9).
 | The rule | This shard | Asserted by |
 |---|---|---|
 | A preprocessor directive is named, not run | `!include`, `!define`, `!theme`, ..., reason `Preprocessor` | `names the preprocessor directive it will not run` |
-| A construct that is in the grammar and not implemented is distinguished from one that is out of scope and from a preprocessor line | `Unsupported::Reason` has all three | `names a ref frame as not implemented rather than dropping it` |
+| A construct that is in the grammar and not implemented is distinguished from one that is out of scope and from a preprocessor line | `Unsupported::Reason` has all three | `names a skin as not implemented rather than dropping it` |
 | An unsupported line keeps its number and its text | So a reader can be pointed at the line, not just told a feature is missing | `keeps an unsupported line's number and source so a reader can be pointed at it` |
 | A diagram holding anything unsupported must not be drawn | `#renderable?` is false | `is not renderable when anything in it is unsupported` |
 | **No line is ever discarded** | An unrecognised line becomes an element like any other. This is the structural rule the whole parser is built around: dropping is not expressible | `turns an unrecognised line into an element rather than discarding it` |

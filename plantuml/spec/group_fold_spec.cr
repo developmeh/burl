@@ -55,7 +55,7 @@ describe PlantUML::GroupFold do
       f.note_anchor.should eq({4 => 0})
     end
 
-    it "is a refused ref, so the notes after it pair as the oracle pairs them (S20, T97)" do
+    it "is a ref (S20, S14, T97)" do
       f = group_fold("@startuml\nA -> B : m1\nref over A, B : r\nnote right : on the ref\n@enduml")
       f.note_anchor.should eq({2 => 1})
     end

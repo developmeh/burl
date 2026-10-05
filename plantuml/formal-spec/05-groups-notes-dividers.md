@@ -3902,6 +3902,84 @@ note right : NOTEONEND
                     └─┘          └─┘
 ```
 
+### T103. A `ref` is not an event a `deactivate` can attach to
+
+Measured 2026-10-04 by lane-puml-ref with the 1.2026.3 binary run
+directly (`$PLANTUML -tutxt -pipe`), not through `oracle.sh`. A
+`deactivate` with only a `ref` before it is the same error as one with
+nothing before it: `Reference` is not an `EventWithDeactivate`
+(`Reference.java:55`).
+
+```
+@startuml
+participant A
+ref over A : r
+deactivate A
+@enduml
+```
+
+exit 200; the last lines of stdout:
+
+```
+ERROR
+3
+You cannot deactivate here (Assumed diagram type: sequence)
+```
+
+The control, with no `ref`: also exit 200, with the same message on its own line 2.
+
+```
+@startuml
+participant A
+deactivate A
+A -> A : x
+@enduml
+```
+
+### T104. A `ref` does not end "just after a ..."
+
+Measured as T103. An `activate` after a delay is an error, and a `ref`
+between the two does not clear it: only a message does (the activation
+fold's `arrive`).
+
+```
+@startuml
+A -> B : m1
+...
+ref over A : r
+activate A
+A -> B : m2
+@enduml
+```
+
+exit 200; the last lines of stdout:
+
+```
+ERROR
+4
+You cannot Activate/Deactivate just after a ... (Assumed diagram type: sequence)
+```
+
+### T105. A `ref` takes no number
+
+Measured as T103. The two messages around a `ref` are numbered 1 and 2.
+
+```
+@startuml
+autonumber
+A -> B : m1
+ref over A, B : r
+A -> B : m2
+@enduml
+```
+
+exit 0; the two labels:
+
+```
+𝟏 m1
+𝟐 m2
+```
+
 ## Where burl differs
 
 ### CONFORMANCE.md's rows for this area, re-read against 1.2026.3
@@ -3932,7 +4010,7 @@ probe files to `PlantUML.parse`.
 | `== text ==` is a divider across every lifeline | `Divider` | `reads a == divider and its text` | Holds (T68), including inside a group (T15). Extra `=` belong to the text (D26). |
 | `...` is a delay, and `...text...` a labelled one | `Spacer::Kind::Delay` | `reads ... as a delay, with or without text` | Holds (T74). `…` is a delay too (D27). |
 | `\|\|\|` is vertical space, and `\|\|42\|\|` is 42 pixels of it | `Spacer::Kind::Gap` | `reads both vertical-gap forms, bare and with a pixel count` | Holds: +25 and +N px (T81). `\|\|N\|` and `\|\|\|\|+` are gaps too (D28). |
-| A construct that is in the grammar and not implemented is distinguished from one that is out of scope | `Unsupported::Reason` has both | `names a ref frame as not implemented rather than dropping it` | Holds for `ref` (D11). `newpage` and its kin are in the grammar and get the out-of-scope reason (D29). |
+| A construct that is in the grammar and not implemented is distinguished from one that is out of scope | `Unsupported::Reason` has both | `names a skin as not implemented rather than dropping it` | Held for `ref` (D11) until 2026-10-04, when `ref` became read; the example now names `skin`. `newpage` and its kin are in the grammar and get the out-of-scope reason (D29). |
 | (Oracle note) The ASCII backend cannot *draw* notes, dividers, delays or `ref` frames | -- | -- | **False under 1.2026.3.** `utxt` draws all four (T40, T68, T74, T29). |
 
 ### Departures, extended
@@ -3960,7 +4038,7 @@ as they read after the fix.
 | D8 | Unclosed group at `@enduml` | Exit 0. Default engine: no frame, space kept (T18, T19). teoz: frame to the end (T20) | Renderable; the parser does not check | **DELIBERATE (renderer).** The parser is right; the spec adopts teoz for the fold | `a group left open at the end encloses everything after its start` |
 | D9 | `par2` | No frame, branches side by side (T2); teoz crashes (T3) | An ordinary `GroupStart` of kind `Par2` | **DELIBERATE (renderer)**, unsettled (open question 2). The parser records `Par2` | -- |
 | D10 | A diagram with no participants (only a divider, or only a group) | Exit 200 (T72, T28) | Renderable, with no participants (before `c415a877`) | FIXED by lane 01 (`c415a877`, its D4): refused, `Unsupported` "empty diagram" | `burl refuses a diagram holding only a divider as empty` |
-| D11 | `ref over ...` | Drawn (T29-T36) | `Unsupported`, `NotImplemented` | **DELIBERATE.** CONFORMANCE: "a reference frame points at a diagram burl has no way to resolve". The one-line form and a closed block are NotImplemented; the forms the oracle rejects are OutOfScope (D12, D13) | `burl refuses a ref frame by name` |
+| D11 | `ref over ...` | Drawn (T29-T36) | A `Ref` element: its participants (each once, created if new), its text, its glued colour and link | **FIXED** (lane-puml-ref, 2026-10-04): Paul ruled "Read and draw it". Until then this row was **DELIBERATE**, refusing both forms as NotImplemented because "a reference frame points at a diagram burl has no way to resolve"; the oracle resolves nothing either, and only draws a labelled frame. The forms the oracle rejects stay OutOfScope (D12, D13). The frame itself is drawn by plan 318's slice 4 | `a one-line ref is read over the participants it names`, `a block ref loses only the indentation its lines share` |
 | D12 | A multi-line `ref` closed by a bare `end` | Closed (T34) | `skip_to_end` waits for `end ref`, runs to end of input, swallows `@enduml`; later messages lost, diagram incomplete | **FIXED** (lane 05). Was a defect. The block now closes on `end`, `end ref` or `endref` (`"end" [ws] ["ref"]`), and one with no closer is refused on its opening line as out of scope, with the lines after it read as usual (T38) | `burl closes a multi-line ref on a bare end and keeps what follows` |
 | D13 | `ref A, B : x` (no `over`) | Syntax error (T37) | `Unsupported "ref"`, **NotImplemented** | **FIXED** (lane 05). Was a defect in the reason. Now `OutOfScope`, naming the missing `over` | -- |
 | D14 | `note over A, B, C` | Syntax error (T49) | A `Note` over three participants | **FIXED** (lane 05). Was a defect. Refused as `Unsupported "note"`, OutOfScope; `C` is not created | `burl refuses note over three participants` |

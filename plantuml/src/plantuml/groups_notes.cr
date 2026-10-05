@@ -22,6 +22,36 @@ module PlantUML
     end
   end
 
+  # A `ref over ...` reference frame, in its one-line or its block form
+  # (`CommandReferenceOverSeveral`, `CommandReferenceMultilinesOverSeveral`
+  # @ 87fe16c0). It points at another diagram by name only: the oracle
+  # draws a labelled frame across the columns and resolves nothing
+  # (formal-spec/05, S10-S14; T29-T36).
+  class Ref < Element
+    # The participants it names, each once, in the order first written
+    # (`Reference.uniq`, S11). Each is created if it did not exist (S10).
+    getter participants : Array(String)
+    # The frame's text: the one-line form's text, or the block's body
+    # lines with only their shared indentation removed (S13), joined by
+    # newlines. A `\n` in the one-line text is kept as written; breaking
+    # it is the renderer's, as for a note (D25).
+    getter text : String
+    # `ref#pink over`: the colour glued to the keyword, read and not
+    # acted on (G11). The block form's second, trailing colour is parsed
+    # by the oracle and never applied, so it is not recorded.
+    getter color : String?
+    # The `[[...]]` link, verbatim.
+    getter url : String?
+
+    def initialize(@line_number, @source, @participants, @text, @color = nil, @url = nil)
+    end
+
+    # The text's lines, as the frame draws them for a block.
+    def lines : Array(String)
+      text.split('\n')
+    end
+  end
+
   # `alt` / `opt` / `loop` / `par` / `par2` / `break` / `critical` /
   # `group` / `partition`.
   class GroupStart < Element
@@ -205,37 +235,51 @@ module PlantUML
     COLOUR    = %q{\#\w+[-\\|/]?\w+}
     NOTE_LINK = %q{\[\[[^\]]*\]\]}
 
-    REF_OVER  = /\Aref(?:#{COLOUR})?\s+over\s+#{QNAME}(?:\s*,\s*#{QNAME})*\s*(?:#{NOTE_LINK})?\s*/i
+    REF_OVER  = /\Aref(?<color>#{COLOUR})?\s+over\s+(?<parts>#{QNAME}(?:\s*,\s*#{QNAME})*)\s*(?<url>#{NOTE_LINK})?\s*/i
     REF_LINE  = /#{REF_OVER}:(?<text>.*)\z/i
     REF_BLOCK = /#{REF_OVER}(?:\#\w+)?\z/i
+    REF_PART  = Regex.new(QNAME)
     # `"end" [ws] ["ref"]`: a bare `end` closes a ref too (G12, T34).
     REF_END = /\Aend(?:\s?ref)?\z/i
 
-    # `ref`, refused whole in all three shapes (D11). The multi-line
-    # form consumes its body and its closer, so a bare `end` inside it
-    # never reaches grouping. One with no closer is refused on its
-    # opening line, where the oracle rejects it (T38), and the lines
-    # after it are read as usual.
+    # `ref`, read in both forms the oracle accepts (Paul, 2026-10-04:
+    # "Read and draw it"; D11 was a refusal until then). The block form
+    # consumes its body and its closer, so a bare `end` inside it never
+    # reaches grouping. The two forms the oracle rejects stay refused as
+    # out of scope: no `over` (D13, T37), and a block with no closer,
+    # refused on its opening line with the lines after it read as usual
+    # (D12, T38).
     private def reference(text, raw, number, lines, index) : Int32
-      if REF_LINE.match(text)
-        unsupported(number, raw, "ref", Unsupported::Reason::NotImplemented,
-          "a reference frame points at a diagram burl has no way to resolve")
+      if m = REF_LINE.match(text)
+        ref(m, m["text"].strip, raw, number)
         return index
       end
-      unless REF_BLOCK.match(text)
+      unless m = REF_BLOCK.match(text)
         unsupported(number, raw, "ref", Unsupported::Reason::OutOfScope,
           "`ref` needs `over` and a participant; the reference implementation rejects this line")
         return index
       end
       if closer = block_closer(lines, index, REF_END)
-        unsupported(number, raw, "ref", Unsupported::Reason::NotImplemented,
-          "a reference frame points at a diagram burl has no way to resolve")
+        ref(m, shared_indent_removed(lines[index...closer]), raw, number)
         closer + 1
       else
         unsupported(number, raw, "ref", Unsupported::Reason::OutOfScope,
           "a multi-line `ref` with no `end ref`; the reference implementation rejects it")
         index
       end
+    end
+
+    # One `Ref`: its participants scanned out of `parts` by the same name
+    # pattern the grammar matched them with, unquoted, each once in
+    # first-written order (S11), and each created if new (S10, T33).
+    private def ref(m, body : String, raw, number) : Nil
+      ids = [] of String
+      m["parts"].scan(REF_PART) do |part|
+        id = unquote(part[0])
+        ids << id unless ids.includes?(id)
+      end
+      ids.each { |id| touch(id, number) }
+      @elements << Ref.new(number, raw, ids, body, m["color"]?, m["url"]?)
     end
 
     # The index of the first line from `index` on that `terminator`

@@ -2149,6 +2149,23 @@ Feature: Participants
     When it is laid out
     Then the columns are, left to right: Alice, Bob, Idle
 
+  # Transcript 86 (burl reads `ref` since 2026-10-04)
+  @renderer
+  Scenario: a participant only a ref names is linked
+    Given the diagram:
+      """
+      @startuml
+      hide unlinked
+      participant Alice
+      participant Bob
+      participant Idle
+      Alice -> Bob : hi
+      ref over Idle : r
+      @enduml
+      """
+    When it is laid out
+    Then the columns are, left to right: Alice, Bob, Idle
+
   # Transcript 94
   @renderer
   Scenario: a note with no participant links nobody

@@ -137,14 +137,10 @@ module PlantUML
     # `else` (D32): the oracle attaches it there and draws nothing, so
     # such a note never reaches the fold from `PlantUML.parse`. It stays
     # an anchor here so the notes after it pair as the oracle pairs them.
-    #
-    # burl refuses every `ref`, so a ref reaches here as `Unsupported`
-    # naming "ref"; it anchors for the same reason.
     def self.group_fold_anchor?(el : Element) : Bool
       case el
-      when Message, Return, GroupElse, GroupEnd then true
-      when Unsupported                          then el.construct == "ref"
-      else                                           false
+      when Message, Return, Ref, GroupElse, GroupEnd then true
+      else                                                false
       end
     end
 

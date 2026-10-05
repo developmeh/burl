@@ -1273,9 +1273,10 @@ Feature: Errors and refusal
     When it is parsed
     Then line 2 is unsupported as "hide nothingatall"
 
-  # T100 -- mirrors CONFORMANCE.md "names a ref frame as not implemented rather than dropping it"
+  # T100. Refused by name until 2026-10-04; read since Paul's ruling "Read
+  # and draw it" (05 D11).
   @parser
-  Scenario: A ref frame is refused by name
+  Scenario: A ref frame is read, not refused
     Given the diagram:
       """
       @startuml
@@ -1284,7 +1285,8 @@ Feature: Errors and refusal
       @enduml
       """
     When it is parsed
-    Then line 3 is unsupported as "ref"
+    Then element 2 is a Ref
+    And it is renderable
 
   # T90
   @parser

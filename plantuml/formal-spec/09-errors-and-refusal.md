@@ -653,7 +653,7 @@ oracle disagree, and each such row is in *Where burl differs*.
 | `scale 0` | 200, M32 | T95 | refuses `scale` **as not in the grammar** |
 | `skin nosuchskin` | 200, M40 | T96 | refuses `skin` **as not in the grammar** |
 | `!pragma graphviz_dot jdot` | 200, M34 (masked in T97) | T97, T98 | refuses `!pragma` |
-| a note, a divider, a delay, a gap, a `ref`, via `-tutxt` | 0, **all drawn** (**[version]**: `CONFORMANCE.md` saw 1.2026.8's ASCII backend throw on these) | T99, T100 | renderable, except `ref` (refused, NotImplemented) |
+| a note, a divider, a delay, a gap, a `ref`, via `-tutxt` | 0, **all drawn** (**[version]**: `CONFORMANCE.md` saw 1.2026.8's ASCII backend throw on these) | T99, T100 | renderable, `ref` included since 2026-10-04 (read as a `Ref`, 05 D11); before that `ref` was refused, NotImplemented |
 | `skinparam NoSuchThing 42` | 0 | T101 | renderable |
 
 ### S9. The preprocessor, directive by directive

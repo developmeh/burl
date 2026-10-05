@@ -170,8 +170,8 @@ describe PlantUML::Unsupported do
 
   describe "the message (R7)" do
     it "promises a construct in the grammar that burl will draw it later" do
-      u = parse("ref over Alice, Bob : see other diagram").unsupported.first
-      u.message.should start_with "burl does not draw this yet: ref"
+      u = parse("Alice -> Bob : hi\nskin rose").unsupported.first
+      u.message.should start_with "burl does not draw this yet: skin"
     end
 
     it "does not promise to draw a line that is not sequence syntax" do
