@@ -49,9 +49,12 @@ module PlantUML
     # `from` and `to` are 0-based element indices of the `Message` or
     # `Return` the opening and closing events attach to, or of the
     # detached event's own line; nil for an initial bar's `from` and an
-    # unclosed bar's `to`.
+    # unclosed bar's `to`. `opening` and `closing` are the events
+    # themselves: a layout needs an initial bar's raising line and which
+    # action closed a bar (plan 318 slice 3, T64 and T50).
     record Bar, participant : String, from : Int32?, to : Int32?,
-      from_detached : Bool, to_detached : Bool, level : Int32
+      from_detached : Bool, to_detached : Bool, level : Int32,
+      opening : Event, closing : Event?
 
     # What the fold produced, up to its refusal if it refused.
     class Result
@@ -107,7 +110,8 @@ module PlantUML
 
       private def bar(opening : Event, closing : Event?, level : Int32) : Bar
         Bar.new(opening.participant, place(opening), closing.try { |c| place(c) },
-          opening.attachment.detached?, !!closing.try(&.attachment.detached?), level)
+          opening.attachment.detached?, !!closing.try(&.attachment.detached?), level,
+          opening, closing)
       end
 
       private def place(e : Event) : Int32?

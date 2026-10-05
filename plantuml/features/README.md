@@ -236,7 +236,8 @@ extent, or both:
   `08-layout.md` gives it -- across the whole diagram.
 - `the self-loop of message <n>`: the box of the loop's three legs.
 - `the activation bar of "<id>" at message <n>`: the innermost bar that
-  message meets on that lifeline.
+  message meets on that lifeline, at its arrow -- or, for a self-message,
+  at its return leg, where a bar it opens starts (A10).
 - `the destroy cross of "<id>"`: the cross's box.
 - `the note at element <n>`: the drawn outline, not its padded tile.
 - `the frame of the group at element <n>`, `the tab of the group at

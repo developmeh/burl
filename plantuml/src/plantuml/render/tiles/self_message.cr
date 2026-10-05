@@ -22,6 +22,25 @@ module PlantUML::Render
     MIN_WIDTH  = 50.0 # A8: arrowWidth + 5
     LABEL_PAD  = 14.0 # A8: the label's padding, 7 each side
 
+    # The loop's shifts off the lifeline, summed over the hooks a later
+    # slice registers (slice 3: bars, §8.7), as {start, loop, reach}: the
+    # outgoing leg's start; the rest of the loop -- far leg, return leg,
+    # head and label; and the reach that holds the next column or grows
+    # the canvas (§8.5's C2). Left to right only.
+    alias LoopHook = Context, SelfMessageTile -> {Float64, Float64, Float64}
+    LOOP_HOOKS = [] of LoopHook
+
+    def shifts(ctx : Context) : {Float64, Float64, Float64}
+      start = loop = reach = 0.0
+      LOOP_HOOKS.each do |hook|
+        s, l, r = hook.call(ctx, self)
+        start += s
+        loop += l
+        reach += r
+      end
+      {start, loop, reach}
+    end
+
     getter message : Message
 
     def initialize(@message, index)
@@ -62,14 +81,14 @@ module PlantUML::Render
       if leftward?
         x.at_least(i, XSolver::Anchor::Centre, i - 1, XSolver::Anchor::Centre, width(ctx)) if i > 0
       elsif i + 1 < ctx.columns.size
-        x.at_least(i + 1, XSolver::Anchor::Centre, i, XSolver::Anchor::Centre, width(ctx))
+        x.at_least(i + 1, XSolver::Anchor::Centre, i, XSolver::Anchor::Centre, width(ctx) + shifts(ctx)[2])
       end
     end
 
     # The loop's reach, which grows the canvas where no column holds it.
     def extent(ctx : Context) : {Float64, Float64}?
       c = ctx.column(@message.from).centre
-      leftward? ? {c - width(ctx), c} : {c, c + width(ctx)}
+      leftward? ? {c - width(ctx), c} : {c, c + shifts(ctx)[2] + width(ctx)}
     end
 
     def drawn(layout : Layout) : SelfDraw
@@ -84,10 +103,12 @@ module PlantUML::Render
         tip, back = c - 2, -1.0
         label_x = c - width(ctx) + MessageTile::LABEL_X
       else
-        far = c + LOOP_WIDTH
-        legs = [{c, y, far, y}, {far, y, far, low}, {c + 1, low, far, low}]
-        tip, back = c + 1, 1.0
-        label_x = c + MessageTile::LABEL_X
+        start, loop, _ = shifts(ctx)
+        r = c + loop
+        far = r + LOOP_WIDTH
+        legs = [{c + start, y, far, y}, {far, y, far, low}, {r + 1, low, far, low}]
+        tip, back = r + 1, 1.0
+        label_x = r + MessageTile::LABEL_X
       end
       head = [{tip + 10 * back, low - 4}, {tip, low}, {tip + 10 * back, low + 4}, {tip + 6 * back, low}]
       runs = label(ctx).try(&.runs(ctx, label_x, top + MessageTile::LABEL_TOP, MessageTile.line_align(ctx))) || [] of TextRun

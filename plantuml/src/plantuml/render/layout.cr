@@ -58,6 +58,9 @@ module PlantUML::Render
     property x : Float64 = 0.0
     property top : Float64 = 0.0
     property bottom : Float64 = 0.0
+    # The body's bottom on the canvas, where a lifeline ends when nothing
+    # cuts it: a bar still open runs here even past a destroy's cut.
+    property body_bottom : Float64 = 0.0
     # Set by a tile during A2 (slice 3, §8.11), in body y: where this
     # column's lifeline starts and stops when not at the head row and the
     # footbox (a created participant starts at its creating row; a
@@ -422,6 +425,11 @@ module PlantUML::Render
     # `accept_skinparam`; any other is refused by name.
     ACCEPTED_SKINPARAMS = Set(String).new
 
+    # Checks a slice registers that need the whole diagram and its
+    # `Context` at once (plan 318 slice 3: what no hook of a tile can see,
+    # such as a self-message meeting a bar). Each raises `Refused`.
+    CONTEXT_CHECKS = [] of Context -> Nil
+
     def self.accept_skinparam(normalized : String) : Nil
       ACCEPTED_SKINPARAMS << normalized
     end
@@ -468,6 +476,7 @@ module PlantUML::Render
         Column.new(p, i, @measure.width(p.name, PARTICIPANT_SIZE) + 2 * HEAD_PADDING, line14 + 2 * HEAD_PADDING + HEAD_EXTRA)
       end
       ctx = Context.new(@d, @measure, columns)
+      DiagramChecks::CONTEXT_CHECKS.each(&.call(ctx))
       BoxFrame.prepare(ctx)
       @d.elements.each_with_index { |el, i| Tiles.build(el, i, ctx).try { |t| ctx.add(t) } }
       tiles = ctx.top_tiles
@@ -561,6 +570,7 @@ module PlantUML::Render
       # past its end (1.2026.8's `UClip`; the last page ends with the body).
       c.top = oy + {c.lifeline_from || 0.0, ymin}.max
       c.bottom = oy + {c.lifeline_to || body_h, ymax + Pages::CLIP}.min
+      c.body_bottom = oy + {body_h, ymax + Pages::CLIP}.min
     end
   end
 end
