@@ -361,10 +361,15 @@ class OracleGeometry < GeometrySteps::Geometry
 
   # **A group's frame** is a `<rect fill="none">` with stroke width 1.5,
   # matched to the group starts in order (T36: frame x 13, 61.412 tall;
-  # T39: outer at 13, inner at 32).
+  # T39: outer at 13, inner at 32). A `ref over` draws the same rect, but
+  # its tab, a width-2 path, comes right after it, where a group draws
+  # its tab before (T59, measured 2026-10-05); such a rect is skipped.
   def frame(n : Int32) : Box
     k = rank(n, PlantUML::GroupStart)
-    frames = @prims.select { |p| p.node.name == "rect" && p.node["fill"]? == "none" && p.node.style("stroke-width") == "1.5" }
+    frames = @prims.each_with_index.select do |p, i|
+      p.node.name == "rect" && p.node["fill"]? == "none" && p.node.style("stroke-width") == "1.5" &&
+        !@prims[i + 1]?.try { |q| q.node.name == "path" && q.node.style("stroke-width") == "2" }
+    end.map(&.[0]).to_a
     total = @diagram.elements.count(&.is_a?(PlantUML::GroupStart))
     raise Failure.new("the SVG draws #{frames.size} frames and the parser has #{total} groups") unless frames.size == total
     OracleGeometry.bbox([frames[k].node])

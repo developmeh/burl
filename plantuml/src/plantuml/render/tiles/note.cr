@@ -1,0 +1,249 @@
+module PlantUML::Render
+  # A note as drawn, on the canvas: its outline (the ink, its width and
+  # height truncated as the oracle draws them) and its text lines.
+  record NoteDraw, note : Note, index : Int32, ink : Rect, texts : Array(TextRun)
+
+  # A participant note (08-layout.md §8.8, A11-A13): `note left of X`,
+  # `right of X`, `over X`, `over X, Y` and `across`, in each of the
+  # three shapes. It is a tile of its own in the stream (05 S16), so it
+  # stands alone in A2's chain; a note written against a message is not
+  # drawn here yet and is refused by name.
+  #
+  # **A wide note does not push its neighbour** (Paul, 2026-10-04:
+  # "Overlap, like PlantUML"; 08 T28, T29): the tile registers no x
+  # constraint, so it overlaps the next column and only its extent moves
+  # the canvas (A17).
+  class NoteTile < Tile
+    NOTE_SIZE = 13.0 # A11: the note font, in points
+    MARGIN    =  5.0 # A11: the outer padding, each side (`Rose.java:65-66`)
+    FOLD      = 10.0 # T26: the folded corner
+    HEX_INSET = 10.0 # T32: the hexagon's corners, measured 2026-10-05
+
+    # A11's text padding inside the outline: left, right, top, bottom.
+    PADDING = {
+      NoteShape::Folded    => {6.0, 15.0, 5.0, 5.0},
+      NoteShape::Hexagon   => {12.0, 12.0, 4.0, 4.0},
+      NoteShape::Rectangle => {4.0, 4.0, 4.0, 4.0},
+    }
+
+    getter note : Note
+
+    def initialize(@note, index)
+      super(@note, index)
+    end
+
+    # The note's lines: a block's lines, and a `\n` in either form, which
+    # the parser keeps as written and the drawing breaks (05 D25;
+    # measured 2026-10-05, `note over B : two\nlines` draws two lines
+    # 17.706 apart).
+    def lines : Array(String)
+      @note.text.split(/\\n|\n/)
+    end
+
+    private def padding : {Float64, Float64, Float64, Float64}
+      PADDING[@note.shape]
+    end
+
+    private def text_width(ctx : Context) : Float64
+      lines.max_of { |l| ctx.measure.width(l, NOTE_SIZE) }
+    end
+
+    # A11's preferred width, outer padding included: the tile's width.
+    def preferred_width(ctx : Context) : Float64
+      left, right, _, _ = padding
+      text_width(ctx) + left + right + 2 * MARGIN
+    end
+
+    def height(ctx : Context) : Float64
+      _, _, top, bottom = padding
+      lines.size * ctx.measure.line_height(NOTE_SIZE) + top + bottom + 2 * MARGIN
+    end
+
+    # A12: the tile's x span in body coordinates, and the left edge of
+    # the box the text is laid in. They differ only for a note over two
+    # columns, which stretches to `D_Y - B_X` while its text stays where
+    # a note of its preferred width, centred between the lifelines, puts
+    # it (measured 2026-10-05: `note over A, C : spans` at 45.6445, the
+    # preferred box's ink left plus 6).
+    def span(ctx : Context) : {Float64, Float64, Float64}
+      w = preferred_width(ctx)
+      case @note.position
+      when .left_of?
+        c = column(ctx, 0)
+        {c.centre - w, c.centre, c.centre - w}
+      when .right_of?
+        c = column(ctx, 0)
+        left = c.centre + 5 * depth(ctx, c)
+        {left, left + w, left}
+      when .over?
+        if @note.participants.size == 1
+          c = column(ctx, 0)
+          {c.centre - w / 2, c.centre + w / 2, c.centre - w / 2}
+        else
+          a, b = column(ctx, 0), column(ctx, 1)
+          over(w, *({a, b}.min_by(&.index) == a ? {a, b} : {b, a}))
+        end
+      when .across?
+        over(w, ctx.columns.first, ctx.columns.last)
+      else
+        raise Refused.new("a note against a message", @note.line_number)
+      end
+    end
+
+    # `over X, Y` and `across`: centred between the two lifelines, at
+    # least as wide as the two heads' outer edges (`NoteTile.java:172-185`).
+    private def over(w : Float64, lo : Column, hi : Column) : {Float64, Float64, Float64}
+      mid = (lo.centre + hi.centre) / 2
+      wide = {w, hi.right - lo.left}.max
+      {mid - wide / 2, mid + wide / 2, mid - w / 2}
+    end
+
+    private def column(ctx : Context, i : Int32) : Column
+      ctx.column(@note.participants[i])
+    end
+
+    # The bars open on X at this note (04's depth fold): A12 puts a note
+    # right of X clear of the innermost one (T34).
+    private def depth(ctx : Context, c : Column) : Int32
+      ActivationFold.fold(ctx.diagram.elements).depth(c.participant.id, index)
+    end
+
+    # The note's x extent, for the canvas and for a group's frame. A note
+    # over two columns, or across, reaches `min(x, B_1)` to
+    # `max(x + w, D_2)` (`NoteTile.java:279-296` at v1.2026.8), where
+    # `x .. x + w` is its box when the text is wider than the two heads,
+    # and its drawn outline (the box less the 5 margin each side) when the
+    # box is stretched to them. Measured 2026-10-06, alike under 1.2026.3
+    # and 1.2026.8: `note over A, L : x` with L's head 120.68 wide puts
+    # the group frame 16 left of the outline, which reaches 19.433 left
+    # of A's head; `note over A, B : two cols` 16 left of the box; and
+    # `note over B, C : bc` 16 left of B's head.
+    def extent(ctx : Context) : {Float64, Float64}?
+      lo, hi, _ = span(ctx)
+      return {lo, hi} unless two_columns?
+      a, b = columns(ctx)
+      inset = preferred_width(ctx) < b.right - a.left ? MARGIN : 0.0
+      {Math.min(lo + inset, a.left), Math.max(hi - inset, b.right)}
+    end
+
+    private def two_columns? : Bool
+      @note.position.across? || (@note.position.over? && @note.participants.size > 1)
+    end
+
+    # The first and last columns a note over several spans, in order.
+    private def columns(ctx : Context) : {Column, Column}
+      return {ctx.columns.first, ctx.columns.last} if @note.position.across?
+      a, b = column(ctx, 0), column(ctx, 1)
+      a.index <= b.index ? {a, b} : {b, a}
+    end
+
+    # The column the note is placed from (`livingSpace1`): the one it is
+    # beside or over, the left one of two, the first for `across`.
+    def anchor(ctx : Context) : Column
+      two_columns? ? columns(ctx)[0] : column(ctx, 0)
+    end
+
+    # How far left of `col`'s lifeline the note reaches, when it is
+    # anchored on `col` (`NoteTile.getLeftOverhang`): a `note left of`
+    # its width, a `note over` one column half of it, any other none.
+    def left_overhang(ctx : Context, col : Column) : Float64?
+      return nil if two_columns? || column(ctx, 0) != col
+      case @note.position
+      when .left_of? then preferred_width(ctx)
+      when .over?    then preferred_width(ctx) / 2
+      else                0.0
+      end
+    end
+
+    # The outline as the oracle draws it: inset `MARGIN` from the tile,
+    # its width and height truncated to integers (`ComponentRoseNote.java:107-109`;
+    # T26 draws a 39.034 x 37.706 tile as 29 x 27), its x and y not.
+    def drawn(layout : Layout) : NoteDraw
+      ctx = layout.context
+      lo, hi, text_left = span(ctx)
+      x, y = layout.cx(lo) + MARGIN, layout.cy(@top) + MARGIN
+      ink = Rect.new(x, y, (hi - lo - 2 * MARGIN).to_i.to_f, (height(ctx) - 2 * MARGIN).to_i.to_f)
+      pad_left, _, pad_top, _ = padding
+      tx = layout.cx(text_left) + MARGIN + pad_left
+      lh = ctx.measure.line_height(NOTE_SIZE)
+      ascent = ctx.measure.ascent(NOTE_SIZE)
+      runs = lines.map_with_index do |l, i|
+        TextRun.new(l, tx, y + pad_top + ascent + i * lh, ctx.measure.width(l, NOTE_SIZE), NOTE_SIZE)
+      end
+      NoteDraw.new(@note, index, ink, runs)
+    end
+
+    def draw(layout : Layout, svg : SvgOut) : Nil
+      Svg.note(svg.body, drawn(layout), @note.shape)
+    end
+
+    # What this slice does not draw of a note yet, by name.
+    def self.check(note : Note) : Nil
+      ln = note.line_number
+      raise Refused.new("a note against a message", ln) if note.position.in?(NotePosition::Left, NotePosition::Right, NotePosition::Top, NotePosition::Bottom)
+      raise Refused.new("a merged note", ln) if note.merged?
+      raise Refused.new("a note's colour", ln) if note.color
+      raise Refused.new("a note's stereotype", ln) if note.stereotype
+      raise Refused.new("an empty note", ln) if note.text.empty?
+      raise Refused.new("creole or an escape in a note", ln) if note.text.gsub("\\n", "\n").matches?(DiagramChecks::CREOLE)
+    end
+  end
+
+  Tiles.register(Note) do |el, index, _|
+    note = el.as(Note)
+    NoteTile.check(note)
+    NoteTile.new(note, index)
+  end
+
+  class Layout
+    # Every tile, nested ones included, in stream order.
+    def each_tile(&block : Tile ->) : Nil
+      @tiles.each(&.each_tile(&block))
+    end
+
+    # Every tile, nested ones included, in stream order, as a list.
+    def all_tiles : Array(Tile)
+      result = [] of Tile
+      each_tile { |t| result << t }
+      result
+    end
+
+    # The tile of element `index` (0-based), if it has one.
+    def tile?(index : Int32) : Tile?
+      all_tiles.find(&.index.==(index))
+    end
+
+    def notes : Array(NoteDraw)
+      result = [] of NoteDraw
+      each_tile { |t| result << t.drawn(self) if t.is_a?(NoteTile) }
+      result
+    end
+  end
+
+  module Svg
+    # T26, T32, measured 2026-10-05: a `note` is its outline path then
+    # its fold's path; an `hnote` a seven-point polygon whose middle
+    # points sit at the outline's integer half-height; an `rnote` a rect.
+    # Then the text, one run per line.
+    def self.note(io : IO, n : NoteDraw, shape : NoteShape) : Nil
+      r = n.ink
+      x, y, w, h = r.x, r.y, r.w, r.h
+      style = %(style="stroke:#181818;stroke-width:0.5;")
+      case shape
+      in .folded?
+        f = NoteTile::FOLD
+        io << %(<path d="M#{num(x)},#{num(y)} L#{num(x)},#{num(y + h)} L#{num(x + w)},#{num(y + h)} L#{num(x + w)},#{num(y + f)} )
+        io << %(L#{num(x + w - f)},#{num(y)} L#{num(x)},#{num(y)}" fill="#FEFFDD" #{style}/>)
+        io << %(<path d="M#{num(x + w - f)},#{num(y)} L#{num(x + w - f)},#{num(y + f)} L#{num(x + w)},#{num(y + f)} )
+        io << %(L#{num(x + w - f)},#{num(y)}" fill="#FEFFDD" #{style}/>)
+      in .hexagon?
+        i, mid = NoteTile::HEX_INSET, y + (h.to_i // 2)
+        pts = [{x + i, y}, {x + w - i, y}, {x + w, mid}, {x + w - i, y + h}, {x + i, y + h}, {x, mid}, {x + i, y}]
+        io << %(<polygon fill="#FEFFDD" points="#{pts.join(',') { |px, py| "#{num(px)},#{num(py)}" }}" #{style}/>)
+      in .rectangle?
+        io << %(<rect fill="#FEFFDD" height="#{num(h)}" #{style} width="#{num(w)}" x="#{num(x)}" y="#{num(y)}"/>)
+      end
+      n.texts.each { |t| text(io, t) }
+    end
+  end
+end

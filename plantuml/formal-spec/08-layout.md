@@ -485,6 +485,12 @@ tab `a b` and no second label; `group a [b]` has tab `a` and `[b]`.
 - header width `= tab width + (15 + sw if a second label, else 0)`
   (`ComponentRoseGroupingHeader.java:108-118`, `commentMargin = 0`);
   the second label starts 15 right of the tab.
+- **`kw` is `group`'s first label as written**, with the whitespace
+  between it and its `[`, though the tab draws it trimmed. Measured
+  2026-10-05 under 1.2026.3: `group foo[bar]`, `group foo [bar]` and
+  `group foo  [bar]` draw `foo` alike and tabs 66.421, 69.801 and 73.181
+  wide, one 3.38 space apiece. `group [bar]`, with no first label, draws
+  a tab 2 tall whose cut corner runs above it; the shard refuses it.
 
 **A15 (frame).** Constants (`GroupingTile.java:83-92`): `MARGINX = 16`,
 `EXTERNAL_MARGINX1 = 3`, `EXTERNAL_MARGINX2 = 9`, `EXTERNAL_MARGINY = 4`,
@@ -500,6 +506,14 @@ tab `a b` and no second label; `group a [b]` has tab `a` and `[b]`.
   frame from `C_A - 16` to `frame.left + 97.701 + 16`; T38: a group over
   `B`, `C` only starts at `C_B - 16`; T40: a 176.901-wide label makes the
   frame 176.901 + 45 + 16 wide whatever the messages are.
+  A divider is a child too, spanning from the first head's left (x 0)
+  to its own width `tw' + 38` (§8.10), so a group holding one starts at
+  `-16`. An empty group's frame starts at x 0: as if its children were
+  `{16, 16}`. Both from burl-ff's G1c and G1d, 2026-10-06, alike under
+  1.2026.3 and 1.2026.8: `loop c1` / `end` puts the frame at the first
+  head's left (13) and A at 24.473; `group c1` / `B -> A : r` /
+  `== phase ==` puts the frame 16 left of A's head and A at 40.473.
+  Both are @oracle scenarios in 08's feature file.
 - **nesting:** an inner frame sits `16 + 3 = 19` inside its parent on
   the left and `16 + 9 = 25` on the right when it is the widest child
   (T39: outer left 13, inner 32; inner right 173.529, outer 198.529).
@@ -513,14 +527,55 @@ tab `a b` and no second label; `group a [b]` has tab `a` and `[b]`.
 - **the canvas, not the columns.** A frame hanging left of the first
   column moves the canvas's left edge (T36: `C_A` = 29 instead of
   21.473, so that `C_A - 16 - 3` is the left border).
-- **the column after the frame (1.2026.8).** The first column right of
-  the group's rightmost touched column is pushed so that its head starts
-  at least `16 + 9 = 25` right of the rightmost touched lifeline and 9
-  right of the frame, header included; symmetrically the group's
-  leftmost touched lifeline is kept 25 right of the lifeline before it
-  (`GroupingTile.java:367-373, 411-490, 602-666`). T41: under 1.2026.8
-  `C` moves to 9 right of the frame; **under 1.2026.3 the frame overlaps
-  `C`** and nothing moves. The spec follows 1.2026.8.
+- **the columns around the frame (1.2026.8).** 1.2026.8's
+  `GroupingTile` (read at the v1.2026.8 tag,
+  `ensureFollowingParticipantClearsFrame`,
+  `ensurePrecedingParticipantClearsFrame`, `ensureClearsTitleOf`) keeps
+  the columns outside a group clear of it with separate constraints,
+  not with the frame as drawn. With `m = 16 + 9 = 25` at the top level:
+  - **the column after the group** (the one right of the rightmost
+    touched column) starts at least `m` right of the rightmost touched
+    lifeline; `m` right of every note's, ref's and divider's right edge
+    in the group; and right of the header, measured from the leftmost
+    touched lifeline: `C_first + header + 16 - 32 - overhang + m`, i.e.
+    header + 9 at the top level. `overhang` is the reach of a note
+    anchored on that lifeline: a `note left of` its width, a `note over`
+    one column half of it, anything else 0. Messages count only through
+    the lifeline; else labels not at all (g11).
+  - **the group's own columns**: every note's and ref's left edge stays
+    `m` right of the lifeline before the leftmost touched one, and that
+    lifeline itself 25 right of it. A divider does not count on this
+    side.
+  - **a nested group** repeats both lists with `m` 25 larger, its header
+    from its own leftmost touched lifeline. An empty one touches
+    nothing and pushes nothing.
+  A column is touched by a message's ends, a note's or a ref's
+  participants (a `note across` touches all), at any depth.
+  **Under 1.2026.3 none of this exists**: the frame may overlap the
+  next column (T41) and nothing moves. The spec follows 1.2026.8.
+  Measured under 1.2026.8: T41; g4 and g10 (2026-10-05, the header and a
+  child binding); g41a-g41h below (burl-ff's G1a-G1f, 2026-10-06); and
+  89 probes, compared clean on every shape to three decimals.
+  *Corrected 2026-10-06, twice.* First written as offsets from the
+  touched columns' centres, which holds for messages only: it put a
+  nested group's next column 18.07 short (g41a) and a group holding
+  `note left of A` 46.47 too far (g41b). Then written as "9 right of
+  the frame as drawn", which put C 3.328 short when a divider pulls the
+  frame left of a `critical` header, and missed that a note's box moves
+  the group's own columns (g41c-g41h). **The 2026-10-05 line "the
+  leftmost-lifeline arm cannot bind, so it is not written" was wrong**:
+  for messages alone it cannot, since two head centres are never under
+  27 apart, but a note's or a ref's box binds it (g41c, g41d).
+  - **An else label does not push.** It widens the frame (A16) but not
+    the next column: a 176.219 label over `A -> B` makes a 183.219
+    frame, and `C` stays at 110.983 under it (2026-10-05, 1.2026.8).
+  - **A note over two columns, or across**, reaches `min(x, B_1)` to
+    `max(x + w, D_2)` (`NoteTile.java:279-296`), for the frame and the
+    canvas, where `x .. x + w` is its box when the text is wider than
+    the heads, and its drawn outline (the box less 5 each side) when the
+    box is stretched to them. Alike under both versions: `note over A, L
+    : x`, L's head 120.68 wide, puts the frame 16 left of the outline,
+    19.433 left of A's head (an @oracle scenario in 08's feature file).
 - **unclosed group:** closed at the end of the diagram (T42).
 
 **A16 (else).** An `else` is a tile inside its group: a dashed line
@@ -531,7 +586,11 @@ across the whole frame at the tile's top, and its bracketed label
 T37 under 1.2026.8: the line at 150.186 right under the previous
 message's tile (149.186), the next message's arrow at 193.874 = 149.186
 + 20.982 + 23.706. **1.2026.3 differs:** the line is 10 lower and the
-tile 12 taller (T37). The spec follows 1.2026.8.
+tile 12 taller (T37). The spec follows 1.2026.8. The label's baseline is
+the line + 2 + its ascent (T37: 163.945), and its right end, as A15's
+frame reads it, is `frame.left + 5 + width + 2`. Measured 2026-10-05
+under 1.2026.8: `[a very very long else label here]`, 176.219 wide,
+makes a frame 183.219 wide, not the 186.219 the padding would give.
 
 ### 8.10 Dividers, delays, gaps, pages
 
@@ -542,6 +601,7 @@ tile 12 taller (T37). The spec follows 1.2026.8.
 | `\|\|\|` gap | 25 | none | `HSpaceTile.java:73-75`, `SequenceDiagram.java:278-279`; T45 |
 | `\|\|N\|\|` gap | N | none | T45 |
 | `newpage` | `1 + 2 × 10` | none | `NewpageTile.java:52, 103-105`; T46 |
+| `ref over` | the frame + 5; the frame is `hh + n × lh(12) + 8`, `hh = lh(13) + 2`, starting at the tile's top | from the first named head's left + 2 to the last one's right - 2, at least `ref` bold 13 + 45 and the widest line + 8 wide; over two columns or more the last is pushed to fit, over one the frame overhangs and widens the canvas (its extent ± 2). The tab is drawn at integer size (63 × 19), `ref` at its left + 13; each line is centred, the first baseline at the top + trunc(hh) + 4 + ascent(12); a `\n` breaks | T59; nine diagrams measured 2026-10-05, 1.2026.3 and 1.2026.8 alike (`spec/render_refs_spec.cr`) |
 
 - A **divider** draws a double line at mid-height across the diagram
   and its text in a box centred on the diagram (T43: box 22..62.153 on
@@ -2411,6 +2471,531 @@ text x=69.023 y=149.377 len=6.11 fs=13 "z"
 < text x=90.573 y=195.152 fs=14 "C"
 ```
 
+The push is measured from the frame as drawn, so whatever widens the
+frame moves the column: a nested frame by its own extent (g41a: C at
+195.381, 9 right of the outer frame), and a note by its box (g41b: a
+`note left of A` inside the group puts B 9 right of the frame, at
+158.439). 1.2026.3 moves neither. Measured 2026-10-06 on the
+1.2026.8 jar (149874a, sha256 5e1ecfa8...), from burl-ff's G1 finding.
+
+```
+$ oracle.sh svg < g41a.puml   # 1.2026.3, exit 0
+@startuml
+!pragma teoz true
+participant A
+participant B
+participant C
+loop c1
+opt c2
+A -> B : m
+end
+end
+@enduml
+--- geometry
+SVG 194 x 234
+-- A
+line 48,44.068 -> 48,189.186 dashed
+-- B
+line 84.155,44.068 -> 84.155,189.186 dashed
+-- C
+line 117.129,44.068 -> 117.129,189.186 dashed
+rect x=36.527 y=10 w=22.946 h=33.068
+text x=43.527 y=31.966 len=8.946 fs=14 "A"
+rect x=72.605 y=10 w=23.1 h=33.068
+text x=79.605 y=31.966 len=9.1 fs=14 "B"
+rect x=105.705 y=10 w=22.848 h=33.068
+text x=112.705 y=31.966 len=8.848 fs=14 "C"
+rect x=36.527 y=189.186 w=22.946 h=33.068
+text x=43.527 y=211.152 len=8.946 fs=14 "A"
+rect x=72.605 y=189.186 w=23.1 h=33.068
+text x=79.605 y=211.152 len=9.1 fs=14 "B"
+rect x=105.705 y=189.186 w=22.848 h=33.068
+text x=112.705 y=211.152 len=8.848 fs=14 "C"
+path M13,56.068 L86.704,56.068 L86.704,65.774 L76.704,75.774 L13,75.774 L13,56.068
+rect x=13 y=56.068 w=161.957 h=109.118
+text x=28 y=70.965 len=28.704 fs=13 "loop"
+text x=101.704 y=69.827 len=20.185 fs=11 "[c1]"
+path M32,89.774 L98.772,89.774 L98.772,99.48 L88.772,109.48 L32,109.48 L32,89.774
+rect x=32 y=89.774 w=117.957 h=61.412
+text x=47 y=104.671 len=21.772 fs=13 "opt"
+text x=113.772 y=103.533 len=20.185 fs=11 "[c2]"
+polygon 72.155,139.186,82.155,143.186,72.155,147.186,76.155,143.186
+line 48,143.186 -> 78.155,143.186
+text x=55 y=137.377 len=12.155 fs=13 "m"
+--- 1.2026.8 differs (sorted; < 1.2026.3, > 1.2026.8)
+< SVG 194 x 234
+> SVG 217 x 234
+< line 117.129,44.068 -> 117.129,189.186 dashed
+> line 195.381,44.068 -> 195.381,189.186 dashed
+< rect x=105.705 y=10 w=22.848 h=33.068
+< rect x=105.705 y=189.186 w=22.848 h=33.068
+> rect x=13 y=56.068 w=161.957 h=109.118
+> rect x=183.957 y=10 w=22.848 h=33.068
+> rect x=183.957 y=189.186 w=22.848 h=33.068
+> rect x=32 y=89.774 w=117.957 h=61.412
+< text x=112.705 y=211.152 fs=14 "C"
+< text x=112.705 y=31.966 fs=14 "C"
+> text x=190.957 y=211.152 fs=14 "C"
+> text x=190.957 y=31.966 fs=14 "C"
+```
+
+```
+$ oracle.sh svg < g41b.puml   # 1.2026.3, exit 0
+@startuml
+!pragma teoz true
+participant A
+participant B
+participant C
+loop c1
+note left of A : n1
+end
+@enduml
+--- geometry
+SVG 163 x 192
+-- A
+line 75.47,44.068 -> 75.47,147.48 dashed
+-- B
+line 108.493,44.068 -> 108.493,147.48 dashed
+-- C
+line 141.467,44.068 -> 141.467,147.48 dashed
+rect x=63.997 y=10 w=22.946 h=33.068
+text x=70.997 y=31.966 len=8.946 fs=14 "A"
+rect x=96.943 y=10 w=23.1 h=33.068
+text x=103.943 y=31.966 len=9.1 fs=14 "B"
+rect x=130.043 y=10 w=22.848 h=33.068
+text x=137.043 y=31.966 len=8.848 fs=14 "C"
+rect x=63.997 y=147.48 w=22.946 h=33.068
+text x=70.997 y=169.446 len=8.946 fs=14 "A"
+rect x=96.943 y=147.48 w=23.1 h=33.068
+text x=103.943 y=169.446 len=9.1 fs=14 "B"
+rect x=130.043 y=147.48 w=22.848 h=33.068
+text x=137.043 y=169.446 len=8.848 fs=14 "C"
+path M13,56.068 L86.704,56.068 L86.704,65.774 L76.704,75.774 L13,75.774 L13,56.068
+rect x=13 y=56.068 w=124.889 h=67.412
+text x=28 y=70.965 len=28.704 fs=13 "loop"
+text x=101.704 y=69.827 len=20.185 fs=11 "[c1]"
+path M34,90.774 L34,117.774 L70,117.774 L70,100.774 L60,90.774 L34,90.774
+path M60,90.774 L60,100.774 L70,100.774 L60,90.774
+text x=40 y=109.671 len=15.47 fs=13 "n1"
+--- 1.2026.8 differs (sorted; < 1.2026.3, > 1.2026.8)
+< SVG 163 x 192
+> SVG 213 x 192
+< line 108.493,44.068 -> 108.493,147.48 dashed
+< line 141.467,44.068 -> 141.467,147.48 dashed
+> line 158.439,44.068 -> 158.439,147.48 dashed
+> line 191.413,44.068 -> 191.413,147.48 dashed
+> rect x=13 y=56.068 w=124.889 h=67.412
+< rect x=130.043 y=10 w=22.848 h=33.068
+< rect x=130.043 y=147.48 w=22.848 h=33.068
+> rect x=146.889 y=10 w=23.1 h=33.068
+> rect x=146.889 y=147.48 w=23.1 h=33.068
+> rect x=179.989 y=10 w=22.848 h=33.068
+> rect x=179.989 y=147.48 w=22.848 h=33.068
+< rect x=96.943 y=10 w=23.1 h=33.068
+< rect x=96.943 y=147.48 w=23.1 h=33.068
+< text x=103.943 y=169.446 fs=14 "B"
+< text x=103.943 y=31.966 fs=14 "B"
+< text x=137.043 y=169.446 fs=14 "C"
+< text x=137.043 y=31.966 fs=14 "C"
+> text x=153.889 y=169.446 fs=14 "B"
+> text x=153.889 y=31.966 fs=14 "B"
+> text x=186.989 y=169.446 fs=14 "C"
+> text x=186.989 y=31.966 fs=14 "C"
+```
+
+burl-ff's G1e and G1f (2026-10-06) are the rest of 1.2026.8's
+`GroupingTile` clearance (v1.2026.8 tag,
+`ensureFollowingParticipantClearsFrame`,
+`ensurePrecedingParticipantClearsFrame`), and 1.2026.3 moves nothing
+in any of them. The group's own columns move too: a note's box (g41c,
+B to 58.023 so the frame starts 9 right of A's lifeline; g41d, C to
+100.313). For a note over two columns and for a ref, the header is
+measured from the leftmost touched lifeline, not the box (g41e,
+g41f). A nested group's header is measured 25 further out, and an
+empty nested group, touching nothing, pushes nothing (g41g, g41h).
+Same jar.
+
+```
+$ oracle.sh svg < g41c.puml   # 1.2026.3, exit 0
+@startuml
+!pragma teoz true
+participant A
+participant B
+participant C
+loop x
+note over B, C : bc
+end
+@enduml
+--- geometry
+SVG 165 x 192
+-- A
+line 21.473,44.068 -> 21.473,147.48 dashed
+-- B
+line 54.496,44.068 -> 54.496,147.48 dashed
+-- C
+line 87.47,44.068 -> 87.47,147.48 dashed
+rect x=10 y=10 w=22.946 h=33.068
+text x=17 y=31.966 len=8.946 fs=14 "A"
+rect x=42.946 y=10 w=23.1 h=33.068
+text x=49.946 y=31.966 len=9.1 fs=14 "B"
+rect x=76.046 y=10 w=22.848 h=33.068
+text x=83.046 y=31.966 len=8.848 fs=14 "C"
+rect x=10 y=147.48 w=22.946 h=33.068
+text x=17 y=169.446 len=8.946 fs=14 "A"
+rect x=42.946 y=147.48 w=23.1 h=33.068
+text x=49.946 y=169.446 len=9.1 fs=14 "B"
+rect x=76.046 y=147.48 w=22.848 h=33.068
+text x=83.046 y=169.446 len=8.848 fs=14 "C"
+path M26.946,56.068 L100.65,56.068 L100.65,65.774 L90.65,75.774 L26.946,75.774 L26.946,56.068
+rect x=26.946 y=56.068 w=118.792 h=67.412
+text x=41.946 y=70.965 len=28.704 fs=13 "loop"
+text x=115.65 y=69.827 len=14.088 fs=11 "[x]"
+path M48.009,90.774 L48.009,117.774 L93.009,117.774 L93.009,100.774 L83.009,90.774 L48.009,90.774
+path M83.009,90.774 L83.009,100.774 L93.009,100.774 L83.009,90.774
+text x=59.365 y=109.671 len=14.235 fs=13 "bc"
+--- 1.2026.8 differs (sorted; < 1.2026.3, > 1.2026.8)
+< SVG 165 x 192
+> SVG 169 x 192
+< line 54.496,44.068 -> 54.496,147.48 dashed
+> line 58.023,44.068 -> 58.023,147.48 dashed
+< line 87.47,44.068 -> 87.47,147.48 dashed
+> line 90.997,44.068 -> 90.997,147.48 dashed
+< path M26.946,56.068 L100.65,56.068 L100.65,65.774 L90.65,75.774 L26.946,75.774 L26.946,56.068
+> path M30.473,56.068 L104.177,56.068 L104.177,65.774 L94.177,75.774 L30.473,75.774 L30.473,56.068
+< path M48.009,90.774 L48.009,117.774 L93.009,117.774 L93.009,100.774 L83.009,90.774 L48.009,90.774
+> path M51.536,90.774 L51.536,117.774 L96.536,117.774 L96.536,100.774 L86.536,90.774 L51.536,90.774
+< path M83.009,90.774 L83.009,100.774 L93.009,100.774 L83.009,90.774
+> path M86.536,90.774 L86.536,100.774 L96.536,100.774 L86.536,90.774
+< rect x=26.946 y=56.068 w=118.792 h=67.412
+> rect x=30.473 y=56.068 w=118.792 h=67.412
+> rect x=30.473 y=56.068 w=118.792 h=67.412
+< rect x=42.946 y=10 w=23.1 h=33.068
+< rect x=42.946 y=147.48 w=23.1 h=33.068
+> rect x=46.473 y=10 w=23.1 h=33.068
+> rect x=46.473 y=147.48 w=23.1 h=33.068
+< rect x=76.046 y=10 w=22.848 h=33.068
+< rect x=76.046 y=147.48 w=22.848 h=33.068
+> rect x=79.573 y=10 w=22.848 h=33.068
+> rect x=79.573 y=147.48 w=22.848 h=33.068
+< text x=115.65 y=69.827 fs=11 "[x]"
+> text x=119.177 y=69.827 fs=11 "[x]"
+< text x=41.946 y=70.965 fs=13 "loop"
+> text x=45.473 y=70.965 fs=13 "loop"
+< text x=49.946 y=169.446 fs=14 "B"
+< text x=49.946 y=31.966 fs=14 "B"
+> text x=53.473 y=169.446 fs=14 "B"
+> text x=53.473 y=31.966 fs=14 "B"
+< text x=59.365 y=109.671 fs=13 "bc"
+> text x=62.892 y=109.671 fs=13 "bc"
+< text x=83.046 y=169.446 fs=14 "C"
+< text x=83.046 y=31.966 fs=14 "C"
+> text x=86.573 y=169.446 fs=14 "C"
+> text x=86.573 y=31.966 fs=14 "C"
+```
+
+```
+$ oracle.sh svg < g41d.puml   # 1.2026.3, exit 0
+@startuml
+!pragma teoz true
+participant A
+participant B
+participant C
+loop x
+rnote over C : rect
+end
+@enduml
+--- geometry
+SVG 189 x 190
+-- A
+line 21.473,44.068 -> 21.473,145.48 dashed
+-- B
+line 54.496,44.068 -> 54.496,145.48 dashed
+-- C
+line 87.47,44.068 -> 87.47,145.48 dashed
+rect x=10 y=10 w=22.946 h=33.068
+text x=17 y=31.966 len=8.946 fs=14 "A"
+rect x=42.946 y=10 w=23.1 h=33.068
+text x=49.946 y=31.966 len=9.1 fs=14 "B"
+rect x=76.046 y=10 w=22.848 h=33.068
+text x=83.046 y=31.966 len=8.848 fs=14 "C"
+rect x=10 y=145.48 w=22.946 h=33.068
+text x=17 y=167.446 len=8.946 fs=14 "A"
+rect x=42.946 y=145.48 w=23.1 h=33.068
+text x=49.946 y=167.446 len=9.1 fs=14 "B"
+rect x=76.046 y=145.48 w=22.848 h=33.068
+text x=83.046 y=167.446 len=8.848 fs=14 "C"
+path M50.653,56.068 L124.357,56.068 L124.357,65.774 L114.357,75.774 L50.653,75.774 L50.653,56.068
+rect x=50.653 y=56.068 w=118.792 h=65.412
+text x=65.653 y=70.965 len=28.704 fs=13 "loop"
+text x=139.357 y=69.827 len=14.088 fs=11 "[x]"
+rect x=71.653 y=90.774 w=31 h=25
+text x=75.653 y=108.671 len=23.634 fs=13 "rect"
+--- 1.2026.8 differs (sorted; < 1.2026.3, > 1.2026.8)
+< SVG 189 x 190
+> SVG 202 x 190
+> line 100.313,44.068 -> 100.313,145.48 dashed
+< line 87.47,44.068 -> 87.47,145.48 dashed
+< path M50.653,56.068 L124.357,56.068 L124.357,65.774 L114.357,75.774 L50.653,75.774 L50.653,56.068
+> path M63.496,56.068 L137.2,56.068 L137.2,65.774 L127.2,75.774 L63.496,75.774 L63.496,56.068
+< rect x=50.653 y=56.068 w=118.792 h=65.412
+> rect x=63.496 y=56.068 w=118.792 h=65.412
+> rect x=63.496 y=56.068 w=118.792 h=65.412
+< rect x=71.653 y=90.774 w=31 h=25
+< rect x=76.046 y=10 w=22.848 h=33.068
+< rect x=76.046 y=145.48 w=22.848 h=33.068
+> rect x=84.496 y=90.774 w=31 h=25
+> rect x=88.889 y=10 w=22.848 h=33.068
+> rect x=88.889 y=145.48 w=22.848 h=33.068
+< text x=139.357 y=69.827 fs=11 "[x]"
+> text x=152.2 y=69.827 fs=11 "[x]"
+< text x=65.653 y=70.965 fs=13 "loop"
+< text x=75.653 y=108.671 fs=13 "rect"
+> text x=78.496 y=70.965 fs=13 "loop"
+< text x=83.046 y=167.446 fs=14 "C"
+< text x=83.046 y=31.966 fs=14 "C"
+> text x=88.496 y=108.671 fs=13 "rect"
+> text x=95.889 y=167.446 fs=14 "C"
+> text x=95.889 y=31.966 fs=14 "C"
+```
+
+```
+$ oracle.sh svg < g41e.puml   # 1.2026.3, exit 0
+@startuml
+!pragma teoz true
+participant A
+participant B
+participant C
+loop x
+note over A, B : two cols
+end
+@enduml
+--- geometry
+SVG 151 x 192
+-- A
+line 52.91,44.068 -> 52.91,147.48 dashed
+-- B
+line 85.933,44.068 -> 85.933,147.48 dashed
+-- C
+line 118.906,44.068 -> 118.906,147.48 dashed
+rect x=41.437 y=10 w=22.946 h=33.068
+text x=48.437 y=31.966 len=8.946 fs=14 "A"
+rect x=74.382 y=10 w=23.1 h=33.068
+text x=81.382 y=31.966 len=9.1 fs=14 "B"
+rect x=107.483 y=10 w=22.848 h=33.068
+text x=114.483 y=31.966 len=8.848 fs=14 "C"
+rect x=41.437 y=147.48 w=22.946 h=33.068
+text x=48.437 y=169.446 len=8.946 fs=14 "A"
+rect x=74.382 y=147.48 w=23.1 h=33.068
+text x=81.382 y=169.446 len=9.1 fs=14 "B"
+rect x=107.483 y=147.48 w=22.848 h=33.068
+text x=114.483 y=169.446 len=8.848 fs=14 "C"
+path M13,56.068 L86.704,56.068 L86.704,65.774 L76.704,75.774 L13,75.774 L13,56.068
+rect x=13 y=56.068 w=118.792 h=67.412
+text x=28 y=70.965 len=28.704 fs=13 "loop"
+text x=101.704 y=69.827 len=14.088 fs=11 "[x]"
+path M34,90.774 L34,117.774 L104,117.774 L104,100.774 L94,90.774 L34,90.774
+path M94,90.774 L94,100.774 L104,100.774 L94,90.774
+text x=40 y=109.671 len=49.842 fs=13 "two cols"
+--- 1.2026.8 differs (sorted; < 1.2026.3, > 1.2026.8)
+< SVG 151 x 192
+> SVG 198 x 192
+< line 118.906,44.068 -> 118.906,147.48 dashed
+> line 176.126,44.068 -> 176.126,147.48 dashed
+< rect x=107.483 y=10 w=22.848 h=33.068
+< rect x=107.483 y=147.48 w=22.848 h=33.068
+> rect x=13 y=56.068 w=118.792 h=67.412
+> rect x=164.702 y=10 w=22.848 h=33.068
+> rect x=164.702 y=147.48 w=22.848 h=33.068
+< rect x=74.382 y=10 w=23.1 h=33.068
+< rect x=74.382 y=147.48 w=23.1 h=33.068
+> rect x=74.383 y=10 w=23.1 h=33.068
+> rect x=74.383 y=147.48 w=23.1 h=33.068
+< text x=114.483 y=169.446 fs=14 "C"
+< text x=114.483 y=31.966 fs=14 "C"
+> text x=171.702 y=169.446 fs=14 "C"
+> text x=171.702 y=31.966 fs=14 "C"
+< text x=81.382 y=169.446 fs=14 "B"
+< text x=81.382 y=31.966 fs=14 "B"
+> text x=81.383 y=169.446 fs=14 "B"
+> text x=81.383 y=31.966 fs=14 "B"
+```
+
+```
+$ oracle.sh svg < g41f.puml   # 1.2026.3, exit 0
+@startuml
+!pragma teoz true
+participant A
+participant B
+participant C
+loop x
+ref over A, B : sub
+end
+@enduml
+--- geometry
+SVG 151 x 203
+-- A
+line 40.473,44.068 -> 40.473,158.824 dashed
+-- B
+line 84.842,44.068 -> 84.842,158.824 dashed
+-- C
+line 117.816,44.068 -> 117.816,158.824 dashed
+rect x=29 y=10 w=22.946 h=33.068
+text x=36 y=31.966 len=8.946 fs=14 "A"
+rect x=73.292 y=10 w=23.1 h=33.068
+text x=80.292 y=31.966 len=9.1 fs=14 "B"
+rect x=106.392 y=10 w=22.848 h=33.068
+text x=113.392 y=31.966 len=8.848 fs=14 "C"
+rect x=29 y=158.824 w=22.946 h=33.068
+text x=36 y=180.79 len=8.946 fs=14 "A"
+rect x=73.292 y=158.824 w=23.1 h=33.068
+text x=80.292 y=180.79 len=9.1 fs=14 "B"
+rect x=106.392 y=158.824 w=22.848 h=33.068
+text x=113.392 y=180.79 len=8.848 fs=14 "C"
+path M13,56.068 L86.704,56.068 L86.704,65.774 L76.704,75.774 L13,75.774 L13,56.068
+rect x=13 y=56.068 w=118.792 h=78.756
+text x=28 y=70.965 len=28.704 fs=13 "loop"
+text x=101.704 y=69.827 len=14.088 fs=11 "[x]"
+rect x=31 y=85.774 w=63.392 h=44.05
+path M31,85.774 L94,85.774 L94,94.774 L84,104.774 L31,104.774 L31,85.774
+text x=44 y=101.671 len=18.392 fs=13 "ref"
+text x=52.424 y=121.602 len=20.544 fs=12 "sub"
+--- 1.2026.8 differs (sorted; < 1.2026.3, > 1.2026.8)
+< SVG 151 x 203
+> SVG 186 x 203
+< line 117.816,44.068 -> 117.816,158.824 dashed
+> line 163.689,44.068 -> 163.689,158.824 dashed
+< rect x=106.392 y=10 w=22.848 h=33.068
+< rect x=106.392 y=158.824 w=22.848 h=33.068
+> rect x=13 y=56.068 w=118.792 h=78.756
+> rect x=152.265 y=10 w=22.848 h=33.068
+> rect x=152.265 y=158.824 w=22.848 h=33.068
+< text x=113.392 y=180.79 fs=14 "C"
+< text x=113.392 y=31.966 fs=14 "C"
+> text x=159.265 y=180.79 fs=14 "C"
+> text x=159.265 y=31.966 fs=14 "C"
+```
+
+```
+$ oracle.sh svg < g41g.puml   # 1.2026.3, exit 0
+@startuml
+!pragma teoz true
+participant A
+participant B
+participant C
+loop c1
+opt
+A -> B : hi
+end
+end
+@enduml
+--- geometry
+SVG 159 x 234
+-- A
+line 48,44.068 -> 48,189.186 dashed
+-- B
+line 83.388,44.068 -> 83.388,189.186 dashed
+-- C
+line 116.362,44.068 -> 116.362,189.186 dashed
+rect x=36.527 y=10 w=22.946 h=33.068
+text x=43.527 y=31.966 len=8.946 fs=14 "A"
+rect x=71.838 y=10 w=23.1 h=33.068
+text x=78.838 y=31.966 len=9.1 fs=14 "B"
+rect x=104.938 y=10 w=22.848 h=33.068
+text x=111.938 y=31.966 len=8.848 fs=14 "C"
+rect x=36.527 y=189.186 w=22.946 h=33.068
+text x=43.527 y=211.152 len=8.946 fs=14 "A"
+rect x=71.838 y=189.186 w=23.1 h=33.068
+text x=78.838 y=211.152 len=9.1 fs=14 "B"
+rect x=104.938 y=189.186 w=22.848 h=33.068
+text x=111.938 y=211.152 len=8.848 fs=14 "C"
+path M13,56.068 L86.704,56.068 L86.704,65.774 L76.704,75.774 L13,75.774 L13,56.068
+rect x=13 y=56.068 w=126.772 h=109.118
+text x=28 y=70.965 len=28.704 fs=13 "loop"
+text x=101.704 y=69.827 len=20.185 fs=11 "[c1]"
+path M32,89.774 L98.772,89.774 L98.772,99.48 L88.772,109.48 L32,109.48 L32,89.774
+rect x=32 y=89.774 w=82.772 h=61.412
+text x=47 y=104.671 len=21.772 fs=13 "opt"
+polygon 71.388,139.186,81.388,143.186,71.388,147.186,75.388,143.186
+line 48,143.186 -> 77.388,143.186
+text x=55 y=137.377 len=11.388 fs=13 "hi"
+--- 1.2026.8 differs (sorted; < 1.2026.3, > 1.2026.8)
+< SVG 159 x 234
+> SVG 199 x 234
+< line 116.362,44.068 -> 116.362,189.186 dashed
+> line 177.313,44.068 -> 177.313,189.186 dashed
+< rect x=104.938 y=10 w=22.848 h=33.068
+< rect x=104.938 y=189.186 w=22.848 h=33.068
+> rect x=13 y=56.068 w=126.772 h=109.118
+> rect x=165.889 y=10 w=22.848 h=33.068
+> rect x=165.889 y=189.186 w=22.848 h=33.068
+> rect x=32 y=89.774 w=82.772 h=61.412
+< text x=111.938 y=211.152 fs=14 "C"
+< text x=111.938 y=31.966 fs=14 "C"
+> text x=172.889 y=211.152 fs=14 "C"
+> text x=172.889 y=31.966 fs=14 "C"
+```
+
+```
+$ oracle.sh svg < g41h.puml   # 1.2026.3, exit 0
+@startuml
+!pragma teoz true
+participant A
+participant B
+participant C
+loop c1
+opt x
+end
+A -> B : hi
+end
+@enduml
+--- geometry
+SVG 188 x 234
+-- A
+line 43.473,44.068 -> 43.473,189.186 dashed
+-- B
+line 78.861,44.068 -> 78.861,189.186 dashed
+-- C
+line 111.835,44.068 -> 111.835,189.186 dashed
+rect x=32 y=10 w=22.946 h=33.068
+text x=39 y=31.966 len=8.946 fs=14 "A"
+rect x=67.311 y=10 w=23.1 h=33.068
+text x=74.311 y=31.966 len=9.1 fs=14 "B"
+rect x=100.411 y=10 w=22.848 h=33.068
+text x=107.411 y=31.966 len=8.848 fs=14 "C"
+rect x=32 y=189.186 w=22.946 h=33.068
+text x=39 y=211.152 len=8.946 fs=14 "A"
+rect x=67.311 y=189.186 w=23.1 h=33.068
+text x=74.311 y=211.152 len=9.1 fs=14 "B"
+rect x=100.411 y=189.186 w=22.848 h=33.068
+text x=107.411 y=211.152 len=8.848 fs=14 "C"
+path M13,56.068 L86.704,56.068 L86.704,65.774 L76.704,75.774 L13,75.774 L13,56.068
+rect x=13 y=56.068 w=155.86 h=109.118
+text x=28 y=70.965 len=28.704 fs=13 "loop"
+text x=101.704 y=69.827 len=20.185 fs=11 "[c1]"
+path M32,89.774 L98.772,89.774 L98.772,99.48 L88.772,109.48 L32,109.48 L32,89.774
+rect x=32 y=89.774 w=111.86 h=29.706
+text x=47 y=104.671 len=21.772 fs=13 "opt"
+text x=113.772 y=103.533 len=14.088 fs=11 "[x]"
+polygon 66.861,153.186,76.861,157.186,66.861,161.186,70.861,157.186
+line 43.473,157.186 -> 72.861,157.186
+text x=50.473 y=151.377 len=11.388 fs=13 "hi"
+--- 1.2026.8 differs (sorted; < 1.2026.3, > 1.2026.8)
+< SVG 188 x 234
+> SVG 195 x 234
+< line 111.835,44.068 -> 111.835,189.186 dashed
+> line 172.786,44.068 -> 172.786,189.186 dashed
+< rect x=100.411 y=10 w=22.848 h=33.068
+< rect x=100.411 y=189.186 w=22.848 h=33.068
+> rect x=13 y=56.068 w=155.86 h=109.118
+> rect x=161.362 y=10 w=22.848 h=33.068
+> rect x=161.362 y=189.186 w=22.848 h=33.068
+> rect x=32 y=89.774 w=111.86 h=29.706
+< text x=107.411 y=211.152 fs=14 "C"
+< text x=107.411 y=31.966 fs=14 "C"
+> text x=168.362 y=211.152 fs=14 "C"
+> text x=168.362 y=31.966 fs=14 "C"
+```
+
 ### T42. An unclosed group is closed at the end of the diagram
 
 ```
@@ -3662,8 +4247,8 @@ first, then extended.
 | `!pragma teoz true` | Selects teoz (1.2026.3), no-op (1.2026.8) | **Recorded as a `Pragma` (07, "pragma teoz is recorded as a no-op"); the renderer lays it out as the engine it always is, and refuses any other pragma by name** (2026-10-04, plan 318 slice 1; was "refused as `Unsupported`") | Agrees with the oracle's picture: teoz either way |
 | Pixel constants and fonts | 13/14/11 pt SansSerif, the values of §8.15 | **The oracle's**: §8.15's constants, and text measured from width tables generated from the oracle's own Noto Sans and Hack, exact at the oracle's four decimals (2026-10-04, plan 318 decision E and "Match PlantUML"; was "burl's font measure and its own constants") | The shard reproduces the Java's picture; `src/plantuml/render/metrics.cr` |
 | Glyph sizes for actor, boundary, control, entity, database, queue | PlantUML's drawings (§8.2) | burl's glyphs, whose sizes enter A3 | Same reason |
-| Drawn note size | Truncated to integers (`ComponentRoseNote.java:107-109`) | Exact | Truncation is an artefact of the drawing code, not layout |
-| A note wider than the room beside its lifeline | Overlaps the neighbouring column; the canvas grows on that side (§8.8, T28, T29) | **Proposed:** the note's overflow joins the column spacing, `B_{i+1} ≥ D_i + marginAfter_i + 10 + marginBefore_{i+1}`, so the note pushes its neighbour | A note drawn over another participant's lifeline is unreadable; the oracle's own code records the margin and loses it to an ordering accident (`LivingSpace.java:301-340`). Tagged `@differs` in the feature |
+| Drawn note size | Truncated to integers (`ComponentRoseNote.java:107-109`) | **Truncated too** (the tile stays exact) | *Turned to the oracle 2026-10-05, plan 318 slice 4:* the coordinator's call within Paul's ruling G, since it is what the oracle draws (T26: 29 by 27). Until then burl drew the exact size, reasoning that truncation is an artefact of the drawing code, not layout |
+| A note wider than the room beside its lifeline | Overlaps the neighbouring column; the canvas grows on that side (§8.8, T28, T29) | **Overlaps, as the oracle does** | *Turned to the oracle 2026-10-05, plan 318 slice 4:* Paul ruled "Overlap, like PlantUML", then "Match PlantUML, as a rule". The `@differs` scenario `A wide note pushes the next column clear of itself` is retired. Until then this row PROPOSED that the overflow join the column spacing, `B_{i+1} ≥ D_i + marginAfter_i + 10 + marginBefore_{i+1}`, because a note over another lifeline is unreadable and the oracle's own code records the margin and loses it to an ordering accident (`LivingSpace.java:301-340`) |
 | `A -> B ++` then directly `destroy B` | Draws neither the bar nor the cross (T50) | Draws the cross at the message's arrow and no bar (a zero-length activation) | The oracle's output drops a destroy the source asked for |
 | The column after a group | 1.2026.3: the frame may overlap it; 1.2026.8: pushed 9 clear (T41) | 1.2026.8 | Follows the `CONFORMANCE.md` oracle |
 | `else` row height | 1.2026.3: 12 taller than 1.2026.8 (T37) | 1.2026.8 | Same |

@@ -828,8 +828,8 @@ Feature: Layout of a sequence diagram
       """
     When it is laid out
     Then the note at element 2 spans columns "A" to "B"
-    And the lifeline of "A" is inside the note at element 2
-    And the lifeline of "B" is inside the note at element 2
+    And the note at element 2 overlaps the lifeline of "A"
+    And the note at element 2 overlaps the lifeline of "B"
 
   # T27 n05: over A, C covers B too
   @renderer
@@ -844,7 +844,7 @@ Feature: Layout of a sequence diagram
       @enduml
       """
     When it is laid out
-    Then the lifeline of "B" is inside the note at element 4
+    Then the note at element 4 overlaps the lifeline of "B"
 
   # T28: the note covers B's lifeline, B stays 33.023 from A
   @oracle
@@ -874,19 +874,6 @@ Feature: Layout of a sequence diagram
       """
     When it is run through the oracle as svg
     Then the note at element 3 overlaps the lifeline of "A"
-
-  # 08-layout.md, Where burl differs: a note's overflow joins the column spacing
-  @renderer @differs
-  Scenario: A wide note pushes the next column clear of itself
-    Given the diagram:
-      """
-      @startuml
-      A -> B : x
-      note right of A : a much much wider note text
-      @enduml
-      """
-    When it is laid out
-    Then the note at element 2 is left of the lifeline of "B"
 
   # T33 n11: `note left` after a message attaches to it, left of its left end
   @renderer
@@ -1020,6 +1007,65 @@ Feature: Layout of a sequence diagram
     When it is run through the oracle as svg
     Then the frame of the group at element 4 is 19 pixels right of the frame of the group at element 3
 
+  # burl-ff's G1c (2026-10-06): an empty group's frame starts at the
+  # first head's left, not 16 left of it; 1.2026.3 and 1.2026.8 agree
+  @oracle
+  Scenario: The oracle starts an empty group's frame at the first head
+    Given the diagram:
+      """
+      @startuml
+      !pragma teoz true
+      participant A
+      participant B
+      participant C
+      loop c1
+      end
+      @enduml
+      """
+    When it is run through the oracle as svg
+    Then the head of "A" is 0 pixels right of the frame of the group at element 5
+    And the lifeline of "A" is 11.473 pixels right of the frame of the group at element 5
+
+  # burl-ff's G1d (2026-10-06): a divider spans every column, so a group
+  # holding one encloses the first head; 1.2026.3 and 1.2026.8 agree
+  @oracle
+  Scenario: The oracle widens a group holding a divider to the first head
+    Given the diagram:
+      """
+      @startuml
+      !pragma teoz true
+      participant A
+      participant B
+      participant C
+      group c1
+      B -> A : r
+      == phase ==
+      end
+      @enduml
+      """
+    When it is run through the oracle as svg
+    Then the head of "A" is 16 pixels right of the frame of the group at element 5
+    And the lifeline of "A" is 27.473 pixels right of the frame of the group at element 5
+
+  # burl-ff's G1e (2026-10-06): a note over two columns stretched to
+  # their heads reaches its drawn outline, not its padded box, so the
+  # frame starts 16 left of the outline; 1.2026.3 and 1.2026.8 agree
+  @oracle
+  Scenario: The oracle frames a stretched note over two columns by its outline
+    Given the diagram:
+      """
+      @startuml
+      !pragma teoz true
+      participant A
+      participant "Somebody Long" as L
+      group g
+      note over A, L : x
+      end
+      @enduml
+      """
+    When it is run through the oracle as svg
+    Then the head of "A" is 35.433 pixels right of the frame of the group at element 4
+
   # T37: the else line lies between the two branches' arrows
   @renderer
   Scenario: An else line separates the branches across the whole frame
@@ -1089,8 +1135,8 @@ Feature: Layout of a sequence diagram
     When it is laid out
     Then message 1's arrow is above the divider at element 2
     And the divider at element 2 is above message 2's arrow
-    And the lifeline of "A" is inside the divider at element 2
-    And the lifeline of "B" is inside the divider at element 2
+    And the divider at element 2 overlaps the lifeline of "A"
+    And the divider at element 2 overlaps the lifeline of "B"
 
   # T43: 17.706 + 8 + 20
   @oracle
@@ -1119,8 +1165,7 @@ Feature: Layout of a sequence diagram
       @enduml
       """
     When it is laid out
-    Then the spacer at element 2 is a gap of 45 pixels
-    And the row of element 2 is 45 pixels tall
+    Then the row of element 2 is 45 pixels tall
 
   # T45: 132.48 - 83.774 - 23.706
   @renderer

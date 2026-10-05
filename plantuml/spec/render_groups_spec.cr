@@ -1,0 +1,172 @@
+require "./spec_helper"
+require "../src/plantuml/render"
+
+# Plan 318 slice 4: groups. Where 1.2026.3 and 1.2026.8 agree the shard
+# draws 1.2026.3's SVG byte for byte (two fixtures, recorded 2026-10-05
+# with the `<?plantuml ...?>` instructions cut, as slice 1's are). Where
+# they differ -- an `else` (T37) and the column after a group (T41) --
+# the geometry is 1.2026.8's (ruling I), checked here against numbers
+# read off 1.2026.8's SVG the same day, to its three decimals.
+module RenderGroupsSpec
+  def self.layout(body : String) : PlantUML::Render::Layout
+    PlantUML::Render::Layout.compute(PlantUML.parse("@startuml\n!pragma teoz true\n#{body}\n@enduml\n"))
+  end
+
+  def self.fixture(name : String) : String
+    File.read(Path[__DIR__, "fixtures", "render", name])
+  end
+
+  def self.frame(l : PlantUML::Render::Layout, k = 0) : {Float64, Float64, Float64, Float64}
+    f = l.groups[k][1].frame
+    {f.x, f.y, f.w, f.h}.map(&.round(3))
+  end
+
+  def self.lifelines(l : PlantUML::Render::Layout) : Array(Float64)
+    l.columns.map(&.x.round(3))
+  end
+end
+
+describe "slice 4's groups, against the oracle's SVG" do
+  # T39: an `alt` holding a `loop`, the inner frame 19 right of the outer.
+  it "draws a nested group byte for byte as 1.2026.3 did (groups-nested.svg)" do
+    l = RenderGroupsSpec.layout("A -> B : x\nalt ok\nloop inner\nA -> B : y\nend\nend")
+    PlantUML::Render::Svg.render(l).should eq(RenderGroupsSpec.fixture("groups-nested.svg"))
+  end
+
+  # A14, G8: `group`'s first label in the tab, the bracketed second
+  # label 15 right of it; the tab sized with the space before `[`.
+  it "draws a group's two labels byte for byte as 1.2026.3 did (groups-second-label.svg)" do
+    l = RenderGroupsSpec.layout("A -> B : x\ngroup a long label [second]\nA -> B : y\nend")
+    PlantUML::Render::Svg.render(l).should eq(RenderGroupsSpec.fixture("groups-second-label.svg"))
+  end
+
+  it "sizes a group's tab by its label as written, a space apiece before the `[`" do
+    {"foo[bar]" => 79.421, "foo [bar]" => 82.801, "foo  [bar]" => 86.181}.each do |label, right|
+      l = RenderGroupsSpec.layout("A -> B : x\ngroup #{label}\nA -> B : y\nend")
+      l.groups[0][1].tab.right.round(3).should eq(right)
+    end
+  end
+
+  # T37 under 1.2026.8: the else tile is 20.982, its line 1 below its top.
+  it "lays an else out as 1.2026.8 does" do
+    l = RenderGroupsSpec.layout("A -> B : x\nalt ok\nA -> B : y\nelse other\nA -> B : z\nend")
+    RenderGroupsSpec.frame(l).should eq({13.0, 87.774, 113.701, 114.1})
+    l.groups[0][1].elses.map(&.[0].round(3)).should eq([150.186])
+    label = l.groups[0][1].elses[0][1].not_nil!
+    {label.text, label.x.round(3), label.y.round(3)}.should eq({"[other]", 18.0, 163.945})
+    {l.width_px, l.height_px}.should eq({146, 270})
+  end
+
+  # g11: a wide else label widens the frame to the label plus 7, and
+  # does not push the next column.
+  it "widens the frame for a long else label, and pushes nothing" do
+    l = RenderGroupsSpec.layout("participant A\nparticipant B\nparticipant C\nA -> B : x\nalt\nA -> B : y\n" \
+                                "else a very very long else label here\nA -> B : z\nend\nB -> C : w")
+    RenderGroupsSpec.frame(l).should eq({13.0, 87.774, 183.219, 114.1})
+    RenderGroupsSpec.lifelines(l).should eq([29.0, 62.023, 110.983])
+  end
+
+  # T41 under 1.2026.8, its two arms: g4's long header pushes C to 9
+  # right of the frame; g10's `i -> k` pushes l 25 right of k.
+  it "pushes the column after a group clear of its header (T41)" do
+    l = RenderGroupsSpec.layout("participant A\nparticipant B\nparticipant C\nA -> B : x\n" \
+                                "alt a much longer header label\nA -> B : y\nend\nB -> C : z")
+    RenderGroupsSpec.frame(l).should eq({13.0, 87.774, 250.122, 61.412})
+    RenderGroupsSpec.lifelines(l).should eq([29.0, 62.023, 283.546])
+  end
+
+  it "pushes the column after a group clear of its children (T41)" do
+    l = RenderGroupsSpec.layout("participant i\nparticipant j\nparticipant k\nparticipant l\ni -> k\nopt\ni -> k\nend\nk -> l")
+    RenderGroupsSpec.frame(l).should eq({13.0, 70.068, 89.156, 43.706})
+    RenderGroupsSpec.lifelines(l).should eq([29.0, 56.612, 86.156, 119.962])
+  end
+
+  # burl-ff's G1 (2026-10-06), against 1.2026.8 (08 g41a, g41b): the push
+  # reads the frame as drawn, so a nested frame and a note count by their
+  # own extents, not by the columns they name.
+  it "pushes the column after nested groups clear of the outer frame (g41a)" do
+    l = RenderGroupsSpec.layout("participant A\nparticipant B\nparticipant C\nloop c1\nopt c2\nA -> B : m\nend\nend")
+    RenderGroupsSpec.lifelines(l).should eq([48.0, 84.155, 195.381])
+  end
+
+  it "pushes the columns after a group holding a note by the note's box (g41b)" do
+    l = RenderGroupsSpec.layout("participant A\nparticipant B\nparticipant C\nloop c1\nnote left of A : n1\nend")
+    RenderGroupsSpec.lifelines(l).should eq([75.47, 158.439, 191.413])
+    l = RenderGroupsSpec.layout("participant A\nparticipant B\nparticipant C\nloop c1\nnote over A : n\nend")
+    RenderGroupsSpec.lifelines(l).should eq([48.517, 158.439, 191.413])
+    l = RenderGroupsSpec.layout("participant A\nparticipant B\nparticipant C\nloop c1\nnote right of A : a wider note\nend")
+    RenderGroupsSpec.lifelines(l).should eq([29.0, 172.795, 205.769])
+  end
+
+  # burl-ff's G1c: an empty group's frame starts at the first head, so
+  # every column moves 3, not 19 (both versions: A at 24.473).
+  it "starts an empty group's frame at the first head (G1c)" do
+    l = RenderGroupsSpec.layout("participant A\nparticipant B\nparticipant C\nloop c1\nend")
+    RenderGroupsSpec.lifelines(l).should eq([24.473, 57.496, 90.47])
+    RenderGroupsSpec.frame(l).should eq({13.0, 56.068, 124.889, 29.706})
+  end
+
+  # burl-ff's G1d: a divider spans every column, so the frame reaches
+  # the first head (A at 40.473 under both versions). Under 1.2026.8 the
+  # push still measures the header from the leftmost lifeline: with
+  # `critical`, C goes to 149.044 whether the divider is first or not;
+  # with `group c1`, whose header is short, the divider's own width
+  # binds (145.716).
+  it "widens a group holding a divider to the first head, and pushes from its lifelines (G1d)" do
+    l = RenderGroupsSpec.layout("participant A\nparticipant B\nparticipant C\ngroup c1\nB -> A : r\n== phase ==\nend")
+    RenderGroupsSpec.lifelines(l).should eq([40.473, 73.496, 145.716])
+    l = RenderGroupsSpec.layout("participant A\nparticipant B\nparticipant C\ncritical\n== phase ==\nB -> A : r\nend")
+    RenderGroupsSpec.lifelines(l).should eq([40.473, 73.496, 149.044])
+    l = RenderGroupsSpec.layout("participant A\nparticipant B\nparticipant C\ncritical\n== p ==\nB -> A : r\nend")
+    RenderGroupsSpec.lifelines(l).should eq([40.473, 73.496, 149.044])
+  end
+
+  # burl-ff's G1e and G1f (2026-10-06) against 1.2026.8 (08 g41c-g41h);
+  # 1.2026.3 moves none of these columns.
+  {
+    "loop x\nnote over B, C : bc\nend"       => [21.473, 58.023, 90.997],  # g41c: the group's own columns
+    "loop x\nrnote over C : rect\nend"       => [21.473, 54.496, 100.313], # g41d: the last column itself
+    "loop x\nhnote over B : hex\nend"        => [21.473, 74.594, 169.689], # both sides
+    "loop x\nnote over A, B : two cols\nend" => [52.91, 85.933, 176.126],  # g41e: the header from A's lifeline
+    "loop x\nref over A, B : sub\nend"       => [40.473, 84.842, 163.689], # g41f: likewise for a ref
+    "loop c1\nopt\nA -> B : hi\nend\nend"    => [48.0, 83.388, 177.313],   # g41g: a nested header, 25 further
+    "loop c1\nopt x\nend\nA -> B : hi\nend"  => [43.473, 78.861, 172.786], # g41h: an empty nested group pushes nothing
+  }.each do |body, xs|
+    it "places the columns around #{body.lines[1].inspect} in a group as 1.2026.8 does (G1e, G1f)" do
+      l = RenderGroupsSpec.layout("participant A\nparticipant B\nparticipant C\n#{body}")
+      RenderGroupsSpec.lifelines(l).should eq(xs)
+    end
+  end
+
+  # A divider does not count on the left (`stableMinX` leaves it out): in
+  # a group touching B and C it would otherwise push B clear of the
+  # diagram's left edge (1.2026.8, 2026-10-06, p2).
+  it "lets a divider in a group push only the column after it" do
+    l = RenderGroupsSpec.layout("participant A\nparticipant B\nparticipant C\nparticipant D\nloop\nB -> C : m\n== d ==\nend")
+    RenderGroupsSpec.lifelines(l).should eq([40.473, 73.496, 109.651, 168.31])
+  end
+
+  # Alike under both versions: a note over two columns stretched to
+  # their heads reaches its outline, 5 inside its box (G1e, x1).
+  it "frames a stretched note over two columns by its outline" do
+    l = RenderGroupsSpec.layout("participant A\nparticipant \"Somebody Long\" as L\ngroup g\nnote over A, L : x\nend")
+    RenderGroupsSpec.frame(l)[0].should eq(13.0)
+    l.columns.first.head.x.round(3).should eq(48.433)
+  end
+
+  {
+    "A -> B\npar2\nA -> B\nend"                        => "a par2 group",
+    "A -> B\npartition p\nA -> B\nend"                 => "a partition",
+    "A -> B\nalt#gold x\nA -> B\nend"                  => "a group's colour",
+    "A -> B\nalt #pink x\nA -> B\nend"                 => "a group's colour",
+    "A -> B\ngroup [bar]\nA -> B\nend"                 => "a group with only a second label",
+    "A -> B\nalt x\nA -> B\nend\n& alt y\nA -> B\nend" => "a parallel group",
+    "A -> B\nalt **x**\nA -> B\nend"                   => "creole or an escape in a group label",
+    "A -> B\nalt\nA -> B\nelse #pink\nend"             => "an else's colour",
+    "A -> B\nalt\nA -> B\nelse **y**\nend"             => "creole or an escape in an else label",
+  }.each do |body, construct|
+    it "refuses what slice 4 does not draw of a group: #{construct}" do
+      expect_raises(PlantUML::Render::Refused, construct) { RenderGroupsSpec.layout(body) }
+    end
+  end
+end

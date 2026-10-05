@@ -38,6 +38,19 @@ module RenderSpec
     ran
   end
 
+  # Why a scenario's Thens cannot be read off any SVG, or nil.
+  def self.svg_unreadable(sc : Gherkin::Scenario, d : PlantUML::Diagram) : String?
+    sc.steps.each do |s|
+      next unless s.keyword == "Then"
+      GeometrySteps.refs_of(s.text).try &.each do |ref|
+        if why = OracleGeometry.static_reason(ref, d)
+          return why
+        end
+      end
+    end
+    nil
+  end
+
   # Every @oracle scenario of 08 whose When ran the oracle as svg, whose
   # Thens are all geometry steps, and whose source slice 1 lays out.
   # Their numbers are the oracle's, recorded in the feature file, so
@@ -73,9 +86,17 @@ describe "08's @oracle geometry scenarios that slice 1 lays out" do
     it "#{sc.title} -- holds of the layout (F2)" do
       RenderSpec.run(sc, LayoutGeometry.new(layout, d)).should be > 0
     end
-    it "#{sc.title} -- holds of the shard's SVG (F1)" do
-      svg = OracleSvg.parse(PlantUML::Render::Svg.render(layout))
-      RenderSpec.run(sc, OracleGeometry.new(svg, d)).should be > 0
+    # A ref no SVG draws (a non-delay row, T43) is read off the layout
+    # only: the oracle check pends it for the same reason
+    # (`oracle_features.cr`, `OracleGeometry.static_reason`).
+    if why = RenderSpec.svg_unreadable(sc, d)
+      pending "#{sc.title} -- holds of the shard's SVG (F1): #{why}" do
+      end
+    else
+      it "#{sc.title} -- holds of the shard's SVG (F1)" do
+        svg = OracleSvg.parse(PlantUML::Render::Svg.render(layout))
+        RenderSpec.run(sc, OracleGeometry.new(svg, d)).should be > 0
+      end
     end
   end
 end
@@ -136,7 +157,7 @@ describe PlantUML::Render::Layout do
 
   {
     "@startuml\nA -> A : self\n@enduml"              => "a self-message",
-    "@startuml\nA -> B : x\nnote left : n\n@enduml"  => "Note",
+    "@startuml\nA -> B : x\nnote left : n\n@enduml"  => "a note against a message",
     "@startuml\nactor A\nA -> B\n@enduml"            => "an actor head",
     "@startuml\nA ->> B\n@enduml"                    => "an arrow head other than ->",
     "@startuml\nA -> B : x\\ny\n@enduml"             => "a multi-line label",
