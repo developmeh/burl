@@ -1,0 +1,184 @@
+# Generates `src/plantuml/render/font_tables.cr`: the advance widths of
+# the two fonts the oracle measures with, read straight out of the font
+# files.
+#
+#     crystal run tools/font_metrics.cr -- NotoSans.ttf Hack-Regular.ttf > src/plantuml/render/font_tables.cr
+#
+# Plan 318, decision E (Paul, 2026-10-04: "Generated width tables"). The
+# oracle sums `hmtx` advances, with no kerning and no ligatures, so a
+# table of advances per codepoint is all a measure needs. Only metrics
+# are taken -- no outlines. `checks.plantuml-oracle` reruns this over
+# the pinned fonts and fails if the committed file differs, so the
+# tables cannot drift from the fonts the oracle uses.
+#
+# A variable font's `hmtx` is its default instance, which is what the
+# oracle measures with (its bold is synthetic: see `metrics.cr`).
+
+# A TrueType file, read just far enough for metrics.
+class TTF
+  getter upem : Int32 = 0
+  getter ascent : Int32 = 0
+  getter descent : Int32 = 0
+  getter version : String = ""
+  getter family : String = ""
+  @tables = {} of String => {Int32, Int32}
+  @advances = [] of Int32
+
+  def initialize(@bytes : Bytes)
+    count = u16(4)
+    count.times do |i|
+      rec = 12 + 16 * i
+      @tables[String.new(@bytes[rec, 4])] = {u32(rec + 8).to_i32, u32(rec + 12).to_i32}
+    end
+    read_head
+    read_hhea_hmtx
+    read_name
+  end
+
+  private def u16(at : Int32) : Int32
+    (@bytes[at].to_i32 << 8) | @bytes[at + 1].to_i32
+  end
+
+  private def i16(at : Int32) : Int32
+    v = u16(at)
+    v >= 0x8000 ? v - 0x10000 : v
+  end
+
+  private def u32(at : Int32) : UInt32
+    (@bytes[at].to_u32 << 24) | (@bytes[at + 1].to_u32 << 16) | (@bytes[at + 2].to_u32 << 8) | @bytes[at + 3].to_u32
+  end
+
+  private def table(tag : String) : Int32
+    (@tables[tag]? || raise "no #{tag} table").first
+  end
+
+  private def read_head : Nil
+    @upem = u16(table("head") + 18)
+  end
+
+  private def read_hhea_hmtx : Nil
+    hhea = table("hhea")
+    @ascent = i16(hhea + 4)
+    @descent = -i16(hhea + 6)
+    metrics = u16(hhea + 34)
+    hmtx = table("hmtx")
+    @advances = (0...metrics).map { |g| u16(hmtx + 4 * g) }
+  end
+
+  def advance(glyph : Int32) : Int32
+    @advances[glyph]? || @advances.last
+  end
+
+  # Name records 1 (family) and 5 (version), from the Windows Unicode
+  # platform, which every font here carries.
+  private def read_name : Nil
+    name = table("name")
+    count = u16(name + 2)
+    strings = name + u16(name + 4)
+    count.times do |i|
+      rec = name + 6 + 12 * i
+      next unless u16(rec) == 3 && u16(rec + 2) == 1
+      text = String.new(@bytes[strings + u16(rec + 10), u16(rec + 8)], "UTF-16BE")
+      case u16(rec + 6)
+      when 1 then @family = text
+      when 5 then @version = text
+      end
+    end
+  end
+
+  # Codepoint to glyph, from the format-12 subtable if there is one,
+  # else format 4.
+  def cmap : Hash(Int32, Int32)
+    cmap = table("cmap")
+    subtables = (0...u16(cmap + 2)).map do |i|
+      rec = cmap + 4 + 8 * i
+      at = cmap + u32(rec + 4).to_i32
+      {u16(rec), u16(rec + 2), u16(at), at}
+    end
+    if t = subtables.find { |p, e, f, _| p == 3 && e == 10 && f == 12 }
+      format12(t[3])
+    elsif t = subtables.find { |p, e, f, _| p == 3 && e == 1 && f == 4 }
+      format4(t[3])
+    else
+      raise "no Windows Unicode cmap of format 4 or 12"
+    end
+  end
+
+  private def format12(at : Int32) : Hash(Int32, Int32)
+    map = {} of Int32 => Int32
+    u32(at + 12).times do |i|
+      g = at + 16 + 12 * i.to_i32
+      start, stop, glyph = u32(g).to_i32, u32(g + 4).to_i32, u32(g + 8).to_i32
+      (start..stop).each { |c| map[c] = glyph + (c - start) }
+    end
+    map
+  end
+
+  private def format4(at : Int32) : Hash(Int32, Int32)
+    map = {} of Int32 => Int32
+    segs = u16(at + 6) // 2
+    ends, starts = at + 14, at + 16 + 2 * segs
+    deltas, offsets = starts + 2 * segs, starts + 4 * segs
+    segs.times do |s|
+      start, stop = u16(starts + 2 * s), u16(ends + 2 * s)
+      delta, offset = u16(deltas + 2 * s), u16(offsets + 2 * s)
+      (start..stop).each do |c|
+        next if c == 0xFFFF
+        glyph = if offset == 0
+                  (c + delta) & 0xFFFF
+                else
+                  g = u16(offsets + 2 * s + offset + 2 * (c - start))
+                  g == 0 ? 0 : (g + delta) & 0xFFFF
+                end
+        map[c] = glyph unless glyph == 0
+      end
+    end
+    map
+  end
+end
+
+# The table as text: one line per run of consecutive codepoints, the
+# first codepoint in hex and then each advance in font units, at most 16
+# to a line.
+def runs(font : TTF) : Array(String)
+  cmap = font.cmap
+  cps = cmap.keys.sort
+  lines = [] of String
+  i = 0
+  while i < cps.size
+    j = i
+    while j + 1 < cps.size && cps[j + 1] == cps[j] + 1 && j + 1 - i < 16
+      j += 1
+    end
+    advances = cps[i..j].map { |c| font.advance(cmap[c]) }
+    lines << "#{cps[i].to_s(16).rjust(4, '0')} #{advances.join(' ')}"
+    i = j + 1
+  end
+  lines
+end
+
+def table(const : String, font : TTF) : String
+  String.build do |io|
+    io << "  # #{font.family}, #{font.version}: #{font.upem} units per em, ascent #{font.ascent}, descent #{font.descent}.\n"
+    io << "  #{const} = FontMetrics.new(#{font.family.inspect}, #{font.upem}, #{font.ascent}, #{font.descent}, <<-TABLE)\n"
+    runs(font).each { |l| io << "    " << l << '\n' }
+    io << "    TABLE\n"
+  end
+end
+
+abort "usage: font_metrics.cr NotoSans.ttf Hack-Regular.ttf" unless ARGV.size == 2
+sans = TTF.new(File.read(ARGV[0]).to_slice)
+mono = TTF.new(File.read(ARGV[1]).to_slice)
+puts <<-HEAD
+  # GENERATED by tools/font_metrics.cr from the fonts the oracle measures
+  # with. Do not edit: checks.plantuml-oracle regenerates it from the
+  # pinned fonts and fails on any difference.
+  #
+  # Each table line is a run of consecutive codepoints: the first in hex,
+  # then each one's advance in font units.
+  module PlantUML::Render
+  HEAD
+puts table("NOTO_SANS", sans)
+puts
+puts table("HACK", mono)
+puts "end"

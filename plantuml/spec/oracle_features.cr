@@ -2,6 +2,7 @@ require "spec"
 require "file_utils"
 require "./gherkin/reader"
 require "./gherkin/oracle_steps"
+require "./gherkin/oracle_render"
 
 # The Gherkin features in `../features/`, run against the oracle.
 #
@@ -123,6 +124,7 @@ selected.each do |sc, _, mode|
   next if OracleRunner.pending_reason(sc)
   requests.concat(OracleRunner.requests(sc, mode))
 end
+OracleRender::CORPUS.each { |body| requests << {"svg", OracleRender.source(body)} }
 started = Time.instant
 workers = (ENV["ORACLE_WORKERS"]? || System.cpu_count.clamp(1, 8).to_s).to_i
 OracleSteps.prefetch(requests, workers) if version.to_s.starts_with?(OracleSteps::ORACLE_VERSION)
@@ -206,6 +208,30 @@ describe "oracle features" do
   # not a message. With both, counting messages alone balances 2 against
   # 2 and hands message 2 the return's arrow. The rule must refuse
   # instead (burl-ff's F1 diagram).
+  # Plan 318, decision F ("Both"), the oracle's half: every @oracle
+  # geometry scenario whose source the shard lays out holds of the
+  # shard's own SVG, read through the same `OracleGeometry` the oracle's
+  # SVG is read through. A scenario slice 1 refuses is not listed.
+  selected.each do |sc, path, mode|
+    next unless mode == "svg" && OracleRunner.pending_reason(sc).nil?
+    next unless sc.steps.any? { |s| GeometrySteps.refs_of(s.text) }
+    source = sc.steps.find(&.keyword.==("Given")).try(&.docstring) || next
+    next unless OracleRender.lays_out?(source)
+    it "#{File.basename(path)}: #{sc.title} -- holds of the shard's SVG (F1)", file: path, line: sc.line do
+      OracleRender.run_on_shard(sc, source)
+    end
+  end
+
+  # And shape for shape: on each source of the corpus the shard's SVG and
+  # the oracle's, read through the same `OracleGeometry`, agree to three
+  # decimals (decision G) on every lifeline, head, footbox and arrow, the
+  # label lines, the canvas and its edges.
+  OracleRender::CORPUS.each do |body|
+    it "draws #{body.inspect} as the oracle does (F1)" do
+      OracleRender.compare(OracleRender.source(body))
+    end
+  end
+
   it "refuses a `&` pair rather than misreading message 2 (burl-ff F1)" do
     w = OracleSteps::World.new
     w.source = "@startuml\n!pragma teoz true\nA -> B ++ : one\n& C -> D : two\nreturn r\n@enduml"

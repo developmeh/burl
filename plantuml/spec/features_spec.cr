@@ -52,6 +52,11 @@ module FeatureRunner
     if missing = sc.steps.find { |s| !FeatureSteps.defined?(s.text) && matches_readme?(VOCABULARY, s) }
       return "@renderer: no definition yet for #{missing}"
     end
+    # A renderer scenario that asserts a parser step cannot run on the
+    # renderer's side; it waits, naming the step (plan 318, slice 1).
+    if parser = sc.steps.find { |s| s.keyword != "Given" && (f = FeatureSteps.matches(s.text)).any? && f.all? { |d, _| d.side.parser? } }
+      return "@renderer: #{parser} is a parser step"
+    end
     nil
   end
 

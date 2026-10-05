@@ -1,0 +1,104 @@
+module PlantUML::Render
+  # A text the measure cannot size: a codepoint the font does not carry.
+  # The oracle would fall back to another font, by a rule nobody has
+  # measured, so the layout refuses rather than guess (plan 318).
+  class Unmeasurable < Exception
+  end
+
+  # One font's metrics, decoded from a table that
+  # `tools/font_metrics.cr` generated: one line per run of consecutive
+  # codepoints, the first in hex and then each advance in font units.
+  class FontMetrics
+    getter family : String
+    getter upem : Int32
+    getter ascent : Int32
+    getter descent : Int32
+
+    def initialize(@family, @upem, @ascent, @descent, @table : String)
+    end
+
+    def advances : Hash(Int32, Int32)
+      @advances ||= decode
+    end
+
+    @advances : Hash(Int32, Int32)? = nil
+
+    private def decode : Hash(Int32, Int32)
+      map = {} of Int32 => Int32
+      @table.each_line do |line|
+        fields = line.split
+        next if fields.empty?
+        start = fields[0].to_i(16)
+        fields[1..].each_with_index { |adv, i| map[start + i] = adv.to_i }
+      end
+      map
+    end
+  end
+
+  # How wide a text is drawn and how tall its lines are. The layout takes
+  # one, so a caller can supply its own (burl, later); `TableMeasure` is
+  # the default.
+  abstract class TextMeasure
+    abstract def width(text : String, size : Float64, bold : Bool = false, mono : Bool = false) : Float64
+    abstract def ascent(size : Float64, mono : Bool = false) : Float64
+    abstract def descent(size : Float64, mono : Bool = false) : Float64
+
+    def line_height(size : Float64, mono : Bool = false) : Float64
+      ascent(size, mono) + descent(size, mono)
+    end
+  end
+
+  # Text measured as the oracle measures it, from the generated tables of
+  # Noto Sans and Hack. Every rule here was measured against the
+  # oracle's own `textLength`s (plan 318, *Text measurement*):
+  #
+  # - a width is the sum of the glyphs' advances. There is no kerning and
+  #   no ligature (`AV`, `To`, `fi` and `ffl` measure unshaped);
+  # - units become pixels by FreeType's 16.16 scale,
+  #   `round(size × 64 × 65536 / upem) / (64 × 65536)`. That is why
+  #   Alice at 14 pt is 30.7859 and not 30.786, and why a 14-pt line is
+  #   19.0679;
+  # - bold is synthetic, from the regular face: each non-blank glyph is
+  #   `size / 32` wider (`alt` at 13 pt: 15.34 + 3 × 0.40625 = 16.5588);
+  # - a line is ascent plus descent from `hhea`.
+  class TableMeasure < TextMeasure
+    def initialize(@sans : FontMetrics = NOTO_SANS, @mono : FontMetrics = HACK)
+    end
+
+    def self.default : TableMeasure
+      @@default ||= new
+    end
+
+    @@default : TableMeasure? = nil
+
+    private def font(mono : Bool) : FontMetrics
+      mono ? @mono : @sans
+    end
+
+    def scale(size : Float64, font : FontMetrics) : Float64
+      (size * 64 * 65536 / font.upem).round / (64.0 * 65536)
+    end
+
+    def width(text : String, size : Float64, bold : Bool = false, mono : Bool = false) : Float64
+      f = font(mono)
+      units = 0
+      blank = 0
+      text.each_char do |c|
+        units += f.advances[c.ord]? || raise Unmeasurable.new("#{f.family} has no glyph for U+#{c.ord.to_s(16).upcase.rjust(4, '0')} (#{c.inspect})")
+        blank += 1 if c.whitespace?
+      end
+      w = units * scale(size, f)
+      bold ? w + (text.size - blank) * size / 32 : w
+    end
+
+    def ascent(size : Float64, mono : Bool = false) : Float64
+      f = font(mono)
+      f.ascent * scale(size, f)
+    end
+
+    def descent(size : Float64, mono : Bool = false) : Float64
+      f = font(mono)
+      f.descent * scale(size, f)
+    end
+  end
+end
