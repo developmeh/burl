@@ -1,4 +1,5 @@
 require "./spec_helper"
+require "file_utils"
 require "../src/plantuml/render"
 require "../src/plantuml/pdf"
 require "../src/plantuml/cli"
@@ -97,10 +98,39 @@ describe "PDF from the shard's SVG (slice 9a)" do
     PDFSpec.pdf(PDFSpec::P02).should contain(" c ")
   end
 
-  it "refuses what 9a does not draw yet, by name" do
+  # Slice 9b: bold is Java's synthetic bold, each glyph filled and stroked
+  # size/32 wide (text render mode 2), spread to its textLength.
+  it "draws bold text filled and stroked size/32 wide" do
+    pdf = PDFSpec.latin1(PlantUML::PDF.from_svg(%(<svg viewBox="0 0 40 20"><text font-size="16" font-weight="700" x="2" y="15">b</text></svg>)))
+    pdf.should contain("2 Tr 0.5 w ")
+    plain = PDFSpec.latin1(PlantUML::PDF.from_svg(%(<svg viewBox="0 0 40 20"><text font-size="16" x="2" y="15">b</text></svg>)))
+    plain.should_not contain(" Tr ")
+  end
+
+  # Paul, 2026-10-05: "Embed real italic". Italic text is drawn in the
+  # pinned Noto Sans Italic, a second embedded font with its own map.
+  it "draws italic text in the embedded italic face" do
+    pdf = PDFSpec.latin1(PlantUML::PDF.from_svg(%(<svg viewBox="0 0 60 20"><text font-size="13" x="2" y="15">ab</text><text font-size="13" font-style="italic" x="30" y="15">ab</text></svg>)))
+    pdf.should contain("/F1 ")
+    pdf.should contain("/BaseFont /BURLAB+NotoSans-Italic")
+    pdf.should contain("/ItalicAngle -12")
+    pdf.should contain("BT /F2 13 Tf")
+    italic = PlantUML::PDF::NOTO_SANS_ITALIC
+    pdf.should contain("<#{italic.gid('a'.ord).to_s(16).rjust(4, '0')}> <0061>")
+    PDFSpec.latin1(PlantUML::PDF.from_svg(%(<svg viewBox="0 0 60 20"><text font-size="13" x="2" y="15">ab</text></svg>))).should_not contain("NotoSans-Italic")
+  end
+
+  # The faces share glyph ids, so it is the advances that tell them
+  # apart: italic text is spread to its textLength from the italic's.
+  it "spreads italic text from the italic face's advances" do
+    it = PlantUML::PDF::NOTO_SANS_ITALIC
+    natural = "ab".chars.sum { |c| it.advance(it.gid(c.ord)) } * 13.0 / it.units_per_em
+    pdf = PDFSpec.latin1(PlantUML::PDF.from_svg(%(<svg viewBox="0 0 60 20"><text font-size="13" font-style="italic" textLength="20" x="2" y="15">ab</text></svg>)))
+    pdf.should contain("BT /F2 13 Tf #{PlantUML::Render::Svg.num(20 - natural)} Tc ")
+  end
+
+  it "refuses what the PDF does not draw yet, by name" do
     {
-      %(<svg viewBox="0 0 10 10"><text font-size="13" font-weight="700" x="0" y="9">b</text></svg>)       => "bold text",
-      %(<svg viewBox="0 0 10 10"><text font-size="13" font-style="italic" x="0" y="9">i</text></svg>)     => "italic text",
       %(<svg viewBox="0 0 10 10"><text font-size="13" font-family="monospace" x="0" y="9">m</text></svg>) => "monospace text",
       %(<svg viewBox="0 0 10 10"><path d="M0,0 Q1,1 2,2" stroke="#000000"/></svg>)                        => "an SVG path command Q",
     }.each do |svg, construct|
@@ -123,5 +153,23 @@ describe "PDF from the shard's SVG (slice 9a)" do
     o, e = IO::Memory.new, IO::Memory.new
     PlantUML::CLI.run(["-tpng", "-pipe"], IO::Memory.new(PDFSpec::P02), o, e).should eq(1)
     e.to_s.should contain("PNG")
+  end
+
+  it "writes a two-page diagram as np.pdf and np_001.pdf, each its page's size" do
+    np = "@startuml\n!pragma teoz true\nA -> B : one\nnewpage\nA -> B : two\nB -> A : three\n@enduml\n"
+    dir = File.tempname("pdf-spec")
+    Dir.mkdir_p(dir)
+    File.write(File.join(dir, "np.puml"), np)
+    PlantUML::CLI.run(["-tpdf", File.join(dir, "np.puml")], IO::Memory.new, IO::Memory.new, IO::Memory.new).should eq(0)
+    Dir.children(dir).sort.should eq(["np.pdf", "np.puml", "np_001.pdf"])
+    pages = PlantUML::Render::Svg.render_pages(PlantUML.parse(np))
+    {"np.pdf" => pages[0], "np_001.pdf" => pages[1]}.each do |name, svg|
+      w, h = svg.match(/viewBox="0 0 (\S+) (\S+)"/).not_nil!.captures
+      pdf = PDFSpec.latin1(File.read(File.join(dir, name)).to_slice)
+      {name, pdf.includes?("/MediaBox [0 0 #{w} #{h}]"), pdf.scan("/Type /Page ").size}.should eq({name, true, 1})
+    end
+    PDFSpec.latin1(File.read(File.join(dir, "np_001.pdf")).to_slice).should_not eq(PDFSpec.latin1(File.read(File.join(dir, "np.pdf")).to_slice))
+  ensure
+    FileUtils.rm_rf(dir) if dir
   end
 end

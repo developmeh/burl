@@ -11,6 +11,10 @@ module PlantUML
   # (`tools/font_outlines.cr`). No library: the file is written here.
   module PDF
     NOTO_SANS = TTF.new({{ read_file("#{__DIR__}/pdf/fonts/NotoSans.pruned.ttf") }}.to_slice)
+    # The SVG's italic text, in the face a renderer with it uses (Paul,
+    # 2026-10-05: "Embed real italic"; measured 0.016% of pixels from
+    # rsvg-convert on oracle-stereotypes, 0.398% for a 12-degree oblique).
+    NOTO_SANS_ITALIC = TTF.new({{ read_file("#{__DIR__}/pdf/fonts/NotoSans-Italic.pruned.ttf") }}.to_slice)
 
     # A construct the PDF does not draw yet (slice 9a draws regular sans
     # text; bold, italic and monospace are 9b's).

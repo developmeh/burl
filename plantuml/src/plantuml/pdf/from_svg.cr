@@ -11,8 +11,10 @@ module PlantUML::PDF
     @width = 0.0
     @height = 0.0
     @ops = IO::Memory.new
-    @used = Set(Int32){0}
-    @unicode = {} of Int32 => String
+    # Per embedded font (/F1 regular, /F2 italic): the glyphs used, and
+    # each one's text for ToUnicode.
+    @used = {"F1" => Set(Int32){0}, "F2" => Set(Int32){0}}
+    @unicode = {"F1" => {} of Int32 => String, "F2" => {} of Int32 => String}
 
     def initialize(@svg : String)
       m = @svg.match(/viewBox="0 0 (\S+) (\S+)"/) || raise ArgumentError.new("an SVG with no viewBox")
@@ -155,23 +157,34 @@ module PlantUML::PDF
     # Glyph by glyph in Noto Sans, at the SVG's x and baseline, spread to
     # its `textLength` as `lengthAdjust="spacing"` spreads it.
     private def text(a : Hash(String, String), body : String) : Nil
-      raise NotDrawn.new("bold text") if a["font-weight"]?.try { |w| w != "400" && w != "normal" }
-      raise NotDrawn.new("italic text") if a["font-style"]?.try(&.!=("normal"))
+      bold = a["font-weight"]?.try { |w| w != "400" && w != "normal" } || false
+      italic = a["font-style"]?.try(&.!=("normal")) || false
       raise NotDrawn.new("#{a["font-family"]} text") unless a["font-family"]?.in?(nil, "sans-serif")
       chars = unescape(body)
       return if chars.empty?
-      font = NOTO_SANS
+      fid = italic ? "F2" : "F1"
+      font = italic ? NOTO_SANS_ITALIC : NOTO_SANS
       size = a["font-size"].to_f
       gids = chars.chars.map do |c|
         g = font.gid(c.ord)
         raise NotDrawn.new("a character Noto Sans lacks: U+#{c.ord.to_s(16).upcase.rjust(4, '0')}") if g == 0
-        @used << g
-        @unicode[g] ||= c.to_s
+        @used[fid] << g
+        @unicode[fid][g] ||= c.to_s
         g
       end
       natural = gids.sum { |g| font.advance(g) } * size / font.units_per_em
       spacing = (want = a["textLength"]?.try(&.to_f)) && gids.size > 1 ? (want - natural) / (gids.size - 1) : 0.0
-      @ops << "BT /F1 " << f(size) << " Tf " << f(spacing) << " Tc " << pt(a["x"], a["y"]) << " Td <"
+      @ops << "BT /" << fid << " " << f(size) << " Tf " << f(spacing) << " Tc "
+      if bold
+        # Synthetic bold, as Java measures it (+size/32 per glyph, which
+        # the spread to `textLength` already gives): each glyph filled and
+        # stroked size/32 wide. Measured 2026-10-05 over the 15 bold
+        # fixtures against rsvg-convert, which draws the variable font's
+        # bold instance: 0.106% of pixels differ, 0.154% unstroked; resvg
+        # draws no bold at all, and the two disagree by 0.147%.
+        @ops << "2 Tr " << f(size / 32) << " w " << (rgb(a["fill"]? || "#000000") || "0 0 0") << " RG "
+      end
+      @ops << pt(a["x"], a["y"]) << " Td <"
       gids.each { |g| @ops << g.to_s(16).rjust(4, '0') }
       @ops << "> Tj ET\n"
     end
@@ -186,9 +199,10 @@ module PlantUML::PDF
       catalog = doc.reserve
       pages = doc.reserve
       content = doc.stream("", @ops.to_slice)
-      f1 = font(doc)
+      fonts = "/F1 #{font(doc, NOTO_SANS, "F1", "BURLAA+NotoSans")} 0 R"
+      fonts += " /F2 #{font(doc, NOTO_SANS_ITALIC, "F2", "BURLAB+NotoSans-Italic")} 0 R" if @used["F2"].size > 1
       page = doc.add("<< /Type /Page /Parent #{pages} 0 R /MediaBox [0 0 #{f(@width)} #{f(@height)}] " \
-                     "/Contents #{content} 0 R /Resources << /Font << /F1 #{f1} 0 R >> >> >>")
+                     "/Contents #{content} 0 R /Resources << /Font << #{fonts} >> >> >>")
       doc.set(pages, "<< /Type /Pages /Kids [#{page} 0 R] /Count 1 >>")
       doc.set(catalog, "<< /Type /Catalog /Pages #{pages} 0 R >>")
       doc.bytes(catalog)
@@ -197,35 +211,37 @@ module PlantUML::PDF
     # Noto Sans as a CID font (§9.7): glyph ids as two-byte codes
     # (`Identity-H`), widths from `hmtx`, the embedded subset, and a
     # ToUnicode map so the text can be read back out.
-    private def font(doc : Document) : Int32
-      font = NOTO_SANS
+    private def font(doc : Document, font : TTF, fid : String, name : String) : Int32
+      used = @used[fid]
       upem = font.units_per_em
       scale = ->(v : Int32) { (v * 1000 / upem).round.to_i }
-      sub = font.subset(font.closure(@used))
+      sub = font.subset(font.closure(used))
       file = doc.stream("/Length1 #{sub.size}", sub)
       x0, y0, x1, y1 = font.bbox
-      name = "BURLAA+NotoSans"
-      desc = doc.add("<< /Type /FontDescriptor /FontName /#{name} /Flags 32 " \
+      # Flags: non-symbolic (32), and italic (64) for the italic face, whose
+      # `post` italicAngle is -12 (the pruned copy drops `post`).
+      italic = font.same?(NOTO_SANS_ITALIC)
+      desc = doc.add("<< /Type /FontDescriptor /FontName /#{name} /Flags #{italic ? 96 : 32} " \
                      "/FontBBox [#{scale.call(x0)} #{scale.call(y0)} #{scale.call(x1)} #{scale.call(y1)}] " \
-                     "/ItalicAngle 0 /Ascent #{scale.call(font.ascent)} /Descent #{scale.call(font.descent)} " \
+                     "/ItalicAngle #{italic ? -12 : 0} /Ascent #{scale.call(font.ascent)} /Descent #{scale.call(font.descent)} " \
                      "/CapHeight #{scale.call(font.ascent)} /StemV 80 /FontFile2 #{file} 0 R >>")
-      widths = @used.to_a.sort!.map { |g| "#{g} [#{scale.call(font.advance(g))}]" }.join(' ')
+      widths = used.to_a.sort!.map { |g| "#{g} [#{scale.call(font.advance(g))}]" }.join(' ')
       cid = doc.add("<< /Type /Font /Subtype /CIDFontType2 /BaseFont /#{name} " \
                     "/CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> " \
                     "/FontDescriptor #{desc} 0 R /CIDToGIDMap /Identity /W [#{widths}] >>")
-      to_unicode = doc.stream("", to_unicode_cmap.to_slice)
+      to_unicode = doc.stream("", to_unicode_cmap(@unicode[fid]).to_slice)
       doc.add("<< /Type /Font /Subtype /Type0 /BaseFont /#{name} /Encoding /Identity-H " \
               "/DescendantFonts [#{cid} 0 R] /ToUnicode #{to_unicode} 0 R >>")
     end
 
-    private def to_unicode_cmap : String
+    private def to_unicode_cmap(unicode : Hash(Int32, String)) : String
       String.build do |io|
         io << "/CIDInit /ProcSet findresource begin\n12 dict begin\nbegincmap\n"
         io << "/CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def\n"
         io << "/CMapName /Adobe-Identity-UCS def\n/CMapType 2 def\n"
         io << "1 begincodespacerange\n<0000> <FFFF>\nendcodespacerange\n"
-        io << @unicode.size << " beginbfchar\n"
-        @unicode.to_a.sort_by!(&.[0]).each do |g, s|
+        io << unicode.size << " beginbfchar\n"
+        unicode.to_a.sort_by!(&.[0]).each do |g, s|
           io << "<" << g.to_s(16).rjust(4, '0') << "> <"
           s.to_utf16.each { |u| io << u.to_s(16).rjust(4, '0') }
           io << ">\n"

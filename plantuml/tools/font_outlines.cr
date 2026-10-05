@@ -1,7 +1,7 @@
 # Generates `src/plantuml/pdf/fonts/`: the two fonts the SVG is measured
 # with, pruned to what a PDF needs to embed them, and their licences.
 #
-#     crystal run tools/font_outlines.cr -- NotoSans.ttf Hack-Regular.ttf NOTO_LICENSE src/plantuml/pdf/fonts
+#     crystal run tools/font_outlines.cr -- NotoSans.ttf NotoSans-Italic.ttf Hack-Regular.ttf NOTO_LICENSE src/plantuml/pdf/fonts
 #
 # Plan 318, slice 9 (Paul, 2026-10-04, ruling M: "Own layout, Noto
 # embedded"; 2026-10-05: "Commit generated data"). A font keeps `head`,
@@ -10,7 +10,10 @@
 # measure (`font_metrics.cr`). Noto Sans's variation tables (`gvar`,
 # 998,112 bytes) and every table a PDF viewer does not read go. Measured
 # 2026-10-05 from the pinned files: 291,235 bytes of NotoSans.ttf's
-# 1,581,884 kept, and 272,676 of Hack-Regular.ttf's 309,408.
+# 1,581,884 kept, and 272,676 of Hack-Regular.ttf's 309,408. Noto Sans
+# Italic (Paul, 2026-10-05: "Embed real italic") keeps 308,914 of its
+# 1,857,984; the SVG's italic text is drawn in it, as a renderer with
+# the face draws it. It shares Noto Sans's licence.
 #
 # The licences travel with the fonts: Noto's OFL 1.1 verbatim from its
 # source's `fonts/LICENSE`, and Hack's from its own `name` table (ID 0,
@@ -86,13 +89,15 @@ def name(b : Bytes, id : Int32) : String?
   nil
 end
 
-abort "usage: font_outlines.cr NotoSans.ttf Hack-Regular.ttf NOTO_LICENSE OUTDIR" unless ARGV.size == 4
+abort "usage: font_outlines.cr NotoSans.ttf NotoSans-Italic.ttf Hack-Regular.ttf NOTO_LICENSE OUTDIR" unless ARGV.size == 5
 sans = File.read(ARGV[0]).to_slice
-mono = File.read(ARGV[1]).to_slice
-out_dir = ARGV[3]
+italic = File.read(ARGV[1]).to_slice
+mono = File.read(ARGV[2]).to_slice
+out_dir = ARGV[4]
 Dir.mkdir_p(out_dir)
 File.write(File.join(out_dir, "NotoSans.pruned.ttf"), pruned(sans))
+File.write(File.join(out_dir, "NotoSans-Italic.pruned.ttf"), pruned(italic))
 File.write(File.join(out_dir, "Hack-Regular.pruned.ttf"), pruned(mono))
-File.write(File.join(out_dir, "LICENSE-NotoSans.txt"), File.read(ARGV[2]))
+File.write(File.join(out_dir, "LICENSE-NotoSans.txt"), File.read(ARGV[3]))
 hack = [name(mono, 0), name(mono, 13)].compact.join("\n\n")
 File.write(File.join(out_dir, "LICENSE-Hack.txt"), hack.ends_with?('\n') ? hack : hack + "\n")
