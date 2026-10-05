@@ -38,7 +38,7 @@ module PlantUML::Render
     # 17.706 apart). An empty text has no lines at all (`note over A :`,
     # or a block of one blank line: a box as tall as its padding), and a
     # blank line among several is drawn as a no-break space a space wide
-    # (measured 2026-10-06, 05 T112: a block of two blank lines draws two
+    # (measured 2026-10-05, 05 T112: a block of two blank lines draws two
     # `&#160;` runs, 3.38 wide, and an outline 24 x 45).
     def lines : Array(String)
       return [] of String if @note.text.empty?
@@ -124,7 +124,7 @@ module PlantUML::Render
     # `max(x + w, D_2)` (`NoteTile.java:279-296` at v1.2026.8), where
     # `x .. x + w` is its box when the text is wider than the two heads,
     # and its drawn outline (the box less the 5 margin each side) when the
-    # box is stretched to them. Measured 2026-10-06, alike under 1.2026.3
+    # box is stretched to them. Measured 2026-10-05, alike under 1.2026.3
     # and 1.2026.8: `note over A, L : x` with L's head 120.68 wide puts
     # the group frame 16 left of the outline, which reaches 19.433 left
     # of A's head; `note over A, B : two cols` 16 left of the box; and
@@ -207,6 +207,7 @@ module PlantUML::Render
       raise Refused.new("a merged note", ln) if note.merged?
       raise Refused.new("a note's colour", ln) if note.color
       raise Refused.new("a note's stereotype", ln) if note.stereotype
+      raise Refused.new("a note's link", ln) if note.url
       raise Refused.new("creole or an escape in a note", ln) if note.text.gsub("\\n", "\n").matches?(DiagramChecks::CREOLE)
     end
   end

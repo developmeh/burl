@@ -442,14 +442,23 @@ module PlantUML
     # trimmed, and the line is a syntax error (T162). PCRE's `.` matches
     # them, so the rule is checked here: refuses the line naming the
     # character, and returns true when it did.
+    #
+    # Every other command whose text the oracle matches with `.` fails the
+    # same way, and calls this with `what` naming itself: a note's,
+    # group's, else's or `end`'s text, a divider, a delay, a one-line
+    # ref, a return's label, a one-line title, header, footer, caption or
+    # legend, and a newpage title (03 T163, measured 2026-10-05).
+    # A pattern that reads the text with `[^"]` or `\S` takes the
+    # character: a quoted participant name, a box's title, a skinparam's
+    # value and an autonumber format accept it (03 T163).
     JAVA_LINE_BREAK = /[\x{85}\x{2028}\x{2029}]/
 
-    private def java_line_break?(raw, number) : Bool
+    private def java_line_break?(raw, number, what = "a message") : Bool
       line = raw.strip { |c| c.ord <= 0x20 }
       i = line.index(JAVA_LINE_BREAK)
       return false if i.nil? || i == line.size - 1
       unsupported(number, raw, "U+%04X" % line[i].ord, Unsupported::Reason::OutOfScope,
-        "a line break to the reference implementation's patterns, inside a message; it rejects the line")
+        "a line break to the reference implementation's patterns, inside #{what}; it rejects the line")
       true
     end
 
@@ -513,7 +522,7 @@ module PlantUML
       marks = act ? [act[0], act[2]?].compact : [] of Char
       @elements << Message.new(
         number, raw, from, to, arrow,
-        m["label"]?.try(&.strip).presence,
+        m["label"]?.try { |l| text_trim(l) }.presence,
         activates: marks.includes?('+'),
         deactivates: marks.includes?('-'),
         creates: marks.includes?('*'),
@@ -556,7 +565,7 @@ module PlantUML
       @elements << Message.new(
         number, raw,
         edge_first ? side : participant, edge_first ? participant : side,
-        arrow, m["label"]?.try(&.strip).presence,
+        arrow, m["label"]?.try { |l| text_trim(l) }.presence,
         activates: first == '+', deactivates: first == '-',
         creates: first == '*', destroys: first == '!',
         activation: act, life_color: m["life"]?,

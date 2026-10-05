@@ -509,7 +509,7 @@ tab `a b` and no second label; `group a [b]` has tab `a` and `[b]`.
   A divider is a child too, spanning from the first head's left (x 0)
   to its own width `tw' + 38` (§8.10), so a group holding one starts at
   `-16`. An empty group's frame starts at x 0: as if its children were
-  `{16, 16}`. Both from burl-ff's G1c and G1d, 2026-10-06, alike under
+  `{16, 16}`. Both from burl-ff's G1c and G1d, 2026-10-05, alike under
   1.2026.3 and 1.2026.8: `loop c1` / `end` puts the frame at the first
   head's left (13) and A at 24.473; `group c1` / `B -> A : r` /
   `== phase ==` puts the frame 16 left of A's head and A at 40.473.
@@ -565,9 +565,9 @@ tab `a b` and no second label; `group a [b]` has tab `a` and `[b]`.
   **Under 1.2026.3 none of this exists**: the frame may overlap the
   next column (T41) and nothing moves. The spec follows 1.2026.8.
   Measured under 1.2026.8: T41; g4 and g10 (2026-10-05, the header and a
-  child binding); g41a-g41k below (burl-ff's G1a-G1h, 2026-10-06); and
+  child binding); g41a-g41k below (burl-ff's G1a-G1h, 2026-10-05); and
   106 probes, compared clean on every shape to three decimals.
-  *Corrected 2026-10-06, twice.* First written as offsets from the
+  *Corrected 2026-10-05, twice.* First written as offsets from the
   touched columns' centres, which holds for messages only: it put a
   nested group's next column 18.07 short (g41a) and a group holding
   `note left of A` 46.47 too far (g41b). Then written as "9 right of
@@ -595,7 +595,7 @@ across the whole frame at the tile's top, and its bracketed label
 (`ComponentRoseGroupingElse.java:65-66`). Height `= lh + 2 + 4`
 (`ComponentRoseGroupingElse.java:116-121`, the teoz branch; `ElseTile.java:135-145`),
 where `lh` is the label's: a bare `else` has no text and is `2 + 4`
-(g41i, burl-ff's G1g, 2026-10-06: 14.982 shorter than a labelled one).
+(g41i, burl-ff's G1g, 2026-10-05: 14.982 shorter than a labelled one).
 T37 under 1.2026.8: the line at 150.186 right under the previous
 message's tile (149.186), the next message's arrow at 193.874 = 149.186
 + 20.982 + 23.706. **1.2026.3 differs:** the line is 10 lower and the
@@ -2488,7 +2488,7 @@ The push is measured from the frame as drawn, so whatever widens the
 frame moves the column: a nested frame by its own extent (g41a: C at
 195.381, 9 right of the outer frame), and a note by its box (g41b: a
 `note left of A` inside the group puts B 9 right of the frame, at
-158.439). 1.2026.3 moves neither. Measured 2026-10-06 on the
+158.439). 1.2026.3 moves neither. Measured 2026-10-05 on the
 1.2026.8 jar (149874a, sha256 5e1ecfa8...), from burl-ff's G1 finding.
 
 ```
@@ -2616,7 +2616,7 @@ text x=40 y=109.671 len=15.47 fs=13 "n1"
 > text x=186.989 y=31.966 fs=14 "C"
 ```
 
-burl-ff's G1e and G1f (2026-10-06) are the rest of 1.2026.8's
+burl-ff's G1e and G1f (2026-10-05) are the rest of 1.2026.8's
 `GroupingTile` clearance (v1.2026.8 tag,
 `ensureFollowingParticipantClearsFrame`,
 `ensurePrecedingParticipantClearsFrame`), and 1.2026.3 moves nothing
@@ -3009,7 +3009,7 @@ text x=50.473 y=151.377 len=11.388 fs=13 "hi"
 > text x=168.362 y=31.966 fs=14 "C"
 ```
 
-burl-ff's G1g and G1h (2026-10-06), same jar. A bare `else` has no
+burl-ff's G1g and G1h (2026-10-05), same jar. A bare `else` has no
 text, so its tile is 2 + 4 under 1.2026.8 (g41i: the lifelines end at
 115.774; 1.2026.3, whose else is 12 taller, at 127.774). And a note
 reaching left of the next column's head counts against a group's push

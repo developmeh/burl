@@ -81,7 +81,7 @@ describe "slice 4's groups, against the oracle's SVG" do
     RenderGroupsSpec.lifelines(l).should eq([29.0, 56.612, 86.156, 119.962])
   end
 
-  # burl-ff's G1 (2026-10-06), against 1.2026.8 (08 g41a, g41b): the push
+  # burl-ff's G1 (2026-10-05), against 1.2026.8 (08 g41a, g41b): the push
   # reads the frame as drawn, so a nested frame and a note count by their
   # own extents, not by the columns they name.
   it "pushes the column after nested groups clear of the outer frame (g41a)" do
@@ -121,7 +121,7 @@ describe "slice 4's groups, against the oracle's SVG" do
     RenderGroupsSpec.lifelines(l).should eq([40.473, 73.496, 149.044])
   end
 
-  # burl-ff's G1e and G1f (2026-10-06) against 1.2026.8 (08 g41c-g41h);
+  # burl-ff's G1e and G1f (2026-10-05) against 1.2026.8 (08 g41c-g41h);
   # 1.2026.3 moves none of these columns.
   {
     "loop x\nnote over B, C : bc\nend"       => [21.473, 58.023, 90.997],  # g41c: the group's own columns
@@ -138,9 +138,6 @@ describe "slice 4's groups, against the oracle's SVG" do
     end
   end
 
-  # A divider does not count on the left (`stableMinX` leaves it out): in
-  # a group touching B and C it would otherwise push B clear of the
-  # diagram's left edge (1.2026.8, 2026-10-06, p2).
   # burl-ff's G1g (08 g41i): a bare `else` has no text, so it is 2 + 4
   # under 1.2026.8, 14.982 shorter than a labelled one.
   it "makes a bare else 6 tall (G1g)" do
@@ -163,6 +160,9 @@ describe "slice 4's groups, against the oracle's SVG" do
     RenderGroupsSpec.lifelines(l).should eq([29.0, 64.388, 111.1])
   end
 
+  # A divider does not count on the left (`stableMinX` leaves it out): in
+  # a group touching B and C it would otherwise push B clear of the
+  # diagram's left edge (1.2026.8, 2026-10-05, p2).
   it "lets a divider in a group push only the column after it" do
     l = RenderGroupsSpec.layout("participant A\nparticipant B\nparticipant C\nparticipant D\nloop\nB -> C : m\n== d ==\nend")
     RenderGroupsSpec.lifelines(l).should eq([40.473, 73.496, 109.651, 168.31])

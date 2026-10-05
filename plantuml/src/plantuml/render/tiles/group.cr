@@ -156,7 +156,7 @@ module PlantUML::Render
     #   further. A divider does not count on this side.
     #
     # Measured: g4 and g10 (2026-10-05), and burl-ff's G1a-G1e
-    # (2026-10-06), 59 + 13 probes clean against the 1.2026.8 jar. Two
+    # (2026-10-05), 59 + 13 probes clean against the 1.2026.8 jar. Two
     # earlier forms are wrong: offsets from the touched columns' centres
     # (messages only), and "9 right of the frame as drawn", which misses
     # that the header is measured from a lifeline, not the frame, and
@@ -183,7 +183,7 @@ module PlantUML::Render
     # (`NoteTile.ensureOwnBoxClearsNote`), when its own constraints are
     # added: tiles in order, a group's children before the group's
     # clearance. So a note on the next column counts when it comes before
-    # this group's last tile, and not after (burl-ff's G1h, 2026-10-06:
+    # this group's last tile, and not after (burl-ff's G1h, 2026-10-05:
     # `rnote over C : rect` before a nested `loop` pushes C 9.393 further
     # than the same note after it; the note reaches 20.817 - 11.424 left
     # of C's head).
@@ -290,7 +290,7 @@ module PlantUML::Render
   # 150.186 under a tile ending 149.186); 1.2026.3 draws it 12 taller
   # and the line 10 lower. A bare `else` has no text, so it is 2 + 4
   # tall (`ComponentRoseGroupingElse.getPreferredHeight` at v1.2026.8:
-  # the text height is its padding alone; burl-ff's G1g, 2026-10-06,
+  # the text height is its padding alone; burl-ff's G1g, 2026-10-05,
   # 14.982 shorter). Its group draws it.
   class ElseTile < Tile
     LINE_TOP = 1.0
