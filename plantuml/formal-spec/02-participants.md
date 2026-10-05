@@ -1668,7 +1668,7 @@ deactivate Idle
 
 Heads drawn: Alice Bob Idle 
 
-**86** A participant only a `ref` names is linked. (burl refuses `ref` today, so this cannot decide a burl layout; it is recorded for the day it can.)
+**86** A participant only a `ref` names is linked. (Recorded while burl refused `ref`; since 2026-10-04 burl reads it, and the unlinked fold links every participant a `ref` names, asserted by `a participant only a ref names is linked`.)
 
 ```
 @startuml

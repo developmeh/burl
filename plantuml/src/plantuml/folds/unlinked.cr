@@ -20,9 +20,11 @@ module PlantUML
     # - every participant a note names (transcript 83). A `note left` with
     #   no participant names nobody (transcript 94).
     #
+    # - every participant a `ref` names (transcript 86, measured again by
+    #   burl-ff on 2026-10-04: `ref over C` links C).
+    #
     # A declaration, a `box` (transcript 87) and a `return` (which names
-    # no participant) link nobody. A `ref` would (transcript 86), but burl
-    # refuses `ref`, so it never reaches a layout.
+    # no participant) link nobody.
     def self.linked(elements : Array(Element)) : Set(String)
       ids = Set(String).new
       elements.each do |el|
@@ -31,7 +33,7 @@ module PlantUML
           {el.from, el.to}.each { |p| ids << p unless UNLINKED_EDGES.includes?(p) }
         when Lifeline
           ids << el.target
-        when Note
+        when Note, Ref
           ids.concat(el.participants)
         end
       end

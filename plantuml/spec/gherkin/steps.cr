@@ -537,6 +537,20 @@ module FeatureSteps
     eq("colour of note at element #{m[1]}", element(w, int(m, 1), PlantUML::Note).color, m[2])
   end
 
+  # -------------------------------------------------------------- refs
+
+  step(/\Athe ref at element (\d+) is over (.+)\z/) do |w, m|
+    eq("participants of ref at element #{m[1]}", element(w, int(m, 1), PlantUML::Ref).participants, m[2].split(", "))
+  end
+
+  step(/\Athe ref at element (\d+) reads:?\z/) do |w, m|
+    eq("text of ref at element #{m[1]}", element(w, int(m, 1), PlantUML::Ref).text, w.doc!)
+  end
+
+  step(/\Athe ref at element (\d+) has colour "(.*)"\z/) do |w, m|
+    eq("colour of ref at element #{m[1]}", element(w, int(m, 1), PlantUML::Ref).color, m[2])
+  end
+
   # --------------------------------------------------------------- groups
 
   step(/\Athe group at element (\d+) is an? (\S+) labelled "(.*)"\z/) do |w, m|

@@ -85,7 +85,7 @@ Then message <n> is a self-message
 Then message <n> starts at the <left|right> edge
 Then message <n> ends at the <left|right> edge
 Then message <n> activates | deactivates | creates | destroys the target   # the `++`/`--`/`**`/`!!` flag; `--` acts on the SENDER (04)
-Then element <n> is a <Note|GroupStart|GroupElse|GroupEnd|Divider|Spacer|Autonumber|Return|Lifeline|Skinparam|ParticipantDecl|Unsupported>
+Then element <n> is a <Note|Ref|GroupStart|GroupElse|GroupEnd|Divider|Spacer|Autonumber|Return|Lifeline|Skinparam|ParticipantDecl|Unsupported>
 Then the lifeline at element <n> <activates|deactivates|destroys|creates> "<id>"   # Lifeline#action and #target
 Then the lifeline at element <n> has colour "<colour>"   # Lifeline#color, verbatim
 Then the lifeline at element <n> has no colour
@@ -104,6 +104,12 @@ Then the else at element <n> is labelled "<text>"
 Then the else at element <n> has no label
 Then the note at element <n> is placed <left|right> with no participant
 Then the note at element <n> has colour "<colour>"
+Then the ref at element <n> is over <id>, <id>, ...   # Ref#participants: each once, in first-written order (05 S11)
+Then the ref at element <n> reads:
+  """
+  ...
+  """
+Then the ref at element <n> has colour "<colour>"   # Ref#color, verbatim: the colour glued to `ref` (05 G11)
 Then the divider at element <n> reads "<text>"
 Then the divider at element <n> has no text
 Then the newpage at element <n> is titled "<text>"

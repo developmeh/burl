@@ -485,9 +485,9 @@ describe PlantUML do
       d.unsupported.first.reason.should eq PlantUML::Unsupported::Reason::Preprocessor
     end
 
-    it "names a ref frame as not implemented rather than dropping it" do
-      d = parse("Alice -> Bob : x\nref over Alice, Bob : see other diagram")
-      d.unsupported.map(&.construct).should eq ["ref"]
+    it "names a skin as not implemented rather than dropping it" do
+      d = parse("Alice -> Bob : x\nskin rose")
+      d.unsupported.map(&.construct).should eq ["skin"]
       d.unsupported.first.reason.should eq PlantUML::Unsupported::Reason::NotImplemented
     end
 

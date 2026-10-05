@@ -879,11 +879,11 @@ Feature: Groups, notes, dividers, delays, gaps and references
     When it is run through the oracle
     Then the oracle's output contains "REF"
 
-  # CONFORMANCE: "A construct that is in the grammar and not implemented is distinguished" -- `names a ref frame as not implemented rather than dropping it`
-  # deliberate: a reference frame points at a diagram burl has no way to
-  # resolve (CONFORMANCE.md), so burl refuses it by name as NotImplemented.
-  @parser @differs
-  Scenario: burl refuses a ref frame by name
+  # CONFORMANCE: "`ref over` is read in both the forms the oracle accepts".
+  # D11 refused it until Paul's ruling of 2026-10-04, "Read and draw it":
+  # the oracle draws a labelled frame and resolves no other diagram.
+  @parser
+  Scenario: a one-line ref is read over the participants it names
     # T29; D11
     Given the diagram:
       """
@@ -894,7 +894,94 @@ Feature: Groups, notes, dividers, delays, gaps and references
       @enduml
       """
     When it is parsed
-    Then it is refused naming "ref"
+    Then element 2 is a Ref
+    And the ref at element 2 is over A, B
+    And the ref at element 2 reads:
+      """
+      see other
+      """
+    And there are 2 messages
+    And it is renderable
+
+  @parser
+  Scenario: a block ref loses only the indentation its lines share
+    # S13: `removeEmptyColumns`, the rule T99 measured on a note; T30 is the even-indent case
+    Given the diagram:
+      """
+      @startuml
+      A -> B : m1
+      ref over A, B
+        line one
+          line two
+      end ref
+      A -> B : m2
+      @enduml
+      """
+    When it is parsed
+    Then the ref at element 2 reads:
+      """
+      line one
+        line two
+      """
+    And it is renderable
+
+  @parser
+  Scenario: a ref names each participant once, in the order first written
+    # T35; S11
+    Given the diagram:
+      """
+      @startuml
+      participant A
+      participant B
+      participant C
+      participant D
+      ref over A, D : spans all four
+      ref over B, B, C : duplicate
+      @enduml
+      """
+    When it is parsed
+    Then the ref at element 5 is over A, D
+    And the ref at element 6 is over B, C
+
+  @parser
+  Scenario: burl creates a participant a ref names
+    # T33; S10
+    Given the diagram:
+      """
+      @startuml
+      A -> B : m1
+      ref over A, C : C is new
+      @enduml
+      """
+    When it is parsed
+    Then the participants are ordered A, B, C
+
+  @parser
+  Scenario: a ref's glued colour is read
+    # T32; G11
+    Given the diagram:
+      """
+      @startuml
+      A -> B : m1
+      ref#pink over A, B : tinted
+      @enduml
+      """
+    When it is parsed
+    Then the ref at element 2 has colour "#pink"
+
+  @renderer
+  Scenario: an arrow note after a ref attaches to the ref
+    # T97; S14, S20
+    Given the diagram:
+      """
+      @startuml
+      A -> B : m1
+      ref over A, B : a ref
+      note right : on the ref
+      @enduml
+      """
+    When it is laid out
+    Then the note at element 3 is attached to element 2
 
   @oracle
   Scenario: a multi-line ref ends at end ref
@@ -944,7 +1031,12 @@ Feature: Groups, notes, dividers, delays, gaps and references
       """
     When it is parsed
     Then there are 2 messages
-    And line 3 is unsupported as "ref"
+    And element 2 is a Ref
+    And the ref at element 2 reads:
+      """
+      bare end closes it
+      """
+    And it is renderable
 
   @oracle
   Scenario: a ref spans every column between the ones it names

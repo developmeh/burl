@@ -19,14 +19,46 @@ describe "area 05: groups, notes, dividers" do
     it "closes a multi-line ref on a bare end and keeps what follows (D12, T34)" do
       d = parse("@startuml\nA -> B : m1\nref over A, B\n  bare end closes it\nend\nA -> B : m2\n@enduml")
       d.messages.map(&.label).should eq ["m1", "m2"]
-      d.complete?.should be_true
-      reasons(d).should eq [{3, "ref", PlantUML::Unsupported::Reason::NotImplemented}]
+      d.renderable?.should be_true
+      d.elements.compact_map(&.as?(PlantUML::Ref)).map { |r| {r.line_number, r.text} }.should eq [{3, "bare end closes it"}]
     end
 
     it "closes a multi-line ref on endref and on end ref (D12, T39, T30)" do
       d = parse("@startuml\nref over A\n  x\nendref\nref over A\n  y\nend ref\nA -> B : m\n@enduml")
       d.messages.size.should eq 1
-      d.unsupported.map(&.line_number).should eq [2, 5]
+      d.unsupported.should be_empty
+      d.elements.compact_map(&.as?(PlantUML::Ref)).map { |r| {r.line_number, r.text} }.should eq [{2, "x"}, {5, "y"}]
+    end
+
+    # Paul, 2026-10-04: "Read and draw it" (D11 refused it until then).
+    it "reads a one-line ref: its participants once each, its text, colour and link (D11, S10, S11, G11)" do
+      d = parse("@startuml\nA -> B : m1\nref#pink over A, \"C c\", A [[http://x]] : see\n@enduml")
+      r = d.elements[1].as(PlantUML::Ref)
+      {r.participants, r.text, r.color, r.url}.should eq({["A", "C c"], "see", "#pink", "[[http://x]]"})
+      d.participants.map(&.id).should eq ["A", "B", "C c"]
+      d.renderable?.should be_true
+    end
+
+    it "keeps a ref's empty one-line text, as the oracle draws an empty frame (G13, T36)" do
+      d = parse("@startuml\nA -> B : m1\nref over A :\n@enduml")
+      d.elements[1].as(PlantUML::Ref).text.should eq ""
+    end
+
+    # The folds against a ref, each as the oracle measured it.
+    it "is not an event a deactivate can attach to, so the oracle's refusal stands (T103)" do
+      d = parse("@startuml\nparticipant A\nref over A : r\ndeactivate A\n@enduml")
+      d.unsupported.map { |u| {u.line_number, u.construct} }.should eq [{4, "deactivate"}]
+    end
+
+    it "does not end just-after-a-delay, so an activate after it is refused (T104)" do
+      d = parse("@startuml\nA -> B : m1\n...\nref over A : r\nactivate A\nA -> B : m2\n@enduml")
+      d.unsupported.map { |u| {u.line_number, u.construct} }.should eq [{5, "activate"}]
+    end
+
+    it "takes no number (T105)" do
+      d = parse("@startuml\nautonumber\nA -> B : m1\nref over A, B : r\nA -> B : m2\n@enduml")
+      numbers = PlantUML::AutonumberFold.fold(d)
+      numbers.transform_values(&.value).should eq({1 => 1, 3 => 2})
     end
 
     it "refuses an unclosed multi-line ref on its opening line and keeps the rest (D12, T38)" do
