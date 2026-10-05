@@ -1410,7 +1410,10 @@ Feature: Layout of a sequence diagram
     When it is run through the oracle as svg
     Then the lifeline of "B" is 120.222 pixels right of the lifeline of "A"
 
-  # T56 u03: a message across the box boundary is an ordinary message
+  # T56 u03: a message across the box boundary is an ordinary message.
+  # Its short label sits 7 right of A and left of B, as the oracle draws
+  # it (2026-10-05: `x` at 38.473..45.35, B at 64.496); the step that
+  # said it overlaps B was not true of the oracle.
   @renderer
   Scenario: A message crossing a box boundary is laid out like any other
     Given the diagram:
@@ -1426,7 +1429,8 @@ Feature: Layout of a sequence diagram
       """
     When it is laid out
     Then the lifeline of "A" is left of message 1's label
-    And message 1's label overlaps the lifeline of "B"
+    And the left edge of message 1's label is 7 pixels right of the lifeline of "A"
+    And message 1's label is left of the lifeline of "B"
     And message 1's label is left of the lifeline of "C"
 
   # --- 8.13 Footbox and canvas ---------------------------------------

@@ -43,7 +43,7 @@ module PlantUML::Render
 
     def draw(layout : Layout, svg : SvgOut) : Nil
       ctx = layout.context
-      left, right = Constants::CANVAS_MARGIN, layout.width - Constants::CANVAS_MARGIN
+      left, right = layout.left_border, layout.right_border
       top = layout.cy(@top)
       line = top + height(ctx) / 2 - 1
       lh = ctx.measure.line_height(DIVIDER_SIZE)
@@ -56,7 +56,7 @@ module PlantUML::Render
     # The divider's x span and its line's y, on the canvas (the ref).
     def drawn(layout : Layout) : {Float64, Float64, Float64}
       line = layout.cy(@top) + height(layout.context) / 2 - 1
-      {Constants::CANVAS_MARGIN, layout.width - Constants::CANVAS_MARGIN, line}
+      {layout.left_border, layout.right_border, line}
     end
   end
 

@@ -23,7 +23,7 @@ module PlantUML::Render
   class MessageLabel
     SIZE       = 13.0 # a message's label, in points
     NUMBER_GAP =  4.0 # from the number's right edge to the lines
-    NBSP       = " "
+    NBSP       = "\u00A0"
 
     # Each line, as the texts drawn on it, left to right.
     getter lines : Array(Array(String))

@@ -645,11 +645,17 @@ makes a frame 183.219 wide, not the 186.219 the padding would give.
   (`PlayingSpaceWithParticipants.java:96-110`); each page repeats the
   heads (and footboxes). Under 1.2026.8 the first page shows a dashed
   line at the break (T46); 1.2026.3's teoz drew page one with the full
-  diagram's height. burl's parser refuses `newpage` (it is
-  `Unsupported`, out of scope), so this is recorded, not required.
-  *2026-10-04:* the parser reads `newpage` now (Paul, "Read it now"), as
-  a `Newpage` element, so this layout is required: plan 193's slice 5
-  AC says a diagram with `newpage` is drawn as separate pages.
+  diagram's height. *2026-10-04:* the parser reads `newpage` (Paul,
+  "Read it now"), as a `Newpage` element. *2026-10-05, plan 318 slice 5:*
+  the renderer draws the pages, as 1.2026.8 does (ruling I): page i spans
+  the body from the previous newpage tile's top to this one's top + 21
+  (the whole body for the last), so the tile and its dashed line
+  (`stroke-width:0.5`, dashed 2,2, at its top + 10, border to border)
+  appear on both pages; heads and footboxes repeat on every page, every
+  column on every page; lifelines are clipped 1 past a page's end
+  (`PlayingSpaceWithParticipants`, `UClip`), so they reach 1 below that
+  page's footbox. A titled `newpage`, and one inside a group, are refused
+  by name.
 
 ### 8.11 Create and destroy
 
@@ -695,7 +701,19 @@ previous column's head (`Doll.java:252-253`), and consecutive boxes are
 `20 + 2 × BoxPadding` apart (`Doll.java:267-269`); T56: `BoxPadding 30`
 moves the second box's lifeline by 90. A message crossing a box boundary
 is laid out exactly as any other (T56 `u03`). 1.2026.8 makes the canvas
-9 wider than 1.2026.3 for two boxes (T56); not investigated.
+9 wider than 1.2026.3 for two boxes (T56): its `Doll.getMaxX` reaches
+`posE + 10` past a box's last column, which widens the canvas when that
+box is last (`box "two"` around the last column: 141 against 132; a box
+followed by a plain column: equal). The renderer follows 1.2026.8 here
+(ruling I; plan 318 slice 5, 2026-10-05). Measured the same day, a
+title wider than its columns grows their margins by half of
+`title + 6 + 10` less the columns' head widths summed with no gaps
+(1.2026.8 reads them before solving), the title is bold 13 pt, and a
+nested box's frame starts below its ancestors' titles. 1.2026.8 also
+keeps a box clear of a self-loop or a left note on its first column
+(its issue #2791), which 1.2026.3 does not; the renderer draws
+1.2026.3's picture there (Paul, 2026-10-05, through a question prompt:
+box clearance follows 1.2026.3; recorded on plan 318).
 
 ### 8.13 Footbox and canvas
 
@@ -4521,7 +4539,7 @@ first, then extended.
 | A destroyed participant's lifeline | 1.2026.3: to the footbox; 1.2026.8: stops at the destroy (T49) | 1.2026.8 | Same |
 | `newpage`, `ref over`, `note across`, `&` | Laid out (§8.10, T46, T59, §8.8, T58) | Refused by the parser when this was written (`Unsupported`); the layout here is recorded for when they are admitted. *2026-10-04:* `newpage` is admitted (a `Newpage` element), so its pages are slice 5's to draw. *2026-10-04, lane-puml-ref:* `ref over` is admitted too (a `Ref` element, Paul: "Read and draw it", 05 D11); `note across` (`NotePosition::Across`, 05 D15) and `&` on groups and notes (05 D3, D18) were already parsed when this row was last edited, so this row was stale for them. All four are laid out as the oracle lays them out, under Paul's "Match PlantUML, as a rule": `ref`, `note across` and `&` in plan 318's slice 4, `newpage` in slice 5 | A refused construct is named, never drawn wrong (`CONFORMANCE.md`, *What it refuses*) |
 | `&` on a message | Laid out (T58) | **Drawn as the oracle draws it**: every member's arrow on the largest member contact, the row that contact plus the largest part below; members whose column spans overlap, and a self or edge member, refused by name until their x rule is measured (2026-10-05, plan 318 slice 2; was "refused by the parser") | "Match PlantUML" |
-| `skinparam ParticipantPadding` | Ignored by teoz, with a warning banner drawn on the canvas (T55) | **Refused by name** until the banner is drawn (2026-10-05, plan 318 slice 2; was "Ignored, no banner") | "Match PlantUML": the banner is part of the oracle's picture, and drawing without it would be a different picture, not a refusal |
+| `skinparam ParticipantPadding` | Ignored by teoz, with a warning banner drawn on the canvas (T55) | **Refused by name** until the banner is drawn (2026-10-05, plan 318 slice 2, confirmed by Paul the same day through a question prompt; was "Ignored, no banner") | "Match PlantUML": the banner is part of the oracle's picture, and drawing without it would be a different picture, not a refusal |
 
 ### `CONFORMANCE.md`'s nine layout rows
 

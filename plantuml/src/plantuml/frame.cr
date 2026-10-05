@@ -29,6 +29,8 @@ module PlantUML
     @legend : String? = nil
     @legend_vertical : LegendVertical? = nil
     @legend_horizontal : LegendHorizontal? = nil
+    # The line the last legend opened on, for the SVG's `data-source-line`.
+    @legend_line : Int32? = nil
 
     # PlantUML's `%s`: `\s` plus the non-breaking space (the grammar's `ws`).
     private FRAME_WS = JAVA_WS
@@ -274,7 +276,7 @@ module PlantUML
           unsupported(number, raw, key, Unsupported::Reason::OutOfScope,
             "an empty #{key} block")
         else
-          set_heading(key, body.join("\n"), opener)
+          set_heading(key, body.join("\n"), opener, number)
         end
         return after
       end
@@ -283,7 +285,7 @@ module PlantUML
       # A one-line legend takes no position: every word after `legend` is
       # its text, `right` and `top` included (T83).
       if (m = HEADING_LINE.match(text)) && (value = heading_text(m[1]))
-        set_heading(key, value) unless java_line_break?(raw, number, "a #{key}")
+        set_heading(key, value, nil, number) unless java_line_break?(raw, number, "a #{key}")
       elsif opener
         # D12, D18: a block that never closes is a syntax error on its
         # opening line (T55, T56). The lines after it are read again.
@@ -307,7 +309,7 @@ module PlantUML
 
     # `opener` is the block opener's match, or nil for the one-line form.
     # Only a legend's carries anything: `LEGEND_BLOCK`'s two position words.
-    private def set_heading(key, value, opener : Regex::MatchData? = nil) : Nil
+    private def set_heading(key, value, opener : Regex::MatchData? = nil, number : Int32 = 0) : Nil
       case key
       when "title"   then @title = value
       when "header"  then @header = value
@@ -317,6 +319,7 @@ module PlantUML
         # The last legend wins whole, its position included: a later legend
         # with no position words leaves both nil, whatever came before (T81).
         @legend = value
+        @legend_line = number
         @legend_vertical = opener.try(&.[1]?).try { |w| LegendVertical.parse(w) }
         @legend_horizontal = opener.try(&.[2]?).try { |w| LegendHorizontal.parse(w) }
       end
