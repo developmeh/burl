@@ -1,0 +1,12 @@
+@startuml
+note left of A : hello
+A -> B : hi
+note over A, B : spanning
+note right of B
+line one
+line two
+end note
+rnote over B : r
+hnote over A : h
+note across : all
+@enduml

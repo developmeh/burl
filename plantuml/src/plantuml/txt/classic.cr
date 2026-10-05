@@ -67,8 +67,39 @@ module PlantUML
         end
       end
 
+      # A note on its own row: `NoteBox`, drawn with `ComponentTextNote`.
+      # `p2` is set for a note over two columns (`OVER_SEVERAL`), the two
+      # in left-to-right order; `across` is over the first and the last.
+      class NoteEv
+        enum Place
+          Left
+          Right
+          Over
+          Several
+        end
+
+        getter place : Place
+        getter p1 : Int32
+        getter p2 : Int32
+        getter lines : Array(String)
+        getter shape : NoteShape
+        property y = 0.0
+
+        def initialize(@place, @p1, @p2, @lines, @shape)
+        end
+
+        # `ComponentTextNote.getPreferredHeight` / `getPreferredWidth`.
+        def height : Int32
+          @lines.size + 2
+        end
+
+        def comp_width : Int32
+          Width.display(@lines) + 7
+        end
+      end
+
       @boxes = [] of Box
-      @msgs = [] of Msg
+      @events = [] of Msg | NoteEv
       # `ConstraintSet`'s list: the LEFT border, the boxes, the RIGHT
       # border. The borders are positions whose centre is themselves.
       @left = 0.0
@@ -87,59 +118,6 @@ module PlantUML
         area = CharArea.new
         draw(area)
         area.lines
-      end
-
-      # The constructs slice 11a draws; anything else is `NotDrawn`,
-      # naming the first construct `blockers` finds.
-      def self.check(d : Diagram) : Nil
-        if first = blockers(d).first?
-          raise NotDrawn.new(first)
-        end
-      end
-
-      # Every construct in `d` the text art does not draw yet, once each,
-      # in the order the diagram meets them.
-      def self.blockers(d : Diagram) : Array(String)
-        found = [] of String
-        found << "a refused diagram" unless d.renderable?
-        found << "title, header, footer, caption or legend" if d.title || d.header || d.footer || d.caption || d.legend
-        found << "skinparam" unless d.skinparams.empty?
-        found << "hide footbox" unless d.footbox?
-        UnlinkedFold.columns(d).each do |p|
-          found << "#{p.kind.to_s.downcase} head" unless p.kind.participant?
-          found << "box" if p.enclosure
-          found << "stereotype" if p.stereotype
-          text_blockers(p.name, found)
-        end
-        d.elements.each do |el|
-          case el
-          when ParticipantDecl
-          when Message then message_blockers(el, found)
-          else              found << el.class.name.sub("PlantUML::", "")
-          end
-        end
-        found.uniq
-      end
-
-      private def self.message_blockers(m : Message, found : Array(String)) : Nil
-        found << "message to or from the diagram's edge" if m.from.in?("[", "]") || m.to.in?("[", "]")
-        found << "activation, creation or destruction on a message" if m.activates? || m.deactivates? || m.creates? || m.destroys?
-        found << "& parallel message" if m.parallel?
-        found << "multicast message" unless m.multicast.empty?
-        m.label.try { |l| text_blockers(l, found) }
-        # Nothing of the arrow itself is a blocker. `ComponentTextArrow`
-        # and `ComponentTextSelfArrow` read only its direction, whether
-        # it is dotted and whether it is hidden: a cross, a thin or half
-        # head, a circle, a colour or a slant all draw as `>` and `<`.
-      end
-
-      # Text the preprocessor would have rewritten: a builtin call such as
-      # `%upper("hi")` (09 T132) or `%autonumber%`. The shard has no
-      # preprocessor, so the text art refuses it rather than print it raw.
-      private def self.text_blockers(text : String, found : Array(String)) : Nil
-        if m = text.match(/%[A-Za-z_]\w*(?:\s*\(|%)/)
-          found << "preprocessor call #{m[0]}"
-        end
       end
 
       # Text as a `Display`. A real newline -- the multi-line participant
@@ -200,10 +178,33 @@ module PlantUML
           free_x = box.max_x # `DrawableSetInitializer.prepareParticipant`
         end
         @right = free_x
-        @diagram.messages.each do |m|
-          a = m.arrow
-          @msgs << Msg.new(index[m.sender], index[m.receiver], Classic.display(m.label),
-            a.style.dotted?, Classic.both_ways?(a), a.direction.right_to_left?, a.hidden?)
+        @diagram.elements.each do |el|
+          case el
+          when Message
+            a = el.arrow
+            @events << Msg.new(index[el.sender], index[el.receiver], Classic.display(el.label),
+              a.style.dotted?, Classic.both_ways?(a), a.direction.right_to_left?, a.hidden?)
+          when Note
+            @events << note_event(el, index)
+          end
+        end
+      end
+
+      # `DrawableSetInitializer.createNoteBox`: over two columns, the two
+      # are taken in left-to-right order; `across` names none, and is over
+      # the first column and the last.
+      private def note_event(n : Note, index : Hash(String, Int32)) : NoteEv
+        lines = Classic.display(n.text)
+        cols = n.participants.map { |p| index[p] }
+        case n.position
+        when .left_of?  then NoteEv.new(NoteEv::Place::Left, cols[0], cols[0], lines, n.shape)
+        when .right_of? then NoteEv.new(NoteEv::Place::Right, cols[0], cols[0], lines, n.shape)
+        when .across?   then NoteEv.new(NoteEv::Place::Several, 0, @boxes.size - 1, lines, n.shape)
+        else
+          return NoteEv.new(NoteEv::Place::Over, cols[0], cols[0], lines, n.shape) if cols.size == 1
+          a, b = cols[0], cols[1]
+          a, b = b, a if @boxes[a].center > @boxes[b].center
+          NoteEv.new(NoteEv::Place::Several, a, b, lines, n.shape)
         end
       end
 
@@ -219,13 +220,16 @@ module PlantUML
         !tail.none? && !tail.circle?
       end
 
-      # `DrawableSetInitializer.createDrawableSet`, for 11a's events.
+      # `DrawableSetInitializer.createDrawableSet`. A note takes its row
+      # and sets no constraint (`prepareNote`); only the missing-space
+      # pass makes room for it.
       private def layout : Nil
         @head_height = @boxes.max_of(&.height)
         @free_y = @head_height
-        @msgs.each do |m|
+        @events.each do |m|
           m.y = @free_y.to_f
           @free_y += m.height
+          next if m.is_a?(NoteEv)
           if m.self?
             i = slot(m.from)
             constrain(i, m.reverse_define? ? i - 1 : i + 1, m.width.to_f)
@@ -289,27 +293,32 @@ module PlantUML
       end
 
       # `DrawableSetInitializer.prepareMissingSpace`: room for anything
-      # that starts left of 0 or ends right of the last column.
+      # that starts left of 0 or ends right of the last column. A note
+      # left of the first column is what pushes everything right.
       private def missing_space : Nil
         free_x = @right
         missing1 = 0.0
         missing2 = 0.0
-        @msgs.each do |m|
-          start = start_x(m)
+        @events.each do |ev|
+          start = start_x(ev)
           missing1 = -start if -start > missing1
-          width = m.self? ? m.width.to_f : {m.width.to_f, actual_width(m)}.max
-          delta2 = start + width - free_x
+          delta2 = start + extent(ev) - free_x
           missing2 = delta2 if delta2 > missing2
         end
-        # Cannot fire for 11a's events: a reversed self-message, the one
-        # that starts left of its column, is already held clear of the
-        # LEFT border by its constraint. Kept as the reference has it;
-        # a later event (a note on the left) is what will reach it.
         push(0, missing1) if missing1 > 0
         @free_x = @right + missing2
       end
 
       @free_x = 0.0
+
+      # The width `prepareMissingSpace` reaches with: an arrow's preferred
+      # width or its span, whichever is more; a note's preferred width.
+      private def extent(ev : Msg | NoteEv) : Float64
+        case ev
+        in NoteEv then note_width(ev)
+        in Msg    then ev.self? ? ev.width.to_f : {ev.width.to_f, actual_width(ev)}.max
+        end
+      end
 
       # `MessageArrow.getStartingX` (the left column's centre) and
       # `MessageSelfArrow.getStartingX`.
@@ -319,20 +328,68 @@ module PlantUML
         {c, @boxes[m.to].center}.min
       end
 
+      # `NoteBox.getStartingX`, with every lifeline at level 0, so its
+      # live segment is the column's centre alone. Truncated as the
+      # reference truncates it, to an `int`.
+      private def start_x(n : NoteEv) : Float64
+        w = note_width(n)
+        c = @boxes[n.p1].center
+        x = case n.place
+            in .left?    then c - w
+            in .right?   then c
+            in .over?    then c - w / 2
+            in .several? then (c + @boxes[n.p2].center) / 2.0 - w / 2.0
+            end
+        x.to_i.to_f
+      end
+
+      # `NoteBox.getPreferredWidth`: over two columns, at least from the
+      # first head's left edge to the second's right margin.
+      private def note_width(n : NoteEv) : Float64
+        w = n.comp_width.to_f
+        return w unless n.place.several?
+        span = @boxes[n.p2].max_x - (@boxes[n.p1].x + OUT_MARGIN)
+        span > w ? span : w
+      end
+
       # `MessageArrow.getActualWidth`: centre to centre.
       private def actual_width(m : Msg) : Float64
         (@boxes[m.to].center - @boxes[m.from].center).abs
       end
 
-      # `DrawableSet.drawU22`: arrows, lifelines, heads and tails, then
-      # the arrows again, so they end up over the lifelines.
+      # `DrawableSet.drawU22`: every event, the lifelines, heads and tails,
+      # then every event again -- so arrows end up over the lifelines,
+      # and a note blanks the lifeline inside it and marks where its
+      # rules cross one.
       private def draw(area : CharArea) : Nil
         total = @free_y + @head_height # the tail is as tall as the head
-        @msgs.each { |m| draw_msg(area, m) }
+        @events.each { |ev| draw_event(area, ev) }
         @boxes.each { |b| draw_lifeline(area, b) }
         @boxes.each { |b| draw_head(area, b, (@head_height - b.height).to_f, true) }
         @boxes.each { |b| draw_head(area, b, (total - @head_height - 1).to_f, false) }
-        @msgs.each { |m| draw_msg(area, m) }
+        @events.each { |ev| draw_event(area, ev) }
+      end
+
+      private def draw_event(area : CharArea, ev : Msg | NoteEv) : Nil
+        case ev
+        in Msg    then draw_msg(area, ev)
+        in NoteEv then draw_note(area, ev)
+        end
+      end
+
+      # `ComponentTextNote.drawU`, in the area `NoteBox` gives it: the
+      # preferred width, truncated, less one.
+      private def draw_note(area : CharArea, n : NoteEv) : Nil
+        g = Translated.new(area, start_x(n).to_i, n.y.to_i)
+        width = note_width(n).to_i - 1
+        height = n.height
+        g.fill_rect(' ', 2, 1, width - 3, height - 2)
+        if n.shape.folded?
+          g.note_unicode(2, 0, width - 2, height)
+        else
+          g.box_unicode(2, 0, width - 2, height)
+        end
+        g.strings(n.lines, 3, 1)
       end
 
       # `ParticipantBox.drawLineU22` with `ComponentTextLine`: the column

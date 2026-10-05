@@ -81,6 +81,9 @@ module ShardSteps
     pics = TxtTranscripts.transcript(file, number)
     return "T#{number} of #{file} records no utxt picture, fragment or row" if pics.empty?
     return "T#{number} of #{file}: its source is not a fence of its transcript" unless pics.first.source
+    if why = TxtTranscripts.differs(file, number)
+      return "T#{number} of #{file}: #{why}"
+    end
     nil
   end
 
