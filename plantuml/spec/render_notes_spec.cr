@@ -51,6 +51,24 @@ describe "slice 4's notes, against the oracle's SVG" do
     ours.reject { |l| RenderNotesSpec.head?(l) }.should eq(theirs.reject { |l| RenderNotesSpec.head?(l) })
   end
 
+  # 05 T96, T112 (h23's `Note#body_lines`): `note over A :` and a block of
+  # one blank line draw an empty box as tall as its padding; a block of
+  # two blank lines draws each as a no-break space a space wide; a block
+  # with no body lines draws nothing and takes no room. Recorded
+  # 2026-10-06 off 1.2026.3; 1.2026.8 draws the same geometry.
+  it "draws an empty note byte for byte as the oracle did (notes-empty.svg)" do
+    RenderNotesSpec.render("A -> B : x\nnote over A :\nA -> B : y").should eq(RenderNotesSpec.fixture("notes-empty.svg"))
+    RenderNotesSpec.render("A -> B : x\nnote over A\n\nend note\nA -> B : y").should eq(RenderNotesSpec.fixture("notes-empty.svg"))
+  end
+
+  it "draws a note of blank lines byte for byte as the oracle did (notes-blank-lines.svg)" do
+    RenderNotesSpec.render("A -> B : x\nnote over A\n\n\nend note\nA -> B : y").should eq(RenderNotesSpec.fixture("notes-blank-lines.svg"))
+  end
+
+  it "draws nothing for a block note with no body lines" do
+    RenderNotesSpec.render("A -> B : x\nnote over A\nend note\nA -> B : y").should eq(RenderNotesSpec.render("A -> B : x\nA -> B : y"))
+  end
+
   {
     "A -> B : x\nnote left : n"                      => "a note against a message",
     "A -> B : x\nnote over A #pink : n"              => "a note's colour",

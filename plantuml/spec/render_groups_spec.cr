@@ -141,6 +141,28 @@ describe "slice 4's groups, against the oracle's SVG" do
   # A divider does not count on the left (`stableMinX` leaves it out): in
   # a group touching B and C it would otherwise push B clear of the
   # diagram's left edge (1.2026.8, 2026-10-06, p2).
+  # burl-ff's G1g (08 g41i): a bare `else` has no text, so it is 2 + 4
+  # under 1.2026.8, 14.982 shorter than a labelled one.
+  it "makes a bare else 6 tall (G1g)" do
+    l = RenderGroupsSpec.layout("participant A\nparticipant B\nparticipant C\nalt x\nelse\nend")
+    l.columns.first.bottom.round(3).should eq(115.774)
+    l = RenderGroupsSpec.layout("participant A\nparticipant B\nparticipant C\nalt x\nelse y\nend")
+    l.columns.first.bottom.round(3).should eq(130.756)
+  end
+
+  # burl-ff's G1h (08 g41j, g41k): a note reaching left of the next
+  # column's head counts against a group's push when it comes before the
+  # group's last tile, and not after (1.2026.8 bakes the column's margin
+  # in when the group's constraint is made).
+  it "counts a note on the next column only when it comes before the group ends (G1h)" do
+    l = RenderGroupsSpec.layout("participant A\nparticipant B\nparticipant C\nalt c1\nrnote over C : rect\nloop\nB -> A : m\nend\nend")
+    RenderGroupsSpec.lifelines(l).should eq([48.0, 84.155, 151.521])
+    l = RenderGroupsSpec.layout("participant A\nparticipant B\nparticipant C\nalt c1\nloop\nnote right of B : n2\nend\nrnote over C : rect\nend")
+    RenderGroupsSpec.lifelines(l).should eq([21.473, 71.473, 165.601])
+    l = RenderGroupsSpec.layout("participant A\nparticipant B\nparticipant C\ngroup a much longer group label\nrnote over C : rect\nend\ngroup x\nA -> B : hi\nend")
+    RenderGroupsSpec.lifelines(l).should eq([29.0, 64.388, 111.1])
+  end
+
   it "lets a divider in a group push only the column after it" do
     l = RenderGroupsSpec.layout("participant A\nparticipant B\nparticipant C\nparticipant D\nloop\nB -> C : m\n== d ==\nend")
     RenderGroupsSpec.lifelines(l).should eq([40.473, 73.496, 109.651, 168.31])

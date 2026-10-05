@@ -35,9 +35,20 @@ module PlantUML::Render
     # The note's lines: a block's lines, and a `\n` in either form, which
     # the parser keeps as written and the drawing breaks (05 D25;
     # measured 2026-10-05, `note over B : two\nlines` draws two lines
-    # 17.706 apart).
+    # 17.706 apart). An empty text has no lines at all (`note over A :`,
+    # or a block of one blank line: a box as tall as its padding), and a
+    # blank line among several is drawn as a no-break space a space wide
+    # (measured 2026-10-06, 05 T112: a block of two blank lines draws two
+    # `&#160;` runs, 3.38 wide, and an outline 24 x 45).
     def lines : Array(String)
-      @note.text.split(/\\n|\n/)
+      return [] of String if @note.text.empty?
+      @note.text.split(/\\n|\n/).map { |l| l.empty? ? BLANK : l }
+    end
+
+    BLANK = " "
+
+    private def line_width(ctx : Context, l : String) : Float64
+      ctx.measure.width(l == BLANK ? " " : l, NOTE_SIZE)
     end
 
     private def padding : {Float64, Float64, Float64, Float64}
@@ -45,7 +56,7 @@ module PlantUML::Render
     end
 
     private def text_width(ctx : Context) : Float64
-      lines.max_of { |l| ctx.measure.width(l, NOTE_SIZE) }
+      lines.max_of? { |l| line_width(ctx, l) } || 0.0
     end
 
     # A11's preferred width, outer padding included: the tile's width.
@@ -143,6 +154,18 @@ module PlantUML::Render
       two_columns? ? columns(ctx)[0] : column(ctx, 0)
     end
 
+    # How far the note reaches left of `col`'s head, when it is a note on
+    # `col` alone: the `marginBefore` 1.2026.8 grows for it
+    # (`NoteTile.ensureOwnBoxClearsNote`). Independent of where the
+    # column ends up. A note over two columns is left out: the oracle
+    # reads its overflow off positions before the solve, which is not
+    # measured.
+    def left_overflow(ctx : Context, col : Column) : Float64?
+      return nil if two_columns? || column(ctx, 0) != col
+      lo, _ = extent(ctx).not_nil!
+      Math.max(col.left - lo, 0.0)
+    end
+
     # How far left of `col`'s lifeline the note reaches, when it is
     # anchored on `col` (`NoteTile.getLeftOverhang`): a `note left of`
     # its width, a `note over` one column half of it, any other none.
@@ -168,7 +191,7 @@ module PlantUML::Render
       lh = ctx.measure.line_height(NOTE_SIZE)
       ascent = ctx.measure.ascent(NOTE_SIZE)
       runs = lines.map_with_index do |l, i|
-        TextRun.new(l, tx, y + pad_top + ascent + i * lh, ctx.measure.width(l, NOTE_SIZE), NOTE_SIZE)
+        TextRun.new(l, tx, y + pad_top + ascent + i * lh, line_width(ctx, l), NOTE_SIZE)
       end
       NoteDraw.new(@note, index, ink, runs)
     end
@@ -184,13 +207,15 @@ module PlantUML::Render
       raise Refused.new("a merged note", ln) if note.merged?
       raise Refused.new("a note's colour", ln) if note.color
       raise Refused.new("a note's stereotype", ln) if note.stereotype
-      raise Refused.new("an empty note", ln) if note.text.empty?
       raise Refused.new("creole or an escape in a note", ln) if note.text.gsub("\\n", "\n").matches?(DiagramChecks::CREOLE)
     end
   end
 
   Tiles.register(Note) do |el, index, _|
     note = el.as(Note)
+    # A block with no body lines is not drawn and takes no room (05 T96;
+    # h23's `Note#drawn?`).
+    next nil unless note.drawn?
     NoteTile.check(note)
     NoteTile.new(note, index)
   end

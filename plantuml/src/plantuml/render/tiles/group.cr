@@ -166,13 +166,38 @@ module PlantUML::Render
       return if cols.empty?
       lo, hi = cols.first, cols.last
       if hi + 1 < ctx.columns.size
-        x.at_least(hi + 1, XSolver::Anchor::Left, hi, XSolver::Anchor::Centre, CLEARANCE)
-        clear_right(ctx, x, hi + 1, CLEARANCE)
+        baked = margin_before(ctx, hi + 1)
+        x.at_least(hi + 1, XSolver::Anchor::Left, hi, XSolver::Anchor::Centre, CLEARANCE + baked)
+        clear_right(ctx, x, hi + 1, CLEARANCE + baked)
       end
       if lo > 0
         x.at_least(lo, XSolver::Anchor::Centre, lo - 1, XSolver::Anchor::Centre, CLEARANCE)
         clear_left(ctx, x, lo - 1, CLEARANCE)
       end
+    end
+
+    # Every push on the next column is on its `posA`, its head's left less
+    # its `marginBefore`, and 1.2026.8 bakes that margin in when the
+    # constraint is made (`LivingSpace.getPosA`, v1.2026.8). A note grows
+    # it by how far it reaches left of its column's head
+    # (`NoteTile.ensureOwnBoxClearsNote`), when its own constraints are
+    # added: tiles in order, a group's children before the group's
+    # clearance. So a note on the next column counts when it comes before
+    # this group's last tile, and not after (burl-ff's G1h, 2026-10-06:
+    # `rnote over C : rect` before a nested `loop` pushes C 9.393 further
+    # than the same note after it; the note reaches 20.817 - 11.424 left
+    # of C's head).
+    private def margin_before(ctx : Context, col : Int32) : Float64
+      last = 0
+      each_tile { |t| last = {last, t.index}.max }
+      overflows = [] of Float64
+      ctx.top_tiles.each do |top|
+        top.each_tile do |t|
+          next unless t.is_a?(NoteTile) && t.index <= last
+          t.left_overflow(ctx, ctx.columns[col]).try { |o| overflows << o }
+        end
+      end
+      overflows.max? || 0.0
     end
 
     protected def clear_right(ctx : Context, x : XSolver, nxt : Int32, margin : Float64) : Nil
@@ -263,7 +288,10 @@ module PlantUML::Render
   # An `else` (A16), a tile inside its group: under 1.2026.8 it is
   # lh(11) + 2 + 4 tall with its dashed line 1 below its top (T37:
   # 150.186 under a tile ending 149.186); 1.2026.3 draws it 12 taller
-  # and the line 10 lower. Its group draws it.
+  # and the line 10 lower. A bare `else` has no text, so it is 2 + 4
+  # tall (`ComponentRoseGroupingElse.getPreferredHeight` at v1.2026.8:
+  # the text height is its padding alone; burl-ff's G1g, 2026-10-06,
+  # 14.982 shorter). Its group draws it.
   class ElseTile < Tile
     LINE_TOP = 1.0
     LABEL_X  = 5.0 # the label's padding (1, 5, 1, 5)
@@ -282,7 +310,7 @@ module PlantUML::Render
     end
 
     def height(ctx : Context) : Float64
-      ctx.measure.line_height(GroupTile::LABEL_SIZE) + 2 + 4
+      (label ? ctx.measure.line_height(GroupTile::LABEL_SIZE) : 0.0) + 2 + 4
     end
   end
 
