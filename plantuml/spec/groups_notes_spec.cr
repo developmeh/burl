@@ -275,6 +275,11 @@ describe "area 05: groups, notes, dividers" do
       d.elements.compact_map(&.as?(PlantUML::Spacer)).map(&.text).should eq [nil, "a...b"]
     end
 
+    it "keeps a delay label of spaces alone, and its spaces (D1)" do
+      d = parse("@startuml\nA -> B : m\n...   ...\n... x ...\n@enduml")
+      d.elements.compact_map(&.as?(PlantUML::Spacer)).map(&.text).should eq ["   ", " x "]
+    end
+
     it "does not read four dots or an unterminated label as a delay (T76, T77)" do
       d = parse("@startuml\n....\n...unterminated\n@enduml")
       d.unsupported.map(&.line_number).should eq [2, 3]

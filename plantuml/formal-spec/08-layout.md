@@ -450,6 +450,20 @@ right after a message, attach to that message (`TileBuilder.java:102-121`):
 rightmost end; the row is `max(message height, note height)` tall, the
 note's top at the row's top (ink 5 below it) and the arrow where A5 puts
 it (T33, T35: a three-line note makes the row 73.118).
+Measured 2026-10-05, alike under 1.2026.3 and 1.2026.8: `left` ends the
+note's box at the leftmost end's lifeline and `right` starts it at the
+rightmost's, whichever way the arrow points; both may follow one
+message, drawn after it in the order written; a note may overhang the
+last column and grow the canvas; and with nothing before it the note is
+not drawn. In a group, a message with a note on it is one tile to
+1.2026.8 (`CommunicationTileNoteRight`/`Left`): a note on its right
+pushes the next column (T41), one on its left pushes the group's own
+columns. The oracle also attaches such a note to the last message
+across a divider or a note, and to a self-message, an edge message or a
+`&` row, and under 1.2026.8 after a group's `end`; the shard draws
+only the note just after a plain message and refuses the others by
+name. `note top` and `note bottom` draw a dashed connector and move the
+arrow, unmeasured beyond that, and are refused by name.
 
 **Wide notes do not push columns** (T28, T29). A note wider than the
 room beside its lifeline overlaps the neighbouring column and grows the
@@ -610,7 +624,7 @@ makes a frame 183.219 wide, not the 186.219 the padding would give.
 | element | tile height | x extent | citation, transcript |
 |---|---|---|---|
 | `== text ==` divider | `lh + 8 + 20` (13 pt bold, padding 4) | the whole diagram, border to border; its own width `tw + 8 + 30` can widen the diagram (the oracle measures the text with one extra space, 3.38 more than `len`: T43 is 60.773 + 3.38 = 64.153 wide) | `DividerTile.java:86-119`, `ComponentRoseDivider.java:67, 129-136`, `plantuml.skin:179-187`; T43 |
-| `...` delay | `lh + 8 + 20` with the 11 pt label, `28` bare | label centred between the first and last lifelines | `DelayTile.java:76-131`, `ComponentRoseDelayText.java:54, 73-80`; T44 |
+| `...` delay | `lh + 8 + 20` with the 11 pt label, `28` bare | label centred between the first and last lifelines (its x extent is `middle(first, last) ± w / 2`, `w` the label's width and none bare, `DelayTile.getMinX`/`getMaxX`: a long label grows the canvas, and a group's frame takes the extent in, 16 outside it; measured 2026-10-05, alike under 1.2026.3 and 1.2026.8: a 186.757 label between two lifelines starts at the canvas margin (x 10, canvas 207), and a bare one in a `loop` over four columns frames at their middle - 16. Every lifeline breaks over the tile, dotted between two titled pieces, T44. *D1, 2026-10-05:* `w` is the label as written, spaces and all, and the label is drawn without the spaces at either end, from where it would have started (`... 5 minutes later ...` reserves 83.6214 and draws 77.9014, 2.86 in); U+00A0 is kept; a label of spaces alone is drawn untrimmed, as U+00A0; `......` is bare; a tab is refused, since `...\ttab\t...` draws at the middle exactly. Text art keeps the spaces, so the parser does too) | `DelayTile.java:76-131`, `ComponentRoseDelayText.java:54, 73-80`; T44 |
 | `\|\|\|` gap | 25 | none | `HSpaceTile.java:73-75`, `SequenceDiagram.java:278-279`; T45 |
 | `\|\|N\|\|` gap | N | none | T45 |
 | `newpage` | `1 + 2 × 10` | none | `NewpageTile.java:52, 103-105`; T46 |

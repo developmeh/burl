@@ -240,7 +240,10 @@ module PlantUML
       when m = DIVIDER.match(text)
         @elements << Divider.new(number, raw, text_trim(m[1])) unless java_line_break?(raw, number, "a divider")
       when m = DELAY.match(text)
-        @elements << Spacer.new(number, raw, Spacer::Kind::Delay, text: m[1]?.presence) unless java_line_break?(raw, number, "a delay")
+        # `......` stays bare, as the SVG draws it; `...   ...` keeps its
+        # label of three spaces, which both oracles draw (D1, 2026-10-05).
+        # `presence` would drop that label too.
+        @elements << Spacer.new(number, raw, Spacer::Kind::Delay, text: m[1]?.try { |t| t unless t.empty? }) unless java_line_break?(raw, number, "a delay")
       when (m = GAP.match(text)) && !m[1].empty? && !m[1].to_i?
         # Java's Integer.parseInt: a count past Int32 is an exception
         # there, exit 200 (area 09, T85).

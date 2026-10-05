@@ -69,8 +69,33 @@ describe "slice 4's notes, against the oracle's SVG" do
     RenderNotesSpec.render("A -> B : x\nnote over A\nend note\nA -> B : y").should eq(RenderNotesSpec.render("A -> B : x\nA -> B : y"))
   end
 
+  # A13: a `note left` or `note right` with no participant is written
+  # against the message just before it, and joins its row (T33, T35).
+  # Recorded 2026-10-05 off 1.2026.3; 1.2026.8 draws the same.
+  it "draws a note right of a message byte for byte as the oracle did (notes-attached-right.svg)" do
+    body = "participant A\nparticipant B\nparticipant C\nA -> B : x\nnote right : n"
+    RenderNotesSpec.render(body).should eq(RenderNotesSpec.fixture("notes-attached-right.svg"))
+  end
+
+  it "makes the row as tall as a note on the message, the arrow kept (notes-attached-tall.svg)" do
+    body = "participant A\nparticipant B\nparticipant C\nA -> B : y\nnote left : n\\ntwo\\nthree"
+    RenderNotesSpec.render(body).should eq(RenderNotesSpec.fixture("notes-attached-tall.svg"))
+  end
+
+  it "lets a note on a message overhang the last column, and the next message follow the row (notes-attached-overhang.svg)" do
+    body = "participant A\nparticipant B\nparticipant C\nA -> C : x\nnote right : n\nB -> C : y"
+    RenderNotesSpec.render(body).should eq(RenderNotesSpec.fixture("notes-attached-overhang.svg"))
+  end
+
+  # With nothing before it the oracle draws nothing (05 D21, T46).
+  it "draws nothing for a note against a message with no message before it" do
+    RenderNotesSpec.render("note left : n\nA -> B : x").should eq(RenderNotesSpec.render("A -> B : x"))
+  end
+
   {
-    "A -> B : x\nnote left : n"                      => "a note against a message",
+    "A -> B : x\nnote top : n"                       => "a note above or below a message",
+    "A -> B : x\n== d ==\nnote left : n"             => "a note against a message that is not the tile just before it",
+    "A -> A : x\nnote right : n"                     => "a note against a message that is not the tile just before it",
     "A -> B : x\nnote over A #pink : n"              => "a note's colour",
     "A -> B : x\nnote over A <<s>> : n"              => "a note's stereotype",
     "A -> B : x\nnote over A [[http://x]] : n"       => "a note's link",
