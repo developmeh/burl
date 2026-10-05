@@ -1,0 +1,4 @@
+@startuml
+participant "café" as C
+C -> B : x
+@enduml

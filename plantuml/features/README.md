@@ -35,6 +35,7 @@ When it is run through the oracle   # transcript scenarios
 When it is run through the oracle as svg
 When it is run through the oracle in file mode
 When it is syntax-checked by the oracle
+When it is run through the shard   # the shard's text art (318 slice 11)
 ```
 
 `run through the oracle` is `oracle.sh utxt` -- pipe mode, ASCII art.
@@ -368,6 +369,41 @@ Ruled for the oracle runner (2026-10-04, plan 193 decision D;
   from. A ref drawn nowhere is pending, with the reason named: a
   message's or divider's row (08 derived those from A5), and a glyph
   kind's head size (its preferred size; T14).
+
+### Then, for the shard
+
+```
+Then the shard's output matches transcript <n> of <NN-area.md>
+Then the shard's output contains "<text>"
+```
+
+Added for plan 318 slice 11 (2026-10-05). `When it is run through the
+shard` draws the diagram with the shard's text art (`PlantUML::Txt`),
+the shard's `-tutxt`: the 1.2026.3 classic engine's layout, which that
+build uses for utxt whatever the teoz pragma says. **The shard's output**
+is the lines of every page it drew, in order. A diagram the text art
+does not draw yet makes the step pending, naming the construct, never
+failing. `When it is run through the shard as svg` is reserved for the
+shard's SVG renderer and is not this step.
+
+`matches transcript <n> of <NN-area.md>` reads the transcript's utxt
+claims only, the way `Then the oracle's output matches transcript` reads
+them: its source against the docstring; each utxt picture line for line
+with `[...]` elisions; each fragment line by line, in order, each
+contained in a line of the output; each prose `` row `<text>` ``
+contained in some line. Exit codes, stderr and the SVG reductions are
+claims about the oracle's runs and are not read. A transcript with none
+of the three utxt claims makes the scenario pending, saying so.
+`contains "<text>"` holds when some line of the shard's output contains
+`<text>`.
+
+`../spec/shard_features_spec.cr` runs these. It also runs **the utxt
+arm**: every scenario whose one `When` is `run through the oracle` (or
+`as svg`) and that says `the oracle's output matches transcript` runs a
+second time there, with `run through the shard` and `the shard's output
+matches transcript` in the oracle steps' places. Its other `Then`s are
+not run. The arm needs no oracle binary, so it runs under
+`checks.plantuml-spec`.
 
 ## Tags
 
