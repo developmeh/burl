@@ -88,16 +88,30 @@ module PlantUML::Render
     # plus 3 and 9, a divider from x 0 to its own width (G1d). Nil when no
     # child has one.
     private def children_span(ctx : Context) : {Float64, Float64}?
-      spans = @children.compact_map { |c| GroupTile.child_span(ctx, c) }
+      spans = @children.compact_map { |c| GroupTile.child_span(ctx, c, @index) }
       return nil if spans.empty?
       {spans.min_of(&.[0]), spans.max_of(&.[1])}
     end
 
-    def self.child_span(ctx : Context, c : Tile) : {Float64, Float64}?
+    # `from`: the group's own element index; bars already open there are
+    # not the group's and do not reach its frame (burl-ff's G4).
+    def self.child_span(ctx : Context, c : Tile, from : Int32 = -1) : {Float64, Float64}?
       case c
       when MessageTile
-        xs = c.ends.map { |id| ctx.column(id).centre }
-        {xs.min, xs.max}
+        # An end at a bar reaches the innermost bar's edges, C + 5 d on the
+        # right and C + 5 (d - 2) on the left, at the message (`++--` on it
+        # counted): a group around `A -> Bob ++-- : m` frames 5 wider, one
+        # around `C -> A ++` on the first column 5 further left, and a bar
+        # opened after the group adds nothing, nor does one already open when
+        # the group starts (both versions, burl-ff's D3, d169 and G4,
+        # 2026-10-05): only the depth the group itself opens counts.
+        depth = ->(id : String) do
+          before = from >= 0 ? ActivationGeometry.depth(ctx, id, from) : 0
+          {ActivationGeometry.depth(ctx, id, c.index) - before, 0}.max
+        end
+        right = c.ends.max_of { |id| ctx.column(id).centre + ActivationGeometry::BAR_NESTING * depth.call(id) }
+        left = c.ends.min_of { |id| ctx.column(id).centre + ActivationGeometry.left_edge(depth.call(id)) }
+        {left, right}
       when SelfMessageTile
         # What the loop draws, not the room it keeps (`getDrawnMinX`/
         # `getDrawnMaxX`, 1.2026.8; burl-ff's G1): the lifeline to the
@@ -110,7 +124,7 @@ module PlantUML::Render
       when NoteTile, GroupTile, RefTile, DividerTile, DelayTile
         c.extent(ctx)
       when AttachedRow
-        spans = c.children.compact_map { |m| child_span(ctx, m) }
+        spans = c.children.compact_map { |m| child_span(ctx, m, from) }
         {spans.min_of(&.[0]), spans.max_of(&.[1])}
       end
     end
