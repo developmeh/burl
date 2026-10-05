@@ -406,15 +406,18 @@ module PlantUML
     end
 
     # A `hide`/`show` that is not about the footbox (Paul, 2026-10-04:
-    # "Implement all now"). The bare forms a sequence diagram accepts
-    # are read: `unlinked` and `stereotype` into `@hides`, last line
-    # winning, and the three that change nothing are accepted and dropped,
-    # like `hide footbox` they leave no element. #339's "refuse rather
-    # than draw wrong" now rests on the renderer honouring `Diagram#hides`
-    # (plan 193, slice 5). A qualified form (`hide Foo members`, `hide
-    # <<S>> stereotype`, `hide empty members`) is the same command in the
-    # reference implementation but has no transcript here, so it is still
-    # refused by name. Anything else is not sequence syntax at all.
+    # "Implement all now"). The forms a sequence diagram accepts are read:
+    # `unlinked` and `stereotype` into `@hides`, last line winning, and
+    # the ones that change nothing are accepted and dropped, like `hide
+    # footbox` they leave no element. #339's "refuse rather than draw
+    # wrong" now rests on the renderer honouring `Diagram#hides` (plan 193,
+    # slice 5). A qualified form (`hide Foo members`, `hide <<S>>
+    # stereotype`, `hide empty members`) is read by its last word, the
+    # portion: the reference implementation ignores the qualifier in a
+    # sequence diagram, so `hide <<S>> stereotype` hides every stereotype,
+    # even one that is not `<<S>>`, and `hide Zed stereotype` does too
+    # with no `Zed` in the diagram (07, T135-T137). Anything else is not
+    # sequence syntax at all.
     private def hide_show(verb, what, raw, number)
       hide = verb.downcase == "hide"
       case what
@@ -425,9 +428,10 @@ module PlantUML
       when HIDE_NO_EFFECT
         # Accepted, and nothing to record (07, T110-T112, T132-T134).
       when KNOWN_HIDE
-        unsupported(number, raw, "#{verb} #{what}", Unsupported::Reason::NotImplemented,
-          "a hide qualified by a name, a stereotype or `empty` has no " \
-          "transcript; the bare form is read")
+        # Qualified: only the portion counts (07, T135-T137).
+        if HIDE_STEREOTYPE.matches?(what.split(/\s+/).last)
+          @hides = Hides.new(@hides.unlinked?, hide)
+        end
       else
         unsupported(number, raw, "#{verb} #{what}", Unsupported::Reason::OutOfScope,
           "not a hide a sequence diagram accepts; the reference implementation " \

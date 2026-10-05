@@ -385,6 +385,7 @@ follow.
 - `hide circle` is accepted and changes nothing here (T110).
   `hide empty description` and `hide members` are accepted and change
   nothing (T111, T112).
+- A qualified hide -- a name, a `<<stereotype>>` or `empty` before the portion -- is accepted, and the qualifier is ignored: `hide <<S>> stereotype` hides every stereotype, not only `<<S>>`, and `hide Alice members` changes nothing (T135-T137).
 - Anything else reclassifies the diagram (G6, T113, T114).
 
 ### Pragmas that change sequence layout
@@ -1260,8 +1261,10 @@ ref over Alice, Carol : x
 `oracle.sh svg` exit 0; canvas 169x179; data-diagram-type SEQUENCE.
 
 ```
-message#msg1: polygon(sw=1 pts=122.2487,68.7739,132.2487,72.7739,122.2487,76.7739,126.2487,72.7739) line(x1=27.3929,x2=128.2487,y1=72.7739,y2=72.7739,sw=1) text(x=34.3929,y=66.9649,font-size=13 'hi') rect(x=2,y=80.7739,width=159.5316,height
+message#msg1: polygon(sw=1 pts=122.2487,68.7739,132.2487,72.7739,122.2487,76.7739,126.2487,72.7739) line(x1=27.3929,x2=128.2487,y1=72.7739,y2=72.7739,sw=1) text(x=34.3929,y=66.9649,font-size=13 'hi') rect(x=2,y=80.7739,width=159.5316,height=44.0501,sw=1.5) path(sw=2) text(x=15,y=96.6709,font-size=13 'ref') text(x=78.5918,y=116.602,font-size=12 'x')
 ```
+
+Re-recorded whole 2026-10-04 by lane-puml-07b, run directly on `/nix/store/rlkpajyz8b8756n2a24s4rk1j5xbp6sb-plantuml-1.2026.3/bin/plantuml -tsvg -pipe` (1.2026.3 / `208af3a`), not through `oracle.sh`, and reduced as T38 was (the reduction reproduces T38's line byte for byte). The line was cut off after the message's text; the first three shapes are unchanged, and the rest is the `ref` frame (44.0501 tall), its tab and its two texts. The canvas (169x179) is unchanged.
 
 ### T38. `sequenceReferenceAlign right`
 
@@ -1304,8 +1307,10 @@ ref over Alice, Carol : x
 `oracle.sh svg` exit 0; canvas 169x179; data-diagram-type SEQUENCE.
 
 ```
-message#msg1: polygon(sw=1 pts=122.2487,68.7739,132.2487,72.7739,122.2487,76.7739,126.2487,72.7739) line(x1=27.3929,x2=128.2487,y1=72.7739,y2=72.7739,sw=1) text(x=34.3929,y=66.9649,font-size=13 'hi') rect(x=2,y=80.7739,width=159.5316,height
+message#msg1: polygon(sw=1 pts=122.2487,68.7739,132.2487,72.7739,122.2487,76.7739,126.2487,72.7739) line(x1=27.3929,x2=128.2487,y1=72.7739,y2=72.7739,sw=1) text(x=34.3929,y=66.9649,font-size=13 'hi') rect(x=2,y=80.7739,width=159.5316,height=44.0501,sw=1.5) path(sw=2) text(x=15,y=96.6709,font-size=13 'ref') text(x=78.5918,y=116.602,font-size=12 'x')
 ```
+
+Re-recorded whole 2026-10-04 by lane-puml-07b, as T37 was. The line was cut off at the same place. **T37, T38 and T39 now read identically**: on 1.2026.3, `sequenceReferenceAlign` `right` and `left` move neither the frame nor the `x` (x=78.5918 in all three).
 
 ### T40. `Shadowing true`
 
@@ -3074,6 +3079,52 @@ Alice -> Bob : hi
 Heads drawn: Alice Bob 
 
 
+T135-T137 were run on 2026-10-04 by lane-puml-07b, directly on `/nix/store/rlkpajyz8b8756n2a24s4rk1j5xbp6sb-plantuml-1.2026.3/bin/plantuml -tsvg -pipe` (1.2026.3 / `208af3a`), not through `oracle.sh`, each exit code read off the command. Every source is the base below with one hide line (two where marked) inserted after `@startuml`. Each exits 0 with data-diagram-type SEQUENCE. The base draws `«S»` over Alice and `«T»` over Bob, in head and footbox: 4 stereotype texts, canvas 110x168. Hiding the stereotypes gives 110x130 with none (T109's figures).
+
+```
+@startuml
+participant Alice <<S>>
+participant Bob <<T>>
+Alice -> Bob : hi
+@enduml
+```
+
+### T135. A qualified `members`, `circle` or `empty ...` hide is accepted and changes nothing
+
+| inserted | exit | canvas | stereotype texts |
+|---|---|---|---|
+| `hide Alice members` | 0 | 110x168 | 4 (all) |
+| `show Alice members` | 0 | 110x168 | 4 (all) |
+| `hide empty members` | 0 | 110x168 | 4 (all) |
+| `show empty members` | 0 | 110x168 | 4 (all) |
+| `hide Alice circle` | 0 | 110x168 | 4 (all) |
+| `hide "Long Name" members` | 0 | 110x168 | 4 (all) |
+| `hide Alice <<S>> members` | 0 | 110x168 | 4 (all) |
+| `hide empty methods` | 0 | 110x168 | 4 (all) |
+
+### T136. A qualified `stereotype` hide hides every stereotype: the qualifier does not narrow it
+
+`hide <<S>> stereotype` hides Bob's `«T»` as well as Alice's `«S»`; `hide Zed stereotype` names nobody in the diagram and hides both.
+
+| inserted | exit | canvas | stereotype texts |
+|---|---|---|---|
+| `hide <<S>> stereotype` | 0 | 110x130 | 0 |
+| `hide Alice stereotype` | 0 | 110x130 | 0 |
+| `hide empty stereotype` | 0 | 110x130 | 0 |
+| `hide Zed stereotype` | 0 | 110x130 | 0 |
+| `hide Alice Bob stereotype` | 0 | 110x130 | 0 |
+
+### T137. A qualified `show stereotype` shows every stereotype again, and alone changes nothing
+
+| inserted | exit | canvas | stereotype texts |
+|---|---|---|---|
+| `show <<S>> stereotype` | 0 | 110x168 | 4 (all) |
+| `hide stereotype` then `show <<S>> stereotype` | 0 | 110x168 | 4 (all) |
+| `hide stereotype` then `show Alice stereotype` | 0 | 110x168 | 4 (all) |
+
+So in a sequence diagram the qualifier of `CommandHideShowByGender` -- names, `<<stereotypes>>`, `empty` -- is ignored, and only the portion word decides: `stereotype(s)` hides or shows every stereotype, and the rest change nothing.
+
+
 ## Where burl differs
 
 ### From `CONFORMANCE.md` (skinparam section, copied at `3c46edd5`; `CONFORMANCE.md` now carries the rows as `7e970ed0` left them)
@@ -3189,7 +3240,7 @@ whose *value* decides. Each row's example is in
 | `footbox off`, `footbox on`, `hidefootbox` | Accepted (T96, T97, T99) | `Unsupported` (B19) | FIXED (`7e970ed0`), with `showfootbox` (probed: shows) |
 | A bare `footbox` | A crash, then reclassified as a class diagram, in 1.2026.3 (T98). It would hide the footbox at `87fe16c` (G5) | Not recognised: `Unsupported` | DELIBERATE: the two oracle versions disagree, so burl refuses it by name (`OutOfScope`) rather than pick one |
 | `hide unlinked`, `hide stereotype`, and the other accepted hides | Accepted, and they change geometry (T104, T109) | Refused by name as not implemented (B20) | FIXED (2026-10-04, lane-puml-gaps-3a; Paul: "Implement all now"). The bare forms are read: `unlinked` and `stereotype` into `Diagram#hides`, the last `hide`/`show` winning (T106, T129-T131), and `unlinked` applied by `UnlinkedFold`. `circle`, `members` and their kin, and `empty description`, are accepted with no effect (T110-T112, T132-T134). Until 2026-10-04 this row was DELIBERATE, per #339: refuse rather than draw wrong. That rule now rests on the renderer honouring `Diagram#hides` (plan 193, slice 5) |
-| A qualified hide: `hide Alice members`, `hide <<S>> stereotype`, `hide empty members` | Read by the same command as the bare forms (`CommandHideShowByGender`), and not measured here | Refused by name, `NotImplemented` | DELIBERATE: no transcript measures a qualified form, so burl does not guess what it hides. A probe of each is what would lift it |
+| A qualified hide: `hide Alice members`, `hide <<S>> stereotype`, `hide empty members` | Accepted; the qualifier is ignored and the portion decides: a qualified `stereotype` hides or shows every stereotype, the rest change nothing (T135-T137) | Read by its last word, as the bare form | FIXED (2026-10-04, lane-puml-07b). Until then DELIBERATE: no transcript measured a qualified form, so burl refused it by name, `NotImplemented` |
 | `hide foo` | Reclassified as a class diagram (T113) | Refused by name | DELIBERATE; the same reasoning as `CONFORMANCE.md`'s reclassification row. The reason is now `OutOfScope` (it is not sequence syntax), where it was `NotImplemented` |
 | `<style>` blocks | Accepted, and they change geometry (T82, T83) | Mostly `Unsupported`, one element per line, but a `participant {` line inside the block is read as a participant declaration (B21) | FIXED (`7e970ed0`): one `Unsupported` `<style>`, `NotImplemented`, holding the whole block, closed by `</style>` or a second `<style>` (T84); none of its lines is read as anything else. A one-line `<style>` (T85, T86), an unterminated block (T87) and `<style file=...>` are `OutOfScope`. The style language is not read |
 | `!pragma teoz` and other pragmas | Accepted; teoz changes the layout (T115); an unknown pragma changes nothing (T118) | Refused as a preprocessor directive (B22) | FIXED (this commit, on the ruling that area 07 owns `!pragma`): `preprocessor` (area 09) hands a `!pragma` line to `pragma` in `skinparam.cr`, which records a `Pragma` element. `teoz`, with any value or none, is a no-op: burl has one layout engine, modelled on teoz (`08-layout.md`), so neither value changes what it draws, and the diagram stays renderable. `sequence_message_span` is `#layout?` (T120); every other pragma is recorded and read by nobody, as on the oracle (T118). Refused (`OutOfScope`, naming `!pragma`) where the oracle refuses: a malformed name (09 T128), any `graphviz_dot` (09 T97, T98), and `layout` or `svgsize` with no value (probed: exit 200 for both, the value is dereferenced). 07's scenario is `@parser` again, and 09's "A pragma is refused by name" is rewritten to "A pragma is recorded rather than refused" |

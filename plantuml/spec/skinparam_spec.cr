@@ -282,11 +282,21 @@ describe "PlantUML hide and show" do
     end
   end
 
-  it "refuses a qualified hide by name as not implemented: no transcript measures one" do
-    ["Alice members", "<<Svc>> stereotype", "empty members"].each do |what|
-      u = parse("hide #{what}\nAlice -> Bob : hi").unsupported.first
-      u.construct.should eq "hide #{what}"
-      u.reason.should eq PlantUML::Unsupported::Reason::NotImplemented
+  it "reads a qualified hide by its last word, the qualifier ignored (T135-T137)" do
+    ["Alice members", "\"Long Name\" members", "Alice <<S>> members", "empty members",
+     "empty methods", "Alice circle"].each do |what|
+      %w[hide show].each do |verb|
+        d = parse("#{verb} #{what}\nAlice -> Bob : hi")
+        d.unsupported.should be_empty
+        {d.hides.unlinked?, d.hides.stereotype?}.should eq({false, false})
+      end
+    end
+    ["<<S>> stereotype", "Alice stereotype", "Zed stereotype", "empty stereotype",
+     "Alice Bob stereotype", "<<My S>> stereotypes"].each do |what|
+      d = parse("participant Alice <<S>>\nhide #{what}\nAlice -> Bob : hi")
+      d.unsupported.should be_empty
+      d.hides.stereotype?.should be_true
+      parse("hide stereotype\nshow #{what}\nAlice -> Bob : hi").hides.stereotype?.should be_false
     end
   end
 
