@@ -46,3 +46,19 @@ describe "a created head" do
     l.columns.find!(&.participant.id.==("C")).created_at.should_not be_nil
   end
 end
+
+# A head's name is sized by its own kind's key (`actorFontSize`,
+# `databaseFontSize`, ...), not `participantFontSize`, or by
+# `defaultFontSize` (burl-ff's s260; 1.2026.8, 2026-10-05).
+describe "glyph heads under font-size skinparams" do
+  {
+    "font-participant-glyphs" => "skinparam participantFontSize 30\nactor U\ndatabase D\nU -> D : query words here\nD --> U : rows",
+    "font-kind-glyphs"        => "skinparam actorFontSize 20\nskinparam databaseFontSize 9\nskinparam queueFontSize 18\nactor U\ndatabase D\nqueue Q\nU -> D : query\nD -> Q : q",
+    "font-default-glyphs"     => "skinparam defaultFontSize 20\nactor U\nboundary B\ncollections C\nU -> B : x\nB -> C : y",
+  }.each do |file, body|
+    it "draws #{body.inspect} as 1.2026.8 does (#{file})" do
+      svg = PlantUML::Render::Svg.render(PlantUML::Render::Layout.compute(PlantUML.parse("@startuml\n!pragma teoz true\n#{body}\n@enduml\n")))
+      SvgGeometry.difference(File.read(Path[__DIR__, "fixtures", "render", "o8", "#{file}.svg"]), svg).should be_nil
+    end
+  end
+end

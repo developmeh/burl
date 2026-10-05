@@ -97,7 +97,13 @@ module PlantUML::Render
       dash = m.dotted? ? "stroke-dasharray:2,2;" : ""
       io << %(<line style="stroke:#181818;stroke-width:1;#{dash}" x1="#{num(m.shaft[0])}" x2="#{num(m.shaft[1])}" )
       io << %(y1="#{num(m.y)}" y2="#{num(m.y)}"/>)
+      m.label_box.try { |b| label_box(io, b) }
       m.labels.each { |label| text(io, label) }
+    end
+
+    # A padded label's rect: drawn, though it shows nothing.
+    def self.label_box(io : IO, b : Rect) : Nil
+      io << %(<rect fill="none" height="#{num(b.h)}" style="stroke:none;stroke-width:1;" width="#{num(b.w)}" x="#{num(b.x)}" y="#{num(b.y)}"/>)
     end
 
     def self.text(io : IO, t : TextRun) : Nil

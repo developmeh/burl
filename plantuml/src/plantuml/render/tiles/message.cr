@@ -103,8 +103,10 @@ module PlantUML::Render
       y = top + contact(ctx)
       tip, shaft, back = rightward ? {t - 2, {s, t - 6}, -1.0} : {t + 1, {t + 5, s - 1}, 1.0}
       head = [{tip + 10 * back, y - 4}, {tip, y}, {tip + 10 * back, y + 4}, {tip + 6 * back, y}]
+      head.pop if MessageTile.strict?(ctx)
       label_top = below ? y + BELOW_GAP : top + LABEL_TOP
-      MessageDraw.new(@message, y, shaft, head, @message.arrow.style.dotted?, label_runs(ctx, label_top, label_ends(layout, s, t), rightward))
+      runs, box = label_runs(ctx, label_top, label_ends(layout, s, t), rightward)
+      MessageDraw.new(@message, y, shaft, head, @message.arrow.style.dotted?, runs, box)
     end
 
     # The two x a label is aligned between (A6): the arrow's ends, for a
@@ -139,8 +141,8 @@ module PlantUML::Render
     #   explicit right or center aligns the lines too (burl-ff S2-2,
     #   measured 2026-10-05: `direction`, `C -> A : two\nlonger line`,
     #   `two` at 38.473 with the block's left edge, not right-aligned).
-    private def label_runs(ctx : Context, top : Float64, ends : {Float64, Float64}, rightward : Bool) : Array(TextRun)
-      return [] of TextRun unless l = label(ctx)
+    private def label_runs(ctx : Context, top : Float64, ends : {Float64, Float64}, rightward : Bool) : {Array(TextRun), Rect?}
+      return {[] of TextRun, nil} unless l = label(ctx)
       x1, x2 = ends.min, ends.max
       lw = l.width(ctx)
       x = case align(ctx, rightward)
@@ -148,7 +150,7 @@ module PlantUML::Render
           when "center" then (x1 + x2 - lw) / 2
           else               x1 + LABEL_X + (rightward ? 0.0 : LABEL_LEFTWARD)
           end
-      l.runs(ctx, x, top, MessageTile.line_align(ctx))
+      {l.runs(ctx, x, top, MessageTile.line_align(ctx)), l.box(ctx, x, top)}
     end
 
     # How the lines sit in the label's block: right or center only when
@@ -156,12 +158,12 @@ module PlantUML::Render
     # aligns its lines by this too (`A -> A : two\nlines` under center:
     # `two` 2.7625 right of `lines`, measured 2026-10-05).
     def self.line_align(ctx : Context) : String
-      v = (ctx.skinparam("sequencemessagealignment") || "left").strip.downcase
+      v = (ctx.skinparam("sequencemessagealignment") || TextAlignment.default(ctx) || "left").strip.downcase
       v.in?("right", "center") ? v : "left"
     end
 
     private def align(ctx : Context, rightward : Bool) : String
-      v = (ctx.skinparam("sequencemessagealignment") || "left").strip.downcase
+      v = (ctx.skinparam("sequencemessagealignment") || TextAlignment.default(ctx) || "left").strip.downcase
       case v
       when "left", "right", "center" then v
       when "direction"               then rightward ? "left" : "right"
@@ -209,8 +211,10 @@ module PlantUML::Render
     getter head : Array({Float64, Float64})
     getter? dotted : Bool
     getter labels : Array(TextRun)
+    # The invisible rect a padded label draws (`MessageLabel#box`).
+    getter label_box : Rect?
 
-    def initialize(@message, @y, @shaft, @head, @dotted, @labels)
+    def initialize(@message, @y, @shaft, @head, @dotted, @labels, @label_box = nil)
     end
 
     def tip_x : Float64

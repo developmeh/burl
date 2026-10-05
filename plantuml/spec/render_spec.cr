@@ -3,6 +3,7 @@ require "../src/plantuml/render"
 require "./gherkin/reader"
 require "./gherkin/layout_geometry"
 require "./gherkin/oracle_geometry"
+require "./svg_geometry"
 
 # Slice 1 of plan 318: two participants and one message, laid out by
 # 08's model and drawn as the oracle draws it. The acceptance test is
@@ -241,12 +242,33 @@ describe PlantUML::Render::Layout do
     "wrap-message-width-wins.svg"     => "skinparam maxMessageSize 200\nskinparam wrapMessageWidth 60\nAlice -> Bob : hello world wraps here\nBob --> Alice : ok",
     "min-class-width-participant.svg" => "skinparam MinClassWidth 100\nparticipant X\nparticipant B\nX -> B : hi",
     "min-class-width-collections.svg" => "skinparam MinClassWidth 100\ncollections X\nparticipant B\nX -> B : hi",
+    "message-padding-1.svg"           => "skinparam SequenceMessagePadding 10\nAlice -> Bob : hello world\nBob --> Alice : ok",
+    "message-padding-2.svg"           => "skinparam SequenceMessageMargin 10\nAlice -> Bob : hello world\nBob --> Alice : ok",
+    "message-padding-3.svg"           => "skinparam SequenceMessagePadding 10\nAlice -> Alice : self\\ntwo\nAlice -> Bob",
+    "message-padding-4.svg"           => "skinparam SequenceMessagePadding 6\nautonumber\nAlice -> Bob : one\n[-> Alice : in\nAlice ->] : out",
+    "message-padding-5.svg"           => "skinparam SequenceMessagePadding 8\nskinparam responseMessageBelowArrow true\nAlice <-- Bob : under",
+    "message-padding-6.svg"           => "skinparam SequenceMessageMargin 5\nskinparam sequenceMessageAlign right\nAlice -> Bob : r\\nlonger line",
+    "message-padding-7.svg"           => "skinparam SequenceMessagePadding 4\nskinparam maxMessageSize 60\nAlice -> Bob : wrap these words here",
+    "message-padding-8.svg"           => "skinparam SequenceMessagePadding 10\nAlice -> Alice\nAlice -> Bob\n[-> Bob",
+    "message-padding-9.svg"           => "skinparam SequenceMessagePadding 0\nAlice -> Bob : hi",
     # Boxes (§8.12) where 1.2026.3 and 1.2026.8 agree: no box is last.
     "box-first.svg"        => "box \"one\"\nparticipant A\nparticipant B\nend box\nparticipant C\nA -> C : x",
     "box-nested-first.svg" => "box \"outer\"\nbox \"inner\"\nparticipant A\nend box\nparticipant B\nend box\nparticipant C\nA -> C : x",
     "box-nested-last.svg"  => "box \"outer\"\nparticipant A\nbox \"inner\"\nparticipant B\nend box\nend box\nparticipant C\nA -> C : x",
     "box-found-lost.svg"   => "box \"f\"\nparticipant A\nend box\nparticipant B\n[-> A : found\nA ->] : lost",
     "box-hide-footbox.svg" => "hide footbox\nbox \"h\"\nparticipant A\nend box\nA -> B : x",
+    # A last box 1.2026.8 would clear of a note or a self-loop (#2791):
+    # 1.2026.3's frame and canvas (Paul, 2026-10-05).
+    "box-cleared-1.svg" => "participant A\nbox \"b\"\nparticipant B\nend box\nA -> B\nnote left of B : a long note",
+    # A title wide enough that the frame, not B's head, sets the canvas
+    # (frame right 159.9, the head 141.775 + 20). Kept short: rsvg, which
+    # checks.plantuml-pdf-raster compares bold pages against, does not fit
+    # its real bold to textLength, and drifts right along a long bold
+    # string (ink to 178.25 where textLength ends at 177.397 for "a
+    # medium title here": 0.59% against resvg, over the 0.35% limit).
+    "box-cleared-2.svg" => "participant A\nbox \"mmmmmm\"\nparticipant B\nend box\nA -> B\nnote left of B : a long note",
+    "box-cleared-3.svg" => "participant A\nbox \"b\"\nparticipant B\nend box\nA -> B\nnote left of B : a",
+    "box-cleared-4.svg" => "participant A\nbox \"b\"\nparticipant B\nend box\nA -> B\nB <- B : self",
     # A legend, byte for byte (most legends land a 4th decimal off).
     "legend-right-hide-footbox.svg" => "hide footbox\nA -> B : hi\nlegend right\nhello\nendlegend",
   }.each do |file, body|
@@ -529,6 +551,49 @@ describe "boxes as 1.2026.8 draws them (ruling I)" do
       {l.width_px, l.height_px}.should eq(size)
       l.boxes.map { |b| {b.frame.x.round(3), b.frame.w.round(3)} }.should eq(frames)
       l.boxes.each { |b| {b.frame.y, b.frame.h.round(3)}.should eq({11.0, 145.548}) }
+    end
+  end
+
+  # A note written against a message clears no box in 1.2026.8 either
+  # (`CommunicationTileNoteLeft` has no `ensureOwnBoxClearsNote`), so the
+  # last box keeps 1.2026.8's reach: 223 wide, where 1.2026.3 draws 222.
+  it "keeps 1.2026.8's reach past a last box with a note against a message" do
+    body = "participant A\nbox \"b\"\nparticipant B\nend box\nA -> B\nnote left : attached long note"
+    l = PlantUML::Render::Layout.compute(PlantUML.parse("@startuml\n!pragma teoz true\n#{body}\n@enduml\n"))
+    {l.width_px, l.height_px}.should eq({223, 177})
+    l.boxes.map { |b| {b.frame.x.round(3), b.frame.y, b.frame.w.round(3), b.frame.h.round(3)} }.should eq([{173.978, 11.0, 32.401, 151.548}])
+  end
+
+  # A note or a self-loop past a last box's edge by more than the margin
+  # its title gives that edge, but less than 1.2026.8's reach: 1.2026.8
+  # grows the margin (canvas 155, 130 and 147), so the box is cleared and
+  # drawn as 1.2026.3 draws it (149, 126 and 114), element by element (its
+  # fourth decimals round differently).
+  {
+    "box-cleared-loop-past-title"      => "participant A\nbox \"mmmmmm\"\nparticipant B\nend box\nA -> B\nB -> B : s",
+    "box-cleared-note-past-title"      => "participant A\nbox \"mmmm\"\nparticipant B\nend box\nA -> B\nnote right of B : n",
+    "box-cleared-left-loop-past-title" => "participant A\nbox \"mmmm\"\nparticipant B\nend box\nA -> B\nB <- B : s",
+  }.each do |file, body|
+    it "draws #{body.inspect} as 1.2026.3 does (#{file})" do
+      svg = PlantUML::Render::Svg.render(PlantUML::Render::Layout.compute(PlantUML.parse("@startuml\n!pragma teoz true\n#{body}\n@enduml\n")))
+      SvgGeometry.difference(File.read(Path[__DIR__, "fixtures", "render", "o3", "#{file}.svg"]), svg).should be_nil
+    end
+  end
+
+  # A note or a self-loop past a last box's edge, but inside the margin
+  # its title already gives that edge: 1.2026.8 grows nothing, so nothing
+  # is cleared, and the canvas is ruling I's 1.2026.8 reach (206; 1.2026.3
+  # draws 190). The frame is the same in both.
+  {
+    {"B <- B : s", 198, 172.548},
+    {"note right of B : n", 191, 165.548},
+    {"B -> B : s", 198, 172.548},
+  }.each do |tail, height, frame_h|
+    it "keeps 1.2026.8's reach past a titled last box with #{tail.inspect} inside its margin" do
+      body = "participant A\nbox \"a medium title here\"\nparticipant B\nend box\nA -> B\n#{tail}"
+      l = PlantUML::Render::Layout.compute(PlantUML.parse("@startuml\n!pragma teoz true\n#{body}\n@enduml\n"))
+      {l.width_px, l.height_px}.should eq({206, height})
+      l.boxes.map { |b| {b.frame.x.round(3), b.frame.y, b.frame.w.round(3), b.frame.h.round(3)} }.should eq([{38.946, 11.0, 150.451, frame_h}])
     end
   end
 

@@ -184,6 +184,13 @@ module PlantUML::Render
       two_columns? ? columns(ctx)[0] : column(ctx, 0)
     end
 
+    # The column whose right margin 1.2026.8 grows when the note reaches
+    # past it (`ensureOwnBoxClearsNote`'s `rightAnchor`): the right one of
+    # two, else the anchor.
+    def right_anchor(ctx : Context) : Column
+      two_columns? ? columns(ctx)[1] : anchor(ctx)
+    end
+
     # How far the note reaches left of `col`'s head, when it is a note on
     # `col` alone: the `marginBefore` 1.2026.8 grows for it
     # (`NoteTile.ensureOwnBoxClearsNote`). Independent of where the

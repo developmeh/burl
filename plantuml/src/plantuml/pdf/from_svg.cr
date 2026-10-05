@@ -61,6 +61,9 @@ module PlantUML::PDF
       s = style(a)
       fill = rgb(a["fill"]? || (tag == "text" ? "#000000" : nil))
       stroke = rgb(s["stroke"]? || a["stroke"]?)
+      # Neither filled nor stroked draws nothing (SequenceMessagePadding's
+      # label rect); PDF's default paint would stroke it black.
+      return if fill.nil? && stroke.nil?
       @ops << "q\n"
       fill.try { |c| @ops << c << " rg\n" }
       if stroke
