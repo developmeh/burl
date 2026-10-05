@@ -33,11 +33,11 @@ module PlantUML::Render
         io << %(width="#{w}px" zoomAndPan="magnify"><defs/><g>)
         breaks = layout.lifeline_breaks
         layout.columns.each do |c|
-          lifeline(io, c, breaks)
+          lifeline(io, c, breaks, title(c.participant, layout.context.diagram.hides.stereotype?))
           ops.after_lifeline?(c.index).try { |extra| io << extra.to_s }
         end
         layout.columns.each { |c| head(io, c.head, c.head_name) }
-        layout.columns.each { |c| head(io, c.foot, c.foot_name) }
+        layout.columns.each { |c| (f = c.foot) && (n = c.foot_name) && head(io, f, n) }
         io << ops.body.to_s
         io << %(</g></svg>)
       end
@@ -51,21 +51,21 @@ module PlantUML::Render
     # (two delays in a row, measured by burl-66 the same day: dotted
     # 199.48..227.48 and 227.48..270.462 between one group and the next).
     # With no breaks this is the one piece from top to bottom.
-    private def self.lifeline(io : IO, c : Column, breaks : Array({Float64, Float64})) : Nil
+    private def self.lifeline(io : IO, c : Column, breaks : Array({Float64, Float64}), title : String) : Nil
       from = c.top
       breaks.each do |top, bottom|
         next unless from <= top && top < c.bottom
-        lifeline_piece(io, c, from, top) if from < top
+        lifeline_piece(io, c, from, top, title) if from < top
         stop = {bottom, c.bottom}.min
         io << %(<line style="stroke:#181818;stroke-width:0.5;stroke-dasharray:1,4;" )
         io << %(x1="#{num(c.x)}" x2="#{num(c.x)}" y1="#{num(top)}" y2="#{num(stop)}"/>)
         from = stop
       end
-      lifeline_piece(io, c, from, c.bottom) if from < c.bottom
+      lifeline_piece(io, c, from, c.bottom, title) if from < c.bottom
     end
 
-    private def self.lifeline_piece(io : IO, c : Column, top : Float64, bottom : Float64) : Nil
-      io << %(<g><title>#{title(c.participant)}</title>)
+    private def self.lifeline_piece(io : IO, c : Column, top : Float64, bottom : Float64, title : String) : Nil
+      io << %(<g><title>#{title}</title>)
       io << %(<rect fill="#000000" fill-opacity="0.00000" height="#{num(bottom - top)}" width="8" )
       io << %(x="#{num(c.x - Constants::LIFELINE_HALF)}" y="#{num(top)}"/>)
       io << %(<line style="stroke:#181818;stroke-width:0.5;stroke-dasharray:5,5;" )
@@ -80,9 +80,10 @@ module PlantUML::Render
     # `\t` in a name as one character (`Tab\there` is `Tab.here`); the
     # parser keeps it as two, which is not modelled here. A stereotyped
     # participant is refused today, so that form waits for the slice
-    # that draws one.
-    def self.title(p : Participant) : String
-      text = (s = p.stereotype) ? "<<#{s}>>" : p.name
+    # that draws one. Under `hide stereotype` the title is the name
+    # (`"Long name" as A <<Stereo>>` is titled `Long name`, 2026-10-05).
+    def self.title(p : Participant, hide_stereotype : Bool = false) : String
+      text = (s = p.stereotype) && !hide_stereotype ? "<<#{s}>>" : p.name
       text.gsub { |ch| ch.ascii_alphanumeric? || ch.in?(' ', '-', '_', '.') ? ch : '.' }
     end
 

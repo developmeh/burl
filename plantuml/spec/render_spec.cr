@@ -162,30 +162,37 @@ describe PlantUML::Render::Layout do
   # The second fixture holds what T1 does not: an arrow pointing left
   # (tip, shaft and label offsets) and a dotted line.
   {
-    "t1-p02.svg"              => "Alice -> Bob : hello",
-    "dotted-leftward.svg"     => "A <-- B : dotted back",
-    "self-loop.svg"           => "A -> A : x\nA -> B",
-    "self-leftward-first.svg" => "A <- A : leftmost loop",
-    "edges.svg"               => "participant A\nparticipant B\nB ->] : far\n[--> A : dotted",
-    "autonumber-lines.svg"    => "autonumber\nA -> A : x\\ny\nA -> B : first\\nsecond",
-    "wrapped.svg"             => "skinparam maxMessageSize 200\nA -> B : short label fits",
-    "align-center.svg"        => "skinparam sequenceMessageAlign center\nparticipant A\nparticipant B\nparticipant C\nA -> C : x\nC -> A : y\nA -> A : s",
-    "below-arrow.svg"         => "skinparam responseMessageBelowArrow true\nA -> B : x\nA <-- B : y\nB --> A : z\nB <- B : s",
-    "parallel.svg"            => "A -> B : one\n& C -> D : a two\\nline\nA -> D : after",
-    "parallel-touch.svg"      => "A -> B : x\n& B -> C : y",
-    "empty-line.svg"          => "A -> B : x\\n\\ny",
-    "align-center-lines.svg"  => "skinparam sequenceMessageAlign center\nA -> B : two\\nlines\nB -> A : y",
-    "align-right.svg"         => "skinparam sequenceMessageAlign right\nA -> B : x\nB -> A : y",
-    "align-direction.svg"     => "skinparam sequenceMessageAlign direction\nA -> B : x\nB -> A : y",
-    "align-reverse.svg"       => "skinparam sequenceMessageAlign reversedirection\nA -> B : x\nB -> A : y",
-    "self-last.svg"           => "A -> B\nB -> B : loop on the last",
-    "en-dash.svg"             => "A -> B : one–two–three–four–five",
-    "found-short.svg"         => "participant A\nparticipant B\n[-> B : f",
-    "found-autonumber.svg"    => "autonumber\nparticipant A\nparticipant B\n[-> B : f",
-    "lost-center.svg"         => "skinparam sequenceMessageAlign center\nparticipant A\nparticipant B\nparticipant C\nA ->] : x",
-    "lost-right.svg"          => "skinparam sequenceMessageAlign right\nparticipant A\nparticipant B\nparticipant C\nA ->] : x",
-    "direction-lines.svg"     => "skinparam sequenceMessageAlign direction\nparticipant A\nparticipant B\nparticipant C\nC -> A : two\\nlonger line",
-    "self-center-lines.svg"   => "skinparam sequenceMessageAlign center\nA -> A : two\\nlines\nA -> B : x",
+    "t1-p02.svg"                 => "Alice -> Bob : hello",
+    "dotted-leftward.svg"        => "A <-- B : dotted back",
+    "self-loop.svg"              => "A -> A : x\nA -> B",
+    "self-leftward-first.svg"    => "A <- A : leftmost loop",
+    "edges.svg"                  => "participant A\nparticipant B\nB ->] : far\n[--> A : dotted",
+    "autonumber-lines.svg"       => "autonumber\nA -> A : x\\ny\nA -> B : first\\nsecond",
+    "wrapped.svg"                => "skinparam maxMessageSize 200\nA -> B : short label fits",
+    "align-center.svg"           => "skinparam sequenceMessageAlign center\nparticipant A\nparticipant B\nparticipant C\nA -> C : x\nC -> A : y\nA -> A : s",
+    "below-arrow.svg"            => "skinparam responseMessageBelowArrow true\nA -> B : x\nA <-- B : y\nB --> A : z\nB <- B : s",
+    "parallel.svg"               => "A -> B : one\n& C -> D : a two\\nline\nA -> D : after",
+    "parallel-touch.svg"         => "A -> B : x\n& B -> C : y",
+    "empty-line.svg"             => "A -> B : x\\n\\ny",
+    "align-center-lines.svg"     => "skinparam sequenceMessageAlign center\nA -> B : two\\nlines\nB -> A : y",
+    "align-right.svg"            => "skinparam sequenceMessageAlign right\nA -> B : x\nB -> A : y",
+    "align-direction.svg"        => "skinparam sequenceMessageAlign direction\nA -> B : x\nB -> A : y",
+    "align-reverse.svg"          => "skinparam sequenceMessageAlign reversedirection\nA -> B : x\nB -> A : y",
+    "self-last.svg"              => "A -> B\nB -> B : loop on the last",
+    "en-dash.svg"                => "A -> B : one–two–three–four–five",
+    "hide-footbox.svg"           => "A -> B : x\nhide footbox",
+    "hide-unlinked.svg"          => "hide unlinked\nparticipant Idle\nA -> B : hi",
+    "hide-stereotype.svg"        => "hide stereotype\nparticipant A <<S>>\nA -> B : hi",
+    "hide-unlinked-group.svg"    => "hide unlinked\nparticipant A\nparticipant C\nparticipant B\ngroup g\nA -> B : hi\nend",
+    "hide-unlinked-divider.svg"  => "hide unlinked\nparticipant A\nparticipant C\nparticipant B\nA -> B : hi\n== divider ==\nA -> B : again",
+    "hide-unlinked-actor.svg"    => "hide unlinked\nactor Idle\nA -> B : hi",
+    "skinparam-footbox-hide.svg" => "skinparam footbox hide\nA -> B : x",
+    "found-short.svg"            => "participant A\nparticipant B\n[-> B : f",
+    "found-autonumber.svg"       => "autonumber\nparticipant A\nparticipant B\n[-> B : f",
+    "lost-center.svg"            => "skinparam sequenceMessageAlign center\nparticipant A\nparticipant B\nparticipant C\nA ->] : x",
+    "lost-right.svg"             => "skinparam sequenceMessageAlign right\nparticipant A\nparticipant B\nparticipant C\nA ->] : x",
+    "direction-lines.svg"        => "skinparam sequenceMessageAlign direction\nparticipant A\nparticipant B\nparticipant C\nC -> A : two\\nlonger line",
+    "self-center-lines.svg"      => "skinparam sequenceMessageAlign center\nA -> A : two\\nlines\nA -> B : x",
   }.each do |file, body|
     it "draws #{body.inspect} byte for byte as the oracle did (#{file})" do
       recorded = File.read(Path[__DIR__, "fixtures", "render", file])
@@ -207,6 +214,9 @@ describe PlantUML::Render::Layout do
     "@startuml\nA -> B : **bold**\n@enduml"                                                     => "creole or an escape in a label",
     "@startuml\nA -> B : 中文\n@enduml"                                                           => "text the measure cannot size",
     "@startuml\nautonumber 1 1 \"[000]\"\nA -> B : x\n@enduml"                                  => "an autonumber format other than bold digits",
+    "@startuml\nA -> B : hi\nlegend\nhello\nendlegend\n@enduml"                                 => "legend",
+    "@startuml\nA -> B : hi\nlegend hello\n@enduml"                                             => "legend",
+    "@startuml\nparticipant A <<S>>\nA -> B : hi\n@enduml"                                      => "a participant's stereotype",
   }.each do |src, construct|
     it "refuses what slice 1 does not draw: #{construct}" do
       expect_raises(PlantUML::Render::Refused, construct) { PlantUML::Render::Layout.compute(PlantUML.parse(src)) }
@@ -280,6 +290,23 @@ describe "OracleGeometry's lifelines" do
     src = "@startuml\n!pragma teoz true\nparticipant A\nparticipant B order 30\nparticipant C order 10\nA -> B : x\nC -> A\n@enduml\n"
     g = OracleGeometry.new(OracleSvg.parse(File.read(Path[__DIR__, "fixtures", "render", "oracle-order.svg"])), PlantUML.parse(src))
     {"A", "C", "B"}.map { |id| g.lifeline(id).x!.lo }.should eq({21.473, 54.3699, 87.3439})
+  end
+
+  # The oracle's own SVGs (byte for byte the shard's too): under `hide
+  # unlinked` the drawn columns are the linked ones, and the hidden
+  # participant has no lifeline to read.
+  it "reads lifelines by drawn column under `hide unlinked`" do
+    src = "@startuml\n!pragma teoz true\nhide unlinked\nparticipant Idle\nA -> B : hi\n@enduml\n"
+    g = OracleGeometry.new(OracleSvg.parse(File.read(Path[__DIR__, "fixtures", "render", "hide-unlinked.svg"])), PlantUML.parse(src))
+    {g.lifeline("A").x!.lo, g.lifeline("B").x!.lo}.should eq({21.473, 56.861})
+    expect_raises(GeometrySteps::Failure, /hidden/) { g.lifeline("Idle") }
+  end
+
+  # Under `hide stereotype` the oracle titles the lifeline by its name.
+  it "expects a name, not the stereotype, as the title under `hide stereotype`" do
+    src = "@startuml\n!pragma teoz true\nhide stereotype\nparticipant A <<S>>\nA -> B : hi\n@enduml\n"
+    g = OracleGeometry.new(OracleSvg.parse(File.read(Path[__DIR__, "fixtures", "render", "hide-stereotype.svg"])), PlantUML.parse(src))
+    g.lifeline("A").x!.lo.should eq(21.473)
   end
 end
 

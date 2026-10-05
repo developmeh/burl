@@ -148,11 +148,12 @@ class OracleGeometry < GeometrySteps::Geometry
   # (`B order 30`, `C order 10`: A, C, B on both sides, 2026-10-05).
   def lifeline(id : String) : Box
     p = @diagram.participant?(id) || raise Failure.new("no participant #{id.inspect}")
-    want = OracleGeometry.title(p)
+    want = OracleGeometry.title(p, @diagram.hides.stereotype?)
     cols = lifeline_columns
-    n = @diagram.participants.index { |q| q.same?(p) }.not_nil!
-    unless cols.size == @diagram.participants.size
-      raise Failure.new("#{cols.size} lifelines drawn for #{@diagram.participants.size} participants")
+    drawn = PlantUML::UnlinkedFold.columns(@diagram)
+    n = drawn.index { |q| q.same?(p) } || raise Failure.new("#{id.inspect} is hidden (`hide unlinked`), so it has no lifeline")
+    unless cols.size == drawn.size
+      raise Failure.new("#{cols.size} lifelines drawn for #{drawn.size} participants")
     end
     _, title, lines = cols[n]
     raise Failure.new("the lifeline of #{id.inspect} (column #{n + 1}) is titled #{title.inspect}, not #{want.inspect}") unless title == want
@@ -161,8 +162,8 @@ class OracleGeometry < GeometrySteps::Geometry
   end
 
   # A participant's lifeline title as the oracle writes it.
-  def self.title(p : PlantUML::Participant) : String
-    text = (s = p.stereotype) ? "<<#{s}>>" : p.name
+  def self.title(p : PlantUML::Participant, hide_stereotype : Bool = false) : String
+    text = (s = p.stereotype) && !hide_stereotype ? "<<#{s}>>" : p.name
     text.gsub { |ch| ch.ascii_alphanumeric? || ch.in?(' ', '-', '_', '.') ? ch : '.' }
   end
 
@@ -379,7 +380,7 @@ class OracleGeometry < GeometrySteps::Geometry
   # of those the innermost, which is the rightmost.
   def bar(id : String, n : Int32) : Box?
     life = lifeline(id).x!.lo
-    others = @diagram.participants.map(&.id).reject(&.==(id)).map { |o| lifeline(o).x!.lo }
+    others = PlantUML::UnlinkedFold.columns(@diagram).map(&.id).reject(&.==(id)).map { |o| lifeline(o).x!.lo }
     y = message(n).ys[0]
     bars = @prims.compact_map do |p|
       r = p.node

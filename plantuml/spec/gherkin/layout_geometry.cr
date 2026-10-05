@@ -65,7 +65,7 @@ class LayoutGeometry < GeometrySteps::Geometry
   end
 
   ref("head") { |g, r| rect(g.column(r.name.not_nil!).head) }
-  ref("footbox") { |g, r| rect(g.column(r.name.not_nil!).foot) }
+  ref("footbox") { |g, r| g.column(r.name.not_nil!).foot.try { |f| rect(f) } }
 
   ref("lifeline") do |g, r|
     c = g.column(r.name.not_nil!)
