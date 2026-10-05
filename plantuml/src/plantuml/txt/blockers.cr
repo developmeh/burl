@@ -23,11 +23,12 @@ module PlantUML
           found << "stereotype" if p.stereotype
           text_blockers(p.name, found)
         end
-        d.elements.each do |el|
+        anchors = GroupFold.group_fold(d.elements).note_anchor
+        d.elements.each_with_index do |el, i|
           case el
           when ParticipantDecl
           when Message then message_blockers(el, found)
-          when Note    then note_blockers(d, el, found)
+          when Note    then note_blockers(d, el, anchors[i]?.try { |a| d.elements[a] }, found)
           else              found << el.class.name.sub("PlantUML::", "")
           end
         end
@@ -35,7 +36,6 @@ module PlantUML
       end
 
       private def self.message_blockers(m : Message, found : Array(String)) : Nil
-        found << "message to or from the diagram's edge" if m.from.in?("[", "]") || m.to.in?("[", "]")
         found << "activation, creation or destruction on a message" if m.activates? || m.deactivates? || m.creates? || m.destroys?
         found << "& parallel message" if m.parallel?
         found << "multicast message" unless m.multicast.empty?
@@ -46,24 +46,23 @@ module PlantUML
         # head, a circle, a colour or a slant all draw as `>` and `<`.
       end
 
-      # 11c draws a note on its own row: `note left of`, `right of`,
-      # `over` one or two participants, and `across`, in all three
-      # outlines. A note attached to the message before it is drawn by
-      # `ArrowAndNoteBox` instead, a different layout, and is not yet.
-      private def self.note_blockers(d : Diagram, n : Note, found : Array(String)) : Nil
+      # A note on its own row (`note left of`, `right of`, `over` one or
+      # two participants, `across`) is a `NoteBox`. A `note left` or
+      # `note right` is drawn with the message it is anchored to
+      # (`ArrowAndNoteBox`), on that message's row; one anchored to
+      # nothing is not drawn (05 D21). Anchored to a `return`, a `ref`
+      # or a group's `else` or `end`, it is not drawn yet.
+      private def self.note_blockers(d : Diagram, n : Note, anchor : Element?, found : Array(String)) : Nil
         case n.position
-        when .left?, .right? then found << "note on a message"
+        when .left?, .right?
+          found << "note on a return, ref or group" if anchor && !anchor.is_a?(Message)
+          found << "note on a message to or from the edge" if anchor.is_a?(Message) && (anchor.sender.in?("[", "]") || anchor.receiver.in?("[", "]"))
         when .top?, .bottom? then found << "note top or bottom"
         end
         found << "note drawn beside the note before it" if n.merged?
         found << "note over more than two participants" if n.participants.size > 2
         columns = UnlinkedFold.columns(d).map(&.id)
         found << "note on a hidden participant" unless n.participants.all? { |p| columns.includes?(p) }
-        # 1.2026.3 draws an empty one-line note, and a block note with one
-        # blank line, as a box, and a block note with no body lines as
-        # nothing at all (05 T96, D21). The parse gives all three the text
-        # `""`, so which one this is cannot be read off the note.
-        found << "a note with empty text (05 D21: the parse does not say whether it had body lines)" if n.text.empty?
         text_blockers(n.text, found)
       end
 

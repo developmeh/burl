@@ -1,0 +1,12 @@
+@startuml
+[-> A : from left
+A ->] : to right
+[<- A : to left
+A <-] : from right
+?-> A : short in
+A ->? : short out
+[o-> B : circle
+B ->o] : circle right
+[<-> A : both
+A -->] : dotted
+@enduml

@@ -1,0 +1,8 @@
+@startuml
+participant A
+participant B
+note left of A : pushes right
+A -> B : m
+note right : a wide note on the right
+B ->] : edge
+@enduml

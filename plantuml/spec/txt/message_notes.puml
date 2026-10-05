@@ -1,0 +1,18 @@
+@startuml
+A -> B : hello
+note left : on the left
+note right
+two
+lines
+end note
+B -> A : back
+note right : r
+A -> A : self
+note right : past the loop
+note left : before
+A <- A : rev
+note left : pushed back
+C -> B : x
+note over A : between
+note left : still anchored to C -> B
+@enduml

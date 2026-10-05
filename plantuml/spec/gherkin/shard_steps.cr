@@ -116,7 +116,9 @@ module ShardSteps
       raise Failure.new("T#{m[1]} of #{m[2]}: its source is not the scenario's:\n#{want_source}\n--- the scenario's:\n#{w.source!}")
     end
     lines = w.lines!
-    pics.each do |pic|
+    # A transcript that records several diagrams (05 T112) claims, for
+    # this scenario, only the pictures of its own source.
+    pics.select(&.source.==(want_source)).each do |pic|
       what = "T#{m[1]} of #{m[2]}, the #{pic.row ? "row" : pic.fragment ? "fragment" : "picture"} at line #{pic.line}"
       if why = TxtTranscripts.compare(pic, lines)
         raise Failure.new("#{what}: #{why}")
