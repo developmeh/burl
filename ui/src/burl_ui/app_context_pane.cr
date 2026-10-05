@@ -109,7 +109,17 @@ module Burl
       # names, so an offset in it is stale for as long as the user is
       # typing, while a pair keeps naming the same link no matter what
       # moves around it.
-      alias DanglingLink = {String?, String}
+      #
+      # **And whether it is an embed** (#586, folded into plan 188). An
+      # embed's id names a LINE; a link's names a NOTE. So `![[X::<note
+      # id>]]` -- an embed whose id names a note, storable from before #575
+      # -- is dangling (no block carries that id) while `[[X::<note id>]]`
+      # beside it is live, and the two carry the same pair. Keyed on the
+      # pair alone, the embed's entry made every such link draw dangling
+      # although its note exists. One list with a flag rather than two
+      # lists: it is one memo key (`StructuredKey`) and one fingerprint,
+      # and every reader already walks it once.
+      alias DanglingLink = {String?, String, Bool}
 
       # One embed, `![[Title::<line id>]]` (plan note 188, slice 1), as
       # LINKS OUT lists it: the line it names, the title as written, and
@@ -1777,14 +1787,12 @@ module Burl
         unless @body_note_id
           @dangling_links = [] of DanglingLink
           @embed_links = [] of EmbedLink
-          @embed_line_ids = [] of String
           forget_citation_rows!
           return
         end
         text = body_text
         found = [] of DanglingLink
         embeds = [] of EmbedLink
-        line_ids = [] of String
         # Only an embed that draws as a card goes in `@embed_links`: the
         # renderer's own predicate, over a parse of this body, and only a
         # markdown note draws cards at all. That once decided all of LINKS
@@ -1805,27 +1813,20 @@ module Burl
         Burl::WikiLinks.distinct(text).each do |ref|
           if ref.transclude && (line_id = ref.id)
             source = @notes.blocks.find(line_id).try { |block| @notes.find(block.note_id) }
-            line_ids << line_id
             embeds << EmbedLink.new(line_id, ref.target, source) if cards.includes?(line_id)
             # Dangling exactly when its line is gone: `#resolve_ref` looks
             # the id up as a note and would call every embed dangling.
             # This colours the body, card or not.
-            found << {ref.id, ref.target} unless source
+            found << {ref.id, ref.target, true} unless source
             next
           end
-          found << {ref.id, ref.target} unless @notes.resolve_ref(ref)
+          found << {ref.id, ref.target, false} unless @notes.resolve_ref(ref)
         end
         @dangling_links = found
         @embed_links = embeds
-        @embed_line_ids = line_ids
       end
 
       @embed_links = [] of EmbedLink
-      # Every embed's line id, card or not: what `#links_out_rows` keeps
-      # out of the `(new)` rows. An embed that draws as a `!` and a link is
-      # listed nowhere in LINKS OUT, rather than as a note that does not
-      # exist.
-      @embed_line_ids = [] of String
 
       # --- ticket #42: saying what just got linked ----------------------
       #
@@ -2184,19 +2185,23 @@ module Burl
           RaylibWidgets::Fingerprint.of(@dangling_links),
           RaylibWidgets::Fingerprint.of(@embed_links))
         @links_out_rows_memo.get(key) do
-          dangling = @dangling_links.reject do |(id, target)|
+          dangling = @dangling_links.reject do |(id, target, _)|
             id.nil? && @links_out.any? { |note| note.title.compare(target, case_insensitive: true) == 0 }
           end
           # A missing embed is in `@dangling_links` (it colours the body);
           # it is listed from `@embed_links` instead (plan note 188), and a
           # missing line says so rather than `(new)` (frame T4). A live
           # one is among `@links_out` already.
-          dangling = dangling.reject { |(id, _)| id && @embed_line_ids.includes?(id) }
+          # Every missing embed, card or not, by its flag (#586): an embed
+          # that draws as a `!` and a link is listed nowhere, rather than
+          # as a note that does not exist, and a plain link that merely
+          # shares an embed's id is no longer hidden with it.
+          dangling = dangling.reject { |(_, _, embed)| embed }
           missing = @embed_links.compact_map { |e| "#{e.target} (line missing)" unless e.source }
           # The text half, which is all a dangling link has: its id names
           # nothing here by definition, and `Ref#display` has never
           # included it.
-          @links_out.map(&.title) + dangling.map { |(_, target)| "#{target} (new)" } + missing
+          @links_out.map(&.title) + dangling.map { |(_, target, _)| "#{target} (new)" } + missing
         end
       end
 
