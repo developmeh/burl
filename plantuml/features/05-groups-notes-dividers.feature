@@ -2544,7 +2544,7 @@ Feature: Groups, notes, dividers, delays, gaps and references
 
   @parser
   Scenario: a block note with a bad colour is refused with its body
-    # T109; D34. The oracle reports the closer's line; burl the opener's.
+    # T109, T113; D34. Both report the closer's line.
     Given the diagram:
       """
       @startuml
@@ -2557,9 +2557,70 @@ Feature: Groups, notes, dividers, delays, gaps and references
       @enduml
       """
     When it is parsed
-    Then line 4 is unsupported as "#yllow"
+    Then line 6 is unsupported as "#yllow"
     And element 4 is a Message
     And there are 2 messages
+
+  @parser
+  Scenario: a note block with no body lines is not checked for its colour
+    # T113; D34. The oracle never makes such a note, so it never looks the colour up.
+    Given the diagram:
+      """
+      @startuml
+      participant A
+      A -> A : m
+      note left of A #yllow
+      end note
+      A -> A : again
+      @enduml
+      """
+    When it is parsed
+    Then it is renderable
+    And there are 2 messages
+
+  @parser
+  Scenario: a block ref with a bad colour is refused on its closer, an empty body included
+    # T113; D34
+    Given the diagram:
+      """
+      @startuml
+      participant A
+      A -> A : m
+      ref#yllow over A
+      end ref
+      A -> A : again
+      @enduml
+      """
+    When it is parsed
+    Then line 5 is unsupported as "#yllow"
+    And there are 2 messages
+
+  @parser
+  Scenario: a link on a note is recorded, on every note form
+    # T114; D35
+    Given the diagram:
+      """
+      @startuml
+      A -> B : m
+      note over A [[http://x.example/p]] : text
+      note over A #pink [[http://x.example/q label]] : text
+      hnote over A, B [[http://x.example/r]]
+      text
+      end note
+      note left [[http://x.example/s]] : text
+      @enduml
+      """
+    When it is parsed
+    Then it is renderable
+    And the note at element 2 has link "[[http://x.example/p]]"
+    And the note at element 3 has link "[[http://x.example/q label]]"
+    And the note at element 3 has colour "#pink"
+    And the note at element 4 has link "[[http://x.example/r]]"
+    And the note at element 4 reads:
+      """
+      text
+      """
+    And the note at element 5 has link "[[http://x.example/s]]"
 
   @parser
   Scenario: a note colour the oracle knows is kept, in any case or as hex

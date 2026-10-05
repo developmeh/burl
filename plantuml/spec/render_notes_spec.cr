@@ -55,7 +55,7 @@ describe "slice 4's notes, against the oracle's SVG" do
   # one blank line draw an empty box as tall as its padding; a block of
   # two blank lines draws each as a no-break space a space wide; a block
   # with no body lines draws nothing and takes no room. Recorded
-  # 2026-10-06 off 1.2026.3; 1.2026.8 draws the same geometry.
+  # 2026-10-05 off 1.2026.3; 1.2026.8 draws the same geometry.
   it "draws an empty note byte for byte as the oracle did (notes-empty.svg)" do
     RenderNotesSpec.render("A -> B : x\nnote over A :\nA -> B : y").should eq(RenderNotesSpec.fixture("notes-empty.svg"))
     RenderNotesSpec.render("A -> B : x\nnote over A\n\nend note\nA -> B : y").should eq(RenderNotesSpec.fixture("notes-empty.svg"))
@@ -73,6 +73,7 @@ describe "slice 4's notes, against the oracle's SVG" do
     "A -> B : x\nnote left : n"                      => "a note against a message",
     "A -> B : x\nnote over A #pink : n"              => "a note's colour",
     "A -> B : x\nnote over A <<s>> : n"              => "a note's stereotype",
+    "A -> B : x\nnote over A [[http://x]] : n"       => "a note's link",
     "A -> B : x\nnote over A : **b**"                => "creole or an escape in a note",
     "A -> B : x\nnote over A : a\n/ note over B : b" => "a merged note",
   }.each do |body, construct|

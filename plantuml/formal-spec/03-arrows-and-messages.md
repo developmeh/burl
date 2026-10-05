@@ -2681,6 +2681,82 @@ refused rather than read as two messages, and the error is on line 4
 (position 3), not on a fifth line. The space after a final NEL is
 trimmed first (T161), and then `$` matches before the NEL.
 
+### T163. U+0085, U+2028 and U+2029 inside the other commands: the same, where the text is read with `.`
+
+Measured 2026-10-05 by lane-puml-parse2 with the 1.2026.3 / 208af3a
+binary run directly (`$PLANTUML -syntax`), every row with each of the
+three characters (written `⟨LB⟩`), in this frame:
+
+```
+@startuml
+A -> B : m
+<lines 3 on>
+A -> B : n
+@enduml
+```
+
+| lines 3 on | `-syntax` |
+|---|---|
+| `note over A : a⟨LB⟩b` | `ERROR` / `2` / `Syntax Error? (Assumed diagram type: sequence)` |
+| `alt a⟨LB⟩b ⏎ A -> B : x ⏎ end` | `ERROR` / `2` / the same |
+| `group a⟨LB⟩b [c] ⏎ A -> B : x ⏎ end` | `ERROR` / `2` / the same (`⟨LB⟩` U+0085 only) |
+| `alt x ⏎ A -> B : y ⏎ else a⟨LB⟩b ⏎ A -> B : z ⏎ end` | `ERROR` / `4` / the same |
+| `alt x ⏎ A -> B : y ⏎ end a⟨LB⟩b` | `ERROR` / `4` / the same (U+0085 only) |
+| `== a⟨LB⟩b ==` | `ERROR` / `2` / the same |
+| `...a⟨LB⟩b...` | `ERROR` / `2` / the same |
+| `ref over A : a⟨LB⟩b` | `ERROR` / `2` / the same |
+| `activate B ⏎ return a⟨LB⟩b` | `ERROR` / `3` / the same |
+| `title a⟨LB⟩b` (and `header`, `footer`, `caption`, `legend`, U+0085 only) | `ERROR` / `2` / the same |
+| `newpage a⟨LB⟩b` (U+0085 only) | `ERROR` / `2` / the same |
+| `participant A⟨LB⟩B`, `activate A⟨LB⟩B`, `destroy A⟨LB⟩B`, `create A⟨LB⟩B`, `participant C order 1⟨LB⟩0`, `note over A a⟨LB⟩b` (a block opener), `\|\|4⟨LB⟩5\|\|` | `ERROR` on its line: no pattern matches, as burl already refused |
+| `note over A : ab⟨LB⟩`, `alt ab⟨LB⟩ ...`, `== ab ==⟨LB⟩`, `title ab⟨LB⟩`, `activate A⟨LB⟩` | `SEQUENCE`: one ending the line is before `$` |
+| `participant "a⟨LB⟩b" as C`, `participant C as "a⟨LB⟩b"`, `box "a⟨LB⟩b" ...`, `note over A ⏎ a⟨LB⟩b ⏎ end note`, `skinparam sequenceMessageAlign c⟨LB⟩enter`, `autonumber "<b>a⟨LB⟩b"`, `autonumber 1⟨LB⟩0` | `SEQUENCE`: a quoted name and a box title are read with `[^"]`, a block note's body line is not a command, and the skinparam and autonumber lines are read with patterns that take the character |
+
+So the rule T162 found for a message holds for every command whose
+text the oracle matches with `.`: one of the three characters inside
+the command's line, after the T161 trim, fails the pattern, and the
+line is a syntax error. 77 sources, compared with burl's parser after
+the change: all agree but `hide f⟨LB⟩ootbox`, which the oracle reads
+as a class diagram with or without the character (09 T40), and burl
+refuses as an unknown hide.
+
+### T164. A Unicode space at the end of a text is kept; at its front, U+00A0 goes from a command and U+2003 never does
+
+Measured 2026-10-05 by lane-puml-parse2 with the 1.2026.3 / 208af3a
+binary run directly (`$PLANTUML -tsvg -pipe`), `!pragma teoz true`.
+`⟨NB⟩` is U+00A0 and `⟨EM⟩` U+2003, written into the source as their
+UTF-8 bytes; the drawn text is the svg's, `&#160;` and `&#8195;` there.
+
+| text | `abc⟨NB⟩` drawn | `abc⟨EM⟩` drawn | `⟨NB⟩abc` drawn | `⟨EM⟩abc` drawn |
+|---|---|---|---|---|
+| `A -> B : …` | `abc&#160;` (24.908 wide; `abc` is 21.528) | `abc&#8195;` | `abc` | `&#8195;abc` |
+| `note over A : …` | `abc&#160;` | `abc&#8195;` | `abc` | `&#8195;abc` |
+| a block note's body line | `abc&#160;` | `abc&#8195;` | `&#160;abc` | `&#8195;abc` |
+| `alt …`, `else …` | `[abc&#160;]` | `[abc&#8195;]` | `[abc]` | `[&#8195;abc]` |
+| `group … [sec]` | `abc&#160;` | `abc&#8195;` | `abc` | `&#8195;abc` |
+| `== … ==`, `==…==` | `abc&#160;` | `abc&#8195;` | `abc` | `&#8195;abc` |
+| `...…...` | `abc&#160;` | `abc&#8195;` | `&#160;abc` | `&#8195;abc` |
+| `ref over A : …` | `abc&#160;` | `abc&#8195;` | `abc` | `&#8195;abc` |
+| a block ref's body line | `abc&#160;` | `abc&#8195;` | `&#160;abc` | `&#8195;abc` |
+| `return …` | `abc&#160;` | `abc&#8195;` | `abc` | `&#8195;abc` |
+| `title …` | `abc&#160;` | `abc&#8195;` | `abc` | `&#8195;abc` |
+| `participant "…" as A` | `abc&#160;` | `abc&#8195;` | `&#160;abc` | `&#8195;abc` |
+
+All exit 0. And three lines that are no longer what they were:
+
+| line | `-syntax` |
+|---|---|
+| `== abc ==⟨NB⟩` (or `⟨EM⟩`) | `ERROR` / its line / `Syntax Error?`: not a divider |
+| `note over A ⏎ abc ⏎ end note⟨NB⟩` (or `⟨EM⟩`) | `ERROR` / the opener's line: no closer, so the block never closes |
+| `ref over A ⏎ abc ⏎ end ref⟨NB⟩` (or `⟨EM⟩`) | the same |
+
+So the line's trim (`myTrim`, 01 G14; T161) takes only characters up to
+U+0020 off a command's ends, and a text keeps what is left, except
+that a pattern's `[%s]*` before the text takes Java's ASCII spaces and
+U+00A0 off its front. A block's body line, a delay and a quoted name
+have no such `[%s]*`, so a leading U+00A0 stays. U+2003 is in neither
+class, and stays wherever it is.
+
 ## Where burl differs
 
 ### CONFORMANCE.md's rows for this area, reconciled
@@ -2747,7 +2823,8 @@ row has a crystal example in `spec/arrows_spec.cr` named for it and a
 | D25 | `{s} <-> {e} : dur` (the anchor link, G7) | an anchor link under teoz (T104); alone, with no anchors set, a syntax error (T157) | a bidirectional `Message` between two new participants `{s}` and `{e}` | no: a real bug, hidden in T104 by the `!pragma` refusal only because that makes the whole diagram unrenderable anyway | FIXED (01f947ae) |
 | D26 | `A -[#zzz]> B`, `A -> B #zzz : x` | refused: an unknown colour name throws `NoSuchColorException`; class (probe p023) or activity diagram (p022) | accepted, the text recorded verbatim | no | FIXED (this commit): every `#` token of the bracket and the lifeline colour is checked against area 02's colour table (`valid_color?`), and an unknown one is refused by name (probes p022, p023, p059-p061). Re-measured 2026-10-05 (T160): in a sequence diagram the oracle refuses an unknown bracket colour with `No such color`, exit 200; the exit 0 a probe with no `participant` line sees is the class-diagram fallback |
 | D27 | A C0 control at either end of a line: `A -> B : abc` then `01 1f`, `participant A` then `01 1f`, `01` then `A -> B : m` | trimmed with the line: every character up to U+0020 goes from both ends before a command matches (T161) | kept: the line was trimmed with Crystal's `strip`, which takes Unicode spaces but not controls, so the label kept them and `participant A` + controls was refused | no | FIXED (lane-puml-h23, 2026-10-05): the line a command sees is trimmed of every character up to U+0020 as well (`frame.cr`, `command_trim`). Leading and interior controls inside the label stay, as the oracle keeps them. Still differs: a trailing U+00A0 (and the other Unicode spaces) the oracle keeps and burl trims, as before |
-| D28 | U+0085, U+2028 or U+2029 inside a message line | a syntax error, exit 200: Java's `.` does not match them, and `$` matches only before one that ends the line (T162) | accepted: PCRE's `.` matches them, so the label carried the character | no | FIXED (lane-puml-h23, 2026-10-05): a message or edge-message line carrying one anywhere but at its very end, after the T161 trim, is refused as `Unsupported "U+0085"` (or `"U+2028"`, `"U+2029"`), OutOfScope (`arrows.cr`, `java_line_break?`). One ending the line is dropped with the line's trim. Only message lines are checked: whether the other commands fail the same way is unmeasured |
+| D28 | U+0085, U+2028 or U+2029 inside a message line | a syntax error, exit 200: Java's `.` does not match them, and `$` matches only before one that ends the line (T162) | accepted: PCRE's `.` matches them, so the label carried the character | no | FIXED (lane-puml-h23, 2026-10-05): a message or edge-message line carrying one anywhere but at its very end, after the T161 trim, is refused as `Unsupported "U+0085"` (or `"U+2028"`, `"U+2029"`), OutOfScope (`arrows.cr`, `java_line_break?`). One ending the line is dropped with the line's trim. Every other command whose text the oracle matches with `.` is checked the same way since lane-puml-parse2 (2026-10-05, T163): a note, group, else or `end` line, a divider, a delay, a one-line ref, a return, a one-line title, header, footer, caption or legend, and a newpage. Until then only message lines were, and "whether the other commands fail the same way is unmeasured" stood here |
+| D29 | A U+00A0, U+2003 or other Unicode space at a text's end, or U+2003 at its front | kept and drawn; only characters up to U+0020 are trimmed off a command, and a pattern's `[%s]*` takes U+00A0 off a text's front (T164) | trimmed: Crystal's `strip` takes every Unicode space at both ends, and Crystal's `\s` is Unicode's (PCRE2 with UCP), so `== abc ==` then U+00A0 was still a divider and `end note` then U+00A0 still a closer | no | FIXED (lane-puml-parse2, 2026-10-05): `Parser#command_trim` takes only characters up to U+0020 (and a final U+0085, U+2028 or U+2029), `Parser#text_trim` gives a text the oracle's front and end, block body lines and closers are trimmed the same way, and the group, divider, return and heading patterns use `JAVA_WS` for the oracle's `[%s]`. **Still open:** the parser's other `\s` and `\S` (103 occurrences in nine files, comments included, counted 2026-10-05) match U+2003 and U+3000 where Java's do not, so `activate A`, `deactivate A`, `destroy B` or `autonumber` followed by U+2003 is accepted where the oracle refuses it, and `create C` followed by it is refused a line late (measured in the same run; on plan 193's backlog) |
 
 ## Open questions
 

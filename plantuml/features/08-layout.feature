@@ -1046,7 +1046,7 @@ Feature: Layout of a sequence diagram
     When it is run through the oracle as svg
     Then the frame of the group at element 4 is 19 pixels right of the frame of the group at element 3
 
-  # burl-ff's G1c (2026-10-06): an empty group's frame starts at the
+  # burl-ff's G1c (2026-10-05): an empty group's frame starts at the
   # first head's left, not 16 left of it; 1.2026.3 and 1.2026.8 agree
   @oracle
   Scenario: The oracle starts an empty group's frame at the first head
@@ -1065,7 +1065,7 @@ Feature: Layout of a sequence diagram
     Then the head of "A" is 0 pixels right of the frame of the group at element 5
     And the lifeline of "A" is 11.473 pixels right of the frame of the group at element 5
 
-  # burl-ff's G1d (2026-10-06): a divider spans every column, so a group
+  # burl-ff's G1d (2026-10-05): a divider spans every column, so a group
   # holding one encloses the first head; 1.2026.3 and 1.2026.8 agree
   @oracle
   Scenario: The oracle widens a group holding a divider to the first head
@@ -1086,7 +1086,7 @@ Feature: Layout of a sequence diagram
     Then the head of "A" is 16 pixels right of the frame of the group at element 5
     And the lifeline of "A" is 27.473 pixels right of the frame of the group at element 5
 
-  # burl-ff's G1e (2026-10-06): a note over two columns stretched to
+  # burl-ff's G1e (2026-10-05): a note over two columns stretched to
   # their heads reaches its drawn outline, not its padded box, so the
   # frame starts 16 left of the outline; 1.2026.3 and 1.2026.8 agree
   @oracle

@@ -82,7 +82,7 @@ module PlantUML
     LIFELINE_SHORT = /\A(?<who>[\p{L}\p{N}_.@]+)\s*(?<act>\+\+|--)\s*(?<back>\#\w+)?\z/
     # G6. The colour needs a space after it, so `return #red` is the
     # label `#red`.
-    LIFELINE_RETURN = /\A(?<par>&\s*)?return\s*(?:(?<color>\#\w+)\s+)?(?<label>.*)\z/i
+    LIFELINE_RETURN = /\A(?<par>&#{JAVA_WS}*)?return#{JAVA_WS}*(?:(?<color>\#\w+)#{JAVA_WS}+)?(?<label>.*)\z/i
 
     private def lifeline_line(text, raw, number)
       if m = LIFELINE_CMD.match(text)
@@ -92,8 +92,9 @@ module PlantUML
       elsif /\Adeactivate\s*\z/i.match(text)
         @elements << BareDeactivate.new(number, raw)
       elsif m = LIFELINE_RETURN.match(text)
+        return if java_line_break?(raw, number, "a return")
         return if no_such_colour?([m["color"]?], raw, number)
-        @elements << Return.new(number, raw, m["label"].strip.presence,
+        @elements << Return.new(number, raw, text_trim(m["label"]).presence,
           m["color"]?, !m["par"]?.nil?)
       elsif m = /\Aautoactivate\s+(on|off)\z/i.match(text)
         @elements << Autoactivate.new(number, raw, m[1].downcase == "on")

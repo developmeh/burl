@@ -162,9 +162,11 @@ describe "area 05: groups, notes, dividers" do
       d.notes.first.text.should eq "\n  four\n\ntwo"
     end
 
-    it "refuses a link on a note as not implemented" do
+    it "records a link on a note, verbatim (D35, T114)" do
       d = parse("@startuml\nA -> B : m1\nnote over A [[http://example.com]] : linked\n@enduml")
-      reasons(d).should eq [{3, "note", PlantUML::Unsupported::Reason::NotImplemented}]
+      d.renderable?.should be_true
+      d.notes.first.url.should eq "[[http://example.com]]"
+      d.notes.first.text.should eq "linked"
     end
   end
   describe "groups" do

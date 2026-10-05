@@ -541,6 +541,10 @@ module FeatureSteps
     eq("body lines of note at element #{m[1]}", element(w, int(m, 1), PlantUML::Note).body_lines, int(m, 2))
   end
 
+  step(/\Athe note at element (\d+) has link "(.*)"\z/) do |w, m|
+    eq("link of note at element #{m[1]}", element(w, int(m, 1), PlantUML::Note).url, m[2])
+  end
+
   # -------------------------------------------------------------- refs
 
   step(/\Athe ref at element (\d+) is over (.+)\z/) do |w, m|
