@@ -22,3 +22,7 @@ homepage: https://sr.ht/~ninjapanzer/burl
 documentation: https://git.sr.ht/~ninjapanzer/burl/tree/master/item/plantuml/README.md
 
 crystal: ">= 1.14.0"
+
+targets:
+  plantuml:
+    main: src/plantuml_cli.cr

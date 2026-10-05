@@ -1,0 +1,200 @@
+require "./spec_helper"
+require "file_utils"
+require "../src/plantuml/cli"
+
+# Plan 318 slice 7: the `plantuml` command line, against what PlantUML
+# 1.2026.3 (208af3a) did on 2026-10-05 (09 T143): its exit codes, its
+# file naming, its stderr, and Paul's rulings for refusals ("An error SVG
+# + exit 200", "Refusal text + exit 200") and for PNG and PDF ("Refuse
+# by name, exit 1").
+module CLISpec
+  NP    = "@startuml\n!pragma teoz true\nA -> B : one\nnewpage\nA -> B : two\n@enduml\n"
+  TWO   = "@startuml\nA -> B : one\n@enduml\n@startuml\nA -> B : two\n@enduml\n"
+  BAD   = "@startuml\nA -> B : one\nfoo bar baz\n@enduml\n"
+  BAD2  = "@startuml\nA -> B : one\n@enduml\n\n@startuml\nA -> B : two\nfoo bar baz\n@enduml\n"
+  NOEND = "@startuml\nA -> B : one\n"
+
+  record Run, rc : Int32, stdout : String, stderr : String
+
+  def self.run(args : Array(String), stdin = "") : Run
+    o, e = IO::Memory.new, IO::Memory.new
+    rc = PlantUML::CLI.run(args, IO::Memory.new(stdin), o, e)
+    Run.new(rc, o.to_s, e.to_s)
+  end
+
+  # A scratch directory holding `files`, removed after the block.
+  def self.in_dir(files : Hash(String, String), &)
+    dir = File.tempname("cli-spec")
+    Dir.mkdir_p(dir)
+    files.each { |name, text| File.write(File.join(dir, name), text) }
+    yield dir
+  ensure
+    FileUtils.rm_rf(dir) if dir
+  end
+
+  def self.pages(source : String) : Array(String)
+    PlantUML::Render::Svg.render_pages(PlantUML.parse(source))
+  end
+end
+
+describe "the plantuml command line (slice 7)" do
+  describe "-pipe" do
+    it "writes page 1 only of a two-page diagram, exit 0" do
+      r = CLISpec.run(["-tsvg", "-pipe"], CLISpec::NP)
+      {r.rc, r.stdout, r.stderr}.should eq({0, CLISpec.pages(CLISpec::NP)[0], ""})
+    end
+
+    it "writes each block back to back, exit 0" do
+      r = CLISpec.run(["-tsvg", "-pipe"], CLISpec::TWO)
+      r.rc.should eq(0)
+      r.stdout.scan("<svg").size.should eq(2)
+      r.stdout.should contain(">one<")
+      r.stdout.should contain(">two<")
+    end
+
+    it "exits 50 on empty or blank stdin, writing nothing" do
+      ["", "  \n\n", "\n"].each do |stdin|
+        r = CLISpec.run(["-tsvg", "-pipe"], stdin)
+        {stdin, r.rc, r.stdout}.should eq({stdin, 50, ""})
+      end
+    end
+
+    it "draws a bare body, and closes a @startuml left open at the end" do
+      ["A -> B : one\n", CLISpec::NOEND].each do |src|
+        r = CLISpec.run(["-tsvg", "-pipe"], src)
+        {src, r.rc, r.stdout.scan("<svg").size}.should eq({src, 0, 1})
+      end
+    end
+
+    it "draws an error SVG naming the construct and line, and the oracle's stderr, exit 200" do
+      r = CLISpec.run(["-tsvg", "-pipe"], CLISpec::BAD)
+      r.rc.should eq(200)
+      r.stdout.should contain(%(data-diagram-type="REFUSED"))
+      r.stdout.should contain("line 3: foo")
+      r.stderr.lines.should eq(["ERROR", "2", "not sequence-diagram syntax: foo (not a line of the sequence grammar)"])
+    end
+
+    it "counts the stderr line from the refused block's own @startuml, and still draws the others" do
+      r = CLISpec.run(["-tsvg", "-pipe"], CLISpec::BAD2)
+      r.rc.should eq(200)
+      r.stdout.scan("<svg").size.should eq(2)
+      r.stderr.lines[0, 2].should eq(["ERROR", "2"])
+    end
+
+    it "prints text art as 1.2026.3 does, blocks back to back (cli/two.utxt)" do
+      r = CLISpec.run(["-tutxt", "-pipe"], CLISpec::TWO)
+      {r.rc, r.stdout}.should eq({0, File.read(Path[__DIR__, "fixtures", "cli", "two.utxt"])})
+    end
+
+    it "prints a text-art refusal as plain text, exit 200" do
+      r = CLISpec.run(["-tutxt", "-pipe"], CLISpec::BAD)
+      r.rc.should eq(200)
+      r.stdout.should eq("burl's plantuml refused this diagram\nline 3: foo\nnot sequence-diagram syntax: foo (not a line of the sequence grammar)\n")
+    end
+  end
+
+  describe "files" do
+    it "writes np.svg and np_001.svg beside the file, one per page" do
+      CLISpec.in_dir({"np.puml" => CLISpec::NP}) do |dir|
+        r = CLISpec.run(["-tsvg", File.join(dir, "np.puml")])
+        r.rc.should eq(0)
+        Dir.children(dir).sort.should eq(["np.puml", "np.svg", "np_001.svg"])
+        [File.read(File.join(dir, "np.svg")), File.read(File.join(dir, "np_001.svg"))].should eq(CLISpec.pages(CLISpec::NP))
+      end
+    end
+
+    it "names a second block's file as the oracle names a second page" do
+      CLISpec.in_dir({"two.puml" => CLISpec::TWO}) do |dir|
+        CLISpec.run(["-tsvg", File.join(dir, "two.puml")]).rc.should eq(0)
+        Dir.children(dir).sort.should eq(["two.puml", "two.svg", "two_001.svg"])
+      end
+    end
+
+    it "writes into -o DIR, taken from the file's own directory" do
+      CLISpec.in_dir({"two.puml" => CLISpec::TWO}) do |dir|
+        CLISpec.run(["-tsvg", "-o", "out", File.join(dir, "two.puml")]).rc.should eq(0)
+        Dir.children(File.join(dir, "out")).sort.should eq(["two.svg", "two_001.svg"])
+      end
+    end
+
+    it "writes the error SVG under the file's name, and the oracle's stderr with the absolute line, exit 200" do
+      CLISpec.in_dir({"bad2.puml" => CLISpec::BAD2}) do |dir|
+        path = File.join(dir, "bad2.puml")
+        r = CLISpec.run(["-tsvg", path])
+        r.rc.should eq(200)
+        Dir.children(dir).sort.should eq(["bad2.puml", "bad2.svg", "bad2_001.svg"])
+        File.read(File.join(dir, "bad2_001.svg")).should contain("line 3: foo")
+        r.stderr.lines[0].should eq("Error line 7 in file: #{path}")
+      end
+    end
+
+    it "exits 100 for a file with no complete block, writing nothing" do
+      {"noframe.puml" => "A -> B : one\n", "empty.puml" => "", "noend.puml" => CLISpec::NOEND}.each do |name, text|
+        CLISpec.in_dir({name => text}) do |dir|
+          path = File.join(dir, name)
+          r = CLISpec.run(["-tsvg", path])
+          {name, r.rc, Dir.children(dir), r.stderr.lines}.should eq({name, 100, [name], ["Warning: no image in #{path}", "No diagram found"]})
+        end
+      end
+    end
+
+    it "ignores text outside the blocks, as the oracle does" do
+      CLISpec.in_dir({"around.puml" => "title t\n@startuml\nA -> B : one\n@enduml\ntrailing\n"}) do |dir|
+        CLISpec.run(["-tsvg", File.join(dir, "around.puml")]).rc.should eq(0)
+        Dir.children(dir).sort.should eq(["around.puml", "around.svg"])
+      end
+    end
+
+    it "writes text art per block, byte for byte as 1.2026.3 did" do
+      CLISpec.in_dir({"two.puml" => CLISpec::TWO}) do |dir|
+        CLISpec.run(["-tutxt", File.join(dir, "two.puml")]).rc.should eq(0)
+        both = File.read(File.join(dir, "two.utxt")) + File.read(File.join(dir, "two_001.utxt"))
+        both.should eq(File.read(Path[__DIR__, "fixtures", "cli", "two.utxt"]))
+      end
+    end
+
+    it "writes one text-art file per page, each the whole of it, as the oracle does" do
+      PlantUML::CLI.text_pages(PlantUML.parse(CLISpec::NP)).should eq(2)
+      CLISpec.in_dir({"np.puml" => CLISpec::NP}) do |dir|
+        CLISpec.run(["-tutxt", File.join(dir, "np.puml")])
+        Dir.children(dir).sort.should eq(["np.puml", "np.utxt", "np_001.utxt"])
+        File.read(File.join(dir, "np.utxt")).should eq(File.read(File.join(dir, "np_001.utxt")))
+      end
+    end
+  end
+
+  describe "-syntax" do
+    it "names the type and the participants per block, or the error and its line" do
+      CLISpec.run(["-syntax"], CLISpec::TWO).stdout.lines.should eq(["SEQUENCE", "(2 participants)"] * 2)
+      r = CLISpec.run(["-syntax"], CLISpec::BAD)
+      {r.rc, r.stdout.lines[0, 2]}.should eq({200, ["ERROR", "2"]})
+    end
+
+    it "reads stdin only, a file argument included, and exits 50 when it is empty" do
+      CLISpec.in_dir({"two.puml" => CLISpec::TWO}) do |dir|
+        CLISpec.run(["-syntax", File.join(dir, "two.puml")]).rc.should eq(50)
+      end
+    end
+  end
+
+  it "prints its version, exit 0" do
+    r = CLISpec.run(["-version"])
+    {r.rc, r.stdout.includes?(PlantUML::VERSION)}.should eq({0, true})
+  end
+
+  it "refuses PNG and PDF by name, exit 1, and PNG is what no -t asks for" do
+    {["-tpng"] => "PNG", ["-tpdf"] => "PDF", [] of String => "PNG", ["-tfoo"] => "FOO"}.each do |flags, name|
+      r = CLISpec.run(flags + ["-pipe"], CLISpec::TWO)
+      {flags, r.rc, r.stdout, r.stderr.includes?(name)}.should eq({flags, 1, "", true})
+    end
+  end
+
+  it "ignores a flag it does not know, as the oracle does" do
+    CLISpec.run(["-zork", "-tsvg", "-pipe"], CLISpec::TWO).rc.should eq(0)
+  end
+
+  it "asks for a file or -pipe when given neither, exit 1" do
+    r = CLISpec.run(["-tsvg"])
+    {r.rc, r.stderr.starts_with?("usage:")}.should eq({1, true})
+  end
+end

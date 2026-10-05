@@ -1,0 +1,245 @@
+require "../plantuml"
+require "./render"
+
+module PlantUML
+  # The `plantuml` command line (plan 318, slice 7): PlantUML's own
+  # flags, file naming and exit codes, measured against the 1.2026.3
+  # binary on 2026-10-05 (`formal-spec/09-errors-and-refusal.md`, T143).
+  #
+  # - `-pipe` reads stdin and writes stdout: page 1 of each block, the
+  #   blocks back to back; a source with no complete block is one
+  #   diagram, framed or not. Empty stdin, or only whitespace, exits 50.
+  # - Otherwise each file argument writes `<name>.svg`, then
+  #   `<name>_001.svg` and on, one per page of each block in turn, beside
+  #   the file or in `-o DIR` (relative to the file's own directory). A
+  #   file with no complete `@startuml` ... `@enduml` block writes nothing
+  #   and exits 100. Text outside the blocks is ignored, as the oracle
+  #   ignores it.
+  # - `-tutxt` is the classic text art, one page whatever the `newpage`s
+  #   (`Txt.render`); file mode still writes a file per page, each the
+  #   whole of it, as the oracle does.
+  # - A refused diagram exits 200 (Paul: "An error SVG + exit 200"): an
+  #   SVG naming the construct and its line, or under `-tutxt` the same
+  #   as plain text (Paul: "Refusal text + exit 200"). stderr carries the
+  #   oracle's lines with burl's words: `ERROR`, the line counted from 0
+  #   at the block's `@startuml`, the reason (pipe); `Error line N in
+  #   file: <path>` (file).
+  # - `-tpng`, `-tpdf` and no `-t` at all (the oracle's default is PNG)
+  #   are refused by name and exit 1 (Paul: "Refuse by name, exit 1").
+  # - `-syntax` reads stdin only, as the oracle does with a file argument
+  #   too: `SEQUENCE` and the participant count, or `ERROR`, per block.
+  # - Flags the oracle does not know are ignored, as it ignores them.
+  module CLI
+    START = /\A[@\\]start/
+    END   = /\A[@\\]end/
+
+    # One block of a source: its text, `@startuml` to `@enduml`, and the
+    # 0-based line of the source its `@startuml` is on.
+    record Block, text : String, offset : Int32
+
+    # What a refused block reports: the construct, its line within the
+    # block (1-based, `@startuml` being 1), and the reason in words.
+    record Refusal, construct : String, line : Int32?, reason : String
+
+    class Options
+      property format = "png"
+      property? pipe = false
+      property? syntax = false
+      property? version = false
+      property out_dir : String? = nil
+      property files = [] of String
+    end
+
+    def self.run(args : Array(String), stdin : IO, stdout : IO, stderr : IO) : Int32
+      opts = options(args)
+      if opts.version?
+        stdout.puts "burl plantuml #{VERSION} (a PlantUML sequence-diagram replacement; https://sr.ht/~ninjapanzer/burl)"
+        return 0
+      end
+      return syntax(stdin.gets_to_end, stdout) if opts.syntax?
+      unless opts.format.in?("svg", "utxt")
+        stderr.puts "burl's plantuml does not draw #{opts.format.upcase} yet: use -tsvg or -tutxt"
+        return 1
+      end
+      return pipe(stdin.gets_to_end, opts.format, stdout, stderr) if opts.pipe?
+      if opts.files.empty?
+        stderr.puts "usage: plantuml [-tsvg|-tutxt] [-o DIR] FILE... | -pipe | -syntax | -version"
+        return 1
+      end
+      opts.files.max_of { |f| file(f, opts, stderr) }
+    end
+
+    def self.options(args : Array(String)) : Options
+      opts = Options.new
+      it = args.each
+      while (a = it.next) != Iterator::Stop::INSTANCE
+        a = a.as(String)
+        case a
+        when "-pipe", "-p"       then opts.pipe = true
+        when "-syntax"           then opts.syntax = true
+        when "-version"          then opts.version = true
+        when "-o", "-output"     then (v = it.next).is_a?(String) && (opts.out_dir = v)
+        when .starts_with?("-t") then opts.format = a[2..].downcase
+        when .starts_with?("-")  then nil
+        else                          opts.files << a
+        end
+      end
+      opts
+    end
+
+    # The complete `@start...` to `@end...` blocks of a source, in order.
+    def self.blocks(source : String) : Array(Block)
+      lines = source.lines
+      found = [] of Block
+      i = 0
+      while i < lines.size
+        if START.matches?(lines[i].strip)
+          if j = (i + 1...lines.size).find { |k| END.matches?(lines[k].strip) }
+            found << Block.new(lines[i..j].join('\n'), i)
+            i = j
+          end
+        end
+        i += 1
+      end
+      found
+    end
+
+    # A source with no complete block, as pipe mode reads it: an open
+    # `@startuml` is closed at the end of the input (measured 2026-10-05:
+    # `@startuml` / `A -> B : one` and nothing more draws, exit 0), and a
+    # bare body is already a diagram.
+    def self.wrapped(source : String) : String
+      source.lines.any? { |l| START.matches?(l.strip) } ? source.chomp + "\n@enduml\n" : source
+    end
+
+    # The first refusal in a parsed diagram, or nil when it parses clean.
+    def self.parse_refusal(d : Diagram) : Refusal?
+      d.unsupported.first?.try { |u| Refusal.new(u.construct, u.line_number, u.message) }
+    end
+
+    # Page `page` of a block as SVG, or its refusal.
+    def self.svg(d : Diagram, page : Int32) : String | Refusal
+      parse_refusal(d) || Render::Svg.render(Render::Layout.compute(d, page: page))
+    rescue e : Render::Refused
+      Refusal.new(e.construct, e.line_number, e.message || e.construct)
+    end
+
+    def self.page_count(d : Diagram) : Int32
+      return 1 if parse_refusal(d)
+      Render::Layout.compute(d).page_count
+    rescue Render::Refused
+      1
+    end
+
+    # A block as text art, or its refusal. One page: the classic engine
+    # draws a `newpage` as a rule across it.
+    def self.utxt(d : Diagram) : String | Refusal
+      if r = parse_refusal(d)
+        return r
+      end
+      Txt.render(d).first.join('\n') + "\n"
+    rescue e : Txt::NotDrawn
+      Refusal.new(e.construct, nil, e.message || e.construct)
+    end
+
+    def self.text_pages(d : Diagram) : Int32
+      d.elements.count(&.is_a?(Newpage)) + 1
+    end
+
+    def self.pipe(source : String, format : String, stdout : IO, stderr : IO) : Int32
+      return 50 if source.blank?
+      bs = blocks(source)
+      bs = [Block.new(wrapped(source), 0)] if bs.empty?
+      bs.max_of do |b|
+        d = PlantUML.parse(b.text)
+        res = format == "utxt" ? utxt(d) : svg(d, 0)
+        case res
+        in String
+          stdout << res
+          0
+        in Refusal
+          stdout << (format == "utxt" ? refusal_text(res) : refusal_svg(res))
+          stderr.puts "ERROR", (res.line ? res.line.not_nil! - 1 : 0), res.reason
+          200
+        end
+      end
+    end
+
+    def self.file(path : String, opts : Options, stderr : IO) : Int32
+      bs = blocks(File.read(path))
+      if bs.empty?
+        stderr.puts "Warning: no image in #{path}", "No diagram found"
+        return 100
+      end
+      dir = File.expand_path(opts.out_dir || ".", File.dirname(path))
+      Dir.mkdir_p(dir)
+      stem = File.basename(path, File.extname(path))
+      n = 0
+      rc = 0
+      bs.each do |b|
+        d = PlantUML.parse(b.text)
+        pages = opts.format == "utxt" ? text_pages(d) : page_count(d)
+        pages.times do |page|
+          res = opts.format == "utxt" ? utxt(d) : svg(d, page)
+          name = n == 0 ? "#{stem}.#{opts.format}" : "#{stem}_#{n.to_s.rjust(3, '0')}.#{opts.format}"
+          n += 1
+          case res
+          in String
+            File.write(File.join(dir, name), res)
+          in Refusal
+            File.write(File.join(dir, name), opts.format == "utxt" ? refusal_text(res) : refusal_svg(res))
+            stderr.puts "Error line #{b.offset + (res.line || 1)} in file: #{path}", res.reason
+            rc = 200
+          end
+        end
+      end
+      rc
+    end
+
+    def self.syntax(source : String, stdout : IO) : Int32
+      return 50 if source.blank?
+      bs = blocks(source)
+      bs = [Block.new(wrapped(source), 0)] if bs.empty?
+      bs.max_of do |b|
+        d = PlantUML.parse(b.text)
+        if r = parse_refusal(d)
+          stdout.puts "ERROR", (r.line ? r.line.not_nil! - 1 : 0), r.reason
+          200
+        else
+          stdout.puts "SEQUENCE", "(#{d.participants.size} participants)"
+          0
+        end
+      end
+    end
+
+    # The refusal as text art: the construct and its line, plain.
+    def self.refusal_text(r : Refusal) : String
+      String.build do |io|
+        io << "burl's plantuml refused this diagram\n"
+        io << (r.line ? "line #{r.line}: #{r.construct}\n" : "#{r.construct}\n")
+        io << r.reason << '\n'
+      end
+    end
+
+    # The refusal as an SVG: the same three lines, black on white, sized
+    # by the shard's own text measure. Nothing in it depends on the clock.
+    def self.refusal_svg(r : Refusal) : String
+      lines = refusal_text(r).lines
+      m = Render::TableMeasure.default
+      size = 14.0
+      lh = m.line_height(size)
+      w = (lines.max_of { |l| m.width(l, size) } + 20).ceil.to_i
+      h = (lines.size * lh + 20).ceil.to_i
+      String.build do |io|
+        io << %(<?xml version="1.0" encoding="us-ascii" standalone="no"?>)
+        io << %(<svg xmlns="http://www.w3.org/2000/svg" data-diagram-type="REFUSED" height="#{h}px" width="#{w}px" viewBox="0 0 #{w} #{h}">)
+        io << %(<rect fill="#FFFFFF" height="#{h}" width="#{w}" x="0" y="0"/>)
+        lines.each_with_index do |l, i|
+          y = Render::Svg.num(10 + i * lh + m.ascent(size))
+          io << %(<text fill="#000000" font-family="sans-serif" font-size="14" x="10" y="#{y}">#{Render::Svg.escape(l)}</text>)
+        end
+        io << "</svg>"
+      end
+    end
+  end
+end

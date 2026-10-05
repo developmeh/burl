@@ -2,8 +2,9 @@
 # shard.yml and CONFORMANCE.md). Zero shard dependencies -- plain
 # Crystal over plain records, with no C library behind it -- so like
 # todotxt and raylib-widgets, and unlike backend/ and ui/, there is
-# nothing to vendor here and no binary to build. `cd plantuml && crystal
-# spec` needs no shell at all.
+# nothing to vendor here. One binary is built, the `plantuml` command
+# line (`packages.plantuml`, below). `cd plantuml && crystal spec` needs
+# no shell at all.
 #
 # Four things here are worth a nix check: that its specs pass, that
 # CONFORMANCE.md still cites examples that exist, that the examples in
@@ -23,7 +24,7 @@
 # transcripts is a red check instead of a sentence in CONFORMANCE.md.
 { ... }:
 {
-  perSystem = { pkgs, lib, ... }:
+  perSystem = { config, pkgs, lib, ... }:
     let
       # **This shard's version comes from its own `shard.yml`, and it is
       # one of the two derivations here that does not take
@@ -271,5 +272,57 @@
         '';
         installPhase = "touch $out";
       };
+
+      # The `plantuml` command line (plan 318, slice 7): PlantUML's flags,
+      # file naming and exit codes over this shard (`src/plantuml/cli.cr`,
+      # 09 T143). Paul ruled the shard "a standalone replacement for the
+      # java lib", so this is the executable a person runs in its place.
+      #
+      # Its closure is pcre2, boehm-gc, gcc's runtime and glibc, ~50 MiB
+      # in all (measured 2026-10-05 off a binary built over this shard),
+      # against the 930 MiB `nixpkgs#plantuml` this module's header
+      # declines. No wrapper: it reads no font and no configuration, only
+      # argv, stdin and the files it is given.
+      packages.plantuml = pkgs.stdenv.mkDerivation {
+        pname = "plantuml";
+        version = shardVersion;
+        src = ./.;
+        nativeBuildInputs = [ pkgs.crystal ];
+        buildPhase = ''
+          export HOME=$TMPDIR
+          crystal build src/plantuml_cli.cr -o plantuml --release --no-debug
+        '';
+        installPhase = ''
+          mkdir -p $out/bin
+          cp plantuml $out/bin/
+        '';
+        meta.mainProgram = "plantuml";
+      };
+
+      # `nix run .#plantuml -- -tsvg -pipe < diagram.puml`.
+      apps.plantuml = {
+        type = "app";
+        program = "${config.packages.plantuml}/bin/plantuml";
+      };
+
+      # The built binary, run: `checks.plantuml-spec` holds the command
+      # line's rules in-process (`spec/cli_spec.cr`), and only this
+      # builds the package, so a target that fails to link or an entry
+      # point that drops the exit code shows here. Three exits, one each:
+      # a drawn page (0), a refused line (200, with the error SVG written
+      # under the file's name), and PNG (1, Paul's "Refuse by name").
+      checks.plantuml-cli = pkgs.runCommand "plantuml-cli" { } ''
+        p=${config.packages.plantuml}/bin/plantuml
+        printf '@startuml\nA -> B : one\nnewpage\nA -> B : two\n@enduml\n' > np.puml
+        $p -tsvg -pipe < np.puml > np.out
+        grep -q '>one<' np.out
+        ! grep -q '>two<' np.out
+        printf '@startuml\nA -> B : one\nfoo bar baz\n@enduml\n' > bad.puml
+        rc=0; $p -tsvg bad.puml 2> bad.err || rc=$?
+        [ "$rc" = 200 ] && [ -s bad.svg ] && grep -q 'Error line 3 in file: bad.puml' bad.err
+        rc=0; $p -tpng -pipe < np.puml > /dev/null 2>&1 || rc=$?
+        [ "$rc" = 1 ]
+        touch $out
+      '';
     };
 }
