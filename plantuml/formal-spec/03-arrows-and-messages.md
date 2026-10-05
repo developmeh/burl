@@ -2789,6 +2789,44 @@ line breaks; burl took all of these until lane-puml-parse2. 58
 non-text commands with `⟨NB⟩` or `⟨EM⟩` at the end, these 12 and T163's
 77 compared against burl's parser afterwards: all agree.
 
+### T166. U+000B alone between a command's words: tried only when the line has other whitespace
+
+Measured 2026-10-05 by lane-puml-parse2 with the 1.2026.3 / 208af3a
+binary run directly (`-ttxt`; the SVG of a refused line crashes, exit
+200, writing the raw U+000B into its error page), each line after
+`participant A` and `participant B`, with `⟨VT⟩` for U+000B and every
+space replaced by it:
+
+| line | read as |
+|---|---|
+| `participant⟨VT⟩C`, `actor⟨VT⟩C`, `database⟨VT⟩C`, `participant⟨VT⟩"Long"⟨VT⟩as⟨VT⟩L`, `participant⟨VT⟩L⟨VT⟩as⟨VT⟩"Long"`, `participant⟨VT⟩"Long"` | Syntax Error |
+| `activate⟨VT⟩A`, `deactivate⟨VT⟩A`, `destroy⟨VT⟩A`, `create⟨VT⟩C`, `autoactivate⟨VT⟩on` | Syntax Error |
+| `autonumber⟨VT⟩stop`, `autonumber⟨VT⟩resume`, `autonumber⟨VT⟩inc⟨VT⟩A`, `autonewpage⟨VT⟩2` | Syntax Error |
+| `hide⟨VT⟩unlinked`, `show⟨VT⟩unlinked`, `hide⟨VT⟩empty⟨VT⟩description`, `hide⟨VT⟩circle`, `hide⟨VT⟩members` | Syntax Error |
+| `skinparam⟨VT⟩maxMessageSize⟨VT⟩50`, `skinparamlocked⟨VT⟩...`, `skin⟨VT⟩rose`, `scale⟨VT⟩2`, `scale⟨VT⟩max⟨VT⟩100⟨VT⟩width`, `!pragma⟨VT⟩teoz⟨VT⟩true` | Syntax Error |
+| `note⟨VT⟩over⟨VT⟩A` (a block), `note⟨VT⟩right⟨VT⟩of⟨VT⟩A` (a block), `note⟨VT⟩over⟨VT⟩A,B:x`, `note⟨VT⟩left⟨VT⟩of⟨VT⟩A:n`, `ref⟨VT⟩over⟨VT⟩A:r` | Syntax Error |
+| `participant⟨VT⟩A as B`, `skinparam⟨VT⟩maxMessageSize 50`, `activate⟨VT⟩A #red`, `note⟨VT⟩over⟨VT⟩A : n` (a space elsewhere on the line) | read |
+| `alt⟨VT⟩a`, `box⟨VT⟩"b"`, `hide⟨VT⟩footbox`, `title⟨VT⟩T`, `return⟨VT⟩r`, `legend⟨VT⟩right`, `==⟨VT⟩d⟨VT⟩==`, `autonumber⟨VT⟩10` | read |
+| `hide⟨VT⟩unlinked`, with a space on the *next* line | Syntax Error |
+
+`[%s]` is `\s\u00A0` (`Pattern2.java:57`) and takes U+000B, but
+`RegexConcat.match` (`RegexConcat.java:141-151`) first compares the
+line's "fox signature" with the pattern's, and a direct `[%s]+` part of
+the pattern's top level (`RegexLeaf.java:160-162`) wants one of space,
+tab, CR, LF, FF or U+00A0 somewhere on the line (`FoxSignature.java:48-79`;
+U+000B is not in the set). The commands with such a part were read from
+the v1.2026.3 sources: the participant, activation, `autoactivate`,
+`autonewpage`, `autonumber inc`/`resume`/`stop`, `hide unlinked`,
+participant note, note over two, `ref over`, `skin`, `url` commands and
+the common `skinparam`, `scale`, `minwidth`, `page`, `sprite`, `set`,
+`!pragma`, `!assume` and class `hide`/`show` ones; a `[%s]+` nested in
+an optional part (`box`, `alt`, `autonumber 10`) is not looked at. 39
+lines here, burl-ff's 25 U+000B cases and 30 more (each of these
+commands with a space and with U+000B) compared against burl's parser
+afterwards: all agree but seven spaced lines burl refuses as not
+implemented yet (`url`, `minwidth`, `page`, `set`, `!assume`,
+`autonumber resume`, `create participant`).
+
 ## Where burl differs
 
 ### CONFORMANCE.md's rows for this area, reconciled
@@ -2857,6 +2895,7 @@ row has a crystal example in `spec/arrows_spec.cr` named for it and a
 | D27 | A C0 control at either end of a line: `A -> B : abc` then `01 1f`, `participant A` then `01 1f`, `01` then `A -> B : m` | trimmed with the line: every character up to U+0020 goes from both ends before a command matches (T161) | kept: the line was trimmed with Crystal's `strip`, which takes Unicode spaces but not controls, so the label kept them and `participant A` + controls was refused | no | FIXED (lane-puml-h23, 2026-10-05): the line a command sees is trimmed of every character up to U+0020 as well (`frame.cr`, `command_trim`). Leading and interior controls inside the label stay, as the oracle keeps them. Still differs: a trailing U+00A0 (and the other Unicode spaces) the oracle keeps and burl trims, as before |
 | D28 | U+0085, U+2028 or U+2029 inside a message line | a syntax error, exit 200: Java's `.` does not match them, and `$` matches only before one that ends the line (T162) | accepted: PCRE's `.` matches them, so the label carried the character | no | FIXED (lane-puml-h23, 2026-10-05): a message or edge-message line carrying one anywhere but at its very end, after the T161 trim, is refused as `Unsupported "U+0085"` (or `"U+2028"`, `"U+2029"`), OutOfScope (`arrows.cr`, `java_line_break?`). One ending the line is dropped with the line's trim. Every other command whose text the oracle matches with `.` is checked the same way since lane-puml-parse2 (2026-10-05, T163): a note, group, else or `end` line, a divider, a delay, a one-line ref, a return, a one-line title, header, footer, caption or legend, and a newpage. Until then only message lines were, and "whether the other commands fail the same way is unmeasured" stood here |
 | D29 | A U+00A0, U+2003 or other Unicode space at a text's end, or U+2003 at its front | kept and drawn; only characters up to U+0020 are trimmed off a command, and a pattern's `[%s]*` takes U+00A0 off a text's front (T164) | trimmed: Crystal's `strip` takes every Unicode space at both ends, and Crystal's `\s` is Unicode's (PCRE2 with UCP), so `== abc ==` then U+00A0 was still a divider and `end note` then U+00A0 still a closer | no | FIXED (lane-puml-parse2, 2026-10-05): `Parser#command_trim` takes only characters up to U+0020 (and a final U+0085, U+2028 or U+2029), `Parser#text_trim` gives a text the oracle's front and end, block body lines and closers are trimmed the same way, and the group, divider, return and heading patterns use `JAVA_WS` for the oracle's `[%s]`. **Fixed too, the same day** (T165): every `\s` and `\S` in the parser's patterns (60 sites outside comments) now spells Java's `\s` plus U+00A0, and `DECL_WS`'s `\v` (which PCRE2 reads as the line breaks) is `\x0B`. Until then this row said "**Still open:** the parser's other `\s` and `\S` (103 occurrences in nine files, comments included) match U+2003 and U+3000 where Java's do not, so `activate A`, `deactivate A`, `destroy B` or `autonumber` followed by U+2003 is accepted where the oracle refuses it, and `create C` followed by it is refused a line late" |
+| D30 | U+000B as the only whitespace on a line, between the words of a command with a bare `[%s]+` (`participant⟨VT⟩C`, `activate⟨VT⟩A`, `skinparam⟨VT⟩...`, `note⟨VT⟩over⟨VT⟩A:x`) | Syntax Error: the command is not tried (T166) | read: `JAVA_WS` takes U+000B, as `[%s]` does, without the oracle's prefilter | no | FIXED (lane-puml-parse2, 2026-10-05): `Parser#vt_only?` refuses those commands by name when U+000B is the line's only whitespace, before dispatch (burl-ff's item 9) |
 
 ## Open questions
 
