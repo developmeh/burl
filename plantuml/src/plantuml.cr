@@ -9,6 +9,7 @@ require "./plantuml/autonumber"
 require "./plantuml/skinparam"
 require "./plantuml/frame"
 require "./plantuml/parser"
+require "./plantuml/folds/*"
 
 # A parser for the **sequence-diagram** dialect of PlantUML.
 #
