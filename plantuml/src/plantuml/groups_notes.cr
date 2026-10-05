@@ -13,8 +13,13 @@ module PlantUML
     # The text between `<<` and `>>`, read and not acted on. It styles
     # the note; it is never part of a participant's name (T57).
     getter stereotype : String?
-    # A leading `/` or `&`: drawn on the previous note's row (T56).
+    # A leading `/` or `&` (T56): `merged?` is either. They differ: `&`
+    # draws the note in the previous tile's row (`parallel?`), and `/`
+    # merges it with the note just before it, if that is a note
+    # (`vmerge?`; `SequenceDiagram.addNote`, `tryMerge`).
     getter? merged : Bool
+    getter? parallel : Bool
+    getter? vmerge : Bool
     # How many lines the text was written on: 1 for a one-line note, and
     # a block's body-line count, blank lines included. `text` is `""` for
     # all three of `note over A :`, a block with one blank body line and
@@ -30,7 +35,7 @@ module PlantUML
 
     def initialize(@line_number, @source, @position, @shape,
                    @participants, @text, @color = nil, @stereotype = nil,
-                   @merged = false, @body_lines = 1, @url = nil)
+                   @merged = false, @body_lines = 1, @url = nil, @parallel = false, @vmerge = false)
     end
 
     # False only for a block note with no body lines, which the oracle
@@ -436,7 +441,8 @@ module PlantUML
 
       targets.each { |t| touch(t, number) }
       @elements << Note.new(number, raw, position, note_shape(style), targets, body,
-        m["color"]?, m["stereo1"]? || m["stereo2"]?, !!(m["amp"]? || m["slash"]?), count, m["url"]?)
+        m["color"]?, m["stereo1"]? || m["stereo2"]?, !!(m["amp"]? || m["slash"]?), count, m["url"]?,
+        parallel: !!m["amp"]?, vmerge: !!m["slash"]?)
       index
     end
 

@@ -191,16 +191,49 @@ describe "slice 4's groups, against the oracle's SVG" do
     l.columns.first.head.x.round(3).should eq(48.433)
   end
 
+  # `&` groups (§8.14, T80), under 1.2026.8 (ruling I): each at the top
+  # of the member before it, and the member further right pushed clear of
+  # the other by their extents (a frame less 3 and plus 9, a message's
+  # ends). Read off 1.2026.8's SVG, 2026-10-05: columns, frames in source
+  # order, and the canvas's height.
   {
-    "A -> B\npar2\nA -> B\nend"                        => "a par2 group",
-    "A -> B\npartition p\nA -> B\nend"                 => "a partition",
-    "A -> B\nalt#gold x\nA -> B\nend"                  => "a group's colour",
-    "A -> B\nalt #pink x\nA -> B\nend"                 => "a group's colour",
-    "A -> B\ngroup [bar]\nA -> B\nend"                 => "a group with only a second label",
-    "A -> B\nalt x\nA -> B\nend\n& alt y\nA -> B\nend" => "a parallel group",
-    "A -> B\nalt **x**\nA -> B\nend"                   => "creole or an escape in a group label",
-    "A -> B\nalt\nA -> B\nelse #pink\nend"             => "an else's colour",
-    "A -> B\nalt\nA -> B\nelse **y**\nend"             => "creole or an escape in an else label",
+    "alt x\nA -> B : m\nend\n& alt y\nC -> D : n\nend"                                                                                     => {[29.0, 65.155, 147.647, 181.181], [{13.0, 56.068, 106.647, 61.412}, {131.647, 56.068, 106.438, 61.412}], 186},
+    "A -> B : m\n& alt y\nC -> D : n\nend"                                                                                                 => {[21.473, 57.628, 90.602, 124.136], [{74.602, 56.068, 106.438, 61.412}], 186},
+    "alt a much longer guard label\nA -> B : m\nend\n& alt y\nC -> D : n\nend"                                                             => {[29.0, 65.155, 285.135, 318.669], [{13.0, 56.068, 244.135, 61.412}, {269.135, 56.068, 106.438, 61.412}], 186},
+    "alt y\nC -> D : n\nend\n& alt x\nA -> B : m\nend"                                                                                     => {[29.0, 65.155, 147.647, 181.181], [{131.647, 56.068, 106.438, 61.412}, {13.0, 56.068, 106.647, 61.412}], 186},
+    "A -> B : m\n& group g\nend"                                                                                                           => {[24.473, 60.628, 93.602, 127.136], [{13.0, 56.068, 69.401, 29.706}], 154},
+    "A -> B : m\n& alt y\nC -> D : n\nend\nA -> B : after"                                                                                 => {[21.473, 74.632, 107.606, 141.14], [{91.606, 56.068, 106.438, 61.412}], 218},
+    "alt x\nA -> B : m\nend\n& alt y\nC -> D : n\nC -> D : n2\nend\nA -> B : after"                                                        => {[29.0, 82.159, 147.647, 187.117], [{13.0, 56.068, 106.647, 61.412}, {131.647, 56.068, 106.438, 93.118}], 249},
+    "A -> B : m\\nm2\\nm3\\nm4\n& alt y\nC -> D : n\nend\nA -> B : after"                                                                  => {[21.473, 74.632, 107.606, 141.14], [{91.606, 56.068, 106.438, 61.412}], 223},
+    "participant E\nparticipant F\nA -> B : m\\nm2\\nm3\n& C -> D : k\n& alt y\nE -> F : n\nend\nA -> B : after"                           => {[21.473, 74.632, 107.606, 141.14, 174.142, 206.176], [{158.142, 91.48, 106.438, 61.412}], 253},                                   # behind the shorter member
+    "loop 2\nA -> A : wider label text\nend"                                                                                               => {[29.0, 166.501, 199.475, 233.009], [{13.0, 56.068, 132.951, 74.412}], 199},                                                       # G1: a self-message's drawn edge
+    "A -> B : m\nloop 2\nC <- C : wider label text\nend"                                                                                   => {[21.473, 57.628, 183.579, 307.954], [{66.628, 87.774, 132.951, 74.412}], 231},                                                    # G1, the loop leftward
+    "loop 2\nB <- B : wider label text\nend"                                                                                               => {[21.473, 147.424, 271.113, 304.647], [{30.473, 56.068, 132.951, 74.412}], 199},                                                   # G1, the loop leftward, clear of A by 25
+    "participant E\nparticipant F\nopt\nD -> C : wider label text\nend\n& group a much longer group label\nF -> E : wider label text\nend" => {[21.473, 54.496, 87.47, 205.421, 249.421, 367.372], [{71.47, 56.068, 149.951, 61.412}, {233.421, 56.068, 231.342, 61.412}], 186}, # the push read after its members settle (registered last)
+  }.each do |body, (xs, frames, h)|
+    it "lays out #{body.inspect} as 1.2026.8 does (T80)" do
+      l = RenderGroupsSpec.layout("participant A\nparticipant B\nparticipant C\nparticipant D\n#{body}")
+      RenderGroupsSpec.lifelines(l).should eq(xs)
+      frames.each_with_index { |fr, k| RenderGroupsSpec.frame(l, k).should eq(fr) }
+      l.height_px.should eq(h)
+    end
+  end
+
+  {
+    "A -> B\npar2\nA -> B\nend"                                                                                                                     => "a par2 group",
+    "A -> B\npartition p\nA -> B\nend"                                                                                                              => "a partition",
+    "A -> B\nalt#gold x\nA -> B\nend"                                                                                                               => "a group's colour",
+    "A -> B\nalt #pink x\nA -> B\nend"                                                                                                              => "a group's colour",
+    "A -> B\ngroup [bar]\nA -> B\nend"                                                                                                              => "a group with only a second label",
+    "A -> B\nalt x\nA -> B\nend\n& alt y\nA -> B\nend"                                                                                              => "parallel members that share a column",
+    "A -> B\nalt x\nA -> B\nend\n& alt y\nB -> C\nend"                                                                                              => "parallel members that share a column",
+    "alt x\nA -> B\nend\n& C -> D"                                                                                                                  => "a parallel message or note after a group",
+    "note over A : a\n& alt y\nC -> D\nend"                                                                                                         => "a parallel group after a note",
+    "group o\nA -> B\nalt x\nA -> B\nend\n& alt y\nC -> D\nend\nend"                                                                                => "a parallel group inside a group",
+    "participant A\nparticipant B\nparticipant C\nparticipant D\nparticipant E\nparticipant F\nopt\nA -> B : m\nD -> B\nend\n& loop 2\nF -> E\nend" => "a & row whose earlier member 1.2026.8 measures before its columns settle",
+    "A -> B\nalt **x**\nA -> B\nend"                                                                                                                => "creole or an escape in a group label",
+    "A -> B\nalt\nA -> B\nelse #pink\nend"                                                                                                          => "an else's colour",
+    "A -> B\nalt\nA -> B\nelse **y**\nend"                                                                                                          => "creole or an escape in an else label",
   }.each do |body, construct|
     it "refuses what slice 4 does not draw of a group: #{construct}" do
       expect_raises(PlantUML::Render::Refused, construct) { RenderGroupsSpec.layout(body) }

@@ -30,6 +30,10 @@ module PlantUML::Render
     # The message a `note left` or `note right` with no participant is
     # written against (A13): the tile just before it.
     property attached_to : MessageTile? = nil
+    # In a `/` row (`NotesRow`): a note over two columns keeps its
+    # preferred width there, centred between them, where it stretches
+    # alone (`NotesTile.getX`, burl-ff's note-331: 43 wide, not 46).
+    property? merged_row = false
 
     def initialize(@note, index)
       super(@note, index)
@@ -71,6 +75,16 @@ module PlantUML::Render
     def height(ctx : Context) : Float64
       _, _, top, bottom = padding
       lines.size * ctx.measure.line_height(NOTE_SIZE) + top + bottom + 2 * MARGIN
+    end
+
+    # A `&` row's contact (§8.14): half the tile's height, for every shape
+    # (measured 2026-10-05, alike under 1.2026.3 and 1.2026.8: `A -> B : m`
+    # with `& note over C : n` puts the note's outline at 61.921, the arrow
+    # at 75.774, so 23.706 - 18.853 below the row's top, plus the margin;
+    # a hexagon at 62.921 and a two-line rectangle pushing the arrow to
+    # 78.774 alike).
+    def contact(ctx : Context) : Float64?
+      height(ctx) / 2
     end
 
     # A12: the tile's x span in body coordinates, and the left edge of
@@ -117,7 +131,7 @@ module PlantUML::Render
     # least as wide as the two heads' outer edges (`NoteTile.java:172-185`).
     private def over(w : Float64, lo : Column, hi : Column) : {Float64, Float64, Float64}
       mid = (lo.centre + hi.centre) / 2
-      wide = {w, hi.right - lo.left}.max
+      wide = merged_row? ? w : {w, hi.right - lo.left}.max
       {mid - wide / 2, mid + wide / 2, mid - w / 2}
     end
 
@@ -220,7 +234,6 @@ module PlantUML::Render
     def self.check(note : Note) : Nil
       ln = note.line_number
       raise Refused.new("a note above or below a message", ln) if note.position.in?(NotePosition::Top, NotePosition::Bottom)
-      raise Refused.new("a merged note", ln) if note.merged?
       raise Refused.new("a note's colour", ln) if note.color
       raise Refused.new("a note's stereotype", ln) if note.stereotype
       raise Refused.new("a note's link", ln) if note.url
@@ -235,6 +248,31 @@ module PlantUML::Render
     next nil unless note.drawn?
     NoteTile.check(note)
     tile = NoteTile.new(note, index)
+    # `& note`: in the previous tile's row (§8.14); `/ note`: merged with
+    # the note just before it, and an ordinary note after anything else
+    # (`NotesRow`, T81). With nothing before it, either is a note like
+    # any other (alike under both versions).
+    if note.merged? && (last = ctx.last_tile)
+      raise Refused.new("a note written with both & and /", note.line_number) if note.parallel? && note.vmerge?
+      next ParallelRow.join(ctx, tile, note.line_number) if note.parallel?
+      case last
+      when NotesRow
+        last.join(ctx, tile, note.line_number)
+        next nil
+      when NoteTile
+        NotesRow.new(last).join(ctx, tile, note.line_number).tap { |r| ctx.replace_last(r) }
+        next nil
+      when ParallelRow
+        # The row's last note is the event a `/` merges with, and the
+        # merged `Notes` is never parallel: the two leave the row and are
+        # the next one (`SequenceDiagram.addNote`; `Notes#isParallel`).
+        if (prev = last.children.last).is_a?(NoteTile)
+          last.children.pop
+          ctx.replace_last(last.children.first) if last.children.size == 1
+          next NotesRow.new(prev).join(ctx, tile, note.line_number)
+        end
+      end
+    end
     next tile unless note.position.left? || note.position.right?
     # A13: a note against a message joins the row of the message before
     # it. With nothing before it the oracle draws nothing (05 D21, T46;
@@ -262,6 +300,82 @@ module PlantUML::Render
   # alike under 1.2026.3 and 1.2026.8: `A -> B : y` with a three-line
   # `note left` makes the row 73.118 (T35), the arrow still 23.706 below
   # its top; the notes are drawn after the message, in the order written.
+  # Notes merged by `/` (T81): `/ note ...` straight after a note is one
+  # tile with it, the `Notes` event `SequenceDiagram.addNote` makes
+  # (`tryMerge`), drawn by `NotesTile`. Read from v1.2026.3's and
+  # v1.2026.8's `NotesTile.java`, and measured 2026-10-05 against both
+  # (burl-ff's N1, N2):
+  #
+  # - every member at the tile's top, the tile as tall as the tallest;
+  # - of two members whose first participants' columns differ, the one
+  #   further right is pushed until its box starts where the other's ends
+  #   (`addConstraints`).
+  #
+  # Members over the same column, or over columns another member's span
+  # takes in, are refused: 1.2026.3 pushes a note's column against itself
+  # there and stops with "Infinite Loop?" (N3). So is a member over two
+  # columns on the right of another, whose push moves both its columns
+  # (`RealMiddle2`), and a note across, which `NotesTile` cannot place.
+  class NotesRow < Tile
+    def initialize(first : NoteTile)
+      super(first.element, first.index)
+      @children << first
+    end
+
+    def height(ctx : Context) : Float64
+      @children.max_of(&.height(ctx))
+    end
+
+    def place(ctx : Context, top : Float64) : Float64
+      @top = top
+      @children.each { |t| t.top = top }
+      height(ctx)
+    end
+
+    def draw(layout : Layout, svg : SvgOut) : Nil
+      @children.each(&.draw(layout, svg))
+    end
+
+    # The columns a member is over, lowest and highest.
+    def self.columns(ctx : Context, t : NoteTile) : {Int32, Int32}
+      cols = t.note.participants.map { |p| ctx.column(p).index }
+      {cols.min, cols.max}
+    end
+
+    # The column `NotesTile.getXcenter` reads: the first participant's.
+    def self.anchor(ctx : Context, t : NoteTile) : Int32
+      ctx.column(t.note.participants[0]).index
+    end
+
+    def join(ctx : Context, tile : NoteTile, line : Int32) : self
+      ([tile] + @children.map(&.as(NoteTile))).each do |t|
+        raise Refused.new("a / note across", line) if t.note.position.across?
+        t.merged_row = true
+      end
+      @children.each do |c|
+        a, b = NotesRow.anchor(ctx, c.as(NoteTile)), NotesRow.anchor(ctx, tile)
+        raise Refused.new("/ notes on the same column", line) if a == b
+        right = a < b ? tile : c.as(NoteTile)
+        raise Refused.new("a / note over two columns, right of the note it merges with", line) if right.note.participants.size > 1
+      end
+      @children << tile
+      self
+    end
+
+    def constrain(ctx : Context, x : XSolver) : Nil
+      notes = @children.map(&.as(NoteTile))
+      notes.each_with_index do |a, i|
+        notes.each(within: (i + 1)..) do |b|
+          left, right = NotesRow.anchor(ctx, a) < NotesRow.anchor(ctx, b) ? {a, b} : {b, a}
+          col = NotesRow.anchor(ctx, right)
+          x.at_least_x(col, XSolver::Anchor::Centre) do
+            ctx.columns[col].centre + left.span(ctx)[1] - right.span(ctx)[0]
+          end
+        end
+      end
+    end
+  end
+
   class AttachedRow < Tile
     getter message : MessageTile
 

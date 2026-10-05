@@ -88,19 +88,85 @@ describe "slice 4's notes, against the oracle's SVG" do
   end
 
   # With nothing before it the oracle draws nothing (05 D21, T46).
+  # `&` and `/` notes (§8.14, T79): in the previous tile's row, on its
+  # contact line, a note's contact half its height; never pushed in x.
+  # Alike under 1.2026.3 and 1.2026.8, measured 2026-10-05.
+  it "puts a `&` note in the row of the note before it (notes-parallel-pair.svg)" do
+    RenderNotesSpec.render("participant A\nparticipant B\nparticipant C\nparticipant D\nA -> B : m\nnote over A : a\n& note over C : b").should eq(RenderNotesSpec.fixture("notes-parallel-pair.svg"))
+  end
+
+  it "aligns a `&` row of notes on their contacts, half their heights (notes-parallel-contact.svg)" do
+    RenderNotesSpec.render("participant A\nparticipant B\nparticipant C\nparticipant D\nnote over A : a\n& note over B : b\\ntaller").should eq(RenderNotesSpec.fixture("notes-parallel-contact.svg"))
+  end
+
+  it "does not push two `&` notes apart, overlapping or not (notes-parallel-overlap.svg)" do
+    RenderNotesSpec.render("participant A\nparticipant B\nparticipant C\nparticipant D\nnote right of A : right of A\n& note left of C : left of C").should eq(RenderNotesSpec.fixture("notes-parallel-overlap.svg"))
+  end
+
+  it "joins a `&` note to the tile just before it only (notes-parallel-previous-only.svg)" do
+    RenderNotesSpec.render("participant A\nparticipant B\nparticipant C\nparticipant D\nnote over A : a\nnote over B : b\n& note over C : c").should eq(RenderNotesSpec.fixture("notes-parallel-previous-only.svg"))
+  end
+
+  it "puts a `&` message in a note's row on the larger contact (notes-parallel-message.svg)" do
+    RenderNotesSpec.render("participant A\nparticipant B\nparticipant C\nparticipant D\nnote over A : a\n& C -> D : m\\nm2").should eq(RenderNotesSpec.fixture("notes-parallel-message.svg"))
+  end
+
+  it "adds a `&` note to a row of two `&` messages (notes-parallel-three.svg)" do
+    RenderNotesSpec.render("participant A\nparticipant B\nparticipant C\nparticipant D\nA -> B : m\n& C -> D : k\n& note over A : n").should eq(RenderNotesSpec.fixture("notes-parallel-three.svg"))
+  end
+
+  it "draws a `/` note after a note of its height as a `&` one, and a `&` note with nothing before it as any note" do
+    RenderNotesSpec.render("participant A\nparticipant B\nparticipant C\nparticipant D\nA -> B : m\nnote over A : a\n/ note over C : b").should eq(RenderNotesSpec.fixture("notes-parallel-pair.svg"))
+    RenderNotesSpec.render("participant A\nparticipant B\nparticipant C\nparticipant D\n& note over A : first").should eq(RenderNotesSpec.render("participant A\nparticipant B\nparticipant C\nparticipant D\nnote over A : first"))
+  end
+
+  # `/` (burl-ff's N1, N2, 2026-10-05): merged with the note just before
+  # it, if it is one (`SequenceDiagram.addNote`), into one top-aligned
+  # tile whose members are pushed clear of each other (`NotesTile`);
+  # after anything else, an ordinary note. Alike under both versions.
+  it "draws a `/` note after a message as an ordinary note (notes-slash-msg.svg)" do
+    RenderNotesSpec.render("participant A\nparticipant B\nparticipant C\nparticipant D\nA -> B : m\n/ note over A : n").should eq(RenderNotesSpec.fixture("notes-slash-msg.svg"))
+  end
+
+  it "draws `/` notes from one top, the tile as tall as the tallest (notes-slash-top.svg)" do
+    RenderNotesSpec.render("participant A\nparticipant B\nparticipant C\nparticipant D\nnote over A : a\n/ note over C : b\\ntaller").should eq(RenderNotesSpec.fixture("notes-slash-top.svg"))
+  end
+
+  it "pushes a `/` note clear of the one it merges with (notes-slash-push.svg)" do
+    RenderNotesSpec.render("participant A\nparticipant B\nparticipant C\nparticipant D\nnote over D : a much wider over note\n/ note over B, C : two").should eq(RenderNotesSpec.fixture("notes-slash-push.svg"))
+  end
+
+  # A `/` after a `&` row merges with the row's last note, and the pair
+  # is the next row: the merged `Notes` is never parallel. Measured
+  # 2026-10-05 against both versions, to 3 decimals.
+  it "takes a `&` row's last note into the `/` row after it" do
+    pulled = RenderNotesSpec.render("participant A\nparticipant B\nparticipant C\nparticipant D\nA -> B : m\n& note over C : a\n/ note over D : b")
+    split = RenderNotesSpec.render("participant A\nparticipant B\nparticipant C\nparticipant D\nA -> B : m\nnote over C : a\n/ note over D : b")
+    pulled.should eq(split)
+  end
+
   it "draws nothing for a note against a message with no message before it" do
     RenderNotesSpec.render("note left : n\nA -> B : x").should eq(RenderNotesSpec.render("A -> B : x"))
   end
 
   {
-    "A -> B : x\nnote top : n"                       => "a note above or below a message",
-    "A -> B : x\n== d ==\nnote left : n"             => "a note against a message that is not the tile just before it",
-    "A -> A : x\nnote right : n"                     => "a note against a message that is not the tile just before it",
-    "A -> B : x\nnote over A #pink : n"              => "a note's colour",
-    "A -> B : x\nnote over A <<s>> : n"              => "a note's stereotype",
-    "A -> B : x\nnote over A [[http://x]] : n"       => "a note's link",
-    "A -> B : x\nnote over A : **b**"                => "creole or an escape in a note",
-    "A -> B : x\nnote over A : a\n/ note over B : b" => "a merged note",
+    "A -> B : x\nnote top : n"                     => "a note above or below a message",
+    "A -> B : x\n== d ==\nnote left : n"           => "a note against a message that is not the tile just before it",
+    "A -> A : x\nnote right : n"                   => "a note against a message that is not the tile just before it",
+    "A -> B : x\nnote over A #pink : n"            => "a note's colour",
+    "A -> B : x\nnote over A <<s>> : n"            => "a note's stereotype",
+    "A -> B : x\nnote over A [[http://x]] : n"     => "a note's link",
+    "A -> B : x\nnote over A : **b**"              => "creole or an escape in a note",
+    "== d ==\n& note over A : n"                   => "a parallel message or note after a divider",
+    "note over A : a\n/ note over A : b"           => "/ notes on the same column",
+    "note over A : a\n/ note over B, C : bc"       => "a / note over two columns, right of the note it merges with",
+    "note over A : a\n& / note over B : b"         => "a note written with both & and /",
+    "note over A : a\n/ note over C : c\n& A -> B" => "a parallel message or note after / notes",
+    "...\n& note over A : n"                       => "a parallel message or note after a delay",
+    "ref over A : r\n& note over B : n"            => "a parallel message or note after a ref",
+    "alt x\nA -> B : m\nend\n& note over B : n"    => "a parallel message or note after a group",
+    "alt x\nA -> B : m\nend\n& A -> B : n"         => "a parallel message or note after a group",
+    "A -> A : s\n& note over B : n"                => "a parallel self or edge message",
   }.each do |body, construct|
     it "refuses what slice 4 does not draw yet: #{construct}" do
       expect_raises(PlantUML::Render::Refused, construct) { RenderNotesSpec.render(body) }

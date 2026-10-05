@@ -803,6 +803,17 @@ parallel tiles that do not share a participant are pushed apart in x
 does not read `&` today, so this is recorded for the renderer's later
 use.
 
+A note written `& note ...` joins the same row, its contact half its
+height, and is never pushed in x (T79). `/ note ...` is not `&`: it
+merges with the note just before it, from one top, the two pushed clear
+of each other, and after anything else is an ordinary note (T81;
+*2026-10-05:* this line said `/` joined the row as `&` does, which T81
+found wrong).
+
+A group written `& alt ...` joins it too, at the top of the member
+before it, and of two members the one further right is pushed clear of
+the other (1.2026.8 only, T80).
+
 ### 8.15 The constants
 
 Pixel values are the oracle's (1.2026.3 teoz and 1.2026.8 agree unless
@@ -5193,6 +5204,140 @@ text x=28.473 y=146.377 len=6.63 fs=13 "y"
 ```
 
 B's bar opened by `A -> B ++ : y` and closed by the `destroy B` on the same message is not drawn, and neither is its cross (T50), but it still counts toward B's maxDepth: the canvas is 123 = 57.103 + 5 + 50 + 10, the self-loop's reach measured from C2 = C + 5, not 118.
+
+### T79. A `&` or `/` note joins the row before it
+
+Measured 2026-10-05 by lane-puml-render4, under 1.2026.3 / 208af3a and
+the 1.2026.8 jar, 20 probes (`participant A` to `D` declared, a
+reducer's geometry compared at 2 decimals): the versions agree on every
+one. Each probe's lines, and what both versions draw:
+
+| probe | lines | drawn |
+|---|---|---|
+| n1, n4 | `A -> B : m`, `note over A : a`, `& note over C : b` (n4: `/ note`) | both notes in one row after the message, outlines at 88.774; `/` as `&` |
+| n3 | `A -> B : m`, `& note over C : n` | the note's outline at 61.921 (27 tall), the arrow at 75.774 |
+| n10 | `note over A : a`, `& note over B : b\ntaller` | `a`'s outline at 65.921, `b`'s at 57.068: 8.853 = lh/2 lower |
+| n2 | a three-line note, `& note over C : b` | `b`'s outline at 106.48, centred on the taller note's contact |
+| n5, n6 | `note over A : <long>`, `& note over B : <long>`; `note right of A`, `& note left of C` | overlapping, neither pushed |
+| n7, n12 | `A -> B : m`, `& note over A : shared` / `& note right of B : r` | the note at 61.921, as n3 |
+| n8 | `& note over A : first` with nothing before | an ordinary note |
+| n9, n13 | three notes `&`-joined; `note over A`, `note over B`, `& note over C` | one row; `c` joins `b`'s row, not `a`'s |
+| n11 | `note over A, B : ab`, `& note over C, D : cd` | one row |
+| a1, a2 | a note, then `& C -> D : m` (a1 a two-line note, a2 a two-line label) | the arrow on the larger contact (a2: 93.48) |
+| b1, b2, b3 | `hnote`, `rnote` | a hexagon's outline at 62.921 in n3's row; a two-line `rnote` pushes the arrow to 78.774 |
+| c1 | `A -> B : m`, `note right of B : att`, `& note over D : par` | `par` in `att`'s row |
+| d5 | `A -> B : m`, `& C -> D : k`, `& note over A : n` | one row of three |
+
+So a note in a `&` row is a member like a message (§8.14): its contact
+is half its tile's height, whatever its shape (a folded note's is
+`(n·lh + 20) / 2`, its outline 5 below the tile's top). The x push of
+`PlayingSpace.java:163-293` (1.2026.8) skips any pair whose member has
+no participant to anchor it (`findAnchorLivingSpace` returns null for a
+note), so notes are never pushed. A `&` note after a divider, a delay, a
+ref or a group (d1-d4) differs between the versions, and is refused.
+
+### T80. A `&` group: chained on the member before it, and pushed clear in x (1.2026.8)
+
+Measured 2026-10-05 by lane-puml-render4. The versions differ for every
+`&` group (1.2026.3 has no push and wraps the row in a `TileParallel`),
+so this is 1.2026.8's geometry, under ruling I. Read from
+v1.2026.8's `PlayingSpace.java:163-293`, `GroupingTile.java:140-230,
+984-990`, `YGauge.java:118-150` and `RealMin.java`, then probed (the
+jar, `participant A` to `D` declared; frames, columns and canvas read
+off its SVG):
+
+| probe | lines | 1.2026.8 |
+|---|---|---|
+| g1 | `alt x` / `A -> B : m` / `end`, `& alt y` / `C -> D : n` / `end` | frames at x 13 (106.647 wide) and 131.647: 12 = 9 + 3 apart; C at 147.647 (98.129 unpushed); both frames at y 56.068 |
+| g10 | g1 with the two groups swapped | the same picture: the member further right is pushed, whichever came first |
+| g8 | g1 with a 244.135-wide first frame | the second at 269.135 |
+| g2, g14, g17 | `A -> B : m`, `& alt y` / `C -> D : n` / `end` (g17: a four-line label) | the frame at the row's top + 4; the arrow at its own contact; the row as tall as the taller (g14: `after` at 155.186) |
+| g16 | g1 with a second message in the second group | the row as tall as the taller group (`after` at 186.892) |
+| g13 | `A -> B : m`, `& group g` / `end` | an empty group: not pushed, at the row's top |
+| g20 | `A -> B : m\nm2\nm3`, `& C -> D : k`, `& alt y` / `E -> F : n` / `end` | the frame at y 91.48: the top of `k`'s tile, 35.412 below the row's, + 4 |
+| g3, g15 | `alt y` / `C -> D : n` / `end`, `& A -> B : m` | the row ends with the message (126.48), so g15's next message is drawn at 107.48, inside the frame's height |
+| g5, g7 | `& alt` over columns another member uses (`A -> B` then `B -> C`) | the push moves the shared column, and the earlier frame keeps the width it had before it (RealMax caches its first read): g7's frame ends at 177.908 and its column is at 186.908 |
+| g12, g18 | two members anchored on the same column | not pushed: the frames overlap |
+| g6 | `& alt` inside a group | not pushed (the push is the top level's only) |
+| g9 | `note over A : a`, `& alt y` / ... | not pushed (a note has no anchor) |
+| g11 | `& alt y` with nothing before | an ordinary group |
+
+So, in a `&` row: a group starts at the top of the member before it
+(`firstY = currentY.getMin()`), the row as tall as its tallest member.
+Of two members, the one whose anchor column (a message's first
+participant, a group's first child's) is further right is pushed until
+its `getMinX` reaches the other's `getMaxX`: a group's frame less 3 and
+plus 9 (`EXTERNAL_MARGINX1`, `EXTERNAL_MARGINX2`), a message's two
+ends. burl draws g1, g2, g8, g10, g13, g14, g16, g17 and g20 as
+1.2026.8 does, to three decimals, and refuses the rest by name: a
+member after a group (g3, g15: the next row overlaps the group), members
+sharing a column (g5, g7, g12, g18), a `&` group inside a group (g6),
+and a group after a note (g9).
+
+### T81. A `/` note merges with the note before it; `/` is not `&` (burl-ff's N1-N3)
+
+Measured 2026-10-05 by lane-puml-render4 against burl-ff's 389 note
+sources and both versions, after burl-ff's probe of `c0659598`. Read
+from `SequenceDiagram.addNote` (both versions): `/` (`tryMerge`) merges
+the note with the event just before it **only if that is a note** (or
+notes), into one `Notes` event drawn by `NotesTile`; after anything
+else, a `/` note is an ordinary note on its own row. `&` is
+`goParallel`, a different flag (T79).
+
+| case | 1.2026.3 and 1.2026.8 |
+|---|---|
+| `C -> D : a longer label`, `/ note left of D : a wider note` | the note on its own row (y 88.8), not the message's (N1) |
+| `note over A : a`, `/ note over C : b\ntaller` | both outlines from one top; the tile as tall as the taller |
+| `note over D : a much wider over note`, `/ note over B, C : two` | D's note pushed until it starts where the `B, C` note ends (`NotesTile.addConstraints`: of two members, the one whose first participant is further right) (N2) |
+| a note over two columns in a `/` row | its preferred width, centred between them (43, not the 46 it stretches to alone: burl-ff's note-331) |
+| `A -> B : m`, `& note over C : a`, `/ note over D : b` | `a` leaves the `&` row: the `Notes` it merges into is never parallel |
+| `/` members whose first participants are one column (`/ note over A, B : two`, `/ note over A`, ...) | 1.2026.3 stops with "Infinite Loop?" (its push has no equal-centre skip; 1.2026.8's has): **refused** (N3, coordinator's call) |
+
+burl draws the first five as both versions do and refuses by name: `/`
+members on one column (all 57 of burl-ff's crashing sources), a member
+over two columns right of another (its push moves both columns,
+`RealMiddle2`), a `/` across, a note with both `&` and `/`, and a `&`
+member after `/` notes (a contact of half the height drew 22 of them
+wrong). Of the 389: 285 drawn, equal to both versions; 47 refused; none
+equal to neither (203 at `c0659598`).
+
+**Correction to T79 (2026-10-05):** T79 said "`&` and `/` notes draw
+identically (n1 = n4)" and drew `/` as `&`. That holds only for its
+probe, a `/` note after a note of the same height. It is wrong after a
+message (N1) and wherever the heights or columns differ.
+
+### T82. A self-message in a group; a `&` row read before it settles (burl-ff's G1, G2)
+
+Measured 2026-10-05 by lane-puml-render4 against burl-ff's 302 group
+sources and 1.2026.8 (ruling I; the versions differ on every one).
+
+**G1.** A self-message in a group counts by what it draws
+(`getDrawnMinX`/`getDrawnMaxX` and `stableMinX`/`stableMaxX`,
+`GroupingTile.java` at v1.2026.8): from its lifeline to the further of
+the loop's far leg (42) and the label's end (7 + its width). That edge
+sizes the frame, and the next column (25 out) and the previous one (25
+in) clear it, as a note's does. `loop 2` / `A -> A : wider label text`
+/ `end`: the frame 132.951 wide from x 13, B at 166.501; `loop 2` / `B
+<- B : wider label text` / `end`: the loop's left edge 25 right of A. It
+predates `&` (`b6ed81f6`), and `&` rows inherited it.
+
+**G2.** 1.2026.8 reads a `&` row's left member's `getMaxX` once, when
+the push is first applied, and that `RealMax` caches the value. Its
+solver applies every force once per pass in the order it was added
+(boxes, spacing, the tiles with a group's children first, the `&`
+pushes last), so if the member's columns have not reached their final
+place by then, the cached width is short: `opt` / `A -> B : m` / `D ->
+B` / `end` / `& loop 2` / `F -> E` draws the opt frame 131.53 wide
+(134.66 alone) and pushes by that. burl replays that first pass
+(`XSolver#first_read`) and refuses a row whose left group would be read
+short, or whose left message would be read short where its push binds.
+The replay is not Java's: its push moves the right member's first
+column by the shortfall, not each child to an absolute bound, so it
+can overshoot, and so burl refuses on any difference.
+
+Of the 302: 215 drawn, equal to 1.2026.8; 87 refused; none equal to
+neither (202 at `c0659598`). The cost is 22 that matched 1.2026.8 at
+`c0659598` and are now refused, for want of an exact replay.
 
 ## Where burl differs
 
