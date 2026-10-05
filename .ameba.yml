@@ -65,6 +65,7 @@ Globs:
   - burl-otel/src/**/*.cr
   - todotxt/src/**/*.cr
   - plantuml/src/**/*.cr
+  - burl-md/src/**/*.cr
   - raylib-widgets/src/**/*.cr
   - raylib-compose/src/**/*.cr
   - ui/src/**/*.cr

@@ -41,6 +41,7 @@
           ../../burl-otel/src
           ../../todotxt/src
           ../../plantuml/src
+          ../../burl-md/src
           ../../raylib-widgets/src
           ../../raylib-compose/src
           ../../ui/src

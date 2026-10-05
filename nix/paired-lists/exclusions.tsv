@@ -28,3 +28,6 @@ gl-prim	burl-otel	decided	cannot put a pixel on the screen: ui/gl-primitive-chec
 gl-prim	todotxt	decided	cannot put a pixel on the screen: ui/gl-primitive-check.sh header ("the shards that can put a pixel on the screen")	
 gl-prim	plantuml	decided	cannot put a pixel on the screen: ui/gl-primitive-check.sh header ("the shards that can put a pixel on the screen")	
 gl-prim	pglite-embed	decided	cannot put a pixel on the screen: ui/gl-primitive-check.sh header ("the shards that can put a pixel on the screen")	
+gl-prim	burl-md	decided	cannot put a pixel on the screen: ui/gl-primitive-check.sh header ("the shards that can put a pixel on the screen"); plan 308 rules burl-md "owns grammar and model, not drawing"	
+coverage	burl-md	pending	in active construction under plan 308: CONTRIBUTING "Adding a shard" (burl-md)	revisit when plan 308 slice 4 (the MCP pair) lands
+docs	burl-md	pending	in active construction under plan 308: CONTRIBUTING "Adding a shard" (burl-md)	revisit when plan 308 slice 4 (the MCP pair) lands

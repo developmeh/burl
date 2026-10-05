@@ -1,0 +1,91 @@
+module BurlMd
+  # What a question's marker asks for. A short-answer question is not a
+  # kind of its own: it is either marker over only `___` items (plan 308,
+  # "a short-answer-only question uses either marker").
+  enum Kind
+    Single
+    Multi
+  end
+
+  # Where a question stands, read from its text alone. A stored note
+  # cannot depend on a clock, so this never waits on anything: a
+  # `{multi}` is answered at its first tick (plan 308's ruling on N).
+  enum State
+    Unanswered
+    Answered
+    # Something a person typed that no answer write produces: two ticks
+    # under `{single}`, a ticked field with nothing in it, a marked
+    # heading with no checkbox list. Reported rather than corrected
+    # (plan 308: "reported as answered-invalid rather than silently
+    # corrected"); `Question#problem` says which.
+    Invalid
+  end
+
+  # One checkbox of a question, on its own line.
+  struct Item
+    # 0-based line in the body, the line its checkbox is on.
+    getter line : Int32
+    # That line, whole, as the body had it when it was read. An answer's
+    # edit carries it as `Edit#before`, so a caller can refuse a write
+    # over a line that has changed since.
+    getter raw : String
+    # The text after the checkbox on that line, as written (markup kept:
+    # an answer is read back as the person typed it).
+    getter text : String
+    getter? checked : Bool
+    # The text before the `___` of an open short-answer field (`""` for
+    # a bare `___`, `"Other: "` for `Other: ___`); nil for a choice.
+    # Once filled, the `___` is gone and the item reads as a ticked
+    # choice whose text is the label and the answer.
+    getter label : String?
+
+    def initialize(@line, @raw, @text, @checked, @label)
+    end
+
+    # An open short-answer field: its text is `___`, or ends in it.
+    def field? : Bool
+      !@label.nil?
+    end
+  end
+
+  # A heading marked `{single}` or `{multi}` and the checkbox list under
+  # it (plan 308).
+  struct Question
+    # 0-based line of the heading. For a setext heading, its first line.
+    getter line : Int32
+    getter level : Int32
+    # The heading's text with the marker removed.
+    getter title : String
+    getter kind : Kind
+    # The list's own checkboxes, in order. A nested list's checkboxes
+    # belong to the item they are nested under, not to the question.
+    getter items : Array(Item)
+    getter state : State
+    # Why the state is `Invalid`; nil otherwise.
+    getter problem : String?
+
+    def initialize(@line, @level, @title, @kind, @items, @state, @problem)
+    end
+
+    def answered? : Bool
+      @state.answered?
+    end
+
+    # The ticked items' text: the answer, as written.
+    def answers : Array(String)
+      @items.select(&.checked?).map(&.text)
+    end
+  end
+
+  # One line's replacement. `before` is the line the edit was computed
+  # against; `BurlMd.apply` refuses when the body no longer has it there.
+  record Edit, line : Int32, before : String, after : String
+
+  class Error < Exception
+  end
+
+  # The body has changed under a question or an edit: a line no longer
+  # reads as it did when the question was read.
+  class Stale < Error
+  end
+end

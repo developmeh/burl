@@ -1,0 +1,89 @@
+require "cmark"
+
+module BurlMd
+  # Parsing a body to cmark-gfm's raw tree, with every GFM extension
+  # attached, as burl's renderer and backend scans parse it. A question
+  # read with fewer extensions would disagree with the reading view about
+  # what the note contains, which is the one thing a parser must not do.
+  #
+  # Raw `LibCmark` pointers throughout, never `Cmark::Node`: the wrapper
+  # registers a finalizer per node over a pointer into a tree the caller
+  # frees, so constructing them over a document is a crash waiting for a
+  # collection. `backend/src/burl/cmark_doc.cr` makes the same choice for
+  # the same reason. This is a second copy of its parse, across a shard
+  # boundary the backend cannot be required across.
+  module Doc
+    alias Lib = Cmark::LibCmark
+    alias NodeP = Lib::CmarkNode*
+
+    EXTENSIONS = Cmark::Extension::All
+
+    # `body`'s tree, handed to the block and freed after it.
+    def self.with_tree(body : String, & : NodeP ->) : Nil
+      root = parse(body)
+      begin
+        yield root
+      ensure
+        Lib.cmark_node_free(root)
+      end
+    end
+
+    private def self.parse(source : String) : NodeP
+      parser = Lib.cmark_parser_new_with_mem(Cmark::Option::None.value, Lib.cmark_get_default_mem_allocator)
+      raise Cmark::Error.new("cmark_parser_new_with_mem returned NULL") if parser.null?
+      begin
+        EXTENSIONS.each do |extension|
+          name = extension.to_s.downcase
+          extension_p = Lib.cmark_find_syntax_extension(name)
+          raise Cmark::Error.new("Invalid syntax extension `#{name}`.") if extension_p.null?
+          if Lib.cmark_parser_attach_syntax_extension(parser, extension_p).zero?
+            raise Cmark::Error.new("Could not attach syntax extension `#{name}`.")
+          end
+        end
+        Lib.cmark_parser_feed(parser, source, LibC::SizeT.new(source.bytesize))
+        root = Lib.cmark_parser_finish(parser)
+        raise Cmark::Error.new("cmark_parser_finish returned NULL") if root.null?
+        root
+      ensure
+        # Freeing the parser does not free the document it produced.
+        Lib.cmark_parser_free(parser)
+      end
+    end
+
+    # Core node types only; GFM's extension types are registered at
+    # runtime and read as `None`, which no caller here asks about.
+    def self.type(p : NodeP) : Cmark::NodeType
+      Cmark::NodeType.from_value?(Lib.cmark_node_get_type(p).value) || Cmark::NodeType::None
+    end
+
+    # The 0-based body line a node starts on. cmark's lines are 1-based.
+    def self.line(p : NodeP) : Int32
+      Lib.cmark_node_get_start_line(p).to_i - 1
+    end
+
+    def self.children(p : NodeP, & : NodeP ->) : Nil
+      c = Lib.cmark_node_first_child(p)
+      until c.null?
+        yield c
+        c = Lib.cmark_node_next(c)
+      end
+    end
+
+    def self.literal(p : NodeP) : String?
+      lit = Lib.cmark_node_get_literal(p)
+      lit.null? ? nil : String.new(lit)
+    end
+
+    # A tasklist item is an ordinary `Item` carrying the tasklist
+    # extension: GFM adds no node type for it.
+    def self.tasklist_item?(p : NodeP) : Bool
+      return false unless type(p).item?
+      extension_p = Lib.cmark_node_get_syntax_extension(p)
+      !extension_p.null? && String.new(extension_p.value.name) == "tasklist"
+    end
+
+    def self.checked?(p : NodeP) : Bool
+      Lib.cmark_gfm_extensions_get_tasklist_item_checked(p) > 0
+    end
+  end
+end
