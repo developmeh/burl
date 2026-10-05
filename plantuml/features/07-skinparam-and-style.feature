@@ -276,11 +276,10 @@ Feature: Skinparam and style
     When it is parsed
     Then it is renderable
 
-  # The reference implementation reads a qualified hide with the same
-  # command (CommandHideShowByGender), but no transcript here measures one,
-  # so burl refuses it by name, not implemented, rather than guess
-  @parser @differs
-  Scenario: a hide qualified by a participant is refused by name
+  # T135: a qualified hide is accepted, and in a sequence diagram the
+  # qualifier is ignored: `members` changes nothing, whoever it names
+  @parser
+  Scenario: a hide qualified by a participant is accepted
     Given the diagram:
       """
       @startuml
@@ -290,7 +289,22 @@ Feature: Skinparam and style
       @enduml
       """
     When it is parsed
-    Then line 2 is unsupported as "hide Alice members"
+    Then it is renderable
+
+  # T136: the qualifier does not narrow it; every stereotype is hidden
+  @parser
+  Scenario: a hide stereotype qualified by a stereotype is accepted
+    Given the diagram:
+      """
+      @startuml
+      hide <<S>> stereotype
+      participant Alice <<S>>
+      participant Bob <<T>>
+      Alice -> Bob : hi
+      @enduml
+      """
+    When it is parsed
+    Then it is renderable
 
   # Other departures, pragma row; T115: the oracle accepts it and switches
   # to teoz. burl draws that engine, so the pragma is recorded as a no-op
