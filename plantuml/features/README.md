@@ -268,8 +268,10 @@ fold*):
   at the else.
 - **`attached to element <n>`**: the element an arrow note
   (`note left :` / `note right :`) is drawn against. It is the last
-  message, `ref` or `GroupEnd` before the note, looking back past other
-  notes and dividers.
+  message, `return`, `ref`, `GroupElse` or `GroupEnd` before the note,
+  looking back past every other element (`05` S20; T101 for `return`).
+  A note whose anchor is a `GroupElse` is refused by the parser (D32,
+  T102), so a parsed diagram never attaches one there.
 - **`attached to nothing`**: there was no such element, and the note is
   not drawn.
 

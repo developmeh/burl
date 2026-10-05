@@ -1411,6 +1411,49 @@ Feature: Groups, notes, dividers, delays, gaps and references
     When it is laid out
     Then the note at element 4 is attached to element 3
 
+  @oracle
+  Scenario: an arrow note after else is accepted and not drawn
+    # T102
+    Given the diagram:
+      """
+      @startuml
+      participant A
+      participant B
+      alt x
+      A -> B : m1
+      else y
+      note right : NOTEONELSE
+      A -> B : m2
+      end
+      @enduml
+      """
+    When it is run through the oracle
+    Then the oracle exits 0
+    And the oracle's output does not contain "NOTEONELSE"
+
+  # deliberate: the oracle attaches the note to the else and draws
+  # nothing (S20, T102); burl refuses it by name rather than keep a line
+  # that would vanish (Paul, 2026-10-04: "Refuse it by name").
+  @parser @differs
+  Scenario: burl refuses an arrow note after else, which the oracle drops
+    # T102; D32
+    Given the diagram:
+      """
+      @startuml
+      participant A
+      participant B
+      alt x
+      A -> B : m1
+      else y
+      note right : NOTEONELSE
+      A -> B : m2
+      end
+      @enduml
+      """
+    When it is parsed
+    Then line 7 is unsupported as "note"
+    And it is not renderable
+
   @renderer
   Scenario: an arrow note with nothing before it attaches to nothing
     # T46
