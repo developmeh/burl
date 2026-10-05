@@ -42,10 +42,15 @@ module PlantUML::Render
       new(lines, number)
     end
 
+    # The wrap width, from the first of these set (07, T2-T4; measured
+    # 2026-10-05): `wrapWidth`, the style's, wins over both others, then
+    # `wrapMessageWidth` over `maxMessageSize`. All three wrap alike.
+    WRAP_KEYS = {"wrapwidth" => "wrapWidth", "wrapmessagewidth" => "wrapMessageWidth", "maxmessagesize" => "maxMessageSize"}
+
     private def self.wrap_width(ctx : Context, line : Int32) : Float64?
-      return nil unless v = ctx.skinparam("maxmessagesize")
-      n = v.strip.to_i? || raise Refused.new("skinparam maxMessageSize #{v}", line)
-      raise Refused.new("skinparam maxMessageSize #{v}", line) unless n > 0
+      key, v = WRAP_KEYS.each { |k, name| (s = ctx.skinparam(k)) && break({name, s}) } || return nil
+      n = v.strip.to_i? || raise Refused.new("skinparam #{key} #{v}", line)
+      raise Refused.new("skinparam #{key} #{v}", line) unless n > 0
       n.to_f
     end
 
@@ -141,7 +146,7 @@ module PlantUML::Render
   # arrows after it.
   Tiles.register(Autonumber) { |_el, _index, _ctx| nil }
 
-  {"maxmessagesize", "sequencemessagealignment", "responsemessagebelowarrow"}.each do |key|
+  {"maxmessagesize", "wrapmessagewidth", "wrapwidth", "sequencemessagealignment", "responsemessagebelowarrow"}.each do |key|
     DiagramChecks.accept_skinparam(key)
   end
 end

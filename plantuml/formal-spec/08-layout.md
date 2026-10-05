@@ -183,8 +183,11 @@ and `th` be its width and height (`th = lines × lineHeight`).
 
 `G_w × G_h` is the glyph's own size. Measured (T14, name `X`, `tw =
 8.204`, `th = 19.068`): actor 27 × 60, boundary 49 × 32, control 32 ×
-32, entity 32 × 32, database 36 × 46. These are PlantUML's drawings;
-burl draws its own glyphs and uses their sizes. The `+ 1` on a box's
+32, entity 32 × 32, database 36 × 46. These are PlantUML's drawings,
+and the renderer draws them as PlantUML does (plan 318 slice 6, under
+"Match PlantUML"; 2026-10-05: every kind's head and footbox agree with
+1.2026.8 to three decimals, the footbox in 1.2026.8's order, the name
+above the glyph, per ruling I and T13). The `+ 1` on a box's
 height is real layout (the head's preferred height is one pixel more
 than the rectangle drawn, so the lifeline starts 1 below the box: T2,
 head rect 10..43.068, lifeline from 44.068).
@@ -5202,7 +5205,7 @@ first, then extended.
 | Which engine | 1.2026.3: classic unless `!pragma teoz true`; 1.2026.8 and `87fe16c0`: teoz always (§8.0, T1) | teoz, always | The engine of current PlantUML; a declarative model (§8.0 point 5) |
 | `!pragma teoz true` | Selects teoz (1.2026.3), no-op (1.2026.8) | **Recorded as a `Pragma` (07, "pragma teoz is recorded as a no-op"); the renderer lays it out as the engine it always is, and refuses any other pragma by name** (2026-10-04, plan 318 slice 1; was "refused as `Unsupported`") | Agrees with the oracle's picture: teoz either way |
 | Pixel constants and fonts | 13/14/11 pt SansSerif, the values of §8.15 | **The oracle's**: §8.15's constants, and text measured from width tables generated from the oracle's own Noto Sans and Hack, exact at the oracle's four decimals on the strings recorded in `spec/render_metrics_spec.cr`; in general a width or a position agrees to three decimals and can differ in the fourth (`lines here`: 59.748 against 59.7481; 853 lines over 175 random diagrams; cause not found, 2026-10-05) (2026-10-04, plan 318 decision E and "Match PlantUML"; was "burl's font measure and its own constants") | The shard reproduces the Java's picture; `src/plantuml/render/metrics.cr` |
-| Glyph sizes for actor, boundary, control, entity, database, queue | PlantUML's drawings (§8.2) | burl's glyphs, whose sizes enter A3 | Same reason |
+| Glyph sizes for actor, boundary, control, entity, database, queue | PlantUML's drawings (§8.2) | **PlantUML's glyphs, drawn as the oracle draws them** (2026-10-05, plan 318 slice 6; was "burl's glyphs, whose sizes enter A3") | "Match PlantUML" |
 | Drawn note size | Truncated to integers (`ComponentRoseNote.java:107-109`) | **Truncated too** (the tile stays exact) | *Turned to the oracle 2026-10-05, plan 318 slice 4:* the coordinator's call within Paul's ruling G, since it is what the oracle draws (T26: 29 by 27). Until then burl drew the exact size, reasoning that truncation is an artefact of the drawing code, not layout |
 | A note wider than the room beside its lifeline | Overlaps the neighbouring column; the canvas grows on that side (§8.8, T28, T29) | **Overlaps, as the oracle does** | *Turned to the oracle 2026-10-05, plan 318 slice 4:* Paul ruled "Overlap, like PlantUML", then "Match PlantUML, as a rule". The `@differs` scenario `A wide note pushes the next column clear of itself` is retired. Until then this row PROPOSED that the overflow join the column spacing, `B_{i+1} ≥ D_i + marginAfter_i + 10 + marginBefore_{i+1}`, because a note over another lifeline is unreadable and the oracle's own code records the margin and loses it to an ordering accident (`LivingSpace.java:301-340`) |
 | `A -> B ++` then directly `destroy B` | Draws neither the bar nor the cross (T50) | The same: neither | **Matches the oracle since 2026-10-04** (Paul: "Match PlantUML, as a rule"; plan 318 slice 3). This row used to draw the cross, as a destroy the source asked for |

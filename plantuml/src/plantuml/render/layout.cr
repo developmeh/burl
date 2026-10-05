@@ -387,17 +387,22 @@ module PlantUML::Render
       @dx + @diagram_width - Constants::CANVAS_MARGIN
     end
 
-    # The SVG's width and height attributes: the canvas rounded up (T1
-    # p02: 116.422 is drawn 117, 137.842 is drawn 138). Rounding up and
-    # truncating plus one differ only at an exact integer, which no
-    # canvas measured so far has been; which the oracle does there is
-    # unmeasured.
+    # The SVG's width and height attributes: the canvas truncated, plus
+    # one (T1 p02: 116.422 is drawn 117, 137.842 is drawn 138). At an
+    # exact integer that is one more than rounding up: `MinClassWidth 100`
+    # makes a canvas exactly 258 wide, which the oracle draws 259
+    # (2026-10-05, slice 6). The epsilon keeps a sum that lands a hair
+    # under an integer from losing the one.
     def width_px : Int32
-      @width.ceil.to_i
+      Layout.pixels(@width)
     end
 
     def height_px : Int32
-      @height.ceil.to_i
+      Layout.pixels(@height)
+    end
+
+    def self.pixels(v : Float64) : Int32
+      (v + 1e-6).floor.to_i + 1
     end
 
     # 08's layout model as a pure pass (plan 318): the diagram-level
@@ -446,8 +451,6 @@ module PlantUML::Render
     end
 
     private def self.participant(p : Participant, hide_stereotype : Bool) : Nil
-      kind = p.kind.to_s.downcase
-      raise Refused.new("#{kind[0].in?('a', 'e', 'i', 'o', 'u') ? "an" : "a"} #{kind} head", p.line_number) unless p.kind.participant?
       p.boxes.each do |b|
         raise Refused.new("a box's colour", b.line_number) if b.color
         raise Refused.new("a box's stereotype", b.line_number) if b.stereotype
@@ -466,6 +469,16 @@ module PlantUML::Render
     def initialize(@d : Diagram, @measure : TextMeasure, @page : Int32 = 0)
     end
 
+    # `skinparam MinClassWidth N` (07, T55), 0 when not set.
+    private def min_class_width : Float64
+      v = nil
+      @d.skinparams.each { |k, value| v = value if Skinparam.normalize(k) == "minclasswidth" }
+      return 0.0 unless v
+      n = v.strip.to_i? || raise Refused.new("skinparam MinClassWidth #{v}")
+      raise Refused.new("skinparam MinClassWidth #{v}") if n < 0
+      n.to_f
+    end
+
     def run : Layout
       DiagramChecks.check(@d)
       line14 = @measure.line_height(PARTICIPANT_SIZE)
@@ -473,7 +486,8 @@ module PlantUML::Render
       # (02 transcript 89; `participant Idle` with `A -> B : hi`: two
       # columns, 79 wide, measured 2026-10-05).
       columns = UnlinkedFold.columns(@d).map_with_index do |p, i|
-        Column.new(p, i, @measure.width(p.name, PARTICIPANT_SIZE) + 2 * HEAD_PADDING, line14 + 2 * HEAD_PADDING + HEAD_EXTRA)
+        w, pref = Heads.size(p.kind, @measure.width(p.name, PARTICIPANT_SIZE), line14, min_class_width)
+        Column.new(p, i, w, pref)
       end
       ctx = Context.new(@d, @measure, columns)
       DiagramChecks::CONTEXT_CHECKS.each(&.call(ctx))
@@ -551,19 +565,18 @@ module PlantUML::Render
 
     private def place(c : Column, ox : Float64, oy : Float64, e1 : Float64, head_h : Float64, body_h : Float64, span : {Float64, Float64}) : Nil
       ymin, ymax = span
-      ascent = @measure.ascent(PARTICIPANT_SIZE)
-      name_w = @measure.width(c.participant.name, PARTICIPANT_SIZE)
+      kind, name = c.participant.kind, c.participant.name
+      name_w = @measure.width(name, PARTICIPANT_SIZE)
       c.head = if at = c.created_at
-                 Rect.new(at[0] + ox, at[1] + oy, c.width, c.head_pref - HEAD_EXTRA)
+                 Heads.box(kind, at[0] + ox, at[1] + oy, c.width, c.head_pref)
                else
-                 Rect.new(c.left + ox, CANVAS_MARGIN + e1 + head_h - c.head_pref, c.width, c.head_pref - HEAD_EXTRA)
+                 Heads.box(kind, c.left + ox, CANVAS_MARGIN + e1 + head_h - c.head_pref, c.width, c.head_pref)
                end
-      name = c.participant.name
-      c.head_name = TextRun.new(name, c.head.x + HEAD_PADDING, c.head.y + HEAD_PADDING + ascent, name_w, PARTICIPANT_SIZE)
+      c.head_name = Heads.name(kind, c.head, false, name, name_w, @measure)
       if @d.footbox?
-        foot = Rect.new(c.left + ox, oy + ymax, c.width, c.head_pref - HEAD_EXTRA)
+        foot = Heads.box(kind, c.left + ox, oy + ymax, c.width, c.head_pref)
         c.foot = foot
-        c.foot_name = TextRun.new(name, foot.x + HEAD_PADDING, foot.y + HEAD_PADDING + ascent, name_w, PARTICIPANT_SIZE)
+        c.foot_name = Heads.name(kind, foot, true, name, name_w, @measure)
       end
       c.x = c.centre + ox
       # Lifelines are drawn whole and clipped to the page, which reaches 1

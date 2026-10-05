@@ -158,7 +158,10 @@ module PlantUML::Render
   # at C, not the T17 rule's C + 6; measured 2026-10-05), or a create or
   # destroy attached; a destroy with no message to attach to (an 18-tall
   # tile, unmeasured under teoz); and a leftward create activated on its
-  # own message (only the rightward one is measured, T68).
+  # own message (only the rightward one is measured, T68). A created head
+  # of any kind but a plain participant is unmeasured too (slice 6 drew
+  # the glyphs and stacks at the top only), refused as "a created <kind>
+  # participant".
   module ActivationChecks
     # T17, T20, T66, T67 and the 2026-10-05 probe of a plain self-message
     # at a bar are what the loop hook draws; anything else is refused.
@@ -256,6 +259,9 @@ module PlantUML::Render
       ctx.diagram.elements.each_with_index do |el, i|
         case el
         when Message
+          if (id = act.creations[i]?) && !(kind = ctx.column(id).participant.kind).participant?
+            raise Refused.new("a created #{kind.to_s.downcase} participant", el.line_number)
+          end
           edge = {el.from, el.to}.any? { |e| e.starts_with?('[') || e.starts_with?(']') }
           attached = act.events.select(&.attached_to.==(i))
           if edge
