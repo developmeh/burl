@@ -1,0 +1,5 @@
+@startuml
+hide stereotype
+participant A <<svc>>
+A -> B : hi
+@enduml

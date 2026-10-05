@@ -79,18 +79,21 @@ module PlantUML
         end
       end
 
-      # `MessageExoArrow.getLeftStartInternal`.
+      # `MessageExoArrow.getLeftStartInternal`: to or from the right, the
+      # column's live segment's right edge -- past any bar it has; a short
+      # one from the left, its own width short of that edge.
       private def start_x(e : ExoEv) : Float64
-        c = @boxes[e.col].center
-        return c unless e.kind.left_border?
-        return c - e.width if e.short?
+        pos2 = seg(e.col, e.y)[1]
+        return pos2 unless e.kind.left_border?
+        return pos2 - e.width if e.short?
         e.circle? ? DIAM_CIRCLE : 0.0
       end
 
       # `MessageExoArrow.getRightEndInternal`, `max_x` being the edge the
       # arrow runs to: the canvas width when it is drawn.
       private def end_x(e : ExoEv, max_x : Float64) : Float64
-        return @boxes[e.col].center if e.kind.left_border?
+        # From or to the left, it ends at the live segment's left edge.
+        return seg(e.col, e.y)[0] if e.kind.left_border?
         return start_x(e) + e.width if e.short?
         r = {max_x, start_x(e) + e.width}.max
         e.circle? ? r - DIAM_CIRCLE : r

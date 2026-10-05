@@ -14,7 +14,7 @@ describe "PlantUML::Txt against recorded oracle output" do
   cases = Dir.glob((dir / "*.puml").to_s).sort
 
   it "finds the recorded cases" do
-    cases.size.should eq(19)
+    cases.size.should eq(38)
   end
 
   cases.each do |puml|
@@ -24,6 +24,16 @@ describe "PlantUML::Txt against recorded oracle output" do
       pages = PlantUML::Txt.render(PlantUML.parse(File.read(puml)))
       pages.size.should eq(1)
       (pages.first.join('\n') + "\n").should eq(want)
+    end
+  end
+
+  # `spec/txt/refused/`: diagrams 1.2026.3 refuses that the parse accepts.
+  # The text art must refuse them by name rather than draw them.
+  Dir.glob((dir / "refused" / "*.puml").to_s).sort.each do |puml|
+    it "refuses #{File.basename(puml, ".puml")}, as 1.2026.3 does" do
+      expect_raises(PlantUML::Txt::NotDrawn) do
+        PlantUML::Txt.render(PlantUML.parse(File.read(puml)))
+      end
     end
   end
 end

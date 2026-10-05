@@ -1,0 +1,10 @@
+@startuml
+A -> B : start
+activate B
+B -> C : work
+activate C
+C --> B : done
+deactivate C
+B --> A : back
+deactivate B
+@enduml

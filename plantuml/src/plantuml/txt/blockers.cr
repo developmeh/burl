@@ -16,27 +16,46 @@ module PlantUML
         found << "a refused diagram" unless d.renderable?
         found << "title, header, footer, caption or legend" if d.title || d.header || d.footer || d.caption || d.legend
         found << "skinparam" unless d.skinparams.empty?
-        found << "hide footbox" unless d.footbox?
         UnlinkedFold.columns(d).each do |p|
           found << "#{p.kind.to_s.downcase} head" unless p.kind.participant?
           found << "box" if p.enclosure
-          found << "stereotype" if p.stereotype
+          # Only a plain `<<text>>` is drawn yet. A spot (`<< (C,#ADD1B2) Svc >>`
+          # draws `C << Svc >>`, 02 T13), several stereotypes (`<<A>> <<B>>`
+          # draw `<<A>><<B>>`, T14) and spaces at the edges are not.
+          found << "stereotype with a spot, spaces or several parts" unless plain_stereotype?(p.stereotype)
           text_blockers(p.name, found)
         end
         anchors = GroupFold.group_fold(d.elements).note_anchor
+        last_edge = false
         d.elements.each_with_index do |el, i|
           case el
           when ParticipantDecl
-          when Message then message_blockers(el, found)
-          when Note    then note_blockers(d, el, anchors[i]?.try { |a| d.elements[a] }, found)
-          else              found << el.class.name.sub("PlantUML::", "")
+          when Lifeline
+            found << "creation" if el.action.create?
+            found << "activation on a hidden participant" unless UnlinkedFold.columns(d).any?(&.id.==(el.target))
+            # `activate` after a message to or from the edge is tied to it.
+            found << "activation tied to a message to or from the edge" if last_edge
+          when Message
+            last_edge = edge?(el)
+            message_blockers(el, found)
+          when Note then note_blockers(d, el, anchors[i]?.try { |a| d.elements[a] }, found)
+          else           found << el.class.name.sub("PlantUML::", "")
           end
         end
         found.uniq
       end
 
+      private def self.plain_stereotype?(s : String?) : Bool
+        s.nil? || (s == s.strip && !s.includes?("(") && !s.includes?("<<") && !s.includes?(">>"))
+      end
+
+      private def self.edge?(m : Message) : Bool
+        m.sender.in?("[", "]") || m.receiver.in?("[", "]")
+      end
+
       private def self.message_blockers(m : Message, found : Array(String)) : Nil
-        found << "activation, creation or destruction on a message" if m.activates? || m.deactivates? || m.creates? || m.destroys?
+        found << "creation on a message" if m.creates?
+        found << "activation on a message to or from the edge" if edge?(m) && m.activation
         found << "& parallel message" if m.parallel?
         found << "multicast message" unless m.multicast.empty?
         m.label.try { |l| text_blockers(l, found) }

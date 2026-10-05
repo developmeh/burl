@@ -1,0 +1,4 @@
+@startuml
+participant A <<svc>>
+A -> B : hi
+@enduml

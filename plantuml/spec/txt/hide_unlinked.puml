@@ -1,0 +1,5 @@
+@startuml
+hide unlinked
+participant Idle
+A -> B : hi
+@enduml

@@ -1,0 +1,8 @@
+@startuml
+A -> B ++ : one
+B -> B ++ : nested
+B -> C ++ : deeper
+C --> B -- : back
+B --> B -- : unnest
+B --> A -- : done
+@enduml

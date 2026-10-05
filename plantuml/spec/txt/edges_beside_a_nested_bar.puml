@@ -1,0 +1,10 @@
+@startuml
+A -> B ++ : a
+B -> B ++ : in
+[-> B : e
+B ->] : f
+?-> B : g
+B ->? : h
+B -> B -- : out
+B -> A -- : r
+@enduml

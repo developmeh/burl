@@ -1,0 +1,9 @@
+@startuml
+A -> B ++ : x
+note left : left of a bar
+note right : right of a bar
+B -> B : loop
+note right : past it
+note left of B : own row
+B --> A -- : y
+@enduml

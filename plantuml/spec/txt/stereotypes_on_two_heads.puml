@@ -1,0 +1,6 @@
+@startuml
+participant "Long Name" as L <<service>>
+participant B <<x>>
+L -> B : hi
+B -> L : back
+@enduml

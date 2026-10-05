@@ -1,0 +1,10 @@
+@startuml
+participant A
+participant B
+participant C
+A -> B ++ : a
+[o-> B : e
+B ->o] : f
+C -> B : c
+B -> A -- : r
+@enduml
