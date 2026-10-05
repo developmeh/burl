@@ -182,8 +182,9 @@ describe "the plantuml command line (slice 7)" do
     {r.rc, r.stdout.includes?(PlantUML::VERSION)}.should eq({0, true})
   end
 
-  it "refuses PNG and PDF by name, exit 1, and PNG is what no -t asks for" do
-    {["-tpng"] => "PNG", ["-tpdf"] => "PDF", [] of String => "PNG", ["-tfoo"] => "FOO"}.each do |flags, name|
+  # PDF is drawn since slice 9a (spec/pdf_spec.cr).
+  it "refuses PNG by name, exit 1, and PNG is what no -t asks for" do
+    {["-tpng"] => "PNG", [] of String => "PNG", ["-tfoo"] => "FOO"}.each do |flags, name|
       r = CLISpec.run(flags + ["-pipe"], CLISpec::TWO)
       {flags, r.rc, r.stdout, r.stderr.includes?(name)}.should eq({flags, 1, "", true})
     end

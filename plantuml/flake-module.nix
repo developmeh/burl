@@ -256,6 +256,14 @@
             ${pkgs.noto-fonts}/share/fonts/noto/NotoSans.ttf \
             ${pkgs.hack-font}/share/fonts/truetype/Hack-Regular.ttf > $TMPDIR/font_tables.cr
           diff -u src/plantuml/render/font_tables.cr $TMPDIR/font_tables.cr
+          # The PDF's embedded fonts (plan 318 slice 9) come from the same
+          # two files, pruned, with their licences; refuse a committed copy
+          # that has drifted from them.
+          crystal run tools/font_outlines.cr -- \
+            ${pkgs.noto-fonts}/share/fonts/noto/NotoSans.ttf \
+            ${pkgs.hack-font}/share/fonts/truetype/Hack-Regular.ttf \
+            ${pkgs.noto-fonts.src}/fonts/LICENSE $TMPDIR/pdf-fonts
+          diff -r src/plantuml/pdf/fonts $TMPDIR/pdf-fonts
           crystal spec --no-color spec/oracle_features.cr
         '';
         installPhase = "touch $out";
@@ -324,5 +332,27 @@
         [ "$rc" = 1 ]
         touch $out
       '';
-    };
+
+      # Slice 9a's AC, run on the built binary with the tools a person
+      # would reach for: one page of 117 x 138 points that qpdf finds
+      # sound, whose text pdftotext reads back as `Alice`, `Bob`, `hello`,
+      # with its font embedded; and a refused diagram's error PDF, exit
+      # 200. None of these tools is a dependency of the package.
+      checks.plantuml-pdf = pkgs.runCommand "plantuml-pdf"
+        { nativeBuildInputs = [ pkgs.qpdf pkgs.poppler-utils ]; } ''
+        p=${config.packages.plantuml}/bin/plantuml
+        printf '@startuml\n!pragma teoz true\nAlice -> Bob : hello\n@enduml\n' > p02.puml
+        $p -tpdf -pipe < p02.puml > p02.pdf
+        qpdf --check p02.pdf
+        pdfinfo p02.pdf | grep -q '^Pages: *1$'
+        pdfinfo p02.pdf | grep -q '^Page size: *117 x 138 pts'
+        pdftotext p02.pdf - | tr -s ' \n' ' ' | grep -q 'Alice Bob hello'
+        pdffonts p02.pdf | grep -q 'NotoSans *CID TrueType *Identity-H *yes yes yes'
+        printf '@startuml\nA -> B\nfoo bar baz\n@enduml\n' > bad.puml
+        rc=0; $p -tpdf bad.puml 2> bad.err || rc=$?
+        [ "$rc" = 200 ]
+        qpdf --check bad.pdf
+        pdftotext bad.pdf - | grep -q 'line 3: foo'
+        touch $out
+      '';    };
 }

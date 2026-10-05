@@ -5251,6 +5251,13 @@ error SVG + exit 200"), or under `-tutxt` the same as plain text (Paul:
 `-version` prints the shard's version. With no file and no `-pipe` it
 prints its usage and exits 1, where the oracle waits for a GUI.
 
+*Plan 318 slice 9a, 2026-10-05:* `-tpdf` draws a PDF, the page's SVG
+with Noto Sans embedded (ruling M), in pipe and file mode (`<name>.pdf`,
+`<name>_001.pdf`), and a refusal is an error PDF, exit 200. The
+coordinator settled that "Refuse by name, exit 1" held for PDF only
+until then; this paragraph's "`-tpdf` ... exit 1" was true from slice
+7 until 9a. PNG and an unknown type still exit 1.
+
 ## Where burl differs
 
 ### Copied from `CONFORMANCE.md`
