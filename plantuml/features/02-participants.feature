@@ -1424,7 +1424,7 @@ Feature: Participants
 
   # Transcript 51
   @oracle
-  Scenario: Re-declaring a participant inside a box moves it into the box
+  Scenario: The oracle draws a participant re-declared inside a box inside that box
     Given the diagram:
       """
       @startuml

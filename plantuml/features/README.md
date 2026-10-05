@@ -254,9 +254,13 @@ message's arrow meets on that lifeline: activations the message raises
 count, deactivations it raises do not (`04-lifelines-and-activation.md`,
 *The depth fold*). A renderer scenario that says "message <n>" counts
 `Message` elements only, as `Diagram#messages` does; a `return` is named by
-its element index. "The layout is refused" is the renderer's refusal of a
-diagram the parser accepted, where the oracle exits 200; the text is the
-construct the refusal names.
+its element index. "The layout is refused" is the activation fold's
+refusal of a diagram the oracle exits 200 on; the text is the construct
+the refusal names. Since plan 193's slice 4 the parser runs that same
+fold and records its refusal as an `Unsupported` whose detail starts with
+`ActivationFold::REFUSAL_DETAIL`, so such a diagram is also not
+renderable; the step holds when either the fold's own result or that
+`Unsupported` names the construct.
 
 The group and note folds (`05-groups-notes-dividers.md`, *The group
 fold*):
