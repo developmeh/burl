@@ -172,12 +172,33 @@ module PlantUML
     end
   end
 
+  # The two `hide`s a sequence diagram accepts that change what is drawn,
+  # as the source left them. Each `hide` or `show` of one sets it, and the
+  # last line wins wherever it is written (formal-spec 02, transcripts 73
+  # and 89; 07, T106, T129-T131). The other accepted hides -- `circle`,
+  # `members` and their kin, `empty description` -- change nothing and are
+  # not recorded (07, T110-T112, T132-T134).
+  #
+  # `unlinked?` is applied by `UnlinkedFold`, `stereotype?` by whatever
+  # draws a participant's head.
+  struct Hides
+    # `hide unlinked`: draw no column for a participant no event names.
+    getter? unlinked : Bool
+    # `hide stereotype`: draw no `<<stereotype>>` line in a head.
+    getter? stereotype : Bool
+
+    def initialize(@unlinked = false, @stereotype = false)
+    end
+  end
+
   # :nodoc:
   class Parser
     # The footbox as the `hide`/`show footbox` and `footbox on|off`
     # commands left it. `#footbox?` on the diagram is this, overridden by
     # `skinparam style strictuml` and by `skinparam footbox`.
     @footbox_command : Bool = true
+    # `hide`/`show unlinked` and `stereotype`, as `Diagram#hides` reports them.
+    @hides = Hides.new
     # Every skinparam's value under its normalised key, last one winning,
     # which is how the reference implementation looks them up.
     @normalized_skinparams = {} of String => String
@@ -197,6 +218,12 @@ module PlantUML
     # `CommandHideShowByGender`, `CommandHideEmptyDescription` and
     # `CommandHideUnlinked`: the hides a sequence diagram accepts.
     KNOWN_HIDE = /\A(?:@?unlinked|empty\s+description|(?:(?:[\p{L}\p{N}_.]+|"[^"]+"|<<.*>>)\s+)*?(?:empty\s+)?(?:members?|attributes?|fields?|methods?|circles?|circled?|stereotypes?))\z/i
+    # The bare forms of those that are read (`hide_show`). `unlinked` and
+    # `stereotype` change what is drawn; the rest are accepted with no
+    # effect.
+    HIDE_UNLINKED   = /\A@?unlinked\z/i
+    HIDE_STEREOTYPE = /\Astereotypes?\z/i
+    HIDE_NO_EFFECT  = /\A(?:empty\s+description|members?|attributes?|fields?|methods?|circles?|circled?)\z/i
 
     # Every line of area 07, from one line of `dispatch`. Returns the
     # index to continue from, or nil when the line is not this area's.
@@ -378,14 +405,29 @@ module PlantUML
                  end
     end
 
-    # A `hide`/`show` that is not about the footbox. The ones a sequence
-    # diagram accepts are refused as not implemented, deliberately (#339):
-    # `hide unlinked` and `hide stereotype` change what is drawn (T104,
-    # T109), and drawing without them would be drawing wrong. Anything
-    # else is not sequence syntax at all.
+    # A `hide`/`show` that is not about the footbox (Paul, 2026-10-04:
+    # "Implement all now"). The bare forms a sequence diagram accepts
+    # are read: `unlinked` and `stereotype` into `@hides`, last line
+    # winning, and the three that change nothing are accepted and dropped,
+    # like `hide footbox` they leave no element. #339's "refuse rather
+    # than draw wrong" now rests on the renderer honouring `Diagram#hides`
+    # (plan 193, slice 5). A qualified form (`hide Foo members`, `hide
+    # <<S>> stereotype`, `hide empty members`) is the same command in the
+    # reference implementation but has no transcript here, so it is still
+    # refused by name. Anything else is not sequence syntax at all.
     private def hide_show(verb, what, raw, number)
-      if KNOWN_HIDE.match(what)
-        unsupported(number, raw, "#{verb} #{what}", Unsupported::Reason::NotImplemented)
+      hide = verb.downcase == "hide"
+      case what
+      when HIDE_UNLINKED
+        @hides = Hides.new(hide, @hides.stereotype?)
+      when HIDE_STEREOTYPE
+        @hides = Hides.new(@hides.unlinked?, hide)
+      when HIDE_NO_EFFECT
+        # Accepted, and nothing to record (07, T110-T112, T132-T134).
+      when KNOWN_HIDE
+        unsupported(number, raw, "#{verb} #{what}", Unsupported::Reason::NotImplemented,
+          "a hide qualified by a name, a stereotype or `empty` has no " \
+          "transcript; the bare form is read")
       else
         unsupported(number, raw, "#{verb} #{what}", Unsupported::Reason::OutOfScope,
           "not a hide a sequence diagram accepts; the reference implementation " \

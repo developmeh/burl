@@ -253,14 +253,41 @@ describe "PlantUML <style>" do
 end
 
 describe "PlantUML hide and show" do
-  it "records hide unlinked and hide stereotype as not implemented, by name (T104, T109)" do
-    %w[unlinked @unlinked stereotype circle members].each do |what|
+  it "reads hide unlinked and hide stereotype into Diagram#hides, the last line winning (T104-T107, T109, T129-T131)" do
+    none = parse("Alice -> Bob : hi").hides
+    {none.unlinked?, none.stereotype?}.should eq({false, false})
+    %w[unlinked @unlinked].each do |what|
+      d = parse("hide #{what}\nAlice -> Bob : hi")
+      d.unsupported.should be_empty
+      {d.hides.unlinked?, d.hides.stereotype?}.should eq({true, false})
+    end
+    d = parse("hide stereotype\nAlice -> Bob : hi")
+    d.unsupported.should be_empty
+    {d.hides.unlinked?, d.hides.stereotype?}.should eq({false, true})
+    parse("Alice -> Bob : hi\nhide stereotype").hides.stereotype?.should be_true
+    parse("hide stereotype\nshow stereotype\nAlice -> Bob : hi").hides.stereotype?.should be_false
+    parse("show stereotype\nhide stereotype\nAlice -> Bob : hi").hides.stereotype?.should be_true
+    parse("hide unlinked\nshow unlinked\nAlice -> Bob : hi").hides.unlinked?.should be_false
+    parse("show unlinked\nhide unlinked\nAlice -> Bob : hi").hides.unlinked?.should be_true
+  end
+
+  it "accepts hide circle, members and empty description as changing nothing (T110-T112, T132-T134)" do
+    ["circle", "circles", "circled", "members", "methods", "fields", "attributes",
+     "empty description"].each do |what|
+      %w[hide show].each do |verb|
+        d = parse("#{verb} #{what}\nAlice -> Bob : hi")
+        d.unsupported.should be_empty
+        {d.hides.unlinked?, d.hides.stereotype?}.should eq({false, false})
+      end
+    end
+  end
+
+  it "refuses a qualified hide by name as not implemented: no transcript measures one" do
+    ["Alice members", "<<Svc>> stereotype", "empty members"].each do |what|
       u = parse("hide #{what}\nAlice -> Bob : hi").unsupported.first
       u.construct.should eq "hide #{what}"
       u.reason.should eq PlantUML::Unsupported::Reason::NotImplemented
     end
-    parse("hide empty description\nAlice -> Bob : hi").unsupported.first.reason
-      .should eq PlantUML::Unsupported::Reason::NotImplemented
   end
 
   it "refuses an unknown hide as out of scope: the oracle reclassifies the diagram (T113)" do

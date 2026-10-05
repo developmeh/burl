@@ -173,11 +173,11 @@ Feature: Skinparam and style
     When it is parsed
     Then the footbox is hidden
 
-  # CONFORMANCE.md: `hide`/`show` of anything else; T104. deliberate
-  # (#339): the oracle drops the unlinked participant, and burl refuses
-  # the line by name, not implemented, rather than draw it wrong
+  # CONFORMANCE.md: `hide`/`show` of anything else; T104. Read since
+  # 2026-10-04 (Paul: "Implement all now"): `Diagram#hides`, applied by
+  # the unlinked fold (02's renderer scenarios)
   @parser
-  Scenario: hide unlinked is refused by name
+  Scenario: hide unlinked is accepted
     Given the diagram:
       """
       @startuml
@@ -189,12 +189,12 @@ Feature: Skinparam and style
       @enduml
       """
     When it is parsed
-    Then line 2 is unsupported as "hide unlinked"
+    Then it is renderable
 
-  # T109. deliberate (#339): the oracle drops the stereotype line from
-  # the head (113x168 -> 110x130); burl refuses it by name, not implemented
+  # T109: the oracle drops the stereotype line from the head
+  # (113x168 -> 110x130). Read into `Diagram#hides` since 2026-10-04
   @parser
-  Scenario: hide stereotype is refused by name
+  Scenario: hide stereotype is accepted
     Given the diagram:
       """
       @startuml
@@ -204,7 +204,93 @@ Feature: Skinparam and style
       @enduml
       """
     When it is parsed
-    Then line 2 is unsupported as "hide stereotype"
+    Then it is renderable
+
+  # T110: accepted, changes nothing
+  @parser
+  Scenario: hide circle is accepted
+    Given the diagram:
+      """
+      @startuml
+      hide circle
+      participant Alice <<Svc>>
+      Alice -> Bob : hi
+      @enduml
+      """
+    When it is parsed
+    Then it is renderable
+
+  # T111: accepted, changes nothing
+  @parser
+  Scenario: hide empty description is accepted
+    Given the diagram:
+      """
+      @startuml
+      hide empty description
+      participant Alice <<Svc>>
+      Alice -> Bob : hi
+      @enduml
+      """
+    When it is parsed
+    Then it is renderable
+
+  # T112: accepted, changes nothing
+  @parser
+  Scenario: hide members is accepted
+    Given the diagram:
+      """
+      @startuml
+      hide members
+      participant Alice <<Svc>>
+      Alice -> Bob : hi
+      @enduml
+      """
+    When it is parsed
+    Then it is renderable
+
+  # T132: accepted, changes nothing
+  @parser
+  Scenario: show circle is accepted
+    Given the diagram:
+      """
+      @startuml
+      show circle
+      participant Alice <<Svc>>
+      Alice -> Bob : hi
+      @enduml
+      """
+    When it is parsed
+    Then it is renderable
+
+  # T128: accepted, changes nothing on its own
+  @parser
+  Scenario: show stereotype is accepted
+    Given the diagram:
+      """
+      @startuml
+      show stereotype
+      participant Alice <<Svc>>
+      Alice -> Bob : hi
+      @enduml
+      """
+    When it is parsed
+    Then it is renderable
+
+  # The reference implementation reads a qualified hide with the same
+  # command (CommandHideShowByGender), but no transcript here measures one,
+  # so burl refuses it by name, not implemented, rather than guess
+  @parser @differs
+  Scenario: a hide qualified by a participant is refused by name
+    Given the diagram:
+      """
+      @startuml
+      hide Alice members
+      participant Alice <<Svc>>
+      Alice -> Bob : hi
+      @enduml
+      """
+    When it is parsed
+    Then line 2 is unsupported as "hide Alice members"
 
   # Other departures, pragma row; T115: the oracle accepts it and switches
   # to teoz. burl draws that engine, so the pragma is recorded as a no-op

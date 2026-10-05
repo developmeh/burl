@@ -1992,10 +1992,10 @@ Feature: Participants
     When it is run through the oracle
     Then the oracle draws, left to right: A, B
 
-  # Transcript 72. D16
-  # deliberate: CONFORMANCE.md refuses `hide` of anything but the footbox by name; the oracle implements hide unlinked, burl says it does not draw it rather than drawing columns the author asked to hide
-  @differs
-  Scenario: burl refuses hide unlinked by name
+  # Transcript 72. D16, resolved 2026-10-04 (Paul: "Implement all now"):
+  # burl used to refuse hide unlinked by name; it now drops the column, as the oracle does
+  @renderer
+  Scenario: burl drops the participant hide unlinked hides
     Given the diagram:
       """
       @startuml
@@ -2006,9 +2006,8 @@ Feature: Participants
       hide unlinked
       @enduml
       """
-    When it is parsed
-    Then line 6 is unsupported as "hide unlinked"
-    And it is not renderable
+    When it is laid out
+    Then the columns are, left to right: A, B
 
   # Transcript 73
   @oracle
@@ -2061,6 +2060,197 @@ Feature: Participants
       """
     When it is run through the oracle
     Then the oracle draws, left to right: A, B, C
+
+  # ------------------------------------- renderer: the unlinked fold
+
+  # Transcript 73
+  @renderer
+  Scenario: hide @unlinked before the declarations drops the participant nobody names
+    Given the diagram:
+      """
+      @startuml
+      hide @unlinked
+      participant A
+      participant B
+      participant C
+      C -> B
+      @enduml
+      """
+    When it is laid out
+    Then the columns are, left to right: B, C
+
+  # Transcript 74
+  @renderer
+  Scenario: a participant only activate and deactivate name is linked
+    Given the diagram:
+      """
+      @startuml
+      participant A
+      participant B
+      participant C
+      participant D
+      A -> B
+      activate C
+      deactivate C
+      hide unlinked
+      @enduml
+      """
+    When it is laid out
+    Then the columns are, left to right: A, B, C
+
+  # Transcript 75
+  @renderer
+  Scenario: show unlinked after hide unlinked draws every participant
+    Given the diagram:
+      """
+      @startuml
+      participant A
+      participant B
+      participant C
+      hide unlinked
+      show unlinked
+      A -> B
+      @enduml
+      """
+    When it is laid out
+    Then the columns are, left to right: A, B, C
+
+  # Transcript 89
+  @renderer
+  Scenario: hide unlinked after show unlinked hides, because the last line wins
+    Given the diagram:
+      """
+      @startuml
+      show unlinked
+      hide unlinked
+      participant Alice
+      participant Bob
+      participant Idle
+      Alice -> Bob : hi
+      @enduml
+      """
+    When it is laid out
+    Then the columns are, left to right: Alice, Bob
+
+  # Transcript 83
+  @renderer
+  Scenario: a participant only a note names is linked
+    Given the diagram:
+      """
+      @startuml
+      hide unlinked
+      participant Alice
+      participant Bob
+      participant Idle
+      Alice -> Bob : hi
+      note over Idle : n
+      @enduml
+      """
+    When it is laid out
+    Then the columns are, left to right: Alice, Bob, Idle
+
+  # Transcript 94
+  @renderer
+  Scenario: a note with no participant links nobody
+    Given the diagram:
+      """
+      @startuml
+      hide unlinked
+      participant Alice
+      participant Bob
+      participant Idle
+      Alice -> Bob : hi
+      note left : n
+      @enduml
+      """
+    When it is laid out
+    Then the columns are, left to right: Alice, Bob
+
+  # Transcript 84
+  @renderer
+  Scenario: a participant only destroy names is linked
+    Given the diagram:
+      """
+      @startuml
+      hide unlinked
+      participant Alice
+      participant Bob
+      participant Idle
+      Alice -> Bob : hi
+      destroy Idle
+      @enduml
+      """
+    When it is laid out
+    Then the columns are, left to right: Alice, Bob, Idle
+
+  # Transcript 87
+  @renderer
+  Scenario: being inside a box does not link a participant
+    Given the diagram:
+      """
+      @startuml
+      hide unlinked
+      box "B"
+      participant Idle
+      end box
+      participant Alice
+      participant Bob
+      Alice -> Bob : hi
+      @enduml
+      """
+    When it is laid out
+    Then the columns are, left to right: Alice, Bob
+
+  # Transcript 92
+  @renderer
+  Scenario: a multicast receiver is not linked
+    Given the diagram:
+      """
+      @startuml
+      hide unlinked
+      participant Alice
+      participant Bob
+      participant Idle
+      Alice -> Bob & Idle : hi
+      @enduml
+      """
+    When it is laid out
+    Then the columns are, left to right: Alice, Bob
+
+  # Transcript 93
+  @renderer
+  Scenario: a participant only a found message reaches is linked
+    Given the diagram:
+      """
+      @startuml
+      hide unlinked
+      participant Alice
+      participant Bob
+      participant Idle
+      Alice -> Bob : hi
+      [-> Idle : found
+      @enduml
+      """
+    When it is laid out
+    Then the columns are, left to right: Alice, Bob, Idle
+
+  # Transcript 88 -- Late's head is drawn in the body, at its creating message's row. Either link alone keeps it:
+  # `create` must be followed by a message to the participant (04, T19), so the two cannot be told apart
+  @renderer
+  Scenario: a participant create names is kept, linked both by the create and by its creating message
+    Given the diagram:
+      """
+      @startuml
+      hide unlinked
+      participant Alice
+      participant Bob
+      Alice -> Bob : hi
+      create Late
+      Bob -> Late : new
+      @enduml
+      """
+    When it is laid out
+    Then the columns are, left to right: Alice, Bob, Late
 
   # Transcript 76. On 1.2026.8 CONFORMANCE.md saw a Graphviz reclassification instead
   @oracle
