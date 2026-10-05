@@ -152,6 +152,27 @@ describe Burl::UI::LinkPicker do
       end
     end
 
+    # #393, measured 2026-10-05: the picker's candidates come from
+    # SQLite `LIKE`, which folds ASCII only -- the same fold resolution
+    # uses -- so a note titled `École` is not a candidate for `école`,
+    # and the create row offers `école` as the different note resolution
+    # says it is. This is what keeps the exact row agreeing with
+    # resolution; `rank`'s tier 0 states the same rule for itself.
+    it "offers an accented title only as resolution would resolve it" do
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        notes.create(nil, "École")
+        lower = Burl::UI::LinkPicker.run(notes, notes.all, "école")
+        lower.candidates.map(&.title).should_not contain("École")
+        lower.create_title.should eq("école")
+        # The control: the spelling resolution does match is offered, and
+        # nothing is offered for creation.
+        same = Burl::UI::LinkPicker.run(notes, notes.all, "ÉCOLE")
+        same.candidates.map(&.title).should eq(["École"])
+        same.create_title.should be_nil
+      end
+    end
+
     it "offers to create a note when nothing carries that title" do
       with_seeded_notes do |notes, all|
         results = Burl::UI::LinkPicker.run(notes, all, "Brand new")

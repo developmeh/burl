@@ -2185,8 +2185,19 @@ module Burl
           RaylibWidgets::Fingerprint.of(@dangling_links),
           RaylibWidgets::Fingerprint.of(@embed_links))
         @links_out_rows_memo.get(key) do
+          # A link that has started resolving since the last flush, judged
+          # by resolution's own rule (#395): under a Unicode fold a
+          # resolved `École` hid a dangling `école` that never resolves.
           dangling = @dangling_links.reject do |(id, target, _)|
-            id.nil? && @links_out.any? { |note| note.title.compare(target, case_insensitive: true) == 0 }
+            id.nil? && @links_out.any? { |note| Burl::LinkIdentity.same_target?(note.title, target) }
+          end
+          # One row per missing target (plan 188's P4): `[[Ghost]]` and
+          # `[[ghost]]` share a resolution key, so they name one virtual
+          # note (ADR-0030's derived id), and are listed once, as the
+          # spelling written first. Unbound only; a bound link's identity
+          # is its id, and that is another row's question.
+          dangling = dangling.uniq do |(id, target, embed)|
+            {id, id ? target : Burl::LinkIdentity.resolution_key(target), embed}
           end
           # A missing embed is in `@dangling_links` (it colours the body);
           # it is listed from `@embed_links` instead (plan note 188), and a

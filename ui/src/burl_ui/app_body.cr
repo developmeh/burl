@@ -1272,11 +1272,18 @@ module Burl
       # entry with its pair. Left as it was before #586: a live embed
       # beside a dangling plain link with the same pair -- a hand-written
       # `[[X::<line id>]]` -- still colours the embed dangling where its
-      # own colour is asked here.
+      # own colour is asked here. And the asymmetry's own cost (burl-ff's
+      # P2, plan 188): an escaped `\![[X::<note id>]]`, a live plain link,
+      # beside a malformed card `![[X::<note id>]]` draws dangling, since
+      # this view reads the escaped one as an embed.
+      #
+      # "Same target" is `LinkIdentity.same_target?`, the ASCII-only fold
+      # resolution uses (#395), not a Unicode one: `[[École]]` and
+      # `[[école]]` are two targets, and only one of them may be missing.
       private def dangling_link?(ref : Burl::WikiLinks::Ref) : Bool
         @dangling_links.any? do |(id, target, embed)|
           (ref.transclude || !embed) && id == ref.id &&
-            target.compare(ref.target, case_insensitive: true).zero?
+            Burl::LinkIdentity.same_target?(target, ref.target)
         end
       end
 
