@@ -261,6 +261,7 @@
           # that has drifted from them.
           crystal run tools/font_outlines.cr -- \
             ${pkgs.noto-fonts}/share/fonts/noto/NotoSans.ttf \
+            ${pkgs.noto-fonts}/share/fonts/noto/NotoSans-Italic.ttf \
             ${pkgs.hack-font}/share/fonts/truetype/Hack-Regular.ttf \
             ${pkgs.noto-fonts.src}/fonts/LICENSE $TMPDIR/pdf-fonts
           diff -r src/plantuml/pdf/fonts $TMPDIR/pdf-fonts
@@ -338,6 +339,23 @@
       # sound, whose text pdftotext reads back as `Alice`, `Bob`, `hello`,
       # with its font embedded; and a refused diagram's error PDF, exit
       # 200. None of these tools is a dependency of the package.
+      # Slice 9b: every render fixture's PDF, rasterised, against its SVG,
+      # rasterised (`pdf-raster-check.sh`), within the limits on plan 318's
+      # Open-for-Paul line of 2026-10-05: 0.1% of pixels, 0.35% on a page
+      # with bold. The SVG renderers read the same pinned Noto the oracle
+      # measures with; none of these tools is a dependency of the package.
+      checks.plantuml-pdf-raster = pkgs.stdenv.mkDerivation {
+        name = "plantuml-pdf-raster";
+        src = ./.;
+        nativeBuildInputs = [ pkgs.crystal pkgs.bash pkgs.resvg pkgs.librsvg pkgs.poppler-utils pkgs.imagemagick ];
+        buildPhase = ''
+          export HOME=$TMPDIR
+          patchShebangs pdf-raster-check.sh
+          ./pdf-raster-check.sh spec/fixtures/render ${pkgs.noto-fonts}/share/fonts/noto $TMPDIR/raster
+        '';
+        installPhase = "touch $out";
+      };
+
       checks.plantuml-pdf = pkgs.runCommand "plantuml-pdf"
         { nativeBuildInputs = [ pkgs.qpdf pkgs.poppler-utils ]; } ''
         p=${config.packages.plantuml}/bin/plantuml
