@@ -305,6 +305,23 @@ describe "PlantUML hide and show" do
     u.construct.should eq "hide foo"
     u.reason.should eq PlantUML::Unsupported::Reason::OutOfScope
   end
+
+  it "refuses hide unlinked that leaves no column as an empty diagram, only when nothing else was refused (02, 95-102)" do
+    ["participant A\nhide unlinked", "hide unlinked\nparticipant A",
+     "participant A\nparticipant B\nhide unlinked"].each do |src|
+      d = parse(src)
+      d.unsupported.map(&.construct).should eq ["empty diagram"]
+      d.unsupported.first.reason.should eq PlantUML::Unsupported::Reason::OutOfScope
+    end
+    ["participant A", "participant A\nhide unlinked\nA -> A : s",
+     "participant A\nhide unlinked\nnote over A : n", "participant A\nhide unlinked\nactivate A",
+     "participant A\nhide unlinked\nshow unlinked"].each do |src|
+      parse(src).unsupported.should be_empty
+    end
+    # Another refusal already explains the empty picture: no second one.
+    d = parse("participant A\nhide unlinked\nfoo bar")
+    d.unsupported.map(&.construct).should eq ["foo"]
+  end
 end
 
 describe "PlantUML scale" do

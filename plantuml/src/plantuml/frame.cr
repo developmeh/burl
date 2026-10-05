@@ -131,6 +131,11 @@ module PlantUML
       # D4: the oracle never draws a sequence diagram with no
       # participants -- it draws the welcome screen, "Empty description",
       # or another diagram type (T18-T24) -- so neither does burl.
+      # `hide unlinked` that leaves no column counts as none: the oracle
+      # answers `participant A` / `hide unlinked` with "Syntax Error?
+      # (Assumed diagram type: class)", exit 200, wherever the hide is
+      # written, with one participant or two (02, transcripts 95-97), and
+      # draws as soon as one event links a participant (transcripts 98-102).
       #
       # Lanes 01, 03 and 07 reconciled: when the only line that could
       # have named a participant was itself refused (an unknown colour
@@ -141,15 +146,30 @@ module PlantUML
       # was refused. The unclosed-comment arm is independent of this:
       # the comment ate the body, and no refusal was recorded for it.
       nothing_refused = @elements.none?(Unsupported)
-      if (@participants.empty? && nothing_refused) || (eaten && body_lines <= 1)
+      no_columns = @participants.empty? || frame_all_unlinked?
+      if (no_columns && nothing_refused) || (eaten && body_lines <= 1)
         unsupported(@start_number || 1, @start_raw || lines.first? || "",
           "empty diagram", Unsupported::Reason::OutOfScope,
-          @participants.empty? ? "a diagram with no participants is not a sequence diagram" : "an unclosed block comment leaves one line or none, which the reference implementation does not draw as a sequence diagram")
+          if @participants.empty?
+            "a diagram with no participants is not a sequence diagram"
+          elsif no_columns
+            "hide unlinked hides every participant, and the reference implementation does not draw a sequence diagram with none"
+          else
+            "an unclosed block comment leaves one line or none, which the reference implementation does not draw as a sequence diagram"
+          end)
       end
 
       # A body with no frame at all is complete; a frame that opened and
       # never closed is not.
       @opened ? @closed : body_lines > 0
+    end
+
+    # `hide unlinked` with no participant linked by any event: every column
+    # hidden (`UnlinkedFold`, 02 transcripts 83-94).
+    private def frame_all_unlinked? : Bool
+      return false unless @hides.unlinked?
+      linked = UnlinkedFold.linked(@elements)
+      @participants.none? { |p| linked.includes?(p.id) }
     end
 
     private def start_directive(text, raw, number) : Nil

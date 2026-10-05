@@ -1825,6 +1825,85 @@ Heads drawn: Alice Bob
 
 
 
+Transcripts 95-102 were measured 2026-10-05 by lane-puml-h1 (burl-3a), after the support seat (burl-ff) found the case on master `2b304802`, on `/nix/store/rlkpajyz8b8756n2a24s4rk1j5xbp6sb-plantuml-1.2026.3/bin/plantuml` (1.2026.3 / 208af3a), each exit code read off the command with no pipeline after it.
+
+**95** `hide unlinked` that hides the only participant is an error.
+```
+@startuml
+participant A
+hide unlinked
+@enduml
+```
+`plantuml -tsvg -pipe`, run directly on the nix binary (not through oracle.sh) -- exit 200. stderr `1` / `Syntax Error? (Assumed diagram type: class)`: the ERROR line counts from 0, so line 2 of the source, the `participant` line. The svg is PlantUML's error image.
+
+**96** The same with `hide unlinked` before the declaration.
+```
+@startuml
+hide unlinked
+participant A
+@enduml
+```
+`plantuml -tsvg -pipe`, run directly on the nix binary (not through oracle.sh) -- exit 200. stderr `2` / `Syntax Error? (Assumed diagram type: class)`: the ERROR line counts from 0, so line 3 of the source, the `participant` line. The svg is PlantUML's error image.
+
+**97** Two declared participants, both unlinked: the same error.
+```
+@startuml
+participant A
+participant B
+hide unlinked
+@enduml
+```
+`plantuml -tsvg -pipe`, run directly on the nix binary (not through oracle.sh) -- exit 200. stderr `1` / `Syntax Error? (Assumed diagram type: class)`: the ERROR line counts from 0, so line 2 of the source, the `participant` line. The svg is PlantUML's error image.
+
+**98** Control: the declaration alone draws.
+```
+@startuml
+participant A
+@enduml
+```
+`plantuml -tsvg -pipe`, run directly on the nix binary (not through oracle.sh) -- exit 0; data-diagram-type SEQUENCE; drawn texts: A A 
+
+**99** Control: a self-message links the participant, and it draws.
+```
+@startuml
+participant A
+hide unlinked
+A -> A : s
+@enduml
+```
+`plantuml -tsvg -pipe`, run directly on the nix binary (not through oracle.sh) -- exit 0; data-diagram-type SEQUENCE; drawn texts: A A s 
+
+**100** Control: a note over it links it, and it draws.
+```
+@startuml
+participant A
+hide unlinked
+note over A : n
+@enduml
+```
+`plantuml -tsvg -pipe`, run directly on the nix binary (not through oracle.sh) -- exit 0; data-diagram-type SEQUENCE; drawn texts: A A n 
+
+**101** Control: `activate` links it, and it draws.
+```
+@startuml
+participant A
+hide unlinked
+activate A
+@enduml
+```
+`plantuml -tsvg -pipe`, run directly on the nix binary (not through oracle.sh) -- exit 0; data-diagram-type SEQUENCE; drawn texts: A A 
+
+**102** Control: `show unlinked` after the hide, and it draws.
+```
+@startuml
+participant A
+hide unlinked
+show unlinked
+@enduml
+```
+`plantuml -tsvg -pipe`, run directly on the nix binary (not through oracle.sh) -- exit 0; data-diagram-type SEQUENCE; drawn texts: A A 
+
+
 ## Where burl differs
 
 `CONFORMANCE.md`'s rows for this area, re-measured on 1.2026.3:

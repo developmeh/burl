@@ -2252,6 +2252,147 @@ Feature: Participants
     When it is laid out
     Then the columns are, left to right: Alice, Bob, Late
 
+  # ----------------------- hide unlinked that leaves no column (H1, 2026-10-05)
+
+  # Transcript 95: the oracle's empty-diagram error, exit 200
+  @parser
+  Scenario: hide unlinked that hides the only participant is refused as an empty diagram
+    Given the diagram:
+      """
+      @startuml
+      participant A
+      hide unlinked
+      @enduml
+      """
+    When it is parsed
+    Then it is refused naming "empty diagram"
+    And it is not renderable
+
+  # Transcript 96
+  @parser
+  Scenario: hide unlinked before the only declaration is refused as an empty diagram
+    Given the diagram:
+      """
+      @startuml
+      hide unlinked
+      participant A
+      @enduml
+      """
+    When it is parsed
+    Then it is refused naming "empty diagram"
+    And it is not renderable
+
+  # Transcript 97
+  @parser
+  Scenario: hide unlinked that hides two declared participants is refused as an empty diagram
+    Given the diagram:
+      """
+      @startuml
+      participant A
+      participant B
+      hide unlinked
+      @enduml
+      """
+    When it is parsed
+    Then it is refused naming "empty diagram"
+    And it is not renderable
+
+  # Transcript 95
+  @oracle
+  Scenario: The oracle rejects a diagram whose only participant hide unlinked hides
+    Given the diagram:
+      """
+      @startuml
+      participant A
+      hide unlinked
+      @enduml
+      """
+    When it is run through the oracle
+    Then the oracle exits 200
+    And the oracle reports a syntax error on line 2
+
+  # Transcript 96
+  @oracle
+  Scenario: The oracle rejects it with hide unlinked before the declaration
+    Given the diagram:
+      """
+      @startuml
+      hide unlinked
+      participant A
+      @enduml
+      """
+    When it is run through the oracle
+    Then the oracle exits 200
+    And the oracle reports a syntax error on line 3
+
+  # Transcript 98: control
+  @parser
+  Scenario: A lone declaration with no hide is renderable
+    Given the diagram:
+      """
+      @startuml
+      participant A
+      @enduml
+      """
+    When it is parsed
+    Then it is renderable
+
+  # Transcript 99: control
+  @parser
+  Scenario: hide unlinked with a self-message linking the participant is renderable
+    Given the diagram:
+      """
+      @startuml
+      participant A
+      hide unlinked
+      A -> A : s
+      @enduml
+      """
+    When it is parsed
+    Then it is renderable
+
+  # Transcript 100: control
+  @parser
+  Scenario: hide unlinked with a note over the participant is renderable
+    Given the diagram:
+      """
+      @startuml
+      participant A
+      hide unlinked
+      note over A : n
+      @enduml
+      """
+    When it is parsed
+    Then it is renderable
+
+  # Transcript 101: control
+  @parser
+  Scenario: hide unlinked with activate linking the participant is renderable
+    Given the diagram:
+      """
+      @startuml
+      participant A
+      hide unlinked
+      activate A
+      @enduml
+      """
+    When it is parsed
+    Then it is renderable
+
+  # Transcript 102: control
+  @parser
+  Scenario: show unlinked after hide unlinked over a lone declaration is renderable
+    Given the diagram:
+      """
+      @startuml
+      participant A
+      hide unlinked
+      show unlinked
+      @enduml
+      """
+    When it is parsed
+    Then it is renderable
+
   # Transcript 76. On 1.2026.8 CONFORMANCE.md saw a Graphviz reclassification instead
   @oracle
   Scenario: The oracle rejects a hyphen in an unquoted message endpoint as a sequence syntax error
