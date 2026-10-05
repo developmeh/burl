@@ -1,6 +1,7 @@
 require "db"
 require "json"
 require "todotxt"
+require "burl-md"
 require "./blocks"
 require "./markdown_tasks"
 require "./task_nesting"
@@ -132,6 +133,13 @@ module Burl
       format == FORMAT || format == MARKDOWN_FORMAT
     end
 
+    # A question as a task (plan 308): burl-md's `Question`, and its
+    # heading line as the body holds it. `Question` carries the heading's
+    # line number and its title with the marker cut off, not the line
+    # itself, and `Task#raw` promises the exact line -- a caller compares
+    # it before writing over anything.
+    record Asked, question : BurlMd::Question, raw : String
+
     # One task, and where it lives.
     #
     # Exactly one of `todo` and `markdown` is set, and which one is what
@@ -147,6 +155,12 @@ module Burl
     # reached through `#todo!` by a caller that has already checked — or
     # filtered for — the source.
     # What this record adds is only the address.
+    #
+    # Plan 308 adds a third payload, `question`: a heading marked
+    # `{single}` or `{multi}` over a checkbox list, read by burl-md. It is
+    # **one** task, on its heading line, however many options it has, and
+    # its options are not tasks of their own (`.of_markdown_body` argues
+    # it). `todo` and `markdown` are both nil for one.
     #
     # #292 gives a markdown task a todo.txt reading and still leaves
     # `todo` nil for one, which is worth stating here rather than only
@@ -177,6 +191,7 @@ module Burl
       line : Int32,
       todo : Todotxt::TodoLine?,
       markdown : MarkdownTasks::Item? = nil,
+      question : Asked? = nil,
       nesting : TaskNesting::Place = TaskNesting::Place.root do
       # The line of the task this one is indented under, and how many
       # tasks are above it in that chain — nil and 0 for a task nothing
@@ -284,6 +299,12 @@ module Burl
       def sentinel_todo : Todotxt::TodoLine
         if parsed = todo
           parsed
+        elsif asked = question
+          # A question's heading has no sentinel, so the whole line is the
+          # todo.txt half and the identity above still holds. It is never
+          # adopted (`#adopted?`), so nothing reads vocabulary off it
+          # except a caller that parses every task's words regardless.
+          Todotxt.parse_line(asked.raw)
         else
           # With its box: since #584 the checked box is the done mark, so
           # `- [x] 2026-09-03 2026-09-02 Call Mom` is done, completed on the
@@ -318,8 +339,12 @@ module Burl
       # words, its `due:` is prose, and `#done` is whatever its box
       # says — which is exactly #273's behaviour, kept for every line
       # burl has not touched.
+      #
+      # A question is never adopted (plan 308): burl-md writes its lines,
+      # never `MarkdownFlush`, so no date is ever stamped on them.
       def adopted? : Bool
         return true if todo
+        return false if question
         !sentinel_todo.creation_date.nil?
       end
 
@@ -339,9 +364,16 @@ module Burl
       # line, so reading the text there would silently un-complete every
       # finished task in the file. That is the failure `#adopted?`
       # exists to prevent, and this is where it would have happened.
+      #
+      # A question is done when burl-md reads it as answered, from its
+      # text alone. An `Invalid` one -- two ticks under `{single}`, say --
+      # is open: it is reported, not taken as an answer. Its children,
+      # boxes nested under its options, do not count either way.
       def done : Bool
         if parsed = todo
           parsed.done
+        elsif asked = question
+          asked.question.answered?
         elsif adopted?
           sentinel_todo.done
         else
@@ -353,6 +385,8 @@ module Burl
       def text : String
         if parsed = todo
           parsed.text
+        elsif asked = question
+          asked.question.title
         else
           markdown!.text
         end
@@ -364,6 +398,8 @@ module Burl
       def raw : String
         if parsed = todo
           parsed.to_line
+        elsif asked = question
+          asked.raw
         else
           markdown!.raw
         end
@@ -478,6 +514,21 @@ module Burl
           json.field "text", text
           json.field "done", done
           json.field "adopted", adopted?
+          # Plan 308: null for every task but a question, on the rule
+          # above that a key does not come and go. The question's options
+          # and answer are `burl_question_answers`' to report; this says
+          # only what kind of task the row is and why it is open.
+          if asked = question
+            json.field "question" do
+              json.object do
+                json.field "kind", asked.question.kind.to_s.downcase
+                json.field "state", asked.question.state.to_s.downcase
+                json.field "problem", asked.question.problem
+              end
+            end
+          else
+            json.field "question", nil
+          end
           if adopted?
             parsed = sentinel_todo
             json.field "priority", parsed.priority.try(&.to_s)
@@ -701,27 +752,78 @@ module Burl
       # `#done` is the answer #292 settled for an adopted line (the text
       # is the task, the box renders it) and the count must agree with
       # the `done` this list reports for the child itself.
-      items = MarkdownTasks.scan(body)
-      scanned = items.map do |item|
-        Task.new(note_id: note_id, note_title: note_title,
-          line: item.line, todo: nil, markdown: item)
-      end
+      scanned = question_tasks(note_id, note_title, body)
       places = TaskNesting.places(
-        scanned.map { |task| {task.line, task.markdown.try(&.parent_line), task.done} })
+        scanned.map { |task, parent| {task.line, parent, task.done} })
 
       found = [] of Task
       vocabulary = !(project || context || due_before).nil?
-      items.each_with_index do |item, index|
-        task = scanned[index].copy_with(nesting: places[item.line])
+      scanned.each do |scanned_task, _|
+        task = scanned_task.copy_with(nesting: places[scanned_task.line])
         if task.adopted?
           next unless matches?(task.sentinel_todo, project, context, done, due_before)
         else
+          # Unadopted: a box, or a question (`#done` reads each), and no
+          # vocabulary to match.
           next if vocabulary
-          next if !done.nil? && item.checked != done
+          next if !done.nil? && task.done != done
         end
         found << task
       end
       found
+    end
+
+    # The lines of *body* that are a question's options (plan 308):
+    # checkbox lines `MarkdownTasks` would call tasks, which are a
+    # question's answer instead. Every writer that reaches a checkbox
+    # without going through `.of_body` -- the editor's flush, a tick
+    # through an embed -- asks this, because "question items are never
+    # adopted" is a never, and a box ticked here and then flushed through
+    # `MarkdownFlush` would carry a todo.txt date.
+    def self.answer_lines(body : String) : Set(Int32)
+      lines = Set(Int32).new
+      BurlMd.questions(body).each { |q| q.items.each { |item| lines << item.line } }
+      lines
+    end
+
+    # A markdown body's tasks in line order, each with the line of the
+    # task it is nested under: `MarkdownTasks`' boxes and burl-md's
+    # questions together (plan 308, slice 2).
+    #
+    # **A question is one task, on its heading line.** Its options are
+    # its answer, not tasks of their own, so they are left out here and
+    # every reader of `.of_body` -- `burl_task_list`, the CONTEXT pane's
+    # count, search -- agrees without being told.
+    #
+    # **A box nested under an option is still a task** (coordinator's
+    # ruling, 2026-10-05): one a person wrote never disappears from the
+    # list. cmark names the option as its parent, and the option is no
+    # longer a task, so it is re-pointed at the question's heading. The
+    # question then reports it in `children` and `open_children`, and
+    # stays done once answered whatever its children say -- `#blocked?`
+    # reports that and refuses nothing.
+    private def self.question_tasks(note_id : Int64, note_title : String,
+                                    body : String) : Array({Task, Int32?})
+      questions = BurlMd.questions(body)
+      # Option line => its question's heading line.
+      owner = {} of Int32 => Int32
+      questions.each { |q| q.items.each { |item| owner[item.line] = q.line } }
+
+      lines = Blocks.split(body)
+      rows = [] of {Task, Int32?}
+      questions.each do |q|
+        asked = Asked.new(q, lines[q.line]? || "")
+        rows << {Task.new(note_id: note_id, note_title: note_title,
+          line: q.line, todo: nil, question: asked), nil}
+      end
+      MarkdownTasks.scan(body).each do |item|
+        next if owner.has_key?(item.line)
+        parent = item.parent_line
+        parent = owner[parent] if parent && owner.has_key?(parent)
+        rows << {Task.new(note_id: note_id, note_title: note_title,
+          line: item.line, todo: nil, markdown: item), parent}
+      end
+      rows.sort_by! { |task, _| task.line }
     end
 
     # Filtering is here, after the parse, rather than in the SQL, and

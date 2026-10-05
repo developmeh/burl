@@ -120,6 +120,11 @@ module Burl
         items = MarkdownTasks.scan(before)
         return if items.empty?
 
+        # A question's options are its answer, not tasks (plan 308): a box
+        # ticked by hand in the editor stays exactly as typed, with no
+        # date stamped on it. burl-md writes those lines; this never does.
+        answers = Tasks.answer_lines(before)
+
         today = TODAY_OVERRIDE || Time.local.to_s("%Y-%m-%d")
         # Where the caret was, and how far a rewrite pushed it along its
         # own line -- `#stamp_new_todos!`'s bookkeeping, for the same
@@ -130,6 +135,7 @@ module Burl
         touched = false
         items.each do |item|
           row = item.line
+          next if answers.includes?(row)
           next unless row < @body_editor.line_count
           source = @body_editor.line(row)
           next unless source == item.raw
@@ -268,6 +274,7 @@ module Burl
         return unless row < @body_editor.line_count
         source = @body_editor.line(row)
         return unless source == item.raw
+        return if answer_question!(before, row)
 
         today = TODAY_OVERRIDE || Time.local.to_s("%Y-%m-%d")
         # The same repair the leave pass runs, ahead of the toggle for
@@ -300,6 +307,43 @@ module Burl
         sync_rich_spans!(before, body_text)
         @body_autosaver.edited
         flush_body!
+      end
+
+      # A click on a question's option (plan 308, slice 2): answered
+      # through burl-md's edit, never `MarkdownFlush`, so the line stays
+      # `- [x] Option A` -- "question items are never adopted". Under
+      # `{single}` the edit also unticks the option ticked before, so a
+      # click can change more than the row clicked.
+      #
+      # True when *row* is an option, whether or not anything was
+      # written: the caller must not fall through to the box toggle for
+      # one. A short-answer field is answered with text, which is slice
+      # 3's inline editor; until then a click on its box does nothing.
+      # So does a click on a body that has changed under the edit --
+      # every row it would write is checked before any is.
+      private def answer_question!(before : String, row : Int32) : Bool
+        found = nil
+        BurlMd.questions(before).each do |q|
+          if i = q.items.index { |item| item.line == row }
+            found = {q, i}
+            break
+          end
+        end
+        return false unless found
+        question, index = found
+        edits = begin
+          BurlMd.answer(before, question, index)
+        rescue BurlMd::Error
+          return true
+        end
+        current = edits.all? { |e| e.line < @body_editor.line_count && @body_editor.line(e.line) == e.before }
+        return true unless current
+
+        edits.each { |e| replace_body_row!(e.line, e.after) }
+        sync_rich_spans!(before, body_text)
+        @body_autosaver.edited
+        flush_body!
+        true
       end
     end
   end

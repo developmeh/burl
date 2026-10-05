@@ -1,0 +1,14 @@
+# `{single}` is enforced at write time (plan 308): `No` was ticked, the
+# click chooses `Yes`, and burl-md's edit unticks `No` in the same write.
+# A box toggle moves one row; this click moved two, so `body_text` is
+# the proof that the click went through the answer edit at all.
+mode Tree
+format markdown
+rows 6
+selected 3
+row 3 title A nested note
+body_text ## Ship it? {single}\n\n- [x] Yes\n- [ ] No\n- [ ] Later
+body_drawn Ship it? {single}\n\n[x] Yes\n[ ] No\n[ ] Later
+body_lines 5
+body_actions todo-toggle:0 | todo-toggle:1 | todo-toggle:2
+task_counts 0 open - 1 done

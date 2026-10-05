@@ -4705,6 +4705,47 @@ markdown-hidden-task-ticked	expand-all,down,down,down,edit-body,select-all,clipb
 # the note is plain and reload.
 markdown-legacy-marker-untouched	expand-all,down,down,down,set-format-plain,edit-body,select-all,clipboard:- [ ] x 2026-08-22 Call Mom\n- [ ] Buy milk,paste,escape,set-format-markdown,up,down,edit-body,escape
 
+# Plan 308, slice 2: a question is one task, and its options are never
+# adopted. A heading marked `{single}` or `{multi}` over a checkbox list
+# is read by burl-md; CONTEXT's TASKS counts it once, and no writer
+# stamps a todo.txt date on one of its options. Nothing is drawn
+# differently yet -- the braces still show and `( )` is slice 3 -- so
+# the assertions are `task_counts` and `body_text`, and the goldens only
+# record that the frame did not change shape.
+#
+# Every frame but the first carries an ordinary checkbox under a second
+# heading, and it is the positive control: a build that stopped
+# stamping boxes at all passes every "no date on the option" assertion
+# here and fails that line. It sits under its own heading because a
+# blank line does not end a markdown list -- written straight under the
+# options, it would be a fourth option.
+#
+# The clicks are `click:`, never `todo-toggle:N`, for the reason the
+# #522 block above gives: the gesture is what reaches
+# `#toggle_markdown_task!`, which is where the question is routed. Rows
+# tile from y 10 on the 22px grid and the box is at x 406, so the first
+# option, row 2, is y 60, and the control, row 8, is y 192.
+
+# The AC's frame: a three-option question is ONE open task. Before
+# slice 2 this read `3 open - 0 done`.
+question-one-task	expand-all,down,down,down,edit-body,select-all,clipboard:## Ship it? {single}\n\n- [ ] Yes\n- [ ] No\n- [ ] Later,paste,escape
+
+# Choosing an option closes it, and the answer line is burl-md's write:
+# `- [x] Yes`, no date (path 1). The control box, clicked in the same
+# frame, is stamped as every markdown box is.
+question-click-closes	expand-all,down,down,down,edit-body,select-all,clipboard:## Ship it? {single}\n\n- [ ] Yes\n- [ ] No\n- [ ] Later\n\n## Also\n\n- [ ] write the ADR,paste,escape,click:406:60,click:406:192
+
+# `{single}` is enforced at write time: choosing `Yes` unticks `No` in
+# the same write. Two rows move for one click, which `MarkdownFlush`
+# never does -- this is the frame that proves the click reached
+# burl-md's edit rather than a box toggle.
+question-click-moves-single	expand-all,down,down,down,edit-body,select-all,clipboard:## Ship it? {single}\n\n- [ ] Yes\n- [x] No\n- [ ] Later,paste,escape,click:406:60
+
+# An answer ticked by hand in the editor stays as typed (path 2): the
+# leave pass stamps every box on a row the person wrote, and skips a
+# question's options. The control, also typed, is stamped.
+question-hand-ticked-stays	expand-all,down,down,down,edit-body,select-all,clipboard:## Ship it? {single}\n\n- [x] Yes\n- [ ] No\n- [ ] Later\n\n## Also\n\n- [x] write the ADR,paste,escape
+
 # The icon gutter is paid for per row (ADR-0023 §4, ticket #328).
 #
 # Two things needed photographing and neither had a frame. Every other

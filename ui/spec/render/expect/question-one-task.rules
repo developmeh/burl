@@ -1,0 +1,19 @@
+# Plan 308, slice 2's acceptance frame: a note with a three-option
+# question shows ONE open task. burl-md reads the `{single}` heading as
+# a question, `Tasks.of_body` lists it once on its heading line, and the
+# three options are its answer rather than tasks of their own. Before
+# slice 2 this count was `3 open - 0 done`.
+#
+# Nothing is drawn differently yet: the braces still show (slice 3 hides
+# them behind a tag), and the options are still clickable boxes, which
+# is why `body_actions` still names three of them.
+mode Tree
+format markdown
+rows 6
+selected 3
+row 3 title A nested note
+body_text ## Ship it? {single}\n\n- [ ] Yes\n- [ ] No\n- [ ] Later
+body_drawn Ship it? {single}\n\n[ ] Yes\n[ ] No\n[ ] Later
+body_lines 5
+body_actions todo-toggle:0 | todo-toggle:1 | todo-toggle:2
+task_counts 1 open - 0 done

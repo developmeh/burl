@@ -168,7 +168,8 @@ module Burl
     # write-conflict queue (`Side::Theirs`), as the TASKS overlay's does.
     #
     # `Missing`: no such line (the embed dangles), no such note, or a
-    # line that is not a task in a format that has them. `Stale`: the
+    # line that is not a task in a format that has them -- a question's
+    # option included (plan 308). `Stale`: the
     # line no longer reads `shown`. Neither writes anything.
     def complete_line(stable_id : String, shown : String, today : String,
                       infer_creation : Bool = true) : Result
@@ -190,8 +191,13 @@ module Burl
                 todo = Todotxt.parse_line(before)
                 todo.done ? before : TaskDates.stamp(todo, created).completed(on: today).to_line
               when Tasks::MARKDOWN_FORMAT
-                item = MarkdownTasks.scan(Blocks.join(lines)).find { |i| i.line == row }
+                body = Blocks.join(lines)
+                item = MarkdownTasks.scan(body).find { |i| i.line == row }
                 return Result.new(Status::Missing, row, before) unless item && item.raw == before
+                # A question's option is its answer, not a task (plan 308):
+                # refused, never stamped. Its heading is no checkbox, so it
+                # was refused just above.
+                return Result.new(Status::Missing, row, before) if Tasks.answer_lines(body).includes?(row)
                 if item.checked
                   before
                 else
