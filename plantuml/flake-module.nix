@@ -10,16 +10,17 @@
 # the doc comments still produce what they claim, and that the diagrams
 # this repo actually keeps still parse clean.
 #
-# **The oracle is not here, and that is the design.** PlantUML has no
-# specification, so every rule in CONFORMANCE.md was measured against
-# the official native image -- 50 MB, run by hand at generation time,
-# its verdicts written into the table and into the spec suite. Putting
-# that download in `nix flake check` would cost every worktree on this
-# machine a fixed-output fetch to re-derive answers that are already
-# committed, and this repo already declined `nixpkgs#plantuml` (930 MiB
-# closure) to render four text files. What guards against drift is the
-# Oracle row in CONFORMANCE.md naming the version, which
-# `conformance-check.sh` refuses to run without.
+# **The oracle is in exactly one check.** PlantUML has no specification,
+# so every rule in CONFORMANCE.md and every transcript in formal-spec/
+# was measured against the reference implementation. Those answers are
+# committed, and the five checks above `plantuml-oracle` re-derive none
+# of them: they stay free of the 950 MiB `pkgs.plantuml` closure (a JRE
+# and graphviz), which this repo once declined in order to render four
+# text files. `checks.plantuml-oracle` is the exception Paul ruled on
+# 2026-09-26 (plan 193, decision D: "the @oracle check may depend on
+# the nix plantuml binary"). It re-runs the `@oracle` scenarios against
+# the binary the flake pins, so drift between the oracle and the
+# transcripts is a red check instead of a sentence in CONFORMANCE.md.
 { ... }:
 {
   perSystem = { pkgs, lib, ... }:
@@ -48,6 +49,54 @@
           raw = lib.removePrefix "version:" (lib.head versionLines);
         in
         lib.trim raw;
+
+      # The oracle: the plantuml this flake's nixpkgs pins (1.2026.3,
+      # build 208af3a, the build every transcript names), with fonts.
+      #
+      # `-tsvg` measures text with whatever font fontconfig resolves, so
+      # every SVG coordinate in a transcript is a fact about the font as
+      # much as about the oracle. The transcripts were taken on a host
+      # that resolves `sans-serif` to Noto Sans and `monospace` to Hack
+      # (the oracle draws its warning banner in monospace: 07's T22,
+      # T42 and T63). This config holds those two fonts, fontconfig's
+      # stock rules, and NixOS-style prefer aliases, so the sandbox
+      # resolves both the same way. Measured 2026-10-04: `Alice` at 14 pt
+      # is 30.7859 wide on the host and here, and T2's canvas is 117x180
+      # and T22's 387 wide on both.
+      #
+      # Every simpler config was measured and failed:
+      # - `makeFontsConf` always adds dejavu-fonts-minimal, and DejaVu
+      #   then wins sans (33.667).
+      # - Noto alone has no Hack, so the banner falls to a Noto face
+      #   (T22: 313 wide).
+      # - Noto plus Hack without the stock rules resolves sans to Hack.
+      #   Bare aliases and match rules on `sans-serif` cannot stop that,
+      #   because a lookup for `sans-serif` parses as family `sans` (the
+      #   hyphen starts a size) and only conf.d maps `sans` onward.
+      #
+      # The cache dir is under XDG_CACHE_HOME, which the check points
+      # into its `$TMPDIR`.
+      #
+      # On the host, the JVM ignores FONTCONFIG_FILE (measured: the
+      # width stayed 30.7859 under a DejaVu-only config) and takes the
+      # system's own fonts. So a hand probe agrees with the check only
+      # where the host resolves those two families the same way.
+      plantumlOracleFonts = pkgs.writeText "plantuml-oracle-fonts.conf" ''
+        <?xml version="1.0"?>
+        <!DOCTYPE fontconfig SYSTEM "fonts.dtd">
+        <fontconfig>
+          <dir>${pkgs.noto-fonts}/share/fonts/noto</dir>
+          <dir>${pkgs.hack-font}/share/fonts</dir>
+          <include ignore_missing="yes">${pkgs.fontconfig.out}/etc/fonts/conf.d</include>
+          <alias binding="same"><family>sans-serif</family><prefer><family>Noto Sans</family></prefer></alias>
+          <alias binding="same"><family>monospace</family><prefer><family>Hack</family></prefer></alias>
+          <cachedir prefix="xdg">fontconfig</cachedir>
+        </fontconfig>
+      '';
+      plantumlOracle = pkgs.writeShellScriptBin "plantuml" ''
+        export FONTCONFIG_FILE=${plantumlOracleFonts}
+        exec ${pkgs.plantuml}/bin/plantuml "$@"
+      '';
     in
     {
       devShells.plantuml = pkgs.mkShell {
@@ -166,6 +215,43 @@
       # reached for: `src = ./.` is what keeps every other check here
       # cheap, and a `src` widened to the repo root would rebuild all
       # four of them on any change anywhere.
+      # `oracle.sh`'s default binary, and the way a hand probe reaches the
+      # check's: `nix run .#plantuml-oracle -- -tutxt -pipe < x.puml`.
+      packages.plantuml-oracle = plantumlOracle;
+
+      # The `@oracle` step layer (plan 193, decision D): every scenario
+      # whose `When` runs the oracle, re-run against the pinned binary,
+      # with its claims and its cited transcript checked
+      # (`spec/oracle_features.cr`, `spec/gherkin/oracle_steps.cr`).
+      # `crystal spec` is given that one file, which is not a `_spec.cr`,
+      # so `plantuml-spec` never loads it and stays free of plantuml.
+      #
+      # No network and no real $HOME. HOME is `$TMPDIR` because the JVM
+      # keeps its font cache and its preferences under it, and
+      # XDG_CACHE_HOME is too, for fontconfig's. A JVM that finds no
+      # `$HOME/.java/.userPrefs` creates it and logs "Created user
+      # preferences directory" on stderr. With eight runs starting at
+      # once that is a race, and the notice lands in the stderr of
+      # whichever scenario lost it (measured: a `-version` warm-up does
+      # not touch prefs, and 03:704 went red at the verify run of
+      # b72fd958). So the directory exists before any run. LANG: with no
+      # locale the JVM writes utxt's box characters as `?`.
+      checks.plantuml-oracle = pkgs.stdenv.mkDerivation {
+        name = "plantuml-oracle";
+        src = ./.;
+        nativeBuildInputs = [ pkgs.crystal pkgs.bash pkgs.plantuml plantumlOracle ];
+        buildPhase = ''
+          export HOME=$TMPDIR
+          export XDG_CACHE_HOME=$TMPDIR/cache
+          export LANG=C.UTF-8
+          export PLANTUML=${plantumlOracle}/bin/plantuml
+          mkdir -p "$HOME/.java/.userPrefs"
+          patchShebangs oracle.sh
+          crystal spec --no-color spec/oracle_features.cr
+        '';
+        installPhase = "touch $out";
+      };
+
       checks.plantuml-corpus = pkgs.stdenv.mkDerivation {
         name = "plantuml-corpus";
         src = ./.;

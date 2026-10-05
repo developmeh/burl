@@ -44,7 +44,7 @@ lean on a scenario that asserts nothing.
 | Oracle | PlantUML **1.2026.8**, commit `149874a`, built 2026-09-05 15:58:49 UTC |
 | Binary | `native-plantuml-linux-amd64-1.2026.8.zip` -- the official GraalVM native image, no JVM |
 | How | run by hand at generation time; every verdict below was read off it, then written down |
-| Not | a build dependency. Nothing in `nix flake check` downloads it |
+| Check | a build dependency of one check, since 2026-09-26 (plan 193, decision D). `checks.plantuml-oracle` re-runs the `@oracle` scenarios against the PlantUML the flake pins, **1.2026.3** build `208af3a` (the build every `formal-spec/` transcript was read off), through `oracle.sh`. It does not re-run this table, whose verdicts were read off 1.2026.8. No other check depends on it |
 
 The version matters more than it usually would, because it is the whole
 citation. When a row says "the reference implementation rejects this",
