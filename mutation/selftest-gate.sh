@@ -248,6 +248,9 @@ expect_refusal 'entry: a spec dir with no specs' 'holds no *_spec.cr' \
 fake="$tmp/fakebin"; mkdir -p "$fake"
 printf '#!%s\n' "$(command -v bash)" > "$fake/nix"
 cat >> "$fake/nix" <<'FAKE'
+# Every invocation counted, when asked, so a case can count the builds
+# a guard actually made rather than infer them from what it returned.
+[ -n "${FAKE_NIX_COUNT:-}" ] && echo x >> "$FAKE_NIX_COUNT"
 case "${FAKE_NIX:-}" in
   compiler) printf 'In src/x.cr:1:1\n\n 1 | x\n     ^\nError: undefined local variable or method x\n'; exit 1 ;;
   nixfails) printf "error: cannot open connection to remote store 'daemon'\n"; exit 1 ;;
@@ -280,6 +283,44 @@ expect_ok      'streak: an explained crash resets it' \
   bash -c '. "$1/lib.sh"; q="$2/c-quiet"
            for c in "$q" "$q" "$2/c-sig" "$q" "$q" "$2/c-tc" "$q" "$q" "$2/c-segv" "$q" "$q"; do
              mut_crash_streak_or_refuse CRASHED "$c" || exit $?; done' _ "$here" "$tmp"
+# A row that ran no spec leaves the count alone. Compared with the same
+# streak without it, so the case holds whether or not the threshold
+# fires -- the threshold has its own case above.
+expect_eq 'streak: a row that ran no spec leaves it' same \
+  bash -c '. "$1/lib.sh"; q="$2/c-quiet"
+           run() { MUT_CRASH_STREAK=0; for v in "$@"; do mut_crash_streak_or_refuse "$v" "$q" 2>/dev/null || { echo refused; return; }; done; echo ran; }
+           want="$(run CRASHED CRASHED CRASHED)"
+           for x in NOT-APPLIED STILLBORN NO-AFFINE AFFINE-UNUSABLE; do
+             [ "$(run CRASHED CRASHED "$x" CRASHED)" = "$want" ] || { echo "differs at $x"; exit; }; done
+           echo same' _ "$here" "$tmp"
+
+# --- a STILLBORN streak's positive control: mut_stillborn_streak_or_refuse
+#
+# Through the fake nix, counting its invocations: the control is a
+# build, so the count of builds is what says the control ran.
+sb() {                             # sb <FAKE_NIX> <verdicts...> -> controls built
+  local mode="$1"; shift
+  : > "$tmp/sb-count"
+  env PATH="$fake:$PATH" FAKE_NIX="$mode" FAKE_NIX_COUNT="$tmp/sb-count" \
+    bash -c '. "$1/lib.sh"; t="$2"; shift 2
+             for v in "$@"; do mut_stillborn_streak_or_refuse "$v" "$t" x "$t/ctl.log" 2>/dev/null || exit $?; done' \
+    _ "$here" "$tmp" "$@" || { echo refused; return; }
+  grep -c . "$tmp/sb-count"
+}
+S5="STILLBORN STILLBORN STILLBORN STILLBORN STILLBORN"; S4="STILLBORN STILLBORN STILLBORN STILLBORN"
+expect_eq 'stillborn: the control runs at the fifth' 1 \
+  bash -c "$(declare -f sb); fake=\"\$1\" tmp=\"\$2\" here=\"\$3\"; sb ok $S5" _ "$fake" "$tmp" "$here"
+# After the fifth, four more: a control that passed must have reset the
+# count, so no second control. A DIFFERENCE, so the threshold's own
+# neutering (no controls at all, 0 - 0) does not turn this case red.
+expect_eq 'stillborn: a passing control resets it' 0 \
+  bash -c "$(declare -f sb); fake=\"\$1\" tmp=\"\$2\" here=\"\$3\"; a=\$(sb ok $S5); b=\$(sb ok $S5 $S4); echo \$((b - a))" _ "$fake" "$tmp" "$here"
+expect_eq 'stillborn: a mutant that built resets it' 0 \
+  bash -c "$(declare -f sb); fake=\"\$1\" tmp=\"\$2\" here=\"\$3\"; sb ok $S4 KILLED-BY-AFFINE $S4" _ "$fake" "$tmp" "$here"
+expect_eq 'stillborn: NOT-APPLIED leaves it'    same \
+  bash -c "$(declare -f sb); fake=\"\$1\" tmp=\"\$2\" here=\"\$3\"; [ \"\$(sb ok $S4 NOT-APPLIED STILLBORN)\" = \"\$(sb ok $S5)\" ] && echo same || echo differs" _ "$fake" "$tmp" "$here"
+expect_refusal 'stillborn: an unbuildable tree refuses' 'does not build either' \
+  env PATH="$fake:$PATH" FAKE_NIX=compiler bash -c '. "$1/lib.sh"; mut_stillborn_control "$2" x "$2/ctl.log"' _ "$here" "$tmp"
 
 [ "$fail" = "0" ] && echo "mutation selftest: all guards refuse when they should, and accept when they should." || echo "mutation selftest: FAILURES above." >&2
 exit "$fail"

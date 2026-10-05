@@ -404,6 +404,26 @@ cases() { cat "$1"/*.xml 2>/dev/null | grep -o '<testcase' | grep -c . ; }
 # refused (anything else: more testcases than the baseline, or fewer
 # with exit 0, which no mutant explains).
 #
+# ## The affine run has no count to be held to, deliberately
+#
+# An affine run that recorded SOME testcases and then died (an
+# `after_all` that raises, a crash between examples) reads RAN and is
+# compared over the examples that ran. Recording a per-affine-target
+# baseline count was priced and not taken (lane-mutation-532b), because
+# **neither outcome it can produce flatters**:
+#
+#   - a failing example among those that ran is a real new failure, so
+#     KILLED-BY-AFFINE is right on fewer examples as on all of them;
+#   - no failure gives AFFINE-SURVIVOR, which never enters the
+#     survivors file as a kill and is sent to the FULL suite -- and that
+#     run IS held to the baseline's count, so a second death there is
+#     CRASHED. Out of budget, it stays `affine only`, which `chain.awk`
+#     prints as "THE FULL SUITE NEVER RAN" rather than as survived.
+#
+# So the cost of the gap is one full-suite run for that mutant, while
+# the count would cost one unmutated spec run per affine target (about
+# 11 s backend, 4.4 s ui) on every run and every supervisor chunk.
+#
 # ## Exit 0 with no JUnit is still refused
 #
 # That is the harness failing, not the mutant -- the `--junit_output`
@@ -490,11 +510,20 @@ mut_crash_explained() {
 # lock with exit 0. Three, not one: a single quiet crash is plausible
 # for a real mutant and refusing on it would kill an unattended run for
 # nothing; an environment fault is per-run, not per-mutant, so it
-# reaches three within three mutants. Any other row resets the count.
+# reaches three within three mutants. Any other row whose spec ran
+# resets the count.
 MUT_CRASH_STREAK_MAX="${MUT_CRASH_STREAK_MAX:-3}"
 MUT_CRASH_STREAK=0
+#
+# **A row that ran no spec leaves the count where it is** (burl-ff's
+# re-probe of 95bde954). NOT-APPLIED, STILLBORN, NO-AFFINE and
+# AFFINE-UNUSABLE say nothing about whether a spec run works, so letting
+# them reset the count let an environment that broke spec runs hide
+# behind every unscored mutant between two quiet crashes -- and a sites
+# file interleaves those freely.
 mut_crash_streak_or_refuse() {
   local verdict="$1" c="$2"
+  case "$verdict" in NOT-APPLIED|STILLBORN|NO-AFFINE|AFFINE-UNUSABLE) return 0 ;; esac
   if [ "$verdict" = CRASHED ] && ! mut_crash_explained "$c"; then
     MUT_CRASH_STREAK=$((MUT_CRASH_STREAK + 1))
   else
@@ -532,6 +561,52 @@ mut_build() {
        "would drop it from the denominator as one." >&2
   tail -5 "$log" >&2 2>/dev/null
   return 9
+}
+
+# A STILLBORN streak's positive control (lane-mutation-532b).
+#
+#     mut_stillborn_streak_or_refuse <verdict> <shard-dir> <flake> <log>
+#
+# `mut_build` proves a STILLBORN is the COMPILER's refusal. It cannot
+# prove the refusal is about the MUTANT: a tree that does not build
+# unmutated -- master broken, a vendored shard out of step -- refuses
+# every mutant with a real `Error:` line, and each scores STILLBORN, out
+# of the denominator, exit 0. So after five STILLBORN rows in a row the
+# unmutated tree (already restored by then) is built once: if it builds,
+# the streak was the mutants and the count starts again; if it does not,
+# the run refuses.
+#
+# Five, and a control rather than a refusal, because a STILLBORN streak
+# is ORDINARY: about one mutant in five is stillborn, and a sites file
+# sorted by file and line clusters the type-changing operators of one
+# def together. A refusal on a streak would end runs for nothing; a
+# control costs one `--no-codegen` build (about 3.5 s) and is right
+# either way. NOT-APPLIED built nothing and leaves the count alone; any
+# mutant that built resets it.
+MUT_STILLBORN_STREAK_MAX="${MUT_STILLBORN_STREAK_MAX:-5}"
+MUT_STILLBORN_STREAK=0
+mut_stillborn_streak_or_refuse() {
+  local verdict="$1"; shift
+  case "$verdict" in
+    NOT-APPLIED) return 0 ;;
+    STILLBORN) MUT_STILLBORN_STREAK=$((MUT_STILLBORN_STREAK + 1)) ;;
+    *) MUT_STILLBORN_STREAK=0 ;;
+  esac
+  if [ "$MUT_STILLBORN_STREAK" -ge "$MUT_STILLBORN_STREAK_MAX" ]; then
+    mut_stillborn_control "$@" || return $?
+    MUT_STILLBORN_STREAK=0
+  fi
+  return 0
+}
+
+#     mut_stillborn_control <shard-dir> <flake> <log>
+mut_stillborn_control() {
+  local got
+  if got="$(mut_build "$@")" && [ "$got" = BUILT ]; then return 0; fi
+  echo "mutation: REFUSING -- $MUT_STILLBORN_STREAK STILLBORN rows in a row, and the" \
+       "UNMUTATED tree does not build either ($3). The compiler is refusing the" \
+       "tree, not the mutants." >&2
+  return 11
 }
 
 # `mut_run_with_deadline` with the COMMAND's output in a log and its

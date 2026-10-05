@@ -53,6 +53,14 @@
 # command through it read status `127` -- command not found -- which is
 # a fourth sandbox fact of the same kind as the three above.
 #
+# **`selftest-runner.sh` runs here too since lane-mutation-532b**, with
+# `perl` for its `perl -i` edits. It holds the cases for
+# `mut_assert_landed`, the reaper and the deadline, and it was written
+# 15 minutes before this check (`cc789b7c`, `601c6d25`) and never added
+# to it; nothing recorded why. Its cases need live processes and
+# `setsid`, which `util-linux` and `procps` now supply, and it passes in
+# the sandbox.
+#
 # The selftests were made to build their own repo rather than borrow the
 # one they stand in precisely so this check can exist -- see the commit
 # before this one. A sandbox gets git's tracked set and no `.git`, so the
@@ -64,11 +72,12 @@
     {
       checks.burl-mutation-selftest =
         pkgs.runCommand "burl-mutation-selftest"
-          { nativeBuildInputs = [ pkgs.git pkgs.crystal pkgs.util-linux pkgs.procps ]; } ''
+          { nativeBuildInputs = [ pkgs.git pkgs.crystal pkgs.util-linux pkgs.procps pkgs.perl ]; } ''
           cp -r ${../../mutation} mutation
           chmod -R u+w mutation
           export HOME=$TMPDIR
           bash mutation/selftest-gate.sh
+          bash mutation/selftest-runner.sh
           bash mutation/selftest-mutations.sh
           touch $out
         '';
