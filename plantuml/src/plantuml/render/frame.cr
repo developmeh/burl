@@ -7,6 +7,7 @@ module PlantUML::Render
   # takes the skinparam rather than refusing it by name.
   DiagramChecks.accept_skinparam("footbox")
   DiagramChecks.accept_skinparam("boxpadding")
+  DiagramChecks.accept_skinparam("minclasswidth")
 
   # One `box ... end box` (§8.12), as 1.2026.8 lays it out (`Doll`,
   # `Dolls`, at v1.2026.8 / 149874a; ruling I). Measured 2026-10-05 on

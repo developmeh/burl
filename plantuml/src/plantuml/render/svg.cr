@@ -38,8 +38,8 @@ module PlantUML::Render
           lifeline(io, c, breaks, title(c.participant, layout.context.diagram.hides.stereotype?))
           ops.after_lifeline?(c.index).try { |extra| io << extra.to_s }
         end
-        layout.columns.each { |c| head(io, c.head, c.head_name) }
-        layout.columns.each { |c| (f = c.foot) && (n = c.foot_name) && head(io, f, n) }
+        layout.columns.each { |c| Heads.draw(io, c.participant.kind, c.head, c.head_name, false) }
+        layout.columns.each { |c| (f = c.foot) && (n = c.foot_name) && Heads.draw(io, c.participant.kind, f, n, true) }
         io << ops.body.to_s
         layout.legend.try { |l| legend(io, l) unless l.top? }
         io << %(</g></svg>)
@@ -88,12 +88,6 @@ module PlantUML::Render
     def self.title(p : Participant, hide_stereotype : Bool = false) : String
       text = (s = p.stereotype) && !hide_stereotype ? "<<#{s}>>" : p.name
       text.gsub { |ch| ch.ascii_alphanumeric? || ch.in?(' ', '-', '_', '.') ? ch : '.' }
-    end
-
-    private def self.head(io : IO, r : Rect, name : TextRun) : Nil
-      io << %(<rect fill="#E2E2F0" height="#{num(r.h)}" rx="2.5" ry="2.5" style="stroke:#181818;stroke-width:0.5;" )
-      io << %(width="#{num(r.w)}" x="#{num(r.x)}" y="#{num(r.y)}"/>)
-      text(io, name)
     end
 
     # A message: its head polygon, its shaft, its label's texts.
