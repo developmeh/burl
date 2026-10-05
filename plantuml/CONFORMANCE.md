@@ -257,7 +257,7 @@ takes the whole diagram down.
 | `== text ==` is a divider across every lifeline | `Divider` | `reads a == divider and its text` |
 | `...` is a delay, and `...text...` a labelled one | `Spacer::Kind::Delay` | `reads ... as a delay, with or without text` |
 | `\|\|\|` is vertical space, and `\|\|42\|\|` is 42 pixels of it | `Spacer::Kind::Gap` | `reads both vertical-gap forms, bare and with a pixel count` |
-| `newpage`, `@newpage` and `newpage title` are lines of the sequence grammar, and the numbering continues across them (01 T43-T47; 06 T22) | `Newpage`, with its title (Paul, 2026-10-04: "Read it now"); `ignore newpage` and `autonewpage` stay refused, `NotImplemented` | `features/01-lexical-and-frame.feature: newpage is read as a page break and the diagram stays renderable`, `features/01-lexical-and-frame.feature: newpage keeps the title written after it`, `features/06-autonumber.feature: The numbering carries across newpage` |
+| `newpage`, `@newpage` and `newpage title` are lines of the sequence grammar, and the numbering continues across them (01 T43-T47; 06 T22) | `Newpage`, with its title (Paul, 2026-10-04: "Read it now"); `ignore newpage` and `autonewpage` stay refused, `NotImplemented` | `features/01-lexical-and-frame.feature: newpage is read as a page break and the diagram stays renderable`, `features/01-lexical-and-frame.feature: newpage keeps the title written after it`, `features/01-lexical-and-frame.feature: @newpage is read as a newpage`, `features/06-autonumber.feature: The numbering carries across newpage` |
 | A `newpage` starts a new page in the drawing (08 §8.10, T46) | Nothing yet: drawing the pages is the renderer's, slice 5's AC | not yet |
 
 ### Autonumber
@@ -277,7 +277,7 @@ takes the whole diagram down.
 |---|---|---|
 | `title`, `header`, `footer`, `caption` take the rest of the line | Four fields on the diagram, the text after a `:` or spaces, with surrounding quotes dropped. An unquoted text needs a letter, digit, `_` or `.`, or the line is refused, as the oracle rejects it. `left`/`right`/`center` before `header` and `footer` is read and not acted on (`formal-spec/01-lexical-and-frame.md`, G19-G23) | `reads title, header, footer and caption` |
 | Any of them may open a block closed by `end title` etc. | Lines joined with newlines, comment lines removed. At most one space between `end` and the keyword; a block that never closes, or holds nothing, is refused on its opening line, and the lines after an unclosed one are read (`formal-spec/01-lexical-and-frame.md`, G20, G22) | `reads a multi-line title terminated by end title` |
-| `legend` ... `end legend`, and the one-line `legend text` | Both refused by name, `NotImplemented`; the block is skipped, the one-line form is not taken for a block | not yet |
+| `legend` ... `end legend`, and the one-line `legend text` | Both read (Paul, 2026-10-04: "Record the words"). `Diagram#legend` is the text, and `#legend_vertical` and `#legend_horizontal` are the position words the block opener wrote, nil for each word not written, which the reference implementation draws as bottom center. The one-line form takes no position: its words are its text. The last legend wins whole, position included. An empty block is refused, out of scope, as the oracle refuses it. Drawing it is the renderer's | `reads a legend's text and its opener's position words, nil when not written (T71-T74, T82)`, `keeps the last legend whole, its position with it (T81)`, `refuses an empty legend block as out of scope, as the oracle does (09 T90, M27)`, `features/01-lexical-and-frame.feature: A one-line legend's position words are its text` |
 
 ### skinparam
 
@@ -373,11 +373,13 @@ history, each count as the check printed it:
   rows, one asserted (it is read, titled, numbered across) and one `not
   yet` (it starts a new page in the drawing). The check printed 86
   rules asserted and 5 `not yet`.
+- **After `legend` was read (2026-10-04, Paul: "Record the words";
+  lane-puml-legend):** its text and position words are recorded, and
+  its row cites its examples. The check printed 87 rules
+  asserted and 4 `not yet`.
 
-The five left say what is still missing. Four are layout, which no
-fold reaches: where a created participant's head is drawn, that a
-message may cross a `box` boundary, what each layout skinparam does to
-geometry, and the pages a `newpage` starts. All four wait on the
-shard's renderer. The fifth, `legend`, is refused by name today; Paul
-has ruled that its text and placement be recorded (plan 193,
-2026-10-04), and the row changes when that lands.
+The four left say what is still missing, and all four are layout,
+which no fold reaches: where a created participant's head is drawn,
+that a message may cross a `box` boundary, what each layout skinparam
+does to geometry, and the pages a `newpage` starts. All four wait on
+the shard's renderer.

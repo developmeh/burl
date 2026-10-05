@@ -118,7 +118,9 @@ Then the diagram's title reads:
   """
 Then the diagram is named "<name>"
 Then the diagram's <title|header|footer|caption> is empty
-Then the diagram's <header|footer|caption> is "<text>"
+Then the diagram's <header|footer|caption|legend> is "<text>"
+Then the diagram's legend is placed <words>   # the position words its block opener wrote, vertical first: "top left", "bottom", "right" (01, G24, S26)
+Then the diagram's legend has no placement    # no position word written: both nil, drawn bottom center (01, T82); a one-line legend takes none (T83)
 Then skinparam "<key>" is "<value>"
 Then skinparam "<key>" affects layout
 Then skinparam "<key>" does not affect layout

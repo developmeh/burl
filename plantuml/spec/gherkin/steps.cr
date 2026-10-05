@@ -267,15 +267,34 @@ module FeatureSteps
     eq(m[1], value, "")
   end
 
-  step(/\Athe diagram's (title|header|footer|caption) is "(.*)"\z/) do |w, m|
+  step(/\Athe diagram's (title|header|footer|caption|legend) is "(.*)"\z/) do |w, m|
     d = w.diagram!
     value = case m[1]
             when "title"  then d.title
             when "header" then d.header
             when "footer" then d.footer
+            when "legend" then d.legend
             else               d.caption
             end
     eq(m[1], value, m[2])
+  end
+
+  # The legend's position words as its block opener wrote them, vertical
+  # first; each word not written is nil (README.md). The step takes the
+  # whole slot, so words it cannot read fail rather than missing the
+  # pattern.
+  step(/\Athe diagram's legend is placed (.*)\z/) do |w, m|
+    d = w.diagram!
+    pm = /\A(?:(top|bottom)(?: (left|right|center))?|(left|right|center))\z/.match(m[1])
+    raise Failure.new("#{m[1].inspect} is not legend position words: [top|bottom] [left|right|center]") unless pm
+    vertical = pm[1]?.try { |v| PlantUML::LegendVertical.parse(v) }
+    horizontal = (pm[2]? || pm[3]?).try { |h| PlantUML::LegendHorizontal.parse(h) }
+    eq("legend placement", {d.legend_vertical, d.legend_horizontal}, {vertical, horizontal})
+  end
+
+  step(/\Athe diagram's legend has no placement\z/) do |w, _|
+    d = w.diagram!
+    eq("legend placement", {d.legend_vertical, d.legend_horizontal}, {nil, nil})
   end
 
   step(/\Askinparam "(.*?)" is "(.*)"\z/) do |w, m|
