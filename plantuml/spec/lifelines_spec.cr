@@ -182,6 +182,17 @@ describe "lifelines and activation (04)" do
       parse("A -> B: hello\ndeactivate B").renderable?.should be_true
     end
 
+    it "accepts deactivate of a participant never activated straight after a group end (T60)" do
+      parse("participant A\nparticipant B\nalt x\nend\ndeactivate A").renderable?.should be_true
+    end
+
+    # Row B13 of 04's *Where burl differs*: a divider is an anchor at
+    # 87fe16c, so nothing refuses this; 1.2026.3 exits 200 with
+    # "You cannot deactivate here".
+    it "follows 87fe16c, not the 1.2026.3 oracle, on a deactivate straight after a divider with no message before it (T60)" do
+      parse("participant A\nparticipant B\n== d ==\ndeactivate A").renderable?.should be_true
+    end
+
     it "refuses a bare deactivate with nothing on the stack (T54)" do
       d = parse("A -> B : one\ndeactivate")
       u = d.elements[1].as(PlantUML::Unsupported)

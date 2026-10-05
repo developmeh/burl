@@ -2022,6 +2022,25 @@ anchor. This is the Teoz picture of the 87fe16c divider-anchor rule,
 from the 1.2026.3 binary. It is not yet asserted by a scenario, and
 plan 193's open T33/T55 probe of 87fe16c itself still decides it.
 
+### T60. `deactivate` of a participant never activated: before anything, after a message, after `end`, after a divider (oracle 1.2026.3)
+
+Probed by burl-ff (support seat) and re-run by lane-puml-flips on
+2026-10-04, `oracle.sh utxt` on the 1.2026.3 binary. Each source is
+`participant A` / `participant B`, then the line(s) shown, then
+`deactivate A`:
+
+| between the declarations and `deactivate A` | oracle | burl (`PlantUML.parse`) |
+|---|---|---|
+| `note over A : n` (nothing to anchor to) | exit 200, `You cannot deactivate here` | not renderable: `Unsupported "deactivate"` on line 5 |
+| `A -> B : m` | exit 0 | renderable |
+| `alt x` / `end` | exit 0 | renderable |
+| `== d ==` | exit 200, `You cannot deactivate here` | renderable -- row B13 |
+
+A message or a group `end` before it makes the `deactivate` acceptable
+to both. A divider does so for burl, which follows `87fe16c`'s fold (a
+divider is an anchor), and not for the 1.2026.3 binary (built from
+`208af3a`, where it is not). Not measured against 1.2026.8.
+
 
 ## Where burl differs
 
@@ -2039,7 +2058,7 @@ rows on the activation shorthands from *Messages*, reconciled against the transc
 | Activation nests, and an unbalanced `deactivate` is an error | Nothing checks the balance | **Half wrong.** Nesting is confirmed (T2, T28, T42). An unbalanced `deactivate` is an error only before the first message (T8). After one it is accepted and draws nothing (T4). Split into two rows in `CONFORMANCE.md`, and the parser now refuses the T8 case (B12). |
 
 Where the parser disagreed with the oracle, and what became of each row.
-None of them was a deliberate departure. Rows B1 to B9 and B12 were fixed
+None of B1 to B12 was a deliberate departure; B13 is, and says why. Rows B1 to B9 and B12 were fixed
 in the commit named in the status column; B10 and B11 are area 03's to
 fix, because both live in `Parser::MESSAGE` and `Message`
 (`src/plantuml/arrows.cr`).
@@ -2058,6 +2077,7 @@ fix, because both live in `Parser::MESSAGE` and `Message`
 | B10 | `A -> B ++ ++ : twice` | Not a sequence message; the oracle draws a class diagram | One `Message`, `#activates?` true, renderable | T45 | DEFECT (open): area 03's D16, in `Parser::MESSAGE`'s `act` group (`arrows.cr`). The scenario is `@defect` |
 | B11 | `A -> B ++ #gold : x` | `#gold` colours B's bar | `Message` has no field for it, so the colour is dropped. This is consistent with CONFORMANCE's "Colour, anywhere" row | T17, T47 | DEFECT (open): the field belongs on `Message` (`arrows.cr`, area 03; its D15 is the same colour without an activation). `Message` also does not tell `++--` from `--++`, which the depth fold will need |
 | B12 | The refusals in *What is refused* | Exit 200 | All parse as renderable. They are the renderer's to refuse, and the feature asserts them as `@renderer` | T7, T8, T19, T29, T30, T54, T56 | FIXED (44fb5e9f): the refused element becomes `Unsupported` (`OutOfScope`, the oracle's message in `#detail`), the pass stopping at the first. It follows `87fe16c`'s fold, so T55 is accepted where 1.2026.3 refuses it (*Open questions* 1). Two edges were probed rather than read: `**` straight after `...` is accepted, and `A -> A --++` is accepted, so the "already done" refusal is for lifeline commands only |
+| B13 | `deactivate A` straight after `== d ==`, with no message before it | Exit 200, `You cannot deactivate here` (1.2026.3) | Renderable | T60 | DIFFERS, deliberately (recorded 2026-10-04, plan 193): burl follows the `87fe16c` sources, where a divider anchors the event; 1.2026.3 refuses with `You cannot deactivate here`; unmeasured against 1.2026.8. *Open questions* 1 settles it with T33 and T55. Asserted by `spec/lifelines_spec.cr`'s "follows 87fe16c, not the 1.2026.3 oracle, on a deactivate straight after a divider with no message before it (T60)" |
 
 The old parser gave B1 to B3 and B7 the reason `OutOfScope` and the text
 "not a line of the sequence grammar", which was the `else` branch of

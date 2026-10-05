@@ -114,10 +114,10 @@ Out of scope, stated here rather than discovered:
 | A declaration may carry `<<stereotype>>`, `order N`, `[[url]]` and `#colour`, **in that order** | All read; a line with them out of order, or with any other trailing text, is refused. The colour must be one the oracle knows (a name, 3/6/8-digit hex, or a two-colour gradient) and is then recorded and not acted on | `reads an alias, a stereotype and a colour off one declaration` |
 | `order N` customises column position | **A stable sort by `order`, a participant with no `order` counting as 0**, over the participants in the order they were last inserted. See below | `puts every unordered participant before every ordered one, whatever the source order` |
 | Ordered participants sort among themselves | Ascending by the number; equal numbers keep insertion order | `sorts the ordered participants among themselves, ascending` |
-| A positive `order` does not reach the left edge; `order 0` is no order; a negative `order` does | Positive orders sort after every unordered participant, `order 0` keeps its place, `order -1` draws first (`formal-spec/02-participants.md`, T29, T30; the zero and negative cases are asserted in `spec/participants_spec.cr`, D2, which this check does not read) | `does not let a low order number jump ahead of an unordered participant` |
-| Re-declaring a participant moves it and changes nothing else | Moved to the end of its order group and into the box open now; kind, display, order, stereotype and colour on the line are ignored (`02-participants.md`, D3) | not yet -- asserted in `spec/participants_spec.cr` (D3), which this check does not read |
+| A positive `order` does not reach the left edge; `order 0` is no order; a negative `order` does | Positive orders sort after every unordered participant, `order 0` keeps its place, `order -1` draws first (`formal-spec/02-participants.md`, T29, T30, D2) | `does not let a low order number jump ahead of an unordered participant`, `treats order 0 as no order, so it keeps its place (T30)`, `draws a negative order before every participant without one (T29)` |
+| Re-declaring a participant moves it and changes nothing else | Moved to the end of its order group and into the box open now; kind, display, order, stereotype and colour on the line are ignored (`02-participants.md`, D3) | `features/02-participants.feature: Re-declaring a participant inside a box moves it into the box`, `moves a re-declared participant to the end of its order group (T35)`, `ignores the order a re-declaration gives (T36)`, `ignores the kind a re-declaration gives (T37)`, `ignores the display, stereotype and colour a re-declaration gives (T38)` |
 | `box "Label" ... end box` groups adjacent columns | Recorded on each participant: `#enclosure` is the innermost `Box`, `#box` its label (`""` for an unlabelled box), and boxes nest through `Box#parent`. It does not reorder anything | `records the box a participant was declared inside` |
-| A participant's display name is **not** an addressable id | `participant "Long Name" as L` then `"Long Name" -> Bob` makes a *second* column, in the oracle. This shard agrees by construction: lookup is by id | not yet -- asserted only indirectly, by the id rule above |
+| A participant's display name is **not** an addressable id | `participant "Long Name" as L` then `"Long Name" -> Bob` makes a *second* column, in the oracle. This shard agrees by construction: lookup is by id | `features/02-participants.feature: A display name is not an id, and naming it makes a new participant` |
 
 #### `order` is a stable sort, and it took two rounds of probes
 
@@ -212,9 +212,10 @@ was never reached.
 | `activate` / `deactivate` / `destroy` name a participant | `Lifeline::Action` | `reads activate, deactivate and destroy, with an optional colour` |
 | `activate X #colour` tints the activation bar | Read, recorded, not acted on | `reads activate, deactivate and destroy, with an optional colour` |
 | `return` is a dotted reply that also deactivates | Its own element, not a message -- it names no participants and a renderer has to resolve it against the activation stack | `reads return as its own element rather than as a message` |
-| `create X` before a message draws the participant at that point | Parsed as a `Lifeline::Action::Create`; the *vertical* placement it implies is a renderer question | not yet |
-| Activation nests | Nothing to parse: nesting is the renderer's depth fold (04, T2, T28, T42) | not yet |
-| An unbalanced `deactivate` is an error only before the first message, group `end` or `==` divider; after one it is accepted and draws nothing (04, T8, T4) | Refused as `Unsupported`, with the oracle's message, by the parser's pass over the activation fold's refusals, as are the rest of 04's *What is refused* | not yet cited here: `conformance-check.sh` reads only `spec/plantuml_spec.cr`, and the examples are in `spec/lifelines_spec.cr` (`refuses deactivate and destroy before any message of a participant never activated (T8)`, `accepts deactivate of an inactive participant after a message (T4)`) |
+| `create X` before a message makes that message the creating one | Parsed as a `Lifeline::Action::Create`; the activation fold (`PlantUML::ActivationFold`) names the message that creates the participant (04, T18) | `features/04-lifelines-and-activation.feature: create before a message makes that message the creating one` |
+| The created participant's head is drawn in that message's row | Nothing yet: this is the layout's (08, §8.11), slice 5's to draw | not yet |
+| Activation nests | The activation fold's depth (04, *The depth fold*; T2, T42, T43) | `features/04-lifelines-and-activation.feature: a second activate of an active participant nests`, `features/04-lifelines-and-activation.feature: three nested self-activations reach depth three`, `features/04-lifelines-and-activation.feature: two activates before any message nest` |
+| An unbalanced `deactivate` is an error only before the first message or group `end`; after one it is accepted, and draws no bar (04, T8, T4, T60) | Refused as `Unsupported`, with the oracle's message, by the parser's pass over the activation fold's refusals, as are the rest of 04's *What is refused*. After a `==` divider burl accepts it where 1.2026.3 refuses: see *Where this shard deliberately differs* | `refuses deactivate and destroy before any message of a participant never activated (T8)`, `accepts deactivate of an inactive participant after a message (T4)`, `accepts deactivate of a participant never activated straight after a group end (T60)`, `features/04-lifelines-and-activation.feature: deactivate of an inactive participant after a message is accepted` |
 
 ### Notes
 
@@ -225,7 +226,7 @@ was never reached.
 | `hnote` is a hexagon and `rnote` is a rectangle | `NoteShape` | `reads hnote and rnote as note shapes` |
 | A note may carry a background colour before its `:` | Read, recorded, not acted on | `reads a note's background colour without acting on it` |
 | A note may name a participant that does not exist yet | It is created, like any first mention | `reads every note placement` |
-| `note over X, Y` spans the columns *between* X and Y as well | The span is a renderer question; this records the two named ends | not yet |
+| `note over X, Y` spans the columns *between* X and Y as well | The note fold resolves the span from the two named ends, in either order (05, *The group fold*; T41) | `features/05-groups-notes-dividers.feature: note over two participants spans the columns between them`, `features/05-groups-notes-dividers.feature: note over two participants written in reverse spans the same columns` |
 | Three more placements: `top`, `bottom` (arrow notes, drawn as left notes by 1.2026.3) and `across` (every column); `accross` is rejected by name | `NotePosition::Top`, `::Bottom`, `::Across`, with no participant; `accross` refused, quoting the oracle | `reads note across, one-line and as a block, and refuses accross by the oracle's message (D15, T50, T51)`, `reads note top and note bottom as arrow notes (D22, T60)` |
 | A `:` makes a note one-line, even with no text after it | `note over A :` is a note with text `""`; only a line with no `:` opens a block | `reads a colon with no text as a one-line empty note and keeps the rest (D20, T58)` |
 | A block note loses only the indentation its lines share | The rest is kept, so `  four` over `two` stays indented | `removes only the indentation a block note's lines share (D31, T99)` |
@@ -241,8 +242,8 @@ was never reached.
 | `end` followed by any words closes a group: `end group`, `end alt`, `end note`, `end whatever words` (area 05, T12, T94). `end box` is not one of them: it is the box's closer, claimed before grouping | One rule, `end` plus any comment | `accepts end group as well as a bare end`, `reads end followed by any words, end note included, as closing a group (D6, T12, T94)` |
 | `group Label [second]` draws a second label on the frame -- on `group` only; any other keyword keeps the bracket in its label (area 05, T6) | `#secondary_label`, split off `group` only | `reads a group's bracketed second label`, `splits a trailing bracket off group only (D5, T6)` |
 | A group's label is free text | `loop 1000 times` is one label, not a count | `reads every group-opening keyword` |
-| An unclosed group is not an error to the oracle | Nothing checks the balance here either | not yet |
-| Groups nest | The elements are a flat stream with open/close markers; nesting is the renderer's to rebuild | not yet |
+| An unclosed group is not an error to the oracle | Not an error here either: the diagram stays renderable, and the group fold records the group as not closed (05, T18, T20) | `features/05-groups-notes-dividers.feature: an unclosed group does not stop a diagram being renderable`, `features/05-groups-notes-dividers.feature: a group left open at the end is not closed` |
+| Groups nest | The elements are a flat stream with open/close markers; the group fold rebuilds the nesting, the first `end` closing the innermost open group (05, T13) | `features/05-groups-notes-dividers.feature: a group opened inside another is nested in it`, `features/05-groups-notes-dividers.feature: the first end after a nested start closes the nested group`, `does not nest two sibling groups (fold step 2)` |
 
 `and` deserves the emphasis it gets. Mermaid separates `par` branches
 with `and`, so it is the first thing a hand reaches for, and PlantUML's
@@ -326,6 +327,7 @@ areas that own them (`formal-spec/09-errors-and-refusal.md`, N9).
 | A line the sequence grammar rejects | Reclassifies the whole diagram into a Graphviz family, then fails on `dot` | Keeps it a sequence diagram with one `Unsupported` element | The reclassification is an artefact of one binary dispatching on content. Reporting "line 4 is not sequence syntax" is the same information without the stack trace |
 | Colour, anywhere | Drawn | Read, recorded, ignored | burl draws in its own theme; a `#99FF99` in somebody's note is information about the source, not an instruction |
 | Case of a keyword | `Participant` and `participant` both work | Both, via case-insensitive matching | Matching, not a difference -- recorded because it is easy to lose |
+| `deactivate X` straight after a `==` divider, with no message before it | 1.2026.3 exits 200, `You cannot deactivate here` (04, T60); unmeasured against 1.2026.8 | Accepted: the diagram is renderable (`spec/lifelines_spec.cr`, "follows 87fe16c, not the 1.2026.3 oracle, on a deactivate straight after a divider with no message before it (T60)") | burl follows the `87fe16c` sources, where a divider anchors the event; the 1.2026.3 binary is built from `208af3a`, where it does not. 04's *Open questions* 1 settles which commit's fold is right, with T33 and T55 (04 row B13) |
 
 ## What is not here at all
 
@@ -346,16 +348,28 @@ Named rather than left to be discovered, and none of these is a bug:
 
 ## Counting the rows
 
-At the first landing: **67 rules asserted by a named example, 13 marked
-`not yet`.** `conformance-check.sh` prints both numbers on every run, so
-the ratio is a thing you can watch move rather than a thing this
-paragraph claims -- and if this paragraph and the check disagree, the
-check is right.
+`conformance-check.sh` prints both numbers on every run, so the ratio is
+a thing you can watch move rather than a thing this paragraph claims --
+and if this paragraph and the check disagree, the check is right. The
+history, each count as the check printed it:
 
-The thirteen are worth reading as a list rather than as a shortfall.
-Nine of them are *layout* questions wearing grammar clothes -- what
-`note over A, B` spans, where a `create` puts a lifeline's head, which
-number a message gets, what `maxMessageSize` does to a wrap. Those do
-not belong in a parser and were never going to be answered here. The
-remaining four are real gaps: `**` and `!!`, `autonumber resume M`,
-`legend`, and `hide` of anything but the footbox.
+- **First landing:** 67 rules asserted by a named example, 13 marked
+  `not yet`.
+- **After plan 193's parser fixers (slice 3, 2026-09-26):** 75 rules by
+  84 citations, 13 `not yet`. The thirteen were by then mostly *layout*
+  questions wearing grammar clothes -- what `note over A, B` spans,
+  where a `create` puts a lifeline's head, which number a message gets,
+  how activations and groups nest -- that a parser was never going to
+  answer.
+- **After plan 193's folds (slice 4, 2026-10-04):** the activation,
+  group and numbering folds answer most of them, and a row may now cite
+  a Gherkin scenario as well as a spec `it`. 85 rules by 107
+  citations, 4 `not yet`.
+
+The four left say what is still missing. Three are layout, which no
+fold reaches: where a created participant's head is drawn, that a
+message may cross a `box` boundary, and what each layout skinparam does
+to geometry. All three wait on the shard's renderer. The fourth,
+`legend`, is refused by name today; Paul has ruled that its text and
+placement be recorded (plan 193, 2026-10-04), and the row changes when
+that lands.
