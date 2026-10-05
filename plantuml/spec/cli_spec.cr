@@ -197,4 +197,32 @@ describe "the plantuml command line (slice 7)" do
     r = CLISpec.run(["-tsvg"])
     {r.rc, r.stderr.starts_with?("usage:")}.should eq({1, true})
   end
+
+  # burl-ff's light pass on the CLI (2026-10-05): a refusal the layout
+  # raises names its line too, and an unframed source counts from 1.
+  describe "line numbers" do
+    it "names the line of a skinparam or a heading the layout refuses" do
+      bg = "@startuml\nA -> B : m\nB -> A\nskinparam backgroundColor red\n@enduml\n"
+      r = CLISpec.run(["-tsvg", "-pipe"], bg)
+      {r.rc, r.stderr.lines[0, 2]}.should eq({200, ["ERROR", "3"]})
+      r.stdout.should contain("line 4: skinparam backgroundColor")
+      CLISpec.run(["-tsvg", "-pipe"], "@startuml\ntitle T\nA -> B\n@enduml\n").stderr.lines[1].should eq("1")
+      CLISpec.in_dir({"bg.puml" => bg}) do |dir|
+        path = File.join(dir, "bg.puml")
+        CLISpec.run(["-tsvg", path]).stderr.lines[0].should eq("Error line 4 in file: #{path}")
+      end
+    end
+
+    it "names the last of several lines setting one skinparam, which is the one that holds" do
+      src = "@startuml\nskinparam backgroundColor red\nA -> B\nskinparam backgroundColor blue\n@enduml\n"
+      CLISpec.run(["-tsvg", "-pipe"], src).stderr.lines[1].should eq("3")
+    end
+
+    it "counts an unframed source's lines from 1, as the oracle does, and a framed one's from its @startuml" do
+      {"no blocks here\n" => "1", "A -> B : m\nfoo bar baz\n" => "2", "@startuml\nfoo bar baz\n@enduml\n" => "1"}.each do |src, line|
+        {src, CLISpec.run(["-tsvg", "-pipe"], src).stderr.lines[1]?}.should eq({src, line})
+        {src, CLISpec.run(["-syntax"], src).stdout.lines[1]?}.should eq({src, line})
+      end
+    end
+  end
 end
