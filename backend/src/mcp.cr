@@ -145,6 +145,14 @@ if Burl::SchemaKnowledge.from_the_future?(database.db)
               "current build."
 end
 
+# Plan 309, slice 1: the cc-uds socket of the Claude session that
+# launched this server (its parent), or none and why -- one line on
+# stderr, before the client's `initialize` is read. Slice 2 announces
+# answered questions there; this line is how a person sees which session
+# that would be, or that it would be none. After the relaunch above, so a
+# superseding build reports for itself.
+STDERR.puts "burl-mcp: session socket: #{Burl::MCP::SessionSocket.resolve.describe}"
+
 begin
   tools = Burl::MCP::Tools.new(Burl::Notes.new(database.db), database)
   Burl::MCP::Server.new(Burl::MCP::Protocol.new(tools, server_version: Burl::VERSION)).run
