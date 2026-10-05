@@ -85,6 +85,20 @@ module Burl
       end
     end
 
+    # Whether two link targets, or a target and a title, are the same
+    # target: the sentence above, as the one predicate every "is this the
+    # same link" answer outside resolution asks (#395, #393).
+    #
+    # It exists because three UI sites each wrote their own -- two with
+    # `String#compare(case_insensitive: true)`, one with `#downcase`, both
+    # Unicode folds -- and a Unicode fold agrees with this one on every
+    # ASCII title and calls `École` and `école` one target, which
+    # resolution does not. So a working link drew dangling and a dangling
+    # one vanished from LINKS OUT, on exactly the titles nobody tested.
+    def self.same_target?(a : String, b : String) : Bool
+      resolution_key(a) == resolution_key(b)
+    end
+
     # The stable id a virtual note carries: pure function of the
     # resolution key, so any device, any session, derives the same id
     # for the same target with zero coordination and zero storage

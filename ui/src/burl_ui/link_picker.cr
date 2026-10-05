@@ -354,14 +354,26 @@ module Burl
       # ones -- an archived note is a note you can still mean, and
       # burying it in a completion list is the isolation Paul ruled
       # against.
+      #
+      # **Two folds, on purpose, and named apart (#393).** "Exact" is the
+      # question resolution answers -- would a `[[link]]` with this text
+      # reach this note -- so it is `LinkIdentity.same_target?`, the
+      # ASCII-only fold, and the exact row cannot disagree with the create
+      # row below it. "Starts with" is a search question (what could this
+      # become), and a Unicode lowercase reads better there.
+      #
+      # Measured 2026-10-05: through `#run` the two never disagree on the
+      # exact row, because `search_titles_like` is SQLite `LIKE`, itself
+      # ASCII-only -- `'École' LIKE '%école%'` is 0, so `École` is never a
+      # candidate for `école`. The shared rule is here anyway: it is what
+      # the row claims, and it keeps holding if that prefilter changes.
       private def self.rank(hits : Array({Int64, String, Bool}),
                             query : String) : Array({Int64, String, Bool})
-        lower = query.downcase
+        search_fold = query.downcase
         hits.sort_by do |(_, title)|
-          folded = title.downcase
-          if folded == lower
+          if Burl::LinkIdentity.same_target?(title, query)
             0
-          elsif folded.starts_with?(lower)
+          elsif title.downcase.starts_with?(search_fold)
             1
           else
             2

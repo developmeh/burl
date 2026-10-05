@@ -1,0 +1,12 @@
+# #395: `École` exists; `[[École]]` resolves and `[[école]]` does not,
+# because resolution folds ASCII only (LinkIdentity.resolution_key,
+# ADR-0030). The UI must paint and list them exactly so.
+#
+# Red on master on BOTH lines below: the Unicode fold called the working
+# `École` dangling (it matched the dangling `école`), and LINKS OUT
+# dropped the dangling `école` because a resolved `École` was listed.
+mode Tree
+selected 5
+body_links École, école
+body_links_dangling école
+links_out École, école (new)

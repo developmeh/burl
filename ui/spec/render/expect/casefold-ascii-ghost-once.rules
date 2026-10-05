@@ -1,0 +1,9 @@
+# P4 (plan 188's backlog): `[[Ghost]]` and `[[ghost]]` are one target
+# under the ASCII rule -- one resolution key, one derived virtual note --
+# so LINKS OUT lists it once, as its first spelling. Both draw dangling;
+# that line is the control, and holds on master too.
+mode Tree
+selected 5
+body_links Ghost, ghost
+body_links_dangling Ghost, ghost
+links_out Ghost (new)
