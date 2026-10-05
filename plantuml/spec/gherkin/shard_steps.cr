@@ -114,13 +114,10 @@ module ShardSteps
     end
     lines = w.lines!
     pics.each do |pic|
-      got = lines
-      if r = pic.range
-        got = got[r[0] - 1, r[1] - r[0] + 1]? || got
-      end
       what = "T#{m[1]} of #{m[2]}, the #{pic.row ? "row" : pic.fragment ? "fragment" : "picture"} at line #{pic.line}"
-      why = pic.fragment ? TxtTranscripts.fragment_mismatch(pic.lines, got) : TxtTranscripts.mismatch(pic.lines, got)
-      raise Failure.new("#{what}: #{why}") if why
+      if why = TxtTranscripts.compare(pic, lines)
+        raise Failure.new("#{what}: #{why}")
+      end
     end
   end
 

@@ -5,15 +5,16 @@ require "./spec_helper"
 # (208af3a) printed for it with `-tutxt -pipe`, recorded 2026-10-05. They
 # cover what no transcript in `formal-spec/` draws: a wide name, a
 # combining mark, a tab (a control counts -1 in `Wcwidth`), the `\`
-# escapes, and a label pushing a column it does not touch. Compared byte
-# for byte, trailing spaces included: the fixtures are files so that no
-# formatter can strip them.
+# escapes, a label pushing a column it does not touch, a cross at an
+# arrow's tail and hidden messages. Compared byte for byte, trailing
+# spaces included: the fixtures are files so that no formatter can strip
+# them.
 describe "PlantUML::Txt against recorded oracle output" do
   dir = Path[__DIR__, "txt"]
   cases = Dir.glob((dir / "*.puml").to_s).sort
 
   it "finds the recorded cases" do
-    cases.size.should eq(10)
+    cases.size.should eq(12)
   end
 
   cases.each do |puml|

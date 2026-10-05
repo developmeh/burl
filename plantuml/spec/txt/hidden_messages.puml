@@ -1,0 +1,6 @@
+@startuml
+A -[hidden]> B : gone
+A -> B : seen
+B -[hidden]> B : gone too
+B -> B : after
+@enduml
