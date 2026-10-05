@@ -334,18 +334,24 @@ module PlantUML
     NOTE_STYLE  = %q{(?<style>[hr]?note)[ \t\n\x0B\f\r\x{00A0}]*(?:<<(?<stereo1>.*?)>>)?[ \t\n\x0B\f\r\x{00A0}]*}
     NOTE_TAIL   = %q{[ \t\n\x0B\f\r\x{00A0}]*(?:<<(?<stereo2>.*?)>>)?[ \t\n\x0B\f\r\x{00A0}]*(?<color>} + COLOUR + %q{)?[ \t\n\x0B\f\r\x{00A0}]*(?<url>} + NOTE_LINK + %q{)?[ \t\n\x0B\f\r\x{00A0}]*}
 
-    # `of` takes any amount of whitespace here, where the oracle's
-    # one-line form takes exactly one character of it (D16, T52: two
-    # spaces there reclassify the whole diagram as a class diagram).
-    # Undecided -- open question 4 of the spec -- so burl stays lenient.
-    NOTE_ON     = /#{NOTE_PREFIX}#{NOTE_STYLE}(?<pos>right|left|over)[ \t\n\x0B\f\r\x{00A0}]+(?:of[ \t\n\x0B\f\r\x{00A0}]+)?(?<p1>#{QNAME})#{NOTE_TAIL}/i
-    NOTE_OVER2  = /#{NOTE_PREFIX}#{NOTE_STYLE}(?<pos>over)[ \t\n\x0B\f\r\x{00A0}]+(?<p1>#{QNAME})[ \t\n\x0B\f\r\x{00A0}]*,[ \t\n\x0B\f\r\x{00A0}]*(?<p2>#{QNAME})#{NOTE_TAIL}/i
-    NOTE_ACROSS = /\A(?<slash>\/)?[ \t\n\x0B\f\r\x{00A0}]*#{NOTE_STYLE}(?<pos>across|accross)#{NOTE_TAIL}/i
-    NOTE_ARROW  = /\A#{NOTE_STYLE}(?<pos>right|left|bottom|top)#{NOTE_TAIL}/i
+    # `of` takes any amount of whitespace in a block's opener
+    # (`of[%s]+`), and exactly one character of it in the one-line form
+    # (`of[%s]`, `FactorySequenceNoteCommand.java:84, 101`): there, two
+    # spaces leave no sequence command matching, and the oracle draws a
+    # class diagram (D16, T52). Paul ruled 2026-10-05, on open question 4:
+    # refuse it by name. It was read as a note on the participant until
+    # then; the line form is `NOTE_ON` with `of[ws]+` to restore that.
+    NOTE_ON      = /#{NOTE_PREFIX}#{NOTE_STYLE}(?<pos>right|left|over)[ \t\n\x0B\f\r\x{00A0}]+(?:of[ \t\n\x0B\f\r\x{00A0}]+)?(?<p1>#{QNAME})#{NOTE_TAIL}/i
+    NOTE_ON_LINE = /#{NOTE_PREFIX}#{NOTE_STYLE}(?<pos>right|left|over)[ \t\n\x0B\f\r\x{00A0}]+(?:of[ \t\n\x0B\f\r\x{00A0}])?(?<p1>#{QNAME})#{NOTE_TAIL}/i
+    NOTE_OVER2   = /#{NOTE_PREFIX}#{NOTE_STYLE}(?<pos>over)[ \t\n\x0B\f\r\x{00A0}]+(?<p1>#{QNAME})[ \t\n\x0B\f\r\x{00A0}]*,[ \t\n\x0B\f\r\x{00A0}]*(?<p2>#{QNAME})#{NOTE_TAIL}/i
+    NOTE_ACROSS  = /\A(?<slash>\/)?[ \t\n\x0B\f\r\x{00A0}]*#{NOTE_STYLE}(?<pos>across|accross)#{NOTE_TAIL}/i
+    NOTE_ARROW   = /\A#{NOTE_STYLE}(?<pos>right|left|bottom|top)#{NOTE_TAIL}/i
 
-    NOTE_FORMS  = [NOTE_ON, NOTE_OVER2, NOTE_ACROSS, NOTE_ARROW]
-    NOTE_LINES  = NOTE_FORMS.map { |r| Regex.new("#{r.source}:(?<text>.*)\\z", r.options) }
-    NOTE_BLOCKS = NOTE_FORMS.map { |r| Regex.new("#{r.source}\\z", r.options) }
+    NOTE_FORMS = [NOTE_ON, NOTE_OVER2, NOTE_ACROSS, NOTE_ARROW]
+    NOTE_LINES = [NOTE_ON_LINE, NOTE_OVER2, NOTE_ACROSS, NOTE_ARROW].map { |r| Regex.new("#{r.source}:(?<text>.*)\\z", r.options) }
+    # The one-line form as burl read it before Paul's ruling (D16).
+    NOTE_OF_WIDE = Regex.new("#{NOTE_ON.source}:(?<text>.*)\\z", NOTE_ON.options)
+    NOTE_BLOCKS  = NOTE_FORMS.map { |r| Regex.new("#{r.source}\\z", r.options) }
 
     # Any closer closes any participant note, with at most one whitespace
     # character after `end` (G19, T53, T98); an arrow note's block closes
@@ -372,6 +378,11 @@ module PlantUML
         block = true
       end
       style = /\A[&\/ \t\n\x0B\f\r\x{00A0}]*([hr]?note)/i.match(text).try(&.[1].downcase) || "note"
+      if !m && NOTE_OF_WIDE.matches?(text)
+        unsupported(number, raw, style, Unsupported::Reason::OutOfScope,
+          "more than one whitespace character after `of` in a one-line note; no sequence command takes it in the reference implementation, which reads a plain `note` as a class diagram and an `hnote` or `& note` as a syntax error (D16)")
+        return index
+      end
       unless m
         unsupported(number, raw, style, Unsupported::Reason::OutOfScope,
           "not a note the sequence grammar accepts; the reference implementation rejects this line")

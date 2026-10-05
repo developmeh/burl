@@ -94,6 +94,18 @@ describe "area 05: groups, notes, dividers" do
       d.participant?("C").should be_nil
     end
 
+    # Paul's ruling, 2026-10-05: refuse by name (open question 4).
+    it "refuses more than one whitespace character after of in a one-line note, and reads it in a block (D16, T52, T115)" do
+      ["note left of  A : x", "note right of  A : x", "hnote left of  A : x", "& note left of  A : x"].each do |line|
+        d = parse("@startuml\nA -> B : m1\n#{line}\n@enduml")
+        {line, d.unsupported.map { |u| {u.line_number, u.message.includes?("more than one whitespace character after `of`")} }}.should eq({line, [{3, true}]})
+      end
+      ["note left of  A\nbody\nend note", "note left of\tA : x", "note left  of A : x", "note over  A : x", "note left of A  : x"].each do |src|
+        d = parse("@startuml\nA -> B : m1\n#{src}\n@enduml")
+        {src, d.renderable?}.should eq({src, true})
+      end
+    end
+
     it "refuses a note on the diagram's edge, as the oracle does (D17, T54)" do
       d = parse("@startuml\n[-> A : m1\nnote left of [ : on the edge\n@enduml")
       reasons(d).should eq [{3, "note", PlantUML::Unsupported::Reason::OutOfScope}]

@@ -60,10 +60,36 @@ module PlantUML
       s.lstrip { |c| JAVA_SPACE.includes?(c) }.rstrip { |c| c.ord <= 0x20 }
     end
 
+    # U+000B on a line with no other whitespace (03 T166). `[%s]` takes it,
+    # but the oracle tries a command whose pattern has a bare `[%s]+`
+    # between its words only on a line holding a space, a tab, CR, LF, FF
+    # or U+00A0 (`RegexConcat.java:141-151`, `FoxSignature.java:48-79`,
+    # `RegexLeaf.java:160-162`). So `participant\vA` is a syntax error
+    # there, and `alt\va`, `box\v"b"` and `hide\vfootbox`, whose patterns
+    # nest it or have none, are read. These are the commands burl reads
+    # that have one, read from v1.2026.3's sources.
+    FOX_SPACE = /[ \t\n\f\r\x{00A0}]/
+    VT_ONLY   = [
+      /\A(?:participant|actor|create|boundary|control|entity|queue|database|collections|activate|deactivate|destroy|autoactivate|autonewpage|skin|skinparam|skinparamlocked|scale|minwidth|page|sprite|set|url|!pragma|!assume)\x0B/i,
+      /\Aautonumber\x0B+(?:inc|resume|stop)/i,
+      /\A(?:hide|show)\x0B(?!\x0B*footbox\z)/i,
+      /\Aref(?:#\w+)?\x0B/i,
+    ]
+
+    private def vt_only?(text, raw, number) : Bool
+      return false if !text.includes?('\v') || FOX_SPACE.matches?(text)
+      notes = {NOTE_LINES, NOTE_BLOCKS}.any? { |forms| forms[0, 2].any?(&.matches?(text)) }
+      return false unless notes || VT_ONLY.any?(&.matches?(text))
+      unsupported(number, raw, text.split('\v').first, Unsupported::Reason::OutOfScope,
+        "U+000B is the only whitespace on the line, and the reference implementation does not try this command then")
+      true
+    end
+
     # Handle one body line. Returns the index to continue reading from,
     # which the multi-line forms advance past their own terminator.
     private def dispatch(text, raw, number, lines, index) : Int32
       case
+      when vt_only?(text, raw, number)
       when text.starts_with?('!')
         preprocessor(number, raw, text)
       when i = skinparam_area(text, raw, number, lines, index)

@@ -514,4 +514,25 @@ describe "area 03: control characters and Java's line breaks (D27, D28)" do
       {src, d.renderable?}.should eq({src, true})
     end
   end
+
+  # burl-ff's item 9: a command with a bare `[%s]+` between its words is
+  # not tried on a line whose only whitespace is U+000B (T166).
+  it "D30: U+000B alone between a command's words is refused where the oracle does not try the command (T166)" do
+    [
+      "participant\vC", "actor\vC", "participant\v\"Long\"\vas\vL", "activate\vA", "activate A\nA -> B : m\ndeactivate\vA",
+      "create\vC\nA -> C : c", "autoactivate\von", "autonumber\nautonumber\vstop", "autonumber 1.1\nautonumber\vinc\vA",
+      "hide\vunlinked", "show\vunlinked", "hide\vcircle", "skinparam\vmaxMessageSize\v50", "scale\v2", "!pragma\vteoz\vtrue",
+      "note\vover\vA\nbody\nend note", "note\vover\vA,B:x", "note\vleft\vof\vA:n", "ref\vover\vA:r",
+    ].each do |src|
+      d = PlantUML.parse(framed(src))
+      {src, d.unsupported.any?(&.message.to_s.includes?("U+000B is the only whitespace"))}.should eq({src, true})
+    end
+    [
+      "participant\vA as B", "skinparam\vmaxMessageSize 50", "activate\vA #red", "note\vover\vA : n",
+      "alt\va\nA -> B : x\nend", "box\v\"b\"\nparticipant C\nend box", "hide\vfootbox", "title\vT", "autonumber\v10",
+    ].each do |src|
+      d = PlantUML.parse(framed(src))
+      {src, d.renderable?}.should eq({src, true})
+    end
+  end
 end

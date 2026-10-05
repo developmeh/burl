@@ -4315,6 +4315,27 @@ A -> B : m
 The `-tutxt` picture of each linked note is byte-identical to the same
 note without its link: text art draws no link.
 
+### T115. Whitespace after `of` in a participant note, one-line and block
+
+Measured 2026-10-05 by lane-puml-parse2 with the 1.2026.3 / 208af3a
+binary run directly (`-syntax`), each line after `A -> B : m1` (`⇥`
+for a tab):
+
+| line | `-syntax` |
+|---|---|
+| `note left of  A : x`, `note right of  A : x` | `CLASS (3 entities)` (T52) |
+| `hnote left of  A : x`, `& note left of  A : x` | `ERROR 2` |
+| `note left of  A`, `body`, `end note` (a block) | `SEQUENCE (2 participants)` |
+| `note left of⇥A : x`, `note left  of A : x`, `note over  A : x`, `note left of A  : x` | `SEQUENCE (2 participants)` |
+
+`FactorySequenceNoteCommand.java:84` (the block's opener) takes
+`of[%s]+`, and `:101` (the one-line form) `of[%s]`: one character. With
+two, `(?:of[%s])?` cannot take them, `of` is read as the participant,
+and `A` is left over, so no sequence command matches the line. A plain
+`note` line is then a class diagram's; `hnote` and `& note` are
+nobody's. burl's parser afterwards agrees on all nine, and on burl-ff's
+50 U+000B and two-space keyword sources.
+
 ## Where burl differs
 
 ### CONFORMANCE.md's rows for this area, re-read against 1.2026.3
@@ -4378,7 +4399,7 @@ as they read after the fix.
 | D13 | `ref A, B : x` (no `over`) | Syntax error (T37) | `Unsupported "ref"`, **NotImplemented** | **FIXED** (lane 05). Was a defect in the reason. Now `OutOfScope`, naming the missing `over` | -- |
 | D14 | `note over A, B, C` | Syntax error (T49) | A `Note` over three participants | **FIXED** (lane 05). Was a defect. Refused as `Unsupported "note"`, OutOfScope; `C` is not created | `burl refuses note over three participants` |
 | D15 | `note across : x` | Across every column (T50) | `Unsupported "note"` | **FIXED** (lane 05). Was a gap. `NotePosition::Across`, no participants, one-line and block; `accross` is refused OutOfScope with the oracle's own message (T51) | `note across is a note` |
-| D16 | `note left of  A` (two spaces) | Not sequence syntax; reclassified as CLASS, exit 0 (T52) | A `LeftOf` note on A | **OPEN, left as is.** Undecided (open question 4): the oracle does not reject the line, it draws a class diagram, which burl cannot follow. The scenario stays `@differs` with that reason | `burl reads two spaces after of as a note on the participant` |
+| D16 | `note left of  A` (two spaces) | Not sequence syntax; reclassified as CLASS, exit 0 (T52); `hnote` or `& note` a syntax error (T115) | A `LeftOf` note on A | **FIXED** (lane-puml-parse2, 2026-10-05), on Paul's ruling of open question 4 that day: "Refuse by name". The one-line form takes exactly one whitespace character after `of`, as the oracle's `of[%s]` does; more is refused as `Unsupported "note"`, OutOfScope, with its own detail. A block's opener keeps `of[%s]+` (T115). Until then this row said: "OPEN, left as is. Undecided (open question 4): the oracle does not reject the line, it draws a class diagram, which burl cannot follow", and burl read the line as a note on A | `burl refuses two spaces after of in a one-line note`, `burl reads two spaces after of in a block note's opener` |
 | D17 | `note left of [` | Syntax error (T54) | A `LeftOf` note naming `[` | **FIXED** (lane 05). Was a defect. A note's participant must be a `qname`; refused OutOfScope | `burl refuses a note on the diagram's edge` |
 | D18 | `/ note ...` (merge onto the previous row) | Accepted, deprecated (T56) | `Unsupported "/"` | **FIXED** (lane 05). Was a gap. A leading `/` or `&` is read as `Note#merged?` | `a leading slash merges a note onto the previous note's row` |
 | D19 | `note over A <<warn>> : x` | The stereotype styles the note; participants stay A and B (T57) | Creates a participant `A <<warn>>` | **FIXED** (lane 05). Was a defect. The stereotype, in either slot, is `Note#stereotype`, read and not acted on | `a note stereotype is not part of the participant name` |
@@ -4416,7 +4437,10 @@ as they read after the fix.
    configuration in this environment or a real renderer behaviour.
    *Settles it:* the same probes on a machine with fontconfig, and under
    1.2026.8.
-4. **Should burl refuse the lenient cases the oracle rejects?** These
+4. **Settled 2026-10-05: refuse by name** (Paul, on plan 193; recorded in
+   CONFORMANCE.md, *What it refuses*). D14, D17, D24 and D30 already
+   were; D16 is refused since lane-puml-parse2's item 10. The question
+   was: **Should burl refuse the lenient cases the oracle rejects?** These
    are D14, D16 (two spaces after `of`), D17, D24 and D30. burl's rule
    is to refuse what the oracle rejects (`CONFORMANCE.md`, *What it
    refuses*). D16 is odd, because the oracle does not reject it: it

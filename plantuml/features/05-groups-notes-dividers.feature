@@ -1685,18 +1685,32 @@ Feature: Groups, notes, dividers, delays, gaps and references
     When it is syntax-checked by the oracle
     Then the oracle's output contains "CLASS"
 
-  # deliberate (for now): undecided, open question 4 of the spec. The
-  # oracle does not reject this line, it reclassifies the whole diagram
-  # as a class diagram (T52), which burl cannot follow; burl reads it as
-  # the note it was plainly meant to be.
-  @parser @differs
-  Scenario: burl reads two spaces after of as a note on the participant
+  # Paul ruled 2026-10-05 (open question 4): refuse by name. The oracle
+  # has no sequence command for the line and draws a class diagram (T52);
+  # only the one-line form takes exactly one character after `of`.
+  @parser
+  Scenario: burl refuses two spaces after of in a one-line note
     # T52; D16
     Given the diagram:
       """
       @startuml
       A -> B : m1
       note left of  A : two spaces after of
+      @enduml
+      """
+    When it is parsed
+    Then line 3 is unsupported as "note"
+
+  @parser
+  Scenario: burl reads two spaces after of in a block note's opener
+    # T115; D16: the block form is `of[%s]+`
+    Given the diagram:
+      """
+      @startuml
+      A -> B : m1
+      note left of  A
+      body
+      end note
       @enduml
       """
     When it is parsed
