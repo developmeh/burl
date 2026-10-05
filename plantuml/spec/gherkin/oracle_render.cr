@@ -47,6 +47,9 @@ module OracleRender
     "skinparam sequenceMessageAlign center\nA -> A : two\\nlines\nA -> B : x",
     "A -> B : one\n& C -> D : a two\\nline\nA -> D : after",
     "A -> B\n& C -> D\nB -> C : x",
+    # Slice 5: hide unlinked, footbox and stereotype.
+    "hide unlinked\nparticipant A\nparticipant C\nparticipant B\nA -> B : hi",
+    "hide footbox\nhide stereotype\nparticipant A <<S>>\nA -> B : hi",
   ]
 
   def self.source(body : String) : String
@@ -102,7 +105,7 @@ module OracleRender
     o = geometry(oracle.stdout, source)
     s = geometry(shard_svg(source), source)
     d = PlantUML.parse(source)
-    refs = d.participants.flat_map { |p| ["the lifeline", "the head", "the footbox"].map { |k| "#{k} of #{p.id.inspect}" } }
+    refs = PlantUML::UnlinkedFold.columns(d).flat_map { |p| ["the lifeline", "the head", "the footbox"].map { |k| "#{k} of #{p.id.inspect}" } }
     d.messages.each_with_index(1) do |m, n|
       refs << (m.from == m.to ? "the self-loop of message #{n}" : "message #{n}'s arrow")
       # A label's box: where its texts are, which no other ref sees
@@ -112,7 +115,10 @@ module OracleRender
     refs += ["the left edge of the diagram", "the top edge of the diagram"]
     refs.each do |text|
       ref = GeometrySteps.parse_ref(text)
-      a, b = o.box!(ref), s.box!(ref)
+      # Absent on both sides is agreement (a footbox under `hide footbox`).
+      a, b = o.box(ref), s.box(ref)
+      next if a.nil? && b.nil?
+      raise OracleSteps::Failure.new("#{text}: the oracle draws #{a ? show(a) : "nothing"}, the shard #{b ? show(b) : "nothing"}") unless a && b
       next if same?(a, b)
       raise OracleSteps::Failure.new("#{text}: the oracle draws #{show(a)}, the shard #{show(b)}")
     end

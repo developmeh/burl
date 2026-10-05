@@ -52,8 +52,9 @@ module PlantUML::Render
     property left : Float64 = 0.0
     property head : Rect = Rect.new(0, 0, 0, 0)
     property head_name : TextRun = TextRun.new("", 0, 0, 0, 0)
-    property foot : Rect = Rect.new(0, 0, 0, 0)
-    property foot_name : TextRun = TextRun.new("", 0, 0, 0, 0)
+    # nil under `hide footbox` (T47).
+    property foot : Rect? = nil
+    property foot_name : TextRun? = nil
     property x : Float64 = 0.0
     property top : Float64 = 0.0
     property bottom : Float64 = 0.0
@@ -406,18 +407,22 @@ module PlantUML::Render
       {"title" => d.title, "header" => d.header, "footer" => d.footer, "caption" => d.caption}.each do |what, value|
         raise Refused.new(what) if value
       end
+      # Until slice 5 draws it: the oracle draws a legend under the body
+      # (`A -> B : hi` with `legend` / `hello` / `endlegend`: 79 by 192
+      # against 79 by 138 without), and master dropped it silently
+      # (burl-ff, 2026-10-05).
+      raise Refused.new("legend") if d.legend
       d.skinparams.each_key do |key|
         raise Refused.new("skinparam #{key}") unless ACCEPTED_SKINPARAMS.includes?(Skinparam.normalize(key))
       end
-      raise Refused.new("hide footbox") unless d.footbox?
-      d.participants.each { |p| participant(p) }
+      UnlinkedFold.columns(d).each { |p| participant(p, d.hides.stereotype?) }
     end
 
-    private def self.participant(p : Participant) : Nil
+    private def self.participant(p : Participant, hide_stereotype : Bool) : Nil
       kind = p.kind.to_s.downcase
       raise Refused.new("#{kind[0].in?('a', 'e', 'i', 'o', 'u') ? "an" : "a"} #{kind} head", p.line_number) unless p.kind.participant?
       raise Refused.new("a participant in a box", p.line_number) if p.enclosure
-      raise Refused.new("a participant's stereotype", p.line_number) if p.stereotype
+      raise Refused.new("a participant's stereotype", p.line_number) if p.stereotype && !hide_stereotype
       raise Refused.new("a participant's colour", p.line_number) if p.color
       raise Refused.new("a multi-line participant name", p.line_number) if p.name.includes?("\\n") || p.name.includes?('\n')
       raise Refused.new("creole or an escape in a participant name", p.line_number) if p.name.matches?(CREOLE)
@@ -434,7 +439,10 @@ module PlantUML::Render
     def run : Layout
       DiagramChecks.check(@d)
       line14 = @measure.line_height(PARTICIPANT_SIZE)
-      columns = @d.participants.map_with_index do |p, i|
+      # Under `hide unlinked` a participant no event names has no column
+      # (02 transcript 89; `participant Idle` with `A -> B : hi`: two
+      # columns, 79 wide, measured 2026-10-05).
+      columns = UnlinkedFold.columns(@d).map_with_index do |p, i|
         Column.new(p, i, @measure.width(p.name, PARTICIPANT_SIZE) + 2 * HEAD_PADDING, line14 + 2 * HEAD_PADDING + HEAD_EXTRA)
       end
       ctx = Context.new(@d, @measure, columns)
@@ -477,7 +485,9 @@ module PlantUML::Render
       oy = CANVAS_MARGIN + head_h
       cols.each { |c| place(c, ox, oy, head_h, body_h) }
       width = (max_x - min_x) + 2 * CANVAS_MARGIN
-      height = CANVAS_MARGIN + head_h + body_h + head_h + CANVAS_MARGIN
+      # `hide footbox` drops the foot row and nothing else (T47: 104 against
+      # 138 for `A -> B : x`, every other coordinate the same).
+      height = CANVAS_MARGIN + head_h + body_h + (@d.footbox? ? head_h : 0.0) + CANVAS_MARGIN
       Layout.new(width, height, cols, tiles, ox, oy, ctx)
     end
 
@@ -489,10 +499,13 @@ module PlantUML::Render
                else
                  Rect.new(c.left + ox, CANVAS_MARGIN + head_h - c.head_pref, c.width, c.head_pref - HEAD_EXTRA)
                end
-      c.foot = Rect.new(c.left + ox, oy + body_h, c.width, c.head_pref - HEAD_EXTRA)
       name = c.participant.name
       c.head_name = TextRun.new(name, c.head.x + HEAD_PADDING, c.head.y + HEAD_PADDING + ascent, name_w, PARTICIPANT_SIZE)
-      c.foot_name = TextRun.new(name, c.foot.x + HEAD_PADDING, c.foot.y + HEAD_PADDING + ascent, name_w, PARTICIPANT_SIZE)
+      if @d.footbox?
+        foot = Rect.new(c.left + ox, oy + body_h, c.width, c.head_pref - HEAD_EXTRA)
+        c.foot = foot
+        c.foot_name = TextRun.new(name, foot.x + HEAD_PADDING, foot.y + HEAD_PADDING + ascent, name_w, PARTICIPANT_SIZE)
+      end
       c.x = c.centre + ox
       c.top = oy + (c.lifeline_from || 0.0)
       c.bottom = oy + (c.lifeline_to || body_h)
