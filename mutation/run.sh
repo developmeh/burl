@@ -317,5 +317,8 @@ while IFS=: read -r f ln op tok; do
   # leaves both behind intact.
   crash=""; case "$killers" in readings:*/crash.txt) crash="${killers#readings:}" ;; esac
   mut_crash_streak_or_refuse "$verdict" "$crash" || exit $?
+  # Five STILLBORN in a row build the restored, unmutated tree once.
+  sflake="$W"; [ "$shard" = ui ] && sflake="$W#ui"
+  mut_stillborn_streak_or_refuse "$verdict" "$W/$shard" "$sflake" "$OUT/control-$n.log" || exit $?
 done < "$SITES_BODY"
 echo "mutation: $n mutants, results in $OUT/results.tsv"

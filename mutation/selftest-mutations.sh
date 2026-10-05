@@ -123,6 +123,13 @@ try 'streak: signature explains' 'streak: an explained'   mutation/lib.sh     "s
 try 'streak: testcases explain' 'streak: an explained'    mutation/lib.sh     "s|^  grep -q '^# testcases recorded 0,' \"\$c\" \|\| return 0\$|  :|"
 try 'streak: reset'          'streak: an explained'       mutation/lib.sh     's|^    MUT_CRASH_STREAK=0$|    :|'
 try 'entry: symlinked spec'  'entry: every spec crystal'  mutation/lib.sh     's|-xtype f|-type f|'
+# lane-mutation-532b: rows that ran no spec, and the STILLBORN control.
+try 'streak: no-spec rows'   'streak: a row that ran no'  mutation/lib.sh     's/^  case "\$verdict" in NOT-APPLIED|STILLBORN|NO-AFFINE|AFFINE-UNUSABLE) return 0 ;; esac$/  :/'
+try 'stillborn: threshold'   'stillborn: the control runs' mutation/lib.sh    's|^  if \[ "\$MUT_STILLBORN_STREAK" -ge "\$MUT_STILLBORN_STREAK_MAX" \]; then|  if false; then|'
+try 'stillborn: control reset' 'stillborn: a passing'     mutation/lib.sh     's|^    MUT_STILLBORN_STREAK=0$|    :|'
+try 'stillborn: built resets' 'stillborn: a mutant that'  mutation/lib.sh     's|^    \*) MUT_STILLBORN_STREAK=0 ;;$|    *) : ;;|'
+try 'stillborn: NOT-APPLIED' 'stillborn: NOT-APPLIED'     mutation/lib.sh     '/^    NOT-APPLIED) return 0 ;;$/d'
+try 'stillborn: control refuses' 'stillborn: an unbuildable' mutation/lib.sh  's|^  return 11$|  return 0|'
 # The redirect moved back around the call, which is master's shape.
 try 'run: logged status'     'run: status to caller'      mutation/lib.sh     's#^    bash -c .exec "\$@" > "\$0" 2>&1. "\$log" "\$@"$#    "$@" > "$log" 2>\&1#'
 
@@ -142,6 +149,7 @@ try 'audit: undecided (taut)'  'audit: unruled survivors'  mutation/ratchet.sh  
 try 'baseline count (taut)'    'outcome: a full run cut'   mutation/lib.sh       's|if \[ "\$n" -eq "\$want" \]; then echo RAN|if [ "$n" -eq "$n" ]; then echo RAN|'
 try 'full crash (taut)'        'outcome: a full run cut'   mutation/lib.sh       's|\[ "\$n" -lt "\$want" \]; then|[ "$n" -lt "$n" ]; then|'
 try 'streak threshold (taut)'  'streak: three quiet'       mutation/lib.sh       's|-ge "\$MUT_CRASH_STREAK_MAX" \]; then|-ge "$((MUT_CRASH_STREAK + 1))" ]; then|'
+try 'stillborn threshold (taut)' 'stillborn: the control runs' mutation/lib.sh   's|-ge "\$MUT_STILLBORN_STREAK_MAX" \]; then|-ge "$((MUT_STILLBORN_STREAK + 1))" ]; then|'
 echo
 echo "no tautology arm -- these are EXISTENCE checks, so removal is the only mutation:"
 echo "    results-missing check, token_present (drift), fresh: file exists"
