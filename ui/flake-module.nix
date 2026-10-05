@@ -495,23 +495,11 @@
         hash = "sha256-Tg3E99bFKI3dgBfWdz2x6rGgyweB9KE/bGGVnAJvrqk=";
       };
       # Crystal bindings to GitHub's cmark-gfm (markdown parsing, see
-      # ui/src/burl_ui/markdown.cr). Pinned to v0.1.3's commit — the tag
-      # ui/shard.lock resolved to.
-      #
-      # This one needs a step the other four don't. Its shard.yml declares
-      # a `postinstall: cd ext && make`, and that Makefile *git-clones*
-      # cmark-gfm and cmake-builds it, which a nix build sandbox can no
-      # more do than it can run `shards install`. The binding's
-      # `@[Link(ldflags: "…/ext/libcmark-gfm-extensions.a …/ext/libcmark-gfm.a")]`
-      # then wants exactly those two archives to exist. So rather than
-      # rebuild the C library, `vendorShards` drops nixpkgs' already-built
-      # ones into the path the binding names — see below.
-      cmark-gfm-src = pkgs.fetchFromGitHub {
-        owner = "amauryt";
-        repo = "cr-cmark-gfm";
-        rev = "a1dddcf35252c82b2fe55239ab198ad8239e8a33"; # v0.1.3
-        hash = "sha256-wu1xc3awPT7rZy5SxCNBMoqFBDnu/178QJ4khwPgHac=";
-      };
+      # ui/src/burl_ui/markdown.cr). The pin, and why its two archives
+      # are copied rather than built, live in nix/cmark-gfm.nix, because
+      # backend/ and burl-md/ vendor the same binding.
+      cmark = import ../nix/cmark-gfm.nix { inherit pkgs; };
+      cmark-gfm-src = cmark.src;
       # Crystal bindings to Clay, the layout engine burl adopts in #206.
       #
       # `fetchgit` rather than `fetchFromGitHub`, and it is the only one
@@ -529,20 +517,10 @@
         rev = "6c49a50c913a1420863d5007f5256aeddaf3d483";
         hash = "sha256-oTQupy0MK/GqidE9/QAIcaLb3hLHtAiXwbfU5E1SYfk=";
       };
-      # The two static archives the binding links, taken from nixpkgs'
-      # prebuilt `cmark-gfm` — the simple `crystal-sqlite3` precedent
-      # (link a real library nixpkgs already ships), not the `raygui-lib`
-      # one below (compile a header-only library ourselves because nixpkgs
-      # ships no artifact at all). nixpkgs' cmark-gfm is 0.29.0.gfm.13
-      # against the shard's declared 0.29.0.gfm.8: same 0.29.0 CommonMark
-      # base, same C API, later GFM patch level. Verified by building and
-      # running against it, not assumed.
-      vendorCmarkArchives = ''
-        chmod -R u+w lib/cmark
-        mkdir -p lib/cmark/ext
-        cp ${pkgs.cmark-gfm}/lib/libcmark-gfm.a lib/cmark/ext/
-        cp ${pkgs.cmark-gfm}/lib/libcmark-gfm-extensions.a lib/cmark/ext/
-      '';
+      # The two static archives the binding links, nixpkgs' prebuilt ones
+      # -- the simple `crystal-sqlite3` precedent, not the `raygui-lib`
+      # one below (nix/cmark-gfm.nix).
+      vendorCmarkArchives = cmark.archives;
       # Clay's archive, compiled here rather than copied from anywhere.
       #
       # This looks like `vendorCmarkArchives` above and is the opposite

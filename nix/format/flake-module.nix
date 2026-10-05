@@ -55,6 +55,7 @@
         "burl-otel"
         "todotxt"
         "plantuml"
+        "burl-md"
         "raylib-widgets"
         "raylib-compose"
         "ui"

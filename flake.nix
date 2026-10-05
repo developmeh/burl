@@ -33,6 +33,9 @@
         ./plantuml/flake-module.nix
         ./raylib-widgets/flake-module.nix
         ./raylib-compose/flake-module.nix
+        # burl's markdown extensions (plan 308), over the cmark pin
+        # in nix/cmark-gfm.nix.
+        ./burl-md/flake-module.nix
         ./ui/flake-module.nix
         ./pglite-embed/flake-module.nix
         # Developer tooling rather than a burl component -- see the

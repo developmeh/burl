@@ -87,6 +87,13 @@ citing where the decision is recorded. The decisions recorded here:
   shard is in active construction under the PlantUML plan, so a floor or
   an API doc set now would be measured against code about to be
   rewritten. **Revisit when the PlantUML plan's renderer slice lands.**
+- **burl-md** — no coverage floor and no docs yet, decided 2026-10-05 on
+  plantuml's reasoning: plan 308 builds it slice by slice, and its API
+  is settled only once the UI and the MCP pair consume it. **Revisit
+  when plan 308's slice 4 (the MCP pair) lands.** Out of gl-prim for
+  good: plan 308 rules that it owns grammar and model, not drawing. Its
+  specs run only in `checks.burl-md-spec`, because cr-cmark-gfm's
+  postinstall needs cmake; `just spec burl-md` builds that check.
 
 The lists the check reads, in the names its grid uses, and why each is
 separate:
