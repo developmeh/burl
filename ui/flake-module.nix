@@ -91,6 +91,16 @@
           ../burl-otel/shard.yml
         ];
       };
+      # burl-md (plan 308), reached TRANSITIVELY on burl-otel's terms:
+      # backend/ requires it, ui/ does not, and the vendored backend has
+      # to find it in ui/'s own lib/.
+      burlMdSrc = lib.fileset.toSource {
+        root = ../burl-md;
+        fileset = lib.fileset.unions [
+          ../burl-md/src
+          ../burl-md/shard.yml
+        ];
+      };
       widgetsSrc = lib.fileset.toSource {
         root = ../raylib-widgets;
         fileset = lib.fileset.unions [
@@ -597,12 +607,13 @@
       # of that list, and this is exactly the second copy it means.
       backendVendorShards = (import ../backend/shards.nix { inherit pkgs lib; }).vendorShards;
       vendorShardsHeadless = ''
-        mkdir -p lib/burl-backend lib/raylib-widgets lib/raylib-compose lib/todotxt lib/burl-otel lib/db lib/sqlite3 lib/cmark lib/clay-cr
+        mkdir -p lib/burl-backend lib/raylib-widgets lib/raylib-compose lib/todotxt lib/burl-otel lib/burl-md lib/db lib/sqlite3 lib/cmark lib/clay-cr
         cp -r ${backendSrc}/. lib/burl-backend/
         cp -r ${widgetsSrc}/. lib/raylib-widgets/
         cp -r ${composeSrc}/. lib/raylib-compose/
         cp -r ${todotxtSrc}/. lib/todotxt/
         cp -r ${burlOtelSrc}/. lib/burl-otel/
+        cp -r ${burlMdSrc}/. lib/burl-md/
         cp -r ${crystal-db-src}/. lib/db/
         cp -r ${crystal-sqlite3-src}/. lib/sqlite3/
         cp -r ${cmark-gfm-src}/. lib/cmark/

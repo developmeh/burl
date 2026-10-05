@@ -569,14 +569,19 @@ _vendored shard:
     # through the root `lib` symlink, so the relative path depends on
     # where that link points, and coreutils computes it from the link's
     # real parent rather than from the spelling.
-    if [ ! -e lib/todotxt ]; then
-      [ -L lib/todotxt ] && rm -f lib/todotxt
-      if ! ln -sr todotxt lib/todotxt; then
-        echo "{{ shard }}: could not link lib/todotxt (see the error above)" >&2
-        exit 1
+    #
+    # `burl-md` (plan 308) is the same case: a `path:` dependency of
+    # backend, so linked the same way.
+    for dep in todotxt burl-md; do
+      if [ ! -e "lib/$dep" ]; then
+        [ -L "lib/$dep" ] && rm -f "lib/$dep"
+        if ! ln -sr "$dep" "lib/$dep"; then
+          echo "{{ shard }}: could not link lib/$dep (see the error above)" >&2
+          exit 1
+        fi
+        echo "  (linked lib/$dep -> {{ justfile_directory() }}/$dep)"
       fi
-      echo "  (linked lib/todotxt -> {{ justfile_directory() }}/todotxt)"
-    fi
+    done
 
     # clay-cr, and only for `ui` -- backend does not depend on it.
     #
