@@ -14,17 +14,26 @@ module PlantUML::Render
   # prints them. A tile draws through the helpers below, so every kind
   # prints the same way.
   module Svg
+    # What draws across tiles rather than from one (slice 3's bars, which
+    # a diagram may open with `++` on any message): each is called once
+    # per render, after every tile has drawn and before anything is
+    # written, so what it buffers after a lifeline lands there.
+    alias Drawer = Layout, SvgOut -> Nil
+    DRAWERS = [] of Drawer
+
     def self.render(layout : Layout) : String
       ops = SvgOut.new
       layout.tiles.each(&.draw(layout, ops))
+      DRAWERS.each(&.call(layout, ops))
       w, h = layout.width_px, layout.height_px
       String.build do |io|
         io << %(<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" contentStyleType="text/css" )
         io << %(data-diagram-type="SEQUENCE" height="#{h}px" preserveAspectRatio="none" )
         io << %(style="width:#{w}px;height:#{h}px;background:#FFFFFF;" version="1.1" viewBox="0 0 #{w} #{h}" )
         io << %(width="#{w}px" zoomAndPan="magnify"><defs/><g>)
+        breaks = layout.lifeline_breaks
         layout.columns.each do |c|
-          lifeline(io, c)
+          lifeline(io, c, breaks)
           ops.after_lifeline?(c.index).try { |extra| io << extra.to_s }
         end
         layout.columns.each { |c| head(io, c.head, c.head_name) }
@@ -34,13 +43,47 @@ module PlantUML::Render
       end
     end
 
-    private def self.lifeline(io : IO, c : Column) : Nil
-      height = c.bottom - c.top
-      io << %(<g><title>#{escape(c.participant.name)}</title>)
-      io << %(<rect fill="#000000" fill-opacity="0.00000" height="#{num(height)}" width="8" )
-      io << %(x="#{num(c.x - Constants::LIFELINE_HALF)}" y="#{num(c.top)}"/>)
+    # A column's lifeline: one titled `<g>` per unbroken piece, and between
+    # two pieces the break's 1,4-dotted line outside any group (a delay,
+    # `...`: measured on 1.2026.3 / 208af3a, 2026-10-05, the pieces
+    # 44.0679-83.7739 and 111.7739-153.4799 around 83.7739-111.7739).
+    # Two breaks that touch are two dotted lines with no piece between
+    # (two delays in a row, measured by burl-66 the same day: dotted
+    # 199.48..227.48 and 227.48..270.462 between one group and the next).
+    # With no breaks this is the one piece from top to bottom.
+    private def self.lifeline(io : IO, c : Column, breaks : Array({Float64, Float64})) : Nil
+      from = c.top
+      breaks.each do |top, bottom|
+        next unless from <= top && top < c.bottom
+        lifeline_piece(io, c, from, top) if from < top
+        stop = {bottom, c.bottom}.min
+        io << %(<line style="stroke:#181818;stroke-width:0.5;stroke-dasharray:1,4;" )
+        io << %(x1="#{num(c.x)}" x2="#{num(c.x)}" y1="#{num(top)}" y2="#{num(stop)}"/>)
+        from = stop
+      end
+      lifeline_piece(io, c, from, c.bottom) if from < c.bottom
+    end
+
+    private def self.lifeline_piece(io : IO, c : Column, top : Float64, bottom : Float64) : Nil
+      io << %(<g><title>#{title(c.participant)}</title>)
+      io << %(<rect fill="#000000" fill-opacity="0.00000" height="#{num(bottom - top)}" width="8" )
+      io << %(x="#{num(c.x - Constants::LIFELINE_HALF)}" y="#{num(top)}"/>)
       io << %(<line style="stroke:#181818;stroke-width:0.5;stroke-dasharray:5,5;" )
-      io << %(x1="#{num(c.x)}" x2="#{num(c.x)}" y1="#{num(c.top)}" y2="#{num(c.bottom)}"/></g>)
+      io << %(x1="#{num(c.x)}" x2="#{num(c.x)}" y1="#{num(top)}" y2="#{num(bottom)}"/></g>)
+    end
+
+    # A lifeline's title as the oracle writes it: the participant's name,
+    # or `<<stereotype>>` when it has one, with every character but a
+    # letter, a digit, a space, `-`, `_` and `.` written as `.` (measured
+    # 2026-10-05: `Ünïcødé` is `.n.c.d.`, `a b-c_d.e(f)g:h/i` is
+    # `a b-c_d.e.f.g.h.i`, `<<Ab c-d>>` is `..Ab c-d..`). The oracle reads
+    # `\t` in a name as one character (`Tab\there` is `Tab.here`); the
+    # parser keeps it as two, which is not modelled here. A stereotyped
+    # participant is refused today, so that form waits for the slice
+    # that draws one.
+    def self.title(p : Participant) : String
+      text = (s = p.stereotype) ? "<<#{s}>>" : p.name
+      text.gsub { |ch| ch.ascii_alphanumeric? || ch.in?(' ', '-', '_', '.') ? ch : '.' }
     end
 
     private def self.head(io : IO, r : Rect, name : TextRun) : Nil
@@ -49,20 +92,18 @@ module PlantUML::Render
       text(io, name)
     end
 
-    # A message: its head polygon, its shaft, its label.
+    # A message: its head polygon, its shaft, its label's texts.
     def self.message(io : IO, m : MessageDraw) : Nil
       points = m.head.join(',') { |x, y| "#{num(x)},#{num(y)}" }
       io << %(<polygon fill="#181818" points="#{points}" style="stroke:#181818;stroke-width:1;"/>)
       dash = m.dotted? ? "stroke-dasharray:2,2;" : ""
       io << %(<line style="stroke:#181818;stroke-width:1;#{dash}" x1="#{num(m.shaft[0])}" x2="#{num(m.shaft[1])}" )
       io << %(y1="#{num(m.y)}" y2="#{num(m.y)}"/>)
-      if label = m.label
-        text(io, label)
-      end
+      m.labels.each { |label| text(io, label) }
     end
 
     def self.text(io : IO, t : TextRun) : Nil
-      io << %(<text fill="#000000" font-family="sans-serif" font-size="#{num(t.size)}" lengthAdjust="spacing" )
+      io << %(<text fill="#000000" font-family="sans-serif" font-size="#{num(t.size)}" #{t.bold ? %(font-weight="700" ) : ""}lengthAdjust="spacing" )
       io << %(textLength="#{num(t.width)}" x="#{num(t.x)}" y="#{num(t.y)}">#{escape(t.text)}</text>)
     end
 
@@ -78,7 +119,7 @@ module PlantUML::Render
     # measured 2026-10-04).
     def self.escape(text : String) : String
       String.build do |io|
-        text.each_char do |c|
+        Text.as_drawn(text).each_char do |c|
           case c
           when '&' then io << "&amp;"
           when '<' then io << "&lt;"

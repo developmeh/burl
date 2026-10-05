@@ -32,6 +32,11 @@ module RenderSpec
       found = GeometrySteps.matching(s.text)
       raise "no geometry step for #{s}" unless found.size == 1
       d, m = found.first
+      # A ref the oracle's SVG draws nowhere (a row) is the layout's to
+      # answer, not the SVG's: OracleGeometry skips it.
+      if g.is_a?(OracleGeometry) && (diagram = g.diagram)
+        next if d.refs.any? { |i| OracleGeometry.static_reason(GeometrySteps.parse_ref(m[i]), diagram) }
+      end
       d.body.call(g, m)
       ran += 1
     end
@@ -70,14 +75,15 @@ module RenderSpec
   end
 end
 
-describe "08's @oracle geometry scenarios that slice 1 lays out" do
+describe "08's @oracle geometry scenarios that the layout draws" do
   scenarios = RenderSpec.slice1_oracle_scenarios
 
   # The list is computed, so a refactor that stops it matching anything
-  # would pass vacuously. At 25ebcbb4 it is 7: 08's heads 10 apart,
-  # three row heights, the label-width spacing, the tip, and T1 p02.
-  it "finds at least the seven slice 1 covers" do
-    scenarios.size.should be >= 7
+  # would pass vacuously. Slice 1 made it 7 (08:47, 163, 179, 193, 247,
+  # 291, 1367); slice 2 adds 6 (206 two-line label, 304 autonumber, 418
+  # maxMessageSize, 480 self-loop, 496 self row, 542 found message).
+  it "finds at least the thirteen slices 1 and 2 cover" do
+    scenarios.size.should be >= 13
   end
 
   scenarios.each do |sc|
@@ -134,19 +140,52 @@ describe PlantUML::Render::Layout do
     {a.head.w, b.head.w, b.head.x}.map(&.round(3)).should eq({44.786, 40.18, 66.242})
     m = layout.messages.first
     {m.y, m.shaft[0], m.tip_x}.map(&.round(3)).should eq({75.774, 32.393, 84.332})
-    m.label.not_nil!.x.round(3).should eq(39.393)
-    m.label.not_nil!.y.round(3).should eq(69.965)
+    m.labels.first.x.round(3).should eq(39.393)
+    m.labels.first.y.round(3).should eq(69.965)
   end
 
-  # Two of the oracle's own SVGs, recorded 2026-10-04 off PlantUML
+  # The label's box on the layout (F2): from its tile's top + 4 (A5's
+  # label offset, 52.068 + 4) for one 13-pt line, across `hello`.
+  it "reads T1 p02's label box on the layout as one line from 56.068" do
+    box = LayoutGeometry.new(layout, diagram).box!(GeometrySteps.parse_ref("message 1's label"))
+    {box.x!.lo, box.x!.hi, box.y!.lo, box.y!.hi}.map(&.round(3)).should eq({39.393, 69.332, 56.068, 73.774})
+  end
+
+  # The oracle's own SVGs, recorded 2026-10-04 and -05 off PlantUML
   # 1.2026.3 / 208af3a with its two `<?plantuml ...?>` instructions cut,
-  # which are the oracle naming itself. Slice 1 draws them byte for byte:
-  # stronger than decision G asks (three decimals), and true of these
-  # two. The second holds what T1 does not: an arrow pointing left (tip,
-  # shaft and label offsets) and a dotted line.
+  # which are the oracle naming itself. The shard draws THESE byte for
+  # byte, which is stronger than decision G asks (three decimals) and is
+  # not true in general: over 175 random diagrams, 853 lines differed in
+  # the 4th decimal (burl-ff, slice 1), and summing advances in float32
+  # fixed one case in six, so the cause is not known. Three decimals is
+  # the claim; `OracleRender::CORPUS` holds it where a fixture cannot.
+  # The second fixture holds what T1 does not: an arrow pointing left
+  # (tip, shaft and label offsets) and a dotted line.
   {
-    "t1-p02.svg"          => "Alice -> Bob : hello",
-    "dotted-leftward.svg" => "A <-- B : dotted back",
+    "t1-p02.svg"              => "Alice -> Bob : hello",
+    "dotted-leftward.svg"     => "A <-- B : dotted back",
+    "self-loop.svg"           => "A -> A : x\nA -> B",
+    "self-leftward-first.svg" => "A <- A : leftmost loop",
+    "edges.svg"               => "participant A\nparticipant B\nB ->] : far\n[--> A : dotted",
+    "autonumber-lines.svg"    => "autonumber\nA -> A : x\\ny\nA -> B : first\\nsecond",
+    "wrapped.svg"             => "skinparam maxMessageSize 200\nA -> B : short label fits",
+    "align-center.svg"        => "skinparam sequenceMessageAlign center\nparticipant A\nparticipant B\nparticipant C\nA -> C : x\nC -> A : y\nA -> A : s",
+    "below-arrow.svg"         => "skinparam responseMessageBelowArrow true\nA -> B : x\nA <-- B : y\nB --> A : z\nB <- B : s",
+    "parallel.svg"            => "A -> B : one\n& C -> D : a two\\nline\nA -> D : after",
+    "parallel-touch.svg"      => "A -> B : x\n& B -> C : y",
+    "empty-line.svg"          => "A -> B : x\\n\\ny",
+    "align-center-lines.svg"  => "skinparam sequenceMessageAlign center\nA -> B : two\\nlines\nB -> A : y",
+    "align-right.svg"         => "skinparam sequenceMessageAlign right\nA -> B : x\nB -> A : y",
+    "align-direction.svg"     => "skinparam sequenceMessageAlign direction\nA -> B : x\nB -> A : y",
+    "align-reverse.svg"       => "skinparam sequenceMessageAlign reversedirection\nA -> B : x\nB -> A : y",
+    "self-last.svg"           => "A -> B\nB -> B : loop on the last",
+    "en-dash.svg"             => "A -> B : one–two–three–four–five",
+    "found-short.svg"         => "participant A\nparticipant B\n[-> B : f",
+    "found-autonumber.svg"    => "autonumber\nparticipant A\nparticipant B\n[-> B : f",
+    "lost-center.svg"         => "skinparam sequenceMessageAlign center\nparticipant A\nparticipant B\nparticipant C\nA ->] : x",
+    "lost-right.svg"          => "skinparam sequenceMessageAlign right\nparticipant A\nparticipant B\nparticipant C\nA ->] : x",
+    "direction-lines.svg"     => "skinparam sequenceMessageAlign direction\nparticipant A\nparticipant B\nparticipant C\nC -> A : two\\nlonger line",
+    "self-center-lines.svg"   => "skinparam sequenceMessageAlign center\nA -> A : two\\nlines\nA -> B : x",
   }.each do |file, body|
     it "draws #{body.inspect} byte for byte as the oracle did (#{file})" do
       recorded = File.read(Path[__DIR__, "fixtures", "render", file])
@@ -156,16 +195,18 @@ describe PlantUML::Render::Layout do
   end
 
   {
-    "@startuml\nA -> A : self\n@enduml"              => "a self-message",
-    "@startuml\nA -> B : x\nnote left : n\n@enduml"  => "a note against a message",
-    "@startuml\nactor A\nA -> B\n@enduml"            => "an actor head",
-    "@startuml\nA ->> B\n@enduml"                    => "an arrow head other than ->",
-    "@startuml\nA -> B : x\\ny\n@enduml"             => "a multi-line label",
-    "@startuml\nA -> B ++ : x\n@enduml"              => "an activation on a message",
-    "@startuml\n[-> A : in\n@enduml"                 => "a found or lost message",
-    "@startuml\n!pragma teoz false\nA -> B\n@enduml" => "!pragma teoz false",
-    "@startuml\nA -> B : **bold**\n@enduml"          => "creole or an escape in a label",
-    "@startuml\nA -> B : 中文\n@enduml"                => "text the measure cannot size",
+    "@startuml\nparticipant A\nparticipant B\nparticipant C\nA -> C : w\n& B -> C : o\n@enduml" => "parallel messages whose spans overlap",
+    "@startuml\nA -> B : x\n& B -> B : s\n@enduml"                                              => "a parallel self or edge message",
+    "@startuml\nskinparam ParticipantPadding 40\nA -> B\n@enduml"                               => "skinparam ParticipantPadding",
+    "@startuml\nskinparam maxMessageSize 60\nA -> B : two  spaces\n@enduml"                     => "a wrapped label with a run of spaces",
+    "@startuml\nA -> B : x\nnote left : n\n@enduml"                                             => "a note against a message",
+    "@startuml\nactor A\nA -> B\n@enduml"                                                       => "an actor head",
+    "@startuml\nA ->> B\n@enduml"                                                               => "an arrow head other than ->",
+    "@startuml\nA -> B ++ : x\n@enduml"                                                         => "an activation on a message",
+    "@startuml\n!pragma teoz false\nA -> B\n@enduml"                                            => "!pragma teoz false",
+    "@startuml\nA -> B : **bold**\n@enduml"                                                     => "creole or an escape in a label",
+    "@startuml\nA -> B : 中文\n@enduml"                                                           => "text the measure cannot size",
+    "@startuml\nautonumber 1 1 \"[000]\"\nA -> B : x\n@enduml"                                  => "an autonumber format other than bold digits",
   }.each do |src, construct|
     it "refuses what slice 1 does not draw: #{construct}" do
       expect_raises(PlantUML::Render::Refused, construct) { PlantUML::Render::Layout.compute(PlantUML.parse(src)) }
@@ -180,5 +221,261 @@ describe PlantUML::Render::Svg do
 
   it "escapes as the oracle does, non-ASCII as decimal references" do
     PlantUML::Render::Svg.escape(%(a<b & "ü")).should eq("a&lt;b &amp; &quot;&#252;&quot;")
+  end
+
+  # burl-ff's W1 and W3 on slice 1, measured 2026-10-05: an en dash is
+  # drawn `-`, and a lifeline's title writes each non-ASCII character as
+  # `.`. The rest of this diagram agrees with the oracle to three
+  # decimals, not four (`OracleRender::CORPUS`).
+  it "writes an en dash as `-` and a lifeline title's non-ASCII as `.`" do
+    src = "@startuml\n!pragma teoz true\nparticipant \"Ünïcødé\" as U\nU -> B : a–b\n@enduml\n"
+    d = PlantUML.parse(src)
+    svg = PlantUML::Render::Svg.render(PlantUML::Render::Layout.compute(d))
+    svg.should contain(%(<title>.n.c.d.</title>))
+    svg.should contain(%(textLength="19.474" x="51.0969" y="69.9649">a-b</text>))
+    OracleGeometry.new(OracleSvg.parse(svg), d).lifeline("U").x!.lo.round(3).should eq(44.097)
+  end
+
+  it "titles a stereotyped lifeline by its stereotype, as the oracle does" do
+    d = PlantUML.parse("@startuml\nparticipant A <<S>>\nparticipant \"Ünï\" as U\n@enduml\n")
+    PlantUML::Render::Svg.title(d.participants[0]).should eq("..S..")
+    PlantUML::Render::Svg.title(d.participants[1]).should eq(".n.")
+    # Measured the same day: punctuation but `-`, `_`, `.` becomes `.`.
+    p = PlantUML.parse("@startuml\nparticipant \"a b-c_d.e(f)g:h/i\" as X\nparticipant \"p<q>r&s#u\" as Y\n@enduml\n").participants
+    p.map { |q| PlantUML::Render::Svg.title(q) }.should eq(["a b-c_d.e.f.g.h.i", "p.q.r.s.u"])
+    p.map { |q| OracleGeometry.title(q) }.should eq(["a b-c_d.e.f.g.h.i", "p.q.r.s.u"])
+  end
+end
+
+# The oracle's own SVG for two participants sharing a stereotype, then a
+# non-ASCII name and a plain one (1.2026.3 / 208af3a, 2026-10-05; its
+# processing instructions cut). Two lifelines are titled `..S..`, so
+# only their position tells them apart.
+describe "OracleGeometry's lifelines" do
+  stereo = "@startuml\n!pragma teoz true\nparticipant A <<S>>\nparticipant B <<S>>\nparticipant \"Ünï\" as U\nparticipant C\nA -> B : x\nB -> U\nU -> C\n@enduml\n"
+  svg = OracleSvg.parse(File.read(Path[__DIR__, "fixtures", "render", "oracle-stereotypes.svg"]))
+
+  it "reads each participant's lifeline by its column, titles shared or not" do
+    g = OracleGeometry.new(svg, PlantUML.parse(stereo))
+    {"A", "B", "U", "C"}.map { |id| g.lifeline(id).x!.lo }.should eq({27.213, 71.6389, 117.1008, 156.7738})
+  end
+
+  it "fails, naming both, when a column's title is not its participant's" do
+    plain = stereo.sub("participant B <<S>>", "participant B")
+    expect_raises(GeometrySteps::Failure, %((column 2) is titled "..S..", not "B")) do
+      OracleGeometry.new(svg, PlantUML.parse(plain)).lifeline("B")
+    end
+  end
+
+  it "fails when the lifelines drawn and the participants differ in number" do
+    more = stereo.sub("participant C", "participant C\nparticipant D")
+    expect_raises(GeometrySteps::Failure, "4 lifelines drawn for 5 participants") do
+      OracleGeometry.new(svg, PlantUML.parse(more)).lifeline("A")
+    end
+  end
+
+  # The oracle's SVG with `order` (2026-10-05): drawn A, C, B, which is
+  # the order the parser already lists them in.
+  it "reads lifelines by position under `order` too" do
+    src = "@startuml\n!pragma teoz true\nparticipant A\nparticipant B order 30\nparticipant C order 10\nA -> B : x\nC -> A\n@enduml\n"
+    g = OracleGeometry.new(OracleSvg.parse(File.read(Path[__DIR__, "fixtures", "render", "oracle-order.svg"])), PlantUML.parse(src))
+    {"A", "C", "B"}.map { |id| g.lifeline(id).x!.lo }.should eq({21.473, 54.3699, 87.3439})
+  end
+end
+
+# What `OracleGeometry` reads of messages, on SVGs the oracle drew (each
+# fixture here is byte for byte the oracle's, and the shard's).
+describe "OracleGeometry's messages" do
+  fixture = ->(file : String, body : String) do
+    src = "@startuml\n!pragma teoz true\n#{body}\n@enduml\n"
+    OracleGeometry.new(OracleSvg.parse(File.read(Path[__DIR__, "fixtures", "render", file])), PlantUML.parse(src))
+  end
+
+  # The box the layout's own label ref gives (F2, above): the two seams
+  # agree on what a label's box is.
+  it "reads a label's box with the oracle's ascent and descent" do
+    b = fixture.call("t1-p02.svg", "Alice -> Bob : hello").label(1)
+    {b.x!.lo, b.x!.hi, b.y!.lo, b.y!.hi}.map(&.round(3)).should eq({39.393, 69.332, 56.068, 73.774})
+  end
+
+  # An autonumber is a bold text before the lines; it used to end the
+  # message, so the lines that followed were nobody's and both sides
+  # counted 0 label lines.
+  it "keeps an autonumbered label's lines and number with their message" do
+    g = fixture.call("autonumber-lines.svg", "autonumber\nA -> A : x\\ny\nA -> B : first\\nsecond")
+    g.label_lines(2).should eq(2)
+    g.message(2).numbers.map(&.text).should eq(["2"])
+    g.label(2).x!.lo.should eq(g.message(2).numbers[0].f("x"))
+  end
+
+  it "splits a labelled `&` row into its members" do
+    g = fixture.call("parallel.svg", "A -> B : one\n& C -> D : a two\\nline\nA -> D : after")
+    a = g.arrow(2)
+    {a.x!.lo, a.x!.hi, a.y!.lo}.should eq({101.678, 157.127, 93.4799})
+    g.label_lines(2).should eq(2)
+    g.arrow(3).y!.lo.should eq(125.186)
+  end
+
+  it "splits an unlabelled `&` row by its second head" do
+    g = fixture.call("oracle-amp-bare.svg", "A -> B\n& C -> D\nB -> C : x")
+    {g.arrow(1).x!.lo, g.arrow(1).x!.hi}.should eq({21.473, 52.4959})
+    {g.arrow(2).x!.lo, g.arrow(2).x!.hi}.should eq({87.4699, 119.0039})
+    g.arrow(3).y!.lo.should eq(89.7739)
+  end
+end
+
+# What later slices draw through (plan 318): lifeline breaks for slice 4,
+# the column and message hooks for slice 3. Each is off by default, which
+# the byte fixtures above hold; these say what each does once used.
+#
+# Later slices register into these hooks when their files load, so every
+# example here runs with them emptied (`HookSpec.bare`) and puts back what
+# was there, whatever happens: an example that cleared them would lay out
+# every later one as if those slices did not exist (burl-3a, 2026-10-05).
+module HookSpec
+  alias R = PlantUML::Render
+
+  def self.bare(&)
+    ends, gaps, rows = R::MessageTile::END_HOOKS.dup, R::MessageTile::GAP_HOOKS.dup, R::MessageTile::ROW_HOOKS.dup
+    drawers, accepts = R::Svg::DRAWERS.dup, R::MessageTile.accepts_activation?
+    {R::MessageTile::END_HOOKS, R::MessageTile::GAP_HOOKS, R::MessageTile::ROW_HOOKS}.each(&.clear)
+    R::Svg::DRAWERS.clear
+    R::MessageTile.accepts_activation = false
+    yield
+  ensure
+    R::MessageTile::END_HOOKS.replace(ends.not_nil!)
+    R::MessageTile::GAP_HOOKS.replace(gaps.not_nil!)
+    R::MessageTile::ROW_HOOKS.replace(rows.not_nil!)
+    R::Svg::DRAWERS.replace(drawers.not_nil!)
+    R::MessageTile.accepts_activation = accepts.not_nil!
+  end
+
+  def self.layout(src : String) : R::Layout
+    R::Layout.compute(PlantUML.parse(src))
+  end
+end
+
+describe "the hooks slice 2 leaves for slices 3 and 4" do
+  src = "@startuml\n!pragma teoz true\nA -> B : x\nA -> B : y\n@enduml\n"
+  # A label wide enough that it, not the two heads, sets the gap.
+  wide = "@startuml\n!pragma teoz true\nA -> B : a label wide enough to set the gap\n@enduml\n"
+
+  # The oracle's delay (`A -> B : x`, `...`, `A -> B : y`, 2026-10-05):
+  # A's lifeline a group 44.0679-83.7739, a 1,4-dotted line to 111.7739,
+  # a group from there on.
+  it "draws a broken lifeline as titled pieces with a dotted line between" do
+    HookSpec.bare do
+      layout = HookSpec.layout(src)
+      layout.context.break_lifelines(83.7739 - layout.oy, 111.7739 - layout.oy)
+      a = layout.columns.first
+      svg = PlantUML::Render::Svg.render(layout)
+      pieces = svg.scan(/<g><title>A<\/title>.*?<\/g>|<line style="[^"]*1,4;"[^>]*x1="21.473"[^>]*>/).map(&.[0])
+      pieces.size.should eq(3)
+      pieces[0].should contain(%(y1="44.0679" y2="83.7739"))
+      pieces[1].should contain(%(y1="83.7739" y2="111.7739"))
+      pieces[2].should contain(%(y1="111.7739" y2="#{PlantUML::Render::Svg.num(a.bottom)}"))
+    end
+  end
+
+  # Two delays in a row (burl-66, 2026-10-05): one dotted line each, no
+  # piece between them.
+  it "draws two touching breaks as two dotted lines between two pieces" do
+    HookSpec.bare do
+      layout = HookSpec.layout(src)
+      layout.context.break_lifelines(40.0, 50.0)
+      layout.context.break_lifelines(50.0, 60.0)
+      svg = PlantUML::Render::Svg.render(layout)
+      kinds = svg.scan(/<g><title>A<\/title>|<line style="[^"]*1,4;"[^>]*x1="21.473"/).map { |md| md[0].starts_with?("<g>") ? "piece" : "dotted" }
+      kinds.should eq(["piece", "dotted", "dotted", "piece"])
+    end
+  end
+
+  # A drawer runs after the tiles and before the lifelines are written:
+  # what it buffers after A's lifeline comes before B's.
+  it "writes what a drawer buffers after a lifeline right after it" do
+    HookSpec.bare do
+      PlantUML::Render::Svg::DRAWERS << ->(_l : PlantUML::Render::Layout, s : PlantUML::Render::SvgOut) do
+        s.after_lifeline(0) << "<!--bar-->"
+        nil
+      end
+      svg = PlantUML::Render::Svg.render(HookSpec.layout(src))
+      svg.should match(/<title>A<\/title>[^!]*<\/g><!--bar--><g><title>B<\/title>/)
+    end
+  end
+
+  it "adds END_HOOKS' shift to both ends of an arrow" do
+    HookSpec.bare do
+      base = HookSpec.layout(src).messages.first
+      PlantUML::Render::MessageTile::END_HOOKS << ->(_c : PlantUML::Render::Context, _t : PlantUML::Render::MessageTile, _id : String, left : Bool) { left ? 2.0 : -3.0 }
+      m = HookSpec.layout(src).messages.first
+      m.shaft[0].should be_close(base.shaft[0] + 2, 1e-9)
+      m.tip_x.should be_close(base.tip_x - 3, 1e-9)
+    end
+  end
+
+  it "adds GAP_HOOKS' gap to the room a label takes" do
+    HookSpec.bare do
+      wl = HookSpec.layout(wide)
+      PlantUML::Render::MessageTile::GAP_HOOKS << ->(_c : PlantUML::Render::Context, _t : PlantUML::Render::MessageTile) { 5.0 }
+      l = HookSpec.layout(wide)
+      (l.columns[1].x - l.columns[0].x).should be_close(wl.columns[1].x - wl.columns[0].x + 5, 1e-9)
+    end
+  end
+
+  it "holds a message row at ROW_HOOKS' least height" do
+    HookSpec.bare do
+      base = HookSpec.layout(src)
+      PlantUML::Render::MessageTile::ROW_HOOKS << ->(_c : PlantUML::Render::Context, t : PlantUML::Render::MessageTile) { t.index == 1 ? 100.0 : nil }
+      l = HookSpec.layout(src)
+      lh = PlantUML::Render::TableMeasure.default.line_height(13.0)
+      (l.height - base.height).should be_close(100 - (lh + 14), 1e-9)
+    end
+  end
+
+  it "draws an activation on a message only once a slice accepts it" do
+    HookSpec.bare do
+      act = "@startuml\n!pragma teoz true\nA -> B ++ : x\n@enduml\n"
+      expect_raises(PlantUML::Render::Refused, "an activation on a message") { HookSpec.layout(act) }
+      PlantUML::Render::MessageTile.accepts_activation = true
+      HookSpec.layout(act).messages.size.should eq(1)
+    end
+  end
+
+  # Set from a tile while the rows are solved (here a ROW_HOOKS entry that
+  # answers nil), as slice 3's create and destroy will.
+  it "starts and stops a lifeline, and moves a head, where a column says" do
+    HookSpec.bare do
+      base = HookSpec.layout(src)
+      PlantUML::Render::MessageTile::ROW_HOOKS << ->(ctx : PlantUML::Render::Context, _t : PlantUML::Render::MessageTile) do
+        b = ctx.column("B")
+        b.lifeline_from, b.lifeline_to, b.created_at = 20.0, 30.0, {b.left, 5.0}
+        nil.as(Float64?)
+      end
+      l = HookSpec.layout(src)
+      b = l.columns[1]
+      {b.top - l.oy, b.bottom - l.oy}.should eq({20.0, 30.0})
+      {b.head.x, b.head.y}.should eq({base.columns[1].head.x, l.oy + 5.0})
+      PlantUML::Render::Svg.render(l).should contain(%(y1="#{PlantUML::Render::Svg.num(l.oy + 20)}" y2="#{PlantUML::Render::Svg.num(l.oy + 30)}"))
+    end
+  end
+
+  # What `bare` promises a later slice: its registrations survive.
+  it "puts back whatever a later slice registered" do
+    hook = ->(_c : PlantUML::Render::Context, _t : PlantUML::Render::MessageTile) { 1.0 }
+    PlantUML::Render::MessageTile::GAP_HOOKS << hook
+    before = PlantUML::Render::MessageTile.accepts_activation?
+    PlantUML::Render::MessageTile.accepts_activation = true
+    expect_raises(Exception, "inside") do
+      HookSpec.bare do
+        PlantUML::Render::MessageTile::GAP_HOOKS.should be_empty
+        PlantUML::Render::MessageTile.accepts_activation?.should be_false
+        raise "inside"
+      end
+    end
+    PlantUML::Render::MessageTile::GAP_HOOKS.last.should eq(hook)
+    PlantUML::Render::MessageTile.accepts_activation?.should be_true
+  ensure
+    PlantUML::Render::MessageTile::GAP_HOOKS.pop
+    PlantUML::Render::MessageTile.accepts_activation = before.not_nil!
   end
 end

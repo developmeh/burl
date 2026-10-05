@@ -13,3 +13,9 @@ module PlantUML::Render
     nil
   end
 end
+
+module PlantUML::Render
+  # A skinparam line places nothing; the layout reads its value through
+  # `Context#skinparam`, and `DiagramChecks` refuses a key no slice draws.
+  Tiles.register(Skinparam) { |_el, _index, _ctx| nil }
+end

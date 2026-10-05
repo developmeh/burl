@@ -229,7 +229,10 @@ Feature: Layout of a sequence diagram
     And the lifeline of "A" is left of message 1's label
     And message 1's label is left of the lifeline of "B"
 
-  # T8: lifelines 214.463 apart for a 190.463-wide label
+  # T8: lifelines 214.463 apart for a 190.463-wide label. The label
+  # starts 7 right of A's lifeline, inside A's head (x 28.473 against the
+  # head's right edge 32.946, oracle 2026-10-05), so the label does not
+  # clear the head.
   @renderer
   Scenario: A label wider than the gap pushes the target column right
     Given the diagram:
@@ -240,7 +243,8 @@ Feature: Layout of a sequence diagram
       """
     When it is laid out
     Then message 1's label is left of the lifeline of "B"
-    And the right edge of the head of "A" is left of the left edge of message 1's label
+    And the left edge of message 1's label is 7 pixels right of the lifeline of "A"
+    And the lifeline of "B" is 214.463 pixels right of the lifeline of "A"
 
   # T8
   @oracle
@@ -470,10 +474,21 @@ Feature: Layout of a sequence diagram
       @enduml
       """
     When it is laid out
-    Then message 1 is a self-message
-    And the lifeline of "A" is left of the self-loop of message 1
+    Then the lifeline of "A" is left of the self-loop of message 1
     And the self-loop of message 1 is left of the lifeline of "B"
     And message 1's label is above the self-loop of message 1
+
+  @parser
+  Scenario: A message from a participant to itself is a self-message
+    Given the diagram:
+      """
+      @startuml
+      A -> A : x
+      A -> B
+      @enduml
+      """
+    When it is parsed
+    Then message 1 is a self-message
 
   # T21: legs at 75.774 and 88.774, x 21.473..63.473; B 50 right of A
   @oracle
@@ -533,9 +548,21 @@ Feature: Layout of a sequence diagram
       @enduml
       """
     When it is laid out
-    Then message 1 starts at the left edge
-    And the left edge of message 1's arrow is 0 pixels right of the left edge of the diagram
+    Then the left edge of message 1's arrow is 0 pixels right of the left edge of the diagram
     And message 1's label is left of the lifeline of "A"
+
+  @parser
+  Scenario: A found message starts at the left edge
+    Given the diagram:
+      """
+      @startuml
+      participant A
+      participant B
+      [-> A : in
+      @enduml
+      """
+    When it is parsed
+    Then message 1 starts at the left edge
 
   # T51
   @oracle
@@ -564,8 +591,20 @@ Feature: Layout of a sequence diagram
       @enduml
       """
     When it is laid out
+    Then the lifeline of "A" is left of message 1's label
+
+  @parser
+  Scenario: A lost message ends at the right edge
+    Given the diagram:
+      """
+      @startuml
+      participant A
+      participant B
+      A ->] : out
+      @enduml
+      """
+    When it is parsed
     Then message 1 ends at the right edge
-    And the lifeline of "A" is left of message 1's label
 
   # --- 8.7 Activation ------------------------------------------------
 
@@ -1167,6 +1206,19 @@ Feature: Layout of a sequence diagram
     When it is laid out
     Then the row of element 2 is 45 pixels tall
 
+  @parser
+  Scenario: An explicit gap names its pixel count
+    Given the diagram:
+      """
+      @startuml
+      A -> B : x
+      ||45||
+      A -> B : y
+      @enduml
+      """
+    When it is parsed
+    Then the spacer at element 2 is a gap of 45 pixels
+
   # T45: 132.48 - 83.774 - 23.706
   @renderer
   Scenario: A bare gap is 25 pixels tall
@@ -1404,9 +1456,20 @@ Feature: Layout of a sequence diagram
       @enduml
       """
     When it is laid out
-    Then the footbox is hidden
-    And the footbox of "A" is not drawn
+    Then the footbox of "A" is not drawn
     And the footbox of "B" is not drawn
+
+  @parser
+  Scenario: hide footbox hides the footbox
+    Given the diagram:
+      """
+      @startuml
+      A -> B : x
+      hide footbox
+      @enduml
+      """
+    When it is parsed
+    Then the footbox is hidden
 
   # T1 p02: 96.422 + 20 = 116.42 wide, 10 + 34.068 + 49.706 + 34.068 + 10 tall
   @oracle

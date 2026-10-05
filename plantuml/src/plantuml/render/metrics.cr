@@ -48,6 +48,15 @@ module PlantUML::Render
     end
   end
 
+  module Text
+    # A text as the oracle draws it, before it is measured or written:
+    # its en dashes as hyphens (burl-ff's W1 on slice 1, `a–b` drawn and
+    # measured as `a-b`, 19.474 at 13 pt).
+    def self.as_drawn(text : String) : String
+      text.tr("–", "-")
+    end
+  end
+
   # Text measured as the oracle measures it, from the generated tables of
   # Noto Sans and Hack. Every rule here was measured against the
   # oracle's own `textLength`s (plan 318, *Text measurement*):
@@ -59,8 +68,17 @@ module PlantUML::Render
   #   Alice at 14 pt is 30.7859 and not 30.786, and why a 14-pt line is
   #   19.0679;
   # - bold is synthetic, from the regular face: each non-blank glyph is
-  #   `size / 32` wider (`alt` at 13 pt: 15.34 + 3 × 0.40625 = 16.5588);
+  #   `size / 32` wider (`alt` at 13 pt: 15.34 + 3 × 0.40625 = 16.5588).
+  #   A combining mark is not a glyph for this (`a` followed by U+030C, an
+  #   Mn, or by U+0488, an Me, is 7.6992 bold at 13 pt, the same as `a`;
+  #   measured 2026-10-05). The table holds no Mc, so none is measured;
+  # - an en dash (U+2013) is measured, and drawn, as `-` (`x–y` is
+  #   drawn `x-y`, 17.693 at 13 pt; see `Text.as_drawn`);
   # - a line is ascent plus descent from `hhea`.
+  #
+  # The fourth decimal is not always the oracle's: `lines here` at 13 pt
+  # is 59.7481 here and 59.748 there. Summing in float32 does not explain
+  # it (it fixed one case in six), so three decimals is the claim.
   class TableMeasure < TextMeasure
     def initialize(@sans : FontMetrics = NOTO_SANS, @mono : FontMetrics = HACK)
     end
@@ -83,9 +101,9 @@ module PlantUML::Render
       f = font(mono)
       units = 0
       blank = 0
-      text.each_char do |c|
+      Text.as_drawn(text).each_char do |c|
         units += f.advances[c.ord]? || raise Unmeasurable.new("#{f.family} has no glyph for U+#{c.ord.to_s(16).upcase.rjust(4, '0')} (#{c.inspect})")
-        blank += 1 if c.whitespace?
+        blank += 1 if c.whitespace? || c.mark?
       end
       w = units * scale(size, f)
       bold ? w + (text.size - blank) * size / 32 : w

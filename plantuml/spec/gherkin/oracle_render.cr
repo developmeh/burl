@@ -23,6 +23,30 @@ module OracleRender
     "participant \"Display\" as P\nP -> Q : alias",
     "A -> B : ünïcödé lâbel",
     "participant A\nparticipant B\nparticipant C\nparticipant D\nA -> D : far\nD -> B : mid\nB <- C : x\nC --> A",
+    # Slice 2. Each message is compared by its arrow (a self-message by its
+    # loop), its label's box and each of its label's texts.
+    "A -> B : first\\nsecond\nB -> A : \\nempty first line",
+    "autonumber\nA -> B : x\nB -> A\nA -> B : two\\nlines",
+    "autonumber 9\nA -> B : nine\nA -> B : ten",
+    "skinparam maxMessageSize 60\nA -> B : wrap these words please\nB -> A : averyveryverylongsingleword",
+    "skinparam sequenceMessageAlign right\nA -> B : two\\nlines here\nB -> A : y",
+    "skinparam sequenceMessageAlign reversedirection\nA -> B : rightward\nB -> A : leftward",
+    "skinparam responseMessageBelowArrow true\nA -> B : x\nB --> A : under\nA <- B : also",
+    "participant \"Ünïcødé\" as U\nU -> B : a–b",
+    # Long enough that the label, not the heads, sets the gap, so an en
+    # dash measured as itself (500 units, not 322) moves B: the nix
+    # absence control for W1 passed on the entry above alone.
+    "A -> B : one–two–three–four–five",
+    # Slice 2 after burl-ff's label probe: what the label box now sees.
+    "participant A\nparticipant B\n[-> B : f",
+    "participant A\nparticipant B\nparticipant C\n[<- C : fo\nautonumber\n[-> B : fou",
+    "skinparam sequenceMessageAlign center\nparticipant A\nparticipant B\nparticipant C\nA ->] : x\n[-> B : f",
+    "skinparam sequenceMessageAlign right\nparticipant A\nparticipant B\nparticipant C\nA ->] : x\nB <- B : two\\nlines",
+    "skinparam sequenceMessageAlign direction\nparticipant A\nparticipant B\nparticipant C\nC -> A : two\\nlonger line\nA -> C : two\\nlonger line",
+    "skinparam sequenceMessageAlign reversedirection\nautonumber\nparticipant A\nparticipant B\nparticipant C\nA -> C : two\\nlonger line",
+    "skinparam sequenceMessageAlign center\nA -> A : two\\nlines\nA -> B : x",
+    "A -> B : one\n& C -> D : a two\\nline\nA -> D : after",
+    "A -> B\n& C -> D\nB -> C : x",
   ]
 
   def self.source(body : String) : String
@@ -65,6 +89,13 @@ module OracleRender
   end
 
   # Every ref slice 1 draws, off both SVGs, equal to three decimals.
+  # Whether `m` is drawn with an autonumber, so has a label even when
+  # it has no text.
+  def self.numbered?(d : PlantUML::Diagram, m : PlantUML::Message) : Bool
+    i = d.elements.index! { |el| el.same?(m) }
+    !PlantUML::AutonumberFold.fold(d)[i]?.nil?
+  end
+
   def self.compare(source : String) : Nil
     oracle = OracleSteps.run("svg", source)
     raise OracleSteps::Failure.new("the oracle exits #{oracle.exit}") unless oracle.exit == 0
@@ -72,7 +103,12 @@ module OracleRender
     s = geometry(shard_svg(source), source)
     d = PlantUML.parse(source)
     refs = d.participants.flat_map { |p| ["the lifeline", "the head", "the footbox"].map { |k| "#{k} of #{p.id.inspect}" } }
-    refs += (1..d.messages.size).map { |n| "message #{n}'s arrow" }
+    d.messages.each_with_index(1) do |m, n|
+      refs << (m.from == m.to ? "the self-loop of message #{n}" : "message #{n}'s arrow")
+      # A label's box: where its texts are, which no other ref sees
+      # (burl-ff's S2-1 and S2-2 were label positions alone).
+      refs << "message #{n}'s label" if m.label.presence || OracleRender.numbered?(d, m)
+    end
     refs += ["the left edge of the diagram", "the top edge of the diagram"]
     refs.each do |text|
       ref = GeometrySteps.parse_ref(text)
@@ -82,6 +118,14 @@ module OracleRender
     end
     OracleSteps.eq("the canvas", s.size, o.size)
     (1..d.messages.size).each { |n| OracleSteps.eq("message #{n}'s label lines", s.label_lines(n), o.label_lines(n)) }
+    # And each text where it is drawn: a box cannot see how the lines sit
+    # inside it (burl-ff's S2-2, lines aligned within the block).
+    (1..d.messages.size).each do |n|
+      at = ->(g : OracleGeometry) { (g.message(n).numbers + g.message(n).labels).map { |t| {t.text, t.f("x"), t.f("y")} } }
+      a, b = at.call(o), at.call(s)
+      ok = a.size == b.size && a.zip(b).all? { |p, q| p[0] == q[0] && (p[1] - q[1]).abs < 0.0005 && (p[2] - q[2]).abs < 0.0005 }
+      raise OracleSteps::Failure.new("message #{n}'s label texts: the oracle draws #{a}, the shard #{b}") unless ok
+    end
   end
 
   private def self.same?(a : GeometrySteps::Box, b : GeometrySteps::Box) : Bool

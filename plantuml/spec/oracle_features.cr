@@ -232,12 +232,18 @@ describe "oracle features" do
     end
   end
 
-  it "refuses a `&` pair rather than misreading message 2 (burl-ff F1)" do
-    w = OracleSteps::World.new
-    w.source = "@startuml\n!pragma teoz true\nA -> B ++ : one\n& C -> D : two\nreturn r\n@enduml"
-    w.mode = "svg"
-    step = Gherkin::Step.new("Then", "Then", "message 2's arrow is 0 pixels below message 2's arrow", 0)
-    expect_raises(OracleSteps::Failure, /in parallel/) { OracleSteps.run(w, step) }
+  # burl-ff's F1 case, once refused: the `&` pair's two arrows share a leg
+  # y, and grouping by y alone handed message 2 the return's arrow. The
+  # reader now splits a `&` row member by member (`OracleGeometry#
+  # messages`), so message 2 is C -> D, on message 1's y, and not `r`.
+  it "reads a `&` pair as two messages, not message 2 as the return (burl-ff F1)" do
+    src = "@startuml\n!pragma teoz true\nA -> B ++ : one\n& C -> D : two\nreturn r\n@enduml"
+    run = OracleSteps.run("svg", src)
+    g = OracleGeometry.new(OracleSvg.parse(run.stdout), PlantUML.parse(src))
+    one, two = g.arrow(1), g.arrow(2)
+    {two.x!.lo, two.x!.hi, two.y!.lo}.should eq({106.678, 151.454, 75.7739})
+    {one.x!.lo, one.x!.hi, one.y!.lo}.should eq({21.473, 66.704, 75.7739})
+    g.message(2).labels.map(&.text).should eq(["two"])
   end
 
   # Every geometry line of README.md's *Then, for the renderer* -- the

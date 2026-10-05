@@ -1,6 +1,8 @@
 require "../../src/plantuml"
 require "./geometry_steps"
 require "./oracle_svg"
+require "../../src/plantuml/render/metrics"
+require "../../src/plantuml/render/font_tables"
 
 # What a `<ref>` is on the oracle's SVG: one recovery rule per ref kind.
 #
@@ -49,8 +51,6 @@ class OracleGeometry < GeometrySteps::Geometry
           return "#{r.text}: #{r.name} is a #{p.kind.to_s.downcase}, whose head is its preferred size, drawn nowhere " \
                  "(T14 read an actor's 27 off the lifeline by A4; the glyph's ink is 26)"
         end
-      when "label"
-        return "#{r.text}: a label's box needs the font's ascent, which the SVG does not carry"
       when "arrow"
         if (msg = d.messages[r.n.not_nil! - 1]?) && msg.from == msg.to
           return "#{r.text}: a self-message has two legs and no single arrow; use its self-loop"
@@ -133,13 +133,49 @@ class OracleGeometry < GeometrySteps::Geometry
   # first segment's top to the last one's bottom, delay segments
   # included (T1 p02: `line 32.393,44.068 -> 32.393,93.774`; T44: three
   # pieces).
+  #
+  # Which lifeline is whose is decided by POSITION: the Nth distinct x of
+  # the titled lifeline groups, left to right, is the Nth participant.
+  # A title cannot decide it: two participants with one stereotype share
+  # a title (`<<S>>` twice: `..S..` twice), and 1.2026.3 writes no
+  # `data-entity-uid` to key on (measured 2026-10-05). The title stays a
+  # check, and a mismatch is a failure, never a guess: it is the
+  # participant's name, or `<<stereotype>>` when it has one (`actor "Act
+  # Or" as AO <<Human>>` is `..Human..`, burl-ff), with every character
+  # but a letter, a digit, a space, `-`, `_` and `.` as `.` (`Ünïcødé`
+  # is `.n.c.d.`, `a b-c_d.e(f)g:h/i` is `a b-c_d.e.f.g.h.i`). The
+  # parser's participants are already in drawn order, `order` included
+  # (`B order 30`, `C order 10`: A, C, B on both sides, 2026-10-05).
   def lifeline(id : String) : Box
-    name = (@diagram.participant?(id) || raise Failure.new("no participant #{id.inspect}")).name
-    lines = @prims.select { |p| p.group == name && p.node.name == "line" }.map(&.node)
-    raise Failure.new("no lifeline group titled #{name.inspect}") if lines.empty?
-    xs = lines.map(&.f("x1")).uniq
-    raise Failure.new("the lifeline of #{id.inspect} is drawn at #{xs.size} x positions") unless xs.size == 1
-    Box.new(Span.new(xs[0], xs[0]), Span.new(lines.min_of(&.f("y1")), lines.max_of(&.f("y2"))))
+    p = @diagram.participant?(id) || raise Failure.new("no participant #{id.inspect}")
+    want = OracleGeometry.title(p)
+    cols = lifeline_columns
+    n = @diagram.participants.index { |q| q.same?(p) }.not_nil!
+    unless cols.size == @diagram.participants.size
+      raise Failure.new("#{cols.size} lifelines drawn for #{@diagram.participants.size} participants")
+    end
+    _, title, lines = cols[n]
+    raise Failure.new("the lifeline of #{id.inspect} (column #{n + 1}) is titled #{title.inspect}, not #{want.inspect}") unless title == want
+    x = lines[0].f("x1")
+    Box.new(Span.new(x, x), Span.new(lines.min_of(&.f("y1")), lines.max_of(&.f("y2"))))
+  end
+
+  # A participant's lifeline title as the oracle writes it.
+  def self.title(p : PlantUML::Participant) : String
+    text = (s = p.stereotype) ? "<<#{s}>>" : p.name
+    text.gsub { |ch| ch.ascii_alphanumeric? || ch.in?(' ', '-', '_', '.') ? ch : '.' }
+  end
+
+  # Every lifeline column, left to right: its x, its title, its dashed
+  # lines (a delay draws several pieces at one x). Two titles at one x
+  # are a failure.
+  private def lifeline_columns : Array({Float64, String, Array(OracleSvg::Node)})
+    by_x = @prims.select { |q| !q.group.empty? && q.node.name == "line" }.group_by(&.node.f("x1"))
+    by_x.keys.sort.map do |x|
+      titles = by_x[x].map(&.group).uniq
+      raise Failure.new("lifelines titled #{titles.inspect} share x #{x}") unless titles.size == 1
+      {x, titles[0], by_x[x].map(&.node)}
+    end
   end
 
   # **A participant's head** is the `<rect>` above the top of its
@@ -161,14 +197,20 @@ class OracleGeometry < GeometrySteps::Geometry
   # ------------------------------------------------------------ messages
 
   # One drawn message: its shapes in document order, the y of each of its
-  # legs, and the label texts drawn after them.
+  # legs, the label texts drawn after them, and its autonumber (a bold
+  # text of the same size, drawn before the label's lines).
   class Drawn
     getter shapes = [] of OracleSvg::Node
     getter ys = [] of Float64
     getter labels = [] of OracleSvg::Node
+    getter numbers = [] of OracleSvg::Node
 
     def leg?(y : Float64) : Bool
       @ys.any? { |v| (v - y).abs < 0.01 }
+    end
+
+    def texts? : Bool
+      !@labels.empty? || !@numbers.empty?
     end
   end
 
@@ -177,10 +219,19 @@ class OracleGeometry < GeometrySteps::Geometry
   # polygon. A shape continues the current message if its y is one of
   # that message's legs, or if it is the vertical leg joining a new y.
   # Any other shape starts a new message. Size-13 texts drawn straight
-  # after a message's shapes are its label, one per line; anything else
-  # ends it. A polygon's y is the y its points repeat: a head's tip line
-  # (T1 p02: the polygon at 75.774 and the line at 75.774; T21: a
-  # self-message's legs at 75.774 and 88.774, joined by a vertical leg).
+  # after a message's shapes are its label, one per line, and a bold one
+  # its autonumber; anything else ends it. A polygon's y is the y its
+  # points repeat: a head's tip line (T1 p02: the polygon at 75.774 and
+  # the line at 75.774; T21: a self-message's legs at 75.774 and 88.774,
+  # joined by a vertical leg).
+  #
+  # **A `&` row** draws its members on one leg y, each whole before the
+  # next: polygon, line, texts (T58; slice 2's `parallel.svg`). So a
+  # shape on the current leg still starts a new message once the current
+  # one has drawn its texts, or when it is a polygon and the current one
+  # already has a polygon and a line on that leg. Where that cannot tell
+  # the members apart (an unlabelled pair with another head), the count
+  # below disagrees and the failure says so.
   def messages : Array(Drawn)
     @messages ||= read_messages
   end
@@ -194,7 +245,7 @@ class OracleGeometry < GeometrySteps::Geometry
       n = p.node
       if p.group.empty? && message_shape?(n)
         y = shape_y(n)
-        if (c = current) && (c.leg?(y) || vertical_join?(n, c))
+        if (c = current) && (c.leg?(y) || vertical_join?(n, c)) && !next_member?(n, y, c)
           c.ys << n.f("y2") if n.name == "line" && n["x1"] == n["x2"] && !c.leg?(n.f("y2"))
           c.ys << y unless c.leg?(y)
           c.shapes << n
@@ -205,22 +256,29 @@ class OracleGeometry < GeometrySteps::Geometry
           current.shapes << n
           found << current
         end
-      elsif (c = current) && n.name == "text" && n["font-size"]? == "13" && !n["font-weight"]?
-        c.labels << n
+      elsif (c = current) && n.name == "text" && n["font-size"]? == "13"
+        n["font-weight"]? ? c.numbers << n : c.labels << n
       else
         current = nil
       end
     end
     arrows = drawn_elements
-    if i = arrows.index { |el| el.is_a?(PlantUML::Message) ? el.parallel? : el.as(PlantUML::Return).parallel? }
-      raise Failure.new("arrow #{i + 1} is drawn in parallel (`&`), on the leg y of the one before; " \
-                        "this rule groups shapes by leg y and cannot tell the two apart")
-    end
     unless found.size == arrows.size
+      parallel = arrows.index { |el| el.is_a?(PlantUML::Message) ? el.parallel? : el.as(PlantUML::Return).parallel? }
       raise Failure.new("the SVG draws #{found.size} arrows and the parser has #{arrows.size} " \
-                        "(messages and returns); the rule cannot say which is which")
+                        "(messages and returns); the rule cannot say which is which" \
+                        "#{parallel ? " (arrow #{parallel + 1} is drawn in parallel, `&`, and its members were not told apart)" : ""}")
     end
     found
+  end
+
+  # Whether `n`, on leg `y` of the current message, starts the next
+  # member of a `&` row instead (see `messages`).
+  private def next_member?(n : OracleSvg::Node, y : Float64, c : Drawn) : Bool
+    return true if c.texts?
+    return false unless n.name == "polygon"
+    on = c.shapes.select { |s| (shape_y(s) - y).abs < 0.01 }
+    on.any?(&.name.==("polygon")) && on.any? { |s| s.name == "line" && s["y1"] == s["y2"] }
   end
 
   # What draws an arrow, in stream order: every `Message` and every
@@ -290,6 +348,25 @@ class OracleGeometry < GeometrySteps::Geometry
   # much` is `a`, a no-break space and `much`, all at y 69.965).
   def label_lines(n : Int32) : Int32
     message(n).labels.map(&.["y"]).uniq.size
+  end
+
+  # **A message's label** is the box of its texts, the autonumber
+  # included: from the least x to the greatest x + textLength, and from
+  # the first baseline less the font's ascent to the last plus its
+  # descent. The SVG carries no ascent; it is the oracle's own Noto Sans
+  # (plan 318 decision E: hhea ascent 1069 and descent 293 at FreeType's
+  # scale, the tables the shard measures with; T1 p02: `hello`'s baseline
+  # 69.965 is its row's top 52.068 + 4 + 13.897).
+  def label(n : Int32) : Box
+    m = message(n)
+    texts = m.labels + m.numbers
+    raise Failure.new("message #{n} draws no label") if texts.empty?
+    fm = PlantUML::Render::TableMeasure.default
+    lefts = texts.map(&.f("x"))
+    rights = texts.map { |t| t.f("x") + t.f("textLength") }
+    tops = texts.map { |t| t.f("y") - fm.ascent(t.f("font-size")) }
+    bottoms = texts.map { |t| t.f("y") + fm.descent(t.f("font-size")) }
+    Box.new(Span.new(lefts.min, rights.max), Span.new(tops.min, bottoms.max))
   end
 
   # ------------------------------------------------------------ bars
@@ -427,6 +504,7 @@ class OracleGeometry < GeometrySteps::Geometry
     when "lifeline"     then lifeline(ref.name.not_nil!)
     when "arrow"        then arrow(ref.n.not_nil!)
     when "self-loop"    then self_loop(ref.n.not_nil!)
+    when "label"        then label(ref.n.not_nil!)
     when "bar"          then bar(ref.name.not_nil!, ref.n.not_nil!)
     when "cross"        then cross(ref.name.not_nil!)
     when "note"         then note(ref.n.not_nil!)

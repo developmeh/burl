@@ -25,6 +25,13 @@ describe PlantUML::Render::TableMeasure do
     {"divider text", 13.0, true, 73.4468},
     {"[else label]", 11.0, true, 59.2099},
     {"[kerning AV To]", 11.0, true, 83.6462},
+    # burl-ff's W1 and W2 on slice 1, measured 2026-10-05: an en dash is
+    # measured as `-`; a combining mark (Mn, Me) adds no bold width.
+    {"a–b", 13.0, false, 19.474},
+    {"x–y", 13.0, false, 17.693},
+    {"a", 13.0, true, 7.6992},
+    {"ǎ", 13.0, true, 7.6992},
+    {"a҈", 13.0, true, 7.6992},
   }.each do |text, size, bold, want|
     it "measures #{text.inspect} at #{size}#{bold ? " bold" : ""} as the oracle does (#{want})" do
       m.width(text, size, bold).should be_close(want, 0.0001)
