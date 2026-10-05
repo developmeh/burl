@@ -140,13 +140,15 @@ module PlantUML
     getter skinparams : Hash(String, String)
     # `hide footbox`.
     getter? footbox : Bool
+    # `hide unlinked` and `hide stereotype`, as the source left them.
+    getter hides : Hides
     # `false` when the source never closed its `@startuml` with an
     # `@enduml`, or never opened one.
     getter? complete : Bool
 
     def initialize(@name, @title, @header, @footer, @caption, @elements,
                    @participants : Array(Participant), @skinparams,
-                   @footbox, @complete)
+                   @footbox, @complete, @hides = Hides.new)
     end
 
     # Columns in the order they are drawn: **a stable sort, by `order`,

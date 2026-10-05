@@ -29,6 +29,7 @@ module PlantUML
         name: @name, title: @title, header: @header, footer: @footer,
         caption: @caption, elements: @elements, participants: @participants,
         skinparams: @skinparams, footbox: @footbox, complete: complete,
+        hides: @hides,
       )
     end
 

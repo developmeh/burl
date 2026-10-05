@@ -532,7 +532,7 @@ PLANTUML=/nix/store/rlkpajyz8b8756n2a24s4rk1j5xbp6sb-plantuml-1.2026.3/bin/plant
 or with `svg` instead of `utxt` where marked **svg**. For an svg
 transcript, "box" lines were read off the `<rect>` without `rx` that
 precedes a box label; "head" lines off `<g class="participant
-participant-head" data-qualified-name=...>` and its first `<rect>`. **A
+participant-head" data-qualified-name=...>` and its first `<rect>`. **A participant `create` makes has no `participant-head` group**: its head is drawn in the body, at its creating message's row, as plain `<text>`, and only its `participant-lifeline` and `participant-tail` groups carry its name (transcript 88). Under `!pragma teoz true` no head carries the class at all (transcript 90). So which columns are drawn is read off the `participant-lifeline` groups, never off the head groups. **A
 box encloses a head when the head's x lies in [box x, box x + width].**
 Each svg was checked to carry `<?plantuml 1.2026.3?>`: an earlier run
 that forgot to export `PLANTUML` silently used nixpkgs' default
@@ -1615,6 +1615,216 @@ $ oracle.sh utxt < t33.puml | head -3 ; echo "pipe-rc=$? pipestatus=${PIPESTATUS
 pipe-rc=0 pipestatus=200 0
 ```
 
+All run on 2026-10-04 by lane-puml-gaps-3a on `/nix/store/rlkpajyz8b8756n2a24s4rk1j5xbp6sb-plantuml-1.2026.3/bin/plantuml` (1.2026.3 / 208af3a), directly, each exit code read off the command with no pipeline after it. The baseline for 84, 85 and 87 is 07's T103: three heads, canvas 159x130. 83's baseline is its own source without `hide unlinked`, which draws the same three heads at the same 159x168 (the note adds the height). 86's `ref` likewise changes the canvas by itself, so its verdict is read off the heads, not the width.
+
+**83** A participant only a note names is linked.
+
+```
+@startuml
+hide unlinked
+participant Alice
+participant Bob
+participant Idle
+Alice -> Bob : hi
+note over Idle : n
+@enduml
+```
+
+`plantuml -tsvg -pipe`, run directly on the nix binary (not through oracle.sh) -- exit 0; canvas 159x168; data-diagram-type SEQUENCE.
+
+Heads drawn: Alice Bob Idle 
+
+**84** A participant only `destroy` names, after a message it is not in, is linked.
+
+```
+@startuml
+hide unlinked
+participant Alice
+participant Bob
+participant Idle
+Alice -> Bob : hi
+destroy Idle
+@enduml
+```
+
+`plantuml -tsvg -pipe`, run directly on the nix binary (not through oracle.sh) -- exit 0; canvas 159x130; data-diagram-type SEQUENCE.
+
+Heads drawn: Alice Bob Idle 
+
+**85** A participant only `deactivate` names, after a message it is not in, is linked.
+
+```
+@startuml
+hide unlinked
+participant Alice
+participant Bob
+participant Idle
+Alice -> Bob : hi
+deactivate Idle
+@enduml
+```
+
+`plantuml -tsvg -pipe`, run directly on the nix binary (not through oracle.sh) -- exit 0; canvas 159x130; data-diagram-type SEQUENCE.
+
+Heads drawn: Alice Bob Idle 
+
+**86** A participant only a `ref` names is linked. (burl refuses `ref` today, so this cannot decide a burl layout; it is recorded for the day it can.)
+
+```
+@startuml
+hide unlinked
+participant Alice
+participant Bob
+participant Idle
+Alice -> Bob : hi
+ref over Idle : r
+@enduml
+```
+
+`plantuml -tsvg -pipe`, run directly on the nix binary (not through oracle.sh) -- exit 0; canvas 178x179; data-diagram-type SEQUENCE.
+
+Heads drawn: Alice Bob Idle 
+
+**87** Being inside a `box` does not link a participant.
+
+```
+@startuml
+hide unlinked
+box "B"
+participant Idle
+end box
+participant Alice
+participant Bob
+Alice -> Bob : hi
+@enduml
+```
+
+`plantuml -tsvg -pipe`, run directly on the nix binary (not through oracle.sh) -- exit 0; canvas 110x130; data-diagram-type SEQUENCE.
+
+Heads drawn: Alice Bob 
+
+**88** A participant `create` names is linked by the message that creates it.
+
+```
+@startuml
+hide unlinked
+participant Alice
+participant Bob
+Alice -> Bob : hi
+create Late
+Bob -> Late : new
+@enduml
+```
+
+`plantuml -tsvg -pipe`, run directly on the nix binary (not through oracle.sh) -- exit 0; canvas 182x174; data-diagram-type SEQUENCE.
+
+Lifelines drawn (`participant-lifeline` groups): Alice Bob Late. Head groups (`participant-head`): Alice Bob only -- Late, the created participant, has none: its head is drawn in the body at the creating message's row, `<text>` `Late` at y=102.74, and its tail at y=155.81. So Late is drawn and kept. An earlier version of this line read "Heads drawn: Alice Bob" off the head groups alone, which says the opposite (burl-ff, 2026-10-04).
+
+**89** `show unlinked` then `hide unlinked`: the last wins.
+
+```
+@startuml
+show unlinked
+hide unlinked
+participant Alice
+participant Bob
+participant Idle
+Alice -> Bob : hi
+@enduml
+```
+
+`plantuml -tsvg -pipe`, run directly on the nix binary (not through oracle.sh) -- exit 0; canvas 110x130; data-diagram-type SEQUENCE.
+
+Heads drawn: Alice Bob 
+
+**90** `hide unlinked` under `!pragma teoz true`.
+
+```
+@startuml
+!pragma teoz true
+hide unlinked
+participant Alice
+participant Bob
+participant Idle
+Alice -> Bob : hi
+@enduml
+```
+
+`plantuml -tsvg -pipe`, run directly on the nix binary (not through oracle.sh) -- exit 0; canvas 115x138; data-diagram-type SEQUENCE.
+
+Teoz heads carry no participant-head class; the drawn texts are Alice x2, Bob x2, hi -- the teoz baseline (the same source without `hide unlinked`) draws Idle x2 as well, canvas 164x138.
+
+**91** Transcript 84 under `!pragma teoz true`: canvas equals the teoz baseline, so Idle is kept.
+
+```
+@startuml
+!pragma teoz true
+hide unlinked
+participant Alice
+participant Bob
+participant Idle
+Alice -> Bob : hi
+destroy Idle
+@enduml
+```
+
+`plantuml -tsvg -pipe`, run directly on the nix binary (not through oracle.sh) -- exit 0; canvas 164x138; data-diagram-type SEQUENCE.
+
+
+
+
+**92** A participant only a multicast `&` names is **not** linked: Idle is dropped. Without `hide unlinked` the same source draws all three heads at 159x130.
+
+```
+@startuml
+hide unlinked
+participant Alice
+participant Bob
+participant Idle
+Alice -> Bob & Idle : hi
+@enduml
+```
+
+`plantuml -tsvg -pipe`, run directly on the nix binary (not through oracle.sh) -- exit 0; canvas 110x130; data-diagram-type SEQUENCE.
+
+Heads drawn: Alice Bob 
+
+**93** A participant only a found message `[->` reaches is linked.
+
+```
+@startuml
+hide unlinked
+participant Alice
+participant Bob
+participant Idle
+Alice -> Bob : hi
+[-> Idle : found
+@enduml
+```
+
+`plantuml -tsvg -pipe`, run directly on the nix binary (not through oracle.sh) -- exit 0; canvas 159x162; data-diagram-type SEQUENCE.
+
+Heads drawn: Alice Bob Idle 
+
+**94** A `note left` with no participant names nobody: it links no one, and Idle is dropped.
+
+```
+@startuml
+hide unlinked
+participant Alice
+participant Bob
+participant Idle
+Alice -> Bob : hi
+note left : n
+@enduml
+```
+
+`plantuml -tsvg -pipe`, run directly on the nix binary (not through oracle.sh) -- exit 0; canvas 121x136; data-diagram-type SEQUENCE.
+
+Heads drawn: Alice Bob 
+
+
+
 ## Where burl differs
 
 `CONFORMANCE.md`'s rows for this area, re-measured on 1.2026.3:
@@ -1660,7 +1870,7 @@ New rows. "Deliberate" means it follows an existing burl decision;
 | D13 | Multi-line `participant Foo [` ... `]` | a multi-line display (T65-68) | not implemented: every body line and the `]` become `Unsupported` "not a line of the sequence grammar" (the reason is wrong: the lines are sequence grammar) | FIXED (e4bc4ed1): one `ParticipantDecl`, the display the body lines joined with a newline; an unclosed block is refused on its opening line |
 | D14 | `actor Foo [` ... `]` | reclassified as a CLASS diagram, exit 0 (T69) | refused line by line | DELIBERATE: the `CONFORMANCE.md` rule that burl keeps a sequence diagram a sequence diagram. The opening line is refused as a declaration and each body line on its own |
 | D15 | `\n` in a display | two lines (T70) | the name keeps the two characters `\` `n` | DELIBERATE: a renderer obligation, not a parse difference. The renderer must split the drawn name at the two characters |
-| D16 | `hide unlinked`, `hide @unlinked`, `show unlinked` | implemented (T72-75) | `Unsupported` `NotImplemented` | DELIBERATE: `CONFORMANCE.md` refuses `hide` of anything but the footbox, by name |
+| D16 | `hide unlinked`, `hide @unlinked`, `show unlinked` | implemented (T72-75) | `Unsupported` `NotImplemented` | FIXED (2026-10-04, lane-puml-gaps-3a; Paul: "Implement all now"): read into `Diagram#hides`, and `UnlinkedFold.columns` drops every participant no event names. Which events name one was measured for this: transcripts 83-94 |
 | D17 | Inline alias in a message, `"Long" as L -> Bob` | accepted (T42) | `Unsupported` | FIXED by lane 03 (46dbbdb2): `"Long" as L` and `L as "Long"` endpoints introduce `L` drawn as `Long` (03, D21) |
 | D18 | `participant ""` | exit 200 (T12) | a participant with id `""` | FIXED (e4bc4ed1) |
 
