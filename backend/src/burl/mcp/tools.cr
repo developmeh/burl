@@ -15,8 +15,9 @@ require "../search"
 require "../search_vocabulary"
 require "../smart_view"
 
-# The eight sections (#518). **This is the only file that requires
-# them**, and `layering-rules.sh` is the gate that keeps it so.
+# The nine sections (#518; `questions.cr` is plan 308's). **This is
+# the only file that requires them**, and `layering-rules.sh` is the
+# gate that keeps it so.
 #
 # They are reopenings of one `Tools` class, not modules, so none of them
 # would ever *need* to require a sibling in order to compile -- which is
@@ -30,7 +31,7 @@ require "../smart_view"
 # move, never a reason to add a require.
 #
 # The dispatch table and `DEFINITIONS` stay here, in the file that knows
-# about all eight, because a tool name is the one thing that is not any
+# about all nine, because a tool name is the one thing that is not any
 # single section's business.
 require "./tools/reads"
 require "./tools/writes"
@@ -40,6 +41,7 @@ require "./tools/reintegration"
 require "./tools/databases"
 require "./tools/shaders"
 require "./tools/bindings"
+require "./tools/questions"
 require "./tools/shared"
 
 module Burl
@@ -340,6 +342,10 @@ module Burl
         # `.burl` exactly as any other write is; the tree does not see
         # it, but the lean tail must."
         "burl_view_create",
+        # Plan 308: asking a question appends it to a note body, through
+        # the same `Notes#append_body` `burl_note_append` uses, so it owes
+        # the same save.
+        "burl_question_ask",
         # The archive transition (#538): a `#move` and a column, plus
         # the history squash -- every part of it a write to the served
         # database, so it owes the same save.
@@ -432,7 +438,7 @@ module Burl
           arg_i64?(args, "id")
         when "burl_attachment_add", "burl_attachment_delete",
              "burl_task_complete", "burl_task_create", "burl_task_edit",
-             "burl_task_delete", "burl_task_move"
+             "burl_task_delete", "burl_task_move", "burl_question_ask"
           arg_i64?(args, "note_id")
         when "burl_note_archive"
           # **The one write an archived note's rule does not apply to**,
@@ -561,6 +567,7 @@ module Burl
         when "burl_write_conflict_list" then write_conflict_list(arguments)
         when "burl_shader_list"         then shader_list(arguments)
         when "burl_binding_list"        then binding_list(arguments)
+        when "burl_question_answers"    then question_answers(arguments)
         end
       end
 
@@ -596,6 +603,7 @@ module Burl
         when "burl_binding_set"       then binding_set(arguments)
         when "burl_binding_delete"    then binding_delete(arguments)
         when "burl_note_archive"      then note_archive(arguments)
+        when "burl_question_ask"      then question_ask(arguments)
         end
       end
 
@@ -1871,6 +1879,52 @@ module Burl
             {"type":"object",
              "properties":{"region":{"type":"string","description":"Region to undecorate"}},
              "required":["region"]}
+            JSON
+        ),
+        # Plan 308, slice 4: the question pair, over burl-md.
+        Definition.new(
+          name: "burl_question_ask",
+          title: "Ask the person a question",
+          description: "Append a question to a markdown note, for the person to answer in " \
+                       "burl by clicking or typing. It is written as plain markdown: a " \
+                       "'## <title> {single}' or '{multi}' heading, a blank line, then one " \
+                       "'- [ ] ' box per option, and '- [ ] Other: ___' when other is true. " \
+                       "With no options and other true it is a short-answer question, one " \
+                       "'- [ ] ___' field. single means pick one, multi pick any. Nothing " \
+                       "above the question is rewritten, so this is safe while the person " \
+                       "edits the same note. Read the answer later with " \
+                       "burl_question_answers. ask keys the question by its heading line's " \
+                       "stable_id, which survives text added above it. announce says whether " \
+                       "this session will be told when the question is answered: socket is " \
+                       "where it will be told, or null with reason saying why not.",
+          input_schema: <<-JSON
+            {"type":"object",
+             "properties":{
+               "note_id":{"type":"integer","description":"Markdown note to ask in; the question is appended at its end"},
+               "title":{"type":"string","description":"The question, one line; markdown in it is kept as written"},
+               "kind":{"type":"string","enum":["single","multi"],"description":"single: pick one option; multi: pick any"},
+               "options":{"type":"array","items":{"type":"string"},"description":"The choices, one line each. May be empty when other is true"},
+               "other":{"type":"boolean","description":"Add an 'Other: ___' field the person can type into (a bare '___' when options is empty). Default false"}},
+             "required":["note_id","title","kind"]}
+            JSON
+        ),
+        Definition.new(
+          name: "burl_question_answers",
+          title: "Read a note's questions and their answers",
+          description: "Every question in a markdown note, in order, with its kind, its " \
+                       "options and where it stands. state is unanswered, answered or " \
+                       "invalid; invalid means the text is something no answer produces " \
+                       "(two ticks under single, a ticked field left empty, a question " \
+                       "with no boxes), and problem says which. answers is the ticked " \
+                       "options' text as written, a filled field included ('Other: " \
+                       "Juniper'). A field is an option whose text still ends in ___; " \
+                       "label is the text before it. stable_id names the question's " \
+                       "heading line as burl_question_ask's ask does. A note in another " \
+                       "format has no questions.",
+          input_schema: <<-JSON
+            {"type":"object",
+             "properties":{"note_id":{"type":"integer","description":"Note whose questions to read"}},
+             "required":["note_id"]}
             JSON
         ),
       ]

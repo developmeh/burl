@@ -7804,6 +7804,8 @@ describe Burl::MCP::Tools do
                    %({"note_id":#{id},"line":0,"text":"edited"})
                  when "burl_task_move"
                    %({"note_id":#{id},"line":0,"before_line":1})
+                 when "burl_question_ask"
+                   %({"note_id":#{id},"title":"Q","kind":"single","options":["A"]})
                  when "burl_shader_set", "burl_shader_delete", "burl_view_create",
                       "burl_note_archive", "burl_binding_set", "burl_binding_delete"
                    exempt << name

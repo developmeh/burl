@@ -2,6 +2,7 @@ require "./burl-md/doc"
 require "./burl-md/question"
 require "./burl-md/reader"
 require "./burl-md/answer"
+require "./burl-md/compose"
 
 # burl's markdown extensions as grammar and model (plan 308). The first
 # is the question:
@@ -43,6 +44,14 @@ module BurlMd
   # others unticked.
   def self.answer(body : String, question : Question, item : Int32, text : String) : Array(Edit)
     Answer.fill(body, question, item, text)
+  end
+
+  # The block an ask appends: an `##` heading with *kind*'s marker, a
+  # blank line, a box per option, and `Other: ___` when *other* is set
+  # (a bare `___` when there are no options). Raises `Error` for text
+  # that does not read back as exactly that question.
+  def self.compose(title : String, kind : Kind, options : Array(String), other : Bool) : String
+    Compose.block(title, kind, options, other)
   end
 
   # *body* with *edits* made. Raises `Stale` when a line no longer reads

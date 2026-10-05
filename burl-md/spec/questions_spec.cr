@@ -39,6 +39,19 @@ describe "BurlMd.questions" do
     q.kind.should eq BurlMd::Kind::Multi
   end
 
+  it "keeps markup in a title as written, as an item's text is" do
+    only_question(body("## Use `burl-md`, **really**? {single} ##", "", "- [ ] Yes")).title
+      .should eq "Use `burl-md`, **really**?"
+    only_question(body("Ship it,", "*really*? {multi}", "---", "", "- [ ] Yes")).title
+      .should eq "Ship it, *really*?"
+  end
+
+  # A container's prefix is on the raw line, so a quoted heading keeps
+  # cmark's text rather than this shard cutting the `> ` itself.
+  it "titles a heading inside a block quote with cmark's text" do
+    only_question(body("> ## Use `x`? {single}", ">", "> - [ ] A")).title.should eq "Use x?"
+  end
+
   it "takes a marker alone as a question with an empty title" do
     only_question(body("## {single}", "", "- [ ] Yes")).title.should eq ""
   end
