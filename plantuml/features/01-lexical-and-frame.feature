@@ -1121,10 +1121,11 @@ Feature: The lexical layer and the frame of a PlantUML sequence diagram
 
   # ---------------------------------------------------------------- newpage
 
-  # D9, fixed: refused as NotImplemented, no longer OutOfScope. No step
-  # reads the reason; spec/frame_spec.cr asserts it.
+  # D9, read since Paul's 2026-10-04 ruling "Read it now" (it was
+  # refused as NotImplemented). Drawing it as separate pages is the
+  # renderer's (plan 193, slice 5's AC).
   @parser
-  Scenario: newpage is refused
+  Scenario: newpage is read as a page break and the diagram stays renderable
     Given the diagram:
       """
       @startuml
@@ -1134,8 +1135,25 @@ Feature: The lexical layer and the frame of a PlantUML sequence diagram
       @enduml
       """
     When it is parsed
-    Then line 3 is unsupported as "newpage"
-    And it is not renderable
+    Then element 2 is a Newpage
+    And the newpage at element 2 has no title
+    And there are 2 messages
+    And it is renderable
+
+  # T44: the title is read and kept, though 1.2026.3 does not draw it
+  @parser
+  Scenario: newpage keeps the title written after it
+    Given the diagram:
+      """
+      @startuml
+      Alice -> Bob : page one
+      newpage Second Page
+      Alice -> Bob : page two
+      @enduml
+      """
+    When it is parsed
+    Then element 2 is a Newpage
+    And the newpage at element 2 is titled "Second Page"
 
   # T43
   @oracle
@@ -1198,9 +1216,9 @@ Feature: The lexical layer and the frame of a PlantUML sequence diagram
     Then the oracle exits 0
     And the oracle's output does not contain "Second Page"
 
-  # D9, fixed: named as the construct it is, newpage.
+  # D9: read as the construct it is, newpage.
   @parser
-  Scenario: @newpage is refused as newpage
+  Scenario: @newpage is read as a newpage
     Given the diagram:
       """
       @startuml
@@ -1210,7 +1228,8 @@ Feature: The lexical layer and the frame of a PlantUML sequence diagram
       @enduml
       """
     When it is parsed
-    Then line 3 is unsupported as "newpage"
+    Then element 2 is a Newpage
+    And it is renderable
 
   # T46
   @oracle
@@ -1256,7 +1275,7 @@ Feature: The lexical layer and the frame of a PlantUML sequence diagram
       """
     When it is parsed
     Then line 2 is unsupported as "ignore newpage"
-    And line 4 is unsupported as "newpage"
+    And element 3 is a Newpage
 
   # T45
   @oracle
