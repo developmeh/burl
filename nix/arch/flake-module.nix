@@ -53,6 +53,8 @@
           # #571: the composition kit, in both of arch's lists, and read
           # by `layering-check.sh`'s rule 4 as well as the shape rules.
           ../../raylib-compose/src
+          # Plan 308: burl-md, in both of arch's lists.
+          ../../burl-md/src
         ];
       };
     in

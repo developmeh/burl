@@ -42,6 +42,13 @@ dependencies:
   burl-otel:
     path: ../burl-otel
 
+  # burl-md (plan 308). The question grammar and model: a `{single}` or
+  # `{multi}` heading over a checkbox list, read and answered on
+  # cr-cmark-gfm's tree. A `path:` dependency on todotxt's terms; its
+  # one dependency is the cmark binding this shard already has.
+  burl-md:
+    path: ../burl-md
+
 targets:
   burl-backend:
     main: src/backend.cr

@@ -404,7 +404,7 @@ check:
 # rather than listing the fast ones: a new zero-dependency shard
 # should get the fast path by default rather than by being remembered.
 
-# The local Crystal loop -- one shard or all seven, seconds instead of minutes.
+# The local Crystal loop -- one shard or all eight, seconds instead of minutes.
 spec *ARGS:
     #!/usr/bin/env bash
     set -uo pipefail
@@ -414,14 +414,15 @@ spec *ARGS:
     # One list. The shard names accepted as the first argument, and the
     # ones named when it is not one, are both this array; they used to
     # be three copies in this recipe.
-    all_shards=(todotxt plantuml raylib-widgets raylib-compose burl-otel backend ui)
+    all_shards=(todotxt plantuml burl-md raylib-widgets raylib-compose burl-otel backend ui)
     shards=("${all_shards[@]}")
+    named=
     case "${1:-}" in
       "") ;;
       -*) ;;
       *)
         if printf '%s\n' "${all_shards[@]}" | grep -qxF -- "$1"; then
-          shards=("$1"); shift
+          shards=("$1"); named="$1"; shift
         else
           # Array slice and a negative index: bash 4.3+ (this box has 5.x). The
           # bash here lacks the completion builtins (`compgen`), so do not
@@ -434,6 +435,19 @@ spec *ARGS:
     rc=0
     for shard in "${shards[@]}"; do
       echo "=== $shard"
+      # burl-md vendors cr-cmark-gfm, whose postinstall needs cmake and the
+      # network, so its specs run only in their nix check (nix/cmark-gfm.nix).
+      # Arguments cannot reach a sandboxed spec run: refused when burl-md is
+      # the shard asked for, and said aloud when it is one of all of them.
+      if [ "$shard" = burl-md ]; then
+        if [ "$#" -gt 0 ]; then
+          echo "burl-md: arguments cannot reach its nix check, so it is not run: $*" >&2
+          [ "$named" = burl-md ] && rc=1
+          continue
+        fi
+        nix build --no-link -L ".#checks.$(nix eval --raw --impure --expr builtins.currentSystem).burl-md-spec" || rc=1
+        continue
+      fi
       if [ "$shard" = burl-otel ]; then
         ( cd "$shard" && nix develop "../#$shard" -c crystal spec --no-color "$@" ) || rc=1
         continue
@@ -555,14 +569,19 @@ _vendored shard:
     # through the root `lib` symlink, so the relative path depends on
     # where that link points, and coreutils computes it from the link's
     # real parent rather than from the spelling.
-    if [ ! -e lib/todotxt ]; then
-      [ -L lib/todotxt ] && rm -f lib/todotxt
-      if ! ln -sr todotxt lib/todotxt; then
-        echo "{{ shard }}: could not link lib/todotxt (see the error above)" >&2
-        exit 1
+    #
+    # `burl-md` (plan 308) is the same case: a `path:` dependency of
+    # backend, so linked the same way.
+    for dep in todotxt burl-md; do
+      if [ ! -e "lib/$dep" ]; then
+        [ -L "lib/$dep" ] && rm -f "lib/$dep"
+        if ! ln -sr "$dep" "lib/$dep"; then
+          echo "{{ shard }}: could not link lib/$dep (see the error above)" >&2
+          exit 1
+        fi
+        echo "  (linked lib/$dep -> {{ justfile_directory() }}/$dep)"
       fi
-      echo "  (linked lib/todotxt -> {{ justfile_directory() }}/todotxt)"
-    fi
+    done
 
     # clay-cr, and only for `ui` -- backend does not depend on it.
     #
@@ -666,7 +685,7 @@ format:
     # in, and no two of them are compared by anything. The grid of which
     # shard is in which, measured rather than recalled, is in
     # CONTRIBUTING.md under "Adding a shard".
-    paths=(backend burl-otel todotxt plantuml raylib-widgets raylib-compose ui play.cr seed_playground.cr)
+    paths=(backend burl-otel todotxt plantuml burl-md raylib-widgets raylib-compose ui play.cr seed_playground.cr)
 
     # `just spec`'s rule: use the `crystal` on PATH if there is one, and
     # fall back to the dev shell only if there is not. The formatter
@@ -777,7 +796,7 @@ lint:
     # answer, so a scratch file anywhere else is not this gate's
     # business and blocking on it would teach people to skip the gate.
     untracked="$(git ls-files --others --exclude-standard -- \
-      .ameba.yml backend/src burl-otel/src todotxt/src plantuml/src raylib-widgets/src raylib-compose/src \
+      .ameba.yml backend/src burl-otel/src todotxt/src plantuml/src burl-md/src raylib-widgets/src raylib-compose/src \
       ui/src play.cr seed_playground.cr)"
     if [ -n "$untracked" ]; then
       echo "refusing to run: nix cannot see these, so ameba would not read them." >&2

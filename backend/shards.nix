@@ -48,6 +48,16 @@ let
       ../burl-otel/shard.yml
     ];
   };
+  # burl-md (plan 308), the third `path:` dependency, narrowed on
+  # `todotxtSrc`'s reasoning: `${../burl-md}` would hash its spec/ and
+  # flake-module.nix, relinking both binaries for an edit to either.
+  burlMdSrc = lib.fileset.toSource {
+    root = ../burl-md;
+    fileset = lib.fileset.unions [
+      ../burl-md/src
+      ../burl-md/shard.yml
+    ];
+  };
   crystal-db-src = pkgs.fetchFromGitHub {
     owner = "crystal-lang";
     repo = "crystal-db";
@@ -61,24 +71,14 @@ let
     hash = "sha256-Tg3E99bFKI3dgBfWdz2x6rGgyweB9KE/bGGVnAJvrqk=";
   };
   # Crystal bindings to GitHub's cmark-gfm, for `Burl::HtmlExport`
-  # (D8, ticket #6 -- markdown note bodies rendered to HTML). Pinned
-  # to the same v0.1.3 commit ui/flake-module.nix uses, because it
-  # is the same shard: `ui/` depends on it for the on-screen
-  # structural view and `backend/` for the export, and
-  # src/burl/html_export.cr's header explains why that is a shared
-  # *library* rather than a shared burl module.
-  #
-  # Same two-step as over in ui/: the shard's `postinstall` git-
-  # clones and cmake-builds cmark-gfm, which a nix sandbox cannot
-  # do, and the binding's `@[Link(ldflags: ".../ext/libcmark-gfm*.a")]`
-  # wants exactly those archives to exist -- so nixpkgs' prebuilt
-  # ones are dropped into the path the binding names.
-  cmark-gfm-src = pkgs.fetchFromGitHub {
-    owner = "amauryt";
-    repo = "cr-cmark-gfm";
-    rev = "a1dddcf35252c82b2fe55239ab198ad8239e8a33"; # v0.1.3
-    hash = "sha256-wu1xc3awPT7rZy5SxCNBMoqFBDnu/178QJ4khwPgHac=";
-  };
+  # (D8, ticket #6 -- markdown note bodies rendered to HTML). The
+  # same shard `ui/` depends on for the on-screen structural view,
+  # and src/burl/html_export.cr's header explains why that is a
+  # shared *library* rather than a shared burl module. Its pin, and
+  # the step that drops nixpkgs' prebuilt archives where the binding
+  # links them, live in nix/cmark-gfm.nix.
+  cmark = import ../nix/cmark-gfm.nix { inherit pkgs; };
+  cmark-gfm-src = cmark.src;
 in
 {
   # Shell, not a derivation: it runs inside whichever `buildPhase`
@@ -86,15 +86,12 @@ in
   # all relative for that reason -- `checks.burl-coverage` runs it
   # after a `cd backend` from a repo-rooted source.
   vendorShards = ''
-    mkdir -p lib/db lib/sqlite3 lib/cmark lib/todotxt lib/burl-otel
+    mkdir -p lib/db lib/sqlite3 lib/cmark lib/todotxt lib/burl-otel lib/burl-md
     cp -r ${crystal-db-src}/. lib/db/
     cp -r ${crystal-sqlite3-src}/. lib/sqlite3/
     cp -r ${cmark-gfm-src}/. lib/cmark/
     cp -r ${todotxtSrc}/. lib/todotxt/
     cp -r ${burlOtelSrc}/. lib/burl-otel/
-    chmod -R u+w lib/cmark
-    mkdir -p lib/cmark/ext
-    cp ${pkgs.cmark-gfm}/lib/libcmark-gfm.a lib/cmark/ext/
-    cp ${pkgs.cmark-gfm}/lib/libcmark-gfm-extensions.a lib/cmark/ext/
-  '';
+    cp -r ${burlMdSrc}/. lib/burl-md/
+  '' + cmark.archives;
 }

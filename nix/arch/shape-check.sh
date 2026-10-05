@@ -75,7 +75,7 @@ cd "$root" || exit 2
 #
 # Repo-relative, because a baseline keyed by an absolute path is
 # unusable anywhere but the machine that recorded it.
-find backend/src ui/src raylib-widgets/src todotxt/src plantuml/src burl-otel/src raylib-compose/src \
+find backend/src ui/src raylib-widgets/src todotxt/src plantuml/src burl-otel/src raylib-compose/src burl-md/src \
   -name '*.cr' 2>/dev/null | sort >"$work/files"
 arch_population "Crystal source files" "$work/files"
 

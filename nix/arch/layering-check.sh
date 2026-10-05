@@ -7,6 +7,7 @@
 #   3. no mcp tool section reaches into another section
 #   4. raylib-compose names raylib only in its adapter (#571)
 #   5. raylib-compose names no burl module (Open line 321)
+#   6. burl-md names no burl, ui or raylib module (plan 308)
 #
 # Rule 3 arrived with the `tools.cr` split, and it is the rule that makes
 # that split a layering rather than a filing system: the eight sections
@@ -181,5 +182,21 @@ layering_rule5_standing "$work" || exit 2
 
 layering_rule5_violations "$work/rc-lines" "$work/rule5" "$root"
 arch_rule "raylib-compose names no burl module" "$work/rule5"
+
+# --- rule 6: burl-md names no burl, ui or raylib module (plan 308) -------
+#
+# The reverse of rule 1 for backend's one grammar dependency. burl-md
+# names none of it legitimately, so the standing check supplies its own
+# presence; see `layering_rule6_standing`.
+echo "rule: burl-md names no burl, ui or raylib module"
+
+find "$root/burl-md/src" -name '*.cr' -print0 |
+  xargs -0 grep -Hn '' >"$work/md-lines" || true
+
+arch_population "lines in burl-md/src" "$work/md-lines"
+layering_rule6_standing "$work" || exit 2
+
+layering_rule6_violations "$work/md-lines" "$work/rule6" "$root"
+arch_rule "burl-md names no burl, ui or raylib module" "$work/rule6"
 
 exit "$arch_rc"
