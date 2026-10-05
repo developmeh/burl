@@ -2627,7 +2627,7 @@ module Burl
     #
     # A markdown note's citations -- an embed inside a sentence -- are GFM
     # footnotes here, as in the HTML export and numbered by the same
-    # `Burl::Citations` (Paul, 2026-09-26 night, plan note 188): `[^n]` where
+    # `Burl::Citations` (Paul, 2026-09-26 night, plan note 188): `[^cite-n]` where
     # each sat and a definition carrying the cited line. Everything else is
     # the note as written. Only a body holding `![[` is scanned, and a cited
     # line is looked up only once the whole result set has been read, so no
