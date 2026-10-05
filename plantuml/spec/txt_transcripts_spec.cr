@@ -20,6 +20,10 @@ describe "text art against the recorded utxt pictures" do
         STDOUT.puts "\npending: #{name} -- its source is not a fence of its transcript"
         pending!("#{name}: its source is not a fence of its transcript")
       end
+      if why = TxtTranscripts.differs(pic.file, pic.label)
+        STDOUT.puts "\npending: #{name} -- #{why}"
+        pending!("#{name}: #{why}")
+      end
       diagram = PlantUML.parse(source)
       pages = begin
         PlantUML::Txt.render(diagram)

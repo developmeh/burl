@@ -41,6 +41,18 @@ module TxtTranscripts
   # `OracleTranscript` reads one: some line of the output contains it.
   ROW = /\brow `([^`]*)`/
 
+  # Transcripts whose source burl reads differently from the oracle on
+  # purpose, each with the *Where burl differs* row that says so. The text
+  # art draws burl's reading, so the oracle's picture is not a claim
+  # about it, and the transcript is pending, citing the row.
+  DIFFERS = {
+    {"05-groups-notes-dividers.md", "52"} => "05 D16: burl reads `note left of  A` as a note; the oracle draws a class diagram",
+  }
+
+  def self.differs(file : String, label : String) : String?
+    DIFFERS[{file, label}]?
+  end
+
   def self.pictures : Array(Picture)
     Dir.glob((DIR / "0*.md").to_s).sort.flat_map { |path| pictures_in(path) }
   end

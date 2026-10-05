@@ -31,6 +31,13 @@ module PlantUML
         (col1...col2).each { |x| draw(c, x, y) }
       end
 
+      # `drawHLine` with a replacement: a cell already holding `if_found`
+      # gets `then_use` instead of `c` -- how a note's border shows the
+      # lifeline it crosses (`BasicCharAreaImpl.java:172-181`).
+      def h_line(c : Char, y : Int32, col1 : Int32, col2 : Int32, if_found : Char, then_use : Char) : Nil
+        (col1...col2).each { |x| draw(self[x, y] == if_found ? then_use : c, x, y) }
+      end
+
       # `drawVLine`: lines `line1` to `line2 - 1`.
       def v_line(c : Char, x : Int32, line1 : Int32, line2 : Int32) : Nil
         (line1...line2).each { |y| draw(c, x, y) }
@@ -50,6 +57,21 @@ module PlantUML
         draw('┐', x + w - 1, y)
         draw('└', x, y + h - 1)
         draw('┘', x + w - 1, y + h - 1)
+      end
+
+      # `drawNoteSimpleUnicode` (`UmlCharAreaImpl.java:118-131`): a
+      # double-ruled box with a `░` dog-ear, its top and bottom rules
+      # turning a lifeline they cross into `╧` and `╤`.
+      def note_unicode(x : Int32, y : Int32, w : Int32, h : Int32) : Nil
+        draw('░', x + w - 2, y + 1)
+        h_line('═', y, x + 1, x + w - 1, '│', '╧')
+        h_line('═', y + h - 1, x + 1, x + w - 1, '│', '╤')
+        v_line('║', x, y + 1, y + h - 1)
+        v_line('║', x + w - 1, y + 1, y + h - 1)
+        draw('╔', x, y)
+        draw('╗', x + w - 1, y)
+        draw('╚', x, y + h - 1)
+        draw('╝', x + w - 1, y + h - 1)
       end
 
       # `drawStringLR`: one cell per UTF-16 unit of the reference
@@ -116,6 +138,10 @@ module PlantUML
 
       def box_unicode(x : Int32, y : Int32, w : Int32, h : Int32) : Nil
         @area.box_unicode(x + @dx, y + @dy, w, h)
+      end
+
+      def note_unicode(x : Int32, y : Int32, w : Int32, h : Int32) : Nil
+        @area.note_unicode(x + @dx, y + @dy, w, h)
       end
 
       def string(s : String, x : Int32, y : Int32) : Nil
