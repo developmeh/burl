@@ -1,0 +1,436 @@
+require "../../src/plantuml"
+require "./geometry_steps"
+require "./oracle_svg"
+
+# What a `<ref>` is on the oracle's SVG: one recovery rule per ref kind.
+#
+# Every `@oracle` geometry scenario carries `!pragma teoz true`, and teoz
+# SVG is flat. Nothing is grouped by participant or message; only the
+# lifelines sit in a `<g>` with a `<title>`. So each rule below says
+# which drawn shapes make up a ref, and cites the `08-layout.md`
+# transcript the rule was read from. Elements and messages are numbered
+# by `PlantUML.parse`, as README.md numbers them, and are matched to
+# what is drawn by order within their kind. A count that disagrees is a
+# failure, never a guess at which one was meant.
+#
+# Two kinds of ref are drawn nowhere, so no rule can read them, and a
+# scenario naming one is pending with the reason (`static_reason`):
+#
+# - **A row** (a tile's y span) is the layout's bookkeeping, not ink.
+#   08 measured message, divider and created-head rows by arithmetic on
+#   A5's contact offset and padding (T25, T35, T43, T48), so reading
+#   one back would assert the model against itself. A delay's row is
+#   the exception: the delay redraws every lifeline in its own dotted
+#   style for exactly its height (T44).
+# - **A glyph head's size** (actor, boundary, control, entity, database,
+#   collections, queue) is the component's preferred size. T14 read an
+#   actor's 27 off the lifeline's position by A4; the glyph's ink is 26
+#   (`M10.5..36.5`).
+class OracleGeometry < GeometrySteps::Geometry
+  alias Span = GeometrySteps::Span
+  alias Box = GeometrySteps::Box
+  alias Failure = GeometrySteps::Failure
+
+  # The reason a ref can never be read off the oracle's SVG, or nil.
+  # Decided from the source alone, before the oracle runs.
+  def self.static_reason(ref : GeometrySteps::Ref, d : PlantUML::Diagram) : String?
+    GeometrySteps.chain(ref).each do |r|
+      case r.kind
+      when "message row"
+        return "#{r.text}: a message's row is not drawn; 08 measured it from A5's contact offset (T25, T35, T48)"
+      when "row"
+        el = d.elements[r.n.not_nil! - 1]?
+        unless el.is_a?(PlantUML::Spacer) && el.kind.delay?
+          return "#{r.text}: only a delay's row is drawn (its dotted lifeline segment, T44); " \
+                 "this element is a #{el.class.name.sub("PlantUML::", "")}, whose row 08 derived (T43)"
+        end
+      when "head", "footbox"
+        if (p = d.participant?(r.name.not_nil!)) && !p.kind.participant?
+          return "#{r.text}: #{r.name} is a #{p.kind.to_s.downcase}, whose head is its preferred size, drawn nowhere " \
+                 "(T14 read an actor's 27 off the lifeline by A4; the glyph's ink is 26)"
+        end
+      when "label"
+        return "#{r.text}: a label's box needs the font's ascent, which the SVG does not carry"
+      when "arrow"
+        if (msg = d.messages[r.n.not_nil! - 1]?) && msg.from == msg.to
+          return "#{r.text}: a self-message has two legs and no single arrow; use its self-loop"
+        end
+      when "tab", "else line", "divider"
+        return "#{r.text}: no recovery rule is written for this ref yet (no @oracle scenario reads one)"
+      end
+    end
+    nil
+  end
+
+  # A drawn primitive in document order: its node, and the title of the
+  # lifeline group it sits in ("" outside one).
+  record Prim, node : OracleSvg::Node, group : String
+
+  getter svg : OracleSvg::Node
+  getter diagram : PlantUML::Diagram
+  @prims = [] of Prim
+
+  def initialize(@svg, @diagram)
+    collect(@svg, "")
+  end
+
+  private def collect(n : OracleSvg::Node, group : String) : Nil
+    n.children.each do |c|
+      case c.name
+      when "g"
+        title = c.children.find(&.name.==("title"))
+        collect(c, title ? title.text : group)
+      when "title", "defs", "a"
+        collect(c, group) if c.name == "a"
+      else
+        next if c["fill-opacity"]? == "0.00000" || c["fill-opacity"]? == "0"
+        @prims << Prim.new(c, group)
+      end
+    end
+  end
+
+  def size : {Float64, Float64}
+    {@svg["width"].rchop("px").to_f, @svg["height"].rchop("px").to_f}
+  end
+
+  # ------------------------------------------------------------ shapes
+
+  def self.points(n : OracleSvg::Node) : Array({Float64, Float64})
+    case n.name
+    when "polygon"
+      n["points"].split(',').map(&.to_f).each_slice(2).map { |p| {p[0], p[1]} }.to_a
+    when "path"
+      d = n["d"]
+      raise Failure.new("a path with commands other than M and L: #{d[0, 60]}") if d.matches?(/[^MLml\d.,\s-]/)
+      d.scan(/(-?[\d.]+),(-?[\d.]+)/).map { |m| {m[1].to_f, m[2].to_f} }
+    when "line"
+      [{n.f("x1"), n.f("y1")}, {n.f("x2"), n.f("y2")}]
+    when "rect"
+      [{n.f("x"), n.f("y")}, {n.f("x") + n.f("width"), n.f("y") + n.f("height")}]
+    when "ellipse"
+      [{n.f("cx") - n.f("rx"), n.f("cy") - n.f("ry")}, {n.f("cx") + n.f("rx"), n.f("cy") + n.f("ry")}]
+    else
+      raise Failure.new("no outline for <#{n.name}>")
+    end
+  end
+
+  def self.bbox(nodes : Array(OracleSvg::Node)) : Box
+    pts = nodes.flat_map { |n| points(n) }
+    raise Failure.new("an empty ref") if pts.empty?
+    xs, ys = pts.map(&.[0]), pts.map(&.[1])
+    Box.new(Span.new(xs.min, xs.max), Span.new(ys.min, ys.max))
+  end
+
+  private def stroke(n : OracleSvg::Node) : String?
+    n.style("stroke")
+  end
+
+  # ------------------------------------------------------------ lifelines
+
+  # **The lifeline of a participant** is the dashed `<line>`s inside the
+  # `<g>`s titled with its display name (a delay splits it into two,
+  # with one title): one x, and the y span from the
+  # first segment's top to the last one's bottom, delay segments
+  # included (T1 p02: `line 32.393,44.068 -> 32.393,93.774`; T44: three
+  # pieces).
+  def lifeline(id : String) : Box
+    name = (@diagram.participant?(id) || raise Failure.new("no participant #{id.inspect}")).name
+    lines = @prims.select { |p| p.group == name && p.node.name == "line" }.map(&.node)
+    raise Failure.new("no lifeline group titled #{name.inspect}") if lines.empty?
+    xs = lines.map(&.f("x1")).uniq
+    raise Failure.new("the lifeline of #{id.inspect} is drawn at #{xs.size} x positions") unless xs.size == 1
+    Box.new(Span.new(xs[0], xs[0]), Span.new(lines.min_of(&.f("y1")), lines.max_of(&.f("y2"))))
+  end
+
+  # **A participant's head** is the `<rect>` above the top of its
+  # lifeline whose x span contains the lifeline; **its footbox** is the
+  # one below the lifeline's bottom (T7: heads at 10..32.946; T1 p02).
+  private def head(id : String, foot : Bool) : Box?
+    life = lifeline(id)
+    x, top, bottom = life.x!.lo, life.y!.lo, life.y!.hi
+    found = @prims.select do |p|
+      n = p.node
+      next false unless p.group.empty? && n.name == "rect" && n["width"]? && n.f("x") <= x <= n.f("x") + n.f("width")
+      foot ? n.f("y") >= bottom - 0.5 : n.f("y") + n.f("height") <= top + 1.5
+    end
+    return nil if found.empty?
+    raise Failure.new("#{found.size} rects could be the #{foot ? "footbox" : "head"} of #{id.inspect}") if found.size > 1
+    OracleGeometry.bbox([found[0].node])
+  end
+
+  # ------------------------------------------------------------ messages
+
+  # One drawn message: its shapes in document order, the y of each of its
+  # legs, and the label texts drawn after them.
+  class Drawn
+    getter shapes = [] of OracleSvg::Node
+    getter ys = [] of Float64
+    getter labels = [] of OracleSvg::Node
+
+    def leg?(y : Float64) : Bool
+      @ys.any? { |v| (v - y).abs < 0.01 }
+    end
+  end
+
+  # **The messages** are read off the stream outside the lifeline groups.
+  # A message shape is a `#181818` line of width 1, or a `#181818`-filled
+  # polygon. A shape continues the current message if its y is one of
+  # that message's legs, or if it is the vertical leg joining a new y.
+  # Any other shape starts a new message. Size-13 texts drawn straight
+  # after a message's shapes are its label, one per line; anything else
+  # ends it. A polygon's y is the y its points repeat: a head's tip line
+  # (T1 p02: the polygon at 75.774 and the line at 75.774; T21: a
+  # self-message's legs at 75.774 and 88.774, joined by a vertical leg).
+  def messages : Array(Drawn)
+    @messages ||= read_messages
+  end
+
+  @messages : Array(Drawn)? = nil
+
+  private def read_messages : Array(Drawn)
+    found = [] of Drawn
+    current = nil.as(Drawn?)
+    @prims.each do |p|
+      n = p.node
+      if p.group.empty? && message_shape?(n)
+        y = shape_y(n)
+        if (c = current) && (c.leg?(y) || vertical_join?(n, c))
+          c.ys << n.f("y2") if n.name == "line" && n["x1"] == n["x2"] && !c.leg?(n.f("y2"))
+          c.ys << y unless c.leg?(y)
+          c.shapes << n
+        else
+          current = Drawn.new
+          current.ys << y
+          current.ys << n.f("y2") if n.name == "line" && n["x1"] == n["x2"]
+          current.shapes << n
+          found << current
+        end
+      elsif (c = current) && n.name == "text" && n["font-size"]? == "13" && !n["font-weight"]?
+        c.labels << n
+      else
+        current = nil
+      end
+    end
+    arrows = drawn_elements
+    if i = arrows.index { |el| el.is_a?(PlantUML::Message) ? el.parallel? : el.as(PlantUML::Return).parallel? }
+      raise Failure.new("arrow #{i + 1} is drawn in parallel (`&`), on the leg y of the one before; " \
+                        "this rule groups shapes by leg y and cannot tell the two apart")
+    end
+    unless found.size == arrows.size
+      raise Failure.new("the SVG draws #{found.size} arrows and the parser has #{arrows.size} " \
+                        "(messages and returns); the rule cannot say which is which")
+    end
+    found
+  end
+
+  # What draws an arrow, in stream order: every `Message` and every
+  # `Return`. A return is drawn but is not a message, so counting
+  # messages alone could balance a merged `&` pair against a return and
+  # hand message 2 the return's arrow (burl-ff, 2026-10-04).
+  private def drawn_elements : Array(PlantUML::Element)
+    @diagram.elements.select { |el| el.is_a?(PlantUML::Message) || el.is_a?(PlantUML::Return) }
+  end
+
+  private def message_shape?(n : OracleSvg::Node) : Bool
+    case n.name
+    when "line"
+      stroke(n) == "#181818" && n.style("stroke-width") == "1"
+    when "polygon"
+      n["fill"]? == "#181818"
+    else
+      false
+    end
+  end
+
+  private def shape_y(n : OracleSvg::Node) : Float64
+    if n.name == "line"
+      n.f("y1")
+    else
+      ys = OracleGeometry.points(n).map(&.[1])
+      ys.find { |y| ys.count { |v| (v - y).abs < 0.0001 } > 1 } || ys.sum / ys.size
+    end
+  end
+
+  private def vertical_join?(n : OracleSvg::Node, c : Drawn) : Bool
+    n.name == "line" && n["x1"] == n["x2"] && c.leg?(n.f("y1"))
+  end
+
+  # Message n (README.md counts `Message` elements only) is the drawn
+  # arrow at its place among messages and returns.
+  def message(n : Int32) : Drawn
+    drawn = messages
+    msg = @diagram.messages[n - 1]? || raise Failure.new("message #{n}: the parser has #{@diagram.messages.size}")
+    drawn[drawn_elements.index!(&.same?(msg))]
+  end
+
+  # **A message's arrow** is its leg's y and the x span from the line's
+  # start to the arrowhead's tip: the horizontal lines and polygons on
+  # that y (T3: lifeline 54.496, tip 52.496, line end 48.496). A `->x`
+  # end is two width-2 strokes, not a message shape: the span ends where
+  # the shaft does, not at the X (measured: shaft to 55.249, X to 60.249).
+  def arrow(n : Int32) : Box
+    m = message(n)
+    raise Failure.new("message #{n} has #{m.ys.size} legs") unless m.ys.size == 1
+    y = m.ys[0]
+    on = m.shapes.select { |s| (shape_y(s) - y).abs < 0.01 }
+    b = OracleGeometry.bbox(on)
+    Box.new(b.x, Span.new(y, y))
+  end
+
+  # **A self-loop** is the box of its three legs, lines only (T21: legs
+  # at 75.774 and 88.774, x 21.473..63.473).
+  def self_loop(n : Int32) : Box
+    m = message(n)
+    raise Failure.new("message #{n} is not a self-message (#{m.ys.size} leg)") unless m.ys.size == 2
+    OracleGeometry.bbox(m.shapes.select(&.name.==("line")))
+  end
+
+  # **A label's lines** are its texts' distinct baselines. The oracle
+  # draws one line as several texts when it has inner spaces (T52's `a
+  # much` is `a`, a no-break space and `much`, all at y 69.965).
+  def label_lines(n : Int32) : Int32
+    message(n).labels.map(&.["y"]).uniq.size
+  end
+
+  # ------------------------------------------------------------ bars
+
+  # **An activation bar** is a `<rect>` 10 wide drawn with stroke width
+  # 1. It belongs to the lifeline its centre sits a multiple of 5 right
+  # of, since nesting moves a bar 5 right (T15: 52.35..62.35 around
+  # 57.35; T20: 81.379, 86.379, 91.379 around 86.379). **The bar of X at
+  # message n** is X's bar whose y span holds message n's first leg, and
+  # of those the innermost, which is the rightmost.
+  def bar(id : String, n : Int32) : Box?
+    life = lifeline(id).x!.lo
+    others = @diagram.participants.map(&.id).reject(&.==(id)).map { |o| lifeline(o).x!.lo }
+    y = message(n).ys[0]
+    bars = @prims.compact_map do |p|
+      r = p.node
+      next unless r.name == "rect" && r["width"]? == "10" && r.style("stroke-width") == "1"
+      c = r.f("x") + 5
+      next unless on_lifeline?(c, life)
+      if others.any? { |o| on_lifeline?(c, o) }
+        raise Failure.new("the bar centred at #{c.round(3)} sits on more than one lifeline")
+      end
+      r if r.f("y") <= y + 0.0005 && y <= r.f("y") + r.f("height") + 0.0005
+    end
+    return nil if bars.empty?
+    OracleGeometry.bbox([bars.max_by(&.f("x"))])
+  end
+
+  private def on_lifeline?(c : Float64, life : Float64) : Bool
+    k = (c - life) / 5
+    k > -0.001 && (k - k.round).abs < 0.001 && k.round <= 20
+  end
+
+  # ------------------------------------------------------------ notes, frames, crosses
+
+  # The parsed element at n, which must be a `T`, and its rank among
+  # elements of that class: the drawn shapes of a kind are matched to it
+  # in order.
+  private def rank(n : Int32, klass : T.class) : Int32 forall T
+    el = @diagram.elements[n - 1]? || raise Failure.new("element #{n}: the diagram has #{@diagram.elements.size}")
+    raise Failure.new("element #{n} is a #{el.class.name.sub("PlantUML::", "")}, not a #{T.name.sub("PlantUML::", "")}") unless el.is_a?(T)
+    @diagram.elements.first(n).count(&.is_a?(T)) - 1
+  end
+
+  # **A note's outline** is a `#FEFFDD`-filled path, polygon or rect: the
+  # `note` path with its fold, an `hnote` hexagon, an `rnote` rect. The
+  # fold's own path lies inside the outline drawn just before it and is
+  # skipped (T26: 29 by 27 for `n`; T32: hexagon 32 by 25, rect 16 by
+  # 25).
+  def note(n : Int32) : Box
+    k = rank(n, PlantUML::Note)
+    outlines = [] of Box
+    @prims.each do |p|
+      s = p.node
+      next unless s.name.in?("path", "polygon", "rect") && s["fill"]? == "#FEFFDD"
+      b = OracleGeometry.bbox([s])
+      next if (last = outlines.last?) && inside?(b, last)
+      outlines << b
+    end
+    total = @diagram.elements.count(&.is_a?(PlantUML::Note))
+    raise Failure.new("the SVG draws #{outlines.size} note outlines and the parser has #{total} notes") unless outlines.size == total
+    outlines[k]
+  end
+
+  private def inside?(a : Box, b : Box) : Bool
+    ax, ay, bx, by = a.x!, a.y!, b.x!, b.y!
+    bx.lo <= ax.lo && ax.hi <= bx.hi && by.lo <= ay.lo && ay.hi <= by.hi
+  end
+
+  # **A group's frame** is a `<rect fill="none">` with stroke width 1.5,
+  # matched to the group starts in order (T36: frame x 13, 61.412 tall;
+  # T39: outer at 13, inner at 32).
+  def frame(n : Int32) : Box
+    k = rank(n, PlantUML::GroupStart)
+    frames = @prims.select { |p| p.node.name == "rect" && p.node["fill"]? == "none" && p.node.style("stroke-width") == "1.5" }
+    total = @diagram.elements.count(&.is_a?(PlantUML::GroupStart))
+    raise Failure.new("the SVG draws #{frames.size} frames and the parser has #{total} groups") unless frames.size == total
+    OracleGeometry.bbox([frames[k].node])
+  end
+
+  # **A destroy cross** is a pair of width-2 `#A80036` lines centred on
+  # the participant's lifeline (T49: 18 by 18). None there means not
+  # drawn (T50).
+  def cross(id : String) : Box?
+    x = lifeline(id).x!.lo
+    lines = @prims.map(&.node).select { |l| l.name == "line" && stroke(l) == "#A80036" && l.style("stroke-width") == "2" }
+    mine = lines.select { |l| ((l.f("x1") + l.f("x2")) / 2 - x).abs < 0.01 }
+    return nil if mine.empty?
+    raise Failure.new("#{mine.size} cross strokes on #{id.inspect}'s lifeline, not 2") unless mine.size == 2
+    OracleGeometry.bbox(mine)
+  end
+
+  # **A delay's row** is the y span of the lifeline segments drawn in the
+  # delay's dotted style (`1,4`; drawn between the two halves of each
+  # lifeline's group, outside them), the k-th such span for the k-th delay
+  # (T44: 83.774..111.774).
+  def delay_row(n : Int32) : Box
+    k = 0
+    @diagram.elements.first(n).each { |el| k += 1 if el.is_a?(PlantUML::Spacer) && el.kind.delay? }
+    spans = @prims.select { |p| p.node.name == "line" && p.node.style("stroke-dasharray") == "1,4" }
+      .map { |p| {p.node.f("y1"), p.node.f("y2")} }.uniq.sort
+    span = spans[k - 1]? || raise Failure.new("delay #{k}: the SVG draws #{spans.size} delay spans")
+    Box.new(nil, Span.new(span[0], span[1]))
+  end
+
+  # **The diagram's left and top edges** are the drawn content's border:
+  # the least x and y over every visible shape. A text's top is not in
+  # the SVG (it has a baseline), so a text above every other shape makes
+  # the top edge unreadable (T51: the found message starts at the left
+  # edge, x 10).
+  def edge(kind : String) : Box
+    shapes = @prims.map(&.node).reject(&.name.==("text"))
+    b = OracleGeometry.bbox(shapes)
+    if kind == "diagram left"
+      texts = @prims.map(&.node).select(&.name.==("text"))
+      x = ([b.x!.lo] + texts.map(&.f("x"))).min
+      Box.new(Span.new(x, x), nil)
+    else
+      if @prims.any? { |p| p.node.name == "text" && p.node.f("y") <= b.y!.lo }
+        raise Failure.new("a text is drawn at the top, and a text's top is not in the SVG")
+      end
+      Box.new(nil, Span.new(b.y!.lo, b.y!.lo))
+    end
+  end
+
+  def base_box(ref : GeometrySteps::Ref) : Box?
+    case ref.kind
+    when "head"         then head(ref.name.not_nil!, foot: false)
+    when "footbox"      then head(ref.name.not_nil!, foot: true)
+    when "lifeline"     then lifeline(ref.name.not_nil!)
+    when "arrow"        then arrow(ref.n.not_nil!)
+    when "self-loop"    then self_loop(ref.n.not_nil!)
+    when "bar"          then bar(ref.name.not_nil!, ref.n.not_nil!)
+    when "cross"        then cross(ref.name.not_nil!)
+    when "note"         then note(ref.n.not_nil!)
+    when "frame"        then frame(ref.n.not_nil!)
+    when "row"          then delay_row(ref.n.not_nil!)
+    when "diagram left" then edge(ref.kind)
+    when "diagram top"  then edge(ref.kind)
+    else
+      raise GeometrySteps::Unrecoverable.new("#{ref.text}: no recovery rule")
+    end
+  end
+end

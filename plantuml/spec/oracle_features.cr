@@ -39,8 +39,18 @@ module OracleRunner
 
   # nil when the scenario runs, or why it is pending.
   def self.pending_reason(sc : Gherkin::Scenario) : String?
+    diagram = nil.as(PlantUML::Diagram?)
     sc.steps.each do |s|
       return "no oracle step: #{s}" unless OracleSteps.defined?(s.text)
+      if refs = GeometrySteps.refs_of(s.text)
+        source = sc.steps.find(&.keyword.==("Given")).try(&.docstring) || ""
+        diagram ||= PlantUML.parse(source)
+        refs.each do |ref|
+          if why = OracleGeometry.static_reason(ref, diagram)
+            return why
+          end
+        end
+      end
       if m = /\Athe oracle's output matches transcript (\d+) of (\S+\.md)\z/.match(s.text)
         begin
           if why = OracleTranscript.find(m[2], m[1].to_i).unreadable
@@ -164,6 +174,68 @@ describe "oracle features" do
       missing << line unless OracleSteps.defined?(example)
     end
     OracleSteps::ORACLE_WHENS.each_key { |w| missing << "When #{w}" unless OracleSteps.defined?(w) }
+    missing.should eq([] of String)
+  end
+
+  # `is not drawn` passes whenever the rule for its ref finds nothing, so
+  # it says nothing unless the same rule is seen finding that kind of ref
+  # elsewhere. Every running scenario that asserts a ref is not drawn has
+  # a running sibling asserting something of a drawn ref of the same kind
+  # (burl-ff, 2026-10-04).
+  it "every `is not drawn` has a running sibling that finds that kind drawn" do
+    found = Hash(String, Bool).new
+    absent = [] of {String, String}
+    selected.each do |sc, path, _|
+      next if OracleRunner.pending_reason(sc)
+      sc.steps.each do |s|
+        next unless refs = GeometrySteps.refs_of(s.text)
+        refs.each do |ref|
+          kind = GeometrySteps.chain(ref).last.kind
+          if s.text.ends_with?(" is not drawn")
+            absent << {kind, "#{File.basename(path)}:#{s.line}"}
+          else
+            found[kind] = true
+          end
+        end
+      end
+    end
+    absent.reject { |kind, _| found[kind]? }.should eq([] of {String, String})
+  end
+
+  # A teoz `&` pair shares one leg y, and a return is drawn though it is
+  # not a message. With both, counting messages alone balances 2 against
+  # 2 and hands message 2 the return's arrow. The rule must refuse
+  # instead (burl-ff's F1 diagram).
+  it "refuses a `&` pair rather than misreading message 2 (burl-ff F1)" do
+    w = OracleSteps::World.new
+    w.source = "@startuml\n!pragma teoz true\nA -> B ++ : one\n& C -> D : two\nreturn r\n@enduml"
+    w.mode = "svg"
+    step = Gherkin::Step.new("Then", "Then", "message 2's arrow is 0 pixels below message 2's arrow", 0)
+    expect_raises(OracleSteps::Failure, /in parallel/) { OracleSteps.run(w, step) }
+  end
+
+  # Every geometry line of README.md's *Then, for the renderer* -- the
+  # ones comparing `<ref>`s, the diagram's size, a label's line count --
+  # is defined once in `geometry_steps.cr`, and so answers here.
+  it "defines every geometry step in README.md" do
+    section = ""
+    fenced = false
+    missing = [] of String
+    File.read_lines(OracleRunner::DIR / "README.md").each do |line|
+      if line.starts_with?("```")
+        fenced = !fenced
+        next
+      end
+      if !fenced && (m = /\A###\s+(.*)\z/.match(line))
+        section = m[1]
+        next
+      end
+      next unless fenced && section.starts_with?("Then, for the renderer") && line.starts_with?("Then ")
+      text = line.sub(/\s+#.*\z/, "").rstrip.lchop("Then ")
+      next unless text.includes?("<ref>") || text.starts_with?("the diagram is") || text.includes?("label is drawn on")
+      example = text.gsub("<ref>", "the lifeline of \"A\"").gsub("<n>", "1")
+      missing << line unless GeometrySteps.matching(example).size == 1
+    end
     missing.should eq([] of String)
   end
 end

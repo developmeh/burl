@@ -1,6 +1,7 @@
 require "./reader"
 require "file_utils"
 require "./oracle_svg"
+require "./oracle_geometry"
 
 # Step definitions for the oracle half of `../../features/README.md`'s
 # vocabulary: its oracle `When`s and every line of *Then, for the
@@ -143,6 +144,19 @@ module OracleSteps
     def doc! : String
       doc || raise Failure.new("this step needs a docstring and has none")
     end
+
+    # The picture the geometry steps read, by which When ran: the
+    # oracle's SVG under `as svg`, and no other. This is the oracle's arm
+    # of the dispatch; the renderer adds `When it is laid out`'s in its
+    # own world (`geometry_steps.cr`).
+    def geometry : GeometrySteps::Geometry
+      @geometry ||= begin
+        raise Failure.new("the geometry steps read the oracle's SVG, and this scenario ran #{mode!}") unless mode! == "svg"
+        OracleGeometry.new(svg, PlantUML.parse(source!))
+      end
+    end
+
+    @geometry : GeometrySteps::Geometry? = nil
   end
 
   alias Body = World, Regex::MatchData -> Nil
@@ -405,6 +419,18 @@ module OracleSteps
 
   step(/\Athe oracle's output matches transcript (\d+) of (\S+\.md)\z/) do |w, m|
     OracleTranscript.find(m[2], m[1].to_i).check(w)
+  end
+
+  # README.md's geometry steps, each defined once in `geometry_steps.cr`
+  # and run here on the World's `geometry`.
+  GeometrySteps::DEFINITIONS.each do |d|
+    step(d.pattern) do |w, m|
+      begin
+        d.body.call(w.geometry, m)
+      rescue e : GeometrySteps::Failure | GeometrySteps::Unrecoverable
+        raise Failure.new(e.message)
+      end
+    end
   end
 end
 

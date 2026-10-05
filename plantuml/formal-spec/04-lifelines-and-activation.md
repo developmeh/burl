@@ -28,7 +28,17 @@ same sources under Teoz, as a cross-check.
 bar (a 10-wide `<rect>` under a `<title>P</title>`), `line y=` is a
 message arrow's shaft, `diag` is any non-horizontal line (a self-message's
 right side, or one stroke of a destroy X at `w=2`), `head` is a
-participant box and `lifeline` the dashed line. A failing run prints the
+participant box and `lifeline` the dashed line. In every `box` line of
+T1 to T56 and of T32z, T33z and T37z, `y2` is the rect's y +
+height printed `%.4g`, four significant digits, while every other
+number is the SVG's own: T10's 72.7739 + 158.5301 = 231.304 is printed
+231.3, and T9's 49.0679 + 23.706 = 72.7739 is printed 72.77. T57, T58,
+T59, T35z and T58z were reduced later and print `y2` at full precision
+(T57: 81.7739; T58z: 154.4799). The classic engine draws each bar twice
+under the same title, and a bar is listed once. (Stated 2026-10-04 by
+lane-puml-oracle-geom, measured on T10 against 1.2026.3: the three `box`
+lines are exactly the SVG's three distinct bars, `y2` so printed;
+scoped after burl-ff found the later full-precision ones.) A failing run prints the
 oracle's last three lines. There the number under `ERROR` counts lines
 from 0, so `ERROR 2` means the third line of the source.
 

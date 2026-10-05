@@ -54,6 +54,7 @@ module OracleTranscript
     Messages
     TextXY
     Extract
+    Bars
     TextY
     Groups
     Stderr
@@ -71,6 +72,14 @@ module OracleTranscript
   ORACLE_ELISION   = /\A\s*\[\s*\.\.\..*\]\s*\z/
   ORACLE_TEXT_XY   = /\Atext x=\S+ y=\S+ ".*"\z/
   ORACLE_ELEMENT   = /\A<([a-z]+)((?:\s+[\w:-]+="[^"]*")*)\s*\/?>\z/
+  ORACLE_BARS_LINE = /\A(box \S+ x=\S+ y1=\S+ y2=\S+ fill=\S+|line y=\S+ x1=\S+ x2=\S+ (solid|dotted) w=\S+|text y=\S+ '.*')\z/
+
+  # The `07` group fences whose reduction read on past the group to the
+  # next one. Every other group fence is matched against the group's own
+  # elements, so a shape drawn after it cannot stand in for a listed one
+  # (burl-ff, 2026-10-04). T38 is in this list because its `ref` frame,
+  # tab and texts follow the message's `</g>` and its line lists them.
+  ORACLE_GROUP_SPAN = [{"07-skinparam-and-style.md", 38}]
 
   def self.kind_of(lines : Array(String), index : Int32) : Kind?
     body = lines.reject(&.strip.empty?)
@@ -80,6 +89,7 @@ module OracleTranscript
     if body.all? { |l| l.matches?(ORACLE_TEXT_XY) || l.matches?(ORACLE_ELEMENT) }
       return Kind::Extract
     end
+    return Kind::Bars if body.all?(&.matches?(ORACLE_BARS_LINE))
     return Kind::Groups if body.all?(&.matches?(/\A[a-z][a-z-]*#[\w-]+: /))
     return Kind::Stderr if body.first == "ERROR" || body.first.matches?(/\A(Error|Warning:) /)
     return Kind::TextY if body.all?(&.matches?(/\A\S.*?\s+y=-?[\d.]+\z/))
@@ -161,7 +171,7 @@ module OracleTranscript
     def modes(primary : String) : Array(String)
       found = [primary]
       found << "utxt" if @fences.any? { |f| f.kind.utxt? || f.kind.fragment? }
-      found << "svg" if @fences.any? { |f| f.kind.messages? || f.kind.text_xy? || f.kind.extract? || f.kind.text_y? || f.kind.groups? }
+      found << "svg" if @fences.any? { |f| f.kind.messages? || f.kind.text_xy? || f.kind.extract? || f.kind.bars? || f.kind.text_y? || f.kind.groups? }
       @prose.each do |line|
         found << "utxt" if line.matches?(/\butxt\b|\brow `/)
         found << "svg" if line.matches?(/\bsvg\b|data-diagram-type|canvas \d+x\d+|`msg\d+ /)
@@ -253,6 +263,11 @@ module OracleTranscript
           next if svg.descendants(m[1]).any? { |e| attrs.all? { |k, v| e[k]? == v } }
           raise OracleSteps::Failure.new("#{what}: no <#{m[1]}> with #{attrs}")
         end
+      in .bars?
+        boxes = body.select(&.starts_with?("box "))
+        full = boxes.any? { |l| (/y2=([\d.]+)/.match(l).try(&.[1]) || "").delete(".").lstrip('0').size > 4 }
+        OracleSteps.eq("#{what}: the bars", OracleTranscript.bars(w.svg, full), boxes)
+        OracleSteps.eq("#{what}: the shafts and labels", OracleTranscript.shafts(w.svg), body.reject(&.starts_with?("box ")))
       in .text_y?
         got = w.svg.descendants("text").map { |t| {t.text, t["y"]} }
         want = body.map do |l|
@@ -262,7 +277,8 @@ module OracleTranscript
         OracleSteps.eq("#{what}: the svg's texts and their y", got, want)
       in .groups?
         svg = w.svg
-        body.each { |l| OracleTranscript.group_line(what, svg, l) }
+        span = ORACLE_GROUP_SPAN.includes?({@file, @number})
+        body.each { |l| OracleTranscript.group_line(what, svg, l, span) }
       in .stderr?
         run = w.primary
         if body.first == "ERROR"
@@ -288,6 +304,44 @@ module OracleTranscript
       end
       OracleSteps.eq("#{what}: the message groups", got, want)
     end
+  end
+
+  # `04`'s `geom.pl` reduction (`04-lifelines-and-activation.md`, *How
+  # to read the transcripts*). `box P x= y1= y2= fill=` is a 10-wide
+  # rect under `<title>P</title>`. Its `y2` is y + height, printed `%.4g`,
+  # four significant digits, in T1-T56 (T10: 72.7739 + 158.5301 = 231.304
+  # prints 231.3). T57-T59, T35z and T58z print it in full, and a fence
+  # whose `y2`s carry more than four digits is read that way. The classic
+  # engine draws every bar twice, under the same title, and the
+  # reduction lists each once.
+  def self.bars(svg : OracleSvg::Node, full : Bool = false) : Array(String)
+    found = [] of String
+    svg.each_descendant do |g|
+      next unless g.name == "g" && (t = g.children.find(&.name.==("title"))) && !t.text.empty?
+      g.children.each do |r|
+        next unless r.name == "rect" && r["width"]? == "10"
+        found << "box #{t.text} x=#{r["x"]} y1=#{r["y"]} y2=#{(full ? "%.15g" : "%.4g") % (r.f("y") + r.f("height"))} fill=#{r["fill"]}"
+      end
+    end
+    found.uniq
+  end
+
+  # The same reduction's `line y= x1= x2= solid|dotted w=` (a horizontal
+  # width-1 shaft) and `text y= '...'` (a size-13 label), in document
+  # order.
+  def self.shafts(svg : OracleSvg::Node) : Array(String)
+    found = [] of String
+    svg.each_descendant do |n|
+      case n.name
+      when "line"
+        next unless n["y1"] == n["y2"] && n.style("stroke-width") == "1"
+        style = n.style("stroke-dasharray") ? "dotted" : "solid"
+        found << "line y=#{n["y1"]} x1=#{n["x1"]} x2=#{n["x2"]} #{style} w=1"
+      when "text"
+        found << "text y=#{n["y"]} '#{n.text}'" if n["font-size"]? == "13"
+      end
+    end
+    found
   end
 
   def self.trim_blank(lines : Array(String)) : Array(String)
@@ -354,7 +408,7 @@ module OracleTranscript
   end
 
   # One `<class>#<id>: shape(attrs) ...` line of `07`'s reduction.
-  def self.group_line(what : String, svg : OracleSvg::Node, line : String) : Nil
+  def self.group_line(what : String, svg : OracleSvg::Node, line : String, span : Bool = false) : Nil
     m = /\A([a-z][a-z-]*)#([\w-]+): (.*)\z/.match(line).not_nil!
     klass, id, rest = m[1], m[2], m[3]
     groups = [] of OracleSvg::Node
@@ -363,8 +417,14 @@ module OracleTranscript
     end
     raise OracleSteps::Failure.new("#{what}: no <g class=#{klass}> for #{id}") if groups.empty?
     raise OracleSteps::Failure.new("#{what}: #{groups.size} <g class=#{klass}> for #{id}") if groups.size > 1
+    # Strict: the group's own elements. Only a fence named in
+    # ORACLE_GROUP_SPAN reads on past the group's `</g>` to the next group.
     elements = [] of OracleSvg::Node
-    groups.first.each_descendant { |n| elements << n unless n.name.in?("g", "title") }
+    if span
+      elements = message_span(groups.first)
+    else
+      groups.first.each_descendant { |n| elements << n unless n.name.in?("g", "title") }
+    end
     at = 0
     shapes(rest).each do |name, attrs, text|
       k = (at...elements.size).find do |j|

@@ -328,14 +328,20 @@ Ruled for the oracle runner (2026-10-04, plan 193 decision D;
 - `matches transcript <n> of <NN-area.md>` checks every claim of that
   transcript the runner can read: its source against the docstring, its
   exit codes, and each fence (utxt pictures with `[...]` elisions, utxt
-  fragments, and the five SVG reductions the areas wrote). A fence it
+  fragments, and the six SVG reductions the areas wrote). A fence it
   cannot read makes the scenario pending, with the fence named. Prose
   beyond those patterns is not read. The list is in
   `../spec/gherkin/oracle_transcript.cr`.
-- The renderer `<ref>` geometry steps under `as svg` (08's 33
-  scenarios) have no oracle definition yet, so those scenarios are
-  pending. Teoz SVG is flat, with no element classes, so every ref would
-  need a heuristic to recover it.
+- The geometry steps (every `<ref>` line, `the diagram is <n> by <n>
+  pixels`, `message <n>'s label is drawn on <n> lines`) are defined
+  once, in `../spec/gherkin/geometry_steps.cr`, against a picture. The
+  oracle's picture is its SVG under `as svg`
+  (`../spec/gherkin/oracle_geometry.cr`), and the renderer will hand
+  the same definitions its layout. Teoz SVG is flat, so each ref kind
+  has one written recovery rule, citing the 08 transcript it was read
+  from. A ref drawn nowhere is pending, with the reason named: a
+  message's or divider's row (08 derived those from A5), and a glyph
+  kind's head size (its preferred size; T14).
 
 ## Tags
 

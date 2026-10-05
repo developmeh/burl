@@ -1281,8 +1281,10 @@ ref over Alice, Carol : x
 `oracle.sh svg` exit 0; canvas 169x179; data-diagram-type SEQUENCE.
 
 ```
-message#msg1: polygon(sw=1 pts=122.2487,68.7739,132.2487,72.7739,122.2487,76.7739,126.2487,72.7739) line(x1=27.3929,x2=128.2487,y1=72.7739,y2=72.7739,sw=1) text(x=34.3929,y=66.9649,font-size=13 'hi') rect(x=2,y=80.7739,width=159.5316,height
+message#msg1: polygon(sw=1 pts=122.2487,68.7739,132.2487,72.7739,122.2487,76.7739,126.2487,72.7739) line(x1=27.3929,x2=128.2487,y1=72.7739,y2=72.7739,sw=1) text(x=34.3929,y=66.9649,font-size=13 'hi') rect(x=2,y=80.7739,width=159.5316,height=44.0501,sw=1.5) path(sw=2) text(x=15,y=96.6709,font-size=13 'ref') text(x=78.5918,y=116.602,font-size=12 'x')
 ```
+
+Re-recorded whole 2026-10-04 by lane-puml-oracle-geom on 1.2026.3 / `208af3a`. The line was cut off at `height`. The first three shapes are unchanged. The rest is the `ref` frame (44.0501 tall), its tab and its two texts. The SVG draws these after the message's `</g>` and before the next group, and the reduction reads that far, as 03's does. The canvas (169x179) is unchanged.
 
 ### T39. `sequenceReferenceAlign left`
 
