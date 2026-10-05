@@ -1,0 +1,6 @@
+@startuml
+participant C
+participant A
+create C
+A -> C : leftward
+@enduml

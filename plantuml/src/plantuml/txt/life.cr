@@ -156,7 +156,8 @@ module PlantUML
         # self-message opens its bar 8 below its arrow and closes one 7
         # above it -- so a self-message closes no bar it did not open.
         if e.kind.activate?
-          life.add(true, msg ? msg.arrow_y + (msg.self? ? 8 : 0) : 0.0)
+          # A message that creates opens its bar 10 lower.
+          life.add(true, msg ? msg.arrow_y + (msg.creates? ? 10 : msg.self? ? 8 : 0) : 0.0)
           return
         end
         life.add(false, msg ? msg.y_end - (msg.self? ? 7 : 0) : e.y)

@@ -167,11 +167,14 @@ module TxtTranscripts
   end
 
   # nil when `got`, the text art's lines, holds `pic`, else why not. A
-  # picture with a `range` is matched against those lines of `got`, and a
+  # picture with a `range` is matched against those lines of `got`, counted
+  # from its first line that is not blank, as the transcripts count them
+  # (02 T62: a 4-row head band starts the output with a blank row), and a
   # range `got` does not reach is a failure: matching the whole output
   # instead would pass a picture against rows it never claimed.
   def self.compare(pic : Picture, got : Array(String)) : String?
     if r = pic.range
+      got = got.skip_while(&.strip.empty?)
       if r[0] < 1 || r[0] > r[1] || r[1] > got.size
         return "the picture shows lines #{r[0]}-#{r[1]}, and the text art has #{got.size}:\n#{got.join('\n')}"
       end

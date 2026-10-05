@@ -1,0 +1,4 @@
+@startuml
+A -> B : hi
+A -> C ** : star
+@enduml
