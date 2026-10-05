@@ -1036,6 +1036,85 @@ Feature: Layout of a sequence diagram
     Then the self-loop of message 2 is 0 pixels right of the lifeline of "B"
     And the self-loop of message 2 is 42 pixels wide
 
+  # m5 of burl-ff's fuzz (both versions): after `Ab --> Ffff --` (an unmatched deactivate of Ab), `Ab --> Ab ++` draws its bar (18 tall, to the body's bottom) but adds nothing to Ab's reach: Ffff stays 50 right of Ab
+  @oracle
+  Scenario: The oracle draws a bar opened after an unmatched deactivate and widens nothing for it
+    Given the diagram:
+      """
+      @startuml
+      !pragma teoz true
+      Ab --> Ffff --
+      Ab --> Ab ++
+      @enduml
+      """
+    When it is run through the oracle as svg
+    Then the activation bar of "Ab" at message 2 is 18 pixels tall
+    And the lifeline of "Ffff" is 50 pixels right of the lifeline of "Ab"
+
+  # probe u-d (both versions): an unmatched `deactivate C` attached to `A -> C : x` changes nothing for a standalone `activate C` after it: the bar runs from the `activate` line (128.48) to the body's bottom, 54.706 tall
+  @oracle
+  Scenario: The oracle draws a standalone activate after an attached unmatched deactivate from its line
+    Given the diagram:
+      """
+      @startuml
+      !pragma teoz true
+      A -> C : x
+      deactivate C
+      A -> A : s
+      activate C
+      A -> A : t
+      @enduml
+      """
+    When it is run through the oracle as svg
+    Then the activation bar of "C" at message 3 is 54.706 pixels tall
+
+  # probe u-g (both versions), the control: with no unmatched deactivate, a standalone `activate C` opens its bar at its own line (96.774), 54.706 tall
+  @oracle
+  Scenario: The oracle draws a standalone activate from its line when nothing was deactivated
+    Given the diagram:
+      """
+      @startuml
+      !pragma teoz true
+      A -> A : s
+      activate C
+      A -> A : t
+      @enduml
+      """
+    When it is run through the oracle as svg
+    Then the activation bar of "C" at message 2 is 54.706 pixels tall
+
+  # probe u-b (1.2026.8; Paul, 2026-10-05): after a loose unmatched `deactivate C`, the standalone `activate C`'s bar starts at the next message involving C, z's arrow, 18 tall
+  @renderer
+  Scenario: A standalone activate after a loose unmatched deactivate starts at the next message involving it
+    Given the diagram:
+      """
+      @startuml
+      A -> A : s
+      deactivate C
+      activate C
+      A -> C : z
+      @enduml
+      """
+    When it is laid out
+    Then the top of the activation bar of "C" at message 2 is 0 pixels below message 2's arrow
+    And the activation bar of "C" at message 2 is 18 pixels tall
+
+  # probe u-e (1.2026.8): the next message involving C comes two rows later, and the bar waits for it
+  @renderer
+  Scenario: A standalone activate after a loose unmatched deactivate waits for a later message
+    Given the diagram:
+      """
+      @startuml
+      A -> A : s
+      deactivate C
+      activate C
+      A -> A : t
+      A -> C : z
+      @enduml
+      """
+    When it is laid out
+    Then the top of the activation bar of "C" at message 3 is 0 pixels below message 3's arrow
+
   # T93: `!!` on a self-message at depth 0: the cross is centred on the lifeline at the return leg (9 above the loop's bottom)
   @oracle
   Scenario: The oracle centres a self-message's destroy cross on its return leg
@@ -1620,6 +1699,119 @@ Feature: Layout of a sequence diagram
       """
     When it is run through the oracle as svg
     Then the row of element 3 is 28 pixels tall
+
+  # T60: a delay cuts an activation bar into pieces with open ends: 8 tall to the delay's top, 23.706 from its bottom to the closing arrow (both versions)
+  @oracle
+  Scenario: The oracle cuts an activation bar at a delay
+    Given the diagram:
+      """
+      @startuml
+      !pragma teoz true
+      A -> B ++ : x
+      ...
+      B -> A -- : y
+      @enduml
+      """
+    When it is run through the oracle as svg
+    Then the activation bar of "B" at message 1 is 8 pixels tall
+    And the activation bar of "B" at message 2 is 23.706 pixels tall
+
+  # two delays cut one bar into three pieces, the middle one open at both ends (31.706 tall, holding message 2's arrow; both versions, probe 2026-10-05)
+  @oracle
+  Scenario: The oracle cuts an activation bar at each delay it crosses
+    Given the diagram:
+      """
+      @startuml
+      !pragma teoz true
+      A -> B ++ : x
+      ...
+      A -> B : y
+      ...
+      B -> A -- : z
+      @enduml
+      """
+    When it is run through the oracle as svg
+    Then the activation bar of "B" at message 1 is 8 pixels tall
+    And the activation bar of "B" at message 2 is 31.706 pixels tall
+    And the activation bar of "B" at message 3 is 23.706 pixels tall
+
+  # D3 of burl-ff's delay review (both versions): a bar opened inside a group widens its frame by 5 (85.591, not 80.591); one opened after it does not
+  @oracle
+  Scenario: The oracle widens a group frame for a bar opened inside it
+    Given the diagram:
+      """
+      @startuml
+      !pragma teoz true
+      participant A
+      participant Bob
+      participant C
+      group g
+      A -> Bob ++-- : m3
+      end
+      @enduml
+      """
+    When it is run through the oracle as svg
+    Then the frame of the group at element 5 is 85.591 pixels wide
+
+  # burl-ff's d169, shrunk (both versions): a bar on the group's leftmost column reaches 5 left of its lifeline, so the frame starts 21 left of A (A at 34, not 29) and is 122.154 wide
+  @oracle
+  Scenario: The oracle starts a group frame left of a bar on its first column
+    Given the diagram:
+      """
+      @startuml
+      !pragma teoz true
+      participant A
+      participant Bob
+      participant C
+      group g
+      C -> A ++ : m5
+      end
+      Bob -> C : m8
+      @enduml
+      """
+    When it is run through the oracle as svg
+    Then the frame of the group at element 5 is 122.154 pixels wide
+    And the lifeline of "A" is 21 pixels right of the frame of the group at element 5
+
+  # burl-ff's G4 (both versions): a bar already open when the group starts does not reach its frame: A stays at 29, 16 right of the frame, which is 115.077 wide
+  @oracle
+  Scenario: The oracle frames a group without a bar opened before it
+    Given the diagram:
+      """
+      @startuml
+      !pragma teoz true
+      participant A
+      participant Bob
+      participant C
+      activate A
+      alt c
+      A --> C : m1
+      end
+      @enduml
+      """
+    When it is run through the oracle as svg
+    Then the frame of the group at element 6 is 115.077 pixels wide
+    And the lifeline of "A" is 16 pixels right of the frame of the group at element 6
+
+  # G4's second form: the bar is opened by a message before the group
+  @oracle
+  Scenario: The oracle frames a group without a bar a message opened before it
+    Given the diagram:
+      """
+      @startuml
+      !pragma teoz true
+      participant A
+      participant Bob
+      participant C
+      C --> A ++ : m7
+      group g
+      A --> C : m8
+      end
+      @enduml
+      """
+    When it is run through the oracle as svg
+    Then the frame of the group at element 6 is 115.077 pixels wide
+    And the lifeline of "A" is 16 pixels right of the frame of the group at element 6
 
   # T44
   @renderer

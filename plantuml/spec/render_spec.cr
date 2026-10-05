@@ -126,6 +126,15 @@ describe "08's @oracle geometry scenarios that the layout draws" do
       "The oracle holds a leftward self-message off a column with bars by its reach",
       "The oracle grows the canvas for a leftward self-message at a bar",
       "The oracle draws a self-message an unmatched deactivate follows as a plain loop",
+      "The oracle draws a bar opened after an unmatched deactivate and widens nothing for it",
+      "The oracle draws a standalone activate after an attached unmatched deactivate from its line",
+      "The oracle draws a standalone activate from its line when nothing was deactivated",
+      "The oracle cuts an activation bar at a delay",
+      "The oracle cuts an activation bar at each delay it crosses",
+      "The oracle widens a group frame for a bar opened inside it",
+      "The oracle starts a group frame left of a bar on its first column",
+      "The oracle frames a group without a bar opened before it",
+      "The oracle frames a group without a bar a message opened before it",
     ]
     (slice3 - scenarios.map(&.title)).should eq([] of String)
   end
@@ -350,6 +359,44 @@ describe PlantUML::Render::Layout do
     end
   end
 
+  # u-a, u-c, u-f (Paul, 2026-10-05: 1.2026.8): after a `deactivate C` with
+  # nothing active that stands alone, a standalone `activate C` opens no bar
+  # when no message involving C follows. u-d (the deactivate attached to a
+  # message) and u-g (no deactivate) are the presence controls.
+  it "opens no bar for a standalone activate no message follows after a loose unmatched deactivate" do
+    bars = ->(src : String) { PlantUML::Render::ActivationGeometry.bars(PlantUML::Render::Layout.compute(PlantUML.parse(src))).map(&.participant) }
+    bars.call("@startuml\nA -> A : s\ndeactivate C\nactivate C\nA -> A : t\n@enduml").should eq([] of String)
+    bars.call("@startuml\nA -> C : x\nA -> A : s\ndeactivate C\nactivate C\nA -> A : t\n@enduml").should eq([] of String)
+    bars.call("@startuml\nparticipant C\nA -> A : s\ndeactivate C\nactivate C\nA -> A : t\n@enduml").should eq([] of String)
+    # u-h: the bar closes before the next message involving C comes.
+    bars.call("@startuml\nA -> A : s\ndeactivate C\nactivate C\nA -> A : t\ndeactivate C\nA -> C : z\n@enduml").should eq([] of String)
+    bars.call("@startuml\nA -> C : x\ndeactivate C\nA -> A : s\nactivate C\nA -> A : t\n@enduml").should eq(["C"])
+    bars.call("@startuml\nA -> A : s\nactivate C\nA -> A : t\n@enduml").should eq(["C"])
+  end
+
+  # T60: each piece of a bar a delay cuts is a white-stroked rect with its
+  # left and right edges, and the top or bottom only where the bar really
+  # starts or ends: 4 edge lines from x 52.35 (two left, a top, a bottom),
+  # 2 from x 62.35 (the rights), none across the delay.
+  it "draws a bar cut by a delay as pieces with open ends" do
+    svg = PlantUML::Render::Svg.render(PlantUML::Render::Layout.compute(PlantUML.parse("@startuml\nA -> B ++ : x\n...\nB -> A -- : y\n@enduml")))
+    svg.scan(/stroke:#FFFFFF;stroke-width:1;" width="10"/).size.should eq(2)
+    svg.scan(/<line style="stroke:#181818;stroke-width:1;" x1="52\.35"/).size.should eq(4)
+    svg.scan(/<line style="stroke:#181818;stroke-width:1;" x1="62\.35"/).size.should eq(2)
+  end
+
+  # D1, D2 of burl-ff's delay review (both versions): a bar that starts at
+  # a delay starts after it, closed (80.068, 10 tall); two delays in a row
+  # leave no empty piece between them.
+  it "starts a bar after a delay it begins at, and draws no empty piece" do
+    bars = ->(src : String) { PlantUML::Render::ActivationGeometry.bars(PlantUML::Render::Layout.compute(PlantUML.parse(src))) }
+    d1 = bars.call("@startuml\nparticipant A\nparticipant Bob\nparticipant C\nactivate C\n...\n@enduml")
+    d1.map { |b| {b.rect.y.round(3), b.rect.h.round(3), b.top_open, b.bottom_open} }.should eq([{80.068, 10.0, false, false}])
+    d2 = bars.call("@startuml\nparticipant A\nparticipant Bob\nparticipant C\nA -> A ++ : m4\n...\n...later...\n@enduml")
+    d2.size.should eq(2)
+    d2.all? { |b| b.rect.h > 0.0005 }.should be_true
+  end
+
   it "draws bars on the drawn columns only under hide unlinked" do
     layout = PlantUML::Render::Layout.compute(PlantUML.parse("@startuml\nhide unlinked\nparticipant Idle\nA -> B ++ : x\n@enduml"))
     layout.columns.map(&.participant.id).should eq(["A", "B"])
@@ -366,6 +413,14 @@ describe PlantUML::Render::Layout do
     "@startuml\nA -> B ++ : x\nB <- B --++ : s\n@enduml"                                        => "a self-message at an activation bar",
     "@startuml\nA -> B ++ : x\nB <- B !! : s\n@enduml"                                          => "a destroy on a self-message at an activation bar",
     "@startuml\nparticipant B\nactivate B\ndestroy B\n@enduml"                                  => "a destroy before any message",
+    "@startuml\nA --> Ab --++\ndeactivate Bob\nA -> A ++ : m7\nactivate Bob\n@enduml"           => "a standalone activate after a deactivate with nothing active",
+    "@startuml\nAb -> Ffff : m52\ndeactivate Bob\nAb --> D --++ : m50\nactivate Bob\n@enduml"   => "a standalone activate after a deactivate with nothing active",
+    "@startuml\nA -> A : m69\ndeactivate C\nactivate C\nC -> C ++ : m88\n@enduml"               => "a standalone activate after a deactivate with nothing active",
+    "@startuml\nBob -> Bob ++ : m0\nnote over A : n\nactivate Bob\n@enduml"                     => "two or more activations of one participant on one message",
+    "@startuml\nBob -> C ++ : m3\nactivate C\nactivate C\n@enduml"                              => "two or more activations of one participant on one message",
+    "@startuml\nA -> Bob : p\n& Bob -> C : q\nactivate Bob\n@enduml"                            => "an activation on a message of a parallel pair",
+    "@startuml\ngroup g\nA -> Bob : x\nactivate A\nend\n@enduml"                                => "a lifeline command inside a group",
+    "@startuml\nloop 2\nBob -> Bob ++\nend\n@enduml"                                            => "a self-message at an activation bar inside a group",
     "@startuml\nA -> B ++ : x\nA -> B ++ : y\nB -> B : s\ndeactivate B\ndeactivate B\n@enduml"  => "a self-message at an activation bar",
     "@startuml\nA -> B ++ : x\nB -> B --++ : s\n@enduml"                                        => "a self-message at an activation bar",
     "@startuml\nA -> B ++ : x\nB -> B !! : s\n@enduml"                                          => "a destroy on a self-message at an activation bar",
@@ -373,8 +428,6 @@ describe PlantUML::Render::Layout do
     "@startuml\ncreate C\nA -> C ++ : new\n@enduml"                                             => "a leftward create activated on its own message",
     "@startuml\nA -> B ++ #red : x\n@enduml"                                                    => "a coloured activation",
     "@startuml\nA -> B : x\nactivate B #red\n@enduml"                                           => "a coloured activation",
-    "@startuml\nA -> A : s\ndeactivate C\nactivate C\nA -> A : t\n@enduml"                      => "an activation after a deactivate with nothing active",
-    "@startuml\nAb --> Ffff --\nAb --> Ab ++\n@enduml"                                          => "an activation after a deactivate with nothing active",
     "@startuml\nA -> D : y\ndestroy D\nD --> D ++\n@enduml"                                     => "an activation after a destroy",
     "@startuml\nD -> C !! : m76\nD -> C ++ : m17\nC --> C ++\n@enduml"                          => "an activation after a destroy",
     "@startuml\nD -> Ee ++ : m47\ndeactivate Ee\ndestroy Ee\n@enduml"                           => "a deactivate on the message a destroy attaches to",

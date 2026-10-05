@@ -81,6 +81,11 @@ class OracleGeometry < GeometrySteps::Geometry
     collect(@svg, "")
   end
 
+  # The group a primitive inside an activation bar's untitled `<g><title/>`
+  # gets: neither a lifeline group nor the top level, so a delay-cut bar's
+  # edge lines (T60) pass neither for a lifeline nor for a message's shape.
+  BAR_GROUP = "\u0001bar"
+
   private def collect(n : OracleSvg::Node, group : String) : Nil
     n.children.each do |c|
       case c.name
@@ -90,7 +95,7 @@ class OracleGeometry < GeometrySteps::Geometry
         # otherwise pass for a head or a footbox (slice 5).
         next if c.classes.includes?("legend")
         title = c.children.find(&.name.==("title"))
-        collect(c, title ? title.text : group)
+        collect(c, title ? (title.text.strip.empty? ? BAR_GROUP : title.text) : group)
         if title && !title.text.empty? && (dash = c.children.find { |k| k.name == "line" && k.style("stroke-dasharray") == "5,5" })
           @last_lifeline = dash.f("x1")
         end
@@ -185,7 +190,7 @@ class OracleGeometry < GeometrySteps::Geometry
   # lines (a delay draws several pieces at one x). Two titles at one x
   # are a failure.
   private def lifeline_columns : Array({Float64, String, Array(OracleSvg::Node)})
-    by_x = @prims.select { |q| !q.group.empty? && q.node.name == "line" }.group_by(&.node.f("x1"))
+    by_x = @prims.select { |q| !q.group.empty? && q.group != BAR_GROUP && q.node.name == "line" }.group_by(&.node.f("x1"))
     by_x.keys.sort.map do |x|
       titles = by_x[x].map(&.group).uniq
       raise Failure.new("lifelines titled #{titles.inspect} share x #{x}") unless titles.size == 1

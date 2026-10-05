@@ -432,7 +432,13 @@ it never does (`LiveBoxes.java:276-337, 398-420`).
     no bar is drawn, which T66's own geometry contradicts; the scenario
     that seemed to confirm it read the first leg, where the bar is not.
 - A delay (§8.10) cuts a bar into pieces with open ends
-  (`LiveBoxesDrawer.java:105-121`; T60).
+  (`LiveBoxesDrawer.java:105-121`; T60). Each piece is drawn in its own
+  untitled group as a white-stroked rect with black left and right edges,
+  and a black top or bottom only where the bar really starts or ends; two
+  delays leave a middle piece open at both ends (both versions, probed
+  2026-10-05). A bar that starts at a delay starts after it, as an ordinary
+  closed bar, and two delays in a row leave no empty piece between them
+  (burl-ff's D1, D2).
 
 **Return** (T18, T83-T87; measured 2026-10-05, 1.2026.3 and 1.2026.8 alike).
 A `return` is drawn exactly as a dotted message from the receiver of the
@@ -753,13 +759,27 @@ that bar: on the lifeline at depth 1 (T69), 5 right of it at depth 2
 past 1.2026.8's cut (T72, T73). Two destroys of one participant
 on one message draw one cross (T75); on two messages, 1.2026.8 draws a
 cross at each and cuts the lifeline at the first (T77). A bar T50 drops with its cross still
-counts toward §8.2's maxDepth (T78). Refused by name, because the
+counts toward §8.2's maxDepth (T78). The count is never clamped: a `deactivate` with
+nothing active takes it below 0, so a bar a later `++` opens is drawn but
+adds nothing to the reach (both versions; burl-ff's fuzz m5: Ffff stays 50
+right of Ab). After such a `deactivate` that stands alone (attached to no
+message), a standalone `activate`'s bar starts at the next message involving
+the participant, and there is none if none comes first (1.2026.8; Paul,
+2026-10-05; T76, T105, T106); after one attached to a message both versions
+open it at the `activate` line (T107). This is drawn only in the measured shape, with no life event of
+anyone between the loose `deactivate` and the `activate` and none on that
+next message; otherwise it is refused by name (burl-ff's review found both
+versions drawing differently when another bar opens between). Also refused
+by name, each one shape of the delay sweep with both versions agreeing
+against burl: two or more activations of one participant on one message, an
+activation on a message of an `&` pair, and, inside a group, a lifeline
+command or a self-message at a bar. A bar opened on a message inside a group
+widens the frame to that bar's right edge (burl-ff's D3, G1). Refused by name, because the
 oracles draw what no rule here explains: an activation of a participant
 after its destroy (its reach is 0 in T74 and 5 in another shape), a
 `deactivate` on the message a `destroy` of the same participant attaches
-to (no cross in either oracle), a `deactivate` before any message, and an
-activation after a `deactivate` with nothing active (the versions differ,
-T76; the deactivate alone draws nothing, T63), and, until bars, crosses and
+to (no cross in either oracle), a `deactivate` or a `destroy` before any
+message, and, until bars, crosses and
 created heads are measured across pages (§8.10), any activation, create
 or destroy in a diagram with `newpage`. **`A -> B ++` followed directly by
 `destroy B` draws neither the bar nor the cross**, in both versions
@@ -6478,6 +6498,138 @@ polygon 144.679,67.068,134.679,71.068,144.679,75.068,140.679,71.068
 ```
 
 In 1.2026.8 a bar whose `deactivate` attaches to the message that opened it is 13 tall when the deactivate follows directly (T64, T66), and runs to the `deactivate` line's own tile when other tiles come between: past C's free-destroy row, B's bar is 26 tall (75.774 to 101.774, the message tile's bottom + 18); past Carl's and Dan's rows, Ffff's bar on the self-message is 44 tall (8 + 36). A bar closed at a later message still ends at that message's arrow, rows or not (A10). Found by burl-ff's fuzz over 3b (r3f/674), 2026-10-05.
+
+### T105. A standalone activate after a loose unmatched deactivate starts at the next message involving it
+
+```
+$ plantuml -tsvg -pipe < ub-after.puml   # 1.2026.3, run directly, exit 0
+@startuml
+!pragma teoz true
+A -> A : s
+deactivate C
+activate C
+A -> C : z
+@enduml
+--- geometry
+SVG 93 x 183
+-- A
+line 21.473,44.068 -> 21.473,138.48 dashed
+-- C
+line 71.473,44.068 -> 71.473,138.48 dashed
+-- 
+rect x=66.473 y=101.774 w=10 h=36.706
+rect x=10 y=10 w=22.946 h=33.068
+text x=17 y=31.966 len=8.946 fs=14 "A"
+rect x=60.049 y=10 w=22.848 h=33.068
+text x=67.049 y=31.966 len=8.848 fs=14 "C"
+rect x=10 y=138.48 w=22.946 h=33.068
+text x=17 y=160.446 len=8.946 fs=14 "A"
+rect x=60.049 y=138.48 w=22.848 h=33.068
+text x=67.049 y=160.446 len=8.848 fs=14 "C"
+line 21.473,75.774 -> 63.473,75.774
+line 63.473,75.774 -> 63.473,88.774
+line 22.473,88.774 -> 63.473,88.774
+polygon 32.473,84.774,22.473,88.774,32.473,92.774,28.473,88.774
+text x=28.473 y=69.965 len=6.227 fs=13 "s"
+polygon 54.473,116.48,64.473,120.48,54.473,124.48,58.473,120.48
+line 21.473,120.48 -> 60.473,120.48
+text x=28.473 y=114.671 len=6.11 fs=13 "z"
+--- 1.2026.8 differs (sorted; < 1.2026.3, > 1.2026.8)
+< rect x=66.473 y=101.774 w=10 h=36.706
+> rect x=66.473 y=120.48 w=10 h=18
+```
+
+`deactivate C` follows `A -> A : s`, which does not involve C, so it stands alone, and C has nothing active. 1.2026.3 opens the standalone `activate C`'s bar at its own line (101.774); 1.2026.8 opens it at the next message involving C, z's arrow (120.48), 18 tall, z's tip ending on its left edge. Paul ruled on 2026-10-05, through a question prompt, that burl follows 1.2026.8.
+
+### T106. ... and draws no bar when no message involving it follows
+
+```
+$ plantuml -tsvg -pipe < ua-never.puml   # 1.2026.3, run directly, exit 0
+@startuml
+!pragma teoz true
+A -> A : s
+deactivate C
+activate C
+A -> A : t
+@enduml
+--- geometry
+SVG 93 x 196
+-- A
+line 21.473,44.068 -> 21.473,151.48 dashed
+-- C
+line 71.473,44.068 -> 71.473,151.48 dashed
+-- 
+rect x=66.473 y=101.774 w=10 h=49.706
+rect x=10 y=10 w=22.946 h=33.068
+text x=17 y=31.966 len=8.946 fs=14 "A"
+rect x=60.049 y=10 w=22.848 h=33.068
+text x=67.049 y=31.966 len=8.848 fs=14 "C"
+rect x=10 y=151.48 w=22.946 h=33.068
+text x=17 y=173.446 len=8.946 fs=14 "A"
+rect x=60.049 y=151.48 w=22.848 h=33.068
+text x=67.049 y=173.446 len=8.848 fs=14 "C"
+line 21.473,75.774 -> 63.473,75.774
+line 63.473,75.774 -> 63.473,88.774
+line 22.473,88.774 -> 63.473,88.774
+polygon 32.473,84.774,22.473,88.774,32.473,92.774,28.473,88.774
+text x=28.473 y=69.965 len=6.227 fs=13 "s"
+line 21.473,120.48 -> 63.473,120.48
+line 63.473,120.48 -> 63.473,133.48
+line 22.473,133.48 -> 63.473,133.48
+polygon 32.473,129.48,22.473,133.48,32.473,137.48,28.473,133.48
+text x=28.473 y=114.671 len=4.693 fs=13 "t"
+--- 1.2026.8 differs (sorted; < 1.2026.3, > 1.2026.8)
+< -- 
+< rect x=66.473 y=101.774 w=10 h=49.706
+```
+
+No message after the `activate C` involves C, so 1.2026.8 draws no bar (T76's shape). The same holds when C was in a message before (probe u-c), when C is declared (u-f), and when the bar closes before the next message involving C comes (u-h).
+
+### T107. An unmatched deactivate attached to a message changes nothing
+
+```
+$ plantuml -tsvg -pipe < ud-before-attached.puml   # 1.2026.3, run directly, exit 0
+@startuml
+!pragma teoz true
+A -> C : x
+deactivate C
+A -> A : s
+activate C
+A -> A : t
+@enduml
+--- geometry
+SVG 93 x 228
+-- A
+line 21.473,44.068 -> 21.473,183.186 dashed
+-- C
+line 71.473,44.068 -> 71.473,183.186 dashed
+-- 
+rect x=66.473 y=128.48 w=10 h=54.706
+rect x=10 y=10 w=22.946 h=33.068
+text x=17 y=31.966 len=8.946 fs=14 "A"
+rect x=60.049 y=10 w=22.848 h=33.068
+text x=67.049 y=31.966 len=8.848 fs=14 "C"
+rect x=10 y=183.186 w=22.946 h=33.068
+text x=17 y=205.152 len=8.946 fs=14 "A"
+rect x=60.049 y=183.186 w=22.848 h=33.068
+text x=67.049 y=205.152 len=8.848 fs=14 "C"
+polygon 59.473,71.774,69.473,75.774,59.473,79.774,63.473,75.774
+line 21.473,75.774 -> 65.473,75.774
+text x=28.473 y=69.965 len=6.877 fs=13 "x"
+line 21.473,107.48 -> 63.473,107.48
+line 63.473,107.48 -> 63.473,120.48
+line 22.473,120.48 -> 63.473,120.48
+polygon 32.473,116.48,22.473,120.48,32.473,124.48,28.473,120.48
+text x=28.473 y=101.671 len=6.227 fs=13 "s"
+line 21.473,152.186 -> 63.473,152.186
+line 63.473,152.186 -> 63.473,165.186
+line 22.473,165.186 -> 63.473,165.186
+polygon 32.473,161.186,22.473,165.186,32.473,169.186,28.473,165.186
+text x=28.473 y=146.377 len=4.693 fs=13 "t"
+--- 1.2026.8: same geometry
+```
+
+`deactivate C` attaches to `A -> C : x`, so it does not stand alone; both versions open the later standalone `activate C`'s bar at its own line (128.48). What decides T105 and T106 is whether the unmatched deactivate stood alone.
 
 ## Where burl differs
 
