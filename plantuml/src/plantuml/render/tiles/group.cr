@@ -98,8 +98,11 @@ module PlantUML::Render
       when MessageTile
         xs = c.ends.map { |id| ctx.column(id).centre }
         {xs.min, xs.max}
-      when NoteTile, GroupTile, RefTile, DividerTile
+      when NoteTile, GroupTile, RefTile, DividerTile, DelayTile
         c.extent(ctx)
+      when AttachedRow
+        spans = c.children.compact_map { |m| child_span(ctx, m) }
+        {spans.min_of(&.[0]), spans.max_of(&.[1])}
       end
     end
 
@@ -208,6 +211,14 @@ module PlantUML::Render
           c.clear_right(ctx, x, nxt, margin + CLEARANCE)
         when NoteTile, RefTile, DividerTile
           x.at_least_x(nxt, XSolver::Anchor::Left) { c.extent(ctx).not_nil![1] + margin }
+        when AttachedRow
+          # A message with a note on its right is one tile in Java
+          # (`CommunicationTileNoteRight`), and its drawn right edge is the
+          # note's; one on its left only reaches left.
+          c.children.each do |n|
+            next unless n.is_a?(NoteTile) && n.note.position.right?
+            x.at_least_x(nxt, XSolver::Anchor::Left) { n.extent(ctx).not_nil![1] + margin }
+          end
         end
       end
     end
@@ -234,6 +245,16 @@ module PlantUML::Render
           anchor = c.is_a?(NoteTile) ? c.anchor(ctx) : c.as(RefTile).ends(ctx)[0]
           x.at_least_x(anchor.index, XSolver::Anchor::Centre) do
             anchor.centre + (ctx.columns[prev].centre + margin - c.extent(ctx).not_nil![0])
+          end
+        when AttachedRow
+          # `CommunicationTileNoteLeft`: a note on a message's left reaches
+          # left of its leftmost end.
+          c.children.each do |n|
+            next unless n.is_a?(NoteTile) && n.note.position.left?
+            anchor = n.anchor(ctx)
+            x.at_least_x(anchor.index, XSolver::Anchor::Centre) do
+              anchor.centre + (ctx.columns[prev].centre + margin - n.extent(ctx).not_nil![0])
+            end
           end
         end
       end

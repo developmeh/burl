@@ -168,6 +168,21 @@ describe "slice 4's groups, against the oracle's SVG" do
     RenderGroupsSpec.lifelines(l).should eq([40.473, 73.496, 109.651, 168.31])
   end
 
+  # A message with a note on it is one tile to 1.2026.8's GroupingTile
+  # (`CommunicationTileNoteRight`/`Left`): a note on its right pushes the
+  # next column, one on its left pushes the group's own columns.
+  # Measured 2026-10-05 against 1.2026.8.
+  {
+    "alt\nA -> B : x\nnote right : a wide note on the right\nend"                      => [29.0, 62.023, 275.866],
+    "alt\nB -> C : x\nnote left : a wide note on the left\nend"                        => [21.473, 214.298, 247.272],
+    "loop x\nA -> B : y\nnote left : a\\ntall\\nnote\nnote right : r\nend\nB -> C : z" => [87.924, 120.947, 211.14],
+  }.each do |body, xs|
+    it "places the columns around a group holding #{body.lines[1..2].join(" / ").inspect} as 1.2026.8 does" do
+      l = RenderGroupsSpec.layout("participant A\nparticipant B\nparticipant C\n#{body}")
+      RenderGroupsSpec.lifelines(l).should eq(xs)
+    end
+  end
+
   # Alike under both versions: a note over two columns stretched to
   # their heads reaches its outline, 5 inside its box (G1e, x1).
   it "frames a stretched note over two columns by its outline" do

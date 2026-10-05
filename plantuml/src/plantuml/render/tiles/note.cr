@@ -27,6 +27,9 @@ module PlantUML::Render
     }
 
     getter note : Note
+    # The message a `note left` or `note right` with no participant is
+    # written against (A13): the tile just before it.
+    property attached_to : MessageTile? = nil
 
     def initialize(@note, index)
       super(@note, index)
@@ -45,7 +48,7 @@ module PlantUML::Render
       @note.text.split(/\\n|\n/).map { |l| l.empty? ? BLANK : l }
     end
 
-    BLANK = " "
+    BLANK = "\u00A0"
 
     private def line_width(ctx : Context, l : String) : Float64
       ctx.measure.width(l == BLANK ? " " : l, NOTE_SIZE)
@@ -96,8 +99,17 @@ module PlantUML::Render
         end
       when .across?
         over(w, ctx.columns.first, ctx.columns.last)
+      when .left?, .right?
+        # A13: beside the message it is written against, left of its
+        # leftmost end or right of its rightmost (T33; measured
+        # 2026-10-05 against both versions: `A -> B : x` then `note left :
+        # n` ends the note's box at A's lifeline, `note right` starts it at
+        # B's, whichever way the arrow points).
+        message = @attached_to || raise Refused.new("a note against a message", @note.line_number)
+        lo, hi = message.ends.minmax_of { |id| ctx.column(id).centre }
+        @note.position.left? ? {lo - w, lo, lo - w} : {hi, hi + w, hi}
       else
-        raise Refused.new("a note against a message", @note.line_number)
+        raise Refused.new("a note above or below a message", @note.line_number)
       end
     end
 
@@ -151,6 +163,10 @@ module PlantUML::Render
     # The column the note is placed from (`livingSpace1`): the one it is
     # beside or over, the left one of two, the first for `across`.
     def anchor(ctx : Context) : Column
+      if message = @attached_to
+        cols = message.ends.map { |id| ctx.column(id) }
+        return @note.position.left? ? cols.min_by(&.index) : cols.max_by(&.index)
+      end
       two_columns? ? columns(ctx)[0] : column(ctx, 0)
     end
 
@@ -161,7 +177,7 @@ module PlantUML::Render
     # reads its overflow off positions before the solve, which is not
     # measured.
     def left_overflow(ctx : Context, col : Column) : Float64?
-      return nil if two_columns? || column(ctx, 0) != col
+      return nil if @attached_to || two_columns? || column(ctx, 0) != col
       lo, _ = extent(ctx).not_nil!
       Math.max(col.left - lo, 0.0)
     end
@@ -170,7 +186,7 @@ module PlantUML::Render
     # anchored on `col` (`NoteTile.getLeftOverhang`): a `note left of`
     # its width, a `note over` one column half of it, any other none.
     def left_overhang(ctx : Context, col : Column) : Float64?
-      return nil if two_columns? || column(ctx, 0) != col
+      return nil if @attached_to || two_columns? || column(ctx, 0) != col
       case @note.position
       when .left_of? then preferred_width(ctx)
       when .over?    then preferred_width(ctx) / 2
@@ -203,7 +219,7 @@ module PlantUML::Render
     # What this slice does not draw of a note yet, by name.
     def self.check(note : Note) : Nil
       ln = note.line_number
-      raise Refused.new("a note against a message", ln) if note.position.in?(NotePosition::Left, NotePosition::Right, NotePosition::Top, NotePosition::Bottom)
+      raise Refused.new("a note above or below a message", ln) if note.position.in?(NotePosition::Top, NotePosition::Bottom)
       raise Refused.new("a merged note", ln) if note.merged?
       raise Refused.new("a note's colour", ln) if note.color
       raise Refused.new("a note's stereotype", ln) if note.stereotype
@@ -212,13 +228,61 @@ module PlantUML::Render
     end
   end
 
-  Tiles.register(Note) do |el, index, _|
+  Tiles.register(Note) do |el, index, ctx|
     note = el.as(Note)
     # A block with no body lines is not drawn and takes no room (05 T96;
     # h23's `Note#drawn?`).
     next nil unless note.drawn?
     NoteTile.check(note)
-    NoteTile.new(note, index)
+    tile = NoteTile.new(note, index)
+    next tile unless note.position.left? || note.position.right?
+    # A13: a note against a message joins the row of the message before
+    # it. With nothing before it the oracle draws nothing (05 D21, T46;
+    # measured 2026-10-05: `note left : n` first, then a message, draws
+    # no note under either version).
+    last = ctx.last_tile
+    next nil if last.nil?
+    message = last.is_a?(AttachedRow) ? last.message : last
+    unless message.class == MessageTile
+      # Where the oracle attaches it then (to the last message across a
+      # divider or a note, to a self-message, an edge message or a `&`
+      # row; not at all after a group's `end` under 1.2026.3) is not
+      # drawn here yet.
+      raise Refused.new("a note against a message that is not the tile just before it", note.line_number)
+    end
+    tile.attached_to = message.as(MessageTile)
+    row = last.as?(AttachedRow) || AttachedRow.new(message.as(MessageTile)).tap { |r| ctx.replace_last(r) }
+    row.children << tile
+    nil
+  end
+
+  # A message and the notes written against it (A13): one row, as tall as
+  # the tallest of them, every member at the row's top; the arrow stays
+  # where A5 puts it in the message's own tile. Measured 2026-10-05,
+  # alike under 1.2026.3 and 1.2026.8: `A -> B : y` with a three-line
+  # `note left` makes the row 73.118 (T35), the arrow still 23.706 below
+  # its top; the notes are drawn after the message, in the order written.
+  class AttachedRow < Tile
+    getter message : MessageTile
+
+    def initialize(@message)
+      super(@message.element, @message.index)
+      @children << @message
+    end
+
+    def place(ctx : Context, top : Float64) : Float64
+      @top = top
+      @children.each(&.place(ctx, top))
+      height(ctx)
+    end
+
+    def height(ctx : Context) : Float64
+      @children.max_of(&.height(ctx))
+    end
+
+    def draw(layout : Layout, svg : SvgOut) : Nil
+      @children.each(&.draw(layout, svg))
+    end
   end
 
   class Layout

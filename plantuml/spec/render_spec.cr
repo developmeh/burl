@@ -206,7 +206,7 @@ describe PlantUML::Render::Layout do
     "@startuml\nA -> B : x\n& B -> B : s\n@enduml"                                              => "a parallel self or edge message",
     "@startuml\nskinparam ParticipantPadding 40\nA -> B\n@enduml"                               => "skinparam ParticipantPadding",
     "@startuml\nskinparam maxMessageSize 60\nA -> B : two  spaces\n@enduml"                     => "a wrapped label with a run of spaces",
-    "@startuml\nA -> B : x\nnote left : n\n@enduml"                                             => "a note against a message",
+    "@startuml\nA -> B : x\nnote top : n\n@enduml"                                              => "a note above or below a message",
     "@startuml\nactor A\nA -> B\n@enduml"                                                       => "an actor head",
     "@startuml\nA ->> B\n@enduml"                                                               => "an arrow head other than ->",
     "@startuml\nA -> B ++ : x\n@enduml"                                                         => "an activation on a message",

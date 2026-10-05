@@ -81,16 +81,93 @@ module PlantUML::Render
     end
   end
 
-  # A delay, `...` or `...text...` (§8.10; T44), is refused until slice 2
-  # lands: the oracle splits every lifeline around it, and that split is
-  # slice 2's (`ctx.break_lifelines`), so drawing one now would draw it
-  # wrong. Its tile (28 bare, lh(11) + 28 labelled, the label centred
-  # between the first and last lifelines) was measured and built in
-  # 08d83bc6, and comes back on top of slice 2.
+  # A delay, `...` or `...text...` (§8.10; T44): 28 tall bare, lh + 8 + 20
+  # with its 11 pt label, which is centred between the first and the last
+  # lifeline, 14 below the tile's top plus its ascent (measured
+  # 2026-10-05: `...delayed...` at x 17.7061, y 253.2389 on a 227.48
+  # tile). Every lifeline is broken over the tile's height: the layout
+  # draws it dotted between two titled pieces (slice 2's
+  # `Context#break_lifelines`), and slice 3 cuts an activation bar there.
+  # From 2026-10-05 until slice 2 merged, a delay was refused by name.
+  class DelayTile < Tile
+    DELAY_SIZE = 11.0
+    BARE       = 28.0
+    LABEL_TOP  = 14.0
+    LABEL_PAD  = 28.0 # lh + 8 + 20
+
+    def initialize(@spacer : Spacer, index)
+      super(@spacer, index)
+    end
+
+    def height(ctx : Context) : Float64
+      @spacer.text ? ctx.measure.line_height(DELAY_SIZE) + LABEL_PAD : BARE
+    end
+
+    def place(ctx : Context, top : Float64) : Float64
+      @top = top
+      h = height(ctx)
+      ctx.break_lifelines(top, top + h)
+      h
+    end
+
+    # `middle(first, last) ± w / 2` with `w` the label's width, none for a
+    # bare delay (`DelayTile.getMinX`/`getMaxX` at v1.2026.8): the canvas
+    # grows for a long label, and a group's frame takes it in (measured
+    # 2026-10-05: a 186.757 label between two lifelines starts at the
+    # canvas margin, and in a `loop` the frame starts 16 left of it, alike
+    # under 1.2026.3 and 1.2026.8).
+    def extent(ctx : Context) : {Float64, Float64}?
+      mid = (ctx.columns.first.centre + ctx.columns.last.centre) / 2
+      w = written.try { |t| ctx.measure.width(t, DELAY_SIZE) } || 0.0
+      {mid - w / 2, mid + w / 2}
+    end
+
+    # D1 (burl-ff, 2026-10-05). The label is sized as written, spaces and
+    # all, and drawn without the spaces at either end, where it would have
+    # started: `... 5 minutes later ...` reserves 83.6214, centred, and
+    # draws `5 minutes later` (77.9014) one space (2.86) in from its left
+    # (alike under 1.2026.3 and 1.2026.8; measured 2026-10-05). U+00A0 is
+    # kept, and a label of spaces alone is drawn as it is (`...   ...`:
+    # three, 8.58 wide, centred). Text art keeps the spaces, so the parser
+    # does too. Returns the text drawn and how far in from the label's
+    # left it starts.
+    private def drawn(ctx : Context, text : String) : {String, Float64}
+      s = text.lstrip(' ')
+      lead = text[0, text.size - s.size]
+      s = s.rstrip(' ')
+      s.empty? ? {text, 0.0} : {s, ctx.measure.width(lead, DELAY_SIZE)}
+    end
+
+    # The label as written, with a label of spaces alone in U+00A0, as the
+    # oracle writes and measures it (8.58 for three, where three spaces
+    # are 8.5799).
+    private def written : String?
+      @spacer.text.try { |t| t.blank? ? t.gsub(' ', '\u00A0') : t }
+    end
+
+    def draw(layout : Layout, svg : SvgOut) : Nil
+      return unless text = written
+      ctx = layout.context
+      label, lead = drawn(ctx, text)
+      mid = (layout.columns.first.x + layout.columns.last.x) / 2
+      y = layout.cy(@top) + LABEL_TOP + ctx.measure.ascent(DELAY_SIZE)
+      x = mid - ctx.measure.width(text, DELAY_SIZE) / 2 + lead
+      Svg.text(svg.body, TextRun.new(label, x, y, ctx.measure.width(label, DELAY_SIZE), DELAY_SIZE))
+    end
+  end
+
   Tiles.register(Spacer) do |el, index, _|
     s = el.as(Spacer)
-    raise Refused.new("a delay, until slice 2's lifeline breaks", s.line_number) if s.kind.delay?
-    GapTile.new(s, index)
+    if s.kind.delay?
+      text = s.text
+      raise Refused.new("creole or an escape in a delay", s.line_number) if text && text.matches?(DiagramChecks::CREOLE)
+      # `...\ttab\t...` draws `tab` at the middle exactly, which neither
+      # its width as written nor a trimmed one gives (2026-10-05).
+      raise Refused.new("a tab in a delay", s.line_number) if text && text.includes?('\t')
+      DelayTile.new(s, index)
+    else
+      GapTile.new(s, index)
+    end
   end
 
   module Svg
