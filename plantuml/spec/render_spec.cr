@@ -86,6 +86,39 @@ describe "08's @oracle geometry scenarios that the layout draws" do
     scenarios.size.should be >= 13
   end
 
+  # Slice 3 names its own, since a refusal that swallowed one would only
+  # shrink the list: the bars, creates and destroys, and the self-messages
+  # at bars (T17, T20, T64-T67, T70).
+  it "holds every scenario slice 3 draws" do
+    slice3 = [
+      "The oracle's activation bar is 10 pixels wide, centred on the lifeline",
+      "The oracle nests bars 5 pixels apart",
+      "The third level is centred 10 pixels right of the lifeline",
+      "The oracle starts that bar 8 pixels below the head row",
+      "The oracle draws a created head at the top of its row",
+      "The oracle's destroy cross is 18 pixels across",
+      "The oracle draws no cross for a destroy directly after an activation",
+      "The oracle draws a bar opened and closed on one message 13 pixels tall",
+      "The oracle draws a self ++ closed on the same self-message as a 13-pixel bar at the return leg",
+      "The oracle draws a self ++ loop from the old bar's edge to 42 past the new one",
+      "The oracle draws the third level's loop off its bar and grows the canvas from the deepest bar",
+      "The oracle draws a self-message an activate follows off the bar it opens",
+      "The oracle starts a self-message at a bar on the bar's edge and pushes the next column from it",
+      "The oracle opens a bar attached to a self-message at the loop's return leg",
+      "The oracle opens the bar of a ++ on the creating message on the created lifeline",
+      "The oracle ends a destroyed participant's bar at the destroy's message",
+      "The oracle draws no bar for an activation a destroy follows directly",
+      "The oracle draws activate and deactivate on one message as the same 13-pixel bar",
+      "The oracle ends arrows on bar edges and widens a leftward gap for both active ends",
+      "The oracle's bar 50 pixels from another lifeline still belongs to its own",
+      "The oracle centres a destroy at depth 2 on the inner bar and leaves the outer bar open",
+      "The oracle runs a bar still open at a destroy to the bottom of the body",
+      "The oracle counts a bar dropped with its destroy toward the reach of a self-message",
+      "The oracle draws one cross for two destroys of one participant",
+    ]
+    (slice3 - scenarios.map(&.title)).should eq([] of String)
+  end
+
   scenarios.each do |sc|
     d = PlantUML.parse(RenderSpec.source(sc))
     layout = PlantUML::Render::Layout.compute(d)
@@ -209,6 +242,29 @@ describe PlantUML::Render::Layout do
     end
   end
 
+  # A hidden participant has no events, so no bar or cross can need its
+  # column: slice 3 walks the drawn columns only (burl-fb, slice 5).
+  # T75, T77: a cross per message destroys attach to, one for two on the
+  # same message (the cross ref refuses two crosses, so this reads them).
+  it "draws a cross per message destroys attach to" do
+    two = PlantUML::Render::Layout.compute(PlantUML.parse("@startuml\nA -> B : x\ndestroy B\nA -> B : y\ndestroy B\n@enduml"))
+    PlantUML::Render::ActivationGeometry.crosses(two).map(&.y).should eq(two.messages.map(&.y))
+    one = PlantUML::Render::Layout.compute(PlantUML.parse("@startuml\nA -> B : y\ndestroy B\ndestroy B\n@enduml"))
+    PlantUML::Render::ActivationGeometry.crosses(one).size.should eq(1)
+  end
+
+  # The control for the newpage refusal: pages with no activation still
+  # draw, two of them.
+  it "still draws a newpage diagram with no activation, create or destroy" do
+    PlantUML::Render::Svg.render_pages(PlantUML.parse("@startuml\nA -> B : x\nnewpage\nA -> B : y\n@enduml")).size.should eq(2)
+  end
+
+  it "draws bars on the drawn columns only under hide unlinked" do
+    layout = PlantUML::Render::Layout.compute(PlantUML.parse("@startuml\nhide unlinked\nparticipant Idle\nA -> B ++ : x\n@enduml"))
+    layout.columns.map(&.participant.id).should eq(["A", "B"])
+    PlantUML::Render::ActivationGeometry.bars(layout).map(&.participant).should eq(["B"])
+  end
+
   {
     "@startuml\nparticipant A\nparticipant B\nparticipant C\nA -> C : w\n& B -> C : o\n@enduml" => "parallel messages whose spans overlap",
     "@startuml\nA -> B : x\n& B -> B : s\n@enduml"                                              => "a parallel self or edge message",
@@ -217,7 +273,22 @@ describe PlantUML::Render::Layout do
     "@startuml\nA -> B : x\nnote top : n\n@enduml"                                              => "a note above or below a message",
     "@startuml\nactor A\nA -> B\n@enduml"                                                       => "an actor head",
     "@startuml\nA ->> B\n@enduml"                                                               => "an arrow head other than ->",
-    "@startuml\nA -> B ++ : x\n@enduml"                                                         => "an activation on a message",
+    "@startuml\nA -> B ++ : x\nB <- B : s\n@enduml"                                             => "a leftward self-message at an activation bar",
+    "@startuml\nA -> B ++ : x\nB -> A : y\nC <- C : s\n@enduml"                                 => "a leftward self-message at an activation bar",
+    "@startuml\nA -> B ++ : x\nB -> B : s\ndeactivate B\n@enduml"                               => "a self-message at an activation bar",
+    "@startuml\nA -> B ++ : x\n[-> B : in\n@enduml"                                             => "a found or lost message at an activation bar",
+    "@startuml\nA -> B : x\nA -> A : y\ndestroy B\n@enduml"                                     => "a destroy with no message to attach to",
+    "@startuml\ncreate C\nA -> C ++ : new\n@enduml"                                             => "a leftward create activated on its own message",
+    "@startuml\nA -> B ++ #red : x\n@enduml"                                                    => "a coloured activation",
+    "@startuml\nA -> B : x\nactivate B #red\n@enduml"                                           => "a coloured activation",
+    "@startuml\nA -> A : s\ndeactivate C\nactivate C\nA -> A : t\n@enduml"                      => "an activation after a deactivate with nothing active",
+    "@startuml\nAb --> Ffff --\nAb --> Ab ++\n@enduml"                                          => "an activation after a deactivate with nothing active",
+    "@startuml\nA -> D : y\ndestroy D\nD --> D ++\n@enduml"                                     => "an activation after a destroy",
+    "@startuml\nD -> C !! : m76\nD -> C ++ : m17\nC --> C ++\n@enduml"                          => "an activation after a destroy",
+    "@startuml\nD -> Ee ++ : m47\ndeactivate Ee\ndestroy Ee\n@enduml"                           => "a deactivate on the message a destroy attaches to",
+    "@startuml\nactivate Dave\ndeactivate Dave\nactivate Dave\nDave -> Bob : y\n@enduml"        => "a deactivate before any message",
+    "@startuml\nA -> B ++ : x\nnewpage\nA -> B : y\n@enduml"                                    => "an activation, create or destroy in a diagram with newpage",
+    "@startuml\nA -> B : x\nnewpage\ncreate C\nA -> C : y\n@enduml"                             => "an activation, create or destroy in a diagram with newpage",
     "@startuml\n!pragma teoz false\nA -> B\n@enduml"                                            => "!pragma teoz false",
     "@startuml\nA -> B : **bold**\n@enduml"                                                     => "creole or an escape in a label",
     "@startuml\nA -> B : 中文\n@enduml"                                                           => "text the measure cannot size",

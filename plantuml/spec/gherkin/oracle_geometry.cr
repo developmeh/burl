@@ -62,13 +62,20 @@ class OracleGeometry < GeometrySteps::Geometry
     nil
   end
 
-  # A drawn primitive in document order: its node, and the title of the
-  # lifeline group it sits in ("" outside one).
-  record Prim, node : OracleSvg::Node, group : String
+  # A drawn primitive in document order: its node, the title of the
+  # lifeline group it sits in ("" outside one), and the x of the last
+  # lifeline drawn before it in the document (nil before any). Teoz draws
+  # a participant's activation bars in an untitled `<g>` straight after
+  # that participant's lifeline group, nested bars included (measured
+  # 2026-10-05, 1.2026.3 and 1.2026.8, plan 318 slice 3), so `follows` is
+  # a bar's owner. An x, not a title: titles collide (two `<<S>>`
+  # participants are both `..S..`) and are mapped (burl-fb, slice 2).
+  record Prim, node : OracleSvg::Node, group : String, follows : Float64?
 
   getter svg : OracleSvg::Node
   getter diagram : PlantUML::Diagram
   @prims = [] of Prim
+  @last_lifeline : Float64? = nil
 
   def initialize(@svg, @diagram)
     collect(@svg, "")
@@ -84,11 +91,14 @@ class OracleGeometry < GeometrySteps::Geometry
         next if c.classes.includes?("legend")
         title = c.children.find(&.name.==("title"))
         collect(c, title ? title.text : group)
+        if title && !title.text.empty? && (dash = c.children.find { |k| k.name == "line" && k.style("stroke-dasharray") == "5,5" })
+          @last_lifeline = dash.f("x1")
+        end
       when "title", "defs", "a"
         collect(c, group) if c.name == "a"
       else
         next if c["fill-opacity"]? == "0.00000" || c["fill-opacity"]? == "0"
-        @prims << Prim.new(c, group)
+        @prims << Prim.new(c, group, @last_lifeline)
       end
     end
   end
@@ -381,22 +391,36 @@ class OracleGeometry < GeometrySteps::Geometry
   # ------------------------------------------------------------ bars
 
   # **An activation bar** is a `<rect>` 10 wide drawn with stroke width
-  # 1. It belongs to the lifeline its centre sits a multiple of 5 right
-  # of, since nesting moves a bar 5 right (T15: 52.35..62.35 around
-  # 57.35; T20: 81.379, 86.379, 91.379 around 86.379). **The bar of X at
-  # message n** is X's bar whose y span holds message n's first leg, and
-  # of those the innermost, which is the rightmost.
+  # 1. It belongs to the participant whose lifeline group it follows in
+  # the document (`Prim#follows`), and its centre must sit a multiple of 5
+  # right of that lifeline, since nesting moves a bar 5 right (T15:
+  # 52.35..62.35 around 57.35; T20: 81.379, 86.379, 91.379 around 86.379).
+  # A bar with no lifeline group before it falls back to the centre alone,
+  # and is refused as ambiguous when that fits two lifelines: two
+  # lifelines a multiple of 5 apart (T69's first source put A and B
+  # exactly 50 apart) is where the centre alone cannot decide. **The bar
+  # of X at message n** is X's bar whose y span holds message n's arrow --
+  # or, on a self-message, its return leg, where a bar it opens starts
+  # (A10) -- and of those the innermost, which is the rightmost.
   def bar(id : String, n : Int32) : Box?
     life = lifeline(id).x!.lo
     others = PlantUML::UnlinkedFold.columns(@diagram).map(&.id).reject(&.==(id)).map { |o| lifeline(o).x!.lo }
-    y = message(n).ys[0]
+    # A self-message meets its bars at its return leg (A10, T17, T66).
+    y = message(n).ys.last
     bars = @prims.compact_map do |p|
       r = p.node
       next unless r.name == "rect" && r["width"]? == "10" && r.style("stroke-width") == "1"
       c = r.f("x") + 5
-      next unless on_lifeline?(c, life)
-      if others.any? { |o| on_lifeline?(c, o) }
-        raise Failure.new("the bar centred at #{c.round(3)} sits on more than one lifeline")
+      if (fx = p.follows).nil?
+        next unless on_lifeline?(c, life)
+        if others.any? { |o| on_lifeline?(c, o) }
+          raise Failure.new("the bar centred at #{c.round(3)} sits on more than one lifeline")
+        end
+      else
+        next unless (fx - life).abs < 0.0005
+        unless on_lifeline?(c, life)
+          raise Failure.new("the bar centred at #{c.round(3)} follows #{id.inspect}'s lifeline but is not a multiple of 5 right of it")
+        end
       end
       r if r.f("y") <= y + 0.0005 && y <= r.f("y") + r.f("height") + 0.0005
     end
@@ -461,13 +485,25 @@ class OracleGeometry < GeometrySteps::Geometry
     OracleGeometry.bbox([frames[k].node])
   end
 
-  # **A destroy cross** is a pair of width-2 `#A80036` lines centred on
-  # the participant's lifeline (T49: 18 by 18). None there means not
-  # drawn (T50).
+  # **A destroy cross** is a pair of width-2 `#A80036` lines (T49: 18 by
+  # 18). It belongs to the participant whose lifeline group it follows in
+  # the document, as a bar does (`Prim#follows`), and is centred on that
+  # participant's innermost bar: on the lifeline at depth 0 or 1, a
+  # multiple of 5 right of it deeper (T72). With no lifeline group before
+  # it, the centre must sit on the lifeline. None there means not drawn
+  # (T50).
   def cross(id : String) : Box?
     x = lifeline(id).x!.lo
-    lines = @prims.map(&.node).select { |l| l.name == "line" && stroke(l) == "#A80036" && l.style("stroke-width") == "2" }
-    mine = lines.select { |l| ((l.f("x1") + l.f("x2")) / 2 - x).abs < 0.01 }
+    strokes = @prims.select { |p| p.node.name == "line" && stroke(p.node) == "#A80036" && p.node.style("stroke-width") == "2" }
+    mine = strokes.compact_map do |p|
+      c = (p.node.f("x1") + p.node.f("x2")) / 2
+      if (fx = p.follows).nil?
+        p.node if (c - x).abs < 0.01
+      elsif (fx - x).abs < 0.0005
+        raise Failure.new("the cross stroke centred at #{c.round(3)} follows #{id.inspect}'s lifeline but is not a multiple of 5 right of it") unless on_lifeline?(c, x)
+        p.node
+      end
+    end
     return nil if mine.empty?
     raise Failure.new("#{mine.size} cross strokes on #{id.inspect}'s lifeline, not 2") unless mine.size == 2
     OracleGeometry.bbox(mine)
