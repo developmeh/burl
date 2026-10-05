@@ -1,0 +1,7 @@
+@startuml
+participant A
+participant B
+participant C
+ref over C, A : a rather long reference text spanning
+A -> C : x
+@enduml

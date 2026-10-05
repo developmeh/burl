@@ -1,0 +1,8 @@
+@startuml
+loop 1000 times
+A -> B : x
+opt maybe
+B -> C : y
+end
+end
+@enduml

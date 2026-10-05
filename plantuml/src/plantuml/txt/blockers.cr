@@ -45,6 +45,24 @@ module PlantUML
             end
             pending = nil
             message_blockers(el, found)
+          when Ref
+            columns = UnlinkedFold.columns(d).map(&.id)
+            found << "ref over a hidden participant" unless el.participants.all? { |p| columns.includes?(p) }
+            text_blockers(el.text, found)
+          when Spacer
+            el.text.try { |t| text_blockers(t, found) }
+          when Divider
+            text_blockers(el.text, found)
+          when Newpage
+          when GroupStart
+            found << "a parallel group (&)" if el.parallel?
+            # `par2` lays its branches side by side on parallel frontiers, with
+            # no frame: a different layout, not drawn yet.
+            found << "par2" if el.kind.par2?
+            el.label.try { |t| text_blockers(t, found) }
+          when GroupElse
+          when GroupEnd
+            last_edge = false
           when Note then note_blockers(d, el, anchors[i]?.try { |a| d.elements[a] }, creating, found)
           else           found << el.class.name.sub("PlantUML::", "")
           end

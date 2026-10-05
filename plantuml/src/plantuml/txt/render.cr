@@ -26,8 +26,10 @@ module PlantUML
       end
     end
 
-    # The diagram as pages of lines. A diagram with no `newpage` is one
-    # page; the CLI (plan 318, slice 7) joins pages with the oracle's rule.
+    # The diagram as pages of lines -- always one page. 1.2026.3's text art
+    # does not paginate: `newpage` draws a `═` rule across the one page
+    # (`ComponentTextNewpage`), so there is nothing for a caller to join.
+    # The array stays so a paginating renderer can share the shape.
     def self.render(diagram : Diagram) : Array(Array(String))
       [Classic.new(diagram).lines]
     end

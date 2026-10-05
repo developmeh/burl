@@ -1,0 +1,8 @@
+@startuml
+A -> B : hi
+ref over B
+  line one
+  line two
+end ref
+A -> B : bye
+@enduml

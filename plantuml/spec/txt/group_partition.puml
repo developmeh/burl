@@ -1,0 +1,6 @@
+@startuml
+A -> B : x
+partition Mine
+B -> A : y
+end
+@enduml

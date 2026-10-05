@@ -1,0 +1,5 @@
+@startuml
+A -> B ++ : a
+...five minutes later...
+B -> A -- : b
+@enduml

@@ -1,0 +1,4 @@
+@startuml
+A -> B : hi
+ref over A, B : both columns
+@enduml

@@ -1,0 +1,7 @@
+@startuml
+A -> B ++ : a
+...
+B -> B : self
+... later ...
+B -> A -- : b
+@enduml

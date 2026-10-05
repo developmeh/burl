@@ -91,18 +91,21 @@ module PlantUML
         getter col : Int32
         getter kind : Kind
         getter msg : Msg?
+        # Before any message or `end` (`lastEventWithDeactivate` null): an
+        # activation then opens a bar at the body's top (initial life).
+        getter? initial : Bool
         property y = 0.0
         property cross_y = 0.0
 
-        def initialize(@col, @kind, @msg)
+        def initialize(@col, @kind, @msg, @initial = false)
         end
       end
 
       # `SequenceDiagram.activate`: the event goes into the stream, tied to
       # the last message there was (`lastEventWithDeactivate`) -- whatever
       # came between, notes included.
-      private def life_event(col : Int32, kind : LifeEv::Kind, last : Msg?, command = false) : Nil
-        e = LifeEv.new(col, kind, last)
+      private def life_event(col : Int32, kind : LifeEv::Kind, last : Msg?, command = false, initial = false) : Nil
+        e = LifeEv.new(col, kind, last, initial)
         last.try { |m| record_life(m, e, command) }
         @events << e
       end
@@ -181,7 +184,7 @@ module PlantUML
       # column's centre less half a bar.
       private def draw_bars(area : CharArea, b : Box) : Nil
         b.life.finish(@total_height.to_f)
-        b.life.segments.each do |(y1, y2, level)|
+        b.life.segments.flat_map { |(a, z, l)| cut_by_delays(a, z).map { |(p, q)| {p, q, l} } }.each do |(y1, y2, level)|
           x = b.center - Life::BAR / 2 + (level - 1) * Life::BAR / 2
           g = Translated.new(area, x.to_i, y1.to_i)
           w = Life::BAR.to_i

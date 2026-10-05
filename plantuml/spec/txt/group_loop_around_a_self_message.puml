@@ -1,0 +1,6 @@
+@startuml
+A -> B : x
+loop
+B -> B : self
+end
+@enduml

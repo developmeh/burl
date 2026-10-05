@@ -1,0 +1,6 @@
+@startuml
+A -> B : a
+== A ====
+==two  words==
+A -> B : b
+@enduml

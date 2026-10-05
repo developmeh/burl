@@ -1,0 +1,8 @@
+@startuml
+note right : n
+X1 <- X1 ++-- : do it
+Dave ->x Dave --++ : ok
+Dave <- Dave ++-- : z
+group A [B]
+end
+@enduml

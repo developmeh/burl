@@ -1,0 +1,5 @@
+@startuml
+A -> B : a
+||5||
+A -> B : b
+@enduml

@@ -14,7 +14,7 @@ describe "PlantUML::Txt against recorded oracle output" do
   cases = Dir.glob((dir / "*.puml").to_s).sort
 
   it "finds the recorded cases" do
-    cases.size.should eq(49)
+    cases.size.should eq(75)
   end
 
   cases.each do |puml|
@@ -24,6 +24,17 @@ describe "PlantUML::Txt against recorded oracle output" do
       pages = PlantUML::Txt.render(PlantUML.parse(File.read(puml)))
       pages.size.should eq(1)
       (pages.first.join('\n') + "\n").should eq(want)
+    end
+  end
+
+  # `spec/txt/unreproducible/`: diagrams 1.2026.3 draws by an order no
+  # rule over the diagram fixes (a Java HashSet's). The text art must
+  # refuse them by name rather than draw a guess.
+  Dir.glob((dir / "unreproducible" / "*.puml").to_s).sort.each do |puml|
+    it "refuses #{File.basename(puml, ".puml")}, which 1.2026.3 draws unreproducibly" do
+      expect_raises(PlantUML::Txt::NotDrawn) do
+        PlantUML::Txt.render(PlantUML.parse(File.read(puml)))
+      end
     end
   end
 

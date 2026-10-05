@@ -1,0 +1,9 @@
+@startuml
+Cat -> Cat ++ : do it
+A --> A : a longer label here
+group
+A ->x A ++ : hi
+group
+end
+end
+@enduml
