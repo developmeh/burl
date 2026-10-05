@@ -3136,7 +3136,7 @@ So in a sequence diagram the qualifier of `CommandHideShowByGender` -- names, `<
 | `skinparam name { ... }` sets several with a shared prefix | Flattened to `namekey` -- which is what PlantUML's own flat form spells | `flattens a skinparam block into prefixed keys` |
 | `hide footbox` removes the repeated participant boxes at the bottom | `#footbox?` | `reads the hide footbox directive` |
 | `hide`/`show` of anything else | Refused by name | not yet |
-| What each layout skinparam *does* to geometry | Nothing here. The list says which ones a renderer must not ignore; it does not say what they mean | not yet |
+| What each layout skinparam *does* to geometry | Nothing in the parser: the list says which ones a renderer must not ignore. The renderer (plan 318 slice 6) draws each of the 22 geometric rows as the oracle does, or refuses it by name | `draws or refuses by name each of 07's 22 geometric rows` |
 
 The last row is what this document answers. The *Parameter table* in
 Semantics is the meaning.

@@ -32,10 +32,49 @@ module PlantUML::Render
     def initialize(@lines, @number)
     end
 
+    # `skinparam SequenceMessagePadding N` or `SequenceMessageMargin N` (07,
+    # T56, T57; measured on 1.2026.3, 2026-10-05): the label takes N more on
+    # every side, so its arrow is 2N lower and its row 2N taller, and its
+    # texts move N right and down. Each draws an invisible rect just before
+    # the texts: Padding around the whole, Margin around the texts. Both
+    # set is refused, which of them wins being unmeasured.
+    def self.padding(ctx : Context) : {Float64, Bool}
+      p, m = ctx.skinparam("sequencemessagepadding"), ctx.skinparam("sequencemessagemargin")
+      raise Refused.new("skinparam SequenceMessagePadding with SequenceMessageMargin") if p && m
+      v = p || m || return {0.0, false}
+      n = v.strip.to_i?
+      raise Refused.new("skinparam #{p ? "SequenceMessagePadding" : "SequenceMessageMargin"} #{v}") unless n && n >= 0
+      {n.to_f, !p.nil?}
+    end
+
+    # The invisible rect a padded label draws, for a label whose box (its
+    # padding included) starts at `x`, `top`; nil with no padding.
+    def box(ctx : Context, x : Float64, top : Float64) : Rect?
+      n, outer = MessageLabel.padding(ctx)
+      return nil if n == 0.0
+      w, h = width(ctx), height(ctx)
+      outer ? Rect.new(x, top, w, h) : Rect.new(x + n, top + n, w - 2 * n, h - 2 * n)
+    end
+
+    # A label's size: `ArrowFontSize`, else `defaultFontSize`, else 13
+    # (07, T48: the autonumber follows it too).
+    def self.size(ctx : Context) : Float64
+      ctx.font_size("arrow", SIZE)
+    end
+
     # The label of a message or return, or nil when it draws no text.
     def self.of(text : String?, index : Int32, ctx : Context, line : Int32) : MessageLabel?
       number = ctx.number(index, line)
-      return nil if text.nil? && number.nil?
+      if text.nil? && number.nil?
+        # A padded message with no label still takes the padding: an empty
+        # label 2N square (measured 2026-10-05). Under a margin the oracle
+        # itself fails (`IllegalArgumentException: height=0.0`), so that
+        # is refused by name.
+        n, outer = padding(ctx)
+        return nil if n == 0.0
+        raise Refused.new("an unlabelled message under SequenceMessageMargin", line) unless outer
+        return new([] of Array(String), nil)
+      end
       raw = text ? text.split("\\n") : [""]
       wrap = wrap_width(ctx, line)
       lines = wrap ? raw.flat_map { |l| wrapped(l, wrap, ctx, line) } : raw.map { |l| [l.empty? ? NBSP : l] }
@@ -59,11 +98,11 @@ module PlantUML::Render
       return [[NBSP]] if line.empty?
       raise Refused.new("a wrapped label with a run of spaces", at) if line.includes?("  ") || line != line.strip
       m = ctx.measure
-      space = m.width(" ", SIZE)
+      space = m.width(" ", MessageLabel.size(ctx))
       result = [[] of String]
       width = 0.0
       line.split(' ').each do |word|
-        w = m.width(word, SIZE)
+        w = m.width(word, MessageLabel.size(ctx))
         if result.last.empty?
           result.last << word
           width = w
@@ -79,19 +118,19 @@ module PlantUML::Render
     end
 
     def height(ctx : Context) : Float64
-      @lines.size * ctx.measure.line_height(SIZE)
+      @lines.size * ctx.measure.line_height(MessageLabel.size(ctx)) + 2 * MessageLabel.padding(ctx)[0]
     end
 
     private def number_width(ctx : Context) : Float64
-      (n = @number) ? ctx.measure.width(n, SIZE, bold: true) + NUMBER_GAP : 0.0
+      (n = @number) ? ctx.measure.width(n, MessageLabel.size(ctx), bold: true) + NUMBER_GAP : 0.0
     end
 
     private def line_width(ctx : Context, line : Array(String)) : Float64
-      line.sum { |t| ctx.measure.width(t, SIZE) }
+      line.sum { |t| ctx.measure.width(t, MessageLabel.size(ctx)) }
     end
 
     def width(ctx : Context) : Float64
-      number_width(ctx) + @lines.max_of { |l| line_width(ctx, l) }
+      number_width(ctx) + (@lines.max_of? { |l| line_width(ctx, l) } || 0.0) + 2 * MessageLabel.padding(ctx)[0]
     end
 
     # The texts, the number first, for a label whose left edge is `x`
@@ -101,20 +140,22 @@ module PlantUML::Render
     # `lines here`, centred at +18.486, right at +36.972).
     def runs(ctx : Context, x : Float64, top : Float64, align : String = "left") : Array(TextRun)
       m = ctx.measure
-      lh = m.line_height(SIZE)
-      first = top + m.ascent(SIZE)
+      pad = MessageLabel.padding(ctx)[0]
+      x, top = x + pad, top + pad
+      lh = m.line_height(MessageLabel.size(ctx))
+      first = top + m.ascent(MessageLabel.size(ctx))
       runs = [] of TextRun
       if n = @number
-        runs << TextRun.new(n, x, first + (@lines.size - 1) * lh / 2, m.width(n, SIZE, bold: true), SIZE, bold: true)
+        runs << TextRun.new(n, x, first + (@lines.size - 1) * lh / 2, m.width(n, MessageLabel.size(ctx), bold: true), MessageLabel.size(ctx), bold: true)
       end
       lx = x + number_width(ctx)
-      block = @lines.max_of { |l| line_width(ctx, l) }
+      block = @lines.max_of? { |l| line_width(ctx, l) } || 0.0
       @lines.each_with_index do |texts, i|
         slack = block - line_width(ctx, texts)
         tx = lx + (align == "right" ? slack : align == "center" ? slack / 2 : 0.0)
         texts.each do |t|
-          w = m.width(t, SIZE)
-          runs << TextRun.new(t, tx, first + i * lh, w, SIZE)
+          w = m.width(t, MessageLabel.size(ctx))
+          runs << TextRun.new(t, tx, first + i * lh, w, MessageLabel.size(ctx))
           tx += w
         end
       end
@@ -146,7 +187,8 @@ module PlantUML::Render
   # arrows after it.
   Tiles.register(Autonumber) { |_el, _index, _ctx| nil }
 
-  {"maxmessagesize", "wrapmessagewidth", "wrapwidth", "sequencemessagealignment", "responsemessagebelowarrow"}.each do |key|
+  {"maxmessagesize", "wrapmessagewidth", "wrapwidth", "sequencemessagealignment", "responsemessagebelowarrow",
+   "sequencemessagepadding", "sequencemessagemargin"}.each do |key|
     DiagramChecks.accept_skinparam(key)
   end
 end

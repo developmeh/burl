@@ -794,7 +794,16 @@ nested box's frame starts below its ancestors' titles. 1.2026.8 also
 keeps a box clear of a self-loop or a left note on its first column
 (its issue #2791), which 1.2026.3 does not; the renderer draws
 1.2026.3's picture there (Paul, 2026-10-05, through a question prompt:
-box clearance follows 1.2026.3; recorded on plan 318).
+box clearance follows 1.2026.3; recorded on plan 318). That picture
+includes its canvas: where 1.2026.8 would grow a box's first or last
+margin for a note or a self-loop (by more than its title already
+does; `ensureMarginBefore`/`After` keep the larger), the box's reach
+is 1.2026.3's, the larger of 10 past its last head and the frame's
+own right edge with no canvas margin past it. Measured 2026-10-05:
+`note left of B : a long note` on a last `box "b"` is 142 wide in
+1.2026.3 and 176 in 1.2026.8; on `box "a medium title here"`, 190
+against 235. A note or a loop inside the title's margin grows nothing,
+and the T56 reach stands (206, where 1.2026.3 draws 190).
 
 ### 8.13 Footbox and canvas
 

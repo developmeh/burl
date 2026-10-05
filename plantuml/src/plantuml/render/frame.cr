@@ -91,12 +91,17 @@ module PlantUML::Render
       ctx.box_frames.each(&.grow_margins(ctx))
     end
 
+    # A box title's size: `defaultFontSize`, else 13 (no key of its own).
+    def title_size(ctx : Context) : Float64
+      ctx.font_size(nil, TITLE_SIZE)
+    end
+
     def title_width(ctx : Context) : Float64
-      @box.label.empty? ? 0.0 : ctx.measure.width(@box.label, TITLE_SIZE, bold: true)
+      @box.label.empty? ? 0.0 : ctx.measure.width(@box.label, title_size(ctx), bold: true)
     end
 
     def title_height(ctx : Context) : Float64
-      (@box.label.empty? ? 0.0 : ctx.measure.line_height(TITLE_SIZE)) + TITLE_BELOW
+      (@box.label.empty? ? 0.0 : ctx.measure.line_height(title_size(ctx))) + TITLE_BELOW
     end
 
     protected def grow_margins(ctx : Context) : Nil
@@ -134,9 +139,66 @@ module PlantUML::Render
       @last.right + @last.margin_after
     end
 
-    # In body x, for the canvas: from the frame's left to 1.2026.8's reach.
-    def extent : {Float64, Float64}
-      {pos_a - INSET, pos_e + REACH}
+    # In body x, for the canvas: from the frame's left to 1.2026.8's reach,
+    # or, for a box 1.2026.8 would clear (`cleared?`), 1.2026.3's: the
+    # larger of 10 past the last head (the same reach, read before any
+    # title margin is registered) and the frame's own right edge, with no
+    # canvas margin past it (`posE + 4 - 10` here; the canvas adds its 10
+    # after). Measured 2026-10-05 on 1.2026.3 with `note left of B : a
+    # long note`: `box "b"` last 142 (the head decides, 121.775 + 20),
+    # `box "a medium title here"` last 190 (the frame, 189.397).
+    def extent(ctx : Context, tiles : Array(Tile)) : {Float64, Float64}
+      hi = if cleared?(ctx, tiles)
+             Math.max(@last.right + REACH, pos_e + INSET - Constants::CANVAS_MARGIN)
+           else
+             pos_e + REACH
+           end
+      {pos_a - INSET, hi}
+    end
+
+    # Whether 1.2026.8 would grow this box to clear a note or a self-loop
+    # (issue #2791): one overflowing its first column's head on the left
+    # (`NoteTile.ensureOwnBoxClearsNote`, a reverse
+    # `CommunicationTileSelf.ensureOwnBoxClearsLoop`) or its last
+    # column's on the right, by more than the margin the title already
+    # gives it (`ensureMarginBefore`/`After` take the larger, so a note
+    # inside the title's margin changes nothing: `box "a medium title
+    # here"` last with `note right of B : n` is 206 in 1.2026.8, as with
+    # no note). The frame there is 1.2026.3's (Paul, 2026-10-05: box
+    # clearance follows 1.2026.3), and so is the canvas.
+    def cleared?(ctx : Context, tiles : Array(Tile)) : Bool
+      found = false
+      tiles.each do |t|
+        t.each_tile do |u|
+          found ||= overflows?(ctx, u)
+        end
+      end
+      found
+    end
+
+    private def overflows?(ctx : Context, u : Tile) : Bool
+      case u
+      when NoteTile
+        # A note written against a message is another tile in the oracle
+        # (`CommunicationTileNoteLeft` and kin), which clears nothing.
+        return false if u.attached_to
+        lo, hi = u.extent(ctx).not_nil!
+        (u.anchor(ctx) == @first && grows_before?(lo)) || (u.right_anchor(ctx) == @last && grows_after?(hi))
+      when SelfMessageTile
+        lo, hi = u.extent(ctx).not_nil!
+        col = ctx.column(u.message.from)
+        u.leftward? ? col == @first && grows_before?(lo) : col == @last && grows_after?(hi)
+      else
+        false
+      end
+    end
+
+    private def grows_before?(lo : Float64) : Bool
+      @first.left - lo > @first.margin_before
+    end
+
+    private def grows_after?(hi : Float64) : Bool
+      hi - @last.right > @last.margin_after
     end
 
     # The deepest stack of titles over any box, which every head moves
@@ -154,7 +216,7 @@ module PlantUML::Render
       title = nil
       unless @box.label.empty?
         w = title_width(ctx)
-        title = TextRun.new(@box.label, x + (frame.w - w) / 2, y + ctx.measure.ascent(TITLE_SIZE), w, TITLE_SIZE, bold: true)
+        title = TextRun.new(@box.label, x + (frame.w - w) / 2, y + ctx.measure.ascent(title_size(ctx)), w, title_size(ctx), bold: true)
       end
       BoxDraw.new(@box, frame, title)
     end
@@ -274,8 +336,11 @@ module PlantUML::Render
       end
       y = top? ? OUTER + BEFORE : h + BEFORE
       m = ctx.measure
+      centre = TextAlignment.default(ctx) == "center"
       runs = @lines.map_with_index do |l, i|
-        TextRun.new(l, x + PAD, y + PAD + m.ascent(SIZE) + i * m.line_height(SIZE), m.width(l, SIZE), SIZE)
+        w = m.width(l, SIZE)
+        slack = centre ? (@width - 2 * PAD - w) / 2 : 0.0
+        TextRun.new(l, x + PAD + slack, y + PAD + m.ascent(SIZE) + i * m.line_height(SIZE), w, SIZE)
       end
       LegendDraw.new(Rect.new(x, y, @width, @height), runs, top?, @line)
     end
@@ -344,6 +409,195 @@ module PlantUML::Render
     def self.render_pages(d : Diagram, measure : TextMeasure = TableMeasure.default) : Array(String)
       first = Layout.compute(d, measure)
       [render(first)] + (1...first.page_count).map { |i| render(Layout.compute(d, measure, i)) }
+    end
+  end
+end
+
+module PlantUML::Render
+  # The font sizes 07's geometric skinparams set (T46, T48-T50), measured
+  # on 1.2026.3 on 2026-10-05: `<kind>FontSize` sizes a head's name, each
+  # kind its own (`participantFontSize` a participant's, `actorFontSize`
+  # an actor's, and so on for all eight), `ArrowFontSize` a message's
+  # label and its autonumber, and `defaultFontSize` all of those and a
+  # box's title -- but not the legend, which only `legendFontSize` sizes.
+  # Paddings stay as they are. Between a kind's key and
+  # `defaultFontSize`, the one written last wins (`participantFontSize 8`
+  # then `defaultFontSize 12` draws 12; the other order 8). Only whole
+  # sizes are drawn: `participantFontSize 13.5` throws the oracle's
+  # layout far off (263x500, where the shard drew 185x169; burl-ff's
+  # probe, 2026-10-05), so any non-integer font size is refused by name.
+  #
+  # `defaultFontSize` reaches every text, so it is drawn only when every
+  # element of the diagram is one whose tile reads its size through
+  # `Context#font_size` (or carries no text); any other element refuses
+  # it by name. A tile kind joins with `FontSizes.honours(Klass)`.
+  module FontSizes
+    # The font-size keys drawn: one per head kind, the arrow's, the default.
+    KEYS = (ParticipantKind.values.map { |k| "#{k.to_s.downcase}fontsize" } + ["arrowfontsize", "defaultfontsize"]).to_set
+
+    HONOURING = Set{"PlantUML::Message", "PlantUML::Autonumber", "PlantUML::GroupEnd", "PlantUML::Newpage",
+                    "PlantUML::ParticipantDecl", "PlantUML::Pragma", "PlantUML::Skinparam"}
+
+    def self.honours(klass : Class) : Nil
+      HONOURING << klass.name
+    end
+
+    # The size `kind`'s text is drawn at: the last of `<kind>FontSize` and
+    # (when the kind follows it) `defaultFontSize` written, else
+    # `default`. A kind of nil reads `defaultFontSize` alone (a box title
+    # has no key of its own that the oracle reads: `boxFontSize` changes
+    # nothing).
+    def self.size(d : Diagram, kind : String?, default : Float64, follows_default : Bool = true) : Float64
+      last = nil
+      d.elements.each do |el|
+        next unless el.is_a?(Skinparam)
+        n = Skinparam.normalize(el.key)
+        last = el if (kind && n == "#{kind}fontsize") || (follows_default && n == "defaultfontsize")
+      end
+      return default unless last
+      whole(last).to_f
+    end
+
+    private def self.whole(el : Skinparam) : Int32
+      n = el.value.strip.to_i?
+      raise Refused.new("skinparam #{el.key} #{el.value}", el.line_number) unless n && n > 0
+      n
+    end
+
+    def self.check(d : Diagram) : Nil
+      d.elements.each do |el|
+        whole(el) if el.is_a?(Skinparam) && KEYS.includes?(Skinparam.normalize(el.key))
+      end
+      return unless d.skinparams.any? { |k, _| Skinparam.normalize(k) == "defaultfontsize" }
+      d.elements.each do |el|
+        next if HONOURING.includes?(el.class.name)
+        raise Refused.new("skinparam defaultFontSize with a #{el.class.name.sub("PlantUML::", "")}", el.line_number)
+      end
+    end
+  end
+
+  class Context
+    def font_size(kind : String?, default : Float64, follows_default : Bool = true) : Float64
+      FontSizes.size(@diagram, kind, default, follows_default)
+    end
+  end
+
+  FontSizes::KEYS.each { |k| DiagramChecks.accept_skinparam(k) }
+end
+
+module PlantUML::Render
+  class MessageTile
+    # `skinparam style strictuml` (07, T35, T36): every arrowhead is a
+    # closed triangle, its notch point dropped (`niceArrow`, `Rose.java`),
+    # and the footbox is hidden, which the parser already folds into
+    # `Diagram#footbox?`. Measured 2026-10-05 on 1.2026.3: nothing else
+    # moves. Any other `style` value is refused by name.
+    def self.strict?(ctx : Context) : Bool
+      strict?(ctx.diagram)
+    end
+
+    def self.strict?(d : Diagram) : Bool
+      v = nil
+      d.skinparams.each { |k, value| v = value if Skinparam.normalize(k) == "style" }
+      return false unless v
+      raise Refused.new("skinparam style #{v}") unless v.strip.downcase == "strictuml"
+      true
+    end
+  end
+
+  DiagramChecks.accept_skinparam("style")
+end
+
+module PlantUML::Render
+  # `skinparam defaultTextAlignment` (07, T58, T59), measured on 1.2026.3
+  # on 2026-10-05: `center` centres a message's label as `sequenceMessage
+  # Align center` does (the same SVG, byte for byte), centres each line of
+  # the legend within its rect, and leaves a participant's name where it
+  # is; it also centres a note's lines and widens the note, which a tile
+  # of slice 4's would have to read. So, as with `defaultFontSize`, it is
+  # drawn only when every element's tile reads it or carries no text
+  # (`TextAlignment.honours`), and refused by name otherwise. `left` is
+  # the default and changes nothing; any other value, and either with
+  # `sequenceMessageAlign` also set (which of the two wins is not
+  # measured), is refused.
+  module TextAlignment
+    HONOURING = Set{"PlantUML::Message", "PlantUML::Autonumber", "PlantUML::GroupEnd", "PlantUML::Newpage",
+                    "PlantUML::ParticipantDecl", "PlantUML::Pragma", "PlantUML::Skinparam"}
+
+    def self.honours(klass : Class) : Nil
+      HONOURING << klass.name
+    end
+
+    # "center", or nil when the default is left or unset.
+    def self.default(ctx : Context) : String?
+      default(ctx.diagram)
+    end
+
+    def self.default(d : Diagram) : String?
+      v = nil
+      d.skinparams.each { |k, value| v = value if Skinparam.normalize(k) == "defaulttextalignment" }
+      return nil unless v
+      case v.strip.downcase
+      when "left"   then nil
+      when "center" then "center"
+      else               raise Refused.new("skinparam defaultTextAlignment #{v}")
+      end
+    end
+
+    def self.check(d : Diagram) : Nil
+      return unless default(d)
+      if d.skinparams.any? { |k, _| Skinparam.normalize(k) == "sequencemessagealignment" }
+        raise Refused.new("skinparam defaultTextAlignment with sequenceMessageAlign")
+      end
+      d.elements.each do |el|
+        next if HONOURING.includes?(el.class.name)
+        raise Refused.new("skinparam defaultTextAlignment with a #{el.class.name.sub("PlantUML::", "")}", el.line_number)
+      end
+    end
+  end
+
+  DiagramChecks.accept_skinparam("defaulttextalignment")
+end
+
+module PlantUML::Render
+  # `skinparam Shadowing` (07, T40, T41). Off is the default and changes
+  # nothing (`false`, `0`, `0.0`, any case: the same SVG as none, measured
+  # 2026-10-05). On adds a drop-shadow filter whose id the oracle derives
+  # per diagram, and 3 units of room that move every column unevenly, so
+  # it is refused by name until measured.
+  module Shadowing
+    def self.check(d : Diagram) : Nil
+      d.skinparams.each do |k, v|
+        next unless Skinparam.normalize(k) == "shadowing"
+        s = v.strip.downcase
+        raise Refused.new("skinparam #{k} #{v}") unless s == "false" || s.to_f? == 0.0
+      end
+    end
+  end
+
+  DiagramChecks.accept_skinparam("shadowing")
+end
+
+module PlantUML::Render
+  # Two of 07's skinparams that reach notes as well as what slice 6 draws,
+  # measured on 1.2026.3 on 2026-10-05 (burl-ff's probe: s447, s272):
+  # `MinClassWidth N` widens a plain note's text block to at least N
+  # (`note over A : a note` at 90: 111 wide, not 59), moving the columns
+  # by an amount not yet measured for every note position, and
+  # `wrapWidth N` wraps a note's text at N, one text run per word and
+  # space -- `wrapMessageWidth` and `maxMessageSize` do not. No other
+  # element moves for either (dividers, groups, legends, box titles,
+  # names, delays and refs probed). With a note, each is refused by name.
+  module NoteSkinparams
+    KEYS = {"minclasswidth" => "MinClassWidth", "wrapwidth" => "wrapWidth"}
+
+    def self.check(d : Diagram) : Nil
+      note = d.elements.find(&.is_a?(Note)) || return
+      d.skinparams.each_key do |k|
+        if name = KEYS[Skinparam.normalize(k)]?
+          raise Refused.new("skinparam #{name} with a Note", note.line_number)
+        end
+      end
     end
   end
 end

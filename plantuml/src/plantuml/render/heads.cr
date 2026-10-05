@@ -67,8 +67,7 @@ module PlantUML::Render
     end
 
     # Where the name is drawn in `box`, in the head row or the footbox.
-    def self.name(kind : ParticipantKind, box : Rect, foot : Bool, text : String, tw : Float64, m : TextMeasure) : TextRun
-      size = Constants::PARTICIPANT_SIZE
+    def self.name(kind : ParticipantKind, box : Rect, foot : Bool, text : String, tw : Float64, m : TextMeasure, size : Float64 = Constants::PARTICIPANT_SIZE) : TextRun
       ascent = m.ascent(size)
       x, y = case
              when g = GLYPHS[kind]?

@@ -497,6 +497,11 @@ module PlantUML::Render
 
     def self.check(d : Diagram) : Nil
       raise Refused.new("an incomplete or refused diagram") unless d.renderable?
+      FontSizes.check(d)
+      MessageTile.strict?(d)
+      TextAlignment.check(d)
+      Shadowing.check(d)
+      NoteSkinparams.check(d)
       {"title" => d.title, "header" => d.header, "footer" => d.footer, "caption" => d.caption}.each do |what, value|
         raise Refused.new(what) if value
       end
@@ -525,6 +530,12 @@ module PlantUML::Render
     def initialize(@d : Diagram, @measure : TextMeasure, @page : Int32 = 0)
     end
 
+    # A head's name size: its kind's own `<kind>FontSize` or
+    # `defaultFontSize`, whichever is written last, else 14.
+    private def name_size(kind : ParticipantKind) : Float64
+      FontSizes.size(@d, kind.keyword, PARTICIPANT_SIZE)
+    end
+
     # `skinparam MinClassWidth N` (07, T55), 0 when not set.
     private def min_class_width : Float64
       v = nil
@@ -537,12 +548,12 @@ module PlantUML::Render
 
     def run : Layout
       DiagramChecks.check(@d)
-      line14 = @measure.line_height(PARTICIPANT_SIZE)
       # Under `hide unlinked` a participant no event names has no column
       # (02 transcript 89; `participant Idle` with `A -> B : hi`: two
       # columns, 79 wide, measured 2026-10-05).
       columns = UnlinkedFold.columns(@d).map_with_index do |p, i|
-        w, pref = Heads.size(p.kind, @measure.width(p.name, PARTICIPANT_SIZE), line14, min_class_width)
+        ps = name_size(p.kind)
+        w, pref = Heads.size(p.kind, @measure.width(p.name, ps), @measure.line_height(ps), min_class_width)
         Column.new(p, i, w, pref)
       end
       ctx = Context.new(@d, @measure, columns)
@@ -606,7 +617,7 @@ module PlantUML::Render
       cols = ctx.columns
       extents = [] of {Float64, Float64}
       tiles.each { |t| t.each_tile { |u| u.extent(ctx).try { |e| extents << e } } }
-      ctx.box_frames.each { |b| extents << b.extent }
+      ctx.box_frames.each { |b| extents << b.extent(ctx, tiles) }
       min_x = ([0.0] + extents.map(&.[0])).min
       max_x = (cols.map(&.right) + extents.map(&.[1])).max
       head_h = cols.max_of?(&.head_pref) || 0.0
@@ -637,17 +648,18 @@ module PlantUML::Render
     private def place(c : Column, ox : Float64, oy : Float64, e1 : Float64, head_h : Float64, body_h : Float64, span : {Float64, Float64}) : Nil
       ymin, ymax = span
       kind, name = c.participant.kind, c.participant.name
-      name_w = @measure.width(name, PARTICIPANT_SIZE)
+      ps = name_size(kind)
+      name_w = @measure.width(name, ps)
       c.head = if at = c.created_at
                  Heads.box(kind, at[0] + ox, at[1] + oy, c.width, c.head_pref)
                else
                  Heads.box(kind, c.left + ox, CANVAS_MARGIN + e1 + head_h - c.head_pref, c.width, c.head_pref)
                end
-      c.head_name = Heads.name(kind, c.head, false, name, name_w, @measure)
+      c.head_name = Heads.name(kind, c.head, false, name, name_w, @measure, ps)
       if @d.footbox?
         foot = Heads.box(kind, c.left + ox, oy + ymax, c.width, c.head_pref)
         c.foot = foot
-        c.foot_name = Heads.name(kind, foot, true, name, name_w, @measure)
+        c.foot_name = Heads.name(kind, foot, true, name, name_w, @measure, ps)
       end
       c.x = c.centre + ox
       # Lifelines are drawn whole and clipped to the page, which reaches 1

@@ -120,8 +120,10 @@ module PlantUML::Render
         label_x = c + loop + MessageTile::LABEL_X
       end
       head = [{tip + 10 * back, low - 4}, {tip, low}, {tip + 10 * back, low + 4}, {tip + 6 * back, low}]
+      head.pop if MessageTile.strict?(ctx)
       runs = label(ctx).try(&.runs(ctx, label_x, top + MessageTile::LABEL_TOP, MessageTile.line_align(ctx))) || [] of TextRun
-      SelfDraw.new(@message, legs, head, @message.arrow.style.dotted?, runs)
+      box = label(ctx).try(&.box(ctx, label_x, top + MessageTile::LABEL_TOP))
+      SelfDraw.new(@message, legs, head, @message.arrow.style.dotted?, runs, box)
     end
 
     # The three legs, the head, the label (T21's order).
@@ -138,8 +140,9 @@ module PlantUML::Render
     getter head : Array({Float64, Float64})
     getter? dotted : Bool
     getter labels : Array(TextRun)
+    getter label_box : Rect?
 
-    def initialize(@message, @legs, @head, @dotted, @labels)
+    def initialize(@message, @legs, @head, @dotted, @labels, @label_box = nil)
     end
   end
 
@@ -158,6 +161,7 @@ module PlantUML::Render
       end
       points = m.head.join(',') { |x, y| "#{num(x)},#{num(y)}" }
       io << %(<polygon fill="#181818" points="#{points}" style="stroke:#181818;stroke-width:1;"/>)
+      m.label_box.try { |b| label_box(io, b) }
       m.labels.each { |label| text(io, label) }
     end
   end

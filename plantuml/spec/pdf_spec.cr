@@ -98,6 +98,23 @@ describe "PDF from the shard's SVG (slice 9a)" do
     PDFSpec.pdf(PDFSpec::P02).should contain(" c ")
   end
 
+  # A shape with neither fill nor stroke draws nothing: SequenceMessagePadding's
+  # label rect (`fill="none"`, `stroke:none`) is invisible in the SVG, and
+  # PDF's default paint would otherwise stroke it in black. The control:
+  # the same rect stroked is drawn.
+  it "draws nothing for a shape with no fill and no stroke" do
+    blank = %(<svg viewBox="0 0 50 50"><rect fill="none" height="10" style="stroke:none;stroke-width:1;" width="20" x="5" y="5"/></svg>)
+    stroked = blank.sub("stroke:none", "stroke:#181818")
+    PDFSpec.latin1(PlantUML::PDF.from_svg(stroked)).should contain(" re S")
+    PDFSpec.latin1(PlantUML::PDF.from_svg(blank)).should_not contain(" re ")
+  end
+
+  it "draws no outline round a padded message label" do
+    src = "@startuml\n!pragma teoz true\nskinparam SequenceMessagePadding 10\nAlice -> Bob : hello\n@enduml\n"
+    PDFSpec.svg(src).should contain(%(style="stroke:none;stroke-width:1;"))
+    PDFSpec.pdf(src).should_not contain("re S")
+  end
+
   # Slice 9b: bold is Java's synthetic bold, each glyph filled and stroked
   # size/32 wide (text render mode 2), spread to its textLength.
   it "draws bold text filled and stroked size/32 wide" do
