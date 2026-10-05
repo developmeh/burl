@@ -67,6 +67,9 @@ module PlantUML
         getter ended = [] of Int32
         # It creates its receiver (`create`, `**`).
         property? creates = false
+        # How far notes push a created head down (`ArrowAndNoteBox` around
+        # an `ArrowAndParticipant`).
+        property head_dy = 0.0
 
         def initialize(@from, @to, @lines, @dotted, @both, @reverse_define, @hidden)
         end
@@ -361,15 +364,19 @@ module PlantUML
             next
           end
           row = m.row_height
-          if m.creates?
-            # `ArrowAndParticipant.getPreferredHeight`; the column is created
-            # half way down the row.
-            row = {row, @boxes[m.to].height}.max
-            @boxes[m.to].create = m.y + row / 2.0
-          end
           # The reference pushes the arrow once per note, inside its loop
           # over them: two notes move it the whole difference.
-          m.dy = (row - m.height) / 2.0 * m.notes.size
+          if m.creates?
+            # `ArrowAndParticipant.getPreferredHeight`; the column is created
+            # half way down the row. Notes push the `ArrowAndParticipant`,
+            # which moves only the head: its arrow keeps its own row.
+            aap = {m.height, @boxes[m.to].height}.max
+            row = {row, aap}.max
+            @boxes[m.to].create = m.y + row / 2.0
+            m.head_dy = (row - aap) / 2.0 * m.notes.size
+          else
+            m.dy = (row - m.height) / 2.0 * m.notes.size
+          end
           m.notes.each { |n| n.y = m.y + (row - n.height) / 2.0 }
           self_note_push(m) if m.self?
           @free_y += row + (m.activate_and_deactivate? ? 30 : 0)

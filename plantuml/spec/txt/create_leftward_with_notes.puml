@@ -1,0 +1,9 @@
+@startuml
+participant C
+participant A
+create C
+A -> C : leftward
+note left : l
+note right : r
+C -> A : x
+@enduml

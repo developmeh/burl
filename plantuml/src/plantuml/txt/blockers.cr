@@ -28,7 +28,6 @@ module PlantUML
         anchors = GroupFold.group_fold(d.elements).note_anchor
         last_edge = false
         pending = nil.as(String?)
-        creating = [] of Message
         d.elements.each_with_index do |el, i|
           case el
           when ParticipantDecl
@@ -39,9 +38,8 @@ module PlantUML
             found << "activation tied to a message to or from the edge" if last_edge
           when Message
             last_edge = edge?(el)
-            if el.creates? || (pending && el.receiver == pending)
-              creating << el
-              found << "creation on a message to or from the edge" if edge?(el)
+            if (el.creates? || (pending && el.receiver == pending)) && edge?(el)
+              found << "creation on a message to or from the edge"
             end
             pending = nil
             message_blockers(el, found)
@@ -63,7 +61,11 @@ module PlantUML
           when GroupElse
           when GroupEnd
             last_edge = false
-          when Note then note_blockers(d, el, anchors[i]?.try { |a| d.elements[a] }, creating, found)
+          when Pragma
+            # 1.2026.3 draws text art with the classic engine whatever
+            # `!pragma teoz` says: the output is the same with it or without.
+            found << "pragma #{el.name}" unless el.name.downcase.gsub(/[^a-z]/, "") == "teoz"
+          when Note then note_blockers(d, el, anchors[i]?.try { |a| d.elements[a] }, found)
           else           found << el.class.name.sub("PlantUML::", "")
           end
         end
@@ -95,12 +97,11 @@ module PlantUML
       # (`ArrowAndNoteBox`), on that message's row; one anchored to
       # nothing is not drawn (05 D21). Anchored to a `return`, a `ref`
       # or a group's `else` or `end`, it is not drawn yet.
-      private def self.note_blockers(d : Diagram, n : Note, anchor : Element?, creating : Array(Message), found : Array(String)) : Nil
+      private def self.note_blockers(d : Diagram, n : Note, anchor : Element?, found : Array(String)) : Nil
         case n.position
         when .left?, .right?
           found << "note on a return, ref or group" if anchor && !anchor.is_a?(Message)
           found << "note on a message to or from the edge" if anchor.is_a?(Message) && (anchor.sender.in?("[", "]") || anchor.receiver.in?("[", "]"))
-          found << "note on a message that creates" if anchor.is_a?(Message) && creating.includes?(anchor)
         when .top?, .bottom? then found << "note top or bottom"
         end
         found << "note drawn beside the note before it" if n.merged?

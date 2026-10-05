@@ -40,7 +40,7 @@ module PlantUML
       private def draw_created_head(area : CharArea, m : Msg) : Nil
         b = @boxes[m.to]
         diff = {m.height - b.height, 0}.max
-        draw_head(area, b, m.y + diff, true)
+        draw_head(area, b, m.y + m.head_dy + diff, true)
       end
     end
   end

@@ -1,0 +1,9 @@
+@startuml
+A -> C ** : star
+note left : left one
+note right
+two
+lines
+end note
+A -> C : again
+@enduml

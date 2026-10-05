@@ -15,7 +15,10 @@ module PlantUML
                 a, b = m.from, m.to
                 (@boxes[a].center < @boxes[b].center) == left ? a : b
               end
-        NoteEv.new(left ? NoteEv::Place::Left : NoteEv::Place::Right, col, col, lines, n.shape)
+        ev = NoteEv.new(left ? NoteEv::Place::Left : NoteEv::Place::Right, col, col, lines, n.shape)
+        # `createArrowCreate`: a right note clears the created head.
+        ev.dx = @boxes[m.to].width / 2.0 if m.creates? && !left
+        ev
       end
 
       # `DrawableSetInitializer.createNoteBox`: over two columns, the two

@@ -1,0 +1,9 @@
+@startuml
+create Long
+A -> Long : new
+note right
+a
+b
+c
+end note
+@enduml

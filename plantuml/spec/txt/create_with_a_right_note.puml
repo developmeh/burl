@@ -1,0 +1,7 @@
+@startuml
+A -> B : hi
+create C
+A -> C : make
+note right : on the right
+C -> A : back
+@enduml
