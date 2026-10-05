@@ -8,3 +8,4 @@
 require "./mcp/protocol"
 require "./mcp/tools"
 require "./mcp/server"
+require "./mcp/session_socket"
