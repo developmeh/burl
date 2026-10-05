@@ -486,23 +486,28 @@ class OracleGeometry < GeometrySteps::Geometry
   end
 
   # **A destroy cross** is a pair of width-2 `#A80036` lines (T49: 18 by
-  # 18). It belongs to the participant whose lifeline group it follows in
-  # the document, as a bar does (`Prim#follows`), and is centred on that
-  # participant's innermost bar: on the lifeline at depth 0 or 1, a
-  # multiple of 5 right of it deeper (T72). With no lifeline group before
-  # it, the centre must sit on the lifeline. None there means not drawn
-  # (T50).
+  # 18), centred on its participant's innermost bar: on the lifeline at
+  # depth 0 or 1, a multiple of 5 right of it deeper (T72). A stroke belongs
+  # to the one lifeline it sits a multiple of 5 right of. Where it fits
+  # several (lifelines a multiple of 5 apart), the lifeline group it follows
+  # in the document decides, as for a bar (`Prim#follows`); if that does
+  # not, it is refused as ambiguous. Document order alone does not decide:
+  # 1.2026.8 draws a free destroy's cross with the tiles, after the last
+  # lifeline group (burl-ff and burl-3a, 2026-10-05). None there means not
+  # drawn (T50).
   def cross(id : String) : Box?
     x = lifeline(id).x!.lo
+    others = PlantUML::UnlinkedFold.columns(@diagram).map(&.id).reject(&.==(id)).map { |o| lifeline(o).x!.lo }
     strokes = @prims.select { |p| p.node.name == "line" && stroke(p.node) == "#A80036" && p.node.style("stroke-width") == "2" }
     mine = strokes.compact_map do |p|
       c = (p.node.f("x1") + p.node.f("x2")) / 2
-      if (fx = p.follows).nil?
-        p.node if (c - x).abs < 0.01
-      elsif (fx - x).abs < 0.0005
-        raise Failure.new("the cross stroke centred at #{c.round(3)} follows #{id.inspect}'s lifeline but is not a multiple of 5 right of it") unless on_lifeline?(c, x)
-        p.node
-      end
+      next unless on_lifeline?(c, x)
+      rivals = others.select { |o| on_lifeline?(c, o) }
+      next p.node if rivals.empty?
+      fx = p.follows
+      next if fx && rivals.any? { |o| (fx - o).abs < 0.0005 }
+      next p.node if fx && (fx - x).abs < 0.0005
+      raise Failure.new("the cross stroke centred at #{c.round(3)} sits a multiple of 5 right of more than one lifeline")
     end
     return nil if mine.empty?
     raise Failure.new("#{mine.size} cross strokes on #{id.inspect}'s lifeline, not 2") unless mine.size == 2

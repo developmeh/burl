@@ -336,9 +336,21 @@ A message from a column to itself is a `CommunicationTileSelf`.
   at `C + 5 d_before` (the innermost bar's right edge before the
   message), and the rest of the loop is drawn off `R = C + 5 d`: far leg
   at `R + 42`, return leg and tip at `R + 1`, label at `R + 7`. A
-  `deactivate` attached to a self-message that did not open the bar
-  brings the return leg back to `C` (T71); T66, where it did, follows
-  the rule.
+  self-message that closes `c` bars opened before it (a `deactivate`
+  after it, `--` on it, or a self-`return`) ends its return leg and tip
+  at `C + 5 (d - c)`, with no `+ 1` (T71, T91, T92, T94, T95); T66, which
+  closes only the bar it opened, follows the plain rule. A `deactivate` with
+  nothing active closes nothing (T102). A destroy on a
+  self-message (`!!`, depth 0) is centred on the lifeline at the return
+  leg (T93).
+- **right to left at a bar** (T96-T101): the loop is drawn off the
+  innermost bar's **left** edge, which is `C` at depth 0 and
+  `C + 5 (k - 2)` at depth `k` (so `C - 5` at 1 and `C` at 2): the outgoing
+  leg starts 1 left of that edge before the message, the return leg and tip
+  end 2 left of it after any close, and the far leg and the label sit 5
+  further left than T23's whenever the participant is active before the
+  message (at depth 1 and 2 alike, T99). The previous column's `C2` holds
+  this one off (T97), and the loop's 5 extra reach grows the canvas (T99).
 - **width** `W = max(lw + 14, 50)` (`arrowWidth + 5`,
   `ComponentRoseSelfArrow.java:325-327`).
 - **x constraint** (left to right): the next column's `C_{i+1} ≥ C2_i +
@@ -406,7 +418,9 @@ it never does (`LiveBoxes.java:276-337, 398-420`).
     tile's bottom + 5 (T64, T65; `LiveBoxes.java:79-87` moves the close
     off the open's step, and on an ordinary message the two readings,
     arrow + 13 and tile bottom + 5, coincide, since the arrow is always 8
-    above the bottom);
+    above the bottom); and under 1.2026.8 at least to the `deactivate` line's own
+    tile when other tiles come between (T104: 26 tall past one free-destroy
+    row);
   - a `destroy` attached to that message draws **neither the bar nor the
     cross** (T50), and under 1.2026.8 still cuts the lifeline at the tile
     bottom (§8.11);
@@ -419,6 +433,17 @@ it never does (`LiveBoxes.java:276-337, 398-420`).
     that seemed to confirm it read the first leg, where the bar is not.
 - A delay (§8.10) cuts a bar into pieces with open ends
   (`LiveBoxesDrawer.java:105-121`; T60).
+
+**Return** (T18, T83-T87; measured 2026-10-05, 1.2026.3 and 1.2026.8 alike).
+A `return` is drawn exactly as a dotted message from the receiver of the
+message it answers back to that message's sender: its own row (an
+unlabelled one is 14 tall, T83), its label, and arrow ends at bars by the
+table below (T85 is T16's `-->` replies to the digit; T86 runs right to
+left). It closes the answered bar at its arrow when one is active, and
+draws the same arrow when none is (T84). A return answering a return goes
+back the other way (T87). Refused by name in burl: a self-return (it closes
+its bar on a loop whose return leg comes back to the lifeline, probe r5,
+not drawn yet), `return #colour` (an arrow colour), and `& return`.
 
 **Arrow ends at bars** (`CommunicationTile.java:340-368`). With `d_s`,
 `d_t` the depths at the message:
@@ -709,13 +734,19 @@ A cross 18 × 18 (`crossSize = 9`, `ComponentRoseDestroy.java:57, 68-75`)
 centred on `X`'s lifeline at the **arrow y** of the message it is
 attached to (`LiveBoxes.java:212-234, 390-396`; T49: centre 75.774, the
 arrow's y). Under 1.2026.8 `X`'s lifeline stops at the bottom of that
-message's tile (`LivingSpace.java:151-165`, `goDestroy(y)`; T49: 83.774);
+message's tile (`LivingSpace.java:151-165`, `goDestroy(y)`; T49: 83.774); strictly, at the
+`destroy` line's own place in the tile stream, which is that bottom unless
+another tile comes between (T103: another participant's free destroy row,
+18 lower);
 **1.2026.3 drew it to the footbox.** Both still draw `X`'s footbox.
 `!!` is a destroy attached to its own message: the cross is on that
 message's arrow, and the arrow itself is an ordinary one (T49 `e04`:
 line end 6 short of the lifeline, columns `lw + 24` apart). A `destroy X` with no message to
 attach to is a tile 18 tall with the cross in it
-(`LifeEventTile.java:112-138`). A `destroy` of an active participant
+(`LifeEventTile.java:112-138`): under 1.2026.8 the cross is centred on the
+lifeline 9 below the tile's top at any depth, the innermost bar closes and
+the lifeline stops at that top, and an outer bar runs on (T88-T90);
+1.2026.3 draws nothing. burl follows 1.2026.8 (Paul, 2026-10-05). A `destroy` of an active participant
 closes its innermost bar at the destroy's message, the cross centred on
 that bar: on the lifeline at depth 1 (T69), 5 right of it at depth 2
 (T72). An outer bar, and any bar still open, runs to the body's bottom,
@@ -4908,7 +4939,7 @@ text x=28.473 y=146.377 len=6.11 fs=13 "z"
 --- 1.2026.8: same geometry
 ```
 
-The bar closes at the self-message's first leg (107.48), as A10 says. The loop starts on the bar (62.35 = C + 5), its far leg is at 104.35 and its label at 69.35, but its return leg and tip are at 57.35, which is C itself: not C + 6, as T70's rule gives, nor C + 1, as T21's does. burl does not model this case and refuses it by name.
+The bar closes at the self-message's first leg (107.48), as A10 says. The loop starts on the bar (62.35 = C + 5), its far leg is at 104.35 and its label at 69.35, but its return leg and tip are at 57.35, which is C itself: not C + 6, as T70's rule gives, nor C + 1, as T21's does. A self-message closing c bars opened before it ends its return leg at C + 5 (d - c) (§8.5; T91, T92, T94, T95 confirm it at depth 2 and for `--` and `return`), and burl draws it so since slice 3b.
 
 ### T72. A destroy at depth 2 closes the inner bar, and the cross is centred on it
 
@@ -5338,6 +5369,1106 @@ can overshoot, and so burl refuses on any difference.
 Of the 302: 215 drawn, equal to 1.2026.8; 87 refused; none equal to
 neither (202 at `c0659598`). The cost is 22 that matched 1.2026.8 at
 `c0659598` and are now refused, for want of an exact replay.
+### T83. An unlabelled return is an unlabelled message's row
+
+```
+$ plantuml -tsvg -pipe < r3-nolabel.puml   # 1.2026.3, run directly, exit 0
+@startuml
+!pragma teoz true
+A -> B ++ : x
+return
+A -> B : z
+@enduml
+--- geometry
+SVG 79 x 184
+-- A
+line 21.473,44.068 -> 21.473,139.48 dashed
+-- B
+line 57.35,44.068 -> 57.35,139.48 dashed
+-- 
+rect x=52.35 y=75.774 w=10 h=14
+rect x=10 y=10 w=22.946 h=33.068
+text x=17 y=31.966 len=8.946 fs=14 "A"
+rect x=45.8 y=10 w=23.1 h=33.068
+text x=52.8 y=31.966 len=9.1 fs=14 "B"
+rect x=10 y=139.48 w=22.946 h=33.068
+text x=17 y=161.446 len=8.946 fs=14 "A"
+rect x=45.8 y=139.48 w=23.1 h=33.068
+text x=52.8 y=161.446 len=9.1 fs=14 "B"
+polygon 40.35,71.774,50.35,75.774,40.35,79.774,44.35,75.774
+line 21.473,75.774 -> 46.35,75.774
+text x=28.473 y=69.965 len=6.877 fs=13 "x"
+polygon 32.473,85.774,22.473,89.774,32.473,93.774,28.473,89.774
+line 26.473,89.774 -> 51.35,89.774 dashed
+polygon 45.35,117.48,55.35,121.48,45.35,125.48,49.35,121.48
+line 21.473,121.48 -> 51.35,121.48
+text x=28.473 y=115.671 len=6.11 fs=13 "z"
+--- 1.2026.8: same geometry
+```
+
+The `return` closes B's bar at its own arrow (89.774), 14 below message 1's (75.774): the row of an unlabelled message, A5's lh + 14 with lh 0. Message 2 is 31.706 further down.
+
+### T84. A return with no bar to close
+
+```
+$ plantuml -tsvg -pipe < r4-nobar.puml   # 1.2026.3, run directly, exit 0
+@startuml
+!pragma teoz true
+A -> B : x
+return y
+@enduml
+--- geometry
+SVG 77 x 170
+-- A
+line 21.473,44.068 -> 21.473,125.48 dashed
+-- B
+line 54.496,44.068 -> 54.496,125.48 dashed
+rect x=10 y=10 w=22.946 h=33.068
+text x=17 y=31.966 len=8.946 fs=14 "A"
+rect x=42.946 y=10 w=23.1 h=33.068
+text x=49.946 y=31.966 len=9.1 fs=14 "B"
+rect x=10 y=125.48 w=22.946 h=33.068
+text x=17 y=147.446 len=8.946 fs=14 "A"
+rect x=42.946 y=125.48 w=23.1 h=33.068
+text x=49.946 y=147.446 len=9.1 fs=14 "B"
+polygon 42.496,71.774,52.496,75.774,42.496,79.774,46.496,75.774
+line 21.473,75.774 -> 48.496,75.774
+text x=28.473 y=69.965 len=6.877 fs=13 "x"
+polygon 32.473,103.48,22.473,107.48,32.473,111.48,28.473,107.48
+line 26.473,107.48 -> 53.496,107.48 dashed
+text x=38.473 y=101.671 len=6.63 fs=13 "y"
+--- 1.2026.8: same geometry
+```
+
+Nothing is active, so the return answers the previous message (04's RETURN with an empty stack) and closes nothing. Its dotted arrow is drawn anyway, back from B to A, in a row of its own: the canvas is 170 tall, not the 138 of `A -> B : x` alone.
+
+### T85. Nested returns close the inner bar first
+
+```
+$ plantuml -tsvg -pipe < r2-nested.puml   # 1.2026.3, run directly, exit 0
+@startuml
+!pragma teoz true
+A -> B ++ : x
+B -> C ++ : y
+return z
+return w
+@enduml
+--- geometry
+SVG 123 x 233
+-- A
+line 21.473,44.068 -> 21.473,188.892 dashed
+-- B
+line 60.691,44.068 -> 60.691,188.892 dashed
+-- 
+rect x=55.691 y=75.774 w=10 h=95.118
+-- C
+line 100.801,44.068 -> 100.801,188.892 dashed
+-- 
+rect x=95.801 y=107.48 w=10 h=31.706
+rect x=10 y=10 w=22.946 h=33.068
+text x=17 y=31.966 len=8.946 fs=14 "A"
+rect x=49.141 y=10 w=23.1 h=33.068
+text x=56.141 y=31.966 len=9.1 fs=14 "B"
+rect x=89.377 y=10 w=22.848 h=33.068
+text x=96.377 y=31.966 len=8.848 fs=14 "C"
+rect x=10 y=188.892 w=22.946 h=33.068
+text x=17 y=210.858 len=8.946 fs=14 "A"
+rect x=49.141 y=188.892 w=23.1 h=33.068
+text x=56.141 y=210.858 len=9.1 fs=14 "B"
+rect x=89.377 y=188.892 w=22.848 h=33.068
+text x=96.377 y=210.858 len=8.848 fs=14 "C"
+polygon 43.691,71.774,53.691,75.774,43.691,79.774,47.691,75.774
+line 21.473,75.774 -> 49.691,75.774
+text x=28.473 y=69.965 len=6.877 fs=13 "x"
+polygon 83.801,103.48,93.801,107.48,83.801,111.48,87.801,107.48
+line 65.691,107.48 -> 89.801,107.48
+text x=72.691 y=101.671 len=6.63 fs=13 "y"
+polygon 76.691,135.186,66.691,139.186,76.691,143.186,72.691,139.186
+line 70.691,139.186 -> 94.801,139.186 dashed
+text x=82.691 y=133.377 len=6.11 fs=13 "z"
+polygon 32.473,166.892,22.473,170.892,32.473,174.892,28.473,170.892
+line 26.473,170.892 -> 54.691,170.892 dashed
+text x=38.473 y=165.083 len=10.218 fs=13 "w"
+--- 1.2026.8: same geometry
+```
+
+`return z` answers `B -> C ++` and is drawn as `C --> B`; `return w` answers `A -> B ++` and is drawn as `B --> A`. Every coordinate is T16's, whose replies are written `C --> B -- : z` and `B --> A -- : w`.
+
+### T86. A return to a caller on the left of the returner's column
+
+```
+$ plantuml -tsvg -pipe < r1-leftcaller.puml   # 1.2026.3, run directly, exit 0
+@startuml
+!pragma teoz true
+B -> A ++ : x
+return y
+@enduml
+--- geometry
+SVG 79 x 170
+-- B
+line 21.55,44.068 -> 21.55,125.48 dashed
+-- A
+line 57.427,44.068 -> 57.427,125.48 dashed
+-- 
+rect x=52.427 y=75.774 w=10 h=31.706
+rect x=10 y=10 w=23.1 h=33.068
+text x=17 y=31.966 len=9.1 fs=14 "B"
+rect x=45.954 y=10 w=22.946 h=33.068
+text x=52.954 y=31.966 len=8.946 fs=14 "A"
+rect x=10 y=125.48 w=23.1 h=33.068
+text x=17 y=147.446 len=9.1 fs=14 "B"
+rect x=45.954 y=125.48 w=22.946 h=33.068
+text x=52.954 y=147.446 len=8.946 fs=14 "A"
+polygon 40.427,71.774,50.427,75.774,40.427,79.774,44.427,75.774
+line 21.55,75.774 -> 46.427,75.774
+text x=28.55 y=69.965 len=6.877 fs=13 "x"
+polygon 32.55,103.48,22.55,107.48,32.55,111.48,28.55,107.48
+line 26.55,107.48 -> 51.427,107.48 dashed
+text x=38.55 y=101.671 len=6.63 fs=13 "y"
+--- 1.2026.8: same geometry
+```
+
+`B -> A ++` puts B first and A second. `return y` is drawn as `A --> B`, right to left: from A's bar's left edge (52.427 = C_A - 5), one pixel longer at that end (51.427), to the tip at 22.55, as any leftward message ends.
+
+### T87. A return answering a return goes back the other way
+
+```
+$ plantuml -tsvg -pipe < r10-return-of-return.puml   # 1.2026.3, run directly, exit 0
+@startuml
+!pragma teoz true
+A -> B : x
+return y
+return z
+@enduml
+--- geometry
+SVG 77 x 202
+-- A
+line 21.473,44.068 -> 21.473,157.186 dashed
+-- B
+line 54.496,44.068 -> 54.496,157.186 dashed
+rect x=10 y=10 w=22.946 h=33.068
+text x=17 y=31.966 len=8.946 fs=14 "A"
+rect x=42.946 y=10 w=23.1 h=33.068
+text x=49.946 y=31.966 len=9.1 fs=14 "B"
+rect x=10 y=157.186 w=22.946 h=33.068
+text x=17 y=179.152 len=8.946 fs=14 "A"
+rect x=42.946 y=157.186 w=23.1 h=33.068
+text x=49.946 y=179.152 len=9.1 fs=14 "B"
+polygon 42.496,71.774,52.496,75.774,42.496,79.774,46.496,75.774
+line 21.473,75.774 -> 48.496,75.774
+text x=28.473 y=69.965 len=6.877 fs=13 "x"
+polygon 32.473,103.48,22.473,107.48,32.473,111.48,28.473,107.48
+line 26.473,107.48 -> 53.496,107.48 dashed
+text x=38.473 y=101.671 len=6.63 fs=13 "y"
+polygon 42.496,135.186,52.496,139.186,42.496,143.186,46.496,139.186
+line 21.473,139.186 -> 48.496,139.186 dashed
+text x=28.473 y=133.377 len=6.11 fs=13 "z"
+--- 1.2026.8: same geometry
+```
+
+The first `return` answers `A -> B : x` (nothing is active) and is drawn B to A. The second answers that return and is drawn A to B, 21.473 to the tip at 52.496.
+
+### T88. A destroy with no message to attach to: an 18-tall row in 1.2026.8, nothing in 1.2026.3
+
+```
+$ plantuml -tsvg -pipe < d2a-free-destroy.puml   # 1.2026.3, run directly, exit 0
+@startuml
+!pragma teoz true
+A -> B : x
+A -> A : y
+destroy B
+@enduml
+--- geometry
+SVG 94 x 183
+-- A
+line 21.473,44.068 -> 21.473,138.48 dashed
+-- B
+line 71.473,44.068 -> 71.473,138.48 dashed
+rect x=10 y=10 w=22.946 h=33.068
+text x=17 y=31.966 len=8.946 fs=14 "A"
+rect x=59.923 y=10 w=23.1 h=33.068
+text x=66.923 y=31.966 len=9.1 fs=14 "B"
+rect x=10 y=138.48 w=22.946 h=33.068
+text x=17 y=160.446 len=8.946 fs=14 "A"
+rect x=59.923 y=138.48 w=23.1 h=33.068
+text x=66.923 y=160.446 len=9.1 fs=14 "B"
+polygon 59.473,71.774,69.473,75.774,59.473,79.774,63.473,75.774
+line 21.473,75.774 -> 65.473,75.774
+text x=28.473 y=69.965 len=6.877 fs=13 "x"
+line 21.473,107.48 -> 63.473,107.48
+line 63.473,107.48 -> 63.473,120.48
+line 22.473,120.48 -> 63.473,120.48
+polygon 32.473,116.48,22.473,120.48,32.473,124.48,28.473,120.48
+text x=28.473 y=101.671 len=6.63 fs=13 "y"
+--- 1.2026.8 differs (sorted; < 1.2026.3, > 1.2026.8)
+< SVG 94 x 183
+> SVG 94 x 201
+< line 21.473,44.068 -> 21.473,138.48 dashed
+> line 21.473,44.068 -> 21.473,156.48 dashed
+> line 62.473,128.48 -> 80.473,146.48
+> line 62.473,146.48 -> 80.473,128.48
+< line 71.473,44.068 -> 71.473,138.48 dashed
+> line 71.473,44.068 -> 71.473,128.48 dashed
+< rect x=10 y=138.48 w=22.946 h=33.068
+> rect x=10 y=156.48 w=22.946 h=33.068
+< rect x=59.923 y=138.48 w=23.1 h=33.068
+< text x=17 y=160.446 fs=14 "A"
+> rect x=59.923 y=156.48 w=23.1 h=33.068
+> text x=17 y=178.446 fs=14 "A"
+< text x=66.923 y=160.446 fs=14 "B"
+> text x=66.923 y=178.446 fs=14 "B"
+```
+
+`destroy B` follows `A -> A : y`, which does not involve B, so it attaches to nothing. 1.2026.8 draws it as a row 18 tall (128.48 to 146.48): the cross centred on B's lifeline 9 below the row's top, and B's lifeline stopped at that top. Everything after moves down 18. 1.2026.3 draws nothing for it. Paul ruled on 2026-10-05, through a question prompt, that burl follows 1.2026.8.
+
+### T89. A free destroy of an active participant closes its bar at the row
+
+```
+$ plantuml -tsvg -pipe < fd1-free-destroy-active.puml   # 1.2026.3, run directly, exit 0
+@startuml
+!pragma teoz true
+A -> B ++ : x
+A -> A : y
+destroy B
+@enduml
+--- geometry
+SVG 94 x 183
+-- A
+line 21.473,44.068 -> 21.473,138.48 dashed
+-- B
+line 71.473,44.068 -> 71.473,138.48 dashed
+-- 
+rect x=66.473 y=75.774 w=10 h=52.706
+rect x=10 y=10 w=22.946 h=33.068
+text x=17 y=31.966 len=8.946 fs=14 "A"
+rect x=59.923 y=10 w=23.1 h=33.068
+text x=66.923 y=31.966 len=9.1 fs=14 "B"
+rect x=10 y=138.48 w=22.946 h=33.068
+text x=17 y=160.446 len=8.946 fs=14 "A"
+rect x=59.923 y=138.48 w=23.1 h=33.068
+text x=66.923 y=160.446 len=9.1 fs=14 "B"
+polygon 54.473,71.774,64.473,75.774,54.473,79.774,58.473,75.774
+line 21.473,75.774 -> 60.473,75.774
+text x=28.473 y=69.965 len=6.877 fs=13 "x"
+line 21.473,107.48 -> 63.473,107.48
+line 63.473,107.48 -> 63.473,120.48
+line 22.473,120.48 -> 63.473,120.48
+polygon 32.473,116.48,22.473,120.48,32.473,124.48,28.473,120.48
+text x=28.473 y=101.671 len=6.63 fs=13 "y"
+--- 1.2026.8 differs (sorted; < 1.2026.3, > 1.2026.8)
+< SVG 94 x 183
+> SVG 94 x 201
+< line 21.473,44.068 -> 21.473,138.48 dashed
+> line 21.473,44.068 -> 21.473,156.48 dashed
+> line 62.473,128.48 -> 80.473,146.48
+> line 62.473,146.48 -> 80.473,128.48
+< line 71.473,44.068 -> 71.473,138.48 dashed
+> line 71.473,44.068 -> 71.473,128.48 dashed
+< rect x=10 y=138.48 w=22.946 h=33.068
+> rect x=10 y=156.48 w=22.946 h=33.068
+< rect x=59.923 y=138.48 w=23.1 h=33.068
+> rect x=59.923 y=156.48 w=23.1 h=33.068
+< text x=17 y=160.446 fs=14 "A"
+> text x=17 y=178.446 fs=14 "A"
+< text x=66.923 y=160.446 fs=14 "B"
+> text x=66.923 y=178.446 fs=14 "B"
+```
+
+B's bar runs from message 1's arrow to the free destroy's row top (128.48) in 1.2026.8, where the lifeline also stops; the cross is on the lifeline, as at depth 1 anywhere.
+
+### T90. A free destroy at depth 2 keeps its cross on the lifeline
+
+```
+$ plantuml -tsvg -pipe < fd3-free-destroy-depth2.puml   # 1.2026.3, run directly, exit 0
+@startuml
+!pragma teoz true
+A -> B ++ : x
+A -> B ++ : w
+A -> A : y
+destroy B
+@enduml
+--- geometry
+SVG 94 x 215
+-- A
+line 21.473,44.068 -> 21.473,170.186 dashed
+-- B
+line 71.473,44.068 -> 71.473,170.186 dashed
+-- 
+rect x=66.473 y=75.774 w=10 h=94.412
+-- 
+rect x=71.473 y=107.48 w=10 h=52.706
+rect x=10 y=10 w=22.946 h=33.068
+text x=17 y=31.966 len=8.946 fs=14 "A"
+rect x=59.923 y=10 w=23.1 h=33.068
+text x=66.923 y=31.966 len=9.1 fs=14 "B"
+rect x=10 y=170.186 w=22.946 h=33.068
+text x=17 y=192.152 len=8.946 fs=14 "A"
+rect x=59.923 y=170.186 w=23.1 h=33.068
+text x=66.923 y=192.152 len=9.1 fs=14 "B"
+polygon 54.473,71.774,64.473,75.774,54.473,79.774,58.473,75.774
+line 21.473,75.774 -> 60.473,75.774
+text x=28.473 y=69.965 len=6.877 fs=13 "x"
+polygon 59.473,103.48,69.473,107.48,59.473,111.48,63.473,107.48
+line 21.473,107.48 -> 65.473,107.48
+text x=28.473 y=101.671 len=10.218 fs=13 "w"
+line 21.473,139.186 -> 63.473,139.186
+line 63.473,139.186 -> 63.473,152.186
+line 22.473,152.186 -> 63.473,152.186
+polygon 32.473,148.186,22.473,152.186,32.473,156.186,28.473,152.186
+text x=28.473 y=133.377 len=6.63 fs=13 "y"
+--- 1.2026.8 differs (sorted; < 1.2026.3, > 1.2026.8)
+< SVG 94 x 215
+> SVG 94 x 233
+< line 21.473,44.068 -> 21.473,170.186 dashed
+> line 21.473,44.068 -> 21.473,188.186 dashed
+> line 62.473,160.186 -> 80.473,178.186
+> line 62.473,178.186 -> 80.473,160.186
+< line 71.473,44.068 -> 71.473,170.186 dashed
+> line 71.473,44.068 -> 71.473,160.186 dashed
+< rect x=10 y=170.186 w=22.946 h=33.068
+> rect x=10 y=188.186 w=22.946 h=33.068
+< rect x=59.923 y=170.186 w=23.1 h=33.068
+< rect x=66.473 y=75.774 w=10 h=94.412
+> rect x=59.923 y=188.186 w=23.1 h=33.068
+> rect x=66.473 y=75.774 w=10 h=112.412
+< text x=17 y=192.152 fs=14 "A"
+> text x=17 y=210.152 fs=14 "A"
+< text x=66.923 y=192.152 fs=14 "B"
+> text x=66.923 y=210.152 fs=14 "B"
+```
+
+In 1.2026.8 the inner bar closes at the row's top (160.186), the outer runs to the body's bottom (188.186) as T72's does, but the cross stays centred on the lifeline (71.473), not on the inner bar as an attached destroy's is (T72).
+
+### T91. `--` on a self-message closes an older bar, as T71's deactivate does
+
+```
+$ plantuml -tsvg -pipe < s6a-self-inline-dd.puml   # 1.2026.3, run directly, exit 0
+@startuml
+!pragma teoz true
+A -> B ++ : x
+B -> B -- : s
+A -> B : z
+@enduml
+--- geometry
+SVG 123 x 215
+-- A
+line 21.473,44.068 -> 21.473,170.186 dashed
+-- B
+line 57.35,44.068 -> 57.35,170.186 dashed
+-- 
+rect x=52.35 y=75.774 w=10 h=31.706
+rect x=10 y=10 w=22.946 h=33.068
+text x=17 y=31.966 len=8.946 fs=14 "A"
+rect x=45.8 y=10 w=23.1 h=33.068
+text x=52.8 y=31.966 len=9.1 fs=14 "B"
+rect x=10 y=170.186 w=22.946 h=33.068
+text x=17 y=192.152 len=8.946 fs=14 "A"
+rect x=45.8 y=170.186 w=23.1 h=33.068
+text x=52.8 y=192.152 len=9.1 fs=14 "B"
+polygon 40.35,71.774,50.35,75.774,40.35,79.774,44.35,75.774
+line 21.473,75.774 -> 46.35,75.774
+text x=28.473 y=69.965 len=6.877 fs=13 "x"
+line 62.35,107.48 -> 104.35,107.48
+line 104.35,107.48 -> 104.35,120.48
+line 57.35,120.48 -> 104.35,120.48
+polygon 67.35,116.48,57.35,120.48,67.35,124.48,63.35,120.48
+text x=69.35 y=101.671 len=6.227 fs=13 "s"
+polygon 45.35,148.186,55.35,152.186,45.35,156.186,49.35,152.186
+line 21.473,152.186 -> 51.35,152.186
+text x=28.473 y=146.377 len=6.11 fs=13 "z"
+--- 1.2026.8: same geometry
+```
+
+Geometry identical to T71: the loop starts on the bar (62.35 = C + 5), its far leg is at C + 47, its return leg and tip come back to C (57.35), and the bar closes at the first leg (107.48).
+
+### T92. Closing at depth 2: the return leg lands at the depth after the close
+
+```
+$ plantuml -tsvg -pipe < r9-self-deact-2to1.puml   # 1.2026.3, run directly, exit 0
+@startuml
+!pragma teoz true
+A -> B ++ : x
+B -> B ++ : s1
+B -> B : s2
+deactivate B
+B -> A : y
+@enduml
+--- geometry
+SVG 128 x 259
+-- A
+line 21.473,44.068 -> 21.473,214.892 dashed
+-- B
+line 57.35,44.068 -> 57.35,214.892 dashed
+-- 
+rect x=52.35 y=75.774 w=10 h=139.118
+-- 
+rect x=57.35 y=120.48 w=10 h=31.706
+rect x=10 y=10 w=22.946 h=33.068
+text x=17 y=31.966 len=8.946 fs=14 "A"
+rect x=45.8 y=10 w=23.1 h=33.068
+text x=52.8 y=31.966 len=9.1 fs=14 "B"
+rect x=10 y=214.892 w=22.946 h=33.068
+text x=17 y=236.858 len=8.946 fs=14 "A"
+rect x=45.8 y=214.892 w=23.1 h=33.068
+text x=52.8 y=236.858 len=9.1 fs=14 "B"
+polygon 40.35,71.774,50.35,75.774,40.35,79.774,44.35,75.774
+line 21.473,75.774 -> 46.35,75.774
+text x=28.473 y=69.965 len=6.877 fs=13 "x"
+line 62.35,107.48 -> 109.35,107.48
+line 109.35,107.48 -> 109.35,120.48
+line 68.35,120.48 -> 109.35,120.48
+polygon 78.35,116.48,68.35,120.48,78.35,124.48,74.35,120.48
+text x=74.35 y=101.671 len=13.663 fs=13 "s1"
+line 67.35,152.186 -> 109.35,152.186
+line 109.35,152.186 -> 109.35,165.186
+line 62.35,165.186 -> 109.35,165.186
+polygon 72.35,161.186,62.35,165.186,72.35,169.186,68.35,165.186
+text x=74.35 y=146.377 len=13.663 fs=13 "s2"
+polygon 32.473,192.892,22.473,196.892,32.473,200.892,28.473,196.892
+line 26.473,196.892 -> 51.35,196.892
+text x=38.473 y=191.083 len=6.63 fs=13 "y"
+--- 1.2026.8: same geometry
+```
+
+`s2` is at depth 2 and closes the inner bar. Its loop starts at C + 10 (67.35), its far leg is at C + 52 and its label at C + 17, as T17's rule gives with d = 2, but its return leg and tip are at C + 5 (62.35): C + 5 (d - c) with one bar closed, not C + 5 d + 1. The inner bar ends at the first leg (152.186).
+
+### T93. `!!` on a self-message: the cross on the return leg
+
+```
+$ plantuml -tsvg -pipe < s6b-self-destroy.puml   # 1.2026.3, run directly, exit 0
+@startuml
+!pragma teoz true
+A -> B : x
+B -> B !! : s
+@enduml
+--- geometry
+SVG 115 x 183
+-- A
+line 21.473,44.068 -> 21.473,138.48 dashed
+-- B
+line 54.496,44.068 -> 54.496,138.48 dashed
+line 45.496,111.48 -> 63.496,129.48
+line 45.496,129.48 -> 63.496,111.48
+rect x=10 y=10 w=22.946 h=33.068
+text x=17 y=31.966 len=8.946 fs=14 "A"
+rect x=42.946 y=10 w=23.1 h=33.068
+text x=49.946 y=31.966 len=9.1 fs=14 "B"
+rect x=10 y=138.48 w=22.946 h=33.068
+text x=17 y=160.446 len=8.946 fs=14 "A"
+rect x=42.946 y=138.48 w=23.1 h=33.068
+text x=49.946 y=160.446 len=9.1 fs=14 "B"
+polygon 42.496,71.774,52.496,75.774,42.496,79.774,46.496,75.774
+line 21.473,75.774 -> 48.496,75.774
+text x=28.473 y=69.965 len=6.877 fs=13 "x"
+line 54.496,107.48 -> 96.496,107.48
+line 96.496,107.48 -> 96.496,120.48
+line 55.496,120.48 -> 96.496,120.48
+polygon 65.496,116.48,55.496,120.48,65.496,124.48,61.496,120.48
+text x=61.496 y=101.671 len=6.227 fs=13 "s"
+--- 1.2026.8 differs (sorted; < 1.2026.3, > 1.2026.8)
+< line 54.496,44.068 -> 54.496,138.48 dashed
+> line 54.496,44.068 -> 54.496,128.48 dashed
+```
+
+At depth 0 the loop is T21's. The cross is centred on B's lifeline at the return leg (120.48, 111.48 to 129.48), and under 1.2026.8 B's lifeline stops at the self-message tile's bottom (128.48), as T49's at a message's.
+
+### T94. A self-return closes its bar on the loop
+
+```
+$ plantuml -tsvg -pipe < r5-self.puml   # 1.2026.3, run directly, exit 0
+@startuml
+!pragma teoz true
+A -> A ++ : s
+return r
+@enduml
+--- geometry
+SVG 87 x 196
+-- A
+line 21.473,44.068 -> 21.473,151.48 dashed
+-- 
+rect x=16.473 y=88.774 w=10 h=31.706
+rect x=10 y=10 w=22.946 h=33.068
+text x=17 y=31.966 len=8.946 fs=14 "A"
+rect x=10 y=151.48 w=22.946 h=33.068
+text x=17 y=173.446 len=8.946 fs=14 "A"
+line 21.473,75.774 -> 68.473,75.774
+line 68.473,75.774 -> 68.473,88.774
+line 27.473,88.774 -> 68.473,88.774
+polygon 37.473,84.774,27.473,88.774,37.473,92.774,33.473,88.774
+text x=33.473 y=69.965 len=6.227 fs=13 "s"
+line 26.473,120.48 -> 68.473,120.48 dashed
+line 68.473,120.48 -> 68.473,133.48 dashed
+line 21.473,133.48 -> 68.473,133.48 dashed
+polygon 31.473,129.48,21.473,133.48,31.473,137.48,27.473,133.48
+text x=33.473 y=114.671 len=5.369 fs=13 "r"
+--- 1.2026.8: same geometry
+```
+
+`return r` answers `A -> A ++`, so it is a dotted self-loop from A back to A: it starts on the bar (26.473 = C + 5), its far leg is at C + 47 and its label at C + 12, and its return leg and tip come back to C (21.473), the closing rule with d = 1 and one bar closed.
+
+### T95. A self-return at depth 2
+
+```
+$ plantuml -tsvg -pipe < r8-self-return-2to1.puml   # 1.2026.3, run directly, exit 0
+@startuml
+!pragma teoz true
+A -> B ++ : x
+B -> B ++ : s
+B -> B : t
+return r
+B -> A : y
+@enduml
+--- geometry
+SVG 128 x 304
+-- A
+line 21.473,44.068 -> 21.473,259.598 dashed
+-- B
+line 57.35,44.068 -> 57.35,259.598 dashed
+-- 
+rect x=52.35 y=75.774 w=10 h=183.824
+-- 
+rect x=57.35 y=120.48 w=10 h=76.412
+rect x=10 y=10 w=22.946 h=33.068
+text x=17 y=31.966 len=8.946 fs=14 "A"
+rect x=45.8 y=10 w=23.1 h=33.068
+text x=52.8 y=31.966 len=9.1 fs=14 "B"
+rect x=10 y=259.598 w=22.946 h=33.068
+text x=17 y=281.564 len=8.946 fs=14 "A"
+rect x=45.8 y=259.598 w=23.1 h=33.068
+text x=52.8 y=281.564 len=9.1 fs=14 "B"
+polygon 40.35,71.774,50.35,75.774,40.35,79.774,44.35,75.774
+line 21.473,75.774 -> 46.35,75.774
+text x=28.473 y=69.965 len=6.877 fs=13 "x"
+line 62.35,107.48 -> 109.35,107.48
+line 109.35,107.48 -> 109.35,120.48
+line 68.35,120.48 -> 109.35,120.48
+polygon 78.35,116.48,68.35,120.48,78.35,124.48,74.35,120.48
+text x=74.35 y=101.671 len=6.227 fs=13 "s"
+line 67.35,152.186 -> 109.35,152.186
+line 109.35,152.186 -> 109.35,165.186
+line 68.35,165.186 -> 109.35,165.186
+polygon 78.35,161.186,68.35,165.186,78.35,169.186,74.35,165.186
+text x=74.35 y=146.377 len=4.693 fs=13 "t"
+line 67.35,196.892 -> 109.35,196.892 dashed
+line 109.35,196.892 -> 109.35,209.892 dashed
+line 62.35,209.892 -> 109.35,209.892 dashed
+polygon 72.35,205.892,62.35,209.892,72.35,213.892,68.35,209.892
+text x=74.35 y=191.083 len=5.369 fs=13 "r"
+polygon 32.473,237.598,22.473,241.598,32.473,245.598,28.473,241.598
+line 26.473,241.598 -> 51.35,241.598
+text x=38.473 y=235.789 len=6.63 fs=13 "y"
+--- 1.2026.8: same geometry
+```
+
+The return answers `B -> B ++ : s`: start C + 10 (67.35), far leg C + 52, label C + 17, return leg C + 5 (62.35). `t`, the plain self-message before it at depth 2, keeps T17's C + 11.
+
+### T96. A leftward self-message at a bar
+
+```
+$ plantuml -tsvg -pipe < l3a-left-self-at-bar.puml   # 1.2026.3, run directly, exit 0
+@startuml
+!pragma teoz true
+A -> B ++ : x
+B <- B : s
+B -> A : y
+@enduml
+--- geometry
+SVG 94 x 215
+-- A
+line 21.473,44.068 -> 21.473,170.186 dashed
+-- B
+line 71.473,44.068 -> 71.473,170.186 dashed
+-- 
+rect x=66.473 y=75.774 w=10 h=94.412
+rect x=10 y=10 w=22.946 h=33.068
+text x=17 y=31.966 len=8.946 fs=14 "A"
+rect x=59.923 y=10 w=23.1 h=33.068
+text x=66.923 y=31.966 len=9.1 fs=14 "B"
+rect x=10 y=170.186 w=22.946 h=33.068
+text x=17 y=192.152 len=8.946 fs=14 "A"
+rect x=59.923 y=170.186 w=23.1 h=33.068
+text x=66.923 y=192.152 len=9.1 fs=14 "B"
+polygon 54.473,71.774,64.473,75.774,54.473,79.774,58.473,75.774
+line 21.473,75.774 -> 60.473,75.774
+text x=28.473 y=69.965 len=6.877 fs=13 "x"
+line 24.473,107.48 -> 65.473,107.48
+line 24.473,107.48 -> 24.473,120.48
+line 24.473,120.48 -> 64.473,120.48
+polygon 54.473,116.48,64.473,120.48,54.473,124.48,58.473,120.48
+text x=23.473 y=101.671 len=6.227 fs=13 "s"
+polygon 32.473,148.186,22.473,152.186,32.473,156.186,28.473,152.186
+line 26.473,152.186 -> 65.473,152.186
+text x=38.473 y=146.377 len=6.63 fs=13 "y"
+--- 1.2026.8: same geometry
+```
+
+B is at depth 1 (C = 71.473). The loop starts 1 left of the bar's left edge (65.473 = C - 6), its far leg is at C - 47 and its label at C - 48, 5 further left than without the bar, and its return leg and tip end 2 left of the bar's left edge (64.473 = C - 7). B is held off A by W = 50 alone: A has no bars.
+
+### T97. A leftward self-message beside a column with bars
+
+```
+$ plantuml -tsvg -pipe < l3b-left-self-beside.puml   # 1.2026.3, run directly, exit 0
+@startuml
+!pragma teoz true
+A -> B ++ : x
+B -> A : y
+C <- C : s
+@enduml
+--- geometry
+SVG 134 x 215
+-- A
+line 21.473,44.068 -> 21.473,170.186 dashed
+-- B
+line 57.35,44.068 -> 57.35,170.186 dashed
+-- 
+rect x=52.35 y=75.774 w=10 h=94.412
+-- C
+line 112.35,44.068 -> 112.35,170.186 dashed
+rect x=10 y=10 w=22.946 h=33.068
+text x=17 y=31.966 len=8.946 fs=14 "A"
+rect x=45.8 y=10 w=23.1 h=33.068
+text x=52.8 y=31.966 len=9.1 fs=14 "B"
+rect x=100.926 y=10 w=22.848 h=33.068
+text x=107.926 y=31.966 len=8.848 fs=14 "C"
+rect x=10 y=170.186 w=22.946 h=33.068
+text x=17 y=192.152 len=8.946 fs=14 "A"
+rect x=45.8 y=170.186 w=23.1 h=33.068
+text x=52.8 y=192.152 len=9.1 fs=14 "B"
+rect x=100.926 y=170.186 w=22.848 h=33.068
+text x=107.926 y=192.152 len=8.848 fs=14 "C"
+polygon 40.35,71.774,50.35,75.774,40.35,79.774,44.35,75.774
+line 21.473,75.774 -> 46.35,75.774
+text x=28.473 y=69.965 len=6.877 fs=13 "x"
+polygon 32.473,103.48,22.473,107.48,32.473,111.48,28.473,107.48
+line 26.473,107.48 -> 51.35,107.48
+text x=38.473 y=101.671 len=6.63 fs=13 "y"
+line 70.35,139.186 -> 111.35,139.186
+line 70.35,139.186 -> 70.35,152.186
+line 70.35,152.186 -> 110.35,152.186
+polygon 100.35,148.186,110.35,152.186,100.35,156.186,104.35,152.186
+text x=69.35 y=133.377 len=6.227 fs=13 "s"
+--- 1.2026.8: same geometry
+```
+
+C has no bars, so its loop is T23's. C is held off B by B's C2 + W: 112.35 = 62.35 + 50, 55 from B's lifeline.
+
+### T98. A leftward self-message that opens a bar
+
+```
+$ plantuml -tsvg -pipe < l3c-left-self-pp.puml   # 1.2026.3, run directly, exit 0
+@startuml
+!pragma teoz true
+A -> B : x
+B <- B ++ : s
+B -> A : y
+@enduml
+--- geometry
+SVG 94 x 215
+-- A
+line 21.473,44.068 -> 21.473,170.186 dashed
+-- B
+line 71.473,44.068 -> 71.473,170.186 dashed
+-- 
+rect x=66.473 y=120.48 w=10 h=49.706
+rect x=10 y=10 w=22.946 h=33.068
+text x=17 y=31.966 len=8.946 fs=14 "A"
+rect x=59.923 y=10 w=23.1 h=33.068
+text x=66.923 y=31.966 len=9.1 fs=14 "B"
+rect x=10 y=170.186 w=22.946 h=33.068
+text x=17 y=192.152 len=8.946 fs=14 "A"
+rect x=59.923 y=170.186 w=23.1 h=33.068
+text x=66.923 y=192.152 len=9.1 fs=14 "B"
+polygon 59.473,71.774,69.473,75.774,59.473,79.774,63.473,75.774
+line 21.473,75.774 -> 65.473,75.774
+text x=28.473 y=69.965 len=6.877 fs=13 "x"
+line 29.473,107.48 -> 70.473,107.48
+line 29.473,107.48 -> 29.473,120.48
+line 29.473,120.48 -> 64.473,120.48
+polygon 54.473,116.48,64.473,120.48,54.473,124.48,58.473,120.48
+text x=28.473 y=101.671 len=6.227 fs=13 "s"
+polygon 32.473,148.186,22.473,152.186,32.473,156.186,28.473,152.186
+line 26.473,152.186 -> 65.473,152.186
+text x=38.473 y=146.377 len=6.63 fs=13 "y"
+--- 1.2026.8: same geometry
+```
+
+`B <- B ++`: B is at depth 0 before the message, so the start (70.473 = C - 1), far leg (C - 42) and label (C - 43) are T23's; the new bar opens at the return leg (120.48), and the return leg and tip end 2 left of its left edge (64.473 = C - 7).
+
+### T99. A leftward self-message at depth 2 on the first column
+
+```
+$ plantuml -tsvg -pipe < ld1-left-depth2-first.puml   # 1.2026.3, run directly, exit 0
+@startuml
+!pragma teoz true
+participant B
+A -> B ++ : x
+A -> B ++ : y
+B <- B : s
+@enduml
+--- geometry
+SVG 128 x 215
+-- B
+line 65,44.068 -> 65,170.186 dashed
+-- 
+rect x=60 y=75.774 w=10 h=94.412
+-- 
+rect x=65 y=107.48 w=10 h=62.706
+-- A
+line 105.63,44.068 -> 105.63,170.186 dashed
+rect x=53.45 y=10 w=23.1 h=33.068
+text x=60.45 y=31.966 len=9.1 fs=14 "B"
+rect x=94.157 y=10 w=22.946 h=33.068
+text x=101.157 y=31.966 len=8.946 fs=14 "A"
+rect x=53.45 y=170.186 w=23.1 h=33.068
+text x=60.45 y=192.152 len=9.1 fs=14 "B"
+rect x=94.157 y=170.186 w=22.946 h=33.068
+text x=101.157 y=192.152 len=8.946 fs=14 "A"
+polygon 81,71.774,71,75.774,81,79.774,77,75.774
+line 75,75.774 -> 104.63,75.774
+text x=87 y=69.965 len=6.877 fs=13 "x"
+polygon 86,103.48,76,107.48,86,111.48,82,107.48
+line 80,107.48 -> 104.63,107.48
+text x=92 y=101.671 len=6.63 fs=13 "y"
+line 18,139.186 -> 64,139.186
+line 18,139.186 -> 18,152.186
+line 18,152.186 -> 63,152.186
+polygon 53,148.186,63,152.186,53,156.186,57,152.186
+text x=17 y=133.377 len=6.227 fs=13 "s"
+--- 1.2026.8: same geometry
+```
+
+B is at depth 2 (C = 65). The innermost bar spans C..C + 10, so its left edge is C: the loop starts at C - 1 (64) and its tip is at C - 2 (63), as with no bar at all, while the far leg (C - 47) and label (C - 48) are 5 further left than T23's, as at depth 1. The loop reaches C - 55: B is pushed to 65 = 10 + 55, and the canvas is 128 wide.
+
+### T100. A leftward self-message closing a bar
+
+```
+$ plantuml -tsvg -pipe < l3d-left-self-deact.puml   # 1.2026.3, run directly, exit 0
+@startuml
+!pragma teoz true
+A -> B ++ : x
+B <- B : s
+deactivate B
+A -> B : z
+@enduml
+--- geometry
+SVG 94 x 215
+-- A
+line 21.473,44.068 -> 21.473,170.186 dashed
+-- B
+line 71.473,44.068 -> 71.473,170.186 dashed
+-- 
+rect x=66.473 y=75.774 w=10 h=31.706
+rect x=10 y=10 w=22.946 h=33.068
+text x=17 y=31.966 len=8.946 fs=14 "A"
+rect x=59.923 y=10 w=23.1 h=33.068
+text x=66.923 y=31.966 len=9.1 fs=14 "B"
+rect x=10 y=170.186 w=22.946 h=33.068
+text x=17 y=192.152 len=8.946 fs=14 "A"
+rect x=59.923 y=170.186 w=23.1 h=33.068
+text x=66.923 y=192.152 len=9.1 fs=14 "B"
+polygon 54.473,71.774,64.473,75.774,54.473,79.774,58.473,75.774
+line 21.473,75.774 -> 60.473,75.774
+text x=28.473 y=69.965 len=6.877 fs=13 "x"
+line 24.473,107.48 -> 65.473,107.48
+line 24.473,107.48 -> 24.473,120.48
+line 24.473,120.48 -> 69.473,120.48
+polygon 59.473,116.48,69.473,120.48,59.473,124.48,63.473,120.48
+text x=23.473 y=101.671 len=6.227 fs=13 "s"
+polygon 59.473,148.186,69.473,152.186,59.473,156.186,63.473,152.186
+line 21.473,152.186 -> 65.473,152.186
+text x=28.473 y=146.377 len=6.11 fs=13 "z"
+--- 1.2026.8: same geometry
+```
+
+`deactivate B` after `B <- B : s` closes B's bar at the first leg (107.48). The start (C - 6), far leg (C - 47) and label (C - 48) are T96's; the return leg and tip end 2 left of the lifeline (69.473 = C - 2), there being no bar after the close. `B <- B -- : s` draws the same.
+
+### T101. `!!` on a leftward self-message
+
+```
+$ plantuml -tsvg -pipe < ld2-left-self-destroy.puml   # 1.2026.3, run directly, exit 0
+@startuml
+!pragma teoz true
+A -> B : x
+B <- B !! : s
+@enduml
+--- geometry
+SVG 94 x 183
+-- A
+line 21.473,44.068 -> 21.473,138.48 dashed
+-- B
+line 71.473,44.068 -> 71.473,138.48 dashed
+line 62.473,111.48 -> 80.473,129.48
+line 62.473,129.48 -> 80.473,111.48
+rect x=10 y=10 w=22.946 h=33.068
+text x=17 y=31.966 len=8.946 fs=14 "A"
+rect x=59.923 y=10 w=23.1 h=33.068
+text x=66.923 y=31.966 len=9.1 fs=14 "B"
+rect x=10 y=138.48 w=22.946 h=33.068
+text x=17 y=160.446 len=8.946 fs=14 "A"
+rect x=59.923 y=138.48 w=23.1 h=33.068
+text x=66.923 y=160.446 len=9.1 fs=14 "B"
+polygon 59.473,71.774,69.473,75.774,59.473,79.774,63.473,75.774
+line 21.473,75.774 -> 65.473,75.774
+text x=28.473 y=69.965 len=6.877 fs=13 "x"
+line 29.473,107.48 -> 70.473,107.48
+line 29.473,107.48 -> 29.473,120.48
+line 29.473,120.48 -> 69.473,120.48
+polygon 59.473,116.48,69.473,120.48,59.473,124.48,63.473,120.48
+text x=28.473 y=101.671 len=6.227 fs=13 "s"
+--- 1.2026.8 differs (sorted; < 1.2026.3, > 1.2026.8)
+< line 71.473,44.068 -> 71.473,138.48 dashed
+> line 71.473,44.068 -> 71.473,128.48 dashed
+```
+
+At depth 0 the loop is T23's and the cross is centred on B's lifeline at the return leg (120.48), as T93's; under 1.2026.8 the lifeline stops at the tile's bottom (128.48).
+
+### T102. A self-message with an unmatched `deactivate` after it is a plain loop
+
+```
+$ plantuml -tsvg -pipe < t98-self-unmatched.puml   # 1.2026.3, run directly, exit 0
+@startuml
+!pragma teoz true
+A -> B : x
+B -> B : m
+deactivate B
+A -> B : z
+@enduml
+--- geometry
+SVG 115 x 215
+-- A
+line 21.473,44.068 -> 21.473,170.186 dashed
+-- B
+line 54.496,44.068 -> 54.496,170.186 dashed
+rect x=10 y=10 w=22.946 h=33.068
+text x=17 y=31.966 len=8.946 fs=14 "A"
+rect x=42.946 y=10 w=23.1 h=33.068
+text x=49.946 y=31.966 len=9.1 fs=14 "B"
+rect x=10 y=170.186 w=22.946 h=33.068
+text x=17 y=192.152 len=8.946 fs=14 "A"
+rect x=42.946 y=170.186 w=23.1 h=33.068
+text x=49.946 y=192.152 len=9.1 fs=14 "B"
+polygon 42.496,71.774,52.496,75.774,42.496,79.774,46.496,75.774
+line 21.473,75.774 -> 48.496,75.774
+text x=28.473 y=69.965 len=6.877 fs=13 "x"
+line 54.496,107.48 -> 96.496,107.48
+line 96.496,107.48 -> 96.496,120.48
+line 55.496,120.48 -> 96.496,120.48
+polygon 65.496,116.48,55.496,120.48,65.496,124.48,61.496,120.48
+text x=61.496 y=101.671 len=12.155 fs=13 "m"
+polygon 42.496,148.186,52.496,152.186,42.496,156.186,46.496,152.186
+line 21.473,152.186 -> 48.496,152.186
+text x=28.473 y=146.377 len=6.11 fs=13 "z"
+--- 1.2026.8: same geometry
+```
+
+Nothing is active when `deactivate B` attaches to `B -> B : m`, so it closes nothing (T63) and the loop is T21's: C to C + 42, the return leg and tip at C + 1. Found by burl-3a's run of burl-ff's fuzz over slice 3b, 2026-10-05.
+
+### T103. A destroy line cuts at its own tile, below another participant's free destroy row
+
+```
+$ plantuml -tsvg -pipe < t99-cut-after-row.puml   # 1.2026.3, run directly, exit 0
+@startuml
+!pragma teoz true
+A -> B : x
+A -> C : z
+destroy B
+destroy C
+@enduml
+--- geometry
+SVG 109 x 170
+-- A
+line 21.473,44.068 -> 21.473,125.48 dashed
+-- B
+line 54.496,44.068 -> 54.496,125.48 dashed
+-- C
+line 87.47,44.068 -> 87.47,125.48 dashed
+rect x=10 y=10 w=22.946 h=33.068
+text x=17 y=31.966 len=8.946 fs=14 "A"
+rect x=42.946 y=10 w=23.1 h=33.068
+text x=49.946 y=31.966 len=9.1 fs=14 "B"
+rect x=76.046 y=10 w=22.848 h=33.068
+text x=83.046 y=31.966 len=8.848 fs=14 "C"
+rect x=10 y=125.48 w=22.946 h=33.068
+text x=17 y=147.446 len=8.946 fs=14 "A"
+rect x=42.946 y=125.48 w=23.1 h=33.068
+text x=49.946 y=147.446 len=9.1 fs=14 "B"
+rect x=76.046 y=125.48 w=22.848 h=33.068
+text x=83.046 y=147.446 len=8.848 fs=14 "C"
+polygon 42.496,71.774,52.496,75.774,42.496,79.774,46.496,75.774
+line 21.473,75.774 -> 48.496,75.774
+text x=28.473 y=69.965 len=6.877 fs=13 "x"
+polygon 75.47,103.48,85.47,107.48,75.47,111.48,79.47,107.48
+line 21.473,107.48 -> 81.47,107.48
+text x=28.473 y=101.671 len=6.11 fs=13 "z"
+--- 1.2026.8 differs (sorted; < 1.2026.3, > 1.2026.8)
+< SVG 109 x 170
+> SVG 109 x 188
+< line 21.473,44.068 -> 21.473,125.48 dashed
+> line 21.473,44.068 -> 21.473,143.48 dashed
+< line 54.496,44.068 -> 54.496,125.48 dashed
+< line 87.47,44.068 -> 87.47,125.48 dashed
+> line 45.496,115.48 -> 63.496,133.48
+> line 45.496,133.48 -> 63.496,115.48
+> line 54.496,44.068 -> 54.496,115.48 dashed
+> line 78.47,116.48 -> 96.47,98.48
+> line 78.47,98.48 -> 96.47,116.48
+> line 87.47,44.068 -> 87.47,133.48 dashed
+< rect x=10 y=125.48 w=22.946 h=33.068
+> rect x=10 y=143.48 w=22.946 h=33.068
+< rect x=42.946 y=125.48 w=23.1 h=33.068
+> rect x=42.946 y=143.48 w=23.1 h=33.068
+< rect x=76.046 y=125.48 w=22.848 h=33.068
+< text x=17 y=147.446 fs=14 "A"
+> rect x=76.046 y=143.48 w=22.848 h=33.068
+> text x=17 y=165.446 fs=14 "A"
+< text x=49.946 y=147.446 fs=14 "B"
+> text x=49.946 y=165.446 fs=14 "B"
+< text x=83.046 y=147.446 fs=14 "C"
+> text x=83.046 y=165.446 fs=14 "C"
+```
+
+`destroy B` attaches to nothing (the last message, `A -> C`, does not involve B), so it is a free destroy row (T88), and B's lifeline stops at its top (115.48). `destroy C` attaches to `A -> C : z`, whose cross it draws at that arrow (107.48), but C's lifeline stops at the `destroy C` line's own place in the tile stream, below B's row (133.48), not at message 2's tile bottom (115.48). With nothing between the message and the destroy the two are the same, as in T49, T50, T69 and T77. Found by burl-ff's fuzz run over slice 3b, 2026-10-05.
+
+### T104. A bar closed where it opens runs to at least its deactivate line's tile
+
+```
+$ plantuml -tsvg -pipe < t100a.puml   # 1.2026.3, run directly, exit 0
+@startuml
+!pragma teoz true
+participant C
+A -> B ++ : x
+destroy C
+deactivate B
+A -> B : z
+@enduml
+--- geometry
+SVG 112 x 170
+-- C
+line 21.424,44.068 -> 21.424,125.48 dashed
+-- A
+line 54.321,44.068 -> 54.321,125.48 dashed
+-- B
+line 90.198,44.068 -> 90.198,125.48 dashed
+-- 
+rect x=85.198 y=75.774 w=10 h=13
+rect x=10 y=10 w=22.848 h=33.068
+text x=17 y=31.966 len=8.848 fs=14 "C"
+rect x=42.848 y=10 w=22.946 h=33.068
+text x=49.848 y=31.966 len=8.946 fs=14 "A"
+rect x=78.648 y=10 w=23.1 h=33.068
+text x=85.648 y=31.966 len=9.1 fs=14 "B"
+rect x=10 y=125.48 w=22.848 h=33.068
+text x=17 y=147.446 len=8.848 fs=14 "C"
+rect x=42.848 y=125.48 w=22.946 h=33.068
+text x=49.848 y=147.446 len=8.946 fs=14 "A"
+rect x=78.648 y=125.48 w=23.1 h=33.068
+text x=85.648 y=147.446 len=9.1 fs=14 "B"
+polygon 73.198,71.774,83.198,75.774,73.198,79.774,77.198,75.774
+line 54.321,75.774 -> 79.198,75.774
+text x=61.321 y=69.965 len=6.877 fs=13 "x"
+polygon 78.198,103.48,88.198,107.48,78.198,111.48,82.198,107.48
+line 54.321,107.48 -> 84.198,107.48
+text x=61.321 y=101.671 len=6.11 fs=13 "z"
+--- 1.2026.8 differs (sorted; < 1.2026.3, > 1.2026.8)
+< SVG 112 x 170
+< line 21.424,44.068 -> 21.424,125.48 dashed
+< line 54.321,107.48 -> 84.198,107.48
+< line 54.321,44.068 -> 54.321,125.48 dashed
+> SVG 112 x 188
+> line 12.424,101.774 -> 30.424,83.774
+> line 12.424,83.774 -> 30.424,101.774
+> line 21.424,44.068 -> 21.424,83.774 dashed
+> line 54.321,125.48 -> 84.198,125.48
+> line 54.321,44.068 -> 54.321,143.48 dashed
+< line 90.198,44.068 -> 90.198,125.48 dashed
+> line 90.198,44.068 -> 90.198,143.48 dashed
+< polygon 78.198,103.48,88.198,107.48,78.198,111.48,82.198,107.48
+> polygon 78.198,121.48,88.198,125.48,78.198,129.48,82.198,125.48
+< rect x=10 y=125.48 w=22.848 h=33.068
+> rect x=10 y=143.48 w=22.848 h=33.068
+< rect x=42.848 y=125.48 w=22.946 h=33.068
+> rect x=42.848 y=143.48 w=22.946 h=33.068
+< rect x=78.648 y=125.48 w=23.1 h=33.068
+< rect x=85.198 y=75.774 w=10 h=13
+< text x=17 y=147.446 fs=14 "C"
+> rect x=78.648 y=143.48 w=23.1 h=33.068
+> rect x=85.198 y=75.774 w=10 h=26
+> text x=17 y=165.446 fs=14 "C"
+< text x=49.848 y=147.446 fs=14 "A"
+> text x=49.848 y=165.446 fs=14 "A"
+< text x=61.321 y=101.671 fs=13 "z"
+> text x=61.321 y=119.671 fs=13 "z"
+< text x=85.648 y=147.446 fs=14 "B"
+> text x=85.648 y=165.446 fs=14 "B"
+```
+
+```
+$ plantuml -tsvg -pipe < t100b.puml   # 1.2026.3, run directly, exit 0
+@startuml
+!pragma teoz true
+participant Carl
+participant Dan
+Ffff -> Ffff ++
+destroy Carl
+destroy Dan
+deactivate Ffff
+@enduml
+--- geometry
+SVG 194 x 134
+-- Carl
+line 30.048,44.068 -> 30.048,89.068 dashed
+-- Dan
+line 80.459,44.068 -> 80.459,89.068 dashed
+-- Ffff
+line 128.679,44.068 -> 128.679,89.068 dashed
+-- 
+rect x=123.679 y=71.068 w=10 h=13
+rect x=10 y=10 w=40.096 h=33.068
+text x=17 y=31.966 len=26.096 fs=14 "Carl"
+rect x=60.096 y=10 w=40.726 h=33.068
+text x=67.096 y=31.966 len=26.726 fs=14 "Dan"
+rect x=110.822 y=10 w=35.714 h=33.068
+text x=117.822 y=31.966 len=21.714 fs=14 "Ffff"
+rect x=10 y=89.068 w=40.096 h=33.068
+text x=17 y=111.034 len=26.096 fs=14 "Carl"
+rect x=60.096 y=89.068 w=40.726 h=33.068
+text x=67.096 y=111.034 len=26.726 fs=14 "Dan"
+rect x=110.822 y=89.068 w=35.714 h=33.068
+text x=117.822 y=111.034 len=21.714 fs=14 "Ffff"
+line 128.679,58.068 -> 175.679,58.068
+line 175.679,58.068 -> 175.679,71.068
+line 134.679,71.068 -> 175.679,71.068
+polygon 144.679,67.068,134.679,71.068,144.679,75.068,140.679,71.068
+--- 1.2026.8 differs (sorted; < 1.2026.3, > 1.2026.8)
+< SVG 194 x 134
+< line 128.679,44.068 -> 128.679,89.068 dashed
+> SVG 194 x 170
+> line 128.679,44.068 -> 128.679,125.068 dashed
+< line 30.048,44.068 -> 30.048,89.068 dashed
+< line 80.459,44.068 -> 80.459,89.068 dashed
+> line 21.048,79.068 -> 39.048,97.068
+> line 21.048,97.068 -> 39.048,79.068
+> line 30.048,44.068 -> 30.048,79.068 dashed
+> line 71.459,115.068 -> 89.459,97.068
+> line 71.459,97.068 -> 89.459,115.068
+> line 80.459,44.068 -> 80.459,97.068 dashed
+< rect x=10 y=89.068 w=40.096 h=33.068
+> rect x=10 y=125.068 w=40.096 h=33.068
+< rect x=110.822 y=89.068 w=35.714 h=33.068
+< rect x=123.679 y=71.068 w=10 h=13
+> rect x=110.822 y=125.068 w=35.714 h=33.068
+> rect x=123.679 y=71.068 w=10 h=44
+< rect x=60.096 y=89.068 w=40.726 h=33.068
+< text x=117.822 y=111.034 fs=14 "Ffff"
+> rect x=60.096 y=125.068 w=40.726 h=33.068
+> text x=117.822 y=147.034 fs=14 "Ffff"
+< text x=17 y=111.034 fs=14 "Carl"
+> text x=17 y=147.034 fs=14 "Carl"
+< text x=67.096 y=111.034 fs=14 "Dan"
+> text x=67.096 y=147.034 fs=14 "Dan"
+```
+
+In 1.2026.8 a bar whose `deactivate` attaches to the message that opened it is 13 tall when the deactivate follows directly (T64, T66), and runs to the `deactivate` line's own tile when other tiles come between: past C's free-destroy row, B's bar is 26 tall (75.774 to 101.774, the message tile's bottom + 18); past Carl's and Dan's rows, Ffff's bar on the self-message is 44 tall (8 + 36). A bar closed at a later message still ends at that message's arrow, rows or not (A10). Found by burl-ff's fuzz over 3b (r3f/674), 2026-10-05.
 
 ## Where burl differs
 

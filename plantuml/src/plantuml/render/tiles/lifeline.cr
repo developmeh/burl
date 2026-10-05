@@ -23,13 +23,53 @@ module PlantUML::Render
     def height(ctx : Context) : Float64
       0.0
     end
+
+    # A `destroy` line cuts its participant's lifeline at its own tile's
+    # top, under 1.2026.8: the bottom of the message it attaches to when it
+    # follows that message directly (T49, T50, T69), and lower when another
+    # tile comes between, such as another participant's free destroy (burl-ff's
+    # fuzz, 2026-10-05: 18 lower). The first destroy only (T77).
+    def place(ctx : Context, top : Float64) : Float64
+      if (l = @element.as?(Lifeline)) && l.action.destroy? &&
+         ActivationGeometry.first_destroy(ctx, l.target).try(&.raised) == @index
+        ctx.column(l.target).lifeline_to = top
+      end
+      super
+    end
+  end
+
+  # A `destroy` with no message to attach to (§8.11, `LifeEventTile.java:112-138`;
+  # Paul, 2026-10-05: 1.2026.8's picture, which 1.2026.3 does not draw): a row
+  # 18 tall with the cross centred 9 below its top on the lifeline at any
+  # depth (fd3), the innermost bar closed and the lifeline stopped at its top
+  # (d2a, d2b, fd1). Only a participant's first destroy cuts the lifeline.
+  class FreeDestroyTile < LifeEventTile
+    HEIGHT = 18.0
+
+    getter participant : String
+
+    def initialize(element : Element, index : Int32, @participant : String)
+      super(element, index)
+    end
+
+    def height(ctx : Context) : Float64
+      HEIGHT
+    end
+
+    # Its cross, in tile order: the oracle draws it with the tiles.
+    def draw(layout : Layout, svg : SvgOut) : Nil
+      Svg.cross(svg.body, layout.context.column(@participant).x, layout.cy(@top) + ActivationGeometry::CROSS_HALF)
+    end
   end
 
   # One bar as drawn, on the canvas.
   record DrawnBar, participant : String, column : Int32, rect : Rect, level : Int32
 
   # One destroy cross as drawn: its centre on the canvas.
-  record DrawnCross, participant : String, column : Int32, x : Float64, y : Float64
+  # One destroy cross as drawn: its centre on the canvas; `free` for a
+  # destroy with no message, which its own tile draws in tile order, as
+  # 1.2026.8 does (after the last lifeline group, not after its own).
+  record DrawnCross, participant : String, column : Int32, x : Float64, y : Float64, free : Bool = false
 
   module ActivationGeometry
     BAR_WIDTH   = 10.0 # §8.15 bar_width (`ComponentRoseActiveLine.java:113-116`)
@@ -76,6 +116,12 @@ module PlantUML::Render
         return nil if b.closing.try(&.action.destroy?)
         tile = tiles[to]
         y2 = layout.cy(tile.top) + tile.height(ctx) + SAME_STEP_EXTRA
+        # ... and at least to the closing `deactivate` line's own tile, when
+        # other tiles come between it and the message (1.2026.8, burl-ff's
+        # fuzz, 2026-10-05: 26 tall past one free-destroy row, 44 past two).
+        if (c = b.closing) && c.raised != to && (own = tiles[c.raised]?)
+          y2 = {y2, layout.cy(own.top)}.max
+        end
       end
       x = col.x + BAR_NESTING * (b.level - 1) - BAR_WIDTH / 2
       Rect.new(x, y1, BAR_WIDTH, y2 - y1)
@@ -113,11 +159,21 @@ module PlantUML::Render
         end
         seen = Set(Int32).new
         ctx.activation.events.each do |e|
-          next unless e.participant == id && e.action.destroy? && (at = e.attached_to)
-          next if dropped.includes?(e) || !seen.add?(at)
-          tile = tiles[at]?.as?(MessageTile) || raise Refused.new("a destroy on an element this slice does not draw (element #{at + 1})")
-          x = col.x + BAR_NESTING * {depth(ctx, id, at) - 1, 0}.max
-          found << DrawnCross.new(id, col.index, x, tile.drawn(layout).y)
+          next unless e.participant == id && e.action.destroy?
+          next if dropped.includes?(e)
+          if at = e.attached_to
+            next unless seen.add?(at)
+            x = col.x + BAR_NESTING * {depth(ctx, id, at) - 1, 0}.max
+            # On a self-message the cross is on the return leg (probe s6b).
+            y = case tile = tiles[at]?
+                when MessageTile     then tile.drawn(layout).y
+                when SelfMessageTile then tile.drawn(layout).legs[2][1]
+                else                      raise Refused.new("a destroy on an element this slice does not draw (element #{at + 1})")
+                end
+            found << DrawnCross.new(id, col.index, x, y)
+          elsif free = tiles[e.raised]?.as?(FreeDestroyTile)
+            found << DrawnCross.new(id, col.index, col.x, layout.cy(free.top) + CROSS_HALF, free: true)
+          end
         end
       end
       found
@@ -137,6 +193,23 @@ module PlantUML::Render
       ctx.activation.events.count { |e| e.participant == id && e.attached_to == index && e.action.activate? }
     end
 
+    # The innermost bar's left edge, from the lifeline, at depth k: the
+    # lifeline itself with no bar, then C - 5, C, C + 5 ... (§8.7).
+    def self.left_edge(k : Int32) : Float64
+      k == 0 ? 0.0 : 5.0 * (k - 2)
+    end
+
+    # The bars opened before element `index` that it closes: its
+    # deactivations, less those that close a bar it opened itself (T66's
+    # `++` then `deactivate` closes its own, and counts 0), and at most the
+    # bars open before it: a `deactivate` with nothing active closes
+    # nothing (T63; on a self-message, burl-ff's fuzz, 2026-10-05).
+    def self.prior_closes(ctx : Context, id : String, index : Int32) : Int32
+      own = own_activations(ctx, id, index)
+      closes = ctx.activation.events.count { |e| e.participant == id && e.attached_to == index && e.action.deactivate? }
+      (closes - own).clamp(0, depth(ctx, id, index) - own)
+    end
+
     # The deepest bar a participant reaches anywhere: §8.2's maxDepth. A bar
     # T50 drops with its cross still counts (T78: 123 wide, not 118).
     def self.max_depth(ctx : Context, id : String) : Int32
@@ -153,28 +226,25 @@ module PlantUML::Render
   # What slice 3 does not lay out, refused by name before any tile is
   # built: a bar met by a found or lost message (their arrows take no end
   # hook, and nothing is measured); a self-message at a bar in any shape
-  # not measured -- right to left, or with `--`, `**` or `!!`, or with a
-  # `deactivate` it did not open the bar for (that loop's return leg is
-  # at C, not the T17 rule's C + 6; measured 2026-10-05), or a create or
-  # destroy attached; a destroy with no message to attach to (an 18-tall
-  # tile, unmeasured under teoz); and a leftward create activated on its
-  # own message (only the rightward one is measured, T68). A created head
-  # of any kind but a plain participant is unmeasured too (slice 6 drew
-  # the glyphs and stacks at the top only), refused as "a created <kind>
-  # participant".
+  # not measured -- with `**`, a two-part spec, two bars closed at once, or
+  # a destroy at a bar, in either direction; a leftward create activated on
+  # its own message (only the rightward one is measured, T68); and a created
+  # head of any kind but a plain participant (slice 6 drew the glyphs and
+  # stacks at the top only), refused as "a created <kind> participant".
   module ActivationChecks
-    # T17, T20, T66, T67 and the 2026-10-05 probe of a plain self-message
-    # at a bar are what the loop hook draws; anything else is refused.
+    # The loop hook draws T17, T20, T66, T67, T71 and the 2026-10-05 probes
+    # (a plain self-message at a bar; a self-message closing one bar opened
+    # before it, by `deactivate`, `--` or `return`; a destroy at depth 0).
+    # Refused, unmeasured: `**`, a two-part `--++`, closing two bars at once,
+    # and a destroy on a self-message at a bar.
     private def self.self_message_check(ctx : Context, el : Message, i : Int32, attached : Array(ActivationFold::Event)) : Nil
       act = ctx.activation
-      involved = el.activation || act.depth(el.from, i) > 0 || !attached.empty?
-      if el.arrow.direction.right_to_left?
-        prev = ctx.column(el.from).index - 1
-        near = prev >= 0 && ActivationGeometry.max_depth(ctx, ctx.columns[prev].participant.id) > 0
-        raise Refused.new("a leftward self-message at an activation bar", el.line_number) if involved || near
-      elsif el.deactivates? || el.creates? || el.destroys? ||
-            attached.any? { |e| e.action.create? || e.action.destroy? || (e.action.deactivate? && !el.activates?) }
+      if el.creates? || attached.any?(&.action.create?) || (el.activates? && el.deactivates?) ||
+         ActivationGeometry.prior_closes(ctx, el.from, i) > 1
         raise Refused.new("a self-message at an activation bar, a create or a destroy", el.line_number)
+      elsif (el.destroys? || attached.any?(&.action.destroy?)) &&
+            (act.depth(el.from, i) > 0 || attached.any? { |e| !e.action.destroy? })
+        raise Refused.new("a destroy on a self-message at an activation bar", el.line_number)
       end
     end
 
@@ -199,6 +269,9 @@ module PlantUML::Render
         step = e.attached_to || e.raised
         if e.action.activate? && (d = ActivationGeometry.first_destroy(ctx, e.participant)) && step > (d.attached_to || d.raised)
           raise Refused.new("an activation after a destroy", line)
+        end
+        if e.action.destroy? && e.attachment.initial?
+          raise Refused.new("a destroy before any message", line)
         end
         next unless e.action.deactivate?
         raise Refused.new("a deactivate before any message", line) if e.attachment.initial?
@@ -275,10 +348,6 @@ module PlantUML::Render
                 ctx.column(el.receiver).index < ctx.column(el.receiver == el.to ? el.from : el.to).index
             raise Refused.new("a leftward create activated on its own message", el.line_number)
           end
-        when Lifeline
-          if el.action.destroy? && act.events.any? { |e| e.raised == i && e.action.destroy? && e.attached_to.nil? }
-            raise Refused.new("a destroy with no message to attach to", el.line_number)
-          end
         end
       end
     end
@@ -332,29 +401,58 @@ module PlantUML::Render
     extra
   end
 
+  # §8.5 with bars, left to right (T17, T20, T67, and a plain self-message
+  # at depth 1 probed 2026-10-05; T66 too, its deactivate not counted):
+  # the outgoing leg starts on the innermost bar's right edge before the
+  # message, C + 5 d_before; the far leg and the label are drawn off
+  # C + 5 d, with d the depth at the message, its own activations counted
+  # (far leg + 42, label + 7); the return leg and tip end at C + 5 d + 1,
+  # or, when the message closes c bars opened before it (T71, inline `--`,
+  # a self-return; probes r5, r8, r9), at C + 5 (d - c), with no + 1; and
+  # the loop reaches from C2 = C + 5 maxDepth (C pushed to 112.35 = 62.35
+  # + 50 in the probe; the canvas in T17, T20, T66, T67).
+  #
+  # Right to left (l3a-l3e, ld1, ld2; measured 2026-10-05, both versions):
+  # the outgoing leg starts 1 left of the innermost bar's left edge before
+  # the message, and the return leg and tip end 2 left of it after any close,
+  # that edge being C at depth 0 and C + 5 (k - 2) at depth k (C - 5 at 1, C
+  # at 2, ld1); the far leg and the label sit 5 further left whenever the
+  # participant is active before the message, at depth 1 and 2 alike; and
+  # the previous column's C2 holds this one off (l3b: 55 = 5 + 50).
+  SelfMessageTile::LOOP_HOOKS << ->(ctx : Context, tile : SelfMessageTile) do
+    id, i = tile.message.from, tile.index
+    d = ActivationGeometry.depth(ctx, id, i)
+    before = d - ActivationGeometry.own_activations(ctx, id, i)
+    closes = ActivationGeometry.prior_closes(ctx, id, i)
+    if tile.leftward?
+      prev = ctx.column(id).index - 1
+      reach = prev >= 0 ? 5.0 * ActivationGeometry.max_depth(ctx, ctx.columns[prev].participant.id) : 0.0
+      return {-ActivationGeometry.left_edge(before), before > 0 ? 5.0 : 0.0, reach, -ActivationGeometry.left_edge(d - closes)}
+    end
+    back = closes > 0 ? 5.0 * (d - closes) - 1.0 : 5.0 * d
+    {5.0 * before, 5.0 * d, 5.0 * ActivationGeometry.max_depth(ctx, id), back}
+  end
+
+  # `!!` on a self-message stops the lifeline at the bottom of the
+  # self-message's tile under 1.2026.8 (T93), the first destroy only; a
+  # `destroy` line cuts at its own tile (LifeEventTile#place).
+  SelfMessageTile::ROW_HOOKS << ->(ctx : Context, tile : SelfMessageTile) do
+    bottom = tile.top + tile.label_height(ctx) + SelfMessageTile::TILE_EXTRA
+    ctx.activation.events.each do |e|
+      next unless e.action.destroy? && e.attached_to == tile.index && e.raised == tile.index && ActivationGeometry.first_destroy(ctx, e.participant) == e
+      ctx.column(e.participant).lifeline_to = bottom
+    end
+    nil
+  end
+
   # §8.11 on the message's own row, the one hook called while tiles are
   # placed (A2), with the tile's top set and x solved:
   # - a creating message's row is at least the created head's height
   #   (T48: 34.068), its head drawn at the row's top (5 left with an
   #   activation, T68) and its lifeline starting there;
-  # - a destroy attached to the message stops the lifeline at the bottom
-  #   of the message's tile under 1.2026.8 (T49, T69, T50's cut; ruling I).
-  # §8.5 with bars, left to right (T17, T20, T67, and a plain self-message
-  # at depth 1 probed 2026-10-05; T66 too, its deactivate not counted):
-  # the outgoing leg starts on the innermost bar's right edge before the
-  # message, C + 5 d_before; the rest of the loop is drawn off C + 5 d,
-  # with d the depth at the message, its own activations counted (far leg
-  # + 42, return leg and tip + 1, label + 7); and the loop reaches from
-  # C2 = C + 5 maxDepth (C pushed to 112.35 = 62.35 + 50 in the probe;
-  # the canvas in T17, T20, T66, T67).
-  SelfMessageTile::LOOP_HOOKS << ->(ctx : Context, tile : SelfMessageTile) do
-    return {0.0, 0.0, 0.0} if tile.leftward?
-    id, i = tile.message.from, tile.index
-    d = ActivationGeometry.depth(ctx, id, i)
-    before = d - ActivationGeometry.own_activations(ctx, id, i)
-    {5.0 * before, 5.0 * d, 5.0 * ActivationGeometry.max_depth(ctx, id)}
-  end
-
+  # - `!!` on the message stops the lifeline at the bottom of the
+  #   message's tile under 1.2026.8 (T49 e04; ruling I); a `destroy` line
+  #   cuts at its own tile (LifeEventTile#place).
   MessageTile::ROW_HOOKS << ->(ctx : Context, tile : MessageTile) do
     return nil if tile.is_a?(ExoMessageTile)
     i = tile.index
@@ -370,7 +468,7 @@ module PlantUML::Render
     end
     bottom = tile.top + {base, least || 0.0}.max
     ctx.activation.events.each do |e|
-      next unless e.action.destroy? && e.attached_to == i && ActivationGeometry.first_destroy(ctx, e.participant) == e
+      next unless e.action.destroy? && e.attached_to == i && e.raised == i && ActivationGeometry.first_destroy(ctx, e.participant) == e
       ctx.column(e.participant).lifeline_to = bottom
     end
     least
@@ -399,13 +497,18 @@ module PlantUML::Render
     # After each column's lifeline: its bars, then its crosses.
     DRAWERS << ->(layout : Layout, svg : SvgOut) do
       ActivationGeometry.bars(layout).each { |b| bar(svg.after_lifeline(b.column), b.rect) }
-      ActivationGeometry.crosses(layout).each { |c| cross(svg.after_lifeline(c.column), c.x, c.y) }
+      ActivationGeometry.crosses(layout).each { |c| cross(svg.after_lifeline(c.column), c.x, c.y) unless c.free }
       nil
     end
   end
 
-  Tiles.register(Lifeline) do |el, index, _ctx|
-    LifeEventTile.new(el, index)
+  Tiles.register(Lifeline) do |el, index, ctx|
+    l = el.as(Lifeline)
+    if l.action.destroy? && ctx.activation.events.any? { |e| e.raised == index && e.action.destroy? && e.attached_to.nil? }
+      FreeDestroyTile.new(l, index, l.target)
+    else
+      LifeEventTile.new(el, index)
+    end
   end
 
   Tiles.register(BareDeactivate) do |el, index, _ctx|

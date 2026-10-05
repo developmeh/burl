@@ -115,6 +115,16 @@ describe "08's @oracle geometry scenarios that the layout draws" do
       "The oracle runs a bar still open at a destroy to the bottom of the body",
       "The oracle counts a bar dropped with its destroy toward the reach of a self-message",
       "The oracle draws one cross for two destroys of one participant",
+      "The oracle draws an unlabelled return as a 14-pixel row",
+      "The oracle draws a return with no bar to close as a row of its own",
+      "The oracle closes nested bars at their returns",
+      "The oracle brings back the return leg of a self-message that closes an older bar",
+      "The oracle draws -- on a self-message as a deactivate after it",
+      "The oracle lands the return leg at the depth after the close",
+      "The oracle centres a self-message's destroy cross on its return leg",
+      "The oracle holds a leftward self-message off a column with bars by its reach",
+      "The oracle grows the canvas for a leftward self-message at a bar",
+      "The oracle draws a self-message an unmatched deactivate follows as a plain loop",
     ]
     (slice3 - scenarios.map(&.title)).should eq([] of String)
   end
@@ -264,6 +274,60 @@ describe PlantUML::Render::Layout do
     PlantUML::Render::Svg.render_pages(PlantUML.parse("@startuml\nA -> B : x\nnewpage\nA -> B : y\n@enduml")).size.should eq(2)
   end
 
+  # T18, T86, T87: a return draws as a dotted message from the returner
+  # back to its caller, one pixel longer at the returner's bar; one that
+  # answers a return goes back the other way (both oracles).
+  it "draws a return as a dotted message back to its caller" do
+    {"@startuml\nA -> B ++ : x\nreturn y\n@enduml"        => {107.48, 26.473, 51.35, 22.473},
+     "@startuml\nB -> A ++ : x\nreturn y\n@enduml"        => {107.48, 26.55, 51.427, 22.55},
+     "@startuml\nA -> B : x\nreturn y\nreturn z\n@enduml" => {139.186, 21.473, 48.496, 52.496}}.each do |src, want|
+      r = PlantUML::Render::Layout.compute(PlantUML.parse(src)).messages.last
+      r.dotted?.should be_true
+      {r.y.round(3), r.shaft[0].round(3), r.shaft[1].round(3), r.tip_x.round(3)}.should eq(want)
+    end
+  end
+
+  # T94, T95: a self-return closes its bar on the loop, its return leg at
+  # C + 5 (d - 1): on the lifeline at depth 1, at C + 5 at depth 2. T66
+  # closes only the bar it opened, and keeps C + 5 d + 1 (60.496 = C + 6).
+  it "draws a self-return's return leg at the depth after the close" do
+    {"@startuml\nA -> A ++ : s\nreturn r\n@enduml"                                        => {21.473, 133.48, 68.473},
+     "@startuml\nA -> B ++ : x\nB -> B ++ : s\nB -> B : t\nreturn r\nB -> A : y\n@enduml" => {62.35, 209.892, 109.35},
+     "@startuml\nA -> B : x\nB -> B ++ : s\ndeactivate B\nA -> B : z\n@enduml"            => {60.496, 120.48, 101.496}}.each do |src, want|
+      leg = PlantUML::Render::Layout.compute(PlantUML.parse(src)).self_messages.last.legs[2]
+      {leg[0].round(3), leg[1].round(3), leg[2].round(3)}.should eq(want)
+    end
+  end
+
+  # T96-T99: a leftward self-message at a bar, as {far leg, start, tip}:
+  # the start 1 and the tip 2 left of the innermost bar's left edge (before
+  # the message and after any close), the far leg 5 further left whenever
+  # the participant is active before it.
+  it "draws a leftward self-message off the innermost bar's left edge" do
+    {"@startuml\nA -> B ++ : x\nB <- B : s\nB -> A : y\n@enduml"                   => {24.473, 65.473, 64.473},
+     "@startuml\nA -> B : x\nB <- B ++ : s\nB -> A : y\n@enduml"                   => {29.473, 70.473, 64.473},
+     "@startuml\nA -> B ++ : x\nB <- B : s\ndeactivate B\nA -> B : z\n@enduml"     => {24.473, 65.473, 69.473},
+     "@startuml\nparticipant B\nA -> B ++ : x\nA -> B ++ : y\nB <- B : s\n@enduml" => {18.0, 64.0, 63.0}}.each do |src, want|
+      legs = PlantUML::Render::Layout.compute(PlantUML.parse(src)).self_messages.last.legs
+      {legs[0][0].round(3), legs[0][2].round(3), legs[2][2].round(3)}.should eq(want)
+    end
+  end
+
+  # The F1 cross reader on the shard's own SVG: a free destroy's cross is
+  # drawn with the tiles, after the last lifeline group (1.2026.8's order),
+  # and still belongs to the lifeline it is centred on; where two lifelines
+  # 50 apart both fit, the group it follows decides.
+  it "reads a destroy cross by its centre, and by the group it follows on a tie" do
+    {"@startuml\nparticipant A\nCarl -> Carl : m23\ndestroy A\n@enduml"     => {"A", "Carl"},
+     "@startuml\nA -> B ++ : x\nB -> A : y\ndestroy B\nA -> A : z\n@enduml" => {"B", "A"}}.each do |src, (owner, other)|
+      d = PlantUML.parse(src)
+      g = OracleGeometry.new(OracleSvg.parse(PlantUML::Render::Svg.render(PlantUML::Render::Layout.compute(d))), d)
+      box = g.box(GeometrySteps.parse_ref("the destroy cross of \"#{owner}\"")).not_nil!
+      ((box.x!.lo + box.x!.hi) / 2).round(3).should eq(g.box(GeometrySteps.parse_ref("the lifeline of \"#{owner}\"")).not_nil!.x!.lo.round(3))
+      g.box(GeometrySteps.parse_ref("the destroy cross of \"#{other}\"")).should be_nil
+    end
+  end
+
   it "draws bars on the drawn columns only under hide unlinked" do
     layout = PlantUML::Render::Layout.compute(PlantUML.parse("@startuml\nhide unlinked\nparticipant Idle\nA -> B ++ : x\n@enduml"))
     layout.columns.map(&.participant.id).should eq(["A", "B"])
@@ -277,11 +341,13 @@ describe PlantUML::Render::Layout do
     "@startuml\nskinparam maxMessageSize 60\nA -> B : two  spaces\n@enduml"                     => "a wrapped label with a run of spaces",
     "@startuml\nA -> B : x\nnote top : n\n@enduml"                                              => "a note above or below a message",
     "@startuml\nA ->> B\n@enduml"                                                               => "an arrow head other than ->",
-    "@startuml\nA -> B ++ : x\nB <- B : s\n@enduml"                                             => "a leftward self-message at an activation bar",
-    "@startuml\nA -> B ++ : x\nB -> A : y\nC <- C : s\n@enduml"                                 => "a leftward self-message at an activation bar",
-    "@startuml\nA -> B ++ : x\nB -> B : s\ndeactivate B\n@enduml"                               => "a self-message at an activation bar",
+    "@startuml\nA -> B ++ : x\nB <- B --++ : s\n@enduml"                                        => "a self-message at an activation bar",
+    "@startuml\nA -> B ++ : x\nB <- B !! : s\n@enduml"                                          => "a destroy on a self-message at an activation bar",
+    "@startuml\nparticipant B\nactivate B\ndestroy B\n@enduml"                                  => "a destroy before any message",
+    "@startuml\nA -> B ++ : x\nA -> B ++ : y\nB -> B : s\ndeactivate B\ndeactivate B\n@enduml"  => "a self-message at an activation bar",
+    "@startuml\nA -> B ++ : x\nB -> B --++ : s\n@enduml"                                        => "a self-message at an activation bar",
+    "@startuml\nA -> B ++ : x\nB -> B !! : s\n@enduml"                                          => "a destroy on a self-message at an activation bar",
     "@startuml\nA -> B ++ : x\n[-> B : in\n@enduml"                                             => "a found or lost message at an activation bar",
-    "@startuml\nA -> B : x\nA -> A : y\ndestroy B\n@enduml"                                     => "a destroy with no message to attach to",
     "@startuml\ncreate C\nA -> C ++ : new\n@enduml"                                             => "a leftward create activated on its own message",
     "@startuml\nA -> B ++ #red : x\n@enduml"                                                    => "a coloured activation",
     "@startuml\nA -> B : x\nactivate B #red\n@enduml"                                           => "a coloured activation",
@@ -291,6 +357,8 @@ describe PlantUML::Render::Layout do
     "@startuml\nD -> C !! : m76\nD -> C ++ : m17\nC --> C ++\n@enduml"                          => "an activation after a destroy",
     "@startuml\nD -> Ee ++ : m47\ndeactivate Ee\ndestroy Ee\n@enduml"                           => "a deactivate on the message a destroy attaches to",
     "@startuml\nactivate Dave\ndeactivate Dave\nactivate Dave\nDave -> Bob : y\n@enduml"        => "a deactivate before any message",
+    "@startuml\nA -> B ++ : x\nreturn #red y\n@enduml"                                          => "an arrow colour",
+    "@startuml\nA -> B ++ : x\nB -> C : z\n& return y\n@enduml"                                 => "a parallel return",
     "@startuml\nA -> B ++ : x\nnewpage\nA -> B : y\n@enduml"                                    => "an activation, create or destroy in a diagram with newpage",
     "@startuml\nA -> B : x\nnewpage\ncreate C\nA -> C : y\n@enduml"                             => "an activation, create or destroy in a diagram with newpage",
     "@startuml\n!pragma teoz false\nA -> B\n@enduml"                                            => "!pragma teoz false",
