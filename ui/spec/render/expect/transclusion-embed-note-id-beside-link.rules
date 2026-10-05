@@ -1,0 +1,18 @@
+# Plan note 188's backlog (#586, folded): `[[A nested note::<note id>]]`
+# and a malformed `![[A nested note::<note id>]]` on one page -- the
+# embed's id names a note, not a line, so its card is dangling (T4).
+#
+# The link must draw live. On master it drew dangling-coloured: the
+# dangling list held the embed's {id, target}, and the link's colouring
+# matched its own identical pair against it without asking whether the
+# entry was an embed. The card is not a body link (its spans carry none),
+# so `body_links` is the plain link alone.
+#
+# Absence control for the card: transclusion-embed-nav draws it live.
+# Presence control for a dangling plain link: context-dangling-link.
+mode Tree
+selected 5
+body_links A nested note
+body_links_dangling none
+body_drawn Second root note\n\nThe live link: [[A nested note]] stays blue.\n\nA nested note › line missing\nDepth 2, with a bold claim\n
+body_lines 7

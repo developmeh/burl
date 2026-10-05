@@ -1254,9 +1254,29 @@ module Burl
       # `[[Ideas]]` beside a `[[Ideas::<dead id>]]` is one working link
       # and one dangling one, and a list of strings could only have
       # called both dangling.
+      #
+      # **And a plain link is dangling only if its own target is gone**
+      # (#586, folded into plan 188). Under `![[` the id names a line,
+      # under `[[` a note, so a dangling `![[X::<note id>]]` and a live
+      # `[[X::<note id>]]` carry one pair, and matching the pair alone drew
+      # the live link dangling. So a plain ref is matched only against
+      # plain entries.
+      #
+      # **Not symmetric, on purpose.** A ref this view calls an embed may
+      # not be one: the reading view scans cmark's text
+      # (`ExternalLinks.reading_view_refs`), and cmark has already eaten
+      # the backslash of an escaped `\![[...]]`, so that ref reads as an
+      # embed while `#refresh_dangling_links!`, scanning the source, files
+      # it as the plain link it is (`transclusion-embed-kinds-b` holds
+      # that case). A `transclude` ref is therefore matched against any
+      # entry with its pair. Left as it was before #586: a live embed
+      # beside a dangling plain link with the same pair -- a hand-written
+      # `[[X::<line id>]]` -- still colours the embed dangling where its
+      # own colour is asked here.
       private def dangling_link?(ref : Burl::WikiLinks::Ref) : Bool
-        @dangling_links.any? do |(id, target)|
-          id == ref.id && target.compare(ref.target, case_insensitive: true).zero?
+        @dangling_links.any? do |(id, target, embed)|
+          (ref.transclude || !embed) && id == ref.id &&
+            target.compare(ref.target, case_insensitive: true).zero?
         end
       end
 
