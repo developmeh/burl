@@ -1,0 +1,5 @@
+# burl-ff's H1: after renaming the open host to the title its links
+# name, the host and the card agree that [[Ghost]] resolves.
+mode Tree
+body_links_dangling none
+body_card_links_dangling none

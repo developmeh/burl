@@ -20,6 +20,6 @@ body_text # Second root note\n\nThe claim I keep citing, which lives in another 
 body_drawn Second root note\n\nThe claim I keep citing, which lives in another note and follows it:\n\nA nested note ›\nDepth 2, with a bold claim, an italic aside, and some inline code.\n\nAnd my own line after it, back at the host's margin with a blank row between.
 body_lines 8
 body_links none
-body_actions none
+body_actions embed-follow:0
 links_out A nested note
 attachments none

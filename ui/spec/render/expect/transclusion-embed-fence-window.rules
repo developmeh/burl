@@ -20,5 +20,5 @@ mode Tree
 selected 1
 body_drawn Getting started\n\nA long block, cited on its third line and on its closing fence:\n\nA nested note ›c\n/* pick the card's rows */\nint window(int n, int at) {\n  if (n <= 8) return 0;\n  int from = at - 3;\n  if (from < 1) from = 1;\n  return from;\n}\n⋯ 4 more lines\n\nA nested note ›c\n⋯ 4 more lines\n  if (from < 1) from = 1;\n  return from;\n}\n\nint main(void) {\n  return window(20, 10);\n}\n
 body_lines 24
-body_actions none
+body_actions embed-follow:0 | embed-follow:1
 links_out A nested note

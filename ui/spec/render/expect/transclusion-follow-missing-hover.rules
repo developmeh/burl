@@ -1,0 +1,4 @@
+# The footer over a missing card's header (S3-2's callout).
+mode Tree
+body_link_cursor true
+footer_file A nested note - line missing

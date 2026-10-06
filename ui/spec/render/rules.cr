@@ -201,7 +201,7 @@ record Row,
 record BodyLink, target : String, bbox : Array(Int32), dangling : Bool = false
 
 # One link an embed card drew (plan 188): its target and whether it was
-# drawn dangling. No box -- a card's links go nowhere until slice 3.
+# drawn dangling. No box: a live one is in `body_links` too since slice 3.
 record CardLink, target : String, dangling : Bool
 
 # One inline image the body pane drew, as the manifest reports it (#87):
@@ -2984,8 +2984,8 @@ class Rules
         # `body_card_links A note nobody wrote, Welcome` -- the links
         # embed cards drew, in layout order; `..._dangling` names the
         # ones drawn as pointing at no note. `none` for neither. A card
-        # strips its spans' `link` until plan 188 slice 3, so
-        # `body_links` cannot see these, and a golden sees a colour
+        # keeps only the links its source would follow (slice 3), so
+        # `body_links` cannot see a dangling one, and a golden sees a colour
         # without naming its link. Plan 188's backlog: a card colours
         # its links as its SOURCE note does, whatever the host links.
         card_want = line.split(' ', 2)[1]? || ""

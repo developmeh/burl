@@ -14,6 +14,8 @@
 mode Tree
 format markdown
 body_text # Getting started\n\nThree cards whose lines link a note nobody wrote:\n![[A nested note::000000000000000000000000000188d1|md]]\n![[A nested note::000000000000000000000000000188d2|fence]]\n![[Another one::000000000000000000000000000188d3|rich]]
-body_links none
+# Since slice 3 a card keeps the links its source would follow, so each
+# card's live [[Welcome]] is a drawn body link; the dead ones are not.
+body_links Welcome, Welcome, Welcome
 body_card_links A note nobody wrote, Welcome, A note nobody wrote, Welcome, A note nobody wrote, Welcome
 body_card_links_dangling A note nobody wrote, A note nobody wrote, A note nobody wrote

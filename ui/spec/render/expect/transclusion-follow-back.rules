@@ -1,0 +1,6 @@
+# Alt+Left (nav-back) after following a card: back to the host, out of
+# the editor. The host was itself reached by a link from Welcome, so a
+# header click that followed nothing would send nav-back to Welcome
+# (row 0) instead of the host (row 1).
+mode Tree
+selected 1

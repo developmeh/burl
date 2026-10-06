@@ -6459,3 +6459,44 @@ citation-markup-links	expand-all,down,down,down,down,down	4	1280x800
 citation-scroll-none	expand-all,down,down,down,down,down	4	1280x800
 citation-scroll-marker	expand-all,down,down,down,down,down,cite:2	4	1280x800
 citation-scroll-context	expand-all,down,down,down,down,down,click:1100:392	4	1280x800
+
+# Plan 188 slice 3 (frames S3-2 to S3-4, approved by Paul 2026-10-06):
+# following a card. The first seven reuse transclusion-card-link-colour's
+# fixture (three cards on `Getting started`, each linking a dead note and
+# [[Welcome]]); the coordinates are its golden's. The header title of the
+# first card is at (440,103); its live [[Welcome]] at (780,128) and its
+# dead link at (610,128); the fence card's [[Welcome]] at (785,194); the
+# richtext card's at (905,260). `pointer:x:y` pins the body's hover, as
+# `body-link-hover:N` does for a link, because a header is an action.
+transclusion-follow-hover	expand-all,down,pointer:440:103	4	1280x800
+transclusion-follow-header	expand-all,down,click:440:103	4	1280x800
+transclusion-follow-back	expand-all,follow-link:burl://note/0de00000000000000000000000000002,click:440:103,nav-back	4	1280x800
+transclusion-follow-card-link	expand-all,down,click:780:128	4	1280x800
+transclusion-follow-card-link-dangling	expand-all,down,click:610:128,pointer:610:128	4	1280x800
+transclusion-follow-code-link	expand-all,down,click:785:194	4	1280x800
+transclusion-follow-rich-link	expand-all,down,click:905:260	4	1280x800
+# A missing line's card still follows, to the note its title names (T4).
+transclusion-follow-missing	expand-all,down,down,down,down,down,click:440:103	4	1280x800
+transclusion-follow-missing-hover	expand-all,down,down,down,down,down,pointer:440:103	4	1280x800
+# Ruled 2026-10-06 (coordinator, option (a)): following a same-note card
+# pushes no history. `Getting started` follows a link into `A nested note`
+# first, so the history holds exactly one entry; the same-note follow (the
+# header's own action, `embed-follow:0`, the name a click resolves) must
+# add none, so nav-back lands on `Getting started`. Had it pushed the note
+# it sits in, nav-back would stay put -- which is why the history is not
+# empty here: with nothing on it, "nav-back is a no-op" holds either way.
+transclusion-follow-same-note	expand-all,down,follow-link:burl://note/0de00000000000000000000000000004,embed-follow:0,nav-back	4	1280x800
+# burl-ff's H1: renaming the open host refreshes its dangling lists.
+transclusion-follow-rename-refresh	expand-all,down,clipboard:Ghost,rename,paste,rename-commit	4	1280x800
+# burl-ff's A1: following a line into an ARCHIVED note must not open it for
+# editing. Both doors, each typing, saving and reselecting the note so the
+# body is re-read from storage: the card header, and a burl:// line link.
+transclusion-follow-archived	expand-all,down,embed-follow:0,type:XYZ,escape,save,up,down	4	1280x800
+transclusion-follow-archived-burl-link	expand-all,down,follow-link:burl://note/00000000000000000000000000000538#000000000000000000000000000188a1,type:XYZ,escape,save,up,down	4	1280x800
+# Open 360: a file another process holds is read-only as a whole; a line
+# follow by either door must not enter the editor (external/<name>.hold).
+# `type:XYZ` runs before the first frame, so without the guard it lands in
+# the source buffer before the per-frame refusal drops EditBody: measured,
+# without it neither scenario could fail (both passed with the guard removed).
+transclusion-follow-held	expand-all,down,embed-follow:0,type:XYZ	4	1280x800
+transclusion-follow-held-burl-link	expand-all,follow-link:burl://note/0de00000000000000000000000000004#L4,type:XYZ	4	1280x800

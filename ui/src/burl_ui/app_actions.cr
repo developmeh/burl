@@ -202,6 +202,12 @@ module Burl
         MAX_EMBED_TICKS.times do |i|
           actions[App.embed_tick_action(i)] = -> { tick_embed!(i); nil }
         end
+        # An embed card's header title (plan note 188, slice 3): a click and
+        # a scripted `embed-follow:0` both follow to the card's source line.
+        # Bounded by `App::MAX_EMBED_FOLLOWS` (app_embed.cr).
+        MAX_EMBED_FOLLOWS.times do |i|
+          actions[App.embed_follow_action(i)] = -> { follow_embed!(i); nil }
+        end
         # A citation's marker (plan note 188, slice 6): a click and a scripted
         # `cite:1` both scroll to that card in the foot. Numbered from 1, as
         # the markers are. Bounded by `App::MAX_CITATIONS` (app_citations.cr).

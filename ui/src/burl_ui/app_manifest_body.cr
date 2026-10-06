@@ -44,7 +44,8 @@ module Burl
           end
         end
         # The links inside embed cards, which `body_links` cannot see (a
-        # card strips its spans' `link`; see `App#card_links`), with whether
+        # card keeps only the links its source would follow; see
+        # `App#card_links`), with whether
         # each was drawn dangling. Plan 188's backlog: a card must colour
         # its links as its SOURCE note does, not against the host's list.
         j.field "body_card_links" do

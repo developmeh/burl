@@ -3,4 +3,4 @@
 mode Tree
 selected 5
 body_drawn Second root note\n\nThe plan says so,1 and it is not done.\n\n\nSOURCES\n\n1  A nested note ›\n[ ] write the ADR\n
-body_actions cite:1 | embed-tick:0
+body_actions cite:1 | embed-follow:0 | embed-tick:0

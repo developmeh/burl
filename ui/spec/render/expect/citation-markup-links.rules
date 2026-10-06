@@ -14,5 +14,5 @@
 # settle.
 mode Tree
 selected 5
-body_actions cite:1 | cite:1 | cite:1 | cite:1 | cite:1 | cite:1 | cite:1 | cite:1 | cite:1 | cite:1 | cite:1
+body_actions cite:1 | cite:1 | cite:1 | cite:1 | cite:1 | cite:1 | cite:1 | cite:1 | cite:1 | cite:1 | cite:1 | embed-follow:0
 citations 1  A nested note

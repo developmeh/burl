@@ -10,4 +10,4 @@ mode Tree
 selected 1
 citations 1  Welcome
 body_drawn Getting started\n\nA heading, a list item, a nested item, two tasks and a quote:\n\nA nested note ›\nA nested note\n\nA nested note ›\n- second item\n\nA nested note ›\n- a nested one\n\nA nested note ›\n[ ] write the ADR\n\nA nested note ›\n[x] read the ticket\n\nA nested note ›\nThe render is deterministic across sessions on this host.\n\nA citation of 1 inside a sentence, and wow1\n\n¯\_(ツ)_/¯\n![[Welcome|code]]\n\n[x] a done task of the host's own\n[ ] an open one of the host's own\n\n\nSOURCES\n\n1  Welcome ›\nStart here.\n
-body_actions embed-tick:0 | cite:1 | cite:1 | todo-toggle:0 | todo-toggle:1
+body_actions embed-follow:0 | embed-follow:1 | embed-follow:2 | embed-follow:3 | embed-tick:0 | embed-follow:4 | embed-follow:5 | cite:1 | cite:1 | todo-toggle:0 | todo-toggle:1 | embed-follow:6

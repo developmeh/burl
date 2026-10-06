@@ -1,0 +1,7 @@
+# burl-ff's A1, the coordinator's AC: type and save after following a
+# line into an archived note, then reselect it -- the stored text is
+# unchanged and nothing was edited. Red on d9b6784f (and on master by
+# the burl:// door): the body read XYZan archived line ...
+mode Tree
+body_text an archived line with [[Welcome]]
+footer_chip read-only

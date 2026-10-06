@@ -14,7 +14,7 @@ module Burl
     # reading these two files apart: **a scripted step can only do what
     # a keypress can**, because both resolve the same name in the same
     # table. The exceptions are the steps that take arguments and so
-    # cannot be zero-argument table entries -- `click:x:y`,
+    # cannot be zero-argument table entries -- `click:x:y`, `pointer:x:y`,
     # `right-click:x:y`, `add-cursor:x:y`, `select:`, `drag:`,
     # `drag-hover:`, `tree-press:`, `tree-move:`, `tree-release:`,
     # `split-drag:`, `context-split-drag:`, `type:`,
@@ -410,13 +410,27 @@ module Burl
         true
       end
 
-      private def run_script_step(step : String) : Nil
-        return if run_hook_step?(step)
+      # The two steps that are a pointer at a body coordinate, in their own
+      # method so `#run_script_step` stays under ameba's complexity bound.
+      private def run_pointer_step?(step : String) : Bool
         if step.starts_with?("click:")
           x_s, y_s = step[6..].split(':')
           handle_click(x_s.to_i, y_s.to_i)
-          return
+        elsif step.starts_with?("pointer:")
+          # "pointer:x:y" -- the body pane's hover at (x, y) for every frame
+          # after, the coordinate twin of `body-link-hover:N` for things that
+          # are not links (an embed card's header title, plan 188 slice 3).
+          x_s, y_s = step[8..].split(':')
+          pin_body_pointer!(x_s.to_i, y_s.to_i)
+        else
+          return false
         end
+        true
+      end
+
+      private def run_script_step(step : String) : Nil
+        return if run_hook_step?(step)
+        return if run_pointer_step?(step)
         # "drag:x1:y1:x2:y2" -- picks up whatever's at (x1,y1) and drops
         # it at (x2,y2), computed the same way a real mouse-down/move/up
         # would (`tree_item_at` + `TreeView#drop_target` +
@@ -850,7 +864,7 @@ module Burl
         end
         unless action = @actions[step]?
           STDERR.puts "burl: unknown script action #{step.inspect}"
-          STDERR.puts "  known actions: #{known_action_names.join(", ")}, or click:x:y / right-click:x:y / add-cursor:x:y / select:x1:y1:x2:y2 / drag:x1:y1:x2:y2 / drag-hover:x1:y1:x2:y2 / tree-press:x:y / tree-move:x:y:after / tree-release:after / tree-wheel:notches / split-drag:x / context-split-drag:width / type:text / clipboard:text / wait:seconds / attach:path / remove-attachment:n / remote-write:row:text / remote-line:id[:text]"
+          STDERR.puts "  known actions: #{known_action_names.join(", ")}, or click:x:y / pointer:x:y / right-click:x:y / add-cursor:x:y / select:x1:y1:x2:y2 / drag:x1:y1:x2:y2 / drag-hover:x1:y1:x2:y2 / tree-press:x:y / tree-move:x:y:after / tree-release:after / tree-wheel:notches / split-drag:x / context-split-drag:width / type:text / clipboard:text / wait:seconds / attach:path / remove-attachment:n / remote-write:row:text / remote-line:id[:text]"
           Raylib.close_window
           @db.close
           exit 2

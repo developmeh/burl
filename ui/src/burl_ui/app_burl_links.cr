@@ -82,7 +82,17 @@ module Burl
       def follow_burl_link!(url : String) : Bool
         return false unless target = NoteRef.parse(url)
         return false unless note_id = resolve_burl_note(target)
+        follow_to_line!(note_id, target.line? ? resolve_burl_line(target, note_id) : nil)
+      end
 
+      # Select `note_id` and, given a `line`, enter the editor with the
+      # caret at that line's start. The jump a `burl://` link with a line
+      # makes, and an embed card's header (plan 188, slice 3) makes the
+      # same one rather than a second, so both push the same Alt+Left
+      # history through `#navigate_to!`. A nil `line` -- a note-level
+      # link, or a line that no longer resolves -- stops at the note in
+      # whatever mode the reader was in.
+      def follow_to_line!(note_id : Int64, line : Int32?) : Bool
         navigate_to!(note_id)
         # Unconditional, exactly as `#open_selected_task!` does it and
         # for its reason: `#navigate_to!` returns early when the pane is
@@ -100,8 +110,19 @@ module Burl
         # gesture they did not make. A link *with* a line has expressed
         # that opinion, and there is no caret to see outside the editor
         # -- which is #476's complaint about nav mode, one surface over.
-        return true unless target.line?
-        return true unless line = resolve_burl_line(target, note_id)
+        return true unless line
+        # A read-only note -- archived (#538), or in a file another process
+        # holds (Open 360) -- does not open for editing by a follow either:
+        # it lands on the note in nav mode, with its read-only chip and no
+        # caret, exactly as selecting it from the tree does. The tree's
+        # refusal (`#sync_body_to_selection!`) runs when the selection
+        # CHANGES, and this branch set EditBody after it, so before this
+        # guard a `burl://` link with a line opened an archived note for
+        # editing and the edit was SAVED (burl-ff's A1, plan 188; on master
+        # too), and a held file's edit would have been dropped at the
+        # flush. A card's header made both one click. The coordinator
+        # ruled the fix here, through the tree's own predicate.
+        return true if editor_refused?
 
         @mode = Mode::EditBody
         # Clamped for `#open_selected_task!`'s reason: resolving the

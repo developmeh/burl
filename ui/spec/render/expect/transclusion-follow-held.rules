@@ -1,0 +1,9 @@
+# A held file (Open 360) is read-only as a whole, and a follow does not get
+# past that either: the card header lands on the source note in nav mode,
+# with the read-only chip and no caret. Before the guard it entered EditBody,
+# where typing would be dropped at the flush with the buffer still showing it.
+mode Tree
+selected 3
+body_caret none
+footer_chip read-only
+body_text # A nested note\n\nDepth 2, with a **bold** claim, an *italic* aside, and some `inline` code.\nIt also points at [[A note nobody wrote]] and [[Welcome]], two links in one card.\ndraw, to list and to follow.\n\n- first item\n- second item\n  - a nested one\n\n```crystal\nputs "hello" # [[A note nobody wrote]] and [[Welcome]]\n```
