@@ -1,0 +1,29 @@
+# **Plan 188, images in cards, frames IMG-2 and IMG-4 (Paul, 2026-10-06:
+# approved).** Three cards quoting lines of `A nested note` that carry
+# pictures. The pictures are attached to the SOURCE only -- `attachments
+# none` below is the host -- so every one drawn here was resolved against
+# the source's attachments. On master each card drew its alt text and
+# `body_images` was empty.
+mode Tree
+selected 5
+format markdown
+attachments none
+links_out A nested note
+
+# Short (400x100) at its natural size; Tall (200x400) scaled to the image
+# row budget, 8 rows x 22 = 176 px high, aspect kept (88 wide) -- scaled,
+# not cropped; Both carries the two on one card row (IMG-4).
+body_images wide-card.png:drawn, test-card.png:drawn, wide-card.png:drawn, test-card.png:drawn
+body_image_size wide-card.png 400 100
+body_image_size test-card.png 88 176
+
+# A card's picture OPENS the source's attachment on a click (Paul,
+# 2026-10-06), through its own `embed-image:<i>` -- `open-attachment:<i>`
+# indexes the host's list, which does not hold it. Each picture has its own
+# number; the manifest lists each name twice, as it records it.
+body_actions embed-follow:0 | embed-image:0 | embed-image:0 | embed-follow:1 | embed-image:1 | embed-image:1 | embed-follow:2 | embed-image:2 | embed-image:2 | embed-image:3 | embed-image:3
+
+# The card's band runs under each picture's reserved rows: 31 laid rows.
+# Before the band fix every reserved row repainted the band over the
+# picture, which was then drawn 22 px tall whatever its size.
+body_lines 31

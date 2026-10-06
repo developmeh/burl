@@ -1,0 +1,13 @@
+# **Plan 188, images in cards, frame IMG-5.** A RICHTEXT card's image span,
+# drawn from the SOURCE note's attachment: an image span put at the start
+# of `Another one`'s pinned first line, with the picture attached to
+# `Another one` and not to the host. On master the span was left out of
+# the card and its anchor was not drawn, so `body_images` was empty.
+mode Tree
+selected 1
+format markdown
+attachments none
+body_images wide-card.png:drawn
+body_image_size wide-card.png 400 100
+body_actions embed-follow:0 | embed-image:0 | embed-follow:1
+body_lines 14

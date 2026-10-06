@@ -130,6 +130,52 @@ module Burl
       record EmbedFollow, line_id : String?, target : String
       @embed_follows = [] of EmbedFollow
 
+      # A card's picture is the SOURCE note's attachment (plan 188, IMG-2
+      # to IMG-5), and a click OPENS it, as the picture does in its own
+      # note (Paul, 2026-10-06; #87). `open-attachment:<i>` cannot carry
+      # it: that family indexes the open note's own `@attachments`. So a
+      # card image gets the next free `embed-image:<i>`, recorded here with
+      # the attachment it names, per host layout like `@embed_ticks`.
+      # Every other attachment reference in a card stays inert (lane-follow,
+      # `#card_link`): only a drawn picture is a target.
+      MAX_EMBED_IMAGES   = 64
+      EMBED_IMAGE_PREFIX = "embed-image:"
+
+      def self.embed_image_action(index : Int32) : String
+        "#{EMBED_IMAGE_PREFIX}#{index}"
+      end
+
+      @embed_images = [] of Burl::Attachment
+
+      # The SOURCE note's attachments while a card's rows are laid out, and
+      # nil otherwise: `#append_image_source` resolves against them ahead
+      # of the open note's. `@card_image_width` is the card's wrap width,
+      # `#image_max_width`'s bound while it is set.
+      @card_attachments : Array(Burl::Attachment)? = nil
+      @card_image_width : Int32? = nil
+
+      # The next free `embed-image:<i>` for a picture drawn in a card, or
+      # nil past `MAX_EMBED_IMAGES`, when it is drawn and does not open.
+      private def embed_image_slot(attachment : Burl::Attachment) : String?
+        slot = @embed_images.size
+        return nil unless slot < MAX_EMBED_IMAGES
+        @embed_images << attachment
+        App.embed_image_action(slot)
+      end
+
+      # A click on a card's picture: the SOURCE attachment, opened the way
+      # the source note's own picture opens it (`#open_attachment!`).
+      #
+      # **Only a picture that is on screen now** -- `#tick_embed!`'s "no
+      # back door", for its reason: the name has to be on a span of the
+      # body as drawn before the table is read.
+      def open_embed_image!(index : Int32) : Nil
+        name = App.embed_image_action(index)
+        return unless structured_body_lines.try(&.any? { |line| line.spans.any? { |span| span.action == name } })
+        return unless attachment = @embed_images[index]?
+        open_attachment!(attachment)
+      end
+
       # What the `index`-th tick in the last host layout names: the line's
       # id, and its text as the card drew it -- the guard
       # `TaskWrite#complete_line` compares before writing.
@@ -307,9 +353,24 @@ module Burl
         header_row = lines.size
         lines << StyledLine.new(head, indent)
 
+        # A picture reaches down over the rows reserved under it
+        # (`#reserve_image_rows`), and every row paints its band before its
+        # spans -- so a reserved row's band, painted after the picture,
+        # covered all of it but its first row (measured: a 176 px card
+        # image drawn 22 px tall). The picture's row therefore paints the
+        # band for itself and the rows it reserves, and those rows paint
+        # only the rule, which sits left of every picture.
+        covered = 0
         rows.each_with_index do |(row, row_x), k|
           bottom = k == rows.size - 1
-          spans = embed_band(band, width, top: false, bottom: bottom)
+          spans = [] of StyledSpan
+          if covered > 0
+            covered -= 1
+          else
+            covered = {image_rows_under(row), rows.size - 1 - k}.min
+            spans.concat(embed_band(band, width, top: false,
+              bottom: k + covered == rows.size - 1, rows: 1 + covered))
+          end
           spans << embed_rule(ink, top: false, bottom: bottom)
           # Every span a row pins is relative to that row's own indent,
           # which is now the card's line; the first unpinned one starts it.
@@ -336,6 +397,10 @@ module Burl
       private def source_card_rows(source : Burl::Note, block : Burl::Blocks::Block, fence : EmbedFence?,
                                    indent : Int32, width : Int32) : Array({Array(StyledSpan), Int32})
         @card_dangling = @embed_dangling[source.id]? || dangling_of(embed_source_text(source))
+        # The source's own attachments, for its images (plan 188, IMG-2 to
+        # IMG-5): read per card, as the dangling set is, and dropped with
+        # it, so nothing outside a card ever resolves against them.
+        @card_attachments = @attachment_store.list(source.id)
         if fence
           fence_card_rows(fence, width)
         else
@@ -343,21 +408,26 @@ module Burl
         end
       ensure
         @card_dangling = nil
+        @card_attachments = nil
       end
 
       # The band's rectangles for one row. The first row reaches `EMBED_PAD`
       # up into the margin row above it and the last `EMBED_PAD` down into
       # the one below; the right-hand corners lose one pixel of width on
       # the outermost row and two on the next, which is the 3px radius.
+      #
+      # `rows` is how many grid rows this one band covers: more than one
+      # only for a row holding a picture, which paints the band under the
+      # rows it reserves (see `#append_embed_card`).
       private def embed_band(color : Raylib::Color, width : Int32,
-                             top : Bool, bottom : Bool) : Array(StyledSpan)
+                             top : Bool, bottom : Bool, rows : Int32 = 1) : Array(StyledSpan)
         boxes = [] of StyledSpan
         box = ->(dy : Int32, w : Int32, h : Int32) do
           boxes << StyledSpan.new("", color, 0, x: 0, box: SpanBox.new(dy: dy, w: w, h: h))
           nil
         end
         dy = 0
-        h = ROW_HEIGHT
+        h = ROW_HEIGHT * rows
         if top
           box.call(-EMBED_PAD, width - 2, 1)
           box.call(-EMBED_PAD + 1, width - 1, 1)
@@ -367,8 +437,8 @@ module Burl
         h += EMBED_PAD - 2 if bottom
         box.call(dy, width, h)
         if bottom
-          box.call(ROW_HEIGHT + EMBED_PAD - 2, width - 1, 1)
-          box.call(ROW_HEIGHT + EMBED_PAD - 1, width - 2, 1)
+          box.call(ROW_HEIGHT * rows + EMBED_PAD - 2, width - 1, 1)
+          box.call(ROW_HEIGHT * rows + EMBED_PAD - 1, width - 2, 1)
         end
         boxes
       end
@@ -430,6 +500,9 @@ module Burl
         tick = App.embed_tick_action(slot) if line_id && slot < MAX_EMBED_TICKS
         box = nil.as(String?)
         @md_embed_tick = tick
+        # An image in the card is bounded by the width the card wraps its
+        # words at (`#image_max_width`), not by the pane.
+        @card_image_width = body_text_width - base
         laid = begin
           case format
           when "markdown" then embed_markdown_lines(text, base)
@@ -450,6 +523,7 @@ module Burl
           end
         ensure
           @md_embed_tick = nil
+          @card_image_width = nil
         end
         laid ||= wrapped_spans([StyledSpan.new(BodyDisplay.strip(text), Palette.text, size)], base)
         ticked = false
@@ -458,7 +532,10 @@ module Burl
             record_card_link!(span)
             live = tick && (span.action == tick || (box && span.action == box))
             ticked ||= !!live
-            span.copy_with(link: card_link(span), action: live ? tick : nil, src: nil)
+            # A card image keeps its `embed-image:<i>` (`#open_embed_image!`);
+            # every other action but the tick is dropped, as before.
+            kept = live ? tick : (span.action.try(&.starts_with?(EMBED_IMAGE_PREFIX)) ? span.action : nil)
+            span.copy_with(link: card_link(span), action: kept, src: nil)
           end
           {spans, line.indent - base}
         end
@@ -519,6 +596,7 @@ module Burl
       private def forget_embed_ticks! : Nil
         @embed_ticks.clear
         @embed_follows.clear
+        @embed_images.clear
         @card_links.clear
       end
 
@@ -646,10 +724,12 @@ module Burl
       # it yet (schema.sql); `notes.rich_spans` is what the note holds.
       #
       # Refuses rather than guesses: a line whose block text is not the one
-      # drawn, or no such block, draws plain. **An image span is left out**
-      # -- its picture would resolve against the host's attachments, which
-      # the markdown arm refuses for the same reason (`@md_embedding` in
-      # `#append_image`) -- so its anchor character is not drawn. A link is
+      # drawn, or no such block, draws plain. **An image span draws the
+      # SOURCE note's picture** (plan 188, frame IMG-5), through the same
+      # `#append_image_source` the reading view uses, against
+      # `@card_attachments` -- until then it was left out and its anchor
+      # was not drawn, because it would have resolved against the host's
+      # attachments. A link is
       # coloured against the SOURCE's dangling set (`@card_dangling`, which
       # `#append_rich_run` reads through `#dangling_link?`), and the card
       # keeps its `link` on the same terms as prose (`#card_link`).
@@ -670,7 +750,10 @@ module Burl
         size = @settings.font_size
         spans = [] of StyledSpan
         RichText.runs(line_spans, line.size).each do |(from, to, span)|
-          next if span.try(&.image_src)
+          if src = span.try(&.image_src)
+            append_image_source(spans, src, "", size, rich_face(span), false)
+            next
+          end
           append_rich_run(spans, line, from, to, rich_color(span), size, links, rich_face(span))
         end
         wrapped_spans(spans, base)

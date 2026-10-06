@@ -183,9 +183,14 @@ module Burl
       #
       # `Settings#image_scale_percent` then scales it (#261). That can
       # only reduce, so the pane's own edge stays the ceiling.
+      #
+      # Inside an embed card the card's own text width is the edge
+      # (`@card_image_width`, set by `#embed_rows`): the card wraps its
+      # line at that width, and a picture wider than the words beside it
+      # would run out of the band (plan 188, frame IMG-2's callout).
       private def image_max_width : Int32
         InlineImages.scaled_bound(
-          InlineImages.max_width(@body_pane_width, @md_indent),
+          @card_image_width || InlineImages.max_width(@body_pane_width, @md_indent),
           @settings.image_scale_percent_clamped)
       end
 
@@ -236,7 +241,11 @@ module Burl
       private def append_image_source(spans : Array(StyledSpan), url : String?,
                                       alt : String, size : Int32,
                                       face : Fonts::Face, strike : Bool) : Nil
-        attachment = AttachmentRefs.resolve(@attachments, url)
+        # In a card, the SOURCE note's attachments (plan 188, Paul
+        # 2026-10-05: "a card draws the SOURCE note's image"): a card is
+        # another note's line, and the file its image names is attached
+        # there, not to the note the card sits in.
+        attachment = AttachmentRefs.resolve(@card_attachments || @attachments, url)
         unless attachment
           spans << unavailable_image_span(alt, url.presence || "(no source)",
             ImageFailure::Missing, size, face, strike)
@@ -280,7 +289,7 @@ module Burl
             box: SpanBox.new(dy: 0, w: w, h: h),
             image: SpanImage.new(name: attachment.filename, state: IMAGE_STATE_DRAWN,
               texture: entry.texture),
-            action: attachment_action_for(attachment))
+            action: @card_attachments ? embed_image_slot(attachment) : attachment_action_for(attachment))
         end
       end
 
