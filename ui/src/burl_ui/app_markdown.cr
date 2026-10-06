@@ -771,7 +771,11 @@ module Burl
         cells.each do |row|
           row.each_with_index do |spans, k|
             next if k >= columns
-            width = spans.sum { |span| span_width(span) }
+            # The wrapper's own measure of the cell on one row, ceiled:
+            # summing `#span_width` rounded each run and could fall below
+            # where the last glyph is drawn, and `#wrap_rows` then broke
+            # the widest cell's last word into a column sized for it.
+            width = wrap_rows_widest(spans, Int32::MAX)[1].ceil.to_i
             natural[k] = width if width > natural[k]
             word = widest_word(spans)
             minimum[k] = word if word > minimum[k]

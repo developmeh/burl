@@ -2961,6 +2961,7 @@ module Burl
         # editor or on the plain path reports no structural rendering
         # rather than the last one that happened to be drawn.
         @body_drawn = ""
+        forget_rows_past_pane!
         # Cleared here rather than in `#draw`, beside the other
         # drawn-record lists: this pane is the only thing that fills it,
         # and an early `return` below (no note selected) has to leave

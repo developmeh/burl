@@ -34,3 +34,16 @@ body_link_covers 420 60 Getting started
 # paste round-tripped through `sync_links!` -- a cell's link is a real
 # link in the graph and not merely blue text.
 links_out Getting started
+
+# lane-wrapdrop, burl-ff's W1: a column sized at its natural width must
+# hold its widest cell on one row. `plain text` is that cell for the
+# Note column, and on 2a088191 it drew as `plain` over `text`: the
+# column summed rounded run widths while the wrapper measured the pen
+# unrounded, so the cell's own advance overran the width it was given.
+# The column is now sized by the wrapper's own extent, ceiled.
+body_drawn NoteWhy\n[[Gettingthe\nstarted]]fixture\ntarget\nplain textan aside\nthat is\nlong\nenough to\nwrap\ninside its\nown\ncolumn
+
+# I1: this table fills the pane, so each row's last cell hit box (zero
+# alpha, half a gutter past its column) reached 6 px past the pane, and
+# every row read 166 of 160 with nothing cut. Rows are measured by ink.
+body_rows_fit

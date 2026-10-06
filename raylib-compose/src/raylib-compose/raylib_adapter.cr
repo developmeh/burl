@@ -253,6 +253,13 @@ module RaylibCompose
     # Drawing and pen-walking have to agree about which font that
     # was, so the swap is replicated rather than assumed away.
     font = Raylib.get_font_default if font.texture.id == 0
+    # And before a window exists the default font is not loaded either:
+    # no glyph table at all, which `MeasureTextEx` answers with zero for
+    # a font with no texture. This answers the same rather than reading
+    # through a null `glyphs`, which is what an `App` built by a spec did
+    # once the wrap began walking the pen (lane-wrapdrop) -- signal 11 in
+    # the ui suite, the first time a spec laid out a heading.
+    return 0.0_f32 if font.glyphs.null?
 
     scale_factor = size.to_f32 / font.base_size.to_f32
     offset_x = 0.0_f32

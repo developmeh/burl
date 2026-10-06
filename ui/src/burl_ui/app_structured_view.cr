@@ -1,5 +1,6 @@
 require "./link_rule"
 require "./link_break"
+require "./row_extent"
 require "./app"
 
 module Burl
@@ -371,6 +372,62 @@ module Burl
       @body_drawn_memo = ""
       @body_actions_memo = [] of String
 
+      # Every laid-out row whose glyphs `#place_structured` puts past the
+      # pane's right edge, as `{row, extent, width}` in pixels from the
+      # text's left edge -- the manifest's `body_rows_past_pane`. Ink
+      # cannot answer this: the scissor stops it at the pane, so a row
+      # that fits to its last pixel and a row cut short leave the same
+      # last column inked (lane-wrapdrop measured both). Filled by
+      # `#draw_structured` on the memo `@body_drawn` uses, and cleared
+      # on `@body_drawn`'s terms by `#forget_rows_past_pane!`.
+      @body_rows_past_pane = [] of {Int32, Int32, Int32}
+      @body_rows_past_pane_memo = [] of {Int32, Int32, Int32}
+
+      getter body_rows_past_pane : Array({Int32, Int32, Int32})
+
+      private def forget_rows_past_pane! : Nil
+        @body_rows_past_pane = [] of {Int32, Int32, Int32}
+      end
+
+      # The rows of `lines` that end past `body_text_width`, by
+      # `#place_structured`'s arithmetic: the indent, a pinned span's `x`,
+      # and `#span_width` per span. A wide table or an unbroken word past
+      # the edge is listed too; those overflow on purpose, and a rule
+      # asks only of a scenario it was written for.
+      #
+      # A row's extent is where its last INK ends, so a span that draws
+      # nothing moves the pen and is not counted. A table's cell hit boxes
+      # are such spans (`TABLE_CELL_HIT`, zero alpha): each reaches half a
+      # gutter past its column, and counted as ink they listed every row of
+      # a pane-filling table as 6 px past the pane with nothing cut
+      # (burl-ff, 2026-10-06: 366 of 360 with ink ending at 358;
+      # `markdown-table-wikilink` read 166 of 160 on every row).
+      private def rows_past_pane(lines : Array(StyledLine)) : Array({Int32, Int32, Int32})
+        width = body_text_width
+        past = [] of {Int32, Int32, Int32}
+        lines.each_with_index do |line, i|
+          x = line.indent
+          extent = 0
+          line.spans.each do |span|
+            if pinned = span.x
+              x = line.indent + pinned
+            end
+            x += span_width(span)
+            extent = {extent, x}.max if inks?(span)
+          end
+          past << {i, extent, width} if extent > width
+        end
+        past
+      end
+
+      # Whether `span` puts anything on the frame: `#draw_structured`'s own
+      # rule, "zero alpha means geometry, not ink", for a box that carries
+      # no image. Text, even in a transparent colour, is not asked about
+      # here -- nothing draws text that way.
+      private def inks?(span : StyledSpan) : Bool
+        !(span.box && span.image.nil? && span.color.a.zero?)
+      end
+
       private def draw_structured(lines : Array(StyledLine)) : Nil
         @body_lines = lines.size
         stale = !lines.same?(@body_drawn_for)
@@ -402,6 +459,8 @@ module Burl
         # meet in a day.
         @body_actions_memo = lines.flat_map { |l| l.spans.compact_map(&.action) } if stale
         @body_actions = @body_actions_memo
+        @body_rows_past_pane_memo = rows_past_pane(lines) if stale
+        @body_rows_past_pane = @body_rows_past_pane_memo
         @body_scroll.update(lines.size, body_visible_rows)
         place_structured(lines).each do |placed|
           span = placed.span
@@ -789,10 +848,24 @@ module Burl
       # second wrapper would be a second set of answers to "does this
       # word fit".
       private def wrap_rows(spans : Array(StyledSpan), max_width : Int32) : Array(Array(StyledSpan))
+        wrap_rows_widest(spans, max_width)[0]
+      end
+
+      # `#wrap_rows`, and the widest row it made as `RowExtent` measures it
+      # -- where that row's last glyph is drawn, unrounded. `#append_table`
+      # sizes a column by it, so a column and the wrapper that fills it
+      # answer "does this fit" by one rule (lane-wrapdrop, burl-ff's
+      # finding: a column sized by summing rounded span widths was
+      # narrower than its own widest cell's drawn extent whenever that
+      # rounded down, and the cell's last word wrapped).
+      private def wrap_rows_widest(spans : Array(StyledSpan), max_width : Int32) : {Array(Array(StyledSpan)), Float32}
         max_width = {max_width, 1}.max
+        widest = 0_f32
         lines = [] of Array(StyledSpan)
         current = [] of StyledSpan
-        x = 0
+        # Where `current`'s last glyph will be drawn: not a sum of word
+        # widths, which is what let a row run past the pane (`RowExtent`).
+        row = RowExtent(StyledSpan).new
         pending = false
         # #476: the source offset of the whitespace a pending space stands
         # for. The space is drawn in the *following* run's style (below),
@@ -806,9 +879,10 @@ module Burl
           # when `current` is empty, because two breaks in a row mean a
           # blank line and dropping one would silently swallow it.
           if span.hard_break
+            widest = {widest, row.width}.max
             lines << coalesce(current)
             current = [] of StyledSpan
-            x = 0
+            row = RowExtent(StyledSpan).new
             pending = false
             next
           end
@@ -821,23 +895,26 @@ module Burl
           # unbreakable word does, and like an over-wide word it is
           # left to overflow rather than shrunk: the shrinking already
           # happened, in `InlineImages.fit`.
-          if box = span.box
-            gap = pending ? measure_text(" ", span.size, span.face) : 0
-            if !current.empty? && x + gap + box.w > max_width
+          if span.box
+            space = StyledSpan.new(" ", span.color, span.size, span.link,
+              face: span.face, strike: span.strike, underline: span.underline,
+              action: span.action,
+              src: pending_src.try { |o| [o] })
+            fitted = row_with(pending ? row_with(row, space) : row, span)
+            if !current.empty? && fitted.width > max_width
+              widest = {widest, row.width}.max
               lines << coalesce(current)
               current = [] of StyledSpan
-              x = 0
+              row = row_with(RowExtent(StyledSpan).new, span)
               pending = false
-            elsif pending
-              current << StyledSpan.new(" ", span.color, span.size, span.link,
-                face: span.face, strike: span.strike, underline: span.underline,
-                action: span.action,
-                src: pending_src.try { |o| [o] })
-              x += gap
-              pending = false
+            else
+              if pending
+                current << space
+                pending = false
+              end
+              row = fitted
             end
             current << span
-            x += box.w
             next
           end
           span.text.scan(/\s+|\S+/) do |match|
@@ -849,7 +926,6 @@ module Burl
               end
               next
             end
-            gap = pending ? measure_text(" ", span.size, span.face) : 0
             width = measure_text(token, span.size, span.face)
             # A link wider than the row: every row of it but the last is
             # a line of its own, and the last is left open for whatever
@@ -860,6 +936,7 @@ module Burl
             # line end, as it is for a word that moves down.
             if span.link && width > max_width
               unless current.empty?
+                widest = {widest, row.width}.max
                 lines << coalesce(current)
                 current = [] of StyledSpan
               end
@@ -872,47 +949,21 @@ module Burl
                   action: span.action,
                   src: span.src.try(&.[match.begin + from, count]?))
                 if i < rows.size - 1
+                  widest = {widest, row_with(RowExtent(StyledSpan).new, piece).width}.max
                   lines << coalesce([piece])
                 else
                   current = [piece]
-                  x = measure_text(piece.text, span.size, span.face)
+                  row = row_with(RowExtent(StyledSpan).new, piece)
                 end
               end
               next
             end
-            if !current.empty? && x + gap + width > max_width
-              lines << coalesce(current)
-              current = [] of StyledSpan
-              x = 0
-              pending = false
-            elsif pending
-              # The separating space takes the *following* run's style,
-              # `link` and `action` included -- which is what puts the
-              # space inside
-              # `[[Getting started]]` back together with both of its
-              # halves in `#coalesce` below. It also means the space
-              # before a link belongs to the link, widening its click
-              # target by one space; that is the same latitude the
-              # colour has always had (this span has been drawn in
-              # `Palette.link` since D7 -- a space has no ink to show
-              # it) and is worth strictly more than the alternative,
-              # which is
-              # two blue runs measured separately and drawn a pixel
-              # apart.
-              current << StyledSpan.new(" ", span.color, span.size, span.link,
-                image: span.image,
-                face: span.face, strike: span.strike, underline: span.underline,
-                action: span.action,
-                src: pending_src.try { |o| [o] })
-              x += gap
-              pending = false
-            end
             # `image` survives the wrap the way `link` and `action` do,
-            # and it is on the separating space above for the same
-            # reason it is on them (#87). A failed image is a run of
-            # ordinary text saying so, and it has to reach the manifest
-            # as an image or the "degrade, do not go silent" half of the
-            # ticket is unassertable.
+            # and it is on the separating space for the same reason it is
+            # on them (#87). A failed image is a run of ordinary text
+            # saying so, and it has to reach the manifest as an image or
+            # the "degrade, do not go silent" half of the ticket is
+            # unassertable.
             #
             # Withholding it from the space was tried first, on the
             # grounds that a space has no ink and the manifest's
@@ -926,16 +977,61 @@ module Burl
             # goldens learning. With the payload on the space the whole
             # run merges back into one span, and there is no lone space
             # left to record.
-            current << StyledSpan.new(token, span.color, span.size, span.link,
+            word = StyledSpan.new(token, span.color, span.size, span.link,
               image: span.image,
               face: span.face, strike: span.strike, underline: span.underline,
               action: span.action,
               src: span.src.try(&.[match.begin, token.size]?))
-            x += width
+            # The separating space takes the *following* run's style,
+            # `link` and `action` included -- which is what puts the
+            # space inside `[[Getting started]]` back together with both
+            # of its halves in `#coalesce` below. It also means the space
+            # before a link belongs to the link, widening its click
+            # target by one space; that is the same latitude the colour
+            # has always had (this span has been drawn in `Palette.link`
+            # since D7 -- a space has no ink to show it) and is worth
+            # strictly more than the alternative, which is two blue runs
+            # measured separately and drawn a pixel apart.
+            space = StyledSpan.new(" ", span.color, span.size, span.link,
+              image: span.image,
+              face: span.face, strike: span.strike, underline: span.underline,
+              action: span.action,
+              src: pending_src.try { |o| [o] })
+            fitted = row_with(pending ? row_with(row, space) : row, word)
+            if !current.empty? && fitted.width > max_width
+              widest = {widest, row.width}.max
+              lines << coalesce(current)
+              current = [] of StyledSpan
+              row = row_with(RowExtent(StyledSpan).new, word)
+              pending = false
+            else
+              if pending
+                current << space
+                pending = false
+              end
+              row = fitted
+            end
+            current << word
           end
         end
-        lines << coalesce(current) unless current.empty?
-        lines
+        unless current.empty?
+          widest = {widest, row.width}.max
+          lines << coalesce(current)
+        end
+        {lines, widest}
+      end
+
+      # `row` with `piece` drawn after it, as `#place_structured` will draw
+      # it: in the open run when `#coalesce` would merge them, as a new run
+      # otherwise. See `RowExtent`.
+      private def row_with(row : RowExtent(StyledSpan), piece : StyledSpan) : RowExtent(StyledSpan)
+        if box = piece.box
+          return row.add_box(box.w) { |text, run| measure_text(text, run.size, run.face) }
+        end
+        same = row.style.try { |run| same_run?(run, piece) } || false
+        row.add(piece.text, piece, same, pen_advance(piece.text, piece.size, piece.face)) do |text, run|
+          measure_text(text, run.size, run.face)
+        end
       end
 
       # The widest run of non-whitespace in `spans` -- a cell's
@@ -1044,11 +1140,7 @@ module Burl
           # reason `action` does: `#wrap_rows` splits
           # `[image not attached: a.png]` into five tokens on the way to
           # measuring them, and this is what puts them back.
-          if last && span.x.nil? && span.box.nil? && last.box.nil? &&
-             last.color == span.color && last.size == span.size && last.link == span.link &&
-             last.image == span.image &&
-             last.face == span.face && last.strike == span.strike &&
-             last.underline == span.underline && last.action == span.action
+          if last && same_run?(last, span)
             merged[-1] = StyledSpan.new(last.text + span.text, last.color, last.size, last.link,
               x: last.x, box: last.box, image: last.image,
               face: last.face, strike: last.strike,
@@ -1059,6 +1151,19 @@ module Burl
           end
         end
         merged
+      end
+
+      # Whether `span` drawn after `last` merges into `last`'s run --
+      # `#coalesce`'s rule, and the reasons for each term are above it.
+      # A method because `#wrap_rows` asks it too (`#row_with`): the width
+      # the wrapper counts is the width of the runs this makes, so the two
+      # must agree on where a run ends.
+      private def same_run?(last : StyledSpan, span : StyledSpan) : Bool
+        span.x.nil? && span.box.nil? && last.box.nil? &&
+          last.color == span.color && last.size == span.size && last.link == span.link &&
+          last.image == span.image &&
+          last.face == span.face && last.strike == span.strike &&
+          last.underline == span.underline && last.action == span.action
       end
 
       # Two runs' `src` joined the way their text is: nil only when

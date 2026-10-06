@@ -28,5 +28,5 @@ ui/src/burl_ui/app_markdown.cr append_table def-lines over-60
 ui/src/burl_ui/app_matrix.cr matrix_layout def-lines over-60
 ui/src/burl_ui/app_script.cr run_script_step def-lines over-60
 ui/src/burl_ui/app_settings.cr draw_settings_row def-lines over-60
-ui/src/burl_ui/app_structured_view.cr wrap_rows def-lines over-60
+ui/src/burl_ui/app_structured_view.cr wrap_rows_widest def-lines over-60
 ui/src/burl_ui/markdown.cr self.snapshot def-lines over-60

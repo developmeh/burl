@@ -10,8 +10,8 @@ mode Tree
 format todotxt
 view none
 body_text (A) Ship the release due:2026-08-25\n(B) 2026-08-23 Draft the summary due:2026-08-25\n2026-08-23 Water the plants rec:1m due:2026-08-31\n(C) 2026-08-23 File the receipts due:2026-07-28\n2026-08-23 Send the invoice due:2026-09-02\n2026-08-23 Pay the tax due:2026-12-01\n2026-08-23 Book flights due:tomorrow\n2026-08-23 Renew the passport due:2026-13-45\n2026-08-23 Tidy the bench dir
-body_drawn [ ] (A) Ship the release\ndue:2026-08-25\n[ ] (B) Draft the\nsummary\ndue:2026-08-25\n[ ] Water the plants\nrec:1m\ndue:2026-08-31\n[ ] (C) File the receipts\ndue:2026-07-28\n[ ] Send the invoice\ndue:2026-09-02\n[ ] Pay the tax\ndue:2026-12-01\n[ ] Book flights\ndue:tomorrow\n[ ] Renew the\npassport\ndue:2026-13-45\n[ ] Tidy the bench dir
-body_lines 20
+body_drawn [ ] (A) Ship the\nrelease\ndue:2026-08-25\n[ ] (B) Draft the\nsummary\ndue:2026-08-25\n[ ] Water the plants\nrec:1m\ndue:2026-08-31\n[ ] (C) File the receipts\ndue:2026-07-28\n[ ] Send the invoice\ndue:2026-09-02\n[ ] Pay the tax\ndue:2026-12-01\n[ ] Book flights\ndue:tomorrow\n[ ] Renew the\npassport\ndue:2026-13-45\n[ ] Tidy the bench dir
+body_lines 21
 
 # **The month is not reset by leaving.** `#reset_calendar_view!` runs
 # on a selection *move*, not on a view change, which is

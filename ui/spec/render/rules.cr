@@ -283,6 +283,11 @@ class Manifest
   # three meant the same thing: there is no read-only rendering here to
   # compare against.
   getter body_drawn : String
+  # The rows of that rendering drawn past the pane's right edge, as
+  # `{row, extent, width}` (lane-wrapdrop). Nil for a manifest that
+  # predates the field -- NOT empty: empty is the answer "every row fits",
+  # and a manifest that never measured must not be able to give it.
+  getter body_rows_past_pane : Array({Int32, Int32, Int32})?
   # Which `notes.format` the body pane drew under (ticket #2). Empty for
   # a manifest that predates format switching, and for any frame with no
   # note selected -- which is what those frames meant.
@@ -733,6 +738,7 @@ class Manifest
     @body_text = j["body_text"]?.try(&.as_s) || ""
     @guidance_edit = j["guidance_edit"]?.try(&.as_s) || ""
     @body_drawn = j["body_drawn"]?.try(&.as_s) || ""
+    @body_rows_past_pane = j["body_rows_past_pane"]?.try(&.as_a.map { |r| a = r.as_a; {a[0].as_i, a[1].as_i, a[2].as_i} })
     @format = j["format"]?.try(&.as_s) || ""
     @extension = j["extension"]?.try(&.as_s) || ""
     @view = j["view"]?.try(&.as_s) || ""
@@ -1848,6 +1854,7 @@ class Rules
   #   body_text Start here.
   #   body_drawn [x] Call Mom
   #   body_lines 2
+  #   body_rows_fit
   #   setting font_size 20
   #   format todotxt
   #   view matrix
@@ -2865,6 +2872,31 @@ class Rules
         body_lines_want = parts[1].to_i
         check "expected #{body_lines_want} wrapped body line(s), got #{@manifest.body_lines}" do
           @manifest.body_lines == body_lines_want
+        end
+      when "body_rows_fit"
+        # `body_rows_fit` -- **no row of the rendering is drawn past the
+        # pane's right edge** (lane-wrapdrop, plan note 188's backlog).
+        #
+        # The wrap summed rounded word widths while the drawing advanced
+        # by the unrounded ones, so a row it counted as fitting could be
+        # drawn up to ten pixels wider than the pane, and the scissor
+        # cut the end of it off -- `called yet.` drawn as `called ye`.
+        # Nothing on the frame can say so: the cut row and a row that
+        # fits to its last pixel both ink the pane's last column, which
+        # is why this reads the manifest's placement and not the pixels.
+        # The text is not lost from `body_drawn` either -- it was laid
+        # out, just never seen -- so that rule cannot catch it alone.
+        #
+        # Asserted only where a scenario chose text that lands near the
+        # edge. A table wider than the pane, or a word wider than it,
+        # overflows on purpose and is listed by the field all the same.
+        if past = @manifest.body_rows_past_pane
+          described = past.map { |(row, extent, width)| "row #{row} ends at #{extent}px of #{width}" }
+          check "expected every body row inside the pane, got #{described.empty? ? "none past it" : described.join(", ")}" do
+            past.empty?
+          end
+        else
+          check "body_rows_fit needs body_rows_past_pane in the manifest, which this one does not carry" { false }
         end
       when "rich_spans"
         # The rich-text spans the app is holding, as JSON, exactly as
