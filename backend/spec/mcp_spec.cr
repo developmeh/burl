@@ -7913,7 +7913,7 @@ describe "the MCP surface on a file from the future" do
       notes = Burl::Notes.new(db.db)
       notes.create(nil, "Alpha", body: "one")
 
-      future = "burl-note-v#{Burl::Merkle.split_tag(Burl::Merkle::NOTE_TAG).not_nil![1] + 1}"
+      future = "burl-note-v#{Burl::Merkle.note_tags.max_of { |t| Burl::Merkle.split_tag(t).not_nil![1] } + 1}"
       db.db.query_all("SELECT hex(hash), body FROM objects WHERE kind = 'note'",
         as: {String, String}).each do |(hex, body)|
         ahead = "#{future.bytesize}:#{future}," + body.byte_slice(body.index(',').not_nil! + 1)

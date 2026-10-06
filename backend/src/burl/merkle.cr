@@ -313,6 +313,35 @@ module Burl
     SETTINGS_TAG = "burl-settings-v1"
     GUIDANCE_TAG = "burl-guidance-v1"
 
+    # ## v8 is not a bump: TWO note tags are current (ADR-0052)
+    #
+    # A note carrying annotations serialises as `burl-note-v8`: every v7
+    # field unchanged, plus one more edge -- its annotations object --
+    # after the guidance edge and before the blocks. A note carrying none
+    # serialises as `NOTE_TAG`, **byte for byte what v7 wrote**, so
+    # annotations rehash only the notes that have them, v7 history stays
+    # revertable, and an older build refuses (through #563's
+    # `FromTheFuture`) only where it meets an annotated note.
+    #
+    # **The tag is the marker.** v7 says "no annotations edge", v8 says
+    # "exactly one", so the body needs no `+`/`-` of its own -- which is
+    # also what keeps an unannotated note's bytes unchanged.
+    #
+    # Every reader that used to compare against one note tag goes
+    # through `.note_tags` instead. That list is the ruling's condition,
+    # and a reader left on `NOTE_TAG` alone is wrong in a specific way:
+    # it calls every annotated note superseded, which in
+    # `Migrate.drop_superseded_objects!` is a DELETE.
+    ANNOTATED_NOTE_TAG = "burl-note-v8"
+    ANNOTATIONS_TAG    = "burl-annotations-v1"
+    ANNOTATION_TAG     = "burl-annotation-v1"
+
+    NOTE_TAGS = {NOTE_TAG, ANNOTATED_NOTE_TAG}
+
+    def self.note_tags : Tuple(String, String)
+      NOTE_TAGS
+    end
+
     # ## The superseded note tags are GONE, and that is a disposition
     # rather than a leftover (#542)
     #
@@ -469,7 +498,29 @@ module Burl
       # "what an older tag reads back as"; it is the note saying it has
       # no guidance. The default is here so a caller building a note
       # object by hand need not spell it.
-      guidance : String? = nil
+      guidance : String? = nil,
+      # ADR-0052. The annotations object's hash -- the edge after the
+      # guidance edge -- for a `burl-note-v8` note, and nil for a v7 one.
+      # Nil is a state: the tag says there is no edge.
+      annotations : String? = nil
+
+    # A parsed annotations object (ADR-0052): one note's remarks, in
+    # `(at, stable_id)` order, as `ANNOTATION_TAG` hashes off its edges.
+    record AnnotationsObject,
+      hash : String,
+      members : Array(String)
+
+    # One remark as it travels. Everything but `retired_at`, which is
+    # each file's own fact (the coordinator's ruling, 2026-10-05), and
+    # the note's id, which the note naming the object already carries.
+    record AnnotationObject,
+      hash : String,
+      stable_id : String,
+      line_stable_id : String,
+      author : String,
+      at : String,
+      line_text : String,
+      text : String
 
     # A parsed block object.
     record BlockObject,
@@ -605,9 +656,12 @@ module Burl
     def self.serialize_note(row : Row, parent_stable_id : String?,
                             block_count : Int32, child_count : Int32,
                             attached : Attached = Attached.none,
-                            has_guidance : Bool = false) : String
+                            has_guidance : Bool = false,
+                            has_annotations : Bool = false) : String
       String.build do |io|
-        net(io, NOTE_TAG)
+        # ADR-0052: the tag is the only byte that differs. An unannotated
+        # note writes exactly what v7 wrote; see `NOTE_TAGS`.
+        net(io, has_annotations ? ANNOTATED_NOTE_TAG : NOTE_TAG)
         net(io, row.stable_id)
         opt(io, parent_stable_id)
         net(io, row.sort_key)
@@ -772,6 +826,50 @@ module Burl
       end
     end
 
+    # ADR-0052: a note's annotations object, a count over its member
+    # edges, in `(at, stable_id)` order -- the callers sort. No note id,
+    # for `serialize_guidance`'s reason.
+    def self.serialize_annotations(count : Int32) : String
+      String.build do |io|
+        net(io, ANNOTATIONS_TAG)
+        net(io, count.to_s)
+      end
+    end
+
+    # One remark. **`at` and `line_text` are inside** (the coordinator's
+    # ruling): both are minted once and carried, so they are content.
+    # **`retired_at` is not**, so two copies never conflict over when each
+    # noticed its line had gone. `line_stable_id` is inside because the
+    # anchor is what a receiver needs to place the remark at all.
+    def self.serialize_annotation(stable_id : String, line_stable_id : String,
+                                  author : String, at : String,
+                                  line_text : String, text : String) : String
+      String.build do |io|
+        net(io, ANNOTATION_TAG)
+        net(io, stable_id)
+        net(io, line_stable_id)
+        net(io, author)
+        net(io, at)
+        net(io, line_text)
+        net(io, text)
+      end
+    end
+
+    def self.annotation_blob(row : Annotations::Annotation) : Blob
+      Blob.of("annotation", serialize_annotation(row.stable_id, row.line_stable_id,
+        row.author, row.at, row.line_text, row.text), [] of String)
+    end
+
+    # The annotations blob over `rows` and its leaves, or nil for none --
+    # nil rather than an empty object, for `#guidance_blob`'s reason: a
+    # note with no remark must serialise as the v7 note it was.
+    def self.annotations_blob(rows : Array(Annotations::Annotation)) : {Blob, Array(Blob)}?
+      return nil if rows.empty?
+      leaves = rows.sort_by { |row| {row.at, row.stable_id} }.map { |row| annotation_blob(row) }
+      hashes = leaves.map(&.hash)
+      {Blob.of("annotations", serialize_annotations(hashes.size), hashes), leaves}
+    end
+
     # The bytes the file's pins hash to: every `(key, value)` in key
     # order, and nothing that is not a pin. Callers sort; this writes
     # what it is given, so a reader can prove the order from the bytes.
@@ -907,9 +1005,12 @@ module Burl
                         edges : Array(String)) : NoteObject
       reader = Reader.new(text)
       tag = reader.net
-      unless tag == NOTE_TAG
+      # Exactly the two current tags (ADR-0052), and still exact: v6, v9
+      # and a block tag in a note's slot all refuse as before.
+      unless NOTE_TAGS.includes?(tag)
         refuse_tag(hash, NOTE_TAG, tag)
       end
+      has_annotations = tag == ANNOTATED_NOTE_TAG
       stable_id = reader.net
       parent_stable_id = reader.opt
       sort_key = reader.net
@@ -957,16 +1058,47 @@ module Burl
       # there is at most one, so a count would admit a state the marker
       # cannot spell.
       guidance_count = has_guidance ? 1 : 0
-      unless edges.size == guidance_count + block_count + child_count
+      # ADR-0052: counted by the tag, for the guidance edge's reason --
+      # there is at most one.
+      annotations_count = has_annotations ? 1 : 0
+      head = guidance_count + annotations_count
+      unless edges.size == head + block_count + child_count
         raise Error.new(
-          "#{hash} names #{guidance_count} guidance object(s), #{block_count} block(s) " \
+          "#{hash} names #{guidance_count} guidance object(s), #{annotations_count} " \
+          "annotations object(s), #{block_count} block(s) " \
           "and #{child_count} child note(s) but has #{edges.size} edge(s)")
       end
       NoteObject.new(hash, stable_id, parent_stable_id, sort_key, title,
         format, extension, icon, rich_spans, archived,
-        edges[guidance_count, block_count],
-        edges[guidance_count + block_count, child_count],
-        attached, has_guidance ? edges[0] : nil)
+        edges[head, block_count],
+        edges[head + block_count, child_count],
+        attached, has_guidance ? edges[0] : nil,
+        has_annotations ? edges[guidance_count] : nil)
+    end
+
+    # ADR-0052. Strict for `.parse_guidance`'s reason, with its failure
+    # mode: the count must consume the edges exactly.
+    def self.parse_annotations(hash : String, text : String,
+                               edges : Array(String)) : AnnotationsObject
+      reader = Reader.new(text)
+      tag = reader.net
+      refuse_tag(hash, ANNOTATIONS_TAG, tag) unless tag == ANNOTATIONS_TAG
+      count = reader.net.to_i? || raise Error.new("annotation count is not a number")
+      reader.done!
+      unless edges.size == count
+        raise Error.new("#{hash} names #{count} annotation(s) but has #{edges.size} edge(s)")
+      end
+      AnnotationsObject.new(hash, edges)
+    end
+
+    def self.parse_annotation(hash : String, text : String) : AnnotationObject
+      reader = Reader.new(text)
+      tag = reader.net
+      refuse_tag(hash, ANNOTATION_TAG, tag) unless tag == ANNOTATION_TAG
+      object = AnnotationObject.new(hash, reader.net, reader.net, reader.net,
+        reader.net, reader.net, reader.net)
+      reader.done!
+      object
     end
 
     # #525. Strict for `.parse_note`'s reason: a guidance object that
@@ -1133,7 +1265,12 @@ module Burl
     def self.other_note_tag?(tag : String) : Bool
       theirs = split_tag(tag) || return false
       mine = split_tag(NOTE_TAG).not_nil!
-      theirs[0] == mine[0] && theirs[1] != mine[1]
+      # ADR-0052: "a version this build does not write" is now "neither
+      # of `NOTE_TAGS`". Comparing against `NOTE_TAG` alone would call
+      # every unannotated note OTHER under a build that writes v8, and
+      # `Guidance#object_for` would then hand back no guidance for any
+      # of them.
+      theirs[0] == mine[0] && !NOTE_TAGS.includes?(tag)
     end
 
     # The bare tag the object at `hash` opens with -- `burl-note-v6` --
@@ -1179,17 +1316,24 @@ module Burl
     # spelled out somewhere else would be a third.
     def self.expected_tag(kind : String) : String?
       case kind
-      when "note"     then NOTE_TAG
-      when "root"     then ROOT_TAG
-      when "block"    then BLOCK_TAG
-      when "settings" then SETTINGS_TAG
-      when "guidance" then GUIDANCE_TAG
+      when "note"        then NOTE_TAG
+      when "root"        then ROOT_TAG
+      when "block"       then BLOCK_TAG
+      when "settings"    then SETTINGS_TAG
+      when "guidance"    then GUIDANCE_TAG
+      when "annotations" then ANNOTATIONS_TAG
+      when "annotation"  then ANNOTATION_TAG
       end
     end
 
     # Every tag this build writes, for a reader that has a tag in hand
     # and no kind to look it up by.
-    ALL_TAGS = {NOTE_TAG, ROOT_TAG, BLOCK_TAG, SETTINGS_TAG, GUIDANCE_TAG}
+    #
+    # Both note tags (ADR-0052): `.tag_from_the_future?` takes the highest
+    # version per stem from this list, so without v8 here a build that
+    # writes v8 would call its own annotated notes "from the future".
+    ALL_TAGS = {NOTE_TAG, ANNOTATED_NOTE_TAG, ROOT_TAG, BLOCK_TAG, SETTINGS_TAG, GUIDANCE_TAG,
+                ANNOTATIONS_TAG, ANNOTATION_TAG}
 
     # A tag split into its stem and its version -- `burl-note-v7` into
     # `{"burl-note", 7}` -- or nil for anything not of that shape.
@@ -1222,11 +1366,21 @@ module Burl
     # refusal somebody can read and act on, while the cost of a false
     # `false` is a notebook silently rewritten backwards. Those are not
     # symmetric and this is not the place to be even-handed about them.
-    def self.tag_from_the_future?(tag : String) : Bool
+    #
+    # `known` is the tag set of the build asking, and defaults to this
+    # one's. It is a parameter so a spec can BE an older build -- one
+    # whose list stops at `burl-note-v7` -- and watch it meet a v8 note
+    # (ADR-0052, the coordinator's condition 5). Nothing in `src` passes
+    # it.
+    def self.tag_from_the_future?(tag : String, known : Enumerable(String) = ALL_TAGS) : Bool
       theirs = split_tag(tag) || return true
-      mine = ALL_TAGS.each.compact_map { |t| split_tag(t) }.find { |s| s[0] == theirs[0] }
-      return true unless mine
-      theirs[1] > mine[1]
+      # The HIGHEST version of the stem this build knows, not the first:
+      # since ADR-0052 `ALL_TAGS` holds two note tags, and `.find` took
+      # v7 and called this build's own v8 notes "from the future" -- which
+      # opened every annotated file read-only. A spec caught it.
+      versions = known.each.compact_map { |t| split_tag(t) }.select { |s| s[0] == theirs[0] }.map(&.[1]).to_a
+      return true if versions.empty?
+      theirs[1] > versions.max
     end
 
     # Was this file's *live* tree written by a build newer than this one?
@@ -1246,7 +1400,7 @@ module Burl
     # The two together cover a pure tag bump in either a note tag or the
     # root tag, which is the case a schema check misses entirely --
     # a tag bump deliberately carries no schema change.
-    def live_tree_from_the_future? : Bool
+    def live_tree_from_the_future?(known : Enumerable(String) = ALL_TAGS) : Bool
       tags = [] of String
       @db.query(<<-SQL) do |rs|
         SELECT DISTINCT substr(o.body, instr(o.body, ':') + 1,
@@ -1260,7 +1414,7 @@ module Burl
         SQL
         rs.each { tags << rs.read(String) }
       end
-      tags.any? { |tag| Merkle.tag_from_the_future?(tag) }
+      tags.any? { |tag| Merkle.tag_from_the_future?(tag, known) }
     end
 
     # Every tag a reader of `kind` accepts: the current one, plus any
@@ -1298,6 +1452,7 @@ module Burl
     # Adding a tag here is a claim that a parser reads it, and
     # `merkle_spec` holds the two together.
     def self.accepted_tags(kind : String) : Array(String)
+      return NOTE_TAGS.to_a if kind == "note"
       expected_tag(kind).try { |tag| [tag] } || [] of String
     end
 
@@ -1307,6 +1462,14 @@ module Burl
     # this moves with it.
     def self.tag_prefix(kind : String) : String?
       Merkle.expected_tag(kind).try { |tag| "#{tag.bytesize}:#{tag}," }
+    end
+
+    # Every prefix a CURRENT object of `kind` may open with: two for a
+    # note (ADR-0052), one for everything else. `.tag_prefix` stays the
+    # writer-side answer; anything deciding whether an object is current
+    # asks this.
+    def self.tag_prefixes(kind : String) : Array(String)
+      accepted_tags(kind).map { |tag| "#{tag.bytesize}:#{tag}," }
     end
 
     # The exact bytes every object of one note opens with: the note tag
@@ -1319,10 +1482,29 @@ module Burl
     # nothing. A prefix that matches nothing is the failure mode worth
     # naming here, because the caller is a DELETE: it would quietly
     # squash zero objects and report success.
-    def self.note_prefix(stable_id : String) : String
-      String.build do |io|
-        io << tag_prefix("note")
-        net(io, stable_id)
+    #
+    # **Plural since ADR-0052**: one note's versions may be in either
+    # note tag -- it was v7 until it was annotated -- and a squash that
+    # matched only one would silently keep every version in the other.
+    # `(substr(body, 1, ?) = ? OR ...)` over `prefixes`, with its bound
+    # values. Exact prefixes rather than `LIKE`, for `#note_object_hashes`'
+    # reason: a netstring prefix cannot be forged further along a body.
+    def self.prefix_clause(prefixes : Array(String)) : {String, Array(DB::Any)}
+      args = [] of DB::Any
+      clause = prefixes.map do |prefix|
+        args << prefix.bytesize.to_i64
+        args << prefix
+        "substr(body, 1, ?) = ?"
+      end.join(" OR ")
+      {"(#{clause})", args}
+    end
+
+    def self.note_prefixes(stable_id : String) : Array(String)
+      tag_prefixes("note").map do |prefix|
+        String.build do |io|
+          io << prefix
+          net(io, stable_id)
+        end
       end
     end
 
@@ -1481,16 +1663,26 @@ module Burl
       # foreign key. `''` is never a body prefix, so an unknown kind is
       # always reported; the `instr(body, ',') = 0` arm below still
       # covers a body with no netstring at all.
-      @db.query(<<-SQL, NOTE_TAG, ROOT_TAG, BLOCK_TAG, SETTINGS_TAG, GUIDANCE_TAG) do |rs|
+      # The second CASE is the other current note tag (ADR-0052), and
+      # its `ELSE ''` is load-bearing: a NULL there would make `NOT IN`
+      # NULL for every other kind and report nothing at all.
+      tags = {NOTE_TAG, ROOT_TAG, BLOCK_TAG, SETTINGS_TAG, GUIDANCE_TAG, ANNOTATIONS_TAG, ANNOTATION_TAG, ANNOTATED_NOTE_TAG}
+      @db.query(<<-SQL, *tags) do |rs|
         SELECT hash, kind, substr(body, 1, instr(body, ',')) AS head
         FROM objects
-        WHERE substr(body, 1, instr(body, ',') - 1) <> (
+        WHERE substr(body, 1, instr(body, ',') - 1) NOT IN (
           CASE kind
-            WHEN 'note'     THEN length(:note)     || ':' || :note
-            WHEN 'root'     THEN length(:root)     || ':' || :root
-            WHEN 'block'    THEN length(:block)    || ':' || :block
-            WHEN 'settings' THEN length(:settings) || ':' || :settings
-            WHEN 'guidance' THEN length(:guidance) || ':' || :guidance
+            WHEN 'note'        THEN length(:note)        || ':' || :note
+            WHEN 'root'        THEN length(:root)        || ':' || :root
+            WHEN 'block'       THEN length(:block)       || ':' || :block
+            WHEN 'settings'    THEN length(:settings)    || ':' || :settings
+            WHEN 'guidance'    THEN length(:guidance)    || ':' || :guidance
+            WHEN 'annotations' THEN length(:annotations) || ':' || :annotations
+            WHEN 'annotation'  THEN length(:annotation)  || ':' || :annotation
+            ELSE ''
+          END,
+          CASE kind
+            WHEN 'note' THEN length(:note8) || ':' || :note8
             ELSE ''
           END)
           OR instr(body, ',') = 0
@@ -1725,6 +1917,23 @@ module Burl
       Merkle.parse_guidance(hash, text, edges_of(hash))
     end
 
+    def annotations_object(hash : String) : AnnotationsObject
+      text = object(hash) || raise Error.new("no object #{hash}")
+      Merkle.parse_annotations(hash, text, edges_of(hash))
+    end
+
+    def annotation_object(hash : String) : AnnotationObject
+      text = object(hash) || raise Error.new("no object #{hash}")
+      Merkle.parse_annotation(hash, text)
+    end
+
+    # A note object's remarks as stored in the tree, in `(at, stable_id)`
+    # order, or empty for a v7 note. What `Import` and `Checkout` read.
+    def annotations_of(note : NoteObject) : Array(AnnotationObject)
+      hash = note.annotations || return [] of AnnotationObject
+      annotations_object(hash).members.map { |member| annotation_object(member) }
+    end
+
     # The hash the tree at `hash` takes when **restated in the
     # serialisation this build writes** -- the same tree, the same words,
     # the same order, spelled with today's tags (ticket #479).
@@ -1925,16 +2134,24 @@ module Burl
         # stale note would otherwise make the note restate to bytes
         # naming an object nobody would rebuild.
         guidance = note.guidance.try { |hash_of| restated(hash_of) }
-        edges = guidance ? [guidance] + blocks + kids : blocks + kids
+        annotations = note.annotations.try { |hash_of| restated(hash_of) }
         Blob.of("note",
           Merkle.serialize_note(row, note.parent_stable_id, blocks.size, kids.size,
-            note.attached, !guidance.nil?),
-          edges).hash
+            note.attached, !guidance.nil?, !annotations.nil?),
+          Merkle.note_edges(guidance, annotations, blocks, kids)).hash
       when "guidance"
         restated_blocks = guidance_object(hash).blocks.map { |block| restated(block) }
         Blob.of("guidance",
           Merkle.serialize_guidance(restated_blocks.size),
           restated_blocks).hash
+      when "annotations"
+        members = annotations_object(hash).members.map { |member| restated(member) }
+        Blob.of("annotations", Merkle.serialize_annotations(members.size), members).hash
+      when "annotation"
+        a = annotation_object(hash)
+        Blob.of("annotation",
+          Merkle.serialize_annotation(a.stable_id, a.line_stable_id, a.author, a.at,
+            a.line_text, a.text), [] of String).hash
       when "block"
         block = block_object(hash)
         Blob.of("block",
@@ -2149,8 +2366,16 @@ module Burl
         store(guidance[0])
       end
       guidance_hash = guidance.try(&.[0].hash)
+      # ADR-0052, the same discipline again: leaves, then the object.
+      annotations = Merkle.annotations_blob(annotation_rows_of(row.stable_id))
+      if annotations
+        store_leaves(annotations[1])
+        store(annotations[0])
+      end
+      annotations_hash = annotations.try(&.[0].hash)
       text = Merkle.serialize_note(row, parent_stable_id_of(row.parent_id),
-        block_hashes.size, children.size, attached_of(note_id), !guidance_hash.nil?)
+        block_hashes.size, children.size, attached_of(note_id), !guidance_hash.nil?,
+        !annotations_hash.nil?)
       # `object_edges` gets one flat ordered list: the guidance object
       # if there is one, then blocks, then child notes. GC only asks
       # what is reachable, and a block object that no edge named would
@@ -2164,7 +2389,7 @@ module Burl
       # object, and the counted block and child lists say where the rest
       # divide. That is the rule `.parse_root_object` has followed since
       # ADR-0040, one level up.
-      edges = guidance_hash ? [guidance_hash] + block_hashes + children : block_hashes + children
+      edges = Merkle.note_edges(guidance_hash, annotations_hash, block_hashes, children)
       hash = store(Blob.of("note", text, edges))
       @db.exec(<<-SQL, note_id, Merkle.bin(hash))
         INSERT INTO note_hashes (note_id, hash) VALUES (:note_id, :hash)
@@ -2882,6 +3107,35 @@ module Burl
       {Blob.of("guidance", Merkle.serialize_guidance(hashes.size), hashes), leaves}
     end
 
+    # A note's edge list, in the order `.parse_note` partitions it:
+    # guidance, then annotations (ADR-0052), then blocks, then children.
+    # One place, because `#recompute_now!`, `#compute` and `#restated`
+    # must all spell it identically or the same note hashes three ways.
+    def self.note_edges(guidance : String?, annotations : String?,
+                        blocks : Array(String), children : Array(String)) : Array(String)
+      head = [guidance, annotations].compact
+      head.empty? ? blocks + children : head + blocks + children
+    end
+
+    # Every remark of one note, retired ones included: retirement is
+    # outside the hash, so a retired remark still travels.
+    private def annotation_rows_of(note_stable_id : String) : Array(Annotations::Annotation)
+      rows = [] of Annotations::Annotation
+      @db.query("SELECT #{Annotations::COLUMNS} FROM annotations WHERE note_stable_id = :sid",
+        note_stable_id) do |rs|
+        rs.each { rows << Annotations.read_row(rs) }
+      end
+      rows
+    end
+
+    private def all_annotation_rows : Hash(String, Array(Annotations::Annotation))
+      grouped = Hash(String, Array(Annotations::Annotation)).new { |h, k| h[k] = [] of Annotations::Annotation }
+      @db.query("SELECT #{Annotations::COLUMNS} FROM annotations") do |rs|
+        rs.each { row = Annotations.read_row(rs); grouped[row.note_stable_id] << row }
+      end
+      grouped
+    end
+
     private def read_block(rs : DB::ResultSet) : Blocks::Block
       Blocks::Block.new(
         id: rs.read(Int64),
@@ -2937,11 +3191,12 @@ module Burl
       blocks = all_blocks
       # #525, and one query for the reason directly above.
       guidance = all_guidance_blocks
+      annotations = all_annotation_rows
 
       hashes = {} of Int64 => String
       blobs = [] of Blob
       children = hash_children(nil, by_parent, blocks, stable_ids, hashes, blobs, attached_by_note,
-        guidance)
+        guidance, annotations)
       settings = settings_blob
       blobs << settings if settings
       root_text = Merkle.serialize_root(children.size, !settings.nil?)
@@ -2982,9 +3237,10 @@ module Burl
                               hashes : Hash(Int64, String),
                               blobs : Array(Blob),
                               attached : Hash(Int64, Attached) = Hash(Int64, Attached).new,
-                              guidance : Hash(Int64, Array(Blocks::Block)) = Hash(Int64, Array(Blocks::Block)).new) : Array(String)
+                              guidance : Hash(Int64, Array(Blocks::Block)) = Hash(Int64, Array(Blocks::Block)).new,
+                              annotations : Hash(String, Array(Annotations::Annotation)) = Hash(String, Array(Annotations::Annotation)).new) : Array(String)
       (by_parent[parent_id]? || [] of Row).map do |row|
-        kids = hash_children(row.id, by_parent, blocks, stable_ids, hashes, blobs, attached, guidance)
+        kids = hash_children(row.id, by_parent, blocks, stable_ids, hashes, blobs, attached, guidance, annotations)
         block_hashes = (blocks[row.id]? || [] of Blocks::Block).map do |block|
           blob = Merkle.block_blob(block)
           blobs << blob
@@ -3010,12 +3266,18 @@ module Burl
             blob.hash
           end
         parent_stable_id = row.parent_id.try { |pid| stable_ids[pid]? }
+        # ADR-0052, leaves before the object as everywhere else.
+        annotations_hash = Merkle.annotations_blob(annotations[row.stable_id]? || [] of Annotations::Annotation).try do |(object, leaves)|
+          blobs.concat(leaves)
+          blobs << object
+          object.hash
+        end
         text = Merkle.serialize_note(row, parent_stable_id, block_hashes.size, kids.size,
-          attached[row.id]? || Attached.none, !guidance_hash.nil?)
+          attached[row.id]? || Attached.none, !guidance_hash.nil?, !annotations_hash.nil?)
         # Guidance first, then blocks, then child notes -- the ordering
         # `#recompute_now!` writes and `.parse_note` reads back off the
         # body's marker and two counts.
-        edges = guidance_hash ? [guidance_hash] + block_hashes + kids : block_hashes + kids
+        edges = Merkle.note_edges(guidance_hash, annotations_hash, block_hashes, kids)
         blob = Blob.of("note", text, edges)
         blobs << blob
         hashes[row.id] = blob.hash
@@ -3588,10 +3850,12 @@ module Burl
       # caller, and `burl-mcp` reaches it.
       transactional do
         forget_garbage_memo!
-        @db.exec(<<-SQL).rows_affected
-          #{REACHABLE_CTE}
-          DELETE FROM objects WHERE hash NOT IN (SELECT hash FROM reachable)
-          SQL
+        deleting_objects do
+          @db.exec(<<-SQL).rows_affected
+            #{REACHABLE_CTE}
+            DELETE FROM objects WHERE hash NOT IN (SELECT hash FROM reachable)
+            SQL
+        end
       end
     end
 
@@ -3612,11 +3876,9 @@ module Burl
     # Built from `NOTE_TAG` rather than spelled out, so the day the tag
     # moves this moves with it.
     def note_object_hashes(stable_id : String) : Array(String)
-      prefix = Merkle.note_prefix(stable_id)
-      @db.query_all(<<-SQL, prefix.bytesize, prefix, as: Bytes).map { |bin| Merkle.hex(bin) }
-        SELECT hash FROM objects
-         WHERE kind = 'note' AND substr(body, 1, :len) = :prefix
-        SQL
+      clause, args = Merkle.prefix_clause(Merkle.note_prefixes(stable_id))
+      @db.query_all("SELECT hash FROM objects WHERE kind = 'note' AND #{clause}",
+        args: args, as: Bytes).map { |bin| Merkle.hex(bin) }
     end
 
     # Drop this note's old versions, keeping every object something
@@ -3641,17 +3903,44 @@ module Burl
     # `object_edges` follows by `ON DELETE CASCADE`, exactly as in
     # `#gc!`; one statement, so the reachable set is computed against
     # the store as it stands.
+    # ADR-0052's delete guard, opened for one statement. `schema.sql`'s
+    # `objects_keep_annotated` refuses to delete a v8 note or an
+    # annotation object unless a row is in `object_delete_allowed`, so an
+    # OLDER build -- which cannot read those objects and would sweep them
+    # as superseded on a bare open (measured against 1.59.0) -- aborts
+    # instead. This build's two collectors put the row in and take it out
+    # **inside their own transaction**, so a crash between the two rolls
+    # back to guarded. `Migrate`'s drop never calls this: if this build
+    # ever judged a current object superseded, the guard refuses rather
+    # than deletes.
+    #
+    # **The reset is an `ensure`** (burl-ff, 2026-10-05). Inside an outer
+    # transaction -- `#transactional` only yields when `@db` is already a
+    # connection, as for `squash_note!` from `Archive` -- a raise here does
+    # not roll anything back by itself, and a caller that rescued and then
+    # committed would commit the row and disarm the guard for good.
+    private def deleting_objects(&block : -> T) : T forall T
+      @db.exec "INSERT INTO object_delete_allowed DEFAULT VALUES"
+      begin
+        block.call
+      ensure
+        @db.exec "DELETE FROM object_delete_allowed"
+      end
+    end
+
     def squash_note!(stable_id : String) : Int64
-      prefix = Merkle.note_prefix(stable_id)
+      clause, args = Merkle.prefix_clause(Merkle.note_prefixes(stable_id))
       transactional do
         forget_garbage_memo!
-        @db.exec(<<-SQL, prefix.bytesize, prefix).rows_affected
-          #{REACHABLE_CTE}
-          DELETE FROM objects
-           WHERE kind = 'note'
-             AND substr(body, 1, :len) = :prefix
-             AND hash NOT IN (SELECT hash FROM reachable)
-          SQL
+        deleting_objects do
+          @db.exec(<<-SQL, args: args).rows_affected
+            #{REACHABLE_CTE}
+            DELETE FROM objects
+             WHERE kind = 'note'
+               AND #{clause}
+               AND hash NOT IN (SELECT hash FROM reachable)
+            SQL
+        end
       end
     end
   end

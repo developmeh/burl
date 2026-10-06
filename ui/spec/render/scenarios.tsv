@@ -6187,7 +6187,7 @@ settings-guidance-on	settings
 settings-guidance-off	settings,disable-guidance
 # --- #563: a notebook written by a NEWER burl, open read-only --------
 #
-# The seed plants a `burl-note-v8` note object and points a
+# The seed plants a `burl-note-v9` note object (v8 is the annotated-note tag since ADR-0052) and points a
 # `note_hashes` row at it: a **pure tag bump**, no new table and no new
 # column, which is the one shape the schema gate ticket #108 built
 # cannot see.

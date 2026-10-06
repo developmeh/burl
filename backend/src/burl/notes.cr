@@ -2399,5 +2399,18 @@ module Burl
       on.query(sql, *args) { |rs| rs.each { notes << Note.from_result_set(rs) } }
       notes
     end
+
+    # A remark against one line (ADR-0052, plan 185). `Annotations`
+    # holds the rule; these are the two verbs plan 185 named on `Notes`,
+    # sharing this handle's `Merkle` so the remark and its rehash land in
+    # one window.
+    def annotate(note_id : Int64, line_stable_id : String, text : String,
+                 author : String = DeviceId.current) : Annotations::Annotation
+      Annotations.new(@db, @merkle).annotate(note_id, line_stable_id, text, author)
+    end
+
+    def annotations(note_id : Int64) : Array(Annotations::Annotation)
+      Annotations.new(@db, @merkle).of(note_id)
+    end
   end
 end

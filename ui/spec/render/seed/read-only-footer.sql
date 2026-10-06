@@ -2,7 +2,7 @@
 -- check cannot see -- a pure tag bump, with no new table and no new
 -- column, which is what `Merkle::NOTE_TAG`'s header says a bump is.
 --
--- It plants a `burl-note-v8` twin of the demo fixture's first note
+-- It plants a `burl-note-v9` twin of the demo fixture's first note
 -- object and points that note's `note_hashes` row at it. That is where
 -- `Merkle#live_tree_from_the_future?` looks and all it needs: one row
 -- of the live tree spelled in a tag this build cannot read means the
@@ -15,10 +15,10 @@
 --
 -- `randomblob(32)` for the hash because nothing reads it back: this
 -- object exists to be refused, and it is refused on its tag.
-INSERT INTO objects (hash, kind, size, body) SELECT randomblob(32), 'note', length(b), b FROM (SELECT '12:burl-note-v8,' || substr(body, instr(body, ',') + 1) AS b FROM objects WHERE kind = 'note' ORDER BY rowid LIMIT 1);
-UPDATE note_hashes SET hash = (SELECT hash FROM objects WHERE body LIKE '12:burl-note-v8,%' LIMIT 1) WHERE note_id = (SELECT MIN(note_id) FROM note_hashes);
+INSERT INTO objects (hash, kind, size, body) SELECT randomblob(32), 'note', length(b), b FROM (SELECT '12:burl-note-v9,' || substr(body, instr(body, ',') + 1) AS b FROM objects WHERE kind = 'note' ORDER BY rowid LIMIT 1);
+UPDATE note_hashes SET hash = (SELECT hash FROM objects WHERE body LIKE '12:burl-note-v9,%' LIMIT 1) WHERE note_id = (SELECT MIN(note_id) FROM note_hashes);
 --
--- **The `12:` is the byte length of `burl-note-v8` and must match it.**
+-- **The `12:` is the byte length of `burl-note-v9` and must match it.**
 -- A first draft said `16:` and the frame died with
 -- `netstring is not terminated`: the reader takes the declared number
 -- of bytes and then demands a comma, so a wrong length walks off the
@@ -26,3 +26,12 @@ UPDATE note_hashes SET hash = (SELECT hash FROM objects WHERE body LIKE '12:burl
 -- way to compute it, which is the one thing a Crystal fixture does
 -- better -- see `migrate_spec.cr`'s `wind_tree_forward`, which derives
 -- the prefix from the tag.
+--
+-- **v9, not v8, since ADR-0052.** This seed used to plant `burl-note-v8`,
+-- and that stopped being a future tag the day annotated notes started
+-- serialising as `burl-note-v8`: this build parsed the twin as a v8
+-- note promising an annotations edge it does not have, and the frame
+-- died with a `Merkle::Error` instead of opening read-only. The future
+-- tag is "one past the highest of `Merkle.note_tags`", and the next
+-- note tag a build adds makes this literal wrong in the same way --
+-- `wind_tree_forward` computes it, SQL cannot.

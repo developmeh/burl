@@ -42,7 +42,7 @@ module Burl
       # `"parent"` is the parent's stable id, not a rowid; there is no
       # entry for `created_at`/`updated_at` because the serialisation does
       # not carry them.
-      FIELDS = %w[parent sort_key title format body rich_spans guidance]
+      FIELDS = %w[parent sort_key title format body rich_spans guidance annotations]
 
       record Change,
         kind : Kind,
@@ -228,6 +228,10 @@ module Burl
         # `Import::Pass`, which resolves the hash to its blocks only for
         # the notes this reports.
         fields << "guidance" if base.guidance != other.guidance
+        # ADR-0052, listed for guidance's reason: remarks travel, so a
+        # note whose margin moved on one side must not diff into nothing.
+        # `Import::Pass#plan_annotations` does the descent.
+        fields << "annotations" if base.annotations != other.annotations
         # ## Attachments are hashed and deliberately not listed (#60)
         #
         # The paragraph above says a field entering the hash and not

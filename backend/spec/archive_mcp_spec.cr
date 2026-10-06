@@ -69,6 +69,9 @@ describe "#558: every note row the MCP returns says whether it is archived" do
       parent = notes.create(nil, "Parent")
       child = notes.create(parent.id, "Child", body: "[[Live one]]")
       notes.sync_links!(child.id, child.body)
+      # A remark, so `burl_annotation_list` has a row to label: an empty
+      # listing would pass the `"archived"` probe below for no reason.
+      notes.annotate(live.id, notes.blocks.of(live.id)[0].stable_id, "x", "archive-mcp-spec")
 
       labelled = [] of String
       exempt = [] of String
@@ -77,11 +80,12 @@ describe "#558: every note row the MCP returns says whether it is archived" do
                    Burl::MCP::Tools::MUTATING.to_a
       read_tools.each do |name|
         call = case name
-               when "burl_note_read" then %({"id":#{stale.id}})
-               when "burl_tree"      then %({"depth":3})
-               when "burl_backlinks" then %({"id":#{live.id}})
-               when "burl_links_out" then %({"id":#{child.id}})
-               when "burl_ancestors" then %({"id":#{child.id}})
+               when "burl_note_read"       then %({"id":#{stale.id}})
+               when "burl_tree"            then %({"depth":3})
+               when "burl_backlinks"       then %({"id":#{live.id}})
+               when "burl_links_out"       then %({"id":#{child.id}})
+               when "burl_ancestors"       then %({"id":#{child.id}})
+               when "burl_annotation_list" then %({"id":#{live.id}})
                when "burl_search", "burl_search_vocabulary", "burl_search_query",
                     "burl_view_run", "burl_links_graph", "burl_attachment_list",
                     "burl_task_list", "burl_merge_report", "burl_conflict_list",
@@ -129,8 +133,8 @@ describe "#558: every note row the MCP returns says whether it is archived" do
       # Asserted so a `case` arm that stopped matching cannot leave
       # this passing over an empty walk: "every tool labels" is
       # satisfied by no tools at all.
-      labelled.sort!.should eq(["burl_ancestors", "burl_backlinks", "burl_links_out",
-                                "burl_note_read", "burl_tree"])
+      labelled.sort!.should eq(["burl_ancestors", "burl_annotation_list", "burl_backlinks",
+                                "burl_links_out", "burl_note_read", "burl_tree"])
       exempt.size.should eq(read_tools.size - labelled.size)
     end
   end

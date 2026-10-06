@@ -1045,7 +1045,7 @@ CREATE TABLE objects (
     -- children -- `'settings'`' trick above, one level down. Its
     -- members are ordinary `'block'` objects, which is what buys it the
     -- three-way line merge a scalar field could not have.
-    kind TEXT NOT NULL CHECK (kind IN ('note', 'root', 'block', 'settings', 'guidance')),
+    kind TEXT NOT NULL CHECK (kind IN ('note', 'root', 'block', 'settings', 'guidance', 'annotations', 'annotation')),
     -- The **byte** length of `body`, stored: the same denormalisation
     -- `files.size_raw` above already makes, for a sharper reason.
     --
@@ -1617,6 +1617,115 @@ CREATE TABLE guidance_stops (
     note_stable_id TEXT PRIMARY KEY,
     set_at         TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
 ) STRICT;
+
+-- --------------------------------------------------------- annotations
+--
+-- ADR-0052, plan 185 slice 1. A remark written against one line of a
+-- note: `text`, `author` (`DeviceId.current`), `at`, and `line_text`,
+-- the line as it read when the remark was written -- captured once by
+-- `Annotations#annotate` and never updated, so a retired remark still
+-- says what it was about.
+--
+-- **It travels.** A note with annotations serialises as `burl-note-v8`
+-- and names one `'annotations'` object of `'annotation'` members, which
+-- hash every column here except `id`, `note_stable_id` (the note that
+-- names the object carries it) and `retired_at`. A note with none stays
+-- `burl-note-v7` byte for byte -- the coordinator's ruling, so that no
+-- unannotated note rehashes and v7 history stays revertable.
+--
+-- **`retired_at` is local and outside the hash.** Two copies noticing a
+-- line had gone at different moments must not conflict over when. The
+-- triggers below set and clear it; a drained row computes its own.
+--
+-- **Keyed by `note_stable_id` with no foreign key, on purpose.**
+-- `guidance_blocks`' `ON DELETE CASCADE` would DELETE a note's remarks
+-- with the note, and undo would bring the note back without them --
+-- against Paul's ruling that a remark is retired, never deleted. Without
+-- it, the note's blocks cascade, the retire trigger fires, and
+-- `Blocks#restore_all` re-inserting them revives every remark. The cost:
+-- a note deleted for good leaves retired rows nothing shows (plan 185's
+-- backlog has the sweep).
+--
+-- `stable_id` is the remark's own identity, so two remarks on one line
+-- are two rows and both survive a drain.
+CREATE TABLE annotations (
+    id             INTEGER PRIMARY KEY,
+    stable_id      TEXT NOT NULL UNIQUE,
+    note_stable_id TEXT NOT NULL,
+    line_stable_id TEXT NOT NULL,
+    author         TEXT NOT NULL,
+    at             TEXT NOT NULL,
+    line_text      TEXT NOT NULL,
+    text           TEXT NOT NULL,
+    retired_at     TEXT
+) STRICT;
+
+CREATE INDEX annotations_note_idx ON annotations (note_stable_id);
+
+-- What every trigger below probes, once per changed block row.
+CREATE INDEX annotations_line_idx ON annotations (line_stable_id);
+
+-- Retire, follow and revive are triggers rather than calls, and the
+-- count is the argument (ADR-0052 decision 3): `DELETE FROM blocks`
+-- appears at nine sites and `WriteConflicts.sweep!` is called from three
+-- of them. The re-mint, by contrast, is one statement
+-- (`Blocks#replace_all`), which is why an `UPDATE OF stable_id` is
+-- exactly "the line was re-minted". `blocks_materialise_*` above is the
+-- precedent: the guarantee is about the table, not about the API.
+--
+-- **Follow** (Paul, 2026-10-05, as `WriteConflicts.retarget!` follows).
+-- Only a live remark moves; a retired one is a record of the line it was
+-- on, `retarget!`'s rule.
+CREATE TRIGGER annotations_follow_au AFTER UPDATE OF stable_id ON blocks
+    BEGIN
+        UPDATE annotations SET line_stable_id = NEW.stable_id
+        WHERE line_stable_id = OLD.stable_id AND retired_at IS NULL;
+    END;
+
+-- **Retire** (ruling D). Fires for every delete path, the note cascade
+-- included.
+CREATE TRIGGER annotations_retire_ad AFTER DELETE ON blocks
+    BEGIN
+        UPDATE annotations SET retired_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+        WHERE line_stable_id = OLD.stable_id AND retired_at IS NULL;
+    END;
+
+-- **Revive**: a line back under its own id -- undo's `restore_all`, or
+-- a reconcile deleting and re-inserting one id inside a transaction.
+CREATE TRIGGER annotations_revive_ai AFTER INSERT ON blocks
+    BEGIN
+        UPDATE annotations SET retired_at = NULL
+        WHERE line_stable_id = NEW.stable_id AND retired_at IS NOT NULL;
+    END;
+
+-- **The delete guard** (ADR-0052, the coordinator's A1). An OLDER
+-- build cannot read a `burl-note-v8` note or an annotation object, and
+-- its open-time `drop_superseded_objects!` sweeps whatever it cannot
+-- read -- together with every checkpoint and history root naming it.
+-- Measured against 1.59.0 on a bare open: a file whose live tree was all
+-- v7 but whose history held v8 lost 4 objects, a checkpoint and a
+-- history root. Its future check reads only live notes and the live
+-- root, and a live root in a newer tag is dropped before that check
+-- runs, so nothing hashed can make it back away.
+--
+-- What an older build DOES run is a trigger stored in the file. This
+-- one aborts any delete of those objects unless a row is in
+-- `object_delete_allowed`, and the older build's migration rolls back:
+-- it refuses to open the file, and nothing is lost. This build's two
+-- collectors (`Merkle#gc!`, `#squash_note!`) put a row in and take it out
+-- inside their own transaction, so an empty table -- the state any crash
+-- rolls back to -- is the guarded one.
+CREATE TABLE object_delete_allowed (
+    id INTEGER PRIMARY KEY
+) STRICT;
+
+CREATE TRIGGER objects_keep_annotated BEFORE DELETE ON objects
+    WHEN (OLD.kind IN ('annotations', 'annotation')
+          OR substr(OLD.body, 1, 16) = '12:burl-note-v8,')
+     AND NOT EXISTS (SELECT 1 FROM object_delete_allowed)
+    BEGIN
+        SELECT RAISE(ABORT, 'burl: this file holds annotations written by a NEWER burl than this one; upgrade burl to open it');
+    END;
 -- ------------------------------------------------------------- version
 --
 -- The schema version this file *is*, stamped into the database header so
@@ -1788,4 +1897,11 @@ CREATE TABLE guidance_stops (
 -- The paragraph above did not have to earn itself a fifth time: this
 -- line and `Migrate::CURRENT_VERSION` moved in the same edit as the
 -- table, before anything was run.
-PRAGMA user_version = 26;
+--
+-- **27 is ADR-0052's annotations**: one table, two indexes, three
+-- triggers on `blocks`, and `'annotations'`/`'annotation'` in
+-- `objects.kind` (`#widen_object_kinds`' rebuild). **No rehash**, which is
+-- new for a step that adds a hashed kind: an unannotated note still
+-- serialises as `burl-note-v7`, and a file migrated to 27 has no
+-- annotated note yet.
+PRAGMA user_version = 27;

@@ -1,0 +1,130 @@
+# `burl_annotation_list`: the remarks a person wrote against lines, read
+# by a model (ADR-0052, plan 185 slice 1).
+#
+# Paul, 2026-09-13: *"the mcp should be able to read annotations as this
+# is a good way to provide feedback to the model"*. A remark is addressed
+# to a reader who has no gutter, so each row carries what locates it --
+# the line as it reads now, its heading, and the snapshot of the line as
+# it read when the remark was written.
+#
+# **Read-only, and there is no write tool in this family** (Paul,
+# 2026-10-04): an agent writing in a person's margin waits on attributed
+# authorship, plan 185 slice 5. `mcp_spec` holds the family to this one
+# name.
+#
+# **The read writes nothing.** Whether a remark is retired was settled by
+# the triggers on `blocks` when its line went, so there is no sweep to
+# run here and no reason for a read to open a transaction.
+module Burl
+  module MCP
+    class Tools
+      private def annotation_list(args : JSON::Any) : String
+        note_id = arg_i64?(args, "id")
+        include_retired = arg_b?(args, "include_retired")
+        include_retired = true if include_retired.nil?
+        offset = arg_i32?(args, "offset") || 0
+        raise ToolFailure.new("offset must be 0 or greater, got #{offset}") if offset < 0
+        limit = change_limit(args)
+
+        annotations = Annotations.new(@db.db)
+        rows =
+          if note_id
+            fetch(note_id)
+            annotations.of(note_id)
+          else
+            annotations.all
+          end
+        retired_count = rows.count(&.retired?)
+        rows = rows.reject(&.retired?) unless include_retired
+        page = rows[offset, limit]? || [] of Annotations::Annotation
+
+        located = AnnotationLocator.new(@notes)
+        JSON.build do |json|
+          json.object do
+            json.field "count", rows.size
+            json.field "offset", offset
+            json.field "truncated", offset + page.size < rows.size
+            json.field "include_retired", include_retired
+            # Over the whole answer rather than the page, for
+            # `burl_search`'s `archived_count` reason: a caller should not
+            # have to page to the end to learn the margin holds orphans.
+            json.field "retired_count", retired_count
+            json.field "annotations" do
+              json.array { page.each { |row| write_annotation(json, row, located) } }
+            end
+            json.field "note", "READ-ONLY. A person writes these in burl, from the gutter; " \
+                               "there is no tool here that writes one."
+          end
+        end
+      end
+
+      private def write_annotation(json : JSON::Builder, row : Annotations::Annotation,
+                                   located : AnnotationLocator) : Nil
+        note = located.locate_note(row.note_stable_id)
+        line = row.retired? ? nil : located.locate_line(note, row.line_stable_id)
+        heading = line.try { |(index, _)| located.locate_heading(note, index) }
+        json.object do
+          json.field "stable_id", row.stable_id
+          # Null when the note itself is gone for good: the row outlives
+          # it (ADR-0052 decision 4) and is still somebody's words.
+          json.field "note_id", note.try(&.id)
+          json.field "note_title", note.try(&.title)
+          # #558's rule, held by `archive_mcp_spec`'s registry walk: a row
+          # naming a note says whether that note is archived, so an agent
+          # answering this remark by editing its note learns the write
+          # would be refused before it tries. Null when the note is gone.
+          json.field "archived", note.try(&.archived?)
+          json.field "line_stable_id", row.line_stable_id
+          # The line NOW -- every task tool's `line`, an index into the
+          # note's lines -- and null, never omitted, once it is retired:
+          # a caller branching on presence would read "retired" and "this
+          # build cannot say" as one thing.
+          json.field "line", line.try(&.[0])
+          json.field "line_text", line.try(&.[1])
+          json.field "heading", heading.try(&.text)
+          json.field "heading_level", heading.try(&.level)
+          # The line as it read when the remark was written, always.
+          json.field "line_snapshot", row.line_text
+          json.field "text", row.text
+          json.field "author", row.author
+          json.field "at", row.at
+          json.field "retired_at", row.retired_at
+        end
+      end
+
+      # Per-call lookups, each note read once however many remarks it
+      # carries.
+      private class AnnotationLocator
+        @notes_by_sid = {} of String => Note?
+        @blocks = {} of Int64 => Array(Blocks::Block)
+        @headings = {} of Int64 => Array(MarkdownHeadings::Heading)
+
+        def initialize(@notes : Notes)
+        end
+
+        def locate_note(stable_id : String) : Note?
+          return @notes_by_sid[stable_id] if @notes_by_sid.has_key?(stable_id)
+          @notes_by_sid[stable_id] = @notes.resolve_stable_id(stable_id).try { |id| @notes.find(id) }
+        end
+
+        def locate_line(note : Note?, line_stable_id : String) : {Int32, String}?
+          note || return nil
+          blocks = @blocks[note.id] ||= @notes.blocks.of(note.id)
+          index = blocks.index { |block| block.stable_id == line_stable_id } || return nil
+          {index, blocks[index].text}
+        end
+
+        def locate_heading(note : Note?, index : Int32) : MarkdownHeadings::Heading?
+          note || return nil
+          headings = @headings[note.id] ||=
+            if note.format == Tasks::MARKDOWN_FORMAT
+              MarkdownHeadings.scan(note.body)
+            else
+              [] of MarkdownHeadings::Heading
+            end
+          MarkdownHeadings.enclosing(headings, index)
+        end
+      end
+    end
+  end
+end

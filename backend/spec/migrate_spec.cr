@@ -3233,7 +3233,7 @@ end
 # is entitled to see -- and the assertions below are about what the
 # migration does with that answer, not about tree shape.
 private def wind_tree_forward(db : DB::Database) : Nil
-  future = "burl-note-v#{Burl::Merkle.split_tag(Burl::Merkle::NOTE_TAG).not_nil![1] + 1}"
+  future = "burl-note-v#{Burl::Merkle.note_tags.max_of { |t| Burl::Merkle.split_tag(t).not_nil![1] } + 1}"
   db.query_all("SELECT hex(hash), body FROM objects WHERE kind = 'note'",
     as: {String, String}).each do |(hex, body)|
     ahead = "#{future.bytesize}:#{future}," + body.byte_slice(body.index(',').not_nil! + 1)
@@ -3312,7 +3312,7 @@ describe "a file from the future" do
     # The read side. `Merkle::Error` reads as "your file is broken" and
     # sends somebody looking for a backup; the subclass says "your burl
     # is old", which is what is actually true.
-    ahead = "burl-note-v#{Burl::Merkle.split_tag(Burl::Merkle::NOTE_TAG).not_nil![1] + 1}"
+    ahead = "burl-note-v#{Burl::Merkle.note_tags.max_of { |t| Burl::Merkle.split_tag(t).not_nil![1] } + 1}"
     body = "#{ahead.bytesize}:#{ahead},0:,"
     expect_raises(Burl::Merkle::FromTheFuture, /NEWER burl/) do
       Burl::Merkle.parse_note("f" * 64, body, [] of String)
