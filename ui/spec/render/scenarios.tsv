@@ -6401,6 +6401,9 @@ p2-escaped-note-id-beside-malformed-card-read	expand-all,down,down,down,down,dow
 # O3 (lane-o3): an unbound missing `[[Bar]]` and a dead bound `[[Bar::D]]`
 # are two missing things, and LINKS OUT has to say which is which.
 links-out-bound-dead-beside-missing	expand-all,down,down,down,down,down	4	1280x800
+# Obs 2 (lane-loutrunc): in burl's own 800x450 window a long missing title
+# gives way and its `(new)` / `(note missing)` is kept whole.
+links-out-long-titles-keep-suffix	expand-all,down,down,down,down,down	4
 transclusion-embed-edit-raw	expand-all,down,down,down,down,down,edit-body	4	1280x800
 transclusion-embed-follows-external	expand-all,down,down,down,down,down	6	1280x800
 transclusion-embed-follows-edit	expand-all,down,down,down,edit-body,click:400:62,type:Edited here: ,escape,click:100:128	4	1280x800

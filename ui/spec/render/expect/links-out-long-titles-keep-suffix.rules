@@ -1,0 +1,9 @@
+# Obs 2 (plan 188 backlog, burl-ff on lane-o3; lane-loutrunc). burl's own
+# 800x450 window: the CONTEXT column cut a long row from the END, so
+# master drew `A rather long note title that will ..` and the
+# `(new)` / `(note missing)` that O3 added was gone. The title gives way
+# now and the suffix is kept whole, as ATTACHMENTS keeps `(1.2 KB absent)`
+# (#343, `Footer.truncate_keeping`).
+mode Tree
+selected 5
+links_out A rather long note title th.. (new), Another rather lo.. (note missing)
