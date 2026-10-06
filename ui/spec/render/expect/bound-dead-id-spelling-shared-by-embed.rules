@@ -1,0 +1,18 @@
+# P3's side effect on burl-ff's P1, measured (the coordinator asked):
+# one id L as a LINE id, written `[[Foo::L]]`, `[[Bar::L]]` and, inline,
+# `![[Bar::L]]`. The plain two look L up as a note and are dead; the embed's
+# line exists, so the embed is LIVE.
+#
+#   master 86186dad   Foo dangling, Bar LIVE (P3),     embed Bar live
+#   lane-p3           Foo dangling, Bar dangling,      embed Bar DANGLING
+#
+# The embed's dangling colour is P1, and it is WRONG: `#dangling_link?`
+# matches an embed against plain entries (kept on purpose for the reading
+# view's escaped `\![[...]]`). On master it already fired for an embed
+# sharing the FIRST plain spelling; since P3 the list holds every spelling,
+# so it fires for any of them. Fixing P1 must flip the third entry below.
+mode EditBody
+selected 5
+body_links Foo, Bar, Bar
+body_links_dangling Foo, Bar, Bar
+links_out A nested note, Foo (new)
