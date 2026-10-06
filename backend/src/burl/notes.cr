@@ -2254,12 +2254,15 @@ module Burl
         # same rows. A note WITH blocks keeps `#rewrite_texts`, and its
         # refusal of a real line-count change is untouched.
         #
-        # The undo record below (lane-renameundo's `Binding`) needs nothing
-        # for this case: `before_blocks` is empty, so it records `lines =
-        # []`, and `#unbind!` skips it -- there was no "before" line to put
-        # back, only a note that had no blocks and now has its first ones.
-        # Those fresh ids are not "resupplied" ones either (lane-576): the
-        # note had no ids for anything to bind to.
+        # The undo record below records these fresh blocks too (plan 280,
+        # lane-h2b), so `#unbind!` reverts this note exactly as it reverts
+        # one that had blocks. It used to record `lines = []` here, and an
+        # undo then depended on what ELSE the note linked: a rename binds
+        # in two passes (old title, new title), the first pass gave the
+        # note its blocks and recorded nothing, the second found them and
+        # recorded its own lines -- so the undo reverted half the note
+        # (burl-ff's h3). Those fresh ids are not "resupplied" ones
+        # (lane-576): the note had no ids for anything to bind to.
         if @blocks.of(id).empty?
           @blocks.replace_all(id, bound)
         else
@@ -2272,9 +2275,27 @@ module Burl
       end
       if (sink = @bindings_sink) && before_blocks
         after = Blocks.split(bound)
-        lines = before_blocks.each_with_index.compact_map do |(block, i)|
-          {block.stable_id, block.text, after[i]} unless block.text == after[i]
-        end.to_a
+        lines = if before_blocks.empty?
+                  # No blocks before the write: the "before" of each line is
+                  # the text this call was asked to bind, and its id is the
+                  # fresh block `#replace_all` just gave it. Binding inserts
+                  # ids inside lines and never changes how many there are;
+                  # if that ever stopped being true the record is left
+                  # empty rather than paired line-for-line wrongly.
+                  before = Blocks.split(body)
+                  fresh = @blocks.of(id)
+                  if before.size == after.size && fresh.size == after.size
+                    fresh.each_with_index.compact_map do |(block, i)|
+                      {block.stable_id, before[i], after[i]} unless before[i] == after[i]
+                    end.to_a
+                  else
+                    [] of {String, String, String}
+                  end
+                else
+                  before_blocks.each_with_index.compact_map do |(block, i)|
+                    {block.stable_id, block.text, after[i]} unless block.text == after[i]
+                  end.to_a
+                end
         sink << Binding.new(id, spans, shifted, lines)
       end
       bound
