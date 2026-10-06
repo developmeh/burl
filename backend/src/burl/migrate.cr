@@ -246,7 +246,12 @@ module Burl
     # is the decision rather than the default. 25 has no entry in this
     # list; schema.sql's ladder at the bottom of the file is the one
     # that is complete.
-    CURRENT_VERSION = 26
+    #
+    # **27 is `annotations`** (ADR-0052): one table, two indexes, three
+    # triggers on `blocks`, and two more `objects.kind` values. No rehash:
+    # an unannotated note still serialises as `burl-note-v7`, so the
+    # tree a file arrives with is already current.
+    CURRENT_VERSION = 27
 
     V1_INSERT = <<-SQL
       INSERT INTO notes_new
@@ -296,7 +301,8 @@ module Burl
     # one line here, and it would have to be raised again at v27.
     # ameba:disable Metrics/CyclomaticComplexity
     def self.run(db : DB::Database, device : String = DeviceId.current,
-                 parent : Burl::OTel::Span? = nil) : Bool
+                 parent : Burl::OTel::Span? = nil,
+                 known_tags : Enumerable(String) = Merkle::ALL_TAGS) : Bool
       Trace.tracer.span("burl.db.migrate", parent: parent) do |span|
         migrated = false
         db.using_connection do |conn|
@@ -649,6 +655,10 @@ module Burl
               # table, so it sits anywhere before the rehash without
               # interacting with it.
               migrated = true if step(span, "v26") { to_v26(conn) }
+              # v27 (ADR-0052): annotations. Above the rehash for `#to_v23`'s
+              # reason -- `Merkle` reads the table to build a note's
+              # annotations object, so it has to exist before the tree is.
+              migrated = true if step(span, "v27") { to_v27(conn) }
               # The `burl-note-v2` -> `burl-note-v3` rehash (ticket #169),
               # and **it has no version number at all** -- not even a
               # skipped one. See `#live_tree_current?` for why the tag on
@@ -671,7 +681,7 @@ module Burl
               # replaced. A file already current is read, found current,
               # and left alone -- which is what makes this affordable to
               # run unconditionally on every open.
-              migrated = true if settle_object_store!(span, conn)
+              migrated = true if settle_object_store!(span, conn, known_tags)
               conn.exec "PRAGMA user_version = #{CURRENT_VERSION}" if version < CURRENT_VERSION
               # Step 10 of SQLite's procedure, and it earns its place here
               # rather than being ceremony: foreign keys were off for the
@@ -968,7 +978,8 @@ module Burl
     # raising the baseline.** Raising it would have said "`.run` is
     # allowed to be this big"; this says what the last two steps are.
     private def self.settle_object_store!(span : Burl::OTel::Span,
-                                          conn : DB::Connection) : Bool
+                                          conn : DB::Connection,
+                                          known_tags : Enumerable(String) = Merkle::ALL_TAGS) : Bool
       moved = false
 
       # **The refusal, and it comes before both writes** (#563, Paul's
@@ -987,7 +998,7 @@ module Burl
       # every object whose tag is not this build's current one -- which,
       # on a file from the future, is the file. Running it here would
       # delete the live tree it just declined to rewrite.
-      if Merkle.new(conn).live_tree_from_the_future?
+      if Merkle.new(conn).live_tree_from_the_future?(known_tags)
         STDERR.puts "burl: this file was written by a NEWER burl than this one. " \
                     "Opening it read-only -- nothing here will modify it."
         STDERR.puts "burl: upgrade burl, or restart a long-running burl-mcp so it " \
@@ -1119,12 +1130,22 @@ module Burl
     # stop matching -- and the failure mode of *this* caller is a
     # `DELETE` that squashes nothing and reports success, which is the
     # hazard `Merkle.note_prefix` names in its own header.
-    private def self.current_tag_prefixes : Tuple(String, String, String, String, String)
-      {Merkle.tag_prefix("note").not_nil!,
+    #
+    # **Eight, not seven, since ADR-0052**: a note has two current tags,
+    # and the second is the last value bound. Leaving `burl-note-v8` out
+    # of this tuple is not a missed report, it is a DELETE of every
+    # annotated note and, through the recursive CTE, of every ancestor
+    # naming one.
+    private def self.current_tag_prefixes : Tuple(String, String, String, String, String, String, String, String)
+      note, note8 = Merkle.tag_prefixes("note")
+      {note,
        Merkle.tag_prefix("root").not_nil!,
        Merkle.tag_prefix("block").not_nil!,
        Merkle.tag_prefix("settings").not_nil!,
-       Merkle.tag_prefix("guidance").not_nil!}
+       Merkle.tag_prefix("guidance").not_nil!,
+       Merkle.tag_prefix("annotations").not_nil!,
+       Merkle.tag_prefix("annotation").not_nil!,
+       note8}
     end
 
     # `Merkle#tag_mismatches`' predicate, which is the same question
@@ -1132,14 +1153,25 @@ module Burl
     # two cannot drift into disagreeing about what "superseded" means --
     # and an unknown `kind` falls to `''`, which no body opens with, so
     # it is always swept rather than always kept.
+    #
+    # The second CASE is the other current note tag (ADR-0052). Its
+    # `ELSE ''` is not decoration: NULL there would make `NOT IN` NULL,
+    # and a NULL predicate keeps every object -- the unknown-kind sweep
+    # above would silently stop.
     SUPERSEDED_PREDICATE = <<-SQL
-      substr(body, 1, instr(body, ',')) <> (
+      substr(body, 1, instr(body, ',')) NOT IN (
         CASE kind
-          WHEN 'note'     THEN ?
-          WHEN 'root'     THEN ?
-          WHEN 'block'    THEN ?
-          WHEN 'settings' THEN ?
-          WHEN 'guidance' THEN ?
+          WHEN 'note'        THEN ?
+          WHEN 'root'        THEN ?
+          WHEN 'block'       THEN ?
+          WHEN 'settings'    THEN ?
+          WHEN 'guidance'    THEN ?
+          WHEN 'annotations' THEN ?
+          WHEN 'annotation'  THEN ?
+          ELSE ''
+        END,
+        CASE kind
+          WHEN 'note' THEN ?
           ELSE ''
         END)
       OR instr(body, ',') = 0
@@ -1200,7 +1232,8 @@ module Burl
       # One walk, two facts: how many note objects the live tree reaches
       # at all, and how many of those are not in the current tag. Two
       # queries would walk it twice for no gain.
-      reached, stale = conn.query_one(<<-SQL, Merkle::LIVE_ROOT, note_tag_prefix, as: {Int64, Int64})
+      note7, note8 = Merkle.tag_prefixes("note")
+      reached, stale = conn.query_one(<<-SQL, Merkle::LIVE_ROOT, note7, note8, as: {Int64, Int64})
         WITH RECURSIVE live_notes(hash) AS (
             SELECT hash FROM merkle_roots WHERE name = :name
             UNION
@@ -1210,26 +1243,14 @@ module Burl
               JOIN objects o ON o.hash = e.child_hash AND o.kind = 'note'
         )
         SELECT count(*),
-               COALESCE(SUM(CASE WHEN substr(o.body, 1, length(:prefix)) <> :prefix
+               -- Either current note tag is current (ADR-0052).
+               COALESCE(SUM(CASE WHEN substr(o.body, 1, instr(o.body, ',')) NOT IN (:note7, :note8)
                                  THEN 1 ELSE 0 END), 0)
           FROM live_notes ln
           JOIN objects o ON o.hash = ln.hash AND o.kind = 'note'
         SQL
       return false if reached.zero?
       stale.zero?
-    end
-
-    # The exact bytes a current note object opens with: the tag, as the
-    # netstring `Merkle.serialize_note` writes first. Built from the
-    # constant rather than spelled out, so the day the tag moves again
-    # this guard moves with it and the step above starts firing without
-    # anybody having to remember it exists.
-    #
-    # `Merkle.tag_prefix` since #387, which needed the same bytes for
-    # every kind rather than only for notes. Two spellings of one fact
-    # is what #387 is about; this used to be the second one.
-    private def self.note_tag_prefix : String
-      Merkle.tag_prefix("note").not_nil!
     end
 
     # Drops the `'live'` row from `merkle_roots`, which is how a step
@@ -2188,6 +2209,11 @@ module Burl
       # that from reading every body (3.9 ms against 87 ms, measured in
       # `merkle_perf_bench.cr`).
       conn.exec "CREATE INDEX objects_size_idx ON objects (size)"
+      # ADR-0052: the delete guard is a trigger ON `objects`, so the
+      # rebuild above dropped it with the old table. Put back whenever
+      # the file has the guard's table -- i.e. on every file this guard
+      # was ever installed in -- or a later widen would silently disarm it.
+      conn.exec OBJECTS_KEEP_ANNOTATED if table?(conn, "object_delete_allowed")
     end
 
     # 9 -> 10: ADR-0026. A `merkle_roots` row is a
@@ -3524,6 +3550,113 @@ module Burl
       true
     end
 
+    # ADR-0052, for the annotation kinds. `objects_allow_guidance?`'
+    # technique, for its reason.
+    private def self.objects_allow_annotations?(conn : DB::Connection) : Bool
+      sql = conn.query_one?(
+        "SELECT sql FROM sqlite_schema WHERE type = 'table' AND name = 'objects'", as: String?)
+      !!sql.try(&.includes?("'annotation'"))
+    end
+
+    private def self.trigger?(conn : DB::Connection, name : String) : Bool
+      conn.scalar("SELECT COUNT(*) FROM sqlite_schema WHERE type = 'trigger' AND name = :name", name)
+        .as(Int64) > 0
+    end
+
+    # 26 -> 27: annotations (ADR-0052, plan 185 slice 1). One probe per
+    # statement, `#to_v15`'s lesson: a file that met a build between two
+    # of them has the table and not the trigger, and presence of one is
+    # not proof of another.
+    #
+    # **No rows are written and nothing rehashes.** The table arrives
+    # empty, so no note is annotated, so every note still serialises as
+    # the `burl-note-v7` it already is.
+    private def self.to_v27(conn : DB::Connection) : Bool
+      changed = false
+      unless table?(conn, "annotations")
+        conn.exec <<-SQL
+          CREATE TABLE annotations (
+              id             INTEGER PRIMARY KEY,
+              stable_id      TEXT NOT NULL UNIQUE,
+              note_stable_id TEXT NOT NULL,
+              line_stable_id TEXT NOT NULL,
+              author         TEXT NOT NULL,
+              at             TEXT NOT NULL,
+              line_text      TEXT NOT NULL,
+              text           TEXT NOT NULL,
+              retired_at     TEXT
+          ) STRICT
+          SQL
+        changed = true
+      end
+      {"annotations_note_idx" => "note_stable_id", "annotations_line_idx" => "line_stable_id"}.each do |name, column|
+        next if index?(conn, name)
+        conn.exec "CREATE INDEX #{name} ON annotations (#{column})"
+        changed = true
+      end
+      ANNOTATION_TRIGGERS.each do |name, ddl|
+        next if trigger?(conn, name)
+        conn.exec ddl
+        changed = true
+      end
+      # The widen FIRST: it rebuilds `objects`, and a rebuilt table has
+      # lost its triggers -- the guard below would go with it.
+      unless objects_allow_annotations?(conn)
+        widen_object_kinds(conn, %w[note root block settings guidance annotations annotation])
+        changed = true
+      end
+      unless table?(conn, "object_delete_allowed")
+        conn.exec <<-SQL
+          CREATE TABLE object_delete_allowed (
+              id INTEGER PRIMARY KEY
+          ) STRICT
+          SQL
+        changed = true
+      end
+      unless trigger?(conn, "objects_keep_annotated")
+        conn.exec OBJECTS_KEEP_ANNOTATED
+        changed = true
+      end
+      changed
+    end
+
+    # ADR-0052's delete guard; schema.sql argues it. Spelled as there.
+    OBJECTS_KEEP_ANNOTATED = <<-SQL
+      CREATE TRIGGER objects_keep_annotated BEFORE DELETE ON objects
+          WHEN (OLD.kind IN ('annotations', 'annotation')
+                OR substr(OLD.body, 1, 16) = '12:burl-note-v8,')
+           AND NOT EXISTS (SELECT 1 FROM object_delete_allowed)
+          BEGIN
+              SELECT RAISE(ABORT, 'burl: this file holds annotations written by a NEWER burl than this one; upgrade burl to open it');
+          END
+      SQL
+
+    # Spelled as schema.sql spells them, because `migrate_spec` holds a
+    # migrated file's `sqlite_schema` against a fresh one's.
+    ANNOTATION_TRIGGERS = {
+      "annotations_follow_au" => <<-SQL,
+        CREATE TRIGGER annotations_follow_au AFTER UPDATE OF stable_id ON blocks
+            BEGIN
+                UPDATE annotations SET line_stable_id = NEW.stable_id
+                WHERE line_stable_id = OLD.stable_id AND retired_at IS NULL;
+            END
+        SQL
+      "annotations_retire_ad" => <<-SQL,
+        CREATE TRIGGER annotations_retire_ad AFTER DELETE ON blocks
+            BEGIN
+                UPDATE annotations SET retired_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+                WHERE line_stable_id = OLD.stable_id AND retired_at IS NULL;
+            END
+        SQL
+      "annotations_revive_ai" => <<-SQL,
+        CREATE TRIGGER annotations_revive_ai AFTER INSERT ON blocks
+            BEGIN
+                UPDATE annotations SET retired_at = NULL
+                WHERE line_stable_id = NEW.stable_id AND retired_at IS NOT NULL;
+            END
+        SQL
+    }
+
     # Is the live root object itself written in the current root
     # serialisation (`Merkle::ROOT_TAG`)?
     #
@@ -3542,7 +3675,7 @@ module Burl
     # same fact into the open-time guard, and it should call this
     # rather than spell the prefix comparison a second time -- two
     # spellings of one fact is what #387 is about, and
-    # `#note_tag_prefix` above already says so of itself.
+    # `.current_tag_prefixes` above already says so of itself.
     #
     # A file with no live root answers true: there is nothing to
     # invalidate, and the "no live root" branch below the steps builds

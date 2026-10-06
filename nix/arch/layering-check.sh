@@ -147,7 +147,10 @@ arch_population "lines in the mcp tool sections" "$work/mcp-lines"
 # `layering-rules.sh` so that `arch-selftest.sh` can drive them with
 # fixtures -- including a MISSING directory, which is the shape a nix
 # fileset produces and which no test aimed at the rule's finding can see.
-layering_rule3_standing "$mcp_root/tools" "$work/mcp-lines" 10 || exit 2
+#
+# 11 since ADR-0052 added `tools/annotations.cr` (burl_annotation_list),
+# a deliberate new section; Paul approved the count on 2026-10-06.
+layering_rule3_standing "$mcp_root/tools" "$work/mcp-lines" 11 || exit 2
 
 
 layering_rule3_violations "$work/mcp-lines" "$work/rule3" "$root"

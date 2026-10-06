@@ -139,7 +139,17 @@ describe Burl::Database do
           # `ui/spec/render/expect/collapsed.rules` records the page half
           # and is the place to read it; do not scale either number from
           # the other.
-          objects.should eq(72)
+          #
+          # 72 -> 79 with ADR-0052's `annotations`: the table, its
+          # `sqlite_autoindex_annotations_1` (the UNIQUE on `stable_id`),
+          # `annotations_note_idx`, `annotations_line_idx`, and the three
+          # triggers on `blocks` (follow, retire, revive). Seven, counted
+          # against the DDL rather than read off the red run.
+          #
+          # 79 -> 81 with ADR-0052's delete guard: `object_delete_allowed`
+          # (an INTEGER PRIMARY KEY, so no autoindex) and the
+          # `objects_keep_annotated` trigger.
+          objects.should eq(81)
         ensure
           db.close
         end

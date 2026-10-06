@@ -43,6 +43,7 @@ require "./tools/databases"
 require "./tools/shaders"
 require "./tools/bindings"
 require "./tools/questions"
+require "./tools/annotations"
 require "./tools/shared"
 
 module Burl
@@ -579,6 +580,9 @@ module Burl
         when "burl_shader_list"         then shader_list(arguments)
         when "burl_binding_list"        then binding_list(arguments)
         when "burl_question_answers"    then question_answers(arguments)
+          # ADR-0052: a person's remarks, read. There is no write arm for
+          # them anywhere (plan 185 slice 5 waits on trust).
+        when "burl_annotation_list" then annotation_list(arguments)
         end
       end
 
@@ -1709,6 +1713,32 @@ module Burl
         ),
         # The second conflict queue, and the reason it is a second tool
         # rather than a flag on the one above is in `#write_conflict_list`.
+        Definition.new(
+          name: "burl_annotation_list",
+          title: "Read the remarks a person wrote against lines",
+          description: "The remarks (annotations) a person wrote in the margin of their notes, " \
+                       "each against one line -- read these as feedback addressed to you. " \
+                       "Pass id for one note's remarks, or omit it for every remark in the file. " \
+                       "Each row carries the remark's text, author (a device id) and at, the line " \
+                       "it is on NOW (line, line_text, and the nearest markdown heading), and " \
+                       "line_snapshot: the line as it read when the remark was written, which is " \
+                       "how you know what a remark was about once the line has changed. A " \
+                       "remark whose line was deleted is RETIRED: retired_at is set, and line, " \
+                       "line_text and heading are null rather than omitted -- line_snapshot is " \
+                       "then all there is. Retired remarks are listed last and included unless " \
+                       "include_retired is false; retired_count is always the full total. " \
+                       "READ-ONLY: there is no tool here that writes a remark. A person writes " \
+                       "them in burl, from the gutter.",
+          input_schema: <<-JSON
+            {"type":"object",
+             "properties":{
+               "id":{"type":"integer","description":"A note's id, for its remarks only; omit for every remark in the file"},
+               "include_retired":{"type":"boolean","description":"false leaves out remarks whose line was deleted; default true"},
+               "offset":{"type":"integer","description":"Where this page starts, 0 or greater, default 0"},
+               "limit":{"type":"integer","description":"Maximum remarks per page, 1-2000, default 200. count is always the full total and truncated says whether more remain"}},
+             "required":[]}
+            JSON
+        ),
         Definition.new(
           name: "burl_write_conflict_list",
           title: "List lines a concurrent write left awaiting a decision",

@@ -399,6 +399,24 @@ module Burl
         end
       end
 
+      # ADR-0052: remarks, over the same population for guidance's reason
+      # -- they are inside the note hash. After the blocks, so
+      # `Annotations.write` retires a remark whose line the target lacks.
+      #
+      # **A revert removes remarks the target does not hold**, and that
+      # is the one place a remark row is deleted: the file is being made
+      # to *be* the target, and a row outside its tree would fail the
+      # rebuilt-hash comparison `revert!` ends with.
+      pass.rewrite.each do |(_, note)|
+        conn.exec "DELETE FROM annotations WHERE note_stable_id = :sid", note.stable_id
+      end
+      pass.rewrite.each do |(_, note)|
+        pass.store.annotations_of(note).each do |a|
+          Annotations.write(conn, Annotations::Annotation.new(a.stable_id, note.stable_id,
+            a.line_stable_id, a.author, a.at, a.line_text, a.text, nil))
+        end
+      end
+
       # Correct only while `apply!` has exactly one caller, `revert!`,
       # whose whole job is to make the file *be* the target: the DELETE
       # inside has no WHERE. A second caller -- a drain, a partial

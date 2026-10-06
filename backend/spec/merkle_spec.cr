@@ -1767,7 +1767,7 @@ describe Burl::Merkle do
       matches.map { |m| m[1] }.select(&.includes?("'note'")).size.should eq(1)
       clause = matches.map { |m| m[1] }.find(&.includes?("'note'"))
       kinds = clause.not_nil!.scan(/'([a-z]+)'/).map(&.[1])
-      kinds.sort.should eq(%w[block guidance note root settings])
+      kinds.sort.should eq(%w[annotation annotations block guidance note root settings])
       kinds.each { |kind| Burl::Merkle.expected_tag(kind).should_not be_nil }
       Burl::Merkle.expected_tag("dictionary").should be_nil
     end
@@ -1973,7 +1973,10 @@ describe "Burl::Merkle.tag_from_the_future?" do
   end
 
   it "says yes to a later version of a tag it knows" do
-    Burl::Merkle.tag_from_the_future?("burl-note-v8").should be_true
+    # v9, not v8: since ADR-0052 v8 is a CURRENT note tag (an annotated
+    # note), so the first note version from the future is the one after it.
+    Burl::Merkle.tag_from_the_future?("burl-note-v9").should be_true
+    Burl::Merkle.tag_from_the_future?("burl-note-v8").should be_false
     Burl::Merkle.tag_from_the_future?("burl-block-v2").should be_true
   end
 

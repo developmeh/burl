@@ -487,7 +487,11 @@ module Burl
       # id exactly as `blocks` is. `TheirBlock` unchanged, because the
       # rows are the same shape -- which is what lets one merge serve
       # both sets.
-      guidance : Hash(String, Array(TheirBlock)) = Hash(String, Array(TheirBlock)).new
+      guidance : Hash(String, Array(TheirBlock)) = Hash(String, Array(TheirBlock)).new,
+      # ADR-0052: theirs' remarks, keyed by note stable id. Read off
+      # theirs' rows rather than its objects for `guidance`'s reason --
+      # one shape for the planner to merge.
+      annotations : Hash(String, Array(Annotations::Annotation)) = Hash(String, Array(Annotations::Annotation)).new
 
     # The scalar note fields the tree pass merges per field. `body` is
     # deliberately absent — bodies merge as blocks — and the vocabulary
@@ -498,6 +502,14 @@ module Burl
     # reaching `#field_of` that is not a scalar raises there, which is
     # the backstop for getting this wrong.
     SCALAR_FIELDS = %w[parent sort_key title format extension icon rich_spans archived]
+
+    # Two copies of one remark agree on everything burl never changes
+    # (ADR-0052 decision 6): all but the anchor and the local
+    # `retired_at`.
+    def self.same_remark?(a : Annotations::Annotation, b : Annotations::Annotation) : Bool
+      a.note_stable_id == b.note_stable_id && a.author == b.author && a.at == b.at &&
+        a.line_text == b.line_text && a.text == b.text
+    end
 
     NOW_SQL = "strftime('%Y-%m-%dT%H:%M:%fZ', 'now')"
 
@@ -1785,7 +1797,20 @@ module Burl
             # No `guidance_blocks` in the source. Left empty.
           end
 
-          Source.new(copy_id, claimed, theirs_root, pin, notes, blocks, discovered, guidance)
+          # ADR-0052, and the `rescue` above for the same reason: a source
+          # written before schema 27 has no `annotations` table, and "no
+          # remarks" is the true answer about it.
+          annotations = Hash(String, Array(Annotations::Annotation)).new { |h, k| h[k] = [] of Annotations::Annotation }
+          begin
+            conn.query("SELECT #{Annotations::COLUMNS} FROM theirs.annotations") do |rs|
+              rs.each { row = Annotations.read_row(rs); annotations[row.note_stable_id] << row }
+            end
+          rescue SQLite3::Exception
+            # No `annotations` in the source. Left empty.
+          end
+
+          Source.new(copy_id, claimed, theirs_root, pin, notes, blocks, discovered, guidance,
+            annotations)
         ensure
           conn.exec "DETACH theirs"
         end
@@ -2050,6 +2075,11 @@ module Burl
       # other -- a guidance edit alone leaves `@rewrites` untouched, and
       # that is the case this exists to carry.
       @guidance_rewrites = {} of String => Array(BlockRow)
+      # ADR-0052: notes whose remarks theirs moved, with base's anchors
+      # (remark id -> line id) for the three-way anchor merge. Resolved
+      # in `#write_annotations`, after the blocks, because "the line
+      # exists in the merged body" is only answerable then.
+      @annotation_notes = {} of String => Hash(String, String)
       # sid -> the two note objects a scalar plan was computed from:
       # base's (nil only when both sides created the same id, which has
       # no common ancestor) and theirs'.
@@ -2133,12 +2163,14 @@ module Burl
           # `SCALAR_FIELDS` -- which is the backstop that would have
           # caught this being forgotten.
           next if field == "guidance"
+          next if field == "annotations"
           fields[field] = field_of(theirs_obj, field)
         end
         @rewrites[sid] = theirs_rows(sid) if change.fields.includes?("body")
         # Theirs changed guidance and mine did not, so theirs' rows land
         # wholesale -- the body's `#theirs_rows` case for its reason.
         @guidance_rewrites[sid] = theirs_guidance_rows(sid) if change.fields.includes?("guidance")
+        plan_annotations(sid, change.base) if change.fields.includes?("annotations")
       end
 
       # Both sides changed the note: merge field by field, then the body
@@ -2186,6 +2218,11 @@ module Burl
           else
             @guidance_rewrites[sid] = theirs_guidance_rows(sid)
           end
+        end
+
+        # ADR-0052, above the early `return` for guidance's reason.
+        if base_obj.nil? || base_obj.annotations != theirs_obj.annotations
+          plan_annotations(sid, base_obj)
         end
 
         theirs_body = base_obj.nil? || base_obj.blocks != theirs_obj.blocks
@@ -2560,6 +2597,7 @@ module Burl
           end
         end
         write_blocks
+        write_annotations
         insert_conflicts
       end
 
@@ -2586,6 +2624,9 @@ module Burl
         # would land looking complete, with no conflict, no declined
         # reorder and nothing in the report to read.
         @guidance_rewrites[sid] = theirs_guidance_rows(sid) unless @guidance_rewrites.has_key?(sid)
+        # ADR-0052, the same argument: a note arriving whole arrives with
+        # its margin.
+        @annotation_notes[sid] ||= {} of String => String
         id
       end
 
@@ -2734,6 +2775,68 @@ module Burl
               SQL
           end
         end
+      end
+
+      # ADR-0052 decision 6, ruled by the coordinator 2026-10-05: **no
+      # conflict kind**. Every field of a remark but its anchor is
+      # immutable -- no slice of plan 185 has an edit verb -- so a drain
+      # merges remarks by rule and queues nothing:
+      #
+      # - **Union by id.** A remark on either side lands; none is ever
+      #   dropped, which is ruling D's "never deleted".
+      # - **The anchor merges three ways.** One side moved it: that side.
+      #   Both moved it apart: the one whose line is in the merged body,
+      #   mine when both are, mine when neither is (and the row is then
+      #   retired by `Annotations.write`).
+      # - **Any other field differs: refuse the drain.** No burl writer
+      #   produces that; a hand-edited file does. The apply is one
+      #   transaction, so home is left as it was.
+      #
+      # E's scalar conflict on `text` is the shape for the day an edit
+      # verb is ruled, starting with widening `merge_conflicts.block_set`.
+      private def plan_annotations(sid : String, base_obj : Merkle::NoteObject?) : Nil
+        anchors = @annotation_notes[sid] ||= {} of String => String
+        base_obj.try do |base|
+          @store.annotations_of(base).each { |a| anchors[a.stable_id] = a.line_stable_id }
+        end
+      end
+
+      private def write_annotations : Nil
+        @annotation_notes.each do |sid, base_anchors|
+          mine = {} of String => Annotations::Annotation
+          @conn.query("SELECT #{Annotations::COLUMNS} FROM annotations WHERE note_stable_id = ?", sid) do |rs|
+            rs.each { row = Annotations.read_row(rs); mine[row.stable_id] = row }
+          end
+          (@source.annotations[sid]? || [] of Annotations::Annotation).each do |theirs|
+            ours = mine[theirs.stable_id]?
+            unless ours
+              Annotations.write(@conn, theirs)
+              next
+            end
+            unless Import.same_remark?(ours, theirs)
+              raise Error.new("annotation #{theirs.stable_id} on note #{sid} differs between the two " \
+                              "copies in a field burl never changes -- refusing the drain")
+            end
+            next if ours.line_stable_id == theirs.line_stable_id
+            base = base_anchors[theirs.stable_id]?
+            anchor =
+              if base == ours.line_stable_id
+                theirs.line_stable_id
+              elsif base == theirs.line_stable_id
+                ours.line_stable_id
+              elsif !line?(ours.line_stable_id) && line?(theirs.line_stable_id)
+                theirs.line_stable_id
+              else
+                ours.line_stable_id
+              end
+            next if anchor == ours.line_stable_id
+            Annotations.write(@conn, ours.copy_with(line_stable_id: anchor))
+          end
+        end
+      end
+
+      private def line?(stable_id : String) : Bool
+        !@conn.query_one?("SELECT 1 FROM blocks WHERE stable_id = ?", stable_id, as: Int64).nil?
       end
 
       # `OR IGNORE` against `UNIQUE (import_id, block_stable_id)`: one
