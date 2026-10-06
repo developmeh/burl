@@ -43,6 +43,20 @@ module Burl
             end
           end
         end
+        # The links inside embed cards, which `body_links` cannot see (a
+        # card strips its spans' `link`; see `App#card_links`), with whether
+        # each was drawn dangling. Plan 188's backlog: a card must colour
+        # its links as its SOURCE note does, not against the host's list.
+        j.field "body_card_links" do
+          j.array do
+            card_links.each do |l|
+              j.object do
+                j.field "target", l.target
+                j.field "dangling", l.dangling
+              end
+            end
+          end
+        end
         # Is the pointer being offered a link or a checkbox right
         # now (#514)?
         #

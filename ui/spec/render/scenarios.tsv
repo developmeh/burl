@@ -6340,6 +6340,14 @@ transclusion-embed-kinds-b	expand-all,down	4	1280x800
 transclusion-embed-fence-marked	expand-all,down	4	1280x800
 transclusion-embed-fence-window	expand-all,down	4	1280x800
 transclusion-embed-cycles	expand-all,down,down,down	4	1280x800
+
+# Plan 188 backlog: a card colours its links as its SOURCE note does,
+# whatever the host links -- the prerequisite for slice 3's clickable card
+# links. Three cards, one per arm that draws a link in a card (markdown,
+# a fence's code rows, richtext); the seeds say why. `-host-links-too` is
+# the control: the host links the missing note itself.
+transclusion-card-link-colour	expand-all,down	4	1280x800
+transclusion-card-link-colour-host-links-too	expand-all,down	4	1280x800
 transclusion-embed-follows-tasks-tick	expand-all,down,tasks,click:406:194,escape	4	1280x800
 transclusion-embed-tick	expand-all,down,click:419:326	4	1280x800
 transclusion-embed-tick-done-inert	expand-all,down,click:419:392	4	1280x800

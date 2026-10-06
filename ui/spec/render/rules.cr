@@ -200,6 +200,10 @@ record Row,
 # the editing view is late in markdown the same way it is in richtext.
 record BodyLink, target : String, bbox : Array(Int32), dangling : Bool = false
 
+# One link an embed card drew (plan 188): its target and whether it was
+# drawn dangling. No box -- a card's links go nowhere until slice 3.
+record CardLink, target : String, dangling : Bool
+
 # One inline image the body pane drew, as the manifest reports it (#87):
 # which attachment, what became of it, and where the rectangle went.
 #
@@ -610,6 +614,8 @@ class Manifest
   # manifest that predates ticket #17, which is what those frames meant
   # (nothing recorded them, and nothing could be clicked).
   getter body_links : Array(BodyLink)
+  # The links inside embed cards, in layout order (`body_card_links`).
+  getter body_card_links : Array(CardLink)
   # The inline images the body pane drew, in draw order (#87). Empty for
   # a manifest that predates it, and for every body with no `![](...)` in
   # it -- which are, deliberately, not the same statement once a rules
@@ -915,6 +921,11 @@ class Manifest
         # say so (#97).
         dangling: l["dangling"].as_bool)
     }) || [] of BodyLink
+    # Required for the reason `body_links`' `dangling` is: an absent
+    # field and an empty list are different failures.
+    @body_card_links = j["body_card_links"]?.try(&.as_a.map { |l|
+      CardLink.new(target: l["target"].as_s, dangling: l["dangling"].as_bool)
+    }) || [] of CardLink
     @body_images = j["body_images"]?.try(&.as_a.map { |i|
       BodyImage.new(name: i["name"].as_s, state: i["state"].as_s,
         bbox: i["bbox"].as_a.map(&.as_i))
@@ -1888,6 +1899,8 @@ class Rules
   #   hint Double-click, Enter or Open to choose, Esc to cancel
   #   body_links Getting started
   #   body_links_dangling Getting started
+  #   body_card_links A note nobody wrote, Welcome
+  #   body_card_links_dangling A note nobody wrote
   #   body_link_covers 512 76 Getting started
   #   body_images test-card.png:drawn, nowhere.png:not attached
   #   body_chips notes.pdf:openable
@@ -2966,6 +2979,22 @@ class Rules
         check "expected dangling body links #{expected_dangling.inspect}, " \
               "got #{got_dangling.inspect}" do
           got_dangling == expected_dangling
+        end
+      when "body_card_links", "body_card_links_dangling"
+        # `body_card_links A note nobody wrote, Welcome` -- the links
+        # embed cards drew, in layout order; `..._dangling` names the
+        # ones drawn as pointing at no note. `none` for neither. A card
+        # strips its spans' `link` until plan 188 slice 3, so
+        # `body_links` cannot see these, and a golden sees a colour
+        # without naming its link. Plan 188's backlog: a card colours
+        # its links as its SOURCE note does, whatever the host links.
+        card_want = line.split(' ', 2)[1]? || ""
+        card_want = "" if card_want == "none"
+        card_expected = card_want.split(',').map(&.strip).reject(&.empty?)
+        card_pool = parts[0] == "body_card_links" ? @manifest.body_card_links : @manifest.body_card_links.select(&.dangling)
+        card_got = card_pool.map(&.target)
+        check "expected #{parts[0].tr("_", " ")} #{card_expected.inspect}, got #{card_got.inspect}" do
+          card_got == card_expected
         end
       when "body_images"
         # The inline images the body pane drew, comma-separated, in draw

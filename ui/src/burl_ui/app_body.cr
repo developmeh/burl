@@ -732,7 +732,13 @@ module Burl
       #     same identity for the same reason and argues the invariant at
       #     length. It is nil for a note with no card, so expanding a tree
       #     row re-lays-out only a note that embeds something.
-      alias StructuredKey = {String?, Int64?, Int32, Int32, Array(RichText::Span), Array(DanglingLink), UInt64, Int32?, String?, Int32?, Int32?, String?, Int32?, Int32, Bool, String?, Int32, Array(Int32), String, Int32, Array(Attachment), UInt64, RaylibWidgets::Fingerprint(RaylibWidgets::TreeView::Row(Note))?}
+      #   - **`@embed_dangling`** (plan 188's backlog), beside
+      #     `@dangling_links`: each quoted note's dangling set, which a
+      #     card's links are coloured against. It moves on the host
+      #     list's clock (`#refresh_dangling_links!`), and can move while
+      #     the host's list does not -- a card's link starts resolving
+      #     though the host never names it.
+      alias StructuredKey = {String?, Int64?, Int32, Int32, Array(RichText::Span), Array(DanglingLink), Hash(Int64, Array(DanglingLink)), UInt64, Int32?, String?, Int32?, Int32?, String?, Int32?, Int32, Bool, String?, Int32, Array(Int32), String, Int32, Array(Attachment), UInt64, RaylibWidgets::Fingerprint(RaylibWidgets::TreeView::Row(Note))?}
       @body_structured_memo = RaylibWidgets::BodyMemo(Array(StyledLine)?, StructuredKey).new
 
       # Which columns of each logical line are the hidden half of a
@@ -1280,8 +1286,12 @@ module Burl
       # "Same target" is `LinkIdentity.same_target?`, the ASCII-only fold
       # resolution uses (#395), not a Unicode one: `[[École]]` and
       # `[[école]]` are two targets, and only one of them may be missing.
+      #
+      # Inside a card the list is the quoted note's, not the host's
+      # (`@card_dangling`, plan 188's backlog): a card's links are
+      # coloured as its source colours them. The predicate is the same.
       private def dangling_link?(ref : Burl::WikiLinks::Ref) : Bool
-        @dangling_links.any? do |(id, target, embed)|
+        (@card_dangling || @dangling_links).any? do |(id, target, embed)|
           (ref.transclude || !embed) && id == ref.id &&
             Burl::LinkIdentity.same_target?(target, ref.target)
         end
@@ -3524,7 +3534,7 @@ module Burl
         # The embed generation is last (plan note 188): a line another
         # note holds, drawn here, moves with none of the above moving.
         key = {@body_format, @body_note_id, @settings.font_size, @body_pane_width,
-               @rich_spans, @dangling_links, Palette.generation,
+               @rich_spans, @dangling_links, @embed_dangling, Palette.generation,
                @table_cell, table_cell_text, @table_cell_editor.try(&.cursor.col),
                @question_field, question_field_text, question_field_caret,
                @settings.image_scale_percent_clamped, hide_completed_tasks?,
