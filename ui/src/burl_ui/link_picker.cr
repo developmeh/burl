@@ -473,7 +473,10 @@ module Burl
         "#{WikiLinks::ID_SEPARATOR}#{candidate.stable_id}#{WikiLinks::CLOSE}"
       end
 
-      private def self.link_text(title : String) : String
+      # Public for `NoteRef.embed` (plan 188 slice 4), which writes the
+      # same text half for a line embed and must not grow a second
+      # opinion about which characters end a link.
+      def self.link_text(title : String) : String
         cleaned = title.gsub(/[\[\]|]/, "").strip
         # A title made entirely of those characters would leave nothing at
         # all, and `[[::<id>]]` is deliberately *not* a link (`WikiLinks`'

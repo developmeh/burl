@@ -1,5 +1,6 @@
 require "./spec_helper"
 require "../src/burl_ui/note_ref"
+require "../src/burl_ui/markdown"
 
 # The clipboard payload behind the tree menu's "Copy reference" entry
 # (ticket #154), asserted byte for byte.
@@ -362,5 +363,137 @@ describe "Burl::UI::NoteRef.handoff_accepts?" do
       db.close
       FileUtils.rm_rf(directory)
     end
+  end
+end
+
+describe Burl::UI::NoteRef do
+  # Plan 188 slice 4: `Copy reference > as embed`.
+  describe ".embed" do
+    line_id = "00000000000000000000000000000188"
+
+    it "writes the embed form, bound to the line, labelled" do
+      Burl::UI::NoteRef.embed("A nested note", line_id, "Depth 2, with a bold claim")
+        .should eq("![[A nested note::#{line_id}|Depth 2, with a bold claim]]")
+    end
+
+    # What slice 1 reads back: one ref, an embed, bound to this id,
+    # carrying this label. A string that looks right but parsed as a
+    # plain link or as unbound text would fail here, not in a golden.
+    it "parses back as one bound transclusion of that line" do
+      text = Burl::UI::NoteRef.embed("A nested note", line_id, "Depth 2, with a bold claim")
+      refs = Burl::WikiLinks.extract(text)
+      refs.size.should eq(1)
+      refs[0].transclude.should be_true
+      refs[0].id.should eq(line_id)
+      refs[0].target.should eq("A nested note")
+      refs[0].label.should eq("Depth 2, with a bold claim")
+      refs[0].start.should eq(0)
+      refs[0].size.should eq(text.size)
+    end
+
+    # A title holding `]]` or `|` would end the link before its id; the
+    # picker's sanitiser drops them, and the id still binds.
+    it "keeps a title with link syntax in it one bound embed" do
+      text = Burl::UI::NoteRef.embed("a]] b|c [d", line_id, "x")
+      text.should eq("![[a bc d::#{line_id}|x]]")
+      Burl::WikiLinks.extract(text)[0].id.should eq(line_id)
+    end
+
+    it "omits the label slot when the line drew no words" do
+      Burl::UI::NoteRef.embed("A nested note", line_id, "  ")
+        .should eq("![[A nested note::#{line_id}]]")
+    end
+  end
+
+  describe ".embed_label" do
+    # Frame S4-6, option (B), the one Paul ruled: the reading view's text
+    # of the `markdown-view` fixture's line, cut at a word break.
+    it "cuts about 40 characters at a word break" do
+      Burl::UI::NoteRef.embed_label(
+        "Depth 2, with a bold claim, an italic aside, and some inline code."
+      ).should eq("Depth 2, with a bold claim, an italic")
+    end
+
+    it "keeps a line that fits whole" do
+      Burl::UI::NoteRef.embed_label("first item").should eq("first item")
+      exactly = "a" * Burl::UI::NoteRef::EMBED_LABEL_CHARS
+      Burl::UI::NoteRef.embed_label(exactly).should eq(exactly)
+    end
+
+    it "never ends a cut label on a comma" do
+      Burl::UI::NoteRef.embed_label("Depth 2, with a bold claim, an italic, aside and more")
+        .should eq("Depth 2, with a bold claim, an italic")
+    end
+
+    it "cuts inside a first word longer than the limit" do
+      Burl::UI::NoteRef.embed_label("x" * 60).should eq("x" * Burl::UI::NoteRef::EMBED_LABEL_CHARS)
+    end
+
+    # The reading view draws a link as `[[Getting started]]`; brackets in
+    # a label would close or open a link inside the embed.
+    it "drops brackets and collapses whitespace" do
+      Burl::UI::NoteRef.embed_label("It also points at [[Getting started]],\tfine")
+        .should eq("It also points at Getting started, fine")
+    end
+  end
+end
+
+# burl-ff's F1 on 37215b23: the label is RENDERED text, so a source escape
+# is already undone -- `` a \`b\` c `` arrives as `` a `b` c `` -- and a
+# label like that made cmark split the pasted embed into a code span, so
+# it drew as raw text instead of a card. Coordinator's AC: a copied
+# reference ALWAYS draws as a card when pasted. The card needs the whole
+# `![[...]]` to be one text node alone in its paragraph (`#embed_alone`),
+# so that is what this asserts, through the reading view's own parse.
+describe "Burl::UI::NoteRef.embed, pasted" do
+  line_id = "00000000000000000000000000000188"
+
+  [
+    # The five reproductions, as the reading view renders their lines.
+    "a `b` c",
+    "a *star* here",
+    "an _under_ word",
+    "a ~~strike~~ here",
+    "an <b>tag</b> here",
+    # And the rest of cmark's inline openers, by the same route.
+    "**bold** and __bold__",
+    "a <https://example.com> autolink",
+    "see www.example.com here",
+    "mail me@example.com now",
+    "an &amp; entity and a & sign",
+    "a \\*escaped\\* star and a trailing \\",
+    "a [^1] footnote and ![img](x.png)",
+    "$x$ and :smile: and | pipes",
+  ].each do |rendered|
+    it "is one text node alone in its paragraph for #{rendered.inspect}" do
+      text = Burl::UI::NoteRef.embed("A nested note", line_id, rendered)
+      paragraph = Burl::UI::Markdown.parse(text).children[0]
+      paragraph.children.map(&.type.to_s).should eq(["Text"])
+      paragraph.children[0].literal.should eq(text)
+      Burl::WikiLinks.extract(text).map(&.transclude).should eq([true])
+    end
+  end
+
+  # The title sits in the same text node as the label.
+  ["My `code` note", "a *starred* title", "snake_case notes", "x <y> & z@w"].each do |title|
+    it "is one text node for the title #{title.inspect}" do
+      text = Burl::UI::NoteRef.embed(title, line_id, "a line")
+      paragraph = Burl::UI::Markdown.parse(text).children[0]
+      paragraph.children.map(&.type.to_s).should eq(["Text"])
+      paragraph.children[0].literal.should eq(text)
+      Burl::WikiLinks.extract(text)[0].id.should eq(line_id)
+    end
+  end
+
+  # The cost the ruling accepted, pinned by name so a change to it is a
+  # decision rather than a drift.
+  it "drops the characters, and collapses the space they leave" do
+    Burl::UI::NoteRef.embed_label("snake_case here").should eq("snakecase here")
+    Burl::UI::NoteRef.embed_label("2 * 3 and 4 * 5").should eq("2 3 and 4 5")
+    Burl::UI::NoteRef.embed_label("a `b` c").should eq("a b c")
+  end
+
+  it "falls back to `note` for a title made only of dropped characters" do
+    Burl::UI::NoteRef.embed("**", line_id, "x").should eq("![[note::#{line_id}|x]]")
   end
 end

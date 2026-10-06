@@ -204,6 +204,22 @@ describe Burl::UI::Footer do
     end
   end
 
+  # Plan 188 slice 4, `as embed`: frame S4-5's wording.
+  describe ".copied_line_ref" do
+    it "says a line of the note was copied" do
+      Burl::UI::Footer.copied_line_ref(4_i64, "A nested note")
+        .should eq(%(copied reference to a line of "A nested note" - note 4))
+    end
+
+    # #481's property, for the third branch: each row's acknowledgement
+    # is distinct, or the one that ran cannot be told from the footer.
+    it "never reads the same as either other copy message" do
+      line = Burl::UI::Footer.copied_line_ref(4_i64, "A nested note")
+      line.should_not eq(Burl::UI::Footer.copied_note_ref(4_i64, "A nested note"))
+      line.should_not eq(Burl::UI::Footer.copied_note_link(4_i64, "A nested note"))
+    end
+  end
+
   # #313. The two callers are `App#save_now!` (Ctrl+S) and
   # `App#resolve_current!` (an answer to a merge conflict), which is why
   # the verb is a parameter: one cause, one sentence, two gestures.

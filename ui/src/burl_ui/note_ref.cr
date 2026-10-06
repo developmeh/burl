@@ -1,4 +1,5 @@
 require "burl-backend/burl"
+require "./link_picker"
 
 module Burl
   module UI
@@ -121,6 +122,89 @@ module Burl
       # note-level form has to stay a valid link on its own.
       def self.link(stable_id : String) : String
         "burl://note/#{stable_id}"
+      end
+
+      # `Copy reference > as embed` (plan 188 slice 4): one LINE of a
+      # note as the embed form slice 1 draws as a card,
+      # `![[<title>::<line id>|<label>]]`.
+      #
+      # `rendered` is the line as the reading view draws it -- Paul's
+      # ruling of 2026-10-06 is that the label comes from the rendered
+      # text, so `**bold**` arrives here as `bold`. The label is only
+      # what edit mode shows and what a dangling card shows (frame T4);
+      # a live card draws the source line itself.
+      #
+      # The title goes through `LinkPicker.link_text`, the one sanitiser
+      # for a bound link's text half, for the reason it gives there: the
+      # id is authoritative, so dropping `[`, `]` and `|` from the
+      # presentation half costs nothing and keeps the link one link.
+      #
+      # The title is first stripped of `EMBED_LABEL_DROPPED` as the label
+      # is, and for the same reason: it sits inside the same text node, so
+      # a title holding a backtick or `*` would break the card too. The id
+      # is authoritative; a title emptied by the drop falls to the
+      # picker's `note`.
+      def self.embed(title : String, line_id : String, rendered : String) : String
+        label = embed_label(rendered)
+        tail = label.empty? ? "" : "|#{label}"
+        "!#{WikiLinks::OPEN}#{LinkPicker.link_text(title.gsub(EMBED_LABEL_DROPPED, ""))}" \
+        "#{WikiLinks::ID_SEPARATOR}#{line_id}#{tail}#{WikiLinks::CLOSE}"
+      end
+
+      # How long a label may be: about 40 characters, cut at a word
+      # break (Paul, 2026-10-06, frame S4-6 option B).
+      EMBED_LABEL_CHARS = 40
+
+      # `rendered`'s first words, as many as fit in `EMBED_LABEL_CHARS`.
+      #
+      # **Every character that can make cmark see anything but text inside
+      # the embed is dropped** (`EMBED_LABEL_DROPPED`). A card is drawn only
+      # when the whole `![[...]]` is ONE text node alone in its paragraph
+      # (`App#embed_alone`), and the label is RENDERED text, so a source
+      # escape is already undone by the time it gets here: `` a \`b\` c ``
+      # arrives as `` a `b` c ``, and pasted, cmark made a code span of it
+      # and the reference drew as raw text (burl-ff's F1 on 37215b23).
+      # Measured through `Markdown.parse`, each of these broke the node:
+      #
+      #   `[` `]`       a `]]` ends the link early, a `[[` opens another
+      #                 ("last opener wins"); the reading view draws a link
+      #                 as `[[Getting started]]`
+      #   `` ` ``       a code span
+      #   `*` `_`       emphasis and strong
+      #   `~`           strikethrough
+      #   `<` `>`       inline HTML and `<https://...>` autolinks
+      #   `@`           GFM's email autolink
+      #   `&`           an entity (`&amp;`) is decoded, so the node no
+      #                 longer spells the source
+      #   `\`           a backslash escape is consumed the same way, and a
+      #                 trailing one escapes the closing `]`
+      #
+      # Coordinator's ruling, 2026-10-06 (option a): the label is
+      # presentation, so losing punctuation is acceptable and a reference
+      # that does not parse is not. The accepted cost, pinned in
+      # note_ref_spec: `snake_case` reads `snakecase`, `2 * 3` reads `2 3`.
+      # A `|` may stay: the label is everything after the FIRST one.
+      #
+      # Whitespace is collapsed to single spaces AFTER the drop, so a
+      # dropped `*` between two spaces leaves one; the label is one line of
+      # source. A label that had to be cut loses a trailing `,` `;` or `:`,
+      # so it never ends on punctuation that promised more. A first word
+      # longer than the limit is cut inside the word -- there is no break
+      # to cut at, and an empty label reads like the bare `![[Title]]`,
+      # which Paul ruled is not an embed.
+      EMBED_LABEL_DROPPED = /[\[\]`*_~<>@&\\]/
+
+      def self.embed_label(rendered : String) : String
+        text = rendered.gsub(EMBED_LABEL_DROPPED, "").split.join(' ')
+        return text if text.size <= EMBED_LABEL_CHARS
+        cut = ""
+        text.split(' ').each do |word|
+          longer = cut.empty? ? word : "#{cut} #{word}"
+          break if longer.size > EMBED_LABEL_CHARS
+          cut = longer
+        end
+        cut = text[0, EMBED_LABEL_CHARS] if cut.empty?
+        cut.rstrip(",;:")
       end
 
       # ## The address, in full (#458)

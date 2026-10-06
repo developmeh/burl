@@ -1,0 +1,13 @@
+# **Plan 188 slice 4, frame S4-4: `Copy reference >` with its third row.**
+# Paul, 2026-10-06: the verb lives ONLY here, as `as embed`, with no
+# File-menu row. The reading caret stands before "claim" in the open
+# note (`read-caret-click`'s click), and the menu was opened on that
+# note's own row, so there is a line for the row to name.
+#
+# `context_submenu` is the structural half: the golden says a box beside
+# the menu grew, and this says what it holds, in order.
+mode ContextMenu
+selected 3
+row 3 title A nested note
+read_caret before claim, an *italic*
+context_submenu as info, as link, as embed

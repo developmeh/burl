@@ -323,6 +323,43 @@ module Burl
         text[from.clamp(0, text.size)...to.clamp(0, text.size)].presence
       end
 
+      # The source line the reading caret stands on, as `{stable id,
+      # drawn text}`, or nil with no caret, no id, or nothing drawn from
+      # that line (plan 188 slice 4's "the line under the reading caret").
+      #
+      # The drawn text is read back off the laid-out lines through
+      # `StyledSpan#src`, the same map the caret itself stands on, so it
+      # is what the person sees: `**bold**` is `bold`, a hidden link id is
+      # absent. Characters arrive in drawn order; where two neighbours
+      # came from source with whitespace between them -- a wrap, which
+      # draws no space -- one space is put back, and where only markup
+      # lay between them nothing is.
+      private def read_caret_line : {String, String}?
+        return nil unless lines = read_caret_lines
+        return nil unless caret = read_caret
+        row = body_pos_of(caret).row
+        return nil unless id = @body_editor.line_id(row)
+        from = body_offset_of(RaylibWidgets::TextEditor::Pos.new(row, 0))
+        to = from + @body_editor.line(row).size
+        source = body_text
+        drawn = String::Builder.new
+        last = nil.as(Int32?)
+        lines.each &.spans.each do |span|
+          next unless (src = span.src) && span.box.nil?
+          span.text.each_char_with_index do |char, k|
+            offset = src[k]? || -1
+            next unless offset >= from && offset < to
+            if last && offset > last + 1 && source[last + 1...offset].matches?(/\s/)
+              drawn << ' '
+            end
+            drawn << char
+            last = offset
+          end
+        end
+        text = drawn.to_s.strip
+        text.empty? ? nil : {id, text}
+      end
+
       # A selection's source range, grown outward over the characters
       # nothing on screen was drawn from -- markup (`*`, `**`, a
       # backtick, `[`), a hidden link id -- up to the next whitespace or

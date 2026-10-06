@@ -169,7 +169,17 @@ module Burl
       CONTEXT_MENU_COPY_REF_ENTRIES = [
         {label: "as info", action: "copy-note-ref"},
         {label: "as link", action: "copy-note-ref-link"},
+        {label: "as embed", action: CONTEXT_MENU_COPY_EMBED_ACTION},
       ]
+
+      # `as embed` (plan 188 slice 4, Paul 2026-10-06: this submenu
+      # only, no File-menu row): the line under the body's reading caret
+      # as `![[Title::<line id>|label]]`. Unlike its two siblings it is
+      # about a LINE, so it is drawn only when there is one -- the
+      # right-clicked note is the open note and the reading caret stands
+      # on a line of it (`#caret_line_embed`). Absent rather than greyed,
+      # the File menu's rule.
+      CONTEXT_MENU_COPY_EMBED_ACTION = "copy-note-ref-embed"
 
       # `Format:` and `View:` as submenus -- Paul's decision of
       # 2026-09-24, in the shape of note 81's W5 wireframe, and it
@@ -656,7 +666,8 @@ module Burl
             RaylibWidgets::PopupMenu::Entry.new(context_menu_view_label(view), App.view_action(view))
           end
         else
-          CONTEXT_MENU_COPY_REF_ENTRIES.map do |entry|
+          CONTEXT_MENU_COPY_REF_ENTRIES.compact_map do |entry|
+            next if entry[:action] == CONTEXT_MENU_COPY_EMBED_ACTION && caret_line_embed.nil?
             RaylibWidgets::PopupMenu::Entry.new(entry[:label], entry[:action])
           end
         end
@@ -858,6 +869,44 @@ module Burl
         RaylibWidgets::Clipboard.write(NoteRef.link(note.stable_id))
         @link_status = Footer.copied_note_link(note.id, note.title)
         @link_status_frame = @frame
+      end
+
+      # `Copy reference > as embed` and nav-mode Ctrl+Shift+C (plan 188
+      # slice 4): the line under the reading caret, as an embed. One verb
+      # behind both doors, so the chord and the row cannot disagree about
+      # which line or what text.
+      #
+      # A no-op when `#caret_line_embed` has nothing, which is what keeps
+      # a scripted `copy-note-ref-embed` with no caret from writing
+      # anything the absent row would not have.
+      def copy_caret_line_ref! : Nil
+        return unless text = caret_line_embed
+        return unless row = @tree.selected_row
+        note = row.item
+        RaylibWidgets::Clipboard.write(text)
+        @link_status = Footer.copied_line_ref(note.id, note.title)
+        @link_status_frame = @frame
+      end
+
+      # The embed for the line under the reading caret, or nil when there
+      # is no such line to name.
+      #
+      # **The selected note must be the open note.** The right-click
+      # selects the row it lands on before the menu is built, and the
+      # body follows the selection only later, so over another note
+      # `@body_note_id` and the caret are still the previous note's -- a
+      # row offered there would copy a line of a note the menu is not
+      # about (frame S4-4's callout: absent over any note but the open
+      # one).
+      #
+      # Nil too when the line has no stable id yet (typed and not
+      # flushed) or draws no text of its own (a blank line, a line that
+      # is itself an embed): there is nothing a card could show.
+      private def caret_line_embed : String?
+        return nil unless row = @tree.selected_row
+        return nil unless row.item.id == @body_note_id
+        return nil unless line = read_caret_line
+        NoteRef.embed(row.item.title, line[0], line[1])
       end
 
       # No flush, no save, nothing else: this menu never touches body or
