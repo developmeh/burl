@@ -1,0 +1,8 @@
+# P1's mirror, the source view (lane-p1): the escaped `\![[Bar::L]]` is a
+# plain link here (the scanner reads the escape), dead, and dangles; the real
+# `![[Bar::L]]` is a LIVE embed of that line. Before lane-p1 both dangled
+# (got Bar, Bar): the embed matched the plain entry of its pair.
+mode EditBody
+selected 5
+body_links Bar, Bar
+body_links_dangling Bar

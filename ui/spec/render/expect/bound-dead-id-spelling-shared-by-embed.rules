@@ -11,8 +11,15 @@
 # view's escaped `\![[...]]`). On master it already fired for an embed
 # sharing the FIRST plain spelling; since P3 the list holds every spelling,
 # so it fires for any of them. Fixing P1 must flip the third entry below.
+#
+#   lane-p1           Foo dangling, Bar dangling,      embed Bar live
+#
+# Flipped (lane-p1): the source view's refs are the source's, so
+# `#dangling_link?` matches them exactly (`exact:`) and an embed meets only
+# embed entries. The reading view's half is still open:
+# p1-live-embed-beside-dead-plain-read.
 mode EditBody
 selected 5
 body_links Foo, Bar, Bar
-body_links_dangling Foo, Bar, Bar
+body_links_dangling Foo, Bar
 links_out A nested note, Foo (new)
