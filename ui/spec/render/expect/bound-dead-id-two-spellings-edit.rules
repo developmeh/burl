@@ -1,0 +1,7 @@
+# P3's source view: the same body in edit mode, ids hidden, both spellings
+# coloured dangling by the same `#dangling_link?` the reading view asks.
+mode EditBody
+selected 5
+body_links Foo, Bar
+body_links_dangling Foo, Bar
+links_out Foo (new)

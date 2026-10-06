@@ -1,0 +1,10 @@
+# P3 (plan 188's backlog): `[[Foo::D]]` and `[[Bar::D]]` with D a dead
+# note id. A bound link resolves by id alone, so both are the same missing
+# note and BOTH draw dangling -- on master `Bar` drew live. LINKS OUT lists
+# the dead id once, as the spelling written first (lane-p3's call: a bound
+# link's identity is its id, as P4 lists one missing target once).
+mode Tree
+selected 5
+body_links Foo, Bar
+body_links_dangling Foo, Bar
+links_out Foo (new)

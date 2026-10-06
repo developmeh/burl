@@ -6314,6 +6314,16 @@ transclusion-embed-dangling	expand-all,down,down,down,down,down	4	1280x800
 transclusion-embed-note-id-beside-link	expand-all,down,down,down,down,down	4	1280x800
 casefold-accented-link	expand-all,down,down,down,down,down	4	1280x800
 casefold-ascii-ghost-once	expand-all,down,down,down,down,down	4	1280x800
+# P3 (plan 188 backlog): one dead bound id under two spellings,
+# `[[Foo::D]]` and `[[Bar::D]]`; both draw dangling, in the reading view and
+# the source view, and LINKS OUT lists the dead id once. The edit seed is a
+# symlink, so the two differ only in the script.
+bound-dead-id-two-spellings	expand-all,down,down,down,down,down	4	1280x800
+bound-dead-id-two-spellings-edit	expand-all,down,down,down,down,down,edit-body	4	1280x800
+# The same fix measured against P1: a dead plain id with two spellings and a
+# LIVE embed of that id (a line id) sharing the second; the rules file holds
+# master's outcome beside this one, and names the embed's colour as P1.
+bound-dead-id-spelling-shared-by-embed	expand-all,down,down,down,down,down,edit-body	4	1280x800
 transclusion-embed-edit-raw	expand-all,down,down,down,down,down,edit-body	4	1280x800
 transclusion-embed-follows-external	expand-all,down,down,down,down,down	6	1280x800
 transclusion-embed-follows-edit	expand-all,down,down,down,edit-body,click:400:62,type:Edited here: ,escape,click:100:128	4	1280x800

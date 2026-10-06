@@ -1764,9 +1764,11 @@ module Burl
       # Deduped before the query, so a note mentioning `[[Ideas]]` eight
       # times asks once -- `WikiLinks.distinct`'s job since ticket #58,
       # and one link once means once *per note named*, so two spellings
-      # of one bound link are one row here instead of two saying the
-      # same thing about the same note. That rule was written out twice,
+      # of one bound link are one query. That rule was written out twice,
       # here and in `Notes#sync_links!`; it is argued in `WikiLinks` now.
+      # They are still one ROW in LINKS OUT, but two entries here (P3):
+      # each spelling has to be found by `#dangling_link?`, which colours
+      # the body and matches the text as well as the id.
       #
       # Assigned rather than cleared-and-refilled, and that is
       # load-bearing rather than style: this array is part of
@@ -1810,17 +1812,27 @@ module Burl
         else
           forget_citation_rows!
         end
-        Burl::WikiLinks.distinct(text).each do |ref|
+        # `WikiLinks.distinct`'s grouping, one query per link, but keeping
+        # every SPELLING of a bound link (P3, plan 188's backlog). A bound
+        # link resolves by its id alone, so `[[Foo::D]]` and `[[Bar::D]]`
+        # with D dead are one missing note and both dangle -- yet the
+        # distinct ref carried only `Foo`, and `#dangling_link?` matches
+        # the text as well as the id, so `Bar` drew live. One entry per
+        # spelling keeps that matcher as it is (and burl-ff's P1 with it);
+        # `#links_out_rows` still lists the id once.
+        Burl::WikiLinks.extract(text).group_by(&.identity).each_value do |group|
+          ref = group.first
+          spellings = group.map(&.target).uniq!
           if ref.transclude && (line_id = ref.id)
             source = @notes.blocks.find(line_id).try { |block| @notes.find(block.note_id) }
             embeds << EmbedLink.new(line_id, ref.target, source) if cards.includes?(line_id)
             # Dangling exactly when its line is gone: `#resolve_ref` looks
             # the id up as a note and would call every embed dangling.
             # This colours the body, card or not.
-            found << {ref.id, ref.target, true} unless source
+            spellings.each { |target| found << {ref.id, target, true} } unless source
             next
           end
-          found << {ref.id, ref.target, false} unless @notes.resolve_ref(ref)
+          spellings.each { |target| found << {ref.id, target, false} } unless @notes.resolve_ref(ref)
         end
         @dangling_links = found
         @embed_links = embeds
@@ -2194,10 +2206,13 @@ module Burl
           # One row per missing target (plan 188's P4): `[[Ghost]]` and
           # `[[ghost]]` share a resolution key, so they name one virtual
           # note (ADR-0030's derived id), and are listed once, as the
-          # spelling written first. Unbound only; a bound link's identity
-          # is its id, and that is another row's question.
+          # spelling written first. And one row per dead BOUND id (P3): a
+          # bound link's identity is its id, so `[[Foo::D]]` and
+          # `[[Bar::D]]` are one missing note, listed as `Foo (new)` --
+          # `#refresh_dangling_links!` now carries both spellings, which
+          # colour the body, and this is where they become one row.
           dangling = dangling.uniq do |(id, target, embed)|
-            {id, id ? target : Burl::LinkIdentity.resolution_key(target), embed}
+            {id, id ? nil : Burl::LinkIdentity.resolution_key(target), embed}
           end
           # A missing embed is in `@dangling_links` (it colours the body);
           # it is listed from `@embed_links` instead (plan note 188), and a
