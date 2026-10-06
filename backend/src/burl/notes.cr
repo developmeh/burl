@@ -2240,7 +2240,31 @@ module Burl
       shifted = RichSpans.shift(spans, insertions)
       before_blocks = @bindings_sink ? @blocks.of(id) : nil
       publishing(id) do
-        @blocks.rewrite_texts(id, Blocks.split(bound))
+        # A referrer with a body and NO blocks rows (plan 280, H2) gets the
+        # blocks that spell its bound body, with fresh ids, instead of the
+        # in-place rewrite -- which refuses any rewrite whose line count
+        # differs from the rows it finds, so a rename crashed on such a
+        # note with `has 0 blocks, not M`. No write path here makes that
+        # state (measured: 0 of 304 notes in a real notebook, with a
+        # positive control), but a hand-restored file can be in it, and
+        # `BodyBlocks.load` already tolerates it on the same terms: the
+        # note repairs itself on its first write. This is that write.
+        #
+        # Asked inside the window, so the answer and the write see the
+        # same rows. A note WITH blocks keeps `#rewrite_texts`, and its
+        # refusal of a real line-count change is untouched.
+        #
+        # The undo record below (lane-renameundo's `Binding`) needs nothing
+        # for this case: `before_blocks` is empty, so it records `lines =
+        # []`, and `#unbind!` skips it -- there was no "before" line to put
+        # back, only a note that had no blocks and now has its first ones.
+        # Those fresh ids are not "resupplied" ones either (lane-576): the
+        # note had no ids for anything to bind to.
+        if @blocks.of(id).empty?
+          @blocks.replace_all(id, bound)
+        else
+          @blocks.rewrite_texts(id, Blocks.split(bound))
+        end
         WriteTransaction.open(@db) do |conn|
           conn.exec "UPDATE notes SET rich_spans = :spans WHERE id = :id", shifted, id
           conn.exec "UPDATE notes SET updated_at = :updated_at WHERE id = :id", updated_at, id
