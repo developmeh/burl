@@ -41,10 +41,12 @@ describe Burl::Notes do
       end
     end
 
-    # burl-44's rename undo (lane-renameundo): with no blocks before the
-    # write there is no "before" line to restore, so the Binding records
-    # `lines = []`, and `#unbind!` leaves the note -- bound -- alone.
-    it "records nothing to reverse, and an undo neither raises nor unbinds" do
+    # burl-44's rename undo (lane-renameundo), lane-h2b: the Binding records
+    # the fresh blocks the bind gave the note, each with its pre-bind text,
+    # so an undo (rename back, then `#unbind!`) reverts it as it reverts a
+    # note that had blocks. Until lane-h2b this recorded `lines = []` and
+    # the undo left the note bound.
+    it "records the fresh blocks, and an undo reverts the note" do
       with_test_db do |db|
         notes = Burl::Notes.new(db.db)
         x = notes.create(nil, "Second root note")
@@ -54,10 +56,50 @@ describe Burl::Notes do
 
         _, recorded = notes.recording_bindings { notes.rename(x.id, "Ghost") }
         recorded.map(&.note_id).should eq([host.id])
-        recorded.first.lines.should be_empty
+        recorded.first.lines.map { |(_, before, after)| {before, after} }
+          .should eq([{"Host [[Ghost]] here.", "Host [[Ghost::#{x.stable_id}]] here."}])
+        recorded.first.lines.first[0].should eq(notes.blocks.of(host.id).first.stable_id)
 
+        notes.rename(x.id, "Second root note")
         notes.unbind!(recorded)
-        notes.find(host.id).not_nil!.body.should eq("Host [[Ghost::#{x.stable_id}]] here.")
+        notes.find(host.id).not_nil!.body.should eq("Host [[Ghost]] here.")
+        notes.blocks.desynchronised.should be_empty
+      end
+    end
+
+    # burl-ff's h3 (2026-10-06): a no-blocks referrer that ALSO links the
+    # renamed note's old title and another note. A rename binds it in two
+    # passes; the first gave it its blocks and recorded nothing, the second
+    # recorded only its own lines, and the undo reverted half the note
+    # (`[[Ghost]]` back, `[[Welcome::id]]` and `[[Getting started::id]]`
+    # left bound). Now both passes are recorded and the undo is whole --
+    # and it matches the same text in a referrer WITH blocks (burl-ff's
+    # h3e), which is the control: the two must agree.
+    it "undoes a two-pass rename whole, as it does for a referrer with blocks" do
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        notes.create(nil, "Welcome")
+        x = notes.create(nil, "Getting started")
+        text = "Two [[Ghost]] and [[Ghost|again]] and [[Welcome]] and [[Getting started]]."
+        bare = notes.create(nil, "Bare host", body: text)
+        held = notes.create(nil, "Held host", body: text)
+        # Both hosts were created after Welcome and Getting started, so the
+        # create bound those two already; write the unbound text back so
+        # the rename is what binds them. `held` keeps its blocks (the
+        # control); `bare` loses them (the fixture), and that has to fire.
+        notes.set_body(held.id, text)
+        strip_blocks!(db, bare.id, text)
+        notes.find(held.id).not_nil!.body.should eq(text)
+        notes.blocks.of(held.id).size.should eq(1)
+        notes.blocks.desynchronised.should eq([bare.id])
+
+        _, recorded = notes.recording_bindings { notes.rename(x.id, "Ghost") }
+        notes.find(bare.id).not_nil!.body.should_not eq(text)
+
+        notes.rename(x.id, "Getting started")
+        notes.unbind!(recorded)
+        notes.find(held.id).not_nil!.body.should eq(text)
+        notes.find(bare.id).not_nil!.body.should eq(text)
         notes.blocks.desynchronised.should be_empty
       end
     end
