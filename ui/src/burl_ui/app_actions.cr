@@ -208,6 +208,12 @@ module Burl
         MAX_EMBED_FOLLOWS.times do |i|
           actions[App.embed_follow_action(i)] = -> { follow_embed!(i); nil }
         end
+        # A picture in an embed card (plan note 188, IMG-2 to IMG-5): a click
+        # and a scripted `embed-image:0` both open the SOURCE note's
+        # attachment. Bounded by `App::MAX_EMBED_IMAGES` (app_embed.cr).
+        MAX_EMBED_IMAGES.times do |i|
+          actions[App.embed_image_action(i)] = -> { open_embed_image!(i); nil }
+        end
         # A citation's marker (plan note 188, slice 6): a click and a scripted
         # `cite:1` both scroll to that card in the foot. Numbered from 1, as
         # the markers are. Bounded by `App::MAX_CITATIONS` (app_citations.cr).

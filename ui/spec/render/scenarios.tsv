@@ -6340,6 +6340,25 @@ inapp-note-link-held-behind	make-other:a-other.burl,file-menu,open-database,brow
 #   -richtext          a richtext line keeps its spans (Q8's callout): line 1's
 #                      bold, italic and colour, and line 3's blue, re-based
 transclusion-embed-nav	expand-all,down,down,down,down,down	4	1280x800
+
+# **Plan 188, images in cards (Paul, 2026-10-06: IMG-2 to IMG-5 approved,
+# a click opens).** A card draws its SOURCE note's picture, resolved
+# against the SOURCE's attachments -- the script attaches both fixtures to
+# `A nested note` and none to the host. Short (400x100) is drawn at its
+# natural size, Tall (200x400) is scaled to the 8-row budget (88x176), and
+# Both puts the two pictures on one card row. Before this, every card drew
+# the alt text, and `body_images` was empty.
+card-image-markdown	expand-all,down,down,down,attach:%WIDE%,attach:%IMAGE%,down,down	4	1280x800
+# The same world in a LIGHT copy (frame IMG-3): exported without its
+# attachment bytes and reopened, so each picture is absent. The card says
+# what the source says, the existing `[image absent: ...]` label, and
+# stays one text row.
+card-image-absent	expand-all,down,down,down,attach:%WIDE%,attach:%IMAGE%,export-stripped,browse-confirm,open-database,browse-down,browse-open,expand-all,down,down,down,down,down	4	1280x800
+# A RICHTEXT card's image span (frame IMG-5): an image span put at the
+# start of `Another one`'s pinned first line, the host the one
+# `transclusion-embed-richtext` builds. Before this the span was left
+# out of the card and its anchor was not drawn.
+card-image-richtext	expand-all,down,down,down,down,attach:%WIDE%,edit-body,rich-image:wide-card.png,escape,up,up,up	4	1280x800
 transclusion-embed-dangling	expand-all,down,down,down,down,down	4	1280x800
 transclusion-embed-note-id-beside-link	expand-all,down,down,down,down,down	4	1280x800
 casefold-accented-link	expand-all,down,down,down,down,down	4	1280x800

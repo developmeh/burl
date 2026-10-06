@@ -1280,9 +1280,11 @@ module Burl
             # CONTEXT column's ATTACHMENTS row does. See ADR-0019, which
             # was rejected in favour of precisely that.
             #
-            # Inside an embed card the image would resolve against THIS
-            # note's attachments, not the source's, so it is its alt text.
-            if @md_embedding
+            # Inside an embed card it resolves against the SOURCE note's
+            # attachments (`@card_attachments`, plan 188, frames IMG-2 to
+            # IMG-4). A card with no source to read them from keeps the
+            # alt text, which is what every card drew before.
+            if @md_embedding && @card_attachments.nil?
               append_inline(spans, child, color, size, face, strike)
             else
               append_image(spans, child, size, face, strike)

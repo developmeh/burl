@@ -1,0 +1,13 @@
+# **Plan 188, images in cards, frame IMG-3.** `card-image-markdown`'s world
+# exported as a LIGHT copy (no attachment bytes) and reopened: every
+# picture is absent. The card says what the source says -- the existing
+# `[image absent: ...]` label in the muted face -- and, having no picture,
+# reserves no rows. Nothing in it is a click target: an absent picture has
+# nothing to open.
+mode Tree
+selected 5
+format markdown
+body_drawn Second root note\n\nThree cards: short, tall, and both.\n\nA nested note ›\nShort: Wide card [image absent: wide-card.png]\n\nA nested note ›\nTall: Test card [image absent: test-card.png]\n\nA nested note ›\nBoth: Wide card [image absent: wide-card.png] Test card [image absent:\ntest-card.png]\n
+body_lines 14
+body_images wide-card.png:absent, test-card.png:absent, wide-card.png:absent, test-card.png:absent, test-card.png:absent
+body_actions embed-follow:0 | embed-follow:1 | embed-follow:2
