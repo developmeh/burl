@@ -1,0 +1,10 @@
+# P2 in the reading view (plan 188's backlog; lane-p1read). The escaped
+# `\![[Another one::N]]` is a plain link to a note that exists, so it is LIVE;
+# the malformed card beside it names a line that does not exist. On master
+# this view read the escaped one as an embed and matched it against the
+# card's dangling entry, so it drew dangling. PREDICTED values, to be
+# replaced from the manifest.
+mode Tree
+selected 5
+body_links Another one
+body_links_dangling none

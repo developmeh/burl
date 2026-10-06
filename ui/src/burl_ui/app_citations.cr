@@ -144,14 +144,34 @@ module Burl
       # at its `!`, one before the literal's `[[`, so its marker replaces the
       # `!` too and the escaped backslash stays drawn.
       private def citation_site_refs(node : Markdown::Node, source : String,
-                                     aligned : SourceAlign::Source) : Array({Burl::WikiLinks::Ref, Int32})
+                                     aligned : SourceAlign::Source,
+                                     partners = source_partners(node, source, aligned)) : Array({Burl::WikiLinks::Ref, Int32})
         refs = Burl::WikiLinks.extract(node.literal).select(&.bound?)
         found = [] of {Burl::WikiLinks::Ref, Int32}
         return found if refs.empty?
-        a, b = node.source_start, node.source_end
-        unless a >= 0 && b > a && b <= source.size
-          return refs.select(&.transclude).map { |ref| {ref, ref.start} }
+        return refs.select(&.transclude).map { |ref| {ref, ref.start} } unless partners
+        refs.each do |ref|
+          raw = partners[ref.start]?
+          next unless raw && raw.transclude
+          found << {ref, ref.transclude ? ref.start : ref.start - 1}
         end
+        found
+      end
+
+      # Each wikilink in `node`'s literal, by where it starts there, paired
+      # with the raw ref in the source it was drawn from -- `#citation_site_refs`'
+      # pairing, for every link rather than only the bound ones, because the
+      # raw ref is the one that knows its kind (an escaped `\![[...]]` is a
+      # plain link there and an embed in the literal). nil when cmark gave
+      # the node no source range, which is when nothing can be paired; a
+      # literal ref with no raw partner is simply absent.
+      private def source_partners(node : Markdown::Node, source : String,
+                                  aligned : SourceAlign::Source) : Hash(Int32, Burl::WikiLinks::Ref)?
+        refs = Burl::WikiLinks.extract(node.literal)
+        partners = {} of Int32 => Burl::WikiLinks::Ref
+        return partners if refs.empty?
+        a, b = node.source_start, node.source_end
+        return nil unless a >= 0 && b > a && b <= source.size
         line_start = a > 0 ? (source.rindex('\n', a - 1).try(&.+(1)) || 0) : 0
         # Every raw ref on the line up to this node's end, by where its `[[`
         # opens in the source.
@@ -163,10 +183,9 @@ module Burl
         refs.each do |ref|
           at = offsets[ref.start + (ref.transclude ? 1 : 0)]?
           raw = at.try { |offset| opens[offset]? }
-          next unless raw && raw.transclude
-          found << {ref, ref.transclude ? ref.start : ref.start - 1}
+          partners[ref.start] = raw if raw
         end
-        found
+        partners
       end
 
       # --- the layout pass's half -----------------------------------------
@@ -181,6 +200,11 @@ module Burl
       # code span, in an image's alt. By position, so an escaped reference
       # beside a real one to the same line is not drawn as a marker.
       @md_cite_here : Hash(Int32, Int32)? = nil
+      # The text node being drawn's links, each by where it starts in the
+      # literal, paired with its raw source ref (`#source_partners`): set by
+      # `#with_citation_site` on every text node outside a card, nil
+      # elsewhere. What `#reading_dangling?` asks first.
+      @md_source_refs : Hash(Int32, Burl::WikiLinks::Ref)? = nil
       # The row of each card's header in the last layout, by number: where
       # `#scroll_to_citation!` goes.
       @citation_card_rows = {} of Int32 => Int32
@@ -194,16 +218,50 @@ module Burl
         @citation_card_rows = {} of Int32 => Int32
       end
 
-      # Runs `block` with `node`'s citations armed for
-      # `#append_text_with_links`, and disarms them after.
+      # Runs `block` with `node`'s citations, and its links' source partners,
+      # armed for `#append_text_with_links`, and disarms them after.
+      #
+      # Never inside a card: a card's text is its source note's, not
+      # `@md_source`, so there is nothing here to pair it with, and a card's
+      # links keep `#dangling_link?`'s default (P1 inside a card is open,
+      # plan 188's backlog).
       private def with_citation_site(node : Markdown::Node, &) : Nil
-        unless @md_embedding || @md_citations.empty?
-          @md_cite_here = citation_site_refs(node, @md_source, @md_align_source).to_h { |(ref, from)| {ref.start, from} }
+        unless @md_embedding
+          partners = source_partners(node, @md_source, @md_align_source)
+          @md_source_refs = partners
+          unless @md_citations.empty?
+            @md_cite_here = citation_site_refs(node, @md_source, @md_align_source, partners).to_h { |(ref, from)| {ref.start, from} }
+          end
         end
         begin
           yield
         ensure
           @md_cite_here = nil
+          @md_source_refs = nil
+        end
+      end
+
+      # Is this reading-view link (or citation) dangling? Asked of its raw
+      # source partner exactly when there is one (burl-ff's P1 and P2, plan
+      # 188): the partner's `transclude` is the source's, so an escaped
+      # `\![[...]]` is matched as the plain link it is and a live embed only
+      # against embeds -- `#dangling_link?`'s `exact`, which the source view
+      # has passed since lane-p1. With no partner (no source range, a card,
+      # a ref cmark split) it is the default, asymmetric question.
+      # The ref a reading-view link span carries: its raw source partner
+      # where it has one, so everything later asked of the span -- the
+      # manifest's recorder, the hover hand, a click -- asks of the ref its
+      # colour was decided by. Here rather than inline because
+      # app_markdown.cr sits at `checks.burl-shape`'s 500 lines.
+      private def reading_link(ref : Burl::WikiLinks::Ref) : Burl::WikiLinks::Ref
+        @md_source_refs.try(&.[ref.start]?) || ref
+      end
+
+      private def reading_dangling?(ref : Burl::WikiLinks::Ref) : Bool
+        if raw = @md_source_refs.try(&.[ref.start]?)
+          dangling_link?(raw, exact: true)
+        else
+          dangling_link?(ref)
         end
       end
 
@@ -221,7 +279,7 @@ module Burl
       private def citation_marker(ref : Burl::WikiLinks::Ref, size : Int32) : StyledSpan?
         return nil unless (here = @md_cite_here) && (id = ref.id) && here.has_key?(ref.start)
         return nil unless number = @md_citation_numbers[id]?
-        color = dangling_link?(ref) ? Palette.link_dangling : Palette.link
+        color = reading_dangling?(ref) ? Palette.link_dangling : Palette.link
         action = number <= MAX_CITATIONS ? App.citation_action(number) : nil
         StyledSpan.new(number.to_s, color, citation_marker_size(size), action: action)
       end

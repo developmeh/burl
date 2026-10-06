@@ -1488,8 +1488,15 @@ module Burl
             at = ref.end_index
             next
           end
-          link_color = dangling_link?(ref) ? Palette.link_dangling : Palette.link
-          spans << StyledSpan.new(ref.literal(text), link_color, size, ref,
+          # Asked of the link's raw source partner where it has one, so an
+          # escaped `\![[...]]` is coloured as the plain link it is
+          # (`#reading_dangling?`, app_citations.cr). And the span CARRIES
+          # that partner, so the manifest's recorder, the hover hand and a
+          # click all ask of the same ref the colour did (#97's "one rule
+          # asked twice"): with the literal ref, P2's escaped link drew
+          # live and recorded dangling. Its text is still the literal's.
+          link_color = reading_dangling?(ref) ? Palette.link_dangling : Palette.link
+          spans << StyledSpan.new(ref.literal(text), link_color, size, reading_link(ref),
             face: face, strike: strike)
           at = ref.end_index
         end
