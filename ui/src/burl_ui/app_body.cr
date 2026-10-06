@@ -1297,23 +1297,28 @@ module Burl
       # `WikiLinks.on` over the editor's raw line, the scanner
       # `#refresh_dangling_links!` files entries by, which reads an escaped
       # `\![[...]]` as the plain link it is (wiki_links.cr's escape rule).
-      # Its `transclude` is true exactly when the entry's is, so an embed is
-      # matched only against embeds and a live embed beside a dangling
-      # plain link of its pair -- a hand-written `[[X::<line id>]]`, or
-      # since P3 any spelling of one -- draws live
+      # Its `transclude` is true exactly when the entry's is (a ref is only
+      # ever `transclude` when bound, wiki_links.cr's `.transclusion`, and
+      # a bound embed is exactly what `#dangling_of` files as one), so an
+      # embed is matched only against embeds and a live embed beside a
+      # dangling plain link of its pair -- a hand-written
+      # `[[X::<line id>]]`, or since P3 any spelling of one -- draws live
       # (`bound-dead-id-spelling-shared-by-embed`,
       # `p1-escaped-beside-live-embed-edit`).
       #
-      # Every other caller keeps the asymmetry, and with it two known
-      # costs. P1 in the reading view: there a live embed beside a dangling
-      # plain link of its pair still colours dangling
-      # (`p1-live-embed-beside-dead-plain-read`), until that view aligns its
-      # refs to the source as `#citation_site_refs` does. And P2: an
-      # escaped `\![[X::<note id>]]`, a live plain link, beside a malformed
-      # card `![[X::<note id>]]` draws dangling, since this view reads the
-      # escaped one as an embed. Matching an embed against embeds alone
-      # there is not the fix -- it draws a dead escaped link live, which
-      # `citation-escaped` and `p1-escaped-beside-live-embed-read` pin.
+      # The reading view passes `exact` too, for a ref it could pair with
+      # its raw source partner (`#reading_dangling?`, app_citations.cr):
+      # its own refs come from cmark's text, where an escaped `\![[...]]`
+      # has lost its backslash and reads as an embed, so it asks of the
+      # partner instead. Matching the LITERAL ref exactly is not the fix --
+      # it draws a dead escaped link live, which `citation-escaped` and
+      # `p1-escaped-beside-live-embed-read` pin.
+      #
+      # Every other caller keeps the asymmetry: a card's links (their text
+      # is the quoted note's, which nothing here pairs), a code block, a
+      # richtext note, the structured view, and the hover hand -- which, in
+      # the reading view, is asked of the span's link, and that is the raw
+      # partner wherever there is one.
       #
       # "Same target" is `LinkIdentity.same_target?`, the ASCII-only fold
       # resolution uses (#395), not a Unicode one: `[[École]]` and
