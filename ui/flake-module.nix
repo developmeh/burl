@@ -273,8 +273,20 @@
       # running this has a real window server anyway — which is also why
       # `verify-render` remains the only way to cover the darwin render
       # path at all.
-      softwareGlPreamble = { hostGl ? false }: lib.optionalString isLinux (''
+      #
+      # `overridable` is the other exception, and the same app's: whether
+      # a caller's `burl_ui=<path>` is the binary rendered. Under software
+      # GL this used to assign `burl_ui` unconditionally, so `burl_ui=<p>
+      # nix run .#verify-render` photographed the tree's own build and
+      # said nothing -- two different binaries gave byte-identical frames
+      # (626 of 626, measured 2026-10-06), and a finding was drawn from
+      # that comparison before anyone noticed it compared one binary with
+      # itself. Now the override is honoured where it is a question and
+      # refused by name where it is not: `update-render-golden` records
+      # only the tree's own build, and nothing ignores it in silence.
+      softwareGlPreamble = { hostGl ? false, overridable ? false }: lib.optionalString isLinux (''
         use_host_gl=0
+        burl_ui_shim=
       '' + lib.optionalString hostGl ''
         if [ -n "''${BURL_RENDER_HOST_GL:-}" ]; then
           use_host_gl=1
@@ -292,7 +304,38 @@
         else
           echo "starting Xvfb with software GL"
           # The client too, not only the server: see `renderClient`.
+      '' + (if overridable then ''
+          if [ -n "''${burl_ui:-}" ]; then
+            # The override gets renderClient's treatment rather than its
+            # own wrapper's: the unwrapped binary beside it, with exactly
+            # the pinned mesa and LC_ALL=C. Its shipped wrapper would put
+            # the host's driver first, which is the #74 comparison again.
+            burl_ui_exec="$(dirname "$burl_ui")/.burl-ui-wrapped"
+            if [ ! -x "$burl_ui_exec" ]; then
+              echo "burl_ui=$burl_ui: no .burl-ui-wrapped beside it, so there is" >&2
+              echo "no unwrapped binary to run under the pinned software GL." >&2
+              echo "Point burl_ui at a burl-ui package's bin/burl-ui." >&2
+              exit 1
+            fi
+            burl_ui_shim="$(mktemp -d)"
+            printf '#!%s\nexport LD_LIBRARY_PATH=%q\nexport LC_ALL=C\nexec %q "$@"\n' \
+              ${pkgs.runtimeShell} "${pkgs.mesa}/lib" "$burl_ui_exec" \
+              >"$burl_ui_shim/burl-ui"
+            chmod +x "$burl_ui_shim/burl-ui"
+            burl_ui="$burl_ui_shim/burl-ui"
+          else
+            burl_ui=${renderClient}/bin/burl-ui
+            burl_ui_exec=${config.packages.burl-ui}/bin/.burl-ui-wrapped
+          fi
+      '' else ''
+          if [ -n "''${burl_ui:-}" ]; then
+            echo "burl_ui=$burl_ui is set, and this entry point renders only the" >&2
+            echo "tree's own burl-ui; refusing rather than ignoring it. Unset it," >&2
+            echo "or use \`nix run .#verify-render\` to render another binary." >&2
+            exit 1
+          fi
           burl_ui=${renderClient}/bin/burl-ui
+      '') + ''
           render_gl=${pkgs.mesa}/lib
           export LD_LIBRARY_PATH="${pkgs.mesa}/lib''${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
           export LIBGL_DRIVERS_PATH="${pkgs.mesa}/lib/dri"
@@ -308,7 +351,7 @@
           Xvfb -displayfd 3 -screen 0 1280x1024x24 +extension GLX +iglx \
             3>"$xvfb_display_file" >"$xvfb_log" 2>&1 &
           xvfb_pid=$!
-          trap 'kill $xvfb_pid 2>/dev/null || true; rm -f "$xvfb_log" "$xvfb_display_file" "''${xdpyinfo_out:-}"' EXIT
+          trap 'kill $xvfb_pid 2>/dev/null || true; rm -f "$xvfb_log" "$xvfb_display_file" "''${xdpyinfo_out:-}"; if [ -n "$burl_ui_shim" ]; then rm -rf "$burl_ui_shim"; fi' EXIT
           # Poll rather than sleep a fixed amount: a fixed sleep is either
           # flaky on a loaded builder or wasteful on an idle one.
           for _ in $(seq 1 50); do
@@ -1316,9 +1359,9 @@
       apps.verify-render.program = pkgs.lib.getExe (pkgs.writeShellApplication {
         name = "burl-verify-render";
         runtimeInputs = renderDeps;
-        text = softwareGlPreamble { hostGl = true; } + ''
+        text = softwareGlPreamble { hostGl = true; overridable = true; } + ''
           out_dir="''${1:-$(mktemp -d)}"
-          echo "render output: $out_dir"
+          echo "render output: $out_dir (burl-ui: ''${burl_ui_exec:-''${burl_ui:-${config.packages.burl-ui}/bin/burl-ui}})"
           ${harnessInvocation { outDir = "\"$out_dir\""; }}
         '';
       });
