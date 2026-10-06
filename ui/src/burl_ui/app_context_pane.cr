@@ -270,7 +270,7 @@ module Burl
       # the previous file's answer cannot serve it.
       @backlinks_memo = RaylibWidgets::ContextMemo(Array(Note), ContextLinksKey).new
       @links_out_memo = RaylibWidgets::ContextMemo(Array(Note), ContextLinksKey).new
-      @links_out_rows_memo = RaylibWidgets::ContextMemo(Array(String), LinksOutRowsKey).new
+      @links_out_rows_memo = RaylibWidgets::ContextMemo(Array({String, String}), LinksOutRowsKey).new
 
       # #293's TASKS counts, memoised on the *buffer* rather than on the
       # database, which is why it is a `BodyMemo` and its two neighbours
@@ -2030,9 +2030,11 @@ module Burl
         # D7, real since ticket #1. Resolved links first, then the ones
         # whose text names nothing -- drawn, not hidden, and dimmed to
         # say so (see `#links_out_rows`).
+        parts = links_out_row_parts
         draw_context_section(x, context_links_out_top, links_out_section,
-          links_out_rows, CONTEXT_LINK_OUT_MARKER,
-          record: @drawn_links_out, dimmed_from: @links_out.size)
+          parts.map(&.[0]), CONTEXT_LINK_OUT_MARKER,
+          record: @drawn_links_out, dimmed_from: @links_out.size,
+          suffixes: parts.map(&.[1]))
         # Plan note 188, slice 6 (frame C4): the citations, by number.
         draw_citations_section(x)
         # #158's REFLOW controls (`app_reflow.cr`), last in the column
@@ -2235,6 +2237,25 @@ module Burl
       # discipline and because the filter is O(dangling x resolved) --
       # the half that grows fastest as a note gains links.
       def links_out_rows : Array(String)
+        parts = links_out_row_parts
+        return @links_out_rows_joined if parts.same?(@links_out_rows_joined_from)
+        @links_out_rows_joined_from = parts
+        @links_out_rows_joined = parts.map { |(title, suffix)| title + suffix }
+      end
+
+      # `#links_out_rows`, each as the title and the suffix that says what
+      # kind of missing it is -- `""` for a resolved link, then
+      # ` (new)`, ` (note missing)` or ` (line missing)`. Kept apart for
+      # the draw (plan 188's backlog, Obs 2, burl-ff on lane-o3): the
+      # column truncates a row to fit, and cutting the WHOLE string ate
+      # the suffix first, so in a narrow pane `(new)` and `(note
+      # missing)` -- the distinction O3 exists to draw -- read the same.
+      # The title is the part that gives, as a filename does in
+      # ATTACHMENTS (#343, `Footer.truncate_keeping`).
+      @links_out_rows_joined = [] of String
+      @links_out_rows_joined_from = [] of {String, String}
+
+      def links_out_row_parts : Array({String, String})
         key = LinksOutRowsKey.new(RaylibWidgets::Fingerprint.of(@links_out),
           RaylibWidgets::Fingerprint.of(@dangling_links),
           RaylibWidgets::Fingerprint.of(@embed_links))
@@ -2265,7 +2286,7 @@ module Burl
           # as a note that does not exist, and a plain link that merely
           # shares an embed's id is no longer hidden with it.
           dangling = dangling.reject { |(_, _, embed)| embed }
-          missing = @embed_links.compact_map { |e| "#{e.target} (line missing)" unless e.source }
+          missing = @embed_links.compact_map { |e| {e.target, " (line missing)"} unless e.source }
           # The text half, which is all a dangling link has: its id names
           # nothing here by definition, and `Ref#display` has never
           # included it.
@@ -2277,7 +2298,8 @@ module Burl
           # (`Notes#resolve_ref`), so no note made now can: `(note
           # missing)`, as a dead embed's line says `(line missing)`. Without
           # it the two read as one row written twice.
-          @links_out.map(&.title) + dangling.map { |(id, target, _)| "#{target} #{id ? "(note missing)" : "(new)"}" } + missing
+          @links_out.map { |note| {note.title, ""} } +
+            dangling.map { |(id, target, _)| {target, id ? " (note missing)" : " (new)"} } + missing
         end
       end
 
@@ -2374,7 +2396,8 @@ module Burl
                                        section : ContextSection,
                                        titles : Array(String), marker : String,
                                        record : Array(String)? = nil,
-                                       dimmed_from : Int32? = nil) : Nil
+                                       dimmed_from : Int32? = nil,
+                                       suffixes : Array(String)? = nil) : Nil
         # **Clipped per row now, at both edges** (#327). This used to
         # return outright when the label would land on the footer, and
         # that was right for a column that could not scroll: the label
@@ -2413,7 +2436,20 @@ module Burl
           break if y >= content_h
           if context_band_visible?(y, ROW_HEIGHT)
             dimmed = dimmed_from && index >= dimmed_from
-            drawn = draw_context_row(x, y, "#{marker}#{title}",
+            # A row with a suffix keeps it whole and gives up the title
+            # instead (LINKS OUT's `(new)` / `(note missing)`, plan 188
+            # Obs 2), fitted against the width `#draw_context_row` would
+            # cut at -- #343's shape for ATTACHMENTS. Without one, the
+            # row is the plain string it always was.
+            suffix = suffixes.try(&.[index]?) || ""
+            text = if suffix.empty?
+                     "#{marker}#{title}"
+                   else
+                     Footer.truncate_keeping(marker, title, suffix, context_row_width(x)) do |s|
+                       measure_text(s, CONTEXT_FONT_SIZE)
+                     end
+                   end
+            drawn = draw_context_row(x, y, text,
               dimmed ? context_section_color : context_text_color)
             # `record` therefore holds the rows that were *drawn*, which
             # is what it has always promised and now means something
