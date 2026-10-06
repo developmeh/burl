@@ -133,8 +133,13 @@ module Burl
       end
 
       # One question as both tools answer with it. `answers` is the ticked
-      # items' text as written; `options` is every item, a field's
-      # `label` being the text before its `___` while it is open.
+      # items' text as written; `options` is every item. `field` and
+      # `label` read a field open or filled -- the text before its `___`
+      # while it is open, and R1's `""` or R2's `Other: ` once it is
+      # filled (`Item#filled_label`) -- which is how the reading view
+      # draws it, so the two cannot disagree about whether
+      # `Other: Juniper` is a field (burl-ff's break 5, ruled
+      # 2026-10-05). `filled` says which of the two it is.
       private def write_question_fields(json : JSON::Builder, q : BurlMd::Question, stable_id : String?) : Nil
         json.field "line", q.line
         json.field "stable_id", stable_id
@@ -151,8 +156,9 @@ module Burl
                 json.field "line", item.line
                 json.field "text", item.text
                 json.field "checked", item.checked?
-                json.field "field", item.field?
-                json.field "label", item.label
+                json.field "field", item.field? || item.filled?
+                json.field "label", item.label || item.filled_label
+                json.field "filled", item.filled?
               end
             end
           end

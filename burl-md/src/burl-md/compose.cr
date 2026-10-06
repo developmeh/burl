@@ -15,9 +15,21 @@ module BurlMd
         if Reader::FIELD.matches?(text)
           raise Error.new("option #{i} ends in ___, which makes it a field: ask for other instead")
         end
+        # R2 reads it as a filled field, not a choice (burl-ff's N3).
+        if text.starts_with?(Reader::OTHER)
+          raise Error.new("option #{i} starts with #{Reader::OTHER}which reads as a filled field: " \
+                          "ask for other instead")
+        end
         text
       end
       raise Error.new("a question needs at least one option, or other") if options.empty? && !other
+      # R1 reads a question of one item as a short answer, so one option
+      # alone would read back as a question nobody asked (burl-ff's
+      # break 5, ruled 2026-10-05). `other` makes it two items.
+      if options.size == 1 && !other
+        raise Error.new("a choice needs at least two options: one alone reads as a short answer, " \
+                        "so add another or ask for other")
+      end
 
       items = options.dup
       items << (options.empty? ? "___" : "Other: ___") if other

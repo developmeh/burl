@@ -1,0 +1,16 @@
+# Frame Q2, with Q5b and Q5d (Paul, 2026-10-05). Every question answered:
+# `(o)` / `[x]` on the choice, the tag gains `- answered`, unchosen
+# options go muted (a colour; the pixels hold it). A filled Other that is
+# not chosen keeps its words (Q5b: keep, muted). Other under pick any
+# keeps its box (Q5d). The short answer draws on its underline, no mark.
+# TASKS reads 0 open - 3 done.
+mode Tree
+format markdown
+rows 6
+selected 3
+row 3 title A nested note
+body_text ## Ship it? {single}\n\n- [ ] Yes\n- [x] Not yet\n- [ ] Other: Juniper\n\n## Which platforms? {multi}\n\n- [x] Linux\n- [ ] macOS\n- [x] Other: FreeBSD\n\n## What should the release be called? {single}\n\n- [x] Juniper
+body_drawn Ship it?pick one - answered\n\n( ) Yes\n(o) Not yet\n( ) Other: Juniper\n\nWhich platforms?pick any - answered\n\n[x] Linux\n[ ] macOS\n[x] Other: FreeBSD\n\nWhat should the release be called?short answer - answered\n\nJuniper
+body_lines 15
+body_actions todo-toggle:0 | todo-toggle:1 | todo-toggle:2 | question-field:0 | question-field:0 | question-field:0 | todo-toggle:3 | todo-toggle:4 | todo-toggle:5 | question-field:1 | question-field:1 | question-field:1 | question-field:2 | question-field:2
+task_counts 0 open - 3 done

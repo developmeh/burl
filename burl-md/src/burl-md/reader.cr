@@ -19,6 +19,22 @@ module BurlMd
     # An open field: three or more underscores ending the item's text.
     FIELD = /_{3,}\z/
 
+    # The todo.txt stamp burl's box toggle writes when it adopts a line
+    # (`MarkdownFlush.toggle` / `.restamp`): an optional `x `, then one
+    # or two dates. A burl that predates plan 308's slice 2 stamps an
+    # answer this way, and Paul's first answers in note 308 carry it.
+    # Cut from `Item#text` and never from `raw` (coordinator ruling D1,
+    # 2026-10-05): the answer is the words, and the line is still the
+    # line. Accepted cost, pinned in the specs: an option whose own words
+    # begin with a date in that position loses it from `text`.
+    #
+    # Either shape is cut **whatever the box** (burl-ff's break 1, ruled
+    # 2026-10-05). The stamp says what the box was when burl stamped it,
+    # and an answer write flips only the box, so a two-date line that
+    # `Answer.choose` unticks is a two-date line under `[ ]`. Keyed on the
+    # box, that line read as "2026-10-05 Other: ..." and R2 missed it.
+    STAMP = /\A(?:x )?\d{4}-\d{2}-\d{2} (?:\d{4}-\d{2}-\d{2} )?/
+
     # An ATX heading's opening run of `#`, and its optional closing one.
     ATX_OPEN  = /\A {0,3}\#{1,6}(?:[ \t]+|\z)/
     ATX_CLOSE = /(?:\A|[ \t]+)#+\z/
@@ -126,11 +142,36 @@ module BurlMd
         line = Doc.line(p)
         raw = lines[line]? || next
         cell = CHECKBOX.match(raw) || next
-        text = raw[cell[0].size..].rstrip
+        checked = Doc.checked?(p)
+        text = raw[cell[0].size..].rstrip.sub(STAMP, "")
         label = (f = FIELD.match(text)) ? text[0, f.begin(0)] : nil
-        items << Item.new(line, raw, text, Doc.checked?(p), label)
+        items << Item.new(line, raw, text, checked, label)
       end
-      items
+      items.map { |i| filled(i, items.size) }
+    end
+
+    # The label R2 recognises a filled field by (`Item#filled_label`).
+    OTHER = "Other: "
+
+    # *item* with `filled_label` set when R2 or R1 reads it as a filled
+    # field: R2 first, so a lone `Other: Juniper` keeps its label.
+    #
+    # **An R1 field keeps its text as written, stamp and all** (burl-ff's
+    # N1, ruled 2026-10-05). What sits there was typed, and the natural
+    # answer to "when?" starts with a date: `2026-10-12 morning` read back
+    # as `morning`. A choice and an R2 line still lose the stamp, because
+    # their label is what says where the words begin. Accepted cost,
+    # pinned in the specs: a short answer given in burl 1.59.0 shows the
+    # dates that burl stamped on it.
+    private def self.filled(item : Item, count : Int32) : Item
+      return item if item.field?
+      if item.text.starts_with?(OTHER)
+        return Item.new(item.line, item.raw, item.text, item.checked?, nil, OTHER)
+      end
+      return item unless count == 1
+      cell = CHECKBOX.match(item.raw)
+      written = cell ? item.raw[cell[0].size..].rstrip : item.text
+      Item.new(item.line, item.raw, written, item.checked?, nil, "")
     end
 
     private def self.state_of(kind : Kind, items : Array(Item)) : {State, String?}

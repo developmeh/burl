@@ -85,12 +85,14 @@ describe "a question as a task (plan 308, slice 2)" do
       subtask.depth.should eq(1)
     end
 
-    it "keeps an invalid question open" do
+    # Slice 2 had this open; Paul ruled it done-and-labelled on
+    # 2026-10-05 (plan 308, Q5c). The label is `question.state`.
+    it "counts an invalid question as done, labelled invalid" do
       body = QUESTION_BODY.sub("- [ ] Yes", "- [x] Yes").sub("- [ ] No", "- [x] No")
       question = question_tasks(body).first
 
       question.question.not_nil!.question.state.should eq(BurlMd::State::Invalid)
-      question.done.should be_false
+      question.done.should be_true
     end
 
     it "answers the done filter and none of the vocabulary filters" do

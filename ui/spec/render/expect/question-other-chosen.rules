@@ -1,0 +1,15 @@
+# Frame Q5a: a filled Other that is the chosen answer draws `(o) Other:`
+# and its answer on the underline. Beside it an open Other under pick
+# any (Q5d, unanswered): `[ ] Other:` and an empty underline. Under
+# `Plain heading` the control: no tag, `[ ]`, and stamped by the editor's
+# leave pass as every ordinary box is -- where no option line is.
+mode Tree
+format markdown
+rows 6
+selected 3
+row 3 title A nested note
+body_text ## Ship it? {single}\n\n- [ ] Yes\n- [ ] Not yet\n- [x] Other: Cedar\n\n## Which platforms? {multi}\n\n- [ ] Linux\n- [ ] macOS\n- [ ] Other: ___\n\n## Plain heading\n\n- [ ] 2026-08-23 an ordinary task
+body_drawn Ship it?pick one - answered\n\n( ) Yes\n( ) Not yet\n(o) Other: Cedar\n\nWhich platforms?pick any\n\n[ ] Linux\n[ ] macOS\n[ ] Other: \n\nPlain heading\n\n[ ] an ordinary task
+body_lines 15
+body_actions todo-toggle:0 | todo-toggle:1 | todo-toggle:2 | question-field:0 | question-field:0 | question-field:0 | todo-toggle:3 | todo-toggle:4 | question-field:1 | question-field:1 | question-field:1 | todo-toggle:6
+task_counts 2 open - 1 done

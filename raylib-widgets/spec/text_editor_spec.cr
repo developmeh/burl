@@ -2105,6 +2105,42 @@ describe RaylibWidgets::TextEditor do
     end
   end
 
+  describe "#replace_lines" do
+    # Plan 308: a `{single}` answer writes two rows and is one gesture,
+    # so it is one entry. `#can_undo?` false after one undo is "the stack
+    # held exactly one", as in `#replace_line`'s examples below.
+    it "writes several rows as one undo entry, and one undo restores them all" do
+      ed = RaylibWidgets::TextEditor.new("## Q {single}\n\n- [x] A\n- [ ] B")
+      ed.replace_lines([{2, "- [ ] A"}, {3, "- [x] B"}]).should be_true
+      ed.text.should eq("## Q {single}\n\n- [ ] A\n- [x] B")
+      ed.undo
+      ed.text.should eq("## Q {single}\n\n- [x] A\n- [ ] B")
+      ed.can_undo?.should be_false
+    end
+
+    it "keeps each row's identity" do
+      ed = ided("alpha\nbeta\ngamma")
+      ed.replace_lines([{0, "ALPHA"}, {2, "GAMMA"}])
+      ed.line_ids.should eq(["id0", "id1", "id2"])
+    end
+
+    it "refuses the whole write when any row is out of range or carries a newline" do
+      ed = RaylibWidgets::TextEditor.new("alpha\nbeta")
+      ed.replace_lines([{0, "ALPHA"}, {7, "nowhere"}]).should be_false
+      ed.replace_lines([{0, "ALPHA"}, {1, "two\nlines"}]).should be_false
+      ed.text.should eq("alpha\nbeta")
+      ed.can_undo?.should be_false
+    end
+
+    it "skips rows already saying their text, and pushes nothing when none change" do
+      ed = RaylibWidgets::TextEditor.new("alpha\nbeta")
+      ed.replace_lines([{0, "alpha"}, {1, "beta"}]).should be_false
+      ed.can_undo?.should be_false
+      ed.replace_lines([{0, "alpha"}, {1, "BETA"}]).should be_true
+      ed.cursor.should eq(Pos.new(1, 4))
+    end
+  end
+
   describe "#replace_line" do
     # Ticket #79. The loop this replaces -- `move_to`, N `delete_backward`,
     # `insert_text` -- is TWO undo entries, and the first undo lands on the

@@ -26,8 +26,8 @@ describe "BurlMd.compose" do
   end
 
   it "strips the title and options" do
-    BurlMd.compose("  Ship it?  ", BurlMd::Kind::Single, [" Yes "], other: false)
-      .should eq body("## Ship it? {single}", "", "- [ ] Yes")
+    BurlMd.compose("  Ship it?  ", BurlMd::Kind::Single, [" Yes ", " No"], other: false)
+      .should eq body("## Ship it? {single}", "", "- [ ] Yes", "- [ ] No")
   end
 
   describe "refusals" do
@@ -61,6 +61,30 @@ describe "BurlMd.compose" do
     it "refuses a question with no options and no other" do
       expect_raises(BurlMd::Error, "a question needs at least one option, or other") do
         BurlMd.compose("Ship it?", BurlMd::Kind::Multi, [] of String, other: false)
+      end
+    end
+
+    # burl-ff's break 5 (ruled 2026-10-05): under R1 a question of one
+    # item reads as a short answer, so a one-option choice would read back
+    # as something nobody asked. `other` makes it two items, which is a
+    # choice.
+    it "refuses a choice of one option, with or without other's help" do
+      expect_raises(BurlMd::Error, "a choice needs at least two options") do
+        BurlMd.compose("Ship it?", BurlMd::Kind::Single, ["Yes"], other: false)
+      end
+      expect_raises(BurlMd::Error, "a choice needs at least two options") do
+        BurlMd.compose("Ship it?", BurlMd::Kind::Multi, ["Yes"], other: false)
+      end
+      BurlMd.compose("Ship it?", BurlMd::Kind::Single, ["Yes"], other: true)
+        .should eq body("## Ship it? {single}", "", "- [ ] Yes", "- [ ] Other: ___")
+    end
+
+    # burl-ff's N3: R2 reads any item starting `Other: ` as a filled
+    # field, so an option worded that way would read back as answered
+    # text rather than a choice.
+    it "refuses an option worded Other: , which reads as a filled field" do
+      expect_raises(BurlMd::Error, "option 1 starts with Other: ") do
+        BurlMd.compose("Ship it?", BurlMd::Kind::Single, ["Yes", "Other: maybe"], other: false)
       end
     end
   end

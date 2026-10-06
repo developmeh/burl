@@ -1,0 +1,10 @@
+# Hide done never hides a question's option (coordinator ruling, plan 308):
+# the chosen `(o) Not yet` stays drawn. The done ordinary task in the
+# same note is hidden -- the control that the filter is on at all.
+mode Tree
+format markdown
+rows 6
+selected 3
+row 3 title A nested note
+body_drawn Ship it?\npick one - answered\n\n( ) Yes\n(o) Not yet\n( ) Later\n\nAlso\n\n[ ] an open task
+task_counts 1 open - 2 done

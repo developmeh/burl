@@ -3605,6 +3605,10 @@ module Burl
         # mid-edit keeps the cell, exactly as arrowing off it mid-
         # sentence keeps the sentence.
         commit_table_cell! if table_cell_focused?
+        # Plan 308's field, for the same reason. A commit that refuses
+        # keeps its field open, which a note being left cannot do, so
+        # what was typed becomes the field's Esc draft instead.
+        cancel_question_field! if question_field_focused? && !commit_question_field!
 
         leave_body_editor! if @mode == Mode::EditBody
         # Read *after* the flush, not before: `flush_body!` re-snapshots
@@ -3772,6 +3776,8 @@ module Burl
         # commit and not cancel, and for the same-cell test that stops a
         # second click inside the focused cell resetting its caret.
         commit_table_cell_on_click!(px, py) if table_cell_focused?
+        # Plan 308's field, for the same reason; a no-op with none open.
+        commit_question_field_on_click!(px, py)
         # #507 AC 8'"'"'s "or blur", beside #213'"'"'s rule above and for the
         # identical reason: every arm below is somewhere else, and none
         # of them may discard what somebody typed. Committing rather than
@@ -5465,7 +5471,8 @@ module Burl
         # `#handle_click` commits the cell on the way through, which is
         # what makes "click somewhere else" a way of finishing an edit
         # rather than a way of losing it.
-        cell_keys = update_table_cell_keys
+        # Plan 308's short-answer field holds the keyboard the same way.
+        cell_keys = update_table_cell_keys || update_question_field_keys
         # #476: a reading caret with the keys answers the arrows, Enter and
         # Escape before the tree can, the way a focused table cell does.
         read_keys = !cell_keys && update_read_keys
@@ -5677,7 +5684,9 @@ module Burl
         # so the two arms are mutually exclusive by construction --
         # `notes.view` cannot be both values at once.
         wheel = Raylib.get_mouse_wheel_move
-        unless handle_guidance_wheel(mx, my, wheel) || handle_context_wheel(mx, my, wheel)
+        # Plan 308's field takes the wheel over itself first (frame Q3c).
+        unless handle_question_field_wheel(mx, my, wheel) ||
+               handle_guidance_wheel(mx, my, wheel) || handle_context_wheel(mx, my, wheel)
           unless handle_matrix_wheel(mx, my, wheel) || handle_calendar_wheel(mx, my, wheel)
             if PressRoute.wheel_scrolls_body?(mx, my, wheel, @panes, !@body_note_id.nil?)
               @body_scroll.scroll(-(wheel * 3).to_i)

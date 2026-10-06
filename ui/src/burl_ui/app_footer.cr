@@ -223,6 +223,12 @@ module Burl
         # state of the person's own save, so it answers here, in the slot
         # that already says whether their work is on disk.
         return GUIDANCE_NOT_SAVED if guidance_write_failed
+        # Plan 308's short-answer field: an answer that did not land,
+        # and why, while the text is still in the field (burl-ff's break
+        # 2). The same slot, for the same reason as the line above.
+        if notice = question_notice_text
+          return notice
+        end
         # #563: this field's whole job is to say when this file was last
         # written to, and on a read-only file the honest answer is that
         # it will not be -- `saved 14:22` on a file nothing can write to

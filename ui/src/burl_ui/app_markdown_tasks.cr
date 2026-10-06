@@ -268,13 +268,15 @@ module Burl
         before = body_text
         item = MarkdownTasks.scan(before)[index]?
         return unless item
-        return if item.checked && hide_completed_tasks?
 
         row = item.line
         return unless row < @body_editor.line_count
         source = @body_editor.line(row)
         return unless source == item.raw
+        # Ahead of the hidden-task guard: a question's option is never
+        # hidden (plan 308), so a ticked one is a box somebody can see.
         return if answer_question!(before, row)
+        return if item.checked && hide_completed_tasks?
 
         today = TODAY_OVERRIDE || Time.local.to_s("%Y-%m-%d")
         # The same repair the leave pass runs, ahead of the toggle for
@@ -317,10 +319,12 @@ module Burl
       #
       # True when *row* is an option, whether or not anything was
       # written: the caller must not fall through to the box toggle for
-      # one. A short-answer field is answered with text, which is slice
-      # 3's inline editor; until then a click on its box does nothing.
-      # So does a click on a body that has changed under the edit --
-      # every row it would write is checked before any is.
+      # one. An open short-answer field is answered with text, in the
+      # inline editor (app_question.cr), so `todo-toggle:N` naming one
+      # does nothing; its mark carries the field's action instead. So
+      # does a click on a body that has changed under the edit -- every
+      # row it would write is checked before any is. The write is one
+      # undo step, however many rows a `{single}` answer moves (slice 3).
       private def answer_question!(before : String, row : Int32) : Bool
         found = nil
         BurlMd.questions(before).each do |q|
@@ -336,13 +340,7 @@ module Burl
         rescue BurlMd::Error
           return true
         end
-        current = edits.all? { |e| e.line < @body_editor.line_count && @body_editor.line(e.line) == e.before }
-        return true unless current
-
-        edits.each { |e| replace_body_row!(e.line, e.after) }
-        sync_rich_spans!(before, body_text)
-        @body_autosaver.edited
-        flush_body!
+        write_question_edits!(before, edits)
         true
       end
     end

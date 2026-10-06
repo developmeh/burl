@@ -30,7 +30,8 @@ module BurlMd
     # over a line that has changed since.
     getter raw : String
     # The text after the checkbox on that line, as written (markup kept:
-    # an answer is read back as the person typed it).
+    # an answer is read back as the person typed it), less any todo.txt
+    # adoption stamp (`Reader::STAMP`, ruling D1).
     getter text : String
     getter? checked : Bool
     # The text before the `___` of an open short-answer field (`""` for
@@ -38,13 +39,34 @@ module BurlMd
     # Once filled, the `___` is gone and the item reads as a ticked
     # choice whose text is the label and the answer.
     getter label : String?
+    # The label of a field that has been **filled**: `""` or `"Other: "`,
+    # with the answer after it in `text`. Nil for an open field and for a
+    # choice. Filled text carries no mark of having been a field (Paul's
+    # answer shape is `- [x] <the answer>`), so this is read by shape, by
+    # two rules the coordinator ruled on 2026-10-05 (plan 308, P1):
+    #
+    # * **R1**: the only item of a question is its field. A question of
+    #   one option is not a choice, so one item is a short answer.
+    # * **R2**: an item whose text starts `Other: ` is a field labelled
+    #   `Other: ` -- `BurlMd.compose`'s spelling.
+    #
+    # Accepted costs, named in the specs: a field with any other label
+    # (`Name: ___`) reads as a choice once filled, and a one-option
+    # `{multi}` reads as a short answer.
+    getter filled_label : String?
 
-    def initialize(@line, @raw, @text, @checked, @label)
+    def initialize(@line, @raw, @text, @checked, @label, @filled_label = nil)
     end
 
     # An open short-answer field: its text is `___`, or ends in it.
     def field? : Bool
       !@label.nil?
+    end
+
+    # A field with an answer in it (`filled_label`). It can be chosen as
+    # it stands, like a choice, or filled again with new text.
+    def filled? : Bool
+      !@filled_label.nil?
     end
   end
 

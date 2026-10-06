@@ -14,7 +14,7 @@ rows 6
 selected 3
 row 3 title A nested note
 body_text ## Ship it? {single}\n\n- [x] Yes\n- [ ] No\n- [ ] Later\n\n## Also\n\n- [x] 2026-08-23 2026-08-23 write the ADR
-body_drawn Ship it? {single}\n\n[x] Yes\n[ ] No\n[ ] Later\n\nAlso\n\n[x] write the ADR
-body_lines 9
+body_drawn Ship it?\npick one - answered\n\n(o) Yes\n( ) No\n( ) Later\n\nAlso\n\n[x] write the ADR
+body_lines 10
 body_actions todo-toggle:0 | todo-toggle:1 | todo-toggle:2 | todo-toggle:3
 task_counts 0 open - 2 done

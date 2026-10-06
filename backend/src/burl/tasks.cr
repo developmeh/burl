@@ -367,13 +367,16 @@ module Burl
       #
       # A question is done when burl-md reads it as answered, from its
       # text alone. An `Invalid` one -- two ticks under `{single}`, say --
-      # is open: it is reported, not taken as an answer. Its children,
-      # boxes nested under its options, do not count either way.
+      # is done too, and labelled invalid (Paul, 2026-10-05, answering
+      # plan 308's Q5c in burl: *"Mark it as complete but label it as
+      # invalid to the ui and the MCP"*): `question.state` says `invalid`
+      # in `burl_task_list`, and the reading view's tag says it. Its
+      # children, boxes nested under its options, do not count either way.
       def done : Bool
         if parsed = todo
           parsed.done
         elsif asked = question
-          asked.question.answered?
+          asked.question.answered? || asked.question.state.invalid?
         elsif adopted?
           sentinel_todo.done
         else
