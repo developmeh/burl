@@ -1,0 +1,7 @@
+# lane-wrapdrop: markdown-wrap-row-fits with the second link dangling.
+# Identical rows and identical overflow: the measurement never read the
+# link's state, and this pair is what says so.
+selected 3
+mode Tree
+body_rows_fit
+body_drawn A nested note\n\nIt points at [[Getting started]], and at [[A note nobody wrote]], which no note is called\nyet. It also points at [[Getting started]], which is what gives D7 a link to draw, to list and\nto follow.\n\n- first item\n- second item\n- a nested one\n\ncrystal\nputs "hello"

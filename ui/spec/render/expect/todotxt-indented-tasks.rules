@@ -44,5 +44,5 @@ body_text Plan the release +burl\n    (A) 2026-08-23 Draft the notes @desk\n    
 # indented list is that it witnesses the indentation. It does not, by
 # the directive's own rule -- the indent is a property of the line and
 # not of its spans.
-body_drawn [ ] Plan the release\n+burl\n[ ] (A) Draft the\nnotes @desk\n[x] Freeze the\nschema +burl\n[ ] Ask Paul which\nversion this lands\nin @phone
+body_drawn [ ] Plan the release\n+burl\n[ ] (A) Draft the\nnotes @desk\n[x] Freeze the\nschema +burl\n[ ] Ask Paul\nwhich version\nthis lands in\n@phone
 todo_labels none

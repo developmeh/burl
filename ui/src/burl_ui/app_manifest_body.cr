@@ -219,6 +219,11 @@ module Burl
         # Empty for the editing view and the plain path, which draw
         # no structural rendering at all.
         j.field "body_drawn", @body_drawn
+        # The rows of that rendering drawn past the pane's right edge, as
+        # `[row, extent, width]` (lane-wrapdrop): the scissor hides what
+        # they lose, so the frame cannot say it and this does. Empty
+        # whenever `body_drawn` is.
+        j.field "body_rows_past_pane", body_rows_past_pane.map { |(row, extent, width)| [row, extent, width] }
         # Which of `notes.format`'s five values the body pane is
         # drawing under (ticket #2, and `code` with #160). `@body_format`, which is what
         # `#draw_body_pane` actually branches on -- not the selected

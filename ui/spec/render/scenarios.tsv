@@ -737,6 +737,29 @@ body-wrapped-at-fixed-columns	expand-all,edit-body,type:the quick brown fox jump
 body-wrap-fills-the-pane	edit-body,select-all,type:one two six ten the and but for you all can had her was our out day get has him his how man new now old see two way who did its let put say she too use
 body-wrap-wide-glyphs	edit-body,select-all,type:WOW MOM WAX MAX WHO HOW MEW WEB MOB WAR MAP WAY MAN WIN MIX MUD WAD MOP HEM
 
+# The reading view's wrap drew a row past the pane (lane-wrapdrop, plan
+# note 188's backlog). The wrapper summed each word's and each space's
+# rounded width, while placement advances by the unrounded ones -- a space
+# draws 4.5px wide and measured 4 -- so at this size a row it counted as
+# 639px of 640 was drawn 649.2 wide, and the scissor cut "called yet." to
+# "called ye". Measured with DejaVu's own advances, which reproduce every
+# row break below exactly, before and after:
+#
+#   |                         | wrapper said | drawn  | fix: drawn |
+#   |-------------------------|-------------:|-------:|-----------:|
+#   | -row-fits, -dangling    |          639 | 649.2  |      616.8 |
+#   | -control                |          630 | 639.0  |      639.0 |
+#
+# -row-fits holds a live link and -dangling the same text with it dangling:
+# the defect was found as "a dangling link drops characters", and the pair
+# is what takes that reading away. -control ends one pixel short of the
+# edge, so `body_rows_fit` meets a full row it must not fire on, and the fix
+# must leave it where it was. 1280x800 because the defect needs a row
+# near 640px.
+markdown-wrap-row-fits	expand-all,down,down,down	4	1280x800
+markdown-wrap-row-fits-dangling	expand-all,down,down,down	4	1280x800
+markdown-wrap-row-fits-control	expand-all,down,down,down	4	1280x800
+
 # The body pane stopped being a mode you had to know about (this
 # session). Selecting a note shows its body; clicking into the body
 # starts editing it; clicking away or moving the selection saves it

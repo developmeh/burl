@@ -1,0 +1,10 @@
+# lane-wrapdrop (plan note 188's backlog): no row drawn past the pane.
+# On master the first row ends at 649px of 640 -- "called yet." cut to
+# "called ye" by the scissor -- and body_drawn lists "yet." on that row
+# all the same, because it was laid out and never seen. With the fix the
+# wrapper counts the row as placement draws it, and "yet." opens row two.
+# The rows below were predicted from DejaVu's advances before the fix ran.
+selected 3
+mode Tree
+body_rows_fit
+body_drawn A nested note\n\nIt points at [[Getting started]], and at [[A note nobody wrote]], which no note is called\nyet. It also points at [[Getting started]], which is what gives D7 a link to draw, to list and\nto follow.\n\n- first item\n- second item\n- a nested one\n\ncrystal\nputs "hello"

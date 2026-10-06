@@ -19,6 +19,6 @@ format todotxt
 view none
 
 body_text (A) Ship the release due:2026-09-04 ike:do\n(A) 2026-08-23 Write the ADR ike:schedule\n(C) 2026-08-23 Answer the survey ike:delegate\n(C) 2026-08-23 Tidy the bench dir ike:drop\n2026-08-23 Unfiled and still in the file
-body_drawn [ ] (A) Ship the release\ndue:2026-09-04\nike:do\n[ ] (A) Write the ADR\nike:schedule\n[ ] (C) Answer the\nsurvey ike:delegate\n[ ] (C) Tidy the bench\ndir ike:drop\n[ ] Unfiled and still in\nthe file
-body_lines 11
+body_drawn [ ] (A) Ship the\nrelease\ndue:2026-09-04\nike:do\n[ ] (A) Write the ADR\nike:schedule\n[ ] (C) Answer the\nsurvey ike:delegate\n[ ] (C) Tidy the bench\ndir ike:drop\n[ ] Unfiled and still in\nthe file
+body_lines 12
 task_counts 5 open - 0 done

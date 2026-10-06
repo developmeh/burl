@@ -36,4 +36,4 @@ body_text Plan the release +burl\n    x 2026-08-23 2026-08-23 (A) Draft the note
 # is `x` and two dates prepended and in the rendering is one character
 # inside the box. This line is where that difference is asserted; the
 # golden shows the greying that goes with it.
-body_drawn [ ] Plan the release\n+burl\n[x] (A) Draft the\nnotes @desk\n[x] Freeze the\nschema +burl\n[ ] Ask Paul which\nversion this lands\nin @phone
+body_drawn [ ] Plan the release\n+burl\n[x] (A) Draft the\nnotes @desk\n[x] Freeze the\nschema +burl\n[ ] Ask Paul\nwhich version\nthis lands in\n@phone

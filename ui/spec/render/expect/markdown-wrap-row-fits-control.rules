@@ -1,0 +1,8 @@
+# lane-wrapdrop's control: a first row ending at 639.0px of 640, one
+# pixel short of the edge. body_rows_fit must pass here on master and
+# after the fix, and the rows must not move: a rule that fired on a row
+# reaching the edge, or a fix that shrank every row, would fail here.
+selected 3
+mode Tree
+body_rows_fit
+body_drawn A nested note\n\nIt points at nothing in particular, and at nothing else either, which no note is called yet. It\nalso points at [[Getting started]], which is what gives D7 a link to draw, to list and to\nfollow.\n\n- first item\n- second item\n- a nested one\n\ncrystal\nputs "hello"
