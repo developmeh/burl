@@ -11,4 +11,4 @@
 mode Tree
 selected 1
 body_drawn Getting started\n\nA richtext note's first line and its third:\n\nAnother one ›\nBold, italic, and coloured runs\n\nAnother one ›\nlive beside the plain text, not inside it.\n
-body_actions none
+body_actions embed-follow:0 | embed-follow:1

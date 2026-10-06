@@ -16,5 +16,5 @@ mode Tree
 selected 1
 body_drawn Getting started\n\nThe claim I keep citing, which lives in another note and follows it:\n\nA nested note ›crystal\ndef greet(name : String) : String\n  "hello, #{name}"\nend\nputs greet("burl")\n\nAnd my own line after it, back at the host's margin with a blank row between.
 body_lines 11
-body_actions none
+body_actions embed-follow:0
 links_out A nested note

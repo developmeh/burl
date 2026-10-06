@@ -1,0 +1,5 @@
+# S3-4: a click on the header title opens the source note in the
+# editor with the caret at the start of the cited line.
+mode EditBody
+selected 3
+body_caret before It also points at

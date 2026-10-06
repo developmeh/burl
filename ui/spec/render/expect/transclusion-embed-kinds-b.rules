@@ -26,5 +26,5 @@ body_drawn Getting started\n\nA todo.txt line open and done, a plain line, a ric
 body_lines 29
 body_links Another one, Welcome
 body_links_dangling Another one
-body_actions embed-tick:0 | cite:1
+body_actions embed-follow:0 | embed-tick:0 | embed-follow:1 | embed-follow:2 | embed-follow:3 | embed-follow:4 | cite:1 | embed-follow:5
 links_out Second root note, Welcome, Another one, A nested note, Another one (new)

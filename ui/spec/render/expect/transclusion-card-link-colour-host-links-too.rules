@@ -6,7 +6,8 @@
 mode Tree
 format markdown
 body_text # Getting started\n\nThree cards whose lines link a note nobody wrote:\n![[A nested note::000000000000000000000000000188d1|md]]\n![[A nested note::000000000000000000000000000188d2|fence]]\n![[Another one::000000000000000000000000000188d3|rich]]\n\nAnd the host links [[A note nobody wrote]] itself.
-body_links A note nobody wrote
+# The three cards' live [[Welcome]] links first (slice 3), then the host's own.
+body_links Welcome, Welcome, Welcome, A note nobody wrote
 body_links_dangling A note nobody wrote
 body_card_links A note nobody wrote, Welcome, A note nobody wrote, Welcome, A note nobody wrote, Welcome
 body_card_links_dangling A note nobody wrote, A note nobody wrote, A note nobody wrote

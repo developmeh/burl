@@ -1,0 +1,5 @@
+# S3-3b: a link dangling in the card's SOURCE takes no hand, and a
+# click on it falls through and goes nowhere.
+mode Tree
+selected 1
+body_link_cursor false

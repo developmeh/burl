@@ -451,6 +451,17 @@ module Burl
       # one. That needs a real pointer.
       @body_link_hover_pinned : Int32? = nil
 
+      # `pointer:x:y`'s pin (plan 188, slice 3): a position rather than
+      # an index, for what is not a link -- an embed card's header title
+      # is an action, and `@drawn_body_links` never lists it. Read where
+      # the index pin is, and buys no more than it: the hit test still
+      # decides, and `blocked` still applies.
+      @body_pointer_pinned : {Int32, Int32}? = nil
+
+      def pin_body_pointer!(x : Int32, y : Int32) : Nil
+        @body_pointer_pinned = {x, y}
+      end
+
       # --- ticket #82: the selection band ------------------------------
       #
       # One filled rectangle of a selection, as it was actually drawn.
@@ -1220,11 +1231,14 @@ module Burl
         # a real pointer would.
         px, py = if (i = @body_link_hover_pinned) && (link = @drawn_body_links[i]?)
                    {link.x + link.w // 2, link.y + link.h // 2}
+                 elsif pinned = @body_pointer_pinned
+                   pinned
                  else
                    {Raylib.get_mouse_x, Raylib.get_mouse_y}
                  end
         ref, action = blocked ? {nil, nil} : body_interaction_at(px, py)
         note_citation_hover(action)
+        note_embed_follow_hover(action)
         # `#followable_link?` rather than `#dangling_link?` since #156:
         # the two kinds of link have two ways of pointing at nothing (a
         # target that does not resolve, a scheme burl will not hand to

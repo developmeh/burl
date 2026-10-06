@@ -1,0 +1,7 @@
+# The same refusal by the other door, a burl:// link with a line, on the
+# demo fixture (no seed), with the file held for the whole run.
+mode Tree
+selected 3
+body_caret none
+footer_chip read-only
+body_text # A nested note\n\nDepth 2, with a **bold** claim, an *italic* aside, and some `inline` code.\nIt also points at [[Getting started]], which is what gives D7 a link to\ndraw, to list and to follow.\n\n- first item\n- second item\n  - a nested one\n\n```crystal\nputs "hello"\n```

@@ -47,11 +47,33 @@ module Burl
     #
     # ## What a card is not
     #
-    # Not clickable, with one exception: its spans carry no `link` and no
-    # `action`, so the header's follow is slice 3's and a link inside the
-    # line is drawn as a link and goes nowhere. Not selectable: no span
-    # has a `src`, so the reading caret (#476) skips it by construction,
-    # which is decision D.
+    # Not selectable: no span has a `src`, so the reading caret (#476)
+    # skips it by construction, which is decision D.
+    #
+    # ## Following a card (slice 3; frames S3-2 to S3-4, Paul 2026-10-06)
+    #
+    # **The header's title text follows to the source line**: it carries
+    # an `embed-follow:<i>` action, so it takes the hand, the footer names
+    # where it goes (`A nested note - line 3`), and a click is
+    # `#follow_to_line!` -- the note selected, the editor entered with the
+    # caret at the start of that line, the host pushed onto the Alt+Left
+    # history by `#navigate_to!`. Alt+Left is the only way back; Escape
+    # keeps its meaning. A card of a line that is gone follows to the
+    # note by its title, which still exists (frame T4's header).
+    #
+    # **A card's links are links** ("every link in a card including code
+    # rows"): a span keeps its `link` when the source would follow it --
+    # a wikilink live in the SOURCE's set, or a URL -- so the ordinary
+    # body click follows it. A dangling one keeps its ink and loses its
+    # `link`, so it takes no hand and the click falls through, as a
+    # dangling link does anywhere. An attachment reference would resolve
+    # against the HOST's attachments, and a nested embed's id names a
+    # line the follow cannot open; both stay inert (`#card_link`).
+    #
+    # **A card quoting the note it sits in pushes no history** (ruled
+    # 2026-10-06, plan 188): `#navigate_to!` returns early for the open
+    # note, so the follow only enters the editor and Alt+Left after it
+    # does nothing.
     #
     # ## The exception: an open task's box ticks the SOURCE task
     #
@@ -90,6 +112,23 @@ module Burl
       def self.embed_tick_action(index : Int32) : String
         "embed-tick:#{index}"
       end
+
+      # `#build_actions` registers this many `embed-follow:<i>` names, one
+      # per card header in a host layout, for `MAX_EMBED_TICKS`' reason. A
+      # header past it is drawn and does not follow.
+      MAX_EMBED_FOLLOWS = 64
+
+      # The action a card's header title carries, and the name a scripted
+      # `embed-follow:0` resolves.
+      def self.embed_follow_action(index : Int32) : String
+        "embed-follow:#{index}"
+      end
+
+      # What the `index`-th header in the last host layout follows to: the
+      # line, or nil when it is gone, and the title as written -- which is
+      # how a missing line still reaches its note.
+      record EmbedFollow, line_id : String?, target : String
+      @embed_follows = [] of EmbedFollow
 
       # What the `index`-th tick in the last host layout names: the line's
       # id, and its text as the card drew it -- the guard
@@ -254,7 +293,10 @@ module Burl
           head << StyledSpan.new(label, ink, EMBED_HEADER_SIZE, x: EMBED_TEXT_X, face: Fonts::Face::Bold)
           title_x += measure_text(label, EMBED_HEADER_SIZE, Fonts::Face::Bold)
         end
-        head << StyledSpan.new(header, ink, EMBED_HEADER_SIZE, x: title_x)
+        # The title text is the follow target (S3-2, "the title text, as
+        # drawn"): one span, so the header measures and draws exactly as
+        # it did before it could be clicked.
+        head << StyledSpan.new(header, ink, EMBED_HEADER_SIZE, x: title_x, action: embed_follow_slot(block, ref))
         # A fence card names the block's language in the header it
         # already has (frame L11 (A), approved): the card's band is the
         # block's band, so there is no second header row to put it in.
@@ -416,7 +458,7 @@ module Burl
             record_card_link!(span)
             live = tick && (span.action == tick || (box && span.action == box))
             ticked ||= !!live
-            span.copy_with(link: nil, action: live ? tick : nil, src: nil)
+            span.copy_with(link: card_link(span), action: live ? tick : nil, src: nil)
           end
           {spans, line.indent - base}
         end
@@ -476,14 +518,72 @@ module Burl
 
       private def forget_embed_ticks! : Nil
         @embed_ticks.clear
+        @embed_follows.clear
         @card_links.clear
+      end
+
+      # The next free `embed-follow:<i>` for this card's header, recorded
+      # with what it follows to; nil past `MAX_EMBED_FOLLOWS`.
+      private def embed_follow_slot(block : Burl::Blocks::Block?, ref : Burl::WikiLinks::Ref) : String?
+        slot = @embed_follows.size
+        return nil unless slot < MAX_EMBED_FOLLOWS
+        @embed_follows << EmbedFollow.new(block.try(&.stable_id), ref.target)
+        App.embed_follow_action(slot)
+      end
+
+      # A click on a card's header title: the source line in the editor,
+      # or, when the line is gone, the note its title names (frame T4).
+      #
+      # **Only a header that is on screen now** -- `#tick_embed!`'s "no back
+      # door", for its reason: the name has to be on a span of the body as
+      # drawn before the table is read.
+      def follow_embed!(index : Int32) : Nil
+        name = App.embed_follow_action(index)
+        return unless structured_body_lines.try(&.any? { |line| line.spans.any? { |span| span.action == name } })
+        return unless follow = @embed_follows[index]?
+        if (id = follow.line_id) && (block = @notes.blocks.find(id))
+          follow_to_line!(block.note_id, @notes.blocks.of(block.note_id).index { |b| b.stable_id == id })
+        elsif note_id = @notes.resolve_title(follow.target)
+          follow_to_line!(note_id, nil)
+        end
+      end
+
+      # The footer while the pointer is on a card's header title (S3-2):
+      # where a click goes, 1-based as `burl://note/<id>#L3` counts, or
+      # `line missing` when the card's line is gone.
+      @embed_follow_hover : EmbedFollow? = nil
+
+      private def note_embed_follow_hover(action : String?) : Nil
+        index = action.try(&.lchop?("embed-follow:")).try(&.to_i?)
+        @embed_follow_hover = index ? @embed_follows[index]? : nil
+      end
+
+      private def embed_follow_hover_text : String?
+        return nil unless follow = @embed_follow_hover
+        if (id = follow.line_id) && (block = @notes.blocks.find(id)) && (source = @notes.find(block.note_id))
+          line = @notes.blocks.of(source.id).index { |b| b.stable_id == id }
+          return "#{source.title} - line #{line + 1}" if line
+        end
+        "#{follow.target} - line missing"
+      end
+
+      # What a span inside a card keeps of its `link`: what the SOURCE
+      # note would follow. Asked while the card's rows are laid, so
+      # `#dangling_link?` reads the source's set (`@card_dangling`).
+      private def card_link(span : StyledSpan) : LinkTarget?
+        case link = span.link
+        when Burl::WikiLinks::Ref
+          link.transclude || dangling_link?(link) ? nil : link
+        when ExternalLinks::Ref
+          link
+        end
       end
 
       # Every link the last host layout's cards drew, in order, and whether
       # it was drawn dangling -- the manifest's `body_card_links`. A card
-      # strips its spans' `link` (they go nowhere until slice 3), so
-      # `body_links` cannot see them, and a golden sees a colour without
-      # naming the link. Recorded at layout, as `@embed_ticks` is, and read
+      # keeps only the links its source would follow (`#card_link`), so
+      # `body_links` cannot see a dangling one, and a golden sees a colour
+      # without naming the link. Recorded at layout, as `@embed_ticks` is, and read
       # off the marks the span was GIVEN (its colour, or a richtext
       # underline): that is what was drawn, and it is the thing a card can
       # get wrong (plan 188's backlog, "a wikilink
@@ -551,8 +651,8 @@ module Burl
       # the markdown arm refuses for the same reason (`@md_embedding` in
       # `#append_image`) -- so its anchor character is not drawn. A link is
       # coloured against the SOURCE's dangling set (`@card_dangling`, which
-      # `#append_rich_run` reads through `#dangling_link?`); the card strips
-      # its `link`, so it goes nowhere until slice 3.
+      # `#append_rich_run` reads through `#dangling_link?`), and the card
+      # keeps its `link` on the same terms as prose (`#card_link`).
       private def embed_richtext_lines(text : String, note : Burl::Note, line_id : String,
                                        base : Int32) : Array(StyledLine)?
         json = note.rich_spans
@@ -663,8 +763,8 @@ module Burl
         open = nil.as(RaylibWidgets::SyntaxHighlighter::Delimiter?)
         # Links laid over the highlighting as the source's own fence lays
         # them (#583, `#link_code_runs`), so a card's code row draws its
-        # links as the source note does (plan 188 backlog). Their `link` is
-        # stripped and recorded below, as `#embed_rows` does for prose.
+        # links as the source note does (plan 188 backlog). Each is recorded
+        # below and keeps its `link` on `#embed_rows`' terms (`#card_link`).
         raw = fence.node.literal.chomp('\n').split('\n')
         code = BodyDisplay.strip(fence.node.literal).chomp('\n').split('\n').map_with_index do |text, k|
           result = RaylibWidgets::SyntaxHighlighter.tokenize_code(text, language, open)
@@ -679,9 +779,9 @@ module Burl
         rows = [] of {Array(StyledSpan), Int32}
         rows << more.call(from) if from > 0
         (from...to).each do |i|
-          # Only the rows the window draws are recorded, and every span loses
-          # its `link`: a card is inert until slice 3.
-          spans = code[i].map { |span| record_card_link!(span); span.copy_with(link: nil) }
+          # Only the rows the window draws are recorded, and a span keeps its
+          # `link` only where the source would follow it (`#card_link`).
+          spans = code[i].map { |span| record_card_link!(span); span.copy_with(link: card_link(span)) }
           spans = [spans[0].copy_with(x: 0)] + spans[1..] unless spans.empty?
           if i == fence.cited
             spans.unshift(StyledSpan.new("", Palette.embed_band_mark, 0,

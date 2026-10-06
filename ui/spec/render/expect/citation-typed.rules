@@ -4,5 +4,5 @@
 mode Tree
 selected 5
 body_drawn The claim1 holds.\n\n\nSOURCES\n\n1  A nested note ›\nDepth 2, with a bold claim, an italic aside, and some inline code.\n
-body_actions cite:1
+body_actions cite:1 | embed-follow:0
 citations 1  A nested note

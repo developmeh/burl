@@ -3931,6 +3931,19 @@ module Burl
             open_line_conflict!(block)
           elsif trigger_body_action_at?(px, py) || follow_body_link_at?(px, py)
             # Answered: a link followed or a box ticked.
+            #
+            # A follow that landed in the editor -- an embed card's header
+            # (plan 188, slice 3), or a `burl://` link with a line -- has
+            # put the caret at that line in ANOTHER layout, while the button
+            # is still down over this one's pixel. The latch swallows the
+            # rest of the hold, as it does for the press that enters the
+            # editor below; without it the hold dragged a selection from
+            # the cited line to wherever the pointer sat in the new note
+            # (measured on a real display: "It also points at ..." through
+            # "draw," selected, the caret after "draw,"). An assignment
+            # rather than an `if`: a click that stayed in nav mode is a new
+            # gesture, and a new gesture clears the latch anyway.
+            @body_word_selected = editing_body?
           elsif @mode == Mode::Tree && (offset = calendar_offset_at(px, py))
             # #476, the calendar (Paul, Q-K): a click still enters the
             # editor, and now with the caret on the clicked character.
@@ -4456,7 +4469,7 @@ module Burl
         # the flush -- where it would be dropped with the buffer still
         # showing it. Here it simply never starts, which is "silently
         # ignored" (note 257).
-        @mode = Mode::Tree if @mode == Mode::EditBody && (archived_selection? || held_elsewhere?)
+        @mode = Mode::Tree if @mode == Mode::EditBody && editor_refused?
         # ...and #538's armed archive is retired the moment the
         # selection leaves the row it is about. `#refresh_attachments`'s
         # rule -- *"an arm is about one row ... any change to either fact
@@ -4498,6 +4511,18 @@ module Burl
       private def archived_selection? : Bool
         return false unless row = @tree.selected_row
         row.item.archived?
+      end
+
+      # Whether the editor may not open on the selected note: it is
+      # archived (#538), or another process holds the file (Open 360).
+      # **The one predicate for "read-only" as the editor means it**, asked
+      # by the tree's refusal (`#sync_body_to_selection!`) and by a follow
+      # that would enter the editor at a line (`#follow_to_line!`), so the
+      # two doors cannot disagree. A file written by a newer burl (#563,
+      # `#read_only?`) is not in it: that one lets the editor open and
+      # refuses each write with a flash, which is its own design.
+      private def editor_refused? : Bool
+        archived_selection? || held_elsewhere?
       end
 
       # The pane row, laid out by Clay, and the five ivars that are now
@@ -5398,6 +5423,13 @@ module Burl
           before = selected_backlink_count
           @ctl.rename_selected(title)
           announce_new_links!(@tree.selected_row.try(&.item), before)
+          # A title that starts or stops existing changes which links
+          # point at nothing, in the open note's body and in every note
+          # its cards quote -- and the rename binds `[[that title]]` in the
+          # stored lines a card re-reads, so without this the card drew the
+          # link live while the host still drew it dangling (burl-ff's H1,
+          # plan 188).
+          refresh_dangling_links!
         end
         @tail_autosaver.edited
       end

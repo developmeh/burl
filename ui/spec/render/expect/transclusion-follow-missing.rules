@@ -1,0 +1,4 @@
+# A card whose line is gone follows to the note its title names
+# (frame T4: the header still follows), staying in nav mode.
+mode Tree
+selected 3

@@ -13,7 +13,7 @@
 mode Tree
 selected 5
 body_drawn Second root note\n\nEscaped ![[A nested note|e1]] then real1 one.\n\nReal1 then escaped ![[A nested note|e0]] one.\n\nOnly escaped ![[Welcome|x1]] and ![[Welcome|x2]] here.\n\nbold![[A nested note|e2]] after bold.\n\ncode![[A nested note|e3]] after code.\n\nt![[A nested note|e4]] after a link.\n\na hard break\n![[A nested note|e5]] after it.\n\nAn even run \2 is live.\n\n![[Getting started|escaped alone]]\n\n\nSOURCES\n\n1  A nested note ›\nDepth 2, with a bold claim, an italic aside, and some inline code.\n\n2  Getting started ›\nD2 tree spike.\n
-body_actions cite:1 | cite:1 | cite:2
+body_actions cite:1 | cite:1 | cite:2 | embed-follow:0 | embed-follow:1
 citations 1  A nested note, 2  Getting started
 #
 # LINKS OUT (#586, folded into plan 188): every escaped one is an ordinary

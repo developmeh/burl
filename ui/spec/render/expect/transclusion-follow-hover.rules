@@ -1,0 +1,5 @@
+# S3-2: the pointer on a card's header title. The hand, and the footer
+# naming where a click goes: 1-based, as burl://note/<id>#L4 counts.
+mode Tree
+body_link_cursor true
+footer_file A nested note - line 4
