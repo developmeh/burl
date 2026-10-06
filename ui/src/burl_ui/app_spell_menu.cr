@@ -108,9 +108,12 @@ module Burl
         # instead of trusting they stay in step by hand.
         return nil unless @panes.body.contains?(px, py)
         wrapped = body_wrapped_lines
-        visual_row = @body_scroll.offset + (py - body_text_top) // ROW_HEIGHT
-        return nil if visual_row < 0
-        return nil unless wl = wrapped[visual_row]?
+        # The same row question `#body_position_at` asks (plan 185 S2b):
+        # a card slot above the pointer moves the visual row off the
+        # wrapped index, and a right-click on a slot is on no word.
+        rows = body_rows(wrapped)
+        wrapped_index = rows.wrapped_at(rows.visual_at(py, @body_scroll.offset, body_text_top)) || return nil
+        return nil unless wl = wrapped[wrapped_index]?
         col = wl.start_col + visual_column_for_pixel(wl, px - body_text_x)
         rich = @body_format == "richtext"
         misspellings = body_misspellings(body_layout, rich)

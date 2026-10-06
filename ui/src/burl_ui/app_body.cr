@@ -3,6 +3,7 @@ require "raylib-widgets/body_memo"
 require "raylib-widgets/body_selection"
 require "./app"
 require "./body_display"
+require "./body_rows"
 require "./body_tokens"
 
 module Burl
@@ -2706,12 +2707,17 @@ module Burl
         # same method -- one origin for where a line is drawn and where
         # a click is resolved, the same rule the horizontal
         # `measure_text` half already follows.
-        visual_row = @body_scroll.offset + (my - body_text_top) // ROW_HEIGHT
-        # Crystal's negative array indexing counts from the end, so a
-        # click above the first body line would otherwise resolve to the
-        # *last* wrapped line rather than to nothing.
-        return nil if visual_row < 0
-        return nil unless wl = wrapped[visual_row]?
+        #
+        # Through `BodyRows` (plan 185 S2b): the row under the pointer is
+        # a *visual* row, and a card slot above it means it is not the
+        # same number as the wrapped index. A click on a slot's row is
+        # not a click on the buffer, so it resolves to nothing and the
+        # caret stays where it was. `#wrapped_at` also answers nil above
+        # the first row, which is where Crystal's negative indexing used
+        # to need its own guard here.
+        rows = body_rows(wrapped)
+        wrapped_index = rows.wrapped_at(rows.visual_at(my, @body_scroll.offset, body_text_top)) || return nil
+        return nil unless wl = wrapped[wrapped_index]?
         # `wl.text` is what was drawn on that row -- ids already gone
         # (ticket #42) -- so the pixel arithmetic below is unchanged and
         # measures exactly the glyphs the pointer was over.
@@ -2725,7 +2731,7 @@ module Burl
         # ...and the answer comes back in buffer columns, because that
         # is what every caller of this counts in. The conversion is the
         # boundary, and it is the only one.
-        buffer_pos(body_layout.position_at(@body_wrap, visual_row, visual_col))
+        buffer_pos(body_layout.position_at(@body_wrap, wrapped_index, visual_col))
       end
 
       # Which columns of each logical line are hidden, memoised -- see
@@ -2783,6 +2789,39 @@ module Burl
       # of that one, keyed on strictly less.
       private def body_wrapped_lines : Array(RaylibWidgets::TextEditor::WrappedLine)
         body_layout.wrapped_lines(@body_wrap)
+      end
+
+      # Rows the source editor draws that are not in the buffer (plan
+      # 185 S2b). Empty until a card has a tenant -- the annotation card
+      # is S2c -- so today every visual row is a wrapped segment and
+      # `BodyRows` changes nothing on screen.
+      @body_card_slots = [] of BodyRows::Slot
+
+      # Every visual row of the source editor, slots included, over
+      # `wrapped`. The draw pass, the click, the spell menu, the link
+      # picker and the scrollbar all ask this, so a slot moves all of
+      # them together or none of them (see `BodyRows`).
+      private def body_rows(wrapped : Array(RaylibWidgets::TextEditor::WrappedLine) = body_wrapped_lines) : BodyRows
+        BodyRows.new(wrapped, @body_card_slots, ROW_HEIGHT)
+      end
+
+      # The scrollbar counts visual rows, slots included, and follows the
+      # primary caret's VISUAL row: `caret_wrapped` is a wrapped index,
+      # and following it unconverted would scroll the caret under a card
+      # above it.
+      #
+      # Follows the caret, and stops following the moment the wheel is
+      # turned -- the "wheel moves the view, arrows move the cursor"
+      # split this file's own wheel handler claims, which was not
+      # actually true before ticket #75: this ran in the draw pass and
+      # pinned the offset back onto the caret's line on the same frame
+      # the wheel moved it. Worst in `Tree` mode, where the caret is
+      # always line 0 and so a plain body could not be scrolled past its
+      # first screen at all (`#draw_structured` has the comment that
+      # noticed it).
+      private def scroll_body_to_caret!(rows : BodyRows, caret_wrapped : Int32) : Nil
+        @body_scroll.update(rows.size, body_visible_rows)
+        @body_scroll.follow(rows.visual_of(caret_wrapped))
       end
 
       private def display_pos(pos : RaylibWidgets::TextEditor::Pos) : RaylibWidgets::TextEditor::Pos
@@ -3146,20 +3185,15 @@ module Burl
         # this session -- harmless with the demo seed's short bodies, a
         # real bug the moment a body actually grew past the window. Now
         # virtualised the same way the tree pane always was.
-        @body_scroll.update(wrapped.size, body_visible_rows)
-        # Follows the caret, and stops following the moment the wheel is
-        # turned -- the "wheel moves the view, arrows move the cursor"
-        # split this file's own wheel handler claims, which was not
-        # actually true before ticket #75: this line runs in the draw
-        # pass and pinned the offset back onto the caret's line on the
-        # same frame the wheel moved it. Worst in `Tree` mode, where the
-        # caret is always line 0 and so a plain body could not be
-        # scrolled past its first screen at all (`#draw_structured` has
-        # the comment that noticed it).
-        @body_scroll.follow(caret_rows[0])
+        rows = body_rows(wrapped)
+        scroll_body_to_caret!(rows, caret_rows[0])
         wrapped.each_with_index do |wl, i|
-          next if i < @body_scroll.offset || i >= @body_scroll.offset + body_visible_rows
-          y = (i - @body_scroll.offset) * ROW_HEIGHT + body_text_top
+          # `i` stays a wrapped index for everything below that asks the
+          # buffer (`wrapped[i + 1]`, `caret_rows`); only where it is
+          # drawn is a visual row, which a card slot above it moves.
+          v = rows.visual_of(i)
+          next if v < @body_scroll.offset || v >= @body_scroll.offset + body_visible_rows
+          y = rows.y_of(v, @body_scroll.offset, body_text_top)
           # #338: the conflict mark for this line, in the gutter
           # `#body_text_x` reserved. Before the text rather than after
           # it, so a marked line's ink is drawn in reading order; it

@@ -675,11 +675,15 @@ module Burl
         cursor = @body_editor.cursor
         return nil unless visual = @body_editor.visual_index_of(cursor, wrapped)
         return nil unless wl = wrapped[visual]?
-        screen_row = visual - @body_scroll.offset
+        # `visual` is a wrapped index; where it is drawn is a visual row,
+        # which a card slot above the caret moves (plan 185 S2b).
+        rows = body_rows(wrapped)
+        row = rows.visual_of(visual)
+        screen_row = row - @body_scroll.offset
         return nil if screen_row < 0 || screen_row >= body_visible_rows
         col = (cursor.col - wl.start_col).clamp(0, wl.text.size)
         {body_text_x + prefix_width(wl.text, segment_face_ranges(wl), col),
-         screen_row * ROW_HEIGHT + body_text_top}
+         rows.y_of(row, @body_scroll.offset, body_text_top)}
       end
     end
   end
