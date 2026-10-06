@@ -6522,3 +6522,17 @@ transclusion-follow-archived-burl-link	expand-all,down,follow-link:burl://note/0
 # without it neither scenario could fail (both passed with the guard removed).
 transclusion-follow-held	expand-all,down,embed-follow:0,type:XYZ	4	1280x800
 transclusion-follow-held-burl-link	expand-all,follow-link:burl://note/0de00000000000000000000000000004#L4,type:XYZ	4	1280x800
+
+# Plan 188 R1: an undo reverses the bindings a title wrote (rename and
+# create). 'Getting started' (GS) links [[Ghost]]; no note is called Ghost.
+# Notes are reselected by burl:// id so selection shifts cannot move the
+# measurement; the click at (466,21) is the link's own box in GS's frame.
+renameundo-rename	expand-all,follow-link:burl://note/0de00000000000000000000000000006,clipboard:Ghost,rename,select-all,paste,rename-commit,follow-link:burl://note/0de00000000000000000000000000002	4	1280x800
+renameundo-rename-undo	expand-all,follow-link:burl://note/0de00000000000000000000000000006,clipboard:Ghost,rename,select-all,paste,rename-commit,undo,follow-link:burl://note/0de00000000000000000000000000002	4	1280x800
+renameundo-rename-undo-redo	expand-all,follow-link:burl://note/0de00000000000000000000000000006,clipboard:Ghost,rename,select-all,paste,rename-commit,undo,redo,follow-link:burl://note/0de00000000000000000000000000002	4	1280x800
+renameundo-rename-undo-real-ghost	expand-all,follow-link:burl://note/0de00000000000000000000000000006,clipboard:Ghost,rename,select-all,paste,rename-commit,undo,follow-link:burl://note/0de00000000000000000000000000006,create-sibling,select-all,clipboard:Ghost,paste,rename-commit,follow-link:burl://note/0de00000000000000000000000000002	4	1280x800
+renameundo-rename-undo-real-ghost-click	expand-all,follow-link:burl://note/0de00000000000000000000000000006,clipboard:Ghost,rename,select-all,paste,rename-commit,undo,follow-link:burl://note/0de00000000000000000000000000006,create-sibling,select-all,clipboard:Ghost,paste,rename-commit,follow-link:burl://note/0de00000000000000000000000000002,click:466:21	4	1280x800
+renameundo-edited-referrer	expand-all,follow-link:burl://note/0de00000000000000000000000000006,clipboard:Ghost,rename,select-all,paste,rename-commit,follow-link:burl://note/0de00000000000000000000000000002,edit-body,type:X,escape,undo,follow-link:burl://note/0de00000000000000000000000000002	4	1280x800
+renameundo-create-undo	expand-all,follow-link:burl://note/0de00000000000000000000000000006,create-sibling,select-all,clipboard:Ghost,paste,rename-commit,undo,undo,follow-link:burl://note/0de00000000000000000000000000002	4	1280x800
+renameundo-create-undo-real-ghost	expand-all,follow-link:burl://note/0de00000000000000000000000000006,create-sibling,select-all,clipboard:Ghost,paste,rename-commit,undo,undo,follow-link:burl://note/0de00000000000000000000000000006,create-sibling,select-all,clipboard:Ghost,paste,rename-commit,follow-link:burl://note/0de00000000000000000000000000002	4	1280x800
+renameundo-create-undo-real-ghost-click	expand-all,follow-link:burl://note/0de00000000000000000000000000006,create-sibling,select-all,clipboard:Ghost,paste,rename-commit,undo,undo,follow-link:burl://note/0de00000000000000000000000000006,create-sibling,select-all,clipboard:Ghost,paste,rename-commit,follow-link:burl://note/0de00000000000000000000000000002,click:466:21	4	1280x800

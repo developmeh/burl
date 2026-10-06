@@ -1,0 +1,5 @@
+# AC 2: ...and a click on it opens the real Ghost (row 6), not Second root
+# note (row 5), which is where it went on 58776670.
+mode Tree
+row 6 title Ghost
+selected 6

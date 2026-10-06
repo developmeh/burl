@@ -1,0 +1,5 @@
+# AC 2: after the undo, a real note called Ghost answers the link.
+# Red on 58776670: LINKS OUT said 'Second root note'.
+mode Tree
+body_links_dangling none
+links_out Ghost
