@@ -784,12 +784,12 @@ module Burl
     # so nothing gets here with nothing to do. It is the case
     # `#replace_all`'s stale pre-read exists to keep out of the lock, and
     # there is no equivalent of it to keep out here.
-    def reconcile(note_id : Int64, lines : Array({String?, String})) : Array(String)
+    def reconcile(note_id : Int64, lines : Array({String?, String}), resupplied : Array(String)? = nil) : Array(String)
       ids = [] of String
       # `[0]`: the rows `#reconcile_on` also returns are #417's, and this
       # caller has no base to advance -- `Notes#set_body_lines` hands the
       # ids back to a buffer that keeps no snapshot.
-      deferring(note_id) { |conn| ids = reconcile_on(conn, note_id, lines)[0] }
+      deferring(note_id) { |conn| ids = reconcile_on(conn, note_id, lines, resupplied)[0] }
       # Outside the transaction, for the reason `#replace_all` spells out
       # at the same point: `Merkle#touch!` opens its own.
       touch_or_defer!(note_id)
@@ -841,7 +841,7 @@ module Burl
     # retexted and every line kept a block, so the survivors in buffer
     # order *are* the note's rows.
     private def reconcile_on(conn : DB::Connection, note_id : Int64,
-                             lines : Array({String?, String})) : {Array(String), Array(Block)}
+                             lines : Array({String?, String}), resupplied : Array(String)? = nil) : {Array(String), Array(Block)}
       current = of(conn, note_id)
       by_id = {} of String => Block
       current.each { |block| by_id[block.stable_id] = block }
@@ -913,6 +913,11 @@ module Burl
         # is: another line.
         stable = line[0]
         stable = nil if stable && surviving.includes?(stable)
+        # #576: a caller naming a line this note does not hold now -- one
+        # removed since the caller read it -- brings it back wearing its
+        # old id, and whoever embeds that id needs its edge back. A line
+        # that only MOVED is in `by_id` and is not one of these.
+        resupplied << stable if resupplied && stable && !by_id.has_key?(stable)
         stable ||= Blocks.new_stable_id
         surviving << stable
         conn.exec(<<-SQL, note_id, ordinal, line[1], stable)
@@ -1079,7 +1084,7 @@ module Burl
     # `WriteConflicts.queue!` says why a crash between the two must land
     # on the side of a duplicate question rather than a deleted answer.
     def merge_buffer(note_id : Int64, lines : Array({String?, String}),
-                     base : Array(Block), side : Side) : BufferMerge
+                     base : Array(Block), side : Side, resupplied : Array(String)? = nil) : BufferMerge
       # #277: one read, taken **inside** the write transaction that will
       # act on it, on that transaction's own connection.
       #
@@ -1330,7 +1335,7 @@ module Burl
           end
         end
 
-        ids, written = reconcile_on(conn, note_id, merged)
+        ids, written = reconcile_on(conn, note_id, merged, resupplied)
         merged_body = Blocks.join(merged.map { |line| line[1] })
       end
       # Outside the transaction, for `#reconcile`'s reason: `Merkle#touch!`
