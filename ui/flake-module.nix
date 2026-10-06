@@ -310,6 +310,16 @@
             # own wrapper's: the unwrapped binary beside it, with exactly
             # the pinned mesa and LC_ALL=C. Its shipped wrapper would put
             # the host's driver first, which is the #74 comparison again.
+            #
+            # Resolved first (plan 283, lane-vrender2): a nix-profile
+            # `bin/burl-ui` is a symlink INTO the package, so its own
+            # directory has no `.burl-ui-wrapped` and was refused; and a
+            # relative path was printed relative on the `render output:`
+            # line and written relative into the shim's `exec`, which
+            # rendered only because nothing between here and burl-ui
+            # changes directory. `readlink -f` gives the package's own
+            # absolute path for both.
+            burl_ui="$(readlink -f "$burl_ui")"
             burl_ui_exec="$(dirname "$burl_ui")/.burl-ui-wrapped"
             if [ ! -x "$burl_ui_exec" ]; then
               echo "burl_ui=$burl_ui: no .burl-ui-wrapped beside it, so there is" >&2
