@@ -1,0 +1,4 @@
+# AC 8: then a real Ghost answers it. Red on 58776670: still dangling, 'Ghost (new)'.
+mode Tree
+body_links_dangling none
+links_out Ghost

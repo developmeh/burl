@@ -175,8 +175,19 @@ module Burl
         id = row.item.id
         old_title = row.item.title
         return if old_title == new_title
-        @notes.rename(id, new_title)
-        push_edit(Edit.new(-> { @notes.rename(id, new_title) }, -> { @notes.rename(id, old_title) }))
+        # The rename binds every waiting `[[new_title]]` elsewhere to this
+        # note (`Notes#resync_referrers!`), and the undo reverses exactly
+        # those writes (plan 188 R1): without it an undone rename left a
+        # stranger's `[[Ghost]]` live and opening this note. Renamed back
+        # FIRST, then unbound -- in the other order the rename back's own
+        # `#bind_referrers!` would bind `[[new_title]]` again while it
+        # still resolves here. Redo re-records into the same array, in
+        # place, so the next undo reverses the redo's bindings.
+        _, bound = @notes.recording_bindings { @notes.rename(id, new_title) }
+        push_edit(Edit.new(
+          -> { bound.replace(@notes.recording_bindings { @notes.rename(id, new_title) }[1]); nil },
+          -> { @notes.rename(id, old_title); @notes.unbind!(bound); nil },
+        ))
       end
 
       # Tab: classic outliner indent -- the selected row becomes the last
@@ -368,7 +379,12 @@ module Burl
       UNBOUNDED_DEPTH = 1_000_000
 
       private def perform_create(parent_id : Int64?, sort_key : String, title : String) : Note
-        note = @notes.create(parent_id, title, sort_key: sort_key)
+        # What the create bound elsewhere -- every waiting `[[title]]` --
+        # recorded so the undo reverses it after the delete (plan 188 R1):
+        # an undone create used to leave `[[Ghost::<dead id>]]`, dangling
+        # and deaf to any later note called Ghost. The redo's restore binds
+        # again through its own resync, and re-records in place.
+        note, bound = @notes.recording_bindings { @notes.create(parent_id, title, sort_key: sort_key) }
         id = note.id
         # Captured at the moment of the *undo*, the way `#delete_note!`
         # one method up captures at the moment of the deletion -- and for
@@ -448,7 +464,12 @@ module Burl
           # in and the order `#restore` needs -- `#delete_note!`'s note on
           # the same line says why the grouping happens before the rows
           # are gone rather than at undo time.
-          -> { captured.each { |n| @notes.restore(n, blocks: captured_blocks[n.id]?) }; nil },
+          -> {
+            bound.replace(@notes.recording_bindings {
+              captured.each { |n| @notes.restore(n, blocks: captured_blocks[n.id]?) }
+            }[1])
+            nil
+          },
           -> {
             # Nil only when something outside this controller deleted the
             # note first. The create-time capture is then the best that
@@ -460,6 +481,8 @@ module Burl
               captured_blocks = @notes.subtree_blocks(id).group_by(&.note_id)
             end
             @notes.delete(id)
+            @notes.unbind!(bound)
+            nil
           },
         ))
         note

@@ -1,0 +1,6 @@
+# AC 7: create a note named Ghost, then undo both (the name, the create):
+# the line reads [[Ghost]] again. Red on 58776670: [[Ghost::<dead id>]].
+mode Tree
+body_text Host [[Ghost]] here.
+body_links_dangling Ghost
+links_out Ghost (new)

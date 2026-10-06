@@ -1,0 +1,4 @@
+# AC 8: ...and a click opens it (row 6). On 58776670 the click did nothing.
+mode Tree
+row 6 title Ghost
+selected 6

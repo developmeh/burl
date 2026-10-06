@@ -1,0 +1,4 @@
+# AC 5: a referrer line edited between the rename and the undo is left as
+# the user left it -- still bound, with their edit.
+mode Tree
+body_text XHost [[Ghost::0de00000000000000000000000000006]] here.

@@ -1,0 +1,5 @@
+# AC 4: redo after undo binds again.
+mode Tree
+body_text Host [[Ghost::0de00000000000000000000000000006]] here.
+body_links_dangling none
+links_out Ghost

@@ -2153,15 +2153,99 @@ module Burl
       # to count rather than trust a list: a read of a *referring* note
       # landed in the same window as a read of an edited one, and nothing
       # about "four body mutators" would have found it.
+      shifted = RichSpans.shift(spans, insertions)
+      before_blocks = @bindings_sink ? @blocks.of(id) : nil
       publishing(id) do
         @blocks.rewrite_texts(id, Blocks.split(bound))
         WriteTransaction.open(@db) do |conn|
-          conn.exec "UPDATE notes SET rich_spans = :spans WHERE id = :id",
-            RichSpans.shift(spans, insertions), id
+          conn.exec "UPDATE notes SET rich_spans = :spans WHERE id = :id", shifted, id
           conn.exec "UPDATE notes SET updated_at = :updated_at WHERE id = :id", updated_at, id
         end
       end
+      if (sink = @bindings_sink) && before_blocks
+        after = Blocks.split(bound)
+        lines = before_blocks.each_with_index.compact_map do |(block, i)|
+          {block.stable_id, block.text, after[i]} unless block.text == after[i]
+        end.to_a
+        sink << Binding.new(id, spans, shifted, lines)
+      end
       bound
+    end
+
+    # --- plan 188 R1: an undo reverses the bindings a title wrote ---------
+    #
+    # `#bind_link_ids!` is the one write into a note other than the one
+    # being changed, and an operation that makes a title start existing
+    # (`#create`, `#rename`, `#restore`, through `#resync_referrers!`)
+    # binds every waiting `[[Title]]` to it. The editor's undo of that
+    # operation used to put the note back and leave those bindings: a
+    # rename undone left `[[Ghost::<X>]]` live and opening X, and a create
+    # undone left `[[Ghost::<dead id>]]` that no later Ghost could ever
+    # answer (measured on 58776670, plan 188's backlog). So an operation
+    # that can be undone records what it bound, and its undo hands the
+    # record to `#unbind!`.
+
+    # One note a binding pass rewrote: its rich spans before and after the
+    # shift, and each line it changed, as {block stable_id, before, after}.
+    record Binding, note_id : Int64, spans_before : String?, spans_after : String?,
+      lines : Array({String, String, String})
+
+    # Where `#bind_link_ids!` reports while a `#recording_bindings` block
+    # runs; nil otherwise, which is every caller but the editor's undo.
+    @bindings_sink : Array(Binding)? = nil
+
+    # Runs the block and returns its value with every binding
+    # `#bind_link_ids!` wrote during it, in order. Nests: an inner
+    # recording sees only its own.
+    def recording_bindings(& : -> T) : {T, Array(Binding)} forall T
+      outer = @bindings_sink
+      sink = [] of Binding
+      @bindings_sink = sink
+      begin
+        result = yield
+      ensure
+        @bindings_sink = outer
+      end
+      {result, sink}
+    end
+
+    # Puts back what `bindings` wrote, newest first, **only where nothing
+    # has moved since**: a note is reverted only if every line the binding
+    # changed still reads what it wrote, and its rich spans are still the
+    # shifted ones. Otherwise that note is left exactly as it is -- a line
+    # somebody edited after the rename is theirs, and half a revert would
+    # leave the spans' offsets describing text that is not there. The
+    # edges follow the text, through `#sync_links!`.
+    #
+    # The same in-place `#rewrite_texts` and the same `updated_at` rule as
+    # the binding it reverses, for the reasons argued there: the line ids
+    # survive, and nothing a reader can see changed.
+    def unbind!(bindings : Array(Binding)) : Nil
+      bindings.reverse_each do |binding|
+        current = @blocks.of(binding.note_id)
+        texts = current.map(&.text)
+        reverted = binding.lines.all? do |(stable_id, before, after)|
+          next false unless i = current.index { |block| block.stable_id == stable_id }
+          next false unless texts[i] == after
+          texts[i] = before
+          true
+        end
+        next if binding.lines.empty?
+        next unless reverted
+        row = @db.query_one?("SELECT rich_spans, updated_at FROM notes WHERE id = :id", binding.note_id) do |rs|
+          {rs.read(String?), rs.read(String)}
+        end
+        next unless row && row[0] == binding.spans_after
+        updated_at = row[1]
+        publishing(binding.note_id) do
+          @blocks.rewrite_texts(binding.note_id, texts)
+          WriteTransaction.open(@db) do |conn|
+            conn.exec "UPDATE notes SET rich_spans = :spans WHERE id = :id", binding.spans_before, binding.note_id
+            conn.exec "UPDATE notes SET updated_at = :updated_at WHERE id = :id", updated_at, binding.note_id
+          end
+        end
+        sync_links!(binding.note_id, texts.join('\n'))
+      end
     end
 
     # The note a `[[link]]` points at, or nil.

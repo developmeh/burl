@@ -1,0 +1,6 @@
+# AC 1: rename then undo puts the line back unbound -- no ::id, no edge,
+# drawn dangling, LINKS OUT 'Ghost (new)'. Red on 58776670 (it stayed bound to 6).
+mode Tree
+body_text Host [[Ghost]] here.
+body_links_dangling Ghost
+links_out Ghost (new)
