@@ -529,6 +529,17 @@ module Burl
         "could not #{verb}#{SEPARATOR}another program is writing"
       end
 
+      # `could not attach "shot.png" - "Q3 notes" is read-only` (plan 285,
+      # burl-ff's R1): an attach or a drop on a note the editor refuses --
+      # archived, or in a file another program holds. It says
+      # `read-only`, the word the footer's chip already shows for both
+      # (`READ_ONLY`), rather than naming which of the two it is: the chip
+      # beside it and the tree's own marking already say that, and the
+      # person's question here is only "why did nothing happen".
+      def self.attach_refused(filename : String, title : String) : String
+        %(could not attach "#{filename}"#{SEPARATOR}"#{title}" is #{READ_ONLY})
+      end
+
       # The four states of mockup rev 2's "Footer states" strip, in the
       # order they have to be tested rather than the order they are drawn
       # in:

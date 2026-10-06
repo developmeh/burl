@@ -204,6 +204,18 @@ describe Burl::UI::Footer do
     end
   end
 
+  # Plan 285 (burl-ff's R1): an attach or drop on a read-only note.
+  describe ".attach_refused" do
+    it "names the file, the note, and the chip's own word" do
+      Burl::UI::Footer.attach_refused("wide-card.png", "Retired handoff")
+        .should eq(%(could not attach "wide-card.png" - "Retired handoff" is read-only))
+    end
+
+    it "says read-only in the chip's spelling" do
+      Burl::UI::Footer.attach_refused("a", "b").should end_with(Burl::UI::Footer::READ_ONLY)
+    end
+  end
+
   # Plan 188 slice 4, `as embed`: frame S4-5's wording.
   describe ".copied_line_ref" do
     it "says a line of the note was copied" do
