@@ -1,0 +1,8 @@
+# **Plan 188 slice 4: no reading caret, no `as embed`.** The same note and
+# the same right-click as `copy-ref-embed-submenu`, without the click that
+# placed the caret: there is no line to name, so the row is absent rather
+# than greyed (the menus' rule), and the submenu is #481's two rows.
+mode ContextMenu
+selected 3
+read_caret none
+context_submenu as info, as link

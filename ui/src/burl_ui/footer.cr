@@ -296,6 +296,18 @@ module Burl
         %(copied link to "#{title}"#{SEPARATOR}note #{id})
       end
 
+      # The third row of `Copy reference >`, `as embed` (plan 188 slice
+      # 4): `copied reference to a line of "A nested note" - note 4`,
+      # worded as frame S4-5 draws it. A third message for #481's reason
+      # above -- the clipboard is invisible, so the footer has to say
+      # which shape went onto it -- and "a line of" is the one phrase
+      # that tells it from `.copied_note_ref`. Which line is not named:
+      # the reading caret is still on it, and the words would crowd out
+      # the title in a zone that is cut to fit.
+      def self.copied_line_ref(id : Int64, title : String) : String
+        %(copied reference to a line of "#{title}"#{SEPARATOR}note #{id})
+      end
+
       # `attached "shot.png" to "Getting started"` (ticket #269).
       #
       # The acknowledgement for a file dropped onto the window, which like

@@ -1,0 +1,16 @@
+# **Plan 188 slice 4's AC end to end, frame S4-7.** A line of `A nested
+# note` copied with `as embed`'s action, `Second root note` opened (an
+# empty markdown note, by its seed), the clipboard pasted in edit mode and
+# Escape pressed. Paul's AC: "the embed appears when he leaves edit mode".
+#
+# The slice adds no drawing: the card is slice 1's and the LINKS OUT row
+# slice 2's, for a reference however it got into the body. What this
+# proves is that the copied text is one those slices accept -- a body
+# that is exactly the copied reference, drawn as the card (header, then
+# the source line rendered) rather than as a link or as raw text.
+mode Tree
+selected 5
+format markdown
+body_text ![[A nested note::00000000000000000000000000000188|Depth 2, with a bold claim, an italic]]
+body_drawn A nested note ›\nDepth 2, with a bold claim, an italic aside, and some inline code.\n
+links_out A nested note

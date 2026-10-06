@@ -1,0 +1,9 @@
+# **Plan 188 slice 4: a caret in one note, the right-click on another.**
+# The caret was placed in `A nested note`, then `Getting started` was
+# right-clicked. The row would copy a line of the note the caret is in,
+# which is not the note this menu is about, so it is absent (frame S4-4's
+# callout). A guard on the caret alone would draw it here.
+mode ContextMenu
+selected 1
+row 1 title Getting started
+context_submenu as info, as link

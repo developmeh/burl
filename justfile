@@ -1576,7 +1576,7 @@ realdisplay:
 
     export BURL_UI="$PWD/result-ui/bin/burl-ui"
     nix shell nixpkgs#xdotool nixpkgs#xorg.xdpyinfo nixpkgs#imagemagick \
-              nixpkgs#xorg.xorgserver nixpkgs#sqlite \
+              nixpkgs#xorg.xorgserver nixpkgs#sqlite nixpkgs#xclip \
       -c bash -c '
         failed=0
         for c in "$@"; do

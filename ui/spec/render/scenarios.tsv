@@ -549,6 +549,36 @@ context-menu-view-submenu-refused	right-click:120:35,set-format-plain,right-clic
 # `0de0...0002` on every machine and every run.
 context-menu-copy-ref-link	expand-all,down,clipboard:not the link,copy-note-ref-link,rename,paste
 
+# **Plan 188 slice 4: `Copy reference > as embed` (Paul, 2026-10-06).**
+# A third row in this submenu, for the LINE under the body's reading
+# caret, so it is drawn only when there is one: the right-clicked note
+# is the open note and the caret stands on a line of it (frame S4-4).
+# The click at 402:83 is `read-caret-click`'s, a caret before "claim";
+# the right-click at y=75 is the open note's own row after expand-all.
+copy-ref-embed-submenu	expand-all,down,down,down,click:402:83,right-click:60:75,copy-ref-submenu
+# The same submenu with no reading caret: today's two rows. Absent, not
+# greyed, the menus' standing rule.
+copy-ref-embed-submenu-no-caret	expand-all,down,down,down,right-click:60:75,copy-ref-submenu
+# A caret in the open note, and the right-click on ANOTHER note: the row
+# is absent, because the line it would copy is not that note's (S4-4).
+copy-ref-embed-submenu-other-note	expand-all,down,down,down,click:402:83,right-click:60:31,copy-ref-submenu
+# What `as embed` writes, round-tripped through Rename as the other two
+# rows are, and the footer that says so (frame S4-5). The seed pins the
+# line's id, which is otherwise a fresh UUIDv7 per run.
+copy-ref-embed-written	expand-all,down,down,down,click:402:83,clipboard:not the embed,copy-note-ref-embed,rename,paste
+# The absence control: no caret, so the action writes nothing and says
+# nothing -- the clipboard still holds what the script put there.
+copy-ref-embed-no-caret	expand-all,down,down,down,clipboard:not the embed,copy-note-ref-embed,rename,paste
+# The slice's AC end to end (frame S4-7): copy the line, open another
+# note, paste in edit mode, leave it -- the card. The host starts empty
+# (seed) so the paste is the whole body.
+copy-ref-embed-pasted	expand-all,down,down,down,click:420:62,copy-note-ref-embed,down,down,edit-body,paste,escape	4	1280x800
+# burl-ff's F1 on 37215b23: the same round trip from a line whose RENDERED
+# text carries markup characters its source escaped. Before the fix the
+# label kept them raw, cmark split the pasted embed at a code span, and it
+# drew as raw text; the card is the assertion.
+copy-ref-embed-pasted-markup	expand-all,down,down,down,click:420:62,copy-note-ref-embed,down,down,edit-body,paste,escape	4	1280x800
+
 # **#458: following a burl:// address to a note and a line.** The
 # caret lands on line 3 of the todo.txt fixture, which the CONTEXT
 # column's per-line TODO section then reports -- that section is the

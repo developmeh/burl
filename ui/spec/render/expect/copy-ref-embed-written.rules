@@ -1,0 +1,17 @@
+# **Plan 188 slice 4: what `as embed` writes, and the footer (frame S4-5).**
+# Built like `context-menu-copy-ref-link`: seed the clipboard with
+# something that is not the answer, dispatch the action by name, then
+# paste into Rename, because the clipboard has no manifest field.
+mode Rename
+
+# The embed form slice 1 draws as a card: the note's title, `::`, the
+# LINE's id (pinned by the seed), and a label of about 40 characters of
+# the line as the reading view draws it, cut at a word break (Paul,
+# 2026-10-06) -- `bold`, not `**bold**`, and stopping before `aside,`,
+# which would take it to 44.
+rename_text ![[A nested note::00000000000000000000000000000188|Depth 2, with a bold claim, an italic]]
+rename_select_all false
+
+# `a line of`: the third copy message, so the footer says which of the
+# three rows ran (#481's reason for two).
+footer_file copied reference to a line of "A nested note" - note 4

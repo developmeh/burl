@@ -1,0 +1,19 @@
+# **burl-ff's F1 on 37215b23, the round trip from a line with markup in its
+# rendered text.** The source line escapes a code span, `*`, `_`, `~~` and
+# an HTML tag, so the reading view draws those characters literally and
+# the copy's label is read off that drawing. On 37215b23 the label kept
+# them raw, cmark split the pasted embed at the code span, and the body
+# drew as the raw reference with the markup eaten -- no card. Measured:
+# that build's body_drawn was the `![[...]]` text itself.
+#
+# Coordinator's AC: a copied reference ALWAYS draws as a card when pasted.
+# `NoteRef.embed_label` now drops every character that opens an inline
+# node, so the label reads `a b c, star, under, strike and b` -- lossy,
+# and ruled acceptable -- and the card draws the source line itself, with
+# its literal characters, as the reading view draws it.
+mode Tree
+selected 5
+format markdown
+body_text ![[A nested note::00000000000000000000000000000189|a b c, star, under, strike and b]]
+body_drawn A nested note ›\na `b` c, *star*, _under_, ~~strike~~ and <b>\n
+links_out A nested note

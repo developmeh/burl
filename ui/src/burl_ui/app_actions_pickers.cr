@@ -197,7 +197,10 @@ module Burl
           # person reaches it through the row, and both end in
           # `#open_context_submenu!`.
           "copy-note-ref-link" => -> { copy_selected_note_link! },
-          "copy-ref-submenu"   => -> { open_context_submenu!(CONTEXT_MENU_COPY_REF_ACTION) },
+          # Plan 188 slice 4's third row, `as embed`, and nav-mode
+          # Ctrl+Shift+C: both dispatch this name.
+          "copy-note-ref-embed" => -> { copy_caret_line_ref! },
+          "copy-ref-submenu"    => -> { open_context_submenu!(CONTEXT_MENU_COPY_REF_ACTION) },
           # `Format: <current> >` and `View: <current> >` (2026-09-24),
           # in this table for `copy-ref-submenu`'s reason and landing in
           # the same opener.

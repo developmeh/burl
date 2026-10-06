@@ -5711,7 +5711,12 @@ module Burl
             # #476: copies a reading-view selection's source. The same
             # `"copy"` every other mode's Ctrl+C names, so the verb stays
             # one verb; `#copy_to_clipboard!` decides what it means here.
-            @actions["copy"].call
+            #
+            # With Shift, Copy reference > as embed (plan 188 slice 4,
+            # Paul 2026-10-06): the line under the reading caret as
+            # `![[Title::<line id>|label]]`, split off the way Ctrl+Z and
+            # Ctrl+Shift+Z are above.
+            @actions[@shift_down.call ? "copy-note-ref-embed" : "copy"].call
           elsif Raylib::KeyboardKey::Comma.pressed?
             @actions["settings"].call
           elsif Raylib::KeyboardKey::I.pressed?
