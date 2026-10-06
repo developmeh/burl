@@ -186,4 +186,8 @@ the application mentions a database again.
   through is the bug that decision avoids. Colouring is *lexical*: the editor
   paints every `[[...]]` blue without asking the database whether it resolves,
   and the CONTEXT column's LINKS OUT section is what distinguishes a real link
-  from a typo (dimmed, suffixed `(new)`).
+  from a typo (dimmed, suffixed `(new)`). A *bound* link, `[[Bar::<id>]]`,
+  whose note is gone says `(note missing)` instead (Paul, 2026-10-06, plan
+  188's O3): it resolves by its id alone, so creating a note called Bar — what
+  `(new)` invites — would not fix it, and the two would otherwise read as one
+  row written twice.

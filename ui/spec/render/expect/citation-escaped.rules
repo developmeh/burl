@@ -17,10 +17,10 @@ body_actions cite:1 | cite:1 | cite:2 | embed-follow:0 | embed-follow:1
 citations 1  A nested note, 2  Getting started
 #
 # LINKS OUT (#586, folded into plan 188): every escaped one is an ordinary
-# bound link whose id names a LINE, so it dangles and is listed `(new)` --
+# bound link whose id names a LINE, so it dangles and is listed `(note missing)` --
 # the rule transclusion-embed-kinds-b states for an escaped embed alone.
 # Until #586 the escaped `A nested note` and `Getting started` were hidden
 # here because a REAL citation on this page shares their id: the list was
 # filtered by "any embed uses this id", not by "this entry is an embed".
 # The body already drew them dangling; this list now agrees with it.
-links_out A nested note, Getting started, A nested note (new), Welcome (new), Getting started (new)
+links_out A nested note, Getting started, A nested note (note missing), Welcome (note missing), Getting started (note missing)

@@ -7,4 +7,4 @@ mode Tree
 selected 5
 body_links Foo, Bar
 body_links_dangling Foo, Bar
-links_out Foo (new)
+links_out Foo (note missing)

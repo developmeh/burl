@@ -66,7 +66,8 @@ module Burl
     # a row grid, a count and an empty state -- exactly the way
     # ATTACHMENTS' did while it was still one of these two. It carries
     # one thing neither of the others does: rows for links that resolve
-    # to *nothing*, dimmed and suffixed `(new)`, because a note's typo'd
+    # to *nothing*, dimmed and suffixed `(new)` -- or `(note missing)`
+    # for a bound link whose note is gone (O3) -- because a note's typo'd
     # `[[Stroage engine]]` is invisible everywhere else in the app.
     #
     # ## ASCII only, same constraint the footer already established
@@ -2249,7 +2250,7 @@ module Burl
           # note (ADR-0030's derived id), and are listed once, as the
           # spelling written first. And one row per dead BOUND id (P3): a
           # bound link's identity is its id, so `[[Foo::D]]` and
-          # `[[Bar::D]]` are one missing note, listed as `Foo (new)` --
+          # `[[Bar::D]]` are one missing note, listed as `Foo (note missing)` --
           # `#refresh_dangling_links!` now carries both spellings, which
           # colour the body, and this is where they become one row.
           dangling = dangling.uniq do |(id, target, embed)|
@@ -2268,7 +2269,15 @@ module Burl
           # The text half, which is all a dangling link has: its id names
           # nothing here by definition, and `Ref#display` has never
           # included it.
-          @links_out.map(&.title) + dangling.map { |(_, target, _)| "#{target} (new)" } + missing
+          #
+          # **And what would fix it** (O3, Paul's ruling on plan 188,
+          # 2026-10-06: "Bar (note missing)"). An unbound `[[Bar]]`
+          # resolves by its title, so a new note called Bar fixes it:
+          # `(new)`. A bound `[[Bar::D]]` resolves by D alone
+          # (`Notes#resolve_ref`), so no note made now can: `(note
+          # missing)`, as a dead embed's line says `(line missing)`. Without
+          # it the two read as one row written twice.
+          @links_out.map(&.title) + dangling.map { |(id, target, _)| "#{target} #{id ? "(note missing)" : "(new)"}" } + missing
         end
       end
 

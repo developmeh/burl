@@ -14,7 +14,7 @@
 -- Then `\![[...]]`, alone on its line and ESCAPED: not an embed (the
 -- coordinator's ruling on ba186c62), so a `!` and a link and no card. It names
 -- b6, a line nothing else here cites, so it shows what an escaped embed IS:
--- a bound link whose id names no note, dangling, listed `(new)` -- which
+-- a bound link whose id names no note, dangling, listed `(note missing)` (`(new)` until O3) -- which
 -- is what the plan says a line id without the prefix does.
 --
 -- Then one line holding an embed INSIDE a sentence (a citation, slice 6:

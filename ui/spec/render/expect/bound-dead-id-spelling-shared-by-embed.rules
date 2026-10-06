@@ -22,4 +22,4 @@ mode EditBody
 selected 5
 body_links Foo, Bar, Bar
 body_links_dangling Foo, Bar
-links_out A nested note, Foo (new)
+links_out A nested note, Foo (note missing)

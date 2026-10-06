@@ -8,15 +8,16 @@
 # is what says this is the other renderer.
 #
 # `links_out` is the second half of the id being real: it resolves by
-# id, that id names no note, so the row reads `(new)` even though a note
-# called `Getting started` is two rows up the tree. Same assertion
+# id, that id names no note, so the row reads `(note missing)` (`(new)`
+# until O3, 2026-10-06) even though a note called `Getting started` is
+# two rows up the tree. Same assertion
 # `bound-link-id-hidden-in-view` makes for markdown.
 rows 6
 selected 4
 mode Tree
 format richtext
 row 4 title Another one
-links_out Getting started (new)
+links_out Getting started (note missing)
 body_text see [[Getting started::0123456789abcdef0123456789abcdef]]Bold, italic, and coloured runs\n\nlive beside the plain text, not inside it.
 rich_spans [{"from":57,"to":61,"bold":true,"italic":false},{"from":63,"to":69,"bold":false,"italic":true},{"from":75,"to":83,"bold":false,"italic":false,"color":[230,41,55]},{"from":95,"to":101,"bold":false,"italic":false,"color":[0,121,241]}]
 
@@ -37,7 +38,7 @@ rich_spans [{"from":57,"to":61,"bold":true,"italic":false},{"from":63,"to":69,"b
 body_links Getting started
 # **The bit #77 could not spend a colour on, and #97 puts in the rule**
 # (#97). This link's id matches no note -- the CONTEXT column says so
-# too, `-> Getting started (new)` -- so it is drawn with a broken rule
+# too, `-> Getting started (note missing)` -- so it is drawn with a broken rule
 # instead of a solid one. Nothing else changes: the colour is still the
 # user's, which is #77's constraint and the reason the second bit had to
 # ride in the rule rather than in the ink.
