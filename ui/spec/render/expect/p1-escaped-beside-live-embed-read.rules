@@ -1,0 +1,12 @@
+# P1's mirror, the reading view (lane-p1): an ESCAPED `\![[Bar::L]]` -- a
+# plain link that looks L up as a note, dead -- beside a real, LIVE
+# `![[Bar::L]]` card of that line. cmark has eaten the backslash, so this view
+# reads the escaped one as an embed. It draws dangling, which is right, and
+# this is the guard: matching an embed ref against embed entries alone here
+# (lane-p1's first attempt) drew it LIVE, here and in `citation-escaped`.
+# Whoever fixes P1 in this view (p1-live-embed-beside-dead-plain-read) must
+# keep this line.
+mode Tree
+selected 5
+body_links Bar
+body_links_dangling Bar

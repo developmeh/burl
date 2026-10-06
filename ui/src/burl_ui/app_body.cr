@@ -1275,13 +1275,30 @@ module Burl
       # embed while `#refresh_dangling_links!`, scanning the source, files
       # it as the plain link it is (`transclusion-embed-kinds-b` holds
       # that case). A `transclude` ref is therefore matched against any
-      # entry with its pair. Left as it was before #586: a live embed
-      # beside a dangling plain link with the same pair -- a hand-written
-      # `[[X::<line id>]]` -- still colours the embed dangling where its
-      # own colour is asked here. And the asymmetry's own cost (burl-ff's
-      # P2, plan 188): an escaped `\![[X::<note id>]]`, a live plain link,
-      # beside a malformed card `![[X::<note id>]]` draws dangling, since
-      # this view reads the escaped one as an embed.
+      # entry with its pair -- unless the caller passes `exact`.
+      #
+      # **`exact`: the caller's refs are the source's** (burl-ff's P1,
+      # plan 188). The source view resolves each link run with
+      # `WikiLinks.on` over the editor's raw line, the scanner
+      # `#refresh_dangling_links!` files entries by, which reads an escaped
+      # `\![[...]]` as the plain link it is (wiki_links.cr's escape rule).
+      # Its `transclude` is true exactly when the entry's is, so an embed is
+      # matched only against embeds and a live embed beside a dangling
+      # plain link of its pair -- a hand-written `[[X::<line id>]]`, or
+      # since P3 any spelling of one -- draws live
+      # (`bound-dead-id-spelling-shared-by-embed`,
+      # `p1-escaped-beside-live-embed-edit`).
+      #
+      # Every other caller keeps the asymmetry, and with it two known
+      # costs. P1 in the reading view: there a live embed beside a dangling
+      # plain link of its pair still colours dangling
+      # (`p1-live-embed-beside-dead-plain-read`), until that view aligns its
+      # refs to the source as `#citation_site_refs` does. And P2: an
+      # escaped `\![[X::<note id>]]`, a live plain link, beside a malformed
+      # card `![[X::<note id>]]` draws dangling, since this view reads the
+      # escaped one as an embed. Matching an embed against embeds alone
+      # there is not the fix -- it draws a dead escaped link live, which
+      # `citation-escaped` and `p1-escaped-beside-live-embed-read` pin.
       #
       # "Same target" is `LinkIdentity.same_target?`, the ASCII-only fold
       # resolution uses (#395), not a Unicode one: `[[École]]` and
@@ -1290,9 +1307,9 @@ module Burl
       # Inside a card the list is the quoted note's, not the host's
       # (`@card_dangling`, plan 188's backlog): a card's links are
       # coloured as its source colours them. The predicate is the same.
-      private def dangling_link?(ref : Burl::WikiLinks::Ref) : Bool
+      private def dangling_link?(ref : Burl::WikiLinks::Ref, exact : Bool = false) : Bool
         (@card_dangling || @dangling_links).any? do |(id, target, embed)|
-          (ref.transclude || !embed) && id == ref.id &&
+          (exact ? ref.transclude == embed : ref.transclude || !embed) && id == ref.id &&
             Burl::LinkIdentity.same_target?(target, ref.target)
         end
       end
@@ -1310,8 +1327,8 @@ module Burl
       # real defect: a recorder deriving a property from a channel only
       # one format populates. Held together by construction now rather
       # than by five people copying correctly.
-      private def dangling_ref?(ref) : Bool
-        ref.is_a?(Burl::WikiLinks::Ref) && dangling_link?(ref)
+      private def dangling_ref?(ref, exact : Bool = false) : Bool
+        ref.is_a?(Burl::WikiLinks::Ref) && dangling_link?(ref, exact)
       end
 
       # Ctrl+click's half of multi-cursor: drop an additional caret
@@ -3304,7 +3321,8 @@ module Burl
             # a URL cannot be asked. A URL burl would refuse to open is
             # *not* drawn in this colour either -- see
             # `#followable_link?` for why the pointer says that instead.
-            color = Palette.link_dangling if !rich && dangling_ref?(ref)
+            # `exact`: `ref` was scanned from the raw line just above.
+            color = Palette.link_dangling if !rich && dangling_ref?(ref, exact: true)
             # `#prefix_width`, not a bare `measure_text` of the slice: a
             # bold run on this row is wider than the regular atlas would
             # measure it, and the caret, the selection band and this
@@ -3366,7 +3384,7 @@ module Burl
             # decision about the refresh clock and not about an
             # indicator.
             if rich && ref
-              rule_broken = dangling_ref?(ref)
+              rule_broken = dangling_ref?(ref, exact: true)
               LinkRule.segments(run_x, measure_text(run_text, @settings.font_size, face),
                 rule_broken).each do |(rx, rw)|
                 Raylib.draw_rectangle(rx, y + {@settings.font_size, ROW_HEIGHT - 2}.min,
@@ -3381,7 +3399,7 @@ module Burl
             next if ref.is_a?(AttachmentRefs::Ref)
             @drawn_body_links << DrawnLink.new(
               target: link_manifest_target(ref), x: run_x, y: y,
-              dangling: dangling_ref?(ref),
+              dangling: dangling_ref?(ref, exact: true),
               w: measure_text(run_text, @settings.font_size, face), h: ROW_HEIGHT)
           end
 
