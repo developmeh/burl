@@ -1,0 +1,9 @@
+# **Plan 285.** An attach on a note in a file ANOTHER PROGRAM
+# HOLDS is refused by `#editor_refused?` before anything is tried, with
+# the read-only footer and nothing stored. Measured on master bb356cac:
+# nothing was stored and the footer said nothing at all.
+mode Tree
+selected 1
+footer_chip read-only
+footer_file could not attach "wide-card.png" - "Second root note" is read-only
+attachments outline.md (1.2 KB), talk.pdf (link)

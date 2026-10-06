@@ -996,11 +996,32 @@ module Burl
       # option -- the mockup's unshipped "Default: embed in file"
       # dropdown -- not a change here.
       def attach_file!(path : String) : Nil
+        return if attach_refused?(path)
         return unless id = @body_note_id
         @attachment_store.add_file(id, path,
           link_threshold_mb: @settings.attachment_link_threshold_mb)
         @tail_autosaver.edited
         refresh_attachments
+      end
+
+      # Refuses an attach or a drop on a note the editor refuses -- archived,
+      # or in a file another program holds -- with the footer saying so,
+      # and says whether it did (plan 285, burl-ff's R1: an archived note
+      # took attachments through both, and a drop then wrote its tag into
+      # the body).
+      #
+      # **`#editor_refused?`, and nothing new**: "read-only" stays one
+      # question, asked by the tree, a follow and now these two. It asks
+      # about the tree's selection while the write goes to
+      # `@body_note_id`; the body follows the selection
+      # (`#sync_body_to_selection!`), which is what makes them the same
+      # note, as they already are for the editor's own refusal.
+      private def attach_refused?(path : String) : Bool
+        return false unless editor_refused?
+        title = @tree.selected_row.try(&.item.title) || ""
+        @link_status = Footer.attach_refused(File.basename(path), title)
+        @link_status_frame = @frame
+        true
       end
 
       # --- ticket #269: a file dropped onto the window --------------------
@@ -1041,6 +1062,9 @@ module Burl
       # why. Refusing the attachment instead would punish the note for
       # the filesystem's filename.
       def drop_file!(path : String) : Nil
+        # Before anything is written: a drop is two writes, the attachment
+        # and the tag in the body, and both must be refused together.
+        return if attach_refused?(path)
         return unless id = @body_note_id
         return unless note = @notes.find(id)
 

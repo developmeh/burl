@@ -1,0 +1,12 @@
+# **Plan 285, burl-ff's R1.** An image DROPPED on an ARCHIVED note
+# (`Retired handoff`, read-only) is refused by `#editor_refused?`, the
+# editor's own question, with the footer saying so and nothing stored.
+# Measured on master bb356cac: the file was stored AND its tag
+# `![wide-card.png](wide-card.png)` was written into the archived body.
+mode Tree
+selected 7
+row 7 title Retired handoff
+footer_chip read-only
+footer_file could not attach "wide-card.png" - "Retired handoff" is read-only
+attachments none
+body_text none

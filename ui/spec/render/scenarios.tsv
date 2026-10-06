@@ -6243,6 +6243,21 @@ held-edit-ignored	down,edit-body	4	1280x800
 held-rename-ignored	down,rename	4	1280x800
 held-drag-ignored	expand-all,drag:60:186:20:320
 held-writable-now	down	24	1280x800
+
+# **Plan 285, burl-ff's R1: a read-only note takes no attachment.** An
+# archived note (`Retired handoff`, row 7 of `archive-edit-refused`'s
+# world) and a note in a file another program holds both refuse an attach
+# and a drop -- `#editor_refused?`, the editor's own question -- with the
+# footer saying so and nothing stored. Measured on master bb356cac: the
+# archived attach stored the file silently; the archived drop stored it AND
+# wrote its image tag into the archived body; the held attach stored
+# nothing and said nothing; the held drop was refused by the lock with a
+# raw message. A live note's attach and drop are
+# `body-image-inline` and `drop-image-inline`, unchanged.
+roattach-archived-attach	expand-all,down,down,down,down,down,down,down,attach:%WIDE%
+roattach-archived-drop	expand-all,down,down,down,down,down,down,down,drop:%WIDE%
+roattach-held-attach	down,attach:%WIDE%	4	1280x800
+roattach-held-drop	down,drop:%WIDE%	4	1280x800
 archive-readonly-chip	expand-all,down,down,down,down,down,down,down	4	1280x800
 
 # --- Plan note 284, slice 4: a held notebook opened from inside burl ---
