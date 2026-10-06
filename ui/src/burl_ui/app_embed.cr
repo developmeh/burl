@@ -230,11 +230,7 @@ module Burl
           band = Palette.embed_band
           header = "#{source.title} ›"
           fence = embed_fence(source, block)
-          rows = if fence
-                   fence_card_rows(fence, width)
-                 else
-                   embed_rows(block.text, source.format, indent, block.stable_id, source)
-                 end
+          rows = source_card_rows(source, block, fence, indent, width)
         else
           # T4: the label as minted, greyed, and the header saying why.
           # Nothing resolves by content -- that is the citations plan.
@@ -286,6 +282,25 @@ module Burl
           lines << StyledLine.new(spans, indent)
         end
         header_row
+      end
+
+      # A live card's rows: the whole fenced block, or the line alone.
+      #
+      # Its links are coloured as its SOURCE note colours them, whatever
+      # the host links (plan 188's backlog): `#dangling_link?` reads
+      # `@card_dangling` instead of the host's list while the rows are
+      # laid. Computed here only for a source `#refresh_dangling_links!`
+      # has not judged yet.
+      private def source_card_rows(source : Burl::Note, block : Burl::Blocks::Block, fence : EmbedFence?,
+                                   indent : Int32, width : Int32) : Array({Array(StyledSpan), Int32})
+        @card_dangling = @embed_dangling[source.id]? || dangling_of(embed_source_text(source))
+        if fence
+          fence_card_rows(fence, width)
+        else
+          embed_rows(block.text, source.format, indent, block.stable_id, source)
+        end
+      ensure
+        @card_dangling = nil
       end
 
       # The band's rectangles for one row. The first row reaches `EMBED_PAD`
@@ -398,6 +413,7 @@ module Burl
         ticked = false
         rows = laid.map do |line|
           spans = line.spans.map do |span|
+            record_card_link!(span)
             live = tick && (span.action == tick || (box && span.action == box))
             ticked ||= !!live
             span.copy_with(link: nil, action: live ? tick : nil, src: nil)
@@ -454,8 +470,40 @@ module Burl
       # `#append_list` while `@md_embedding`; nil outside a card.
       @md_embed_tick : String? = nil
 
+      # The quoted note's dangling set while a card's rows are laid out,
+      # and nil otherwise: `#dangling_link?` reads it ahead of the host's.
+      @card_dangling : Array(DanglingLink)? = nil
+
       private def forget_embed_ticks! : Nil
         @embed_ticks.clear
+        @card_links.clear
+      end
+
+      # Every link the last host layout's cards drew, in order, and whether
+      # it was drawn dangling -- the manifest's `body_card_links`. A card
+      # strips its spans' `link` (they go nowhere until slice 3), so
+      # `body_links` cannot see them, and a golden sees a colour without
+      # naming the link. Recorded at layout, as `@embed_ticks` is, and read
+      # off the marks the span was GIVEN (its colour, or a richtext
+      # underline): that is what was drawn, and it is the thing a card can
+      # get wrong (plan 188's backlog, "a wikilink
+      # coloured against the host's dangling set").
+      record CardLink, target : String, dangling : Bool
+      @card_links = [] of CardLink
+
+      def card_links : Array(CardLink)
+        @card_links
+      end
+
+      private def record_card_link!(span : StyledSpan) : Nil
+        ref = span.link
+        return unless ref.is_a?(Burl::WikiLinks::Ref)
+        # Two marks mean dangling: the markdown and code arms recolour the
+        # link, and the richtext arm keeps its run's colour and breaks
+        # the underline instead (#97) -- reading only the colour scored
+        # every richtext card link live (measured).
+        dangling = span.color == Palette.link_dangling || span.underline.broken?
+        @card_links << CardLink.new(link_manifest_target(ref), dangling)
       end
 
       # `remote-line:` (app_script.cr): a second writer changes or deletes
@@ -502,8 +550,9 @@ module Burl
       # -- its picture would resolve against the host's attachments, which
       # the markdown arm refuses for the same reason (`@md_embedding` in
       # `#append_image`) -- so its anchor character is not drawn. A link is
-      # coloured against the host's dangling set, which `#append_rich_run`
-      # reads; the card strips its `link`, so it goes nowhere either way.
+      # coloured against the SOURCE's dangling set (`@card_dangling`, which
+      # `#append_rich_run` reads through `#dangling_link?`); the card strips
+      # its `link`, so it goes nowhere until slice 3.
       private def embed_richtext_lines(text : String, note : Burl::Note, line_id : String,
                                        base : Int32) : Array(StyledLine)?
         json = note.rich_spans
@@ -612,10 +661,15 @@ module Burl
         size = @settings.font_size
         language = RaylibWidgets::SyntaxHighlighter.language(Markdown.code_language(fence.node))
         open = nil.as(RaylibWidgets::SyntaxHighlighter::Delimiter?)
-        code = BodyDisplay.strip(fence.node.literal).chomp('\n').split('\n').map do |text|
+        # Links laid over the highlighting as the source's own fence lays
+        # them (#583, `#link_code_runs`), so a card's code row draws its
+        # links as the source note does (plan 188 backlog). Their `link` is
+        # stripped and recorded below, as `#embed_rows` does for prose.
+        raw = fence.node.literal.chomp('\n').split('\n')
+        code = BodyDisplay.strip(fence.node.literal).chomp('\n').split('\n').map_with_index do |text, k|
           result = RaylibWidgets::SyntaxHighlighter.tokenize_code(text, language, open)
           open = result.open
-          code_spans(text, size, result.tokens)
+          link_code_runs(code_spans(text, size, result.tokens), raw[k]? || text)
         end
         from, to = FenceWindow.window(code.size, fence.cited)
         more = ->(n : Int32) do
@@ -625,7 +679,9 @@ module Burl
         rows = [] of {Array(StyledSpan), Int32}
         rows << more.call(from) if from > 0
         (from...to).each do |i|
-          spans = code[i]
+          # Only the rows the window draws are recorded, and every span loses
+          # its `link`: a card is inert until slice 3.
+          spans = code[i].map { |span| record_card_link!(span); span.copy_with(link: nil) }
           spans = [spans[0].copy_with(x: 0)] + spans[1..] unless spans.empty?
           if i == fence.cited
             spans.unshift(StyledSpan.new("", Palette.embed_band_mark, 0,

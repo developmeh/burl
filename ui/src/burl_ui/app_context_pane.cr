@@ -1789,11 +1789,11 @@ module Burl
         unless @body_note_id
           @dangling_links = [] of DanglingLink
           @embed_links = [] of EmbedLink
+          @embed_dangling = {} of Int64 => Array(DanglingLink)
           forget_citation_rows!
           return
         end
         text = body_text
-        found = [] of DanglingLink
         embeds = [] of EmbedLink
         # Only an embed that draws as a card goes in `@embed_links`: the
         # renderer's own predicate, over a parse of this body, and only a
@@ -1812,30 +1812,71 @@ module Burl
         else
           forget_citation_rows!
         end
-        # `WikiLinks.distinct`'s grouping, one query per link, but keeping
-        # every SPELLING of a bound link (P3, plan 188's backlog). A bound
-        # link resolves by its id alone, so `[[Foo::D]]` and `[[Bar::D]]`
-        # with D dead are one missing note and both dangle -- yet the
-        # distinct ref carried only `Foo`, and `#dangling_link?` matches
-        # the text as well as the id, so `Bar` drew live. One entry per
-        # spelling keeps that matcher as it is (and burl-ff's P1 with it);
-        # `#links_out_rows` still lists the id once.
+        # A card colours its own links against its SOURCE note's dangling
+        # set (plan 188's backlog), so each note an embed quotes is judged
+        # here too, by the same rule and on the same clock. Every embed,
+        # not only the cards: a citation's foot card is one too, and a
+        # source quoted twice is judged once.
+        embedded = {} of Int64 => Array(DanglingLink)
+        Burl::WikiLinks.extract(text).group_by(&.identity).each_value do |group|
+          ref = group.first
+          next unless ref.transclude && (line_id = ref.id)
+          source = embed_source(line_id)
+          embeds << EmbedLink.new(line_id, ref.target, source) if cards.includes?(line_id)
+          embedded[source.id] ||= dangling_of(embed_source_text(source)) if source
+        end
+        @dangling_links = dangling_of(text)
+        @embed_links = embeds
+        @embed_dangling = embedded
+      end
+
+      # Each quoted note's dangling set, by note id: what a card's links
+      # are coloured against while it is laid out (`@card_dangling`,
+      # app_embed.cr). Assigned whole, for `@dangling_links`' reason --
+      # it is part of `StructuredKey`.
+      @embed_dangling = {} of Int64 => Array(DanglingLink)
+
+      # The links in `text` that point at nothing, one entry per spelling:
+      # the list `#dangling_link?` reads, for the open note's body and
+      # for each note a card quotes, so the two cannot be judged by two
+      # rules.
+      #
+      # `WikiLinks.distinct`'s grouping, one query per link, but keeping
+      # every SPELLING of a bound link (P3, plan 188's backlog). A bound
+      # link resolves by its id alone, so `[[Foo::D]]` and `[[Bar::D]]`
+      # with D dead are one missing note and both dangle -- yet the
+      # distinct ref carried only `Foo`, and `#dangling_link?` matches
+      # the text as well as the id, so `Bar` drew live. One entry per
+      # spelling keeps that matcher as it is (and burl-ff's P1 with it);
+      # `#links_out_rows` still lists the id once.
+      private def dangling_of(text : String) : Array(DanglingLink)
+        found = [] of DanglingLink
         Burl::WikiLinks.extract(text).group_by(&.identity).each_value do |group|
           ref = group.first
           spellings = group.map(&.target).uniq!
           if ref.transclude && (line_id = ref.id)
-            source = @notes.blocks.find(line_id).try { |block| @notes.find(block.note_id) }
-            embeds << EmbedLink.new(line_id, ref.target, source) if cards.includes?(line_id)
             # Dangling exactly when its line is gone: `#resolve_ref` looks
             # the id up as a note and would call every embed dangling.
             # This colours the body, card or not.
-            spellings.each { |target| found << {ref.id, target, true} } unless source
+            spellings.each { |target| found << {ref.id, target, true} } unless embed_source(line_id)
             next
           end
           spellings.each { |target| found << {ref.id, target, false} } unless @notes.resolve_ref(ref)
         end
-        @dangling_links = found
-        @embed_links = embeds
+        found
+      end
+
+      # The note holding line `line_id`, or nil when the line is gone.
+      private def embed_source(line_id : String) : Burl::Note?
+        @notes.blocks.find(line_id).try { |block| @notes.find(block.note_id) }
+      end
+
+      # A quoted note's text as its cards read it: its lines joined, as
+      # `BodyBlocks.load` builds a buffer, and the body column only for a
+      # note with no lines.
+      private def embed_source_text(source : Burl::Note) : String
+        blocks = @notes.blocks.of(source.id)
+        blocks.empty? ? source.body : blocks.join('\n', &.text)
       end
 
       @embed_links = [] of EmbedLink

@@ -1,0 +1,19 @@
+# Plan 188 backlog: "Embed card: wikilink coloured against the host's
+# dangling set". Each card's source line links [[A note nobody wrote]]
+# (no such note) and [[Welcome]] (exists). In the source note's own
+# reading view the first draws dangling and the second live, so every
+# card must draw them that way too -- markdown, fence code row, richtext,
+# in that order. The host links neither itself.
+#
+# Red on master, measured with verify-render on the harness change alone
+# (c294c66d + body_card_links): body card links dangling got [] -- the
+# cards colour against the HOST's list, which holds nothing -- and the
+# fence card drew no link at all, 4 card links instead of 6 (its rows never
+# go through `#link_code_runs`, which the source's own fence does since
+# #583). The control drew 2 dangling: the dependence on the host.
+mode Tree
+format markdown
+body_text # Getting started\n\nThree cards whose lines link a note nobody wrote:\n![[A nested note::000000000000000000000000000188d1|md]]\n![[A nested note::000000000000000000000000000188d2|fence]]\n![[Another one::000000000000000000000000000188d3|rich]]
+body_links none
+body_card_links A note nobody wrote, Welcome, A note nobody wrote, Welcome, A note nobody wrote, Welcome
+body_card_links_dangling A note nobody wrote, A note nobody wrote, A note nobody wrote
