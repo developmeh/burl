@@ -10,7 +10,7 @@
 #   - `\![[...]]` alone on its line is ESCAPED (the coordinator's ruling
 #     on ba186c62): no card, a `!` and a link. It names a line id no note
 #     has, so it is what the plan says a line id without the prefix is --
-#     a bound link that dangles, `Another one (new)` in LINKS OUT;
+#     a bound link that dangles, `Another one (note missing)` in LINKS OUT;
 #   - inside a sentence an embed is a citation (slice 6): `1` where it
 #     sits, `cite:1` in `body_actions`, and the line as a card under
 #     SOURCES at the foot; an unbound `![[Welcome]]` stays a `!` and an
@@ -27,4 +27,4 @@ body_lines 29
 body_links Another one, Welcome
 body_links_dangling Another one
 body_actions embed-follow:0 | embed-tick:0 | embed-follow:1 | embed-follow:2 | embed-follow:3 | embed-follow:4 | cite:1 | embed-follow:5
-links_out Second root note, Welcome, Another one, A nested note, Another one (new)
+links_out Second root note, Welcome, Another one, A nested note, Another one (note missing)

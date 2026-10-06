@@ -2,9 +2,13 @@
 # `\![[Another one::N]]` is a plain link to a note that exists, so it is LIVE;
 # the malformed card beside it names a line that does not exist. On master
 # this view read the escaped one as an embed and matched it against the
-# card's dangling entry, so it drew dangling. PREDICTED values, to be
-# replaced from the manifest.
+# card's dangling entry, so it drew dangling.
 mode Tree
 selected 5
 body_links Another one
 body_links_dangling none
+# Both rows (lane-o3): the live link, from the `ref` row a save writes and
+# the seed now inserts, and the card's missing line. Before, the seed left
+# `links` empty and LINKS OUT showed only the second -- a fixture artefact
+# that read as a defect (plan 188, retracted 2026-10-06).
+links_out Another one, Another one (line missing)

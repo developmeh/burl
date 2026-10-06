@@ -1,0 +1,11 @@
+# O3, plan 188's backlog (burl-ff, measured; lane-o3). An unbound missing
+# `[[Bar]]` and a dead bound `[[Bar::D]]`: two missing things, one spelling.
+# On master both rows read `Bar (new)`. Paul's ruling (2026-10-06, plan 188):
+# the bound one says `(note missing)` -- a new note called Bar fixes the first
+# and cannot fix the second, which resolves by D alone -- as a missing
+# embed's line says `(line missing)`.
+mode Tree
+selected 5
+body_links Bar, Bar
+body_links_dangling Bar, Bar
+links_out Bar (new), Bar (note missing)

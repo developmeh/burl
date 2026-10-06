@@ -10,3 +10,7 @@ DELETE FROM links WHERE src_id = (SELECT id FROM notes WHERE title = 'Second roo
 DELETE FROM sqlar WHERE note_id = (SELECT id FROM notes WHERE title = 'Second root note')
 DELETE FROM shortcuts WHERE note_id = (SELECT id FROM notes WHERE title = 'Second root note')
 UPDATE notes SET format = 'markdown', body = '# Second root note' || char(10) || char(10) || 'Escaped: \![[Another one::000000000000000000000000000000a1]] here.' || char(10) || char(10) || '![[Another one::000000000000000000000000000000a1]]' WHERE title = 'Second root note'
+-- The one `ref` row a save writes for the live escaped link (`Notes#reconcile_links!`):
+-- a seed sets the body by SQL and nothing re-syncs `links`, so without it LINKS OUT
+-- listed no row for that link and the frame looked like a bug (lane-o3).
+INSERT INTO links (src_id, dst_id, kind) SELECT s.id, a.id, 'ref' FROM notes s, notes a WHERE s.title = 'Second root note' AND a.title = 'Another one'
