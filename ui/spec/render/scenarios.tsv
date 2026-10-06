@@ -4708,10 +4708,10 @@ markdown-legacy-marker-untouched	expand-all,down,down,down,set-format-plain,edit
 # Plan 308, slice 2: a question is one task, and its options are never
 # adopted. A heading marked `{single}` or `{multi}` over a checkbox list
 # is read by burl-md; CONTEXT's TASKS counts it once, and no writer
-# stamps a todo.txt date on one of its options. Nothing is drawn
-# differently yet -- the braces still show and `( )` is slice 3 -- so
-# the assertions are `task_counts` and `body_text`, and the goldens only
-# record that the frame did not change shape.
+# stamps a todo.txt date on one of its options. Slice 3 since draws them
+# as controls (the block after this one), so these frames show `( )` and
+# a muted tag where the braces were; their assertions are still
+# `task_counts` and `body_text`.
 #
 # Every frame but the first carries an ordinary checkbox under a second
 # heading, and it is the positive control: a build that stopped
@@ -4723,8 +4723,11 @@ markdown-legacy-marker-untouched	expand-all,down,down,down,set-format-plain,edit
 # The clicks are `click:`, never `todo-toggle:N`, for the reason the
 # #522 block above gives: the gesture is what reaches
 # `#toggle_markdown_task!`, which is where the question is routed. Rows
-# tile from y 10 on the 22px grid and the box is at x 406, so the first
-# option, row 2, is y 60, and the control, row 8, is y 192.
+# tile from y 10 on the 22px grid and the box is at x 406. Since slice 3
+# the tag takes a row of its own in this 800px pane (it is fitted by
+# `pick one - answered`, the longest it can be, so it does not move when
+# the question is answered), so the first option is row 3, y 82, and the
+# control row 9, y 214 -- a row lower than slice 2 recorded.
 
 # The AC's frame: a three-option question is ONE open task. Before
 # slice 2 this read `3 open - 0 done`.
@@ -4733,18 +4736,100 @@ question-one-task	expand-all,down,down,down,edit-body,select-all,clipboard:## Sh
 # Choosing an option closes it, and the answer line is burl-md's write:
 # `- [x] Yes`, no date (path 1). The control box, clicked in the same
 # frame, is stamped as every markdown box is.
-question-click-closes	expand-all,down,down,down,edit-body,select-all,clipboard:## Ship it? {single}\n\n- [ ] Yes\n- [ ] No\n- [ ] Later\n\n## Also\n\n- [ ] write the ADR,paste,escape,click:406:60,click:406:192
+question-click-closes	expand-all,down,down,down,edit-body,select-all,clipboard:## Ship it? {single}\n\n- [ ] Yes\n- [ ] No\n- [ ] Later\n\n## Also\n\n- [ ] write the ADR,paste,escape,click:406:82,click:406:214
 
 # `{single}` is enforced at write time: choosing `Yes` unticks `No` in
 # the same write. Two rows move for one click, which `MarkdownFlush`
 # never does -- this is the frame that proves the click reached
 # burl-md's edit rather than a box toggle.
-question-click-moves-single	expand-all,down,down,down,edit-body,select-all,clipboard:## Ship it? {single}\n\n- [ ] Yes\n- [x] No\n- [ ] Later,paste,escape,click:406:60
+question-click-moves-single	expand-all,down,down,down,edit-body,select-all,clipboard:## Ship it? {single}\n\n- [ ] Yes\n- [x] No\n- [ ] Later,paste,escape,click:406:82
 
 # An answer ticked by hand in the editor stays as typed (path 2): the
 # leave pass stamps every box on a row the person wrote, and skips a
 # question's options. The control, also typed, is stamped.
 question-hand-ticked-stays	expand-all,down,down,down,edit-body,select-all,clipboard:## Ship it? {single}\n\n- [x] Yes\n- [ ] No\n- [ ] Later\n\n## Also\n\n- [x] write the ADR,paste,escape
+
+# Plan 308, slice 3: the question controls in the reading view, frame
+# by frame (the SVGs attached to plan note 308, approved by Paul on
+# 2026-10-04 and 2026-10-05). The frames were drawn at 1280x800, so the
+# scenarios that photograph one are rendered at that size too; the ones
+# that only write are at burl's own 800x450.
+#
+# A question's heading hides its marker behind a muted tag, `{single}`
+# options are `( )`/`(o)`, `{multi}` keep `[ ]`/`[x]`, and a
+# `___` item is an underline field. Every frame that draws a question
+# is checked for the absence of what it replaced as well: `body_drawn`
+# carries no brace and no `[ ]` on a `{single}` option, and an
+# unmarked heading over a box in the same note keeps its `[ ]` and gets
+# no tag -- the control, without which "the tag is drawn" could be
+# "every heading is tagged".
+#
+# Fields are opened with `question-field:N`, the same action a click on
+# one resolves to; N counts the note's fields in document order. Commas
+# end a script step, so no body or answer below contains one.
+
+# Q1: three questions, unanswered. TASKS counts one per question, and
+# the plain heading's box is the fourth task.
+question-controls-unanswered	expand-all,down,down,down,edit-body,select-all,clipboard:## Ship it? {single}\n\n- [ ] Yes\n- [ ] Not yet\n- [ ] Other: ___\n\n## Which platforms? {multi}\n\n- [ ] Linux\n- [ ] macOS\n- [ ] Windows\n\n## What should the release be called? {single}\n\n- [ ] ___\n\n## Plain heading\n\n- [ ] an ordinary task,paste,escape	4	1280x800
+
+# Q2, with Q5b and Q5d: every question answered. Unchosen options go
+# muted; a filled Other that is not chosen keeps its words, muted
+# (Paul's Q5b); Other under pick any keeps its box; the short answer
+# draws on its underline with no mark.
+question-controls-answered	expand-all,down,down,down,edit-body,select-all,clipboard:## Ship it? {single}\n\n- [ ] Yes\n- [x] Not yet\n- [ ] Other: Juniper\n\n## Which platforms? {multi}\n\n- [x] Linux\n- [ ] macOS\n- [x] Other: FreeBSD\n\n## What should the release be called? {single}\n\n- [x] Juniper,paste,escape	4	1280x800
+
+# Q5a: a filled Other that is the chosen answer, beside an open Other
+# under pick any (Q5d unanswered), and the plain-heading control. The
+# control also keeps the drawn text from ending in `Other: `, whose
+# trailing space a rules line cannot hold.
+question-other-chosen	expand-all,down,down,down,edit-body,select-all,clipboard:## Ship it? {single}\n\n- [ ] Yes\n- [ ] Not yet\n- [x] Other: Cedar\n\n## Which platforms? {multi}\n\n- [ ] Linux\n- [ ] macOS\n- [ ] Other: ___\n\n## Plain heading\n\n- [ ] an ordinary task,paste,escape	4	1280x800
+
+# Q3: the editor open on the short answer, mid-word.
+question-field-typing	expand-all,down,down,down,edit-body,select-all,clipboard:## Ship it? {single}\n\n- [ ] Yes\n- [ ] Not yet\n- [ ] Other: ___\n\n## Which platforms? {multi}\n\n- [ ] Linux\n- [ ] macOS\n- [ ] Windows\n\n## What should the release be called? {single}\n\n- [ ] ___\n\n## Plain heading\n\n- [ ] an ordinary task,paste,escape,question-field:1,type:Junip	4	1280x800
+
+# Q5e: the editor opened on Other inside a choice list, after its label.
+question-other-typing	expand-all,down,down,down,edit-body,select-all,clipboard:## Ship it? {single}\n\n- [ ] Yes\n- [ ] Not yet\n- [ ] Other: ___\n\n## Which platforms? {multi}\n\n- [ ] Linux\n- [ ] macOS\n- [ ] Windows\n\n## What should the release be called? {single}\n\n- [ ] ___\n\n## Plain heading\n\n- [ ] an ordinary task,paste,escape,question-field:0,type:Junip	4	1280x800
+
+# Q3b: a long answer wraps at the pane's width and the editor grows a
+# row at a time; the next question is pushed down under the hint.
+question-field-grows	expand-all,down,down,down,edit-body,select-all,clipboard:## Ship it? {single}\n\n- [ ] Yes\n- [ ] Not yet\n- [ ] Other: ___\n\n## Which platforms? {multi}\n\n- [ ] Linux\n- [ ] macOS\n- [ ] Windows\n\n## What should the release be called? {single}\n\n- [ ] ___\n\n## Plain heading\n\n- [ ] an ordinary task,paste,escape,question-field:1,type:Juniper but only if the release notes go out with it. The last two releases shipped without notes and nobody could tell what changed so the name should come with a one-paragraph summary at the top of the notes	4	1280x800
+
+# Q3c: past the pane's height the editor scrolls inside itself, the body
+# behind it scrolled so its caret row and the hint are on screen.
+question-field-at-cap	expand-all,down,down,down,edit-body,select-all,clipboard:## Ship it? {single}\n\n- [ ] Yes\n- [ ] Not yet\n- [ ] Other: ___\n\n## Which platforms? {multi}\n\n- [ ] Linux\n- [ ] macOS\n- [ ] Windows\n\n## What should the release be called? {single}\n\n- [ ] ___\n\n## Plain heading\n\n- [ ] an ordinary task,paste,escape,question-field:1,type:Juniper but only if the release notes go out with it. The last two releases shipped without notes and nobody could tell what changed so the name should come with a one-paragraph summary at the top of the notes Juniper but only if the release notes go out with it. The last two releases shipped without notes and nobody could tell what changed so the name should come with a one-paragraph summary at the top of the notes Juniper but only if the release notes go out with it. The last two releases shipped without notes and nobody could tell what changed so the name should come with a one-paragraph summary at the top of the notes Juniper but only if the release notes go out with it. The last two releases shipped without notes and nobody could tell what changed so the name should come with a one-paragraph summary at the top of the notes Juniper but only if the release notes go out with it. The last two releases shipped without notes and nobody could tell what changed so the name should come with a one-paragraph summary at the top of the notes Juniper but only if the release notes go out with it. The last two releases shipped without notes and nobody could tell what changed so the name should come with a one-paragraph summary at the top of the notes Juniper but only if the release notes go out with it. The last two releases shipped without notes and nobody could tell what changed so the name should come with a one-paragraph summary at the top of the notes Juniper but only if the release notes go out with it. The last two releases shipped without notes and nobody could tell what changed so the name should come with a one-paragraph summary at the top of the notes Juniper but only if the release notes go out with it. The last two releases shipped without notes and nobody could tell what changed so the name should come with a one-paragraph summary at the top of the notes Juniper but only if the release notes go out with it. The last two releases shipped without notes and nobody could tell what changed so the name should come with a one-paragraph summary at the top of the notes Juniper but only if the release notes go out with it. The last two releases shipped without notes and nobody could tell what changed so the name should come with a one-paragraph summary at the top of the notes Juniper but only if the release notes go out with it. The last two releases shipped without notes and nobody could tell what changed so the name should come with a one-paragraph summary at the top of the notes Juniper but only if the release notes go out with it. The last two releases shipped without notes and nobody could tell what changed so the name should come with a one-paragraph summary at the top of the notes Juniper but only if the release notes go out with it. The last two releases shipped without notes and nobody could tell what changed so the name should come with a one-paragraph summary at the top of the notes Juniper but only if the release notes go out with it. The last two releases shipped without notes and nobody could tell what changed so the name should come with a one-paragraph summary at the top of the notes	6	1280x800
+
+# Q5c2 (Paul, 2026-10-05: "Mark it as complete but label it as invalid
+# to the ui and the MCP"): two ticks under pick one, a marker with no
+# list, and a ticked empty field. Each is one DONE task, tagged invalid.
+question-invalid	expand-all,down,down,down,edit-body,select-all,clipboard:## Ship it? {single}\n\n- [x] Yes\n- [x] Not yet\n- [ ] Later\n\n## Which release? {single}\n\nWe need a name before Friday.\n\n## What should the release be called? {single}\n\n- [x] ___,paste,escape	4	1280x800
+
+# Enter writes the answer through burl-md: `- [ ] ___` becomes
+# `- [x] Juniper`, no date, and the question closes in TASKS.
+question-field-commit	expand-all,down,down,down,edit-body,select-all,clipboard:## Ship it? {single}\n\n- [ ] Yes\n- [ ] Not yet\n- [ ] Other: ___\n\n## Which platforms? {multi}\n\n- [ ] Linux\n- [ ] macOS\n- [ ] Windows\n\n## What should the release be called? {single}\n\n- [ ] ___\n\n## Plain heading\n\n- [ ] an ordinary task,paste,escape,question-field:1,type:Juniper,question-field-commit
+
+# burl-ff's break 4, and the footer refusal every failed commit shares
+# (break 2): Enter on an answer ending in `___` writes nothing, the
+# editor stays open with the text, and the save slot says why. Drawn so
+# the refusal is in the merged frames (coordinator, 2026-10-05).
+question-field-refused	expand-all,down,down,down,edit-body,select-all,clipboard:## Ship it? {single}\n\n- [ ] Yes\n- [ ] Not yet\n- [ ] Other: ___\n\n## Which platforms? {multi}\n\n- [ ] Linux\n- [ ] macOS\n- [ ] Windows\n\n## What should the release be called? {single}\n\n- [ ] ___\n\n## Plain heading\n\n- [ ] an ordinary task,paste,escape,question-field:1,type:see ___,question-field-commit	4	1280x800
+
+# Esc keeps a session draft (Paul, 2026-10-05). The field is closed and
+# reopened: the draft is back in it, and the note's text never held it.
+question-field-draft	expand-all,down,down,down,edit-body,select-all,clipboard:## Ship it? {single}\n\n- [ ] Yes\n- [ ] Not yet\n- [ ] Other: ___\n\n## Which platforms? {multi}\n\n- [ ] Linux\n- [ ] macOS\n- [ ] Windows\n\n## What should the release be called? {single}\n\n- [ ] ___\n\n## Plain heading\n\n- [ ] an ordinary task,paste,escape,question-field:1,type:Juniper draft,question-field-cancel,question-field:1
+
+# The draft's absence control: a draft left in one field does not appear
+# in another. Field 1 is typed in and abandoned; field 0 opens empty.
+question-field-draft-elsewhere	expand-all,down,down,down,edit-body,select-all,clipboard:## Ship it? {single}\n\n- [ ] Yes\n- [ ] Not yet\n- [ ] Other: ___\n\n## Which platforms? {multi}\n\n- [ ] Linux\n- [ ] macOS\n- [ ] Windows\n\n## What should the release be called? {single}\n\n- [ ] ___\n\n## Plain heading\n\n- [ ] an ordinary task,paste,escape,question-field:1,type:Juniper draft,question-field-cancel,question-field:0
+
+# Hide done never hides an option (coordinator ruling, plan 308): the
+# chosen `(o) Not yet` stays. The done ordinary task in the same note
+# is hidden -- the control that the filter is on at all.
+question-hide-done-keeps-options	expand-all,down,down,down,edit-body,select-all,clipboard:## Ship it? {single}\n\n- [ ] Yes\n- [x] Not yet\n- [ ] Later\n\n## Also\n\n- [x] a done task\n- [ ] an open task,paste,escape,toggle-completed-tasks
+
+# Ruling D1: answers stamped by a burl that predates slice 2 (Paul's
+# first answers in note 308 were) draw without their dates, and a
+# stamped Other still reads as a filled field.
+question-stamped-answers	expand-all,down,down,down,edit-body,select-all,clipboard:## Ship it? {single}\n\n- [x] 2026-10-05 2026-10-05 Approve as drawn\n- [ ] Other: ___\n\n## Esc? {single}\n\n- [ ] Discard\n- [x] 2026-10-05 2026-10-05 Other: Keep a draft,paste,escape
 
 # The icon gutter is paid for per row (ADR-0023 §4, ticket #328).
 #

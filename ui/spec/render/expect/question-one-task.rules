@@ -4,16 +4,17 @@
 # three options are its answer rather than tasks of their own. Before
 # slice 2 this count was `3 open - 0 done`.
 #
-# Nothing is drawn differently yet: the braces still show (slice 3 hides
-# them behind a tag), and the options are still clickable boxes, which
-# is why `body_actions` still names three of them.
+# Slice 3 draws it as a control: the braces hidden behind a `pick one` tag
+# (its own row in this 800px pane, hence 6 lines), `( )` for each option.
+# The options are still clickable, which is why `body_actions` still
+# names three of them.
 mode Tree
 format markdown
 rows 6
 selected 3
 row 3 title A nested note
 body_text ## Ship it? {single}\n\n- [ ] Yes\n- [ ] No\n- [ ] Later
-body_drawn Ship it? {single}\n\n[ ] Yes\n[ ] No\n[ ] Later
-body_lines 5
+body_drawn Ship it?\npick one\n\n( ) Yes\n( ) No\n( ) Later
+body_lines 6
 body_actions todo-toggle:0 | todo-toggle:1 | todo-toggle:2
 task_counts 1 open - 0 done

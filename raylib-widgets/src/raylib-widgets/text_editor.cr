@@ -1315,6 +1315,31 @@ module RaylibWidgets
       true
     end
 
+    # `#replace_line` for several rows at once, as **one** undo entry
+    # (burl plan 308: "one answer is one undo step"). Answering a
+    # `{single}` question ticks one option and unticks another, two rows
+    # written by one gesture; through `#replace_line` twice that is two
+    # entries, and the first undo would leave the question with nothing
+    # chosen -- a state no gesture produced.
+    #
+    # All or nothing: every row is checked before any is written, by
+    # `#replace_line`'s rules (in range, no newline), so a refusal leaves
+    # the buffer and the stack as they were. Rows already saying their
+    # text are skipped, and `false` with nothing pushed when no row
+    # changes. The caret lands at the end of the last row written.
+    def replace_lines(rows : Array({Int32, String})) : Bool
+      return false unless rows.all? { |(row, text)| 0 <= row < @lines.size && !text.includes?('\n') }
+      changing = rows.reject { |(row, text)| @lines[row] == text }
+      return false if changing.empty?
+      before = current_snapshot
+      changing.each { |(row, text)| write_line(row, text) }
+      @undo << before
+      @redo.clear
+      row, text = changing.last
+      move_to(Pos.new(row, text.size))
+      true
+    end
+
     # ------------------------------------------------ line indentation
     #
     # Tab and Shift+Tab over a selection (burl #187). These are the one

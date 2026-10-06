@@ -27,13 +27,21 @@ module BurlMd
 
     # Filling field *index* with *text*: `- [ ] Other: ___` becomes
     # `- [x] Other: <text>`. Under `{single}` the other ticked items are
-    # unticked, as for a choice.
+    # unticked, as for a choice. A filled field is filled again the same
+    # way, its old answer replaced (plan 308, P1).
     def self.fill(body : String, question : Question, index : Int32, text : String) : Array(Edit)
       item = item(body, question, index)
-      raise Error.new("item #{index} is not an open short-answer field") unless label = item.label
+      raise Error.new("item #{index} is not a short-answer field") unless label = item.label || item.filled_label
       answer = text.strip
       raise Error.new("an answer cannot be empty") if answer.empty?
       raise Error.new("an answer is one line") if answer.includes?('\n') || answer.includes?('\r')
+      # Written as-is, `see ___` re-reads as an open field labelled
+      # `see `, and a ticked open field is Invalid: the answer would
+      # break its own question. Refused rather than rewritten, because
+      # the words are the person's (burl-ff's break 4, ruled 2026-10-05).
+      if Reader::FIELD.matches?(answer)
+        raise Error.new("an answer cannot end in ___, which reads as an empty field")
+      end
       cell = Reader::CHECKBOX.match(item.raw) || raise Stale.new("line #{item.line} has no checkbox")
       sentinel = cell[0]
       sentinel = sentinel[0, cell[1].size] + 'x' + sentinel[cell[1].size + 1..]

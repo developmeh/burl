@@ -1914,7 +1914,7 @@ module Burl
                "note_id":{"type":"integer","description":"Markdown note to ask in; the question is appended at its end"},
                "title":{"type":"string","description":"The question, one line; markdown in it is kept as written"},
                "kind":{"type":"string","enum":["single","multi"],"description":"single: pick one option; multi: pick any"},
-               "options":{"type":"array","items":{"type":"string"},"description":"The choices, one line each. May be empty when other is true"},
+               "options":{"type":"array","items":{"type":"string"},"description":"The choices, one line each: at least two, since one option alone reads as a short answer. One is allowed with other true, and none with other true asks a short answer. An option may not end in ___ or start with 'Other: '; ask for other instead"},
                "other":{"type":"boolean","description":"Add an 'Other: ___' field the person can type into (a bare '___' when options is empty). Default false"}},
              "required":["note_id","title","kind"]}
             JSON
@@ -1928,8 +1928,10 @@ module Burl
                        "(two ticks under single, a ticked field left empty, a question " \
                        "with no boxes), and problem says which. answers is the ticked " \
                        "options' text as written, a filled field included ('Other: " \
-                       "Juniper'). A field is an option whose text still ends in ___; " \
-                       "label is the text before it. stable_id names the question's " \
+                       "Juniper'). field is true for a short-answer field, open (its text " \
+                       "still ends in ___) or filled (filled true: the only option of its " \
+                       "question, or one starting 'Other: '), and label is the text before " \
+                       "the answer ('' or 'Other: '). stable_id names the question's " \
                        "heading line as burl_question_ask's ask does. A note in another " \
                        "format has no questions.",
           input_schema: <<-JSON

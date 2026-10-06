@@ -1,0 +1,11 @@
+# Esc keeps a session draft (Paul, 2026-10-05). The field was typed in,
+# closed with question-field-cancel (Esc's path) and opened again: the
+# draft is back in it (body_drawn), and body_text never held it.
+mode Tree
+format markdown
+rows 6
+selected 3
+row 3 title A nested note
+body_text ## Ship it? {single}\n\n- [ ] Yes\n- [ ] Not yet\n- [ ] Other: ___\n\n## Which platforms? {multi}\n\n- [ ] Linux\n- [ ] macOS\n- [ ] Windows\n\n## What should the release be called? {single}\n\n- [ ] ___\n\n## Plain heading\n\n- [ ] 2026-08-23 an ordinary task
+body_drawn Ship it?\npick one\n\n( ) Yes\n( ) Not yet\n( ) Other: \n\nWhich platforms?\npick any\n\n[ ] Linux\n[ ] macOS\n[ ] Windows\n\nWhat should the\nrelease be called?\nshort answer\n\nJuniper draft\nEnter saves - Esc cancels\n\nPlain heading\n\n[ ] an ordinary task
+task_counts 4 open - 0 done

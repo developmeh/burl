@@ -193,6 +193,30 @@ describe "burl_question_ask" do
         notes.find(note.id).not_nil!.body.should eq("x")
       end
     end
+
+    # burl-ff's break 5: `["Yes"]` read back fine and then read as a
+    # short answer under R1, so the agent asked one thing and Paul saw
+    # another.
+    it "refuses a choice of one option, writing nothing" do
+      with_question_tools do |tools, notes|
+        note = notes.create(nil, "Plan", body: "x")
+        expect_raises(Burl::MCP::Tools::ToolFailure, "a choice needs at least two options") do
+          ask(tools, note.id, %("options":["Yes"]))
+        end
+        notes.find(note.id).not_nil!.body.should eq("x")
+      end
+    end
+
+    # burl-ff's N3: an option worded `Other: ` reads as a filled field.
+    it "refuses an option worded Other: , writing nothing" do
+      with_question_tools do |tools, notes|
+        note = notes.create(nil, "Plan", body: "x")
+        expect_raises(Burl::MCP::Tools::ToolFailure, "starts with Other: ") do
+          ask(tools, note.id, %("options":["Yes","Other: maybe"]))
+        end
+        notes.find(note.id).not_nil!.body.should eq("x")
+      end
+    end
   end
 end
 
@@ -220,6 +244,40 @@ describe "burl_question_answers" do
       question["answered"].as_bool.should be_true
       question["answers"].as_a.map(&.as_s).should eq(["Other: Juniper"])
       question["problem"].raw.should be_nil
+    end
+  end
+
+  # burl-ff's break 5: the MCP reads a filled field by the same R1 and
+  # R2 the reading view draws it by (`Item#filled_label`), so the two
+  # cannot disagree about whether `Other: Juniper` is a field.
+  it "reports a filled field as a field, with its label, as the reading view reads it" do
+    with_question_tools do |tools, notes|
+      body = "## Ship it? {single}\n\n- [ ] Yes\n- [x] Other: Juniper\n\n## Name it {single}\n\n- [x] Cedar"
+      note = notes.create(nil, "Plan", body: body)
+      qs = call_json(tools, "burl_question_answers", %({"note_id":#{note.id}}))["questions"]
+      other = qs[0]["options"][1]
+      other["field"].as_bool.should be_true
+      other["label"].as_s.should eq("Other: ")
+      other["filled"].as_bool.should be_true
+      # R1: the only item of a question is its field, labelled "".
+      lone = qs[1]["options"][0]
+      lone["field"].as_bool.should be_true
+      lone["label"].as_s.should eq("")
+      # The control: a plain choice beside them is not a field.
+      qs[0]["options"][0]["field"].as_bool.should be_false
+      qs[0]["options"][0]["label"].raw.should be_nil
+      qs[0]["options"][0]["filled"].as_bool.should be_false
+    end
+  end
+
+  # burl-ff's N1: a typed short answer that starts with a date reads back
+  # exactly; the adoption-stamp strip is not applied to an R1 field.
+  it "reads a typed date-first short answer exactly" do
+    with_question_tools do |tools, notes|
+      note = notes.create(nil, "Plan", body: "## When? {single}\n\n- [x] 2026-10-12 morning")
+      q = call_json(tools, "burl_question_answers", %({"note_id":#{note.id}}))["questions"][0]
+      q["answers"].as_a.map(&.as_s).should eq(["2026-10-12 morning"])
+      q["options"][0]["text"].as_s.should eq("2026-10-12 morning")
     end
   end
 

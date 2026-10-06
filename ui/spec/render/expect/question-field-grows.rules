@@ -1,0 +1,13 @@
+# Frame Q3b: a long answer wraps at the pane's width and the editor grows a
+# grid row per wrapped row, so the next question moves down. body_lines
+# is the measure: the same body drew 19 lines with the field closed
+# (question-controls-unanswered); here the field's one row is three, plus
+# the hint's row. The answer is never written while typing.
+mode Tree
+format markdown
+rows 6
+selected 3
+row 3 title A nested note
+body_text ## Ship it? {single}\n\n- [ ] Yes\n- [ ] Not yet\n- [ ] Other: ___\n\n## Which platforms? {multi}\n\n- [ ] Linux\n- [ ] macOS\n- [ ] Windows\n\n## What should the release be called? {single}\n\n- [ ] ___\n\n## Plain heading\n\n- [ ] 2026-08-23 an ordinary task
+body_lines 22
+task_counts 4 open - 0 done

@@ -8,7 +8,7 @@ rows 6
 selected 3
 row 3 title A nested note
 body_text ## Ship it? {single}\n\n- [x] Yes\n- [ ] No\n- [ ] Later
-body_drawn Ship it? {single}\n\n[x] Yes\n[ ] No\n[ ] Later
-body_lines 5
+body_drawn Ship it?\npick one - answered\n\n(o) Yes\n( ) No\n( ) Later
+body_lines 6
 body_actions todo-toggle:0 | todo-toggle:1 | todo-toggle:2
 task_counts 0 open - 1 done

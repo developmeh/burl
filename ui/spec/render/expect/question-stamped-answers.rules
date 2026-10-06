@@ -1,0 +1,13 @@
+# Ruling D1: answers stamped by a burl that predates slice 2 -- as Paul's
+# first answers in note 308 were -- draw without their dates, and the
+# stamped `Other: Keep a draft` still draws as a filled field. body_text
+# keeps every byte: the stamp is cut from what is read, never from the
+# line.
+mode Tree
+format markdown
+rows 6
+selected 3
+row 3 title A nested note
+body_text ## Ship it? {single}\n\n- [x] 2026-10-05 2026-10-05 Approve as drawn\n- [ ] Other: ___\n\n## Esc? {single}\n\n- [ ] Discard\n- [x] 2026-10-05 2026-10-05 Other: Keep a draft
+body_drawn Ship it?\npick one - answered\n\n(o) Approve as drawn\n( ) Other: \n\nEsc?pick one - answered\n\n( ) Discard\n(o) Other: Keep a\ndraft
+task_counts 0 open - 2 done

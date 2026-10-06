@@ -231,6 +231,14 @@ module Burl
           actions[App.table_cell_action(i)] = -> { focus_table_cell!(i); nil }
         end
 
+        # Plan 308's short-answer fields, on the table cells' pattern:
+        # see `App::MAX_QUESTION_FIELDS` (app_question.cr).
+        MAX_QUESTION_FIELDS.times do |i|
+          actions[App.question_field_action(i)] = -> { focus_question_field!(i); nil }
+        end
+        actions["question-field-commit"] = -> { commit_question_field!; nil }
+        actions["question-field-cancel"] = -> { cancel_question_field!; nil }
+
         # #87's inline images, on the same pattern a third time -- see
         # `App::MAX_ATTACHMENT_OPENS` (app_images.cr) for the bound and
         # why it is smaller than the two above. A thumbnail carries this

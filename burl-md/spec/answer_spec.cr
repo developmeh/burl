@@ -28,6 +28,26 @@ describe "BurlMd.answer" do
     end
   end
 
+  # burl-ff's break 1: a tick flips only the box, so a line stamped by
+  # burl 1.59.0 keeps its dates once unticked. It must read as it did.
+  describe "on a line burl 1.59.0 stamped" do
+    it "unticks a stamped choice, which still reads without its dates" do
+      b = body("## Q {single}", "", "- [x] 2026-10-05 2026-10-05 Yes", "- [ ] No")
+      after = BurlMd.apply(b, BurlMd.answer(b, only_question(b), 1))
+      after.should eq body("## Q {single}", "", "- [ ] 2026-10-05 2026-10-05 Yes", "- [x] No")
+      only_question(after).items.map(&.text).should eq ["Yes", "No"]
+    end
+
+    it "unticks a stamped Other, which stays a filled field and can be chosen back" do
+      b = body("## Q {single}", "", "- [ ] Yes", "- [x] 2026-10-05 2026-10-05 Other: Juniper")
+      after = BurlMd.apply(b, BurlMd.answer(b, only_question(b), 0))
+      q = only_question(after)
+      q.items[1].text.should eq "Other: Juniper"
+      q.items[1].filled_label.should eq "Other: "
+      only_question(BurlMd.apply(after, BurlMd.answer(after, q, 1))).answers.should eq ["Other: Juniper"]
+    end
+  end
+
   describe "under {multi}" do
     it "toggles the choice and touches no other" do
       b = body("## Q {multi}", "", "- [x] A", "- [ ] B")
@@ -69,6 +89,26 @@ describe "BurlMd.answer" do
     end
   end
 
+  # Plan 308, P1: a filled field can be filled again, or chosen as it is.
+  describe "a filled field" do
+    it "is refilled: the old answer replaced, the box ticked, the other choice unticked" do
+      b = body("## Q {single}", "", "- [x] Yes", "- [ ] Other: Juniper")
+      after = BurlMd.apply(b, BurlMd.answer(b, only_question(b), 1, "Cedar"))
+      after.should eq body("## Q {single}", "", "- [ ] Yes", "- [x] Other: Cedar")
+    end
+
+    it "is refilled under R1 with the answer alone" do
+      b = body("## Name? {single}", "", "- [x] Juniper")
+      BurlMd.apply(b, BurlMd.answer(b, only_question(b), 0, "Cedar")).should eq body("## Name? {single}", "", "- [x] Cedar")
+    end
+
+    it "is chosen as it stands, keeping its text" do
+      b = body("## Q {single}", "", "- [x] Yes", "- [ ] Other: Juniper")
+      after = BurlMd.apply(b, BurlMd.answer(b, only_question(b), 1))
+      after.should eq body("## Q {single}", "", "- [ ] Yes", "- [x] Other: Juniper")
+    end
+  end
+
   describe "refusals" do
     b = body("## Q {single}", "", "- [ ] A", "- [ ] Other: ___")
 
@@ -78,8 +118,9 @@ describe "BurlMd.answer" do
       end
     end
 
+    # The message lost "open" with P1: a filled field takes text too.
     it "refuses text for a choice" do
-      expect_raises(BurlMd::Error, "item 0 is not an open short-answer field") do
+      expect_raises(BurlMd::Error, "item 0 is not a short-answer field") do
         BurlMd.answer(b, only_question(b), 0, "x")
       end
     end
@@ -88,6 +129,15 @@ describe "BurlMd.answer" do
       q = only_question(b)
       expect_raises(BurlMd::Error, "an answer cannot be empty") { BurlMd.answer(b, q, 1, "  ") }
       expect_raises(BurlMd::Error, "an answer is one line") { BurlMd.answer(b, q, 1, "a\nb") }
+    end
+
+    # burl-ff's break 4: `- [x] Other: see ___` re-reads as a ticked
+    # open field, which is Invalid. Refused, never rewritten.
+    it "refuses an answer ending in ___" do
+      q = only_question(b)
+      expect_raises(BurlMd::Error, "cannot end in ___") { BurlMd.answer(b, q, 1, "see ___") }
+      # Underscores elsewhere are words.
+      BurlMd.answer(b, q, 1, "snake_case").size.should be > 0
     end
 
     it "refuses an item the question does not have" do

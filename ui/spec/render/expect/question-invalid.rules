@@ -1,0 +1,14 @@
+# Frame Q5c2 (Paul, 2026-10-05: "Mark it as complete but label it as
+# invalid to the ui and the MCP"): two ticks under pick one, a marker with
+# no list, a ticked empty field. Each is tagged `- invalid`, the marks
+# draw what the text says, and each counts as one DONE task: 0 open - 3
+# done. Superseded Q5c counted them open.
+mode Tree
+format markdown
+rows 6
+selected 3
+row 3 title A nested note
+body_text ## Ship it? {single}\n\n- [x] Yes\n- [x] Not yet\n- [ ] Later\n\n## Which release? {single}\n\nWe need a name before Friday.\n\n## What should the release be called? {single}\n\n- [x] ___
+body_drawn Ship it?pick one - invalid\n\n(o) Yes\n(o) Not yet\n( ) Later\n\nWhich release?pick one - invalid\n\nWe need a name before Friday.\n\nWhat should the release be called?short answer - invalid\n\n
+body_lines 13
+task_counts 0 open - 3 done

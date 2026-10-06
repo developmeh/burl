@@ -126,6 +126,46 @@ describe "BurlMd.questions" do
     end
   end
 
+  # Plan 308, P1 (coordinator, 2026-10-05): a filled field is recognised
+  # by shape, because the answer shape Paul ruled carries no mark.
+  describe "filled fields" do
+    it "R1: reads the only item of a question as its field, filled once it has text" do
+      q = only_question(body("## Name? {single}", "", "- [x] Juniper"))
+      q.items.first.filled?.should be_true
+      q.items.first.filled_label.should eq ""
+      q.items.first.field?.should be_false
+      q.answers.should eq ["Juniper"]
+    end
+
+    it "R2: reads an Other: item as a field labelled Other:, ticked or not" do
+      q = only_question(body("## Q {single}", "", "- [x] Yes", "- [ ] Other: Juniper"))
+      q.items.map(&.filled_label).should eq [nil, "Other: "]
+      q.state.should eq BurlMd::State::Answered
+    end
+
+    it "R2 before R1: a lone Other: item keeps its label" do
+      only_question(body("## Q {single}", "", "- [x] Other: Juniper")).items.first.filled_label.should eq "Other: "
+    end
+
+    it "leaves open fields open, and their label where it was" do
+      q = only_question(body("## Q {single}", "", "- [ ] A", "- [ ] Other: ___"))
+      q.items.map(&.filled?).should eq [false, false]
+      q.items.map(&.label).should eq [nil, "Other: "]
+    end
+
+    # The two costs P1 was ruled with. Decisions, not bugs.
+    it "ACCEPTED COST: a field with any other label reads as a choice once filled" do
+      q = only_question(body("## Q {single}", "", "- [ ] A", "- [x] Name: Paul"))
+      q.items[1].filled?.should be_false
+      q.items[1].field?.should be_false
+    end
+
+    it "ACCEPTED COST: a one-option {multi} reads as a short answer" do
+      q = only_question(body("## Agree? {multi}", "", "- [ ] I agree"))
+      q.items.first.filled_label.should eq ""
+    end
+  end
+
   # Plan 308, slice 1, spec 4.
   describe "nested lists" do
     it "keeps a nested list's checkboxes out of the question's items" do
@@ -204,5 +244,93 @@ describe "BurlMd.questions" do
     q = only_question(body("## Q {multi}", "", "1. [ ] A", "", "2. [X] B"))
     q.items.map(&.text).should eq ["A", "B"]
     q.items.map(&.checked?).should eq [false, true]
+  end
+end
+
+# Ruling D1 (coordinator, 2026-10-05): a todo.txt adoption stamp is cut
+# from an item's text. Paul's first answers through this grammar were
+# made in a burl that predates slice 2, which stamped them.
+# The positive control for ruling D1: note 308's five questions, as Paul
+# answered them in burl 1.59.0 -- the lines copied, not the database.
+NOTE_308 = {{ read_file("#{__DIR__}/fixtures/note-308-answers.md") }}
+
+describe "BurlMd.questions on a stamped answer" do
+  it "reads note 308's five answers without their dates" do
+    qs = BurlMd.questions(NOTE_308)
+    qs.size.should eq 5
+    qs.map(&.answers).should eq [
+      ["Approve as drawn (recommended)"],
+      ["Keep it, muted (recommended)"],
+      ["Other: Mark it as complete but label it as invalid to the ui and the MCP"],
+      ["Approve as drawn (recommended)"],
+      ["Esc keeps a draft for this session (recommended)"],
+    ]
+    qs.all?(&.answered?).should be_true
+  end
+
+  it "reads note 308's typed Other as a filled field (R2 after the strip)" do
+    q5c = BurlMd.questions(NOTE_308)[2]
+    q5c.items[2].filled_label.should eq "Other: "
+  end
+
+  it "keeps the stamp in raw, so a write still names the line as it is" do
+    q = only_question(body("## Q {single}", "", "- [x] 2026-10-05 2026-10-05 Yes", "- [ ] No"))
+    q.items[0].raw.should eq "- [x] 2026-10-05 2026-10-05 Yes"
+    q.items[0].text.should eq "Yes"
+  end
+
+  it "cuts one date under an open box, and the x form" do
+    q = only_question(body("## Q {multi}", "", "- [ ] 2026-10-05 Yes", "- [x] x 2026-10-05 2026-10-04 No"))
+    q.items.map(&.text).should eq ["Yes", "No"]
+  end
+
+  # burl-ff's break 1 (2026-10-05): the strip was keyed on the box, two
+  # dates under `[x]` and one under `[ ]`, but an answer write flips only
+  # the box. Unticking a 1.59.0-stamped line leaves both dates under an
+  # open box, which read as "2026-10-05 Other: ..." -- R2 missed it and
+  # a typed Other became a dated plain choice. Ruled: either stamp shape,
+  # whatever the box.
+  it "cuts both dates under an open box: an unticked stamped Other stays a field (R2)" do
+    q = only_question(body("## Q {single}", "", "- [x] Yes", "- [ ] 2026-10-05 2026-10-05 Other: Juniper"))
+    q.items[1].text.should eq "Other: Juniper"
+    q.items[1].filled_label.should eq "Other: "
+  end
+
+  it "cuts one date under a ticked box" do
+    q = only_question(body("## Q {multi}", "", "- [x] 2026-10-05 Yes", "- [ ] No"))
+    q.items.map(&.text).should eq ["Yes", "No"]
+  end
+
+  it "ACCEPTED COST: an option whose own words begin with a date loses it" do
+    q = only_question(body("## Which day? {single}", "", "- [ ] 2026-10-09 release", "- [ ] later"))
+    q.items[0].text.should eq "release"
+  end
+
+  # burl-ff's N1, ruled 2026-10-05: the strip is NOT applied to an R1
+  # field (a question's only item). What sits there was typed, and the
+  # natural answer to "when?" starts with a date. Choices and R2 lines
+  # still strip: the label after the dates says where the words begin.
+  it "keeps a typed short answer that starts with a date, exactly" do
+    ["2026-10-12 morning", "2026-10-09 2026-10-10"].each do |typed|
+      b = body("## When? {single}", "", "- [ ] ___")
+      after = BurlMd.apply(b, BurlMd.answer(b, only_question(b), 0, typed))
+      q = only_question(after)
+      q.answers.should eq [typed]
+      q.items[0].filled_label.should eq ""
+      # ...and refills from those exact words.
+      again = BurlMd.apply(after, BurlMd.answer(after, q, 0, typed + "!"))
+      only_question(again).answers.should eq [typed + "!"]
+    end
+  end
+
+  it "still strips a lone stamped Other: R2's label disambiguates" do
+    q = only_question(body("## Q {single}", "", "- [x] 2026-10-05 2026-10-05 Other: Juniper"))
+    q.answers.should eq ["Other: Juniper"]
+    q.items[0].filled_label.should eq "Other: "
+  end
+
+  it "ACCEPTED COST (N1): a short answer given in burl 1.59.0 shows its stamp" do
+    q = only_question(body("## Name it {single}", "", "- [x] 2026-10-05 2026-10-05 Juniper"))
+    q.answers.should eq ["2026-10-05 2026-10-05 Juniper"]
   end
 end

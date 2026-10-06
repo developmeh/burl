@@ -199,6 +199,7 @@ module Burl
         forget_embed_ticks!
         # Slice 6's numbers, before any block is drawn (app_citations.cr).
         arm_citations!(document, source)
+        arm_questions!(source) # plan 308 (app_question.cr)
         @md_indent = 0
         Markdown.blocks(document).each_with_index do |block, i|
           # ...unless an embed card just left its margin row here (plan note
@@ -287,7 +288,8 @@ module Burl
           # is now a refinement on top of the weight rather than the
           # whole of the distinction.
           face = level <= BOLD_HEADING_MAX_LEVEL ? Fonts::Face::Bold : Fonts::Face::Regular
-          append_wrapped(lines, inline_spans(node, Palette.heading, heading_size, face: face), indent)
+          # Plan 308: a question's heading hides its marker (app_question.cr).
+          append_heading(lines, node, heading_size, face, indent)
         when Markdown.list?(node)
           append_list(lines, node, indent)
         when Markdown.code_block?(node)
@@ -460,6 +462,9 @@ module Burl
                      "- "
                    end
           number += 1
+          # Plan 308: a question's option draws itself (app_question.cr).
+          found = item.tasklist_item? ? question_item_at(item.tasklist_item_line) : nil
+          next append_question_option(lines, item, found, indent) if found
           # #296's filter, the markdown half. `Task#done` dispatches to
           # `MarkdownTasks::Item#checked` for a GFM item and to
           # `TodoLine#done` for a todo.txt line, which is what lets one

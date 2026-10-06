@@ -361,7 +361,7 @@ describe Burl::MCP::Announcer do
         note = notes.create(nil, "Plan")
         announcer.polling?.should be_false
 
-        tools.call("burl_question_ask", JSON.parse(%({"note_id":#{note.id},"title":"Q","kind":"single","options":["A"]})))
+        tools.call("burl_question_ask", JSON.parse(%({"note_id":#{note.id},"title":"Q","kind":"single","options":["A","B"]})))
         announcer.polling?.should be_true
 
         theirs = Burl::Notes.new(other.db)

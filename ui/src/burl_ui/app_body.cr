@@ -732,7 +732,7 @@ module Burl
       #     same identity for the same reason and argues the invariant at
       #     length. It is nil for a note with no card, so expanding a tree
       #     row re-lays-out only a note that embeds something.
-      alias StructuredKey = {String?, Int64?, Int32, Int32, Array(RichText::Span), Array(DanglingLink), UInt64, Int32?, String?, Int32?, Int32, Bool, String?, Int32, Array(Int32), String, Int32, Array(Attachment), UInt64, RaylibWidgets::Fingerprint(RaylibWidgets::TreeView::Row(Note))?}
+      alias StructuredKey = {String?, Int64?, Int32, Int32, Array(RichText::Span), Array(DanglingLink), UInt64, Int32?, String?, Int32?, Int32?, String?, Int32?, Int32, Bool, String?, Int32, Array(Int32), String, Int32, Array(Attachment), UInt64, RaylibWidgets::Fingerprint(RaylibWidgets::TreeView::Row(Note))?}
       @body_structured_memo = RaylibWidgets::BodyMemo(Array(StyledLine)?, StructuredKey).new
 
       # Which columns of each logical line are the hidden half of a
@@ -1828,7 +1828,10 @@ module Burl
           # reason `#theme_type_char` is: `type:foo` is a scenario step,
           # and a field a script cannot type into is a field nothing
           # verifies.
-        when Mode::Tree then table_cell_type_char(ch)
+        when Mode::Tree
+          table_cell_type_char(ch)
+          # Plan 308's field: a no-op unless it has the caret, as above.
+          question_field_type_char(ch)
           # #507's saved-view query row, on `Mode::Tree`'s terms exactly:
           # `#view_query_type_char` is a no-op unless that field has the
           # keyboard, so what this says is that typing while a reference
@@ -3522,6 +3525,7 @@ module Burl
         key = {@body_format, @body_note_id, @settings.font_size, @body_pane_width,
                @rich_spans, @dangling_links, Palette.generation,
                @table_cell, table_cell_text, @table_cell_editor.try(&.cursor.col),
+               @question_field, question_field_text, question_field_caret,
                @settings.image_scale_percent_clamped, hide_completed_tasks?,
                @body_view, body_visible_rows, matrix_scroll_offsets,
                calendar_month_key, calendar_agenda_offset, @attachments,
