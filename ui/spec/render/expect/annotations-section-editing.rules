@@ -1,0 +1,15 @@
+# Plan 185 slice 3, frame C6's header: the same rows while editing, and
+# [expand all] at the header's right. The marks are drawn (S2a), which
+# nav mode cannot do yet.
+mode EditBody
+annotations 3
+annotation 0 | mine at the desk a line that so.. 3
+annotation 1 | third line remarked 1
+annotation 2 | (line deleted) a fourth line that.. [x]
+annotations_toggle [expand all]
+region context.annotations 1060 250 220 88
+region context.annotations.toggle 1217 250 57 22
+remarks_marked 2
+remark_cards 0
+# REFLOW moves down under the new section, one gap below it.
+region context.reflow 1060 344 220 66

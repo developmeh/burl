@@ -1,0 +1,6 @@
+# Plan 185 slice 3: item 21's ANNOTATIONS row clicked in nav mode. The
+# reading view scrolls so the line (row 20) is one row below the top:
+# 19, found through StyledSpan#src. Not the bottom (21, this note's
+# furthest scroll), which is what a scroll to "somewhere below" reads.
+mode Tree
+body_scroll 19

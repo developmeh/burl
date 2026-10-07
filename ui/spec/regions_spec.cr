@@ -76,6 +76,7 @@ describe Burl::UI::Regions do
       # constant would pass whatever the constant said, which is the one
       # thing it must not do.
       %w[context.backlinks context.attachments context.links_out
+        context.annotations context.annotations.toggle
         context.citations context.reflow context.extension context.todo
         context.tasks].each do |name|
         Burl::UI::Regions.promised?(name).should be_true

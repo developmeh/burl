@@ -402,6 +402,10 @@ class Manifest
   # note`, a missing line's with `(line missing)`. Empty where the
   # section is not drawn, and for a manifest that predates it.
   getter citations : Array(String)
+  # Its ANNOTATIONS rows, as drawn (plan 185 slice 3), and the header
+  # button's label (`""` with none). Empty for a manifest that predates them.
+  getter annotations : Array(String)
+  getter annotations_toggle : String
   # How far the body pane is scrolled, in rows; -1 for a manifest that
   # predates the field.
   getter body_scroll : Int32
@@ -807,6 +811,8 @@ class Manifest
     @attachments = j["attachments"]?.try(&.as_a.map(&.as_s)) || [] of String
     @links_out = j["links_out"]?.try(&.as_a.map(&.as_s)) || [] of String
     @citations = j["citations"]?.try(&.as_a.map(&.as_s)) || [] of String
+    @annotations = j["annotations"]?.try(&.as_a.map(&.as_s)) || [] of String
+    @annotations_toggle = j["annotations_toggle"]?.try(&.as_s) || ""
     @body_scroll = j["body_scroll"]?.try(&.as_i) || -1
     @task_counts = j["task_counts"]?.try(&.as_s) || ""
     @completed_tasks = j["completed_tasks"]?.try(&.as_s) || ""
@@ -1915,6 +1921,9 @@ class Rules
   #   attachments outline.md (1.2 KB), talk.pdf (link)
   #   links_out Getting started, Stroage engine (new)
   #   citations 1  A nested note, 2  Getting started (line missing)
+  #   annotations 3
+  #   annotation 0 | mine at the desk 2
+  #   annotations_toggle [expand all]
   #   body_scroll 12
   #   task_counts 3 open - 1 done
   #   completed_tasks hidden
@@ -3840,6 +3849,31 @@ class Rules
         got_links = @manifest.links_out.map { |t| t.lchop("-> ") }
         check "links_out: expected #{expected_links.inspect}, got #{got_links.inspect}" do
           got_links == expected_links
+        end
+      when "annotations"
+        # `annotations <n>` -- how many ANNOTATIONS rows were drawn (plan
+        # 185 slice 3); 0 where the section is absent, which is every note
+        # with no remark.
+        want_annotation_rows = parts[1].to_i
+        check "annotations: expected #{want_annotation_rows} rows, got #{@manifest.annotations.inspect}" do
+          @manifest.annotations.size == want_annotation_rows
+        end
+      when "annotation"
+        # `annotation <i> <row as drawn>` -- one row, whole: `| first words
+        # 2` for a line, `| (line deleted) snapshot [x]` for an orphan. One
+        # row per rule, because a row's words may hold a comma.
+        annotation_index = parts[1].to_i
+        want_annotation_row = line.split(' ', 3)[2]? || ""
+        check "annotation #{annotation_index}: expected #{want_annotation_row.inspect}, got #{@manifest.annotations[annotation_index]?.inspect}" do
+          @manifest.annotations[annotation_index]? == want_annotation_row
+        end
+      when "annotations_toggle"
+        # `annotations_toggle [expand all]` / `[collapse all]`, or `none`
+        # where the header carries no button (frame C6).
+        want_annotations_toggle = line.split(' ', 2)[1]? || ""
+        want_annotations_toggle = "" if want_annotations_toggle == "none"
+        check "annotations_toggle: expected #{want_annotations_toggle.inspect}, got #{@manifest.annotations_toggle.inspect}" do
+          @manifest.annotations_toggle == want_annotations_toggle
         end
       when "citations"
         # The CONTEXT column's CITATIONS rows (plan note 188, slice 6, frame

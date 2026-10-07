@@ -1,0 +1,8 @@
+# Plan 185 slice 3: dismissed, then away to the next note and back. The
+# dismissal is the session's (Paul, 2026-10-06), so the row stays gone
+# across the reload that selecting the note again performs.
+mode Tree
+annotations 2
+annotation 0 | mine at the desk a line that so.. 3
+annotation 1 | third line remarked 1
+region context.annotations 1060 250 220 66

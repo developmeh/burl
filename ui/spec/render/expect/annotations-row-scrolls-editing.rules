@@ -1,0 +1,8 @@
+# Plan 185 slice 3: the same click while editing. The source editor
+# scrolls to 19 by its visual rows, and stays: the caret's follow does
+# not snap it back to the caret on the last line (21). A scripted click
+# reaches `#handle_click` directly, so whether a REAL press stays in the
+# editor (`in_context_controls`) is the real-display pass's, not this.
+mode EditBody
+body_scroll 19
+annotations_toggle [expand all]

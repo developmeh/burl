@@ -2034,7 +2034,8 @@ module Burl
                                in_todo_controls?(mx, my) ||
                                in_tasks_filter_controls?(mx, my) ||
                                in_matrix_view_controls?(mx, my) ||
-                               in_view_menu_button_controls?(mx, my))
+                               in_view_menu_button_controls?(mx, my) ||
+                               in_annotations_controls?(mx, my))
         # #338's mark, asked on the same terms as `toolbar_button`
         # above: only for a press that could land on it, and reduced to
         # the yes/no the routing table consults. The block is empty for

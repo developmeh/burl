@@ -514,6 +514,7 @@ module Burl
         list << backlinks_section
         list << attachments_section
         list << links_out_section
+        list << annotations_section if annotations_section_visible?
         list << citations_section if citations_section_visible?
         if reflow_section_visible?
           list << reflow_section
@@ -1087,6 +1088,7 @@ module Burl
         when "context.backlinks"   then context_backlinks_top
         when "context.attachments" then context_attachments_top
         when "context.links_out"   then context_links_out_top
+        when "context.annotations" then annotations_section_visible? ? context_annotations_top : nil
         when "context.citations"   then citations_section_visible? ? context_citations_top : nil
         when "context.reflow"      then reflow_section_visible? ? context_reflow_top : nil
         when "context.extension"   then extension_section_visible? ? context_extension_top : nil
@@ -2035,6 +2037,8 @@ module Burl
           parts.map(&.[0]), CONTEXT_LINK_OUT_MARKER,
           record: @drawn_links_out, dimmed_from: @links_out.size,
           suffixes: parts.map(&.[1]))
+        # Plan 185 slice 3 (frames A7, C6): the note's margin as a list.
+        draw_annotations_section(x)
         # Plan note 188, slice 6 (frame C4): the citations, by number.
         draw_citations_section(x)
         # #158's REFLOW controls (`app_reflow.cr`), last in the column
