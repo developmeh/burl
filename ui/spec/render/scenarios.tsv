@@ -6595,6 +6595,14 @@ renameundo-create-undo	expand-all,follow-link:burl://note/0de0000000000000000000
 renameundo-create-undo-real-ghost	expand-all,follow-link:burl://note/0de00000000000000000000000000006,create-sibling,select-all,clipboard:Ghost,paste,rename-commit,undo,undo,follow-link:burl://note/0de00000000000000000000000000006,create-sibling,select-all,clipboard:Ghost,paste,rename-commit,follow-link:burl://note/0de00000000000000000000000000002	4	1280x800
 renameundo-create-undo-real-ghost-click	expand-all,follow-link:burl://note/0de00000000000000000000000000006,create-sibling,select-all,clipboard:Ghost,paste,rename-commit,undo,undo,follow-link:burl://note/0de00000000000000000000000000006,create-sibling,select-all,clipboard:Ghost,paste,rename-commit,follow-link:burl://note/0de00000000000000000000000000002,click:482:21	4	1280x800
 
+# Plan 285 backlog (lane-undorefuse): an undo or redo with nothing on its
+# stack says so in the footer and arms no save. (When another program's
+# change dropped a non-empty history, the words name that -- a real-display
+# probe, ro-audit-undo-real.sh on note 285, because a script runs before
+# any outside write can land.)
+undo-empty-history	undo	4	1280x800
+redo-empty-history	redo	4	1280x800
+
 # --- plan 185 S2c: the remark card under a line ----------------------
 #
 # A card is reached with `remark-toggle:row`, because a scripted

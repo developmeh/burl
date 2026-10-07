@@ -51,6 +51,7 @@ module Burl
       def initialize(@notes : Notes, @tree : RaylibWidgets::TreeView(Note))
         @undo = [] of Edit
         @redo = [] of Edit
+        @history_dropped = false
       end
 
       # Drops both stacks, for when the database has changed underneath
@@ -89,7 +90,14 @@ module Burl
       # way to drop the history was building a whole new controller,
       # which `App#reset_to!` does because it is throwing away the tree
       # as well.
+      # Whether the last `#clear_history!` threw away edits that were
+      # there, and nothing has been pushed since -- so an undo that finds
+      # nothing can say WHY (plan 285 backlog, lane-undorefuse): another
+      # program's change dropped the history, by the design above.
+      getter? history_dropped : Bool
+
       def clear_history! : Nil
+        @history_dropped = true unless @undo.empty? && @redo.empty?
         @undo.clear
         @redo.clear
       end
@@ -102,20 +110,27 @@ module Burl
         !@redo.empty?
       end
 
-      def undo : Nil
+      # True when there was an edit to undo and it ran. False, doing
+      # nothing, on an empty stack -- the caller says so and arms no save
+      # (plan 285 backlog, lane-undorefuse: master armed the tail for an
+      # undo that changed nothing).
+      def undo : Bool
         edit = @undo.pop?
-        return unless edit
+        return false unless edit
         edit.undo_it.call
         refresh
         @redo << edit
+        true
       end
 
-      def redo : Nil
+      # `#undo`'s mirror, with the same answer.
+      def redo : Bool
         edit = @redo.pop?
-        return unless edit
+        return false unless edit
         edit.do_it.call
         refresh
         @undo << edit
+        true
       end
 
       # Enter: a new sibling right after the selected row, same parent
@@ -615,6 +630,7 @@ module Burl
       # already expects from every other editor with undo.
       private def push_edit(edit : Edit) : Nil
         @undo << edit
+        @history_dropped = false
         @redo.clear
         refresh
       end
