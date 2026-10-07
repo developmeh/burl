@@ -916,7 +916,7 @@ module Burl
       # made with nobody typing, and it must be carried to disk by the
       # same save. The two passes are one per grammar and each refuses
       # the other's format, so exactly one of them ever does anything.
-      private def leave_body_editor! : Nil
+      private def leave_body_editor! : Bool
         # An open remark editor goes first, keeping a non-empty draft for
         # the session (plan 185 S2d): leaving the editor is leaving the
         # card it sits in.
@@ -934,10 +934,53 @@ module Burl
         # typing. What the flush also did on a clean leave -- merge a
         # second writer's lines into the buffer -- is the frame's external
         # change poll's job once the editor is gone (clean_leave_spec.cr).
-        flush_body! if @body_autosaver.dirty?
+        #
+        # **Asked of the content as well as the flag** (plan 285's backlog,
+        # 2026-10-07): an edit that reached the buffer without marking the
+        # saver was neither flushed here nor autosaved, and the next reload
+        # discarded it. Unreachable by lane-cleanleave's trace today; the
+        # commit's gate met the same shape (lane-busyfreeze). An unchanged
+        # buffer still writes nothing.
+        #
+        # **Refused at once under a held lock, and the editor stays open**
+        # (plan 285, note 400; coordinator, 2026-10-07). The flush asks
+        # once, as the autosave does, and a refusal is the autosave's: the
+        # backoff retries it, and the footer says `waiting N s`. False tells
+        # the caller the leave did not happen, so nothing after it may
+        # discard the buffer. Master had neither: its 5 s wait raised out
+        # of here, and it survived a real hold only because its own frozen
+        # window took the key after the release.
+        if (@body_autosaver.dirty? || body_differs_from_base?) && !flush_body_or_defer!
+          @mode = Mode::EditBody
+          return false
+        end
         # #476: the reading caret lands where the editor's was -- last, so
         # it reads the position after the stamp and the flush moved it.
         read_take_from_editor!
+        true
+      end
+
+      # A click routed only once the editor is really left (note 400): a
+      # leave refused under a held lock keeps the editor, and the click
+      # with it. A block rather than an `if` at each call site because
+      # `#update_edit_body` sits at the complexity limit.
+      private def leave_body_editor_then(&) : Nil
+        yield if leave_body_editor!
+      end
+
+      # Does the buffer say anything the store does not? Asked of
+      # `@body_base` -- the blocks `#flush_body!` itself merges against,
+      # advanced by every flush -- in memory: no read, no lock, one pass.
+      # Equivalent to "would a flush write anything of mine": a line with
+      # no id is new, and a known id whose text moved is an edit. A second
+      # writer's change is not in it, which is the external-change
+      # reload's business, not this flush's.
+      private def body_differs_from_base? : Bool
+        return true unless @body_editor.line_count == @body_base.size
+        @body_base.each_with_index do |block, row|
+          return true unless @body_editor.line_id(row) == block.stable_id && @body_editor.line(row) == block.text
+        end
+        false
       end
 
       # Did **this** editing session write buffer row *row*?
@@ -2192,8 +2235,7 @@ module Burl
           # entirely in getting there. `PressRoute` asks the pane
           # rectangles, and `press_route_spec.cr` puts a press on the
           # footer and reads the answer.
-          leave_body_editor!
-          handle_right_click(mx, my)
+          leave_body_editor_then { handle_right_click(mx, my) }
           return
         in PressRoute::Gesture::ClickContextControls
           # The CONTEXT column's REFLOW controls (#158), its EXTENSION
@@ -2239,8 +2281,7 @@ module Burl
           # "hidden mode" feel this is removing. The CONTEXT column is in
           # for the same reason as the tree pane: a click there means
           # something (open an attachment, press `+ add file`).
-          leave_body_editor!
-          handle_click(mx, my)
+          leave_body_editor_then { handle_click(mx, my) }
           return
         in PressRoute::Gesture::Leave
           # The same click-away, landing somewhere with nothing to route

@@ -1367,7 +1367,7 @@ module Burl
         replace_body_row!(row, moved)
         sync_rich_spans!(before, body_text)
         @body_autosaver.edited
-        flush_body!
+        flush_body_or_defer!
       end
 
       # The outline round the quadrant a release would drop into, drawn

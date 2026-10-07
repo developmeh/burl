@@ -1108,7 +1108,7 @@ module Burl
         end
         @body_scroll.follow!
         @body_editor.insert_text(InlineDrops.image_tag(filename))
-        flush_body!
+        flush_body_or_defer!
 
         @link_status = Footer.attached_file(filename, note.title)
         @link_status_frame = @frame

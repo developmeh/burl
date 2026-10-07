@@ -308,7 +308,7 @@ module Burl
         # both carry this pair for the same two reasons.
         sync_rich_spans!(before, body_text)
         @body_autosaver.edited
-        flush_body!
+        flush_body_or_defer!
       end
 
       # A click on a question's option (plan 308, slice 2): answered

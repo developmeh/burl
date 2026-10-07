@@ -84,7 +84,8 @@ module Burl
       def enter_decorate! : Nil
         return unless @mode == Mode::Tree || @mode == Mode::EditBody || @mode == Mode::Search
         @decorate_return = @mode == Mode::Search ? Mode::Search : Mode::Tree
-        leave_body_editor! if @mode == Mode::EditBody
+        # A leave refused under a held lock (note 400) stays in the editor.
+        return if @mode == Mode::EditBody && !leave_body_editor!
         @mode = Mode::Decorate
         @decorate_chain = [] of Regions::Region
         @decorate_level = 0

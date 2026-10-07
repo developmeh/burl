@@ -1094,6 +1094,11 @@ if script = ENV["BURL_UI_SCRIPT"]?
     # Open 360: an edit while another process holds the file is silently
     # ignored (Paul, note 257) -- no flash, unlike the arm above. The
     # footer's chip and its count are the whole explanation.
+  rescue Burl::WriteRefused | Burl::Database::CheckpointBusy
+    # Plan 285, note 400: the last line, not the handling (see the frame
+    # loop's rescue below). The footer counts `waiting N s`, and
+    # the autosave retries.
+    app.note_write_refused!
   end
 end
 
@@ -1102,6 +1107,13 @@ end
 # from the middle of a frame this loop is still in the middle of running.
 # Both ways out land on the same `app.shutdown!` below, so quitting from
 # the menu saves exactly as much as closing the window does.
+#
+# **And neither leaves until what quitting keeps is in the file** (plan
+# 285, note 400). `App#leave_frame_loop?` asks `#ready_to_quit?`, which
+# waits out one ordinary `busy_timeout` per frame while another
+# connection holds the lock. The window is frozen up to 5 s at a time and
+# draws `waiting N s` in between, until the write lands. A WM's
+# force-quit or a kill still ends the process, and the edit with it.
 # #324's prototype, and off unless `BURL_UI_COMPOSITE=1` says otherwise.
 # Constructed here rather than inside `App` because it owns a GL
 # resource whose lifetime is this window's, which is the one thing this
@@ -1121,7 +1133,7 @@ pacer = Burl::UI::Pacer.new(app.settings)
 # ticks first in the frame and what one line is.
 frame_log = Burl::UI::FrameLog.from_env
 
-until Raylib.close_window? || app.quit_requested?
+until app.leave_frame_loop?(Raylib.close_window?)
   frame_log.try(&.tick)
   Burl::UI::FramePin.check!
 
@@ -1247,6 +1259,15 @@ until Raylib.close_window? || app.quit_requested?
   # loop should rescue *broadly* is a live question on *Open* with its
   # own tradeoffs, and answering it by accident here would be the wrong
   # way to settle it.
+  #
+  # Plan 285, note 400 (coordinator, 2026-10-07) adds `WriteRefused` and
+  # `CheckpointBusy` -- another connection's lock, the narrowest pair
+  # that names it -- as a last line only. Every `#flush_body!` caller
+  # that edits before it writes handles its own refusal, and one that
+  # flushes first has changed nothing when it lands here. Other writes
+  # refused here (a rename, a format change) took the window down on
+  # master; this change did not enumerate them. The broad question above
+  # stays open.
   begin
     app.update
   rescue Burl::NewerFileRefused
@@ -1260,6 +1281,11 @@ until Raylib.close_window? || app.quit_requested?
     # Open 360: an edit while another process holds the file is silently
     # ignored (Paul, note 257) -- no flash, unlike the arm above. The
     # footer's chip and its count are the whole explanation.
+  rescue Burl::WriteRefused | Burl::Database::CheckpointBusy
+    # Plan 285, note 400: the last line, not the handling (see the
+    # paragraph above the loop). The footer counts `waiting N s`, and
+    # the autosave retries.
+    app.note_write_refused!
   end
 
   # #394. `App#start_serving!` is the first `spawn` this codebase has

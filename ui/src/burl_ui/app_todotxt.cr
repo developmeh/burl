@@ -634,7 +634,7 @@ module Burl
         # after it. Same call and same reason as `#replace_word!`'s.
         sync_rich_spans!(before, after)
         @body_autosaver.edited
-        flush_body!
+        flush_body_or_defer!
       end
 
       # The creation date to give the task on buffer row *row*, falling

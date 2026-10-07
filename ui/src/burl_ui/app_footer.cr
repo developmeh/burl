@@ -211,6 +211,15 @@ module Burl
         # sentence, because nothing below is true while nothing can be
         # written: an edit that failed is ignored silently, as ruled.
         return Footer.waiting(held_waiting_seconds) if held_elsewhere?
+        # The same drawn state for an autosave another process's lock has
+        # refused for TORN_READ_SECONDS_BEFORE_NOTICE (plan 285; the
+        # coordinator's ruling (i)): the window keeps drawing and the save
+        # keeps retrying, and this is the footer saying why it has not
+        # happened. Before the two seconds an ordinary contention stays
+        # invisible, as #313 wants.
+        if waited = write_waiting_seconds
+          return Footer.waiting(waited)
+        end
         # An import link this session did not use (#520 S3): refused for
         # naming this machine, or cancelled at the picker. Said in the
         # slot that would otherwise read "unsaved -- never written", and
