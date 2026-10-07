@@ -646,6 +646,9 @@ module Burl
         # sits exactly where the section below it used to start, so
         # asking the lists first would resolve the click against a
         # section that is no longer there.
+        # Plan 185 slice 3: [expand all] sits ON the ANNOTATIONS header row,
+        # so it is asked before the chevron, which claims the whole row.
+        return if handle_annotations_toggle_click(px, py)
         if section = context_section_header_at(px, py)
           toggle_context_section!(section)
           return
@@ -702,6 +705,9 @@ module Burl
           end
           return
         end
+        # Plan 185 slice 3: an ANNOTATIONS row scrolls to its line, and an
+        # orphan's `[x]` dismisses it (its header button is asked above).
+        return if handle_annotations_click(px, py)
         # Plan note 188, slice 6: a CITATIONS row scrolls to its card.
         if number = citation_row_at(px, py)
           scroll_to_citation!(number)

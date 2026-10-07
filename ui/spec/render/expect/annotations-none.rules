@@ -1,0 +1,7 @@
+# Plan 185 slice 3, the absence control: a note with no remark draws no
+# ANNOTATIONS section, and REFLOW sits where it always did, under LINKS
+# OUT.
+mode EditBody
+annotations 0
+annotations_toggle none
+region context.reflow 580 250 220 66

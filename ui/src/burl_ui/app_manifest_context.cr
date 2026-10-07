@@ -114,6 +114,13 @@ module Burl
         j.field "links_out" do
           j.array { @drawn_links_out.each { |t| j.string t } }
         end
+        # Plan 185 slice 3 (frames A7, C6): the ANNOTATIONS rows as drawn,
+        # `| first words 3` and `| (line deleted) snapshot [x]`, and the
+        # header button's label, `""` on a frame with none.
+        j.field "annotations" do
+          j.array { drawn_annotation_rows.each { |t| j.string t } }
+        end
+        j.field "annotations_toggle", drawn_annotations_toggle
         # Plan note 188, slice 6 (frame C4): the CITATIONS rows as drawn,
         # `1  A nested note`, and a missing line's with `(line missing)`.
         j.field "citations" do

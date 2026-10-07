@@ -1,0 +1,15 @@
+# Plan 185 slice 3, frame A7 at 1280x800, nav mode: ANNOTATIONS after
+# LINKS OUT. One row per remarked line with its count (C6's rows: no
+# author, Paul 2026-10-06), then the orphan -- line 3, deleted by a
+# second writer -- muted, with its line's snapshot and a dismiss.
+mode Tree
+annotations 3
+annotation 0 | mine at the desk a line that so.. 3
+annotation 1 | third line remarked 1
+annotation 2 | (line deleted) a fourth line that.. [x]
+# Under LINKS OUT's (none) at y 228, one section gap down.
+region context.annotations 1060 250 220 88
+# No [expand all] in nav mode: no card is drawn there until slice 4.
+annotations_toggle none
+# The remark is retired, not deleted, and is not a remarked line.
+remarked_lines 2

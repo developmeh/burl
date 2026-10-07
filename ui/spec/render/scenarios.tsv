@@ -6646,3 +6646,45 @@ remark-new-cancelled	expand-all,edit-body,select-all,clipboard:mine at the desk\
 # mode is EditBody, the draft is on the clipboard, and the footer says
 # so. Before the fix the body did not reload under EditRemark at all.
 remark-line-removed-while-typing	expand-all,edit-body,select-all,clipboard:mine at the desk\na plain line under it\nthird line remarked,paste,annotate:0:is this still true after the 542 rebuild or did the page count move when it ran?,annotate:0:yes re-measured on 3bdcc200 and the rules line still holds,annotate:0:then note it in HANDOFF under the standing facts,annotate:2:check this against the golden before the lane is briefed,remark-toggle:2,remark-begin:2,type:draft text,remote-delete:2	4	1280x800
+
+# --- plan 185 slice 3: CONTEXT's ANNOTATIONS section ------------------
+#
+# One world for every scenario here: four lines, three remarks on line 0
+# and one on line 2, and a fifth remark on line 3, which a second writer
+# then deletes (`remote-delete:3`, the real Notes#merge_body). The last
+# line, so no line inherits its id by position (the F3 scenario above
+# says why), and its remark is retired by the trigger on `blocks`:
+# an orphan made the way one is really made.
+#
+# Frame A7 at its own 1280x800, in nav mode: ANNOTATIONS after LINKS
+# OUT, one row per remarked line with its count (C6's rows; no author,
+# Paul 2026-10-06), then the orphan, muted, with its line's snapshot and
+# a dismiss. No [expand all] in nav mode: no card is drawn there yet.
+annotations-section	expand-all,edit-body,select-all,clipboard:mine at the desk a line that somebody remarked on while it was being edited\na plain line under it\nthird line remarked\na fourth line that goes,paste,annotate:0:is this still true after the 542 rebuild,annotate:0:yes re-measured and the rules line still holds,annotate:0:then note it in HANDOFF,annotate:2:check this against the golden,annotate:3:this line is about to go,remote-delete:3,escape	4	1280x800
+# Frame C6's header, editing: the same rows, and [expand all].
+annotations-section-editing	expand-all,edit-body,select-all,clipboard:mine at the desk a line that somebody remarked on while it was being edited\na plain line under it\nthird line remarked\na fourth line that goes,paste,annotate:0:is this still true after the 542 rebuild,annotate:0:yes re-measured and the rules line still holds,annotate:0:then note it in HANDOFF,annotate:2:check this against the golden,annotate:3:this line is about to go,remote-delete:3	4	1280x800
+# C6: [expand all] pressed (`click:` on the button, through
+# `#handle_click`): both remarked lines' cards open, each ending in
+# "+ add remark" and no editor, and the button now says [collapse all].
+annotations-expand-all	expand-all,edit-body,select-all,clipboard:mine at the desk a line that somebody remarked on while it was being edited\na plain line under it\nthird line remarked\na fourth line that goes,paste,annotate:0:is this still true after the 542 rebuild,annotate:0:yes re-measured and the rules line still holds,annotate:0:then note it in HANDOFF,annotate:2:check this against the golden,annotate:3:this line is about to go,remote-delete:3,click:1240:261	4	1280x800
+# ...pressed again: every card closed, back to [expand all]. The frame
+# must equal annotations-section-editing's.
+annotations-collapse-all	expand-all,edit-body,select-all,clipboard:mine at the desk a line that somebody remarked on while it was being edited\na plain line under it\nthird line remarked\na fourth line that goes,paste,annotate:0:is this still true after the 542 rebuild,annotate:0:yes re-measured and the rules line still holds,annotate:0:then note it in HANDOFF,annotate:2:check this against the golden,annotate:3:this line is about to go,remote-delete:3,click:1240:261,click:1240:261	4	1280x800
+# The orphan's [x], in nav mode: its row goes and the header counts four.
+# Then away to the next note and back: the dismissal is remembered for
+# the session, so the row stays gone. Nothing is written (Paul,
+# 2026-10-06); the remark stays retired.
+annotations-orphan-dismissed	expand-all,edit-body,select-all,clipboard:mine at the desk a line that somebody remarked on while it was being edited\na plain line under it\nthird line remarked\na fourth line that goes,paste,annotate:0:is this still true after the 542 rebuild,annotate:0:yes re-measured and the rules line still holds,annotate:0:then note it in HANDOFF,annotate:2:check this against the golden,annotate:3:this line is about to go,remote-delete:3,escape,click:1265:327	4	1280x800
+annotations-orphan-dismissed-kept	expand-all,edit-body,select-all,clipboard:mine at the desk a line that somebody remarked on while it was being edited\na plain line under it\nthird line remarked\na fourth line that goes,paste,annotate:0:is this still true after the 542 rebuild,annotate:0:yes re-measured and the rules line still holds,annotate:0:then note it in HANDOFF,annotate:2:check this against the golden,annotate:3:this line is about to go,remote-delete:3,escape,click:1265:327,down,up	4	1280x800
+# The control for -kept: `down` alone. The next note has no remark, so
+# no section -- which is what shows `down,up` really left and came back.
+annotations-orphan-dismissed-away	expand-all,edit-body,select-all,clipboard:mine at the desk a line that somebody remarked on while it was being edited\na plain line under it\nthird line remarked\na fourth line that goes,paste,annotate:0:is this still true after the 542 rebuild,annotate:0:yes re-measured and the rules line still holds,annotate:0:then note it in HANDOFF,annotate:2:check this against the golden,annotate:3:this line is about to go,remote-delete:3,escape,click:1265:327,down	4	1280x800
+# A forty-item list with remarks on items 5 and 21 (rows 4 and 20), at burl's own
+# 800x450, where item 21 is below the fold. The control first: no click,
+# body_scroll 0. Then a click on item 21's row scrolls the body so the
+# line is one row below the top, in nav mode and while editing.
+annotations-long-note	expand-all,edit-body,select-all,clipboard:- item 1\n- item 2\n- item 3\n- item 4\n- item 5\n- item 6\n- item 7\n- item 8\n- item 9\n- item 10\n- item 11\n- item 12\n- item 13\n- item 14\n- item 15\n- item 16\n- item 17\n- item 18\n- item 19\n- item 20\n- item 21\n- item 22\n- item 23\n- item 24\n- item 25\n- item 26\n- item 27\n- item 28\n- item 29\n- item 30\n- item 31\n- item 32\n- item 33\n- item 34\n- item 35\n- item 36\n- item 37\n- item 38\n- item 39\n- item 40,paste,annotate:4:near the top,annotate:20:below the fold,escape
+annotations-row-scrolls	expand-all,edit-body,select-all,clipboard:- item 1\n- item 2\n- item 3\n- item 4\n- item 5\n- item 6\n- item 7\n- item 8\n- item 9\n- item 10\n- item 11\n- item 12\n- item 13\n- item 14\n- item 15\n- item 16\n- item 17\n- item 18\n- item 19\n- item 20\n- item 21\n- item 22\n- item 23\n- item 24\n- item 25\n- item 26\n- item 27\n- item 28\n- item 29\n- item 30\n- item 31\n- item 32\n- item 33\n- item 34\n- item 35\n- item 36\n- item 37\n- item 38\n- item 39\n- item 40,paste,annotate:4:near the top,annotate:20:below the fold,escape,click:640:305
+annotations-row-scrolls-editing	expand-all,edit-body,select-all,clipboard:- item 1\n- item 2\n- item 3\n- item 4\n- item 5\n- item 6\n- item 7\n- item 8\n- item 9\n- item 10\n- item 11\n- item 12\n- item 13\n- item 14\n- item 15\n- item 16\n- item 17\n- item 18\n- item 19\n- item 20\n- item 21\n- item 22\n- item 23\n- item 24\n- item 25\n- item 26\n- item 27\n- item 28\n- item 29\n- item 30\n- item 31\n- item 32\n- item 33\n- item 34\n- item 35\n- item 36\n- item 37\n- item 38\n- item 39\n- item 40,paste,annotate:4:near the top,annotate:20:below the fold,click:640:305
+# The absence control for the section: a note with no remark draws none.
+annotations-none	expand-all,edit-body,select-all,clipboard:a line nobody remarked on,paste

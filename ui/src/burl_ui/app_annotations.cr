@@ -70,13 +70,14 @@ module Burl
       def refresh_body_remarks! : Nil
         @remarked_lines = @db.remarked_line_count
         counts = {} of String => Int32
-        if id = @body_note_id
-          @notes.annotations(id).each do |remark|
-            next if remark.retired?
-            counts[remark.line_stable_id] = counts.fetch(remark.line_stable_id, 0) + 1
-          end
+        remarks = (id = @body_note_id) ? @notes.annotations(id) : [] of Burl::Annotations::Annotation
+        remarks.each do |remark|
+          next if remark.retired?
+          counts[remark.line_stable_id] = counts.fetch(remark.line_stable_id, 0) + 1
         end
         @body_remarks = counts
+        # Slice 3's CONTEXT rows, off the same read (app_annotations_context.cr).
+        rebuild_annotation_rows!(remarks)
       end
 
       def remarked_lines : Int32

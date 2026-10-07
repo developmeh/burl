@@ -1,0 +1,8 @@
+# Plan 185 slice 3: the orphan's [x] pressed in nav mode. Its row goes
+# and the section is one row shorter; the two lines' rows stay.
+mode Tree
+annotations 2
+annotation 0 | mine at the desk a line that so.. 3
+annotation 1 | third line remarked 1
+region context.annotations 1060 250 220 66
+remarked_lines 2

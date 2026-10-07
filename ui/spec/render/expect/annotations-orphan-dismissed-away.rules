@@ -1,0 +1,5 @@
+# Plan 185 slice 3: the control for annotations-orphan-dismissed-kept.
+# One `down` lands on a note with no remark: no ANNOTATIONS section. So
+# the `down,up` there really left the remarked note and came back.
+mode Tree
+annotations 0

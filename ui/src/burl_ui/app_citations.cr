@@ -424,9 +424,11 @@ module Burl
           bound: context_row_bound("context.citations"))
       end
 
-      # After LINKS OUT, and the top of whatever followed LINKS OUT before.
+      # After LINKS OUT -- and after ANNOTATIONS when that is drawn (plan
+      # 185 slice 3, app_annotations_context.cr) -- and the top of
+      # whatever followed LINKS OUT before.
       def context_citations_top : Int32
-        context_links_out_top + links_out_section.height(ROW_HEIGHT) + CONTEXT_SECTION_GAP
+        context_after_annotations_top
       end
 
       # Where the REFLOW / EXTENSION / TODO slot starts: under CITATIONS

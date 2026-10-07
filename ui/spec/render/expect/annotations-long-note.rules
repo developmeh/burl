@@ -1,0 +1,8 @@
+# Plan 185 slice 3, the control for the two scroll scenarios: the same
+# forty-item note, no click, so the body sits at the top. A scrolled
+# body and a short one photograph alike, so the offset is the number.
+mode Tree
+body_scroll 0
+annotations 2
+annotation 0 | - item 5 1
+annotation 1 | - item 21 1
