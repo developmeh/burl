@@ -119,8 +119,8 @@ module Burl
           # that class funnels through, and `edit_controller_spec.cr`
           # counts it per verb so a verb added without it is a failing
           # example.
-          "undo" => -> { @ctl.undo; @tail_autosaver.edited },
-          "redo" => -> { @ctl.redo; @tail_autosaver.edited },
+          "undo" => -> { clear_status!; @ctl.undo; @tail_autosaver.edited },
+          "redo" => -> { clear_status!; @ctl.redo; @tail_autosaver.edited },
 
           "rename" => -> { begin_rename!; nil },
           # The other half of a rename, and the half that had no entry

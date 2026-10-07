@@ -3,3 +3,6 @@ mode Tree
 body_text Host [[Ghost::0de00000000000000000000000000006]] here.
 body_links_dangling none
 links_out Ghost
+# Plan 285 backlog (lane-footertruth): the rename announces what it
+# bound -- the presence control for the undo examples below.
+footer_file linked 1 note to "Ghost"
