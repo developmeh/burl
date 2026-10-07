@@ -91,10 +91,23 @@ grep -rl --binary-files=text -F -e "$tmp/" "$dir" > "$hits" 2>/dev/null || true
 # convenience -- `$OUT_DIR` is the same string for every file in a given
 # build and is whatever the caller chose, so it cannot be the thing that
 # differs between two builds of one derivation.
+#
+# The match is the WHOLE path, and the exemption is "is `$OUT_DIR` or
+# under it". It used to stop at the first component under `$tmp` and then
+# ask whether that fragment contained `$OUT_DIR`, which holds only when
+# `$OUT_DIR` sits directly under `$tmp` (the default `mktemp -d`); an
+# explicit `$OUT_DIR` deeper down fired on every artefact (plan 283,
+# lane-harnessclean). `index`, not a regex: `$OUT_DIR` is a path, not a
+# pattern. A path that merely starts with `$OUT_DIR`'s name is not under it.
+outdir="${dir%/}"
 : > "$found"
 while IFS= read -r file; do
-  offenders="$(grep -ho --binary-files=text -E "[^ \"']*${tmp}/[A-Za-z0-9._-]+" "$file" |
-    grep -vF --binary-files=text -e "$dir" | sort -u)"
+  offenders="$(grep -ho --binary-files=text -E "[^ \"']*${tmp}/[A-Za-z0-9._/-]+" "$file" |
+    awk -v d="$outdir" '{
+      i = index($0, d); after = substr($0, i + length(d), 1)
+      if (i && (after == "/" || after == "")) next
+      print
+    }' | sort -u)"
   [ -n "$offenders" ] || continue
   {
     printf '  %s\n' "${file#"$dir"/}"

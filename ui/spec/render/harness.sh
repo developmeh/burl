@@ -247,14 +247,9 @@ clean_env=(PATH="$PATH" TMPDIR="${TMPDIR:-/tmp}" TZ=UTC)
 for v in DISPLAY XAUTHORITY LD_LIBRARY_PATH LIBGL_DRIVERS_PATH LIBGL_ALWAYS_SOFTWARE; do
   [ -n "${!v:-}" ] && clean_env+=("$v=${!v}")
 done
-# The instruments' HOME: empty, private, gone at exit. Not the person's
-# (magick reads ~/.config/ImageMagick), and not `$OUT_DIR`, which in the
-# sandbox is the store output.
-instrument_home="$(mktemp -d "${TMPDIR:-/tmp}/burl-harness-home.XXXXXX")"
-clean() { env -i "${clean_env[@]}" HOME="$instrument_home" "$@"; }
-
 scenario_tmp=""
 demo_tmp=""
+instrument_home=""
 tmp_created=()
 cleanup_scenario() {
   [ -n "${scenario_tmp:-}" ] && rm -rf "$scenario_tmp"
@@ -262,7 +257,25 @@ cleanup_scenario() {
   scenario_tmp=""
   demo_tmp=""
 }
-trap 'cleanup_scenario; rm -rf "$instrument_home"' EXIT
+# Installed before the first `mktemp`, and with the signals CAUGHT rather
+# than left fatal (plan 283, lane-harnessclean). A fatal TERM ends bash
+# from inside its EXIT trap if a second one lands there, and this script
+# gets two whenever it is stopped from above: GNU `timeout` signals the
+# whole group, and verify-render's handler hands the TERM on as well. The
+# leak that made was this file's own: burl-harness-home and the scenario's
+# two directories, in 17 of 27 cut runs. Caught, the first signal ignores
+# the rest and the EXIT trap runs from an ordinary `exit`.
+trap 'cleanup_scenario; if [ -n "$instrument_home" ]; then rm -rf "$instrument_home"; fi' EXIT
+harness_signal() { trap "" TERM INT HUP; exit "$1"; }
+trap 'harness_signal 143' TERM
+trap 'harness_signal 130' INT
+trap 'harness_signal 129' HUP
+
+# The instruments' HOME: empty, private, gone at exit. Not the person's
+# (magick reads ~/.config/ImageMagick), and not `$OUT_DIR`, which in the
+# sandbox is the store output.
+instrument_home="$(mktemp -d "${TMPDIR:-/tmp}/burl-harness-home.XXXXXX")"
+clean() { env -i "${clean_env[@]}" HOME="$instrument_home" "$@"; }
 
 # The rules checker writes its own verdict -- `N rule(s) passed`, or a
 # `RULE FAIL:` line each -- and it has to run long before this script
@@ -754,9 +767,13 @@ while IFS=$'\t' read -r name script frames window || [ -n "${name:-}" ]; do
   # The script's stderr is captured rather than inherited: it names which
   # of the several ways a comparison can fail to happen actually
   # happened, and the branch below needs that to stop guessing at a cause
-  # (see the geometry note there). `mktemp` for the capture file, not
-  # `$OUT_DIR`, so this loop does not acquire a second shared path while
-  # removing the first.
+  # (see the geometry note there). The capture file lives in this
+  # scenario's own `$scenario_tmp`, not `$OUT_DIR`, so this loop does not
+  # acquire a second shared path while removing the first -- and not a
+  # bare `mktemp`, which the EXIT trap does not cover: a signal landing
+  # mid-diff left one empty tmp.* behind -- 7 of 9 verify-render runs cut
+  # by `timeout` at 1 s, each mid-way through its first scenario (plan
+  # 283, lane-harnessclean).
   #
   # `bash "$DIFF_PIXELS"`, not `"$DIFF_PIXELS"`, matching how this file
   # already runs `$REGION_DRAWN_CHECK` below: nix copies a path literal
@@ -764,7 +781,7 @@ while IFS=$'\t' read -r name script frames window || [ -n "${name:-}" ]; do
   # directly makes every comparison depend on one file's executable bit.
   # It does not fail quietly -- the whole corpus went red with "could not
   # compare against golden" -- but it fails a long way from its cause.
-  diff_err=$(mktemp)
+  diff_err="$scenario_tmp/diff.err"
   diff_pixels=$(clean bash "$DIFF_PIXELS" "$golden" "$actual" "$gate_fuzz" 2>"$diff_err")
   diff_reason=$(cat "$diff_err" 2>/dev/null)
   rm -f "$diff_err"

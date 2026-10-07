@@ -74,6 +74,32 @@ printf 'burl: wrote manifest %s/a.json (2 rows)\n' "$under" > "$under/a.log"
 printf 'burl: wrote screenshot %s/a.png (100 bytes)\n' "$under" >> "$under/a.log"
 expect 0 "" "out_dir_is_under_tmp passes" "$under" "$root"
 
+# The same, with `$OUT_DIR` two levels down rather than directly under the
+# tempdir: a local `nix run .#verify-render -- <dir>` into a scratch tree
+# (burl-3a, lane-vrender, 2026-10-06: every green run exited 1). The
+# offender used to be cut at its first path component under the tempdir,
+# so it never contained `$OUT_DIR` and the exemption above never matched.
+nested="$root/scratch/run/out"
+mkdir -p "$nested"
+printf 'burl: wrote screenshot %s/a.png (100 bytes)\n' "$nested" > "$nested/a.log"
+expect 0 "" "out_dir_nested_under_tmp passes" "$nested" "$root"
+
+# The exemption is for `$OUT_DIR`'s own paths and nothing else: a foreign
+# temp path in a file that also quotes the nested `$OUT_DIR` is still
+# refused, and named.
+mixed="$root/scratch/run/mixed"
+mkdir -p "$mixed"
+printf 'burl: wrote screenshot %s/a.png\nburl: opened %s/burl-scenario.Ab12Cd/scenario.burl\n' \
+  "$mixed" "$root" > "$mixed/a.log"
+expect 1 "burl-scenario.Ab12Cd" "a foreign path beside the nested out_dir is refused" "$mixed" "$root"
+
+# And a path that only starts with `$OUT_DIR`'s name is not inside it: the
+# exemption matches "$OUT_DIR/", not "$OUT_DIR".
+sibling="$root/scratch/run/out2"
+mkdir -p "$sibling"
+printf 'burl: read %s-other/x.burl\n' "$sibling" > "$sibling/a.log"
+expect 1 "out2-other" "a sibling of the out_dir is not exempt" "$sibling" "$root"
+
 # --- red: each mechanism #107 found, separately ------------------------
 
 # `File.tempname`'s attachment directory, quoted by the xdg-open failure
