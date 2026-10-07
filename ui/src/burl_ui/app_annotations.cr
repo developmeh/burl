@@ -119,12 +119,17 @@ module Burl
       # The hover's band, behind everything else on the row. Every
       # wrapped segment of the hovered line is tinted: the frame tints
       # "the WHOLE line".
+      #
+      # A line whose card is open takes `Palette.embed_band_mark` instead,
+      # hovered or not (S2c, frame C2): the transclusion card's "this is
+      # the line" tint, so the line and the card under it read as one.
       private def draw_body_line_tint(wl : RaylibWidgets::TextEditor::WrappedLine, y : Int32) : Nil
-        return unless @body_line_hover == wl.logical_row
+        expanded = @body_editor.line_id(wl.logical_row).try { |id| remark_card_open?(id) } || false
+        return unless expanded || @body_line_hover == wl.logical_row
         x0 = body_text_x - REMARK_TINT_LEAD
         x1 = @body_pane_x + @body_pane_width
-        Raylib.draw_rectangle(x0, y - 2, x1 - x0, ROW_HEIGHT, Palette.embed_band)
-        record_region("body.line_hover", x0, y - 2, x1 - x0, ROW_HEIGHT)
+        Raylib.draw_rectangle(x0, y - 2, x1 - x0, ROW_HEIGHT, expanded ? Palette.embed_band_mark : Palette.embed_band)
+        record_region(expanded ? "body.remark_line" : "body.line_hover", x0, y - 2, x1 - x0, ROW_HEIGHT)
       end
 
       # The remark mark, the faint "+", and the hover's count, for one
@@ -140,6 +145,13 @@ module Burl
           Raylib.draw_rectangle(x, y - 2, BODY_MARK_W, ROW_HEIGHT, Palette.remark)
           record_region("body.remark_mark", x, y - 2, BODY_MARK_W, ROW_HEIGHT)
           @drawn_remark_marks += 1
+          # The mark's click target is the gutter's RIGHT half (frame A3:
+          # "the conflict panel keeps priority on a click at x below
+          # 408; the remark panel opens at 408 and right"), as drawn.
+          if block
+            half = BODY_GUTTER_W // 2
+            @drawn_remark_hits << RemarkHit.new(block, @body_pane_x + half, y - 2, BODY_GUTTER_W - half, ROW_HEIGHT)
+          end
         end
         return unless hovered
         if count > 0
@@ -173,6 +185,15 @@ module Burl
         @drawn_remark_marks = 0
         @drawn_remark_plus = false
         @drawn_remark_count = nil
+        @drawn_remark_hits.clear
+        @drawn_remark_cards.clear
+        # No slots unless this frame's edit path lays cards out
+        # (`#refresh_remark_cards!`). The next frame's click reads the
+        # slots this frame drew, so a reading-view frame must leave none:
+        # app.cr's click into a body switches to EditBody and THEN places
+        # the caret, and slots for cards that frame never drew would put
+        # that caret rows away from where the person clicked.
+        @body_card_slots = [] of BodyRows::Slot
       end
 
       # --- scripting ------------------------------------------------------
@@ -193,7 +214,7 @@ module Burl
         flush_body!
         return if row < 0 || row >= @body_editor.line_count
         block = @body_editor.line_id(row) || return
-        @notes.annotate(id, block, text)
+        @notes.annotate(id, block, text, at: scripted_remark_at)
         refresh_body_remarks!
       end
 
@@ -219,6 +240,236 @@ module Burl
 
       def body_line_hover : Int32?
         @body_line_hover
+      end
+
+      # --- S2c: the card under a line (frames C2, C6) ---------------------
+      #
+      # A click on a remark mark opens a card UNDER its line, on the
+      # transclusion card's look: a band in `Palette.embed_band` with a
+      # link-coloured rule, indented `STRUCT_INDENT_PX` like a block quote.
+      # It lists the line's remarks flat and in time order -- a muted
+      # "MM-DD HH:MM" row (no author: Paul, 2026-10-06) over each wrapped
+      # text -- and ends in a
+      # link-coloured "+ add remark" row (the 2026-10-04 ruling: one way to
+      # add). The rows are S2b's `BodyRows` slots, so the caret, the click,
+      # the scroll and Up/Down already step over them.
+      #
+      # **Inert apart from the mark's toggle.** No focus and no keys here:
+      # the editor the add row turns into is lane-ann2d's (`#begin_remark!`),
+      # and this file only exposes where its target is.
+
+      # A mark's click target, as drawn: the right half of the gutter.
+      record RemarkHit, line_id : String, x : Int32, y : Int32, w : Int32, h : Int32 do
+        def covers?(px : Int32, py : Int32) : Bool
+          px >= x && px < x + w && py >= y && py < y + h
+        end
+      end
+
+      # One card as drawn, for the manifest and for the add row's hit test.
+      record DrawnRemarkCard, line_id : String, row : Int32, remarks : Int32,
+        x : Int32, y : Int32, w : Int32, h : Int32, add : {Int32, Int32, Int32, Int32}?
+
+      # Open cards, per note and per session: note id to the line ids whose
+      # card is open. Never saved, like C6's expand-all.
+      @remark_cards = {} of Int64 => Set(String)
+      # This frame's card rows, by line id, built before the draw so the
+      # slots, the draw and the next frame's click all read one layout.
+      @remark_card_lines = {} of String => Array(StyledLine)
+      @drawn_remark_hits = [] of RemarkHit
+      @drawn_remark_cards = [] of DrawnRemarkCard
+      # The rows the source editor draws that are not in the buffer (S2b's
+      # `BodyRows` slots): this frame's open cards. Declared here, beside
+      # its only writers, `#refresh_remark_cards!` and
+      # `#reset_drawn_remarks!`.
+      @body_card_slots = [] of BodyRows::Slot
+      # How many remarks a script has seeded, for the pinned `at`.
+      @scripted_remarks = 0
+
+      def remark_card_open?(line_id : String) : Bool
+        (id = @body_note_id) ? (@remark_cards[id]?.try(&.includes?(line_id)) || false) : false
+      end
+
+      def open_remark_card!(line_id : String) : Nil
+        id = @body_note_id || return
+        (@remark_cards[id] ||= Set(String).new) << line_id
+      end
+
+      def close_remark_card!(line_id : String) : Nil
+        id = @body_note_id || return
+        @remark_cards[id]?.try(&.delete(line_id))
+      end
+
+      def toggle_remark_card!(line_id : String) : Nil
+        remark_card_open?(line_id) ? close_remark_card!(line_id) : open_remark_card!(line_id)
+      end
+
+      # Whether the pointer is over a remark card as drawn last frame: a
+      # press there is the card's, never the caret's (F1).
+      def remark_card_at?(px : Int32, py : Int32) : Bool
+        @drawn_remark_cards.any? { |c| px >= c.x && px < c.x + c.w && py >= c.y && py < c.y + c.h }
+      end
+
+      # The line whose remark mark is under the pointer, by the marks as
+      # drawn last frame, or nil.
+      def remark_mark_at(px : Int32, py : Int32) : String?
+        @drawn_remark_hits.find(&.covers?(px, py)).try(&.line_id)
+      end
+
+      # Rebuilds the open cards' rows and the slots they take, before the
+      # body is laid out. Only while editing a markdown note: the reading
+      # views cannot place a card until slice 4, and with no slots
+      # `BodyRows` is exactly the buffer's rows.
+      private def refresh_remark_cards! : Nil
+        @remark_card_lines.clear
+        slots = [] of BodyRows::Slot
+        id = @body_note_id
+        if id && editing_body? && remark_gutter? && (open = @remark_cards[id]?) && !open.empty?
+          by_line = @notes.annotations(id).reject(&.retired?).group_by(&.line_stable_id)
+          @body_editor.line_count.times do |row|
+            line_id = @body_editor.line_id(row) || next
+            next unless open.includes?(line_id)
+            lines = remark_card_lines(by_line[line_id]? || [] of Burl::Annotations::Annotation)
+            @remark_card_lines[line_id] = lines
+            slots << BodyRows::Slot.new(after_row: row, rows: lines.size)
+          end
+        end
+        @body_card_slots = slots
+      end
+
+      # One card's rows: the header, each remark's meta row and wrapped
+      # text, and the add row. Every row is a whole `ROW_HEIGHT`, so the
+      # card is whole rows (Paul, 2026-10-06) and `BodyRows.slot_rows` is
+      # never needed for it.
+      private def remark_card_lines(remarks : Array(Burl::Annotations::Annotation)) : Array(StyledLine)
+        width = {body_text_width - STRUCT_INDENT_PX, EMBED_TEXT_X + EMBED_PAD + 1}.max
+        inner = {width - EMBED_TEXT_X - EMBED_PAD, 1}.max
+        header = case remarks.size
+                 when 0 then "new remark"
+                 when 1 then "1 remark on this line"
+                 else        "#{remarks.size} remarks on this line"
+                 end
+        rows = [[StyledSpan.new(header, Palette.link, EMBED_HEADER_SIZE)]]
+        remarks.each do |remark|
+          # The time alone: Paul, 2026-10-06, "no author shown" until signed
+          # authorship lands. The author is still stored and still in the
+          # MCP read; a 32-hex device id is not a name anybody reads.
+          meta = remark_time_label(remark.at)
+          rows << [StyledSpan.new(meta, Palette.muted, EMBED_HEADER_SIZE)]
+          remark.text.split('\n').each do |para|
+            wrapped = wrap_rows([StyledSpan.new(para, Palette.text, @settings.font_size)], inner)
+            wrapped.empty? ? (rows << [] of StyledSpan) : wrapped.each { |row| rows << row }
+          end
+        end
+        rows << [StyledSpan.new("+ add remark", Palette.link, @settings.font_size)]
+        rows.map_with_index do |spans, k|
+          line = remark_card_band(width, k.zero?, k == rows.size - 1)
+          spans.each_with_index { |span, j| line << (j.zero? ? span.copy_with(x: EMBED_TEXT_X) : span) }
+          StyledLine.new(line, STRUCT_INDENT_PX)
+        end
+      end
+
+      # The band and rule for one card row. Inset 3px at the card's top and
+      # bottom, so a card does not touch the line above it or the line
+      # below: the reading view's card gets that from a margin row, and a
+      # margin row here would be a row of nothing between a line and its
+      # remarks.
+      private def remark_card_band(width : Int32, top : Bool, bottom : Bool) : Array(StyledSpan)
+        dy = top ? 3 : 0
+        h = ROW_HEIGHT - dy - (bottom ? 3 : 0)
+        [StyledSpan.new("", Palette.embed_band, 0, x: 0, box: SpanBox.new(dy: dy, w: width, h: h)),
+         StyledSpan.new("", Palette.link, 0, x: 0, box: SpanBox.new(dy: dy, w: EMBED_RULE_W, h: h))]
+      end
+
+      # "MM-DD HH:MM" in local time, as C2 draws it. An unparseable stamp
+      # is shown as stored rather than hidden.
+      def remark_time_label(at : String) : String
+        Time.parse_iso8601(at).to_local.to_s("%m-%d %H:%M")
+      rescue Time::Format::Error
+        at
+      end
+
+      # Draws every open card on its slot rows, after the buffer's rows.
+      # A card whose line is above the view still draws the rows of it that
+      # are in view, which is why this is its own pass rather than part of
+      # the buffer loop (that loop skips an off-screen line entirely).
+      private def draw_remark_cards(rows : BodyRows, wrapped : Array(RaylibWidgets::TextEditor::WrappedLine)) : Nil
+        return if @remark_card_lines.empty?
+        last_of = {} of Int32 => Int32
+        wrapped.each_with_index { |wl, i| last_of[wl.logical_row] = i }
+        @remark_card_lines.each do |line_id, lines|
+          row = (0...@body_editor.line_count).find { |r| @body_editor.line_id(r) == line_id } || next
+          last = last_of[row]? || next
+          first_v = rows.visual_of(last) + 1
+          left = body_text_x + STRUCT_INDENT_PX
+          width = {body_text_width - STRUCT_INDENT_PX, EMBED_TEXT_X + EMBED_PAD + 1}.max
+          add = nil.as({Int32, Int32, Int32, Int32}?)
+          lines.each_with_index do |line, k|
+            v = first_v + k
+            next if v < @body_scroll.offset || v >= @body_scroll.offset + body_visible_rows
+            y = rows.y_of(v, @body_scroll.offset, body_text_top)
+            draw_card_line(line, y)
+            if k == lines.size - 1
+              add = {left, y - 2, width, ROW_HEIGHT}
+              record_region("body.remark_add", left, y - 2, width, ROW_HEIGHT)
+            end
+          end
+          top = rows.y_of(first_v, @body_scroll.offset, body_text_top) - 2
+          record_region("body.remark_card", left, top, width, lines.size * ROW_HEIGHT)
+          remarks = (@body_remarks[line_id]? || 0)
+          @drawn_remark_cards << DrawnRemarkCard.new(line_id, row, remarks, left, top, width,
+            lines.size * ROW_HEIGHT, add)
+        end
+      end
+
+      # One card row at `y` (the text baseline row the buffer loop uses):
+      # boxes from the row's top, text at `y`, and each span placed as
+      # `#place_structured` places it -- a pinned `x` moves the pen.
+      private def draw_card_line(line : StyledLine, y : Int32) : Nil
+        left = body_text_x + line.indent
+        x = left
+        line.spans.each do |span|
+          if pinned = span.x
+            x = left + pinned
+          end
+          if box = span.box
+            Raylib.draw_rectangle(x, y - 2 + box.dy, box.w, box.h, span.color)
+          else
+            draw_text(span.text, x, y + span.dy, span.size, span.color, span.face)
+          end
+          x += span_width(span)
+        end
+      end
+
+      # `remark-toggle:row` -- open or close the card of line `row`, as a
+      # click on its mark does. A script cannot click the gutter in
+      # EditBody (press_route.cr's comment: a scripted `click:` lands in
+      # `#handle_click`, not the editor's router), so this is the only way
+      # a scenario reaches a card.
+      def script_remark_toggle!(row : Int32) : Nil
+        return if row < 0 || row >= @body_editor.line_count
+        flush_body!
+        line_id = @body_editor.line_id(row) || return
+        toggle_remark_card!(line_id)
+      end
+
+      # The `at` a scripted remark is stamped with: the harness's own pins
+      # (`BURL_UI_TODAY`, `BURL_UI_CLOCK`) plus one minute per remark
+      # seeded so far, so a card's time rows are the same on every run
+      # and distinct, which also fixes their order. Without both pins --
+      # a script run by hand -- it is the wall clock, as an unscripted
+      # remark is.
+      private def scripted_remark_at : String
+        n = @scripted_remarks
+        @scripted_remarks += 1
+        today = TODAY_OVERRIDE
+        clock = CLOCK_OVERRIDE
+        return Burl::Annotations.now unless today && clock
+        base = Time.parse_utc("#{today} #{clock}", "%Y-%m-%d %H:%M")
+        (base + n.minutes).to_s("%Y-%m-%dT%H:%M:%S.%LZ")
+      end
+
+      def drawn_remark_cards : Array(DrawnRemarkCard)
+        @drawn_remark_cards
       end
     end
   end

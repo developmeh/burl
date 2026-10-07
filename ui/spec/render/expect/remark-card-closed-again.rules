@@ -1,0 +1,8 @@
+# Plan 185 S2c, the absence control: line 0's card opened and closed
+# again. No card and no slot, so line 2's mark is back at y 52 -- the
+# position remark-card-open moves to 228.
+mode EditBody
+remark_cards 0
+remarks_marked 2
+region body.remark_mark 413 8 3 22
+region body.remark_mark 413 52 3 22

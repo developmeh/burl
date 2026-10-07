@@ -195,6 +195,10 @@ module Burl
           # `Notes#annotate` -- see `#script_annotate!`.
           row_s, _, text = step[9..].partition(':')
           script_annotate!(row_s.to_i, text)
+        elsif step.starts_with?("remark-toggle:")
+          # Opens or closes line `row`'s remark card, as a click on its
+          # mark does -- see `#script_remark_toggle!`.
+          script_remark_toggle!(step[14..].to_i)
         elsif step.starts_with?("line-hover:")
           # Pins the source editor's line hover, since a script cannot
           # move the pointer -- see `#script_line_hover!`.
@@ -873,7 +877,7 @@ module Burl
         end
         unless action = @actions[step]?
           STDERR.puts "burl: unknown script action #{step.inspect}"
-          STDERR.puts "  known actions: #{known_action_names.join(", ")}, or click:x:y / pointer:x:y / right-click:x:y / add-cursor:x:y / select:x1:y1:x2:y2 / drag:x1:y1:x2:y2 / drag-hover:x1:y1:x2:y2 / tree-press:x:y / tree-move:x:y:after / tree-release:after / tree-wheel:notches / split-drag:x / context-split-drag:width / type:text / clipboard:text / wait:seconds / attach:path / remove-attachment:n / remote-write:row:text / remote-line:id[:text] / annotate:row:text / line-hover:row"
+          STDERR.puts "  known actions: #{known_action_names.join(", ")}, or click:x:y / pointer:x:y / right-click:x:y / add-cursor:x:y / select:x1:y1:x2:y2 / drag:x1:y1:x2:y2 / drag-hover:x1:y1:x2:y2 / tree-press:x:y / tree-move:x:y:after / tree-release:after / tree-wheel:notches / split-drag:x / context-split-drag:width / type:text / clipboard:text / wait:seconds / attach:path / remove-attachment:n / remote-write:row:text / remote-line:id[:text] / annotate:row:text / line-hover:row / remark-toggle:row"
           Raylib.close_window
           @db.close
           exit 2

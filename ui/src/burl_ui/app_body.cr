@@ -854,6 +854,18 @@ module Burl
       # to the top of the pane. Two bugs from one line, and both of them
       # invisible to a scripted scenario, which dispatches
       # `open-line-conflict` without a mode change ever mattering.
+      # "This press has been answered": set by an arm that handles a press
+      # in the body pane without placing the caret (plan 185's remark
+      # mark, card and editor), and read by `#update_editor_pointer` as
+      # `@body_toolbar_press` is, so the frames the button stays down for
+      # are swallowed instead of extending a selection. Cleared on the next
+      # press and on release. Every write is in this file (`burl-seams`).
+      @body_press_consumed = false
+
+      def consume_body_press! : Nil
+        @body_press_consumed = true
+      end
+
       private def editing_body? : Bool
         @mode == Mode::EditBody || @mode == Mode::SpellMenu ||
           @mode == Mode::LineConflict
@@ -1996,6 +2008,10 @@ module Burl
         # every note with nothing queued, so this is one array lookup on
         # a press.
         gutter_block = left_pressed ? body_mark_at(mx, my) : nil
+        # Plan 185 S2c: a remark mark owns the gutter's RIGHT half (frame
+        # A3), so it is asked first; the conflict mark's target is the whole
+        # gutter and keeps the left half.
+        remark_block = left_pressed ? remark_mark_at(mx, my) : nil
         case PressRoute.body_gesture(mx, my,
           left_pressed: left_pressed, right_pressed: right_pressed,
           panes: @panes,
@@ -2007,7 +2023,7 @@ module Burl
           in_body_pane: in_body_pane?(mx, my) && !guidance_at?(mx, my),
           on_toolbar: !toolbar_button.nil?,
           in_context_controls: in_context_controls,
-          on_gutter: !gutter_block.nil?,
+          on_gutter: !gutter_block.nil? || !remark_block.nil?,
           # #510: the strip can be up while the caret is in the body, and
           # it is in neither pane, so the table needs to be told about it
           # the same way it is told about the toolbar and the gutter.
@@ -2021,7 +2037,15 @@ module Burl
           # conflict is not a place to be typing, and coming back from
           # the panel should come back to the word somebody was in the
           # middle of.
-          gutter_block.try { |block| open_line_conflict!(block) }
+          # ...or, on a remark mark, opens or closes its card (plan 185 S2c),
+          # on the same terms: the caret does not move.
+          if remark = remark_block
+            toggle_remark_card!(remark)
+            # The hold that follows is this press's, not a drag (F1).
+            consume_body_press!
+          else
+            gutter_block.try { |block| open_line_conflict!(block) }
+          end
           return
         in PressRoute::Gesture::Ignore
           # Nothing for this block: the press, if there is one, belongs
@@ -2412,13 +2436,28 @@ module Burl
         # ones to swallow -- and the release frame is where the gesture
         # ends, whether or not another press ever follows it.
         @body_toolbar_press = false if clicking || !held
+        # Plan 185 S2c: the same latch for every press the remark surfaces
+        # answer -- a remark mark's toggle, a press anywhere in a card --
+        # and on the same terms. Such a press is answered on its own frame
+        # without moving the caret, but the mode stays EditBody, so the
+        # frames that follow while the button is held arrive here as a
+        # plain hold and `PressRoute.body_caret` answered DragExtend: a
+        # selection from the caret to wherever the pointer was, which the
+        # next key then replaced. burl-ff measured it deleting five lines
+        # of a note with one click and one key (F1).
+        @body_press_consumed = false if clicking || !held
+        # Only in EditBody: this path is shared by every editor the input
+        # router serves, and a remark editor's own box sits inside a card,
+        # so asking in any mode would swallow the presses that place its
+        # caret.
+        consume_body_press! if clicking && @mode == Mode::EditBody && remark_card_at?(mx, my)
         # #476: a calendar press's latched hold lets go once it moves.
         @body_word_selected = false if body && calendar_hold_released?(mx, my, clicking, held)
         case PressRoute.body_caret(left_pressed: clicking, left_down: held,
           shift: extending, accel: @accel_down.call,
           in_body_pane: input_pane_at?(mx, my),
           word_selected: @body_word_selected,
-          toolbar_press: @body_toolbar_press)
+          toolbar_press: @body_toolbar_press || @body_press_consumed)
         in PressRoute::Caret::Ignore
           # Either the mouse is doing nothing in here, or the button is
           # still down after a gesture that has already had its answer --
@@ -2797,10 +2836,9 @@ module Burl
       end
 
       # Rows the source editor draws that are not in the buffer (plan
-      # 185 S2b). Empty until a card has a tenant -- the annotation card
-      # is S2c -- so today every visual row is a wrapped segment and
-      # `BodyRows` changes nothing on screen.
-      @body_card_slots = [] of BodyRows::Slot
+      # 185 S2b): `@body_card_slots`, declared and written only in
+      # app_annotations.cr, whose remark cards are their tenant (one
+      # writer, `burl-seams`' "app state is written in one file").
 
       # Every visual row of the source editor, slots included, over
       # `wrapped`. The draw pass, the click, the spell menu, the link
@@ -3191,6 +3229,9 @@ module Burl
         # this session -- harmless with the demo seed's short bodies, a
         # real bug the moment a body actually grew past the window. Now
         # virtualised the same way the tree pane always was.
+        # The open remark cards first (plan 185 S2c): they decide the slots
+        # `BodyRows` steps over, and the click reads the same layout.
+        refresh_remark_cards!
         rows = body_rows(wrapped)
         scroll_body_to_caret!(rows, caret_rows[0])
         wrapped.each_with_index do |wl, i|
@@ -3495,6 +3536,9 @@ module Burl
             end
           end
         end
+        # Plan 185 S2c: the open remark cards, on the slot rows `rows`
+        # reserved for them under their lines.
+        draw_remark_cards(rows, wrapped)
 
         draw_rich_toolbar if rich_toolbar_visible?
       end

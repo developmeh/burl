@@ -45,6 +45,8 @@ module Burl
     # remark was written, which a caller-supplied string could disagree
     # with. A caller holding unsaved edits to that line flushes first.
     #
+    # `at` is a parameter so a render scenario can pin it (plan 185 S2c:
+    # a card draws it, so a wall clock would change every golden).
     # `author` is a parameter so a spec can name one; nothing on the MCP
     # passes one, because there is no write tool (Paul, 2026-10-04).
     #
@@ -53,7 +55,7 @@ module Burl
     # note is not written to. Not ruled for annotations specifically --
     # chosen as the closed default.
     def annotate(note_id : Int64, line_stable_id : String, text : String,
-                 author : String = DeviceId.current) : Annotation
+                 author : String = DeviceId.current, at : String = Annotations.now) : Annotation
       raise Error.new("an annotation needs text") if text.strip.empty?
       in_one_window do |conn|
         note_sid, archived = conn.query_one?(
@@ -65,7 +67,7 @@ module Burl
           line_stable_id, note_id, as: String) ||
                     raise Error.new("line #{line_stable_id} is not a line of note #{note_id}")
         row = Annotation.new(Annotations.new_stable_id, note_sid, line_stable_id, author,
-          Annotations.now, line_text, text, nil)
+          at, line_text, text, nil)
         insert(conn, row)
         @merkle.touch!(note_id)
         row

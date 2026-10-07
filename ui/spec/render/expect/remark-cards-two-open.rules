@@ -1,0 +1,15 @@
+# Plan 185 S2c, frame C6's state: both remarked lines' cards open, each
+# ending in its own "+ add remark", the second card under the first's
+# line shift (line 2 at visual row 10, its card from row 11).
+mode EditBody
+remark_cards 2
+remark_card 0 3 8
+remark_card 2 1 4
+region body.remark_line 414 8 626 22
+region body.remark_line 414 228 626 22
+region body.remark_card 432 30 608 176
+region body.remark_card 432 250 608 88
+region body.remark_add 432 184 608 22
+region body.remark_add 432 316 608 22
+region body.remark_mark 413 8 3 22
+region body.remark_mark 413 228 3 22

@@ -532,6 +532,8 @@ class Manifest
   getter remark_hover_row : Int32
   getter remark_plus : Bool
   getter remark_count : Int32
+  # S2c: each open card as drawn, `{row, remarks, rows}`.
+  getter remark_cards : Array({Int32, Int32, Int32})
   # Is the pointer being offered a link or a checkbox (#514)?
   #
   # The manifest's only report of something burl does NOT paint: the
@@ -862,6 +864,7 @@ class Manifest
     @remark_hover_row = remarks.try(&.["hover_row"].as_i) || -1
     @remark_plus = remarks.try(&.["plus"].as_bool) || false
     @remark_count = remarks.try(&.["count"].as_i) || 0
+    @remark_cards = remarks.try(&.["cards"]?.try(&.as_a.map { |c| {c["row"].as_i, c["remarks"].as_i, c["rows"].as_i} })) || [] of {Int32, Int32, Int32}
     # **Required, not defaulted**, for the reason `body_links`' `dangling`
     # is (#97). `j["body_link_cursor"]?.try(&.as_bool?) || false` makes a
     # manifest that never emitted the field indistinguishable from a frame
@@ -2020,6 +2023,19 @@ class Rules
                      end
         check "#{parts[0]}: expected #{remark_want}, got #{remark_got}" do
           remark_got == remark_want
+        end
+      when "remark_cards"
+        # S2c: how many cards are open and drawn.
+        remark_cards_want = parts[1].to_i
+        check "remark_cards: expected #{remark_cards_want}, got #{@manifest.remark_cards.size}" do
+          @manifest.remark_cards.size == remark_cards_want
+        end
+      when "remark_card"
+        # `remark_card <row> <remarks> <rows>`: the card under line `row`
+        # lists that many remarks in that many rows.
+        remark_card_want = {parts[1].to_i, parts[2].to_i, parts[3].to_i}
+        check "remark_card: expected #{remark_card_want}, got #{@manifest.remark_cards}" do
+          @manifest.remark_cards.includes?(remark_card_want)
         end
       when "remark_plus"
         plus_want = parts[1] == "true"

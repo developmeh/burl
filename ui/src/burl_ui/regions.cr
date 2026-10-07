@@ -239,6 +239,9 @@ module Burl
         body.remark_mark
         body.remark_count
         body.remark_plus
+        body.remark_line
+        body.remark_card
+        body.remark_add
         body.results
         body.guidance
         body.guidance.error
