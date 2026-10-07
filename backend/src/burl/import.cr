@@ -1803,13 +1803,25 @@ module Burl
 
           # #525. The blocks query directly above, against the
           # other set. A source written by a build without
-          # `guidance_blocks` has no such table, and that is the case
-          # this `rescue` is for: a drain from an older `.burl` is
-          # ordinary and must not be an error, and "no guidance" is the
-          # true answer about those bytes -- the same reasoning
-          # `.parse_note` applies to a v3 object's attachments.
+          # `guidance_blocks` has no such table, and "no guidance" is the
+          # true answer about those bytes -- a drain from an older `.burl`
+          # is ordinary and must not be an error, the same reasoning
+          # `.parse_note` applies to a v3 object's attachments. In practice
+          # the read never sees that case: `.read_source` opens the scratch
+          # through `Database.open`, and `Migrate.run` creates a missing
+          # `guidance_blocks` first. The guard below is the defensive half,
+          # kept so this read does not depend on that ordering.
+          #
+          # **Asked of the schema, not inferred from an error**, as the
+          # annotations read below is (plan 280, lane-guidancedrain). This
+          # was a `rescue SQLite3::Exception`, and a table that is present
+          # but unreadable read as "no guidance": when the copy had edited
+          # a note's guidance, its whole guidance arrived as empty and the
+          # three-way merge took that as theirs deleting every line --
+          # home's three lines went to none, and the drain returned as if
+          # nothing had happened. Every other failure now refuses the drain.
           guidance = Hash(String, Array(TheirBlock)).new { |h, k| h[k] = [] of TheirBlock }
-          begin
+          if conn.query_one?("SELECT 1 FROM theirs.sqlite_master WHERE type = 'table' AND name = 'guidance_blocks'", as: Int32)
             conn.query(<<-SQL) do |rs|
               SELECT n.stable_id, g.stable_id, g.ordinal, g.text, g.rich_spans
               FROM theirs.guidance_blocks g JOIN theirs.notes n ON n.id = g.note_id
@@ -1822,14 +1834,12 @@ module Burl
                   text: rs.read(String), rich_spans: rs.read(String?))
               end
             end
-          rescue SQLite3::Exception
-            # No `guidance_blocks` in the source. Left empty.
           end
 
           # ADR-0052: a source written before schema 27 has no `annotations`
           # table, and "no remarks" is the true answer about it. **Asked of
-          # the schema, not inferred from an error**, unlike the `rescue`
-          # above: the read names the amendment's removal columns too, and
+          # the schema, not inferred from an error**, as the guidance read
+          # above now is too: the read names the amendment's removal columns, and
           # a failing SELECT taken as "no table" would drain every remark
           # away as if the copy had none (ADR-0052's 2026-10-07 amendment).
           annotations = Hash(String, Array(Annotations::Annotation)).new { |h, k| h[k] = [] of Annotations::Annotation }
