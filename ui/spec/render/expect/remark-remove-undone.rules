@@ -1,0 +1,13 @@
+# Plan 185, removing a remark (ADR-0052 amendment), frame R6: remove then 
+# undo. The card is R0's again: this scenario's render was byte-identical 
+# to remark-card-open's golden when recorded (cmp).
+mode EditBody
+remark_cards 1
+remark_card 0 3 8
+remarks_marked 2
+remarked_lines 2
+annotations 2
+annotation 0 | mine at the desk 3
+annotation 1 | third line remarked 1
+footer_file scenario.burl - 330.1 KB - 6 notes - 2 remarked lines
+region body.remark_card 432 30 608 176

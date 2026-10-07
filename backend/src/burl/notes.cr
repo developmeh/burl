@@ -2623,8 +2623,17 @@ module Burl
       Annotations.new(@db, @merkle).annotate(note_id, line_stable_id, text, author, at)
     end
 
-    def annotations(note_id : Int64) : Array(Annotations::Annotation)
-      Annotations.new(@db, @merkle).of(note_id)
+    def annotations(note_id : Int64, include_removed : Bool = false) : Array(Annotations::Annotation)
+      Annotations.new(@db, @merkle).of(note_id, include_removed)
+    end
+
+    # ADR-0052's amendment: removing a remark travels, and undo revokes it.
+    def remove_annotation(stable_id : String, at : String = Annotations.now) : Annotations::Annotation
+      Annotations.new(@db, @merkle).remove(stable_id, at)
+    end
+
+    def restore_annotation(stable_id : String, at : String = Annotations.now) : Annotations::Annotation
+      Annotations.new(@db, @merkle).restore(stable_id, at)
     end
   end
 end

@@ -35,6 +35,14 @@ module Burl
     module Footer
       # `·` in the mockup. Separates the fields of one zone.
       SEPARATOR = " - "
+
+      # Plan 185's frame R9: remarks another copy removed, found when the
+      # open note's remarks were refreshed (a drain, another burl on the
+      # file). Its undo, if any, is on the copy that removed it.
+      def self.removed_elsewhere(n : Int32) : String
+        "#{n} remark#{n == 1 ? "" : "s"} removed by another copy of this notebook"
+      end
+
       # `—` in the mockup. Separates a state from its qualifier, and is
       # deliberately a *different* mark from `SEPARATOR` so
       # `unsaved -- never written` cannot be misread as a third field.

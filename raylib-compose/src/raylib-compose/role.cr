@@ -30,5 +30,8 @@ module RaylibCompose
     Ink
     # The fill behind the active one of a set.
     Highlight
+    # Chrome text that says something failed: a refused write in the
+    # footer's status zone (burl's plan 185, frame R7).
+    Error
   end
 end

@@ -1877,6 +1877,22 @@ module Burl
         @link_status_frame = @frame
       end
 
+      # A refused write, said in the footer's error ink (plan 185, frame
+      # R7). Remembered as its TEXT rather than a flag: five files write
+      # `@link_status` directly, and a flag one of them never cleared would
+      # paint the next ordinary status red. The ink follows the words, so
+      # it goes when they do.
+      @link_status_refusal : String? = nil
+
+      private def say_refusal!(message : String) : Nil
+        say_status!(message)
+        @link_status_refusal = message
+      end
+
+      def link_status_refusal : String?
+        @link_status_refusal
+      end
+
       # Write this session to `path` and then *continue in it* -- the
       # verb an in-memory session needs to become a file-backed one.
       #

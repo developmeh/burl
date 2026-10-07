@@ -69,6 +69,7 @@ module Burl
         in .chrome_hint?        then Chrome.hint
         in .chrome_ink?         then Chrome.ink
         in .highlight?          then HIGHLIGHT
+        in .chrome_error?       then Chrome.error
         end
       end
 

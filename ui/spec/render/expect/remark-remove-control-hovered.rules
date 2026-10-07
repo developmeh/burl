@@ -1,0 +1,14 @@
+# Plan 185, removing a remark (ADR-0052 amendment), frame R2: the pointer 
+# on "remove": link ink and an underline, and the footer names the act. 
+# Still nothing removed.
+mode EditBody
+remark_cards 1
+remark_card 0 3 8
+remarks_marked 2
+remarked_lines 2
+annotations 2
+annotation 0 | mine at the desk 3
+annotation 1 | third line remarked 1
+footer_file remove this remark from every copy of the notebook - undo stays on the card until it closes
+region body.remark_remove 994 96 38 22
+region body.remark_card 432 30 608 176

@@ -63,7 +63,11 @@ module Burl
       # One row of the section: a remarked line (`line_id`, how many live
       # remarks it has) or a retired remark (`remark_id`). `snapshot` is
       # the line's text when its first remark was written.
-      record AnnotationRow, line_id : String?, remark_id : String?, snapshot : String, count : Int32 do
+      #
+      # `undo` is an orphan this session removed, whose row reads "remark
+      # removed - undo" until the note is left (frame O1, f).
+      record AnnotationRow, line_id : String?, remark_id : String?, snapshot : String, count : Int32,
+        undo : Bool = false do
         def orphan? : Bool
           !remark_id.nil?
         end
@@ -92,6 +96,15 @@ module Burl
         index = {} of String => Int32
         total = 0
         remarks.each do |remark|
+          # A removed remark is not listed or counted (ADR-0052's amendment),
+          # except an orphan this session removed: its undo row stands in
+          # its place (O1).
+          if remark.removed?
+            if remark.retired? && orphan_undo_showing?(remark.stable_id)
+              rows << AnnotationRow.new(nil, remark.stable_id, remark.line_text, 0, undo: true)
+            end
+            next
+          end
           if remark.retired?
             next if dismissed.includes?(remark.stable_id)
             rows << AnnotationRow.new(nil, remark.stable_id, remark.line_text, 1)
@@ -203,21 +216,58 @@ module Burl
 
       # `| mine at the des.. 3` for a line, `| (line deleted) third li..
       # [x]` for an orphan. Returns what was drawn, `|` and all.
+      #
+      # O1: a hovered orphan row gains "remove" before its `[x]`, and the
+      # words give way, never the controls; an orphan this session removed
+      # is "remark removed - undo" in its place.
       private def draw_annotation_row(x : Int32, y : Int32, row : AnnotationRow) : String
         size = CONTEXT_FONT_SIZE
         top = y + (ROW_HEIGHT - size) // 2
         left = x + CONTEXT_PAD
+        return draw_orphan_undo_row(left, top, y, row) if row.undo
         draw_text(ANNOTATION_ROW_BAR, left, top, size, row.orphan? ? context_section_color : Palette.remark)
         bar_w = measure_text(ANNOTATION_ROW_BAR, size)
         tail = row.orphan? ? ANNOTATION_DISMISS : row.count.to_s
         tail_w = measure_text(tail, size)
         tail_x = @window_w - CONTEXT_PAD - tail_w
-        width = {tail_x - ANNOTATION_GAP - (left + bar_w), 0}.max
+        words_end = tail_x
+        remove = nil
+        if row.orphan? && (remark = row.remark_id) && orphan_row_hovered?(x, y)
+          w = measure_text(REMARK_REMOVE, size)
+          words_end = tail_x - ANNOTATION_GAP - w
+          remove = RemarkAct.new(RemarkActKind::OrphanRemove, remark, nil, words_end, y, w, ROW_HEIGHT)
+        end
+        width = {words_end - ANNOTATION_GAP - (left + bar_w), 0}.max
         words = row.orphan? ? "#{ANNOTATION_ORPHAN_PREFIX}#{row.snapshot.strip}" : annotation_line_words(row)
         drawn = Footer.truncate(words, width) { |s| measure_text(s, size) }
         draw_text(drawn, left + bar_w, top, size, row.orphan? ? context_section_color : context_text_color)
+        if act = remove
+          draw_remark_control(act, REMARK_REMOVE, size, top, ORPHAN_REMOVE_HOVER)
+          record_region("context.annotations.remove", act.x, act.y, act.w, act.h)
+        end
         draw_text(tail, tail_x, top, size, context_section_color)
-        "#{ANNOTATION_ROW_BAR}#{drawn} #{tail}"
+        "#{ANNOTATION_ROW_BAR}#{drawn} #{remove ? "#{REMARK_REMOVE} " : ""}#{tail}"
+      end
+
+      # `remark removed - undo`, the undo in link ink and underlined.
+      private def draw_orphan_undo_row(left : Int32, top : Int32, y : Int32, row : AnnotationRow) : String
+        size = CONTEXT_FONT_SIZE
+        draw_text(REMARK_REMOVED, left, top, size, context_section_color)
+        x = left + measure_text(REMARK_REMOVED, size)
+        w = measure_text(REMARK_UNDO, size)
+        draw_text(REMARK_UNDO, x, top, size, Palette.link)
+        Raylib.draw_rectangle(x, top + size + 1, w, 1, Palette.link)
+        if remark = row.remark_id
+          note_drawn_remark_act!(RemarkAct.new(RemarkActKind::OrphanUndo, remark, nil, x, y, w, ROW_HEIGHT))
+        end
+        record_region("context.annotations.undo", x, y, w, ROW_HEIGHT)
+        "#{REMARK_REMOVED}#{REMARK_UNDO}"
+      end
+
+      # Is the pointer on this orphan row (CONTEXT's width, the row's band)?
+      private def orphan_row_hovered?(x : Int32, y : Int32) : Bool
+        px, py = remark_pointer
+        px >= x && px < @window_w && py >= y && py < y + ROW_HEIGHT
       end
 
       # The line's text as the buffer holds it now, else its snapshot.
@@ -256,7 +306,7 @@ module Burl
       def annotation_dismiss_at(px : Int32, py : Int32) : Int32?
         index = annotation_row_at(px, py) || return nil
         row = @annotation_rows[index]? || return nil
-        return nil unless row.orphan?
+        return nil if row.undo || !row.orphan?
         w = measure_text(ANNOTATION_DISMISS, CONTEXT_FONT_SIZE)
         px >= @window_w - CONTEXT_PAD - w ? index : nil
       end
@@ -290,6 +340,12 @@ module Burl
       # A left-click on a row: true when it was ours. A line's row scrolls
       # to the line, an orphan's `[x]` dismisses it.
       def handle_annotations_click(px : Int32, py : Int32) : Bool
+        # O1's controls first: "remove" sits beside `[x]`, and the undo row
+        # is a row, so either would otherwise read as the row's own press.
+        if (act = remark_act_at(px, py)) && (act.kind.orphan_remove? || act.kind.orphan_undo?)
+          press_remark_act!(act)
+          return true
+        end
         if index = annotation_dismiss_at(px, py)
           dismiss_annotation_orphan!(index)
           return true

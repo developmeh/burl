@@ -2,6 +2,11 @@
 
 ## Status
 
+**Amended 2026-10-07: removing a remark** (plan 185, lane-annremove).
+See *Amendment, 2026-10-07* at the foot, which adds a removal state to a
+remark and is the only part of this record that a remark may change
+after it is written.
+
 **Accepted — 2026-10-05.** The coordinator ruled every proposal below as
 recommended (decisions 3-7) and **replaced decision 2's tag bump with two
 note tags**. **The delete guard (A1, at the foot) awaits Paul's ruling
@@ -404,3 +409,187 @@ examples red, and dropping the bypass insert turns `gc!` red.
 **A2** (follow on a positional re-mint lands a remark on whatever line
 now holds the index) is the cost Paul accepted with *follow*. It is
 pinned by name in `annotations_spec.cr`.
+
+## Amendment, 2026-10-07: removing a remark
+
+Written by lane-annremove (plan 185) against master `d8e773cc`. Every
+file:line below was read at that sha; anything measured says so.
+
+### What is ruled, and by whom
+
+- **Paul, 2026-10-06** (plan 185, eight questions and frame O1): removing
+  a remark **travels** to every copy. One press removes it, with undo in
+  place on its card until the card closes. A line's last remark keeps the
+  card, as "new remark", holding the undo. A removal that arrives by drain
+  shows a footer notice. The orphan row in CONTEXT gains the same
+  travelling "remove" beside its session-only `[x]`. No conflict state is
+  drawn until an edit verb exists.
+- **Coordinator, 2026-10-06 night, amended 2026-10-07** (mechanics):
+  removal is a state of the remark itself, inside its hash, carried by a
+  per-annotation counter `removed_seq`. A drain keeps the higher counter.
+  Undo revokes. Revive honours removal. `burl_annotation_list` leaves
+  removed remarks out unless asked. Removal refuses where every write
+  refuses, and inherits the measured F4 in-frame freeze (plan 185's
+  backlog, note 379), documented and not fixed here.
+
+This amendment overrides decision 6's "every field but the anchor is
+immutable" for exactly three fields, and nothing else.
+
+### 8. A remark carries a removal state
+
+Three columns join `annotations` (migration 28):
+
+```sql
+removed     INTEGER NOT NULL DEFAULT 0 CHECK (removed IN (0, 1)),
+removed_seq INTEGER NOT NULL DEFAULT 0 CHECK (removed_seq >= 0),
+removed_at  TEXT
+```
+
+- **`removed_seq` is per annotation.** Every remove or undo sets it to
+  that remark's own value plus one. *(Ruled by the coordinator, 2026-10-07:)* a remove on a removed remark, or an
+  undo on a present one, is a no-op and does not count. So from burl's
+  verbs the state is the parity of the counter: **odd is removed, even is
+  present**, and the specs assert that invariant on every row this build
+  writes.
+- `removed` is stored rather than derived, as the coordinator ruled. A
+  forged or foreign object can therefore disagree with its own parity,
+  and the tie rule in decision 10 is what decides then.
+- `removed_at` is the time of the last act, for display and the MCP read.
+  It is minted once per act and carried, so it is inside the hash, on the
+  reasoning that put `at` inside. It never decides a merge.
+- `retired_at` stays outside the hash and local (decision 2). **Removed
+  and retired are independent**: a retired orphan can be removed (frame
+  O1), and a removed remark whose line is deleted is also retired.
+
+### 9. Travel: `burl-annotation-v2`, written only by a remark that has been acted on *(ruled by the coordinator, 2026-10-07)*
+
+- **A remark whose `removed_seq` is 0 serialises as `burl-annotation-v1`,
+  byte for byte.** Nothing rehashes on the migration to 28, and a
+  notebook nobody has removed a remark from hashes exactly as it did.
+- **A remark with `removed_seq > 0`** serialises as `burl-annotation-v2`:
+  the v1 fields unchanged, then `removed` (`0` or `1`), `removed_seq` and
+  `removed_at`. An undone remark stays v2 (its counter is 2), so undo
+  restores the state and not the bytes. Specs assert pixels and list
+  state, never a restored hash (plan 185, mechanics 3).
+- **This is decision 2's two-tag ruling again, for the remark object.**
+  `.parse_annotation` accepts exactly the two tags. `Merkle.tag_prefixes`
+  lists both for `annotation`, as it does for `note`, and every reader
+  that assumed one annotation tag goes through it. At `d8e773cc` those
+  readers are `Migrate.current_tag_prefixes` and `SUPERSEDED_PREDICATE`
+  (`migrate.cr:1139-1177`; **a missed v2 there is destructive**: this
+  build's own open-time sweep would delete every removed remark),
+  `.accepted_tags`, `.tag_prefix`, the tag list at `merkle.cr:1669` and
+  `#tag_mismatches`. The list is re-enumerated on the tree that lands, and
+  the mutant on `SUPERSEDED_PREDICATE` is shown red.
+
+**Why a new tag on the existing kind, and not a new kind.** An older
+build's open-time sweep (`SUPERSEDED_PREDICATE`) deletes an object of a
+known kind whose prefix it does not know, and of an **unknown kind
+always** (`migrate.cr:1150-1160`). The delete guard
+(`objects_keep_annotated`, `schema.sql:1722-1728`) is keyed on
+`kind IN ('annotations', 'annotation')`, not on a tag. So:
+
+- a `burl-annotation-v2` object is guarded. v1.62.0's sweep marks it
+  superseded, the guard raises, and v1.62.0 refuses to open the file with
+  the upgrade message, leaving it unchanged. **Measured 2026-10-07**,
+  against the installed v1.62.0 `burl-mcp` (`rscacv4i...`), bare open
+  (`initialize` only), on fixtures this build wrote:
+  - a removed remark, guarded: exit 1, "this file holds annotations
+    written by a NEWER burl", the file byte-identical (13 objects before
+    and after);
+  - the same file with the guard's bypass row set (the control): exit 0,
+    and v1.62.0 **deleted** 4 objects -- the v2 remark object and the
+    live root among them -- so the guard is what keeps them;
+  - a remark never acted on, at schema 28: opens, and a write
+    (`burl_note_create`) is refused naming the three new columns, the
+    file byte-identical -- read-only, as any schema bump makes it.
+
+  **Dropping the guard trigger is not a control for v1.62.0**, unlike
+  for 1.59.0: v1.62.0 knows schema 27, and its `to_v27` reinstalls a
+  missing `objects_keep_annotated` inside the open's transaction before
+  the sweep runs. The bypass row is the control that reaches it.
+- a removal carried as a new kind would be swept **unguarded** by every
+  older build, which is silent data loss. Not chosen.
+
+### 10. The drain merges removal by the higher counter
+
+Per annotation `stable_id`, decision 6 still holds: union by id, the
+three-way anchor merge, and refusal when an immutable field differs.
+`Import.same_remark?` (`import.cr:509-512`) compares only the immutable
+fields, so the removal fields never trip it. Then:
+
+- **Higher `removed_seq` wins**, carrying its `removed` and `removed_at`.
+- **Equal seq, same state: that state.** Two copies that removed the same
+  remark land removed: removal is idempotent by construction.
+- **Equal seq, different states: present.** burl's own verbs cannot
+  produce this (parity, decision 8), so this guards foreign or forged
+  objects only. Present, because a lost removal can be redone and a
+  silently lost remark cannot be noticed.
+- **On a tie, `removed_at` is the smaller of the two** *(ruled by the coordinator, 2026-10-07)*, or the present
+  side's when the states differ. A tie-break must be the same on both
+  copies: "keep mine" would leave two copies hashing differently after
+  each had drained the other.
+
+**The accepted outcome of concurrent acts is "more acts wins".** A remark
+removed, undone and removed again on one copy (seq 3) beats a single
+remove-and-undo on another (seq 2), whatever the clocks say. Clock skew
+between machines cannot decide a merge. The price is that the person who
+acted more often wins, which is explainable and is stated here as the
+rule.
+
+A drained removal of a remark that is on screen shows a footer notice
+(frame R9).
+
+### 11. The verbs
+
+`Annotations#remove(stable_id, at = Annotations.now)` and
+`#restore(stable_id, at = Annotations.now)` (undo):
+
+- each is one `WriteTransaction` with `@merkle.touch!` of the note, as
+  `annotate` is (`annotations.cr:57-75`, `#in_one_window`);
+- each refuses an archived note, a file this build may not write, and a
+  remark that does not exist, as `annotate` refuses;
+- a remark removed while retired (frame O1) is allowed: retirement is the
+  file's fact, removal is the person's;
+- `at` is a parameter so a render scenario can pin it, for `annotate`'s
+  reason.
+
+The MCP gains no write tool. Slice 5 still waits on trust.
+
+### 12. Readers leave removed remarks out
+
+`Annotations#of`, `#all` and `#remarked_line_count` exclude removed rows
+unless asked (`include_removed:`). Every count the UI draws therefore
+excludes them: the CONTEXT rows and header, the card, the gutter mark,
+the hover count and the footer's "N remarked lines".
+
+`burl_annotation_list` gains `include_removed`, **default false**. A
+returned removed row carries `removed: true`, `removed_seq` and
+`removed_at`. The description states both defaults side by side:
+`include_retired` defaults to true, because retiring is the system's act
+and the snapshot exists for it; `include_removed` defaults to false,
+because removing is a person's act.
+
+**Revive honours removal.** The revive trigger (`annotations_revive_ai`,
+`schema.sql:1695`) clears `retired_at` and touches nothing else, so a
+removed orphan whose line id comes back is live, still removed, and
+still left out by every reader. It gets its own example, with a mutant
+in which the revive also clears `removed`.
+
+### Accepted costs
+
+- **Once any remark in a file has been removed or undone, burl 1.62.0 and
+  older cannot open that file** (decision 9; measured). A file with
+  remarks that were never acted on opens read-only in those builds, as
+  any schema bump makes it. The release notes say so in the same words
+  as A1's.
+- Undo restores the state, not the bytes.
+- Concurrent opposite acts resolve as "more acts wins", not as "last act
+  wins".
+- Removal inherits the F4 in-frame freeze on a held file (about 5 s,
+  measured, note 379). Fixing it is a separate slice for add and remove.
+
+**Not decided here:** an edit verb (decision E stays as written), a
+keyboard path to remove (plan 185's backlog), and how long the UI's undo
+row lives, which the frames rule (until the card closes; for an orphan,
+until the note is left).

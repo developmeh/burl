@@ -1,0 +1,14 @@
+# Plan 185, removing a remark (ADR-0052 amendment), frame R5: line 2's 
+# only remark removed. Its mark and CONTEXT row go, ANNOTATIONS counts 3, 
+# the footer 1 remarked line; the card stays as "new remark" holding the 
+# undo.
+mode EditBody
+remark_cards 1
+remark_card 2 0 3
+remarks_marked 1
+remarked_lines 1
+annotations 1
+annotation 0 | mine at the desk 3
+footer_file scenario.burl - 330.1 KB - 6 notes - 1 remarked line
+region body.remark_undo 536 96 24 22
+region body.remark_card 432 74 608 66

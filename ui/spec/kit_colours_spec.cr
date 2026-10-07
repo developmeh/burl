@@ -15,6 +15,7 @@ private EXPECTED = {
   RaylibCompose::Role::Hint       => Burl::UI::KitColours::Source::ChromeHint,
   RaylibCompose::Role::Ink        => Burl::UI::KitColours::Source::ChromeInk,
   RaylibCompose::Role::Highlight  => Burl::UI::KitColours::Source::Highlight,
+  RaylibCompose::Role::Error      => Burl::UI::KitColours::Source::ChromeError,
 }
 
 describe Burl::UI::KitColours do

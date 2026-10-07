@@ -19,6 +19,7 @@ private class FakeHost
   property details = "scenario.burl - 1 KB"
   property marked : String? = nil
   property read_only = false
+  property file_error = false
 
   def footer_save_state : String
     @asked << "save"
@@ -38,6 +39,11 @@ private class FakeHost
   def footer_file_details : String
     @asked << "details"
     @details
+  end
+
+  def footer_file_error? : Bool
+    @asked << "file_error"
+    @file_error
   end
 
   def footer_marked_text : String?
@@ -92,12 +98,23 @@ describe Burl::UI::FooterSurface do
     ]
   end
 
+  # Plan 185, frame R7: a refused write is said in the chrome's error ink,
+  # and only while the zone is showing it -- the host decides that.
+  it "draws the file zone in the Error role while the host says it is a refusal, Label otherwise" do
+    host = FakeHost.new
+    host.details = "remark not removed: the file is busy - nothing changed"
+    host.file_error = true
+    draw(host).calls.should contain("text \"remark not removed: the file is busy - nothing changed\" 72 433 14 Error")
+    host.file_error = false
+    draw(host).calls.should contain("text \"remark not removed: the file is busy - nothing changed\" 72 433 14 Label")
+  end
+
   it "asks for the save state and the chips only after the trigger has had its click" do
     host = FakeHost.new
     canvas = RecordingCanvas.new
     canvas.button_fires = true
     draw(host, canvas)
-    host.asked.should eq ["menu_pressed", "save", "read_only", "chips", "details", "marked", "drawn"]
+    host.asked.should eq ["menu_pressed", "save", "read_only", "chips", "details", "file_error", "marked", "drawn"]
   end
 
   # Open 360 (note 257, R1c and A1): one grey chip replaces nav/src, and

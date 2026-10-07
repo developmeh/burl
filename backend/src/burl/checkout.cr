@@ -413,7 +413,8 @@ module Burl
       pass.rewrite.each do |(_, note)|
         pass.store.annotations_of(note).each do |a|
           Annotations.write(conn, Annotations::Annotation.new(a.stable_id, note.stable_id,
-            a.line_stable_id, a.author, a.at, a.line_text, a.text, nil))
+            a.line_stable_id, a.author, a.at, a.line_text, a.text, nil,
+            a.removed, a.removed_seq, a.removed_at))
         end
       end
 

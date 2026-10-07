@@ -452,7 +452,9 @@ module Burl
           x_s, y_s = step[8..].split(':')
           pin_body_pointer!(x_s.to_i, y_s.to_i)
         else
-          return false
+          # Plan 185's removal steps, asked here so `#run_script_step`
+          # stays under ameba's bound.
+          return run_remark_remove_step?(step)
         end
         true
       end

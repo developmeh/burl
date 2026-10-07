@@ -504,11 +504,40 @@ module Burl
     SCALAR_FIELDS = %w[parent sort_key title format extension icon rich_spans archived]
 
     # Two copies of one remark agree on everything burl never changes
-    # (ADR-0052 decision 6): all but the anchor and the local
-    # `retired_at`.
+    # (ADR-0052 decision 6): all but the anchor, the local `retired_at`,
+    # and the removal state its 2026-10-07 amendment made mutable.
     def self.same_remark?(a : Annotations::Annotation, b : Annotations::Annotation) : Bool
       a.note_stable_id == b.note_stable_id && a.author == b.author && a.at == b.at &&
         a.line_text == b.line_text && a.text == b.text
+    end
+
+    # ADR-0052's amendment, decision 10: `ours` with the removal state a
+    # drain keeps, every other field left as ours. The higher
+    # `removed_seq` wins -- "more acts wins", whatever the clocks say. On
+    # an equal count with the same state, that state and the smaller
+    # `removed_at`; with different states -- which burl's verbs cannot
+    # make, since an odd count is removed -- present, with the present
+    # side's `removed_at`. Every arm is the same on both copies, so two
+    # copies that drain each other converge on the same bytes.
+    def self.merge_removal(ours : Annotations::Annotation,
+                           theirs : Annotations::Annotation) : Annotations::Annotation
+      if theirs.removed_seq > ours.removed_seq
+        ours.copy_with(removed: theirs.removed?, removed_seq: theirs.removed_seq,
+          removed_at: theirs.removed_at)
+      elsif theirs.removed_seq < ours.removed_seq
+        ours
+      elsif ours.removed? == theirs.removed?
+        ours.copy_with(removed_at: earlier(ours.removed_at, theirs.removed_at))
+      else
+        present = ours.removed? ? theirs : ours
+        ours.copy_with(removed: false, removed_at: present.removed_at)
+      end
+    end
+
+    private def self.earlier(a : String?, b : String?) : String?
+      return b unless a
+      return a unless b
+      a < b ? a : b
     end
 
     NOW_SQL = "strftime('%Y-%m-%dT%H:%M:%fZ', 'now')"
@@ -1797,16 +1826,17 @@ module Burl
             # No `guidance_blocks` in the source. Left empty.
           end
 
-          # ADR-0052, and the `rescue` above for the same reason: a source
-          # written before schema 27 has no `annotations` table, and "no
-          # remarks" is the true answer about it.
+          # ADR-0052: a source written before schema 27 has no `annotations`
+          # table, and "no remarks" is the true answer about it. **Asked of
+          # the schema, not inferred from an error**, unlike the `rescue`
+          # above: the read names the amendment's removal columns too, and
+          # a failing SELECT taken as "no table" would drain every remark
+          # away as if the copy had none (ADR-0052's 2026-10-07 amendment).
           annotations = Hash(String, Array(Annotations::Annotation)).new { |h, k| h[k] = [] of Annotations::Annotation }
-          begin
+          if conn.query_one?("SELECT 1 FROM theirs.sqlite_master WHERE type = 'table' AND name = 'annotations'", as: Int32)
             conn.query("SELECT #{Annotations::COLUMNS} FROM theirs.annotations") do |rs|
               rs.each { row = Annotations.read_row(rs); annotations[row.note_stable_id] << row }
             end
-          rescue SQLite3::Exception
-            # No `annotations` in the source. Left empty.
           end
 
           Source.new(copy_id, claimed, theirs_root, pin, notes, blocks, discovered, guidance,
@@ -2817,21 +2847,28 @@ module Burl
               raise Error.new("annotation #{theirs.stable_id} on note #{sid} differs between the two " \
                               "copies in a field burl never changes -- refusing the drain")
             end
-            next if ours.line_stable_id == theirs.line_stable_id
-            base = base_anchors[theirs.stable_id]?
-            anchor =
-              if base == ours.line_stable_id
-                theirs.line_stable_id
-              elsif base == theirs.line_stable_id
-                ours.line_stable_id
-              elsif !line?(ours.line_stable_id) && line?(theirs.line_stable_id)
-                theirs.line_stable_id
-              else
-                ours.line_stable_id
-              end
-            next if anchor == ours.line_stable_id
-            Annotations.write(@conn, ours.copy_with(line_stable_id: anchor))
+            anchor = merged_anchor(ours, theirs, base_anchors[theirs.stable_id]?)
+            merged = Import.merge_removal(ours, theirs).copy_with(line_stable_id: anchor)
+            next if merged == ours
+            Annotations.write(@conn, merged)
           end
+        end
+      end
+
+      # Decision 6's three-way anchor merge, unchanged: the side that moved
+      # it wins; both moved, the anchor whose line is here wins, mine if
+      # both or neither are.
+      private def merged_anchor(ours : Annotations::Annotation, theirs : Annotations::Annotation,
+                                base : String?) : String
+        return ours.line_stable_id if ours.line_stable_id == theirs.line_stable_id
+        if base == ours.line_stable_id
+          theirs.line_stable_id
+        elsif base == theirs.line_stable_id
+          ours.line_stable_id
+        elsif !line?(ours.line_stable_id) && line?(theirs.line_stable_id)
+          theirs.line_stable_id
+        else
+          ours.line_stable_id
         end
       end
 

@@ -1727,13 +1727,21 @@ module Burl
                        "line_text and heading are null rather than omitted -- line_snapshot is " \
                        "then all there is. Retired remarks are listed last and included unless " \
                        "include_retired is false; retired_count is always the full total. " \
-                       "READ-ONLY: there is no tool here that writes a remark. A person writes " \
-                       "them in burl, from the gutter.",
+                       "A remark a person REMOVED (on this copy or one it drained) is a " \
+                       "different thing: it is left OUT unless include_removed is true, and " \
+                       "then comes back with removed true and removed_at; removed_count is " \
+                       "always the full total. The two defaults are opposite on purpose: " \
+                       "include_retired defaults to TRUE (retiring is the system's act when a " \
+                       "line goes, and line_snapshot exists for it), include_removed to FALSE " \
+                       "(removing is a person's act of taking the remark back). " \
+                       "READ-ONLY: there is no tool here that writes or removes a remark. A " \
+                       "person writes them in burl, from the gutter.",
           input_schema: <<-JSON
             {"type":"object",
              "properties":{
                "id":{"type":"integer","description":"A note's id, for its remarks only; omit for every remark in the file"},
-               "include_retired":{"type":"boolean","description":"false leaves out remarks whose line was deleted; default true"},
+               "include_retired":{"type":"boolean","description":"false leaves out remarks whose line was deleted; default TRUE"},
+               "include_removed":{"type":"boolean","description":"true includes remarks a person removed, flagged removed; default FALSE"},
                "offset":{"type":"integer","description":"Where this page starts, 0 or greater, default 0"},
                "limit":{"type":"integer","description":"Maximum remarks per page, 1-2000, default 200. count is always the full total and truncated says whether more remain"}},
              "required":[]}
