@@ -360,46 +360,51 @@ module Burl
     def self.resolve_line!(db : Database, block_stable_id : String,
                            resolution : Resolution, version : Int32? = nil,
                            edited_text : String? = nil) : Nil
-      if resolution.superseded?
-        raise Error.new("Superseded is written to a line's other versions by #resolve_line!, " \
-                        "never passed in -- it is not an answer anybody can give")
-      end
-
-      rows = pending_for_block(db, block_stable_id)
-      raise Error.new("no unresolved write conflict on block #{block_stable_id}") if rows.empty?
-
-      chosen =
-        case resolution
-        in Resolution::Theirs
-          n = version || raise Error.new("Theirs needs the version number to take")
-          rows.find { |row| row.number == n } ||
-            raise Error.new("block #{block_stable_id} carries #{rows.size} incoming " \
-                            "version(s), so version #{n} is not one of them")
-        in Resolution::Mine, Resolution::Edited
-          nil
-        in Resolution::Superseded
-          nil # unreachable: refused above
+      # Plan 285 (lane-busywrites; the audit, note 404): several windows
+      # that must not be cut off part way, so this waits for the lock even
+      # inside a caller's refuse-at-once scope (the UI's frame).
+      WriteTransaction.waiting do
+        if resolution.superseded?
+          raise Error.new("Superseded is written to a line's other versions by #resolve_line!, " \
+                          "never passed in -- it is not an answer anybody can give")
         end
 
-      if resolution.edited?
-        text = edited_text || raise Error.new("Edited resolution needs edited_text")
-        Blocks.new(db.db).set_text(block_stable_id, text)
-        sync_links!(db, rows.first)
-      elsif chosen
-        Blocks.new(db.db).set_text(block_stable_id, chosen.theirs_text)
-        sync_links!(db, rows.first)
-      end
+        rows = pending_for_block(db, block_stable_id)
+        raise Error.new("no unresolved write conflict on block #{block_stable_id}") if rows.empty?
 
-      rows.each do |row|
-        stamp = (chosen && row.id != chosen.id) ? Resolution::Superseded : resolution
-        db.db.exec(<<-SQL, stamp.to_column, row.id)
+        chosen =
+          case resolution
+          in Resolution::Theirs
+            n = version || raise Error.new("Theirs needs the version number to take")
+            rows.find { |row| row.number == n } ||
+              raise Error.new("block #{block_stable_id} carries #{rows.size} incoming " \
+                              "version(s), so version #{n} is not one of them")
+          in Resolution::Mine, Resolution::Edited
+            nil
+          in Resolution::Superseded
+            nil # unreachable: refused above
+          end
+
+        if resolution.edited?
+          text = edited_text || raise Error.new("Edited resolution needs edited_text")
+          Blocks.new(db.db).set_text(block_stable_id, text)
+          sync_links!(db, rows.first)
+        elsif chosen
+          Blocks.new(db.db).set_text(block_stable_id, chosen.theirs_text)
+          sync_links!(db, rows.first)
+        end
+
+        rows.each do |row|
+          stamp = (chosen && row.id != chosen.id) ? Resolution::Superseded : resolution
+          db.db.exec(<<-SQL, stamp.to_column, row.id)
           UPDATE write_conflicts
           SET resolved_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), resolution = :resolution
           WHERE id = :id
           SQL
-      end
+        end
 
-      sweep!(db.db)
+        sweep!(db.db)
+      end
     end
 
     # Retire rows whose line has been deleted.

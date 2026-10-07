@@ -717,3 +717,35 @@ describe Burl::CLI do
     end
   end
 end
+
+# Plan 285 (lane-busywrites, 2026-10-07): a guidance write from the CLI
+# while another connection holds the write lock. The open itself needs
+# the lock (`Database::OpenBusy`, after busy_timeout), so that is the arm
+# a held lock reaches; it refuses in one line on stderr, with
+# a non-zero status and nothing on stdout, like every other refusal this
+# surface makes, rather than an unhandled exception and a backtrace.
+describe "burl-backend guidance under a held write lock (plan 285)" do
+  {% for verb in %w(accept unaccept stop unstop) %}
+    it "refuses {{verb.id}} in one line and a non-zero status" do
+      with_scratch_path do |path|
+        db = Burl::Database.create(path)
+        note = Burl::Notes.new(db.db).create(nil, "Guided", "body")
+        Burl::Guidance.new(db.db).set(note.id, ["a rule"])
+        db.save
+        db.close
+        holder = Burl::Database.open(path)
+        holder.db.exec "BEGIN IMMEDIATE"
+        begin
+          run = cli("guidance", path, note.id.to_s, {{verb}})
+          run.status.should_not eq(0)
+          run.stdout.should eq("")
+          run.stderr.lines.size.should eq(1)
+          run.stderr.should contain("is busy")
+        ensure
+          holder.db.exec "ROLLBACK"
+          holder.close
+        end
+      end
+    end
+  {% end %}
+end

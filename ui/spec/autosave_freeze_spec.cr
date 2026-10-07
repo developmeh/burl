@@ -390,3 +390,89 @@ describe "a Tree-mode edit under a held lock (note 400)" do
     end
   end
 end
+
+# Plan 285, 2026-10-07: "waiting N s" only while something is owed. A
+# one-shot write refused under a held lock (ui.cr's backstop calls
+# `#note_write_refused!`, e.g. for an F2 rename) is retried by nothing,
+# so a footer counting from it said "waiting" about nothing -- measured
+# on 7c104577 as "waiting 3 s", then "waiting 33 s", with body and tail
+# clean throughout.
+describe "the waiting footer with nothing owed (plan 285)" do
+  it "does not count after a one-shot refusal" do
+    with_open_note do |app, _, _, _|
+      app.af_step("escape")
+      app.af_body_dirty?.should be_false
+      app.af_tail_dirty?.should be_false
+      app.note_write_refused!
+      [3.0, 30.0].each do |seconds|
+        app.af_advance!(seconds)
+        app.af_to_retry_frame!
+        app.af_write!(1.0)
+        app.footer_save_state.should_not start_with("waiting")
+      end
+    end
+  end
+
+  it "counts a later owed refusal from itself, not from the stale one" do
+    with_open_note do |app, db, _, _|
+      app.af_step("escape")
+      app.note_write_refused!
+      app.af_advance!(30.0)
+      app.af_to_retry_frame!
+      app.af_write!(1.0)
+      app.af_step("edit-body")
+      app.af_type!("typed ")
+      holding_lock(db) do
+        app.af_to_retry_frame!
+        app.af_write!(10.0)
+        app.af_advance!(2.5)
+        app.footer_save_state.should eq("waiting 2 s")
+      end
+    end
+  end
+end
+
+# The quit arm of "owed": a quit held up only by guidance (the body clean)
+# is still waiting, and says so while the window loops.
+describe "the waiting footer while a quit waits on guidance (plan 285)" do
+  it "counts while the guidance write is refused" do
+    with_open_note do |app, db, notes, note|
+      app.af_step("escape")
+      app.af_step("edit-guidance")
+      app.af_mode.should eq(Burl::UI::App::Mode::EditGuidance) # the door opened
+      app.af_step("type:GUIDE")
+      app.af_body_dirty?.should be_false
+      app.af_tail_dirty?.should be_false
+      holding_lock(db) do
+        app.leave_frame_loop?(true).should be_false
+        app.af_advance!(2.5)
+        app.af_to_retry_frame!
+        app.af_write!(1.0)
+        app.footer_save_state.should eq("waiting 2 s")
+      end
+      app.leave_frame_loop?(false).should be_true
+      Burl::Guidance.new(db.db).of(note.id).map(&.text).should eq(["GUIDE"])
+    end
+  end
+end
+
+# The tail arm of "owed": the body already flushed, an announced save
+# refused, so only the tail is waiting -- and the footer says so.
+describe "the waiting footer while only the tail is owed (plan 285)" do
+  it "counts a refused announced save" do
+    with_open_note do |app, db, _, _|
+      app.af_type!("typed ")
+      app.af_write!(10.0) # flushed, which arms the tail
+      app.af_body_dirty?.should be_false
+      app.af_tail_dirty?.should be_true
+      holding_lock(db) do
+        app.af_announce_save!
+        app.af_write!(0.0)
+        app.af_advance!(2.5)
+        app.af_to_retry_frame!
+        app.af_write!(0.0)
+        app.footer_save_state.should eq("waiting 2 s")
+      end
+    end
+  end
+end

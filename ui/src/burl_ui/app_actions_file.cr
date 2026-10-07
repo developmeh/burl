@@ -65,15 +65,19 @@ module Burl
           # this database to it), not instead of it.
           "new-empty-database" => -> {
             @file_menu.close
-            flush_body! if @mode == Mode::EditBody
-            # Same ordering `#open_database!` documents: the replacement
-            # is constructed before anything about the current database
-            # is touched, so a failure leaves the user looking at the
-            # file they had.
-            fresh = Burl::Database.in_memory(App.untitled_path)
-            @db.save if dirty_needs_save?
-            @db.close
-            reset_to!(Notes.new(fresh.db), fresh)
+            # Plan 285 (lane-busywrites): the outgoing save waits for the lock,
+            # as `#open_database!` does.
+            waiting_for_lock do
+              flush_body! if @mode == Mode::EditBody
+              # Same ordering `#open_database!` documents: the replacement
+              # is constructed before anything about the current database
+              # is touched, so a failure leaves the user looking at the
+              # file they had.
+              fresh = Burl::Database.in_memory(App.untitled_path)
+              @db.save if dirty_needs_save?
+              @db.close
+              reset_to!(Notes.new(fresh.db), fresh)
+            end
             nil
           },
           # "New database...": the menu's own way to reach the same

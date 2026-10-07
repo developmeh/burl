@@ -403,3 +403,35 @@ describe Burl::WriteConflicts do
     end
   end
 end
+
+# Plan 285 (lane-busywrites; the audit, note 404): how long `block` takes
+# inside a caller's refuse-at-once scope while another connection holds
+# the write lock -- whatever it then raises. A path opted out of that
+# scope still waits the ordinary busy_timeout first.
+private def busy_scoped_ms(db : Burl::Database, &) : Float64
+  other = Burl::Database.open(db.path)
+  other.db.exec "BEGIN IMMEDIATE"
+  t = Time.instant
+  begin
+    Burl::WriteTransaction.with_busy_timeout(0) { yield }
+  rescue SQLite3::Exception
+  ensure
+    other.db.exec "ROLLBACK"
+    other.close
+  end
+  (Time.instant - t).total_milliseconds
+end
+
+describe "a line conflict's resolution under a frame's refuse-at-once scope (plan 285)" do
+  it "waits for the lock rather than refusing part way" do
+    with_test_db do |db|
+      notes, id = note_with(db, "shared\ntail")
+      block = collide!(notes, id, "mine", "theirs")
+      busy_scoped_ms(db) do
+        # Theirs, so the first write is `set_text`, an `.open` window the
+        # scope reaches; Mine starts with a bare stamp that waits anyway.
+        Burl::WriteConflicts.resolve_line!(db, block, Burl::WriteConflicts::Resolution::Theirs, version: 1)
+      end.should be >= Burl::Database::BUSY_TIMEOUT_MS - 200
+    end
+  end
+end

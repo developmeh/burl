@@ -48,6 +48,13 @@ module Burl
       # and the harness caught it immediately as an IndexError, not a
       # comment that would have caught it first.
       def run_script(script : String) : Nil
+        # Under the frame's scope, as `#update` is (plan 285,
+        # lane-busywrites): a scripted step is a key, and runs before any
+        # frame does.
+        Burl::WriteTransaction.with_busy_timeout(0) { run_script_steps(script) }
+      end
+
+      private def run_script_steps(script : String) : Nil
         script.split(',').each do |step|
           step = step.strip
           next if step.empty?

@@ -1096,9 +1096,10 @@ if script = ENV["BURL_UI_SCRIPT"]?
     # footer's chip and its count are the whole explanation.
   rescue Burl::WriteRefused | Burl::Database::CheckpointBusy
     # Plan 285, note 400: the last line, not the handling (see the frame
-    # loop's rescue below). The footer counts `waiting N s`, and
-    # the autosave retries.
-    app.note_write_refused!
+    # loop's rescue below). A refused write no gesture named says
+    # `could not make that change` (lane-busywrites), and the footer counts
+    # `waiting N s` only while something is owed.
+    app.note_refused_write!
   end
 end
 
@@ -1283,9 +1284,10 @@ until app.leave_frame_loop?(Raylib.close_window?)
     # footer's chip and its count are the whole explanation.
   rescue Burl::WriteRefused | Burl::Database::CheckpointBusy
     # Plan 285, note 400: the last line, not the handling (see the
-    # paragraph above the loop). The footer counts `waiting N s`, and
-    # the autosave retries.
-    app.note_write_refused!
+    # paragraph above the loop). A refused write no gesture named says
+    # `could not make that change` (lane-busywrites), and the footer counts
+    # `waiting N s` only while something is owed.
+    app.note_refused_write!
   end
 
   # #394. `App#start_serving!` is the first `spawn` this codebase has

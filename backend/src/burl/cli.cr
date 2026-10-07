@@ -351,10 +351,31 @@ module Burl
       # says the attachment is still absent, and a backtrace would bury
       # the one sentence that matters.
 
+      #
+      # `Database::OpenBusy` and `WriteRefused` join them (plan 285,
+      # lane-busywrites, 2026-10-07): another program holding the file's
+      # write lock is a fact about the world, the same one CheckpointBusy
+      # is, and both reached here as an unhandled exception and a
+      # backtrace. OpenBusy, from every verb that opens a held file, already
+      # names the file and says it was not opened. `WriteRefused` is the
+      # lock arriving between the open and a write; its own message is
+      # SQLite's "database is locked", so it gets a sentence that says
+      # what that means for the person.
 
-    rescue e : Import::Error | Conflicts::Error | Database::NotFoundError | Database::AlreadyExistsError | Database::CheckpointBusy | Serve::Client::Error | Serve::KnownHosts::Mismatch | Serve::HostKey::Error | Attachments::DigestMismatch | Socket::BindError | BadArgument
-      stderr.puts "burl-backend: #{e.message}"
+
+    rescue e : Import::Error | Conflicts::Error | Database::NotFoundError | Database::AlreadyExistsError | Database::CheckpointBusy | Database::OpenBusy | WriteRefused | Serve::Client::Error | Serve::KnownHosts::Mismatch | Serve::HostKey::Error | Attachments::DigestMismatch | Socket::BindError | BadArgument
+      stderr.puts "burl-backend: #{refusal_line(e)}"
       REFUSED
+    end
+
+    # The one line a refusal prints. Each refusal's own message, except
+    # `WriteRefused`'s, which is SQLite's "database is locked" and gets a
+    # sentence that says what it means for the person (plan 285,
+    # lane-busywrites). A method rather than a second rescue arm, which
+    # took `.run` past `checks.burl-shape`'s 60 code lines.
+    private def self.refusal_line(e : Exception) : String
+      return e.message.to_s unless e.is_a?(WriteRefused)
+      "another program is writing to this file, so nothing was written; try again"
     end
 
     # A refusal this surface decides for itself, rather than one the
