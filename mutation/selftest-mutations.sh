@@ -131,7 +131,23 @@ try 'stillborn: built resets' 'stillborn: a mutant that'  mutation/lib.sh     's
 try 'stillborn: NOT-APPLIED' 'stillborn: NOT-APPLIED'     mutation/lib.sh     '/^    NOT-APPLIED) return 0 ;;$/d'
 try 'stillborn: control refuses' 'stillborn: an unbuildable' mutation/lib.sh  's|^  return 11$|  return 0|'
 # The redirect moved back around the call, which is master's shape.
-try 'run: logged status'     'run: status to caller'      mutation/lib.sh     's#^    bash -c .exec "\$@" > "\$0" 2>&1. "\$log" "\$@"$#    "$@" > "$log" 2>\&1#'
+try 'run: logged status'     'run: status to caller'      mutation/lib.sh     's#^    bash -c .echo 1000 > /proc/self/oom_score_adj 2>/dev/null; exec "\$@" > "\$0" 2>&1. "\$log" "\$@"$#    "$@" > "$log" 2>\&1#'
+# lane-mutverdict: what lenovo-server's OOM-killed rows could not say.
+try 'readings: driver signal' 'readings: the driver names' mutation/lib.sh    's|^  elif sig="\$(mut_driver_signal "\$jdir/stdout.log")"; then$|  elif false; then|'
+try 'driver: unknown is no signal' 'readings: an unknown cause' mutation/lib.sh 's|terminated abnormally\$|terminated abnormally|'
+try 'readings: memory line'  'readings: the memory is'    mutation/lib.sh     's|^  if \[ -s "\$1" \] && read -r peak|  if false \&\& read -r peak|'
+# The kernel line's rules (burl-ff F2, note 382): each neutered alone.
+try 'kernel: the window'     'kernel: a reused pid is'    mutation/lib.sh     's#\$1 + 0 < s || ##'
+try 'kernel: the pid rule'   'kernel: names our OOM'      mutation/lib.sh     's#index(pids, " " p " ")#0#'
+try 'kernel: whole pids only' 'kernel: neighbours are not' mutation/lib.sh    's#index(pids, " " p " ")#index(pids, p)#'
+try 'kernel: comm and adj'   'kernel: an unsampled victim' mutation/lib.sh    's#(c ~ /^crystal-run-/ \&\& adj == "1000")#0#'
+try 'kernel: unreadable'     'kernel: an unreadable log'  mutation/lib.sh     's#^  if ! journalctl -k -q --no-pager -n 1 >/dev/null 2>&1; then$#  if false; then#'
+# One mutant per occurrence (lane-mutverdict, plan 310).
+try 'sites: occurrence numbered' 'sites: each occurrence its' mutation/sites.awk  's|print path ":" lineno ":" op ":" tok (k ? "#" (k + 1) : "")|print path ":" lineno ":" op ":" tok|'
+try 'mutate: k-th counted'   'mutate: one tree per'       mutation/mutate.awk 's|    if (++seen == want) return i|    return i|'
+try 'mutate: #k stripped'    'mutate: one tree per'       mutation/mutate.awk 's|want = substr(tok, RSTART + 1) + 0; tok = substr(tok, 1, RSTART - 1)|want = substr(tok, RSTART + 1) + 0|'
+try 'writer: #k stripped'    'writer: two occurrences'    mutation/survivors.sh 's|local t tok="\${4%#\*}";|local t tok="$4";|'
+try 'sites: repeats refused' 'sites: a repeated site'     mutation/lib.sh     's|^  \[ -z "\$dups" \] \&\& return 0$|  return 0|'
 
 
 # --- tautology arm -----------------------------------------------------

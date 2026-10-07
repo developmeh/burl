@@ -72,8 +72,18 @@ function tally(t, path, lineno, raw,   k, n) {
   if (raw ~ /^[ \t]*(return|next|break)([ \t]|$)/) site(1, path, lineno, "EARLY_EXIT", "guard")
 }
 
+# **Each occurrence is its own site, and says which it is.** A line with
+# the token twice used to print two IDENTICAL sites, and `mutate.awk`
+# mutated the first occurrence for both: lenovo-server's 702 and 703
+# (`diff3.cr:122`, `while i < b_mid.size || j < o_mid.size`) were one
+# mutant run twice, and the second `<` was never mutated. 203 of the
+# 5,828 sites at 352291d7 were such repeats (lane-mutverdict).
+#
+# The first occurrence keeps the bare token, so a line with the token
+# once -- nearly every line -- is the same site it always was; the k-th
+# (k >= 2) is `tok#k`, counted left to right by `mutate.awk`.
 function site(n, path, lineno, op, tok,   k) {
-  for (k = 0; k < n; k++) print path ":" lineno ":" op ":" tok
+  for (k = 0; k < n; k++) print path ":" lineno ":" op ":" tok (k ? "#" (k + 1) : "")
 }
 
 {

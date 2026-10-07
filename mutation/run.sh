@@ -76,6 +76,7 @@ mut_sites_rev_or_refuse "$SITES" "$W" || exit $?
 # header is stripped in exactly one place rather than in each consumer.
 SITES_BODY="$OUT/sites-body.txt"
 grep -v '^#' "$SITES" > "$SITES_BODY"
+mut_sites_unique_or_refuse "$SITES_BODY" || exit $?
 
 # The runner owns its own entry files: written here, removed on the way
 # out, and gitignored so no check compiles them and `just check` has

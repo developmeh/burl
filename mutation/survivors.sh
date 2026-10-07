@@ -72,14 +72,18 @@ enclosing() {
 # It cannot catch a drift that lands on a line carrying the same token --
 # nothing at this layer can, and that is the runner's to fix. It converts
 # the common case from silent to loud.
+#
+# A token `tok#k` is the k-th occurrence on its line (`sites.awk`): the
+# line is checked for `tok`, and the `#k` stays in the key, so two
+# survivors of one token on one line are two rows, not one.
 token_present() {                  # token_present <file> <line> <op> <tok>
-  local t; t="$(sed -n "${2}p" "$1" | sed 's/^[ \t]*//; s/[ \t]*$//')"
+  local t tok="${4%#*}"; t="$(sed -n "${2}p" "$1" | sed 's/^[ \t]*//; s/[ \t]*$//')"
   case "$3" in
     EARLY_EXIT)   printf '%s' "$t" | grep -qE '^(return|next|break)([ \t]|$)' ;;
     NUM_LITERAL)  printf '%s' "$t" | grep -qE '^[A-Z][A-Z0-9_]*[ \t]*=[ \t]*-?[0-9]' ;;
     COND_INVERT|BOOL_LITERAL)
-                  printf '%s' "$t" | grep -qE "(^|[^A-Za-z0-9_])$4([^A-Za-z0-9_?!]|$)" ;;
-    *)            printf '%s' "$t" | grep -qF -- "$4" ;;
+                  printf '%s' "$t" | grep -qE "(^|[^A-Za-z0-9_])$tok([^A-Za-z0-9_?!]|$)" ;;
+    *)            printf '%s' "$t" | grep -qF -- "$tok" ;;
   esac
 }
 
