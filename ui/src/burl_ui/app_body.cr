@@ -3182,6 +3182,7 @@ module Burl
         # the previous frame's links behind no more than a drawn frame
         # does.
         @drawn_body_links.clear
+        forget_citation_markers!
         @drawn_body_images.clear
         @drawn_body_chips.clear
         @drawn_body_selection.clear

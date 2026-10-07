@@ -564,6 +564,7 @@ module Burl
               x: placed.x, y: placed.y + (box.try(&.dy) || 0),
               w: span_width(span), h: box.try(&.h) || ROW_HEIGHT)
           end
+          record_citation_marker!(span)
           # Recorded at the moment it is drawn, from the same rectangle
           # the glyphs went into -- `DrawnAttachment`'s contract
           # (app_attachments.cr), for the same reason: the manifest

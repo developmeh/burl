@@ -204,6 +204,10 @@ record BodyLink, target : String, bbox : Array(Int32), dangling : Bool = false
 # drawn dangling. No box: a live one is in `body_links` too since slice 3.
 record CardLink, target : String, dangling : Bool
 
+# One citation marker the body pane drew (plan 188, slice 6): its number
+# and whether it was drawn dangling. Not a link, so not in `body_links`.
+record CitationMarker, number : Int32, dangling : Bool
+
 # One inline image the body pane drew, as the manifest reports it (#87):
 # which attachment, what became of it, and where the rectangle went.
 #
@@ -626,6 +630,8 @@ class Manifest
   getter body_links : Array(BodyLink)
   # The links inside embed cards, in layout order (`body_card_links`).
   getter body_card_links : Array(CardLink)
+  # The citation markers the body drew, in draw order (`citation_markers`).
+  getter citation_markers : Array(CitationMarker)
   # The inline images the body pane drew, in draw order (#87). Empty for
   # a manifest that predates it, and for every body with no `![](...)` in
   # it -- which are, deliberately, not the same statement once a rules
@@ -946,6 +952,9 @@ class Manifest
     @body_card_links = j["body_card_links"]?.try(&.as_a.map { |l|
       CardLink.new(target: l["target"].as_s, dangling: l["dangling"].as_bool)
     }) || [] of CardLink
+    @citation_markers = j["citation_markers"]?.try(&.as_a.map { |m|
+      CitationMarker.new(number: m["number"].as_i, dangling: m["dangling"].as_bool)
+    }) || [] of CitationMarker
     @body_images = j["body_images"]?.try(&.as_a.map { |i|
       BodyImage.new(name: i["name"].as_s, state: i["state"].as_s,
         bbox: i["bbox"].as_a.map(&.as_i))
@@ -1921,6 +1930,8 @@ class Rules
   #   body_links_dangling Getting started
   #   body_card_links A note nobody wrote, Welcome
   #   body_card_links_dangling A note nobody wrote
+  #   citation_markers 1, 2
+  #   citation_markers_dangling 2
   #   body_link_covers 512 76 Getting started
   #   body_images test-card.png:drawn, nowhere.png:not attached
   #   body_chips notes.pdf:openable
@@ -3061,6 +3072,23 @@ class Rules
         card_got = card_pool.map(&.target)
         check "expected #{parts[0].tr("_", " ")} #{card_expected.inspect}, got #{card_got.inspect}" do
           card_got == card_expected
+        end
+      when "citation_markers", "citation_markers_dangling"
+        # `citation_markers 1, 2` -- the numbers of the citation markers
+        # the body drew, in draw order; `..._dangling` names the ones
+        # drawn in the dangling ink. `none` for neither. A marker carries
+        # an action, not a link, so `body_links_dangling` cannot see it,
+        # and a golden sees its colour without naming it -- until this,
+        # P1's reading-view half (plan 188's backlog) was pinned by a
+        # golden alone. Write both: `..._dangling none` alone also holds
+        # on a frame that drew no marker at all.
+        marker_want = line.split(' ', 2)[1]? || ""
+        marker_want = "" if marker_want == "none"
+        marker_expected = marker_want.split(',').map(&.strip).reject(&.empty?)
+        marker_pool = parts[0] == "citation_markers" ? @manifest.citation_markers : @manifest.citation_markers.select(&.dangling)
+        marker_got = marker_pool.map(&.number.to_s)
+        check "expected #{parts[0].tr("_", " ")} #{marker_expected.inspect}, got #{marker_got.inspect}" do
+          marker_got == marker_expected
         end
       when "body_images"
         # The inline images the body pane drew, comma-separated, in draw
