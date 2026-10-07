@@ -924,7 +924,17 @@ module Burl
         @mode = Mode::Tree
         stamp_new_todos!
         flush_markdown_tasks!
-        flush_body!
+        # Plan 285's backlog (Paul, 2026-10-06: "i just feel its
+        # unnecessary"): a leave with nothing changed writes nothing. An
+        # unconditional flush moved `updated_at`, rewrote a richtext
+        # note's spans in their normalised form and armed the tail save.
+        # Gated AFTER the two passes above, which each mark the saver
+        # whenever they edit the buffer, so a stamp made on the way out
+        # still reaches disk when the debounce had already saved the
+        # typing. What the flush also did on a clean leave -- merge a
+        # second writer's lines into the buffer -- is the frame's external
+        # change poll's job once the editor is gone (clean_leave_spec.cr).
+        flush_body! if @body_autosaver.dirty?
         # #476: the reading caret lands where the editor's was -- last, so
         # it reads the position after the stamp and the flush moved it.
         read_take_from_editor!
