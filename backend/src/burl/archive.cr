@@ -121,12 +121,14 @@ module Burl
     # about the third.
     #
     # The order is load-bearing in two places. The move has to happen
-    # while the note is still writable, because once the refusals land
-    # every other write path will decline it -- including the move; and
-    # written as "reparent, then flag" a failure between them leaves a
-    # note under `Archive` that is still editable, which a person can
-    # undo, rather than a flagged note wherever it was, which nothing
-    # can reach.
+    # while the note is still writable, because the refusals decline
+    # every other write path on an archived note -- including a move
+    # within the Archive -- and the guard is asked inside the window, so
+    # "reparent, then flag" is still the order. **And the two are one
+    # window** (`Notes#atomically`, plan 285 backlog (b)): a refusal of
+    # either leaves neither. Two windows let a failure between them leave
+    # a live note under `Archive`, or -- on the un-archive side -- a
+    # flagged note outside it, which nothing can reach.
     #
     # **The squash is last, and it has to be.** `#set_archived` ends in
     # `Merkle#touch!`, which rehashes the path and publishes a new live
@@ -164,8 +166,10 @@ module Burl
       raise Error.new("the Archive section cannot be archived") if id == section.id
       stable_id = notes.find(id).try(&.stable_id) ||
                   raise Error.new("no note #{id} to archive")
-      notes.move(id, section.id, notes.next_sort_key(section.id))
-      notes.set_archived(id, true)
+      notes.atomically do
+        notes.move(id, section.id, notes.next_sort_key(section.id))
+        notes.set_archived(id, true)
+      end
       notes.merkle.squash_note!(stable_id)
     end
   end
