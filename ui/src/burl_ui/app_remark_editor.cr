@@ -186,17 +186,28 @@ module Burl
           return false
         end
         begin
-          # The backend snapshots the line's text inside `annotate`, so
-          # the body is flushed first: what was annotated is what is on
-          # screen, not the last autosave. Unconditionally -- the flush
-          # merges line by line and an unchanged line costs nothing, and
-          # the autosaver's dirty flag is set by the frame's end-of-frame
-          # compare, which is a clock this should not depend on.
-          flush_body!
-          # `#pinned_remark_at`: the wall clock, except under the render
-          # harness's clock pins, where a committed remark's time row must
-          # be the same on every run (plan 185 S2c's ruling).
-          @notes.annotate(note_id, line, text, Burl::DeviceId.current, at: pinned_remark_at)
+          # Both writes refuse at once on a held lock rather than waiting
+          # out `busy_timeout` with the window frozen (burl-ff, note 379;
+          # `WriteTransaction.with_busy_timeout`). The refusal lands in the
+          # rescues below, and the text is kept for a second Ctrl+Enter.
+          Burl::WriteTransaction.with_busy_timeout(0) do
+            # The backend snapshots the line's text inside `annotate`, so
+            # an unsaved body is flushed first: what was annotated is what
+            # is on screen, not the last autosave. **Only when the buffer
+            # differs from what is stored** (coordinator, 2026-10-07): an
+            # unchanged buffer takes no write lock. Asked of the CONTENT as
+            # well as the saver's flag, because the snapshot must be the
+            # line on screen whatever the flag's clock says -- the frame's
+            # end-of-frame compare is what sets it, and an edit that
+            # reached the buffer some other way would otherwise be
+            # annotated as it was before (remark_editor_spec's "the line as
+            # on screen" goes red with the flag alone).
+            flush_body! if @body_autosaver.dirty? || body_differs_from_base?
+            # `#pinned_remark_at`: the wall clock, except under the render
+            # harness's clock pins, where a committed remark's time row must
+            # be the same on every run (plan 185 S2c's ruling).
+            @notes.annotate(note_id, line, text, Burl::DeviceId.current, at: pinned_remark_at)
+          end
         rescue ex : Burl::Annotations::Error | Burl::NewerFileRefused | Burl::HeldElsewhereRefused
           @remark_notice = "remark not added: #{ex.message} - your text is kept"
           return false
@@ -210,6 +221,10 @@ module Burl
           say_status!(REMARK_BUSY)
           return false
         end
+        # A remark is a write the file's tail has to take in, like every
+        # other write here. It used to be armed only by the flush above,
+        # which an unchanged body no longer makes (lane-busyfreeze).
+        @tail_autosaver.edited
         @remark_drafts.delete(line)
         close_remark_editor!
         # The marks, the hover count and the footer read the remarks the
@@ -219,6 +234,21 @@ module Burl
         # one of them did. Found at integration (plan 185 S2d).
         refresh_body_remarks!
         true
+      end
+
+      # Does the buffer say anything the store does not? Asked of
+      # `@body_base` -- the blocks `#flush_body!` itself merges against,
+      # advanced by every flush -- in memory: no read, no lock, one pass.
+      # Equivalent to "would a flush write anything of mine": a line with
+      # no id is new, and a known id whose text moved is an edit. A second
+      # writer's change is not in it, which is the external-change
+      # reload's business, not this flush's.
+      private def body_differs_from_base? : Bool
+        return true unless @body_editor.line_count == @body_base.size
+        @body_base.each_with_index do |block, row|
+          return true unless @body_editor.line_id(row) == block.stable_id && @body_editor.line(row) == block.text
+        end
+        false
       end
 
       # Leaving the note, or opening another line's editor: a non-empty

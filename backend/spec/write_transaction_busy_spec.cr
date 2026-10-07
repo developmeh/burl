@@ -1,0 +1,84 @@
+require "./spec_helper"
+
+# `WriteTransaction.with_busy_timeout` (plan 185's backlog, note 379): a
+# write made from inside a frame refuses at once on a held lock, and the
+# override is the window's alone. The pool's connections carry
+# `busy_timeout=5000` from the connection URI (`Database::BUSY_TIMEOUT_MS`),
+# and a connection handed back with the override would make the next
+# ordinary write refuse where it should wait -- so these examples hold the
+# restore on both of `.open`'s release paths, by the 5 s an ordinary write
+# still takes afterwards and by the pragma's own value.
+private def holding_lock(db : Burl::Database, &)
+  other = Burl::Database.open(db.path)
+  begin
+    other.db.exec "BEGIN IMMEDIATE"
+    yield
+  ensure
+    other.db.exec "ROLLBACK"
+    other.close
+  end
+end
+
+private def elapsed_ms(&) : Float64
+  t = Time.instant
+  yield
+  (Time.instant - t).total_milliseconds
+end
+
+private def refused_ms(&) : Float64
+  elapsed_ms do
+    expect_raises(Burl::WriteRefused) { yield }
+  end
+end
+
+private def busy_timeout(db : Burl::Database) : Int64
+  db.db.using_connection { |conn| conn.scalar("PRAGMA busy_timeout").as(Int64) }
+end
+
+describe "WriteTransaction.with_busy_timeout" do
+  it "refuses at once inside the scope on a held lock" do
+    with_test_db do |db|
+      ms = holding_lock(db) do
+        refused_ms do
+          Burl::WriteTransaction.with_busy_timeout(0) { Burl::WriteTransaction.open(db.db) { } }
+        end
+      end
+      ms.should be < 100
+    end
+  end
+
+  # The refusal path's restore. MUTANT: without it the second write here
+  # refuses at once, as the override's did.
+  it "leaves the next ordinary write waiting the full busy_timeout after a refusal" do
+    with_test_db do |db|
+      holding_lock(db) do
+        refused_ms do
+          Burl::WriteTransaction.with_busy_timeout(0) { Burl::WriteTransaction.open(db.db) { } }
+        end
+        refused_ms { Burl::WriteTransaction.open(db.db) { } }.should be >= Burl::Database::BUSY_TIMEOUT_MS - 200
+      end
+      busy_timeout(db).should eq(Burl::Database::BUSY_TIMEOUT_MS)
+    end
+  end
+
+  # The commit path's restore. MUTANT: without it the connection goes back
+  # to the pool at 0.
+  it "puts the connection's own busy_timeout back after a committed window" do
+    with_test_db do |db|
+      Burl::WriteTransaction.with_busy_timeout(0) do
+        Burl::WriteTransaction.open(db.db) { |conn| conn.exec "INSERT OR IGNORE INTO dictionary (word) VALUES ('busyfreeze')" }
+      end
+      busy_timeout(db).should eq(Burl::Database::BUSY_TIMEOUT_MS)
+    end
+  end
+
+  it "restores an outer scope's override when an inner one ends" do
+    with_test_db do |db|
+      Burl::WriteTransaction.with_busy_timeout(7) do
+        Burl::WriteTransaction.with_busy_timeout(0) { }
+        Burl::WriteTransaction.open(db.db) { |conn| conn.scalar("PRAGMA busy_timeout").as(Int64).should eq(7) }
+      end
+      busy_timeout(db).should eq(Burl::Database::BUSY_TIMEOUT_MS)
+    end
+  end
+end
