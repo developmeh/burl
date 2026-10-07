@@ -1,0 +1,5 @@
+# Plan 186 slice 9: a scripted click in Decorate mode picks -- here the
+# tree -- and does not select the row it lands on (row 1 stays).
+mode DecorateBind
+decorate_picked tree
+selected 1

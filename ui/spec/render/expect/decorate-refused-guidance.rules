@@ -1,0 +1,4 @@
+# Entry: decorate is ignored while guidance is being edited; the draft
+# (typed in front of the note's existing guidance) stays in the editor.
+mode EditGuidance
+region_count footer.mode 0

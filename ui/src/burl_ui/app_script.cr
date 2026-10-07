@@ -206,6 +206,10 @@ module Burl
         elsif step.starts_with?("remark-plus:")
           # S2d: the gutter's faint "+" on line `row` (frame C5).
           start_first_remark!(step[12..].to_i)
+        elsif step.starts_with?("remote-shader-delete:")
+          # Plan 186 slice 9 (burl-ff's D2): a shader deleted while the
+          # bind panel is open -- see `#script_remote_shader_delete!`.
+          script_remote_shader_delete!(step[21..])
         elsif step.starts_with?("remote-delete:")
           # F3: an outside write deletes line `row` -- see `#script_remote_delete!`.
           script_remote_delete!(step[14..].to_i)
@@ -444,7 +448,16 @@ module Burl
       private def run_pointer_step?(step : String) : Bool
         if step.starts_with?("click:")
           x_s, y_s = step[6..].split(':')
-          handle_click(x_s.to_i, y_s.to_i)
+          # Decorate mode (plan 186 slice 9): a scripted click picks, or
+          # answers the bind panel, exactly as a real press does through
+          # `#update_decorate`; it never reaches `#handle_click`'s arms.
+          decorating? ? decorate_click(x_s.to_i, y_s.to_i) : handle_click(x_s.to_i, y_s.to_i)
+        elsif step.starts_with?("decorate-pointer:")
+          # "decorate-pointer:x:y" -- Decorate mode's pointer at (x, y) for
+          # every frame after (plan 186 slice 9): a script cannot move the
+          # mouse, and the hover, the climb and the pick all read this.
+          x_s, y_s = step[17..].split(':')
+          script_decorate_pointer!(x_s.to_i, y_s.to_i)
         elsif step.starts_with?("pointer:")
           # "pointer:x:y" -- the body pane's hover at (x, y) for every frame
           # after, the coordinate twin of `body-link-hover:N` for things that

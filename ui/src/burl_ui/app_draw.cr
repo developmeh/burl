@@ -486,6 +486,8 @@ module Burl
         # beside it is the live preview (#166); and the icon picker
         # (ADR-0023 Â§4, #123) is unreached in every scenario, since none
         # dispatches `"icon"`.
+        # Decorate mode's outline sits UNDER its bind panel (frame DM5).
+        draw_decorate_overlay if @mode == Mode::DecorateBind
         draw_open_kit_panel(KitLayer::Floating)
 
         # #494's section-header menu, **after the column rather than with
@@ -556,6 +558,10 @@ module Burl
         # `Raygui.button`, and drawing that last is what keeps a menu
         # opened from it from being painted over on the frame it opens.
         draw_footer
+        # While picking, the outline and its tag go over everything but the
+        # file browser, footer included: the footer's own rule is a region
+        # to point at (plan 186 slice 9).
+        draw_decorate_overlay if @mode == Mode::Decorate
 
         # The file browser last, on top of everything above -- it is the
         # one modal that crosses both panes, and it is the reason the body

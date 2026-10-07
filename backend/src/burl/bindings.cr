@@ -136,18 +136,39 @@ module Burl
     # methods look like writers.
     def set(region : String, shader : String) : {Binding, Bool}
       WriteTransaction.open(@db) do |conn|
-        existed = conn.scalar(
-          "SELECT COUNT(*) FROM bindings WHERE region = :region", region).as(Int64) > 0
-        conn.exec(<<-SQL, region, shader)
-          INSERT INTO bindings (region, shader) VALUES (:region, :shader)
-          ON CONFLICT (region) DO UPDATE SET shader = excluded.shader
-          SQL
-        binding = conn.query_one(
-          "SELECT #{COLUMNS} FROM bindings WHERE region = :region", region) do |rs|
-          Binding.from_result_set(rs)
-        end
-        {binding, !existed}
+        upsert(conn, region, shader)
       end
+    end
+
+    # `#set`, but only if a shader of that name exists, checked INSIDE the
+    # same write transaction: nil, and nothing written, when it does not.
+    #
+    # For Decorate mode's Bind (plan 186 slice 9, burl-ff's D2): the bind
+    # panel listed the shader when it opened, and a second writer may have
+    # deleted it since. `burl_binding_set` checks `exists?` before its
+    # transaction and argues why that race is tolerable for a tool call;
+    # the panel's case is one a person reaches just by leaving it open, so
+    # it is closed here rather than argued.
+    def set_if_shader_exists(region : String, shader : String) : {Binding, Bool}?
+      WriteTransaction.open(@db) do |conn|
+        present = conn.scalar(
+          "SELECT COUNT(*) FROM shaders WHERE name = :name", shader).as(Int64) > 0
+        present ? upsert(conn, region, shader) : nil
+      end
+    end
+
+    private def upsert(conn : DB::Connection, region : String, shader : String) : {Binding, Bool}
+      existed = conn.scalar(
+        "SELECT COUNT(*) FROM bindings WHERE region = :region", region).as(Int64) > 0
+      conn.exec(<<-SQL, region, shader)
+        INSERT INTO bindings (region, shader) VALUES (:region, :shader)
+        ON CONFLICT (region) DO UPDATE SET shader = excluded.shader
+        SQL
+      binding = conn.query_one(
+        "SELECT #{COLUMNS} FROM bindings WHERE region = :region", region) do |rs|
+        Binding.from_result_set(rs)
+      end
+      {binding, !existed}
     end
 
     # Unbinds a region, returning whether there was a binding to remove.

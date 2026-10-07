@@ -1,0 +1,4 @@
+# Plan 186 slice 9: ] then [ is back on the innermost region.
+mode Decorate
+decorate_current context.backlinks
+decorate_line context.backlinks - click to bind it - ] climbs to context - Esc leaves

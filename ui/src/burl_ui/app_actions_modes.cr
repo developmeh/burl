@@ -63,6 +63,9 @@ module Burl
           "nav-back"    => -> { navigate_back! },
 
           "escape" => -> {
+            # Decorate mode's two steps first (plan 186 slice 9): Esc closes
+            # the bind panel, then leaves the mode, and does nothing else.
+            return if decorate_escape!
             # #476: a reading caret with the keys is the innermost layer in
             # `Tree`, so Escape gives the keys back to the tree first and
             # does nothing else.

@@ -1,0 +1,10 @@
+# The two footer priorities together (2dca0a85 merged into slice 9), with
+# the body pointer on the "1" citation marker. The refusal must be the
+# footer. Measured: this passes on the build before the Bind refusals
+# became say_refusal! as well, because the bind panel is a modal overlay
+# and `#update_body_link_cursor` computes no hint under it -- so it guards
+# against hints reaching DecorateBind, it does not show that they lose.
+mode DecorateBind
+binding divider none
+footer_file binding not saved: another process is writing this file, so it is open read-only until that finishes. Nothing was changed.
+region_count footer.mode 0

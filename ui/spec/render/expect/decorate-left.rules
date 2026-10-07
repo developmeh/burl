@@ -1,0 +1,9 @@
+# Plan 186 slice 9, frame DM9: Esc leaves. Mode Tree, the file details
+# back, no Decorate ink -- and the PNG is byte-identical to
+# transclusion-embed-kinds-a's (DM0), checked when recorded.
+mode Tree
+decorate_current none
+region_count footer.mode 0
+region_count footer.file 1
+region_count decorate.outline 0
+selected 1

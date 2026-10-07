@@ -1,0 +1,10 @@
+# Plan 186 slice 9, frame DM2: the mode is up, the pointer in the gap
+# between the tree and the body where no region is. Nothing outlined;
+# the mode line replaces the file details (footer.mode, not footer.file).
+mode Decorate
+decorate_current none
+decorate_line point at anything to name it - click picks it - ] climbs to its parent - Esc leaves
+region footer.mode 72 782 1065 16
+region_count footer.file 0
+region_count decorate.outline 0
+region_count decorate.tag 0

@@ -1,0 +1,8 @@
+# burl-ff's D1 (note 390): Bind on a held file is refused, nothing is
+# written, the panel stays open -- and the refusal is SEEN: the footer's
+# mode line yields to the live status for its frames (coordinator,
+# 2026-10-07). Before the fix the mode line was drawn over it.
+mode DecorateBind
+binding divider none
+footer_file binding not saved: another process is writing this file, so it is open read-only until that finishes. Nothing was changed.
+region_count footer.mode 0

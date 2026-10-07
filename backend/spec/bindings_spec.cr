@@ -221,4 +221,40 @@ describe Burl::Bindings do
       db.merkle.update_root!.should_not eq(before)
     end
   end
+
+  # Plan 186 slice 9, burl-ff's D2: Decorate mode's Bind on a shader a
+  # second writer deleted while the panel was open. The check is inside
+  # the write transaction, and the control binds the same name while it
+  # still exists.
+  describe "#set_if_shader_exists" do
+    it "binds when the shader exists (the control)" do
+      with_test_db do |db|
+        Burl::Shaders.new(db.db).create("grain", "#version 330")
+        result = Burl::Bindings.new(db.db).set_if_shader_exists("divider", "grain")
+        result.should_not be_nil
+        Burl::Bindings.new(db.db).find("divider").try(&.shader).should eq("grain")
+      end
+    end
+
+    it "writes nothing and answers nil when the shader is gone" do
+      with_test_db do |db|
+        shaders = Burl::Shaders.new(db.db)
+        shaders.create("grain", "#version 330")
+        shaders.delete("grain")
+        Burl::Bindings.new(db.db).set_if_shader_exists("divider", "grain").should be_nil
+        Burl::Bindings.new(db.db).find("divider").should be_nil
+      end
+    end
+
+    it "leaves an existing binding alone when the new shader is gone" do
+      with_test_db do |db|
+        shaders = Burl::Shaders.new(db.db)
+        shaders.create("grain", "#version 330")
+        bindings = Burl::Bindings.new(db.db)
+        bindings.set("divider", "grain")
+        bindings.set_if_shader_exists("divider", "inkpool").should be_nil
+        bindings.find("divider").try(&.shader).should eq("grain")
+      end
+    end
+  end
 end

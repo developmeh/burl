@@ -1,0 +1,15 @@
+# Plan 186 slice 9, frame DM5: a pick opens the bind panel on the
+# divider, listing the file's three seeded shaders BY NAME -- off the
+# table, never compiled (ShaderFeature::ENABLED is false, so
+# ShaderInventory.by_name would be empty). "none" first and selected.
+mode DecorateBind
+decorate_picked divider
+bind_rows none (undecorated), grain, inkpool, wobble
+bind_selected 0
+binding divider none
+decorate_line divider - choose a shader - Enter binds - Esc cancels
+region footer.mode 72 782 1065 16
+region_count footer.file 0
+region panel.bind 419 249 362 226
+region_count panel.bind.border 4
+region_count decorate.outline 8

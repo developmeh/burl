@@ -1,0 +1,11 @@
+# Plan 186 slice 9, frame DM3: 3 px right of the 2 px divider (379-380),
+# inside its 8 px padded pick strip (Regions.pick_rect). Outlined (two
+# rings, four edges each) and named by a tag and the mode line.
+mode Decorate
+decorate_current divider
+decorate_chain divider
+decorate_line divider - click to bind it - ] climbs (divider has no parent) - Esc leaves
+region footer.mode 72 782 1065 16
+region_count footer.file 0
+region_count decorate.outline 8
+region_count decorate.tag 1

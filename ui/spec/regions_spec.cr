@@ -280,4 +280,68 @@ describe Burl::UI::Regions do
         .should eq Burl::UI::Regions::RESERVED.uniq.size
     end
   end
+
+  # Plan 186 slice 9: Decorate mode's pick (ADR-0024 §10). Every example
+  # that asserts a rule also runs the case the rule is there to refuse,
+  # so a pick that ignored the rule would fail somewhere here.
+  describe ".pick" do
+    tree = r.call("tree", 0, 0, 380, 780)
+    divider = r.call("divider", 379, 0, 2, 780)
+
+    it "hits a 2 px line on its 8 px padded strip" do
+      regions = [tree, divider]
+      Burl::UI::Regions.pick(regions, 383, 300).try(&.name).should eq "divider"
+      # Inside the tree too, and still the divider: the smaller padded area.
+      Burl::UI::Regions.pick(regions, 377, 300).try(&.name).should eq "divider"
+      # Past the strip, nothing thin is there.
+      Burl::UI::Regions.pick(regions, 385, 300).should be_nil
+      # The control: .innermost, on the drawn rectangles, cannot reach it.
+      Burl::UI::Regions.innermost(regions, 383, 300).should be_nil
+    end
+
+    it "picks what is seen: a later, larger sibling drawn over a region covers it" do
+      filter = r.call("drawer.filter", 150, 330, 66, 19)   # 1254 px
+      picker = r.call("drawer.picker", 100, 300, 160, 144) # 23040 px, drawn after
+      Burl::UI::Regions.pick([filter, picker], 190, 340).try(&.name).should eq "drawer.picker"
+      # The control: area alone -- .innermost -- picks the hidden button.
+      Burl::UI::Regions.innermost([filter, picker], 190, 340).try(&.name).should eq "drawer.filter"
+      # And order is what decides it: the picker drawn FIRST covers nothing.
+      Burl::UI::Regions.pick([picker, filter], 190, 340).try(&.name).should eq "drawer.filter"
+    end
+
+    it "does not count a later ancestor as covering" do
+      rule = r.call("footer.rule", 0, 780, 1280, 1)
+      footer = r.call("footer", 0, 780, 1280, 20)
+      Burl::UI::Regions.pick([rule, footer], 500, 781).try(&.name).should eq "footer.rule"
+      # The control: the same rectangle under a sibling's name covers it.
+      other = r.call("drawer", 0, 780, 1280, 20)
+      Burl::UI::Regions.pick([rule, other], 500, 781).try(&.name).should eq "drawer"
+    end
+
+    it "gives a tie to the first, so panel.<mode> wins over panel" do
+      settings = r.call("panel.settings", 39, 0, 302, 430)
+      panel = r.call("panel", 39, 0, 302, 430)
+      Burl::UI::Regions.pick([settings, panel], 100, 100).try(&.name).should eq "panel.settings"
+      Burl::UI::Regions.pick_chain([settings, panel], 100, 100).map(&.name)
+        .should eq ["panel.settings", "panel"]
+    end
+
+    it "climbs innermost first, one entry per name" do
+      context = r.call("context", 1059, 0, 221, 780)
+      backlinks = r.call("context.backlinks", 1060, 78, 220, 66)
+      mark_a = r.call("tree.guidance_mark", 36, 30, 18, 22)
+      mark_b = r.call("tree.guidance_mark", 36, 30, 18, 22)
+      Burl::UI::Regions.pick_chain([context, backlinks], 1120, 100).map(&.name)
+        .should eq ["context.backlinks", "context"]
+      Burl::UI::Regions.pick_chain([tree, mark_a, mark_b], 40, 40).map(&.name)
+        .should eq ["tree.guidance_mark", "tree"]
+    end
+
+    it "pads a thin region about its centre and leaves a wide one alone" do
+      pr = Burl::UI::Regions.pick_rect(divider)
+      {pr.x, pr.y, pr.w, pr.h}.should eq({376, 0, 8, 780})
+      wide = Burl::UI::Regions.pick_rect(tree)
+      {wide.x, wide.y, wide.w, wide.h}.should eq({0, 0, 380, 780})
+    end
+  end
 end

@@ -1282,6 +1282,8 @@ module Burl
       # moving the view, so it must drop following the same way the wheel
       # does. Expressed as a delta for that reason alone.
       def update_context_scroll_drag : Nil
+        # Decorate mode (plan 186 slice 9): a press on the track picks it.
+        return if decorating? && @context_scroll_grab.nil?
         track = context_scrollbar_bounds
         unless track
           @context_scroll_grab = nil

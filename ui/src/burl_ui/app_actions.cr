@@ -113,6 +113,9 @@ module Burl
         # table no dispatch can reach, and reading it as defined would
         # let exactly the typo that check exists for pass.
         actions.merge!(tracing_actions)
+        # Plan 186 slice 9 (`app_decorate.cr`): the `decorate` door and the
+        # pick, climb and bind verbs a script drives before the flip.
+        actions.merge!(decorate_actions)
 
         # "Open recent" (ticket #11), one entry per row the recent menu
         # can draw. `Settings::MAX_RECENT_PATHS` of them, registered up

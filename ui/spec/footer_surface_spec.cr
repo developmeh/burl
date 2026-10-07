@@ -19,6 +19,8 @@ private class FakeHost
   property details = "scenario.burl - 1 KB"
   property marked : String? = nil
   property read_only = false
+  property mode_line : String? = nil
+  getter mode_args : {Int32, Int32, Int32, Int32}? = nil
   property file_error = false
 
   def footer_save_state : String
@@ -49,6 +51,12 @@ private class FakeHost
   def footer_marked_text : String?
     @asked << "marked"
     @marked
+  end
+
+  def footer_mode_line(x : Int32, text_y : Int32, max_w : Int32, size : Int32) : String?
+    @asked << "mode_line"
+    @mode_args = {x, text_y, max_w, size}
+    @mode_line
   end
 
   def footer_menu_pressed : Nil
@@ -114,7 +122,7 @@ describe Burl::UI::FooterSurface do
     canvas = RecordingCanvas.new
     canvas.button_fires = true
     draw(host, canvas)
-    host.asked.should eq ["menu_pressed", "save", "read_only", "chips", "details", "file_error", "marked", "drawn"]
+    host.asked.should eq ["menu_pressed", "save", "read_only", "chips", "mode_line", "details", "file_error", "marked", "drawn"]
   end
 
   # Open 360 (note 257, R1c and A1): one grey chip replaces nav/src, and
@@ -163,5 +171,29 @@ describe Burl::UI::FooterSurface do
     calls = draw(host, rect: RaylibCompose::Rect.new(0, 430, 300, 20)).calls
     calls.none?(&.starts_with?("record footer.marked")).should be_true
     host.drawn.try(&.[2]).should be_nil
+  end
+
+  # Plan 186 slice 9, ADR-0024 §10: while Decorate mode is up the host
+  # draws its mode line in the file zone, which is recorded as
+  # `footer.mode` from the zone's left edge to the chips, and
+  # `footer.file` is not recorded at all.
+  it "records footer.mode in place of footer.file while the host draws a mode line" do
+    host = FakeHost.new
+    host.mode_line = "Decorate   divider - click to bind it"
+    calls = draw(host).calls
+    calls.last.should eq "record footer.mode {72, 432, 573, 16}"
+    calls.none?(&.starts_with?("record footer.file")).should be_true
+    # The host is handed the zone: x, the text baseline row, the room
+    # before the chips less PAD, and the font size.
+    host.mode_args.should eq({72, 433, 565, 14})
+    host.drawn.should eq({"Decorate   divider - click to bind it", "saved 14:32", nil})
+    host.asked.should_not contain "details"
+  end
+
+  it "draws the file details when the host has no mode line (the control)" do
+    host = FakeHost.new
+    calls = draw(host).calls
+    calls.none?(&.starts_with?("record footer.mode")).should be_true
+    calls.should contain "record footer.file {72, 432, 140, 16}"
   end
 end

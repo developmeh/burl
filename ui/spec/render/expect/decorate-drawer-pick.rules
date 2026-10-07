@@ -1,0 +1,9 @@
+# Plan 186 slice 9, ADR-0024 §10 "you pick what you see": at (190,340)
+# drawer.filter is under drawer.picker, drawn after it. The pick reads
+# the frame's regions in emission order; area alone picks the filter.
+mode Decorate
+decorate_current drawer.picker
+decorate_chain drawer.picker < drawer
+# Entered from Search, and the drawer is still drawn: close_search! is
+# not reached on the way in (coordinator, 2026-10-07).
+region_count drawer 1
