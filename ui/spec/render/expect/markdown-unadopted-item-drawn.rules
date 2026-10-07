@@ -23,8 +23,8 @@ body_text - [x] x marks the spot\n- [ ] due:tomorrow +family Call Mom
 # is the other half of the same decision: `due:` and `+family` on an
 # unadopted line are prose, and #309 declined to colour them even on the
 # lines where they are not.
-body_drawn [x] x marks the spot\n[ ] due:tomorrow\n+family Call Mom
-body_lines 3
+body_drawn [x] x marks the\nspot\n[ ] due:tomorrow\n+family Call\nMom
+body_lines 5
 
 # `Task#done` reads the *box* on an unadopted line -- the pre-#292
 # answer, kept for every line burl has not written -- so the counts and

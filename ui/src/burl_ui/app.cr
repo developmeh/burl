@@ -87,6 +87,17 @@ module Burl
         # the hash has moved. A sub-state sharing the body's flush would
         # have written the rules into the note.
         EditGuidance
+        # A remark being typed under a line (plan 185 S2d, frames C3 and
+        # C5): the card's own editor, inside the body's edit view. A mode
+        # for `EditGuidance`'s reason -- a different buffer, written by
+        # `Notes#annotate` and never by the body's flush -- and in
+        # `#editing_body?` for `LineConflict`'s: the edit view behind it
+        # must keep drawing, or the card loses the line it hangs under.
+        # Every site that asks for `EditBody` itself (the body's keys,
+        # paste, the link picker) is therefore false while a remark has
+        # the keyboard, which is the slice's invariant. See
+        # `app_remark_editor.cr`.
+        EditRemark
         Settings
         ContextMenu
         # The CONTEXT column's view-menu button (#403, #441): a small
@@ -2941,6 +2952,10 @@ module Burl
         # above can be trusted to notice: the mark has to be asked for
         # off the count the merge returned.
         refresh_body_conflicts! if merge.conflicts > 0
+        # Plan 185 S2a: every flush, not only a colliding one -- a flush
+        # that deletes a remarked line retires its remark (the triggers on
+        # `blocks`), and the mark has to go with it.
+        refresh_body_remarks!
         # The flush is what turned the typed text into `links` rows
         # (`Notes#set_body` -> `#sync_links!`), so it is also when the
         # links that resolved to *nothing* can have changed. Recomputed
@@ -3110,6 +3125,7 @@ module Burl
         # off the version bump instead, which is the fact that is
         # actually true: something wrote to this file.
         refresh_body_conflicts!
+        refresh_body_remarks!
         # ...and the saved-view band (#507), hoisted here for the reason
         # the two lines above were (#543).
         # Why: docs/design/app/external-change.md#wrong-gate
@@ -3338,11 +3354,16 @@ module Burl
         #
         # An open spell menu still blocks any reload: #115's menu holds
         # columns into the buffer behind it.
-        if @mode == Mode::EditBody
+        # EditRemark too (plan 185 S2d, burl-ff's F3): a remark being typed
+        # borrows the keyboard, not the body, so the body reloads under it
+        # exactly as it does under the caret, and an editor whose line the
+        # outside write deleted closes with its draft on the clipboard.
+        if @mode == Mode::EditBody || @mode == Mode::EditRemark
           reload_body_preserving_caret! unless flushed
         elsif !editing_body?
           reload_body_from_tree!
         end
+        drop_remark_for_lost_line! if remark_editing_line && !remark_line_present?
 
         # Find results carry titles and ids copied out of the database
         # when the query was last run, so an open find panel would go on
@@ -3400,6 +3421,7 @@ module Burl
         # method is the selection load *and* the reload, so once covers
         # both -- the same sentence the block ids above are seeded under.
         refresh_body_conflicts!
+        refresh_body_remarks!
         # The **entry snapshot**: block id to the text that block held
         # when this buffer was built (#292). It looks like `@body_base`
         # under another name, and the difference is the whole of why it
@@ -3609,6 +3631,12 @@ module Burl
         # keeps its field open, which a note being left cannot do, so
         # what was typed becomes the field's Esc draft instead.
         cancel_question_field! if question_field_focused? && !commit_question_field!
+        # A remark's draft, kept for the session rather than written (plan
+        # 185 S2d). In any mode, not only `EditRemark`: a click outside
+        # leaves the editor open and unfocused, and it is that click that
+        # moved the selection. Parking returns the keyboard to `EditBody`,
+        # so the line below then leaves the editor as it always has.
+        park_remark!
 
         leave_body_editor! if @mode == Mode::EditBody
         # Read *after* the flush, not before: `flush_body!` re-snapshots
@@ -4685,7 +4713,8 @@ module Burl
                        # a gutter (#338), and a wrap computed against the
                        # full pane would run the last column of every
                        # line past the right margin `body_right_margin`
-                       # asserts. Zero-width gutter for every other note,
+                       # asserts. Zero-width gutter for every other note
+                       # that is not markdown (plan 185 S2a),
                        # so this is the same number it always was.
                        RaylibWidgets::TextEditor::WrapWidth.pixels(
                          body_text_width, body_wrap_key(tokens), body_measure_with(tokens))
@@ -5034,6 +5063,8 @@ module Burl
         # and computing it inside one mode's arm would make the hover
         # wink out the moment the person did anything.
         update_body_conflict_hover
+        # Plan 185 S2a's line hover, on the same terms.
+        update_body_line_hover
 
         # Everything this frame writes to the database, in one place and
         # under one rescue and one backoff (#313) -- the twin of the
@@ -5279,6 +5310,7 @@ module Burl
         when Mode::EditBody
           todo_pairs_panel_open? ? todo_pairs_paste! : @body_editor.paste
         when Mode::EditGuidance then @guidance_editor.paste
+        when Mode::EditRemark   then @remark_editor.paste
         when Mode::Find         then find_paste!
         when Mode::Search       then search_paste!
         when Mode::Rename       then rename_paste!

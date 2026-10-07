@@ -37,7 +37,7 @@ body_text - [ ] x 2026-08-22 Call Mom\n- [ ] Buy milk
 # own subject. A prediction of two laid-out rows was wrong for a reason
 # the assertion it guards does not care about, and the harness refused
 # to record a golden for it rather than blessing the frame.
-body_drawn [ ] x 2026-08-22 Call\nMom\n[ ] Buy milk
+body_drawn [ ] x 2026-08-22\nCall Mom\n[ ] Buy milk
 body_lines 3
 
 # Both boxes are still clickable. The gate is about what the *leave

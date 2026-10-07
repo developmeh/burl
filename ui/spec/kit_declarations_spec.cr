@@ -100,7 +100,9 @@ end
 # `#open_kit_panel` projects out. The compiler refuses a mode with no arm
 # at all; this pins which side each is on.
 describe "App#mode_answer (#571 slice 5)" do
-  it "answers every mode, and the modes without a panel are exactly the eight that only update" do
+  # Nine since plan 185 S2d's `EditRemark`: a remark is typed inline in
+  # its card, inside the body's edit view, and covers nothing.
+  it "answers every mode, and the modes without a panel are exactly the nine that only update" do
     host_modes = [] of String
     panel_modes = [] of String
     with_app do |app|
@@ -111,8 +113,8 @@ describe "App#mode_answer (#571 slice 5)" do
         end
       end
     end
-    host_modes.sort.should eq %w[Dictionary EditBody EditGuidance Find Rename Search Tasks Tree]
-    panel_modes.size.should eq Burl::UI::App::Mode.values.size - 8
+    host_modes.sort.should eq %w[Dictionary EditBody EditGuidance EditRemark Find Rename Search Tasks Tree]
+    panel_modes.size.should eq Burl::UI::App::Mode.values.size - 9
     (host_modes + panel_modes).sort.should eq Burl::UI::App::Mode.values.map(&.to_s).sort
   end
 end

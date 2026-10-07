@@ -30,8 +30,8 @@ body_text - [x] 2026-08-23 2026-08-22 write the ADR\n- [ ] 2026-08-22 record the
 # `markdown-adopted-item-drawn` established: `body_text` is the file and
 # `body_drawn` is the screen, and this ticket is the second thing in the
 # suite for which those are different strings.
-body_drawn [x] write the ADR\n[ ] record the goldens
-body_lines 2
+body_drawn [x] write the ADR\n[ ] record the\ngoldens
+body_lines 3
 
 # **The half a golden cannot photograph.** A box that carries a named
 # action and a box that does not are the same pixels; the pointer shape

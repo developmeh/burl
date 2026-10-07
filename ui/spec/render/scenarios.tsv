@@ -250,7 +250,7 @@ tree-right-click-ends-press	expand-all,tree-press:100:103,tree-move:100:103:0.35
 quit-keeps-rename	expand-all,down,rename,type:Kept on quit,keep-open-edits
 # Guidance being typed is written, as Escape writes it: the row gains the
 # guidance mark a note with guidance wears, and the editor is left.
-quit-keeps-guidance	expand-all,down,toggle-guidance-box,click:470:70,type:Kept on quit,keep-open-edits
+quit-keeps-guidance	expand-all,down,toggle-guidance-box,click:486:70,type:Kept on quit,keep-open-edits
 # A merge in progress is NOT written. It is a decision, not an edit, and
 # stays queued exactly as it was: the merge editor still open, one
 # conflict still waiting.
@@ -261,7 +261,7 @@ quit-leaves-merge-queued	edit-body,select-all,clipboard:hello,paste,escape,save-
 # file's HeldElsewhereRefused is rescued, as the newer file's is. (The
 # guidance box cannot witness this -- `#write_guidance!` rescues its own
 # refusal -- and a rename cannot start in a held file at all.)
-quit-keeps-nothing-when-held	hold-other:a-other.burl,file-menu,open-database,browse-down,browse-open,click:470:70,type:Refused text,keep-open-edits	4	1280x800
+quit-keeps-nothing-when-held	hold-other:a-other.burl,file-menu,open-database,browse-down,browse-open,click:486:70,type:Refused text,keep-open-edits	4	1280x800
 # Moved before the hold: no lift, no drag, however long it is then held,
 # and nothing moves.
 tree-early-move-held	expand-all,tree-press:100:103,tree-move:45:52:0.1,tree-move:100:103:0.5
@@ -555,29 +555,29 @@ context-menu-copy-ref-link	expand-all,down,clipboard:not the link,copy-note-ref-
 # is the open note and the caret stands on a line of it (frame S4-4).
 # The click at 402:83 is `read-caret-click`'s, a caret before "claim";
 # the right-click at y=75 is the open note's own row after expand-all.
-copy-ref-embed-submenu	expand-all,down,down,down,click:402:83,right-click:60:75,copy-ref-submenu
+copy-ref-embed-submenu	expand-all,down,down,down,click:458:83,right-click:60:75,copy-ref-submenu
 # The same submenu with no reading caret: today's two rows. Absent, not
 # greyed, the menus' standing rule.
 copy-ref-embed-submenu-no-caret	expand-all,down,down,down,right-click:60:75,copy-ref-submenu
 # A caret in the open note, and the right-click on ANOTHER note: the row
 # is absent, because the line it would copy is not that note's (S4-4).
-copy-ref-embed-submenu-other-note	expand-all,down,down,down,click:402:83,right-click:60:31,copy-ref-submenu
+copy-ref-embed-submenu-other-note	expand-all,down,down,down,click:458:83,right-click:60:31,copy-ref-submenu
 # What `as embed` writes, round-tripped through Rename as the other two
 # rows are, and the footer that says so (frame S4-5). The seed pins the
 # line's id, which is otherwise a fresh UUIDv7 per run.
-copy-ref-embed-written	expand-all,down,down,down,click:402:83,clipboard:not the embed,copy-note-ref-embed,rename,paste
+copy-ref-embed-written	expand-all,down,down,down,click:458:83,clipboard:not the embed,copy-note-ref-embed,rename,paste
 # The absence control: no caret, so the action writes nothing and says
 # nothing -- the clipboard still holds what the script put there.
 copy-ref-embed-no-caret	expand-all,down,down,down,clipboard:not the embed,copy-note-ref-embed,rename,paste
 # The slice's AC end to end (frame S4-7): copy the line, open another
 # note, paste in edit mode, leave it -- the card. The host starts empty
 # (seed) so the paste is the whole body.
-copy-ref-embed-pasted	expand-all,down,down,down,click:420:62,copy-note-ref-embed,down,down,edit-body,paste,escape	4	1280x800
+copy-ref-embed-pasted	expand-all,down,down,down,click:436:62,copy-note-ref-embed,down,down,edit-body,paste,escape	4	1280x800
 # burl-ff's F1 on 37215b23: the same round trip from a line whose RENDERED
 # text carries markup characters its source escaped. Before the fix the
 # label kept them raw, cmark split the pasted embed at a code span, and it
 # drew as raw text; the card is the assertion.
-copy-ref-embed-pasted-markup	expand-all,down,down,down,click:420:62,copy-note-ref-embed,down,down,edit-body,paste,escape	4	1280x800
+copy-ref-embed-pasted-markup	expand-all,down,down,down,click:436:62,copy-note-ref-embed,down,down,edit-body,paste,escape	4	1280x800
 
 # **#458: following a burl:// address to a note and a line.** The
 # caret lands on line 3 of the todo.txt fixture, which the CONTEXT
@@ -601,7 +601,7 @@ burl-link-followed	follow-link:burl://note/0de00000000000000000000000000006#L3
 burl-link-in-body	expand-all,down,down,down,down,down,edit-body,select-all,clipboard:see burl://note/0de00000000000000000000000000002 and https://example.com,paste,escape
 burl-link-md-nav	expand-all,edit-body,select-all,clipboard:see burl://note/0de00000000000000000000000000002 and https://example.com and [[Getting started]]\n\n[Second root note](burl://note/0de00000000000000000000000000006),paste,escape
 burl-link-md-edit	expand-all,edit-body,select-all,clipboard:see burl://note/0de00000000000000000000000000002 and https://example.com and [[Getting started]]\n\n[Second root note](burl://note/0de00000000000000000000000000006),paste
-burl-link-md-nav-click-bare	expand-all,edit-body,select-all,clipboard:see burl://note/0de00000000000000000000000000002 and https://example.com and [[Getting started]]\n\n[Second root note](burl://note/0de00000000000000000000000000006),paste,escape,click:470:40
+burl-link-md-nav-click-bare	expand-all,edit-body,select-all,clipboard:see burl://note/0de00000000000000000000000000002 and https://example.com and [[Getting started]]\n\n[Second root note](burl://note/0de00000000000000000000000000006),paste,escape,click:486:40
 # `click:450:216` targets the `[Second root note](burl://...06)` link's
 # row, the last row of the body ([400,208,124,22] in
 # `burl-link-md-nav`'s manifest). **It is a pixel, so it moves when the
@@ -812,7 +812,7 @@ body-visible-without-edit-action	expand-all,down
 # of 400, which is a few characters into "D2 tree spike." rather than at
 # column 0, so the caret this records would be visibly wrong if the
 # click -> column math regressed.
-body-click-to-edit	expand-all,click:100:35,click:445:12,click:445:12
+body-click-to-edit	expand-all,click:100:35,click:461:12,click:461:12
 
 # Flush-on-blur, the half of this that a screenshot can only show
 # indirectly. Types into "Welcome"'s body, then moves the selection away
@@ -840,14 +840,14 @@ body-flushed-on-selection-change	expand-all,edit-body,type:EDITED-,down,up
 # math drifted renders it somewhere it was never asked to go. Two thin
 # 2px rectangles is exactly the case HANDOFF.md warns rasterises
 # differently on hardware GL, hence recording with `env -u DISPLAY`.
-body-two-carets	expand-all,edit-body,type:alpha beta,add-cursor:430:12
+body-two-carets	expand-all,edit-body,type:alpha beta,add-cursor:446:12
 
 # The same, then one character typed at both carets at once. `"type:"`
 # calls the very same `App#type_char` the real GetCharPressed drain
 # does, so the "X" lands at every cursor here exactly as it would from a
 # keyboard -- if multi-cursor insertion regressed to "primary only",
 # this renders one X instead of two.
-body-two-carets-typed	expand-all,edit-body,type:alpha beta,add-cursor:430:12,type:X
+body-two-carets-typed	expand-all,edit-body,type:alpha beta,add-cursor:446:12,type:X
 
 # The selection band (ticket #82). Until this landed the body pane's
 # entire output for a cursor was one 2px caret: you could select text,
@@ -865,7 +865,7 @@ body-two-carets-typed	expand-all,edit-body,type:alpha beta,add-cursor:430:12,typ
 # `body_selection_covers` is what says the rectangle landed on the
 # characters that were dragged over rather than merely somewhere in the
 # pane.
-body-selection-in-line	expand-all,edit-body,type:alpha beta gamma,select:415:12:465:12
+body-selection-in-line	expand-all,edit-body,type:alpha beta gamma,select:431:12:481:12
 
 # ...and the case that is the actual work: a selection whose two ends
 # are on different sides of a **soft wrap**. The display grid maps
@@ -879,7 +879,7 @@ body-selection-in-line	expand-all,edit-body,type:alpha beta gamma,select:415:12:
 # starting on row 0 and ending on row 1. `body_selection 2` is the
 # whole assertion: one band per visual row, which is what the row loop
 # produces and what a buffer-column rectangle cannot.
-body-selection-across-wrap	expand-all,edit-body,type:the quick brown fox jumps over the lazy dog and then keeps going,select:430:12:460:34
+body-selection-across-wrap	expand-all,edit-body,type:the quick brown fox jumps over the lazy dog and then keeps going,select:446:12:476:34
 
 # ...and the third row of a selection band, which is a blank line: a
 # selected newline has no glyphs to sit under, so a band measured from
@@ -892,7 +892,7 @@ body-selection-across-wrap	expand-all,edit-body,type:the quick brown fox jumps o
 # otherwise unreachable from a script. The drag runs from the first row
 # to the third, so the middle row's band is the whole of what this
 # adds -- three bands, and the middle one is the newline.
-body-selection-over-blank-line	expand-all,edit-body,clipboard:alpha\n\nbeta,paste,select:400:12:440:56
+body-selection-over-blank-line	expand-all,edit-body,clipboard:alpha\n\nbeta,paste,select:416:12:456:56
 
 # Tab and Shift+Tab in the body (#187). Three frames, one per branch of
 # the decision, and every one of them reaches the operation through the
@@ -920,7 +920,7 @@ body-tab-outdents-ragged	expand-all,edit-body,select-all,clipboard:        alpha
 # lands on the cursor, so `TextEditor#selection_range` is nil and this
 # takes the insert branch. Same x=430 the two-caret scenarios use, which
 # is a few characters into the first wrapped row.
-body-tab-at-caret	expand-all,edit-body,select-all,type:alpha beta,select:430:12:430:12,indent-lines
+body-tab-at-caret	expand-all,edit-body,select-all,type:alpha beta,select:446:12:446:12,indent-lines
 
 # What #187's Tab does to a heading (ticket #257). Three lines, one
 # frame, and the three of them are the whole rule: no indent and three
@@ -1261,19 +1261,19 @@ markdown-view	expand-all,down,down,down
 # the editor with its caret before the same *text*, which the source
 # wraps onto a different row; a drag across "italic aside" selects, and
 # what it would copy is the source, markers included.
-read-caret-click	expand-all,down,down,down,click:402:83
-read-caret-double-click	expand-all,down,down,down,click:402:83,click:402:83
-read-selection-drag	expand-all,down,down,down,read-select:470:83:548:83
-read-keys-extend	expand-all,down,down,down,click:402:83,read-extend-right,read-extend-right,read-extend-right,read-extend-right,read-extend-right
-read-enter-with-selection	expand-all,down,down,down,click:402:83,read-extend-right,read-extend-right,read-extend-right,read-extend-right,read-extend-right,read-edit
-read-widen-token	expand-all,down,down,down,read-select:527:61:434:83
-read-escape-blurs	expand-all,down,down,down,click:402:83,escape
+read-caret-click	expand-all,down,down,down,click:458:83
+read-caret-double-click	expand-all,down,down,down,click:458:83,click:458:83
+read-selection-drag	expand-all,down,down,down,read-select:526:83:456:105
+read-keys-extend	expand-all,down,down,down,click:458:83,read-extend-right,read-extend-right,read-extend-right,read-extend-right,read-extend-right
+read-enter-with-selection	expand-all,down,down,down,click:458:83,read-extend-right,read-extend-right,read-extend-right,read-extend-right,read-extend-right,read-edit
+read-widen-token	expand-all,down,down,down,read-select:427:83:494:83
+read-escape-blurs	expand-all,down,down,down,click:458:83,escape
 richtext-read-caret-click	expand-all,down,down,down,down,edit-body,select:400:62:900:84,rich-bold,escape,read-blur,click:481:106
 todotxt-read-caret-click	expand-all,down,down,down,down,down,click:446:18
 matrix-line-select	expand-all,down,down,down,down,down,edit-body,select-all,clipboard:(A) Ship the release due:2026-09-04 ike:do\n(A) Write the ADR ike:schedule\n(C) Answer the survey ike:delegate\n(C) Tidy the bench dir ike:drop\nUnfiled and still in the file,paste,escape,toggle-matrix-view,click:420:62
 matrix-line-double-click	expand-all,down,down,down,down,down,edit-body,select-all,clipboard:(A) Ship the release due:2026-09-04 ike:do\n(A) Write the ADR ike:schedule\n(C) Answer the survey ike:delegate\n(C) Tidy the bench dir ike:drop\nUnfiled and still in the file,paste,escape,toggle-matrix-view,click:420:62,click:420:62
 calendar-click-edits-at-text	expand-all,down,down,down,down,down,edit-body,select-all,clipboard:(A) Ship the release due:2026-08-25\n(B) Draft the summary due:2026-08-25\nWater the plants rec:1m due:2026-08-31\n(C) File the receipts due:2026-07-28\nSend the invoice due:2026-09-02\nPay the tax due:2026-12-01\nBook flights due:tomorrow\nRenew the passport due:2026-13-45\nTidy the bench dir,paste,escape,set-view-calendar,click:515:216	4	850x450
-read-kept-ctrl-e	expand-all,down,down,down,click:402:83,click:402:83,escape,down,up,edit-body
+read-kept-ctrl-e	expand-all,down,down,down,click:458:83,click:458:83,escape,down,up,edit-body
 
 # GFM tables in the structural view (ticket #84). Three shapes, because
 # a table is three separable claims and one golden per claim is what
@@ -1342,7 +1342,7 @@ markdown-table-wikilink	expand-all,down,down,edit-body,clipboard:| Note | Why |\
 # at the end of the cell's source. The rest of the table is still
 # rendered, which is the decision the ticket asked to have made -- only
 # the focused cell swaps to source.
-markdown-table-cell-focused	expand-all,down,down,edit-body,clipboard:| Column | Rows | Notes |\n| --- | --- | --- |\n| first | 1 | a plain cell |\n| second | 22 | another one |\n,paste,escape,click:410:40
+markdown-table-cell-focused	expand-all,down,down,edit-body,clipboard:| Column | Rows | Notes |\n| --- | --- | --- |\n| first | 1 | a plain cell |\n| second | 22 | another one |\n,paste,escape,click:426:40
 
 # ...and typing into it. Two claims in one frame, and the second is the
 # one worth the golden: the columns have **not** moved. `#append_table`
@@ -1351,14 +1351,14 @@ markdown-table-cell-focused	expand-all,down,down,edit-body,clipboard:| Column | 
 # frame above, and the text under the caret would slide sideways per
 # keystroke. Compare it against `markdown-table-cell-focused`: the two
 # column rules are at the same x.
-markdown-table-cell-typed	expand-all,down,down,edit-body,clipboard:| Column | Rows | Notes |\n| --- | --- | --- |\n| first | 1 | a plain cell |\n| second | 22 | another one |\n,paste,escape,click:410:40,type: ripe
+markdown-table-cell-typed	expand-all,down,down,edit-body,clipboard:| Column | Rows | Notes |\n| --- | --- | --- |\n| first | 1 | a plain cell |\n| second | 22 | another one |\n,paste,escape,click:426:40,type: ripe
 
 # Enter. The band and the caret are gone, the cell is rendered again,
 # and `body_text` in the expectations is the actual assertion -- the
 # note's markdown, with one field of one line rewritten and the
 # delimiter row untouched. A golden cannot say that; it can only say the
 # pane went back to looking like a table.
-markdown-table-cell-committed	expand-all,down,down,edit-body,clipboard:| Column | Rows | Notes |\n| --- | --- | --- |\n| first | 1 | a plain cell |\n| second | 22 | another one |\n,paste,escape,click:410:40,type: ripe,table-cell-commit
+markdown-table-cell-committed	expand-all,down,down,edit-body,clipboard:| Column | Rows | Notes |\n| --- | --- | --- |\n| first | 1 | a plain cell |\n| second | 22 | another one |\n,paste,escape,click:426:40,type: ripe,table-cell-commit
 
 # Escape, then a click into a different cell. One frame rather than two
 # because a frame of "the table, unchanged" would be the
@@ -1366,7 +1366,7 @@ markdown-table-cell-committed	expand-all,down,down,edit-body,clipboard:| Column 
 # `todotxt-view`'s own comment argues against. What this shows is the
 # caret in `second` while row 1 still reads `first` -- the abandoned
 # edit left nothing behind, which `body_text` then says outright.
-markdown-table-cell-abandoned	expand-all,down,down,edit-body,clipboard:| Column | Rows | Notes |\n| --- | --- | --- |\n| first | 1 | a plain cell |\n| second | 22 | another one |\n,paste,escape,click:410:40,type: ripe,table-cell-cancel,click:410:62
+markdown-table-cell-abandoned	expand-all,down,down,edit-body,clipboard:| Column | Rows | Notes |\n| --- | --- | --- |\n| first | 1 | a plain cell |\n| second | 22 | another one |\n,paste,escape,click:426:40,type: ripe,table-cell-cancel,click:426:62
 
 # Tab, on the wikilink fixture, and this is the frame that says what
 # "the caret edits the source" means. Two `table-cell-next` steps from
@@ -1381,7 +1381,7 @@ markdown-table-cell-abandoned	expand-all,down,down,edit-body,clipboard:| Column 
 # after every text span, so a link inside a cell still wins). A real
 # person clicks the padding either side of it; a scenario has no pixel
 # it can name for that which would survive a font change.
-markdown-table-cell-tabbed	expand-all,down,down,edit-body,clipboard:| Note | Why |\n| --- | --- |\n| [[Getting started]] | the **fixture** target |\n| plain text | an *aside* that is long enough to wrap inside its own column |\n,paste,escape,click:410:20,table-cell-next,table-cell-next
+markdown-table-cell-tabbed	expand-all,down,down,edit-body,clipboard:| Note | Why |\n| --- | --- |\n| [[Getting started]] | the **fixture** target |\n| plain text | an *aside* that is long enough to wrap inside its own column |\n,paste,escape,click:426:20,table-cell-next,table-cell-next
 
 # Open line 331 (Paul, 2026-09-26: "Yes, wrap (P1)", note 258). A
 # focused cell holding a URL wider than its column wraps its SOURCE by
@@ -1391,7 +1391,7 @@ markdown-table-cell-tabbed	expand-all,down,down,edit-body,clipboard:| Note | Why
 # (note 258 frame T1). At 1280x800, the frames' own geometry; the click
 # lands in the cell right of its second row, off the link text (a click
 # ON the link follows it, #17).
-markdown-table-cell-url-wrapped	expand-all,down,down,edit-body,clipboard:| Link | Why |\n| --- | --- |\n| https://github.com/ninjapanzer/burl/blob/master/backend/src/burl/serve/host.cr?plain=1#L720-L760 | the serve host |\n| plain | a short cell |\n,paste,escape,click:600:62	4	1280x800
+markdown-table-cell-url-wrapped	expand-all,down,down,edit-body,clipboard:| Link | Why |\n| --- | --- |\n| https://github.com/ninjapanzer/burl/blob/master/backend/src/burl/serve/host.cr?plain=1#L720-L760 | the serve host |\n| plain | a short cell |\n,paste,escape,click:616:62	4	1280x800
 
 # "Second root note" (row 5 after expand-all) is the todo.txt fixture,
 # and this pair does the same job for it. `click-selects-second-root`
@@ -2255,7 +2255,7 @@ body-word-moved	edit-body,type:alpha beta gamma,word-left,word-left,select-word-
 # pass that recorded nothing. The click lands on `Getting started`,
 # which `#navigate_to!` has to reveal from inside a collapsed-by-default
 # parent, and the frame is that note: one line of body, two backlinks.
-link-clicked-in-view	expand-all,down,down,down,click:465:153
+link-clicked-in-view	expand-all,down,down,down,click:481:153
 
 # The same link in the *source* view, reached by switching the note to
 # `plain` so the raw text is what is on screen (ticket #2's format
@@ -2273,7 +2273,7 @@ link-clicked-in-view	expand-all,down,down,down,click:465:153
 # row of each other: this is now the same row of the same paragraph as
 # `link-clicked-in-view` above, one renderer over, which is what the
 # pair was always trying to say.
-link-clicked-in-source	expand-all,down,down,down,set-format-plain,click:465:175
+link-clicked-in-source	expand-all,down,down,down,set-format-plain,click:481:175
 
 # ...and the other half of the rule, which is the half that makes it a
 # rule rather than a special case: the identical pixel, clicked while
@@ -2281,7 +2281,7 @@ link-clicked-in-source	expand-all,down,down,down,set-format-plain,click:465:175
 # `body_link_covers` is what makes this frame an assertion instead of an
 # absence -- it says the click really was on the link, so "nothing
 # happened" is the rule holding rather than the click missing.
-link-click-in-editor-places-caret	expand-all,down,down,down,edit-body,click:465:175
+link-click-in-editor-places-caret	expand-all,down,down,down,edit-body,click:481:175
 
 # The wikilink dropdown (ticket #41). Typing `[[` in the body opens a
 # filtered list of notes at the caret; this photographs it mid-word, with
@@ -2603,7 +2603,7 @@ link-in-code	expand-all,down,down,edit-body,clipboard:Fence:\n\n```\na = "[[Gett
 # #583's "a click follows it": the same note, and a click on the link in
 # the fence's first line (`a = "[[Getting started]]"`, drawn at
 # 453..583 x 76..98) opens Getting started, as a link anywhere else does.
-link-in-code-clicked	expand-all,down,down,edit-body,clipboard:Fence:\n\n```\na = "[[Getting started::0de00000000000000000000000000002]]"\nb = "![[Getting started::00000000000000000000000000000583]]"\n```\n\nIndented:\n\n    c = [[Getting started::0de00000000000000000000000000002]]\n\nSpan `[[Getting started::0de00000000000000000000000000002]]` here.,paste,escape,click:500:87	4	1280x800
+link-in-code-clicked	expand-all,down,down,edit-body,clipboard:Fence:\n\n```\na = "[[Getting started::0de00000000000000000000000000002]]"\nb = "![[Getting started::00000000000000000000000000000583]]"\n```\n\nIndented:\n\n    c = [[Getting started::0de00000000000000000000000000002]]\n\nSpan `[[Getting started::0de00000000000000000000000000002]]` here.,paste,escape,click:516:87	4	1280x800
 
 # The mirror of #583 (lane-583-link-ids, 2026-09-26): a bound link whose
 # text half carries markup is one link to `WikiLinks`, but cmark splits
@@ -2719,7 +2719,7 @@ markdown-strikethrough-and-breaks	expand-all,down,down,edit-body,clipboard:Plain
 # `Getting started`, which is row 1. A click that missed would leave row
 # 4 selected and land in EditBody, which is precisely what it did before
 # this ticket.
-richtext-link-clicked-in-view	expand-all,down,down,down,down,edit-body,type:see [[Getting started]] here,escape,click:480:40
+richtext-link-clicked-in-view	expand-all,down,down,down,down,edit-body,type:see [[Getting started]] here,escape,click:496:40
 
 # Spellcheck (ADR-0022, tickets #114 and #117). `teh`, `recieve` and
 # `adn` are the three most-typed English misspellings and all three are
@@ -2765,12 +2765,12 @@ spellcheck-off	spellcheck-toggle,edit-body,type:teh recieve adn.
 # not, the body pane swapped to its read-only structural rendering the
 # instant this menu opened and the text re-wrapped underneath it. A
 # golden is the only thing that would have caught that, and this is it.
-spell-menu-open	edit-body,type:teh recieve. ,right-click:405:17
+spell-menu-open	edit-body,type:teh recieve. ,right-click:421:17
 # ...and the entry doing its job. The action closes the menu itself, so
 # this is the frame a user actually ends on after clicking a suggestion:
 # `teh` replaced by hunspell's first answer, squiggle gone, caret still
 # in the body.
-spell-suggestion-applied	edit-body,type:teh recieve. ,right-click:405:17,spell-suggest:0
+spell-suggestion-applied	edit-body,type:teh recieve. ,right-click:421:17,spell-suggest:0
 # ...and the menu's other entry, which is #116's whole loop in one frame.
 #
 # `spell-learn` writes `teh` into the `dictionary` table of this
@@ -2786,7 +2786,7 @@ spell-suggestion-applied	edit-body,type:teh recieve. ,right-click:405:17,spell-s
 # `recieve` is the control, and it is why this frame is worth a golden
 # rather than a rule: it is still misspelled, still squiggled, and it
 # sits four characters from the word that is not.
-spell-word-learned	edit-body,type:teh recieve. ,right-click:405:17,spell-learn,spellcheck-toggle,spellcheck-toggle
+spell-word-learned	edit-body,type:teh recieve. ,right-click:421:17,spell-learn,spellcheck-toggle,spellcheck-toggle
 
 # Ticket #99's two selection gestures, neither of which burl had.
 #
@@ -2800,7 +2800,7 @@ select-all-in-body	edit-body,type:hello world,select-all
 # and not by pixel -- the token here is the word's start column, so the
 # two clicks agree even when they land on different characters of the
 # same word. A click on a different word never pairs.
-double-click-selects-word	edit-body,type:alpha beta gamma ,click:440:17,click:440:17
+double-click-selects-word	edit-body,type:alpha beta gamma ,click:456:17,click:456:17
 
 # A title too long for the outline column, which is the one thing no
 # other scenario has: every title in the demo seed fits, so the
@@ -2923,7 +2923,7 @@ url-refused-in-view	edit-body,type:see [bad](javascript:danger) now,escape
 # click missing. Coordinates are the middle of the manifest's own
 # recorded box, read off it rather than computed here -- the same
 # practice `link-clicked-in-view` follows and for the same reason.
-url-clicked-in-view	edit-body,type:see https://ex.test/a here,escape,click:483:21
+url-clicked-in-view	edit-body,type:see https://ex.test/a here,escape,click:499:21
 url-clicked-in-source	set-format-plain,edit-body,type:see https://ex.test/a here,escape,click:486:21
 
 # ...and the allowlist, driven through the real gesture rather than
@@ -2937,7 +2937,7 @@ url-clicked-in-source	set-format-plain,edit-body,type:see https://ex.test/a here
 # `[[wikilink]]` has had since #17: what a person can actually do about
 # a link that goes nowhere is edit it, and swallowing the click would
 # leave a piece of blue text that answers a click with nothing at all.
-url-refused-clicked-in-view	edit-body,type:see [bad](javascript:danger) now,escape,click:441:21
+url-refused-clicked-in-view	edit-body,type:see [bad](javascript:danger) now,escape,click:457:21
 
 # Ctrl/Cmd+click in the *editing* view, which is the one place this
 # ticket overrules an existing gesture: a Ctrl+click on an `http` URL
@@ -2960,8 +2960,8 @@ url-refused-clicked-in-view	edit-body,type:see [bad](javascript:danger) now,esca
 # (`App#add_body_cursor`), which is where the exception lives -- so
 # there is no path a script can take past it, and none a user can take
 # that a script cannot reach.
-url-ctrl-click-opens	edit-body,type:see https://ex.test/a here,add-cursor:480:21,type:X
-url-ctrl-click-outside-adds-caret	edit-body,type:see https://ex.test/a here,add-cursor:415:21,type:X
+url-ctrl-click-opens	edit-body,type:see https://ex.test/a here,add-cursor:468:41,type:X
+url-ctrl-click-outside-adds-caret	edit-body,type:see https://ex.test/a here,add-cursor:431:21,type:X
 
 # Ticket #158's REFLOW controls in the CONTEXT column, and the two
 # transforms behind them.
@@ -3301,11 +3301,11 @@ tasks-two-notes	expand-all,down,set-format-todotxt,tasks
 # is the one layout both the drawing and the hit test walk, and a
 # scripted click is the only thing that can assert the second half of
 # that.
-tasks-chip-clicked	tasks,click:505:66
+tasks-chip-clicked	tasks,click:438:88
 # ...and the third route to a tag view: the `@desk,` token *inside* a
 # task row, which is the affordance `app_todotxt.cr` argued for when it
 # called those two colours cross-references.
-tasks-tag-clicked	tasks,click:415:305
+tasks-tag-clicked	tasks,click:431:305
 # Enter: leave the aggregate for the note that owns the line, caret on
 # it. The reference is hidden, not dropped ("results survive a jump"),
 # and this is the one frame where `Task#line` crosses into the editor.
@@ -4167,7 +4167,7 @@ body-image-undecodable	expand-all,down,down,attach:%ATTACH%,edit-body,type:![The
 # Same fixture, same body and same eight reserved rows as
 # `body-image-inline`, deliberately: the two frames are the same
 # picture arrived at in opposite orders, and that is the assertion.
-body-image-attached-while-viewed	expand-all,down,down,edit-body,type:![Test card](test-card.png) after the picture,escape,click:445:12,escape,attach:%IMAGE%
+body-image-attached-while-viewed	expand-all,down,down,edit-body,type:![Test card](test-card.png) after the picture,escape,click:461:12,escape,attach:%IMAGE%
 
 # The personal dictionary's word list (#252), and the whole loop that
 # #116 shipped only half of: teach the file a word, then take it back
@@ -4196,14 +4196,14 @@ body-image-attached-while-viewed	expand-all,down,down,edit-body,type:![Test card
 # The list comes out `adn, teh`: `Dictionary#words` orders `COLLATE
 # NOCASE`, so it is alphabetical rather than in the order they were
 # added, which is what `dictionary_words` in each `.rules` asserts.
-dictionary-panel	edit-body,type:teh.,right-click:405:17,spell-learn,select-all,type:adn.,right-click:405:17,spell-learn,dictionary
+dictionary-panel	edit-body,type:teh.,right-click:421:17,spell-learn,select-all,type:adn.,right-click:421:17,spell-learn,dictionary
 # The arrows. The only frame that says Up/Down reach this panel at all,
 # and it is worth one golden rather than only a rule because the
 # highlight *moving* is the entire observable difference -- a
 # `dictionary-down` that updated the model and not the band would look
 # exactly like this scenario's model and exactly like the previous
 # scenario's pixels.
-dictionary-selection-moved	edit-body,type:teh.,right-click:405:17,spell-learn,select-all,type:adn.,right-click:405:17,spell-learn,dictionary,dictionary-down
+dictionary-selection-moved	edit-body,type:teh.,right-click:421:17,spell-learn,select-all,type:adn.,right-click:421:17,spell-learn,dictionary,dictionary-down
 # One press of Delete: the question, not the removal.
 #
 # `dictionary-forget` is one action for both halves of the gesture (see
@@ -4211,11 +4211,11 @@ dictionary-selection-moved	edit-body,type:teh.,right-click:405:17,spell-learn,se
 # separate "arm" verb a person never uses -- the frame a user is in
 # after pressing Delete once, with the row red and reading `forget adn?`
 # and the word still in the file.
-dictionary-armed	edit-body,type:teh.,right-click:405:17,spell-learn,select-all,type:adn.,right-click:405:17,spell-learn,dictionary,dictionary-forget
+dictionary-armed	edit-body,type:teh.,right-click:421:17,spell-learn,select-all,type:adn.,right-click:421:17,spell-learn,dictionary,dictionary-forget
 # ...and the second press, which is #252 closed in one frame: the row is
 # gone from the list, the header counts one, and `teh` is the control --
 # still there, four pixels from the word that is not.
-dictionary-word-removed	edit-body,type:teh.,right-click:405:17,spell-learn,select-all,type:adn.,right-click:405:17,spell-learn,dictionary,dictionary-forget,dictionary-forget
+dictionary-word-removed	edit-body,type:teh.,right-click:421:17,spell-learn,select-all,type:adn.,right-click:421:17,spell-learn,dictionary,dictionary-forget,dictionary-forget
 # Removing the last word, which is the only way a person reaches the
 # empty panel -- the File menu's row is absent while the dictionary is
 # empty, so this state cannot be *opened* into, only arrived at.
@@ -4227,7 +4227,7 @@ dictionary-word-removed	edit-body,type:teh.,right-click:405:17,spell-learn,selec
 # highlight leaves a panel rather than a blank column -- the two are the
 # same picture and opposite bugs, which is why `rules.cr` measures the
 # ink as well.
-dictionary-last-word-removed	edit-body,type:teh.,right-click:405:17,spell-learn,select-all,type:adn.,right-click:405:17,spell-learn,dictionary,dictionary-forget,dictionary-forget,dictionary-forget,dictionary-forget
+dictionary-last-word-removed	edit-body,type:teh.,right-click:421:17,spell-learn,select-all,type:adn.,right-click:421:17,spell-learn,dictionary,dictionary-forget,dictionary-forget,dictionary-forget,dictionary-forget
 # The door. `Dictionary (1)` appears in the File menu only once the file
 # has words in it (`app_file_menu.cr` argues absent-when-empty), so this
 # is the *only* golden in the suite that shows the row -- and
@@ -4238,7 +4238,7 @@ dictionary-last-word-removed	edit-body,type:teh.,right-click:405:17,spell-learn,
 # one word is what makes it worth photographing: a row reading
 # `Dictionary (1)` proves the number came out of the table rather than
 # out of the drawn panel, which has never been opened here.
-file-menu-dictionary	edit-body,type:teh.,right-click:405:17,spell-learn,escape,file-menu
+file-menu-dictionary	edit-body,type:teh.,right-click:421:17,spell-learn,escape,file-menu
 
 # The Serve panel (#394, #434), before "Start" is ever pressed and
 # before an address is typed: the hint line,
@@ -4553,7 +4553,7 @@ markdown-legacy-untouched	expand-all,down,down,down,set-format-plain,edit-body,s
 # write that runs checkbox to text, so `- [x] read the ticket now`
 # gains the two dates its box had been claiming on its own (no `x`
 # behind the box since #584: the box is the done mark).
-markdown-legacy-edited-adopts	expand-all,down,down,down,set-format-plain,edit-body,select-all,clipboard:- [ ] write the ADR\n- [x] read the ticket\n- [ ] record the goldens,paste,escape,set-format-markdown,up,down,edit-body,click:555:35,type: now,escape
+markdown-legacy-edited-adopts	expand-all,down,down,down,set-format-plain,edit-body,select-all,clipboard:- [ ] write the ADR\n- [x] read the ticket\n- [ ] record the goldens,paste,escape,set-format-markdown,up,down,edit-body,click:558:35,type: now,escape
 
 # The flush's other direction of travel, on a line that is already
 # adopted, and since #584 (Paul, 2026-09-26) the checked box is the done
@@ -4678,13 +4678,13 @@ markdown-unadopted-item-drawn	expand-all,down,down,down,set-format-plain,edit-bo
 # and today's completion date, keeps the creation date it had, and the
 # neighbour is untouched. A fix that adopted on every click would move
 # `2026-08-22` to `2026-08-23` here.
-markdown-task-ticked	expand-all,down,down,down,edit-body,select-all,clipboard:- [ ] 2026-08-22 write the ADR\n- [ ] 2026-08-22 record the goldens,paste,escape,click:406:16
+markdown-task-ticked	expand-all,down,down,down,edit-body,select-all,clipboard:- [ ] 2026-08-22 write the ADR\n- [ ] 2026-08-22 record the goldens,paste,escape,click:422:16
 
 # ...and the other direction, which is not the first one seen twice.
 # Un-ticking removes the marker *and* the completion date it stamped
 # while leaving the creation date alone, so only an assertion of each
 # says the second half happened -- #176's pairing, for its reason.
-markdown-task-unticked	expand-all,down,down,down,edit-body,select-all,clipboard:- [x] x 2026-08-23 2026-08-22 write the ADR\n- [ ] 2026-08-22 record the goldens,paste,escape,click:406:16
+markdown-task-unticked	expand-all,down,down,down,edit-body,select-all,clipboard:- [x] x 2026-08-23 2026-08-22 write the ADR\n- [ ] 2026-08-22 record the goldens,paste,escape,click:422:16
 
 # **Adoption on a click, which is Paul's decision of 2026-09-12** --
 # *"adopt on click is fine, ship it that way"* -- and the frame that
@@ -4701,7 +4701,7 @@ markdown-task-unticked	expand-all,down,down,down,edit-body,select-all,clipboard:
 # `markdown-legacy-edited-adopts` again: adoption must reach the line
 # that was clicked and no other. A build that adopted the note rather
 # than the line fails on the second and third lines in this one frame.
-markdown-legacy-task-adopted-by-click	expand-all,down,down,down,set-format-plain,edit-body,select-all,clipboard:- [ ] write the ADR\n- [x] read the ticket\n- [ ] record the goldens,paste,escape,set-format-markdown,up,down,click:406:16
+markdown-legacy-task-adopted-by-click	expand-all,down,down,down,set-format-plain,edit-body,select-all,clipboard:- [ ] write the ADR\n- [x] read the ticket\n- [ ] record the goldens,paste,escape,set-format-markdown,up,down,click:422:16
 
 # The acceptance criterion that the box is the target and the sentence
 # is not, asserted through something that has to *happen* rather than
@@ -4713,7 +4713,7 @@ markdown-legacy-task-adopted-by-click	expand-all,down,down,down,set-format-plain
 # that landed on nothing at all, which is the shape of a case that
 # cannot fail -- and a box widened to the whole line would swallow this
 # click, which is the failure #176 rejected the line-wide target over.
-markdown-task-link-still-follows	expand-all,down,down,down,edit-body,select-all,clipboard:- [ ] 2026-08-22 read [[Getting started]],paste,escape,click:500:16
+markdown-task-link-still-follows	expand-all,down,down,down,edit-body,select-all,clipboard:- [ ] 2026-08-22 read [[Getting started]],paste,escape,click:516:16
 
 # ...and the click that only the filtered note can be wrong about
 # (#522, `tasks-hidden-task-ticked`'s claim in the other grammar).
@@ -4735,7 +4735,7 @@ markdown-task-link-still-follows	expand-all,down,down,down,edit-body,select-all,
 # hidden, so the click is refused and `body_text` does not move at all.
 # One that renumbers without the guard un-ticks it, and `body_text`
 # moves the wrong way. Neither is the line below.
-markdown-hidden-task-ticked	expand-all,down,down,down,edit-body,select-all,clipboard:- [ ] write the ADR\n- [x] read the ticket\n- [ ] record the goldens,paste,escape,toggle-completed-tasks,click:406:43
+markdown-hidden-task-ticked	expand-all,down,down,down,edit-body,select-all,clipboard:- [ ] write the ADR\n- [x] read the ticket\n- [ ] record the goldens,paste,escape,toggle-completed-tasks,click:422:43
 
 # ...and the line the repair must **not** touch, which no fixture in
 # this file carried before (#522).
@@ -4789,13 +4789,13 @@ question-one-task	expand-all,down,down,down,edit-body,select-all,clipboard:## Sh
 # Choosing an option closes it, and the answer line is burl-md's write:
 # `- [x] Yes`, no date (path 1). The control box, clicked in the same
 # frame, is stamped as every markdown box is.
-question-click-closes	expand-all,down,down,down,edit-body,select-all,clipboard:## Ship it? {single}\n\n- [ ] Yes\n- [ ] No\n- [ ] Later\n\n## Also\n\n- [ ] write the ADR,paste,escape,click:406:82,click:406:214
+question-click-closes	expand-all,down,down,down,edit-body,select-all,clipboard:## Ship it? {single}\n\n- [ ] Yes\n- [ ] No\n- [ ] Later\n\n## Also\n\n- [ ] write the ADR,paste,escape,click:422:82,click:422:214
 
 # `{single}` is enforced at write time: choosing `Yes` unticks `No` in
 # the same write. Two rows move for one click, which `MarkdownFlush`
 # never does -- this is the frame that proves the click reached
 # burl-md's edit rather than a box toggle.
-question-click-moves-single	expand-all,down,down,down,edit-body,select-all,clipboard:## Ship it? {single}\n\n- [ ] Yes\n- [x] No\n- [ ] Later,paste,escape,click:406:82
+question-click-moves-single	expand-all,down,down,down,edit-body,select-all,clipboard:## Ship it? {single}\n\n- [ ] Yes\n- [x] No\n- [ ] Later,paste,escape,click:422:82
 
 # An answer ticked by hand in the editor stays as typed (path 2): the
 # leave pass stamps every box on a row the person wrote, and skips a
@@ -5003,8 +5003,8 @@ context-column-clamped-small	split-drag:200,expand-all,down,edit-body,context-sp
 # about, except that now you can see it. The body holds "mine at the
 # desk" -- the person's -- and the gutter carries a mark with a 1 beside
 # it. `write_conflicts_marked` is what the gutter drew; the pane's text
-# starts 16px further right than it does in every other body frame,
-# because the gutter is zero-width until a note has a mark in it.
+# starts 16px further right because the gutter is there. Since plan 185
+# S2a every markdown body starts there too (the note here is markdown).
 write-conflict-mark	expand-all,edit-body,select-all,clipboard:base line,paste,escape,edit-body,select-all,clipboard:mine at the desk,paste,remote-write:0:theirs on the train
 
 # **#457: finding a marked line from somewhere else in the file.**
@@ -5359,7 +5359,7 @@ search-menu-low	expand-all,search,right-click:120:100
 # 2026-09-10 finding: a method no scenario reaches is parsed and no
 # more, and `burl-ui-spec` never compiles `app_*.cr` at all.
 search-toggle-clicked	search,click:155:365
-search-field-clicked	search,search-focus-next,click:500:365
+search-field-clicked	search,search-focus-next,click:516:365
 search-scope-dropped	right-click:120:35,search-in-note,search-focus-next,search-scope-drop
 search-pasted	search,clipboard:burl,paste
 # #497: the view menu clamped up onto the section it belongs to.
@@ -5566,7 +5566,7 @@ search-escape-from-pane	search,type:burl,search-submit,click:650:61,escape
 # The other half of the rule: anything drawn can be clicked back into
 # focus. Same path, then a click into the `Find` field instead of
 # Escape -- the drawer has the keys again, from `Tasks`.
-search-refocus-from-pane	search,type:burl,search-submit,click:650:61,click:533:365
+search-refocus-from-pane	search,type:burl,search-submit,click:650:61,click:549:365
 # Typing a new query replaces the transient rather than minting a
 # second reference: two Enters, one row under SEARCHES, the query the
 # second one ran.
@@ -6137,7 +6137,7 @@ guidance-hidden-by-default	expand-all,down
 guidance-section-open	expand-all,down,toggle-guidance-box
 guidance-accept-offer	expand-all,down,down,down,down
 guidance-accept-offer-open	expand-all,down,down,down,down,toggle-guidance-box
-guidance-editing	expand-all,down,toggle-guidance-box,click:470:70
+guidance-editing	expand-all,down,toggle-guidance-box,click:486:70
 
 # `[ hide ]` pressed while the box is being edited (Paul, 2026-09-24:
 # "I cannot hide guidance if guidance is being edited"). Ruled: hide
@@ -6151,8 +6151,8 @@ guidance-editing	expand-all,down,toggle-guidance-box,click:470:70
 # on a real display -- `#update_edit_guidance` read no press at all, and
 # a script never goes through it. That half was proved with `xdotool`
 # and the `.burl` read back from another process; these pin the verb.
-guidance-hidden-while-editing	expand-all,down,toggle-guidance-box,click:470:70,type:HIDE-PROBE ,toggle-guidance-box
-guidance-saved-by-hide	expand-all,down,toggle-guidance-box,click:470:70,type:HIDE-PROBE ,toggle-guidance-box,toggle-guidance-box
+guidance-hidden-while-editing	expand-all,down,toggle-guidance-box,click:486:70,type:HIDE-PROBE ,toggle-guidance-box
+guidance-saved-by-hide	expand-all,down,toggle-guidance-box,click:486:70,type:HIDE-PROBE ,toggle-guidance-box,toggle-guidance-box
 
 # The guidance editor shares the body editor's clipboard gestures (Paul,
 # 2026-09-24: "the guidance editor needs to absorb the selection
@@ -6161,11 +6161,11 @@ guidance-saved-by-hide	expand-all,down,toggle-guidance-box,click:470:70,type:HID
 # clipboard is seeded with a sentinel first, so the rename field showing
 # the guidance's first line is a claim that `copy` WROTE it. Then a paste
 # into the box, asserted on the buffer through `guidance_edit`.
-guidance-select-all-copy	expand-all,down,toggle-guidance-box,click:470:70,clipboard:NOT COPIED,select-all,copy,escape,rename,paste
-guidance-paste	expand-all,down,toggle-guidance-box,click:470:70,clipboard:PASTED RULE,paste
+guidance-select-all-copy	expand-all,down,toggle-guidance-box,click:486:70,clipboard:NOT COPIED,select-all,copy,escape,rename,paste
+guidance-paste	expand-all,down,toggle-guidance-box,click:486:70,clipboard:PASTED RULE,paste
 # Select-all inside the box, drawn: the body editor's selection band
 # (Paul, 2026-09-24), across every wrapped row the box shows.
-guidance-select-all	expand-all,down,toggle-guidance-box,click:470:70,select-all
+guidance-select-all	expand-all,down,toggle-guidance-box,click:486:70,select-all
 
 # Guidance is markdown (ADR-0045, wireframes W2 and W3). A document with
 # a heading, a list, a blank line, bold and italic is pasted over the
@@ -6173,9 +6173,9 @@ guidance-select-all	expand-all,down,toggle-guidance-box,click:470:70,select-all
 # layout (W2). Editing: the same source in the note editor's colours
 # (W3). Kept: the editor reopened after Escape wrote it, and the buffer
 # still has its blank line -- the write used to drop every blank.
-guidance-markdown-reading	expand-all,down,toggle-guidance-box,click:470:70,select-all,clipboard:## Examples\n- Keep examples runnable.\n- Prefer the shortest one.\n\nA **green** suite is *not* evidence.,paste,escape
-guidance-markdown-editing	expand-all,down,toggle-guidance-box,click:470:70,select-all,clipboard:## Examples\n- Keep examples runnable.\n- Prefer the shortest one.\n\nA **green** suite is *not* evidence.,paste
-guidance-markdown-kept	expand-all,down,toggle-guidance-box,click:470:70,select-all,clipboard:## Examples\n- Keep examples runnable.\n- Prefer the shortest one.\n\nA **green** suite is *not* evidence.,paste,escape,click:470:70
+guidance-markdown-reading	expand-all,down,toggle-guidance-box,click:486:70,select-all,clipboard:## Examples\n- Keep examples runnable.\n- Prefer the shortest one.\n\nA **green** suite is *not* evidence.,paste,escape
+guidance-markdown-editing	expand-all,down,toggle-guidance-box,click:486:70,select-all,clipboard:## Examples\n- Keep examples runnable.\n- Prefer the shortest one.\n\nA **green** suite is *not* evidence.,paste
+guidance-markdown-kept	expand-all,down,toggle-guidance-box,click:486:70,select-all,clipboard:## Examples\n- Keep examples runnable.\n- Prefer the shortest one.\n\nA **green** suite is *not* evidence.,paste,escape,click:486:70
 guidance-accepted-by-press	expand-all,down,down,down,down,accept-guidance
 guidance-scrolled	expand-all,down,toggle-guidance-box,guidance-wheel:450:60:3
 guidance-disabled	expand-all,down,toggle-guidance-box
@@ -6406,7 +6406,7 @@ links-out-bound-dead-beside-missing	expand-all,down,down,down,down,down	4	1280x8
 links-out-long-titles-keep-suffix	expand-all,down,down,down,down,down	4
 transclusion-embed-edit-raw	expand-all,down,down,down,down,down,edit-body	4	1280x800
 transclusion-embed-follows-external	expand-all,down,down,down,down,down	6	1280x800
-transclusion-embed-follows-edit	expand-all,down,down,down,edit-body,click:400:62,type:Edited here: ,escape,click:100:128	4	1280x800
+transclusion-embed-follows-edit	expand-all,down,down,down,edit-body,click:416:62,type:Edited here: ,escape,click:100:128	4	1280x800
 transclusion-embed-kinds-a	expand-all,down	4	1280x800
 transclusion-embed-kinds-a-hide-done	expand-all,down,toggle-completed-tasks	4	1280x800
 transclusion-embed-kinds-b	expand-all,down	4	1280x800
@@ -6428,14 +6428,14 @@ transclusion-embed-cycles	expand-all,down,down,down	4	1280x800
 # the control: the host links the missing note itself.
 transclusion-card-link-colour	expand-all,down	4	1280x800
 transclusion-card-link-colour-host-links-too	expand-all,down	4	1280x800
-transclusion-embed-follows-tasks-tick	expand-all,down,tasks,click:406:194,escape	4	1280x800
-transclusion-embed-tick	expand-all,down,click:419:326	4	1280x800
-transclusion-embed-tick-done-inert	expand-all,down,click:419:392	4	1280x800
-transclusion-embed-tick-source	expand-all,down,click:419:326,click:100:84	4	1280x800
-transclusion-embed-tick-todotxt	expand-all,down,click:419:128	4	1280x800
-transclusion-embed-tick-stale	expand-all,down,remote-line:000000000000000000000000000188a4:- [ ] write the ADR and the plan,click:419:326	4	1280x800
-transclusion-embed-tick-dangling	expand-all,down,remote-line:000000000000000000000000000188a4,click:419:326	4	1280x800
-transclusion-embed-tick-no-back-door	expand-all,down,click:419:392,edit-body,embed-tick:0,escape	4	1280x800
+transclusion-embed-follows-tasks-tick	expand-all,down,tasks,click:422:194,escape	4	1280x800
+transclusion-embed-tick	expand-all,down,click:435:326	4	1280x800
+transclusion-embed-tick-done-inert	expand-all,down,click:435:392	4	1280x800
+transclusion-embed-tick-source	expand-all,down,click:435:326,click:100:84	4	1280x800
+transclusion-embed-tick-todotxt	expand-all,down,click:435:128	4	1280x800
+transclusion-embed-tick-stale	expand-all,down,remote-line:000000000000000000000000000188a4:- [ ] write the ADR and the plan,click:435:326	4	1280x800
+transclusion-embed-tick-dangling	expand-all,down,remote-line:000000000000000000000000000188a4,click:435:326	4	1280x800
+transclusion-embed-tick-no-back-door	expand-all,down,click:435:392,edit-body,embed-tick:0,escape	4	1280x800
 transclusion-embed-richtext	expand-all,down	4	1280x800
 
 # Plan note 188, slice 2: an embed is a `ref` row, so the source note
@@ -6511,16 +6511,16 @@ citation-scroll-context	expand-all,down,down,down,down,down,click:1100:392	4	128
 # dead link at (610,128); the fence card's [[Welcome]] at (785,194); the
 # richtext card's at (905,260). `pointer:x:y` pins the body's hover, as
 # `body-link-hover:N` does for a link, because a header is an action.
-transclusion-follow-hover	expand-all,down,pointer:440:103	4	1280x800
-transclusion-follow-header	expand-all,down,click:440:103	4	1280x800
-transclusion-follow-back	expand-all,follow-link:burl://note/0de00000000000000000000000000002,click:440:103,nav-back	4	1280x800
-transclusion-follow-card-link	expand-all,down,click:780:128	4	1280x800
-transclusion-follow-card-link-dangling	expand-all,down,click:610:128,pointer:610:128	4	1280x800
-transclusion-follow-code-link	expand-all,down,click:785:194	4	1280x800
-transclusion-follow-rich-link	expand-all,down,click:905:260	4	1280x800
+transclusion-follow-hover	expand-all,down,pointer:456:103	4	1280x800
+transclusion-follow-header	expand-all,down,click:456:103	4	1280x800
+transclusion-follow-back	expand-all,follow-link:burl://note/0de00000000000000000000000000002,click:456:103,nav-back	4	1280x800
+transclusion-follow-card-link	expand-all,down,click:796:128	4	1280x800
+transclusion-follow-card-link-dangling	expand-all,down,click:626:128,pointer:626:128	4	1280x800
+transclusion-follow-code-link	expand-all,down,click:801:194	4	1280x800
+transclusion-follow-rich-link	expand-all,down,click:921:260	4	1280x800
 # A missing line's card still follows, to the note its title names (T4).
-transclusion-follow-missing	expand-all,down,down,down,down,down,click:440:103	4	1280x800
-transclusion-follow-missing-hover	expand-all,down,down,down,down,down,pointer:440:103	4	1280x800
+transclusion-follow-missing	expand-all,down,down,down,down,down,click:456:103	4	1280x800
+transclusion-follow-missing-hover	expand-all,down,down,down,down,down,pointer:456:103	4	1280x800
 # Ruled 2026-10-06 (coordinator, option (a)): following a same-note card
 # pushes no history. `Getting started` follows a link into `A nested note`
 # first, so the history holds exactly one entry; the same-note follow (the
@@ -6544,6 +6544,34 @@ transclusion-follow-archived-burl-link	expand-all,down,follow-link:burl://note/0
 transclusion-follow-held	expand-all,down,embed-follow:0,type:XYZ	4	1280x800
 transclusion-follow-held-burl-link	expand-all,follow-link:burl://note/0de00000000000000000000000000004#L4,type:XYZ	4	1280x800
 
+# --- plan 185 S2a: remark marks and the line hover --------------------
+#
+# A remark is seeded with `annotate:row:text`, which goes through the
+# real `Notes#annotate` (app_script.cr argues it on `remote-write:`'s
+# standing): the gesture that writes one is S2d. The hover is pinned
+# with `line-hover:row`, because a script cannot move the pointer; that
+# photographs a hover and says nothing about whether hovering works,
+# which the lane's real-display pass covers.
+#
+# Two remarks on line 0 and one on line 2: two amber marks at the
+# gutter's right edge (frame A2), the footer's "- 2 remarked lines",
+# and no hover.
+remark-mark	expand-all,edit-body,select-all,clipboard:mine at the desk\na plain line under it\nthird line remarked,paste,annotate:0:is this still true,annotate:0:yes re-measured,annotate:2:check this
+# Frame C1, at C1's own 1280x800: the remarked line hovered -- tinted in
+# the embed band, with "2 remarks" muted at its right. No "- click to
+# expand" until S2c.
+remark-hover-count	expand-all,edit-body,select-all,clipboard:mine at the desk\na plain line under it\nthird line remarked,paste,annotate:0:is this still true,annotate:0:yes re-measured,annotate:2:check this,line-hover:0	4	1280x800
+# The same hover at 800x450, where the 160px body pane leaves no room after
+# the line's text: the count is DROPPED rather than drawn over the words
+# (D1, a state no frame showed; manifest `count` 0, mark and tint kept).
+remark-hover-count-dropped	expand-all,edit-body,select-all,clipboard:mine at the desk\na plain line under it\nthird line remarked,paste,annotate:0:is this still true,annotate:0:yes re-measured,annotate:2:check this,line-hover:0
+# Frame C4: an unremarked line hovered in edit mode -- tinted, with a
+# faint "+" in the remark half of the gutter.
+remark-hover-plus	expand-all,edit-body,select-all,clipboard:mine at the desk\na plain line under it\nthird line remarked,paste,annotate:0:is this still true,annotate:0:yes re-measured,annotate:2:check this,line-hover:1
+# Frame A3: a conflict and a remark on one line. The conflict bar and
+# its digit keep the left half, the remark bar the right, and the footer
+# names both counts.
+remark-and-conflict	expand-all,edit-body,select-all,clipboard:base line,paste,escape,edit-body,select-all,clipboard:mine at the desk,paste,remote-write:0:theirs on the train,annotate:0:is this still true
 # Plan 188 R1: an undo reverses the bindings a title wrote (rename and
 # create). 'Getting started' (GS) links [[Ghost]]; no note is called Ghost.
 # Notes are reselected by burl:// id so selection shifts cannot move the
@@ -6552,8 +6580,69 @@ renameundo-rename	expand-all,follow-link:burl://note/0de000000000000000000000000
 renameundo-rename-undo	expand-all,follow-link:burl://note/0de00000000000000000000000000006,clipboard:Ghost,rename,select-all,paste,rename-commit,undo,follow-link:burl://note/0de00000000000000000000000000002	4	1280x800
 renameundo-rename-undo-redo	expand-all,follow-link:burl://note/0de00000000000000000000000000006,clipboard:Ghost,rename,select-all,paste,rename-commit,undo,redo,follow-link:burl://note/0de00000000000000000000000000002	4	1280x800
 renameundo-rename-undo-real-ghost	expand-all,follow-link:burl://note/0de00000000000000000000000000006,clipboard:Ghost,rename,select-all,paste,rename-commit,undo,follow-link:burl://note/0de00000000000000000000000000006,create-sibling,select-all,clipboard:Ghost,paste,rename-commit,follow-link:burl://note/0de00000000000000000000000000002	4	1280x800
-renameundo-rename-undo-real-ghost-click	expand-all,follow-link:burl://note/0de00000000000000000000000000006,clipboard:Ghost,rename,select-all,paste,rename-commit,undo,follow-link:burl://note/0de00000000000000000000000000006,create-sibling,select-all,clipboard:Ghost,paste,rename-commit,follow-link:burl://note/0de00000000000000000000000000002,click:466:21	4	1280x800
+renameundo-rename-undo-real-ghost-click	expand-all,follow-link:burl://note/0de00000000000000000000000000006,clipboard:Ghost,rename,select-all,paste,rename-commit,undo,follow-link:burl://note/0de00000000000000000000000000006,create-sibling,select-all,clipboard:Ghost,paste,rename-commit,follow-link:burl://note/0de00000000000000000000000000002,click:482:21	4	1280x800
 renameundo-edited-referrer	expand-all,follow-link:burl://note/0de00000000000000000000000000006,clipboard:Ghost,rename,select-all,paste,rename-commit,follow-link:burl://note/0de00000000000000000000000000002,edit-body,type:X,escape,undo,follow-link:burl://note/0de00000000000000000000000000002	4	1280x800
 renameundo-create-undo	expand-all,follow-link:burl://note/0de00000000000000000000000000006,create-sibling,select-all,clipboard:Ghost,paste,rename-commit,undo,undo,follow-link:burl://note/0de00000000000000000000000000002	4	1280x800
 renameundo-create-undo-real-ghost	expand-all,follow-link:burl://note/0de00000000000000000000000000006,create-sibling,select-all,clipboard:Ghost,paste,rename-commit,undo,undo,follow-link:burl://note/0de00000000000000000000000000006,create-sibling,select-all,clipboard:Ghost,paste,rename-commit,follow-link:burl://note/0de00000000000000000000000000002	4	1280x800
-renameundo-create-undo-real-ghost-click	expand-all,follow-link:burl://note/0de00000000000000000000000000006,create-sibling,select-all,clipboard:Ghost,paste,rename-commit,undo,undo,follow-link:burl://note/0de00000000000000000000000000006,create-sibling,select-all,clipboard:Ghost,paste,rename-commit,follow-link:burl://note/0de00000000000000000000000000002,click:466:21	4	1280x800
+renameundo-create-undo-real-ghost-click	expand-all,follow-link:burl://note/0de00000000000000000000000000006,create-sibling,select-all,clipboard:Ghost,paste,rename-commit,undo,undo,follow-link:burl://note/0de00000000000000000000000000006,create-sibling,select-all,clipboard:Ghost,paste,rename-commit,follow-link:burl://note/0de00000000000000000000000000002,click:482:21	4	1280x800
+
+# --- plan 185 S2c: the remark card under a line ----------------------
+#
+# A card is reached with `remark-toggle:row`, because a scripted
+# `click:` lands in `#handle_click` and never reaches the editor's
+# router (press_route.cr), so it cannot click a mark in EditBody. The
+# remarks are seeded with `annotate:`, stamped from the harness's own
+# clock pins plus a minute each, so the cards' time rows ("08-23 14:32",
+# "14:33", ...) are the same on every run.
+#
+# Frame C2: three remarks on line 0 and one on line 2, line 0's card
+# open: the line on the card's mark tint, then a card indented 16 like a
+# block quote listing the remarks flat and in time order, each a time
+# row over its text, ending in "+ add remark". No author (Paul,
+# 2026-10-06).
+remark-card-open	expand-all,edit-body,select-all,clipboard:mine at the desk\na plain line under it\nthird line remarked,paste,annotate:0:is this still true after the 542 rebuild or did the page count move when it ran?,annotate:0:yes re-measured on 3bdcc200 and the rules line still holds,annotate:0:then note it in HANDOFF under the standing facts,annotate:2:check this against the golden before the lane is briefed,remark-toggle:0	4	1280x800
+# Frame C6's state without its button (that is S3): both remarked lines'
+# cards open, each ending in its own "+ add remark".
+remark-cards-two-open	expand-all,edit-body,select-all,clipboard:mine at the desk\na plain line under it\nthird line remarked,paste,annotate:0:is this still true after the 542 rebuild or did the page count move when it ran?,annotate:0:yes re-measured on 3bdcc200 and the rules line still holds,annotate:0:then note it in HANDOFF under the standing facts,annotate:2:check this against the golden before the lane is briefed,remark-toggle:0,remark-toggle:2	4	1280x800
+# The absence control: line 0's card opened and closed again, so no slot
+# and no card -- the frame must equal remark-mark's layout.
+remark-card-closed-again	expand-all,edit-body,select-all,clipboard:mine at the desk\na plain line under it\nthird line remarked,paste,annotate:0:is this still true after the 542 rebuild or did the page count move when it ran?,annotate:0:yes re-measured on 3bdcc200 and the rules line still holds,annotate:0:then note it in HANDOFF under the standing facts,annotate:2:check this against the golden before the lane is briefed,remark-toggle:0,remark-toggle:0	4	1280x800
+# At 800x450 a remark's text wraps inside the card's inner width, and
+# the card takes as many whole rows as it needs.
+remark-card-narrow	expand-all,edit-body,select-all,clipboard:mine at the desk\na plain line under it\nthird line remarked,paste,annotate:0:is this still true after the 542 rebuild or did the page count move when it ran?,annotate:0:yes re-measured on 3bdcc200 and the rules line still holds,annotate:0:then note it in HANDOFF under the standing facts,annotate:2:check this against the golden before the lane is briefed,remark-toggle:0
+
+# --- plan 185 S2d: adding a remark (with lane-ann2d's editor) ---------
+#
+# The editor is lane-ann2d's; these photograph it hosted in S2c's card.
+# `remark-begin:row` is what a click on a card's "+ add remark" calls,
+# `remark-plus:row` what a click on the gutter's faint "+" calls, and
+# `remark-commit` / `remark-cancel` what Ctrl+Enter or [add] and Esc or
+# [cancel] call -- none of them is the gesture, which the lane's
+# real-display pass drives with a real pointer and keyboard.
+#
+# Frame C3: line 0's card open, its add row turned in place into the
+# editor -- typed text, the caret, and [add] [cancel] with their
+# shortcuts muted beside them.
+remark-adding	expand-all,edit-body,select-all,clipboard:mine at the desk\na plain line under it\nthird line remarked,paste,annotate:0:is this still true after the 542 rebuild or did the page count move when it ran?,annotate:0:yes re-measured on 3bdcc200 and the rules line still holds,annotate:0:then note it in HANDOFF under the standing facts,annotate:2:check this against the golden before the lane is briefed,remark-toggle:0,remark-begin:0,type:then close the ticket too	4	1280x800
+# Frame C5: the faint "+" on line 1, which has no remarks: a card titled
+# "new remark" with its editor already open and empty.
+remark-first-open	expand-all,edit-body,select-all,clipboard:mine at the desk\na plain line under it\nthird line remarked,paste,annotate:0:is this still true after the 542 rebuild or did the page count move when it ran?,annotate:0:yes re-measured on 3bdcc200 and the rules line still holds,annotate:0:then note it in HANDOFF under the standing facts,annotate:2:check this against the golden before the lane is briefed,remark-plus:1	4	1280x800
+# After [add]: the remark is written (time pinned like a seeded one), the
+# card lists four, and its last row is "+ add remark" again.
+remark-added	expand-all,edit-body,select-all,clipboard:mine at the desk\na plain line under it\nthird line remarked,paste,annotate:0:is this still true after the 542 rebuild or did the page count move when it ran?,annotate:0:yes re-measured on 3bdcc200 and the rules line still holds,annotate:0:then note it in HANDOFF under the standing facts,annotate:2:check this against the golden before the lane is briefed,remark-toggle:0,remark-begin:0,type:then close the ticket too,remark-commit	4	1280x800
+# The first remark on line 1 added: the line gains a mark, its card stays
+# open showing the remark, and the footer counts 3 remarked lines.
+remark-first-added	expand-all,edit-body,select-all,clipboard:mine at the desk\na plain line under it\nthird line remarked,paste,annotate:0:is this still true after the 542 rebuild or did the page count move when it ran?,annotate:0:yes re-measured on 3bdcc200 and the rules line still holds,annotate:0:then note it in HANDOFF under the standing facts,annotate:2:check this against the golden before the lane is briefed,remark-plus:1,type:a first remark here,remark-commit	4	1280x800
+# The absence control: "+" on line 1, then cancel with nothing typed. The
+# card closes and leaves no mark (C5's caption), so this frame must match
+# remark-mark's layout.
+remark-new-cancelled	expand-all,edit-body,select-all,clipboard:mine at the desk\na plain line under it\nthird line remarked,paste,annotate:0:is this still true after the 542 rebuild or did the page count move when it ran?,annotate:0:yes re-measured on 3bdcc200 and the rules line still holds,annotate:0:then note it in HANDOFF under the standing facts,annotate:2:check this against the golden before the lane is briefed,remark-plus:1,remark-cancel	4	1280x800
+# burl-ff's F3: a remark is being typed on line 2 (the LAST line, so no
+# line after it inherits its id by position -- deleting line 0 instead
+# re-mints line 0's id onto the next line, and under Paul's "follow"
+# ruling the remark and its editor go with it) when a second writer
+# deletes it (`remote-delete:2`, the real Notes#merge_body). The
+# editor must not be left invisible with the keyboard: it closes, the
+# mode is EditBody, the draft is on the clipboard, and the footer says
+# so. Before the fix the body did not reload under EditRemark at all.
+remark-line-removed-while-typing	expand-all,edit-body,select-all,clipboard:mine at the desk\na plain line under it\nthird line remarked,paste,annotate:0:is this still true after the 542 rebuild or did the page count move when it ran?,annotate:0:yes re-measured on 3bdcc200 and the rules line still holds,annotate:0:then note it in HANDOFF under the standing facts,annotate:2:check this against the golden before the lane is briefed,remark-toggle:2,remark-begin:2,type:draft text,remote-delete:2	4	1280x800

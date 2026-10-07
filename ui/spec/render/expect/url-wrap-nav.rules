@@ -23,16 +23,16 @@ body_text A long address in its own paragraph:\n\nhttps://github.com/ninjapanzer
 # first and only then breaks by character, so a character break never
 # fills out a row a punctuation break had already ended. The prose
 # after both is the control -- word wrap untouched.
-body_drawn A long address in its\nown paragraph:\n\nhttps://github.com/\nninjapanzer/burl/blob/\nmaster/backend/src/\nburl/serve/host.cr?\nplain=1#L720-L760\n\nAnd a note link:\n\nburl://note/\n0de00000000000000\n000000000000002\n\nText after them\nwraps normally at the\ncolumn edge the way\nprose in the reading\nview always has.
+body_drawn A long address in its\nown paragraph:\n\nhttps://github.com/\nninjapanzer/burl/\nblob/master/\nbackend/src/burl/\nserve/host.cr?\nplain=1#L720-L760\n\nAnd a note link:\n\nburl://note/\n0de0000000000000\n0000000000000002\n\nText after them\nwraps normally at\nthe column edge\nthe way prose in\nthe reading view\nalways has.
 
 # One box per row, every one naming the whole address: one link is one
 # click target across its rows, which is what makes a wrapped address
 # still an address.
-body_links https://github.com/ninjapanzer/burl/blob/master/backend/src/burl/serve/host.cr?plain=1#L720-L760, https://github.com/ninjapanzer/burl/blob/master/backend/src/burl/serve/host.cr?plain=1#L720-L760, https://github.com/ninjapanzer/burl/blob/master/backend/src/burl/serve/host.cr?plain=1#L720-L760, https://github.com/ninjapanzer/burl/blob/master/backend/src/burl/serve/host.cr?plain=1#L720-L760, https://github.com/ninjapanzer/burl/blob/master/backend/src/burl/serve/host.cr?plain=1#L720-L760, burl://note/0de00000000000000000000000000002, burl://note/0de00000000000000000000000000002, burl://note/0de00000000000000000000000000002
-body_link_covers 405 80 https://github.com/ninjapanzer/burl/blob/master/backend/src/burl/serve/host.cr?plain=1#L720-L760
-body_link_covers 405 170 https://github.com/ninjapanzer/burl/blob/master/backend/src/burl/serve/host.cr?plain=1#L720-L760
-body_link_covers 405 256 burl://note/0de00000000000000000000000000002
-body_link_covers 405 300 burl://note/0de00000000000000000000000000002
+body_links https://github.com/ninjapanzer/burl/blob/master/backend/src/burl/serve/host.cr?plain=1#L720-L760, https://github.com/ninjapanzer/burl/blob/master/backend/src/burl/serve/host.cr?plain=1#L720-L760, https://github.com/ninjapanzer/burl/blob/master/backend/src/burl/serve/host.cr?plain=1#L720-L760, https://github.com/ninjapanzer/burl/blob/master/backend/src/burl/serve/host.cr?plain=1#L720-L760, https://github.com/ninjapanzer/burl/blob/master/backend/src/burl/serve/host.cr?plain=1#L720-L760, https://github.com/ninjapanzer/burl/blob/master/backend/src/burl/serve/host.cr?plain=1#L720-L760, burl://note/0de00000000000000000000000000002, burl://note/0de00000000000000000000000000002, burl://note/0de00000000000000000000000000002
+body_link_covers 421 87 https://github.com/ninjapanzer/burl/blob/master/backend/src/burl/serve/host.cr?plain=1#L720-L760
+body_link_covers 421 175 https://github.com/ninjapanzer/burl/blob/master/backend/src/burl/serve/host.cr?plain=1#L720-L760
+body_link_covers 421 285 burl://note/0de00000000000000000000000000002
+body_link_covers 421 307 burl://note/0de00000000000000000000000000002
 
 # The Open line itself: nothing laid out past the column's edge.
 body_links_fit

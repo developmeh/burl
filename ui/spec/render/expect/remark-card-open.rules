@@ -1,0 +1,15 @@
+# Plan 185 S2c, frame C2 at 1280x800: line 0's card open.
+#
+# One card, under line 0, listing its 3 remarks in 8 whole rows: the
+# header, a time row and one text row per remark, and "+ add remark".
+# The card is S2b's slot rows, so the line below it is pushed down by
+# exactly 8 rows: line 2's mark sits at y 228 (visual row 10), not 52.
+mode EditBody
+remark_cards 1
+remark_card 0 3 8
+remarks_marked 2
+region body.remark_line 414 8 626 22
+region body.remark_card 432 30 608 176
+region body.remark_add 432 184 608 22
+region body.remark_mark 413 8 3 22
+region body.remark_mark 413 228 3 22

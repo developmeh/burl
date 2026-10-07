@@ -41,7 +41,7 @@ links_out Getting started
 # column summed rounded run widths while the wrapper measured the pen
 # unrounded, so the cell's own advance overran the width it was given.
 # The column is now sized by the wrapper's own extent, ceiled.
-body_drawn NoteWhy\n[[Gettingthe\nstarted]]fixture\ntarget\nplain textan aside\nthat is\nlong\nenough to\nwrap\ninside its\nown\ncolumn
+body_drawn NoteWhy\n[[Gettingthe\nstarted]]fixture\ntarget\nplainan aside\ntextthat is\nlong\nenough\nto wrap\ninside its\nown\ncolumn
 
 # I1: this table fills the pane, so each row's last cell hit box (zero
 # alpha, half a gutter past its column) reached 6 px past the pane, and

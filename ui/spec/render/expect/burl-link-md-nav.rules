@@ -28,7 +28,7 @@ body_text see burl://note/0de00000000000000000000000000002 and https://example.c
 # been one row clipped at the column's edge, recorded here as the Open
 # line. The address starts its own row after `see` ("fresh row first",
 # Paul, 2026-09-26) exactly as it did while it was clipped.
-body_drawn see\nburl://note/\n0de00000000000000\n000000000000002\nand\nhttps://example.com\nand [[Getting\nstarted]]\n\nSecond root note
+body_drawn see\nburl://note/\n0de0000000000000\n0000000000000002\nand\nhttps://example.\ncom and [[Getting\nstarted]]\n\nSecond root note
 body_links_fit
 
 # Still no edge: a `burl://` address names a note, it does not claim a

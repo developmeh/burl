@@ -1,0 +1,17 @@
+# Plan 185 S2a, frame C1, at C1's own 1280x800: the remarked line 0
+# hovered. The whole line is tinted in the embed band from 2px before its
+# text to the pane's right edge, and its count -- "2 remarks", no "-
+# click to expand" until S2c -- sits muted at the right, clear of the
+# text. The hover is pinned with `line-hover:0`: this photographs a
+# hover, and says nothing about whether hovering works.
+mode EditBody
+remark_hover_row 0
+remark_count 2
+remark_plus false
+remarks_marked 2
+remarked_lines 2
+region body.line_hover 414 8 626 22
+region body.remark_count 987 12 49 12
+region body.remark_mark 413 8 3 22
+region body.remark_mark 413 52 3 22
+footer_file scenario.burl - 330.1 KB - 6 notes - 2 remarked lines

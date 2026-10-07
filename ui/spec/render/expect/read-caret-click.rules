@@ -10,4 +10,4 @@ read_focus yes
 read_caret before claim, an *italic*
 read_selection none
 body_caret none
-body_drawn A nested note\n\nDepth 2, with a bold\nclaim, an italic aside,\nand some inline code.\nIt also points at\n[[Getting started]],\nwhich is what gives\nD7 a link to draw, to\nlist and to follow.\n\n- first item\n- second item\n- a nested one\n\ncrystal\nputs "hello"
+body_drawn A nested note\n\nDepth 2, with a\nbold claim, an italic\naside, and some\ninline code. It also\npoints at [[Getting\nstarted]], which is\nwhat gives D7 a\nlink to draw, to list\nand to follow.\n\n- first item\n- second item\n- a nested one\n\ncrystal\nputs "hello"

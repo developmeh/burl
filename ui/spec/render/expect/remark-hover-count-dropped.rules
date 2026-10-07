@@ -1,0 +1,13 @@
+# Plan 185 S2a, D1 (Paul, 2026-10-06: drop the count when it does not
+# fit): remark-hover-count's hover at 800x450, where the 160px pane
+# leaves no room after "mine at the desk". The tint and mark stay; the
+# count is NOT drawn, and the manifest's `count` reports what was drawn
+# (0), so this is the frame that would catch a count inked over text.
+mode EditBody
+remark_hover_row 0
+remark_count 0
+remark_plus false
+remarks_marked 2
+region body.line_hover 414 8 146 22
+region body.remark_mark 413 8 3 22
+region body.remark_mark 413 52 3 22

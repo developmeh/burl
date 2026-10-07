@@ -1,0 +1,12 @@
+# Plan 185 S2a, frame A3: a #338 conflict and a remark on the same line.
+# The conflict bar and its digit keep the gutter's left half, the remark
+# bar its right (x 413), and neither moved for the other. The footer
+# names both counts, conflicts first because they are owed an answer.
+mode EditBody
+body_text mine at the desk
+write_conflicts_queued 1
+write_conflicts_marked 1
+remarks_marked 1
+remarked_lines 1
+region body.remark_mark 413 8 3 22
+footer_file scenario.burl - 330.1 KB - 6 notes - 1 marked line - 1 remarked line

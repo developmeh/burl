@@ -1,0 +1,13 @@
+# Plan 185 S2d, frame C5 at 1280x800: the faint "+" on line 1, which has
+# no remarks. The card is titled "new remark" and opens with its editor
+# already focused and empty (4 rows: header, two text rows, buttons).
+# Line 1 has no mark yet -- it gains one only when a remark is added.
+mode EditRemark
+remark_cards 1
+remark_card 1 0 4
+remarks_marked 2
+region body.remark_line 414 30 626 22
+region body.remark_card 432 52 608 88
+region body.remark_editor 444 76 588 42
+region body.remark_caret 450 76 2 22
+region_count body.caret 0

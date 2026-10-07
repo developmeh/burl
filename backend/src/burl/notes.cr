@@ -2618,8 +2618,9 @@ module Burl
     # sharing this handle's `Merkle` so the remark and its rehash land in
     # one window.
     def annotate(note_id : Int64, line_stable_id : String, text : String,
-                 author : String = DeviceId.current) : Annotations::Annotation
-      Annotations.new(@db, @merkle).annotate(note_id, line_stable_id, text, author)
+                 author : String = DeviceId.current,
+                 at : String = Annotations.now) : Annotations::Annotation
+      Annotations.new(@db, @merkle).annotate(note_id, line_stable_id, text, author, at)
     end
 
     def annotations(note_id : Int64) : Array(Annotations::Annotation)

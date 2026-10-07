@@ -627,6 +627,16 @@ module Burl
         color(@@current.base00.toward(@@current.base08, EMBED_BAND_MARK_MIX))
       end
 
+      # --- the remark mark (plan 185 S2a) --------------------------------
+      #
+      # The amber bar an annotated line carries in the body gutter, and
+      # the faint "+" an unremarked line shows on hover. `Theme#remark_ink`
+      # decides it (`burl03`, or base09), so this is a plain read rather
+      # than a cached derivation: there is no arithmetic to save.
+      def self.remark : Raylib::Color
+        color(@@current.remark_ink)
+      end
+
       # --- the code block's language chip (Open line 348) ----------------
       #
       # The fill behind the language a code block's header row names:

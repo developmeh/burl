@@ -202,7 +202,7 @@ module Burl
           # it, and `app_shader_offer.cr` accepts presses through it.
           # Every one of the five fails confident.
           #
-          # So the modes that cover nothing say so by name. These eight open
+          # So the modes that cover nothing say so by name. These nine open
           # no panel, and answer a `HostMode`, which only updates.
           #
           # **`in Mode::Tree` with no `else`, and that is a guard rather
@@ -234,6 +234,7 @@ module Burl
         in Mode::Tree         then host_mode(HostMode::Id::Tree)
         in Mode::EditBody     then host_mode(HostMode::Id::EditBody)
         in Mode::EditGuidance then host_mode(HostMode::Id::EditGuidance)
+        in Mode::EditRemark   then host_mode(HostMode::Id::EditRemark)
         in Mode::Rename       then host_mode(HostMode::Id::Rename)
         in Mode::Find         then host_mode(HostMode::Id::Find)
         in Mode::Tasks        then host_mode(HostMode::Id::Tasks)
@@ -277,6 +278,10 @@ module Burl
         in .search?        then update_search
         in .dictionary?    then update_dictionary
         in .edit_guidance? then update_edit_guidance
+          # Never `update_edit_body`, which is the whole of plan 185 S2d's
+          # invariant: the body's keys and its caret block are not asked
+          # while a remark has the keyboard (`remark_editor_spec.cr`).
+        in .edit_remark? then update_edit_remark
         in .edit_body?
           # The wikilink dropdown (ticket #41) is a *sub-state* of this
           # mode rather than a mode of its own, and this is the one place

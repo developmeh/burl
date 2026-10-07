@@ -266,7 +266,7 @@ module Burl
         drag_status_text || citation_hover_text || embed_follow_hover_text || unreadable_text || held_notice_text || serve_notice_text || serving_status_text || link_status_text ||
           spans_unreadable_text || tracing_notice_text || external_change_text || Footer.file_details(
           @db_file_size ? File.basename(@db.path) : nil, @db_file_size, @note_count,
-          @queued_conflicts, @queued_write_conflicts)
+          @queued_conflicts, @queued_write_conflicts, @remarked_lines)
       end
 
       # `serving 127.0.0.1:7373 - code 123456 (18s)` (#394), for as long
@@ -535,8 +535,8 @@ module Burl
         # settings panel -- the keyboard was in the tree before it and
         # is back there after Escape -- so it is the `Settings` case,
         # not the `SpellMenu` one, and the rule above already covers it.
-        when Mode::EditBody, Mode::SpellMenu then Footer::SRC
-        when Mode::Find                      then Footer::FIND
+        when Mode::EditBody, Mode::SpellMenu, Mode::EditRemark then Footer::SRC
+        when Mode::Find                                        then Footer::FIND
           # `Mode::Tasks` (#180) gets an arm because the keyboard is in the
           # task list -- Up/Down move a selection there, Tab cycles its
           # chips. Since #495 that list is a virtual note in the *body*

@@ -783,7 +783,11 @@ module Burl
         end
 
         gutters = TABLE_GUTTER_PX * (columns - 1)
-        avail = {@body_pane_width - indent - gutters, columns}.max
+        # `#body_text_width`, not `@body_pane_width`: text starts after the
+        # body gutter (#338, and every markdown note since plan 185 S2a), so
+        # a table budgeted on the whole pane ran past its right edge by the
+        # gutter (`markdown-table-wikilink`: rows ending at 159px of 144).
+        avail = {body_text_width - indent - gutters, columns}.max
         total_natural = natural.sum
         total_minimum = minimum.sum
         widths =
@@ -830,11 +834,11 @@ module Burl
         if focus_row
           frozen = @table_cell_widths
           if frozen && frozen.size == columns &&
-             @table_cell_widths_pane == @body_pane_width && @table_cell_widths_size == size
+             @table_cell_widths_pane == body_text_width && @table_cell_widths_size == size
             widths = frozen
           else
             @table_cell_widths = widths
-            @table_cell_widths_pane = @body_pane_width
+            @table_cell_widths_pane = body_text_width
             @table_cell_widths_size = size
           end
         end

@@ -19,6 +19,6 @@ body_selection 3
 # outside the highlight and a second Tab would act on a selection that
 # visibly no longer covered the first one's work. x=401 is one pixel
 # into the body pane, which is inside the indent's own whitespace.
-body_selection_covers 401 14
-body_selection_covers 401 36
-body_selection_covers 401 58
+body_selection_covers 417 14
+body_selection_covers 417 36
+body_selection_covers 417 58

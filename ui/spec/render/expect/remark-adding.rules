@@ -1,0 +1,20 @@
+# Plan 185 S2d, frame C3 at 1280x800: line 0's card with its add row
+# turned, in place, into lane-ann2d's editor -- "then close the ticket
+# too" typed, the editor's caret after it, and [add] [cancel] with their
+# shortcuts muted beside them.
+#
+# The keyboard is the remark's (mode EditRemark), so the body's caret is
+# NOT drawn -- region_count body.caret 0 against body.remark_caret 1 --
+# while the body caret is kept -- remark-added shows it back at the end
+# of the buffer, where the paste left it.
+mode EditRemark
+remark_cards 1
+remark_card 0 3 10
+region body.remark_card 432 30 608 220
+region body.remark_editor 444 186 588 42
+region body.remark_caret 624 186 2 22
+region body.remark_add_button 444 229 40 20
+region body.remark_cancel_button 492 229 64 20
+region_count body.caret 0
+region_count body.remark_caret 1
+region_count body.remark_add 0

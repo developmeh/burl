@@ -25,6 +25,13 @@ module Burl
     #
     # ## The gutter is only there when there is something in it
     #
+    # **Superseded for markdown notes, 2026-10-06 (plan 185 S2a).** Paul
+    # ruled the gutter 16px "all the time" for a markdown note, in every
+    # mode, so annotations' faint "+" has a home on every line: a
+    # markdown note's text now always starts 16px in, and that moved
+    # every frame showing one. What follows still holds for every other
+    # format, and the reasoning about the mode below holds for both.
+    #
     # `#body_gutter_w` is zero for a note with no unresolved rows, so a
     # body's text starts at `@body_pane_x` exactly as it always has and
     # not one pixel of any existing frame moves. That is the tree's own
@@ -150,11 +157,19 @@ module Burl
 
       # --- geometry -----------------------------------------------------
 
-      # Zero unless this note has something to mark. See the class
+      # Zero unless this note has something to mark, or is markdown (plan
+      # 185 S2a, below). See the class
       # comment for why that is safe here and is not safe for the rich
       # toolbar.
+      #
+      # Plan 185 S2a adds the second tenant: a markdown note reserves the
+      # gutter always (Paul, decision 1, 2026-10-06), so a remark mark and
+      # the faint "+" have a home on every line and text never jumps when
+      # the first remark lands. In every mode, keyed off the note's format
+      # and never the mode, on this file's own rule (the class comment) --
+      # see `#remark_gutter?`.
       def body_gutter_w : Int32
-        @body_conflicts.empty? ? 0 : BODY_GUTTER_W
+        @body_conflicts.empty? && !remark_gutter? ? 0 : BODY_GUTTER_W
       end
 
       # Where body text starts. The one place that answers it -- see the

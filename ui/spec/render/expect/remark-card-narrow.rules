@@ -1,0 +1,11 @@
+# Plan 185 S2c at 800x450: the same card as remark-card-open, its text
+# wrapped at the card's inner width, so it takes 20 whole rows instead
+# of 8. The view follows the caret (end of line 2) past the card's top,
+# so the card is partly above the pane and line 0's mark is off it.
+mode EditBody
+remark_cards 1
+remark_card 0 3 20
+remarks_marked 1
+region body.remark_card 432 -58 128 440
+region body.remark_add 432 360 128 22
+region body.remark_mark 413 404 3 22

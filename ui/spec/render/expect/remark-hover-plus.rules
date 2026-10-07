@@ -1,0 +1,12 @@
+# Plan 185 S2a, frame C4: the unremarked line 1 hovered in edit mode --
+# tinted, with a faint "+" in the remark half of the gutter (x 405), and
+# no count. Clicking it does nothing in S2a; S2d opens a card there.
+mode EditBody
+remark_hover_row 1
+remark_plus true
+remark_count 0
+remarks_marked 2
+region body.line_hover 414 30 146 22
+region body.remark_plus 405 30 11 22
+region body.remark_mark 413 8 3 22
+region body.remark_mark 413 52 3 22

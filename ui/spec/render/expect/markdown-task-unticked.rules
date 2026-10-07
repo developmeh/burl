@@ -14,6 +14,6 @@ row 3 title A nested note
 # symmetry would leave a task claiming to have been created the day
 # after it was finished, which is the case that method refuses.
 body_text - [ ] 2026-08-22 write the ADR\n- [ ] 2026-08-22 record the goldens
-body_drawn [ ] write the ADR\n[ ] record the goldens
-body_lines 2
+body_drawn [ ] write the ADR\n[ ] record the\ngoldens
+body_lines 3
 body_actions todo-toggle:0 | todo-toggle:1

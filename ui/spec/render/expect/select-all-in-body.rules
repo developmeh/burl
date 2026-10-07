@@ -2,7 +2,7 @@
 # a single cursor, so a multi-caret session cannot produce several.
 mode EditBody
 body_text hello worldStart here.
-body_selection 1
+body_selection 2
 # A pixel inside the run says the band landed on the characters rather
 # than merely being a rectangle of about the right size -- the same
 # assertion `body-selection-in-line` makes, for the same reason.

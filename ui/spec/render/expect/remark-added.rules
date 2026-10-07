@@ -1,0 +1,12 @@
+# Plan 185 S2d, after [add] on line 0: the remark is written (its time
+# pinned like a seeded one), the card lists four in 10 rows and ends in
+# "+ add remark" again, the editor is gone and the keyboard and the body
+# caret are back where they were. Still two remarked lines.
+mode EditBody
+remark_cards 1
+remark_card 0 4 10
+remarked_lines 2
+region body.remark_add 432 228 608 22
+region_count body.remark_editor 0
+region body.caret 555 272 2 22
+footer_file scenario.burl - 330.1 KB - 6 notes - 2 remarked lines
