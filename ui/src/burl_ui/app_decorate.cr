@@ -277,19 +277,11 @@ module Burl
         region = @decorate_picked || return
         shader = @bind_rows[@bind_selected]?
         begin
-          if shader
-            # Checked inside the write (burl-ff's D2): the list was read
-            # when the panel opened, and the shader may be gone since.
-            unless Burl::Bindings.new(@db.db).set_if_shader_exists(region, shader)
-              say_refusal!("binding not saved: #{shader} no longer exists")
-              rebuild_bind_rows!
-              return
-            end
-            @decorate_message = "bound to #{shader}"
-          else
-            Burl::Bindings.new(@db.db).delete(region)
-            @decorate_message = "none (undecorated)"
-          end
+          # Refuses at once on a held lock rather than waiting out the
+          # connection's 5 s busy_timeout inside the frame, so the window
+          # keeps drawing and the refusal shows on the next frame (burl-ff,
+          # note 390; the remark writes' fix, plan 185 note 379).
+          return unless Burl::WriteTransaction.with_busy_timeout(0) { bind_write(region, shader) }
         rescue ex : Burl::NewerFileRefused | Burl::HeldElsewhereRefused
           say_refusal!("binding not saved: #{ex.message}")
           return
@@ -297,7 +289,29 @@ module Burl
           say_refusal!("binding not saved: the file is busy")
           return
         end
+        # A binding is a write the file's tail has to take in, as every
+        # other write here arms it; without this the footer said "saved"
+        # over it.
+        @tail_autosaver.edited
         @mode = Mode::Decorate
+      end
+
+      # The write itself; false when it was refused and said so.
+      private def bind_write(region : String, shader : String?) : Bool
+        if shader
+          # Checked inside the write (burl-ff's D2): the list was read
+          # when the panel opened, and the shader may be gone since.
+          unless Burl::Bindings.new(@db.db).set_if_shader_exists(region, shader)
+            say_refusal!("binding not saved: #{shader} no longer exists")
+            rebuild_bind_rows!
+            return false
+          end
+          @decorate_message = "bound to #{shader}"
+        else
+          Burl::Bindings.new(@db.db).delete(region)
+          @decorate_message = "none (undecorated)"
+        end
+        true
       end
 
       # The Esc arms the `escape` action takes first: the panel, then the
