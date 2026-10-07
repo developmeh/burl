@@ -257,6 +257,7 @@ module Burl
         note = @body_note_id
         return unless note
         return if ordinal < 0 || ordinal >= MAX_QUESTION_FIELDS
+        return if gesture_refused?("answer a question")
         return if ordinal == @question_field
         # A commit that refused leaves its field open with the text, and
         # this one does not open over it.

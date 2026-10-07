@@ -780,6 +780,7 @@ module Burl
       # would write a copy while leaving the original still governing.
       def enter_guidance_editor! : Nil
         return unless id = @tree.selected_row.try(&.item.id)
+        return if gesture_refused?("edit guidance")
         @guidance_write_failed = nil
         @guidance_shown_note = id
         own = Burl::Guidance.new(@db.db).of(id).map(&.text)

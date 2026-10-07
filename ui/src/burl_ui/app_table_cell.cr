@@ -231,6 +231,7 @@ module Burl
         note = @body_note_id
         return unless note
         return if ordinal < 0 || ordinal >= MAX_TABLE_CELLS
+        return if gesture_refused?("edit a table cell")
 
         # Moving between two cells is two gestures in one, and the write
         # is the first of them -- otherwise clicking from a half-typed

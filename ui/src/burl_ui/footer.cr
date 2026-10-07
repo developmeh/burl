@@ -565,6 +565,31 @@ module Burl
         %(could not attach "#{filename}"#{SEPARATOR}"#{title}" is #{READ_ONLY})
       end
 
+      # `could not tick a task - "Q3 notes" is read-only` (plan 285): any
+      # other write an archived note refuses, in `#attach_refused`'s
+      # shape and word, the verb being the gesture the person made.
+      def self.archived_refused(verb : String, title : String) : String
+        %(could not #{verb}#{SEPARATOR}"#{title}" is #{READ_ONLY})
+      end
+
+      # `could not create a note - nothing new goes inside the Archive`
+      # (Paul, in burl, 2026-10-06: every new note inside the Archive is
+      # refused). It names the section rather than the note under the
+      # selection, because the rule is about where, and says the way in
+      # is the Archive command.
+      def self.archive_create_refused : String
+        "could not create a note#{SEPARATOR}nothing new goes inside the Archive; use Archive on a note"
+      end
+
+      # `not saved: "Q3 notes" was archived - your text is on the clipboard`
+      # (plan 285, the coordinator's ruling on burl-ff's blocker, 2026-10-07):
+      # the note was archived by another program under unsaved typing, and
+      # the typing went to the clipboard rather than into the archived note
+      # or nowhere. REMARK_LINE_GONE's shape for the same kind of loss.
+      def self.archived_unsaved(title : String) : String
+        %(not saved: "#{title}" was archived#{SEPARATOR}your text is on the clipboard)
+      end
+
       # The four states of mockup rev 2's "Footer states" strip, in the
       # order they have to be tested rather than the order they are drawn
       # in:

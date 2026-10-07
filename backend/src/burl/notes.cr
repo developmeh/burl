@@ -260,7 +260,14 @@ module Burl
     # prove ticket #44's convergence claim without two machines. Nothing
     # in the app passes it; `Burl::DeviceId.current` is the answer
     # everywhere real.
-    def initialize(@db : Merkle::Session, @device_id : String = DeviceId.current)
+    #
+    # `bypass` names why this handle does not ask `ReadOnly` before it
+    # writes (plan 285); nil, the default, is every handle a person's or
+    # an assistant's write goes through. The one caller passing one is
+    # `Conflicts`, with `ReadOnly::Bypass::ConflictResolver`, whose
+    # header says why.
+    def initialize(@db : Merkle::Session, @device_id : String = DeviceId.current,
+                   @bypass : ReadOnly::Bypass? = nil)
       @merkle = Merkle.new(@db)
       # One `Merkle`, shared, rather than two views of one store: the read
       # counter `merkle_spec.cr` asserts a bound on is per handle, and two
@@ -332,8 +339,13 @@ module Burl
     # rehash runs on the window's connection rather than asking the pool
     # for a second one. Nothing here opens a nested `BEGIN` --
     # `WriteTransaction.open` yields a `DB::Connection` straight through.
+    #
+    # **And it is where an archived note's body refuses** (plan 285):
+    # every body writer comes through here, so one `Body` check covers a
+    # write, a task tick and a table cell, and a body writer added later.
     private def publishing(id : Int64, &)
       WriteTransaction.open(@db) do |conn|
+        guard!(conn, id, ReadOnly::Write::Body)
         on_connection(conn) do
           @blocks.on_connection(conn) do
             @merkle.on_connection(conn) do
@@ -344,6 +356,29 @@ module Burl
           end
         end
       end
+    end
+
+    # Whether this handle asks `ReadOnly` at all: every handle but one
+    # built with a named `ReadOnly::Bypass`.
+    private def guarded? : Bool
+      @bypass.nil?
+    end
+
+    # Asks `ReadOnly` whether `write` may reach `id`, on the window's
+    # connection. Every writer here names its `Write`, the allowed ones
+    # too, so what an archived note takes is the allow-list's decision
+    # and never a writer's omission.
+    private def guard!(conn : DB::Connection, id : Int64, write : ReadOnly::Write) : Nil
+      ReadOnly.check!(conn, id, write) if guarded?
+    end
+
+    # Whether a guarded handle leaves `id` alone: the derived writes
+    # that are not a person's verb -- binding a link id into a referrer
+    # (`#bind_link_ids!`) and unbinding it on undo (`#unbind!`) -- skip
+    # an archived note rather than refusing the rename that caused them.
+    private def skips_archived?(id : Int64) : Bool
+      return false unless guarded?
+      @db.query_one?("SELECT archived FROM notes WHERE id = :id", id, as: Bool) || false
     end
 
     # `#publishing`'s window with the hashing left to the caller.
@@ -561,6 +596,7 @@ module Burl
           span.attributes["burl.note.new_parent_stable_id"] = trace_stable_id(parent_id)
         end
         in_write_window do |conn|
+          ReadOnly.check_create!(conn, parent_id) if guarded?
           note = conn.query_one(<<-SQL, parent_id, key, title, body, icon, format, stable_id, extension) { |rs| Note.from_result_set(rs) }
             INSERT INTO notes (parent_id, sort_key, title, body, icon, format, stable_id, extension)
             VALUES (:parent_id, :sort_key, :title, :body, :icon, :format, :stable_id, :extension)
@@ -743,6 +779,9 @@ module Burl
         # can identify. `#bind_referrers!` writes down the answer this
         # rename is about to invalidate -- see `#bind_link_ids!` for why
         # that is not the body rewrite this method still refuses to do.
+        # Refused before `#bind_referrers!`, which writes other notes' bodies:
+        # a rename an archived note refuses leaves every note as it was.
+        ReadOnly.check!(@db, id, ReadOnly::Write::Rename) if guarded?
         bind_referrers!(previous) if previous && previous != title
         # ## Why the read above is not in this window (ticket #317)
         #
@@ -780,6 +819,7 @@ module Burl
         # and the bind outside is the one above -- nothing here is minted
         # -- and it is no longer the threading.
         in_write_window do |conn|
+          guard!(conn, id, ReadOnly::Write::Rename)
           conn.exec "UPDATE notes SET title = :title WHERE id = :id", title, id
           resync_referrers!(previous) if previous && previous != title
           resync_referrers!(title)
@@ -1188,6 +1228,7 @@ module Burl
     # forget to update. An invalid value raises out of SQLite.
     def set_format(id : Int64, format : String) : Nil
       in_write_window do |conn|
+        guard!(conn, id, ReadOnly::Write::Format)
         conn.exec "UPDATE notes SET format = :format WHERE id = :id", format, id
         @merkle.touch!(id)
       end
@@ -1248,6 +1289,7 @@ module Burl
     # until something else touches it.
     def set_icon(id : Int64, icon : String?) : Nil
       in_write_window do |conn|
+        guard!(conn, id, ReadOnly::Write::Icon)
         conn.exec "UPDATE notes SET icon = :icon WHERE id = :id", icon, id
         @merkle.touch!(id)
       end
@@ -1286,6 +1328,7 @@ module Burl
     # attached to.
     def set_extension(id : Int64, extension : String?) : Nil
       in_write_window do |conn|
+        guard!(conn, id, ReadOnly::Write::Format)
         conn.exec "UPDATE notes SET extension = :extension WHERE id = :id", extension, id
         @merkle.touch!(id)
       end
@@ -1317,6 +1360,7 @@ module Burl
     # discovered from the other side.
     def set_view(id : Int64, view : String?) : Nil
       WriteTransaction.open(@db) do |conn|
+        guard!(conn, id, ReadOnly::Write::View)
         conn.exec "UPDATE notes SET view = :view WHERE id = :id", view, id
       end
     end
@@ -1336,6 +1380,7 @@ module Burl
     # write for the notes that don't.
     def set_rich_spans(id : Int64, json : String?) : Nil
       in_write_window do |conn|
+        guard!(conn, id, ReadOnly::Write::Body)
         conn.exec "UPDATE notes SET rich_spans = :rich_spans WHERE id = :id", json, id
         @merkle.touch!(id)
       end
@@ -1524,6 +1569,13 @@ module Burl
           if new_parent_id && would_cycle?(conn, id, new_parent_id)
             raise CycleError.new(id, new_parent_id)
           end
+          # An archived note may leave the Archive and may not be moved
+          # anywhere inside it (plan 285): `MoveOut` is allowed, `MoveWithin`
+          # is not. A live note's move is not this guard's question.
+          if guarded?
+            inside = new_parent_id && ReadOnly.inside_archive?(conn, new_parent_id)
+            guard!(conn, id, inside ? ReadOnly::Write::MoveWithin : ReadOnly::Write::MoveOut)
+          end
           # Read before the write: a move changes *two* paths, and the old
           # one stops being reachable from the note the instant `parent_id`
           # changes. Touching only the new path would leave every former
@@ -1591,6 +1643,7 @@ module Burl
         # deleted this note in between costs a retain nobody reads and a
         # `DELETE` that affects no rows (ticket #317).
         in_write_window do |conn|
+          guard!(conn, id, ReadOnly::Write::Delete)
           conn.exec "DELETE FROM notes WHERE id = :id", id
           # #473. `blocks.note_id` is `ON DELETE CASCADE`, so the statement
           # above takes every block of this note and its whole subtree with
@@ -2180,6 +2233,10 @@ module Burl
     def bind_link_ids!(id : Int64, body : String) : String?
       bound, insertions = WikiLinks.bind(body) { |ref| resolve_title_stable_id(ref.target) }
       return nil if insertions.empty?
+      # An archived referrer keeps its text (plan 285, a rename binding
+      # into one was measured writing it): its link stays unbound, and its
+      # edges are still reconciled by the caller's `#sync_links!`.
+      return nil if skips_archived?(id)
 
       row = @db.query_one?("SELECT rich_spans, updated_at FROM notes WHERE id = :id", id) do |rs|
         {rs.read(String?), rs.read(String)}
@@ -2351,6 +2408,9 @@ module Burl
     # survive, and nothing a reader can see changed.
     def unbind!(bindings : Array(Binding)) : Nil
       bindings.reverse_each do |binding|
+        # Never bound into an archived note (`#bind_link_ids!`), so there
+        # is nothing of this to take back out of one.
+        next if skips_archived?(binding.note_id)
         current = @blocks.of(binding.note_id)
         texts = current.map(&.text)
         reverted = binding.lines.all? do |(stable_id, before, after)|

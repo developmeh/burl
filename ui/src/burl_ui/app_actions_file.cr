@@ -257,8 +257,13 @@ module Burl
           # reachable from a script and from any future keybinding, and
           # `Attachments#add_file` takes a `note_id` that would
           # otherwise have to be invented.
+          #
+          # Refused at the click on a read-only note, before the browser
+          # opens (Paul, in burl, 2026-10-06, plan 285 frame
+          # add-file-ro-4: "Keep it, refuse at the click with the footer
+          # message").
           "add-attachment" => -> {
-            open_file_browser!(BrowsePurpose::AttachFile) if @body_note_id
+            open_file_browser!(BrowsePurpose::AttachFile) if @body_note_id && !add_file_refused?
             nil
           },
           # "Save" / Ctrl+S. One entry, two callers, no second save path

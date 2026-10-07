@@ -230,6 +230,31 @@ describe Burl::UI::Footer do
     end
   end
 
+  # Plan 285's read-only slice: every other write an archived note
+  # refuses, and a new note inside the Archive.
+  describe ".archived_refused" do
+    it "names the gesture and the note in attach_refused's shape" do
+      Burl::UI::Footer.archived_refused("tick a task", "Retired handoff")
+        .should eq(%(could not tick a task - "Retired handoff" is read-only))
+    end
+  end
+
+  describe ".archived_unsaved" do
+    it "says the typing was not saved, why, and where it went" do
+      Burl::UI::Footer.archived_unsaved("Live handoff")
+        .should eq(%(not saved: "Live handoff" was archived - your text is on the clipboard))
+    end
+  end
+
+  describe ".archive_create_refused" do
+    it "names the Archive and the way in" do
+      text = Burl::UI::Footer.archive_create_refused
+      text.should start_with("could not create a note - ")
+      text.should contain("inside the Archive")
+      text.should contain("use Archive")
+    end
+  end
+
   # Plan 188 slice 4, `as embed`: frame S4-5's wording.
   describe ".copied_line_ref" do
     it "says a line of the note was copied" do

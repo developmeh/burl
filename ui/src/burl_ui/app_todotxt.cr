@@ -553,6 +553,7 @@ module Burl
         # of the aggregate, written where it lives through its address
         # rather than through a buffer. See `app_tasks.cr`.
         return toggle_virtual_task!(index) if @shown
+        return if gesture_refused?("tick a task")
         # #522's arm. A markdown checkbox is a task in a different
         # grammar and the write is a different write, so it gets a
         # method rather than a share of the guard below -- see

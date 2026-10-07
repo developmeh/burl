@@ -1987,13 +1987,15 @@ module Burl
       # write chokepoint, so a new kind of read-only reaches this rescue
       # without anyone keeping a list. There is nothing to keep, because
       # the edit could not have been written.
+      # `Burl::ReadOnly::Refused` (plan 285) joins them for the same
+      # reason: an archived note's pending edit is refused, not kept.
       def keep_open_edits! : Nil
         case @mode
         when Mode::Rename       then write_rename!
         when Mode::EditGuidance then write_guidance!
         end
         flush_body! if @body_autosaver.dirty?
-      rescue Burl::NewerFileRefused | Burl::HeldElsewhereRefused
+      rescue Burl::NewerFileRefused | Burl::HeldElsewhereRefused | Burl::ReadOnly::Refused
       end
 
       def shutdown! : Nil
@@ -2793,6 +2795,14 @@ module Burl
           span.attributes["burl.ui.body_dirty"] = @body_autosaver.dirty?
           write_body!
         end
+      rescue ex : Burl::ReadOnly::Refused
+        # Plan 285, burl-ff's break pass: the note was archived by another
+        # program while this buffer held unsaved typing. The refusal is
+        # right; losing the typing silently is not. F3's shape: the text
+        # goes to the clipboard, the footer says so, the buffer reloads
+        # from the file, and the editor is left (coordinator, 2026-10-07).
+        keep_refused_buffer!(ex)
+        @mode = Mode::Tree if @mode == Mode::EditBody
       end
 
       # The body of `#flush_body!`, unchanged, living one method down so
@@ -3632,7 +3642,18 @@ module Burl
       # the body of a note that was just deleted.
       private def sync_body_to_selection! : Nil
         id = @tree.selected_row.try(&.item.id)
-        return if id == @body_note_id
+        if id == @body_note_id
+          # Plan 285: a SCRIPTED door into the editor on the note already
+          # shown. A real one is undone, the same frame, by the last line
+          # of `#update`; a `BURL_UI_SCRIPT` runs every step before the
+          # first `#update`, so `edit-body,type:Z` on a selected archived
+          # note typed Z into the buffer and its flush stored it (measured
+          # on master d77fe007). A script step runs this sync between
+          # steps, so refusing here closes that; it says the same as the
+          # end of `#update` does (an archived note speaks, held is silent).
+          @mode = Mode::Tree if @mode == Mode::EditBody && editor_refused? && gesture_refused?("edit")
+          return
+        end
 
         # #213: the selection is leaving the note a table cell is being
         # edited in, so the cell is written *now*, while the buffer it
@@ -4500,20 +4521,27 @@ module Burl
         # painting one frame of a caret in a note that cannot be edited.
         # Here, the door and its correction are the same frame.
         #
-        # Deliberately the ONLY mechanism for this arm: `begin_rename!`
-        # and `EditController#perform_move` refuse at their own
-        # chokepoints, and neither overlaps this one. Two layers refusing
-        # the same thing would make both unwitnessable -- delete either
-        # and every frame looks identical, which is a guard no scenario
-        # can hold.
+        # The only mechanism for a REAL door: `begin_rename!` and
+        # `EditController#perform_move` refuse at their own chokepoints,
+        # and neither overlaps this one. A scripted step is the exception
+        # and has its own: `BURL_UI_SCRIPT` runs every step before the
+        # first `#update`, so a scripted `edit-body,type:Z` typed into the
+        # buffer before this line ever ran (measured, plan 285). The
+        # same-note branch of `#sync_body_to_selection!`, which a script
+        # step runs between steps, refuses there. Each layer has its own
+        # witness: a real Ctrl+E reaches only this line (lane-readonly's
+        # real-display probe), and a scripted door reaches only that one
+        # (`archive-edit-refused`, `quit-keeps-nothing-when-held`).
         #
         # Open 360 joins it on the same line, for the same reason: a file
         # held by another process is read-only as a whole, and typing into
         # the editor would be an edit in memory that nothing refuses until
         # the flush -- where it would be dropped with the buffer still
         # showing it. Here it simply never starts, which is "silently
-        # ignored" (note 257).
-        @mode = Mode::Tree if @mode == Mode::EditBody && editor_refused?
+        # ignored" (note 257). An archived note says so (plan 285:
+        # `could not edit - "<title>" is read-only`); `#gesture_refused?`
+        # is the one question for both, speaking for one and not the other.
+        @mode = Mode::Tree if @mode == Mode::EditBody && editor_refused? && gesture_refused?("edit")
         # ...and #538's armed archive is retired the moment the
         # selection leaves the row it is about. `#refresh_attachments`'s
         # rule -- *"an arm is about one row ... any change to either fact

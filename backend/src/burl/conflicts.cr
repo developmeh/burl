@@ -887,7 +887,9 @@ module Burl
     # — and, for `#rename`, the referrer rebinding — that keeps the tree
     # and the links true for exactly one changed note.
     private def self.apply_scalars!(db : Database, row : Pending) : Nil
-      notes = Notes.new(db.db)
+      # Unguarded (plan 285): resolving is applying a decision about a note
+      # that may already be archived, and a refusal would strand the row.
+      notes = Notes.new(db.db, bypass: ReadOnly::Bypass::ConflictResolver)
       note_id = notes.resolve_stable_id(row.note_stable_id) ||
                 raise Error.new("no note #{row.note_stable_id}")
       base_bin, mine_bin, theirs_bin = db.db.query_one(

@@ -197,8 +197,11 @@ module Burl
     #
     # `#touch!` walks to the root, so the note's ancestors and the live
     # root move too; nothing else has to know an attachment changed.
-    private def publishing(note_id : Int64, &)
+    private def publishing(note_id : Int64, write : ReadOnly::Write, &)
       WriteTransaction.open(@db) do |conn|
+        # Plan 285: an archived note refuses an attach and allows a removal,
+        # and `ReadOnly`'s allow-list is what says which.
+        ReadOnly.check!(conn, note_id, write)
         result = yield conn
         Merkle.new(conn).touch!(note_id)
         result
@@ -304,7 +307,7 @@ module Burl
       # ADR-0042: minted here, from the bytes in hand, rather than
       # computed later from `data`.
       content_hash = Attachments.content_digest(bytes)
-      publishing(note_id) do |conn|
+      publishing(note_id, ReadOnly::Write::Attach) do |conn|
         conn.query_one(<<-SQL, "notes/#{note_id}/#{filename}", note_id, filename, mime, bytes.size, data, content_hash) { |rs| Attachment.from_result_set(rs) }
           INSERT INTO sqlar (name, note_id, filename, mime_type, sz, data, content_hash)
           VALUES (:name, :note_id, :filename, :mime_type, :sz, :data, :content_hash)
@@ -340,7 +343,7 @@ module Burl
       hash = Digest::SHA256.hexdigest(bytes)
       attachment = nil.as(Attachment?)
 
-      publishing(note_id) do |cnn|
+      publishing(note_id, ReadOnly::Write::Attach) do |cnn|
         existing = cnn.query_one?(
           "SELECT id, name_hint, mime, size_raw FROM files WHERE content_hash = :content_hash",
           hash, as: {Int64, String, String?, Int64})
@@ -409,7 +412,7 @@ module Burl
     # #322's count of twenty-one (#322).
     def add_shortcut(note_id : Int64, external_path : String,
                      filename : String = File.basename(external_path)) : Attachment
-      publishing(note_id) do |conn|
+      publishing(note_id, ReadOnly::Write::Attach) do |conn|
         conn.query_one(<<-SQL, note_id, filename, external_path) { |rs| Attachment.from_result_set(rs) }
           INSERT INTO shortcuts (note_id, filename, external_path)
           VALUES (:note_id, :filename, :external_path)
@@ -529,7 +532,7 @@ module Burl
     # name, and leaves a statement active on the pooled connection that
     # pins every later read to one snapshot (#316, #319).
     def remove(attachment : Attachment) : Nil
-      publishing(attachment.note_id) do |conn|
+      publishing(attachment.note_id, ReadOnly::Write::RemoveAttachment) do |conn|
         case attachment.kind
         in Attachment::Kind::Sqlar
           conn.exec "DELETE FROM sqlar WHERE name = :name", attachment.sqlar_name

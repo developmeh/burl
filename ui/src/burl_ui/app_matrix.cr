@@ -1356,6 +1356,7 @@ module Burl
         return unless @body_format == Burl::Tasks::FORMAT
         return if editing_body?
         return unless @body_note_id
+        return if gesture_refused?("move a task")
         return unless row = todo_row_at(index)
         source = @body_editor.line(row)
         return if source.blank?
