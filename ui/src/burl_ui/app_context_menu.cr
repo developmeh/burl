@@ -764,9 +764,11 @@ module Burl
         # `#open_database!` had to be fixed to -- a flush that is not
         # needed still rewrites `body`, re-derives its links and touches
         # `updated_at`.
-        flush_body! if id == @body_note_id && @body_autosaver.dirty?
-
-        @notes.set_format(id, format)
+        # Plan 285 (lane-busywrites): refused under a held lock, it says so.
+        return unless refusing("change the format") do
+                        flush_body! if id == @body_note_id && @body_autosaver.dirty?
+                        @notes.set_format(id, format)
+                      end
 
         # `rich_spans` is deliberately left exactly as it is, in both
         # directions, and this is the decision this feature had to make

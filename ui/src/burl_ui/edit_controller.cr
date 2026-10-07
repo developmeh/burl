@@ -114,11 +114,20 @@ module Burl
       # nothing, on an empty stack -- the caller says so and arms no save
       # (plan 285 backlog, lane-undorefuse: master armed the tail for an
       # undo that changed nothing).
+      #
+      # **A replay that raises puts the edit back** (plan 285,
+      # lane-busywrites, 2026-10-07). The edit is popped before its
+      # closure runs, so a raise -- `WriteRefused` when another program
+      # holds the lock past the wait -- used to leave it on neither stack,
+      # and the press that was refused could never be made again. It goes
+      # back on the stack it came from, the tree is re-read so it shows
+      # whatever the replay did get to write, and the error still reaches
+      # the caller, whose rescue (ui.cr's backstop) says so. A raise is
+      # neither answer: false still means only "the stack was empty".
       def undo : Bool
         edit = @undo.pop?
         return false unless edit
-        edit.undo_it.call
-        refresh
+        replay(edit, edit.undo_it, back_to: @undo)
         @redo << edit
         true
       end
@@ -127,10 +136,31 @@ module Burl
       def redo : Bool
         edit = @redo.pop?
         return false unless edit
-        edit.do_it.call
-        refresh
+        replay(edit, edit.do_it, back_to: @redo)
         @undo << edit
         true
+      end
+
+      # The replay WAITS for the lock even inside a frame's scope (plan 285,
+      # lane-busywrites; the audit in note 404): an undo can be several
+      # windows -- a delete's undo restores note by note, a rename's
+      # rebinds -- and a refusal part way would leave half of it applied.
+      private def replay(edit : Edit, step : Proc(Nil), back_to stack : Array(Edit)) : Nil
+        begin
+          waiting { step.call }
+        rescue ex
+          stack << edit
+          refresh
+          raise ex
+        end
+        refresh
+      end
+
+      # `block` under the connection's own busy_timeout, overriding a
+      # frame's refuse-at-once scope for a path that must not be cut off
+      # between two of its windows (`WriteTransaction.waiting`).
+      private def waiting(&)
+        Burl::WriteTransaction.waiting { yield }
       end
 
       # Enter: a new sibling right after the selected row, same parent

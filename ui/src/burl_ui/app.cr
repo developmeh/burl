@@ -1731,41 +1731,46 @@ module Burl
       # had. Tearing down first and opening second would leave the App
       # holding a closed database on exactly that path.
       def open_database!(path : String) : Nil
-        # `@body_autosaver.dirty?`, not `@mode == Mode::EditBody`. The
-        # mode check was wrong here and had been since this method was
-        # written -- found while adding the four write-somewhere-else
-        # entries below, which all need the same flush: every caller of
-        # this method comes *from the file browser*, so by the time it
-        # runs the mode is `FileBrowser` and the flush it asks for could
-        # never fire. An edit typed and then abandoned via the menu
-        # (Ctrl+E, type, F10, Open) survived only because `#update`'s
-        # 1.5s body-autosave debounce happened to get there first.
-        # Asking the autosaver whether there is anything to flush is the
-        # direct question, and it is true in exactly the cases where a
-        # write is needed, in any mode.
-        flush_body! if @body_autosaver.dirty?
-        # A file another process is writing opens read-only at once, as a
-        # launch does, instead of freezing this window for
-        # `BUSY_TIMEOUT_MS` and refusing (plan note 284, slice 4; Paul's
-        # P1). One held file cannot be held -- older than this build -- and
-        # raises `Database::HeldBehind` at once; each caller says so.
-        opened = Burl::Database.open_or_hold(path, wait_when_behind: false)
-        # The outgoing file gets the same treatment `#shutdown!` gives it
-        # -- the lean tail is derived from the notes and would otherwise
-        # be left stale on disk (ADR-0011) just because the user switched
-        # files instead of quitting. Not when the outgoing file is itself
-        # held: `#save` refuses there, and would abort the switch after
-        # `opened` was already open (`#close_database!`'s own guard).
-        @db.save if dirty_needs_save? && !held_elsewhere?
-        # #394: a `Burl::Serve::Host` was constructed against *this*
-        # `@db` and its background fiber reads it on every request. `@db`
-        # is about to become a different object below, and a request that
-        # lands after `@db.close` but before the reassignment would be
-        # publishing a snapshot of a closed connection. Stopped here,
-        # before the close, on `#shutdown!`'s own ordering.
-        stop_serving!
-        @db.close
-        reset_to!(Notes.new(opened.db), opened)
+        # Plan 285 (lane-busywrites; the audit, note 404): the new file is
+        # opened before the outgoing save, so a refusal between them leaks
+        # it. Waits for the lock, as before the frame's scope existed.
+        waiting_for_lock do
+          # `@body_autosaver.dirty?`, not `@mode == Mode::EditBody`. The
+          # mode check was wrong here and had been since this method was
+          # written -- found while adding the four write-somewhere-else
+          # entries below, which all need the same flush: every caller of
+          # this method comes *from the file browser*, so by the time it
+          # runs the mode is `FileBrowser` and the flush it asks for could
+          # never fire. An edit typed and then abandoned via the menu
+          # (Ctrl+E, type, F10, Open) survived only because `#update`'s
+          # 1.5s body-autosave debounce happened to get there first.
+          # Asking the autosaver whether there is anything to flush is the
+          # direct question, and it is true in exactly the cases where a
+          # write is needed, in any mode.
+          flush_body! if @body_autosaver.dirty?
+          # A file another process is writing opens read-only at once, as a
+          # launch does, instead of freezing this window for
+          # `BUSY_TIMEOUT_MS` and refusing (plan note 284, slice 4; Paul's
+          # P1). One held file cannot be held -- older than this build -- and
+          # raises `Database::HeldBehind` at once; each caller says so.
+          opened = Burl::Database.open_or_hold(path, wait_when_behind: false)
+          # The outgoing file gets the same treatment `#shutdown!` gives it
+          # -- the lean tail is derived from the notes and would otherwise
+          # be left stale on disk (ADR-0011) just because the user switched
+          # files instead of quitting. Not when the outgoing file is itself
+          # held: `#save` refuses there, and would abort the switch after
+          # `opened` was already open (`#close_database!`'s own guard).
+          @db.save if dirty_needs_save? && !held_elsewhere?
+          # #394: a `Burl::Serve::Host` was constructed against *this*
+          # `@db` and its background fiber reads it on every request. `@db`
+          # is about to become a different object below, and a request that
+          # lands after `@db.close` but before the reassignment would be
+          # publishing a snapshot of a closed connection. Stopped here,
+          # before the close, on `#shutdown!`'s own ordering.
+          stop_serving!
+          @db.close
+          reset_to!(Notes.new(opened.db), opened)
+        end
       end
 
       # Creates a brand-new `.burl` at `path` and switches to it -- the
@@ -1784,15 +1789,20 @@ module Burl
       # (`backend/src/burl/database.cr`), so "new" means "a new file on
       # disk", chosen the same way an existing one is.
       def new_database!(path : String) : Nil
-        flush_body! if @body_autosaver.dirty?
-        created = Burl::Database.create(path)
-        @db.save if dirty_needs_save?
-        # #394, `#open_database!`'s own reason: whatever `@db` used to be
-        # is about to stop existing, and a `Burl::Serve::Host` bound to it
-        # must stop before that happens rather than after.
-        stop_serving!
-        @db.close
-        reset_to!(Notes.new(created.db), created)
+        # Plan 285 (lane-busywrites; the audit, note 404): the new file is
+        # opened before the outgoing save, so a refusal between them leaks
+        # it. Waits for the lock, as before the frame's scope existed.
+        waiting_for_lock do
+          flush_body! if @body_autosaver.dirty?
+          created = Burl::Database.create(path)
+          @db.save if dirty_needs_save?
+          # #394, `#open_database!`'s own reason: whatever `@db` used to be
+          # is about to stop existing, and a `Burl::Serve::Host` bound to it
+          # must stop before that happens rather than after.
+          stop_serving!
+          @db.close
+          reset_to!(Notes.new(created.db), created)
+        end
       end
 
       # A `Database#save` right now, on the user's say-so: the system
@@ -1881,6 +1891,37 @@ module Burl
         @link_status_frame = @frame
       end
 
+      # A person's write, named (plan 285, lane-busywrites, 2026-10-07):
+      # refused by another connection's lock -- at once, under the frame's
+      # scope -- it says `could not <verb> - another program is writing`
+      # instead of reaching ui.cr's backstop with nothing to say. False
+      # when refused. Every write a gesture makes is one atomic
+      # `WriteTransaction` or a path the audit (note 404) made wait, so a
+      # refusal here has changed nothing.
+      private def refusing(verb : String, &) : Bool
+        yield
+        true
+      rescue Burl::WriteRefused | Burl::Database::CheckpointBusy
+        refuse_write!(verb)
+        false
+      end
+
+      # What ui.cr's backstop says for a refused write no gesture named.
+      def note_refused_write! : Nil
+        refuse_write!("make that change")
+        note_write_refused!
+      end
+
+      # A path that must not be cut off between two of its transactions
+      # (plan 285, lane-busywrites; the audit, note 404) waits for the
+      # lock as it did before the frame's scope existed: an inner scope at
+      # the connection's own busy_timeout, then the path's own rescue or
+      # the backstop. The window freezes for that wait, as it always did
+      # for these.
+      private def waiting_for_lock(&)
+        Burl::WriteTransaction.waiting { yield }
+      end
+
       # Put a transient message in the footer, for the frame budget
       # `#link_status_text` allows it.
       #
@@ -1965,9 +2006,14 @@ module Burl
       # the difference and declines to stamp; see it for what stamping
       # anyway cost.
       def save_as!(path : String) : Nil
-        flush_body! if @body_autosaver.dirty?
-        @db.save_copy_to(path)
-        open_database!(path)
+        # Plan 285 (lane-busywrites; the audit, note 404): the new file is
+        # opened before the outgoing save, so a refusal between them leaks
+        # it. Waits for the lock, as before the frame's scope existed.
+        waiting_for_lock do
+          flush_body! if @body_autosaver.dirty?
+          @db.save_copy_to(path)
+          open_database!(path)
+        end
       end
 
       # Everything that has to happen before the process exits, moved out
@@ -4598,6 +4644,22 @@ module Burl
       # subtle for the smallest of three wins was the wrong trade, and
       # `ui.cr` now decides after this returns.
       def update : Nil
+        # **The frame's scope** (plan 285, lane-busywrites, 2026-10-07):
+        # every write a frame reaches refuses at once when another
+        # connection holds the write lock, rather than waiting out
+        # `busy_timeout` with the window frozen. Each one names its verb
+        # (`#refusing`) or reaches ui.cr's backstop, which says so. A path
+        # that must not be cut off between two transactions opens a
+        # waiting scope of its own inside this one (`#waiting_for_lock`,
+        # and the reconciliations in the backend). The scope is this
+        # fiber's alone (`WriteTransaction.with_busy_timeout`), so the
+        # serve host's own fiber still waits. Quit is not in it:
+        # `#ready_to_quit?` runs from the loop's condition and waits, as
+        # ruled for note 400.
+        Burl::WriteTransaction.with_busy_timeout(0) { update_in_frame }
+      end
+
+      private def update_in_frame : Nil
         @frame += 1
         @elapsed += frame_seconds
         # #563: the footer's tracing line is decided once a frame, on the
@@ -5346,6 +5408,16 @@ module Burl
         # frame would push the write out forever.
         body_due = @body_autosaver.tick(dt)
         tail_due = saving? ? false : @tail_autosaver.tick(dt)
+        # Plan 285, 2026-10-07: a run of refusals with nothing owed is over,
+        # because nothing will retry it. A one-shot write refused under a
+        # held lock (an F2 rename, through ui.cr's backstop) otherwise left
+        # the footer counting `waiting N s` with body and tail clean, and
+        # a later refusal counting from the stale one (lane-autosavefreeze,
+        # measured on 7c104577: "waiting 33 s", and "32 s" for 2).
+        unless write_owed?
+          @write_refusals = 0
+          @write_refused_since = nil
+        end
         return if @frame < @write_retry_frame
 
         # Plan 285 (burl-ff, note 379): both writes refuse at once on a
@@ -5428,6 +5500,15 @@ module Burl
         since = @write_refused_since || return nil
         waited = @elapsed - since
         waited >= TORN_READ_SECONDS_BEFORE_NOTICE ? waited.floor.to_i : nil
+      end
+
+      # Something a refused write left for a retry to carry: the body or
+      # the tail still dirty, or a quit still waiting to keep its edits
+      # (`#ready_to_quit?`). Without one of them nothing retries, so
+      # nothing is waiting (plan 285, 2026-10-07).
+      private def write_owed? : Bool
+        @body_autosaver.dirty? || @tail_autosaver.dirty? ||
+          ((@quit_requested || @window_closed) && !@quit_kept)
       end
 
       # `4, 8, 16, ... 120` frames, doubling per consecutive refusal.
@@ -5664,8 +5745,19 @@ module Burl
       # could put a title of its own choosing on a row, which is why
       # there was no scenario for a title too long for its column until
       # this existed.
+      #
+      # **Refused, the field stays open** (plan 285, lane-busywrites; the
+      # coordinator's ruling (b), 2026-10-07): under another program's
+      # lock the rename says `could not rename - another program is
+      # writing`, keeps the typed title in the field, and Enter tries
+      # again. A plain message rather than a retry, because a rename is a
+      # decision made when the person makes it; a retry landing later
+      # could rename a note they had stopped looking at. A refusal part
+      # way through changed no meaning: the referrers are bound before the
+      # rename, to the title that still resolves (notes.cr's
+      # `bind_referrers!`, argued convergent).
       def commit_rename! : Nil
-        write_rename!
+        return unless refusing("rename") { write_rename! }
         @mode = Mode::Tree
       end
 

@@ -991,3 +991,63 @@ describe "Undoing the delete of an archived note (#538, #562)" do
     end
   end
 end
+
+class Burl::UI::EditController
+  def ec_push!(edit : Edit) : Nil
+    push_edit(edit)
+  end
+end
+
+# Plan 285 (lane-busywrites, 2026-10-07): an undo or redo whose replay
+# raises -- under a held lock, after the 5 s wait, `WriteRefused` --
+# returns the edit to the stack it came from, and the error still
+# reaches the caller (ui.cr's backstop). The edit used to be popped
+# before the replay, so a raise left it on neither stack. Driven
+# directly: the closures raise on their first call only, so a second
+# press proves the SAME edit came back.
+describe "EditController undo/redo when the replay raises (plan 285)" do
+  it "puts a refused undo back on the undo stack, and undoes it on the next press" do
+    with_test_db do |db|
+      ctl = controller_over(db)
+      undone = 0
+      refuse = true
+      ctl.ec_push!(Burl::UI::EditController::Edit.new(
+        -> { nil },
+        -> { raise Exception.new("refused") if refuse; undone += 1; nil }))
+
+      expect_raises(Exception, "refused") { ctl.undo }
+      ctl.can_undo?.should be_true
+      ctl.can_redo?.should be_false
+
+      refuse = false
+      ctl.undo
+      undone.should eq(1)
+      ctl.can_undo?.should be_false
+      ctl.can_redo?.should be_true
+    end
+  end
+
+  it "puts a refused redo back on the redo stack, and redoes it on the next press" do
+    with_test_db do |db|
+      ctl = controller_over(db)
+      redone = 0
+      refuse = false
+      ctl.ec_push!(Burl::UI::EditController::Edit.new(
+        -> { raise Exception.new("refused") if refuse; redone += 1; nil },
+        -> { nil }))
+      ctl.undo
+      ctl.can_redo?.should be_true
+
+      refuse = true
+      expect_raises(Exception, "refused") { ctl.redo }
+      ctl.can_redo?.should be_true
+      ctl.can_undo?.should be_false
+
+      refuse = false
+      ctl.redo
+      redone.should eq(1)
+      ctl.can_redo?.should be_false
+      ctl.can_undo?.should be_true
+    end
+  end
+end

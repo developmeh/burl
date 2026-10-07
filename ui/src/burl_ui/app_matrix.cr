@@ -607,7 +607,8 @@ module Burl
         id = row.item.id
         return if row.item.view == view
 
-        @notes.set_view(id, view)
+        # Plan 285 (lane-busywrites): refused under a held lock, it says so.
+        return unless refusing("change the view") { @notes.set_view(id, view) }
         @tree.replace_items(@notes.all)
         # `#sync_body_to_selection!` will not fix `@body_view` for us:
         # it returns early when the selected id has not changed, which

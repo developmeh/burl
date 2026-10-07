@@ -1283,3 +1283,51 @@ describe Burl::Conflicts do
     end
   end
 end
+
+# Plan 285 (lane-busywrites; the audit, note 404): how long `block` takes
+# inside a caller's refuse-at-once scope while another connection holds
+# the write lock -- whatever it then raises. A path opted out of that
+# scope still waits the ordinary busy_timeout first.
+private def busy_scoped_ms(db : Burl::Database, &) : Float64
+  other = Burl::Database.open(db.path)
+  other.db.exec "BEGIN IMMEDIATE"
+  t = Time.instant
+  begin
+    Burl::WriteTransaction.with_busy_timeout(0) { yield }
+  rescue SQLite3::Exception
+  ensure
+    other.db.exec "ROLLBACK"
+    other.close
+  end
+  (Time.instant - t).total_milliseconds
+end
+
+describe "reconciliation under a frame's refuse-at-once scope (plan 285)" do
+  it "Conflicts.resolve! waits for the lock rather than refusing part way" do
+    with_queued_conflict do |home, _, _|
+      row = Burl::Conflicts.pending(home).first
+      busy_scoped_ms(home) do
+        Burl::Conflicts.resolve!(home, row.id, Burl::Conflicts::Resolution::Mine)
+      end.should be >= Burl::Database::BUSY_TIMEOUT_MS - 200
+    end
+  end
+
+  it "an import (Import.apply!) waits for the lock rather than refusing part way" do
+    with_test_db do |home|
+      with_scratch_path do |copy_path|
+        Burl::Notes.new(home.db).create(nil, "Alpha", body: "one")
+        home.save
+        home.publish_copy_to(copy_path)
+        copy = Burl::Database.open(copy_path)
+        begin
+          Burl::Notes.new(copy.db).create(nil, "From the copy", body: "two")
+        ensure
+          copy.save
+          copy.close
+        end
+        busy_scoped_ms(home) { home.import_from!(copy_path) }
+          .should be >= Burl::Database::BUSY_TIMEOUT_MS - 200
+      end
+    end
+  end
+end

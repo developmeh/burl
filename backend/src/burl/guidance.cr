@@ -691,13 +691,22 @@ module Burl
     def accept!(note_id : Int64) : String?
       object = object_for(note_id) || return nil
       note = Notes.new(@db).find(note_id) || return nil
-      @db.exec(<<-SQL, note.stable_id, @device_id, Merkle.bin(object.hash))
-        INSERT INTO guidance_acceptance (note_stable_id, device, guidance_hash)
-        VALUES (?, ?, ?)
-        ON CONFLICT(note_stable_id, device)
-          DO UPDATE SET guidance_hash = excluded.guidance_hash,
-                        accepted_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
-        SQL
+      # One statement, in one `WriteTransaction` window like every other
+      # write here (plan 285, lane-busywrites, 2026-10-07). A bare
+      # `@db.exec` on the pool was out of reach of any caller's
+      # `.with_busy_timeout`: under a held lock it waited the full
+      # busy_timeout from inside a frame and raised a plain
+      # `SQLite3::Exception` rather than `WriteRefused`. The same goes for
+      # the three below.
+      WriteTransaction.open(@db) do |conn|
+        conn.exec(<<-SQL, note.stable_id, @device_id, Merkle.bin(object.hash))
+          INSERT INTO guidance_acceptance (note_stable_id, device, guidance_hash)
+          VALUES (?, ?, ?)
+          ON CONFLICT(note_stable_id, device)
+            DO UPDATE SET guidance_hash = excluded.guidance_hash,
+                          accepted_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+          SQL
+      end
       object.hash
     end
 
@@ -705,8 +714,10 @@ module Burl
     # being usable.
     def unaccept!(note_id : Int64) : Nil
       note = Notes.new(@db).find(note_id) || return
-      @db.exec("DELETE FROM guidance_acceptance WHERE note_stable_id = ? AND device = ?",
-        note.stable_id, @device_id)
+      WriteTransaction.open(@db) do |conn|
+        conn.exec("DELETE FROM guidance_acceptance WHERE note_stable_id = ? AND device = ?",
+          note.stable_id, @device_id)
+      end
     end
 
     # Declare that the cascade stops at this note: its subtree governs
@@ -720,13 +731,17 @@ module Burl
     # than a child note.
     def stop!(note_id : Int64) : Nil
       note = Notes.new(@db).find(note_id) || return
-      @db.exec("INSERT OR IGNORE INTO guidance_stops (note_stable_id) VALUES (?)",
-        note.stable_id)
+      WriteTransaction.open(@db) do |conn|
+        conn.exec("INSERT OR IGNORE INTO guidance_stops (note_stable_id) VALUES (?)",
+          note.stable_id)
+      end
     end
 
     def unstop!(note_id : Int64) : Nil
       note = Notes.new(@db).find(note_id) || return
-      @db.exec("DELETE FROM guidance_stops WHERE note_stable_id = ?", note.stable_id)
+      WriteTransaction.open(@db) do |conn|
+        conn.exec("DELETE FROM guidance_stops WHERE note_stable_id = ?", note.stable_id)
+      end
     end
   end
 end

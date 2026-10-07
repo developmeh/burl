@@ -568,8 +568,14 @@ module Burl
         # the id pool and nothing else; preservation comes from `parsed`.
         blocks = @notes.blocks.of(id)
         body_parsed = Burl::SmartView.parse(Burl::Blocks.join(blocks.map(&.text)))
-        @notes.set_body_lines(id, Burl::SmartView.rewrite(body_parsed, source.query, blocks))
-        @notes.rename(id, source.label) if was_auto && view.title != source.label
+        # Two windows, and a refused rename after the rewrite would leave the
+        # new query under its old automatic title for good (`was_auto` reads
+        # the stored query). Waits for the lock (plan 285, lane-busywrites;
+        # the audit, note 404).
+        waiting_for_lock do
+          @notes.set_body_lines(id, Burl::SmartView.rewrite(body_parsed, source.query, blocks))
+          @notes.rename(id, source.label) if was_auto && view.title != source.label
+        end
         # `@view_notes` holds the rows the band draws its titles from and
         # `@view_clauses` the words under them; both just changed.
         @view_notes = @notes.views

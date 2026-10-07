@@ -440,112 +440,117 @@ module Burl
     # loudly rather than silently doing nothing.
     def self.resolve!(db : Database, id : Int64, resolution : Resolution,
                       edited_text : String? = nil) : Nil
-      row = pending(db).find { |p| p.id == id }
-      raise Error.new("no unresolved conflict #{id}") unless row
+      # Plan 285 (lane-busywrites; the audit, note 404): several windows
+      # that must not be cut off part way, so this waits for the lock even
+      # inside a caller's refuse-at-once scope (the UI's frame).
+      WriteTransaction.waiting do
+        row = pending(db).find { |p| p.id == id }
+        raise Error.new("no unresolved conflict #{id}") unless row
 
-      if resolution.edited?
-        raise Error.new("Edited resolution for conflict #{id} needs edited_text") unless edited_text
-        if row.scalar?
-          raise Error.new("Edited does not apply to note-scalar conflict #{id} — " \
-                          "it differs by field (title/icon/format/parent), not by a " \
-                          "single span of text; resolve with Mine or Theirs instead")
+        if resolution.edited?
+          raise Error.new("Edited resolution for conflict #{id} needs edited_text") unless edited_text
+          if row.scalar?
+            raise Error.new("Edited does not apply to note-scalar conflict #{id} — " \
+                            "it differs by field (title/icon/format/parent), not by a " \
+                            "single span of text; resolve with Mine or Theirs instead")
+          end
+          if row.view?
+            raise Error.new("Edited does not apply to smart view clause conflict #{id} — " \
+                            "a clause is a structured value, and a text box can produce a " \
+                            "filter nobody wrote; resolve with Mine or Theirs, or edit the " \
+                            "view in the smart-view editor (#505)")
+          end
         end
-        if row.view?
-          raise Error.new("Edited does not apply to smart view clause conflict #{id} — " \
-                          "a clause is a structured value, and a text box can produce a " \
-                          "filter nobody wrote; resolve with Mine or Theirs, or edit the " \
-                          "view in the smart-view editor (#505)")
+
+        # A block row's text and its formatting are written **together**
+        # (#506), through the three-argument `Blocks#set_text`. Both of
+        # these used to write the text alone, which is two different
+        # defects wearing one line. Taking theirs *lost* theirs' spans,
+        # which is an annoyance; and it *left mine's* on the block under
+        # theirs' words, which is corruption -- a span is a byte offset, so
+        # bold that was over "one" now sits over whatever occupies bytes
+        # 0..3 of a line nobody styled that way. The engine queues a
+        # formatted block without attempting a text merge for exactly this
+        # reason (`Import::Pass#merge_blocks`), and the resolver was then
+        # committing, on a person's click, the reposition the drain had
+        # refused to make.
+        #
+        # Edited *clears* the spans -- Paul's call, 2026-09-10. Hand-typed
+        # text starts unformatted: it loses formatting from both sides,
+        # and it can never show bold over the wrong characters, which is
+        # the failure that makes a person stop trusting the file. The
+        # editor already keeps the same rule from the other direction --
+        # it re-maps spans as text is typed and, since #270, refuses to
+        # write them at all across a merge that diverged. A text box in
+        # the resolver has no offsets to re-map, so the honest value is
+        # none.
+        # Which table the write lands in is `block_set`'s whole job (#525),
+        # and `#guidance?` carries the `scalar?`-first order so this chain
+        # cannot be written in the wrong sequence: a note-scalar row's
+        # `block_set` is `'body'` inertly, so a bare column test here would
+        # route it down the body path.
+        #
+        # `Guidance#set_line`'s three-argument form for `Blocks#set_text`'s
+        # reason exactly (#506): the text and its spans are one value on a
+        # line whose text is being replaced.
+        if resolution.theirs?
+          if row.scalar?
+            apply_scalars!(db, row)
+          elsif row.guidance?
+            Guidance.new(db.db).set_line(row.block_stable_id, row.theirs_text, row.theirs_rich_spans)
+          else
+            Blocks.new(db.db).set_text(row.block_stable_id, row.theirs_text, row.theirs_rich_spans)
+          end
+          sync_incoming_links!(db, row) unless row.guidance?
+        elsif resolution.edited?
+          if row.guidance?
+            Guidance.new(db.db).set_line(row.block_stable_id, edited_text.not_nil!, nil)
+          else
+            Blocks.new(db.db).set_text(row.block_stable_id, edited_text.not_nil!, nil)
+          end
+          sync_incoming_links!(db, row) unless row.guidance?
         end
+
+        # Ticket #415. The read that decided this row was open is
+        # `pending(db)` at the top of this method, and the stamp used to be
+        # a bare `UPDATE ... WHERE id = :id` in no window at all, with
+        # nothing holding the write lock in between and nothing checking
+        # that it changed a row. There are two resolver surfaces on one
+        # file -- the panel and `burl-backend resolve` -- so both could
+        # pass that read on the same row, and the queue then recorded
+        # whichever stamp landed second regardless of which apply landed
+        # second. `Database#with_exclusive_file`'s flock is save-scoped
+        # rather than session-scoped, so it never serialised this.
+        #
+        # So the open test is re-asked here, as part of the write that
+        # depends on it: `AND resolved_at IS NULL` makes the stamp a
+        # compare-and-swap, and one row changed is the proof that this
+        # resolver is the one that claimed it. Inside a `WriteTransaction`
+        # rather than bare, because that is the refusal discipline every
+        # other write on this file follows (#316, #319, #341's sixteen).
+        #
+        # **After the apply, deliberately, and it leaves one hole open.**
+        # A guarded claim *before* the apply would stamp `theirs` and then
+        # leave theirs half-applied if a `Notes` mutator refused partway,
+        # which is worse than what this fixes. The price of claiming after
+        # is that a `Theirs` losing the race has already written theirs'
+        # scalars by the time it finds the row taken: the note holds
+        # theirs, the queue honestly records the other resolver's answer,
+        # and the raise is what tells somebody the two disagree. Closing
+        # that would mean holding one window across `Notes#rename`,
+        # `#set_extension` and `#move`, each of which opens its own --
+        # the restructuring #415 deliberately leaves out, and which
+        # `WriteTransaction.open` already steps aside for when handed a
+        # `DB::Connection` if it is ever done.
+        unless claim_resolution!(db, id, resolution)
+          raise Error.new(
+            "conflict #{id} was resolved by another writer before this answer could be " \
+            "recorded; the queue keeps that answer, not this one. Re-read the conflict " \
+            "list before deciding again")
+        end
+
+        retire_pins_if_drained(db, row.import_id)
       end
-
-      # A block row's text and its formatting are written **together**
-      # (#506), through the three-argument `Blocks#set_text`. Both of
-      # these used to write the text alone, which is two different
-      # defects wearing one line. Taking theirs *lost* theirs' spans,
-      # which is an annoyance; and it *left mine's* on the block under
-      # theirs' words, which is corruption -- a span is a byte offset, so
-      # bold that was over "one" now sits over whatever occupies bytes
-      # 0..3 of a line nobody styled that way. The engine queues a
-      # formatted block without attempting a text merge for exactly this
-      # reason (`Import::Pass#merge_blocks`), and the resolver was then
-      # committing, on a person's click, the reposition the drain had
-      # refused to make.
-      #
-      # Edited *clears* the spans -- Paul's call, 2026-09-10. Hand-typed
-      # text starts unformatted: it loses formatting from both sides,
-      # and it can never show bold over the wrong characters, which is
-      # the failure that makes a person stop trusting the file. The
-      # editor already keeps the same rule from the other direction --
-      # it re-maps spans as text is typed and, since #270, refuses to
-      # write them at all across a merge that diverged. A text box in
-      # the resolver has no offsets to re-map, so the honest value is
-      # none.
-      # Which table the write lands in is `block_set`'s whole job (#525),
-      # and `#guidance?` carries the `scalar?`-first order so this chain
-      # cannot be written in the wrong sequence: a note-scalar row's
-      # `block_set` is `'body'` inertly, so a bare column test here would
-      # route it down the body path.
-      #
-      # `Guidance#set_line`'s three-argument form for `Blocks#set_text`'s
-      # reason exactly (#506): the text and its spans are one value on a
-      # line whose text is being replaced.
-      if resolution.theirs?
-        if row.scalar?
-          apply_scalars!(db, row)
-        elsif row.guidance?
-          Guidance.new(db.db).set_line(row.block_stable_id, row.theirs_text, row.theirs_rich_spans)
-        else
-          Blocks.new(db.db).set_text(row.block_stable_id, row.theirs_text, row.theirs_rich_spans)
-        end
-        sync_incoming_links!(db, row) unless row.guidance?
-      elsif resolution.edited?
-        if row.guidance?
-          Guidance.new(db.db).set_line(row.block_stable_id, edited_text.not_nil!, nil)
-        else
-          Blocks.new(db.db).set_text(row.block_stable_id, edited_text.not_nil!, nil)
-        end
-        sync_incoming_links!(db, row) unless row.guidance?
-      end
-
-      # Ticket #415. The read that decided this row was open is
-      # `pending(db)` at the top of this method, and the stamp used to be
-      # a bare `UPDATE ... WHERE id = :id` in no window at all, with
-      # nothing holding the write lock in between and nothing checking
-      # that it changed a row. There are two resolver surfaces on one
-      # file -- the panel and `burl-backend resolve` -- so both could
-      # pass that read on the same row, and the queue then recorded
-      # whichever stamp landed second regardless of which apply landed
-      # second. `Database#with_exclusive_file`'s flock is save-scoped
-      # rather than session-scoped, so it never serialised this.
-      #
-      # So the open test is re-asked here, as part of the write that
-      # depends on it: `AND resolved_at IS NULL` makes the stamp a
-      # compare-and-swap, and one row changed is the proof that this
-      # resolver is the one that claimed it. Inside a `WriteTransaction`
-      # rather than bare, because that is the refusal discipline every
-      # other write on this file follows (#316, #319, #341's sixteen).
-      #
-      # **After the apply, deliberately, and it leaves one hole open.**
-      # A guarded claim *before* the apply would stamp `theirs` and then
-      # leave theirs half-applied if a `Notes` mutator refused partway,
-      # which is worse than what this fixes. The price of claiming after
-      # is that a `Theirs` losing the race has already written theirs'
-      # scalars by the time it finds the row taken: the note holds
-      # theirs, the queue honestly records the other resolver's answer,
-      # and the raise is what tells somebody the two disagree. Closing
-      # that would mean holding one window across `Notes#rename`,
-      # `#set_extension` and `#move`, each of which opens its own --
-      # the restructuring #415 deliberately leaves out, and which
-      # `WriteTransaction.open` already steps aside for when handed a
-      # `DB::Connection` if it is ever done.
-      unless claim_resolution!(db, id, resolution)
-        raise Error.new(
-          "conflict #{id} was resolved by another writer before this answer could be " \
-          "recorded; the queue keeps that answer, not this one. Re-read the conflict " \
-          "list before deciding again")
-      end
-
-      retire_pins_if_drained(db, row.import_id)
     end
 
     # Stamp `id` as resolved, and say whether **this** caller is the one

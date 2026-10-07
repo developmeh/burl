@@ -61,6 +61,31 @@ describe "WriteTransaction.with_busy_timeout" do
     end
   end
 
+  # The scope is the opening fiber's alone (plan 285, lane-busywrites).
+  # The UI runs a whole frame inside it, and the serve host's opt-in
+  # POST /receive writes from a fiber of its own; a fiber that gets a
+  # turn while the frame's scope is open must still wait. MUTANT: a
+  # class-wide override makes the other fiber refuse at once.
+  it "leaves another fiber's write inside the scope waiting the full busy_timeout" do
+    with_test_db do |db|
+      holding_lock(db) do
+        waited = Channel(Float64).new
+        Burl::WriteTransaction.with_busy_timeout(0) do
+          spawn do
+            ms = elapsed_ms do
+              Burl::WriteTransaction.open(db.db) { }
+            rescue Burl::WriteRefused
+            end
+            waited.send(ms)
+          end
+          waited.receive.should be >= Burl::Database::BUSY_TIMEOUT_MS - 200
+          refused_ms { Burl::WriteTransaction.open(db.db) { } }.should be < 100
+        end
+      end
+      busy_timeout(db).should eq(Burl::Database::BUSY_TIMEOUT_MS)
+    end
+  end
+
   # The commit path's restore. MUTANT: without it the connection goes back
   # to the pool at 0.
   it "puts the connection's own busy_timeout back after a committed window" do
@@ -123,6 +148,65 @@ describe "WriteTransaction.with_busy_timeout" do
         end
         busy_timeout(db).should eq(Burl::Database::BUSY_TIMEOUT_MS)
       end
+    end
+  end
+end
+
+# Guidance's acceptance and stop rows were bare autocommit statements on
+# the pool, so no `WriteTransaction` scope reached them: under a held
+# lock they waited the full busy_timeout whatever the caller asked. The
+# UI reaches `accept!` (app_guidance.cr's accept gesture); the CLI
+# reaches all four. Plan 285, lane-busywrites (coordinator, 2026-10-07):
+# each is one statement in one `WriteTransaction.open` window, so a
+# frame's scope refuses it at once and the CLI, with no scope, still
+# waits.
+private def with_guided_note(&)
+  with_test_db do |db|
+    note = Burl::Notes.new(db.db).create(nil, "Guided", "body")
+    guidance = Burl::Guidance.new(db.db)
+    guidance.set(note.id, ["a rule"])
+    yield db, guidance, note.id
+  end
+end
+
+describe "Guidance's acceptance and stop writes under a held lock (plan 285)" do
+  {% for verb in %w(accept! unaccept! stop! unstop!) %}
+    it "refuses {{verb.id}} at once inside a scope" do
+      with_guided_note do |db, guidance, id|
+        ms = holding_lock(db) do
+          refused_ms do
+            Burl::WriteTransaction.with_busy_timeout(0) { guidance.{{verb.id}}(id) }
+          end
+        end
+        ms.should be < 100
+      end
+    end
+  {% end %}
+
+  # The CLI's case, and the control that the window is the ordinary one:
+  # with no scope the write still waits busy_timeout before refusing.
+  it "still waits the full busy_timeout outside any scope" do
+    with_guided_note do |db, guidance, id|
+      holding_lock(db) do
+        refused_ms { guidance.stop!(id) }.should be >= Burl::Database::BUSY_TIMEOUT_MS - 200
+      end
+    end
+  end
+end
+
+describe "Archive.archive! under a frame's refuse-at-once scope (plan 285)" do
+  it "waits for the lock rather than refusing part way" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      note = notes.create(nil, "Done with", "body")
+      notes.archive_section!
+      ms = holding_lock(db) do
+        elapsed_ms do
+          Burl::WriteTransaction.with_busy_timeout(0) { Burl::Archive.archive!(notes, note.id) }
+        rescue SQLite3::Exception
+        end
+      end
+      ms.should be >= Burl::Database::BUSY_TIMEOUT_MS - 200
     end
   end
 end

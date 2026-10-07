@@ -40,7 +40,7 @@ module Burl
           # `#begin_rename!` asks for that same row and does nothing
           # without it, so the empty-tree case stays a no-op instead of
           # opening a field over a note that does not exist.
-          "create-sibling" => -> { announce_new_links!(@ctl.create_sibling_after_selected); @tail_autosaver.edited; begin_rename! },
+          "create-sibling" => -> { refusing("create a note") { announce_new_links!(@ctl.create_sibling_after_selected); @tail_autosaver.edited; begin_rename! }; nil },
           # myBase's `[Outline - New child item]`. No keyboard binding
           # yet -- the right-click menu
           # (`burl_ui/app_context_menu.cr`) is its first and only
@@ -53,16 +53,16 @@ module Burl
           # with no key at all before that, reachable only from the
           # right-click menu -- which is exactly why it was one line away
           # from having one.
-          "create-child" => -> { announce_new_links!(@ctl.create_child_of_selected); @tail_autosaver.edited; begin_rename! },
+          "create-child" => -> { refusing("create a note") { announce_new_links!(@ctl.create_child_of_selected); @tail_autosaver.edited; begin_rename! }; nil },
           # Alt+Up / Alt+Down: reorder within the sibling list, leaving
           # the parent alone. Two entries rather than one taking a
           # direction, like `font-increase`/`font-decrease` (`app_actions_settings.cr`) and for
           # the same reason -- every entry in this table is
           # zero-argument, so "up" and "down" are two verbs here even
           # though they are one method with a sign underneath.
-          "reorder-up"   => -> { @ctl.reorder_selected(-1); @tail_autosaver.edited },
-          "reorder-down" => -> { @ctl.reorder_selected(1); @tail_autosaver.edited },
-          "delete"       => -> { @ctl.delete_selected; @tail_autosaver.edited },
+          "reorder-up"   => -> { refusing("move the note") { @ctl.reorder_selected(-1); @tail_autosaver.edited }; nil },
+          "reorder-down" => -> { refusing("move the note") { @ctl.reorder_selected(1); @tail_autosaver.edited }; nil },
+          "delete"       => -> { refusing("delete the note") { @ctl.delete_selected; @tail_autosaver.edited }; nil },
           # #538's archive gesture. **One entry for both halves**, not an
           # `arm`/`confirm` pair -- `"dictionary-forget"` (`app_actions_pickers.cr`) makes the
           # same choice and states the reason at length: a separate
@@ -102,8 +102,8 @@ module Burl
           # rather than only the
           # confirm.
           "archive" => -> { archive_selected!; @tail_autosaver.edited },
-          "indent"  => -> { @ctl.indent_selected; @tail_autosaver.edited },
-          "outdent" => -> { @ctl.outdent_selected; @tail_autosaver.edited },
+          "indent"  => -> { refusing("move the note") { @ctl.indent_selected; @tail_autosaver.edited }; nil },
+          "outdent" => -> { refusing("move the note") { @ctl.outdent_selected; @tail_autosaver.edited }; nil },
           # #507: both of these can restore or remove a **view**, a note
           # `Notes#all` deliberately never hands the tree -- so a
           # restored one is a row that exists in the file and is drawn
@@ -121,8 +121,8 @@ module Burl
           # example.
           # Plan 285 backlog (lane-undorefuse): a save is armed only when the
           # undo or redo ran something, and one that found nothing says so.
-          "undo" => -> { clear_status!; @ctl.undo ? @tail_autosaver.edited : say_status!(@ctl.history_dropped? ? Footer::NOTHING_TO_UNDO_DROPPED : Footer::NOTHING_TO_UNDO); nil },
-          "redo" => -> { clear_status!; @ctl.redo ? @tail_autosaver.edited : say_status!(Footer::NOTHING_TO_REDO); nil },
+          "undo" => -> { clear_status!; refusing("undo") { @ctl.undo ? @tail_autosaver.edited : say_status!(@ctl.history_dropped? ? Footer::NOTHING_TO_UNDO_DROPPED : Footer::NOTHING_TO_UNDO) }; nil },
+          "redo" => -> { clear_status!; refusing("redo") { @ctl.redo ? @tail_autosaver.edited : say_status!(Footer::NOTHING_TO_REDO) }; nil },
 
           "rename" => -> { begin_rename!; nil },
           # The other half of a rename, and the half that had no entry

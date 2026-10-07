@@ -162,15 +162,24 @@ module Burl
     # the tree cannot, and it is the honest measure of what this call
     # freed for anybody counting bytes rather than warning a person.
     def self.archive!(notes : Notes, id : Int64) : Int64
-      section = notes.archive_section!
-      raise Error.new("the Archive section cannot be archived") if id == section.id
-      stable_id = notes.find(id).try(&.stable_id) ||
-                  raise Error.new("no note #{id} to archive")
-      notes.atomically do
-        notes.move(id, section.id, notes.next_sort_key(section.id))
-        notes.set_archived(id, true)
+      # Plan 285 (lane-busywrites; the audit, note 404): still more than
+      # one window -- the section (when it is new), the move-and-flag pair
+      # (one window since lane-unarchiveone), then the squash. A squash
+      # refused after the pair has committed would leave the note archived
+      # with its undo never pushed (the caller raises before `push_edit`),
+      # so this waits for the lock even inside a caller's refuse-at-once
+      # scope (the UI's frame).
+      WriteTransaction.waiting do
+        section = notes.archive_section!
+        raise Error.new("the Archive section cannot be archived") if id == section.id
+        stable_id = notes.find(id).try(&.stable_id) ||
+                    raise Error.new("no note #{id} to archive")
+        notes.atomically do
+          notes.move(id, section.id, notes.next_sort_key(section.id))
+          notes.set_archived(id, true)
+        end
+        notes.merkle.squash_note!(stable_id)
       end
-      notes.merkle.squash_note!(stable_id)
     end
   end
 end

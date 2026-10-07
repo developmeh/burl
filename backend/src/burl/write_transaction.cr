@@ -465,24 +465,47 @@ module Burl
     # connection's value back before releasing it, so nothing outside
     # the window sees it. Nested scopes restore the outer one.
     #
-    # A class variable is enough: one thread, and the frame runs a
-    # write to completion before anything else runs.
-    @@busy_timeout_ms : Int32? = nil
+    # **The opening fiber's alone** (plan 285, lane-busywrites,
+    # 2026-10-07). This said "a class variable is enough: one thread, and
+    # the frame runs a write to completion before anything else runs" --
+    # true while the scope covered one autosave write, and not once it
+    # covers a whole frame: anything in the frame that yields hands a turn
+    # to another fiber, and the serve host's opt-in POST /receive writes
+    # from one. A class-wide 0 refused that fiber's write at once
+    # (measured: 0.06 ms against 5 s; write_transaction_busy_spec.cr). So
+    # the override is kept per fiber, and the lock is for the one other
+    # thread a process here has (`Network::CONTEXT`), which writes nothing
+    # today but would not be the first to start.
+    @@busy_timeouts = {} of Fiber => Int32
+    @@busy_timeouts_lock = Mutex.new
 
     def self.with_busy_timeout(ms : Int32, &)
-      previous = @@busy_timeout_ms
-      @@busy_timeout_ms = ms
+      fiber = Fiber.current
+      previous = @@busy_timeouts_lock.synchronize do
+        @@busy_timeouts[fiber]?.tap { @@busy_timeouts[fiber] = ms }
+      end
       begin
         yield
       ensure
-        @@busy_timeout_ms = previous
+        @@busy_timeouts_lock.synchronize do
+          previous ? (@@busy_timeouts[fiber] = previous) : @@busy_timeouts.delete(fiber)
+        end
       end
+    end
+
+    # The ordinary wait, restored for `block` inside any refuse-at-once
+    # scope a caller opened (plan 285, lane-busywrites, 2026-10-07): for a
+    # path of several windows that must not be cut off part way -- an
+    # archive, an import, a conflict resolution. The audit behind the list
+    # is in note 404.
+    def self.waiting(&)
+      with_busy_timeout(Database::BUSY_TIMEOUT_MS) { yield }
     end
 
     # The connection's own busy timeout, when this window overrides it;
     # nil when there is no override to undo.
     private def self.apply_busy_timeout(conn : DB::Connection) : Int64?
-      ms = @@busy_timeout_ms || return nil
+      ms = @@busy_timeouts_lock.synchronize { @@busy_timeouts[Fiber.current]? } || return nil
       own = conn.scalar("PRAGMA busy_timeout").as(Int64)
       conn.exec "PRAGMA busy_timeout = #{ms}"
       own
