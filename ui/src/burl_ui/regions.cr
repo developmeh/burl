@@ -246,6 +246,8 @@ module Burl
         body.remark_caret
         body.remark_add_button
         body.remark_cancel_button
+        body.remark_remove
+        body.remark_undo
         body.results
         body.guidance
         body.guidance.error
@@ -267,6 +269,8 @@ module Burl
         context.links_out
         context.annotations
         context.annotations.toggle
+        context.annotations.remove
+        context.annotations.undo
         context.citations
         context.reflow
         context.extension

@@ -1989,27 +1989,34 @@ module Burl
       # split there into motion, pointer and chords, so no method in the
       # chain is over the limit any more. The ordering the argument above
       # protects is kept, and `#update_editor_input` states it.
-      private def update_edit_body : Nil
-        if Raylib::KeyboardKey::Escape.pressed?
-          # The pairs editor (#285) is the outermost layer when it is
-          # open: it has the keyboard, so Escape gives the keyboard
-          # back before it does anything to the carets or the mode.
-          if todo_pairs_panel_open?
-            close_todo_pairs_panel!
-            return
-          end
-          # Escape unwinds one layer at a time: with several carets it
-          # drops back to one and stays in the editor, and only a
-          # second press leaves. Collapsing *and* leaving on the same
-          # press would make an accidental Ctrl+D cost the caret
-          # position as well as the extra cursors.
-          if @body_editor.cursors.size > 1
-            @body_editor.collapse_to_primary
-            return
-          end
-          leave_body_editor!
-          return
+      # Escape in the body editor: true when it was pressed and answered.
+      private def escape_edit_body? : Bool
+        return false unless Raylib::KeyboardKey::Escape.pressed?
+        # The pairs editor (#285) is the outermost layer when it is
+        # open: it has the keyboard, so Escape gives the keyboard
+        # back before it does anything to the carets or the mode.
+        if todo_pairs_panel_open?
+          close_todo_pairs_panel!
+          return true
         end
+        # Escape unwinds one layer at a time: with several carets it
+        # drops back to one and stays in the editor, and only a
+        # second press leaves. Collapsing *and* leaving on the same
+        # press would make an accidental Ctrl+D cost the caret
+        # position as well as the extra cursors.
+        if @body_editor.cursors.size > 1
+          @body_editor.collapse_to_primary
+          return true
+        end
+        leave_body_editor!
+        true
+      end
+
+      private def update_edit_body : Nil
+        # Escape first, before anything reads the pointer: its own method
+        # (plan 185's removal needed the branch room), still the first
+        # thing asked, so the ordering above is unchanged.
+        return if escape_edit_body?
 
         # Where this frame's mouse press goes, asked once (#235).
         #
@@ -2061,6 +2068,9 @@ module Burl
         # Plan 185 S2d: a card's `+ add remark`, or back into an editor
         # that a click outside left open, asked on the gutter's terms.
         remark_line = left_pressed ? remark_press_line(mx, my) : nil
+        # Removing a remark (plan 185): a card's "remove" or "undo", by the
+        # controls drawn last frame (`#answer_remark_act_press?`).
+        return if left_pressed && answer_remark_act_press?(mx, my)
         case PressRoute.body_gesture(mx, my,
           left_pressed: left_pressed, right_pressed: right_pressed,
           panes: @panes,

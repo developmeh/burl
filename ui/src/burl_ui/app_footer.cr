@@ -263,10 +263,27 @@ module Burl
       # so a notice that expired after 150 frames would be describing it
       # wrongly. `Footer` argues the placement at length.
       def footer_file_details : String
-        drag_status_text || citation_hover_text || embed_follow_hover_text || unreadable_text || held_notice_text || serve_notice_text || serving_status_text || link_status_text ||
+        drag_status_text || live_refusal_text || remark_act_hover_text || citation_hover_text || embed_follow_hover_text || unreadable_text || held_notice_text || serve_notice_text || serving_status_text || link_status_text ||
           spans_unreadable_text || tracing_notice_text || external_change_text || Footer.file_details(
           @db_file_size ? File.basename(@db.path) : nil, @db_file_size, @note_count,
           @queued_conflicts, @queued_write_conflicts, @remarked_lines)
+      end
+
+      # The zone is showing a refused write (plan 185, frame R7): the text
+      # it shows is the live status, and that status is the last refusal.
+      def footer_file_error? : Bool
+        refusal = link_status_refusal || return false
+        link_status_text == refusal && footer_file_details == refusal
+      end
+
+      # A refused write, while it is still the live status: ahead of the
+      # hover hints in the chain (burl-ff's A1, note 391). After a press the
+      # pointer is still on the control, so a hint placed first hid the
+      # refusal for its whole lifetime. Behind a drag only: that is the
+      # hand, right now.
+      private def live_refusal_text : String?
+        refusal = link_status_refusal || return nil
+        link_status_text == refusal ? refusal : nil
       end
 
       # `serving 127.0.0.1:7373 - code 123456 (18s)` (#394), for as long

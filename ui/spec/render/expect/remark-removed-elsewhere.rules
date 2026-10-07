@@ -1,0 +1,14 @@
+# Plan 185, removing a remark (ADR-0052 amendment), frame R9: another 
+# copy removes remark 2 (a second connection; the frame's external-change 
+# poll finds it). The card is one remark shorter with no undo row, and the 
+# footer says so.
+mode EditBody
+remark_cards 1
+remark_card 0 2 6
+remarks_marked 2
+remarked_lines 2
+annotations 2
+annotation 0 | mine at the desk 2
+annotation 1 | third line remarked 1
+footer_file 1 remark removed by another copy of this notebook
+region body.remark_card 432 30 608 132

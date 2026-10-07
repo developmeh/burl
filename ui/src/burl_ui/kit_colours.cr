@@ -29,6 +29,7 @@ module Burl
         ChromeHint
         ChromeInk
         Highlight
+        ChromeError
       end
 
       def self.source(role : RaylibCompose::Role) : Source
@@ -41,6 +42,7 @@ module Burl
         in .hint?       then Source::ChromeHint
         in .ink?        then Source::ChromeInk
         in .highlight?  then Source::Highlight
+        in .error?      then Source::ChromeError
         end
       end
     end

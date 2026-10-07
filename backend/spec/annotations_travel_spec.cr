@@ -209,6 +209,39 @@ describe "ADR-0052: annotations travel" do
     # Decision 6's refusal. A remark's text is immutable, so two copies
     # disagreeing on it is a hand-edited file -- and the drain refuses
     # whole, leaving home as it was.
+    # The source read asks whether `annotations` EXISTS (ADR-0052's
+    # 2026-10-07 amendment, plan 280). It used to take any SQLite error
+    # from the read as "the source has no annotations table", so a table
+    # that is there but cannot be read drained as "no remarks" -- the
+    # copy's remark never arrived and nothing said so. A table missing a
+    # column is that case: present, and unreadable.
+    it "refuses a drain whose copy's annotations table is present but unreadable" do
+      with_fork do |home, copy_path|
+        with_copy(copy_path) do |copy, notes|
+          alpha = note_titled(copy, "Alpha")
+          notes.annotate(alpha.id, notes.blocks.of(alpha.id)[0].stable_id, "from the copy", AUTHOR)
+        end
+        raw = DB.open("sqlite3://#{copy_path}")
+        begin
+          %w[annotations_follow_au annotations_retire_ad annotations_revive_ai].each { |t| raw.exec "DROP TRIGGER #{t}" }
+          raw.exec "CREATE TABLE broken AS SELECT id, stable_id, note_stable_id, line_stable_id, at, " \
+                   "line_text, text, retired_at FROM annotations"
+          raw.exec "DROP TABLE annotations"
+          raw.exec "ALTER TABLE broken RENAME TO annotations"
+        ensure
+          raw.close
+        end
+        root_before = home.merkle.root_hash
+
+        expect_raises(Exception, /author/) do
+          home.import_from!(copy_path)
+        end
+
+        remarks(home, "Alpha").should be_empty
+        home.merkle.root_hash.should eq(root_before)
+      end
+    end
+
     it "refuses a drain whose copy changed an immutable field, and leaves home untouched" do
       with_fork do |home, copy_path|
         made = Burl::Notes.new(home.db).annotate(note_titled(home, "Alpha").id,

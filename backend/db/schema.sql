@@ -1657,7 +1657,10 @@ CREATE TABLE annotations (
     at             TEXT NOT NULL,
     line_text      TEXT NOT NULL,
     text           TEXT NOT NULL,
-    retired_at     TEXT
+    retired_at     TEXT,
+    removed        INTEGER NOT NULL DEFAULT 0 CHECK (removed IN (0, 1)),
+    removed_seq    INTEGER NOT NULL DEFAULT 0 CHECK (removed_seq >= 0),
+    removed_at     TEXT
 ) STRICT;
 
 CREATE INDEX annotations_note_idx ON annotations (note_stable_id);
@@ -1904,4 +1907,12 @@ CREATE TRIGGER objects_keep_annotated BEFORE DELETE ON objects
 -- new for a step that adds a hashed kind: an unannotated note still
 -- serialises as `burl-note-v7`, and a file migrated to 27 has no
 -- annotated note yet.
-PRAGMA user_version = 27;
+--
+-- **28 is ADR-0052's 2026-10-07 amendment, removing a remark**: three
+-- columns on `annotations` -- `removed`, a per-annotation `removed_seq`
+-- and `removed_at` -- added by `ALTER TABLE ADD COLUMN` (`#to_v22`'s
+-- shape, rewriting no row). **No rehash**: a remark never acted on still
+-- serialises as `burl-annotation-v1`, and every row migrates in at
+-- `removed_seq` 0. This line and `Migrate::CURRENT_VERSION` moved in the
+-- same edit as the columns.
+PRAGMA user_version = 28;

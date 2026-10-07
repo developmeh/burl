@@ -251,7 +251,7 @@ module Burl
     # triggers on `blocks`, and two more `objects.kind` values. No rehash:
     # an unannotated note still serialises as `burl-note-v7`, so the
     # tree a file arrives with is already current.
-    CURRENT_VERSION = 27
+    CURRENT_VERSION = 28
 
     V1_INSERT = <<-SQL
       INSERT INTO notes_new
@@ -659,6 +659,7 @@ module Burl
               # reason -- `Merkle` reads the table to build a note's
               # annotations object, so it has to exist before the tree is.
               migrated = true if step(span, "v27") { to_v27(conn) }
+              migrated = true if step(span, "v28") { to_v28(conn) }
               # The `burl-note-v2` -> `burl-note-v3` rehash (ticket #169),
               # and **it has no version number at all** -- not even a
               # skipped one. See `#live_tree_current?` for why the tag on
@@ -1136,16 +1137,18 @@ module Burl
     # of this tuple is not a missed report, it is a DELETE of every
     # annotated note and, through the recursive CTE, of every ancestor
     # naming one.
-    private def self.current_tag_prefixes : Tuple(String, String, String, String, String, String, String, String)
+    private def self.current_tag_prefixes : Tuple(String, String, String, String, String, String, String, String, String)
       note, note8 = Merkle.tag_prefixes("note")
+      remark, remark2 = Merkle.tag_prefixes("annotation")
       {note,
        Merkle.tag_prefix("root").not_nil!,
        Merkle.tag_prefix("block").not_nil!,
        Merkle.tag_prefix("settings").not_nil!,
        Merkle.tag_prefix("guidance").not_nil!,
        Merkle.tag_prefix("annotations").not_nil!,
-       Merkle.tag_prefix("annotation").not_nil!,
-       note8}
+       remark,
+       note8,
+       remark2}
     end
 
     # `Merkle#tag_mismatches`' predicate, which is the same question
@@ -1154,10 +1157,13 @@ module Burl
     # and an unknown `kind` falls to `''`, which no body opens with, so
     # it is always swept rather than always kept.
     #
-    # The second CASE is the other current note tag (ADR-0052). Its
-    # `ELSE ''` is not decoration: NULL there would make `NOT IN` NULL,
-    # and a NULL predicate keeps every object -- the unknown-kind sweep
-    # above would silently stop.
+    # The second CASE is the other current tag of the two kinds that have
+    # two: the annotated note (ADR-0052) and the acted-on remark (its
+    # 2026-10-07 amendment). **Missing either is a DELETE** of every
+    # object in that tag at the next open. Its `ELSE ''` is not
+    # decoration: NULL there would make `NOT IN` NULL, and a NULL
+    # predicate keeps every object -- the unknown-kind sweep above would
+    # silently stop.
     SUPERSEDED_PREDICATE = <<-SQL
       substr(body, 1, instr(body, ',')) NOT IN (
         CASE kind
@@ -1171,7 +1177,8 @@ module Burl
           ELSE ''
         END,
         CASE kind
-          WHEN 'note' THEN ?
+          WHEN 'note'       THEN ?
+          WHEN 'annotation' THEN ?
           ELSE ''
         END)
       OR instr(body, ',') = 0
@@ -3615,6 +3622,27 @@ module Burl
       end
       unless trigger?(conn, "objects_keep_annotated")
         conn.exec OBJECTS_KEEP_ANNOTATED
+        changed = true
+      end
+      changed
+    end
+
+    # ADR-0052's amendment of 2026-10-07: a remark's removal state.
+    # `#to_v22`'s shape -- `ADD COLUMN`, rewriting no row -- and guarded
+    # per column by asking the table, and by nothing else (#162), so it is
+    # right at every `user_version`. Every existing row arrives at
+    # `removed_seq` 0, which serialises as the `burl-annotation-v1` it
+    # already was: nothing rehashes.
+    private def self.to_v28(conn : DB::Connection) : Bool
+      return false unless table?(conn, "annotations")
+      changed = false
+      {
+        "removed"     => "INTEGER NOT NULL DEFAULT 0 CHECK (removed IN (0, 1))",
+        "removed_seq" => "INTEGER NOT NULL DEFAULT 0 CHECK (removed_seq >= 0)",
+        "removed_at"  => "TEXT",
+      }.each do |name, decl|
+        next if column?(conn, "annotations", name)
+        conn.exec "ALTER TABLE annotations ADD COLUMN #{name} #{decl}"
         changed = true
       end
       changed

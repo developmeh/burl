@@ -1,0 +1,14 @@
+# Plan 185, removing a remark (ADR-0052 amendment), frame R4: one press.
+# Remark 2 is one row, "remark removed - undo"; the card is one row
+# shorter (7). The card header and its CONTEXT row say 2, ANNOTATIONS 3.
+mode EditBody
+remark_cards 1
+remark_card 0 2 7
+remarks_marked 2
+remarked_lines 2
+annotations 2
+annotation 0 | mine at the desk 2
+annotation 1 | third line remarked 1
+footer_file scenario.burl - 330.1 KB - 6 notes - 2 remarked lines
+region body.remark_undo 536 96 24 22
+region body.remark_card 432 30 608 154

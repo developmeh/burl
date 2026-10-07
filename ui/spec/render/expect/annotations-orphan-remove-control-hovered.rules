@@ -1,0 +1,13 @@
+# Plan 185, removing a remark (ADR-0052 amendment), frame O1 e: the 
+# pointer on the orphan's "remove": link ink with an underline, and the 
+# footer names the act.
+mode Tree
+remark_cards 0
+remarks_marked 0
+remarked_lines 2
+annotations 3
+annotation 0 | mine at the desk a line that so.. 3
+annotation 1 | third line remarked 1
+annotation 2 | (line deleted) a fourt.. remove [x]
+footer_file remove this remark from every copy - its line is already gone
+region context.annotations.remove 1207 316 44 22

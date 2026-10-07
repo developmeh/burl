@@ -335,8 +335,21 @@ module Burl
     ANNOTATED_NOTE_TAG = "burl-note-v8"
     ANNOTATIONS_TAG    = "burl-annotations-v1"
     ANNOTATION_TAG     = "burl-annotation-v1"
+    # ADR-0052's amendment (2026-10-07): a remark that has been removed or
+    # undone. One that never was stays `ANNOTATION_TAG` byte for byte --
+    # decision 2's two-tag shape again, for the remark object -- so every
+    # reader deciding whether an annotation object is current asks
+    # `.annotation_tags`, as every note reader asks `.note_tags`. A reader
+    # left on v1 alone calls every removed remark superseded, which in
+    # `Migrate.drop_superseded_objects!` is a DELETE.
+    ANNOTATION_TAG_V2 = "burl-annotation-v2"
 
-    NOTE_TAGS = {NOTE_TAG, ANNOTATED_NOTE_TAG}
+    NOTE_TAGS       = {NOTE_TAG, ANNOTATED_NOTE_TAG}
+    ANNOTATION_TAGS = {ANNOTATION_TAG, ANNOTATION_TAG_V2}
+
+    def self.annotation_tags : Tuple(String, String)
+      ANNOTATION_TAGS
+    end
 
     def self.note_tags : Tuple(String, String)
       NOTE_TAGS
@@ -520,7 +533,12 @@ module Burl
       author : String,
       at : String,
       line_text : String,
-      text : String
+      text : String,
+      # ADR-0052's amendment: present only in a `burl-annotation-v2`
+      # object; a v1 object is a remark never acted on.
+      removed : Bool = false,
+      removed_seq : Int64 = 0_i64,
+      removed_at : String? = nil
 
     # A parsed block object.
     record BlockObject,
@@ -841,23 +859,38 @@ module Burl
     # **`retired_at` is not**, so two copies never conflict over when each
     # noticed its line had gone. `line_stable_id` is inside because the
     # anchor is what a receiver needs to place the remark at all.
+    #
+    # **The removal state is inside, once there is one** (ADR-0052's
+    # amendment, decision 9): a remark whose `removed_seq` is 0 writes the
+    # v1 bytes it always wrote, and one that has been acted on writes v2 --
+    # the v1 fields, then `removed`, `removed_seq` and `removed_at` (empty
+    # for none, which an act never leaves). Undo stays v2: it restores
+    # the state, not the bytes.
     def self.serialize_annotation(stable_id : String, line_stable_id : String,
                                   author : String, at : String,
-                                  line_text : String, text : String) : String
+                                  line_text : String, text : String,
+                                  removed : Bool = false, removed_seq : Int64 = 0_i64,
+                                  removed_at : String? = nil) : String
       String.build do |io|
-        net(io, ANNOTATION_TAG)
+        net(io, removed_seq.zero? ? ANNOTATION_TAG : ANNOTATION_TAG_V2)
         net(io, stable_id)
         net(io, line_stable_id)
         net(io, author)
         net(io, at)
         net(io, line_text)
         net(io, text)
+        unless removed_seq.zero?
+          net(io, removed ? "1" : "0")
+          net(io, removed_seq.to_s)
+          net(io, removed_at || "")
+        end
       end
     end
 
     def self.annotation_blob(row : Annotations::Annotation) : Blob
       Blob.of("annotation", serialize_annotation(row.stable_id, row.line_stable_id,
-        row.author, row.at, row.line_text, row.text), [] of String)
+        row.author, row.at, row.line_text, row.text,
+        row.removed?, row.removed_seq, row.removed_at), [] of String)
     end
 
     # The annotations blob over `rows` and its leaves, or nil for none --
@@ -1094,9 +1127,22 @@ module Burl
     def self.parse_annotation(hash : String, text : String) : AnnotationObject
       reader = Reader.new(text)
       tag = reader.net
-      refuse_tag(hash, ANNOTATION_TAG, tag) unless tag == ANNOTATION_TAG
+      refuse_tag(hash, ANNOTATION_TAG_V2, tag) unless ANNOTATION_TAGS.includes?(tag)
       object = AnnotationObject.new(hash, reader.net, reader.net, reader.net,
         reader.net, reader.net, reader.net)
+      if tag == ANNOTATION_TAG_V2
+        # Strict, for `.parse_note`'s reason: a v2 remark always carries
+        # the three, and a count of 0 is a v1 remark spelled wrongly.
+        removed = case reader.net
+                  when "1" then true
+                  when "0" then false
+                  else          raise Error.new("#{hash}: removed is neither 0 nor 1")
+                  end
+        seq = reader.net.to_i64? || raise Error.new("#{hash}: removed_seq is not a number")
+        raise Error.new("#{hash}: a burl-annotation-v2 object with removed_seq #{seq}") unless seq > 0
+        removed_at = reader.net.presence
+        object = object.copy_with(removed: removed, removed_seq: seq, removed_at: removed_at)
+      end
       reader.done!
       object
     end
@@ -1333,7 +1379,7 @@ module Burl
     # version per stem from this list, so without v8 here a build that
     # writes v8 would call its own annotated notes "from the future".
     ALL_TAGS = {NOTE_TAG, ANNOTATED_NOTE_TAG, ROOT_TAG, BLOCK_TAG, SETTINGS_TAG, GUIDANCE_TAG,
-                ANNOTATIONS_TAG, ANNOTATION_TAG}
+                ANNOTATIONS_TAG, ANNOTATION_TAG, ANNOTATION_TAG_V2}
 
     # A tag split into its stem and its version -- `burl-note-v7` into
     # `{"burl-note", 7}` -- or nil for anything not of that shape.
@@ -1453,6 +1499,7 @@ module Burl
     # `merkle_spec` holds the two together.
     def self.accepted_tags(kind : String) : Array(String)
       return NOTE_TAGS.to_a if kind == "note"
+      return ANNOTATION_TAGS.to_a if kind == "annotation"
       expected_tag(kind).try { |tag| [tag] } || [] of String
     end
 
@@ -1666,7 +1713,8 @@ module Burl
       # The second CASE is the other current note tag (ADR-0052), and
       # its `ELSE ''` is load-bearing: a NULL there would make `NOT IN`
       # NULL for every other kind and report nothing at all.
-      tags = {NOTE_TAG, ROOT_TAG, BLOCK_TAG, SETTINGS_TAG, GUIDANCE_TAG, ANNOTATIONS_TAG, ANNOTATION_TAG, ANNOTATED_NOTE_TAG}
+      tags = {NOTE_TAG, ROOT_TAG, BLOCK_TAG, SETTINGS_TAG, GUIDANCE_TAG, ANNOTATIONS_TAG, ANNOTATION_TAG, ANNOTATED_NOTE_TAG,
+              ANNOTATION_TAG_V2}
       @db.query(<<-SQL, *tags) do |rs|
         SELECT hash, kind, substr(body, 1, instr(body, ',')) AS head
         FROM objects
@@ -1683,6 +1731,7 @@ module Burl
           END,
           CASE kind
             WHEN 'note' THEN length(:note8) || ':' || :note8
+            WHEN 'annotation' THEN length(:annotation2) || ':' || :annotation2
             ELSE ''
           END)
           OR instr(body, ',') = 0
@@ -2151,7 +2200,7 @@ module Burl
         a = annotation_object(hash)
         Blob.of("annotation",
           Merkle.serialize_annotation(a.stable_id, a.line_stable_id, a.author, a.at,
-            a.line_text, a.text), [] of String).hash
+            a.line_text, a.text, a.removed, a.removed_seq, a.removed_at), [] of String).hash
       when "block"
         block = block_object(hash)
         Blob.of("block",

@@ -157,4 +157,38 @@ describe "burl_annotation_list" do
       db.db.scalar("SELECT total_changes()").as(Int64).should eq(changes)
     end
   end
+
+  # ADR-0052's amendment, decision 12: a removed remark is a person's act
+  # of taking it back, so it is left out by default -- the opposite of a
+  # retired one -- and comes back flagged when asked for.
+  it "leaves a removed remark out by default, and returns it flagged when asked" do
+    with_margin do |_, notes, tools, note, _, ids|
+      kept = notes.annotate(note.id, ids[1], "kept", AUTHOR)
+      gone = notes.annotate(note.id, ids[3], "gone", AUTHOR)
+      notes.remove_annotation(gone.stable_id, "2026-10-07T02:00:00.000Z")
+
+      plain = call_json(tools, "burl_annotation_list", %({"id":#{note.id}}))
+      plain["annotations"].as_a.map(&.["text"].as_s).should eq(["kept"])
+      {plain["count"].as_i, plain["removed_count"].as_i, plain["include_removed"].as_bool}
+        .should eq({1, 1, false})
+      plain["annotations"][0]["removed"].as_bool.should be_false
+
+      asked = call_json(tools, "burl_annotation_list", %({"id":#{note.id},"include_removed":true}))
+      rows = asked["annotations"].as_a
+      rows.map(&.["stable_id"].as_s).sort.should eq([kept.stable_id, gone.stable_id].sort)
+      removed = rows.find! { |r| r["stable_id"].as_s == gone.stable_id }
+      {removed["removed"].as_bool, removed["removed_seq"].as_i, removed["removed_at"].as_s}
+        .should eq({true, 1, "2026-10-07T02:00:00.000Z"})
+      asked["removed_count"].as_i.should eq(1)
+    end
+  end
+
+  it "states both defaults in its description and schema" do
+    definition = Burl::MCP::Tools::DEFINITIONS.find! { |d| d.name == "burl_annotation_list" }
+    definition.description.should contain("include_retired defaults to TRUE")
+    definition.description.should contain("include_removed to FALSE")
+    schema = JSON.parse(definition.input_schema)["properties"]
+    schema["include_retired"]["description"].as_s.should end_with("default TRUE")
+    schema["include_removed"]["description"].as_s.should end_with("default FALSE")
+  end
 end

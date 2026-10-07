@@ -70,12 +70,15 @@ module Burl
       def refresh_body_remarks! : Nil
         @remarked_lines = @db.remarked_line_count
         counts = {} of String => Int32
-        remarks = (id = @body_note_id) ? @notes.annotations(id) : [] of Burl::Annotations::Annotation
+        # Removed remarks too (ADR-0052's amendment): the R9 check and the
+        # undo rows need them; every count below leaves them out.
+        remarks = (id = @body_note_id) ? @notes.annotations(id, include_removed: true) : [] of Burl::Annotations::Annotation
         remarks.each do |remark|
-          next if remark.retired?
+          next if remark.retired? || remark.removed?
           counts[remark.line_stable_id] = counts.fetch(remark.line_stable_id, 0) + 1
         end
         @body_remarks = counts
+        note_present_remarks!(remarks)
         # Slice 3's CONTEXT rows, off the same read (app_annotations_context.cr).
         rebuild_annotation_rows!(remarks)
       end
@@ -194,6 +197,7 @@ module Burl
         @drawn_remark_cards.clear
         @remark_editor_rects.clear
         @drawn_remark_plus_hit = nil
+        reset_drawn_remark_acts!
         # No slots unless this frame's edit path lays cards out
         # (`#refresh_remark_cards!`). The next frame's click reads the
         # slots this frame drew, so a reading-view frame must leave none:
@@ -329,6 +333,8 @@ module Burl
       def close_remark_card!(line_id : String) : Nil
         id = @body_note_id || return
         @remark_cards[id]?.try(&.delete(line_id))
+        # Its undo rows go with it (Paul, 2026-10-06: "until the card closes").
+        forget_card_undo!(line_id)
       end
 
       def toggle_remark_card!(line_id : String) : Nil
@@ -354,6 +360,7 @@ module Burl
       private def refresh_remark_cards! : Nil
         @remark_card_lines.clear
         @remark_card_editor.clear
+        forget_card_remarks!
         slots = [] of BodyRows::Slot
         id = @body_note_id
         open = id ? (@remark_cards[id]? || Set(String).new) : Set(String).new
@@ -361,11 +368,12 @@ module Burl
         # gutter's "+" opens one for a line with no remarks yet).
         editing = remark_editing_line
         if id && editing_body? && remark_gutter? && (!open.empty? || editing)
-          by_line = @notes.annotations(id).reject(&.retired?).group_by(&.line_stable_id)
+          by_line = card_remarks_of(@notes.annotations(id, include_removed: true).reject(&.retired?))
+            .group_by(&.line_stable_id)
           @body_editor.line_count.times do |row|
             line_id = @body_editor.line_id(row) || next
             next unless open.includes?(line_id) || line_id == editing
-            lines = remark_card_lines(by_line[line_id]? || [] of Burl::Annotations::Annotation)
+            lines = remark_card_lines(line_id, by_line[line_id]? || [] of Burl::Annotations::Annotation)
             if line_id == editing
               # S2d (frames C3, C5): the add row turns, in place, into the
               # editor -- its text rows and its button row, sized by
@@ -392,16 +400,29 @@ module Burl
       # text, and the add row. Every row is a whole `ROW_HEIGHT`, so the
       # card is whole rows (Paul, 2026-10-06) and `BodyRows.slot_rows` is
       # never needed for it.
-      private def remark_card_lines(remarks : Array(Burl::Annotations::Annotation)) : Array(StyledLine)
+      #
+      # A remark this session removed, whose undo is still showing, is one
+      # row, "remark removed - undo", in its place (R4); the header counts
+      # live remarks only, so a line's last one leaves "new remark" (R5).
+      # Each remark's rows are recorded for the hover and the controls.
+      private def remark_card_lines(line_id : String, remarks : Array(Burl::Annotations::Annotation)) : Array(StyledLine)
         width = remark_card_width
         inner = remark_editor_box_width
-        header = case remarks.size
+        live = remarks.count { |r| !r.removed? }
+        header = case live
                  when 0 then "new remark"
                  when 1 then "1 remark on this line"
-                 else        "#{remarks.size} remarks on this line"
+                 else        "#{live} remarks on this line"
                  end
         rows = [[StyledSpan.new(header, Palette.link, EMBED_HEADER_SIZE)]]
+        ranges = [] of CardRemark
         remarks.each do |remark|
+          first = rows.size
+          if remark.removed?
+            rows << remark_undo_spans
+            ranges << CardRemark.new(remark.stable_id, first, 1, true)
+            next
+          end
           # The time alone: Paul, 2026-10-06, "no author shown" until signed
           # authorship lands. The author is still stored and still in the
           # MCP read; a 32-hex device id is not a name anybody reads.
@@ -411,7 +432,9 @@ module Burl
             wrapped = wrap_rows([StyledSpan.new(para, Palette.text, @settings.font_size)], inner)
             wrapped.empty? ? (rows << [] of StyledSpan) : wrapped.each { |row| rows << row }
           end
+          ranges << CardRemark.new(remark.stable_id, first, rows.size - first, false)
         end
+        note_card_remarks!(line_id, ranges)
         rows << [StyledSpan.new("+ add remark", Palette.link, @settings.font_size)]
         rows.map_with_index { |spans, k| remark_card_row(spans, width, k.zero?, k == rows.size - 1) }
       end
@@ -469,11 +492,24 @@ module Burl
           left = body_text_x + STRUCT_INDENT_PX
           width = {body_text_width - STRUCT_INDENT_PX, EMBED_TEXT_X + EMBED_PAD + 1}.max
           add = nil.as({Int32, Int32, Int32, Int32}?)
+          # Removing a remark (app_remark_remove.cr): the remark under the
+          # pointer is tinted with "remove" on its time row (R1, R2), and
+          # each undo row carries its "undo" (R4).
+          row_y = ->(k : Int32) { rows.y_of(first_v + k, @body_scroll.offset, body_text_top) }
+          hovered = hovered_card_remark(line_id, left, width, row_y)
+          ranges = @card_remarks[line_id]? || [] of CardRemark
           lines.each_with_index do |line, k|
             v = first_v + k
             next if v < @body_scroll.offset || v >= @body_scroll.offset + body_visible_rows
             y = rows.y_of(v, @body_scroll.offset, body_text_top)
-            draw_card_line(line, y)
+            in_hover = hovered && k >= hovered.first && k < hovered.first + hovered.rows
+            draw_card_line(in_hover ? tinted_card_line(line) : line, y)
+            if (h = hovered) && k == h.first
+              draw_remark_remove(h, line_id, line.spans.last?.try(&.text) || "", left, width, y)
+            end
+            if undo = ranges.find { |c| c.undo && c.first == k }
+              draw_remark_undo(undo, line_id, left, y)
+            end
             # The add row is the last row unless an editor took its place.
             if k == lines.size - 1 && !@remark_card_editor.has_key?(line_id)
               add = {left, y - 2, width, ROW_HEIGHT}

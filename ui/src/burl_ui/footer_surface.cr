@@ -49,6 +49,8 @@ module Burl
         abstract def footer_read_only? : Bool
         # The whole file-details string, before truncation.
         abstract def footer_file_details : String
+        # That string is a refused write, drawn in `Role::Error` (R7).
+        abstract def footer_file_error? : Bool
         # `Footer.marked_line_count`'s text when any line is marked,
         # nil when none is.
         abstract def footer_marked_text : String?
@@ -152,7 +154,8 @@ module Burl
         file_text = Footer.truncate(@host.footer_file_details, chips_x - PAD - file_x) do |s|
           canvas.measure(s, @font_size)
         end
-        canvas.text(file_text, file_x, text_y, @font_size, RaylibCompose::Role::Label)
+        canvas.text(file_text, file_x, text_y, @font_size,
+          @host.footer_file_error? ? RaylibCompose::Role::Error : RaylibCompose::Role::Label)
         # The *truncated* string's width: the zone is as wide as what
         # reached the framebuffer, not as wide as the path would have
         # liked to be.

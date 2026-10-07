@@ -1,0 +1,14 @@
+# Plan 185, removing a remark (ADR-0052 amendment), frame R8: 800x450, 
+# the 128px card. "remove" fits beside the time row with room to spare; in 
+# a narrower pane it would drop (D1).
+mode EditBody
+remark_cards 1
+remark_card 0 3 20
+remarks_marked 1
+remarked_lines 2
+annotations 2
+annotation 0 | mine at the desk 3
+annotation 1 | third line remarked 1
+footer_file scenario.burl - 330.1 KB - 6 notes - 2 remarked lines
+region body.remark_remove 514 118 38 22
+region body.remark_card 432 -58 128 440

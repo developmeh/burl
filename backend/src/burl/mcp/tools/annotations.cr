@@ -22,6 +22,10 @@ module Burl
         note_id = arg_i64?(args, "id")
         include_retired = arg_b?(args, "include_retired")
         include_retired = true if include_retired.nil?
+        # ADR-0052's amendment: removing is a person's act, so a removed
+        # remark is left out unless asked -- the opposite default to
+        # `include_retired`, whose remarks the snapshot exists for.
+        include_removed = arg_b?(args, "include_removed") || false
         offset = arg_i32?(args, "offset") || 0
         raise ToolFailure.new("offset must be 0 or greater, got #{offset}") if offset < 0
         limit = change_limit(args)
@@ -30,12 +34,14 @@ module Burl
         rows =
           if note_id
             fetch(note_id)
-            annotations.of(note_id)
+            annotations.of(note_id, include_removed: true)
           else
-            annotations.all
+            annotations.all(include_removed: true)
           end
         retired_count = rows.count(&.retired?)
+        removed_count = rows.count(&.removed?)
         rows = rows.reject(&.retired?) unless include_retired
+        rows = rows.reject(&.removed?) unless include_removed
         page = rows[offset, limit]? || [] of Annotations::Annotation
 
         located = AnnotationLocator.new(@notes)
@@ -49,6 +55,8 @@ module Burl
             # `burl_search`'s `archived_count` reason: a caller should not
             # have to page to the end to learn the margin holds orphans.
             json.field "retired_count", retired_count
+            json.field "include_removed", include_removed
+            json.field "removed_count", removed_count
             json.field "annotations" do
               json.array { page.each { |row| write_annotation(json, row, located) } }
             end
@@ -89,6 +97,12 @@ module Burl
           json.field "author", row.author
           json.field "at", row.at
           json.field "retired_at", row.retired_at
+          # ADR-0052's amendment: removed by a person, on this copy or
+          # one it drained. Always present, so a caller asking with
+          # include_removed can tell the two kinds of row apart.
+          json.field "removed", row.removed?
+          json.field "removed_seq", row.removed_seq
+          json.field "removed_at", row.removed_at
         end
       end
 
