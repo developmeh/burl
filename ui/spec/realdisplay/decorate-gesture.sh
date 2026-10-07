@@ -84,61 +84,56 @@ rd_key Escape; park $BACKLINK_ROW; rd_shot k0
 rd_key bracketright; rd_shot k1
 more_than "] climbs: the mode line changes" 50 "$(px "$(rd_diff_in k0 k1 $MODE_LINE)")"
 
-# The outside writer for D2 and D1: ONE sqlite3 connection, opened here and
-# held to the end. Not `rd_sql`, which opens and closes per call -- and a
-# read-write connection closing on a live .burl deletes the app's -wal and
-# -shm underneath it (ls -l /proc/<pid>/fd shows them "(deleted)"), after
-# which the app sees no outside write again and later arms measure nothing.
-# Measured here: the first `rd_sql` write was followed and every one after
-# it was not. Reads go through `ro_sql`, which cannot do that.
-coproc OUTSIDE { stdbuf -oL sqlite3 "$RD_DB"; }
-outside_sql() { # sql -- returns once the connection has run it
-  printf '%s;\nSELECT %s;\n' "$1" "'outside-sync'" >&"${OUTSIDE[1]}"
-  local line; while read -t 20 -r line <&"${OUTSIDE[0]}"; do [ "$line" = outside-sync ] && return 0; done
-  rd_die "the outside sqlite3 connection did not answer: $1"
-}
-ro_sql() { sqlite3 "file:$RD_DB?mode=ro" "$1"; }
+# The outside writer for D2 and D1 is lib.sh's `rd_sql_write`: one held
+# connection, never closed while the app runs (closing one deletes the
+# app's -wal/-shm; `sql-helpers-selftest.sh` shows it). Its first call is
+# the top-level DELETE below, so the writer belongs to this shell.
 
 # D2 (burl-ff, note 390): a shader deleted by another process while the
 # panel is open leaves the list (the panel re-reads on a data_version
 # change). The control is the same panel with no delete.
 park $DIVIDER; rd_click $DIVIDER; rd_shot l0; sleep 1; rd_shot l1
 at_most "D2 control: the open panel is still" 50 "$(px "$(rd_diff_in l0 l1 $PANEL)")"
-outside_sql "DELETE FROM shaders WHERE name = 'wobble'"
+rd_sql_write "DELETE FROM shaders WHERE name = 'wobble'"
 sleep 1; rd_shot l2
 more_than "D2: an outside delete takes the shader off the list" 200 "$(px "$(rd_diff_in l1 l2 $PANEL)")"
 # Put it back, so the panel the later arms click is the three-shader one
 # their coordinates were measured on -- and SEE it come back, which is
 # also the proof the app still shares the outside connection's WAL.
-outside_sql "INSERT INTO shaders (name, source) VALUES ('wobble', '#version 330')"
+rd_sql_write "INSERT INTO shaders (name, source) VALUES ('wobble', '#version 330')"
 sleep 1; rd_shot l3
 at_most "D2: ...and an outside insert puts it back (the panel as it opened)" 50 "$(px "$(rd_diff_in l1 l3 $PANEL)")"
 rd_key Escape
 
 # D1 (burl-ff, note 390): Bind while ANOTHER process holds the write lock
-# is refused -- and the refusal must be seen. The footer is captured every
-# 0.5 s for 9 s (the refusal waits out SQLite's busy timeout, then lives
-# its status frames); some capture must differ from the mode line. The
-# lock is the outside connection's, released by its COMMIT.
+# is refused -- and the refusal must be seen, AT ONCE. The footer is
+# captured every 0.5 s for 9 s; some capture must differ from the mode
+# line, and one of the first two (about a second after the click) must
+# already. Before Bind refused at once (plan 186 backlog, lane-bindbusy)
+# the write waited out SQLite's 5 s busy_timeout inside the frame, so the
+# window was frozen and those early captures showed the pre-click footer.
+# The lock is the outside connection's, released by its COMMIT.
 park $DIVIDER; rd_click $DIVIDER; rd_click $GRAIN_ROW; rd_shot b0
-outside_sql "BEGIN IMMEDIATE"
+rd_sql_write "BEGIN IMMEDIATE"
 rd_click $BIND_BUTTON
-seen=0
+seen=0; early=0
 for i in $(seq 1 18); do
   rd_shot "b$i"
   d=$(px "$(rd_diff_in b0 "b$i" $MODE_LINE)")
   [ "$d" -gt "$seen" ] && seen=$d
+  [ "$i" -le 2 ] && [ "$d" -gt "$early" ] && early=$d
   sleep 0.5
 done
-outside_sql "COMMIT"
+rd_sql_write "COMMIT"
 more_than "D1: a Bind refused under a held lock says so in the footer" 300 "$seen"
-rd_check_eq "D1: ...and writes nothing" "" "$(ro_sql "SELECT shader FROM bindings WHERE region = 'divider'")"
+more_than "D1: ...within about a second (the window did not freeze)" 300 "$early"
+rd_check_eq "D1: ...and writes nothing" "" "$(rd_sql "SELECT shader FROM bindings WHERE region = 'divider'")"
 at_most "D1: ...and leaves the panel as it was (a refusal is not a close)" 50 "$(px "$(rd_diff_in b0 b18 $PANEL)")"
 rd_key Escape
 
 # 3. a real bind: pick the divider, click grain, click Bind.
 park $DIVIDER; rd_click $DIVIDER; rd_click $GRAIN_ROW; rd_click $BIND_BUTTON
-rd_check_eq "Bind writes the binding" grain "$(ro_sql "SELECT shader FROM bindings WHERE region = 'divider'")"
+rd_check_eq "Bind writes the binding" grain "$(rd_sql "SELECT shader FROM bindings WHERE region = 'divider'")"
 
 # 4. leave: Down is swallowed while decorating, and moves the tree after.
 park 700 400; rd_shot d0; rd_key Down; rd_shot d1
