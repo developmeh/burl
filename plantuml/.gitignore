@@ -2,6 +2,15 @@
 /bin/
 .shards/
 
+# A `.burl` opened against this checkout, and its MCP registration.
+# Same reason as the repo root's `/burl.burl`: somebody's notes, not
+# something the project ships, and `.mcp.json` carries an absolute,
+# machine-specific path to it.
+/plantuml.burl
+/plantuml.burl-shm
+/plantuml.burl-wal
+/.mcp.json
+
 # Written by doc-examples-check.sh and corpus-check.sh and removed by
 # their traps; named here so a killed run cannot leave an untracked file
 # behind -- which `just check` refuses on, correctly and confusingly.
