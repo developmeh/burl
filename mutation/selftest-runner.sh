@@ -216,6 +216,105 @@ sleep 0.5
 check "deadline: nothing of ours survives"   none \
   "$(CRYSTAL_CACHE_DIR="$CACHE" mut_own_pids "$T" | grep -c . | sed 's/^0$/none/')"
 
+# **The deadline is wall clock.** Every `sleep 1` in the loop is made to
+# cost 3 s, which is the shape of lenovo-server in a swap storm at load
+# 57: counted in iterations, a 3 s deadline fires after 9 s plus the
+# 2 s grace; on the clock, after 3 plus 2. Mutant 703 ran 1819 s
+# against 1800 and was never killed by the deadline, which this is.
+wall() {
+  sleep() { if [ "$1" = 1 ]; then command sleep 3; else command sleep "$@"; fi; }
+  local t=$SECONDS
+  mut_run_with_deadline 3 "$X/r-wall.tsv" "$T" -- "$(command -v bash)" -c 'exec sleep 30' >/dev/null
+  echo $((SECONDS - t))
+}
+el="$(wall)"
+check "deadline: wall clock, not iterations" yes "$([ "${el:-99}" -lt 9 ] && echo yes || echo "no-${el}s")"
+
+# **Memory is sampled while it runs**, into memory.tsv beside the
+# readings, naming the pids -- a process that finishes leaves the file,
+# which is the point: an OOM-killed one leaves nothing else. `; :` keeps
+# bash from exec'ing the sleep, the trap the reaper's fixture met.
+mkdir -p "$X/m"
+MUT_MEM_EVERY=1 mut_run_with_deadline 10 "$X/m/readings.tsv" "$T" -- "$(command -v bash)" -c 'sleep 3; :' >/dev/null
+peak="$(grep -v '^#' "$X/m/memory.tsv" 2>/dev/null | cut -f1)"; mpids="$(grep -v '^#' "$X/m/memory.tsv" 2>/dev/null | cut -f5)"
+check "memory: sampled while it ran"         yes \
+  "$([ "${peak:-0}" -gt 0 ] && [ -n "$mpids" ] && echo yes || echo "no:peak=${peak:-none}")"
+
+# **A mutant that allocates without bound is killed at the cap, the
+# readings name the cap, and nothing else dies** -- the shape of
+# lenovo-server's 702, 703 and 714, where the kernel took 25-30 other
+# processes first. The fixture grows ~1 MiB per 10 ms (diff3's grew
+# ~50 MiB/s), and runs under `ulimit -v 1 GiB` so a cap that failed to
+# fire fails THIS case -- the fixture dies of the ulimit, exit not 124
+# -- and never reaches the box. The bystander is outside the group.
+spawn_victim "$(command -v bash)" || fails=$((fails+1))
+bystander="$VICTIM"
+mkdir -p "$X/cap"
+rc="$(MUT_MEM_EVERY=1 MUT_MEM_MAX_MB=150 mut_run_with_deadline 60 "$X/cap/readings.tsv" "$T" -- \
+  "$(command -v bash)" -c 'ulimit -v 1048576; s="$(head -c 1048576 /dev/zero | tr "\0" x)"; a=(); while :; do a+=("$s"); sleep 0.01; done')"
+check "cap: an unbounded allocator is killed" 124 "$rc"
+check "cap: the readings name the cap"       yes \
+  "$(head -1 "$X/cap/readings.tsv" 2>/dev/null | grep -q '^# memory cap 150 MiB exceeded' && echo yes || echo "no:$(head -1 "$X/cap/readings.tsv" 2>/dev/null)")"
+kill -0 "$bystander" 2>/dev/null && alive=alive || alive=dead
+check "cap: nothing outside the group dies"  alive "$alive"
+kill -9 "$bystander" 2>/dev/null; wait "$bystander" 2>/dev/null
+# The no-standing half: the same fixture's appetite under the cap is a
+# command that finishes, and the cap must not touch it.
+rc="$(MUT_MEM_EVERY=1 MUT_MEM_MAX_MB=150 mut_run_with_deadline 60 "$X/cap/readings.tsv" "$T" -- \
+  "$(command -v bash)" -c 's="$(head -c 1048576 /dev/zero | tr "\0" x)"; a=(); for i in $(seq 40); do a+=("$s"); sleep 0.05; done; exit 3')"
+check "cap: under the cap, its own status"   3 "$rc"
+
+# **Over the cap, the kill comes before anything slow** (burl-ff, note
+# 382). Contention is made deterministic: `mut_own_pids` -- the /proc
+# walk that sat between detection and kill -- is stubbed to cost 5 s,
+# which is the shape of the contended box where a mutant detected at
+# 521 MiB lived 20 s more to 2,296 MiB. The grower is burl-ff's (perl,
+# 50 MiB per 0.1 s) under a 300 MiB cap and its own `ulimit -v 2 GiB`,
+# and a 0.1 s watcher reads its TRUE resident size, which the runner's
+# 1 s samples cannot. Each chunk is made distinct (`. ++$i`): a constant
+# `"x" x N` is shared copy-on-write, and the first version of this
+# fixture sat at 55 MiB for 6 s. The case: the true peak stays within 200 MiB of
+# what the runner detected.
+mkdir -p "$X/f1" "$X/f1d"
+grow() {
+  mut_own_pids() { command sleep 5; }
+  ( MUT_MEM_EVERY=1 MUT_MEM_MAX_MB=300 mut_run_with_deadline 60 "$X/f1/readings.tsv" "$T" -- \
+      bash -c 'ulimit -v 2097152; exec perl -e '\''open my $f, ">", $ARGV[0]; print $f $$; close $f; my @a; my $i = 0; while (1) { push @a, ("x" x (50*1024*1024)) . ++$i; select(undef, undef, undef, 0.1) }'\'' "$0"' "$X/f1/pid" > "$X/f1/rc" ) &
+  local runner=$! gp="" peak=0 kb i=0
+  while [ -z "$gp" ] && [ $i -lt 50 ]; do gp="$(cat "$X/f1/pid" 2>/dev/null)"; sleep 0.1; i=$((i+1)); done
+  while [ -n "$gp" ] && [ -e "/proc/$gp" ]; do
+    kb="$(awk '/^VmRSS:/ {print $2}' "/proc/$gp/status" 2>/dev/null)"
+    [ "${kb:-0}" -gt "$peak" ] && peak=$kb
+    sleep 0.1
+  done
+  wait "$runner"
+  echo $((peak / 1024))
+}
+truepeak="$(grow)"
+detected="$(sed -n '1s/^# memory cap 300 MiB exceeded: \([0-9]*\) MiB.*/\1/p' "$X/f1/readings.tsv" 2>/dev/null)"
+check "cap: killed before the slow walk"    yes \
+  "$([ "$(cat "$X/f1/rc" 2>/dev/null)" = 124 ] && [ -n "$detected" ] && [ "$truepeak" -le $((detected + 200)) ] && echo yes || echo "no:rc=$(cat "$X/f1/rc" 2>/dev/null),detected=${detected:-none},true-peak=${truepeak}MiB")"
+
+# **The deadline's readings do not walk /proc either.** Same stub: a
+# 3 s deadline on a sleep returns in about 3 + 2 s of TERM grace on the
+# group readings, and in 10 s or more if the walk is still there.
+dlwalk() {
+  mut_own_pids() { command sleep 5; }
+  local t=$SECONDS
+  mut_run_with_deadline 3 "$X/f1d/r-dl.tsv" "$T" -- "$(command -v bash)" -c 'sleep 60; :' >/dev/null
+  echo $((SECONDS - t))
+}
+el="$(dlwalk)"
+check "deadline: readings without the walk" yes "$([ "${el:-99}" -lt 8 ] && echo yes || echo "no-${el}s")"
+check "deadline: the group was sampled"     yes \
+  "$(grep -v '^#' "$X/f1d/r-dl.tsv" 2>/dev/null | grep -q . && echo yes || echo no)"
+
+# **oom_score_adj 1000 on the logged run**, inherited by what it starts,
+# so a kernel OOM takes the run rather than the box.
+mkdir -p "$X/adj"
+mut_run_logged 10 "$X/adj/readings.tsv" "$T" "$X/adj/out.log" -- cat /proc/self/oom_score_adj >/dev/null
+check "oom_score_adj: the run is first to go" 1000 "$(cat "$X/adj/out.log" 2>/dev/null)"
+
 # **The refusal branch is NOT tested and that is stated rather than
 # faked.** It fires only when a process survives both TERM and KILL,
 # which a selftest cannot arrange -- KILL is not deliverable-and-ignored

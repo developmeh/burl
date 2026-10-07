@@ -244,6 +244,25 @@ mut_own_pids() {
   done
 }
 
+# Resident plus swapped memory of the given pids, in KiB; 0 for none.
+# Swap counts because the OOM victims on lenovo had ~27 GB of it: RSS
+# alone would read a process being paged out as one getting smaller.
+#
+# Through `cat`, never awk's own file arguments: a pid that exits
+# between being listed and being read is a missing file, and gawk treats
+# that as fatal and prints NOTHING -- an empty sample, not a smaller one.
+mut_mem_kb() {
+  local p files=()
+  for p in "$@"; do files+=("/proc/$p/status"); done
+  { [ ${#files[@]} -gt 0 ] && cat "${files[@]}" 2>/dev/null; } |
+    awk '/^(VmRSS|VmSwap):/ { kb += $2 } END { print kb + 0 }'
+}
+
+# Every pid in a process group: one `ps`, cheap enough to run every 2 s.
+mut_group_pids() {
+  ps -e -o pgid=,pid= 2>/dev/null | awk -v g="$1" '$1 == g { print $2 }'
+}
+
 # Run a command under a deadline, and **record why it did not finish
 # before killing it** (`docs/design/0005`, "a mutant that does not
 # finish is a third cost, with two causes").
@@ -264,7 +283,7 @@ mut_own_pids() {
 # A killed process leaves no `/proc` entry to ask afterwards, and on a
 # five-day unattended run nobody is watching to tell the two apart in
 # the moment. So `utime`/`stime` against wall clock, the scheduler
-# state, and `wchan` are sampled for every pid this run owns, at the
+# state, and `wchan` are sampled for every pid in the run's group, at the
 # deadline, into a file the row can point at. **High cpu-per-second is
 # the mutation; low with a kernel `wchan` is the machine.**
 #
@@ -276,43 +295,150 @@ mut_own_pids() {
 # one signal reaches the whole tree; `mut_reap_or_refuse` afterwards is
 # the assertion that it did, because Crystal delivers signals through
 # its event loop and a tight loop never yields.
+#
+# ## The deadline is wall clock, not a count of `sleep 1`s
+#
+# It counted loop iterations, and an iteration is `sleep 1` PLUS
+# whatever the box makes the rest of it cost. Measured on lenovo-server
+# at 352291d7: mutant 703 ran 1819 s against a 1800 s deadline and the
+# deadline never fired (no `readings.tsv`) -- the box was in a swap
+# storm at load 57, so 1800 iterations took longer than 1800 s and the
+# OOM killer got there first. A deadline that stretches exactly when the
+# machine is the problem is the wrong way round.
+#
+# ## Memory is sampled while it runs, and capped
+#
+# Every `MUT_MEM_EVERY` seconds (default 2) the resident and swapped
+# memory of every process in the command's group goes into `memory.tsv`
+# beside the readings, rewritten each time so it survives the process
+# dying -- an OOM-killed process leaves no `/proc` to ask. Above
+# `MUT_MEM_MAX_MB` (default 8192; 0 turns the cap off) the group is
+# killed exactly as at the deadline, the readings say **which limit**
+# fired, and the status is the same 124: a mutant that allocates without
+# bound is one no example terminates from, which is DID-NOT-FINISH.
+#
+# This exists because nothing capped it. On lenovo-server at 352291d7
+# mutants 702, 703 and 714 (`diff3.cr:122`, `:132`) grew a spec binary
+# to 13.9 GB resident plus ~27 GB of swap, and the kernel's OOM killer
+# took **25-30 of the box's other processes first** -- grafana, otelcol,
+# tempo, coredns, k0s controllers, which run at oom_score_adj 975-1000
+# against the mutant's 0 -- before it reached the mutant (`journalctl
+# -k`, 2026-10-06 08:01, 08:31, 10:13). The cap stops it short of the
+# box; `mut_run_logged`'s oom_score_adj is the backstop for an allocator
+# fast enough to get between two samples.
+#
+# Sampled by process GROUP, never `mut_own_pids`, at the samples AND at
+# the deadline: that walks every `/proc/*/exe` (3.3 s a call on this box
+# with a full process table, 0.41 s on idle lenovo), and on a contended
+# box it is what stretched a 10 s deadline to 29.6 s (note 382). `setsid`
+# made the group, the kill goes to it, and crystal's driver, the compiler
+# and the spec binary are all in it.
 mut_run_with_deadline() {
   local secs="$1" readings="$2" w="$3"; shift 4     # the 4th is the literal --
-  setsid "$@" & local pid=$! pgid rc waited=0
+  local mem="${readings%/*}/memory.tsv" every="${MUT_MEM_EVERY:-2}"
+  local cap_kb=$(( ${MUT_MEM_MAX_MB:-8192} * 1024 ))
+  local t0=$SECONDS now sampled_at=0 kb peak=0 peak_at=- pids="" why="" capped=""
+  local started; started="$(date +%s)"
+  mut_mem_write "$mem" "$started" "$every" 0 - 0 - ""
+  setsid "$@" & local pid=$! pgid rc
   pgid="$(ps -o pgid= -p "$pid" 2>/dev/null | tr -d ' ')"
-  while [ "$waited" -lt "$secs" ]; do
+  while :; do
     kill -0 "$pid" 2>/dev/null || { wait "$pid"; echo $?; return 0; }
-    sleep 1; waited=$((waited+1))
+    now=$((SECONDS - t0))
+    [ "$now" -ge "$secs" ] && { why="deadline ${secs}s expired"; break; }
+    if [ -n "$pgid" ] && [ $((now - sampled_at)) -ge "$every" ]; then
+      sampled_at=$now
+      pids="$(mut_group_pids "$pgid" | tr '\n' ' ')"
+      kb=$(mut_mem_kb $pids)
+      [ "$kb" -gt "$peak" ] && { peak=$kb; peak_at=$now; }
+      mut_mem_write "$mem" "$started" "$every" "$peak" "$peak_at" "$kb" "$now" "${pids% }"
+      if [ "$cap_kb" -gt 0 ] && [ "$kb" -gt "$cap_kb" ]; then
+        why="memory cap ${MUT_MEM_MAX_MB:-8192} MiB exceeded: $((kb / 1024)) MiB rss+swap at ${now}s"
+        capped=1; break
+      fi
+    fi
+    sleep 1
   done
-  {
-    printf '# deadline %ss expired; sampled before the kill\n' "$secs"
-    printf '# pid\tstate\tutime_s\tstime_s\telapsed_s\tcpu_per_s\twchan\n'
-    local p st ut kt start now hz elapsed cpu sampled=0
-    hz=$(getconf CLK_TCK 2>/dev/null || echo 100)
-    now=$(awk '{print int($1)}' /proc/uptime)
-    for p in $(mut_own_pids "$w"); do
-      read -r st ut kt start < <(awk '{print $3, $14, $15, $22}' "/proc/$p/stat" 2>/dev/null) || continue
-      elapsed=$(( now - start / hz ))
-      cpu=$(awk -v u="$ut" -v k="$kt" -v h="$hz" -v e="$elapsed" \
-        'BEGIN{ printf "%.2f", (e>0) ? (u+k)/h/e : 0 }')
-      printf '%s\t%s\t%.2f\t%.2f\t%s\t%s\t%s\n' "$p" "$st" \
-        "$(awk -v v="$ut" -v h="$hz" 'BEGIN{print v/h}')" \
-        "$(awk -v v="$kt" -v h="$hz" 'BEGIN{print v/h}')" \
-        "$elapsed" "$cpu" "$(cat "/proc/$p/wchan" 2>/dev/null || echo '?')"
-      sampled=$((sampled+1))
-    done
-    # **An empty sample is stated, never left as an empty file.** A
-    # readings file with no rows and one with no sampler are the same
-    # artefact, and this whole function exists because two causes that
-    # produce the same observation cannot be told apart afterwards.
-    [ "$sampled" = 0 ] && printf '# NO PIDS SAMPLED -- the deadline expired with nothing owned by this run alive.\n# Either the work had already exited, or CRYSTAL_CACHE_DIR was not set when the sampler ran.\n'
-  } > "$readings" 2>/dev/null
+  # **Over the cap, the kill comes FIRST** (burl-ff, note 382): the
+  # readings below took long enough on a contended box that a perl
+  # growing 50 MiB per 0.1 s, detected at 521 MiB, lived another 20 s
+  # and reached 2,296 MiB. What the row needs is already in memory.tsv.
+  if [ -n "$capped" ]; then
+    [ -n "$pgid" ] && kill -KILL "-$pgid" 2>/dev/null
+    wait "$pid" 2>/dev/null
+    { printf '# %s; killed at once, nothing sampled after\n' "$why"
+      mut_mem_line "$mem"; } > "$readings" 2>/dev/null
+    echo 124
+    return 0
+  fi
+  mut_group_readings "$pgid" "$why" "$mem" > "$readings" 2>/dev/null
   [ -n "$pgid" ] && kill -TERM "-$pgid" 2>/dev/null
   sleep 2
   [ -n "$pgid" ] && kill -KILL "-$pgid" 2>/dev/null
   wait "$pid" 2>/dev/null
   echo 124
   return 0
+}
+
+# memory.tsv: the run's start (epoch, for the kernel line's window) and
+# the latest sample. Rewritten whole each time so it survives a death.
+mut_mem_write() {                  # <file> <started> <every> <peak> <peak_at> <kb> <at> <pids>
+  printf '# rss+swap of the run'\''s process group, KiB, sampled every %ss\n# started_epoch\t%s\n# peak_kb\tpeak_at_s\tlast_kb\tlast_at_s\tpids\n' \
+    "$3" "$2" > "$1" 2>/dev/null
+  [ "$5" = - ] || printf '%s\t%s\t%s\t%s\t%s\n' "$4" "$5" "$6" "$7" "$8" >> "$1" 2>/dev/null
+}
+
+# The deadline's readings, taken BEFORE the kill (that is their point,
+# 0005), from the process group only and with shell builtins only --
+# no `mut_own_pids` walk of every `/proc/*/exe` and no fork per pid,
+# because the box is slowest exactly when this runs: a 10 s deadline
+# returned at 29.6 s on a contended box when it walked (note 382).
+mut_group_readings() {             # <pgid> <why> <memory.tsv>
+  local pgid="$1" p line rest r hz up now start elapsed ut kt cpu wch comm sampled=0
+  printf '# %s; sampled before the kill\n' "$2"
+  printf '# pid\tstate\tutime_s\tstime_s\telapsed_s\tcpu_per_s\twchan\tcomm\n'
+  hz=$(getconf CLK_TCK 2>/dev/null || echo 100)
+  read -r up _ < /proc/uptime; now=${up%%.*}
+  for p in $([ -n "$pgid" ] && mut_group_pids "$pgid"); do
+    read -r line < "/proc/$p/stat" 2>/dev/null || continue
+    comm="${line#*(}"; comm="${comm%)*}"; rest="${line##*) }"
+    read -r -a r <<< "$rest"     # r[0] is field 3 (state); utime 14, stime 15, start 22
+    ut=${r[11]}; kt=${r[12]}; start=${r[19]}
+    elapsed=$(( now - start / hz ))
+    cpu=$(( elapsed > 0 ? (ut + kt) * 100 / hz / elapsed : 0 ))
+    wch="?"; read -r wch < "/proc/$p/wchan" 2>/dev/null
+    printf '%s\t%s\t%d.%02d\t%d.%02d\t%s\t%d.%02d\t%s\t%s\n' "$p" "${r[0]}" \
+      $((ut / hz)) $((ut * 100 / hz % 100)) $((kt / hz)) $((kt * 100 / hz % 100)) \
+      "$elapsed" $((cpu / 100)) $((cpu % 100)) "${wch:-?}" "$comm"
+    sampled=$((sampled+1))
+  done
+  # **An empty sample is stated, never left as an empty file.** A
+  # readings file with no rows and one with no sampler are the same
+  # artefact, and this whole function exists because two causes that
+  # produce the same observation cannot be told apart afterwards.
+  [ "$sampled" = 0 ] && printf '# NO PIDS SAMPLED -- the deadline expired with nothing in the run'\''s process group alive.\n'
+  mut_mem_line "$3"
+}
+
+# Refuse a sites file that names one site twice.
+#
+#     mut_sites_unique_or_refuse <sites-body>
+#
+# `sites.awk` used to print a line's k occurrences of a token as k
+# identical sites, and `mutate.awk` mutated the first for all of them:
+# one mutant run k times, the other occurrences never run, and every
+# repeat a row in the denominator (203 of 5,828 at 352291d7). It now
+# numbers them (`tok#k`), so a duplicate line is a sites file written by
+# the old awk -- and running it would be that baseline again.
+mut_sites_unique_or_refuse() {
+  local dups
+  dups="$(sort "$1" | uniq -d)"
+  [ -z "$dups" ] && return 0
+  echo "mutation: REFUSING -- $(printf '%s\n' "$dups" | grep -c .) site(s) appear more than once" \
+       "in $1, so one mutant would run for each and the other occurrences" \
+       "on those lines never would. Regenerate it with this sites.awk," \
+       "which numbers them. First: $(printf '%s\n' "$dups" | head -1)" >&2
+  return 12
 }
 
 # The per-mutant build's entry: **exactly the files `crystal spec`
@@ -454,30 +580,126 @@ mut_run_outcome() {
 
 # A crash's readings, beside the run, for the row to point at. The
 # process is already gone, so there is no `/proc` to sample as
-# `mut_run_with_deadline` does: what is left is the exit status, the
-# signal it encodes, how far the run got, and the log's last lines.
+# `mut_run_with_deadline` does at a deadline: what is left is the exit
+# status, the signal it encodes, how far the run got, the log's last
+# lines, the memory sampled while it ran, and the kernel's own record.
 #
 # **The signal is read from the log when the status does not carry it.**
 # A shell reports a death by signal N as 128+N, but Crystal's own SIGSEGV
 # handler prints `Invalid memory access (signal 11)` and exits **11** --
 # measured end to end on this runner, where a SIGSEGV to a spec worker
 # came back as `exit 11`.
+#
+# **And from `crystal spec`'s own driver when neither carries it.** The
+# spec binary is a CHILD of the `crystal` driver, which reports a child
+# killed by a signal as a sentence and exits **1** (crystal 1.21.0,
+# `compiler/crystal/command.cr:355-359`). So the status is 1 whatever
+# the signal was, and the sentence is the only trace of it. It names a
+# class, not one signal (`process/status.cr:211-245`, unix):
+# `Process terminated abnormally` is ABRT, KILL, QUIT, TERM or HUP. That
+# sentence is all 702, 703 and 714 on lenovo-server left -- SIGKILLed by
+# the OOM killer -- and with `signal -` they read as unexplained.
+#
+# The memory sampled while it ran says which of the class it likely
+# was, and the kernel log says for certain where this box lets us read
+# it: an OOM kill names the pid, and `memory.tsv` holds the pids.
 mut_crash_readings() {
-  local jdir="$1" rc="$2" n="$3" want="$4" sig="-" logged
+  local jdir="$1" rc="$2" n="$3" want="$4" sig="-" logged from="-"
   if [ "$rc" -gt 128 ] 2>/dev/null; then
-    sig="$(kill -l $((rc - 128)) 2>/dev/null || echo "?")"
+    sig="$(kill -l $((rc - 128)) 2>/dev/null || echo "?")"; from="exit status"
   elif logged="$(grep -o -m1 '(signal [0-9]*)' "$jdir/stdout.log" 2>/dev/null | tr -dc '0-9')" && [ -n "$logged" ]; then
-    sig="$(kill -l "$logged" 2>/dev/null || echo "?")"
+    sig="$(kill -l "$logged" 2>/dev/null || echo "?")"; from="the log's (signal N)"
+  elif sig="$(mut_driver_signal "$jdir/stdout.log")"; then
+    from="crystal's driver: $(grep -m1 -E "$MUT_DRIVER_SAYS" "$jdir/stdout.log")"
+  else
+    sig="-"
   fi
   local said
   said="$(grep -o -m1 -E "$MUT_CRASH_SIGNATURES" "$jdir/stdout.log" 2>/dev/null)" || said=none
   {
     printf '# crashed: exit %s, signal %s\n' "$rc" "$sig"
+    printf '# signal read from: %s\n' "$from"
     printf '# testcases recorded %s, baseline %s\n' "$n" "$want"
     printf '# signature: %s\n' "${said:-none}"
+    mut_mem_line "$jdir/memory.tsv"
+    mut_oom_line "$jdir/memory.tsv"
     printf '# last 20 lines of stdout.log:\n'
     tail -20 "$jdir/stdout.log" 2>/dev/null
   } > "$jdir/crash.txt"
+}
+
+# The sentences `crystal`'s driver prints for a child that died by a
+# signal, mapped to the signals that produce each one
+# (`process/status.cr`, `ExitReason#description` and `#exit_reason`).
+# `..., the cause is unknown` is left out on purpose: it is not a signal.
+MUT_DRIVER_SAYS='^Process (terminated abnormally$|was interrupted|hit a breakpoint|terminated because of|received and didn.t handle signal)'
+mut_driver_signal() {
+  local line
+  line="$(grep -m1 -E "$MUT_DRIVER_SAYS" "$1" 2>/dev/null)" || return 1
+  case "$line" in
+    "Process terminated abnormally")                 echo 'ABRT|HUP|KILL|QUIT|TERM' ;;
+    "Process was interrupted")                       echo INT ;;
+    "Process hit a breakpoint"*)                     echo TRAP ;;
+    *"invalid memory access")                        echo 'BUS|SEGV' ;;
+    *"invalid instruction")                          echo ILL ;;
+    *"floating-point system exception")              echo FPE ;;
+    "Process received and didn't handle signal "*)   echo "${line##* }" ;;
+    *)                                               echo '?' ;;
+  esac
+}
+
+# `# memory: ...` from a memory.tsv, or a line saying there was none.
+mut_mem_line() {
+  local peak at last lat
+  if [ -s "$1" ] && read -r peak at last lat _ < <(grep -v '^#' "$1"); then
+    printf '# memory: peak %s MiB rss+swap at %ss; last sample %s MiB at %ss\n' \
+      $((peak / 1024)) "$at" $((last / 1024)) "$lat"
+  else
+    printf '# memory: not sampled (the run ended before the first sample)\n'
+  fi
+}
+
+# `# kernel: ...` -- whether the kernel log holds an OOM kill of THIS
+# run, read off the run's own window. Four answers, kept apart because
+# "not ours", "none at all" and "could not look" are different findings:
+# a box may not let this user read the kernel log (lenovo-server's
+# samurai can, through group `adm`).
+#
+# **The window, not the pid alone** (burl-ff, note 382). Matching a pid
+# over the last 3 h handed the mutant a neighbour's kill whenever its pid
+# NUMBER had been used before -- lenovo's pids wrap in about 12 h, so 3 h
+# spans about a million -- and missed a victim that started after the
+# last 2 s sample, which is exactly the fast allocator the backstop is
+# for. So a kill counts only between the run's start (`started_epoch`
+# in memory.tsv) and now, and is ours if its pid was sampled OR it is a
+# `crystal-run-*` at oom_score_adj 1000, which `mut_run_logged` set. The
+# timestamps are filtered here, not by `--since` alone, so the rule is
+# this function's and a stub can test it.
+mut_oom_line() {
+  local started pids klog now
+  started="$(sed -n 's/^# started_epoch\t//p' "$1" 2>/dev/null)"
+  if [ -z "$started" ]; then printf '# kernel: no run window recorded; OOM not checked\n'; return 0; fi
+  pids="$(grep -v '^#' "$1" 2>/dev/null | cut -f5)"
+  if ! journalctl -k -q --no-pager -n 1 >/dev/null 2>&1; then
+    printf '# kernel: log not readable here (journalctl -k); OOM not checked\n'; return 0
+  fi
+  now="$(date +%s)"
+  klog="$(journalctl -k -q --no-pager -o short-unix --since="@$started" 2>/dev/null)"
+  awk -v s="$started" -v e="$((now + 5))" -v pids=" $pids " '
+    $1 + 0 < s || $1 + 0 > e || !/Killed process [0-9]+ \(/ { next }
+    {
+      line = $0; sub(/^.*kernel: /, "", line)
+      p = $0; sub(/^.*Killed process /, "", p); c = p; sub(/ .*/, "", p)
+      sub(/^[0-9]+ \(/, "", c); sub(/\).*/, "", c)
+      adj = ""; if (match($0, /oom_score_adj:-?[0-9]+/)) adj = substr($0, RSTART + 14, RLENGTH - 14)
+      n++
+      if (!hit && (index(pids, " " p " ") || (c ~ /^crystal-run-/ && adj == "1000"))) hit = line
+    }
+    END {
+      if (hit != "") print "# kernel: " hit
+      else if (n) printf "# kernel: %d OOM kill(s) in the run'\''s window, none of this run'\''s (not among sampled pids %s, and no crystal-run-* at oom_score_adj 1000)\n", n, (pids ~ /^ *$/ ? "-" : substr(pids, 2, length(pids) - 2))
+      else print "# kernel: no OOM kill in the run'\''s window"
+    }' <<<"$klog"
 }
 
 # What a spec binary that died says on its way out. Crystal's runtime
@@ -626,10 +848,18 @@ mut_stillborn_control() {
 # fired**: a hung mutant was killed at the deadline, left no JUnit, and
 # the refusal ended the run -- the stall the deadline was written to
 # prevent. The baselines printed `exit ,` for the same reason.
+#
+# **And at oom_score_adj 1000, so the kernel takes the run before the
+# box.** Inherited by everything the command starts. Raising your own
+# score needs no privilege. At 0, the mutant ranked below every k0s and
+# grafana process on lenovo-server (975-1000), and the OOM killer took
+# 25-30 of them before reaching it, three times. This is the backstop
+# for an allocator fast enough to get past `MUT_MEM_MAX_MB` between two
+# samples. A box that refuses the write still runs the command.
 mut_run_logged() {
   local secs="$1" readings="$2" w="$3" log="$4"; shift 5   # the 5th is the literal --
   mut_run_with_deadline "$secs" "$readings" "$w" -- \
-    bash -c 'exec "$@" > "$0" 2>&1' "$log" "$@"
+    bash -c 'echo 1000 > /proc/self/oom_score_adj 2>/dev/null; exec "$@" > "$0" 2>&1' "$log" "$@"
 }
 
 # Restore is unconditional and idempotent: correct after a crash as well

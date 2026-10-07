@@ -1,5 +1,7 @@
 # Apply one mutation.  argv: OP, TOKEN, LINENO ; stdin: the whole file.
 # Prints the file with that line mutated, and the mutated line to stderr.
+# TOKEN `tok#k` mutates the k-th qualifying occurrence on the line, as
+# `sites.awk` numbers them; a bare `tok` is the first.
 #
 # The token is located through a LENGTH-PRESERVING mask: characters
 # inside a string literal or a comment become spaces, characters inside
@@ -22,8 +24,10 @@ function mask(s,   i, c, n, out, instr, inchar, ininterp, prev) {
   }
   return out
 }
-function find(m, tok,   i, n, c, before, after) {
-  n = length(m)
+# The `want`-th occurrence, left to right, of the ones that qualify.
+# `sites.awk` names the k-th as `tok#k`; a bare token is the first.
+function find(m, tok, want,   i, n, c, before, after, seen) {
+  n = length(m); seen = 0
   for (i = 1; i <= n - length(tok) + 1; i++) {
     if (substr(m, i, length(tok)) != tok) continue
     before = (i == 1) ? " " : substr(m, i-1, 1)
@@ -33,7 +37,7 @@ function find(m, tok,   i, n, c, before, after) {
     } else {
       if (before ~ /[<>=!]/ || after ~ /[<>=]/) continue
     }
-    return i
+    if (++seen == want) return i
   }
   return 0
 }
@@ -50,9 +54,11 @@ NR == LN {
     }
     print "MUTATE-FAILED no int" > "/dev/stderr"; print; next
   }
-  at = find(m, TOK)
+  tok = TOK; want = 1
+  if (match(tok, /#[0-9]+$/)) { want = substr(tok, RSTART + 1) + 0; tok = substr(tok, 1, RSTART - 1) }
+  at = find(m, tok, want)
   if (at == 0) { print "MUTATE-FAILED token not found outside literals" > "/dev/stderr"; print; next }
-  new = substr($0, 1, at - 1) to[TOK] substr($0, at + length(TOK))
+  new = substr($0, 1, at - 1) to[tok] substr($0, at + length(tok))
   print new; print new > "/dev/stderr"; next
 }
 { print }

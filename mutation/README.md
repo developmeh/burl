@@ -9,7 +9,10 @@ here — every guard in `lib.sh` exists because of a paragraph in it.
     mutation/run.sh <worktree> <sites-file> <out-dir> [full-run-budget]
 
 `<sites-file>` is `path:line:OPERATOR:token`, as `sites.awk` emits it,
-**under a first line naming the commit its line numbers describe**:
+where a token's second and later occurrences on one line are `token#k`
+(so every site is a different mutant, and `run.sh` refuses a file that
+repeats one), **under a first line naming the commit its line numbers
+describe**:
 
     { echo "#rev $(git -C <worktree> rev-parse HEAD)"
       grep -Hn '' <files...> | awk -f mutation/sites.awk
@@ -112,6 +115,25 @@ That is why the guards refuse instead of warning, and why they test for a
   `DID-NOT-FINISH` rather than stalling, with `utime`/state/`wchan`
   sampled **before** the kill, because *did not finish* has two causes
   and the exit status cannot separate the mutation from the machine.
+  The deadline is **wall clock** (`MUT_DEADLINE`, default 1800 s), and
+  the group's memory is **capped** (`MUT_MEM_MAX_MB`, default 8192, `0`
+  for no cap; sampled every `MUT_MEM_EVERY` s, default 2, into
+  `memory.tsv`). Going over the cap is `DID-NOT-FINISH` too, and the
+  readings' first line says which limit fired. Over the cap the group
+  is SIGKILLed **at once**. At the deadline the readings come first, but
+  from the process group with builtins, never a walk of `/proc`, which
+  let a contended box run on for 20 s (note 382). The spec run sits at
+  `oom_score_adj` 1000, so if the kernel's OOM killer does fire, it
+  takes the mutant before the box: uncapped on lenovo-server, three
+  diff3 mutants each cost 25-30 of the box's other processes first.
+- `mut_crash_readings` — a `CRASHED` row says why: the signal from the
+  status, from the log, or from `crystal spec`'s driver, whose
+  `Process terminated abnormally` with exit 1 is all a SIGKILLed child
+  leaves; plus the memory sampled while it ran, and the kernel's OOM
+  line when `journalctl -k` is readable. That line is matched inside
+  the run's own time window, and counts as this run's by a sampled pid
+  or by `crystal-run-*` at oom_score_adj 1000. A pid number alone is not
+  enough, because pids are reused.
 
 ## Two traps that cost an afternoon
 

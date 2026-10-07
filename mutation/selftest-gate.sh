@@ -178,6 +178,85 @@ expect_eq 'outcome: the log names the signal'   SEGV \
 # overflow from the environment failing.
 expect_eq 'readings: the signature is recorded' 'Stack overflow' \
   bash -c '. "$1/lib.sh"; mut_crash_readings "$2" 1 0 -; sed -n "s/^# signature: //p" "$2/crash.txt"' _ "$here" "$tmp/o-none"
+# `crystal spec`'s driver, when the spec binary under it died by a
+# signal: exit 1, and one sentence the only trace. This stdout.log is
+# byte-for-byte what lenovo-server's 702, 703 and 714 left -- OOM kills
+# that read `signal -` and so counted as UNexplained. That a named
+# signal explains a crash is the streak guard's own case, below; this
+# one asserts the signal is named.
+mkdir -p "$tmp/o-oom"; printf "warning: Git tree '/x' is dirty\nProcess terminated abnormally\n" > "$tmp/o-oom/stdout.log"
+expect_eq 'readings: the driver names a signal' 'ABRT|HUP|KILL|QUIT|TERM' \
+  bash -c '. "$1/lib.sh"; mut_crash_readings "$2" 1 0 -; sed -n "s/^# crashed: exit 1, signal //p" "$2/crash.txt"' _ "$here" "$tmp/o-oom"
+# The no-standing case: the driver's one sentence that is NOT a signal.
+mkdir -p "$tmp/o-unk"; printf 'Process terminated abnormally, the cause is unknown\n' > "$tmp/o-unk/stdout.log"
+expect_eq 'readings: an unknown cause, no signal' - \
+  bash -c '. "$1/lib.sh"; mut_crash_readings "$2" 1 0 -; sed -n "s/^# crashed: exit 1, signal //p" "$2/crash.txt"' _ "$here" "$tmp/o-unk"
+# Memory sampled while it ran, in the shape mut_run_with_deadline writes
+# -- the numbers are 703's, off the kernel's OOM line.
+printf '# rss+swap\n# started_epoch\t1759752000\n# peak_kb\tpeak_at_s\tlast_kb\tlast_at_s\tpids\n13868732\t1790\t13860000\t1810\t2018106\n' > "$tmp/o-oom/memory.tsv"
+expect_eq 'readings: the memory is recorded' 'peak 13543 MiB rss+swap at 1790s; last sample 13535 MiB at 1810s' \
+  bash -c '. "$1/lib.sh"; mut_crash_readings "$2" 1 0 -; sed -n "s/^# memory: //p" "$2/crash.txt"' _ "$here" "$tmp/o-oom"
+expect_eq 'readings: no sample is said' 'not sampled (the run ended before the first sample)' \
+  bash -c '. "$1/lib.sh"; mut_crash_readings "$2" 1 0 -; sed -n "s/^# memory: //p" "$2/crash.txt"' _ "$here" "$tmp/o-unk"
+# The kernel's record, with `journalctl` stubbed in `-o short-unix`
+# shape. The run started at S (memory.tsv's started_epoch); a kill
+# counts only inside [S, now], and is ours by a sampled pid or by
+# `crystal-run-*` at oom_score_adj 1000. burl-ff's two shapes (note 382)
+# are the reused pid before the window and the victim never sampled.
+S=1759752000
+kstub() {                          # kstub <lines...>: a journalctl that is readable
+  printf 'journalctl() { case " $* " in *" -n 1 "*) echo up ;; *) printf "%%b" "%s" ;; esac; }' "$*"
+}
+klines() { local l; for l in "$@"; do printf '%s\\n' "$l"; done; }
+kcase() {                          # kcase <label> <want> <stub-lines...>
+  local label="$1" want="$2"; shift 2
+  expect_eq "$label" "$want" bash -c "$(kstub "$(klines "$@")")"'; . "$1/lib.sh"; mut_oom_line "$2/memory.tsv" | sed -n "s/^# kernel: //p"' _ "$here" "$tmp/o-oom"
+}
+# Ours by pid: a sampled pid, at adj 0 -- a box that refused the adj write.
+kcase 'kernel: names our OOM kill' 'Out of memory: Killed process 2018106 (crystal-run-spe) anon-rss:13868732kB oom_score_adj:0' \
+  "$((S+1700)).1 h kernel: Out of memory: Killed process 4195 (ruby) anon-rss:1kB oom_score_adj:1000" \
+  "$((S+1810)).2 h kernel: Out of memory: Killed process 2018106 (crystal-run-spe) anon-rss:13868732kB oom_score_adj:0"
+# A neighbour's kill of the same pid NUMBER, before the run began.
+kcase 'kernel: a reused pid is not ours' "no OOM kill in the run's window" \
+  "$((S-3600)).0 h kernel: Out of memory: Killed process 2018106 (java) anon-rss:1kB oom_score_adj:936"
+# The victim started after the last sample: ours by comm and adj.
+kcase 'kernel: an unsampled victim is ours' 'Out of memory: Killed process 2099999 (crystal-run-spe) anon-rss:9kB oom_score_adj:1000' \
+  "$((S+40)).5 h kernel: Out of memory: Killed process 2099999 (crystal-run-spe) anon-rss:9kB oom_score_adj:1000"
+# Neighbours inside the window are counted and disowned -- 201810 is a
+# PREFIX of the sampled 2018106, so a substring match would claim it.
+kcase 'kernel: neighbours are not ours' "2 OOM kill(s) in the run's window, none of this run's (not among sampled pids 2018106, and no crystal-run-* at oom_score_adj 1000)" \
+  "$((S+60)).0 h kernel: Out of memory: Killed process 4195 (ruby) anon-rss:1kB oom_score_adj:1000" \
+  "$((S+61)).0 h kernel: Out of memory: Killed process 201810 (java) anon-rss:1kB oom_score_adj:936"
+expect_eq 'kernel: an unreadable log is said' 'log not readable here (journalctl -k); OOM not checked' \
+  bash -c 'journalctl() { echo "No journal files were opened due to insufficient permissions." >&2; return 1; }; . "$1/lib.sh"; mut_oom_line "$2/memory.tsv" | sed -n "s/^# kernel: //p"' _ "$here" "$tmp/o-oom"
+# --- one mutant per occurrence: sites.awk, mutate.awk, the writer -------
+#
+# The line is lenovo-server's 702/703, `diff3.cr:122`: two `<` on one
+# line used to be two IDENTICAL sites, both mutating the first `<`.
+mkdir -p "$tmp/occ/src"
+printf 'def f\n      while i < b_mid.size || j < o_mid.size\nend\n' > "$tmp/occ/src/o.cr"
+expect_eq 'sites: each occurrence its own site' '< <#2/0' \
+  bash -c 'cd "$2"; s="$(grep -Hn "" src/o.cr | awk -f "$1/sites.awk")"; printf "%s/%s" "$(printf "%s\n" "$s" | grep CMP_BOUNDARY | cut -d: -f4 | tr "\n" " " | sed "s/ $//")" "$(printf "%s\n" "$s" | sort | uniq -d | grep -c .)"' _ "$here" "$tmp/occ"
+# Two occurrences, two different trees -- each edit on its own `<` --
+# and a third that the line does not have refused, never quietly read as
+# the first. One case, because one count decides all three.
+expect_eq 'mutate: one tree per occurrence' 'while i <= b_mid.size || j < o_mid.size|while i < b_mid.size || j <= o_mid.size|MUTATE-FAILED token not found outside literals' \
+  bash -c 'm() { awk -v OP=CMP_BOUNDARY -v TOK="$1" -v LN=2 -f "$H/mutate.awk" "$F" 2>/dev/null | sed -n 2p | sed "s/^ *//"; }; H="$1"; F="$2"; c="$(awk -v OP=CMP_BOUNDARY -v TOK="<#3" -v LN=2 -f "$H/mutate.awk" "$F" 2>&1 >/dev/null)"; printf "%s|%s|%s" "$(m "<")" "$(m "<#2")" "$c"' _ "$here" "$tmp/occ/src/o.cr"
+# Two survivors of one token on one line are two keys, and the writer's
+# token check reads `<#2` as `<`.
+git -C "$tmp/occ" init -q . && git -C "$tmp/occ" add -A \
+  && git -C "$tmp/occ" -c user.email=selftest@burl -c user.name=selftest commit -q -m occ
+printf 'n\tfile\tline\top\ttoken\tlanded\taffine\tbuild\tverdict\tkillers\tsecs\n1\tsrc/o.cr\t2\tCMP_BOUNDARY\t<\tyes\tspec/o_spec.cr\t0\tSURVIVED\t\t9\n2\tsrc/o.cr\t2\tCMP_BOUNDARY\t<#2\tyes\tspec/o_spec.cr\t0\tSURVIVED\t\t9\n' > "$tmp/occ-results.tsv"
+expect_eq 'writer: two occurrences, two keys' 2 \
+  bash -c 'bash "$1/survivors.sh" "$2" "$3" HEAD | grep -v "^#" | cut -f1 | sort -u | grep -c .' _ "$here" "$tmp/occ-results.tsv" "$tmp/occ"
+# And a sites file from the OLD awk, repeats and all, is refused.
+printf 'src/o.cr:2:CMP_BOUNDARY:<\nsrc/o.cr:2:CMP_BOUNDARY:<\n' > "$tmp/sites-dup.txt"
+expect_refusal 'sites: a repeated site refuses' 'appear more than once' \
+  mut_sites_unique_or_refuse "$tmp/sites-dup.txt"
+printf 'src/o.cr:2:CMP_BOUNDARY:<\nsrc/o.cr:2:CMP_BOUNDARY:<#2\n' > "$tmp/sites-uniq.txt"
+expect_ok      'sites: numbered occurrences pass' \
+  mut_sites_unique_or_refuse "$tmp/sites-uniq.txt"
+
 # The status reaches the caller and the output reaches the log -- the
 # two halves a redirect around the call swapped, which left every `rc`
 # empty on master and `DID-NOT-FINISH` unreachable.
