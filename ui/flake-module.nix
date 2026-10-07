@@ -284,9 +284,54 @@
       # itself. Now the override is honoured where it is a question and
       # refused by name where it is not: `update-render-golden` records
       # only the tree's own build, and nothing ignores it in silence.
+      #
+      # **The signal handlers come first, before any temp file exists**
+      # (plan 283, lane-harnessclean). With only an EXIT trap, a TERM is
+      # fatal: bash runs the EXIT trap from inside its own termination, and
+      # GNU `timeout` sends TERM twice about 100 us apart (to its child, then
+      # to its process group), so the second could end the shell before the
+      # trap had removed anything -- the shim, the Xvfb log, the display file
+      # and xdpyinfo's output all leaked together, in 10 of 18 runs cut at
+      # 0.6 and 3 s (the mechanism is read off bash, not traced). Caught, a
+      # signal is no longer fatal: the second one waits its turn, and the
+      # EXIT trap runs from an ordinary `exit`. The handler also hands the
+      # signal on to harness.sh, which `harnessInvocation` runs in the
+      # background for exactly this: a foreground child keeps bash from
+      # acting on any signal until the child is done, so a TERM to this
+      # script alone (`timeout --foreground`) left the harness rendering on,
+      # orphaned, with Xvfb and the shim already gone.
       softwareGlPreamble = { hostGl ? false, overridable ? false }: lib.optionalString isLinux (''
         use_host_gl=0
         burl_ui_shim=
+        harness_pid=
+        # The EXIT trap is installed here too, before the first `mktemp`,
+        # and reads every name as possibly unset: it used to go in after
+        # the Xvfb log and display file were made, so a signal in between
+        # would leave them with nothing to remove them. A window by
+        # reading; no cut in the sweep happened to land in it.
+        xvfb_pid=
+        xvfb_log=
+        xvfb_display_file=
+        xdpyinfo_out=
+        preamble_cleanup() {
+          if [ -n "$xvfb_pid" ]; then kill "$xvfb_pid" 2>/dev/null || true; fi
+          for f in "$xvfb_log" "$xvfb_display_file" "$xdpyinfo_out"; do
+            if [ -n "$f" ]; then rm -f "$f"; fi
+          done
+          if [ -n "$burl_ui_shim" ]; then rm -rf "$burl_ui_shim"; fi
+        }
+        trap preamble_cleanup EXIT
+        on_signal() {
+          trap "" TERM INT HUP
+          if [ -n "$harness_pid" ]; then
+            kill -TERM "$harness_pid" 2>/dev/null || true
+            wait "$harness_pid" 2>/dev/null || true
+          fi
+          exit "$1"
+        }
+        trap 'on_signal 143' TERM
+        trap 'on_signal 130' INT
+        trap 'on_signal 129' HUP
       '' + lib.optionalString hostGl ''
         if [ -n "''${BURL_RENDER_HOST_GL:-}" ]; then
           use_host_gl=1
@@ -361,7 +406,6 @@
           Xvfb -displayfd 3 -screen 0 1280x1024x24 +extension GLX +iglx \
             3>"$xvfb_display_file" >"$xvfb_log" 2>&1 &
           xvfb_pid=$!
-          trap 'kill $xvfb_pid 2>/dev/null || true; rm -f "$xvfb_log" "$xvfb_display_file" "''${xdpyinfo_out:-}"; if [ -n "$burl_ui_shim" ]; then rm -rf "$burl_ui_shim"; fi' EXIT
           # Poll rather than sleep a fixed amount: a fixed sleep is either
           # flaky on a loaded builder or wasteful on an idle one.
           for _ in $(seq 1 50); do
@@ -528,7 +572,14 @@
         DIFF_PIXELS=${./spec/render/diff-pixels.sh} \
         ${lib.optionalString (!goldenFromArg) "GOLDEN_DIR=${./spec/render/golden}"} \
         OUT_DIR=${outDir} \
-        bash ${./spec/render/harness.sh}
+        bash ${./spec/render/harness.sh} &
+        # In the background and waited for, not in the foreground: `wait`
+        # is interrupted by a caught signal, a foreground child is not, so
+        # this is what lets `softwareGlPreamble`'s handler pass a TERM on
+        # to the harness rather than leaving it orphaned. Its status is
+        # still the script's: a nonzero `wait` exits under errexit.
+        harness_pid=$!
+        wait "$harness_pid"
       '';
       # Same vendoring reason as backend/flake-module.nix: `shards install`
       # needs network access, which a nix build sandbox denies. Pinned to
