@@ -1898,6 +1898,18 @@ module Burl
         @link_status_refusal = message
       end
 
+      # Drops the footer's transient message, so the next frame shows the
+      # file line again. For an undo or a redo (plan 285 backlog,
+      # lane-footertruth): the message on screen is the claim of the action
+      # being reversed -- `linked 1 note to "Ghost"` stayed up after the
+      # rename it announced was undone -- and the footer must never repeat
+      # an undone action's claim. Cleared BEFORE the undo runs, so anything
+      # the undo itself has to say (a refusal) is what is left.
+      private def clear_status! : Nil
+        @link_status = nil
+        @link_status_refusal = nil
+      end
+
       def link_status_refusal : String?
         @link_status_refusal
       end

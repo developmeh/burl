@@ -3,3 +3,6 @@ mode Tree
 body_text Host [[Ghost::0de00000000000000000000000000006]] here.
 body_links_dangling none
 links_out Ghost
+# Plan 285 backlog (lane-footertruth): a redo does not resurrect the
+# undone announcement either; the footer is the file line.
+footer_file scenario.burl - 330.1 KB - 6 notes

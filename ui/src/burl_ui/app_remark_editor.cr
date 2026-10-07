@@ -185,6 +185,16 @@ module Burl
           @remark_notice = "remark not added: it is empty"
           return false
         end
+        # Plan 285 backlog (lane-footertruth): the note was archived -- by
+        # another program, while this editor was open -- so the remark is
+        # refused here, before the body flush and the annotate, as ONE
+        # refusal naming the note by title. Asking the backend first gave
+        # the card `note 9 is archived`, an internal id, and a dirty body
+        # would also have put its own message in the footer.
+        if archived_selection?
+          @remark_notice = archived_remark_notice
+          return false
+        end
         begin
           # Both writes refuse at once on a held lock rather than waiting
           # out `busy_timeout` with the window frozen (burl-ff, note 379;
@@ -209,7 +219,7 @@ module Burl
             @notes.annotate(note_id, line, text, Burl::DeviceId.current, at: pinned_remark_at)
           end
         rescue ex : Burl::Annotations::Error | Burl::NewerFileRefused | Burl::HeldElsewhereRefused
-          @remark_notice = "remark not added: #{ex.message} - your text is kept"
+          @remark_notice = archived_selection? ? archived_remark_notice : "remark not added: #{ex.message} - your text is kept"
           return false
         rescue SQLite3::Exception
           # burl-ff's F4: another process holding the write lock raised
@@ -322,6 +332,14 @@ module Burl
           RaylibWidgets::Clipboard.write(text)
           say_status!(REMARK_LINE_GONE)
         end
+      end
+
+      # The card's refusal for a remark on an archived note: the note's
+      # title, the read-only word the footer's chip uses, and that the
+      # text is kept (it is: the editor stays open with it).
+      private def archived_remark_notice : String
+        title = @tree.selected_row.try(&.item.title) || ""
+        %(remark not added: "#{title}" is read-only - your text is kept)
       end
 
       private def line_has_remarks?(line : String) : Bool
