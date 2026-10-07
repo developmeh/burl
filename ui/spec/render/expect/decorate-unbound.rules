@@ -1,0 +1,5 @@
+# Plan 186 slice 9, frame DM7: bound, then "none": the row is deleted
+# (the absence half of decorate-bound).
+mode Decorate
+binding divider none
+decorate_line divider - none (undecorated) - click another region, or Esc leaves

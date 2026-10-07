@@ -56,6 +56,9 @@ module Burl
         abstract def footer_marked_text : String?
         # The trigger was clicked this frame.
         abstract def footer_menu_pressed : Nil
+        # Draws Decorate mode's line in the file zone and returns what it
+        # drew, or nil when the zone shows the file (plan 186 slice 9).
+        abstract def footer_mode_line(x : Int32, text_y : Int32, max_w : Int32, size : Int32) : String?
         # What reached the framebuffer, for the manifest and for the
         # marked count's hit test.
         abstract def footer_drawn(file_text : String, save_text : String,
@@ -151,6 +154,15 @@ module Burl
           {x - CHIP_GAP - chips_x, 0}.max, rect.h - 4))
 
         file_x = menu.w + PAD
+        # Decorate mode (plan 186 slice 9, ADR-0024 §10): the mode line
+        # replaces the file details, as `footer.mode`, from the file zone's
+        # left edge to the chips. `footer.file` is not emitted on these
+        # frames, so a decoration bound to it never paints the mode line.
+        if mode_text = @host.footer_mode_line(file_x, text_y, chips_x - PAD - file_x, @font_size)
+          canvas.record("footer.mode", RaylibCompose::Rect.new(file_x, y + 2, chips_x - file_x, rect.h - 4))
+          @host.footer_drawn(mode_text, save_text, nil)
+          return
+        end
         file_text = Footer.truncate(@host.footer_file_details, chips_x - PAD - file_x) do |s|
           canvas.measure(s, @font_size)
         end

@@ -1,0 +1,6 @@
+# Entry: decorate is ignored while a rename is being typed -- the mode
+# and the typed name both stay (before the fix: mode Decorate, the
+# rename stranded).
+mode Rename
+rename_text Draft
+region_count footer.mode 0

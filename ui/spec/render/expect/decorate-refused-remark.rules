@@ -1,0 +1,5 @@
+# Entry: decorate is ignored while a remark is being typed; the remark
+# editor keeps the keyboard (its caret is still drawn).
+mode EditRemark
+region_count body.remark_caret 1
+region_count footer.mode 0

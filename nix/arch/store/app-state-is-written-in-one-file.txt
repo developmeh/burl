@@ -90,6 +90,7 @@
 @mode ui/src/burl_ui/app_burl_links.cr multi-writer
 @mode ui/src/burl_ui/app_conflicts.cr multi-writer
 @mode ui/src/burl_ui/app_context_menu.cr multi-writer
+@mode ui/src/burl_ui/app_decorate.cr multi-writer
 @mode ui/src/burl_ui/app_dictionary.cr multi-writer
 @mode ui/src/burl_ui/app_file_menu.cr multi-writer
 @mode ui/src/burl_ui/app_find.cr multi-writer

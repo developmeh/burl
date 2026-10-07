@@ -1,0 +1,6 @@
+# Plan 186 slice 9, frame DM8: no shaders in the file. The panel still
+# opens, with only "none" and two lines saying how a shader arrives.
+mode DecorateBind
+bind_rows none (undecorated)
+decorate_line divider - this file has no shaders - Esc leaves
+region panel.bind 419 249 362 182

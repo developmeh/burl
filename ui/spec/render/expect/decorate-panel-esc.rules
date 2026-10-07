@@ -1,0 +1,5 @@
+# Plan 186 slice 9: Esc in the bind panel goes back to picking, with the
+# selection moved to grain but nothing written.
+mode Decorate
+binding divider none
+region_count panel.bind 0

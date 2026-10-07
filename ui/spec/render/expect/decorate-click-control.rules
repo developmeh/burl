@@ -1,0 +1,5 @@
+# Plan 186 slice 9: the control for decorate-click-picks. The same
+# click with no Decorate mode selects row 3, so the click lands.
+mode Tree
+selected 3
+decorate_picked none

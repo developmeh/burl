@@ -6697,6 +6697,74 @@ annotations-row-scrolls	expand-all,edit-body,select-all,clipboard:- item 1\n- it
 annotations-row-scrolls-editing	expand-all,edit-body,select-all,clipboard:- item 1\n- item 2\n- item 3\n- item 4\n- item 5\n- item 6\n- item 7\n- item 8\n- item 9\n- item 10\n- item 11\n- item 12\n- item 13\n- item 14\n- item 15\n- item 16\n- item 17\n- item 18\n- item 19\n- item 20\n- item 21\n- item 22\n- item 23\n- item 24\n- item 25\n- item 26\n- item 27\n- item 28\n- item 29\n- item 30\n- item 31\n- item 32\n- item 33\n- item 34\n- item 35\n- item 36\n- item 37\n- item 38\n- item 39\n- item 40,paste,annotate:4:near the top,annotate:20:below the fold,click:640:305
 # The absence control for the section: a note with no remark draws none.
 annotations-none	expand-all,edit-body,select-all,clipboard:a line nobody remarked on,paste
+
+# --- plan 186 slice 9: Decorate mode, before the flip -----------------
+#
+# Frames DM2-DM9 (approved by Paul 2026-10-06), on frame DM0's world
+# (transclusion-embed-kinds-a, 1280x800). The mode is reachable only by
+# the `decorate` action until ShaderFeature::ENABLED flips; a script
+# pins the pointer with `decorate-pointer:x:y`. No "panels >" in the
+# mode line until slice 9b (coordinator, 2026-10-06).
+#
+# DM2: the mode is up, the pointer in the divider gap where no region is.
+decorate-mode-up	expand-all,down,decorate,decorate-pointer:390:300	4	1280x800
+# DM3: 3 px right of the 2 px divider, inside its 8 px padded pick strip.
+decorate-hover-edge	expand-all,down,decorate,decorate-pointer:383:300	4	1280x800
+# DM4: over a BACKLINKS row, one ] climbs to context...
+decorate-climb	expand-all,down,decorate,decorate-pointer:1120:112,decorate-climb	4	1280x800
+# ...and one [ comes back down.
+decorate-climb-back	expand-all,down,decorate,decorate-pointer:1120:112,decorate-climb,decorate-descend	4	1280x800
+# DM5: a click picks the divider; the bind panel lists the file's three
+# shaders by name (seeded), none compiled, "none" selected.
+decorate-bind-panel	expand-all,down,decorate,decorate-pointer:383:300,decorate-pick	4	1280x800
+# DM6: grain bound; the mode stays up (Paul, 2026-10-06).
+decorate-bound	expand-all,down,decorate,decorate-pointer:383:300,decorate-pick,bind-down,bind-commit	4	1280x800
+# DM7: bound, then picked again and "none" chosen: the row is gone.
+decorate-unbound	expand-all,down,decorate,decorate-pointer:383:300,decorate-pick,bind-down,bind-commit,decorate-pick,bind-up,bind-commit	4	1280x800
+# Esc in the panel goes back to picking and writes nothing.
+decorate-panel-esc	expand-all,down,decorate,decorate-pointer:383:300,decorate-pick,bind-down,escape	4	1280x800
+# DM8: a file with no shaders; the panel still opens, with "none".
+decorate-no-shaders	expand-all,down,decorate,decorate-pointer:383:300,decorate-pick	4	1280x800
+# ...and Bind is greyed: a commit there writes nothing and stays open.
+decorate-no-shaders-commit	expand-all,down,decorate,decorate-pointer:383:300,decorate-pick,bind-commit	4	1280x800
+# DM9: Esc leaves; the frame must be DM0's (transclusion-embed-kinds-a).
+decorate-left	expand-all,down,decorate,decorate-pointer:383:300,decorate-climb,escape	4	1280x800
+# You pick what you see (§10): at (190,340) drawer.filter is under
+# drawer.picker, which was drawn after it; area alone would pick the
+# hidden button. The pick reads the frame's regions in emission order.
+decorate-drawer-pick	search,search-filter,type:+burl,search-filter-accept,search-group-add,search-filter,type:+t0,search-filter-accept,search-filter,type:+t1,search-filter-accept,search-filter,type:+t2,search-filter-accept,search-filter,type:+t3,search-filter-accept,search-filter,type:+t4,search-filter-accept,search-filter,type:+t5,search-filter-accept,search-filter,type:+t6,search-filter-accept,search-filter,type:+t7,search-filter-accept,search-filter,type:+t8,search-filter-accept,search-filter,type:+t9,search-filter-accept,search-filter,decorate,decorate-pointer:190:340
+# A scripted click in Decorate mode picks (App#handle_click routes it
+# here), never acts: on a tree row it picks "tree" and the selection
+# stays on row 1. The control, the same click with no Decorate mode,
+# selects row 3 -- so this pair proves the click landed and was refused.
+decorate-click-picks	expand-all,down,decorate,click:100:84	4	1280x800
+decorate-click-control	expand-all,down,click:100:84	4	1280x800
+# burl-ff's D1 (note 390): Bind on a HELD file is refused, and the
+# refusal must be SEEN -- the mode line yields to a live footer status
+# for the status's frames. Held for the whole run (.hold: never).
+decorate-held-bind	expand-all,down,decorate,decorate-pointer:383:300,decorate-pick,bind-down,bind-commit	4	1280x800
+# ...and with the body pointer on a citation marker. A GUARD, not a
+# discriminator: it passes before and after the refusal became say_refusal!,
+# because the bind panel is a modal overlay and no hover hint is computed
+# under it. It pins the refusal winning if that ever changes.
+decorate-held-refusal-over-hint	expand-all,down,decorate,pointer:507:498,decorate-pointer:383:300,decorate-pick,bind-down,bind-commit	4	1280x800
+# Its control: the same pointer with no Decorate mode shows the hint, so
+# the pointer really is on the marker -- without it the guard guards nothing.
+decorate-hint-control	expand-all,down,pointer:507:498	4	1280x800
+# burl-ff's D2: the shader is deleted while the panel is open; Bind must
+# refuse, write nothing, say so, and drop the shader from the list.
+decorate-shader-deleted	expand-all,down,decorate,decorate-pointer:383:300,decorate-pick,bind-down,remote-shader-delete:grain,bind-commit	4	1280x800
+# Entry (coordinator, 2026-10-07): `decorate` is accepted from Tree,
+# EditBody and Search. From the editor it leaves through leave_body_editor!...
+decorate-from-editor	expand-all,down,edit-body,decorate	4	1280x800
+# ...and is ignored from Rename, EditGuidance and EditRemark, whose
+# drafts it would otherwise strand.
+decorate-refused-rename	expand-all,down,rename,type:Draft,decorate	4	1280x800
+decorate-refused-guidance	expand-all,down,toggle-guidance-box,edit-guidance,type:Always draft ,decorate	4	1280x800
+decorate-refused-remark	expand-all,down,edit-body,remark-plus:0,type:a draft remark,decorate	4	1280x800
+# Entered from Search (coordinator, 2026-10-07): the drawer stays open
+# on the way in, and Esc goes back to Search with it still open.
+decorate-search-esc	search,search-filter,type:+burl,search-filter-accept,search-group-add,search-filter,type:+t0,search-filter-accept,search-filter,type:+t1,search-filter-accept,search-filter,type:+t2,search-filter-accept,search-filter,type:+t3,search-filter-accept,search-filter,type:+t4,search-filter-accept,search-filter,type:+t5,search-filter-accept,search-filter,type:+t6,search-filter-accept,search-filter,type:+t7,search-filter-accept,search-filter,type:+t8,search-filter-accept,search-filter,type:+t9,search-filter-accept,search-filter,decorate,escape
 remark-remove-hover	expand-all,edit-body,select-all,clipboard:mine at the desk\na plain line under it\nthird line remarked,paste,annotate:0:is this still true after the 542 rebuild or did the page count move when it ran?,annotate:0:yes re-measured on 3bdcc200 and the rules line still holds,annotate:0:then note it in HANDOFF under the standing facts,annotate:2:check this against the golden before the lane is briefed,remark-toggle:0,pointer:705:133	4	1280x800
 remark-remove-control-hovered	expand-all,edit-body,select-all,clipboard:mine at the desk\na plain line under it\nthird line remarked,paste,annotate:0:is this still true after the 542 rebuild or did the page count move when it ran?,annotate:0:yes re-measured on 3bdcc200 and the rules line still holds,annotate:0:then note it in HANDOFF under the standing facts,annotate:2:check this against the golden before the lane is briefed,remark-toggle:0,pointer:1010:104	4	1280x800
 remark-removed	expand-all,edit-body,select-all,clipboard:mine at the desk\na plain line under it\nthird line remarked,paste,annotate:0:is this still true after the 542 rebuild or did the page count move when it ran?,annotate:0:yes re-measured on 3bdcc200 and the rules line still holds,annotate:0:then note it in HANDOFF under the standing facts,annotate:2:check this against the golden before the lane is briefed,remark-toggle:0,remark-remove:0:1	4	1280x800

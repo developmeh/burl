@@ -57,7 +57,7 @@ describe "the kit's panel declarations (#571)" do
 
   it "answers for exactly the modes with an overlay" do
     panels.keys.map(&.to_s).sort.should eq %w[
-      Conflicts ContextMenu FileBrowser FileMenu Help IconPicker ImportPick
+      Conflicts ContextMenu DecorateBind FileBrowser FileMenu Help IconPicker ImportPick
       LineConflict MergeEditor MergePreview SectionMenu Serve Settings
       SpellMenu ThemeEditor Tracing ViewMenu
     ]
@@ -66,7 +66,7 @@ describe "the kit's panel declarations (#571)" do
   it "has every region-declaring panel promise its name, in the panel namespace, and its ring" do
     declaring = panels.values.select(&.region?)
     declaring.map(&.name).sort.should eq %w[
-      panel.conflicts panel.file_browser panel.help panel.import_pick
+      panel.bind panel.conflicts panel.file_browser panel.help panel.import_pick
       panel.line_conflict panel.merge_editor panel.merge_preview panel.serve
       panel.settings panel.theme_editor panel.tracing
     ]
@@ -102,7 +102,7 @@ end
 describe "App#mode_answer (#571 slice 5)" do
   # Nine since plan 185 S2d's `EditRemark`: a remark is typed inline in
   # its card, inside the body's edit view, and covers nothing.
-  it "answers every mode, and the modes without a panel are exactly the nine that only update" do
+  it "answers every mode, and the modes without a panel are exactly the ten that only update" do
     host_modes = [] of String
     panel_modes = [] of String
     with_app do |app|
@@ -113,8 +113,8 @@ describe "App#mode_answer (#571 slice 5)" do
         end
       end
     end
-    host_modes.sort.should eq %w[Dictionary EditBody EditGuidance EditRemark Find Rename Search Tasks Tree]
-    panel_modes.size.should eq Burl::UI::App::Mode.values.size - 9
+    host_modes.sort.should eq %w[Decorate Dictionary EditBody EditGuidance EditRemark Find Rename Search Tasks Tree]
+    panel_modes.size.should eq Burl::UI::App::Mode.values.size - 10
     (host_modes + panel_modes).sort.should eq Burl::UI::App::Mode.values.map(&.to_s).sort
   end
 end

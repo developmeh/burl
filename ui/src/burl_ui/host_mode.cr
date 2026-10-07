@@ -20,6 +20,7 @@ module Burl
         Tasks
         Search
         Dictionary
+        Decorate
       end
 
       module Host

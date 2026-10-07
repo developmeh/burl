@@ -1,0 +1,4 @@
+# Control for decorate-held-refusal-over-hint: (507,498) is on the "1"
+# citation marker, so with nothing else live the footer carries its hint.
+mode Tree
+footer_file 1  Welcome

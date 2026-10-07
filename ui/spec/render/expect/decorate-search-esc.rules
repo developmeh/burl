@@ -1,0 +1,5 @@
+# Entered from Search, Esc lands back in Search with the drawer open --
+# where it came from (mechanics, no frame says; coordinator 2026-10-07).
+mode Search
+region_count drawer 1
+region_count footer.mode 0

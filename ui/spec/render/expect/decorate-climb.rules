@@ -1,0 +1,9 @@
+# Plan 186 slice 9, frame DM4: over a BACKLINKS row, one ] climbs from
+# context.backlinks to context; the mode line shows the chain.
+mode Decorate
+decorate_current context
+decorate_chain context.backlinks < context
+decorate_line context.backlinks < context - [ goes back down - click to bind context - Esc leaves
+region footer.mode 72 782 1065 16
+region_count footer.file 0
+region_count decorate.outline 8

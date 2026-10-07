@@ -284,6 +284,7 @@ module Burl
         footer.save
         footer.chips
         footer.marked
+        footer.mode
         drawer
         drawer.search
         drawer.filter
@@ -314,6 +315,11 @@ module Burl
         panel.import_pick.border
         panel.tracing
         panel.tracing.border
+        panel.bind
+        panel.bind.border
+        decorate
+        decorate.outline
+        decorate.tag
       ]
 
       # **Names that are decided but have no pixels yet** (#492).
@@ -406,6 +412,74 @@ module Burl
       # The plural is the point -- see the module docs on `body.caret`.
       def self.all_named(regions : Array(Region), name : String) : Array(Region)
         regions.select { |r| r.name == name }
+      end
+
+      # --- Decorate mode's pick (plan 186 slice 9, ADR-0024 §10) ---------
+      #
+      # `.innermost` is the rule the render rules and the manifest use, on
+      # the DRAWN rectangles. Decorate mode picks by a wider rule, and only
+      # Decorate mode does -- "what is *recorded* and *asserted* stays the
+      # drawn rectangle" (§10):
+      #
+      #   1. **An 8 px minimum target.** A region thinner than PICK_MIN in
+      #      either dimension is hit on a strip padded out to PICK_MIN about
+      #      its centre, so the 2 px divider and the 1 px rules can be
+      #      pointed at.
+      #   2. **You pick what you see.** A region is not hit where a region
+      #      emitted AFTER it, larger than it and not its ancestor by name,
+      #      also contains the point: that later region was drawn over it.
+      #      §10's case is `drawer.picker` (23040 px) drawn over
+      #      `drawer.filter` (1254 px) -- area alone would pick the button
+      #      nobody can see. A later, larger region that IS an ancestor
+      #      (`footer` after `footer.rule`) contains it rather than covers
+      #      it, which is what the name's dot already says.
+      #   3. **Smallest padded area wins**, measured on the padded
+      #      rectangle, which is what the pointer hit; the first on a tie,
+      #      `.innermost`'s own tie rule, so `panel.<mode>` wins over
+      #      `panel` (§10).
+      #
+      # The order a region list arrives in is therefore load-bearing for
+      # rule 2 -- see `#frame_regions`, which is layout regions and then
+      # drawn regions in draw order.
+      PICK_MIN = 8
+
+      # The rectangle Decorate mode hit-tests: the region itself, or for a
+      # thin one, a strip PICK_MIN wide about its centre.
+      def self.pick_rect(r : Region) : Region
+        x, w = r.w < PICK_MIN ? {r.x + r.w // 2 - PICK_MIN // 2, PICK_MIN} : {r.x, r.w}
+        y, h = r.h < PICK_MIN ? {r.y + r.h // 2 - PICK_MIN // 2, PICK_MIN} : {r.y, r.h}
+        Region.new(r.name, x, y, w, h)
+      end
+
+      # Is `name` an ancestor of `other` by the dotted names: `footer` of
+      # `footer.rule`, `panel` of `panel.settings.border`.
+      def self.ancestor_name?(name : String, other : String) : Bool
+        other.size > name.size && other.starts_with?(name) && other[name.size] == '.'
+      end
+
+      # The regions a pick at (px, py) can reach, innermost first: the
+      # chain `]` climbs and `[` comes back down. One entry per name (a
+      # set-valued name such as a border answers once), in the order of
+      # rule 3.
+      def self.pick_chain(regions : Array(Region), px : Int32, py : Int32) : Array(Region)
+        hits = [] of {Int32, Region}
+        regions.each_with_index do |r, i|
+          next unless pick_rect(r).contains?(px, py)
+          covered = (i + 1...regions.size).any? do |j|
+            later = regions[j]
+            later.contains?(px, py) && later.area > r.area && !ancestor_name?(later.name, r.name)
+          end
+          hits << {i, r} unless covered
+        end
+        seen = Set(String).new
+        hits.sort_by { |(i, r)| {pick_rect(r).area, i} }
+          .map(&.[1])
+          .select { |r| seen.add?(r.name) }
+      end
+
+      # The region a press at (px, py) picks in Decorate mode, or nil.
+      def self.pick(regions : Array(Region), px : Int32, py : Int32) : Region?
+        pick_chain(regions, px, py).first?
       end
     end
   end

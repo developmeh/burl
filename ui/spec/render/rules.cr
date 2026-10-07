@@ -402,6 +402,14 @@ class Manifest
   # note`, a missing line's with `(line missing)`. Empty where the
   # section is not drawn, and for a manifest that predates it.
   getter citations : Array(String)
+  # Decorate mode (plan 186 slice 9): see `#decorate_manifest`.
+  getter decorate_current : String
+  getter decorate_picked : String
+  getter decorate_line : String
+  getter decorate_chain : Array(String)
+  getter bind_rows : Array(String)
+  getter bind_selected : Int32
+  getter bindings : Hash(String, String)
   # Its ANNOTATIONS rows, as drawn (plan 185 slice 3), and the header
   # button's label (`""` with none). Empty for a manifest that predates them.
   getter annotations : Array(String)
@@ -811,6 +819,14 @@ class Manifest
     @attachments = j["attachments"]?.try(&.as_a.map(&.as_s)) || [] of String
     @links_out = j["links_out"]?.try(&.as_a.map(&.as_s)) || [] of String
     @citations = j["citations"]?.try(&.as_a.map(&.as_s)) || [] of String
+    dec = j["decorate"]?
+    @decorate_current = dec.try(&.["current"]?).try(&.as_s?) || ""
+    @decorate_picked = dec.try(&.["picked"]?).try(&.as_s?) || ""
+    @decorate_line = dec.try(&.["line"]?).try(&.as_s?) || ""
+    @decorate_chain = dec.try(&.["chain"]?).try(&.as_a.map(&.as_s)) || [] of String
+    @bind_rows = dec.try(&.["bind_rows"]?).try(&.as_a.map(&.as_s)) || [] of String
+    @bind_selected = dec.try(&.["bind_selected"]?).try(&.as_i) || -1
+    @bindings = dec.try(&.["bindings"]?).try(&.as_h.transform_values(&.as_s)) || {} of String => String
     @annotations = j["annotations"]?.try(&.as_a.map(&.as_s)) || [] of String
     @annotations_toggle = j["annotations_toggle"]?.try(&.as_s) || ""
     @body_scroll = j["body_scroll"]?.try(&.as_i) || -1
@@ -3874,6 +3890,43 @@ class Rules
         want_annotations_toggle = "" if want_annotations_toggle == "none"
         check "annotations_toggle: expected #{want_annotations_toggle.inspect}, got #{@manifest.annotations_toggle.inspect}" do
           @manifest.annotations_toggle == want_annotations_toggle
+        end
+      when "decorate_current", "decorate_picked", "decorate_line", "decorate_chain"
+        # Decorate mode's manifest (plan 186 slice 9): the region the
+        # pointer names (after any climb), the region a click picked, the
+        # mode line's words, and the chain under the pointer innermost
+        # first joined with " < ". `none` for an absent value.
+        want_decorate = line.split(' ', 2)[1]? || ""
+        want_decorate = "" if want_decorate == "none"
+        got_decorate = case parts[0]
+                       when "decorate_current" then @manifest.decorate_current
+                       when "decorate_picked"  then @manifest.decorate_picked
+                       when "decorate_line"    then @manifest.decorate_line
+                       else                         @manifest.decorate_chain.join(" < ")
+                       end
+        check "#{parts[0]}: expected #{want_decorate.inspect}, got #{got_decorate.inspect}" do
+          got_decorate == want_decorate
+        end
+      when "bind_rows"
+        # The bind panel's list, comma-separated, "none (undecorated)" first.
+        want_bind_rows = (line.split(' ', 2)[1]? || "").split(',').map(&.strip).reject(&.empty?)
+        check "bind_rows: expected #{want_bind_rows.inspect}, got #{@manifest.bind_rows.inspect}" do
+          @manifest.bind_rows == want_bind_rows
+        end
+      when "bind_selected"
+        # The selected row of the bind panel; -1 when no panel is up.
+        want_bind_selected = parts[1].to_i
+        check "bind_selected: expected #{want_bind_selected}, got #{@manifest.bind_selected}" do
+          @manifest.bind_selected == want_bind_selected
+        end
+      when "binding"
+        # `binding <region> <shader>` -- the bindings table, read back by
+        # the app after the frame; `none` for a region with no row.
+        binding_region = parts[1]
+        want_binding = parts[2]? || "none"
+        got_binding = @manifest.bindings[binding_region]? || "none"
+        check "binding #{binding_region}: expected #{want_binding}, got #{got_binding}" do
+          got_binding == want_binding
         end
       when "citations"
         # The CONTEXT column's CITATIONS rows (plan note 188, slice 6, frame

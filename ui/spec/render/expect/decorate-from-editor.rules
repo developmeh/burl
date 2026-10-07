@@ -1,0 +1,4 @@
+# Entry (coordinator, 2026-10-07): from EditBody, decorate leaves the
+# editor the ordinary way (leave_body_editor!) and enters the mode.
+mode Decorate
+region_count footer.mode 1

@@ -1,0 +1,4 @@
+# Plan 186 slice 9: Bind is greyed with no shaders -- a commit writes
+# nothing and the panel stays.
+mode DecorateBind
+binding divider none

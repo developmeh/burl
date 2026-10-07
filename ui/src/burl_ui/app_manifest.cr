@@ -61,6 +61,7 @@ module Burl
             manifest_body(j)
             manifest_body_state(j)
             manifest_tree(j)
+            decorate_manifest(j)
           end
         end)
         puts "burl: wrote manifest #{path} (#{@drawn_rows.size} rows)"

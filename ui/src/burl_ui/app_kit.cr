@@ -187,6 +187,7 @@ module Burl
         in Mode::ViewMenu     then kit_panel(HostPanel::Id::ViewMenu)
         in Mode::SectionMenu  then kit_panel(HostPanel::Id::SectionMenu)
         in Mode::SpellMenu    then kit_panel(HostPanel::Id::SpellMenu)
+        in Mode::DecorateBind then kit_panel(HostPanel::Id::Bind)
           # --- the modes that cover nothing, named rather than defaulted ---
           #
           # **`in` with no `else`, and it is the guard this method's own
@@ -241,6 +242,7 @@ module Burl
         in Mode::Tasks        then host_mode(HostMode::Id::Tasks)
         in Mode::Search       then host_mode(HostMode::Id::Search)
         in Mode::Dictionary   then host_mode(HostMode::Id::Dictionary)
+        in Mode::Decorate     then host_mode(HostMode::Id::Decorate)
         end
       end
 
@@ -278,6 +280,7 @@ module Burl
         in .tasks?         then update_tasks
         in .search?        then update_search
         in .dictionary?    then update_dictionary
+        in .decorate?      then update_decorate
         in .edit_guidance? then update_edit_guidance
           # Never `update_edit_body`, which is the whole of plan 185 S2d's
           # invariant: the body's keys and its caret block are not asked
@@ -315,7 +318,7 @@ module Burl
         in .section_menu?, .view_menu? then KitLayer::AboveContext
         in .file_browser?              then KitLayer::AboveFooter
         in .icon_picker?, .settings?, .theme_editor?, .conflicts?, .merge_editor?,
-           .serve?, .merge_preview?, .import_pick?, .tracing?, .file_menu?, .context_menu?
+           .serve?, .merge_preview?, .import_pick?, .tracing?, .file_menu?, .context_menu?, .bind?
           KitLayer::Floating
         end
       end
@@ -435,6 +438,7 @@ module Burl
         in .view_menu?     then popup_bounds(@view_menu)
         in .section_menu?  then section_menu_bounds
         in .spell_menu?    then popup_bounds(@spell_menu)
+        in .bind?          then bind_panel_bounds
         end
       end
 
@@ -456,6 +460,7 @@ module Burl
         in .view_menu?     then draw_view_menu
         in .section_menu?  then draw_section_menu
         in .spell_menu?    then draw_spell_menu
+        in .bind?          then draw_bind_panel
         end
       end
 
@@ -477,6 +482,7 @@ module Burl
         in .view_menu?     then update_view_menu
         in .section_menu?  then update_section_menu
         in .spell_menu?    then update_spell_menu
+        in .bind?          then update_decorate_bind
         end
       end
 

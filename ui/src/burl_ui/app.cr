@@ -98,6 +98,15 @@ module Burl
         # the keyboard, which is the slice's invariant. See
         # `app_remark_editor.cr`.
         EditRemark
+        # Decorate mode (plan 186 slice 9, ADR-0024 §10): every press picks
+        # a region rather than acting on it. Covers nothing; see
+        # `app_decorate.cr`. Reachable only by the `decorate` action until
+        # `ShaderFeature::ENABLED` flips.
+        Decorate
+        # Decorate mode's bind panel (`panel.bind`), floating over the
+        # frame. Its own mode on `SpellMenu`'s reasoning: a different
+        # surface owns the input, and Esc leads back to `Decorate`.
+        DecorateBind
         Settings
         ContextMenu
         # The CONTEXT column's view-menu button (#403, #441): a small
@@ -2223,6 +2232,9 @@ module Burl
       # width -- squeezing burl and widening it again returns the column
       # the person chose.
       private def drive_splitters! : Nil
+        # Decorate mode repurposes every press (plan 186 slice 9): a press
+        # on the divider picks it, it does not start a drag.
+        return if decorating? && !@splitter.dragging? && !@context_splitter.dragging?
         down = Raylib::MouseButton::Left.down?
         mouse_x = Raylib.get_mouse_x
         column_coord = (@window_w - mouse_x).clamp(0, context_pane_ceiling)
@@ -5084,7 +5096,8 @@ module Burl
         # order here is about which is ASKED first rather than about
         # occlusion -- and each returns false for a press outside
         # itself, so the chain is an ordering and not a priority.
-        unless update_guidance_offer || update_shader_offer
+        # In Decorate mode the offer strips are regions to pick, not buttons.
+        if decorating? || !(update_guidance_offer || update_shader_offer)
           # Every mode's update, from the one registry (#571 slice 5,
           # `App#mode_answer` in `app_kit.cr`): a panel through its kit
           # declaration, a mode that opens nothing through its own update.

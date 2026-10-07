@@ -1,0 +1,6 @@
+# Plan 186 slice 9, frame DM6: grain bound. One row in bindings, and
+# the mode stays up (Paul, 2026-10-06). Pre-flip nothing paints it.
+mode Decorate
+binding divider grain
+decorate_line divider - bound to grain - click another region, or Esc leaves
+region_count panel.bind 0

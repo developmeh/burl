@@ -1,0 +1,7 @@
+# burl-ff's D2: grain is deleted while the panel is open. Bind re-checks
+# inside its write (Bindings#set_if_shader_exists), refuses, writes no
+# dangling binding, says so, and drops grain from the list.
+mode DecorateBind
+binding divider none
+footer_file binding not saved: grain no longer exists
+bind_rows none (undecorated), inkpool, wobble
