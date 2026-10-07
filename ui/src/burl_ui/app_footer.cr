@@ -266,7 +266,7 @@ module Burl
         drag_status_text || citation_hover_text || embed_follow_hover_text || unreadable_text || held_notice_text || serve_notice_text || serving_status_text || link_status_text ||
           spans_unreadable_text || tracing_notice_text || external_change_text || Footer.file_details(
           @db_file_size ? File.basename(@db.path) : nil, @db_file_size, @note_count,
-          @queued_conflicts, @queued_write_conflicts)
+          @queued_conflicts, @queued_write_conflicts, @remarked_lines)
       end
 
       # `serving 127.0.0.1:7373 - code 123456 (18s)` (#394), for as long

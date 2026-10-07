@@ -1,0 +1,21 @@
+# Plan 185 S2a, frame A2: remarks on lines 0 (two) and 2 (one), seeded
+# through the real `Notes#annotate`; no hover.
+#
+# `remarks_marked` is what the gutter drew and `remarked_lines` is the
+# file-wide count the footer prints -- two numbers, because asserting
+# only the second would pass with the marks on a note nobody is looking
+# at. Each mark sits at the gutter's RIGHT edge (x 413 = pane 400 + 16 -
+# 3), so #338's conflict bar and digit keep the left half.
+mode EditBody
+body_text mine at the desk\na plain line under it\nthird line remarked
+remarks_marked 2
+remarked_lines 2
+region body.remark_mark 413 8 3 22
+region body.remark_mark 413 52 3 22
+# No hover, so neither hover ink is drawn: the absence half of the
+# hover scenarios below.
+remark_hover_row -1
+remark_plus false
+remark_count 0
+write_conflicts_marked 0
+footer_file scenario.burl - 330.1 KB - 6 notes - 2 remarked lines

@@ -9,4 +9,4 @@ footer_save guidance not saved
 
 # The line under the box, wrapped to three rows in the 160 px pane:
 # clipped, it would lose "your text is still here".
-region body.guidance.error 406 87 146 66
+region body.guidance.error 422 65 131 88

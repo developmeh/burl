@@ -177,3 +177,30 @@ describe "a custom scheme's burl02 on disk" do
     settings.custom_theme_burl02_hex.should be_nil
   end
 end
+
+# `burl03`, the remark ink (plan 185 S2a; coordinator, 2026-10-06): the
+# amber of an annotation's gutter mark. BURL sets it because its base09
+# is the maroon of strings and errors; every other scheme derives base09,
+# which base16 means as orange.
+describe "Theme#remark_ink" do
+  it "is BURL's burl03, the frames' amber, because BURL's base09 is maroon" do
+    Theme::BURL.burl03.should eq RGB.new(208, 138, 26)
+    Theme::BURL.remark_ink.to_hex.should eq "#d08a1a"
+    Theme::BURL.remark_ink.should_not eq Theme::BURL.base09
+  end
+
+  it "derives base09 for a scheme that does not set it" do
+    Theme::SOLARIZED_LIGHT.burl03.should be_nil
+    Theme::SOLARIZED_LIGHT.remark_ink.should eq Theme::SOLARIZED_LIGHT.base09
+    Theme::ONE_LIGHT.burl03.should be_nil
+    Theme::ONE_LIGHT.remark_ink.should eq Theme::ONE_LIGHT.base09
+  end
+
+  it "survives #with_slot and .derive, and a custom scheme restores its parent's" do
+    Theme::BURL.with_slot(9, RGB.hex("#000000")).burl03.should eq RGB.new(208, 138, 26)
+    Theme.derive(Theme::BURL).burl03.should eq RGB.new(208, 138, 26)
+    Theme.restore("burl", Theme::BURL.slots.map(&.to_hex), nil).burl03.should eq RGB.new(208, 138, 26)
+    # Never BURL's by fallback: an unresolvable parent derives its own.
+    Theme.restore("no-such-scheme", Theme::ONE_LIGHT.slots.map(&.to_hex), nil).burl03.should be_nil
+  end
+end

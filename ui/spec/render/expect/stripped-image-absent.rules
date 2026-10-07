@@ -23,7 +23,7 @@ row 2 title Examples
 # the distinction #309 added the field for and which no golden can
 # make on its own.
 body_text ![Test card](test-card.png) after the picture
-body_drawn Test card [image\nabsent: test-card.png]\nafter the picture
+body_drawn Test card [image\nabsent:\ntest-card.png] after\nthe picture
 
 # `absent`, from `ImageFailure#label`, and this line is the regression
 # test for a real bug this scenario found.
@@ -41,14 +41,14 @@ body_drawn Test card [image\nabsent: test-card.png]\nafter the picture
 # apology twice. A repeat is a wrap, not a duplicate -- and the count is
 # itself an assertion, since a build that drew the marker on one row and
 # left the second blank would report one.
-body_images test-card.png:absent, test-card.png:absent
+body_images test-card.png:absent, test-card.png:absent, test-card.png:absent
 
 # Three, not eight, and the number is the assertion `body-image-missing`
 # makes for its own case: only a *drawn* thumbnail reserves rows under
 # itself. `body-image-inline` reports 8 for this identical body when the
 # bytes are there. A build that reserved height for a picture it could
 # not draw would push the prose past a gap with nothing in it.
-body_lines 3
+body_lines 4
 
 # **This line was the bug and is now the fix (#343).** It is the one
 # assertion in the suite that had to move, and it moved in the

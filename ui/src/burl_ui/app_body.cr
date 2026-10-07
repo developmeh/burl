@@ -3041,6 +3041,7 @@ module Burl
         # what was drawn, so a frame that draws none must leave none
         # behind for a click to find.
         @drawn_body_marks.clear
+        reset_drawn_remarks!
         # #309's manifest field, cleared on the same terms as the count
         # beside it: only `#draw_structured` fills it, so a frame in the
         # editor or on the plain path reports no structural rendering
@@ -3199,6 +3200,10 @@ module Burl
           v = rows.visual_of(i)
           next if v < @body_scroll.offset || v >= @body_scroll.offset + body_visible_rows
           y = rows.y_of(v, @body_scroll.offset, body_text_top)
+          # Plan 185 S2a: the hovered line's band, first, because
+          # everything else on the row -- marks, selection, text -- is
+          # drawn on top of it.
+          draw_body_line_tint(wl, y)
           # #338: the conflict mark for this line, in the gutter
           # `#body_text_x` reserved. Before the text rather than after
           # it, so a marked line's ink is drawn in reading order; it
@@ -3206,6 +3211,9 @@ module Burl
           # column nothing else may draw in.
           draw_body_mark(@body_editor.line_id(wl.logical_row),
             wl.start_col.zero?, y)
+          # ...and its neighbour in the right half: the remark mark, the
+          # faint "+" or the hover's count (app_annotations.cr).
+          draw_body_remark(wl, y)
           # One `draw_text` per coloured run rather than one per line --
           # markdown tokens for most notes, rich-text spans for a
           # richtext one. Both branches produce the same

@@ -186,6 +186,27 @@ describe Burl::Annotations do
       end
     end
 
+    # Plan 185 S2a: the footer's "N remarked lines" -- LINES, file-wide,
+    # live only. Two remarks on one line are one; a second note counts;
+    # a retired remark has no line to mark.
+    it "counts lines with a live remark across the file, not remarks" do
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        a = notes.create(nil, "Alpha", body: "one\ntwo\nthree")
+        b = notes.create(nil, "Beta", body: "four")
+        db.remarked_line_count.should eq(0)
+        ids = line_ids(notes, a.id)
+        notes.annotate(a.id, ids[0], "first", AUTHOR)
+        notes.annotate(a.id, ids[0], "second on the same line", AUTHOR)
+        notes.annotate(a.id, ids[2], "third line", AUTHOR)
+        notes.annotate(b.id, line_ids(notes, b.id)[0], "other note", AUTHOR)
+        db.remarked_line_count.should eq(3)
+
+        notes.set_body(a.id, "one\ntwo")
+        db.remarked_line_count.should eq(2)
+      end
+    end
+
     # `Blocks#delete` does not call `WriteConflicts.sweep!`. A design that
     # put the retirement beside the sweep would leave this remark live on
     # a line that no longer exists.

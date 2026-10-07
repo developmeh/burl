@@ -43,5 +43,5 @@ rows 6
 selected 1
 mode Tree
 row 1 title Getting started
-region body.guidance 400 10 160 143
-guidance_scroll 8 13 5
+region body.guidance 416 10 144 143
+guidance_scroll 9 15 5

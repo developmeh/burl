@@ -34,4 +34,4 @@ body_text # Heading\n\nPlain with **strong** and *emphasis*.\n\n- a list item\n-
 # frame that is neither a strip nor a wrap: the rule is *rendered*,
 # from four characters into a spaced run the pane draws as a divider.
 # Nothing else in this file could have caught that changing.
-body_drawn Heading\n\nPlain with strong and\nemphasis.\n\n- a list item\n- another one\n\n- - - - -\n\ncrystal\n# a comment\ndef greet\n  puts "hi"\nend
+body_drawn Heading\n\nPlain with strong\nand emphasis.\n\n- a list item\n- another one\n\n- - - - -\n\ncrystal\n# a comment\ndef greet\n  puts "hi"\nend

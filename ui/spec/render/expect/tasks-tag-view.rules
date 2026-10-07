@@ -9,8 +9,8 @@ tasks_tags +burl, +family, @desk,, @errands, @phone
 
 rows 2
 selected 0
-body_drawn Second root note\n[ ] Write the +burl\ndesign addendum\n@desk, see [[Getting\nstarted]]\n[ ] (B) Review the\nrender goldens +burl
-body_lines 7
+body_drawn Second root note\n[ ] Write the +burl\ndesign addendum\n@desk, see\n[[Getting started]]\n[ ] (B) Review the\nrender goldens\n+burl
+body_lines 8
 
 # The pane is declared as `body.results` (ADR-0041 §2), not `body`: a
 # held reference is the third state, and no editor rule is asked here.

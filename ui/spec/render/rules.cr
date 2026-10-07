@@ -524,6 +524,14 @@ class Manifest
   getter write_conflicts_queued : Int32
   getter write_conflicts_marked : Int32
   getter write_conflict_hover : Bool
+  # Plan 185 S2a's remark marks: the file-wide line count behind the
+  # footer, the marks this frame drew, the hovered line, and which hover
+  # ink it drew (the faint "+" or the count).
+  getter remarked_lines : Int32
+  getter remarks_marked : Int32
+  getter remark_hover_row : Int32
+  getter remark_plus : Bool
+  getter remark_count : Int32
   # Is the pointer being offered a link or a checkbox (#514)?
   #
   # The manifest's only report of something burl does NOT paint: the
@@ -845,6 +853,15 @@ class Manifest
     @write_conflicts_queued = write_conflicts.try(&.["queued"].as_i) || 0
     @write_conflicts_marked = write_conflicts.try(&.["marked"].as_i) || 0
     @write_conflict_hover = write_conflicts.try(&.["hover"]?.try(&.as_bool)) || false
+    # Defaulted on `write_conflicts`' terms: written by the same method,
+    # so every manifest this build writes carries it, and "absent" can
+    # only mean a manifest from before plan 185 S2a, which drew none.
+    remarks = j["remarks"]?
+    @remarked_lines = remarks.try(&.["lines"].as_i) || 0
+    @remarks_marked = remarks.try(&.["marked"].as_i) || 0
+    @remark_hover_row = remarks.try(&.["hover_row"].as_i) || -1
+    @remark_plus = remarks.try(&.["plus"].as_bool) || false
+    @remark_count = remarks.try(&.["count"].as_i) || 0
     # **Required, not defaulted**, for the reason `body_links`' `dangling`
     # is (#97). `j["body_link_cursor"]?.try(&.as_bool?) || false` makes a
     # manifest that never emitted the field indistinguishable from a frame
@@ -1986,6 +2003,28 @@ class Rules
         hover_want = parts[1] == "true"
         check "write_conflict_hover: expected #{hover_want}, got #{@manifest.write_conflict_hover}" do
           @manifest.write_conflict_hover == hover_want
+        end
+      when "remarked_lines", "remarks_marked", "remark_hover_row", "remark_count"
+        # Plan 185 S2a. `remarked_lines` is file-wide (the footer's);
+        # `remarks_marked` is the marks this frame drew, so a scenario
+        # asserting only the first would pass with the marks on a note
+        # nobody is looking at. The hover is pinned by `line-hover:N`,
+        # which photographs a hover and says nothing about whether
+        # hovering works -- that is the real-display pass's.
+        remark_want = parts[1].to_i
+        remark_got = case parts[0]
+                     when "remarked_lines"   then @manifest.remarked_lines
+                     when "remarks_marked"   then @manifest.remarks_marked
+                     when "remark_hover_row" then @manifest.remark_hover_row
+                     else                         @manifest.remark_count
+                     end
+        check "#{parts[0]}: expected #{remark_want}, got #{remark_got}" do
+          remark_got == remark_want
+        end
+      when "remark_plus"
+        plus_want = parts[1] == "true"
+        check "remark_plus: expected #{plus_want}, got #{@manifest.remark_plus}" do
+          @manifest.remark_plus == plus_want
         end
       when "body_link_cursor"
         # `body_link_cursor true|false` -- whether the pointer is being

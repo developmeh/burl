@@ -8,7 +8,7 @@ tasks_tags +burl, +family, @desk,, @errands, @phone
 
 rows 2
 selected 0
-body_drawn Second root note\n[ ] Write the +burl\ndesign addendum\n@desk, see [[Getting\nstarted]]
+body_drawn Second root note\n[ ] Write the +burl\ndesign addendum\n@desk, see\n[[Getting started]]
 body_lines 5
 
 # The pane is declared as `body.results` (ADR-0041 §2), not `body`: a

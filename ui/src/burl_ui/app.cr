@@ -2941,6 +2941,10 @@ module Burl
         # above can be trusted to notice: the mark has to be asked for
         # off the count the merge returned.
         refresh_body_conflicts! if merge.conflicts > 0
+        # Plan 185 S2a: every flush, not only a colliding one -- a flush
+        # that deletes a remarked line retires its remark (the triggers on
+        # `blocks`), and the mark has to go with it.
+        refresh_body_remarks!
         # The flush is what turned the typed text into `links` rows
         # (`Notes#set_body` -> `#sync_links!`), so it is also when the
         # links that resolved to *nothing* can have changed. Recomputed
@@ -3110,6 +3114,7 @@ module Burl
         # off the version bump instead, which is the fact that is
         # actually true: something wrote to this file.
         refresh_body_conflicts!
+        refresh_body_remarks!
         # ...and the saved-view band (#507), hoisted here for the reason
         # the two lines above were (#543).
         # Why: docs/design/app/external-change.md#wrong-gate
@@ -3400,6 +3405,7 @@ module Burl
         # method is the selection load *and* the reload, so once covers
         # both -- the same sentence the block ids above are seeded under.
         refresh_body_conflicts!
+        refresh_body_remarks!
         # The **entry snapshot**: block id to the text that block held
         # when this buffer was built (#292). It looks like `@body_base`
         # under another name, and the difference is the whole of why it
@@ -4685,7 +4691,8 @@ module Burl
                        # a gutter (#338), and a wrap computed against the
                        # full pane would run the last column of every
                        # line past the right margin `body_right_margin`
-                       # asserts. Zero-width gutter for every other note,
+                       # asserts. Zero-width gutter for every other note
+                       # that is not markdown (plan 185 S2a),
                        # so this is the same number it always was.
                        RaylibWidgets::TextEditor::WrapWidth.pixels(
                          body_text_width, body_wrap_key(tokens), body_measure_with(tokens))
@@ -5034,6 +5041,8 @@ module Burl
         # and computing it inside one mode's arm would make the hover
         # wink out the moment the person did anything.
         update_body_conflict_hover
+        # Plan 185 S2a's line hover, on the same terms.
+        update_body_line_hover
 
         # Everything this frame writes to the database, in one place and
         # under one rescue and one backoff (#313) -- the twin of the

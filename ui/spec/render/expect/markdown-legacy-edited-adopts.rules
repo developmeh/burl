@@ -55,4 +55,4 @@ links_out none
 #
 # A build that suppressed by *note* rather than by line draws all three
 # the same way and fails here alone.
-body_drawn [ ] write the ADR\n[x] read the ticket\nnow\n[ ] record the goldens
+body_drawn [ ] write the ADR\n[x] read the ticket\nnow\n[ ] record the\ngoldens

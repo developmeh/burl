@@ -109,6 +109,7 @@ require "./burl_ui/app_merge_editor"
 require "./burl_ui/app_merge_preview"
 require "./burl_ui/app_pull"
 require "./burl_ui/app_write_conflicts"
+require "./burl_ui/app_annotations"
 require "./burl_ui/app_help"
 # #394. `app_serve.cr` carries its own `require "burl-backend/burl/serve"`
 # at its top -- the deliberate reversal of ADR-0034 §6, done the way that

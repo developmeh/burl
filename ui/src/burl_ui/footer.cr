@@ -208,13 +208,30 @@ module Burl
       # ticket says out loud that a queue which nags beats one that is
       # silently permanent. This is the nag, in the zone that already
       # says what the file *is*, on `conflicts`' reasoning above.
+      #
+      # ## The sixth field (plan 185 S2a)
+      #
+      # `remarked_lines` is how many lines in the file carry a live
+      # remark, drawn in frames C1-C6 as "- 2 remarked lines". File-wide
+      # on this zone's rule (coordinator, 2026-10-06): every field here
+      # says what the database is, and one per-note number would be the
+      # only exception. Lines, not remarks, on `marked_lines`' reasoning:
+      # three remarks on one line are one mark. Not a queue -- nothing is
+      # owed -- so it is last, after the two that are.
       def self.file_details(name : String?, size_bytes : Int64?, notes : Int64,
-                            conflicts : Int32 = 0, marked_lines : Int32 = 0) : String
+                            conflicts : Int32 = 0, marked_lines : Int32 = 0,
+                            remarked_lines : Int32 = 0) : String
         return NO_FILE unless name && size_bytes
         text = "#{name}#{SEPARATOR}#{human_size(size_bytes)}#{SEPARATOR}#{note_count(notes)}"
         text += "#{SEPARATOR}#{conflict_count(conflicts)}" if conflicts > 0
         text += "#{SEPARATOR}#{marked_line_count(marked_lines)}" if marked_lines > 0
+        text += "#{SEPARATOR}#{remarked_line_count(remarked_lines)}" if remarked_lines > 0
         text
+      end
+
+      # `1 remarked line`, `2 remarked lines` -- `.marked_line_count`'s shape.
+      def self.remarked_line_count(lines : Int32) : String
+        lines == 1 ? "1 remarked line" : "#{lines} remarked lines"
       end
 
       # `move "Backup strategy" -> burl · esc cancels`.

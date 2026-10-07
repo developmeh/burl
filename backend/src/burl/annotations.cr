@@ -89,6 +89,19 @@ module Burl
         SQL
     end
 
+    # How many lines in the whole file carry at least one live remark:
+    # the footer's "N remarked lines" (plan 185 S2a). Lines, not
+    # remarks, on `WriteConflicts.pending_count`'s reasoning for its
+    # `COUNT(DISTINCT block)`: three remarks on one line are one mark.
+    # A retired remark has no line to mark, so it is not counted.
+    def remarked_line_count : Int32
+      @db.query_one(<<-SQL, as: Int64).to_i32
+        SELECT COUNT(*) FROM (
+          SELECT DISTINCT note_stable_id, line_stable_id FROM annotations
+          WHERE retired_at IS NULL)
+        SQL
+    end
+
     # Every remark in the file, in reading order: by note (tree order is
     # the caller's business; this is by note rowid), then as `#of`.
     def all : Array(Annotation)

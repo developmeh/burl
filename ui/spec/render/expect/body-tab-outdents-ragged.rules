@@ -22,6 +22,6 @@ body_lines 3
 # are still at column 0 -- so the line that lost nothing is still
 # selected along with the two that did.
 body_selection 3
-body_selection_covers 401 14
-body_selection_covers 401 36
-body_selection_covers 401 58
+body_selection_covers 417 14
+body_selection_covers 417 36
+body_selection_covers 417 58

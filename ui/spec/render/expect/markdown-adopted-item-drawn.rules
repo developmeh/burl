@@ -32,12 +32,12 @@ body_text - [x] x 2026-08-23 2026-08-22 Call Mom about the weekend plans @phone 
 # every word here is identical while the first row ends twenty-four
 # characters early. No golden reviewer has ever caught that shape; this
 # line fails on it.
-body_drawn [x] Call Mom about\nthe weekend plans\n@phone +family\n[ ] record the goldens
+body_drawn [x] Call Mom about\nthe weekend\nplans @phone\n+family\n[ ] record the\ngoldens
 
 # ...and the same fact as a count, which is the half that survives a
 # font bump: four laid-out rows for two tasks, the first of which took
 # three of them.
-body_lines 4
+body_lines 6
 
 # Unmoved by any of it. `Task#done` reads the text on an adopted line
 # and the text is untouched, so hiding characters cannot change what the

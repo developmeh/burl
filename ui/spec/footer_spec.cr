@@ -59,6 +59,20 @@ describe Burl::UI::Footer do
     it "still reports no file even with conflicts queued" do
       Burl::UI::Footer.file_details(nil, nil, 0_i64, 2).should eq("no file - in-memory")
     end
+
+    # Plan 185 S2a: remarked lines, file-wide, last -- after the two
+    # fields that are owed an answer, since a remark is not.
+    it "names remarked lines as the last field, after both queues" do
+      Burl::UI::Footer.file_details("a.burl", 100_i64, 2_i64, 3, 1, 2)
+        .should eq("a.burl - 100 B - 2 notes - 3 conflicts - 1 marked line - 2 remarked lines")
+    end
+
+    it "does not pluralise a single remarked line, and says nothing for none" do
+      Burl::UI::Footer.file_details("a.burl", 100_i64, 2_i64, remarked_lines: 1)
+        .should eq("a.burl - 100 B - 2 notes - 1 remarked line")
+      Burl::UI::Footer.file_details("a.burl", 100_i64, 2_i64, remarked_lines: 0)
+        .should eq("a.burl - 100 B - 2 notes")
+    end
   end
 
   describe ".conflict_count" do

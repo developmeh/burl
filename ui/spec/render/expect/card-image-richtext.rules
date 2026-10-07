@@ -10,4 +10,4 @@ attachments none
 body_images wide-card.png:drawn
 body_image_size wide-card.png 400 100
 body_actions embed-follow:0 | embed-image:0 | embed-follow:1
-body_lines 14
+body_lines 15

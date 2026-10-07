@@ -23,7 +23,7 @@
 mode Tree
 body_text see [[Getting started::0123456789abcdef0123456789abcdef]]Start here.
 body_lines 2
-body_links Getting started
+body_links Getting started, Getting started
 links_out Getting started (note missing)
 format markdown
 footer_save unsaved - autosave in 5s
@@ -34,4 +34,4 @@ footer_chip nav
 # already had the behaviour, not only on the one gaining it -- if the
 # field ever stopped being computed, this goes red beside the richtext
 # one rather than leaving richtext as its only witness.
-body_links_dangling Getting started
+body_links_dangling Getting started, Getting started

@@ -1528,6 +1528,12 @@ module Burl
       WriteConflicts.pending_count(self)
     end
 
+    # Lines in the whole file carrying a live remark, for the footer
+    # beside `#write_conflict_count` (plan 185 S2a).
+    def remarked_line_count : Int32
+      Annotations.new(db).remarked_line_count
+    end
+
     def resolve_write_conflict!(block_stable_id : String,
                                 resolution : WriteConflicts::Resolution,
                                 version : Int32? = nil,

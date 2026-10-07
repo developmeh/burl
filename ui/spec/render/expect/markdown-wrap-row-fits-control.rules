@@ -5,4 +5,4 @@
 selected 3
 mode Tree
 body_rows_fit
-body_drawn A nested note\n\nIt points at nothing in particular, and at nothing else either, which no note is called yet. It\nalso points at [[Getting started]], which is what gives D7 a link to draw, to list and to\nfollow.\n\n- first item\n- second item\n- a nested one\n\ncrystal\nputs "hello"
+body_drawn A nested note\n\nIt points at nothing in particular, and at nothing else either, which no note is called\nyet. It also points at [[Getting started]], which is what gives D7 a link to draw, to list\nand to follow.\n\n- first item\n- second item\n- a nested one\n\ncrystal\nputs "hello"

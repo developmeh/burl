@@ -235,6 +235,10 @@ module Burl
         body.caret
         body.conflict_hover
         body.conflict_hover.border
+        body.line_hover
+        body.remark_mark
+        body.remark_count
+        body.remark_plus
         body.results
         body.guidance
         body.guidance.error

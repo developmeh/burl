@@ -6,4 +6,4 @@ body_selection 1
 # to the character boundaries either side of it. Asserting a pixel
 # inside it is what says the rectangle landed on the dragged characters
 # rather than merely somewhere in the pane of about the right size.
-body_selection_covers 430 14
+body_selection_covers 446 14

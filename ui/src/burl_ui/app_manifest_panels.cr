@@ -254,6 +254,22 @@ module Burl
             end
           end
         end
+        # Plan 185 S2a. `marked` is how many remark marks this frame drew
+        # and `lines` the file-wide count behind the footer, two numbers
+        # on `write_conflicts`' reasoning: asserting only the second
+        # passes with the marks on a note nobody is looking at.
+        # `hover_row` is the source editor's hovered line (-1 for none),
+        # and `plus`/`count` say which of the two hover inks it drew, which
+        # a golden shows and only this can name.
+        j.field "remarks" do
+          j.object do
+            j.field "lines", remarked_lines
+            j.field "marked", drawn_remark_marks
+            j.field "hover_row", body_line_hover || -1
+            j.field "plus", drawn_remark_plus?
+            j.field "count", drawn_remark_count || 0
+          end
+        end
       end
     end
   end

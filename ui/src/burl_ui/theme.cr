@@ -469,6 +469,28 @@ module Burl
       # The 30 in the ruled formula `round(0.7*base05 + 0.3*base00)`.
       CHROME_DARK_MIX = 30
 
+      # `burl03`: the remark ink, the amber of an annotation's mark in the
+      # body gutter (plan 185 S2a, frames A2/A3/C1).
+      #
+      # **Why a slot, as for `burl02`:** base16 puts orange in base09, so
+      # every base16 scheme derives the ink from base09 unchanged. But
+      # `BURL`'s base09 is MAROON (a string literal), which would draw a
+      # remark in the colour `BURL` already uses for strings and errors,
+      # so `BURL` sets `burl03` explicitly to the frames' amber. The
+      # coordinator ruled the slot, 2026-10-06.
+      #
+      # Raw, nilable and outside `#slots` like `burl01`/`burl02`, for the
+      # same reasons: nil means "derive", a fork keeps its parent's
+      # choice, and no swatch is added to the editor. Unlike them it is
+      # not stored in `settings.json`: nothing edits it, so a custom
+      # scheme takes its parent's (`.restore`).
+      getter burl03 : RGB?
+
+      # The colour `Palette.remark` draws with: `burl03`, or base09.
+      def remark_ink : RGB
+        @burl03 || @base09
+      end
+
       # `burl00` defaults rather than being required, and that default
       # **is** the format's compatibility rule -- see the getter above
       # for the argument, and this file's header for why the rule has to
@@ -479,7 +501,8 @@ module Burl
                      @base04, @base05, @base06, @base07,
                      @base08, @base09, @base0A, @base0B,
                      @base0C, @base0D, @base0E, @base0F,
-                     burl00 : RGB? = nil, @burl01 : RGB? = nil, @burl02 : RGB? = nil)
+                     burl00 : RGB? = nil, @burl01 : RGB? = nil, @burl02 : RGB? = nil,
+                     @burl03 : RGB? = nil)
         @burl00 = burl00 || @base09
       end
 
@@ -672,7 +695,7 @@ module Burl
           base04: values[4], base05: values[5], base06: values[6], base07: values[7],
           base08: values[8], base09: values[9], base0A: values[10], base0B: values[11],
           base0C: values[12], base0D: values[13], base0E: values[14], base0F: values[15],
-          burl00: values[16], burl01: @burl01, burl02: @burl02)
+          burl00: values[16], burl01: @burl01, burl02: @burl02, burl03: @burl03)
       end
 
       # The scheme #166 edits: `parent`'s sixteen colours (or `values`,
@@ -715,7 +738,7 @@ module Burl
       # rule, stated once in the `burl00` getter, reached from both
       # sides.
       def self.derive(parent : Theme, values : Array(RGB)? = nil, burl01 : RGB? = parent.burl01,
-                      burl02 : RGB? = parent.burl02) : Theme
+                      burl02 : RGB? = parent.burl02, burl03 : RGB? = parent.burl03) : Theme
         v = values || parent.slots
         name = parent.id == CUSTOM_ID ? parent.name : "Custom (after #{parent.name})"
         Theme.new(
@@ -726,7 +749,7 @@ module Burl
           base04: v[4], base05: v[5], base06: v[6], base07: v[7],
           base08: v[8], base09: v[9], base0A: v[10], base0B: v[11],
           base0C: v[12], base0D: v[13], base0E: v[14], base0F: v[15],
-          burl00: v[16]?, burl01: burl01, burl02: burl02)
+          burl00: v[16]?, burl01: burl01, burl02: burl02, burl03: burl03)
       end
 
       # The custom scheme `settings.json` describes: its parent's id, its
@@ -752,7 +775,10 @@ module Burl
         # `burl02` in the same order, for the same reason: never BURL's by
         # fallback, so an unresolvable parent derives from its own base08.
         burl02 = burl02_hex.try { |h| RGB.hex(h) } || found.try(&.burl02)
-        Theme.derive(parent, hexes.map { |h| RGB.hex(h) }, burl01, burl02)
+        # `burl03` is never stored (nothing edits it), so it is the
+        # parent's when the parent resolves, and otherwise derives from
+        # this scheme's own base09 -- never BURL's by fallback.
+        Theme.derive(parent, hexes.map { |h| RGB.hex(h) }, burl01, burl02, found.try(&.burl03))
       end
 
       # How legible slot `index` is against this scheme's own page, or
@@ -899,6 +925,7 @@ module Burl
         burl00: RGB.new(0, 82, 172),    # DARKBLUE   -- a `@context`; equal to base0E/base0F by coincidence (#173)
         burl01: RGB.new(80, 80, 80),    # DARKGRAY   -- the chrome's dark ink, so BURL's borders stay put (#250)
         burl02: RGB.new(207, 97, 112),  # MAROON (190,33,55) 30% toward base00 -- the chrome's error ink; base08 is a link blue here
+        burl03: RGB.new(208, 138, 26),  # #d08a1a    -- the remark ink, frames A2/A3/C1; base09 is maroon here (plan 185 S2a)
       )
 
       # Solarized Light, Ethan Schoonover's, in its base16 rendition.

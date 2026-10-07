@@ -8,5 +8,5 @@ body_selection 2
 # One pixel on each row: the first band runs from the drag's start to
 # the end of what row 0 draws, the second from column 0 to where the
 # drag ended on row 1 (y 30-52).
-body_selection_covers 440 14
-body_selection_covers 410 36
+body_selection_covers 456 14
+body_selection_covers 426 36

@@ -50,4 +50,4 @@ links_out none
 # line a task burl draws as one, and nothing here has been adopted -- so
 # the rendering is the bytes, character for character, and this file's
 # two assertions are the same string twice on purpose.
-body_drawn [ ] write the ADR\n[x] read the ticket\n[ ] record the goldens
+body_drawn [ ] write the ADR\n[x] read the ticket\n[ ] record the\ngoldens
