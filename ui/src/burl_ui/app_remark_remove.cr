@@ -271,10 +271,16 @@ module Burl
 
       # The write, refused as every write is (R7): the footer says why in
       # the error ink and nothing changes. `SQLite3::Exception` is the busy
-      # file's `Burl::WriteRefused`, as the add's F4 arm catches it -- and
-      # inherits the add's measured in-frame wait (plan 185's backlog).
+      # file's `Burl::WriteRefused`, as the add's F4 arm catches it; it now
+      # arrives at once rather than after the 5 s in-frame wait the add
+      # and this both used to make (burl-ff, note 379).
       private def remark_write(verb : String, &) : Bool
-        yield
+        # Refuses at once on a held lock, so the window keeps drawing and
+        # the refusal shows on the next frame (burl-ff, note 379).
+        Burl::WriteTransaction.with_busy_timeout(0) { yield }
+        # A removal or undo is a write the tail has to take in, as every
+        # other write here arms it; lane-annremove left this out.
+        @tail_autosaver.edited
         true
       rescue ex : Burl::Annotations::Error
         say_refusal!("remark not #{verb}: #{ex.message.to_s.includes?("archived") ? "the note is archived" : ex.message}")

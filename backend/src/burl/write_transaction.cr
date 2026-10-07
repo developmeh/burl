@@ -388,6 +388,11 @@ module Burl
       # is the statement that pays for a write that failed minutes ago,
       # somewhere else entirely.
       reset_statements(conn)
+      # `.with_busy_timeout`'s override, on this connection for this
+      # window only. Restored before BOTH releases below: a pooled
+      # connection handed back with the override would make the pool's
+      # next ordinary write refuse where it should have waited.
+      restore_timeout = apply_busy_timeout(conn)
 
       begin
         conn.exec "BEGIN IMMEDIATE"
@@ -400,6 +405,7 @@ module Burl
         # be a next window for hours, and the reads in between are what
         # go wrong.
         reset_statements(conn)
+        restore_busy_timeout(conn, restore_timeout)
         conn.release
         raise WriteRefused.new(ex)
       end
@@ -445,8 +451,45 @@ module Burl
             # error the caller is trying to report.
           end
         end
+        restore_busy_timeout(conn, restore_timeout)
         conn.release
       end
+    end
+
+    # Plan 185's backlog (burl-ff, note 379): a write a person makes from
+    # inside a frame -- committing or removing a remark -- refuses at once
+    # on a held lock instead of waiting out the connection's
+    # `busy_timeout` (5 s, the connection URI's) with the window frozen.
+    # Every `.open` inside `block` sets this busy timeout on its own
+    # checked-out connection for its own window, and puts the
+    # connection's value back before releasing it, so nothing outside
+    # the window sees it. Nested scopes restore the outer one.
+    #
+    # A class variable is enough: one thread, and the frame runs a
+    # write to completion before anything else runs.
+    @@busy_timeout_ms : Int32? = nil
+
+    def self.with_busy_timeout(ms : Int32, &)
+      previous = @@busy_timeout_ms
+      @@busy_timeout_ms = ms
+      begin
+        yield
+      ensure
+        @@busy_timeout_ms = previous
+      end
+    end
+
+    # The connection's own busy timeout, when this window overrides it;
+    # nil when there is no override to undo.
+    private def self.apply_busy_timeout(conn : DB::Connection) : Int64?
+      ms = @@busy_timeout_ms || return nil
+      own = conn.scalar("PRAGMA busy_timeout").as(Int64)
+      conn.exec "PRAGMA busy_timeout = #{ms}"
+      own
+    end
+
+    private def self.restore_busy_timeout(conn : DB::Connection, own : Int64?) : Nil
+      conn.exec "PRAGMA busy_timeout = #{own}" if own
     end
 
     # The same repair, asked for from outside a write.
