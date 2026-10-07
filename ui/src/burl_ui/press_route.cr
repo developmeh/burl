@@ -59,6 +59,11 @@ module Burl
         # inside the body pane and is not text. Opens the resolver for
         # that line without moving the caret.
         ClickBodyGutter
+        # Plan 185 S2d: a card's `+ add remark` row, which hangs under a
+        # line inside the body pane and is not text. Opens that card's
+        # editor without moving the caret -- the gutter's argument, one
+        # region over.
+        ClickRemarkAdd
         # #115/#210: a right-click in the body offers spelling
         # suggestions, and the caret stays where it is.
         RightClickInBody
@@ -132,7 +137,8 @@ module Burl
                             on_toolbar : Bool,
                             in_context_controls : Bool,
                             on_gutter : Bool = false,
-                            on_search_surface : Bool = false) : Gesture
+                            on_search_surface : Bool = false,
+                            on_remark_add : Bool = false) : Gesture
         return Gesture::ToolbarButton if left_pressed && on_toolbar
         # #338's conflict mark, and it is second for the reason the
         # toolbar is first: it is inside the body pane's rectangle, so
@@ -153,6 +159,10 @@ module Burl
         # lived in this exact region for the identical reason (#115,
         # #210, #231, #217); this is the fifth, found the same way.
         return Gesture::ClickBodyGutter if left_pressed && on_gutter
+        # The same shape as the gutter, and for the same reason: the row
+        # is inside the body pane, so below this a press on it would be a
+        # caret press on whatever buffer line sits behind the card.
+        return Gesture::ClickRemarkAdd if left_pressed && on_remark_add
         return Gesture::RightClickInBody if right_pressed && in_body_pane
         # The panes, not their x-bands (#217) -- and the search drawer
         # beside them since #510, because it is a surface with its own
@@ -282,6 +292,36 @@ module Burl
       def self.wheel_scrolls_body?(x : Int32, y : Int32, wheel : Float32,
                                    panes : Layout::Panes, body_open : Bool) : Bool
         wheel != 0 && body_open && panes.body.contains?(x, y)
+      end
+
+      # A left press while a remark has the keyboard (plan 185 S2d,
+      # frame C3): its box, its two buttons, or anywhere else. Outside
+      # hands the keyboard back to the body and keeps the draft -- and
+      # it is the arm this exists for, since every pixel that is not the
+      # editor is outside, the body's own text included.
+      enum RemarkPress
+        InEditor
+        Add
+        Cancel
+        Outside
+      end
+
+      # The buttons before the box: they sit on the box's last row, which
+      # the box's rectangle (`App#remark_editor_rect`) includes. A nil box
+      # is a card scrolled off or not drawn yet, so every press is outside.
+      def self.remark_press(x : Int32, y : Int32,
+                            box : {Int32, Int32, Int32, Int32}?,
+                            add : {Int32, Int32, Int32, Int32}?,
+                            cancel : {Int32, Int32, Int32, Int32}?) : RemarkPress
+        return RemarkPress::Add if add && inside?(add, x, y)
+        return RemarkPress::Cancel if cancel && inside?(cancel, x, y)
+        return RemarkPress::InEditor if box && inside?(box, x, y)
+        RemarkPress::Outside
+      end
+
+      private def self.inside?(rect : {Int32, Int32, Int32, Int32}, x : Int32, y : Int32) : Bool
+        rx, ry, rw, rh = rect
+        x >= rx && x < rx + rw && y >= ry && y < ry + rh
       end
 
       # Which of `#update_tree`'s mouse arms this frame's press lands in

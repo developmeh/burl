@@ -2159,6 +2159,17 @@ class Rules
               "got #{@manifest.conflict_refusal.inspect}" do
           @manifest.conflict_refusal == conflict_refusal_want
         end
+      when "region_count"
+        # `region_count <name> <n>`: how many rectangles were drawn under
+        # `name` -- the absence form `region` cannot express, since a name
+        # with no `region` line is simply not asserted (plan 185 S2d: no
+        # body caret is drawn while a remark has the keyboard).
+        count_name = parts[1]
+        count_want = parts[2].to_i
+        count_got = @manifest.regions.count { |r| r.name == count_name }
+        check "region_count #{count_name}: expected #{count_want}, got #{count_got}" do
+          count_got == count_want
+        end
       when "region"
         # `region <name> <x> <y> <w> <h>` -- one declared region, by
         # name, with the rectangle it claimed.

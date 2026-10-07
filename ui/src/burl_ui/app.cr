@@ -87,6 +87,17 @@ module Burl
         # the hash has moved. A sub-state sharing the body's flush would
         # have written the rules into the note.
         EditGuidance
+        # A remark being typed under a line (plan 185 S2d, frames C3 and
+        # C5): the card's own editor, inside the body's edit view. A mode
+        # for `EditGuidance`'s reason -- a different buffer, written by
+        # `Notes#annotate` and never by the body's flush -- and in
+        # `#editing_body?` for `LineConflict`'s: the edit view behind it
+        # must keep drawing, or the card loses the line it hangs under.
+        # Every site that asks for `EditBody` itself (the body's keys,
+        # paste, the link picker) is therefore false while a remark has
+        # the keyboard, which is the slice's invariant. See
+        # `app_remark_editor.cr`.
+        EditRemark
         Settings
         ContextMenu
         # The CONTEXT column's view-menu button (#403, #441): a small
@@ -3343,11 +3354,16 @@ module Burl
         #
         # An open spell menu still blocks any reload: #115's menu holds
         # columns into the buffer behind it.
-        if @mode == Mode::EditBody
+        # EditRemark too (plan 185 S2d, burl-ff's F3): a remark being typed
+        # borrows the keyboard, not the body, so the body reloads under it
+        # exactly as it does under the caret, and an editor whose line the
+        # outside write deleted closes with its draft on the clipboard.
+        if @mode == Mode::EditBody || @mode == Mode::EditRemark
           reload_body_preserving_caret! unless flushed
         elsif !editing_body?
           reload_body_from_tree!
         end
+        drop_remark_for_lost_line! if remark_editing_line && !remark_line_present?
 
         # Find results carry titles and ids copied out of the database
         # when the query was last run, so an open find panel would go on
@@ -3615,6 +3631,12 @@ module Burl
         # keeps its field open, which a note being left cannot do, so
         # what was typed becomes the field's Esc draft instead.
         cancel_question_field! if question_field_focused? && !commit_question_field!
+        # A remark's draft, kept for the session rather than written (plan
+        # 185 S2d). In any mode, not only `EditRemark`: a click outside
+        # leaves the editor open and unfocused, and it is that click that
+        # moved the selection. Parking returns the keyboard to `EditBody`,
+        # so the line below then leaves the editor as it always has.
+        park_remark!
 
         leave_body_editor! if @mode == Mode::EditBody
         # Read *after* the flush, not before: `flush_body!` re-snapshots
@@ -5288,6 +5310,7 @@ module Burl
         when Mode::EditBody
           todo_pairs_panel_open? ? todo_pairs_paste! : @body_editor.paste
         when Mode::EditGuidance then @guidance_editor.paste
+        when Mode::EditRemark   then @remark_editor.paste
         when Mode::Find         then find_paste!
         when Mode::Search       then search_paste!
         when Mode::Rename       then rename_paste!

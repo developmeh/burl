@@ -1,0 +1,12 @@
+# burl-ff's F3 (plan 185 S2d): a remark being typed on line 2 when a
+# second writer deletes line 2. The editor closes rather than sitting in
+# an invisible EditRemark that swallows every key: the mode is EditBody,
+# no card and no editor are drawn, the body caret is back, and the draft
+# is not lost silently -- the footer says it is on the clipboard.
+mode EditBody
+body_text mine at the desk\na plain line under it
+remark_cards 0
+region_count body.remark_editor 0
+region_count body.caret 1
+remarked_lines 1
+footer_file remark not added: its line was removed - your text is on the clipboard

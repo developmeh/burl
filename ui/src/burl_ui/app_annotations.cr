@@ -177,6 +177,10 @@ module Burl
           draw_text("+", x, y, @settings.font_size, faint)
           record_region("body.remark_plus", x, y - 2, BODY_GUTTER_W - REMARK_PLUS_DX, ROW_HEIGHT)
           @drawn_remark_plus = true
+          # Its click target, as drawn: the gutter's right half on this row
+          # (S2d, frame C4 -> C5).
+          half = BODY_GUTTER_W // 2
+          @drawn_remark_plus_hit = {wl.logical_row, @body_pane_x + half, y - 2, BODY_GUTTER_W - half, ROW_HEIGHT}
         end
       end
 
@@ -187,6 +191,8 @@ module Burl
         @drawn_remark_count = nil
         @drawn_remark_hits.clear
         @drawn_remark_cards.clear
+        @remark_editor_rects.clear
+        @drawn_remark_plus_hit = nil
         # No slots unless this frame's edit path lays cards out
         # (`#refresh_remark_cards!`). The next frame's click reads the
         # slots this frame drew, so a reading-view frame must leave none:
@@ -214,7 +220,7 @@ module Burl
         flush_body!
         return if row < 0 || row >= @body_editor.line_count
         block = @body_editor.line_id(row) || return
-        @notes.annotate(id, block, text, at: scripted_remark_at)
+        @notes.annotate(id, block, text, at: pinned_remark_at)
         refresh_body_remarks!
       end
 
@@ -282,6 +288,31 @@ module Burl
       # its only writers, `#refresh_remark_cards!` and
       # `#reset_drawn_remarks!`.
       @body_card_slots = [] of BodyRows::Slot
+      # S2d integration: per open editor, the card row its box starts at and
+      # how many rows it takes; and the box as last drawn, which is
+      # `#remark_editor_rect` -- what lane-ann2d's clicks and caret read.
+      @remark_card_editor = {} of String => {Int32, Int32}
+      @remark_editor_rects = {} of String => {Int32, Int32, Int32, Int32}
+      # The faint "+" as last drawn: its line's row and its rectangle.
+      @drawn_remark_plus_hit : {Int32, Int32, Int32, Int32, Int32}? = nil
+
+      # The row whose faint "+" is under the pointer, or nil.
+      def remark_plus_at(px : Int32, py : Int32) : Int32?
+        row, x, y, w, h = @drawn_remark_plus_hit || return nil
+        px >= x && px < x + w && py >= y && py < y + h ? row : nil
+      end
+
+      # A press on the "+": the first remark on a line (frame C5). The card
+      # opens -- and stays open once the remark is added, so it shows what
+      # was written -- with its add row already turned into the editor.
+      # `#begin_remark_at_row!` flushes first when the line was typed this
+      # session and has no id yet.
+      def start_first_remark!(row : Int32) : Nil
+        begin_remark_at_row!(row)
+        line_id = @body_editor.line_id(row) || return
+        open_remark_card!(line_id) if remark_editing_line == line_id
+      end
+
       # How many remarks a script has seeded, for the pinned `at`.
       @scripted_remarks = 0
 
@@ -321,14 +352,34 @@ module Burl
       # `BodyRows` is exactly the buffer's rows.
       private def refresh_remark_cards! : Nil
         @remark_card_lines.clear
+        @remark_card_editor.clear
         slots = [] of BodyRows::Slot
         id = @body_note_id
-        if id && editing_body? && remark_gutter? && (open = @remark_cards[id]?) && !open.empty?
+        open = id ? (@remark_cards[id]? || Set(String).new) : Set(String).new
+        # The line an editor is open on always has its card (S2d: the
+        # gutter's "+" opens one for a line with no remarks yet).
+        editing = remark_editing_line
+        if id && editing_body? && remark_gutter? && (!open.empty? || editing)
           by_line = @notes.annotations(id).reject(&.retired?).group_by(&.line_stable_id)
           @body_editor.line_count.times do |row|
             line_id = @body_editor.line_id(row) || next
-            next unless open.includes?(line_id)
+            next unless open.includes?(line_id) || line_id == editing
             lines = remark_card_lines(by_line[line_id]? || [] of Burl::Annotations::Annotation)
+            if line_id == editing
+              # S2d (frames C3, C5): the add row turns, in place, into the
+              # editor -- its text rows and its button row, sized by
+              # lane-ann2d's `#remark_editor_rows` -- with the notice above
+              # it while a refused draft is held.
+              lines.pop
+              width = remark_card_width
+              if notice = remark_notice
+                lines << remark_card_row([StyledSpan.new(notice, Chrome.error, EMBED_HEADER_SIZE)], width, false, false)
+              end
+              start = lines.size
+              n = remark_editor_rows(remark_editor_box_width)
+              n.times { |k| lines << remark_card_row([] of StyledSpan, width, false, k == n - 1) }
+              @remark_card_editor[line_id] = {start, n}
+            end
             @remark_card_lines[line_id] = lines
             slots << BodyRows::Slot.new(after_row: row, rows: lines.size)
           end
@@ -341,8 +392,8 @@ module Burl
       # card is whole rows (Paul, 2026-10-06) and `BodyRows.slot_rows` is
       # never needed for it.
       private def remark_card_lines(remarks : Array(Burl::Annotations::Annotation)) : Array(StyledLine)
-        width = {body_text_width - STRUCT_INDENT_PX, EMBED_TEXT_X + EMBED_PAD + 1}.max
-        inner = {width - EMBED_TEXT_X - EMBED_PAD, 1}.max
+        width = remark_card_width
+        inner = remark_editor_box_width
         header = case remarks.size
                  when 0 then "new remark"
                  when 1 then "1 remark on this line"
@@ -361,11 +412,25 @@ module Burl
           end
         end
         rows << [StyledSpan.new("+ add remark", Palette.link, @settings.font_size)]
-        rows.map_with_index do |spans, k|
-          line = remark_card_band(width, k.zero?, k == rows.size - 1)
-          spans.each_with_index { |span, j| line << (j.zero? ? span.copy_with(x: EMBED_TEXT_X) : span) }
-          StyledLine.new(line, STRUCT_INDENT_PX)
-        end
+        rows.map_with_index { |spans, k| remark_card_row(spans, width, k.zero?, k == rows.size - 1) }
+      end
+
+      # The card's width, and the width of the text inside it -- which is
+      # also the editor box's width, so a remark wraps in the card where it
+      # wrapped while it was being typed.
+      private def remark_card_width : Int32
+        {body_text_width - STRUCT_INDENT_PX, EMBED_TEXT_X + EMBED_PAD + 1}.max
+      end
+
+      private def remark_editor_box_width : Int32
+        {remark_card_width - EMBED_TEXT_X - EMBED_PAD, 1}.max
+      end
+
+      # One card row: its band and rule, then `spans` from the text inset.
+      private def remark_card_row(spans : Array(StyledSpan), width : Int32, top : Bool, bottom : Bool) : StyledLine
+        line = remark_card_band(width, top, bottom)
+        spans.each_with_index { |span, j| line << (j.zero? ? span.copy_with(x: EMBED_TEXT_X) : span) }
+        StyledLine.new(line, STRUCT_INDENT_PX)
       end
 
       # The band and rule for one card row. Inset 3px at the card's top and
@@ -408,7 +473,8 @@ module Burl
             next if v < @body_scroll.offset || v >= @body_scroll.offset + body_visible_rows
             y = rows.y_of(v, @body_scroll.offset, body_text_top)
             draw_card_line(line, y)
-            if k == lines.size - 1
+            # The add row is the last row unless an editor took its place.
+            if k == lines.size - 1 && !@remark_card_editor.has_key?(line_id)
               add = {left, y - 2, width, ROW_HEIGHT}
               record_region("body.remark_add", left, y - 2, width, ROW_HEIGHT)
             end
@@ -418,7 +484,85 @@ module Burl
           remarks = (@body_remarks[line_id]? || 0)
           @drawn_remark_cards << DrawnRemarkCard.new(line_id, row, remarks, left, top, width,
             lines.size * ROW_HEIGHT, add)
+          if editor = @remark_card_editor[line_id]?
+            start, n = editor
+            box = {left + EMBED_TEXT_X, top + start * ROW_HEIGHT, remark_editor_box_width, n * ROW_HEIGHT}
+            @remark_editor_rects[line_id] = box
+            draw_remark_editor(*box)
+          end
         end
+      end
+
+      # **The seam with lane-ann2d**: the remark editor's box (x, y, w, h,
+      # window pixels) inside the card under `line_id`, text rows from the
+      # top and the button row last, as last drawn -- or nil when that
+      # line has no editor drawn. The editor's clicks, its caret and its
+      # buttons all read this, so they agree with what is on screen.
+      def remark_editor_rect(line_id : String) : {Int32, Int32, Int32, Int32}?
+        @remark_editor_rects[line_id]?
+      end
+
+      # The line whose card's "+ add remark" row is under the pointer, or
+      # nil: lane-ann2d's click target for starting a remark, by the add
+      # rows drawn last frame. Here, in the S2d layer, beside its caller
+      # (`#remark_press_line`): on S2c alone it had none, and
+      # `burl-unreachable` rightly refused it there.
+      def remark_add_line_at(px : Int32, py : Int32) : String?
+        @drawn_remark_cards.find { |c|
+          (a = c.add) && px >= a[0] && px < a[0] + a[2] && py >= a[1] && py < a[1] + a[3]
+        }.try(&.line_id)
+      end
+
+      # The editor in its box, as frame C3 draws it: a field outlined in
+      # the link colour while it has the keyboard (quiet otherwise, after a
+      # click outside), its text from exactly lane-ann2d's
+      # `#remark_row_positions` -- the wrap its caret and clicks use, so
+      # glyphs and caret cannot disagree -- scrolled to `@remark_top`, and
+      # under it [add], [cancel] and their shortcuts, muted, never the only
+      # way (the 2026-10-04 ruling).
+      private def draw_remark_editor(x : Int32, y : Int32, w : Int32, h : Int32) : Nil
+        text_h = h - ROW_HEIGHT
+        focused = remark_editing?
+        Raylib.draw_rectangle(x, y + 2, w, text_h - 2, Palette.background)
+        draw_thin_outline(x, y + 2, w, text_h - 2, focused ? Palette.link : Chrome.border_quiet)
+        record_region("body.remark_editor", x, y + 2, w, text_h - 2)
+        size = @settings.font_size
+        positions = remark_row_positions(w)
+        visible = text_h // ROW_HEIGHT
+        cursor = @remark_editor.cursor
+        selections = @remark_editor.selection_ranges
+        positions.each_with_index do |(row, from, to), q|
+          next if q < @remark_top || q >= @remark_top + visible
+          text = @remark_editor.line(row)
+          ty = y + (q - @remark_top) * ROW_HEIGHT + 4
+          tx = x + REMARK_PAD
+          selections.each do |(a, b)|
+            lo = row == a.row ? {a.col, from}.max : (row > a.row ? from : nil)
+            hi = row == b.row ? {b.col, to}.min : (row < b.row ? to : nil)
+            next unless lo && hi && lo < hi && a.row <= row && row <= b.row
+            sx = tx + measure_text(text[from, lo - from], size)
+            Raylib.draw_rectangle(sx, ty - 2, measure_text(text[lo, hi - lo], size), ROW_HEIGHT, HIGHLIGHT)
+          end
+          draw_text(text[from, to - from], tx, ty, size, Palette.text)
+          # The caret on the row that holds it: the last drawn row whose
+          # span reaches the column, so a caret at a soft wrap sits at the
+          # start of the next row, as the body's does.
+          if focused && cursor.row == row && cursor.col >= from && cursor.col <= to &&
+             positions[q + 1]?.try { |(r2, f2, _)| r2 == row && cursor.col >= f2 } != true
+            cx = tx + measure_text(text[from, cursor.col - from], size)
+            Raylib.draw_rectangle(cx, ty - 2, 2, ROW_HEIGHT, Chrome.ink)
+            record_region("body.remark_caret", cx, ty - 2, 2, ROW_HEIGHT)
+          end
+        end
+        line = remark_editing_line || return
+        add, cancel = remark_button_rects(line) || return
+        Raylib.draw_rectangle(add[0], add[1], add[2], add[3], Palette.link)
+        draw_text("add", add[0] + 8, add[1] + 2, EMBED_HEADER_SIZE + 2, Palette.background)
+        draw_thin_outline(cancel[0], cancel[1], cancel[2], cancel[3], Chrome.border)
+        draw_text("cancel", cancel[0] + 8, cancel[1] + 2, EMBED_HEADER_SIZE + 2, Palette.text)
+        record_region("body.remark_add_button", *add)
+        record_region("body.remark_cancel_button", *cancel)
+        draw_text("Ctrl+Enter / Esc", cancel[0] + cancel[2] + 16, cancel[1] + 4, EMBED_HEADER_SIZE, Palette.muted)
       end
 
       # One card row at `y` (the text baseline row the buffer loop uses):
@@ -458,7 +602,7 @@ module Burl
       # and distinct, which also fixes their order. Without both pins --
       # a script run by hand -- it is the wall clock, as an unscripted
       # remark is.
-      private def scripted_remark_at : String
+      private def pinned_remark_at : String
         n = @scripted_remarks
         @scripted_remarks += 1
         today = TODAY_OVERRIDE

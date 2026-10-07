@@ -199,6 +199,22 @@ module Burl
           # Opens or closes line `row`'s remark card, as a click on its
           # mark does -- see `#script_remark_toggle!`.
           script_remark_toggle!(step[14..].to_i)
+        elsif step.starts_with?("remark-begin:")
+          # S2d: start a remark on line `row`, as a click on its card's
+          # `+ add remark` does (lane-ann2d's `#begin_remark!`).
+          begin_remark_at_row!(step[13..].to_i)
+        elsif step.starts_with?("remark-plus:")
+          # S2d: the gutter's faint "+" on line `row` (frame C5).
+          start_first_remark!(step[12..].to_i)
+        elsif step.starts_with?("remote-delete:")
+          # F3: an outside write deletes line `row` -- see `#script_remote_delete!`.
+          script_remote_delete!(step[14..].to_i)
+        elsif step == "remark-commit"
+          # What Ctrl+Enter and [add] call.
+          commit_remark!
+        elsif step == "remark-cancel"
+          # What Esc and [cancel] call.
+          cancel_remark!
         elsif step.starts_with?("line-hover:")
           # Pins the source editor's line hover, since a script cannot
           # move the pointer -- see `#script_line_hover!`.
@@ -877,7 +893,7 @@ module Burl
         end
         unless action = @actions[step]?
           STDERR.puts "burl: unknown script action #{step.inspect}"
-          STDERR.puts "  known actions: #{known_action_names.join(", ")}, or click:x:y / pointer:x:y / right-click:x:y / add-cursor:x:y / select:x1:y1:x2:y2 / drag:x1:y1:x2:y2 / drag-hover:x1:y1:x2:y2 / tree-press:x:y / tree-move:x:y:after / tree-release:after / tree-wheel:notches / split-drag:x / context-split-drag:width / type:text / clipboard:text / wait:seconds / attach:path / remove-attachment:n / remote-write:row:text / remote-line:id[:text] / annotate:row:text / line-hover:row / remark-toggle:row"
+          STDERR.puts "  known actions: #{known_action_names.join(", ")}, or click:x:y / pointer:x:y / right-click:x:y / add-cursor:x:y / select:x1:y1:x2:y2 / drag:x1:y1:x2:y2 / drag-hover:x1:y1:x2:y2 / tree-press:x:y / tree-move:x:y:after / tree-release:after / tree-wheel:notches / split-drag:x / context-split-drag:width / type:text / clipboard:text / wait:seconds / attach:path / remove-attachment:n / remote-write:row:text / remote-line:id[:text] / annotate:row:text / line-hover:row / remark-toggle:row / remark-begin:row / remark-plus:row / remark-commit / remark-cancel / remote-delete:row"
           Raylib.close_window
           @db.close
           exit 2

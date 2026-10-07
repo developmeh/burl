@@ -1,8 +1,8 @@
 module Burl
   module UI
     # A mode that opens no panel, as `App#mode_answer` (the one registry
-    # of modes, #571 slice 5) answers for it: the tree, the body and
-    # guidance editors, rename, and the four whole-column views (find,
+    # of modes, #571 slice 5) answers for it: the tree, the body, guidance
+    # and remark editors, rename, and the four whole-column views (find,
     # tasks, search, the dictionary). Such a mode covers nothing and has
     # no overlay; all the registry needs from it is its update, which
     # delegates to the `App` method that did it before.
@@ -14,6 +14,7 @@ module Burl
         Tree
         EditBody
         EditGuidance
+        EditRemark
         Rename
         Find
         Tasks

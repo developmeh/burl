@@ -1,0 +1,13 @@
+# Plan 185 S2d, the first remark on line 1 added: the line gains its mark
+# (refreshed on commit -- found at integration), its card stays open
+# showing the remark, and the footer counts 3 remarked lines.
+mode EditBody
+remark_cards 1
+remark_card 1 1 4
+remarks_marked 3
+remarked_lines 3
+region body.remark_mark 413 8 3 22
+region body.remark_mark 413 30 3 22
+region body.remark_mark 413 140 3 22
+region body.caret 555 140 2 22
+footer_file scenario.burl - 330.1 KB - 6 notes - 3 remarked lines

@@ -242,6 +242,10 @@ module Burl
         body.remark_line
         body.remark_card
         body.remark_add
+        body.remark_editor
+        body.remark_caret
+        body.remark_add_button
+        body.remark_cancel_button
         body.results
         body.guidance
         body.guidance.error

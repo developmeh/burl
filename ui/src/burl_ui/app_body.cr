@@ -854,6 +854,18 @@ module Burl
       # to the top of the pane. Two bugs from one line, and both of them
       # invisible to a scripted scenario, which dispatches
       # `open-line-conflict` without a mode change ever mattering.
+      # The remark editor's mode switches (plan 185 S2d), kept in this file,
+      # which owns `Mode::EditBody`: `EditRemark` is editing with the
+      # keyboard lent to a remark, and `burl-seams` holds that `@mode` gains
+      # no new writing file for a sub-mode of one that already writes it.
+      def enter_remark_mode! : Nil
+        @mode = Mode::EditRemark
+      end
+
+      def leave_remark_mode! : Nil
+        @mode = Mode::EditBody if @mode == Mode::EditRemark
+      end
+
       # "This press has been answered": set by an arm that handles a press
       # in the body pane without placing the caret (plan 185's remark
       # mark, card and editor), and read by `#update_editor_pointer` as
@@ -868,7 +880,7 @@ module Burl
 
       private def editing_body? : Bool
         @mode == Mode::EditBody || @mode == Mode::SpellMenu ||
-          @mode == Mode::LineConflict
+          @mode == Mode::LineConflict || @mode == Mode::EditRemark
       end
 
       # The caret goes back to the tree, and the note is saved now
@@ -905,6 +917,10 @@ module Burl
       # same save. The two passes are one per grammar and each refuses
       # the other's format, so exactly one of them ever does anything.
       private def leave_body_editor! : Nil
+        # An open remark editor goes first, keeping a non-empty draft for
+        # the session (plan 185 S2d): leaving the editor is leaving the
+        # card it sits in.
+        park_remark!
         @mode = Mode::Tree
         stamp_new_todos!
         flush_markdown_tasks!
@@ -1772,6 +1788,14 @@ module Burl
           @guidance_editor.selection_ranges.empty? ? @guidance_editor.insert_text(@settings.indent_string) : @guidance_editor.indent_lines(@settings.indent_string)
           return
         end
+        # A remark's Tab is the remark's (plan 185 S2d), and it has to be
+        # asked BEFORE the guard below: `#editing_body?` is true while a
+        # remark has the keyboard, so without this arm Tab indented the
+        # body's lines behind the card.
+        if @mode == Mode::EditRemark
+          @remark_editor.selection_ranges.empty? ? @remark_editor.insert_text(@settings.indent_string) : @remark_editor.indent_lines(@settings.indent_string)
+          return
+        end
         return unless editing_body?
         # Typing hands the body view back to the caret after a wheel
         # scroll (#75), and so does this: the line that grew may be off
@@ -1816,6 +1840,11 @@ module Burl
       def outdent_body_lines! : Nil
         if @mode == Mode::EditGuidance
           @guidance_editor.outdent_lines(@settings.tab_size_clamped)
+          return
+        end
+        # `#indent_body_lines!`'s arm, for the same reason.
+        if @mode == Mode::EditRemark
+          @remark_editor.outdent_lines(@settings.tab_size_clamped)
           return
         end
         return unless editing_body?
@@ -1874,6 +1903,10 @@ module Burl
           # which is the one thing scrolling has to get right for an
           # EDITABLE box rather than a readable one.
           follow_guidance_caret!
+        when Mode::EditRemark
+          # Plan 185 S2d: into the remark, and never the body behind it.
+          @remark_editor.insert_char(ch)
+          follow_remark_caret!
         when Mode::Find   then find_type_char(ch)
         when Mode::Search then search_type_char(ch)
         when Mode::Rename then rename_type_char(ch)
@@ -2012,6 +2045,11 @@ module Burl
         # A3), so it is asked first; the conflict mark's target is the whole
         # gutter and keeps the left half.
         remark_block = left_pressed ? remark_mark_at(mx, my) : nil
+        # ...and the faint "+" of an unremarked line, in the same half.
+        remark_plus = left_pressed && remark_block.nil? ? remark_plus_at(mx, my) : nil
+        # Plan 185 S2d: a card's `+ add remark`, or back into an editor
+        # that a click outside left open, asked on the gutter's terms.
+        remark_line = left_pressed ? remark_press_line(mx, my) : nil
         case PressRoute.body_gesture(mx, my,
           left_pressed: left_pressed, right_pressed: right_pressed,
           panes: @panes,
@@ -2023,13 +2061,21 @@ module Burl
           in_body_pane: in_body_pane?(mx, my) && !guidance_at?(mx, my),
           on_toolbar: !toolbar_button.nil?,
           in_context_controls: in_context_controls,
-          on_gutter: !gutter_block.nil? || !remark_block.nil?,
+          on_gutter: !gutter_block.nil? || !remark_block.nil? || !remark_plus.nil?,
           # #510: the strip can be up while the caret is in the body, and
           # it is in neither pane, so the table needs to be told about it
           # the same way it is told about the toolbar and the gutter.
           # Asked for both buttons rather than only a press, since the
           # right-button arm above consults it too.
-          on_search_surface: (left_pressed || right_pressed) && on_search_surface?(mx, my))
+          on_search_surface: (left_pressed || right_pressed) && on_search_surface?(mx, my),
+          on_remark_add: !remark_line.nil?)
+        in PressRoute::Gesture::ClickRemarkAdd
+          # The caret stays where it was, for the gutter's reason: the
+          # keyboard goes to the remark, and comes back to the same word.
+          remark_line.try { |line| begin_remark!(line) }
+          # Answered: its hold is not a drag (burl-ff's F1/F2 shape).
+          consume_body_press!
+          return
         in PressRoute::Gesture::ClickBodyGutter
           # Opens the three-way for that line and leaves the caret
           # exactly where it was. That is the point of it being its own
@@ -2042,6 +2088,11 @@ module Burl
           if remark = remark_block
             toggle_remark_card!(remark)
             # The hold that follows is this press's, not a drag (F1).
+            consume_body_press!
+          elsif plus = remark_plus
+            start_first_remark!(plus)
+            # The same for the "+": the remark editor now has the keyboard,
+            # and the shared pointer path would otherwise drag in it.
             consume_body_press!
           else
             gutter_block.try { |block| open_line_conflict!(block) }
@@ -2293,7 +2344,7 @@ module Burl
         # and after sharing the core, while the same notches in Tree mode
         # scrolled it.
         if before && before != {ed.text, ed.cursors.map(&.cursor)}
-          follow_guidance_caret!
+          @mode == Mode::EditRemark ? follow_remark_caret! : follow_guidance_caret!
         end
       end
 
@@ -2627,7 +2678,15 @@ module Burl
             # G3): the guidance is written now, which re-hashes and
             # un-accepts it exactly as leaving would, and then the file
             # is saved the way the body's Ctrl+S saves it.
-            body ? @actions["save"].call : save_guidance_in_place!
+            #
+            # In a remark it is consumed and does nothing: nothing is
+            # written until [add] (plan 185 S2d, coordinator 2026-10-06),
+            # and without this arm the `else` saved the GUIDANCE.
+            if body
+              @actions["save"].call
+            elsif @mode == Mode::EditGuidance
+              save_guidance_in_place!
+            end
           end
         else
           # raylib queues typed characters separately from key-press
@@ -2640,25 +2699,43 @@ module Burl
       end
 
       # The buffer `#update_editor_input` edits: the guidance box's while
-      # it is being edited, the note's otherwise.
+      # it is being edited, a remark's while one has the keyboard (plan
+      # 185 S2d), the note's otherwise.
+      #
+      # **The remark arms are named in all six of these, never left to
+      # the `else`**, because the `else` is the body -- the one surface
+      # S2d's invariant says a remark's keys and clicks must not reach.
       private def input_editor : RaylibWidgets::TextEditor
-        @mode == Mode::EditGuidance ? @guidance_editor : @body_editor
+        case @mode
+        when Mode::EditGuidance then @guidance_editor
+        when Mode::EditRemark   then @remark_editor
+        else                         @body_editor
+        end
       end
 
       # Is the pointer over the text the current editor draws? The body
-      # pane for a note, the box's own rows for guidance -- a press
-      # outside either is not a caret gesture.
+      # pane for a note, the box's own rows for guidance, the remark's
+      # text rows (not its button row) -- a press outside is not a caret
+      # gesture.
       private def input_pane_at?(mx : Int32, my : Int32) : Bool
-        @mode == Mode::EditGuidance ? guidance_body_at?(mx, my) : in_body_pane?(mx, my)
+        case @mode
+        when Mode::EditGuidance then guidance_body_at?(mx, my)
+        when Mode::EditRemark   then remark_at?(mx, my)
+        else                         in_body_pane?(mx, my)
+        end
       end
 
-      # Up, Down, Home or End by the row the person SEES, on either
+      # Up, Down, Home or End by the row the person SEES, on each
       # surface. The body runs over its drawn grid when there is one and
-      # falls back to the buffer's own wrap (#42, #9); the box wraps by
-      # measured pixels and has its own walk.
+      # falls back to the buffer's own wrap (#42, #9); the box and the
+      # remark wrap by measured pixels and have their own walks.
       private def input_move_visual(kind : Symbol, extending : Bool) : Nil
         if @mode == Mode::EditGuidance
           guidance_move_visual(kind, extending)
+          return
+        end
+        if @mode == Mode::EditRemark
+          remark_move_visual(kind, extending)
           return
         end
         case kind
@@ -2674,18 +2751,26 @@ module Burl
       end
 
       private def input_position_cursor(mx : Int32, my : Int32, extending : Bool) : Nil
-        if @mode == Mode::EditGuidance
+        case @mode
+        when Mode::EditGuidance
           return unless pos = guidance_position_at(mx, my)
           @guidance_editor.move_to(pos, extending: extending)
+        when Mode::EditRemark
+          return unless pos = remark_position_at(mx, my)
+          @remark_editor.move_to(pos, extending: extending)
         else
           position_body_cursor(mx, my, extending: extending)
         end
       end
 
       private def input_add_cursor(mx : Int32, my : Int32) : Nil
-        if @mode == Mode::EditGuidance
+        case @mode
+        when Mode::EditGuidance
           return unless pos = guidance_position_at(mx, my)
           @guidance_editor.add_cursor_at(pos)
+        when Mode::EditRemark
+          return unless pos = remark_position_at(mx, my)
+          @remark_editor.add_cursor_at(pos)
         else
           add_body_cursor(mx, my)
         end
@@ -2696,11 +2781,16 @@ module Burl
       # double-click that started in one surface must not complete in
       # the other.
       private def input_select_word_on_double_click! : Bool
-        return select_word_on_double_click! unless @mode == Mode::EditGuidance
-        pos = @guidance_editor.cursor
-        return false unless range = @guidance_editor.word_range_at(pos)
-        return false unless double_click?("guidance-word:#{pos.row}:#{range[0]}")
-        @guidance_editor.select_word_at_primary
+        surface = case @mode
+                  when Mode::EditGuidance then "guidance"
+                  when Mode::EditRemark   then "remark"
+                  else                         return select_word_on_double_click!
+                  end
+        ed = input_editor
+        pos = ed.cursor
+        return false unless range = ed.word_range_at(pos)
+        return false unless double_click?("#{surface}-word:#{pos.row}:#{range[0]}")
+        ed.select_word_at_primary
         true
       end
 
@@ -3339,7 +3429,10 @@ module Burl
                 x: band_x, y: y - 2, w: band_end - band_x, h: ROW_HEIGHT)
             end
           end
-          if editing_body?
+          # Not while a remark has the keyboard (plan 185 S2d): two carets on
+          # screen would say two places take the next key, and only the
+          # remark's does. The body's caret is kept, and comes back with Esc.
+          if editing_body? && @mode != Mode::EditRemark
             # One caret per cursor, each measured against the actual
             # glyphs raylib is about to draw on the next line -- same
             # font, same size, same spacing, because both go through

@@ -1,0 +1,12 @@
+# Plan 185 S2d, the absence control: "+" on line 1, then cancel with
+# nothing typed. The card closes and leaves no mark (frame C5's
+# caption), so the layout is remark-mark's: line 2's mark at y 52 and the
+# body caret back at the end of line 2.
+mode EditBody
+remark_cards 0
+remarks_marked 2
+remarked_lines 2
+region body.remark_mark 413 8 3 22
+region body.remark_mark 413 52 3 22
+region body.caret 555 52 2 22
+region_count body.remark_editor 0
