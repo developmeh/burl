@@ -53,6 +53,8 @@ rd_note() { echo "  $*"; }
 rd_cleanup() {
   RD_DISP=""
   [ -n "${RD_APP_PID:-}"  ] && kill "$RD_APP_PID"  2>/dev/null
+  # After the app, never before it: see `rd_sql_write`.
+  [ -n "${RD_WRITER_PID:-}" ] && kill "$RD_WRITER_PID" 2>/dev/null
   [ -n "${RD_XVFB_PID:-}" ] && kill "$RD_XVFB_PID" 2>/dev/null
   [ -n "${RD_WORK:-}"     ] && rm -rf "$RD_WORK"
   return 0
@@ -138,7 +140,46 @@ rd_shot() {
   [ -s "$RD_WORK/$1.png" ] || rd_die "capture '$1' produced no file -- every absence check after this would pass on nothing"
 }
 rd_diff()   { compare -metric AE "$RD_WORK/$1.png" "$RD_WORK/$2.png" null: 2>&1 | head -1; }
-rd_sql()    { sqlite3 "$RD_DB" "$1"; }
+# Reads, READ-ONLY. A plain `sqlite3 "$RD_DB"` opens read-write and, on
+# closing, deletes the app's -wal and -shm (see `rd_sql_write` for the
+# mechanism and what it costs); a `mode=ro` connection cannot.
+# `sql-helpers-selftest.sh` is red on the plain form and green on this.
+rd_sql()    { sqlite3 "file:$RD_DB?mode=ro" "$1"; }
+
+# A second WRITER on the live file -- an outside delete, an outside lock --
+# on ONE read-write connection, opened on first use and held until
+# `rd_cleanup` has killed the app. Prints any rows the statement returns.
+#
+# Held, because closing it is the hazard: a read-write sqlite3 connection
+# that closes while it can take the database's EXCLUSIVE lock believes it
+# is the last one, checkpoints, and DELETES the -wal and -shm the app
+# still has open (`ls -l /proc/$RD_APP_PID/fd` shows them "(deleted)").
+# From then on the app shares nothing with the file: every later outside
+# write is invisible to it, and its own writes go to an orphaned WAL.
+# Measured in lane-decorate, 2026-10-07: the first outside write was
+# followed and every one after it was not.
+#
+# Refuses to START inside `$(...)`: the coprocess would belong to that
+# subshell and close when it exits, which is the hazard itself. Start it
+# at top level (a bare `rd_sql_write "SELECT 1"`); after that a
+# substitution inherits the pipes and is fine.
+rd_sql_write() { # sql
+  if [ -z "${RD_WRITER_PID:-}" ]; then
+    [ "$BASHPID" = "$$" ] || rd_die "rd_sql_write first called inside \$(...) -- start it at top level, or the writer closes with the subshell"
+    command -v stdbuf >/dev/null || rd_die "stdbuf not on PATH -- the writer's answers would sit in a pipe buffer"
+    coproc RD_WRITER { stdbuf -oL sqlite3 "$RD_DB" 2>&1; }
+  fi
+  printf '%s;\nSELECT %s;\n' "$1" "'rd-sql-write-sync'" >&"${RD_WRITER[1]}"
+  local line
+  while IFS= read -t 20 -r line <&"${RD_WRITER[0]}"; do
+    case "$line" in
+      rd-sql-write-sync) return 0 ;;
+      Error*|Parse\ error*|Runtime\ error*) rd_die "rd_sql_write: $line -- in: $1" ;;
+      *) printf '%s\n' "$line" ;;
+    esac
+  done
+  rd_die "rd_sql_write: no answer in 20s -- in: $1"
+}
 
 # --- the three controls ----------------------------------------------
 #
@@ -260,7 +301,7 @@ rd_chord() { # modifier, key
 rd_sql_until() { # sql, expected, seconds
   local deadline=$(( SECONDS + ${3:-10} )) got=""
   while [ "$SECONDS" -lt "$deadline" ]; do
-    got="$(sqlite3 "$RD_DB" "$1")"
+    got="$(rd_sql "$1")"
     [ "$got" = "$2" ] && { echo "$got"; return 0; }
     sleep 0.5
   done
