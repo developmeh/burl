@@ -1,0 +1,10 @@
+# Plan 285, Paul's ruling in burl (2026-10-06, frame add-file-ro-4): a
+# click on CONTEXT's "+ add file" on an archived note is refused at the
+# click with the footer message, and no file browser opens. Master opened
+# the browser and refused only after a file was picked.
+mode Tree
+selected 7
+row 7 title Retired handoff
+footer_chip read-only
+footer_file could not attach a file - "Retired handoff" is read-only
+attachments none

@@ -464,6 +464,10 @@ module Burl
     # byte-identical — the walk still descends, because the *rows* under
     # it are cheap to confirm and the `wanted` set needs every stable id
     # regardless.
+    #
+    # Writes an archived note's row and blocks without asking `ReadOnly`:
+    # this is `ReadOnly::Bypass::Checkout`, a replay of a tree that
+    # existed, named there so the exceptions can be enumerated.
     private def self.upsert(pass : Pass, hash : String, parent_id : Int64?) : Nil
       note = pass.store.note_object(hash)
       pass.wanted << note.stable_id

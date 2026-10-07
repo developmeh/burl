@@ -1,10 +1,17 @@
-# #579 in a held file: text was typed into the body when the edits were
-# kept for a quit, and the file refuses writes while another program
-# holds it. Keeping writes nothing and raises nothing. That this frame
-# exists at all is the assertion -- without the rescue, the body flush's
-# HeldElsewhereRefused escaped `#shutdown!` and burl-ui exited nonzero
-# (master's `#shutdown!` flushed the body the same way, so it did too) --
-# and the typed text is still only in the buffer.
+# #579 in a held file, and since plan 285 the click into its body is
+# refused: a file another program holds never opens the editor, from
+# any door (`#sync_body_to_selection!` refuses a same-note door too), so
+# the typing reaches no buffer and there is nothing for the quit to
+# keep. Silent, as every held write is (Open 360). This frame existing
+# is still the assertion that keeping raises nothing on the way out.
+#
+# It used to show "Refused text" in the buffer: the click opened the
+# editor on the held file, which was the door plan 285 closed. No path
+# is left that puts an unsaved edit into a held pool -- a pool is only
+# marked held when it is opened (held_open.cr `.hold`) -- so
+# `#keep_open_edits!`'s HeldElsewhereRefused rescue has no witness here
+# any more; it stays as a guard, and lane-readonly's handoff says so.
 footer_chip read-only
 row 0 title Other notebook
-body_text Refused text
+mode Tree
+body_text none

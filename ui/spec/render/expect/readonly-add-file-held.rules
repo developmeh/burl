@@ -1,0 +1,7 @@
+# The same click in a file another program holds: refused at the click
+# with the same words attach and drop already use for it, no browser.
+mode Tree
+selected 1
+footer_chip read-only
+footer_file could not attach a file - "Second root note" is read-only
+attachments outline.md (1.2 KB), talk.pdf (link)

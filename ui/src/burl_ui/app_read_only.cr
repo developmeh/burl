@@ -137,6 +137,91 @@ module Burl
           "read-only: written by a newer burl, upgrade to edit"
         end
       end
+
+      # --- plan 285: an archived note, refused with a footer message ----
+
+      # The backend's refusal (`Burl::ReadOnly::Refused`), answered in the
+      # footer. `ui.cr` rescues the class at the two places it already
+      # rescues `NewerFileRefused` -- the scripted run and the frame loop
+      # -- so a write path written next year is answered the day it is
+      # written, without a list of edit controls.
+      def note_archived_refusal!(refused : Burl::ReadOnly::Refused) : Nil
+        write = refused.write
+        say_status!(write ? Footer.archived_refused(ARCHIVED_VERBS[write], refused.title) : Footer.archive_create_refused)
+      end
+
+      # What the footer calls each refused write. Only the refused ones
+      # appear in a message; the allowed ones are here so the hash is
+      # total over the enum and a new `Write` cannot reach the footer as
+      # a missing key.
+      ARCHIVED_VERBS = {
+        Burl::ReadOnly::Write::Body             => "edit",
+        Burl::ReadOnly::Write::Guidance         => "edit guidance",
+        Burl::ReadOnly::Write::Attach           => "attach a file",
+        Burl::ReadOnly::Write::Rename           => "rename",
+        Burl::ReadOnly::Write::MoveWithin       => "move",
+        Burl::ReadOnly::Write::MoveOut          => "move",
+        Burl::ReadOnly::Write::Delete           => "delete",
+        Burl::ReadOnly::Write::Icon             => "change the icon",
+        Burl::ReadOnly::Write::Format           => "change the format",
+        Burl::ReadOnly::Write::View             => "change the view",
+        Burl::ReadOnly::Write::RemoveAttachment => "remove an attachment",
+      }
+
+      # Refuses, before it starts, a gesture that would otherwise change
+      # the SCREEN ahead of the write -- a table cell edited in place, a
+      # task's box ticked in the buffer, the guidance box opened and typed
+      # into -- and says whether it did. The backend would refuse the
+      # write anyway; this is so the screen never shows an edit the file
+      # does not have. An archived note says so in the footer with
+      # `verb`. A held file is silent, as every held write is (Open 360,
+      # Paul: "silently ignored").
+      private def gesture_refused?(verb : String) : Bool
+        if archived_selection?
+          title = @tree.selected_row.try(&.item.title) || ""
+          say_status!(Footer.archived_refused(verb, title))
+          true
+        else
+          held_elsewhere?
+        end
+      end
+
+      # CONTEXT's "+ add file" on a note the editor refuses -- archived or
+      # held -- says why at the click instead of opening a browser whose
+      # pick would only be refused afterwards (Paul, in burl, 2026-10-06,
+      # plan 285's frame add-file-ro-4). Both kinds speak here, as attach
+      # and drop already do (`#attach_refused?`): it is the same gesture
+      # one step earlier, with the same words.
+      private def add_file_refused? : Bool
+        return false unless editor_refused?
+        say_status!(Footer.archived_refused("attach a file", @tree.selected_row.try(&.item.title) || ""))
+        true
+      end
+
+      # A body flush the backend refused because the note is archived --
+      # by another program, while this buffer held unsaved typing (burl-ff,
+      # plan 285's break pass: master flushed it INTO the archived note,
+      # and the first build of this slice dropped it silently, the editor
+      # left open and the footer stuck on "cannot read it yet").
+      #
+      # F3's shape (`#drop_remark_for_lost_line!`): the typing is not
+      # written and not lost. The whole buffer goes to the clipboard, the
+      # footer says so, and the buffer is reloaded from the file, so the
+      # screen shows what the note holds and nothing is left pending for
+      # an autosave that can only be refused again. The caller leaves
+      # `EditBody`; the `@mode` write stays in `app.cr`.
+      private def keep_refused_buffer!(refused : Burl::ReadOnly::Refused) : Nil
+        # Nothing unsaved -- a caller that flushes unconditionally, like a
+        # remark's commit (burl-ff's R1): there is no typing to keep, and
+        # the clipboard is the person's, so it is left alone and the
+        # footer gives the plain refusal.
+        return note_archived_refusal!(refused) unless @body_autosaver.dirty?
+        text = @body_editor.text
+        RaylibWidgets::Clipboard.write(text) unless text.strip.empty?
+        say_status!(Footer.archived_unsaved(refused.title))
+        @body_autosaver.saved
+        reload_body_from_tree!
+      end
     end
   end
 end

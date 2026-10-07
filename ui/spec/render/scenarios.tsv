@@ -256,11 +256,11 @@ quit-keeps-guidance	expand-all,down,toggle-guidance-box,click:486:70,type:Kept o
 # conflict still waiting.
 quit-leaves-merge-queued	edit-body,select-all,clipboard:hello,paste,escape,save-as,browse-confirm,edit-body,select-all,clipboard:THEIRS on the train,paste,escape,open-database,browse-down,browse-down,browse-open,edit-body,select-all,clipboard:MINE at the desk,paste,escape,import-copy,browse-down,browse-open,merge-preview-apply,conflict-edit,keep-open-edits
 # ...and a quit in a file another program holds (plan 284 slice 4's
-# read-only), with text typed into the body. The body's flush at quit
-# is refused, and must not take the process down on the way out: the held
-# file's HeldElsewhereRefused is rescued, as the newer file's is. (The
-# guidance box cannot witness this -- `#write_guidance!` rescues its own
-# refusal -- and a rename cannot start in a held file at all.)
+# read-only), after a click into the body and typing. Since plan 285 the
+# click opens no editor on a held file, so nothing is typed into the
+# body and the quit keeps nothing; the frame existing is what says the
+# quit raised nothing. (It used to type into the buffer through that
+# click, the door plan 285 closed.)
 quit-keeps-nothing-when-held	hold-other:a-other.burl,file-menu,open-database,browse-down,browse-open,click:486:70,type:Refused text,keep-open-edits	4	1280x800
 # Moved before the hold: no lift, no drag, however long it is then held,
 # and nothing moves.
@@ -6259,6 +6259,15 @@ roattach-archived-drop	expand-all,down,down,down,down,down,down,down,drop:%WIDE%
 roattach-held-attach	down,attach:%WIDE%	4	1280x800
 roattach-held-drop	down,drop:%WIDE%	4	1280x800
 archive-readonly-chip	expand-all,down,down,down,down,down,down,down	4	1280x800
+
+# Paul, in burl, 2026-10-06 (plan 285, frame add-file-ro-4): CONTEXT's
+# "+ add file" on a read-only note is kept, and refused at the click with
+# the footer message rather than after a pick in the file browser. A real
+# click on the row (from the golden frames: the add row is y 172-194 at
+# 800x450 and y 194-216 under two attachments at 1280x800), so the press
+# routing is witnessed and not only the action.
+readonly-add-file-archived	expand-all,down,down,down,down,down,down,down,click:610:183
+readonly-add-file-held	down,click:1100:204	4	1280x800
 
 # --- Plan note 284, slice 4: a held notebook opened from inside burl ---
 #

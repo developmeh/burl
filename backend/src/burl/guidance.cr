@@ -114,6 +114,10 @@ module Burl
     # merge fixture.
     def set(note_id : Int64, lines : Array(String)) : Nil
       in_one_window do |conn|
+        # An archived note's guidance is refused like its body (plan 285).
+        # `#set_line` is not asked: its only callers are the conflict
+        # resolver's, which applies a decision rather than making an edit.
+        ReadOnly.check!(conn, note_id, ReadOnly::Write::Guidance)
         conn.exec "DELETE FROM guidance_blocks WHERE note_id = :id", note_id
         previous = nil.as(String?)
         lines.each do |line|

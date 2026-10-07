@@ -1084,6 +1084,11 @@ if script = ENV["BURL_UI_SCRIPT"]?
     app.run_script(script)
   rescue Burl::NewerFileRefused
     app.note_read_only_refusal!
+  rescue ex : Burl::ReadOnly::Refused
+    # Plan 285: an archived note, or a new note inside the Archive.
+    # Unlike a held file it says so -- every refused write to an
+    # archived note answers in the footer, as attach and drop do.
+    app.note_archived_refusal!(ex)
   rescue Burl::HeldElsewhereRefused
     # Open 360: an edit while another process holds the file is silently
     # ignored (Paul, note 257) -- no flash, unlike the arm above. The
@@ -1245,6 +1250,11 @@ until Raylib.close_window? || app.quit_requested?
     app.update
   rescue Burl::NewerFileRefused
     app.note_read_only_refusal!
+  rescue ex : Burl::ReadOnly::Refused
+    # Plan 285: an archived note, or a new note inside the Archive.
+    # Unlike a held file it says so -- every refused write to an
+    # archived note answers in the footer, as attach and drop do.
+    app.note_archived_refusal!(ex)
   rescue Burl::HeldElsewhereRefused
     # Open 360: an edit while another process holds the file is silently
     # ignored (Paul, note 257) -- no flash, unlike the arm above. The
