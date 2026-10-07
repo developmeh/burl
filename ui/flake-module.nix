@@ -1303,10 +1303,21 @@
       # produced it.
       #
       # Vendored much more thinly than `packages.burl-ui`: this compiles
-      # `bench/` plus `burl_ui/fonts.cr` and `burl_ui/settings.cr`, which
-      # between them need raylib-cr and nothing else — no backend, no
-      # sqlite, no cmark, no hunspell. Listing them anyway would suggest
-      # the benchmark touches storage, and it deliberately does not.
+      # `bench/` plus `burl_ui/fonts.cr` and `burl_ui/settings.cr`. No
+      # sqlite, no cmark, no hunspell -- listing them would suggest the
+      # benchmark touches storage, and it deliberately does not.
+      #
+      # **Two path shards, and only for two files.** This said "raylib-cr
+      # and nothing else" until it stopped being true and the package
+      # stopped building, silently, because nothing in a full check builds
+      # packages (plan 186's backlog; measured at d8e773cc: "can't find
+      # file 'burl-backend/burl/paths'"). `settings.cr` requires
+      # `platform.cr`, which requires `burl-backend/burl/paths` -- a file
+      # that requires nothing -- and the bench requires
+      # `raylib-compose/raylib_adapter`, whose only shard is raylib-cr.
+      # So the backend's source is vendored for one dependency-free file,
+      # not for storage. `checks.burl-bench-typecheck` is what now goes
+      # red when this list goes stale again.
       packages.burl-shader-icon-bench = pkgs.stdenv.mkDerivation {
         pname = "burl-shader-icon-bench";
         version = burlVersion;
@@ -1322,8 +1333,10 @@
         LIBRARY_PATH = "${raygui-lib}/lib";
         buildPhase = ''
           export HOME=$TMPDIR
-          mkdir -p lib/raylib-cr
+          mkdir -p lib/raylib-cr lib/burl-backend lib/raylib-compose
           cp -r ${raylib-cr-src}/. lib/raylib-cr/
+          cp -r ${backendSrc}/. lib/burl-backend/
+          cp -r ${composeSrc}/. lib/raylib-compose/
           # Read by the `{{ env(...) }}` macros in burl_ui/fonts.cr
           # *during* this compile, exactly as in packages.burl-ui. The
           # bench's control arm is the text marker the tree draws today,
@@ -1405,6 +1418,50 @@
       });
 
       checks = {
+        # `checks.burl-bench-typecheck`: both ui/bench mains still compile
+        # (plan 186 slice 11). `nix flake check` builds checks, never
+        # packages, so `packages.burl-shader-icon-bench` stopped building
+        # and nothing said so -- its vendoring list went stale when
+        # `settings.cr` started requiring the backend's `paths.cr`.
+        #
+        # A type-check, not a build: `--no-codegen` does every require,
+        # macro and type, which is everything that broke, in seconds rather
+        # than a release compile per full check (burl-unreachable's
+        # measurement, below, is the same trade). It cannot catch a link
+        # failure, which is the one thing it gives up.
+        #
+        # Each bench is vendored **exactly as its package is**, by the same
+        # lines, so this fails when the package would. The shader bench's
+        # list is repeated here rather than shared, and that is the point
+        # of the check: a list edited in one place only goes red here.
+        burl-bench-typecheck = pkgs.stdenv.mkDerivation {
+          name = "burl-bench-typecheck";
+          src = ./.;
+          nativeBuildInputs = [ pkgs.crystal pkgs.sqlite pkgs.cmark-gfm pkgs.gnumake ];
+          buildPhase = ''
+            export HOME=$TMPDIR
+            export BURL_UI_FONT_PATH=${uiFontPath}
+            export BURL_UI_FONT_BOLD_PATH=${uiBoldFontPath}
+            export BURL_UI_FONT_OBLIQUE_PATH=${uiObliqueFontPath}
+            export BURL_UI_FONT_BOLD_OBLIQUE_PATH=${uiBoldObliqueFontPath}
+
+            # packages.burl-shader-icon-bench's lib/, line for line.
+            mkdir -p shader/lib/raylib-cr shader/lib/burl-backend shader/lib/raylib-compose
+            cp -r ${raylib-cr-src}/. shader/lib/raylib-cr/
+            cp -r ${backendSrc}/. shader/lib/burl-backend/
+            cp -r ${composeSrc}/. shader/lib/raylib-compose/
+            cp -r bench src shard.yml shader/
+            (cd shader && crystal build --no-codegen bench/shader_icon_bench.cr)
+            echo "burl-bench-typecheck: shader_icon_bench ok"
+
+            # packages.burl-body-frame-bench's: vendorShardsHeadless.
+            ${vendorShardsHeadless}
+            crystal build --no-codegen bench/body_frame_bench.cr
+            echo "burl-bench-typecheck: body_frame_bench ok"
+          '';
+          installPhase = "touch $out";
+        };
+
         # `checks.burl-unreachable`: defs no binary reaches and no spec
         # reaches either, ratcheted on named decisions (#518 phase 0).
         #

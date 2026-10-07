@@ -2,6 +2,12 @@
 # `BeginShaderMode` actually costs, measured before shader icons become
 # anything's default.
 #
+# Extended by plan 186 slice 11 (ADR-0024 §6, #146) to **chrome plus
+# rows**: decorated edges at burl's 1280x800 geometry beside the tree's
+# rows, and the cost of compiling a shader on selection, which the bind
+# panel's preview makes a per-selection cost. That section is the last
+# before the slow control, and reuses everything above it.
+#
 #   nix run .#shader-icon-bench
 #
 # (or, in a shell that already has the vendored `ui/lib`:
@@ -538,6 +544,13 @@ alias Arm = Proc(Raylib::Font, Array(Row), Raylib::Texture2D, Array(Icon), Float
 # than silently believed.
 ENV["vblank_mode"] = "0"
 
+# Mesa's on-disk shader cache would turn the compile-on-select timing
+# (the chrome section) into a cache read on every run after the first.
+# Off unless the caller has said otherwise, so the default number is a
+# real compile and link; `MESA_SHADER_CACHE_DISABLE=false` measures the
+# warm case. Read at context creation, so it is set here.
+ENV["MESA_SHADER_CACHE_DISABLE"] ||= "true"
+
 # raylib's own INFO banner is left on for exactly one call, because it
 # is the only thing in reach that names the GL vendor and renderer --
 # and this bench's answer depends on which one is under it. An
@@ -911,6 +924,427 @@ ROW_COUNTS.each do |n|
   end
   puts
 end
+
+# ---------------------------------------------------------------------
+# Chrome plus rows -- plan 186 slice 11, ADR-0024 §6.
+# ---------------------------------------------------------------------
+#
+# ADR-0024 §6: "#146 extends `ui/bench/shader_icon_bench.cr` to
+# chrome-plus-rows, and the number goes in the ticket before decoration
+# is anything's default." Edges first, because D2 rules edges first: the
+# eight edges below are the ones a person decorates before anything else,
+# at the rectangles burl's own manifest records at 1280x800 (d8e773cc):
+#
+#   divider               379,0    2x780   transclusion-embed-kinds-a
+#   context.rule         1059,0    1x780   (same)
+#   footer.rule             0,780 1280x1   (same)
+#   context.header_rule  1060,22   220x1   (same)
+#   panel.file_browser.border, four edges   inapp-open-held-behind
+#     400,240 480x1 / 400,539 480x1 / 400,241 1x298 / 879,241 1x298
+#
+# **Each edge paints a band wider than its line**, as ruled 2026-09-25
+# ("an edge's paint band may be wider than the drawn line"). How much
+# wider is NOT ruled; EDGE_BAND_W is 8, the minimum pick target's width,
+# and is a constant so the number can be re-run at another width.
+#
+# The rows are the 1280x800 tree's: (780 - 10) / 22 = 35 visible rows.
+#
+# **Ground (pane fills) is NOT measured** (coordinator, 2026-10-06): it
+# is D2's second material, a few large quads rather than many thin ones,
+# and its cost is fill rate, which this section does not price.
+#
+# The uniform push is ADR-0024 §2's universal set -- frame, time,
+# resolution, fg, bg, accent -- and `resolution` is each edge's OWN band,
+# which is exactly what makes one shared shader ungroupable without a
+# flush per edge: the same trap `arm_grouped_naive` has with `open`.
+
+EDGE_BAND_W   =  8
+CHROME_ROWS   = 35
+EDGE_INK      = Raylib::Color.new(r: 200, g: 200, b: 200, a: 255)
+EDGE_UNIFORMS = %w[frame time resolution fg bg accent]
+
+record Edge, name : String, x : Int32, y : Int32, w : Int32, h : Int32 do
+  def vertical? : Bool
+    h > w
+  end
+
+  # The drawn line, as burl draws it today.
+  def line : Raylib::Rectangle
+    Raylib::Rectangle.new(x: x.to_f32, y: y.to_f32, width: w.to_f32, height: h.to_f32)
+  end
+
+  # The paint band: the thin dimension widened to EDGE_BAND_W about the
+  # line's centre.
+  def band : Raylib::Rectangle
+    if vertical?
+      cx = x + w / 2.0
+      Raylib::Rectangle.new(x: (cx - EDGE_BAND_W / 2.0).to_f32, y: y.to_f32,
+        width: EDGE_BAND_W.to_f32, height: h.to_f32)
+    else
+      cy = y + h / 2.0
+      Raylib::Rectangle.new(x: x.to_f32, y: (cy - EDGE_BAND_W / 2.0).to_f32,
+        width: w.to_f32, height: EDGE_BAND_W.to_f32)
+    end
+  end
+end
+
+EDGES = [
+  Edge.new("divider", 379, 0, 2, 780),
+  Edge.new("context.rule", 1059, 0, 1, 780),
+  Edge.new("footer.rule", 0, 780, 1280, 1),
+  Edge.new("context.header_rule", 1060, 22, 220, 1),
+  Edge.new("panel.file_browser.border", 400, 240, 480, 1),
+  Edge.new("panel.file_browser.border", 400, 539, 480, 1),
+  Edge.new("panel.file_browser.border", 400, 241, 1, 298),
+  Edge.new("panel.file_browser.border", 879, 241, 1, 298),
+]
+
+# An edge with character, ADR-0024's own words for AC 2: "not perfectly
+# straight and has grain". Every universal uniform is used, so none folds
+# away to -1 and the push is priced at its full size (the same reason
+# `icon_source` uses all eight). `variant` changes only a constant, so a
+# distinct variant is a distinct program id at equal raster cost.
+def edge_source(variant : Int32) : String
+  <<-GLSL
+  #version 330
+  in vec2 fragTexCoord;
+  in vec4 fragColor;
+  out vec4 finalColor;
+  uniform sampler2D texture0;
+  uniform vec4 colDiffuse;
+  uniform float frame;
+  uniform float time;
+  uniform vec2 resolution;
+  uniform vec4 fg;
+  uniform vec4 bg;
+  uniform vec4 accent;
+  float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+  void main() {
+      vec2 px = fragTexCoord * resolution;
+      bool vertical = resolution.y > resolution.x;
+      float along = vertical ? px.y : px.x;
+      float across = vertical ? fragTexCoord.x : fragTexCoord.y;
+      float wobble = 0.5 + 0.12 * sin(along * 0.05 + time * 0.5 + #{variant}.0 * 0.7)
+                         + 0.06 * sin(along * 0.13 + frame * 0.001);
+      float grain = hash(floor(px) + #{variant}.0);
+      float ink = smoothstep(0.22, 0.0, abs(across - wobble)) * (0.7 + 0.3 * grain);
+      vec4 col = mix(bg, mix(fg, accent, 0.15 * grain), ink);
+      finalColor = vec4(col.rgb, ink);
+  }
+  GLSL
+end
+
+struct EdgeShader
+  getter shader : Raylib::Shader
+  getter locs : Array(Int32)
+
+  def initialize(@shader : Raylib::Shader)
+    @locs = EDGE_UNIFORMS.map { |n| Raylib.get_shader_location(@shader, n) }
+  end
+end
+
+# The same two-condition gate as `compile_icon`, for the same reason: a
+# link error hands back the default program with the default locs.
+def compile_edge(variant : Int32) : EdgeShader
+  shader = Raylib.load_shader_from_memory(Pointer(UInt8).null, edge_source(variant))
+  unless Raylib.shader_valid?(shader) && shader.id != RLGL.get_shader_id_default
+    Raylib.unload_shader(shader)
+    Raylib.close_window
+    abort "edge shader #{variant} did not compile or did not link (id=#{shader.id})"
+  end
+  EdgeShader.new(shader)
+end
+
+EDGE_FG = StaticArray[0.31f32, 0.31f32, 0.31f32, 1.0f32]
+EDGE_BG = StaticArray[0.96f32, 0.96f32, 0.96f32, 0.0f32]
+
+@[AlwaysInline]
+def push_edge_uniforms(es : EdgeShader, band : Raylib::Rectangle, frame : Float32, time : Float32)
+  f = frame
+  t = time
+  res = StaticArray[band.width, band.height]
+  fg = EDGE_FG
+  bg = EDGE_BG
+  ac = ACCENT
+  l = es.locs
+  Raylib.set_shader_value(es.shader, l[0], pointerof(f), Raylib::ShaderUniformDataType::Float.to_i)
+  Raylib.set_shader_value(es.shader, l[1], pointerof(t), Raylib::ShaderUniformDataType::Float.to_i)
+  Raylib.set_shader_value(es.shader, l[2], res.to_unsafe.as(Void*), Raylib::ShaderUniformDataType::Vec2.to_i)
+  Raylib.set_shader_value(es.shader, l[3], fg.to_unsafe.as(Void*), Raylib::ShaderUniformDataType::Vec4.to_i)
+  Raylib.set_shader_value(es.shader, l[4], bg.to_unsafe.as(Void*), Raylib::ShaderUniformDataType::Vec4.to_i)
+  Raylib.set_shader_value(es.shader, l[5], ac.to_unsafe.as(Void*), Raylib::ShaderUniformDataType::Vec4.to_i)
+end
+
+@[AlwaysInline]
+def band_quad(tex : Raylib::Texture2D, rect : Raylib::Rectangle)
+  Raylib.draw_texture_pro(tex,
+    Raylib::Rectangle.new(x: 0f32, y: 0f32, width: 1f32, height: 1f32),
+    rect, Raylib::Vector2.new(x: 0f32, y: 0f32), 0f32, Raylib::WHITE)
+end
+
+# The pinned clock: seconds as a function of the frame number, which is
+# `App#elapsed` under `BURL_UI_FRAME_TIME` (#268) -- so an animated edge
+# draws the same pixels for the same frame on every run. Fixed-step
+# animation costs the draw exactly what a still edge costs; what it adds
+# in the app is a repaint every frame (the composite gate, #324/#326),
+# which this bench cannot see and does not claim to.
+@[AlwaysInline]
+def pinned_time(frame : Float32) : Float32
+  frame / 60f32
+end
+
+EDGE_SHADERS = [] of EdgeShader
+
+# The arms. Every one draws the same 35 tree rows as today's text, so
+# the rows are the constant and the edges are the variable, except the
+# last arm, which decorates both.
+def chrome_rows_text(font, rows : Array(Row))
+  rows.each do |r|
+    Raylib.draw_text_ex(font, r.marker,
+      Raylib::Vector2.new(x: r.slot_x, y: r.y), FONT_SIZE.to_f32, SPACING, INK)
+    draw_title(font, r)
+  end
+end
+
+# c0. Today: the edges as burl draws them, plain rectangles.
+def chrome_control(font, rows, icon_rows, tex, frame : Float32)
+  chrome_rows_text(font, rows)
+  EDGES.each { |e| Raylib.draw_rectangle_rec(e.line, EDGE_INK) }
+end
+
+# c1. The bands drawn, no shader: what the wider band costs as geometry.
+def chrome_bands_plain(font, rows, icon_rows, tex, frame : Float32)
+  chrome_rows_text(font, rows)
+  EDGES.each { |e| band_quad(tex, e.band) }
+end
+
+# c2. One shader on every edge, begin/end per edge. 2E flushes.
+def chrome_shared_interleaved(font, rows, icon_rows, tex, frame : Float32)
+  chrome_rows_text(font, rows)
+  es = EDGE_SHADERS[0]
+  EDGES.each do |e|
+    b = e.band
+    push_edge_uniforms(es, b, frame, frame * 16.6f32)
+    Raylib.begin_shader_mode(es.shader)
+    band_quad(tex, b)
+    Raylib.end_shader_mode
+  end
+end
+
+# c3. One shader, one begin/end: WRONG, every band takes the last edge's
+# `resolution`. Timed because it is what somebody writes first.
+def chrome_shared_naive(font, rows, icon_rows, tex, frame : Float32)
+  chrome_rows_text(font, rows)
+  es = EDGE_SHADERS[0]
+  Raylib.begin_shader_mode(es.shader)
+  EDGES.each do |e|
+    b = e.band
+    push_edge_uniforms(es, b, frame, frame * 16.6f32)
+    band_quad(tex, b)
+  end
+  Raylib.end_shader_mode
+end
+
+# c4. One shader, one begin/end, a flush per edge: correct. E+2 flushes.
+def chrome_shared_flush(font, rows, icon_rows, tex, frame : Float32)
+  chrome_rows_text(font, rows)
+  es = EDGE_SHADERS[0]
+  Raylib.begin_shader_mode(es.shader)
+  EDGES.each do |e|
+    b = e.band
+    push_edge_uniforms(es, b, frame, frame * 16.6f32)
+    band_quad(tex, b)
+    RLGL.draw_render_batch_active
+  end
+  Raylib.end_shader_mode
+end
+
+# c5. A distinct shader on every edge, begin/end per edge -- ADR-0024
+# §6's bad case: "decorating every surface with a different shader is
+# precisely the case where [programs do] not [repeat]". 2E flushes.
+def chrome_distinct_interleaved(font, rows, icon_rows, tex, frame : Float32)
+  chrome_rows_text(font, rows)
+  EDGES.each_with_index do |e, i|
+    es = EDGE_SHADERS[i]
+    b = e.band
+    push_edge_uniforms(es, b, frame, frame * 16.6f32)
+    Raylib.begin_shader_mode(es.shader)
+    band_quad(tex, b)
+    Raylib.end_shader_mode
+  end
+end
+
+# c6. Distinct shaders, chained: E+1 flushes, correct for the reason
+# `arm_chained` is.
+def chrome_distinct_chained(font, rows, icon_rows, tex, frame : Float32)
+  chrome_rows_text(font, rows)
+  EDGES.each_with_index do |e, i|
+    es = EDGE_SHADERS[i]
+    b = e.band
+    push_edge_uniforms(es, b, frame, frame * 16.6f32)
+    Raylib.begin_shader_mode(es.shader)
+    band_quad(tex, b)
+  end
+  Raylib.end_shader_mode
+end
+
+# c7. c2 animated on the pinned clock: `time` moves every frame.
+def chrome_animated(font, rows, icon_rows, tex, frame : Float32)
+  chrome_rows_text(font, rows)
+  es = EDGE_SHADERS[0]
+  EDGES.each do |e|
+    b = e.band
+    push_edge_uniforms(es, b, frame, pinned_time(frame))
+    Raylib.begin_shader_mode(es.shader)
+    band_quad(tex, b)
+    Raylib.end_shader_mode
+  end
+end
+
+# c8. Everything decorated: a distinct shader per edge AND a distinct
+# icon per row, interleaved. The ceiling of what slices 12-13 could ask
+# of one frame at this window.
+def chrome_everything(font, rows, icon_rows, tex, frame : Float32)
+  arm_interleaved(font, icon_rows, tex, ICONS.first(CHROME_ROWS), frame)
+  EDGES.each_with_index do |e, i|
+    es = EDGE_SHADERS[i]
+    b = e.band
+    push_edge_uniforms(es, b, frame, frame * 16.6f32)
+    Raylib.begin_shader_mode(es.shader)
+    band_quad(tex, b)
+    Raylib.end_shader_mode
+  end
+end
+
+alias ChromeArm = Proc(Raylib::Font, Array(Row), Array(Row), Raylib::Texture2D, Float32, Nil)
+record ChromeSpec, name : String, flushes : Int32, fn : ChromeArm
+
+def chrome_render(font, rows, icon_rows, tex, arm : ChromeArm) : Bytes
+  target = Raylib.load_render_texture(WIN_W, WIN_H)
+  Raylib.begin_texture_mode(target)
+  Raylib.clear_background(Raylib::RAYWHITE)
+  arm.call(font, rows, icon_rows, tex, 7.0f32)
+  Raylib.end_texture_mode
+  image = Raylib.load_image_from_texture(target.texture)
+  bytes = Bytes.new(image.data.as(UInt8*), WIN_W * WIN_H * 4)
+  copy = Bytes.new(bytes.size)
+  bytes.copy_to(copy)
+  Raylib.unload_image(image)
+  Raylib.unload_render_texture(target)
+  copy
+end
+
+NE           = EDGES.size
+CHROME_SPECS = [
+  ChromeSpec.new("edges as today (control)", 1, ChromeArm.new { |f, r, ir, t, fr| chrome_control(f, r, ir, t, fr) }),
+  ChromeSpec.new("bands, no shader", 1, ChromeArm.new { |f, r, ir, t, fr| chrome_bands_plain(f, r, ir, t, fr) }),
+  ChromeSpec.new("1 shader  interleaved", 2 * NE + 1, ChromeArm.new { |f, r, ir, t, fr| chrome_shared_interleaved(f, r, ir, t, fr) }),
+  ChromeSpec.new("1 shader  one begin (WRONG)", 3, ChromeArm.new { |f, r, ir, t, fr| chrome_shared_naive(f, r, ir, t, fr) }),
+  ChromeSpec.new("1 shader  one begin + flush", NE + 3, ChromeArm.new { |f, r, ir, t, fr| chrome_shared_flush(f, r, ir, t, fr) }),
+  ChromeSpec.new("#{NE} shaders interleaved", 2 * NE + 1, ChromeArm.new { |f, r, ir, t, fr| chrome_distinct_interleaved(f, r, ir, t, fr) }),
+  ChromeSpec.new("#{NE} shaders chained", NE + 2, ChromeArm.new { |f, r, ir, t, fr| chrome_distinct_chained(f, r, ir, t, fr) }),
+  ChromeSpec.new("1 shader  animated, pinned clock", 2 * NE + 1, ChromeArm.new { |f, r, ir, t, fr| chrome_animated(f, r, ir, t, fr) }),
+  ChromeSpec.new("#{NE} edge + #{CHROME_ROWS} icon shaders", 2 * NE + 2 * CHROME_ROWS + 1, ChromeArm.new { |f, r, ir, t, fr| chrome_everything(f, r, ir, t, fr) }),
+]
+
+puts "=" * 100
+puts "chrome plus rows -- plan 186 slice 11, ADR-0024 §6: #{NE} edges at 1280x800 manifest geometry,"
+puts "bands #{EDGE_BAND_W} px wide (not ruled; the pick target's width), #{CHROME_ROWS} tree rows as today's text"
+puts "ground (pane fills) is NOT measured"
+puts "=" * 100
+
+NE.times { |i| EDGE_SHADERS << compile_edge(i) }
+missing_edge = EDGE_UNIFORMS.zip(EDGE_SHADERS.first.locs).select { |(_, l)| l < 0 }.map(&.[0])
+puts missing_edge.empty? ? "  all #{EDGE_UNIFORMS.size} universal uniforms resolved" : "  WARNING: #{missing_edge.join(", ")} resolved to -1"
+
+chrome_rows = build_rows(CHROME_ROWS, font, 1)
+chrome_icon_rows = build_rows(CHROME_ROWS, font, CHROME_ROWS)
+
+# --- pixels, the same discipline as the row section ---
+shared_ref = chrome_render(font, chrome_rows, chrome_icon_rows, white, CHROME_SPECS[2].fn)
+control_ref = chrome_render(font, chrome_rows, chrome_icon_rows, white, CHROME_SPECS[0].fn)
+band_ink = differing(shared_ref, control_ref)
+puts "pixels: the shaded bands change #{band_ink} bytes against today's edges"
+abort "the edge shaders are not painting -- a band that draws nothing is fast for the wrong reason" if band_ink < NE * 400
+chrome_claims = [
+  {3, 2, false, "THE TRAP: one begin batches every band, so all of them take the LAST edge's resolution"},
+  {4, 2, true, "one begin + a flush per band must be pixel-identical to interleaved"},
+  {6, 5, true, "chained must match distinct interleaved"},
+  {5, 2, false, "#{NE} distinct shaders must paint differently from one shared shader"},
+]
+chrome_claims.each do |(ai, ri, must_match, why)|
+  a = chrome_render(font, chrome_rows, chrome_icon_rows, white, CHROME_SPECS[ai].fn)
+  r = ai == 2 ? shared_ref : chrome_render(font, chrome_rows, chrome_icon_rows, white, CHROME_SPECS[ri].fn)
+  d = differing(a, ri == 2 ? shared_ref : r)
+  ok = must_match ? d.zero? : d > 0
+  puts "  %-36s %-4s %s" % [CHROME_SPECS[ai].name, ok ? "ok" : "FAIL",
+                            d.zero? ? "identical to `#{CHROME_SPECS[ri].name}`" : "#{d} bytes differ from `#{CHROME_SPECS[ri].name}`"]
+  puts "  %-36s      #{why}" % ""
+end
+puts
+
+# --- warm, then time: alternated order, a null beside every arm ---
+Raylib.begin_drawing
+CHROME_SPECS.each { |s| s.fn.call(font, chrome_rows, chrome_icon_rows, white, 1.0f32) }
+null_batch
+Raylib.end_drawing
+
+ccpu = Hash(String, Array(Float64)).new { |h, k| h[k] = [] of Float64 }
+cframe = Hash(String, Array(Float64)).new { |h, k| h[k] = [] of Float64 }
+cnull = [] of Float64
+ROUNDS.times do |round|
+  (round.odd? ? CHROME_SPECS.reverse : CHROME_SPECS).each do |s|
+    nc, _ = time_one { |_| null_batch }
+    cnull << nc
+    c, w = time_one { |fr| s.fn.call(font, chrome_rows, chrome_icon_rows, white, fr) }
+    ccpu[s.name] << c
+    cframe[s.name] << w
+  end
+end
+
+cbase = stats(ccpu[CHROME_SPECS.first.name])[1]
+cbase_frame = stats(cframe[CHROME_SPECS.first.name])[1]
+puts "  %-36s %-6s %s" % ["arm", "flush", "  cpu min   med   max  | vs today | frame min   med   max | vs today | headroom"]
+CHROME_SPECS.each do |s|
+  lo, med, hi = stats(ccpu[s.name])
+  flo, fmed, fhi = stats(cframe[s.name])
+  wins = ccpu[CHROME_SPECS.first.name].zip(ccpu[s.name]).count { |(a, b)| a > b }
+  mark = (wins.zero? || wins == ROUNDS) ? " " : "~"
+  puts "  %-36s %-6d %6.3f %6.3f %6.3f |%s%+8.3f | %6.3f %6.3f %6.3f |%+8.3f | %5.1f%%" % [
+    s.name, s.flushes, lo, med, hi, mark, med - cbase, flo, fmed, fhi, fmed - cbase_frame,
+    (FRAME_BUDGET_MS - fmed) * 100.0 / FRAME_BUDGET_MS,
+  ]
+end
+clo, cmed, chi = stats(cnull)
+puts "  %-36s %-6d %6.3f %6.3f %6.3f |  spread %.3f ms -- ambient noise" % ["NULL #{NULL_RECTS} x draw_rectangle", 1, clo, cmed, chi, chi - clo]
+puts "  headroom: the share of a #{"%.2f" % FRAME_BUDGET_MS} ms frame left after the arm's whole-frame median"
+puts
+
+# --- compile on select ---
+#
+# Paul, 2026-10-06 (plan 186): the bind panel PREVIEWS the selected
+# shader live on the region -- and only a TRUSTED one ("no preview until
+# trusted"; an untrusted row compiles nothing). For a trusted shader a
+# compile is therefore the cost of moving the selection, not a
+# once-per-process cost, so it is timed here. These programs are the
+# bench's own source, which is the trusted case by construction. A fresh
+# program per sample (a new variant constant, so no two sources match),
+# with Mesa's disk cache off unless the caller turned it on (see the
+# harness), so a sample is a real compile and link.
+compile_samples = [] of Float64
+12.times do |k|
+  started = Time.instant
+  es = compile_edge(1000 + k)
+  compile_samples << (Time.instant - started).total_milliseconds
+  Raylib.unload_shader(es.shader)
+end
+klo, kmed, khi = stats(compile_samples)
+puts "  compile + link one edge shader (a preview's selection step): min %.2f  med %.2f  max %.2f ms" % [klo, kmed, khi]
+puts "    = %.1f%% of a frame at the median; shader cache %s" % [kmed * 100.0 / FRAME_BUDGET_MS,
+                                                                 ENV["MESA_SHADER_CACHE_DISABLE"]? == "true" ? "disabled" : "ON (warm case)"]
+puts
+
+EDGE_SHADERS.each { |es| Raylib.unload_shader(es.shader) }
 
 # ---------------------------------------------------------------------
 # The slow control.
