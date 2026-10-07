@@ -328,8 +328,20 @@ module Burl
         # lost the diamond is exactly that row.
         moved = note.icon != entry.value
         if moved
-          flush_body! if id == @body_note_id && @body_autosaver.dirty?
-          @notes.set_icon(id, entry.value)
+          begin
+            flush_body! if id == @body_note_id && @body_autosaver.dirty?
+            @notes.set_icon(id, entry.value)
+          rescue Burl::WriteRefused | Burl::Database::CheckpointBusy
+            # Plan 285, note 400: a held lock refused the flush or the
+            # icon, after step 0 may have installed. What stays is a
+            # library shader no note wears yet, which is where
+            # `installed && !moved` already leaves a file, and accepting
+            # again finds it installed. Carried to the tail like any
+            # install; the footer counts `waiting N s`.
+            note_write_refused!
+            @tail_autosaver.edited if installed
+            return
+          end
           @tree.replace_items(@notes.all)
         end
         return unless installed || moved

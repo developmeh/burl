@@ -356,7 +356,7 @@ end
 describe "ui.cr's frame loop" do
   it "yields to Crystal's scheduler exactly once per frame" do
     source = File.read(File.join(__DIR__, "..", "src", "ui.cr")).lines
-    opened = source.index { |line| line.starts_with?("until Raylib.close_window?") }
+    opened = source.index { |line| line.starts_with?("until app.leave_frame_loop?") }
     opened.should_not be_nil
     first = opened.not_nil!
     # The loop is the file's only top-level `until`, so its `end` is the

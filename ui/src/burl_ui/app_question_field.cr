@@ -375,7 +375,7 @@ module Burl
         return false unless @body_editor.replace_lines(edits.map { |e| {e.line, e.after} })
         sync_rich_spans!(before, body_text)
         @body_autosaver.edited
-        flush_body!
+        flush_body_or_defer!
         true
       end
 

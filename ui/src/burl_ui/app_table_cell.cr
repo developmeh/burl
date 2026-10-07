@@ -331,7 +331,7 @@ module Burl
         # and same reason as `#toggle_todo!`'s.
         sync_rich_spans!(before, after)
         @body_autosaver.edited
-        flush_body!
+        flush_body_or_defer!
       end
 
       # Tab and Shift-Tab: commit this cell and take the next one.

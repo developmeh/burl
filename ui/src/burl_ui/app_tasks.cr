@@ -564,7 +564,11 @@ module Burl
         selected_id = @tree.selected_row.try(&.item.id)
         @tree.replace_items(@notes.all)
         @tree.reveal(selected_id) if selected_id
-        reload_body_from_tree! if note_id == @body_note_id && !editing_body?
+        # Not over a dirty buffer (plan 285, note 400): outside the editor
+        # one is a Tree-mode edit whose flush a held lock deferred. The
+        # autosave's flush merges it against its base (#270), so this
+        # write's line survives and a diverged merge rebuilds the buffer.
+        reload_body_from_tree! if note_id == @body_note_id && !editing_body? && !@body_autosaver.dirty?
       end
 
       # --- the lenses -----------------------------------------------------

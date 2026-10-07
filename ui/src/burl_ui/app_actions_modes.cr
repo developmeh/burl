@@ -99,7 +99,9 @@ module Burl
             # creation stamp (#289) live inside it rather than at each
             # of its callers.
             close_spell_menu if @mode == Mode::SpellMenu
-            leave_body_editor! if @mode == Mode::EditBody
+            # Note 400: a leave refused under a held lock keeps the editor
+            # open, so the mode reset at the bottom must not run for it.
+            return if @mode == Mode::EditBody && !leave_body_editor!
             # The guidance box leaves the way the real Escape key leaves it
             # (`#update_edit_guidance`), which WRITES the text. Without
             # this arm the named action fell through to the mode reset

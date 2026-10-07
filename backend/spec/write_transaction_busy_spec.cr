@@ -81,4 +81,48 @@ describe "WriteTransaction.with_busy_timeout" do
       busy_timeout(db).should eq(Burl::Database::BUSY_TIMEOUT_MS)
     end
   end
+
+  # Plan 285 (lane-autosavefreeze): `Database#save`'s WAL checkpoint waits
+  # on the busy handler outside `.open`, so the scope reaches it through
+  # `.under_override` on the checkpoint's own checked-out connection.
+  # Measured before: 5005 ms inside `with_busy_timeout(0)`.
+  describe "Database#save's checkpoint" do
+    it "refuses at once inside the scope on a held lock" do
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        note = notes.create(nil, "N", body: "one")
+        db.save
+        notes.set_body(note.id, "one two")
+        ms = holding_lock(db) do
+          elapsed_ms do
+            expect_raises(Burl::Database::CheckpointBusy) do
+              Burl::WriteTransaction.with_busy_timeout(0) { db.save }
+            end
+          end
+        end
+        ms.should be < 100
+      end
+    end
+
+    # MUTANT: `.under_override` without its ensure-restore leaves the
+    # checkpoint's connection at 0, and this unscoped save refuses at once.
+    it "leaves the next ordinary save waiting the full busy_timeout after a scoped refusal" do
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        note = notes.create(nil, "N", body: "one")
+        db.save
+        notes.set_body(note.id, "one two")
+        holding_lock(db) do
+          expect_raises(Burl::Database::CheckpointBusy) do
+            Burl::WriteTransaction.with_busy_timeout(0) { db.save }
+          end
+          ms = elapsed_ms do
+            expect_raises(Burl::Database::CheckpointBusy) { db.save }
+          end
+          ms.should be >= Burl::Database::BUSY_TIMEOUT_MS - 200
+        end
+        busy_timeout(db).should eq(Burl::Database::BUSY_TIMEOUT_MS)
+      end
+    end
+  end
 end

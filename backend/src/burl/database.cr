@@ -980,8 +980,15 @@ module Burl
       tail = ZipWriter.build(tail_entries, at: tail_timestamp)
       return if lean_tail_current?(file, tail)
 
-      busy, _log, _checkpointed = @db.query_one(
-        "PRAGMA wal_checkpoint(TRUNCATE)", as: {Int64, Int64, Int64})
+      # On one checked-out connection, so a `WriteTransaction.with_busy_timeout`
+      # scope reaches it: the checkpoint waits on the busy handler, and the
+      # frame's autosave runs it under `with_busy_timeout(0)` (plan 285,
+      # lane-autosavefreeze).
+      busy, _log, _checkpointed = @db.using_connection do |conn|
+        WriteTransaction.under_override(conn) do
+          conn.query_one("PRAGMA wal_checkpoint(TRUNCATE)", as: {Int64, Int64, Int64})
+        end
+      end
       raise CheckpointBusy.new(@path) unless busy.zero?
       page_count = @db.scalar("PRAGMA page_count").as(Int64)
       page_size = @db.scalar("PRAGMA page_size").as(Int64)

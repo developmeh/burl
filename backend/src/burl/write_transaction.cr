@@ -492,6 +492,21 @@ module Burl
       conn.exec "PRAGMA busy_timeout = #{own}" if own
     end
 
+    # The scope's override on one connection for `block`, for a statement
+    # that waits on the busy handler outside `.open` -- `Database#save`'s
+    # WAL checkpoint (plan 285, lane-autosavefreeze: inside
+    # `.with_busy_timeout(0)` it still waited the full 5 s, measured).
+    # Restored in `ensure`, as `.open` restores before its releases.
+    # Outside a scope it changes nothing.
+    def self.under_override(conn : DB::Connection, &)
+      own = apply_busy_timeout(conn)
+      begin
+        yield
+      ensure
+        restore_busy_timeout(conn, own)
+      end
+    end
+
     # The same repair, asked for from outside a write.
     #
     # `Database#close` is the caller: closing finalises every cached

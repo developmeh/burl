@@ -246,21 +246,6 @@ module Burl
         true
       end
 
-      # Does the buffer say anything the store does not? Asked of
-      # `@body_base` -- the blocks `#flush_body!` itself merges against,
-      # advanced by every flush -- in memory: no read, no lock, one pass.
-      # Equivalent to "would a flush write anything of mine": a line with
-      # no id is new, and a known id whose text moved is an edit. A second
-      # writer's change is not in it, which is the external-change
-      # reload's business, not this flush's.
-      private def body_differs_from_base? : Bool
-        return true unless @body_editor.line_count == @body_base.size
-        @body_base.each_with_index do |block, row|
-          return true unless @body_editor.line_id(row) == block.stable_id && @body_editor.line(row) == block.text
-        end
-        false
-      end
-
       # Leaving the note, or opening another line's editor: a non-empty
       # draft is kept for the session, an empty one dropped.
       def park_remark! : Nil

@@ -525,11 +525,26 @@ module Burl
       # up -- see `app_file_menu.cr`.
       getter file_browser : RaylibWidgets::FileBrowser?
       # Set by the File menu's "Quit" entry; `ui.cr`'s frame loop reads it
-      # (`until Raylib.close_window? || app.quit_requested?`). Deliberately
+      # (through `#leave_frame_loop?`). Deliberately
       # a flag rather than a `Raylib.close_window` call from inside the
       # menu: that is a mid-frame call into GLFW state the frame loop
       # around it does not expect to have been torn down.
       getter? quit_requested : Bool = false
+
+      # The frame loop's exit test (plan 285, note 400): a way out was
+      # asked for, and what quitting keeps is in the file
+      # (`#ready_to_quit?`). The window's X is latched into
+      # `@window_closed` because raylib reports it for one poll only: its
+      # `PollInputEvents` copies GLFW's close flag and then resets it. So
+      # a loop that kept running past an X would otherwise forget it. Its
+      # own ivar rather than `@quit_requested`, which the File menu writes:
+      # app state has one writing file (`burl-seams`).
+      def leave_frame_loop?(close_pressed : Bool) : Bool
+        @window_closed = true if close_pressed
+        (@quit_requested || @window_closed) && ready_to_quit?
+      end
+
+      @window_closed = false
 
       # Layout, recomputed every frame by `#update` -- `app_draw.cr` and
       # `app_manifest.cr` both read these afterwards, so they have to be
@@ -1325,6 +1340,7 @@ module Burl
         # `#reset_to!` for the identical reason: a run of refusals is a
         # fact about a file, and the new one has not refused anything.
         @write_refusals = 0
+        @write_refused_since = nil
         @write_retry_frame = 0
         @footer_file_text = ""
         @footer_save_text = ""
@@ -1618,6 +1634,7 @@ module Burl
         # first frames refuse to write it on the strength of the old
         # one's contention.
         @write_refusals = 0
+        @write_refused_since = nil
         @write_retry_frame = 0
         # ...and the held-open count and probe (plan note 284, slice 4),
         # which describe the file being left as much as these do.
@@ -1833,6 +1850,7 @@ module Burl
         @tail_autosaver.saved
         @saving = false
         @write_refusals = 0
+        @write_refused_since = nil
       rescue SQLite3::Exception
         # The other side has the file, exactly as it can have it in
         # `#write_to_database!` -- but this one the person asked for and
@@ -2010,13 +2028,59 @@ module Burl
       # the edit could not have been written.
       # `Burl::ReadOnly::Refused` (plan 285) joins them for the same
       # reason: an archived note's pending edit is refused, not kept.
+      #
+      # **A held lock is waited out, not raised** (plan 285, note 400).
+      # The keep is `#ready_to_quit?`'s, which answers false while another
+      # connection holds the lock; here, where nothing could wait, the
+      # answer is dropped rather than raised. The frame loop asks
+      # `#ready_to_quit?` before it lets the window go, so by the time
+      # `#shutdown!` runs this the edits are already kept.
       def keep_open_edits! : Nil
+        keep_edits_for_quit unless @quit_kept
+      end
+
+      # What the frame loop in `ui.cr` asks before it leaves, on every way
+      # out (plan 285, note 400; coordinator, 2026-10-07): true once what
+      # quitting keeps is in the file, false while a held lock refuses it.
+      #
+      # Each attempt waits out the ordinary `busy_timeout`, so the window
+      # is frozen up to 5 s at a time -- acceptable at quit, since the
+      # person asked to leave -- and draws a frame between attempts with
+      # the footer's `waiting N s`. That is master's behaviour made
+      # deliberate. Master raised `WriteRefused` out of `#shutdown!` after
+      # the same 5 s (measured headless, 5006 ms) and survived a 40 s hold
+      # on a real display only because its own autosave froze the window
+      # until the release, so the key was taken late.
+      #
+      # Guidance refused as busy is waited for the same way: its write
+      # swallows the error and keeps the text in the box, which at quit is
+      # a box about to close.
+      def ready_to_quit? : Bool
+        @quit_kept ||= keep_edits_for_quit
+      end
+
+      # Set by the first `#ready_to_quit?` that kept the edits, so
+      # `#shutdown!`'s keep does not write a rename a second time. Only
+      # the frame loop's question sets it: the `keep-open-edits` script
+      # step keeps without it, and a scenario may go on typing.
+      @quit_kept = false
+
+      private def keep_edits_for_quit : Bool
         case @mode
-        when Mode::Rename       then write_rename!
-        when Mode::EditGuidance then write_guidance!
+        when Mode::Rename then write_rename!
+        when Mode::EditGuidance
+          if !write_guidance! && @guidance_write_failed == GUIDANCE_NOT_SAVED_BUSY
+            note_write_refused!
+            return false
+          end
         end
         flush_body! if @body_autosaver.dirty?
+        true
       rescue Burl::NewerFileRefused | Burl::HeldElsewhereRefused | Burl::ReadOnly::Refused
+        true
+      rescue Burl::WriteRefused | Burl::Database::CheckpointBusy
+        note_write_refused!
+        false
       end
 
       def shutdown! : Nil
@@ -2829,6 +2893,22 @@ module Burl
         @mode = Mode::Tree if @mode == Mode::EditBody
       end
 
+      # A flush made mid-gesture, once the gesture's edit is already in the
+      # buffer and marked (plan 285, note 400): a task ticked, a cell
+      # committed, a quadrant moved, an image tag dropped. Under a held
+      # lock it is refused at once, as the autosave's is, and the edit
+      # stays in the buffer for the autosave's retry; the footer says
+      # `waiting N s`. False when refused. Raising instead, as master
+      # did after a 5 s freeze, crossed out of a gesture whose edit was
+      # already made.
+      private def flush_body_or_defer! : Bool
+        Burl::WriteTransaction.with_busy_timeout(0) { flush_body! }
+        true
+      rescue Burl::WriteRefused | Burl::Database::CheckpointBusy
+        note_write_refused!
+        false
+      end
+
       # The body of `#flush_body!`, unchanged, living one method down so
       # that method can be a boundary. Nothing else calls it, and nothing
       # else should: the span is not optional instrumentation of this
@@ -3368,8 +3448,14 @@ module Burl
         # writer's blocks survive it, and a diverged merge has already
         # rebuilt the buffer by the time it returns -- which is why the
         # caret-preserving reload further down skips the flushed case.
+        #
+        # Refused at once under a held lock (plan 285, note 400), and the
+        # refusal still raises: `#detect_external_change!`'s rescue keeps
+        # `@reload_incomplete` for the next frame, before anything here
+        # replaced the tree or the buffer. At the ordinary timeout this
+        # froze each frame 5 s while a dirty buffer met a held lock.
         flushed = @body_autosaver.dirty?
-        flush_body! if flushed
+        Burl::WriteTransaction.with_busy_timeout(0) { flush_body! } if flushed
 
         # By id, not by index: `replace_items` clamps `@selected` by
         # *index*, so a note inserted above the selection would silently
@@ -3699,7 +3785,28 @@ module Burl
         # so the line below then leaves the editor as it always has.
         park_remark!
 
-        leave_body_editor! if @mode == Mode::EditBody
+        # Note 400 (coordinator, 2026-10-07): a leave refused under a held
+        # lock refuses the selection change. The tree goes back to the
+        # note being edited and the buffer stays loaded, unsaved, for the
+        # autosave's retry; the footer says `waiting N s`. Carrying the
+        # buffer to another note was the alternative, and was ruled out.
+        #
+        # Outside the editor the buffer is dirty only when a Tree-mode edit
+        # (a tick, a quadrant move) had its flush deferred by the lock, and
+        # it gets the same: flushed now, or the selection refused. Not for
+        # a note that is gone, which is the resurrection the paragraph
+        # above guards against.
+        kept = if @mode == Mode::EditBody
+                 leave_body_editor!
+               elsif @body_autosaver.dirty? && @body_note_id.try { |b| @notes.find(b) }
+                 flush_body_or_defer!
+               else
+                 true
+               end
+        unless kept
+          @body_note_id.try { |held| @tree.select_item(held) }
+          return
+        end
         # Read *after* the flush, not before: `flush_body!` re-snapshots
         # the tree's items, so a row captured earlier would be a copy
         # from the superseded array. `#reload_body_from_tree!` is where
@@ -5178,6 +5285,16 @@ module Burl
       # `#save_or_compact!`'s runs a WAL checkpoint behind it. Retrying
       # that hard is not patience, it is contention with extra steps.
       #
+      # **Amended 2026-10-07 (plan 285, lane-autosavefreeze):** "comes back
+      # in milliseconds" holds for the step measured here, and is false
+      # for a peer holding the lock with `BEGIN IMMEDIATE` (another burl,
+      # the MCP): then the flush's `BEGIN IMMEDIATE` and the save's WAL
+      # checkpoint both waited out `busy_timeout`, 5005 / 5009 ms
+      # measured, with the window frozen for each attempt (burl-ff, note
+      # 379). Both now run under `WriteTransaction.with_busy_timeout(0)`,
+      # so every refusal is the cheap kind this paragraph assumed, and the
+      # backoff below is what spaces the attempts.
+      #
       # Hence a backoff, which is exactly what #311's reader did not want
       # and this writer does. A reader that skips a frame shows a number
       # 16 ms stale; a writer that skips a frame has left the user's
@@ -5210,6 +5327,14 @@ module Burl
       # The footer needs nothing new here, and that is a decision rather
       # than an omission -- `WRITE_RETRY_FRAMES_MIN` argues it.
       #
+      # **Amended 2026-10-07 (plan 285, the coordinator's ruling (i)):**
+      # past TORN_READ_SECONDS_BEFORE_NOTICE of continuous refusal the
+      # save zone says `waiting N s` -- the state a held file already
+      # draws -- instead of `unsaved - autosave in 0s`, which under a
+      # long hold reads as a save about to happen that is not. Before the
+      # two seconds nothing changes, so the ordinary contention this
+      # paragraph was about stays invisible. `#write_waiting_seconds`.
+      #
       # `SQLite3::Exception` and never a bare `rescue`, for the reason
       # `Burl::Cli.run` gives about its own: a nil dereference in here is
       # a bug in burl and has to stay loud.
@@ -5223,27 +5348,49 @@ module Burl
         tail_due = saving? ? false : @tail_autosaver.tick(dt)
         return if @frame < @write_retry_frame
 
-        flush_body! if body_due
-        # Announce, then write -- see the `saving?` getter for why the
-        # write is deliberately not done on the frame that finds it due.
-        # `db_on_disk?` gates the announcement rather than the write:
-        # there is nothing to write for a never-written in-memory
-        # database, and a `writing 0 B...` flashing over the top of the
-        # `unsaved -- never written` the footer is otherwise showing
-        # would be the app narrating a save that cannot happen.
-        if saving?
-          if @frame - @save_announced_frame >= SAVE_ANNOUNCE_FRAMES
-            save_or_compact!
-            @tail_autosaver.saved
-            @saving = false
-            @write_refusals = 0
+        # Plan 285 (burl-ff, note 379): both writes refuse at once on a
+        # held lock instead of waiting out `busy_timeout` with the window
+        # frozen -- the flush at its `BEGIN IMMEDIATE`, the save at its
+        # WAL checkpoint (`WriteTransaction.under_override`). The refusal
+        # lands in the rescue below and #313's backoff retries on a later
+        # frame, so each attempt costs well under a frame.
+        wrote = false
+        Burl::WriteTransaction.with_busy_timeout(0) do
+          if body_due
+            flush_body!
+            wrote = true
           end
-        elsif tail_due && db_on_disk?
-          @saving = true
-          @save_announced_frame = @frame
+          # Announce, then write -- see the `saving?` getter for why the
+          # write is deliberately not done on the frame that finds it due.
+          # `db_on_disk?` gates the announcement rather than the write:
+          # there is nothing to write for a never-written in-memory
+          # database, and a `writing 0 B...` flashing over the top of the
+          # `unsaved -- never written` the footer is otherwise showing
+          # would be the app narrating a save that cannot happen.
+          if saving?
+            if @frame - @save_announced_frame >= SAVE_ANNOUNCE_FRAMES
+              save_or_compact!
+              @tail_autosaver.saved
+              @saving = false
+              wrote = true
+            end
+          elsif tail_due && db_on_disk?
+            @saving = true
+            @save_announced_frame = @frame
+          end
         end
+        note_write_accepted! if wrote
       rescue SQLite3::Exception
         note_write_refused!
+      end
+
+      # A write the file took: the run of refusals is over, so the backoff
+      # starts from its floor again and the footer's `waiting` goes
+      # (plan 285). Only on a write actually made -- a frame with nothing
+      # due says nothing about the lock.
+      private def note_write_accepted! : Nil
+        @write_refusals = 0
+        @write_refused_since = nil
       end
 
       # One frame in which the `.burl` would not take a write, and how
@@ -5258,10 +5405,29 @@ module Burl
       # means to put them there. The announcement goes back up before the
       # retry, so `writing...` keeps its contract of being on screen for
       # a presented frame before each real attempt.
-      private def note_write_refused! : Nil
+      def note_write_refused! : Nil
         @saving = false
         @write_refusals += 1
         @write_retry_frame = @frame + write_retry_frames(@write_refusals)
+        # When this run of refusals began, on the frame's own clock: the
+        # footer says `waiting N s` once it has lasted
+        # TORN_READ_SECONDS_BEFORE_NOTICE (plan 285, `#write_waiting_seconds`).
+        @write_refused_since ||= @elapsed
+      end
+
+      # When the current run of refused autosaves began, or nil when the
+      # last attempt was taken.
+      @write_refused_since : Float64? = nil
+
+      # Whole seconds the autosave has been refused for, once that is past
+      # TORN_READ_SECONDS_BEFORE_NOTICE; nil before then, and while
+      # writes are being taken. The footer's `waiting N s` -- the drawn
+      # state a held file already uses -- reads it (plan 285, the
+      # coordinator's ruling (i)).
+      def write_waiting_seconds : Int32?
+        since = @write_refused_since || return nil
+        waited = @elapsed - since
+        waited >= TORN_READ_SECONDS_BEFORE_NOTICE ? waited.floor.to_i : nil
       end
 
       # `4, 8, 16, ... 120` frames, doubling per consecutive refusal.
