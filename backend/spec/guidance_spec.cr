@@ -138,6 +138,66 @@ describe "#525: guidance as an object hung off a note" do
   # HALF 1: does it merge on a drain?
   # ------------------------------------------------------------------
   describe "the drain" do
+    # The source read asks whether `guidance_blocks` EXISTS (plan 280,
+    # lane-guidancedrain), as the annotations read already did (c86cf5b4).
+    # It used to take any SQLite error from its SELECT as "the source has
+    # no guidance_blocks", so a table that is there but cannot be read
+    # drained as "no guidance" -- and with a base that had guidance, "no
+    # guidance" in theirs reads as theirs having deleted every line. A
+    # table missing a column the read names is that case.
+    it "refuses a drain whose copy's guidance_blocks is present but unreadable" do
+      with_fork do |home, copy_path, _|
+        with_copy(copy_path) do |copy, _, guidance|
+          # An edit to the guidance itself, so the drain has to read theirs.
+          guidance.set_line(guidance_line_sid(copy, "Alpha", 1), "cite the ticket URL")
+        end
+        raw = DB.open("sqlite3://#{copy_path}")
+        begin
+          raw.exec "CREATE TABLE broken AS SELECT id, note_id, ordinal, text, stable_id FROM guidance_blocks"
+          raw.exec "DROP TABLE guidance_blocks"
+          raw.exec "ALTER TABLE broken RENAME TO guidance_blocks"
+        ensure
+          raw.close
+        end
+        before = guidance_of(home, "Alpha")
+        root_before = home.merkle.root_hash
+
+        expect_raises(Exception, /rich_spans/) do
+          home.import_from!(copy_path)
+        end
+
+        before.size.should eq(3)
+        guidance_of(home, "Alpha").should eq(before)
+        home.merkle.root_hash.should eq(root_before)
+      end
+    end
+
+    # The other side: a copy with NO guidance_blocks table, as a build from
+    # before #525 wrote it, is ordinary and drains -- so a fix that refused
+    # every drain would fail here. NOT a test of the sqlite_master guard's
+    # "absent" branch: the drain opens its scratch copy through
+    # `Database.open`, whose `Migrate.run` creates the missing table first,
+    # so the read always finds one. Measured: the same example passes with
+    # the guard replaced by an unconditional read (lane-guidancedrain).
+    it "still drains a copy whose guidance_blocks was dropped (the scratch's migration recreates it)" do
+      with_fork do |home, copy_path, _|
+        with_copy(copy_path) do |copy, notes, _|
+          notes.rename(note_titled(copy, "Alpha").id, "Alpha from the copy")
+        end
+        raw = DB.open("sqlite3://#{copy_path}")
+        begin
+          raw.exec "DROP TABLE guidance_blocks"
+        ensure
+          raw.close
+        end
+        before = guidance_of(home, "Alpha")
+
+        home.import_from!(copy_path)
+
+        guidance_of(home, "Alpha from the copy").should eq(before)
+      end
+    end
+
     it "carries theirs' guidance edit when mine did not touch it" do
       with_fork do |home, copy_path, _|
         with_copy(copy_path) do |copy, _, guidance|
