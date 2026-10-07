@@ -1,0 +1,6 @@
+# Plan 285 backlog (lane-undorefuse): Ctrl+Z with nothing to undo says so,
+# and does not arm the tail save -- master said nothing and showed
+# "unsaved - autosave in 5s" for an undo that changed nothing.
+mode Tree
+footer_file nothing to undo
+footer_save saved 14:32

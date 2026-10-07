@@ -119,8 +119,10 @@ module Burl
           # that class funnels through, and `edit_controller_spec.cr`
           # counts it per verb so a verb added without it is a failing
           # example.
-          "undo" => -> { clear_status!; @ctl.undo; @tail_autosaver.edited },
-          "redo" => -> { clear_status!; @ctl.redo; @tail_autosaver.edited },
+          # Plan 285 backlog (lane-undorefuse): a save is armed only when the
+          # undo or redo ran something, and one that found nothing says so.
+          "undo" => -> { clear_status!; @ctl.undo ? @tail_autosaver.edited : say_status!(@ctl.history_dropped? ? Footer::NOTHING_TO_UNDO_DROPPED : Footer::NOTHING_TO_UNDO); nil },
+          "redo" => -> { clear_status!; @ctl.redo ? @tail_autosaver.edited : say_status!(Footer::NOTHING_TO_REDO); nil },
 
           "rename" => -> { begin_rename!; nil },
           # The other half of a rename, and the half that had no entry

@@ -1,0 +1,6 @@
+# Plan 285 backlog (lane-undorefuse): Ctrl+Y with nothing to redo says so,
+# and does not arm the tail save -- master said nothing and showed
+# "unsaved - autosave in 5s" for a redo that changed nothing.
+mode Tree
+footer_file nothing to redo
+footer_save saved 14:32

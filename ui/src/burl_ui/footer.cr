@@ -268,6 +268,16 @@ module Burl
       # details. Quoted like `.drag_status`'s title, for the same reason:
       # a title with a space in it is otherwise indistinguishable from
       # the words around it.
+      # An undo or a redo that found nothing on its stack (plan 285
+      # backlog, lane-undorefuse): master said nothing at all, so a Ctrl+Z
+      # after another program's change looked like a key that did not
+      # arrive. `NOTHING_TO_UNDO_DROPPED` is for the case that explains
+      # most of them -- an outside change to the notes clears the history
+      # by design (`EditController#clear_history!`).
+      NOTHING_TO_UNDO         = "nothing to undo"
+      NOTHING_TO_UNDO_DROPPED = "nothing to undo#{SEPARATOR}another program changed the notes"
+      NOTHING_TO_REDO         = "nothing to redo"
+
       def self.linked_notes(count : Int32, title : String) : String
         %(linked #{note_count(count.to_i64)} to "#{title}")
       end
