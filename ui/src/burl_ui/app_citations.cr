@@ -316,6 +316,33 @@ module Burl
         !!span.action.try(&.starts_with?("cite:"))
       end
 
+      # Every marker the body pane drew this frame, in draw order, and
+      # whether it was drawn dangling -- the manifest's `citation_markers`.
+      # A marker is not a body link (its span carries an action, not a
+      # ref), so `body_links_dangling` cannot see it, and a golden sees its
+      # colour without naming it: before this, only the golden pinned P1's
+      # reading-view half (plan 188's backlog). Read off the colour the
+      # span was GIVEN, as `#record_card_link!` reads a card's link,
+      # because the colour is the thing a marker gets wrong. A marker past
+      # `MAX_CITATIONS` has no action and is not recorded.
+      record DrawnMarker, number : Int32, dangling : Bool
+      @drawn_citation_markers = [] of DrawnMarker
+
+      def drawn_citation_markers : Array(DrawnMarker)
+        @drawn_citation_markers
+      end
+
+      # Called where `@drawn_body_links` is cleared, every body frame.
+      private def forget_citation_markers! : Nil
+        @drawn_citation_markers.clear
+      end
+
+      # Called from `#draw_structured` for every span it draws.
+      private def record_citation_marker!(span : StyledSpan) : Nil
+        return unless number = span.action.try(&.lchop?("cite:")).try(&.to_i?)
+        @drawn_citation_markers << DrawnMarker.new(number, span.color == Palette.link_dangling)
+      end
+
       # The foot: a blank row, a blank row carrying the rule, the SOURCES label, and the
       # cards in number order. Nothing for a note with no citations, so a
       # note with block embeds only has no foot (C2's callout).

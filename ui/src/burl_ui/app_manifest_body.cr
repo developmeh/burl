@@ -58,6 +58,19 @@ module Burl
             end
           end
         end
+        # The citation markers the body pane drew, with whether each was
+        # drawn dangling: a marker is not a body link, so neither field
+        # above can see its colour (`App#record_citation_marker!`).
+        j.field "citation_markers" do
+          j.array do
+            drawn_citation_markers.each do |m|
+              j.object do
+                j.field "number", m.number
+                j.field "dangling", m.dangling
+              end
+            end
+          end
+        end
         # Is the pointer being offered a link or a checkbox right
         # now (#514)?
         #

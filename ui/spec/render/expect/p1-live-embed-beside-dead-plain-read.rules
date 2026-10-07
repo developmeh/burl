@@ -1,15 +1,20 @@
-# P1, the reading view's half, STILL OPEN (lane-p1 fixed the source view
-# only: the coordinator's ruling, scope b). bound-dead-id-spelling-shared-by-
-# embed's note in the reading view: the plain `[[Foo::L]]` and `[[Bar::L]]`
-# are dead and dangle, and the inline `![[Bar::L]]` is a LIVE citation, drawn
-# as marker `1`. No directive here can see that marker's colour (a citation
-# is not a body link, and CITATIONS rows carry text), so ONLY THE GOLDEN pins
-# it. Measured at lane-p1: the marker's ink is #5E7EC4, the dangling colour
-# the `[[Foo]]` beside it is drawn in (#607FC4), not the live #0079F1 its own
-# card's number has. A reading-view fix must recolour that marker, and
-# move this golden by that marker alone.
+# P1, the reading view's half (plan 188's backlog). bound-dead-id-spelling-
+# shared-by-embed's note in the reading view: the plain `[[Foo::L]]` and
+# `[[Bar::L]]` are dead and dangle, and the inline `![[Bar::L]]` is a LIVE
+# citation, drawn as marker `1`. lane-p1 fixed the source view only; the
+# reading view was fixed by 36cd425c (lane-p1read: a marker is coloured by
+# its raw source partner, SourceAlign), which moved this golden by the
+# marker alone, #748FCB (dangling) to #2B8FF1 (live), 22 px.
+#
+# Until `citation_markers` the golden was the only pin on that colour: a
+# citation is not a body link, so `body_links_dangling` cannot see it, and
+# a CITATIONS row carries text. The two lines below are the pin now; the
+# first is the second's control, since `citation_markers_dangling none`
+# also holds on a frame that drew no marker.
 mode Tree
 selected 5
 body_links Foo, Bar
 body_links_dangling Foo, Bar
 citations 1  A nested note
+citation_markers 1
+citation_markers_dangling none
