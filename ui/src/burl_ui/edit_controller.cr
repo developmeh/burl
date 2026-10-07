@@ -535,7 +535,6 @@ module Burl
         old_parent_id = note.parent_id
         old_sort_key = note.sort_key
         id = note.id
-        @notes.move(id, new_parent_id, new_sort_key)
         # Moving out IS the un-archive, and it is the pair `Notes#set_archived`
         # names rather than a verb of its own: *"un-archiving is a `#move`
         # out of the Archive section plus this called with `false`, and
@@ -544,16 +543,31 @@ module Burl
         # to keep closed."* Two existing calls, no new backend method,
         # and no name for an MCP tool to grow into.
         #
+        # **One window for the pair** (plan 285 backlog (b)): the move and
+        # the flag commit together through `Notes#atomically`, so a
+        # refusal of either -- a held lock on the second, say -- leaves
+        # neither. Two windows left an archived=1 note outside the
+        # Archive, the state archive.cr says nothing can reach.
+        #
         # Undo restores the flag as well as the place, because a note
         # that came back read-write and stayed that way after undo would
-        # leave the column disagreeing with the tree.
+        # leave the column disagreeing with the tree -- one window too.
         un_archived = note.archived? && !inside_archive?(new_parent_id)
-        @notes.set_archived(id, false) if un_archived
+        @notes.atomically do
+          @notes.move(id, new_parent_id, new_sort_key)
+          @notes.set_archived(id, false) if un_archived
+        end
         push_edit(Edit.new(
-          -> { @notes.move(id, new_parent_id, new_sort_key)
-          @notes.set_archived(id, false) if un_archived },
-          -> { @notes.move(id, old_parent_id, old_sort_key)
-          @notes.set_archived(id, true) if un_archived },
+          -> { @notes.atomically do
+            @notes.move(id, new_parent_id, new_sort_key)
+            @notes.set_archived(id, false) if un_archived
+          end
+          nil },
+          -> { @notes.atomically do
+            @notes.move(id, old_parent_id, old_sort_key)
+            @notes.set_archived(id, true) if un_archived
+          end
+          nil },
         ))
       end
 
@@ -617,8 +631,12 @@ module Burl
           # took those -- so a redo drops 0 more and is not a second
           # destruction.
           -> { Burl::Archive.archive!(@notes, id); nil },
-          -> { @notes.move(id, old_parent_id, old_sort_key)
-          @notes.set_archived(id, false)
+          # The move back and the flag in one window (plan 285 backlog
+          # (b)); the footer's callback only after both have committed.
+          -> { @notes.atomically do
+            @notes.move(id, old_parent_id, old_sort_key)
+            @notes.set_archived(id, false)
+          end
           @on_archive_undone.try &.call(title) },
         ))
         dropped

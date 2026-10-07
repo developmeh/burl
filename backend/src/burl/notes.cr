@@ -404,6 +404,22 @@ module Burl
       end
     end
 
+    # Runs the block as ONE write window: every `Notes` writer called in
+    # it commits together, or -- on any raise, a refusal included -- none
+    # does (plan 285 backlog (b), lane-unarchiveone). The writers nest in
+    # it as they already nest in one another: `WriteTransaction.open` on
+    # this window's connection yields straight through.
+    #
+    # **It adds no capability.** It only groups calls that are already
+    # public, each of which still asks `ReadOnly` inside the window, and
+    # the MCP's archived-target refusals are untouched (no tool calls
+    # this). It must never grow an archiving meaning: un-archiving stays
+    # an unnamed pair of existing calls (`EditController#perform_move`'s
+    # ruling), and this is only how that pair commits as one.
+    def atomically(&)
+      in_write_window { yield }
+    end
+
     # Structural changes, traced (Open 351, plan note 253's S-struct).
     # Paul, 2026-09-26: every structural change is traced in burl-ui
     # **and** burl-mcp, "just structure" -- so `#create`, `#restore`,
