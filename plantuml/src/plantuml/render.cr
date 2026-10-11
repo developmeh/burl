@@ -5,6 +5,7 @@
 require "../plantuml"
 require "./render/metrics"
 require "./render/font_tables"
+require "./render/font_tables_italic"
 require "./render/colour"
 require "./render/display_list"
 require "./render/layout"

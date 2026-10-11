@@ -62,6 +62,15 @@ module ColourSpec
   MONO_KINDS  = "skinparam monochrome true\nskinparam participantBackgroundColor red\nskinparam ArrowColor blue\nactor Ac\nparticipant P\ncollections Cl\nAc -> P : x\nP -> Cl : y\nnote over Cl : n\ngroup g\nP -> Ac : z\nend"
   GROUP_ELSE  = "skinparam SequenceGroupBorderColor red\nskinparam SequenceGroupBackgroundColor yellow\nskinparam SequenceGroupBodyBackgroundColor #EEFFEE\nskinparam SequenceGroupFontColor blue\nskinparam SequenceGroupHeaderFontColor green\ngroup g [lbl]\nAlice -> Bob : in\nelse e2\nBob -> Alice : back\nend"
   UNDERLINE   = "skinparam sequenceParticipant underline\nparticipant \"A rather long participant name\" as A\nparticipant \"Another long underlined name\" as B\nA -> B : hi"
+  # A visible stereotype's colours (plan 318, lane-puml-stereo): its own
+  # font keys, a kind's and the participant one, the underline the name
+  # alone, and a qualified fill matched part by part, first part first.
+  STEREOTYPE = "skinparam participantStereotypeFontColor blue\nskinparam sequenceParticipant underline\nskinparam participantBackgroundColor<<B>> #AABBCC\nskinparam participantBackgroundColor<<A>> red\nskinparam collectionsStereotypeFontColor green\nparticipant P <<A>> <<B>>\nparticipant Q <<C>> <<B>>\ncollections R <<X>>\nparticipant S <<H>>\nP -> Q : hi\nQ -> R\nR -> S"
+  # Inline note colours (plan 318, lane-puml-stereo): each shape, a name,
+  # 3 and 6 digits in either case, `transparent`, a block note, all over a
+  # `noteBackgroundColor` that still fills the plain note.
+  NOTE_INLINE = "skinparam noteBackgroundColor blue\nA -> B : x\nnote over A #red : n\nhnote over B #F80 : h\nrnote right of B #LightBlue : r\n" \
+                "note left of A #transparent : t\nnote over A, B #ff8800\ntwo\nlines\nend note\nnote right of B : plain"
 end
 
 describe PlantUML::Render::Colour do
@@ -296,14 +305,14 @@ describe "the paint steps on the layout (F2), from the resolver" do
   end
 end
 
-# Which keys the shard will draw (07's tally: 93 keys, 91 once
+# Which keys the shard will draw (07's tally: 102 keys, 100 once
 # normalised -- `sequenceArrowColor` is `arrowColor`, and `monochrome`
 # counts its two values once), and the values and contexts it refuses.
 describe "the keys Skin draws" do
   check = ->(body : String) { PlantUML::Render::Skin.check(PlantUML.parse(ColourSpec.source(body))) }
 
   it "is the tally's drawn class, and every one reaches a role" do
-    PlantUML::Render::Skin::DRAWN.size.should eq(91)
+    PlantUML::Render::Skin::DRAWN.size.should eq(100)
     special = %w(monochrome participant)
     (PlantUML::Render::Skin::DRAWN.to_a - PlantUML::Render::Skin::KEYS.keys - PlantUML::Render::Skin::ROOT.keys - special).should eq([] of String)
   end
@@ -311,7 +320,7 @@ describe "the keys Skin draws" do
   it "draws a kind's keys, a stereotype-qualified kind key, and neither what the tally left out nor a qualified non-kind key" do
     {"sequenceArrowColor" => true, "ArrowColor" => true, "participantBackgroundColor<<X>>" => true,
      "sequenceParticipant" => true, "actorBorderThickness" => false, "actorRoundCorner" => false,
-     "participantStereotypeFontColor" => false, "participantDiagonalCorner" => false, "arrowHeadColor" => false,
+     "participantStereotypeFontColor" => true, "participantDiagonalCorner" => false, "arrowHeadColor" => false,
      "noteBorderStyle" => false, "hnoteRoundCorner" => false, "ArrowColor<<X>>" => false}.each do |key, drawn|
       PlantUML::Render::Skin.drawn?(key).should eq(drawn)
     end
@@ -398,6 +407,7 @@ describe "the shard's SVG under 07's cosmetic skinparams" do
     "colour-group" => ColourSpec::GROUP, "colour-heads" => ColourSpec::HEADS, "colour-heads-control" => ColourSpec::HEADS_OTHER,
     "colour-background" => ColourSpec::BACKGROUND, "colour-transparent" => ColourSpec::TRANSPARENT,
     "colour-divider-ref" => ColourSpec::DIVIDER_REF, "colour-box-legend" => ColourSpec::BOX_LEGEND, "colour-fonts" => ColourSpec::FONTS,
+    "colour-note-inline" => ColourSpec::NOTE_INLINE,
   }.each do |file, body|
     it "draws #{file} byte for byte as the oracle did" do
       ColourSpec.shard(body).should eq(File.read(ColourSpec.fixture(file)))
@@ -412,6 +422,17 @@ describe "the shard's SVG under 07's cosmetic skinparams" do
     svg, recorded = ColourSpec.shard(ColourSpec::UNDERLINE), File.read(ColourSpec.fixture("colour-underline"))
     SvgGeometry.difference(recorded, svg).should be_nil
     SvgGeometry.paint_difference(recorded, svg).should be_nil
+  end
+
+  # Its widths round in the 4th decimal, as colour-underline's do.
+  it "draws colour-stereotype as the oracle did, to three decimals, and painted alike" do
+    svg, recorded = ColourSpec.shard(ColourSpec::STEREOTYPE), File.read(ColourSpec.fixture("colour-stereotype"))
+    SvgGeometry.difference(recorded, svg).should be_nil
+    SvgGeometry.paint_difference(recorded, svg).should be_nil
+    g = ColourSpec.oracle("colour-stereotype", ColourSpec::STEREOTYPE)
+    ["the head of \"P\" is filled \"#FF0000\"", "the head of \"Q\" is filled \"#AABBCC\"",
+     "the stereotype of the head of \"P\" is filled \"#0000FF\"", "the text of the head of \"P\" is filled \"#000000\"",
+     "the text of the head of \"S\" is underlined"].each { |s| ColourSpec.step(g, s) }
   end
 
   {
@@ -518,5 +539,114 @@ describe "coloured activations" do
     {"A -> B ++ #red-blue : x\nB -> A : y", "A -> B : x\nactivate B #red-blue\nB -> A : y"}.each do |body|
       PlantUML.parse(ColourSpec.source(body)).renderable?.should be_false
     end
+  end
+end
+
+# The seven keys the oracle draws nothing for (`Skin::IGNORED`): each is
+# accepted, and the shard's SVG with it is byte for byte its SVG without,
+# which is 1.2026.8's plain picture (o8/skinparam-noop-base.svg, recorded
+# 2026-10-11) to three decimals. A key still refused is the control: it
+# is not ignored, and the layout refuses it by name.
+describe "skinparams measured to change nothing" do
+  base = "actor Ac\nparticipant P <<S>>\nqueue Qu\ncollections Co\nAc -> P : hi\nP -> Qu ++ : go\n...\nQu --> Ac -- : ok\n" \
+         "note left of Ac : a note\nhnote over P : an hnote\nrnote right of Qu : an rnote\nP -> P : self\nP -> Co"
+  plain = ColourSpec.shard(base)
+
+  it "draws the plain diagram as 1.2026.8 does" do
+    SvgGeometry.difference(File.read(Path[__DIR__, "fixtures", "render", "o8", "skinparam-noop-base.svg"]), plain).should be_nil
+  end
+
+  {"actorRoundCorner 20", "noteBorderStyle dashed", "noteRoundCorner 20", "hnoteStereotypeFontColor red",
+   "arrowHeadColor red", "sequenceLifeLineBorderThickness 3", "queueDiagonalCorner 10"}.each do |kv|
+    it "accepts skinparam #{kv} and draws exactly what it draws without it" do
+      PlantUML::Render::Skin.ignored?(kv.split.first).should be_true
+      ColourSpec.shard("skinparam #{kv}\n#{base}").should eq(plain)
+    end
+  end
+
+  it "still refuses a key it has not measured, by name" do
+    PlantUML::Render::Skin.ignored?("hnoteRoundCorner").should be_false
+    expect_raises(PlantUML::Render::Refused, "skinparam hnoteRoundCorner") { ColourSpec.shard("skinparam hnoteRoundCorner 20\n#{base}") }
+  end
+end
+
+# 1.2026.8 writes `#FF0000` as `#F00` and `#000000` as `#000`, so a rule
+# keyed on the skin's colour read 0 note outlines (and grouped no arrows)
+# off its SVG (burl-ff, 12 of seed 8008's sources). Both sides are read as
+# six upper-case digits (`OracleGeometry.hex`). Over seed 8008's 200
+# sources on 1.2026.8, 2026-10-11: 43 note reads and 62 arrow groupings
+# failed before, 5 note reads after, each a note whose fill another
+# element shares (a colour collision, loud, and not this). The fixture
+# is seed 8008's p139 (o8/reader-short-hex.svg).
+describe "OracleGeometry on 1.2026.8's short hex" do
+  it "reads a colour as six upper-case digits, and anything else as written" do
+    {"#F00" => "#FF0000", "#f0a" => "#FF00AA", "#abcdef" => "#ABCDEF", "#ABCDEF" => "#ABCDEF",
+     "none" => "none", "red" => "red", "#FF00" => "#FF00"}.each do |c, want|
+      OracleGeometry.hex(c).should eq(want)
+    end
+    OracleGeometry.hex(nil).should be_nil
+  end
+
+  src = "skinparam NoteBackgroundColor #FF0000\nskinparam ArrowFontColor Green\nparticipant A\nparticipant B\nparticipant C\n...\n" \
+        "note over B : n1\nA -> B ++ : act2\nB --> A -- : ret2\nref over C, A : r3\nA -> C : m4\n...\nnote right of B : side6"
+  recorded = File.read(Path[__DIR__, "fixtures", "render", "o8", "reader-short-hex.svg"])
+
+  it "reads both notes and their fill off 1.2026.8's #F00" do
+    g = OracleGeometry.new(OracleSvg.parse(recorded), PlantUML.parse(ColourSpec.source(src)))
+    ["the note at element 8 is filled \"#FF0000\"", "the note at element 14 is filled \"#FF0000\"",
+     "message 1's arrow is stroked \"#181818\""].each { |s| ColourSpec.step(g, s) }
+  end
+
+  # The control: a fill that is really another colour still reads as one.
+  it "still tells a different colour apart" do
+    other = recorded.gsub(%(fill="#F00"), %(fill="#F01"))
+    other.should_not eq(recorded)
+    g = OracleGeometry.new(OracleSvg.parse(other), PlantUML.parse(ColourSpec.source(src)))
+    expect_raises(GeometrySteps::Failure, /0 note outlines/) { ColourSpec.step(g, "the note at element 8 is filled \"#FF0000\"") }
+  end
+end
+
+# At `ArrowThickness 0.5` an arrow's line is the width of the delay's
+# dotted lifeline piece, which teoz draws outside the lifeline groups in
+# `#181818`: the rule grouped it as an arrow ("8 shapes, parser has 5";
+# burl-ff's p205, p243, p352 of seed 8008, on both versions). A `1,4`
+# line is never a message's. The fixture is p352 on 1.2026.3
+# (o3/reader-delay-thin-arrow.svg).
+describe "OracleGeometry at ArrowThickness 0.5 with a delay" do
+  src = "skinparam ArrowThickness 0.5\nparticipant A\nparticipant B\nparticipant C\nC -> C : self0\nB -> C : m1\n...\n" \
+        "B -> A ++ : act3\nA --> B -- : ret3\nnote right of B : side4\nB -> C : m5"
+
+  it "reads every message, the delay's dotted pieces left out" do
+    g = OracleGeometry.new(OracleSvg.parse(File.read(Path[__DIR__, "fixtures", "render", "o3", "reader-delay-thin-arrow.svg"])),
+      PlantUML.parse(ColourSpec.source(src)))
+    ["message 2's arrow is stroked 0.5 wide", "message 3's arrow is stroked 0.5 wide",
+     "message 4's arrow is stroked dashed 2,2", "message 5's arrow is stroked 0.5 wide"].each { |s| ColourSpec.step(g, s) }
+  end
+end
+
+# An inline `#colour` fills its note over the skin's, through both seams:
+# F1 reads it off the oracle's own SVG (colour-note-inline, 1.2026.3),
+# F2 off the layout, and a plain note keeps `noteBackgroundColor`.
+describe "inline note colours" do
+  steps = ["the note at element 4 is filled \"#FF0000\"", "the note at element 5 is filled \"#FF8800\"",
+           "the note at element 6 is filled \"#ADD8E6\"", "the note at element 7 is filled \"none\"",
+           "the note at element 8 is filled \"#FF8800\"", "the note at element 9 is filled \"#0000FF\""]
+
+  it "reads each note's fill off the oracle's SVG (F1)" do
+    g = ColourSpec.oracle("colour-note-inline", ColourSpec::NOTE_INLINE)
+    steps.each { |s| ColourSpec.step(g, s) }
+  end
+
+  it "reads each note's fill off the layout (F2)" do
+    d = PlantUML.parse(ColourSpec.source(ColourSpec::NOTE_INLINE))
+    g = LayoutGeometry.new(PlantUML::Render::Layout.compute(d), d)
+    steps.each { |s| ColourSpec.step(g, s) }
+  end
+
+  # Measured 2026-10-11 on both versions: red greys to #4C4C4C.
+  it "greys an inline colour under monochrome" do
+    svg = ColourSpec.shard("skinparam monochrome true\nA -> B : x\nnote over A #red : n")
+    svg.should contain(%(fill="#4C4C4C"))
+    svg.should_not contain(%(fill="#FF0000"))
   end
 end

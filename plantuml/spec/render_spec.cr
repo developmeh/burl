@@ -215,27 +215,30 @@ describe PlantUML::Render::Layout do
   # The second fixture holds what T1 does not: an arrow pointing left
   # (tip, shaft and label offsets) and a dotted line.
   {
-    "t1-p02.svg"                      => "Alice -> Bob : hello",
-    "dotted-leftward.svg"             => "A <-- B : dotted back",
-    "self-loop.svg"                   => "A -> A : x\nA -> B",
-    "self-leftward-first.svg"         => "A <- A : leftmost loop",
-    "edges.svg"                       => "participant A\nparticipant B\nB ->] : far\n[--> A : dotted",
-    "autonumber-lines.svg"            => "autonumber\nA -> A : x\\ny\nA -> B : first\\nsecond",
-    "wrapped.svg"                     => "skinparam maxMessageSize 200\nA -> B : short label fits",
-    "align-center.svg"                => "skinparam sequenceMessageAlign center\nparticipant A\nparticipant B\nparticipant C\nA -> C : x\nC -> A : y\nA -> A : s",
-    "below-arrow.svg"                 => "skinparam responseMessageBelowArrow true\nA -> B : x\nA <-- B : y\nB --> A : z\nB <- B : s",
-    "parallel.svg"                    => "A -> B : one\n& C -> D : a two\\nline\nA -> D : after",
-    "parallel-touch.svg"              => "A -> B : x\n& B -> C : y",
-    "empty-line.svg"                  => "A -> B : x\\n\\ny",
-    "align-center-lines.svg"          => "skinparam sequenceMessageAlign center\nA -> B : two\\nlines\nB -> A : y",
-    "align-right.svg"                 => "skinparam sequenceMessageAlign right\nA -> B : x\nB -> A : y",
-    "align-direction.svg"             => "skinparam sequenceMessageAlign direction\nA -> B : x\nB -> A : y",
-    "align-reverse.svg"               => "skinparam sequenceMessageAlign reversedirection\nA -> B : x\nB -> A : y",
-    "self-last.svg"                   => "A -> B\nB -> B : loop on the last",
-    "en-dash.svg"                     => "A -> B : one–two–three–four–five",
-    "hide-footbox.svg"                => "A -> B : x\nhide footbox",
-    "hide-unlinked.svg"               => "hide unlinked\nparticipant Idle\nA -> B : hi",
-    "hide-stereotype.svg"             => "hide stereotype\nparticipant A <<S>>\nA -> B : hi",
+    "t1-p02.svg"              => "Alice -> Bob : hello",
+    "dotted-leftward.svg"     => "A <-- B : dotted back",
+    "self-loop.svg"           => "A -> A : x\nA -> B",
+    "self-leftward-first.svg" => "A <- A : leftmost loop",
+    "edges.svg"               => "participant A\nparticipant B\nB ->] : far\n[--> A : dotted",
+    "autonumber-lines.svg"    => "autonumber\nA -> A : x\\ny\nA -> B : first\\nsecond",
+    "wrapped.svg"             => "skinparam maxMessageSize 200\nA -> B : short label fits",
+    "align-center.svg"        => "skinparam sequenceMessageAlign center\nparticipant A\nparticipant B\nparticipant C\nA -> C : x\nC -> A : y\nA -> A : s",
+    "below-arrow.svg"         => "skinparam responseMessageBelowArrow true\nA -> B : x\nA <-- B : y\nB --> A : z\nB <- B : s",
+    "parallel.svg"            => "A -> B : one\n& C -> D : a two\\nline\nA -> D : after",
+    "parallel-touch.svg"      => "A -> B : x\n& B -> C : y",
+    "empty-line.svg"          => "A -> B : x\\n\\ny",
+    "align-center-lines.svg"  => "skinparam sequenceMessageAlign center\nA -> B : two\\nlines\nB -> A : y",
+    "align-right.svg"         => "skinparam sequenceMessageAlign right\nA -> B : x\nB -> A : y",
+    "align-direction.svg"     => "skinparam sequenceMessageAlign direction\nA -> B : x\nB -> A : y",
+    "align-reverse.svg"       => "skinparam sequenceMessageAlign reversedirection\nA -> B : x\nB -> A : y",
+    "self-last.svg"           => "A -> B\nB -> B : loop on the last",
+    "en-dash.svg"             => "A -> B : one–two–three–four–five",
+    "hide-footbox.svg"        => "A -> B : x\nhide footbox",
+    "hide-unlinked.svg"       => "hide unlinked\nparticipant Idle\nA -> B : hi",
+    "hide-stereotype.svg"     => "hide stereotype\nparticipant A <<S>>\nA -> B : hi",
+    # A visible stereotype at a font size, byte for byte (most stereotype
+    # heads land a 4th decimal off: `render_heads_spec.cr`).
+    "stereotype-font-size.svg"        => "skinparam participantFontSize 20\nparticipant Foo <<S>>\nFoo -> X : hi",
     "hide-unlinked-group.svg"         => "hide unlinked\nparticipant A\nparticipant C\nparticipant B\ngroup g\nA -> B : hi\nend",
     "hide-unlinked-divider.svg"       => "hide unlinked\nparticipant A\nparticipant C\nparticipant B\nA -> B : hi\n== divider ==\nA -> B : again",
     "hide-unlinked-actor.svg"         => "hide unlinked\nactor Idle\nA -> B : hi",
@@ -442,7 +445,18 @@ describe PlantUML::Render::Layout do
     "@startuml\nautonumber 1 1 \"[000]\"\nA -> B : x\n@enduml"                                  => "an autonumber format other than bold digits",
     "@startuml\nA -> B : hi\nlegend\n**bold**\nendlegend\n@enduml"                              => "creole or an escape in a legend",
     "@startuml\nA -> B : hi\nlegend\nfirst\n\nthird\nendlegend\n@enduml"                        => "an empty line in a legend",
-    "@startuml\nparticipant A <<S>>\nA -> B : hi\n@enduml"                                      => "a participant's stereotype",
+    "@startuml\nparticipant A << (C,#ADD1B2) Svc >>\nA -> B : hi\n@enduml"                      => "a stereotype's spot",
+    "@startuml\nparticipant A <<(C,red)>>\nA -> B : hi\n@enduml"                                => "a stereotype's spot",
+    "@startuml\nparticipant A <<$sprite>>\nA -> B : hi\n@enduml"                                => "a stereotype's spot",
+    "@startuml\nparticipant A <<a&b <i>>>\nA -> B : hi\n@enduml"                                => "a stereotype part in triple guillemets",
+    "@startuml\nparticipant A <<**b**>>\nA -> B : hi\n@enduml"                                  => "creole or an escape in a stereotype",
+    "@startuml\nparticipant A <<a<b>c>>\nA -> B : hi\n@enduml"                                  => "creole or an escape in a stereotype",
+    "@startuml\nparticipant A <<[[url]]>>\nA -> B : hi\n@enduml"                                => "creole or an escape in a stereotype",
+    "@startuml\nparticipant A <<~*x*>>\nA -> B : hi\n@enduml"                                   => "creole or an escape in a stereotype",
+    "@startuml\nparticipant A <<O-O>>\nA -> B : hi\n@enduml"                                    => "a stereotype <<O-O>>",
+    "@startuml\nparticipant A <<<X>>>\nA -> B : hi\n@enduml"                                    => "a stereotype part in triple guillemets",
+    "@startuml\nparticipant A <<A>> x <<B>>\nA -> B : hi\n@enduml"                              => "text between a stereotype's parts",
+    "@startuml\nparticipant A <<  >>\nA -> B : hi\n@enduml"                                     => "an empty stereotype",
     "@startuml\nbox \"b\" #LightBlue\nparticipant A\nend box\nA -> B\n@enduml"                  => "a box's colour",
     "@startuml\nbox \"b\" <<S>>\nparticipant A\nend box\nA -> B\n@enduml"                       => "a box's stereotype",
     "@startuml\nskinparam BoxPadding wide\nbox\nparticipant A\nend box\nA -> B\n@enduml"        => "skinparam BoxPadding wide",
@@ -462,8 +476,9 @@ describe PlantUML::Render::Svg do
     {10.0, 44.06792, 66.24207, 0.5, 117.0}.map { |v| PlantUML::Render::Svg.num(v) }.should eq({"10", "44.0679", "66.2421", "0.5", "117"})
   end
 
+  # Quotes as written (`«a'b"c»`, 1.2026.3 and 1.2026.8, 2026-10-11).
   it "escapes as the oracle does, non-ASCII as decimal references" do
-    PlantUML::Render::Svg.escape(%(a<b & "ü")).should eq("a&lt;b &amp; &quot;&#252;&quot;")
+    PlantUML::Render::Svg.escape(%(a<b & "ü" 's)).should eq(%(a&lt;b &amp; "&#252;" 's))
   end
 
   # burl-ff's W1 and W3 on slice 1, measured 2026-10-05: an en dash is
@@ -483,6 +498,11 @@ describe PlantUML::Render::Svg do
     d = PlantUML.parse("@startuml\nparticipant A <<S>>\nparticipant \"Ünï\" as U\n@enduml\n")
     PlantUML::Render::Svg.title(PlantUML::Render::Page.title(d.participants[0])).should eq("..S..")
     PlantUML::Render::Svg.title(PlantUML::Render::Page.title(d.participants[1])).should eq(".n.")
+    # Two parts are titled with nothing between them, spaces inside kept
+    # (`..A....B..`, `.. Svc ..`; 1.2026.3 and 1.2026.8, 2026-10-11).
+    two = PlantUML.parse("@startuml\nparticipant A <<A>> <<B>>\nparticipant B << Svc >>\n@enduml\n").participants
+    two.map { |q| PlantUML::Render::Svg.title(PlantUML::Render::Page.title(q)) }.should eq(["..A....B..", ".. Svc .."])
+    two.map { |q| OracleGeometry.title(q) }.should eq(["..A....B..", ".. Svc .."])
     # Measured the same day: punctuation but `-`, `_`, `.` becomes `.`.
     p = PlantUML.parse("@startuml\nparticipant \"a b-c_d.e(f)g:h/i\" as X\nparticipant \"p<q>r&s#u\" as Y\n@enduml\n").participants
     p.map { |q| PlantUML::Render::Svg.title(PlantUML::Render::Page.title(q)) }.should eq(["a b-c_d.e.f.g.h.i", "p.q.r.s.u"])

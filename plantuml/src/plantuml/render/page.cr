@@ -32,21 +32,28 @@ module PlantUML::Render
         lifeline(items, c, breaks, title(c.participant, layout.context.diagram.hides.stereotype?, p.underline), p)
         sink.after_lifeline?(c.index).try { |extra| items.concat(extra) }
       end
-      layout.columns.each { |c| Heads.draw(items, c.participant, c.head, c.head_name, false, p) }
-      layout.columns.each { |c| (f = c.foot) && (n = c.foot_name) && Heads.draw(items, c.participant, f, n, true, p) }
+      layout.columns.each { |c| Heads.draw(items, c.participant, c.head, c.head_texts, false, p) }
+      layout.columns.each { |c| (f = c.foot) && Heads.draw(items, c.participant, f, c.foot_texts, true, p) }
       items.concat(sink.body)
       layout.legend.try { |l| Draw.legend(items, l, p) unless l.top? }
       DL::Document.new(layout.width_px, layout.height_px, items, background: p.background)
     end
 
-    # A lifeline's title: the participant's name, or `<<stereotype>>` when
-    # it has one. Under `hide stereotype` it is the name (`"Long name" as
+    # A lifeline's title: the participant's name, or its stereotype's parts
+    # when it has one, joined with nothing between (`<<A>> <<B>>` is titled
+    # `<<A>><<B>>`, written `..A....B..`, on 1.2026.3 and 1.2026.8,
+    # 2026-10-11). Under `hide stereotype` it is the name (`"Long name" as
     # A <<Stereo>>` is titled `Long name`, 2026-10-05). Under
-    # `sequenceParticipant underline` it carries `<u>` in front (`.u.Alice`,
-    # measured 2026-10-11). `Svg.title` writes it as the oracle mangles it.
+    # `sequenceParticipant underline` a name carries `<u>` in front
+    # (`.u.Alice`) and a stereotype does not (`..X..`), as the stereotype
+    # line is not underlined (measured 2026-10-11, 1.2026.3 and 1.2026.8).
+    # `Svg.title` writes it as the oracle mangles it.
     def self.title(p : Participant, hide_stereotype : Bool = false, underline : String? = nil) : String
-      text = (s = p.stereotype) && !hide_stereotype ? "<<#{s}>>" : p.name
-      underline ? "<u>#{text}" : text
+      if (s = p.stereotype) && !hide_stereotype
+        Heads.stereotype_parts(s).join
+      else
+        underline ? "<u>#{p.name}" : p.name
+      end
     end
 
     # A column's lifeline: one titled group per unbroken piece, and between
@@ -98,7 +105,7 @@ module PlantUML::Render
     end
 
     def self.text(l : Prims, t : TextRun, bold : Bool = t.bold, *, fill : DL::Colour | String = "#000000", decoration : String? = nil) : Nil
-      l << DL::Text.new(t.text, t.x, t.y, t.size, t.width, weight: bold ? 700 : nil, decoration: decoration, fill: fill)
+      l << DL::Text.new(t.text, t.x, t.y, t.size, t.width, weight: bold ? 700 : nil, style: t.italic ? "italic" : nil, decoration: decoration, fill: fill)
     end
 
     def self.bold(l : Prims, t : TextRun, *, fill : DL::Colour | String = "#000000") : Nil

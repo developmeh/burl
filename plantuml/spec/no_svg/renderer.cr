@@ -14,6 +14,7 @@
 require "../../src/plantuml"
 require "../../src/plantuml/render/metrics"
 require "../../src/plantuml/render/font_tables"
+require "../../src/plantuml/render/font_tables_italic"
 require "../../src/plantuml/render/colour"
 require "../../src/plantuml/render/display_list"
 require "../../src/plantuml/render/layout"

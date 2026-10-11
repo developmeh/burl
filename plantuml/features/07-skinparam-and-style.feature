@@ -1742,10 +1742,9 @@ Feature: Skinparam and style
     When it is run through the oracle as svg
     Then the frame of the group at element 2 is filled "none"
 
-  # T124's key under teoz, with the stereotype hidden. T124 itself draws
-  # the stereotype, which the shard refuses until stereotyped heads are
-  # drawn (plan 318 backlog); hidden, the qualified key still fills the
-  # head red and leaves Bob's alone (115x138 as without it)
+  # T124's key under teoz, with the stereotype hidden: the qualified key
+  # still fills the head red and leaves Bob's alone (115x138 as without
+  # it). T124 as written, the stereotype shown, follows the control below
   @oracle
   Scenario: participantBackgroundColor<<X>> fills only the participant with that stereotype
     Given the diagram:
@@ -1780,6 +1779,112 @@ Feature: Skinparam and style
       """
     When it is run through the oracle as svg
     Then the head of "Alice" is filled "#E2E2F0"
+
+  # T124 as written, under teoz: the stereotype drawn, the head one line
+  # taller (115x176 against 115x138 hidden), and still filled red.
+  # Measured 2026-10-11 on 1.2026.3 and 1.2026.8 (plan 318,
+  # lane-puml-stereo)
+  @oracle
+  Scenario: T124 as written fills a visible stereotype's head and draws its line
+    Given the diagram:
+      """
+      @startuml
+      !pragma teoz true
+      skinparam participantBackgroundColor<<X>> red
+      participant Alice <<X>>
+      Alice -> Bob : hi
+      @enduml
+      """
+    When it is run through the oracle as svg
+    Then the head of "Alice" is filled "#FF0000"
+    And the footbox of "Alice" is filled "#FF0000"
+    And the head of "Bob" is filled "#E2E2F0"
+    And the stereotype of the head of "Alice" is filled "#000000"
+    And the head of "Alice" is 52.136 pixels tall
+    And the diagram is 115 by 176 pixels
+
+  # A stereotype line's colour: `participantStereotypeFontColor` colours
+  # it and not the name; `sequenceParticipant underline` underlines the
+  # name and not it. Measured 2026-10-11 on 1.2026.3 and 1.2026.8
+  @oracle
+  Scenario: participantStereotypeFontColor colours the stereotype line and not the name
+    Given the diagram:
+      """
+      @startuml
+      !pragma teoz true
+      skinparam participantStereotypeFontColor blue
+      skinparam sequenceParticipant underline
+      participant A <<X>>
+      A -> B
+      @enduml
+      """
+    When it is run through the oracle as svg
+    Then the stereotype of the head of "A" is filled "#0000FF"
+    And the text of the head of "A" is filled "#000000"
+    And the text of the head of "A" is underlined
+
+  # The name's colour reaches the stereotype line when it is written last
+  # (`participantStereotypeFontColor blue` then `participantFontColor
+  # red`: both red); measured 2026-10-11 on 1.2026.3 and 1.2026.8
+  @oracle
+  Scenario: participantFontColor written last colours the stereotype line too
+    Given the diagram:
+      """
+      @startuml
+      !pragma teoz true
+      skinparam participantStereotypeFontColor blue
+      skinparam participantFontColor red
+      participant A <<X>>
+      A -> B
+      @enduml
+      """
+    When it is run through the oracle as svg
+    Then the stereotype of the head of "A" is filled "#FF0000"
+    And the text of the head of "A" is filled "#FF0000"
+
+  # A qualified key matches any part of a stereotype of several, and the
+  # first part with one wins whichever is written last (`<<A>>` red and
+  # `<<B>>` blue: `<<A>> <<B>>` is red). Measured 2026-10-11 on 1.2026.3
+  # and 1.2026.8
+  @oracle
+  Scenario: A qualified key matches the first part of a stereotype that has one
+    Given the diagram:
+      """
+      @startuml
+      !pragma teoz true
+      skinparam participantBackgroundColor<<B>> blue
+      skinparam participantBackgroundColor<<A>> red
+      participant P <<A>> <<B>>
+      participant Q <<C>> <<B>>
+      P -> Q
+      @enduml
+      """
+    When it is run through the oracle as svg
+    Then the head of "P" is filled "#FF0000"
+    And the head of "Q" is filled "#0000FF"
+
+  # An inline `#colour` on a note fills it over `noteBackgroundColor`, the
+  # note's fold too, on every shape. Measured 2026-10-11 on 1.2026.3 and
+  # 1.2026.8 (plan 318, lane-puml-stereo)
+  @oracle
+  Scenario: An inline colour fills its note over the skinparam
+    Given the diagram:
+      """
+      @startuml
+      !pragma teoz true
+      skinparam noteBackgroundColor blue
+      A -> B : x
+      note over A #red : n
+      hnote over B #F80 : h
+      rnote right of B #LightBlue : r
+      note right of B : plain
+      @enduml
+      """
+    When it is run through the oracle as svg
+    Then the note at element 4 is filled "#FF0000"
+    And the note at element 5 is filled "#FF8800"
+    And the note at element 6 is filled "#ADD8E6"
+    And the note at element 7 is filled "#0000FF"
 
   # T65 under teoz: #E2E2F0 becomes #E3E3E3; #181818 stays; 155x170
   @oracle

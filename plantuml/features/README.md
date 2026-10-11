@@ -219,6 +219,7 @@ Then <ref> has corners of radius <n>           # 07: rx; 0 when square
 Then the text of <ref> is filled "<colour>"    # 07: the ref's text: a head's name, a label, a note's text
 Then the text of <ref> is underlined
 Then the text of <ref> is not underlined
+Then the stereotype of <ref> is filled "<colour>"  # a head's italic stereotype lines (the text of a head is its name)
 Then the diagram's background is "<colour>"
 Then the diagram has no background             # 07: `BackgroundColor transparent`
 ```

@@ -38,6 +38,25 @@ describe PlantUML::Render::TableMeasure do
     end
   end
 
+  # A stereotype's `«X»`, set in italic at 14 pt, read off 1.2026.3's SVG
+  # on 2026-10-11. The italic face's own advances: the upright table
+  # misses every one of these, by up to 17.4.
+  {
+    {"«X»", 20.7339},
+    {"«Service»", 56.4618},
+    {"«AV Ta fi ffl Wo yo»", 116.9835},
+    {"«Ünïcödé»", 63.8678},
+    {"«0123456789»", 90.4957},
+    {"«a much longer stereotype than the name»", 266.461},
+    {"«WAVE Long»", 82.5577},
+    {"«x-y_z.(q)!»", 66.2618},
+  }.each do |text, want|
+    it "measures #{text.inspect} at 14 italic as the oracle does (#{want})" do
+      m.width(text, 14.0, italic: true).should be_close(want, 0.0005)
+      (m.width(text, 14.0) - want).abs.should be > 0.5
+    end
+  end
+
   it "measures the oracle's monospace banner in Hack (361.2305)" do
     m.width("Please use CSS style instead of skinparam ParticipantPadding", 10.0, mono: true).should be_close(361.2305, 0.0001)
   end

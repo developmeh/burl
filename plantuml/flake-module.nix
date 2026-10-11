@@ -249,13 +249,17 @@
           mkdir -p "$HOME/.java/.userPrefs"
           patchShebangs oracle.sh
           # The renderer's width tables (plan 318, decision E) are
-          # generated from the same two fonts the oracle measures with;
+          # generated from the same fonts the oracle measures with, the
+          # italic face (a stereotype's line) in a file of its own;
           # regenerate them here and refuse a committed table that has
           # drifted from the pinned fonts.
           crystal run tools/font_metrics.cr -- \
             ${pkgs.noto-fonts}/share/fonts/noto/NotoSans.ttf \
             ${pkgs.hack-font}/share/fonts/truetype/Hack-Regular.ttf > $TMPDIR/font_tables.cr
           diff -u src/plantuml/render/font_tables.cr $TMPDIR/font_tables.cr
+          crystal run tools/font_metrics.cr -- --italic \
+            ${pkgs.noto-fonts}/share/fonts/noto/NotoSans-Italic.ttf > $TMPDIR/font_tables_italic.cr
+          diff -u src/plantuml/render/font_tables_italic.cr $TMPDIR/font_tables_italic.cr
           # The PDF's embedded fonts (plan 318 slice 9) come from the same
           # two files, pruned, with their licences; refuse a committed copy
           # that has drifted from them.
