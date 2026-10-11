@@ -1,0 +1,6 @@
+@startuml
+A -> B ++ : x
+return y
+activate A
+return q
+@enduml

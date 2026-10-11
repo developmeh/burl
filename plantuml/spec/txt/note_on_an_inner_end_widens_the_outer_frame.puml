@@ -1,0 +1,8 @@
+@startuml
+loop o
+alt x
+A -> B : m
+end
+note right : inner end note
+end
+@enduml

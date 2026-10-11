@@ -173,6 +173,9 @@ module PlantUML
       @open = [] of {GroupEv, InGroupList}
 
       @events = [] of Event
+      # `SequenceDiagram.activationState`: the message each tied activation
+      # followed, popped by any tied deactivation. `return` answers its top.
+      @activating = [] of Msg
       # `ConstraintSet`'s list: the LEFT border, the boxes, the RIGHT
       # border. The borders are positions whose centre is themselves.
       @left = 0.0
@@ -191,121 +194,6 @@ module PlantUML
         area = CharArea.new
         draw(area)
         area.lines
-      end
-
-      private def build : Nil
-        free_x = 0.0
-        index = {} of String => Int32
-        UnlinkedFold.columns(@diagram).each do |p|
-          box = Box.new(free_x, head_lines(p))
-          index[p.id] = @boxes.size
-          @boxes << box
-          free_x = box.max_x # `DrawableSetInitializer.prepareParticipant`
-        end
-        @right = free_x
-        anchors = GroupFold.group_fold(@diagram.elements).note_anchor
-        msgs = {} of Int32 => Msg
-        last = nil.as(Msg?)
-        pending = nil.as(Int32?)
-        # A message or a group's `end` has come (`lastEventWithDeactivate`
-        # set): life events are tied to it. And how many `activate` lines each
-        # column had before (`incInitialLife`).
-        tied = false
-        initial_count = Hash(Int32, Int32).new(0)
-        @diagram.elements.each_with_index do |el, i|
-          case el
-          when Lifeline
-            if el.action.create?
-              pending = index[el.target]
-              next
-            end
-            kind = LifeEv::Kind.parse(el.action.to_s)
-            initial_life_check(index[el.target], kind, initial_count) unless tied
-            life_event(index[el.target], kind, last, command: true, initial: !tied)
-          when Message
-            tied = true
-            if el.sender.in?("[", "]") || el.receiver.in?("[", "]")
-              add_exo(el, index)
-              next
-            end
-            m = add_message(el, index, pending)
-            pending = nil
-            msgs[i] = last = m
-          when Ref
-            r = ref_event(el, index)
-            @events << r
-            enclose(r, r.p1, r.p2)
-          when GroupStart then open_group(el)
-          when GroupElse  then add_else(el)
-          when GroupEnd
-            # `SequenceDiagram.grouping`: the `end` becomes the event later life
-            # events tie to, and it carries no message.
-            last = nil
-            tied = true
-            close_group
-          when Spacer
-            @events << spacer_event(el)
-          when Divider
-            @events << divider_event(el)
-          when Newpage
-            @events << NewpageEv.new
-          when Note then add_note(el, anchors[i]?.try { |at| msgs[at]? }, index)
-          end
-        end
-      end
-
-      # `Participant.getDisplay`: the name's lines, with the stereotype as a
-      # first line `<<text>>` -- unless `hide stereotype` hides it.
-      private def head_lines(p : Participant) : Array(String)
-        lines = Classic.display(p.name)
-        s = p.stereotype
-        return lines if s.nil? || @diagram.hides.stereotype?
-        ["<<#{s}>>"] + lines
-      end
-
-      private def add_exo(el : Message, index : Hash(String, Int32)) : Nil
-        e = exo_event(el, index)
-        @events << e
-        enclose(e, e.col)
-      end
-
-      private def add_message(el : Message, index : Hash(String, Int32), pending : Int32?) : Msg
-        a = el.arrow
-        m = Msg.new(index[el.sender], index[el.receiver], Classic.display(el.label),
-          a.style.dotted?, Classic.both_ways?(a), a.direction.right_to_left?, a.hidden?)
-        m.creates = el.creates? || pending == m.to
-        @events << m
-        enclose(m, m.from, m.to)
-        message_life(el, m)
-        m
-      end
-
-      # A block note with no body lines is not drawn at all; an empty
-      # one-line note, or a block with one blank line, is an empty box (05
-      # T58, T96, D21: `Note#drawn?`). A note on a message is drawn with
-      # it; one anchored to nothing is not drawn (05 D21).
-      private def add_note(el : Note, anchor : Msg?, index : Hash(String, Int32)) : Nil
-        return unless el.drawn?
-        if el.position.left? || el.position.right?
-          anchor.try { |m| m.notes << message_note(el, m) }
-        else
-          ne = note_event(el, index)
-          @events << ne
-          enclose(ne)
-        end
-      end
-
-      # `SequenceDiagram.activate` with no event yet to tie to: an activation
-      # is initial life, and a deactivation or destruction of a column with
-      # none is refused ("You cannot deactivate here"). The parse accepts one
-      # after a divider (1.2026.8's anchor rule, 04 B13); text art follows
-      # 1.2026.3 (decision K).
-      private def initial_life_check(col : Int32, kind : LifeEv::Kind, count : Hash(Int32, Int32)) : Nil
-        if kind.activate?
-          count[col] += 1
-        elsif count[col] == 0
-          raise NotDrawn.new("deactivation before any message: 1.2026.3 refuses it, and 1.2026.8 and the parse accept it after a divider (decision K)")
-        end
       end
 
       # `ArrowConfiguration.getArrowDirection` is `BOTH_DIRECTION` when
@@ -545,14 +433,14 @@ module PlantUML
         in NoteEv    then {start_x(ev), note_width(ev)}
         in ExoEv     then {start_x(ev), ev.width}
         in LifeEv    then ev.kind.destroy? ? {@boxes[ev.col].center - 1.5, 3.0} : {0.0, 0.0}
-        in RefEv     then {ref_span(ev)[0], ev.comp_width.to_f}
+        in RefEv     then {ref_span(ev)[0] - ev.left_width, ev.comp_width + ev.left_width + ev.right_width}
         in GapEv     then {0.0, 0.0}
         in DelayEv   then {0.0, 0.0}
         in DividerEv then {0.0, ev.comp_width.to_f}
         in NewpageEv then {0.0, 2.0}
         in GroupEv
           lo = list_min(ev.list)
-          {lo - InGroupList::MARGIN10, {ev.comp_width + 5.0, list_max(ev.list) - lo + 2 * InGroupList::MARGIN10}.max}
+          {lo - InGroupList::MARGIN10, {ev.preferred_width, list_max(ev.list) - lo + 2 * InGroupList::MARGIN10}.max}
         in ElseEv then {list_min(ev.list) - InGroupList::MARGIN10, 1.0}
         in TailEv then {list_min(ev.list) - InGroupList::MARGIN10, 0.0}
         in Msg

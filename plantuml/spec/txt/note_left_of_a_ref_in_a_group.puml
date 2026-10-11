@@ -1,0 +1,6 @@
+@startuml
+group g
+ref over A, B : r
+note left : in group left
+end
+@enduml

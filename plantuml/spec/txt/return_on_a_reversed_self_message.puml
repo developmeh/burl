@@ -1,0 +1,4 @@
+@startuml
+A <- A ++ : self
+return back
+@enduml

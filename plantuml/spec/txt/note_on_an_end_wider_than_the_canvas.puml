@@ -1,0 +1,9 @@
+@startuml
+participant A
+participant B
+participant C
+alt x
+A -> B : m
+end
+note right : a note wider than the canvas by far
+@enduml

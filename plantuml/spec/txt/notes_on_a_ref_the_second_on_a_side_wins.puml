@@ -1,0 +1,5 @@
+@startuml
+ref over A, B : r
+note left : first
+note left : second
+@enduml

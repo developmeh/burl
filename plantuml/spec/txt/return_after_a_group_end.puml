@@ -1,0 +1,6 @@
+@startuml
+group g
+A -> B ++ : x
+end
+return y
+@enduml

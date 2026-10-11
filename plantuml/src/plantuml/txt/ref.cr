@@ -10,8 +10,22 @@ module PlantUML
         getter p2 : Int32
         getter lines : Array(String)
         property y = 0.0
+        # `note left :` / `note right :` after it (`Reference.addNote`); a
+        # second on one side replaces the first, as `prepareReference`'s
+        # loop does.
+        property note_left : NoteEv? = nil
+        property note_right : NoteEv? = nil
 
         def initialize(@p1, @p2, @lines)
+        end
+
+        # The notes' preferred widths, 0 for none.
+        def left_width : Float64
+          @note_left.try(&.comp_width.to_f) || 0.0
+        end
+
+        def right_width : Float64
+          @note_right.try(&.comp_width.to_f) || 0.0
         end
 
         # `ComponentTextReference.getPreferredHeight` / `getPreferredWidth`.
@@ -31,9 +45,10 @@ module PlantUML
 
       # `DrawableSetInitializer.prepareReference`: the frame, less half of
       # each end column's head, between those columns -- or between the
-      # one column and the next.
+      # one column and the next. Its notes count in the width
+      # (`GraphicalReference.getPreferredWidth`).
       private def constrain_ref(e : RefEv) : Nil
-        w = e.comp_width - @boxes[e.p1].width / 2.0 - @boxes[e.p2].width / 2.0
+        w = e.comp_width + e.left_width + e.right_width - @boxes[e.p1].width / 2.0 - @boxes[e.p2].width / 2.0
         a = slot(e.p1)
         constrain(a, e.p1 == e.p2 ? a + 1 : slot(e.p2), w)
       end
@@ -67,6 +82,12 @@ module PlantUML
         g.draw('╚', 0, h - 1)
         g.draw('╝', w - 1, h - 1)
         g.strings(e.lines[1..], 2, 3)
+        # `GraphicalReference.drawInternalU`: the left note at x 0 -- not at
+        # the frame, wherever the frame is -- and the right one at the
+        # frame's right edge, both from the frame's top, each in its own
+        # preferred size.
+        e.note_left.try { |n| draw_note_box(area, 0, e.y.to_i, n.comp_width, n) }
+        e.note_right.try { |n| draw_note_box(area, r2.to_i, e.y.to_i, n.comp_width, n) }
       end
     end
   end
