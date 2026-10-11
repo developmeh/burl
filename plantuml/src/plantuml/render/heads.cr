@@ -82,63 +82,61 @@ module PlantUML::Render
       TextRun.new(text, x, y, tw, size)
     end
 
-    def self.draw(io : IO, kind : ParticipantKind, box : Rect, name : TextRun, foot : Bool) : Nil
-      n = ->(v : Float64) { Svg.num(v) }
-      fill, stroke = %(fill="#E2E2F0"), %(style="stroke:#181818;stroke-width:0.5;")
+    HEAD  = DL::Paint.new(fill: "#E2E2F0", stroke: DL::Stroke.new("#181818", 0.5))
+    LINES = DL::Paint.new(fill: DL::NONE, stroke: DL::Stroke.new("#181818", 0.5))
+    INK   = DL::Paint.new(stroke: DL::Stroke.new("#181818", 0.5))
+
+    def self.draw(l : Draw::Prims, kind : ParticipantKind, box : Rect, name : TextRun, foot : Bool) : Nil
       case
       when g = GLYPHS[kind]?
-        Svg.text(io, name)
+        Draw.text(l, name)
         c = box.x + box.w / 2
         top = foot ? box.y + (box.h - g[1]) : box.y
-        glyph(io, kind, c, top, fill, stroke, n)
+        glyph(l, kind, c, top)
       when kind.collections?
         w, h = box.w - STACK, box.h - STACK
-        io << %(<rect #{fill} height="#{n.call(h)}" #{stroke} width="#{n.call(w)}" x="#{n.call(box.x + STACK)}" y="#{n.call(box.y)}"/>)
-        io << %(<rect #{fill} height="#{n.call(h)}" #{stroke} width="#{n.call(w)}" x="#{n.call(box.x)}" y="#{n.call(box.y + STACK)}"/>)
-        Svg.text(io, name)
+        l << DL::Rect.new(box.x + STACK, box.y, w, h, HEAD)
+        l << DL::Rect.new(box.x, box.y + STACK, w, h, HEAD)
+        Draw.text(l, name)
       when kind.queue?
-        l, r, t, b, mid = box.x, box.x + box.w, box.y, box.y + box.h, box.y + box.h / 2
+        lf, r, t, b, mid = box.x, box.x + box.w, box.y, box.y + box.h, box.y + box.h / 2
         p = QUEUE_PAD
-        io << %(<path d="M#{n.call(l + p)},#{n.call(t)} L#{n.call(r - p)},#{n.call(t)} C#{n.call(r)},#{n.call(t)} #{n.call(r)},#{n.call(mid)} #{n.call(r)},#{n.call(mid)} )
-        io << %(C#{n.call(r)},#{n.call(mid)} #{n.call(r)},#{n.call(b)} #{n.call(r - p)},#{n.call(b)} L#{n.call(l + p)},#{n.call(b)} )
-        io << %(C#{n.call(l)},#{n.call(b)} #{n.call(l)},#{n.call(mid)} #{n.call(l)},#{n.call(mid)} C#{n.call(l)},#{n.call(mid)} #{n.call(l)},#{n.call(t)} #{n.call(l + p)},#{n.call(t)}" #{fill} #{stroke}/>)
-        io << %(<path d="M#{n.call(r - p)},#{n.call(t)} C#{n.call(r - 2 * p)},#{n.call(t)} #{n.call(r - 2 * p)},#{n.call(mid)} #{n.call(r - 2 * p)},#{n.call(mid)} )
-        io << %(C#{n.call(r - 2 * p)},#{n.call(b)} #{n.call(r - p)},#{n.call(b)} #{n.call(r - p)},#{n.call(b)}" fill="none" #{stroke}/>)
-        Svg.text(io, name)
+        l << Draw.path([{'M', [lf + p, t]}, {'L', [r - p, t]}, {'C', [r, t, r, mid, r, mid]},
+                        {'C', [r, mid, r, b, r - p, b]}, {'L', [lf + p, b]},
+                        {'C', [lf, b, lf, mid, lf, mid]}, {'C', [lf, mid, lf, t, lf + p, t]}], HEAD)
+        l << Draw.path([{'M', [r - p, t]}, {'C', [r - 2 * p, t, r - 2 * p, mid, r - 2 * p, mid]},
+                        {'C', [r - 2 * p, b, r - p, b, r - p, b]}], LINES)
+        Draw.text(l, name)
       else
-        io << %(<rect fill="#E2E2F0" height="#{n.call(box.h)}" rx="2.5" ry="2.5" #{stroke} )
-        io << %(width="#{n.call(box.w)}" x="#{n.call(box.x)}" y="#{n.call(box.y)}"/>)
-        Svg.text(io, name)
+        l << DL::Rect.new(box.x, box.y, box.w, box.h, HEAD, rx: 2.5, ry: 2.5)
+        Draw.text(l, name)
       end
     end
 
     # One glyph, centred on `c`, its top at `t`, as the oracle draws it
     # (`ComponentRoseActor` and the other four).
-    private def self.glyph(io : IO, kind : ParticipantKind, c : Float64, t : Float64, fill : String, stroke : String, n : Float64 -> String) : Nil
-      ellipse = ->(cx : Float64, cy : Float64, r : Float64) do
-        io << %(<ellipse cx="#{n.call(cx)}" cy="#{n.call(cy)}" #{fill} rx="#{n.call(r)}" ry="#{n.call(r)}" #{stroke}/>)
-      end
-      pt = ->(x : Float64, y : Float64) { "#{n.call(x)},#{n.call(y)}" }
+    private def self.glyph(l : Draw::Prims, kind : ParticipantKind, c : Float64, t : Float64) : Nil
+      circle = ->(cx : Float64, cy : Float64, r : Float64) { l << DL::Ellipse.new(cx, cy, r, r, HEAD) }
       case kind
       when .actor?
-        ellipse.call(c, t + 8.5, 8.0)
-        io << %(<path d="M#{pt.call(c, t + 16.5)} L#{pt.call(c, t + 43.5)} M#{pt.call(c - 13, t + 24.5)} L#{pt.call(c + 13, t + 24.5)} )
-        io << %(M#{pt.call(c, t + 43.5)} L#{pt.call(c - 13, t + 58.5)} M#{pt.call(c, t + 43.5)} L#{pt.call(c + 13, t + 58.5)}" fill="none" #{stroke}/>)
+        circle.call(c, t + 8.5, 8.0)
+        l << Draw.path([{'M', [c, t + 16.5]}, {'L', [c, t + 43.5]}, {'M', [c - 13, t + 24.5]}, {'L', [c + 13, t + 24.5]},
+                        {'M', [c, t + 43.5]}, {'L', [c - 13, t + 58.5]}, {'M', [c, t + 43.5]}, {'L', [c + 13, t + 58.5]}], LINES)
       when .boundary?
-        io << %(<path d="M#{pt.call(c - 20.5, t + 4)} L#{pt.call(c - 20.5, t + 28)} M#{pt.call(c - 20.5, t + 16)} L#{pt.call(c - 3.5, t + 16)}" fill="none" #{stroke}/>)
-        ellipse.call(c + 8.5, t + 16, 12.0)
+        l << Draw.path([{'M', [c - 20.5, t + 4]}, {'L', [c - 20.5, t + 28]}, {'M', [c - 20.5, t + 16]}, {'L', [c - 3.5, t + 16]}], LINES)
+        circle.call(c + 8.5, t + 16, 12.0)
       when .control?
-        ellipse.call(c, t + 16, 12.0)
-        io << %(<polygon fill="#181818" points="#{pt.call(c - 4, t + 4)},#{pt.call(c + 2, t - 1)},#{pt.call(c, t + 4)},#{pt.call(c + 2, t + 9)},#{pt.call(c - 4, t + 4)}" style="stroke:#181818;stroke-width:1;"/>)
+        circle.call(c, t + 16, 12.0)
+        l << DL::Poly.new([{c - 4, t + 4}, {c + 2, t - 1}, {c, t + 4}, {c + 2, t + 9}, {c - 4, t + 4}], Draw::ARROW)
       when .entity?
-        ellipse.call(c, t + 16, 12.0)
-        io << %(<line #{stroke} x1="#{n.call(c - 12)}" x2="#{n.call(c + 12)}" y1="#{n.call(t + 30)}" y2="#{n.call(t + 30)}"/>)
+        circle.call(c, t + 16, 12.0)
+        l << DL::Line.new(c - 12, t + 30, c + 12, t + 30, INK)
       when .database?
-        l, r = c - 18, c + 18
-        io << %(<path d="M#{pt.call(l, t + 10)} C#{pt.call(l, t)} #{pt.call(c, t)} #{pt.call(c, t)} C#{pt.call(c, t)} #{pt.call(r, t)} #{pt.call(r, t + 10)} )
-        io << %(L#{pt.call(r, t + 36)} C#{pt.call(r, t + 46)} #{pt.call(c, t + 46)} #{pt.call(c, t + 46)} C#{pt.call(c, t + 46)} #{pt.call(l, t + 46)} #{pt.call(l, t + 36)} )
-        io << %(L#{pt.call(l, t + 10)}" #{fill} #{stroke}/>)
-        io << %(<path d="M#{pt.call(l, t + 10)} C#{pt.call(l, t + 20)} #{pt.call(c, t + 20)} #{pt.call(c, t + 20)} C#{pt.call(c, t + 20)} #{pt.call(r, t + 20)} #{pt.call(r, t + 10)}" fill="none" #{stroke}/>)
+        lf, r = c - 18, c + 18
+        l << Draw.path([{'M', [lf, t + 10]}, {'C', [lf, t, c, t, c, t]}, {'C', [c, t, r, t, r, t + 10]},
+                        {'L', [r, t + 36]}, {'C', [r, t + 46, c, t + 46, c, t + 46]}, {'C', [c, t + 46, lf, t + 46, lf, t + 36]},
+                        {'L', [lf, t + 10]}], HEAD)
+        l << Draw.path([{'M', [lf, t + 10]}, {'C', [lf, t + 20, c, t + 20, c, t + 20]}, {'C', [c, t + 20, r, t + 20, r, t + 10]}], LINES)
       end
     end
   end

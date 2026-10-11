@@ -233,8 +233,8 @@ module PlantUML::Render
       NoteDraw.new(@note, index, ink, runs)
     end
 
-    def draw(layout : Layout, svg : SvgOut) : Nil
-      Svg.note(svg.body, drawn(layout), @note.shape)
+    def draw(layout : Layout, sink : DL::Sink) : Nil
+      Draw.note(sink.body, drawn(layout), @note.shape)
     end
 
     # What this slice does not draw of a note yet, by name.
@@ -339,8 +339,8 @@ module PlantUML::Render
       height(ctx)
     end
 
-    def draw(layout : Layout, svg : SvgOut) : Nil
-      @children.each(&.draw(layout, svg))
+    def draw(layout : Layout, sink : DL::Sink) : Nil
+      @children.each(&.draw(layout, sink))
     end
 
     # The columns a member is over, lowest and highest.
@@ -401,8 +401,8 @@ module PlantUML::Render
       @children.max_of(&.height(ctx))
     end
 
-    def draw(layout : Layout, svg : SvgOut) : Nil
-      @children.each(&.draw(layout, svg))
+    def draw(layout : Layout, sink : DL::Sink) : Nil
+      @children.each(&.draw(layout, sink))
     end
   end
 
@@ -431,30 +431,30 @@ module PlantUML::Render
     end
   end
 
-  module Svg
+  module Draw
+    NOTE = DL::Paint.new(fill: "#FEFFDD", stroke: DL::Stroke.new("#181818", 0.5))
+
     # T26, T32, measured 2026-10-05: a `note` is its outline path then
     # its fold's path; an `hnote` a seven-point polygon whose middle
     # points sit at the outline's integer half-height; an `rnote` a rect.
     # Then the text, one run per line.
-    def self.note(io : IO, n : NoteDraw, shape : NoteShape) : Nil
+    def self.note(l : Prims, n : NoteDraw, shape : NoteShape) : Nil
       r = n.ink
       x, y, w, h = r.x, r.y, r.w, r.h
-      style = %(style="stroke:#181818;stroke-width:0.5;")
       case shape
       in .folded?
         f = NoteTile::FOLD
-        io << %(<path d="M#{num(x)},#{num(y)} L#{num(x)},#{num(y + h)} L#{num(x + w)},#{num(y + h)} L#{num(x + w)},#{num(y + f)} )
-        io << %(L#{num(x + w - f)},#{num(y)} L#{num(x)},#{num(y)}" fill="#FEFFDD" #{style}/>)
-        io << %(<path d="M#{num(x + w - f)},#{num(y)} L#{num(x + w - f)},#{num(y + f)} L#{num(x + w)},#{num(y + f)} )
-        io << %(L#{num(x + w - f)},#{num(y)}" fill="#FEFFDD" #{style}/>)
+        l << path([{'M', [x, y]}, {'L', [x, y + h]}, {'L', [x + w, y + h]}, {'L', [x + w, y + f]},
+                   {'L', [x + w - f, y]}, {'L', [x, y]}], NOTE)
+        l << path([{'M', [x + w - f, y]}, {'L', [x + w - f, y + f]}, {'L', [x + w, y + f]},
+                   {'L', [x + w - f, y]}], NOTE)
       in .hexagon?
         i, mid = NoteTile::HEX_INSET, y + (h.to_i // 2)
-        pts = [{x + i, y}, {x + w - i, y}, {x + w, mid}, {x + w - i, y + h}, {x + i, y + h}, {x, mid}, {x + i, y}]
-        io << %(<polygon fill="#FEFFDD" points="#{pts.join(',') { |px, py| "#{num(px)},#{num(py)}" }}" #{style}/>)
+        l << DL::Poly.new([{x + i, y}, {x + w - i, y}, {x + w, mid}, {x + w - i, y + h}, {x + i, y + h}, {x, mid}, {x + i, y}], NOTE)
       in .rectangle?
-        io << %(<rect fill="#FEFFDD" height="#{num(h)}" #{style} width="#{num(w)}" x="#{num(x)}" y="#{num(y)}"/>)
+        l << DL::Rect.new(x, y, w, h, NOTE)
       end
-      n.texts.each { |t| text(io, t) }
+      n.texts.each { |t| text(l, t) }
     end
   end
 end

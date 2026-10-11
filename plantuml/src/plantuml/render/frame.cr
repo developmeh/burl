@@ -247,13 +247,14 @@ module PlantUML::Render
     end
   end
 
-  module Svg
+  module Draw
+    BOX = DL::Paint.new(fill: "#DDDDDD", stroke: DL::Stroke.new("#181818", 0.5))
+
     # A box: its frame, filled `#DDDDDD`, and its bold title.
-    def self.box(io : IO, b : BoxDraw) : Nil
+    def self.box(l : Prims, b : BoxDraw) : Nil
       f = b.frame
-      io << %(<rect fill="#DDDDDD" height="#{num(f.h)}" style="stroke:#181818;stroke-width:0.5;" )
-      io << %(width="#{num(f.w)}" x="#{num(f.x)}" y="#{num(f.y)}"/>)
-      b.title.try { |t| text(io, t) }
+      l << DL::Rect.new(f.x, f.y, f.w, f.h, BOX)
+      b.title.try { |t| text(l, t) }
     end
   end
 end
@@ -359,14 +360,14 @@ module PlantUML::Render
     end
   end
 
-  module Svg
-    def self.legend(io : IO, l : LegendDraw) : Nil
-      r = l.rect
-      io << %(<g class="legend" data-source-line="#{l.line - 1}"><rect fill="#DDDDDD" height="#{num(r.h)}" )
-      io << %(rx="#{num(LegendBox::RX)}" ry="#{num(LegendBox::RX)}" style="stroke:#000000;stroke-width:1;" )
-      io << %(width="#{num(r.w)}" x="#{num(r.x)}" y="#{num(r.y)}"/>)
-      l.runs.each { |t| text(io, t) }
-      io << %(</g>)
+  module Draw
+    LEGEND = DL::Paint.new(fill: "#DDDDDD", stroke: DL::Stroke.new("#000000", 1.0))
+
+    def self.legend(l : Prims, d : LegendDraw) : Nil
+      r = d.rect
+      g = [DL::Rect.new(r.x, r.y, r.w, r.h, LEGEND, rx: LegendBox::RX, ry: LegendBox::RX)] of DL::Prim
+      d.runs.each { |t| text(g, t) }
+      l << DL::Group.new(g, klass: "legend", source_line: d.line - 1)
     end
   end
 end
@@ -401,14 +402,6 @@ module PlantUML::Render
       return true if @page_count == 1
       ymin, ymax = @page_span
       t.top >= ymin - 1e-9 && t.top + t.height(@context) <= ymax + Pages::CLIP + 1e-9
-    end
-  end
-
-  module Svg
-    # One SVG per page, in order (a diagram with no `newpage` is one).
-    def self.render_pages(d : Diagram, measure : TextMeasure = TableMeasure.default) : Array(String)
-      first = Layout.compute(d, measure)
-      [render(first)] + (1...first.page_count).map { |i| render(Layout.compute(d, measure, i)) }
     end
   end
 end

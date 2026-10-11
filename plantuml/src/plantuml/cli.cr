@@ -134,11 +134,17 @@ module PlantUML
       d.unsupported.first?.try { |u| Refusal.new(u.construct, u.line_number, u.message) }
     end
 
-    # Page `page` of a block as SVG, or its refusal.
-    def self.svg(d : Diagram, page : Int32) : String | Refusal
-      parse_refusal(d) || Render::Svg.render(Render::Layout.compute(d, page: page))
+    # Page `page` of a block as its display list, or its refusal.
+    def self.page(d : Diagram, page : Int32) : Render::DL::Document | Refusal
+      parse_refusal(d) || Render::Page.build(Render::Layout.compute(d, page: page))
     rescue e : Render::Refused
       Refusal.new(e.construct, e.line_number, e.message || e.construct)
+    end
+
+    # Page `page` of a block as SVG, or its refusal.
+    def self.svg(d : Diagram, page : Int32) : String | Refusal
+      res = page(d, page)
+      res.is_a?(Refusal) ? res : Render::Svg.serialise(res)
     end
 
     def self.page_count(d : Diagram) : Int32
@@ -160,16 +166,17 @@ module PlantUML
     end
 
     # Page `page` of a block in `format`, or its refusal. A PDF is drawn
-    # from the SVG (plan 318 slice 9, ruling M: "Own layout, Noto
-    # embedded"), so a refusal is the same in both.
+    # from the same display list as the SVG (plan 318 slice 9, ruling M:
+    # "Own layout, Noto embedded"; slice DL), so a refusal is the same in
+    # both.
     def self.output(d : Diagram, page : Int32, format : String) : Bytes | Refusal
       case format
       when "utxt"
         res = utxt(d)
         res.is_a?(Refusal) ? res : res.to_slice
       when "pdf"
-        res = svg(d, page)
-        res.is_a?(Refusal) ? res : PDF.from_svg(res)
+        res = page(d, page)
+        res.is_a?(Refusal) ? res : PDF.from_list(res)
       else
         res = svg(d, page)
         res.is_a?(Refusal) ? res : res.to_slice
@@ -181,7 +188,7 @@ module PlantUML
     def self.refusal_output(r : Refusal, format : String) : Bytes
       case format
       when "utxt" then refusal_text(r).to_slice
-      when "pdf"  then PDF.from_svg(refusal_svg(r))
+      when "pdf"  then PDF.from_list(refusal_list(r))
       else             refusal_svg(r).to_slice
       end
     end
@@ -265,25 +272,25 @@ module PlantUML
       end
     end
 
-    # The refusal as an SVG: the same three lines, black on white, sized
+    # The refusal as a picture: the same three lines, black on white, sized
     # by the shard's own text measure. Nothing in it depends on the clock.
-    def self.refusal_svg(r : Refusal) : String
+    def self.refusal_list(r : Refusal) : Render::DL::Document
       lines = refusal_text(r).lines
       m = Render::TableMeasure.default
       size = 14.0
       lh = m.line_height(size)
       w = (lines.max_of { |l| m.width(l, size) } + 20).ceil.to_i
       h = (lines.size * lh + 20).ceil.to_i
-      String.build do |io|
-        io << %(<?xml version="1.0" encoding="us-ascii" standalone="no"?>)
-        io << %(<svg xmlns="http://www.w3.org/2000/svg" data-diagram-type="REFUSED" height="#{h}px" width="#{w}px" viewBox="0 0 #{w} #{h}">)
-        io << %(<rect fill="#FFFFFF" height="#{h}" width="#{w}" x="0" y="0"/>)
-        lines.each_with_index do |l, i|
-          y = Render::Svg.num(10 + i * lh + m.ascent(size))
-          io << %(<text fill="#000000" font-family="sans-serif" font-size="14" x="10" y="#{y}">#{Render::Svg.escape(l)}</text>)
-        end
-        io << "</svg>"
+      items = [Render::DL::Rect.new(0.0, 0.0, w.to_f, h.to_f, Render::DL::Paint.new(fill: "#FFFFFF"))] of Render::DL::Prim
+      lines.each_with_index do |l, i|
+        items << Render::DL::Text.new(l, 10.0, 10 + i * lh + m.ascent(size), size, nil)
       end
+      Render::DL::Document.new(w, h, items, kind: "REFUSED", background: nil)
+    end
+
+    # The refusal as an SVG.
+    def self.refusal_svg(r : Refusal) : String
+      Render::Svg.serialise(refusal_list(r))
     end
   end
 end

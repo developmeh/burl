@@ -481,11 +481,11 @@ describe PlantUML::Render::Svg do
 
   it "titles a stereotyped lifeline by its stereotype, as the oracle does" do
     d = PlantUML.parse("@startuml\nparticipant A <<S>>\nparticipant \"Ünï\" as U\n@enduml\n")
-    PlantUML::Render::Svg.title(d.participants[0]).should eq("..S..")
-    PlantUML::Render::Svg.title(d.participants[1]).should eq(".n.")
+    PlantUML::Render::Svg.title(PlantUML::Render::Page.title(d.participants[0])).should eq("..S..")
+    PlantUML::Render::Svg.title(PlantUML::Render::Page.title(d.participants[1])).should eq(".n.")
     # Measured the same day: punctuation but `-`, `_`, `.` becomes `.`.
     p = PlantUML.parse("@startuml\nparticipant \"a b-c_d.e(f)g:h/i\" as X\nparticipant \"p<q>r&s#u\" as Y\n@enduml\n").participants
-    p.map { |q| PlantUML::Render::Svg.title(q) }.should eq(["a b-c_d.e.f.g.h.i", "p.q.r.s.u"])
+    p.map { |q| PlantUML::Render::Svg.title(PlantUML::Render::Page.title(q)) }.should eq(["a b-c_d.e.f.g.h.i", "p.q.r.s.u"])
     p.map { |q| OracleGeometry.title(q) }.should eq(["a b-c_d.e.f.g.h.i", "p.q.r.s.u"])
   end
 end
@@ -779,16 +779,16 @@ module HookSpec
 
   def self.bare(&)
     ends, gaps, rows = R::MessageTile::END_HOOKS.dup, R::MessageTile::GAP_HOOKS.dup, R::MessageTile::ROW_HOOKS.dup
-    drawers, accepts = R::Svg::DRAWERS.dup, R::MessageTile.accepts_activation?
+    drawers, accepts = R::Page::DRAWERS.dup, R::MessageTile.accepts_activation?
     {R::MessageTile::END_HOOKS, R::MessageTile::GAP_HOOKS, R::MessageTile::ROW_HOOKS}.each(&.clear)
-    R::Svg::DRAWERS.clear
+    R::Page::DRAWERS.clear
     R::MessageTile.accepts_activation = false
     yield
   ensure
     R::MessageTile::END_HOOKS.replace(ends.not_nil!)
     R::MessageTile::GAP_HOOKS.replace(gaps.not_nil!)
     R::MessageTile::ROW_HOOKS.replace(rows.not_nil!)
-    R::Svg::DRAWERS.replace(drawers.not_nil!)
+    R::Page::DRAWERS.replace(drawers.not_nil!)
     R::MessageTile.accepts_activation = accepts.not_nil!
   end
 
@@ -832,16 +832,16 @@ describe "the hooks slice 2 leaves for slices 3 and 4" do
     end
   end
 
-  # A drawer runs after the tiles and before the lifelines are written:
-  # what it buffers after A's lifeline comes before B's.
+  # A drawer runs after the tiles and before the lifelines are listed:
+  # what it appends after A's lifeline comes before B's.
   it "writes what a drawer buffers after a lifeline right after it" do
     HookSpec.bare do
-      PlantUML::Render::Svg::DRAWERS << ->(_l : PlantUML::Render::Layout, s : PlantUML::Render::SvgOut) do
-        s.after_lifeline(0) << "<!--bar-->"
+      PlantUML::Render::Page::DRAWERS << ->(_l : PlantUML::Render::Layout, s : PlantUML::Render::DL::Sink) do
+        s.after_lifeline(0) << PlantUML::Render::DL::Rect.new(1.0, 2.0, 3.0, 4.0, PlantUML::Render::DL::Paint.new(fill: "#ABCDEF"))
         nil
       end
       svg = PlantUML::Render::Svg.render(HookSpec.layout(src))
-      svg.should match(/<title>A<\/title>[^!]*<\/g><!--bar--><g><title>B<\/title>/)
+      svg.should match(/<title>A<\/title>[^!]*<\/g><rect fill="#ABCDEF" height="4" width="3" x="1" y="2"\/><g><title>B<\/title>/)
     end
   end
 

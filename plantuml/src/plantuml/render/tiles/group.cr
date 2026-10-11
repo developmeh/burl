@@ -320,9 +320,9 @@ module PlantUML::Render
 
     # 1.2026.3's order: the tab, the frame, the keyword, the second
     # label, every else line with its label, then the children.
-    def draw(layout : Layout, svg : SvgOut) : Nil
-      Svg.group(svg.body, drawn(layout))
-      @children.each(&.draw(layout, svg))
+    def draw(layout : Layout, sink : DL::Sink) : Nil
+      Draw.group(sink.body, drawn(layout))
+      @children.each(&.draw(layout, sink))
     end
 
     def self.check(g : GroupStart) : Nil
@@ -401,24 +401,29 @@ module PlantUML::Render
     end
   end
 
-  module Svg
-    def self.group(io : IO, g : GroupDraw) : Nil
-      t, f, cut = g.tab, g.frame, GroupTile::TAB_CUT
-      io << %(<path d="M#{num(t.x)},#{num(t.y)} L#{num(t.right)},#{num(t.y)} L#{num(t.right)},#{num(t.bottom - cut)} )
-      io << %(L#{num(t.right - cut)},#{num(t.bottom)} L#{num(t.x)},#{num(t.bottom)} L#{num(t.x)},#{num(t.y)}" )
-      io << %(fill="#EEEEEE" style="stroke:#000000;stroke-width:1.5;"/>)
-      io << %(<rect fill="none" height="#{num(f.h)}" style="stroke:#000000;stroke-width:1.5;" width="#{num(f.w)}" x="#{num(f.x)}" y="#{num(f.y)}"/>)
-      bold(io, g.keyword)
-      g.second.try { |s| bold(io, s) }
-      g.elses.each do |y, label|
-        io << %(<line style="stroke:#000000;stroke-width:1;stroke-dasharray:2,2;" x1="#{num(f.x)}" x2="#{num(f.right)}" y1="#{num(y)}" y2="#{num(y)}"/>)
-        label.try { |l| bold(io, l) }
-      end
+  module Draw
+    TAB   = DL::Paint.new(fill: "#EEEEEE", stroke: DL::Stroke.new("#000000", 1.5))
+    FRAME = DL::Paint.new(fill: DL::NONE, stroke: DL::Stroke.new("#000000", 1.5))
+    ELSE  = DL::Paint.new(stroke: DL::Stroke.new("#000000", 1.0, [2.0, 2.0]))
+
+    # A group or ref tab: its top and right side, the cut corner, its
+    # bottom and back up the left.
+    def self.tab(t : Rect, paint : DL::Paint) : DL::Path
+      cut = GroupTile::TAB_CUT
+      path([{'M', [t.x, t.y]}, {'L', [t.right, t.y]}, {'L', [t.right, t.bottom - cut]},
+            {'L', [t.right - cut, t.bottom]}, {'L', [t.x, t.bottom]}, {'L', [t.x, t.y]}], paint)
     end
 
-    def self.bold(io : IO, t : TextRun) : Nil
-      io << %(<text fill="#000000" font-family="sans-serif" font-size="#{num(t.size)}" font-weight="700" lengthAdjust="spacing" )
-      io << %(textLength="#{num(t.width)}" x="#{num(t.x)}" y="#{num(t.y)}">#{escape(t.text)}</text>)
+    def self.group(l : Prims, g : GroupDraw) : Nil
+      f = g.frame
+      l << tab(g.tab, TAB)
+      l << DL::Rect.new(f.x, f.y, f.w, f.h, FRAME)
+      bold(l, g.keyword)
+      g.second.try { |s| bold(l, s) }
+      g.elses.each do |y, label|
+        l << DL::Line.new(f.x, y, f.right, y, ELSE)
+        label.try { |t| bold(l, t) }
+      end
     end
   end
 end

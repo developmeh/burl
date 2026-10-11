@@ -1,13 +1,18 @@
 require "./pdf/ttf"
 require "./pdf/document"
-require "./pdf/from_svg"
+# The display list, not the renderer: the PDF paints a list and needs no
+# layout and no SVG writer (slice DL; `spec/no_svg/renderer.cr` builds it
+# without svg.cr).
+require "./render/metrics"
+require "./render/display_list"
+require "./pdf/from_list"
 
 module PlantUML
   # PDF output (plan 318, slice 9; Paul, 2026-10-04, ruling M: "Own
-  # layout, Noto embedded"). A page is drawn from the SVG the shard draws
-  # for it, primitive by primitive, so the PDF matches that SVG by
-  # construction; Noto Sans is embedded, the subset of glyphs the page
-  # uses, from the pruned copy committed under `pdf/fonts/`
+  # layout, Noto embedded"). A page is drawn from the display list the
+  # shard draws its SVG from, primitive by primitive, so the PDF matches
+  # that SVG by construction; Noto Sans is embedded, the subset of glyphs
+  # the page uses, from the pruned copy committed under `pdf/fonts/`
   # (`tools/font_outlines.cr`). No library: the file is written here.
   module PDF
     NOTO_SANS = TTF.new({{ read_file("#{__DIR__}/pdf/fonts/NotoSans.pruned.ttf") }}.to_slice)
@@ -26,9 +31,9 @@ module PlantUML
       end
     end
 
-    # One SVG page as a one-page PDF.
-    def self.from_svg(svg : String) : Bytes
-      FromSvg.new(svg).pdf
+    # One page's display list as a one-page PDF.
+    def self.from_list(doc : Render::DL::Document) : Bytes
+      FromList.new(doc).pdf
     end
   end
 end

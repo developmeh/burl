@@ -106,8 +106,8 @@ module PlantUML::Render
       RefDraw.new(frame, tab, kw, runs)
     end
 
-    def draw(layout : Layout, svg : SvgOut) : Nil
-      Svg.ref(svg.body, drawn(layout))
+    def draw(layout : Layout, sink : DL::Sink) : Nil
+      Draw.ref(sink.body, drawn(layout))
     end
 
     def self.check(r : Ref) : Nil
@@ -125,16 +125,16 @@ module PlantUML::Render
     RefTile.new(r, index)
   end
 
-  module Svg
+  module Draw
+    REF_TAB = DL::Paint.new(fill: "#EEEEEE", stroke: DL::Stroke.new("#000000", 2.0))
+
     # T59's order: the frame, then the tab over it, `ref`, the lines.
-    def self.ref(io : IO, r : RefDraw) : Nil
-      f, t, cut = r.frame, r.tab, GroupTile::TAB_CUT
-      io << %(<rect fill="none" height="#{num(f.h)}" style="stroke:#000000;stroke-width:1.5;" width="#{num(f.w)}" x="#{num(f.x)}" y="#{num(f.y)}"/>)
-      io << %(<path d="M#{num(t.x)},#{num(t.y)} L#{num(t.right)},#{num(t.y)} L#{num(t.right)},#{num(t.bottom - cut)} )
-      io << %(L#{num(t.right - cut)},#{num(t.bottom)} L#{num(t.x)},#{num(t.bottom)} L#{num(t.x)},#{num(t.y)}" )
-      io << %(fill="#EEEEEE" style="stroke:#000000;stroke-width:2;"/>)
-      bold(io, r.keyword)
-      r.texts.each { |l| text(io, l) }
+    def self.ref(l : Prims, r : RefDraw) : Nil
+      f = r.frame
+      l << DL::Rect.new(f.x, f.y, f.w, f.h, FRAME)
+      l << tab(r.tab, REF_TAB)
+      bold(l, r.keyword)
+      r.texts.each { |t| text(l, t) }
     end
   end
 end

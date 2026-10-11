@@ -1,121 +1,170 @@
 module PlantUML::Render
-  # The SVG of a `Layout`, drawn with the oracle's conventions: its
-  # element order, colours, stroke widths and dashes, as PlantUML
-  # 1.2026.3 draws a teoz diagram (T1 p02, read 2026-10-04). Plan 318
-  # decision F (Paul, 2026-10-04: "Both"): the same SVG is read by
-  # `OracleGeometry`, the reader the oracle's own SVG goes through, so
-  # the two can be compared shape for shape.
+  # The SVG of a page's display list (`DL::Document`, `Page.build`),
+  # written with the oracle's conventions: PlantUML 1.2026.3's header for
+  # a teoz diagram (T1 p02, read 2026-10-04), every element's attributes
+  # in alphabetical order as the oracle writes them, numbers to four
+  # decimals with trailing zeros dropped. Plan 318 decision F (Paul,
+  # 2026-10-04: "Both"): the same SVG is read by `OracleGeometry`, the
+  # reader the oracle's own SVG goes through, so the two can be compared
+  # shape for shape.
   #
-  # Order, as the oracle draws it: each lifeline in a `<g>` titled with
-  # its participant's name, followed by whatever a tile draws after that
-  # lifeline; then every head with its name; then every footbox with its
-  # name; then each tile's body drawing, in element order. Numbers are
-  # printed to four decimals with trailing zeros dropped, as the oracle
-  # prints them. A tile draws through the helpers below, so every kind
-  # prints the same way.
+  # This is the only file in the renderer that writes SVG (slice DL; the
+  # gate is `spec/display_list_spec.cr`). Tiles append primitives to a
+  # `DL::Sink`; what to draw and in which order is theirs and `Page`'s.
   module Svg
-    # What draws across tiles rather than from one (slice 3's bars, which
-    # a diagram may open with `++` on any message): each is called once
-    # per render, after every tile has drawn and before anything is
-    # written, so what it buffers after a lifeline lands there.
-    alias Drawer = Layout, SvgOut -> Nil
-    DRAWERS = [] of Drawer
-
     def self.render(layout : Layout) : String
-      ops = SvgOut.new
-      layout.tiles.each { |t| t.draw(layout, ops) if layout.on_page?(t) }
-      DRAWERS.each(&.call(layout, ops))
-      w, h = layout.width_px, layout.height_px
+      serialise(Page.build(layout))
+    end
+
+    # One SVG per page, in order (a diagram with no `newpage` is one).
+    def self.render_pages(d : Diagram, measure : TextMeasure = TableMeasure.default) : Array(String)
+      first = Layout.compute(d, measure)
+      [render(first)] + (1...first.page_count).map { |i| render(Layout.compute(d, measure, i)) }
+    end
+
+    def self.serialise(doc : DL::Document) : String
+      w, h = doc.width, doc.height
       String.build do |io|
-        io << %(<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" contentStyleType="text/css" )
-        io << %(data-diagram-type="SEQUENCE" height="#{h}px" preserveAspectRatio="none" )
-        io << %(style="width:#{w}px;height:#{h}px;background:#FFFFFF;" version="1.1" viewBox="0 0 #{w} #{h}" )
-        io << %(width="#{w}px" zoomAndPan="magnify"><defs/><g>)
-        layout.legend.try { |l| legend(io, l) if l.top? }
-        layout.boxes.each { |b| box(io, b) }
-        breaks = layout.lifeline_breaks
-        layout.columns.each do |c|
-          lifeline(io, c, breaks, title(c.participant, layout.context.diagram.hides.stereotype?))
-          ops.after_lifeline?(c.index).try { |extra| io << extra.to_s }
+        if doc.kind == "REFUSED"
+          io << %(<?xml version="1.0" encoding="us-ascii" standalone="no"?>)
+          io << %(<svg xmlns="http://www.w3.org/2000/svg" data-diagram-type="REFUSED" height="#{h}px" width="#{w}px" viewBox="0 0 #{w} #{h}">)
+          doc.items.each { |p| element(io, p) }
+          io << "</svg>"
+        else
+          background = doc.background.try { |b| "background:#{b};" }
+          io << %(<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" contentStyleType="text/css" )
+          io << %(data-diagram-type="#{doc.kind}" height="#{h}px" preserveAspectRatio="none" )
+          io << %(style="width:#{w}px;height:#{h}px;#{background}" version="1.1" viewBox="0 0 #{w} #{h}" )
+          io << %(width="#{w}px" zoomAndPan="magnify"><defs/><g>)
+          doc.items.each { |p| element(io, p) }
+          io << %(</g></svg>)
         end
-        layout.columns.each { |c| Heads.draw(io, c.participant.kind, c.head, c.head_name, false) }
-        layout.columns.each { |c| (f = c.foot) && (n = c.foot_name) && Heads.draw(io, c.participant.kind, f, n, true) }
-        io << ops.body.to_s
-        layout.legend.try { |l| legend(io, l) unless l.top? }
-        io << %(</g></svg>)
       end
     end
 
-    # A column's lifeline: one titled `<g>` per unbroken piece, and between
-    # two pieces the break's 1,4-dotted line outside any group (a delay,
-    # `...`: measured on 1.2026.3 / 208af3a, 2026-10-05, the pieces
-    # 44.0679-83.7739 and 111.7739-153.4799 around 83.7739-111.7739).
-    # Two breaks that touch are two dotted lines with no piece between
-    # (two delays in a row, measured by burl-66 the same day: dotted
-    # 199.48..227.48 and 227.48..270.462 between one group and the next).
-    # With no breaks this is the one piece from top to bottom.
-    private def self.lifeline(io : IO, c : Column, breaks : Array({Float64, Float64}), title : String) : Nil
-      from = c.top
-      breaks.each do |top, bottom|
-        next unless from <= top && top < c.bottom
-        lifeline_piece(io, c, from, top, title) if from < top
-        stop = {bottom, c.bottom}.min
-        io << %(<line style="stroke:#181818;stroke-width:0.5;stroke-dasharray:1,4;" )
-        io << %(x1="#{num(c.x)}" x2="#{num(c.x)}" y1="#{num(top)}" y2="#{num(stop)}"/>)
-        from = stop
+    # One primitive, by its kind (one `write` per kind below).
+    def self.element(io : IO, p : DL::Prim) : Nil
+      write(io, p)
+    end
+
+    private def self.write(io : IO, p : DL::Group) : Nil
+      io << "<g"
+      p.klass.try { |k| io << %( class="#{k}") }
+      p.source_line.try { |l| io << %( data-source-line="#{l}") }
+      io << ">"
+      p.title.try { |t| io << (t.empty? ? "<title/>" : "<title>#{title(t)}</title>") }
+      p.children.each { |c| element(io, c) }
+      io << "</g>"
+    end
+
+    private def self.write(io : IO, p : DL::Rect) : Nil
+      io << "<rect"
+      fill(io, p.paint)
+      attr(io, "height", p.h)
+      p.rx.try { |v| attr(io, "rx", v) }
+      p.ry.try { |v| attr(io, "ry", v) }
+      style(io, p.paint)
+      attr(io, "width", p.w)
+      attr(io, "x", p.x)
+      attr(io, "y", p.y)
+      io << "/>"
+    end
+
+    private def self.write(io : IO, p : DL::Line) : Nil
+      io << "<line"
+      fill(io, p.paint)
+      style(io, p.paint)
+      attr(io, "x1", p.x1)
+      attr(io, "x2", p.x2)
+      attr(io, "y1", p.y1)
+      attr(io, "y2", p.y2)
+      io << "/>"
+    end
+
+    private def self.write(io : IO, p : DL::Poly) : Nil
+      io << (p.closed? ? "<polygon" : "<polyline")
+      fill(io, p.paint)
+      io << %( points=") << p.points.join(',') { |(x, y)| "#{num(x)},#{num(y)}" } << '"'
+      style(io, p.paint)
+      io << "/>"
+    end
+
+    private def self.write(io : IO, p : DL::Ellipse) : Nil
+      io << "<ellipse"
+      attr(io, "cx", p.cx)
+      attr(io, "cy", p.cy)
+      fill(io, p.paint)
+      attr(io, "rx", p.rx)
+      attr(io, "ry", p.ry)
+      style(io, p.paint)
+      io << "/>"
+    end
+
+    private def self.write(io : IO, p : DL::Path) : Nil
+      io << %(<path d=") << p.segments.join(' ') { |s| segment(s) } << '"'
+      fill(io, p.paint)
+      style(io, p.paint)
+      io << "/>"
+    end
+
+    private def self.write(io : IO, p : DL::Text) : Nil
+      io << %(<text fill="#{p.fill}" font-family="#{p.family}")
+      attr(io, "font-size", p.size)
+      p.style.try { |s| io << %( font-style="#{s}") }
+      p.weight.try { |w| io << %( font-weight="#{w}") }
+      p.width.try { io << %( lengthAdjust="spacing") }
+      p.decoration.try { |d| io << %( text-decoration="#{d}") }
+      p.width.try { |w| attr(io, "textLength", w) }
+      attr(io, "x", p.x)
+      attr(io, "y", p.y)
+      io << ">" << escape(p.text) << "</text>"
+    end
+
+    private def self.write(io : IO, p : DL::Prim) : Nil
+      raise ArgumentError.new("no SVG for #{p.class}")
+    end
+
+    private def self.attr(io : IO, name : String, v : Float64) : Nil
+      io << ' ' << name << %(=") << num(v) << '"'
+    end
+
+    private def self.fill(io : IO, paint : DL::Paint) : Nil
+      paint.fill.try { |f| io << %( fill="#{f}") }
+      paint.fill_opacity.try { |o| io << %( fill-opacity="#{"%.5f" % o}") }
+    end
+
+    private def self.style(io : IO, paint : DL::Paint) : Nil
+      return unless s = paint.stroke
+      io << %( style="stroke:#{s.colour};stroke-width:#{num(s.width)};)
+      s.dash.try { |d| io << "stroke-dasharray:" << d.join(',') { |v| num(v) } << ';' }
+      io << '"'
+    end
+
+    private def self.segment(s : DL::Segment) : String
+      a = s.args
+      pair = ->(i : Int32) { "#{num(a[i])},#{num(a[i + 1])}" }
+      case s.op
+      when 'M', 'L' then "#{s.op}#{pair.call(0)}"
+      when 'C'      then "C#{pair.call(0)} #{pair.call(2)} #{pair.call(4)}"
+      when 'A'      then "A#{pair.call(0)} #{num(a[2])} #{num(a[3])} #{num(a[4])} #{pair.call(5)}"
+      when 'Z'      then "Z"
+      else               raise ArgumentError.new("no SVG path command #{s.op}")
       end
-      lifeline_piece(io, c, from, c.bottom, title) if from < c.bottom
     end
 
-    private def self.lifeline_piece(io : IO, c : Column, top : Float64, bottom : Float64, title : String) : Nil
-      io << %(<g><title>#{title}</title>)
-      io << %(<rect fill="#000000" fill-opacity="0.00000" height="#{num(bottom - top)}" width="8" )
-      io << %(x="#{num(c.x - Constants::LIFELINE_HALF)}" y="#{num(top)}"/>)
-      io << %(<line style="stroke:#181818;stroke-width:0.5;stroke-dasharray:5,5;" )
-      io << %(x1="#{num(c.x)}" x2="#{num(c.x)}" y1="#{num(top)}" y2="#{num(bottom)}"/></g>)
-    end
-
-    # A lifeline's title as the oracle writes it: the participant's name,
-    # or `<<stereotype>>` when it has one, with every character but a
+    # A lifeline's title as the oracle writes it: every character but a
     # letter, a digit, a space, `-`, `_` and `.` written as `.` (measured
     # 2026-10-05: `Ünïcødé` is `.n.c.d.`, `a b-c_d.e(f)g:h/i` is
     # `a b-c_d.e.f.g.h.i`, `<<Ab c-d>>` is `..Ab c-d..`). The oracle reads
     # `\t` in a name as one character (`Tab\there` is `Tab.here`); the
-    # parser keeps it as two, which is not modelled here. A stereotyped
-    # participant is refused today, so that form waits for the slice
-    # that draws one. Under `hide stereotype` the title is the name
-    # (`"Long name" as A <<Stereo>>` is titled `Long name`, 2026-10-05).
-    def self.title(p : Participant, hide_stereotype : Bool = false) : String
-      text = (s = p.stereotype) && !hide_stereotype ? "<<#{s}>>" : p.name
+    # parser keeps it as two, which is not modelled here.
+    def self.title(text : String) : String
       text.gsub { |ch| ch.ascii_alphanumeric? || ch.in?(' ', '-', '_', '.') ? ch : '.' }
     end
 
-    # A message: its head polygon, its shaft, its label's texts.
-    def self.message(io : IO, m : MessageDraw) : Nil
-      points = m.head.join(',') { |x, y| "#{num(x)},#{num(y)}" }
-      io << %(<polygon fill="#181818" points="#{points}" style="stroke:#181818;stroke-width:1;"/>)
-      dash = m.dotted? ? "stroke-dasharray:2,2;" : ""
-      io << %(<line style="stroke:#181818;stroke-width:1;#{dash}" x1="#{num(m.shaft[0])}" x2="#{num(m.shaft[1])}" )
-      io << %(y1="#{num(m.y)}" y2="#{num(m.y)}"/>)
-      m.label_box.try { |b| label_box(io, b) }
-      m.labels.each { |label| text(io, label) }
-    end
-
-    # A padded label's rect: drawn, though it shows nothing.
-    def self.label_box(io : IO, b : Rect) : Nil
-      io << %(<rect fill="none" height="#{num(b.h)}" style="stroke:none;stroke-width:1;" width="#{num(b.w)}" x="#{num(b.x)}" y="#{num(b.y)}"/>)
-    end
-
-    def self.text(io : IO, t : TextRun) : Nil
-      io << %(<text fill="#000000" font-family="sans-serif" font-size="#{num(t.size)}" #{t.bold ? %(font-weight="700" ) : ""}lengthAdjust="spacing" )
-      io << %(textLength="#{num(t.width)}" x="#{num(t.x)}" y="#{num(t.y)}">#{escape(t.text)}</text>)
-    end
-
-    # Four decimals, trailing zeros and a bare point dropped.
+    # Four decimals, trailing zeros and a bare point dropped (`DL.num`).
     def self.num(v : Float64) : String
-      s = "%.4f" % v
-      s = s.rstrip('0').rstrip('.') if s.includes?('.')
-      s == "-0" ? "0" : s
+      DL.num(v)
     end
 
     # As the oracle escapes text: the XML specials by name, and every

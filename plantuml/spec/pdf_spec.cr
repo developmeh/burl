@@ -24,7 +24,14 @@ module PDFSpec
   end
 
   def self.pdf(source : String) : String
-    latin1(PlantUML::PDF.from_svg(svg(source)))
+    latin1(PlantUML::PDF.from_list(PlantUML::Render::Page.build(PlantUML::Render::Layout.compute(PlantUML.parse(source)))))
+  end
+
+  alias DL = PlantUML::Render::DL
+
+  # A page of `w` by `h` holding `prims`, as a PDF.
+  def self.page(w : Int32, h : Int32, *prims : DL::Prim) : String
+    latin1(PlantUML::PDF.from_list(DL::Document.new(w, h, prims.to_a.map(&.as(DL::Prim)))))
   end
 
   # The objects of a PDF this writer made, by number.
@@ -103,10 +110,9 @@ describe "PDF from the shard's SVG (slice 9a)" do
   # PDF's default paint would otherwise stroke it in black. The control:
   # the same rect stroked is drawn.
   it "draws nothing for a shape with no fill and no stroke" do
-    blank = %(<svg viewBox="0 0 50 50"><rect fill="none" height="10" style="stroke:none;stroke-width:1;" width="20" x="5" y="5"/></svg>)
-    stroked = blank.sub("stroke:none", "stroke:#181818")
-    PDFSpec.latin1(PlantUML::PDF.from_svg(stroked)).should contain(" re S")
-    PDFSpec.latin1(PlantUML::PDF.from_svg(blank)).should_not contain(" re ")
+    rect = ->(stroke : String) { PDFSpec::DL::Rect.new(5.0, 5.0, 20.0, 10.0, PDFSpec::DL::Paint.new(fill: "none", stroke: PDFSpec::DL::Stroke.new(stroke, 1.0))) }
+    PDFSpec.page(50, 50, rect.call("#181818")).should contain(" re S")
+    PDFSpec.page(50, 50, rect.call("none")).should_not contain(" re ")
   end
 
   it "draws no outline round a padded message label" do
@@ -118,23 +124,23 @@ describe "PDF from the shard's SVG (slice 9a)" do
   # Slice 9b: bold is Java's synthetic bold, each glyph filled and stroked
   # size/32 wide (text render mode 2), spread to its textLength.
   it "draws bold text filled and stroked size/32 wide" do
-    pdf = PDFSpec.latin1(PlantUML::PDF.from_svg(%(<svg viewBox="0 0 40 20"><text font-size="16" font-weight="700" x="2" y="15">b</text></svg>)))
+    pdf = PDFSpec.page(40, 20, PDFSpec::DL::Text.new("b", 2.0, 15.0, 16.0, nil, weight: 700))
     pdf.should contain("2 Tr 0.5 w ")
-    plain = PDFSpec.latin1(PlantUML::PDF.from_svg(%(<svg viewBox="0 0 40 20"><text font-size="16" x="2" y="15">b</text></svg>)))
+    plain = PDFSpec.page(40, 20, PDFSpec::DL::Text.new("b", 2.0, 15.0, 16.0, nil))
     plain.should_not contain(" Tr ")
   end
 
   # Paul, 2026-10-05: "Embed real italic". Italic text is drawn in the
   # pinned Noto Sans Italic, a second embedded font with its own map.
   it "draws italic text in the embedded italic face" do
-    pdf = PDFSpec.latin1(PlantUML::PDF.from_svg(%(<svg viewBox="0 0 60 20"><text font-size="13" x="2" y="15">ab</text><text font-size="13" font-style="italic" x="30" y="15">ab</text></svg>)))
+    pdf = PDFSpec.page(60, 20, PDFSpec::DL::Text.new("ab", 2.0, 15.0, 13.0, nil), PDFSpec::DL::Text.new("ab", 30.0, 15.0, 13.0, nil, style: "italic"))
     pdf.should contain("/F1 ")
     pdf.should contain("/BaseFont /BURLAB+NotoSans-Italic")
     pdf.should contain("/ItalicAngle -12")
     pdf.should contain("BT /F2 13 Tf")
     italic = PlantUML::PDF::NOTO_SANS_ITALIC
     pdf.should contain("<#{italic.gid('a'.ord).to_s(16).rjust(4, '0')}> <0061>")
-    PDFSpec.latin1(PlantUML::PDF.from_svg(%(<svg viewBox="0 0 60 20"><text font-size="13" x="2" y="15">ab</text></svg>))).should_not contain("NotoSans-Italic")
+    PDFSpec.page(60, 20, PDFSpec::DL::Text.new("ab", 2.0, 15.0, 13.0, nil)).should_not contain("NotoSans-Italic")
   end
 
   # The faces share glyph ids, so it is the advances that tell them
@@ -142,16 +148,17 @@ describe "PDF from the shard's SVG (slice 9a)" do
   it "spreads italic text from the italic face's advances" do
     it = PlantUML::PDF::NOTO_SANS_ITALIC
     natural = "ab".chars.sum { |c| it.advance(it.gid(c.ord)) } * 13.0 / it.units_per_em
-    pdf = PDFSpec.latin1(PlantUML::PDF.from_svg(%(<svg viewBox="0 0 60 20"><text font-size="13" font-style="italic" textLength="20" x="2" y="15">ab</text></svg>)))
+    pdf = PDFSpec.page(60, 20, PDFSpec::DL::Text.new("ab", 2.0, 15.0, 13.0, 20.0, style: "italic"))
     pdf.should contain("BT /F2 13 Tf #{PlantUML::Render::Svg.num(20 - natural)} Tc ")
   end
 
   it "refuses what the PDF does not draw yet, by name" do
     {
-      %(<svg viewBox="0 0 10 10"><text font-size="13" font-family="monospace" x="0" y="9">m</text></svg>) => "monospace text",
-      %(<svg viewBox="0 0 10 10"><path d="M0,0 Q1,1 2,2" stroke="#000000"/></svg>)                        => "an SVG path command Q",
-    }.each do |svg, construct|
-      expect_raises(PlantUML::PDF::NotDrawn, construct) { PlantUML::PDF.from_svg(svg) }
+      PDFSpec::DL::Text.new("m", 0.0, 9.0, 13.0, nil, family: "monospace") => "monospace text",
+      PDFSpec::DL::Path.new([PDFSpec::DL::Segment.new('M', [0.0, 0.0]), PDFSpec::DL::Segment.new('Q', [1.0, 1.0, 2.0, 2.0])],
+        PDFSpec::DL::Paint.new(stroke: PDFSpec::DL::Stroke.new("#000000", 1.0))) => "a path command Q",
+    }.each do |prim, construct|
+      expect_raises(PlantUML::PDF::NotDrawn, construct) { PDFSpec.page(10, 10, prim) }
     end
   end
 
