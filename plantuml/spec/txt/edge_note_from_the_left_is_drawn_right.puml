@@ -1,0 +1,6 @@
+@startuml
+participant A
+participant B
+[-> A : in
+note right : a note much wider than everything else
+@enduml

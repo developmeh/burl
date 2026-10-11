@@ -1,0 +1,8 @@
+@startuml
+control C
+entity E
+collections K
+queue Q
+C -> E
+K -> Q
+@enduml

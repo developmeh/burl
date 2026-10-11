@@ -40,8 +40,17 @@ module PlantUML::Render
       super(@ref, index)
     end
 
+    # A blank line is a no-break space a space wide, as a note's is
+    # (measured 2026-10-11 on 1.2026.3: `ab` / `` / `cd` draws `&#160;`
+    # 3.12 wide, centred as one; 1.2026.8 draws a space there).
     def lines : Array(String)
-      @ref.text.split(/\\n|\n/)
+      @ref.text.split(/\\n|\n/).map { |l| l.empty? ? NoteTile::BLANK : l }
+    end
+
+    # A line's width as written, trailing spaces and tabs included (a
+    # note's rule, `NoteTile.written_width`).
+    private def line_width(ctx : Context, l : String) : Float64
+      NoteTile.written_width(ctx, l == NoteTile::BLANK ? " " : l, TEXT_SIZE)
     end
 
     private def header_height(ctx : Context) : Float64
@@ -62,7 +71,7 @@ module PlantUML::Render
 
     # The frame's least width: its tab, and its widest line padded.
     def min_width(ctx : Context) : Float64
-      {tab_width(ctx), lines.max_of { |l| ctx.measure.width(l, TEXT_SIZE) } + 2 * TEXT_PAD}.max
+      {tab_width(ctx), lines.max_of { |l| line_width(ctx, l) } + 2 * TEXT_PAD}.max
     end
 
     # The first and the last named columns, by index.
@@ -99,10 +108,16 @@ module PlantUML::Render
       kw = TextRun.new(KEYWORD, frame.x + KEYWORD_X, top + 2 + m.ascent(KEYWORD_SIZE),
         m.width(KEYWORD, KEYWORD_SIZE, bold: true), KEYWORD_SIZE)
       first = top + tab.h + TEXT_TOP + m.ascent(TEXT_SIZE)
-      runs = lines.map_with_index do |l, i|
-        w = m.width(l, TEXT_SIZE)
-        TextRun.new(l, frame.x + (frame.w - w) / 2, first + i * m.line_height(TEXT_SIZE), w, TEXT_SIZE)
-      end
+      runs = lines.each_with_index.flat_map do |l, i|
+        # Centred as written, drawn trimmed from where it would have
+        # started, a run per tab-cut piece (a note's rule,
+        # `NoteTile.drawn_runs`; burl-ff, 2026-10-11: `ab     ` drew
+        # untrimmed, `  cd` drew its spaces as text).
+        x = frame.x + (frame.w - line_width(ctx, l)) / 2
+        NoteTile.drawn_runs(ctx, l, TEXT_SIZE).map do |text, dx|
+          TextRun.new(text, x + dx, first + i * m.line_height(TEXT_SIZE), line_width(ctx, text), TEXT_SIZE)
+        end
+      end.to_a
       RefDraw.new(frame, tab, kw, runs)
     end
 

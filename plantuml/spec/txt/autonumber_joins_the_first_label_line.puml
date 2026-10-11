@@ -1,0 +1,4 @@
+@startuml
+autonumber
+A -> B : two\\nlines
+@enduml

@@ -1,0 +1,8 @@
+@startuml
+participant A
+participant B
+participant C
+participant D
+note over C, A : rev
+/ note over D : d
+@enduml

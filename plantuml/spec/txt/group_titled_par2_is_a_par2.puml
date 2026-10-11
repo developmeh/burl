@@ -1,0 +1,7 @@
+@startuml
+group par2[x]
+A -> B : a
+else
+C -> D : c
+end
+@enduml

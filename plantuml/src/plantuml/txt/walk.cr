@@ -7,17 +7,16 @@ module PlantUML
         getter index : Hash(String, Int32)
         getter anchors : Hash(Int32, Int32?)
         # What a note after element i is drawn against.
-        getter msgs = {} of Int32 => Msg | RefEv | GroupEv
-        property last : Msg? = nil
+        getter msgs = {} of Int32 => Msg | ExoEv | RefEv | GroupEv
+        # `lastEventWithDeactivate` when it is a message: an edge message
+        # (`MessageExo`) as well as one between columns.
+        property last : Msg | ExoEv | Nil = nil
         property pending : Int32? = nil
         # A message or a group's `end` has come (`lastEventWithDeactivate`
         # set): life events are tied to it.
         property? tied = false
         # How many `activate` lines each column had before (`incInitialLife`).
         getter initial_count = Hash(Int32, Int32).new(0)
-        # The last message went to or from the edge (a `MessageExo`, which
-        # `last` does not hold).
-        property? last_exo = false
 
         def initialize(@index, @anchors)
         end
@@ -27,7 +26,7 @@ module PlantUML
         free_x = 0.0
         index = {} of String => Int32
         UnlinkedFold.columns(@diagram).each do |p|
-          box = Box.new(free_x, head_lines(p))
+          box = Box.new(free_x, head_lines(p), Glyph.of(p.kind))
           index[p.id] = @boxes.size
           @boxes << box
           free_x = box.max_x # `DrawableSetInitializer.prepareParticipant`
@@ -43,9 +42,8 @@ module PlantUML
         when Message  then step_message(el, i, w)
         when Return
           w.tied = true
-          m = add_return(el, w.last, w.last_exo?, w.pending)
+          m = add_return(el, w.last, w.pending, i)
           w.pending = nil
-          w.last_exo = false
           w.msgs[i] = w.last = m
         when Ref
           r = ref_event(el, w.index)
@@ -58,7 +56,6 @@ module PlantUML
           # `SequenceDiagram.grouping`: the `end` becomes the event later life
           # events tie to, and it carries no message.
           w.last = nil
-          w.last_exo = false
           w.tied = true
           w.msgs[i] = close_group
         when Spacer  then @events << spacer_event(el)
@@ -82,14 +79,12 @@ module PlantUML
       private def step_message(el : Message, i : Int32, w : Walk) : Nil
         w.tied = true
         if el.sender.in?("[", "]") || el.receiver.in?("[", "]")
-          add_exo(el, w.index)
-          w.last_exo = true
+          w.msgs[i] = w.last = add_exo(el, w.index, i)
           return
         end
-        m = add_message(el, w.index, w.pending)
+        m = add_message(el, w.index, w.pending, i)
         w.pending = nil
         w.msgs[i] = w.last = m
-        w.last_exo = false
       end
 
       # `Participant.getDisplay`: the name's lines, with the stereotype as a
@@ -98,18 +93,20 @@ module PlantUML
         lines = Classic.display(p.name)
         s = p.stereotype
         return lines if s.nil? || @diagram.hides.stereotype?
-        ["<<#{s}>>"] + lines
+        [Classic.stereotype_text("<<#{s}>>")] + lines
       end
 
-      private def add_exo(el : Message, index : Hash(String, Int32)) : Nil
-        e = exo_event(el, index)
+      private def add_exo(el : Message, index : Hash(String, Int32), at : Int32) : ExoEv
+        e = exo_event(el, index, at)
         @events << e
         enclose(e, e.col)
+        exo_life(el, e)
+        e
       end
 
-      private def add_message(el : Message, index : Hash(String, Int32), pending : Int32?) : Msg
+      private def add_message(el : Message, index : Hash(String, Int32), pending : Int32?, at : Int32) : Msg
         a = el.arrow
-        m = Msg.new(index[el.sender], index[el.receiver], Classic.display(el.label),
+        m = Msg.new(index[el.sender], index[el.receiver], label_lines(el.label, at),
           a.style.dotted?, Classic.both_ways?(a), a.direction.right_to_left?, a.hidden?)
         m.creates = el.creates? || pending == m.to
         @events << m
@@ -125,12 +122,14 @@ module PlantUML
       # empty it answers the last message and deactivates nothing; the
       # last event being an `end` or a message to or from the edge is
       # "Nowhere to return to.", which the parse refuses before this.
-      private def add_return(el : Return, last : Msg?, last_exo : Bool, pending : Int32?) : Msg
+      private def add_return(el : Return, last : Msg | ExoEv | Nil, pending : Int32?, at : Int32) : Msg
         answered = @activating.last?
         close = !answered.nil?
-        answered ||= last unless last_exo
+        answered ||= last.as?(Msg)
         raise NotDrawn.new("a return with nowhere to return to") unless answered
-        m = Msg.new(answered.to, answered.from, Classic.display(el.label),
+        # The reply would be a `MessageExo` the other way (`getType().reverse()`).
+        raise NotDrawn.new("a return to a message to or from the edge") if answered.is_a?(ExoEv)
+        m = Msg.new(answered.to, answered.from, label_lines(el.label, at),
           true, answered.both?, answered.reverse_define?, false)
         m.creates = pending == m.to
         @events << m
@@ -143,12 +142,18 @@ module PlantUML
       # one-line note, or a block with one blank line, is an empty box (05
       # T58, T96, D21: `Note#drawn?`). A note on a message is drawn with
       # it; one anchored to nothing is not drawn (05 D21).
-      private def add_note(el : Note, anchor : Msg | RefEv | GroupEv | Nil, index : Hash(String, Int32)) : Nil
+      private def add_note(el : Note, anchor : Msg | ExoEv | RefEv | GroupEv | Nil, index : Hash(String, Int32)) : Nil
         return unless el.drawn?
-        if el.position.left? || el.position.right?
+        if el.position.in?(NotePosition::Left, NotePosition::Right, NotePosition::Top, NotePosition::Bottom)
+          # `note top` and `note bottom` draw exactly as `note left` on a
+          # message, a return, an edge message and a group's `end`; a ref
+          # keeps neither (`Reference.addNote` warns and drops them).
+          # Measured 2026-10-11, byte for byte against `note left`.
           case anchor
-          in Msg then anchor.notes << message_note(el, anchor)
+          in Msg   then anchor.notes << message_note(el, anchor)
+          in ExoEv then anchor.notes << exo_note(el, anchor)
           in RefEv
+            return if el.position.top? || el.position.bottom?
             n = NoteEv.new(el.position.left? ? NoteEv::Place::Left : NoteEv::Place::Right, anchor.p1, anchor.p1, Classic.display(el.text), el.shape)
             el.position.left? ? (anchor.note_left = n) : (anchor.note_right = n)
           in GroupEv
@@ -157,7 +162,11 @@ module PlantUML
           end
         else
           ne = note_event(el, index)
-          @events << ne
+          if el.vmerge? && (last = @events.last?).is_a?(NoteEv | NotesEv)
+            merge_note(last, ne)
+          else
+            @events << ne
+          end
           enclose(ne)
         end
       end

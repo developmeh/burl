@@ -174,6 +174,18 @@ describe "area 05: groups, notes, dividers" do
       d.notes.first.text.should eq "\n  four\n\ntwo"
     end
 
+    # `removeEmptyColumns` takes columns from the front only, and only while
+    # every line that is not empty starts with a space or a tab: trailing
+    # spaces and tabs stay, and a line of spaces is not empty, so it counts
+    # and loses its columns with the rest (u59; 1.2026.3 and 1.2026.8 size
+    # the box with them, measured 2026-10-11).
+    it "keeps a block note's trailing spaces and tabs, and its lines of spaces (u59)" do
+      d = parse("@startuml\nA -> B : m1\nnote over A\n  ab   \n     \n  c\t\nend note\n@enduml")
+      d.notes.first.text.should eq "ab   \n   \nc\t"
+      d = parse("@startuml\nA -> B : m1\nnote over A\n\ta\n  b\nend note\n@enduml")
+      d.notes.first.text.should eq "a\n b"
+    end
+
     it "records a link on a note, verbatim (D35, T114)" do
       d = parse("@startuml\nA -> B : m1\nnote over A [[http://example.com]] : linked\n@enduml")
       d.renderable?.should be_true

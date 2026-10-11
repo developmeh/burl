@@ -8,7 +8,7 @@ module PlantUML
       # reversed one `note left` is pushed back by the loop's width.
       private def message_note(n : Note, m : Msg) : NoteEv
         lines = Classic.display(n.text)
-        left = n.position.left?
+        left = !n.position.right? # `note top` and `note bottom` too
         col = if m.self?
                 m.from
               else
@@ -25,6 +25,13 @@ module PlantUML
       # are taken in left-to-right order; `across` names none, and is over
       # the first column and the last.
       private def note_event(n : Note, index : Hash(String, Int32)) : NoteEv
+        note_event_placed(n, index).tap do |ne|
+          cols = n.participants.map { |p| index[p] }
+          ne.written = {cols.first, cols.last} unless cols.empty?
+        end
+      end
+
+      private def note_event_placed(n : Note, index : Hash(String, Int32)) : NoteEv
         lines = Classic.display(n.text)
         cols = n.participants.map { |p| index[p] }
         case n.position

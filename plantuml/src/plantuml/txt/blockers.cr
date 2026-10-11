@@ -17,16 +17,12 @@ module PlantUML
         found << "title, header, footer, caption or legend" if d.title || d.header || d.footer || d.caption || d.legend
         found << "skinparam" unless d.skinparams.empty?
         UnlinkedFold.columns(d).each do |p|
-          found << "#{p.kind.to_s.downcase} head" unless p.kind.participant?
-          found << "box" if p.enclosure
-          # Only a plain `<<text>>` is drawn yet. A spot (`<< (C,#ADD1B2) Svc >>`
-          # draws `C << Svc >>`, 02 T13), several stereotypes (`<<A>> <<B>>`
-          # draw `<<A>><<B>>`, T14) and spaces at the edges are not.
-          found << "stereotype with a spot, spaces or several parts" unless plain_stereotype?(p.stereotype)
+          # A box draws nothing and moves nothing in text art:
+          # `SequenceDiagramTxtMaker` adds every participant with no englober
+          # (`addParticipant(p, null)`, line 82).
           text_blockers(p.name, found)
         end
         anchors = GroupFold.group_fold(d.elements).note_anchor
-        last_edge = false
         pending = nil.as(String?)
         d.elements.each_with_index do |el, i|
           case el
@@ -34,10 +30,7 @@ module PlantUML
           when Lifeline
             pending = el.target if el.action.create?
             found << "activation on a hidden participant" unless UnlinkedFold.columns(d).any?(&.id.==(el.target))
-            # `activate` after a message to or from the edge is tied to it.
-            found << "activation tied to a message to or from the edge" if last_edge
           when Message
-            last_edge = edge?(el)
             if (el.creates? || (pending && el.receiver == pending)) && edge?(el)
               found << "creation on a message to or from the edge"
             end
@@ -53,20 +46,16 @@ module PlantUML
             text_blockers(el.text, found)
           when Newpage
           when GroupStart
-            found << "a parallel group (&)" if el.parallel?
-            # `par2` lays its branches side by side on parallel frontiers, with
-            # no frame: a different layout, not drawn yet.
-            found << "par2" if el.kind.par2?
+            # `par2` and `&` groups run on parallel frontiers (frontier.cr).
             el.label.try { |t| text_blockers(t, found) }
           when Return
             # A reply message (`CommandReturn`); `return #red` colours an
             # arrow the text art draws in no colour.
-            last_edge = false
-            found << "& parallel message" if el.parallel?
             el.label.try { |t| text_blockers(t, found) }
           when GroupElse
           when GroupEnd
-            last_edge = false
+          when Autonumber
+            # Its numbers are drawn in the labels (number.cr).
           when Pragma
             # 1.2026.3 draws text art with the classic engine whatever
             # `!pragma teoz` says: the output is the same with it or without.
@@ -78,17 +67,13 @@ module PlantUML
         found.uniq
       end
 
-      private def self.plain_stereotype?(s : String?) : Bool
-        s.nil? || (s == s.strip && !s.includes?("(") && !s.includes?("<<") && !s.includes?(">>"))
-      end
-
       private def self.edge?(m : Message) : Bool
         m.sender.in?("[", "]") || m.receiver.in?("[", "]")
       end
 
       private def self.message_blockers(m : Message, found : Array(String)) : Nil
-        found << "activation on a message to or from the edge" if edge?(m) && m.activation
-        found << "& parallel message" if m.parallel?
+        # `&` before a message is read by teoz alone (`isParallelWith`, in
+        # `LiveBoxes`): the classic engine draws it as the next message.
         # A multicast (`A -> B & C`) draws as its one message: the classic
         # engine never reads `getMulticast`, and the parse has already
         # declared the participants it names.
@@ -107,15 +92,15 @@ module PlantUML
       # draws its notes itself (`GraphicalReference`).
       private def self.note_blockers(d : Diagram, n : Note, anchor : Element?, found : Array(String)) : Nil
         case n.position
-        when .left?, .right?
-          # On a message, a return or a ref it is drawn; on a group's `end`
+        when .left?, .right?, .top?, .bottom?
+          # On a message, a return or a ref it is drawn (`note top` and
+          # `note bottom` as `note left`, and not at all on a ref); on a group's `end`
           # (`GroupingLeaf.addNote`) it is kept and never drawn. An `else`
           # anchor is refused by the parse (D32).
           found << "note on a group's else" if anchor.is_a?(GroupElse)
-          found << "note on a message to or from the edge" if anchor.is_a?(Message) && (anchor.sender.in?("[", "]") || anchor.receiver.in?("[", "]"))
-        when .top?, .bottom? then found << "note top or bottom"
         end
-        found << "note drawn beside the note before it" if n.merged?
+        # `&` before a note is read by teoz alone; `/` merges it with the note
+        # event before it (`SequenceDiagram.addNote`, notes_row.cr).
         found << "note over more than two participants" if n.participants.size > 2
         columns = UnlinkedFold.columns(d).map(&.id)
         found << "note on a hidden participant" unless n.participants.all? { |p| columns.includes?(p) }

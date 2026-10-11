@@ -1,0 +1,5 @@
+@startuml
+hide stereotype
+participant P << (C,#ADD1B2) Svc >>
+P -> P : m
+@enduml

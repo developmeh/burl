@@ -1,0 +1,8 @@
+@startuml
+box "Group A"
+participant A
+participant B
+end box
+participant C
+A -> C : m
+@enduml

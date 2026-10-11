@@ -1,0 +1,5 @@
+@startuml
+A -> B ++ : x
+B -> C : y
+& return z
+@enduml

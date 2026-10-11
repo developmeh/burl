@@ -1,0 +1,10 @@
+@startuml
+par2
+& group g
+A -> B : a
+end
+else
+C -> D : c
+end
+A -> D : after
+@enduml

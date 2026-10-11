@@ -1,0 +1,9 @@
+@startuml
+A -> B : x
+& group g
+B -> C : y
+else z
+C -> D : w
+end
+A -> D : after
+@enduml

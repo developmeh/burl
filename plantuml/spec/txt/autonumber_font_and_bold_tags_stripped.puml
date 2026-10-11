@@ -1,0 +1,4 @@
+@startuml
+autonumber "<font color=red><b>Message 0  </b></font>"
+A -> B : a
+@enduml

@@ -1,0 +1,6 @@
+@startuml
+participant A
+participant B
+A ->] : out
+note left : a note much wider than the whole diagram is
+@enduml

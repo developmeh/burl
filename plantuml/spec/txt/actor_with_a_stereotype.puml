@@ -1,0 +1,4 @@
+@startuml
+actor X <<role>>
+A -> X : m
+@enduml

@@ -1,0 +1,5 @@
+@startuml
+[-> A : in
+note left : one
+note right : two
+@enduml

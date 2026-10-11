@@ -1,0 +1,4 @@
+@startuml
+boundary B
+A -> B : m
+@enduml

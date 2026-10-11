@@ -55,7 +55,31 @@ module PlantUML::Render
     BLANK = "\u00A0"
 
     private def line_width(ctx : Context, l : String) : Float64
-      ctx.measure.width(l == BLANK ? " " : l, NOTE_SIZE)
+      NoteTile.written_width(ctx, l == BLANK ? " " : l, NOTE_SIZE)
+    end
+
+    TAB_STOP = 8 # spaces' widths, from the line's start
+
+    # A line cut at its tabs, each piece with the x it starts at. A tab
+    # advances to the next stop, every TAB_STOP spaces' width from the
+    # line's start (measured 2026-10-11 at 13, alike under 1.2026.3 and
+    # 1.2026.8: `\tab` draws `ab` 27.04 in, `a\tb` draws `b` 27.04 in,
+    # `ab\t` sizes a box as if `ab` were 27.04 wide, `ab\t\t` 54.08).
+    def self.segments(ctx : Context, l : String, size : Float64) : Array({String, Float64})
+      stop = TAB_STOP * ctx.measure.width(" ", size)
+      x = 0.0
+      l.split('\t').map_with_index do |piece, i|
+        x = ((x / stop).floor + 1) * stop if i > 0
+        start = x
+        x += ctx.measure.width(piece, size)
+        {piece, start}
+      end
+    end
+
+    # A line's width as written, its spaces and tabs counted.
+    def self.written_width(ctx : Context, l : String, size : Float64) : Float64
+      piece, start = segments(ctx, l, size).last
+      start + ctx.measure.width(piece, size)
     end
 
     private def padding : {Float64, Float64, Float64, Float64}
@@ -227,10 +251,35 @@ module PlantUML::Render
       tx = layout.cx(text_left) + MARGIN + pad_left
       lh = ctx.measure.line_height(NOTE_SIZE)
       ascent = ctx.measure.ascent(NOTE_SIZE)
-      runs = lines.map_with_index do |l, i|
-        TextRun.new(l, tx, y + pad_top + ascent + i * lh, line_width(ctx, l), NOTE_SIZE)
-      end
+      runs = lines.each_with_index.flat_map do |l, i|
+        NoteTile.drawn_runs(ctx, l, NOTE_SIZE).map do |text, dx|
+          TextRun.new(text, tx + dx, y + pad_top + ascent + i * lh, line_width(ctx, text), NOTE_SIZE)
+        end
+      end.to_a
       NoteDraw.new(@note, index, ink, runs)
+    end
+
+    # A line is sized as written, spaces and all, and drawn without the
+    # spaces at either end, from where it would have started; a line of
+    # spaces alone is drawn as that many U+00A0 (u59, measured 2026-10-11
+    # on 1.2026.3 and 1.2026.8: `ab   ` sizes the box 10 wider and draws
+    # `ab`; ` a` draws `a` 3.38 in; `   ` draws three `&#160;`, 10.14).
+    # The delay label's rule (`SpacerTile#drawn`).
+    #
+    # A tab cuts the line, and each piece is drawn by that rule from its
+    # own stop, an empty piece not at all (measured 2026-10-11 on 1.2026.3,
+    # the conventions the SVG is drawn in: `a\tb` draws `a`, then `b` 27.04
+    # in; `tab1\t` draws `tab1` (u71); `  \tab` draws `&#160;&#160;` and
+    # then `ab` 27.04 in; `a b\t ` draws `a b`, then `&#160;` 27.04 in).
+    # Each run's text and its x from the line's start. Used by refs too.
+    def self.drawn_runs(ctx : Context, l : String, size : Float64) : Array({String, Float64})
+      segments(ctx, l, size).compact_map do |piece, start|
+        next nil if piece.empty?
+        next {piece.gsub(' ', '\u00A0'), start} if piece.each_char.all?(' ')
+        s = piece.lstrip(' ')
+        lead = piece[0, piece.size - s.size]
+        {s.rstrip(' '), start + (lead.empty? ? 0.0 : ctx.measure.width(lead, size))}
+      end
     end
 
     def draw(layout : Layout, sink : DL::Sink) : Nil

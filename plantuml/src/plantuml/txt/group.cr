@@ -34,8 +34,14 @@ module PlantUML
         # Notes on the group's `end` (`GroupingLeaf.addNote`), which
         # `prepareGroupingLeaf` hands to the header (`addNotes`).
         getter notes = [] of NoteEv
+        # `GroupingStart.isParallel`: `par2`, or `&` before the group. Its
+        # frame is not drawn and it opens a frontier bar.
+        getter? parallel : Bool
+        # `GroupingLeaf.isParallel`: `par2` alone, so only a `par2`'s else
+        # and end restore and close the bar -- an `&` group's stays open.
+        getter? par2 : Bool
 
-        def initialize(@lines, @list)
+        def initialize(@lines, @list, @parallel = false, @par2 = false)
         end
 
         # `getPreferredWidth`: the header, its notes, and 5.
@@ -59,8 +65,10 @@ module PlantUML
         property y = 0.0
         # The y of the event just after it (`getJustAfter`); 0 if none.
         property after = 0.0
+        # A `par2`'s branch: no height, and not drawn.
+        getter? par2 : Bool
 
-        def initialize(@label, @list)
+        def initialize(@label, @list, @par2 = false)
         end
       end
 
@@ -85,7 +93,8 @@ module PlantUML
       end
 
       private def add_else(el : GroupElse) : Nil
-        e = ElseEv.new(el.label, @open.last[1])
+        header, list = @open.last
+        e = ElseEv.new(el.label, list, header.par2?)
         @events << e
         enclose(e)
       end
@@ -106,7 +115,10 @@ module PlantUML
       # group's span joins every group already open.
       private def open_group(g : GroupStart) : Nil
         list = InGroupList.new
-        header = GroupEv.new(group_lines(g), list)
+        lines = group_lines(g)
+        # `isPar2GroupStart` compares the title: `group par2[x]` is one too.
+        par2 = g.kind.par2? || (g.kind.group? && !g.secondary_label.nil? && lines[0] == "par2")
+        header = GroupEv.new(lines, list, g.parallel? || par2, par2)
         @open.each { |(_, outer)| outer.add(list) }
         @open << {header, list}
         list.min_width = header.comp_width + 5.0 # `setMinWidth`
@@ -147,7 +159,7 @@ module PlantUML
 
       private def min_edge(m : InGroupList::Member, v : Float64) : Float64
         case m
-        when ExoEv       then m.kind.left_border? ? v + 3 : v - InGroupList::MARGIN5
+        when ExoEv       then m.kind.left_border? && m.notes.empty? ? v + 3 : v - InGroupList::MARGIN5
         when InGroupList then v - InGroupList::MARGIN10
         else                  v - InGroupList::MARGIN5
         end
@@ -180,7 +192,7 @@ module PlantUML
 
       private def max_edge(m : InGroupList::Member, v : Float64) : Float64
         case m
-        when ExoEv       then m.kind.left_border? ? v + InGroupList::MARGIN5 : v - 3
+        when ExoEv       then m.kind.left_border? || !m.notes.empty? ? v + InGroupList::MARGIN5 : v - 3
         when InGroupList then v + InGroupList::MARGIN10
         else                  v + InGroupList::MARGIN5
         end
@@ -190,7 +202,7 @@ module PlantUML
         case m
         in Int32       then @boxes[m].x
         in Msg         then msg_min(m)
-        in ExoEv       then start_x(m)
+        in ExoEv       then m.notes.empty? ? start_x(m) : exo_reach(m)[0]
         in NoteEv      then start_x(m)
         in RefEv       then ref_span(m)[0] - m.left_width
         in ElseEv      then list_min(m.list) - InGroupList::MARGIN10
@@ -202,7 +214,7 @@ module PlantUML
         case m
         in Int32       then @boxes[m].max_x
         in Msg         then msg_max(m)
-        in ExoEv       then end_x(m, 0.0)
+        in ExoEv       then m.notes.empty? ? end_x(m, 0.0) : exo_reach(m).sum
         in NoteEv      then start_x(m) + note_width(m)
         in RefEv       then ref_span(m)[1] + m.right_width
         in ElseEv      then list_min(m.list) - InGroupList::MARGIN10 + 1
@@ -229,6 +241,7 @@ module PlantUML
       # `GroupingGraphicalElementHeader.drawInternalU`.
       private def draw_group(area : CharArea, e : GroupEv) : Nil
         return unless e.end_y > 0
+        return if e.parallel?
         x1 = list_min(e.list)
         x2 = list_max(e.list) - e.list.hack2
         g = Translated.new(area, x1.to_i, e.y.to_i)
@@ -260,6 +273,7 @@ module PlantUML
       # event after it is lower.
       private def draw_else(area : CharArea, e : ElseEv) : Nil
         return unless e.after - e.y > 0
+        return if e.par2?
         x1 = list_min(e.list)
         w = (list_max(e.list) - e.list.hack2 - x1).to_i
         g = Translated.new(area, x1.to_i, e.y.to_i)

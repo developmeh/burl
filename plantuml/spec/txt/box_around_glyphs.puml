@@ -1,0 +1,7 @@
+@startuml
+box "x" #LightBlue
+actor A
+database D
+end box
+A -> D
+@enduml

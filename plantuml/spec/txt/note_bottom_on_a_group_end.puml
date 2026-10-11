@@ -1,0 +1,8 @@
+@startuml
+participant A
+participant B
+group g
+A -> B : m
+end
+note bottom : n
+@enduml

@@ -439,7 +439,9 @@ Alice -> Alice : self
 `utxt`, exit 0:
 ```
         │   𝟏 hello     │
+[...]
         │     𝟐 hi      │
+[...]
         │    │ 𝟑 self   │
 ```
 `svg`: `'1' {b}` `'hello'` / `'2' {b}` `'hi'` / `'3' {b}` `'self'`, all 13 px.
