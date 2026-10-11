@@ -87,15 +87,33 @@ module PlantUML::Render
     # message's two ends, a note's or a ref's box, a nested group's frame
     # plus 3 and 9, a divider from x 0 to its own width (G1d). Nil when no
     # child has one.
-    private def children_span(ctx : Context) : {Float64, Float64}?
-      spans = @children.compact_map { |c| GroupTile.child_span(ctx, c, @index) }
+    private def children_span(ctx : Context, first_pass = false) : {Float64, Float64}?
+      spans = members.compact_map { |c| GroupTile.child_span(ctx, c, @index, first_pass) }
       return nil if spans.empty?
       {spans.min_of(&.[0]), spans.max_of(&.[1])}
     end
 
+    # The children as 1.2026.8's `GroupingTile` holds them: one flat list,
+    # so each member of a `&` row is a tile of the group in its own right
+    # (`tiles`, built one event at a time by `TileBuilder.buildOne`, and
+    # read flat by the frame and by both clearances, v1.2026.8). The shard
+    # groups a row only for y; in x every member counts on its own (G2:
+    # `group g` / `C -> Bob : p` / `& Bob -> A : q` / `end` framed no
+    # child at all, and drew every column 4.576 left).
+    private def members : Array(Tile)
+      @children.flat_map { |c| c.is_a?(ParallelRow) ? c.children : [c] }
+    end
+
     # `from`: the group's own element index; bars already open there are
     # not the group's and do not reach its frame (burl-ff's G4).
-    def self.child_span(ctx : Context, c : Tile, from : Int32 = -1) : {Float64, Float64}?
+    #
+    # `first_pass`: the span as 1.2026.8 reads it while its columns are
+    # still moving, for `XSolver#first_read`. A message's right reach is
+    # then also its left end plus its arrow's width (`CommunicationTile.
+    # getMaxX`, v1.2026.8: `max(rightPoint, leftPoint + width)`), which
+    # runs ahead of a right end its label has not pushed yet. Once x is
+    # solved the label's constraint holds, so the two spans agree there.
+    def self.child_span(ctx : Context, c : Tile, from : Int32 = -1, first_pass = false) : {Float64, Float64}?
       case c
       when MessageTile
         # An end at a bar reaches the innermost bar's edges, C + 5 d on the
@@ -111,6 +129,7 @@ module PlantUML::Render
         end
         right = c.ends.max_of { |id| ctx.column(id).centre + ActivationGeometry::BAR_NESTING * depth.call(id) }
         left = c.ends.min_of { |id| ctx.column(id).centre + ActivationGeometry.left_edge(depth.call(id)) }
+        right = {right, c.ends.min_of { |id| ctx.column(id).centre } + c.component_width(ctx)}.max if first_pass && c.class == MessageTile
         {left, right}
       when SelfMessageTile
         # What the loop draws, not the room it keeps (`getDrawnMinX`/
@@ -121,10 +140,12 @@ module PlantUML::Render
         x = ctx.column(c.message.from).centre
         reach = {SelfMessageTile::LOOP_WIDTH, MessageTile::LABEL_X + (c.label(ctx).try(&.width(ctx)) || 0.0)}.max
         c.leftward? ? {x - reach, x} : {x, x + reach}
-      when NoteTile, GroupTile, RefTile, DividerTile, DelayTile
+      when GroupTile
+        c.extent(ctx, first_pass)
+      when NoteTile, RefTile, DividerTile, DelayTile
         c.extent(ctx)
       when AttachedRow
-        spans = c.children.compact_map { |m| child_span(ctx, m, from) }
+        spans = c.children.compact_map { |m| child_span(ctx, m, from, first_pass) }
         {spans.min_of(&.[0]), spans.max_of(&.[1])}
       end
     end
@@ -134,8 +155,8 @@ module PlantUML::Render
     # group's frame starts at the first head's left, x 0 (burl-ff's G1c:
     # `loop c1` / `end` draws its frame at the canvas's left + 3 under
     # both versions).
-    def frame_x(ctx : Context) : {Float64, Float64}
-      lo, hi = children_span(ctx) || {MARGIN_X, MARGIN_X}
+    def frame_x(ctx : Context, first_pass = false) : {Float64, Float64}
+      lo, hi = children_span(ctx, first_pass) || {MARGIN_X, MARGIN_X}
       left = lo - MARGIN_X
       right = {hi + MARGIN_X, left + header_width(ctx) + MARGIN_X}.max
       @children.each do |c|
@@ -148,7 +169,12 @@ module PlantUML::Render
     # What this group adds to the canvas, and to a parent's frame: its
     # frame plus 3 on the left and 9 on the right (A15).
     def extent(ctx : Context) : {Float64, Float64}?
-      left, right = frame_x(ctx)
+      extent(ctx, false)
+    end
+
+    # `first_pass`: as `child_span` reads it.
+    def extent(ctx : Context, first_pass : Bool) : {Float64, Float64}
+      left, right = frame_x(ctx, first_pass)
       {left - OUTER_LEFT, right + OUTER_RIGHT}
     end
 
@@ -229,7 +255,7 @@ module PlantUML::Render
 
     protected def clear_right(ctx : Context, x : XSolver, nxt : Int32, margin : Float64) : Nil
       title_right(ctx, x, nxt, margin)
-      @children.each do |c|
+      members.each do |c|
         case c
         when GroupTile
           c.clear_right(ctx, x, nxt, margin + CLEARANCE)
@@ -257,14 +283,14 @@ module PlantUML::Render
       cols = touched(ctx)
       return if cols.empty?
       first = ctx.columns[cols.first]
-      overhang = @children.compact_map { |c| c.as?(NoteTile).try(&.left_overhang(ctx, first)) }.max? || 0.0
+      overhang = members.compact_map { |c| c.as?(NoteTile).try(&.left_overhang(ctx, first)) }.max? || 0.0
       x.at_least_x(nxt, XSolver::Anchor::Left) { first.centre + header_width(ctx) + 16 - 2 * MARGIN_X - overhang + margin }
     end
 
     # A note's or a ref's left edge moves with the column it is drawn
     # from, so the bound is written relative to that column's own centre.
     protected def clear_left(ctx : Context, x : XSolver, prev : Int32, margin : Float64) : Nil
-      @children.each do |c|
+      members.each do |c|
         case c
         when GroupTile
           c.clear_left(ctx, x, prev, margin + CLEARANCE)

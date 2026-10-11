@@ -139,6 +139,12 @@ describe "08's @oracle geometry scenarios that the layout draws" do
     (slice3 - scenarios.map(&.title)).should eq([] of String)
   end
 
+  # G2 (plan 318 3b backlog line 12), named for the same reason: refused,
+  # it would leave the list rather than fail.
+  it "holds G2's & pair inside a group" do
+    scenarios.map(&.title).should contain("The oracle frames a & pair inside a group by both members")
+  end
+
   scenarios.each do |sc|
     d = PlantUML.parse(RenderSpec.source(sc))
     layout = PlantUML::Render::Layout.compute(d)

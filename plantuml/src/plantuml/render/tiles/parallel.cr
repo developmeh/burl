@@ -86,9 +86,14 @@ module PlantUML::Render
           # (`opt` / `A -> B : m` / `D -> B` / `end` / `& loop 2` / `F -> E`:
           # D still 3.13 short), it draws that member's frame narrower and
           # pushes by the stale width. That is the solver's order, so such
-          # a row is refused rather than drawn either way.
+          # a row is refused rather than drawn either way. The read is
+          # 1.2026.8's own (`reach`'s `first_pass`): a message's max runs
+          # ahead of a column its label has not pushed yet, so it can be
+          # final while that column is not (G2: group-33 of burl-ff's
+          # amp2, D still 85 short, read at its final 296.398, traced in
+          # the jar's `RealMax` on 2026-10-11).
           line = right.element.line_number
-          x.first_read(-> { ParallelRow.reach(ctx, left)[1] }) do |early|
+          x.first_read(-> { ParallelRow.reach(ctx, left, first_pass: true)[1] }) do |early|
             final = ParallelRow.reach(ctx, left)[1]
             next if (early - final).abs <= 1e-6
             # A group draws its frame from that cached width, so a stale
@@ -114,12 +119,16 @@ module PlantUML::Render
     end
 
     # A member's x extent, as the push reads it: `getMinX`/`getMaxX`.
-    def self.reach(ctx : Context, t : Tile) : {Float64, Float64}
+    # `first_pass`: as 1.2026.8 reads it while its columns still move
+    # (`GroupTile.child_span`): a message's max is also its left end plus
+    # its arrow's width.
+    def self.reach(ctx : Context, t : Tile, first_pass = false) : {Float64, Float64}
       case t
-      when GroupTile then t.extent(ctx).not_nil!
+      when GroupTile then t.extent(ctx, first_pass)
       else
-        xs = t.as(MessageTile).ends.map { |id| ctx.column(id).centre }
-        {xs.min, xs.max}
+        m = t.as(MessageTile)
+        xs = m.ends.map { |id| ctx.column(id).centre }
+        {xs.min, first_pass ? {xs.max, xs.min + m.component_width(ctx)}.max : xs.max}
       end
     end
 

@@ -210,6 +210,10 @@ describe "slice 4's groups, against the oracle's SVG" do
     "A -> B : m\nloop 2\nC <- C : wider label text\nend"                                                                                   => {[21.473, 57.628, 183.579, 307.954], [{66.628, 87.774, 132.951, 74.412}], 231},                                                    # G1, the loop leftward
     "loop 2\nB <- B : wider label text\nend"                                                                                               => {[21.473, 147.424, 271.113, 304.647], [{30.473, 56.068, 132.951, 74.412}], 199},                                                   # G1, the loop leftward, clear of A by 25
     "participant E\nparticipant F\nopt\nD -> C : wider label text\nend\n& group a much longer group label\nF -> E : wider label text\nend" => {[21.473, 54.496, 87.47, 205.421, 249.421, 367.372], [{71.47, 56.068, 149.951, 61.412}, {233.421, 56.068, 231.342, 61.412}], 186}, # the push read after its members settle (registered last)
+    # G2 step 2 (burl-ff's amp2 group-33, 2026-10-11): D is still 85 short
+    # when 1.2026.8 reads the left group's max, but `D -> C`'s own max is
+    # C plus its arrow's width, already final, so nothing reads stale.
+    "participant E\nparticipant F\ncritical x\nD -> C : wider label text\nC -> B : wider label text\nend\n& critical x\nF -> E\nE -> F : wider label text\nend\nF -> A : after" => {[21.473, 54.496, 172.447, 290.398, 334.398, 452.349], [{38.496, 56.068, 267.902, 93.118}, {318.398, 56.068, 149.951, 75.412}], 249},
   }.each do |body, (xs, frames, h)|
     it "lays out #{body.inspect} as 1.2026.8 does (T80)" do
       l = RenderGroupsSpec.layout("participant A\nparticipant B\nparticipant C\nparticipant D\n#{body}")
