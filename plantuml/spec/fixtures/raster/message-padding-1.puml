@@ -1,0 +1,6 @@
+@startuml
+!pragma teoz true
+skinparam SequenceMessagePadding 10
+Alice -> Bob : hello world
+Bob --> Alice : ok
+@enduml

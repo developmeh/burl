@@ -1,0 +1,19 @@
+@startuml
+!pragma teoz true
+skinparam sequenceDividerBackgroundColor lightgreen
+skinparam sequenceDividerBorderColor red
+skinparam sequenceDividerBorderThickness 4
+skinparam sequenceDividerFontColor blue
+skinparam SequenceReferenceBorderColor green
+skinparam SequenceReferenceBackgroundColor #FFFFEE
+skinparam sequenceReferenceHeaderBackgroundColor orange
+skinparam sequenceReferenceFontColor maroon
+skinparam sequenceDelayBorderColor red
+skinparam sequenceDelayFontColor blue
+Alice -> Bob : hi
+== the divider ==
+Bob -> Alice : back
+... a delay ...
+ref over Alice, Bob : a ref
+Alice -> Bob : end
+@enduml

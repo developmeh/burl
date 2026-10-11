@@ -1,0 +1,9 @@
+@startuml
+!pragma teoz true
+participant A
+participant B
+participant C
+participant D
+note over D : a much wider over note
+/ note over B, C : two
+@enduml

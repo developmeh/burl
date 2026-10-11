@@ -1,0 +1,21 @@
+# The render fixtures that are the ORACLE's own SVG, not the shard's:
+# the raster checks paint them read back through tools/svg_list.cr, the
+# oracle's italic with them (the shard's is in stereotype-font-size). Every
+# other render fixture has a source here of the same name.
+oracle-amp-bare.svg
+oracle-amp-open-heads.svg
+oracle-order.svg
+oracle-stereotypes.svg
+notes-every-shape.svg
+colour-underline.svg
+# oracle-stereotype-kerning: 1.2026.3, `participant Alice <<Y>>` / `Alice -> Bob : hi`, teoz,
+# recorded 2026-10-11; «Y» is an italic kerning pair (rsvg 0.393%, unkerned resvg 0.013%).
+oracle-stereotype-kerning.svg
+# Stereotyped heads (plan 318, lane-puml-stereo): the oracle's SVG, which
+# the shard draws to three decimals but not byte for byte (a stereotype's
+# width lands a 4th decimal off; render_heads_spec.cr, render_colour_spec.cr).
+colour-stereotype.svg
+stereotype.svg
+stereotype-parts.svg
+stereotype-collections-queue.svg
+stereotype-characters.svg

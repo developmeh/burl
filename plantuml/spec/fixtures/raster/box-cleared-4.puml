@@ -1,0 +1,9 @@
+@startuml
+!pragma teoz true
+participant A
+box "b"
+participant B
+end box
+A -> B
+B <- B : self
+@enduml

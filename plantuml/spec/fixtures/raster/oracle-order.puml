@@ -1,0 +1,8 @@
+@startuml
+!pragma teoz true
+participant A
+participant B order 30
+participant C order 10
+A -> B : x
+C -> A
+@enduml

@@ -1,0 +1,11 @@
+@startuml
+!pragma teoz true
+skinparam noteBackgroundColor #AABBCC
+skinparam hnoteBackgroundColor lightblue
+skinparam rnoteBorderColor green
+skinparam noteBorderThickness 2
+Alice -> Bob : hi
+note left of Alice : n
+hnote over Bob : h
+rnote right of Bob : r
+@enduml

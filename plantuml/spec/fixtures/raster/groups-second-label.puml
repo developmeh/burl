@@ -1,0 +1,7 @@
+@startuml
+!pragma teoz true
+A -> B : x
+group a long label [second]
+A -> B : y
+end
+@enduml

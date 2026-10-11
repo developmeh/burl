@@ -1,0 +1,6 @@
+@startuml
+!pragma teoz true
+autonumber
+A -> A : x\ny
+A -> B : first\nsecond
+@enduml

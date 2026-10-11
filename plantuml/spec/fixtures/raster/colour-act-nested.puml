@@ -1,0 +1,7 @@
+@startuml
+!pragma teoz true
+A -> B ++ #red : x
+B -> C ++ #00F : y
+C -> B ++ #abc : z
+B -> A : r
+@enduml

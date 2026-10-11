@@ -1,0 +1,4 @@
+@startuml
+!pragma teoz true
+A <- A : leftmost loop
+@enduml

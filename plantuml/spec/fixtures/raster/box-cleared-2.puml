@@ -1,0 +1,9 @@
+@startuml
+!pragma teoz true
+participant A
+box "mmmmmm"
+participant B
+end box
+A -> B
+note left of B : a long note
+@enduml

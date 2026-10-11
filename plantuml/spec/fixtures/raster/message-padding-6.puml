@@ -1,0 +1,6 @@
+@startuml
+!pragma teoz true
+skinparam SequenceMessageMargin 5
+skinparam sequenceMessageAlign right
+Alice -> Bob : r\nlonger line
+@enduml

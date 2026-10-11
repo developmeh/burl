@@ -1,0 +1,7 @@
+@startuml
+!pragma teoz true
+skinparam ArrowStyle dashed
+Alice -> Bob : hi
+Bob --> Alice : ok
+Alice -> Alice : self
+@enduml

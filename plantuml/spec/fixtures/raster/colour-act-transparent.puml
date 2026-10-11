@@ -1,0 +1,5 @@
+@startuml
+!pragma teoz true
+A -> B ++ #transparent : x
+B -> A : y
+@enduml

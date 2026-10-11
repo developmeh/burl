@@ -1,0 +1,11 @@
+@startuml
+!pragma teoz true
+box "outer"
+participant A
+box "inner"
+participant B
+end box
+end box
+participant C
+A -> C : x
+@enduml

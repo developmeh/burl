@@ -1,0 +1,8 @@
+@startuml
+!pragma teoz true
+skinparam sequenceMessageAlign direction
+participant A
+participant B
+participant C
+C -> A : two\nlonger line
+@enduml

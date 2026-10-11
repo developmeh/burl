@@ -1,0 +1,6 @@
+@startuml
+!pragma teoz true
+Alice -> Bob : hi
+== a much longer divider label here ==
+Bob -> Alice : ok
+@enduml

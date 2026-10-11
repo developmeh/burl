@@ -1,0 +1,8 @@
+@startuml
+!pragma teoz true
+A -> B : m
+note right
+ a
+bb
+end note
+@enduml

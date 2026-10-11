@@ -1,0 +1,7 @@
+@startuml
+!pragma teoz true
+skinparam participantBackgroundColor<<X>> red
+hide stereotype
+participant Alice <<Y>>
+Alice -> Bob : hi
+@enduml

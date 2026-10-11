@@ -1,0 +1,20 @@
+@startuml
+!pragma teoz true
+skinparam SequenceBoxBackgroundColor #EEDDFF
+skinparam SequenceBoxBorderColor purple
+skinparam SequenceBoxFontColor red
+skinparam legendBackgroundColor lightyellow
+skinparam legendBorderColor red
+skinparam legendBorderThickness 2
+skinparam legendFontColor blue
+skinparam RoundCorner 12
+box "a box"
+participant Alice
+end box
+Alice -> Bob : hi
+rnote over Bob : r
+== d ==
+legend right
+the legend
+endlegend
+@enduml

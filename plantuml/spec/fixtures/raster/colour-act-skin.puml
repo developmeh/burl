@@ -1,0 +1,7 @@
+@startuml
+!pragma teoz true
+skinparam sequenceLifeLineBackgroundColor yellow
+A -> B ++ #red : x
+B -> B ++ : self
+B -> A : y
+@enduml

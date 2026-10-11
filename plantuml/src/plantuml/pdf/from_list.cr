@@ -57,12 +57,10 @@ module PlantUML::PDF
       PlantUML::Render::DL.num(v)
     end
 
+    # A `DL::Colour` is always `#` and six hex digits, or `none` (slice 8).
     private def rgb(colour : DL::Colour?) : String?
-      c = colour.try(&.value)
-      return nil if c.nil? || c == DL::NONE
-      h = c.lchop('#')
-      h = h.chars.map { |ch| "#{ch}#{ch}" }.join if h.size == 3
-      raise NotDrawn.new("a colour #{c}") unless h.size == 6 && h.hexbytes?
+      return nil if colour.nil? || colour.none?
+      h = colour.value[1..]
       [h[0, 2], h[2, 2], h[4, 2]].map { |p| f(p.to_i(16) / 255.0) }.join(' ')
     end
 

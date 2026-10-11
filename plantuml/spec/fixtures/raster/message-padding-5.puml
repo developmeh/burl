@@ -1,0 +1,6 @@
+@startuml
+!pragma teoz true
+skinparam SequenceMessagePadding 8
+skinparam responseMessageBelowArrow true
+Alice <-- Bob : under
+@enduml

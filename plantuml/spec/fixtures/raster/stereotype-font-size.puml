@@ -1,0 +1,6 @@
+@startuml
+!pragma teoz true
+skinparam participantFontSize 20
+participant Foo <<S>>
+Foo -> X : hi
+@enduml

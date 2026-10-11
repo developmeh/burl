@@ -1,0 +1,10 @@
+@startuml
+!pragma teoz true
+hide unlinked
+participant A
+participant C
+participant B
+group g
+A -> B : hi
+end
+@enduml
