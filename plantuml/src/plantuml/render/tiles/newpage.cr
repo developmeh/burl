@@ -20,6 +20,8 @@ module PlantUML::Render
   # diagram title, which the renderer refuses, so it is refused here; so
   # is a `newpage` inside a group, whose frame the page would cut.
   class NewpageTile < Tile
+    RULE = DL::Paint.new(stroke: DL::Stroke.new("#181818", 0.5, [2.0, 2.0]))
+
     HEIGHT = 21.0 # 1 + 2 x MARGINY
     LINE   = 10.0 # MARGINY
 
@@ -27,11 +29,9 @@ module PlantUML::Render
       HEIGHT
     end
 
-    def draw(layout : Layout, svg : SvgOut) : Nil
+    def draw(layout : Layout, sink : DL::Sink) : Nil
       y = layout.cy(@top) + LINE
-      io = svg.body
-      io << %(<line style="stroke:#181818;stroke-width:0.5;stroke-dasharray:2,2;" )
-      io << %(x1="#{Svg.num(layout.left_border)}" x2="#{Svg.num(layout.right_border)}" y1="#{Svg.num(y)}" y2="#{Svg.num(y)}"/>)
+      sink.body << DL::Line.new(layout.left_border, y, layout.right_border, y, RULE)
     end
   end
 

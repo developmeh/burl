@@ -286,21 +286,6 @@ module PlantUML::Render
     end
   end
 
-  # Where a tile's drawing goes, in the order the oracle draws: after a
-  # column's lifeline group, or in the body after every head and footbox.
-  class SvgOut
-    getter body = IO::Memory.new
-    @after_lifeline = {} of Int32 => IO::Memory
-
-    def after_lifeline(column : Int32) : IO::Memory
-      @after_lifeline[column] ||= IO::Memory.new
-    end
-
-    def after_lifeline?(column : Int32) : IO::Memory?
-      @after_lifeline[column]?
-    end
-  end
-
   # One element's tile (A2): its height, the x constraints it adds, its x
   # extent once x is solved, and what it draws. Each element kind's tile
   # lives in its own file under `tiles/` and registers its builder with
@@ -347,7 +332,7 @@ module PlantUML::Render
       nil
     end
 
-    def draw(layout : Layout, svg : SvgOut) : Nil
+    def draw(layout : Layout, sink : DL::Sink) : Nil
     end
   end
 

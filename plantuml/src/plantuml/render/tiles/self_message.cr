@@ -127,8 +127,8 @@ module PlantUML::Render
     end
 
     # The three legs, the head, the label (T21's order).
-    def draw(layout : Layout, svg : SvgOut) : Nil
-      Svg.self_message(svg.body, drawn(layout))
+    def draw(layout : Layout, sink : DL::Sink) : Nil
+      Draw.self_message(sink.body, drawn(layout))
     end
   end
 
@@ -153,16 +153,12 @@ module PlantUML::Render
     end
   end
 
-  module Svg
-    def self.self_message(io : IO, m : SelfDraw) : Nil
-      dash = m.dotted? ? "stroke-dasharray:2,2;" : ""
-      m.legs.each do |x1, y1, x2, y2|
-        io << %(<line style="stroke:#181818;stroke-width:1;#{dash}" x1="#{num(x1)}" x2="#{num(x2)}" y1="#{num(y1)}" y2="#{num(y2)}"/>)
-      end
-      points = m.head.join(',') { |x, y| "#{num(x)},#{num(y)}" }
-      io << %(<polygon fill="#181818" points="#{points}" style="stroke:#181818;stroke-width:1;"/>)
-      m.label_box.try { |b| label_box(io, b) }
-      m.labels.each { |label| text(io, label) }
+  module Draw
+    def self.self_message(l : Prims, m : SelfDraw) : Nil
+      m.legs.each { |x1, y1, x2, y2| l << DL::Line.new(x1, y1, x2, y2, m.dotted? ? DOTTED : SHAFT) }
+      l << DL::Poly.new(m.head.dup, ARROW)
+      m.label_box.try { |b| label_box(l, b) }
+      m.labels.each { |label| text(l, label) }
     end
   end
 end

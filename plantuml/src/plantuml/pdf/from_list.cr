@@ -1,11 +1,14 @@
 module PlantUML::PDF
-  # The shard's own SVG as PDF content (§8.4 of ISO 32000-1): each
-  # `rect`, `line`, `polygon`, `polyline`, `path`, `ellipse` and `text`
-  # becomes the operators that draw the same shape, one PDF unit to one
-  # SVG pixel, the y axis turned over. The SVG is the shard's, so the
-  # vocabulary is closed (`render/svg.cr`, `render/heads.cr`): anything
-  # outside it is refused by name rather than dropped.
-  class FromSvg
+  # A page's display list (`Render::DL::Document`) as PDF content (§8.4
+  # of ISO 32000-1): each rect, line, polygon, polyline, path, ellipse
+  # and text run becomes the operators that draw the same shape, one PDF
+  # unit to one SVG pixel, the y axis turned over. Every coordinate is
+  # first rounded to the four decimals the SVG prints (`q`), so the PDF
+  # draws exactly what the shard's SVG says, as it did when it read that
+  # SVG back (slice DL: byte-identical PDFs before and after).
+  class FromList
+    alias DL = PlantUML::Render::DL
+
     KAPPA = 0.5522847498 # a quarter circle as a cubic Bézier
 
     @width = 0.0
@@ -16,94 +19,89 @@ module PlantUML::PDF
     @used = {"F1" => Set(Int32){0}, "F2" => Set(Int32){0}}
     @unicode = {"F1" => {} of Int32 => String, "F2" => {} of Int32 => String}
 
-    def initialize(@svg : String)
-      m = @svg.match(/viewBox="0 0 (\S+) (\S+)"/) || raise ArgumentError.new("an SVG with no viewBox")
-      @width, @height = m[1].to_f, m[2].to_f
-      @svg.scan(/<(rect|line|polygon|polyline|path|ellipse|text)\b([^>]*?)\/?>(?:([^<]*)<\/text>)?/) do |e|
-        element(e[1], attributes(e[2]), e[3]?)
-      end
+    def initialize(doc : DL::Document)
+      @width, @height = doc.width.to_f, doc.height.to_f
+      doc.each_shape { |p| element(p) }
     end
 
-    private def attributes(raw : String) : Hash(String, String)
-      a = {} of String => String
-      raw.scan(/([\w:-]+)="([^"]*)"/) { |p| a[p[1]] = p[2] }
-      a
-    end
-
-    private def style(a : Hash(String, String)) : Hash(String, String)
-      s = {} of String => String
-      (a["style"]? || "").split(';').each do |kv|
-        k, _, v = kv.partition(':')
-        s[k.strip] = v.strip unless k.strip.empty?
-      end
-      s
+    # A value as the SVG prints it.
+    private def q(v : Float64) : Float64
+      PlantUML::Render::DL.num(v).to_f
     end
 
     private def y(v : Float64) : Float64
-      @height - v
+      @height - q(v)
     end
 
     private def f(v : Float64) : String
-      PlantUML::Render::Svg.num(v)
+      PlantUML::Render::DL.num(v)
     end
 
     private def rgb(c : String?) : String?
-      return nil if c.nil? || c == "none"
+      return nil if c.nil? || c == DL::NONE
       h = c.lchop('#')
       h = h.chars.map { |ch| "#{ch}#{ch}" }.join if h.size == 3
       raise NotDrawn.new("a colour #{c}") unless h.size == 6 && h.hexbytes?
       [h[0, 2], h[2, 2], h[4, 2]].map { |p| f(p.to_i(16) / 255.0) }.join(' ')
     end
 
-    private def element(tag : String, a : Hash(String, String), body : String?) : Nil
+    private def element(p : DL::Prim) : Nil
+      if p.is_a?(DL::Text)
+        @ops << "q\n"
+        text(p)
+        @ops << "Q\n"
+        return
+      end
+      paint = case p
+              when DL::Rect, DL::Line, DL::Poly, DL::Path, DL::Ellipse then p.paint
+              else                                                          raise NotDrawn.new("a #{p.class}")
+              end
       # The lifelines' invisible hit boxes draw nothing.
-      return if a["fill-opacity"]?.try(&.to_f) == 0.0
-      s = style(a)
-      fill = rgb(a["fill"]? || (tag == "text" ? "#000000" : nil))
-      stroke = rgb(s["stroke"]? || a["stroke"]?)
+      return if paint.fill_opacity == 0.0
+      fill = rgb(paint.fill)
+      s = paint.stroke
+      stroke = rgb(s.try(&.colour))
       # Neither filled nor stroked draws nothing (SequenceMessagePadding's
       # label rect); PDF's default paint would stroke it black.
       return if fill.nil? && stroke.nil?
       @ops << "q\n"
       fill.try { |c| @ops << c << " rg\n" }
-      if stroke
-        @ops << stroke << " RG " << f((s["stroke-width"]? || a["stroke-width"]? || "1").to_f) << " w\n"
-        s["stroke-dasharray"]?.try { |d| @ops << "[" << d.split(',').map(&.strip).join(' ') << "] 0 d\n" }
+      if stroke && s
+        @ops << stroke << " RG " << f(q(s.width)) << " w\n"
+        s.dash.try { |d| @ops << "[" << d.join(' ') { |v| f(v) } << "] 0 d\n" }
       end
-      paint = fill && stroke ? "B" : fill ? "f" : "S"
-      case tag
-      when "rect"     then rect(a, paint)
-      when "line"     then @ops << pt(a["x1"], a["y1"]) << " m " << pt(a["x2"], a["y2"]) << " l S\n"
-      when "polygon"  then points(a["points"], true, paint)
-      when "polyline" then points(a["points"], false, paint)
-      when "path"     then path(a["d"], paint)
-      when "ellipse"  then ellipse(a, paint)
-      when "text"     then text(a, body || "")
+      op = fill && stroke ? "B" : fill ? "f" : "S"
+      case p
+      when DL::Rect    then rect(p, op)
+      when DL::Line    then @ops << pt(p.x1, p.y1) << " m " << pt(p.x2, p.y2) << " l S\n"
+      when DL::Poly    then points(p.points, p.closed?, op)
+      when DL::Path    then path(p.segments, op)
+      when DL::Ellipse then ellipse(p, op)
       end
       @ops << "Q\n"
     end
 
-    private def pt(x : String, y_ : String) : String
-      "#{f(x.to_f)} #{f(y(y_.to_f))}"
+    private def pt(x : Float64, y_ : Float64) : String
+      "#{f(q(x))} #{f(y(y_))}"
     end
 
-    private def rect(a : Hash(String, String), paint : String) : Nil
-      x0, y0, w, h = %w(x y width height).map { |k| a[k].to_f }
-      r = {a["rx"]?.try(&.to_f) || 0.0, w / 2, h / 2}.min
-      if r <= 0
-        @ops << f(x0) << " " << f(y(y0 + h)) << " " << f(w) << " " << f(h) << " re " << paint << "\n"
+    private def rect(r : DL::Rect, paint : String) : Nil
+      x0, y0, w, h = q(r.x), q(r.y), q(r.w), q(r.h)
+      rad = {r.rx.try { |v| q(v) } || 0.0, w / 2, h / 2}.min
+      if rad <= 0
+        @ops << f(x0) << " " << f(@height - (y0 + h)) << " " << f(w) << " " << f(h) << " re " << paint << "\n"
         return
       end
-      k = KAPPA * r
-      l, rt, t, b = x0, x0 + w, y(y0), y(y0 + h)
-      @ops << f(l + r) << " " << f(t) << " m " << f(rt - r) << " " << f(t) << " l "
-      curve(rt - r + k, t, rt, t - r + k, rt, t - r)
-      @ops << f(rt) << " " << f(b + r) << " l "
-      curve(rt, b + r - k, rt - r + k, b, rt - r, b)
-      @ops << f(l + r) << " " << f(b) << " l "
-      curve(l + r - k, b, l, b + r - k, l, b + r)
-      @ops << f(l) << " " << f(t - r) << " l "
-      curve(l, t - r + k, l + r - k, t, l + r, t)
+      k = KAPPA * rad
+      l, rt, t, b = x0, x0 + w, @height - y0, @height - (y0 + h)
+      @ops << f(l + rad) << " " << f(t) << " m " << f(rt - rad) << " " << f(t) << " l "
+      curve(rt - rad + k, t, rt, t - rad + k, rt, t - rad)
+      @ops << f(rt) << " " << f(b + rad) << " l "
+      curve(rt, b + rad - k, rt - rad + k, b, rt - rad, b)
+      @ops << f(l + rad) << " " << f(b) << " l "
+      curve(l + rad - k, b, l, b + rad - k, l, b + rad)
+      @ops << f(l) << " " << f(t - rad) << " l "
+      curve(l, t - rad + k, l + rad - k, t, l + rad, t)
       @ops << "h " << paint << "\n"
     end
 
@@ -111,43 +109,33 @@ module PlantUML::PDF
       @ops << f(x1) << " " << f(y1) << " " << f(x2) << " " << f(y2) << " " << f(x3) << " " << f(y3) << " c "
     end
 
-    private def points(raw : String, close : Bool, paint : String) : Nil
-      raw.split(/[\s,]+/).reject(&.empty?).map(&.to_f).each_slice(2).with_index do |(px, py), i|
-        @ops << f(px) << " " << f(y(py)) << (i == 0 ? " m " : " l ")
+    private def points(pts : Array(DL::Point), close : Bool, paint : String) : Nil
+      pts.each_with_index do |(px, py), i|
+        @ops << f(q(px)) << " " << f(y(py)) << (i == 0 ? " m " : " l ")
       end
       @ops << (close ? "h " : "") << paint << "\n"
     end
 
-    # Absolute M, L, C and Z, the commands the shard writes.
-    private def path(d : String, paint : String) : Nil
-      tokens = d.scan(/[A-Za-z]|-?\d*\.?\d+(?:e-?\d+)?/).map(&.[0])
-      i = 0
-      command = ""
-      while i < tokens.size
-        if tokens[i] =~ /[A-Za-z]/
-          command = tokens[i]
-          i += 1
-        end
-        case command
-        when "M", "L"
-          @ops << f(tokens[i].to_f) << " " << f(y(tokens[i + 1].to_f)) << (command == "M" ? " m " : " l ")
-          i += 2
-        when "C"
-          v = tokens[i, 6].map(&.to_f)
-          curve(v[0], y(v[1]), v[2], y(v[3]), v[4], y(v[5]))
-          i += 6
-        when "Z", "z"
+    # Absolute M, L, C and Z, the commands the shard draws.
+    private def path(segments : Array(DL::Segment), paint : String) : Nil
+      segments.each do |s|
+        a = s.args
+        case s.op
+        when 'M', 'L'
+          @ops << f(q(a[0])) << " " << f(y(a[1])) << (s.op == 'M' ? " m " : " l ")
+        when 'C'
+          curve(q(a[0]), y(a[1]), q(a[2]), y(a[3]), q(a[4]), y(a[5]))
+        when 'Z'
           @ops << "h "
         else
-          raise NotDrawn.new("an SVG path command #{command}")
+          raise NotDrawn.new("a path command #{s.op}")
         end
       end
       @ops << paint << "\n"
     end
 
-    private def ellipse(a : Hash(String, String), paint : String) : Nil
-      cx, cy, rx, ry = %w(cx cy rx ry).map { |k| a[k].to_f }
-      cy = y(cy)
+    private def ellipse(e : DL::Ellipse, paint : String) : Nil
+      cx, cy, rx, ry = q(e.cx), y(e.cy), q(e.rx), q(e.ry)
       kx, ky = KAPPA * rx, KAPPA * ry
       @ops << f(cx + rx) << " " << f(cy) << " m "
       curve(cx + rx, cy + ky, cx + kx, cy + ry, cx, cy + ry)
@@ -157,17 +145,18 @@ module PlantUML::PDF
       @ops << "h " << paint << "\n"
     end
 
-    # Glyph by glyph in Noto Sans, at the SVG's x and baseline, spread to
-    # its `textLength` as `lengthAdjust="spacing"` spreads it.
-    private def text(a : Hash(String, String), body : String) : Nil
-      bold = a["font-weight"]?.try { |w| w != "400" && w != "normal" } || false
-      italic = a["font-style"]?.try(&.!=("normal")) || false
-      raise NotDrawn.new("#{a["font-family"]} text") unless a["font-family"]?.in?(nil, "sans-serif")
-      chars = unescape(body)
+    # Glyph by glyph in Noto Sans, at the run's x and baseline, spread to
+    # its width as SVG's `lengthAdjust="spacing"` spreads it.
+    private def text(t : DL::Text) : Nil
+      raise NotDrawn.new("#{t.family} text") unless t.family == "sans-serif"
+      italic = t.style.try(&.!=("normal")) || false
+      fill = rgb(t.fill) || "0 0 0"
+      @ops << fill << " rg\n"
+      chars = t.text
       return if chars.empty?
       fid = italic ? "F2" : "F1"
       font = italic ? NOTO_SANS_ITALIC : NOTO_SANS
-      size = a["font-size"].to_f
+      size = q(t.size)
       gids = chars.chars.map do |c|
         g = font.gid(c.ord)
         raise NotDrawn.new("a character Noto Sans lacks: U+#{c.ord.to_s(16).upcase.rjust(4, '0')}") if g == 0
@@ -176,25 +165,20 @@ module PlantUML::PDF
         g
       end
       natural = gids.sum { |g| font.advance(g) } * size / font.units_per_em
-      spacing = (want = a["textLength"]?.try(&.to_f)) && gids.size > 1 ? (want - natural) / (gids.size - 1) : 0.0
+      spacing = (want = t.width) && gids.size > 1 ? (q(want) - natural) / (gids.size - 1) : 0.0
       @ops << "BT /" << fid << " " << f(size) << " Tf " << f(spacing) << " Tc "
-      if bold
+      if t.bold?
         # Synthetic bold, as Java measures it (+size/32 per glyph, which
-        # the spread to `textLength` already gives): each glyph filled and
-        # stroked size/32 wide. Measured 2026-10-05 over the 15 bold
+        # the spread to the run's width already gives): each glyph filled
+        # and stroked size/32 wide. Measured 2026-10-05 over the 15 bold
         # fixtures against rsvg-convert, which draws the variable font's
         # bold instance: 0.106% of pixels differ, 0.154% unstroked; resvg
         # draws no bold at all, and the two disagree by 0.147%.
-        @ops << "2 Tr " << f(size / 32) << " w " << (rgb(a["fill"]? || "#000000") || "0 0 0") << " RG "
+        @ops << "2 Tr " << f(size / 32) << " w " << fill << " RG "
       end
-      @ops << pt(a["x"], a["y"]) << " Td <"
+      @ops << pt(t.x, t.y) << " Td <"
       gids.each { |g| @ops << g.to_s(16).rjust(4, '0') }
       @ops << "> Tj ET\n"
-    end
-
-    private def unescape(s : String) : String
-      s.gsub(/&#(\d+);/) { $1.to_i.chr.to_s }
-        .gsub("&lt;", "<").gsub("&gt;", ">").gsub("&quot;", "\"").gsub("&apos;", "'").gsub("&amp;", "&")
     end
 
     def pdf : Bytes

@@ -56,8 +56,8 @@ module PlantUML::Render
       height(ctx)
     end
 
-    def draw(layout : Layout, svg : SvgOut) : Nil
-      @children.each(&.draw(layout, svg))
+    def draw(layout : Layout, sink : DL::Sink) : Nil
+      @children.each(&.draw(layout, sink))
     end
 
     # 1.2026.8's push (`PlayingSpace.java:163-293`, T80), for a row with a

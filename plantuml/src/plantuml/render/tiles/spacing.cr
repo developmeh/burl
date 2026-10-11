@@ -41,7 +41,7 @@ module PlantUML::Render
       {0.0, boxed_width(ctx) + OWN_WIDTH}
     end
 
-    def draw(layout : Layout, svg : SvgOut) : Nil
+    def draw(layout : Layout, sink : DL::Sink) : Nil
       ctx = layout.context
       left, right = layout.left_border, layout.right_border
       top = layout.cy(@top)
@@ -50,7 +50,7 @@ module PlantUML::Render
       box_w = boxed_width(ctx) + BOX_PAD_X
       box = Rect.new((left + right) / 2 - box_w / 2, top + BOX_TOP, box_w, lh + BOX_PAD_Y)
       text = TextRun.new(@divider.text, box.x + TEXT_X, box.y + 4 + ctx.measure.ascent(DIVIDER_SIZE), text_width(ctx), DIVIDER_SIZE)
-      Svg.divider(svg.body, left, right, line, box, text)
+      Draw.divider(sink.body, left, right, line, box, text)
     end
 
     # The divider's x span and its line's y, on the canvas (the ref).
@@ -145,14 +145,14 @@ module PlantUML::Render
       @spacer.text.try { |t| t.blank? ? t.gsub(' ', '\u00A0') : t }
     end
 
-    def draw(layout : Layout, svg : SvgOut) : Nil
+    def draw(layout : Layout, sink : DL::Sink) : Nil
       return unless text = written
       ctx = layout.context
       label, lead = drawn(ctx, text)
       mid = (layout.columns.first.x + layout.columns.last.x) / 2
       y = layout.cy(@top) + LABEL_TOP + ctx.measure.ascent(DELAY_SIZE)
       x = mid - ctx.measure.width(text, DELAY_SIZE) / 2 + lead
-      Svg.text(svg.body, TextRun.new(label, x, y, ctx.measure.width(label, DELAY_SIZE), DELAY_SIZE))
+      Draw.text(sink.body, TextRun.new(label, x, y, ctx.measure.width(label, DELAY_SIZE), DELAY_SIZE))
     end
   end
 
@@ -170,17 +170,18 @@ module PlantUML::Render
     end
   end
 
-  module Svg
+  module Draw
+    BAND    = DL::Paint.new(fill: "#EEEEEE", stroke: DL::Stroke.new("#EEEEEE", 1.0))
+    RULE    = DL::Paint.new(stroke: DL::Stroke.new("#000000", 1.0))
+    DIVIDER = DL::Paint.new(fill: "#EEEEEE", stroke: DL::Stroke.new("#000000", 2.0))
+
     # T43's drawing, in the oracle's order: the band, the two lines, the
     # box, the bold text.
-    def self.divider(io : IO, left : Float64, right : Float64, line : Float64, box : Rect, t : TextRun) : Nil
-      io << %(<rect fill="#EEEEEE" height="3" style="stroke:#EEEEEE;stroke-width:1;" width="#{num(right - left)}" x="#{num(left)}" y="#{num(line)}"/>)
-      {line, line + 3}.each do |y|
-        io << %(<line style="stroke:#000000;stroke-width:1;" x1="#{num(left)}" x2="#{num(right)}" y1="#{num(y)}" y2="#{num(y)}"/>)
-      end
-      io << %(<rect fill="#EEEEEE" height="#{num(box.h)}" style="stroke:#000000;stroke-width:2;" width="#{num(box.w)}" x="#{num(box.x)}" y="#{num(box.y)}"/>)
-      io << %(<text fill="#000000" font-family="sans-serif" font-size="#{num(t.size)}" font-weight="700" lengthAdjust="spacing" )
-      io << %(textLength="#{num(t.width)}" x="#{num(t.x)}" y="#{num(t.y)}">#{escape(t.text)}</text>)
+    def self.divider(l : Prims, left : Float64, right : Float64, line : Float64, box : Rect, t : TextRun) : Nil
+      l << DL::Rect.new(left, line, right - left, 3.0, BAND)
+      {line, line + 3}.each { |y| l << DL::Line.new(left, y, right, y, RULE) }
+      l << DL::Rect.new(box.x, box.y, box.w, box.h, DIVIDER)
+      bold(l, t)
     end
   end
 end

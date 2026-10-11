@@ -57,8 +57,8 @@ module PlantUML::Render
     end
 
     # Its cross, in tile order: the oracle draws it with the tiles.
-    def draw(layout : Layout, svg : SvgOut) : Nil
-      Svg.cross(svg.body, layout.context.column(@participant).x, layout.cy(@top) + ActivationGeometry::CROSS_HALF)
+    def draw(layout : Layout, sink : DL::Sink) : Nil
+      Draw.cross(sink.body, layout.context.column(@participant).x, layout.cy(@top) + ActivationGeometry::CROSS_HALF)
     end
   end
 
@@ -605,48 +605,47 @@ module PlantUML::Render
 
   MessageTile.accepts_activation = true
 
-  module Svg
-    # A bar in its own untitled `<g>`, after its column's lifeline, as the
+  module Draw
+    BAR       = DL::Paint.new(fill: "#FFFFFF", stroke: DL::Stroke.new("#181818", 1.0))
+    BAR_PIECE = DL::Paint.new(fill: "#FFFFFF", stroke: DL::Stroke.new("#FFFFFF", 1.0))
+    BAR_EDGE  = DL::Paint.new(stroke: DL::Stroke.new("#181818", 1.0))
+    CROSS     = DL::Paint.new(stroke: DL::Stroke.new("#A80036", 2.0))
+
+    # A bar in its own untitled group, after its column's lifeline, as the
     # oracle draws it (measured 2026-10-05).
-    def self.bar(io : IO, r : Rect) : Nil
-      io << %(<g><title/><rect fill="#FFFFFF" height="#{num(r.h)}" style="stroke:#181818;stroke-width:1;" )
-      io << %(width="#{num(r.w)}" x="#{num(r.x)}" y="#{num(r.y)}"/></g>)
+    def self.bar(l : Prims, r : Rect) : Nil
+      l << DL::Group.new([DL::Rect.new(r.x, r.y, r.w, r.h, BAR)] of DL::Prim, title: "")
     end
 
     # A piece of a bar a delay cuts (T60): a white-stroked rect, then its left
     # and right edges, then whichever of its top and bottom is not open.
-    def self.bar_piece(io : IO, b : DrawnBar) : Nil
+    def self.bar_piece(l : Prims, b : DrawnBar) : Nil
       r = b.rect
-      io << %(<g><title/><rect fill="#FFFFFF" height="#{num(r.h)}" style="stroke:#FFFFFF;stroke-width:1;" )
-      io << %(width="#{num(r.w)}" x="#{num(r.x)}" y="#{num(r.y)}"/>)
-      edge = ->(x1 : Float64, x2 : Float64, y1 : Float64, y2 : Float64) do
-        io << %(<line style="stroke:#181818;stroke-width:1;" x1="#{num(x1)}" x2="#{num(x2)}" y1="#{num(y1)}" y2="#{num(y2)}"/>)
-      end
+      g = [DL::Rect.new(r.x, r.y, r.w, r.h, BAR_PIECE)] of DL::Prim
+      edge = ->(x1 : Float64, x2 : Float64, y1 : Float64, y2 : Float64) { g << DL::Line.new(x1, y1, x2, y2, BAR_EDGE) }
       edge.call(r.x, r.x, r.y, r.bottom)
       edge.call(r.right, r.right, r.y, r.bottom)
       edge.call(r.x, r.right, r.y, r.y) unless b.top_open
       edge.call(r.x, r.right, r.bottom, r.bottom) unless b.bottom_open
-      io << %(</g>)
+      l << DL::Group.new(g, title: "")
     end
 
     # A destroy cross: two width-2 `#A80036` strokes, falling then rising
     # (T49, T69's order).
-    def self.cross(io : IO, x : Float64, y : Float64) : Nil
+    def self.cross(l : Prims, x : Float64, y : Float64) : Nil
       h = ActivationGeometry::CROSS_HALF
-      {% for pts in [{-1, -1, 1, 1}, {-1, 1, 1, -1}] %}
-        io << %(<line style="stroke:#A80036;stroke-width:2;" x1="#{num(x + {{ pts[0] }} * h)}" x2="#{num(x + {{ pts[2] }} * h)}" )
-        io << %(y1="#{num(y + {{ pts[1] }} * h)}" y2="#{num(y + {{ pts[3] }} * h)}"/>)
-      {% end %}
+      l << DL::Line.new(x - h, y - h, x + h, y + h, CROSS)
+      l << DL::Line.new(x - h, y + h, x + h, y - h, CROSS)
     end
+  end
 
-    # After each column's lifeline: its bars, then its crosses.
-    DRAWERS << ->(layout : Layout, svg : SvgOut) do
-      ActivationGeometry.bars(layout).each do |b|
-        b.top_open || b.bottom_open ? bar_piece(svg.after_lifeline(b.column), b) : bar(svg.after_lifeline(b.column), b.rect)
-      end
-      ActivationGeometry.crosses(layout).each { |c| cross(svg.after_lifeline(c.column), c.x, c.y) unless c.free }
-      nil
+  # After each column's lifeline: its bars, then its crosses.
+  Page::DRAWERS << ->(layout : Layout, sink : DL::Sink) do
+    ActivationGeometry.bars(layout).each do |b|
+      b.top_open || b.bottom_open ? Draw.bar_piece(sink.after_lifeline(b.column), b) : Draw.bar(sink.after_lifeline(b.column), b.rect)
     end
+    ActivationGeometry.crosses(layout).each { |c| Draw.cross(sink.after_lifeline(c.column), c.x, c.y) unless c.free }
+    nil
   end
 
   Tiles.register(Lifeline) do |el, index, ctx|

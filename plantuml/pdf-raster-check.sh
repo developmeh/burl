@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Plan 318 slice 9b: every render fixture's SVG drawn as a PDF, both
+# Plan 318 slice 9b: every render fixture's SVG drawn as a PDF (from the
+# display list the SVG reads back to, `tools/svg_list.cr`), both
 # rasterised at 8x, both blurred 1 px, and compared with a 25% fuzz. A
 # page with bold or italic is compared with rsvg-convert, which draws
 # the variable font's bold and the pinned italic face; any other with

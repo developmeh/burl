@@ -1,0 +1,165 @@
+module PlantUML::Render
+  # The display list (plan 318, slice DL; Paul, 2026-10-11: the display
+  # list goes first): what a page draws, as backend-neutral primitives in
+  # the order the oracle draws them. Tiles and the cross-tile drawers
+  # append to it; `Svg` serialises it, and `PDF` and `PNG` paint it, so
+  # nothing reads SVG back and burl can paint the same list live.
+  #
+  # Values are as drawn: body coordinates already mapped to the canvas,
+  # colours as the oracle's hex, text as `Text.as_drawn` gives it.
+  module DL
+    NONE = "none"
+
+    # A value as the oracle prints it: four decimals, trailing zeros and a
+    # bare point dropped. The SVG writes every number this way, and the
+    # PDF rounds to it so that it draws exactly what the SVG says.
+    def self.num(v : Float64) : String
+      s = "%.4f" % v
+      s = s.rstrip('0').rstrip('.') if s.includes?('.')
+      s == "-0" ? "0" : s
+    end
+
+    # A stroke: its colour (or `NONE`, which the oracle writes as
+    # `stroke:none` and is not the same as no stroke), width, and dash
+    # pattern, on and off lengths from offset 0.
+    record Stroke, colour : String, width : Float64, dash : Array(Float64)? = nil
+
+    # What a shape is painted with. `fill` is a colour, `NONE`, or nil
+    # for no fill attribute at all; `fill_opacity` is set only where the
+    # oracle writes one (the lifelines' invisible hit boxes, 0).
+    record Paint, fill : String? = nil, stroke : Stroke? = nil, fill_opacity : Float64? = nil
+
+    alias Point = {Float64, Float64}
+
+    abstract class Prim
+    end
+
+    class Rect < Prim
+      getter x : Float64, y : Float64, w : Float64, h : Float64
+      getter rx : Float64?, ry : Float64?
+      getter paint : Paint
+
+      def initialize(@x, @y, @w, @h, @paint, @rx = nil, @ry = nil)
+      end
+    end
+
+    class Line < Prim
+      getter x1 : Float64, y1 : Float64, x2 : Float64, y2 : Float64
+      getter paint : Paint
+
+      def initialize(@x1, @y1, @x2, @y2, @paint)
+      end
+    end
+
+    # A polygon (closed) or polyline (open).
+    class Poly < Prim
+      getter points : Array(Point)
+      getter? closed : Bool
+      getter paint : Paint
+
+      def initialize(@points, @paint, @closed = true)
+      end
+    end
+
+    class Ellipse < Prim
+      getter cx : Float64, cy : Float64, rx : Float64, ry : Float64
+      getter paint : Paint
+
+      def initialize(@cx, @cy, @rx, @ry, @paint)
+      end
+    end
+
+    # One path command, absolute: `M` and `L` take x y, `C` x1 y1 x2 y2 x
+    # y, `A` rx ry rotation large-arc sweep x y, `Z` nothing.
+    record Segment, op : Char, args : Array(Float64)
+
+    class Path < Prim
+      getter segments : Array(Segment)
+      getter paint : Paint
+
+      def initialize(@segments, @paint)
+      end
+    end
+
+    # A run of text at `x` and its baseline `y`, spread to `width` (SVG's
+    # `textLength` with `lengthAdjust="spacing"`), or at its natural width
+    # when `width` is nil (the refusal picture's). `weight` and `style`
+    # are nil where the oracle writes neither (regular, upright).
+    class Text < Prim
+      getter text : String
+      getter x : Float64, y : Float64
+      getter size : Float64
+      getter width : Float64?
+      getter family : String
+      getter weight : Int32?
+      getter style : String?
+      getter decoration : String?
+      getter fill : String
+
+      def initialize(text : String, @x, @y, @size, @width, @family = "sans-serif", @weight = nil,
+                     @style = nil, @decoration = nil, @fill = "#000000")
+        @text = PlantUML::Render::Text.as_drawn(text)
+      end
+
+      def bold? : Bool
+        (w = @weight) ? w >= 600 : false
+      end
+    end
+
+    # Primitives the oracle groups: a lifeline piece titled with its
+    # participant's name (`title`, written as the oracle mangles it), an
+    # activation bar with an empty title (`""`), the legend (`klass`
+    # "legend" and its source line). OracleGeometry reads the grouping.
+    class Group < Prim
+      getter children : Array(Prim)
+      getter title : String?
+      getter klass : String?
+      getter source_line : Int32?
+
+      def initialize(@children, @title = nil, @klass = nil, @source_line = nil)
+      end
+    end
+
+    # A page: its canvas, its background, what kind of picture it is
+    # (`SEQUENCE`, or `REFUSED` for the refusal picture), and its
+    # primitives in order.
+    class Document
+      getter width : Int32
+      getter height : Int32
+      getter kind : String
+      getter background : String?
+      getter items : Array(Prim)
+
+      def initialize(@width, @height, @items, @kind = "SEQUENCE", @background = "#FFFFFF")
+      end
+
+      # Every primitive, groups opened, in drawing order.
+      def each_shape(& : Prim ->) : Nil
+        stack = @items.reverse
+        until stack.empty?
+          p = stack.pop
+          if p.is_a?(Group)
+            p.children.reverse_each { |c| stack << c }
+          else
+            yield p
+          end
+        end
+      end
+    end
+
+    # Where a tile draws, in the order the oracle draws: after a column's
+    # lifeline group, or in the body after every head and footbox.
+    class Sink
+      getter body = [] of Prim
+      @after_lifeline = {} of Int32 => Array(Prim)
+
+      def after_lifeline(column : Int32) : Array(Prim)
+        @after_lifeline[column] ||= [] of Prim
+      end
+
+      def after_lifeline?(column : Int32) : Array(Prim)?
+        @after_lifeline[column]?
+      end
+    end
+  end
+end
