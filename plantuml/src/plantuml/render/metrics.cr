@@ -102,6 +102,11 @@ module PlantUML::Render
       (size * 64 * 65536 / font.upem).round / (64.0 * 65536)
     end
 
+    # Whether `width` can measure `c`: the table has its advance.
+    def covers?(c : Char, mono : Bool = false) : Bool
+      Text.as_drawn(c.to_s).each_char.all? { |d| font(mono).advances.has_key?(d.ord) }
+    end
+
     def width(text : String, size : Float64, bold : Bool = false, mono : Bool = false, italic : Bool = false) : Float64
       raise ArgumentError.new("no monospace italic") if mono && italic
       f = italic ? @italic : font(mono)

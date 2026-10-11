@@ -37,6 +37,16 @@ module PlantUML
     START = /\A[@\\]start/
     END   = /\A[@\\]end/
 
+    # A line as file mode reads it for `@start...` and `@end...`: without
+    # the whitespace and the U+FEFFs around it. A file saved with a BOM
+    # starts `<FEFF>@startuml`, and 1.2026.3 draws it in file mode, as it
+    # does two BOMs, a BOM before `@enduml` or before a second block, and
+    # a BOM with spaces on either side of it (measured 2026-10-11). Pipe
+    # mode is not this lenient and keeps `strip` (see `blocks`).
+    def self.bare(line : String) : String
+      line.strip { |c| c.whitespace? || c == '\u{FEFF}' }
+    end
+
     # One block of a source: its text, `@startuml` to `@enduml`, and the
     # 0-based line of the source its `@startuml` is on.
     # `framed` is false for a source with no `@startuml` at all, which the
@@ -108,14 +118,20 @@ module PlantUML
     end
 
     # The complete `@start...` to `@end...` blocks of a source, in order.
-    def self.blocks(source : String) : Array(Block)
+    # `file` reads the markers as file mode does (`bare`) and hands the
+    # parser them bare, so `<FEFF><FEFF>@startuml` opens a block there as
+    # it does in 1.2026.3; the line count is unchanged, so numbering is.
+    def self.blocks(source : String, file : Bool = false) : Array(Block)
       lines = source.lines
+      marker = file ? ->bare(String) : ->(l : String) { l.strip }
       found = [] of Block
       i = 0
       while i < lines.size
-        if START.matches?(lines[i].strip)
-          if j = (i + 1...lines.size).find { |k| END.matches?(lines[k].strip) }
-            found << Block.new(lines[i..j].join('\n'), i)
+        if START.matches?(marker.call(lines[i]))
+          if j = (i + 1...lines.size).find { |k| END.matches?(marker.call(lines[k])) }
+            text = lines[i..j]
+            text = [bare(text.first)] + text[1...-1] + [bare(text.last)] if file
+            found << Block.new(text.join('\n'), i)
             i = j
           end
         end
@@ -282,7 +298,7 @@ module PlantUML
     end
 
     def self.file(path : String, opts : Options, stderr : IO) : Int32
-      bs = blocks(File.read(path))
+      bs = blocks(File.read(path), file: true)
       if bs.empty?
         stderr.puts "Warning: no image in #{path}", "No diagram found"
         return 100
@@ -339,9 +355,13 @@ module PlantUML
 
     # The refusal as a picture: the same three lines, black on white, sized
     # by the shard's own text measure. Nothing in it depends on the clock.
+    # It always draws: a line quoting a codepoint the width table lacks
+    # (日, U+3000, an emoji, NEL) or a C0 control shows it as
+    # `<U+XXXX>`, where measuring it used to raise `Unmeasurable` (266 of
+    # burl-ff's refusals, 2026-10-11).
     def self.refusal_list(r : Refusal) : Render::DL::Document
-      lines = refusal_text(r).lines
       m = Render::TableMeasure.default
+      lines = refusal_text(r).lines.map { |l| drawable(l, m) }
       size = 14.0
       lh = m.line_height(size)
       w = (lines.max_of { |l| m.width(l, size) } + 20).ceil.to_i
@@ -351,6 +371,22 @@ module PlantUML
         items << Render::DL::Text.new(l, 10.0, 10 + i * lh + m.ascent(size), size, nil)
       end
       Render::DL::Document.new(w, h, items, kind: "REFUSED", background: nil)
+    end
+
+    # `line` with every character `m` cannot measure, and every C0 control
+    # (U+0000 is in the table, and is not a character XML may carry),
+    # written as `<U+XXXX>`. Everything else is drawn as it was, U+FEFF
+    # included.
+    def self.drawable(line : String, m : Render::TableMeasure) : String
+      String.build do |io|
+        line.each_char do |c|
+          if c.ord < 0x20 || !m.covers?(c)
+            io << "<U+" << c.ord.to_s(16).upcase.rjust(4, '0') << '>'
+          else
+            io << c
+          end
+        end
+      end
     end
 
     # The refusal as an SVG.

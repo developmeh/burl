@@ -126,7 +126,15 @@ selected.each do |sc, _, mode|
 end
 OracleRender::CORPUS.each { |body| requests << {"svg", OracleRender.source(body)} }
 started = Time.instant
-workers = (ENV["ORACLE_WORKERS"]? || System.cpu_count.clamp(1, 8).to_s).to_i
+# Each run is a fresh JVM, and a JVM keeps about two threads runnable (JIT
+# and GC beside the main one), so N workers add about 2N to load average
+# (Paul, 2026-10-11: "we have to be careful with concurrent java its very
+# heavy"). Measured on 14 cores the same day, 840 runs, this phase's own
+# runnable threads mean/p95 against its wall time: 8 workers 17.9/24 in
+# 464-568 s, 4 workers 9.4/13 in 508 s, 2 workers 4.5/8 in 952 s. Four
+# halves the load at a cost inside the run-to-run noise; two doubles the
+# time. ORACLE_WORKERS overrides it.
+workers = (ENV["ORACLE_WORKERS"]? || System.cpu_count.clamp(1, 4).to_s).to_i
 OracleSteps.prefetch(requests, workers) if version.to_s.starts_with?(OracleSteps::ORACLE_VERSION)
 
 puts "oracle: #{version.to_s.lines.first?} (PLANTUML=#{ENV["PLANTUML"]})"

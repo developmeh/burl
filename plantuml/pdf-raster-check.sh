@@ -107,6 +107,11 @@ page() {
 }
 export -f page fraction longest_bold
 export work noto
+# One OpenMP thread per magick. By default each takes 13 on this 14-core
+# host. Measured 2026-10-11 on the 83 pages, this check's own runnable
+# threads: default mean 2.4, peak 13, build 488 s; one thread mean 0.9,
+# peak 2, build 419 s, the same verdicts. (Paul, 2026-10-11: "java and
+# magick the latter seems heavier".)
 export MAGICK_THREAD_LIMIT=1
 # A page whose job dies leaves no verdict, and fails below.
 xargs -0 -P "$jobs" -n 1 bash -c 'page "$1"' _ < "$work/pages.list" || true
