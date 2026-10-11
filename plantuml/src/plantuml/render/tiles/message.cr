@@ -75,10 +75,16 @@ module PlantUML::Render
       { {a, b}.min, {a, b}.max }
     end
 
+    # The arrow's preferred width, the label's plus 24: A5's W before any
+    # bar adds to it (1.2026.8's `getPreferredDimension().getWidth()`).
+    def component_width(ctx : Context) : Float64
+      (label(ctx).try(&.width(ctx)) || 0.0) + ARROW_PADDING_X
+    end
+
     # A5's W, the label's width plus 24, holds the two lifelines apart.
     def constrain(ctx : Context, x : XSolver) : Nil
       a, b = ends.map { |id| ctx.column(id).index }
-      w = (label(ctx).try(&.width(ctx)) || 0.0) + ARROW_PADDING_X + GAP_HOOKS.sum(&.call(ctx, self))
+      w = component_width(ctx) + GAP_HOOKS.sum(&.call(ctx, self))
       lo, hi = {a, b}.min, {a, b}.max
       x.at_least(hi, XSolver::Anchor::Centre, lo, XSolver::Anchor::Centre, w)
     end

@@ -133,7 +133,8 @@ module PlantUML::Render
           {c.centre - w / 2, c.centre + w / 2, c.centre - w / 2}
         else
           a, b = column(ctx, 0), column(ctx, 1)
-          over(w, *({a, b}.min_by(&.index) == a ? {a, b} : {b, a}))
+          lo, hi = a.index <= b.index ? {a, b} : {b, a}
+          over(w, lo, hi, stretch: !rtl?(ctx))
         end
       when .across?
         over(w, ctx.columns.first, ctx.columns.last)
@@ -152,10 +153,11 @@ module PlantUML::Render
     end
 
     # `over X, Y` and `across`: centred between the two lifelines, at
-    # least as wide as the two heads' outer edges (`NoteTile.java:172-185`).
-    private def over(w : Float64, lo : Column, hi : Column) : {Float64, Float64, Float64}
+    # least as wide as the two heads' outer edges (`NoteTile.java:172-185`),
+    # unless written right to left (`rtl?`), when it keeps its own width.
+    private def over(w : Float64, lo : Column, hi : Column, stretch = true) : {Float64, Float64, Float64}
       mid = (lo.centre + hi.centre) / 2
-      wide = merged_row? ? w : {w, hi.right - lo.left}.max
+      wide = merged_row? || !stretch ? w : {w, hi.right - lo.left}.max
       {mid - wide / 2, mid + wide / 2, mid - w / 2}
     end
 
@@ -171,24 +173,57 @@ module PlantUML::Render
 
     # The note's x extent, for the canvas and for a group's frame. A note
     # over two columns, or across, reaches `min(x, B_1)` to
-    # `max(x + w, D_2)` (`NoteTile.java:279-296` at v1.2026.8), where
-    # `x .. x + w` is its box when the text is wider than the two heads,
-    # and its drawn outline (the box less the 5 margin each side) when the
-    # box is stretched to them. Measured 2026-10-05, alike under 1.2026.3
-    # and 1.2026.8: `note over A, L : x` with L's head 120.68 wide puts
-    # the group frame 16 left of the outline, which reaches 19.433 left
-    # of A's head; `note over A, B : two cols` 16 left of the box; and
-    # `note over B, C : bc` 16 left of B's head.
+    # `max(x + w, D_2)` (`NoteTile.java:279-296` at v1.2026.8), where `x`
+    # is the middle of the two lifelines as solved less `w / 2`, and `w`
+    # is the width 1.2026.8 worked out before x was solved
+    # (`getUsedWidth`, read once when the group and the canvas take their
+    # `getMinX`/`getMaxX`, v1.2026.8), every head then packed side by side
+    # from 0: the box's own width, or the packed heads' outer span if that
+    # is wider. The note is drawn at the width it has once solved, so the
+    # two differ while the gaps between heads stretch it. Traced in the
+    # jar's `RealLine` on 2026-10-11 (the canvas's least real is that `x`).
+    # Measured, alike under both versions: `note over A, Bob : xxxxxx` (box
+    # 72.262, packed span 63.126, solved middle 32.2545) moves everything
+    # 3.877 right and draws 98 wide, where the old rule (the outline,
+    # when stretched) drew 94; that rule is this one for two adjacent
+    # columns whose span only the 10 between them stretches (2026-10-05:
+    # `note over A, L : x` 19.433 left of A's head, `note over B, C : bc`
+    # 16 left of B's). A `/` row keeps its box's width (`over`).
     def extent(ctx : Context) : {Float64, Float64}?
       lo, hi, _ = span(ctx)
       return {lo, hi} unless two_columns?
       a, b = columns(ctx)
-      inset = preferred_width(ctx) < b.right - a.left ? MARGIN : 0.0
-      {Math.min(lo + inset, a.left), Math.max(hi - inset, b.right)}
+      if merged_row?
+        inset = preferred_width(ctx) < b.right - a.left ? MARGIN : 0.0
+        return {Math.min(lo + inset, a.left), Math.max(hi - inset, b.right)}
+      end
+      mid = (a.centre + b.centre) / 2
+      if rtl?(ctx)
+        # The span 1.2026.8 measures runs from the first-written column's
+        # left to the second's right, so it bounds the note by those two.
+        w = preferred_width(ctx)
+        return {Math.min(mid - w / 2, b.left), Math.max(mid + w / 2, a.right)}
+      end
+      packed = 0.0
+      pos_b = ctx.columns.map { |c| packed.tap { packed += c.width } }
+      w = {preferred_width(ctx), pos_b[b.index] + b.width - pos_b[a.index]}.max
+      {Math.min(mid - w / 2, a.left), Math.max(mid + w / 2, b.right)}
     end
 
     private def two_columns? : Bool
       @note.position.across? || (@note.position.over? && @note.participants.size > 1)
+    end
+
+    # `note over Y, X` with Y right of X. 1.2026.8 measures the span a note
+    # over two columns stretches to from the first-written one's left to
+    # the second's right (`getUsedWidth`, v1.2026.8), which is negative
+    # here, so the note keeps its own width, centred between the two
+    # lifelines, and its extent runs from Y's left to X's right. Measured
+    # 2026-10-11, alike under 1.2026.3 and 1.2026.8: `D --> A : a label` /
+    # `note over E, D : x\ny` (columns D, A, E) draws the note 27 wide,
+    # where the shard had stretched it across all three heads.
+    private def rtl?(ctx : Context) : Bool
+      @note.position.over? && @note.participants.size > 1 && column(ctx, 0).index > column(ctx, 1).index
     end
 
     # The first and last columns a note over several spans, in order.

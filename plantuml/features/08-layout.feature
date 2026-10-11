@@ -1610,6 +1610,31 @@ Feature: Layout of a sequence diagram
     Then the group at element 2 is not closed
     And message 2's arrow is inside the frame of the group at element 2
 
+  # G2 (burl-ff, plan 318 3b backlog line 12): a `&` pair inside a group.
+  # The group's frame is 16 outside both members, as for any two
+  # messages: 1.2026.8's group holds its tiles flat, `&` or not. Frame
+  # 13 to 128.077, lifelines 29, 70.514, 112.077, canvas 148 by 186, alike
+  # under 1.2026.3 and 1.2026.8 (2026-10-11). The shard had drawn the
+  # frame from no children, every column 4.576 left on a 129-wide canvas.
+  @oracle
+  Scenario: The oracle frames a & pair inside a group by both members
+    Given the diagram:
+      """
+      @startuml
+      !pragma teoz true
+      group g
+      C -> Bob : p
+      & Bob -> A : q
+      end
+      @enduml
+      """
+    When it is run through the oracle as svg
+    Then the lifeline of "C" is 16 pixels right of the frame of the group at element 2
+    And the frame of the group at element 2 is 115.077 pixels wide
+    And message 1's arrow is inside the frame of the group at element 2
+    And message 2's arrow is inside the frame of the group at element 2
+    And the diagram is 148 by 186 pixels
+
   # --- 8.10 Dividers, delays, gaps ------------------------------------
 
   # T43: the double line spans 10..74.153, both lifelines inside

@@ -204,4 +204,33 @@ describe "slice 4's notes, against the oracle's SVG" do
     runs = l.all_tiles.compact_map(&.as?(PlantUML::Render::NoteTile)).first.drawn(l).texts
     runs.map { |t| {t.text, t.x.round(3)} }.should eq([{"ab", 68.628}, {"b", 95.668}, {"c", 122.708}, {"wider line", 68.628}])
   end
+
+  # A note over two columns reaches the solved middle less half the width
+  # 1.2026.8 worked out with the heads packed (`NoteTile#extent`), on the
+  # canvas and in a group's frame. Read off 1.2026.8's SVG, 2026-10-11
+  # (1.2026.3 alike): the lifelines and the canvas's width.
+  {
+    "participant A\nparticipant Bob\nnote over A, Bob : xxxxxx"                                                                                     => {[25.35, 66.912], 98},            # past A's head: everything 3.877 right
+    "participant Alice\nparticipant B\nnote over Alice, B : xxxxxx"                                                                                 => {[32.393, 76.336], 101},          # past B's: the canvas grows right
+    "participant A\nparticipant Bob\nparticipant C\nBob -> C : wider label text\nopt\nnote right of Bob : x\\ny\n& note over A, Bob : a label\nend" => {[43.719, 85.282, 203.233], 225}, # and the frame 19.246 left of A's head
+  }.each do |body, (xs, w)|
+    it "reaches the packed width of #{body.lines.find!(&.includes?("note over")).inspect} as 1.2026.8 does" do
+      l = PlantUML::Render::Layout.compute(PlantUML.parse("@startuml\n!pragma teoz true\n#{body}\n@enduml\n"))
+      l.columns.map(&.x.round(3)).should eq(xs)
+      l.width_px.should eq(w)
+    end
+  end
+
+  # Written right to left (`NoteTile#rtl?`), a note over two columns
+  # keeps its own width, centred between them. burl-ff's fuzz f268,
+  # reduced 2026-10-11; columns D, A, E. Read off 1.2026.8's SVG (1.2026.3
+  # alike): the lifelines, the canvas, and the note's outline.
+  it "keeps the own width of a note over two columns written right to left" do
+    d = PlantUML.parse("@startuml\n!pragma teoz true\nD --> A : a label\nnote over E, D : x\\ny\n@enduml\n")
+    l = PlantUML::Render::Layout.compute(d)
+    l.columns.map(&.x.round(3)).should eq([22.11, 86.111, 118.476])
+    l.width_px.should eq(140)
+    ink = l.all_tiles.compact_map(&.as?(PlantUML::Render::NoteTile)).first.drawn(l).ink
+    {ink.x.round(3), ink.w}.should eq({56.354, 27.0})
+  end
 end
