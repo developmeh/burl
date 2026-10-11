@@ -1,0 +1,214 @@
+require "./skin"
+require "./display_list"
+
+module PlantUML::Render
+  # The display-list paint of every role a page draws, for one diagram
+  # (plan 318 slice 8): each built from `Skin`, so a cosmetic skinparam
+  # reaches its primitives and nothing else, and each with no skinparam
+  # set equal to the constant the drawers used before (T1 and 07's
+  # baselines; the display-list spec's fixture round trip holds them to
+  # the byte). `Layout#paints` holds one per layout.
+  #
+  # What reaches what, as measured on the teoz oracle on 2026-10-11 (07,
+  # *Under teoz: the cosmetic rows, key by key*): a head's fill, stroke,
+  # width and dash are its kind's; a glyph's lines take the stroke and
+  # none of the fill; control's arrowhead is filled and stroked in the
+  # border colour at width 1 whatever the thickness; a message's head
+  # keeps stroke width 1; a self-loop's legs are never dashed; a
+  # delay-cut bar piece is stroked in its own fill; a divider's rules are
+  # half its border's thickness.
+  class Paints
+    alias S = Skin
+    getter skin : Skin
+
+    def initialize(@skin : Skin)
+    end
+
+    def self.for(d : Diagram) : Paints
+      new(Skin.for(d))
+    end
+
+    private def stroke(element : String, width : Float64, dash : Array(Float64)? = nil, stereotype : String? = nil) : DL::Stroke
+      DL::Stroke.new(@skin.colour!(element, S::LINE, stereotype), width, dash)
+    end
+
+    private def dash(d : {Float64, Float64}?) : Array(Float64)?
+      d.try { |a, b| [a, b] }
+    end
+
+    private def width(element : String, stereotype : String? = nil) : Float64
+      @skin.number(element, S::THICKNESS, stereotype) || raise "no default #{element} thickness"
+    end
+
+    # A corner's rx: half the RoundCorner reaching `element`, or `default`
+    # when none does (07 T43: RoundCorner 20 draws rx 10).
+    def radius(element : String, default : Float64?, stereotype : String? = nil) : Float64?
+      @skin.raw(element, S::ROUND, stereotype) ? @skin.number(element, S::ROUND, stereotype).try(&./(2)) : default
+    end
+
+    def font(element : String, stereotype : String? = nil) : DL::Colour
+      DL::Colour.new(@skin.colour!(element, S::FONT, stereotype))
+    end
+
+    # ---- heads
+
+    def head(kind : ParticipantKind, stereotype : String?) : DL::Paint
+      k = kind.to_s.downcase
+      DL::Paint.new(fill: @skin.colour!(k, S::FILL, stereotype),
+        stroke: stroke(k, width(k, stereotype), dash(@skin.dash(k, stereotype)), stereotype))
+    end
+
+    def head_lines(kind : ParticipantKind, stereotype : String?) : DL::Paint
+      k = kind.to_s.downcase
+      DL::Paint.new(fill: DL::NONE, stroke: stroke(k, width(k, stereotype), dash(@skin.dash(k, stereotype)), stereotype))
+    end
+
+    def head_ink(kind : ParticipantKind, stereotype : String?) : DL::Paint
+      k = kind.to_s.downcase
+      DL::Paint.new(stroke: stroke(k, width(k, stereotype), dash(@skin.dash(k, stereotype)), stereotype))
+    end
+
+    def control_arrow(stereotype : String?) : DL::Paint
+      c = @skin.colour!("control", S::LINE, stereotype)
+      DL::Paint.new(fill: c, stroke: DL::Stroke.new(c, 1.0))
+    end
+
+    def head_radius(kind : ParticipantKind, stereotype : String?) : Float64?
+      case kind
+      when .participant? then radius("participant", 2.5, stereotype)
+      when .collections? then radius("collections", nil, stereotype)
+      end
+    end
+
+    def head_font(kind : ParticipantKind, stereotype : String?) : DL::Colour
+      font(kind.to_s.downcase, stereotype)
+    end
+
+    def underline : String?
+      @skin.underline? ? "underline" : nil
+    end
+
+    # ---- lifelines, bars, crosses
+
+    getter lifeline : DL::Paint { DL::Paint.new(stroke: stroke("lifeline", 0.5, [5.0, 5.0])) }
+    getter delay : DL::Paint { DL::Paint.new(stroke: stroke("delay", 0.5, [1.0, 4.0])) }
+    # The lifeline's hit box keeps its black under monochrome: the oracle
+    # writes it unmapped (it is never seen; fill-opacity 0).
+    HIT_BOX = DL::Paint.new(fill: "#000000", fill_opacity: 0.0)
+
+    # A bar's fill: its own `#colour` (`++ #red`, `activate B #red`), else
+    # `sequenceLifeLineBackgroundColor`, else white; through monochrome.
+    def bar_fill(colour : String?) : String
+      colour.try { |c| @skin.mono(Colour.parse(c, "an activation's colour")) } || @skin.colour!("activation", S::FILL)
+    end
+
+    def bar(colour : String? = nil) : DL::Paint
+      DL::Paint.new(fill: bar_fill(colour), stroke: stroke("activation", 1.0))
+    end
+
+    def bar_piece(colour : String? = nil) : DL::Paint
+      f = bar_fill(colour)
+      DL::Paint.new(fill: f, stroke: DL::Stroke.new(f, 1.0))
+    end
+
+    getter bar_edge : DL::Paint { DL::Paint.new(stroke: stroke("activation", 1.0)) }
+    getter cross : DL::Paint { DL::Paint.new(stroke: stroke("cross", 2.0)) }
+    getter delay_font : DL::Colour { font("delay") }
+
+    # ---- messages
+
+    def arrow_colour : String
+      @skin.colour!("arrow", S::LINE)
+    end
+
+    getter arrow_head : DL::Paint { DL::Paint.new(fill: arrow_colour, stroke: DL::Stroke.new(arrow_colour, 1.0)) }
+    getter shaft : DL::Paint { DL::Paint.new(stroke: stroke("arrow", width("arrow"), dash(@skin.dash("arrow")))) }
+    getter dotted : DL::Paint { DL::Paint.new(stroke: stroke("arrow", width("arrow"), dash(@skin.dash("arrow")) || [2.0, 2.0])) }
+    getter leg : DL::Paint { DL::Paint.new(stroke: stroke("arrow", width("arrow"))) }
+    getter leg_dotted : DL::Paint { DL::Paint.new(stroke: stroke("arrow", width("arrow"), [2.0, 2.0])) }
+    getter arrow_font : DL::Colour { font("arrow") }
+
+    # ---- notes
+
+    def note(shape : NoteShape) : DL::Paint
+      k = NOTE_KINDS[shape]
+      DL::Paint.new(fill: @skin.colour!(k, S::FILL), stroke: stroke(k, width(k), dash(@skin.dash(k))))
+    end
+
+    def note_radius(shape : NoteShape) : Float64?
+      shape.rectangle? ? radius("rnote", nil) : nil
+    end
+
+    def note_font(shape : NoteShape) : DL::Colour
+      font(NOTE_KINDS[shape])
+    end
+
+    NOTE_KINDS = {NoteShape::Folded => "note", NoteShape::Hexagon => "hnote", NoteShape::Rectangle => "rnote"}
+
+    # ---- groups
+
+    getter tab : DL::Paint { DL::Paint.new(fill: @skin.colour!("groupheader", S::FILL), stroke: stroke("group", 1.5)) }
+    getter frame : DL::Paint { DL::Paint.new(fill: DL::NONE, stroke: stroke("group", width("group"))) }
+    getter else_line : DL::Paint { DL::Paint.new(stroke: stroke("group", 1.0, [2.0, 2.0])) }
+    getter group_font : DL::Colour { font("group") }
+    getter group_header_font : DL::Colour { font("groupheader") }
+
+    # The body under a group's frame (`sequenceGroupBodyBackgroundColor`):
+    # filled and stroked in its colour at width 1, or nil when unset.
+    def group_body : DL::Paint?
+      @skin.colour("groupbody", S::FILL).try { |c| DL::Paint.new(fill: c, stroke: DL::Stroke.new(c, 1.0)) }
+    end
+
+    # ---- dividers
+
+    getter band : DL::Paint do
+      c = @skin.colour!("divider", S::FILL)
+      DL::Paint.new(fill: c, stroke: DL::Stroke.new(c, 1.0))
+    end
+    getter rule : DL::Paint { DL::Paint.new(stroke: stroke("divider", width("divider") / 2)) }
+    getter divider : DL::Paint { DL::Paint.new(fill: @skin.colour!("divider", S::FILL), stroke: stroke("divider", width("divider"))) }
+    getter divider_font : DL::Colour { font("divider") }
+    getter divider_radius : Float64? { radius("divider", nil) }
+
+    # ---- refs
+
+    getter ref_tab : DL::Paint { DL::Paint.new(fill: @skin.colour!("referenceheader", S::FILL), stroke: stroke("reference", 2.0)) }
+    getter ref_frame : DL::Paint { DL::Paint.new(fill: @skin.colour!("reference", S::FILL), stroke: stroke("reference", 1.5)) }
+    getter ref_font : DL::Colour { font("reference") }
+
+    # ---- boxes and legends
+
+    getter box : DL::Paint { DL::Paint.new(fill: @skin.colour!("box", S::FILL), stroke: stroke("box", 0.5)) }
+    getter box_font : DL::Colour { font("box") }
+    getter box_radius : Float64? { radius("box", nil) }
+    getter legend : DL::Paint { DL::Paint.new(fill: @skin.colour!("legend", S::FILL), stroke: stroke("legend", width("legend"))) }
+    getter legend_font : DL::Colour { font("legend") }
+    getter legend_radius : Float64? { radius("legend", LegendBox::RX) }
+
+    # ---- pages
+
+    # The separator between pages (1.2026.8's, ruling I). Not measured
+    # under any skinparam: 1.2026.3 draws no separator, and the flake has
+    # no 1.2026.8. It takes only monochrome, which Java's `ColorMapper`
+    # applies to every colour drawn.
+    getter page_rule : DL::Paint { DL::Paint.new(stroke: DL::Stroke.new(@skin.mono("#181818"), 0.5, [2.0, 2.0])) }
+
+    # ---- the canvas
+
+    # The SVG's `background:` (nil under `transparent`), and whether a
+    # canvas-sized rect is drawn first: for any colour written but white
+    # (measured 2026-10-11; `monochrome reverse` turns white black and
+    # still draws no rect).
+    def background : String?
+      c = @skin.colour("document", S::FILL) || @skin.mono("#FFFFFF")
+      c == Colour::NONE ? nil : c
+    end
+
+    def background_rect : DL::Paint?
+      el = @skin.raw("document", S::FILL) || return nil
+      written = Colour.parse(el.value, "skinparam #{el.key}", el.line_number)
+      return nil if written.in?("#FFFFFF", Colour::NONE)
+      DL::Paint.new(fill: @skin.mono(written), stroke: DL::Stroke.new(DL::NONE, 1.0))
+    end
+  end
+end

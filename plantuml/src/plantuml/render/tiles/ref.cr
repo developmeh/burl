@@ -107,7 +107,7 @@ module PlantUML::Render
     end
 
     def draw(layout : Layout, sink : DL::Sink) : Nil
-      Draw.ref(sink.body, drawn(layout))
+      Draw.ref(sink.body, drawn(layout), layout.paints)
     end
 
     def self.check(r : Ref) : Nil
@@ -126,15 +126,13 @@ module PlantUML::Render
   end
 
   module Draw
-    REF_TAB = DL::Paint.new(fill: "#EEEEEE", stroke: DL::Stroke.new("#000000", 2.0))
-
     # T59's order: the frame, then the tab over it, `ref`, the lines.
-    def self.ref(l : Prims, r : RefDraw) : Nil
+    def self.ref(l : Prims, r : RefDraw, p : Paints) : Nil
       f = r.frame
-      l << DL::Rect.new(f.x, f.y, f.w, f.h, FRAME)
-      l << tab(r.tab, REF_TAB)
-      bold(l, r.keyword)
-      r.texts.each { |t| text(l, t) }
+      l << DL::Rect.new(f.x, f.y, f.w, f.h, p.ref_frame)
+      l << tab(r.tab, p.ref_tab)
+      bold(l, r.keyword, fill: p.ref_font)
+      r.texts.each { |t| text(l, t, fill: p.ref_font) }
     end
   end
 end

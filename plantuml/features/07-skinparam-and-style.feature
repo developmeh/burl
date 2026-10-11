@@ -1660,3 +1660,325 @@ Feature: Skinparam and style
       """
     When it is run through the oracle
     Then the oracle exits 0
+
+  # ------------------------------------------------------------------
+  # 07's cosmetic rows under teoz, read through the paint steps (plan 318
+  # slice 8). Each draws what its transcript records and moves nothing: the
+  # canvas is the plain diagram's, measured 2026-10-11 against the same
+  # source with the skinparam removed (1.2026.3 / 208af3a; every coordinate
+  # equal to three decimals, `SvgGeometry.difference`). The transcripts
+  # are classic-engine SVG; these are their teoz counterparts.
+
+  # T75 under teoz: the lifeline is stroked red; 155x170 as without it
+  @oracle
+  Scenario: sequenceLifeLineBorderColor strokes the lifelines and moves nothing
+    Given the diagram:
+      """
+      @startuml
+      !pragma teoz true
+      skinparam sequenceLifeLineBorderColor red
+      participant Alice
+      participant Bob
+      Alice -> Bob : hello world
+      Bob --> Alice : ok
+      @enduml
+      """
+    When it is run through the oracle as svg
+    Then the lifeline of "Alice" is stroked "#FF0000"
+    And the lifeline of "Bob" is stroked "#FF0000"
+    And the lifeline of "Alice" is stroked dashed 5,5
+    And message 1's arrow is stroked "#181818"
+    And the diagram is 155 by 170 pixels
+
+  # T77 under teoz: the shaft and head are red; 115x138 as without it
+  @oracle
+  Scenario: ArrowColor paints the arrow and moves nothing
+    Given the diagram:
+      """
+      @startuml
+      !pragma teoz true
+      skinparam ArrowColor red
+      Alice -> Bob : hi
+      @enduml
+      """
+    When it is run through the oracle as svg
+    Then message 1's arrow is stroked "#FF0000"
+    And message 1's arrow is filled "#FF0000"
+    And the text of message 1's label is filled "#000000"
+    And the lifeline of "Alice" is stroked "#181818"
+    And the diagram is 115 by 138 pixels
+
+  # T79 under teoz: a body rect filled #FFEEEE is drawn under the frame;
+  # nothing else changes (120x186)
+  @oracle
+  Scenario: sequenceGroupBodyBackgroundColor fills the group's body and moves nothing
+    Given the diagram:
+      """
+      @startuml
+      !pragma teoz true
+      skinparam sequenceGroupBodyBackgroundColor #FFEEEE
+      group g
+      Alice -> Bob : hi
+      end
+      @enduml
+      """
+    When it is run through the oracle as svg
+    Then the frame of the group at element 3 is filled "#FFEEEE"
+    And the frame of the group at element 3 is stroked "#000000"
+    And the diagram is 120 by 186 pixels
+
+  # Without the skinparam the frame has no body: the control for T79's step
+  @oracle
+  Scenario: A group with no body colour has no body
+    Given the diagram:
+      """
+      @startuml
+      !pragma teoz true
+      group g
+      Alice -> Bob : hi
+      end
+      @enduml
+      """
+    When it is run through the oracle as svg
+    Then the frame of the group at element 2 is filled "none"
+
+  # T124's key under teoz, with the stereotype hidden. T124 itself draws
+  # the stereotype, which the shard refuses until stereotyped heads are
+  # drawn (plan 318 backlog); hidden, the qualified key still fills the
+  # head red and leaves Bob's alone (115x138 as without it)
+  @oracle
+  Scenario: participantBackgroundColor<<X>> fills only the participant with that stereotype
+    Given the diagram:
+      """
+      @startuml
+      !pragma teoz true
+      skinparam participantBackgroundColor<<X>> red
+      hide stereotype
+      participant Alice <<X>>
+      Alice -> Bob : hi
+      @enduml
+      """
+    When it is run through the oracle as svg
+    Then the head of "Alice" is filled "#FF0000"
+    And the footbox of "Alice" is filled "#FF0000"
+    And the head of "Bob" is filled "#E2E2F0"
+    And the diagram is 115 by 138 pixels
+
+  # The control for the one above (coordinator, 2026-10-11): the same key
+  # on another stereotype leaves the head alone
+  @oracle
+  Scenario: participantBackgroundColor<<X>> leaves a participant of another stereotype alone
+    Given the diagram:
+      """
+      @startuml
+      !pragma teoz true
+      skinparam participantBackgroundColor<<X>> red
+      hide stereotype
+      participant Alice <<Y>>
+      Alice -> Bob : hi
+      @enduml
+      """
+    When it is run through the oracle as svg
+    Then the head of "Alice" is filled "#E2E2F0"
+
+  # T65 under teoz: #E2E2F0 becomes #E3E3E3; #181818 stays; 155x170
+  @oracle
+  Scenario: monochrome true greys every colour and moves nothing
+    Given the diagram:
+      """
+      @startuml
+      !pragma teoz true
+      skinparam monochrome true
+      participant Alice
+      participant Bob
+      Alice -> Bob : hello world
+      Bob --> Alice : ok
+      @enduml
+      """
+    When it is run through the oracle as svg
+    Then the head of "Alice" is filled "#E3E3E3"
+    And the head of "Alice" is stroked "#181818"
+    And message 1's arrow is stroked "#181818"
+    And the diagram's background is "#FFFFFF"
+    And the diagram is 155 by 170 pixels
+
+  # T66 under teoz: the palette inverts its greys; the background is black
+  @oracle
+  Scenario: monochrome reverse inverts the greys and moves nothing
+    Given the diagram:
+      """
+      @startuml
+      !pragma teoz true
+      skinparam monochrome reverse
+      Alice -> Bob : hi
+      @enduml
+      """
+    When it is run through the oracle as svg
+    Then the head of "Alice" is filled "#1C1C1C"
+    And the head of "Alice" is stroked "#E7E7E7"
+    And the text of the head of "Alice" is filled "#FFFFFF"
+    And message 1's arrow is stroked "#E7E7E7"
+    And the lifeline of "Alice" is stroked "#E7E7E7"
+    And the diagram's background is "#000000"
+    And the diagram is 115 by 138 pixels
+
+
+  # T29 under teoz: the shaft goes 1 -> 4; the head polygon keeps stroke 1; 155x170
+  @oracle
+  Scenario: sequenceArrowThickness thickens the shaft and moves nothing
+    Given the diagram:
+      """
+      @startuml
+      !pragma teoz true
+      skinparam sequenceArrowThickness 4
+      participant Alice
+      participant Bob
+      Alice -> Bob : hello world
+      Bob --> Alice : ok
+      @enduml
+      """
+    When it is run through the oracle as svg
+    Then message 1's arrow is stroked 4 wide
+    And message 2's arrow is stroked 4 wide
+    And message 2's arrow is stroked dashed 2,2
+    And the diagram is 155 by 170 pixels
+
+  # T30 under teoz: ArrowThickness is the same key as sequenceArrowThickness
+  @oracle
+  Scenario: ArrowThickness thickens the shaft as sequenceArrowThickness does
+    Given the diagram:
+      """
+      @startuml
+      !pragma teoz true
+      skinparam ArrowThickness 4
+      participant Alice
+      participant Bob
+      Alice -> Bob : hello world
+      Bob --> Alice : ok
+      @enduml
+      """
+    When it is run through the oracle as svg
+    Then message 1's arrow is stroked 4 wide
+    And the diagram is 155 by 170 pixels
+
+  # T31 under teoz: the block form strokes the shaft as the flat key does
+  @oracle
+  Scenario: A sequence block ArrowThickness thickens the shaft
+    Given the diagram:
+      """
+      @startuml
+      !pragma teoz true
+      skinparam sequence {
+        ArrowThickness 4
+      }
+      participant Alice
+      participant Bob
+      Alice -> Bob : hello world
+      Bob --> Alice : ok
+      @enduml
+      """
+    When it is run through the oracle as svg
+    Then message 1's arrow is stroked 4 wide
+    And the diagram is 155 by 170 pixels
+
+  # T43 under teoz: the participant rx goes 2.5 -> 10 on heads and footboxes; 155x170
+  @oracle
+  Scenario: RoundCorner rounds the participant boxes and moves nothing
+    Given the diagram:
+      """
+      @startuml
+      !pragma teoz true
+      skinparam RoundCorner 20
+      participant Alice
+      participant Bob
+      Alice -> Bob : hello world
+      Bob --> Alice : ok
+      @enduml
+      """
+    When it is run through the oracle as svg
+    Then the head of "Alice" has corners of radius 10
+    And the footbox of "Bob" has corners of radius 10
+    And the diagram is 155 by 170 pixels
+
+  # Without RoundCorner the participant rx is 2.5: the control for T43's step
+  @oracle
+  Scenario: A participant box has corners of radius 2.5 by default
+    Given the diagram:
+      """
+      @startuml
+      !pragma teoz true
+      participant Alice
+      participant Bob
+      Alice -> Bob : hello world
+      Bob --> Alice : ok
+      @enduml
+      """
+    When it is run through the oracle as svg
+    Then the head of "Alice" has corners of radius 2.5
+
+  # T44 under teoz: the participant stroke goes 0.5 -> 4; 155x170
+  @oracle
+  Scenario: sequenceParticipantBorderThickness thickens the participant boxes and moves nothing
+    Given the diagram:
+      """
+      @startuml
+      !pragma teoz true
+      skinparam sequenceParticipantBorderThickness 4
+      participant Alice
+      participant Bob
+      Alice -> Bob : hello world
+      Bob --> Alice : ok
+      @enduml
+      """
+    When it is run through the oracle as svg
+    Then the head of "Alice" is stroked 4 wide
+    And the footbox of "Bob" is stroked 4 wide
+    And the diagram is 155 by 170 pixels
+
+  # T45 under teoz: the block form, as T44
+  @oracle
+  Scenario: A sequence block ParticipantBorderThickness thickens the participant boxes
+    Given the diagram:
+      """
+      @startuml
+      !pragma teoz true
+      skinparam sequence {
+        ParticipantBorderThickness 4
+      }
+      Alice -> Bob : hi
+      @enduml
+      """
+    When it is run through the oracle as svg
+    Then the head of "Alice" is stroked 4 wide
+    And the head of "Alice" is filled "#E2E2F0"
+    And the diagram is 115 by 138 pixels
+
+  # T76 under teoz: every head and footbox name is underlined; the label is not; 115x138
+  @oracle
+  Scenario: sequenceParticipant underline underlines the names and moves nothing
+    Given the diagram:
+      """
+      @startuml
+      !pragma teoz true
+      skinparam sequenceParticipant underline
+      Alice -> Bob : hi
+      @enduml
+      """
+    When it is run through the oracle as svg
+    Then the text of the head of "Alice" is underlined
+    And the text of the footbox of "Bob" is underlined
+    And the text of message 1's label is not underlined
+    And the diagram is 115 by 138 pixels
+
+  # Without it no name is underlined: the control for T76's step
+  @oracle
+  Scenario: A participant name is not underlined by default
+    Given the diagram:
+      """
+      @startuml
+      !pragma teoz true
+      Alice -> Bob : hi
+      @enduml
+      """
+    When it is run through the oracle as svg
+    Then the text of the head of "Alice" is not underlined

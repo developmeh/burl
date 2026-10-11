@@ -19,15 +19,65 @@ module PlantUML::Render
       s == "-0" ? "0" : s
     end
 
+    # A colour the list will draw: six uppercase hex digits after `#`, or
+    # `NONE`. Every colour reaches the list through here, so nothing but
+    # those reaches a writer: since slice 8 a colour can come from the
+    # diagram's source (`skinparam ArrowColor`, `++ #red`), and a writer
+    # interpolating an unchecked one would write whatever the source said
+    # (burl-ff, 2026-10-11: a fill of `#FF0000"/><rect …` serialised to an
+    # element). It takes the forms `Render::Colour.parse?` reads -- the
+    # ones measured on the oracle: a name of `Colour::NAMES` in any case,
+    # 3- or 6-digit hex with or without `#`, `transparent`, `background`,
+    # `none` -- and refuses anything else by name.
+    struct Colour
+      getter value : String
+
+      def initialize(written : String)
+        @value = Render::Colour.parse?(written) || raise Refused.new("a colour #{written.inspect}")
+      end
+
+      def none? : Bool
+        @value == NONE
+      end
+
+      def ==(other : String) : Bool
+        @value == other
+      end
+
+      def to_s(io : IO) : Nil
+        @value.to_s(io)
+      end
+
+      def self.from(c : Colour | String) : Colour
+        c.is_a?(Colour) ? c : new(c)
+      end
+    end
+
     # A stroke: its colour (or `NONE`, which the oracle writes as
     # `stroke:none` and is not the same as no stroke), width, and dash
     # pattern, on and off lengths from offset 0.
-    record Stroke, colour : String, width : Float64, dash : Array(Float64)? = nil
+    struct Stroke
+      getter colour : Colour
+      getter width : Float64
+      getter dash : Array(Float64)?
+
+      def initialize(colour : Colour | String, @width : Float64, @dash : Array(Float64)? = nil)
+        @colour = Colour.from(colour)
+      end
+    end
 
     # What a shape is painted with. `fill` is a colour, `NONE`, or nil
     # for no fill attribute at all; `fill_opacity` is set only where the
     # oracle writes one (the lifelines' invisible hit boxes, 0).
-    record Paint, fill : String? = nil, stroke : Stroke? = nil, fill_opacity : Float64? = nil
+    struct Paint
+      getter fill : Colour?
+      getter stroke : Stroke?
+      getter fill_opacity : Float64?
+
+      def initialize(fill : Colour | String | Nil = nil, @stroke : Stroke? = nil, @fill_opacity : Float64? = nil)
+        @fill = fill.try { |c| Colour.from(c) }
+      end
+    end
 
     alias Point = {Float64, Float64}
 
@@ -94,11 +144,12 @@ module PlantUML::Render
       getter weight : Int32?
       getter style : String?
       getter decoration : String?
-      getter fill : String
+      getter fill : Colour
 
       def initialize(text : String, @x, @y, @size, @width, @family = "sans-serif", @weight = nil,
-                     @style = nil, @decoration = nil, @fill = "#000000")
+                     @style = nil, @decoration = nil, fill : Colour | String = "#000000")
         @text = PlantUML::Render::Text.as_drawn(text)
+        @fill = Colour.from(fill)
       end
 
       def bold? : Bool
@@ -127,10 +178,11 @@ module PlantUML::Render
       getter width : Int32
       getter height : Int32
       getter kind : String
-      getter background : String?
+      getter background : Colour?
       getter items : Array(Prim)
 
-      def initialize(@width, @height, @items, @kind = "SEQUENCE", @background = "#FFFFFF")
+      def initialize(@width, @height, @items, @kind = "SEQUENCE", background : Colour | String | Nil = "#FFFFFF")
+        @background = background.try { |c| Colour.from(c) }
       end
 
       # Every primitive, groups opened, in drawing order.

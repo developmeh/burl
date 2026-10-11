@@ -376,6 +376,9 @@ module PlantUML::Render
     property diagram_height : Float64 = 0.0
     property legend : LegendDraw? = nil
 
+    # The paint of every role on this layout's diagram (plan 318 slice 8).
+    getter paints : Paints { Paints.for(@context.diagram) }
+
     def initialize(@width, @height, @columns, @tiles, @ox, @oy, @context)
       @diagram_width, @diagram_height = @width, @height
     end
@@ -490,8 +493,10 @@ module PlantUML::Render
       {"title" => d.title, "header" => d.header, "footer" => d.footer, "caption" => d.caption}.each do |what, value|
         raise Refused.new(what) if value
       end
+      Skin.check(d)
       d.skinparams.each_key do |key|
-        raise Refused.new("skinparam #{key}") unless ACCEPTED_SKINPARAMS.includes?(Skinparam.normalize(key))
+        next if ACCEPTED_SKINPARAMS.includes?(Skinparam.normalize(key)) || Skin.drawn?(key)
+        raise Refused.new("skinparam #{key}")
       end
       UnlinkedFold.columns(d).each { |p| participant(p, d.hides.stereotype?) }
     end

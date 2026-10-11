@@ -1,0 +1,341 @@
+require "./colour"
+
+module PlantUML::Render
+  # What 07's cosmetic skinparams paint, resolved for one diagram: a
+  # colour, a stroke width, a dash or a corner for each *role* the
+  # emitter draws (plan 318 slice 8). It knows nothing of SVG; the
+  # emitter asks it, and so does the instrument that reads the emitter's
+  # output back (`OracleGeometry`), which keys on these same paints.
+  #
+  # **A role is an element and a property** (`{"arrow", LINE}`), as
+  # PlantUML's style tree has them. `KEYS` says which roles each
+  # normalised skinparam key sets, after `FromSkinparamToStyle`'s table
+  # (1.2026.3) and checked key by key against the teoz oracle on
+  # 2026-10-11: each key was set alone on a diagram drawing every
+  # element, and the SVG compared with the plain one. `ROOT` keys
+  # (`defaultFontColor`, `RoundCorner`) reach the property on every
+  # element.
+  #
+  # **The last one written wins**, wherever in the tree it sits, and a
+  # `<<stereotype>>`-qualified key beats every unqualified one. Measured
+  # 2026-10-11, in both orders: `defaultFontColor` and
+  # `participantFontColor`; `RoundCorner` and `participantRoundCorner`;
+  # `noteBackgroundColor` and `hnoteBackgroundColor`;
+  # `sequenceLifeLineBorderColor` and `sequenceDelayBorderColor` on a
+  # delay; `participantBackgroundColor` and
+  # `participantBackgroundColor<<X>>` (the qualified one wins either way,
+  # and `<<x>>` matches `<<X>>`). In one order: `defaultFontColor` after
+  # `arrowFontColor`, `RoundCorner` after `legendBorderRoundCorner`.
+  class Skin
+    FILL      = :fill
+    LINE      = :line
+    THICKNESS = :thickness
+    FONT      = :font
+    ROUND     = :round
+    STYLE     = :style
+
+    alias Role = {String, Symbol}
+
+    # The participant kinds, each its own element (`addMagic`).
+    KINDS = %w(participant actor boundary control collections database entity queue)
+
+    # The note shapes. A `note…` key reaches all three, an `hnote…` or
+    # `rnote…` key only its own (`noteBackgroundColor` filled the note's
+    # path and fold, the hnote's polygon and the rnote's rect).
+    NOTES = %w(note hnote rnote)
+
+    KEYS = {} of String => Array(Role)
+
+    # The defaults: what the emitter draws with no skinparam (T1 and the
+    # 2026-10-11 corpus). A role with no default here is not drawn unless
+    # set (a group's body, a ref's body, the document's background rect).
+    DEFAULTS = {} of Role => String
+
+    private def self.key(name : String, *roles : Role) : Nil
+      (KEYS[name] ||= [] of Role).concat(roles.to_a)
+    end
+
+    KINDS.each do |k|
+      key("#{k}backgroundcolor", {k, FILL})
+      key("#{k}bordercolor", {k, LINE})
+      key("#{k}borderthickness", {k, THICKNESS})
+      key("#{k}fontcolor", {k, FONT})
+      key("#{k}roundcorner", {k, ROUND})
+      key("#{k}borderstyle", {k, STYLE})
+      DEFAULTS[{k, FILL}] = "#E2E2F0"
+      DEFAULTS[{k, LINE}] = "#181818"
+      DEFAULTS[{k, THICKNESS}] = "0.5"
+    end
+    DEFAULTS[{"participant", ROUND}] = "5"
+
+    {"backgroundcolor" => FILL, "bordercolor" => LINE, "borderthickness" => THICKNESS, "fontcolor" => FONT}.each do |suffix, prop|
+      NOTES.each { |n| key("note#{suffix}", {n, prop}) }
+    end
+    %w(hnote rnote).each do |n|
+      key("#{n}backgroundcolor", {n, FILL})
+      key("#{n}bordercolor", {n, LINE})
+      key("#{n}borderthickness", {n, THICKNESS})
+      key("#{n}fontcolor", {n, FONT})
+      key("#{n}borderstyle", {n, STYLE})
+      key("#{n}roundcorner", {n, ROUND})
+    end
+    NOTES.each do |n|
+      DEFAULTS[{n, FILL}] = "#FEFFDD"
+      DEFAULTS[{n, LINE}] = "#181818"
+      DEFAULTS[{n, THICKNESS}] = "0.5"
+    end
+
+    # The lifeline's colour also strokes the delay's dotted lifeline and
+    # the destroy cross (`sequenceLifeLineBorderColor`: the dashed and
+    # dotted lines and both cross strokes, measured).
+    key("sequencelifelinebordercolor", {"lifeline", LINE}, {"delay", LINE}, {"cross", LINE})
+    key("sequencelifelinebackgroundcolor", {"activation", FILL})
+    key("sequencedelaybordercolor", {"delay", LINE})
+    key("sequencedelayfontcolor", {"delay", FONT})
+    DEFAULTS[{"lifeline", LINE}] = "#181818"
+    DEFAULTS[{"delay", LINE}] = "#181818"
+    DEFAULTS[{"cross", LINE}] = "#A80036"
+    DEFAULTS[{"activation", FILL}] = "#FFFFFF"
+    DEFAULTS[{"activation", LINE}] = "#181818"
+
+    key("arrowcolor", {"arrow", LINE})
+    key("arrowthickness", {"arrow", THICKNESS})
+    key("arrowstyle", {"arrow", STYLE})
+    key("arrowfontcolor", {"arrow", FONT})
+    DEFAULTS[{"arrow", LINE}] = "#181818"
+    DEFAULTS[{"arrow", THICKNESS}] = "1"
+
+    # A group: the border strokes the frame, the tab and the else line;
+    # its thickness reaches the frame only (the tab stays 1.5); the
+    # header's font is the tab's name, the group's own font its `[label]`.
+    key("sequencegroupbordercolor", {"group", LINE})
+    key("sequencegroupborderthickness", {"group", THICKNESS})
+    key("sequencegroupbackgroundcolor", {"groupheader", FILL})
+    key("sequencegroupbodybackgroundcolor", {"groupbody", FILL})
+    key("sequencegroupfontcolor", {"group", FONT})
+    key("sequencegroupheaderfontcolor", {"groupheader", FONT})
+    DEFAULTS[{"group", LINE}] = "#000000"
+    DEFAULTS[{"group", THICKNESS}] = "1.5"
+    DEFAULTS[{"groupheader", FILL}] = "#EEEEEE"
+
+    key("sequencedividerbackgroundcolor", {"divider", FILL})
+    key("sequencedividerbordercolor", {"divider", LINE})
+    key("sequencedividerborderthickness", {"divider", THICKNESS})
+    key("sequencedividerfontcolor", {"divider", FONT})
+    DEFAULTS[{"divider", FILL}] = "#EEEEEE"
+    DEFAULTS[{"divider", LINE}] = "#000000"
+    DEFAULTS[{"divider", THICKNESS}] = "2"
+
+    key("sequencereferencebordercolor", {"reference", LINE})
+    key("sequencereferencebackgroundcolor", {"reference", FILL})
+    key("sequencereferenceheaderbackgroundcolor", {"referenceheader", FILL})
+    key("sequencereferencefontcolor", {"reference", FONT})
+    DEFAULTS[{"reference", LINE}] = "#000000"
+    DEFAULTS[{"reference", FILL}] = Colour::NONE
+    DEFAULTS[{"referenceheader", FILL}] = "#EEEEEE"
+
+    key("sequenceboxbordercolor", {"box", LINE})
+    key("sequenceboxbackgroundcolor", {"box", FILL})
+    key("sequenceboxfontcolor", {"box", FONT})
+    DEFAULTS[{"box", FILL}] = "#DDDDDD"
+    DEFAULTS[{"box", LINE}] = "#181818"
+
+    key("legendbordercolor", {"legend", LINE})
+    key("legendbackgroundcolor", {"legend", FILL})
+    key("legendfontcolor", {"legend", FONT})
+    key("legendborderthickness", {"legend", THICKNESS})
+    key("legendborderroundcorner", {"legend", ROUND})
+    DEFAULTS[{"legend", FILL}] = "#DDDDDD"
+    DEFAULTS[{"legend", LINE}] = "#000000"
+    DEFAULTS[{"legend", THICKNESS}] = "1"
+    DEFAULTS[{"legend", ROUND}] = "15"
+
+    key("backgroundcolor", {"document", FILL})
+
+    # Keys that reach one property on every element.
+    ROOT = {"defaultfontcolor" => FONT, "roundcorner" => ROUND}
+
+    DEFAULT_FONT = "#000000"
+
+    # The keys the emitter draws, normalised (`Skinparam.normalize`): the
+    # 93 "cosmetic, drawn" keys of 07's *Under teoz: the cosmetic rows, key
+    # by key* (`sequenceArrowColor` and `arrowColor` are one key here).
+    # `KEYS` says what a key reaches; this says which the shard honours.
+    # The rest of `KEYS` is refused by name as any undrawn key is: a key
+    # that only colours a refused element (`…StereotypeFontColor`), one
+    # that changes nothing (`actorRoundCorner`), one that moves something
+    # (`actorBorderThickness`).
+    DRAWN = Set(String).new
+
+    KINDS.each do |k|
+      %w(backgroundcolor bordercolor fontcolor borderstyle).each { |p| DRAWN << "#{k}#{p}" }
+      DRAWN << "#{k}borderthickness" unless k == "actor"
+    end
+    DRAWN.concat(%w(participantroundcorner collectionsroundcorner hnoteborderstyle rnoteborderstyle rnoteroundcorner))
+    NOTES.each { |n| %w(backgroundcolor bordercolor fontcolor borderthickness).each { |p| DRAWN << "#{n}#{p}" } }
+    DRAWN.concat(%w(arrowcolor arrowfontcolor arrowthickness arrowstyle
+      sequencelifelinebordercolor sequencelifelinebackgroundcolor sequencedelaybordercolor sequencedelayfontcolor
+      sequencegroupbordercolor sequencegroupbackgroundcolor sequencegroupbodybackgroundcolor
+      sequencegroupborderthickness sequencegroupfontcolor sequencegroupheaderfontcolor
+      sequencedividerbackgroundcolor sequencedividerbordercolor sequencedividerborderthickness sequencedividerfontcolor
+      sequencereferencebordercolor sequencereferencebackgroundcolor sequencereferenceheaderbackgroundcolor
+      sequencereferencefontcolor sequenceboxbordercolor sequenceboxbackgroundcolor sequenceboxfontcolor
+      legendbordercolor legendbackgroundcolor legendfontcolor legendborderthickness legendborderroundcorner
+      backgroundcolor defaultfontcolor roundcorner monochrome participant))
+
+    # Whether the shard draws `key` (as written). A `<<stereotype>>`
+    # qualifies only a participant kind's own keys, as `addMagic` makes
+    # them; on any other key it is not drawn.
+    def self.drawn?(key : String) : Bool
+      k = Skinparam.normalize(key)
+      if m = /\A(.*)<<.*>>\z/.match(k)
+        k = m[1]
+        return false unless KINDS.any? { |kind| k.starts_with?(kind) }
+      end
+      DRAWN.includes?(k)
+    end
+
+    # Every drawn key's value read as its role reads it, so a value no role
+    # can draw is refused before anything is laid out, naming key and
+    # value; and the one context refusal: `RoundCorner` bends a note's
+    # outline and fold and a group's or ref's tab into arcs (measured
+    # 2026-10-11), which the shard does not draw, so it is refused with
+    # any of those, naming the element.
+    def self.check(d : Diagram) : Nil
+      skin = Skin.for(d)
+      skin.monochrome
+      d.elements.each do |el|
+        next unless el.is_a?(Skinparam) && drawn?(el.key)
+        k = el.normalized_key.sub(/<<.*>>\z/, "")
+        case k
+        when "monochrome"  then nil
+        when "participant" then skin.underline?
+        when /color\z/     then Colour.parse(el.value, "skinparam #{el.key}", el.line_number)
+        when /style\z/     then skin.dash_of(el)
+        else
+          n = el.value.strip.to_f?
+          raise Refused.new("skinparam #{el.key} #{el.value.strip}", el.line_number) unless n && n >= 0
+        end
+      end
+      return unless d.elements.any? { |el| el.is_a?(Skinparam) && el.normalized_key == "roundcorner" }
+      d.elements.each do |el|
+        what = case el
+               when Note       then "a note" if el.shape.folded?
+               when GroupStart then "a group"
+               when Ref        then "a ref"
+               end
+        raise Refused.new("skinparam RoundCorner with #{what}", el.line_number) if what
+      end
+    end
+
+    getter diagram : Diagram
+
+    def initialize(@diagram)
+    end
+
+    def self.for(d : Diagram) : Skin
+      new(d)
+    end
+
+    # Every skinparam element of the diagram that sets `role`, in source
+    # order, with the stereotype it is qualified by.
+    private def writes(role : Role) : Array({Skinparam, String?})
+      found = [] of {Skinparam, String?}
+      @diagram.elements.each do |el|
+        next unless el.is_a?(Skinparam)
+        k = el.normalized_key
+        stereo = nil
+        if m = /\A(.*)<<(.*)>>\z/.match(k)
+          k, stereo = m[1], m[2].strip
+        end
+        hit = KEYS[k]?.try(&.includes?(role)) || ROOT[k]? == role[1]
+        found << {el, stereo} if hit
+      end
+      found
+    end
+
+    # The raw value last written for `role`: a stereotype-qualified one
+    # matching `stereotype` first, else the last unqualified one, else nil.
+    def raw(element : String, prop : Symbol, stereotype : String? = nil) : Skinparam?
+      w = writes({element, prop})
+      if stereotype
+        s = stereotype.downcase
+        w.reverse_each { |el, st| return el if st && st == s }
+      end
+      w.reverse_each { |el, st| return el unless st }
+      nil
+    end
+
+    # A colour role, through `monochrome`: the hex (or `none`) to draw.
+    def colour(element : String, prop : Symbol, stereotype : String? = nil) : String?
+      v = if el = raw(element, prop, stereotype)
+            Colour.parse(el.value, "skinparam #{el.key}", el.line_number)
+          elsif prop == FONT
+            DEFAULT_FONT
+          else
+            DEFAULTS[{element, prop}]?
+          end
+      v && mono(v)
+    end
+
+    def colour!(element : String, prop : Symbol, stereotype : String? = nil) : String
+      colour(element, prop, stereotype) || raise "no default #{element} #{prop}"
+    end
+
+    # A number role (a stroke width, a corner): the value written, or the
+    # default. A width of `4` prints as `4`, `0.5` as `0.5`.
+    def number(element : String, prop : Symbol, stereotype : String? = nil) : Float64?
+      if el = raw(element, prop, stereotype)
+        n = el.value.strip.to_f?
+        raise Refused.new("skinparam #{el.key} #{el.value.strip}", el.line_number) unless n && n >= 0
+        n
+      else
+        DEFAULTS[{element, prop}]?.try(&.to_f)
+      end
+    end
+
+    # A border style as a dash: `dashed` is 7,7 and `dotted` 1,1 (measured;
+    # Java maps `dotted` to "1;3" and draws 1,1). nil is solid.
+    def dash(element : String, stereotype : String? = nil) : {Float64, Float64}?
+      el = raw(element, STYLE, stereotype) || return nil
+      dash_of(el)
+    end
+
+    def dash_of(el : Skinparam) : {Float64, Float64}
+      case el.value.strip.downcase
+      when "dashed" then {7.0, 7.0}
+      when "dotted" then {1.0, 1.0}
+      else               raise Refused.new("skinparam #{el.key} #{el.value.strip}", el.line_number)
+      end
+    end
+
+    # `skinparam monochrome true` or `reverse`, else nil.
+    def monochrome : Symbol?
+      v = nil
+      @diagram.elements.each { |el| v = el.value.strip.downcase if el.is_a?(Skinparam) && el.normalized_key == "monochrome" }
+      case v
+      when nil, "false" then nil
+      when "true"       then :grey
+      when "reverse"    then :reverse
+      else                   raise Refused.new("skinparam monochrome #{v}")
+      end
+    end
+
+    def mono(hex : String) : String
+      case monochrome
+      when :grey    then Colour.mono(hex, false)
+      when :reverse then Colour.mono(hex, true)
+      else               hex
+      end
+    end
+
+    # `skinparam sequenceParticipant underline` (normalised `participant`):
+    # every head and footbox name underlined, nothing moved (T76).
+    def underline? : Bool
+      v = nil
+      @diagram.elements.each { |el| v = el.value.strip.downcase if el.is_a?(Skinparam) && el.normalized_key == "participant" }
+      return false if v.nil?
+      v == "underline" || raise Refused.new("skinparam sequenceParticipant #{v}")
+    end
+  end
+end

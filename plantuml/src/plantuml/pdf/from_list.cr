@@ -19,9 +19,29 @@ module PlantUML::PDF
     @used = {"F1" => Set(Int32){0}, "F2" => Set(Int32){0}}
     @unicode = {"F1" => {} of Int32 => String, "F2" => {} of Int32 => String}
 
+    # Noto Sans's underline, from the pinned font's `post` table
+    # (noto-fonts 2026.07.01: underlinePosition -100, underlineThickness 50,
+    # per 1000; read 2026-10-11, since the pruned copy drops `post`): the
+    # line is centred 0.1 em under the baseline, 0.05 em thick, across the
+    # run's width, as an SVG renderer draws `text-decoration="underline"`
+    # (`sequenceParticipant underline`, 07 T76).
+    UNDERLINE_OFFSET    =  0.1
+    UNDERLINE_THICKNESS = 0.05
+
     def initialize(doc : DL::Document)
       @width, @height = doc.width.to_f, doc.height.to_f
+      background(doc)
       doc.each_shape { |p| element(p) }
+    end
+
+    # The SVG's `background:` paints the whole canvas: white, which a PDF
+    # page already is, unless a skinparam set it (`monochrome reverse`
+    # makes it black and draws no rect; any other colour draws one too,
+    # which paints over this with the same colour).
+    private def background(doc : DL::Document) : Nil
+      return unless (bg = doc.background) && bg.value != "#FFFFFF"
+      return unless fill = rgb(bg)
+      @ops << "q\n" << fill << " rg 0 0 " << f(@width) << " " << f(@height) << " re f\nQ\n"
     end
 
     # A value as the SVG prints it.
@@ -37,7 +57,8 @@ module PlantUML::PDF
       PlantUML::Render::DL.num(v)
     end
 
-    private def rgb(c : String?) : String?
+    private def rgb(colour : DL::Colour?) : String?
+      c = colour.try(&.value)
       return nil if c.nil? || c == DL::NONE
       h = c.lchop('#')
       h = h.chars.map { |ch| "#{ch}#{ch}" }.join if h.size == 3
@@ -149,6 +170,9 @@ module PlantUML::PDF
     # its width as SVG's `lengthAdjust="spacing"` spreads it.
     private def text(t : DL::Text) : Nil
       raise NotDrawn.new("#{t.family} text") unless t.family == "sans-serif"
+      if (d = t.decoration) && d != "underline"
+        raise NotDrawn.new("text-decoration #{d}")
+      end
       italic = t.style.try(&.!=("normal")) || false
       fill = rgb(t.fill) || "0 0 0"
       @ops << fill << " rg\n"
@@ -179,6 +203,13 @@ module PlantUML::PDF
       @ops << pt(t.x, t.y) << " Td <"
       gids.each { |g| @ops << g.to_s(16).rjust(4, '0') }
       @ops << "> Tj ET\n"
+      underline(t, size, (want = t.width) ? q(want) : natural) if t.decoration == "underline"
+    end
+
+    private def underline(t : DL::Text, size : Float64, width : Float64) : Nil
+      thick = size * UNDERLINE_THICKNESS
+      bottom = y(t.y + size * UNDERLINE_OFFSET + thick / 2)
+      @ops << f(q(t.x)) << " " << f(bottom) << " " << f(width) << " " << f(thick) << " re f\n"
     end
 
     def pdf : Bytes

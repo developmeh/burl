@@ -1,0 +1,133 @@
+participantBackgroundColor
+participantBorderColor
+participantFontColor
+participantStereotypeFontColor
+participantBorderThickness	4
+participantRoundCorner	20
+participantDiagonalCorner	10
+participantBorderStyle	dashed
+actorBackgroundColor
+actorBorderColor
+actorFontColor
+actorStereotypeFontColor
+actorBorderThickness	4
+actorRoundCorner	20
+actorDiagonalCorner	10
+actorBorderStyle	dashed
+boundaryBackgroundColor
+boundaryBorderColor
+boundaryFontColor
+boundaryStereotypeFontColor
+boundaryBorderThickness	4
+boundaryRoundCorner	20
+boundaryDiagonalCorner	10
+boundaryBorderStyle	dashed
+controlBackgroundColor
+controlBorderColor
+controlFontColor
+controlStereotypeFontColor
+controlBorderThickness	4
+controlRoundCorner	20
+controlDiagonalCorner	10
+controlBorderStyle	dashed
+collectionsBackgroundColor
+collectionsBorderColor
+collectionsFontColor
+collectionsStereotypeFontColor
+collectionsBorderThickness	4
+collectionsRoundCorner	20
+collectionsDiagonalCorner	10
+collectionsBorderStyle	dashed
+databaseBackgroundColor
+databaseBorderColor
+databaseFontColor
+databaseStereotypeFontColor
+databaseBorderThickness	4
+databaseRoundCorner	20
+databaseDiagonalCorner	10
+databaseBorderStyle	dashed
+entityBackgroundColor
+entityBorderColor
+entityFontColor
+entityStereotypeFontColor
+entityBorderThickness	4
+entityRoundCorner	20
+entityDiagonalCorner	10
+entityBorderStyle	dashed
+queueBackgroundColor
+queueBorderColor
+queueFontColor
+queueStereotypeFontColor
+queueBorderThickness	4
+queueRoundCorner	20
+queueDiagonalCorner	10
+queueBorderStyle	dashed
+hnoteBackgroundColor
+hnoteBorderColor
+hnoteFontColor
+hnoteStereotypeFontColor
+hnoteBorderThickness	4
+hnoteRoundCorner	20
+hnoteDiagonalCorner	10
+hnoteBorderStyle	dashed
+rnoteBackgroundColor
+rnoteBorderColor
+rnoteFontColor
+rnoteStereotypeFontColor
+rnoteBorderThickness	4
+rnoteRoundCorner	20
+rnoteDiagonalCorner	10
+rnoteBorderStyle	dashed
+sequenceStereotypeFontColor
+SequenceReferenceBorderColor
+SequenceReferenceBackgroundColor
+sequenceReferenceHeaderBackgroundColor
+sequenceReferenceFontColor
+SequenceGroupBorderColor
+SequenceGroupBackgroundColor
+SequenceGroupBodyBackgroundColor
+SequenceGroupFontColor
+SequenceGroupHeaderFontColor
+SequenceBoxBorderColor
+SequenceBoxBackgroundColor
+SequenceBoxFontColor
+SequenceLifeLineBorderColor
+SequenceLifeLineBackgroundColor
+sequenceDelayFontColor
+sequenceDelayBorderColor
+sequenceDividerBackgroundColor
+sequenceDividerBorderColor
+sequenceDividerFontColor
+noteBorderColor
+noteBackgroundColor
+noteFontColor
+arrowColor
+arrowFontColor
+arrowHeadColor
+defaultFontColor
+BackgroundColor
+legendBorderColor
+legendBackgroundColor
+legendFontColor
+participantClickableBackgroundColor
+sequenceNewpageSeparatorColor
+sequenceArrowColor
+sequenceLifeLineBorderThickness	4
+sequenceGroupBorderThickness	4
+sequenceDividerBorderThickness	4
+noteBorderThickness	4
+arrowThickness	4
+arrowStyle	dashed
+roundCorner	20
+legendBorderThickness	4
+legendBorderRoundCorner	20
+monochrome	true
+monochrome	reverse
+sequenceParticipant	underline
+noteShadowing	false
+noteBorderStyle	dashed
+noteRoundCorner	20
+noteShadowing	false
+noteDiagonalCorner	10
+noteTextAlignment	right
+noteFontStyle	bold

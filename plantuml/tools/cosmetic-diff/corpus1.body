@@ -1,0 +1,38 @@
+box "Bx"
+participant Alice
+end box
+actor Act
+participant Bob
+database Db
+boundary Bd
+control Ct
+entity En
+collections Co
+queue Qu
+Alice -> Bob : hello
+activate Bob
+Bob --> Alice : ok
+deactivate Bob
+Alice -> Alice : self
+Act -> Db : x
+Bd -> Ct : y
+En -> Co : z
+Co -> Qu : w
+note left of Alice : n1
+hnote over Bob : n2
+rnote right of Bob : n3
+group g [lbl]
+Alice -> Bob : in
+end
+== div ==
+Alice -> Bob : m
+...
+Bob -> Alice : m2
+ref over Alice, Bob : r
+Alice -> Bob : m3
+create C
+Alice -> C : new
+Alice -> C !! : bye
+legend
+L
+endlegend

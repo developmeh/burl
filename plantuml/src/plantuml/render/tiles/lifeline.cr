@@ -58,14 +58,16 @@ module PlantUML::Render
 
     # Its cross, in tile order: the oracle draws it with the tiles.
     def draw(layout : Layout, sink : DL::Sink) : Nil
-      Draw.cross(sink.body, layout.context.column(@participant).x, layout.cy(@top) + ActivationGeometry::CROSS_HALF)
+      Draw.cross(sink.body, layout.context.column(@participant).x, layout.cy(@top) + ActivationGeometry::CROSS_HALF, layout.paints)
     end
   end
 
   # One bar as drawn, on the canvas: a whole bar, or one piece of a bar a
   # delay cuts (A10, T60), open at the end the delay cuts.
+  # `colour` is the opening event's `#colour` as written (`++ #red`,
+  # `activate B #red`), unresolved; nil when it has none.
   record DrawnBar, participant : String, column : Int32, rect : Rect, level : Int32,
-    top_open : Bool = false, bottom_open : Bool = false
+    top_open : Bool = false, bottom_open : Bool = false, colour : String? = nil
 
   # One destroy cross as drawn: its centre on the canvas.
   # One destroy cross as drawn: its centre on the canvas; `free` for a
@@ -107,7 +109,7 @@ module PlantUML::Render
           end
           if r = bar_rect(layout, ctx, tiles, col, b, start)
             pieces(r, layout.lifeline_breaks).each do |piece, top_open, bottom_open|
-              found << DrawnBar.new(col.participant.id, col.index, piece, b.level, top_open, bottom_open)
+              found << DrawnBar.new(col.participant.id, col.index, piece, b.level, top_open, bottom_open, b.opening.color)
             end
           end
         end
@@ -448,11 +450,15 @@ module PlantUML::Render
       end
     end
 
-    # A bar's `#colour` (`++ #red`, `activate B #red`) is not drawn yet:
-    # refused by name, not dropped.
+    # A bar's `#colour` (`++ #red`, `activate B #red`) fills it (plan 318
+    # slice 8; burl-3a's k8a-k8c and burl-fb, 2026-10-11: fill only, the
+    # geometry an uncoloured bar's, a second `#line` colour ignored). One
+    # the oracle does not draw as a colour is refused by name, not
+    # dropped: a gradient (the oracle refuses it), `automatic` (it crashes).
     private def self.colour_check(ctx : Context) : Nil
-      if coloured = ctx.activation.events.find(&.color)
-        raise Refused.new("a coloured activation", ctx.diagram.elements[coloured.raised].line_number)
+      ctx.activation.events.each do |e|
+        next unless (c = e.color) && Colour.parse?(c).nil?
+        raise Refused.new("a coloured activation #{c}", ctx.diagram.elements[e.raised].line_number)
       end
     end
 
@@ -606,23 +612,20 @@ module PlantUML::Render
   MessageTile.accepts_activation = true
 
   module Draw
-    BAR       = DL::Paint.new(fill: "#FFFFFF", stroke: DL::Stroke.new("#181818", 1.0))
-    BAR_PIECE = DL::Paint.new(fill: "#FFFFFF", stroke: DL::Stroke.new("#FFFFFF", 1.0))
-    BAR_EDGE  = DL::Paint.new(stroke: DL::Stroke.new("#181818", 1.0))
-    CROSS     = DL::Paint.new(stroke: DL::Stroke.new("#A80036", 2.0))
-
     # A bar in its own untitled group, after its column's lifeline, as the
     # oracle draws it (measured 2026-10-05).
-    def self.bar(l : Prims, r : Rect) : Nil
-      l << DL::Group.new([DL::Rect.new(r.x, r.y, r.w, r.h, BAR)] of DL::Prim, title: "")
+    def self.bar(l : Prims, b : DrawnBar, p : Paints) : Nil
+      r = b.rect
+      l << DL::Group.new([DL::Rect.new(r.x, r.y, r.w, r.h, p.bar(b.colour))] of DL::Prim, title: "")
     end
 
-    # A piece of a bar a delay cuts (T60): a white-stroked rect, then its left
-    # and right edges, then whichever of its top and bottom is not open.
-    def self.bar_piece(l : Prims, b : DrawnBar) : Nil
+    # A piece of a bar a delay cuts (T60): a rect stroked in its own fill,
+    # then its left and right edges, then whichever of its top and bottom
+    # is not open.
+    def self.bar_piece(l : Prims, b : DrawnBar, p : Paints) : Nil
       r = b.rect
-      g = [DL::Rect.new(r.x, r.y, r.w, r.h, BAR_PIECE)] of DL::Prim
-      edge = ->(x1 : Float64, x2 : Float64, y1 : Float64, y2 : Float64) { g << DL::Line.new(x1, y1, x2, y2, BAR_EDGE) }
+      g = [DL::Rect.new(r.x, r.y, r.w, r.h, p.bar_piece(b.colour))] of DL::Prim
+      edge = ->(x1 : Float64, x2 : Float64, y1 : Float64, y2 : Float64) { g << DL::Line.new(x1, y1, x2, y2, p.bar_edge) }
       edge.call(r.x, r.x, r.y, r.bottom)
       edge.call(r.right, r.right, r.y, r.bottom)
       edge.call(r.x, r.right, r.y, r.y) unless b.top_open
@@ -630,21 +633,21 @@ module PlantUML::Render
       l << DL::Group.new(g, title: "")
     end
 
-    # A destroy cross: two width-2 `#A80036` strokes, falling then rising
-    # (T49, T69's order).
-    def self.cross(l : Prims, x : Float64, y : Float64) : Nil
+    # A destroy cross: two width-2 strokes (`#A80036`, or the lifeline's
+    # colour), falling then rising (T49, T69's order).
+    def self.cross(l : Prims, x : Float64, y : Float64, p : Paints) : Nil
       h = ActivationGeometry::CROSS_HALF
-      l << DL::Line.new(x - h, y - h, x + h, y + h, CROSS)
-      l << DL::Line.new(x - h, y + h, x + h, y - h, CROSS)
+      l << DL::Line.new(x - h, y - h, x + h, y + h, p.cross)
+      l << DL::Line.new(x - h, y + h, x + h, y - h, p.cross)
     end
   end
 
   # After each column's lifeline: its bars, then its crosses.
   Page::DRAWERS << ->(layout : Layout, sink : DL::Sink) do
     ActivationGeometry.bars(layout).each do |b|
-      b.top_open || b.bottom_open ? Draw.bar_piece(sink.after_lifeline(b.column), b) : Draw.bar(sink.after_lifeline(b.column), b.rect)
+      b.top_open || b.bottom_open ? Draw.bar_piece(sink.after_lifeline(b.column), b, layout.paints) : Draw.bar(sink.after_lifeline(b.column), b, layout.paints)
     end
-    ActivationGeometry.crosses(layout).each { |c| Draw.cross(sink.after_lifeline(c.column), c.x, c.y) unless c.free }
+    ActivationGeometry.crosses(layout).each { |c| Draw.cross(sink.after_lifeline(c.column), c.x, c.y, layout.paints) unless c.free }
     nil
   end
 

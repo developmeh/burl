@@ -31,9 +31,9 @@ module PlantUML::Render
           doc.items.each { |p| element(io, p) }
           io << "</svg>"
         else
-          background = doc.background.try { |b| "background:#{b};" }
+          background = doc.background.try { |b| "background:#{a(b)};" }
           io << %(<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" contentStyleType="text/css" )
-          io << %(data-diagram-type="#{doc.kind}" height="#{h}px" preserveAspectRatio="none" )
+          io << %(data-diagram-type="#{a(doc.kind)}" height="#{h}px" preserveAspectRatio="none" )
           io << %(style="width:#{w}px;height:#{h}px;#{background}" version="1.1" viewBox="0 0 #{w} #{h}" )
           io << %(width="#{w}px" zoomAndPan="magnify"><defs/><g>)
           doc.items.each { |p| element(io, p) }
@@ -49,7 +49,7 @@ module PlantUML::Render
 
     private def self.write(io : IO, p : DL::Group) : Nil
       io << "<g"
-      p.klass.try { |k| io << %( class="#{k}") }
+      p.klass.try { |k| io << %( class="#{a(k)}") }
       p.source_line.try { |l| io << %( data-source-line="#{l}") }
       io << ">"
       p.title.try { |t| io << (t.empty? ? "<title/>" : "<title>#{title(t)}</title>") }
@@ -108,12 +108,12 @@ module PlantUML::Render
     end
 
     private def self.write(io : IO, p : DL::Text) : Nil
-      io << %(<text fill="#{p.fill}" font-family="#{p.family}")
+      io << %(<text fill="#{a(p.fill)}" font-family="#{a(p.family)}")
       attr(io, "font-size", p.size)
-      p.style.try { |s| io << %( font-style="#{s}") }
+      p.style.try { |s| io << %( font-style="#{a(s)}") }
       p.weight.try { |w| io << %( font-weight="#{w}") }
       p.width.try { io << %( lengthAdjust="spacing") }
-      p.decoration.try { |d| io << %( text-decoration="#{d}") }
+      p.decoration.try { |d| io << %( text-decoration="#{a(d)}") }
       p.width.try { |w| attr(io, "textLength", w) }
       attr(io, "x", p.x)
       attr(io, "y", p.y)
@@ -129,13 +129,13 @@ module PlantUML::Render
     end
 
     private def self.fill(io : IO, paint : DL::Paint) : Nil
-      paint.fill.try { |f| io << %( fill="#{f}") }
+      paint.fill.try { |f| io << %( fill="#{a(f)}") }
       paint.fill_opacity.try { |o| io << %( fill-opacity="#{"%.5f" % o}") }
     end
 
     private def self.style(io : IO, paint : DL::Paint) : Nil
       return unless s = paint.stroke
-      io << %( style="stroke:#{s.colour};stroke-width:#{num(s.width)};)
+      io << %( style="stroke:#{a(s.colour)};stroke-width:#{num(s.width)};)
       s.dash.try { |d| io << "stroke-dasharray:" << d.join(',') { |v| num(v) } << ';' }
       io << '"'
     end
@@ -160,6 +160,29 @@ module PlantUML::Render
     # parser keeps it as two, which is not modelled here.
     def self.title(text : String) : String
       text.gsub { |ch| ch.ascii_alphanumeric? || ch.in?(' ', '-', '_', '.') ? ch : '.' }
+    end
+
+    # An attribute value as written between double quotes: the XML
+    # specials as entities. Every attribute this file writes passes
+    # through here, whatever produced the value (burl-ff, 2026-10-11:
+    # Paint, Stroke, Text, Group and Document strings went out raw, and a
+    # fill of `#FF0000"/><rect …` wrote an element). The values the
+    # renderer draws hold none of the four, so they are written as before,
+    # byte for byte; `DL::Colour` refuses a colour that would.
+    def self.a(value) : String
+      s = value.to_s
+      return s unless s.each_char.any? { |c| c.in?('&', '<', '>', '"') }
+      String.build do |io|
+        s.each_char do |c|
+          case c
+          when '&' then io << "&amp;"
+          when '<' then io << "&lt;"
+          when '>' then io << "&gt;"
+          when '"' then io << "&quot;"
+          else          io << c
+          end
+        end
+      end
     end
 
     # Four decimals, trailing zeros and a bare point dropped (`DL.num`).

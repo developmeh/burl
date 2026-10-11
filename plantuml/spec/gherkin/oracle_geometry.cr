@@ -3,6 +3,7 @@ require "./geometry_steps"
 require "./oracle_svg"
 require "../../src/plantuml/render/metrics"
 require "../../src/plantuml/render/font_tables"
+require "../../src/plantuml/render/skin"
 
 # What a `<ref>` is on the oracle's SVG: one recovery rule per ref kind.
 #
@@ -74,10 +75,15 @@ class OracleGeometry < GeometrySteps::Geometry
 
   getter svg : OracleSvg::Node
   getter diagram : PlantUML::Diagram
+  # The paints the recovery rules key on, resolved from the diagram's own
+  # skinparams (plan 318 slice 8). A spec hands in a default skin to show
+  # the rules go blind without it (the absence control).
+  getter skin : PlantUML::Render::Skin
   @prims = [] of Prim
   @last_lifeline : Float64? = nil
 
-  def initialize(@svg, @diagram)
+  def initialize(@svg, @diagram, skin : PlantUML::Render::Skin? = nil)
+    @skin = skin || PlantUML::Render::Skin.for(@diagram)
     collect(@svg, "")
   end
 
@@ -167,7 +173,7 @@ class OracleGeometry < GeometrySteps::Geometry
   # (`B order 30`, `C order 10`: A, C, B on both sides, 2026-10-05).
   def lifeline(id : String) : Box
     p = @diagram.participant?(id) || raise Failure.new("no participant #{id.inspect}")
-    want = OracleGeometry.title(p, @diagram.hides.stereotype?)
+    want = OracleGeometry.title(p, @diagram.hides.stereotype?, @skin.underline?)
     cols = lifeline_columns
     drawn = PlantUML::UnlinkedFold.columns(@diagram)
     n = drawn.index { |q| q.same?(p) } || raise Failure.new("#{id.inspect} is hidden (`hide unlinked`), so it has no lifeline")
@@ -180,9 +186,12 @@ class OracleGeometry < GeometrySteps::Geometry
     Box.new(Span.new(x, x), Span.new(lines.min_of(&.f("y1")), lines.max_of(&.f("y2"))))
   end
 
-  # A participant's lifeline title as the oracle writes it.
-  def self.title(p : PlantUML::Participant, hide_stereotype : Bool = false) : String
+  # A participant's lifeline title as the oracle writes it. Under
+  # `sequenceParticipant underline` the name carries `<u>` in front
+  # (`.u.Alice`, measured 2026-10-11).
+  def self.title(p : PlantUML::Participant, hide_stereotype : Bool = false, underline : Bool = false) : String
     text = (s = p.stereotype) && !hide_stereotype ? "<<#{s}>>" : p.name
+    text = "<u>#{text}" if underline
     text.gsub { |ch| ch.ascii_alphanumeric? || ch.in?(' ', '-', '_', '.') ? ch : '.' }
   end
 
@@ -202,6 +211,10 @@ class OracleGeometry < GeometrySteps::Geometry
   # lifeline whose x span contains the lifeline; **its footbox** is the
   # one below the lifeline's bottom (T7: heads at 10..32.946; T1 p02).
   private def head(id : String, foot : Bool) : Box?
+    head_node(id, foot).try { |n| OracleGeometry.bbox([n]) }
+  end
+
+  private def head_node(id : String, foot : Bool) : OracleSvg::Node?
     life = lifeline(id)
     x, top, bottom = life.x!.lo, life.y!.lo, life.y!.hi
     found = @prims.select do |p|
@@ -211,7 +224,7 @@ class OracleGeometry < GeometrySteps::Geometry
     end
     return nil if found.empty?
     raise Failure.new("#{found.size} rects could be the #{foot ? "footbox" : "head"} of #{id.inspect}") if found.size > 1
-    OracleGeometry.bbox([found[0].node])
+    found[0].node
   end
 
   # ------------------------------------------------------------ messages
@@ -235,8 +248,11 @@ class OracleGeometry < GeometrySteps::Geometry
   end
 
   # **The messages** are read off the stream outside the lifeline groups.
-  # A message shape is a `#181818` line of width 1, or a `#181818`-filled
-  # polygon. A shape continues the current message if its y is one of
+  # A message shape is a line in the arrow colour at the arrow thickness, or
+  # a polygon filled in the arrow colour: `#181818` and 1 by default, and
+  # the diagram's `ArrowColor` and `ArrowThickness` when set (`skin`;
+  # 07 T29, T77). The head polygon keeps stroke width 1 whatever the
+  # thickness (measured 2026-10-11). A shape continues the current message if its y is one of
   # that message's legs, or if it is the vertical leg joining a new y.
   # Any other shape starts a new message. Size-13 texts drawn straight
   # after a message's shapes are its label, one per line, and a bold one
@@ -313,12 +329,20 @@ class OracleGeometry < GeometrySteps::Geometry
     @diagram.elements.select { |el| el.is_a?(PlantUML::Message) || el.is_a?(PlantUML::Return) }
   end
 
+  private def arrow_colour : String
+    @skin.colour!("arrow", PlantUML::Render::Skin::LINE)
+  end
+
+  private def note_fills : Array(String?)
+    PlantUML::Render::Skin::NOTES.map { |k| @skin.colour(k, PlantUML::Render::Skin::FILL).as(String?) }
+  end
+
   private def message_shape?(n : OracleSvg::Node) : Bool
     case n.name
     when "line"
-      stroke(n) == "#181818" && n.style("stroke-width") == "1"
+      stroke(n) == arrow_colour && n.style("stroke-width").try(&.to_f?) == @skin.number("arrow", PlantUML::Render::Skin::THICKNESS)
     when "polygon"
-      n["fill"]? == "#181818"
+      n["fill"]? == arrow_colour
     else
       false
     end
@@ -449,7 +473,9 @@ class OracleGeometry < GeometrySteps::Geometry
     @diagram.elements.first(n).count(&.is_a?(T)) - 1
   end
 
-  # **A note's outline** is a `#FEFFDD`-filled path, polygon or rect: the
+  # **A note's outline** is a path, polygon or rect filled in a note colour
+  # (`#FEFFDD` by default; `noteBackgroundColor`, `hnote…`, `rnote…` when
+  # set, through `skin`): the
   # `note` path with its fold, an `hnote` hexagon, an `rnote` rect. The
   # fold's own path lies inside the outline drawn just before it and is
   # skipped (T26: 29 by 27 for `n`; T32: hexagon 32 by 25, rect 16 by
@@ -459,7 +485,7 @@ class OracleGeometry < GeometrySteps::Geometry
     outlines = [] of Box
     @prims.each do |p|
       s = p.node
-      next unless s.name.in?("path", "polygon", "rect") && s["fill"]? == "#FEFFDD"
+      next unless s.name.in?("path", "polygon", "rect") && note_fills.includes?(s["fill"]?)
       b = OracleGeometry.bbox([s])
       next if (last = outlines.last?) && inside?(b, last)
       outlines << b
@@ -474,7 +500,8 @@ class OracleGeometry < GeometrySteps::Geometry
     bx.lo <= ax.lo && ax.hi <= bx.hi && by.lo <= ay.lo && ay.hi <= by.hi
   end
 
-  # **A group's frame** is a `<rect fill="none">` with stroke width 1.5,
+  # **A group's frame** is a `<rect fill="none">` with the group's stroke
+  # width (1.5, or `sequenceGroupBorderThickness`, through `skin`),
   # matched to the group starts in order (T36: frame x 13, 61.412 tall;
   # T39: outer at 13, inner at 32). A `ref over` draws the same rect, but
   # its tab, a width-2 path, comes right after it, where a group draws
@@ -482,7 +509,7 @@ class OracleGeometry < GeometrySteps::Geometry
   def frame(n : Int32) : Box
     k = rank(n, PlantUML::GroupStart)
     frames = @prims.each_with_index.select do |p, i|
-      p.node.name == "rect" && p.node["fill"]? == "none" && p.node.style("stroke-width") == "1.5" &&
+      p.node.name == "rect" && p.node["fill"]? == "none" && p.node.style("stroke-width").try(&.to_f?) == @skin.number("group", PlantUML::Render::Skin::THICKNESS) &&
         !@prims[i + 1]?.try { |q| q.node.name == "path" && q.node.style("stroke-width") == "2" }
     end.map(&.[0]).to_a
     total = @diagram.elements.count(&.is_a?(PlantUML::GroupStart))
@@ -490,7 +517,8 @@ class OracleGeometry < GeometrySteps::Geometry
     OracleGeometry.bbox([frames[k].node])
   end
 
-  # **A destroy cross** is a pair of width-2 `#A80036` lines (T49: 18 by
+  # **A destroy cross** is a pair of width-2 lines in the cross colour
+  # (`#A80036`, or `sequenceLifeLineBorderColor`, through `skin`; T49: 18 by
   # 18), centred on its participant's innermost bar: on the lifeline at
   # depth 0 or 1, a multiple of 5 right of it deeper (T72). A stroke belongs
   # to the one lifeline it sits a multiple of 5 right of. Where it fits
@@ -500,10 +528,26 @@ class OracleGeometry < GeometrySteps::Geometry
   # 1.2026.8 draws a free destroy's cross with the tiles, after the last
   # lifeline group (burl-ff and burl-3a, 2026-10-05). None there means not
   # drawn (T50).
+  #
+  # "None there" is an answer a blind rule gives too, so the colour is
+  # cross-checked by shape: a width-2 line running 18 across and 18 down is
+  # a cross stroke whatever its colour, and one in a colour the skin did not
+  # predict is a failure, not an absent cross. (A `->x` end is the other
+  # width-2 diagonal teoz draws, 10 by 10 in the arrow colour; measured
+  # 2026-10-11.)
   def cross(id : String) : Box?
     x = lifeline(id).x!.lo
     others = PlantUML::UnlinkedFold.columns(@diagram).map(&.id).reject(&.==(id)).map { |o| lifeline(o).x!.lo }
-    strokes = @prims.select { |p| p.node.name == "line" && stroke(p.node) == "#A80036" && p.node.style("stroke-width") == "2" }
+    want = @skin.colour!("cross", PlantUML::Render::Skin::LINE)
+    diagonals = @prims.select do |p|
+      n = p.node
+      n.name == "line" && n.style("stroke-width") == "2" &&
+        ((n.f("x2") - n.f("x1")).abs - 18).abs < 0.01 && ((n.f("y2") - n.f("y1")).abs - 18).abs < 0.01
+    end
+    if stray = diagonals.find { |p| stroke(p.node) != want }
+      raise Failure.new("a cross stroke is drawn in #{stroke(stray.node).inspect}, where this diagram's skin predicts #{want}")
+    end
+    strokes = diagonals
     mine = strokes.compact_map do |p|
       c = (p.node.f("x1") + p.node.f("x2")) / 2
       next unless on_lifeline?(c, x)
@@ -550,6 +594,117 @@ class OracleGeometry < GeometrySteps::Geometry
       end
       Box.new(nil, Span.new(b.y!.lo, b.y!.lo))
     end
+  end
+
+  # ------------------------------------------------------------ paint
+
+  # **How a ref is painted** is read off the shapes its recovery rule
+  # found above, so a paint step cannot pass on a shape the geometry steps
+  # would not call that ref (plan 318 slice 8):
+  #
+  # - a head or footbox: its rect, and the texts inside it (the name);
+  # - a lifeline: its dashed lines; a delay's row: its dotted ones;
+  # - an arrow: the shaft's stroke and the head's fill, and its label's
+  #   texts; a self-loop: its legs; a label: its texts;
+  # - a bar, a cross, a note: the shapes whose box is that ref's box;
+  # - a group's frame: the frame rect's stroke, and the fill of the body
+  #   rect drawn under it with the same box (`sequenceGroupBodyBackground
+  #   Color`, measured 2026-10-11: drawn before the lifelines, `none` when
+  #   there is none).
+  #
+  # Every shape of a ref must agree on each field, or the step fails
+  # naming both values.
+  def paint(ref : GeometrySteps::Ref) : GeometrySteps::Paint
+    raise GeometrySteps::Unrecoverable.new("#{ref.text}: paint is read off a base ref, not an edge") if ref.inner
+    case ref.kind
+    when "head", "footbox"
+      n = head_node(ref.name.not_nil!, ref.kind == "footbox") || raise Failure.new("#{ref.text} is not drawn")
+      painted(ref, [n], texts_in(OracleGeometry.bbox([n])))
+    when "lifeline"
+      painted(ref, lifeline_lines(ref.name.not_nil!), [] of OracleSvg::Node)
+    when "arrow"
+      m = message(ref.n.not_nil!)
+      raise Failure.new("message #{ref.n} has #{m.ys.size} legs") unless m.ys.size == 1
+      lines = m.shapes.select(&.name.==("line"))
+      heads = m.shapes.select(&.name.==("polygon"))
+      shaft = painted(ref, lines, m.labels)
+      fill = heads.empty? ? nil : painted(ref, heads, [] of OracleSvg::Node).fill
+      shaft.copy_with(fill: fill)
+    when "self-loop"
+      m = message(ref.n.not_nil!)
+      painted(ref, m.shapes.select(&.name.==("line")), m.labels)
+    when "label"
+      m = message(ref.n.not_nil!)
+      painted(ref, [] of OracleSvg::Node, m.labels + m.numbers)
+    when "bar", "cross", "note"
+      b = base_box(ref) || raise Failure.new("#{ref.text} is not drawn")
+      shapes = shapes_with_box(b)
+      shapes = shapes.select { |s| s.name == "line" } if ref.kind == "cross"
+      painted(ref, shapes, ref.kind == "note" ? texts_in(b) : [] of OracleSvg::Node)
+    when "frame"
+      b = frame(ref.n.not_nil!)
+      both = shapes_with_box(b)
+      frame = both.select { |s| s["fill"]? == "none" }
+      body = both - frame
+      raise Failure.new("#{body.size} body rects under #{ref.text}") if body.size > 1
+      painted(ref, frame, [] of OracleSvg::Node).copy_with(fill: body.first?.try(&.["fill"]?) || "none")
+    when "row"
+      b = delay_row(ref.n.not_nil!)
+      lines = @prims.map(&.node).select do |n|
+        n.name == "line" && n.style("stroke-dasharray") == "1,4" && n.f("y1") == b.y!.lo && n.f("y2") == b.y!.hi
+      end
+      painted(ref, lines, [] of OracleSvg::Node)
+    else
+      raise GeometrySteps::Unrecoverable.new("#{ref.text}: no paint rule")
+    end
+  end
+
+  # The SVG's background, from the root's `background:` style: absent
+  # under `BackgroundColor transparent` (measured 2026-10-11).
+  def background : String?
+    @svg["style"]?.try { |s| s[/background:([^;]+)/, 1]? }
+  end
+
+  private def lifeline_lines(id : String) : Array(OracleSvg::Node)
+    life = lifeline(id).x!.lo
+    @prims.select { |p| !p.group.empty? && p.group != BAR_GROUP && p.node.name == "line" && p.node.f("x1") == life }.map(&.node)
+  end
+
+  # The filled or stroked shapes outside the lifeline groups whose box is
+  # `b`, to the oracle's printed precision.
+  private def shapes_with_box(b : Box) : Array(OracleSvg::Node)
+    @prims.compact_map do |p|
+      n = p.node
+      next unless n.name.in?("rect", "path", "polygon", "ellipse", "line")
+      nb = OracleGeometry.bbox([n])
+      next unless (nb.x!.lo - b.x!.lo).abs < 0.0005 && (nb.x!.hi - b.x!.hi).abs < 0.0005
+      next unless (nb.y!.lo - b.y!.lo).abs < 0.0005 && (nb.y!.hi - b.y!.hi).abs < 0.0005
+      n
+    end
+  end
+
+  # The texts whose start and baseline lie inside `b`.
+  private def texts_in(b : Box) : Array(OracleSvg::Node)
+    @prims.map(&.node).select do |n|
+      n.name == "text" && b.x!.lo <= n.f("x") <= b.x!.hi && b.y!.lo <= n.f("y") <= b.y!.hi
+    end
+  end
+
+  private def painted(ref : GeometrySteps::Ref, shapes : Array(OracleSvg::Node), texts : Array(OracleSvg::Node)) : GeometrySteps::Paint
+    raise Failure.new("#{ref.text}: no shape or text to read paint off") if shapes.empty? && texts.empty?
+    one = ->(what : String, values : Array(String?)) do
+      vs = values.uniq
+      raise Failure.new("#{ref.text}'s shapes disagree on #{what}: #{vs.inspect}") if vs.size > 1
+      vs.first?
+    end
+    GeometrySteps::Paint.new(
+      fill: one.call("fill", shapes.map(&.["fill"]?).reject(&.nil?)),
+      stroke: one.call("stroke", shapes.map { |s| stroke(s) }),
+      width: one.call("stroke width", shapes.map(&.style("stroke-width"))).try(&.to_f),
+      dash: one.call("dash", shapes.map(&.style("stroke-dasharray"))),
+      radius: one.call("corner radius", shapes.map(&.["rx"]?)).try(&.to_f),
+      text_fill: one.call("text fill", texts.map(&.["fill"]?)),
+      underline: texts.empty? ? nil : one.call("underline", texts.map { |t| t["text-decoration"]? }) == "underline")
   end
 
   def base_box(ref : GeometrySteps::Ref) : Box?

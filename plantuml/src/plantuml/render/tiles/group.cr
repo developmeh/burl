@@ -321,7 +321,7 @@ module PlantUML::Render
     # 1.2026.3's order: the tab, the frame, the keyword, the second
     # label, every else line with its label, then the children.
     def draw(layout : Layout, sink : DL::Sink) : Nil
-      Draw.group(sink.body, drawn(layout))
+      Draw.group(sink.body, drawn(layout), layout.paints)
       @children.each(&.draw(layout, sink))
     end
 
@@ -402,10 +402,6 @@ module PlantUML::Render
   end
 
   module Draw
-    TAB   = DL::Paint.new(fill: "#EEEEEE", stroke: DL::Stroke.new("#000000", 1.5))
-    FRAME = DL::Paint.new(fill: DL::NONE, stroke: DL::Stroke.new("#000000", 1.5))
-    ELSE  = DL::Paint.new(stroke: DL::Stroke.new("#000000", 1.0, [2.0, 2.0]))
-
     # A group or ref tab: its top and right side, the cut corner, its
     # bottom and back up the left.
     def self.tab(t : Rect, paint : DL::Paint) : DL::Path
@@ -414,15 +410,18 @@ module PlantUML::Render
             {'L', [t.right - cut, t.bottom]}, {'L', [t.x, t.bottom]}, {'L', [t.x, t.y]}], paint)
     end
 
-    def self.group(l : Prims, g : GroupDraw) : Nil
+    # The tab is named in the header's font and the `[label]` and each
+    # else's text in the group's (`SequenceGroupHeaderFontColor`,
+    # `SequenceGroupFontColor`, measured 2026-10-11).
+    def self.group(l : Prims, g : GroupDraw, p : Paints) : Nil
       f = g.frame
-      l << tab(g.tab, TAB)
-      l << DL::Rect.new(f.x, f.y, f.w, f.h, FRAME)
-      bold(l, g.keyword)
-      g.second.try { |s| bold(l, s) }
+      l << tab(g.tab, p.tab)
+      l << DL::Rect.new(f.x, f.y, f.w, f.h, p.frame)
+      bold(l, g.keyword, fill: p.group_header_font)
+      g.second.try { |s| bold(l, s, fill: p.group_font) }
       g.elses.each do |y, label|
-        l << DL::Line.new(f.x, y, f.right, y, ELSE)
-        label.try { |t| bold(l, t) }
+        l << DL::Line.new(f.x, y, f.right, y, p.else_line)
+        label.try { |t| bold(l, t, fill: p.group_font) }
       end
     end
   end

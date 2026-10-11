@@ -265,7 +265,7 @@ describe "oracle features" do
       next unless fenced && section.starts_with?("Then, for the renderer") && line.starts_with?("Then ")
       text = line.sub(/\s+#.*\z/, "").rstrip.lchop("Then ")
       next unless text.includes?("<ref>") || text.starts_with?("the diagram is") || text.includes?("label is drawn on")
-      example = text.gsub("<ref>", "the lifeline of \"A\"").gsub("<n>", "1")
+      example = text.gsub("<ref>", "the lifeline of \"A\"").gsub("<n>", "1").gsub("<colour>", "#000000")
       missing << line unless GeometrySteps.matching(example).size == 1
     end
     missing.should eq([] of String)
