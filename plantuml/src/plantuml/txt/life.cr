@@ -90,7 +90,7 @@ module PlantUML
 
         getter col : Int32
         getter kind : Kind
-        getter msg : Msg?
+        getter msg : Msg | ExoEv | Nil
         # Before any message or `end` (`lastEventWithDeactivate` null): an
         # activation then opens a bar at the body's top (initial life).
         getter? initial : Bool
@@ -104,7 +104,7 @@ module PlantUML
       # `SequenceDiagram.activate`: the event goes into the stream, tied to
       # the last message there was (`lastEventWithDeactivate`) -- whatever
       # came between, notes included.
-      private def life_event(col : Int32, kind : LifeEv::Kind, last : Msg?, command = false, initial = false) : Nil
+      private def life_event(col : Int32, kind : LifeEv::Kind, last : Msg | ExoEv | Nil, command = false, initial = false) : Nil
         e = LifeEv.new(col, kind, last, initial)
         last.try { |m| record_life(m, e, command) }
         # `activationState`, which initial life never reaches: an activation
@@ -125,6 +125,17 @@ module PlantUML
       # applied after it, the first character and then, for a four-character
       # spec (`--++`, `++--`), the third. `+` and `!` act on the receiver,
       # `-` on the sender.
+      # `CommandExoArrowAny`: an edge message reads its spec's first
+      # character alone, and applies it to its one participant.
+      private def exo_life(el : Message, e : ExoEv) : Nil
+        spec = el.activation || return
+        case spec[0]
+        when '+' then life_event(e.col, LifeEv::Kind::Activate, e)
+        when '-' then life_event(e.col, LifeEv::Kind::Deactivate, e)
+        when '!' then life_event(e.col, LifeEv::Kind::Destroy, e)
+        end
+      end
+
       private def message_life(el : Message, m : Msg) : Nil
         spec = el.activation || return
         chars = spec.size == 4 ? [spec[0], spec[2]] : [spec[0]]
@@ -152,8 +163,8 @@ module PlantUML
       # 1.2026.3 (decision K), so it refuses what that build refuses (04,
       # *Where burl differs*). A `++` meeting the same rule is recorded and
       # drawn, because `manageActivations` ignores the answer.
-      private def record_life(m : Msg, e : LifeEv, command : Bool) : Nil
-        return if m.self? && e.col != m.from
+      private def record_life(m : Msg | ExoEv, e : LifeEv, command : Bool) : Nil
+        return if m.is_a?(Msg) && m.self? && e.col != m.from
         if command && e.kind.activate? && m.ended.includes?(e.col)
           raise NotDrawn.new("activation of a column its message already deactivated: 1.2026.3 refuses it, and 1.2026.8 and the parse accept it (decision K)")
         end

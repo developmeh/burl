@@ -101,12 +101,18 @@ module PlantUML
         lines.each_with_index { |l, i| string(l, x, y + i) }
       end
 
+      # `toInternalBoldNumber`'s private-use digits, U+E100 to U+E109.
+      BOLD_DIGITS = '\u{E100}'..'\u{E109}'
+
       def lines : Array(String)
         (0...@height).map do |y|
           String.build do |io|
             (0...@width).each do |x|
               c = self[x, y]
-              io << c unless c == '\0'
+              next if c == '\0'
+              # `appendInternalToRealBoldNumber`: a bold digit is one cell
+              # until it is printed (number.cr).
+              io << (BOLD_DIGITS.includes?(c) ? (c.ord - 0xE100 + 0x1D7CE).chr : c)
             end
           end
         end

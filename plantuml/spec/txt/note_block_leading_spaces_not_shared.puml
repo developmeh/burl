@@ -1,0 +1,7 @@
+@startuml
+A -> B : m
+note right
+  a  
+bbbb
+end note
+@enduml

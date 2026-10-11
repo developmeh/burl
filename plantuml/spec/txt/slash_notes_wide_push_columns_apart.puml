@@ -1,0 +1,8 @@
+@startuml
+participant A
+participant B
+participant C
+participant D
+note over A : a very wide note indeed here
+/ note over B : another quite wide one too
+@enduml

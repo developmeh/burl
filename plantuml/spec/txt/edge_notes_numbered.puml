@@ -1,0 +1,7 @@
+@startuml
+autonumber
+[-> A : in
+note right : n
+A ->] : out
+note left : m
+@enduml

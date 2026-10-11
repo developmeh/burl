@@ -1,0 +1,4 @@
+@startuml
+A ->o] : out
+note left : n
+@enduml

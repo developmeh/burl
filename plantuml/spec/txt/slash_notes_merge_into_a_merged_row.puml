@@ -1,0 +1,9 @@
+@startuml
+participant A
+participant B
+participant C
+participant D
+note over A : a
+/ note over B : b
+/ note over B : b2
+@enduml

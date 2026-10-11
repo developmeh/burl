@@ -5,7 +5,8 @@
 # HAND-RUN, NOT A NIX CHECK, and no check reads what it writes. It is
 # how a text-art lane finds the pictures the transcripts do not record;
 # the verdict that counts is still `just check`'s. A JVM starts per
-# diagram, so 100 diagrams take about a minute at -P 8.
+# diagram, so 100 diagrams take about a minute at -P 8; each oracle
+# run waits for a slot of ~/.claude/burl-heavyslot.sh when it exists.
 #
 #   plantuml/tools/txt-diff/run.sh <construct> [seed] [count] [workdir]
 #   plantuml/tools/txt-diff/run.sh --dir <dir-of-.puml> [workdir]
@@ -49,7 +50,12 @@ root="$(cd "$here/../../.." && pwd)"
 # and prints "<file> TAB <class> TAB <name>".
 if [ "${1:-}" = "--one" ]; then
   f="$2"
-  "$PLANTUML" -tutxt -pipe < "$f" > "$f.o" 2> "$f.oerr"; orc=$?
+  # The oracle is a JVM: through the machine-wide heavy pool when there is
+  # one (Paul, 2026-10-11: "we have to be careful with concurrent java"),
+  # which passes the exit status through; a plain run when there is not.
+  slot=()
+  [ -x "$HOME/.claude/burl-heavyslot.sh" ] && slot=("$HOME/.claude/burl-heavyslot.sh")
+  "${slot[@]}" "$PLANTUML" -tutxt -pipe < "$f" > "$f.o" 2> "$f.oerr"; orc=$?
   "$SHARD" -tutxt -pipe < "$f" > "$f.s" 2> "$f.serr"; src=$?
   if [ "$orc" -eq 0 ]; then
     o=drew
@@ -130,7 +136,9 @@ for side in o s; do
 done
 
 echo "txt-diff: $what"
-echo "txt-diff: oracle $PLANTUML ($("$PLANTUML" -version 2>&1 | head -1))"
+heavy=()
+[ -x "$HOME/.claude/burl-heavyslot.sh" ] && heavy=("$HOME/.claude/burl-heavyslot.sh")
+echo "txt-diff: oracle $PLANTUML ($("${heavy[@]}" "$PLANTUML" -version 2>&1 | head -1))"
 echo "txt-diff: shard  $SHARD"
 : > "$work/differences.txt"
 sort -t$'\t' -k1,1V "$work/classes.tsv" | while IFS=$'\t' read -r f c name; do

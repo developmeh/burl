@@ -1,0 +1,4 @@
+@startuml
+actor "Two\\nlines" as T
+A -> T : m
+@enduml

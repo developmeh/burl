@@ -1,0 +1,5 @@
+@startuml
+participant P <<(C,#ADD1B2) A>><<B>>
+participant Q
+P -> Q : m
+@enduml

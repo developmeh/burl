@@ -1,0 +1,4 @@
+@startuml
+[-> A ++-- : in
+A -> B : m
+@enduml

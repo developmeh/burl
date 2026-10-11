@@ -1,0 +1,4 @@
+@startuml
+participant "Two\nlines" as P << (C) x >>
+P -> P : m
+@enduml

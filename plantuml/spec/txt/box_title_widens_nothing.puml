@@ -1,0 +1,7 @@
+@startuml
+participant A
+box "a very long box title indeed, longer than all"
+participant B
+end box
+A -> B : m
+@enduml

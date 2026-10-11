@@ -1,0 +1,4 @@
+@startuml
+create database D
+A -> D : make
+@enduml

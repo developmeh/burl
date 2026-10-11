@@ -1,0 +1,5 @@
+@startuml
+actor X
+create X
+A -> X : make
+@enduml

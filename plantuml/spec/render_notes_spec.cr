@@ -172,4 +172,36 @@ describe "slice 4's notes, against the oracle's SVG" do
       expect_raises(PlantUML::Render::Refused, construct) { RenderNotesSpec.render(body) }
     end
   end
+
+  # u59 (burl-ff, 2026-10-11): a block note's line is sized as written,
+  # spaces and all, and drawn without the spaces at either end; a line of
+  # spaces alone is drawn as U+00A0s. Recorded 2026-10-11 off 1.2026.3;
+  # 1.2026.8 draws the same geometry.
+  {
+    "notes-block-trailing-spaces" => "A -> B : m\nnote right\nab   \nend note",
+    "notes-block-line-of-spaces"  => "participant A\nparticipant B\nnote over A\nab\n      \ncd\nend note",
+    "notes-block-two-trailing"    => "A -> B : m\nnote right\nab  \ncd     \nend note",
+    "notes-block-leading-space"   => "A -> B : m\nnote right\n a\nbb\nend note",
+    # A tab advances to the next stop, 8 spaces' width from the line's
+    # start, and cuts the line into runs, each drawn by the rule above
+    # (burl-ff's u71: a trailing tab on a line that is not the widest
+    # was refused, where both versions draw it).
+    "notes-block-tab-not-widest" => "A -> B : m\nnote right\n   tab1\t\n   longer\nend note",
+    "notes-block-tab-widest"     => "A -> B : m\nnote right\nab\t\t\ncd\nend note",
+    "notes-block-tab-spaces"     => "A -> B : m\nnote right\n  \tab\na b\t \nwider line here\nend note",
+  }.each do |name, body|
+    it "draws #{name} byte for byte as the oracle did (#{name}.svg)" do
+      RenderNotesSpec.render(body).should eq(RenderNotesSpec.fixture("#{name}.svg"))
+    end
+  end
+
+  # A tab between words: a run per piece, each from its stop. To three
+  # decimals (ruling G): 1.2026.3 prints the second stop 0.0001 further
+  # right (122.7081, its float accumulation), so no byte fixture.
+  it "draws a line cut by tabs as a run per piece, each from its stop" do
+    d = PlantUML.parse("@startuml\n!pragma teoz true\nA -> B : m\nnote right\nab\tb\tc\nwider line\nend note\n@enduml\n")
+    l = PlantUML::Render::Layout.compute(d)
+    runs = l.all_tiles.compact_map(&.as?(PlantUML::Render::NoteTile)).first.drawn(l).texts
+    runs.map { |t| {t.text, t.x.round(3)} }.should eq([{"ab", 68.628}, {"b", 95.668}, {"c", 122.708}, {"wider line", 68.628}])
+  end
 end

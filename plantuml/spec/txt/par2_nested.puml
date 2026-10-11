@@ -1,0 +1,11 @@
+@startuml
+par2
+par2
+A -> B : a
+else
+B -> C : b
+end
+else
+C -> D : c
+end
+@enduml

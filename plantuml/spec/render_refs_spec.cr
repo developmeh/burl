@@ -70,6 +70,20 @@ describe "slice 4's refs, against the oracle's SVG" do
     {f.x!.lo, f.y!.lo}.should eq({13.0, 105.118})
   end
 
+  # burl-ff's pass on u59 (2026-10-11): a block ref's line follows a
+  # note's rule, sized as written and drawn trimmed from where it would
+  # have started, a blank line as one `&#160;`. Recorded 2026-10-11 off
+  # 1.2026.3; 1.2026.8 draws the same geometry (a blank line as a space).
+  {
+    "refs-block-trailing-spaces" => "A -> B : m\nref over A, B\nab     \nend ref",
+    "refs-block-leading-space"   => "A -> B : m\nref over A, B\nab\n  cd\nend ref",
+    "refs-block-blank-line"      => "A -> B : m\nref over A, B\nab\n\ncd\nend ref",
+  }.each do |name, body|
+    it "draws #{name} byte for byte as the oracle did (#{name}.svg)" do
+      PlantUML::Render::Svg.render(RenderRefsSpec.layout(body)).should eq(RenderRefsSpec.fixture("#{name}.svg"))
+    end
+  end
+
   {
     "ref#pink over A : x"         => "a ref's colour",
     "ref over A [[http://x]] : x" => "a ref's link",

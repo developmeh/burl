@@ -6,6 +6,43 @@ module PlantUML
       # `ParticipantBox` with `maxAsciiMessageLength` unset.
       OUT_MARGIN = 5
 
+      # `TextSkin.createComponent`'s heads: an actor is `ComponentTextActor`
+      # (the Unicode stickman), a boundary or a database
+      # `ComponentTextShape` (`AsciiShape`), and every other kind --
+      # control, entity, collections, queue included -- the plain
+      # `ComponentTextParticipant` box. Each is as wide as the box; `rows`
+      # is what it adds to the text's lines.
+      enum Glyph
+        Box
+        # `ComponentTextParticipant` for any kind but a participant: the
+        # same box, without the lifeline's `┬` and `┴`, which are drawn
+        # for `PARTICIPANT_HEAD` and `PARTICIPANT_TAIL` alone.
+        Plain
+        Actor
+        Boundary
+        Database
+
+        def rows : Int32
+          case self
+          in .box?      then 2
+          in .plain?    then 2
+          in .actor?    then 6
+          in .boundary? then 3
+          in .database? then 6
+          end
+        end
+
+        def self.of(kind : ParticipantKind) : Glyph
+          case kind
+          when .actor?       then Actor
+          when .boundary?    then Boundary
+          when .database?    then Database
+          when .participant? then Box
+          else                    Plain
+          end
+        end
+      end
+
       # A participant's column: `ParticipantBox`, drawn with
       # `ComponentTextParticipant`.
       class Box
@@ -20,10 +57,12 @@ module PlantUML
         getter life = Life.new
         # The y its creating message gives it (`LivingParticipantBox.create`).
         property create : Float64? = nil
+        # Which component draws the head (`TextSkin.createComponent`).
+        getter glyph : Glyph
 
-        def initialize(@x, @lines)
+        def initialize(@x, @lines, @glyph = Glyph::Box)
           @width = Width.display(@lines).tdiv(2) * 2 + 3
-          @height = @lines.size + 2
+          @height = @lines.size + @glyph.rows
         end
 
         # `ParticipantBox.getCenterX`.
@@ -152,6 +191,9 @@ module PlantUML
         # `NoteBox.pushToRight`, added after the starting x is truncated: a
         # note right of a self-message clears its loop.
         property dx = 0.0
+        # Its participants as written, first and last, for `NotesBoxes`'s
+        # constraints (nil for `across`, which names none).
+        property written : {Int32, Int32}? = nil
 
         def initialize(@place, @p1, @p2, @lines, @shape)
         end
@@ -167,7 +209,7 @@ module PlantUML
       end
 
       @boxes = [] of Box
-      alias Event = Msg | NoteEv | ExoEv | LifeEv | RefEv | GapEv | DelayEv | DividerEv | NewpageEv | GroupEv | ElseEv | TailEv
+      alias Event = Msg | NoteEv | NotesEv | ExoEv | LifeEv | RefEv | GapEv | DelayEv | DividerEv | NewpageEv | GroupEv | ElseEv | TailEv
 
       # The groups open while `build` walks the stream (`InGroupablesStack`).
       @open = [] of {GroupEv, InGroupList}
@@ -175,7 +217,7 @@ module PlantUML
       @events = [] of Event
       # `SequenceDiagram.activationState`: the message each tied activation
       # followed, popped by any tied deactivation. `return` answers its top.
-      @activating = [] of Msg
+      @activating = [] of Msg | ExoEv
       # `ConstraintSet`'s list: the LEFT border, the boxes, the RIGHT
       # border. The borders are positions whose centre is themselves.
       @left = 0.0
@@ -224,8 +266,14 @@ module PlantUML
           when NoteEv
             @free_y += m.height
             next
+          when NotesEv
+            layout_notes(m)
+            next
           when ExoEv
-            @free_y += m.height
+            row = m.row_height
+            m.dy = (row - m.height) / 2.0 * m.notes.size
+            m.notes.each { |n| n.y = m.y + (row - n.height) / 2.0 }
+            @free_y += row + (m.activate_and_deactivate? ? 30 : 0)
             constrain_exo(m)
             next
           when LifeEv
@@ -238,17 +286,8 @@ module PlantUML
           when GapEv, DelayEv, DividerEv, NewpageEv
             @free_y += m.height
             next
-          when GroupEv
-            @free_y += 1 # `GROUPING_SPACE`
-            m.y = @free_y.to_f
-            @free_y += m.height
-            next
-          when ElseEv
-            @free_y += 1
-            next
-          when TailEv
-            m.header.end_y = @free_y.to_f # `setEndY`
-            @free_y += 1                  # `GROUPING_SPACE`
+          when GroupEv, ElseEv, TailEv
+            layout_grouping(m)
             next
           end
           row = m.row_height
@@ -402,6 +441,7 @@ module PlantUML
       # pushed border plus the overhang.
       private def missing_space : Nil
         free_x = @right
+        @arrow_max_x = free_x
         missing1 = 0.0
         missing2 = 0.0
         @events.each do |ev|
@@ -422,6 +462,9 @@ module PlantUML
       end
 
       @max_x = 0.0
+      # `Arrow.setMaxX(freeX)`: the right border before `prepareMissingSpace`
+      # pushed anything.
+      @arrow_max_x = 0.0
 
       # Where an event starts and how far `prepareMissingSpace` takes it to
       # reach. An arrow: its preferred width or its span, whichever is more.
@@ -431,7 +474,8 @@ module PlantUML
       private def reach(ev : Event) : {Float64, Float64}
         case ev
         in NoteEv    then {start_x(ev), note_width(ev)}
-        in ExoEv     then {start_x(ev), ev.width}
+        in NotesEv   then notes_reach(ev)
+        in ExoEv     then ev.notes.empty? ? {start_x(ev), ev.width} : exo_reach(ev)
         in LifeEv    then ev.kind.destroy? ? {@boxes[ev.col].center - 1.5, 3.0} : {0.0, 0.0}
         in RefEv     then {ref_span(ev)[0] - ev.left_width, ev.comp_width + ev.left_width + ev.right_width}
         in GapEv     then {0.0, 0.0}
@@ -500,8 +544,11 @@ module PlantUML
           draw_msg(area, ev)
           draw_created_head(area, ev) if foreground && ev.creates?
           ev.notes.each { |n| draw_note(area, n) }
-        in NoteEv    then draw_note(area, ev)
-        in ExoEv     then draw_exo(area, ev)
+        in NoteEv  then draw_note(area, ev)
+        in NotesEv then ev.notes.each { |n| draw_note(area, n) }
+        in ExoEv
+          draw_exo(area, ev)
+          ev.notes.each { |n| draw_note(area, n) }
         in LifeEv    then (draw_cross(area, ev) if ev.kind.destroy?)
         in RefEv     then draw_ref(area, ev)
         in GapEv     then nil
@@ -517,12 +564,13 @@ module PlantUML
       # `ComponentTextParticipant.drawU`, as a head or a footbox.
       private def draw_head(area : CharArea, b : Box, y : Float64, head : Bool) : Nil
         g = Translated.new(area, (b.x + OUT_MARGIN).to_i, y.to_i)
+        return draw_glyph(g, b, head) unless b.glyph.box? || b.glyph.plain?
         text = Width.display(b.lines)
         g.fill_rect(' ', 0, 0, text + 2, b.height)
         g.box_unicode(0, 0, text + 2, b.height)
-        if head
+        if b.glyph.box? && head
           g.draw('┬', (b.width - 1).tdiv(2), b.height - 1)
-        else
+        elsif b.glyph.box?
           g.draw('┴', (b.width - 1).tdiv(2), 0)
         end
         g.strings(b.lines, 1, 1)

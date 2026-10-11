@@ -556,7 +556,7 @@ queue Q1
 P1 -> Q1
 @enduml
 ```
-Exit 0. Head lines 5-7:
+Exit 0. The heads, as Lines 5-7:
 ```
      ┌──┐             │           +--{   )        ┌──┐           ┌──┐         |        |       ┌──┐           ┌──┐
      │P1│            ┌┴┐          |   `-'         │C1│           │E1│         '-.____.-'       │K1│           │Q1│

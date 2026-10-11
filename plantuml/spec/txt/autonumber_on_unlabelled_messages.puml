@@ -1,0 +1,6 @@
+@startuml
+autonumber
+A -> B
+B -> A : 
+A -> A
+@enduml

@@ -1,0 +1,8 @@
+@startuml
+hide footbox
+actor X
+boundary B
+database D
+X -> B
+B -> D
+@enduml

@@ -479,16 +479,26 @@ module PlantUML
       false
     end
 
-    # A block's lines, with only the indentation they all share removed
-    # (`removeEmptyColumns`, S28, T99). Blank lines are kept, empty, and
-    # do not count towards the shared indentation.
+    # A block's lines as `BlocLines.removeEmptyColumns` leaves them (S28,
+    # T99): while every line that is not empty starts with a space or a
+    # tab, one character goes from the front of each. Nothing goes from
+    # the end -- trailing spaces and tabs are drawn, and a line of spaces
+    # is not empty, so it counts and is trimmed with the rest (u59,
+    # measured 2026-10-11 on 1.2026.3 and 1.2026.8, text art and teoz
+    # SVG alike). A U+00A0 or U+2003 is never removed (03 T164). A CRLF
+    # source's `\r` never gets here: `String#lines` takes it with the
+    # `\n`.
     private def shared_indent_removed(body : Array(String)) : String
-      # Only ASCII spaces count: a U+00A0 or U+2003 at either end of a
-      # body line is drawn (03 T164: `note over A` then a line of U+00A0
-      # and `abc` draws `&#160;abc`).
-      body = body.map(&.rstrip { |c| c.ord <= 0x20 })
-      indent = body.reject(&.empty?).min_of? { |l| l.size - l.lstrip { |c| c.ord <= 0x20 }.size } || 0
-      body.map { |l| l.empty? ? l : l[indent..] }.join("\n")
+      lines = body
+      while removable_column?(lines)
+        lines = lines.map { |l| l.empty? ? l : l[1..] }
+      end
+      lines.join("\n")
+    end
+
+    private def removable_column?(lines : Array(String)) : Bool
+      present = lines.reject(&.empty?)
+      !present.empty? && present.all? { |l| l[0] == ' ' || l[0] == '\t' }
     end
   end
 end

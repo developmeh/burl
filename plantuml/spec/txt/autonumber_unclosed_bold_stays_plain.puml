@@ -1,0 +1,4 @@
+@startuml
+autonumber "<b>[000]"
+A -> B : a
+@enduml
