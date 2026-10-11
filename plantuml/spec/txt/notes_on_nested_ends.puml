@@ -1,0 +1,9 @@
+@startuml
+alt x
+alt y
+A -> B : m
+end
+note right : in1
+end
+note right : out1
+@enduml

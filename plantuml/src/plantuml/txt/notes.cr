@@ -68,8 +68,12 @@ module PlantUML
       # `ComponentTextNote.drawU`, in the area `NoteBox` gives it: the
       # preferred width, truncated, less one.
       private def draw_note(area : CharArea, n : NoteEv) : Nil
-        g = Translated.new(area, start_x(n).to_i, n.y.to_i)
-        width = note_width(n).to_i - 1
+        draw_note_box(area, start_x(n).to_i, n.y.to_i, note_width(n), n)
+      end
+
+      private def draw_note_box(area : CharArea, x : Int32, y : Int32, w : Float64 | Int32, n : NoteEv) : Nil
+        g = Translated.new(area, x, y)
+        width = w.to_i - 1
         height = n.height
         g.fill_rect(' ', 2, 1, width - 3, height - 2)
         if n.shape.folded?

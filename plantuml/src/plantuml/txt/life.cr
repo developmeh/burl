@@ -107,6 +107,17 @@ module PlantUML
       private def life_event(col : Int32, kind : LifeEv::Kind, last : Msg?, command = false, initial = false) : Nil
         e = LifeEv.new(col, kind, last, initial)
         last.try { |m| record_life(m, e, command) }
+        # `activationState`, which initial life never reaches: an activation
+        # pushes the message it is tied to (not an `end`), and any
+        # deactivation pops, whatever it deactivates. A destruction does
+        # neither.
+        unless initial
+          if kind.activate?
+            last.try { |m| @activating << m }
+          elsif kind.deactivate?
+            @activating.pop?
+          end
+        end
         @events << e
       end
 

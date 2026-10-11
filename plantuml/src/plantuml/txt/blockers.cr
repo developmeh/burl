@@ -58,6 +58,12 @@ module PlantUML
             # no frame: a different layout, not drawn yet.
             found << "par2" if el.kind.par2?
             el.label.try { |t| text_blockers(t, found) }
+          when Return
+            # A reply message (`CommandReturn`); `return #red` colours an
+            # arrow the text art draws in no colour.
+            last_edge = false
+            found << "& parallel message" if el.parallel?
+            el.label.try { |t| text_blockers(t, found) }
           when GroupElse
           when GroupEnd
             last_edge = false
@@ -83,7 +89,9 @@ module PlantUML
       private def self.message_blockers(m : Message, found : Array(String)) : Nil
         found << "activation on a message to or from the edge" if edge?(m) && m.activation
         found << "& parallel message" if m.parallel?
-        found << "multicast message" unless m.multicast.empty?
+        # A multicast (`A -> B & C`) draws as its one message: the classic
+        # engine never reads `getMulticast`, and the parse has already
+        # declared the participants it names.
         m.label.try { |l| text_blockers(l, found) }
         # Nothing of the arrow itself is a blocker. `ComponentTextArrow`
         # and `ComponentTextSelfArrow` read only its direction, whether
@@ -95,12 +103,15 @@ module PlantUML
       # two participants, `across`) is a `NoteBox`. A `note left` or
       # `note right` is drawn with the message it is anchored to
       # (`ArrowAndNoteBox`), on that message's row; one anchored to
-      # nothing is not drawn (05 D21). Anchored to a `return`, a `ref`
-      # or a group's `else` or `end`, it is not drawn yet.
+      # nothing is not drawn (05 D21). A `return` is a message; a `ref`
+      # draws its notes itself (`GraphicalReference`).
       private def self.note_blockers(d : Diagram, n : Note, anchor : Element?, found : Array(String)) : Nil
         case n.position
         when .left?, .right?
-          found << "note on a return, ref or group" if anchor && !anchor.is_a?(Message)
+          # On a message, a return or a ref it is drawn; on a group's `end`
+          # (`GroupingLeaf.addNote`) it is kept and never drawn. An `else`
+          # anchor is refused by the parse (D32).
+          found << "note on a group's else" if anchor.is_a?(GroupElse)
           found << "note on a message to or from the edge" if anchor.is_a?(Message) && (anchor.sender.in?("[", "]") || anchor.receiver.in?("[", "]"))
         when .top?, .bottom? then found << "note top or bottom"
         end

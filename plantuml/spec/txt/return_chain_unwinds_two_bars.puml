@@ -1,0 +1,6 @@
+@startuml
+A -> B ++ : x
+B -> C ++ : y
+return z
+return w
+@enduml

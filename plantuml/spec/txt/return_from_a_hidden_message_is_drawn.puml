@@ -1,0 +1,4 @@
+@startuml
+A -[hidden]> B ++ : x
+return y
+@enduml

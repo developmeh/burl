@@ -12,6 +12,9 @@ module PlantUML
 
         getter members = [] of Member
         property min_width = 0.0
+        # `changeHack2`: the widths of the notes on the group's `end`. The
+        # span reaches past them, and the frame stops short of them.
+        property hack2 = 0.0
 
         def add(m : Member) : Nil
           @members << m
@@ -28,8 +31,16 @@ module PlantUML
         getter list : InGroupList
         property y = 0.0
         property end_y = 0.0
+        # Notes on the group's `end` (`GroupingLeaf.addNote`), which
+        # `prepareGroupingLeaf` hands to the header (`addNotes`).
+        getter notes = [] of NoteEv
 
         def initialize(@lines, @list)
+        end
+
+        # `getPreferredWidth`: the header, its notes, and 5.
+        def preferred_width : Float64
+          comp_width + @notes.sum(0.0, &.comp_width) + 5.0
         end
 
         def height : Int32
@@ -79,9 +90,16 @@ module PlantUML
         enclose(e)
       end
 
-      private def close_group : Nil
+      private def close_group : GroupEv
         header, list = @open.pop
         @events << TailEv.new(list, header)
+        header
+      end
+
+      # `GroupingGraphicalElementHeader.addNotes`.
+      private def add_end_note(header : GroupEv, n : NoteEv) : Nil
+        header.notes << n
+        header.list.hack2 += n.comp_width
       end
 
       # `prepareGroupingStart` and `InGroupablesStack.addList`: the new
@@ -157,7 +175,7 @@ module PlantUML
                 untied!(edges)
                 edges.first
               end
-        max - min < l.min_width ? min + l.min_width : max
+        (max - min < l.min_width ? min + l.min_width : max) + l.hack2
       end
 
       private def max_edge(m : InGroupList::Member, v : Float64) : Float64
@@ -174,7 +192,7 @@ module PlantUML
         in Msg         then msg_min(m)
         in ExoEv       then start_x(m)
         in NoteEv      then start_x(m)
-        in RefEv       then ref_span(m)[0]
+        in RefEv       then ref_span(m)[0] - m.left_width
         in ElseEv      then list_min(m.list) - InGroupList::MARGIN10
         in InGroupList then list_min(m)
         end
@@ -186,7 +204,7 @@ module PlantUML
         in Msg         then msg_max(m)
         in ExoEv       then end_x(m, 0.0)
         in NoteEv      then start_x(m) + note_width(m)
-        in RefEv       then ref_span(m)[1]
+        in RefEv       then ref_span(m)[1] + m.right_width
         in ElseEv      then list_min(m.list) - InGroupList::MARGIN10 + 1
         in InGroupList then list_max(m)
         end
@@ -212,7 +230,7 @@ module PlantUML
       private def draw_group(area : CharArea, e : GroupEv) : Nil
         return unless e.end_y > 0
         x1 = list_min(e.list)
-        x2 = list_max(e.list)
+        x2 = list_max(e.list) - e.list.hack2
         g = Translated.new(area, x1.to_i, e.y.to_i)
         w = (x2 - x1).to_i
         h = (e.end_y - e.y).to_i
@@ -233,6 +251,9 @@ module PlantUML
         if e.lines.size > 1 && (comment = e.lines[1])
           g.string(comment, len + 7, 1)
         end
+        # Each note at the frame's right edge, from the header's top, in its
+        # own preferred size -- every one at the same place.
+        e.notes.each { |n| draw_note_box(area, x2.to_i, e.y.to_i, n.comp_width, n) }
       end
 
       # `GroupingGraphicalElementElse.drawInternalU`: drawn only when the
@@ -240,7 +261,7 @@ module PlantUML
       private def draw_else(area : CharArea, e : ElseEv) : Nil
         return unless e.after - e.y > 0
         x1 = list_min(e.list)
-        w = (list_max(e.list) - x1).to_i
+        w = (list_max(e.list) - e.list.hack2 - x1).to_i
         g = Translated.new(area, x1.to_i, e.y.to_i)
         e.label.try { |l| g.string("[" + l + "]", 2, 0) }
         g.draw('╠', 0, -1)
