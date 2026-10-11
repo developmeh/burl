@@ -17,32 +17,37 @@ module PlantUML::Render
       sink = DL::Sink.new
       layout.tiles.each { |t| t.draw(layout, sink) if layout.on_page?(t) }
       DRAWERS.each(&.call(layout, sink))
+      p = layout.paints
       items = [] of DL::Prim
-      layout.legend.try { |l| Draw.legend(items, l) if l.top? }
-      layout.boxes.each { |b| Draw.box(items, b) }
+      p.background_rect.try { |paint| items << DL::Rect.new(0.0, 0.0, layout.width_px.to_f, layout.height_px.to_f, paint) }
+      layout.legend.try { |l| Draw.legend(items, l, p) if l.top? }
+      layout.boxes.each { |b| Draw.box(items, b, p) }
+      # A group's body (`sequenceGroupBodyBackgroundColor`) is drawn under
+      # everything but the boxes, before the lifelines (measured 2026-10-11).
+      p.group_body.try do |body|
+        layout.groups.each { |g, d| items << DL::Rect.new(d.frame.x, d.frame.y, d.frame.w, d.frame.h, body) if layout.on_page?(g) }
+      end
       breaks = layout.lifeline_breaks
       layout.columns.each do |c|
-        lifeline(items, c, breaks, title(c.participant, layout.context.diagram.hides.stereotype?))
+        lifeline(items, c, breaks, title(c.participant, layout.context.diagram.hides.stereotype?, p.underline), p)
         sink.after_lifeline?(c.index).try { |extra| items.concat(extra) }
       end
-      layout.columns.each { |c| Heads.draw(items, c.participant.kind, c.head, c.head_name, false) }
-      layout.columns.each { |c| (f = c.foot) && (n = c.foot_name) && Heads.draw(items, c.participant.kind, f, n, true) }
+      layout.columns.each { |c| Heads.draw(items, c.participant, c.head, c.head_name, false, p) }
+      layout.columns.each { |c| (f = c.foot) && (n = c.foot_name) && Heads.draw(items, c.participant, f, n, true, p) }
       items.concat(sink.body)
-      layout.legend.try { |l| Draw.legend(items, l) unless l.top? }
-      DL::Document.new(layout.width_px, layout.height_px, items)
+      layout.legend.try { |l| Draw.legend(items, l, p) unless l.top? }
+      DL::Document.new(layout.width_px, layout.height_px, items, background: p.background)
     end
 
     # A lifeline's title: the participant's name, or `<<stereotype>>` when
     # it has one. Under `hide stereotype` it is the name (`"Long name" as
-    # A <<Stereo>>` is titled `Long name`, 2026-10-05). `Svg.title` writes
-    # it as the oracle mangles it.
-    def self.title(p : Participant, hide_stereotype : Bool = false) : String
-      (s = p.stereotype) && !hide_stereotype ? "<<#{s}>>" : p.name
+    # A <<Stereo>>` is titled `Long name`, 2026-10-05). Under
+    # `sequenceParticipant underline` it carries `<u>` in front (`.u.Alice`,
+    # measured 2026-10-11). `Svg.title` writes it as the oracle mangles it.
+    def self.title(p : Participant, hide_stereotype : Bool = false, underline : String? = nil) : String
+      text = (s = p.stereotype) && !hide_stereotype ? "<<#{s}>>" : p.name
+      underline ? "<u>#{text}" : text
     end
-
-    LIFELINE = DL::Paint.new(stroke: DL::Stroke.new("#181818", 0.5, [5.0, 5.0]))
-    DELAY    = DL::Paint.new(stroke: DL::Stroke.new("#181818", 0.5, [1.0, 4.0]))
-    HIT_BOX  = DL::Paint.new(fill: "#000000", fill_opacity: 0.0)
 
     # A column's lifeline: one titled group per unbroken piece, and between
     # two pieces the break's 1,4-dotted line outside any group (a delay,
@@ -52,22 +57,22 @@ module PlantUML::Render
     # (two delays in a row, measured by burl-66 the same day: dotted
     # 199.48..227.48 and 227.48..270.462 between one group and the next).
     # With no breaks this is the one piece from top to bottom.
-    private def self.lifeline(items : Array(DL::Prim), c : Column, breaks : Array({Float64, Float64}), title : String) : Nil
+    private def self.lifeline(items : Array(DL::Prim), c : Column, breaks : Array({Float64, Float64}), title : String, p : Paints) : Nil
       from = c.top
       breaks.each do |top, bottom|
         next unless from <= top && top < c.bottom
-        lifeline_piece(items, c, from, top, title) if from < top
+        lifeline_piece(items, c, from, top, title, p) if from < top
         stop = {bottom, c.bottom}.min
-        items << DL::Line.new(c.x, top, c.x, stop, DELAY)
+        items << DL::Line.new(c.x, top, c.x, stop, p.delay)
         from = stop
       end
-      lifeline_piece(items, c, from, c.bottom, title) if from < c.bottom
+      lifeline_piece(items, c, from, c.bottom, title, p) if from < c.bottom
     end
 
-    private def self.lifeline_piece(items : Array(DL::Prim), c : Column, top : Float64, bottom : Float64, title : String) : Nil
+    private def self.lifeline_piece(items : Array(DL::Prim), c : Column, top : Float64, bottom : Float64, title : String, p : Paints) : Nil
       items << DL::Group.new([
-        DL::Rect.new(c.x - Constants::LIFELINE_HALF, top, 8.0, bottom - top, HIT_BOX),
-        DL::Line.new(c.x, top, c.x, bottom, LIFELINE),
+        DL::Rect.new(c.x - Constants::LIFELINE_HALF, top, 8.0, bottom - top, Paints::HIT_BOX),
+        DL::Line.new(c.x, top, c.x, bottom, p.lifeline),
       ] of DL::Prim, title: title)
     end
   end
@@ -77,17 +82,14 @@ module PlantUML::Render
   module Draw
     alias Prims = Array(DL::Prim)
 
-    ARROW     = DL::Paint.new(fill: "#181818", stroke: DL::Stroke.new("#181818", 1.0))
-    SHAFT     = DL::Paint.new(stroke: DL::Stroke.new("#181818", 1.0))
-    DOTTED    = DL::Paint.new(stroke: DL::Stroke.new("#181818", 1.0, [2.0, 2.0]))
     INVISIBLE = DL::Paint.new(fill: DL::NONE, stroke: DL::Stroke.new(DL::NONE, 1.0))
 
     # A message: its head polygon, its shaft, its label's texts.
-    def self.message(l : Prims, m : MessageDraw) : Nil
-      l << DL::Poly.new(m.head.to_a, ARROW)
-      l << DL::Line.new(m.shaft[0], m.y, m.shaft[1], m.y, m.dotted? ? DOTTED : SHAFT)
+    def self.message(l : Prims, m : MessageDraw, p : Paints) : Nil
+      l << DL::Poly.new(m.head.to_a, p.arrow_head)
+      l << DL::Line.new(m.shaft[0], m.y, m.shaft[1], m.y, m.dotted? ? p.dotted : p.shaft)
       m.label_box.try { |b| label_box(l, b) }
-      m.labels.each { |label| text(l, label) }
+      m.labels.each { |label| text(l, label, fill: p.arrow_font) }
     end
 
     # A padded label's rect: drawn, though it shows nothing.
@@ -95,12 +97,12 @@ module PlantUML::Render
       l << DL::Rect.new(b.x, b.y, b.w, b.h, INVISIBLE)
     end
 
-    def self.text(l : Prims, t : TextRun, bold : Bool = t.bold) : Nil
-      l << DL::Text.new(t.text, t.x, t.y, t.size, t.width, weight: bold ? 700 : nil)
+    def self.text(l : Prims, t : TextRun, bold : Bool = t.bold, *, fill : DL::Colour | String = "#000000", decoration : String? = nil) : Nil
+      l << DL::Text.new(t.text, t.x, t.y, t.size, t.width, weight: bold ? 700 : nil, decoration: decoration, fill: fill)
     end
 
-    def self.bold(l : Prims, t : TextRun) : Nil
-      text(l, t, true)
+    def self.bold(l : Prims, t : TextRun, *, fill : DL::Colour | String = "#000000") : Nil
+      text(l, t, true, fill: fill)
     end
 
     # A path from M/L/C segments, each `{op, args}`.

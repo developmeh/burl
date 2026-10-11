@@ -411,6 +411,78 @@ follow.
   lays out in its own units can treat it as an output scale.
 - `scale`: **geometric, uniformly**, and the same as `dpi` (T69 = T67).
 
+### Under teoz: the cosmetic rows, key by key
+
+Measured 2026-10-11 on 1.2026.3 / 208af3a under `!pragma teoz true`, for
+plan 318 slice 8. `tools/cosmetic-diff/run.sh` sets each key alone on a
+diagram drawing every element (`corpus1.body`; `corpus2.body` adds what
+the first cannot show: visible stereotypes, a URL, an `else`, a delay
+with text) and compares the oracle's SVG with the plain one, coordinate
+by coordinate and paint by paint. 135 keys; each is in exactly one
+class below.
+
+**Cosmetic, drawn: 93.** No coordinate moves. What each paints:
+
+| keys | paints |
+|---|---|
+| `<kind>BackgroundColor`, `<kind>BorderColor`, `<kind>FontColor`, `<kind>BorderStyle`, for each of participant, actor, boundary, control, collections, database, entity, queue (32) | the head's and footbox's fill (a glyph's filled shape), its stroke (every stroke of a glyph; control's arrowhead fill too), the name, and `dashed` 7,7 / `dotted` 1,1 |
+| `<kind>BorderThickness` for the same kinds less actor (7) | the stroke width; control's arrowhead keeps 1 |
+| `participantRoundCorner`, `collectionsRoundCorner` (2) | rx = N/2 |
+| `note…`, `hnote…`, `rnote…`: BackgroundColor, BorderColor, FontColor, BorderThickness; `hnote…`/`rnote…` BorderStyle; `rnoteRoundCorner` (15) | a `note…` key reaches all three shapes, the note's fold too; an `hnote…`/`rnote…` key its own |
+| `arrowColor`, `sequenceArrowColor`, `arrowFontColor`, `arrowThickness`, `arrowStyle` (5) | shaft, head fill and stroke, self-loop legs; label; shaft and legs width (the head keeps 1); `dashed` 7,7 on every shaft, the dotted reply's 2,2 included, and not on self-loop legs |
+| `SequenceLifeLineBorderColor`, `SequenceLifeLineBackgroundColor` (2) | the dashed lifeline, the delay's dotted lifeline, the destroy cross; the bar's fill (a delay-cut piece is stroked in its fill) |
+| `sequenceDelayBorderColor`, `sequenceDelayFontColor` (2) | the dotted lifeline; the delay's text |
+| `SequenceGroupBorderColor`, `…BackgroundColor`, `…BodyBackgroundColor`, `sequenceGroupBorderThickness`, `SequenceGroupFontColor`, `…HeaderFontColor` (6) | frame, tab and else line; the tab's fill; a body rect filled and stroked in the colour, drawn before the lifelines (an element added, none moved); the frame only (the tab keeps 1.5); the `[label]` and else text; the tab's name |
+| `sequenceDivider…` BackgroundColor, BorderColor, BorderThickness, FontColor (4) | both rects; the two rules and the box; N on the box and N/2 on the rules |
+| `SequenceReference…` BorderColor, BackgroundColor, HeaderBackgroundColor, FontColor (4) | frame and tab; the frame's fill (`none` by default); the tab's fill; both texts |
+| `SequenceBox…` BackgroundColor, BorderColor, FontColor (3) | the box |
+| `legend…` BackgroundColor, BorderColor, FontColor, BorderThickness, BorderRoundCorner (5) | the legend; rx = N/2 |
+| `BackgroundColor` (1) | the SVG's `background:`; any colour but white also draws a canvas-sized rect first (an element added); `transparent` drops `background:` |
+| `defaultFontColor` (1) | every text |
+| `roundCorner` (1) | rx = N/2 on every rect it reaches (participant, collections, box, legend, divider, rnote, group and ref frames); **arcs into the note outline and fold and the group and ref tabs**, so it is drawn only where none of those is |
+| `monochrome true`, `monochrome reverse` (2) | every colour written, a user's too, to the YIQ grey `(299r + 587g + 114b) / 1000`, or 255 less it; reverse's background is black |
+| `sequenceParticipant underline` (1) | `text-decoration="underline"` on every head and footbox name, and the lifeline's title gains `<u>` |
+
+The last key written that reaches a role wins, wherever in the tree it
+sits (`defaultFontColor` after `participantFontColor` colours the names
+too); a `<<stereotype>>`-qualified key wins outright. Measured both
+orders for five pairs and one order for two (`render_colour_spec.cr`, `skin.cr`).
+
+**Cosmetic, but only on what the shard refuses: 11.** `<kind>StereotypeFontColor`
+for the eight kinds and `sequenceStereotypeFontColor` colour a visible
+stereotype; `participantClickableBackgroundColor` and `…BorderColor`
+paint a participant with a URL. Each stays refused by name until its
+element is drawn.
+
+**No change, with the element drawn: 25.** `<kind>RoundCorner` for
+actor, boundary, control, database, entity, queue and hnote (7);
+`<kind>DiagonalCorner` for those and rnote and note (9);
+`hnoteStereotypeFontColor`, `rnoteStereotypeFontColor`;
+`noteBorderStyle`, `noteRoundCorner`, `noteShadowing false`;
+`arrowHeadColor`, `sequenceLifeLineBorderThickness`,
+`sequenceNewpageSeparatorColor` (teoz draws newpage as pages, and both
+pages are identical) and `hyperlinkColor`. Refused by name, as an
+unknown key is: none was measured outside these corpora.
+
+**Geometric: 4.** `actorBorderThickness` grows the actor glyph (+7 down
+at 4); `noteTextAlignment right` moves note text; `noteFontStyle bold`
+and `sequenceStereotypeFontSize` change text metrics. Refused.
+
+**Shape: 2.** `participantDiagonalCorner` and `collectionsDiagonalCorner`
+redraw the rect as a path. Refused.
+
+Value forms (`skinparam ArrowColor V`): a name in any case, with or
+without `#`, and `#RGB`/`#RRGGBB` with or without `#`, are written as
+six uppercase hex digits; `transparent`, `background` and `none` as
+`none`. `#80FF0000` draws nothing, `#FF000080` strokes with alpha and
+fills without, `red-blue` and `#red/blue` draw a gradient head on a red
+shaft, `red;line.dashed` also dashes, `text:blue` colours nothing,
+`"red"` draws white, and `automatic` writes no SVG at all.
+
+`<style>` colour selectors work on the oracle (`arrow { LineColor red }`
+strokes the arrow, `participant { BackgroundColor blue }` fills the
+heads), but the parser refuses `<style>` whole (G4).
+
 ## Oracle transcripts
 
 Every probe lives in the probe directory `oracle/07/` of the session scratchpad and was run as

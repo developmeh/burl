@@ -128,7 +128,7 @@ module PlantUML::Render
 
     # The three legs, the head, the label (T21's order).
     def draw(layout : Layout, sink : DL::Sink) : Nil
-      Draw.self_message(sink.body, drawn(layout))
+      Draw.self_message(sink.body, drawn(layout), layout.paints)
     end
   end
 
@@ -154,11 +154,13 @@ module PlantUML::Render
   end
 
   module Draw
-    def self.self_message(l : Prims, m : SelfDraw) : Nil
-      m.legs.each { |x1, y1, x2, y2| l << DL::Line.new(x1, y1, x2, y2, m.dotted? ? DOTTED : SHAFT) }
-      l << DL::Poly.new(m.head.dup, ARROW)
+    # A self-message's legs take the arrow's colour and thickness but
+    # never `ArrowStyle`'s dash (measured 2026-10-11).
+    def self.self_message(l : Prims, m : SelfDraw, p : Paints) : Nil
+      m.legs.each { |x1, y1, x2, y2| l << DL::Line.new(x1, y1, x2, y2, m.dotted? ? p.leg_dotted : p.leg) }
+      l << DL::Poly.new(m.head.dup, p.arrow_head)
       m.label_box.try { |b| label_box(l, b) }
-      m.labels.each { |label| text(l, label) }
+      m.labels.each { |label| text(l, label, fill: p.arrow_font) }
     end
   end
 end

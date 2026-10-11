@@ -210,6 +210,17 @@ Then <ref> is <n> pixels tall
 Then <ref> is drawn
 Then <ref> is not drawn
 Then the diagram is <n> by <n> pixels         # 08: the canvas, width by height, as the oracle rounds it
+Then <ref> is filled "<colour>"                # 07: the shape's fill, as the oracle writes it: "#RRGGBB" or "none"
+Then <ref> is stroked "<colour>"               # 07: the shape's stroke colour
+Then <ref> is stroked <n> wide                 # 07: the shape's stroke width
+Then <ref> is stroked dashed <n>,<n>           # 07: the stroke's dash
+Then <ref> is stroked solid                    # 07: no dash
+Then <ref> has corners of radius <n>           # 07: rx; 0 when square
+Then the text of <ref> is filled "<colour>"    # 07: the ref's text: a head's name, a label, a note's text
+Then the text of <ref> is underlined
+Then the text of <ref> is not underlined
+Then the diagram's background is "<colour>"
+Then the diagram has no background             # 07: `BackgroundColor transparent`
 ```
 
 Added for `07-skinparam-and-style`: `does not affect layout` is
@@ -249,6 +260,17 @@ extent, or both:
   content's border, inside the canvas margin.
 - `the left edge of <ref>`, `the right edge of <ref>`, `the top of
   <ref>`, `the bottom of <ref>`: one side of a ref, as a point.
+
+Added for 07's cosmetic rows (plan 318 slice 8): the paint steps. They
+read how a base `<ref>` is painted (an edge has no paint), on the
+oracle's SVG and on the shard's, through the same shapes the geometry
+steps read for that ref; and on the layout, from the paint the shard
+resolves (`Skin`) until the display list carries paint itself. A
+colour is written exactly as the oracle writes it, `"#RRGGBB"` or
+`"none"`, so a step compares the drawn value and never a name. A
+group's frame is filled by its body (`sequenceGroupBodyBackgroundColor`),
+`"none"` without one. A ref whose shapes disagree on a field fails
+naming both values.
 
 A point is left of, above, inside a thing when it is not beyond it: the
 comparisons are `<=`. `is drawn` / `is not drawn` say whether the ref

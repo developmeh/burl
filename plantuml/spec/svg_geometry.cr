@@ -47,4 +47,32 @@ module SvgGeometry
     end
     nil
   end
+
+  # The attributes that paint and do not place (plan 318 slice 8), and the
+  # whole `style` (stroke colour, width, dash).
+  PAINT = %w(fill fill-opacity style rx ry font-weight font-style text-decoration font-family)
+
+  # nil when `a` and `b` paint alike, else the first difference, named:
+  # the canvas's `background:`, every lifeline title, and each drawn
+  # element's name, text and paint attributes in document order. Where
+  # the oracle's geometry is another version's (ruling I: a destroy cut,
+  # an else), positions differ and paint does not, so this compares what
+  # `difference` cannot.
+  def self.paint_difference(a : String, b : String) : String?
+    sa, sb = OracleSvg.parse(a), OracleSvg.parse(b)
+    bg = ->(s : OracleSvg::Node) { s["style"]?.try { |v| v[/background:[^;]+/]? } }
+    return "the background: #{bg.call(sa).inspect} against #{bg.call(sb).inspect}" unless bg.call(sa) == bg.call(sb)
+    titles = ->(s : OracleSvg::Node) { t = [] of String; s.each_descendant { |n| t << n.text if n.name == "title" }; t }
+    return "the titles: #{titles.call(sa)} against #{titles.call(sb)}" unless titles.call(sa) == titles.call(sb)
+    ea, eb = elements(a), elements(b)
+    return "#{ea.size} drawn elements against #{eb.size}" unless ea.size == eb.size
+    ea.zip(eb).each_with_index do |(p, q), i|
+      return "element #{i}: <#{p.name}> against <#{q.name}>" unless p.name == q.name
+      return "element #{i}: text #{p.text.inspect} against #{q.text.inspect}" unless p.text == q.text
+      PAINT.each do |k|
+        return "element #{i} <#{p.name}>: #{k} #{p[k]?.inspect} against #{q[k]?.inspect}" unless p[k]? == q[k]?
+      end
+    end
+    nil
+  end
 end

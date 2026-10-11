@@ -115,6 +115,14 @@ module GeometrySteps
     (inner = ref.inner) ? [ref] + chain(inner) : [ref]
   end
 
+  # How a ref is painted (plan 318 slice 8, 07's cosmetic rows): its
+  # shape's fill and stroke as the oracle writes them (`#RRGGBB` or
+  # `none`), stroke width, dash (`7,7`; nil when solid), corner radius
+  # (nil when square), and its text's fill and underline. A field a ref's
+  # shape does not carry is nil, and a step reading it fails naming that.
+  record Paint, fill : String? = nil, stroke : String? = nil, width : Float64? = nil,
+    dash : String? = nil, radius : Float64? = nil, text_fill : String? = nil, underline : Bool? = nil
+
   # What a picture answers about refs. `box` is nil for a ref the picture
   # does not draw (`is not drawn`), and raises `Unrecoverable` for one no
   # rule can read.
@@ -122,6 +130,9 @@ module GeometrySteps
     abstract def base_box(ref : Ref) : Box?
     abstract def size : {Float64, Float64}
     abstract def label_lines(n : Int32) : Int32
+    abstract def paint(ref : Ref) : Paint
+    # The canvas's background: `#RRGGBB`, or nil when none is set.
+    abstract def background : String?
 
     def box(ref : Ref) : Box?
       if inner = ref.inner
@@ -252,5 +263,70 @@ module GeometrySteps
   step(/\Amessage (\d+)'s label is drawn on (\d+) lines\z/, [] of Int32) do |g, m|
     got = g.label_lines(m[1].to_i)
     raise Failure.new("message #{m[1]}'s label is drawn on #{got} lines, not #{m[2]}") unless got == m[2].to_i
+  end
+
+  # ------------------------------------------------------------ paint
+  #
+  # 07's cosmetic rows (plan 318 slice 8). A colour is written as the
+  # oracle writes it, `#RRGGBB` or `none`, and compared exactly: these
+  # steps assert what is drawn, so a name (`red`) is not accepted where
+  # the picture holds `#FF0000`.
+
+  COLOUR = %q{"(#[0-9A-F]{6}|none)"}
+
+  def self.field(g : Geometry, text : String, what : String, & : Paint -> T?) : T forall T
+    v = yield g.paint(parse_ref(text))
+    v.nil? ? raise Failure.new("#{text} has no #{what} to read") : v
+  end
+
+  step(Regex.new("\\A(?!the text of )(.+) is filled #{COLOUR}\\z"), [1]) do |g, m|
+    got = field(g, m[1], "fill", &.fill)
+    raise Failure.new("#{m[1]} is filled #{got}, not #{m[2]}") unless got == m[2]
+  end
+
+  step(Regex.new("\\A(?!the text of )(.+) is stroked #{COLOUR}\\z"), [1]) do |g, m|
+    got = field(g, m[1], "stroke", &.stroke)
+    raise Failure.new("#{m[1]} is stroked #{got}, not #{m[2]}") unless got == m[2]
+  end
+
+  step(Regex.new("\\A(.+) is stroked #{NUM} wide\\z"), [1]) do |g, m|
+    px(field(g, m[1], "stroke width", &.width), m[2], "#{m[1]}'s stroke width")
+  end
+
+  step(/\A(.+) is stroked dashed (\d+(?:\.\d+)?,\d+(?:\.\d+)?)\z/, [1]) do |g, m|
+    got = g.paint(parse_ref(m[1])).dash
+    raise Failure.new("#{m[1]} is #{got ? "dashed #{got}" : "solid"}, not dashed #{m[2]}") unless got == m[2]
+  end
+
+  step(/\A(.+) is stroked solid\z/, [1]) do |g, m|
+    got = g.paint(parse_ref(m[1])).dash
+    raise Failure.new("#{m[1]} is dashed #{got}") if got
+  end
+
+  step(Regex.new("\\A(.+) has corners of radius #{NUM}\\z"), [1]) do |g, m|
+    px(g.paint(parse_ref(m[1])).radius || 0.0, m[2], "#{m[1]}'s corner radius")
+  end
+
+  step(Regex.new("\\Athe text of (.+) is filled #{COLOUR}\\z"), [1]) do |g, m|
+    got = field(g, m[1], "text", &.text_fill)
+    raise Failure.new("the text of #{m[1]} is filled #{got}, not #{m[2]}") unless got == m[2]
+  end
+
+  step(/\Athe text of (?!.* is not underlined\z)(.+) is underlined\z/, [1]) do |g, m|
+    raise Failure.new("the text of #{m[1]} is not underlined") unless field(g, m[1], "text", &.underline)
+  end
+
+  step(/\Athe text of (.+) is not underlined\z/, [1]) do |g, m|
+    raise Failure.new("the text of #{m[1]} is underlined") if field(g, m[1], "text", &.underline)
+  end
+
+  step(Regex.new("\\Athe diagram's background is #{COLOUR}\\z"), [] of Int32) do |g, m|
+    got = g.background || "absent"
+    raise Failure.new("the diagram's background is #{got}, not #{m[1]}") unless got == m[1]
+  end
+
+  step(/\Athe diagram has no background\z/, [] of Int32) do |g, _|
+    got = g.background
+    raise Failure.new("the diagram's background is #{got}") if got
   end
 end

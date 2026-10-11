@@ -1,0 +1,35 @@
+participantStereotypeFontColor
+actorStereotypeFontColor
+databaseStereotypeFontColor
+boundaryStereotypeFontColor
+controlStereotypeFontColor
+entityStereotypeFontColor
+collectionsStereotypeFontColor
+queueStereotypeFontColor
+hnoteStereotypeFontColor
+rnoteStereotypeFontColor
+sequenceStereotypeFontColor
+participantClickableBackgroundColor
+participantClickableBorderColor
+sequenceNewpageSeparatorColor
+sequenceDelayFontColor
+arrowHeadColor
+SequenceGroupFontColor
+SequenceGroupHeaderFontColor
+SequenceGroupBorderColor
+sequenceLifeLineBorderThickness
+hyperlinkColor
+actorRoundCorner	20
+boundaryRoundCorner	20
+controlRoundCorner	20
+databaseRoundCorner	20
+entityRoundCorner	20
+queueRoundCorner	20
+hnoteRoundCorner	20
+actorDiagonalCorner	10
+hnoteDiagonalCorner	10
+rnoteDiagonalCorner	10
+noteShadowing	false
+noteBorderStyle	dashed
+noteRoundCorner	20
+sequenceStereotypeFontSize	20

@@ -176,7 +176,7 @@ module PlantUML::Render
     # In the body, after the heads and footboxes: the head polygon, the
     # shaft, the label (T1 p02's order).
     def draw(layout : Layout, sink : DL::Sink) : Nil
-      Draw.message(sink.body, drawn(layout))
+      Draw.message(sink.body, drawn(layout), layout.paints)
     end
 
     # What no slice draws yet of any message, self and edge ones included.

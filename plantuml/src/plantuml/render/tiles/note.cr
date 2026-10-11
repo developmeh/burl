@@ -234,7 +234,7 @@ module PlantUML::Render
     end
 
     def draw(layout : Layout, sink : DL::Sink) : Nil
-      Draw.note(sink.body, drawn(layout), @note.shape)
+      Draw.note(sink.body, drawn(layout), @note.shape, layout.paints)
     end
 
     # What this slice does not draw of a note yet, by name.
@@ -432,29 +432,30 @@ module PlantUML::Render
   end
 
   module Draw
-    NOTE = DL::Paint.new(fill: "#FEFFDD", stroke: DL::Stroke.new("#181818", 0.5))
-
     # T26, T32, measured 2026-10-05: a `note` is its outline path then
     # its fold's path; an `hnote` a seven-point polygon whose middle
     # points sit at the outline's integer half-height; an `rnote` a rect.
-    # Then the text, one run per line.
-    def self.note(l : Prims, n : NoteDraw, shape : NoteShape) : Nil
+    # Then the text, one run per line. Each shape in its own paints
+    # (`note…` keys reach all three, `hnote…`/`rnote…` their own).
+    def self.note(l : Prims, n : NoteDraw, shape : NoteShape, p : Paints) : Nil
+      paint = p.note(shape)
       r = n.ink
       x, y, w, h = r.x, r.y, r.w, r.h
       case shape
       in .folded?
         f = NoteTile::FOLD
         l << path([{'M', [x, y]}, {'L', [x, y + h]}, {'L', [x + w, y + h]}, {'L', [x + w, y + f]},
-                   {'L', [x + w - f, y]}, {'L', [x, y]}], NOTE)
+                   {'L', [x + w - f, y]}, {'L', [x, y]}], paint)
         l << path([{'M', [x + w - f, y]}, {'L', [x + w - f, y + f]}, {'L', [x + w, y + f]},
-                   {'L', [x + w - f, y]}], NOTE)
+                   {'L', [x + w - f, y]}], paint)
       in .hexagon?
         i, mid = NoteTile::HEX_INSET, y + (h.to_i // 2)
-        l << DL::Poly.new([{x + i, y}, {x + w - i, y}, {x + w, mid}, {x + w - i, y + h}, {x + i, y + h}, {x, mid}, {x + i, y}], NOTE)
+        l << DL::Poly.new([{x + i, y}, {x + w - i, y}, {x + w, mid}, {x + w - i, y + h}, {x + i, y + h}, {x, mid}, {x + i, y}], paint)
       in .rectangle?
-        l << DL::Rect.new(x, y, w, h, NOTE)
+        rx = p.note_radius(shape)
+        l << DL::Rect.new(x, y, w, h, paint, rx: rx, ry: rx)
       end
-      n.texts.each { |t| text(l, t) }
+      n.texts.each { |t| text(l, t, fill: p.note_font(shape)) }
     end
   end
 end

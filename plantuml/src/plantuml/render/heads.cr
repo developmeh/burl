@@ -82,61 +82,65 @@ module PlantUML::Render
       TextRun.new(text, x, y, tw, size)
     end
 
-    HEAD  = DL::Paint.new(fill: "#E2E2F0", stroke: DL::Stroke.new("#181818", 0.5))
-    LINES = DL::Paint.new(fill: DL::NONE, stroke: DL::Stroke.new("#181818", 0.5))
-    INK   = DL::Paint.new(stroke: DL::Stroke.new("#181818", 0.5))
-
-    def self.draw(l : Draw::Prims, kind : ParticipantKind, box : Rect, name : TextRun, foot : Bool) : Nil
+    # A head or footbox in its kind's paints (`Paints`: the kind's, or a
+    # `<<stereotype>>`-qualified key's for a participant with one).
+    def self.draw(l : Draw::Prims, participant : Participant, box : Rect, name : TextRun, foot : Bool, p : Paints) : Nil
+      kind, st = participant.kind, participant.stereotype
+      head = p.head(kind, st)
+      text = -> { Draw.text(l, name, fill: p.head_font(kind, st), decoration: p.underline) }
       case
       when g = GLYPHS[kind]?
-        Draw.text(l, name)
+        text.call
         c = box.x + box.w / 2
         top = foot ? box.y + (box.h - g[1]) : box.y
-        glyph(l, kind, c, top)
+        glyph(l, kind, c, top, head, p.head_lines(kind, st), p.head_ink(kind, st), p.control_arrow(st))
       when kind.collections?
         w, h = box.w - STACK, box.h - STACK
-        l << DL::Rect.new(box.x + STACK, box.y, w, h, HEAD)
-        l << DL::Rect.new(box.x, box.y + STACK, w, h, HEAD)
-        Draw.text(l, name)
+        r = p.head_radius(kind, st)
+        l << DL::Rect.new(box.x + STACK, box.y, w, h, head, rx: r, ry: r)
+        l << DL::Rect.new(box.x, box.y + STACK, w, h, head, rx: r, ry: r)
+        text.call
       when kind.queue?
         lf, r, t, b, mid = box.x, box.x + box.w, box.y, box.y + box.h, box.y + box.h / 2
-        p = QUEUE_PAD
-        l << Draw.path([{'M', [lf + p, t]}, {'L', [r - p, t]}, {'C', [r, t, r, mid, r, mid]},
-                        {'C', [r, mid, r, b, r - p, b]}, {'L', [lf + p, b]},
-                        {'C', [lf, b, lf, mid, lf, mid]}, {'C', [lf, mid, lf, t, lf + p, t]}], HEAD)
-        l << Draw.path([{'M', [r - p, t]}, {'C', [r - 2 * p, t, r - 2 * p, mid, r - 2 * p, mid]},
-                        {'C', [r - 2 * p, b, r - p, b, r - p, b]}], LINES)
-        Draw.text(l, name)
+        q = QUEUE_PAD
+        l << Draw.path([{'M', [lf + q, t]}, {'L', [r - q, t]}, {'C', [r, t, r, mid, r, mid]},
+                        {'C', [r, mid, r, b, r - q, b]}, {'L', [lf + q, b]},
+                        {'C', [lf, b, lf, mid, lf, mid]}, {'C', [lf, mid, lf, t, lf + q, t]}], head)
+        l << Draw.path([{'M', [r - q, t]}, {'C', [r - 2 * q, t, r - 2 * q, mid, r - 2 * q, mid]},
+                        {'C', [r - 2 * q, b, r - q, b, r - q, b]}], p.head_lines(kind, st))
+        text.call
       else
-        l << DL::Rect.new(box.x, box.y, box.w, box.h, HEAD, rx: 2.5, ry: 2.5)
-        Draw.text(l, name)
+        r = p.head_radius(kind, st)
+        l << DL::Rect.new(box.x, box.y, box.w, box.h, head, rx: r, ry: r)
+        text.call
       end
     end
 
     # One glyph, centred on `c`, its top at `t`, as the oracle draws it
     # (`ComponentRoseActor` and the other four).
-    private def self.glyph(l : Draw::Prims, kind : ParticipantKind, c : Float64, t : Float64) : Nil
-      circle = ->(cx : Float64, cy : Float64, r : Float64) { l << DL::Ellipse.new(cx, cy, r, r, HEAD) }
+    private def self.glyph(l : Draw::Prims, kind : ParticipantKind, c : Float64, t : Float64,
+                           head : DL::Paint, lines : DL::Paint, ink : DL::Paint, arrow : DL::Paint) : Nil
+      circle = ->(cx : Float64, cy : Float64, r : Float64) { l << DL::Ellipse.new(cx, cy, r, r, head) }
       case kind
       when .actor?
         circle.call(c, t + 8.5, 8.0)
         l << Draw.path([{'M', [c, t + 16.5]}, {'L', [c, t + 43.5]}, {'M', [c - 13, t + 24.5]}, {'L', [c + 13, t + 24.5]},
-                        {'M', [c, t + 43.5]}, {'L', [c - 13, t + 58.5]}, {'M', [c, t + 43.5]}, {'L', [c + 13, t + 58.5]}], LINES)
+                        {'M', [c, t + 43.5]}, {'L', [c - 13, t + 58.5]}, {'M', [c, t + 43.5]}, {'L', [c + 13, t + 58.5]}], lines)
       when .boundary?
-        l << Draw.path([{'M', [c - 20.5, t + 4]}, {'L', [c - 20.5, t + 28]}, {'M', [c - 20.5, t + 16]}, {'L', [c - 3.5, t + 16]}], LINES)
+        l << Draw.path([{'M', [c - 20.5, t + 4]}, {'L', [c - 20.5, t + 28]}, {'M', [c - 20.5, t + 16]}, {'L', [c - 3.5, t + 16]}], lines)
         circle.call(c + 8.5, t + 16, 12.0)
       when .control?
         circle.call(c, t + 16, 12.0)
-        l << DL::Poly.new([{c - 4, t + 4}, {c + 2, t - 1}, {c, t + 4}, {c + 2, t + 9}, {c - 4, t + 4}], Draw::ARROW)
+        l << DL::Poly.new([{c - 4, t + 4}, {c + 2, t - 1}, {c, t + 4}, {c + 2, t + 9}, {c - 4, t + 4}], arrow)
       when .entity?
         circle.call(c, t + 16, 12.0)
-        l << DL::Line.new(c - 12, t + 30, c + 12, t + 30, INK)
+        l << DL::Line.new(c - 12, t + 30, c + 12, t + 30, ink)
       when .database?
         lf, r = c - 18, c + 18
         l << Draw.path([{'M', [lf, t + 10]}, {'C', [lf, t, c, t, c, t]}, {'C', [c, t, r, t, r, t + 10]},
                         {'L', [r, t + 36]}, {'C', [r, t + 46, c, t + 46, c, t + 46]}, {'C', [c, t + 46, lf, t + 46, lf, t + 36]},
-                        {'L', [lf, t + 10]}], HEAD)
-        l << Draw.path([{'M', [lf, t + 10]}, {'C', [lf, t + 20, c, t + 20, c, t + 20]}, {'C', [c, t + 20, r, t + 20, r, t + 10]}], LINES)
+                        {'L', [lf, t + 10]}], head)
+        l << Draw.path([{'M', [lf, t + 10]}, {'C', [lf, t + 20, c, t + 20, c, t + 20]}, {'C', [c, t + 20, r, t + 20, r, t + 10]}], lines)
       end
     end
   end

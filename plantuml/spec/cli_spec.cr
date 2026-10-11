@@ -203,10 +203,12 @@ describe "the plantuml command line (slice 7)" do
   # raises names its line too, and an unframed source counts from 1.
   describe "line numbers" do
     it "names the line of a skinparam or a heading the layout refuses" do
-      bg = "@startuml\nA -> B : m\nB -> A\nskinparam backgroundColor red\n@enduml\n"
+      # `handwritten` stays refused (07, T63-T64); `backgroundColor` was
+      # the example here until slice 8 drew it.
+      bg = "@startuml\nA -> B : m\nB -> A\nskinparam handwritten true\n@enduml\n"
       r = CLISpec.run(["-tsvg", "-pipe"], bg)
       {r.rc, r.stderr.lines[0, 2]}.should eq({200, ["ERROR", "3"]})
-      r.stdout.should contain("line 4: skinparam backgroundColor")
+      r.stdout.should contain("line 4: skinparam handwritten")
       CLISpec.run(["-tsvg", "-pipe"], "@startuml\ntitle T\nA -> B\n@enduml\n").stderr.lines[1].should eq("1")
       CLISpec.in_dir({"bg.puml" => bg}) do |dir|
         path = File.join(dir, "bg.puml")
@@ -215,7 +217,7 @@ describe "the plantuml command line (slice 7)" do
     end
 
     it "names the last of several lines setting one skinparam, which is the one that holds" do
-      src = "@startuml\nskinparam backgroundColor red\nA -> B\nskinparam backgroundColor blue\n@enduml\n"
+      src = "@startuml\nskinparam handwritten true\nA -> B\nskinparam handwritten false\n@enduml\n"
       CLISpec.run(["-tsvg", "-pipe"], src).stderr.lines[1].should eq("3")
     end
 

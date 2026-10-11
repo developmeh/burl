@@ -14,12 +14,15 @@
 require "../../src/plantuml"
 require "../../src/plantuml/render/metrics"
 require "../../src/plantuml/render/font_tables"
+require "../../src/plantuml/render/colour"
 require "../../src/plantuml/render/display_list"
 require "../../src/plantuml/render/layout"
 require "../../src/plantuml/render/page"
 require "../../src/plantuml/render/label"
 require "../../src/plantuml/render/frame"
 require "../../src/plantuml/render/heads"
+require "../../src/plantuml/render/skin"
+require "../../src/plantuml/render/paints"
 require "../../src/plantuml/pdf"
 
 doc = PlantUML::Render::Page.build(PlantUML::Render::Layout.compute(PlantUML.parse(ARGV.first? || "")))

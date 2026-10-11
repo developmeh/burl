@@ -248,13 +248,11 @@ module PlantUML::Render
   end
 
   module Draw
-    BOX = DL::Paint.new(fill: "#DDDDDD", stroke: DL::Stroke.new("#181818", 0.5))
-
-    # A box: its frame, filled `#DDDDDD`, and its bold title.
-    def self.box(l : Prims, b : BoxDraw) : Nil
+    # A box: its frame (`#DDDDDD` by default), and its bold title.
+    def self.box(l : Prims, b : BoxDraw, p : Paints) : Nil
       f = b.frame
-      l << DL::Rect.new(f.x, f.y, f.w, f.h, BOX)
-      b.title.try { |t| text(l, t) }
+      l << DL::Rect.new(f.x, f.y, f.w, f.h, p.box, rx: p.box_radius, ry: p.box_radius)
+      b.title.try { |t| text(l, t, fill: p.box_font) }
     end
   end
 end
@@ -361,12 +359,10 @@ module PlantUML::Render
   end
 
   module Draw
-    LEGEND = DL::Paint.new(fill: "#DDDDDD", stroke: DL::Stroke.new("#000000", 1.0))
-
-    def self.legend(l : Prims, d : LegendDraw) : Nil
+    def self.legend(l : Prims, d : LegendDraw, p : Paints) : Nil
       r = d.rect
-      g = [DL::Rect.new(r.x, r.y, r.w, r.h, LEGEND, rx: LegendBox::RX, ry: LegendBox::RX)] of DL::Prim
-      d.runs.each { |t| text(g, t) }
+      g = [DL::Rect.new(r.x, r.y, r.w, r.h, p.legend, rx: p.legend_radius, ry: p.legend_radius)] of DL::Prim
+      d.runs.each { |t| text(g, t, fill: p.legend_font) }
       l << DL::Group.new(g, klass: "legend", source_line: d.line - 1)
     end
   end

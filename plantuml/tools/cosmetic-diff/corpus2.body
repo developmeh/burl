@@ -1,0 +1,22 @@
+participant Alice <<S1>>
+actor Act <<S2>>
+participant Bob [[http://example.com]]
+database Db <<S3>>
+boundary Bd <<S4>>
+control Ct <<S5>>
+entity En <<S6>>
+collections Co <<S7>>
+queue Qu <<S8>>
+Alice -> Bob : hello
+Act -> Db : x
+Bd -> Ct : y
+En -> Co : z
+Co -> Qu : w
+group g [lbl]
+Alice -> Bob : in
+else e2
+Bob -> Alice : back
+end
+... a delay ...
+Alice ->x Bob : lost
+hnote over Bob <<NS>> : n2
