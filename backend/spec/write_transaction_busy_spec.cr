@@ -31,6 +31,39 @@ private def refused_ms(&) : Float64
   end
 end
 
+# "Refuses at once" means no busy wait happened, not that the refusal was
+# fast. It used to be `< 100` ms, and on 2026-10-11 it failed two
+# unrelated full checks (plan 285), both in `checks.burl-coverage` and
+# both on `accept!` -- the first guidance verb, the first time that
+# write path runs in the suite -- at 217 and 185 ms. kcov traps the first
+# execution of every line, so a first call pays for its code being new;
+# the three verbs after it share that code. Measured that day on the
+# lane: at load 31-57 the at-once refusals took 0.2-2.9 ms without kcov;
+# under kcov at load 22, `accept!` took 3.1-8.2 ms and the others
+# 0.5-1.8 ms. The magnitude in the full suite was not reproduced.
+#
+# So two changes, each sufficient against what was measured:
+# - `refused_at_once_ms` refuses once untimed and times the second,
+#   identical refusal, so a one-off cost of running code for the first
+#   time (kcov's traps, or anything else of that kind) stays out of the
+#   window.
+# - The bound is set against the wait, not against how long a refusal
+#   takes: under 1 s, a fifth of the ordinary 5 s window. A wait is
+#   SQLite's busy handler sleeping out `busy_timeout`, so any wait of
+#   1 s or more fails it however loaded the machine is (load only adds
+#   time). A wait under 1 s would pass, and none exists to pass: the
+#   scope's 0 and the URI's 5000 are the only values set.
+# "Waits" examples (`>= BUSY_TIMEOUT_MS - 200`) are the other side: load
+# cannot shorten a wait. MUTANT: `apply_busy_timeout` writing 1000 for
+# the scope's ms fails every "at once" example below.
+AT_ONCE_MS = Burl::Database::BUSY_TIMEOUT_MS / 5
+
+# A refusal timed after an untimed, identical one (see above).
+private def refused_at_once_ms(&) : Float64
+  expect_raises(Burl::WriteRefused) { yield }
+  refused_ms { yield }
+end
+
 private def busy_timeout(db : Burl::Database) : Int64
   db.db.using_connection { |conn| conn.scalar("PRAGMA busy_timeout").as(Int64) }
 end
@@ -39,11 +72,25 @@ describe "WriteTransaction.with_busy_timeout" do
   it "refuses at once inside the scope on a held lock" do
     with_test_db do |db|
       ms = holding_lock(db) do
-        refused_ms do
+        refused_at_once_ms do
           Burl::WriteTransaction.with_busy_timeout(0) { Burl::WriteTransaction.open(db.db) { } }
         end
       end
-      ms.should be < 100
+      ms.should be < AT_ONCE_MS
+    end
+  end
+
+  # The control for `AT_ONCE_MS`: a scope whose busy_timeout is a real
+  # wait as long as the bound refuses no sooner than the bound, so an
+  # "at once" example cannot pass while a wait that long happens.
+  it "waits at least AT_ONCE_MS inside a scope whose busy_timeout is AT_ONCE_MS" do
+    with_test_db do |db|
+      ms = holding_lock(db) do
+        refused_ms do
+          Burl::WriteTransaction.with_busy_timeout(AT_ONCE_MS.to_i) { Burl::WriteTransaction.open(db.db) { } }
+        end
+      end
+      ms.should be >= AT_ONCE_MS
     end
   end
 
@@ -79,7 +126,7 @@ describe "WriteTransaction.with_busy_timeout" do
             waited.send(ms)
           end
           waited.receive.should be >= Burl::Database::BUSY_TIMEOUT_MS - 200
-          refused_ms { Burl::WriteTransaction.open(db.db) { } }.should be < 100
+          refused_at_once_ms { Burl::WriteTransaction.open(db.db) { } }.should be < AT_ONCE_MS
         end
       end
       busy_timeout(db).should eq(Burl::Database::BUSY_TIMEOUT_MS)
@@ -119,13 +166,17 @@ describe "WriteTransaction.with_busy_timeout" do
         db.save
         notes.set_body(note.id, "one two")
         ms = holding_lock(db) do
+          # Untimed first, as `refused_at_once_ms` does.
+          expect_raises(Burl::Database::CheckpointBusy) do
+            Burl::WriteTransaction.with_busy_timeout(0) { db.save }
+          end
           elapsed_ms do
             expect_raises(Burl::Database::CheckpointBusy) do
               Burl::WriteTransaction.with_busy_timeout(0) { db.save }
             end
           end
         end
-        ms.should be < 100
+        ms.should be < AT_ONCE_MS
       end
     end
 
@@ -174,11 +225,11 @@ describe "Guidance's acceptance and stop writes under a held lock (plan 285)" do
     it "refuses {{verb.id}} at once inside a scope" do
       with_guided_note do |db, guidance, id|
         ms = holding_lock(db) do
-          refused_ms do
+          refused_at_once_ms do
             Burl::WriteTransaction.with_busy_timeout(0) { guidance.{{verb.id}}(id) }
           end
         end
-        ms.should be < 100
+        ms.should be < AT_ONCE_MS
       end
     end
   {% end %}
