@@ -112,6 +112,75 @@ Feature: Layout of a sequence diagram
     When it is run through the oracle as svg
     Then the head of "X" is 27 pixels wide
 
+  # A visible stereotype is an italic `«X»` line over the name: the head
+  # is one 14-pt line taller (33.068 + 19.068 = 52.136), head and
+  # footbox, and the shorter head is bottom-aligned with it. Measured
+  # 2026-10-11 on 1.2026.3 and 1.2026.8, which agree (plan 318,
+  # lane-puml-stereo). 07 T124's own diagram, labelled `hi`, is 115x176
+  # under teoz.
+  @oracle
+  Scenario: A stereotype makes the head one line taller
+    Given the diagram:
+      """
+      @startuml
+      !pragma teoz true
+      participant Alice <<X>>
+      Alice -> Bob : hello
+      @enduml
+      """
+    When it is run through the oracle as svg
+    Then the head of "Alice" is 52.136 pixels tall
+    And the footbox of "Alice" is 52.136 pixels tall
+    And the head of "Bob" is 33.068 pixels tall
+    And the bottom of the head of "Alice" is 0 pixels below the bottom of the head of "Bob"
+    And the head of "Alice" is 44.786 pixels wide
+    And the diagram is 117 by 176 pixels
+
+  # Each `<<...>>` part is a line of its own (02 T14: `<<A>> <<B>>` is
+  # one capture, drawn `«A»` over `«B»`); one space inside each guillemet
+  # pair is trimmed (`<< Svc >>` draws `«Svc»`, 33.306 + 14 wide); a
+  # stereotype wider than the name widens the head (121.8136 + 14).
+  # Measured 2026-10-11 on 1.2026.3 and 1.2026.8.
+  @oracle
+  Scenario: Every stereotype part is a line, and the widest line sets the head
+    Given the diagram:
+      """
+      @startuml
+      !pragma teoz true
+      participant Foo <<A>> <<B>>
+      participant Bar << Svc >>
+      participant Baz <<a wide stereotype>>
+      Foo -> Baz : hi
+      @enduml
+      """
+    When it is run through the oracle as svg
+    Then the head of "Foo" is 71.204 pixels tall
+    And the head of "Bar" is 52.136 pixels tall
+    And the head of "Bar" is 47.306 pixels wide
+    And the head of "Baz" is 135.8136 pixels wide
+    And the diagram is 262 by 215 pixels
+
+  # A glyph kind's stereotype goes under the glyph with the name, and its
+  # width counts as the name's would (W: 121.8136 + 6). The canvas is the
+  # same on both versions, though their footboxes differ (ruling I takes
+  # 1.2026.8's, the text over the glyph). Measured 2026-10-11.
+  @oracle
+  Scenario: A glyph head's stereotype line widens and lengthens it
+    Given the diagram:
+      """
+      @startuml
+      !pragma teoz true
+      actor P <<X>>
+      actor W <<a wide stereotype>>
+      participant B
+      P -> W : hi
+      W -> B : yo
+      @enduml
+      """
+    When it is run through the oracle as svg
+    Then the lifeline of "P" is left of the lifeline of "W"
+    And the diagram is 218 by 298 pixels
+
   # T11: the long name makes A's box 203.685 wide, and B keeps its 10-pixel gap
   @renderer
   Scenario: A long display name widens only its own column

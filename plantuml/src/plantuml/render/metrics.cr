@@ -39,7 +39,7 @@ module PlantUML::Render
   # one, so a caller can supply its own (burl, later); `TableMeasure` is
   # the default.
   abstract class TextMeasure
-    abstract def width(text : String, size : Float64, bold : Bool = false, mono : Bool = false) : Float64
+    abstract def width(text : String, size : Float64, bold : Bool = false, mono : Bool = false, italic : Bool = false) : Float64
     abstract def ascent(size : Float64, mono : Bool = false) : Float64
     abstract def descent(size : Float64, mono : Bool = false) : Float64
 
@@ -74,13 +74,18 @@ module PlantUML::Render
   #   measured 2026-10-05). The table holds no Mc, so none is measured;
   # - an en dash (U+2013) is measured, and drawn, as `-` (`x–y` is
   #   drawn `x-y`, 17.693 at 13 pt; see `Text.as_drawn`);
+  # - italic (a participant's stereotype, `«X»`) is the italic face's own
+  #   advances, not the upright ones slanted: `«a much longer stereotype
+  #   than the name»` at 14 pt is 266.4608 here and 266.461 there, where
+  #   the upright table gives 17.4 more (8 strings, measured 2026-10-11).
+  #   The italic face has the upright's ascent and descent;
   # - a line is ascent plus descent from `hhea`.
   #
   # The fourth decimal is not always the oracle's: `lines here` at 13 pt
   # is 59.7481 here and 59.748 there. Summing in float32 does not explain
   # it (it fixed one case in six), so three decimals is the claim.
   class TableMeasure < TextMeasure
-    def initialize(@sans : FontMetrics = NOTO_SANS, @mono : FontMetrics = HACK)
+    def initialize(@sans : FontMetrics = NOTO_SANS, @mono : FontMetrics = HACK, @italic : FontMetrics = NOTO_SANS_ITALIC)
     end
 
     def self.default : TableMeasure
@@ -97,8 +102,9 @@ module PlantUML::Render
       (size * 64 * 65536 / font.upem).round / (64.0 * 65536)
     end
 
-    def width(text : String, size : Float64, bold : Bool = false, mono : Bool = false) : Float64
-      f = font(mono)
+    def width(text : String, size : Float64, bold : Bool = false, mono : Bool = false, italic : Bool = false) : Float64
+      raise ArgumentError.new("no monospace italic") if mono && italic
+      f = italic ? @italic : font(mono)
       units = 0
       blank = 0
       Text.as_drawn(text).each_char do |c|

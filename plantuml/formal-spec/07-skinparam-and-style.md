@@ -421,7 +421,7 @@ with text) and compares the oracle's SVG with the plain one, coordinate
 by coordinate and paint by paint. 135 keys; each is in exactly one
 class below.
 
-**Cosmetic, drawn: 93.** No coordinate moves. What each paints:
+**Cosmetic, drawn: 102.** No coordinate moves. What each paints:
 
 | keys | paints |
 |---|---|
@@ -442,17 +442,17 @@ class below.
 | `roundCorner` (1) | rx = N/2 on every rect it reaches (participant, collections, box, legend, divider, rnote, group and ref frames); **arcs into the note outline and fold and the group and ref tabs**, so it is drawn only where none of those is |
 | `monochrome true`, `monochrome reverse` (2) | every colour written, a user's too, to the YIQ grey `(299r + 587g + 114b) / 1000`, or 255 less it; reverse's background is black |
 | `sequenceParticipant underline` (1) | `text-decoration="underline"` on every head and footbox name, and the lifeline's title gains `<u>` |
+| `<kind>StereotypeFontColor` for the eight kinds, `sequenceStereotypeFontColor` (9; drawn since stereotyped heads are, plan 318 lane-puml-stereo, 2026-10-11) | a visible stereotype's `«…»` lines, never the name; the last written of these and the name's own keys wins (`participantFontColor` written after `participantStereotypeFontColor` colours both lines), a qualified key beating either; never underlined |
 
 The last key written that reaches a role wins, wherever in the tree it
 sits (`defaultFontColor` after `participantFontColor` colours the names
 too); a `<<stereotype>>`-qualified key wins outright. Measured both
 orders for five pairs and one order for two (`render_colour_spec.cr`, `skin.cr`).
 
-**Cosmetic, but only on what the shard refuses: 11.** `<kind>StereotypeFontColor`
-for the eight kinds and `sequenceStereotypeFontColor` colour a visible
-stereotype; `participantClickableBackgroundColor` and `…BorderColor`
-paint a participant with a URL. Each stays refused by name until its
-element is drawn.
+**Cosmetic, but only on what the shard refuses: 2.** `participantClickableBackgroundColor`
+and `…BorderColor` paint a participant with a URL. Each stays refused by
+name until its element is drawn. (The nine stereotype font keys were
+here until stereotyped heads were drawn, 2026-10-11.)
 
 **No change, with the element drawn: 25.** `<kind>RoundCorner` for
 actor, boundary, control, database, entity, queue and hnote (7);
@@ -461,8 +461,15 @@ actor, boundary, control, database, entity, queue and hnote (7);
 `noteBorderStyle`, `noteRoundCorner`, `noteShadowing false`;
 `arrowHeadColor`, `sequenceLifeLineBorderThickness`,
 `sequenceNewpageSeparatorColor` (teoz draws newpage as pages, and both
-pages are identical) and `hyperlinkColor`. Refused by name, as an
-unknown key is: none was measured outside these corpora.
+pages are identical) and `hyperlinkColor`. Seven of them are **accepted and
+ignored** under "Match PlantUML" (`Skin::IGNORED`): `actorRoundCorner`,
+`noteBorderStyle`, `noteRoundCorner`, `hnoteStereotypeFontColor`,
+`arrowHeadColor`, `sequenceLifeLineBorderThickness` and
+`queueDiagonalCorner`, each measured again on a diagram drawing every
+element it could reach, byte for byte the plain SVG on 1.2026.3 and
+1.2026.8 (2026-10-11, burl-ff and plan 318 lane-puml-stereo). The other
+18 are refused by name, as an unknown key is: none was measured outside
+these corpora.
 
 **Geometric: 4.** `actorBorderThickness` grows the actor glyph (+7 down
 at 4); `noteTextAlignment right` moves note text; `noteFontStyle bold`

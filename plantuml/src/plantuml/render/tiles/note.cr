@@ -318,14 +318,32 @@ module PlantUML::Render
     end
 
     def draw(layout : Layout, sink : DL::Sink) : Nil
-      Draw.note(sink.body, drawn(layout), @note.shape, layout.paints)
+      Draw.note(sink.body, drawn(layout), @note.shape, layout.paints, NoteTile.colour(@note))
+    end
+
+    # A note's inline `#colour` as the fill it draws, nil when none is
+    # written. Measured 2026-10-11 on 1.2026.3 and 1.2026.8, which agree
+    # (plan 318, lane-puml-stereo): it fills every shape, a note's fold too,
+    # in a name or in 3 or 6 digits of either case, over
+    # `noteBackgroundColor`, through `monochrome` (red is #4C4C4C), and
+    # `#transparent` fills `none`; the stroke is untouched. Refused by
+    # name: a gradient (`#red-blue`, `#red|blue`: a `url(#…)` fill the
+    # shard does not draw), an alpha (`#FF000080`: unmeasured), and a
+    # colour the oracle does not know (`#notacolour`: the oracle errors,
+    # exit 200).
+    def self.colour(note : Note) : String?
+      v = note.color || return nil
+      ln = note.line_number
+      raise Refused.new("a note's gradient #{v}", ln) if v.lchop('#').matches?(/[-|\/\\]/)
+      raise Refused.new("a note's colour with alpha #{v}", ln) if v.lchop('#').matches?(/\A[0-9A-Fa-f]{8}\z/)
+      Colour.parse(v, "a note's colour", ln)
     end
 
     # What this slice does not draw of a note yet, by name.
     def self.check(note : Note) : Nil
       ln = note.line_number
       raise Refused.new("a note above or below a message", ln) if note.position.in?(NotePosition::Top, NotePosition::Bottom)
-      raise Refused.new("a note's colour", ln) if note.color
+      colour(note)
       raise Refused.new("a note's stereotype", ln) if note.stereotype
       raise Refused.new("a note's link", ln) if note.url
       raise Refused.new("creole or an escape in a note", ln) if note.text.gsub("\\n", "\n").matches?(DiagramChecks::CREOLE)
@@ -520,9 +538,10 @@ module PlantUML::Render
     # its fold's path; an `hnote` a seven-point polygon whose middle
     # points sit at the outline's integer half-height; an `rnote` a rect.
     # Then the text, one run per line. Each shape in its own paints
-    # (`note…` keys reach all three, `hnote…`/`rnote…` their own).
-    def self.note(l : Prims, n : NoteDraw, shape : NoteShape, p : Paints) : Nil
-      paint = p.note(shape)
+    # (`note…` keys reach all three, `hnote…`/`rnote…` their own); an
+    # inline `#colour` fills the shape instead (`NoteTile.colour`).
+    def self.note(l : Prims, n : NoteDraw, shape : NoteShape, p : Paints, colour : String? = nil) : Nil
+      paint = p.note(shape, colour)
       r = n.ink
       x, y, w, h = r.x, r.y, r.w, r.h
       case shape

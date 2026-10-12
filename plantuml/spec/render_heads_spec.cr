@@ -29,6 +29,57 @@ describe "participant heads by kind" do
   end
 end
 
+# A visible stereotype: an italic `«label»` line per part over the name,
+# the head one line taller per part (measured 2026-10-11 for every kind;
+# 1.2026.3 and 1.2026.8 agree but for a glyph kind's footbox, where
+# ruling I takes 1.2026.8's, the block over the glyph). Against each
+# version's own SVG: 1.2026.3's (`stereotype*.svg`) for the box kinds,
+# 1.2026.8's (`o8/head-<kind>-stereo.svg`) for the glyph kinds. These
+# land a 4th decimal off (121.8135 for 121.8136), so geometry to 0.001,
+# not bytes. `SvgGeometry` compares neither the italic nor
+# `textLength`, so each text's style is compared here too, and its
+# `textLength` wherever the oracle prints one (1.2026.8 leaves it off a
+# short upright name).
+describe "stereotyped heads" do
+  glyphs = ["actor", "boundary", "control", "entity", "database"].map do |kind|
+    {"o8/head-#{kind}-stereo.svg", "#{kind} P <<X>>\n#{kind} W <<a wide stereotype>>\nparticipant B\nP -> W : hi\nW -> B : yo", 4}
+  end
+  boxes = [
+    {"stereotype.svg", "participant Alice <<X>>\nAlice -> Bob : hello", 2},
+    {"stereotype-parts.svg", "participant Foo <<A>> <<B>>\nparticipant Bar << Svc >>\nparticipant Baz <<a wide stereotype>>\nFoo -> Baz : hi", 8},
+    {"stereotype-collections-queue.svg", "collections C <<X>>\nqueue Q <<a wide stereotype>>\nparticipant P\nC -> Q : hi\nQ -> P : yo", 4},
+    # Characters a name refuses as creole, drawn as written in a stereotype
+    # (`Heads.creole?`).
+    {"stereotype-characters.svg", "participant A1 <<a_b>>\nparticipant A2 <<a\"b|c#d>>\nparticipant A3 <<a\\nb\\\\c>>\nparticipant A4 <<a>b<c>>\nparticipant A5 <<a&b%c$d>>\nparticipant A6 <<a**b--c>>\nparticipant A7 <<a~~b~c>>\nparticipant A8 <<[x]^y*z>>\nA1 -> A8 : hi", 16},
+  ]
+  (boxes + glyphs).each do |file, body, italics|
+    it "draws #{body.lines.first} and the rest as the oracle did (#{file})" do
+      src = "@startuml\n!pragma teoz true\n#{body}\n@enduml\n"
+      svg = PlantUML::Render::Svg.render(PlantUML::Render::Layout.compute(PlantUML.parse(src)))
+      recorded = File.read(Path[__DIR__, "fixtures", "render", file])
+      SvgGeometry.difference(recorded, svg).should be_nil
+      ours, theirs = {svg, recorded}.map { |s| SvgGeometry.elements(s).select(&.name.==("text")) }
+      ours.map(&.["font-style"]?).should eq(theirs.map(&.["font-style"]?))
+      theirs.map(&.["font-style"]?).count("italic").should eq(italics)
+      ours.zip(theirs).each do |o, t|
+        t["textLength"]?.try { |w| o.f("textLength").should be_close(w.to_f, 0.001) }
+      end
+    end
+  end
+
+  # The controls: the stereotype refused, and drawn upright, are each told
+  # apart from the recorded picture.
+  it "tells an upright or a missing stereotype line from the oracle's" do
+    recorded = File.read(Path[__DIR__, "fixtures", "render", "stereotype.svg"])
+    upright = recorded.gsub(%( font-style="italic"), "")
+    ours, theirs = {upright, recorded}.map { |s| SvgGeometry.elements(s).select(&.name.==("text")) }
+    ours.map(&.["font-style"]?).should_not eq(theirs.map(&.["font-style"]?))
+    hidden = PlantUML::Render::Svg.render(PlantUML::Render::Layout.compute(PlantUML.parse(
+      "@startuml\n!pragma teoz true\nhide stereotype\nparticipant Alice <<X>>\nAlice -> Bob : hello\n@enduml\n")))
+    SvgGeometry.difference(recorded, hidden).should_not be_nil
+  end
+end
+
 # A created head is drawn at its row, and only a plain participant's is
 # measured there (slice 3); every other kind is refused by name.
 describe "a created head" do
@@ -59,6 +110,30 @@ describe "glyph heads under font-size skinparams" do
     it "draws #{body.inspect} as 1.2026.8 does (#{file})" do
       svg = PlantUML::Render::Svg.render(PlantUML::Render::Layout.compute(PlantUML.parse("@startuml\n!pragma teoz true\n#{body}\n@enduml\n")))
       SvgGeometry.difference(File.read(Path[__DIR__, "fixtures", "render", "o8", "#{file}.svg"]), svg).should be_nil
+    end
+  end
+end
+
+# Which stereotype parts are creole, as the 52 probes of 2026-10-11 and
+# the two fixture drafts (`a>b<c`, `a<b>c`) measured it on 1.2026.3 and
+# 1.2026.8, which agree (`Heads.creole?`): a
+# plain one is one italic run as wide as the table says, a creole one is
+# drawn in several runs, styled, transformed or not at all.
+describe "a stereotype part read as creole" do
+  plain = ["a_b", "a*b", "a~b", "a\"b", "a\\b", "a#b", "a|b", "a^b", "a[b]", "a]b", "a[b",
+           "a\\nb", "\\\\", "#red", "a<b", "a>b", "a//b", "a--b", "a__b", "a**b", "a~~b", "a\"\"b",
+           "a[[b", "^^x^^", ",,x,,", "a,,b", "a&b", "a&amp;b", "a\\rb", "a\\lb", "a\\\\nb", "a~b~c",
+           "a\\b\\c", "a b  c", "a%b", "a$b", "a<i", "a>b<c"]
+  creole = ["**b**", "__u__", "~~s~~", "\"\"m\"\"", "--x--", "//i//", "a\\tb", "[[url]]", "&#65;",
+            "~*x*", "a<b>c", "<color:red>x", "<&star>", "<U+0041>", "<$foo>"]
+  plain.each do |s|
+    it "draws <<#{s}>> as written" do
+      PlantUML::Render::Heads.creole?(s).should be_false
+    end
+  end
+  creole.each do |s|
+    it "refuses <<#{s}>> as creole" do
+      PlantUML::Render::Heads.creole?(s).should be_true
     end
   end
 end

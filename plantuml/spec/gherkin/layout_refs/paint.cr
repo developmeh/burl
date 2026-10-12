@@ -34,7 +34,8 @@ class LayoutGeometry
       round = (k.in?("participant", "collections") ? s.number(k, Skin::ROUND, p.stereotype) : nil)
       Paint.new(fill: s.colour!(k, Skin::FILL, p.stereotype), stroke: s.colour!(k, Skin::LINE, p.stereotype),
         width: s.number(k, Skin::THICKNESS, p.stereotype), dash: dash(s.dash(k, p.stereotype)),
-        radius: round.try { |r| r / 2 }, text_fill: s.colour!(k, Skin::FONT, p.stereotype), underline: s.underline?)
+        radius: round.try { |r| r / 2 }, text_fill: s.colour!(k, Skin::FONT, p.stereotype), underline: s.underline?,
+        stereotype_fill: PlantUML::Render::Heads.stereotype_lines(p, @diagram.hides.stereotype?).empty? ? nil : s.colour!(k, Skin::STEREO_FONT, p.stereotype))
     when "lifeline"
       Paint.new(stroke: s.colour!("lifeline", Skin::LINE), width: 0.5, dash: "5,5")
     when "row"
@@ -57,7 +58,8 @@ class LayoutGeometry
       el = @diagram.elements[ref.n.not_nil! - 1]
       raise GeometrySteps::Failure.new("element #{ref.n} is not a note") unless el.is_a?(PlantUML::Note)
       k = {PlantUML::NoteShape::Folded => "note", PlantUML::NoteShape::Hexagon => "hnote", PlantUML::NoteShape::Rectangle => "rnote"}[el.shape]
-      Paint.new(fill: s.colour!(k, Skin::FILL), stroke: s.colour!(k, Skin::LINE), width: s.number(k, Skin::THICKNESS),
+      inline = PlantUML::Render::NoteTile.colour(el)
+      Paint.new(fill: inline ? s.mono(inline) : s.colour!(k, Skin::FILL), stroke: s.colour!(k, Skin::LINE), width: s.number(k, Skin::THICKNESS),
         dash: dash(s.dash(k)), text_fill: s.colour!(k, Skin::FONT))
     when "frame"
       Paint.new(fill: s.colour("groupbody", Skin::FILL) || "none", stroke: s.colour!("group", Skin::LINE),

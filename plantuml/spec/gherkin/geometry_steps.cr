@@ -120,8 +120,11 @@ module GeometrySteps
   # `none`), stroke width, dash (`7,7`; nil when solid), corner radius
   # (nil when square), and its text's fill and underline. A field a ref's
   # shape does not carry is nil, and a step reading it fails naming that.
+  # `text_fill` and `underline` are a head's name; `stereotype_fill` is its
+  # stereotype lines' colour, nil when none is drawn.
   record Paint, fill : String? = nil, stroke : String? = nil, width : Float64? = nil,
-    dash : String? = nil, radius : Float64? = nil, text_fill : String? = nil, underline : Bool? = nil
+    dash : String? = nil, radius : Float64? = nil, text_fill : String? = nil, underline : Bool? = nil,
+    stereotype_fill : String? = nil
 
   # What a picture answers about refs. `box` is nil for a ref the picture
   # does not draw (`is not drawn`), and raises `Unrecoverable` for one no
@@ -279,7 +282,7 @@ module GeometrySteps
     v.nil? ? raise Failure.new("#{text} has no #{what} to read") : v
   end
 
-  step(Regex.new("\\A(?!the text of )(.+) is filled #{COLOUR}\\z"), [1]) do |g, m|
+  step(Regex.new("\\A(?!the text of |the stereotype of )(.+) is filled #{COLOUR}\\z"), [1]) do |g, m|
     got = field(g, m[1], "fill", &.fill)
     raise Failure.new("#{m[1]} is filled #{got}, not #{m[2]}") unless got == m[2]
   end
@@ -310,6 +313,11 @@ module GeometrySteps
   step(Regex.new("\\Athe text of (.+) is filled #{COLOUR}\\z"), [1]) do |g, m|
     got = field(g, m[1], "text", &.text_fill)
     raise Failure.new("the text of #{m[1]} is filled #{got}, not #{m[2]}") unless got == m[2]
+  end
+
+  step(Regex.new("\\Athe stereotype of (.+) is filled #{COLOUR}\\z"), [1]) do |g, m|
+    got = g.paint(parse_ref(m[1])).stereotype_fill || raise Failure.new("#{m[1]} draws no stereotype line")
+    raise Failure.new("the stereotype of #{m[1]} is filled #{got}, not #{m[2]}") unless got == m[2]
   end
 
   step(/\Athe text of (?!.* is not underlined\z)(.+) is underlined\z/, [1]) do |g, m|

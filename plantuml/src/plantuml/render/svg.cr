@@ -190,9 +190,12 @@ module PlantUML::Render
       DL.num(v)
     end
 
-    # As the oracle escapes text: the XML specials by name, and every
+    # As the oracle escapes text: `&`, `<` and `>` by name, and every
     # character outside ASCII as a decimal reference (`ü` is `&#252;`,
-    # measured 2026-10-04).
+    # measured 2026-10-04). Quotes are written as they are: `«a'b"c»` and
+    # `it's` on 1.2026.3 and 1.2026.8 (2026-10-11). Before stereotypes
+    # drew, every diagram text that could hold a `"` refused it as creole
+    # (notes, dividers, groups, refs, legends, delays, labels).
     def self.escape(text : String) : String
       String.build do |io|
         Text.as_drawn(text).each_char do |c|
@@ -200,7 +203,6 @@ module PlantUML::Render
           when '&' then io << "&amp;"
           when '<' then io << "&lt;"
           when '>' then io << "&gt;"
-          when '"' then io << "&quot;"
           else
             c.ord < 128 ? io << c : io << "&#" << c.ord << ';'
           end

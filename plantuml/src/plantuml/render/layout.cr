@@ -38,8 +38,8 @@ module PlantUML::Render
   end
 
   # A line of text: its left edge, its baseline, its measured width and
-  # its size.
-  record TextRun, text : String, x : Float64, y : Float64, width : Float64, size : Float64, bold : Bool = false
+  # its size; bold (synthetic) or italic (a stereotype line).
+  record TextRun, text : String, x : Float64, y : Float64, width : Float64, size : Float64, bold : Bool = false, italic : Bool = false
 
   # One participant's column. `width` is its head's width (A3); `left`
   # is B, its head's left edge in body x, which the solver sets; the
@@ -51,10 +51,11 @@ module PlantUML::Render
     getter head_pref : Float64
     property left : Float64 = 0.0
     property head : Rect = Rect.new(0, 0, 0, 0)
-    property head_name : TextRun = TextRun.new("", 0, 0, 0, 0)
+    # The head's lines, top first: its stereotype's, then its name.
+    property head_texts = [] of TextRun
     # nil under `hide footbox` (T47).
     property foot : Rect? = nil
-    property foot_name : TextRun? = nil
+    property foot_texts = [] of TextRun
     property x : Float64 = 0.0
     property top : Float64 = 0.0
     property bottom : Float64 = 0.0
@@ -501,7 +502,7 @@ module PlantUML::Render
       end
       Skin.check(d)
       d.skinparams.each_key do |key|
-        next if ACCEPTED_SKINPARAMS.includes?(Skinparam.normalize(key)) || Skin.drawn?(key)
+        next if ACCEPTED_SKINPARAMS.includes?(Skinparam.normalize(key)) || Skin.drawn?(key) || Skin.ignored?(key)
         raise Refused.new("skinparam #{key}")
       end
       UnlinkedFold.columns(d).each { |p| participant(p, d.hides.stereotype?) }
@@ -512,7 +513,7 @@ module PlantUML::Render
         raise Refused.new("a box's colour", b.line_number) if b.color
         raise Refused.new("a box's stereotype", b.line_number) if b.stereotype
       end
-      raise Refused.new("a participant's stereotype", p.line_number) if p.stereotype && !hide_stereotype
+      Heads.check_stereotype(p) unless hide_stereotype
       raise Refused.new("a participant's colour", p.line_number) if p.color
       raise Refused.new("a multi-line participant name", p.line_number) if p.name.includes?("\\n") || p.name.includes?('\n')
       raise Refused.new("creole or an escape in a participant name", p.line_number) if p.name.matches?(CREOLE)
@@ -532,6 +533,14 @@ module PlantUML::Render
       FontSizes.size(@d, kind.keyword, PARTICIPANT_SIZE)
     end
 
+    # A head's lines, top first: its stereotype's, in italic, then its
+    # name (`Heads.texts`).
+    private def head_lines(p : Participant) : Array(Heads::Line)
+      ps = name_size(p.kind)
+      lines = Heads.stereotype_lines(p, @d.hides.stereotype?).map { |s| Heads::Line.new(s, @measure.width(s, ps, italic: true), true) }
+      lines << Heads::Line.new(p.name, @measure.width(p.name, ps))
+    end
+
     # `skinparam MinClassWidth N` (07, T55), 0 when not set.
     private def min_class_width : Float64
       v = nil
@@ -548,8 +557,8 @@ module PlantUML::Render
       # (02 transcript 89; `participant Idle` with `A -> B : hi`: two
       # columns, 79 wide, measured 2026-10-05).
       columns = UnlinkedFold.columns(@d).map_with_index do |p, i|
-        ps = name_size(p.kind)
-        w, pref = Heads.size(p.kind, @measure.width(p.name, ps), @measure.line_height(ps), min_class_width)
+        lines = head_lines(p)
+        w, pref = Heads.size(p.kind, lines.max_of(&.width), lines.size * @measure.line_height(name_size(p.kind)), min_class_width)
         Column.new(p, i, w, pref)
       end
       ctx = Context.new(@d, @measure, columns)
@@ -643,19 +652,19 @@ module PlantUML::Render
 
     private def place(c : Column, ox : Float64, oy : Float64, e1 : Float64, head_h : Float64, body_h : Float64, span : {Float64, Float64}) : Nil
       ymin, ymax = span
-      kind, name = c.participant.kind, c.participant.name
+      kind = c.participant.kind
       ps = name_size(kind)
-      name_w = @measure.width(name, ps)
+      lines = head_lines(c.participant)
       c.head = if at = c.created_at
                  Heads.box(kind, at[0] + ox, at[1] + oy, c.width, c.head_pref)
                else
                  Heads.box(kind, c.left + ox, CANVAS_MARGIN + e1 + head_h - c.head_pref, c.width, c.head_pref)
                end
-      c.head_name = Heads.name(kind, c.head, false, name, name_w, @measure, ps)
+      c.head_texts = Heads.texts(kind, c.head, false, lines, @measure, ps)
       if @d.footbox?
         foot = Heads.box(kind, c.left + ox, oy + ymax, c.width, c.head_pref)
         c.foot = foot
-        c.foot_name = Heads.name(kind, foot, true, name, name_w, @measure, ps)
+        c.foot_texts = Heads.texts(kind, foot, true, lines, @measure, ps)
       end
       c.x = c.centre + ox
       # Lifelines are drawn whole and clipped to the page, which reaches 1
