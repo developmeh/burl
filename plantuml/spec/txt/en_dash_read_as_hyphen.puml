@@ -1,0 +1,11 @@
+@startuml
+autonumber
+participant "x–y" as X
+A –> X : a–b
+note over A : n–o
+group g–h
+X -> A : c – d
+end
+== d–e ==
+A <– X : f
+@enduml

@@ -272,6 +272,12 @@ module PlantUML::Render
       @open.pop? || raise Refused.new("a container closed that was never opened")
     end
 
+    # Whether a tile added now goes into a group rather than the
+    # diagram's top level.
+    def nested? : Bool
+      !@open.empty?
+    end
+
     # The tile most recently added to the current container, which a
     # parallel (`&`) tile joins.
     def last_tile : Tile?

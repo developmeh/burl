@@ -26,8 +26,13 @@ module PlantUML
       # reads it (01 T84; measured 2026-10-05: `<FEFF>participant A`,
       # `<FEFF>== d ==` and a block note's `<FEFF>x y` read as without it,
       # and `<FEFF><FEFF>two` as `<FEFF>two`; two in front of a command,
-      # or one after a space, is a syntax error).
-      complete = read_frame(@source.lines.map(&.lchop('\u{FEFF}')))
+      # or one after a space, is a syntax error). Then it reads every en
+      # dash (U+2013) as `-`, in any position (`ReadLineReader.readLine`,
+      # v1.2026.8: `s.replace('–', '-')`; measured on 1.2026.3,
+      # 2026-10-11: `A –> B : x` is an arrow, `...d–e...` reads as
+      # `...d-e...`, and of 712 codepoints in a label only U+2013 is drawn
+      # differently in text art).
+      complete = read_frame(@source.lines.map { |l| l.lchop('\u{FEFF}').tr("–", "-") })
       autonumber_refuse_unstarted_resumes
       refuse_activation_errors
 

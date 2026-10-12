@@ -1635,6 +1635,35 @@ Feature: Layout of a sequence diagram
     And message 2's arrow is inside the frame of the group at element 2
     And the diagram is 148 by 186 pixels
 
+  # Overlapping `&` messages inside a group (plan 318, lane-puml-amp):
+  # 1.2026.8 pushes a pair whose spans overlap apart only among the
+  # diagram's top-level tiles (`PlayingSpace.ensureDisjoint`), never
+  # inside a group, so B stays where its head puts it, under the wider
+  # arrow. Lifelines 29, 62.023, 146.951, frame 13 to 162.951, canvas 182
+  # by 186, alike under 1.2026.3 and 1.2026.8 (2026-10-11).
+  @oracle
+  Scenario: The oracle draws overlapping & messages inside a group as written
+    Given the diagram:
+      """
+      @startuml
+      !pragma teoz true
+      participant A
+      participant B
+      participant C
+      group g
+      A -> C : wider label text
+      & B -> A : q
+      end
+      @enduml
+      """
+    When it is run through the oracle as svg
+    Then the lifeline of "B" is 33.023 pixels right of the lifeline of "A"
+    And the lifeline of "A" is 16 pixels right of the frame of the group at element 5
+    And the frame of the group at element 5 is 149.951 pixels wide
+    And message 1's arrow is inside the frame of the group at element 5
+    And message 2's arrow is inside the frame of the group at element 5
+    And the diagram is 182 by 186 pixels
+
   # --- 8.10 Dividers, delays, gaps ------------------------------------
 
   # T43: the double line spans 10..74.153, both lifelines inside

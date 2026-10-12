@@ -15,14 +15,23 @@ module PlantUML::Render
   #   (`NoteTile#contact`; 08 T79). `/` is not `&`: see `NotesRow` (T81).
   #
   # Two parallel arrows whose column spans overlap are pushed apart in x
-  # (`PlayingSpace.java:163-293`, 1.2026.8 only); such a pair is refused.
-  # Spans that only touch at a column are drawn (`A -> B` with
-  # `& B -> C`). A note is never pushed: the push skips a tile with no
-  # participant to anchor it, so two notes, or a note and a message, may
-  # overlap (alike under 1.2026.3 and 1.2026.8). A group in a row is laid
-  # out as 1.2026.8 does (ruling I; T80; `constrain`). A self-message or
-  # an edge message in a row is refused, and so is a member after any
-  # other kind of tile: the versions differ there.
+  # by 1.2026.8 only (`PlayingSpace.ensureDisjoint`, v1.2026.8), and only
+  # among the diagram's top-level tiles, from the sender's column (a
+  # message's `getParticipant1`): a pair inside a group is not pushed,
+  # nor is a pair with one sender, so both are drawn as written (burl-44,
+  # 2026-10-11: 170 of 171 overlapping pairs in groups and 175 of 175
+  # one-sender pairs at the top level equal 1.2026.8; the one other is a
+  # canvas a pixel wide without the `&` too). A top-level pair from two
+  # senders asks the right one's left end to clear the left one's right
+  # end, which its own columns' order contradicts: 1.2026.8 widens such a
+  # diagram (106 of 109), so it is refused. Spans that only touch at a
+  # column are drawn (`A -> B` with `& B -> C`). A note is never pushed:
+  # the push skips a tile with no participant to anchor it, so two notes,
+  # or a note and a message, may overlap (alike under 1.2026.3 and
+  # 1.2026.8). A group in a row is laid out as 1.2026.8 does (ruling I;
+  # T80; `constrain`). A self-message or an edge message in a row is
+  # refused, and so is a member after any other kind of tile: the versions
+  # differ there.
   class ParallelRow < Tile
     def initialize(first : Tile)
       super(first.element, first.index)
@@ -172,12 +181,13 @@ module PlantUML::Render
           raise Refused.new("a parallel message or note after #{kind(t)}", line) unless message?(t) || t.is_a?(NoteTile)
         end
       end
-      if (mt = tile.as?(MessageTile)) && message?(mt)
+      if (mt = tile.as?(MessageTile)) && message?(mt) && !ctx.nested?
         lo, hi = mt.span(ctx)
         members.each do |t|
           next unless message?(t)
           a, b = t.as(MessageTile).span(ctx)
-          raise Refused.new("parallel messages whose spans overlap", line) unless hi <= a || b <= lo
+          next if hi <= a || b <= lo || t.as(MessageTile).ends[0] == mt.ends[0]
+          raise Refused.new("parallel messages from different senders whose spans overlap", line)
         end
       end
       if prev.is_a?(ParallelRow)
