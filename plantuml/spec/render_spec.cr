@@ -143,6 +143,7 @@ describe "08's @oracle geometry scenarios that the layout draws" do
   # it would leave the list rather than fail.
   it "holds G2's & pair inside a group" do
     scenarios.map(&.title).should contain("The oracle frames a & pair inside a group by both members")
+    scenarios.map(&.title).should contain("The oracle draws overlapping & messages inside a group as written")
   end
 
   scenarios.each do |sc|
@@ -403,6 +404,22 @@ describe PlantUML::Render::Layout do
     d2.all? { |b| b.rect.h > 0.0005 }.should be_true
   end
 
+  # Overlapping `&` messages (burl-44, 2026-10-11, primitive-equal to
+  # 1.2026.3 and 1.2026.8): 1.2026.8 pushes a pair apart only among the
+  # diagram's top-level tiles (`PlayingSpace.ensureDisjoint`), and skips
+  # a pair sent from one participant. So a pair inside a group, and a pair
+  # with one sender, are drawn on top of each other as written.
+  {
+    "group g\nA -> C : wider label text\n& B -> A : q\nend"             => {[29.0, 62.023, 146.951], 182, 186},
+    "A -> C : wider label text\n& A -> B : q\nA <- C : x\n& C -> B : y" => {[21.473, 54.496, 139.424], 161, 170},
+  }.each do |body, (xs, w, h)|
+    it "draws overlapping parallel messages in #{body.inspect} without pushing them apart" do
+      l = PlantUML::Render::Layout.compute(PlantUML.parse("@startuml\nparticipant A\nparticipant B\nparticipant C\n#{body}\n@enduml"))
+      l.columns.map(&.x.round(3)).should eq(xs)
+      {l.width_px, l.height_px}.should eq({w, h})
+    end
+  end
+
   it "draws bars on the drawn columns only under hide unlinked" do
     layout = PlantUML::Render::Layout.compute(PlantUML.parse("@startuml\nhide unlinked\nparticipant Idle\nA -> B ++ : x\n@enduml"))
     layout.columns.map(&.participant.id).should eq(["A", "B"])
@@ -410,7 +427,7 @@ describe PlantUML::Render::Layout do
   end
 
   {
-    "@startuml\nparticipant A\nparticipant B\nparticipant C\nA -> C : w\n& B -> C : o\n@enduml" => "parallel messages whose spans overlap",
+    "@startuml\nparticipant A\nparticipant B\nparticipant C\nA -> C : w\n& B -> C : o\n@enduml" => "parallel messages from different senders whose spans overlap",
     "@startuml\nA -> B : x\n& B -> B : s\n@enduml"                                              => "a parallel self or edge message",
     "@startuml\nskinparam ParticipantPadding 40\nA -> B\n@enduml"                               => "skinparam ParticipantPadding",
     "@startuml\nskinparam maxMessageSize 60\nA -> B : two  spaces\n@enduml"                     => "a wrapped label with a run of spaces",

@@ -27,6 +27,16 @@ describe "01 lexical structure and the frame" do
       {src, parse(src).renderable?}.should eq({src, false})
     end
   end
+
+  # Every en dash (U+2013) is read as `-` before a line is parsed, in any
+  # position (`ReadLineReader.readLine`, v1.2026.8; 1.2026.3 draws `A –>
+  # B` as an arrow and `a–b` as `a-b`, measured 2026-10-11). An em dash
+  # is kept.
+  it "reads an en dash as a hyphen, an em dash as written" do
+    d = parse("@startuml\nA –> B : a–b—c\n@enduml\n")
+    d.renderable?.should be_true
+    d.messages.first.label.should eq "a-b—c"
+  end
   describe "comments" do
     it "D5/T30: keeps the text after a leading inline block comment" do
       d = parse("@startuml\n/' lead '/ Alice -> Bob : hi\n@enduml")
