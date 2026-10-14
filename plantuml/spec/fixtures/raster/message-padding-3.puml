@@ -1,0 +1,6 @@
+@startuml
+!pragma teoz true
+skinparam SequenceMessagePadding 10
+Alice -> Alice : self\ntwo
+Alice -> Bob
+@enduml

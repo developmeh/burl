@@ -1,0 +1,6 @@
+@startuml
+!pragma teoz true
+A -> B : x
+note over A :
+A -> B : y
+@enduml

@@ -1,0 +1,10 @@
+@startuml
+!pragma teoz true
+skinparam sequenceMessageAlign center
+participant A
+participant B
+participant C
+A -> C : x
+C -> A : y
+A -> A : s
+@enduml

@@ -1,0 +1,9 @@
+@startuml
+!pragma teoz true
+box "one"
+participant A
+participant B
+end box
+participant C
+A -> C : x
+@enduml

@@ -1,0 +1,6 @@
+@startuml
+!pragma teoz true
+skinparam SequenceMessagePadding 4
+skinparam maxMessageSize 60
+Alice -> Bob : wrap these words here
+@enduml

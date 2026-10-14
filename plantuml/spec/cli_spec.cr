@@ -5,8 +5,9 @@ require "../src/plantuml/cli"
 # Plan 318 slice 7: the `plantuml` command line, against what PlantUML
 # 1.2026.3 (208af3a) did on 2026-10-05 (09 T143): its exit codes, its
 # file naming, its stderr, and Paul's rulings for refusals ("An error SVG
-# + exit 200", "Refusal text + exit 200") and for PNG and PDF ("Refuse
-# by name, exit 1").
+# + exit 200", "Refusal text + exit 200"), and a format it does not
+# draw refused by name, exit 1 (Paul: "Refuse by name, exit 1", for PNG
+# and PDF before they were drawn).
 module CLISpec
   NP    = "@startuml\n!pragma teoz true\nA -> B : one\nnewpage\nA -> B : two\n@enduml\n"
   TWO   = "@startuml\nA -> B : one\n@enduml\n@startuml\nA -> B : two\n@enduml\n"
@@ -182,12 +183,15 @@ describe "the plantuml command line (slice 7)" do
     {r.rc, r.stdout.includes?(PlantUML::VERSION)}.should eq({0, true})
   end
 
-  # PDF is drawn since slice 9a (spec/pdf_spec.cr).
-  it "refuses PNG by name, exit 1, and PNG is what no -t asks for" do
-    {["-tpng"] => "PNG", [] of String => "PNG", ["-tfoo"] => "FOO"}.each do |flags, name|
+  # PDF is drawn since slice 9a (spec/pdf_spec.cr), PNG since 10a
+  # (spec/png_spec.cr).
+  it "draws PNG for -tpng and for no -t, and refuses a format it does not know by name, exit 1" do
+    [["-tpng"], [] of String].each do |flags|
       r = CLISpec.run(flags + ["-pipe"], CLISpec::TWO)
-      {flags, r.rc, r.stdout, r.stderr.includes?(name)}.should eq({flags, 1, "", true})
+      {flags, r.rc, r.stdout.starts_with?("\x89PNG\r\n")}.should eq({flags, 0, true})
     end
+    r = CLISpec.run(["-tfoo", "-pipe"], CLISpec::TWO)
+    {r.rc, r.stdout, r.stderr.includes?("FOO")}.should eq({1, "", true})
   end
 
   it "ignores a flag it does not know, as the oracle does" do

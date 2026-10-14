@@ -1,0 +1,8 @@
+@startuml
+!pragma teoz true
+hide footbox
+A -> B : hi
+legend right
+hello
+endlegend
+@enduml

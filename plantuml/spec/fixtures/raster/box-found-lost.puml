@@ -1,0 +1,9 @@
+@startuml
+!pragma teoz true
+box "f"
+participant A
+end box
+participant B
+[-> A : found
+A ->] : lost
+@enduml

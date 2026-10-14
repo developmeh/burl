@@ -1,0 +1,7 @@
+@startuml
+!pragma teoz true
+participant "AV Wa To" as A
+participant Wolfgang
+A -> Wolfgang : AVATAR Toyota WAVE Yo
+Wolfgang -> A : Tw Ty Vo Ya LT
+@enduml

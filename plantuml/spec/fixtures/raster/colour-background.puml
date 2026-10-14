@@ -1,0 +1,5 @@
+@startuml
+!pragma teoz true
+skinparam BackgroundColor #EEFFEE
+Alice -> Bob : hi
+@enduml

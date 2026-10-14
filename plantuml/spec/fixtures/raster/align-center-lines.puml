@@ -1,0 +1,6 @@
+@startuml
+!pragma teoz true
+skinparam sequenceMessageAlign center
+A -> B : two\nlines
+B -> A : y
+@enduml

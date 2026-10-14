@@ -1,0 +1,9 @@
+@startuml
+!pragma teoz true
+skinparam participantFontColor blue
+skinparam defaultFontColor red
+skinparam arrowFontColor green
+skinparam noteFontColor purple
+Alice -> Bob : hi
+note left of Alice : n
+@enduml

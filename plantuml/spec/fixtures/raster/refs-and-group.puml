@@ -1,0 +1,9 @@
+@startuml
+!pragma teoz true
+participant A
+participant B
+ref over A, B : r
+alt ok
+A -> B : y
+end
+@enduml

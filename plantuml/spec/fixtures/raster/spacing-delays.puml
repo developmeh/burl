@@ -1,0 +1,10 @@
+@startuml
+!pragma teoz true
+participant A
+participant B
+participant C
+participant D
+A -> B : x
+...
+A -> B : y
+@enduml

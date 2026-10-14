@@ -1,0 +1,8 @@
+@startuml
+!pragma teoz true
+A -> B : x
+== divider text ==
+|||
+||45||
+A -> B : y
+@enduml

@@ -1,0 +1,12 @@
+@startuml
+!pragma teoz true
+participant A
+participant B
+participant C
+A -> B : x
+note right of B : nr
+hnote over A : nh
+rnote over C : rr
+note over A, C : spans
+note over B : two\nlines
+@enduml

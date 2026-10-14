@@ -1,6 +1,7 @@
 require "../plantuml"
 require "./render"
 require "./pdf"
+require "./png"
 
 module PlantUML
   # The `plantuml` command line (plan 318, slice 7): PlantUML's own
@@ -25,8 +26,10 @@ module PlantUML
   #   oracle's lines with burl's words: `ERROR`, the line counted from 0
   #   at the block's `@startuml`, the reason (pipe); `Error line N in
   #   file: <path>` (file).
-  # - `-tpng`, `-tpdf` and no `-t` at all (the oracle's default is PNG)
-  #   are refused by name and exit 1 (Paul: "Refuse by name, exit 1").
+  # - `-tpng`, and no `-t` at all (the oracle's default), draw PNG
+  #   (plan 318 slice 10): the canvas minus one each way, the block's text
+  #   in an `iTXt plantuml` chunk as the oracle writes it, and a refusal
+  #   as the refusal picture, exit 200, as in SVG.
   # - `-syntax` reads stdin only, as the oracle does with a file argument
   #   too: `SEQUENCE` and the participant count, or `ERROR`, per block.
   # - Flags the oracle does not know are ignored, as it ignores them.
@@ -74,13 +77,13 @@ module PlantUML
         return 0
       end
       return syntax(stdin.gets_to_end, stdout) if opts.syntax?
-      unless opts.format.in?("svg", "utxt", "pdf")
-        stderr.puts "burl's plantuml does not draw #{opts.format.upcase} yet: use -tsvg, -tutxt or -tpdf"
+      unless opts.format.in?("svg", "utxt", "pdf", "png")
+        stderr.puts "burl's plantuml does not draw #{opts.format.upcase} yet: use -tpng, -tsvg, -tutxt or -tpdf"
         return 1
       end
       return pipe(stdin.gets_to_end, opts.format, stdout, stderr) if opts.pipe?
       if opts.files.empty?
-        stderr.puts "usage: plantuml [-tsvg|-tutxt|-tpdf] [-o DIR] FILE... | -pipe | -syntax | -version"
+        stderr.puts "usage: plantuml [-tpng|-tsvg|-tutxt|-tpdf] [-o DIR] FILE... | -pipe | -syntax | -version"
         return 1
       end
       opts.files.max_of { |f| file(f, opts, stderr) }
@@ -168,8 +171,9 @@ module PlantUML
     # Page `page` of a block in `format`, or its refusal. A PDF is drawn
     # from the same display list as the SVG (plan 318 slice 9, ruling M:
     # "Own layout, Noto embedded"; slice DL), so a refusal is the same in
-    # both.
-    def self.output(d : Diagram, page : Int32, format : String) : Bytes | Refusal
+    # both, and so is a PNG. `source` is the block's text, for the PNG's
+    # `iTXt plantuml` chunk.
+    def self.output(d : Diagram, page : Int32, format : String, source : String = "") : Bytes | Refusal
       case format
       when "utxt"
         res = utxt(d)
@@ -177,18 +181,79 @@ module PlantUML
       when "pdf"
         res = page(d, page)
         res.is_a?(Refusal) ? res : PDF.from_list(res)
+      when "png"
+        res = page(d, page)
+        res.is_a?(Refusal) ? res : PNG.from_list(res, png_source(source))
       else
         res = svg(d, page)
         res.is_a?(Refusal) ? res : res.to_slice
       end
     rescue e : PDF::NotDrawn
       Refusal.new(e.construct, nil, e.message || e.construct)
+    rescue e : PNG::NotDrawn
+      Refusal.new(e.construct, nil, e.message || e.construct)
     end
 
-    def self.refusal_output(r : Refusal, format : String) : Bytes
+    # What the oracle writes in a PNG's `iTXt plantuml` chunk, drawn or
+    # refused alike (measured 2026-10-11 on 1.2026.3): the block from
+    # `@startuml` to `@enduml` (a bare body wrapped in the two), a blank
+    # line, then -- only when the block has comments -- the block again
+    # with them taken out and another blank line, then the version.
+    #
+    # What is taken out, as measured: a line whose first non-blank is `'`,
+    # and a `/'` ... `'/` block that starts a line, through the line that
+    # closes it. A `'` later in a line, and a block that opens mid-line
+    # (`A -> B /' x '/ : y`), stay. Three edges (burl-ff's PNG pass,
+    # measured 2026-10-11):
+    # - a block opening and closing on one line keeps what follows the
+    #   close, its leading space too (`/' c '/ A -> B` keeps ` A -> B`);
+    # - a block over several lines whose closing line has text after the
+    #   close never closes: the copy ends at the line before the block,
+    #   `@enduml` included (the oracle's own parse refuses such a block
+    #   that holds the whole diagram, "Empty description");
+    # - the source is taken as written, less its blank lines at either
+    #   end: `  @startuml` and `@enduml   ` keep their spaces.
+    def self.png_source(source : String) : String
+      lines = source.lines
+      while lines.first?.try(&.blank?)
+        lines.shift
+      end
+      while lines.last?.try(&.blank?)
+        lines.pop
+      end
+      raw = lines.join('\n')
+      raw = "@startuml\n#{raw}\n@enduml" unless START.matches?(raw.lstrip)
+      kept = [] of String
+      inside = false
+      unclosed = false
+      raw.each_line do |l|
+        s = l.lstrip
+        if unclosed
+          next
+        elsif inside
+          next unless close = l.index("'/")
+          inside = false
+          unclosed = !l[close + 2..].blank?
+        elsif s.starts_with?("/'")
+          if close = s.index("'/", 2)
+            rest = s[close + 2..]
+            kept << rest unless rest.blank?
+          else
+            inside = true
+          end
+        elsif !s.starts_with?("'")
+          kept << l
+        end
+      end
+      stripped = kept.join('\n')
+      stripped == raw ? "#{raw}\n\n#{VERSION}" : "#{raw}\n\n#{stripped}\n\n#{VERSION}"
+    end
+
+    def self.refusal_output(r : Refusal, format : String, source : String = "") : Bytes
       case format
       when "utxt" then refusal_text(r).to_slice
       when "pdf"  then PDF.from_list(refusal_list(r))
+      when "png"  then PNG.from_list(refusal_list(r), png_source(source))
       else             refusal_svg(r).to_slice
       end
     end
@@ -203,13 +268,13 @@ module PlantUML
       bs = [whole(source)] if bs.empty?
       bs.max_of do |b|
         d = PlantUML.parse(b.text)
-        res = output(d, 0, format)
+        res = output(d, 0, format, b.text)
         case res
         in Bytes
           stdout.write(res)
           0
         in Refusal
-          stdout.write(refusal_output(res, format))
+          stdout.write(refusal_output(res, format, b.text))
           stderr.puts "ERROR", pipe_line(b, res), res.reason
           200
         end
@@ -231,14 +296,14 @@ module PlantUML
         d = PlantUML.parse(b.text)
         pages = opts.format == "utxt" ? text_pages(d) : page_count(d)
         pages.times do |page|
-          res = output(d, page, opts.format)
+          res = output(d, page, opts.format, b.text)
           name = n == 0 ? "#{stem}.#{opts.format}" : "#{stem}_#{n.to_s.rjust(3, '0')}.#{opts.format}"
           n += 1
           case res
           in Bytes
             File.write(File.join(dir, name), res)
           in Refusal
-            File.write(File.join(dir, name), refusal_output(res, opts.format))
+            File.write(File.join(dir, name), refusal_output(res, opts.format, b.text))
             stderr.puts "Error line #{b.offset + (res.line || 1)} in file: #{path}", res.reason
             rc = 200
           end

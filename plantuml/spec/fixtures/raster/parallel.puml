@@ -1,0 +1,6 @@
+@startuml
+!pragma teoz true
+A -> B : one
+& C -> D : a two\nline
+A -> D : after
+@enduml

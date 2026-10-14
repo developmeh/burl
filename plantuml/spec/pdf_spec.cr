@@ -173,12 +173,6 @@ describe "PDF from the shard's SVG (slice 9a)" do
     e.to_s.lines[0, 2].should eq(["ERROR", "2"])
   end
 
-  it "still refuses PNG by name, exit 1" do
-    o, e = IO::Memory.new, IO::Memory.new
-    PlantUML::CLI.run(["-tpng", "-pipe"], IO::Memory.new(PDFSpec::P02), o, e).should eq(1)
-    e.to_s.should contain("PNG")
-  end
-
   it "writes a two-page diagram as np.pdf and np_001.pdf, each its page's size" do
     np = "@startuml\n!pragma teoz true\nA -> B : one\nnewpage\nA -> B : two\nB -> A : three\n@enduml\n"
     dir = File.tempname("pdf-spec")

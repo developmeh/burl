@@ -1,0 +1,12 @@
+@startuml
+!pragma teoz true
+skinparam participantBackgroundColor<<X>> red
+skinparam participantBorderColor blue
+skinparam participantFontColor green
+skinparam RoundCorner 20
+skinparam participantBorderThickness 4
+skinparam sequenceParticipant underline
+hide stereotype
+participant Alice <<X>>
+Alice -> Bob : hi
+@enduml

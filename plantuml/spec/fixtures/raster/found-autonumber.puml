@@ -1,0 +1,7 @@
+@startuml
+!pragma teoz true
+autonumber
+participant A
+participant B
+[-> B : f
+@enduml

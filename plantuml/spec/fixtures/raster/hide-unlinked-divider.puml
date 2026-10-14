@@ -1,0 +1,10 @@
+@startuml
+!pragma teoz true
+hide unlinked
+participant A
+participant C
+participant B
+A -> B : hi
+== divider ==
+A -> B : again
+@enduml

@@ -1,0 +1,6 @@
+@startuml
+!pragma teoz true
+skinparam sequenceMessageAlign direction
+A -> B : x
+B -> A : y
+@enduml

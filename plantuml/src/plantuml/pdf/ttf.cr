@@ -126,6 +126,13 @@ module PlantUML::PDF
       end
     end
 
+    # A glyph's `glyf` record, empty for a glyph with no outline (the
+    # PNG rasteriser reads its contours, `png/glyph.cr`).
+    def glyph(gid : Int32) : Bytes
+      a, b = glyph_range(gid)
+      table("glyf")[a, {b - a, 0}.max]
+    end
+
     # How many bytes a glyph's outline takes: 0 for an empty one.
     def outline_size(gid : Int32) : Int32
       a, b = glyph_range(gid)

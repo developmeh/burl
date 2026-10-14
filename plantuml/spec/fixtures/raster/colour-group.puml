@@ -1,0 +1,9 @@
+@startuml
+!pragma teoz true
+skinparam sequenceGroupBodyBackgroundColor #FFEEEE
+skinparam sequenceGroupBorderThickness 4
+skinparam SequenceGroupBorderColor blue
+group g
+Alice -> Bob : hi
+end
+@enduml

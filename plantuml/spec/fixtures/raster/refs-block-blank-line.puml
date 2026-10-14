@@ -1,0 +1,11 @@
+@startuml
+!pragma teoz true
+participant A
+participant B
+A -> B : m
+ref over A, B
+ab
+
+cd
+end ref
+@enduml

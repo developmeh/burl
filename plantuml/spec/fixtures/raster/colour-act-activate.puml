@@ -1,0 +1,6 @@
+@startuml
+!pragma teoz true
+A -> B : x
+activate B #lightblue #red
+B -> A : y
+@enduml

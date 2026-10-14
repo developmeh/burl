@@ -127,12 +127,12 @@ describe "the display list (slice DL)" do
     end
   end
 
-  # (d), the gate: the renderer and the PDF writer compile without
+  # (d), the gate: the renderer, the PDF writer and the PNG compile without
   # `svg.cr` (`spec/no_svg/renderer.cr`), so nothing in them can reach the
   # SVG writer, by any spelling. burl-ff's review of the first gate (a
   # regex, below) got 12 of 15 bypasses past it, an alias among them.
-  it "compiles the renderer and the PDF writer with no SVG writer in the program" do
-    DisplayListSpec.entry_requires.should eq(DisplayListSpec.render_requires.reject(&.==("./render/svg")) + ["pdf"])
+  it "compiles the renderer, the PDF writer and the PNG rasteriser with no SVG writer in the program" do
+    DisplayListSpec.entry_requires.should eq(DisplayListSpec.render_requires.reject(&.==("./render/svg")) + ["pdf", "png"])
     rc, log = DisplayListSpec.build(DisplayListSpec::ENTRY)
     {rc, log}.should eq({0, ""})
   end

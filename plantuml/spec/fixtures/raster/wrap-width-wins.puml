@@ -1,0 +1,7 @@
+@startuml
+!pragma teoz true
+skinparam wrapWidth 60
+skinparam wrapMessageWidth 200
+Alice -> Bob : hello world wraps here
+Bob --> Alice : ok
+@enduml

@@ -1,0 +1,9 @@
+@startuml
+!pragma teoz true
+skinparam ArrowColor red
+skinparam ArrowThickness 3
+skinparam ArrowFontColor blue
+Alice -> Bob : hi
+Bob --> Alice : ok
+Alice -> Alice : self
+@enduml

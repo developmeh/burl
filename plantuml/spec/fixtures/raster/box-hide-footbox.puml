@@ -1,0 +1,8 @@
+@startuml
+!pragma teoz true
+hide footbox
+box "h"
+participant A
+end box
+A -> B : x
+@enduml

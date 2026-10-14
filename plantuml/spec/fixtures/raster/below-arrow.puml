@@ -1,0 +1,8 @@
+@startuml
+!pragma teoz true
+skinparam responseMessageBelowArrow true
+A -> B : x
+A <-- B : y
+B --> A : z
+B <- B : s
+@enduml

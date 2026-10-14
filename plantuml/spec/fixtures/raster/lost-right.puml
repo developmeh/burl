@@ -1,0 +1,8 @@
+@startuml
+!pragma teoz true
+skinparam sequenceMessageAlign right
+participant A
+participant B
+participant C
+A ->] : x
+@enduml

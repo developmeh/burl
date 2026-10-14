@@ -1,0 +1,14 @@
+@startuml
+!pragma teoz true
+skinparam noteBackgroundColor blue
+A -> B : x
+note over A #red : n
+hnote over B #F80 : h
+rnote right of B #LightBlue : r
+note left of A #transparent : t
+note over A, B #ff8800
+two
+lines
+end note
+note right of B : plain
+@enduml
