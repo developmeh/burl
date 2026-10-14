@@ -64,6 +64,10 @@ module PlantUML::Render
       def initialize(colour : Colour | String, @width : Float64, @dash : Array(Float64)? = nil)
         @colour = Colour.from(colour)
       end
+
+      def scaled(f : Float64) : Stroke
+        Stroke.new(@colour, @width * f, @dash.try(&.map(&.*(f))))
+      end
     end
 
     # What a shape is painted with. `fill` is a colour, `NONE`, or nil
@@ -77,11 +81,25 @@ module PlantUML::Render
       def initialize(fill : Colour | String | Nil = nil, @stroke : Stroke? = nil, @fill_opacity : Float64? = nil)
         @fill = fill.try { |c| Colour.from(c) }
       end
+
+      def scaled(f : Float64) : Paint
+        Paint.new(@fill, @stroke.try(&.scaled(f)), @fill_opacity)
+      end
     end
 
     alias Point = {Float64, Float64}
 
     abstract class Prim
+      # This primitive drawn `f` times larger about the origin: every
+      # length, stroke width and dash, font size and `textLength` times `f`
+      # (`scale` and `dpi`; see `OutputScale`).
+      def scaled(f : Float64) : Prim
+        c = dup
+        c.scale!(f)
+        c
+      end
+
+      protected abstract def scale!(f : Float64) : Nil
     end
 
     class Rect < Prim
@@ -91,6 +109,12 @@ module PlantUML::Render
 
       def initialize(@x, @y, @w, @h, @paint, @rx = nil, @ry = nil)
       end
+
+      protected def scale!(f : Float64) : Nil
+        @x, @y, @w, @h, @paint = @x * f, @y * f, @w * f, @h * f, @paint.scaled(f)
+        @rx = @rx.try(&.*(f))
+        @ry = @ry.try(&.*(f))
+      end
     end
 
     class Line < Prim
@@ -98,6 +122,10 @@ module PlantUML::Render
       getter paint : Paint
 
       def initialize(@x1, @y1, @x2, @y2, @paint)
+      end
+
+      protected def scale!(f : Float64) : Nil
+        @x1, @y1, @x2, @y2, @paint = @x1 * f, @y1 * f, @x2 * f, @y2 * f, @paint.scaled(f)
       end
     end
 
@@ -109,6 +137,11 @@ module PlantUML::Render
 
       def initialize(@points, @paint, @closed = true)
       end
+
+      protected def scale!(f : Float64) : Nil
+        @points = @points.map { |(x, y)| {x * f, y * f} }
+        @paint = @paint.scaled(f)
+      end
     end
 
     class Ellipse < Prim
@@ -116,6 +149,10 @@ module PlantUML::Render
       getter paint : Paint
 
       def initialize(@cx, @cy, @rx, @ry, @paint)
+      end
+
+      protected def scale!(f : Float64) : Nil
+        @cx, @cy, @rx, @ry, @paint = @cx * f, @cy * f, @rx * f, @ry * f, @paint.scaled(f)
       end
     end
 
@@ -128,6 +165,14 @@ module PlantUML::Render
       getter paint : Paint
 
       def initialize(@segments, @paint)
+      end
+
+      # An arc's rotation and its two flags are not lengths.
+      protected def scale!(f : Float64) : Nil
+        @segments = @segments.map do |s|
+          Segment.new(s.op, s.args.map_with_index { |v, i| s.op == 'A' && 2 <= i <= 4 ? v : v * f })
+        end
+        @paint = @paint.scaled(f)
       end
     end
 
@@ -155,6 +200,11 @@ module PlantUML::Render
       def bold? : Bool
         (w = @weight) ? w >= 600 : false
       end
+
+      protected def scale!(f : Float64) : Nil
+        @x, @y, @size = @x * f, @y * f, @size * f
+        @width = @width.try(&.*(f))
+      end
     end
 
     # Primitives the oracle groups: a lifeline piece titled with its
@@ -169,20 +219,42 @@ module PlantUML::Render
 
       def initialize(@children, @title = nil, @klass = nil, @source_line = nil)
       end
+
+      protected def scale!(f : Float64) : Nil
+        @children = @children.map(&.scaled(f))
+      end
     end
 
     # A page: its canvas, its background, what kind of picture it is
     # (`SEQUENCE`, or `REFUSED` for the refusal picture), and its
-    # primitives in order.
+    # primitives in order. `width` and `height` are whole pixels;
+    # `exact_width` and `exact_height` are what the SVG's own `width` and
+    # `height` attributes say, the same unless the page is scaled.
     class Document
       getter width : Int32
       getter height : Int32
+      getter exact_width : Float64
+      getter exact_height : Float64
       getter kind : String
       getter background : Colour?
       getter items : Array(Prim)
 
-      def initialize(@width, @height, @items, @kind = "SEQUENCE", background : Colour | String | Nil = "#FFFFFF")
+      def initialize(@width, @height, @items, @kind = "SEQUENCE", background : Colour | String | Nil = "#FFFFFF",
+                     exact_width : Float64? = nil, exact_height : Float64? = nil)
         @background = background.try { |c| Colour.from(c) }
+        @exact_width = exact_width || @width.to_f
+        @exact_height = exact_height || @height.to_f
+      end
+
+      # This page drawn `f` times larger, as `scale` and `dpi` draw it
+      # (measured 2026-10-11, plan 318 lane-puml-geom6, 1.2026.3 and
+      # 1.2026.8 alike): every primitive scaled, and the canvas's whole
+      # pixels scaled too, its attributes exactly and its `viewBox`
+      # truncated (205 at 0.5 is `width="102.5px"`, `viewBox="0 0 102 …"`).
+      def scaled(f : Float64) : Document
+        return self if f == 1.0
+        w, h = @width * f, @height * f
+        Document.new(w.floor.to_i, h.floor.to_i, @items.map(&.scaled(f)), @kind, @background, w, h)
       end
 
       # Every primitive, groups opened, in drawing order.

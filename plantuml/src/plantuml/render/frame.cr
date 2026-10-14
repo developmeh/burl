@@ -533,6 +533,15 @@ module PlantUML::Render
       end
     end
 
+    # Whether `defaultTextAlignment left` is written. It is the default for
+    # most text, so `default` reads it as unset; a ref's lines are centred
+    # by default, and this moves them (`left?`, `RefTile#drawn`).
+    def self.left?(ctx : Context) : Bool
+      v = nil
+      ctx.diagram.skinparams.each { |k, value| v = value if Skinparam.normalize(k) == "defaulttextalignment" }
+      v.try(&.strip.downcase) == "left"
+    end
+
     def self.check(d : Diagram) : Nil
       return unless default(d)
       if d.skinparams.any? { |k, _| Skinparam.normalize(k) == "sequencemessagealignment" }
@@ -553,40 +562,100 @@ module PlantUML::Render
   # nothing (`false`, `0`, `0.0`, any case: the same SVG as none, measured
   # 2026-10-05). On adds a drop-shadow filter whose id the oracle derives
   # per diagram, and 3 units of room that move every column unevenly, so
-  # it is refused by name until measured.
+  # it is refused by name until measured. `noteShadowing` the same way:
+  # off is the plain SVG on both versions, and on draws `Shadowing true`'s
+  # filter and its 3 units of room (canvas 477x545 -> 480x548 on
+  # 1.2026.3, the heads 3 right; measured 2026-10-11, plan 318
+  # lane-puml-geom6).
   module Shadowing
+    KEYS = %w(shadowing noteshadowing)
+
     def self.check(d : Diagram) : Nil
       d.skinparams.each do |k, v|
-        next unless Skinparam.normalize(k) == "shadowing"
+        next unless KEYS.includes?(Skinparam.normalize(k))
         s = v.strip.downcase
         raise Refused.new("skinparam #{k} #{v}") unless s == "false" || s.to_f? == 0.0
       end
     end
   end
 
-  DiagramChecks.accept_skinparam("shadowing")
+  Shadowing::KEYS.each { |k| DiagramChecks.accept_skinparam(k) }
 end
 
 module PlantUML::Render
-  # Two of 07's skinparams that reach notes as well as what slice 6 draws,
-  # measured on 1.2026.3 on 2026-10-05 (burl-ff's probe: s447, s272):
-  # `MinClassWidth N` widens a plain note's text block to at least N
-  # (`note over A : a note` at 90: 111 wide, not 59), moving the columns
-  # by an amount not yet measured for every note position, and
-  # `wrapWidth N` wraps a note's text at N, one text run per word and
-  # space -- `wrapMessageWidth` and `maxMessageSize` do not. No other
-  # element moves for either (dividers, groups, legends, box titles,
-  # names, delays and refs probed). With a note, each is refused by name.
-  module NoteSkinparams
-    KEYS = {"minclasswidth" => "MinClassWidth", "wrapwidth" => "wrapWidth"}
+  # `scale` and `skinparam dpi` (07, T67-T73): the page drawn larger or
+  # smaller, uniformly, after it is laid out (`DL::Document#scaled`).
+  # Measured 2026-10-11 under teoz on 1.2026.3 and 1.2026.8, which agree
+  # (plan 318, lane-puml-geom6):
+  #
+  # - every coordinate, length, stroke width, dash, font size and
+  #   `textLength` is times the factor; nothing else changes (the miter
+  #   limit stays 10, bold stays 700);
+  # - `scale N` and `scale N/M` are the factor; `scale W width` is W over
+  #   the page's unrounded width (204.11 for a canvas drawn 205), `scale
+  #   H height` H over its height, `scale W*H` (or `WxH`) the smaller of
+  #   the two, and `scale max …` that but never above 1;
+  # - the last `scale` wins, and the last `dpi`; `dpi N` multiplies
+  #   whatever `scale` gives by N/96 (`dpi 192` with `scale 2` is 4, with
+  #   `scale 300 width` twice that width); a `dpi` that is not a positive
+  #   whole number (`0`, `-5`, `150.5`, `96.0`, `abc`) is 96;
+  # - each page takes its own factor: under `scale 200 height` two pages
+  #   of different heights are both 200 high (1.2026.8; ruling I).
+  module OutputScale
+    def self.factor(layout : Layout) : Float64
+      d = layout.context.diagram
+      f = 1.0
+      d.elements.each { |el| f = scale(el.value, layout.width, layout.height) if el.is_a?(Scale) }
+      f * dpi(d) / 96.0
+    end
 
-    def self.check(d : Diagram) : Nil
-      note = d.elements.find(&.is_a?(Note)) || return
-      d.skinparams.each_key do |k|
-        if name = KEYS[Skinparam.normalize(k)]?
-          raise Refused.new("skinparam #{name} with a Note", note.line_number)
-        end
-      end
+    def self.dpi(d : Diagram) : Int32
+      v = nil
+      d.skinparams.each { |k, value| v = value if Skinparam.normalize(k) == "dpi" }
+      n = v.try { |s| s.strip =~ /\A[0-9]+\z/ ? s.strip.to_i? : nil }
+      n && n > 0 ? n : 96
+    end
+
+    # The parser's whitespace (`Skinparam::SCALE_FORMS`).
+    WS = "[ \\t\\n\\x0B\\f\\r\\x{00A0}]"
+
+    private def self.scale(value : String, w : Float64, h : Float64) : Float64
+      v = value.strip.downcase
+      max = v.starts_with?("max")
+      v = v.sub(/\Amax#{WS}+/, "")
+      f = case v
+          when /\A([0-9.]+)#{WS}*\/#{WS}*([0-9.]+)\z/   then number($1) / number($2)
+          when /\A([0-9.]+)#{WS}+width\z/               then number($1) / w
+          when /\A([0-9.]+)#{WS}+height\z/              then number($1) / h
+          when /\A([0-9.]+)#{WS}*[*x]#{WS}*([0-9.]+)\z/ then {number($1) / w, number($2) / h}.min
+          else                                               number(v)
+          end
+      max ? {f, 1.0}.min : f
+    end
+
+    # A number as Java's `Double.parseDouble` reads the parser's
+    # `[0-9.]+`: `2.` and `.5` included.
+    private def self.number(s : String) : Float64
+      t = s.ends_with?('.') ? "#{s}0" : s
+      t = "0#{t}" if t.starts_with?('.')
+      t.to_f? || raise Refused.new("scale #{s}")
     end
   end
+
+  Tiles.register(Scale) { |_el, _index, _ctx| nil }
+  DiagramChecks.accept_skinparam("dpi")
+  FontSizes.honours(Scale)
+  TextAlignment.honours(Scale)
+end
+
+module PlantUML::Render
+  # `skinparam maxAsciiMessageLength` (07, T74) is the text art's: it
+  # stops the classic engine's columns making room for labels, and moved
+  # 1.2026.3's classic SVG 4 left. Under teoz it changes nothing: the SVG
+  # with it is byte for byte the SVG without, on 1.2026.3 and 1.2026.8,
+  # for 3, 0, -1, 1000 and `abc`, on two diagrams drawing every element
+  # the shard draws and an actor diagram (measured 2026-10-11, plan 318
+  # lane-puml-geom6). So the layout accepts and ignores it; `Txt`, which
+  # is the classic engine's text art, still refuses it.
+  DiagramChecks.accept_skinparam("maxasciimessagelength")
 end

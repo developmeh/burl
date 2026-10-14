@@ -364,6 +364,33 @@ follow.
   measured diagram from 296x170 to 245x170. The Bob->Carol line
   shortens from x2 255.50 to 133.25 (T120 against T119).
 - `ParticipantPadding` draws the same banner under teoz (T123).
+- Measured 2026-10-11 on 1.2026.3 and 1.2026.8, which agree (plan 318,
+  lane-puml-geom6):
+  - `maxAsciiMessageLength` changes nothing under teoz: the SVG is byte
+    for byte the same for 3, 0, -1, 1000 and `abc`, on
+    `tools/cosmetic-diff`'s two corpora and on an actor diagram. T74's
+    shift of 4 is the classic engine's.
+  - `actorStyle awesome` draws a 16-radius head over a filled shoulder
+    path and measures 55 by 61 (the stick figure 27 by 60); `hollow` a
+    4.5-radius head over a filled figure outline whose diagonals are
+    3√2, 26 by 33. Each is drawn 1 smaller than it measures, centred on
+    the lifeline, with the name under it, and takes the actor's fill,
+    stroke and dash on both its shapes. `stickman`, or any other value,
+    is the stick figure; the value is read in any case, and the last
+    one written wins.
+  - `MinClassWidth N` makes a folded note's text block at least N wide
+    (`note over A : n` at 50 draws 50 + 21); an hnote and an rnote keep
+    theirs. Nothing else of a note changes, and the columns follow from
+    the note's width (132 cases: every shape and position, `&`,
+    `across`, groups, N from 30 to 200).
+  - `wrapWidth N` wraps a note's text as a message's label: greedily,
+    a word joining its line while the line stays at most N wide, a wider
+    word alone and unbroken, each `\n` line wrapped on its own, each
+    word its own text with a no-break space's text between. Every shape
+    and position (30 cases at 60, 120 and 200).
+  - `skinparam Padding N` draws its banner, "Please use CSS style
+    instead of skinparam padding", on both versions, even at `Padding 0`
+    (canvas 205x298 -> 326x319).
 
 ### `hide` / `show`
 
@@ -411,6 +438,31 @@ follow.
   lays out in its own units can treat it as an output scale.
 - `scale`: **geometric, uniformly**, and the same as `dpi` (T69 = T67).
 
+Under teoz, measured 2026-10-11 on 1.2026.3 and 1.2026.8, which agree
+(plan 318, lane-puml-geom6; the shard draws both, `OutputScale`):
+
+- Every coordinate, length, stroke width, dash, font size and
+  `textLength` is multiplied by the factor; the miter limit (10) and
+  `font-weight` are not.
+- The canvas: the unscaled whole-pixel canvas times the factor, written
+  exactly in the `width` and `height` attributes and truncated in
+  `style` and `viewBox` (205 at 0.5: `width="102.5px"`, `viewBox="0 0
+  102 …"`).
+- `scale N` and `scale N/M` are the factor (`2.` and `.5` read as
+  numbers). `scale W width` is W over the page's *unrounded* width
+  (204.11 for a canvas drawn 205), `scale H height` likewise, `scale
+  W*H` and `scale WxH` the smaller of the two, and `scale max …` that
+  but never above 1.
+- The last `scale` wins, and the last `dpi`. `dpi N` multiplies the
+  scale by N/96, after a width or height is fitted (`dpi 192` with
+  `scale 300 width` draws 602.6 wide). A `dpi` that is not a positive
+  whole number (`0`, `-5`, `150.5`, `96.0`, `abc`) is 96.
+- Each page has its own factor: under `scale 200 height`, 1.2026.8's two
+  pages of heights 149 and 215 are each drawn 200 high.
+- The PNG (1.2026.3) is the *unrounded* page times the factor,
+  truncated, not the scaled SVG canvas less one: ×4 gives an 816x1189
+  PNG beside an 820x1192 SVG.
+
 ### Under teoz: the cosmetic rows, key by key
 
 Measured 2026-10-11 on 1.2026.3 / 208af3a under `!pragma teoz true`, for
@@ -449,27 +501,35 @@ sits (`defaultFontColor` after `participantFontColor` colours the names
 too); a `<<stereotype>>`-qualified key wins outright. Measured both
 orders for five pairs and one order for two (`render_colour_spec.cr`, `skin.cr`).
 
-**Cosmetic, but only on what the shard refuses: 2.** `participantClickableBackgroundColor`
-and `…BorderColor` paint a participant with a URL. Each stays refused by
-name until its element is drawn. (The nine stereotype font keys were
-here until stereotyped heads were drawn, 2026-10-11.)
+**Cosmetic, but only on what the shard refuses: 3.** `participantClickableBackgroundColor`
+and `…BorderColor` paint a participant with a URL, and `hyperlinkColor`
+a link's text (`#0000FF` by default) in a label, on both versions. Each
+stays refused by name until its element is drawn. (The nine stereotype
+font keys were here until stereotyped heads were drawn, 2026-10-11;
+`hyperlinkColor` was counted under "no change" until a diagram with a
+link was measured, 2026-10-11.)
 
-**No change, with the element drawn: 25.** `<kind>RoundCorner` for
-actor, boundary, control, database, entity, queue and hnote (7);
-`<kind>DiagonalCorner` for those and rnote and note (9);
-`hnoteStereotypeFontColor`, `rnoteStereotypeFontColor`;
-`noteBorderStyle`, `noteRoundCorner`, `noteShadowing false`;
-`arrowHeadColor`, `sequenceLifeLineBorderThickness`,
-`sequenceNewpageSeparatorColor` (teoz draws newpage as pages, and both
-pages are identical) and `hyperlinkColor`. Seven of them are **accepted and
-ignored** under "Match PlantUML" (`Skin::IGNORED`): `actorRoundCorner`,
-`noteBorderStyle`, `noteRoundCorner`, `hnoteStereotypeFontColor`,
-`arrowHeadColor`, `sequenceLifeLineBorderThickness` and
-`queueDiagonalCorner`, each measured again on a diagram drawing every
-element it could reach, byte for byte the plain SVG on 1.2026.3 and
-1.2026.8 (2026-10-11, burl-ff and plan 318 lane-puml-stereo). The other
-18 are refused by name, as an unknown key is: none was measured outside
-these corpora.
+**No change, with the element drawn: 24, all accepted and ignored**
+under "Match PlantUML" (`Skin::IGNORED`; `noteShadowing` with
+`Shadowing`, off only). `<kind>RoundCorner` for actor, boundary,
+control, database, entity, queue and hnote (7); `<kind>DiagonalCorner`
+for those and rnote and note (9); `hnoteStereotypeFontColor`,
+`rnoteStereotypeFontColor`; `noteBorderStyle`, `noteRoundCorner`,
+`noteShadowing false`; `arrowHeadColor`,
+`sequenceLifeLineBorderThickness` and `sequenceNewpageSeparatorColor`.
+Each was measured again on a diagram drawing every element it could
+reach, byte for byte the plain SVG on 1.2026.3 and 1.2026.8: seven by
+burl-ff and plan 318 lane-puml-stereo, the other 17 by lane-puml-geom6
+(2026-10-11, every glyph kind, a note of each shape, a stereotyped
+rnote and a `newpage`, both pages; `noteShadowing true`, the control,
+draws `Shadowing true`'s 3 units of room). Two of them have nothing to
+reach: **neither version draws a note's stereotype**, in any of six note
+forms, and the note is placed exactly as without it (so
+`rnoteStereotypeFontColor` colours nothing; a `<<S>>`-qualified note key,
+`noteBackgroundColor<<S>>`, does colour such a note, fill, border and
+text, on both); and 1.2026.8's page separator stays `#181818` under
+`sequenceNewpageSeparatorColor` and every other colour key measured, and
+turns `#E7E7E7` only under `monochrome reverse`.
 
 **Geometric: 4.** `actorBorderThickness` grows the actor glyph (+7 down
 at 4); `noteTextAlignment right` moves note text; `noteFontStyle bold`

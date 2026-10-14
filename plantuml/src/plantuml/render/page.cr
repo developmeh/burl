@@ -32,11 +32,12 @@ module PlantUML::Render
         lifeline(items, c, breaks, title(c.participant, layout.context.diagram.hides.stereotype?, p.underline), p)
         sink.after_lifeline?(c.index).try { |extra| items.concat(extra) }
       end
-      layout.columns.each { |c| Heads.draw(items, c.participant, c.head, c.head_texts, false, p) }
-      layout.columns.each { |c| (f = c.foot) && Heads.draw(items, c.participant, f, c.foot_texts, true, p) }
+      style = Heads.actor_style(layout.context.diagram)
+      layout.columns.each { |c| Heads.draw(items, c.participant, c.head, c.head_texts, false, p, style) }
+      layout.columns.each { |c| (f = c.foot) && Heads.draw(items, c.participant, f, c.foot_texts, true, p, style) }
       items.concat(sink.body)
       layout.legend.try { |l| Draw.legend(items, l, p) unless l.top? }
-      DL::Document.new(layout.width_px, layout.height_px, items, background: p.background)
+      DL::Document.new(layout.width_px, layout.height_px, items, background: p.background).scaled(OutputScale.factor(layout))
     end
 
     # A lifeline's title: the participant's name, or its stereotype's parts

@@ -41,6 +41,35 @@ module PlantUML::Render
       GLYPHS.has_key?(kind)
     end
 
+    # `skinparam actorStyle` (07, T60-T62): the actor's figure. Measured
+    # under teoz on 1.2026.3 and 1.2026.8 on 2026-10-11 (plan 318,
+    # lane-puml-geom6), which agree but for the footbox's order (ruling
+    # I, as for every glyph kind): `awesome` is a 16-radius head over a
+    # filled shoulder path, 55 by 61; `hollow` a 4.5-radius head over a
+    # filled outline of a figure, 26 by 33. Like the stick figure, each is
+    # drawn 1 smaller than it measures, centred on the lifeline, the name
+    # under it, and every other rule is the stick figure's. Both shapes
+    # take the head's fill and stroke. The value is read in any case, the
+    # last one written wins, and anything else is the stick figure.
+    enum ActorStyle
+      Stickman
+      Awesome
+      Hollow
+    end
+
+    ACTOR_GLYPHS = {ActorStyle::Stickman => {27.0, 60.0}, ActorStyle::Awesome => {55.0, 61.0}, ActorStyle::Hollow => {26.0, 33.0}}
+
+    def self.actor_style(d : Diagram) : ActorStyle
+      v = nil
+      d.skinparams.each { |k, value| v = value if Skinparam.normalize(k) == "actorstyle" }
+      ActorStyle.parse?(v.try(&.strip) || "") || ActorStyle::Stickman
+    end
+
+    # A glyph kind's width and height, an actor's in its style.
+    def self.glyph_size(kind : ParticipantKind, style : ActorStyle) : {Float64, Float64}?
+      kind.actor? ? ACTOR_GLYPHS[style] : GLYPHS[kind]?
+    end
+
     # A stereotype as the oracle cuts it into parts
     # (`StereotypeDecoration.cutLabels` at 208af3a): each `<<...>>` in
     # turn, a part opening `<<<` dropped. `s` is the text the parser kept
@@ -134,9 +163,9 @@ module PlantUML::Render
     # collections' box is at least N + 14 wide, its name staying 7 in from
     # the left; no other kind is widened (07, T55; measured 2026-10-05:
     # an actor, a boundary, a database and a queue keep their width).
-    def self.size(kind : ParticipantKind, tw : Float64, th : Float64, min_box : Float64 = 0.0) : {Float64, Float64}
+    def self.size(kind : ParticipantKind, tw : Float64, th : Float64, min_box : Float64 = 0.0, style : ActorStyle = ActorStyle::Stickman) : {Float64, Float64}
       box = {tw, min_box}.max
-      if g = GLYPHS[kind]?
+      if g = glyph_size(kind, style)
         { {g[0], tw + NAME_ROOM}.max, g[1] + th }
       else
         case kind
@@ -165,11 +194,11 @@ module PlantUML::Render
     # height apart. A glyph kind's footbox has the block over the glyph
     # (1.2026.8, ruling I; with `<<X>>` on an actor, `«X»` at 204.51 and
     # the name at 223.58 over the circle at 236.18, measured 2026-10-11).
-    def self.texts(kind : ParticipantKind, box : Rect, foot : Bool, lines : Array(Line), m : TextMeasure, size : Float64 = Constants::PARTICIPANT_SIZE) : Array(TextRun)
+    def self.texts(kind : ParticipantKind, box : Rect, foot : Bool, lines : Array(Line), m : TextMeasure, size : Float64 = Constants::PARTICIPANT_SIZE, style : ActorStyle = ActorStyle::Stickman) : Array(TextRun)
       ascent, lh = m.ascent(size), m.line_height(size)
       block = lines.max_of(&.width)
       left, top = case
-                  when g = GLYPHS[kind]?
+                  when g = glyph_size(kind, style)
                     {nil, foot ? box.y : box.y + g[1]}
                   when kind.collections?
                     {box.x + BOX_PAD, box.y + STACK + BOX_PAD}
@@ -189,7 +218,7 @@ module PlantUML::Render
     # stereotype line takes its own colour and is never underlined:
     # `sequenceParticipant underline` underlines the name alone (measured
     # 2026-10-11, 1.2026.3 and 1.2026.8).
-    def self.draw(l : Draw::Prims, participant : Participant, box : Rect, texts : Array(TextRun), foot : Bool, p : Paints) : Nil
+    def self.draw(l : Draw::Prims, participant : Participant, box : Rect, texts : Array(TextRun), foot : Bool, p : Paints, style : ActorStyle = ActorStyle::Stickman) : Nil
       kind, st = participant.kind, participant.stereotype
       head = p.head(kind, st)
       text = -> do
@@ -202,11 +231,11 @@ module PlantUML::Render
         end
       end
       case
-      when g = GLYPHS[kind]?
+      when g = glyph_size(kind, style)
         text.call
         c = box.x + box.w / 2
         top = foot ? box.y + (box.h - g[1]) : box.y
-        glyph(l, kind, c, top, head, p.head_lines(kind, st), p.head_ink(kind, st), p.control_arrow(st))
+        glyph(l, kind, c, top, head, p.head_lines(kind, st), p.head_ink(kind, st), p.control_arrow(st), style)
       when kind.collections?
         w, h = box.w - STACK, box.h - STACK
         r = p.head_radius(kind, st)
@@ -232,10 +261,30 @@ module PlantUML::Render
     # One glyph, centred on `c`, its top at `t`, as the oracle draws it
     # (`ComponentRoseActor` and the other four).
     private def self.glyph(l : Draw::Prims, kind : ParticipantKind, c : Float64, t : Float64,
-                           head : DL::Paint, lines : DL::Paint, ink : DL::Paint, arrow : DL::Paint) : Nil
+                           head : DL::Paint, lines : DL::Paint, ink : DL::Paint, arrow : DL::Paint, style : ActorStyle) : Nil
       circle = ->(cx : Float64, cy : Float64, r : Float64) { l << DL::Ellipse.new(cx, cy, r, r, head) }
       case kind
       when .actor?
+        if style.awesome?
+          circle.call(c, t + 16.5, 16.0)
+          y, top = t + 36.5, t + 32.5
+          l << Draw.path([{'M', [c, y]}, {'C', [c + 4, y, c + 7, y, c + 11, top]},
+                          {'C', [c + 19, top, c + 27, t + 40.5, c + 27, t + 48.5]}, {'L', [c + 27, t + 52.5]},
+                          {'C', [c + 27, t + 56.5, c + 23, t + 60.5, c + 19, t + 60.5]}, {'L', [c - 19, t + 60.5]},
+                          {'C', [c - 23, t + 60.5, c - 27, t + 56.5, c - 27, t + 52.5]}, {'L', [c - 27, t + 48.5]},
+                          {'C', [c - 27, t + 40.5, c - 19, top, c - 11, top]}, {'C', [c - 7, y, c - 4, y, c, y]}], head)
+          return
+        end
+        if style.hollow?
+          circle.call(c, t + 5, 4.5)
+          s = 3 * Math.sqrt(2.0)
+          l << Draw.path([{'M', [c - 12.5, t + 11.5]}, {'L', [c - 12.5, t + 16.5]}, {'L', [c - 3, t + 16.5]},
+                          {'L', [c - 3, t + 23 - s]}, {'L', [c - 12.5, t + 32.5 - s]}, {'L', [c - 12.5 + s, t + 32.5]},
+                          {'L', [c, t + 20 + s]}, {'L', [c + 12.5 - s, t + 32.5]}, {'L', [c + 12.5, t + 32.5 - s]},
+                          {'L', [c + 3, t + 23 - s]}, {'L', [c + 3, t + 16.5]}, {'L', [c + 12.5, t + 16.5]},
+                          {'L', [c + 12.5, t + 11.5]}, {'L', [c - 12.5, t + 11.5]}], head)
+          return
+        end
         circle.call(c, t + 8.5, 8.0)
         l << Draw.path([{'M', [c, t + 16.5]}, {'L', [c, t + 43.5]}, {'M', [c - 13, t + 24.5]}, {'L', [c + 13, t + 24.5]},
                         {'M', [c, t + 43.5]}, {'L', [c - 13, t + 58.5]}, {'M', [c, t + 43.5]}, {'L', [c + 13, t + 58.5]}], lines)
@@ -257,4 +306,8 @@ module PlantUML::Render
       end
     end
   end
+end
+
+module PlantUML::Render
+  DiagramChecks.accept_skinparam("actorstyle")
 end

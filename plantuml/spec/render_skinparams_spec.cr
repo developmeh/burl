@@ -29,12 +29,11 @@ describe "07's geometric skinparams" do
   end
 
   {
-    "skinparam defaultFontSize 20\nA -> B : x\nnote left : n"                                 => "skinparam defaultFontSize with a Note",
-    "skinparam defaultFontSize 20\nA -> B : x\n== d ==\nA -> B"                               => "skinparam defaultFontSize with a Divider",
+    "skinparam defaultFontSize 20\nA -> B : x\nactivate B"                                    => "skinparam defaultFontSize with a Lifeline",
     "skinparam participantFontSize 0\nA -> B"                                                 => "skinparam participantFontSize 0",
     "skinparam ArrowFontSize big\nA -> B : x"                                                 => "skinparam ArrowFontSize big",
     "skinparam style rose\nA -> B"                                                            => "skinparam style rose",
-    "skinparam defaultTextAlignment center\nA -> B : x\nnote left : n"                        => "skinparam defaultTextAlignment with a Note",
+    "skinparam defaultTextAlignment center\nA -> B : x\nactivate B"                           => "skinparam defaultTextAlignment with a Lifeline",
     "skinparam defaultTextAlignment center\nskinparam sequenceMessageAlign right\nA -> B : x" => "skinparam defaultTextAlignment with sequenceMessageAlign",
     "skinparam defaultTextAlignment right\nA -> B : x"                                        => "skinparam defaultTextAlignment right",
     "skinparam Shadowing true\nA -> B : x"                                                    => "skinparam Shadowing true",
@@ -42,8 +41,6 @@ describe "07's geometric skinparams" do
     "skinparam ArrowFontSize 12.5\nA -> B : x"                                                => "skinparam ArrowFontSize 12.5",
     "skinparam actorFontSize 10.0\nactor A\nA -> B : x"                                       => "skinparam actorFontSize 10.0",
     "skinparam defaultFontSize 12.5\nskinparam defaultFontSize 12\nA -> B : x"                => "skinparam defaultFontSize 12.5",
-    "skinparam MinClassWidth 90\nA -> B : m\nnote over A : a note"                            => "skinparam MinClassWidth with a Note",
-    "skinparam wrapWidth 120\nA -> B : m\nnote over A : a note"                               => "skinparam wrapWidth with a Note",
     "skinparam SequenceMessagePadding 4\nskinparam SequenceMessageMargin 4\nA -> B : x"       => "skinparam SequenceMessagePadding with SequenceMessageMargin",
     "skinparam SequenceMessageMargin 4\nA -> B"                                               => "an unlabelled message under SequenceMessageMargin",
     "skinparam SequenceMessageMargin 4\nA -> A"                                               => "an unlabelled message under SequenceMessageMargin",
@@ -73,19 +70,15 @@ end
 # BoxPadding (slice 5), footbox as a skinparam (`skinparam-footbox-hide`),
 # and here strictuml, defaultFontSize, the <x>FontSize row (arrow and
 # participant), MinClassWidth, SequenceMessagePadding and -Margin, and
-# defaultTextAlignment. Shadowing true is refused above; `skin rose` is
+# defaultTextAlignment; `dpi` and `scale` in render_scale_spec.cr
+# (lane-puml-geom6). Shadowing true is refused above; `skin rose` is
 # refused at parse ("burl does not draw this yet: skin", unsupported_spec).
 # The rest are refused here.
 describe "07's geometric rows this slice does not draw" do
   {
-    "skinparam Padding 10\nA -> B : x"                  => "skinparam Padding",
-    "skinparam defaultFontName Courier\nA -> B : x"     => "skinparam defaultFontName",
-    "skinparam titleFontSize 20\nA -> B : x"            => "skinparam titleFontSize",
-    "skinparam actorStyle awesome\nactor A\nA -> B : x" => "skinparam actorStyle",
-    "skinparam actorStyle hollow\nactor A\nA -> B : x"  => "skinparam actorStyle",
-    "skinparam dpi 192\nA -> B : x"                     => "skinparam dpi",
-    "scale 2\nA -> B : x"                               => "Scale",
-    "skinparam maxAsciiMessageLength 3\nA -> B : x"     => "skinparam maxAsciiMessageLength",
+    "skinparam Padding 10\nA -> B : x"              => "skinparam Padding",
+    "skinparam defaultFontName Courier\nA -> B : x" => "skinparam defaultFontName",
+    "skinparam titleFontSize 20\nA -> B : x"        => "skinparam titleFontSize",
   }.each do |body, reason|
     it "refuses #{reason} (#{body.lines.first})" do
       expect_raises(PlantUML::Render::Refused, reason) do
@@ -98,7 +91,10 @@ end
 # The tally CONFORMANCE.md cites: each of 07's 22 geometric rows, as one
 # source, is either drawn -- differently from the same source without
 # it, so it is not ignored -- or refused with its name. The fixtures
-# above and in render_spec.cr hold what "drawn" draws.
+# above and in render_spec.cr hold what "drawn" draws. One row is
+# geometric only in the classic engine: `maxAsciiMessageLength` changes
+# no teoz SVG on either version (measured 2026-10-11, lane-puml-geom6),
+# so it is `:ignored`, drawn exactly as the source without it.
 describe "07's 22 geometric rows" do
   it "draws or refuses by name each of 07's 22 geometric rows" do
     rows = {
@@ -118,17 +114,20 @@ describe "07's 22 geometric rows" do
       "skinparam SequenceMessagePadding 10"      => {"A -> B : x", nil},
       "skinparam SequenceMessageMargin 10"       => {"A -> B : x", nil},
       "skinparam defaultTextAlignment center"    => {"participant A\nparticipant B\nparticipant C\nA -> C : x", nil},
-      "skinparam actorStyle awesome"             => {"actor A\nA -> B : x", "skinparam actorStyle"},
-      "skinparam dpi 192"                        => {"A -> B : x", "skinparam dpi"},
-      "scale 2"                                  => {"A -> B : x", "Scale"},
-      "skinparam maxAsciiMessageLength 3"        => {"A -> B : x", "skinparam maxAsciiMessageLength"},
+      "skinparam actorStyle awesome"             => {"actor A\nA -> B : x", nil},
+      "skinparam dpi 192"                        => {"A -> B : x", nil},
+      "scale 2"                                  => {"A -> B : x", nil},
+      "skinparam maxAsciiMessageLength 3"        => {"A -> B : x", :ignored},
       "skinparam footbox hide"                   => {"A -> B : x", nil},
       "skin rose"                                => {"A -> B : x", "an incomplete or refused diagram"},
     }
     rows.size.should eq(22)
     draw = ->(src : String) { PlantUML::Render::Svg.render(PlantUML::Render::Layout.compute(PlantUML.parse("@startuml\n!pragma teoz true\n#{src}\n@enduml\n"))) }
     rows.each do |param, (body, refusal)|
-      if refusal
+      case refusal
+      when :ignored
+        draw.call("#{param}\n#{body}").should eq(draw.call(body))
+      when String
         expect_raises(PlantUML::Render::Refused, refusal) { draw.call("#{param}\n#{body}") }
       else
         draw.call("#{param}\n#{body}").should_not eq(draw.call(body))
