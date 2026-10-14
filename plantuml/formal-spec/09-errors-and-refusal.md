@@ -5289,6 +5289,8 @@ R1-R5 (S10), each measured above.
 | D8 | a non-sequence `@start...` | drawn (`@startmindmap`) or **unsupported** | refused by name | only sequence diagrams are in scope | T32, T33 |
 | D9 | the text of a refusal | "Syntax Error?" and friends, a type guess, the Welcome text, adverts, a version-age warning | burl's own message naming the construct and the line | S11: deterministic, and names the construct | T4, T8 |
 
+**Reproduced, 2026-10-12** (Paul, on the quirk ballot: quirks 6 and 7, "reproduce both"): D5 and the restart half of D4 now follow the oracle. Text before `@startuml` or after `@enduml` is ignored, and a second `@startuml` before any `@enduml` restarts the block (T24, T25, T30, and 01 T9; their recorded text art now draws byte for byte). Two diagrams in one source, a start after an `@enduml`, are still refused (D4's other half; quirk 5, pipe against file mode, is open). R1 has these two exceptions from that date: the lines outside the frame and the lines a restart discards are dropped silently, by ruling.
+
 ### Disagreements that are not deliberate
 
 Each of these was recorded, tagged `@differs` in the feature file, and
@@ -5353,6 +5355,7 @@ asserts the rest are refused and that no probe makes the parse raise.
   `c415a877` -- one `Unsupported` "empty diagram", `OutOfScope`.
 - **Q8 Should burl ignore text outside the frame** (D5), as the oracle
   does? Today it refuses it. A decision.
+  **Answered by Paul, 2026-10-12 (quirk 6): reproduce.** burl ignores it.
 - **Q9 Can a later factory's error win the merge?** Every error in this
   area reported `Assumed diagram type: sequence`. S4 says a factory that
   reads further scores higher; no probe found a class or activity error

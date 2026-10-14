@@ -27,6 +27,7 @@ module PlantUML::Render
     def self.build(r : Return, index : Int32, ctx : Context) : Tile
       raise Refused.new("an arrow colour", r.line_number) if r.color
       raise Refused.new("a parallel return", r.line_number) if r.parallel?
+      MessageTile.label(r.label, r.line_number)
       returner, caller = ends(ctx, index)
       m = Message.new(r.line_number, r.source, returner, caller, DOTTED, r.label)
       Render.message_tile(m, index)

@@ -476,6 +476,61 @@ module PlantUML::Render
     # holding one may be drawn styled, which no slice draws yet.
     CREOLE = /[*_~<>\[\]"\\#|^]/
 
+    # Where a text's own lines are read for creole line marks, as well as
+    # for `--struck--` (`creole_marks?`).
+    enum LineMarks
+      # An else's `[label]` and the label of a group other than `group`:
+      # the oracle draws `= h` or `----` there as written.
+      None
+      # A delay's text: headings and dotted rules, read untrimmed.
+      Delay
+      # A message's, a return's, a ref's or a participant's text, and a
+      # `group`'s label.
+      Block
+      # A note's text, which also takes `--`, `---`, `..` and any line
+      # between `..` and `..`.
+      Note
+      # A divider's label, which takes headings, a lone `=` among them,
+      # and no separator.
+      Divider
+    end
+
+    # `--` then at least one character then `--`, on one line: struck
+    # through in every element measured. `--`, `--s`, `s--` and a pair
+    # split by a `\n` are drawn as written (burl-44, 2026-10-11, 12
+    # element kinds on 1.2026.3 and 1.2026.8, which agree).
+    STRIKE = /--.+?--/
+
+    # `..title..`, a dotted rule with a title, when the title has no `.`
+    # (`....` has an empty one).
+    DOTTED = /\A\.\.[^.]*\.\.\z/
+
+    # Creole made of `-`, `=` and `.`, which `CREOLE` has no character
+    # for: `--struck--`, and, where `marks` says so, a whole line that is
+    # a heading (two or more characters starting with `=`, leading blanks
+    # aside; but a delay keeps them, so `... = h...` is drawn as written
+    # and `...= h...` bold) or a rule (`----`, or `..title..` with no `.`
+    # in its title: `....`, `..x..`, `.. x ..`, where `.....` and
+    # `..x.y..` are text). Each is drawn styled or as a rule by the
+    # oracle, and by no slice yet; as written, it would be a wrong
+    # picture.
+    def self.creole_marks?(text : String, marks : LineMarks) : Bool
+      text.split(/\\n|\n/).any? do |line|
+        next true if line.matches?(STRIKE)
+        # Leading blanks are dropped, except from a delay's text.
+        h = marks.delay? ? line : line.lstrip
+        heading = h.size > 1 && h.starts_with?('=')
+        s = line.strip
+        case marks
+        in .none?    then false
+        in .delay?   then heading || line.matches?(DOTTED)
+        in .block?   then heading || s == "----" || s.matches?(DOTTED)
+        in .note?    then heading || s.matches?(/\A(?:-{2,}|\.\.|\.\..*\.\.)\z/)
+        in .divider? then h.starts_with?('=')
+        end
+      end
+    end
+
     # The skinparams some slice draws, as normalised keys
     # (`Skinparam.normalize`). Each tile kind's file accepts its own with
     # `accept_skinparam`; any other is refused by name.
@@ -516,6 +571,7 @@ module PlantUML::Render
       raise Refused.new("a participant's colour", p.line_number) if p.color
       raise Refused.new("a multi-line participant name", p.line_number) if p.name.includes?("\\n") || p.name.includes?('\n')
       raise Refused.new("creole or an escape in a participant name", p.line_number) if p.name.matches?(CREOLE)
+      raise Refused.new("creole strike-through, a heading or a separator in a participant name", p.line_number) if DiagramChecks.creole_marks?(p.name, DiagramChecks::LineMarks::Block)
     end
   end
 

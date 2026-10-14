@@ -321,6 +321,34 @@ The sequence factory tries, in order, `CommandArrow`,
 nor one with a missing endpoint, because both endpoints are mandatory
 `code`s or quoted names; those lines fall through to the exo commands.
 
+### G8a. The arrow comes before most other commands
+
+Added 2026-10-11 by burl-44 (lane-puml-hyphen); G8 above is unchanged.
+The factory hands a line to the first command that accepts it, and
+`CommandArrow` is ahead of every sequence command but these
+(`SequenceDiagramFactory.java:98-111 @ v1.2026.8`, `149874a`;
+`CommonCommands.addCommonCommands1`): the headings (`title`,
+`mainframe`, `caption`, `legend`, `footer`, `header`), `!pragma`,
+`skinparam`, `skin`, `scale`, the class `hide`/`show` forms,
+`hide unlinked`, `activate`/`deactivate`/`destroy`/`create X`
+(`CommandActivate`), a bare `deactivate`, and the participant
+declarations. Every other command (notes, `box`, the groups, `else`,
+`end`, `return`, `newpage`, dividers, gaps, refs, `autonumber`,
+delays) is tried only once G1 has failed.
+
+So a line that starts with a keyword, and that G1 also matches, is a
+message, with the keyword as its first participant. G1 needs the arrow's
+body right after the first name and its blanks, or after a ` x`/` o`
+dressing (G2's `[%s][ox]`). So **`alt x-y`, `alt o->y`, `alt -> y` and
+`alt -y` are arrows, and `alt a-b`, `alt re-entrant` and `loop 1-2
+times` are groups.** The same holds for a delay's text: `...d-e...`
+is `...d` `-` `e...` (`.` is a name character), and `... x-y...` is
+`...` ` x-` `y...`. A headless arrow there (`...d-e...`, `...5-10...`,
+`alt -y`) is G4's illegal arrow: the sequence diagram fails, and the
+oracle draws the source as another diagram type if one accepts it
+(DESCRIPTION for `A -> B : m` / `...d-e...`) and refuses it otherwise.
+T167 and T168 are the transcripts.
+
 ### G9. Label text
 
 ```
@@ -2826,6 +2854,94 @@ commands with a space and with U+000B) compared against burl's parser
 afterwards: all agree but seven spaced lines burl refuses as not
 implemented yet (`url`, `minwidth`, `page`, `set`, `!assume`,
 `autonumber resume`, `create participant`).
+
+### T167. A keyword line that is also an arrow is a message (G8a)
+
+Measured 2026-10-11 by burl-44 (lane-puml-hyphen) on 1.2026.3 /
+208af3a (the flake's) and the 1.2026.8 / 149874a jar, `-syntax` and
+`-tsvg`. Every source is `participant A` / `participant B` / the body.
+Both versions print the same for every row.
+
+| body | `-syntax`, both versions | read as |
+|---|---|---|
+| `alt x-y`, `group x->y`, `end x-y`, `note x-y`, `ref x-y`, `box x-y`, `newpage x-y`, `return x-y`, `activate x-y`, `hide x-y`, `participant x-y`, `alt -> y : m` | `SEQUENCE` `(4 participants)` | a message from the keyword to `y` |
+| `...d->e...`, `... x-y...` | `SEQUENCE` `(4 participants)` | a message, `...d` to `e...` and `...` to `y...` |
+| `... -> ...` | `SEQUENCE` `(3 participants)` | a self-message of `...` |
+| `alt x-y` / `A -> B : m` / `end` | `ERROR` `5` `Cannot create group` | the `end` has no group to close |
+| `...d-e...`, `...5-10...` | `ERROR` `3` `Illegal sequence arrow` | a headless arrow (G4) |
+| `title x-y`, `alt a-b`, `loop 1-2 times`, `... d - e...`, `... x - y ...`, `== x-y ==`, `note over A : x-y` (one source) | `SEQUENCE` `(2 participants)`; the svg draws the title, both groups `[a-b]` and `[1-2 times]`, the delay and the divider | each keeps its command: G1 does not match |
+| `title x -> y` / `A -> B ++ : m` / `deactivate B` | `SEQUENCE` `(2 participants)` | the title takes the line first |
+
+Without the two declarations, `A -> B : m` / `...d-e...` is drawn as a
+DESCRIPTION diagram by both versions (`data-diagram-type`), which a
+sequence-only reader refuses as it refuses 03 D8.
+
+The rule beyond these rows was measured with two generated sweeps, each
+line placed after `A -> B : m`, with the oracle's kind read off its svg
+(refused or another diagram type, a new participant, a dotted delay
+segment, a group's bold tab):
+- 3,000 sources: 60 hyphen and dressing labels (`x-y`, `o-y`, `-y`,
+  `a - b`, `x->y`, `x-y : m`, ...) after 13 group keywords, in 12 delay
+  shapes and after 26 other commands;
+- 1,500 random lines (seed 7): one of 59 leading words, one of 36 arrow
+  fragments and one of 30 tails.
+
+The two versions agreed on what every line is read as. They differ only
+in whether 1.2026.3 draws a frame for `par2`, a leading `& alt` and an
+unclosed `alt`, which is a drawing difference and not a reading one,
+and in `x-y-z` falling back to CLASS on 1.2026.8 and to a syntax error
+on 1.2026.3: not a sequence diagram either way. Before G8a, burl's parse
+differed from 1.2026.8's on 1,086 of the 3,000 (407 of them drawn as the
+wrong kind); after, on none, drawn or parsed. A third sweep, generated after
+the rule was written (seed 99, 1,000 sources), went from 26 drawn as
+the wrong kind and 159 parsed as one to none of either. 50 refusals name a
+different line from the oracle's: a headless arrow after a group
+keyword (`alt -y` ... `end`), where the sequence diagram fails at the
+arrow and the oracle reports the error of its fallback diagram type, at
+`end`.
+
+### T168. `return --` deactivates a participant named `return`
+
+Measured 2026-10-11 by burl-44 on both versions: `participant A` /
+`participant B` / `A -> B ++ : m` / `return --` is `SEQUENCE` `(3
+participants)`, the third being `return`. `CommandActivate2` (`NAME ++`
+or `NAME --`) is ahead of `CommandReturn` and `CommandAutoactivate` in
+the factory (`SequenceDiagramFactory.java:128-129`), and `return` is a
+name. `return ++`, `autoactivate --` and `create ++` (each after
+`A -> B : m`, `return ++` after `A -> B ++ : m`) are the same: `SEQUENCE`
+`(3 participants)` on both versions.
+
+### T169. `--`, `=` and `.` in a text: struck, headings and separators
+
+Measured 2026-10-11 by burl-44 on both versions, `-tsvg`, reading each
+text run's `font-weight` and `text-decoration` and the count of
+`<line>`s. 12 elements: a message, a self-message, an edge message, a
+return, `note over A :`, `ref over A :`, a participant's quoted name,
+`group`'s label, `alt`'s label, an `else`'s, a divider's and a delay's,
+under 123 hand labels in each element and 15 more delay texts, then
+1,200 random ones (seed 41) built from
+`-`, `=`, `.`, `x`, `s`, blanks and `\n`. On the random set, after the
+rule below, every source burl draws matches 1.2026.8 but 85, and each of
+those differs only in blanks: 67 are `&#160;` against a raw U+00A0 (the
+same picture), and 18 keep a blank at either end of a participant's quoted
+name or of one line of a text, which the oracle trims (a separate
+defect, older than this rule). The text art (`-tutxt`, 1.2026.3)
+prints all of them as written.
+
+| written | drawn by the oracle | where |
+|---|---|---|
+| `--` then one or more characters then `--`, on one line (`--strike--`, `a --s-- b`, `-- --`, `-----`) | the text between, struck through (`text-decoration="line-through"`), or, for a message label that is that alone, a horizontal rule either side of it | every element |
+| `--`, `--s`, `s--`, `-x-`, `--x- -`, `--s\n--` | as written | every element, but a note (below) |
+| a line of two or more characters starting with `=` (`= h`, `==`, `=x`, `====`), leading blanks aside | a bold heading | message, self, edge, return, note, ref, participant, `group`, divider (which also takes a lone `=`); a delay only when its text itself starts with `=` (`...= h...` bold, `... = h...` as written); never `alt`'s or an `else`'s `[label]` |
+| a line `----`, or `..` + a title with no `.` + `..` (`....`, `..x..`, `.. x ..`, `..=..`) | a rule, dotted for `..`, with the title in it | message, self, edge, return, note, ref, participant, `group`; a delay only when its text itself is one (`..........` is `....`) |
+| a line `--`, `---`, `..`, or any line from `..` to `..` (`.....`, `..x.y..`) | a rule | a note only |
+| `.....`, `......`, `...x...`, `..x.y..` | as written | every element but a note |
+| `a == b`, `...`, `....x`, `a ..x.. b`, `..x`, `x..` | as written | every element |
+| `=` alone | as written | every element but a divider |
+
+burl draws none of these, and before this transcript drew each as
+written: a silent wrong picture in SVG, PDF and PNG. It now refuses
+them by name (`DiagramChecks.creole_marks?`).
 
 ## Where burl differs
 

@@ -371,6 +371,7 @@ module PlantUML::Render
       raise Refused.new("a group with only a second label", ln) if g.kind.group? && g.secondary_label && !g.label
       {g.label, g.secondary_label}.each do |l|
         raise Refused.new("creole or an escape in a group label", ln) if l && l.matches?(DiagramChecks::CREOLE)
+        raise Refused.new("creole strike-through, a heading or a separator in a group label", ln) if l && DiagramChecks.creole_marks?(l, g.kind.group? && l == g.label ? DiagramChecks::LineMarks::Block : DiagramChecks::LineMarks::None)
       end
     end
   end
@@ -424,6 +425,7 @@ module PlantUML::Render
     e = el.as(GroupElse)
     raise Refused.new("an else's colour", e.line_number) if e.color
     raise Refused.new("creole or an escape in an else label", e.line_number) if e.label.try(&.matches?(DiagramChecks::CREOLE))
+    raise Refused.new("creole strike-through in an else label", e.line_number) if e.label.try { |l| DiagramChecks.creole_marks?(l, DiagramChecks::LineMarks::None) }
     ElseTile.new(e, index)
   end
 

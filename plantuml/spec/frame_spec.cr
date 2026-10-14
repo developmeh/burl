@@ -93,22 +93,22 @@ describe "01 lexical structure and the frame" do
   end
 
   describe "the frame" do
-    # D1, D2: the oracle ignores what is outside the frame. burl no
-    # longer reads it into the diagram; it refuses it, by 09's D5 (no
-    # line silently discarded). Ignoring it instead is 09's Q8.
-    it "D1/T10: does not read a line before @startuml into the diagram" do
+    # D1, D2: the oracle ignores what is outside the frame, and so does
+    # burl (Paul, 2026-10-12, quirk 6: "reproduce"; until then it was
+    # refused, 09 D5).
+    it "D1/T10: ignores a line before @startuml, as the oracle does" do
       d = parse("Zed -> Yan : before\n@startuml\nAlice -> Bob : hi\n@enduml")
       d.participants.map(&.id).should eq ["Alice", "Bob"]
       d.messages.size.should eq 1
-      constructs(d).should eq ["Zed"]
-      d.unsupported.first.line_number.should eq 1
+      d.unsupported.should be_empty
+      d.renderable?.should be_true
     end
 
-    it "D1/T11: does not read a line after @enduml into the diagram" do
+    it "D1/T11: ignores a line after @enduml, as the oracle does" do
       d = parse("@startuml\nAlice -> Bob : hi\n@enduml\nZed -> Yan : after")
       d.participants.map(&.id).should eq ["Alice", "Bob"]
-      constructs(d).should eq ["Zed"]
-      d.unsupported.first.line_number.should eq 4
+      d.unsupported.should be_empty
+      d.renderable?.should be_true
     end
 
     it "D1: ignores a blank line, a comment and a second @enduml outside the frame" do
@@ -121,7 +121,7 @@ describe "01 lexical structure and the frame" do
       d.messages.size.should eq 1
       d.participants.map(&.id).should eq ["Alice", "Bob"]
       d.complete?.should be_true
-      constructs(d).should eq ["Carol"]
+      d.unsupported.should be_empty
     end
 
     it "D3/T15: reads \\startuml and \\enduml as directives" do
@@ -167,8 +167,18 @@ describe "01 lexical structure and the frame" do
       parse("@startuml\nparticipant A\n@enduml").renderable?.should be_true
     end
 
-    it "D19: still refuses a @startuml inside an open diagram (deliberate)" do
+    # S3, T9 (Paul, 2026-10-12, quirk 7: "reproduce"; until then
+    # refused, D19): the oracle decides it on the raw lines, so a
+    # `@startuml` after a comment opener restarts the block too, and a
+    # start after the block has closed is still a second diagram.
+    it "D19/T9: a @startuml inside an open diagram restarts it, discarding the lines before" do
       d = parse("@startuml\nAlice -> Bob : one\n@startuml\nCarol -> Dave : two\n@enduml")
+      d.participants.map(&.id).should eq ["Carol", "Dave"]
+      d.messages.map(&.line_number).should eq [4]
+      d.unsupported.should be_empty
+      d = parse("@startuml\nA -> B : one\n@startuml\nC -> D : two\n@startuml\nE -> F : three\n@enduml")
+      d.participants.map(&.id).should eq ["E", "F"]
+      d = parse("@startuml\nA -> B : one\n@enduml\n@startuml\nC -> D : two\n@enduml")
       constructs(d).should eq ["a second @startuml in one source"]
     end
   end

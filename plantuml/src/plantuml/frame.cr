@@ -72,12 +72,13 @@ module PlantUML
     # The frame loop (G1-G4). Returns whether the diagram is complete.
     #
     # Lines before the first start directive and after an end directive
-    # are outside the diagram (T10-T12): never read into it. The oracle
-    # ignores them; burl refuses each one by its first word, because no
-    # line is silently discarded (09-errors-and-refusal.md, D5 and R1;
-    # whether to ignore them instead is that document's Q8). A start
-    # directive outside is refused as a second diagram, and opens one.
+    # are outside the diagram (T10-T12), and ignored, as the oracle
+    # ignores them (Paul, 2026-10-12, quirk 6: "reproduce"; until then
+    # each was refused by its first word, 09 D5 and Q8). A start
+    # directive outside, once a block has closed, is refused as a second
+    # diagram, and opens one.
     private def read_frame(lines : Array(String)) : Bool
+      lines = restarted(lines)
       first = lines.index { |l| START_DIRECTIVE.matches?(l.strip) }
       outside = !first.nil?
       index = 0
@@ -92,10 +93,6 @@ module PlantUML
           if START_DIRECTIVE.matches?(text)
             start_directive(text, raw, number)
             outside = false
-          elsif !(text.empty? || text.starts_with?('\'') || END_DIRECTIVE.matches?(text))
-            unsupported(number, raw, text.split(/[ \t\n\x0B\f\r\x{00A0}]+/).first,
-              Unsupported::Reason::OutOfScope,
-              "outside the @startuml ... @enduml frame")
           end
           next
         end
@@ -172,6 +169,27 @@ module PlantUML
       return false unless @hides.unlinked?
       linked = UnlinkedFold.linked(@elements)
       @participants.none? { |p| linked.includes?(p.id) }
+    end
+
+    # A start directive inside an open block restarts it: every line
+    # before it is discarded, and the block is read from it
+    # (`BlockUmlBuilder.java:102-105`; S3, T9; Paul, 2026-10-12, quirk 7:
+    # "reproduce"). The oracle decides this on the raw lines, before any
+    # comment is read, and so does this. The discarded lines are blanked
+    # rather than removed, so every line keeps its number.
+    private def restarted(lines : Array(String)) : Array(String)
+      open = false
+      from = nil
+      lines.each_with_index do |l, i|
+        t = l.strip
+        if START_DIRECTIVE.matches?(t)
+          from = i if open
+          open = true
+        elsif open && END_DIRECTIVE.matches?(t)
+          break
+        end
+      end
+      from ? Array.new(from, "") + lines[from..] : lines
     end
 
     private def start_directive(text, raw, number) : Nil

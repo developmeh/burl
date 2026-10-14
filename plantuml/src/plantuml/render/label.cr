@@ -63,6 +63,21 @@ module PlantUML::Render
     end
 
     # The label of a message or return, or nil when it draws no text.
+    # A piece of a line as drawn, and how far right of where it is sized
+    # from: without the blanks at either end, from where its first
+    # character would have been, as a note's line is (u59). A piece of
+    # blanks alone is drawn as that many U+00A0. The line keeps its width
+    # as written (measured 2026-10-11, 1.2026.8: `A -> B : x \ny` draws
+    # `x`, the box as wide as `x `; `x\n y` draws `y` 3.38 in; the same
+    # for a self, edge or return label and a participant's name).
+    def self.trimmed(ctx : Context, piece : String) : {String, Float64}
+      return {piece, 0.0} if piece.includes?('\t')
+      return {piece.gsub(' ', ' '), 0.0} if !piece.empty? && piece.each_char.all?(' ')
+      s = piece.lstrip(' ')
+      lead = piece[0, piece.size - s.size]
+      {s.rstrip(' '), lead.empty? ? 0.0 : ctx.measure.width(lead, size(ctx))}
+    end
+
     def self.of(text : String?, index : Int32, ctx : Context, line : Int32) : MessageLabel?
       number = ctx.number(index, line)
       if text.nil? && number.nil?
@@ -155,7 +170,8 @@ module PlantUML::Render
         tx = lx + (align == "right" ? slack : align == "center" ? slack / 2 : 0.0)
         texts.each do |t|
           w = m.width(t, MessageLabel.size(ctx))
-          runs << TextRun.new(t, tx, first + i * lh, w, MessageLabel.size(ctx))
+          drawn, dx = MessageLabel.trimmed(ctx, t)
+          runs << TextRun.new(drawn, tx + dx, first + i * lh, m.width(drawn, MessageLabel.size(ctx)), MessageLabel.size(ctx))
           tx += w
         end
       end

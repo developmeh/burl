@@ -536,3 +536,67 @@ describe "area 03: control characters and Java's line breaks (D27, D28)" do
     end
   end
 end
+
+# G8a, T167 and T168: the oracle gives a line to the first command that
+# accepts it, and `CommandArrow` is ahead of every command but the
+# headings, the common ones, `activate`/`deactivate`/`destroy`/`create X`
+# and the declarations.
+describe "area 03: which command wins (G8a)" do
+  it "G8a: a line the message grammar matches is a message, whatever keyword starts it (T167)" do
+    {
+      "alt x-y"         => {"alt", "y"},
+      "group x->y"      => {"group", "y"},
+      "end x-y"         => {"end", "y"},
+      "note x-y"        => {"note", "y"},
+      "ref x-y"         => {"ref", "y"},
+      "box x-y"         => {"box", "y"},
+      "newpage x-y"     => {"newpage", "y"},
+      "return x-y"      => {"return", "y"},
+      "activate x-y"    => {"activate", "y"},
+      "hide x-y"        => {"hide", "y"},
+      "participant x-y" => {"participant", "y"},
+      "alt -> y : m"    => {"alt", "y"},
+      "...d->e..."      => {"...d", "e..."},
+      "... x-y..."      => {"...", "y..."},
+    }.each do |line, ends|
+      d = PlantUML.parse(framed(line))
+      {line, d.unsupported.map(&.message), d.messages.last.try { |m| {m.from, m.to} }}.should eq({line, [] of String, ends})
+    end
+  end
+
+  it "G8a: alt x-y opens no group, so its end is refused, as the oracle refuses it (T167)" do
+    d = PlantUML.parse(framed("alt x-y\nA -> B : m\nend"))
+    d.elements.any?(PlantUML::GroupStart).should be_false
+    d.unsupported.map { |u| {u.line_number, u.construct} }.should eq [{6, "end"}]
+  end
+
+  it "G8a: a delay that is a headless arrow is no sequence diagram (T167, D8)" do
+    ["...d-e...", "...5-10..."].each do |line|
+      d = PlantUML.parse(framed(line))
+      {line, d.renderable?, d.unsupported.first?.try(&.message.includes?("Illegal sequence arrow"))}.should eq({line, false, true})
+    end
+  end
+
+  it "G8a: a line the arrow does not match keeps its command (T167)" do
+    d = PlantUML.parse(framed("title x-y\nalt a-b\nA -> B : m\nend\nloop 1-2 times\nA -> B : n\nend\n... d - e...\n... x - y ...\n== x-y ==\nnote over A : x-y"))
+    d.unsupported.should be_empty
+    d.title.should eq "x-y"
+    d.elements.compact_map(&.as?(PlantUML::GroupStart)).map(&.label).should eq ["a-b", "1-2 times"]
+    d.elements.compact_map { |e| e.as?(PlantUML::Spacer).try(&.text) }.should eq [" d - e", " x - y "]
+    d.messages.map { |m| {m.from, m.to} }.uniq.should eq [{"A", "B"}]
+  end
+
+  it "G8a: `activate`, `participant` and the other commands ahead of the arrow keep a line it also matches (T167)" do
+    d = PlantUML.parse(framed("title x -> y\nA -> B ++ : m\ndeactivate B"))
+    d.unsupported.should be_empty
+    d.title.should eq "x -> y"
+    d.messages.size.should eq 1
+  end
+
+  it "T168: return -- deactivates a participant named return, as CommandActivate2 comes first" do
+    d = PlantUML.parse(framed("A -> B ++ : m\nreturn --"))
+    d.unsupported.should be_empty
+    d.elements.compact_map(&.as?(PlantUML::Lifeline)).map { |l| {l.target, l.action} }.should eq [{"return", PlantUML::Lifeline::Action::Deactivate}]
+    d.elements.any?(PlantUML::Return).should be_false
+  end
+end

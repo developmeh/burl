@@ -324,14 +324,31 @@ module PlantUML::Render
       two_columns? ? columns(ctx)[1] : anchor(ctx)
     end
 
-    # How far the note reaches left of `col`'s head, when it is a note on
-    # `col` alone: the `marginBefore` 1.2026.8 grows for it
-    # (`NoteTile.ensureOwnBoxClearsNote`). Independent of where the
-    # column ends up. A note over two columns is left out: the oracle
-    # reads its overflow off positions before the solve, which is not
-    # measured.
+    # How far the note reaches left of `col`'s head, when `col` is the
+    # column it is written against first: the `marginBefore` 1.2026.8
+    # grows for it (`NoteTile.ensureOwnBoxClearsNote`). For a note on
+    # one column it is independent of where the column ends up. A note
+    # over two columns reads it off the positions before the solve, every
+    # head packed side by side from 0 (the same reading as `extent`'s
+    # width): its first-written column's left less the note's left, the
+    # note centred between the two lifelines at the width it then has. So
+    # `note over D, C` (D right of C) gives D about half the note plus a
+    # quarter of the heads, which a group whose next column is D pushes
+    # D by (u486, measured 2026-10-11 on 1.2026.8: 22.892 for `n1`,
+    # 81.246 for a 162-wide note; `note over C, D` gives C none here).
     def left_overflow(ctx : Context, col : Column) : Float64?
-      return nil if @attached_to || two_columns? || column(ctx, 0) != col
+      return nil if @attached_to || @note.position.across? || column(ctx, 0) != col
+      if two_columns?
+        a, b = column(ctx, 0), column(ctx, 1)
+        packed = 0.0
+        pos_b = ctx.columns.map { |c| packed.tap { packed += c.width } }
+        w = preferred_width(ctx)
+        # `getUsedWidth`: the span from the first-written column's left
+        # to the second's right, when that is wider than the box.
+        w = {w, pos_b[b.index] + b.width - pos_b[a.index]}.max
+        x = (pos_b[a.index] + a.width / 2 + pos_b[b.index] + b.width / 2) / 2 - w / 2
+        return Math.max(pos_b[a.index] - x, 0.0)
+      end
       lo, _ = extent(ctx).not_nil!
       Math.max(col.left - lo, 0.0)
     end
@@ -435,6 +452,7 @@ module PlantUML::Render
       raise Refused.new("a note's stereotype", ln) if note.stereotype
       raise Refused.new("a note's link", ln) if note.url
       raise Refused.new("creole or an escape in a note", ln) if note.text.gsub("\\n", "\n").matches?(DiagramChecks::CREOLE)
+      raise Refused.new("creole strike-through, a heading or a separator in a note", ln) if DiagramChecks.creole_marks?(note.text, DiagramChecks::LineMarks::Note)
     end
   end
 

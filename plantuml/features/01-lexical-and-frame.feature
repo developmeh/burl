@@ -167,12 +167,10 @@ Feature: The lexical layer and the frame of a PlantUML sequence diagram
     Then the oracle exits 0
     And the oracle writes 2 files
 
-  # D19.
-  # deliberate: the same rule as a second diagram -- one fence is one
-  # picture, and a restart that silently discards the lines before it
-  # would break "no line is ever discarded".
-  @differs
-  Scenario: A @startuml inside an open diagram is refused
+  # D19, reproduced (Paul, 2026-10-12, quirk 7: "reproduce"): the
+  # restart discards the lines before it, as the oracle does (T9).
+  @parser
+  Scenario: A @startuml inside an open diagram restarts it
     Given the diagram:
       """
       @startuml
@@ -182,7 +180,9 @@ Feature: The lexical layer and the frame of a PlantUML sequence diagram
       @enduml
       """
     When it is parsed
-    Then line 3 is unsupported as "a second @startuml in one source"
+    Then it is renderable
+    And the participants are ordered Carol, Dave
+    And there are 1 messages
 
   # T9
   @oracle
@@ -199,12 +199,10 @@ Feature: The lexical layer and the frame of a PlantUML sequence diagram
     Then the oracle draws, left to right: Carol, Dave
     And the oracle's output does not contain "Alice"
 
-  # D1, fixed in part: the line is no longer read into the diagram.
-  # deliberate: it is refused rather than ignored, because no line is
-  # silently discarded (09-errors-and-refusal.md, D5 and R1; ignoring it
-  # as the oracle does is that document's open question Q8).
-  @differs
-  Scenario: A line before @startuml is refused, not read into the diagram
+  # D1, reproduced (Paul, 2026-10-12, quirk 6: "reproduce"): a line
+  # outside the frame is ignored, as the oracle ignores it (T10).
+  @parser
+  Scenario: A line before @startuml is ignored by the parser
     Given the diagram:
       """
       Zed -> Yan : before
@@ -213,10 +211,9 @@ Feature: The lexical layer and the frame of a PlantUML sequence diagram
       @enduml
       """
     When it is parsed
-    Then line 1 is unsupported as "Zed"
-    And there are 2 participants
+    Then it is renderable
+    And the participants are ordered Alice, Bob
     And there are 1 messages
-    And it is not renderable
 
   # T10
   @oracle
@@ -232,11 +229,9 @@ Feature: The lexical layer and the frame of a PlantUML sequence diagram
     Then the oracle draws, left to right: Alice, Bob
     And the oracle's output does not contain "Zed"
 
-  # D1, fixed in part, as above.
-  # deliberate: refused rather than ignored (09-errors-and-refusal.md,
-  # D5 and R1; Q8 is open).
-  @differs
-  Scenario: A line after @enduml is refused, not read into the diagram
+  # D1, reproduced, as above (T11).
+  @parser
+  Scenario: A line after @enduml is ignored by the parser
     Given the diagram:
       """
       @startuml
@@ -245,7 +240,7 @@ Feature: The lexical layer and the frame of a PlantUML sequence diagram
       Zed -> Yan : after
       """
     When it is parsed
-    Then line 4 is unsupported as "Zed"
+    Then it is renderable
     And there are 2 participants
 
   # T11
@@ -262,11 +257,9 @@ Feature: The lexical layer and the frame of a PlantUML sequence diagram
     Then the oracle draws, left to right: Alice, Bob
     And the oracle's output does not contain "Zed"
 
-  # D2, fixed in part: any @end closes, and nothing after it is read into
-  # the diagram.
-  # deliberate: the line after it is refused rather than ignored, as for
-  # D1 (09-errors-and-refusal.md, D5 and R1; Q8 is open).
-  @differs
+  # D2: any @end closes, and the line after it is outside the frame,
+  # ignored as D1 (Paul, 2026-10-12, quirk 6; T12).
+  @parser
   Scenario: Parsing stops at a mismatched @end directive
     Given the diagram:
       """
@@ -278,7 +271,7 @@ Feature: The lexical layer and the frame of a PlantUML sequence diagram
     When it is parsed
     Then there are 1 messages
     And there are 2 participants
-    And line 4 is unsupported as "Carol"
+    And it is renderable
 
   # T12
   @oracle

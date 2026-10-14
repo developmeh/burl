@@ -133,6 +133,7 @@ module PlantUML::Render
       raise Refused.new("a ref's link", ln) if r.url
       raise Refused.new("an empty ref", ln) if r.text.strip.empty?
       raise Refused.new("creole or an escape in a ref", ln) if r.text.gsub("\\n", "\n").matches?(DiagramChecks::CREOLE)
+      raise Refused.new("creole strike-through, a heading or a separator in a ref", ln) if DiagramChecks.creole_marks?(r.text, DiagramChecks::LineMarks::Block)
     end
   end
 
