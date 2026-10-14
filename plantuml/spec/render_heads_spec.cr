@@ -80,13 +80,18 @@ describe "stereotyped heads" do
   end
 end
 
-# A created head is drawn at its row, and only a plain participant's is
-# measured there (slice 3); every other kind is refused by name.
+# A created head is drawn at its row (slice 3), every kind's glyph or stack
+# as at the top, 5 left with `++` on the creating message (T68), against
+# the 1.2026.8 jar's SVG (recorded 2026-10-11 into `fixtures/render/o8/`;
+# 1.2026.3 differs only in glyph footboxes, T13).
 describe "a created head" do
   {"actor", "boundary", "control", "entity", "database", "collections", "queue"}.each do |kind|
-    it "refuses a created #{kind} participant" do
-      expect_raises(PlantUML::Render::Refused, "a created #{kind} participant") do
-        PlantUML::Render::Layout.compute(PlantUML.parse("@startuml\nparticipant A\ncreate #{kind} C\nA -> C : new\n@enduml\n"))
+    {"plain" => "", "pp" => " ++"}.each do |variant, pp|
+      it "draws a created #{kind} head as 1.2026.8 does (#{variant})" do
+        src = "@startuml\n!pragma teoz true\nparticipant A\ncreate #{kind} C\nA -> C#{pp} : new\nC -> A : back\n@enduml\n"
+        svg = PlantUML::Render::Svg.render(PlantUML::Render::Layout.compute(PlantUML.parse(src)))
+        recorded = File.read(Path[__DIR__, "fixtures", "render", "o8", "created-#{kind}-#{variant}.svg"])
+        SvgGeometry.difference(recorded, svg).should be_nil
       end
     end
   end

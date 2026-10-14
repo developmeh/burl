@@ -135,6 +135,26 @@ describe "08's @oracle geometry scenarios that the layout draws" do
       "The oracle starts a group frame left of a bar on its first column",
       "The oracle frames a group without a bar opened before it",
       "The oracle frames a group without a bar a message opened before it",
+      "The oracle closes a bar at the return leg of the self-message a destroy attaches to",
+      "The oracle draws no cross for a destroy on the message that opened and deactivated a bar",
+      "The oracle draws a destroy before any message as its row and cross",
+      "The oracle starts a bar re-activated before any message at the next message involving it",
+      "The oracle ends a found message on the bar's edge and aligns its label off the lifeline",
+      "The oracle starts a lost message to the left edge on the bar's edge and aligns its label off the lifeline",
+      "The oracle starts a lost message to the right edge on the bar's edge and moves its label with it",
+      "The oracle draws a return answering a found message back to the edge",
+      "The oracle draws an activate and a deactivate line under defaultFontSize",
+      "The oracle frames a participant activated by a lifeline command inside a group",
+      "The oracle frames a group from the bar a self-message in it opens on the first column",
+      "The oracle widens the canvas to three bars opened on one message",
+      "The oracle ends an arrow on a bar its parallel partner opens",
+      "The oracle opens a bar at its activate line when a message comes between it and the loose deactivate",
+      "The oracle frames a bar a group opens on top of one already open at its own depth",
+      "The oracle ends a bar closed on a message that opens one with the bar it opens",
+      "The oracle draws a self ++-- as a self ++ closed at once",
+      "The oracle pushes the column after nested groups only from the lifeline of a message that opens no bar",
+      "The oracle sizes a divider with the trailing spaces it keeps",
+      "The oracle puts a note right of a message clear of the bars on its right end",
     ]
     (slice3 - scenarios.map(&.title)).should eq([] of String)
   end
@@ -297,10 +317,97 @@ describe PlantUML::Render::Layout do
     PlantUML::Render::ActivationGeometry.crosses(one).size.should eq(1)
   end
 
-  # The control for the newpage refusal: pages with no activation still
-  # draw, two of them.
-  it "still draws a newpage diagram with no activation, create or destroy" do
+  # T111-T113 (1.2026.8; 1.2026.3 draws none of these crosses, and the cross
+  # ref refuses two): a deactivate and a destroy on one message put the cross
+  # where the bars left open say, {dx from the lifeline, y}.
+  {
+    "A -> B ++ : x\nA -> B ++ : x2\nA -> B : y\ndeactivate B\ndestroy B\nA -> C : z"                => [{0.0, 139.186}],
+    "A -> B ++ : w\nA -> B ++ : x\nA -> B ++ : x3\nA -> B : y\ndeactivate B\ndestroy B\nA -> C : z" => [{5.0, 170.892}, {10.0, 170.892}],
+    "A -> B ++ : w\nB -> B : s\ndeactivate B\ndestroy B"                                            => [{0.0, 107.48}],
+  }.each do |body, want|
+    it "draws the crosses of #{body.inspect} as 1.2026.8 does" do
+      layout = PlantUML::Render::Layout.compute(PlantUML.parse("@startuml\n!pragma teoz true\n#{body}\n@enduml"))
+      c = layout.context.column("B").x
+      PlantUML::Render::ActivationGeometry.crosses(layout).map { |x| {(x.x - c).round(3), x.y.round(3)} }.should eq(want)
+    end
+  end
+
+  # No bar ref reads an initial bar, so these read the bars, as {y, h}.
+  initial_bars = ->(body : String) do
+    layout = PlantUML::Render::Layout.compute(PlantUML.parse("@startuml\n!pragma teoz true\nparticipant A\nparticipant B\n#{body}\nA -> B : x\n@enduml"))
+    PlantUML::Render::ActivationGeometry.bars(layout).map { |b| {b.rect.y.round(3), b.rect.h.round(3)} }
+  end
+
+  # T114: a bar opened and destroyed before any message is not drawn; with a
+  # second activate the outer bar stays (probe i6e), the control that bars
+  # are read.
+  it "draws no bar for an activate and a destroy before any message" do
+    initial_bars.call("activate B\ndestroy B").should be_empty
+    initial_bars.call("activate B\nactivate B\ndestroy B").should eq([{52.068, 59.706}])
+  end
+
+  # T115: an activate and a deactivate before any message draw a 10 by 5 bar,
+  # in both versions; i7h: a second pair adds nothing, its restart closed
+  # before the message it would start at.
+  it "draws a 5-pixel bar for an activate and a deactivate before any message" do
+    initial_bars.call("activate B\ndeactivate B").should eq([{52.068, 5.0}])
+    initial_bars.call("activate B\ndeactivate B\nactivate B\ndeactivate B").should eq([{52.068, 5.0}])
+  end
+
+  # T132 (1.2026.8): a loose or restarted bar whose start message opens a
+  # bar of its own is passed over; only that bar is drawn, as {level, y}.
+  # The bar ref reads the inner bar either way, so this reads them all.
+  {"A -> A : q\ndeactivate B\nactivate B\nA -> B ++ : y\nB -> A : w" => [{2, 120.48}],
+   "activate B\ndeactivate B\nactivate B\nA -> B ++ : y\nB -> A : z" => [{1, 52.068}, {2, 75.774}]}.each do |body, want|
+    it "passes over the loose bar of #{body.inspect}" do
+      layout = PlantUML::Render::Layout.compute(PlantUML.parse("@startuml\n!pragma teoz true\nparticipant A\nparticipant B\n#{body}\n@enduml"))
+      PlantUML::Render::ActivationGeometry.bars(layout).map { |b| {b.level, b.rect.y.round(3)} }.should eq(want)
+    end
+  end
+
+  # The control for the newpage refusal: pages with no create still draw,
+  # two of them.
+  it "still draws a newpage diagram with no create" do
     PlantUML::Render::Svg.render_pages(PlantUML.parse("@startuml\nA -> B : x\nnewpage\nA -> B : y\n@enduml")).size.should eq(2)
+  end
+
+  # T123, T124 (1.2026.8 pages, ruling I): each page clips the bars, as
+  # {y, h}, and shows the crosses centred on it, as y.
+  it "clips bars and crosses to each page of a newpage diagram" do
+    page = ->(body : String, n : Int32) do
+      layout = PlantUML::Render::Layout.compute(PlantUML.parse("@startuml\n!pragma teoz true\n#{body}\n@enduml"), page: n)
+      {PlantUML::Render::ActivationGeometry.bars(layout).map { |b| {b.rect.y.round(3), b.rect.h.round(3)} },
+       PlantUML::Render::ActivationGeometry.crosses(layout).map(&.y.round(3))}
+    end
+    bars = "A -> B ++ : x\nnewpage\nA -> B : y\nB -> A -- : z"
+    page.call(bars, 0).should eq({[{75.774, 30.0}], [] of Float64})
+    page.call(bars, 1).should eq({[{44.068, 76.412}], [] of Float64})
+    cross = "A -> B : x\nnewpage\nA -> B : y\ndestroy B"
+    page.call(cross, 0).should eq({[] of {Float64, Float64}, [] of Float64})
+    page.call(cross, 1).should eq({[] of {Float64, Float64}, [88.774]})
+  end
+
+  # Probe n12 (1.2026.8): a delay piece, drawn edge by edge, loses the edge
+  # its page clips, as {y, h, top open, bottom open}; the whole bar keeps
+  # both of its own.
+  it "opens the end of a delay piece a page clips" do
+    src = "@startuml\n!pragma teoz true\nA -> B ++ : x\n...\nnewpage\nA -> B : y\nB -> A -- : z\n@enduml"
+    pieces = ->(n : Int32) do
+      layout = PlantUML::Render::Layout.compute(PlantUML.parse(src), page: n)
+      PlantUML::Render::ActivationGeometry.bars(layout).map { |b| {b.rect.y.round(3), b.rect.h.round(3), b.top_open, b.bottom_open} }
+    end
+    pieces.call(0).should eq([{75.774, 8.0, false, true}, {111.774, 22.0, true, true}])
+    pieces.call(1).should eq([{44.068, 76.412, true, false}])
+  end
+
+  # Backlog line 11: `defaultFontSize` reaches a bare `deactivate` and a
+  # `return` (probes fs5, fs9; equal to both versions), each laid out with
+  # its bar rather than refused.
+  {"A -> B ++ : x\ndeactivate\nA -> B : y", "A -> B ++ : x\nreturn done"}.each do |body|
+    it "lays out #{body.inspect} under defaultFontSize" do
+      layout = PlantUML::Render::Layout.compute(PlantUML.parse("@startuml\n!pragma teoz true\nskinparam defaultFontSize 20\n#{body}\n@enduml"))
+      PlantUML::Render::ActivationGeometry.bars(layout).size.should eq(1)
+    end
   end
 
   # T18, T86, T87: a return draws as a dotted message from the returner
@@ -328,6 +435,52 @@ describe PlantUML::Render::Layout do
     end
   end
 
+  # The reply to a leftward self `++` loops on the left as the call did,
+  # against 1.2026.8's own SVG (`o8/return-left.svg`; both versions, probes
+  # r0-r9, 2026-10-14; burl-ff's ng g145, g216). Before 2026-10-14 the
+  # shard drew every return left to right, which loops a self-reply on the
+  # right: a silent wrong picture on master.
+  it "draws the return of a leftward self ++ on the left, as 1.2026.8 does" do
+    src = "@startuml\n!pragma teoz true\nparticipant A\nparticipant B\nB -> A ++ : x\nA <- A ++ : left\nreturn r\nreturn s\n@enduml\n"
+    svg = PlantUML::Render::Svg.render(PlantUML::Render::Layout.compute(PlantUML.parse(src)))
+    SvgGeometry.difference(File.read(Path[__DIR__, "fixtures", "render", "o8", "return-left.svg"]), svg).should be_nil
+  end
+
+  # T137's self form (k11, both versions): a loop that opens a bar draws its
+  # return leg as with one `deactivate` (k3), though a second closes the bar
+  # opened before it; a loop opening nothing has that close move its tip
+  # 11 left (k4, 78.681 against 89.681).
+  it "draws a self ++'s return leg as if the outer bar it closes were open" do
+    tip = ->(src : String) { PlantUML::Render::Layout.compute(PlantUML.parse("@startuml\n#{src}\n@enduml")).self_messages.last.legs[2][0] }
+    k11 = tip.call("Bob -> C : m4\nactivate C\nC -> C ++ : m7\ndeactivate C\ndeactivate C")
+    k3 = tip.call("Bob -> C : m4\nactivate C\nC -> C ++ : m7\ndeactivate C")
+    k4 = tip.call("Bob -> C ++-- : m4\nC -> C : m7\ndeactivate C")
+    k11.round(3).should eq(k3.round(3))
+    (k11 - k4).round(3).should eq(11.0)
+  end
+
+  # T144 (1.2026.8): a bar open across a `newpage` that a delay on the next
+  # page cuts is drawn on the first page as the piece the delay cuts, its
+  # edges each clipped by the page (`LiveBoxesDrawer`, `UClip`): a rect 29
+  # tall with its left, right and top edges, and no bottom. Before the
+  # page clip went per primitive it was a plain rect 30 tall.
+  it "draws a bar the next page's delay cuts as that piece, clipped edge by edge, on the page before" do
+    d = PlantUML.parse("@startuml\n!pragma teoz true\nA -> B : m0\nactivate B\nnewpage\n...\nA -> B : m1\n@enduml")
+    layout = PlantUML::Render::Layout.compute(d)
+    bar = PlantUML::Render::Page.build(layout).items.compact_map(&.as?(PlantUML::Render::DL::Group)).find!(&.title.==(""))
+    shapes = bar.children.map do |c|
+      case c
+      when PlantUML::Render::DL::Rect then {"rect", c.y.round(3), c.h.round(3)}
+      when PlantUML::Render::DL::Line then {"line", c.y1.round(3), c.y2.round(3)}
+      else                                 {"other", 0.0, 0.0}
+      end
+    end
+    shapes.should eq([{"rect", 75.774, 29.0}, {"line", 75.774, 104.774}, {"line", 75.774, 104.774}, {"line", 75.774, 75.774}])
+    # The same group read off the shard's SVG (F1): a rect and three lines.
+    g = OracleSvg.parse(PlantUML::Render::Svg.render(layout)).descendants("g").find! { |n| n.children.any? { |c| c.name == "title" && c.text.empty? } && n.children.any?(&.name.==("line")) }
+    g.children.map(&.name).reject(&.==("title")).should eq(["rect", "line", "line", "line"])
+  end
+
   # T96-T99: a leftward self-message at a bar, as {far leg, start, tip}:
   # the start 1 and the tip 2 left of the innermost bar's left edge (before
   # the message and after any close), the far leg 5 further left whenever
@@ -339,6 +492,20 @@ describe PlantUML::Render::Layout do
      "@startuml\nparticipant B\nA -> B ++ : x\nA -> B ++ : y\nB <- B : s\n@enduml" => {18.0, 64.0, 63.0}}.each do |src, want|
       legs = PlantUML::Render::Layout.compute(PlantUML.parse(src)).self_messages.last.legs
       {legs[0][0].round(3), legs[0][2].round(3), legs[2][2].round(3)}.should eq(want)
+    end
+  end
+
+  # T136 and T138 are @renderer scenarios (1.2026.8 alone, ruling I), so the
+  # features run them through the layout only (F2); here they also hold of
+  # the shard's SVG read as the oracle's is (F1).
+  ["A group frames a self-message to the bars its participant opens anywhere",
+   "A lifeline command in a nested group clears the lifeline before it",
+   "A bar on a message's left end in nested groups does not push the next column"].each do |title|
+    it "#{title} -- holds of the shard's SVG (F1)" do
+      sc = RenderSpec.scenario(title)
+      d = PlantUML.parse(RenderSpec.source(sc))
+      read = OracleSvg.parse(PlantUML::Render::Svg.render(PlantUML::Render::Layout.compute(d)))
+      RenderSpec.run(sc, OracleGeometry.new(read, d)).should eq(1)
     end
   end
 
@@ -418,87 +585,120 @@ describe PlantUML::Render::Layout do
   end
 
   {
-    "@startuml\nparticipant A\nparticipant B\nparticipant C\nA -> C : w\n& B -> C : o\n@enduml" => "parallel messages from different senders whose spans overlap",
-    "@startuml\nA -> B : x\n& B -> B : s\n@enduml"                                              => "a parallel self or edge message",
-    "@startuml\nskinparam ParticipantPadding 40\nA -> B\n@enduml"                               => "skinparam ParticipantPadding",
-    "@startuml\nskinparam maxMessageSize 60\nA -> B : two  spaces\n@enduml"                     => "a wrapped label with a run of spaces",
-    "@startuml\nA -> B : x\nnote top : n\n@enduml"                                              => "a note above or below a message",
-    "@startuml\nA ->> B\n@enduml"                                                               => "an arrow head other than ->",
-    "@startuml\nA -> B ++ : x\nB <- B --++ : s\n@enduml"                                        => "a self-message at an activation bar",
-    "@startuml\nA -> B ++ : x\nB <- B !! : s\n@enduml"                                          => "a destroy on a self-message at an activation bar",
-    "@startuml\nparticipant B\nactivate B\ndestroy B\n@enduml"                                  => "a destroy before any message",
-    "@startuml\nA --> Ab --++\ndeactivate Bob\nA -> A ++ : m7\nactivate Bob\n@enduml"           => "a standalone activate after a deactivate with nothing active",
-    "@startuml\nAb -> Ffff : m52\ndeactivate Bob\nAb --> D --++ : m50\nactivate Bob\n@enduml"   => "a standalone activate after a deactivate with nothing active",
-    "@startuml\nA -> A : m69\ndeactivate C\nactivate C\nC -> C ++ : m88\n@enduml"               => "a standalone activate after a deactivate with nothing active",
-    "@startuml\nBob -> Bob ++ : m0\nnote over A : n\nactivate Bob\n@enduml"                     => "two or more activations of one participant on one message",
-    "@startuml\nBob -> C ++ : m3\nactivate C\nactivate C\n@enduml"                              => "two or more activations of one participant on one message",
-    "@startuml\nA -> Bob : p\n& Bob -> C : q\nactivate Bob\n@enduml"                            => "an activation on a message of a parallel pair",
-    "@startuml\ngroup g\nA -> Bob : x\nactivate A\nend\n@enduml"                                => "a lifeline command inside a group",
-    "@startuml\nloop 2\nBob -> Bob ++\nend\n@enduml"                                            => "a self-message at an activation bar inside a group",
-    "@startuml\nA -> B ++ : x\nA -> B ++ : y\nB -> B : s\ndeactivate B\ndeactivate B\n@enduml"  => "a self-message at an activation bar",
-    "@startuml\nA -> B ++ : x\nB -> B --++ : s\n@enduml"                                        => "a self-message at an activation bar",
-    "@startuml\nA -> B ++ : x\nB -> B !! : s\n@enduml"                                          => "a destroy on a self-message at an activation bar",
-    "@startuml\nA -> B ++ : x\n[-> B : in\n@enduml"                                             => "a found or lost message at an activation bar",
-    "@startuml\ncreate C\nA -> C ++ : new\n@enduml"                                             => "a leftward create activated on its own message",
-    "@startuml\nA -> B ++ #automatic : x\n@enduml"                                              => "a coloured activation #automatic",
-    "@startuml\nA -> B : x\nactivate B #automatic\n@enduml"                                     => "a coloured activation #automatic",
-    "@startuml\nA -> D : y\ndestroy D\nD --> D ++\n@enduml"                                     => "an activation after a destroy",
-    "@startuml\nD -> C !! : m76\nD -> C ++ : m17\nC --> C ++\n@enduml"                          => "an activation after a destroy",
-    "@startuml\nD -> Ee ++ : m47\ndeactivate Ee\ndestroy Ee\n@enduml"                           => "a deactivate on the message a destroy attaches to",
-    "@startuml\nactivate Dave\ndeactivate Dave\nactivate Dave\nDave -> Bob : y\n@enduml"        => "a deactivate before any message",
-    "@startuml\nA -> B ++ : x\nreturn #red y\n@enduml"                                          => "an arrow colour",
-    "@startuml\nA -> B ++ : x\nB -> C : z\n& return y\n@enduml"                                 => "a parallel return",
-    "@startuml\nA -> B ++ : x\nnewpage\nA -> B : y\n@enduml"                                    => "an activation, create or destroy in a diagram with newpage",
-    "@startuml\nA -> B : x\nnewpage\ncreate C\nA -> C : y\n@enduml"                             => "an activation, create or destroy in a diagram with newpage",
-    "@startuml\n!pragma teoz false\nA -> B\n@enduml"                                            => "!pragma teoz false",
-    "@startuml\nA -> B : **bold**\n@enduml"                                                     => "creole or an escape in a label",
-    "@startuml\nA -> B : --strike--\n@enduml"                                                   => "creole strike-through, a heading or a separator in a label",
-    "@startuml\nA -> B : a --s-- b\n@enduml"                                                    => "creole strike-through, a heading or a separator in a label",
-    "@startuml\nA -> B : = h\n@enduml"                                                          => "creole strike-through, a heading or a separator in a label",
-    "@startuml\nA -> B : x\\n----\n@enduml"                                                     => "creole strike-through, a heading or a separator in a label",
-    "@startuml\nA -> B : ....\n@enduml"                                                         => "creole strike-through, a heading or a separator in a label",
-    "@startuml\nA -> B : ..x..\n@enduml"                                                        => "creole strike-through, a heading or a separator in a label",
-    "@startuml\nA -> B : m\nnote over A : ..\n@enduml"                                          => "creole strike-through, a heading or a separator in a note",
-    "@startuml\nA -> B : m\n..........\nA -> B : n\n@enduml"                                    => "creole strike-through, a heading or a separator in a delay",
-    "@startuml\nA -> B ++ : x\nreturn a --s-- b\n@enduml"                                       => "creole strike-through, a heading or a separator in a label",
-    "@startuml\nA -> B ++ : x\nreturn **b**\n@enduml"                                           => "creole or an escape in a label",
-    "@startuml\nA -> B : m\nnote over A : --\n@enduml"                                          => "creole strike-through, a heading or a separator in a note",
-    "@startuml\nA -> B : m\nnote over A : x\\n---\n@enduml"                                     => "creole strike-through, a heading or a separator in a note",
-    "@startuml\nA -> B : m\nref over A : --s--\n@enduml"                                        => "creole strike-through, a heading or a separator in a ref",
-    "@startuml\nparticipant \"= \" as P\nA -> P : m\n@enduml"                                   => "creole strike-through, a heading or a separator in a participant name",
-    "@startuml\nA -> B : m\ngroup = h\nA -> B : n\nend\n@enduml"                                => "creole strike-through, a heading or a separator in a group label",
-    "@startuml\nA -> B : m\nalt a --s-- b\nA -> B : n\nend\n@enduml"                            => "creole strike-through, a heading or a separator in a group label",
-    "@startuml\nalt a\nA -> B : m\nelse a --s-- b\nA -> B : n\nend\n@enduml"                    => "creole strike-through in an else label",
-    "@startuml\nA -> B : m\n== = ==\n@enduml"                                                   => "creole strike-through or a heading in a divider",
-    "@startuml\nA -> B : m\n...= h...\nA -> B : n\n@enduml"                                     => "creole strike-through, a heading or a separator in a delay",
-    "@startuml\nA -> B : m\n... a --s-- b ...\nA -> B : n\n@enduml"                             => "creole strike-through, a heading or a separator in a delay",
-    "@startuml\nA -> B : hi\nlegend\n--s--\nendlegend\n@enduml"                                 => "creole strike-through, a heading or a separator in a legend",
-    "@startuml\nA -> B : 中文\n@enduml"                                                           => "text the measure cannot size",
-    "@startuml\nautonumber 1 1 \"[000]\"\nA -> B : x\n@enduml"                                  => "an autonumber format other than bold digits",
-    "@startuml\nA -> B : hi\nlegend\n**bold**\nendlegend\n@enduml"                              => "creole or an escape in a legend",
-    "@startuml\nA -> B : hi\nlegend\nfirst\n\nthird\nendlegend\n@enduml"                        => "an empty line in a legend",
-    "@startuml\nparticipant A << (C,#ADD1B2) Svc >>\nA -> B : hi\n@enduml"                      => "a stereotype's spot",
-    "@startuml\nparticipant A <<(C,red)>>\nA -> B : hi\n@enduml"                                => "a stereotype's spot",
-    "@startuml\nparticipant A <<$sprite>>\nA -> B : hi\n@enduml"                                => "a stereotype's spot",
-    "@startuml\nparticipant A <<a&b <i>>>\nA -> B : hi\n@enduml"                                => "a stereotype part in triple guillemets",
-    "@startuml\nparticipant A <<**b**>>\nA -> B : hi\n@enduml"                                  => "creole or an escape in a stereotype",
-    "@startuml\nparticipant A <<a<b>c>>\nA -> B : hi\n@enduml"                                  => "creole or an escape in a stereotype",
-    "@startuml\nparticipant A <<[[url]]>>\nA -> B : hi\n@enduml"                                => "creole or an escape in a stereotype",
-    "@startuml\nparticipant A <<~*x*>>\nA -> B : hi\n@enduml"                                   => "creole or an escape in a stereotype",
-    "@startuml\nparticipant A <<O-O>>\nA -> B : hi\n@enduml"                                    => "a stereotype <<O-O>>",
-    "@startuml\nparticipant A <<<X>>>\nA -> B : hi\n@enduml"                                    => "a stereotype part in triple guillemets",
-    "@startuml\nparticipant A <<A>> x <<B>>\nA -> B : hi\n@enduml"                              => "text between a stereotype's parts",
-    "@startuml\nparticipant A <<  >>\nA -> B : hi\n@enduml"                                     => "an empty stereotype",
-    "@startuml\nbox \"b\" #LightBlue\nparticipant A\nend box\nA -> B\n@enduml"                  => "a box's colour",
-    "@startuml\nbox \"b\" <<S>>\nparticipant A\nend box\nA -> B\n@enduml"                       => "a box's stereotype",
-    "@startuml\nskinparam BoxPadding wide\nbox\nparticipant A\nend box\nA -> B\n@enduml"        => "skinparam BoxPadding wide",
-    "@startuml\nskinparam wrapWidth 0\nA -> B : x\n@enduml"                                     => "skinparam wrapWidth 0",
-    "@startuml\nskinparam MinClassWidth wide\nA -> B\n@enduml"                                  => "skinparam MinClassWidth wide",
-    "@startuml\nA -> B : x\nnewpage Second Page\nA -> B : y\n@enduml"                           => "a newpage title",
-    "@startuml\ngroup g\nA -> B : x\nnewpage\nA -> B : y\nend\n@enduml"                         => "a newpage inside a group",
+    "@startuml\nparticipant A\nparticipant B\nparticipant C\nA -> C : w\n& B -> C : o\n@enduml"                                                => "parallel messages from different senders whose spans overlap",
+    "@startuml\nA -> B : x\n& B -> B : s\n@enduml"                                                                                             => "a parallel self or edge message",
+    "@startuml\nskinparam ParticipantPadding 40\nA -> B\n@enduml"                                                                              => "skinparam ParticipantPadding",
+    "@startuml\nskinparam maxMessageSize 60\nA -> B : two  spaces\n@enduml"                                                                    => "a wrapped label with a run of spaces",
+    "@startuml\nA -> B : x\nnote top : n\n@enduml"                                                                                             => "a note above or below a message",
+    "@startuml\nA ->> B\n@enduml"                                                                                                              => "an arrow head other than ->",
+    "@startuml\nA -> B ++ : x\nB <- B --++ : s\n@enduml"                                                                                       => "a self-message at an activation bar",
+    "@startuml\nparticipant A\nparticipant B\nA -> A : q\ndeactivate B\nactivate B\nactivate B\nA -> B : y\n@enduml"                           => "a second activate before a loose bar starts",
+    "@startuml\nparticipant A\nparticipant B\nA -> A : q\ndeactivate B\ngroup g\nactivate B\nA -> B : y\nend\n@enduml"                         => "a group edge between a deactivate with nothing active and an activate",
+    "@startuml\nC -> A : m1\ngroup g\nactivate A\nC -> A : m2\nend\n@enduml"                                                                   => "a lifeline command after a group start or else, on the message before it",
+    "@startuml\nA -> B ++ : x\n|||\ndestroy B\n@enduml"                                                                                        => "a destroy after a ||| gap, at an activation bar",
+    "@startuml\nactivate Bob\n|||\ndestroy Bob\nA -> Bob : m\n@enduml"                                                                         => "a destroy before any message, with something between it and its activate",
+    "@startuml\nparticipant C\nA -> B : x\ndestroy C\nactivate C\nA -> C : y\n@enduml"                                                         => "a standalone activate straight after a destroy attached to nothing",
+    "@startuml\nA -> C !! : m0\nnote left : n\n@enduml"                                                                                        => "a note on a message whose !! destroys a participant",
+    "@startuml\nA -> B : x\nnewpage\nref over A : r\n@enduml"                                                                                  => "a ref first on a page after a newpage",
+    "@startuml\nparticipant A\nA -> New ** : c\nnote right : n\n@enduml"                                                                       => "a note right of a message that creates its target",
+    "@startuml\nparticipant A\nparticipant B\nparticipant C\nA -> B : p1\n& B -> C : p2\nnote right of B : n\nactivate B\nA -> B : m\n@enduml" => "an activate after a note on a message of a parallel pair",
+    "@startuml\nactivate B\nhnote over B : h\ndeactivate B\nA -> B : x\n@enduml"                                                               => "a deactivate before any message, with something between it and its activate",
+    "@startuml\nA -> B --++ : x\nnewpage\nactivate B\nA -> B : y\n@enduml"                                                                     => "a lifeline command after a newpage, on the message before it",
+    "@startuml\nA -> Bob : m5\n||45||\nactivate Bob\nBob -> A : m1\n@enduml"                                                                   => "a lifeline command after a gap or a ref, on the message before it",
+    "@startuml\nA -> Bob : m5\nref over A : r\nactivate Bob\nBob -> A : m1\n@enduml"                                                           => "a lifeline command after a gap or a ref, on the message before it",
+    "@startuml\nA -> Bob ++ : m5\nBob -> A : m6\n|||\ndeactivate Bob\n@enduml"                                                                 => "a lifeline command after a gap or a ref, on the message before it",
+    "@startuml\nactivate Bob\nA -> Bob : x\nactivate Bob\nBob <- Bob ++ : m5\n@enduml"                                                         => "a leftward self-message opening two bars, or opening or closing a bar three deep",
+    "@startuml\nactivate B\nB -> B ++ : in1\nactivate B\nB <- B : left\ndeactivate B\n@enduml"                                                 => "a leftward self-message opening two bars, or opening or closing a bar three deep",
+    "@startuml\nparticipant A\nA <- A : left\nactivate A\nactivate A\ndeactivate A\n@enduml"                                                   => "a leftward self-message opening two bars, or opening or closing a bar three deep",
+    "@startuml\nB -> C : m\ndeactivate A\nactivate A\nA -> A ++ : r\ndeactivate A\n@enduml"                                                    => "a self-message opening a bar closed before a loose bar starts",
+    "@startuml\nA -> B ++ : m\nnote over A : n\ndestroy B\n@enduml"                                                                            => "a destroy after a note, on a message that opens its bar",
+    "@startuml\nparticipant A\nparticipant B\nactivate B\ndeactivate B\nactivate B\nactivate B\nA -> B : y\n@enduml"                           => "a second activate before a restarted bar starts",
+    "@startuml\nBob -> Bob ++ : m0\nnote over A : n\nactivate Bob\n@enduml"                                                                    => "an activate after a note on a message that already activates it",
+    "@startuml\nA -> B ++ : x\nA -> B ++ : y\nB -> B : s\ndeactivate B\ndeactivate B\n@enduml"                                                 => "a self-message at an activation bar",
+    "@startuml\nA -> B ++ : x\nB -> B --++ : s\n@enduml"                                                                                       => "a self-message at an activation bar",
+    "@startuml\nA -> B : x\n[-> B !! : bye\n@enduml"                                                                                           => "a found or lost message that creates or destroys",
+    "@startuml\nA -> B ++ #automatic : x\n@enduml"                                                                                             => "a coloured activation #automatic",
+    "@startuml\nA -> B : x\nactivate B #automatic\n@enduml"                                                                                    => "a coloured activation #automatic",
+    "@startuml\nA -> B ++ : w\nA -> B ++ : x\ndeactivate B\ndestroy B\n@enduml"                                                                => "a deactivate and a destroy on a message that opens a bar while another is open",
+    "@startuml\nA -> B ++ : x\nreturn #red y\n@enduml"                                                                                         => "an arrow colour",
+    "@startuml\nA -> B ++ : x\nB -> C : z\n& return y\n@enduml"                                                                                => "a parallel return",
+    "@startuml\nA -> B : x\nnewpage\ncreate C\nA -> C : y\n@enduml"                                                                            => "a create in a diagram with newpage",
+    "@startuml\n!pragma teoz false\nA -> B\n@enduml"                                                                                           => "!pragma teoz false",
+    "@startuml\nA -> B : **bold**\n@enduml"                                                                                                    => "creole or an escape in a label",
+    "@startuml\nA -> B : --strike--\n@enduml"                                                                                                  => "creole strike-through, a heading or a separator in a label",
+    "@startuml\nA -> B : a --s-- b\n@enduml"                                                                                                   => "creole strike-through, a heading or a separator in a label",
+    "@startuml\nA -> B : = h\n@enduml"                                                                                                         => "creole strike-through, a heading or a separator in a label",
+    "@startuml\nA -> B : x\\n----\n@enduml"                                                                                                    => "creole strike-through, a heading or a separator in a label",
+    "@startuml\nA -> B : ....\n@enduml"                                                                                                        => "creole strike-through, a heading or a separator in a label",
+    "@startuml\nA -> B : ..x..\n@enduml"                                                                                                       => "creole strike-through, a heading or a separator in a label",
+    "@startuml\nA -> B : m\nnote over A : ..\n@enduml"                                                                                         => "creole strike-through, a heading or a separator in a note",
+    "@startuml\nA -> B : m\n..........\nA -> B : n\n@enduml"                                                                                   => "creole strike-through, a heading or a separator in a delay",
+    "@startuml\nA -> B ++ : x\nreturn a --s-- b\n@enduml"                                                                                      => "creole strike-through, a heading or a separator in a label",
+    "@startuml\nA -> B ++ : x\nreturn **b**\n@enduml"                                                                                          => "creole or an escape in a label",
+    "@startuml\nA -> B : m\nnote over A : --\n@enduml"                                                                                         => "creole strike-through, a heading or a separator in a note",
+    "@startuml\nA -> B : m\nnote over A : x\\n---\n@enduml"                                                                                    => "creole strike-through, a heading or a separator in a note",
+    "@startuml\nA -> B : m\nref over A : --s--\n@enduml"                                                                                       => "creole strike-through, a heading or a separator in a ref",
+    "@startuml\nparticipant \"= \" as P\nA -> P : m\n@enduml"                                                                                  => "creole strike-through, a heading or a separator in a participant name",
+    "@startuml\nA -> B : m\ngroup = h\nA -> B : n\nend\n@enduml"                                                                               => "creole strike-through, a heading or a separator in a group label",
+    "@startuml\nA -> B : m\nalt a --s-- b\nA -> B : n\nend\n@enduml"                                                                           => "creole strike-through, a heading or a separator in a group label",
+    "@startuml\nalt a\nA -> B : m\nelse a --s-- b\nA -> B : n\nend\n@enduml"                                                                   => "creole strike-through in an else label",
+    "@startuml\nA -> B : m\n== = ==\n@enduml"                                                                                                  => "creole strike-through or a heading in a divider",
+    "@startuml\nA -> B : m\n...= h...\nA -> B : n\n@enduml"                                                                                    => "creole strike-through, a heading or a separator in a delay",
+    "@startuml\nA -> B : m\n... a --s-- b ...\nA -> B : n\n@enduml"                                                                            => "creole strike-through, a heading or a separator in a delay",
+    "@startuml\nA -> B : hi\nlegend\n--s--\nendlegend\n@enduml"                                                                                => "creole strike-through, a heading or a separator in a legend",
+    "@startuml\nA -> B : 中文\n@enduml"                                                                                                          => "text the measure cannot size",
+    "@startuml\nautonumber 1 1 \"[000]\"\nA -> B : x\n@enduml"                                                                                 => "an autonumber format other than bold digits",
+    "@startuml\nA -> B : hi\nlegend\n**bold**\nendlegend\n@enduml"                                                                             => "creole or an escape in a legend",
+    "@startuml\nA -> B : hi\nlegend\nfirst\n\nthird\nendlegend\n@enduml"                                                                       => "an empty line in a legend",
+    "@startuml\nparticipant A << (C,#ADD1B2) Svc >>\nA -> B : hi\n@enduml"                                                                     => "a stereotype's spot",
+    "@startuml\nparticipant A <<(C,red)>>\nA -> B : hi\n@enduml"                                                                               => "a stereotype's spot",
+    "@startuml\nparticipant A <<$sprite>>\nA -> B : hi\n@enduml"                                                                               => "a stereotype's spot",
+    "@startuml\nparticipant A <<a&b <i>>>\nA -> B : hi\n@enduml"                                                                               => "a stereotype part in triple guillemets",
+    "@startuml\nparticipant A <<**b**>>\nA -> B : hi\n@enduml"                                                                                 => "creole or an escape in a stereotype",
+    "@startuml\nparticipant A <<a<b>c>>\nA -> B : hi\n@enduml"                                                                                 => "creole or an escape in a stereotype",
+    "@startuml\nparticipant A <<[[url]]>>\nA -> B : hi\n@enduml"                                                                               => "creole or an escape in a stereotype",
+    "@startuml\nparticipant A <<~*x*>>\nA -> B : hi\n@enduml"                                                                                  => "creole or an escape in a stereotype",
+    "@startuml\nparticipant A <<O-O>>\nA -> B : hi\n@enduml"                                                                                   => "a stereotype <<O-O>>",
+    "@startuml\nparticipant A <<<X>>>\nA -> B : hi\n@enduml"                                                                                   => "a stereotype part in triple guillemets",
+    "@startuml\nparticipant A <<A>> x <<B>>\nA -> B : hi\n@enduml"                                                                             => "text between a stereotype's parts",
+    "@startuml\nparticipant A <<  >>\nA -> B : hi\n@enduml"                                                                                    => "an empty stereotype",
+    "@startuml\nbox \"b\" #LightBlue\nparticipant A\nend box\nA -> B\n@enduml"                                                                 => "a box's colour",
+    "@startuml\nbox \"b\" <<S>>\nparticipant A\nend box\nA -> B\n@enduml"                                                                      => "a box's stereotype",
+    "@startuml\nskinparam BoxPadding wide\nbox\nparticipant A\nend box\nA -> B\n@enduml"                                                       => "skinparam BoxPadding wide",
+    "@startuml\nskinparam wrapWidth 0\nA -> B : x\n@enduml"                                                                                    => "skinparam wrapWidth 0",
+    "@startuml\nskinparam MinClassWidth wide\nA -> B\n@enduml"                                                                                 => "skinparam MinClassWidth wide",
+    "@startuml\nA -> B : x\nnewpage Second Page\nA -> B : y\n@enduml"                                                                          => "a newpage title",
+    "@startuml\ngroup g\nA -> B : x\nnewpage\nA -> B : y\nend\n@enduml"                                                                        => "a newpage inside a group",
   }.each do |src, construct|
     it "refuses what slice 1 does not draw: #{construct}" do
       expect_raises(PlantUML::Render::Refused, construct) { PlantUML::Render::Layout.compute(PlantUML.parse(src)) }
+    end
+  end
+
+  # The controls for the refusals above: what each spares is drawn
+  # (probes e4, f5, h2, h6, h7, c4, d1, k2, k3, n2, n3, n5 and burl-ff's A1
+  # controls, 2026-10-14, each equal to 1.2026.8).
+  {
+    "A -> Bob ++ : m5\n|||\ndeactivate Bob",
+    "A -> Bob ++ : m5\n||45||\ndeactivate Bob\nBob -> A : m1",
+    "A -> Bob : m5\nactivate Bob\n|||\ndeactivate Bob",
+    "A -> Bob ++ : m5\nref over A : r\ndeactivate Bob",
+    "A -> Bob : m5\n|||\ndeactivate Bob",
+    "activate Bob\nA -> Bob : x\nactivate Bob\nBob -> Bob ++ : m5",
+    "A -> Bob : x\nactivate Bob\nBob <- Bob ++ : m5",
+    "activate Bob\nBob -> Bob ++ : in1\nactivate Bob\nBob <- Bob : left",
+    "Bob -> Bob ++ : in1\nactivate Bob\nBob <- Bob : left\ndeactivate Bob",
+    "activate Bob\nactivate Bob\nactivate Bob\nBob <- Bob : left",
+    "Bob <- Bob : left\nBob <- Bob : left\nactivate Bob\ndeactivate Bob",
+    "Bob -> Bob : right\nBob -> Bob : right\nactivate Bob\nactivate Bob\ndeactivate Bob",
+    "Bob -> C : m\ndeactivate A\nactivate A\nA -> A ++ : r",
+    "Bob -> C : m\ndeactivate A\nactivate A\nA -> A : r\ndeactivate A",
+    "A -> Bob : m\nnote over A : n\ndestroy Bob",
+    "A -> Bob ++ : m\nnote over A : n\ndeactivate Bob",
+    "A -> Bob ++ : m\nnote over A : n\nA -> C : z\ndestroy Bob",
+  }.each do |body|
+    it "draws #{body.gsub("\n", " / ")}" do
+      PlantUML::Render::Layout.compute(PlantUML.parse("@startuml\nparticipant A\nparticipant Bob\n#{body}\n@enduml"))
     end
   end
 

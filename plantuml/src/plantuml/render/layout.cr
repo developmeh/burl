@@ -62,6 +62,13 @@ module PlantUML::Render
     # The body's bottom on the canvas, where a lifeline ends when nothing
     # cuts it: a bar still open runs here even past a destroy's cut.
     property body_bottom : Float64 = 0.0
+    # The same, unclipped by the page: where 1.2026.8 runs an open bar
+    # before its page clip trims it (`ActivationGeometry.bars` `whole`).
+    property full_bottom : Float64 = 0.0
+    # The lifeline's whole alive span over every page, on the canvas:
+    # 1.2026.8 draws every lifeline piece of the diagram on each page and
+    # lets `UClip` trim it (`Page.lifeline`, `Pages.clip`).
+    property alive : {Float64, Float64} = {0.0, 0.0}
     # Set by a tile during A2 (slice 3, §8.11), in body y: where this
     # column's lifeline starts and stops when not at the head row and the
     # footbox (a created participant starts at its creating row; a
@@ -684,6 +691,13 @@ module PlantUML::Render
       extents = [] of {Float64, Float64}
       tiles.each { |t| t.each_tile { |u| u.extent(ctx).try { |e| extents << e } } }
       ctx.box_frames.each { |b| extents << b.extent }
+      # A column's bars reach C + 5 maxDepth (`LiveBoxes.getMaxPosition`):
+      # at depth 3 on the last column that passes its head (backlog line 14).
+      ctx.columns.each do |c|
+        if (d = ActivationGeometry.max_depth(ctx, c.participant.id)) > 0
+          extents << {c.centre, c.centre + ActivationGeometry::BAR_NESTING * d}
+        end
+      end
       min_x = ([0.0] + extents.map(&.[0])).min
       max_x = (cols.map(&.right) + extents.map(&.[1])).max
       # A cleared box frame (#2791) can be wider than everything this
@@ -749,6 +763,8 @@ module PlantUML::Render
       c.top = oy + {c.lifeline_from || 0.0, ymin}.max
       c.bottom = oy + {c.lifeline_to || body_h, ymax + Pages::CLIP}.min
       c.body_bottom = oy + {body_h, ymax + Pages::CLIP}.min
+      c.full_bottom = oy + body_h
+      c.alive = {oy + (c.lifeline_from || 0.0), oy + (c.lifeline_to || body_h)}
     end
   end
 end

@@ -1,0 +1,14 @@
+@startuml
+!pragma teoz true
+participant A
+participant Bob
+participant C
+...later...
+loop 2
+Bob --> Bob ++-- : m3
+A -> A ++-- : m6
+end
+...later...
+C -> Bob : x
+note over Bob : n
+@enduml

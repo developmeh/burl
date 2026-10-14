@@ -58,6 +58,10 @@ module PlantUML::Render
       edge = ->(id : String) { id.starts_with?('[') || id.starts_with?(']') }
       sender, target = ends
       c = edge.call(sender) ? t : s
+      # At a bar, a left edge's label stays aligned off the lifeline, not
+      # the bar edge its arrow ends on; a right edge's moves with the arrow
+      # (both versions, probes x5a-x5e, e0-e3, f0-f3, 2026-10-11).
+      c = layout.context.column(participant).x if left_edge?
       at = left_edge? ? {layout.left_border, c - w}.max : {layout.right_border, c + w}.min
       {edge.call(sender) ? at : s, edge.call(target) ? at : t}
     end

@@ -29,7 +29,6 @@ describe "07's geometric skinparams" do
   end
 
   {
-    "skinparam defaultFontSize 20\nA -> B : x\nactivate B"                                    => "skinparam defaultFontSize with a Lifeline",
     "skinparam participantFontSize 0\nA -> B"                                                 => "skinparam participantFontSize 0",
     "skinparam ArrowFontSize big\nA -> B : x"                                                 => "skinparam ArrowFontSize big",
     "skinparam style rose\nA -> B"                                                            => "skinparam style rose",

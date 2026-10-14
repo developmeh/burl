@@ -1,0 +1,15 @@
+@startuml
+!pragma teoz true
+participant A
+participant Bob
+participant C
+activate C
+group g
+... 5 minutes ...
+...later...
+Bob -> Bob -- : m1
+C -> C ++-- : m6
+end
+A -> Bob ++ : m6
+A --> Bob ++-- : m8
+@enduml

@@ -28,13 +28,19 @@ module PlantUML::Render
         layout.groups.each { |g, d| items << DL::Rect.new(d.frame.x, d.frame.y, d.frame.w, d.frame.h, body) if layout.on_page?(g) }
       end
       breaks = layout.lifeline_breaks
+      clip = Pages.clip(layout)
       layout.columns.each do |c|
-        lifeline(items, c, breaks, title(c.participant, layout.context.diagram.hides.stereotype?, p.underline), p)
+        lifeline(items, c, breaks, clip, title(c.participant, layout.context.diagram.hides.stereotype?, p.underline), p)
         sink.after_lifeline?(c.index).try { |extra| items.concat(extra) }
       end
       style = Heads.actor_style(layout.context.diagram)
-      layout.columns.each { |c| Heads.draw(items, c.participant, c.head, c.head_texts, false, p, style) }
+      # Every head not created, then every footbox, then the created heads,
+      # in the oracle's order (1.2026.3 and 1.2026.8 alike; burl-3a,
+      # 2026-10-11: `create C` / `A -> C` draws A's head, A's and C's
+      # footboxes, then C's head).
+      layout.columns.each { |c| Heads.draw(items, c.participant, c.head, c.head_texts, false, p, style) unless c.created_at }
       layout.columns.each { |c| (f = c.foot) && Heads.draw(items, c.participant, f, c.foot_texts, true, p, style) }
+      layout.columns.each { |c| Heads.draw(items, c.participant, c.head, c.head_texts, false, p, style) if c.created_at }
       items.concat(sink.body)
       layout.legend.try { |l| Draw.legend(items, l, p) unless l.top? }
       DL::Document.new(layout.width_px, layout.height_px, items, background: p.background).scaled(OutputScale.factor(layout))
@@ -65,23 +71,42 @@ module PlantUML::Render
     # (two delays in a row, measured by burl-66 the same day: dotted
     # 199.48..227.48 and 227.48..270.462 between one group and the next).
     # With no breaks this is the one piece from top to bottom.
-    private def self.lifeline(items : Array(DL::Prim), c : Column, breaks : Array({Float64, Float64}), title : String, p : Paints) : Nil
-      from = c.top
-      breaks.each do |top, bottom|
-        next unless from <= top && top < c.bottom
-        lifeline_piece(items, c, from, top, title, p) if from < top
-        stop = {bottom, c.bottom}.min
-        items << DL::Line.new(c.x, top, c.x, stop, p.delay)
-        from = stop
+    #
+    # On every page, 1.2026.8 draws every piece of the whole alive span,
+    # cut at each delay lying wholly inside that span
+    # (`MutingLine.drawLine`), then trimmed to the page's clip
+    # (`PlayingSpaceWithParticipants.drawU`, read at the v1.2026.8 tag). So a
+    # piece on another page still leaves its titled group, empty, and a delay
+    # or a destroyed lifeline ending on the page's first row leaves a
+    # zero-length line there (probes z1-z9, 2026-10-11).
+    private def self.lifeline(items : Array(DL::Prim), c : Column, breaks : Array({Float64, Float64}), clip : {Float64, Float64}?, title : String, p : Paints) : Nil
+      start, stop = c.alive
+      from = start
+      breaks.sort_by(&.[0]).each do |top, bottom|
+        next unless top >= start && bottom <= stop
+        lifeline_piece(items, c, from, top, clip, title, p)
+        clipped_line(c, top, bottom, clip).try { |(y1, y2)| items << DL::Line.new(c.x, y1, c.x, y2, p.delay) }
+        from = bottom
       end
-      lifeline_piece(items, c, from, c.bottom, title, p) if from < c.bottom
+      lifeline_piece(items, c, from, stop, clip, title, p)
     end
 
-    private def self.lifeline_piece(items : Array(DL::Prim), c : Column, top : Float64, bottom : Float64, title : String, p : Paints) : Nil
-      items << DL::Group.new([
-        DL::Rect.new(c.x - Constants::LIFELINE_HALF, top, 8.0, bottom - top, Paints::HIT_BOX),
-        DL::Line.new(c.x, top, c.x, bottom, p.lifeline),
-      ] of DL::Prim, title: title)
+    private def self.lifeline_piece(items : Array(DL::Prim), c : Column, top : Float64, bottom : Float64, clip : {Float64, Float64}?, title : String, p : Paints) : Nil
+      return if top == bottom
+      inside = [] of DL::Prim
+      rect = clip ? Pages.rect(top, bottom - top, clip) : {top, bottom - top}
+      rect.try { |(y, h)| inside << DL::Rect.new(c.x - Constants::LIFELINE_HALF, y, 8.0, h, Paints::HIT_BOX) }
+      clipped_line(c, top, bottom, clip).try { |(y1, y2)| inside << DL::Line.new(c.x, y1, c.x, y2, p.lifeline) }
+      items << DL::Group.new(inside, title: title)
+    end
+
+    # A lifeline segment as the page's clip leaves it (`Pages.line`; a
+    # one-page diagram has no clip): an end on the clip's edge keeps a
+    # zero-length line.
+    private def self.clipped_line(c : Column, y1 : Float64, y2 : Float64, clip : {Float64, Float64}?) : {Float64, Float64}?
+      return nil if y1 == y2
+      return {y1, y2} unless clip
+      Pages.line(c.x, y1, c.x, y2, clip).try { |(_, a, _, b)| {a, b} }
     end
   end
 

@@ -624,6 +624,114 @@ Feature: Layout of a sequence diagram
     Then the activation bar of "D" at message 2 is 18 pixels tall
     And the diagram is 116 by 165 pixels
 
+  # T108: the destroy counts C's depth down to -1 with no bar open, so after two activations the reach is 5: 144 = 78.137 + 5 + 50 + 10, not 149
+  @oracle
+  Scenario: The oracle counts a destroy with no bar open down from the reach of a later bar
+    Given the diagram:
+      """
+      @startuml
+      !pragma teoz true
+      D -> C !! : m76
+      D -> C ++ : m17
+      C --> C ++
+      @enduml
+      """
+    When it is run through the oracle as svg
+    Then the activation bar of "C" at message 2 is 45 pixels tall
+    And the activation bar of "C" at message 3 is 18 pixels tall
+    And the diagram is 144 by 197 pixels
+
+  # T109: a destroy on a self-message at a bar closes it at the return leg (120.48, 44.706 tall, not 31.706 at the first leg) and brings the return leg back to C
+  @oracle
+  Scenario: The oracle closes a bar at the return leg of the self-message a destroy attaches to
+    Given the diagram:
+      """
+      @startuml
+      !pragma teoz true
+      A -> B ++ : x
+      B -> B : s
+      destroy B
+      A -> B : after
+      @enduml
+      """
+    When it is run through the oracle as svg
+    Then the activation bar of "B" at message 1 is 44.706 pixels tall
+    And the left edge of the self-loop of message 2 is 0 pixels right of the lifeline of "B"
+    And the destroy cross of "B" is centred on the lifeline of "B"
+
+  # T110: ++, deactivate and destroy on one message: the bar is 13 tall (T64) and no cross is drawn, as T50
+  @oracle
+  Scenario: The oracle draws no cross for a destroy on the message that opened and deactivated a bar
+    Given the diagram:
+      """
+      @startuml
+      !pragma teoz true
+      A -> B ++ : x
+      deactivate B
+      destroy B
+      A -> C : z
+      @enduml
+      """
+    When it is run through the oracle as svg
+    Then the activation bar of "B" at message 1 is 13 pixels tall
+    And the destroy cross of "B" is not drawn
+
+  # T114: activate and destroy before any message: the free-destroy row (18 tall) with its cross, and no bar
+  @oracle
+  Scenario: The oracle draws a destroy before any message as its row and cross
+    Given the diagram:
+      """
+      @startuml
+      !pragma teoz true
+      participant A
+      participant B
+      activate B
+      destroy B
+      A -> B : x
+      @enduml
+      """
+    When it is run through the oracle as svg
+    Then the destroy cross of "B" is centred on the lifeline of "B"
+    And the diagram is 77 by 156 pixels
+
+  # T116: an activate after an activate/deactivate pair, all before any message, starts its bar at the next message involving B (107.48), not at A -> C
+  @oracle
+  Scenario: The oracle starts a bar re-activated before any message at the next message involving it
+    Given the diagram:
+      """
+      @startuml
+      !pragma teoz true
+      participant A
+      participant B
+      participant C
+      activate B
+      deactivate B
+      activate B
+      A -> C : x
+      A -> B : y
+      @enduml
+      """
+    When it is run through the oracle as svg
+    Then the activation bar of "B" at message 2 is 18 pixels tall
+
+  # T117 (1.2026.8): a loose start passes a self-message of the participant; the bar starts at A -> B (165.186), 18 tall
+  @renderer
+  Scenario: A loose bar starts past a self-message of its participant
+    Given the diagram:
+      """
+      @startuml
+      participant A
+      participant B
+      A -> A : q
+      deactivate B
+      activate B
+      B -> B : s
+      A -> B : y
+      @enduml
+      """
+    When it is laid out
+    Then the activation bar of "B" at message 3 is 18 pixels tall
+
   # T75: a second destroy of the same participant draws nothing (one cross in both oracles)
   @oracle
   Scenario: The oracle draws one cross for two destroys of one participant
@@ -2303,6 +2411,452 @@ Feature: Layout of a sequence diagram
     Then participant "C" is created at message 2
     And the lifeline of "C" is centred 5 pixels right of the head of "C"
     And the footbox of "C" is centred on the lifeline of "C"
+
+  # T118: created from its right, the head is drawn 5 right of the lifeline, toward the creator; A - C = 66.008 as T68
+  @renderer
+  Scenario: A created participant activated by a leftward creating message draws its head 5 pixels right
+    Given the diagram:
+      """
+      @startuml
+      create C
+      A -> C ++ : new
+      C -> A : back
+      @enduml
+      """
+    When it is laid out
+    Then participant "C" is created at message 1
+    And the head of "C" is centred 5 pixels right of the lifeline of "C"
+    And the lifeline of "A" is 66.008 pixels right of the lifeline of "C"
+    And the footbox of "C" is centred on the lifeline of "C"
+
+  # T119: a found message at a bar ends on the bar's edge (§8.7, C - 5 at depth 1) and its label stays aligned off the lifeline
+  @oracle
+  Scenario: The oracle ends a found message on the bar's edge and aligns its label off the lifeline
+    Given the diagram:
+      """
+      @startuml
+      !pragma teoz true
+      A -> B ++ : x
+      [-> B : in
+      B -> A : y
+      @enduml
+      """
+    When it is run through the oracle as svg
+    Then the right edge of message 2's arrow is -7 pixels right of the lifeline of "B"
+    And the left edge of message 2's label is 7.489 pixels right of the lifeline of "A"
+
+  # T120: a lost message to the left edge from a bar starts on the bar's edge, its label aligned off the lifeline as at depth 0
+  @oracle
+  Scenario: The oracle starts a lost message to the left edge on the bar's edge and aligns its label off the lifeline
+    Given the diagram:
+      """
+      @startuml
+      !pragma teoz true
+      A -> B ++ : a much longer label to push B far right
+      B ->[ : out
+      @enduml
+      """
+    When it is run through the oracle as svg
+    Then the right edge of message 2's arrow is -6 pixels right of the lifeline of "B"
+    And the left edge of message 2's label is -27.592 pixels right of the lifeline of "B"
+
+  # T121: a lost message to the right edge from a bar starts on the bar's edge, and its label moves with it
+  @oracle
+  Scenario: The oracle starts a lost message to the right edge on the bar's edge and moves its label with it
+    Given the diagram:
+      """
+      @startuml
+      !pragma teoz true
+      A -> B ++ : x
+      B ->] : out
+      B -> A : y
+      @enduml
+      """
+    When it is run through the oracle as svg
+    Then the left edge of message 2's arrow is 5 pixels right of the lifeline of "B"
+    And the left edge of message 2's label is 12 pixels right of the lifeline of "B"
+
+  # T122: a return answering a found message is drawn back to the left edge, from the bar it closes
+  @oracle
+  Scenario: The oracle draws a return answering a found message back to the edge
+    Given the diagram:
+      """
+      @startuml
+      !pragma teoz true
+      [-> B ++ : x
+      return y
+      @enduml
+      """
+    When it is run through the oracle as svg
+    Then the activation bar of "B" at message 1 is 31.706 pixels tall
+
+  # Backlog line 11: defaultFontSize with lifeline commands; the bar opens at the 20-point label's arrow and the commands draw no text of their own
+  @oracle
+  Scenario: The oracle draws an activate and a deactivate line under defaultFontSize
+    Given the diagram:
+      """
+      @startuml
+      !pragma teoz true
+      skinparam defaultFontSize 20
+      A -> B : x
+      activate B
+      A -> B : z
+      deactivate B
+      @enduml
+      """
+    When it is run through the oracle as svg
+    Then the activation bar of "B" at message 1 is 41.24 pixels tall
+    And the diagram is 87 by 205 pixels
+
+  # T125: an activate line in a group makes its participant the group's: the frame reaches Bob's bar + 16 and Bob is not pushed past it
+  @oracle
+  Scenario: The oracle frames a participant activated by a lifeline command inside a group
+    Given the diagram:
+      """
+      @startuml
+      !pragma teoz true
+      participant A
+      participant Bob
+      group g
+      A -> A : m1
+      activate Bob
+      end
+      @enduml
+      """
+    When it is run through the oracle as svg
+    Then the right edge of the frame of the group at element 4 is 21 pixels right of the lifeline of "Bob"
+    And the lifeline of "Bob" is 50 pixels right of the lifeline of "A"
+
+  # T127: a self ++ in a group on the first column frames from the bar it opens, C - 5 - 16
+  @oracle
+  Scenario: The oracle frames a group from the bar a self-message in it opens on the first column
+    Given the diagram:
+      """
+      @startuml
+      !pragma teoz true
+      loop 2
+      Bob -> Bob ++ : s
+      end
+      @enduml
+      """
+    When it is run through the oracle as svg
+    Then the left edge of the frame of the group at element 2 is -21 pixels right of the lifeline of "Bob"
+
+  # T129: ++ and two activate lines on one message nest three bars, and the canvas reaches the outer one: 104 = 93.681 + 10, not C's head (101)
+  @oracle
+  Scenario: The oracle widens the canvas to three bars opened on one message
+    Given the diagram:
+      """
+      @startuml
+      !pragma teoz true
+      Bob -> C ++ : m3
+      activate C
+      activate C
+      @enduml
+      """
+    When it is run through the oracle as svg
+    Then the diagram is 104 by 138 pixels
+
+  # T130: an activate attached to the later message of an & pair counts at the earlier one, whose arrow ends on the bar (tip 7 left of Bob)
+  @oracle
+  Scenario: The oracle ends an arrow on a bar its parallel partner opens
+    Given the diagram:
+      """
+      @startuml
+      !pragma teoz true
+      A -> Bob : p
+      & Bob -> C : q
+      activate Bob
+      @enduml
+      """
+    When it is run through the oracle as svg
+    Then the right edge of message 1's arrow is -7 pixels right of the lifeline of "Bob"
+
+  # T131: a message between the loose deactivate and the activate makes the activate an ordinary one, opening at its line (8 below z's arrow)
+  @oracle
+  Scenario: The oracle opens a bar at its activate line when a message comes between it and the loose deactivate
+    Given the diagram:
+      """
+      @startuml
+      !pragma teoz true
+      participant A
+      participant B
+      participant C
+      A -> A : q
+      deactivate B
+      A -> C ++ : z
+      activate B
+      A -> B : y
+      @enduml
+      """
+    When it is run through the oracle as svg
+    Then the top of the activation bar of "B" at message 3 is 8 pixels below message 2's arrow
+
+  # T132 (1.2026.8): the start message opens a bar of its own, and only that one is drawn, at level 2
+  @renderer
+  Scenario: A loose bar is passed over when its start message opens its own bar
+    Given the diagram:
+      """
+      @startuml
+      participant A
+      participant B
+      A -> A : q
+      deactivate B
+      activate B
+      A -> B ++ : y
+      B -> A : w
+      @enduml
+      """
+    When it is laid out
+    Then the activation bar of "B" at message 2 is centred 5 pixels right of the lifeline of "B"
+
+  # T133 (1.2026.8): only a life-event line between, and the loose start holds, at A -> B's arrow
+  @renderer
+  Scenario: A loose bar still starts at the next message past another participant's activate line
+    Given the diagram:
+      """
+      @startuml
+      participant A
+      participant B
+      participant C
+      A -> A : q
+      deactivate B
+      activate C
+      activate B
+      A -> B : y
+      @enduml
+      """
+    When it is laid out
+    Then the top of the activation bar of "B" at message 2 is 0 pixels below message 2's arrow
+
+  # T134: a bar opened in a group on top of one already open frames at its own depth: the frame's right edge 26 right of B (C + 10 + 16)
+  @oracle
+  Scenario: The oracle frames a bar a group opens on top of one already open at its own depth
+    Given the diagram:
+      """
+      @startuml
+      !pragma teoz true
+      participant A
+      participant B
+      A -> B ++ : x
+      group g
+      A -> B ++ : y
+      end
+      @enduml
+      """
+    When it is run through the oracle as svg
+    Then the right edge of the frame of the group at element 5 is 26 pixels right of the lifeline of "B"
+
+  # T135 (1.2026.8): a bar opened in a group pushes the next column 25 past the bar's edge, not the lifeline (C's head 30 right of B)
+  @renderer
+  Scenario: A bar opened in a group pushes the next column by its depth
+    Given the diagram:
+      """
+      @startuml
+      participant A
+      participant B
+      participant C
+      group g
+      A -> B ++ : y
+      end
+      B -> C : z
+      @enduml
+      """
+    When it is laid out
+    Then the head of "C" is 30 pixels right of the lifeline of "B"
+
+  # T136 (1.2026.8): a self-message in a group frames to C + 5 maxDepth, the bar opened after the group counted (posC2)
+  @renderer
+  Scenario: A group frames a self-message to the bars its participant opens anywhere
+    Given the diagram:
+      """
+      @startuml
+      participant A
+      participant C
+      alt c
+      C --> C : a long self label
+      end
+      A -> C ++ : m2
+      @enduml
+      """
+    When it is laid out
+    Then the right edge of the frame of the group at element 3 is 123.394 pixels right of the lifeline of "C"
+
+  # T137: a bar closed on a message that opens one ends with that one, 13 past the arrow (both versions)
+  @oracle
+  Scenario: The oracle ends a bar closed on a message that opens one with the bar it opens
+    Given the diagram:
+      """
+      @startuml
+      !pragma teoz true
+      Bob -> C ++ : m4
+      Bob -> C ++ : m7
+      deactivate C
+      deactivate C
+      @enduml
+      """
+    When it is run through the oracle as svg
+    Then the activation bar of "C" at message 1 is 44.706 pixels tall
+
+  # T138 (1.2026.8): a lifeline command in a nested group keeps its bar 25 a level clear of the lifeline before it
+  @renderer
+  Scenario: A lifeline command in a nested group clears the lifeline before it
+    Given the diagram:
+      """
+      @startuml
+      participant A
+      participant Bob
+      group g
+      group h
+      activate Bob
+      end
+      end
+      @enduml
+      """
+    When it is laid out
+    Then the lifeline of "Bob" is 55 pixels right of the lifeline of "A"
+
+  # T139: a self ++-- at a bar is a self ++ then a deactivate: a 13-pixel bar at the return leg, on top of the open one (both versions)
+  @oracle
+  Scenario: The oracle draws a self ++-- as a self ++ closed at once
+    Given the diagram:
+      """
+      @startuml
+      !pragma teoz true
+      participant A
+      participant B
+      A -> B : x
+      activate A
+      A -> A ++-- : s
+      A -> B : y
+      @enduml
+      """
+    When it is run through the oracle as svg
+    Then the activation bar of "A" at message 2 is 13 pixels tall
+    And the left edge of the activation bar of "A" at message 2 is 0 pixels right of the lifeline of "A"
+
+  # T141: a message opening no bar in a nested group does not push the next column 25 a level; A is 53.159 right of D, not 61.473 (both versions)
+  @oracle
+  Scenario: The oracle pushes the column after nested groups only from the lifeline of a message that opens no bar
+    Given the diagram:
+      """
+      @startuml
+      !pragma teoz true
+      B -> B : self1
+      loop g6
+      C -> B : in6
+      group g7
+      D -> B : in7
+      end
+      end
+      A -> D : after
+      @enduml
+      """
+    When it is run through the oracle as svg
+    Then the lifeline of "A" is 53.159 pixels right of the lifeline of "D"
+
+  # T142: a divider's box is sized with its trailing spaces but the last, and draws its text trimmed (both versions): 98, not 88
+  @oracle
+  Scenario: The oracle sizes a divider with the trailing spaces it keeps
+    Given the diagram:
+      """
+      @startuml
+      !pragma teoz true
+      participant A
+      participant B
+      == sect    ==
+      A -> B : x
+      @enduml
+      """
+    When it is run through the oracle as svg
+    Then the diagram is 98 by 184 pixels
+
+  # T143 (1.2026.8): a destroy line after a ||| gap draws no cross at the message it attaches to
+  @renderer
+  Scenario: A destroy after a gap draws no cross
+    Given the diagram:
+      """
+      @startuml
+      participant A
+      participant B
+      A -> B : x
+      |||
+      destroy B
+      @enduml
+      """
+    When it is laid out
+    Then the destroy cross of "B" is not drawn
+
+  # T145: a right note on a message clears the bars open on its right end, 5 a level (both versions): 15 right of B at depth 2, not 5
+  @oracle
+  Scenario: The oracle puts a note right of a message clear of the bars on its right end
+    Given the diagram:
+      """
+      @startuml
+      !pragma teoz true
+      participant A
+      participant B
+      A -> B ++ : x
+      A -> B ++ : y
+      A -> B : m
+      note right : arr
+      @enduml
+      """
+    When it is run through the oracle as svg
+    Then the left edge of the note at element 7 is 15 pixels right of the lifeline of "B"
+
+  # T141 (1.2026.8): a bar the nested groups open on a message's left end does not push the next column; C 55.502 right of B, not 61.424
+  @renderer
+  Scenario: A bar on a message's left end in nested groups does not push the next column
+    Given the diagram:
+      """
+      @startuml
+      participant A
+      participant B
+      participant C
+      group g4
+      group g7
+      B -> A ++ : a11
+      end
+      end
+      @enduml
+      """
+    When it is laid out
+    Then the lifeline of "C" is 55.502 pixels right of the lifeline of "B"
+
+  # T126 (1.2026.8): a self-message at a bar opened before the group is framed where its loop is drawn, 5 further right
+  @renderer
+  Scenario: A group frames a self-message at a bar opened before it where the loop is drawn
+    Given the diagram:
+      """
+      @startuml
+      participant A
+      participant B
+      A -> B ++ : x
+      group g
+      B -> B : s
+      end
+      @enduml
+      """
+    When it is laid out
+    Then the right edge of the frame of the group at element 4 is 63 pixels right of the lifeline of "B"
+
+  # T128 (1.2026.8): a leftward self-message at a bar opened before the group frames to the bar's right edge + 16
+  @renderer
+  Scenario: A group frames a leftward self-message at a bar to the bar's right edge
+    Given the diagram:
+      """
+      @startuml
+      participant A
+      participant B
+      A -> B ++ : x
+      group g
+      B <- B : s
+      end
+      @enduml
+      """
+    When it is laid out
+    Then the right edge of the frame of the group at element 4 is 21 pixels right of the lifeline of "B"
 
   # T69: the bar ends at the destroy's message, under the cross
   @oracle

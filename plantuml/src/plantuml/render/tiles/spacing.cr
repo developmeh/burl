@@ -32,9 +32,11 @@ module PlantUML::Render
       ctx.measure.width(@divider.text, ctx.font_size(nil, DIVIDER_SIZE), bold: true)
     end
 
-    # tw': the text as the oracle sizes the box, with one more space.
+    # tw': the text as the oracle sizes the box, with one more space, and
+    # the trailing spaces it keeps (`Divider#kept_spaces`; probes v0-v6,
+    # burl-ff's u8f `== sect  ==`, 2026-10-11).
     private def boxed_width(ctx : Context) : Float64
-      text_width(ctx) + ctx.measure.width(" ", ctx.font_size(nil, DIVIDER_SIZE))
+      text_width(ctx) + (1 + @divider.kept_spaces) * ctx.measure.width(" ", ctx.font_size(nil, DIVIDER_SIZE))
     end
 
     def extent(ctx : Context) : {Float64, Float64}?
