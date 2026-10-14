@@ -1,0 +1,7 @@
+@startuml
+participant A
+A -> A : m
+deactivate A #yllow
+destroy A #yllow
+A ++ #yllow
+@enduml

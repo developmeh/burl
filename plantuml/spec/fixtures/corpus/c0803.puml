@@ -1,0 +1,5 @@
+@startuml
+A -> B : x
+||45||
+A -> B : y
+@enduml

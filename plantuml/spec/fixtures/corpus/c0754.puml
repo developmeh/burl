@@ -1,0 +1,7 @@
+@startuml
+A -> B ++ : x
+B -> B ++ : self
+B -> A : y
+deactivate B
+deactivate B
+@enduml

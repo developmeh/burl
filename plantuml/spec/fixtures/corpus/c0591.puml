@@ -1,0 +1,18 @@
+@startuml
+autonumber
+A -> A : self one
+A -> B : one
+alt yes
+  A -> B : in alt
+else no
+  B -> A : in else
+end
+loop
+  A -> B : in loop
+end
+note over A : a note
+== div ==
+...
+|||
+A -> B : after
+@enduml

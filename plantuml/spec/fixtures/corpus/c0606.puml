@@ -1,0 +1,4 @@
+@startuml
+autonumber 1 "<font color='#FF0000'>0"
+A -> B : one
+@enduml

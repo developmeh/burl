@@ -1,0 +1,7 @@
+@startuml
+!pragma teoz true
+autonumber 10 10 "<b>[00]"
+A -> B : one
+return r
+A -> A : self
+@enduml

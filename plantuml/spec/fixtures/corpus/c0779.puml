@@ -1,0 +1,4 @@
+@startuml
+A -> B : x
+note right of A : n
+@enduml

@@ -1,0 +1,7 @@
+@startuml
+alt first
+A -> B : m1
+also fourth
+A -> B : m4
+end
+@enduml

@@ -1,0 +1,4 @@
+@startuml
+!DEFINE WHO Bob
+Alice -> WHO : hi
+@enduml

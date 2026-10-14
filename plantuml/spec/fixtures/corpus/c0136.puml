@@ -1,0 +1,4 @@
+@startuml
+"Long" as L -> Bob
+L -> Bob
+@enduml

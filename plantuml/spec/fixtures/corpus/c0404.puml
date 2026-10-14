@@ -1,0 +1,8 @@
+@startuml
+A -> B ++ : one
+alt x
+A -> C : two
+end
+deactivate B
+return r
+@enduml

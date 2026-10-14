@@ -1,0 +1,5 @@
+@startuml
+Alice -> Bob : page one
+newpage Second Page
+Alice -> Bob : page two
+@enduml

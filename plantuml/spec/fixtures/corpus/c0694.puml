@@ -1,0 +1,6 @@
+@startuml
+!pragma teoz true
+group g
+Alice -> Bob : hi
+end
+@enduml

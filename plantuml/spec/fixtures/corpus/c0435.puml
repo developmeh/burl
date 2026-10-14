@@ -1,0 +1,5 @@
+@startuml
+alt one
+A -> B : m1
+end group
+@enduml

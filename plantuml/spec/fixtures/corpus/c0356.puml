@@ -1,0 +1,7 @@
+@startuml
+A -> B: one
+activate B #FFBBBB
+B -> C ++ #gold : two
+B -> B: self
+activate B #DarkSalmon #blue
+@enduml

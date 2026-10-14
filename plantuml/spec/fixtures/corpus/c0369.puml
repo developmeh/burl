@@ -1,0 +1,5 @@
+@startuml
+A -> B: one
+create participant C
+B -> C: new
+@enduml

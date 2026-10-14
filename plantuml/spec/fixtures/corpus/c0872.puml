@@ -1,0 +1,5 @@
+@startuml
+Alice -> Bob : one
+!pragma graphviz_dot jdot
+Bob -> Alice : two
+@enduml

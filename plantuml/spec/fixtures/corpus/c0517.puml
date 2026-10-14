@@ -1,0 +1,7 @@
+@startuml
+participant A
+A -> A : m
+noteleft of A
+n
+end note
+@enduml

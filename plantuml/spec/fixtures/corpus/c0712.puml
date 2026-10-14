@@ -1,0 +1,4 @@
+@startuml
+participant "Long Name" as L
+"Long Name" -> Bob : x
+@enduml

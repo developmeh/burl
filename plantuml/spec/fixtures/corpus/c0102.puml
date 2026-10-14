@@ -1,0 +1,4 @@
+@startuml
+participant Foo <<A>> <<B>>
+Foo -> X
+@enduml

@@ -1,0 +1,6 @@
+@startuml
+participant A
+participant B
+participant C
+A -> C : a much much longer label here
+@enduml

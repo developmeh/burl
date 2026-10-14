@@ -1,0 +1,4 @@
+@startuml
+participant "Line1\nLine2" as L
+L -> X
+@enduml

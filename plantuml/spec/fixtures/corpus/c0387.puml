@@ -1,0 +1,6 @@
+@startuml
+A -> B ++ : one
+B -> B ++ : self
+return r-self
+return r-one
+@enduml

@@ -1,0 +1,7 @@
+@startuml
+participant A
+A -> A : m
+note left of A #yllow
+end note
+A -> A : again
+@enduml

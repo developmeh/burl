@@ -1,0 +1,4 @@
+@startuml
+note over A : before any message
+A -> B : m1
+@enduml

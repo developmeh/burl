@@ -1,0 +1,5 @@
+@startuml
+A -> B: one
+create C
+A -> B: not to C
+@enduml

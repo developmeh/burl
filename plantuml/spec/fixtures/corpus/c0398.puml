@@ -1,0 +1,9 @@
+@startuml
+autoactivate on
+A -> B : sync
+B ->> C : async
+C ->x D : lost
+C -\ D : half
+B -> B : self
+A -> E -- : explicit
+@enduml

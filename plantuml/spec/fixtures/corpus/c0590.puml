@@ -1,0 +1,6 @@
+@startuml
+autonumber
+[-> A : in
+A ->] : out
+A -> B : plain
+@enduml

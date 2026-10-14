@@ -1,0 +1,4 @@
+@startuml
+autonumber 7
+A -> B : two [%autonumber%]
+@enduml

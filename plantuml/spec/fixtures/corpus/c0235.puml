@@ -1,0 +1,4 @@
+@startuml
+A -[hidden]> B
+A -> B : visible
+@enduml

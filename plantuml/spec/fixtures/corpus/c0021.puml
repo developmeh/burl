@@ -1,0 +1,5 @@
+@startuml
+' a line comment
+    ' an indented comment
+Alice -> Bob : hi
+@enduml

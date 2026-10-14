@@ -1,0 +1,4 @@
+@startuml
+skinparam maxMessageSize
+Alice -> Bob : hi
+@enduml

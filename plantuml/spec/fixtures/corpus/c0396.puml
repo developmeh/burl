@@ -1,0 +1,6 @@
+@startuml
+[-> A ++ : found
+A -> B ++ : call
+return inner
+return outer
+@enduml

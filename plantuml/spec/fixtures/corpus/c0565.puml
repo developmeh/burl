@@ -1,0 +1,6 @@
+@startuml
+autonumber
+A -> B : one
+newpage
+A -> B : two
+@enduml

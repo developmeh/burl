@@ -1,0 +1,5 @@
+@startuml
+participant "A very long participant name" as A
+participant B
+A -> B : x
+@enduml

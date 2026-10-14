@@ -1,0 +1,5 @@
+@startuml
+A -> B : m1
+note left of A #pink : coloured
+note over B #99FF99 : hex coloured
+@enduml

@@ -1,0 +1,6 @@
+@startuml
+A -> B ++ : one
+B -> C ++ : two
+deactivate B
+return which
+@enduml

@@ -1,0 +1,6 @@
+@startuml
+!pragma teoz true
+A -> B ++ : x
+B -> A : y
+C <- C : s
+@enduml

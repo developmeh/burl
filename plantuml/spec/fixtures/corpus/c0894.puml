@@ -1,0 +1,4 @@
+@startuml
+!local $x = 1
+Alice -> Bob : hi
+@enduml

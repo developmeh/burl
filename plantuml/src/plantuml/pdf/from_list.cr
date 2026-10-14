@@ -176,6 +176,9 @@ module PlantUML::PDF
       @ops << fill << " rg\n"
       chars = t.text
       return if chars.empty?
+      if mark = Render.unshaped_mark(chars)
+        raise NotDrawn.new("a combining mark, #{Render.codepoint(mark)} (not positioned as PlantUML positions it)")
+      end
       fid = italic ? "F2" : "F1"
       font = italic ? NOTO_SANS_ITALIC : NOTO_SANS
       size = q(t.size)

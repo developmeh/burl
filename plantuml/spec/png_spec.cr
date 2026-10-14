@@ -269,6 +269,30 @@ describe "PNG from the display list (slices 10a and 10b)" do
     expect_raises(PlantUML::PNG::NotDrawn, "text-decoration line-through") { page.call("line-through") }
   end
 
+  # Combining marks (`Render.unshaped_mark`), as the PDF refuses them:
+  # 1.2026.8 shapes them and the PNG, placing glyph by glyph, does not.
+  # Stacked, single and below-the-line marks alike; the control is a
+  # precomposed á (U+00E1), one glyph, which draws. Through the CLI, a
+  # marked label exits 200 with the refusal picture.
+  it "refuses a text with a combining mark, naming its codepoint" do
+    page = ->(text : String) {
+      run = PlantUML::Render::DL::Text.new(text, 2.0, 15.0, 13.0, nil)
+      PlantUML::PNG.from_list(PlantUML::Render::DL::Document.new(60, 20, [run] of PlantUML::Render::DL::Prim))
+    }
+    {
+      "xa\u0301\u0301\u0308x" => "a combining mark, U+0301",
+      "xo\u0302x"             => "a combining mark, U+0302",
+      "xa\u0323\u0323x"       => "a combining mark, U+0323",
+    }.each do |text, construct|
+      expect_raises(PlantUML::PNG::NotDrawn, construct) { page.call(text) }
+    end
+    PNGSpec.decode(page.call("xa\u00E1x")).width.should eq(59) # the canvas minus one
+    rc, png, err = PNGSpec.cli(["-tpng", "-pipe"], "@startuml\nAlice -> Bob : xa\u0301x\n@enduml\n")
+    rc.should eq(200)
+    err.should contain("a combining mark, U+0301")
+    PNGSpec.decode(png).width.should be > 100
+  end
+
   # 1.2026.3's PNG is the background throughout (measured 2026-10-11,
   # p02's every corner): black under `monochrome reverse`, which draws no
   # background rect, and #FFEEDD under `backgroundColor #FFEEDD`. The

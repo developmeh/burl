@@ -1,0 +1,6 @@
+@startuml
+autonumber
+autonumber stop
+autonumber resume5
+A -> B : one
+@enduml

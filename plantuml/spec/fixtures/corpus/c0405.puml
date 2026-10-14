@@ -1,0 +1,6 @@
+@startuml
+A -> B ++ : call
+== phase ==
+deactivate B
+A -> B : again
+@enduml

@@ -1,0 +1,5 @@
+@startuml
+A o->] : x
+A ->o] : y
+A ->x] : z
+@enduml

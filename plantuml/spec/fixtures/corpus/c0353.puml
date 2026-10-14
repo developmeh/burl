@@ -1,0 +1,10 @@
+@startuml
+A -> B: call
+activate B
+B -> C: nested
+activate C
+C --> B: done
+deactivate C
+B --> A: back
+deactivate B
+@enduml

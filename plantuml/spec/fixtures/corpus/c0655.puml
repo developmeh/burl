@@ -1,0 +1,5 @@
+@startuml
+skinparam style strictuml
+show footbox
+Alice -> Bob : hi
+@enduml

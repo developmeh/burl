@@ -1,0 +1,7 @@
+@startuml
+par
+A -> B : m1
+and
+A -> C : m2
+end
+@enduml

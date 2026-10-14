@@ -1,0 +1,5 @@
+@startuml
+A -> B : m1
+hnote over A : hexagon
+rnote over B : rectangle
+@enduml

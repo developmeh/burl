@@ -1,0 +1,8 @@
+@startuml
+hide unlinked
+participant Alice
+participant Bob
+Alice -> Bob : hi
+create Late
+Bob -> Late : new
+@enduml

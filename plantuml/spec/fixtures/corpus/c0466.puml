@@ -1,0 +1,12 @@
+@startuml
+A -> B : m1
+note over A
+  closed without a space
+endnote
+hnote over B
+  hexagon closed by end note
+end note
+rnote over A
+  rectangle closed by end rnote
+end rnote
+@enduml

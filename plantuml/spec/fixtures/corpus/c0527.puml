@@ -1,0 +1,7 @@
+@startuml
+participant A
+A -> A : m
+note left of A #yellow : y
+note left of A #YELLOW : y
+note left of A #123456 : y
+@enduml

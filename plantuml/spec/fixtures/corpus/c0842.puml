@@ -1,0 +1,5 @@
+@startuml
+Alice -> Bob : one
+this is junk
+Bob -> Alice : two
+@enduml

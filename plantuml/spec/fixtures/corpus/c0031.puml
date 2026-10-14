@@ -1,0 +1,5 @@
+@startuml
+Alice -> Bob : hi
+/' never closed
+Carol -> Dave : x
+@enduml

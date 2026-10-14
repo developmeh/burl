@@ -1,0 +1,4 @@
+@startuml
+autonumber abc
+Alice -> Bob : hi
+@enduml

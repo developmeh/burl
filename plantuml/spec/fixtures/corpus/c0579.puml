@@ -1,0 +1,6 @@
+@startuml
+autonumber 1.2.1
+A -> B : one
+autonumber inc A
+A -> B : two
+@enduml

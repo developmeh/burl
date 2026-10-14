@@ -1,0 +1,4 @@
+@startuml
+!$who = "Bob"
+Alice -> $who : hi
+@enduml

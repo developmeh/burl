@@ -1,0 +1,4 @@
+@startuml
+autonumber 1 "<b>0</b>."
+A -> B : y
+@enduml

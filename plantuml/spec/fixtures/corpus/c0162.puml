@@ -1,0 +1,5 @@
+@startuml
+participant L as "Top\nBottom"
+participant Plain\nName
+L -> X
+@enduml

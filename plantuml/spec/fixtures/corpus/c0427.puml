@@ -1,0 +1,8 @@
+@startuml
+group [only bracket]
+A -> B : m1
+end
+alt label [bracket on alt]
+A -> B : m2
+end
+@enduml

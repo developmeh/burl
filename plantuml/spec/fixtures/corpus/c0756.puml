@@ -1,0 +1,8 @@
+@startuml
+!pragma teoz true
+A -> B ++ : x
+B -> B ++ : n2
+B -> B ++ : n3
+B -> A : back
+B -> A : back2
+@enduml

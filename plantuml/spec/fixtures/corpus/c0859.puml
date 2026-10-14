@@ -1,0 +1,4 @@
+@startuml
+return x
+Alice -> Bob : hi
+@enduml

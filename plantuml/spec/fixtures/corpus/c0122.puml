@@ -1,0 +1,4 @@
+@startuml
+participant Zero order 0
+Zed -> Amy
+@enduml

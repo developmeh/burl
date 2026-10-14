@@ -1,0 +1,9 @@
+@startuml
+hide unlinked
+box "B"
+participant Idle
+end box
+participant Alice
+participant Bob
+Alice -> Bob : hi
+@enduml

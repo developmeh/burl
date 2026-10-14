@@ -1,0 +1,10 @@
+@startuml
+participant A
+participant B
+participant C
+participant D
+A -> B
+activate C
+deactivate C
+hide unlinked
+@enduml

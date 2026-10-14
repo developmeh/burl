@@ -1,0 +1,3 @@
+@startuml
+{s} A -> B : x
+@enduml

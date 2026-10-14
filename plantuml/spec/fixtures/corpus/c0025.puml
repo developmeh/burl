@@ -1,0 +1,4 @@
+@startuml
+/' one line block '/
+Alice -> Bob : hi
+@enduml

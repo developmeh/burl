@@ -1,0 +1,5 @@
+@startuml
+alt #pink coloured
+A -> B : m1
+end
+@enduml

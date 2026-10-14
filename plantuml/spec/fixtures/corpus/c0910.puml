@@ -1,0 +1,6 @@
+@startuml
+!unquoted procedure SAY($x)
+Alice -> Bob : $x
+!endprocedure
+SAY(hi)
+@enduml

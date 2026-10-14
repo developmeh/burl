@@ -1,0 +1,7 @@
+@startuml
+participant A
+A -> A : m
+activate A #yellow
+activate A #YELLOW
+activate A #123456
+@enduml

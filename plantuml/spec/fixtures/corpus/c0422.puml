@@ -1,0 +1,7 @@
+@startuml
+ALT upper
+A -> B : m1
+ELSE Other
+A -> B : m2
+End
+@enduml

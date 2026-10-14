@@ -1,0 +1,4 @@
+@startuml
+participant A
+A -> B : x
+@enduml

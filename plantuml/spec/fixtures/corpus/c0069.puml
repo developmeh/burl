@@ -1,0 +1,9 @@
+@startuml
+footer
+F1
+end footer
+caption
+C1
+end caption
+Alice -> Bob : hi
+@enduml

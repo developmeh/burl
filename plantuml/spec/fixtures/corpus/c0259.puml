@@ -1,0 +1,4 @@
+@startuml
+A -> B ++ : x
+B -> C --++ : y
+@enduml

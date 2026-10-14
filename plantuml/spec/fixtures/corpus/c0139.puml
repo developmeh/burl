@@ -1,0 +1,6 @@
+@startuml
+box Plain Label #red
+participant A
+endbox
+A -> B
+@enduml

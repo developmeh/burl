@@ -1,0 +1,12 @@
+@startuml
+skinparam {
+  sequence {
+    ' a comment
+    MessageAlign right
+  }
+}
+participant Alice
+participant Bob
+Alice -> Bob : hello world
+Bob --> Alice : ok
+@enduml

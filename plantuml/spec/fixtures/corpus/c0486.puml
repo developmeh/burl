@@ -1,0 +1,4 @@
+@startuml
+[-> A : m1
+note left of [ : on the edge
+@enduml

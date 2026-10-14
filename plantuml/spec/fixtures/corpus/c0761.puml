@@ -1,0 +1,7 @@
+@startuml
+!pragma teoz true
+A -> B ++ : x
+B -> B : s
+deactivate B
+A -> B : z
+@enduml

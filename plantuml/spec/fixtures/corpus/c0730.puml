@@ -1,0 +1,5 @@
+@startuml
+!pragma teoz true
+skinparam maxMessageSize 60
+A -> B : a much much longer label here
+@enduml

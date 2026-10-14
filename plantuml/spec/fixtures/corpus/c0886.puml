@@ -1,0 +1,4 @@
+@startuml
+!include nosuch.puml
+Alice -> Bob : hi
+@enduml

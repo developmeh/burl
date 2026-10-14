@@ -1,0 +1,5 @@
+@startuml
+participant Foo <<Service>>
+participant Bar << (C,#ADD1B2) Svc >>
+Foo -> Bar
+@enduml

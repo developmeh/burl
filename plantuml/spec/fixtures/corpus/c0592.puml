@@ -1,0 +1,13 @@
+@startuml
+autonumber
+A -> B : one
+activate B
+B -> C : two
+deactivate B
+A -> B ++ : three
+B --> A -- : four
+create D
+A -> D : five
+destroy D
+A -> B : six
+@enduml

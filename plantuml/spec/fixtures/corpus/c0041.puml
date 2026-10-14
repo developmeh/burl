@@ -1,0 +1,6 @@
+@startuml
+HEADER Up
+Footer Mixed
+CAPTION Cap
+Alice -> Bob : hi
+@enduml

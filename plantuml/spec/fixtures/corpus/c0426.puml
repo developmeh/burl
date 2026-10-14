@@ -1,0 +1,5 @@
+@startuml
+group My Title [second label]
+A -> B : m1
+end
+@enduml

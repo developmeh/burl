@@ -1,0 +1,6 @@
+@startuml
+box "Implicit"
+A -> B
+end box
+B -> C
+@enduml

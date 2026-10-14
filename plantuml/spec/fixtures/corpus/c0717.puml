@@ -1,0 +1,4 @@
+@startuml
+!pragma teoz true
+A -> B : x\ny
+@enduml

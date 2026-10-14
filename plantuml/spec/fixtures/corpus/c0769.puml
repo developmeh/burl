@@ -1,0 +1,7 @@
+@startuml
+A -> A : s
+deactivate C
+activate C
+A -> A : t
+A -> C : z
+@enduml

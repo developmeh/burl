@@ -1,0 +1,5 @@
+@startuml
+autonewpage 1
+Alice -> Bob : one
+Alice -> Bob : two
+@enduml

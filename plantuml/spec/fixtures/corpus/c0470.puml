@@ -1,0 +1,4 @@
+@startuml
+A -> B : m1
+note left of X : X is new
+@enduml

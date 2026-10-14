@@ -1,0 +1,5 @@
+@startuml
+hide circle
+participant Alice <<Svc>>
+Alice -> Bob : hi
+@enduml

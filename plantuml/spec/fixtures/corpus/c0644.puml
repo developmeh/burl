@@ -1,0 +1,7 @@
+@startuml
+skinparam lifelineStrategy solid
+Alice -> Bob : go
+activate Bob
+Bob --> Alice : done
+deactivate Bob
+@enduml

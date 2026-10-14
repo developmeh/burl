@@ -1,0 +1,7 @@
+@startuml
+skinparam fooBarBaz 12
+participant Alice
+participant Bob
+Alice -> Bob : hello world
+Bob --> Alice : ok
+@enduml

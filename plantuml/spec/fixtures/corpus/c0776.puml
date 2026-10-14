@@ -1,0 +1,4 @@
+@startuml
+A -> B : x
+deactivate B
+@enduml

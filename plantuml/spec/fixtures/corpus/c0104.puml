@@ -1,0 +1,7 @@
+@startuml
+participant Foo #red
+participant Bar #red-blue
+participant Baz #line:red
+participant Qux #back:blue;line:green
+Foo -> Qux
+@enduml

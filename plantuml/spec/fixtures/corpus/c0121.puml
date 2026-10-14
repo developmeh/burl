@@ -1,0 +1,4 @@
+@startuml
+Zed -> Amy
+participant Neg order -1
+@enduml

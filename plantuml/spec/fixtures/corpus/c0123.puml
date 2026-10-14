@@ -1,0 +1,6 @@
+@startuml
+participant A order 5
+participant B order 5
+participant C order 1
+A -> B
+@enduml

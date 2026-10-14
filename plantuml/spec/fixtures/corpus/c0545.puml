@@ -1,0 +1,9 @@
+@startuml
+autonumber 10 10
+A -> B : one
+autonumber stop
+A -> B : stopped
+autonumber resume 3
+A -> B : two
+A -> B : three
+@enduml

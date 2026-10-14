@@ -1,0 +1,4 @@
+@startuml
+legend Single Line Legend
+Alice -> Bob : hi
+@enduml

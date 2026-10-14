@@ -1,0 +1,5 @@
+@startuml
+participant "two\nlines" as A
+participant B
+A -> B : x
+@enduml

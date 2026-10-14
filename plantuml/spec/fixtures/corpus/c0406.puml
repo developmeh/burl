@@ -1,0 +1,5 @@
+@startuml
+A -> B ++ : one
+B -> C: two
+destroy B
+@enduml

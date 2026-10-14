@@ -1,0 +1,11 @@
+@startuml
+!pragma teoz true
+skinparam BoxPadding 30
+box "one"
+participant A
+end box
+box "two"
+participant B
+end box
+A -> B : x
+@enduml

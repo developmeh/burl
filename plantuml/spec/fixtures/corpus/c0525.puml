@@ -1,0 +1,7 @@
+@startuml
+participant A
+A -> A : m
+ref#yllow over A
+end ref
+A -> A : again
+@enduml

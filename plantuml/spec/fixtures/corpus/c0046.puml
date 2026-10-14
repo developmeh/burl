@@ -1,0 +1,5 @@
+@startuml
+Alice -> Bob : one
+NEWPAGE
+Alice -> Bob : two
+@enduml

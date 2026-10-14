@@ -1,0 +1,4 @@
+@startuml
+!assert 1 == 2
+Alice -> Bob : hi
+@enduml

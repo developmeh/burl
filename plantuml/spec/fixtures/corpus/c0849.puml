@@ -1,0 +1,4 @@
+@startuml
+Ålice -> Bøb : héllo
+日本 -> 中国 : 你好
+@enduml

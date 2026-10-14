@@ -1,0 +1,4 @@
+@startuml
+A -> B !! : kill
+A -> A: after
+@enduml

@@ -1,0 +1,11 @@
+@startuml
+alt one
+A -> B : m1
+end group
+loop two
+A -> B : m2
+end alt
+opt three
+A -> B : m3
+end whatever words
+@enduml

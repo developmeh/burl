@@ -1,0 +1,7 @@
+@startuml
+title
+' hidden
+One
+end title
+Alice -> Bob : hi
+@enduml

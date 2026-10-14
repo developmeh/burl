@@ -1,0 +1,10 @@
+@startuml
+participant P
+actor Ac
+boundary Bo
+control Co
+entity En
+database Da
+collections Cl
+queue Qu
+@enduml

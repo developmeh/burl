@@ -1,0 +1,5 @@
+@startuml
+A -> B ++ : call
+B -> C ++-- : pass on
+C -> A --++ : jump
+@enduml

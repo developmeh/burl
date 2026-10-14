@@ -1,0 +1,9 @@
+@startuml
+participant A
+participant B
+alt x
+A -> B : m
+else #yllow y
+A -> B : m
+end #yllow
+@enduml

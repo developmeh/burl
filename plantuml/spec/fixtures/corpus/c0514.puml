@@ -1,0 +1,8 @@
+@startuml
+participant A
+A -> A : m
+noteright of A : r
+noteover A : o
+hnoteleft of A : h
+rnoteleft of A : q
+@enduml

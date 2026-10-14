@@ -1,0 +1,7 @@
+@startuml
+Alice -> Bob : one
+@pause
+Carol -> Dave : two
+@unpause
+Alice -> Bob : three
+@enduml

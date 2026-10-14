@@ -1,0 +1,4 @@
+@startuml
+Bob -> Alice
+actor Bob
+@enduml

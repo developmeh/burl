@@ -1,0 +1,5 @@
+@startuml
+participant A
+participant B
+A -[#yellow]> B : m
+@enduml

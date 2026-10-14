@@ -178,6 +178,9 @@ module PlantUML::PNG
         raise NotDrawn.new("text-decoration #{d}")
       end
       return {[] of Array(Point), 0.0} if t.text.empty?
+      if mark = Render.unshaped_mark(t.text)
+        raise NotDrawn.new("a combining mark, #{Render.codepoint(mark)} (not positioned as PlantUML positions it)")
+      end
       # Italic in the pinned Noto Sans Italic, as the PDF embeds it (Paul,
       # 2026-10-05: "Embed real italic").
       font = t.style.try(&.!=("normal")) ? PDF::NOTO_SANS_ITALIC : PDF::NOTO_SANS

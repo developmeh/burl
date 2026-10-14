@@ -1,0 +1,10 @@
+@startuml
+box "Same"
+participant A
+end box
+participant M
+box "Same"
+participant B
+end box
+A -> B
+@enduml

@@ -1,0 +1,5 @@
+@startuml
+/' open
+close '/
+Alice -> Bob : hi
+@enduml

@@ -1,0 +1,7 @@
+@startuml
+skinparam MinClassWidth 100
+participant Alice
+participant Bob
+Alice -> Bob : hello world
+Bob --> Alice : ok
+@enduml

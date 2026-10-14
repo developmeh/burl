@@ -1,0 +1,5 @@
+@startuml
+loop1000
+A -> B : m1
+end
+@enduml

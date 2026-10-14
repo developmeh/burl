@@ -1,0 +1,6 @@
+@startuml
+A -> B: call
+B++
+B -> C: two
+B--
+@enduml

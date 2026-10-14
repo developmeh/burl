@@ -1,0 +1,9 @@
+@startuml
+participant Out
+box "Internal" #LightBlue
+participant A
+participant B
+end box
+Out -> A
+A -> B
+@enduml

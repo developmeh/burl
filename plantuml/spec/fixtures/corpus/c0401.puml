@@ -1,0 +1,9 @@
+@startuml
+A -> B : call
+alt ok
+  B -> C : inner
+end
+activate B
+B -> A : later
+deactivate B
+@enduml

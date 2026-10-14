@@ -1,0 +1,9 @@
+@startuml
+autoactivate on
+A -> B: call
+B -> C: nested
+return inner
+return outer
+autoactivate off
+A -> B: plain
+@enduml

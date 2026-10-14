@@ -356,9 +356,9 @@ module PlantUML
     # The refusal as a picture: the same three lines, black on white, sized
     # by the shard's own text measure. Nothing in it depends on the clock.
     # It always draws: a line quoting a codepoint the width table lacks
-    # (日, U+3000, an emoji, NEL) or a C0 control shows it as
-    # `<U+XXXX>`, where measuring it used to raise `Unmeasurable` (266 of
-    # burl-ff's refusals, 2026-10-11).
+    # (日, U+3000, an emoji, NEL), a C0 control or a combining mark shows
+    # it as `<U+XXXX>`, where measuring it used to raise `Unmeasurable`
+    # (266 of burl-ff's refusals, 2026-10-11).
     def self.refusal_list(r : Refusal) : Render::DL::Document
       m = Render::TableMeasure.default
       lines = refusal_text(r).lines.map { |l| drawable(l, m) }
@@ -375,13 +375,15 @@ module PlantUML
 
     # `line` with every character `m` cannot measure, and every C0 control
     # (U+0000 is in the table, and is not a character XML may carry),
-    # written as `<U+XXXX>`. Everything else is drawn as it was, U+FEFF
-    # included.
+    # and every combining mark, written as `<U+XXXX>`. A mark is in the
+    # table, but the PDF and PNG refuse it (`Render.unshaped_mark`), and a
+    # refusal picture that refused itself would leave nothing to draw.
+    # Everything else is drawn as it was, U+FEFF included.
     def self.drawable(line : String, m : Render::TableMeasure) : String
       String.build do |io|
         line.each_char do |c|
-          if c.ord < 0x20 || !m.covers?(c)
-            io << "<U+" << c.ord.to_s(16).upcase.rjust(4, '0') << '>'
+          if c.ord < 0x20 || c.mark? || !m.covers?(c)
+            io << '<' << Render.codepoint(c) << '>'
           else
             io << c
           end

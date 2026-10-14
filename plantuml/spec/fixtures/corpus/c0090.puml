@@ -1,0 +1,5 @@
+@startuml
+PARTICIPANT Foo
+Actor Bar
+Foo -> Bar
+@enduml

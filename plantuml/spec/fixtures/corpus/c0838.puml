@@ -1,0 +1,5 @@
+@startuml
+!pragma teoz true
+A -> B : x
+hide footbox
+@enduml

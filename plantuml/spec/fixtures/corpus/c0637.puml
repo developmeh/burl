@@ -1,0 +1,6 @@
+@startuml
+hide <<S>> stereotype
+participant Alice <<S>>
+participant Bob <<T>>
+Alice -> Bob : hi
+@enduml

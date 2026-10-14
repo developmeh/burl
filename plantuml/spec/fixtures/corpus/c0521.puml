@@ -1,0 +1,5 @@
+@startuml
+participant A
+A -> A : m
+note left of A #12345Z : y
+@enduml

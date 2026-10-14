@@ -1,0 +1,7 @@
+@startuml
+skinparam Padding 20
+participant Alice
+participant Bob
+Alice -> Bob : hello world
+Bob --> Alice : ok
+@enduml

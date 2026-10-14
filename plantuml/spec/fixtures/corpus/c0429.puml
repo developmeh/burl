@@ -1,0 +1,8 @@
+@startuml
+alt #pink coloured
+A -> B : m1
+end
+alt#gold #lightblue two colours
+A -> B : m2
+end
+@enduml

@@ -1,0 +1,4 @@
+@startuml
+title: Colon Title
+Alice -> Bob : hi
+@enduml

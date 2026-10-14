@@ -1,0 +1,8 @@
+@startuml
+!pragma teoz true
+participant A
+participant "Somebody Long" as L
+group g
+note over A, L : x
+end
+@enduml

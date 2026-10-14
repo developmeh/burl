@@ -1,0 +1,7 @@
+@startuml
+A -> B : m1
+ref over A, B
+  bare end closes it
+end
+A -> B : m2
+@enduml

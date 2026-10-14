@@ -1,0 +1,8 @@
+@startuml
+A -> B: one
+activate B
+B -> B: self
+activate B
+B -> C: two
+activate C
+@enduml
