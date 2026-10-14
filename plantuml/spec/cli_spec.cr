@@ -75,6 +75,31 @@ describe "the plantuml command line (slice 7)" do
       r.stderr.lines.should eq(["ERROR", "2", "not sequence-diagram syntax: foo (not a line of the sequence grammar)"])
     end
 
+    # 266 of burl-ff's refusals raised `Unmeasurable` drawing this picture
+    # (2026-10-11): their text quotes a codepoint the width table lacks.
+    it "draws a refusal quoting what the width table lacks as <U+XXXX>, in SVG and PDF, exit 200" do
+      # The premise: the table lacks each, so each line raised before.
+      ['日', '\u{3000}', '😀', '\u{85}', '\u{1}'].each do |c|
+        {c, PlantUML::Render::TableMeasure.default.covers?(c)}.should eq({c, false})
+      end
+      ["日本 x", "loop\u{3000}3", "😀 x", "a\u{85}b c", "foo\u{1}\u{0}bar baz"].each do |line|
+        source = "@startuml\nA -> B\n#{line}\n@enduml\n"
+        svg = CLISpec.run(["-tsvg", "-pipe"], source)
+        {line, svg.rc}.should eq({line, 200})
+        svg.stdout.should contain(%(data-diagram-type="REFUSED"))
+        svg.stdout.should contain("&lt;U+")
+        svg.stdout.each_char.none? { |c| c.ord < 0x20 && c != '\n' }.should be_true
+        CLISpec.run(["-tpdf", "-pipe"], source).rc.should eq(200)
+      end
+      CLISpec.run(["-tsvg", "-pipe"], "@startuml\nA -> B\n日本 x\n@enduml\n").stdout.should contain(">line 3: &lt;U+65E5&gt;&lt;U+672C&gt;</text>")
+    end
+
+    it "draws a refusal's U+FEFF as before: the table has it, and only an uncovered codepoint or a C0 control is escaped" do
+      r = CLISpec.run(["-tsvg", "-pipe"], "@startuml\nA -> B\n\u{FEFF}\u{FEFF}foo bar\n@enduml\n")
+      r.stdout.should contain("&#65279;foo")
+      r.stdout.should_not contain("U+FEFF")
+    end
+
     it "counts the stderr line from the refused block's own @startuml, and still draws the others" do
       r = CLISpec.run(["-tsvg", "-pipe"], CLISpec::BAD2)
       r.rc.should eq(200)
@@ -143,6 +168,34 @@ describe "the plantuml command line (slice 7)" do
       CLISpec.in_dir({"around.puml" => "title t\n@startuml\nA -> B : one\n@enduml\ntrailing\n"}) do |dir|
         CLISpec.run(["-tsvg", File.join(dir, "around.puml")]).rc.should eq(0)
         Dir.children(dir).sort.should eq(["around.puml", "around.svg"])
+      end
+    end
+
+    # Measured on 1.2026.3 / 208af3a, 2026-10-11, file mode, each one
+    # drawn with exit 0 and named as here (`b` is U+FEFF, the BOM).
+    it "reads @start and @end through BOMs and spaces around them, as the oracle's file mode does" do
+      b = "\u{FEFF}"
+      {
+        "bom"      => {"#{b}@startuml\nA -> B : x\n@enduml\n", ["bom.svg"]},
+        "end"      => {"@startuml\nA -> B : x\n#{b}@enduml\n", ["end.svg"]},
+        "two"      => {"#{b}#{b}@startuml\nA -> B : x\n@enduml\n", ["two.svg"]},
+        "spacebom" => {"  #{b}@startuml\nA -> B : x\n@enduml\n", ["spacebom.svg"]},
+        "bomspace" => {"#{b}  @startuml\nA -> B : x\n@enduml\n", ["bomspace.svg"]},
+        "blocks"   => {"#{b}@startuml\nA -> B : x\n@enduml\n#{b}@startuml\nA -> B : y\n@enduml\n", ["blocks.svg", "blocks_001.svg"]},
+      }.each do |name, (text, files)|
+        CLISpec.in_dir({"#{name}.puml" => text}) do |dir|
+          r = CLISpec.run(["-tsvg", File.join(dir, "#{name}.puml")])
+          {name, r.rc, Dir.children(dir).sort - ["#{name}.puml"]}.should eq({name, 0, files})
+          File.read(File.join(dir, files[0])).should contain(">x<")
+        end
+      end
+    end
+
+    it "numbers a refusal's line through a BOM'd @startuml, as the oracle does (Error line 3)" do
+      CLISpec.in_dir({"bad.puml" => "\u{FEFF}" + CLISpec::BAD}) do |dir|
+        path = File.join(dir, "bad.puml")
+        r = CLISpec.run(["-tsvg", path])
+        {r.rc, r.stderr.lines[0]}.should eq({200, "Error line 3 in file: #{path}"})
       end
     end
 
