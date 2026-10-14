@@ -328,6 +328,21 @@ while IFS=$'\t' read -r name script frames window || [ -n "${name:-}" ]; do
   actual="$OUT_DIR/$name.png"
   golden="$GOLDEN_DIR/$name.png"
 
+  # #424: a scenario with no `.rules` is refused, not judged by the
+  # invariants alone. `rules.cr` reads the file only if it exists, so
+  # without this a scenario nobody wrote rules for passed, and
+  # `update-render-golden` recorded it. The census (`census.sh`) says the
+  # same thing for the whole corpus, but only `just goldens`/`just
+  # render` and `checks.burl-render-census` run it; `nix run
+  # .#verify-render` and `.#update-render-golden` reach here directly.
+  # Refused before anything is rendered, because nothing that follows
+  # could be trusted without it.
+  if [ -n "${EXPECT_DIR:-}" ] && [ ! -f "$EXPECT_DIR/$name.rules" ]; then
+    echo "FAIL $name: no .rules at $EXPECT_DIR/$name.rules"
+    failed=$((failed + 1))
+    continue
+  fi
+
   # A fresh .burl per scenario: the seeded demo tree is the fixture, and
   # sharing one file between scenarios would let an earlier scenario's
   # writes leak into a later one's render.
@@ -371,6 +386,12 @@ while IFS=$'\t' read -r name script frames window || [ -n "${name:-}" ]; do
   # would make the isolation a property of the fixture rather than of
   # the harness.
   shader_trust="$scenario_tmp/shader_trust.json"
+
+  # #137: the third shader variable, on the other two's terms. Unset, the
+  # log went to `$HOME/.local/state/burl` -- and HOME here is `$demo_tmp`,
+  # the directory the file browser lists, which is to hold only the
+  # scenario's database.
+  shader_log="$scenario_tmp/shader-failures.log"
 
   # #543's external-write hook, per scenario and by name, the way
   # `expect/<name>.rules` already is -- `external/<name>.write` holds one
@@ -422,6 +443,18 @@ while IFS=$'\t' read -r name script frames window || [ -n "${name:-}" ]; do
   seed_sql=""
   if [ -n "${SEED_DIR:-}" ] && [ -f "$SEED_DIR/$name.sql" ]; then
     seed_sql="$(cat "$SEED_DIR/$name.sql")"
+  fi
+  # The seed reaches burl-ui as one environment string, and Linux refuses
+  # any single string over MAX_ARG_STRLEN (32 pages, 131072 bytes, counting
+  # `BURL_UI_SEED_SQL=` and the terminating NUL) at `execve`. That failure
+  # surfaced as "burl-ui exited nonzero" with nothing naming the seed, so
+  # it is refused here by size, in bytes, before exec.
+  seed_bytes="$(LC_ALL=C; echo "${#seed_sql}")"
+  seed_limit=$((131072 - 18)) # `BURL_UI_SEED_SQL=` (17) and the NUL
+  if [ "$seed_bytes" -gt "$seed_limit" ]; then
+    echo "FAIL $name: seed is $seed_bytes bytes, over the $seed_limit an environment string can carry ($SEED_DIR/$name.sql)"
+    failed=$((failed + 1))
+    continue
   fi
 
   # A file to attach, for the one scenario whose script has to name a
@@ -505,6 +538,12 @@ while IFS=$'\t' read -r name script frames window || [ -n "${name:-}" ]; do
   fi
 
   manifest="$OUT_DIR/$name.json"
+
+  # #422: last run's outputs go first. Every check below reads `$actual`
+  # and `$manifest` by name and accepts any nonempty file, so in a reused
+  # output directory a capture that did not happen passed on the previous
+  # run's picture.
+  rm -f "$actual" "$manifest" "$OUT_DIR/$name.log"
 
   # A pinned clock, for the same reason the settings file is isolated
   # above: the footer prints `saved HH:MM`, and a real wall clock in a
@@ -617,6 +656,7 @@ while IFS=$'\t' read -r name script frames window || [ -n "${name:-}" ]; do
        BURL_STABLE_ID_SEED="$name" \
        BURL_UI_NO_LAUNCH=1 BURL_UI_FRAME_TIME="0.0166667" \
        BURL_UI_SHADER_TRUST="$shader_trust" \
+       BURL_UI_SHADER_LOG="$shader_log" \
        BURL_UI_EXTERNAL_WRITE="$external_write" \
        BURL_UI_HOLD_LOCK="$hold_lock" \
        BURL_UI_SEED_SQL="$seed_sql" \

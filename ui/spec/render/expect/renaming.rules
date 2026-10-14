@@ -3,5 +3,16 @@
 # the title to arrive selected. It occupies the same band but is a
 # different widget, which the manifest records so the "looks like text"
 # ink rule does not misjudge it.
+#
+# #426: `rows 6` / `selected 1` alone passed an F2 that opened no field.
+# The field itself is asserted now: Rename mode, seeded with the row's
+# title, all of it selected (`begin_rename!`), drawn as a text box on the
+# row it renames. `rename-caret-selected` shares this script's prefix and
+# measured the same values.
 rows 6
 selected 1
+mode Rename
+rename_text Getting started
+rename_select_all true
+row 1 title Getting started
+row 1 rendered_as text_box

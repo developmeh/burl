@@ -1452,7 +1452,18 @@
       apps.update-render-golden.program = pkgs.lib.getExe (pkgs.writeShellApplication {
         name = "burl-update-render-golden";
         runtimeInputs = renderDeps;
-        text = softwareGlPreamble { } + ''
+        # #425: refused on darwin before anything is written. The goldens
+        # are llvmpipe frames (`softwareGlPreamble`), and on a Mac the
+        # preamble is empty, so this would record the host's own GL into
+        # the pinned directory and every Linux check would then fail
+        # against them. `verify-render` stays available there: reading
+        # the goldens is harmless, writing them is not.
+        text = lib.optionalString isDarwin ''
+          echo "update-render-golden: refused on darwin -- the goldens are llvmpipe" >&2
+          echo "frames under Xvfb, which this platform cannot produce, so recording" >&2
+          echo "here would write the host's GL into them (#425). Record on Linux." >&2
+          exit 1
+        '' + softwareGlPreamble { } + ''
           golden_dir="''${1:-ui/spec/render/golden}"
           if [ ! -d "$(dirname "$golden_dir")" ]; then
             echo "no $(dirname "$golden_dir")/ here — run this from the repo root" >&2
@@ -1905,6 +1916,25 @@
           bash ${./region-check-selftest.sh} .
           touch $out
         '';
+
+        # The render harness's own refusals, each fired for its own reason
+        # (plan 283 slice 3, #423): no screenshot, a stale one in a reused
+        # output directory (#422), burl-ui exiting nonzero, a blank frame,
+        # no manifest, no `.rules` (#424), a seed too large for an
+        # environment string, and the scenario's own shader log (#137),
+        # plus a green case so it cannot pass by refusing everything. It
+        # runs the real harness.sh against a stub burl-ui and stub
+        # instruments, so it needs no display, no GL and no render: magick
+        # only. Measured 2026-10-14: deleting each refusal from harness.sh
+        # turns exactly its own case red.
+        burl-render-harness = pkgs.runCommand "burl-render-harness"
+          { nativeBuildInputs = [ pkgs.imagemagick ]; } ''
+            bash ${./spec/render/harness-selftest.sh} \
+              ${./spec/render/harness.sh} \
+              ${./spec/render/diff-pixels.sh} \
+              ${./spec/render/tempdir-check.sh}
+            touch $out
+          '';
 
         # `burl-region-check-selftest`'s argument, applied to the number
         # the render harness prints (#513): a check that has only ever

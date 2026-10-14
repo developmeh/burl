@@ -972,7 +972,10 @@ goldens:
     while IFS= read -r line; do
       [ -n "$line" ] || continue
       name="${line#FAIL }"; name="${name%%:*}"
-      if [ -n "$skipped_names" ] && printf '%s\n' "$skipped_names" | grep -qxF "$name"; then
+      # A here-string, not `printf | grep -q` (#372): under `pipefail` an
+      # early-exiting `grep -q` can kill the still-writing `printf` with
+      # SIGPIPE, and that exit status then reads as no match.
+      if [ -n "$skipped_names" ] && grep -qxF "$name" <<<"$skipped_names"; then
         continue
       fi
       other_fails+="$line"$'\n'
