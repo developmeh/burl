@@ -203,9 +203,10 @@ module PlantUML::Render
       label(m.label, line)
     end
 
-    private def self.label(label : String?, line : Int32) : Nil
+    def self.label(label : String?, line : Int32) : Nil
       return unless label
       raise Refused.new("creole or an escape in a label", line) if label.gsub("\\n", "").matches?(DiagramChecks::CREOLE)
+      raise Refused.new("creole strike-through, a heading or a separator in a label", line) if DiagramChecks.creole_marks?(label, DiagramChecks::LineMarks::Block)
     end
   end
 

@@ -180,8 +180,22 @@ module PlantUML::Render
                   end
       lines.map_with_index do |line, i|
         x = left ? left + (block - line.width) / 2 : box.x + box.w / 2 - (line.width + NAME_ROOM) / 2
-        TextRun.new(line.text, x, top + ascent + i * lh, line.width, size, italic: line.italic)
+        y = top + ascent + i * lh
+        line.italic ? TextRun.new(line.text, x, y, line.width, size, italic: true) : name(line.text, x, y, line.width, m, size)
       end
+    end
+
+    # The name is drawn without the blanks at either end, from where its
+    # first character would have been, the head sized as written
+    # (`MessageLabel.trimmed`; measured 2026-10-11 on 1.2026.8:
+    # `participant " a "` draws `a` 3.64 in). A stereotype line is not:
+    # its part's one blank each side is already trimmed (`trimmed`).
+    private def self.name(text : String, x : Float64, y : Float64, tw : Float64, m : TextMeasure, size : Float64) : TextRun
+      drawn = text.strip(' ')
+      return TextRun.new(text.gsub(' ', '\u00A0'), x, y, tw, size) if drawn.empty? && !text.empty?
+      lead = text.size - text.lstrip(' ').size
+      dx = lead > 0 ? m.width(text[0, lead], size) : 0.0
+      TextRun.new(drawn, x + dx, y, drawn == text ? tw : m.width(drawn, size), size)
     end
 
     # A head or footbox in its kind's paints (`Paints`: the kind's, or a

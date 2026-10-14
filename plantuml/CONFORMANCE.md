@@ -99,6 +99,8 @@ Out of scope, stated here rather than discovered:
 | `@startuml <name>` names the diagram | Read into `#name` | `reads the name a @startuml line carries` |
 | An unclosed `@startuml` is not a diagram | `#complete?` is false, and `#renderable?` with it | `is incomplete when @startuml is never closed` |
 | `@start<anything else>` is a different diagram type | Refused by name; none of them are in scope | `refuses a diagram type that is not a sequence diagram` |
+| Text before `@startuml` or after `@enduml` is ignored (added 2026-10-12) | Ignored, as the oracle ignores it (Paul, 2026-10-12, quirk 6: "reproduce"; until then refused, formal-spec/09 D5) | `D1/T10: ignores a line before @startuml, as the oracle does`, `D1/T11: ignores a line after @enduml, as the oracle does` |
+| A second `@startuml` before `@enduml` restarts the block (added 2026-10-12) | The lines before it are discarded, decided on the raw lines as the oracle decides it (Paul, 2026-10-12, quirk 7: "reproduce"; formal-spec/01 S3, T9) | `D19/T9: a @startuml inside an open diagram restarts it, discarding the lines before` |
 | Several diagrams may share one file | Refused: one fence is one picture | `refuses a second @startuml in one source` |
 | `'` starts a line comment; `/'` ... `'/` is a block comment | Both dropped before anything else looks at the line. A block comment ends only at a line whose text *ends* in `'/`; an inline `/' ... '/` is removed only at the start or the end of a line, and is text in the middle (`formal-spec/01-lexical-and-frame.md`, G9-G11) | `drops a ' line comment and a /' block '/ comment` |
 | A trailing `'` on a content line is **not** a comment | Left in the label, as the oracle leaves it | `drops a ' line comment and a /' block '/ comment` |
@@ -156,6 +158,7 @@ its own section because the failure mode is not an error message.
 | **An unquoted participant name may not contain `-`** | Refused wherever a participant is named -- a declaration, or either side of an arrow -- naming the hyphenated name and saying to quote it | `refuses an unquoted participant name containing a hyphen` |
 | Quoting it makes it legal everywhere | Parses; the id is the name with its hyphen | `accepts the same name once it is quoted` |
 | A hyphen is fine in a label, a title, a group label, a note or a divider | All of them; only *names* are constrained | `allows a hyphen anywhere that is not a name` |
+| **Except where the line is itself an arrow.** The oracle tries a message before a group, a note, a delay and most other commands, so a keyword followed by an arrow -- ` x-`, ` o-`, ` -` or `->` straight after it -- is a message from the keyword (added 2026-10-11, formal-spec/03, G8a) | `alt x-y` is a message from `alt` to `y`, and its `end` is refused, as the oracle refuses it; `...d-e...` is a headless arrow and refused; `alt a-b` stays a group (T167) | `G8a: a line the message grammar matches is a message, whatever keyword starts it (T167)`, `G8a: alt x-y opens no group, so its end is refused, as the oracle refuses it (T167)`, `G8a: a delay that is a headless arrow is no sequence diagram (T167, D8)`, `G8a: a line the arrow does not match keeps its command (T167)` |
 
 Why it happens: **every sequence arrow contains at least one `-`**, so a
 bare `Foo-Bar` is indistinguishable from a participant `Foo` joined to a
@@ -177,6 +180,9 @@ diagram*, whose failure is a Java stack trace about Graphviz. This is
 what an earlier attempt at this ticket saw as "the hyphenated-name case
 produced nothing"; the output was empty because the sequence renderer
 was never reached.
+
+Refusing it is permanent, by Paul's ruling of 2026-10-12 (quirk 1, *Refused
+permanently*).
 
 ### Arrows
 
@@ -212,6 +218,7 @@ was never reached.
 | `activate` / `deactivate` / `destroy` name a participant | `Lifeline::Action` | `reads activate, deactivate and destroy, with an optional colour` |
 | `activate X #colour` tints the activation bar | Read, recorded, not acted on. The colour must be one the oracle knows, or the line is refused naming it, as the oracle refuses it (04 T61) | `reads activate, deactivate and destroy, with an optional colour`, `features/04-lifelines-and-activation.feature: activate with a colour the oracle does not know is refused` |
 | `return` is a dotted reply that also deactivates | Its own element, not a message -- it names no participants and a renderer has to resolve it against the activation stack | `reads return as its own element rather than as a message` |
+| `return --` and `return ++` name a participant `return` (added 2026-10-11) | `NAME --` is tried before `return`, as `CommandActivate2` is before `CommandReturn` (formal-spec/03, T168) | `T168: return -- deactivates a participant named return, as CommandActivate2 comes first` |
 | `create X` before a message makes that message the creating one | Parsed as a `Lifeline::Action::Create`; the activation fold (`PlantUML::ActivationFold`) names the message that creates the participant (04, T18) | `features/04-lifelines-and-activation.feature: create before a message makes that message the creating one` |
 | The created participant's head is drawn in that message's row | Nothing yet: this is the layout's (08, §8.11), slice 5's to draw | not yet |
 | Activation nests | The activation fold's depth (04, *The depth fold*; T2, T42, T43) | `features/04-lifelines-and-activation.feature: a second activate of an active participant nests`, `features/04-lifelines-and-activation.feature: three nested self-activations reach depth three`, `features/04-lifelines-and-activation.feature: two activates before any message nest` |
@@ -332,14 +339,46 @@ areas that own them (`formal-spec/09-errors-and-refusal.md`, N9).
 | A construct that is in the grammar and not implemented is distinguished from one that is out of scope and from a preprocessor line | `Unsupported::Reason` has all three | `names a skin as not implemented rather than dropping it` |
 | An unsupported line keeps its number and its text | So a reader can be pointed at the line, not just told a feature is missing | `keeps an unsupported line's number and source so a reader can be pointed at it` |
 | A diagram holding anything unsupported must not be drawn | `#renderable?` is false | `is not renderable when anything in it is unsupported` |
-| **No line is ever discarded** | An unrecognised line becomes an element like any other. This is the structural rule the whole parser is built around: dropping is not expressible | `turns an unrecognised line into an element rather than discarding it` |
+| **No line is ever discarded** | An unrecognised line becomes an element like any other. This is the structural rule the whole parser is built around: dropping is not expressible. Two exceptions by Paul's ruling of 2026-10-12: text outside the frame, and the lines a second `@startuml` discards (quirks 6 and 7, above) | `turns an unrecognised line into an element rather than discarding it` |
 | A line no command of the oracle's sequence grammar takes is refused, by name, even when the oracle reads it as another diagram type rather than as an error. **Settled 2026-10-05: Paul's ruling "Refuse by name"** on plan 193 (05's open question 4), for D14, D16, D17, D24 and D30 | `note over A, B, C`, `note left of [`, `note over : x` and `end  note` were already refused; `note left of  A : x` (two spaces after `of` in a one-line note, which the oracle draws as a class diagram) is refused since lane-puml-parse2's item 10 | `refuses note over three participants, as the oracle does (D14, T49)`, `refuses a note on the diagram's edge, as the oracle does (D17, T54)`, `refuses note over with no participant, as the oracle does (D24, T93)`, `does not close a note on end with two spaces before note, and refuses the unclosed note (D30, T98)`, `refuses more than one whitespace character after of in a one-line note, and reads it in a block (D16, T52, T115)` |
+
+### Refused permanently (Paul, 2026-10-12)
+
+Paul's quirk ballot of 2026-10-12 (quirk numbers from the coordinator's
+inventory; plan 318 has the rulings) put these out of scope: each is
+refused by name and stays refused, and no lane spends time on it. Where
+PlantUML does something here, it is reclassifying the diagram, dropping
+input, crashing, drawing a colour nobody meant, or doing what no rule
+explains. The one exception is quirk 59, which Paul ruled "keep
+refusing" rather than permanent, so it may be reconsidered.
+
+| Quirk | The rule | This shard | Asserted by |
+|---|---|---|---|
+| 1 | A hyphenated unquoted name reclassifies the diagram (*The hyphen rule*) | Refused by name | `refuses an unquoted participant name containing a hyphen` |
+| 2 | A line the sequence grammar rejects redraws the source as a class, activity or state diagram | Refused by name, the diagram stays a sequence diagram | `features/09-errors-and-refusal.feature: A class arrow is refused rather than reclassifying the diagram` |
+| 3 | `note left of  A` (two blanks) reclassifies it as a class diagram | Refused by name | `refuses more than one whitespace character after of in a one-line note, and reads it in a block (D16, T52, T115)` |
+| 4 | `autonumber -1` and an unknown `hide` reclassify | Refused by name | `refuses autonumber -1, whose line the oracle does not read as sequence syntax (T40)`, `refuses an unknown hide as out of scope: the oracle reclassifies the diagram (T113)` |
+| 17 | `returnfoo` is a return labelled `foo` to 1.2026.3 | Refused as not a line of the grammar | `Q17: refuses returnfoo, which 1.2026.3 reads as a return labelled foo` |
+| 18 | An arrow note after `else` is accepted and never drawn | Refused by name | `features/05-groups-notes-dividers.feature: burl refuses an arrow note after else, which the oracle drops` |
+| 19 | `autonumber resume` or `inc` before any start crashes the oracle | Refused by name | `refuses an inc before any start, at the inc (T38)`, `refuses a resume before any start when a message follows it (T37)` |
+| 21 | An autonumber format with creole other than bold digits | Refused by name | `Q21: refuses an autonumber format other than bold digits` |
+| 22 | A bare `footbox` line crashes 1.2026.3, then draws a class diagram | Refused by name | `still refuses a bare footbox, which the 1.2026.3 oracle crashes on (T98)` |
+| 23 | A skinparam written on a block's closing-brace line is silently dropped | Refused by name | `refuses a parameter written on a block's closing line, which the oracle silently drops` |
+| 37 | A `&` row whose earlier member 1.2026.8 reads from a stale cache | Refused by name | `Q37: refuses a & row whose earlier member 1.2026.8 measures before its columns settle` |
+| 38 | Overlapping `&` messages from two senders, which 1.2026.8's solver settles by an order no rule explains | Refused by name | `Q38: refuses parallel messages from different senders whose spans overlap` |
+| 40 | `/` notes on one column (1.2026.3: "Infinite Loop?") | Refused by name | `Q40: refuses / notes on the same column` |
+| 41 | Skinparams that throw the layout off: a non-integer font size, and an unlabelled message under `SequenceMessageMargin` (an IllegalArgumentException) | Refused by name. `maxAsciiMessageLength` is drawn per Paul 2026-10-12, pending lane-puml-geom6's review: that lane measured it a no-op under teoz and accepts it | `Q41: refuses a non-integer font size and an unlabelled message under SequenceMessageMargin` |
+| 42 | Colour forms that draw no colour a person meant: alpha hex, gradients, `;` styles, `text:`, a quoted name, `automatic` | Refused by name | `refuses what draws no colour a person meant` |
+| 56 | An activation after a destroy, whose reach no rule explains | Refused by name. A `deactivate` before any message and a `deactivate` on a destroy's message are drawn per Paul 2026-10-12, pending lane-puml-act's review | `Q56: refuses an activation after a destroy` |
+| 59 | A `newpage` title, stored and not drawn by 1.2026.3 (text art drops it as the oracle does) | Refused by name in SVG, PDF and PNG; **kept refusing, not permanent** | `Q59: keeps refusing a newpage title` |
+| 63 | Text art: a group edge tied between members with different margins, decided by Java's HashSet order | Refused by name | `Q63: refuses in text art a group edge tied between members with different margins` |
+| 64 | Text art: a note on an edge message inside a group, framed from a member cached before the columns moved | Refused by name | `Q64: refuses in text art a note on a message to or from the edge, in a group` |
 
 ## Where this shard deliberately differs from the oracle
 
 | The question | The oracle | This shard | Why |
 |---|---|---|---|
-| A line the sequence grammar rejects | Reclassifies the whole diagram into a Graphviz family, then fails on `dot` | Keeps it a sequence diagram with one `Unsupported` element | The reclassification is an artefact of one binary dispatching on content. Reporting "line 4 is not sequence syntax" is the same information without the stack trace |
+| A line the sequence grammar rejects | Reclassifies the whole diagram into a Graphviz family, then fails on `dot` | Keeps it a sequence diagram with one `Unsupported` element | The reclassification is an artefact of one binary dispatching on content. Reporting "line 4 is not sequence syntax" is the same information without the stack trace. Permanent by Paul's ruling of 2026-10-12 (quirks 1-4, *Refused permanently*) |
 | Colour, anywhere | Drawn | Read, recorded, ignored | burl draws in its own theme; a `#99FF99` in somebody's note is information about the source, not an instruction |
 | Case of a keyword | `Participant` and `participant` both work | Both, via case-insensitive matching | Matching, not a difference -- recorded because it is easy to lose |
 | `deactivate X` straight after a `==` divider, with no message before it | 1.2026.3 exits 200, `You cannot deactivate here` (04, T60); unmeasured against 1.2026.8 | Accepted: the diagram is renderable (`spec/lifelines_spec.cr`, "follows 87fe16c, not the 1.2026.3 oracle, on a deactivate straight after a divider with no message before it (T60)") | burl follows the `87fe16c` sources, where a divider anchors the event; the 1.2026.3 binary is built from `208af3a`, where it does not. 04's *Open questions* 1 settles which commit's fold is right, with T33 and T55 (04 row B13) |
@@ -395,6 +434,11 @@ history, each count as the check printed it:
   read, each participant once and created if new, the forms the oracle
   rejects refused, and an arrow note after a ref attached to it. The
   check printed 91 rules asserted and 4 `not yet`.
+
+- **After Paul's quirk ballot (2026-10-12):** quirks 6 and 7 reproduced
+  (two frame rows), and nineteen refusals marked permanent, or for quirk
+  59 kept, each under a named example (*Refused permanently*). The
+  check printed 116 rules asserted and 3 `not yet`.
 
 The four left say what is still missing, and all four are layout,
 which no fold reaches: where a created participant's head is drawn,

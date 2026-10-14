@@ -91,6 +91,35 @@ module PlantUML
       true
     end
 
+    # The oracle hands a line to the first command that accepts it, in
+    # `SequenceDiagramFactory.initCommandsList`'s order (v1.2026.8:98-156),
+    # and `CommandArrow` comes before every command but the headings, the
+    # common ones (pragma, skinparam, skin, scale, hide and show),
+    # `activate`/`deactivate`/`destroy`/`create X`, a bare `deactivate`
+    # and the declarations. So a line the message grammar matches is a
+    # message whatever keyword starts it, unless one of those takes it
+    # first: `alt x-y` is a message from `alt` to `y` (a ` x` dressing and
+    # a `-` body), whose `end` then has no group to close, and `...d-e...`
+    # is an arrow with no head, which is no sequence diagram (03 G8a,
+    # measured on 1.2026.3 and 1.2026.8, 2026-10-11).
+    private def arrow_first?(text) : Bool
+      # `autonumber -1` would be refused here as a headless arrow, and is
+      # by the autonumber area under its own name, which says more (T40).
+      MESSAGE.matches?(text) && !before_arrow?(text) && !AUTONUMBER_SIGNED.matches?(text)
+    end
+
+    # The commands ahead of `CommandArrow`, as this shard reads them.
+    private def before_arrow?(text) : Bool
+      return true if HEADING_HEAD.matches?(text)
+      return true if SKINPARAM_LINE.matches?(text) || SKINPARAM_OPEN.matches?(text)
+      return true if text =~ /\A(?:skin|scale)[ \t\n\x0B\f\r\x{00A0}]/i
+      if m = /\A(?:hide|show)[ \t\n\x0B\f\r\x{00A0}]+(.+)\z/i.match(text)
+        return true if KNOWN_HIDE.matches?(m[1])
+      end
+      return true if LIFELINE_CMD.matches?(text) || /\Adeactivate[ \t\n\x0B\f\r\x{00A0}]*\z/i.matches?(text)
+      !declaration_form(text).nil?
+    end
+
     # Handle one body line. Returns the index to continue reading from,
     # which the multi-line forms advance past their own terminator.
     private def dispatch(text, raw, number, lines, index) : Int32
@@ -98,6 +127,9 @@ module PlantUML
       when vt_only?(text, raw, number)
       when text.starts_with?('!')
         preprocessor(number, raw, text)
+      when arrow_first?(text) && message(text, raw, number)
+        # area 03, arrows.cr, ahead of every area below but the ones
+        # `before_arrow?` names (03 G8a).
       when i = skinparam_area(text, raw, number, lines, index)
         return i
       when box_command(text, raw, number)

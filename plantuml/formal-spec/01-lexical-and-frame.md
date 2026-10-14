@@ -1619,6 +1619,8 @@ feature file a fixed row's scenario is `@parser`, a deliberate one's is
 | D20 | An unclosed block comment with two or more body lines before it | the frame is closed and what precedes the comment is drawn, exit 0 (T78) | the comment eats `@enduml`, so `complete=false` and nothing is drawn | **FIXED** (`c415a877`): the frame counts as closed when an end directive followed the comment, so what precedes it is drawn; with one body line or none it is D4's refusal (T35, T33). A frame with no end directive at all stays incomplete |
 | D21 | A U+FEFF at the front of a line (`⟨BOM⟩participant A`) | one is dropped before the line is read; two, or one after a space, is a syntax error (T84) | refused: the line did not match | **FIXED** (lane-puml-parse2, 2026-10-05): `Parser#parse` drops one U+FEFF from the front of every line, block bodies and the frame directives included |
 
+**Reproduced, 2026-10-12** (Paul, on the quirk ballot: quirks 6 and 7, "reproduce both"; burl-44, lane-puml-hyphen). D1, D2's line after the `@end` and D19 now do what the oracle does, and the DELIBERATE rulings in those three rows are superseded: a line before the first `@startuml` or after the block's `@end...` is ignored (T10-T12), and a `@startuml` inside an open block restarts it, discarding every line before it (S3, T9). The restart is decided on the raw lines, before the comment layer, as `BlockUmlBuilder.java:102-105` decides it. So a `@startuml` inside a `/' ... '/` comment restarts too: measured on 1.2026.3 and 1.2026.8, `@startuml` / `A -> B : one` / `/'` / `@startuml` / `'/` / `C -> D : two` / `@enduml` draws C and D only, as do three starts in a row (the last wins). A `@startuml` after the block has closed is still a second diagram and is still refused (pipe and file mode are open with Paul, quirk 5). The rows above keep what was believed until then.
+
 Not differences, recorded because they are easy to get wrong:
 
 - `\n` inside a title is kept verbatim by the parser (**burl:**
@@ -1651,6 +1653,14 @@ Not differences, recorded because they are easy to get wrong:
   unclosed blocks. Settle by a decision written into
   `CONFORMANCE.md`'s frame section: a markdown fence is closest to
   pipe mode, which would make an unclosed `@startuml` drawable.
+  **Answered 2026-10-12:** the CLI matches each mode (Paul, 2026-10-12,
+  quirk 5; measured that day against 1.2026.3 and 1.2026.8, file mode
+  exits 100 for a bare body, an unclosed block, an empty file and a
+  junk line, pipe mode 0, 0, 50 and 200, and both write the same files,
+  which `cli.cr`'s `blocks` and `wrapped` already did). The library
+  (`PlantUML.parse`) keeps an unclosed block not-complete, the reversible
+  default for burl integration (coordinator, 2026-10-12): a live editor
+  needs to know a fence was cut off.
 - **Q3. Does a reclassified diagram need `dot`?** CONFORMANCE (1.2026.8)
   says the oracle dies on `dot`; under 1.2026.3 with no `dot` on `PATH`
   the class diagrams of T19 and T21 drew in utxt, exit 0. Settle by

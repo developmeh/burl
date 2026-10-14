@@ -464,6 +464,27 @@ describe PlantUML::Render::Layout do
     "@startuml\nA -> B : x\nnewpage\ncreate C\nA -> C : y\n@enduml"                             => "an activation, create or destroy in a diagram with newpage",
     "@startuml\n!pragma teoz false\nA -> B\n@enduml"                                            => "!pragma teoz false",
     "@startuml\nA -> B : **bold**\n@enduml"                                                     => "creole or an escape in a label",
+    "@startuml\nA -> B : --strike--\n@enduml"                                                   => "creole strike-through, a heading or a separator in a label",
+    "@startuml\nA -> B : a --s-- b\n@enduml"                                                    => "creole strike-through, a heading or a separator in a label",
+    "@startuml\nA -> B : = h\n@enduml"                                                          => "creole strike-through, a heading or a separator in a label",
+    "@startuml\nA -> B : x\\n----\n@enduml"                                                     => "creole strike-through, a heading or a separator in a label",
+    "@startuml\nA -> B : ....\n@enduml"                                                         => "creole strike-through, a heading or a separator in a label",
+    "@startuml\nA -> B : ..x..\n@enduml"                                                        => "creole strike-through, a heading or a separator in a label",
+    "@startuml\nA -> B : m\nnote over A : ..\n@enduml"                                          => "creole strike-through, a heading or a separator in a note",
+    "@startuml\nA -> B : m\n..........\nA -> B : n\n@enduml"                                    => "creole strike-through, a heading or a separator in a delay",
+    "@startuml\nA -> B ++ : x\nreturn a --s-- b\n@enduml"                                       => "creole strike-through, a heading or a separator in a label",
+    "@startuml\nA -> B ++ : x\nreturn **b**\n@enduml"                                           => "creole or an escape in a label",
+    "@startuml\nA -> B : m\nnote over A : --\n@enduml"                                          => "creole strike-through, a heading or a separator in a note",
+    "@startuml\nA -> B : m\nnote over A : x\\n---\n@enduml"                                     => "creole strike-through, a heading or a separator in a note",
+    "@startuml\nA -> B : m\nref over A : --s--\n@enduml"                                        => "creole strike-through, a heading or a separator in a ref",
+    "@startuml\nparticipant \"= \" as P\nA -> P : m\n@enduml"                                   => "creole strike-through, a heading or a separator in a participant name",
+    "@startuml\nA -> B : m\ngroup = h\nA -> B : n\nend\n@enduml"                                => "creole strike-through, a heading or a separator in a group label",
+    "@startuml\nA -> B : m\nalt a --s-- b\nA -> B : n\nend\n@enduml"                            => "creole strike-through, a heading or a separator in a group label",
+    "@startuml\nalt a\nA -> B : m\nelse a --s-- b\nA -> B : n\nend\n@enduml"                    => "creole strike-through in an else label",
+    "@startuml\nA -> B : m\n== = ==\n@enduml"                                                   => "creole strike-through or a heading in a divider",
+    "@startuml\nA -> B : m\n...= h...\nA -> B : n\n@enduml"                                     => "creole strike-through, a heading or a separator in a delay",
+    "@startuml\nA -> B : m\n... a --s-- b ...\nA -> B : n\n@enduml"                             => "creole strike-through, a heading or a separator in a delay",
+    "@startuml\nA -> B : hi\nlegend\n--s--\nendlegend\n@enduml"                                 => "creole strike-through, a heading or a separator in a legend",
     "@startuml\nA -> B : 中文\n@enduml"                                                           => "text the measure cannot size",
     "@startuml\nautonumber 1 1 \"[000]\"\nA -> B : x\n@enduml"                                  => "an autonumber format other than bold digits",
     "@startuml\nA -> B : hi\nlegend\n**bold**\nendlegend\n@enduml"                              => "creole or an escape in a legend",
@@ -490,6 +511,23 @@ describe PlantUML::Render::Layout do
   }.each do |src, construct|
     it "refuses what slice 1 does not draw: #{construct}" do
       expect_raises(PlantUML::Render::Refused, construct) { PlantUML::Render::Layout.compute(PlantUML.parse(src)) }
+    end
+  end
+
+  # The other side of `DiagramChecks.creole_marks?`: each of these is a
+  # `-`, `=` or `.` both versions draw as written (burl-44, 2026-10-11),
+  # so refusing it would lose a right picture.
+  it "draws as written the dashes, equals signs and dots the oracle does not read as creole" do
+    [
+      "A -> B : --s", "A -> B : s--", "A -> B : -x-", "A -> B : --", "A -> B : a == b", "A -> B : =",
+      "A -> B : ...", "A -> B : .....", "A -> B : ..x.y..", "A -> B : a ..x.. b", "A -> B : --x- -", "A -> B : --s\\n--", "A -> B : x\\n---",
+      "A -> B : m\nnote over A : -", "A -> B : m\nnote over A : ...",
+      "A -> B : m\nalt = h\nA -> B : n\nend", "A -> B : m\nalt ----\nA -> B : n\nend",
+      "alt a\nA -> B : m\nelse == h\nA -> B : n\nend",
+      "A -> B : m\n... = h...\nA -> B : n", "A -> B : m\n...=...\nA -> B : n",
+      "A -> B : m\n== ---- ==", "A -> B : m\n== .... ==",
+    ].each do |body|
+      PlantUML::Render::Layout.compute(PlantUML.parse("@startuml\n#{body}\n@enduml"))
     end
   end
 end
@@ -962,5 +1000,33 @@ describe "the hooks slice 2 leaves for slices 3 and 4" do
   ensure
     PlantUML::Render::MessageTile::GAP_HOOKS.pop
     PlantUML::Render::MessageTile.accepts_activation = before.not_nil!
+  end
+end
+
+# (a), burl-44, 2026-10-11: a label's line and a participant's name are
+# sized as written and drawn without the blanks at either end, from where
+# their first character would have been, as a note's line is (u59).
+# Texts, x and canvas as 1.2026.8 draws them; a name of blanks alone is
+# drawn as U+00A0s (1.2026.8 writes them raw, 1.2026.3 as `&#160;`).
+describe "a label's line and a participant's name, without their end blanks" do
+  {
+    "A -> B : x \\ny"                      => {[{"x", 28.473}, {"y", 28.473}], "78x156"},
+    "A -> B : x\\n y"                      => {[{"x", 28.473}, {"y", 31.853}], "78x156"},
+    "A -> A : x \\ny"                      => {[{"x", 28.473}, {"y", 28.473}], "82x169"},
+    "A -> B ++ : m\nreturn x \\ny"         => {[{"m", 28.473}, {"x", 38.473}, {"y", 38.473}], "85x188"},
+    "participant \" a \" as P\nA -> P : m" => {[{"a", 20.64}, {"a", 20.64}, {"m", 41.567}], "83x138"},
+    "participant \"  \" as P\nA -> P : m"  => {[{"  ", 17.0}, {"  ", 17.0}, {"m", 37.64}], "79x138"},
+    # The name trimmed under a stereotype, which centres the block on the
+    # name as written (burl-44, 2026-10-14, at the rebase onto stereotypes).
+    "participant \" a \" as P <<X>>\nA -> P : m" => {[{"&#171;X&#187;", 17.0}, {"a", 23.44}, {"&#171;X&#187;", 17.0}, {"a", 23.44}, {"m", 44.367}], "88x176"},
+  }.each do |body, (want, size)|
+    it "draws #{body.inspect} as 1.2026.8 does" do
+      svg = PlantUML::Render::Svg.render(PlantUML::Render::Layout.compute(PlantUML.parse("@startuml\n#{body}\n@enduml")))
+      got = svg.scan(/<text[^>]*\sx="([0-9.]+)"[^>]*>([^<]*)<\/text>/).map { |m| {m[2].gsub("&#160;", " "), m[1].to_f} }
+      got = got.reject { |(t, _)| t.in?("A", "B", "P") }
+      root = svg[/viewBox="0 0 (\d+) (\d+)"/, 1] + "x" + svg[/viewBox="0 0 (\d+) (\d+)"/, 2]
+      ok = got.size == want.size && got.zip(want).all? { |(t, x), (wt, wx)| t == wt && (x - wx).abs <= 0.0006 }
+      {body, ok, root}.should eq({body, true, size})
+    end
   end
 end

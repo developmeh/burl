@@ -160,6 +160,24 @@ describe "slice 4's groups, against the oracle's SVG" do
     RenderGroupsSpec.lifelines(l).should eq([29.0, 64.388, 111.1])
   end
 
+  # burl-fb's u486: a note over two columns grows the margin of the one
+  # written first, read off the heads packed from 0, so `note over D, C`
+  # (D right of C) pushes D when a group whose next column is D follows.
+  # Lifelines as 1.2026.8 draws them (measured 2026-10-11).
+  it "counts a right-to-left note over two columns on the next column (u486)" do
+    {
+      "note over D, C : n1"                     => [29.0, 71.824, 134.246],
+      "note over D, C : a much wider note text" => [29.0, 71.824, 197.042],
+      "note over D, B : n1"                     => [29.0, 71.824, 145.732],
+      "note over C, D : n1"                     => [29.0, 71.824, 111.353],
+    }.each do |note, xs|
+      l = RenderGroupsSpec.layout("participant B\nparticipant C\n#{note}\ngroup g5\nC -> B : in5\nend")
+      got = l.columns.map(&.x)
+      # Within ruling G's 0.0005: the oracle prints 134.246 for 134.2455.
+      {note, got.size == xs.size && got.zip(xs).all? { |a, b| (a - b).abs <= 0.0006 }}.should eq({note, true})
+    end
+  end
+
   # A divider does not count on the left (`stableMinX` leaves it out): in
   # a group touching B and C it would otherwise push B clear of the
   # diagram's left edge (1.2026.8, 2026-10-05, p2).

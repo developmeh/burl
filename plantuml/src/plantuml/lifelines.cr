@@ -87,6 +87,14 @@ module PlantUML
     private def lifeline_line(text, raw, number)
       if m = LIFELINE_CMD.match(text)
         lifeline(m, raw, number)
+      elsif m = LIFELINE_SHORT.match(text)
+        # `CommandActivate2` comes before `CommandReturn` and
+        # `CommandAutoactivate`, so `return --` deactivates a participant
+        # named `return` in both versions (measured 2026-10-11).
+        return if no_such_colour?([m["back"]?], raw, number)
+        action = m["act"] == "++" ? Lifeline::Action::Activate : Lifeline::Action::Deactivate
+        touch(m["who"], number)
+        @elements << Lifeline.new(number, raw, action, m["who"], m["back"]?)
       elsif /\Acreate[ \t\n\x0B\f\r\x{00A0}]/i.match(text)
         create_declaration(text, raw, number)
       elsif /\Adeactivate[ \t\n\x0B\f\r\x{00A0}]*\z/i.match(text)
@@ -98,11 +106,6 @@ module PlantUML
           m["color"]?, !m["par"]?.nil?)
       elsif m = /\Aautoactivate[ \t\n\x0B\f\r\x{00A0}]+(on|off)\z/i.match(text)
         @elements << Autoactivate.new(number, raw, m[1].downcase == "on")
-      elsif m = LIFELINE_SHORT.match(text)
-        return if no_such_colour?([m["back"]?], raw, number)
-        action = m["act"] == "++" ? Lifeline::Action::Activate : Lifeline::Action::Deactivate
-        touch(m["who"], number)
-        @elements << Lifeline.new(number, raw, action, m["who"], m["back"]?)
       else
         unsupported(number, raw, text.split(/[ \t\n\x0B\f\r\x{00A0}]+/).first.downcase,
           Unsupported::Reason::OutOfScope,

@@ -302,6 +302,7 @@ module PlantUML::Render
       lines.each do |l|
         raise Refused.new("an empty line in a legend", line) if l.strip.empty?
         raise Refused.new("creole or an escape in a legend", line) if l.matches?(DiagramChecks::CREOLE)
+        raise Refused.new("creole strike-through, a heading or a separator in a legend", line) if DiagramChecks.creole_marks?(l, DiagramChecks::LineMarks::Block)
       end
       m = ctx.measure
       w = lines.max_of { |l| m.width(l, SIZE) } + 2 * PAD

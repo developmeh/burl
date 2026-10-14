@@ -1120,9 +1120,10 @@ Feature: Errors and refusal
     When it is parsed
     Then line 4 is unsupported as "a second @startuml in one source"
 
-  # T30 -- D4
-  @parser @differs
-  Scenario: A repeated @startuml before any @enduml is refused
+  # T30 -- D4, reproduced (Paul, 2026-10-12, quirk 7): the second
+  # @startuml restarts the block, discarding the empty one before it.
+  @parser
+  Scenario: A repeated @startuml before any @enduml restarts the diagram
     Given the diagram:
       """
       @startuml
@@ -1131,11 +1132,11 @@ Feature: Errors and refusal
       @enduml
       """
     When it is parsed
-    Then line 2 is unsupported as "a second @startuml in one source"
+    Then it is renderable
 
-  # T24 -- D5
-  @parser @differs
-  Scenario: Text after @enduml is refused
+  # T24 -- D5, reproduced (Paul, 2026-10-12, quirk 6): ignored.
+  @parser
+  Scenario: Text after @enduml is ignored
     Given the diagram:
       """
       @startuml
@@ -1144,11 +1145,11 @@ Feature: Errors and refusal
       this is trailing text
       """
     When it is parsed
-    Then line 4 is unsupported as "this"
+    Then it is renderable
 
-  # T25 -- D5
-  @parser @differs
-  Scenario: Text before @startuml is refused
+  # T25 -- D5, reproduced (Paul, 2026-10-12, quirk 6): ignored.
+  @parser
+  Scenario: Text before @startuml is ignored
     Given the diagram:
       """
       hello
@@ -1157,7 +1158,7 @@ Feature: Errors and refusal
       @enduml
       """
     When it is parsed
-    Then line 1 is unsupported as "hello"
+    Then it is renderable
 
   # T23
   @parser
