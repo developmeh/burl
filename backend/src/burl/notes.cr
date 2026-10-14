@@ -1011,12 +1011,14 @@ module Burl
     # Returns one stable id per line, which the editor writes back into
     # its buffer -- see `Blocks#reconcile` for what the ids mean and
     # `ui/src/burl_ui/body_blocks.cr` for the cycle they close.
-    def set_body_lines(id : Int64, lines : Array({String?, String})) : Array(String)
+    def set_body_lines(id : Int64, lines : Array({String?, String}),
+                       require_line : String? = nil) : Array(String)
       # One window over both writes, for the reason `#set_body` spells
       # out: `#reconcile` commits before it would have hashed, so a raise
       # from `#sync_links!` outside the window would skip the `touch!`
       # below and leave the note's rows ahead of its hash.
       ids = publishing(id) do
+        require!(id, require_line)
         resupplied = [] of String
         written = @blocks.reconcile(id, lines, resupplied)
         # From the same array the blocks were written from, not from a
@@ -1063,8 +1065,9 @@ module Burl
     # branch is the only one that can tell the two apart.
     def merge_body_lines(id : Int64, lines : Array({String?, String}),
                          base : Array(Blocks::Block),
-                         side : Blocks::Side) : Blocks::BufferMerge
+                         side : Blocks::Side, require_line : String? = nil) : Blocks::BufferMerge
       merged = publishing(id) do
+        require!(id, require_line)
         resupplied = [] of String
         result = @blocks.merge_buffer(id, lines, base, side, resupplied)
         sync_links!(id, result.body)
@@ -1072,6 +1075,30 @@ module Burl
         result
       end
       merged
+    end
+
+    # A write that named a line it needs (`require_line` on
+    # `#set_body_lines` and `#merge_body_lines`), and the line was not in
+    # the note when the write's own window read it.
+    class LineGone < Exception
+      getter stable_id : String
+
+      def initialize(@stable_id : String)
+        super("line #{@stable_id} is not in the note")
+      end
+    end
+
+    # `require_line`'s check, made inside `#publishing`: that window is
+    # `BEGIN IMMEDIATE` and `@blocks` reads on its connection, so no
+    # writer can land between this read and the write it guards, and the
+    # raise rolls back everything the window would have written (plan
+    # 409; it was a read ahead of the write first, and a deletion landing
+    # between the two gave the very placement it refuses). A line a
+    # whole-body writer re-minted since counts as gone: its id is not in
+    # the note, and which line inherited its slot is a guess.
+    private def require!(id : Int64, require_line : String?) : Nil
+      return unless require_line
+      raise LineGone.new(require_line) if @blocks.of(id).none? { |block| block.stable_id == require_line }
     end
 
     # `#set_body` for a whole-body writer that also remembers **which
