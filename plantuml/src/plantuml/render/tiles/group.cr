@@ -115,6 +115,17 @@ module PlantUML::Render
       @children.flat_map { |c| c.is_a?(ParallelRow) ? c.children : [c] }
     end
 
+    # Whether the group starting at element `from` opens a bar on the right
+    # end of message tile `c`, the end its push on the next column reads:
+    # `child_span`'s depth term, at least one level. A bar on the left end
+    # alone does not push (`group` / `group` / `B -> A ++`: C as with no
+    # bar, burl-ff's npz n181 reduced, 2026-10-11).
+    def self.opens_bar?(ctx : Context, c : MessageTile, from : Int32) : Bool
+      id = c.ends.max_by { |e| ctx.column(e).index }
+      before = from >= 0 ? ActivationGeometry.depth(ctx, id, from) : 0
+      ActivationGeometry.depth(ctx, id, c.index) - before > 0
+    end
+
     # `from`: the group's own element index; bars already open there are
     # not the group's and do not reach its frame (burl-ff's G4).
     #
@@ -138,7 +149,14 @@ module PlantUML::Render
           before = from >= 0 ? ActivationGeometry.depth(ctx, id, from) : 0
           {ActivationGeometry.depth(ctx, id, c.index) - before, 0}.max
         end
-        right = c.ends.max_of { |id| ctx.column(id).centre + ActivationGeometry::BAR_NESTING * depth.call(id) }
+        # ... and a bar the group opens on top of one already open reaches
+        # the frame at its own depth, C + 5 d (both bars counted: probes k1-k3,
+        # 2026-10-11, burl-ff's d363 and d689), not only at the depth the
+        # group added.
+        right = c.ends.max_of do |id|
+          d = depth.call(id) > 0 ? ActivationGeometry.depth(ctx, id, c.index) : 0
+          ctx.column(id).centre + ActivationGeometry::BAR_NESTING * d
+        end
         left = c.ends.min_of { |id| ctx.column(id).centre + ActivationGeometry.left_edge(depth.call(id)) }
         right = {right, c.ends.min_of { |id| ctx.column(id).centre } + c.component_width(ctx)}.max if first_pass && c.class == MessageTile
         {left, right}
@@ -150,7 +168,32 @@ module PlantUML::Render
         # to the label's end + 16 (145.951), and B clears it by 9.
         x = ctx.column(c.message.from).centre
         reach = {SelfMessageTile::LOOP_WIDTH, MessageTile::LABEL_X + (c.label(ctx).try(&.width(ctx)) || 0.0)}.max
-        c.leftward? ? {x - reach, x} : {x, x + reach}
+        # At a bar the loop is drawn 5 d further out (the LOOP hook's `loop`
+        # term, any bar, however opened: probes g13c-g13e, g13j, 2026-10-11).
+        loop = c.shifts(ctx)[1]
+        # The right end is `posC2`, C + `getMaxPosition`: the participant's
+        # maxDepth over the whole diagram, not its depth at the loop, so a bar
+        # opened after the group still widens the frame, 5 per level
+        # (`CommunicationTileSelf.getDrawnMaxX`, read at the v1.2026.8 tag;
+        # probes h1-h12 and l1-l4, 2026-10-11, burl-ff's delay d592).
+        reach_c2 = {loop, ActivationGeometry::BAR_NESTING * ActivationGeometry.max_depth(ctx, c.message.from)}.max
+        lo, hi = c.leftward? ? {x - loop - reach, x + reach_c2} : {x, x + reach_c2 + reach}
+        # ... and the bars the group itself opens frame it as a message's do
+        # (a self `++` on the first column frames from C - 5: g13c).
+        before = from >= 0 ? ActivationGeometry.depth(ctx, c.message.from, from) : 0
+        dg = {ActivationGeometry.depth(ctx, c.message.from, c.index) - before, 0}.max
+        {Math.min(lo, x + ActivationGeometry.left_edge(dg)), Math.max(hi, x + ActivationGeometry::BAR_NESTING * dg)}
+      when LifeEventTile
+        # A lifeline command in the group makes its participant one of the
+        # group's, framed to the bars the group opens on it (probes s3, s6,
+        # 2026-10-11: `activate Bob` in a group frames Bob's bar + 16 rather
+        # than pushing Bob past the frame).
+        if l = c.element.as?(Lifeline)
+          x = ctx.column(l.target).centre
+          before = from >= 0 ? ActivationGeometry.depth(ctx, l.target, from) : 0
+          dg = {ActivationGeometry.depth(ctx, l.target, c.index + 1) - before, 0}.max
+          {x + ActivationGeometry.left_edge(dg), x + ActivationGeometry::BAR_NESTING * dg}.as({Float64, Float64})
+        end
       when GroupTile
         c.extent(ctx, first_pass)
       when NoteTile, RefTile, DividerTile, DelayTile
@@ -198,6 +241,7 @@ module PlantUML::Render
         when NoteTile        then t.note.participants.each { |id| cols << ctx.column(id).index }
         when RefTile         then t.ref.participants.each { |id| cols << ctx.column(id).index }
         when SelfMessageTile then cols << ctx.column(t.message.from).index
+        when LifeEventTile   then (l = t.element.as?(Lifeline)) && (cols << ctx.column(l.target).index)
         end
       end
       cols.uniq.sort!
@@ -272,6 +316,18 @@ module PlantUML::Render
           c.clear_right(ctx, x, nxt, margin + CLEARANCE)
         when NoteTile, RefTile, DividerTile
           x.at_least_x(nxt, XSolver::Anchor::Left) { c.extent(ctx).not_nil![1] + margin }
+        when MessageTile
+          # A message the group opens a bar on pushes the next column past
+          # that bar, at the bars' depth (probes k1, k6, 2026-10-11: `A -> B ++`
+          # in a group pushes the next column 5 further, a bar opened on top
+          # of one already open 10), 25 further a nesting level (nb1). A
+          # message opening none counts only through its lifelines, at the
+          # top level (`constrain`): in a nested group it does not push 25 a
+          # level (burl-ff's act_min607 and act_min735, nb6, nb7: A 41.686
+          # past D, not 50).
+          if GroupTile.opens_bar?(ctx, c, @index)
+            x.at_least_x(nxt, XSolver::Anchor::Left) { GroupTile.child_span(ctx, c, @index).not_nil![1] + margin }
+          end
         when SelfMessageTile
           # `stableMaxX`: a self-message's drawn edge, as for a note (G1).
           x.at_least_x(nxt, XSolver::Anchor::Left) { GroupTile.child_span(ctx, c).not_nil![1] + margin }
@@ -310,6 +366,17 @@ module PlantUML::Render
           anchor = ctx.column(c.message.from)
           x.at_least_x(anchor.index, XSolver::Anchor::Centre) do
             anchor.centre + (ctx.columns[prev].centre + margin - GroupTile.child_span(ctx, c).not_nil![0])
+          end
+        when LifeEventTile
+          # A lifeline command's bar, as a self-message's drawn edge: in a
+          # nested group it clears the lifeline before by 25 a level (probes
+          # gb2, gb15, gb17, 2026-10-11, burl-ff's delay d340: `group` /
+          # `group` / `activate Bob` puts Bob's bar 50 right of A).
+          if (l = c.element.as?(Lifeline)) && GroupTile.child_span(ctx, c, @index)
+            anchor = ctx.column(l.target)
+            x.at_least_x(anchor.index, XSolver::Anchor::Centre) do
+              anchor.centre + (ctx.columns[prev].centre + margin - GroupTile.child_span(ctx, c, @index).not_nil![0])
+            end
           end
         when NoteTile, RefTile
           anchor = c.is_a?(NoteTile) ? c.anchor(ctx) : c.as(RefTile).ends(ctx)[0]

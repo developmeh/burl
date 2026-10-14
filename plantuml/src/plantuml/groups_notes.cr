@@ -114,11 +114,14 @@ module PlantUML
   class GroupEnd < Element
   end
 
-  # `== text ==`.
+  # `== text ==`. `kept_spaces`: the spaces after the text but the last,
+  # which the oracle sizes the box with and does not draw (both versions:
+  # `== sect  ==` is one space wider than `== sect ==`, 2026-10-11).
   class Divider < Element
     getter text : String
+    getter kept_spaces : Int32
 
-    def initialize(@line_number, @source, @text)
+    def initialize(@line_number, @source, @text, @kept_spaces = 0)
     end
   end
 
@@ -243,7 +246,8 @@ module PlantUML
     private def spacing(text, raw, number) : Bool
       case
       when m = DIVIDER.match(text)
-        @elements << Divider.new(number, raw, text_trim(m[1])) unless java_line_break?(raw, number, "a divider")
+        kept = {m[1].size - m[1].rstrip(' ').size - 1, 0}.max
+        @elements << Divider.new(number, raw, text_trim(m[1]), kept) unless java_line_break?(raw, number, "a divider")
       when m = DELAY.match(text)
         # `......` stays bare, as the SVG draws it; `...   ...` keeps its
         # label of three spaces, which both oracles draw (D1, 2026-10-05).

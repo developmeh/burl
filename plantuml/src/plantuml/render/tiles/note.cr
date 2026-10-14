@@ -220,7 +220,14 @@ module PlantUML::Render
         # B's, whichever way the arrow points).
         message = @attached_to || raise Refused.new("a note against a message", @note.line_number)
         lo, hi = message.ends.minmax_of { |id| ctx.column(id).centre }
-        @note.position.left? ? {lo - w, lo, lo - w} : {hi, hi + w, hi}
+        return {lo - w, lo, lo - w} if @note.position.left?
+        # A right note clears the bars open on the message's right end at
+        # that message, a bar it opens included, 5 a level (both versions;
+        # probes an1, an5, an7, an10, 2026-10-11; a left note does not move,
+        # an8, an9). Before 2026-10-11 the shard put it off the lifeline.
+        right = message.ends.max_by { |id| ctx.column(id).centre }
+        hi += ActivationGeometry::BAR_NESTING * ActivationGeometry.depth(ctx, right, message.index)
+        {hi, hi + w, hi}
       else
         raise Refused.new("a note above or below a message", @note.line_number)
       end
@@ -525,6 +532,23 @@ module PlantUML::Render
       # row; not at all after a group's `end` under 1.2026.3) is not
       # drawn here yet.
       raise Refused.new("a note against a message that is not the tile just before it", note.line_number)
+    end
+    # A note on a message whose own `!!` destroys a participant: 1.2026.8
+    # cuts the lifeline 6 lower and places the note otherwise than the
+    # attached row does (`A -> C !! : m0` / `note left : n`, with or without
+    # any activation: dn1, dn2, burl-ff's u6f/u10p f155, f157, f258,
+    # 2026-10-11). A `destroy` line after the note is drawn right (dn5).
+    # Unmeasured as a rule, so refused.
+    if ctx.activation.events.any? { |e| e.action.destroy? && e.raised == message.index }
+      raise Refused.new("a note on a message whose !! destroys a participant", note.line_number)
+    end
+    # A note right of a message that creates its target: both versions put
+    # it 10 right of the created head's box, which stands in the row, not
+    # off the lifeline (`A -> New **` / `note right : n`: 94.013 against the
+    # shard's 72.243; probes cn1-cn4, burl-ff's u6f/u10p f157, 2026-10-11).
+    # A left note is drawn right (cn5). Refused.
+    if note.position.right? && ctx.activation.creations[message.index]?
+      raise Refused.new("a note right of a message that creates its target", note.line_number)
     end
     tile.attached_to = message.as(MessageTile)
     row = last.as?(AttachedRow) || AttachedRow.new(message.as(MessageTile)).tap { |r| ctx.replace_last(r) }

@@ -92,29 +92,76 @@ module PlantUML::Render
     # Every participant's bars, in column order and, within a column, in
     # the order they open, which is the order the oracle draws them
     # (measured 2026-10-05: the outer bar's `<g>` before the inner's).
-    def self.bars(layout : Layout) : Array(DrawnBar)
+    #
+    # `whole` gives every piece of every bar unclipped, on any page: what
+    # 1.2026.8 draws before its page clip trims it (`Draw.clipped_bar`).
+    def self.bars(layout : Layout, whole : Bool = false) : Array(DrawnBar)
       ctx = layout.context
       tiles = tiles(layout)
       found = [] of DrawnBar
       layout.columns.each do |col|
         ctx.activation.bars(col.participant.id).each do |b|
-          # After a `deactivate` with nothing active standing alone, a
-          # standalone `activate`'s bar starts at the next message involving
-          # the participant, and there is none if none comes first (1.2026.8;
-          # Paul, 2026-10-05; T76, probes u-a to u-f).
-          start = nil.as(Int32?)
-          if loose_start?(ctx, col.participant.id, b.opening)
-            start = next_message(ctx, col.participant.id, b.opening.raised)
-            next unless start && (b.to.nil? || b.to.not_nil! > start)
+          id = col.participant.id
+          restart = initial_restart?(ctx, id, b.opening)
+          r = nil.as(Rect?)
+          if (closing = b.closing) && b.to.nil?
+            # A bar closed before any message (the fold gives such a close no
+            # element) opens and closes at one step. A destroy draws no bar,
+            # as T50 (T114); a deactivate draws it 5 tall from the first
+            # tile's top, the deactivate's step pushed 5 below the open
+            # (`LiveBoxes.addStep`; T115), unless the bar is a restart, whose
+            # start at the next message comes after its close (T116).
+            next if closing.action.destroy? || restart
+            y1 = step(layout, ctx, tiles, b.opening.raised)
+            r = Rect.new(col.x + BAR_NESTING * (b.level - 1) - BAR_WIDTH / 2, y1, BAR_WIDTH, SAME_STEP_EXTRA)
+          else
+            # After a `deactivate` with nothing active standing alone, a
+            # standalone `activate`'s bar starts at the next message involving
+            # the participant, and there is none if none comes first (1.2026.8;
+            # Paul, 2026-10-05; T76, probes u-a to u-f). So does an `activate`
+            # before any message after a `deactivate` before any message, in
+            # both versions (T116).
+            start = nil.as(Int32?)
+            if restart || loose_start?(ctx, id, b.opening)
+              start = next_message(ctx, id, b.opening.raised)
+              next unless start && (b.to.nil? || b.to.not_nil! > start)
+              # An activation of the participant on the start message, or on
+              # a self-message of its before it, draws only the bar it opens:
+              # the loose bar's level is passed over (both versions; probes
+              # l2, lj3, lj5, i7k, 2026-10-11).
+              next if (b.opening.raised + 1..start).any? { |j| own_activations(ctx, id, j) > 0 }
+            end
+            r = bar_rect(layout, ctx, tiles, col, b, start, whole)
           end
-          if r = bar_rect(layout, ctx, tiles, col, b, start)
+          if r
             pieces(r, layout.lifeline_breaks).each do |piece, top_open, bottom_open|
+              if whole
+                found << DrawnBar.new(col.participant.id, col.index, piece, b.level, top_open, bottom_open, b.opening.color)
+                next
+              end
+              next unless clipped = page_clip(layout, col, piece)
+              # A piece is drawn edge by edge, so an end the page clips is
+              # not drawn (n12); a whole bar is a rect the clip shortens (n1).
+              if top_open || bottom_open
+                top_open ||= clipped.y > piece.y + 0.0005
+                bottom_open ||= clipped.bottom < piece.bottom - 0.0005
+              end
+              piece = clipped
               found << DrawnBar.new(col.participant.id, col.index, piece, b.level, top_open, bottom_open, b.opening.color)
             end
           end
         end
       end
       found
+    end
+
+    # A page of a `newpage` diagram shows every bar clipped to its span: from
+    # the page's lifeline top to 1 past its end (§8.10, T46's clip; T123);
+    # nil for a bar wholly on another page.
+    def self.page_clip(layout : Layout, col : Column, r : Rect) : Rect?
+      return r if layout.page_count == 1
+      top, bottom = {r.y, layout.cy(layout.page_span[0])}.max, {r.bottom, col.body_bottom}.min
+      bottom - top > 0.0005 ? Rect.new(r.x, top, r.w, bottom - top) : nil
     end
 
     # A delay cuts a bar into pieces with open ends (A10, `LiveBoxesDrawer.java:105-121`;
@@ -141,16 +188,22 @@ module PlantUML::Render
     end
 
     private def self.bar_rect(layout : Layout, ctx : Context, tiles : Hash(Int32, Tile), col : Column,
-                              b : ActivationFold::Bar, start : Int32? = nil) : Rect?
-      y1 = step(layout, tiles, start || b.from || b.opening.raised, opening: true)
+                              b : ActivationFold::Bar, start : Int32? = nil, whole : Bool = false) : Rect?
+      y1 = step(layout, ctx, tiles, start || b.from || b.opening.raised)
       # A bar still open runs to the body's bottom, past a destroy's cut of
       # the lifeline (both oracles; burl-ff's fuzz, 2026-10-05).
-      y2 = (to = b.to) ? step(layout, tiles, to, opening: false) : col.body_bottom
-      if to && y2 < y1 + 0.0005
+      y2 = (to = b.to) ? step(layout, ctx, tiles, to) : (whole ? col.full_bottom : col.body_bottom)
+      # A bar closed on a message that also opens one for the participant ends
+      # with that one, 13 tall past the step (both versions: `Bob -> C ++` /
+      # `C -> C ++` / `deactivate C` / `deactivate C`, and the same with a
+      # plain message; probes k1, k2, k8, k11, k13, 2026-10-11, burl-ff's
+      # delay d376).
+      opened_here = to && b.from != to && b.closing.try(&.action.deactivate?) && own_activations(ctx, b.participant, to) > 0
+      if to && (y2 < y1 + 0.0005 || opened_here)
         # A close at or above the open: a destroy draws neither bar nor
         # cross (T50); a deactivate draws the bar 13 tall, to the closing
-        # tile's bottom + 5 (T64, T65; and T66, where the close is a
-        # self-message's first leg, above the return leg it opened at).
+        # tile's bottom + 5 (T64, T65; and T66, where a self-message opens
+        # and closes the bar at its one step, the return leg).
         return nil if b.closing.try(&.action.destroy?)
         tile = tiles[to]
         y2 = layout.cy(tile.top) + tile.height(ctx) + SAME_STEP_EXTRA
@@ -165,50 +218,70 @@ module PlantUML::Render
       Rect.new(x, y1, BAR_WIDTH, y2 - y1)
     end
 
-    # A step's y on the canvas: a message's arrow; a self-message's return
-    # leg for a bar it opens and its first leg for one it closes (A10,
-    # T17, T66, T67); or a detached life event's tile top.
-    private def self.step(layout : Layout, tiles : Hash(Int32, Tile), index : Int32, *, opening : Bool) : Float64
+    # A step's y on the canvas: a message's arrow; a self-message's leg
+    # (`self_leg`); or a detached life event's tile top. Every bar opened or
+    # closed at a message, and its cross, step at that one y.
+    private def self.step(layout : Layout, ctx : Context, tiles : Hash(Int32, Tile), index : Int32) : Float64
       tile = tiles[index]? || raise Refused.new("an activation step with no tile (element #{index + 1})")
       case tile
       when MessageTile     then tile.drawn(layout).y
-      when SelfMessageTile then tile.drawn(layout).legs[opening ? 2 : 0][1]
+      when SelfMessageTile then tile.drawn(layout).legs[self_leg(ctx, index)][1]
       else                      layout.cy(tile.top)
       end
     end
 
+    # The leg a self-message steps its bars at, from what is attached to it
+    # (`CommunicationTileSelf.java:120-125` at 1.2026.8, the same at
+    # 1.2026.3): the return leg when it activates, else the first leg when
+    # it deactivates, else the return leg when it destroys (A10, T17, T66,
+    # T67, T109, T113). Legs are 0 (first) and 2 (return).
+    def self.self_leg(ctx : Context, index : Int32) : Int32
+      attached = ctx.activation.events.select(&.attached_to.==(index))
+      return 2 if attached.any?(&.action.activate?)
+      return 0 if attached.any?(&.action.deactivate?)
+      2
+    end
+
     # Every destroy cross: at the arrow of the message the destroy
-    # attaches to (§8.11, T49, T69), except one that
-    # closes a bar opened on that same message, which the oracle drops
-    # with its bar (T50; Paul, 2026-10-04: "Match PlantUML, as a rule").
-    # One cross per message destroys attach to: two on one message draw one
-    # (T75), on two messages two (T77, 1.2026.8; 1.2026.3 draws only the
-    # second). Each is centred on the innermost bar at its message:
-    # C + 5 (d - 1) at depth d, the lifeline at depth 0 or 1 (T49, T69)
-    # and 5 right at depth 2, where the outer bar runs on (T72).
-    def self.crosses(layout : Layout) : Array(DrawnCross)
+    # attaches to (§8.11, T49, T69), except on a message that also opens a
+    # bar for the participant, where the oracle draws none: the destroy
+    # closing that bar (T50; Paul, 2026-10-04: "Match PlantUML, as a
+    # rule"), or a `deactivate` closing it first (T110).
+    # Destroys on two messages draw a cross at each (T77, 1.2026.8; 1.2026.3
+    # draws only the second). On one message, with d its depth and c the
+    # deactivates and destroys attached, k = d - c bars stay open: with none
+    # left one cross on the lifeline, however many destroys (T49, T69, T75,
+    # T111); otherwise a cross on each level closed there, at C + 5 (L - 1)
+    # for L from k + 1 to d (`LiveBoxes.drawOneLevel` at 1.2026.8; T72: one
+    # at C + 5; T112: two, at C + 5 and C + 10, where 1.2026.3 draws none).
+    def self.all_crosses(layout : Layout) : Array(DrawnCross)
       ctx = layout.context
       tiles = tiles(layout)
       found = [] of DrawnCross
       layout.columns.each do |col|
         id = col.participant.id
-        dropped = ctx.activation.bars(id).compact_map do |b|
-          b.closing if b.from && b.from == b.to && b.closing.try(&.action.destroy?)
-        end
         seen = Set(Int32).new
         ctx.activation.events.each do |e|
           next unless e.participant == id && e.action.destroy?
-          next if dropped.includes?(e)
           if at = e.attached_to
+            next if own_activations(ctx, id, at) > 0
+            # A `destroy` line after a `|||` gap draws no cross at the message
+            # it attaches to (1.2026.8; probes x1, x3, x5, x7, 2026-10-11,
+            # burl-ff's u8f f122 and f55, the same with no activation).
+            next if (at + 1...e.raised).any? { |j| (s = ctx.diagram.elements[j].as?(Spacer)) && s.kind.gap? }
             next unless seen.add?(at)
-            x = col.x + BAR_NESTING * {depth(ctx, id, at) - 1, 0}.max
-            # On a self-message the cross is on the return leg (probe s6b).
-            y = case tile = tiles[at]?
-                when MessageTile     then tile.drawn(layout).y
-                when SelfMessageTile then tile.drawn(layout).legs[2][1]
-                else                      raise Refused.new("a destroy on an element this slice does not draw (element #{at + 1})")
+            d = depth(ctx, id, at)
+            closes = ctx.activation.events.count { |x| x.participant == id && x.attached_to == at && (x.action.deactivate? || x.action.destroy?) }
+            # On a self-message the cross is on the leg its bars step at (s6b, T113).
+            y = case tiles[at]?
+                when MessageTile, SelfMessageTile then step(layout, ctx, tiles, at)
+                else                                   raise Refused.new("a destroy on an element this slice does not draw (element #{at + 1})")
                 end
-            found << DrawnCross.new(id, col.index, x, y)
+            if (k = d - closes) > 0
+              (k + 1..d).each { |level| found << DrawnCross.new(id, col.index, col.x + BAR_NESTING * (level - 1), y) }
+            else
+              found << DrawnCross.new(id, col.index, col.x, y)
+            end
           elsif free = tiles[e.raised]?.as?(FreeDestroyTile)
             found << DrawnCross.new(id, col.index, col.x, layout.cy(free.top) + CROSS_HALF, free: true)
           end
@@ -217,12 +290,35 @@ module PlantUML::Render
       found
     end
 
+    # The crosses a page shows: those centred within its clip (n5, n6; T124).
+    # One page shows them all.
+    def self.crosses(layout : Layout) : Array(DrawnCross)
+      all = all_crosses(layout)
+      return all if layout.page_count == 1
+      top = layout.cy(layout.page_span[0])
+      all.select { |c| c.y >= top - 0.0005 && c.y <= layout.columns[c.column].body_bottom + 0.0005 }
+    end
+
     def self.first_destroy(ctx : Context, id : String) : ActivationFold::Event?
       ctx.activation.events.find { |e| e.participant == id && e.action.destroy? }
     end
 
     def self.depth(ctx : Context, id : String, index : Int32) : Int32
       ctx.activation.depth(id, index)
+    end
+
+    # The depth an arrow meets: `depth`, plus the activations attached to a
+    # later message of its `&` pair (`LiveBoxes.getLevelAt` counts a life
+    # event of a message parallel with this one; line 15, probe a1:
+    # `A -> Bob : p` / `& Bob -> C : q` / `activate Bob` ends p on the bar).
+    def self.arrow_depth(ctx : Context, id : String, index : Int32) : Int32
+      d = depth(ctx, id, index)
+      j = index + 1
+      while (m = ctx.diagram.elements[j]?.as?(Message)) && m.parallel?
+        d += ctx.activation.events.count { |e| e.participant == id && e.attached_to == j && e.action.activate? }
+        j += 1
+      end
+      d
     end
 
     # The activations attached to element `index` itself: its `++`, and an
@@ -238,13 +334,14 @@ module PlantUML::Render
     end
 
     # The bars opened before element `index` that it closes: its
-    # deactivations, less those that close a bar it opened itself (T66's
-    # `++` then `deactivate` closes its own, and counts 0), and at most the
+    # deactivations and destroys (`CONSIDER_FUTURE_DEACTIVATE` counts
+    # both), less those that close a bar it opened itself (T66's `++` then
+    # `deactivate` closes its own, and counts 0), and at most the
     # bars open before it: a `deactivate` with nothing active closes
     # nothing (T63; on a self-message, burl-ff's fuzz, 2026-10-05).
     def self.prior_closes(ctx : Context, id : String, index : Int32) : Int32
       own = own_activations(ctx, id, index)
-      closes = ctx.activation.events.count { |e| e.participant == id && e.attached_to == index && e.action.deactivate? }
+      closes = ctx.activation.events.count { |e| e.participant == id && e.attached_to == index && (e.action.deactivate? || e.action.destroy?) }
       (closes - own).clamp(0, depth(ctx, id, index) - own)
     end
 
@@ -273,8 +370,29 @@ module PlantUML::Render
     # Whether `activate` is standalone and comes after a `deactivate` of the
     # same participant that had nothing to close and stood alone itself,
     # the count still below 0 (the case Paul ruled for 1.2026.8).
+    # What lies between the loose `deactivate` and the `activate` decides
+    # (1.2026.8; probes l1, l3, v4, v6-v11 and burl-ff's R1 repros f337, g21,
+    # 2026-10-11): only life-event lines, and the bar starts at the next
+    # message (`:loose`); a message, return, note, divider or gap, and the
+    # `activate` is an ordinary one, opening at its own line (`:ordinary`);
+    # anything else is `:unmeasured` (a group edge; an `activate` straight
+    # after a delay is refused by both oracles and the parser, v10).
+    def self.loose_kind(ctx : Context, id : String, activate : ActivationFold::Event) : Symbol
+      loose = loose_deactivate(ctx, id, activate) || return :ordinary
+      kind = :loose
+      (loose.raised + 1...activate.raised).each do |j|
+        case el = ctx.diagram.elements[j]
+        when Lifeline, BareDeactivate       then next
+        when Message, Return, Note, Divider then kind = :ordinary
+        when Spacer                         then el.kind.delay? ? (return :unmeasured) : (kind = :ordinary)
+        else                                     return :unmeasured
+        end
+      end
+      kind
+    end
+
     def self.loose_start?(ctx : Context, id : String, activate : ActivationFold::Event) : Bool
-      !loose_deactivate(ctx, id, activate).nil?
+      loose_kind(ctx, id, activate) == :loose
     end
 
     # The loose unmatched `deactivate` a standalone `activate` follows, if any.
@@ -288,23 +406,43 @@ module PlantUML::Render
       nil
     end
 
-    # Whether the loose case is the measured one (u-a to u-h): no life event
-    # of anyone between the loose `deactivate` and the `activate`, and none on
-    # the next message involving the participant. burl-ff's review (dly2,
-    # 2026-10-05) found both versions drawing otherwise when another bar
-    # opens between, or when that message carries its own `++`.
+    # Whether a loose start is one the rules cover: all but a self `++` of
+    # the participant before its start (`quiet_start?`).
     def self.loose_measured?(ctx : Context, id : String, activate : ActivationFold::Event) : Bool
-      loose = loose_deactivate(ctx, id, activate) || return true
-      events = ctx.activation.events
-      return false if events.any? { |e| e.raised > loose.raised && e.raised < activate.raised }
-      nxt = next_message(ctx, id, activate.raised) || return true
-      events.none? { |e| e.attached_to == nxt || (e.participant != id && e.raised > activate.raised && e.raised < nxt) }
+      case loose_kind(ctx, id, activate)
+      when :ordinary   then true
+      when :unmeasured then false
+      else                  quiet_start?(ctx, id, activate)
+      end
     end
 
-    # The first message after element `index` with `id` at either end.
+    # Whether a loose or restarted `activate` is the only activation of the
+    # participant before its bar starts: a second `activate` line there draws
+    # only one bar, at another level (probe v2, 2026-10-11), not explained.
+    # An activation on the start message or on a self-message before it
+    # drops the loose bar instead (`bars`; l2, lj3, lj5), and another
+    # participant's events there change nothing (l4).
+    def self.quiet_start?(ctx : Context, id : String, activate : ActivationFold::Event) : Bool
+      stop = next_message(ctx, id, activate.raised) || ctx.diagram.elements.size
+      ctx.activation.events.none? do |e|
+        e.participant == id && e.action.activate? && !e.attachment.anchored? && e.raised > activate.raised && e.raised < stop
+      end
+    end
+
+    # Whether `activate` comes before any message and after a `deactivate` of
+    # the same participant that also comes before any message (T116).
+    def self.initial_restart?(ctx : Context, id : String, activate : ActivationFold::Event) : Bool
+      activate.attachment.initial? &&
+        ctx.activation.events.any? { |e| e.participant == id && e.action.deactivate? && e.attachment.initial? && e.raised < activate.raised }
+    end
+
+    # The first message after element `index` with `id` at one end and not
+    # both: 1.2026.8 starts a loose or restarted bar past a self-message of
+    # the participant, though it draws that loop off the bar's edge (probes
+    # lj1, lj2, i7j, 2026-10-11).
     def self.next_message(ctx : Context, id : String, index : Int32) : Int32?
       (index + 1...ctx.diagram.elements.size).find do |j|
-        (m = ctx.diagram.elements[j].as?(Message)) && (m.from == id || m.to == id)
+        (m = ctx.diagram.elements[j].as?(Message)) && (m.from == id || m.to == id) && m.from != m.to
       end
     end
 
@@ -312,179 +450,27 @@ module PlantUML::Render
     # highest unclamped count. A bar T50 drops with its cross still counts
     # (T78: 123 wide, not 118); a bar opened after a `deactivate` with
     # nothing active adds nothing (Ffff stays at 75.778, not 80.778, in m5).
+    #
+    # Every destroy counts down here, open bar or not (`LiveBoxes.getMaxValue`,
+    # 1.2026.3 and .8 alike), so a bar opened after a destroy with nothing
+    # to close adds nothing (T74: reach 0), and one opened past a second
+    # activation does (`D -> C !!` / `D -> C ++` / `C --> C ++`: reach 5).
     def self.max_depth(ctx : Context, id : String) : Int32
-      unclamped_before(ctx, id).max_of? { |e, n| e.action.activate? ? n + 1 : 0 } || 0
+      count = 0
+      max = 0
+      ctx.activation.events.each do |e|
+        next unless e.participant == id
+        count += 1 if e.action.activate?
+        max = {max, count}.max
+        count -= 1 if e.action.deactivate? || e.action.destroy?
+      end
+      max
     end
 
     # Whether this message creates `id` (§8.11: `create X` then a message
     # to X, or `**`).
     def self.creates?(ctx : Context, tile : MessageTile, id : String) : Bool
       ctx.activation.creations[tile.index]? == id
-    end
-  end
-
-  # What slice 3 does not lay out, refused by name before any tile is
-  # built: a bar met by a found or lost message (their arrows take no end
-  # hook, and nothing is measured); a self-message at a bar in any shape
-  # not measured -- with `**`, a two-part spec, two bars closed at once, or
-  # a destroy at a bar, in either direction; a leftward create activated on
-  # its own message (only the rightward one is measured, T68); and a created
-  # head of any kind but a plain participant (slice 6 drew the glyphs and
-  # stacks at the top only), refused as "a created <kind> participant".
-  module ActivationChecks
-    # The loop hook draws T17, T20, T66, T67, T71 and the 2026-10-05 probes
-    # (a plain self-message at a bar; a self-message closing one bar opened
-    # before it, by `deactivate`, `--` or `return`; a destroy at depth 0).
-    # Refused, unmeasured: `**`, a two-part `--++`, closing two bars at once,
-    # and a destroy on a self-message at a bar.
-    private def self.self_message_check(ctx : Context, el : Message, i : Int32, attached : Array(ActivationFold::Event)) : Nil
-      act = ctx.activation
-      if el.creates? || attached.any?(&.action.create?) || (el.activates? && el.deactivates?) ||
-         ActivationGeometry.prior_closes(ctx, el.from, i) > 1
-        raise Refused.new("a self-message at an activation bar, a create or a destroy", el.line_number)
-      elsif (el.destroys? || attached.any?(&.action.destroy?)) &&
-            (act.depth(el.from, i) > 0 || attached.any? { |e| !e.action.destroy? })
-        raise Refused.new("a destroy on a self-message at an activation bar", el.line_number)
-      end
-    end
-
-    def self.check(ctx : Context) : Nil
-      newpage_check(ctx)
-      sweep_check(ctx)
-      group_check(ctx)
-      loose_check(ctx)
-      event_checks(ctx)
-      colour_check(ctx)
-      element_checks(ctx)
-    end
-
-    # Refused by name, where the oracles draw what no rule here explains
-    # (burl-ff's fuzz, 2026-10-05): an activation of a participant after
-    # its destroy (its reach is 0 in T74 and 5 in another shape), a
-    # `deactivate` before any message (the bar after it starts at the first
-    # arrow), and a `deactivate` on the message a `destroy` of the same
-    # participant attaches to (no cross in either oracle).
-    private def self.event_checks(ctx : Context) : Nil
-      act = ctx.activation
-      act.events.each do |e|
-        line = ctx.diagram.elements[e.raised].line_number
-        step = e.attached_to || e.raised
-        if e.action.activate? && (d = ActivationGeometry.first_destroy(ctx, e.participant)) && step > (d.attached_to || d.raised)
-          raise Refused.new("an activation after a destroy", line)
-        end
-        if e.action.destroy? && e.attachment.initial?
-          raise Refused.new("a destroy before any message", line)
-        end
-        next unless e.action.deactivate?
-        raise Refused.new("a deactivate before any message", line) if e.attachment.initial?
-        if (at = e.attached_to) && act.events.any? { |x| x.participant == e.participant && x.action.destroy? && x.attached_to == at }
-          raise Refused.new("a deactivate on the message a destroy attaches to", line)
-        end
-      end
-    end
-
-    # Pages (slice 5) draw each page from its own layout and only the tiles
-    # on it; bars, crosses and created heads are drawn from every page's
-    # layout, so one on another page lands at the wrong y. Refused by name
-    # until measured across a `newpage` (todo 330).
-    # A standalone `activate` after a loose unmatched `deactivate` is drawn
-    # by Paul's ruling only in the measured shape (`loose_measured?`);
-    # otherwise it is refused by name, the 1.2026.8 behaviour on plan 318's
-    # backlog.
-    private def self.loose_check(ctx : Context) : Nil
-      ctx.activation.events.each do |e|
-        next unless e.action.activate?
-        next if ActivationGeometry.loose_measured?(ctx, e.participant, e)
-        raise Refused.new("a standalone activate after a deactivate with nothing active", ctx.diagram.elements[e.raised].line_number)
-      end
-    end
-
-    # Inside a group, a bar opened by a self-message or a lifeline command
-    # pushes columns and the frame in ways that are not measured (burl-ff's
-    # G1 and G3, 2026-10-05: columns 20-70 off, not the 5 a bar opened on a
-    # message adds to the frame, which is drawn). Refused by name.
-    private def self.group_check(ctx : Context) : Nil
-      act = ctx.activation
-      depth = 0
-      ctx.diagram.elements.each_with_index do |el, i|
-        case el
-        when GroupStart then depth += 1
-        when GroupEnd   then depth -= 1
-        when Lifeline, BareDeactivate
-          raise Refused.new("a lifeline command inside a group", el.line_number) if depth > 0
-        when Message
-          next unless depth > 0 && el.from == el.to
-          if el.activation || act.depth(el.from, i) > 0 || act.events.any?(&.attached_to.==(i))
-            raise Refused.new("a self-message at an activation bar inside a group", el.line_number)
-          end
-        end
-      end
-    end
-
-    # Two shapes the delay sweep shrank to (2026-10-05), each drawn alike by
-    # both versions and unlike burl, each one sample, so refused: two or more
-    # activations of one participant attached to one message (`++` and an
-    # `activate`, or two `activate`s), and an activation attached to a
-    # message of an `&` pair.
-    private def self.sweep_check(ctx : Context) : Nil
-      act = ctx.activation
-      act.events.each do |e|
-        next unless e.action.activate? && (at = e.attached_to)
-        el = ctx.diagram.elements[at]
-        line = ctx.diagram.elements[e.raised].line_number
-        if act.events.count { |x| x.participant == e.participant && x.attached_to == at && x.action.activate? } >= 2
-          raise Refused.new("two or more activations of one participant on one message", line)
-        end
-        nxt = ctx.diagram.elements[at + 1]?
-        if (el.is_a?(Message) && el.parallel?) || (nxt.is_a?(Message) && nxt.parallel?)
-          raise Refused.new("an activation on a message of a parallel pair", line)
-        end
-      end
-    end
-
-    private def self.newpage_check(ctx : Context) : Nil
-      act = ctx.activation
-      return if act.events.empty? && act.creations.empty?
-      if page = ctx.diagram.elements.find(&.is_a?(Newpage))
-        raise Refused.new("an activation, create or destroy in a diagram with newpage", page.line_number)
-      end
-    end
-
-    # A bar's `#colour` (`++ #red`, `activate B #red`) fills it (plan 318
-    # slice 8; burl-3a's k8a-k8c and burl-fb, 2026-10-11: fill only, the
-    # geometry an uncoloured bar's, a second `#line` colour ignored). One
-    # the oracle does not draw as a colour is refused by name, not
-    # dropped: a gradient (the oracle refuses it), `automatic` (it crashes).
-    private def self.colour_check(ctx : Context) : Nil
-      ctx.activation.events.each do |e|
-        next unless (c = e.color) && Colour.parse?(c).nil?
-        raise Refused.new("a coloured activation #{c}", ctx.diagram.elements[e.raised].line_number)
-      end
-    end
-
-    private def self.element_checks(ctx : Context) : Nil
-      act = ctx.activation
-      ctx.diagram.elements.each_with_index do |el, i|
-        case el
-        when Message
-          if (id = act.creations[i]?) && !(kind = ctx.column(id).participant.kind).participant?
-            raise Refused.new("a created #{kind.to_s.downcase} participant", el.line_number)
-          end
-          edge = {el.from, el.to}.any? { |e| e.starts_with?('[') || e.starts_with?(']') }
-          attached = act.events.select(&.attached_to.==(i))
-          if edge
-            ids = {el.from, el.to}.reject { |e| e.starts_with?('[') || e.starts_with?(']') }
-            if el.activation || ids.any? { |p| act.depth(p, i) > 0 } || !attached.empty?
-              raise Refused.new("a found or lost message at an activation bar, a create or a destroy", el.line_number)
-            end
-          elsif el.from == el.to
-            self_message_check(ctx, el, i, attached)
-          elsif act.creations[i]? == el.receiver && act.depth(el.receiver, i) > 0 &&
-                ctx.column(el.receiver).index < ctx.column(el.receiver == el.to ? el.from : el.to).index
-            raise Refused.new("a leftward create activated on its own message", el.line_number)
-          end
-        end
-      end
     end
   end
 
@@ -496,14 +482,16 @@ module PlantUML::Render
   # deactivations not): left to right, the source end at C + 5d and the
   # target end at C + 5(d - 2) when d > 0; right to left, the source end
   # at C - 5 (d = 1) or C + 5(d - 2) (d >= 2), the target end at C + 5d.
+  # A found or lost message's participant end takes the same shift, its
+  # edge end none (§8.6, T119-T121).
   # A created participant's arrow ends at its head's near edge instead of
   # its lifeline, half its head's width away (§8.11, T48), and its head
   # moves 5 left with an activation on the creating message (T68), which
   # the bar term above already gives.
   MessageTile::END_HOOKS << ->(ctx : Context, tile : MessageTile, id : String, left : Bool) do
-    return 0.0 if tile.is_a?(ExoMessageTile)
+    return 0.0 if id.starts_with?('[') || id.starts_with?(']')
     sender, target = tile.ends
-    d = ActivationGeometry.depth(ctx, id, tile.index)
+    d = ActivationGeometry.arrow_depth(ctx, id, tile.index)
     rightward = (id == sender) == left
     dx = 0.0
     if id == target
@@ -527,8 +515,8 @@ module PlantUML::Render
     return 0.0 if tile.is_a?(ExoMessageTile)
     sender, target = tile.ends
     i = tile.index
-    ds = ActivationGeometry.depth(ctx, sender, i)
-    dt = ActivationGeometry.depth(ctx, target, i)
+    ds = ActivationGeometry.arrow_depth(ctx, sender, i)
+    dt = ActivationGeometry.arrow_depth(ctx, target, i)
     # On the page, not as written: `B -> A` runs right to left (T20).
     rightward = ctx.column(sender).index < ctx.column(target).index
     extra = rightward ? (dt > 0 ? 5.0 : 0.0) : (ds > 0 ? 5.0 : 0.0) + 5.0 * dt
@@ -557,8 +545,11 @@ module PlantUML::Render
   SelfMessageTile::LOOP_HOOKS << ->(ctx : Context, tile : SelfMessageTile) do
     id, i = tile.message.from, tile.index
     d = ActivationGeometry.depth(ctx, id, i)
-    before = d - ActivationGeometry.own_activations(ctx, id, i)
-    closes = ActivationGeometry.prior_closes(ctx, id, i)
+    own = ActivationGeometry.own_activations(ctx, id, i)
+    before = d - own
+    # A loop that opens a bar draws as if the outer bars it also closes were
+    # still open: they end with its own bar (`bar_rect`; k11, k13).
+    closes = own > 0 ? 0 : ActivationGeometry.prior_closes(ctx, id, i)
     if tile.leftward?
       prev = ctx.column(id).index - 1
       reach = prev >= 0 ? 5.0 * ActivationGeometry.max_depth(ctx, ctx.columns[prev].participant.id) : 0.0
@@ -591,13 +582,16 @@ module PlantUML::Render
   MessageTile::ROW_HOOKS << ->(ctx : Context, tile : MessageTile) do
     return nil if tile.is_a?(ExoMessageTile)
     i = tile.index
-    _, target = tile.ends
+    sender, target = tile.ends
     least = nil.as(Float64?)
     base = tile.label_height(ctx) + MessageTile::TILE_EXTRA
     if ActivationGeometry.creates?(ctx, tile, target)
       col = ctx.column(target)
       least = col.head_pref
+      # 5 toward the creator with an activation: left on a rightward create
+      # (T68), right on a leftward one (T118).
       shift = ActivationGeometry.depth(ctx, target, i) > 0 ? ActivationGeometry::BAR_NESTING : 0.0
+      shift = -shift if col.index < ctx.column(sender).index
       col.created_at = {col.left - shift, tile.top}
       col.lifeline_from = tile.top
     end
@@ -610,6 +604,12 @@ module PlantUML::Render
   end
 
   MessageTile.accepts_activation = true
+
+  # `defaultFontSize` (slice 6): a life event draws no text, so the size
+  # moves nothing it draws; bars, crosses and created heads follow the
+  # rows the sized labels set (probes fs1-fs8, 2026-10-11).
+  FontSizes.honours(Lifeline)
+  FontSizes.honours(BareDeactivate)
 
   module Draw
     # A bar in its own untitled group, after its column's lifeline, as the
@@ -633,6 +633,21 @@ module PlantUML::Render
       l << DL::Group.new(g, title: "")
     end
 
+    # A primitive as a page's clip leaves it (`Pages.line`, `Pages.rect`); a
+    # group keeps its title whatever is left inside.
+    def self.clipped(prim : DL::Prim, clip : {Float64, Float64}) : DL::Prim?
+      case prim
+      when DL::Group
+        DL::Group.new(prim.children.compact_map { |c| clipped(c, clip) }, title: prim.title, klass: prim.klass, source_line: prim.source_line)
+      when DL::Rect
+        Pages.rect(prim.y, prim.h, clip).try { |(y, h)| DL::Rect.new(prim.x, y, prim.w, h, prim.paint) }
+      when DL::Line
+        Pages.line(prim.x1, prim.y1, prim.x2, prim.y2, clip).try { |(x1, y1, x2, y2)| DL::Line.new(x1, y1, x2, y2, prim.paint) }
+      else
+        prim
+      end
+    end
+
     # A destroy cross: two width-2 strokes (`#A80036`, or the lifeline's
     # colour), falling then rising (T49, T69's order).
     def self.cross(l : Prims, x : Float64, y : Float64, p : Paints) : Nil
@@ -642,10 +657,19 @@ module PlantUML::Render
     end
   end
 
-  # After each column's lifeline: its bars, then its crosses.
+  # After each column's lifeline: its bars, then its crosses. On a page of
+  # a `newpage` diagram 1.2026.8 draws every bar of the whole diagram and
+  # its `UClip` trims each primitive (`LiveBoxesDrawer`, `UClip`, v1.2026.8):
+  # a piece on another page leaves its empty group, and a piece's edge is
+  # kept, clamped or dropped by its own ends (np123, np216, np513,
+  # burl-ff's np109, 2026-10-11).
   Page::DRAWERS << ->(layout : Layout, sink : DL::Sink) do
-    ActivationGeometry.bars(layout).each do |b|
-      b.top_open || b.bottom_open ? Draw.bar_piece(sink.after_lifeline(b.column), b, layout.paints) : Draw.bar(sink.after_lifeline(b.column), b, layout.paints)
+    clip = Pages.clip(layout)
+    ActivationGeometry.bars(layout, whole: !clip.nil?).each do |b|
+      drawn = [] of DL::Prim
+      b.top_open || b.bottom_open ? Draw.bar_piece(drawn, b, layout.paints) : Draw.bar(drawn, b, layout.paints)
+      drawn = drawn.compact_map { |g| Draw.clipped(g, clip) } if clip
+      sink.after_lifeline(b.column).concat(drawn)
     end
     ActivationGeometry.crosses(layout).each { |c| Draw.cross(sink.after_lifeline(c.column), c.x, c.y, layout.paints) unless c.free }
     nil
