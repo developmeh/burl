@@ -1,2 +1,18 @@
 # Delete removes the selected row (and its subtree).
+#
+# #426: a count alone passed a delete that took the wrong row -- "Second
+# root note" instead of "Getting started", or the right row with the
+# wrong subtree reparented, also leaves five. So the five survivors are
+# named, with their depths, and so is where the selection lands.
 rows 5
+selected 1
+row 0 title Welcome
+row 0 depth 0
+row 1 title Examples
+row 1 depth 1
+row 2 title A nested note
+row 2 depth 2
+row 3 title Another one
+row 3 depth 2
+row 4 title Second root note
+row 4 depth 0

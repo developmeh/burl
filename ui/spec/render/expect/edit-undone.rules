@@ -1,6 +1,31 @@
 # Create then undo returns to the original six rows — the multi-level
 # undo design 0003 calls non-negotiable, checked end to end.
+#
+# #426: a count alone passed an undo that popped the create and also
+# renamed a neighbour. The original tree is named row by row, with its
+# depths, the selection and the footer's note count. The selection is
+# pinned where today's build leaves it, on row 2 (Examples, the row that
+# took the undone note's place), not back on row 1 where the create
+# started: #426 expected 1, and whether undo should restore the
+# selection is a question about behaviour, not about these rules. It
+# is Paul's, asked on plan 285 (2026-10-14, "After create, Esc and
+# undo, should the tree selection return to the row it was on?"), and
+# `selected 2` stands until he answers.
 rows 6
+selected 2
+row 0 title Welcome
+row 0 depth 0
+row 1 title Getting started
+row 1 depth 1
+row 2 title Examples
+row 2 depth 1
+row 3 title A nested note
+row 3 depth 2
+row 4 title Another one
+row 4 depth 2
+row 5 title Second root note
+row 5 depth 0
+footer_file scenario.burl - 330.1 KB - 6 notes
 
 # The `escape` between the create and the undo is ticket #24: a create
 # now opens the new row's title field, and Rename mode binds no undo, so

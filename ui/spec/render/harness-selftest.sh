@@ -1,0 +1,157 @@
+#!/usr/bin/env bash
+# The render harness's refusals, each made to fire for its own reason
+# (plan 283 slice 3, #423).
+#
+#   bash harness-selftest.sh <harness.sh> <diff-pixels.sh> <tempdir-check.sh>
+#
+# Every refusal in harness.sh was verified once, by hand, when it was
+# written (ADR-0013's "verified to fail"), and nothing repeated it. A
+# refusal that stops firing turns the render check into a check that
+# passes things, and nobody finds out from a green run. So this drives
+# the real harness.sh against a stub burl-ui and stub instruments, one
+# scenario per case, and asserts the line each case must print -- the
+# FAIL text, not just the exit code, because a harness that failed every
+# case for one shared reason would satisfy an exit-code check perfectly.
+#
+# There is a green case, so the selftest cannot pass by everything being
+# refused. The stale-output case runs the harness twice into one output
+# directory, which is the shape #422 was.
+#
+# What this does NOT cover, said here so nobody reads it as covered:
+# the wrapper refusals in ui/flake-module.nix (`update-render-golden`
+# with `burl_ui=` set, and on darwin), the renderer gate, and the region
+# sweep, all of which live outside harness.sh or need a real render.
+#
+# No display, no GL and no Crystal: magick only, to make the stub's
+# frames and for the harness's own colour count and PPM conversion.
+set -uo pipefail
+
+harness="$1"
+diff_pixels="$2"
+tempdir_check="$3"
+for f in "$harness" "$diff_pixels" "$tempdir_check"; do
+  [ -f "$f" ] || { echo "harness-selftest: no such file: $f" >&2; exit 2; }
+done
+command -v magick >/dev/null || { echo "harness-selftest: magick is not on PATH" >&2; exit 2; }
+
+work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
+fix="$work/fixtures"
+mkdir -p "$fix" "$work/expect" "$work/golden" "$work/seed"
+
+# Two frames: one with two colours (drawn) and one with one (blank).
+magick -size 40x20 xc:white -fill black -draw 'rectangle 5,5 15,15' "$fix/drawn.png"
+magick -size 40x20 xc:white "$fix/blank.png"
+
+# The stub burl-ui. harness.sh runs it under `env -i` with an allowlist,
+# so it cannot be told anything through its own environment: it reads
+# which scenario it is from `BURL_STABLE_ID_SEED` (which the harness sets
+# to the scenario's name) and finds the fixtures through a path baked in
+# here.
+# The stubs name this bash by path: a nix build has no /usr/bin/env.
+cat >"$work/burl-ui" <<STUB
+#!$BASH
+fix="$fix"
+STUB
+cat >>"$work/burl-ui" <<'STUB'
+name="$BURL_STABLE_ID_SEED"
+draw() {
+  cp "$fix/$1.png" "$BURL_UI_SCREENSHOT"
+  [ "${2:-}" = "nomanifest" ] || echo '{}' >"$BURL_UI_MANIFEST"
+}
+case "$name" in
+  ok|bigseed-under) draw drawn ;;
+  noshot) ;;
+  nonzero) echo "stub: exiting 3"; exit 3 ;;
+  blank) draw blank ;;
+  nomanifest) draw drawn nomanifest ;;
+  stale) [ -e "$fix/stale.second" ] || draw drawn ;;
+  # #137: the shader log is the scenario's own, not under HOME (the
+  # directory the file browser lists).
+  shaderlog)
+    case "${BURL_UI_SHADER_LOG:-}" in
+      "") echo "stub: BURL_UI_SHADER_LOG is unset"; exit 4 ;;
+      "$HOME"/*) echo "stub: BURL_UI_SHADER_LOG is under HOME: $BURL_UI_SHADER_LOG"; exit 4 ;;
+    esac
+    draw drawn ;;
+  *) echo "stub: no case for $name"; exit 5 ;;
+esac
+STUB
+chmod +x "$work/burl-ui"
+
+# Stub instruments: the rules always pass, the sweep is always clean.
+printf '#!%s\necho "1 rule(s) passed"\n' "$BASH" >"$work/render-rules"
+printf '#!%s\nexit 0\n' "$BASH" >"$work/region-drawn-check.sh"
+chmod +x "$work/render-rules" "$work/region-drawn-check.sh"
+: >"$work/regions.cr"
+
+for name in ok noshot nonzero blank nomanifest stale shaderlog bigseed bigseed-under; do
+  : >"$work/expect/$name.rules"
+  cp "$fix/drawn.png" "$work/golden/$name.png"
+done
+# `norules` deliberately has no .rules file.
+cp "$fix/drawn.png" "$work/golden/norules.png"
+
+# A seed one byte over what an environment string can carry, and one at
+# exactly the limit (131072 less `BURL_UI_SEED_SQL=` and the NUL).
+head -c 131055 /dev/zero | tr '\0' 'x' >"$work/seed/bigseed.sql"
+head -c 131054 /dev/zero | tr '\0' 'x' >"$work/seed/bigseed-under.sql"
+
+# One harness run over one scenario. Prints the harness's output to
+# "$work/<case>.log" and returns its exit status.
+run() {
+  local name="$1" out="$2"
+  printf '%s\t-\n' "$name" >"$work/scenarios-$name.tsv"
+  BURL_UI="$work/burl-ui" SCENARIOS="$work/scenarios-$name.tsv" \
+    GOLDEN_DIR="$work/golden" OUT_DIR="$out" EXPECT_DIR="$work/expect" \
+    SEED_DIR="$work/seed" RENDER_RULES="$work/render-rules" \
+    REGION_DRAWN_CHECK="$work/region-drawn-check.sh" REGIONS_CR="$work/regions.cr" \
+    DIFF_PIXELS="$diff_pixels" TEMPDIR_CHECK="$tempdir_check" \
+    bash "$harness" >>"$work/$name.log" 2>&1
+}
+
+failures=0
+expect() { # case, wanted rc (0 or nonzero), a line its output must contain
+  local name="$1" want="$2" line="$3" rc
+  run "$name" "$work/out-$name"
+  rc=$?
+  if [ "$want" = 0 ] && [ "$rc" -ne 0 ]; then
+    echo "FAIL case $name: harness exited $rc, wanted 0"; failures=$((failures + 1))
+  elif [ "$want" != 0 ] && [ "$rc" -eq 0 ]; then
+    echo "FAIL case $name: harness exited 0, wanted a refusal"; failures=$((failures + 1))
+  elif ! grep -qF -- "$line" "$work/$name.log"; then
+    echo "FAIL case $name: no line containing: $line"; failures=$((failures + 1))
+  else
+    echo "ok   case $name: rc $rc, \"$line\""
+    return 0
+  fi
+  sed 's/^/    /' "$work/$name.log"
+}
+
+expect ok 0 "1 render scenario(s) passed"
+expect noshot 1 "FAIL noshot: no screenshot produced"
+expect nonzero 1 "FAIL nonzero: burl-ui exited nonzero"
+expect blank 1 "FAIL blank: rendered 1 unique colour(s)"
+expect nomanifest 1 "FAIL nomanifest: no manifest produced"
+expect norules 1 "FAIL norules: no .rules at $work/expect/norules.rules"
+expect bigseed 1 "FAIL bigseed: seed is 131055 bytes, over the 131054"
+expect bigseed-under 0 "1 render scenario(s) passed"
+expect shaderlog 0 "1 render scenario(s) passed"
+
+# #422: a first run that captures, then a second run into the SAME
+# output directory in which the capture does not happen. The second must
+# not pass on the first run's picture.
+if run stale "$work/out-stale" && touch "$fix/stale.second" && ! run stale "$work/out-stale" \
+   && grep -qF "FAIL stale: no screenshot produced" "$work/stale.log"; then
+  echo "ok   case stale: the second run in a reused directory refused"
+else
+  echo "FAIL case stale: a reused output directory passed a capture that did not happen"
+  failures=$((failures + 1))
+  sed 's/^/    /' "$work/stale.log"
+fi
+
+if [ "$failures" -gt 0 ]; then
+  echo "harness-selftest: $failures case(s) failed"
+  exit 1
+fi
+echo "harness-selftest: every case refused (or passed) for its own reason"
