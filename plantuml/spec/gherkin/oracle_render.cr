@@ -53,8 +53,11 @@ module OracleRender
     # Boxes, none last (a last box's canvas is 1.2026.8's, ruling I).
     "box \"one\"\nparticipant A\nparticipant B\nend box\nparticipant C\nA -> C : x",
     "box \"outer\"\nbox \"inner\"\nparticipant A\nend box\nparticipant B\nend box\nparticipant C\nA -> C : x",
-    "box \"s\"\nparticipant A\nend box\nparticipant B\nA -> A : self loop label\nA -> B",
-    "box \"n\"\nparticipant A\nend box\nparticipant B\nnote left of A : a note\nA -> B",
+    # A self-loop or a left note on a box's first column was here until
+    # 2026-10-12: the box now clears it as 1.2026.8 does (#2791, Paul
+    # 2026-10-11: pictures target 1.2026.8), so this live 1.2026.3 corpus
+    # cannot hold it. render_spec checks those shapes against recorded
+    # 1.2026.8 SVGs (`box-self-2791`, `box-note-left-first-column`).
     "box \"f\"\nparticipant A\nend box\nparticipant B\n[-> A : found\nA ->] : lost",
     "skinparam BoxPadding 30\nbox \"one\"\nparticipant A\nend box\nparticipant B\nA -> B : x",
     "box \"a much longer outer title\"\nbox \"in\"\nparticipant A\nend box\nparticipant B\nend box\nparticipant C\nA -> C : x",

@@ -2,6 +2,7 @@ require "../plantuml"
 require "./render"
 require "./pdf"
 require "./png"
+require "./source_text"
 
 module PlantUML
   # The `plantuml` command line (plan 318, slice 7): PlantUML's own
@@ -86,17 +87,29 @@ module PlantUML
         stdout.puts "burl plantuml #{VERSION} (a PlantUML sequence-diagram replacement; https://sr.ht/~ninjapanzer/burl)"
         return 0
       end
-      return syntax(stdin.gets_to_end, stdout) if opts.syntax?
+      return syntax(read(stdin), stdout) if opts.syntax?
       unless opts.format.in?("svg", "utxt", "pdf", "png")
         stderr.puts "burl's plantuml does not draw #{opts.format.upcase} yet: use -tpng, -tsvg, -tutxt or -tpdf"
         return 1
       end
-      return pipe(stdin.gets_to_end, opts.format, stdout, stderr) if opts.pipe?
+      return pipe(read(stdin), opts.format, stdout, stderr) if opts.pipe?
       if opts.files.empty?
         stderr.puts "usage: plantuml [-tpng|-tsvg|-tutxt|-tpdf] [-o DIR] FILE... | -pipe | -syntax | -version"
         return 1
       end
       opts.files.max_of { |f| file(f, opts, stderr) }
+    end
+
+    # A source as the oracle reads it: malformed UTF-8 drawn as U+FFFD
+    # (`SourceText.decode`), never a crash in the parser's regexes.
+    def self.read(io : IO) : String
+      buf = IO::Memory.new
+      IO.copy(io, buf)
+      SourceText.decode(buf.to_slice)
+    end
+
+    def self.read_file(path : String) : String
+      SourceText.decode(File.open(path, &.getb_to_end))
     end
 
     def self.options(args : Array(String)) : Options
@@ -298,7 +311,7 @@ module PlantUML
     end
 
     def self.file(path : String, opts : Options, stderr : IO) : Int32
-      bs = blocks(File.read(path), file: true)
+      bs = blocks(read_file(path), file: true)
       if bs.empty?
         stderr.puts "Warning: no image in #{path}", "No diagram found"
         return 100

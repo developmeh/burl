@@ -626,6 +626,7 @@ module PlantUML::Render
       BoxFrame.prepare(ctx)
       @d.elements.each_with_index { |el, i| Tiles.build(el, i, ctx).try { |t| ctx.add(t) } }
       tiles = ctx.top_tiles
+      BoxFrame.clear(ctx, tiles)
       solve_x(ctx, tiles)
       body_h = solve_y(ctx, tiles) + BODY_BOTTOM
       spans = Pages.spans(tiles, body_h)
@@ -682,9 +683,25 @@ module PlantUML::Render
       cols = ctx.columns
       extents = [] of {Float64, Float64}
       tiles.each { |t| t.each_tile { |u| u.extent(ctx).try { |e| extents << e } } }
-      ctx.box_frames.each { |b| extents << b.extent(ctx, tiles) }
+      ctx.box_frames.each { |b| extents << b.extent }
       min_x = ([0.0] + extents.map(&.[0])).min
       max_x = (cols.map(&.right) + extents.map(&.[1])).max
+      # A cleared box frame (#2791) can be wider than everything this
+      # canvas measures: its edge column's margin is read before the solve,
+      # and a self-loop or another note can then push that column out from
+      # under the note that set it. 1.2026.8 never draws a frame past its
+      # canvas; there its canvas reaches the frame (burl-ff, 2026-10-14: 283
+      # against 290, 449 against 530, 259 against 263 with no self-loop),
+      # by a rule not yet found in its source (318's backlog, note 453). So
+      # a frame that would be drawn past this canvas's edge is refused by
+      # name, never drawn clipped. Every frame 1.2026.8 was measured to
+      # draw inside its canvas still is here. Only the right edge can pass:
+      # the solve keeps a box's first column at least its margin past the
+      # origin (`BoxFrame#constrain`), and `min_x` is at most 0.
+      ctx.box_frames.each do |b|
+        next unless b.pos_e + BoxFrame::INSET > max_x + CANVAS_MARGIN + 1e-6
+        raise Refused.new("a box frame wider than the canvas measures (1.2026.8's canvas there is unmeasured)", b.box.line_number)
+      end
       head_h = cols.max_of?(&.head_pref) || 0.0
       # Boxes push everything down by their deepest stack of titles, and
       # the canvas by 10 more (`SequenceDiagramFileMakerTeoz`:

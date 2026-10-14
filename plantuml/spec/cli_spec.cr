@@ -217,6 +217,76 @@ describe "the plantuml command line (slice 7)" do
     end
   end
 
+  # Measured on 1.2026.3, 2026-10-11, pipe and file mode, -tsvg and
+  # -tutxt alike. Before `SourceText` every one of these crashed in a
+  # regex ("UTF-8 error"), exit 1 with no output.
+  describe "input that is not UTF-8" do
+    surrogate = String.build do |io|
+      io << "@startuml\nA -> B : x"
+      io.write(Bytes[0xED, 0xA0, 0x80])
+      io << "y\n@enduml\n"
+    end
+    utf16 = ->(le : Bool, bom : Bool) do
+      io = IO::Memory.new
+      io.write(le ? Bytes[0xFF, 0xFE] : Bytes[0xFE, 0xFF]) if bom
+      "@startuml\nA -> B : hello\n@enduml\n".each_char do |c|
+        io.write(le ? Bytes[c.ord.to_u8, 0] : Bytes[0, c.ord.to_u8])
+      end
+      String.new(io.to_slice)
+    end
+    utf16s = {"le" => utf16.call(true, false), "be" => utf16.call(false, false),
+              "le-bom" => utf16.call(true, true), "be-bom" => utf16.call(false, true)}
+
+    it "draws a malformed sequence as U+FFFD, exit 0, piped or from a file" do
+      %w(svg utxt).each do |t|
+        r = CLISpec.run(["-t#{t}", "-pipe"], surrogate)
+        {t, r.rc, r.stderr}.should eq({t, 0, ""})
+        r.stdout.should contain(t == "svg" ? "x&#65533;y" : "x�y")
+        CLISpec.in_dir({"s.puml" => surrogate}) do |dir|
+          {t, CLISpec.run(["-t#{t}", File.join(dir, "s.puml")]).rc}.should eq({t, 0})
+          File.read(File.join(dir, "s.#{t}")).should contain(t == "svg" ? "x&#65533;y" : "x�y")
+        end
+      end
+    end
+
+    # The seam with file mode's BOM reading: a malformed byte sends the
+    # whole source down `SourceText.decode`'s slow path, which must keep
+    # the leading EF BB BF as U+FEFF for `CLI.bare` to find @startuml
+    # behind it. Measured on 1.2026.3, 2026-10-14: exit 0, `bombad.svg`,
+    # labelled x&#65533;y.
+    it "reads a BOM'd file with a malformed byte in it, as the oracle does" do
+      text = String.build do |io|
+        io.write(Bytes[0xEF, 0xBB, 0xBF])
+        io << "@startuml\nA -> B : x"
+        io.write(Bytes[0xED, 0xA0, 0x80])
+        io << "y\n@enduml\n"
+      end
+      CLISpec.in_dir({"bombad.puml" => text}) do |dir|
+        r = CLISpec.run(["-tsvg", File.join(dir, "bombad.puml")])
+        {r.rc, Dir.children(dir).sort}.should eq({0, ["bombad.puml", "bombad.svg"]})
+        File.read(File.join(dir, "bombad.svg")).should contain(">x&#65533;y<")
+      end
+    end
+
+    it "refuses UTF-16 piped with an error picture, exit 200, with or without a BOM" do
+      utf16s.each do |name, text|
+        r = CLISpec.run(["-tsvg", "-pipe"], text)
+        {name, r.rc, r.stdout.includes?("<svg")}.should eq({name, 200, true})
+        r = CLISpec.run(["-tutxt", "-pipe"], text)
+        {name, r.rc, r.stdout.empty?}.should eq({name, 200, false})
+      end
+    end
+
+    it "finds no diagram in a UTF-16 file, exit 100, writing nothing" do
+      utf16s.each do |name, text|
+        CLISpec.in_dir({"u.puml" => text}) do |dir|
+          r = CLISpec.run(["-tsvg", File.join(dir, "u.puml")])
+          {name, r.rc, Dir.children(dir), r.stderr.lines.last?}.should eq({name, 100, ["u.puml"], "No diagram found"})
+        end
+      end
+    end
+  end
+
   describe "-syntax" do
     it "names the type and the participants per block, or the error and its line" do
       CLISpec.run(["-syntax"], CLISpec::TWO).stdout.lines.should eq(["SEQUENCE", "(2 participants)"] * 2)
