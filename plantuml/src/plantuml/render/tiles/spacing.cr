@@ -25,16 +25,16 @@ module PlantUML::Render
     end
 
     def height(ctx : Context) : Float64
-      ctx.measure.line_height(DIVIDER_SIZE) + BOX_PAD_Y + TILE_EXTRA
+      ctx.measure.line_height(ctx.font_size(nil, DIVIDER_SIZE)) + BOX_PAD_Y + TILE_EXTRA
     end
 
     private def text_width(ctx : Context) : Float64
-      ctx.measure.width(@divider.text, DIVIDER_SIZE, bold: true)
+      ctx.measure.width(@divider.text, ctx.font_size(nil, DIVIDER_SIZE), bold: true)
     end
 
     # tw': the text as the oracle sizes the box, with one more space.
     private def boxed_width(ctx : Context) : Float64
-      text_width(ctx) + ctx.measure.width(" ", DIVIDER_SIZE)
+      text_width(ctx) + ctx.measure.width(" ", ctx.font_size(nil, DIVIDER_SIZE))
     end
 
     def extent(ctx : Context) : {Float64, Float64}?
@@ -46,10 +46,10 @@ module PlantUML::Render
       left, right = layout.left_border, layout.right_border
       top = layout.cy(@top)
       line = top + height(ctx) / 2 - 1
-      lh = ctx.measure.line_height(DIVIDER_SIZE)
+      lh = ctx.measure.line_height(ctx.font_size(nil, DIVIDER_SIZE))
       box_w = boxed_width(ctx) + BOX_PAD_X
       box = Rect.new((left + right) / 2 - box_w / 2, top + BOX_TOP, box_w, lh + BOX_PAD_Y)
-      text = TextRun.new(@divider.text, box.x + TEXT_X, box.y + 4 + ctx.measure.ascent(DIVIDER_SIZE), text_width(ctx), DIVIDER_SIZE)
+      text = TextRun.new(@divider.text, box.x + TEXT_X, box.y + 4 + ctx.measure.ascent(ctx.font_size(nil, DIVIDER_SIZE)), text_width(ctx), ctx.font_size(nil, DIVIDER_SIZE))
       Draw.divider(sink.body, left, right, line, box, text, layout.paints)
     end
 
@@ -100,7 +100,7 @@ module PlantUML::Render
     end
 
     def height(ctx : Context) : Float64
-      @spacer.text ? ctx.measure.line_height(DELAY_SIZE) + LABEL_PAD : BARE
+      @spacer.text ? ctx.measure.line_height(ctx.font_size(nil, DELAY_SIZE)) + LABEL_PAD : BARE
     end
 
     def place(ctx : Context, top : Float64) : Float64
@@ -118,7 +118,7 @@ module PlantUML::Render
     # under 1.2026.3 and 1.2026.8).
     def extent(ctx : Context) : {Float64, Float64}?
       mid = (ctx.columns.first.centre + ctx.columns.last.centre) / 2
-      w = written.try { |t| ctx.measure.width(t, DELAY_SIZE) } || 0.0
+      w = written.try { |t| ctx.measure.width(t, ctx.font_size(nil, DELAY_SIZE)) } || 0.0
       {mid - w / 2, mid + w / 2}
     end
 
@@ -135,7 +135,7 @@ module PlantUML::Render
       s = text.lstrip(' ')
       lead = text[0, text.size - s.size]
       s = s.rstrip(' ')
-      s.empty? ? {text, 0.0} : {s, ctx.measure.width(lead, DELAY_SIZE)}
+      s.empty? ? {text, 0.0} : {s, ctx.measure.width(lead, ctx.font_size(nil, DELAY_SIZE))}
     end
 
     # The label as written, with a label of spaces alone in U+00A0, as the
@@ -150,9 +150,9 @@ module PlantUML::Render
       ctx = layout.context
       label, lead = drawn(ctx, text)
       mid = (layout.columns.first.x + layout.columns.last.x) / 2
-      y = layout.cy(@top) + LABEL_TOP + ctx.measure.ascent(DELAY_SIZE)
-      x = mid - ctx.measure.width(text, DELAY_SIZE) / 2 + lead
-      Draw.text(sink.body, TextRun.new(label, x, y, ctx.measure.width(label, DELAY_SIZE), DELAY_SIZE), fill: layout.paints.delay_font)
+      y = layout.cy(@top) + LABEL_TOP + ctx.measure.ascent(ctx.font_size(nil, DELAY_SIZE))
+      x = mid - ctx.measure.width(text, ctx.font_size(nil, DELAY_SIZE)) / 2 + lead
+      Draw.text(sink.body, TextRun.new(label, x, y, ctx.measure.width(label, ctx.font_size(nil, DELAY_SIZE)), ctx.font_size(nil, DELAY_SIZE)), fill: layout.paints.delay_font)
     end
   end
 
@@ -181,4 +181,15 @@ module PlantUML::Render
       bold(l, t, fill: p.divider_font)
     end
   end
+end
+
+module PlantUML::Render
+  # Every text here is drawn at `defaultFontSize` when it is set (07, T46),
+  # and exactly as before under `defaultTextAlignment center` (T58): it
+  # moves no text of these (measured 2026-10-11 on 1.2026.3 and 1.2026.8,
+  # plan 318 lane-puml-geom6).
+  FontSizes.honours(Divider)
+  TextAlignment.honours(Divider)
+  FontSizes.honours(Spacer)
+  TextAlignment.honours(Spacer)
 end

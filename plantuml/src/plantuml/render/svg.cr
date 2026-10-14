@@ -33,9 +33,9 @@ module PlantUML::Render
         else
           background = doc.background.try { |b| "background:#{a(b)};" }
           io << %(<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" contentStyleType="text/css" )
-          io << %(data-diagram-type="#{a(doc.kind)}" height="#{h}px" preserveAspectRatio="none" )
+          io << %(data-diagram-type="#{a(doc.kind)}" height="#{num(doc.exact_height)}px" preserveAspectRatio="none" )
           io << %(style="width:#{w}px;height:#{h}px;#{background}" version="1.1" viewBox="0 0 #{w} #{h}" )
-          io << %(width="#{w}px" zoomAndPan="magnify"><defs/><g>)
+          io << %(width="#{num(doc.exact_width)}px" zoomAndPan="magnify"><defs/><g>)
           doc.items.each { |p| element(io, p) }
           io << %(</g></svg>)
         end

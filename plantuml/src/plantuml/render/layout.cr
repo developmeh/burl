@@ -496,7 +496,6 @@ module PlantUML::Render
       MessageTile.strict?(d)
       TextAlignment.check(d)
       Shadowing.check(d)
-      NoteSkinparams.check(d)
       {"title" => d.title, "header" => d.header, "footer" => d.footer, "caption" => d.caption}.each do |what, value|
         raise Refused.new(what) if value
       end
@@ -541,10 +540,15 @@ module PlantUML::Render
       lines << Heads::Line.new(p.name, @measure.width(p.name, ps))
     end
 
-    # `skinparam MinClassWidth N` (07, T55), 0 when not set.
     private def min_class_width : Float64
+      LayoutPass.min_class_width(@d)
+    end
+
+    # `skinparam MinClassWidth N` (07, T55), 0 when not set. A folded
+    # note's text reads it too (`NoteTile`).
+    def self.min_class_width(d : Diagram) : Float64
       v = nil
-      @d.skinparams.each { |k, value| v = value if Skinparam.normalize(k) == "minclasswidth" }
+      d.skinparams.each { |k, value| v = value if Skinparam.normalize(k) == "minclasswidth" }
       return 0.0 unless v
       n = v.strip.to_i? || raise Refused.new("skinparam MinClassWidth #{v}")
       raise Refused.new("skinparam MinClassWidth #{v}") if n < 0
@@ -558,7 +562,7 @@ module PlantUML::Render
       # columns, 79 wide, measured 2026-10-05).
       columns = UnlinkedFold.columns(@d).map_with_index do |p, i|
         lines = head_lines(p)
-        w, pref = Heads.size(p.kind, lines.max_of(&.width), lines.size * @measure.line_height(name_size(p.kind)), min_class_width)
+        w, pref = Heads.size(p.kind, lines.max_of(&.width), lines.size * @measure.line_height(name_size(p.kind)), min_class_width, Heads.actor_style(@d))
         Column.new(p, i, w, pref)
       end
       ctx = Context.new(@d, @measure, columns)
@@ -660,11 +664,11 @@ module PlantUML::Render
                else
                  Heads.box(kind, c.left + ox, CANVAS_MARGIN + e1 + head_h - c.head_pref, c.width, c.head_pref)
                end
-      c.head_texts = Heads.texts(kind, c.head, false, lines, @measure, ps)
+      c.head_texts = Heads.texts(kind, c.head, false, lines, @measure, ps, Heads.actor_style(@d))
       if @d.footbox?
         foot = Heads.box(kind, c.left + ox, oy + ymax, c.width, c.head_pref)
         c.foot = foot
-        c.foot_texts = Heads.texts(kind, foot, true, lines, @measure, ps)
+        c.foot_texts = Heads.texts(kind, foot, true, lines, @measure, ps, Heads.actor_style(@d))
       end
       c.x = c.centre + ox
       # Lifelines are drawn whole and clipped to the page, which reaches 1

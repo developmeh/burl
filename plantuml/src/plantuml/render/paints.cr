@@ -194,10 +194,13 @@ module PlantUML::Render
 
     # ---- pages
 
-    # The separator between pages (1.2026.8's, ruling I). Not measured
-    # under any skinparam: 1.2026.3 draws no separator, and the flake has
-    # no 1.2026.8. It takes only monochrome, which Java's `ColorMapper`
-    # applies to every colour drawn.
+    # The separator between pages (1.2026.8's, ruling I; 1.2026.3 draws
+    # none). It takes only monochrome, which Java's `ColorMapper` applies
+    # to every colour drawn: measured on the 1.2026.8 jar on 2026-10-11
+    # (plan 318, lane-puml-geom6), it stays `#181818` under
+    # `sequenceNewpageSeparatorColor`, `ArrowColor`, `LineColor`, the
+    # lifeline, divider, group, background and font colours and
+    # `monochrome true`, and is `#E7E7E7` under `monochrome reverse`.
     getter page_rule : DL::Paint { DL::Paint.new(stroke: DL::Stroke.new(@skin.mono("#181818"), 0.5, [2.0, 2.0])) }
 
     # ---- the canvas

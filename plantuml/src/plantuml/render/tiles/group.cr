@@ -47,7 +47,18 @@ module PlantUML::Render
     end
 
     def header_height(ctx : Context) : Float64
-      ctx.measure.line_height(KEYWORD_SIZE) + 2
+      ctx.measure.line_height(ctx.font_size(nil, KEYWORD_SIZE)) + 2
+    end
+
+    # The room a second label takes below the tab: its height past 15, as
+    # `ComponentRoseGroupingHeader.getSuppHeightForComment` gives it (at
+    # 208af3a). The frame and everything under it move down by it, and the
+    # tab does not. At the default 11 pt (14.982) it is 0; from 12 pt
+    # (`defaultFontSize`) it is not: 12.24 at 20 (measured 2026-10-11,
+    # 1.2026.3, sizes 9 to 30, plan 318 lane-puml-geom6).
+    def comment_room(ctx : Context) : Float64
+      return 0.0 unless second
+      {ctx.measure.line_height(ctx.font_size(nil, LABEL_SIZE)) - 15, 0.0}.max
     end
 
     # The tab is sized by `group`'s first label as written, with the
@@ -56,7 +67,7 @@ module PlantUML::Render
     # tabs 66.42, 69.80 and 73.18 wide, a space apiece), while its text
     # is drawn trimmed.
     def tab_width(ctx : Context) : Float64
-      ctx.measure.width(keyword + label_trailer, KEYWORD_SIZE, bold: true) + TAB_LEFT + TAB_RIGHT
+      ctx.measure.width(keyword + label_trailer, ctx.font_size(nil, KEYWORD_SIZE), bold: true) + TAB_LEFT + TAB_RIGHT
     end
 
     private def label_trailer : String
@@ -67,12 +78,12 @@ module PlantUML::Render
 
     # A14: the tab, then 15 and the second label if there is one.
     def header_width(ctx : Context) : Float64
-      tab_width(ctx) + (second.try { |s| SECOND_GAP + ctx.measure.width(s, LABEL_SIZE, bold: true) } || 0.0)
+      tab_width(ctx) + (second.try { |s| SECOND_GAP + ctx.measure.width(s, ctx.font_size(nil, LABEL_SIZE), bold: true) } || 0.0)
     end
 
     def place(ctx : Context, top : Float64) : Float64
       @top = top
-      y = top + MARGIN_Y + header_height(ctx) + BODY_GAP
+      y = top + MARGIN_Y + header_height(ctx) + comment_room(ctx) + BODY_GAP
       first = y
       @children.each { |c| y += c.place(ctx, y) }
       @body = y - first
@@ -80,7 +91,7 @@ module PlantUML::Render
     end
 
     def height(ctx : Context) : Float64
-      header_height(ctx) + @body + TILE_EXTRA
+      header_height(ctx) + comment_room(ctx) + @body + TILE_EXTRA
     end
 
     # A15's x extent of the children, in body x once x is solved: a
@@ -161,7 +172,7 @@ module PlantUML::Render
       right = {hi + MARGIN_X, left + header_width(ctx) + MARGIN_X}.max
       @children.each do |c|
         next unless c.is_a?(ElseTile) && (l = c.label)
-        right = {right, left + ElseTile::LABEL_X + ctx.measure.width(l, LABEL_SIZE, bold: true) + ElseTile::LABEL_END}.max
+        right = {right, left + ElseTile::LABEL_X + ctx.measure.width(l, ctx.font_size(nil, LABEL_SIZE), bold: true) + ElseTile::LABEL_END}.max
       end
       {left, right}
     end
@@ -324,20 +335,20 @@ module PlantUML::Render
       left, right = frame_x(ctx)
       hh = header_height(ctx)
       top = layout.cy(@top) + MARGIN_Y
-      frame = Rect.new(layout.cx(left), top, right - left, hh + @body + BODY_GAP)
+      frame = Rect.new(layout.cx(left), top, right - left, hh + comment_room(ctx) + @body + BODY_GAP)
       tab = Rect.new(frame.x, top, tab_width(ctx), hh)
-      kw = TextRun.new(keyword, frame.x + TAB_LEFT, top + 1 + ctx.measure.ascent(KEYWORD_SIZE),
-        ctx.measure.width(keyword, KEYWORD_SIZE, bold: true), KEYWORD_SIZE)
+      kw = TextRun.new(keyword, frame.x + TAB_LEFT, top + 1 + ctx.measure.ascent(ctx.font_size(nil, KEYWORD_SIZE)),
+        ctx.measure.width(keyword, ctx.font_size(nil, KEYWORD_SIZE), bold: true), ctx.font_size(nil, KEYWORD_SIZE))
       sec = second.try do |s|
-        TextRun.new(s, tab.right + SECOND_GAP, top + 2 + ctx.measure.ascent(LABEL_SIZE),
-          ctx.measure.width(s, LABEL_SIZE, bold: true), LABEL_SIZE)
+        TextRun.new(s, tab.right + SECOND_GAP, top + 2 + ctx.measure.ascent(ctx.font_size(nil, LABEL_SIZE)),
+          ctx.measure.width(s, ctx.font_size(nil, LABEL_SIZE), bold: true), ctx.font_size(nil, LABEL_SIZE))
       end
       elses = @children.compact_map do |c|
         next unless c.is_a?(ElseTile)
         line = layout.cy(c.top) + ElseTile::LINE_TOP
         label = c.label.try do |l|
-          TextRun.new(l, frame.x + ElseTile::LABEL_X, line + 2 + ctx.measure.ascent(LABEL_SIZE),
-            ctx.measure.width(l, LABEL_SIZE, bold: true), LABEL_SIZE)
+          TextRun.new(l, frame.x + ElseTile::LABEL_X, line + 2 + ctx.measure.ascent(ctx.font_size(nil, LABEL_SIZE)),
+            ctx.measure.width(l, ctx.font_size(nil, LABEL_SIZE), bold: true), ctx.font_size(nil, LABEL_SIZE))
         end
         {line, label}
       end
@@ -389,7 +400,7 @@ module PlantUML::Render
     end
 
     def height(ctx : Context) : Float64
-      (label ? ctx.measure.line_height(GroupTile::LABEL_SIZE) : 0.0) + 2 + 4
+      (label ? ctx.measure.line_height(ctx.font_size(nil, GroupTile::LABEL_SIZE)) : 0.0) + 2 + 4
     end
   end
 
@@ -451,4 +462,15 @@ module PlantUML::Render
       end
     end
   end
+end
+
+module PlantUML::Render
+  # Every text here is drawn at `defaultFontSize` when it is set (07, T46),
+  # and exactly as before under `defaultTextAlignment center` (T58): it
+  # moves no text of these (measured 2026-10-11 on 1.2026.3 and 1.2026.8,
+  # plan 318 lane-puml-geom6).
+  FontSizes.honours(GroupStart)
+  TextAlignment.honours(GroupStart)
+  FontSizes.honours(GroupElse)
+  TextAlignment.honours(GroupElse)
 end

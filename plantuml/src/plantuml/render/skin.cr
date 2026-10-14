@@ -172,8 +172,9 @@ module PlantUML::Render
     # by key* (`sequenceArrowColor` and `arrowColor` are one key here).
     # `KEYS` says what a key reaches; this says which the shard honours.
     # The rest of `KEYS` is refused by name as any undrawn key is: a key
-    # that only colours a refused element, one that changes nothing (`actorRoundCorner`), one that moves something
-    # (`actorBorderThickness`).
+    # that only colours a refused element (`hyperlinkColor`), one that
+    # moves something (`actorBorderThickness`). One that changes nothing
+    # is in `IGNORED`.
     DRAWN = Set(String).new
 
     KINDS.each do |k|
@@ -217,8 +218,22 @@ module PlantUML::Render
     # 2026-10-11, plan 318 lane-puml-stereo; `participantRoundCorner 20`
     # and `noteBorderColor red`, the controls, both moved). Unqualified
     # only: a `<<stereotype>>` form of one is unmeasured.
+    #
+    # The second row is the rest of 07's "no change" keys, measured the
+    # same way on 2026-10-11 (plan 318, lane-puml-geom6) on a diagram
+    # drawing every glyph kind, a note of each shape, a stereotyped rnote,
+    # a link and a `newpage`: byte for byte the plain SVG, both pages, on
+    # both versions (`hyperlinkColor red` and `noteShadowing true`, the
+    # controls, both moved). Neither version draws a note's stereotype in
+    # any form, so `rnoteStereotypeFontColor` has nothing to colour; and
+    # 1.2026.8's page separator keeps `#181818` under
+    # `sequenceNewpageSeparatorColor`.
     IGNORED = %w(actorroundcorner noteborderstyle noteroundcorner hnotestereotypefontcolor
-      arrowheadcolor sequencelifelineborderthickness queuediagonalcorner)
+      arrowheadcolor sequencelifelineborderthickness queuediagonalcorner) +
+              %w(boundaryroundcorner controlroundcorner databaseroundcorner entityroundcorner queueroundcorner
+                hnoteroundcorner actordiagonalcorner boundarydiagonalcorner controldiagonalcorner
+                databasediagonalcorner entitydiagonalcorner hnotediagonalcorner rnotediagonalcorner
+                notediagonalcorner rnotestereotypefontcolor sequencenewpageseparatorcolor)
 
     def self.ignored?(key : String) : Bool
       IGNORED.includes?(Skinparam.normalize(key))

@@ -564,9 +564,68 @@ describe "skinparams measured to change nothing" do
     end
   end
 
-  it "still refuses a key it has not measured, by name" do
-    PlantUML::Render::Skin.ignored?("hnoteRoundCorner").should be_false
-    expect_raises(PlantUML::Render::Refused, "skinparam hnoteRoundCorner") { ColourSpec.shard("skinparam hnoteRoundCorner 20\n#{base}") }
+  # `hyperlinkColor` colours a link's text on both versions (measured
+  # 2026-10-11), and the shard refuses links, so it is not ignored.
+  it "still refuses a key that draws something, by name" do
+    PlantUML::Render::Skin.ignored?("hyperlinkColor").should be_false
+    expect_raises(PlantUML::Render::Refused, "skinparam hyperlinkColor") { ColourSpec.shard("skinparam hyperlinkColor red\n#{base}") }
+  end
+end
+
+# The rest of 07's "no change" keys (plan 318, lane-puml-geom6,
+# 2026-10-11), on a diagram that draws what each could reach: every
+# glyph kind, a note of each shape, a self-message and a `newpage`. The
+# measurement is in the fixtures: each version's SVG with all of them set
+# is its plain SVG, both pages, but for the source instruction
+# (`o3/`, `o8/skinparam-noop-glyphs*.svg`). Each key was also measured
+# alone, with the same result; `noteShadowing true`, the control, moves
+# everything 3 right.
+describe "the remaining skinparams measured to change nothing" do
+  base = "actor Ac\nboundary Bd\ncontrol Ct\ndatabase Db\nentity En\nqueue Qu\nparticipant P\nAc -> Bd : hi\nCt -> Db : x\n" \
+         "En -> Qu : y\nnote left of Ac : a note\nhnote over Bd : an hnote\nrnote right of Qu : an rnote\nP -> P : self\n" \
+         "newpage\nAc -> Bd : p2"
+  keys = {"boundaryRoundCorner 20", "controlRoundCorner 20", "databaseRoundCorner 20", "entityRoundCorner 20",
+          "queueRoundCorner 20", "hnoteRoundCorner 20", "actorDiagonalCorner 10", "boundaryDiagonalCorner 10",
+          "controlDiagonalCorner 10", "databaseDiagonalCorner 10", "entityDiagonalCorner 10", "hnoteDiagonalCorner 10",
+          "rnoteDiagonalCorner 10", "noteDiagonalCorner 10", "rnoteStereotypeFontColor red", "noteShadowing false",
+          "sequenceNewpageSeparatorColor red"}
+  pages = ->(body : String) { PlantUML::Render::Svg.render_pages(PlantUML.parse(ColourSpec.source(body))) }
+  fixture = ->(v : String, name : String) { File.read(Path[__DIR__, "fixtures", "render", v, "#{name}.svg"]).sub(/<\?plantuml-src [^?]*\?>/, "") }
+  plain = pages.call(base)
+
+  it "is, on each version, the plain picture with every one of them set" do
+    {"o3", "o8"}.each do |v|
+      {"", "-p2"}.each do |p|
+        fixture.call(v, "skinparam-noop-glyphs-all#{p}").should eq(fixture.call(v, "skinparam-noop-glyphs#{p}"))
+      end
+    end
+  end
+
+  it "draws the plain diagram's pages as 1.2026.8 does" do
+    plain.size.should eq(2)
+    {"", "-p2"}.each_with_index do |p, i|
+      SvgGeometry.difference(fixture.call("o8", "skinparam-noop-glyphs#{p}"), plain[i]).should be_nil
+    end
+  end
+
+  keys.each do |kv|
+    it "accepts skinparam #{kv} and draws exactly what it draws without it" do
+      pages.call("skinparam #{kv}\n#{base}").should eq(plain)
+    end
+  end
+
+  # 1.2026.8's separator on `A -> B : x` / `newpage` / `A -> B : y`,
+  # measured 2026-10-11 under each key: from 10 to 66.046 at y 93.774.
+  it "draws the page separator in the colours 1.2026.8 does" do
+    {"" => "#181818", "skinparam sequenceNewpageSeparatorColor red\n" => "#181818", "skinparam ArrowColor red\n" => "#181818",
+     "skinparam monochrome true\n" => "#181818", "skinparam monochrome reverse\n" => "#E7E7E7"}.each do |k, colour|
+      svg = pages.call("#{k}A -> B : x\nnewpage\nA -> B : y").first
+      svg.should contain(%(<line style="stroke:#{colour};stroke-width:0.5;stroke-dasharray:2,2;" x1="10" x2="66.0459" y1="93.7739" y2="93.7739"/>))
+    end
+  end
+
+  it "refuses noteShadowing on, by name" do
+    expect_raises(PlantUML::Render::Refused, "skinparam noteShadowing true") { pages.call("skinparam noteShadowing true\n#{base}") }
   end
 end
 
