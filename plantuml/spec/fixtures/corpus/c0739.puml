@@ -1,0 +1,6 @@
+@startuml
+A -> B : x
+destroy B
+A -> B : y
+destroy B
+@enduml

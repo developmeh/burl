@@ -1,0 +1,5 @@
+@startuml
+break B1
+A -> B : m6
+end
+@enduml

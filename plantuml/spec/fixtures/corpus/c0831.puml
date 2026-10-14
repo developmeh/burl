@@ -1,0 +1,6 @@
+@startuml
+A -> B ++ : x
+B -> A : y
+destroy B
+A -> A : z is longer
+@enduml

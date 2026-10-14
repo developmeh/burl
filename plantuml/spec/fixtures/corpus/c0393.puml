@@ -1,0 +1,4 @@
+@startuml
+A -> B ++ : one
+activate B
+@enduml

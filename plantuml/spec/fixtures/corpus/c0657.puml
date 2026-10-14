@@ -1,0 +1,7 @@
+@startuml
+skinparam {
+  sequenceMessageAlign right
+}
+Bob --> Alice : ok
+Alice -> Bob : hello world
+@enduml

@@ -1,0 +1,4 @@
+@startuml
+Zed -> Amy
+participant Zed
+@enduml

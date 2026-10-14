@@ -1,0 +1,4 @@
+@startuml
+deactivate Bob
+Alice -> Bob : hi
+@enduml

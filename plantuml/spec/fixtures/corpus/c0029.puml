@@ -1,0 +1,5 @@
+@startuml
+/' open
+'/ Carol -> Dave : after close
+Alice -> Bob : hi
+@enduml

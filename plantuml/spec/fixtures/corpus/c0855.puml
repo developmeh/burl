@@ -1,0 +1,4 @@
+@startuml
+alt yes
+Alice -> Bob : hi
+@enduml

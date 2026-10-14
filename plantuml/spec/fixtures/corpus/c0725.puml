@@ -1,0 +1,8 @@
+@startuml
+skinparam sequenceMessageAlign center
+participant A
+participant B
+participant C
+A -> C : x
+C -> A : y
+@enduml

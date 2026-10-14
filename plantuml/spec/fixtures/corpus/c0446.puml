@@ -1,0 +1,5 @@
+@startuml
+!pragma teoz true
+alt never closed
+A -> B : m1
+@enduml

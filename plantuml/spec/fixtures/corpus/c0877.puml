@@ -1,0 +1,4 @@
+@startuml
+hide nothingatall
+Alice -> Bob : hi
+@enduml

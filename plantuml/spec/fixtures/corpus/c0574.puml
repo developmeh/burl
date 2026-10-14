@@ -1,0 +1,7 @@
+@startuml
+autonumber 1 "(0)"
+A -> B : one
+autonumber stop
+autonumber resume
+A -> B : two
+@enduml

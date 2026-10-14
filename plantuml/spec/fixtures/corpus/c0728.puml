@@ -1,0 +1,4 @@
+@startuml
+skinparam maxMessageSize 10
+A -> B : a much much longer label here
+@enduml

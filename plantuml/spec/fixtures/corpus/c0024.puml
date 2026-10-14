@@ -1,0 +1,6 @@
+@startuml
+/' a block
+Alice -> Bob : hidden
+comment '/
+Alice -> Bob : shown
+@enduml

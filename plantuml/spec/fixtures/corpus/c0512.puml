@@ -1,0 +1,4 @@
+@startuml
+autonewpage 1
+A -> B : m1
+@enduml

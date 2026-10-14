@@ -1,0 +1,7 @@
+@startuml
+!pragma teoz true
+A -> B : x
+create C
+A -> C ++ : new
+C -> A : back
+@enduml

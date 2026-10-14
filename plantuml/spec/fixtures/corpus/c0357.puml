@@ -1,0 +1,7 @@
+@startuml
+A -> B : one
+ACTIVATE B#red
+B -> A : two
+DEACTIVATE "B"
+activate C
+@enduml

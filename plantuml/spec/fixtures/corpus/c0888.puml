@@ -1,0 +1,4 @@
+@startuml
+!nosuchdirective
+Alice -> Bob : hi
+@enduml

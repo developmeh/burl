@@ -1,0 +1,5 @@
+@startuml
+show stereotype
+participant Alice <<Svc>>
+Alice -> Bob : hi
+@enduml

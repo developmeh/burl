@@ -1,0 +1,9 @@
+@startuml
+participant Z
+box "Mid"
+participant A
+end box
+participant Y
+Z -> A
+A -> Y
+@enduml

@@ -1,0 +1,8 @@
+@startuml
+A -> B : x
+alt ok
+loop inner
+A -> B : y
+end
+end
+@enduml

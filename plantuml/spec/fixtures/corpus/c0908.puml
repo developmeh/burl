@@ -1,0 +1,5 @@
+@startuml
+!startsub PART
+Alice -> Bob : hi
+!endsub
+@enduml

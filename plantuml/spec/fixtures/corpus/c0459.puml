@@ -1,0 +1,4 @@
+@startuml
+A -> B : m1
+ref A, B : no over
+@enduml

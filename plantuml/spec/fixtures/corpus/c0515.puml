@@ -1,0 +1,5 @@
+@startuml
+participant A
+A -> A : m
+noteleft : n
+@enduml

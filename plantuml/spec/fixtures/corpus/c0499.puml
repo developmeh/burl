@@ -1,0 +1,8 @@
+@startuml
+alt x
+A -> B : m1
+== inside ==
+...
+A -> B : m2
+end
+@enduml

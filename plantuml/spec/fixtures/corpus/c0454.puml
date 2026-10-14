@@ -1,0 +1,4 @@
+@startuml
+A -> B : m1
+ref over A, C : C is new
+@enduml

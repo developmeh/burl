@@ -1,0 +1,8 @@
+@startuml
+participant A
+participant B
+participant C
+participant D
+ref over A, D : spans all four
+ref over B, B, C : duplicate
+@enduml

@@ -1,0 +1,5 @@
+@startuml
+left header Left Head
+right footer Right Foot
+Alice -> Bob : hi
+@enduml

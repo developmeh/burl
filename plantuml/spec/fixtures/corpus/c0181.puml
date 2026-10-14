@@ -1,0 +1,5 @@
+@startuml
+participant A
+hide unlinked
+note over A : n
+@enduml

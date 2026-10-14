@@ -1,0 +1,6 @@
+@startuml
+!pragma teoz true
+{s} A -> B : x
+{e} B -> A : y
+{s} <-> {e} : dur
+@enduml

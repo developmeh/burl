@@ -1,0 +1,7 @@
+@startuml
+hide @unlinked
+participant A
+participant B
+participant C
+C -> B
+@enduml

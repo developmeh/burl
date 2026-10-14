@@ -1,0 +1,4 @@
+@startuml
+A -> B ++ #00FF00 : x
+B --> A -- : y
+@enduml

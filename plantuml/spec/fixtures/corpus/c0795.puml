@@ -1,0 +1,8 @@
+@startuml
+!pragma teoz true
+participant A
+participant B
+participant C
+loop c1
+end
+@enduml

@@ -1,0 +1,4 @@
+@startuml
+!pragma teoz true
+A -> B : a much much longer label here
+@enduml

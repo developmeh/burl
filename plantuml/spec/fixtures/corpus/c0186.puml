@@ -1,0 +1,4 @@
+@startuml
+participant "Foo-Bar"
+Foo-Bar -> Baz
+@enduml

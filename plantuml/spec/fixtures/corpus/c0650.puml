@@ -1,0 +1,7 @@
+@startuml
+skinparam sequence_message_align right
+participant Alice
+participant Bob
+Alice -> Bob : hello world
+Bob --> Alice : ok
+@enduml

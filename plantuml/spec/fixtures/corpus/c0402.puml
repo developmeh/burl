@@ -1,0 +1,7 @@
+@startuml
+A -> B : one
+note right: n
+activate B
+B -> A : two
+deactivate B
+@enduml

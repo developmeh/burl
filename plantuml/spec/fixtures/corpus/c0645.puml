@@ -1,0 +1,8 @@
+@startuml
+skinparam sequenceReferenceAlign right
+participant Alice
+participant Bob
+participant Carol
+Alice -> Carol : hi
+ref over Alice, Carol : x
+@enduml

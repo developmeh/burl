@@ -1,0 +1,6 @@
+@startuml
+activate B
+A -> B : m
+return
+A -> B : later
+@enduml

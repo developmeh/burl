@@ -1,0 +1,5 @@
+@startuml
+[->> A : x
+[-\ A : y
+[-/ A : z
+@enduml

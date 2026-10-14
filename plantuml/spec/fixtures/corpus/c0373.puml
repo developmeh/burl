@@ -1,0 +1,6 @@
+@startuml
+alt x
+  A -> B : in
+end
+return
+@enduml

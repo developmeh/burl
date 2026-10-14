@@ -1,0 +1,9 @@
+@startuml
+skinparam sequenceBoxPadding 30
+box "B1"
+participant Alice
+participant Bob
+end box
+participant Carol
+Alice -> Carol : hi
+@enduml

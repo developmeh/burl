@@ -1,0 +1,9 @@
+@startuml
+A -> B : m
+note over A [[http://x.example/p]] : text
+note over A #pink [[http://x.example/q label]] : text
+hnote over A, B [[http://x.example/r]]
+text
+end note
+note left [[http://x.example/s]] : text
+@enduml

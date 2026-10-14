@@ -1,0 +1,5 @@
+@startuml
+par P1
+A -> B : m4
+end
+@enduml

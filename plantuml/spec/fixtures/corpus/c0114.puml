@@ -1,0 +1,5 @@
+@startuml
+participant "Long" as L order 5 #red
+participant Other
+L -> Other
+@enduml

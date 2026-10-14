@@ -5,6 +5,27 @@ module PlantUML::Render
   class Unmeasurable < Exception
   end
 
+  # The first combining mark in a text, or nil: what an output that
+  # places glyphs itself (PDF, PNG) must refuse until it shapes marks.
+  # 1.2026.8's PNG (Java, through HarfBuzz) applies Noto Sans's GSUB
+  # `ccmp` and GPOS `mark`/`mkmk`; placing a zero-advance mark at the pen
+  # does not reproduce them. Measured 2026-10-11 (burl-66,
+  # lane-puml-metric): `a` + U+0301 U+0301 U+0308 stacks at rows 60, 57
+  # and 54 in Java and overprints at 60; `o` + U+0302 lands 4 px right of
+  # Java's; `i` + U+0301 keeps its dot where Java draws a dotless i; an
+  # acute on `A` overlaps it where Java draws the `.case` mark. An SVG
+  # renderer shapes the text itself, so the SVG draws marks as written.
+  # Coordinator, 2026-10-11: refuse by name, naming the codepoint, until
+  # the shaping slice (plan 318's backlog) lands.
+  def self.unshaped_mark(text : String) : Char?
+    text.each_char.find(&.mark?)
+  end
+
+  # `U+0301`: a codepoint as a refusal names it.
+  def self.codepoint(c : Char) : String
+    "U+#{c.ord.to_s(16).upcase.rjust(4, '0')}"
+  end
+
   # One font's metrics, decoded from a table that
   # `tools/font_metrics.cr` generated: one line per run of consecutive
   # codepoints, the first in hex and then each advance in font units.

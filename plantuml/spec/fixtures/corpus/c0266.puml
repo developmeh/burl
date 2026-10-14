@@ -1,0 +1,4 @@
+@startuml
+Zed -> Amy : x
+Bob -> Zed : y
+@enduml

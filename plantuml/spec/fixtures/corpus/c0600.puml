@@ -1,0 +1,4 @@
+@startuml
+autonumber 5 "Step "
+A -> B : one
+@enduml

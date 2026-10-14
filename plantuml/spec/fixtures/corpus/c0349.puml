@@ -1,0 +1,5 @@
+@startuml
+autoactivate on
+A -> B : x
+B --> A : y
+@enduml

@@ -1,0 +1,4 @@
+@startuml
+!assume transparent dark
+Alice -> Bob : hi
+@enduml

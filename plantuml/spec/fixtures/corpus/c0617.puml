@@ -1,0 +1,6 @@
+@startuml
+autonumber 1 "<b>[00]"
+A -> B : one
+note right : after [%autonumber%]
+A -> B : two
+@enduml

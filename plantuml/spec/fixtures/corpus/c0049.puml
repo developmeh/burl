@@ -1,0 +1,7 @@
+@startuml
+title Hello
+header Head
+footer Foot
+caption Cap
+Alice -> Bob : hi
+@enduml

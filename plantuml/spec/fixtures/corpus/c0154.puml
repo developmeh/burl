@@ -1,0 +1,5 @@
+@startuml
+Alice -> Bob
+create Carl <<S>>
+Alice -> Carl
+@enduml

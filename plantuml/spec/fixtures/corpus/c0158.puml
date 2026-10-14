@@ -1,0 +1,6 @@
+@startuml
+participant Foo [
+first
+last]
+Foo -> X
+@enduml

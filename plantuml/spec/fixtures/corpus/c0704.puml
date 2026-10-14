@@ -1,0 +1,7 @@
+@startuml
+!pragma teoz true
+skinparam sequence {
+  ParticipantBorderThickness 4
+}
+Alice -> Bob : hi
+@enduml

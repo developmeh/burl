@@ -1,0 +1,5 @@
+@startuml
+A -> B : m1
+note top : top of arrow
+note bottom : bottom of arrow
+@enduml

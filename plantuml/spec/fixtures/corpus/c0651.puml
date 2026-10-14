@@ -1,0 +1,8 @@
+@startuml
+skinparam ArrowThickness 4
+skinparam sequenceArrowThickness 4
+participant Alice
+participant Bob
+Alice -> Bob : hello world
+Bob --> Alice : ok
+@enduml

@@ -1,0 +1,5 @@
+@startuml
+!pragma teoz true
+A -> B : x
+note right of A : a much much wider note text
+@enduml

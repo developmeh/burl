@@ -1,0 +1,6 @@
+@startuml
+!pragma teoz true
+A -> B : y
+destroy B
+destroy B
+@enduml

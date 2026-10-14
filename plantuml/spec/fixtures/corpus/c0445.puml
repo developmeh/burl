@@ -1,0 +1,6 @@
+@startuml
+alt never closed
+A -> B : m1
+loop also open
+B -> A : m2
+@enduml

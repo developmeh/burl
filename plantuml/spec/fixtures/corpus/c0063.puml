@@ -1,0 +1,4 @@
+@startuml
+title A \n B
+Alice -> Bob : hi
+@enduml

@@ -1,0 +1,6 @@
+@startuml
+autoactivate on
+A -> B : call
+B --> A : back
+return extra
+@enduml

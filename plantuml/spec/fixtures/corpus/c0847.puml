@@ -1,0 +1,7 @@
+@startuml
+par
+Alice -> Bob : a
+and
+Alice -> Carol : b
+end
+@enduml

@@ -1,0 +1,7 @@
+@startuml
+alt x
+A -> B : m1
+end
+note left : on the end of a group
+note over A : after the group
+@enduml

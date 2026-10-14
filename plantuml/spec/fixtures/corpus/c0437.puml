@@ -1,0 +1,5 @@
+@startuml
+opt three
+A -> B : m3
+end whatever words
+@enduml

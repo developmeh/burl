@@ -1,0 +1,3 @@
+@startuml
+"Long A" as LA -> B : x
+@enduml

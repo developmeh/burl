@@ -1,0 +1,6 @@
+@startuml
+alt open
+A -> B : m1
+end note
+A -> B : m2
+@enduml

@@ -1,0 +1,6 @@
+@startuml
+A -> B ++ : call
+return one
+return two
+return three
+@enduml

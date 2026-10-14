@@ -1,0 +1,4 @@
+@startuml
+skinparam style foo
+Alice -> Bob : hi
+@enduml

@@ -1,0 +1,4 @@
+@startuml
+note left : nothing to attach to
+A -> B : m1
+@enduml

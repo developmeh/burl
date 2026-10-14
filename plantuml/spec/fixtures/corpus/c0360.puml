@@ -1,0 +1,5 @@
+@startuml
+A -> B: one
+B -> C ** : new
+C -> A: hi
+@enduml

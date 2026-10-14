@@ -1,0 +1,7 @@
+@startuml
+center header
+H1
+H2
+endheader
+Alice -> Bob : hi
+@enduml

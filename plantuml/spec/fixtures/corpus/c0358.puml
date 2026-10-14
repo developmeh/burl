@@ -1,0 +1,6 @@
+@startuml
+A -> B ++ : call
+B -> C ++ : nested
+return inner
+return outer
+@enduml

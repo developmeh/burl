@@ -1,0 +1,6 @@
+@startuml
+A -> B ++ : call
+B -> C ++ : two
+deactivate
+deactivate
+@enduml

@@ -1,0 +1,4 @@
+@startuml
+!pragma graphviz_dot jdot
+Alice -> Bob : hi
+@enduml

@@ -1,0 +1,6 @@
+@startuml
+A -> B : m1
+note left : left of arrow
+B -> A : m2
+note right : right of arrow
+@enduml

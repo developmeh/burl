@@ -1,0 +1,6 @@
+@startuml
+header: Colon Head
+footer: Colon Foot
+caption: Colon Cap
+Alice -> Bob : hi
+@enduml

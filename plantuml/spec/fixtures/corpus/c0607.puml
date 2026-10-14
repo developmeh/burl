@@ -1,0 +1,4 @@
+@startuml
+autonumber 1 "<size:20>0"
+A -> B : one
+@enduml

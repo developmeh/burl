@@ -162,6 +162,41 @@ describe "PDF from the shard's SVG (slice 9a)" do
     end
   end
 
+  # Combining marks (`Render.unshaped_mark`): 1.2026.8 shapes them and
+  # the PDF does not, so any text carrying one is refused, naming the
+  # first. Stacked, single and below-the-line marks alike; the same text
+  # without its marks is the control that the refusal is the mark's.
+  it "refuses a text with a combining mark, naming its codepoint" do
+    {
+      "xá́̈x" => "a combining mark, U+0301",
+      "xôx"   => "a combining mark, U+0302",
+      "xạ̣x"  => "a combining mark, U+0323",
+    }.each do |text, construct|
+      expect_raises(PlantUML::PDF::NotDrawn, construct) do
+        PDFSpec.page(60, 20, PDFSpec::DL::Text.new(text, 2.0, 15.0, 13.0, nil))
+      end
+    end
+    PDFSpec.page(60, 20, PDFSpec::DL::Text.new("xaáx", 2.0, 15.0, 13.0, nil)).should start_with("%PDF-1.7\n")
+  end
+
+  it "refuses a label with a combining mark in -tpdf, draws it in -tsvg, and draws a refusal quoting one" do
+    marked = "@startuml\nAlice -> Bob : xá́̈x\n@enduml\n"
+    o, e = IO::Memory.new, IO::Memory.new
+    PlantUML::CLI.run(["-tpdf", "-pipe"], IO::Memory.new(marked), o, e).should eq(200)
+    e.to_s.should contain("a combining mark, U+0301")
+    PDFSpec.latin1(o.to_slice).should start_with("%PDF-1.7\n")
+    PlantUML::CLI.run(["-tsvg", "-pipe"], IO::Memory.new(marked), IO::Memory.new, IO::Memory.new).should eq(0)
+    # A parser refusal quoting a mark: its picture writes `<U+0301>`.
+    quoting = "@startuml\nskinparam ArrowColor réd\nAlice -> Bob : x\n@enduml\n"
+    o, e = IO::Memory.new, IO::Memory.new
+    PlantUML::CLI.run(["-tpdf", "-pipe"], IO::Memory.new(quoting), o, e).should eq(200)
+    PDFSpec.latin1(o.to_slice).should start_with("%PDF-1.7\n")
+    PlantUML::CLI.refusal_text(PlantUML::CLI::Refusal.new("x", 1, "réd")).should contain("réd")
+    PlantUML::CLI.refusal_list(PlantUML::CLI::Refusal.new("x", 1, "réd")).items.any? { |i|
+      i.is_a?(PlantUML::Render::DL::Text) && i.text.includes?("re<U+0301>d")
+    }.should be_true
+  end
+
   it "is what plantuml -tpdf writes, and a refusal an error PDF with exit 200" do
     o, e = IO::Memory.new, IO::Memory.new
     PlantUML::CLI.run(["-tpdf", "-pipe"], IO::Memory.new(PDFSpec::P02), o, e).should eq(0)

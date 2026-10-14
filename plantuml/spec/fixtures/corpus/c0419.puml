@@ -1,0 +1,5 @@
+@startuml
+critical C1
+A -> B : m7
+end
+@enduml

@@ -1,0 +1,7 @@
+@startuml
+participant Foo order 3 [
+body
+]
+participant Early order 1
+Foo -> X
+@enduml

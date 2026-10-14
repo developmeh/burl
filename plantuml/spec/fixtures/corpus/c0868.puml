@@ -1,0 +1,4 @@
+@startuml
+autonumber 1 1 "0.0.0"
+Alice -> Bob : hi
+@enduml

@@ -1,0 +1,4 @@
+@startuml
+scale 0
+Alice -> Bob : hi
+@enduml

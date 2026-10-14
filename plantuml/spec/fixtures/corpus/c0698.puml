@@ -1,0 +1,5 @@
+@startuml
+!pragma teoz true
+skinparam monochrome reverse
+Alice -> Bob : hi
+@enduml

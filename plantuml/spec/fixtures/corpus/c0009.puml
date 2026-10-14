@@ -1,0 +1,3 @@
+@STARTUML
+Alice -> Bob : hi
+@ENDUML

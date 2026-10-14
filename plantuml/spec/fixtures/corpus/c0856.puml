@@ -1,0 +1,5 @@
+@startuml
+Alice -> Bob : hi
+note over Alice
+never closed
+@enduml

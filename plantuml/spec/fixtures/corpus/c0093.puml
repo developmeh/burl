@@ -1,0 +1,5 @@
+@startuml
+participant Foo as Bar
+Bar -> X
+Foo -> X
+@enduml

@@ -1,0 +1,8 @@
+@startuml
+show unlinked
+hide unlinked
+participant Alice
+participant Bob
+participant Idle
+Alice -> Bob : hi
+@enduml

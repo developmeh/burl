@@ -1,0 +1,8 @@
+@startuml
+A -> B : m1
+ref over A, B
+  line one
+  line two
+end ref
+A -> B : m2
+@enduml

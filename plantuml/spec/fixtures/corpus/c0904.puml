@@ -1,0 +1,4 @@
+@startuml
+!theme plain
+Alice -> Bob : hi
+@enduml

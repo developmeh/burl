@@ -1,0 +1,4 @@
+@startuml
+!theme nosuchtheme
+Alice -> Bob : hi
+@enduml

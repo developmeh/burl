@@ -1,0 +1,6 @@
+@startuml
+A -> B ++ : one
+B -> B ++ : two
+B -> B ++ : three
+B -> A : out
+@enduml

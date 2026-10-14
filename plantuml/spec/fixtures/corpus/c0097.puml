@@ -1,0 +1,5 @@
+@startuml
+participant a.b@c_d9
+participant Ünï
+a.b@c_d9 -> Ünï
+@enduml

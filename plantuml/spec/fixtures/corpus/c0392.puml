@@ -1,0 +1,7 @@
+@startuml
+activate A #gold
+activate A
+A -> B : first
+deactivate A
+deactivate A
+@enduml

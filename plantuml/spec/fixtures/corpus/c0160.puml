@@ -1,0 +1,6 @@
+@startuml
+actor Foo [
+  body
+]
+Foo -> X
+@enduml

@@ -1,0 +1,13 @@
+@startuml
+alt outer
+A -> B : m1
+loop inner
+B -> C : m2
+end
+A -> B : m3
+else other
+opt deep
+C -> A : m4
+end
+end
+@enduml

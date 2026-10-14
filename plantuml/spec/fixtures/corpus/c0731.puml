@@ -1,0 +1,5 @@
+@startuml
+skinparam responseMessageBelowArrow true
+A -> B : x
+A <-- B : y
+@enduml

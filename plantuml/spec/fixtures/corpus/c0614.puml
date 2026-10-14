@@ -1,0 +1,7 @@
+@startuml
+!pragma teoz true
+autonumber
+A -> B : one
+& A -> C : two
+A -> B : three
+@enduml

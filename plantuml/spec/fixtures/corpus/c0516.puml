@@ -1,0 +1,6 @@
+@startuml
+participant A
+participant B
+noteacross : a
+noteover A, B : n
+@enduml

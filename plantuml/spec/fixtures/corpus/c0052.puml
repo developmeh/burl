@@ -1,0 +1,4 @@
+@startuml
+title "Quoted Title"
+Alice -> Bob : hi
+@enduml

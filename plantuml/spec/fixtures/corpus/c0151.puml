@@ -1,0 +1,5 @@
+@startuml
+Alice -> Bob : hi
+create Carl
+Alice -> Carl : new
+@enduml

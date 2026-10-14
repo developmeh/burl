@@ -1,0 +1,4 @@
+@startuml
+legend top : Foo
+Alice -> Bob : hi
+@enduml

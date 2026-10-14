@@ -1,0 +1,5 @@
+@startuml
+skinparam defaultTextAlignment center
+Alice -> Bob : hi
+Alice -> Bob : a longer line\nx
+@enduml

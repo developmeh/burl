@@ -1,0 +1,11 @@
+@startuml
+box "Outer"
+participant A
+box "Inner"
+participant B
+end box
+participant C
+end box
+A -> B
+B -> C
+@enduml

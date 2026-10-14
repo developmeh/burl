@@ -1,0 +1,5 @@
+@startuml
+group G1
+A -> B : m8
+end
+@enduml

@@ -1,0 +1,5 @@
+@startuml
+participant Foo #red
+actor Bar #FF0000
+Foo -> Bar
+@enduml

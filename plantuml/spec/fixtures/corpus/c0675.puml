@@ -1,0 +1,9 @@
+@startuml
+skinparam sequenceMessageAlign first
+participant Alice
+participant Bob
+participant Carol
+Alice -> Carol : hi
+Carol -> Alice : yo
+Alice <-- Carol : back
+@enduml

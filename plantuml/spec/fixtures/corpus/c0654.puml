@@ -1,0 +1,4 @@
+@startuml
+skinparam footbox hide
+Alice -> Bob : hi
+@enduml

@@ -1,0 +1,11 @@
+@startuml
+alt first
+A -> B : m1
+else second
+A -> B : m2
+else
+A -> B : m3
+also fourth
+A -> B : m4
+end
+@enduml

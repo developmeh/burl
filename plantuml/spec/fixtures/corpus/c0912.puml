@@ -1,0 +1,113 @@
+@startuml announce-ui-peers-proposed
+' PROPOSED. Nothing in this diagram is built. It draws the "every UI is
+' a peer" half of ADR-0036
+' (docs/adr/0036-a-local-socket-announces-a-write.md), Proposed as of
+' 2026-09-05.
+'
+' Two burl-ui processes on one .burl is a real configuration, not a
+' thought experiment: backend/spec/concurrency_spec.cr exists for it,
+' and Database's wal_autocheckpoint=0 plus its flock are what stop two
+' writers' saves from truncating each other's committed pages.
+
+title Several burl-ui peers on one .burl -- ADR-0036, PROPOSED (nothing is built)
+header PROPOSED -- ADR-0036, 2026-09-05. No socket exists.
+footer burl -- every UI listens and announces; burl-mcp only announces; the database stays the truth.
+
+skinparam sequenceMessageAlign left
+skinparam maxMessageSize 320
+skinparam noteBackgroundColor #EEF3FA
+
+participant "burl-ui A\nlistens + announces" as A
+participant "burl-ui B\nlistens + announces" as B
+participant "socket directory\none entry per LISTENER, keyed by listener" as SOCK
+participant "burl-mcp\nannounces only" as MCP
+database ".burl" as DB
+actor "sqlite3\nspeaks no protocol" as DUMB
+
+note over A, DUMB
+  The socket is a DIRECTORY keyed by listener rather than one path per
+  database, and that is why: a writer announces to every listener it
+  finds. The directory name is still the pure derivation -- a hash of
+  the database's absolute path, in a per-user runtime dir, short enough
+  for macOS's 104-byte sun_path.
+end note
+
+== Each UI binds its own entry; burl-mcp binds none ==
+
+A -> SOCK : bind A
+B -> SOCK : bind B
+note right of MCP
+  burl-mcp never binds. Its stdio transport gives it no lifetime to
+  hold a listener open, so it is the one participant that only ever
+  announces.
+end note
+
+== A writes. It announces to every listener it finds, itself excepted ==
+
+A -> DB : save -- the write lands FIRST
+DB --> A : new hash 7c41a92...
+A -> SOCK : list listeners -> [ A, B, C ]
+A -> B : announce { note.merged, stable_id, 7c41a92..., t=1042.118 }
+A -> A : C's socket has no peer -- connect fails
+A -> SOCK : unlink C's stale entry
+note over A, SOCK
+  A socket whose peer is gone is a stale file, cleaned by whoever next
+  fails to connect to it. That is the whole lifecycle: no registry, no
+  heartbeat, no deregistration handshake to get wrong.
+end note
+
+B -> B : 7c41a92... is not the hash B holds
+B -> DB : LOOK -- reload_from_disk!
+DB --> B : the rows, which are the only source of truth
+B -> B : publish note.merged onto its own bus (ADR-0035); the policy draws a frame
+
+== burl-mcp writes. Both UIs are announced to; both look ==
+
+MCP -> DB : merge and commit
+DB --> MCP : new hash 5aa07f1...
+MCP -> SOCK : list listeners -> [ A, B ]
+MCP -> A : announce { note.merged, stable_id, 5aa07f1..., t=1042.400 }
+MCP -> B : announce { note.merged, stable_id, 5aa07f1..., t=1042.400 }
+A -> DB : look
+B -> DB : look
+note over A, B
+  Two announcements, two independent looks, one database. Nothing is
+  applied FROM a message in either process: the announcement is
+  advisory, so the worst a hostile or buggy sender can do is cost
+  somebody a redundant reload.
+end note
+
+== The staleness drop, with three participants and no ordering ==
+
+A -> B : announce { ..., hash 5aa07f1..., t=1042.400 }
+B -> B : B already reloaded to 5aa07f1... -- DROP
+MCP -> B : announce { ..., hash 7c41a92..., t=1042.118 }
+B -> B : an older hash, arriving after a newer one -- DROP
+note over B
+  Order does not matter and duplicates are free, because the test is a
+  hash comparison against what the receiver HOLDS, not a position in a
+  stream. A burst from several writers about one commit collapses into
+  one reload. A receiver that misses every message is still correct.
+  The timestamp only lets a receiver cheaply ignore something obviously
+  old before doing the comparison -- monotonic, same-host by
+  construction, never an ordering primitive.
+end note
+
+== The poll survives in every peer ==
+
+DUMB -> DB : writes the file, announces to nobody
+A -> DB : PRAGMA data_version -- seconds, not frames
+B -> DB : PRAGMA data_version -- seconds, not frames
+DB --> A : bumped
+DB --> B : bumped
+A -> DB : reload_from_disk!
+B -> DB : reload_from_disk!
+note over A, DUMB
+  The socket makes the poll RARE. It does not make it optional: a
+  writer that speaks no protocol is still noticed, because the poll
+  remains the thing that is always correct. This is the same rule as
+  ADR-0035's FLOOR_SECONDS one layer down -- a mechanism that is
+  allowed to miss, backed by one that is not.
+end note
+
+@enduml

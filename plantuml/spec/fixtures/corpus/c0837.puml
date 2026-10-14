@@ -1,0 +1,4 @@
+@startuml
+!pragma teoz true
+Alice -> Bob : hello
+@enduml

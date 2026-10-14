@@ -1,0 +1,6 @@
+@startuml
+A -> B : m1
+note left of A : on the left
+note right of B : on the right
+note over A : over A
+@enduml

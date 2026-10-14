@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+# Records the oracle's verdict on every corpus diagram in
+# spec/fixtures/corpus/manifest.tsv (plan 318, lane-puml-metric 1b).
+# HAND-RUN, once after gen.cr; the manifest is committed, so the check
+# never runs a JVM for it.
+#
+# The verdict is 1.2026.3's (the flake's `packages.plantuml-oracle`) on
+# `-tsvg -pipe`: `drawn` for exit 0, `refused` for exit 200, `error` for
+# anything else (a JVM exception). The drawn share counts only `drawn`
+# diagrams against the shard: a diagram the oracle refuses too is not
+# work, and is printed on its own line.
+#
+# Each JVM goes through ~/.claude/burl-heavyslot.sh when it exists (one
+# machine-wide pool of 4). -P sets how many wait on it at once.
+#
+#   plantuml/tools/corpus/oracle.sh [-P n]
+set -uo pipefail
+cd "$(dirname "$0")/../.."
+P=4
+[ "${1:-}" = -P ] && P="$2"
+dir=spec/fixtures/corpus
+oracle="$(nix build --no-link --print-out-paths ..#plantuml-oracle)/bin/plantuml" || { echo "corpus: no oracle" >&2; exit 2; }
+SLOT=
+[ -x "$HOME/.claude/burl-heavyslot.sh" ] && SLOT="$HOME/.claude/burl-heavyslot.sh"
+echo "corpus: oracle $oracle ($($SLOT "$oracle" -version 2>&1 | head -1))" >&2
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+export oracle work SLOT dir
+tail -n +2 "$dir/sources.tsv" | cut -f1 | xargs -P "$P" -I{} bash -c '
+  $SLOT "$oracle" -tsvg -pipe < "$dir/{}.puml" > /dev/null 2>&1
+  rc=$?
+  case $rc in 0) v=drawn ;; 200) v=refused ;; *) v=error ;; esac
+  echo "$v $rc" > "$work/{}"
+'
+{
+  printf 'id\tfrom\toracle\n'
+  tail -n +2 "$dir/sources.tsv" | while IFS=$'\t' read -r id from; do
+    [ -s "$work/$id" ] || { echo "corpus: no verdict for $id" >&2; exit 2; }
+    read -r v rc < "$work/$id"
+    printf '%s\t%s\t%s\n' "$id" "$from" "$v"
+  done
+} > "$dir/manifest.tsv" || exit 2
+cut -f3 "$dir/manifest.tsv" | tail -n +2 | sort | uniq -c >&2

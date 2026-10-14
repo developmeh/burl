@@ -1,0 +1,4 @@
+@startuml
+!log hello from the preprocessor
+Alice -> Bob : hi
+@enduml

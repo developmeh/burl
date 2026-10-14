@@ -1,0 +1,5 @@
+@startuml
+Alice -> Bob : page one
+newpage
+Carol -> Dave : page two
+@enduml

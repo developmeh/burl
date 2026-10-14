@@ -1,0 +1,4 @@
+@startuml
+participant Alice order abc
+Alice -> Bob : hi
+@enduml

@@ -1,0 +1,10 @@
+@startuml
+A -> B ++ : call
+alt ok
+  B -> C ++ : inner
+  return fine
+else bad
+  B -> C : other
+end
+return done
+@enduml

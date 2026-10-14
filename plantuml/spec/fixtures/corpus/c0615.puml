@@ -1,0 +1,5 @@
+@startuml
+autonumber
+A -> B & C : multi
+A -> B : after
+@enduml

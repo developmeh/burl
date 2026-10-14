@@ -1,0 +1,7 @@
+@startuml
+loop every item
+A -> B : m1
+else on failure
+A -> B : m2
+end
+@enduml

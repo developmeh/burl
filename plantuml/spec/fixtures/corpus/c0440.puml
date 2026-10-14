@@ -1,0 +1,9 @@
+@startuml
+!pragma teoz true
+group g1
+A -> B : m1
+end
+& group g2
+C -> D : m2
+end
+@enduml

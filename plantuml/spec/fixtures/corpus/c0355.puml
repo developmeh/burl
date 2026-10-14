@@ -1,0 +1,6 @@
+@startuml
+A -> B: one
+create C
+B -> C: new
+C -> A: hi
+@enduml

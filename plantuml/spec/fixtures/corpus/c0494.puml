@@ -1,0 +1,7 @@
+@startuml
+A -> B : m1
+== spaced ==
+A -> B : m2
+==tight==
+A -> B : m3
+@enduml

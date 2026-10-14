@@ -1,0 +1,4 @@
+@startuml
+Alice -> Bob : hi
+hide footbox
+@enduml

@@ -1,0 +1,4 @@
+@startuml
+participant Foo #red order 1
+Foo -> X
+@enduml

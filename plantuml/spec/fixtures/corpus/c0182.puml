@@ -1,0 +1,5 @@
+@startuml
+participant A
+hide unlinked
+activate A
+@enduml

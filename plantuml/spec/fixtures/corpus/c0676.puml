@@ -1,0 +1,5 @@
+@startuml
+skinparam responseMessageBelowArrow true
+Alice -> Bob : ask
+Alice <-- Bob : answer
+@enduml

@@ -1,0 +1,7 @@
+@startuml
+!pragma teoz true
+participant B
+A -> B ++ : x
+A -> B ++ : y
+B <- B : s
+@enduml

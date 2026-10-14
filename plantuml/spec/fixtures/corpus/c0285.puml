@@ -1,0 +1,3 @@
+@startuml
+[-[#red]-> A : x
+@enduml

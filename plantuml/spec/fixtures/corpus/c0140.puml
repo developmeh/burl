@@ -1,0 +1,9 @@
+@startuml
+box #red
+participant A
+end box
+box "Grad" #red-blue
+participant B
+end box
+A -> B
+@enduml

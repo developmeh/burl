@@ -1,0 +1,10 @@
+@startuml
+!pragma teoz true
+participant A
+participant Bob
+participant C
+activate A
+alt c
+A --> C : m1
+end
+@enduml

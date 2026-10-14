@@ -1,0 +1,5 @@
+@startuml
+A -> B : x
+== sep ==
+A -> B : y
+@enduml

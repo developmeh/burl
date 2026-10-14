@@ -1,0 +1,7 @@
+@startuml
+A -> B : m1
+||45|
+A -> B : m2
+||||||
+A -> B : m3
+@enduml

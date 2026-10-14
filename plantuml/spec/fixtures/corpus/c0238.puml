@@ -1,0 +1,3 @@
+@startuml
+A -[thickness=3]> B
+@enduml

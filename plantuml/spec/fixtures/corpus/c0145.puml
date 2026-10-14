@@ -1,0 +1,7 @@
+@startuml
+Out -> A
+box "Late"
+participant A
+end box
+A -> B
+@enduml

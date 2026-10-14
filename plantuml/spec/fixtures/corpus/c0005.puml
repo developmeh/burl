@@ -1,0 +1,5 @@
+@startuml
+Alice -> Bob : one
+@startuml
+Carol -> Dave : two
+@enduml

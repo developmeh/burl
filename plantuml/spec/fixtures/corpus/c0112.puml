@@ -1,0 +1,4 @@
+@startuml
+participant Foo order 10 <<S>>
+Foo -> X
+@enduml

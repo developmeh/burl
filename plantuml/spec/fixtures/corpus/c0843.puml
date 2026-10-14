@@ -1,0 +1,5 @@
+@startuml
+Alice -> Bob : hi
+first junk
+second junk
+@enduml

@@ -1,0 +1,10 @@
+@startuml
+!pragma teoz true
+participant A
+participant B
+participant C
+group c1
+B -> A : r
+== phase ==
+end
+@enduml

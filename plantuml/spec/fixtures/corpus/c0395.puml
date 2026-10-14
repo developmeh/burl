@@ -1,0 +1,6 @@
+@startuml
+A -> B ++ #gold : one
+A -> C ** : make
+A -> C !! : kill
+A <- D ++ : leftward
+@enduml

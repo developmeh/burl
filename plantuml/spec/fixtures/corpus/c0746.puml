@@ -1,0 +1,11 @@
+@startuml
+participant C
+participant D
+A -> B ++ : x
+destroy C
+deactivate B
+Ffff -> Ffff ++
+destroy D
+deactivate Ffff
+A -> B : z
+@enduml

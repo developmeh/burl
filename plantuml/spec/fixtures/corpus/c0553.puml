@@ -1,0 +1,4 @@
+@startuml
+autonumber10
+A -> B : one
+@enduml

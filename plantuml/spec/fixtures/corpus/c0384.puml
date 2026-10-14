@@ -1,0 +1,7 @@
+@startuml
+A -> B --++ : m
+== d ==
+|||
+B--
+return ok
+@enduml

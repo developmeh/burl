@@ -1,0 +1,6 @@
+@startuml
+[-> A : found
+note left : on a found message
+A ->] : lost
+note right : on a lost message
+@enduml

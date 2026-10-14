@@ -1,0 +1,4 @@
+@startuml
+[o-> A : x
+[x-> A : y
+@enduml

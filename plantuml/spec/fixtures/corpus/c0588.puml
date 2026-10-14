@@ -1,0 +1,6 @@
+@startuml
+autonumber
+A -> B : call
+return done
+A -> B : again
+@enduml

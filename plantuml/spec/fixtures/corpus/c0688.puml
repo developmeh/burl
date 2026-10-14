@@ -1,0 +1,6 @@
+@startuml
+!pragma teoz true
+!pragma sequence_message_span true
+Alice -> Bob : hi
+Bob -> Carol : a much longer label here
+@enduml

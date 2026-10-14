@@ -1,0 +1,4 @@
+@startuml
+A -> B : m1
+note over A, B, C : three
+@enduml
