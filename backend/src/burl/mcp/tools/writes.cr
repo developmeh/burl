@@ -349,7 +349,7 @@ module Burl
           raise ToolFailure.new(
             "text must be one line — this tool replaces a single line of the note, and " \
             "a newline in it would create a second line without you saying what it is. " \
-            "Use burl_note_set_body with lines to change the note's line structure.")
+            "Use burl_note_insert_lines to add lines, or burl_note_replace_lines to replace several.")
         end
 
         base = arg_s?(args, "base")
@@ -419,6 +419,164 @@ module Burl
         end
 
         lines
+      end
+
+      # Lines added after one line, named by its id, or at the top
+      # (plan 409, slice 1).
+      #
+      # `#note_set_line`'s shape exactly: the caller sends only what it
+      # adds, and the server spells the rest of the note out of the
+      # blocks the caller read and hands the whole list to the same
+      # merge. The new lines carry no id, so the merge inserts them; every
+      # other line arrives as itself.
+      #
+      # **One rule of its own: the anchor must still be in the note.** A
+      # base-relative merge adopts a foreign deletion of an untouched
+      # line (`Blocks#merge_buffer`, "Gone from the table"), and the new
+      # lines, having no id, would land where the anchor used to be. That
+      # is a place the caller never chose, so it is refused, naming the
+      # line, with nothing written (plan 409's AC 3). A line re-minted by
+      # a whole-body writer since the read is refused the same way: its
+      # id is gone, and which line inherits its place is the merge's
+      # guess, not the caller's.
+      #
+      # The check is `require_line`, made by the write transaction on its
+      # own read (`Notes#require!`). It was a read here first, before the
+      # merge opened its transaction, and a deletion landing between the
+      # two gave exactly the failure the check exists to refuse
+      # (burl-ff, 2026-10-14).
+      #
+      # Inserting into an empty note replaces its one empty line rather
+      # than leaving it under the new ones: `""` is stored as one empty
+      # block, and `["x", "y"]` into it is `"x\ny"`, not `"x\ny\n"`.
+      private def note_insert_lines(args : JSON::Any) : String
+        id = arg_i64(args, "id")
+        fetch(id)
+        after = arg_s?(args, "after")
+        texts = arg_one_line_texts(args, "lines", "burl_note_insert_lines", allow_empty: false)
+        edit_lines(args, id, "burl_note_insert_lines", require_line: after) do |blocks, forced|
+          at = after ? blocks.index { |block| block.stable_id == after } : -1
+          raise ToolFailure.new(unknown_line(after.not_nil!, forced)) unless at
+          lines = blocks.map { |block| {block.stable_id.as(String?), block.text} }
+          lines.insert_all(at + 1, texts.map { |text| {nil.as(String?), text} })
+          empty = blocks.size == 1 && blocks[0].text.empty?
+          empty ? lines.reject { |line| line[0] == blocks[0].stable_id } : lines
+        end
+      end
+
+      # A run of lines, `from` to `to` inclusive, replaced by `lines`;
+      # none deletes the run (plan 409, slice 2).
+      #
+      # The replacements are new lines and the run's lines are not named,
+      # so to the merge this is a deletion and an insertion: a line in
+      # the run that somebody else edited since the read outlives its
+      # deletion (deletion loses to edit, `Blocks#merge_buffer`), and a
+      # line outside the run is untouched. Reusing the run's ids for the
+      # first replacements was the alternative, and it would have Diff3'd
+      # a stranger's edit into text the caller wrote to replace it.
+      private def note_replace_lines(args : JSON::Any) : String
+        id = arg_i64(args, "id")
+        fetch(id)
+        from = arg_s(args, "from")
+        to = arg_s(args, "to")
+        texts = arg_one_line_texts(args, "lines", "burl_note_replace_lines", allow_empty: true)
+        edit_lines(args, id, "burl_note_replace_lines") do |blocks, forced|
+          first = blocks.index { |block| block.stable_id == from } || raise ToolFailure.new(unknown_line(from, forced))
+          last = blocks.index { |block| block.stable_id == to } || raise ToolFailure.new(unknown_line(to, forced))
+          if last < first
+            raise ToolFailure.new(
+              "to (#{to}) comes before from (#{from}) in this note, so the run is empty " \
+              "and nothing was replaced. from is the run's first line and to its last; " \
+              "pass the same id as both to replace one line.")
+          end
+          lines = blocks.map { |block| {block.stable_id.as(String?), block.text} }
+          lines[first..last] = texts.map { |text| {nil.as(String?), text} }
+          lines
+        end
+      end
+
+      # `base` or `force`, the blocks the edit is made against, and the
+      # write: `#note_set_line`'s steps, for the tools that change how
+      # many lines a note has. The block turns the blocks the caller read
+      # (or, under `force`, the note's current blocks) into the note's
+      # whole new line list; its second argument says which it was given.
+      # `require_line` is refused inside the write if that line is gone.
+      private def edit_lines(args : JSON::Any, id : Int64, tool : String, require_line : String? = nil,
+                             & : Array(Blocks::Block), Bool -> Array({String?, String})) : String
+        base = arg_s?(args, "base")
+        force = arg_b?(args, "force") || false
+        if base.nil? == !force
+          raise ToolFailure.new(
+            base ? "Pass exactly one of base or force, not both." : "#{tool} needs either base (the hash burl_note_read " \
+                                                                    "returned for the version you read these lines' ids from, so the " \
+                                                                    "write is merged) or force: true (an explicit, unconditional " \
+                                                                    "overwrite of whatever the owner or another assistant wrote since). " \
+                                                                    "Read the note again with burl_note_read and send that read's hash " \
+                                                                    "as base, or pass force: true if you mean to discard concurrent " \
+                                                                    "writes on purpose.")
+        end
+
+        merge =
+          begin
+            if base
+              check_hash(base)
+              base_blocks =
+                begin
+                  @notes.blocks_at(id, base)
+                rescue ex : Notes::BaseMismatch
+                  raise ToolFailure.new(ex.message.to_s)
+                end
+              unless base_blocks
+                raise ToolFailure.new(
+                  "base #{base} is no longer in this database's object store, so the merge " \
+                  "has no base to work from and this write was NOT applied. That version was " \
+                  "freed by a compaction. Read the note again with burl_note_read, find the " \
+                  "lines you meant in that read's blocks, and send that read's hash as base.")
+              end
+              @notes.merge_body_lines(id, yield(base_blocks, false), base_blocks, Blocks::Side::Theirs,
+                require_line: require_line)
+            else
+              @notes.set_body_lines(id, yield(@notes.blocks.of(id), true), require_line: require_line)
+              nil
+            end
+          rescue ex : Notes::LineGone
+            raise ToolFailure.new(line_gone(ex.stable_id))
+          end
+
+        write_result(fetch(id), base, merge)
+      end
+
+      # `key` as an array of single lines. The rule is `#note_set_line`'s:
+      # a newline would make a line nobody chose to write.
+      private def arg_one_line_texts(args : JSON::Any, key : String, tool : String,
+                                     allow_empty : Bool) : Array(String)
+        texts = arg_strings?(args, key) || raise ToolFailure.new("#{tool} needs #{key}, an array of strings, one per line.")
+        if texts.empty? && !allow_empty
+          raise ToolFailure.new("#{key} is empty, so there is nothing to insert. Send one string per line to add.")
+        end
+        if texts.any?(&.includes?('\n'))
+          raise ToolFailure.new(
+            "Each entry in #{key} must be one line -- a newline in one would create a line " \
+            "you did not send as its own entry. Split it into one string per line.")
+        end
+        texts
+      end
+
+      # An id the blocks the edit was made against do not hold. Under
+      # `force` those are the note's current blocks, and there is no read
+      # version to speak of (burl-ff's X3).
+      private def unknown_line(stable_id : String, forced : Bool) : String
+        return line_gone(stable_id) if forced
+        "#{stable_id} is not a line of the version you read. Ids are globally unique, so one " \
+        "from a different note's burl_note_read, or from a later read sent with an older " \
+        "base, reaches here and is refused rather than guessed at. Read this note with " \
+        "burl_note_read and take the ids, and the hash, from that one read."
+      end
+
+      private def line_gone(stable_id : String) : String
+        "#{stable_id} is not in this note now -- it was deleted or rewritten since your read, " \
+        "or belongs to another note -- so nothing was written. Read the note again with " \
+        "burl_note_read and take the line from that read's blocks."
       end
 
       # Refuses any `lines` entry whose `stable_id` is not one of

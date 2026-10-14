@@ -308,7 +308,11 @@ module Burl
         `burl_note_set_line` with the `stable_id` that line has in
         `burl_note_read`'s `blocks`: rewriting a whole note to change a
         line of it means sending the whole note, which on a long note is
-        far more text than the edit. When you do replace a whole body,
+        far more text than the edit. To add lines, use
+        `burl_note_insert_lines` after a line's `stable_id`; to rewrite or
+        delete a run of lines, `burl_note_replace_lines` from one
+        `stable_id` to another. Each carries only the lines it changes.
+        When you do replace a whole body,
         pass the hash `burl_note_read` gave you as `burl_note_set_body`'s
         `base`: the write is then merged with whatever landed in between
         instead of overwriting it.
@@ -344,19 +348,20 @@ module Burl
         `base` unless you specifically mean to throw away concurrent
         edits.
 
-        `burl_note_create`, `burl_note_set_body`, `burl_note_set_line`
-        and `burl_note_append` answer with the note's identity, its
+        `burl_note_create`, `burl_note_set_body`, `burl_note_set_line`,
+        `burl_note_insert_lines`, `burl_note_replace_lines` and
+        `burl_note_append` answer with the note's identity, its
         `hash`, its `write_conflicts` count and the `merge` verdict —
         and deliberately not with the note's text or its lines. On a
         large note that echo is big enough for the whole answer to be
         refused before you can read it, which is how a write that
         succeeded comes back looking like a failure. Because `hash` is
-        in the answer, those four chain: you can write twice in a row
+        in the answer, those six chain: you can write twice in a row
         without reading in between. When `merge.diverged` is true the
         note now spells lines your write did not, so read it again
         before writing to it a second time.
 
-        Those four only. `burl_note_rename`, `burl_note_move` and
+        Those six only. `burl_note_rename`, `burl_note_move` and
         `burl_note_set_format` answer with the note's fields and no
         `hash`, so a rename does not hand you a `base` for a following
         body write — read the note again for that. The task tools carry

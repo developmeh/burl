@@ -318,6 +318,37 @@ question).
   the merged body, precisely so that the failure is caught as
   duplication rather than as a subtle identity change nobody can see in
   the text.
+- **`burl_note_insert_lines` and `burl_note_replace_lines` change how
+  many lines a note has, the same way** (plan 409, amended 2026-10-14).
+  Insert takes an `after` line id (none for the top) and the new lines;
+  replace takes a `from` and `to` id, inclusive, and zero or more lines.
+  Both spell the rest of the note from the blocks the caller read, hand
+  it to the same merge, and answer as `burl_note_set_line` does, so the
+  four write tools above that answer with what happened are now six.
+  Two choices in them are not the merge's:
+
+  - **Insert refuses an anchor that is no longer in the note**, checked
+    against the note as it is, not the base. The merge adopts a foreign
+    deletion of an untouched line, and the new lines, carrying no id,
+    would otherwise land where the anchor used to be, which is a place
+    the caller never chose. The check is the write transaction's own
+    (`require_line` on `Notes#merge_body_lines` and `#set_body_lines`,
+    read inside their `BEGIN IMMEDIATE` window): it was first a read
+    ahead of that transaction, and a deletion landing between the two
+    produced exactly the placement it refuses. Inserting
+    into an empty note replaces its one empty line rather than leaving it
+    under the new ones.
+  - **Replace writes its lines as new lines and does not name the
+    run's.** To the merge that is a deletion and an insertion, so a
+    line in the run that somebody else edited since the read outlives
+    the replacement, after it, in run order (deletion loses to edit).
+    Reusing the run's ids for the first replacements would instead have
+    Diff3'd a stranger's edit into text written to replace it. **Any**
+    edit counts, a whitespace-only one included, so a line that only
+    gained trailing blanks survives a replace that meant to delete it.
+    That reads as noise to a person, and it is kept on purpose: an edit
+    beats a deletion everywhere in the merge, with no special case here
+    (coordinator ruling, 2026-10-14).
 - **What #511's A and B do not fix, stated because the amendment above
   otherwise reads as though the large-note failure is closed.** It is
   not. The byte figures quoted here are of the tool's JSON string, and

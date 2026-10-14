@@ -96,6 +96,37 @@ private class PeerBetweenReads < Burl::Notes
   end
 end
 
+# Plan 409's window, made deterministic: a peer writes after
+# `burl_note_insert_lines` has built its line list and before the body
+# write opens its transaction (burl-ff, 2026-10-14). Both writes the tool
+# can make are hooked, `#merge_body_lines` under base and
+# `#set_body_lines` under force. One shot.
+private class PeerBeforeLineWrite < Burl::Notes
+  @peer : Proc(Nil)? = nil
+
+  def peer_before_write(&block : -> Nil) : Nil
+    @peer = block
+  end
+
+  def merge_body_lines(id : Int64, lines : Array({String?, String}), base : Array(Burl::Blocks::Block),
+                       side : Burl::Blocks::Side, require_line : String? = nil) : Burl::Blocks::BufferMerge
+    fire
+    super
+  end
+
+  def set_body_lines(id : Int64, lines : Array({String?, String}), require_line : String? = nil) : Array(String)
+    fire
+    super
+  end
+
+  private def fire : Nil
+    if peer = @peer
+      @peer = nil
+      peer.call
+    end
+  end
+end
+
 # #412's window, made deterministic, and a different boundary from
 # `PeerBetweenReads` above.
 #
@@ -1832,6 +1863,276 @@ describe Burl::MCP::Tools do
 
           line_args.bytesize.should be < (body_args.bytesize // 10)
           answer.bytesize.should be < 1024
+        end
+      end
+    end
+
+    # Plan 409, slice 1. The fixture is the plan's: a 200-line note, three
+    # lines after line 120.
+    describe "inserting lines" do
+      long = (1..200).map { |i| "line #{i}" }.join("\n")
+      three = %w(new-a new-b new-c)
+      with_three = ->(body : String) do
+        rows = body.split('\n')
+        at = rows.index("line 120").not_nil!
+        (rows[0..at] + three + rows[(at + 1)..]).join("\n")
+      end
+
+      it "adds exactly those lines after the named one, and the request carries only them (AC 1)" do
+        with_tools do |tools, notes|
+          note = notes.create(nil, "Long", body: long)
+          read = JSON.parse(tools.call("burl_note_read", args(%({"id":#{note.id}}))))
+          before = read["blocks"].as_a.map(&.as_s)
+
+          call = %({"id":#{note.id},"after":#{before[119].to_json},"lines":#{three.to_json},"base":#{read["hash"].as_s.to_json}})
+          result = JSON.parse(tools.call("burl_note_insert_lines", args(call)))
+
+          notes.find(note.id).not_nil!.body.should eq(with_three.call(long))
+          result["merge"]["diverged"].should be_false
+          # Every line that was there keeps its identity, in order, with
+          # three new ones after line 120.
+          after = JSON.parse(tools.call("burl_note_read", args(%({"id":#{note.id}}))))["blocks"].as_a.map(&.as_s)
+          (after[0..119] + after[123..]).should eq(before)
+          (after[120..122] & before).should be_empty
+          call.bytesize.should be < 400
+          call.bytesize.should be < (long.bytesize // 10)
+        end
+      end
+
+      it "keeps a concurrent edit to another line, and the inserted lines (AC 2)" do
+        with_tools do |tools, notes|
+          note = notes.create(nil, "Long", body: long)
+          read = JSON.parse(tools.call("burl_note_read", args(%({"id":#{note.id}}))))
+          anchor = read["blocks"].as_a[119].as_s
+
+          # The owner types on line 50 between the read and the insert.
+          typed = long.sub("line 50\n", "line 50, typed\n")
+          notes.set_body(note.id, typed)
+
+          result = JSON.parse(tools.call("burl_note_insert_lines", args(
+            %({"id":#{note.id},"after":#{anchor.to_json},"lines":#{three.to_json},"base":#{read["hash"].as_s.to_json}}))))
+
+          notes.find(note.id).not_nil!.body.should eq(with_three.call(typed))
+          result["merge"]["diverged"].should be_true
+          result["merge"]["conflicts"].should eq(0)
+        end
+      end
+
+      it "refuses an anchor deleted since the read, naming it, and writes nothing (AC 3)" do
+        with_tools do |tools, notes|
+          note = notes.create(nil, "Long", body: long)
+          read = JSON.parse(tools.call("burl_note_read", args(%({"id":#{note.id}}))))
+          anchor = read["blocks"].as_a[119].as_s
+          gone = long.sub("line 120\n", "")
+          notes.set_body(note.id, gone)
+
+          # Both ways of writing: the merge would otherwise put the lines
+          # where the anchor was, and force would otherwise not look.
+          [%("base":#{read["hash"].as_s.to_json}), %("force":true)].each do |mode|
+            message = expect_raises(Burl::MCP::Tools::ToolFailure, /not in this note now/) do
+              tools.call("burl_note_insert_lines", args(
+                %({"id":#{note.id},"after":#{anchor.to_json},"lines":#{three.to_json},#{mode}})))
+            end.message.not_nil!
+            message.should contain(anchor)
+          end
+
+          notes.find(note.id).not_nil!.body.should eq(gone)
+        end
+      end
+
+      # The same refusal when the deletion lands after the tool has built
+      # its lines and before its write: the check is the write
+      # transaction's, not a read ahead of it (burl-ff, 2026-10-14).
+      it "refuses an anchor deleted between building the insert and writing it, under base and force" do
+        with_test_db do |db|
+          notes = PeerBeforeLineWrite.new(db.db)
+          tools = Burl::MCP::Tools.new(notes, db)
+          note = notes.create(nil, "Doc", body: "alpha\nbeta\ngamma")
+          gone = "alpha\ngamma"
+
+          [true, false].each do |forced|
+            notes.set_body(note.id, "alpha\nbeta\ngamma")
+            read = JSON.parse(tools.call("burl_note_read", args(%({"id":#{note.id}}))))
+            anchor = read["blocks"].as_a[1].as_s
+            mode = forced ? %("force":true) : %("base":#{read["hash"].as_s.to_json})
+            fired = false
+            notes.peer_before_write do
+              notes.set_body(note.id, gone)
+              fired = true
+            end
+
+            message = expect_raises(Burl::MCP::Tools::ToolFailure, /not in this note now/) do
+              tools.call("burl_note_insert_lines", args(
+                %({"id":#{note.id},"after":#{anchor.to_json},"lines":["NEW"],#{mode}})))
+            end.message.not_nil!
+            fired.should be_true
+            message.should contain(anchor)
+            notes.find(note.id).not_nil!.body.should eq(gone)
+          end
+        end
+      end
+
+      it "replaces an empty note's one empty line rather than leaving it below" do
+        with_tools do |tools, notes|
+          [%("force":true), nil].each do |mode|
+            note = notes.create(nil, "Empty", body: "")
+            read = JSON.parse(tools.call("burl_note_read", args(%({"id":#{note.id}}))))
+            m = mode || %("base":#{read["hash"].as_s.to_json})
+            tools.call("burl_note_insert_lines", args(%({"id":#{note.id},"lines":["x","y"],#{m}})))
+            notes.find(note.id).not_nil!.body.should eq("x\ny")
+
+            other = notes.create(nil, "Empty too", body: "")
+            read = JSON.parse(tools.call("burl_note_read", args(%({"id":#{other.id}}))))
+            floor = read["blocks"].as_a[0].as_s
+            m = mode || %("base":#{read["hash"].as_s.to_json})
+            tools.call("burl_note_insert_lines", args(%({"id":#{other.id},"after":#{floor.to_json},"lines":["x"],#{m}})))
+            notes.find(other.id).not_nil!.body.should eq("x")
+          end
+        end
+      end
+
+      it "inserts at the top when after is omitted, and under force" do
+        with_tools do |tools, notes|
+          note = notes.create(nil, "Doc", body: "alpha\nbeta")
+          read = JSON.parse(tools.call("burl_note_read", args(%({"id":#{note.id}}))))
+          tools.call("burl_note_insert_lines", args(
+            %({"id":#{note.id},"lines":["top"],"base":#{read["hash"].as_s.to_json}})))
+          notes.find(note.id).not_nil!.body.should eq("top\nalpha\nbeta")
+
+          last = JSON.parse(tools.call("burl_note_read", args(%({"id":#{note.id}}))))["blocks"].as_a[2].as_s
+          tools.call("burl_note_insert_lines", args(
+            %({"id":#{note.id},"after":#{last.to_json},"lines":["end", ""],"force":true})))
+          notes.find(note.id).not_nil!.body.should eq("top\nalpha\nbeta\nend\n")
+        end
+      end
+
+      it "refuses no lines, a newline in one, a stranger's id, an id newer than the base, and neither or both of base and force" do
+        with_tools do |tools, notes|
+          note = notes.create(nil, "Doc", body: "alpha\nbeta")
+          other = notes.create(nil, "Other", body: "elsewhere")
+          read = JSON.parse(tools.call("burl_note_read", args(%({"id":#{note.id}}))))
+          base = read["hash"].as_s.to_json
+          anchor = read["blocks"].as_a[0].as_s.to_json
+          stranger = JSON.parse(tools.call("burl_note_read", args(%({"id":#{other.id}}))))["blocks"].as_a[0].as_s.to_json
+
+          {
+            %({"id":#{note.id},"after":#{anchor},"lines":[],"base":#{base}})                 => /nothing to insert/,
+            %({"id":#{note.id},"after":#{anchor},"lines":["a\\nb"],"base":#{base}})          => /must be one line/,
+            %({"id":#{note.id},"after":#{stranger},"lines":["x"],"base":#{base}})            => /not a line of the version you read/,
+            %({"id":#{note.id},"after":#{anchor},"lines":["x"]})                             => /needs either base/,
+            %({"id":#{note.id},"after":#{anchor},"lines":["x"],"base":#{base},"force":true}) => /not both/,
+          }.each do |call, refusal|
+            expect_raises(Burl::MCP::Tools::ToolFailure, refusal) { tools.call("burl_note_insert_lines", args(call)) }
+          end
+          notes.find(note.id).not_nil!.body.should eq("alpha\nbeta")
+
+          # A line added after the read has an id the read's version
+          # never held; sent with that older base it names no line of it.
+          tools.call("burl_note_append", args(%({"id":#{note.id},"text":"gamma"})))
+          newer = JSON.parse(tools.call("burl_note_read", args(%({"id":#{note.id}}))))["blocks"].as_a.last.as_s
+          expect_raises(Burl::MCP::Tools::ToolFailure, /not a line of the version you read/) do
+            tools.call("burl_note_insert_lines", args(
+              %({"id":#{note.id},"after":#{newer.to_json},"lines":["x"],"base":#{base}})))
+          end
+          notes.find(note.id).not_nil!.body.should eq("alpha\nbeta\n\ngamma")
+        end
+      end
+    end
+
+    # Plan 409, slice 2.
+    describe "replacing a run of lines" do
+      doc = ["# Title", "", "one", "two", "three", "four", "five", "", "## Section", "s1", "s2", "", "## Next", "n1"]
+
+      it "replaces a five-line paragraph with two, carrying only the new text, and leaves the rest alone" do
+        with_tools do |tools, notes|
+          note = notes.create(nil, "Doc", body: doc.join("\n"))
+          read = JSON.parse(tools.call("burl_note_read", args(%({"id":#{note.id}}))))
+          before = read["blocks"].as_a.map(&.as_s)
+
+          call = %({"id":#{note.id},"from":#{before[2].to_json},"to":#{before[6].to_json},"lines":["first","second"],"base":#{read["hash"].as_s.to_json}})
+          result = JSON.parse(tools.call("burl_note_replace_lines", args(call)))
+
+          notes.find(note.id).not_nil!.body.should eq((doc[0..1] + %w(first second) + doc[7..]).join("\n"))
+          result["merge"]["diverged"].should be_false
+          after = JSON.parse(tools.call("burl_note_read", args(%({"id":#{note.id}}))))["blocks"].as_a.map(&.as_s)
+          (after[0..1] + after[4..]).should eq(before[0..1] + before[7..])
+          call.bytesize.should be < 300
+        end
+      end
+
+      it "deletes a heading's section when sent no lines" do
+        with_tools do |tools, notes|
+          note = notes.create(nil, "Doc", body: doc.join("\n"))
+          read = JSON.parse(tools.call("burl_note_read", args(%({"id":#{note.id}}))))
+          ids = read["blocks"].as_a.map(&.as_s)
+
+          tools.call("burl_note_replace_lines", args(
+            %({"id":#{note.id},"from":#{ids[8].to_json},"to":#{ids[11].to_json},"lines":[],"base":#{read["hash"].as_s.to_json}})))
+
+          notes.find(note.id).not_nil!.body.should eq((doc[0..7] + doc[12..]).join("\n"))
+        end
+      end
+
+      it "keeps a concurrent edit outside the run, and one inside it beside the replacement" do
+        with_tools do |tools, notes|
+          note = notes.create(nil, "Doc", body: doc.join("\n"))
+          read = JSON.parse(tools.call("burl_note_read", args(%({"id":#{note.id}}))))
+          ids = read["blocks"].as_a.map(&.as_s)
+
+          # Somebody edits "n1" (outside the run) and "three" (inside it).
+          edited = doc.map { |line| line == "n1" ? "n1 edited" : (line == "three" ? "three edited" : line) }
+          notes.set_body(note.id, edited.join("\n"))
+
+          result = JSON.parse(tools.call("burl_note_replace_lines", args(
+            %({"id":#{note.id},"from":#{ids[2].to_json},"to":#{ids[6].to_json},"lines":["first","second"],"base":#{read["hash"].as_s.to_json}}))))
+
+          # Deletion loses to edit: the edited line in the run outlives
+          # the run, and the line outside it is simply kept.
+          body = notes.find(note.id).not_nil!.body.split('\n')
+          body.should contain("n1 edited")
+          body.should contain("three edited")
+          (body - ["three edited"]).should eq(doc[0..1] + %w(first second) + doc[7..12] + ["n1 edited"])
+          result["merge"]["diverged"].should be_true
+        end
+      end
+
+      # burl-ff's X3: under force there is no read version, so a line
+      # that is gone is named as gone, not as missing from a read.
+      it "refuses a from deleted since the read under force as not in the note now" do
+        with_tools do |tools, notes|
+          note = notes.create(nil, "Doc", body: "alpha\nbeta\ngamma")
+          ids = JSON.parse(tools.call("burl_note_read", args(%({"id":#{note.id}}))))["blocks"].as_a.map(&.as_s)
+          notes.set_body(note.id, "beta\ngamma")
+
+          message = expect_raises(Burl::MCP::Tools::ToolFailure, /not in this note now/) do
+            tools.call("burl_note_replace_lines", args(
+              %({"id":#{note.id},"from":#{ids[0].to_json},"to":#{ids[1].to_json},"lines":["x"],"force":true})))
+          end.message.not_nil!
+          message.should_not contain("version you read")
+          notes.find(note.id).not_nil!.body.should eq("beta\ngamma")
+        end
+      end
+
+      it "replaces one line when from and to are the same, and refuses to before from" do
+        with_tools do |tools, notes|
+          note = notes.create(nil, "Doc", body: "alpha\nbeta\ngamma")
+          read = JSON.parse(tools.call("burl_note_read", args(%({"id":#{note.id}}))))
+          ids = read["blocks"].as_a.map(&.as_s)
+          base = read["hash"].as_s.to_json
+
+          expect_raises(Burl::MCP::Tools::ToolFailure, /comes before from/) do
+            tools.call("burl_note_replace_lines", args(
+              %({"id":#{note.id},"from":#{ids[2].to_json},"to":#{ids[0].to_json},"lines":["x"],"base":#{base}})))
+          end
+          expect_raises(Burl::MCP::Tools::ToolFailure, /not a line of the version you read/) do
+            tools.call("burl_note_replace_lines", args(
+              %({"id":#{note.id},"from":"deadbeef","to":#{ids[0].to_json},"lines":["x"],"base":#{base}})))
+          end
+          notes.find(note.id).not_nil!.body.should eq("alpha\nbeta\ngamma")
+
+          tools.call("burl_note_replace_lines", args(
+            %({"id":#{note.id},"from":#{ids[1].to_json},"to":#{ids[1].to_json},"lines":["B1","B2"],"force":true})))
+          notes.find(note.id).not_nil!.body.should eq("alpha\nB1\nB2\ngamma")
         end
       end
     end
@@ -7782,6 +8083,10 @@ describe Burl::MCP::Tools do
                    %({"id":#{id},"body":"rewritten"})
                  when "burl_note_set_line"
                    %({"id":#{id},"line":0,"text":"rewritten"})
+                 when "burl_note_insert_lines"
+                   %({"id":#{id},"lines":["inserted"],"force":true})
+                 when "burl_note_replace_lines"
+                   %({"id":#{id},"from":"a","to":"a","lines":[],"force":true})
                  when "burl_note_append"
                    %({"id":#{id},"text":"appended"})
                  when "burl_note_rename"

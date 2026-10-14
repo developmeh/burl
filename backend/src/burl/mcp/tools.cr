@@ -304,6 +304,7 @@ module Burl
       # `Database.create`.
       MUTATING = {
         "burl_note_create", "burl_note_set_body", "burl_note_set_line", "burl_note_append",
+        "burl_note_insert_lines", "burl_note_replace_lines",
         "burl_note_rename", "burl_note_move", "burl_note_set_format",
         "burl_note_delete", "burl_note_restore",
         "burl_attachment_add", "burl_attachment_delete",
@@ -442,6 +443,7 @@ module Burl
         when "burl_guidance_write"
           arg_i64?(args, "id")
         when "burl_note_set_body", "burl_note_set_line", "burl_note_append",
+             "burl_note_insert_lines", "burl_note_replace_lines",
              "burl_note_rename", "burl_note_set_format", "burl_note_delete"
           arg_i64?(args, "id")
         when "burl_attachment_add", "burl_attachment_delete",
@@ -595,30 +597,32 @@ module Burl
       # owes the open file a save, and it is deliberately not this set.
       private def dispatch_write(name : String, arguments : JSON::Any) : String?
         case name
-        when "burl_note_create"       then note_create(arguments)
-        when "burl_note_set_body"     then note_set_body(arguments)
-        when "burl_note_append"       then note_append(arguments)
-        when "burl_note_set_line"     then note_set_line(arguments)
-        when "burl_note_rename"       then note_rename(arguments)
-        when "burl_note_move"         then note_move(arguments)
-        when "burl_note_set_format"   then note_set_format(arguments)
-        when "burl_note_delete"       then note_delete(arguments)
-        when "burl_note_restore"      then note_restore(arguments)
-        when "burl_attachment_add"    then attachment_add(arguments)
-        when "burl_attachment_delete" then attachment_delete(arguments)
-        when "burl_task_complete"     then task_complete(arguments)
-        when "burl_task_create"       then task_create(arguments)
-        when "burl_task_edit"         then task_edit(arguments)
-        when "burl_task_delete"       then task_delete(arguments)
-        when "burl_task_move"         then task_move(arguments)
-        when "burl_view_create"       then view_create(arguments)
-        when "burl_database_create"   then database_create(arguments)
-        when "burl_shader_set"        then shader_set(arguments)
-        when "burl_shader_delete"     then shader_delete(arguments)
-        when "burl_binding_set"       then binding_set(arguments)
-        when "burl_binding_delete"    then binding_delete(arguments)
-        when "burl_note_archive"      then note_archive(arguments)
-        when "burl_question_ask"      then question_ask(arguments)
+        when "burl_note_create"        then note_create(arguments)
+        when "burl_note_set_body"      then note_set_body(arguments)
+        when "burl_note_append"        then note_append(arguments)
+        when "burl_note_set_line"      then note_set_line(arguments)
+        when "burl_note_insert_lines"  then note_insert_lines(arguments)
+        when "burl_note_replace_lines" then note_replace_lines(arguments)
+        when "burl_note_rename"        then note_rename(arguments)
+        when "burl_note_move"          then note_move(arguments)
+        when "burl_note_set_format"    then note_set_format(arguments)
+        when "burl_note_delete"        then note_delete(arguments)
+        when "burl_note_restore"       then note_restore(arguments)
+        when "burl_attachment_add"     then attachment_add(arguments)
+        when "burl_attachment_delete"  then attachment_delete(arguments)
+        when "burl_task_complete"      then task_complete(arguments)
+        when "burl_task_create"        then task_create(arguments)
+        when "burl_task_edit"          then task_edit(arguments)
+        when "burl_task_delete"        then task_delete(arguments)
+        when "burl_task_move"          then task_move(arguments)
+        when "burl_view_create"        then view_create(arguments)
+        when "burl_database_create"    then database_create(arguments)
+        when "burl_shader_set"         then shader_set(arguments)
+        when "burl_shader_delete"      then shader_delete(arguments)
+        when "burl_binding_set"        then binding_set(arguments)
+        when "burl_binding_delete"     then binding_delete(arguments)
+        when "burl_note_archive"       then note_archive(arguments)
+        when "burl_question_ask"       then question_ask(arguments)
         end
       end
 
@@ -1141,8 +1145,8 @@ module Burl
                        "stable_id must name a line of the version you are editing. Ids " \
                        "are unique across the whole database, so one copied from another " \
                        "note's read is refused rather than guessed at. text is one line: " \
-                       "to change how many lines the note has, use burl_note_set_body " \
-                       "with lines.",
+                       "to add lines use burl_note_insert_lines, and to replace or " \
+                       "delete several use burl_note_replace_lines.",
           input_schema: <<-JSON
             {"type":"object",
              "properties":{
@@ -1152,6 +1156,66 @@ module Burl
                "base":{"type":"string","description":"The hash burl_note_read returned for the version this edit was made against — the write is merged with concurrent writes. Exactly one of base or force is required."},
                "force":{"type":"boolean","description":"true overwrites unconditionally, discarding concurrent writes. Exactly one of base or force is required."}},
              "required":["id","stable_id","text"]}
+            JSON
+        ),
+        Definition.new(
+          name: "burl_note_insert_lines",
+          title: "Insert lines into a note",
+          description: "Insert one or more lines after a line of a note, named by the " \
+                       "stable_id burl_note_read gave it, or at the top when after is " \
+                       "omitted. You send only the new lines, never the rest of the " \
+                       "note.\n\n" \
+                       "base and force mean what they mean on burl_note_set_line: pass " \
+                       "exactly one, and use base (the hash of the read you took after " \
+                       "from) unless you mean to throw away concurrent edits. Text " \
+                       "somebody else wrote between your read and this insert survives " \
+                       "it.\n\n" \
+                       "after must still be a line of the note when you write. A line " \
+                       "deleted or rewritten since your read is refused, naming it, and " \
+                       "nothing is inserted: read again and pick the line from that " \
+                       "read. Each entry of lines is one line, with no newlines.\n\n" \
+                       "The answer is burl_note_set_line's: the note's hash and the " \
+                       "merge verdict, not its text. merge.diverged true means read " \
+                       "again before writing to the note a second time.",
+          input_schema: <<-JSON
+            {"type":"object",
+             "properties":{
+               "id":{"type":"integer","description":"Note id"},
+               "after":{"type":"string","description":"The id of the line to insert after, from burl_note_read's blocks field for this note. Omit to insert at the top."},
+               "lines":{"type":"array","items":{"type":"string"},"description":"The lines to insert, in order, one string per line. At least one; no newlines."},
+               "base":{"type":"string","description":"The hash burl_note_read returned for the version you took after from — the write is merged with concurrent writes. Exactly one of base or force is required."},
+               "force":{"type":"boolean","description":"true overwrites unconditionally, discarding concurrent writes. Exactly one of base or force is required."}},
+             "required":["id","lines"]}
+            JSON
+        ),
+        Definition.new(
+          name: "burl_note_replace_lines",
+          title: "Replace or delete a run of lines",
+          description: "Replace the lines from one line to another, inclusive, both " \
+                       "named by the stable_ids burl_note_read gave them, with new " \
+                       "lines; send no lines to delete the run. Rewrite a paragraph or " \
+                       "delete a section without sending the rest of the note.\n\n" \
+                       "base and force mean what they mean on burl_note_set_line: pass " \
+                       "exactly one, and use base (the hash of the read you took from " \
+                       "and to from) unless you mean to throw away concurrent edits. " \
+                       "Text somebody else wrote outside the run survives. A line in " \
+                       "the run that somebody else changed since your read survives " \
+                       "too, beside your replacement, because a deletion never wins " \
+                       "over an edit: read again if merge.diverged is true.\n\n" \
+                       "to must not come before from; pass the same id as both for one " \
+                       "line. Each entry of lines is one line, with no newlines. The " \
+                       "answer is burl_note_set_line's: the hash and the merge verdict, " \
+                       "not the note's text.",
+          input_schema: <<-JSON
+            {"type":"object",
+             "properties":{
+               "id":{"type":"integer","description":"Note id"},
+               "from":{"type":"string","description":"The id of the run's first line, from burl_note_read's blocks field for this note"},
+               "to":{"type":"string","description":"The id of the run's last line; the same as from for one line"},
+               "lines":{"type":"array","items":{"type":"string"},"description":"The lines that replace the run, in order, one string per line. Empty deletes the run; no newlines."},
+               "base":{"type":"string","description":"The hash burl_note_read returned for the version you took from and to from — the write is merged with concurrent writes. Exactly one of base or force is required."},
+               "force":{"type":"boolean","description":"true overwrites unconditionally, discarding concurrent writes. Exactly one of base or force is required."}},
+             "required":["id","from","to","lines"]}
             JSON
         ),
         Definition.new(
