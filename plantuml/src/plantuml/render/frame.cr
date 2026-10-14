@@ -89,6 +89,19 @@ module PlantUML::Render
     # Grows the columns' margins for every title wider than its box.
     def self.prepare(ctx : Context) : Nil
       ctx.box_frames.each(&.grow_margins(ctx))
+      ctx.box_frames.each(&.freeze)
+    end
+
+    # The canvas reads a box's reach with the margins its titles gave it and
+    # no others: 1.2026.8 captures `Dolls.getMinX`/`getMaxX` before any tile
+    # registers (`SequenceDiagramFileMakerTeoz.java:103-112` @ 149874a), so a
+    # margin `clear` grows later moves the frame and not the reach. Measured
+    # 2026-10-11: `box` / `C` / `end box` / `C -> C : s` is 92 wide, the
+    # loop's right edge plus the canvas margin, not the frame's plus 10.
+    @reach : {Float64, Float64} = {0.0, 0.0}
+
+    protected def freeze : Nil
+      @reach = {@first.margin_before, @last.margin_after}
     end
 
     # A box title's size: `defaultFontSize`, else 13 (no key of its own).
@@ -139,66 +152,64 @@ module PlantUML::Render
       @last.right + @last.margin_after
     end
 
-    # In body x, for the canvas: from the frame's left to 1.2026.8's reach,
-    # or, for a box 1.2026.8 would clear (`cleared?`), 1.2026.3's: the
-    # larger of 10 past the last head (the same reach, read before any
-    # title margin is registered) and the frame's own right edge, with no
-    # canvas margin past it (`posE + 4 - 10` here; the canvas adds its 10
-    # after). Measured 2026-10-05 on 1.2026.3 with `note left of B : a
-    # long note`: `box "b"` last 142 (the head decides, 121.775 + 20),
-    # `box "a medium title here"` last 190 (the frame, 189.397).
-    def extent(ctx : Context, tiles : Array(Tile)) : {Float64, Float64}
-      hi = if cleared?(ctx, tiles)
-             Math.max(@last.right + REACH, pos_e + INSET - Constants::CANVAS_MARGIN)
-           else
-             pos_e + REACH
-           end
-      {pos_a - INSET, hi}
+    # In body x, for the canvas: 1.2026.8's reach, at the title margins
+    # (`freeze`).
+    def extent : {Float64, Float64}
+      before, after = @reach
+      {@first.left - before - INSET, @last.right + after + REACH}
     end
 
-    # Whether 1.2026.8 would grow this box to clear a note or a self-loop
-    # (issue #2791): one overflowing its first column's head on the left
-    # (`NoteTile.ensureOwnBoxClearsNote`, a reverse
-    # `CommunicationTileSelf.ensureOwnBoxClearsLoop`) or its last
-    # column's on the right, by more than the margin the title already
-    # gives it (`ensureMarginBefore`/`After` take the larger, so a note
-    # inside the title's margin changes nothing: `box "a medium title
-    # here"` last with `note right of B : n` is 206 in 1.2026.8, as with
-    # no note). The frame there is 1.2026.3's (Paul, 2026-10-05: box
-    # clearance follows 1.2026.3), and so is the canvas.
-    def cleared?(ctx : Context, tiles : Array(Tile)) : Bool
-      found = false
+    # Issue #2791, as 1.2026.8 draws it (Paul, 2026-10-11: pictures follow
+    # 1.2026.8, which replaces his 2026-10-05 "follow 1.2026.3" here): a
+    # self-loop or a note reaching past its column's head grows that
+    # column's `marginBefore` or `marginAfter` to cover it
+    # (`CommunicationTileSelf.ensureOwnBoxClearsLoop`,
+    # `NoteTile.ensureOwnBoxClearsNote`), keeping the larger of that and a
+    # title's margin (`ensureMarginBefore`/`After`). Every column grows, in
+    # a box or not; only a box reads the margins, live
+    # (`Doll.getPosALive`/`getPosELive`), so a box whose first or last
+    # column it is widens and pushes its neighbour. Measured 2026-10-11:
+    # `box` / `C` / `end box` / `C -> C : s` is 69.424 wide (30.848 without
+    # the loop); `box` over A and B with `B -> B : self loop label` is
+    # 151.048, with `note right of B : a right note here` 186.365.
+    #
+    # Each overflow is a fixed offset from its column, read before the
+    # solve, as the oracle reads it at constraint registration. A note
+    # over two columns is not (`NoteTile#clearance`). A note written against
+    # a message (`CommunicationTileNoteLeft` and kin) clears nothing; one
+    # against a self-message would (`CommunicationTileSelfNoteLeft`), and is
+    # refused upstream.
+    #
+    # A refusal names the first line that refuses, and this pass measures
+    # loops and notes ahead of everything before them. So it runs only
+    # when a box will read the margins, and a tile whose measuring refuses
+    # is skipped here: the solve measures every tile in order and raises
+    # the same refusal at its own line (burl-ff, 2026-10-14: run on every
+    # diagram, 39 refusals named a later self-loop, 24 of them autonumber).
+    def self.clear(ctx : Context, tiles : Array(Tile)) : Nil
+      return if ctx.box_frames.empty?
       tiles.each do |t|
         t.each_tile do |u|
-          found ||= overflows?(ctx, u)
+          case u
+          when NoteTile
+            next unless c = u.clearance(ctx)
+            first, before, last, after = c
+            grow(first, before, after: false)
+            grow(last, after, after: true)
+          when SelfMessageTile
+            lo, hi = u.extent(ctx).not_nil!
+            col = ctx.column(u.message.from)
+            u.leftward? ? grow(col, col.left - lo, after: false) : grow(col, hi - col.right, after: true)
+          end
+        rescue Refused | Unmeasurable
+          next
         end
       end
-      found
     end
 
-    private def overflows?(ctx : Context, u : Tile) : Bool
-      case u
-      when NoteTile
-        # A note written against a message is another tile in the oracle
-        # (`CommunicationTileNoteLeft` and kin), which clears nothing.
-        return false if u.attached_to
-        lo, hi = u.extent(ctx).not_nil!
-        (u.anchor(ctx) == @first && grows_before?(lo)) || (u.right_anchor(ctx) == @last && grows_after?(hi))
-      when SelfMessageTile
-        lo, hi = u.extent(ctx).not_nil!
-        col = ctx.column(u.message.from)
-        u.leftward? ? col == @first && grows_before?(lo) : col == @last && grows_after?(hi)
-      else
-        false
-      end
-    end
-
-    private def grows_before?(lo : Float64) : Bool
-      @first.left - lo > @first.margin_before
-    end
-
-    private def grows_after?(hi : Float64) : Bool
-      hi - @last.right > @last.margin_after
+    private def self.grow(col : Column, by : Float64, after : Bool) : Nil
+      return unless by > 0
+      after ? (col.margin_after = {col.margin_after, by}.max) : (col.margin_before = {col.margin_before, by}.max)
     end
 
     # The deepest stack of titles over any box, which every head moves

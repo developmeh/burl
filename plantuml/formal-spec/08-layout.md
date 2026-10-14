@@ -825,6 +825,55 @@ own right edge with no canvas margin past it. Measured 2026-10-05:
 against 235. A note or a loop inside the title's margin grows nothing,
 and the T56 reach stands (206, where 1.2026.3 draws 190).
 
+**Superseded 2026-10-11** (Paul, relayed by the coordinator: pictures
+follow 1.2026.8 only, text art 1.2026.3). The paragraph above records
+what the renderer drew under the 2026-10-05 ruling, and is kept as the
+record. The renderer now draws 1.2026.8's clearance (issue #2791), on
+both sides of every box, as follows (v1.2026.8 / `149874a`):
+
+- **What grows.** A self-loop grows its column's `marginAfter` by how
+  far the loop reaches right of `posD`, or for a reverse loop
+  (`A <- A`) its `marginBefore` by how far it reaches left of `posB`
+  (`CommunicationTileSelf.java:209-222`). A standalone note grows
+  `livingSpace1`'s `marginBefore` by how far `getMinX` is left of its
+  `posB`, and the right anchor's `marginAfter` by how far `getMaxX` is
+  right of its `posD` (`NoteTile.java:204-218`). The right anchor is
+  `livingSpace2` for a note over two columns, else `livingSpace1`. Each
+  takes the larger of that and the margin already there
+  (`LivingSpace.java:281-291`), so a title's margin can absorb it. A
+  note written against a message clears nothing
+  (`CommunicationTileNoteLeft` has no such call), and nor does a note
+  merged into a `/` row (`NotesTile.addConstraints` registers none).
+- **Who reads it.** Every column grows, in a box or not. Only a box
+  reads the result, and live (`Doll.getPosALive`/`getPosELive`): the
+  frame widens, and so do the box's constraints against its
+  neighbours. The column gap (`LivingSpaces.java:65-67`) and the box's
+  canvas reach (`Dolls.getMinX`/`getMaxX`) are captured before any
+  tile registers (`SequenceDiagramFileMakerTeoz.java:112-115`), so they
+  see the title margins only. The canvas then reaches past a cleared
+  frame only as far as the loop or the note itself does.
+- **When it is read.** At constraint registration, before the solve,
+  when every column sits packed against the previous one's `posD`
+  (`addAtLeast(0)`, `SequenceDiagramFileMakerTeoz.java:90-96`, which
+  seeds the new `Real` at the old one's current value,
+  `RealImpl.java:56-60`). On one column the overflow is a fixed
+  offset, so packing does not matter. Over two it does:
+  `getUsedWidth` (`NoteTile.java:140`) and the middle of the two
+  `posC`s are read at the packed positions, and `livingSpace1` is the
+  first column *written*. So `note over B, A` grows B's `marginBefore`
+  and A's `marginAfter`.
+
+Measured 2026-10-11, the shard against the 1.2026.8 jar:
+- `box` / `C` / `end box` / `C -> C : s`: frame 69.424 wide, canvas 92
+  (1.2026.3: 30.848, 92).
+- With `participant D` after the box: canvas 136 (1.2026.3: 104). This
+  is T150.
+- `box` over A and B: frame 151.048 with `B -> B : self loop label`,
+  186.365 with `note right of B : a right note here`, and 176.848 from
+  x 16 with `note left of A : a left note here`.
+- Paul's #2791 example (`box "s"` / A / `end box` / B /
+  `A -> A : self loop label`): canvas 184 (1.2026.3: 152).
+
 ### 8.13 Footbox and canvas
 
 **Footbox.** Unless `hide footbox`, every column's head is drawn a
@@ -6630,6 +6679,43 @@ text x=28.473 y=146.377 len=4.693 fs=13 "t"
 ```
 
 `deactivate C` attaches to `A -> C : x`, so it does not stand alone; both versions open the later standalone `activate C`'s bar at its own line (128.48). What decides T105 and T106 is whether the unmatched deactivate stood alone.
+
+### T150. A box widens to clear its column's self-loop, and pushes the next column
+
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < box-self-next.puml   # 1.2026.8 / 149874a, run directly, exit 0
+@startuml
+!pragma teoz true
+box
+participant C
+end box
+participant D
+C -> C : s
+@enduml
+--- geometry
+SVG 136 x 166
+rect x=16 y=11 w=69.424 h=140.842
+-- C
+line 31.424,49.068 -> 31.424,111.774 dashed
+-- D
+line 113.534,49.068 -> 113.534,111.774 dashed
+rect x=20 y=15 w=22.848 h=33.068
+text x=27 y=36.966 len= fs=14 "C"
+rect x=101.424 y=15 w=24.22 h=33.068
+text x=108.424 y=36.966 len= fs=14 "D"
+rect x=20 y=111.774 w=22.848 h=33.068
+text x=27 y=133.74 len= fs=14 "C"
+rect x=101.424 y=111.774 w=24.22 h=33.068
+text x=108.424 y=133.74 len= fs=14 "D"
+line 31.424,80.774 -> 73.424,80.774
+line 73.424,80.774 -> 73.424,93.774
+line 32.424,93.774 -> 73.424,93.774
+polygon 42.424,89.774,32.424,93.774,42.424,97.774,38.424,93.774
+text x=38.424 y=74.965 len= fs=13 "s"
+--- 1.2026.3 (208af3a): the frame 30.848 wide, D's column 32.11 further left (lifeline 81.424, head 69.314), SVG 104 x 166; every other line the same, text lengths aside
+```
+
+Issue #2791 (§8.12): the loop reaches 38.576 right of C's head (C's `posD` 42.848, the loop's right 81.424), which grows C's `marginAfter`. The frame runs to `posE + 4` = 85.424, and D's `posA` is at least 20 past `posE` (`Doll.java:267-269`). The canvas reaches only to D's head, plus the margin. Measured 2026-10-11 by burl-fb; the 1.2026.8 jar is sha256 `5e1ecfa8…c462`, run under the flake oracle's JDK and fonts.conf. 1.2026.8 omits `textLength` on these single-word texts.
 
 ## Where burl differs
 

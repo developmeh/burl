@@ -276,18 +276,6 @@ describe PlantUML::Render::Layout do
     "box-nested-last.svg"  => "box \"outer\"\nparticipant A\nbox \"inner\"\nparticipant B\nend box\nend box\nparticipant C\nA -> C : x",
     "box-found-lost.svg"   => "box \"f\"\nparticipant A\nend box\nparticipant B\n[-> A : found\nA ->] : lost",
     "box-hide-footbox.svg" => "hide footbox\nbox \"h\"\nparticipant A\nend box\nA -> B : x",
-    # A last box 1.2026.8 would clear of a note or a self-loop (#2791):
-    # 1.2026.3's frame and canvas (Paul, 2026-10-05).
-    "box-cleared-1.svg" => "participant A\nbox \"b\"\nparticipant B\nend box\nA -> B\nnote left of B : a long note",
-    # A title wide enough that the frame, not B's head, sets the canvas
-    # (frame right 159.9, the head 141.775 + 20). Kept short: rsvg, which
-    # checks.plantuml-pdf-raster compares bold pages against, does not fit
-    # its real bold to textLength, and drifts right along a long bold
-    # string (ink to 178.25 where textLength ends at 177.397 for "a
-    # medium title here": 0.59% against resvg, over the 0.35% limit).
-    "box-cleared-2.svg" => "participant A\nbox \"mmmmmm\"\nparticipant B\nend box\nA -> B\nnote left of B : a long note",
-    "box-cleared-3.svg" => "participant A\nbox \"b\"\nparticipant B\nend box\nA -> B\nnote left of B : a",
-    "box-cleared-4.svg" => "participant A\nbox \"b\"\nparticipant B\nend box\nA -> B\nB <- B : self",
     # A legend, byte for byte (most legends land a 4th decimal off).
     "legend-right-hide-footbox.svg" => "hide footbox\nA -> B : hi\nlegend right\nhello\nendlegend",
   }.each do |file, body|
@@ -698,19 +686,95 @@ describe "boxes as 1.2026.8 draws them (ruling I)" do
     l.boxes.map { |b| {b.frame.x.round(3), b.frame.y, b.frame.w.round(3), b.frame.h.round(3)} }.should eq([{173.978, 11.0, 32.401, 151.548}])
   end
 
-  # A note or a self-loop past a last box's edge by more than the margin
-  # its title gives that edge, but less than 1.2026.8's reach: 1.2026.8
-  # grows the margin (canvas 155, 130 and 147), so the box is cleared and
-  # drawn as 1.2026.3 draws it (149, 126 and 114), element by element (its
-  # fourth decimals round differently).
+  # Issue #2791 as 1.2026.8 draws it (Paul, 2026-10-11: pictures follow
+  # 1.2026.8; before that, 2026-10-05, these followed 1.2026.3). A
+  # self-loop or a note past its column's head grows that column's margin,
+  # and a box whose first or last column it is widens and pushes its
+  # neighbour, on either side. The canvas reaches past the frame only as
+  # far as the loop or note does. Two-column notes read their overflow off
+  # the packed pre-solve columns, with `livingSpace1` the first written:
+  # `box-note-over-rtl` and `box-note-over-wide` fail if they are read off
+  # the unsolved extent instead. Each fixture is 1.2026.8's own SVG
+  # (`fixtures/render/o8/`, recorded 2026-10-11 from the jar, sha256
+  # 5e1ecfa8…c462), compared element by element. All but
+  # `box-self-first-column` (the control: nothing to clear) and
+  # `box-note-over-rtl` differ from 1.2026.3.
   {
+    "box-cleared-1"                    => "participant A\nbox \"b\"\nparticipant B\nend box\nA -> B\nnote left of B : a long note",
+    "box-cleared-2"                    => "participant A\nbox \"mmmmmm\"\nparticipant B\nend box\nA -> B\nnote left of B : a long note",
+    "box-cleared-3"                    => "participant A\nbox \"b\"\nparticipant B\nend box\nA -> B\nnote left of B : a",
+    "box-cleared-4"                    => "participant A\nbox \"b\"\nparticipant B\nend box\nA -> B\nB <- B : self",
     "box-cleared-loop-past-title"      => "participant A\nbox \"mmmmmm\"\nparticipant B\nend box\nA -> B\nB -> B : s",
     "box-cleared-note-past-title"      => "participant A\nbox \"mmmm\"\nparticipant B\nend box\nA -> B\nnote right of B : n",
     "box-cleared-left-loop-past-title" => "participant A\nbox \"mmmm\"\nparticipant B\nend box\nA -> B\nB <- B : s",
+    "box-self-one-column"              => "box\nparticipant C\nend box\nC -> C : s",
+    "box-self-pushes-next"             => "box\nparticipant C\nend box\nparticipant D\nC -> C : s",
+    "box-self-last-column"             => "box\nparticipant A\nparticipant B\nend box\nB -> B : self loop label",
+    "box-self-first-column"            => "box\nparticipant A\nparticipant B\nend box\nA -> A : self loop label",
+    "box-note-right-last-column"       => "box\nparticipant A\nparticipant B\nend box\nnote right of B : a right note here",
+    "box-note-left-first-column"       => "box\nparticipant A\nparticipant B\nend box\nnote left of A : a left note here",
+    "box-self-2791"                    => "box \"s\"\nparticipant A\nend box\nparticipant B\nA -> A : self loop label",
+    "box-note-over-rtl"                => "box \"T0\"\nparticipant A\nparticipant B\nend box\nnote over B, A : n0",
+    "box-note-over-wide"               => "box\nparticipant A\nparticipant B\nend box\nnote over A, B : a much wider note than both heads",
+    # The controls for the refused shape below (recorded 2026-10-14): the
+    # note's right column does not end the box; the loop is on that column
+    # itself; the note is on one column.
+    "box-note-over-loop-before-inner-end" => "box \"b\"\nparticipant A\nparticipant B\nparticipant C\nend box\nA -> A : act\nnote over A, B : a much longer self loop label here",
+    "box-note-over-loop-on-edge"          => "box \"b\"\nparticipant A\nparticipant B\nend box\nB -> B : act\nnote over A, B : a much longer self loop label here",
+    "box-note-right-loop-before"          => "box \"b\"\nparticipant A\nparticipant B\nend box\nA -> A : act\nnote right of B : a much longer self loop label here",
+    # burl-ff's three that a shape rule over-refused (2026-10-14): a short
+    # note over three; the loop left of the note's span; the loop outside
+    # the box.
+    "box-note-over-three-short-loop" => "box\nparticipant A\nparticipant B\nparticipant C\nend box\nnote over A, C : n2\nA -> A : self3",
+    "box-loop-left-of-note-span"     => "box\nparticipant A\nparticipant B\nparticipant C\nend box\nnote over B, C : a much longer self loop label here\nA -> A : a much longer self loop label here",
+    "box-loop-outside-box"           => "participant X\nbox\nparticipant A\nparticipant B\nend box\nX -> X : a much longer self loop label here\nnote over A, B : a much longer self loop label here",
   }.each do |file, body|
-    it "draws #{body.inspect} as 1.2026.3 does (#{file})" do
+    it "draws #{body.inspect} as 1.2026.8 does (#{file})" do
       svg = PlantUML::Render::Svg.render(PlantUML::Render::Layout.compute(PlantUML.parse("@startuml\n!pragma teoz true\n#{body}\n@enduml\n")))
-      SvgGeometry.difference(File.read(Path[__DIR__, "fixtures", "render", "o3", "#{file}.svg"]), svg).should be_nil
+      SvgGeometry.difference(File.read(Path[__DIR__, "fixtures", "render", "o8", "#{file}.svg"]), svg).should be_nil
+    end
+  end
+
+  # A cleared frame wider than everything the canvas measures: 1.2026.8
+  # draws every primitive as the shard does, but its canvas reaches the
+  # frame by a rule not yet found (burl-ff, 2026-10-14: 290 against 283;
+  # with no self-loop at all, 263 against 259). A frame that would be drawn
+  # past the canvas is refused by name, at its box's line: a loop and a note
+  # in either order, two boxes, the mirror on the left, and an hnote with no
+  # loop at all. The controls above draw.
+  {
+    {"box \"b\"\nparticipant A\nparticipant B\nend box\nA -> A : act\nnote over A, B : a much longer self loop label here", 3},
+    {"box \"b\"\nparticipant A\nparticipant B\nend box\nnote over A, B : a much longer self loop label here\nA -> A : act", 3},
+    {"box \"b\"\nparticipant A\nend box\nbox \"c\"\nparticipant B\nend box\nA -> A : act\nnote over A, B : a much longer self loop label here", 6},
+    {"participant Z\nbox \"b\"\nparticipant A\nparticipant B\nend box\nZ -> A : m\nB <- B : act\nnote over A, B : a much longer self loop label here", 4},
+    {"participant A\nbox \"b\"\nparticipant E\nend box\nhnote over E : s\nnote over A, E : a much longer self loop label here", 4},
+    {"participant Z\nbox \"b\"\nparticipant E\nparticipant F\nend box\nZ -> E : m\nF <- F : a much longer self loop label here\nnote over E, F : a much longer self loop label here", 4},
+  }.each do |body, line|
+    it "refuses a box frame past the canvas's edge, at line #{line}: #{body.lines.last(2).join(" / ").inspect}" do
+      e = expect_raises(PlantUML::Render::Refused, "a box frame wider than the canvas measures") do
+        PlantUML::Render::Layout.compute(PlantUML.parse("@startuml\n!pragma teoz true\n#{body}\n@enduml\n"))
+      end
+      e.line_number.should eq(line)
+    end
+  end
+
+  # A refusal names its first offending line, box or no box: the clearing
+  # pass measures self-loops ahead of the messages before them, and must
+  # not get to refuse first (burl-ff, 2026-10-14: 24 autonumber refusals
+  # had moved to a later self-loop). Line 4 (or 8) is the first message to
+  # use the refused format, line 5 (or 9) a self-loop that would refuse it
+  # too. The frame refusal above is the one exception: it needs the solved
+  # canvas, so a refusal the solve raises comes first whatever its line.
+  {
+    {"autonumber \"<i>0</i>\"\nA -> B : first\nA -> A : loop", 4},
+    {"box \"b\"\nparticipant A\nparticipant B\nend box\nautonumber \"<i>0</i>\"\nA -> B : first\nA -> A : loop", 8},
+    {"box \"b\"\nparticipant A\nparticipant B\nend box\nautonumber \"<i>0</i>\"\nA -> B : first\nautonumber stop\nA -> A : act\nnote over A, B : a much longer self loop label here", 8},
+  }.each do |body, line|
+    it "names the first refused line, #{line}, ahead of a later self-loop: #{body.lines.first.inspect}" do
+      e = expect_raises(PlantUML::Render::Refused, "an autonumber format") do
+        PlantUML::Render::Layout.compute(PlantUML.parse("@startuml\n!pragma teoz true\n#{body}\n@enduml\n"))
+      end
+      e.line_number.should eq(line)
     end
   end
 

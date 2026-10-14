@@ -317,11 +317,34 @@ module PlantUML::Render
       two_columns? ? columns(ctx)[0] : column(ctx, 0)
     end
 
-    # The column whose right margin 1.2026.8 grows when the note reaches
-    # past it (`ensureOwnBoxClearsNote`'s `rightAnchor`): the right one of
-    # two, else the anchor.
-    def right_anchor(ctx : Context) : Column
-      two_columns? ? columns(ctx)[1] : anchor(ctx)
+    # What `NoteTile.ensureOwnBoxClearsNote` grows (1.2026.8, issue
+    # #2791): how far the note reaches left of `livingSpace1`'s head and
+    # right of the right anchor's, each with its column. nil for a note
+    # that clears nothing: one against a message, or merged into a row of
+    # `/` notes (`NotesTile` draws those, and registers no clearance).
+    #
+    # The oracle reads both at constraint registration, before the solve,
+    # when every column still sits packed against the one before it
+    # (`addAtLeast(0)` from the previous `posD`). On one column that is a
+    # fixed offset, so `extent` gives it. Over two it is not: the span
+    # (`getUsedWidth`) and the middle are read at those packed positions,
+    # and `livingSpace1` is the first column written, which is the right
+    # one in `note over B, A`.
+    def clearance(ctx : Context) : {Column, Float64, Column, Float64}?
+      return nil if @attached_to || merged_row?
+      unless two_columns?
+        lo, hi = extent(ctx).not_nil!
+        c = column(ctx, 0)
+        return {c, c.left - lo, c, hi - c.right}
+      end
+      ls1, ls2 = @note.position.across? ? {ctx.columns.first, ctx.columns.last} : {column(ctx, 0), column(ctx, 1)}
+      packed = 0.0
+      pos_b = ctx.columns.map { |col| packed.tap { packed += col.width } }
+      b1, d2 = pos_b[ls1.index], pos_b[ls2.index] + ls2.width
+      w = preferred_width(ctx)
+      w = d2 - b1 if w < d2 - b1
+      x = (b1 + ls1.width / 2 + pos_b[ls2.index] + ls2.width / 2) / 2 - w / 2
+      {ls1, b1 - Math.min(x, b1), ls2, Math.max(x + w, d2) - d2}
     end
 
     # How far the note reaches left of `col`'s head, when `col` is the
