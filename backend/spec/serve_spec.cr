@@ -42,6 +42,23 @@ private def with_host(&)
   end
 end
 
+# A code the gate refuses whenever the request lands. `Totp.valid?`
+# accepts the codes of the step either side of the one current at the
+# request (`SKEW_STEPS`), and a step boundary can fall between reading
+# `at` here and the request arriving, so steps -2..+2 around `at` are all
+# excluded: ruling out only the current code (this spec's construction
+# until 2026-10-14) let `000000` collide with a neighbour's code, about 2
+# in 10^6 runs (plan 281's serve flake; the collision is pinned below).
+private def wrong_code(gate : Burl::Serve::Gate, at : Time = Time.utc) : String
+  step = Burl::Totp.counter_at(at)
+  window = (-2..2).map { |d| Burl::Totp.at_counter(gate.secret, step + d) }
+  (0..999_999).each do |n|
+    candidate = n.to_s.rjust(Burl::Totp::DIGITS, '0')
+    return candidate unless window.includes?(candidate)
+  end
+  raise "every six-digit code is in a five-step window"
+end
+
 # The headers a browser holds after signing in: a code traded for the
 # session cookie at `POST /session`.
 private def signed_in_cookie(host, gate) : HTTP::Headers
@@ -324,7 +341,7 @@ describe Burl::Serve do
 
     it "refuses a wrong code" do
       with_host do |_db, host, gate|
-        wrong = gate.code == "000000" ? "111111" : "000000"
+        wrong = wrong_code(gate)
         response = HTTP::Client.get("#{host.base_url}/burl",
           headers: HTTP::Headers{Burl::Serve::Host::CODE_HEADER => wrong})
         response.status_code.should eq(401)
@@ -785,7 +802,7 @@ describe Burl::Serve do
 
     it "refuses a wrong code at POST /session and mints no cookie" do
       with_host do |_db, host, gate|
-        wrong = gate.code == "000000" ? "111111" : "000000"
+        wrong = wrong_code(gate)
         response = HTTP::Client.post("#{host.base_url}/session", form: {"code" => wrong})
         response.status_code.should eq(401)
         response.headers["Set-Cookie"]?.should be_nil
@@ -1172,7 +1189,7 @@ describe Burl::Serve do
 
     it "denies a wrong code and counts it" do
       gate = Burl::Serve::Gate.new
-      wrong = gate.code == "000000" ? "111111" : "000000"
+      wrong = wrong_code(gate)
       gate.admit(wrong).should eq(Burl::Serve::Gate::Verdict::Denied)
       gate.failures.should eq(1)
     end
@@ -1190,7 +1207,7 @@ describe Burl::Serve do
       # exactly the shape of ADR-0015's `wal_autocheckpoint=0`.
       gate = Burl::Serve::Gate.new
       at = Time.utc
-      wrong = gate.code(at) == "000000" ? "111111" : "000000"
+      wrong = wrong_code(gate, at)
 
       Burl::Serve::Gate::MAX_ATTEMPTS.times do
         gate.admit(wrong, at).should eq(Burl::Serve::Gate::Verdict::Denied)
@@ -1203,16 +1220,31 @@ describe Burl::Serve do
       gate = Burl::Serve::Gate.new
       at = Time.utc
       later = at + (Burl::Totp::STEP_SECONDS + 1).seconds
-      wrong = gate.code(at) == "000000" ? "111111" : "000000"
+      wrong = wrong_code(gate, at)
 
       Burl::Serve::Gate::MAX_ATTEMPTS.times { gate.admit(wrong, at) }
       gate.admit(wrong, at).should eq(Burl::Serve::Gate::Verdict::Throttled)
       gate.admit(gate.code(later), later).should eq(Burl::Serve::Gate::Verdict::Admitted)
     end
 
+    # Plan 281's serve flake, the half that is certain: the old "wrong"
+    # code ruled out only the current step's. With an all-zero secret, the
+    # step after counter 137604 has the code 000000 (found by search,
+    # 2026-10-14), so at that counter the old construction picked a code
+    # the gate admits; `wrong_code` excludes the whole window.
+    it "picks a wrong code outside every step the gate accepts" do
+      gate = Burl::Serve::Gate.new(Bytes.new(20, 0_u8))
+      at = Time.unix(137604_i64 * Burl::Totp::STEP_SECONDS)
+      gate.code(at).should_not eq("000000")
+      Burl::Totp.at_counter(gate.secret, 137605_i64).should eq("000000")
+      old = gate.code(at) == "000000" ? "111111" : "000000"
+      Burl::Serve::Gate.new(gate.secret).admit(old, at).should eq(Burl::Serve::Gate::Verdict::Admitted)
+      gate.admit(wrong_code(gate, at), at).should eq(Burl::Serve::Gate::Verdict::Denied)
+    end
+
     it "throttles the server's own route, not only the gate" do
       with_host do |_db, host, gate|
-        wrong = gate.code == "000000" ? "111111" : "000000"
+        wrong = wrong_code(gate)
         headers = HTTP::Headers{Burl::Serve::Host::CODE_HEADER => wrong}
         Burl::Serve::Gate::MAX_ATTEMPTS.times do
           HTTP::Client.get("#{host.base_url}/roots", headers: headers).status_code.should eq(401)
