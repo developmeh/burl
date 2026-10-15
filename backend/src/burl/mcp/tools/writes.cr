@@ -449,19 +449,42 @@ module Burl
       # Inserting into an empty note replaces its one empty line rather
       # than leaving it under the new ones: `""` is stored as one empty
       # block, and `["x", "y"]` into it is `"x\ny"`, not `"x\ny\n"`.
+      #
+      # `under` (plan 409 slice 3) names a markdown heading instead of a
+      # line, and the lines go at the END of its section: after the
+      # section's last line that is not blank, so the blank line that
+      # separates it from the next heading stays where it was. The section
+      # is found in the blocks the edit is made against -- the read's,
+      # under `base` -- and that line is then the anchor, refused if gone
+      # as `after` is. A heading that is missing or ambiguous is refused
+      # before anything is written (`#resolve_section`).
       private def note_insert_lines(args : JSON::Any) : String
         id = arg_i64(args, "id")
-        fetch(id)
+        note = fetch(id)
         after = arg_s?(args, "after")
+        under = arg_s?(args, "under")
+        if after && under
+          raise ToolFailure.new("Pass after or under, not both: after names the line to insert below, " \
+                                "under a heading whose section the lines go at the end of.")
+        end
         texts = arg_one_line_texts(args, "lines", "burl_note_insert_lines", allow_empty: false)
-        edit_lines(args, id, "burl_note_insert_lines", require_line: after) do |blocks, forced|
-          at = after ? blocks.index { |block| block.stable_id == after } : -1
-          raise ToolFailure.new(unknown_line(after.not_nil!, forced)) unless at
+        edit_lines(args, id, "burl_note_insert_lines") do |blocks, forced|
+          anchor = under ? section_end(note, blocks, under) : after
+          at = anchor ? blocks.index { |block| block.stable_id == anchor } : -1
+          raise ToolFailure.new(unknown_line(anchor.not_nil!, forced)) unless at
           lines = blocks.map { |block| {block.stable_id.as(String?), block.text} }
           lines.insert_all(at + 1, texts.map { |text| {nil.as(String?), text} })
           empty = blocks.size == 1 && blocks[0].text.empty?
-          empty ? lines.reject { |line| line[0] == blocks[0].stable_id } : lines
+          {empty ? lines.reject { |line| line[0] == blocks[0].stable_id } : lines, anchor}
         end
+      end
+
+      # The id of the last line of `under`'s section that is not blank: the
+      # heading's own line when the section is otherwise empty.
+      private def section_end(note : Note, blocks : Array(Blocks::Block), under : String) : String
+        section = resolve_section(note, blocks, under, "under")
+        last = (section.first..section.last).reverse_each.find { |i| !blocks[i].text.blank? } || section.first
+        blocks[last].stable_id
       end
 
       # A run of lines, `from` to `to` inclusive, replaced by `lines`;
@@ -491,7 +514,7 @@ module Burl
           end
           lines = blocks.map { |block| {block.stable_id.as(String?), block.text} }
           lines[first..last] = texts.map { |text| {nil.as(String?), text} }
-          lines
+          {lines, nil}
         end
       end
 
@@ -500,9 +523,11 @@ module Burl
       # many lines a note has. The block turns the blocks the caller read
       # (or, under `force`, the note's current blocks) into the note's
       # whole new line list; its second argument says which it was given.
-      # `require_line` is refused inside the write if that line is gone.
-      private def edit_lines(args : JSON::Any, id : Int64, tool : String, require_line : String? = nil,
-                             & : Array(Blocks::Block), Bool -> Array({String?, String})) : String
+      # The block also names the line the edit is anchored to, or nil: it is
+      # refused inside the write if that line is gone. From the block
+      # because `under` finds its anchor in the blocks the block is given.
+      private def edit_lines(args : JSON::Any, id : Int64, tool : String,
+                             & : Array(Blocks::Block), Bool -> {Array({String?, String}), String?}) : String
         base = arg_s?(args, "base")
         force = arg_b?(args, "force") || false
         if base.nil? == !force
@@ -533,10 +558,11 @@ module Burl
                   "freed by a compaction. Read the note again with burl_note_read, find the " \
                   "lines you meant in that read's blocks, and send that read's hash as base.")
               end
-              @notes.merge_body_lines(id, yield(base_blocks, false), base_blocks, Blocks::Side::Theirs,
-                require_line: require_line)
+              lines, require_line = yield(base_blocks, false)
+              @notes.merge_body_lines(id, lines, base_blocks, Blocks::Side::Theirs, require_line: require_line)
             else
-              @notes.set_body_lines(id, yield(@notes.blocks.of(id), true), require_line: require_line)
+              lines, require_line = yield(@notes.blocks.of(id), true)
+              @notes.set_body_lines(id, lines, require_line: require_line)
               nil
             end
           rescue ex : Notes::LineGone

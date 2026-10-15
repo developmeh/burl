@@ -513,12 +513,17 @@ module Burl
         total : Int32,
         next_id : String?
 
-      # The slice this read answers with, cut from the note's blocks.
-      private def page_of(note_id : Int64, args : JSON::Any) : Page
+      # The slice this read answers with, cut from the note's blocks -- or
+      # from one markdown section of them (`section`, plan 409 slice 3),
+      # in which case the page starts at the heading and `next` is null at
+      # the section's last line. `from` and `line_count` stay the whole
+      # note's, so a line number means the same in either read.
+      private def page_of(note_id : Int64, args : JSON::Any, section : Section? = nil) : Page
         blocks = @notes.blocks.of(note_id)
         wanted = change_limit(args, DEFAULT_PAGE_LINES)
+        stop = section ? section.last + 1 : blocks.size
 
-        start = 0
+        start = section ? section.first : 0
         if after = arg_s?(args, "after")
           index = blocks.index { |block| block.stable_id == after }
           unless index
@@ -528,12 +533,17 @@ module Burl
               "from -- read the note again from the start. (It is a line id rather than " \
               "a position precisely so that this is a refusal and not a wrong page.)")
           end
+          if section && !(section.first..section.last).includes?(index)
+            raise ToolFailure.new(
+              "after (#{after}) is not a line of the section you asked for -- a cursor resumes " \
+              "the read it came from. Read the section again from its heading, without after.")
+          end
           start = index + 1
         end
 
         taken = [] of Blocks::Block
         chars = 0
-        blocks[start..]?.try &.each do |block|
+        blocks[start...stop]?.try &.each do |block|
           # At least one, whatever it costs: an empty page with a cursor
           # pointing at its own input is an infinite loop.
           cost = block.text.size + block.stable_id.size + 8
@@ -545,12 +555,12 @@ module Burl
 
         last = start + taken.size
         Page.new(lines: taken, from: start, total: blocks.size,
-          next_id: last < blocks.size ? taken.last?.try(&.stable_id) : nil)
+          next_id: last < stop ? taken.last?.try(&.stable_id) : nil)
       end
 
       private def read_result(note : Note,
                               projection : BlockProjection = BlockProjection::Ids,
-                              page : Page? = nil) : String
+                              page : Page? = nil, section : Section? = nil) : String
         note, hash, conflicts = note_snapshot(note)
 
         JSON.build do |json|
@@ -567,6 +577,7 @@ module Burl
               json.field "line_count", page.total
               json.field "next", page.next_id
             end
+            write_section_field(json, section) if section
           end
         end
       end
@@ -1585,6 +1596,78 @@ module Burl
             io << task.note_id << '\0' << task.line << '\0' << task.raw << '\0'
           end
         end)
+      end
+
+      # --- markdown sections by heading (plan 409 slice 3) ------------------
+      #
+      # `burl_note_read`'s `section` (`tools/reads.cr`) and
+      # `burl_note_insert_lines`' `under` (`tools/writes.cr`) both name a
+      # section by its heading, so the one resolver lives here, where the
+      # sections share what they share.
+
+      # A markdown section: the heading's line, and the last line before
+      # the next heading of the same or a higher level (or the note's
+      # last line). Inclusive, 0-based.
+      private record Section, heading : MarkdownHeadings::Heading, first : Int32, last : Int32
+
+      # The section `name` names in `blocks`, or a refusal saying why
+      # there is not exactly one.
+      #
+      # `name` is the heading's text as the parser reads it (`Slices`), the
+      # same with its `#`s (`## Slices`, which also fixes the level), or
+      # the heading line's stable_id -- the way out of an ambiguity, so the
+      # refusal lists each candidate's id. By the PARSER's headings
+      # (`MarkdownHeadings`), so a `#` comment in a fenced block is never a
+      # section and a setext heading is one.
+      private def resolve_section(note : Note, blocks : Array(Blocks::Block), name : String, arg : String) : Section
+        unless note.format == "markdown"
+          raise ToolFailure.new("#{arg} names a markdown heading, and note #{note.id} is #{note.format}, which has " \
+                                "none. Use burl_note_grep to find the line, then its stable_id.")
+        end
+        headings = MarkdownHeadings.scan(Blocks.join(blocks.map(&.text)))
+        found = headings.select { |heading| heading_named?(heading, blocks, name.strip) }
+        raise ToolFailure.new(missing_heading(note, headings, blocks, name, arg)) if found.empty?
+        raise ToolFailure.new(ambiguous_heading(found, blocks, name, arg)) if found.size > 1
+        heading = found.first
+        after = headings.find { |other| other.line > heading.line && other.level <= heading.level }
+        Section.new(heading: heading, first: heading.line, last: after ? after.line - 1 : blocks.size - 1)
+      end
+
+      # `section` on a read: which heading was read, and the section's
+      # whole extent, so a caller paging it knows where it ends.
+      private def write_section_field(json : JSON::Builder, section : Section) : Nil
+        json.field "section" do
+          json.object do
+            json.field "heading", section.heading.text
+            json.field "level", section.heading.level
+            json.field "first", section.first
+            json.field "last", section.last
+          end
+        end
+      end
+
+      private def heading_named?(heading : MarkdownHeadings::Heading, blocks : Array(Blocks::Block), name : String) : Bool
+        return true if blocks[heading.line]?.try(&.stable_id) == name
+        if hashes = name.match(/\A(\#{1,6})[ \t]+(.*?)(?:[ \t]+#+)?[ \t]*\z/)
+          return heading.level == hashes[1].size && heading.text == hashes[2]
+        end
+        heading.text == name
+      end
+
+      private def missing_heading(note : Note, headings : Array(MarkdownHeadings::Heading), blocks : Array(Blocks::Block),
+                                  name : String, arg : String) : String
+        listed = headings.first(30).map { |h| "#{"#" * h.level} #{h.text} (#{blocks[h.line].stable_id})" }
+        more = headings.size > 30 ? " and #{headings.size - 30} more" : ""
+        have = headings.empty? ? "it has no headings" : "its headings are: #{listed.join("; ")}#{more}"
+        "#{arg} #{name.inspect} is not a heading of note #{note.id}, so nothing was done; #{have}. " \
+        "Pass the heading's text as the note spells it, with or without its #s, or its line's stable_id."
+      end
+
+      private def ambiguous_heading(found : Array(MarkdownHeadings::Heading), blocks : Array(Blocks::Block),
+                                    name : String, arg : String) : String
+        listed = found.map { |h| "line #{h.line} #{"#" * h.level} #{h.text} (#{blocks[h.line].stable_id})" }
+        "#{arg} #{name.inspect} names #{found.size} headings, so nothing was done: #{listed.join("; ")}. " \
+        "Pass the one you mean by its line's stable_id."
       end
     end
   end

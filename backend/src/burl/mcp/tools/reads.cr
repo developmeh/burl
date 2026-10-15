@@ -760,12 +760,14 @@ module Burl
 
       private def note_read(args : JSON::Any) : String
         note = fetch(arg_i64(args, "id"))
+        # `section` (plan 409 slice 3): one markdown heading's lines only.
+        section = arg_s?(args, "section").try { |name| resolve_section(note, @notes.blocks.of(note.id), name, "section") }
         # Through `#read_result`, so the answer carries `hash` -- the
         # version this read saw, and the string a later
         # `burl_note_set_body` hands back as its `base` (#297). A read
         # that did not report it would leave the merge with no way to be
         # asked for.
-        read_result(note, block_projection(args), page_of(note.id, args))
+        read_result(note, block_projection(args), page_of(note.id, args, section), section)
       end
 
       private def tree(args : JSON::Any) : String
@@ -884,6 +886,120 @@ module Burl
                   end
                 end
               end
+            end
+          end
+        end
+      end
+
+      # --- burl_note_grep (plan 409 slice 3) -------------------------------
+      #
+      # Paul's ruling, 2026-10-14: an agent adding to a long note should not
+      # have to page through all of it to find the line to insert after. Grep
+      # shows the spot with the lines around it and their ids, so the agent
+      # can confirm it and then insert.
+
+      # How many lines either side of a match a grep may ask for. A
+      # context wider than this is a read, and `burl_note_read` pages one.
+      MAX_GREP_CONTEXT = 50
+
+      # The lines of the note that match, each with `context` lines either
+      # side, in hunks: matches whose context touches or overlaps share
+      # one, as grep's do. Every line carries its id and its 0-based line
+      # number, so the next call can name it.
+      #
+      # **Plain text unless `regex` is true.** The AC's own example is
+      # `+burl`, a todo.txt project, and as a regex that is a quantifier
+      # with nothing to repeat -- a refusal for the commonest thing an
+      # agent will search for. A regex that does not compile is refused
+      # with the compiler's reason, never matched as text.
+      #
+      # Paged by `burl_note_read`'s byte budget, and resumed with `after` (a
+      # line id) exactly as a read is: the next page matches and takes
+      # context only from the line after it, so no line is sent twice. A
+      # page can end inside a hunk, just before one of its matches
+      # (`LineGrep.page`), and the hunk carries on at the top of the next.
+      # `hash` is the version these ids belong to, so a following write
+      # can pass it as `base`.
+      private def note_grep(args : JSON::Any) : String
+        note = fetch(arg_i64(args, "id"))
+        matcher = grep_matcher(args)
+        context = arg_i32?(args, "context") || 2
+        unless 0 <= context <= MAX_GREP_CONTEXT
+          raise ToolFailure.new("context must be 0-#{MAX_GREP_CONTEXT} lines either side of a match; got #{context}. " \
+                                "For more than that, read the lines with burl_note_read.")
+        end
+        note, hash, _ = note_snapshot(note)
+        blocks = @notes.blocks.of(note.id)
+        start = grep_start(note.id, blocks, args)
+        matches = begin
+          LineGrep.matching(blocks, start, matcher)
+        rescue ex : LineGrep::TooExpensive
+          raise ToolFailure.new("pattern too expensive, so nothing was returned: #{ex.message}. Nested repeats " \
+                                "such as (a+)+ backtrack on long lines; simplify the regex, or search plain text.")
+        end
+        hunks, next_id = LineGrep.page(blocks, start, matches, context, MAX_PAGE_CHARS)
+        grep_result(note, hash, blocks, matches.size, hunks, next_id)
+      end
+
+      # Plain text by default; `regex: true` compiles the pattern, and a
+      # pattern that does not compile is refused by name. `case` is
+      # `burl_search`'s, with its default: insensitive for text, sensitive
+      # for a regex (burl-fb: one convention across the tools).
+      private def grep_matcher(args : JSON::Any) : String -> Bool
+        pattern = arg_s(args, "pattern")
+        raise ToolFailure.new("pattern is empty, so it would match every line. Send the text to look for.") if pattern.empty?
+        regex = arg_b?(args, "regex") || false
+        exact_case = query_case(args)
+        LineGrep.matcher(pattern, regex, exact_case.nil? ? regex : exact_case)
+      rescue ex : ArgumentError
+        raise ToolFailure.new("pattern is not a valid regex, so nothing was searched: #{ex.message}. " \
+                              "Omit regex (or pass false) to search for the text as written.")
+      end
+
+      # Where this page starts matching: the line after `after`, or the
+      # top. A cursor whose line is gone is refused, as a read's is.
+      private def grep_start(note_id : Int64, blocks : Array(Blocks::Block), args : JSON::Any) : Int32
+        after = arg_s?(args, "after") || return 0
+        index = blocks.index { |block| block.stable_id == after }
+        return index + 1 if index
+        raise ToolFailure.new(
+          "after names no line of note #{note_id}: #{after.inspect}. It is the line the last " \
+          "page ended on, and that line is gone, so there is no place to resume from -- grep " \
+          "the note again from the start.")
+      end
+
+      private def grep_result(note : Note, hash : String?, blocks : Array(Blocks::Block), match_count : Int32,
+                              hunks : Array({Int32, Int32}), next_id : String?) : String
+        JSON.build do |json|
+          json.object do
+            json.field "id", note.id
+            json.field "title", note.title
+            json.field "format", note.format
+            # #558: an agent about to insert after a match learns here,
+            # not from the refusal, that an archived note is read-only.
+            json.field "archived", note.archived?
+            json.field "hash", hash
+            json.field "line_count", blocks.size
+            # Every match from the cursor on, not only this page's: says
+            # how much paging is left without walking it.
+            json.field "match_count", match_count
+            json.field "hunks" do
+              json.array do
+                hunks.each { |(from, to)| write_grep_hunk(json, blocks, from, to) }
+              end
+            end
+            json.field "next", next_id
+          end
+        end
+      end
+
+      private def write_grep_hunk(json : JSON::Builder, blocks : Array(Blocks::Block), from : Int32, to : Int32) : Nil
+        json.array do
+          (from..to).each do |i|
+            json.object do
+              json.field "line", i
+              json.field "stable_id", blocks[i].stable_id
+              json.field "text", blocks[i].text
             end
           end
         end

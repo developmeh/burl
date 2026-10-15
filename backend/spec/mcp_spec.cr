@@ -8271,3 +8271,268 @@ describe "the MCP surface on a file from the future" do
     end
   end
 end
+
+# Plan 409 slice 3 (Paul, 2026-10-14): find the spot by grep or by heading,
+# then write only the new lines. Each example names the AC line it holds.
+describe "Burl::MCP::Tools, finding lines (plan 409 slice 3)" do
+  # A 1,000-line plan. Its Context section carries a fenced `## Slices`
+  # -- a comment in a code block, which only the parser knows is not a
+  # heading; a section index built from `#`s would find two and refuse.
+  plan = String.build do |s|
+    s << "# Plan\n\n## Context\n\n"
+    s << "```sh\n## Slices\n```\n"
+    300.times { |i| s << "context #{i}\n" }
+    s << "\n## Slices\n\n"
+    150.times { |i| s << "slice one #{i}\n" }
+    s << "\n### Slice 2\n\n"
+    150.times { |i| s << "slice two #{i}\n" }
+    s << "\n## Questions\n\n"
+    400.times { |i| s << "question #{i}\n" }
+  end.chomp
+
+  read_of = ->(tools : Burl::MCP::Tools, id : Int64) { JSON.parse(tools.call("burl_note_read", args(%({"id":#{id}})))) }
+  grep = ->(tools : Burl::MCP::Tools, json : String) { JSON.parse(tools.call("burl_note_grep", args(json))) }
+
+  it "adds a new slice under ## Slices of a 1,000-line plan in one call carrying only the new lines (AC 1)" do
+    with_tools do |tools, notes|
+      note = notes.create(nil, "Plan", body: plan)
+      plan.split('\n').size.should be >= 1000
+      read = read_of.call(tools, note.id)
+      read["next"].raw.should_not be_nil # the premise: too long for one page, so under is the way in
+      before = notes.blocks.of(note.id).map(&.stable_id)
+      new_lines = ["", "### Slice 3", "", "the third slice"]
+
+      call = %({"id":#{note.id},"under":"## Slices","lines":#{new_lines.to_json},"base":#{read["hash"].as_s.to_json}})
+      result = JSON.parse(tools.call("burl_note_insert_lines", args(call)))
+
+      # At the END of the section -- after Slice 2, which is inside it --
+      # and before the blank line that separates ## Questions.
+      want = plan.sub("slice two 149\n\n## Questions", "slice two 149\n#{new_lines.join("\n")}\n\n## Questions")
+      want.should_not eq(plan) # the premise: the anchor text is where this says
+      notes.find(note.id).not_nil!.body.should eq(want)
+      result["merge"]["diverged"].should be_false
+      after = notes.blocks.of(note.id).map(&.stable_id)
+      (after - before).size.should eq(4)
+      (before - after).should be_empty
+      call.bytesize.should be < 400
+    end
+  end
+
+  it "reads one section by its heading: its lines and ids only, and where it ends (section:)" do
+    with_tools do |tools, notes|
+      note = notes.create(nil, "Plan", body: plan)
+      ids = notes.blocks.of(note.id).map(&.stable_id)
+      read = JSON.parse(tools.call("burl_note_read", args(%({"id":#{note.id},"section":"Slices"}))))
+      lines = read["body"].as_s.split('\n')
+      lines.first.should eq("## Slices")
+      # Slice 2 is a ### inside it, and the section runs to the line before
+      # the next ## -- the blank that separates it, by the definition.
+      lines[-2..].should eq(["slice two 149", ""])
+      lines.size.should eq(read["blocks"].as_a.size)
+      first = read["section"]["first"].as_i
+      read["from"].as_i.should eq(first)
+      read["blocks"].as_a.map(&.as_s).should eq(ids[first..read["section"]["last"].as_i])
+      read["section"]["level"].should eq(2)
+      read["next"].raw.should be_nil
+      read["line_count"].should eq(ids.size) # still the whole note's
+    end
+  end
+
+  it "refuses a missing heading and an ambiguous one by name, changing nothing, and takes the id out of the ambiguity (AC 3)" do
+    with_tools do |tools, notes|
+      body = "# Doc\n\n## Notes\n\none\n\n## Notes\n\ntwo"
+      note = notes.create(nil, "Doc", body: body)
+      read = read_of.call(tools, note.id)
+      base = read["hash"].as_s.to_json
+
+      message = expect_raises(Burl::MCP::Tools::ToolFailure, /not a heading of note/) do
+        tools.call("burl_note_insert_lines", args(%({"id":#{note.id},"under":"## Slices","lines":["x"],"base":#{base}})))
+      end.message.not_nil!
+      message.should contain("\"## Slices\"")
+      message.should contain("## Notes") # and lists what is there
+
+      ids = read["blocks"].as_a.map(&.as_s)
+      message = expect_raises(Burl::MCP::Tools::ToolFailure, /names 2 headings/) do
+        tools.call("burl_note_insert_lines", args(%({"id":#{note.id},"under":"Notes","lines":["x"],"base":#{base}})))
+      end.message.not_nil!
+      message.should contain(ids[2])
+      message.should contain(ids[6])
+      expect_raises(Burl::MCP::Tools::ToolFailure, /names 2 headings/) do
+        tools.call("burl_note_read", args(%({"id":#{note.id},"section":"## Notes"})))
+      end
+      notes.find(note.id).not_nil!.body.should eq(body)
+
+      tools.call("burl_note_insert_lines", args(%({"id":#{note.id},"under":#{ids[6].to_json},"lines":["x"],"base":#{base}})))
+      notes.find(note.id).not_nil!.body.should eq("#{body}\nx")
+    end
+  end
+
+  it "refuses under on a note that is not markdown, and after with under" do
+    with_tools do |tools, notes|
+      todo = notes.create(nil, "Todo", body: "(A) one", format: "todotxt")
+      expect_raises(Burl::MCP::Tools::ToolFailure, /is todotxt, which has none/) do
+        tools.call("burl_note_insert_lines", args(%({"id":#{todo.id},"under":"x","lines":["y"],"force":true})))
+      end
+      doc = notes.create(nil, "Doc", body: "## A\n\none")
+      id = read_of.call(tools, doc.id)["blocks"].as_a[0].as_s
+      expect_raises(Burl::MCP::Tools::ToolFailure, /after or under, not both/) do
+        tools.call("burl_note_insert_lines", args(%({"id":#{doc.id},"after":#{id.to_json},"under":"A","lines":["y"],"force":true})))
+      end
+      notes.find(todo.id).not_nil!.body.should eq("(A) one")
+      notes.find(doc.id).not_nil!.body.should eq("## A\n\none")
+    end
+  end
+
+  it "merges an under write against base: a concurrent edit elsewhere survives, and a section end deleted since is refused (AC 5)" do
+    with_tools do |tools, notes|
+      body = "## A\n\na1\na2\n\n## B\n\nb1"
+      note = notes.create(nil, "Doc", body: body)
+      read = read_of.call(tools, note.id)
+      base = read["hash"].as_s.to_json
+      notes.set_body_lines(note.id, notes.blocks.of(note.id).map { |b| {b.stable_id.as(String?), b.text == "b1" ? "b1 typed" : b.text} })
+
+      result = JSON.parse(tools.call("burl_note_insert_lines", args(%({"id":#{note.id},"under":"A","lines":["a3"],"base":#{base}}))))
+      notes.find(note.id).not_nil!.body.should eq("## A\n\na1\na2\na3\n\n## B\n\nb1 typed")
+      result["merge"]["diverged"].should be_true
+
+      # The section's last line, deleted by the owner after a fresh read:
+      # the anchor `under` found in that read is gone, so nothing is written.
+      read = read_of.call(tools, note.id)
+      gone = notes.blocks.of(note.id).reject { |b| b.text == "a3" }.map { |b| {b.stable_id.as(String?), b.text} }
+      notes.set_body_lines(note.id, gone)
+      expect_raises(Burl::MCP::Tools::ToolFailure, /not in this note now/) do
+        tools.call("burl_note_insert_lines", args(%({"id":#{note.id},"under":"A","lines":["a4"],"base":#{read["hash"].as_s.to_json}})))
+      end
+      notes.find(note.id).not_nil!.body.should eq("## A\n\na1\na2\n\n## B\n\nb1 typed")
+    end
+  end
+
+  it "greps +burl in a long todo.txt note with two lines of context and ids, then inserts after the last match (AC 2)" do
+    with_tools do |tools, notes|
+      tasks = (0...300).map { |i| i % 50 == 7 ? "(B) task #{i} +burl" : "(C) task #{i} +home" }
+      note = notes.create(nil, "Todo", body: tasks.join("\n"), format: "todotxt")
+
+      found = grep.call(tools, %({"id":#{note.id},"pattern":"+burl","context":2}))
+      hunks = found["hunks"].as_a
+      found["match_count"].should eq(6)
+      hunks.size.should eq(6)
+      found["next"].raw.should be_nil
+      hunks[1].as_a.map(&.["line"].as_i).should eq((55..59).to_a) # two either side of line 57
+      hunks[1].as_a[2]["text"].should eq("(B) task 57 +burl")
+      ids = notes.blocks.of(note.id).map(&.stable_id)
+      hunks[1].as_a.each { |line| line["stable_id"].should eq(ids[line["line"].as_i]) }
+
+      last = hunks.last.as_a.find { |line| line["text"].as_s.includes?("+burl") }.not_nil!
+      tools.call("burl_note_insert_lines", args(
+        %({"id":#{note.id},"after":#{last["stable_id"].as_s.to_json},"lines":["(A) new +burl"],"base":#{found["hash"].as_s.to_json}})))
+      rows = notes.find(note.id).not_nil!.body.split('\n')
+      rows[last["line"].as_i + 1].should eq("(A) new +burl")
+      rows.size.should eq(301)
+    end
+  end
+
+  it "answers no match with an empty hunks list, not an error (AC 4)" do
+    with_tools do |tools, notes|
+      note = notes.create(nil, "Doc", body: "alpha\nbeta")
+      found = grep.call(tools, %({"id":#{note.id},"pattern":"gamma"}))
+      found["hunks"].as_a.should be_empty
+      found["match_count"].should eq(0)
+      found["next"].raw.should be_nil
+      found["hash"].as_s.should_not be_empty
+      found["archived"].should eq(false)
+    end
+  end
+
+  it "joins matches whose context touches into one hunk, and keeps apart those it does not" do
+    with_tools do |tools, notes|
+      rows = (0...30).map { |i| [10, 15, 21].includes?(i) ? "hit #{i}" : "row #{i}" }
+      note = notes.create(nil, "Doc", body: rows.join("\n"))
+      hunks = grep.call(tools, %({"id":#{note.id},"pattern":"hit","context":2}))["hunks"].as_a
+      # 8..12 and 13..17 touch, so one hunk; 19..23 starts past 17 + 1.
+      hunks.map(&.as_a.map(&.["line"].as_i)).should eq([(8..17).to_a, (19..23).to_a])
+    end
+  end
+
+  # `case` is burl_search's string, with its default (burl-fb): insensitive
+  # for text, sensitive for a regex.
+  it "takes the pattern as text unless regex is true, refuses a regex that does not compile, and defaults case as burl_search does" do
+    with_tools do |tools, notes|
+      note = notes.create(nil, "Doc", body: "a+b\naab\nA+B")
+      lines = ->(json : String) { grep.call(tools, json)["hunks"].as_a.flat_map(&.as_a.map(&.["line"].as_i)) }
+      lines.call(%({"id":#{note.id},"pattern":"a+b","context":0})).should eq([0, 2])
+      lines.call(%({"id":#{note.id},"pattern":"a+b","context":0,"case":"sensitive"})).should eq([0])
+      lines.call(%({"id":#{note.id},"pattern":"a+b","context":0,"regex":true})).should eq([1])
+      lines.call(%({"id":#{note.id},"pattern":"A+B","context":0,"regex":true,"case":"insensitive"})).should eq([1])
+      # The old boolean is refused, never read as one of the two words.
+      expect_raises(Burl::MCP::Tools::ToolFailure, /case must be a string/) do
+        tools.call("burl_note_grep", args(%({"id":#{note.id},"pattern":"a","case":false})))
+      end
+      expect_raises(Burl::MCP::Tools::ToolFailure, /case must be "sensitive" or "insensitive"/) do
+        tools.call("burl_note_grep", args(%({"id":#{note.id},"pattern":"a","case":"exact"})))
+      end
+      expect_raises(Burl::MCP::Tools::ToolFailure, /not a valid regex/) do
+        tools.call("burl_note_grep", args(%<{"id":#{note.id},"pattern":"(","regex":true}>))
+      end
+      expect_raises(Burl::MCP::Tools::ToolFailure, /context must be 0-50/) do
+        tools.call("burl_note_grep", args(%({"id":#{note.id},"pattern":"a","context":51})))
+      end
+    end
+  end
+
+  # burl-ff: `String#downcase` and the regex engine folded final sigma
+  # differently, so plain text and a regex found different lines. Plain
+  # text that ignores case now goes through the same engine.
+  it "ignores case the same way for plain text and a regex" do
+    with_tools do |tools, notes|
+      note = notes.create(nil, "Greek", body: "σίσυφος ς\nΣΙΣΥΦΟΣ\nσ\nnothing")
+      lines = ->(json : String) { grep.call(tools, json)["hunks"].as_a.flat_map(&.as_a.map(&.["line"].as_i)) }
+      %w(ς Σ σ).each do |letter|
+        plain = lines.call(%({"id":#{note.id},"pattern":#{letter.to_json},"context":0}))
+        regex = lines.call(%({"id":#{note.id},"pattern":#{letter.to_json},"context":0,"regex":true,"case":"insensitive"}))
+        plain.should eq(regex)
+      end
+      lines.call(%({"id":#{note.id},"pattern":"ς","context":0})).should contain(1) # the case that differed
+    end
+  end
+
+  # burl-ff measured 500 lines of this at 36 s, the server blocked
+  # throughout: PCRE2's match limit bounds one line, not a grep. Refused
+  # within `LineGrep::BUDGET` (2 s) plus at most one line -- measured
+  # 2,035 ms, one line being ~110 ms at load 6. The 4 s below is that with
+  # a margin for a loaded box, not the bound itself (see `BUDGET`).
+  it "refuses a regex that costs more than the budget across lines, and one that hits the engine's limit on a line" do
+    with_tools do |tools, notes|
+      note = notes.create(nil, "Hostile", body: Array.new(500, "#{"a" * 22}!").join("\n"))
+      started = Time.instant
+      expect_raises(Burl::MCP::Tools::ToolFailure, /pattern too expensive.*ran past 2s/) do
+        tools.call("burl_note_grep", args(%({"id":#{note.id},"pattern":"(a+)+$","regex":true})))
+      end
+      (Time.instant - started).should be < 4.seconds
+
+      one = notes.create(nil, "One", body: "#{"a" * 40}!")
+      expect_raises(Burl::MCP::Tools::ToolFailure, /pattern too expensive.*line 0 hit the regex engine's limit/) do
+        tools.call("burl_note_grep", args(%({"id":#{one.id},"pattern":"(a+)+$","regex":true})))
+      end
+    end
+  end
+
+  it "pages a large result, cutting a hunk only just before a match, and resuming after next sends every line once" do
+    with_tools do |tools, notes|
+      long = "x" * 200
+      note = notes.create(nil, "Doc", body: (0...600).map { |i| "#{i} #{long}" }.join("\n"))
+      seen = [] of Int32
+      cursor = nil.as(String?)
+      pages = 0
+      loop do
+        resume = cursor ? %(,"after":#{cursor.to_json}) : ""
+        found = grep.call(tools, %({"id":#{note.id},"pattern":"x","context":1#{resume}}))
+        pages += 1
+        seen.concat(found["hunks"].as_a.flat_map(&.as_a.map(&.["line"].as_i)))
+        cursor = found["next"].as_s?
+        break unless cursor
+      end
+      pages.should be > 1 # the premise: it did page
+      seen.should eq((0...600).to_a)
+    end
+  end
+end

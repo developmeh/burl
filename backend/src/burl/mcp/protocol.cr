@@ -312,6 +312,12 @@ module Burl
         `burl_note_insert_lines` after a line's `stable_id`; to rewrite or
         delete a run of lines, `burl_note_replace_lines` from one
         `stable_id` to another. Each carries only the lines it changes.
+        To find the line in a long note without reading all of it,
+        `burl_note_grep` returns the lines that match with their
+        neighbours and ids (plain text unless `regex: true`); in a
+        markdown note, `burl_note_read`'s `section` reads one heading's
+        lines and `burl_note_insert_lines`' `under` adds to the end of
+        one, by its heading.
         When you do replace a whole body,
         pass the hash `burl_note_read` gave you as `burl_note_set_body`'s
         `base`: the write is then merged with whatever landed in between
