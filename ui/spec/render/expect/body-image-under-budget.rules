@@ -5,10 +5,11 @@
 # seed. Its golden should match that scenario's thumbnails pixel for
 # pixel; only the CONTEXT column and the footer differ.
 #
-# body_lines is 30 images x 8 rows.
+# body_lines is 30 images x 7 rows (8 before lane-imgclip bounded each
+# picture by the text width, 144 px, not the whole pane).
 rows 6
 selected 2
 mode Tree
 row 2 title Examples
-body_lines 240
+body_lines 210
 body_images c01.png:drawn,c02.png:drawn,c03.png:drawn

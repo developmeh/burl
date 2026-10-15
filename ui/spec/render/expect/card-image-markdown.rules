@@ -15,6 +15,7 @@ links_out A nested note
 # not cropped; Both carries the two on one card row (IMG-4).
 body_images wide-card.png:drawn, test-card.png:drawn, wide-card.png:drawn, test-card.png:drawn
 body_image_size wide-card.png 400 100
+body_image_right_edge wide-card.png
 body_image_size test-card.png 88 176
 
 # A card's picture OPENS the source's attachment on a click (Paul,

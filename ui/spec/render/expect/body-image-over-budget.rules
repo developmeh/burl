@@ -8,10 +8,13 @@
 # thumbnail must be c01's colour, srgb(255,43,0). Before the fix it drew
 # c34's, srgb(255,0,85), with exactly these rules passing.
 #
-# body_lines is 36 images x 8 rows: every image laid out, none dropped.
+# body_lines is 36 images x 7 rows: every image laid out, none dropped.
+# Seven since lane-imgclip (plan 285, 2026-10-14): each 160x160 picture
+# is bounded by the text width, 144 px, not the whole pane (it was
+# painted 16 px past the pane and the scissor cut it), so 144 px tall.
 rows 6
 selected 2
 mode Tree
 row 2 title Examples
-body_lines 288
+body_lines 252
 body_images c01.png:drawn,c02.png:drawn,c03.png:drawn

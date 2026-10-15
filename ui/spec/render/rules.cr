@@ -3238,6 +3238,31 @@ class Rules
         check "expected #{size_name.inspect} drawn #{size_w}x#{size_h}, got #{size_desc}" do
           !size_got.nil? && size_got.bbox[2] == size_w && size_got.bbox[3] == size_h
         end
+      when "body_image_right_edge"
+        # `body_image_right_edge wide-card.png` -- the picture's own last
+        # column reached the frame: there is ink in it (plan 285,
+        # lane-imgclip). For a fixture whose right edge is a border, which
+        # is what a scenario using this has to choose.
+        #
+        # `body_image_size` and `body_images` read the manifest, which
+        # reports the box the picture was *painted* into. The body's
+        # scissor then cuts whatever of that box lies past the pane, so a
+        # picture bounded by the pane's full width while drawn from the
+        # 16 px remark gutter in lost its right 16 px, and both rules
+        # passed (burl-66, 2026-10-14). This one reads the frame.
+        edge_name = parts[1]
+        edge_got = @manifest.body_images.find { |i| i.name == edge_name }
+        if edge = edge_got
+          ex, ey, ew, eh = edge.bbox
+          last = ex + ew - 1
+          ink = @frame.rightmost_ink(last, ey, 1, eh, @manifest.background)
+          check "expected #{edge_name.inspect}'s right edge (x=#{last}) to show, " \
+                "got #{ink ? "ink only left of it" : "no ink in that column"}" do
+            !ink.nil?
+          end
+        else
+          check "expected #{edge_name.inspect} among the body's images" { false }
+        end
       when "body_link_covers"
         # `body_link_covers 512 76 Getting started` -- the pixel
         # (512, 76) is inside a recorded box for that link.
