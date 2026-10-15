@@ -1,3 +1,4 @@
+require "base64"
 require "compress/gzip"
 
 module Burl
@@ -260,7 +261,8 @@ module Burl
 
       # The most an `.svgz` may inflate to. Its compressed size is already
       # bounded by `TextureCache::MAX_SOURCE_BYTES`; this bounds what that
-      # can claim to unpack into.
+      # can claim to unpack into. It is one budget for the whole document,
+      # nested payloads included (`Budget`).
       MAX_INFLATED_BYTES = 64_i64 * 1024 * 1024
 
       # The deepest element nesting passed to resvg. Measured by burl-ff,
@@ -295,9 +297,12 @@ module Burl
       # Any `<!ENTITY` or `<!ATTLIST` is refused (see below), and so is
       # element nesting past `MAX_DEPTH`.
       # A gzip stream (`.svgz`) is inflated first, and handed on inflated.
-      def self.local_only(bytes : Bytes) : Bytes?
+      # A `data:` href is kept, re-encoded by `.nested_data`, and an SVG
+      # inside one is put through this same scan (`level`, `depth` and
+      # `budget` carry what the levels outside it have used).
+      def self.local_only(bytes : Bytes, budget : Budget = Budget.new, level : Int32 = 0, depth : Int32 = 0) : Bytes?
         if bytes.size >= 2 && bytes[0] == 0x1f && bytes[1] == 0x8b
-          bytes = inflate(bytes)
+          bytes = inflate(bytes, budget)
           return nil unless bytes
         end
         text = String.new(bytes)
@@ -313,7 +318,9 @@ module Burl
         # comment quotes `<!ENTITY` is refused too.
         return nil if text.includes?("<!ENTITY") || text.includes?("<!ATTLIST")
         sink = String::Builder.new(text.bytesize)
-        depth = 0
+        # Nesting is counted from the element a nested payload sits in, so
+        # an SVG inside an SVG is limited by MAX_DEPTH as one document.
+        base = depth
         i = 0
         n = text.bytesize
         src = text.to_slice
@@ -338,14 +345,14 @@ module Burl
             i = close
           else
             closing = rest.size > 1 && rest[1] == '/'.ord
-            i = start_tag(src, i, sink) || return nil
+            i = start_tag(src, i, sink, budget, level, depth + 1) || return nil
             if closing
               # Never below zero (coordinator's review, 2026-10-14): a stray
               # end tag early in the text would otherwise bank credit that
               # later start tags spend, so real nesting past MAX_DEPTH went
               # uncounted by that much. Clamped, the count can only err
               # high, which refuses rather than crashes.
-              depth -= 1 if depth > 0
+              depth -= 1 if depth > base
             elsif src[i - 2] != '/'.ord
               depth += 1
               return nil if depth > MAX_DEPTH
@@ -355,15 +362,185 @@ module Burl
         sink.to_s.to_slice
       end
 
-      private def self.inflate(bytes : Bytes) : Bytes?
+      private def self.inflate(bytes : Bytes, budget : Budget) : Bytes?
         io = IO::Memory.new
         Compress::Gzip::Reader.open(IO::Memory.new(bytes)) do |gz|
-          IO.copy(gz, io, MAX_INFLATED_BYTES + 1)
+          IO.copy(gz, io, budget.left + 1)
         end
-        return nil if io.size > MAX_INFLATED_BYTES
+        return nil unless budget.take(io.size)
         io.to_slice
       rescue
         nil
+      end
+
+      # Bytes one document may produce beyond its own source, shared by
+      # every level of it: what every gzip stream inflates to, and every
+      # nested payload as `.local_only` hands it on. Without it a gzip bomb
+      # one `data:` level down was inflated with no cap at all
+      # (burl-p8-svgreview, 2026-10-15: 4 GB in 17 s on the frame thread).
+      class Budget
+        getter left : Int64
+
+        def initialize(@left : Int64 = MAX_INFLATED_BYTES)
+        end
+
+        def take(n : Int) : Bool
+          return false if n > @left
+          @left -= n
+          true
+        end
+      end
+
+      # The most SVGs one document may hold one inside another through
+      # `data:` payloads, itself included (it is level 0). Each level is a
+      # whole resvg parse called from inside the level around it, so
+      # levels cost stack beyond the elements MAX_DEPTH counts. Not a
+      # measured edge: 40 levels of a small SVG drew on 0.48.0 without a
+      # crash (2026-10-15), and 8 is a bound with room under that, far
+      # above any picture made to be drawn.
+      MAX_NESTING = 8
+
+      # A kept `data:` href, `raw` as written in the attribute, as the
+      # value to write in its place: re-encoded as base64 under the MIME
+      # type resvg will act on, so resvg is handed exactly the bytes
+      # checked here and never decodes a spelling this did not. "" blanks
+      # it; nil refuses the whole document.
+      #
+      # **Why** (plan 418, N1 and N2, burl-p8-svgreview, 2026-10-15): usvg
+      # 0.48 parses an `image/svg+xml` payload as a document of its own
+      # (`load_sub_svg` -> `Tree::from_data_nested`), gzip included and
+      # unbounded, and a `text/plain` one too unless it starts like a
+      # PNG, JPEG, GIF or WebP (`default_data_resolver`). Those bytes
+      # never passed this scan, so an SVG nested 15,000 deep inside a
+      # `data:` URI overflowed resvg's stack, and a nested `.svgz` bomb
+      # inflated without a cap. An SVG payload is therefore put through
+      # `.local_only` again: one level further in, its depth counted on
+      # from this element's, inflating and producing out of the same
+      # `budget`. A payload that fails refuses the document, rather than
+      # drawing it without the picture, because a document carrying one
+      # was made to.
+      #
+      # Parsed as usvg's data-url crate does: XML entities decoded (the
+      # attribute's value is what usvg reads), ASCII whitespace trimmed,
+      # a `#fragment` dropped, `;base64` the last header parameter, no
+      # MIME type read as `text/plain`, and the body percent-decoded
+      # before base64. Where this reads a URI differently from usvg, it
+      # still decides what usvg is handed: the re-encoding is the guard,
+      # not the parse.
+      def self.nested_data(raw : String, budget : Budget, level : Int32, depth : Int32) : String?
+        url = xml_unescape(raw) || return nil
+        url = url.strip(" \t\n\r\f")
+        comma = url.index(',') || return ""
+        header = url[5...comma].split(';').map(&.strip(" \t\n\r\f"))
+        body = url[(comma + 1)..]
+        body = body[0, body.index('#') || body.size]
+        base64 = header.size > 1 && header.last.compare("base64", case_insensitive: true) == 0
+        header.pop if base64
+        mime = header.first.downcase.delete(" \t\n\r\f")
+        mime = "text/plain" unless mime.includes?('/')
+        data = body.includes?('%') ? percent_decode(body) : body.to_slice
+        if base64
+          text = String.new(data)
+          text = text.delete(" \t\n\r\f") if text.each_byte.any? { |b| ascii_space?(b) || b == 0x0c }
+          data = begin
+            Base64.decode(text)
+          rescue
+            return ""
+          end
+        end
+        # Every decoded payload is charged, not only the inflated ones, so
+        # the work across levels is bounded by one budget too: each level
+        # down is a fresh scan of what it decodes, and a chain of payloads
+        # each 3/4 the size of the last (base64's growth) took 4 s to
+        # refuse at 38 MB when only the level count stopped it (measured).
+        return nil unless budget.take(data.size)
+        case mime
+        when "image/jpg", "image/jpeg", "image/png", "image/gif", "image/webp"
+          raster = mime
+        when "text/plain"
+          raster = raster_mime(data)
+        when "image/svg+xml"
+          raster = nil
+        else
+          return "" # usvg draws nothing for any other type
+        end
+        return "data:#{raster};base64,#{Base64.strict_encode(data)}" if raster
+        return nil if level + 1 >= MAX_NESTING
+        inner = local_only(data, budget, level + 1, depth) || return nil
+        return nil unless budget.take(inner.size)
+        "data:image/svg+xml;base64,#{Base64.strict_encode(inner)}"
+      end
+
+      # The raster type usvg sniffs `data` as for a `text/plain` payload
+      # (imagesize's magic for the four it draws), or nil: then usvg
+      # parses it as an SVG.
+      private def self.raster_mime(data : Bytes) : String?
+        if starts?(data, "\x89PNG\r\n\x1a\n")
+          "image/png"
+        elsif data.size >= 3 && data[0] == 0xff && data[1] == 0xd8 && data[2] == 0xff
+          "image/jpeg"
+        elsif starts?(data, "GIF8")
+          "image/gif"
+        elsif data.size >= 12 && starts?(data, "RIFF") && data[8, 4] == "WEBP".to_slice
+          "image/webp"
+        end
+      end
+
+      # An attribute value as written, with its character references and
+      # the five predefined entities decoded, as an XML parser reads it.
+      # Any other entity is nil: no declaration can define one (they are
+      # refused), so the document would not parse.
+      private def self.xml_unescape(raw : String) : String?
+        return raw unless raw.includes?('&')
+        String.build(raw.bytesize) do |io|
+          i = 0
+          while i < raw.size
+            amp = raw.index('&', i)
+            unless amp
+              io << raw[i..]
+              break
+            end
+            io << raw[i...amp]
+            semi = raw.index(';', amp) || return nil
+            name = raw[(amp + 1)...semi]
+            case name
+            when "lt"   then io << '<'
+            when "gt"   then io << '>'
+            when "amp"  then io << '&'
+            when "quot" then io << '"'
+            when "apos" then io << '\''
+            else
+              code = if name.starts_with?("#x")
+                       name[2..].to_i?(16)
+                     elsif name.starts_with?('#')
+                       name[1..].to_i?
+                     end
+              return nil if code.nil? || code <= 0 || code > Char::MAX_CODEPOINT || 0xd800 <= code <= 0xdfff
+              io << code.chr
+            end
+            i = semi + 1
+          end
+        end
+      end
+
+      # `%XX` decoded, as the data-url crate does before base64 too; a `%`
+      # not followed by two hex digits is kept as written.
+      private def self.percent_decode(s : String) : Bytes
+        src = s.to_slice
+        out = IO::Memory.new(src.size)
+        i = 0
+        while i < src.size
+          c = src[i]
+          if c == '%'.ord && i + 2 < src.size &&
+             (hi = src[i + 1].chr.to_i?(16)) && (lo = src[i + 2].chr.to_i?(16))
+            out.write_byte((hi * 16 + lo).to_u8)
+            i += 3
+          else
+            out.write_byte(c)
+            i += 1
+          end
+        end
+        out.to_slice
       end
 
       private def self.starts?(s : Bytes, prefix : String) : Bool
@@ -409,7 +586,7 @@ module Burl
       # `>`, or nil when it never closes. A `>` inside a quoted value is
       # part of the value, which is why quotes are walked rather than
       # searched past.
-      private def self.start_tag(src : Bytes, i : Int32, sink : IO) : Int32?
+      private def self.start_tag(src : Bytes, i : Int32, sink : IO, budget : Budget, level : Int32, depth : Int32) : Int32?
         j = i + 1
         while j < src.size
           c = src[j]
@@ -427,6 +604,12 @@ module Burl
               # Everything up to and including the opening quote, then
               # resume at the closing one: the value is dropped.
               sink.write(src[i, value_start - i])
+              i = value_end
+            elsif attribute_name(src, i, j).try(&.split(':').last.==("href")) && value.starts_with?("data:")
+              # Re-encoded, its payload scanned too (`.nested_data`); nil
+              # refuses the whole document.
+              sink.write(src[i, value_start - i])
+              sink << (nested_data(value, budget, level, depth) || return nil)
               i = value_end
             end
             j = value_end + 1

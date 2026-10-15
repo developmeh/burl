@@ -4156,6 +4156,7 @@ body-image-missing	expand-all,down,down,edit-body,type:![A diagram](nowhere.png)
 body-image-undecodable	expand-all,down,down,attach:%ATTACH%,edit-body,type:![The outline](attach-me.txt) and prose after it,escape
 body-svg-inline	expand-all,down,down,attach:%FIXTURE:svg-frame.svg%,edit-body,type:![The frame](svg-frame.svg) after the frame,escape
 body-svg-malformed	expand-all,down,down,attach:%FIXTURE:svg-broken.svg%,edit-body,type:![The outline](svg-broken.svg) and prose after it,escape
+body-svg-nested	expand-all,down,down,attach:%FIXTURE:svg-nested.svg%,edit-body,type:![The outline](svg-nested.svg) and prose after it,escape
 
 # ...and the failure that has the *right* bytes behind it and draws the
 # apology anyway (#344): the file arrives while the note is already on
