@@ -284,6 +284,27 @@ private def with_file(size : Int32, name : String = "note.txt", &)
   end
 end
 
+# Runs the block with the working directory in a fresh, empty scratch
+# directory, and puts it back. For the examples that pass a relative
+# path to a tool that must refuse it: should that refusal ever break, the
+# path resolves here and not in the checkout. A mutation run on lenovo
+# inverted `burl_database_create`'s guard (plan 310, mutant 2868), and
+# `"notes.burl"` became a real notebook in `backend/`, and the runner
+# then stopped on the dirty tree. The working directory is process-wide,
+# so these examples are the only ones that move it.
+private def in_scratch_cwd(&)
+  dir = File.join(Dir.tempdir, "burl-spec-cwd-#{Random.rand(UInt32)}")
+  Dir.mkdir_p(dir)
+  previous = Dir.current
+  Dir.cd(dir)
+  begin
+    yield dir
+  ensure
+    Dir.cd(previous)
+    FileUtils.rm_rf(dir)
+  end
+end
+
 # A tool's result text, unwrapped from the MCP envelope. Every tool
 # returns a JSON document as its `content[0].text`, so this is what
 # "the tool's answer" means throughout.
@@ -5956,11 +5977,14 @@ describe Burl::MCP::Tools do
         # launched this process and cannot see its working directory. A
         # relative path here would surface as a lineage refusal about a
         # file nobody looked at, which reads exactly like a real one.
-        expect_raises(Burl::MCP::Tools::ToolFailure, /must be absolute/) do
-          tools.call("burl_merge_report", args(%({"path":"travel.burl"})))
-        end
-        expect_raises(Burl::MCP::Tools::ToolFailure, /must be absolute/) do
-          tools.call("burl_merge_report", args(%({"path":"~/travel.burl"})))
+        in_scratch_cwd do |cwd|
+          expect_raises(Burl::MCP::Tools::ToolFailure, /must be absolute/) do
+            tools.call("burl_merge_report", args(%({"path":"travel.burl"})))
+          end
+          expect_raises(Burl::MCP::Tools::ToolFailure, /must be absolute/) do
+            tools.call("burl_merge_report", args(%({"path":"~/travel.burl"})))
+          end
+          Dir.children(cwd).should be_empty
         end
       end
     end
@@ -6457,16 +6481,22 @@ describe Burl::MCP::Tools do
         # The client launched this process and cannot see its working
         # directory, so a relative path resolves somewhere neither party
         # can predict -- and the tool would report success against it.
-        expect_raises(Burl::MCP::Tools::ToolFailure, /must be absolute/) do
-          tools.call("burl_database_create", args(%({"path":"notes.burl"})))
+        in_scratch_cwd do |cwd|
+          expect_raises(Burl::MCP::Tools::ToolFailure, /must be absolute/) do
+            tools.call("burl_database_create", args(%({"path":"notes.burl"})))
+          end
+          Dir.children(cwd).should be_empty
         end
       end
     end
 
     it "refuses a ~ path instead of guessing whose home is meant" do
       with_tools do |tools|
-        expect_raises(Burl::MCP::Tools::ToolFailure, /must be absolute/) do
-          tools.call("burl_database_create", args(%({"path":"~/notes.burl"})))
+        in_scratch_cwd do |cwd|
+          expect_raises(Burl::MCP::Tools::ToolFailure, /must be absolute/) do
+            tools.call("burl_database_create", args(%({"path":"~/notes.burl"})))
+          end
+          Dir.children(cwd).should be_empty
         end
       end
     end
