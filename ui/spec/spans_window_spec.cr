@@ -164,3 +164,66 @@ describe "a refused richtext flush that added a line (plan 285, lane-busy2)" do
     end
   end
 end
+
+# #276 (burl-ff, on master during lane-busy2's pass): a flush whose merge
+# DIVERGES -- here another writer edited the note's second line while the
+# first was being typed in -- skips the spans write (`#write_rich_spans!`'s
+# #270 rule), and the buffer is rebuilt from the file. The question is
+# what the file then holds: text that moved under spans that did not.
+describe "a richtext flush whose merge diverged (#276)" do
+  it "keeps the bold on the word it was on, once both edits are in" do
+    sw_app do |db, notes|
+      note = notes.create(nil, "Rich", "#{BEFORE}\nSecond line.", format: "richtext")
+      notes.set_rich_spans(note.id, BOLD)
+      db.save
+      app = Burl::UI::App.new(notes, db)
+      app.sw_select!(note.id)
+      app.sw_setup!
+      app.sw_step("edit-body")
+      app.sw_step("type:XX") # line 1: "XXBold words here.", bold now 2-6 in the buffer
+
+      # Another writer edits line 2 by its identity while that is unsaved.
+      theirs = notes.blocks.of(note.id).map { |b| {b.stable_id.as(String?), b.text == "Second line." ? "Second line, theirs." : b.text} }
+      notes.set_body_lines(note.id, theirs)
+
+      app.sw_flush!.should be_nil
+      text, spans = stored(db, note.id)
+      text.should eq("#{AFTER}\nSecond line, theirs.") # the premise: both edits are in
+      bold = Array(JSON::Any).from_json(spans || "[]").select { |s| s["bold"]?.try(&.as_bool?) }
+      bold.map { |s| text[s["from"].as_i...s["to"].as_i] }.should eq(["Bold"])
+    end
+  end
+end
+
+class Burl::UI::App
+  # `word` on `row` selected and bolded with the toolbar's own press.
+  def sw_bold!(row : Int32, from : Int32, to : Int32) : Nil
+    @body_editor.move_to(RaylibWidgets::TextEditor::Pos.new(row, from))
+    @body_editor.move_to(RaylibWidgets::TextEditor::Pos.new(row, to), extending: true)
+    rich_press_bold
+  end
+end
+
+describe "a richtext flush whose merge diverged keeps styling added since the last save (#276)" do
+  it "lands the new bold on its word when the other writer edited above and below it" do
+    sw_app do |db, notes|
+      note = notes.create(nil, "Rich", "Plain words here.\nSecond line.", format: "richtext")
+      db.save
+      app = Burl::UI::App.new(notes, db)
+      app.sw_select!(note.id)
+      app.sw_setup!
+      app.sw_step("edit-body")
+      app.sw_bold!(0, 6, 11) # "words", unsaved
+
+      # Another writer adds a line at the top and edits line 2.
+      lines = notes.blocks.of(note.id).map { |b| {b.stable_id.as(String?), b.text == "Second line." ? "Second line, theirs." : b.text} }
+      notes.set_body_lines(note.id, [{nil.as(String?), "Their new top line."}] + lines)
+
+      app.sw_flush!.should be_nil
+      text, spans = stored(db, note.id)
+      text.should eq("Their new top line.\nPlain words here.\nSecond line, theirs.") # the premise
+      bold = Array(JSON::Any).from_json(spans || "[]").select { |s| s["bold"]?.try(&.as_bool?) }
+      bold.map { |s| text[s["from"].as_i...s["to"].as_i] }.should eq(["words"])
+    end
+  end
+end

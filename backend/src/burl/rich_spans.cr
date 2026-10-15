@@ -177,6 +177,95 @@ module Burl
       {prefix, old_chars.size - prefix - suffix, new_chars.size - prefix - suffix}
     end
 
+    # `json` re-mapped from `before` to `after` BY LINE IDENTITY: both are
+    # a body's lines as `{stable_id, text}`, and `after` is what a merge
+    # made of `before` (#276). A whole-body writer has one edit to map,
+    # which `#remap` does; a merge has another writer's edits as well,
+    # in as many places as they made them, and `#diff` is one contiguous
+    # change -- an edit of theirs above a styled word and one of yours
+    # below it would read as one change spanning both, and the styling
+    # between would be dropped.
+    #
+    # So each span's ends are mapped through their own lines:
+    #
+    # - a line in both, with the same text: the same column of that line,
+    #   wherever the line now starts;
+    # - a line in both, whose text the merge changed (a line both writers
+    #   edited, merged within the line): `#replace`'s rule against that
+    #   line's one change -- so text the other writer inserted gets exactly
+    #   the styling typing it at that point would get (burl-fb's ruling,
+    #   AC 3): inside a run it joins the run; at a run's edge, or outside
+    #   one, it gets none;
+    # - a line the merge removed: the start of the next line that
+    #   survived, or the end of the body -- so a span over removed text
+    #   shrinks, and one wholly inside it is dropped.
+    #
+    # Elements this cannot read pass through byte for byte, as in
+    # `#remap` (#545).
+    def self.through_lines(json : String?, before : Array({String, String}),
+                           after : Array({String, String})) : String?
+      return json if json.nil? || json.blank? || before.empty? || before == after
+      starts = [] of Int32
+      at = 0
+      before.each { |(_, text)| starts << at; at += text.size + 1 }
+      placed = {} of String => {Int32, String}
+      at = 0
+      after.each { |(id, text)| placed[id] = {at, text}; at += text.size + 1 }
+      ends = {at - 1, 0}.max
+      map_spans(json) do |from, to|
+        first = line_of(starts, from)
+        last = line_of(starts, to)
+        if first == last && (found = placed[before[first][0]]?)
+          start, text = found
+          offset = starts[first]
+          moved = within(from - offset, to - offset, before[first][1], text)
+          moved.try { |(f, t)| {start + f, start + t} }
+        else
+          f = point_through(from, true, starts, before, placed, ends)
+          t = point_through(to, false, starts, before, placed, ends)
+          t > f ? {f, t} : nil
+        end
+      end
+    end
+
+    # The index of the line `offset` falls on: the last line starting at
+    # or before it.
+    private def self.line_of(starts : Array(Int32), offset : Int32) : Int32
+      ((starts.bsearch_index { |s| s > offset } || starts.size) - 1).clamp(0, starts.size - 1)
+    end
+
+    # A span's ends within one line, the line's text changed from `old`
+    # to `now` by one edit (or not at all).
+    private def self.within(from : Int32, to : Int32, old : String, now : String) : {Int32, Int32}?
+      return {from, to} if old == now
+      at, removed, inserted = diff(old, now)
+      replace(from, to, at, removed, inserted)
+    end
+
+    # One end of a span whose ends lie on different lines, mapped through
+    # its own line. `is_from` decides which side of text inserted at that
+    # point it lands on: after it for a start, before it for an end.
+    private def self.point_through(offset : Int32, is_from : Bool, starts : Array(Int32),
+                                   before : Array({String, String}), placed : Hash(String, {Int32, String}),
+                                   ends : Int32) : Int32
+      line = line_of(starts, offset)
+      (line...before.size).each do |i|
+        found = placed[before[i][0]]? || next
+        start, text = found
+        return start if i > line
+        col = offset - starts[line]
+        old = before[line][1]
+        return start + col if old == text
+        at, removed, inserted = diff(old, text)
+        return start + col if col < at
+        return start + col + inserted - removed if col >= at + removed
+        # Inside what the other writer replaced: a start after their text,
+        # an end before it, so their text is not styled (`#replace`'s rule).
+        return start + (is_from ? at + inserted : at)
+      end
+      ends
+    end
+
     # One run's endpoints across a replaced region, or nil for a run the
     # replacement swallowed. See "The replacement rule" above; this is
     # `RichText.shift`'s table with the names it uses there.

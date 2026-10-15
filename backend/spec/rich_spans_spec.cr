@@ -163,3 +163,82 @@ describe Burl::RichSpans do
     end
   end
 end
+
+# #276: spans mapped through a merge by line identity. Each example's
+# lines are {stable_id, text}; `ranges` reads the result back as the text
+# each run covers, which is what a person sees styled.
+private def ranges(json : String?, text : String) : Array(String)
+  Array(JSON::Any).from_json(json.not_nil!).compact_map do |s|
+    from, to = s["from"]?.try(&.as_i?), s["to"]?.try(&.as_i?)
+    text[from...to] if from && to
+  end
+end
+
+private def body_of(lines : Array({String, String})) : String
+  lines.map(&.[1]).join("\n")
+end
+
+describe "Burl::RichSpans.through_lines (#276)" do
+  it "keeps a run on its word when another line changed" do
+    before = [{"a", "XXBold words here."}, {"b", "Second line."}]
+    after = [{"a", "XXBold words here."}, {"b", "Second line, theirs."}]
+    mapped = Burl::RichSpans.through_lines(%([{"from":2,"to":6,"bold":true}]), before, after)
+    ranges(mapped, body_of(after)).should eq(["Bold"])
+  end
+
+  it "follows its line when another writer put a line above it" do
+    before = [{"a", "Bold words."}]
+    after = [{"n", "New top."}, {"a", "Bold words."}]
+    mapped = Burl::RichSpans.through_lines(%([{"from":0,"to":4,"bold":true}]), before, after)
+    ranges(mapped, body_of(after)).should eq(["Bold"])
+  end
+
+  # The case one contiguous diff gets wrong: changes above AND below the
+  # styled line read as one change spanning it.
+  it "keeps a run between two of the other writer's edits, where a whole-text diff drops it" do
+    before = [{"a", "one"}, {"b", "Bold"}, {"c", "three"}]
+    after = [{"a", "one!"}, {"b", "Bold"}, {"c", "three!"}]
+    json = %([{"from":4,"to":8,"bold":true}])
+    ranges(Burl::RichSpans.through_lines(json, before, after), body_of(after)).should eq(["Bold"])
+    # the premise: the whole-text remap really does lose it
+    whole = Burl::RichSpans.remap(json, body_of(before), body_of(after))
+    ranges(whole, body_of(after)).should_not eq(["Bold"])
+  end
+
+  # AC 3 (burl-fb): the other writer's text is styled exactly as typing it
+  # at that point would be. Here it lands at the edge of the italic run, so
+  # it joins nothing.
+  it "styles text the other writer added at a run's edge as typing there would: not at all" do
+    before = [{"a", "Bold words here."}]
+    after = [{"a", "Bold words here, theirs."}]
+    mapped = Burl::RichSpans.through_lines(%([{"from":0,"to":4,"bold":true},{"from":11,"to":15,"italic":true}]), before, after)
+    ranges(mapped, body_of(after)).should eq(["Bold", "here"])
+  end
+
+  it "drops a run on a line the merge removed, and shrinks one that crossed it" do
+    before = [{"a", "keep"}, {"b", "gone bold"}, {"c", "tail"}]
+    after = [{"a", "keep"}, {"c", "tail"}]
+    mapped = Burl::RichSpans.through_lines(%([{"from":5,"to":9,"bold":true},{"from":2,"to":16,"italic":true}]), before, after)
+    # The italic ran from "ep" of keep to offset 16, column 1 of "tail": it
+    # loses the removed line and keeps its ends.
+    ranges(mapped, body_of(after)).should eq(["ep\nt"])
+  end
+
+  it "passes an element it cannot read through untouched (#545)" do
+    before = [{"a", "x"}, {"b", "Bold"}]
+    after = [{"n", "top"}, {"a", "x"}, {"b", "Bold"}]
+    mapped = Burl::RichSpans.through_lines(%([{"from":2,"to":6,"bold":true},{"oops":1}]), before, after).not_nil!
+    Array(JSON::Any).from_json(mapped).last.should eq(JSON.parse(%({"oops":1})))
+    ranges(mapped, body_of(after)).should eq(["Bold"])
+  end
+end
+
+describe "Burl::RichSpans.through_lines, AC 3 inside a run (#276)" do
+  # ...and here inside the bold run, so it joins it, as typing there would.
+  it "styles text the other writer added inside a run as typing there would: with the run" do
+    before = [{"a", "Bold words here."}]
+    after = [{"a", "Bold, theirs, words here."}]
+    mapped = Burl::RichSpans.through_lines(%([{"from":0,"to":10,"bold":true}]), before, after)
+    ranges(mapped, body_of(after)).should eq(["Bold, theirs, words"])
+  end
+end
