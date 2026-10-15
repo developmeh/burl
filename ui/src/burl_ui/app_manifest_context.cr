@@ -148,6 +148,11 @@ module Burl
         j.field "attachments" do
           j.array { @drawn_attachments.each { |a| j.string a.text } }
         end
+        # Plan 418 slice 1b: the "+ copy its N pictures" rows under them.
+        j.field "svg_reoffers" do
+          j.array { @drawn_svg_reoffers.each { |text| j.string text } }
+        end
+        j.field "svg_reoffer_scans", svg_reoffer_scans
       end
 
       private def manifest_todo(j : JSON::Builder) : Nil

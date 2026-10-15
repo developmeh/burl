@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="200" viewBox="0 0 640 200">
+  <!-- Plan 418 slice 1b (frame 1b-4): every picture this names is missing. -->
+  <rect width="640" height="200" fill="#f4f4f4"/>
+  <rect x="40" y="40" width="200" height="90" fill="none" stroke="#999" stroke-dasharray="6 4"/>
+  <image x="40" y="40" width="200" height="90" href="../brand/logo.png"/>
+  <rect x="300" y="40" width="200" height="90" fill="none" stroke="#999" stroke-dasharray="6 4"/>
+  <image x="300" y="40" width="200" height="90" href="../brand/icon.png"/>
+</svg>

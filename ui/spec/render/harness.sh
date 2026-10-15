@@ -583,16 +583,61 @@ while IFS=$'\t' read -r name script frames window || [ -n "${name:-}" ]; do
   # name a note body writes is `<file>` itself. This script runs without
   # `set -e`, so a token naming no committed file fails the scenario by
   # name here rather than attaching a path that does not exist.
+  #
+  # `%FIXTURE:<dir>/<file>%` copies the committed folder `<dir>` WHOLE,
+  # and stands for `<file>`'s path inside the copy (plan 418 slice 1b,
+  # Paul's ruling (b): an SVG may only copy in pictures from its own
+  # folder, so its pictures have to arrive beside it). The folder and the
+  # file are each checked before anything is copied, so a scenario that
+  # names either wrongly fails for that reason and never runs on half a
+  # fixture. The copy is made writable: the store's read-only folders
+  # would otherwise outlive the scenario's cleanup.
   if [ -n "${FIXTURE_DIR:-}" ]; then
     while [[ "$script" =~ %FIXTURE:([^%]+)% ]]; do
       fixture_name="${BASH_REMATCH[1]}"
       mkdir -p "$scenario_tmp/fixture"
+      if [[ "$fixture_name" == */* ]]; then
+        fixture_top="${fixture_name%%/*}"
+        # The name is a pattern's text too: quoted where it is replaced, so a
+        # `[` or a `*` in it is that character, never a glob (an unquoted `[`
+        # looped here for ever, and a `*` replaced other tokens -- burl-ff).
+        if [[ "$fixture_name" == /* ]]; then
+          echo "FAIL $name: %FIXTURE:$fixture_name% may not start with /"
+          failed=$((failed + 1))
+          continue 2
+        fi
+        if [[ "/$fixture_name/" == */../* || "/$fixture_name/" == */./* ]]; then
+          echo "FAIL $name: %FIXTURE:$fixture_name% may not name . or .."
+          failed=$((failed + 1))
+          continue 2
+        fi
+        if [ ! -d "$FIXTURE_DIR/$fixture_top" ]; then
+          echo "FAIL $name: %FIXTURE:$fixture_name% names no folder $fixture_top in $FIXTURE_DIR"
+          failed=$((failed + 1))
+          continue 2
+        fi
+        if [ ! -f "$FIXTURE_DIR/$fixture_name" ]; then
+          echo "FAIL $name: %FIXTURE:$fixture_name% names no file in $FIXTURE_DIR/$fixture_top"
+          failed=$((failed + 1))
+          continue 2
+        fi
+        if [ ! -d "$scenario_tmp/fixture/$fixture_top" ]; then
+          if ! cp -R "$FIXTURE_DIR/$fixture_top" "$scenario_tmp/fixture/$fixture_top" ||
+            ! chmod -R u+w "$scenario_tmp/fixture/$fixture_top"; then
+            echo "FAIL $name: %FIXTURE:$fixture_name%: could not copy $fixture_top"
+            failed=$((failed + 1))
+            continue 2
+          fi
+        fi
+        script="${script//"%FIXTURE:$fixture_name%"/$scenario_tmp/fixture/$fixture_name}"
+        continue
+      fi
       if ! cp "$FIXTURE_DIR/$fixture_name" "$scenario_tmp/fixture/$fixture_name"; then
         echo "FAIL $name: %FIXTURE:$fixture_name% names no file in $FIXTURE_DIR"
         failed=$((failed + 1))
         continue 2
       fi
-      script="${script//%FIXTURE:$fixture_name%/$scenario_tmp/fixture/$fixture_name}"
+      script="${script//"%FIXTURE:$fixture_name%"/$scenario_tmp/fixture/$fixture_name}"
     done
   fi
 

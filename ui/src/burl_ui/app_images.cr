@@ -1,3 +1,4 @@
+require "base64"
 require "./app"
 require "./attachment_refs"
 require "./inline_images"
@@ -338,7 +339,7 @@ module Burl
       # resize makes a new one only when it crosses a step.
       private def append_svg(spans : Array(StyledSpan), attachment : Burl::Attachment,
                              alt : String, size : Int32, face : Fonts::Face, strike : Bool) : Nil
-        tree = @svg_trees.get(attachment, ->svg_fonts) { attachment_image_bytes(attachment) }
+        tree = @svg_trees.get(attachment, ->svg_fonts, svg_picture_resolver(attachment)) { attachment_image_bytes(attachment) }
         if tree.is_a?(ImageFailure)
           spans << unavailable_image_span(alt, attachment.filename, tree, size, face, strike)
           return
@@ -354,6 +355,26 @@ module Burl
           image: SpanImage.new(name: attachment.filename, state: IMAGE_STATE_DRAWN,
             texture: entry.texture),
           action: @card_attachments ? embed_image_slot(attachment) : attachment_action_for(attachment))
+      end
+
+      # How an SVG draws the pictures it names (plan 418 slice 1b): a
+      # reference that names another attachment of the same note -- or of
+      # the card's source note, inside a card -- is answered with that
+      # attachment's bytes as a `data:` URI, so the copy Paul's offer
+      # makes is what draws. `SvgRaster.local_only` uses only a `data:`
+      # answer; every other reference is blanked as before, and no file is
+      # read off disk. A linked SVG, whose bytes burl never rewrites,
+      # draws its pictures through this alone (coordinator's ruling (a)).
+      private def svg_picture_resolver(svg : Burl::Attachment) : Proc(String, String?)
+        pool = @card_attachments || @attachments
+        ->(href : String) { svg_picture_data(pool, svg, href) }
+      end
+
+      private def svg_picture_data(pool : Array(Burl::Attachment), svg : Burl::Attachment, href : String) : String?
+        return nil unless named = AttachmentRefs.resolve(pool, href)
+        return nil if named.filename == svg.filename
+        return nil unless bytes = attachment_image_bytes(named)
+        SvgRefs.data_uri(bytes)
       end
 
       # The body pane's visible height, as #261's scale leaves it: what

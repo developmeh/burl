@@ -1568,12 +1568,14 @@ module Burl
           in BrowsePurpose::ImportTarget
             import_into!(path)
           in BrowsePurpose::AttachFile
-            attach_file!(path)
+            attached = attach_file!(path)
             close_file_browser!
             # Unlike opening a database, which lands in `Mode::Tree` via
             # `#reset_to!`, attaching leaves the app exactly where it was
             # -- so this is the one that has to put the mode back itself.
             @mode = Mode::Tree
+            # Plan 418 slice 1b: an SVG naming local pictures offers them.
+            attached.try { |svg| offer_svg_pictures!(svg, path) }
           in BrowsePurpose::NewDatabase,
              BrowsePurpose::SaveAs,
              BrowsePurpose::ExportSql, BrowsePurpose::ExportMarkdown,
@@ -2483,6 +2485,18 @@ module Burl
       # Browse: the Open database browser, carrying the picker's title
       # and source line, starting beside the most recent notebook or in
       # the home directory when there is none (the approved frame (C)).
+      # Plan 418 slice 1b's offer panel (`app_svg_offer.cr`) enters and
+      # leaves its mode here, with the attach it follows: `@mode` is app
+      # state, and `checks.burl-seams` keeps its writers to the files that
+      # already have them.
+      private def enter_svg_offer_mode! : Nil
+        @mode = Mode::SvgOffer
+      end
+
+      private def leave_svg_offer_mode!(back : Mode) : Nil
+        @mode = back
+      end
+
       private def import_pick_browse! : Nil
         start = @import_pick_rows.first?.try { |path| File.dirname(path) } || Path.home.to_s
         open_file_browser!(BrowsePurpose::ImportTarget, start_dir: start)

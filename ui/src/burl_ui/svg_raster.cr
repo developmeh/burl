@@ -234,9 +234,16 @@ module Burl
       # with something in it: not UTF-8, malformed XML, a root that is not
       # `<svg>`, a broken gzip, a zero or negative size, or no drawable
       # node at all. External references are blanked first (`.local_only`).
-      def self.parse(bytes : Bytes, fonts : Fonts) : Tree?
+      def self.parse(bytes : Bytes, fonts : Fonts, resolve : Proc(String, String?)? = nil) : Tree?
         return nil if bytes.empty?
-        source = local_only(bytes)
+        # A scan that raises -- a resolver's error, or a String::Builder
+        # past its limit (burl-p8-svgreview's S3 ended burl that way) -- is
+        # this picture failing to draw, never the process ending.
+        source = begin
+          local_only(bytes, resolve: resolve)
+        rescue IO::Error | ArgumentError | OverflowError
+          nil
+        end
         return nil unless source
         tree = uninitialized LibResvg::RenderTree
         rc = LibResvg.resvg_parse_tree_from_data(source.to_unsafe.as(LibC::Char*), source.size, fonts.options, pointerof(tree))
@@ -300,7 +307,30 @@ module Burl
       # A `data:` href is kept, re-encoded by `.nested_data`, and an SVG
       # inside one is put through this same scan (`level`, `depth` and
       # `budget` carry what the levels outside it have used).
-      def self.local_only(bytes : Bytes, budget : Budget = Budget.new, level : Int32 = 0, depth : Int32 = 0) : Bytes?
+      #
+      # `resolve` (plan 418 slice 1b) is asked about each reference that
+      # would be blanked, with its value as written, and may answer with a
+      # replacement: the picture an attachment of the same note holds, as
+      # a `data:` URI. **Only a `data:` answer is used** -- anything else
+      # is blanked as before -- so no resolver, however wrong, can hand
+      # resvg a path. It is also how `SvgRefs` lists the references: a
+      # resolver that records and answers nil. Only the document itself
+      # is asked; a nested payload's references are blanked.
+      #
+      # **Asked once per distinct value** (burl-p8-svgreview's S3: twenty
+      # hrefs to one 16 MB attachment were twenty reads and twenty
+      # encodings). The memo saves the work, never the charge: every
+      # occurrence an answer stands in for goes through `.resolved_data`,
+      # and so through `.nested_data` and `budget`, like a payload written
+      # in the document.
+      def self.local_only(bytes : Bytes, budget : Budget = Budget.new, level : Int32 = 0, depth : Int32 = 0,
+                          resolve : Proc(String, String?)? = nil) : Bytes?
+        if asked = resolve
+          memo = {} of String => String?
+          resolve = ->(value : String) do
+            memo.has_key?(value) ? memo[value] : (memo[value] = asked.call(value))
+          end
+        end
         if bytes.size >= 2 && bytes[0] == 0x1f && bytes[1] == 0x8b
           # The document's own stream is capped by itself, as it always
           # was; only what is nested in it shares `budget` (burl-fb's
@@ -349,7 +379,7 @@ module Burl
             i = close
           else
             closing = rest.size > 1 && rest[1] == '/'.ord
-            i = start_tag(src, i, sink, budget, level, depth + 1) || return nil
+            i = start_tag(src, i, sink, budget, level, depth + 1, resolve) || return nil
             if closing
               # Never below zero (coordinator's review, 2026-10-14): a stray
               # end tag early in the text would otherwise bank credit that
@@ -515,6 +545,34 @@ module Burl
         "data:image/svg+xml;base64,#{Base64.strict_encode(inner)}"
       end
 
+      # A resolver's answer -- an attachment of the note the SVG names, as
+      # a `data:` URI (plan 418 slice 1b) -- in the reference's place.
+      # Through `.nested_data` like a payload written in the document, so
+      # it is re-encoded, an SVG one is scanned one level down (an
+      # attachment nested 15,000 deep is refused, not handed to resvg),
+      # and every occurrence is charged to `budget`.
+      #
+      # One rule differs (burl-fb's ruling (A), 2026-10-15): an answer the
+      # budget cannot hold is BLANKED and the rest of the SVG draws, where
+      # an inline payload over budget refuses the document. The answer is
+      # a separate attachment the SVG names, not its own content, and an
+      # SVG naming one big photo twenty times should still draw its frame.
+      # Judged before the call, by the payload's decoded size from its
+      # base64 length (`SvgRefs.data_uri` always answers base64). A gzip
+      # SVG answer that then inflates past what is left is refused inside
+      # `.nested_data`, as is anything else it refuses: too deep, too many
+      # levels, an entity.
+      private def self.resolved_data(answer : String, budget : Budget, level : Int32, depth : Int32) : String?
+        comma = answer.byte_index(',') || return ""
+        body = answer.bytesize - comma - 1
+        # Exact for base64: three bytes per four characters, less the `=`
+        # padding (counting it blanked an answer that exactly fit).
+        padding = answer.ends_with?("==") ? 2 : (answer.ends_with?('=') ? 1 : 0)
+        decoded = body.to_i64 // 4 * 3 - padding
+        return "" if decoded > budget.left
+        nested_data(answer, budget, level, depth)
+      end
+
       # A data URI's body as data-url's `decode_without_base64` reads it:
       # cut at the first `#`, every tab, CR and LF dropped, `%XX` decoded,
       # and a `%` not followed by two hex digits kept as written.
@@ -649,7 +707,8 @@ module Burl
       # `>`, or nil when it never closes. A `>` inside a quoted value is
       # part of the value, which is why quotes are walked rather than
       # searched past.
-      private def self.start_tag(src : Bytes, i : Int32, sink : IO, budget : Budget, level : Int32, depth : Int32) : Int32?
+      private def self.start_tag(src : Bytes, i : Int32, sink : IO, budget : Budget, level : Int32, depth : Int32,
+                                 resolve : Proc(String, String?)? = nil) : Int32?
         j = i + 1
         while j < src.size
           c = src[j]
@@ -665,8 +724,16 @@ module Burl
             if attribute_name(src, i, j).try(&.split(':').last.==("href")) &&
                !(value.starts_with?('#') || value.starts_with?("data:"))
               # Everything up to and including the opening quote, then
-              # resume at the closing one: the value is dropped.
+              # resume at the closing one: the value is dropped, or
+              # replaced by what `resolve` answers when that is a `data:`
+              # URI.
               sink.write(src[i, value_start - i])
+              # A quote in it would close the attribute early; base64 never
+              # holds one, and a replacement that does is refused.
+              if (replacement = resolve.try(&.call(value))) && replacement.starts_with?("data:") &&
+                 !replacement.includes?('"') && !replacement.includes?('\'')
+                sink << (resolved_data(replacement, budget, level, depth) || return nil)
+              end
               i = value_end
             elsif attribute_name(src, i, j).try(&.split(':').last.==("href")) && value.starts_with?("data:")
               # Re-encoded, its payload scanned too (`.nested_data`); nil

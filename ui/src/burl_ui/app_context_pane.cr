@@ -641,9 +641,19 @@ module Burl
       # counted by the header, and hidden with everything else under a
       # closed chevron.
       def attachments_section : ContextSection
+        bound = context_row_bound("context.attachments")
+        plain = context_section("context.attachments", "ATTACHMENTS",
+          @attachments.size, bound: bound, trailing_rows: 1)
+        # Slice 1b's "+ copy its N pictures" rows (frame 1b-3) sit under
+        # their SVGs, inside the list, but the header counts attachments,
+        # so they are added to the section's height as rows of their own:
+        # one for each SVG among the rows shown. `shown_rows` does not
+        # depend on the trailing count, which is what lets it be asked
+        # first.
+        reoffers = @svg_reoffers.count { |r| (@attachments.index(r.svg) || Int32::MAX) < plain.shown_rows }
+        return plain if reoffers.zero?
         context_section("context.attachments", "ATTACHMENTS",
-          @attachments.size, bound: context_row_bound("context.attachments"),
-          trailing_rows: 1)
+          @attachments.size, bound: bound, trailing_rows: 1 + reoffers)
       end
 
       # Bounded on `#links_out_rows` rather than on `@links_out`: the

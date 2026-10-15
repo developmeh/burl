@@ -4157,6 +4157,17 @@ body-image-undecodable	expand-all,down,down,attach:%ATTACH%,edit-body,type:![The
 body-svg-inline	expand-all,down,down,attach:%FIXTURE:svg-frame.svg%,edit-body,type:![The frame](svg-frame.svg) after the frame,escape
 body-svg-malformed	expand-all,down,down,attach:%FIXTURE:svg-broken.svg%,edit-body,type:![The outline](svg-broken.svg) and prose after it,escape
 body-svg-nested	expand-all,down,down,attach:%FIXTURE:svg-nested.svg%,edit-body,type:![The outline](svg-nested.svg) and prose after it,escape
+svg-offer-open	expand-all,down,down,edit-body,type:![Frame](svg-pictures.svg),escape,attach:%FIXTURE:svg-pictures/frame/svg-pictures.svg%	4	1280x800
+svg-offer-copied	expand-all,down,down,edit-body,type:![Frame](svg-pictures.svg),escape,attach:%FIXTURE:svg-pictures/frame/svg-pictures.svg%,svg-offer-copy	4	1280x800
+svg-offer-skipped	expand-all,down,down,edit-body,type:![Frame](svg-pictures.svg),escape,attach:%FIXTURE:svg-pictures/frame/svg-pictures.svg%,svg-offer-skip	4	1280x800
+svg-offer-skipped-between	expand-all,down,down,attach:%WIDE%,edit-body,type:![Frame](svg-pictures.svg),escape,attach:%FIXTURE:svg-pictures/frame/svg-pictures.svg%,svg-offer-skip	4	1280x800
+svg-offer-reopened	expand-all,down,down,edit-body,type:![Frame](svg-pictures.svg),escape,attach:%FIXTURE:svg-pictures/frame/svg-pictures.svg%,svg-offer-skip,click:1120:182	4	1280x800
+svg-offer-none-found	expand-all,down,down,edit-body,type:![Frame](svg-pictures-missing.svg),escape,attach:%FIXTURE:svg-pictures/frame/svg-pictures-missing.svg%	4	1280x800
+svg-offer-several	expand-all,down,down,attach:%WIDE%,edit-body,type:![Frame](svg-pictures-mixed.svg),escape,attach:%FIXTURE:svg-pictures/frame/svg-pictures-mixed.svg%	4	1280x800
+svg-offer-dup-copy	expand-all,down,down,edit-body,type:![Frame](svg-pictures.svg),escape,attach:%FIXTURE:svg-pictures/frame/svg-pictures.svg%,attach:%WIDE%,svg-offer-copy	4	1280x800
+svg-offer-drop	expand-all,down,down,edit-body,type:![Frame](svg-pictures.svg),escape,attach:%FIXTURE:svg-pictures/frame/svg-pictures.svg%,drop:%WIDE%	4	1280x800
+svg-offer-drop-reselect	expand-all,down,down,edit-body,type:![Frame](svg-pictures.svg),escape,attach:%FIXTURE:svg-pictures/frame/svg-pictures.svg%,drop:%WIDE%,escape,up,down	4	1280x800
+svg-offer-reoffer-idle	expand-all,down,down,edit-body,type:![Frame](svg-pictures.svg),escape,attach:%FIXTURE:svg-pictures/frame/svg-pictures.svg%,svg-offer-skip,wait:0,wait:0,wait:0,wait:0,wait:0,wait:0,wait:0,wait:0,wait:0,wait:0,wait:0,wait:0,wait:0,wait:0,wait:0,wait:0,wait:0,wait:0,wait:0,wait:0	4	1280x800
 
 # ...and the failure that has the *right* bytes behind it and draws the
 # apology anyway (#344): the file arrives while the note is already on
@@ -6858,7 +6869,7 @@ decorate-frozen-file-browser	expand-all,down,decorate,decorate-panels,decorate-p
 decorate-frozen-settings	expand-all,down,decorate,decorate-panels,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-choose,decorate-pointer:190:150	4	1280x800
 decorate-frozen-theme-editor	expand-all,down,decorate,decorate-panels,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-choose,decorate-pointer:190:150	4	1280x800
 decorate-frozen-serve	expand-all,down,decorate,decorate-panels,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-choose,decorate-pointer:640:390	4	1280x800
-decorate-frozen-tracing	expand-all,down,decorate,decorate-panels,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-choose,decorate-pointer:640:390	4	1280x800
+decorate-frozen-tracing	expand-all,down,decorate,decorate-panels,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-choose,decorate-pointer:640:390	4	1280x800
 # Paul, 2026-10-14: with a panel frozen and the pointer off it, the mode
 # line says so and nothing is outlined.
 decorate-frozen-off	expand-all,down,decorate,decorate-panels,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-choose,decorate-pointer:700:300	4	1280x800

@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360" viewBox="0 0 640 360" font-family="DejaVu Sans, sans-serif">
+  <!-- Plan 418 slice 1b's fixture: an SVG naming local pictures, in
+       subfolders of its own folder (Paul's ruling (b)). The two PNGs are
+       the bytes of %WIDE% and %IMAGE%; brand/logo.png exists nowhere.
+       Each picture sits over a dashed placeholder, so an empty one shows. -->
+  <rect width="640" height="360" fill="#f4f4f4"/>
+  <text x="24" y="40" font-size="22" font-weight="bold" fill="#222">HOME -- a frame with three pictures</text>
+  <rect x="40" y="70" width="400" height="100" fill="none" stroke="#999" stroke-dasharray="6 4"/>
+  <image x="40" y="70" width="400" height="100" href="wide/wide-card.png"/>
+  <rect x="480" y="70" width="100" height="200" fill="none" stroke="#999" stroke-dasharray="6 4"/>
+  <image x="480" y="70" width="100" height="200" href="image/test-card.png"/>
+  <rect x="40" y="200" width="200" height="90" fill="none" stroke="#999" stroke-dasharray="6 4"/>
+  <image x="40" y="200" width="200" height="90" href="brand/logo.png"/>
+</svg>

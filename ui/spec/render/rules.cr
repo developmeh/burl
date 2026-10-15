@@ -393,6 +393,10 @@ class Manifest
   # Empty for a manifest that predates D5, which is what those frames
   # meant (that section drew `(none)` for every note back then).
   getter attachments : Array(String)
+  getter svg_reoffers : Array(String)
+  # How many times the app read an SVG's references for those rows,
+  # over the whole run (burl-ff's finding A). -1 when not recorded.
+  getter svg_reoffer_scans : Int32
   # Its LINKS OUT rows, as drawn -- resolved titles first, then any
   # dangling link text with its `(new)` suffix. Empty for a manifest
   # that predates D7, which is what those frames meant (that section
@@ -845,6 +849,8 @@ class Manifest
     @filters = j["filters"]?.try(&.as_a.map(&.as_s)) || [] of String
     @views = j["views"]?.try(&.as_a.map(&.as_s)) || [] of String
     @attachments = j["attachments"]?.try(&.as_a.map(&.as_s)) || [] of String
+    @svg_reoffers = j["svg_reoffers"]?.try(&.as_a.map(&.as_s)) || [] of String
+    @svg_reoffer_scans = j["svg_reoffer_scans"]?.try(&.as_i) || -1
     @links_out = j["links_out"]?.try(&.as_a.map(&.as_s)) || [] of String
     @citations = j["citations"]?.try(&.as_a.map(&.as_s)) || [] of String
     dec = j["decorate"]?
@@ -4294,6 +4300,24 @@ class Rules
         expected_attachments = want_attachments.split(',').map(&.strip).reject(&.empty?)
         check "attachments: expected #{expected_attachments.inspect}, got #{@manifest.attachments.inspect}" do
           @manifest.attachments == expected_attachments
+        end
+      when "svg_reoffers"
+        # Plan 418 slice 1b: the CONTEXT column's "+ copy its N pictures"
+        # rows (frame 1b-3), as drawn, comma-separated, or `none`.
+        want_reoffers = line.split(' ', 2)[1]? || ""
+        want_reoffers = "" if want_reoffers == "none"
+        expected_reoffers = want_reoffers.split(',').map(&.strip).reject(&.empty?)
+        check "svg_reoffers: expected #{expected_reoffers.inspect}, got #{@manifest.svg_reoffers.inspect}" do
+          @manifest.svg_reoffers == expected_reoffers
+        end
+      when "svg_reoffer_scans"
+        # burl-ff's finding A on 4c991163: the "+ copy" rows were
+        # recomputed every frame, each a full scan of each SVG. The count
+        # over a run, exactly: it moves only when something the rows
+        # depend on does.
+        want_scans = line.split(' ', 2)[1]?.try(&.strip.to_i?)
+        check "svg_reoffer_scans: expected #{want_scans.inspect}, got #{@manifest.svg_reoffer_scans}" do
+          !want_scans.nil? && @manifest.svg_reoffer_scans == want_scans
         end
       when "menu"
         # The system menu's rows, comma-separated and in drawn order --

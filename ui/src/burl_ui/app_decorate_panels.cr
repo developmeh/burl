@@ -59,6 +59,9 @@ module Burl
         "panel.line_conflict" => "Incoming versions",
         "panel.merge_preview" => "Import from a copy",
         "panel.import_pick"   => "Import into which notebook?",
+        # Plan 418 slice 1b's offer, whose state exists only in its mode:
+        # the live panel's title, with no SVG to name.
+        "panel.svg_offer" => "Copy the SVG's pictures in?",
       }
 
       @decorate_panels_open = false
@@ -275,6 +278,7 @@ module Burl
         when "panel.line_conflict"  then line_conflict_panel_bounds
         when "panel.merge_preview"  then merge_preview_bounds
         when "panel.import_pick"    then import_pick_bounds
+        when "panel.svg_offer"      then svg_offer_bounds
         when "panel.shader_offer"   then shader_offer_bounds
         when "panel.guidance_offer" then guidance_offer_bounds
         else                             {0, 0, 0, 0}

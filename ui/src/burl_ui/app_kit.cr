@@ -182,6 +182,7 @@ module Burl
         in Mode::Serve        then kit_panel(HostPanel::Id::Serve)
         in Mode::MergePreview then kit_panel(HostPanel::Id::MergePreview)
         in Mode::ImportPick   then kit_panel(HostPanel::Id::ImportPick)
+        in Mode::SvgOffer     then kit_panel(HostPanel::Id::SvgOffer)
         in Mode::Tracing      then kit_panel(HostPanel::Id::Tracing)
         in Mode::FileMenu     then kit_panel(HostPanel::Id::FileMenu)
         in Mode::ContextMenu  then kit_panel(HostPanel::Id::ContextMenu)
@@ -336,7 +337,7 @@ module Burl
         in .section_menu?, .view_menu? then KitLayer::AboveContext
         in .file_browser?              then KitLayer::AboveFooter
         in .icon_picker?, .settings?, .theme_editor?, .conflicts?, .merge_editor?,
-           .serve?, .merge_preview?, .import_pick?, .tracing?, .file_menu?, .context_menu?, .bind?
+           .serve?, .merge_preview?, .import_pick?, .svg_offer?, .tracing?, .file_menu?, .context_menu?, .bind?
           KitLayer::Floating
         end
       end
@@ -458,6 +459,7 @@ module Burl
         in .serve?         then serve_panel_bounds
         in .merge_preview? then merge_preview_bounds
         in .import_pick?   then import_pick_bounds
+        in .svg_offer?     then svg_offer_bounds
         in .tracing?       then tracing_panel_bounds
         in .file_menu?     then popup_bounds(@file_menu)
         in .context_menu?  then popup_bounds(@context_menu)
@@ -480,6 +482,7 @@ module Burl
         in .serve?         then draw_serve_panel
         in .merge_preview? then draw_merge_preview_panel
         in .import_pick?   then draw_import_pick
+        in .svg_offer?     then draw_svg_offer
         in .tracing?       then draw_tracing_panel
         in .file_menu?     then draw_file_menu
         in .context_menu?  then draw_context_menu
@@ -502,6 +505,7 @@ module Burl
         in .serve?         then update_serve
         in .merge_preview? then update_merge_preview
         in .import_pick?   then update_import_pick
+        in .svg_offer?     then update_svg_offer
         in .tracing?       then update_tracing
         in .file_menu?     then update_file_menu
         in .context_menu?  then update_context_menu
