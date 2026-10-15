@@ -1,0 +1,25 @@
+# Plan 418, N1 (burl-p8-svgreview, 2026-10-15): an SVG whose picture is
+# hidden one level down, in a `data:` URI, is refused like a malformed
+# one, and burl lives to say so.
+#
+# `svg-nested.svg` is 549 bytes: an `<image>` whose href is
+# `data:image/svg+xml;base64,` of a gzip stream, which inflates to a red
+# rect inside 14,999 nested groups. usvg parses a nested SVG as a
+# document of its own, gzip included; on master those bytes never passed
+# `SvgRaster.local_only`, so MAX_DEPTH never saw them and resvg's parser
+# overflowed its stack (SIGSEGV) -- on the frame thread, so the frame
+# this scenario records was never drawn. Now `.nested_data` scans the
+# payload one level down and the document is refused: the same "not an
+# image" as `body-svg-malformed`, whose text this scenario repeats with a
+# file name of the same length, so the two wrap alike. No red reaches
+# the frame, which the golden shows.
+rows 6
+selected 2
+mode Tree
+row 2 title Examples
+body_text ![The outline](svg-nested.svg) and prose after it
+# A failure reserves no rows (`body-image-missing.rules`).
+body_lines 4
+# Once per row the wrapped run lands on (`body-image-missing.rules`).
+body_images svg-nested.svg:not an image, svg-nested.svg:not an image, svg-nested.svg:not an image
+attachments svg-nested.svg (549 B)
