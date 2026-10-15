@@ -1897,6 +1897,26 @@ find-query	find,type:one
 # `type to search` above and `bad pattern` for a query FTS5 refuses) and
 # is the reason `Find.empty_text` has three sentences instead of one.
 find-no-results	find,type:zzzz
+goto-note-number	find,type:#4
+goto-note-missing	find,type:#99
+goto-line	expand-all,down,down,down,find,type::3
+goto-line-enter	expand-all,down,down,down,find,type::3,find-open
+goto-line-past	expand-all,down,down,down,find,type::99
+goto-line-no-note	find,type::3
+note-find-case-off	expand-all,down,down,down,note-find,type:Item
+note-find-case-on	expand-all,down,down,down,note-find,type:Item,note-find-case
+note-find-reading	expand-all,down,down,down,note-find,type:item
+note-find-next	expand-all,down,down,down,note-find,type:item,note-find-next
+note-find-wrap	expand-all,down,down,down,note-find,type:item,note-find-next,note-find-next
+note-find-prev	expand-all,down,down,down,note-find,type:item,note-find-prev
+note-find-source	expand-all,down,down,down,edit-body,note-find,type:item
+note-find-none	expand-all,down,down,down,note-find,type:zzzz
+note-find-everywhere	expand-all,down,down,down,note-find,type:item,note-find-everywhere
+note-find-closed	expand-all,down,down,down,note-find,type:item,note-find-close
+note-find-hidden-done	expand-all,down,down,down,toggle-completed-tasks,note-find,type:cable
+note-find-hidden-done-next	expand-all,down,down,down,toggle-completed-tasks,note-find,type:cable,note-find-next
+note-find-closed-hidden	expand-all,down,down,down,toggle-completed-tasks,note-find,type:cable,note-find-close
+note-find-link-id	expand-all,down,down,down,note-find,type:0de0
 
 # The `.re` chip, and a pattern that only a real regex engine can
 # answer: `ne.ted` matches "nested" in "A nested note"'s title. Typing

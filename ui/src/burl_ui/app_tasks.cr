@@ -185,7 +185,7 @@ module Burl
       # `#update`, where `#run_script`'s `click:x:y` reads them.
 
       def virtual_header_top : Int32
-        TEXT_TOP
+        TEXT_TOP + note_find_inset
       end
 
       # The lens row, under the title. Its own row rather than the title

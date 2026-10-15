@@ -1,0 +1,7 @@
+# Plan 410, frame F11c: `:99` in a 13-line note names the note and its
+# count, and lists nothing.
+mode Find
+find_query :99
+find_results 0
+find_notice no line 99: A nested note has 13
+rows 0

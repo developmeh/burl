@@ -1,0 +1,11 @@
+# Plan 410, frame F11 (Paul, 2026-10-14: ":28 is line 28"): Ctrl+G with `:3`
+# over A nested note. Line 3 of its source is listed as written, alone,
+# and selected; the note stays the open one.
+mode Find
+find_query :3
+find_results 1
+find_notice none
+rows 1
+row 0 title Depth 2, with a **bold** claim, an *italic* aside, and some `inline` code.
+selected 3
+footer_chip find

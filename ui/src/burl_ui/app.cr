@@ -5678,6 +5678,8 @@ module Burl
       # or through its own `*_paste!`. A mode with no arm gets nothing
       # from this method: the `case` has no `else`, and says nothing.
       private def paste_from_clipboard! : Nil
+        # Ctrl+F's bar, one line like every other field (plan 410 slice 2).
+        return field_edit(&.insert(clipboard_single_line)) if note_find_open?
         case @mode
         # The pairs editor's field while it is open (#285), the body
         # otherwise -- the same second question `#type_char`'s arm asks.
@@ -6196,8 +6198,17 @@ module Burl
             # Why: docs/design/app/tree-input.md#ctrl-f-find
             # With Shift, the search drawer (#496): Sublime's own "Find in
             # Files" chord, the reference note 81 §2 names, ratified by
-            # Paul 2026-09-10. Ctrl+F stays the title quick-jump (§14 Q6).
-            @actions[@shift_down.call ? "search" : "find"].call
+            # Paul 2026-09-10. Plan 410 (Paul, 2026-10-11) moved the title
+            # quick-jump to Ctrl+G below and gave Ctrl+F the open note
+            # (slice 2, `app_note_find.cr`): from the tree and the reading
+            # view alike, which is "regardless of focus for nav".
+            @actions[@shift_down.call ? "search" : "note-find"].call
+          elsif Raylib::KeyboardKey::G.pressed?
+            # Ctrl/Cmd+G: the same find, to open a note by title or by its
+            # number (plan 410 slice 3; Paul, 2026-10-11, chose Ctrl+G over
+            # the recommended Ctrl+P, accepting that go-to-line would need
+            # another key).
+            @actions["find"].call
           elsif Raylib::KeyboardKey::T.pressed?
             # Ctrl/Cmd+T: the top-level task list (#180). Beside Ctrl+F
             # because it is the same kind of binding -- "go to that

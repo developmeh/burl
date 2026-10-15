@@ -1,0 +1,6 @@
+# Plan 410, frame F11d: `:3` with no note open (an empty notebook) says so.
+mode Find
+find_query :3
+find_results 0
+find_notice no note is open
+rows 0

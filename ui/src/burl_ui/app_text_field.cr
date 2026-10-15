@@ -80,6 +80,9 @@ module Burl
       # sense -- they have their own richer bindings, and routing them
       # through here would quietly take Ctrl+Z away from them.
       private def focused_field : RaylibWidgets::LineEdit?
+        # Ctrl+F's bar has the keyboard over whichever mode it opened in
+        # (plan 410 slice 2).
+        return @note_find_field if note_find_open?
         case @mode
         when Mode::Find        then @find_field
         when Mode::Search      then search_focused_field
@@ -274,6 +277,7 @@ module Burl
       private def field_edit(& : RaylibWidgets::LineEdit -> Bool) : Nil
         return unless field = focused_field
         return unless yield field
+        return note_find_changed! if note_find_open?
         case @mode
         when Mode::Find        then refresh_find_results!
         when Mode::ThemeEditor then apply_theme_hex!
@@ -324,6 +328,10 @@ module Burl
       # their text already reaches the answer by the route the pane is
       # built on, which is that the answer is seeded from them.
       private def copy_to_clipboard! : Nil
+        if note_find_open?
+          @note_find_field.copy
+          return
+        end
         case @mode
         when Mode::Tree
           # #476: the reading view's selection, as source -- and otherwise
@@ -347,6 +355,7 @@ module Burl
       end
 
       private def cut_to_clipboard! : Nil
+        return field_edit(&.cut) if note_find_open?
         case @mode
         when Mode::EditBody
           todo_pairs_panel_open? ? field_edit(&.cut) : @body_editor.cut
@@ -362,6 +371,7 @@ module Burl
       end
 
       private def select_all_in_focus! : Nil
+        return @note_find_field.select_all if note_find_open?
         case @mode
         when Mode::EditBody
           todo_pairs_panel_open? ? focused_field.try(&.select_all) : @body_editor.select_all

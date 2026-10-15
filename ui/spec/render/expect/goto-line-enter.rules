@@ -1,0 +1,7 @@
+# F11: Enter (`find-open`) on a `:3` hit closes the panel and puts the
+# reading caret at the start of line 3, with the keys in the reading view.
+mode Tree
+footer_chip nav
+selected 3
+read_focus yes
+read_caret before Depth 2, with a **bold**

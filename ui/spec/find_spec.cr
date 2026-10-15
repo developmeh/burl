@@ -151,6 +151,87 @@ describe Burl::UI::Find do
     end
   end
 
+  # Plan 410 (Paul, 2026-10-14): Ctrl+G names a note as `#n` and a line of
+  # the open note as `:n` (frames F6', F7', F11, F11c, F11d).
+  describe "a selector" do
+    it "is a prefix and a whole number, stripped; anything else is text" do
+      {"#175" => "175", " #4 " => "4", "#007" => "007", "4" => nil, "#" => nil, "#4a" => nil, "#-4" => nil, "# 4" => nil, "" => nil}.each do |q, n|
+        {q, Burl::UI::Find.note_number(q)}.should eq({q, n})
+      end
+      {":28" => "28", ":" => nil, "28" => nil, "#28" => nil}.each do |q, n|
+        {q, Burl::UI::Find.line_number(q)}.should eq({q, n})
+      end
+    end
+
+    it "lists the note #n names, alone, under NOTE n, selected (F6')" do
+      with_seeded_notes do |notes|
+        results = Burl::UI::Find.run(notes, "#2", Burl::UI::Find::Scope::All)
+        results.rows.map { |r| {r.text, r.note_id, r.hit_index} }.should eq([
+          {"NOTE 2", nil, nil}, {"sqlite research", 2_i64, 0},
+        ])
+        results.missing.should be_nil
+        Burl::UI::Find.header(results).should eq("RESULTS - 1")
+      end
+    end
+
+    it "never searches text with #n, so a note mentioning the digits is not listed" do
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        notes.create(nil, "Chapter 1", body: "see chapter 2")
+        notes.create(nil, "Chapter 2", body: "the second")
+        Burl::UI::Find.run(notes, "#2", Burl::UI::Find::Scope::All).rows.map(&.text).should eq(["NOTE 2", "Chapter 2"])
+        Burl::UI::Find.run(notes, "#9", Burl::UI::Find::Scope::All).rows.should be_empty
+      end
+    end
+
+    it "says #n names no note, above no results (F7')" do
+      with_seeded_notes do |notes|
+        {"#99", "#99999999999999999999"}.each do |q|
+          results = Burl::UI::Find.run(notes, q, Burl::UI::Find::Scope::All)
+          results.rows.should be_empty
+          Burl::UI::Find.missing_text(results).should eq("no note #{q.lchop('#')}")
+          Burl::UI::Find.empty_text(q, results).should eq("no results")
+        end
+      end
+    end
+
+    it "searches bare digits as text, as any query" do
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        notes.create(nil, "Packing", body: "pack 99 cables")
+        results = Burl::UI::Find.run(notes, "99", Burl::UI::Find::Scope::All)
+        results.missing.should be_nil
+        results.rows.map(&.text).should eq(["BODY (1)", "Packing"])
+      end
+    end
+
+    it "lists line n of the open note, as written, under LINE n OF <title> (F11)" do
+      with_seeded_notes do |notes|
+        open = Burl::UI::Find::OpenNote.new(7_i64, "A nested note", "# A nested note\n\nDepth 2, with a **bold** claim")
+        results = Burl::UI::Find.run(notes, ":3", Burl::UI::Find::Scope::All, open_note: open)
+        results.rows.map { |r| {r.text, r.note_id, r.hit_index} }.should eq([
+          {"LINE 3 OF A NESTED NOTE", nil, nil}, {"Depth 2, with a **bold** claim", 7_i64, 0},
+        ])
+        results.hits.first.line.should eq(3)
+        # Line 2 is the blank one: blank lines count.
+        Burl::UI::Find.run(notes, ":2", Burl::UI::Find::Scope::All, open_note: open).hits.first.title.should eq("")
+      end
+    end
+
+    it "says a line past the end names the note and its count, and no note open says so (F11c, F11d)" do
+      with_seeded_notes do |notes|
+        open = Burl::UI::Find::OpenNote.new(7_i64, "A nested note", "a\nb\nc")
+        past = Burl::UI::Find.run(notes, ":99", Burl::UI::Find::Scope::All, open_note: open)
+        Burl::UI::Find.missing_text(past).should eq("no line 99: A nested note has 3")
+        Burl::UI::Find.empty_text(":99", past).should be_nil
+        Burl::UI::Find.missing_text(Burl::UI::Find.run(notes, ":0", Burl::UI::Find::Scope::All, open_note: open)).should eq("no line 0: A nested note has 3")
+        none = Burl::UI::Find.run(notes, ":3", Burl::UI::Find::Scope::All)
+        Burl::UI::Find.missing_text(none).should eq("no note is open")
+        Burl::UI::Find.empty_text(":3", none).should be_nil
+      end
+    end
+  end
+
   describe ".next_scope" do
     it "cycles all -> .re -> tree -> all" do
       s = Burl::UI::Find::Scope::All

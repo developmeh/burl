@@ -180,8 +180,15 @@ module Burl
       # debounce is not a precedent for it: that one exists because its
       # sink is a disk write, and this one's is an indexed read.
 
+      # What a `:n` query reads its lines from (plan 410, frame F11): the
+      # note open when it is typed, as the source holds it.
+      private def find_open_note : Find::OpenNote?
+        return nil unless (id = @body_note_id) && (note = @notes.find(id))
+        Find::OpenNote.new(id, note.title, body_text)
+      end
+
       private def refresh_find_results! : Nil
-        @find_results = Find.run(@notes, find_query, @find_scope)
+        @find_results = Find.run(@notes, find_query, @find_scope, open_note: find_open_note)
         # Back to the top on every change to the query: the previous
         # selection was an index into a list that no longer exists, and
         # keeping the number would land on an unrelated note.
@@ -395,8 +402,9 @@ module Burl
           # itself is one people press twice" reasoning the footer's menu
           # button already documents. This half has to move with the
           # opening half or the reasoning stops holding (ticket #150) --
-          # they are one binding, written twice.
-          @actions["escape"].call if Raylib::KeyboardKey::F.pressed?
+          # they are one binding, written twice. Ctrl/Cmd+G opens it too
+          # (plan 410 slice 3), so it closes it too.
+          @actions["escape"].call if Raylib::KeyboardKey::F.pressed? || Raylib::KeyboardKey::G.pressed?
           # Ctrl+A/C/X/V (#188, and #16 for the V). The paragraph that
           # used to sit here explained why there was no Ctrl+C
           # companion: "this field has no selection model at all -- no
@@ -596,8 +604,16 @@ module Burl
           # `nil` for a query nobody has typed yet: the box's own
           # placeholder is already saying what to do, and repeating it
           # here said the same thing twice in one column.
+          #
+          # A number that names no note says so first, a row above the text
+          # search's own answer (plan 410 slice 3, frame F7).
+          line_y = find_list_top
+          if missing = Find.missing_text(@find_results)
+            draw_text(missing, FIND_TEXT_X, line_y, @settings.font_size, find_label_color)
+            line_y += ROW_HEIGHT
+          end
           if text = Find.empty_text(find_query, @find_results)
-            draw_text(text, FIND_TEXT_X, find_list_top, @settings.font_size, find_label_color)
+            draw_text(text, FIND_TEXT_X, line_y, @settings.font_size, find_label_color)
           end
           return
         end
@@ -613,17 +629,23 @@ module Burl
             # A section header, in the app's fixed chrome size rather
             # than the document font: it is a label about the list, not
             # an item in it.
-            draw_text(row.text, FIND_TEXT_X, y, MENU_FONT_SIZE, find_label_color)
+            # Cut like a row: `LINE n OF <title>` carries a whole title.
+            header = Footer.truncate(row.text, @panel_w - (FIND_TEXT_X - PANEL_X) - 6) { |s| measure_text(s, MENU_FONT_SIZE) }
+            draw_text(header, FIND_TEXT_X, y, MENU_FONT_SIZE, find_label_color)
             next
           end
           selected = index == @find_selected
           Raylib.draw_rectangle(PANEL_X, y - 2, @panel_w, ROW_HEIGHT, HIGHLIGHT) if selected
-          draw_text(row.text, FIND_TEXT_X, y, @settings.font_size, Chrome.ink)
+          # Cut to the panel with `..` (a `:n` row is a whole source line,
+          # plan 410 frame F11, and a title can be as long); the title stays
+          # whole in the manifest.
+          drawn = Footer.truncate(row.text, @panel_w - (FIND_TEXT_X - PANEL_X) - 6) { |s| measure_text(s, @settings.font_size) }
+          draw_text(drawn, FIND_TEXT_X, y, @settings.font_size, Chrome.ink)
           @drawn_rows << DrawnRow.new(
             index: index, depth: 0, marker: "", title: row.text,
-            text: row.text, selected: selected, rendered_as: "text",
+            text: drawn, selected: selected, rendered_as: "text",
             text_x: FIND_TEXT_X, text_y: y,
-            text_w: measure_text(row.text, @settings.font_size),
+            text_w: measure_text(drawn, @settings.font_size),
             text_h: @settings.font_size,
             band_x: PANEL_X, band_y: y - 2, band_w: @panel_w, band_h: ROW_HEIGHT,
             # A result is a flat hit, not a tree node: it has no

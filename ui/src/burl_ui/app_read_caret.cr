@@ -588,6 +588,13 @@ module Burl
         @read_focus && !read_caret.nil? && !read_caret_lines.nil?
       end
 
+      # The caret to `offset` with the keys given to the body, as a click
+      # there would: Ctrl+G's `:n` (plan 410, F11).
+      private def read_focus_at!(offset : Int32) : Nil
+        read_move_to(offset, extending: false)
+        @read_focus = true
+      end
+
       # The tree takes the keys back, and the caret and selection go with
       # them: exactly one pane ever shows a caret.
       private def read_blur! : Nil

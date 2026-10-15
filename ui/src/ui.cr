@@ -83,6 +83,7 @@ require "./burl_ui/app_context_pane"
 require "./burl_ui/app_attachments"
 require "./burl_ui/app_empty_state"
 require "./burl_ui/app_find"
+require "./burl_ui/app_note_find"
 require "./burl_ui/app_tasks"
 require "./burl_ui/app_search"
 require "./burl_ui/app_results"
@@ -195,7 +196,7 @@ if ARGV.includes?("--help") || ARGV.includes?("-h")
       -v, --version   print the version and exit
       -h, --help      print this and exit
 
-    Keys: F10 or the footer's menu button opens the menu, #{Burl::UI::ACCEL}-F find, Shift-#{Burl::UI::ACCEL}-F search, #{Burl::UI::ACCEL}-, settings, #{Burl::UI::ACCEL}-S save, click the body text to place a caret in it and Escape to return to the tree.
+    Keys: F10 or the footer's menu button opens the menu, #{Burl::UI::ACCEL}-F find in the note, #{Burl::UI::ACCEL}-G go to a note by title or number, Shift-#{Burl::UI::ACCEL}-F search, #{Burl::UI::ACCEL}-, settings, #{Burl::UI::ACCEL}-S save, click the body text to place a caret in it and Escape to return to the tree.
     USAGE
   exit 0
 end

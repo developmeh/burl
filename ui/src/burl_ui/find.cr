@@ -77,8 +77,9 @@ module Burl
 
       # One hit, plus the one thing the query itself cannot say: *where*
       # it matched. `in_title` is what puts a row under TITLES rather
-      # than BODY.
-      record Hit, id : Int64, title : String, in_title : Bool
+      # than BODY. `line` is set on the one hit a `:n` query makes (frame
+      # F11): the line Enter puts the caret on.
+      record Hit, id : Int64, title : String, in_title : Bool, line : Int32? = nil
 
       # One drawable line of the results list. A section header has no
       # `note_id` and no `hit_index`; a result has both. Flattening the
@@ -98,10 +99,16 @@ module Burl
       # list the way it looks on screen. Grouping that reordered the
       # rows but not the selection would make the arrow keys jump
       # between sections.
+      #
+      # `missing` is the number a `#n` query named when no note has that id
+      # (frame F7'): the panel says so above "no results". `notice` is what
+      # a `:n` query says instead of a line (frames F11c, F11d), alone.
       record Results,
         hits : Array(Hit),
         rows : Array(Row),
-        error : String? do
+        error : String?,
+        missing : String? = nil,
+        notice : String? = nil do
         def empty? : Bool
           hits.empty?
         end
@@ -115,6 +122,14 @@ module Burl
       # whatever case its author used.
       TITLES_SECTION = "TITLES"
       BODY_SECTION   = "BODY"
+
+      # The note a whole-number query names (plan 410 slice 3, frame F6):
+      # `NOTE 4`, the number rather than a count, because it heads exactly
+      # one row and says why that row is there.
+      NOTE_SECTION = "NOTE"
+
+      # The line a `:n` query names (frame F11): `LINE 3 OF A NESTED NOTE`.
+      LINE_SECTION = "LINE"
 
       # `RESULTS - 6`, the column header the mockup puts where OUTLINE
       # normally is.
@@ -139,10 +154,38 @@ module Burl
       # matches would look exactly like a correct search for something
       # that is not there.
       def self.empty_text(query : String, results : Results) : String?
-        return nil if query.blank?
+        return nil if query.blank? || results.notice
         return "bad pattern" if results.error
         "no results"
       end
+
+      # The line above `#empty_text` when a `#n` query names a note id that
+      # does not exist (frame F7'), or a `:n` query's notice (F11c, F11d).
+      def self.missing_text(results : Results) : String?
+        results.notice || results.missing.try { |n| "no note #{n}" }
+      end
+
+      # A selector prefix and a whole number (Paul, 2026-10-14: *"#28 is page
+      # 28"* and *":28 is line 28"*): the digits after `prefix`, stripped,
+      # or nil. Anything else -- bare digits, a sign, a space inside, the
+      # prefix alone -- is ordinary text and searches like any query.
+      def self.selector(query : String, prefix : Char) : String?
+        q = query.strip
+        return nil unless q.starts_with?(prefix) && q.size > 1
+        digits = q[1..]
+        digits if digits.each_char.all?(&.ascii_number?)
+      end
+
+      def self.note_number(query : String) : String?
+        selector(query, '#')
+      end
+
+      def self.line_number(query : String) : String?
+        selector(query, ':')
+      end
+
+      # The note a `:n` query reads its lines from: whatever is open.
+      record OpenNote, id : Int64, title : String, body : String
 
       # Runs `query` under `scope` and groups what comes back.
       #
@@ -163,14 +206,28 @@ module Burl
       # the query being malformed, and anything else -- a closed
       # database, a missing table -- is a real bug that should still
       # crash loudly.
+      #
+      # A `#n` or `:n` query searches no text: it names one note or one line
+      # (frames F6', F7', F11).
       def self.run(notes : Burl::Notes, query : String, scope : Scope,
-                   limit : Int32 = DEFAULT_LIMIT) : Results
+                   limit : Int32 = DEFAULT_LIMIT, open_note : OpenNote? = nil) : Results
         return EMPTY if query.blank?
-        build(case scope
-        in Scope::All    then fts_hits(notes, query, limit)
-        in Scope::Regexp then regexp_hits(notes, query, limit)
-        in Scope::Titles then title_hits(notes, query, limit)
-        end)
+        if number = note_number(query)
+          # An id too long for Int64 names no note either.
+          if (id = number.to_i64?) && (note = notes.find(id))
+            return build([] of Hit, Hit.new(id: note.id, title: note.title, in_title: true))
+          end
+          return EMPTY.copy_with(missing: number)
+        end
+        if digits = line_number(query)
+          return line(digits, open_note)
+        end
+        hits = case scope
+               in Scope::All    then fts_hits(notes, query, limit)
+               in Scope::Regexp then regexp_hits(notes, query, limit)
+               in Scope::Titles then title_hits(notes, query, limit)
+               end
+        build(hits)
       rescue ex : SQLite3::Exception | ArgumentError
         Results.new(hits: [] of Hit, rows: [] of Row, error: ex.message || "invalid query")
       end
@@ -244,11 +301,37 @@ module Burl
       # information, and the mockup only ever draws sections it has rows
       # for. That also means `tree` scope never draws a BODY header at
       # all, which is exactly right: it cannot match a body.
-      def self.build(hits : Array(Hit)) : Results
+      #
+      # `numbered` is the note a whole-number query names (F6): listed first,
+      # under `NOTE n`, and so selected; it is not listed again under TITLES
+      # or BODY when its text also matches.
+      # `:n` (frame F11): line n of the open note, counted from 1 over the
+      # source, blank lines included; or a notice that there is no such
+      # line, or no note open to have one (F11c, F11d).
+      def self.line(digits : String, open_note : OpenNote?) : Results
+        return EMPTY.copy_with(notice: "no note is open") unless open_note
+        lines = open_note.body.split('\n')
+        n = digits.to_i?
+        unless n && n >= 1 && n <= lines.size
+          return EMPTY.copy_with(notice: "no line #{digits}: #{open_note.title} has #{lines.size}")
+        end
+        hit = Hit.new(id: open_note.id, title: lines[n - 1], in_title: false, line: n)
+        rows = [Row.new(text: "#{LINE_SECTION} #{n} OF #{open_note.title.upcase}", note_id: nil, hit_index: nil),
+                Row.new(text: hit.title, note_id: hit.id, hit_index: 0)]
+        Results.new(hits: [hit], rows: rows, error: nil)
+      end
+
+      def self.build(hits : Array(Hit), numbered : Hit? = nil) : Results
+        hits = hits.reject { |h| h.id == numbered.id } if numbered
         titles = hits.select(&.in_title)
         bodies = hits.reject(&.in_title)
         rows = [] of Row
         index = 0
+        if numbered
+          rows << Row.new(text: "#{NOTE_SECTION} #{numbered.id}", note_id: nil, hit_index: nil)
+          rows << Row.new(text: numbered.title, note_id: numbered.id, hit_index: index)
+          index += 1
+        end
         { {TITLES_SECTION, titles}, {BODY_SECTION, bodies} }.each do |(label, section)|
           next if section.empty?
           rows << Row.new(text: "#{label} (#{section.size})", note_id: nil, hit_index: nil)
@@ -257,7 +340,7 @@ module Burl
             index += 1
           end
         end
-        Results.new(hits: titles + bodies, rows: rows, error: nil)
+        Results.new(hits: (numbered ? [numbered] : [] of Hit) + titles + bodies, rows: rows, error: nil)
       end
     end
   end

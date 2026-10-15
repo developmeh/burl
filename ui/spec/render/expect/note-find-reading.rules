@@ -1,0 +1,9 @@
+# Plan 410 slice 2, frame F1: Ctrl+F (`note-find`) over A nested note in the
+# reading view, `item` typed. Both matches are tinted and the first is
+# current; the mode and its chip are the tree's, unchanged by the bar.
+mode Tree
+footer_chip nav
+note_find_open true
+note_find_query item
+note_find_label 1 of 2
+note_find_bands 2

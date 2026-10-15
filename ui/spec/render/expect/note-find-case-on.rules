@@ -1,0 +1,8 @@
+# F12: Aa on (`note-find-case`). `Item` finds nothing in a note that only
+# says `item`.
+mode Tree
+note_find_open true
+note_find_query Item
+note_find_case_sensitive true
+note_find_label no matches
+note_find_bands 0

@@ -263,6 +263,11 @@ module Burl
           # no-op on an empty list rather than an exit.
           "find-open" => -> {
             @mode = Mode::Tree unless @find_results.empty?
+            # A `:n` hit (plan 410, frame F11): the caret goes to the start
+            # of that line, in the view the note is shown in.
+            if line = @find_results.hits[@find_selected]?.try(&.line)
+              jump_to_line!(line)
+            end
             nil
           },
         })

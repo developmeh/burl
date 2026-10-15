@@ -658,6 +658,13 @@ module Burl
       private def draw_body_surface : Nil
         Raylib.begin_scissor_mode(@body_pane_x, 0, @body_pane_width, content_h)
         draw_body_pane
+        # Ctrl+F's bar spans the whole middle column, wider than this
+        # scissor (plan 410 slice 2, F1).
+        if note_find_open?
+          Raylib.end_scissor_mode
+          draw_note_find_bar
+          Raylib.begin_scissor_mode(@body_pane_x, 0, @body_pane_width, content_h)
+        end
         # Inside the same scissor, and after the text it floats over
         # (ticket #41). The scissor rectangle *is* the "body" region
         # `app_manifest.cr` declares, so a dropdown anchored near the

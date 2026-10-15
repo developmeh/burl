@@ -1,0 +1,7 @@
+# Plan 410 slice 2, frame F3: a query the note does not hold. Nothing is
+# tinted.
+mode Tree
+note_find_open true
+note_find_query zzzz
+note_find_label no matches
+note_find_bands 0

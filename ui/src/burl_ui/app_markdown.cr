@@ -488,8 +488,11 @@ module Burl
           # child of the node being skipped.
           # An embedded done task stays visible under the host's Hide done
           # (Paul, 2026-09-26); the filter is the host's (plan note 188).
-          next if !@md_embedding && hide_completed_tasks? && item.tasklist_item? &&
-                  item.tasklist_item_checked?
+          #
+          # Ctrl+F shows one anyway while a match in it is current, and all
+          # of them while it is counting (plan 410 slice 2, F8). Both
+          # predicates are `app_note_find.cr`'s.
+          next unless note_find_draws_md?(item)
           content_indent = indent + measure_text(marker, size)
           first_line = lines.size
           # #309: an **adopted** checkbox item does not draw the `x` and
@@ -599,6 +602,7 @@ module Burl
           else
             lines << StyledLine.new([marker_span], indent)
           end
+          note_find_record_hidden(true, item.tasklist_item_line, lines, first_line) if md_done_hidden?(item)
         end
       end
 

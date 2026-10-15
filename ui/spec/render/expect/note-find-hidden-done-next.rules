@@ -1,0 +1,6 @@
+# F8: Enter moves to USB cable; charger cable hides again, spare cable is
+# still hidden, so one band is drawn.
+note_find_open true
+note_find_label 2 of 3
+note_find_bands 1
+body_drawn Packing list\n\n[ ] passport\n[ ] USB cable\n[ ] book

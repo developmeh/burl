@@ -1,0 +1,22 @@
+# Plan 410 slice 3, frame F6' (Paul, 2026-10-14): Ctrl+G with `#4` typed.
+# 4 is A nested note's id in the demo seed, so it is listed under `NOTE 4`
+# -- a header, so not a result row -- and selected. `#n` searches no text,
+# so it is the only hit.
+mode Find
+find_query #4
+find_scope all
+find_results 1
+find_missing none
+rows 1
+row 0 title A nested note
+row 0 depth 0
+row 0 marker none
+
+# Selecting the hit selects the note, as for any find hit
+# (`sync_find_selection!`): A nested note is tree row 3 once its parent
+# is expanded, one above find-query's Another one at 4. The body pane
+# shows it.
+selected 3
+body_text # A nested note\n\nDepth 2, with a **bold** claim, an *italic* aside, and some `inline` code.\nIt also points at [[Getting started]], which is what gives D7 a link to\ndraw, to list and to follow.\n\n- first item\n- second item\n  - a nested one\n\n```crystal\nputs "hello"\n```
+
+footer_chip find
