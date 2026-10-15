@@ -243,11 +243,44 @@ check:
       # asks for the anchor and predates this recipe. Measured: a builder
       # printing `error: Cannot build '<fabricated drv>'` yields two names
       # unanchored and one anchored.
+      #
+      # **nix 2.34.8 names the check itself, and that is read first**
+      # (plan 281; measured 2026-10-14 on that nix, against a red full
+      # check and a flake of four failing checks and one passing). Each
+      # failed check gets exactly one line,
+      #   error: failed to build attribute 'checks.<system>.<name>', build of ...
+      # and nothing else does: a failing *dependency* of a check gets its
+      # own `error: Cannot build '<dep>'` too, which the older pattern
+      # below reads as a check that does not exist, and a check whose
+      # derivation is named unlike its attribute is only named right this
+      # way. The quoted builder output nix interleaves starts `<drv>> ` or
+      # `       > `, so the `^` keeps it out, as above.
+      attrs="$(grep -oE "^error: failed to build attribute '[^']+'" "$log" \
+        | sed -E "s|^error: failed to build attribute '||; s|'$||; s|^|    |" | sort -u)"
+      # A check that fails to *evaluate* is never built (the others still
+      # are: measured, the four build failures were named beside it); its
+      # trace's first frame names it, indented:
+      #   … while checking the derivation 'checks.<system>.<name>'
+      # `[^ >]+` stands for the ellipsis, so the locale grep runs under
+      # cannot change what matches, and is never a quoted builder line's `>`.
+      evals="$(grep -oE "^ +[^ >]+ while checking the derivation '[^']+'" "$log" \
+        | sed -E "s|^.* while checking the derivation '||; s|'$||; s|^|    |" | sort -u)"
       failed="$(grep -oE "^(error: )?(builder for|Cannot build) ./nix/store/[a-z0-9]+-[^']+\.drv" "$log" \
         | sed -E "s|.*/nix/store/[a-z0-9]+-||; s|\.drv$||; s|^|    |" | sort -u)"
 
-      if [ -n "$failed" ]; then
-        echo "--- every check that failed (--keep-going, so this is all of them) ---"
+      if [ -n "$attrs" ] || [ -n "$evals" ]; then
+        if [ -n "$attrs" ]; then
+          echo "--- every check that failed, by flake attribute (--keep-going, so this is all of them) ---"
+          printf '%s\n' "$attrs"
+        fi
+        if [ -n "$evals" ]; then
+          echo "--- every check that failed to evaluate ---"
+          printf '%s\n' "$evals"
+        fi
+      elif [ -n "$failed" ]; then
+        # A nix that names no attribute (2.31.5, #524): the derivations
+        # that failed, which can include a dependency that is not a check.
+        echo "--- every derivation that failed (this nix names no flake attribute) ---"
         printf '%s\n' "$failed"
       else
         # A red run with an empty enumeration is a contradiction, and this
