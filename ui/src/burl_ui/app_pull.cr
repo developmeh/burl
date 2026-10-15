@@ -399,6 +399,7 @@ module Burl
       end
 
       private def draw_pull_ask(left : Int32, row : Int32, text_w : Int32) : Int32
+        @pull_focused_field_y = nil
         return draw_pull_link(left, row, text_w) if @pull_via_link
         # A label per field rather than one caption over both. The first
         # golden had "Address of the host, and the code it is showing:"
@@ -436,12 +437,18 @@ module Burl
         row
       end
 
+      # Where the focused field was drawn this frame, for the Serve
+      # panel's Tab reveal (`app_serve.cr`, which only reads it). Reset
+      # by `#draw_pull_ask`, so it is nil on a frame that drew no field.
+      @pull_focused_field_y : Int32? = nil
+
       # `#draw_theme_hex_field`'s shape, plus a focus outline, because
       # this is the first panel with two fields and "which one has the
       # keyboard" is otherwise invisible.
       private def draw_pull_field(field : RaylibWidgets::LineEdit,
                                   x : Int32, y : Int32, w : Int32,
                                   focused : Bool) : Nil
+        @pull_focused_field_y = y if focused
         Raylib.draw_rectangle(x, y, w, PULL_FIELD_H, RENAME_FIELD_BG)
         draw_thin_outline(x, y, w, PULL_FIELD_H, focused ? Palette.text : find_border_color)
         draw_line_edit(field, x + 4, y + (PULL_FIELD_H - MENU_FONT_SIZE) // 2, MENU_FONT_SIZE)

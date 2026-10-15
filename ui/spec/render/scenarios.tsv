@@ -4307,6 +4307,34 @@ file-menu-dictionary	edit-body,type:teh.,right-click:421:17,spell-learn,escape,f
 # report rather than in a frame nothing here can hold still.
 serve-panel-open	file-menu,serve	4	1000x700
 
+# #420/#433: the stopped panel says what a fetch carries, after its
+# first sentence (plan 285, sheet 6, approved by Paul 2026-10-15).
+# `serve-panel-open` above carries the fixture's one shortcut; this one
+# adds `save-as-carries`'s seed, both conflict queues, so only their sum
+# reads "3"; and `serve-carries-none` deletes the shortcut, the absence
+# control, where the panel reads as it did before.
+serve-carries	file-menu,serve	4	1000x700
+serve-carries-none	file-menu,serve	4	1000x700
+
+# Plan 285, the 500x300 frame Paul approved 2026-10-15: the panel has
+# 248px there and its middle needs 246 of the 178 between the title rule
+# and the buttons, so the middle is clipped and scrolls, with Settings'
+# bar in the right margin. Three frames: it opens at the top; four steps
+# reach the end, and the fourth is the clamp (three are 60px of 68, four
+# unclamped would be 80); and Tab to the code field, which starts below
+# the band, scrolls just far enough to show it. `serve-panel-open` above
+# is the 1000x700 half: everything fits, no bar, nothing moved. The
+# running half scrolls by the same code and has no frame here, for the
+# reason `serve-panel-open`'s comment gives.
+serve-small-window	file-menu,serve	4	500x300
+serve-small-window-scrolled	file-menu,serve,serve-scroll-down,serve-scroll-down,serve-scroll-down,serve-scroll-down	4	500x300
+serve-small-window-tab	file-menu,serve,pull-focus-next	4	500x300
+# The carries seed at 500x300 (burl-ff's break pass): three conflicts
+# wrap the sentence to three lines and push "Address of the host" -- the
+# field with the keyboard at open -- below the band. Opening reveals the
+# focused field, so it opens scrolled just far enough: 18px.
+serve-small-window-carries	file-menu,serve	4	500x300
+
 # --- the Tracing panel (#563 S6b, ADR-0044 §4 and §7) ----------------
 #
 # Reached the way a person reaches it: the settings panel, then its

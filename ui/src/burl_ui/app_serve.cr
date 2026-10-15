@@ -78,6 +78,11 @@ module Burl
       # remainder rather than growing past the cap, so a cap that turns
       # out too small loses a tail instead of overflowing the panel.
       SERVE_TEXT_MAX_LINES = 2
+      # The stopped panel's first sentence with `@serve_carries` after it
+      # (#420, #433). Three lines is what the longest counts plan 285
+      # drew (1,248 conflicts, 37 shortcuts) took at both 1000x700 and
+      # 500x300, sheets 6-7.
+      SERVE_INTRO_MAX_LINES = 3
       # Same red the CLI's own "this is reachable from the network" line
       # earns nowhere -- the terminal has no colour there, and this panel
       # can afford one for the one sentence in it that is a warning
@@ -138,6 +143,122 @@ module Burl
       # rule, so a session that closes the panel and reopens it does not
       # keep showing a refusal from an attempt two minutes ago.
       @serve_error : String? = nil
+
+      # What a fetch would carry beyond the notes (#420, #433), as the
+      # stopped panel's second sentence, or `nil` when there is nothing
+      # to say. Counted when the panel opens, as the Save As hint counts
+      # once when its browser opens: the panel draws every frame, and two
+      # COUNTs a frame to say something that changes only when a merge or
+      # an import lands is not worth it. Counted again at Stop, because
+      # serving with receive on is how conflicts arrive while the panel
+      # is open, and Stop is when the stopped half -- the one that says
+      # it -- comes back. Decorate's frozen panel counts on freezing.
+      @serve_carries : String? = nil
+
+      def count_serve_carries! : Nil
+        conflicts, shortcuts = Burl::Serve.carry_counts(@db)
+        @serve_carries = Burl::Serve.carries("The copy", conflicts, shortcuts)
+      end
+
+      # The stopped panel's first sentence, and what a fetch would carry
+      # after it. One source for the draw and the manifest's
+      # `serve_intro`, on `#browse_hint`'s reason: a rule can only say
+      # the sentence on screen is the whole sentence if both read it here.
+      def serve_intro : String
+        intro = "Starts a server other machines on this network can fetch a copy of this database from."
+        (carried = @serve_carries) ? "#{intro} #{carried}." : intro
+      end
+
+      # --- the middle scrolls (plan 285, the 500x300 frame) ------------
+      #
+      # At 500x300 the panel has 248px and its contents need about 320,
+      # and with Start and Pull pinned to the bottom the fields ran under
+      # them. Paul approved Settings' answer for the same size: the title
+      # and the buttons stay put, and everything between them is clipped
+      # to one band and scrolls.
+      #
+      # In pixels rather than in `Overlay::Scroll`'s rows, because this
+      # panel is a flow of wrapped sentences, checkboxes and fields of
+      # three heights, not a grid of equal rows. The struct is still the
+      # one that answers `#thumb`, with `row_h` 1.
+      #
+      # `@serve_scroll` is the *wanted* offset and `@serve_scroll_total`
+      # is how tall the contents were last frame -- measured by drawing
+      # them, since how many lines the sentence and an error wrap to is
+      # only known there. A frame therefore clamps against the previous
+      # frame's height, which is what `Overlay::Scroll.fit` does with a
+      # resized window: the offset is fixed before the first pixel is
+      # drawn, and a stale one is clamped rather than trusted.
+      @serve_scroll : Int32 = 0
+      @serve_scroll_total : Int32 = 0
+      # Set by Tab, read by the next draw: bring the focused field into
+      # the band, so the keyboard never types into a field nobody can
+      # see. Only the draw knows where the field is.
+      @serve_reveal_focus : Bool = false
+      SERVE_SCROLLBAR_W = 6
+
+      # The band between the title rule and the buttons, as `{top, h}`.
+      def serve_scroll_band : Tuple(Int32, Int32)
+        _, y, _, h = serve_panel_bounds
+        top = y + SERVE_TITLE_H + 1
+        {top, (y + h - SERVE_PANEL_PAD - SERVE_BUTTON_H - SERVE_PANEL_PAD // 2) - top}
+      end
+
+      def serve_scroll : Overlay::Scroll
+        _, band_h = serve_scroll_band
+        visible = {band_h, @serve_scroll_total}.min
+        Overlay::Scroll.new(@serve_scroll.clamp(0, {@serve_scroll_total - visible, 0}.max),
+          visible, @serve_scroll_total, 1)
+      end
+
+      # Opening the panel starts it at the top, and then shows the field
+      # with the keyboard: with three conflicts the sentence wraps to
+      # three lines and the address field opens below the band at
+      # 500x300 (burl-ff's break pass), and a person would type into a
+      # field they cannot see. The first frame measures and reveals it.
+      def reset_serve_scroll! : Nil
+        @serve_scroll = 0
+        @serve_scroll_total = 0
+        @serve_reveal_focus = true
+      end
+
+      # Clamped against the measured height once there is one. Before
+      # the panel's first frame there is not -- a script's steps run
+      # before frame 1 -- so the want is kept and the draw clamps it.
+      def scroll_serve!(px : Int32) : Nil
+        want = {@serve_scroll + px, 0}.max
+        want = {want, serve_scroll.max_offset}.min if @serve_scroll_total > 0
+        @serve_scroll = want
+      end
+
+      def reveal_serve_focus! : Nil
+        @serve_reveal_focus = true
+      end
+
+      # Tab between the address and the code, and bring the one it lands
+      # on into the band.
+      def pull_focus_next! : Nil
+        @pull_focus = @pull_focus == "url" ? "code" : "url"
+        reveal_serve_focus!
+      end
+
+      # Whether the pointer is over the band, which is the whole of "a
+      # click on a part scrolled out of sight does nothing": every hidden
+      # part is outside the band, so a control hit-tested only while the
+      # pointer is inside it cannot be reached through its hidden part.
+      private def serve_pointer_in_band? : Bool
+        x, _, w, _ = serve_panel_bounds
+        top, band_h = serve_scroll_band
+        px, py = Raylib.get_mouse_x, Raylib.get_mouse_y
+        px >= x && px < x + w && py >= top && py < top + band_h
+      end
+
+      def serve_intro_lines : Array(String)
+        _, _, w, _ = serve_panel_bounds
+        Footer.wrap(serve_intro, w - 2 * SERVE_PANEL_PAD, SERVE_INTRO_MAX_LINES) { |s|
+          measure_text(s, MENU_FONT_SIZE)
+        }
+      end
 
       # Every pixel this panel is responsible for, on the help panel's
       # own "one source rather than a second guess" argument -- read by
@@ -304,6 +425,13 @@ module Burl
         Raylib.set_mouse_cursor(
           (serve_hot?(@serve_url_rect) || serve_hot?(@serve_code_rect) ? Raylib::MouseCursor::PointingHand : Raylib::MouseCursor::Default).value)
 
+        # A line of text a notch, Settings' "one row per notch" for the
+        # same reason: the overflow is a few lines, not a list.
+        wheel = Raylib.get_mouse_wheel_move
+        if wheel != 0 && in_serve_panel?(Raylib.get_mouse_x, Raylib.get_mouse_y)
+          scroll_serve!(-wheel.sign.to_i * SERVE_LINE_H)
+        end
+
         # **On the release edge, not the press.** burl's clicks fire on
         # release everywhere else and a hit test that reads `pressed?`
         # eats them silently -- which is written down and has bitten this
@@ -372,6 +500,7 @@ module Burl
 
       private def serve_hot?(rect : Tuple(Int32, Int32, Int32, Int32)?) : Bool
         return false unless r = rect
+        return false unless serve_pointer_in_band?
         px, py = Raylib.get_mouse_x, Raylib.get_mouse_y
         px >= r[0] && px < r[0] + r[2] && py >= r[1] && py < r[1] + r[3]
       end
@@ -426,19 +555,51 @@ module Burl
           Raygui::DefaultProperty::TextSize.value, MENU_FONT_SIZE)
 
         text_w = w - 2 * SERVE_PANEL_PAD
-        # The two halves return the row they stopped at and nothing reads
-        # it: the button is anchored to the panel bottom (`y + h`) rather
+        # The button is anchored to the panel bottom (`y + h`) rather
         # than flowed after the content, so it sits still while the
-        # running half grows a line. Assigning that return would be a
-        # variable that looks load-bearing and is not.
+        # running half grows a line. What the halves return is read only
+        # to measure the band's contents for the scroll.
         #
-        # Revisited rather than assumed for #436's wrapping: worst case
-        # (both `SERVE_TEXT_MAX_LINES`-capped sentences at their cap) is
-        # 130px of running-state content against 226px available between
-        # the title rule and the button at `SERVE_PANEL_MAX_H`, so the
-        # fixed anchor still holds without growing the panel.
-        row = y + SERVE_TITLE_H + SERVE_PANEL_PAD
+        # #436 measured 130px of worst-case running content against 226px
+        # at `SERVE_PANEL_MAX_H`, and that holds. It does not hold at
+        # 500x300 (plan 285): 248px of panel against about 320 of
+        # contents. So the middle is clipped to the band and scrolls; the
+        # title and the buttons do not move.
+        draw_serve_band(x, y, w, text_w)
 
+        # **Both buttons, always, side by side** -- Paul's own words are
+        # "when I serve that modal provides a start or pull button", and
+        # neither may hide the other. One button whose label changed with
+        # whether the address field had text would be #403's shape: a
+        # control that lies about which state you are in, which cost a
+        # golden re-record this afternoon.
+        #
+        # Serving and pulling at once is a real state rather than an
+        # error -- the host is a `spawn`ed fiber and a fetch is another
+        # -- so nothing here disables one because the other is running.
+        draw_serve_buttons(x, y, h, text_w)
+      end
+
+      # The panel's middle, between the title rule and the buttons:
+      # clipped to the band, placed at this frame's offset, measured for
+      # the next one, with Settings' bar when it does not fit.
+      private def draw_serve_band(x : Int32, y : Int32, w : Int32, text_w : Int32) : Nil
+        band_top, band_h = serve_scroll_band
+        scroll = serve_scroll
+        off = scroll.offset
+        content_top = y + SERVE_TITLE_H + SERVE_PANEL_PAD
+
+        # Raygui hit-tests a control wherever it is drawn, clipped or
+        # not, so a checkbox scrolled under the title would still take a
+        # press there. Locked while the pointer is outside the band, which
+        # is where every hidden part is. A frozen draw (Decorate) already
+        # holds the lock for its whole length, and this must not release
+        # it.
+        lock = !Raygui.is_locked? && !serve_pointer_in_band?
+        Raygui.lock if lock
+        Raylib.begin_scissor_mode(x + 1, band_top, w - 2, band_h)
+
+        row = content_top - off
         row = if host = @serve_host
                 draw_serve_running(x, row, text_w, host)
               else
@@ -451,18 +612,50 @@ module Burl
         row += SERVE_PANEL_PAD // 2
         draw_hrule(x + SERVE_PANEL_PAD, row, text_w, serve_border_color)
         row += SERVE_PANEL_PAD
-        draw_pull_section(x + SERVE_PANEL_PAD, row, text_w)
+        row = draw_pull_section(x + SERVE_PANEL_PAD, row, text_w)
 
-        # **Both buttons, always, side by side** -- Paul's own words are
-        # "when I serve that modal provides a start or pull button", and
-        # neither may hide the other. One button whose label changed with
-        # whether the address field had text would be #403's shape: a
-        # control that lies about which state you are in, which cost a
-        # golden re-record this afternoon.
-        #
-        # Serving and pulling at once is a real state rather than an
-        # error -- the host is a `spawn`ed fiber and a fetch is another
-        # -- so nothing here disables one because the other is running.
+        Raylib.end_scissor_mode
+        Raygui.unlock if lock
+
+        # Measured in content coordinates, so the next frame's clamp and
+        # bar describe what was drawn here.
+        @serve_scroll_total = row + off - band_top + SERVE_PANEL_PAD // 2
+        @serve_scroll = @serve_scroll.clamp(0, {@serve_scroll_total - band_h, 0}.max)
+        reveal_serve_field!(off, band_top, band_h)
+
+        # Settings' bar, in the panel's right margin, so no control moves
+        # when it appears. Drawn from this frame's scroll, the one the
+        # contents above were placed by.
+        if scroll.scrolls?
+          draw_panel_scrollbar(x + w - SERVE_SCROLLBAR_W - 2, band_top + 2,
+            SERVE_SCROLLBAR_W, band_h - 4, scroll.thumb(band_h - 4))
+        end
+      end
+
+      # Tab's half of the scroll: once the draw has said where the
+      # focused field is, scroll just far enough to show it, with half a
+      # pad of room either side. Read by the next frame, like the wheel.
+      private def reveal_serve_field!(off : Int32, band_top : Int32, band_h : Int32) : Nil
+        return unless @serve_reveal_focus
+        @serve_reveal_focus = false
+        return unless field_y = @pull_focused_field_y
+        # Measured against the WANTED offset, not this frame's: on the
+        # panel's first frame nothing is measured yet and `off` is 0, so a
+        # script's scroll steps would otherwise be undone by the reveal.
+        cur = @serve_scroll
+        top = field_y + off - band_top - SERVE_PANEL_PAD // 2
+        bottom = field_y + off - band_top + PULL_FIELD_H + SERVE_PANEL_PAD // 2
+        want = if top < cur
+                 top
+               elsif bottom > cur + band_h
+                 bottom - band_h
+               else
+                 cur
+               end
+        @serve_scroll = want.clamp(0, {@serve_scroll_total - band_h, 0}.max)
+      end
+
+      private def draw_serve_buttons(x : Int32, y : Int32, h : Int32, text_w : Int32) : Nil
         button_y = y + h - SERVE_PANEL_PAD - SERVE_BUTTON_H
         half = (text_w - SERVE_PANEL_PAD) // 2
         serve_btn = Raylib::Rectangle.new(
@@ -531,9 +724,7 @@ module Burl
       # failed. Returns the next free row, on `#draw_conflict_side`'s own
       # "each drawer says where the next one starts" shape.
       private def draw_serve_stopped(x : Int32, row : Int32, text_w : Int32) : Int32
-        Footer.wrap(
-          "Starts a server other machines on this network can fetch a copy of this database from.",
-          text_w, SERVE_TEXT_MAX_LINES) { |s| measure_text(s, MENU_FONT_SIZE) }.each do |line|
+        serve_intro_lines.each do |line|
           draw_text(line, x + SERVE_PANEL_PAD, row, MENU_FONT_SIZE, Palette.muted)
           row += SERVE_LINE_H
         end

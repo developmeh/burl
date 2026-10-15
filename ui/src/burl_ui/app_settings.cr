@@ -1701,11 +1701,7 @@ module Burl
       private def draw_settings_scrollbar : Nil
         return unless track = settings_scrollbar_bounds
         x, y, w, h = track
-        scroll = settings_scroll
-        thumb_y, thumb_h = scroll.thumb(h)
-        Raylib.draw_rectangle(x, y, w, h, Chrome.control)
-        Raylib.draw_rectangle(x, y + thumb_y, w, thumb_h, Chrome.thumb)
-        draw_thin_outline(x, y, w, h, Chrome.border)
+        draw_panel_scrollbar(x, y, w, h, settings_scroll.thumb(h))
       end
 
       # `Raygui.dropdown_box` takes one `;`-separated string of options

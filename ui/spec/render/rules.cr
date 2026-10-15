@@ -485,6 +485,11 @@ class Manifest
   getter hint_full : String
   getter hint_lines : Array(String)
   getter hint_bbox : Array(Int32)
+  # The stopped Serve panel's sentence (#420, #433), on the same two
+  # spellings: what the app meant to say, and the lines it drew. Empty
+  # whenever that half of the panel is not on screen.
+  getter serve_intro_full : String
+  getter serve_intro_lines : Array(String)
   # #434's merge preview, as the panel states it. A frame with no
   # preview open reads as empty strings and zeroes, which is what those
   # frames mean -- and is why `merge_preview_source` on a frame that
@@ -774,6 +779,9 @@ class Manifest
   # places with different values in them, and an offset that had quietly
   # stopped moving would go on satisfying every other rule in this file.
   getter settings_scroll : Array(Int32)
+  getter serve_scroll : Array(Int32)
+  # `{field_y, field_h, band_top, band_h}`; field_y nil when no field.
+  getter serve_focus : Tuple(Int32?, Int32, Int32, Int32)? = nil
 
   def initialize(path : String)
     j = JSON.parse(File.read(path))
@@ -868,6 +876,9 @@ class Manifest
     @hint_full = hint.try(&.["full"].as_s) || ""
     @hint_lines = hint.try(&.["lines"].as_a.map(&.as_s)) || [] of String
     @hint_bbox = hint.try(&.["bbox"].as_a.map(&.as_i)) || [] of Int32
+    serve_intro = j["serve_intro"]?
+    @serve_intro_full = serve_intro.try(&.["full"].as_s) || ""
+    @serve_intro_lines = serve_intro.try(&.["lines"].as_a.map(&.as_s)) || [] of String
     preview = j["merge_preview"]?
     @merge_preview_source = preview.try(&.["source"].as_s?) || ""
     @merge_preview_notes = preview.try(&.["notes"].as_i) || 0
@@ -1044,6 +1055,15 @@ class Manifest
       scroll.try(&.["visible"].as_i) || 0,
       scroll.try(&.["total"].as_i) || 0,
     ]
+    serve = j["serve_scroll"]?
+    @serve_scroll = [
+      serve.try(&.["offset"].as_i) || 0,
+      serve.try(&.["visible"].as_i) || 0,
+      serve.try(&.["total"].as_i) || 0,
+    ]
+    if focus = j["serve_focus"]?
+      @serve_focus = {focus["field_y"].as_i?, focus["field_h"].as_i, focus["band_top"].as_i, focus["band_h"].as_i}
+    end
     @rename_text = j["rename_text"]?.try(&.as_s) || ""
     @rename_select_all = j["rename_select_all"]?.try(&.as_bool) || false
     text_field = j["text_field"]?
@@ -1714,6 +1734,19 @@ class Rules
         check "file browser hint has visible ink (ratio #{hint_ratio.round(4)})" do
           hint_ratio > 0.0
         end
+      end
+    end
+
+    # The same invariant for the stopped Serve panel's sentence (#420,
+    # #433): it grew a clause with counts in it, and the wrap caps at
+    # `SERVE_INTRO_MAX_LINES` and then truncates.
+    unless m.serve_intro_lines.empty?
+      intro_drawn = m.serve_intro_lines.join.gsub(/\s+/, "")
+      intro_whole = m.serve_intro_full.gsub(/\s+/, "")
+      check "serve panel sentence is drawn in full -- #{m.serve_intro_lines.size} line(s) " \
+            "hold #{intro_drawn.size} of #{intro_whole.size} characters, ending " \
+            "#{m.serve_intro_lines.last.inspect}" do
+        intro_drawn == intro_whole
       end
     end
 
@@ -3009,6 +3042,26 @@ class Rules
         check "expected settings scroll offset/visible/total " \
               "#{scroll_want.join(' ')}, got #{scroll_got.join(' ')}" do
           scroll_got == scroll_want
+        end
+      when "serve_scroll"
+        # `serve_scroll <offset> <visible> <total>`, in pixels -- the Serve
+        # panel's middle band (plan 285), on `settings_scroll`'s terms.
+        scroll_want = parts[1..3].map(&.to_i)
+        scroll_got = @manifest.serve_scroll
+        check "expected serve scroll offset/visible/total " \
+              "#{scroll_want.join(' ')}, got #{scroll_got.join(' ')}" do
+          scroll_got == scroll_want
+        end
+      when "serve_focus_in_band"
+        # The Serve panel's field with the keyboard lies wholly inside
+        # the scrolling band (plan 285): typing goes where it can be seen.
+        focus = @manifest.serve_focus
+        check "expected the focused Serve field inside the band, got #{focus.inspect}" do
+          if (f = focus) && (fy = f[0])
+            fy >= f[2] && fy + f[1] <= f[2] + f[3]
+          else
+            false
+          end
         end
       when "body_drawn"
         # What the read-only structural view actually laid out, one
@@ -4319,6 +4372,13 @@ class Rules
         hint_want = line.split(' ', 2)[1]? || ""
         check "hint: expected #{hint_want.inspect}, got #{@manifest.hint_full.inspect}" do
           @manifest.hint_full == hint_want
+        end
+      when "serve_intro"
+        # The stopped Serve panel's sentence, whole (#420, #433). Rest of
+        # line, exact, as `hint` is: which count it says is the claim.
+        intro_want = line.split(' ', 2)[1]? || ""
+        check "serve_intro: expected #{intro_want.inspect}, got #{@manifest.serve_intro_full.inspect}" do
+          @manifest.serve_intro_full == intro_want
         end
       when "merge_preview"
         # `merge_preview <source> <notes> <blocks> <conflicts>`, and

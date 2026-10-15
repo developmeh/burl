@@ -382,6 +382,44 @@ module Burl
             end
           end
         end
+        # The stopped Serve panel's sentence (#420, #433), whole and as
+        # drawn -- `browse_hint`'s pair above, for the same failure: the
+        # wrap caps at `SERVE_INTRO_MAX_LINES` and then truncates.
+        # Only while the stopped half is what the panel draws.
+        if @mode == Mode::Serve && @serve_host.nil?
+          j.field "serve_intro" do
+            j.object do
+              j.field "full", serve_intro
+              j.field "lines" { j.array { serve_intro_lines.each { |l| j.string l } } }
+            end
+          end
+        end
+        # Which pixels of the panel's middle the frame showed (plan 285),
+        # `settings_scroll`'s three numbers for the same reason: an
+        # offset alone would pass a panel that had lost its fields.
+        if @mode == Mode::Serve
+          j.field "serve_scroll" do
+            scroll = serve_scroll
+            j.object do
+              j.field "offset", scroll.offset
+              j.field "visible", scroll.visible
+              j.field "total", scroll.total
+            end
+          end
+          # Where the field with the keyboard was drawn, and the band it has
+          # to be inside (plan 285): a field that opens below the band is a
+          # field somebody types into without seeing. Null when no field
+          # was drawn (a link pull).
+          top, band_h = serve_scroll_band
+          j.field "serve_focus" do
+            j.object do
+              j.field "field_y", @pull_focused_field_y
+              j.field "field_h", PULL_FIELD_H
+              j.field "band_top", top
+              j.field "band_h", band_h
+            end
+          end
+        end
       end
     end
   end

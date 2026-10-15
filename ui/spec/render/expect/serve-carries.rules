@@ -1,0 +1,6 @@
+# #420/#433: the stopped Serve panel says what a fetch carries. Two
+# import conflicts and one live one (the seed), and the fixture's one
+# shortcut: either queue alone says 2 or 1.
+
+mode Serve
+serve_intro Starts a server other machines on this network can fetch a copy of this database from. The copy includes 3 open conflicts; 1 shortcut stays on this machine.

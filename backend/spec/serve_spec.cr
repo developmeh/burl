@@ -1340,6 +1340,39 @@ describe Burl::Serve do
     end
   end
 
+  # #420/#433: what a served copy carries, said by the Serve panel and
+  # by `burl-backend serve`. The panel's render scenarios hold the sum of
+  # the two conflict queues (`serve-carries`); these hold the wording.
+  describe ".carries" do
+    it "says nothing when a copy carries neither" do
+      Burl::Serve.carries("a copy", 0, 0).should be_nil
+    end
+
+    it "names conflicts and shortcuts, singular and plural, with separators" do
+      Burl::Serve.carries("The copy", 3, 1).should eq("The copy includes 3 open conflicts; 1 shortcut stays on this machine")
+      Burl::Serve.carries("a copy", 1, 0).should eq("a copy includes 1 open conflict")
+      Burl::Serve.carries("a copy", 1_248, 37).should eq("a copy includes 1,248 open conflicts; 37 shortcuts stay on this machine")
+    end
+
+    it "drops the subject when only shortcuts are left behind" do
+      Burl::Serve.carries("a copy", 0, 2).should eq("2 shortcuts stay on this machine")
+    end
+
+    it "counts a database's shortcuts" do
+      with_scratch_path do |path|
+        db = Burl::Database.create(path)
+        begin
+          Burl::Serve.carry_counts(db).should eq({0, 0})
+          note = Burl::Notes.new(db.db).create(nil, "Alpha", body: "one")
+          Burl::Attachments.new(db.db).add_shortcut(note.id, "/home/somebody/talk.pdf")
+          Burl::Serve.carry_counts(db).should eq({0, 1})
+        ensure
+          db.close
+        end
+      end
+    end
+  end
+
   describe Burl::Serve::KnownHosts do
     it "pins on first use and matches on the second" do
       with_config do |config|
