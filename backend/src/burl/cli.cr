@@ -1259,6 +1259,12 @@ module Burl
         address = host.bind(bind, port)
 
         stdout.puts "serving #{positional[0]} on http://#{address.address}:#{address.port}"
+        # What a fetch hands over beyond the notes (#420, #433), the
+        # line after the address as plan 285's sheet 6 drew it, and only
+        # when there is something to say.
+        if carried = Serve.carries("a copy", *Serve.carry_counts(db))
+          stdout.puts carried
+        end
         unless loopback?(address.address)
           # Said out loud rather than left to be inferred. ADR-0034's
           # security section is a set of bounded claims and this is the

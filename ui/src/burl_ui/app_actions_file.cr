@@ -151,7 +151,7 @@ module Burl
           "browse-focus-next"     => -> { browse_focus_next!; nil },
           "browse-links-relative" => -> { choose_export_links!(false); nil },
           "browse-links-absolute" => -> { choose_export_links!(true); nil },
-          "pull-focus-next"       => -> { @pull_focus = @pull_focus == "url" ? "code" : "url"; nil },
+          "pull-focus-next"       => -> { pull_focus_next!; nil },
           "pull-check"            => -> { pull_check!; nil },
           "pull-fetch"            => -> { pull_fetch!; nil },
           "resolve-conflicts"     => -> {

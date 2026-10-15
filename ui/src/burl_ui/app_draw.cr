@@ -67,6 +67,19 @@ module Burl
         end
       end
 
+      # A panel's thin scroll bar: the track, the thumb, an outline. The
+      # geometry is `RaylibWidgets::Scrollbar`'s (`#thumb`), which never
+      # draws anything; the drawing is burl's because the colours are
+      # `Chrome`'s. One copy for Settings, the context pane and Serve,
+      # which each drew these three calls by hand.
+      private def draw_panel_scrollbar(x : Int32, y : Int32, w : Int32, h : Int32,
+                                       thumb : Tuple(Int32, Int32)) : Nil
+        thumb_y, thumb_h = thumb
+        Raylib.draw_rectangle(x, y, w, h, Chrome.control)
+        Raylib.draw_rectangle(x, y + thumb_y, w, thumb_h, Chrome.thumb)
+        draw_thin_outline(x, y, w, h, Chrome.border)
+      end
+
       # The shadow under a lifted tree row (Open 365), approximating the
       # frame Paul approved on note 271 -- an SVG `feDropShadow` of dy 3,
       # blur 3, 35% black -- in the only primitive `gl-primitive-check.sh`

@@ -1517,7 +1517,7 @@ module Burl
         when .export_stripped?
           return "copies the notebook without attachment bytes, not a backup#{carries}"
         when .export_markdown?, .export_html?
-          return "writes the notes as they are now, with no history"
+          return "writes the notes as they are now"
         else
           # New database: an empty file, which carries nothing.
         end

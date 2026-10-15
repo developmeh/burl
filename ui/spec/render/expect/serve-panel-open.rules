@@ -29,3 +29,8 @@ region panel.serve.border 719 151 1 378
 # the frame count is how many scenarios share this exact geometry.
 # panel.serve: 1 frame(s)
 region panel.serve 279 149 442 382
+
+# #420/#433: the fixture's one shortcut, and no conflicts, so the
+# sentence after the first says only what stays behind.
+serve_intro Starts a server other machines on this network can fetch a copy of this database from. 1 shortcut stays on this machine.
+serve_scroll 0 246 246

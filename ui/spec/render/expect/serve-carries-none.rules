@@ -1,0 +1,5 @@
+# #420/#433's absence control: no conflicts and the shortcut deleted,
+# so the panel adds nothing and reads as it did before.
+
+mode Serve
+serve_intro Starts a server other machines on this network can fetch a copy of this database from.

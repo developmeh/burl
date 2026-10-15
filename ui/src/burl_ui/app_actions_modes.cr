@@ -285,8 +285,12 @@ module Burl
         @theme_dropdown_open = false
       end
 
+      # Counted as the "serve" action counts, so the frozen panel says
+      # what this file's copy would carry rather than nothing.
       def prepare_frozen_serve! : Nil
         @serve_error = nil
+        reset_serve_scroll!
+        count_serve_carries!
       end
 
       private def panel_actions : Hash(String, Proc(Nil))
@@ -323,6 +327,8 @@ module Burl
           "serve" => -> {
             @mode = Mode::Serve
             @serve_error = nil
+            count_serve_carries!
+            reset_serve_scroll!
             nil
           },
           # The three zero-argument steps a script needs to reach every
@@ -334,7 +340,7 @@ module Burl
           "serve-lan-toggle"     => -> { toggle_serve_lan! },
           "serve-receive-toggle" => -> { toggle_serve_receive! },
           "serve-start"          => -> { start_serving! },
-          "serve-stop"           => -> { stop_serving! },
+          "serve-stop"           => -> { stop_serving!; count_serve_carries! },
           # The two things a click on the panel's own text does, named
           # so a scenario can reach them without a pixel coordinate --
           # `build_actions`' standing rule, and the same reason
@@ -342,6 +348,11 @@ module Burl
           # already reach.
           "serve-copy-code" => -> { copy_serve_code! },
           "serve-open-url"  => -> { open_serve_url! },
+          # A line of the panel's middle a step, as one notch of the wheel
+          # (plan 285, 500x300): through `#scroll_serve!`, so a script and
+          # the wheel share one clamp.
+          "serve-scroll-down" => -> { scroll_serve!(SERVE_LINE_H) },
+          "serve-scroll-up"   => -> { scroll_serve!(-SERVE_LINE_H) },
         })
       end
     end

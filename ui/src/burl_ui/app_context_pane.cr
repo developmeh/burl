@@ -2094,10 +2094,7 @@ module Burl
       private def draw_context_scrollbar : Nil
         return unless track = context_scrollbar_bounds
         x, y, w, h = track
-        thumb_y, thumb_h = @context_scroll.thumb(h)
-        Raylib.draw_rectangle(x, y, w, h, Chrome.control)
-        Raylib.draw_rectangle(x, y + thumb_y, w, thumb_h, Chrome.thumb)
-        draw_thin_outline(x, y, w, h, Chrome.border)
+        draw_panel_scrollbar(x, y, w, h, @context_scroll.thumb(h))
       end
 
       # The TASKS section: `TASKS (7)` over `3 open - 4 done`, and

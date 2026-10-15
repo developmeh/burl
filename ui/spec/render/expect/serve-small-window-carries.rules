@@ -1,0 +1,6 @@
+# burl-ff: with three conflicts the intro wraps to three lines and the
+# address field, which has the keyboard at open, sat 18px below the band.
+# Opening reveals it: 196 - 178.
+mode Serve
+serve_focus_in_band
+serve_scroll 18 178 266
