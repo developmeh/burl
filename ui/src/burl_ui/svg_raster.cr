@@ -10,7 +10,25 @@ module Burl
     # `-l:libresvg.a` names the archive. A Rust static library leaves its
     # own runtime's system libraries to the final link; these are the ones
     # its `std` calls into on Linux.
-    @[Link(ldflags: "-l:libresvg.a -lpthread -ldl -lm -lgcc_s")]
+    #
+    # **Darwin names the archive by absolute path** (plan 282, Mac run of
+    # 2026-10-15). `-l:<file>` is GNU ld's alone, and Apple's ld64 failed
+    # on it with `library not found for -l:libresvg.a`. A bare `-lresvg`
+    # is no answer there either: ld64 takes a directory's `.dylib` before
+    # its `.a`, and raylib-cr puts `-L/opt/homebrew/lib` ahead of
+    # LIBRARY_PATH. The path is baked at compile time, like the fonts;
+    # `packages.burl-ui` and the ui devShell export it on darwin only.
+    # The rest is `rustc --print native-static-libs` for resvg-capi 0.48.0
+    # on aarch64-apple-darwin, rustc 1.97.1, measured 2026-10-15:
+    # `-liconv -lSystem -lc -lm`, and no frameworks.
+    {% if flag?(:darwin) %}
+      {% unless env("BURL_RESVG_ARCHIVE") %}
+        {% raise "BURL_RESVG_ARCHIVE is unset: on darwin it names resvg's libresvg.a, and ui/flake-module.nix sets it" %}
+      {% end %}
+      @[Link(ldflags: {{ env("BURL_RESVG_ARCHIVE") + " -liconv -lSystem -lc -lm" }})]
+    {% else %}
+      @[Link(ldflags: "-l:libresvg.a -lpthread -ldl -lm -lgcc_s")]
+    {% end %}
     lib LibResvg
       RESVG_OK = 0
 
