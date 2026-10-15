@@ -52,6 +52,8 @@
         ./nix/lint/flake-module.nix
         ./nix/paired-lists/flake-module.nix
         ./nix/hermes-memory/flake-module.nix
+        # The non-nix Linux release tarball (plan 282 slice A).
+        ./nix/dist/flake-module.nix
       ];
 
       perSystem = { config, pkgs, lib, system, ... }:

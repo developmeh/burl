@@ -1,4 +1,5 @@
 require "raylib-widgets/syntax_highlighter"
+require "./bundled"
 
 module Burl
   module UI
@@ -78,13 +79,22 @@ module Burl
       # `Checker.open` turns into "no spellcheck", not a crash.
       COMPILED_IN_PATH = {{ env("BURL_UI_DICT_PATH") || "" }}
 
-      # Runtime override first, compile-time default second, nothing
-      # third — the same order, and the same deliberate name-sharing
-      # between the build-time and runtime variable, that
+      # Runtime override first, then a dictionary shipped beside the
+      # executable (`Bundled`, plan 282 slice A), then the compile-time
+      # default, then nothing — the same order, and the same deliberate
+      # name-sharing between the build-time and runtime variable, that
       # `Fonts.default_path` uses. Pointing this at `de_DE` is how a
       # different language gets tried before #117 makes it a setting.
       def self.default_path : String?
-        ENV["BURL_UI_DICT_PATH"]?.presence || COMPILED_IN_PATH.presence
+        ENV["BURL_UI_DICT_PATH"]?.presence || bundled_path || COMPILED_IN_PATH.presence
+      end
+
+      # `<dir>/en_US` when both halves of the dictionary are shipped beside
+      # the executable, or nil.
+      def self.bundled_path : String?
+        return nil unless Bundled.file("hunspell", "en_US.aff")
+        return nil unless dic = Bundled.file("hunspell", "en_US.dic")
+        dic.rchop(".dic")
       end
 
       # A prose word of one line: `[start_col, end_col)` in **characters**,

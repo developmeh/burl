@@ -182,6 +182,7 @@ module Burl
              burl-backend rehydrate PATH URL --code=NNNNNN
                                              [--fingerprint=SHA256:...]
                                              [--resume=true|false]
+             burl-backend --version
 
       NOTE is a note id or a 32-character stable id.
       stats, tasks, export, snapshot and absent write one JSON object per
@@ -312,7 +313,7 @@ module Burl
       when "rehydrate"
         rehydrate(rest, stdout, stderr)
       else
-        usage(stderr)
+        version_or_usage(command, rest, stdout, stderr)
       end
       # Every gate the engine and the resolver refuse at raises one of
       # these, carrying a message written for a person —
@@ -394,6 +395,18 @@ module Burl
     private def self.usage(stderr : IO) : Int32
       stderr.puts USAGE
       REFUSED
+    end
+
+    # Plan 282 slice A: a packaged build is first asked which version it
+    # is, and the answer must not need a database. Stdout, because it is
+    # the answer (this file's rule), in burl-ui's `burl-ui X.Y.Z` shape.
+    #
+    # Reached from `.run`'s fallback arm rather than a `when` of its own:
+    # `.run` sits exactly at the shape gate's 60-line limit (measured).
+    private def self.version_or_usage(command : String?, rest : Array(String), stdout : IO, stderr : IO) : Int32
+      return usage(stderr) unless {"--version", "-v"}.includes?(command) && rest.empty?
+      stdout.puts "burl-backend #{VERSION}"
+      OK
     end
 
     # --- the two verbs that were already here ---

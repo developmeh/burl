@@ -4,21 +4,24 @@
     <comment>burl knowledge base</comment>
     <glob pattern="*.burl"/>
     <!--
-      Matched by content as well as by name, because a .burl is a
-      polyglot (ADR-0011): a real SQLite database with a ZIP tail
-      appended, so it opens in sqlite3 and unzips, both by design.
-      The SQLite header is the honest signature — the ZIP tail is
-      found by scanning backward from the end, which shared-mime-info
-      cannot express.
+      Matched by NAME only (plan 282, Paul 2026-10-14: "narrow it before
+      strangers install").
 
-      Weight 60 rather than the default 50 so this wins over the plain
-      `application/vnd.sqlite3` rule for the same 16 bytes. A .burl is
-      a SQLite database, but if the name says .burl the more specific
-      answer is the useful one.
+      This used to magic-match "SQLite format 3" at offset 0, priority
+      60, so that it beat application/vnd.sqlite3. It did beat it, for
+      every SQLite file on the machine. Measured: once installed,
+      Firefox's places.sqlite and a plain sqlite3-made other.db both
+      read as application/x-burl, so burl claimed other applications'
+      databases.
+
+      A burl-only content match was looked for and is not cheap: a .burl
+      is a polyglot (ADR-0011), a real SQLite database with a ZIP tail,
+      and nothing burl-specific sits at a fixed offset. burl sets no
+      application_id, and the schema text lands about 64 KB into a fresh
+      notebook (page 1 is a b-tree interior node), and not as one
+      contiguous string in a large one. So a notebook renamed without
+      its extension reads as plain SQLite, which is what it is.
     -->
-    <magic priority="60">
-      <match type="string" value="SQLite format 3" offset="0"/>
-    </magic>
     <sub-class-of type="application/vnd.sqlite3"/>
   </mime-type>
 </mime-info>

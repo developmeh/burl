@@ -107,6 +107,18 @@ describe Burl::CLI do
       run.stdout.should be_empty
     end
 
+    it "answers --version on stdout with no database (plan 282 slice A)" do
+      run = cli("--version")
+      run.status.should eq(Burl::CLI::OK)
+      run.stdout.should eq("burl-backend #{Burl::VERSION}\n")
+      run.stderr.should be_empty
+      cli("-v").stdout.should eq(run.stdout)
+    end
+
+    it "refuses --version with anything after it" do
+      cli("--version", "x.burl").status.should eq(Burl::CLI::REFUSED)
+    end
+
     it "refuses no arguments at all rather than indexing past the end" do
       Burl::CLI.run([] of String, IO::Memory.new, IO::Memory.new)
         .should eq(Burl::CLI::REFUSED)

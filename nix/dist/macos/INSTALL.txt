@@ -1,0 +1,48 @@
+burl @version@ for macOS (Apple Silicon, macOS @minos@ or newer)
+====================================================
+
+This burl.app is self-contained: it needs no nix and no Homebrew. It is
+NOT signed by an Apple developer ID or notarised, so macOS asks you to
+confirm it the first time.
+
+Install
+-------
+1. Unzip, and drag burl.app into Applications.
+2. The first time, open it with right-click (or Control-click) > Open,
+   then Open again in the dialog.
+   On macOS 15 (Sequoia) and newer that dialog has no Open button: open
+   it once, then go to System Settings > Privacy & Security and click
+   "Open Anyway" next to burl.
+   Or, from Terminal, instead of either:
+       xattr -dr com.apple.quarantine /Applications/burl.app
+3. Double-clicking a .burl file now opens it in burl, as do burl:// links.
+
+Command-line tools (burl-mcp for Claude and other MCP clients, burl-backend)
+---------------------------------------------------------------------------
+    /Applications/burl.app/Contents/MacOS/install-cli
+
+links burl-mcp and burl-backend into /usr/local/bin (or ~/.local/bin
+when that is not writable). An MCP client then runs:
+    burl-mcp /path/to/notebook.burl
+
+Upgrading to a newer burl
+-------------------------
+1. Quit burl.
+2. Drag the new burl.app over the old one in Applications, and choose
+   Replace.
+3. Open it once with right-click > Open (or the steps in Install 2): the
+   new download is quarantined again.
+The install-cli links follow the app automatically; there is nothing to
+re-run. Your notebooks and settings are not touched. Restart any Claude
+(or other MCP) sessions so they start the new burl-mcp.
+
+Uninstalling
+------------
+    /Applications/burl.app/Contents/MacOS/uninstall
+
+removes the install-cli links, unregisters burl, and moves burl.app to
+the Trash. Add --purge to also delete burl's settings, caches and logs
+(~/Library/Application Support/burl, ~/Library/Caches/burl and
+~/Library/Logs/burl); it lists them and asks first. Notebooks are never
+deleted, by either, even saved inside those folders: any .burl file
+(in any spelling, backups included) and any SQLite database is kept.

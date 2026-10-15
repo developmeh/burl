@@ -1,0 +1,75 @@
+# The Linux release (plan 282 slice B), kwike's shape: an annotated v* tag
+# matching VERSION builds `burl-dist-linux` with nix, signs it with
+# minisign, and attaches it to the tag with `hut git artifact upload`.
+#
+# builds.sr.ht runs every manifest in .builds/ on every push, so the first
+# task ends the build at once (`complete-build`) on anything but a tag.
+# That exit runs before any nix work: a push to master costs a boot and a
+# clone, never a build. CI on push is a separate question, not ruled.
+#
+# To build the distributable WITHOUT releasing (nothing signed, nothing
+# uploaded), submit this manifest by hand with `BURL_BUILD_ONLY: "1"`
+# added under `environment:`. Off by default.
+#
+# Uploaded to the tag, and only after every step has passed:
+#   burl-<VERSION>-linux-x86_64.tar.gz, .sha256 and .minisig
+#   install.sh (this tag's, pinned to it) and install.sh.minisig
+#
+# ONE-TIME SETUP, by Paul (no lane touches keys):
+#   1. minisign -G -W -p minisign.pub -s burl-release.key
+#      (-W: no password, because a build cannot type one)
+#   2. Add burl-release.key at https://builds.sr.ht/secrets as a FILE
+#      secret, path ~/.burl-release-minisign.key, mode 600.
+#   3. Uncomment `secrets:` below and put that secret's UUID in it.
+#   4. Paste the public key's second line into install.sh's
+#      BURL_MINISIGN_PUBKEY and commit it.
+# Until then a tag build refuses at the sign step and uploads nothing.
+image: nixos/unstable
+oauth: git.sr.ht/REPOSITORIES:RW git.sr.ht/PROFILE:RO git.sr.ht/OBJECTS:RW
+packages:
+  - nixos.hut
+  - nixos.minisign
+sources:
+  - https://git.sr.ht/~ninjapanzer/burl
+# secrets:
+#   - 00000000-0000-0000-0000-000000000000  # PAUL: the minisign key's secret UUID
+environment:
+  NIX_CONFIG: "experimental-features = nix-command flakes"
+triggers:
+  - action: email
+    condition: failure
+    to: maintainer
+tasks:
+  - tag: |
+      cd burl
+      if [ -n "${BURL_BUILD_ONLY:-}" ]; then
+        echo "BURL_BUILD_ONLY: building the distributable only; nothing is signed or uploaded"
+        nix build --print-build-logs .#checks.x86_64-linux.burl-dist-gate-control
+        nix build --print-build-logs --no-link --print-out-paths .#packages.x86_64-linux.burl-dist-linux
+        complete-build
+      fi
+      case "${GIT_REF:-}" in
+        refs/tags/v*) ;;
+        *) echo "not a release tag (GIT_REF=${GIT_REF:-unset}); nothing to do"; complete-build ;;
+      esac
+      bash .builds/release.sh check "${GIT_REF#refs/tags/}"
+
+  - build: |
+      cd burl
+      nix build --print-build-logs .#checks.x86_64-linux.burl-dist-gate-control
+      dist=$(nix build --print-build-logs --no-link --print-out-paths .#packages.x86_64-linux.burl-dist-linux)
+      bash .builds/release.sh assemble "${GIT_REF#refs/tags/}" "$dist" ~/release
+
+  - sign: |
+      cd burl
+      bash .builds/release.sh sign ~/release ~/.burl-release-minisign.key
+
+  - upload: |
+      cd burl
+      tag="${GIT_REF#refs/tags/}"
+      for f in ~/release/*; do
+        echo "uploading $(basename "$f")"
+        hut git artifact upload -r ~ninjapanzer/burl --rev "$tag" "$f"
+      done
+      echo "released $tag:"
+      echo "  curl -fsSL https://git.sr.ht/~ninjapanzer/burl/refs/download/$tag/install.sh | sh"

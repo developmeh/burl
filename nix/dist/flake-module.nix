@@ -1,0 +1,789 @@
+# `packages.x86_64-linux.burl-dist-linux`: burl for a Linux machine
+# WITHOUT nix (plan 282 slice A; D1 as Paul ruled it 2026-09-26: "the
+# nix build creates the distributable"). The output is a directory
+# holding `burl-<VERSION>-linux-x86_64.tar.gz` and its `.sha256`, which
+# `.builds/release.yml` signs and attaches to a release tag.
+#
+# What it is: the same burl-ui, burl-mcp and burl-backend the flake
+# builds, patchelf'd to the host's `/lib64/ld-linux-x86-64.so.2`, with
+# every non-glibc, non-GL library they load copied beside them and found
+# through RUNPATH. GL is the host's own (`libGL.so.1` and its Mesa
+# driver), which is the whole reason to do it this way rather than ship
+# a GL stack: the host's driver matches the host's GPU.
+#
+# Measured in the scouting (note 461) to run on an Ubuntu 24.04 rootfs
+# with no /nix, after five fixes beyond a plain patchelf. Each is below,
+# where it is applied:
+#   1. gc and hunspell rebuilt with -mtls-dialect=gnu (`tls` below);
+#   2. ncurses dropped from hunspell (`--remove-needed`);
+#   3. `glfwPortable`, which dlopens by soname;
+#   4. raylib and GLU rewritten to the host's libGL.so.1;
+#   5. `gate.sh`, which refuses the build when anything needs a glibc
+#      above the floor or names /nix/store, with a positive control in
+#      `checks.burl-dist-gate-control`.
+#
+# Layout of the tree (and of an install under a prefix; install.sh
+# copies it as it stands):
+#   bin/              launchers (`launcher.sh`); `burl` -> `burl-ui`
+#   libexec/burl/     the three binaries
+#   lib/burl/         their libraries -- never lib/ itself: /usr/local/lib
+#                     is in Ubuntu's ld.so.conf, and after an `ldconfig`
+#                     our libssl would become everyone's (note 461)
+#   share/burl/fonts, share/burl/hunspell
+#                     found by burl-ui relative to itself (`Bundled`)
+#   share/burl/desktop/
+#                     burl.desktop (Exec still `@exec@`), burl-mime.xml
+#                     and the icons, for install.sh to register per user
+{ lib, ... }:
+{
+  perSystem = { config, pkgs, system, burlVersion, ... }:
+    let
+      # The glibc floor, as glibc 2.<floor>: Ubuntu 24.04, Debian 13,
+      # Fedora 40, Arch, openSUSE Tumbleweed and newer. install.sh refuses
+      # below it with the same number. 2.38 until 2026-10-14 (Paul), when
+      # it became 2.39 (Paul, the same day): resvg, linked statically into
+      # burl-ui (plan 418), brings Rust std's pidfd_spawnp and
+      # pidfd_getpid, each @GLIBC_2.39. The symbols are weak, but readelf
+      # -V shows the version need is not ("Flags: none"), so a 2.38
+      # loader would refuse the binary. The gate refused the build.
+      glibcFloorMinor = 39;
+
+      # nixpkgs' cc-wrapper defaults x86_64 to -mtls-dialect=gnu2, and
+      # binutils then stamps GLIBC_ABI_GNU2_TLS -- a glibc 2.42 marker --
+      # on any library with thread-local storage. 24.04's loader refuses
+      # it (measured on libgc and libhunspell). Same source, same soname,
+      # the classic dialect.
+      tls = d: d.overrideAttrs (o: {
+        env = (o.env or { }) // {
+          NIX_CFLAGS_COMPILE = toString (o.env.NIX_CFLAGS_COMPILE or "") + " -mtls-dialect=gnu";
+        };
+      });
+      gcPortable = tls pkgs.boehmgc;
+      hunspellPortable = tls pkgs.hunspell;
+
+      # nixpkgs' glfw bakes an absolute /nix/store path into every dlopen
+      # (GLX, EGL, GL, Vulkan through `env`; Wayland, xkbcommon and
+      # libdecor through `postPatch`). Without either it asks for each
+      # library by soname, so the host's are found. The x11.patch, which
+      # only adds link lines, stays.
+      glfwPortable = pkgs.glfw.overrideAttrs (o: { postPatch = ""; env = { }; });
+
+      name = "burl-${burlVersion}-linux-x86_64";
+
+      tree = pkgs.runCommand name {
+        nativeBuildInputs = [ pkgs.patchelf pkgs.glibc.bin pkgs.binutils ];
+      } ''
+        set -euo pipefail
+        out_lib=$out/lib/burl
+        mkdir -p $out/bin $out/libexec/burl $out_lib \
+          $out/share/burl/fonts $out/share/burl/hunspell $out/share/burl/desktop
+
+        ui=${config.packages.burl-ui}/bin/.burl-ui-wrapped
+        mcp=${config.packages.burl-mcp}/bin/burl-mcp
+        backend=${config.packages.burl-backend}/bin/burl-backend
+
+        # The libraries this replaces must be the ones the binaries
+        # resolve today; a swap of a differently configured gc would be a
+        # silent behaviour change, not a portability fix.
+        ldd $ui | grep -qF '${lib.getLib pkgs.boehmgc}/lib/libgc.so.1' \
+          || { echo "dist: burl-ui does not link pkgs.boehmgc's libgc; refusing to swap it"; ldd $ui; exit 1; }
+        ldd $ui | grep -qF '${lib.getLib pkgs.hunspell}/lib/libhunspell-' \
+          || { echo "dist: burl-ui does not link pkgs.hunspell; refusing to swap it"; ldd $ui; exit 1; }
+
+        # The glibc family is the host's (its ABI is tied to the host
+        # loader) and so is the libglvnd family (the host's driver stack
+        # registers with the host's glvnd).
+        host_re='^(linux-vdso|ld-linux-x86-64|libc|libm|libpthread|libdl|librt|libutil|libresolv|libGL|libGLX|libOpenGL|libGLdispatch|libEGL|libGLESv1_CM|libGLESv2)\.so'
+        collect() {
+          ldd "$1" | awk '/=> \//{print $1, $3}' | while read -r soname path; do
+            # The loader appears as a full path on the left of its own `=>`.
+            soname=''${soname##*/}
+            [[ $soname =~ $host_re ]] && continue
+            [ -e "$out_lib/$soname" ] && continue
+            cp -L "$path" "$out_lib/$soname"
+            chmod u+w "$out_lib/$soname"
+          done
+        }
+        for b in $ui $mcp $backend; do
+          n=$(basename $b); n=''${n#.}; n=''${n%-wrapped}
+          cp -L $b $out/libexec/burl/$n
+          chmod u+w $out/libexec/burl/$n
+          collect $b
+        done
+        # Fix 3: replace glfw and pick up anything it needs that nix's did not.
+        install -m644 ${glfwPortable}/lib/libglfw.so.3 $out_lib/libglfw.so.3
+        collect ${glfwPortable}/lib/libglfw.so.3
+        # Fix 1: same soname, classic TLS dialect.
+        install -m644 ${gcPortable}/lib/libgc.so.1 $out_lib/libgc.so.1
+        # Every name, symlinks dereferenced: the binaries NEED the soname,
+        # which nixpkgs ships as a symlink, so skipping links leaves the
+        # stock (gnu2) copy `collect` put there. The gate caught exactly that.
+        for l in ${lib.getLib hunspellPortable}/lib/libhunspell-*.so.*; do
+          rm -f "$out_lib/$(basename "$l")"
+          cp -L "$l" "$out_lib/$(basename "$l")"
+          chmod 644 "$out_lib/$(basename "$l")"
+        done
+        h=$(ldd $ui | awk '/libhunspell/{print $1}')
+        [ -n "$h" ] || { echo "dist: burl-ui NEEDS no libhunspell"; exit 1; }
+
+        for l in $out_lib/*; do patchelf --set-rpath '$ORIGIN' "$l"; done
+        # Fix 4: every Mesa distro ships libGL.so.1, while libOpenGL.so.0
+        # is a separate package a minimal Ubuntu lacks (measured). glvnd's
+        # libGL.so.1 exports both the GL and the GLX entry points.
+        raylib=$(cd $out_lib && ls libraylib.so.* | head -1)
+        patchelf --replace-needed libOpenGL.so.0 libGL.so.1 --remove-needed libGLX.so.0 $out_lib/$raylib
+        patchelf --replace-needed libOpenGL.so.0 libGL.so.1 $out_lib/libGLU.so.1
+        # Fix 2: hunspell NEEDS ncursesw and uses none of its symbols
+        # (measured), and ncursesw alone pulls the floor to GLIBC_2.42.
+        patchelf --remove-needed libncursesw.so.6 $out_lib/$h
+        rm -f $out_lib/libncursesw.so.6
+        for b in $out/libexec/burl/*; do
+          patchelf --set-interpreter /lib64/ld-linux-x86-64.so.2 \
+            --set-rpath '$ORIGIN/../../lib/burl' "$b"
+        done
+
+        # Data burl-ui finds relative to itself (`Burl::UI::Bundled`).
+        for f in DejaVuSans DejaVuSans-Bold DejaVuSans-Oblique DejaVuSans-BoldOblique; do
+          cp -L ${pkgs.dejavu_fonts}/share/fonts/truetype/$f.ttf $out/share/burl/fonts/
+        done
+        # The fallback faces, as `burlFonts` in ui/flake-module.nix copies
+        # them; every file `Fonts::FALLBACKS` names must be here, or ツ and
+        # ಠ draw as `?` with no error anywhere.
+        cp -L ${pkgs.ipaexfont}/share/fonts/truetype/ipaexg.ttf \
+              ${pkgs.noto-fonts}/share/fonts/noto/NotoSansKannada.ttf $out/share/burl/fonts/
+        named=$(grep -oE '\{"[^"]+\.ttf"' ${../../ui/src/burl_ui/fonts_charset.cr} | tr -d '{"')
+        [ -n "$named" ] || { echo "dist: read no file names from Fonts::FALLBACKS"; exit 1; }
+        for f in $named; do
+          [ -f $out/share/burl/fonts/$f ] || { echo "dist: Fonts::FALLBACKS names $f, which is not shipped"; exit 1; }
+        done
+        cp -L ${pkgs.hunspellDicts.en_US}/share/hunspell/en_US.aff \
+              ${pkgs.hunspellDicts.en_US}/share/hunspell/en_US.dic $out/share/burl/hunspell/
+
+        # Desktop integration, registered per user by install.sh.
+        cp ${../../ui/assets/burl.desktop} $out/share/burl/desktop/burl.desktop
+        cp ${../../ui/assets/burl-mime.xml} $out/share/burl/desktop/burl-mime.xml
+        cp -rL ${config.packages.burl-ui}/share/icons $out/share/burl/desktop/icons
+
+        for n in burl-ui burl-mcp burl-backend; do
+          substitute ${./launcher.sh} $out/bin/$n --subst-var-by bin $n
+          chmod 755 $out/bin/$n
+        done
+        ln -s burl-ui $out/bin/burl
+        echo ${burlVersion} > $out/share/burl/VERSION
+        # The launcher points OPENSSL_CONF here. Empty on purpose: the
+        # compiled-in /nix/store config does not exist on the host, so
+        # "no config" is what burl ran with; this keeps that, without the
+        # lookup.
+        echo "# burl ships no OpenSSL configuration; OpenSSL's defaults apply." > $out/share/burl/openssl.cnf
+
+        chmod -R u+w $out
+        # Fix 5.
+        bash ${./gate.sh} ${toString glibcFloorMinor} $out/libexec/burl $out_lib
+      '';
+
+      # ---- macOS (plan 282; Paul, 2026-10-14) -------------------------
+      #
+      # `burl-dist-macos`: on Paul's aarch64-darwin Mac, a self-contained,
+      # unsigned burl.app zipped for someone with no nix. It starts from
+      # the burl.app packages.burl-ui already builds (ui/flake-module.nix,
+      # Info.plist with the .burl and burl:// claims) and adds:
+      #   Contents/MacOS     burl-mcp, burl-backend, install-cli, uninstall
+      #   Contents/Frameworks every nix dylib, by macos/relocate.sh
+      #   Contents/Resources fonts/ and hunspell/, found by burl-ui through
+      #                      Burl::UI::Bundled (Contents/MacOS/../Resources)
+      # and beside the app in the zip, INSTALL.txt.
+      #
+      # LLVM's otool and install-name-tool, not cctools': the same tools
+      # run on Linux, so relocate.sh and the gate are tested there, over
+      # real (synthetic) Mach-O, by checks.burl-macos-relocate. Rewriting a
+      # load command invalidates a signature and arm64 macOS refuses an
+      # unsigned binary, so every Mach-O is re-signed ad hoc afterwards
+      # with nixpkgs' own signIfRequired. That is not Apple signing; the
+      # app is still unsigned in the sense that matters to Gatekeeper.
+      macName = "burl-${burlVersion}-macos-arm64";
+      llvmBin = pkgs.llvmPackages.bintools-unwrapped;
+      macDist = pkgs.runCommand macName {
+        nativeBuildInputs = [ llvmBin pkgs.zip ];
+      } ''
+        set -euo pipefail
+        stage=$TMPDIR/stage
+        app=$stage/burl.app
+        mkdir -p $stage
+        cp -R ${config.packages.burl-ui}/Applications/burl.app $app
+        chmod -R u+w $app
+
+        cp -L ${config.packages.burl-mcp}/bin/burl-mcp ${config.packages.burl-backend}/bin/burl-backend $app/Contents/MacOS/
+        install -m755 ${./macos/install-cli.sh} $app/Contents/MacOS/install-cli
+        install -m755 ${./macos/uninstall.sh} $app/Contents/MacOS/uninstall
+        chmod u+w $app/Contents/MacOS/*
+
+        # The same data the Linux tree ships in share/burl, and checked
+        # against Fonts::FALLBACKS the same way.
+        res=$app/Contents/Resources
+        mkdir -p $res/fonts $res/hunspell
+        for f in DejaVuSans DejaVuSans-Bold DejaVuSans-Oblique DejaVuSans-BoldOblique; do
+          cp -L ${pkgs.dejavu_fonts}/share/fonts/truetype/$f.ttf $res/fonts/
+        done
+        cp -L ${pkgs.ipaexfont}/share/fonts/truetype/ipaexg.ttf \
+              ${pkgs.noto-fonts}/share/fonts/noto/NotoSansKannada.ttf $res/fonts/
+        named=$(grep -oE '\{"[^"]+\.ttf"' ${../../ui/src/burl_ui/fonts_charset.cr} | tr -d '{"')
+        [ -n "$named" ] || { echo "dist: read no file names from Fonts::FALLBACKS"; exit 1; }
+        for f in $named; do
+          [ -f $res/fonts/$f ] || { echo "dist: Fonts::FALLBACKS names $f, which is not shipped"; exit 1; }
+        done
+        cp -L ${pkgs.hunspellDicts.en_US}/share/hunspell/en_US.aff \
+              ${pkgs.hunspellDicts.en_US}/share/hunspell/en_US.dic $res/hunspell/
+        chmod -R u+w $res
+
+        bash ${./macos/relocate.sh} $app
+
+        source ${pkgs.darwin.signingUtils}
+        find $app -type f | while IFS= read -r f; do
+          if [ "$(head -c 4 "$f" | od -An -tx1 | tr -d ' \n')" = cffaedfe ]; then signIfRequired "$f"; fi
+        done
+
+        bash ${./macos/gate.sh} $app
+
+        minos=$(llvm-otool -l $app/Contents/MacOS/burl | awk '/minos/{print $2; exit}')
+        [ -n "$minos" ] || { echo "dist: no minos in burl's LC_BUILD_VERSION"; exit 1; }
+        substitute ${./macos/INSTALL.txt} $stage/INSTALL.txt \
+          --subst-var-by version ${burlVersion} --subst-var-by minos "$minos"
+
+        mkdir -p $out
+        (cd $stage && zip -qry -X $out/${macName}.zip burl.app INSTALL.txt)
+        (cd $out && sha256sum ${macName}.zip > ${macName}.zip.sha256)
+        cp $stage/INSTALL.txt $out/INSTALL.txt
+      '';
+    in
+    # The top-level keys are written out, and the platform gating sits on
+    # the values. flake-parts proves no `formatter` is defined by reading
+    # each perSystem module's keys statically. A computed attrset here
+    # (lib.recursiveUpdate over two lib.optionalAttrs) made `nix flake
+    # check` fail at evaluation, on `formatter.x86_64-linux` (measured).
+    # And the two halves of `checks` are joined INSIDE `checks`: `//` over
+    # the outer sets is shallow, and once dropped the gate control silently
+    # (measured).
+    {
+      packages = lib.optionalAttrs (system == "x86_64-linux") {
+        burl-dist-linux = pkgs.runCommand "${name}-tarball" {
+          passthru = { inherit tree glfwPortable gcPortable hunspellPortable glibcFloorMinor; };
+        } ''
+          mkdir -p $out
+          # --mode=u+w: a tar made from the store keeps its read-only
+          # directories, and an unpacked tree nobody can delete is a bad
+          # first impression (note 461).
+          tar --sort=name --mtime=@1 --owner=0 --group=0 --numeric-owner --mode=u+w \
+            -C ${tree}/.. -czf $out/${name}.tar.gz \
+            --transform 's|^[^/]*-${name}|${name}|' $(basename ${tree})
+          (cd $out && sha256sum ${name}.tar.gz > ${name}.tar.gz.sha256)
+        '';
+      } // lib.optionalAttrs (system == "aarch64-darwin") {
+        burl-dist-macos = macDist;
+      };
+
+      # `nix run .#package-macos-app [outdir]`: the one command Paul runs
+      # on his Mac (2026-10-14: "creating the installer should also build
+      # it and then package it ... like how the install mac app target
+      # does it"). Running it builds burl-dist-macos from source, then
+      # copies the zip and its .sha256 out of the read-only store into
+      # outdir. Defined on every system, as install-macos-app is, so that
+      # off a Mac it says why instead of being a missing attribute.
+      apps.package-macos-app.program = lib.getExe (pkgs.writeShellApplication {
+        name = "burl-package-macos-app";
+        runtimeInputs = [ pkgs.coreutils ];
+        text = ''
+          if [ "$(uname -s)" != Darwin ] || [ "$(uname -m)" != arm64 ]; then
+            echo "package-macos-app builds burl.app for Apple Silicon, on an Apple Silicon Mac; this is $(uname -s) $(uname -m)." >&2
+            exit 1
+          fi
+        '' + (if system == "aarch64-darwin" then ''
+          dist=${config.packages.burl-dist-macos}
+          out="''${1:-.}"
+          mkdir -p "$out"
+          cp "$dist/${macName}.zip" "$dist/${macName}.zip.sha256" "$out/"
+          chmod u+w "$out/${macName}.zip" "$out/${macName}.zip.sha256"
+          zip=$(cd "$out" && pwd -P)/${macName}.zip
+          echo "$zip"
+          echo "  sha256: $(cut -d' ' -f1 "$zip.sha256")"
+          echo
+          echo "Send the zip. The person receiving it:"
+          echo "  1. unzips it, drags burl.app into Applications, and opens it once with right-click > Open"
+          echo "     (macOS 15+: System Settings > Privacy & Security > Open Anyway; INSTALL.txt in the zip has both);"
+          echo "  2. for Claude / MCP, runs: /Applications/burl.app/Contents/MacOS/install-cli"
+        '' else ''
+          echo "no burl-dist-macos is defined for ${system}" >&2
+          exit 1
+        '');
+      });
+
+      checks = lib.optionalAttrs (system == "x86_64-linux") {
+        # The shippable artifact itself, gate included. `nix flake check`
+        # builds checks, not packages, so until this was here a change
+        # that broke the release (resvg's GLIBC_2.39, above) passed the
+        # full check while burl-dist-linux could not be built (burl-fb,
+        # 2026-10-14).
+        burl-dist-linux = config.packages.burl-dist-linux;
+
+        # The gate's positive control: over the STOCK libgc (gnu2 TLS) and
+        # an unpatched burl-mcp (a /nix/store interpreter and RUNPATH), it
+        # must refuse and name both. And with readelf missing it must
+        # refuse rather than pass, which is how its first version failed.
+        burl-dist-gate-control = pkgs.runCommand "burl-dist-gate-control" {
+          nativeBuildInputs = [ pkgs.binutils pkgs.stdenv.cc ];
+        } ''
+          # +e: stdenv runs builders under -e, and this script exists to
+          # read non-zero exits rather than die on them.
+          set +e -uo pipefail
+          mkdir -p stock
+          cp -L ${lib.getLib pkgs.boehmgc}/lib/libgc.so.1 ${config.packages.burl-mcp}/bin/burl-mcp stock/
+          # ncursesw needs GLIBC_2.42 (measured): the plain version arm.
+          cp -L ${lib.getLib pkgs.ncurses}/lib/libncursesw.so.6 stock/
+
+          bash ${./gate.sh} ${toString glibcFloorMinor} stock > log 2>&1
+          rc=$?
+          cat log
+          [ "$rc" -eq 1 ] || { echo "control: expected exit 1 from the stock libs, got $rc"; exit 1; }
+          grep -q 'libgc.so.1: needs GLIBC_ABI_GNU2_TLS' log || { echo "control: GNU2_TLS on libgc not named"; exit 1; }
+          grep -q 'burl-mcp: /nix/store in .*interpreter' log || { echo "control: burl-mcp's interpreter not named"; exit 1; }
+          grep -q 'burl-mcp: /nix/store in .*RUNPATH' log || { echo "control: burl-mcp's RUNPATH not named"; exit 1; }
+          grep -q 'libncursesw.so.6: needs GLIBC_2.42 (floor is GLIBC_2.${toString glibcFloorMinor})' log \
+            || { echo "control: ncursesw's GLIBC_2.42 not named"; exit 1; }
+
+          PATH=${pkgs.coreutils}/bin:${pkgs.findutils}/bin:${pkgs.gnugrep}/bin:${pkgs.gnused}/bin \
+            ${pkgs.bash}/bin/bash ${./gate.sh} ${toString glibcFloorMinor} stock > log2 2>&1
+          rc=$?
+          cat log2
+          [ "$rc" -eq 2 ] && grep -q 'readelf is not on PATH' log2 \
+            || { echo "control: a missing readelf did not refuse (exit $rc)"; exit 1; }
+
+          mkdir -p empty
+          bash ${./gate.sh} ${toString glibcFloorMinor} empty > log3 2>&1
+          rc=$?
+          [ "$rc" -eq 2 ] && grep -q 'no ELF files' log3 \
+            || { echo "control: an empty tree did not refuse (exit $rc)"; exit 1; }
+
+          # A library that is a symlink out of the tree, to ncursesw
+          # (GLIBC_2.42), beside an object file that passes: the gate read
+          # files only, so it passed this tree (burl-3a, measured).
+          mkdir -p linked
+          echo 'int burl_x;' > x.c && cc -c x.c -o linked/x.o || { echo "control: could not build the passing object"; exit 1; }
+          ln -s ${lib.getLib pkgs.ncurses}/lib/libncursesw.so.6 linked/libncursesw.so.6
+          bash ${./gate.sh} ${toString glibcFloorMinor} linked > log4 2>&1
+          rc=$?
+          cat log4
+          [ "$rc" -eq 1 ] && grep -q 'in 1 ELF file(s)' log4 && grep -q 'linked/libncursesw.so.6: a symlink to /nix/store/.*, outside the tree' log4 \
+            || { echo "control: a symlink out of the tree was not refused (exit $rc)"; exit 1; }
+
+          echo "gate control: refused the stock libs (GNU2_TLS, GLIBC_2.42, interpreter, RUNPATH), a missing readelf, an empty tree, and a symlink out of the tree" > $out
+        '';
+      } // lib.optionalAttrs (lib.hasSuffix "-linux" system) {
+        # The macOS distributable's logic, tested where it is developed
+        # (there is no Mac here; Paul's run is the runtime AC). Synthetic
+        # arm64 Mach-O, built with clang and ld64.lld against a stub
+        # libSystem: an executable that loads one library by an absolute
+        # store path and one by @rpath through a store LC_RPATH, the
+        # second loading the first. Then:
+        #   - gate.sh refuses the unrelocated app, naming the store load
+        #     and the LC_RPATH (its positive control), and refuses with
+        #     otool missing and with no Mach-O at all;
+        #   - relocate.sh copies both libraries, rewrites every reference
+        #     to @executable_path/../Frameworks, leaves libSystem alone,
+        #     drops the store rpath, and the gate then passes;
+        #   - relocate.sh refuses two different libraries of one name;
+        #   - the gate refuses fat and fat64 files, and sees a weak load;
+        #   - a store library's @loader_path neighbour is copied too, and
+        #     the gate refuses an app where it was not;
+        #   - install-cli and uninstall (run by dash, through a pty for
+        #     --purge) touch only links into this app, install-cli moves
+        #     links only from an app whose bundle id is burl's, both refuse
+        #     a foreign file, uninstall moves the app to ~/.Trash, and
+        #     every notebook stays, by any spelling.
+        burl-macos-relocate = pkgs.runCommand "burl-macos-relocate" {
+          nativeBuildInputs = [ pkgs.llvmPackages.clang-unwrapped pkgs.lld llvmBin pkgs.dash pkgs.util-linux ];
+        } ''
+          set -euo pipefail
+          export LC_ALL=C
+          st=$TMPDIR/nix/store
+          export STORE_DIR=$st
+          mkdir -p $st/aaaa-b/lib $st/bbbb-a/lib $st/cccc-b2/lib
+          T="--target=arm64-apple-macos11 -nostdlib -fuse-ld=lld -Wl,-platform_version,macos,11.0,11.0"
+          echo 'void stub_binder(void) __asm__("dyld_stub_binder"); void stub_binder(void){}' > sys.c
+          clang $T -shared -Wl,-install_name,/usr/lib/libSystem.B.dylib -o libSystem.B.dylib sys.c
+          T="$T $PWD/libSystem.B.dylib"
+          echo 'int b(void){return 2;}' > b.c
+          echo 'int b(void); int a(void){return b()+1;}' > a.c
+          echo 'int a(void); int b(void); int main(void){return a()+b();}' > m.c
+          echo 'int b(void); int main(void){return b();}' > m2.c
+          clang $T -shared -Wl,-install_name,$st/aaaa-b/lib/libb.dylib -o $st/aaaa-b/lib/libb.dylib b.c
+          clang $T -shared -Wl,-install_name,$st/cccc-b2/lib/libb.dylib -o $st/cccc-b2/lib/libb.dylib b.c
+          clang $T -shared -Wl,-install_name,@rpath/liba.dylib -o $st/bbbb-a/lib/liba.dylib a.c $st/aaaa-b/lib/libb.dylib
+          clang $T -Wl,-e,_main -o exe m.c $st/bbbb-a/lib/liba.dylib $st/aaaa-b/lib/libb.dylib -Wl,-rpath,$st/bbbb-a/lib
+          clang $T -Wl,-e,_main -o exe2 m2.c $st/cccc-b2/lib/libb.dylib
+
+          mkapp() { rm -rf "$1"; mkdir -p "$1/Contents/MacOS" "$1/Contents/Resources"; cp exe "$1/Contents/MacOS/burl"; cp exe "$1/Contents/MacOS/burl-mcp"; }
+          fail() { echo "FAIL: $*"; exit 1; }
+
+          mkapp burl.app
+          rc=0; bash ${./macos/gate.sh} burl.app 2> gate.err || rc=$?
+          cat gate.err
+          [ $rc = 1 ] || fail "gate passed an unrelocated app (exit $rc)"
+          grep -q "Contents/MacOS/burl: loads $st/aaaa-b/lib/libb.dylib" gate.err || fail "gate did not name the store load"
+          grep -q "Contents/MacOS/burl: LC_RPATH $st/bbbb-a/lib" gate.err || fail "gate did not name the store rpath"
+
+          bash ${./macos/relocate.sh} burl.app
+          bash ${./macos/gate.sh} burl.app
+          [ "$(ls burl.app/Contents/Frameworks | tr '\n' ' ')" = "liba.dylib libb.dylib " ] || fail "Frameworks holds $(ls burl.app/Contents/Frameworks)"
+          llvm-otool -L burl.app/Contents/MacOS/burl | sed -n '2,$p' | sed -E 's/^[[:space:]]+//; s/ \(compat.*//' > loads
+          printf '%s\n' /usr/lib/libSystem.B.dylib @executable_path/../Frameworks/liba.dylib @executable_path/../Frameworks/libb.dylib | diff - loads \
+            || fail "burl's loads are not libSystem plus the two Frameworks libraries"
+          [ "$(llvm-otool -D burl.app/Contents/Frameworks/liba.dylib | sed -n 2p)" = @executable_path/../Frameworks/liba.dylib ] || fail "liba's id was not rewritten"
+          ! llvm-otool -l burl.app/Contents/MacOS/burl | grep -q LC_RPATH || fail "the store rpath is still there"
+
+          rc=0; PATH=${pkgs.coreutils}/bin:${pkgs.findutils}/bin:${pkgs.gnugrep}/bin:${pkgs.gnused}/bin \
+            ${pkgs.bash}/bin/bash ${./macos/gate.sh} burl.app 2> e || rc=$?
+          [ $rc = 2 ] && grep -q 'not on PATH' e || fail "gate with no otool: exit $rc"
+          mkdir -p empty.app; rc=0; bash ${./macos/gate.sh} empty.app 2> e || rc=$?
+          [ $rc = 2 ] && grep -q 'no Mach-O' e || fail "gate on an app with no Mach-O: exit $rc"
+
+          # A universal (fat) binary is refused, not skipped: llvm-lipo
+          # wraps the relocated arm64 executable in a one-slice fat file.
+          cp -R burl.app fat.app; llvm-lipo -create burl.app/Contents/MacOS/burl -output fat.app/Contents/MacOS/burl-backend
+          rc=0; bash ${./macos/gate.sh} fat.app 2> e || rc=$?
+          [ $rc = 1 ] && grep -q 'Contents/MacOS/burl-backend: a Mach-O this gate does not inspect' e || { cat e; fail "gate skipped a fat binary (exit $rc)"; }
+          # And fat64 (cafebabf), over an UNRELOCATED executable, which the
+          # gate skipped as not Mach-O and passed (burl-3a, measured).
+          cp -R burl.app fat64.app
+          llvm-lipo -create exe -output fat64.app/Contents/MacOS/burl-mcp -fat64
+          [ "$(head -c 4 fat64.app/Contents/MacOS/burl-mcp | od -An -tx1 | tr -d ' \n')" = cafebabf ] || fail "llvm-lipo -fat64 did not make a fat64 file"
+          rc=0; bash ${./macos/gate.sh} fat64.app 2> e || rc=$?
+          [ $rc = 1 ] && grep -q 'Contents/MacOS/burl-mcp: a Mach-O this gate does not inspect' e || { cat e; fail "gate skipped a fat64 binary (exit $rc)"; }
+
+          # A weak load of a store library is seen, and relocated, like a strong one.
+          clang $T -Wl,-e,_main -o exe3 m2.c -Wl,-weak_library,$st/aaaa-b/lib/libb.dylib
+          mkapp weak.app; cp exe3 weak.app/Contents/MacOS/burl-mcp
+          rc=0; bash ${./macos/gate.sh} weak.app 2> e || rc=$?
+          [ $rc = 1 ] && grep -q "Contents/MacOS/burl-mcp: loads $st/aaaa-b/lib/libb.dylib" e || { cat e; fail "gate did not see a weak store load (exit $rc)"; }
+          bash ${./macos/relocate.sh} weak.app
+          bash ${./macos/gate.sh} weak.app
+
+          # @loader_path (burl-3a's fixture): a store libc2 loads
+          # @loader_path/libd.dylib, which sits beside it in the store.
+          # relocate.sh skipped that reference, so libd was never copied, and
+          # the gate -- which looked only for store paths -- passed the app.
+          mkdir -p $st/eeee-c2/lib
+          echo 'int d(void){return 4;}' > d.c
+          echo 'int d(void); int c2(void){return d();}' > c2.c
+          echo 'int c2(void); int main(void){return c2();}' > m4.c
+          clang $T -shared -Wl,-install_name,@loader_path/libd.dylib -o $st/eeee-c2/lib/libd.dylib d.c
+          clang $T -shared -Wl,-install_name,$st/eeee-c2/lib/libc2.dylib -o $st/eeee-c2/lib/libc2.dylib c2.c $st/eeee-c2/lib/libd.dylib
+          clang $T -Wl,-e,_main -o exe4 m4.c $st/eeee-c2/lib/libc2.dylib
+          llvm-otool -L $st/eeee-c2/lib/libc2.dylib | grep -q '@loader_path/libd.dylib' || fail "the fixture's libc2 does not load @loader_path/libd.dylib"
+          mkapp loader.app; cp exe4 loader.app/Contents/MacOS/burl; cp exe4 loader.app/Contents/MacOS/burl-mcp
+          bash ${./macos/relocate.sh} loader.app
+          bash ${./macos/gate.sh} loader.app
+          [ "$(ls loader.app/Contents/Frameworks | tr '\n' ' ')" = "libc2.dylib libd.dylib " ] || fail "loader.app's Frameworks holds $(ls loader.app/Contents/Frameworks)"
+          llvm-otool -L loader.app/Contents/Frameworks/libc2.dylib | grep -q '@executable_path/../Frameworks/libd.dylib' || fail "libc2's @loader_path load was not rewritten"
+          # What the old relocate.sh left: libc2 copied and renamed, its
+          # @loader_path load untouched, libd absent. The gate must refuse it.
+          mkapp unloaded.app; cp exe4 unloaded.app/Contents/MacOS/burl; cp exe4 unloaded.app/Contents/MacOS/burl-mcp
+          mkdir -p unloaded.app/Contents/Frameworks; cp $st/eeee-c2/lib/libc2.dylib unloaded.app/Contents/Frameworks/; chmod u+w unloaded.app/Contents/Frameworks/libc2.dylib
+          llvm-install-name-tool -id @executable_path/../Frameworks/libc2.dylib unloaded.app/Contents/Frameworks/libc2.dylib
+          for x in burl burl-mcp; do llvm-install-name-tool -change $st/eeee-c2/lib/libc2.dylib @executable_path/../Frameworks/libc2.dylib unloaded.app/Contents/MacOS/$x; done
+          rc=0; bash ${./macos/gate.sh} unloaded.app 2> e || rc=$?
+          [ $rc = 1 ] && grep -q 'Contents/Frameworks/libc2.dylib: loads @loader_path/libd.dylib, which is not in the app' e || { cat e; fail "gate passed a library whose @loader_path load is missing (exit $rc)"; }
+          [ "$(grep -c '^  ' e)" = 1 ] || { cat e; fail "gate refused unloaded.app for more than the missing libd"; }
+
+          mkapp clash.app; cp exe2 clash.app/Contents/MacOS/burl-mcp
+          rc=0; bash ${./macos/relocate.sh} clash.app 2> e || rc=$?
+          [ $rc = 1 ] && grep -q 'two libraries named libb.dylib' e || { cat e; fail "relocate did not refuse two libb.dylib (exit $rc)"; }
+
+          # --- the scripts shipped in the app, run by dash -------------------
+          export HOME=$TMPDIR/home
+          scripted() { # scripted APP [BUNDLE-ID]: an app whose binaries are shell stubs, so they run here
+            rm -rf "$1"; mkdir -p "$1/Contents/MacOS"
+            for n in burl-mcp burl-backend; do printf '#!/bin/sh\necho "%s 9.9.9"\n' $n > "$1/Contents/MacOS/$n"; chmod 755 "$1/Contents/MacOS/$n"; done
+            cp ${./macos/install-cli.sh} "$1/Contents/MacOS/install-cli"; cp ${./macos/uninstall.sh} "$1/Contents/MacOS/uninstall"
+            # burl's own Info.plist, so a renamed burl.app is recognised only if
+            # install-cli reads the real file's id and it is the one it expects;
+            # another vendor's, laid out the same way, with BUNDLE-ID.
+            if [ -z "''${2:-}" ]; then cp ${../../ui/assets/Info.plist} "$1/Contents/Info.plist"
+            else printf '<?xml version="1.0" encoding="UTF-8"?>\n<plist version="1.0">\n<dict>\n  <key>CFBundleName</key>\n  <string>x</string>\n  <key>CFBundleIdentifier</key>\n  <string>%s</string>\n</dict>\n</plist>\n' "$2" > "$1/Contents/Info.plist"; fi
+          }
+          mkdir -p "$HOME" apps bin other other2 other3
+          scripted apps/burl.app
+          dash apps/burl.app/Contents/MacOS/install-cli $TMPDIR/bin
+          [ "$(readlink bin/burl-mcp)" = "$TMPDIR/apps/burl.app/Contents/MacOS/burl-mcp" ] || fail "install-cli link: $(readlink bin/burl-mcp)"
+          dash apps/burl.app/Contents/MacOS/install-cli $TMPDIR/bin > /dev/null || fail "install-cli did not replace its own links"
+          # A renamed copy of burl (same bundle id) takes the links over, and back.
+          scripted "apps/burl 2.app"
+          dash "apps/burl 2.app/Contents/MacOS/install-cli" $TMPDIR/bin > /dev/null || fail "install-cli refused links into a renamed burl.app"
+          [ "$(readlink bin/burl-backend)" = "$TMPDIR/apps/burl 2.app/Contents/MacOS/burl-backend" ] || fail "renamed burl.app's link: $(readlink bin/burl-backend)"
+          dash apps/burl.app/Contents/MacOS/install-cli $TMPDIR/bin > /dev/null || fail "install-cli refused links back from a renamed burl.app"
+          echo mine > other/burl-mcp
+          rc=0; dash apps/burl.app/Contents/MacOS/install-cli $TMPDIR/other 2> e || rc=$?
+          [ $rc = 1 ] && [ "$(cat other/burl-mcp)" = mine ] || fail "install-cli overwrote a foreign burl-mcp (exit $rc)"
+          rm other/burl-mcp; ln -s /Applications/Other.app/Contents/MacOS/burl-backend other/burl-backend
+          # Another vendor's app with a burl-mcp of its own: refused by name,
+          # and refused before anything else in that directory is touched.
+          scripted apps/Other.app com.example.other
+          ln -s $TMPDIR/apps/Other.app/Contents/MacOS/burl-mcp other2/burl-mcp
+          rc=0; dash apps/burl.app/Contents/MacOS/install-cli $TMPDIR/other2 2> e || rc=$?
+          [ $rc = 1 ] && grep -q "other2/burl-mcp is a link into $TMPDIR/apps/Other.app, whose bundle identifier is 'com.example.other'" e \
+            || { cat e; fail "install-cli replaced a link into another vendor's app (exit $rc)"; }
+          [ "$(readlink other2/burl-mcp)" = $TMPDIR/apps/Other.app/Contents/MacOS/burl-mcp ] && [ ! -e other2/burl-backend ] \
+            || fail "a refused install-cli changed other2: $(ls -l other2)"
+          # An app that is there with no Info.plist to read: refused.
+          mkdir -p apps/NoPlist.app/Contents/MacOS; ln -s $TMPDIR/apps/NoPlist.app/Contents/MacOS/burl-mcp other3/burl-mcp
+          rc=0; dash apps/burl.app/Contents/MacOS/install-cli $TMPDIR/other3 2> e || rc=$?
+          [ $rc = 1 ] && grep -q "whose bundle identifier is 'unreadable'" e || { cat e; fail "install-cli replaced a link into an app it could not read (exit $rc)"; }
+          # A link whose app is gone (an older burl.app, trashed): still
+          # refused, with the exact rm that clears it -- run here as printed,
+          # from a directory whose name a careless quote would break, after
+          # which install-cli succeeds.
+          gone="$TMPDIR/it's here"; mkdir -p "$gone"
+          ln -s /Applications/Gone.app/Contents/MacOS/burl-mcp "$gone/burl-mcp"
+          rc=0; dash apps/burl.app/Contents/MacOS/install-cli "$gone" 2> e || rc=$?
+          [ $rc = 1 ] && grep -q "burl-mcp is a link into /Applications/Gone.app, which no longer exists" e || { cat e; fail "a dangling link: exit $rc"; }
+          [ "$(readlink "$gone/burl-mcp")" = /Applications/Gone.app/Contents/MacOS/burl-mcp ] || fail "the refusal touched the dangling link"
+          printed=$(sed -n 's/^    rm /rm /p' e)
+          [ -n "$printed" ] || { cat e; fail "no rm command printed for the dangling link"; }
+          dash -c "$printed"
+          [ ! -e "$gone/burl-mcp" ] && [ ! -L "$gone/burl-mcp" ] || fail "the printed '$printed' did not remove the link"
+          dash apps/burl.app/Contents/MacOS/install-cli "$gone" > /dev/null || fail "install-cli after the printed rm"
+
+          mkdir -p "$HOME/Library/Application Support/burl/sub" "$HOME/Library/Caches/burl" "$HOME/Library/Logs/burl"
+          echo s > "$HOME/Library/Application Support/burl/settings.json"
+          echo n > "$HOME/Library/Application Support/burl/x.burl"; echo w > "$HOME/Library/Application Support/burl/x.burl-wal"
+          echo n > "$HOME/Library/Application Support/burl/sub/deep.burl"
+          # Notebooks by any other spelling, and two files that are not notebooks.
+          echo n > "$HOME/Library/Application Support/burl/UPPER.BURL"; echo n > "$HOME/Library/Application Support/burl/notes.burl.bak"
+          printf 'SQLite format 3\000rest' > "$HOME/Library/Application Support/burl/renamed"; echo w > "$HOME/Library/Application Support/burl/renamed-wal"
+          echo t > "$HOME/Library/Application Support/burl/fake.db"; echo w > "$HOME/Library/Application Support/burl/fake.db-wal"
+          echo c > "$HOME/Library/Caches/burl/c"; echo l > "$HOME/Library/Logs/burl/l"
+          printf 'y\n' | script -qec "dash $TMPDIR/apps/burl.app/Contents/MacOS/uninstall --purge $TMPDIR/bin $TMPDIR/other" /dev/null | tr -d '\r'
+          [ ! -e bin/burl-mcp ] && [ ! -e bin/burl-backend ] || fail "uninstall left its links"
+          [ "$(readlink other/burl-backend)" = /Applications/Other.app/Contents/MacOS/burl-backend ] || fail "uninstall removed a link into another app"
+          [ ! -e apps/burl.app ] && [ -d "$HOME/.Trash/burl.app" ] || fail "the app is not in ~/.Trash"
+          left=$(cd "$HOME/Library" && find . -mindepth 1 | sort | tr '\n' ' ')
+          [ "$left" = "./Application Support ./Application Support/burl ./Application Support/burl/UPPER.BURL ./Application Support/burl/notes.burl.bak ./Application Support/burl/renamed ./Application Support/burl/renamed-wal ./Application Support/burl/sub ./Application Support/burl/sub/deep.burl ./Application Support/burl/x.burl ./Application Support/burl/x.burl-wal ./Caches ./Logs " ] \
+            || fail "after --purge, ~/Library holds: $left"
+
+          echo "relocate, gate (refusals included) and the app's scripts behaved on synthetic arm64 Mach-O" > $out
+        '';
+
+        # install.sh --purge, the AC's "a .burl survives --purge" (Paul,
+        # 2026-10-14: notebooks are NEVER touched). Its first version did
+        # `rm -rf` and deleted a notebook saved in ~/.config/burl, and no
+        # scenario put one there; this makes the case permanent. Run under
+        # dash, which is Ubuntu's /bin/sh, and answered through a real pty
+        # (`script`), because the script reads its answer from /dev/tty.
+        # Each run asserts both directions: the notebooks stay AND the
+        # rest goes, so a purge that deletes nothing cannot pass either.
+        burl-install-purge = pkgs.runCommand "burl-install-purge" {
+          nativeBuildInputs = [ pkgs.dash pkgs.util-linux ];
+        } ''
+          set -euo pipefail
+          export LC_ALL=C
+          fixture() { # fixture HOME: settings, cache, log, and notebooks among them
+            rm -rf "$1"; mkdir -p "$1/.config/burl/sub" "$1/.cache/burl/thumbs" "$1/.local/state/burl"
+            echo s > "$1/.config/burl/settings.json"; echo c > "$1/.cache/burl/thumbs/a.png"
+            echo l > "$1/.local/state/burl/crash.log"
+            echo n > "$1/.config/burl/x.burl"; echo w > "$1/.config/burl/x.burl-wal"
+            echo n > "$1/.config/burl/sub/deep.burl"
+            # Notebooks by any other spelling (burl-3a, measured deleted by the
+            # name-only rule): another case, a backup, a SQLite database with
+            # no .burl in its name and its WAL. And two that are not notebooks.
+            echo n > "$1/.config/burl/UPPER.BURL"; echo n > "$1/.config/burl/notes.burl.bak"
+            printf 'SQLite format 3\000rest' > "$1/.config/burl/renamed"; echo w > "$1/.config/burl/renamed-wal"
+            echo t > "$1/.config/burl/fake.db"; echo w > "$1/.config/burl/fake.db-wal"
+          }
+          left() { (cd "$1" && find .config .cache .local -mindepth 1 2>/dev/null | sort | tr '\n' ' '); }
+          purge() { # purge HOME ANSWER
+            printf '%s\n' "$2" | HOME="$1" XDG_CONFIG_HOME= XDG_CACHE_HOME= XDG_STATE_HOME= \
+              script -qec "dash ${../../install.sh} --purge" /dev/null > out 2>&1 || true
+            tr -d '\r' < out
+          }
+          for h in "$TMPDIR/home" "$TMPDIR/sp ace"; do
+            fixture "$h"; purge "$h" y
+            got=$(left "$h")
+            echo "answer y, HOME='$h': left $got"
+            # .cache/burl goes whole; .local/state is not burl's and stays.
+            [ "$got" = ".config/burl .config/burl/UPPER.BURL .config/burl/notes.burl.bak .config/burl/renamed .config/burl/renamed-wal .config/burl/sub .config/burl/sub/deep.burl .config/burl/x.burl .config/burl/x.burl-wal .local/state " ] \
+              || { echo "FAIL: after --purge, expected only the notebooks (and their directories) to remain"; exit 1; }
+            tr -d '\r' < out | grep -qxF "    $h/.config/burl/renamed" \
+              || { echo "FAIL: the renamed notebook was kept but not listed as kept"; exit 1; }
+
+            fixture "$h"; before=$(left "$h"); purge "$h" n
+            [ "$(left "$h")" = "$before" ] || { echo "FAIL: answering n deleted something"; exit 1; }
+
+            fixture "$h"; before=$(left "$h")
+            HOME="$h" dash ${../../install.sh} --purge </dev/null > out 2>&1 || true
+            grep -q 'no terminal to ask on; deleted nothing' out || { cat out; echo "FAIL: no terminal, and no refusal"; exit 1; }
+            [ "$(left "$h")" = "$before" ] || { echo "FAIL: with no terminal, something was deleted"; exit 1; }
+          done
+          echo "--purge kept every notebook and deleted the rest (HOME with and without a space); n and no-terminal deleted nothing" > $out
+        '';
+
+        # An install or upgrade that dies part-way can be re-run, and can be
+        # uninstalled (burl-3a, measured on 6fb57774: the manifest was
+        # written only at the end, so a death after the first copy left
+        # files that blocked a re-run as "not installed by burl's
+        # install.sh" and that --uninstall could not see). Over a fake
+        # release served by file://; the death is a data directory under a
+        # read-only one, after every PREFIX file is in. Each death is
+        # asserted to have happened where it is meant to, and each
+        # uninstall to leave nothing at all -- including no mime cache
+        # still claiming .burl, which the instrument is shown able to see.
+        burl-install-manifest = pkgs.runCommand "burl-install-manifest" {
+          nativeBuildInputs = [ pkgs.dash pkgs.curl pkgs.getconf pkgs.shared-mime-info pkgs.desktop-file-utils ];
+        } ''
+          set -euo pipefail
+          export LC_ALL=C
+          fail() { echo "FAIL: $*"; [ ! -f out ] || cat out; exit 1; }
+          release() { # release VERSION: a fake archive and its .sha256 under rel/vVERSION
+            n=burl-$1-linux-x86_64; r=$TMPDIR/build/$n
+            mkdir -p $r/bin $r/libexec/burl $r/lib/burl $r/share/burl/desktop/icons/hicolor/256x256/apps
+            printf '#!/bin/sh\necho "burl-ui %s"\n' $1 > $r/bin/burl-ui; chmod 755 $r/bin/burl-ui
+            ln -s burl-ui $r/bin/burl
+            cp $r/bin/burl-ui $r/libexec/burl/burl-ui
+            echo $1 > $r/lib/burl/libfake.so.1
+            printf '[Desktop Entry]\nType=Application\nName=burl\nExec=@exec@ %%u\nMimeType=application/x-burl;\n' > $r/share/burl/desktop/burl.desktop
+            cp ${../../ui/assets/burl-mime.xml} $r/share/burl/desktop/burl-mime.xml
+            echo png > $r/share/burl/desktop/icons/hicolor/256x256/apps/burl.png
+            mkdir -p $TMPDIR/rel/v$1
+            tar -C $TMPDIR/build -czf $TMPDIR/rel/v$1/$n.tar.gz $n
+            (cd $TMPDIR/rel/v$1 && sha256sum $n.tar.gz > $n.tar.gz.sha256)
+          }
+          release 9.9.9; release 9.9.10
+
+          export HOME=$TMPDIR/home
+          P=$HOME/.local D=$HOME/.local/share RO=$TMPDIR/ro
+          mkdir -p $D $RO; chmod 555 $RO
+          run() { # run VERSION [VAR=VALUE...] [-- ARGS]: install.sh, its status in $rc and output in out
+            v=$1; shift; args=()
+            while [ $# -gt 0 ]; do if [ "$1" = -- ]; then shift; args=("$@"); break; fi; envs+=("$1"); shift; done
+            rc=0
+            env PREFIX=$P XDG_DATA_HOME=$D BURL_VERSION=v$v BURL_BASE_URL=file://$TMPDIR/rel/v$v "''${envs[@]}" \
+              dash ${../../install.sh} "''${args[@]}" > out 2>&1 || rc=$?
+            envs=()
+          }
+          envs=()
+          uninstall() { run 9.9.9 -- --uninstall; [ $rc = 0 ] || fail "--uninstall exited $rc"; }
+          nothing_left() { # nothing of burl's anywhere, after an uninstall
+            left=$(find $P -mindepth 1 ! -path $D | sort | tr '\n' ' ')
+            [ -z "$left" ] || fail "$1: left behind: $left"
+          }
+          claims() { grep -qs x-burl $D/mime/globs2; }
+
+          # 1. A fresh install that dies at the data directory, after the
+          #    PREFIX files are in: uninstallable, and then re-runnable.
+          run 9.9.9 XDG_DATA_HOME=$RO/share
+          [ $rc != 0 ] && grep -q 'Permission denied' out || fail "the install did not die at the read-only data directory (exit $rc)"
+          [ -x $P/bin/burl-ui ] || fail "the install died before copying anything, so this tests nothing"
+          grep -qxF "f $P/bin/burl-ui" $P/lib/burl/INSTALLED || fail "a file it wrote is not in the manifest"
+          uninstall; nothing_left "a dead fresh install, uninstalled"
+
+          run 9.9.9 XDG_DATA_HOME=$RO/share; [ $rc != 0 ] || fail "second death did not happen"
+          run 9.9.9
+          [ $rc = 0 ] && grep -q 'burl-ui 9.9.9' out || fail "re-running a dead install exited $rc"
+          claims || fail "a good install does not claim .burl, so the mime assertions below cannot see one"
+          uninstall; nothing_left "a dead install re-run, then uninstalled"
+          ! claims || fail "after --uninstall the mime cache still claims .burl"
+
+          # 2. An upgrade that dies the same way, after the old install is
+          #    out and the new PREFIX files are in: the old registration's
+          #    databases are rebuilt, and it is re-runnable and uninstallable.
+          run 9.9.9; [ $rc = 0 ] || fail "install 9.9.9 exited $rc"
+          run 9.9.10 XDG_DATA_HOME=$RO/share
+          [ $rc != 0 ] && grep -q 'Permission denied' out || fail "the upgrade did not die at the read-only data directory (exit $rc)"
+          grep -q 'burl-ui 9.9.10' $P/libexec/burl/burl-ui || fail "the upgrade died before copying, so this tests nothing"
+          [ ! -e $D/mime/packages/burl.xml ] || fail "the upgrade did not take the old registration out"
+          ! claims || fail "after a dead upgrade the mime cache still claims .burl for a registration that is gone"
+          run 9.9.10
+          [ $rc = 0 ] && grep -q 'burl-ui 9.9.10' out || fail "re-running a dead upgrade exited $rc"
+          run 9.9.10 XDG_DATA_HOME=$RO/share; [ $rc != 0 ] || fail "third death did not happen"
+          uninstall; nothing_left "a dead upgrade, uninstalled"
+          ! claims || fail "after a dead upgrade and --uninstall the mime cache still claims .burl"
+
+          # 3. A PREFIX a desktop entry cannot carry is refused before
+          #    anything is written; without the desktop entry it installs.
+          #    `&` and `|` are burl-3a's: sed read `&` as the match and
+          #    installed Exec=p@exec@q/bin/burl, with no warning.
+          for SP in "$TMPDIR/my apps" "$TMPDIR/p&q" "$TMPDIR/p|q" "$TMPDIR/p%q"; do
+            run 9.9.9 PREFIX="$SP"
+            [ $rc = 1 ] && grep -q 'holds a character a desktop entry cannot carry' out || fail "PREFIX '$SP': exit $rc"
+            [ ! -e "$SP" ] || fail "PREFIX '$SP' was refused only after writing to it"
+          done
+          SP="$TMPDIR/my apps"
+          run 9.9.9 PREFIX="$SP" BURL_NO_DESKTOP=1; [ $rc = 0 ] || fail "PREFIX with a space and BURL_NO_DESKTOP=1: exit $rc"
+          env PREFIX="$SP" dash ${../../install.sh} --uninstall > out 2>&1 || fail "--uninstall of PREFIX with a space"
+          [ -z "$(ls -A "$SP")" ] || fail "PREFIX with a space, uninstalled, holds: $(ls -A "$SP")"
+          # Every character the list allows reaches the Exec line intact.
+          OK="$TMPDIR/A.z_0+9-x"
+          run 9.9.9 PREFIX="$OK"; [ $rc = 0 ] || fail "PREFIX '$OK': exit $rc"
+          grep -qxF "Exec=$OK/bin/burl %u" $D/applications/burl.desktop || fail "Exec line for '$OK': $(grep Exec $D/applications/burl.desktop)"
+          env PREFIX="$OK" XDG_DATA_HOME=$D dash ${../../install.sh} --uninstall > out 2>&1 || fail "--uninstall of '$OK'"
+
+          echo "a dead install and a dead upgrade were each uninstallable and re-runnable, leaving nothing and no .burl claim; a PREFIX a desktop entry cannot carry was refused before any write, and one it can reached Exec intact" > $out
+        '';
+
+        # Which files burl claims once its mime type is registered (plan 282
+        # slice C; Paul, 2026-10-14: narrow it before strangers install).
+        # Read through GIO, which is what a file manager asks: `xdg-mime
+        # query filetype` on a generic desktop falls back to `file`, which
+        # never reads shared-mime-info and so cannot see a claim either way.
+        #
+        # The control runs the SAME instrument over the old rule (magic on
+        # "SQLite format 3", priority 60) and requires it to claim other.db
+        # -- otherwise "not claimed" could mean the instrument never sees
+        # our database at all.
+        burl-mime-claims = pkgs.runCommand "burl-mime-claims" {
+          nativeBuildInputs = [ pkgs.shared-mime-info pkgs.glib pkgs.sqlite ];
+        } ''
+          set -euo pipefail
+          export HOME=$TMPDIR/home XDG_DATA_DIRS=${pkgs.shared-mime-info}/share
+          sqlite3 other.db 'CREATE TABLE t (x)'
+          cp other.db places.sqlite
+          cp other.db note.burl
+          cp other.db notebook-renamed
+
+          content_type() { gio info -a standard::content-type "$1" | sed -n 's/^ *standard::content-type: //p'; }
+          register() { # register XML: a fresh XDG_DATA_HOME holding only it
+            export XDG_DATA_HOME=$TMPDIR/data-$2
+            mkdir -p $XDG_DATA_HOME/mime/packages
+            cp "$1" $XDG_DATA_HOME/mime/packages/burl.xml
+            # It exits 0 on a malformed file (measured: a `--` inside an XML
+            # comment), skipping the type silently, so its stderr is read.
+            update-mime-database $XDG_DATA_HOME/mime 2> umd.err
+            if grep -qi error umd.err; then echo "FAIL: $1 did not parse:"; cat umd.err; exit 1; fi
+          }
+
+          register ${../../ui/assets/burl-mime.xml} new
+          for f in note.burl other.db places.sqlite notebook-renamed; do echo "new rule: $f -> $(content_type $f)"; done
+          [ "$(content_type note.burl)" = application/x-burl ] || { echo "FAIL: a .burl is not application/x-burl"; exit 1; }
+          for f in other.db places.sqlite notebook-renamed; do
+            [ "$(content_type $f)" != application/x-burl ] || { echo "FAIL: burl claims $f"; exit 1; }
+          done
+
+          cat > old.xml <<'XML'
+          <?xml version="1.0" encoding="UTF-8"?>
+          <mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+            <mime-type type="application/x-burl">
+              <comment>burl knowledge base</comment>
+              <glob pattern="*.burl"/>
+              <magic priority="60"><match type="string" value="SQLite format 3" offset="0"/></magic>
+              <sub-class-of type="application/vnd.sqlite3"/>
+            </mime-type>
+          </mime-info>
+          XML
+          sed -i 's/^        //' old.xml
+          register old.xml old
+          echo "control, old rule: other.db -> $(content_type other.db)"
+          [ "$(content_type other.db)" = application/x-burl ] \
+            || { echo "FAIL: the instrument cannot see the old rule's claim, so the result above means nothing"; exit 1; }
+
+          echo "burl claims .burl and not other.db, places.sqlite or an extensionless notebook; the old rule claimed other.db" > $out
+        '';
+      };
+    };
+}
