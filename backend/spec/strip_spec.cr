@@ -265,6 +265,9 @@ describe Burl::Strip do
       # this did and reporting it would overstate what happened.
       report.attachments.should eq(0)
       count(destination, "shortcuts").should eq(1)
+      # But counted, beside the handles (#420): a shortcut is a path on
+      # this machine, so in the copy it is a row that can never open.
+      report.shortcuts.should eq(1)
 
       copy = Burl::Database.open(destination)
       begin

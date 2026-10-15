@@ -43,7 +43,7 @@ end
 # 0.5-1.8 ms. The magnitude in the full suite was not reproduced.
 #
 # So two changes, each sufficient against what was measured:
-# - `refused_at_once_ms` refuses once untimed and times the second,
+# - `refused_at_once_ms` refuses once, bounded, and times the second,
 #   identical refusal, so a one-off cost of running code for the first
 #   time (kcov's traps, or anything else of that kind) stays out of the
 #   window.
@@ -58,9 +58,13 @@ end
 # the scope's ms fails every "at once" example below.
 AT_ONCE_MS = Burl::Database::BUSY_TIMEOUT_MS / 5
 
-# A refusal timed after an untimed, identical one (see above).
+# A refusal timed after an identical warm-up refusal (see above). The
+# warm-up is bounded too, by the same 1 s (plan 285's "bounded blind
+# spot", lane-285b): a wait on only the FIRST scoped refusal of a
+# connection, a lazy initialisation on the write path say, was absorbed
+# untimed. kcov's first-run cost, around 200 ms, is well inside it.
 private def refused_at_once_ms(&) : Float64
-  expect_raises(Burl::WriteRefused) { yield }
+  refused_ms { yield }.should be < AT_ONCE_MS
   refused_ms { yield }
 end
 
@@ -166,10 +170,12 @@ describe "WriteTransaction.with_busy_timeout" do
         db.save
         notes.set_body(note.id, "one two")
         ms = holding_lock(db) do
-          # Untimed first, as `refused_at_once_ms` does.
-          expect_raises(Burl::Database::CheckpointBusy) do
-            Burl::WriteTransaction.with_busy_timeout(0) { db.save }
-          end
+          # Warmed up first, and that bounded too, as `refused_at_once_ms` does.
+          elapsed_ms do
+            expect_raises(Burl::Database::CheckpointBusy) do
+              Burl::WriteTransaction.with_busy_timeout(0) { db.save }
+            end
+          end.should be < AT_ONCE_MS
           elapsed_ms do
             expect_raises(Burl::Database::CheckpointBusy) do
               Burl::WriteTransaction.with_busy_timeout(0) { db.save }

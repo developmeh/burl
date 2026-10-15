@@ -468,16 +468,25 @@ module Burl
     # Writes an archived note's row and blocks without asking `ReadOnly`:
     # this is `ReadOnly::Bypass::Checkout`, a replay of a tree that
     # existed, named there so the exceptions can be enumerated.
+    #
+    # Every scalar the note object carries is written, `archived` and
+    # `extension` included (plan 285, lane-285b). Until 2026-10-14 those
+    # two were left as they were, so a revert across an archive, or an
+    # extension change, rebuilt a tree that was not the target, and the
+    # equality gate refused it ("rebuilt to X, not Y";
+    # `checkout_archive_spec.cr`).
     private def self.upsert(pass : Pass, hash : String, parent_id : Int64?) : Nil
       note = pass.store.note_object(hash)
       pass.wanted << note.stable_id
       id = pass.ids[note.stable_id]?
+      archived = note.archived ? 1 : 0
       if id
         unless pass.hashes[id]? == hash
-          pass.conn.exec(<<-SQL, parent_id, note.sort_key, note.title, note.icon, note.format, note.rich_spans, id)
+          pass.conn.exec(<<-SQL, parent_id, note.sort_key, note.title, note.icon, note.format, note.extension, note.rich_spans, archived, id)
             UPDATE notes
             SET parent_id = :parent_id, sort_key = :sort_key, title = :title,
-                icon = :icon, format = :format, rich_spans = :rich_spans
+                icon = :icon, format = :format, extension = :extension,
+                rich_spans = :rich_spans, archived = :archived
             WHERE id = :id
             SQL
           pass.rewrite << {id, note}
@@ -485,9 +494,9 @@ module Burl
       else
         # Body starts empty and is materialised by the block triggers as
         # the blocks land — the same path every ordinary writer takes.
-        pass.conn.exec(<<-SQL, parent_id, note.sort_key, note.title, note.icon, note.format, note.rich_spans, note.stable_id)
-          INSERT INTO notes (parent_id, sort_key, title, body, icon, format, rich_spans, stable_id)
-          VALUES (:parent_id, :sort_key, :title, '', :icon, :format, :rich_spans, :stable_id)
+        pass.conn.exec(<<-SQL, parent_id, note.sort_key, note.title, note.icon, note.format, note.extension, note.rich_spans, archived, note.stable_id)
+          INSERT INTO notes (parent_id, sort_key, title, body, icon, format, extension, rich_spans, archived, stable_id)
+          VALUES (:parent_id, :sort_key, :title, '', :icon, :format, :extension, :rich_spans, :archived, :stable_id)
           SQL
         id = pass.conn.scalar("SELECT last_insert_rowid()").as(Int64)
         pass.ids[note.stable_id] = id

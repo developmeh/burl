@@ -106,21 +106,47 @@ module Burl
     # gets, and the two differ by however well the content compressed.
     # `raw_bytes` is the original total, which is what the handles still
     # claim and what a re-hydration would have to fetch.
+    #
+    # `shortcuts` counts the copy's shortcuts (#420): attachments that are
+    # a path on this machine, which no copy carries. Strip leaves them as
+    # they are, since there are no bytes to strip, so they are counted
+    # rather than stripped, beside `handles`, because a person carrying
+    # the copy elsewhere has rows there that can never open.
     record Report,
       attachments : Int32,
       handles : Int32,
       collapsed : Int32,
       bytes : Int64,
-      raw_bytes : Int64 do
+      raw_bytes : Int64,
+      shortcuts : Int32 do
       def to_json(json : JSON::Builder) : Nil
         json.object do
           json.field "attachments", attachments
           json.field "handles", handles
+          json.field "shortcuts", shortcuts
           json.field "collapsed", collapsed
           json.field "bytes_left_behind", bytes
           json.field "bytes_named", raw_bytes
         end
       end
+    end
+
+    # The sentence every surface that publishes a copy says when the copy
+    # carries shortcuts (#420): the CLI's snapshot, the export footer,
+    # and Save As. Nil for none: a field saying "0 shortcuts" is one most
+    # people never need and it costs the tail of every message.
+    def self.shortcuts_sentence(count : Int32) : String?
+      return nil if count == 0
+      if count == 1
+        "1 shortcut points at a file on this machine and does not travel with the copy"
+      else
+        "#{count} shortcuts point at files on this machine and do not travel with the copy"
+      end
+    end
+
+    # How many shortcuts a database holds: a path each, on this machine.
+    def self.shortcut_count(db : DB::Database | DB::Connection) : Int32
+      db.scalar("SELECT count(*) FROM shortcuts").as(Int64).to_i32
     end
 
     # Strips `path` in place and says what it did.
@@ -170,7 +196,8 @@ module Burl
             handles: cnn.scalar("SELECT count(*) FROM files").as(Int64).to_i32,
             collapsed: collapsed,
             bytes: chunked_bytes + promoted_bytes,
-            raw_bytes: chunked_raw + promoted_raw)
+            raw_bytes: chunked_raw + promoted_raw,
+            shortcuts: Strip.shortcut_count(cnn))
         end
 
         # Outside the transaction because SQLite forbids `VACUUM` inside

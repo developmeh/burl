@@ -685,6 +685,46 @@ describe Burl::CLI do
       end
     end
 
+    # #420: a shortcut is a path on this machine, so the copy has a row
+    # that can never open. Every snapshot counts them, stripped or not,
+    # and says what they are when there are any.
+    {false, true}.each do |without|
+      it "counts shortcuts and says they do not travel (#{without ? "stripped" : "whole"})" do
+        with_scratch_path do |path|
+          with_scratch_path do |destination|
+            db = Burl::Database.create(path)
+            note = Burl::Notes.new(db.db).create(nil, "Alpha", body: "one")
+            Burl::Attachments.new(db.db).add_shortcut(note.id, "/home/somebody/talk.pdf")
+            db.save
+            db.close
+
+            run = without ? cli("snapshot", path, destination, "--without-attachments=true") : cli("snapshot", path, destination)
+            run.status.should eq(Burl::CLI::OK)
+
+            reported = JSON.parse(run.stdout)
+            reported["shortcuts"].as_i.should eq(1)
+            reported["shortcuts_note"].as_s.should eq("1 shortcut points at a file on this machine and does not travel with the copy")
+            reported["attachments"]["shortcuts"].as_i.should eq(1) if without
+          end
+        end
+      end
+    end
+
+    it "says nothing about shortcuts when there are none" do
+      with_scratch_path do |path|
+        with_scratch_path do |destination|
+          db = Burl::Database.create(path)
+          Burl::Notes.new(db.db).create(nil, "Alpha", body: "one")
+          db.save
+          db.close
+
+          reported = JSON.parse(cli("snapshot", path, destination).stdout)
+          reported["shortcuts"].as_i.should eq(0)
+          reported["shortcuts_note"]?.should be_nil
+        end
+      end
+    end
+
     it "refuses a destination that already exists, before writing anything" do
       with_scratch_path do |path|
         with_scratch_path do |destination|

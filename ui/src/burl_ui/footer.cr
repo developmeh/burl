@@ -438,6 +438,15 @@ module Burl
         %("#{filename}" is absent#{SEPARATOR}this copy was exported without attachment bytes)
       end
 
+      # `could not open "talk.pdf" - /home/me/talks/talk.pdf is not there`
+      # (#420): a shortcut or linked file whose path on this machine has
+      # nothing at it. The path, not just the name, because the path is
+      # the thing the person can go and check, and it is the one fact the
+      # row does not show.
+      def self.attachment_not_there(filename : String, path : String) : String
+        %(could not open "#{filename}"#{SEPARATOR}#{path} is not there)
+      end
+
       # `wrote notes-light.burl - 2 attachments left behind - 262.1 KB ->
       # 226.9 KB` (#336, ADR-0037), the acknowledgement for *File >
       # Export without attachments...*.
