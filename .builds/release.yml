@@ -38,7 +38,7 @@ secrets:
 # cache.nixos.org does not: crystal-1.21.0 from our overlay (nix/crystal-pr)
 # and burl's own outputs. Built from source, crystal's --release compile is
 # killed for memory on this VM (job #1910803, v1.64.0's first attempt).
-# Paul pushes the closure from his machine before tagging; the image trusts
+# `just release` pushes that closure before it tags; the image trusts
 # the build user, so these settings are honoured.
 environment:
   NIX_CONFIG: |

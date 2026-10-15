@@ -1514,6 +1514,31 @@ release version notes:
       exit 1
     fi
 
+    # The tag build on builds.sr.ht substitutes from ninjapanzer-cache
+    # (.builds/release.yml's NIX_CONFIG) rather than compiling: built
+    # from source there, crystal-1.21.0 is killed for memory (#1910803,
+    # v1.64.0's first attempt). So the cache has to hold exactly what
+    # that job builds, pushed BEFORE the tag that starts it. cachix
+    # authenticates from its own config (~/.config/cachix); this recipe
+    # never reads the token. Read back over HTTP afterwards, because a
+    # push that reports success is an actor, and the narinfo is the
+    # artefact the job will ask for.
+    cache=ninjapanzer-cache
+    command -v cachix >/dev/null || { echo "cachix is not on PATH; the tag build would compile crystal and die for memory. Not tagged." >&2; exit 1; }
+    release_paths="$(nix build --no-link --print-out-paths \
+      .#checks.x86_64-linux.burl-dist-gate-control \
+      .#packages.x86_64-linux.burl-dist-linux)" || { echo "the release closure did not build. Not tagged." >&2; exit 1; }
+    # shellcheck disable=SC2086 # one store path per word
+    cachix push "$cache" $release_paths || { echo "cachix push to $cache failed. Not tagged." >&2; exit 1; }
+    for p in $release_paths; do
+      h="$(basename "$p" | cut -d- -f1)"
+      if ! curl -fsS -o /dev/null "https://$cache.cachix.org/$h.narinfo"; then
+        echo "$p is not readable from https://$cache.cachix.org after the push; the tag build would compile it. Not tagged." >&2
+        exit 1
+      fi
+    done
+    echo "release closure in $cache: $(echo $release_paths | wc -w) path(s), each read back"
+
     git tag -a --cleanup=verbatim -F "$notes" "$tag" || exit 1
 
     # The point of the recipe. `--cleanup=verbatim` is a promise, and an
