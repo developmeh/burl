@@ -390,6 +390,9 @@
         #     to @executable_path/../Frameworks, leaves libSystem alone,
         #     drops the store rpath, and the gate then passes;
         #   - relocate.sh refuses two different libraries of one name;
+        #   - an Apple-style libiconv, which re-exports libcharset, is left
+        #     to /usr/lib and not copied, and with that switched off is
+        #     refused by name rather than by llvm-install-name-tool;
         #   - the gate refuses fat and fat64 files, and sees a weak load;
         #   - a store library's @loader_path neighbour is copied too, and
         #     the gate refuses an app where it was not;
@@ -496,6 +499,41 @@
           mkapp clash.app; cp exe2 clash.app/Contents/MacOS/burl-mcp
           rc=0; bash ${./macos/relocate.sh} clash.app 2> e || rc=$?
           [ $rc = 1 ] && grep -q 'two libraries named libb.dylib' e || { cat e; fail "relocate did not refuse two libb.dylib (exit $rc)"; }
+
+          # Apple's libiconv, as nixpkgs ships it on darwin (Paul's first
+          # package-macos-app run, 2026-10-15): libiconv.2.dylib re-exports
+          # libcharset.1.dylib, llvm-install-name-tool refuses any file with
+          # that load command, and libxml2 loads libiconv too. relocate.sh
+          # points both references at /usr/lib and copies only libxml2.
+          I=$st/ffff-libiconv/lib X=$st/gggg-libxml2/lib
+          mkdir -p $I $X
+          echo 'int charset_x(void){return 5;}' > cs.c
+          echo 'int iconv_x(void){return 6;}' > iv.c
+          echo 'int iconv_x(void); int xml_x(void){return iconv_x();}' > xm.c
+          echo 'int xml_x(void); int iconv_x(void); int charset_x(void); int main(void){return xml_x()+iconv_x()+charset_x();}' > m5.c
+          clang $T -shared -Wl,-install_name,$I/libcharset.1.dylib -o $I/libcharset.1.dylib cs.c
+          clang $T -shared -Wl,-install_name,$I/libiconv.2.dylib -o $I/libiconv.2.dylib iv.c -Wl,-reexport_library,$I/libcharset.1.dylib
+          clang $T -shared -Wl,-install_name,$X/libxml2.16.dylib -o $X/libxml2.16.dylib xm.c $I/libiconv.2.dylib
+          clang $T -Wl,-e,_main -o exe5 m5.c $X/libxml2.16.dylib $I/libiconv.2.dylib
+          llvm-otool -l $I/libiconv.2.dylib | grep -q 'cmd LC_REEXPORT_DYLIB' || fail "the fixture's libiconv carries no LC_REEXPORT_DYLIB"
+          cp $I/libiconv.2.dylib int-probe.dylib; chmod u+w int-probe.dylib
+          rc=0; llvm-install-name-tool -id x int-probe.dylib 2> e || rc=$?
+          [ $rc != 0 ] && grep -q 'unsupported load command (cmd=0x8000001f)' e \
+            || { cat e; fail "llvm-install-name-tool rewrote a re-exporting library (exit $rc): Paul's failure no longer reproduces here, so revisit SYSTEM_DYLIBS"; }
+          mkapp iconv.app; cp exe5 iconv.app/Contents/MacOS/burl; cp exe5 iconv.app/Contents/MacOS/burl-mcp
+          # Not left to the system, it is refused by name before llvm's
+          # opaque error.
+          cp -R iconv.app iconv-copied.app
+          rc=0; SYSTEM_DYLIBS= bash ${./macos/relocate.sh} iconv-copied.app 2> e || rc=$?
+          [ $rc = 1 ] && grep -q "libiconv.2.dylib ($I/libiconv.2.dylib) re-exports a library (LC_REEXPORT_DYLIB)" e \
+            || { cat e; fail "relocate did not refuse to copy a re-exporting libiconv (exit $rc)"; }
+          bash ${./macos/relocate.sh} iconv.app > out
+          cat out; grep -q 'left to the system: libiconv.2.dylib$' out || fail "relocate did not report libiconv as left to the system"
+          bash ${./macos/gate.sh} iconv.app
+          [ "$(ls iconv.app/Contents/Frameworks | tr '\n' ' ')" = "libxml2.16.dylib " ] || fail "iconv.app's Frameworks holds $(ls iconv.app/Contents/Frameworks)"
+          for x in MacOS/burl MacOS/burl-mcp Frameworks/libxml2.16.dylib; do
+            llvm-otool -L iconv.app/Contents/$x | grep -q '^[[:space:]]*/usr/lib/libiconv.2.dylib ' || fail "$x does not load /usr/lib/libiconv.2.dylib"
+          done
 
           # --- the scripts shipped in the app, run by dash -------------------
           export HOME=$TMPDIR/home

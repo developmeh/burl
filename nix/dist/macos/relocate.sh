@@ -10,6 +10,22 @@
 #                             tested, on Linux over synthetic Mach-O.
 #   STORE_DIR                 default /nix/store; a fixture points it
 #                             elsewhere.
+#   SYSTEM_DYLIBS             default "libiconv.2.dylib libcharset.1.dylib":
+#                             store libraries that are NOT copied; every
+#                             reference to one is rewritten to
+#                             /usr/lib/<name>, the copy macOS ships.
+#
+# Why libiconv is left to the system (lane-macbundle, 2026-10-15, Paul's
+# first package-macos-app run failed on it). nixpkgs' darwin libiconv is
+# Apple's own libiconv-115 release, the library /usr/lib/libiconv.2.dylib
+# is, and burl needs only POSIX iconv_open/iconv/iconv_close from it
+# (Crystal's lib_c/aarch64-darwin/c/iconv.cr, and libxml2's imports).
+# Copying it is wrong twice over: libiconv.2.dylib re-exports libcharset
+# (LC_REEXPORT_DYLIB, 0x8000001f), which llvm-install-name-tool refuses
+# to rewrite at all ("unsupported load command"), and it bakes its own
+# store path in as strings, to dlopen its converters from lib/i18n and
+# read share/i18n/esdb -- paths a copy in Frameworks would still look
+# in, on a Mac with no /nix, and which no load command shows the gate.
 #
 # Every executable lives in Contents/MacOS, so @executable_path means
 # the same directory for each of them, and for every library they load.
@@ -22,15 +38,17 @@
 # caller re-signs every Mach-O afterwards (nixpkgs' signIfRequired).
 #
 # Refuses, naming the library, when a store reference cannot be
-# resolved, when one resolves outside both the app and the store, and
-# when two different store libraries share a file name (one Frameworks/
-# directory cannot hold both).
+# resolved, when one resolves outside both the app and the store, when
+# two different store libraries share a file name (one Frameworks/
+# directory cannot hold both), and when a library it would copy carries
+# LC_REEXPORT_DYLIB (llvm-install-name-tool cannot rewrite it).
 set -euo pipefail
 
 app=${1:?usage: relocate.sh APP}
 OTOOL=${OTOOL:-llvm-otool}
 INT=${INSTALL_NAME_TOOL:-llvm-install-name-tool}
 STORE_DIR=${STORE_DIR:-/nix/store}
+SYSTEM_DYLIBS=${SYSTEM_DYLIBS-libiconv.2.dylib libcharset.1.dylib}
 fw="$app/Contents/Frameworks"
 mkdir -p "$fw"
 
@@ -61,6 +79,7 @@ while IFS= read -r f; do is_macho "$f" && queue+=("$f"); done < <(find "$app/Con
 realapp=$(cd "$app" && pwd -P)
 declare -A origin # Frameworks name -> the store path it was copied from
 declare -A from   # Frameworks name -> the directory it was loaded from there
+declare -A system=() # SYSTEM_DYLIBS names pointed at /usr/lib
 # What @loader_path meant for F where it came from: the store directory
 # of a library copied into Frameworks, and F's own directory otherwise.
 loaddir() {
@@ -114,10 +133,17 @@ while [ "$i" -lt "${#queue[@]}" ]; do
     "$STORE_DIR"/* | "$(readlink -f "$STORE_DIR")"/*) ;;
     *) die "$(basename "$f"): $ref resolves to $real, which is neither in the app nor in $STORE_DIR" ;;
     esac
+    if [[ " $SYSTEM_DYLIBS " == *" $name "* ]]; then
+      "$INT" -change "$ref" "/usr/lib/$name" "$f"
+      system[$name]=1
+      continue
+    fi
     if [ -n "${origin[$name]:-}" ]; then
       [ "${origin[$name]}" = "$real" ] ||
         die "two libraries named $name: ${origin[$name]} and $real; one Frameworks/ cannot hold both"
     elif [ "$src" != "$fw/$name" ]; then
+      ! "$OTOOL" -l "$src" | grep -q 'cmd LC_REEXPORT_DYLIB' ||
+        die "$name ($real) re-exports a library (LC_REEXPORT_DYLIB), which $INT cannot rewrite; leave it to the system with SYSTEM_DYLIBS if macOS ships it, or relink it"
       origin[$name]=$real
       from[$name]=$(dirname "$src")
       cp -L "$src" "$fw/$name"
@@ -132,4 +158,4 @@ while [ "$i" -lt "${#queue[@]}" ]; do
     case "$r" in "$STORE_DIR"/*) "$INT" -delete_rpath "$r" "$f" ;; esac
   done
 done
-echo "relocate: ${#queue[@]} Mach-O file(s) rewritten; ${#origin[@]} librar(ies) copied into Contents/Frameworks"
+echo "relocate: ${#queue[@]} Mach-O file(s) rewritten; ${#origin[@]} librar(ies) copied into Contents/Frameworks; left to the system: ${!system[*]}"
