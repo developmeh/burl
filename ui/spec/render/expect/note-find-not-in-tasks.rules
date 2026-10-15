@@ -1,0 +1,8 @@
+# Plan 410's backlog (burl-3a's N1 re-review; lane-smallfix): Ctrl+F's bar
+# lives over the tree and the editor only, and the TASKS view is neither,
+# so the bar does not open there, and a key typed after it never reaches
+# the bar's field (it used to hold the "o" with the bar shut, and offer it
+# selected at the next Ctrl+F).
+mode Tasks
+note_find_open false
+note_find_query

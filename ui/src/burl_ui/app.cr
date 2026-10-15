@@ -4486,14 +4486,33 @@ module Burl
       # rescue is a backstop against a rejected drop, not the expected
       # path -- same "caller shows a rejected-drop, not a crash" contract
       # `move_selected_to`'s own comment documents.
+      #
+      # A drop that moves nothing writes nothing (plan 285's backlog,
+      # burl-ff's pass on lane-busy2): a drop back between the note's own
+      # neighbours, under its own parent, is not a move at all, so it
+      # neither rewrites the sort key nor pushes an undo entry, and the
+      # footer stays as it was. And the tail is armed only when
+      # `move_selected_to` says it moved something, as the keyboard's
+      # indent, outdent and reorder already do (an archived note dropped
+      # inside the Archive moves nothing either).
       private def commit_drag(target : RaylibWidgets::TreeView::DropTarget(Note)?) : Nil
         return unless target
+        return if (row = @tree.selected_row) && drop_in_place?(row.item, target)
         key = @notes.sort_key_between(target.prev_sibling.try(&.sort_key), target.next_sibling.try(&.sort_key))
         begin
-          @ctl.move_selected_to(target.parent_id, key)
-          @tail_autosaver.edited
+          @tail_autosaver.edited if @ctl.move_selected_to(target.parent_id, key)
         rescue Notes::CycleError
         end
+      end
+
+      # Whether `target` is the gap `note` already sits in: the same
+      # parent, and the same siblings either side of it.
+      private def drop_in_place?(note : Note, target : RaylibWidgets::TreeView::DropTarget(Note)) : Bool
+        return false unless target.parent_id == note.parent_id
+        siblings = @notes.children(note.parent_id).reject { |n| n.id == note.id }
+        before = siblings.reverse_each.find { |n| n.sort_key < note.sort_key }
+        after = siblings.find { |n| n.sort_key > note.sort_key }
+        target.prev_sibling.try(&.id) == before.try(&.id) && target.next_sibling.try(&.id) == after.try(&.id)
       end
 
       # Abandons an in-progress drag, leaving the tree exactly as it was.

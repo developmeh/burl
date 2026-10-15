@@ -1,0 +1,14 @@
+# Plan 285's backlog (burl-ff's pass on lane-busy2): a drag dropped
+# where it started moves nothing, so the footer stays as it was --
+# "saved", not "unsaved" (lane-smallfix). "Examples" (row 2, y 57) is
+# picked up and dropped back into its own gap at its own depth (x 30);
+# the tree is unchanged.
+mode Tree
+rows 6
+row 1 title Getting started
+row 1 depth 1
+row 2 title Examples
+row 2 depth 1
+row 3 title A nested note
+row 3 depth 2
+footer_save saved 14:32
