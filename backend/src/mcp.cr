@@ -48,10 +48,20 @@ end
 
 def usage
   STDERR.puts "usage: burl-mcp PATH.burl"
+  STDERR.puts "       burl-mcp --version"
   STDERR.puts
   STDERR.puts "Serves the Model Context Protocol over stdin/stdout against"
   STDERR.puts "an existing burl database. Launched by an MCP client, not by hand."
   exit 1
+end
+
+# Plan 282 slice A: "which version is installed" must answer without a
+# database or a client. Stdout is safe here: a client never passes this
+# flag, so no JSON-RPC stream exists yet to corrupt. Same shape as
+# `burl-ui --version`.
+if ARGV == ["--version"] || ARGV == ["-v"]
+  puts "burl-mcp #{Burl::VERSION}"
+  exit 0
 end
 
 path = ARGV[0]?

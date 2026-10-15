@@ -829,13 +829,27 @@ Burl::Runtime.assert_default_context_has_one_scheduler!
 # vendor library to dlopen, because it only looks in NixOS's
 # /run/opengl-driver/lib. Running through `packages.burl-ui` or the
 # devShell fixes that; running the bare binary does not.
+#
+# Outside nix (plan 282 slice A's distributable) none of that applies:
+# the binary loads the host's own libGL.so.1, so the likely cause is a
+# missing Mesa package, and the advice is the distro's package manager.
+# The two are told apart by where the running binary lives.
 unless Raylib.window_ready?
   STDERR.puts "burl: could not open a window -- no usable OpenGL framebuffer config."
   {% if flag?(:linux) %}
-    STDERR.puts "  This is usually a missing GL vendor library, not a missing GPU."
-    STDERR.puts "  Check that LD_LIBRARY_PATH contains a directory holding libGLX_mesa.so.0"
-    STDERR.puts "  (currently: #{ENV["LD_LIBRARY_PATH"]? || "unset"})."
-    STDERR.puts "  Run the wrapped `burl-ui` from packages.burl-ui, or use `nix develop`."
+    if Burl::UI::Bundled.executable.try(&.starts_with?("/nix/store/"))
+      STDERR.puts "  This is usually a missing GL vendor library, not a missing GPU."
+      STDERR.puts "  Check that LD_LIBRARY_PATH contains a directory holding libGLX_mesa.so.0"
+      STDERR.puts "  (currently: #{ENV["LD_LIBRARY_PATH"]? || "unset"})."
+      STDERR.puts "  Run the wrapped `burl-ui` from packages.burl-ui, or use `nix develop`."
+    else
+      STDERR.puts "  This is usually a missing OpenGL driver package, not a missing GPU."
+      STDERR.puts "  burl uses the system's libGL.so.1 and Mesa drivers. To install them:"
+      STDERR.puts "    Debian/Ubuntu: sudo apt install libgl1 libgl1-mesa-dri"
+      STDERR.puts "    Fedora:        sudo dnf install mesa-libGL mesa-dri-drivers"
+      STDERR.puts "    Arch:          sudo pacman -S mesa"
+      STDERR.puts "  burl needs X11 or XWayland (DISPLAY is #{ENV["DISPLAY"]?.presence || "unset"})."
+    end
     STDERR.puts "  With no display at all, try: xvfb-run -a burl-ui"
   {% end %}
   app.db.close

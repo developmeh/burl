@@ -188,6 +188,9 @@
         buildInputs = [ pkgs.sqlite pkgs.cmark-gfm ];
         buildPhase = ''
           ${vendorShards}
+          # Plan 282 slice A: `burl-backend --version` reads this, as
+          # burl-mcp's build above does; unset, it would say `dev`.
+          export BURL_VERSION=${burlVersion}
           crystal build src/backend.cr -o burl-backend --release
         '';
         installPhase = ''

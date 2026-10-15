@@ -3,6 +3,7 @@ require "raylib-cr/raygui"
 require "./settings"
 require "./fonts_charset"
 require "./fonts_face"
+require "./bundled"
 
 module Burl
   module UI
@@ -92,15 +93,18 @@ module Burl
       # than failing to build.
       COMPILED_IN_PATH = {{ env("BURL_UI_FONT_PATH") || "" }}
 
-      # Runtime override first, compile-time default second, nothing
-      # third. `BURL_UI_FONT_PATH` in the environment is a real override
-      # for a real user (or the render harness, or anyone checking how
-      # a different face looks) — the same testability pattern
-      # `BURL_UI_SETTINGS`/`SCREENSHOT`/`MANIFEST`/`SCRIPT` already use,
-      # which is why it deliberately shares the variable name with the
-      # build-time one instead of inventing a second.
+      # Runtime override first, then a face shipped beside the executable
+      # (`Bundled`, plan 282 slice A: a distributable with no `/nix`), then
+      # the compile-time default, then nothing. `BURL_UI_FONT_PATH` in the
+      # environment is a real override for a real user (or the render
+      # harness, or anyone checking how a different face looks) — the
+      # same testability pattern `BURL_UI_SETTINGS`/`SCREENSHOT`/
+      # `MANIFEST`/`SCRIPT` already use, which is why it deliberately
+      # shares the variable name with the build-time one instead of
+      # inventing a second.
       def self.default_path : String?
-        ENV["BURL_UI_FONT_PATH"]?.presence || COMPILED_IN_PATH.presence
+        ENV["BURL_UI_FONT_PATH"]?.presence || Bundled.file("fonts", "DejaVuSans.ttf") ||
+          COMPILED_IN_PATH.presence
       end
 
       # `CODEPOINTS` — the charset the atlas bakes — lives in
@@ -112,7 +116,8 @@ module Burl
       BOLD_COMPILED_IN_PATH = {{ env("BURL_UI_FONT_BOLD_PATH") || "" }}
 
       def self.bold_default_path : String?
-        ENV["BURL_UI_FONT_BOLD_PATH"]?.presence || BOLD_COMPILED_IN_PATH.presence
+        ENV["BURL_UI_FONT_BOLD_PATH"]?.presence || Bundled.file("fonts", "DejaVuSans-Bold.ttf") ||
+          BOLD_COMPILED_IN_PATH.presence
       end
 
       # A second atlas, at the same size, for text that is actually
@@ -159,13 +164,15 @@ module Burl
       OBLIQUE_COMPILED_IN_PATH = {{ env("BURL_UI_FONT_OBLIQUE_PATH") || "" }}
 
       def self.oblique_default_path : String?
-        ENV["BURL_UI_FONT_OBLIQUE_PATH"]?.presence || OBLIQUE_COMPILED_IN_PATH.presence
+        ENV["BURL_UI_FONT_OBLIQUE_PATH"]?.presence || Bundled.file("fonts", "DejaVuSans-Oblique.ttf") ||
+          OBLIQUE_COMPILED_IN_PATH.presence
       end
 
       BOLD_OBLIQUE_COMPILED_IN_PATH = {{ env("BURL_UI_FONT_BOLD_OBLIQUE_PATH") || "" }}
 
       def self.bold_oblique_default_path : String?
         ENV["BURL_UI_FONT_BOLD_OBLIQUE_PATH"]?.presence ||
+          Bundled.file("fonts", "DejaVuSans-BoldOblique.ttf") ||
           BOLD_OBLIQUE_COMPILED_IN_PATH.presence
       end
 
@@ -239,6 +246,18 @@ module Burl
       # as it did before plan note 255 slice 2.
       FALLBACK_DIR = {{ env("BURL_UI_FALLBACK_FONT_DIR") || "" }}
 
+      # Where one fallback face is: shipped beside the executable first
+      # (`Bundled`, plan 282 slice A), so a distributable with no `/nix`
+      # draws ツ and ಠ rather than `?`, then `FALLBACK_DIR`. Nil when
+      # neither has the file.
+      def self.fallback_file(file : String) : String?
+        if bundled = Bundled.file("fonts", file)
+          return bundled
+        end
+        full = File.join(FALLBACK_DIR, file)
+        full if !FALLBACK_DIR.empty? && File.exists?(full)
+      end
+
       # One face's atlas: `CODEPOINTS` from `path`, plus each of
       # `FALLBACKS`' codepoints from its own file, packed into ONE atlas
       # that raylib's unchanged `DrawTextEx` draws. With no fallback file
@@ -259,8 +278,9 @@ module Burl
       # DejaVu's by a pixel; plan note 255 accepts that.
       private def self.load_atlas(path : String) : Raylib::Font
         extras = FALLBACKS.compact_map do |(file, cps)|
-          full = File.join(FALLBACK_DIR, file)
-          {full, cps} if !FALLBACK_DIR.empty? && File.exists?(full)
+          if full = fallback_file(file)
+            {full, cps}
+          end
         end
         if extras.empty?
           return Raylib.load_font_ex(path, BASE_FONT_SIZE, CODEPOINTS.to_unsafe, CODEPOINTS.size)
