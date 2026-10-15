@@ -32,7 +32,7 @@ field_text scenario-light
 # frame valid in every other respect and say the opposite of what it
 # knows. Asserting the text here is what makes a reworded warning an
 # edit somebody has to justify.
-hint writes scenario-light.burl here without attachment bytes - lighter, and not a backup
+hint copies the notebook without attachment bytes, not a backup; 1 shortcut stays on this machine
 
 # The tree underneath is untouched and still selecting what it was: this
 # panel is a destination browser, so it lists directories only and has

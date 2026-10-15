@@ -11,7 +11,7 @@ field_text untitled-2
 field_caret 10
 field_selection 0 10
 
-hint writes untitled-2.burl here; double-click or Enter opens a folder
+hint copies the whole notebook
 
 # The database underneath is the one `new-database` created, and it is
 # **empty** -- zero rows where every other scenario in this suite

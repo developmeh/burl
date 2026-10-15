@@ -1,0 +1,4 @@
+mode FileBrowser
+
+# Markdown is the notes as text: no conflicts, no shortcuts, no history.
+hint writes the notes as they are now, with no history

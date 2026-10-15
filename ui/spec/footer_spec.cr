@@ -83,6 +83,22 @@ describe Burl::UI::Footer do
     end
   end
 
+  describe ".copy_carries" do
+    it "is empty when a copy carries neither conflicts nor shortcuts" do
+      Burl::UI::Footer.copy_carries(0, 0).should eq("")
+    end
+
+    it "names open conflicts and shortcuts, each pluralised" do
+      Burl::UI::Footer.copy_carries(1, 0).should eq(", including 1 open conflict")
+      Burl::UI::Footer.copy_carries(0, 1).should eq("; 1 shortcut stays on this machine")
+      Burl::UI::Footer.copy_carries(3, 2).should eq(", including 3 open conflicts; 2 shortcuts stay on this machine")
+    end
+
+    it "separates thousands, as the frames drew them" do
+      Burl::UI::Footer.copy_carries(1248, 37).should eq(", including 1,248 open conflicts; 37 shortcuts stay on this machine")
+    end
+  end
+
   describe ".human_size" do
     it "reports bytes below a kilobyte without a decimal" do
       Burl::UI::Footer.human_size(0_i64).should eq("0 B")

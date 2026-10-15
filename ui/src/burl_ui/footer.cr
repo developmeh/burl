@@ -739,6 +739,22 @@ module Burl
         conflicts == 1 ? "1 conflict" : "#{conflicts} conflicts"
       end
 
+      # What a copy carries beyond its notes, as the tail of a Save As or
+      # export hint (#420, #433): `, including 3 open conflicts; 2
+      # shortcuts stay on this machine`. Empty when there is neither, so
+      # the hint ends at "copies the whole notebook". Counts take a
+      # thousands separator: the frames drew 1,248 conflicts.
+      def self.copy_carries(conflicts : Int32, shortcuts : Int32) : String
+        carried = ""
+        if conflicts > 0
+          carried += ", including #{conflicts.format} open #{conflicts == 1 ? "conflict" : "conflicts"}"
+        end
+        if shortcuts > 0
+          carried += "; #{shortcuts.format} #{shortcuts == 1 ? "shortcut stays" : "shortcuts stay"} on this machine"
+        end
+        carried
+      end
+
       # `2 attachments`, `1 attachment` (#336). The third of these, on
       # the reasoning the pair above already settled: a shared
       # pluralise helper would need a second argument to be worth
