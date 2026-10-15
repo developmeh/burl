@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="600" height="1200" viewBox="0 0 600 1200" font-family="DejaVu Sans, sans-serif">
+  <rect width="600" height="1200" fill="#ffffff" stroke="#888" stroke-width="4"/>
+  <rect width="600" height="110" fill="#0079f1"/>
+  <text x="32" y="72" font-size="40" font-weight="bold" fill="#fff">ID-6 -- Phone: inbox</text>
+  <g font-size="30" fill="#222">
+    <rect x="32" y="150" width="536" height="120" rx="12" fill="#f4f4f4" stroke="#ccc"/><text x="56" y="222">Remark from Ana</text>
+    <rect x="32" y="300" width="536" height="120" rx="12" fill="#f4f4f4" stroke="#ccc"/><text x="56" y="372">Key linked: laptop</text>
+    <rect x="32" y="450" width="536" height="120" rx="12" fill="#f4f4f4" stroke="#ccc"/><text x="56" y="522">Answer: Use resvg</text>
+    <rect x="32" y="600" width="536" height="120" rx="12" fill="#f4f4f4" stroke="#ccc"/><text x="56" y="672">Fork came home</text>
+    <rect x="32" y="750" width="536" height="120" rx="12" fill="#f4f4f4" stroke="#ccc"/><text x="56" y="822">Remark reply</text>
+  </g>
+  <rect x="32" y="1060" width="536" height="100" rx="50" fill="#c07000"/>
+  <text x="300" y="1122" font-size="34" fill="#fff" text-anchor="middle">Mark all read</text>
+</svg>

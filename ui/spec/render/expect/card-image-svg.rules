@@ -1,0 +1,14 @@
+# Plan 418, Paul's ruling of 2026-10-14: in an embed card an SVG takes
+# #87's 8-row bound, "as every picture in a card". `phone.svg` is
+# 600x1200, quoted from A nested note into Second root note's card.
+# Under the body's bound (the pane's visible height) it drew 385x770 and
+# ran past the bottom of the pane (418's frame CARD-0); under 8 rows it
+# is 88x176, the size `card-image-markdown`'s PNGs are held to (frame
+# CARD-1). The paragraph after the card is then on screen.
+mode Tree
+selected 5
+format markdown
+attachments none
+links_out A nested note
+body_images phone.svg:drawn
+body_image_size phone.svg 88 176
