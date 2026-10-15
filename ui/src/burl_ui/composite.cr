@@ -31,7 +31,7 @@ module Burl
     # And why not raylib 5's `EnableEventWaiting`, which would be one
     # call and no texture: burl is not free to block on X11. The MCP
     # server writes to the same `.burl` while the app has it open and
-    # `App#update`'s `data_version` poll is what notices -- an external
+    # `App#update`'s `observed_version` poll is what notices -- an external
     # write generates no X11 event, so a window blocked in
     # `glfwWaitEvents` would sit stale until the user happened to touch
     # it. That is a failure this project has already met in the field.

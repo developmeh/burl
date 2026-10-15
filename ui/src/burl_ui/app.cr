@@ -1626,7 +1626,7 @@ module Burl
         # very first frame after a swap look like somebody else had
         # written -- reloading a tree that was just built and clearing an
         # undo stack that was just created.
-        @db_data_version = db.data_version
+        @db_data_version = db.observed_version
         @external_change_frame = -EXTERNAL_CHANGE_FRAMES
         # ...and for the same reason, #311's two: a run of unreadable
         # frames and a half-applied reload are both facts about the file
@@ -3293,11 +3293,11 @@ module Burl
       # match it?
       #
       # Two questions rather than one, because they have different costs.
-      # `Database#data_version` is one `PRAGMA` and answers "has
-      # *anything* changed" — cheap enough to sit beside the `stat` and
-      # the `COUNT(*)` already here. `#reload_from_disk!` reads every row
-      # and answers "has anything changed *that we are showing*", which
-      # is only worth asking once the first says maybe.
+      # `Database#observed_version` is one `PRAGMA` plus a counter and
+      # answers "has *anything* changed" — cheap enough to sit beside the
+      # `stat` and the `COUNT(*)` already here. `#reload_from_disk!` reads
+      # every row and answers "has anything changed *that we are
+      # showing*", which is only worth asking once the first says maybe.
       #
       # ## Why this reads a file that is sometimes not a database (#311)
       #
@@ -3325,12 +3325,18 @@ module Burl
       # and `WriteTransaction.open`.
       # Why: docs/design/app/external-change.md#pinned-snapshot
       #
+      # ## Why `observed_version` and not `data_version` (plan 284)
+      #
+      # The pragma never moves for this connection's own commits, and a
+      # drain received by the Serve panel is one: it runs on this very
+      # `@db`. `Database#observed_version` argues it and counts it.
+      #
       # `SQLite3::Exception` specifically, never a bare `rescue`: a nil
       # dereference inside the reload is a bug in burl, and
       # `Burl::Cli.run` already argues at length why a bug that prints one
       # tidy line is a bug nobody reports.
       private def detect_external_change! : Nil
-        version = @db.data_version
+        version = @db.observed_version
         if version == @db_data_version && !@reload_incomplete
           @torn_read_since = nil
           return
@@ -3447,7 +3453,7 @@ module Burl
         # it with the version unmoved -- counting at entry would count
         # those, and counting after the early return would count a torn
         # read once per retrying frame. Here the question asked is the
-        # one the field's name claims: did `PRAGMA data_version` move,
+        # one the field's name claims: did `#observed_version` move,
         # and did this session finish adopting the move.
         @db.note_external_change! if version != @db_data_version
         # Another writer may have moved a line an open note embeds (plan

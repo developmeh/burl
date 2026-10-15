@@ -24,7 +24,8 @@ module Burl
     # 0.2 points each, which is why neither is the headline.
     #
     # There is a second benefit that is not about CPU. `App#update`'s
-    # `data_version` poll is ~120 file-header reads a second at 60fps,
+    # `observed_version` poll (a `PRAGMA data_version` plus a counter)
+    # is ~120 file-header reads a second at 60fps,
     # and `Database#save`'s comment is explicit that a reader holding
     # neither the `flock` nor a SQLite lock is exposed to ADR-0011's
     # checkpoint-truncate-append window -- which is how a racing
