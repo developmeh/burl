@@ -353,6 +353,27 @@ check:
         printf '  %-22s  %s\n' "$name" "${verdict#burl-coverage: }"
         continue
       fi
+      # burl-dist-linux is the release tarball; its own log is tar and
+      # sha256sum. What it proves is the portability gate's verdict, which
+      # runs in the tree it packs (passthru `tree`) and is in THAT log.
+      # No such log, or a log with no verdict in it (gate.sh reworded, say),
+      # is the same fact as no log above, and counted so: the total must
+      # not read complete with no verdict behind it (burl-ff).
+      if [ "$name" = "burl-dist-linux" ]; then
+        if ! tree_log="$(nix log ".#checks.$system.$name.tree" 2>/dev/null)"; then
+          printf '  %-22s  no build log for its tree in this store -- substituted, or collected\n' "$name"
+          unreadable=$(( unreadable + 1 ))
+          continue
+        fi
+        verdict="$(printf '%s\n' "$tree_log" | grep -oE '[0-9]+ ELF file\(s\) need at most GLIBC_2\.[0-9]+ and name no /nix/store path' | tail -1)"
+        if [ -z "$verdict" ]; then
+          printf '  %-22s  no gate verdict in the log of its tree\n' "$name"
+          unreadable=$(( unreadable + 1 ))
+          continue
+        fi
+        printf '  %-22s  %s\n' "$name" "$verdict"
+        continue
+      fi
       examples="$(printf '%s\n' "$body" | grep -oE '[0-9]+ examples?, [0-9]+ failures?[^)]*' | tail -1)"
       scenarios="$(printf '%s\n' "$body" | grep -oE '[0-9]+ (of [0-9]+ )?render scenario\(s\) [a-z]+' | tail -1)"
       # ameba (#304) counts files and findings, not examples, so it gets
