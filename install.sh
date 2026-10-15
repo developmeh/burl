@@ -43,10 +43,10 @@ set -eu
 # Filled in on each release's own copy. Empty here: install the newest.
 BURL_PINNED_VERSION=""
 
-# burl's release signing key (minisign). Paul generates it and pastes the
-# public half here; until then signatures cannot be checked and the
-# install says so.
-BURL_MINISIGN_PUBKEY="REPLACE_WITH_MINISIGN_PUBLIC_KEY"
+# burl's release signing key (minisign, key id 8E362C9F2648BBC0). The
+# release build signs each tarball with its secret half; this public half
+# checks that signature when minisign is on PATH.
+BURL_MINISIGN_PUBKEY="RWTAu0gmnyw2jsOXKjmUCcuHrioPSGpr9dpLf9Lt9QOj9saiq/G2PUjF"
 
 GLIBC_FLOOR=2.39 # nix/dist/flake-module.nix's glibcFloorMinor
 REPO_URL="${BURL_REPO_URL:-https://git.sr.ht/~ninjapanzer/burl}"

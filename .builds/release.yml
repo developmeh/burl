@@ -19,7 +19,8 @@
 #   1. minisign -G -W -p minisign.pub -s burl-release.key
 #      (-W: no password, because a build cannot type one)
 #   2. Add burl-release.key at https://builds.sr.ht/secrets as a FILE
-#      secret, path ~/.burl-release-minisign.key, mode 600.
+#      secret, path minisign.key (relative paths land in the build's home,
+#      so the sign step reads ~/minisign.key), mode 400 or 600.
 #   3. Uncomment `secrets:` below and put that secret's UUID in it.
 #   4. Paste the public key's second line into install.sh's
 #      BURL_MINISIGN_PUBKEY and commit it.
@@ -31,8 +32,8 @@ packages:
   - nixos.minisign
 sources:
   - https://git.sr.ht/~ninjapanzer/burl
-# secrets:
-#   - 00000000-0000-0000-0000-000000000000  # PAUL: the minisign key's secret UUID
+secrets:
+  - c9d63030-a022-4f42-b924-a8626c2359ec  # the minisign release key, file secret "burl-minisign", installed at ~/minisign.key
 environment:
   NIX_CONFIG: "experimental-features = nix-command flakes"
 triggers:
@@ -62,7 +63,7 @@ tasks:
 
   - sign: |
       cd burl
-      bash .builds/release.sh sign ~/release ~/.burl-release-minisign.key
+      bash .builds/release.sh sign ~/release ~/minisign.key
 
   - upload: |
       cd burl
