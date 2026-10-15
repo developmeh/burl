@@ -410,8 +410,17 @@ module Burl
     # result set, so it is issued through `query_one` exactly as
     # `#add_sqlar` is. Both were outside a window and neither was in
     # #322's count of twenty-one (#322).
+    #
+    # **Stored absolute** (plan 284's backlog, lane-relpath). A relative
+    # path is resolved against this process's working directory now, at
+    # add time, because it means nothing later: it named a file relative
+    # to wherever burl-mcp was started when an agent attached it, and
+    # burl-ui resolved it against its own directory when the chip was
+    # clicked, which opened nothing, or a different file. Expanding is
+    # lexical, so the "never read or stat'd" property above still holds.
     def add_shortcut(note_id : Int64, external_path : String,
                      filename : String = File.basename(external_path)) : Attachment
+      external_path = File.expand_path(external_path)
       publishing(note_id, ReadOnly::Write::Attach) do |conn|
         conn.query_one(<<-SQL, note_id, filename, external_path) { |rs| Attachment.from_result_set(rs) }
           INSERT INTO shortcuts (note_id, filename, external_path)
