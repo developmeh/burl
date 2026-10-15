@@ -346,6 +346,10 @@ module Burl
         # The search drawer: the strip, or the completion box floating
         # above it. `App#handle_click` / `App#handle_right_click`.
         ClickDrawer
+        # A left press on a footer target that was drawn this frame:
+        # #457's marked-line count. `App#handle_click`, which asks it
+        # before every pane arm.
+        ClickFooter
         # A left press in the body pane. `App#handle_click`.
         ClickBody
         # Either button in the CONTEXT column. Both, because it is the
@@ -396,9 +400,19 @@ module Burl
                           left_pressed : Bool, right_pressed : Bool,
                           panes : Layout::Panes,
                           in_body_pane : Bool,
-                          on_search_surface : Bool) : TreePress
+                          on_search_surface : Bool,
+                          on_footer_target : Bool = false) : TreePress
         pressed = left_pressed || right_pressed
         return TreePress::ClickDrawer if pressed && on_search_surface
+        # The footer is below `content_h` and in no pane, so before this arm
+        # a press on one of its targets reached `#handle_tree_mouse`, which
+        # hit-tests the tree pane alone, and was dropped: a scripted
+        # `click:` reached `#handle_click` and passed, and a real pointer
+        # did nothing (#457's count; measured on the real display,
+        # `realdisplay/marked-count-gesture.sh`).
+        # Disjoint from the drawer's strip, so its place after it is order
+        # only. `on_footer_target` is false on any frame that drew no target.
+        return TreePress::ClickFooter if left_pressed && on_footer_target
         return TreePress::ClickBody if left_pressed && in_body_pane
         return TreePress::ClickContext if pressed && panes.context.contains?(x, y)
         TreePress::TreeMouse

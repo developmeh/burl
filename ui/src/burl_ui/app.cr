@@ -6066,10 +6066,14 @@ module Burl
           right_pressed: Raylib::MouseButton::Right.pressed?,
           panes: @panes,
           in_body_pane: in_body_pane?(mx, my),
-          on_search_surface: on_search_surface?(mx, my))
+          on_search_surface: on_search_surface?(mx, my),
+          on_footer_target: in_footer_marked?(mx, my))
         in PressRoute::TreePress::ClickDrawer
           handle_click(mx, my) if Raylib::MouseButton::Left.pressed?
           handle_right_click(mx, my) if Raylib::MouseButton::Right.pressed?
+          return
+        in PressRoute::TreePress::ClickFooter
+          handle_click(mx, my)
           return
         in PressRoute::TreePress::ClickBody
           handle_click(mx, my)
