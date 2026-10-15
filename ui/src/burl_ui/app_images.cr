@@ -201,15 +201,23 @@ module Burl
       # block walk writes and the inline walk reads.
       #
       # `Settings#image_scale_percent` then scales it (#261). That can
-      # only reduce, so the pane's own edge stays the ceiling.
+      # only reduce, so the text's right edge stays the ceiling.
       #
       # Inside an embed card the card's own text width is the edge
       # (`@card_image_width`, set by `#embed_rows`): the card wraps its
       # line at that width, and a picture wider than the words beside it
       # would run out of the band (plan 188, frame IMG-2's callout).
+      #
+      # Outside a card the bound is `#body_text_width`, the width the
+      # text wraps at, not the whole pane (plan 285, lane-imgclip). A
+      # picture is drawn from `#body_text_x`, which is in by the remark
+      # gutter on a markdown note, and the body's scissor stops at the
+      # pane's edge, so a picture fitted to the pane lost its right 16 px
+      # (burl-66, 2026-10-14: `body-image-indented`'s border cut;
+      # `body_image_right_edge` sees it).
       private def image_max_width : Int32
         InlineImages.scaled_bound(
-          @card_image_width || InlineImages.max_width(@body_pane_width, @md_indent),
+          @card_image_width || InlineImages.max_width(body_text_width, @md_indent),
           @settings.image_scale_percent_clamped)
       end
 

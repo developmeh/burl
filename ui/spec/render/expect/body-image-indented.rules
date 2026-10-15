@@ -1,14 +1,20 @@
 # #262: a banner three list levels in, measured against the width its
 # own line actually has.
 #
-# `body_image_size wide-card.png 180 45` is the whole assertion, and the
-# arithmetic behind it is worth writing down because two numbers of the
-# four are not obvious. The body pane here is 210 wide (`region body 400
-# 0 210 430`, which is what the *default* divider leaves -- the 390 in
-# other expectation files belongs to scenarios that drag it), a list
-# marker is 10 pixels, and this image is on the third level -- so
-# the line's indent is 30 and its width is 180. `InlineImages.fit` then
-# reduces 400x100 by 0.45 and rounds: 180x45.
+# `body_image_size wide-card.png 114 28` is the size assertion, and the
+# arithmetic behind it is worth writing down. The body pane here is 160
+# wide (`region body 400 0 160 430`), and a markdown note reserves the
+# 16 px remark gutter, so the text, and the picture with it, has 144. A
+# list marker is 10 pixels and this image is on the third level, so the
+# line's indent is 30 and its width is 114. `InlineImages.fit` then
+# reduces 400x100 to 114 wide, 28 tall.
+#
+# **Until lane-imgclip (plan 285, 2026-10-14) it was 130x32**, bounded by
+# the whole pane while drawn from the gutter in, so its right 16 px went
+# past the pane and the body's scissor cut them: the PNG's right border
+# never showed. `body_image_right_edge` below is the rule that sees it;
+# the size rule could not, since it reads the painted box. (The 180x45
+# this comment once gave was an older, wider default pane.)
 #
 # **Under #87's fixed 16px inset the same frame was 194x48**, four
 # pixels of margin past where every word on that line stops, drawn into
@@ -30,7 +36,8 @@ row 2 title Examples
 format markdown
 body_text - Screens\n  - Desktop\n    - ![Wide card](wide-card.png) and prose after it\n
 body_images wide-card.png:drawn
-body_image_size wide-card.png 130 32
+body_image_size wide-card.png 114 28
+body_image_right_edge wide-card.png
 # Six: two list items, the item the picture is on, the two rows reserved
 # under it (45 pixels is three `ROW_HEIGHT` rows, so two more than the
 # one it sits on), and the prose that no longer fits beside it. The
