@@ -68,6 +68,30 @@ describe Burl::UI::InlineImages do
         File.delete(path) if File.exists?(path)
       end
     end
+
+    # burl-3a's S1 on plan 418 slice 1, red before the fix: a text SVG
+    # edited in place very often keeps its length (`#ff0000` to
+    # `#00ff00`), so size alone served the old drawing. The times are
+    # set rather than waited for, as an editor's save would move them.
+    # The untouched read is the control that the key is otherwise stable.
+    it "re-keys a shortcut edited in place at the same size" do
+      path = File.tempname("burl-inline-image", ".svg")
+      File.write(path, %(<svg><rect fill="#ff0000"/></svg>))
+      begin
+        File.utime(Time.unix(1_000_000), Time.unix(1_000_000), path)
+        shortcut = attachment("frame.svg", Burl::Attachment::Kind::Shortcut, size: nil,
+          external_path: path)
+        before = Burl::UI::InlineImages::Key.for(shortcut)
+        Burl::UI::InlineImages::Key.for(shortcut).should eq before
+        size = File.size(path)
+        File.write(path, %(<svg><rect fill="#00ff00"/></svg>))
+        File.utime(Time.unix(1_000_001), Time.unix(1_000_001), path)
+        File.size(path).should eq size
+        Burl::UI::InlineImages::Key.for(shortcut).should_not eq before
+      ensure
+        File.delete(path) if File.exists?(path)
+      end
+    end
   end
 
   describe ".fit" do
@@ -213,5 +237,42 @@ describe Burl::UI::InlineImages do
       Burl::UI::InlineImages.rows(1, 22).should eq 1
       Burl::UI::InlineImages.rows(0, 22).should eq 1
     end
+  end
+end
+
+# Plan 418: an SVG is told apart by its extension, and fitted under the
+# bounds its caller hands it (Paul, 2026-10-14: the line's width and the
+# body pane's visible height, not #87's eight rows).
+describe "InlineImages for SVG" do
+  it "names .svg and .svgz in any case as SVG, and nothing else" do
+    {"a.svg" => true, "A.SVG" => true, "d.svgz" => true, "a.png" => false,
+     "svg" => false, "a.svg.png" => false, "a" => false}.each do |name, want|
+      Burl::UI::InlineImages.svg?(name).should eq(want), name
+    end
+  end
+
+  # Note 413's ID-0 is 1280 x 860; the default body pane is 800 wide.
+  it "fits a frame wider than its line to the line's width, aspect kept" do
+    Burl::UI::InlineImages.fit_svg(1280.0, 860.0, 800, 600).should eq({800, 538})
+  end
+
+  it "fits by height when the pane is the tighter bound" do
+    Burl::UI::InlineImages.fit_svg(1280.0, 860.0, 800, 300).should eq({447, 300})
+  end
+
+  it "fits a degenerate or non-finite size to nothing" do
+    Burl::UI::InlineImages.fit_svg(0.0, 10.0, 800, 600).should eq({0, 0})
+    Burl::UI::InlineImages.fit_svg(Float64::INFINITY, 10.0, 800, 600).should eq({0, 0})
+    Burl::UI::InlineImages.fit_svg(Float64::NAN, 10.0, 800, 600).should eq({0, 0})
+  end
+end
+
+# Paul, 2026-10-14: "Never larger than its own size". The control is a
+# frame larger than the line, which the same call reduces.
+describe "InlineImages.fit_svg on a small SVG" do
+  it "draws an SVG smaller than its line at its own size, not enlarged" do
+    Burl::UI::InlineImages.fit_svg(16.0, 16.0, 800, 600).should eq({16, 16})
+    Burl::UI::InlineImages.fit_svg(200.0, 100.0, 800, 600).should eq({200, 100})
+    Burl::UI::InlineImages.fit_svg(1600.0, 800.0, 800, 600).should eq({800, 400})
   end
 end

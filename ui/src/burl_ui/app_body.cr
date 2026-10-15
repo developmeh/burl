@@ -3827,6 +3827,8 @@ module Burl
           # safe for the cache to give them back. Every texture this
           # build fetches is pinned until the next one starts.
           @textures.begin_pass
+          @svg_trees.begin_pass
+          @svg_textures.begin_pass
           # `body_text`, not `@body_editor.text`: the three renderers
           # want the joined buffer and the memo next door already has
           # it. Deliberately *not* the `lines` the block is handed --

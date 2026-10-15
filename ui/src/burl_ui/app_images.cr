@@ -3,6 +3,7 @@ require "./attachment_refs"
 require "./inline_images"
 require "./inline_drops"
 require "./texture_cache"
+require "./svg_cache"
 
 module Burl
   module UI
@@ -109,6 +110,24 @@ module Burl
       @textures = TextureCache.new
 
       getter textures : TextureCache
+
+      # SVG attachments (plan 418): their parsed trees, and their rasters
+      # by width. Owned here for `@textures`' reasons, and emptied
+      # wherever it is.
+      #
+      # The fonts resvg draws with are loaded on the first SVG and kept:
+      # burl's own faces first, so an SVG asking for DejaVu Sans gets the
+      # face burl draws its text in, then the host's. Loading the host's
+      # costs 123 ms cold (measured 2026-10-14), which a note with no SVG
+      # never pays.
+      @svg_fonts : SvgRaster::Fonts? = nil
+      @svg_trees = SvgTrees.new
+      @svg_textures = SvgTextures.new
+
+      private def svg_fonts : SvgRaster::Fonts
+        @svg_fonts ||= SvgRaster::Fonts.new([Fonts.default_path, Fonts.bold_default_path,
+                                             Fonts.oblique_default_path, Fonts.bold_oblique_default_path].compact)
+      end
 
       # The pixel indent of the markdown block currently being laid out,
       # live only for the duration of one layout pass (ticket #262).
@@ -268,6 +287,10 @@ module Burl
             ImageFailure::Absent, size, face, strike)
           return
         end
+        if InlineImages.svg?(attachment.filename)
+          append_svg(spans, attachment, alt, size, face, strike)
+          return
+        end
         entry = @textures.get(attachment) { attachment_image_bytes(attachment) }
         case entry
         in ImageFailure
@@ -291,6 +314,46 @@ module Burl
               texture: entry.texture),
             action: @card_attachments ? embed_image_slot(attachment) : attachment_action_for(attachment))
         end
+      end
+
+      # An SVG attachment (plan 418), drawn into the same `SpanBox` a
+      # raster image is, under a different bound: the line's width as
+      # every image has, and the body pane's visible height in place of
+      # #87's eight rows (Paul, 2026-10-14: "Fit to the line's width, no
+      # row cap, at most the pane's height"). Note 413's frames are 1280
+      # wide with 11 px text, and eight rows would draw that text at
+      # 2.3 px. #261's scale reduces both bounds, as it does a photo's.
+      #
+      # Fitted from the parsed tree's natural size, then rasterised at
+      # that width rounded up to `SvgRaster::WIDTH_STEP` and drawn
+      # scaled down to it: the raster's width is in the cache key, so a
+      # resize makes a new one only when it crosses a step.
+      private def append_svg(spans : Array(StyledSpan), attachment : Burl::Attachment,
+                             alt : String, size : Int32, face : Fonts::Face, strike : Bool) : Nil
+        tree = @svg_trees.get(attachment, ->svg_fonts) { attachment_image_bytes(attachment) }
+        if tree.is_a?(ImageFailure)
+          spans << unavailable_image_span(alt, attachment.filename, tree, size, face, strike)
+          return
+        end
+        w, h = InlineImages.fit_svg(tree.natural_w, tree.natural_h, image_max_width, svg_max_height)
+        entry = w > 0 && h > 0 ? @svg_textures.get(attachment, tree, SvgRaster.raster_width(w)) : ImageFailure::Undecodable
+        if entry.is_a?(ImageFailure)
+          spans << unavailable_image_span(alt, attachment.filename, entry, size, face, strike)
+          return
+        end
+        spans << StyledSpan.new("", Raylib::WHITE, size,
+          box: SpanBox.new(dy: 0, w: w, h: h),
+          image: SpanImage.new(name: attachment.filename, state: IMAGE_STATE_DRAWN,
+            texture: entry.texture),
+          action: @card_attachments ? embed_image_slot(attachment) : attachment_action_for(attachment))
+      end
+
+      # The body pane's visible height, as #261's scale leaves it: what
+      # an SVG may be at most (Paul, 2026-10-14), so one frame never
+      # needs scrolling to see whole.
+      private def svg_max_height : Int32
+        InlineImages.scaled_bound(ROW_HEIGHT * body_visible_rows,
+          @settings.image_scale_percent_clamped)
       end
 
       # The named action for a thumbnail, or nil past the table's bound.

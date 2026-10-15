@@ -26,6 +26,7 @@
 #   SEED_DIR         directory of per-scenario .sql files      (optional)
 #   IMAGE_FIXTURE    the committed PNG `%IMAGE%` stands for   (optional)
 #   WIDE_FIXTURE     the committed PNG `%WIDE%` stands for    (optional)
+#   FIXTURE_DIR      spec/render/fixtures, for `%FIXTURE:<file>%` (optional)
 #   UPDATE_GOLDEN    if "1", write goldens instead of comparing
 #   FUZZ             per-pixel colour tolerance; overrides the gate below
 #   RENDER_GL        the GL library the caller pinned, for the gate
@@ -535,6 +536,26 @@ while IFS=$'\t' read -r name script frames window || [ -n "${name:-}" ]; do
     wide_fixture="$scenario_tmp/wide/wide-card.png"
     cp "$WIDE_FIXTURE" "$wide_fixture"
     script="${script//%WIDE%/$wide_fixture}"
+  fi
+
+  # `%FIXTURE:<file>%`: the generalisation the paragraph above asked for,
+  # taken at the third fixture (plan 418's SVGs). `<file>` is committed
+  # under `ui/spec/render/fixtures/` and handed in as `FIXTURE_DIR`, and
+  # is copied into a directory of its own for `%IMAGE%`'s reasons, so the
+  # name a note body writes is `<file>` itself. This script runs without
+  # `set -e`, so a token naming no committed file fails the scenario by
+  # name here rather than attaching a path that does not exist.
+  if [ -n "${FIXTURE_DIR:-}" ]; then
+    while [[ "$script" =~ %FIXTURE:([^%]+)% ]]; do
+      fixture_name="${BASH_REMATCH[1]}"
+      mkdir -p "$scenario_tmp/fixture"
+      if ! cp "$FIXTURE_DIR/$fixture_name" "$scenario_tmp/fixture/$fixture_name"; then
+        echo "FAIL $name: %FIXTURE:$fixture_name% names no file in $FIXTURE_DIR"
+        failed=$((failed + 1))
+        continue 2
+      fi
+      script="${script//%FIXTURE:$fixture_name%/$scenario_tmp/fixture/$fixture_name}"
+    done
   fi
 
   manifest="$OUT_DIR/$name.json"
