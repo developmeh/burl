@@ -833,9 +833,12 @@
         # exactly as real-input-facing as the packaged binary, so it
         # needs the same fix, not just the packaged path.
         LC_ALL = "C";
+      } // lib.optionalAttrs isDarwin {
+        # As on `packages.burl-ui`: svg_raster.cr's darwin link names it.
+        BURL_RESVG_ARCHIVE = "${resvgLib}/libresvg.a";
       });
 
-      packages.burl-ui = pkgs.stdenv.mkDerivation {
+      packages.burl-ui = pkgs.stdenv.mkDerivation ({
         pname = "burl-ui";
         version = burlVersion;
         # `assets/` on top of the code because the installPhase below is
@@ -1145,7 +1148,14 @@
           # nixpkgs reason the root flake gives.
           platforms = lib.platforms.linux ++ [ "aarch64-darwin" ];
         };
-      };
+      } // lib.optionalAttrs isDarwin {
+        # A mkDerivation ARGUMENT, inside the parens, so it reaches the builder
+        # (an attr `//`-ed onto the result never does). Read by
+        # `{{ env("BURL_RESVG_ARCHIVE") }}` in burl_ui/svg_raster.cr
+        # at compile time: ld64 has no `-l:<file>`, so darwin links the
+        # archive by path. Linux keeps `-l:libresvg.a` off LIBRARY_PATH.
+        BURL_RESVG_ARCHIVE = "${resvgLib}/libresvg.a";
+      });
 
       # `nix run`/`nix profile install`/`home.packages` with no attribute
       # named. The UI is the thing a person installs; `burl-backend` is a
