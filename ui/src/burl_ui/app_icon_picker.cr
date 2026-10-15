@@ -337,8 +337,11 @@ module Burl
             # library shader no note wears yet, which is where
             # `installed && !moved` already leaves a file, and accepting
             # again finds it installed. Carried to the tail like any
-            # install; the footer counts `waiting N s`.
+            # install; the footer counts `waiting N s`. And it says so, as
+            # every person's write does (plan 285, lane-busy2: probe P1
+            # found it refused at once with the footer empty).
             note_write_refused!
+            refuse_write!("change the icon")
             @tail_autosaver.edited if installed
             return
           end

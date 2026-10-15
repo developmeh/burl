@@ -19,7 +19,7 @@ module Burl
     # recording how to redo and undo it, then refresh `@tree`'s projection
     # of `Notes.all`. `undo`/`redo` replay one step the same way.
     class EditController
-      record Edit, do_it : Proc(Nil), undo_it : Proc(Nil)
+      record Edit, do_it : Proc(Nil), undo_it : Proc(Nil), reselect_on_undo : Int64? = nil
 
       getter tree : RaylibWidgets::TreeView(Note)
 
@@ -128,6 +128,12 @@ module Burl
         edit = @undo.pop?
         return false unless edit
         replay(edit, edit.undo_it, back_to: @undo)
+        # An undone create puts the selection back on the row it was on
+        # before the create (Paul, 2026-10-14, plan 285). `#refresh` keeps
+        # the selection's index, which after the undo is the next note
+        # down, so a Delete straight after the undo deleted a note the
+        # person never touched (`undo_selection_spec.cr`).
+        edit.reselect_on_undo.try { |id| @tree.select_item(id) }
         @redo << edit
         true
       end
@@ -174,7 +180,7 @@ module Burl
         idx = row ? siblings.index { |n| n.id == row.item.id } : nil
         following_key = (idx && siblings[idx + 1]?) ? siblings[idx + 1].sort_key : nil
         key = @notes.sort_key_between(after_key, following_key)
-        note = perform_create(parent_id, key, title)
+        note = perform_create(parent_id, key, title, row.try(&.item.id))
         @tree.select_item(note.id)
         note
       end
@@ -186,7 +192,7 @@ module Burl
       def create_child_of_selected(title : String = "New note") : Note?
         row = @tree.selected_row
         return nil unless row
-        note = perform_create(row.item.id, @notes.next_sort_key(row.item.id), title)
+        note = perform_create(row.item.id, @notes.next_sort_key(row.item.id), title, row.item.id)
         @tree.expand(row.item.id)
         @tree.select_item(note.id)
         note
@@ -238,34 +244,36 @@ module Burl
       # Tab: classic outliner indent -- the selected row becomes the last
       # child of its immediately preceding sibling. A no-op on the first
       # child of its parent (nothing to indent under).
-      def indent_selected : Nil
+      def indent_selected : Bool
         row = @tree.selected_row
-        return unless row
+        return false unless row
         siblings = @notes.children(row.item.parent_id)
         idx = siblings.index { |n| n.id == row.item.id }
-        return unless idx && idx > 0
+        return false unless idx && idx > 0
         new_parent = siblings[idx - 1]
-        perform_move(row.item, new_parent.id, @notes.next_sort_key(new_parent.id))
+        moved = perform_move(row.item, new_parent.id, @notes.next_sort_key(new_parent.id))
         @tree.expand(new_parent.id)
         @tree.select_item(row.item.id)
+        moved
       end
 
       # Shift-Tab: outdent -- the selected row becomes its parent's next
       # sibling, positioned right after the parent. A no-op already at
       # root (nothing to outdent to).
-      def outdent_selected : Nil
+      def outdent_selected : Bool
         row = @tree.selected_row
-        return unless row
+        return false unless row
         parent_id = row.item.parent_id
-        return unless parent_id
+        return false unless parent_id
         parent = @notes.find(parent_id)
-        return unless parent
+        return false unless parent
         grandparent_siblings = @notes.children(parent.parent_id)
         idx = grandparent_siblings.index { |n| n.id == parent.id }
         following_key = (idx && grandparent_siblings[idx + 1]?) ? grandparent_siblings[idx + 1].sort_key : nil
         key = @notes.sort_key_between(parent.sort_key, following_key)
-        perform_move(row.item, parent.parent_id, key)
+        moved = perform_move(row.item, parent.parent_id, key)
         @tree.select_item(row.item.id)
+        moved
       end
 
       # Alt-Up/Alt-Down (mockup rev 2, frame 7: "reorder within
@@ -289,19 +297,19 @@ module Burl
       # pressing Alt-Up at the top of a list, not an error -- the same
       # call `indent_selected`/`outdent_selected` make at their own
       # boundaries.
-      def reorder_selected(direction : Int32) : Nil
+      def reorder_selected(direction : Int32) : Bool
         row = @tree.selected_row
-        return unless row
+        return false unless row
         siblings = @notes.children(row.item.parent_id)
         idx = siblings.index { |n| n.id == row.item.id }
-        return unless idx
+        return false unless idx
         # Bounds-checked *before* indexing, not with `[]?`: Crystal's
         # `Array#[]?` treats a negative index as counting from the end,
         # so `siblings[idx - 1]?` at idx 0 would cheerfully return the
         # *last* sibling and turn "already at the top" into a jump to the
         # bottom.
         target = idx + direction
-        return if target < 0 || target >= siblings.size
+        return false if target < 0 || target >= siblings.size
         neighbour = siblings[target]
         # The sibling on the far side of the one being passed -- nil at
         # either end of the list, which is exactly what
@@ -322,11 +330,11 @@ module Burl
       # drag target genuinely can be one, and the caller is what has
       # enough UI context to show that as a rejected-drop rather than a
       # crash.
-      def move_selected_to(new_parent_id : Int64?, sort_key : String) : Nil
+      def move_selected_to(new_parent_id : Int64?, sort_key : String) : Bool
         row = @tree.selected_row
-        return unless row
+        return false unless row
         id = row.item.id
-        perform_move(row.item, new_parent_id, sort_key)
+        moved = perform_move(row.item, new_parent_id, sort_key)
         # `TreeView#replace_items` (called by `perform_move`'s `refresh`)
         # deliberately clamps `@selected` by *index*, not identity -- a
         # reorder that moves this row to a different index would
@@ -347,6 +355,7 @@ module Burl
         # selected: `#indent_selected`'s `expand` + `select_item`, for
         # any parent rather than only the previous sibling.
         @tree.reveal(id)
+        moved
       end
 
       # Delete/Backspace: removes the selected row and, via the schema's
@@ -423,7 +432,7 @@ module Burl
       # actually means.
       UNBOUNDED_DEPTH = 1_000_000
 
-      private def perform_create(parent_id : Int64?, sort_key : String, title : String) : Note
+      private def perform_create(parent_id : Int64?, sort_key : String, title : String, selected_before : Int64? = nil) : Note
         # What the create bound elsewhere -- every waiting `[[title]]` --
         # recorded so the undo reverses it after the delete (plan 188 R1):
         # an undone create used to leave `[[Ghost::<dead id>]]`, dangling
@@ -529,6 +538,7 @@ module Burl
             @notes.unbind!(bound)
             nil
           },
+          reselect_on_undo: selected_before,
         ))
         note
       end
@@ -548,7 +558,7 @@ module Burl
         @notes.ancestors(id).any? { |a| Burl::Archive.section?(a) }
       end
 
-      private def perform_move(note : Note, new_parent_id : Int64?, new_sort_key : String) : Nil
+      private def perform_move(note : Note, new_parent_id : Int64?, new_sort_key : String) : Bool
         # An archived note may be moved **out** of the Archive section
         # and nowhere else (#538). Refused here rather than at each
         # caller because every move in the app funnels through this
@@ -561,7 +571,7 @@ module Burl
         # the section and is refused with everything else, because the
         # one gesture this arm exists to permit is the person taking a
         # note back out.
-        return if note.archived? && inside_archive?(new_parent_id)
+        return false if note.archived? && inside_archive?(new_parent_id)
         old_parent_id = note.parent_id
         old_sort_key = note.sort_key
         id = note.id
@@ -599,6 +609,7 @@ module Burl
           end
           nil },
         ))
+        true
       end
 
       # #538's archive gesture: move the note into the `Archive` section

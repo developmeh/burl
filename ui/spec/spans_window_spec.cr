@@ -1,0 +1,166 @@
+require "./spec_helper"
+require "../src/burl_ui/*"
+
+# Plan 285's backlog (lane-busywrites' audit, rich spans; lane-busy2):
+# a richtext body's text and its spans are written by one flush, and the
+# file must never hold the one without the other. Spans are character
+# offsets into the text, so new text under old spans is formatting over
+# other words. Before lane-busy2 they were two write windows, and a
+# refusal of the second (another program writing) left exactly that in
+# the file until the next flush (probe P6, 2026-10-14: `XXBold words
+# here.` with bold 0-4 where the buffer said 2-6).
+
+# Refuses the next `count` spans writes with the error a held lock
+# raises, `WriteRefused` over a real `SQLite3::Exception`. It is raised
+# here rather than provoked with a second connection, because once the
+# flush is one window it holds the lock from its first statement and no
+# other connection can take it between the two writes. That is the
+# point; the refusal stands in for any raise inside the window. Off (0)
+# everywhere but here.
+class Burl::Notes
+  class_property sw_refuse_spans = 0
+  class_property sw_refused = 0
+
+  def set_rich_spans(id : Int64, json : String?) : Nil
+    return previous_def unless Burl::Notes.sw_refuse_spans > 0
+    Burl::Notes.sw_refuse_spans -= 1
+    Burl::Notes.sw_refused += 1
+    begin
+      @db.exec "SELECT * FROM sw_no_such_table"
+    rescue ex : SQLite3::Exception
+      raise Burl::WriteRefused.new(ex)
+    end
+  end
+end
+
+class Burl::UI::App
+  def sw_select!(id : Int64) : Nil
+    @tree.select_item(id)
+  end
+
+  def sw_step(step : String) : Nil
+    run_script(step)
+  end
+
+  def sw_setup! : Nil
+    refresh_db_file_size
+    sync_body_to_selection!
+  end
+
+  # The flush the autosave makes, and what it raised, if anything.
+  def sw_flush! : String?
+    flush_body!
+    nil
+  rescue ex
+    ex.class.name
+  end
+
+  # Typed after the last character, so "\n..." makes a new line, whose
+  # block id the flush mints.
+  def sw_type_at_end(text : String) : Nil
+    last = @body_editor.line_count - 1
+    @body_editor.move_to(RaylibWidgets::TextEditor::Pos.new(last, @body_editor.line(last).size))
+    @body_editor.insert_text(text)
+    @body_autosaver.edited
+  end
+
+  def sw_body_dirty? : Bool
+    @body_autosaver.dirty?
+  end
+end
+
+private def sw_app(&)
+  previous = ENV["BURL_UI_SETTINGS"]?
+  with_test_dir do |dir|
+    ENV["BURL_UI_SETTINGS"] = File.join(dir, "settings.json")
+    begin
+      with_test_db do |db|
+        yield db, Burl::Notes.new(db.db)
+      end
+    ensure
+      previous ? (ENV["BURL_UI_SETTINGS"] = previous) : ENV.delete("BURL_UI_SETTINGS")
+    end
+  end
+end
+
+private def stored(db : Burl::Database, id : Int64) : {String, String?}
+  body = Burl::Notes.new(db.db).find(id).not_nil!.body
+  spans = db.db.query_one("SELECT rich_spans FROM notes WHERE id = ?", id, as: String?)
+  {body, spans}
+end
+
+private BOLD   = %([{"from":0,"to":4,"bold":true}])
+private SHIFT  = %([{"from":2,"to":6,"bold":true,"italic":false}])
+private BEFORE = "Bold words here."
+private AFTER  = "XXBold words here."
+
+# A richtext note, bold over its first word, open in the body editor with
+# "XX" typed at the start: the flush to come moves the bold to 2-6.
+private def edited_richtext(db, notes, &)
+  note = notes.create(nil, "Rich", BEFORE, format: "richtext")
+  notes.set_rich_spans(note.id, BOLD)
+  db.save
+  app = Burl::UI::App.new(notes, db)
+  app.sw_select!(note.id)
+  app.sw_setup!
+  app.sw_step("edit-body")
+  app.sw_step("type:XX")
+  yield app, note.id
+end
+
+describe "a richtext flush writes its text and spans together (plan 285, lane-busy2)" do
+  it "leaves both as they were when the spans write is refused, then writes both" do
+    sw_app do |db, notes|
+      edited_richtext(db, notes) do |app, id|
+        Burl::Notes.sw_refused = 0
+        Burl::Notes.sw_refuse_spans = 1
+        raised = app.sw_flush!
+        Burl::Notes.sw_refuse_spans = 0
+        # The fixture fired: the spans write was the one refused.
+        Burl::Notes.sw_refused.should eq(1)
+        raised.should_not be_nil
+
+        stored(db, id).should eq({BEFORE, BOLD})
+        app.sw_body_dirty?.should be_true
+
+        app.sw_flush!.should be_nil
+        stored(db, id).should eq({AFTER, SHIFT})
+        db.db.query_one("SELECT count(*) FROM write_conflicts", as: Int64).should eq(0)
+      end
+    end
+  end
+
+  # The presence control: with nothing refused, one flush writes both.
+  it "writes text and spans in one flush when nothing refuses" do
+    sw_app do |db, notes|
+      edited_richtext(db, notes) do |app, id|
+        app.sw_flush!.should be_nil
+        stored(db, id).should eq({AFTER, SHIFT})
+      end
+    end
+  end
+end
+
+# A new line gets its block id from the flush. When the window rolls back
+# that block does not exist, so the editor must lose the id again, or the
+# next flush names a block the base has never seen.
+describe "a refused richtext flush that added a line (plan 285, lane-busy2)" do
+  it "writes the new line once, with no conflict, on the next flush" do
+    sw_app do |db, notes|
+      edited_richtext(db, notes) do |app, id|
+        app.sw_type_at_end("\nA new line.")
+        Burl::Notes.sw_refused = 0
+        Burl::Notes.sw_refuse_spans = 1
+        app.sw_flush!.should_not be_nil
+        Burl::Notes.sw_refuse_spans = 0
+        Burl::Notes.sw_refused.should eq(1)
+        stored(db, id).should eq({BEFORE, BOLD})
+
+        app.sw_flush!.should be_nil
+        stored(db, id).should eq({AFTER + "\nA new line.", SHIFT})
+        db.db.query_one("SELECT count(*) FROM write_conflicts", as: Int64).should eq(0)
+        db.db.query_one("SELECT count(*) FROM blocks WHERE note_id = ?", id, as: Int64).should eq(2)
+      end
+    end
+  end
+end

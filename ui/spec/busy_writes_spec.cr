@@ -116,9 +116,49 @@ describe "a person's write under a held lock (plan 285, lane-busywrites)" do
       ms.should be < BOUND_MS
       app.bw_mode.should eq(Burl::UI::App::Mode::Rename)
       app.bw_status.to_s.should contain("could not rename")
+      # Paul, 2026-10-14 (plan 285's question, (a)): the field stays open
+      # and the footer says how to try again; nothing retries by itself.
+      app.bw_status.to_s.should contain("press Enter to try again")
       notes.find(note.id).not_nil!.title.should eq("Old")
       app.bw_step("rename-commit")
       notes.find(note.id).not_nil!.title.should eq("New")
+    end
+  end
+
+  # lane-busy2 (probe P1, master 74ae9602): the icon was refused at once
+  # but said nothing. The no-hold control is the last line: the same
+  # steps do set an icon.
+  it "refuses an icon at once, says so, and leaves the icon as it was" do
+    with_app do |db, notes, _|
+      note = notes.create(nil, "Only", "body")
+      app = app_on(db, notes, note)
+      app.bw_step("icon")
+      app.bw_step("icon-picker-down")
+      ms = holding_lock(db) { elapsed_ms { app.bw_step("icon-picker-accept") } }
+
+      ms.should be < BOUND_MS
+      app.bw_status.to_s.should contain("could not change the icon")
+      notes.find(note.id).not_nil!.icon.should be_nil
+      app.bw_step("icon")
+      app.bw_step("icon-picker-down")
+      app.bw_step("icon-picker-accept")
+      notes.find(note.id).not_nil!.icon.should_not be_nil
+    end
+  end
+
+  # lane-busy2 (probe P2): the extension was refused at once through the
+  # frame's backstop, which says only "could not make that change".
+  it "refuses an extension at once and names it" do
+    with_app do |db, notes, _|
+      note = notes.create(nil, "Code", "puts 1", format: "code")
+      app = app_on(db, notes, note)
+      ms = holding_lock(db) { elapsed_ms { app.bw_step("set-extension-cr") } }
+
+      ms.should be < BOUND_MS
+      app.bw_status.to_s.should contain("could not change the extension")
+      notes.find(note.id).not_nil!.extension.should be_nil
+      app.bw_step("set-extension-cr")
+      notes.find(note.id).not_nil!.extension.should eq(".cr")
     end
   end
 
@@ -303,6 +343,34 @@ describe "an opted-out path under a held lock still waits (plan 285, lane-busywr
       app.bw_commit_view!(ref)
       notes.find(view.id).not_nil!.title.should eq(
         Burl::UI::VirtualNote::SearchSource.new(new_query).label)
+    end
+  end
+end
+
+# lane-busy2 (probe P5, plan 285 backlog, cosmetic): a move verb that
+# moves nothing -- indent with no sibling above, outdent at the top level,
+# reorder past the end -- left the footer saying "unsaved". The control:
+# a move that does move still arms it.
+describe "a move that moves nothing (plan 285, lane-busy2)" do
+  {"indent", "outdent", "reorder-up", "reorder-down"}.each do |verb|
+    it "#{verb} with nowhere to go leaves the file saved" do
+      with_app do |db, notes, _|
+        note = notes.create(nil, "Only", "body")
+        app = app_on(db, notes, note)
+        app.bw_tail_dirty?.should be_false
+        app.bw_step(verb)
+        app.bw_tail_dirty?.should be_false
+      end
+    end
+  end
+
+  it "an indent that moves still arms the save" do
+    with_app do |db, notes, _|
+      notes.create(nil, "First", "body")
+      second = notes.create(nil, "Second", "body")
+      app = app_on(db, notes, second)
+      app.bw_step("indent")
+      app.bw_tail_dirty?.should be_true
     end
   end
 end
