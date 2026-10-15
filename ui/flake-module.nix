@@ -778,6 +778,11 @@
         patches = (old.patches or [ ]) ++ [ ./resvg-refuse-external-images.patch ];
       });
       resvgLib = "${resvgRefusing}/lib";
+      # Darwin links this copy instead: Rust's compiler_builtins made weak,
+      # so ld64 keeps Crystal's own 128-bit helpers rather than refusing
+      # `___umodti3` as a duplicate (plan 282, Mac run of 2026-10-15).
+      # resvg-weak-builtins.nix has the measurement. Never evaluated on Linux.
+      resvgDarwinArchive = "${import ./resvg-weak-builtins.nix { inherit (pkgs) runCommand llvm; } resvgRefusing}/lib/libresvg.a";
     in
     {
       devShells.ui = pkgs.mkShell ({
@@ -835,7 +840,7 @@
         LC_ALL = "C";
       } // lib.optionalAttrs isDarwin {
         # As on `packages.burl-ui`: svg_raster.cr's darwin link names it.
-        BURL_RESVG_ARCHIVE = "${resvgLib}/libresvg.a";
+        BURL_RESVG_ARCHIVE = resvgDarwinArchive;
       });
 
       packages.burl-ui = pkgs.stdenv.mkDerivation ({
@@ -1153,8 +1158,9 @@
         # (an attr `//`-ed onto the result never does). Read by
         # `{{ env("BURL_RESVG_ARCHIVE") }}` in burl_ui/svg_raster.cr
         # at compile time: ld64 has no `-l:<file>`, so darwin links the
-        # archive by path. Linux keeps `-l:libresvg.a` off LIBRARY_PATH.
-        BURL_RESVG_ARCHIVE = "${resvgLib}/libresvg.a";
+        # archive by path, the weak-builtins copy (`resvgDarwinArchive`).
+        # Linux keeps `-l:libresvg.a` off LIBRARY_PATH.
+        BURL_RESVG_ARCHIVE = resvgDarwinArchive;
       });
 
       # `nix run`/`nix profile install`/`home.packages` with no attribute
