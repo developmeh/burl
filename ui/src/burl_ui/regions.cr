@@ -87,11 +87,12 @@ module Burl
       # "why is there no `tree.scrollbar`?" deserves the answer without
       # having to re-derive it:
       #
-      #   - **`tree.scrollbar` and `body.scrollbar`.** burl draws no
-      #     scrollbars. `RaylibWidgets::Scrollbar` is used purely as a
-      #     scroll-*offset* model here -- `#update`, `#follow`, `#offset`
-      #     -- and nothing in the tree calls `#thumb`. There are no
-      #     scrollbar pixels to decorate.
+      #   - **`tree.scrollbar`.** The tree draws no scrollbar.
+      #     `RaylibWidgets::Scrollbar` is used there purely as a
+      #     scroll-*offset* model -- `#update`, `#follow`, `#offset` -- and
+      #     nothing calls `#thumb`, so there are no pixels to decorate.
+      #     (`body.scrollbar` was the other half of this bullet until plan
+      #     285 drew the note's bar, 2026-10-15; it is promised above.)
       #   - **`divider.grab`.** The splitter's 4px `hit_tolerance` is a
       #     hit test, not a drawing; only the 1px line is painted, and
       #     `divider` already names that. Worse, the grab area reaches
@@ -255,6 +256,7 @@ module Burl
         body.note_find
         body.guidance
         body.guidance.error
+        body.scrollbar
         context
         context.rule
         context.header_rule

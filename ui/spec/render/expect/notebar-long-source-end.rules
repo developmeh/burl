@@ -1,0 +1,4 @@
+# Plan 285 frame 3: source view, 50 rows, caret on the last: offset 15.
+mode EditBody
+body_scroll 15
+region body.scrollbar 1046 4 6 772

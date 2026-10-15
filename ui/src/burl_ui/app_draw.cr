@@ -390,6 +390,10 @@ module Burl
         # kind of bug that shows as "the footer is only decoratable in
         # Find mode".
         clear_drawn_regions
+        # The note bar's track is this frame's too (plan 285): a frame that
+        # does not draw the body pane must not leave last frame's track for
+        # the next press to land on.
+        forget_body_scrollbar!
         # Same per-frame contract, same reason, one line over (#342):
         # any of the four popup consumers can contribute to it, so it is
         # cleared where the frame starts rather than where one of them
@@ -673,6 +677,7 @@ module Burl
       # scissor, and the in-body cards and panels inside the same scissor,
       # in the order they always had.
       private def draw_body_surface : Nil
+        @body_scroll.laid_out = false
         Raylib.begin_scissor_mode(@body_pane_x, 0, @body_pane_width, content_h)
         draw_body_pane
         # Ctrl+F's bar spans the whole middle column, wider than this
@@ -707,6 +712,8 @@ module Burl
         draw_host_surface(HostSurface::Id::ConflictHover)
         draw_open_kit_panel(KitLayer::BodyPanel)
         Raylib.end_scissor_mode
+        # Outside the scissor: the bar is in the gutter beside the pane.
+        draw_body_scrollbar
       end
 
       # The outline column's ordinary contents: the tree's virtualised
