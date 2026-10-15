@@ -542,14 +542,25 @@ module Burl
         # the restructuring #415 deliberately leaves out, and which
         # `WriteTransaction.open` already steps aside for when handed a
         # `DB::Connection` if it is ever done.
-        unless claim_resolution!(db, id, resolution)
+        #
+        # **The claim and the pins' retirement are one window** (plan 280
+        # (d), lane-280cd). They used to be three: the claim, then two
+        # unpins. A lock refusing either unpin left the row claimed and an
+        # `import:<id>:*` pin as a GC root for good, since nothing calls
+        # `#retire_pins_if_drained` but this (`reintegration_refusal_spec.cr`).
+        # Now a refusal leaves the row unclaimed and the pins in place,
+        # and answering again finishes both.
+        claimed = WriteTransaction.open(db.db) do |conn|
+          won = claim_on(conn, id, resolution)
+          retire_pins_if_drained(db, conn, row.import_id) if won
+          won
+        end
+        unless claimed
           raise Error.new(
             "conflict #{id} was resolved by another writer before this answer could be " \
             "recorded; the queue keeps that answer, not this one. Re-read the conflict " \
             "list before deciding again")
         end
-
-        retire_pins_if_drained(db, row.import_id)
       end
     end
 
@@ -575,14 +586,17 @@ module Burl
     # `UPDATE` rather than about the read above it.
     def self.claim_resolution!(db : Database, id : Int64,
                                resolution : Resolution) : Bool
-      changed = WriteTransaction.open(db.db) do |conn|
-        conn.exec(<<-SQL, resolution.to_column, id).rows_affected
-          UPDATE merge_conflicts
-          SET resolved_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), resolution = :resolution
-          WHERE id = :id AND resolved_at IS NULL
-          SQL
-      end
-      changed == 1
+      WriteTransaction.open(db.db) { |conn| claim_on(conn, id, resolution) }
+    end
+
+    # The claim's `UPDATE`, on a window the caller holds.
+    private def self.claim_on(conn : DB::Connection, id : Int64,
+                              resolution : Resolution) : Bool
+      conn.exec(<<-SQL, resolution.to_column, id).rows_affected == 1
+        UPDATE merge_conflicts
+        SET resolved_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), resolution = :resolution
+        WHERE id = :id AND resolved_at IS NULL
+        SQL
     end
 
     # The link re-sync `Theirs` and `Edited` share: either one writes new
@@ -674,13 +688,20 @@ module Burl
     # about a later tree, which supersedes rather than retires. That
     # leaves only sources that never return, and those age out on
     # `CONSUMED_KEEP_DAYS`.
-    private def self.retire_pins_if_drained(db : Database, import_id : String) : Nil
-      remaining = db.db.scalar(
+    #
+    # On `conn`, the window `#resolve!` holds for its claim, so the count
+    # sees that claim and the unpins commit or roll back with it (plan 280
+    # (d)).
+    private def self.retire_pins_if_drained(db : Database, conn : DB::Connection,
+                                            import_id : String) : Nil
+      remaining = conn.scalar(
         "SELECT COUNT(*) FROM merge_conflicts WHERE import_id = :id AND resolved_at IS NULL",
         import_id).as(Int64)
       return unless remaining.zero?
-      db.merkle.unpin!("import:#{import_id}:base")
-      db.merkle.unpin!("import:#{import_id}:theirs")
+      db.merkle.on_connection(conn) do
+        db.merkle.unpin!("import:#{import_id}:base")
+        db.merkle.unpin!("import:#{import_id}:theirs")
+      end
     end
 
     # Which scalar fields this row is actually asking about.

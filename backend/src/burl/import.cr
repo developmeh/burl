@@ -803,6 +803,23 @@ module Burl
               WHERE copy_id = :copy_id AND is_copy = 0
               SQL
               end
+              # Links last, titles all in place first: the ordering ADR-0016
+              # §6 requires of any merge-shaped write, and the same
+              # discipline `Checkout.revert!` follows. Every note rather than
+              # a computed subset: a renamed note changes which *other*
+              # bodies resolve to it, so the honest touched-set is the file.
+              #
+              # **Inside this window, on its connection** (plan 280 (c),
+              # lane-280cd). They used to run after the COMMIT, one window
+              # per note, so a lock refusing one part way left the remaining
+              # notes' links stale. The copy was already consumed by then, so
+              # applying it again found nothing to drain and nothing ever
+              # re-synced them (`reintegration_refusal_spec.cr`: an empty
+              # links table where the bodies said two links). Here a refusal
+              # refuses the whole apply: nothing written, the copy
+              # unconsumed, and applying again succeeds.
+              linker = Notes.new(conn)
+              linker.all(including_views: true).each { |note| linker.sync_links!(note.id, note.body) }
               conn.exec "COMMIT"
             rescue ex
               begin
@@ -815,14 +832,6 @@ module Burl
               raise ex
             end
           end
-
-          # Links after commit, titles all in place first — the ordering
-          # ADR-0016 §6 requires of any merge-shaped write, and the same
-          # discipline `Checkout.revert!` follows. Every note rather than a
-          # computed subset: a renamed note changes which *other* bodies
-          # resolve to it, so the honest touched-set is the file.
-          notes = Notes.new(db.db)
-          notes.all(including_views: true).each { |note| notes.sync_links!(note.id, note.body) }
 
           # Only a stamped copy gets a consumed record written back into it:
           # there is no row to update in a file burl did not stamp, and
