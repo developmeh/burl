@@ -2,6 +2,7 @@ require "json"
 require "../notes"
 require "../links_graph"
 require "../markdown_headings"
+require "../line_grep"
 require "../shaders"
 require "../bindings"
 require "../attachments"
@@ -561,6 +562,7 @@ module Burl
         when "burl_search_query"      then search_query(arguments)
         when "burl_view_run"          then view_run(arguments)
         when "burl_note_read"         then note_read(arguments)
+        when "burl_note_grep"         then note_grep(arguments)
         when "burl_guidance_read"     then guidance_read(arguments)
         when "burl_guidance_write"    then guidance_write(arguments)
         when "burl_tree"              then tree(arguments)
@@ -970,8 +972,45 @@ module Burl
                "id":{"type":"integer","description":"Note id"},
                "blocks":{"type":["string","boolean"],"enum":["full","ids",false],"description":"How much of blocks to return: \\"ids\\" (the default) is the line ids in order, \\"full\\" repeats each line's text beside its id, false omits the field. Ids alone are enough to address a line for writing"},
                "after":{"type":"string","description":"Resume after this line id, which is what next gave you. Omit for the first page. A line id rather than a position, so a line inserted above it does not move the page -- and if that line has been deleted this refuses rather than returning a plausible wrong one"},
-               "limit":{"type":"integer","description":"At most this many lines in the page, 1-#{MAX_CHANGE_LIMIT}. Fewer come back when the page would otherwise be too large to send, which is the usual case on a big note: the byte budget is what bounds a page and this is only a cap"}},
+               "limit":{"type":"integer","description":"At most this many lines in the page, 1-#{MAX_CHANGE_LIMIT}. Fewer come back when the page would otherwise be too large to send, which is the usual case on a big note: the byte budget is what bounds a page and this is only a cap"},
+               "section":{"type":"string","description":"Markdown notes only: read just this heading's section -- the heading and every line before the next heading of the same or a higher level. Name it by its text as the note spells it (\\"Slices\\"), with its #s (\\"## Slices\\", which also fixes the level), or by the heading line's stable_id. A missing or ambiguous heading is refused, listing the candidates and their ids. The answer adds section {heading, level, first, last}; from and line_count stay the whole note's, and next is null at the section's end"}},
              "required":["id"]}
+            JSON
+        ),
+        Definition.new(
+          name: "burl_note_grep",
+          title: "Find lines in a note",
+          description: "Find the lines of one note that contain pattern, each shown with " \
+                       "context lines above and below (2 by default), so you can confirm " \
+                       "the spot and then write after the right line -- " \
+                       "burl_note_insert_lines' after takes a stable_id from here. Works on " \
+                       "every note format, todo.txt included.\n\n" \
+                       "pattern is PLAIN TEXT, matched anywhere in a line, unless you pass " \
+                       "regex: true; then it is a regular expression (PCRE2), and one that " \
+                       "does not compile is refused with the reason and nothing searched. " \
+                       "case is burl_search's: \"insensitive\" by default for text, " \
+                       "\"sensitive\" by default for a regex. A grep that costs more than " \
+                       "2 seconds of matching -- a regex that backtracks, on long lines -- " \
+                       "is refused as too expensive rather than left to run.\n\n" \
+                       "The answer is hunks: matches whose context touches share one, as " \
+                       "grep's do, and every line in a hunk is {line, stable_id, text}, " \
+                       "line being its 0-based number in the note. No match is an empty " \
+                       "hunks list, not an error. hash names the version these ids are " \
+                       "from: pass it as base when you write. match_count counts every " \
+                       "match from the cursor on. A large result comes back a page at a " \
+                       "time, and a hunk may carry on at the top of the next page: " \
+                       "next is ALWAYS PRESENT, null when you have every match, and " \
+                       "otherwise a line id to pass back as after for the next page.",
+          input_schema: <<-JSON
+            {"type":"object",
+             "properties":{
+               "id":{"type":"integer","description":"Note id"},
+               "pattern":{"type":"string","description":"The text to find, as written; a regular expression only when regex is true"},
+               "context":{"type":"integer","description":"Lines shown above and below each match, 0-#{MAX_GREP_CONTEXT}, default 2"},
+               "case":{"type":"string","enum":#{CASE_ENUM},"description":"Whether case matters; defaults to #{SmartView::CASE_INSENSITIVE} for text and #{SmartView::CASE_SENSITIVE} for a regex, as burl_search's does"},
+               "regex":{"type":"boolean","description":"true makes pattern a regular expression (PCRE2). Default false: plain text"},
+               "after":{"type":"string","description":"Resume after this line id, which is what next gave you. Omit for the first page"}},
+             "required":["id","pattern"]}
             JSON
         ),
         Definition.new(
@@ -1174,6 +1213,14 @@ module Burl
                        "deleted or rewritten since your read is refused, naming it, and " \
                        "nothing is inserted: read again and pick the line from that " \
                        "read. Each entry of lines is one line, with no newlines.\n\n" \
+                       "In a markdown note, under names a heading instead of a line: the " \
+                       "lines go at the end of its section, after its last line that is " \
+                       "not blank: the blank before the next heading is layout, not " \
+                       "content, and stays where it is. A long plan gains a section's " \
+                       "new lines in one call without reading it. It is named as burl_note_read's section is, " \
+                       "and a missing or ambiguous heading is refused, listing the " \
+                       "candidates with their ids, with nothing written. Pass after or " \
+                       "under, not both.\n\n" \
                        "The answer is burl_note_set_line's: the note's hash and the " \
                        "merge verdict, not its text. merge.diverged true means read " \
                        "again before writing to the note a second time.",
@@ -1181,7 +1228,8 @@ module Burl
             {"type":"object",
              "properties":{
                "id":{"type":"integer","description":"Note id"},
-               "after":{"type":"string","description":"The id of the line to insert after, from burl_note_read's blocks field for this note. Omit to insert at the top."},
+               "after":{"type":"string","description":"The id of the line to insert after, from burl_note_read's blocks field for this note. Omit (with under omitted too) to insert at the top."},
+               "under":{"type":"string","description":"Markdown notes only, instead of after: a heading, by its text, with its #s, or by its line's stable_id. The lines go at the end of that heading's section."},
                "lines":{"type":"array","items":{"type":"string"},"description":"The lines to insert, in order, one string per line. At least one; no newlines."},
                "base":{"type":"string","description":"The hash burl_note_read returned for the version you took after from — the write is merged with concurrent writes. Exactly one of base or force is required."},
                "force":{"type":"boolean","description":"true overwrites unconditionally, discarding concurrent writes. Exactly one of base or force is required."}},

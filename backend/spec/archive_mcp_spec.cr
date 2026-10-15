@@ -81,6 +81,7 @@ describe "#558: every note row the MCP returns says whether it is archived" do
       read_tools.each do |name|
         call = case name
                when "burl_note_read"       then %({"id":#{stale.id}})
+               when "burl_note_grep"       then %({"id":#{stale.id},"pattern":"x"})
                when "burl_tree"            then %({"depth":3})
                when "burl_backlinks"       then %({"id":#{live.id}})
                when "burl_links_out"       then %({"id":#{child.id}})
@@ -134,7 +135,7 @@ describe "#558: every note row the MCP returns says whether it is archived" do
       # this passing over an empty walk: "every tool labels" is
       # satisfied by no tools at all.
       labelled.sort!.should eq(["burl_ancestors", "burl_annotation_list", "burl_backlinks",
-                                "burl_links_out", "burl_note_read", "burl_tree"])
+                                "burl_links_out", "burl_note_grep", "burl_note_read", "burl_tree"])
       exempt.size.should eq(read_tools.size - labelled.size)
     end
   end

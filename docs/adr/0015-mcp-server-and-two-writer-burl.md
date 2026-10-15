@@ -349,6 +349,44 @@ question).
     That reads as noise to a person, and it is kept on purpose: an edit
     beats a deletion everywhere in the merge, with no special case here
     (coordinator ruling, 2026-10-14).
+- **Finding the line comes before writing it** (plan 409 slice 3, Paul,
+  2026-10-14). `burl_note_grep` returns a note's matching lines with
+  `context` lines either side and their ids, in grep's hunks, so an agent
+  confirms the spot and inserts after it without reading the note; it
+  answers with the note's `hash`, so that insert merges against `base`.
+  Four choices in it:
+
+  - **The pattern is plain text unless `regex: true`.** The commonest
+    search on a todo.txt note is a project, `+burl`, and as a regex that
+    does not compile. A regex that does not compile is refused with the
+    compiler's reason, never matched as text.
+    `case` is `burl_search`'s string with its default (insensitive for
+    text, sensitive for a regex), and both fold case the regex engine's
+    way, so final sigma folds the same either way (burl-ff measured them
+    disagreeing when plain text used `downcase`).
+  - **A grep has a cost budget, 2 s of matching across all its lines**
+    (burl-ff measured, burl-fb ruled). PCRE2's match limit bounds one
+    line, and 500 lines just under it held the server for 36 s with no
+    error. Past the budget, or on a line that hits the engine's limit,
+    the grep is refused as too expensive, never answered in part.
+  - **A page may end inside a hunk, but only just before one of its
+    matches.** Whole hunks per page was the first version: every line
+    matching with context 1 made one hunk of the whole note, a single
+    page past any ceiling. Resuming starts at the next match, whose
+    leading context the page before already sent.
+  - **No match is an empty list, not an error**, and `next` is always
+    present, `burl_note_read`'s rule.
+
+  In a markdown note a section can be named by its heading instead:
+  `section` on `burl_note_read` returns one heading's lines, and `under`
+  on `burl_note_insert_lines` adds to the end of one, after its last
+  line that is not blank so the separating blank stays before the next
+  heading. Headings are the parser's (`MarkdownHeadings`), so a `#`
+  comment in a fence is never one; a heading is named by its text, by
+  its `#`s and text, or by its line's id, and a missing or ambiguous one
+  is refused with the candidates and their ids, nothing written. `under`
+  finds its anchor in the blocks the write is made against and then
+  requires that line exactly as `after` is required.
 - **What #511's A and B do not fix, stated because the amendment above
   otherwise reads as though the large-note failure is closed.** It is
   not. The byte figures quoted here are of the tool's JSON string, and
