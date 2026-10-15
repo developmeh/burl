@@ -4820,6 +4820,9 @@ module Burl
         if armed = @armed_archive
           disarm_archive! if @tree.selected_row.try(&.item.id) != armed
         end
+        # ...and Decorate's list and frozen panel go when Decorate does, by
+        # whatever door (D1; `#release_decorate_unless_decorating!`).
+        release_decorate_unless_decorating!
       end
 
       # Whether the tree's selected note is archived (#538).

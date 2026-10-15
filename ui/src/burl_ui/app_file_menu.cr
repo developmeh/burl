@@ -1168,6 +1168,20 @@ module Burl
 
       private def open_file_browser!(purpose : BrowsePurpose = BrowsePurpose::OpenDatabase,
                                      start_dir : String? = nil) : Nil
+        prepare_file_browser_state!(purpose, start_dir)
+        @mode = Mode::FileBrowser
+        sync_browse_name!
+      end
+
+      # Plan 186 slice 9b: the panel Decorate mode freezes, set up as
+      # `#open_file_browser!` sets it up for opening a database, with no
+      # mode. `#close_file_browser!` undoes it when the panel is unfrozen.
+      def prepare_frozen_file_browser! : Nil
+        prepare_file_browser_state!(BrowsePurpose::OpenDatabase, nil)
+        sync_browse_name!
+      end
+
+      private def prepare_file_browser_state!(purpose : BrowsePurpose, start_dir : String?) : Nil
         @browse_error = nil
         @browse_notice = nil
         @browse_purpose = purpose
@@ -1198,8 +1212,6 @@ module Burl
         @browse_name_proposed = ""
         @browse_name_field.clear
         forget_export_links!
-        @mode = Mode::FileBrowser
-        sync_browse_name!
       end
 
       private def close_file_browser! : Nil
@@ -2131,8 +2143,15 @@ module Burl
       # confirm/cancel pair is as stock as a control gets, it is its own
       # hit test (fires on release, inside the bounds), and there is
       # precedent in `App#footer_menu_pressed`.
+      # Whether the browser is on screen: its own mode, or frozen by
+      # Decorate mode's "panels >" list (plan 186 slice 9b; the draw used
+      # to gate on `@mode` alone, coordinator 2026-10-07).
+      private def file_browser_drawn? : Bool
+        @mode == Mode::FileBrowser || decorate_frozen == "panel.file_browser"
+      end
+
       private def draw_file_browser : Nil
-        return unless @mode == Mode::FileBrowser
+        return unless file_browser_drawn?
         return unless browser = @file_browser
         x, y, w, h = file_browser_bounds
 

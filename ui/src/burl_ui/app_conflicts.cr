@@ -210,6 +210,17 @@ module Burl
         @mode = Mode::Conflicts
       end
 
+      # Plan 186 slice 9b: the list `#open_conflicts!` reads, for the panel
+      # Decorate mode freezes. No flush, since nothing is resolved from a
+      # frozen panel, and no mode. True when there is a conflict to show;
+      # with none, the panel is frozen as its shell (DM10s).
+      def prepare_frozen_conflicts! : Bool
+        @conflicts = @db.pending_conflicts
+        @conflict_index = 0
+        @conflict_refusal = nil
+        !@conflicts.empty?
+      end
+
       # The row on screen, or nil once the queue is exhausted.
       def current_conflict : Burl::Conflicts::Pending?
         @conflicts[@conflict_index]?

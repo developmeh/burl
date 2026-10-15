@@ -1,0 +1,9 @@
+# Plan 186 slice 9b: Esc with a panel frozen closes the panel and leaves
+# the mode up (coordinator, 2026-10-07: "Esc closes the frozen panel
+# first, then the mode"). With the pointer back where decorate-mode-up
+# has it, the frame is DM2's, byte for byte.
+mode Decorate
+decorate_current none
+decorate_line point at anything to name it - click picks it - ] climbs to its parent - Esc leaves
+region_count panel.conflicts 0
+region_count decorate.outline 0

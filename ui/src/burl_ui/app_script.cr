@@ -58,6 +58,10 @@ module Burl
         script.split(',').each do |step|
           step = step.strip
           next if step.empty?
+          # D1: the frame's Decorate invariant, which `#update` asserts last,
+          # asserted here for the step before -- or a scripted exit by link
+          # followed by `decorate` re-enters still frozen.
+          release_decorate_unless_decorating!
           # One step stands in for one frame's input, so the body/
           # selection sync `#update` runs before dispatching a frame's
           # input has to run before dispatching a step's too -- otherwise

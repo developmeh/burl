@@ -1,0 +1,10 @@
+# D1 (burl-3a, 2026-10-14): back into Decorate after leaving it by a link.
+# Nothing is frozen: the pick names what is under the pointer, the body,
+# and Esc leaves. Before the fix it re-entered with the browser still
+# frozen and picked it: "panel.file_browser < panel - click to bind it -
+# ] climbs - Esc closes the panel". (Predicted as "nothing named" first;
+# the pointer the frozen frame left is over the body, so that was wrong.)
+mode Decorate
+file_browser_open false
+decorate_current body
+decorate_line body - click to bind it - ] climbs (body has no parent) - Esc leaves

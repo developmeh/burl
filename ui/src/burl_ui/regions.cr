@@ -321,6 +321,7 @@ module Burl
         decorate
         decorate.outline
         decorate.tag
+        decorate.panels
       ]
 
       # **Names that are decided but have no pixels yet** (#492).

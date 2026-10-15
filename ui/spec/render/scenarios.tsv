@@ -6795,6 +6795,60 @@ decorate-refused-remark	expand-all,down,edit-body,remark-plus:0,type:a draft rem
 # Entered from Search (coordinator, 2026-10-07): the drawer stays open
 # on the way in, and Esc goes back to Search with it still open.
 decorate-search-esc	search,search-filter,type:+burl,search-filter-accept,search-group-add,search-filter,type:+t0,search-filter-accept,search-filter,type:+t1,search-filter-accept,search-filter,type:+t2,search-filter-accept,search-filter,type:+t3,search-filter-accept,search-filter,type:+t4,search-filter-accept,search-filter,type:+t5,search-filter-accept,search-filter,type:+t6,search-filter-accept,search-filter,type:+t7,search-filter-accept,search-filter,type:+t8,search-filter-accept,search-filter,type:+t9,search-filter-accept,search-filter,decorate,escape
+
+# Plan 186 slice 9b, frame DM10: "panels >" opens the list above the mode
+# line at its right, `panel` and the thirteen panel.* names in the region
+# registry's order; panel.settings selected, as DM10 draws it.
+decorate-panels-list	expand-all,down,decorate,decorate-pointer:390:300,decorate-panels,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down	4	1280x800
+# Esc closes the list and leaves the mode up: decorate-mode-up's pixels.
+decorate-panels-esc	expand-all,down,decorate,decorate-pointer:390:300,decorate-panels,escape	4	1280x800
+# DM10s: panel.conflicts chosen in a file with no conflicts opens its
+# shell, frozen; the pointer over it outlines panel.conflicts.
+decorate-shell-conflicts	expand-all,down,decorate,decorate-panels,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-choose,decorate-pointer:640:420	4	1280x800
+# Esc closes the frozen shell and leaves the mode up: decorate-mode-up's
+# pixels once the pointer is back where that frame has it.
+decorate-shell-esc	expand-all,down,decorate,decorate-panels,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-choose,decorate-pointer:640:420,escape,decorate-pointer:390:300	4	1280x800
+# F-e (Paul, 2026-10-14: "(a) Hidden while the bind panel is up"): a click on
+# the frozen shell opens the bind panel for it, and the shell is not drawn
+# under it -- the bind panel is the frame's one covering panel (#514).
+decorate-shell-bind	expand-all,down,decorate,decorate-panels,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-choose,click:640:420	4	1280x800
+# F-d (Paul, 2026-10-14: "It stays frozen for the next region"): after Bind
+# the shell is back, still frozen, its binding named on the mode line.
+decorate-shell-bound	expand-all,down,decorate,decorate-panels,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-choose,click:640:420,bind-down,bind-commit	4	1280x800
+# F-b (Paul, 2026-10-14: approved as drawn): each of the six panels that open
+# from any state, chosen from "panels >", is drawn as it draws when opened,
+# frozen, and the pointer over it names it in DM10s's mode line.
+decorate-frozen-help	expand-all,down,decorate,decorate-panels,decorate-panels-down,decorate-panels-choose,decorate-pointer:640:390	4	1280x800
+decorate-frozen-file-browser	expand-all,down,decorate,decorate-panels,decorate-panels-down,decorate-panels-down,decorate-panels-choose,decorate-pointer:640:390	4	1280x800
+decorate-frozen-settings	expand-all,down,decorate,decorate-panels,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-choose,decorate-pointer:190:150	4	1280x800
+decorate-frozen-theme-editor	expand-all,down,decorate,decorate-panels,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-choose,decorate-pointer:190:150	4	1280x800
+decorate-frozen-serve	expand-all,down,decorate,decorate-panels,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-choose,decorate-pointer:640:390	4	1280x800
+decorate-frozen-tracing	expand-all,down,decorate,decorate-panels,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-choose,decorate-pointer:640:390	4	1280x800
+# Paul, 2026-10-14: with a panel frozen and the pointer off it, the mode
+# line says so and nothing is outlined.
+decorate-frozen-off	expand-all,down,decorate,decorate-panels,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-choose,decorate-pointer:700:300	4	1280x800
+
+# D1 (burl-3a's review of 234aaf16, measured): Decorate left any way but Esc
+# left the frozen panel set up. A burl: link with a line goes straight to
+# EditBody (`#follow_burl_link!`) -- and so does one from outside, through
+# `#receive_note_link!` -- so the file browser stayed open and undrawn, read
+# by export-links and the browse verbs. The first frame is that exit; the
+# second goes back in, which re-entered already frozen. Two layers, each
+# with its own witness: the frame's invariant (`#update`) answers the first,
+# and only the script step's copy of it can answer the second, because a
+# script runs every step before the first `#update`.
+decorate-left-by-link	expand-all,down,decorate,decorate-panels,decorate-panels-down,decorate-panels-down,decorate-panels-choose,follow-link:burl://note/0de00000000000000000000000000006#L3	4	1280x800
+decorate-left-reenter	expand-all,down,decorate,decorate-panels,decorate-panels-down,decorate-panels-down,decorate-panels-choose,follow-link:burl://note/0de00000000000000000000000000006#L3,escape,decorate	4	1280x800
+
+# burl-3a's re-review of D1: the invariant released a frozen file browser
+# by closing it -- including the REAL one a scripted `open-database` had
+# just opened from Decorate, so the step after found mode Tree and no
+# browser. Releasing a freeze must not close a browser that is open for
+# itself. Reachable only by a script today (Ctrl+O is the tree's), and any
+# later door from Decorate to the browser would reach it too.
+decorate-left-open-database	expand-all,down,decorate,decorate-panels,decorate-panels-down,decorate-panels-down,decorate-panels-choose,open-database,browse-down	4	1280x800
+# Choosing `panel` itself goes straight to the bind panel for `panel`.
+decorate-panel-to-bind	expand-all,down,decorate,decorate-pointer:390:300,decorate-panels,decorate-panels-choose	4	1280x800
 remark-remove-hover	expand-all,edit-body,select-all,clipboard:mine at the desk\na plain line under it\nthird line remarked,paste,annotate:0:is this still true after the 542 rebuild or did the page count move when it ran?,annotate:0:yes re-measured on 3bdcc200 and the rules line still holds,annotate:0:then note it in HANDOFF under the standing facts,annotate:2:check this against the golden before the lane is briefed,remark-toggle:0,pointer:705:133	4	1280x800
 remark-remove-control-hovered	expand-all,edit-body,select-all,clipboard:mine at the desk\na plain line under it\nthird line remarked,paste,annotate:0:is this still true after the 542 rebuild or did the page count move when it ran?,annotate:0:yes re-measured on 3bdcc200 and the rules line still holds,annotate:0:then note it in HANDOFF under the standing facts,annotate:2:check this against the golden before the lane is briefed,remark-toggle:0,pointer:1010:104	4	1280x800
 remark-removed	expand-all,edit-body,select-all,clipboard:mine at the desk\na plain line under it\nthird line remarked,paste,annotate:0:is this still true after the 542 rebuild or did the page count move when it ran?,annotate:0:yes re-measured on 3bdcc200 and the rules line still holds,annotate:0:then note it in HANDOFF under the standing facts,annotate:2:check this against the golden before the lane is briefed,remark-toggle:0,remark-remove:0:1	4	1280x800

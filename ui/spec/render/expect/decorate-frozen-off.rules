@@ -1,0 +1,10 @@
+# Plan 186 slice 9b (Paul, 2026-10-14): panel.settings frozen, the pointer
+# off it over the body. Only the frozen panel's regions are live to the
+# pick (§10), so nothing is named or outlined, and the mode line says so
+# in Paul's words.
+mode Decorate
+decorate_current none
+decorate_line point at the panel to name it - Esc closes the panel
+region_count panel.settings.border 4
+region_count decorate.outline 0
+region_count decorate.tag 0

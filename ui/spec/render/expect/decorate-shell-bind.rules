@@ -1,0 +1,12 @@
+# Plan 186 slice 9b, F-e (Paul, 2026-10-14: "(a) Hidden while the bind
+# panel is up"): a click on the frozen panel.conflicts shell opens the bind
+# panel (DM5) for it. The bind panel is the frame's one covering panel, so
+# the shell is not drawn and declares nothing, and with its rectangles gone
+# the picked region has nothing to outline.
+mode DecorateBind
+decorate_picked panel.conflicts
+decorate_line panel.conflicts - choose a shader - Enter binds - Esc cancels
+bind_rows none (undecorated), grain, inkpool, wobble
+region panel.bind 419 249 362 226
+region_count panel.conflicts 0
+region_count decorate.outline 0

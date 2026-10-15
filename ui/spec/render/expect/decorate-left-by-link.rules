@@ -1,0 +1,5 @@
+# D1 (burl-3a, 2026-10-14): a burl: link with a line, followed with the file
+# browser frozen in Decorate, lands in the editor with the browser closed.
+# Before the fix: EditBody with `file_browser_open true` and nothing drawn.
+mode EditBody
+file_browser_open false

@@ -558,10 +558,6 @@ module Burl
         # `Raygui.button`, and drawing that last is what keeps a menu
         # opened from it from being painted over on the frame it opens.
         draw_footer
-        # While picking, the outline and its tag go over everything but the
-        # file browser, footer included: the footer's own rule is a region
-        # to point at (plan 186 slice 9).
-        draw_decorate_overlay if @mode == Mode::Decorate
 
         # The file browser last, on top of everything above -- it is the
         # one modal that crosses both panes, and it is the reason the body
@@ -571,6 +567,14 @@ module Burl
         # own drawing, so the ordering here is plain z-order and nothing
         # else.
         draw_open_kit_panel(KitLayer::AboveFooter)
+        # While picking, the outline and its tag go over everything, footer
+        # included: the footer's own rule is a region to point at (plan 186
+        # slice 9). After the browser since slice 9b, because a browser
+        # frozen from "panels >" is the one thing this layer draws in the
+        # mode, and its outline and tag go over it (F-b).
+        draw_decorate_overlay if @mode == Mode::Decorate
+        # The "panels >" list (DM10), over the outline and the footer it sits on.
+        draw_decorate_panels_list
         # The pane layout this frame was drawn with, recorded now for the
         # manifest -- see `@drawn_layout_regions`.
         @drawn_layout_regions = layout_regions

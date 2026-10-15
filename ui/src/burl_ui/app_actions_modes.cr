@@ -273,6 +273,22 @@ module Burl
         })
       end
 
+      # Plan 186 slice 9b: the panels Decorate mode freezes, set up as the
+      # "settings" and "serve" actions below set them up, with no mode.
+      # Settings' two dropdowns are closed as well: a frozen draw holds
+      # `Raygui.lock` for its whole length, and a drawer that finds a
+      # dropdown open locks and unlocks raygui itself, releasing the lock
+      # part-way through.
+      def prepare_frozen_settings! : Nil
+        refresh_settings_menu
+        @wrap_dropdown_open = false
+        @theme_dropdown_open = false
+      end
+
+      def prepare_frozen_serve! : Nil
+        @serve_error = nil
+      end
+
       private def panel_actions : Hash(String, Proc(Nil))
         verb_table({
           # Settings/fonts (this session) -- a small floating panel built
