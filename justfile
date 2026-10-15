@@ -1528,6 +1528,9 @@ release version notes:
     release_paths="$(nix build --no-link --print-out-paths \
       .#checks.x86_64-linux.burl-dist-gate-control \
       .#packages.x86_64-linux.burl-dist-linux)" || { echo "the release closure did not build. Not tagged." >&2; exit 1; }
+    # Two installables, one path each. Fewer would push and read back
+    # less than the job builds and still reach the tag.
+    [ "$(echo $release_paths | wc -w)" = 2 ] || { echo "the release closure built $(echo $release_paths | wc -w) path(s), not 2: '$release_paths'. Not tagged." >&2; exit 1; }
     # shellcheck disable=SC2086 # one store path per word
     cachix push "$cache" $release_paths || { echo "cachix push to $cache failed. Not tagged." >&2; exit 1; }
     for p in $release_paths; do
