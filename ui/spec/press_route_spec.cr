@@ -153,10 +153,11 @@ private NARROW_PANES = Burl::UI::Layout.pane_row(
 private def tree_press(x : Int32, y : Int32,
                        left_pressed = false, right_pressed = false,
                        in_body_pane = false, on_search_surface = false,
-                       panes = PANES) : TreePress
+                       panes = PANES, on_footer_target = false) : TreePress
   Burl::UI::PressRoute.tree_press(x, y,
     left_pressed: left_pressed, right_pressed: right_pressed, panes: panes,
-    in_body_pane: in_body_pane, on_search_surface: on_search_surface)
+    in_body_pane: in_body_pane, on_search_surface: on_search_surface,
+    on_footer_target: on_footer_target)
 end
 
 # `left_down` defaults to `left_pressed` because that is what raylib
@@ -735,5 +736,34 @@ describe "the search drawer in Mode::EditBody (#510)" do
       on_search_surface: true).should eq Gesture::ToolbarButton
     gesture(*IN_BODY, left_pressed: true, on_gutter: true,
       on_search_surface: true).should eq Gesture::ClickBodyGutter
+  end
+end
+
+# #457's marked-line count, measured on the real display: the footer is
+# below `content_h` and in no pane, so a press on the count reached
+# `#handle_tree_mouse`, which hit-tests the tree pane alone, and was
+# dropped -- while a scripted `click:` went straight to `#handle_click`
+# and passed. `on_footer_target` arrives as one boolean, false on a frame
+# that drew no target, as `on_search_surface` does.
+private ON_FOOTER = {1100, 790}
+
+describe "the footer's click targets in Mode::Tree (#457)" do
+  it "routes a left press on a drawn target to the click handler" do
+    tree_press(*ON_FOOTER, left_pressed: true,
+      on_footer_target: true).should eq TreePress::ClickFooter
+  end
+
+  # The absence half: the same pixel with no target drawn is nobody's.
+  it "leaves the same pixel to the tree machine when no target was drawn" do
+    tree_press(*ON_FOOTER, left_pressed: true).should eq TreePress::TreeMouse
+  end
+
+  it "does not take a right press, which no footer target answers" do
+    tree_press(*ON_FOOTER, right_pressed: true,
+      on_footer_target: true).should eq TreePress::TreeMouse
+  end
+
+  it "does not consume a frame with no button pressed" do
+    tree_press(*ON_FOOTER, on_footer_target: true).should eq TreePress::TreeMouse
   end
 end
