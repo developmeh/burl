@@ -3,6 +3,7 @@ require "../src/burl_ui/svg_raster"
 require "base64"
 require "file_utils"
 require "uri"
+require "digest/crc32"
 
 # Plan 418: SVG attachments rasterised by resvg, linked statically. The
 # raylib-free half: parse, size, render, and what is refused.
@@ -293,7 +294,7 @@ describe "Burl::UI::SvgRaster.local_only and data: payloads" do
     Burl::UI::SvgRaster.local_only(in_image.call(b64.call("image/svg+xml", inner))).nil?.should be_true
   end
 
-  it "refuses a nested gzip bomb, and inflates nested and outer streams from one budget" do
+  it "refuses a nested gzip bomb, and charges every nested payload to one budget" do
     bomb = IO::Memory.new
     Compress::Gzip::Writer.open(bomb) do |w|
       w.write(%(<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20">).to_slice)
@@ -302,17 +303,78 @@ describe "Burl::UI::SvgRaster.local_only and data: payloads" do
       w.write("#{rect}</svg>".to_slice)
     end
     Burl::UI::SvgRaster.local_only(in_image.call(b64.call("image/svg+xml", bomb.to_slice))).nil?.should be_true
-    # Shared: one payload fits the budget, two of them do not. Each charges
-    # its decoded gzip, what that inflates to, and the scan's output of it.
+    # Shared: one payload fits the budget, two of them do not. A gzip
+    # payload is charged once, as what it inflates to.
     inner = SvgRasterSpec.svg(rect)
     small = gz.call(inner)
     one = in_image.call(b64.call("image/svg+xml", small))
     two = SvgRasterSpec.svg(image.call(b64.call("image/svg+xml", small)) * 2)
-    each = small.size + inner.size * 2
-    budget = each + each // 2
+    budget = inner.size + inner.size // 2
     Burl::UI::SvgRaster.local_only(one, Burl::UI::SvgRaster::Budget.new(budget)).nil?.should be_false
     Burl::UI::SvgRaster.local_only(two, Burl::UI::SvgRaster::Budget.new(budget)).nil?.should be_true
     red.call(one).should be_true
+  end
+
+  # burl-fb's ruling, 2026-10-15: each payload is charged once. Charging
+  # the nested scan's output as well refused both of these, which master
+  # drew: a 48 MiB SVG holding a 36 MiB nested one, and an .svgz inflating
+  # to 53 MiB around a 40 MiB PNG (the document's own stream has its own
+  # cap). Over 64 MiB of nested payload is still refused (the bomb above).
+  it "draws a 36 MiB SVG nested in a 48 MiB one, charged once" do
+    big = SvgRasterSpec.svg("<desc>#{"a" * (36 * 1024 * 1024)}</desc>#{rect}")
+    doc = in_image.call(b64.call("image/svg+xml", big))
+    (doc.size > 48 * 1024 * 1024).should be_true
+    red.call(doc).should be_true
+  end
+
+  it "draws a 40 MiB PNG inside an .svgz that inflates to 53 MiB, the stream capped on its own" do
+    # The 2x2 red PNG with a 40 MiB private ancillary chunk before IEND,
+    # which a decoder skips: the same picture.
+    png = SvgRasterSpec::RED_PNG
+    iend = png.size - 12
+    data = Bytes.new(40 * 1024 * 1024)
+    crc = Digest::CRC32.update(data, Digest::CRC32.update("paDd".to_slice, Digest::CRC32.initial))
+    padded = IO::Memory.new
+    padded.write(png[0, iend])
+    padded.write_bytes(data.size.to_u32, IO::ByteFormat::BigEndian)
+    padded << "paDd"
+    padded.write(data)
+    padded.write_bytes(crc, IO::ByteFormat::BigEndian)
+    padded.write(png[iend, 12])
+    plain = in_image.call(b64.call("image/png", padded.to_slice))
+    (plain.size > 53 * 1024 * 1024).should be_true
+    red.call(gz.call(plain)).should be_true
+  end
+
+  # data-url drops a tab, CR or LF anywhere in the URI, so a `&#10;` (which
+  # survives XML attribute normalisation as a real newline) inside a
+  # colour is no part of it: usvg reads `#ff0000`, and so must the scan.
+  it "drops a newline reference inside a plain data: body, as data-url does" do
+    doc = in_image.call("data:image/svg+xml,&lt;svg xmlns='http://www.w3.org/2000/svg' width='20' height='20'&gt;&lt;rect width='20' height='20' fill='%23ff&#10;0000'/&gt;&lt;/svg&gt;")
+    red.call(doc).should be_true
+  end
+
+  # burl-ff, 2026-10-15 (F1, BLOCKING): `xml_unescape` indexed and sliced
+  # by character, and on a value that is not ASCII-only each of those
+  # walks from the start, so its cost was entities x length: a payload of
+  # 5,000 x "é&amp;amp;" (55 KB) took 4.9 s, 10,000 took 41 s, where resvg
+  # needs 0.2 ms. The ASCII control is timed beside it, so a slow machine
+  # is not mistaken for the bug.
+  it "decodes a non-ASCII data: value in time linear in its length" do
+    doc = ->(unit : String, n : Int32) {
+      in_image.call("data:image/svg+xml,&lt;svg xmlns='http://www.w3.org/2000/svg' width='20' height='20'&gt;&lt;desc&gt;#{unit * n}&lt;/desc&gt;&lt;rect width='20' height='20' fill='%23ff0000'/&gt;&lt;/svg&gt;")
+    }
+    red.call(doc.call("é&amp;amp;", 2_500)).should be_true
+    ascii = doc.call("e&amp;amp;", 5_000)
+    t = Time.instant
+    Burl::UI::SvgRaster.local_only(ascii).nil?.should be_false
+    ascii_took = Time.instant - t
+    utf8 = doc.call("é&amp;amp;", 5_000)
+    t = Time.instant
+    Burl::UI::SvgRaster.local_only(utf8).nil?.should be_false
+    took = Time.instant - t
+    (ascii_took < 500.milliseconds).should be_true, "the ASCII control took #{ascii_took.total_milliseconds} ms: the machine, not the code"
+    (took < 500.milliseconds).should be_true, "5,000 x é&amp;amp; took #{took.total_milliseconds} ms (ASCII: #{ascii_took.total_milliseconds} ms)"
   end
 
   it "draws MAX_NESTING levels of SVG and refuses one more" do

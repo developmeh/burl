@@ -302,7 +302,11 @@ module Burl
       # `budget` carry what the levels outside it have used).
       def self.local_only(bytes : Bytes, budget : Budget = Budget.new, level : Int32 = 0, depth : Int32 = 0) : Bytes?
         if bytes.size >= 2 && bytes[0] == 0x1f && bytes[1] == 0x8b
-          bytes = inflate(bytes, budget)
+          # The document's own stream is capped by itself, as it always
+          # was; only what is nested in it shares `budget` (burl-fb's
+          # ruling, 2026-10-15: an .svgz inflating to 53 MiB around a
+          # 40 MiB PNG drew on master, and must still).
+          bytes = inflate(bytes, level == 0 ? Budget.new : budget)
           return nil unless bytes
         end
         text = String.new(bytes)
@@ -373,11 +377,18 @@ module Burl
         nil
       end
 
-      # Bytes one document may produce beyond its own source, shared by
-      # every level of it: what every gzip stream inflates to, and every
-      # nested payload as `.local_only` hands it on. Without it a gzip bomb
+      # Bytes the `data:` payloads in one document may decode to, shared by
+      # every level of it: each payload once, a gzip one as what it
+      # inflates to (`.nested_data` says why once). Without it a gzip bomb
       # one `data:` level down was inflated with no cap at all
       # (burl-p8-svgreview, 2026-10-15: 4 GB in 17 s on the frame thread).
+      # The document's own `.svgz` has a cap of its own, the same size. So
+      # the worst a document can make `.local_only` hold is about
+      # 128 MiB of decoded bytes: 64 MiB its own stream inflates to and
+      # 64 MiB of nested payloads (burl-fb, 2026-10-15). On top of that
+      # are the source itself (`TextureCache::MAX_SOURCE_BYTES`, 64 MiB)
+      # and the scan's output, which re-encodes the nested payloads as
+      # base64 (4/3 of them).
       class Budget
         getter left : Int64
 
@@ -420,55 +431,116 @@ module Burl
       # drawing it without the picture, because a document carrying one
       # was made to.
       #
-      # Parsed as usvg's data-url crate does: XML entities decoded (the
-      # attribute's value is what usvg reads), ASCII whitespace trimmed,
-      # a `#fragment` dropped, `;base64` the last header parameter, no
-      # MIME type read as `text/plain`, and the body percent-decoded
-      # before base64. Where this reads a URI differently from usvg, it
+      # Parsed as usvg's data-url crate 0.3.2 does (`pretend_parse_data_url`,
+      # `find_comma_before_fragment`, `parse_header`,
+      # `decode_without_base64`): XML references decoded first (the
+      # attribute's value is what usvg reads), C0 controls and spaces
+      # trimmed from both ends, the header ending at the first `,` -- and
+      # no data URI at all when a `#` comes first -- `;base64` the last
+      # header parameter, no MIME type read as `text/plain`, and the body
+      # cut at `#`, percent-decoded, with every tab, CR and LF dropped from
+      # it before base64. Where this reads a URI differently from usvg, it
       # still decides what usvg is handed: the re-encoding is the guard,
       # not the parse.
+      #
+      # Walked as bytes throughout (burl-ff, 2026-10-15): char-indexed
+      # `index` and slicing on a String that is not ASCII-only walk from its
+      # start each time, which made a legitimate payload of N x
+      # "é&amp;amp;" take 41 s at 110 KB.
+      #
+      # **Charged once** (burl-fb's ruling, 2026-10-15): each decoded
+      # payload is taken from `budget` once, and for a gzip payload what it
+      # inflates to is that charge (`.inflate` makes it). The nested scan's
+      # output of those same bytes is not charged again: charging it
+      # refused a 48 MiB SVG holding a 36 MiB nested one, which master drew.
+      # Every decoded payload is charged, not only the inflated ones, so
+      # the work within one parse is bounded too: each level down is a
+      # fresh scan of what it decodes, and a chain of payloads each 3/4 the
+      # size of the last took 4 s to refuse at 38 MB when only the level
+      # count stopped it (measured). **That bound is per parse, not per
+      # draw:** usvg resolves a `data:` href again for every `<use>` of the
+      # element holding it, with no cache, so 1,000 uses of one payload
+      # cost 5.4 s, on master as here (burl-ff, 2026-10-15). It is recorded
+      # on plan 418 for slice 2's child process.
       def self.nested_data(raw : String, budget : Budget, level : Int32, depth : Int32) : String?
         url = xml_unescape(raw) || return nil
-        url = url.strip(" \t\n\r\f")
-        comma = url.index(',') || return ""
-        header = url[5...comma].split(';').map(&.strip(" \t\n\r\f"))
-        body = url[(comma + 1)..]
-        body = body[0, body.index('#') || body.size]
-        base64 = header.size > 1 && header.last.compare("base64", case_insensitive: true) == 0
+        s, e = 0, url.size
+        while s < e && url[s] <= 0x20
+          s += 1
+        end
+        while e > s && url[e - 1] <= 0x20
+          e -= 1
+        end
+        # `raw` began with "data:" as written, and no reference can stand
+        # in front of it, so the header starts five bytes in.
+        s += 5
+        comma = nil
+        (s...e).each do |j|
+          break if url[j] == '#'.ord
+          if url[j] == ','.ord
+            comma = j
+            break
+          end
+        end
+        return "" unless comma
+        header = String.new(url[s, comma - s]).delete("\t\n\r").strip(' ').split(';')
+        base64 = header.size > 1 && header.last.strip(' ').compare("base64", case_insensitive: true) == 0
         header.pop if base64
-        mime = header.first.downcase.delete(" \t\n\r\f")
-        mime = "text/plain" unless mime.includes?('/')
-        data = body.includes?('%') ? percent_decode(body) : body.to_slice
+        mime = header.first.strip(' ').downcase
+        mime = "text/plain" unless (slash = mime.index('/')) && 0 < slash < mime.size - 1
+        raster = case mime
+                 when "image/jpg", "image/jpeg", "image/png", "image/gif", "image/webp" then mime
+                 when "image/svg+xml", "text/plain"                                     then nil
+                 else                                                                        return "" # usvg draws nothing for any other type
+                 end
+        data = body_bytes(url[comma + 1, e - comma - 1])
         if base64
           text = String.new(data)
-          text = text.delete(" \t\n\r\f") if text.each_byte.any? { |b| ascii_space?(b) || b == 0x0c }
+          text = text.delete(" \t\n\r\f") if data.any? { |b| b <= 0x20 }
           data = begin
             Base64.decode(text)
           rescue
             return ""
           end
         end
-        # Every decoded payload is charged, not only the inflated ones, so
-        # the work across levels is bounded by one budget too: each level
-        # down is a fresh scan of what it decodes, and a chain of payloads
-        # each 3/4 the size of the last (base64's growth) took 4 s to
-        # refuse at 38 MB when only the level count stopped it (measured).
-        return nil unless budget.take(data.size)
-        case mime
-        when "image/jpg", "image/jpeg", "image/png", "image/gif", "image/webp"
-          raster = mime
-        when "text/plain"
-          raster = raster_mime(data)
-        when "image/svg+xml"
-          raster = nil
-        else
-          return "" # usvg draws nothing for any other type
+        raster ||= raster_mime(data) if mime == "text/plain"
+        if raster
+          return nil unless budget.take(data.size)
+          return "data:#{raster};base64,#{Base64.strict_encode(data)}"
         end
-        return "data:#{raster};base64,#{Base64.strict_encode(data)}" if raster
         return nil if level + 1 >= MAX_NESTING
+        gzip = data.size >= 2 && data[0] == 0x1f && data[1] == 0x8b
+        return nil unless gzip || budget.take(data.size)
         inner = local_only(data, budget, level + 1, depth) || return nil
-        return nil unless budget.take(inner.size)
         "data:image/svg+xml;base64,#{Base64.strict_encode(inner)}"
+      end
+
+      # A data URI's body as data-url's `decode_without_base64` reads it:
+      # cut at the first `#`, every tab, CR and LF dropped, `%XX` decoded,
+      # and a `%` not followed by two hex digits kept as written.
+      private def self.body_bytes(src : Bytes) : Bytes
+        out = IO::Memory.new(src.size)
+        run = 0 # the start of the bytes not yet written, copied in one go
+        i = 0
+        while i < src.size
+          c = src[i]
+          break if c == '#'.ord
+          if c == '%'.ord && i + 2 < src.size &&
+             (hi = src[i + 1].chr.to_i?(16)) && (lo = src[i + 2].chr.to_i?(16))
+            out.write(src[run, i - run])
+            out.write_byte((hi * 16 + lo).to_u8)
+            i += 3
+            run = i
+          elsif c == '\t'.ord || c == '\n'.ord || c == '\r'.ord
+            out.write(src[run, i - run])
+            i += 1
+            run = i
+          else
+            i += 1
+          end
+        end
+        out.write(src[run, i - run])
+        out.to_slice
       end
 
       # The raster type usvg sniffs `data` as for a `text/plain` payload
@@ -486,29 +558,30 @@ module Burl
         end
       end
 
-      # An attribute value as written, with its character references and
-      # the five predefined entities decoded, as an XML parser reads it.
-      # Any other entity is nil: no declaration can define one (they are
-      # refused), so the document would not parse.
-      private def self.xml_unescape(raw : String) : String?
-        return raw unless raw.includes?('&')
-        String.build(raw.bytesize) do |io|
-          i = 0
-          while i < raw.size
-            amp = raw.index('&', i)
-            unless amp
-              io << raw[i..]
-              break
-            end
-            io << raw[i...amp]
-            semi = raw.index(';', amp) || return nil
-            name = raw[(amp + 1)...semi]
+      # An attribute value as written, as an XML parser hands it on: a
+      # literal tab, CR or LF normalised to a space, and character
+      # references and the five predefined entities decoded (a `&#10;`
+      # stays a newline, which data-url then drops). Any other entity is
+      # nil: no declaration can define one (they are refused), so the
+      # document would not parse. Bytes in, bytes out, for the reason
+      # `.nested_data` gives.
+      private def self.xml_unescape(raw : String) : Bytes?
+        src = raw.to_slice
+        out = IO::Memory.new(src.size)
+        run = 0 # the start of the bytes not yet written, copied in one go
+        i = 0
+        while i < src.size
+          c = src[i]
+          if c == '&'.ord
+            out.write(src[run, i - run])
+            rel = src[i, src.size - i].index(';'.ord.to_u8) || return nil
+            name = String.new(src[i + 1, rel - 1])
             case name
-            when "lt"   then io << '<'
-            when "gt"   then io << '>'
-            when "amp"  then io << '&'
-            when "quot" then io << '"'
-            when "apos" then io << '\''
+            when "lt"   then out << '<'
+            when "gt"   then out << '>'
+            when "amp"  then out << '&'
+            when "quot" then out << '"'
+            when "apos" then out << '\''
             else
               code = if name.starts_with?("#x")
                        name[2..].to_i?(16)
@@ -516,30 +589,20 @@ module Burl
                        name[1..].to_i?
                      end
               return nil if code.nil? || code <= 0 || code > Char::MAX_CODEPOINT || 0xd800 <= code <= 0xdfff
-              io << code.chr
+              out << code.chr
             end
-            i = semi + 1
-          end
-        end
-      end
-
-      # `%XX` decoded, as the data-url crate does before base64 too; a `%`
-      # not followed by two hex digits is kept as written.
-      private def self.percent_decode(s : String) : Bytes
-        src = s.to_slice
-        out = IO::Memory.new(src.size)
-        i = 0
-        while i < src.size
-          c = src[i]
-          if c == '%'.ord && i + 2 < src.size &&
-             (hi = src[i + 1].chr.to_i?(16)) && (lo = src[i + 2].chr.to_i?(16))
-            out.write_byte((hi * 16 + lo).to_u8)
-            i += 3
+            i += rel + 1
+            run = i
+          elsif c == '\t'.ord || c == '\n'.ord || c == '\r'.ord
+            out.write(src[run, i - run])
+            out.write_byte(' '.ord.to_u8)
+            i += 1
+            run = i
           else
-            out.write_byte(c)
             i += 1
           end
         end
+        out.write(src[run, i - run])
         out.to_slice
       end
 
