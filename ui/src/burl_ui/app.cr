@@ -3149,13 +3149,17 @@ module Burl
       # styled still writes nothing, which is what preserves the
       # `updated_at` reasoning above.
       #
-      # ...and skipped when the merge diverged (#270): spans are
-      # offsets into the buffer's text, and the note now spells
-      # different text. Writing them anyway would be the exact
-      # formatting-over-other-words corruption this block exists to
-      # prevent -- the same reasoning `Conflicts#apply_scalars!` gives
-      # for never applying spans across a text merge. `#write_body!`'s reload
-      # re-reads spans and text out of the same row together.
+      # ...and, when the merge DIVERGED, remapped onto the merged text
+      # before they are written (#276, `#merged_spans`). Spans are offsets
+      # into the buffer's text, and the note now spells different text.
+      # This used to skip the write (#270), on the reasoning that writing
+      # buffer offsets into other text is formatting over other words. It
+      # was right about that and wrong that skipping avoided it: the column
+      # then kept its LAST-SAVED offsets, which the merge had moved too,
+      # and the reload read them back -- bold over "XXBo" where the person
+      # had "Bold" (burl-ff on master; `spans_window_spec.cr`), and from
+      # there into the buffer. `#write_body!`'s reload re-reads spans and
+      # text out of the same row together, now both right.
       # ...and #545: a column this buffer could not READ is never
       # written from this buffer's parse.
       #
@@ -3187,16 +3191,27 @@ module Burl
       # only from `set_body`, `append_body` and the merge), so nothing
       # else would have shifted them.
       private def write_rich_spans!(id : Int64, merge : Blocks::BufferMerge) : {String?, String}?
-        return nil if merge.diverged
         if @rich_spans_unreadable
           after = @body_editor.text
-          remapped = RichText.write_back(@rich_spans_stored, true, @rich_spans, @body_text_at_load, after)
+          remapped = merged_spans(RichText.write_back(@rich_spans_stored, true, @rich_spans, @body_text_at_load, after), merge)
           @notes.set_rich_spans(id, remapped)
-          {remapped, after}
+          {remapped, merge.diverged ? merge.body : after}
         elsif @body_format == "richtext" || !@rich_spans.empty?
-          @notes.set_rich_spans(id, RichText.write_back(nil, false, @rich_spans, "", ""))
+          @notes.set_rich_spans(id, merged_spans(RichText.write_back(nil, false, @rich_spans, "", ""), merge))
           nil
         end
+      end
+
+      # The buffer's spans as the merged note spells them: unchanged when
+      # the merge kept the buffer's text, and otherwise carried through the
+      # merge by line identity (`RichSpans.through_lines`), each run's ends
+      # on the same lines they were on -- the other writer's added text
+      # styled exactly as typing it there would be (burl-fb, AC 3), a run
+      # over a line they removed shrunk or dropped.
+      private def merged_spans(json : String?, merge : Blocks::BufferMerge) : String?
+        return json unless merge.diverged
+        buffer = @body_editor.line_ids.map_with_index { |line_id, row| {line_id || "", @body_editor.line(row)} }
+        Burl::RichSpans.through_lines(json, buffer, merge.blocks.map { |b| {b.stable_id, b.text} })
       end
 
       # --- ADR-0015: somebody else is writing to this .burl -------------
