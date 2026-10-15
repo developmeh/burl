@@ -180,6 +180,80 @@
         # Fix 5.
         bash ${./gate.sh} ${toString glibcFloorMinor} $out/libexec/burl $out_lib
       '';
+
+      # ---- macOS (plan 282; Paul, 2026-10-14) -------------------------
+      #
+      # `burl-dist-macos`: on Paul's aarch64-darwin Mac, a self-contained,
+      # unsigned burl.app zipped for someone with no nix. It starts from
+      # the burl.app packages.burl-ui already builds (ui/flake-module.nix,
+      # Info.plist with the .burl and burl:// claims) and adds:
+      #   Contents/MacOS     burl-mcp, burl-backend, install-cli, uninstall
+      #   Contents/Frameworks every nix dylib, by macos/relocate.sh
+      #   Contents/Resources fonts/ and hunspell/, found by burl-ui through
+      #                      Burl::UI::Bundled (Contents/MacOS/../Resources)
+      # and beside the app in the zip, INSTALL.txt.
+      #
+      # LLVM's otool and install-name-tool, not cctools': the same tools
+      # run on Linux, so relocate.sh and the gate are tested there, over
+      # real (synthetic) Mach-O, by checks.burl-macos-relocate. Rewriting a
+      # load command invalidates a signature and arm64 macOS refuses an
+      # unsigned binary, so every Mach-O is re-signed ad hoc afterwards
+      # with nixpkgs' own signIfRequired. That is not Apple signing; the
+      # app is still unsigned in the sense that matters to Gatekeeper.
+      macName = "burl-${burlVersion}-macos-arm64";
+      llvmBin = pkgs.llvmPackages.bintools-unwrapped;
+      macDist = pkgs.runCommand macName {
+        nativeBuildInputs = [ llvmBin pkgs.zip ];
+      } ''
+        set -euo pipefail
+        stage=$TMPDIR/stage
+        app=$stage/burl.app
+        mkdir -p $stage
+        cp -R ${config.packages.burl-ui}/Applications/burl.app $app
+        chmod -R u+w $app
+
+        cp -L ${config.packages.burl-mcp}/bin/burl-mcp ${config.packages.burl-backend}/bin/burl-backend $app/Contents/MacOS/
+        install -m755 ${./macos/install-cli.sh} $app/Contents/MacOS/install-cli
+        install -m755 ${./macos/uninstall.sh} $app/Contents/MacOS/uninstall
+        chmod u+w $app/Contents/MacOS/*
+
+        # The same data the Linux tree ships in share/burl, and checked
+        # against Fonts::FALLBACKS the same way.
+        res=$app/Contents/Resources
+        mkdir -p $res/fonts $res/hunspell
+        for f in DejaVuSans DejaVuSans-Bold DejaVuSans-Oblique DejaVuSans-BoldOblique; do
+          cp -L ${pkgs.dejavu_fonts}/share/fonts/truetype/$f.ttf $res/fonts/
+        done
+        cp -L ${pkgs.ipaexfont}/share/fonts/truetype/ipaexg.ttf \
+              ${pkgs.noto-fonts}/share/fonts/noto/NotoSansKannada.ttf $res/fonts/
+        named=$(grep -oE '\{"[^"]+\.ttf"' ${../../ui/src/burl_ui/fonts_charset.cr} | tr -d '{"')
+        [ -n "$named" ] || { echo "dist: read no file names from Fonts::FALLBACKS"; exit 1; }
+        for f in $named; do
+          [ -f $res/fonts/$f ] || { echo "dist: Fonts::FALLBACKS names $f, which is not shipped"; exit 1; }
+        done
+        cp -L ${pkgs.hunspellDicts.en_US}/share/hunspell/en_US.aff \
+              ${pkgs.hunspellDicts.en_US}/share/hunspell/en_US.dic $res/hunspell/
+        chmod -R u+w $res
+
+        bash ${./macos/relocate.sh} $app
+
+        source ${pkgs.darwin.signingUtils}
+        find $app -type f | while IFS= read -r f; do
+          if [ "$(head -c 4 "$f" | od -An -tx1 | tr -d ' \n')" = cffaedfe ]; then signIfRequired "$f"; fi
+        done
+
+        bash ${./macos/gate.sh} $app
+
+        minos=$(llvm-otool -l $app/Contents/MacOS/burl | awk '/minos/{print $2; exit}')
+        [ -n "$minos" ] || { echo "dist: no minos in burl's LC_BUILD_VERSION"; exit 1; }
+        substitute ${./macos/INSTALL.txt} $stage/INSTALL.txt \
+          --subst-var-by version ${burlVersion} --subst-var-by minos "$minos"
+
+        mkdir -p $out
+        (cd $stage && zip -qry -X $out/${macName}.zip burl.app INSTALL.txt)
+        (cd $out && sha256sum ${macName}.zip > ${macName}.zip.sha256)
+        cp $stage/INSTALL.txt $out/INSTALL.txt
+      '';
     in
     # The top-level keys are written out, and the platform gating sits on
     # the values. flake-parts proves no `formatter` is defined by reading
@@ -203,7 +277,44 @@
             --transform 's|^[^/]*-${name}|${name}|' $(basename ${tree})
           (cd $out && sha256sum ${name}.tar.gz > ${name}.tar.gz.sha256)
         '';
+      } // lib.optionalAttrs (system == "aarch64-darwin") {
+        burl-dist-macos = macDist;
       };
+
+      # `nix run .#package-macos-app [outdir]`: the one command Paul runs
+      # on his Mac (2026-10-14: "creating the installer should also build
+      # it and then package it ... like how the install mac app target
+      # does it"). Running it builds burl-dist-macos from source, then
+      # copies the zip and its .sha256 out of the read-only store into
+      # outdir. Defined on every system, as install-macos-app is, so that
+      # off a Mac it says why instead of being a missing attribute.
+      apps.package-macos-app.program = lib.getExe (pkgs.writeShellApplication {
+        name = "burl-package-macos-app";
+        runtimeInputs = [ pkgs.coreutils ];
+        text = ''
+          if [ "$(uname -s)" != Darwin ] || [ "$(uname -m)" != arm64 ]; then
+            echo "package-macos-app builds burl.app for Apple Silicon, on an Apple Silicon Mac; this is $(uname -s) $(uname -m)." >&2
+            exit 1
+          fi
+        '' + (if system == "aarch64-darwin" then ''
+          dist=${config.packages.burl-dist-macos}
+          out="''${1:-.}"
+          mkdir -p "$out"
+          cp "$dist/${macName}.zip" "$dist/${macName}.zip.sha256" "$out/"
+          chmod u+w "$out/${macName}.zip" "$out/${macName}.zip.sha256"
+          zip=$(cd "$out" && pwd -P)/${macName}.zip
+          echo "$zip"
+          echo "  sha256: $(cut -d' ' -f1 "$zip.sha256")"
+          echo
+          echo "Send the zip. The person receiving it:"
+          echo "  1. unzips it, drags burl.app into Applications, and opens it once with right-click > Open"
+          echo "     (macOS 15+: System Settings > Privacy & Security > Open Anyway; INSTALL.txt in the zip has both);"
+          echo "  2. for Claude / MCP, runs: /Applications/burl.app/Contents/MacOS/install-cli"
+        '' else ''
+          echo "no burl-dist-macos is defined for ${system}" >&2
+          exit 1
+        '');
+      });
 
       checks = lib.optionalAttrs (system == "x86_64-linux") {
         # The shippable artifact itself, gate included. `nix flake check`
@@ -266,6 +377,200 @@
           echo "gate control: refused the stock libs (GNU2_TLS, GLIBC_2.42, interpreter, RUNPATH), a missing readelf, an empty tree, and a symlink out of the tree" > $out
         '';
       } // lib.optionalAttrs (lib.hasSuffix "-linux" system) {
+        # The macOS distributable's logic, tested where it is developed
+        # (there is no Mac here; Paul's run is the runtime AC). Synthetic
+        # arm64 Mach-O, built with clang and ld64.lld against a stub
+        # libSystem: an executable that loads one library by an absolute
+        # store path and one by @rpath through a store LC_RPATH, the
+        # second loading the first. Then:
+        #   - gate.sh refuses the unrelocated app, naming the store load
+        #     and the LC_RPATH (its positive control), and refuses with
+        #     otool missing and with no Mach-O at all;
+        #   - relocate.sh copies both libraries, rewrites every reference
+        #     to @executable_path/../Frameworks, leaves libSystem alone,
+        #     drops the store rpath, and the gate then passes;
+        #   - relocate.sh refuses two different libraries of one name;
+        #   - the gate refuses fat and fat64 files, and sees a weak load;
+        #   - a store library's @loader_path neighbour is copied too, and
+        #     the gate refuses an app where it was not;
+        #   - install-cli and uninstall (run by dash, through a pty for
+        #     --purge) touch only links into this app, install-cli moves
+        #     links only from an app whose bundle id is burl's, both refuse
+        #     a foreign file, uninstall moves the app to ~/.Trash, and
+        #     every notebook stays, by any spelling.
+        burl-macos-relocate = pkgs.runCommand "burl-macos-relocate" {
+          nativeBuildInputs = [ pkgs.llvmPackages.clang-unwrapped pkgs.lld llvmBin pkgs.dash pkgs.util-linux ];
+        } ''
+          set -euo pipefail
+          export LC_ALL=C
+          st=$TMPDIR/nix/store
+          export STORE_DIR=$st
+          mkdir -p $st/aaaa-b/lib $st/bbbb-a/lib $st/cccc-b2/lib
+          T="--target=arm64-apple-macos11 -nostdlib -fuse-ld=lld -Wl,-platform_version,macos,11.0,11.0"
+          echo 'void stub_binder(void) __asm__("dyld_stub_binder"); void stub_binder(void){}' > sys.c
+          clang $T -shared -Wl,-install_name,/usr/lib/libSystem.B.dylib -o libSystem.B.dylib sys.c
+          T="$T $PWD/libSystem.B.dylib"
+          echo 'int b(void){return 2;}' > b.c
+          echo 'int b(void); int a(void){return b()+1;}' > a.c
+          echo 'int a(void); int b(void); int main(void){return a()+b();}' > m.c
+          echo 'int b(void); int main(void){return b();}' > m2.c
+          clang $T -shared -Wl,-install_name,$st/aaaa-b/lib/libb.dylib -o $st/aaaa-b/lib/libb.dylib b.c
+          clang $T -shared -Wl,-install_name,$st/cccc-b2/lib/libb.dylib -o $st/cccc-b2/lib/libb.dylib b.c
+          clang $T -shared -Wl,-install_name,@rpath/liba.dylib -o $st/bbbb-a/lib/liba.dylib a.c $st/aaaa-b/lib/libb.dylib
+          clang $T -Wl,-e,_main -o exe m.c $st/bbbb-a/lib/liba.dylib $st/aaaa-b/lib/libb.dylib -Wl,-rpath,$st/bbbb-a/lib
+          clang $T -Wl,-e,_main -o exe2 m2.c $st/cccc-b2/lib/libb.dylib
+
+          mkapp() { rm -rf "$1"; mkdir -p "$1/Contents/MacOS" "$1/Contents/Resources"; cp exe "$1/Contents/MacOS/burl"; cp exe "$1/Contents/MacOS/burl-mcp"; }
+          fail() { echo "FAIL: $*"; exit 1; }
+
+          mkapp burl.app
+          rc=0; bash ${./macos/gate.sh} burl.app 2> gate.err || rc=$?
+          cat gate.err
+          [ $rc = 1 ] || fail "gate passed an unrelocated app (exit $rc)"
+          grep -q "Contents/MacOS/burl: loads $st/aaaa-b/lib/libb.dylib" gate.err || fail "gate did not name the store load"
+          grep -q "Contents/MacOS/burl: LC_RPATH $st/bbbb-a/lib" gate.err || fail "gate did not name the store rpath"
+
+          bash ${./macos/relocate.sh} burl.app
+          bash ${./macos/gate.sh} burl.app
+          [ "$(ls burl.app/Contents/Frameworks | tr '\n' ' ')" = "liba.dylib libb.dylib " ] || fail "Frameworks holds $(ls burl.app/Contents/Frameworks)"
+          llvm-otool -L burl.app/Contents/MacOS/burl | sed -n '2,$p' | sed -E 's/^[[:space:]]+//; s/ \(compat.*//' > loads
+          printf '%s\n' /usr/lib/libSystem.B.dylib @executable_path/../Frameworks/liba.dylib @executable_path/../Frameworks/libb.dylib | diff - loads \
+            || fail "burl's loads are not libSystem plus the two Frameworks libraries"
+          [ "$(llvm-otool -D burl.app/Contents/Frameworks/liba.dylib | sed -n 2p)" = @executable_path/../Frameworks/liba.dylib ] || fail "liba's id was not rewritten"
+          ! llvm-otool -l burl.app/Contents/MacOS/burl | grep -q LC_RPATH || fail "the store rpath is still there"
+
+          rc=0; PATH=${pkgs.coreutils}/bin:${pkgs.findutils}/bin:${pkgs.gnugrep}/bin:${pkgs.gnused}/bin \
+            ${pkgs.bash}/bin/bash ${./macos/gate.sh} burl.app 2> e || rc=$?
+          [ $rc = 2 ] && grep -q 'not on PATH' e || fail "gate with no otool: exit $rc"
+          mkdir -p empty.app; rc=0; bash ${./macos/gate.sh} empty.app 2> e || rc=$?
+          [ $rc = 2 ] && grep -q 'no Mach-O' e || fail "gate on an app with no Mach-O: exit $rc"
+
+          # A universal (fat) binary is refused, not skipped: llvm-lipo
+          # wraps the relocated arm64 executable in a one-slice fat file.
+          cp -R burl.app fat.app; llvm-lipo -create burl.app/Contents/MacOS/burl -output fat.app/Contents/MacOS/burl-backend
+          rc=0; bash ${./macos/gate.sh} fat.app 2> e || rc=$?
+          [ $rc = 1 ] && grep -q 'Contents/MacOS/burl-backend: a Mach-O this gate does not inspect' e || { cat e; fail "gate skipped a fat binary (exit $rc)"; }
+          # And fat64 (cafebabf), over an UNRELOCATED executable, which the
+          # gate skipped as not Mach-O and passed (burl-3a, measured).
+          cp -R burl.app fat64.app
+          llvm-lipo -create exe -output fat64.app/Contents/MacOS/burl-mcp -fat64
+          [ "$(head -c 4 fat64.app/Contents/MacOS/burl-mcp | od -An -tx1 | tr -d ' \n')" = cafebabf ] || fail "llvm-lipo -fat64 did not make a fat64 file"
+          rc=0; bash ${./macos/gate.sh} fat64.app 2> e || rc=$?
+          [ $rc = 1 ] && grep -q 'Contents/MacOS/burl-mcp: a Mach-O this gate does not inspect' e || { cat e; fail "gate skipped a fat64 binary (exit $rc)"; }
+
+          # A weak load of a store library is seen, and relocated, like a strong one.
+          clang $T -Wl,-e,_main -o exe3 m2.c -Wl,-weak_library,$st/aaaa-b/lib/libb.dylib
+          mkapp weak.app; cp exe3 weak.app/Contents/MacOS/burl-mcp
+          rc=0; bash ${./macos/gate.sh} weak.app 2> e || rc=$?
+          [ $rc = 1 ] && grep -q "Contents/MacOS/burl-mcp: loads $st/aaaa-b/lib/libb.dylib" e || { cat e; fail "gate did not see a weak store load (exit $rc)"; }
+          bash ${./macos/relocate.sh} weak.app
+          bash ${./macos/gate.sh} weak.app
+
+          # @loader_path (burl-3a's fixture): a store libc2 loads
+          # @loader_path/libd.dylib, which sits beside it in the store.
+          # relocate.sh skipped that reference, so libd was never copied, and
+          # the gate -- which looked only for store paths -- passed the app.
+          mkdir -p $st/eeee-c2/lib
+          echo 'int d(void){return 4;}' > d.c
+          echo 'int d(void); int c2(void){return d();}' > c2.c
+          echo 'int c2(void); int main(void){return c2();}' > m4.c
+          clang $T -shared -Wl,-install_name,@loader_path/libd.dylib -o $st/eeee-c2/lib/libd.dylib d.c
+          clang $T -shared -Wl,-install_name,$st/eeee-c2/lib/libc2.dylib -o $st/eeee-c2/lib/libc2.dylib c2.c $st/eeee-c2/lib/libd.dylib
+          clang $T -Wl,-e,_main -o exe4 m4.c $st/eeee-c2/lib/libc2.dylib
+          llvm-otool -L $st/eeee-c2/lib/libc2.dylib | grep -q '@loader_path/libd.dylib' || fail "the fixture's libc2 does not load @loader_path/libd.dylib"
+          mkapp loader.app; cp exe4 loader.app/Contents/MacOS/burl; cp exe4 loader.app/Contents/MacOS/burl-mcp
+          bash ${./macos/relocate.sh} loader.app
+          bash ${./macos/gate.sh} loader.app
+          [ "$(ls loader.app/Contents/Frameworks | tr '\n' ' ')" = "libc2.dylib libd.dylib " ] || fail "loader.app's Frameworks holds $(ls loader.app/Contents/Frameworks)"
+          llvm-otool -L loader.app/Contents/Frameworks/libc2.dylib | grep -q '@executable_path/../Frameworks/libd.dylib' || fail "libc2's @loader_path load was not rewritten"
+          # What the old relocate.sh left: libc2 copied and renamed, its
+          # @loader_path load untouched, libd absent. The gate must refuse it.
+          mkapp unloaded.app; cp exe4 unloaded.app/Contents/MacOS/burl; cp exe4 unloaded.app/Contents/MacOS/burl-mcp
+          mkdir -p unloaded.app/Contents/Frameworks; cp $st/eeee-c2/lib/libc2.dylib unloaded.app/Contents/Frameworks/; chmod u+w unloaded.app/Contents/Frameworks/libc2.dylib
+          llvm-install-name-tool -id @executable_path/../Frameworks/libc2.dylib unloaded.app/Contents/Frameworks/libc2.dylib
+          for x in burl burl-mcp; do llvm-install-name-tool -change $st/eeee-c2/lib/libc2.dylib @executable_path/../Frameworks/libc2.dylib unloaded.app/Contents/MacOS/$x; done
+          rc=0; bash ${./macos/gate.sh} unloaded.app 2> e || rc=$?
+          [ $rc = 1 ] && grep -q 'Contents/Frameworks/libc2.dylib: loads @loader_path/libd.dylib, which is not in the app' e || { cat e; fail "gate passed a library whose @loader_path load is missing (exit $rc)"; }
+          [ "$(grep -c '^  ' e)" = 1 ] || { cat e; fail "gate refused unloaded.app for more than the missing libd"; }
+
+          mkapp clash.app; cp exe2 clash.app/Contents/MacOS/burl-mcp
+          rc=0; bash ${./macos/relocate.sh} clash.app 2> e || rc=$?
+          [ $rc = 1 ] && grep -q 'two libraries named libb.dylib' e || { cat e; fail "relocate did not refuse two libb.dylib (exit $rc)"; }
+
+          # --- the scripts shipped in the app, run by dash -------------------
+          export HOME=$TMPDIR/home
+          scripted() { # scripted APP [BUNDLE-ID]: an app whose binaries are shell stubs, so they run here
+            rm -rf "$1"; mkdir -p "$1/Contents/MacOS"
+            for n in burl-mcp burl-backend; do printf '#!/bin/sh\necho "%s 9.9.9"\n' $n > "$1/Contents/MacOS/$n"; chmod 755 "$1/Contents/MacOS/$n"; done
+            cp ${./macos/install-cli.sh} "$1/Contents/MacOS/install-cli"; cp ${./macos/uninstall.sh} "$1/Contents/MacOS/uninstall"
+            # burl's own Info.plist, so a renamed burl.app is recognised only if
+            # install-cli reads the real file's id and it is the one it expects;
+            # another vendor's, laid out the same way, with BUNDLE-ID.
+            if [ -z "''${2:-}" ]; then cp ${../../ui/assets/Info.plist} "$1/Contents/Info.plist"
+            else printf '<?xml version="1.0" encoding="UTF-8"?>\n<plist version="1.0">\n<dict>\n  <key>CFBundleName</key>\n  <string>x</string>\n  <key>CFBundleIdentifier</key>\n  <string>%s</string>\n</dict>\n</plist>\n' "$2" > "$1/Contents/Info.plist"; fi
+          }
+          mkdir -p "$HOME" apps bin other other2 other3
+          scripted apps/burl.app
+          dash apps/burl.app/Contents/MacOS/install-cli $TMPDIR/bin
+          [ "$(readlink bin/burl-mcp)" = "$TMPDIR/apps/burl.app/Contents/MacOS/burl-mcp" ] || fail "install-cli link: $(readlink bin/burl-mcp)"
+          dash apps/burl.app/Contents/MacOS/install-cli $TMPDIR/bin > /dev/null || fail "install-cli did not replace its own links"
+          # A renamed copy of burl (same bundle id) takes the links over, and back.
+          scripted "apps/burl 2.app"
+          dash "apps/burl 2.app/Contents/MacOS/install-cli" $TMPDIR/bin > /dev/null || fail "install-cli refused links into a renamed burl.app"
+          [ "$(readlink bin/burl-backend)" = "$TMPDIR/apps/burl 2.app/Contents/MacOS/burl-backend" ] || fail "renamed burl.app's link: $(readlink bin/burl-backend)"
+          dash apps/burl.app/Contents/MacOS/install-cli $TMPDIR/bin > /dev/null || fail "install-cli refused links back from a renamed burl.app"
+          echo mine > other/burl-mcp
+          rc=0; dash apps/burl.app/Contents/MacOS/install-cli $TMPDIR/other 2> e || rc=$?
+          [ $rc = 1 ] && [ "$(cat other/burl-mcp)" = mine ] || fail "install-cli overwrote a foreign burl-mcp (exit $rc)"
+          rm other/burl-mcp; ln -s /Applications/Other.app/Contents/MacOS/burl-backend other/burl-backend
+          # Another vendor's app with a burl-mcp of its own: refused by name,
+          # and refused before anything else in that directory is touched.
+          scripted apps/Other.app com.example.other
+          ln -s $TMPDIR/apps/Other.app/Contents/MacOS/burl-mcp other2/burl-mcp
+          rc=0; dash apps/burl.app/Contents/MacOS/install-cli $TMPDIR/other2 2> e || rc=$?
+          [ $rc = 1 ] && grep -q "other2/burl-mcp is a link into $TMPDIR/apps/Other.app, whose bundle identifier is 'com.example.other'" e \
+            || { cat e; fail "install-cli replaced a link into another vendor's app (exit $rc)"; }
+          [ "$(readlink other2/burl-mcp)" = $TMPDIR/apps/Other.app/Contents/MacOS/burl-mcp ] && [ ! -e other2/burl-backend ] \
+            || fail "a refused install-cli changed other2: $(ls -l other2)"
+          # An app that is there with no Info.plist to read: refused.
+          mkdir -p apps/NoPlist.app/Contents/MacOS; ln -s $TMPDIR/apps/NoPlist.app/Contents/MacOS/burl-mcp other3/burl-mcp
+          rc=0; dash apps/burl.app/Contents/MacOS/install-cli $TMPDIR/other3 2> e || rc=$?
+          [ $rc = 1 ] && grep -q "whose bundle identifier is 'unreadable'" e || { cat e; fail "install-cli replaced a link into an app it could not read (exit $rc)"; }
+          # A link whose app is gone (an older burl.app, trashed): still
+          # refused, with the exact rm that clears it -- run here as printed,
+          # from a directory whose name a careless quote would break, after
+          # which install-cli succeeds.
+          gone="$TMPDIR/it's here"; mkdir -p "$gone"
+          ln -s /Applications/Gone.app/Contents/MacOS/burl-mcp "$gone/burl-mcp"
+          rc=0; dash apps/burl.app/Contents/MacOS/install-cli "$gone" 2> e || rc=$?
+          [ $rc = 1 ] && grep -q "burl-mcp is a link into /Applications/Gone.app, which no longer exists" e || { cat e; fail "a dangling link: exit $rc"; }
+          [ "$(readlink "$gone/burl-mcp")" = /Applications/Gone.app/Contents/MacOS/burl-mcp ] || fail "the refusal touched the dangling link"
+          printed=$(sed -n 's/^    rm /rm /p' e)
+          [ -n "$printed" ] || { cat e; fail "no rm command printed for the dangling link"; }
+          dash -c "$printed"
+          [ ! -e "$gone/burl-mcp" ] && [ ! -L "$gone/burl-mcp" ] || fail "the printed '$printed' did not remove the link"
+          dash apps/burl.app/Contents/MacOS/install-cli "$gone" > /dev/null || fail "install-cli after the printed rm"
+
+          mkdir -p "$HOME/Library/Application Support/burl/sub" "$HOME/Library/Caches/burl" "$HOME/Library/Logs/burl"
+          echo s > "$HOME/Library/Application Support/burl/settings.json"
+          echo n > "$HOME/Library/Application Support/burl/x.burl"; echo w > "$HOME/Library/Application Support/burl/x.burl-wal"
+          echo n > "$HOME/Library/Application Support/burl/sub/deep.burl"
+          # Notebooks by any other spelling, and two files that are not notebooks.
+          echo n > "$HOME/Library/Application Support/burl/UPPER.BURL"; echo n > "$HOME/Library/Application Support/burl/notes.burl.bak"
+          printf 'SQLite format 3\000rest' > "$HOME/Library/Application Support/burl/renamed"; echo w > "$HOME/Library/Application Support/burl/renamed-wal"
+          echo t > "$HOME/Library/Application Support/burl/fake.db"; echo w > "$HOME/Library/Application Support/burl/fake.db-wal"
+          echo c > "$HOME/Library/Caches/burl/c"; echo l > "$HOME/Library/Logs/burl/l"
+          printf 'y\n' | script -qec "dash $TMPDIR/apps/burl.app/Contents/MacOS/uninstall --purge $TMPDIR/bin $TMPDIR/other" /dev/null | tr -d '\r'
+          [ ! -e bin/burl-mcp ] && [ ! -e bin/burl-backend ] || fail "uninstall left its links"
+          [ "$(readlink other/burl-backend)" = /Applications/Other.app/Contents/MacOS/burl-backend ] || fail "uninstall removed a link into another app"
+          [ ! -e apps/burl.app ] && [ -d "$HOME/.Trash/burl.app" ] || fail "the app is not in ~/.Trash"
+          left=$(cd "$HOME/Library" && find . -mindepth 1 | sort | tr '\n' ' ')
+          [ "$left" = "./Application Support ./Application Support/burl ./Application Support/burl/UPPER.BURL ./Application Support/burl/notes.burl.bak ./Application Support/burl/renamed ./Application Support/burl/renamed-wal ./Application Support/burl/sub ./Application Support/burl/sub/deep.burl ./Application Support/burl/x.burl ./Application Support/burl/x.burl-wal ./Caches ./Logs " ] \
+            || fail "after --purge, ~/Library holds: $left"
+
+          echo "relocate, gate (refusals included) and the app's scripts behaved on synthetic arm64 Mach-O" > $out
+        '';
+
         # install.sh --purge, the AC's "a .burl survives --purge" (Paul,
         # 2026-10-14: notebooks are NEVER touched). Its first version did
         # `rm -rf` and deleted a notebook saved in ~/.config/burl, and no
