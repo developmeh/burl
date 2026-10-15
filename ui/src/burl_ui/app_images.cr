@@ -359,7 +359,13 @@ module Burl
       # The body pane's visible height, as #261's scale leaves it: what
       # an SVG may be at most (Paul, 2026-10-14), so one frame never
       # needs scrolling to see whole.
+      #
+      # Inside an embed card (`@card_image_width`, as `#image_max_width`
+      # asks) it is #87's 8 rows instead, as for every picture in a card
+      # (Paul, 2026-10-14, plan 418: "8 rows, as every picture in a
+      # card"): a card stays card-sized, and a click opens the picture.
       private def svg_max_height : Int32
+        return image_max_height if @card_image_width
         InlineImages.scaled_bound(ROW_HEIGHT * body_visible_rows,
           @settings.image_scale_percent_clamped)
       end

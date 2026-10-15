@@ -6395,6 +6395,7 @@ transclusion-embed-nav	expand-all,down,down,down,down,down	4	1280x800
 # Both puts the two pictures on one card row. Before this, every card drew
 # the alt text, and `body_images` was empty.
 card-image-markdown	expand-all,down,down,down,attach:%WIDE%,attach:%IMAGE%,down,down	4	1280x800
+card-image-svg	expand-all,down,down,down,attach:%FIXTURE:phone.svg%,down,down	4	1280x800
 # The same world in a LIGHT copy (frame IMG-3): exported without its
 # attachment bytes and reopened, so each picture is absent. The card says
 # what the source says, the existing `[image absent: ...]` label, and
