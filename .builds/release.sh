@@ -5,14 +5,29 @@
 #
 #   release.sh check TAG               refuse unless TAG is an annotated
 #                                      v<VERSION> tag
-#   release.sh assemble TAG DIST OUT   the tarball and .sha256 from DIST,
-#                                      plus this tag's pinned install.sh
-#   release.sh sign OUT KEYFILE        sign the tarball and install.sh;
-#                                      refuse, signing nothing, without a key
+#   release.sh assemble TAG DIST OUT   the tarball and its .sha256 from DIST
+#   release.sh sign OUT KEYFILE        sign the tarball, against the public
+#                                      key install.sh embeds; refuse,
+#                                      signing nothing, without a key
+#   release.sh upload OUT TAG          refuse, uploading nothing, if any
+#                                      name in OUT is already an artifact
+#                                      anywhere in the repository; then
+#                                      upload every file in OUT to TAG
 #
-# Run from the repository root. Nothing here uploads; the manifest
-# uploads only after every step has passed, so a refusal anywhere means
-# nothing is published.
+# Run from the repository root. The manifest runs `upload` only after
+# every other step has passed, and `upload` checks every name before the
+# first byte leaves, so a refusal anywhere means nothing is published.
+#
+# **A release is three files: the tarball, its .sha256 and its .minisig**
+# (Paul, 2026-10-15, plan 282). There is no installer artifact. sr.ht
+# artifact names are unique per REPOSITORY, not per tag: v1.64.0
+# uploaded `install.sh`, so v1.64.1's was refused ("an artifact by this
+# name already exists for this repository") after the tarball had gone
+# up -- a release left half-published, its pinned install line a 404.
+# A release is pinned instead with master's script and BURL_VERSION:
+#   curl -fsSL .../blob/master/install.sh | BURL_VERSION=vX.Y.Z sh
+# and the tarball carries its own install.sh (lib/burl/) for an offline
+# --uninstall.
 set -euo pipefail
 
 die() {
@@ -22,6 +37,50 @@ die() {
 
 pubkey_of() { # the public key install.sh embeds, or nothing
   sed -n 's/^BURL_MINISIGN_PUBKEY="\(.*\)"$/\1/p' "$1"
+}
+
+# Every artifact filename in the repository, one per line, across every
+# reference. Dies if the list cannot be read: a check that could not
+# look must not read as "no collisions".
+#
+# **Not `hut git artifact list`.** It asks for the repository's
+# references without a cursor and so reads only the first page of them
+# (25); measured 2026-10-15, burl has 85 refs and every artifact sits on
+# the fourth page, so that command printed nothing at all. This walks
+# every page.
+existing_artifacts() { # existing_artifacts ~user/repo
+  local spec=${1#\~} user name cursor="" page=0 out q
+  user=${spec%%/*}
+  name=${spec#*/}
+  q="query(\$c: Cursor) { user(username: \"$user\") { repository(name: \"$name\") {
+       references(cursor: \$c) { results { name artifacts { results { filename } cursor } } cursor } } } }"
+  while :; do
+    page=$((page + 1))
+    [ "$page" -le 200 ] || die "more than 200 pages of references in $1; refusing rather than guessing. Nothing was uploaded."
+    if [ -z "$cursor" ]; then
+      out=$(hut graphql git <<<"$q") || die "could not list the artifacts of $1. Nothing was uploaded."
+    else
+      out=$(hut graphql git -v c="$cursor" <<<"$q") || die "could not list the artifacts of $1. Nothing was uploaded."
+    fi
+    grep -q '"references"' <<<"$out" || die "no references in the answer for $1. Nothing was uploaded."
+    # One pass over the answer, as hut prints it (one field a line):
+    # every filename, a FULL line for any reference whose artifacts
+    # filled a page (25) and so may hide more, and the references' own
+    # cursor, which is the only "cursor" outside an artifacts block. An
+    # artifacts block always carries a cursor, even an empty one, so a
+    # cursor cannot say whether a reference has more.
+    parsed=$(printf '%s\n' "$out" | awk '
+      /"artifacts": \{/ { inart = 1; n = 0; next }
+      inart && /"filename": / { n++; sub(/^ *"filename": "/, ""); sub(/",?$/, ""); print "NAME " $0; next }
+      inart && /"cursor"/ { inart = 0; if (n >= 25) print "FULL"; next }
+      /"cursor": "/ { sub(/^ *"cursor": "/, ""); sub(/",?$/, ""); print "NEXT " $0 }
+    ')
+    grep -qx FULL <<<"$parsed" &&
+      die "a reference in $1 has a full page of artifacts, so some may be hidden; refusing rather than checking only the first page. Nothing was uploaded."
+    printf '%s\n' "$parsed" | sed -n 's/^NAME //p'
+    cursor=$(printf '%s\n' "$parsed" | sed -n 's/^NEXT //p' | tail -1)
+    [ -n "$cursor" ] || break
+  done
 }
 
 cmd=${1:-}
@@ -48,16 +107,16 @@ assemble)
   [ -f "$dist/$name" ] || die "no $name in $dist"
   cp "$dist/$name" "$dist/$name.sha256" "$out/"
   (cd "$out" && sha256sum -c "$name.sha256" >/dev/null) || die "$name does not match its own .sha256"
-
-  # This tag's install.sh is the tagged commit's own, with exactly one
-  # line changed: the pinned version. So it cannot drift from master's.
-  pinned_line="BURL_PINNED_VERSION=\"$tag\""
-  grep -qx 'BURL_PINNED_VERSION=""' install.sh || die "install.sh has no empty BURL_PINNED_VERSION line to pin"
-  sed "s/^BURL_PINNED_VERSION=\"\"\$/$pinned_line/" install.sh >"$out/install.sh"
-  changed=$(diff install.sh "$out/install.sh" | grep -c '^[<>]' || true)
-  [ "$changed" = 2 ] || die "pinning changed $changed diff lines in install.sh, not 1 line (2 diff lines)"
-  grep -qx "$pinned_line" "$out/install.sh" || die "pinned install.sh lacks $pinned_line"
-  echo "release: assembled $name, its .sha256, and install.sh pinned to $tag"
+  # The offline uninstaller travels inside the tarball, not beside it.
+  # Every `grep -q` here reads a here-string, never a pipe: under
+  # pipefail, `tar | grep -q` failed when grep stopped at the first match
+  # and tar died of SIGPIPE -- refusing a tarball that does carry the
+  # file (found by the dry run, 2026-10-15). A printf into grep -q is the
+  # same bug once its input outgrows the pipe buffer.
+  listing=$(tar -tzf "$out/$name") || die "cannot list $name. Nothing was uploaded."
+  grep -qx "${name%.tar.gz}/lib/burl/install.sh" <<<"$listing" ||
+    die "$name carries no lib/burl/install.sh, so its --uninstall would need the network. Nothing was uploaded."
+  echo "release: assembled $name and its .sha256"
   ;;
 
 sign)
@@ -70,22 +129,54 @@ sign)
   if [ ! -s "$key" ]; then
     die "no signing key at $key (the builds.sr.ht secret is absent or not configured); refusing to publish an unsigned release. Nothing was uploaded."
   fi
-  pub=$(pubkey_of "$out/install.sh")
+  # The key the tagged commit's install.sh verifies with, which is the
+  # one master's install.sh -- the one users pipe -- carries too.
+  pub=$(pubkey_of install.sh)
   case "$pub" in
   "" | REPLACE_WITH_*) die "install.sh carries no public key (BURL_MINISIGN_PUBKEY); users could not verify this release. Nothing was uploaded." ;;
   esac
-  tag=$(sed -n 's/^BURL_PINNED_VERSION="\(.*\)"$/\1/p' "$out/install.sh")
-  for f in "$out"/burl-*-linux-x86_64.tar.gz "$out/install.sh"; do
-    minisign -S -s "$key" -m "$f" -t "burl $tag $(basename "$f")" </dev/null >/dev/null ||
-      die "minisign could not sign $(basename "$f") (a key made without -W asks for a password, which a build cannot give). Nothing was uploaded."
-    # Verified against the key install.sh will verify with: a release
-    # signed by a key its own installer does not trust is refused here,
-    # not discovered by a user.
-    minisign -Vq -P "$pub" -m "$f" >/dev/null ||
-      die "$(basename "$f") was signed with a key that does not match install.sh's BURL_MINISIGN_PUBKEY. Nothing was uploaded."
-  done
+  tag="v$(cat VERSION)"
+  set -- "$out"/burl-*-linux-x86_64.tar.gz
+  [ $# -eq 1 ] && [ -f "$1" ] || die "expected exactly one tarball in $out, found $#; nothing was signed or uploaded"
+  f=$1
+  minisign -S -s "$key" -m "$f" -t "burl $tag $(basename "$f")" </dev/null >/dev/null ||
+    die "minisign could not sign $(basename "$f") (a key made without -W asks for a password, which a build cannot give). Nothing was uploaded."
+  # Verified against the key install.sh will verify with: a release
+  # signed by a key its own installer does not trust is refused here,
+  # not discovered by a user.
+  minisign -Vq -P "$pub" -m "$f" >/dev/null ||
+    die "$(basename "$f") was signed with a key that does not match install.sh's BURL_MINISIGN_PUBKEY. Nothing was uploaded."
   echo "release: signed and verified against install.sh's public key:"
   (cd "$out" && ls -1)
+  ;;
+
+upload)
+  out=${1:?usage: release.sh upload OUT TAG}
+  tag=${2:?usage: release.sh upload OUT TAG}
+  repo=${BURL_RELEASE_REPO:-"~ninjapanzer/burl"}
+  # Exactly the three files a release is, every name carrying the tag's
+  # version so it can never belong to another release; anything else in
+  # OUT is a mistake upstream, refused rather than published.
+  name="burl-${tag#v}-linux-x86_64.tar.gz"
+  want=$(printf '%s\n' "$name" "$name.minisig" "$name.sha256" | sort)
+  have=$(cd "$out" && ls -1A | sort)
+  [ "$have" = "$want" ] || die "$out must hold exactly $name, its .minisig and its .sha256; it holds: $(echo $have). Nothing was uploaded."
+  files=("$out/$name" "$out/$name.minisig" "$out/$name.sha256")
+  # A plain assignment, so `set -e` stops here if the list cannot be
+  # read (`existing_artifacts` dies inside the substitution).
+  existing=$(existing_artifacts "$repo")
+  taken=()
+  for f in "${files[@]}"; do
+    if grep -qxF "$(basename "$f")" <<<"$existing"; then
+      taken+=("$(basename "$f")")
+    fi
+  done
+  [ ${#taken[@]} -eq 0 ] || die "already artifacts in $repo: ${taken[*]}. Nothing was uploaded."
+  echo "release: none of the ${#files[@]} names exists in $repo; uploading to $tag"
+  for f in "${files[@]}"; do
+    echo "uploading $(basename "$f")"
+    hut git artifact upload -r "$repo" --rev "$tag" "$f"
+  done
   ;;
 
 *)

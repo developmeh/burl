@@ -12,8 +12,13 @@
 # added under `environment:`. Off by default.
 #
 # Uploaded to the tag, and only after every step has passed:
-#   burl-<VERSION>-linux-x86_64.tar.gz, .sha256 and .minisig
-#   install.sh (this tag's, pinned to it) and install.sh.minisig
+#   burl-<VERSION>-linux-x86_64.tar.gz, .sha256 and .minisig -- and nothing
+#   else: no installer artifact (Paul, 2026-10-15, plan 282). sr.ht artifact
+#   names are unique per REPOSITORY, so v1.64.0's `install.sh` made
+#   v1.64.1's fail to upload. A release is pinned with master's install.sh
+#   and BURL_VERSION, and the tarball carries install.sh in lib/burl/.
+#   `release.sh upload` checks every name against the whole repository
+#   before the first upload.
 #
 # ONE-TIME SETUP, by Paul (no lane touches keys):
 #   1. minisign -G -W -p minisign.pub -s burl-release.key
@@ -77,9 +82,7 @@ tasks:
   - upload: |
       cd burl
       tag="${GIT_REF#refs/tags/}"
-      for f in ~/release/*; do
-        echo "uploading $(basename "$f")"
-        hut git artifact upload -r ~ninjapanzer/burl --rev "$tag" "$f"
-      done
+      bash .builds/release.sh upload ~/release "$tag"
       echo "released $tag:"
-      echo "  curl -fsSL https://git.sr.ht/~ninjapanzer/burl/refs/download/$tag/install.sh | sh"
+      echo "  newest:   curl -fsSL https://git.sr.ht/~ninjapanzer/burl/blob/master/install.sh | sh"
+      echo "  this one: curl -fsSL https://git.sr.ht/~ninjapanzer/burl/blob/master/install.sh | BURL_VERSION=$tag sh"

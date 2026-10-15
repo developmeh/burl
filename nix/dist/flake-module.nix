@@ -164,6 +164,13 @@
         cp ${../../ui/assets/burl-mime.xml} $out/share/burl/desktop/burl-mime.xml
         cp -rL ${config.packages.burl-ui}/share/icons $out/share/burl/desktop/icons
 
+        # The installer travels inside the release (Paul, 2026-10-15, plan
+        # 282): install.sh copies everything under lib/burl/, so this lands
+        # at PREFIX/lib/burl/install.sh, listed in the manifest beside it,
+        # and --uninstall and --purge work offline from there. No release
+        # uploads an installer of its own any more.
+        install -m 755 ${../../install.sh} $out_lib/install.sh
+
         for n in burl-ui burl-mcp burl-backend; do
           substitute ${./launcher.sh} $out/bin/$n --subst-var-by bin $n
           chmod 755 $out/bin/$n
@@ -685,6 +692,8 @@
             ln -s burl-ui $r/bin/burl
             cp $r/bin/burl-ui $r/libexec/burl/burl-ui
             echo $1 > $r/lib/burl/libfake.so.1
+            # As the real tarball does (plan 282): the installer ships inside.
+            cp ${../../install.sh} $r/lib/burl/install.sh; chmod 755 $r/lib/burl/install.sh
             printf '[Desktop Entry]\nType=Application\nName=burl\nExec=@exec@ %%u\nMimeType=application/x-burl;\n' > $r/share/burl/desktop/burl.desktop
             cp ${../../ui/assets/burl-mime.xml} $r/share/burl/desktop/burl-mime.xml
             echo png > $r/share/burl/desktop/icons/hicolor/256x256/apps/burl.png
@@ -762,7 +771,25 @@
           grep -qxF "Exec=$OK/bin/burl %u" $D/applications/burl.desktop || fail "Exec line for '$OK': $(grep Exec $D/applications/burl.desktop)"
           env PREFIX="$OK" XDG_DATA_HOME=$D dash ${../../install.sh} --uninstall > out 2>&1 || fail "--uninstall of '$OK'"
 
-          echo "a dead install and a dead upgrade were each uninstallable and re-runnable, leaving nothing and no .burl claim; a PREFIX a desktop entry cannot carry was refused before any write, and one it can reached Exec intact" > $out
+          # 4. The release's own install.sh (plan 282, Paul 2026-10-15): the
+          #    install puts it at PREFIX/lib/burl/install.sh and lists it,
+          #    and run from there with no PREFIX it uninstalls the prefix it
+          #    lives in. That PREFIX is not the default (/.local here),
+          #    so a copy that fell back to the default would find no manifest
+          #    and leave everything behind.
+          OP=$TMPDIR/opt
+          run 9.9.9 PREFIX=$OP; [ $rc = 0 ] || fail "install into $OP for the shipped-copy case: exit $rc"
+          [ -x $OP/lib/burl/install.sh ] || fail "the install did not put install.sh in PREFIX/lib/burl"
+          grep -qxF "f $OP/lib/burl/install.sh" $OP/lib/burl/INSTALLED || fail "the shipped install.sh is not in the manifest"
+          cmp -s $OP/lib/burl/install.sh ${../../install.sh} || fail "the shipped install.sh is not this install.sh"
+          claims || fail "the install did not claim .burl, so the uninstall below cannot show it unclaiming"
+          rc=0; env -u PREFIX XDG_DATA_HOME=$D dash $OP/lib/burl/install.sh --uninstall > out 2>&1 || rc=$?
+          [ $rc = 0 ] || fail "the shipped copy's --uninstall exited $rc"
+          left=$(find $OP -mindepth 1 | sort | tr '\n' ' ')
+          [ -z "$left" ] || fail "the shipped copy's --uninstall left behind: $left"
+          ! claims || fail "after the shipped copy's --uninstall the mime cache still claims .burl"
+
+          echo "a dead install and a dead upgrade were each uninstallable and re-runnable, leaving nothing and no .burl claim; a PREFIX a desktop entry cannot carry was refused before any write, and one it can reached Exec intact; the release's own install.sh, installed in PREFIX/lib/burl, uninstalled its prefix with no PREFIX given" > $out
         '';
 
         # Which files burl claims once its mime type is registered (plan 282
