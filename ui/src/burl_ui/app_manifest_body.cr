@@ -159,6 +159,11 @@ module Burl
         # its card (plan note 188, slice 6), and a scrolled body and a short
         # one photograph alike -- `context_scroll`'s reason, one pane over.
         j.field "body_scroll", @body_scroll.offset
+        # The rows the scroll is over and how many show (plan 285): the
+        # note bar is drawn exactly when total exceeds visible, and an
+        # offset alone cannot say whether it should be.
+        j.field "body_scroll_total", @body_scroll.total
+        j.field "body_scroll_visible", @body_scroll.visible
         j.field "body_actions" do
           j.array { @body_actions.each { |a| j.string a } }
         end

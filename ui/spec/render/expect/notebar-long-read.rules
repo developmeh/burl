@@ -1,0 +1,5 @@
+# Plan 285 frame 2: a 66-row note, 35 visible; the bar in the gutter at
+# the pane edge (1040) + 6, from 4 to 776, thumb at the top.
+mode Tree
+body_scroll 0
+region body.scrollbar 1046 4 6 772

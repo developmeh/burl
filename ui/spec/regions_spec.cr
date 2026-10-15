@@ -109,17 +109,25 @@ describe Burl::UI::Regions do
     end
 
     it "does not promise a name nothing draws into" do
-      # The three candidates dropped while #140 was built. burl draws no
-      # scrollbars (`Scrollbar` is a scroll-offset model here and nothing
-      # calls `#thumb`), and the splitter's grab tolerance is a hit test
-      # rather than a drawing. Promising a target that never has pixels
-      # would be the "manifest disagrees with the pixels" failure the
-      # whole region contract exists to prevent -- asserted so that
+      # Two of the three candidates dropped while #140 was built. The tree
+      # draws no scrollbar (`Scrollbar` is a scroll-offset model there and
+      # nothing calls `#thumb`), and the splitter's grab tolerance is a hit
+      # test rather than a drawing. Promising a target that never has
+      # pixels would be the "manifest disagrees with the pixels" failure
+      # the whole region contract exists to prevent -- asserted so that
       # adding one back is a deliberate edit to this spec and not an
       # accident.
-      %w[tree.scrollbar body.scrollbar divider.grab].each do |name|
+      %w[tree.scrollbar divider.grab].each do |name|
         Burl::UI::Regions.promised?(name).should be_false
       end
+    end
+
+    it "promises the note's scrollbar, which plan 285 draws" do
+      # The third of #140's dropped names, added back deliberately: the
+      # note pane's bar is drawn in the gutter beside it whenever the note
+      # does not fit (lane-notebar, Paul's frames approved 2026-10-15), and
+      # notebar-long-read photographs it at `region body.scrollbar`.
+      Burl::UI::Regions.promised?("body.scrollbar").should be_true
     end
 
     it "does not know a name from a newer burl" do

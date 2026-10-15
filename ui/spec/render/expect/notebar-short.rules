@@ -1,0 +1,4 @@
+# Plan 285 frame 4a (Paul Q2 (a)): an 11-row note fits in 35, no bar.
+mode Tree
+body_scroll 0
+region_count body.scrollbar 0
