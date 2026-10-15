@@ -1,0 +1,8 @@
+# Plan 418 slice 1b, frame 1b-3 with a second attachment: the "+ copy"
+# row sits straight under its SVG, as drawn, and the attachment listed
+# after the SVG moves down a row for it. wide-card.png is attached first
+# with the bytes the SVG names, so it is reused and one picture is left.
+mode Tree
+attachments svg-pictures.svg (1.1 KB), wide-card.png (1.9 KB)
+svg_reoffers + copy its 1 picture
+footer_file attached "svg-pictures.svg"; 1 picture not copied

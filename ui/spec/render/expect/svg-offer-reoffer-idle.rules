@@ -1,0 +1,10 @@
+# burl-ff's finding A on 4c991163: the "+ copy" row was recomputed every
+# frame -- each time a full read of each remembered SVG -- so an SVG
+# costing 3 s to read froze its note at 3 s a frame for good. Here the
+# offer is declined (the row appears) and then twenty steps and the
+# settle frames change nothing the row depends on. It is read once, at
+# the decline, and never again.
+mode Tree
+attachments svg-pictures.svg (1.1 KB)
+svg_reoffers + copy its 2 pictures
+svg_reoffer_scans 1

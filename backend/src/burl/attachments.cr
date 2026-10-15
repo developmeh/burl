@@ -302,18 +302,24 @@ module Burl
     # through `.scalar(INSERT ... RETURNING)`, inside a window; so does
     # this now.
     def add_sqlar(note_id : Int64, filename : String, bytes : Bytes, mime : String? = nil) : Attachment
+      publishing(note_id, ReadOnly::Write::Attach) do |conn|
+        insert_sqlar(conn, note_id, filename, bytes, mime)
+      end
+    end
+
+    # `#add_sqlar`'s insert, on a connection already inside a window, so
+    # `#replace` can put it in the same window as its delete.
+    private def insert_sqlar(conn, note_id : Int64, filename : String, bytes : Bytes, mime : String?) : Attachment
       compressed = deflate(bytes)
       data = compressed.size < bytes.size ? compressed : bytes
       # ADR-0042: minted here, from the bytes in hand, rather than
       # computed later from `data`.
       content_hash = Attachments.content_digest(bytes)
-      publishing(note_id, ReadOnly::Write::Attach) do |conn|
-        conn.query_one(<<-SQL, "notes/#{note_id}/#{filename}", note_id, filename, mime, bytes.size, data, content_hash) { |rs| Attachment.from_result_set(rs) }
-          INSERT INTO sqlar (name, note_id, filename, mime_type, sz, data, content_hash)
-          VALUES (:name, :note_id, :filename, :mime_type, :sz, :data, :content_hash)
-          #{RETURNING_SQLAR}
-          SQL
-      end
+      conn.query_one(<<-SQL, "notes/#{note_id}/#{filename}", note_id, filename, mime, bytes.size, data, content_hash) { |rs| Attachment.from_result_set(rs) }
+        INSERT INTO sqlar (name, note_id, filename, mime_type, sz, data, content_hash)
+        VALUES (:name, :note_id, :filename, :mime_type, :sz, :data, :content_hash)
+        #{RETURNING_SQLAR}
+        SQL
     end
 
     # Tier 2: `files` + `file_chunks`, referenced by a `note_files` row.
@@ -340,62 +346,65 @@ module Burl
     # from, and `BEGIN IMMEDIATE` is what stops a second writer landing
     # between the two.
     def add_chunked(note_id : Int64, filename : String, bytes : Bytes, mime : String? = nil) : Attachment
-      hash = Digest::SHA256.hexdigest(bytes)
-      attachment = nil.as(Attachment?)
-
       publishing(note_id, ReadOnly::Write::Attach) do |cnn|
-        existing = cnn.query_one?(
-          "SELECT id, name_hint, mime, size_raw FROM files WHERE content_hash = :content_hash",
-          hash, as: {Int64, String, String?, Int64})
+        insert_chunked(cnn, note_id, filename, bytes, mime)
+      end
+    end
 
-        if existing
-          file_id, stored_name, stored_mime, size_raw = existing
-        else
-          chunks = chunk(bytes)
-          compressed = chunks.map { |c| deflate(c) }
-          # One codec for the whole file, because `files.codec` is one
-          # column for the whole file: compression "helped" only if it
-          # helped in total, and a mixed file would have no honest value
-          # to write here.
-          stored_total = compressed.sum(&.size)
-          use_deflate = stored_total < bytes.size
-          stored = use_deflate ? compressed : chunks
+    # `#add_chunked`'s writes, on a connection already inside a window, so
+    # `#replace` can put them in the same window as its delete.
+    private def insert_chunked(cnn, note_id : Int64, filename : String, bytes : Bytes, mime : String?) : Attachment
+      hash = Digest::SHA256.hexdigest(bytes)
 
-          file_id = cnn.scalar(<<-SQL, hash, filename, mime, bytes.size, use_deflate ? stored_total : bytes.size, use_deflate ? "deflate" : "stored").as(Int64)
-            INSERT INTO files (content_hash, name_hint, mime, size_raw, size_stored, codec)
-            VALUES (:content_hash, :name_hint, :mime, :size_raw, :size_stored, :codec)
-            RETURNING id
-            SQL
+      existing = cnn.query_one?(
+        "SELECT id, name_hint, mime, size_raw FROM files WHERE content_hash = :content_hash",
+        hash, as: {Int64, String, String?, Int64})
 
-          # `chunks[seq].size` and not `data.size`: the column is the
-          # *original* length of the chunk, which is the whole of what
-          # #398 was about. Written on the `stored` path too, where the
-          # two are equal -- see `queries.sql`.
-          stored.each_with_index do |data, seq|
-            cnn.exec "INSERT INTO file_chunks (file_id, seq, data, size_raw) " \
-                     "VALUES (:file_id, :seq, :data, :size_raw)",
-              file_id, seq, data, chunks[seq].size
-          end
+      if existing
+        file_id, stored_name, stored_mime, size_raw = existing
+      else
+        chunks = chunk(bytes)
+        compressed = chunks.map { |c| deflate(c) }
+        # One codec for the whole file, because `files.codec` is one
+        # column for the whole file: compression "helped" only if it
+        # helped in total, and a mixed file would have no honest value
+        # to write here.
+        stored_total = compressed.sum(&.size)
+        use_deflate = stored_total < bytes.size
+        stored = use_deflate ? compressed : chunks
 
-          stored_name, stored_mime, size_raw = filename, mime, bytes.size.to_i64
-        end
-
-        # `RETURNING created_at` only: SQLite forbids subqueries in a
-        # RETURNING clause, so the filename/size half of the row -- which
-        # lives in `files`, not here -- is carried in Crystal from the
-        # values just written (or just read back, on the dedup path)
-        # rather than re-SELECTed.
-        created_at = cnn.scalar(<<-SQL, note_id, file_id).as(String)
-          INSERT INTO note_files (note_id, file_id) VALUES (:note_id, :file_id)
-          RETURNING created_at
+        file_id = cnn.scalar(<<-SQL, hash, filename, mime, bytes.size, use_deflate ? stored_total : bytes.size, use_deflate ? "deflate" : "stored").as(Int64)
+          INSERT INTO files (content_hash, name_hint, mime, size_raw, size_stored, codec)
+          VALUES (:content_hash, :name_hint, :mime, :size_raw, :size_stored, :codec)
+          RETURNING id
           SQL
 
-        attachment = Attachment.new(
-          kind: Attachment::Kind::Chunked, note_id: note_id, filename: stored_name,
-          mime: stored_mime, size: size_raw, created_at: created_at, file_id: file_id)
+        # `chunks[seq].size` and not `data.size`: the column is the
+        # *original* length of the chunk, which is the whole of what
+        # #398 was about. Written on the `stored` path too, where the
+        # two are equal -- see `queries.sql`.
+        stored.each_with_index do |data, seq|
+          cnn.exec "INSERT INTO file_chunks (file_id, seq, data, size_raw) " \
+                   "VALUES (:file_id, :seq, :data, :size_raw)",
+            file_id, seq, data, chunks[seq].size
+        end
+
+        stored_name, stored_mime, size_raw = filename, mime, bytes.size.to_i64
       end
 
-      attachment.not_nil!
+      # `RETURNING created_at` only: SQLite forbids subqueries in a
+      # RETURNING clause, so the filename/size half of the row -- which
+      # lives in `files`, not here -- is carried in Crystal from the
+      # values just written (or just read back, on the dedup path)
+      # rather than re-SELECTed.
+      created_at = cnn.scalar(<<-SQL, note_id, file_id).as(String)
+        INSERT INTO note_files (note_id, file_id) VALUES (:note_id, :file_id)
+        RETURNING created_at
+        SQL
+
+      Attachment.new(
+        kind: Attachment::Kind::Chunked, note_id: note_id, filename: stored_name,
+        mime: stored_mime, size: size_raw, created_at: created_at, file_id: file_id)
     end
 
     # A path outside the `.burl` file, recorded and nothing else -- myBase's
@@ -542,14 +551,40 @@ module Burl
     # pins every later read to one snapshot (#316, #319).
     def remove(attachment : Attachment) : Nil
       publishing(attachment.note_id, ReadOnly::Write::RemoveAttachment) do |conn|
-        case attachment.kind
-        in Attachment::Kind::Sqlar
-          conn.exec "DELETE FROM sqlar WHERE name = :name", attachment.sqlar_name
-        in Attachment::Kind::Chunked
-          conn.exec "DELETE FROM note_files WHERE note_id = :note_id AND file_id = :file_id",
-            attachment.note_id, attachment.file_id
-        in Attachment::Kind::Shortcut
-          conn.exec "DELETE FROM shortcuts WHERE id = :id", attachment.shortcut_id
+        delete_row(conn, attachment)
+      end
+    end
+
+    private def delete_row(conn, attachment : Attachment) : Nil
+      case attachment.kind
+      in Attachment::Kind::Sqlar
+        conn.exec "DELETE FROM sqlar WHERE name = :name", attachment.sqlar_name
+      in Attachment::Kind::Chunked
+        conn.exec "DELETE FROM note_files WHERE note_id = :note_id AND file_id = :file_id",
+          attachment.note_id, attachment.file_id
+      in Attachment::Kind::Shortcut
+        conn.exec "DELETE FROM shortcuts WHERE id = :id", attachment.shortcut_id
+      end
+    end
+
+    # An embedded attachment's bytes swapped for `bytes` under the same
+    # name and note, as ONE write: the delete and the insert share a
+    # window, so the note never holds neither (plan 418 slice 1b,
+    # burl-ff's F4). Its first caller rewrote an SVG's hrefs as `#remove`
+    # then `#add`, in two windows, and a refusal between them -- another
+    # writer's lock, a schema check -- left the note without its SVG.
+    #
+    # An attach to the note, as far as `ReadOnly` is concerned, so an
+    # archived note refuses it before anything is deleted. A shortcut has
+    # no bytes here to replace, and is refused.
+    def replace(attachment : Attachment, bytes : Bytes) : Attachment
+      raise ArgumentError.new("#{attachment.filename} is a link; it has no bytes to replace") if attachment.kind.shortcut?
+      publishing(attachment.note_id, ReadOnly::Write::Attach) do |conn|
+        delete_row(conn, attachment)
+        if bytes.size <= SQLAR_MAX_BYTES
+          insert_sqlar(conn, attachment.note_id, attachment.filename, bytes, attachment.mime)
+        else
+          insert_chunked(conn, attachment.note_id, attachment.filename, bytes, attachment.mime)
         end
       end
     end

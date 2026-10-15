@@ -1,0 +1,8 @@
+# Plan 418 slice 1b, frame 1b-2: Copy. Both found pictures are attachments
+# of the note, the SVG's hrefs name them (frame 1b-6), and it draws them.
+# The missing one stays an empty box. The footer says what was copied.
+mode Tree
+attachments svg-pictures.svg (1.1 KB), test-card.png (3.1 KB), wide-card.png (1.9 KB)
+body_images svg-pictures.svg:drawn
+svg_reoffers none
+footer_file attached "svg-pictures.svg" and 2 pictures to "Examples"

@@ -166,6 +166,11 @@ module Burl
       # mockup's own treatment: it is an affordance under the list, not
       # an item in it.
       CONTEXT_ATTACHMENT_ADD = "+ add file"
+
+      # How far slice 1b's "+ copy" rows sit in from the list (frame 1b-3).
+      SVG_REOFFER_INDENT = 12
+
+      @drawn_svg_reoffers = [] of String
       # The armed row, and the whole of the confirm step. Red rather than
       # `context_text_color`, because the one thing this row has to say that
       # its words alone cannot is "this is not the state you were just
@@ -272,6 +277,9 @@ module Burl
         if armed = @armed_attachment
           disarm_attachment! if id != @armed_note_id || armed >= @attachments.size
         end
+        # Plan 418 slice 1b: the "+ copy its N pictures" rows follow the
+        # list they are about.
+        refresh_svg_reoffers!
       end
 
       # --- geometry -----------------------------------------------------
@@ -319,7 +327,14 @@ module Burl
       # The top of attachment row `index` -- also, at `index == 0`, where
       # the `(none)` row goes when there are none.
       def attachment_row_y(index : Int32) : Int32
-        context_attachments_top + ROW_HEIGHT + index * ROW_HEIGHT
+        context_attachments_top + ROW_HEIGHT + (index + svg_reoffers_above(index)) * ROW_HEIGHT
+      end
+
+      # Slice 1b's "+ copy its N pictures" rows sit under their SVG's row
+      # (frame 1b-3, approved as drawn), so every attachment row below one
+      # is a row lower: this counts them above attachment `index`.
+      private def svg_reoffers_above(index : Int32) : Int32
+        @svg_reoffers.count { |r| (@attachments.index(r.svg) || index) < index }
       end
 
       # `+ add file`, under everything else the section draws.
@@ -333,7 +348,32 @@ module Burl
       # from a draw that has already returned on a collapse.
       def add_attachment_row_y : Int32
         section = attachments_section
-        context_attachments_top + (section.first_trailing_row || 0) * ROW_HEIGHT
+        context_attachments_top + (section.first_trailing_row || 0) * ROW_HEIGHT +
+          svg_reoffer_rows_shown(section) * ROW_HEIGHT
+      end
+
+      # Slice 1b's "+ copy" rows (1b-3), between the list and `+ add file`:
+      # trailing rows of the section, so its height and the offer below
+      # them come from the same arithmetic. None while the section is
+      # collapsed, which takes its trailing rows away.
+      private def svg_reoffer_rows_shown(section : ContextSection) : Int32
+        shown_svg_reoffers(section).size
+      end
+
+      # The "+ copy" rows whose SVG is among the rows shown, with the
+      # index of that SVG's row.
+      private def shown_svg_reoffers(section : ContextSection) : Array({Int32, Int32})
+        rows = [] of {Int32, Int32}
+        @svg_reoffers.each_with_index do |reoffer, k|
+          at = @attachments.index(reoffer.svg)
+          rows << {k, at} if at && at < section.shown_rows
+        end
+        rows
+      end
+
+      # Straight under its SVG's row (frame 1b-3).
+      def svg_reoffer_row_y(svg_index : Int32) : Int32
+        attachment_row_y(svg_index) + ROW_HEIGHT
       end
 
       # --- labels -------------------------------------------------------
@@ -451,6 +491,8 @@ module Burl
       # -- in parameters they always pass nil for -- for a shape only
       # this section has.
       private def draw_attachments_section(x : Int32) : Nil
+        # Before any early return, so a collapsed section reports none.
+        @drawn_svg_reoffers.clear
         top = context_attachments_top
         # Clipped per row at both edges since #327, exactly as
         # `#draw_context_section` is and for the reason stated there: the
@@ -529,8 +571,17 @@ module Burl
         # is where `ContextSection#first_trailing_row` puts the offer:
         # the overflow belongs to the list, and `+ add file` is under
         # the whole section rather than under the rows on screen.
-        overflow_y = top + (section.overflow_row || 0) * ROW_HEIGHT
+        overflow_y = top + ((section.overflow_row || 0) + svg_reoffer_rows_shown(section)) * ROW_HEIGHT
         draw_context_overflow_row(x, overflow_y, section)
+
+        # Plan 418 slice 1b (frame 1b-3): "+ copy its N pictures", indented
+        # under its SVG, for each SVG with pictures still to copy.
+        shown_svg_reoffers(section).each do |(k, at)|
+          row_y = svg_reoffer_row_y(at)
+          next unless context_band_visible?(row_y, ROW_HEIGHT)
+          @drawn_svg_reoffers << draw_context_row(x + SVG_REOFFER_INDENT, row_y,
+            svg_reoffer_label(@svg_reoffers[k]), context_text_color)
+        end
 
         add_y = add_attachment_row_y
         draw_context_row(x, add_y, CONTEXT_ATTACHMENT_ADD, context_section_color) if context_band_visible?(add_y, ROW_HEIGHT)
@@ -553,12 +604,23 @@ module Burl
       private def attachment_row_at(px : Int32, py : Int32) : Int32?
         return nil if @attachments.empty?
         return nil unless @panes.context.contains_x?(px)
-        top = attachment_row_y(0)
-        return nil if py < top
-        index = (py - top) // ROW_HEIGHT
-        return nil unless index < @attachments.size
-        return nil unless context_band_visible?(attachment_row_y(index), ROW_HEIGHT)
-        index
+        # Walked rather than divided: a "+ copy" row (slice 1b) can sit
+        # between two attachment rows, and a click on it is not either.
+        attachments_section.shown_rows.times do |index|
+          y = attachment_row_y(index)
+          next unless py >= y && py < y + ROW_HEIGHT
+          return context_band_visible?(y, ROW_HEIGHT) ? index : nil
+        end
+        nil
+      end
+
+      private def svg_reoffer_row_at(px : Int32, py : Int32) : Int32?
+        return nil unless @panes.context.contains_x?(px)
+        shown_svg_reoffers(attachments_section).each do |(k, at)|
+          y = svg_reoffer_row_y(at)
+          return k if context_band_visible?(y, ROW_HEIGHT) && py >= y && py < y + ROW_HEIGHT
+        end
+        nil
       end
 
       private def in_add_attachment_row?(px : Int32, py : Int32) : Bool
@@ -687,6 +749,10 @@ module Burl
         return if handle_view_menu_button_click(px, py)
         if in_add_attachment_row?(px, py)
           @actions["add-attachment"].call
+          return
+        end
+        if index = svg_reoffer_row_at(px, py)
+          reopen_svg_offer!(index)
           return
         end
         if index = attachment_row_at(px, py)
@@ -1011,13 +1077,14 @@ module Burl
       # would make tier 2 reachable from the UI is a "always embed"
       # option -- the mockup's unshipped "Default: embed in file"
       # dropdown -- not a change here.
-      def attach_file!(path : String) : Nil
-        return if attach_refused?(path)
-        return unless id = @body_note_id
-        @attachment_store.add_file(id, path,
+      def attach_file!(path : String) : Burl::Attachment?
+        return nil if attach_refused?(path)
+        return nil unless id = @body_note_id
+        attached = @attachment_store.add_file(id, path,
           link_threshold_mb: @settings.attachment_link_threshold_mb)
         @tail_autosaver.edited
         refresh_attachments
+        attached
       end
 
       # Refuses an attach or a drop on a note the editor refuses -- archived,
@@ -1091,8 +1158,18 @@ module Burl
           return
         end
 
+        # Plan 418 slice 1b, burl-ff's F3: a drop is answered in every
+        # mode, so one onto an open SVG offer used to take the keyboard
+        # away from it mid-offer, and the "+ copy" row never came back.
+        # It now closes the offer as a decline -- exactly Esc, so that row
+        # is the way back -- and then the drop goes on as any drop does.
+        # Not ignored: a drop the app swallowed in one mode would lose the
+        # file without a word.
+        svg_offer_skip! if @mode == Mode::SvgOffer
+
+        attached = nil
         begin
-          attach_file!(path)
+          attached = attach_file!(path)
         rescue ex
           # A duplicate filename is the failure this actually catches in
           # practice (`sqlar`'s primary key, the same raise
@@ -1122,6 +1199,9 @@ module Burl
 
         @link_status = Footer.attached_file(filename, note.title)
         @link_status_frame = @frame
+        # Plan 418 slice 1b: last, so the offer opens over the edit the
+        # drop just made, and its footer line follows this one.
+        attached.try { |svg| offer_svg_pictures!(svg, path) }
       end
 
       # The whole drop queue for this frame: every file the OS handed

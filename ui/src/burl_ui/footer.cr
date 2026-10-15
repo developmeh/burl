@@ -386,6 +386,48 @@ module Burl
         %(attached "#{filename}" to "#{title}")
       end
 
+      # Plan 418 slice 1b (frames 1b-2 to 1b-4): an SVG attached, and
+      # what happened to the local pictures it names.
+      def self.attached_with_pictures(filename : String, count : Int32, title : String) : String
+        %(attached "#{filename}" and #{pictures(count)} to "#{title}")
+      end
+
+      def self.svg_pictures_not_copied(filename : String, count : Int32) : String
+        %(attached "#{filename}"; #{pictures(count)} not copied)
+      end
+
+      # burl-ff's break pass of 94df1db8. F1: the SVG names files that
+      # exist and that burl will not copy (not a picture by their bytes,
+      # or a system file).
+      def self.svg_pictures_refused(filename : String, count : Int32) : String
+        %(attached "#{filename}"; #{count == 1 ? "1 file it names is" : "#{count} files it names are"} not a picture burl copies)
+      end
+
+      # F2: Copy finished with rows that failed; the offer stays open
+      # over them, each saying why.
+      def self.svg_pictures_some_failed(filename : String, copied : Int32, failed : Int32) : String
+        %(attached "#{filename}" and #{pictures(copied)}; #{pictures(failed)} could not be copied)
+      end
+
+      # F4: the pictures were copied, and the SVG's names for them could
+      # not be rewritten; the SVG is as it was.
+      def self.svg_names_not_rewritten(filename : String, reason : String) : String
+        %(copied the pictures; "#{filename}" still names the originals: #{reason})
+      end
+
+      def self.svg_pictures_not_found(filename : String, count : Int32) : String
+        %(attached "#{filename}"; its #{count} local #{count == 1 ? "picture was" : "pictures were"} not found)
+      end
+
+      # The offer panel's first button (1b-1, 1b-5).
+      def self.copy_pictures_label(count : Int32) : String
+        "Copy #{pictures(count)}"
+      end
+
+      private def self.pictures(count : Int32) : String
+        count == 1 ? "1 picture" : "#{count} pictures"
+      end
+
       # `archived "Q3 notes"` (#538).
       #
       # The acknowledgement for the archive gesture, and it says nothing

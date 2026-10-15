@@ -752,3 +752,56 @@ describe "Burl::Attachments, seeking inside a tier-2 file" do
     end
   end
 end
+
+# Plan 418 slice 1b, burl-ff's F4: rewriting an SVG's hrefs was a remove
+# then an add, in two write windows, and a refusal between the two lost
+# the SVG. `#replace` is the one-window form.
+describe "Burl::Attachments#replace" do
+  it "swaps an attachment's bytes under the same name and note" do
+    with_test_db do |db|
+      note = Burl::Notes.new(db.db).create(nil, "Root")
+      attachments = Burl::Attachments.new(db.db)
+      old = attachments.add(note.id, "frame.svg", "<svg>old</svg>".to_slice, "image/svg+xml")
+      new = attachments.replace(old, "<svg>new, longer</svg>".to_slice)
+      new.filename.should eq("frame.svg")
+      new.mime.should eq("image/svg+xml")
+      listed = attachments.list(note.id)
+      listed.map(&.filename).should eq(["frame.svg"])
+      String.new(attachments.open_bytes(listed.first)).should eq("<svg>new, longer</svg>")
+    end
+  end
+
+  # The failure is injected on the insert, after the delete has run in
+  # the same window: the note must still hold the old bytes.
+  it "keeps the original when the insert fails" do
+    with_test_db do |db|
+      note = Burl::Notes.new(db.db).create(nil, "Root")
+      attachments = Burl::Attachments.new(db.db)
+      old = attachments.add(note.id, "frame.svg", "<svg>old</svg>".to_slice, "image/svg+xml")
+      db.db.exec "CREATE TRIGGER f4_refuse BEFORE INSERT ON sqlar BEGIN SELECT RAISE(ABORT, 'f4 injected'); END"
+      raised = false
+      begin
+        attachments.replace(old, "<svg>new</svg>".to_slice)
+      rescue ex
+        raised = true
+        (ex.message || "").should contain("f4 injected")
+      end
+      db.db.exec "DROP TRIGGER f4_refuse"
+      # The fixture fired: the insert really was refused.
+      raised.should be_true
+      kept = attachments.list(note.id)
+      kept.map(&.filename).should eq(["frame.svg"])
+      String.new(attachments.open_bytes(kept.first)).should eq("<svg>old</svg>")
+    end
+  end
+
+  it "refuses a link, which has no bytes to replace" do
+    with_test_db do |db|
+      note = Burl::Notes.new(db.db).create(nil, "Root")
+      attachments = Burl::Attachments.new(db.db)
+      link = attachments.add_shortcut(note.id, "/somewhere/big.mov", "big.mov")
+      expect_raises(ArgumentError) { attachments.replace(link, "x".to_slice) }
+      attachments.list(note.id).map(&.filename).should eq(["big.mov"])
+    end
+  end
+end

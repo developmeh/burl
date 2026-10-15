@@ -47,7 +47,11 @@ module Burl
       # which is what a malformed `.svg` showed before this slice too).
       #
       # `fonts` is called only on a miss, so a cached tree never loads them.
-      def get(attachment : Burl::Attachment, fonts : -> SvgRaster::Fonts, &bytes : -> Bytes?) : SvgTreeEntry
+      #
+      # `resolve` answers a reference with the picture it names (plan 418
+      # slice 1b; see `SvgRaster.local_only`).
+      def get(attachment : Burl::Attachment, fonts : -> SvgRaster::Fonts,
+              resolve : Proc(String, String?)? = nil, &bytes : -> Bytes?) : SvgTreeEntry
         fetch(InlineImages::Key.for(attachment)) do
           raw = begin
             bytes.call
@@ -55,7 +59,7 @@ module Burl
             nil
           end
           next ImageFailure::Unreadable unless raw
-          SvgRaster.parse(raw, fonts.call) || ImageFailure::Undecodable
+          SvgRaster.parse(raw, fonts.call, resolve) || ImageFailure::Undecodable
         end
       end
     end

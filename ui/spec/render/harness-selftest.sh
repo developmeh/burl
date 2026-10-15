@@ -35,7 +35,7 @@ done
 command -v magick >/dev/null || { echo "harness-selftest: magick is not on PATH" >&2; exit 2; }
 
 work="$(mktemp -d)"
-trap 'rm -rf "$work"' EXIT
+trap 'chmod -R u+w "$work" 2>/dev/null; rm -rf "$work"' EXIT
 fix="$work/fixtures"
 mkdir -p "$fix" "$work/expect" "$work/golden" "$work/seed"
 
@@ -46,6 +46,25 @@ magick -size 40x20 xc:white "$fix/blank.png"
 # so a scenario against it fails on pixels alone (#464(b), burl-fb's
 # ruling on 7d0feeda).
 magick -size 40x20 xc:white -fill black -draw 'rectangle 22,5 32,15' "$fix/moved.png"
+
+# Plan 418 slice 1b: committed fixtures for `%FIXTURE:...%`. A flat file,
+# and a folder whose SVG names a picture in a subfolder and one outside
+# its own folder. The stub checks the copy as burl-ui would find it.
+fixdir="$work/fixdir"
+mkdir -p "$fixdir/pics/frame/sub" "$fixdir/pics/outside"
+echo "<svg/>" >"$fixdir/flat.svg"
+# Names a pattern would misread: a `[` (looped for ever, unquoted) and a
+# `*` beside a name it would also match.
+echo "<svg/>" >"$fixdir/br[a]ck.svg"
+echo "<svg/>" >"$fixdir/st*r.svg"
+echo "<svg/>" >"$fixdir/star.svg"
+echo "<svg/>" >"$fixdir/pics/frame/x.svg"
+echo "<svg/>" >"$fixdir/pics/frame/y*.svg"
+echo "<svg/>" >"$fixdir/pics/frame/yz.svg"
+cp "$fix/drawn.png" "$fixdir/pics/frame/sub/a.png"
+cp "$fix/drawn.png" "$fixdir/pics/outside/b.png"
+# Read-only, as the store hands it over: the copy must still clean up.
+chmod -R a-w "$fixdir"
 
 # The stub burl-ui. harness.sh runs it under `env -i` with an allowlist,
 # so it cannot be told anything through its own environment: it reads
@@ -70,6 +89,35 @@ case "$name" in
   blank) draw blank ;;
   nomanifest) draw drawn nomanifest ;;
   stale) [ -e "$fix/stale.second" ] || draw drawn ;;
+  # `%FIXTURE:pics/frame/x.svg%`: the whole folder arrived, writable.
+  fixdir)
+    p="$BURL_UI_SCRIPT"
+    for f in "$p" "$(dirname "$p")/sub/a.png" "$(dirname "$p")/../outside/b.png"; do
+      [ -f "$f" ] || { echo "stub: fixture file missing: $f"; exit 6; }
+    done
+    [ -w "$(dirname "$p")" ] || { echo "stub: fixture copy is read-only"; exit 6; }
+    draw drawn ;;
+  # A flat token is the file alone, as before.
+  fixflat)
+    [ -f "$BURL_UI_SCRIPT" ] && [ "$(basename "$BURL_UI_SCRIPT")" = flat.svg ] || { echo "stub: flat fixture missing"; exit 6; }
+    draw drawn ;;
+  # A `[` in the name: replaced, so the path is the file's.
+  fixbracket)
+    [ "$(basename "$BURL_UI_SCRIPT")" = "br[a]ck.svg" ] && [ -f "$BURL_UI_SCRIPT" ] || { echo "stub: bracket fixture wrong: $BURL_UI_SCRIPT"; exit 6; }
+    draw drawn ;;
+  # A `*` in one name must not take the other token: two files, two paths.
+  fixstar)
+    IFS=, read -r one two <<<"$BURL_UI_SCRIPT"
+    [ "$(basename "$one")" = "st*r.svg" ] && [ "$(basename "$two")" = star.svg ] && [ -f "$two" ] ||
+      { echo "stub: star fixture wrong: $BURL_UI_SCRIPT"; exit 6; }
+    draw drawn ;;
+  # The same in the folder form.
+  fixdirstar)
+    IFS=, read -r one two <<<"$BURL_UI_SCRIPT"
+    [ "$(basename "$one")" = "y*.svg" ] && [ "$(basename "$two")" = yz.svg ] && [ -f "$two" ] ||
+      { echo "stub: folder star fixture wrong: $BURL_UI_SCRIPT"; exit 6; }
+    draw drawn ;;
+  fixnodir|fixnofile|fixdots|fixslash) echo "stub: ran on a fixture the harness should have refused"; exit 7 ;;
   # #137: the shader log is the scenario's own, not under HOME (the
   # directory the file browser lists).
   shaderlog)
@@ -96,7 +144,7 @@ printf '#!%s\nexit 0\n' "$BASH" >"$work/region-drawn-check.sh"
 chmod +x "$work/render-rules" "$work/region-drawn-check.sh"
 : >"$work/regions.cr"
 
-for name in ok noshot nonzero blank nomanifest stale shaderlog bigseed bigseed-under misaimed rulesred pixelmoved pixelplain; do
+for name in ok noshot nonzero blank nomanifest stale shaderlog bigseed bigseed-under misaimed rulesred pixelmoved pixelplain fixdir fixflat fixnodir fixnofile fixdots fixbracket fixstar fixslash fixdirstar; do
   : >"$work/expect/$name.rules"
   cp "$fix/drawn.png" "$work/golden/$name.png"
 done
@@ -120,8 +168,8 @@ run() {
     GOLDEN_DIR="$work/golden" OUT_DIR="$out" EXPECT_DIR="$work/expect" \
     SEED_DIR="$work/seed" RENDER_RULES="$work/render-rules" \
     REGION_DRAWN_CHECK="$work/region-drawn-check.sh" REGIONS_CR="$work/regions.cr" \
-    DIFF_PIXELS="$diff_pixels" TEMPDIR_CHECK="$tempdir_check" \
-    bash "$harness" >>"$work/$name.log" 2>&1
+    DIFF_PIXELS="$diff_pixels" TEMPDIR_CHECK="$tempdir_check" FIXTURE_DIR="$work/fixdir" \
+    timeout 60 bash "$harness" >>"$work/$name.log" 2>&1
 }
 
 failures=0
@@ -151,6 +199,19 @@ expect norules 1 "FAIL norules: no .rules at $work/expect/norules.rules"
 expect bigseed 1 "FAIL bigseed: seed is 131055 bytes, over the 131054"
 expect bigseed-under 0 "1 render scenario(s) passed"
 expect shaderlog 0 "1 render scenario(s) passed"
+
+# Plan 418 slice 1b: `%FIXTURE:<dir>/<file>%` copies the folder whole and
+# writable; a flat token is unchanged; a missing folder, a missing file
+# and a dot path each refuse for their own reason, before burl-ui runs.
+expect fixdir 0 "1 render scenario(s) passed" "%FIXTURE:pics/frame/x.svg%"
+expect fixflat 0 "1 render scenario(s) passed" "%FIXTURE:flat.svg%"
+expect fixnodir 1 "FAIL fixnodir: %FIXTURE:nope/x.svg% names no folder nope in" "%FIXTURE:nope/x.svg%"
+expect fixnofile 1 "FAIL fixnofile: %FIXTURE:pics/frame/gone.svg% names no file in" "%FIXTURE:pics/frame/gone.svg%"
+expect fixdots 1 "FAIL fixdots: %FIXTURE:pics/../flat.svg% may not name . or .." "%FIXTURE:pics/../flat.svg%"
+expect fixbracket 0 "1 render scenario(s) passed" "%FIXTURE:br[a]ck.svg%"
+expect fixstar 0 "1 render scenario(s) passed" "%FIXTURE:st*r.svg%,%FIXTURE:star.svg%"
+expect fixslash 1 "FAIL fixslash: %FIXTURE:/pics/frame/x.svg% may not start with /" "%FIXTURE:/pics/frame/x.svg%"
+expect fixdirstar 0 "1 render scenario(s) passed" "%FIXTURE:pics/frame/y*.svg%,%FIXTURE:pics/frame/yz.svg%"
 
 # #464(b): a scenario driving a coordinate step that fails a semantic rule
 # names the step beside the failure. The control fails the same rule with

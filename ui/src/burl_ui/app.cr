@@ -236,6 +236,10 @@ module Burl
         # Paul's ruling 1 ("launch, then let the person pick"). See
         # `app_import_pick.cr`.
         ImportPick
+        # Plan 418 slice 1b: an SVG just attached names local pictures,
+        # and this panel offers to copy them in as attachments (frame
+        # 1b-1). See `app_svg_offer.cr`.
+        SvgOffer
         # The personal dictionary's word list (#252): what this `.burl`
         # has learned, and the only place a word can be taken back out.
         # It is not an overlay -- it replaces the outline column's
@@ -1377,7 +1381,7 @@ module Burl
         # `#import_pick_actions` (#520 S3) are the picker's own names,
         # kept beside the picker rather than in `#build_actions`' table --
         # the direction Paul chose for that table on 2026-09-22.
-        @actions = build_actions.merge!(import_pick_actions).merge!(read_actions)
+        @actions = build_actions.merge!(import_pick_actions).merge!(svg_offer_actions).merge!(read_actions)
 
         reset_to!(@notes, @db)
       end
@@ -3346,6 +3350,9 @@ module Burl
           return
         end
 
+        # Another writer moved the file: the "+ copy" rows may be about
+        # bytes that changed under them (plan 418 slice 1b, finding A).
+        invalidate_svg_reoffers!
         adopt_external_change!(version)
       rescue SQLite3::Exception
         # The other writer is mid-save and the file is briefly not a

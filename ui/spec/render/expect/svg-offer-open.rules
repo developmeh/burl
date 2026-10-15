@@ -1,0 +1,10 @@
+# Plan 418 slice 1b, frame 1b-1 (approved by Paul, 2026-10-14): an SVG
+# naming local pictures is attached, and the offer opens over the window.
+# `svg-pictures.svg` names wide/wide-card.png and image/test-card.png
+# (in subfolders of its own folder, Paul's ruling (b)) and brand/logo.png,
+# which is nowhere. The SVG is attached already; the panel decides its pictures.
+mode SvgOffer
+attachments svg-pictures.svg (1.1 KB)
+# No "+ copy" row while the offer is open: that row is the way back after
+# a decline (1b-3), and frame 1b-1 shows none.
+svg_reoffers none

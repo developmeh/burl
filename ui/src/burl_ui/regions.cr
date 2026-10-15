@@ -321,6 +321,8 @@ module Burl
         panel.serve.border
         panel.import_pick
         panel.import_pick.border
+        panel.svg_offer
+        panel.svg_offer.border
         panel.tracing
         panel.tracing.border
         panel.bind

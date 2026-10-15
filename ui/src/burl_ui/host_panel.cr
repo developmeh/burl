@@ -36,6 +36,7 @@ module Burl
         Serve
         MergePreview
         ImportPick
+        SvgOffer
         Tracing
         FileMenu
         ContextMenu
@@ -74,6 +75,7 @@ module Burl
         in .serve?         then "panel.serve"
         in .merge_preview? then "panel.merge_preview"
         in .import_pick?   then "panel.import_pick"
+        in .svg_offer?     then "panel.svg_offer"
         in .tracing?       then "panel.tracing"
         in .file_menu?     then "file_menu"
         in .context_menu?  then "context_menu"
@@ -118,7 +120,7 @@ module Burl
         in .icon_picker?, .file_menu?, .context_menu?, .view_menu?, .section_menu?, .spell_menu?
           false
         in .file_browser?, .settings?, .theme_editor?, .conflicts?, .merge_editor?,
-           .line_conflict?, .serve?, .merge_preview?, .import_pick?, .tracing?, .bind?
+           .line_conflict?, .serve?, .merge_preview?, .import_pick?, .svg_offer?, .tracing?, .bind?
           true
         end
       end

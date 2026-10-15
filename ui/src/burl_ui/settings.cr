@@ -987,6 +987,19 @@ module Burl
       # disk today, none of which has this field.
       property context_section_rows : Hash(String, Int32) = {} of String => Int32
 
+      # Where each SVG attached from this machine came from (plan 418
+      # slice 1b): the folder it was attached from, keyed by
+      # `.svg_origin_key` (notebook path, note id, filename). The
+      # CONTEXT column's "+ copy its N pictures" row reads it to find the
+      # pictures an offer was declined for. Kept here, not in the .burl
+      # (coordinator's ruling (b)): the path only means something on this
+      # machine, and a copy elsewhere must not carry a dangling local path.
+      property svg_origins : Hash(String, String) = {} of String => String
+
+      def self.svg_origin_key(notebook : String, note_id : Int64, filename : String) : String
+        "#{notebook}\t#{note_id}\t#{filename}"
+      end
+
       def initialize(@font_size : Int32 = DEFAULT_FONT_SIZE,
                      @autosave_interval_seconds : Int32 = DEFAULT_AUTOSAVE_INTERVAL_SECONDS,
                      @save_on_close : Bool = DEFAULT_SAVE_ON_CLOSE,

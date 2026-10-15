@@ -1,0 +1,10 @@
+# Plan 418 slice 1b, frame 1b-5: every kind of reference. wide-card.png is
+# attached first with the same bytes the SVG names, so it is reused, not
+# copied; test-card.png is the one to copy; a remote URL, a missing path,
+# and a picture that exists outside the SVG's folder (not found, by Paul's
+# ruling (b)) have nothing to do; one picture is inline. The panel is 1b-5's two
+# sections.
+mode SvgOffer
+attachments svg-pictures-mixed.svg (5.0 KB), wide-card.png (1.9 KB)
+# No "+ copy" row while the offer is open, as frame 1b-5 shows none.
+svg_reoffers none

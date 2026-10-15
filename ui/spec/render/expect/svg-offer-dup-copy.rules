@@ -1,0 +1,12 @@
+# burl-ff's break pass of 94df1db8, F2: while the offer is open, another
+# writer attaches wide-card.png (here `attach:`, standing in for
+# burl_attachment_add from another process). Copy used the names it chose
+# when the offer opened, and died on `UNIQUE constraint failed:
+# sqlar.name`. Now the names are recomputed against the store at Copy
+# time: the wide card is the same bytes, so it is reused, and only the
+# test card is copied.
+mode Tree
+attachments svg-pictures.svg (1.1 KB), test-card.png (3.1 KB), wide-card.png (1.9 KB)
+body_images svg-pictures.svg:drawn
+svg_reoffers none
+footer_file attached "svg-pictures.svg" and 1 picture to "Examples"

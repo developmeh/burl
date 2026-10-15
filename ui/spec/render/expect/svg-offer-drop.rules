@@ -1,0 +1,10 @@
+# burl-ff's break pass of 94df1db8, F3: a file dropped while the offer is
+# open. It used to abandon the offer with its SVG still marked as "on
+# offer", so the "+ copy" row never came back. Now the drop closes the
+# offer as a decline first (exactly Esc), then attaches and tags as any
+# drop does. The wide card the drop attached is the SVG's own, so one
+# picture is left to copy.
+mode EditBody
+attachments svg-pictures.svg (1.1 KB), wide-card.png (1.9 KB)
+svg_reoffers + copy its 1 picture
+footer_file attached "wide-card.png" to "Examples"

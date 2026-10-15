@@ -1,0 +1,6 @@
+# Plan 418 slice 1b, frame 1b-4: every picture the SVG names is missing,
+# so there is nothing to decide and no panel; the footer says so.
+mode Tree
+attachments svg-pictures-missing.svg (569 B)
+svg_reoffers none
+footer_file attached "svg-pictures-missing.svg"; its 2 local pictures were not found
