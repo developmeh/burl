@@ -1,0 +1,24 @@
+# Ctrl+F (`note-find`) over the changes view (F4b), `changelog` typed.
+# The changelog line's old text is put back above its new one, struck,
+# and the note no longer has it: one match, on the new line (row 4), not
+# two. Its band sits on that row's green tint -- drawn after the tint,
+# so the golden shows it (the tint drawn over it hid it). Before the
+# view's offsets were moved onto the note's own text, Ctrl+F here found
+# nothing at all ("no matches").
+mode Tree
+seen_view true
+seen_changes 3
+region_count body.seen_change 4
+# The find bar pushes the body down 36 px: the tints are seen-view's
+# four rows, each 36 lower.
+region body.seen_change 400 88 640 22
+region body.seen_change 400 132 640 22
+region body.seen_change 400 154 640 22
+region body.seen_change 400 176 640 22
+note_find_open true
+note_find_query changelog
+note_find_label 1 of 1
+note_find_bands 1
+# On row 4, 2 px under its tint as every reading band is (y read off
+# the render; x and w too, not predicted).
+note_find_current_band 507 156 75 22

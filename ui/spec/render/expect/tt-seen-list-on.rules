@@ -1,0 +1,17 @@
+# Q9, T4b: the changes view on in the todo.txt list. Four marked rows in
+# the note's own order: Run added (row 0), the changelog's old version over
+# its new one (rows 2 and 3), and Push removed (row 4); Tag and Ship plain.
+# Each band starts at the pane (bar x 400) and the text after the reserved
+# gutter. A list's first task is at y 8, as the source view's are -- first
+# predicted at 30, copying markdown's view, whose row 0 is its heading.
+mode Tree
+seen_on true
+seen_changes 3
+seen_view true
+unseen Welcome
+region_count footer.changes 1
+region_count body.seen_change 4
+region body.seen_change 400 8 640 22
+region body.seen_change 400 52 640 22
+region body.seen_change 400 74 640 22
+region body.seen_change 400 96 640 22

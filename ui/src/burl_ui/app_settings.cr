@@ -420,6 +420,14 @@ module Burl
       SETTINGS_ROW_PIN_WRAP_AT   = SETTINGS_ROW_PIN_FONT_SIZE + 1
       SETTINGS_ROW_PIN_TAB_SIZE  = SETTINGS_ROW_PIN_WRAP_AT + 1
       SETTINGS_ROW_PIN_THEME     = SETTINGS_ROW_PIN_TAB_SIZE + 1
+      # Plan 409 slice 4, frame S1: "what changed since you looked", per
+      # file and off by default, as a row of this section rather than
+      # appended at the bottom -- **the one row here placed rather than
+      # appended**, because the approved frame draws it directly under the
+      # theme pin, with the rows below it moved down one. Every settings
+      # golden that shows those rows moves with it, which the frame
+      # already showed.
+      SETTINGS_ROW_CHANGES = SETTINGS_ROW_PIN_THEME + 1
 
       # --- #494: a row per bounded CONTEXT section ----------------------
       #
@@ -448,7 +456,7 @@ module Burl
         context.attachments
         context.links_out
       ]
-      SETTINGS_ROW_SECTION_FIRST = SETTINGS_ROW_PIN_THEME + 1
+      SETTINGS_ROW_SECTION_FIRST = SETTINGS_ROW_CHANGES + 1
       SETTINGS_ROW_SECTION_LAST  = SETTINGS_ROW_SECTION_FIRST +
                                    SETTINGS_SECTION_ROW_IDS.size - 1
 
@@ -1638,6 +1646,20 @@ module Burl
             draw_settings_label("Theme: cannot pin custom", row)
           else
             draw_settings_pin_row(row, "theme", "Theme", "theme")
+          end
+        when SETTINGS_ROW_CHANGES
+          # S1, worded as drawn: the state as the label, and a button that
+          # says what pressing it does, in this section's lower case. Its
+          # region is what a frame showing "This file" asserts the row by.
+          control = settings_control_bounds(row)
+          record_region("panel.settings.changes_row", SETTINGS_PANEL_X, control.y.to_i,
+            SETTINGS_LABEL_W + SETTINGS_CONTROL_W, SETTINGS_CONTROL_H)
+          if changes_enabled?
+            draw_settings_label("What changed: on", row)
+            @actions["disable-changes"].call if Raygui.button(control, "turn off") != 0
+          else
+            draw_settings_label("What changed: off", row)
+            @actions["enable-changes"].call if Raygui.button(control, "turn on") != 0
           end
         when SETTINGS_ROW_SECTION_FIRST..SETTINGS_ROW_SECTION_LAST
           draw_settings_section_rows_row(row)

@@ -168,8 +168,13 @@ module Burl
       # the first remark lands. In every mode, keyed off the note's format
       # and never the mode, on this file's own rule (the class comment) --
       # see `#remark_gutter?`.
+      #
+      # Plan 409 slice 4 adds the third: a todo.txt list in a file with "What
+      # changed" on reserves it too, for its tint and wedge (Q9, T2g (a);
+      # `#seen_gutter?`). Keyed off the switch, format and view, never the
+      # mode, on the same rule.
       def body_gutter_w : Int32
-        @body_conflicts.empty? && !remark_gutter? ? 0 : BODY_GUTTER_W
+        @body_conflicts.empty? && !remark_gutter? && !seen_gutter? ? 0 : BODY_GUTTER_W
       end
 
       # Where body text starts. The one place that answers it -- see the

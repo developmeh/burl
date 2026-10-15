@@ -91,6 +91,12 @@ module Burl
           # file-setting conflict, resolved by hand.
           "enable-guidance"  => -> { set_guidance_enabled!(true) },
           "disable-guidance" => -> { set_guidance_enabled!(false) },
+          # Plan 409 slice 4: S1's row in "This file" turns "what changed
+          # since you looked" on and off for the file, and the footer's
+          # `changes` chip shows the changes view (F4a, F4b).
+          "enable-changes"  => -> { set_changes_enabled!(true) },
+          "disable-changes" => -> { set_changes_enabled!(false) },
+          "toggle-changes"  => -> { toggle_changes_view! },
           # #525: the box is shown and hidden from the CONTEXT column
           # and from nowhere else (rule 1 of the approved frames). The
           # box header's own toggle was removed with this: one box, one

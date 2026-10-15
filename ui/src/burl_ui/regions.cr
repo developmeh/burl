@@ -248,6 +248,9 @@ module Burl
         body.remark_cancel_button
         body.remark_remove
         body.remark_undo
+        body.seen_tint
+        body.seen_removed
+        body.seen_change
         body.results
         body.note_find
         body.guidance
@@ -285,6 +288,7 @@ module Burl
         footer.save
         footer.chips
         footer.marked
+        footer.changes
         footer.mode
         drawer
         drawer.search
@@ -300,6 +304,7 @@ module Burl
         panel.guidance_offer
         panel.settings
         panel.settings.border
+        panel.settings.changes_row
         panel.theme_editor
         panel.theme_editor.border
         panel.conflicts

@@ -1,0 +1,14 @@
+# Q9, T2g (a): a todo.txt note in the source view with "What changed" on
+# reserves markdown's 16 px gutter -- the tint ends at x 416, where the text
+# now starts -- and marks the inserted and the rewritten task, with the
+# red wedge under the rewritten one where Push to sr.ht was.
+mode EditBody
+seen_on true
+seen_changes 3
+unseen Welcome
+region_count body.seen_tint 2
+region body.seen_tint 398 8 18 22
+region body.seen_tint 398 52 18 22
+region_count body.seen_removed 1
+region body.seen_removed 400 69 6 11
+region_count footer.changes 0

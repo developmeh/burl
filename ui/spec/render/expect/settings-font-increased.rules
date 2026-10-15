@@ -30,5 +30,5 @@ setting tab_size 4
 # as `settings-open` at this window, both taken from the recorded frame
 # rather than computed (the y moved from 59 to 21 as well as the height
 # growing, which row arithmetic would not have said).
-settings_scroll 0 14 20
+settings_scroll 0 14 21
 region panel.settings 39 -1 302 432

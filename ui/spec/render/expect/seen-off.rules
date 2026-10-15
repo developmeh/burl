@@ -1,0 +1,13 @@
+# Plan 409 slice 4: the control. The same agent edits as seen-read, with
+# the switch never turned on -- so every mark is absent: no bold title, no
+# chip, no clause, no tint. F0 on note 409: "the note looks exactly as it
+# would if nobody had touched it". The absence half of every seen-* frame.
+mode Tree
+seen_on false
+seen_changes 0
+seen_view false
+unseen -
+region_count body.seen_tint 0
+region_count body.seen_removed 0
+region_count body.seen_change 0
+region_count footer.changes 0

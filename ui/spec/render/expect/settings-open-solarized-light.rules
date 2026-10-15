@@ -25,7 +25,7 @@
 # below are its numbers, because a colour switch must move no box.
 mode Settings
 theme solarized-light
-settings_scroll 0 14 20
+settings_scroll 0 14 21
 region panel.settings 39 -1 302 432
 region panel 39 -1 302 432
 settings_menu Edit theme...=theme-editor, Tracing...=tracing, Close=escape

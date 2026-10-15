@@ -1,0 +1,13 @@
+# Plan 409 slice 4, frame F4a: reading a note an agent changed since this
+# machine looked. The body is drawn as today -- reading has no gutter, so
+# no line is marked -- the title is bold (F1 option b), the footer counts
+# the changes and a grey "changes" chip offers the view.
+mode Tree
+seen_on true
+seen_changes 3
+seen_view false
+unseen Welcome
+region_count body.seen_tint 0
+region_count body.seen_removed 0
+region_count body.seen_change 0
+region_count footer.changes 1

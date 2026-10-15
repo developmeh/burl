@@ -152,6 +152,8 @@ module Burl
         @@embed_band_dangling = build_embed_band_dangling
         @@code_chip = build_code_chip
         @@embed_band_mark = build_embed_band_mark
+        @@seen_added_band = build_seen_added_band
+        @@seen_removed_band = build_seen_removed_band
         theme
       end
 
@@ -660,6 +662,47 @@ module Burl
         color(@@current.base00.toward(@@current.base05, CODE_CHIP_MIX))
       end
 
+      # --- what changed since you looked (plan 409 slice 4, ADR-0053) ----
+      #
+      # One green for an added or a changed line and one red for a
+      # removed one -- the frames' rule, approved with F2 and F2g: "added
+      # and changed lines share one green; only removal is red". The inks
+      # are base16's own diff slots where burl has not taken them for
+      # something else: **`base0B`**, "... Diff Inserted", and
+      # **`base09`**, the literals slot, which is maroon under
+      # `Theme::BURL` (`base08`, "Diff Deleted", is a link blue here).
+      # The bands are the page moved **12%** toward each, the gutter tint
+      # of F2g (c) and the changes view's row tint (F4b): (216, 230, 221)
+      # and (238, 220, 222) under `Theme::BURL`, against the frames'
+      # multiplied (211, 231, 211) and (236, 211, 211). A tint over the
+      # page, so on a dark page it lightens rather than vanishing.
+      SEEN_BAND_MIX = 12
+
+      def self.seen_added : Raylib::Color
+        color(@@current.base0B)
+      end
+
+      def self.seen_removed : Raylib::Color
+        color(@@current.base09)
+      end
+
+      # Cached with one writer, `.current=`, like `#link_dangling`.
+      def self.seen_added_band : Raylib::Color
+        @@seen_added_band ||= build_seen_added_band
+      end
+
+      def self.seen_removed_band : Raylib::Color
+        @@seen_removed_band ||= build_seen_removed_band
+      end
+
+      private def self.build_seen_added_band : Raylib::Color
+        color(@@current.base00.toward(@@current.base0B, SEEN_BAND_MIX))
+      end
+
+      private def self.build_seen_removed_band : Raylib::Color
+        color(@@current.base00.toward(@@current.base09, SEEN_BAND_MIX))
+      end
+
       # --- code roles ---------------------------------------------------
       #
       # The four kinds `body_tokens.cr` emits inside a fenced block, and
@@ -790,6 +833,8 @@ module Burl
       @@embed_band_dangling : Raylib::Color? = nil
       @@code_chip : Raylib::Color? = nil
       @@embed_band_mark : Raylib::Color? = nil
+      @@seen_added_band : Raylib::Color? = nil
+      @@seen_removed_band : Raylib::Color? = nil
 
       # Starts at zero rather than at one, so "nothing has set the
       # palette yet" and "the palette is the default" are the same

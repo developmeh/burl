@@ -1,0 +1,9 @@
+# Plan 409 slice 4: back on Welcome after looking at it for 2 s and leaving
+# it -- F6, today's frame:
+# no tint, chip, count or bold title, until an agent changes it again.
+mode Tree
+seen_on true
+seen_changes 0
+unseen -
+region_count footer.changes 0
+region_count body.seen_change 0

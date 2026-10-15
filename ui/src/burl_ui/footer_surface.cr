@@ -67,6 +67,10 @@ module Burl
         # marked count's hit test.
         abstract def footer_drawn(file_text : String, save_text : String,
                                   marked : RaylibCompose::Rect?) : Nil
+        # The `changes` chip as drawn, for its click, or nil on every
+        # frame it was not (plan 409 slice 4). Told on every frame, before
+        # the file zone, so a frame that drops the chip drops its target.
+        abstract def footer_changes_drawn(rect : RaylibCompose::Rect?) : Nil
       end
 
       # The `☰ menu` trigger's width. Wide enough for the label at
@@ -138,7 +142,14 @@ module Burl
         widths = chips.map { |(label, _)| canvas.measure(label, @font_size) + 2 * CHIP_PAD }
         chips_x = save_x - PAD - (widths.sum + (chips.size - 1) * CHIP_GAP)
         x = chips_x
+        changes_rect = nil
         chips.each_with_index do |(label, lit), i|
+          # Plan 409 slice 4: the changes chip is a target of its own,
+          # the band its fill would occupy, lit or not.
+          if label == Footer::CHANGES && !read_only
+            changes_rect = RaylibCompose::Rect.new(x, y + 2, widths[i], rect.h - 4)
+            canvas.record("footer.changes", changes_rect)
+          end
           # A filled band for the active chip rather than an outlined box
           # for both: the filled selection band is this app's word for
           # "this is the active one" everywhere else.
@@ -157,6 +168,7 @@ module Burl
         # last chip.
         canvas.record("footer.chips", RaylibCompose::Rect.new(chips_x, y + 2,
           {x - CHIP_GAP - chips_x, 0}.max, rect.h - 4))
+        @host.footer_changes_drawn(changes_rect)
 
         file_x = menu.w + PAD
         # Decorate mode (plan 186 slice 9, ADR-0024 §10): the mode line

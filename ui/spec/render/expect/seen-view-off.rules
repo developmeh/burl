@@ -1,0 +1,7 @@
+# Plan 409 slice 4: the chip pressed twice -- F4a again, the absence half of
+# seen-view. Its frame equals seen-read's.
+mode Tree
+seen_view false
+seen_changes 3
+region_count body.seen_change 0
+region_count footer.changes 1

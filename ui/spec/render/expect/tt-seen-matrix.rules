@@ -1,0 +1,8 @@
+# Q9: the matrix view of the same changed note gets no line marks and no
+# chip -- only the bold title says it changed.
+seen_on true
+unseen Welcome
+region_count footer.changes 0
+region_count body.seen_change 0
+region_count body.seen_tint 0
+region_count body.seen_removed 0

@@ -149,7 +149,14 @@ describe Burl::Database do
           # 79 -> 81 with ADR-0052's delete guard: `object_delete_allowed`
           # (an INTEGER PRIMARY KEY, so no autoindex) and the
           # `objects_keep_annotated` trigger.
-          objects.should eq(81)
+          #
+          # 81 -> 83 with ADR-0053's `note_seen`: the table and its
+          # `sqlite_autoindex_note_seen_1` (the composite PRIMARY KEY). No
+          # trigger and no other index -- two, counted against the DDL.
+          #
+          # 83 -> 84 with `note_seen_baseline` (Q11): WITHOUT ROWID, so its
+          # PRIMARY KEY is the table's own b-tree and there is no autoindex.
+          objects.should eq(84)
         ensure
           db.close
         end

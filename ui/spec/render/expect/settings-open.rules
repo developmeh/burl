@@ -53,7 +53,7 @@ setting image_scale_percent 100
 # baseline `settings-small-window` and `settings-small-window-scrolled`
 # are read as deltas from, and "nine of ten, offset one" only means
 # something against a frame that says ten of ten, offset zero.
-settings_scroll 0 14 20
+settings_scroll 0 14 21
 
 # **Eight rows, and the ninth is deliberately absent.** This file used
 # to carry two more directives here:
@@ -165,3 +165,6 @@ region panel.settings.border 40 0 300 1
 region panel.settings.border 40 429 300 1
 region panel.settings.border 40 1 1 428
 region panel.settings.border 339 1 1 428
+# The absence half of settings-section-rows' S1 row: at offset 0 the
+# "This file" section is below the fold, and the row is not drawn.
+region_count panel.settings.changes_row 0

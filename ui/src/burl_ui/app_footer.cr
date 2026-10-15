@@ -171,6 +171,21 @@ module Burl
         px >= x && px < x + w && py >= y && py < y + h
       end
 
+      # The footer's click targets, asked before every pane arm in
+      # `#handle_click`: #457's marked-line count, and plan 409 slice 4's
+      # `changes` chip (F4a -> F4b). Each is false on a frame that did not
+      # draw it. True when the press was one of them and has been acted on.
+      private def footer_target_clicked!(px : Int32, py : Int32) : Bool
+        if in_footer_marked?(px, py)
+          @actions["goto-next-marked-line"].call
+        elsif in_footer_changes?(px, py)
+          @actions["toggle-changes"].call
+        else
+          return false
+        end
+        true
+      end
+
       # `BURL_UI_CLOCK` pins what the `saved HH:MM` indicator prints, the
       # same testability pattern `BURL_UI_SETTINGS`/`SCREENSHOT`/
       # `MANIFEST`/`SCRIPT` already use -- and this one is not optional
@@ -294,7 +309,7 @@ module Burl
         drag_status_text || live_refusal_text || remark_act_hover_text || citation_hover_text || embed_follow_hover_text || unreadable_text || held_notice_text || serve_notice_text || serving_status_text || link_status_text ||
           spans_unreadable_text || tracing_notice_text || external_change_text || Footer.file_details(
           @db_file_size ? File.basename(@db.path) : nil, @db_file_size, @note_count,
-          @queued_conflicts, @queued_write_conflicts, @remarked_lines)
+          @queued_conflicts, @queued_write_conflicts, @remarked_lines, seen_footer_text)
       end
 
       # The zone is showing a refused write (plan 185, frame R7): the text
@@ -643,8 +658,11 @@ module Burl
         held_elsewhere? || archived_selection? || read_only?
       end
 
+      # The pair, and the changes view's chip before it while that is
+      # offered (plan 409 slice 4, F4a and F4b).
       def footer_chips : Array({String, Bool})
-        Footer.chips(mode_chip)
+        chips = Footer.chips(mode_chip)
+        changes_chip? ? [{Footer::CHANGES, changes_view?}] + chips : chips
       end
 
       def footer_marked_text : String?

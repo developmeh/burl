@@ -1,0 +1,11 @@
+# Q7 (Paul: leaving a note does not arm the autosave), pinned at burl-ff's
+# suggestion. seen-left cannot pin it: its remote writes arm the autosave
+# after its save. Here the save comes after them, so the footer reads
+# "saved" -- and leaving Welcome after the dwell records the look (unseen
+# empty) without moving the footer to "unsaved". A leave that armed the
+# autosave would read "unsaved - autosave in ...".
+mode Tree
+seen_on true
+seen_changes 0
+unseen -
+footer_save saved 14:32

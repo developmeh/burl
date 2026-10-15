@@ -728,6 +728,8 @@ module Burl
         scroll_offset = @tree_scroll.offset
 
         @drawn_rows.clear
+        # Plan 409 slice 4: the titles this frame drew bold, on the same idiom.
+        @drawn_unseen_titles.clear
         # Cleared on the `@drawn_rows` idiom above and for its reason:
         # they report what this frame *drew*, so a frame with no drag in
         # progress must not inherit the last one's drop target. #508.
@@ -1502,7 +1504,12 @@ module Burl
             armed_archive_label(row.item.title, armed_archive_budget(row)),
             title_x, y, font_size, CONTEXT_ATTACHMENT_ARMED_COLOR)
         else
-          draw_text_at(row.item.title, title_x, y, font_size, ink)
+          # Plan 409 slice 4 (F1 option b): a note with lines changed
+          # since you looked has its title in bold, until you leave it
+          # (F7). Weight only, no colour or glyph: Paul's pick.
+          title_face = unseen_note?(row.item.id) ? Fonts::Face::Bold : Fonts::Face::Regular
+          @drawn_unseen_titles << row.item.title if title_face.bold?
+          draw_text_at(row.item.title, title_x, y, font_size, ink, title_face)
           # ...and the section's count after it (#538), which is the
           # half of "a collapsed section with a count" a `rows`
           # assertion cannot make: the row being present says nothing
@@ -1520,7 +1527,7 @@ module Burl
           # Placed by measuring the title rather than guessing: the
           # font is proportional, so nothing here is a round number.
           if section_count = section_count_for(row.item)
-            count_x = title_x + measure_text(row.item.title, font_size)
+            count_x = title_x + measure_text(row.item.title, font_size, title_face)
             draw_text_at(" (#{section_count})", count_x, y, font_size,
               Chrome.hint)
           end

@@ -230,6 +230,13 @@ module Burl
         elsif step.starts_with?("remote-delete:")
           # F3: an outside write deletes line `row` -- see `#script_remote_delete!`.
           script_remote_delete!(step[14..].to_i)
+        elsif step.starts_with?("remote-insert:") || step.starts_with?("remote-set:") ||
+              step.starts_with?("remote-remove:")
+          # Plan 409 slice 4: an agent's edit to line `row` by identity --
+          # see `#script_remote_lines!` (app_seen.cr).
+          op, _, rest = step[7..].partition(':')
+          row_s, _, text = rest.partition(':')
+          script_remote_lines!(op, row_s.to_i, text)
         elsif step == "remark-commit"
           # What Ctrl+Enter and [add] call.
           commit_remark!
@@ -970,6 +977,9 @@ module Burl
           seconds = step[5..].to_f
           @body_autosaver.tick(seconds)
           @tail_autosaver.tick(seconds)
+          # ...and the open note's dwell (plan 409 slice 4), so a scenario
+          # can stay on a note long enough for its leave to count.
+          @seen_dwell.tick(seconds)
           return
         end
         unless action = @actions[step]?

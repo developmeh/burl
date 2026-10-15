@@ -1,0 +1,17 @@
+# Ctrl+F over the changes view, `sr.ht` typed: only "Push to sr.ht" has
+# it, the line the second writer removed. The view draws it back, struck
+# (row 5), but the note no longer has it, so it matches
+# nothing (burl-fb's ruling; Paul's to revisit on 409 if it matters).
+mode Tree
+seen_view true
+seen_changes 3
+region_count body.seen_change 4
+# The find bar pushes the body down 36 px, as in seen-view-find.
+region body.seen_change 400 88 640 22
+region body.seen_change 400 132 640 22
+region body.seen_change 400 154 640 22
+region body.seen_change 400 176 640 22
+note_find_open true
+note_find_query sr.ht
+note_find_label no matches
+note_find_bands 0

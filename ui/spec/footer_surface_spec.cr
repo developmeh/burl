@@ -14,6 +14,8 @@ private class FakeHost
 
   getter asked = [] of String
   getter drawn : {String, String, RaylibCompose::Rect?}? = nil
+  getter changes_rect : RaylibCompose::Rect? = nil
+  getter changes_told = 0
   property save = "saved 14:32"
   property chips = [{"nav", true}, {"src", false}]
   property details = "scenario.burl - 1 KB"
@@ -73,6 +75,11 @@ private class FakeHost
                    marked : RaylibCompose::Rect?) : Nil
     @asked << "drawn"
     @drawn = {file_text, save_text, marked}
+  end
+
+  def footer_changes_drawn(rect : RaylibCompose::Rect?) : Nil
+    @changes_told += 1
+    @changes_rect = rect
   end
 end
 
@@ -213,5 +220,43 @@ describe Burl::UI::FooterSurface do
     calls = draw(host).calls
     calls.none?(&.starts_with?("record footer.mode")).should be_true
     calls.should contain "record footer.file {72, 432, 140, 16}"
+  end
+end
+
+# Plan 409 slice 4 (F4a, F4b): the changes view's chip, left of the pair,
+# is the one chip a click acts on, so it is recorded and reported on its
+# own. "changes" is 7 characters: 49 + 2 * 4 = 57 wide, at 715 - 8 - (57
+# + 29 + 29 + 2 * 4) = 584, and nav's fill is where it always was.
+describe "Burl::UI::FooterSurface's changes chip" do
+  it "records footer.changes over the chip, grey while off, and reports that rectangle" do
+    host = FakeHost.new
+    host.chips = [{"changes", false}, {"nav", true}, {"src", false}]
+    calls = draw(host).calls
+    calls[4..7].should eq [
+      "record footer.changes {584, 432, 57, 16}",
+      "text \"changes\" 588 433 14 Hint",
+      "fill {645, 432, 29, 16} Highlight",
+      "text \"nav\" 649 433 14 Ink",
+    ]
+    host.changes_rect.should eq RaylibCompose::Rect.new(584, 432, 57, 16)
+  end
+
+  it "lights the chip while the view is on, on the same band" do
+    host = FakeHost.new
+    host.chips = [{"changes", true}, {"nav", true}, {"src", false}]
+    draw(host).calls[4..6].should eq [
+      "record footer.changes {584, 432, 57, 16}",
+      "fill {584, 432, 57, 16} Highlight",
+      "text \"changes\" 588 433 14 Ink",
+    ]
+  end
+
+  # The control: no chip, no target -- and the host is still told, so a
+  # frame that drops the chip drops a click target left from the last one.
+  it "records no footer.changes and reports nil when the chip is not offered" do
+    host = FakeHost.new
+    draw(host).calls.none?(&.includes?("footer.changes")).should be_true
+    host.changes_told.should eq 1
+    host.changes_rect.should be_nil
   end
 end

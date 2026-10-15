@@ -32,7 +32,7 @@ setting tab_size 4
 # "Link above" through "Rows: attachments", with "Rows: links out" a
 # scroll further on. (This used to say the five clamped at offset 2,
 # which was true of sixteen rows and stopped being true at twenty.)
-settings_scroll 5 14 20
+settings_scroll 5 14 21
 
 # The panel's rectangle: fourteen rows of 26 (364) plus the three-row
 # popup strip (66) is 430, which is the whole of this window's content
