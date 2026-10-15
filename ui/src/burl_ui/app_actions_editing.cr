@@ -60,8 +60,8 @@ module Burl
           # the same reason -- every entry in this table is
           # zero-argument, so "up" and "down" are two verbs here even
           # though they are one method with a sign underneath.
-          "reorder-up"   => -> { refusing("move the note") { @ctl.reorder_selected(-1); @tail_autosaver.edited }; nil },
-          "reorder-down" => -> { refusing("move the note") { @ctl.reorder_selected(1); @tail_autosaver.edited }; nil },
+          "reorder-up"   => -> { refusing("move the note") { @tail_autosaver.edited if @ctl.reorder_selected(-1) }; nil },
+          "reorder-down" => -> { refusing("move the note") { @tail_autosaver.edited if @ctl.reorder_selected(1) }; nil },
           "delete"       => -> { refusing("delete the note") { @ctl.delete_selected; @tail_autosaver.edited }; nil },
           # #538's archive gesture. **One entry for both halves**, not an
           # `arm`/`confirm` pair -- `"dictionary-forget"` (`app_actions_pickers.cr`) makes the
@@ -102,8 +102,8 @@ module Burl
           # rather than only the
           # confirm.
           "archive" => -> { archive_selected!; @tail_autosaver.edited },
-          "indent"  => -> { refusing("move the note") { @ctl.indent_selected; @tail_autosaver.edited }; nil },
-          "outdent" => -> { refusing("move the note") { @ctl.outdent_selected; @tail_autosaver.edited }; nil },
+          "indent"  => -> { refusing("move the note") { @tail_autosaver.edited if @ctl.indent_selected }; nil },
+          "outdent" => -> { refusing("move the note") { @tail_autosaver.edited if @ctl.outdent_selected }; nil },
           # #507: both of these can restore or remove a **view**, a note
           # `Notes#all` deliberately never hands the tree -- so a
           # restored one is a row that exists in the file and is drawn

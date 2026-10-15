@@ -560,9 +560,18 @@ module Burl
       # database and cannot act on a lock, and what is actually true --
       # somebody else has the file right now, try again -- is the shorter
       # sentence anyway.
-      def self.write_refused(verb : String) : String
-        "could not #{verb}#{SEPARATOR}another program is writing"
+      #
+      # `hint` is what the person can do about it, added after one more
+      # separator: the rename's `press Enter to try again` (Paul,
+      # 2026-10-14, plan 285: the field stays open and nothing retries by
+      # itself).
+      def self.write_refused(verb : String, hint : String? = nil) : String
+        sentence = "could not #{verb}#{SEPARATOR}another program is writing"
+        hint ? "#{sentence}#{SEPARATOR}#{hint}" : sentence
       end
+
+      # The rename's hint for `write_refused`.
+      RETRY_WITH_ENTER = "press Enter to try again"
 
       # `could not attach "shot.png" - "Q3 notes" is read-only` (plan 285,
       # burl-ff's R1): an attach or a drop on a note the editor refuses --

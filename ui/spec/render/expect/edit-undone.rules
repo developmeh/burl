@@ -4,15 +4,15 @@
 # #426: a count alone passed an undo that popped the create and also
 # renamed a neighbour. The original tree is named row by row, with its
 # depths, the selection and the footer's note count. The selection is
-# pinned where today's build leaves it, on row 2 (Examples, the row that
-# took the undone note's place), not back on row 1 where the create
-# started: #426 expected 1, and whether undo should restore the
-# selection is a question about behaviour, not about these rules. It
-# is Paul's, asked on plan 285 (2026-10-14, "After create, Esc and
-# undo, should the tree selection return to the row it was on?"), and
-# `selected 2` stands until he answers.
+# back on row 1 (Getting started), the row the create started from, as
+# #426 expected: Paul ruled on 2026-10-14 (plan 285) that after create,
+# Esc and undo the tree's selection returns to the row it was on
+# (lane-busy2, `EditController#undo`'s `reselect_on_undo`). Before that
+# ruling this rule pinned row 2 (Examples, the row that took the undone
+# note's place), which is where a Delete straight after the undo used to
+# land.
 rows 6
-selected 2
+selected 1
 row 0 title Welcome
 row 0 depth 0
 row 1 title Getting started

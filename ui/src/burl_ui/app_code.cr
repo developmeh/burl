@@ -376,7 +376,10 @@ module Burl
         id = row.item.id
         return if row.item.extension == extension
 
-        @notes.set_extension(id, extension)
+        # Named when another program's lock refuses it (plan 285,
+        # lane-busy2: probe P2 found it refused through the frame's
+        # backstop, which says only "could not make that change").
+        return unless refusing("change the extension") { @notes.set_extension(id, extension) }
 
         # `Note` is an immutable struct and the tree holds a snapshot of
         # them, so the row this method was handed still says the old

@@ -1730,10 +1730,15 @@ module Burl
       # in the browser, and the user is still looking at the file they
       # had. Tearing down first and opening second would leave the App
       # holding a closed database on exactly that path.
-      def open_database!(path : String) : Nil
-        # Plan 285 (lane-busywrites; the audit, note 404): the new file is
-        # opened before the outgoing save, so a refusal between them leaks
-        # it. Waits for the lock, as before the frame's scope existed.
+      def open_database!(path : String, outgoing_save_optional : Bool = false) : Nil
+        # Waits for the lock, as before the frame's scope existed (plan
+        # 285, lane-busywrites). **The outgoing save comes first** (plan
+        # 285 (e), lane-busy2): it used to follow the open, so a save the
+        # lock still refused left the new file's connection open with
+        # nothing to close it (probe P4: four descriptors on the target).
+        # Saved first, a refusal leaves nothing behind. A target that will
+        # not open still fails after a save, which is what an autosave
+        # would have done anyway.
         waiting_for_lock do
           # `@body_autosaver.dirty?`, not `@mode == Mode::EditBody`. The
           # mode check was wrong here and had been since this method was
@@ -1748,19 +1753,27 @@ module Burl
           # direct question, and it is true in exactly the cases where a
           # write is needed, in any mode.
           flush_body! if @body_autosaver.dirty?
+          # The outgoing file gets the same treatment `#shutdown!` gives it
+          # -- the lean tail is derived from the notes and would otherwise
+          # be left stale on disk (ADR-0011) just because the user switched
+          # files instead of quitting. Not when the outgoing file is itself
+          # held: `#save` refuses there (`#close_database!`'s own guard).
+          if dirty_needs_save? && !held_elsewhere?
+            begin
+              @db.save
+            rescue ex : Burl::WriteRefused | Burl::Database::CheckpointBusy
+              # Save As's switch (`outgoing_save_optional`): what is owed
+              # is already committed, so the switch goes on and home's tail
+              # is rewritten at its next save.
+              raise ex unless outgoing_save_optional
+            end
+          end
           # A file another process is writing opens read-only at once, as a
           # launch does, instead of freezing this window for
           # `BUSY_TIMEOUT_MS` and refusing (plan note 284, slice 4; Paul's
           # P1). One held file cannot be held -- older than this build -- and
           # raises `Database::HeldBehind` at once; each caller says so.
           opened = Burl::Database.open_or_hold(path, wait_when_behind: false)
-          # The outgoing file gets the same treatment `#shutdown!` gives it
-          # -- the lean tail is derived from the notes and would otherwise
-          # be left stale on disk (ADR-0011) just because the user switched
-          # files instead of quitting. Not when the outgoing file is itself
-          # held: `#save` refuses there, and would abort the switch after
-          # `opened` was already open (`#close_database!`'s own guard).
-          @db.save if dirty_needs_save? && !held_elsewhere?
           # #394: a `Burl::Serve::Host` was constructed against *this*
           # `@db` and its background fiber reads it on every request. `@db`
           # is about to become a different object below, and a request that
@@ -1777,25 +1790,24 @@ module Burl
       # system menu's "New database..." landing point, and the other half
       # of the pair `#open_database!` above is one of.
       #
-      # Same ordering, for the same reason: `Database.create` runs
-      # *first*, so a path that already exists or a directory that cannot
-      # be written raises before anything about the currently-open file
-      # has been touched, and the caller (`app_file_menu.cr`) shows the
-      # message in the panel with the user's own database still open
-      # behind it.
+      # Same ordering, for the same reason: the outgoing save first, then
+      # `Database.create`, so a refused save leaves no new file on disk
+      # (plan 285 (e), lane-busy2; probe P4 found New's file left behind),
+      # and a path that already exists or a directory that cannot be
+      # written raises with the person's own database still open behind
+      # the panel's message (`app_file_menu.cr`).
       #
       # No in-memory or path-less database anywhere in this: `Database`
       # has exactly two constructors and both take a real path
       # (`backend/src/burl/database.cr`), so "new" means "a new file on
       # disk", chosen the same way an existing one is.
       def new_database!(path : String) : Nil
-        # Plan 285 (lane-busywrites; the audit, note 404): the new file is
-        # opened before the outgoing save, so a refusal between them leaks
-        # it. Waits for the lock, as before the frame's scope existed.
+        # Waits for the lock, as before the frame's scope existed (plan
+        # 285, lane-busywrites).
         waiting_for_lock do
           flush_body! if @body_autosaver.dirty?
-          created = Burl::Database.create(path)
           @db.save if dirty_needs_save?
+          created = Burl::Database.create(path)
           # #394, `#open_database!`'s own reason: whatever `@db` used to be
           # is about to stop existing, and a `Burl::Serve::Host` bound to it
           # must stop before that happens rather than after.
@@ -1886,8 +1898,8 @@ module Burl
       # produced nothing, on a screen where nothing else changed to show
       # it. `App::WRITE_RETRY_FRAMES_MIN` argues at length why the two
       # autosaves get no such message and this does.
-      private def refuse_write!(verb : String) : Nil
-        @link_status = Footer.write_refused(verb)
+      private def refuse_write!(verb : String, hint : String? = nil) : Nil
+        @link_status = Footer.write_refused(verb, hint)
         @link_status_frame = @frame
       end
 
@@ -1898,11 +1910,11 @@ module Burl
       # when refused. Every write a gesture makes is one atomic
       # `WriteTransaction` or a path the audit (note 404) made wait, so a
       # refusal here has changed nothing.
-      private def refusing(verb : String, &) : Bool
+      private def refusing(verb : String, hint : String? = nil, &) : Bool
         yield
         true
       rescue Burl::WriteRefused | Burl::Database::CheckpointBusy
-        refuse_write!(verb)
+        refuse_write!(verb, hint)
         false
       end
 
@@ -2006,13 +2018,24 @@ module Burl
       # the difference and declines to stamp; see it for what stamping
       # anyway cost.
       def save_as!(path : String) : Nil
-        # Plan 285 (lane-busywrites; the audit, note 404): the new file is
-        # opened before the outgoing save, so a refusal between them leaks
-        # it. Waits for the lock, as before the frame's scope existed.
+        # Waits for the lock, as before the frame's scope existed (plan
+        # 285, lane-busywrites). The outgoing save first, as for
+        # `#open_database!` (plan 285 (e), lane-busy2), so a refused save
+        # leaves no copy behind. The switch then saves home again, for the
+        # copy's fork row and pin (their rows are already committed by
+        # `#save_copy_to`'s own window; the save rewrites home's tail for
+        # them), but **a refusal of that save does not stop the switch**
+        # (`outgoing_save_optional`). A lock arriving after the copy used to
+        # refuse it there and leave the copy behind with its connection
+        # open (P4's late case, `switch_refused_spec.cr`). Skipping that
+        # save outright was tried and left home's tail 2.1 KB behind on
+        # every Save As (12 render goldens, `quit-leaves-merge-queued`
+        # among them).
         waiting_for_lock do
           flush_body! if @body_autosaver.dirty?
+          @db.save if dirty_needs_save? && !held_elsewhere?
           @db.save_copy_to(path)
-          open_database!(path)
+          open_database!(path, outgoing_save_optional: true)
         end
       end
 
@@ -2978,86 +3001,44 @@ module Burl
         # while the buffer was open is merged, not flushed away as a
         # deletion. When the merge `diverged` the buffer no longer
         # spells the note and gets rebuilt from the database below.
-        merge = BodyBlocks.flush!(@notes, id, @body_editor, @body_base)
-        # Any line this flush wrote may be drawn in another note as an
-        # embed (plan note 188); see `StructuredKey`'s last entry.
-        embeds_moved!
+        #
         # Styling rides the *same* flush the text does rather than
         # getting a save path of its own, and that is the point: spans
         # are character offsets into the body, so a build that could
         # write one without the other has a window in which the file on
         # disk holds formatting that describes text it doesn't have.
-        # Two writes rather than one because they are two columns (see
-        # `Notes#set_rich_spans` for why they are not one setter), but
-        # one caller, with no path between them that can fail.
+        # Two writes because they are two columns (see
+        # `Notes#set_rich_spans` for why they are not one setter), in
+        # **one write window** (`Notes#atomically`; plan 285, lane-busy2):
+        # a refusal of either leaves both as they were. Until 2026-10-14
+        # they were two windows, and this comment said there was "no path
+        # between them that can fail". There was one: another program
+        # holding the lock refused the spans write after the text had
+        # committed, and the file held new text under old spans until the
+        # next flush (probe P6; `spans_window_spec.cr`).
         #
-        # Skipped entirely for every other format *that has no spans*: a
-        # plain or markdown note has none, and writing `"[]"` over its
-        # NULL would touch `updated_at` on every note the user so much as
-        # looked at, via schema.sql's `notes_set_updated_at` trigger.
-        #
-        # The second half of that condition is ticket #2's:
-        # `#set_selected_format!` keeps a richtext note's spans when it is
-        # switched to another format, and `#update_edit_body` keeps
-        # re-mapping them through `#sync_rich_spans!`, which is not gated
-        # on the format either. Writing only under `"richtext"` would
-        # leave the *shifted* offsets in memory and the *original* ones
-        # on disk, so a note edited as markdown and switched back to
-        # richtext would come back styled over whatever words now sit at
-        # the old offsets -- the exact silent-corruption failure keeping
-        # the column was supposed to avoid. A note that has never been
-        # styled still writes nothing, which is what preserves the
-        # `updated_at` reasoning above.
-        #
-        # ...and skipped when the merge diverged (#270): spans are
-        # offsets into the buffer's text, and the note now spells
-        # different text. Writing them anyway would be the exact
-        # formatting-over-other-words corruption this block exists to
-        # prevent -- the same reasoning `Conflicts#apply_scalars!` gives
-        # for never applying spans across a text merge. The reload
-        # below re-reads spans and text out of the same row together.
-        # ...and #545: a column this buffer could not READ is never
-        # written from this buffer's parse.
-        #
-        # `RichText.read` reports the distinction `.parse` cannot --
-        # "parsed to no spans" and "could not be parsed" are the same
-        # empty array -- and writing the second back is the data loss
-        # this branch exists to stop. `Array(Span).from_json` is
-        # all-or-nothing, so a single element missing its required `from`
-        # discards every readable span beside it, and the next flush
-        # persisted that.
-        #
-        # **The repair is the backend's, and it already existed.**
-        # `Burl::RichSpans.remap` reads the stored bytes element-wise:
-        # anything carrying `from`/`to` is shifted against the edit, and
-        # anything it cannot read is passed through byte for byte
-        # (`rich_spans_spec.cr` pins both). So the readable elements stay
-        # pointing at the same characters, the unreadable ones survive,
-        # and the person's typing is kept.
-        #
-        # **Leaving the column untouched would have been wrong**, and the
-        # reason is worth keeping: the argument for it was that a
-        # malformed column has no valid offsets to misalign. That is a
-        # property of `Array(Span).from_json` -- all-or-nothing -- and
-        # NOT a property of the data, which is usually good elements with
-        # one bad one among them. Left unshifted, those good offsets go
-        # stale on the first edit and the first repair restores bold over
-        # the wrong characters. The UI's body write is the one path that
-        # does not remap this column on its own (`remap_rich_spans!` runs
-        # only from `set_body`, `append_body` and the merge), so nothing
-        # else would have shifted them.
-        if !merge.diverged && @rich_spans_unreadable
-          after = @body_editor.text
-          remapped = RichText.write_back(@rich_spans_stored, true, @rich_spans, @body_text_at_load, after)
-          @notes.set_rich_spans(id, remapped)
+        # After a rollback the editor still holds the ids `BodyBlocks.flush!`
+        # gave its new lines, and those blocks were never kept. That needs
+        # no undoing: a line naming an id the note does not hold is
+        # written under that id (`Blocks#reconcile_on`, #576). So the next
+        # flush writes it once, with no conflict, from the same base
+        # (`spans_window_spec.cr`'s added-line case; restoring the old ids
+        # first was measured to change nothing).
+        spans_written = nil.as({String?, String}?)
+        merge = @notes.atomically do
+          flushed = BodyBlocks.flush!(@notes, id, @body_editor, @body_base)
+          spans_written = write_rich_spans!(id, flushed)
+          flushed
+        end
+        # Any line this flush wrote may be drawn in another note as an
+        # embed (plan note 188); see `StructuredKey`'s last entry.
+        embeds_moved!
+        if written = spans_written
           # Advanced together, so the next flush remaps from where this
           # one left off rather than re-applying this edit on top of
-          # itself.
-          @rich_spans_stored = remapped
-          @body_text_at_load = after
+          # itself. Only once the window has committed.
+          @rich_spans_stored, @body_text_at_load = written
           note_spans_unreadable!
-        elsif !merge.diverged && (@body_format == "richtext" || !@rich_spans.empty?)
-          @notes.set_rich_spans(id, RichText.write_back(nil, false, @rich_spans, "", ""))
         end
         @body_autosaver.saved
         @tail_autosaver.edited
@@ -3139,6 +3120,79 @@ module Burl
         # before it, so the dimmed rows and the real ones describe the
         # same moment.
         refresh_dangling_links!
+      end
+
+      # The spans half of `#write_body!`'s window. Returns the stored
+      # spans and the text they were remapped against when the column
+      # was one this buffer could not read (the caller advances both
+      # once the window commits), and nil otherwise.
+      #
+      # Skipped entirely for every other format *that has no spans*: a
+      # plain or markdown note has none, and writing `"[]"` over its
+      # NULL would touch `updated_at` on every note the user so much as
+      # looked at, via schema.sql's `notes_set_updated_at` trigger.
+      #
+      # The second half of that condition is ticket #2's:
+      # `#set_selected_format!` keeps a richtext note's spans when it is
+      # switched to another format, and `#update_edit_body` keeps
+      # re-mapping them through `#sync_rich_spans!`, which is not gated
+      # on the format either. Writing only under `"richtext"` would
+      # leave the *shifted* offsets in memory and the *original* ones
+      # on disk, so a note edited as markdown and switched back to
+      # richtext would come back styled over whatever words now sit at
+      # the old offsets -- the exact silent-corruption failure keeping
+      # the column was supposed to avoid. A note that has never been
+      # styled still writes nothing, which is what preserves the
+      # `updated_at` reasoning above.
+      #
+      # ...and skipped when the merge diverged (#270): spans are
+      # offsets into the buffer's text, and the note now spells
+      # different text. Writing them anyway would be the exact
+      # formatting-over-other-words corruption this block exists to
+      # prevent -- the same reasoning `Conflicts#apply_scalars!` gives
+      # for never applying spans across a text merge. `#write_body!`'s reload
+      # re-reads spans and text out of the same row together.
+      # ...and #545: a column this buffer could not READ is never
+      # written from this buffer's parse.
+      #
+      # `RichText.read` reports the distinction `.parse` cannot --
+      # "parsed to no spans" and "could not be parsed" are the same
+      # empty array -- and writing the second back is the data loss
+      # this branch exists to stop. `Array(Span).from_json` is
+      # all-or-nothing, so a single element missing its required `from`
+      # discards every readable span beside it, and the next flush
+      # persisted that.
+      #
+      # **The repair is the backend's, and it already existed.**
+      # `Burl::RichSpans.remap` reads the stored bytes element-wise:
+      # anything carrying `from`/`to` is shifted against the edit, and
+      # anything it cannot read is passed through byte for byte
+      # (`rich_spans_spec.cr` pins both). So the readable elements stay
+      # pointing at the same characters, the unreadable ones survive,
+      # and the person's typing is kept.
+      #
+      # **Leaving the column untouched would have been wrong**, and the
+      # reason is worth keeping: the argument for it was that a
+      # malformed column has no valid offsets to misalign. That is a
+      # property of `Array(Span).from_json` -- all-or-nothing -- and
+      # NOT a property of the data, which is usually good elements with
+      # one bad one among them. Left unshifted, those good offsets go
+      # stale on the first edit and the first repair restores bold over
+      # the wrong characters. The UI's body write is the one path that
+      # does not remap this column on its own (`remap_rich_spans!` runs
+      # only from `set_body`, `append_body` and the merge), so nothing
+      # else would have shifted them.
+      private def write_rich_spans!(id : Int64, merge : Blocks::BufferMerge) : {String?, String}?
+        return nil if merge.diverged
+        if @rich_spans_unreadable
+          after = @body_editor.text
+          remapped = RichText.write_back(@rich_spans_stored, true, @rich_spans, @body_text_at_load, after)
+          @notes.set_rich_spans(id, remapped)
+          {remapped, after}
+        elsif @body_format == "richtext" || !@rich_spans.empty?
+          @notes.set_rich_spans(id, RichText.write_back(nil, false, @rich_spans, "", ""))
+          nil
+        end
       end
 
       # --- ADR-0015: somebody else is writing to this .burl -------------
@@ -5757,7 +5811,7 @@ module Burl
       # rename, to the title that still resolves (notes.cr's
       # `bind_referrers!`, argued convergent).
       def commit_rename! : Nil
-        return unless refusing("rename") { write_rename! }
+        return unless refusing("rename", Footer::RETRY_WITH_ENTER) { write_rename! }
         @mode = Mode::Tree
       end
 
