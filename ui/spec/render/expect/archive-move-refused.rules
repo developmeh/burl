@@ -25,3 +25,8 @@ row 8 depth 1
 # nothing else -- 992 pixels, all inside the chip band -- which is why the
 # refusal's frame now says what the refusal means.
 footer_chip read-only
+# A refused move moves nothing, so it arms no save either (plan 285's
+# backlog, burl-ff's pass on lane-busy2; lane-smallfix): the footer stays
+# "saved". `#commit_drag` arms the tail only when `move_selected_to` says
+# it moved something, as the keyboard's moves already do.
+footer_save saved 14:32

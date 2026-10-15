@@ -84,7 +84,14 @@ module Burl
       # Ctrl+F from the tree, the reading view or the editor. With no note
       # open there is nothing to search in, and the drawer opens instead
       # (slice 2's AC), empty, as Shift+Ctrl+F opens it.
+      #
+      # Only over the tree or the editor, the two modes the bar lives in
+      # (`#host_mode_update` closes it in any other). Opened elsewhere, the
+      # TASKS view for one, it was open until the next frame's update shut
+      # it, and a key typed in between landed in its field, to come back
+      # selected at the next Ctrl+F (plan 410's backlog, lane-smallfix).
       def open_note_find! : Nil
+        return unless @mode == Mode::Tree || @mode == Mode::EditBody
         unless @body_note_id
           open_search!
           return
