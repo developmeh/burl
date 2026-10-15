@@ -1,8 +1,11 @@
-# "Export SQL...", confirmed. The frame is an ordinary collapsed tree
-# again, which is precisely the claim: the panel closed because the write
-# succeeded. A failed export leaves `Mode::FileBrowser` up with the
-# message in its hint line, so `mode Tree` here is a real assertion about
-# the write and not a restatement of the script.
+# "Export SQL...", confirmed. Since plan 196 S3 the export runs off the
+# frame: the panel closes at once (P1), so `mode Tree` no longer says the
+# write succeeded. The save zone does. In a scripted run the harness
+# drains the export before the first frame, so this frame is the landed
+# one, and says "exported scenario.sql" (S3-2). A failed export would say
+# "could not write scenario.sql: ..." there instead (S3-3).
+# `export-sql-held` is the same script holding the export, the running
+# frame, and the pair must differ.
 #
 # The database itself is untouched -- same file, same six notes, same
 # selection -- because an export reads and never writes to the open
@@ -12,4 +15,5 @@ selected 0
 mode Tree
 row 0 title Welcome
 footer_file scenario.burl - 330.1 KB - 6 notes
+footer_save exported scenario.sql
 footer_chip nav

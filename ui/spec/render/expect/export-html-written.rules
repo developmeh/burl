@@ -1,8 +1,7 @@
 # "Export HTML...", confirmed. Same frame as `export-sql-written`, and
-# the same reasoning behind it: the panel closed because the write
-# succeeded, and a failure would have left `Mode::FileBrowser` up with
-# the message in its hint line -- so `mode Tree` is a real assertion
-# about the export having run, not a restatement of the script.
+# the same reasoning behind it: since plan 196 S3 the export runs off the
+# frame and the panel closes at once, so the save zone's "exported
+# scenario-html" (S3-2) is what says the export ran.
 #
 # The open `.burl` is untouched -- same file, same six notes, same
 # selection -- because `Database#export_html` reads the notes and writes
@@ -13,4 +12,5 @@ selected 0
 mode Tree
 row 0 title Welcome
 footer_file scenario.burl - 330.1 KB - 6 notes
+footer_save exported scenario-html
 footer_chip nav

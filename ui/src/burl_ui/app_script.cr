@@ -55,13 +55,19 @@ module Burl
       end
 
       private def run_script_steps(script : String) : Nil
-        script.split(',').each do |step|
+        script.split(',').each_with_index do |step, index|
           step = step.strip
           next if step.empty?
           # D1: the frame's Decorate invariant, which `#update` asserts last,
           # asserted here for the step before -- or a scripted exit by link
           # followed by `decorate` re-enters still frozen.
           release_decorate_unless_decorating!
+          # A step stands in for a frame (below), so the frame's apply
+          # point (ADR-0051 D3, `ui.cr`) comes between steps too: an export
+          # chosen by one step has landed before the next opens its file.
+          # Not before the first, so a caller driving one step at a time
+          # (export_off_frame_spec) still sees its job running.
+          @jobs.drain if index > 0
           # One step stands in for one frame's input, so the body/
           # selection sync `#update` runs before dispatching a frame's
           # input has to run before dispatching a step's too -- otherwise
@@ -480,7 +486,7 @@ module Burl
           # leaving.
           keep_open_edits!
         else
-          return false
+          return run_job_step?(step)
         end
         true
       end
@@ -510,6 +516,24 @@ module Burl
           # Plan 185's removal steps, asked here so `#run_script_step`
           # stays under ameba's bound.
           return run_remark_remove_step?(step)
+        end
+        true
+      end
+
+      # "hold:<job>" / "release:<job>" (plan 196 S3, ADR-0051 D3): a job
+      # called <job> keeps its result parked instead of applied, so the
+      # frame shows the state the window is in while that job is still
+      # running, on the same frame every run. Same family as `wait:`.
+      # `release:` applies whatever was parked. Test hooks too, so reached
+      # from `#run_hook_step?`, which keeps `#run_script_step` inside its
+      # cyclomatic budget.
+      private def run_job_step?(step : String) : Bool
+        if step.starts_with?("hold:")
+          @jobs.hold(step[5..])
+        elsif step.starts_with?("release:")
+          @jobs.release(step[8..])
+        else
+          return false
         end
         true
       end
@@ -950,7 +974,7 @@ module Burl
         end
         unless action = @actions[step]?
           STDERR.puts "burl: unknown script action #{step.inspect}"
-          STDERR.puts "  known actions: #{known_action_names.join(", ")}, or click:x:y / pointer:x:y / right-click:x:y / add-cursor:x:y / select:x1:y1:x2:y2 / drag:x1:y1:x2:y2 / drag-hover:x1:y1:x2:y2 / tree-press:x:y / tree-move:x:y:after / tree-release:after / tree-wheel:notches / split-drag:x / context-split-drag:width / type:text / clipboard:text / wait:seconds / attach:path / remove-attachment:n / remote-write:row:text / remote-line:id[:text] / annotate:row:text / line-hover:row / remark-toggle:row / remark-begin:row / remark-plus:row / remark-commit / remark-cancel / remote-delete:row"
+          STDERR.puts "  known actions: #{known_action_names.join(", ")}, or click:x:y / pointer:x:y / right-click:x:y / add-cursor:x:y / select:x1:y1:x2:y2 / drag:x1:y1:x2:y2 / drag-hover:x1:y1:x2:y2 / tree-press:x:y / tree-move:x:y:after / tree-release:after / tree-wheel:notches / split-drag:x / context-split-drag:width / type:text / clipboard:text / wait:seconds / hold:job / release:job / attach:path / remove-attachment:n / remote-write:row:text / remote-line:id[:text] / annotate:row:text / line-hover:row / remark-toggle:row / remark-begin:row / remark-plus:row / remark-commit / remark-cancel / remote-delete:row"
           Raylib.close_window
           @db.close
           exit 2

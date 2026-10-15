@@ -381,4 +381,23 @@ describe "ui.cr's frame loop" do
     # same example rather than by nothing.
     code_yields.call(source).should eq(1)
   end
+
+  # Plan 196 S3 (ADR-0051): results from off the frame are applied at
+  # exactly one point, and it is beside the one yield, so a job that
+  # finished during the yield's turn lands before this frame draws. Read
+  # off the source on the yield example's terms: a second apply point is
+  # a second place `App` can change underneath a frame, and an apply
+  # moved away from the yield is a frame drawn one result late.
+  it "applies off-frame results at exactly one point, right after the yield" do
+    source = File.read(File.join(__DIR__, "..", "src", "ui.cr")).lines
+    code = ->(pattern : Regex) { (0...source.size).select { |i| source[i].matches?(pattern) } }
+    applies = code.call(/^[^#]*\bapply_finished_jobs!/)
+    applies.size.should eq(1)
+    yields = code.call(/^[^#]*\bFiber\.yield\b/)
+    yields.size.should eq(1)
+    # Only comments between them.
+    between = source[(yields.first + 1)...applies.first]
+    applies.first.should be > yields.first
+    between.all? { |line| line.strip.empty? || line.strip.starts_with?('#') }.should be_true
+  end
 end

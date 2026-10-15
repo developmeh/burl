@@ -1,0 +1,11 @@
+# Plan 196 S3, burl-3a's W3 and the coordinator's ruling: a pending Save
+# As's COPY is always written once the exports land; only its switch can
+# be superseded. Save As is asked for while an export is held, then File >
+# Open picks a notebook (the only one listed then, scenario.burl), and the
+# export is released. The last step opens the browser again: the copy is
+# in the folder. burl-3a's probe, before the ruling, listed only
+# scenario.burl -- the later Open had dropped the Save As whole, and
+# nothing said so.
+mode FileBrowser
+file_browser_open true
+file_browser_rows parent .., database scenario-2.burl, database scenario.burl

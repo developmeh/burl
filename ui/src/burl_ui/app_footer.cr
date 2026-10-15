@@ -198,6 +198,15 @@ module Burl
         pending.min? || 0.0
       end
 
+      # Whether the save zone, as `#footer_save_state` last chose it, is
+      # a failure (P2), alone or in front of a running export (S3-7).
+      # Declared beside its only writer, for `checks.burl-seams`.
+      @footer_save_error = false
+
+      def footer_save_error? : Bool
+        @footer_save_error
+      end
+
       def footer_save_state : String
         # #563: recorded before any early return, because the manifest
         # reports what this frame *was*, and a frame that took the
@@ -205,6 +214,8 @@ module Burl
         # file. See `#record_read_only_drawn!` for why the manifest
         # cannot simply ask.
         record_read_only_drawn!
+        # Only the export branch below ever sets it (plan 196 S3-3).
+        @footer_save_error = false
         # Open 360 (note 257, R1c): while another process holds the lock,
         # this zone counts the wait instead -- this process is not the
         # one saving. Ahead of everything below, including the newer-file
@@ -251,6 +262,14 @@ module Burl
         # do -- and, for about a second after a refused edit, what just
         # happened to the gesture they made. See `#read_only_message`.
         return read_only_message if read_only?
+        # An export off the frame (plan 196 S3): "exporting ...", then
+        # "exported ..." or the failure, until the zone's next message. A
+        # save in progress says "writing ..." instead, and the export's
+        # text comes back after it (S3-1's caption).
+        if !saving? && (export = export_save_text)
+          @footer_save_error = export[1]
+          return export[0]
+        end
         Footer.save_state(
           writing: saving?,
           dirty: @body_autosaver.dirty? || @tail_autosaver.dirty?,

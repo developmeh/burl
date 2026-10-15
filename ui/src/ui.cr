@@ -68,6 +68,8 @@ require "./burl_ui/app_citations"
 require "./burl_ui/app_markdown_source"
 require "./burl_ui/app_read_caret"
 require "./burl_ui/app_images"
+require "./burl_ui/app_jobs"
+require "./burl_ui/app_export_jobs"
 require "./burl_ui/app_markdown_tasks"
 require "./burl_ui/app_todotxt"
 require "./burl_ui/app_matrix"
@@ -1336,6 +1338,11 @@ until app.leave_frame_loop?(Raylib.close_window?)
   # correctness: a `spawn` added here later for an unrelated reason should
   # not have to remember to also add this line.
   Fiber.yield
+  # ADR-0051: the one point where results from off the frame are applied
+  # (plan 196 S3). Beside the yield, so a job that finished during this
+  # turn is applied before this frame is drawn; in a harness run it first
+  # drains every unheld job, so a scripted frame never depends on timing.
+  app.apply_finished_jobs!(drain: !harness_run.nil?)
 
   idle = composite.idle?(app)
   pacer.apply(composite.input_active?, app.elapsed)

@@ -651,6 +651,49 @@ module Burl
         saved_at ? "saved #{saved_at}" : "saved"
       end
 
+      # The save zone while an export runs off the frame (plan 196 S3,
+      # frames S3-1 and S3-6 as Paul ruled them): its name, how many more
+      # are queued behind it, and, in front, an earlier export's failure,
+      # which stays until this one lands (S3-7). The frames draw "…" and
+      # " · "; the footer spells them `ELLIPSIS` and `SEPARATOR`, as its
+      # "writing 330.1 KB..." already does for the frame S4-1 drew as "…".
+      def self.exporting(name : String, queued : Int32, failed : String? = nil) : String
+        running = "exporting #{name}#{ELLIPSIS}"
+        running += "#{SEPARATOR}#{queued} queued" if queued > 0
+        failed ? "#{failed}#{SEPARATOR}#{running}" : running
+      end
+
+      # S3-2: an export landed.
+      def self.exported(name : String) : String
+        "exported #{name}"
+      end
+
+      # S3-3 and P2: an export failed, said with today's sentence.
+      def self.export_failed(name : String, message : String?) : String
+        "could not write #{name}: #{message}"
+      end
+
+      # S3-5 and P3b: a quit asked for while exports are running waits for
+      # them, and says so. A switch to another notebook waits the same way
+      # (Paul, 2026-10-14: "switching notebooks while an export runs waits,
+      # like quit"), and says `switching`.
+      def self.export_finishing(name : String, queued : Int32, then verb : String = "quitting") : String
+        queue = queued > 0 ? ", #{queued} queued" : ""
+        "finishing #{name}#{queue}, then #{verb}#{ELLIPSIS}"
+      end
+
+      # A Save As copy written after the exports it waited for, when the
+      # window did not switch to it: a later Open or a quit took its switch
+      # (burl-3a's W3, the coordinator's ruling and wording).
+      def self.copy_saved(name : String) : String
+        "saved a copy as #{name}"
+      end
+
+      # ...and the same copy failing, worded as the write it was.
+      def self.copy_failed(name : String, message : String) : String
+        "could not save a copy as #{name}: #{message}"
+      end
+
       # The chip row: the tree-side state and the body-side one, both
       # always shown, exactly one lit -- the mockup draws both in every
       # frame and highlights the active one, which is what makes the pair

@@ -17,6 +17,13 @@
 #                         5 s tail autosave lands inside the loop.
 #            idle      -- the same launch as `save` with no script: the
 #                         absence control for both of the above.
+#            export    -- NOTEBOOK opened with no script; 3 s in, three held
+#                         clicks (the footer's menu, "Export SQL...", the
+#                         panel's Export button) export it as SQL (plan 196
+#                         S3). The geometry is the 1280x800 window's, read
+#                         off a render of the open menu and panel. The run
+#                         fails unless the .sql file appears, so a gesture
+#                         that missed cannot read as "no stall".
 #   EXPECT   stall | none   -- the exit status says whether it held.
 #            Whatever EXPECT says, a frame drawn off the main thread fails
 #            the run as MIGRATED (the log's fourth column, #569): on
@@ -46,10 +53,14 @@
 # where the log can see it.
 set -uo pipefail
 
-control=${1:?usage: frame-stall.sh resolver|save|idle stall|none [NOTEBOOK]}
-expect=${2:?usage: frame-stall.sh resolver|save|idle stall|none [NOTEBOOK]}
+control=${1:?usage: frame-stall.sh resolver|save|export|idle stall|none [NOTEBOOK]}
+expect=${2:?usage: frame-stall.sh resolver|save|export|idle stall|none [NOTEBOOK]}
 notebook=${3:-}
 seconds=${FRAME_STALL_SECONDS:-25}
+# Which export the `export` control makes: sql (the default), markdown,
+# html or stripped (without attachments).
+export_kind=${FRAME_STALL_EXPORT:-sql}
+case "$export_kind" in sql|markdown|html|stripped) ;; *) echo "FAIL: FRAME_STALL_EXPORT must be sql, markdown, html or stripped" >&2; exit 2 ;; esac
 stall_ms=${STALL_MS:-1000}
 quiet_ms=${QUIET_MS:-250}
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -114,8 +125,8 @@ case "$control" in
                 "BURL_UI_SCRIPT=create-child")
     ;;
   save) env_extra+=("BURL_UI_SCRIPT=create-child") ;;
-  idle) ;;
-  *) die "CONTROL must be resolver, save or idle" ;;
+  idle | export) ;;
+  *) die "CONTROL must be resolver, save, export or idle" ;;
 esac
 
 env DISPLAY="$disp" BURL_UI_WINDOW=1280x800 BURL_UI_IDLE_FPS=60 \
@@ -146,7 +157,85 @@ case "$(cat /proc/$app_pid/comm 2>/dev/null)" in
   *) die "pid $app_pid is '$(cat /proc/$app_pid/comm 2>/dev/null)', not burl-ui -- the thread column cannot be judged against it" ;;
 esac
 
-sleep "$seconds"
+if [ "$control" = export ]; then
+  # Held, as lib.sh holds gestures: a press and release in one instant can
+  # land between two frames and be seen by neither.
+  held_click() {
+    DISPLAY="$disp" xdotool mousemove --sync --window "$win" "$1" "$2"
+    sleep 0.1
+    DISPLAY="$disp" xdotool mousedown --window "$win" 1
+    sleep 0.3
+    DISPLAY="$disp" xdotool mouseup --window "$win" 1
+    sleep "${3:-0.7}"
+    # FRAME_STALL_SHOTS=1: the window after each click, kept with
+    # FRAME_STALL_KEEP, for finding which gesture missed.
+    if [ -n "${FRAME_STALL_SHOTS:-}" ]; then
+      DISPLAY="$disp" import -window "$win" "$work/after-$1-$2.png" 2>/dev/null
+    fi
+  }
+  sleep 3
+  # The file menu grows up from the footer's top edge, and a strip above
+  # the footer (an unaccepted-guidance offer, say) lifts that edge -- by 28
+  # px on this repo's own notebook, where the fixed y=658 then hit "Export
+  # Markdown...". So the strip is measured, not assumed: one column of
+  # pixels above the footer, and the lowest row of the plain background
+  # (245,245,245) above it is where the menu's bottom now sits.
+  command -v import >/dev/null && command -v magick >/dev/null \
+    || die "the export control needs ImageMagick's import and magick on PATH"
+  DISPLAY="$disp" import -window "$win" "$work/before-export.png" 2>/dev/null
+  lift="$(magick "$work/before-export.png" -crop 1x80+300+700 +repage -depth 8 txt:- \
+    | awk -F'[,:]' '/\(245,245,245/ { top = $2 } END { print (top == "" ? -1 : 779 - (700 + top)) }')"
+  [ "$lift" -ge 0 ] 2>/dev/null || die "could not find the background above the footer -- refusing to click blind"
+  echo "menu_lift_px: $lift"
+  # The menu's export rows, 22 px apart (the open menu's render).
+  case "$export_kind" in
+    sql) row=658 ;;
+    markdown) row=680 ;;
+    html) row=702 ;;
+    stripped) row=724 ;;
+  esac
+  held_click 30 790               # the footer's menu
+  held_click 45 $((row - lift))   # Export <kind>...
+  # The panel is centred in the height the strip leaves, so its Export
+  # button moves by half the lift (measured: rows 504-532 with no strip,
+  # 490-517 under the 28 px one). The HTML panel is taller by its links
+  # section, which puts its button 30 px lower (measured: rows 520-547
+  # under the same strip).
+  button_y=$((517 - lift / 2))
+  [ "$export_kind" = html ] && button_y=$((button_y + 30))
+  held_click 522 "$button_y" 0.1  # the panel's Export button
+  # AC 1's held scroll (plan 196 S3): the tree moves while the export
+  # runs. Straight after the Export click: the pointer goes to the tree
+  # and settles (so a hover it draws is in both captures, not read as a
+  # scroll), the tree pane is captured, wheeled down eight steps in one
+  # burst, and captured again. The changed pixel count is the reading.
+  # It is fast on purpose -- about a second -- because the first version,
+  # with a settle after the click and 0.1 s between steps, outlasted
+  # master's 1.9 s stall and read master's queued wheel as a scroll
+  # (14,140 px). Each capture's wall time is printed and judged against
+  # the frame log's longest frame below. Master, frozen through both
+  # captures, is the control that this probe can read "did not move".
+  # The click itself settles 0.1 s, about six frames: with none, the
+  # pointer left the button in the same frame as the release, and burl
+  # judged the release off the button (HTML and stripped missed, 2026-10-14).
+  DISPLAY="$disp" xdotool mousemove --sync --window "$win" 190 300
+  sleep 0.15
+  scroll_before_wall="$(date +%s%3N)"
+  DISPLAY="$disp" import -window "$win" "$work/scroll-before.png" 2>/dev/null
+  DISPLAY="$disp" xdotool click --repeat 8 --delay 20 --window "$win" 5
+  sleep 0.25
+  scroll_after_wall="$(date +%s%3N)"
+  DISPLAY="$disp" import -window "$win" "$work/scroll-after.png" 2>/dev/null
+  scroll_px="$(magick compare -metric AE \
+    \( "$work/scroll-before.png" -crop 380x700+0+0 +repage \) \
+    \( "$work/scroll-after.png" -crop 380x700+0+0 +repage \) null: 2>&1 | cut -d' ' -f1)"
+  case "$scroll_px" in ''|*[!0-9.]*) die "could not compare the tree before and after the held scroll: $scroll_px" ;; esac
+  echo "tree_scroll_changed_px: $scroll_px"
+  echo "scroll_capture_walls: before $scroll_before_wall, after $scroll_after_wall"
+  sleep "$((seconds > 6 ? seconds - 6 : 1))"
+else
+  sleep "$seconds"
+fi
 # A crash mid-run (FramePin raising Unpinned, say) still leaves a frame
 # log worth reading, so it is analysed first and failed afterwards.
 exited=""
@@ -190,6 +279,19 @@ awk -F'\t' -v stall="$stall_ms" '
     printf "frames_at_or_over_%d_ms: %d\n", stall, s
   }' "$work/frames.tsv" | tee "$work/summary.txt"
 
+# Where the held scroll's two captures fell against the longest frame,
+# whose wall column is its end: inside it, the window was frozen through
+# them (master's control); outside, it drew between them.
+if [ "$control" = export ]; then
+  awk -F'\t' -v b="$scroll_before_wall" -v a="$scroll_after_wall" '
+    $1 > 1 && $3 > max { max = $3; end = $2 }
+    END {
+      start = end - max
+      printf "scroll_captures_inside_longest_frame: before %s, after %s (frame %d..%d)\n",
+        (b >= start && b <= end) ? "yes" : "no", (a >= start && a <= end) ? "yes" : "no", start, end
+    }' "$work/frames.tsv"
+fi
+
 if [ "$control" = resolver ]; then
   first_wall="$(head -1 "$work/frames.tsv" | cut -f2)"
   grep '^slow-resolver:' "$work/app.log" >"$work/resolves.txt"
@@ -199,6 +301,25 @@ if [ "$control" = resolver ]; then
       if (f["start_ms"] >= first) { inloop++; if (f["tid"]==pid) main++ } }
     END { printf "resolves_in_loop: %d\nresolves_in_loop_on_main_thread: %d\n", inloop, main }' "$work/resolves.txt"
   echo "export_bodies_received: $(ls "$work/spans" 2>/dev/null | wc -l)"
+fi
+
+# The export control's presence probe: the gestures exported something, or
+# the run says so. Without it a missed click is a quiet window, which reads
+# as exactly the result S3 wants.
+if [ "$control" = export ]; then
+  # Each kind's own output, named as the panel names it from `run.burl`.
+  case "$export_kind" in
+    sql) out="$work/run.sql" ;;
+    markdown) out="$work/run-markdown" ;;
+    html) out="$work/run-html" ;;
+    stripped) out="$work/run-light.burl" ;;
+  esac
+  [ -e "$out" ] || die "the export control wrote no $(basename "$out") under $work -- the gestures missed; refusing a verdict"
+  echo "exported: $(basename "$out"), $(du -sb "$out" | cut -f1) bytes"
+  # A window that draws but ignores input is not "keeps working".
+  if [ "$expect" = none ] && [ "${scroll_px%%.*}" = 0 ]; then
+    die "the tree did not move under a held scroll during the export -- refusing QUIET"
+  fi
 fi
 
 # A frame off the main thread fails the run whatever EXPECT says: it drew

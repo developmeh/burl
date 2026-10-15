@@ -1,0 +1,15 @@
+# Plan 196 S3, Paul's ruling of 2026-10-14: "switching notebooks while an
+# export runs waits, like quit". The stripped export is held mid-run, and
+# File > Open then picks another notebook (the copy being written, as
+# `stripped-attachment-absent` opens it). The switch waits: the window
+# still shows scenario.burl, and the footer's save zone says so. If the
+# switch did not wait, the file line would name the other notebook and
+# this rule would fail; `export-sql-held` is the same hold without a
+# switch, saying "exporting".
+rows 2
+selected 0
+mode Tree
+row 0 title Welcome
+footer_file scenario.burl - 330.1 KB - 6 notes
+footer_save finishing scenario-light.burl, then switching...
+footer_chip nav

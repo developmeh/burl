@@ -1060,8 +1060,8 @@ module Burl
     # "when were these notes last touched" is what a person unzipping a
     # `.burl` years later actually wants from a file date; "when did some
     # autosave tick happen" is not.
-    private def tail_timestamp : Time
-      newest = @db.scalar("SELECT MAX(updated_at) FROM notes").as(String?)
+    private def tail_timestamp(db : DB::Database = @db) : Time
+      newest = db.scalar("SELECT MAX(updated_at) FROM notes").as(String?)
       return ZIP_EPOCH unless newest
       parsed = begin
         Time.parse_rfc3339(newest)
@@ -2297,9 +2297,17 @@ module Burl
       begin
         report = strip_attachments ? Strip.apply!(path) : nil
         Database.mark_as_copy(path, mark_copy) if mark_copy
+        # The tail is read from the COPY, not from this handle: off the
+        # frame (plan 196 S3) the frame can commit between `VACUUM INTO`
+        # and here, and a tail read from the source then disagreed with
+        # the SQLite half it is appended to (burl-3a, X1). The copy is the
+        # one moment `VACUUM INTO` took, so the two halves are that moment
+        # by construction. Before the WAL switch, so this read opens no
+        # `-wal`/`-shm` beside a file that is still in rollback mode.
+        tail = Database.tail_of_copy(path) { |copy| ZipWriter.build(tail_entries(copy), at: tail_timestamp(copy)) }
         Database.enter_wal_mode_on_new_file(path)
         File.open(path, "a") do |f|
-          f.write(ZipWriter.build(tail_entries, at: tail_timestamp))
+          f.write(tail)
           f.flush
           f.fsync
         end
@@ -2337,6 +2345,19 @@ module Burl
           File.delete?(leftover)
         rescue
         end
+      end
+    end
+
+    # Reads a copy under construction, read-only, for its zip tail (see
+    # `#write_polyglot_copy`). Before the copy's WAL switch, so it is in
+    # rollback mode and a read leaves no sidecar behind to strand; the
+    # stranded-sidecar reason the two raw-handle helpers below give is a
+    # writer's, and does not apply.
+    protected def self.tail_of_copy(path : String, & : DB::Database -> T) : T forall T
+      encoded = URI.encode_path(File.expand_path(path))
+      DB.open("sqlite3://#{encoded}?initial_pool_size=1&max_pool_size=1&max_idle_pool_size=1") do |copy|
+        copy.exec "PRAGMA query_only = 1"
+        yield copy
       end
     end
 
@@ -2629,9 +2650,9 @@ module Burl
     # One definition, because `#save` and `#save_copy_to` write the same
     # tail to different files and a copy whose tail was built a second
     # way would not be the same document.
-    private def tail_entries : Array(ZipWriter::Entry)
+    private def tail_entries(db : DB::Database = @db) : Array(ZipWriter::Entry)
       entries = [ZipWriter::Entry.new("README.txt", README_TEXT.to_slice)]
-      notes_as_markdown.each do |name, body|
+      notes_as_markdown(db).each do |name, body|
         entries << ZipWriter::Entry.new(name, body.to_slice)
       end
       entries
@@ -2645,14 +2666,14 @@ module Burl
     # the note as written. Only a body holding `![[` is scanned, and a cited
     # line is looked up only once the whole result set has been read, so no
     # query runs inside another.
-    private def notes_as_markdown : Hash(String, String)
+    private def notes_as_markdown(db : DB::Database = @db) : Hash(String, String)
       rows = [] of {Int64, String, String, String}
-      @db.query "SELECT id, title, body, format FROM notes ORDER BY id" do |rs|
+      db.query "SELECT id, title, body, format FROM notes ORDER BY id" do |rs|
         rs.each do
           rows << {rs.read(Int64), rs.read(String), rs.read(String), rs.read(String)}
         end
       end
-      notes = Notes.new(@db)
+      notes = Notes.new(db)
       out = {} of String => String
       rows.each do |(id, title, body, format)|
         body = cited_as_footnotes(notes, body) if format == "markdown"
@@ -2806,6 +2827,50 @@ module Burl
         err = Pointer(UInt8).null
         code = LibSQLite3.exec(handle, SCHEMA_SQL, nil, nil, pointerof(err))
         raise SQLite3::Exception.new(handle) unless code.zero?
+      end
+    end
+
+    # A second handle on `path` that can only read, for work that runs off
+    # burl-ui's frame (plan 196 S3: export; ADR-0050 B's read half).
+    #
+    # Not `.open`: that migrates and may save, and the frame's own handle
+    # has already done both, so this skips straight to a connection. **One
+    # connection, not a pool**, so `#snapshot`'s `BEGIN` and every query
+    # inside it are on the same one; and `query_only`, so nothing run
+    # through it can write the notebook the frame is editing. The
+    # `wal_autocheckpoint=0` is kept for the reason `.connect` gives: a
+    # reader that checkpointed would be the second writer of the WAL.
+    #
+    # `query_only: false` is for `VACUUM INTO` alone (the stripped
+    # export, `#publish_stripped_snapshot_to`): SQLite refuses it under
+    # `query_only` as a write, although it writes only the new file.
+    # Measured 2026-10-14: "attempt to write a readonly database".
+    def self.open_reader(path : String, query_only : Bool = true) : Database
+      raise NotFoundError.new(path) unless File.exists?(path)
+      encoded = URI.encode_path(File.expand_path(path))
+      db = DB.open("sqlite3://#{encoded}?foreign_keys=1" \
+                   "&busy_timeout=#{BUSY_TIMEOUT_MS}&wal_autocheckpoint=0" \
+                   "&initial_pool_size=1&max_pool_size=1&max_idle_pool_size=1")
+      begin
+        db.exec "PRAGMA query_only = 1" if query_only
+      rescue ex
+        db.close
+        raise ex
+      end
+      new(path, db)
+    end
+
+    # Runs the block inside one read transaction, so everything it reads
+    # is the notebook as it stood at its first read, whatever another
+    # handle commits meanwhile (WAL readers keep their snapshot). Meant for
+    # `.open_reader`'s single connection; on `.open`'s pool a later query
+    # could take a different connection and see past the snapshot.
+    def snapshot(&)
+      @db.exec "BEGIN"
+      begin
+        yield
+      ensure
+        @db.exec "COMMIT"
       end
     end
 
