@@ -1,0 +1,4 @@
+# F1: Shift+Enter (`note-find-prev`) from the first match wraps to the last.
+note_find_open true
+note_find_label 2 of 2
+note_find_bands 2

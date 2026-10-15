@@ -212,9 +212,12 @@ module Burl
         # `Buy milk` and passes every pixel rule in the file.
         hide = hide_completed_tasks?
         Todotxt.parse(BodyDisplay.strip(source)).each_with_index do |todo, index|
-          next if hide && todo.done
+          # Ctrl+F's exception (plan 410 slice 2, F8), as the markdown half.
+          next if hide && todo.done && !note_find_shows_todo?(index)
+          first = lines.size
           spans = todo_spans_with_source(todo, size, index, source)
           append_wrapped(lines, spans, todo_indent_px(todo, size))
+          note_find_record_hidden(false, index, lines, first) if hide && todo.done
         end
         lines
       end

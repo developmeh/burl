@@ -501,6 +501,19 @@ class Manifest
   getter find_query : String
   getter find_scope : String
   getter find_results : Int32
+  # The number a Ctrl+G query named when no note has it (plan 410 slice 3,
+  # frame F7), nil when the query named none or a note that exists.
+  getter find_missing : String?
+  # What a `:n` query said instead of a line (F11c, F11d), or nil.
+  getter find_notice : String?
+  # Ctrl+F in the open note (plan 410 slice 2): the bar's state, the
+  # count it shows, and the match bands drawn this frame.
+  getter note_find_open : Bool
+  getter note_find_query : String
+  getter note_find_label : String
+  getter note_find_bands : Int32
+  getter note_find_case_sensitive : Bool
+  getter note_find_current_band : Array(Int32)?
   # The resolver's snapshot (#149). `conflict_index` is -1 whenever the
   # panel is shut, so a rule naming a side is only ever meaningful in a
   # scenario that actually opened it.
@@ -858,6 +871,15 @@ class Manifest
     @find_query = find.try(&.["query"].as_s) || ""
     @find_scope = find.try(&.["scope"].as_s) || "all"
     @find_results = find.try(&.["results"].as_i) || 0
+    @find_missing = find.try(&.["missing"]?).try(&.as_s?)
+    @find_notice = find.try(&.["notice"]?).try(&.as_s?)
+    nf = j["note_find"]?
+    @note_find_open = nf.try(&.["open"].as_bool) || false
+    @note_find_query = nf.try(&.["query"].as_s) || ""
+    @note_find_label = nf.try(&.["label"].as_s) || ""
+    @note_find_bands = nf.try(&.["bands"].as_i) || 0
+    @note_find_case_sensitive = nf.try(&.["case_sensitive"]?).try(&.as_bool?) || false
+    @note_find_current_band = nf.try(&.["current_band"]?).try(&.as_a?).try(&.map(&.as_i))
     # Absent in every manifest written before #149, which read as "no
     # queue" -- which is what those frames meant.
     conflicts = j["conflicts"]?
@@ -1966,6 +1988,14 @@ class Rules
   #   find_query one
   #   find_scope .re
   #   find_results 2
+  #   find_missing 99
+  #   find_notice no note is open
+  #   note_find_open true
+  #   note_find_query item
+  #   note_find_label 1 of 2
+  #   note_find_bands 2
+  #   note_find_case_sensitive true
+  #   note_find_current_band 458 156 33 22
   #   tasks_filter +burl
   #   tasks_count 2
   #   tasks_tags +burl, +family, @errands
@@ -3348,6 +3378,49 @@ class Rules
         want = parts[1].to_i
         check "expected #{want} find result(s), got #{@manifest.find_results}" do
           @manifest.find_results == want
+        end
+      when "note_find_open"
+        want_open = parts[1]? == "true"
+        check "note_find_open: expected #{want_open}, got #{@manifest.note_find_open}" do
+          @manifest.note_find_open == want_open
+        end
+      when "note_find_query", "note_find_label"
+        # Rest of line, like `find_query`: a label has spaces in it.
+        nf_want = line.split(' ', 2)[1]? || ""
+        got = parts[0] == "note_find_query" ? @manifest.note_find_query : @manifest.note_find_label
+        check "#{parts[0]}: expected #{nf_want.inspect}, got #{got.inspect}" do
+          got == nf_want
+        end
+      when "note_find_case_sensitive"
+        want_case = parts[1]? == "true"
+        check "note_find_case_sensitive: expected #{want_case}, got #{@manifest.note_find_case_sensitive}" do
+          @manifest.note_find_case_sensitive == want_case
+        end
+      when "note_find_bands"
+        # Match bands painted this frame: a match scrolled out of view, or
+        # in a hidden done task, has none (F8).
+        want_bands = parts[1].to_i
+        check "expected #{want_bands} note_find band(s), got #{@manifest.note_find_bands}" do
+          @manifest.note_find_bands == want_bands
+        end
+      when "note_find_current_band"
+        want_band = parts[1..4].map(&.to_i)
+        check "note_find_current_band: expected #{want_band}, got #{@manifest.note_find_current_band.inspect}" do
+          @manifest.note_find_current_band == want_band
+        end
+      when "find_notice"
+        # Rest of line: the sentence a `:n` query showed, or `none`.
+        notice_want = line.split(' ', 2)[1]?
+        notice_want = nil if notice_want == "none"
+        check "find_notice: expected #{notice_want.inspect}, got #{@manifest.find_notice.inspect}" do
+          @manifest.find_notice == notice_want
+        end
+      when "find_missing"
+        # The number F7 says names no note, or `none`: the line drawn above
+        # `no results` (plan 410 slice 3), which no row rule can see.
+        missing_want = parts[1]? == "none" ? nil : parts[1]?
+        check "find_missing: expected #{missing_want.inspect}, got #{@manifest.find_missing.inspect}" do
+          @manifest.find_missing == missing_want
         end
       when "find_query", "find_scope"
         # Rest of line, unquoted, like `row N title` -- a query may

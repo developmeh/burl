@@ -31,6 +31,14 @@ module Burl
           "find-up"         => -> { move_find_selection(-1) },
           "find-down"       => -> { move_find_selection(1) },
 
+          # Ctrl+F in the open note (plan 410 slice 2, app_note_find.cr).
+          "note-find"            => -> { open_note_find! },
+          "note-find-next"       => -> { step_note_find!(1) },
+          "note-find-prev"       => -> { step_note_find!(-1) },
+          "note-find-close"      => -> { close_note_find! },
+          "note-find-everywhere" => -> { note_find_everywhere! },
+          "note-find-case"       => -> { toggle_note_find_case! },
+
           # --- #180's top-level task list -------------------------------
           #
           # The door (Ctrl/Cmd+T, and the File menu's "Tasks" row), then

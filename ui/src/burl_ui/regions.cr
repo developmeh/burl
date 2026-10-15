@@ -249,6 +249,7 @@ module Burl
         body.remark_remove
         body.remark_undo
         body.results
+        body.note_find
         body.guidance
         body.guidance.error
         context

@@ -1,0 +1,10 @@
+# Plan 410 slice 2, frame F8 (Paul, 2026-10-14: reveal that one done task).
+# Hide done is on; `cable` is in two hidden done tasks and one open one.
+# The count includes all three; the current match's task is shown as [x],
+# the other hidden one stays hidden, so two bands are drawn.
+mode Tree
+note_find_open true
+note_find_query cable
+note_find_label 1 of 3
+note_find_bands 2
+body_drawn Packing list\n\n[ ] passport\n[x] charger cable\n[ ] USB cable\n[ ] book

@@ -1,0 +1,4 @@
+# F1: Enter past the last match wraps to the first.
+note_find_open true
+note_find_label 1 of 2
+note_find_bands 2

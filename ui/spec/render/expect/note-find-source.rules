@@ -1,0 +1,8 @@
+# Plan 410 slice 2, frame F2: Ctrl+F while editing. The same bar over the
+# source; the editor keeps the keys' mode and chip (`src`).
+mode EditBody
+footer_chip src
+note_find_open true
+note_find_query item
+note_find_label 1 of 2
+note_find_bands 2

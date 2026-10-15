@@ -1,0 +1,11 @@
+# Plan 410 slice 3, frame F7': Ctrl+G with `#99`, which is no note's id and
+# appears in no title or body. The list says `no note 99` above `no
+# results`; there is nothing to select, and Enter opens nothing.
+mode Find
+find_query #99
+find_scope all
+find_results 0
+find_missing 99
+rows 0
+selected 0
+footer_chip find

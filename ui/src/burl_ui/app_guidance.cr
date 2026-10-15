@@ -294,7 +294,7 @@ module Burl
       # Where the section itself starts: the end of everything above it,
       # which is what `#body_text_top` used to be.
       def guidance_section_top : Int32
-        TEXT_TOP + (rich_toolbar_reserved? ? RICH_TOOLBAR_H : 0) +
+        TEXT_TOP + note_find_inset + (rich_toolbar_reserved? ? RICH_TOOLBAR_H : 0) +
           virtual_header_rows * ROW_HEIGHT
       end
 

@@ -1,0 +1,7 @@
+# Plan 410 slice 2, frame F9 (Paul, 2026-10-14: find searches only what is
+# drawn). `0de0` is only in the bound link's hidden id.
+mode Tree
+note_find_open true
+note_find_query 0de0
+note_find_label no matches
+note_find_bands 0

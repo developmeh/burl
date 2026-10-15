@@ -1,0 +1,9 @@
+# Plan 410 slice 2, frame F4: `all notes...` (`note-find-everywhere`) hands
+# the query to the search drawer, typed and submitted, and the bar closes.
+mode Search
+footer_chip search
+search_open true
+search_text item
+search_query item
+note_find_open false
+note_find_bands 0

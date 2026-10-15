@@ -531,6 +531,33 @@ module Burl
             # answered (a half-typed regex, an unclosed quote) --
             # see `Find.run`.
             j.field "error", @find_results.error
+            # The number a Ctrl+G query named when no note has it (plan 410
+            # slice 3, frame F7), else null: what `find_missing` asserts.
+            j.field "missing", @find_results.missing
+            # What a `:n` query says instead of a line (frames F11c, F11d).
+            j.field "notice", @find_results.notice
+          end
+        end
+        # Ctrl+F in the open note (plan 410 slice 2): whether the bar is
+        # open, its query and the count it shows, and the match bands drawn
+        # this frame -- the only witness a match was painted where its text
+        # is, and which one was current.
+        j.field "note_find" do
+          j.object do
+            j.field "open", note_find_open?
+            j.field "query", @note_find_field.text
+            j.field "label", NoteFind.label(@note_find_field.text, @note_find_matches.size, @note_find_current)
+            j.field "matches", @note_find_matches.size
+            j.field "bands", @drawn_note_find_bands.size
+            # The Aa toggle (F12): true when matching is case-sensitive.
+            j.field "case_sensitive", @note_find_case_sensitive
+            j.field "current_band" do
+              if b = @drawn_note_find_current
+                j.array { j.number b.x; j.number b.y; j.number b.w; j.number b.h }
+              else
+                j.null
+              end
+            end
           end
         end
         # The top-level task list's model-side ground truth (#180),

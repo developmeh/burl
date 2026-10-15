@@ -1,0 +1,5 @@
+# F1: Esc (`note-find-close`) closes the bar and the tints with it.
+mode Tree
+footer_chip nav
+note_find_open false
+note_find_bands 0

@@ -1,0 +1,4 @@
+# F8: Esc after a reveal puts every done task back under Hide done.
+note_find_open false
+note_find_bands 0
+body_drawn Packing list\n\n[ ] passport\n[ ] USB cable\n[ ] book

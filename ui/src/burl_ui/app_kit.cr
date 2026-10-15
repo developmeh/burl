@@ -273,6 +273,16 @@ module Burl
       # Each mode-without-a-panel's update, the method `App#update`'s
       # `case` called for it before the registry.
       def host_mode_update(id : HostMode::Id) : Nil
+        # Ctrl+F's bar (plan 410 slice 2) lies over the tree or the editor
+        # and has the keyboard while it is open; a press outside it closes
+        # it and still reaches the mode underneath.
+        if note_find_open?
+          if id.tree? || id.edit_body?
+            return if update_note_find
+          else
+            close_note_find!
+          end
+        end
         case id
         in .tree?          then update_tree
         in .rename?        then update_rename

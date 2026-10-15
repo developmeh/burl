@@ -750,7 +750,7 @@ module Burl
       #     list's clock (`#refresh_dangling_links!`), and can move while
       #     the host's list does not -- a card's link starts resolving
       #     though the host never names it.
-      alias StructuredKey = {String?, Int64?, Int32, Int32, Array(RichText::Span), Array(DanglingLink), Hash(Int64, Array(DanglingLink)), UInt64, Int32?, String?, Int32?, Int32?, String?, Int32?, Int32, Bool, String?, Int32, Array(Int32), String, Int32, Array(Attachment), UInt64, RaylibWidgets::Fingerprint(RaylibWidgets::TreeView::Row(Note))?}
+      alias StructuredKey = {String?, Int64?, Int32, Int32, Array(RichText::Span), Array(DanglingLink), Hash(Int64, Array(DanglingLink)), UInt64, Int32?, String?, Int32?, Int32?, String?, Int32?, Int32, Bool, String?, Int32, Array(Int32), String, Int32, Array(Attachment), UInt64, RaylibWidgets::Fingerprint(RaylibWidgets::TreeView::Row(Note))?, {Bool, Int32?, Int32?}}
       @body_structured_memo = RaylibWidgets::BodyMemo(Array(StyledLine)?, StructuredKey).new
 
       # Which columns of each logical line are the hidden half of a
@@ -1933,6 +1933,7 @@ module Burl
       # what let ticket #16 give the same treatment to Ctrl+V. Modes with
       # nothing listening for characters still fall through to nothing.
       def type_char(ch : Char) : Nil
+        return note_find_type_char(ch) if note_find_open?
         case @mode
         when Mode::EditBody
           # #285's pairs editor is the one field that opens *inside*
@@ -2675,6 +2676,10 @@ module Burl
         if @accel_down.call
           if Raylib::KeyboardKey::Z.pressed?
             @shift_down.call ? ed.redo : ed.undo
+          elsif body && !@shift_down.call && Raylib::KeyboardKey::F.pressed?
+            # Ctrl+F while editing the note finds in it (plan 410 slice 2,
+            # frame F2); only the body, not a guidance or remark editor.
+            @actions["note-find"].call
           elsif Raylib::KeyboardKey::Y.pressed?
             ed.redo
           elsif Raylib::KeyboardKey::A.pressed?
@@ -3305,6 +3310,8 @@ module Burl
         # be kept agreeing with the buffer, which is precisely the shape
         # of bug this pane already produced once.
         if structured = structured_body_lines
+          # Ctrl+F's matches under everything (plan 410 slice 2, F1).
+          draw_note_find_reading(structured)
           # #476: the reading selection under the text, its caret over it.
           draw_read_selection(structured)
           draw_structured(structured)
@@ -3359,6 +3366,9 @@ module Burl
         # glyph rather than a constant, so it tracks the font size the
         # same way every other horizontal number in this pane does.
         eol_width = selections.empty? ? 0 : measure_text(" ", @settings.font_size)
+        # Ctrl+F's matches in the source view (plan 410 slice 2, F2), in
+        # display columns like the selection, painted under it.
+        find_ranges = note_find_display_ranges
         # A richtext note's colours come from its spans, not from
         # markdown tokens, so the whole tokenizer pass is skipped rather
         # than run and discarded -- and, more to the point, a stray `*`
@@ -3471,6 +3481,16 @@ module Burl
           # is asserted directly by that shard's
           # `spec/body_selection_spec.cr` rather than only by a
           # photograph.
+          unless find_ranges.empty?
+            find_last = wrapped[i + 1]?.try(&.logical_row) != wl.logical_row
+            find_ranges.each do |(from, to, current)|
+              next unless band = RaylibWidgets::BodySelection.band(wl, from, to, find_last)
+              band_x = body_text_x + prefix_width(wl.text, faces, band[0])
+              band_end = body_text_x + prefix_width(wl.text, faces, band[1])
+              next unless band_end > band_x
+              note_find_band(band_x, y - 2, band_end - band_x, ROW_HEIGHT, current)
+            end
+          end
           unless selections.empty?
             last_segment = wrapped[i + 1]?.try(&.logical_row) != wl.logical_row
             selections.each do |(from, to)|
@@ -3819,8 +3839,11 @@ module Burl
                @settings.image_scale_percent_clamped, hide_completed_tasks?,
                @body_view, body_visible_rows, matrix_scroll_offsets,
                calendar_month_key, calendar_agenda_offset, @attachments,
-               @embed_generation, embed_writes_key}
+               @embed_generation, embed_writes_key, note_find_reveal_key}
         @body_structured_memo.get(@body_editor, key) do
+          # Ctrl+F's count of hidden done tasks is rebuilt with the lines
+          # that showed them (plan 410 slice 2, F8).
+          note_find_reset_hidden!
           # A new texture pass (#477): the lines this block returns
           # replace every span the last build made, so the thumbnails
           # those spans held stop being drawn here, and only here is it
