@@ -1,9 +1,8 @@
 # The stripped export, confirmed (#336, ADR-0037).
 #
-# `mode Tree` carries the same claim `export-sql-written` and
-# `export-html-written` make with it: the panel closed because the write
-# succeeded, and a failure would have left `Mode::FileBrowser` up with
-# the reason in its hint line. It also carries one those two do not --
+# The save zone's "exported scenario-light.burl" (plan 196 S3-2) says the
+# export ran: since S3 the panel closes at once, whatever happens. `mode
+# Tree` still carries one claim the other two exports do not --
 # the session did **not** follow the copy. Opening the light file would
 # put the user in a database whose attachments they cannot open, which
 # is correct behaviour for that file and a terrible surprise; `rows 2`
@@ -13,6 +12,7 @@ rows 2
 selected 0
 mode Tree
 row 0 title Welcome
+footer_save exported scenario-light.burl
 footer_chip nav
 
 # The report, and the reason this scenario is worth more than the panel

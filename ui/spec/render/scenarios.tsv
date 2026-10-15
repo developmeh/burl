@@ -1135,6 +1135,11 @@ new-database-created	new-database,browse-confirm,create-sibling,escape
 # `backend/spec/sql_export_spec.cr`'s job, round-tripped back through
 # `Database.open`; this only proves the menu entry reaches it.)
 export-sql-written	export-sql,browse-confirm
+export-sql-held	hold:export,export-sql,browse-confirm
+export-switch-held	hold:export,export-stripped,browse-confirm,open-database,browse-down,browse-open
+export-saveas-waits	hold:export,export-sql,browse-confirm,save-as,browse-confirm,edit-body,type:TYPEDWHILEWAITING,escape,release:export	8
+export-saveas-then-open	hold:export,export-sql,browse-confirm,save-as,browse-confirm,open-database,browse-down,browse-open,release:export,open-database	8
+export-saveas-twice	hold:export,export-sql,browse-confirm,save-as,browse-confirm,save-as,browse-confirm,release:export,open-database	8
 
 # "Export HTML...", end to end (D8, ticket #6) -- the same claim as the
 # SQL export above, for the same reason: a write that raised would leave

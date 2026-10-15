@@ -51,6 +51,10 @@ module Burl
         abstract def footer_file_details : String
         # That string is a refused write, drawn in `Role::Error` (R7).
         abstract def footer_file_error? : Bool
+        # Whether the save zone, as `#footer_save_state` chose it, is a
+        # failure (plan 196 S3-3), drawn in `Role::Error` as the file zone's
+        # refusals are.
+        abstract def footer_save_error? : Bool
         # `Footer.marked_line_count`'s text when any line is marked,
         # nil when none is.
         abstract def footer_marked_text : String?
@@ -120,7 +124,8 @@ module Burl
         save_text = @host.footer_save_state
         save_w = canvas.measure(save_text, @font_size)
         save_x = rect.x + rect.w - PAD - save_w
-        canvas.text(save_text, save_x, text_y, @font_size, RaylibCompose::Role::Label)
+        canvas.text(save_text, save_x, text_y, @font_size,
+          @host.footer_save_error? ? RaylibCompose::Role::Error : RaylibCompose::Role::Label)
         # Ticket #140. Every zone below is recorded with the width it was
         # actually measured at, not a nominal one. The band is `y + 2` by
         # `h - 4` rather than the text's own glyph box, matching the fill

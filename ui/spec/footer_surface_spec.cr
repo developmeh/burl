@@ -22,6 +22,7 @@ private class FakeHost
   property mode_line : String? = nil
   getter mode_args : {Int32, Int32, Int32, Int32}? = nil
   property file_error = false
+  property save_error = false
 
   def footer_save_state : String
     @asked << "save"
@@ -46,6 +47,11 @@ private class FakeHost
   def footer_file_error? : Bool
     @asked << "file_error"
     @file_error
+  end
+
+  def footer_save_error? : Bool
+    @asked << "save_error"
+    @save_error
   end
 
   def footer_marked_text : String?
@@ -117,12 +123,24 @@ describe Burl::UI::FooterSurface do
     draw(host).calls.should contain("text \"remark not removed: the file is busy - nothing changed\" 72 433 14 Label")
   end
 
+  # Plan 196 S3, frame S3-3 (P2): an export's failure is said in the save
+  # zone, in the error ink, and only while the host says the zone is
+  # showing it.
+  it "draws the save zone in the Error role while the host says it shows a failure, Label otherwise" do
+    host = FakeHost.new
+    host.save = "could not write x.sql: disk full"
+    host.save_error = true
+    draw(host).calls.any?(&.matches?(/^text "could not write x\.sql: disk full" \d+ 433 14 Error$/)).should be_true
+    host.save_error = false
+    draw(host).calls.any?(&.matches?(/^text "could not write x\.sql: disk full" \d+ 433 14 Label$/)).should be_true
+  end
+
   it "asks for the save state and the chips only after the trigger has had its click" do
     host = FakeHost.new
     canvas = RecordingCanvas.new
     canvas.button_fires = true
     draw(host, canvas)
-    host.asked.should eq ["menu_pressed", "save", "read_only", "chips", "mode_line", "details", "file_error", "marked", "drawn"]
+    host.asked.should eq ["menu_pressed", "save", "save_error", "read_only", "chips", "mode_line", "details", "file_error", "marked", "drawn"]
   end
 
   # Open 360 (note 257, R1c and A1): one grey chip replaces nav/src, and

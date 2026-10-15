@@ -541,7 +541,9 @@ module Burl
       # app state has one writing file (`burl-seams`).
       def leave_frame_loop?(close_pressed : Bool) : Bool
         @window_closed = true if close_pressed
-        (@quit_requested || @window_closed) && ready_to_quit?
+        # Plan 196 S3-5 (P3b): a quit waits for every export, running and
+        # queued, and the save zone says "finishing ..., then quitting".
+        (@quit_requested || @window_closed) && !exports_pending? && ready_to_quit?
       end
 
       @window_closed = false
@@ -1733,6 +1735,9 @@ module Burl
       # had. Tearing down first and opening second would leave the App
       # holding a closed database on exactly that path.
       def open_database!(path : String, outgoing_save_optional : Bool = false) : Nil
+        # An export still running holds this switch until the whole queue
+        # has landed, as a quit waits (Paul, 2026-10-14; plan 196 S3).
+        return if switch_waits_for_exports?(path) { open_database!(path, outgoing_save_optional) }
         # Waits for the lock, as before the frame's scope existed (plan
         # 285, lane-busywrites). **The outgoing save comes first** (plan
         # 285 (e), lane-busy2): it used to follow the open, so a save the
@@ -1804,6 +1809,8 @@ module Burl
       # (`backend/src/burl/database.cr`), so "new" means "a new file on
       # disk", chosen the same way an existing one is.
       def new_database!(path : String) : Nil
+        # Waits for running exports, as `#open_database!` does.
+        return if switch_waits_for_exports?(path) { new_database!(path) }
         # Waits for the lock, as before the frame's scope existed (plan
         # 285, lane-busywrites).
         waiting_for_lock do
@@ -2020,6 +2027,11 @@ module Burl
       # the difference and declines to stamp; see it for what stamping
       # anyway cost.
       def save_as!(path : String) : Nil
+        # The whole Save As waits for running exports, the copy as well as
+        # its switch (burl-3a's W1, coordinator's ruling): text typed while
+        # waiting is then in the copy the window switches to, as it would
+        # be with no export running.
+        return if save_as_waits_for_exports?(path)
         # Waits for the lock, as before the frame's scope existed (plan
         # 285, lane-busywrites). The outgoing save first, as for
         # `#open_database!` (plan 285 (e), lane-busy2), so a refused save
@@ -2034,11 +2046,19 @@ module Burl
         # every Save As (12 render goldens, `quit-leaves-merge-queued`
         # among them).
         waiting_for_lock do
-          flush_body! if @body_autosaver.dirty?
-          @db.save if dirty_needs_save? && !held_elsewhere?
-          @db.save_copy_to(path)
+          write_copy_as!(path)
           open_database!(path, outgoing_save_optional: true)
         end
+      end
+
+      # Save As's copy, without its switch. Its own method because a
+      # Save As that waited for exports always writes its copy, while a
+      # later Open or a quit may take its switch (burl-3a's W3, the
+      # coordinator's ruling). The caller holds `#waiting_for_lock`.
+      private def write_copy_as!(path : String) : Nil
+        flush_body! if @body_autosaver.dirty?
+        @db.save if dirty_needs_save? && !held_elsewhere?
+        @db.save_copy_to(path)
       end
 
       # Everything that has to happen before the process exits, moved out

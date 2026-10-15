@@ -1,0 +1,14 @@
+# Plan 196 S3 (ADR-0051 D3), frame S3-1: the export held mid-run, so the
+# frame shows what a person sees while an export is still being written.
+# The panel has already closed (P1), the window is the ordinary tree, and
+# the footer's save zone says "exporting scenario.sql...". The pair is
+# `export-sql-written`: the same script without `hold:`, the landed frame,
+# "exported scenario.sql". If `hold:` stopped holding, this frame would
+# be that one and this rule would fail.
+rows 2
+selected 0
+mode Tree
+row 0 title Welcome
+footer_file scenario.burl - 330.1 KB - 6 notes
+footer_save exporting scenario.sql...
+footer_chip nav

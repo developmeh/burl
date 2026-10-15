@@ -1339,10 +1339,16 @@ module Burl
       # instant; the instant is now "when the browser opened" rather
       # than "this frame", and for a scenario that opens the browser
       # once those are the same instant.
+      #
+      # A Save As copy still waiting for exports to land counts as taken
+      # (burl-3a's W4, the coordinator's ruling): its file is not on disk
+      # yet, and without this a second Save As in the same wait proposed
+      # the same name.
       private def uniquified_stem(dir : String, stem : String, extension : String) : String
-        return stem unless File.exists?(File.join(dir, "#{stem}#{extension}"))
+        taken = ->(name : String) { path = File.join(dir, name); File.exists?(path) || queued_copy?(path) }
+        return stem unless taken.call("#{stem}#{extension}")
         suffix = 2
-        while File.exists?(File.join(dir, "#{stem}-#{suffix}#{extension}"))
+        while taken.call("#{stem}-#{suffix}#{extension}")
           suffix += 1
         end
         "#{stem}-#{suffix}"
@@ -1588,22 +1594,20 @@ module Burl
         begin
           flush_body! if @body_autosaver.dirty?
           case @browse_purpose
-          in BrowsePurpose::ImportCopy     then return
-          in BrowsePurpose::ImportTarget   then return
-          in BrowsePurpose::OpenDatabase   then return
-          in BrowsePurpose::NewDatabase    then new_database!(path)
-          in BrowsePurpose::SaveAs         then save_as!(path)
-          in BrowsePurpose::ExportSql      then @db.export_sql(path)
-          in BrowsePurpose::ExportMarkdown then @db.export_markdown(path)
-            # Whole tree. `Database#export_html` also takes a `root_id`
-            # for a subtree, which nothing in the UI reaches yet -- the
-            # system menu has no note under the pointer to mean, and the
-            # place that does (the tree's right-click menu) is a
-            # different file and a different item.
-          in BrowsePurpose::ExportHtml then export_html_with_links!(path)
-            # #336. The only arm here that says anything afterwards, and
-            # `#export_stripped!` is where the argument for that lives.
-          in BrowsePurpose::ExportStripped then export_stripped!(path)
+          in BrowsePurpose::ImportCopy   then return
+          in BrowsePurpose::ImportTarget then return
+          in BrowsePurpose::OpenDatabase then return
+          in BrowsePurpose::NewDatabase  then new_database!(path)
+          in BrowsePurpose::SaveAs       then save_as!(path)
+            # Off the frame (plan 196 S3): the panel closes now, and the
+            # footer's save zone narrates the export until it lands
+            # (`app_export_jobs.cr`). HTML is the whole tree:
+            # `Database#export_html` also takes a `root_id` for a subtree,
+            # which nothing in the UI reaches yet. The stripped export
+            # still narrates in the file zone afterwards (#336).
+          in BrowsePurpose::ExportSql, BrowsePurpose::ExportMarkdown,
+             BrowsePurpose::ExportHtml, BrowsePurpose::ExportStripped
+            start_export!(@browse_purpose, path)
             # Guarded out by the `destination?` check above; spelled here
             # so the `in` stays exhaustive.
           in BrowsePurpose::AttachFile then return
@@ -2474,6 +2478,12 @@ module Burl
       # Open `path` as File > Open does, then hand the link to S2's path.
       private def import_into!(path : String) : Nil
         return unless link = @import_link
+        # The whole import waits for running exports, not only its open:
+        # the pull after it must run against the notebook it opens.
+        if switch_waits_for_exports?(path) { import_into!(path) }
+          close_file_browser!
+          return
+        end
         open_database!(path)
         close_file_browser!
         @import_link = nil

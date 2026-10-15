@@ -24,11 +24,13 @@ row 1 title Second root note
 # by being opened.
 attachments outline.md (1.2 KB), talk.pdf (link)
 
-# `saved 14:32`, not a countdown: an export reads the database and
-# writes elsewhere, so nothing here is dirty. Worth pinning because
-# #263's flake was exactly a footer that counted down in real seconds,
-# and a scenario that quietly became dirty would start drifting.
-footer_save saved 14:32
+# `exported scenario-markdown`, not a countdown: an export reads the
+# database and writes elsewhere, so nothing here is dirty -- and the
+# export's note stays until the zone's next message (plan 196 S3), which
+# a dirty notebook would be. Worth pinning because #263's flake was
+# exactly a footer that counted down in real seconds, and a scenario
+# that quietly became dirty would start drifting.
+footer_save exported scenario-markdown
 
 # The panel geometry, byte-identical to `attach-browser-open`'s: one
 # more row in the listing must not grow the panel, because the panel is

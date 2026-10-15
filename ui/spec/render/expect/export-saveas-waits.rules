@@ -1,0 +1,10 @@
+# Plan 196 S3, burl-3a's W1 and the coordinator's ruling: Save As waits
+# for a running export as a whole, the copy as well as its switch. The
+# export is held, Save As is asked for, text is typed while it waits, and
+# then the export is released. The copy is made after the wait, so the
+# window shows scenario-2.burl WITH the typing. burl-3a's probe, without
+# the fix, ended on scenario-2.burl with the body "Start here.": the copy
+# had been written before the typing, which went into scenario.burl.
+mode Tree
+body_text TYPEDWHILEWAITINGStart here.
+footer_file scenario-2.burl - 330.2 KB - 6 notes
