@@ -100,6 +100,14 @@ module Burl
       def leave_decorate! : Nil
         @mode = @decorate_return
         @decorate_pointer_pinned = nil
+        reset_decorate_pick!
+        reset_decorate_panels!
+      end
+
+      # The pick starts over: no chain, no climb, nothing picked, no message.
+      # The one writer of these four outside the pick itself, so a frozen
+      # panel (`app_decorate_panels.cr`) resets them through here.
+      def reset_decorate_pick! : Nil
         @decorate_chain = [] of Regions::Region
         @decorate_level = 0
         @decorate_picked = nil
@@ -113,9 +121,12 @@ module Burl
       end
 
       # What can be picked this frame: the frame's regions less Decorate's
-      # own outline and tag.
+      # own chrome (the outline, the tag and the panels list), and, while a
+      # panel is frozen, only that panel's (`app_decorate_panels.cr`).
       private def decorate_candidates : Array(Regions::Region)
-        frame_regions.reject { |r| r.name == "decorate" || r.name.starts_with?("decorate.") }
+        frame_regions.reject do |r|
+          r.name == "decorate" || r.name.starts_with?("decorate.") || !decorate_frozen_candidate?(r.name)
+        end
       end
 
       # Re-derives the chain under the pointer. A chain whose innermost
@@ -153,9 +164,20 @@ module Burl
           @actions["escape"].call
           return
         end
+        # The open panels list owns the keys a list has, as the bind panel's
+        # does (DM10); nothing is picked or climbed under it.
+        if decorate_panels_open?
+          @actions["decorate-panels-down"].call if Raylib::KeyboardKey::Down.pressed?
+          @actions["decorate-panels-up"].call if Raylib::KeyboardKey::Up.pressed?
+          @actions["decorate-panels-choose"].call if Raylib::KeyboardKey::Enter.pressed?
+          decorate_panels_press(Raylib.get_mouse_x, Raylib.get_mouse_y) if Raylib::MouseButton::Left.pressed?
+          return
+        end
         @actions["decorate-climb"].call if Raylib::KeyboardKey::RightBracket.pressed?
         @actions["decorate-descend"].call if Raylib::KeyboardKey::LeftBracket.pressed?
-        @actions["decorate-pick"].call if Raylib::MouseButton::Left.pressed?
+        return unless Raylib::MouseButton::Left.pressed?
+        return if decorate_panels_press(Raylib.get_mouse_x, Raylib.get_mouse_y)
+        @actions["decorate-pick"].call
       end
 
       # A click at (px, py), real or scripted: picks while picking, answers
@@ -168,21 +190,29 @@ module Burl
         end
         # Only a scripted click arrives here (a real press is
         # `#update_decorate`'s), and a script's pointer is where it clicked.
+        return if decorate_panels_press(px, py)
         @decorate_pointer_pinned = {px, py}
         refresh_decorate_chain!
         decorate_pick!
       end
 
-      # A click: open the bind panel on the current region.
-      def decorate_pick! : Nil
-        refresh_decorate_chain!
-        region = decorate_current || return
+      # Straight to the bind panel for a region named rather than pointed
+      # at: `panel`, chosen from the panels list (coordinator, 2026-10-07).
+      def decorate_pick_named!(region : String) : Nil
+        return unless @mode == Mode::Decorate
         @decorate_picked = region
         @decorate_message = nil
         rebuild_bind_rows!
         bound = bound_shader(region)
         @bind_selected = bound ? (@bind_rows.index(bound) || 0) : 0
         @mode = Mode::DecorateBind
+      end
+
+      # A click: open the bind panel on the current region.
+      def decorate_pick! : Nil
+        refresh_decorate_chain!
+        region = decorate_current || return
+        decorate_pick_named!(region)
       end
 
       # The `data_version` the list was read at: a different one means
@@ -315,15 +345,17 @@ module Burl
         true
       end
 
-      # The Esc arms the `escape` action takes first: the panel, then the
-      # mode. True when Esc was Decorate's.
+      # The Esc arms the `escape` action takes first: the bind panel, then
+      # the panels list, then a frozen panel, then the mode (coordinator,
+      # 2026-10-07: "Esc closes the frozen panel first, then the mode").
+      # True when Esc was Decorate's.
       def decorate_escape! : Bool
         case @mode
         when Mode::DecorateBind
           @mode = Mode::Decorate
           true
         when Mode::Decorate
-          leave_decorate!
+          leave_decorate! unless decorate_panels_escape!
           true
         else
           false
@@ -380,7 +412,11 @@ module Burl
       def draw_decorate_overlay : Nil
         return unless decorating?
         name = decorate_outlined || return
-        rects = frame_regions.select { |r| r.name == name }
+        # Never the bind panel's own rectangles: it declares `panel` like
+        # every panel, and it never decorates itself (slice 9's ruling (a);
+        # the coordinator, 2026-10-14), so `panel` picked outlines nothing
+        # while no other panel is open.
+        rects = frame_regions.select { |r| r.name == name && !bind_panel_rect?(r) }
         return if rects.empty?
         drawn = [] of {Int32, Int32, Int32, Int32}
         rects.each do |r|
@@ -400,6 +436,14 @@ module Burl
         end
         drawn << draw_decorate_tag(name, rects.first) if @mode == Mode::Decorate
         record_decorate_parent(drawn)
+      end
+
+      # Whether `r` is one of the bind panel's own declared rectangles: its
+      # bounds grown by one, as the kit declares every panel's.
+      private def bind_panel_rect?(r : Regions::Region) : Bool
+        return false unless @mode == Mode::DecorateBind
+        x, y, w, h = bind_panel_bounds
+        r.x == x - 1 && r.y == y - 1 && r.w == w + 2 && r.h == h + 2
       end
 
       # `decorate`: the box round everything the overlay drew this frame.
@@ -483,20 +527,28 @@ module Burl
           region = @decorate_picked || ""
           return bind_has_shaders? ? "#{region} - choose a shader - Enter binds - Esc cancels" : "#{region} - this file has no shaders - Esc leaves"
         end
+        return DECORATE_PANELS_LINE if decorate_panels_open?
         current = decorate_current
+        # With a panel frozen, Esc closes it rather than leaving (DM10s).
+        esc = @decorate_frozen ? "Esc closes the panel" : "Esc leaves"
         unless current
+          return DECORATE_FROZEN_OFF if @decorate_frozen
           return "point at anything to name it - click picks it - ] climbs to its parent - Esc leaves"
         end
         if (msg = @decorate_message) && current == @decorate_picked
-          return "#{current} - #{msg} - click another region, or Esc leaves"
+          return "#{current} - #{msg} - click another region, or #{esc}"
         end
         if @decorate_level > 0
           chain = @decorate_chain.first(@decorate_level + 1).map(&.name).join(" < ")
-          return "#{chain} - [ goes back down - click to bind #{current} - Esc leaves"
+          return "#{chain} - [ goes back down - click to bind #{current} - #{esc}"
         end
         parent = @decorate_chain[1]?.try(&.name)
+        if @decorate_frozen
+          # DM10s: the chain to the parent, then what a click and ] do.
+          return parent ? "#{current} < #{parent} - click to bind it - ] climbs - #{esc}" : "#{current} - click to bind it - #{esc}"
+        end
         climb = parent ? "] climbs to #{parent}" : "] climbs (#{current} has no parent)"
-        "#{current} - click to bind it - #{climb} - Esc leaves"
+        "#{current} - click to bind it - #{climb} - #{esc}"
       end
 
       # `FooterSurface::Host`'s hook: the mode line while decorating, nil
@@ -519,7 +571,10 @@ module Burl
         label = "Decorate"
         draw_text(label, x, text_y, size, Palette.link, Fonts::Face::Bold)
         lx = x + measure_text(label, size, Fonts::Face::Bold) + measure_text("   ", size)
-        room = {max_w - (lx - x), 0}.max
+        # "panels >" at the line's right end (DM2-DM10), the line giving up
+        # its width and a gap.
+        chip_w = draw_decorate_panels_chip(x, text_y, max_w, size)
+        room = {max_w - (lx - x) - chip_w - measure_text("   ", size), 0}.max
         drawn = Footer.truncate(line, room) { |s| measure_text(s, size) }
         draw_text(drawn, lx, text_y, size, Chrome.text)
         "#{label}   #{drawn}"
@@ -546,6 +601,9 @@ module Burl
             j.field "level", @decorate_level
             j.field "picked", @decorate_picked
             j.field "line", decorate_mode_line
+            j.field "panels_open", decorate_panels_open?
+            j.field "panels_selected", decorate_panels_open? ? @decorate_panels_selected : -1
+            j.field "frozen", decorate_frozen
             j.field "bind_rows" { j.array { @bind_rows.each { |r| j.string(r || BIND_NONE) } } }
             j.field "bind_selected", @mode == Mode::DecorateBind ? @bind_selected : -1
             j.field "bindings" do

@@ -1,0 +1,10 @@
+# Plan 186 slice 9b, F-d (Paul, 2026-10-14: "It stays frozen for the next
+# region"): after Bind the shell is back, frozen, still outlined, and the
+# mode line names what was bound and that Esc closes the panel.
+mode Decorate
+decorate_current panel.conflicts
+decorate_line panel.conflicts - bound to grain - click another region, or Esc closes the panel
+binding panel.conflicts grain
+region panel.conflicts 379 224 522 332
+region_count panel.bind 0
+region_count decorate.outline 8

@@ -1,0 +1,8 @@
+# Plan 186 slice 9b: Esc with the list open closes the list and leaves the
+# mode up. The frame is decorate-mode-up's (DM2), byte for byte.
+mode Decorate
+decorate_current none
+decorate_line point at anything to name it - click picks it - ] climbs to its parent - Esc leaves
+region_count decorate.panels 0
+region footer.mode 72 782 1065 16
+region_count decorate.outline 0

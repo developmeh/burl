@@ -312,6 +312,20 @@ module Burl
         # (`#draw_theme_editor`). Not a frame counter: how long a real
         # person holds a mouse button is not something to guess at.
         @theme_press_swallowed = Raylib::MouseButton::Left.down?
+        prepare_theme_editor_state!
+      end
+
+      # Plan 186 slice 9b: the panel Decorate mode freezes, set up as
+      # `#open_theme_editor!` sets it up, with no mode and no press
+      # swallowed. A frozen draw holds `Raygui.lock` for its whole length,
+      # which already keeps the opening press out of every control, and a
+      # swallow would have the draw unlock it part-way through.
+      def prepare_frozen_theme_editor! : Nil
+        @theme_press_swallowed = false
+        prepare_theme_editor_state!
+      end
+
+      private def prepare_theme_editor_state! : Nil
         # Both dropdowns cleared on the way *out* of the settings panel,
         # exactly as `"escape"` does -- the flag is the control's whole
         # memory, and leaving one set would reopen the panel with a list

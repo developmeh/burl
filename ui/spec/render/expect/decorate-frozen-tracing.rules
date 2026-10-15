@@ -1,0 +1,8 @@
+# Plan 186 slice 9b, F-b (Paul, 2026-10-14: approved as drawn): panel.tracing chosen
+# from "panels >" is drawn frozen, as it draws when opened, and the pointer over
+# it names it in DM10s's mode line.
+mode Decorate
+decorate_current panel.tracing
+decorate_line panel.tracing < panel - click to bind it - ] climbs - Esc closes the panel
+region_count decorate.panels 0
+region_count decorate.tag 1

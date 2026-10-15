@@ -1,0 +1,7 @@
+# burl-3a (2026-10-14): the browser frozen in Decorate, then a scripted
+# open-database. The browser that opens is the real one and stays open:
+# leaving Decorate releases the freeze without closing it. Before the
+# fix this was mode Tree with the browser closed, by the invariant that
+# released the freeze one step later.
+mode FileBrowser
+file_browser_open true

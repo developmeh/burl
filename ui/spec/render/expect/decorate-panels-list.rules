@@ -1,0 +1,12 @@
+# Plan 186 slice 9b, frame DM10: "panels >" opens the list above the mode
+# line at its right -- 200 wide, its right edge 150 from the window's, its
+# bottom on the footer, `panel` and the thirteen panel.* names in 22 px
+# rows (14 x 22 + 4 = 312 tall) -- with panel.settings selected. Nothing
+# is outlined under it.
+mode Decorate
+decorate_line choose a panel to decorate - it opens frozen, only its regions live - Esc closes the list
+region decorate.panels 930 468 200 312
+region footer.mode 72 782 1065 16
+region_count footer.file 0
+region_count decorate.outline 0
+region_count decorate.tag 0

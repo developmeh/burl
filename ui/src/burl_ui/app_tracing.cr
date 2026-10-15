@@ -177,6 +177,18 @@ module Burl
       def open_tracing_panel! : Nil
         @mode = Mode::Tracing
         @tracing_press_swallowed = Raylib::MouseButton::Left.down?
+        prepare_tracing_state!
+      end
+
+      # Plan 186 slice 9b: the panel Decorate mode freezes, set up as
+      # `#open_tracing_panel!` sets it up, with no mode and no press
+      # swallowed (`#prepare_frozen_theme_editor!` says why).
+      def prepare_frozen_tracing! : Nil
+        @tracing_press_swallowed = false
+        prepare_tracing_state!
+      end
+
+      private def prepare_tracing_state! : Nil
         # Both dropdowns and the strip cleared on the way *out* of the
         # settings panel, exactly as `#open_theme_editor!` does: the flag
         # is the control's whole memory, and leaving one set would reopen

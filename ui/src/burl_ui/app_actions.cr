@@ -116,6 +116,8 @@ module Burl
         # Plan 186 slice 9 (`app_decorate.cr`): the `decorate` door and the
         # pick, climb and bind verbs a script drives before the flip.
         actions.merge!(decorate_actions)
+        # Slice 9b (`app_decorate_panels.cr`): the "panels >" list.
+        actions.merge!(decorate_panels_actions)
 
         # "Open recent" (ticket #11), one entry per row the recent menu
         # can draw. `Settings::MAX_RECENT_PATHS` of them, registered up

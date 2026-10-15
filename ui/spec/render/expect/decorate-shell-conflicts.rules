@@ -1,0 +1,14 @@
+# Plan 186 slice 9b, frame DM10s: panel.conflicts chosen from the list in
+# a file with no conflicts opens its shell, frozen, at the panel's real
+# bounds (conflict_panel_bounds: 520 x 330 centred in 1280 x 780, declared
+# grown by one as the kit declares every panel), with
+# its border. The pointer over it outlines panel.conflicts, and the mode
+# line names the chain to `panel` and says Esc closes the panel.
+mode Decorate
+decorate_current panel.conflicts
+decorate_line panel.conflicts < panel - click to bind it - ] climbs - Esc closes the panel
+region panel.conflicts 379 224 522 332
+region_count panel.conflicts.border 4
+region_count decorate.outline 8
+region_count decorate.tag 1
+region_count decorate.panels 0
