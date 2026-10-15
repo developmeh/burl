@@ -199,6 +199,12 @@ module Burl
       # declared) -- it belongs beside the enum it names.
       @browse_purpose : BrowsePurpose = BrowsePurpose::OpenDatabase
 
+      # What a copy of the open database carries, counted when the
+      # browser opens (#420, #433): its open conflicts, both queues, and
+      # the shortcuts that stay on this machine.
+      @browse_conflicts : Int32 = 0
+      @browse_shortcuts : Int32 = 0
+
       # What a destination purpose is going to call the thing it writes
       # (#248), and the proposal it was seeded with.
       #
@@ -1185,6 +1191,13 @@ module Burl
         @browse_error = nil
         @browse_notice = nil
         @browse_purpose = purpose
+        # Counted once per opening for `#browse_hint`, and from the
+        # database rather than from the footer's `@queued_conflicts` and
+        # `@queued_write_conflicts`: the second is set only by
+        # `#refresh_body_conflicts!`, so what the hint says would depend
+        # on when a body was last built.
+        @browse_conflicts = @db.pending_conflict_count + @db.write_conflict_count
+        @browse_shortcuts = Burl::Strip.shortcut_count(@db.db)
         # Starts in the directory the current database lives in, which is
         # overwhelmingly where the next one is too -- and it is the one
         # directory this app can name without guessing at the user's
@@ -1454,8 +1467,12 @@ module Burl
           return "#{File.basename(taken)} is already here; type another name"
         end
         return "type a name for what to write here" unless path = destination_path
-        # #336, and the only purpose here whose hint says what the write
-        # *costs* rather than only where it lands.
+        # #336 made the stripped export the first purpose here whose hint
+        # says what the write *costs* rather than only where it lands;
+        # #420 and #433 extend that to every copy (plan 285, frames
+        # 420-433 sheets 1-4 as Paul approved them, 2026-10-15). What a
+        # copy carries is said before the button: open conflicts travel
+        # with it, shortcuts stay behind.
         #
         # This is the sentence the whole row exists for. ADR-0037 §4
         # argues that what decides whether a stripped file reads as
@@ -1483,9 +1500,26 @@ module Burl
         # truncate, and both sentences together are four lines at the
         # 500x300 the panel clamps to. Between "here is what this costs"
         # and "double-click opens a folder", the first is the one that
-        # cannot be learned any other way.
-        if @browse_purpose.export_stripped?
-          return "writes #{File.basename(path)} here without attachment bytes - lighter, and not a backup"
+        # cannot be learned any other way. Paul chose the same trade for
+        # all five copies (285: "Replace it, as Export without
+        # attachments already does"). The file name goes too: it is in
+        # the Name field above, and with it the worst counts (1,248
+        # conflicts, 37 shortcuts, a 45-character name) did not fit
+        # three lines at 500x300.
+        #
+        # Deleted notes kept as history are not named. They do travel in
+        # a Save As or SQL copy, and Paul ruled to leave that unannounced
+        # (285, 2026-10-15).
+        carries = Footer.copy_carries(@browse_conflicts, @browse_shortcuts)
+        case @browse_purpose
+        when .save_as?, .export_sql?
+          return "copies the whole notebook#{carries}"
+        when .export_stripped?
+          return "copies the notebook without attachment bytes, not a backup#{carries}"
+        when .export_markdown?, .export_html?
+          return "writes the notes as they are now, with no history"
+        else
+          # New database: an empty file, which carries nothing.
         end
         # "Double-click" first and "Enter" second, now that both work:
         # the mouse is what someone looking at a list of folders reaches

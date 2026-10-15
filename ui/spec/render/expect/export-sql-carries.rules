@@ -1,0 +1,4 @@
+mode FileBrowser
+
+# `save-as-carries`'s counts, and its sentence.
+hint copies the whole notebook, including 3 open conflicts; 1 shortcut stays on this machine

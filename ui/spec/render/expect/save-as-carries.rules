@@ -1,0 +1,5 @@
+mode FileBrowser
+
+# Two import conflicts and one live one (the seed), and the fixture's
+# one shortcut.
+hint copies the whole notebook, including 3 open conflicts; 1 shortcut stays on this machine
