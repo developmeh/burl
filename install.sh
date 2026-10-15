@@ -3,10 +3,15 @@
 #
 #   curl -fsSL https://git.sr.ht/~ninjapanzer/burl/blob/master/install.sh | sh
 #
-# This copy, on master, installs the newest release tag. Each release
-# also carries its own copy as an artifact, which installs exactly that
-# release: it is this file with BURL_PINNED_VERSION filled in by
-# `.builds/release.yml`, and nothing else changed.
+# This installs the newest release tag. To install exactly one release:
+#
+#   curl -fsSL https://git.sr.ht/~ninjapanzer/burl/blob/master/install.sh | BURL_VERSION=vX.Y.Z sh
+#
+# Every release also carries a copy of this file in its tarball, which the
+# install puts at PREFIX/lib/burl/install.sh, so --uninstall and --purge
+# work offline from there. (No release uploads an installer of its own:
+# sr.ht artifact names are unique per repository, so a per-release
+# install.sh could upload only once. Paul, 2026-10-15, plan 282.)
 #
 #   sh install.sh               install, or upgrade in place
 #   sh install.sh --uninstall   remove exactly what the install wrote
@@ -17,8 +22,8 @@
 #                               and any SQLite database, whatever its name.
 #
 # Environment:
-#   BURL_VERSION   the tag to install, e.g. v1.63.0 (default: this copy's
-#                  pinned tag, or the newest release)
+#   BURL_VERSION   the tag to install, e.g. v1.63.0 (default: the newest
+#                  release)
 #   PREFIX         where to install (default: /usr/local if writable,
 #                  else ~/.local). Libraries go in $PREFIX/lib/burl.
 #   BURL_NO_DESKTOP=1   do not register .burl and burl://
@@ -39,9 +44,6 @@
 #
 # POSIX sh. Needs curl and tar.
 set -eu
-
-# Filled in on each release's own copy. Empty here: install the newest.
-BURL_PINNED_VERSION=""
 
 # burl's release signing key (minisign, key id 8E362C9F2648BBC0). The
 # release build signs each tarball with its secret half; this public half
@@ -71,6 +73,14 @@ for arg in "$@"; do
 	esac
 done
 
+# Run as the copy an install left at PREFIX/lib/burl/install.sh (the
+# offline --uninstall), the default PREFIX is the one it was installed
+# into, read from where this file is: beside its own INSTALLED manifest.
+# Piped into sh, $0 is the shell, so this never applies there.
+if [ -z "${PREFIX:-}" ] && [ "$(basename "$0")" = install.sh ]; then
+	here=$(cd "$(dirname "$0")" 2>/dev/null && pwd -P) || here=
+	case "$here" in */lib/burl) [ ! -f "$here/INSTALLED" ] || PREFIX=${here%/lib/burl} ;; esac
+fi
 if [ -z "${PREFIX:-}" ]; then
 	if [ -w /usr/local ] || { [ ! -e /usr/local ] && [ -w / ]; }; then PREFIX=/usr/local; else PREFIX="$HOME/.local"; fi
 fi
@@ -251,7 +261,7 @@ elif command -v shasum >/dev/null 2>&1; then sha_check="shasum -a 256 -c"
 else die "no sha256sum or shasum, so the download cannot be verified. Nothing was installed."; fi
 
 # --- which release ------------------------------------------------------------
-VERSION="${BURL_VERSION:-$BURL_PINNED_VERSION}"
+VERSION="${BURL_VERSION:-}"
 if [ -z "$VERSION" ]; then
 	VERSION=$(curl -fsSL "$REPO_URL/refs" | grep -oE 'refs/v[0-9]+\.[0-9]+\.[0-9]+' | sed 's|^refs/||' | sort -uV | tail -1) || true
 	[ -n "$VERSION" ] || die "could not find the newest release at $REPO_URL/refs; set BURL_VERSION=vX.Y.Z"

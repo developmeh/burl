@@ -1573,14 +1573,16 @@ release version notes:
     echo "not pushed. When you mean to publish it:"
     echo "  git push origin $tag"
     # Plan 282 slice B: pushing the tag runs `.builds/release.yml`, which
-    # attaches the Linux tarball and this tag's own install.sh to it.
-    # Both install lines, for the release notes, so neither is hand-typed:
-    # master's script installs the newest release, the tag's installs
-    # exactly this one.
+    # attaches the Linux tarball, its .sha256 and its .minisig to it -- no
+    # installer: sr.ht artifact names are unique per repository, so a
+    # per-release install.sh could upload only once (Paul, 2026-10-15,
+    # plan 282). Both install lines, for the release notes' INSTALL
+    # section, so neither is hand-typed: master's script installs the
+    # newest release, and with BURL_VERSION it installs exactly this one.
     echo
     echo "Pushing it builds and signs the Linux release (.builds/release.yml). Install lines:"
     echo "  newest:     curl -fsSL https://git.sr.ht/~ninjapanzer/burl/blob/master/install.sh | sh"
-    echo "  this one:   curl -fsSL https://git.sr.ht/~ninjapanzer/burl/refs/download/$tag/install.sh | sh"
+    echo "  this one:   curl -fsSL https://git.sr.ht/~ninjapanzer/burl/blob/master/install.sh | BURL_VERSION=$tag sh"
 
 # The #518 phase-0 layering rules, locally.
 #
