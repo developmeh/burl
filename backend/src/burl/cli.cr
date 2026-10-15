@@ -1627,7 +1627,9 @@ module Burl
           db.publish_snapshot_to(destination)
           nil
         end
-        render_snapshot(path, destination, report, stdout)
+        # A snapshot copies the shortcuts table whole, stripped or not, so
+        # the source's count is the copy's (#420).
+        render_snapshot(path, destination, report, stdout, Strip.shortcut_count(db.db))
       end
     end
 
@@ -1639,13 +1641,21 @@ module Burl
     # differ by however well the content compressed, and printing only
     # one of them would make a stripped export of already-compressed
     # media look like it saved nothing.
+    #
+    # `shortcuts` (#420) is printed for every snapshot, stripped or not,
+    # with `shortcuts_note` saying what they are when there are any: a
+    # shortcut is a path on this machine, so in the copy it is a row that
+    # can never open, and the person making the copy is told.
     def self.render_snapshot(path : String, destination : String,
-                             report : Strip::Report?, stdout : IO) : Int32
+                             report : Strip::Report?, stdout : IO,
+                             shortcuts : Int32 = report.try(&.shortcuts) || 0) : Int32
       stdout.puts(JSON.build do |json|
         json.object do
           json.field "source", path
           json.field "snapshot", destination
           json.field "bytes", File.size(destination)
+          json.field "shortcuts", shortcuts
+          Strip.shortcuts_sentence(shortcuts).try { |note| json.field "shortcuts_note", note }
           json.field "attachments" do
             if report
               report.to_json(json)

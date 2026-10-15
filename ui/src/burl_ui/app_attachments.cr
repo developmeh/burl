@@ -864,6 +864,16 @@ module Burl
                else
                  attachment.external_path
                end
+        # A shortcut or a linked file points at this machine's disk, and
+        # nothing stats it on list (ADR-0037's no-stat rule). So the click
+        # looks, and a path that is not there launches nothing and says
+        # so (#420, plan 285, lane-285b). Before, the OS opener was handed
+        # the missing path and the footer said nothing.
+        if path && !attachment.embedded? && !File.exists?(path)
+          @link_status = Footer.attachment_not_there(attachment.filename, path)
+          @link_status_frame = @frame
+          return
+        end
         launch_with_default_handler(path) if path
       end
 

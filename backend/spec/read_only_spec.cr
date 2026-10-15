@@ -306,12 +306,12 @@ describe Burl::ReadOnly do
       end
     end
 
-    # Reverting to a root from BEFORE the archive is refused by the
-    # checkout's own equality gate, on master too (d8e773cc): the store
-    # carries `archived` and checkout does not write it. That is plan
-    # 285's backlog, not this bypass, so the example reverts between two
-    # archived states. The setup's second body needs a bypassing handle
-    # because a guarded one would refuse it -- which is the point.
+    # The example reverts between two archived states, the case this
+    # bypass is for. Reverting across the archive itself (to a root from
+    # before it, or after it) is `checkout_archive_spec.cr`'s: until
+    # lane-285b (plan 285) checkout did not write `archived`, and the
+    # equality gate refused it. The setup's second body needs a bypassing
+    # handle because a guarded one would refuse it -- which is the point.
     it "Checkout: a revert rewrites an archived note's body to the root's" do
       with_test_db do |db|
         notes = Burl::Notes.new(db.db)
