@@ -493,24 +493,7 @@ module Burl
         # `Guidance#set_line`'s three-argument form for `Blocks#set_text`'s
         # reason exactly (#506): the text and its spans are one value on a
         # line whose text is being replaced.
-        if resolution.theirs?
-          if row.scalar?
-            apply_scalars!(db, row)
-          elsif row.guidance?
-            Guidance.new(db.db).set_line(row.block_stable_id, row.theirs_text, row.theirs_rich_spans)
-          else
-            Blocks.new(db.db).set_text(row.block_stable_id, row.theirs_text, row.theirs_rich_spans)
-          end
-          sync_incoming_links!(db, row) unless row.guidance?
-        elsif resolution.edited?
-          if row.guidance?
-            Guidance.new(db.db).set_line(row.block_stable_id, edited_text.not_nil!, nil)
-          else
-            Blocks.new(db.db).set_text(row.block_stable_id, edited_text.not_nil!, nil)
-          end
-          sync_incoming_links!(db, row) unless row.guidance?
-        end
-
+        #
         # Ticket #415. The read that decided this row was open is
         # `pending(db)` at the top of this method, and the stamp used to be
         # a bare `UPDATE ... WHERE id = :id` in no window at all, with
@@ -525,35 +508,45 @@ module Burl
         # So the open test is re-asked here, as part of the write that
         # depends on it: `AND resolved_at IS NULL` makes the stamp a
         # compare-and-swap, and one row changed is the proof that this
-        # resolver is the one that claimed it. Inside a `WriteTransaction`
-        # rather than bare, because that is the refusal discipline every
-        # other write on this file follows (#316, #319, #341's sixteen).
+        # resolver is the one that claimed it.
         #
-        # **After the apply, deliberately, and it leaves one hole open.**
-        # A guarded claim *before* the apply would stamp `theirs` and then
-        # leave theirs half-applied if a `Notes` mutator refused partway,
-        # which is worse than what this fixes. The price of claiming after
-        # is that a `Theirs` losing the race has already written theirs'
-        # scalars by the time it finds the row taken: the note holds
-        # theirs, the queue honestly records the other resolver's answer,
-        # and the raise is what tells somebody the two disagree. Closing
-        # that would mean holding one window across `Notes#rename`,
-        # `#set_extension` and `#move`, each of which opens its own --
-        # the restructuring #415 deliberately leaves out, and which
-        # `WriteTransaction.open` already steps aside for when handed a
-        # `DB::Connection` if it is ever done.
-        #
-        # **The claim and the pins' retirement are one window** (plan 280
-        # (d), lane-280cd). They used to be three: the claim, then two
-        # unpins. A lock refusing either unpin left the row claimed and an
-        # `import:<id>:*` pin as a GC root for good, since nothing calls
-        # `#retire_pins_if_drained` but this (`reintegration_refusal_spec.cr`).
-        # Now a refusal leaves the row unclaimed and the pins in place,
-        # and answering again finishes both.
+        # **The claim, the answer's text and the pins' retirement are one
+        # window** (plan 280's backlog after (d); burl-ff, 2026-10-14). The
+        # claim used to come after the apply, in a window of its own, so a
+        # resolver that lost the race had already written its text: the
+        # note held one answer while the queue recorded the other. #415
+        # left that hole open because the apply was several windows
+        # (`Notes#rename`, `#set_extension`, `#move` each open their own);
+        # handed the window's connection, `WriteTransaction.open` steps
+        # aside for each of them, so they now commit or roll back with the
+        # claim. The claim goes first: a lost race writes nothing at all,
+        # and anything refused or raised after it (a lock, `Refused` from
+        # `#apply_scalars!`) rolls the claim back too, so the row stays
+        # open for answering again (`resolve_race_spec.cr`,
+        # `reintegration_refusal_spec.cr`).
         claimed = WriteTransaction.open(db.db) do |conn|
-          won = claim_on(conn, id, resolution)
-          retire_pins_if_drained(db, conn, row.import_id) if won
-          won
+          next false unless claim_on(conn, id, resolution)
+          db.merkle.on_connection(conn) do
+            if resolution.theirs?
+              if row.scalar?
+                apply_scalars!(db, conn, row)
+              elsif row.guidance?
+                Guidance.new(conn).set_line(row.block_stable_id, row.theirs_text, row.theirs_rich_spans)
+              else
+                Blocks.new(conn).set_text(row.block_stable_id, row.theirs_text, row.theirs_rich_spans)
+              end
+              sync_incoming_links!(conn, row) unless row.guidance?
+            elsif resolution.edited?
+              if row.guidance?
+                Guidance.new(conn).set_line(row.block_stable_id, edited_text.not_nil!, nil)
+              else
+                Blocks.new(conn).set_text(row.block_stable_id, edited_text.not_nil!, nil)
+              end
+              sync_incoming_links!(conn, row) unless row.guidance?
+            end
+            retire_pins_if_drained(db, conn, row.import_id)
+          end
+          true
         end
         unless claimed
           raise Error.new(
@@ -614,8 +607,8 @@ module Burl
     # be to imply, to the next reader of this file, that guidance text
     # can make edges. If guidance ever should make them, the change is
     # in `Notes`, not a call added here.
-    private def self.sync_incoming_links!(db : Database, row : Pending) : Nil
-      notes = Notes.new(db.db)
+    private def self.sync_incoming_links!(conn : DB::Connection, row : Pending) : Nil
+      notes = Notes.new(conn)
       if note_id = notes.resolve_stable_id(row.note_stable_id)
         if note = notes.find(note_id)
           notes.sync_links!(note.id, note.body)
@@ -912,13 +905,13 @@ module Burl
     # rebuild behind it, and each of these setters carries the `touch!`
     # — and, for `#rename`, the referrer rebinding — that keeps the tree
     # and the links true for exactly one changed note.
-    private def self.apply_scalars!(db : Database, row : Pending) : Nil
+    private def self.apply_scalars!(db : Database, conn : DB::Connection, row : Pending) : Nil
       # Unguarded (plan 285): resolving is applying a decision about a note
       # that may already be archived, and a refusal would strand the row.
-      notes = Notes.new(db.db, bypass: ReadOnly::Bypass::ConflictResolver)
+      notes = Notes.new(conn, bypass: ReadOnly::Bypass::ConflictResolver)
       note_id = notes.resolve_stable_id(row.note_stable_id) ||
                 raise Error.new("no note #{row.note_stable_id}")
-      base_bin, mine_bin, theirs_bin = db.db.query_one(
+      base_bin, mine_bin, theirs_bin = conn.query_one(
         "SELECT base_hash, mine_hash, theirs_hash FROM merge_conflicts WHERE id = :id",
         row.id, as: {Bytes?, Bytes?, Bytes})
       base_hash, mine_hash, theirs_hash =
@@ -1011,7 +1004,7 @@ module Burl
       # two blocks spelling the same words with different formatting
       # hash apart, and that is the very case this arm is for.
       if fields.includes?("rich_spans")
-        home_text = Blocks.new(db.db).of(note_id).map(&.text)
+        home_text = Blocks.new(conn).of(note_id).map(&.text)
         theirs_text = theirs.blocks.map { |h| db.merkle.block_object(h).text }
         unless home_text == theirs_text
           raise Refused.new(row.id,
