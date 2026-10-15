@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360" viewBox="0 0 640 360" font-family="DejaVu Sans, sans-serif">
+  <!-- Plan 418's render fixture: a design frame in the shape of note 413's,
+       small and synthetic. DejaVu Sans only, burl's own face, so the picture
+       does not depend on what fonts a machine has. -->
+  <defs>
+    <marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#c07000"/></marker>
+  </defs>
+  <rect width="640" height="360" fill="#f4f4f4"/>
+  <text x="24" y="40" font-size="22" font-weight="bold" fill="#222">SVG-1 -- a frame drawn inline</text>
+  <text x="24" y="64" font-size="14" fill="#666">Text, boxes and arrowheads, rasterised by resvg</text>
+  <rect x="40" y="110" width="200" height="80" rx="6" fill="#ffffff" stroke="#0079f1" stroke-width="2"/>
+  <text x="60" y="155" font-size="18" fill="#222">first box</text>
+  <rect x="400" y="110" width="200" height="80" rx="6" fill="#ffffff" stroke="#0079f1" stroke-width="2"/>
+  <text x="420" y="155" font-size="18" fill="#222">second box</text>
+  <line x1="240" y1="150" x2="398" y2="150" stroke="#c07000" stroke-width="3" marker-end="url(#ar)"/>
+  <text x="270" y="138" font-size="13" fill="#c07000">an arrow</text>
+  <rect x="40" y="240" width="560" height="80" fill="#fff8e0" stroke="#d0b060"/>
+  <text x="60" y="285" font-size="16" fill="#333">A note at the foot of the frame, legible at the line's width.</text>
+</svg>

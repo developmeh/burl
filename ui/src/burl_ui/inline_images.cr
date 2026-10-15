@@ -43,7 +43,8 @@ module Burl
       MAX_ROWS = 8
 
       # An attachment's identity for cache purposes (ADR-0019's key,
-      # ADR-0029's use of it): `(note_id, filename, size, created_at)`.
+      # ADR-0029's use of it): `(note_id, filename, size, created_at)`,
+      # and a shortcut's modification time beside its size.
       #
       # **What makes an attachment change, not only what names it.**
       # Remove `outline.png` and attach a different `outline.png` and the
@@ -58,8 +59,10 @@ module Burl
       # attachments and not about the GPU -- which is also what lets a
       # spec hold it still without a GL context, and what makes it the
       # key #244's audio and #93's chips would use unchanged.
-      record Key, note_id : Int64, filename : String, size : Int64, created_at : String do
+      record Key, note_id : Int64, filename : String, size : Int64, created_at : String,
+        modified : Int64 = 0_i64 do
         def self.for(attachment : Burl::Attachment) : Key
+          size, modified = attachment.size.try { |s| {s, 0_i64} } || shortcut_stamp(attachment)
           Key.new(
             note_id: attachment.note_id,
             filename: attachment.filename,
@@ -67,21 +70,28 @@ module Burl
             # does, and that is the field that moves when somebody edits
             # it in place, so it is worth a `stat` here -- once per cache
             # miss, never per frame.
-            size: attachment.size || shortcut_size(attachment),
+            size: size,
             created_at: attachment.created_at,
+            # ...and its modification time, from the same `stat`: a text
+            # SVG edited in place very often keeps its length (`#ff0000`
+            # to `#00ff00`), which size alone served stale (burl-3a, S1
+            # on plan 418 slice 1). An embedded attachment cannot change
+            # in place, so it carries 0.
+            modified: modified,
           )
         end
 
-        private def self.shortcut_size(attachment : Burl::Attachment) : Int64
+        private def self.shortcut_stamp(attachment : Burl::Attachment) : {Int64, Int64}
           path = attachment.external_path
-          return -1_i64 unless path
-          File.size(path).to_i64
+          return {-1_i64, 0_i64} unless path
+          info = File.info(path)
+          {info.size.to_i64, info.modification_time.to_unix_ns.to_i64}
         rescue
           # A shortcut is allowed to dangle -- that is the tier's whole
           # tradeoff (`Attachments#add_shortcut`) -- so a path that does
           # not stat is an ordinary state, and -1 is a perfectly good
           # identity for "there were no bytes here either".
-          -1_i64
+          {-1_i64, 0_i64}
         end
       end
 
@@ -102,6 +112,27 @@ module Burl
         w = {(nw * scale).round.to_i, 1}.max
         h = {(nh * scale).round.to_i, 1}.max
         {w, h}
+      end
+
+      # Whether `filename` names an SVG, which is rasterised by resvg
+      # rather than decoded by raylib (plan 418). By extension, as
+      # `TextureCache#format_hint` picks raylib's decoder: `.svgz` is the
+      # gzipped form, which resvg reads too.
+      def self.svg?(filename : String) : Bool
+        ext = File.extname(filename).downcase
+        ext == ".svg" || ext == ".svgz"
+      end
+
+      # The drawn size of an SVG whose natural size is `nw` x `nh`
+      # (Paul, 2026-10-14: "Fit to the line's width, no row cap, at most
+      # the pane's height"). The bounds are the caller's: the line's
+      # width, and the body pane's visible height in place of `MAX_ROWS`.
+      # Aspect kept, and never larger than the SVG's own size (Paul,
+      # 2026-10-14: "Never larger than its own size"): an icon stays an
+      # icon, as `.fit` rules for every picture.
+      def self.fit_svg(nw : Float64, nh : Float64, max_w : Int32, max_h : Int32) : {Int32, Int32}
+        return {0, 0} unless nw.finite? && nh.finite?
+        fit(nw.round.clamp(0, Int32::MAX).to_i, nh.round.clamp(0, Int32::MAX).to_i, max_w, max_h)
       end
 
       # The same reduction applied on the CPU before upload: no larger

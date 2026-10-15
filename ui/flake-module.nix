@@ -566,6 +566,7 @@
         SEED_DIR=${./spec/render/seed} \
         IMAGE_FIXTURE=${./spec/render/fixtures/test-card.png} \
         WIDE_FIXTURE=${./spec/render/fixtures/wide-card.png} \
+        FIXTURE_DIR=${./spec/render/fixtures} \
         REGION_DRAWN_CHECK=${./region-drawn-check.sh} \
         TEMPDIR_CHECK=${./spec/render/tempdir-check.sh} \
         REGIONS_CR=${./src/burl_ui/regions.cr} \
@@ -757,6 +758,26 @@
           cp libraygui.a $out/lib/
         '';
       };
+      # resvg, the SVG rasteriser (plan 418, #260), linked STATICALLY
+      # (Paul, 2026-10-11). nixpkgs' `resvg` ships `libresvg.a` beside
+      # `libresvg.so` in one directory, and `svg_raster.cr`'s `@[Link]`
+      # names the archive (`-l:libresvg.a`), so this path is searched at
+      # link time only and never reaches the binary's closure. Measured
+      # 2026-10-14 on 0.48.0: a probe linked this way needs pthread, dl, m,
+      # gcc_s, gc and libc at run time, and no resvg.
+      #
+      # **Patched, so it is built here rather than fetched** (plan 418;
+      # Paul, 2026-10-14: an SVG never loads a local file, and a
+      # build-time Rust toolchain is accepted for it): one C
+      # function, `resvg_options_refuse_external_images`, sets usvg's
+      # string href resolver to resolve nothing. Its default reads any
+      # non-`data:` href off disk as a file path, and resvg's C API gives
+      # no other way to refuse that. No crate is added, so the vendored
+      # Cargo.lock and its hash are nixpkgs' own.
+      resvgRefusing = pkgs.resvg.overrideAttrs (old: {
+        patches = (old.patches or [ ]) ++ [ ./resvg-refuse-external-images.patch ];
+      });
+      resvgLib = "${resvgRefusing}/lib";
     in
     {
       devShells.ui = pkgs.mkShell ({
@@ -784,7 +805,7 @@
         # them) finds it here. The *build* below does not depend on these:
         # cr-cmark-gfm's `@[Link]` names its two archives by absolute
         # path, so nothing is resolved through -L or an include search.
-        LIBRARY_PATH = "${pkgs.raylib}/lib:${raygui-lib}/lib:${pkgs.sqlite.out}/lib:${pkgs.cmark-gfm}/lib";
+        LIBRARY_PATH = "${pkgs.raylib}/lib:${raygui-lib}/lib:${resvgLib}:${pkgs.sqlite.out}/lib:${pkgs.cmark-gfm}/lib";
         C_INCLUDE_PATH = "${pkgs.raylib}/include:${pkgs.raygui}/include:${pkgs.sqlite.dev}/include:${pkgs.cmark-gfm}/include";
         # Same font the packaged binary bakes in, so `crystal run
         # src/ui.cr` in this shell renders identically instead of
@@ -834,7 +855,7 @@
         nativeBuildInputs = [ pkgs.crystal pkgs.makeWrapper pkgs.pkg-config pkgs.gnumake pkgs.scdoc pkgs.mandoc ]
           ++ lib.optionals isLinux [ pkgs.librsvg ];
         buildInputs = [ pkgs.raylib pkgs.sqlite pkgs.cmark-gfm ] ++ hunspellInputs;
-        LIBRARY_PATH = "${raygui-lib}/lib:${pkgs.cmark-gfm}/lib";
+        LIBRARY_PATH = "${raygui-lib}/lib:${resvgLib}:${pkgs.cmark-gfm}/lib";
         C_INCLUDE_PATH = "${pkgs.cmark-gfm}/include";
         buildPhase = ''
           ${vendorShards}
@@ -2128,7 +2149,7 @@
           # builds is what any consumer links. Copied rather than shared
           # because these two derivations differ in everything else.
           buildInputs = [ pkgs.raylib ];
-          LIBRARY_PATH = "${raygui-lib}/lib:${pkgs.cmark-gfm}/lib";
+          LIBRARY_PATH = "${raygui-lib}/lib:${resvgLib}:${pkgs.cmark-gfm}/lib";
           buildPhase = ''
             export HOME=$TMPDIR
             ${vendorShards}
@@ -2138,6 +2159,11 @@
             # actually exercises the binding rather than only the
             # word-splitting around it.
             export BURL_UI_DICT_PATH=${hunspellDictPath}
+            # svg_raster_spec.cr draws text with burl's own face, which is
+            # what the app hands resvg first (plan 418). The sandbox has
+            # no system fonts, so without this a text example has no font
+            # at all, and its absence control would prove nothing.
+            export BURL_UI_FONT_PATH=${uiFontPath}
             # #352: `help_text_spec.cr` requires `HelpText::TEXT` to be
             # the real embedded page, not the empty-string degradation
             # `read_file?` falls back to when this file is absent --

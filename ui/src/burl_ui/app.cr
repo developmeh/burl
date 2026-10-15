@@ -1594,6 +1594,8 @@ module Burl
         # row in *a* database -- an entry that survived the swap would
         # serve one file's picture inside another file's note.
         @textures.clear
+        @svg_textures.clear
+        @svg_trees.clear
         # ...and the pending remove that named a row of the old file's
         # list. Everything about it -- the index, the note id it was
         # taken against -- means something else in the database being
@@ -2152,6 +2154,8 @@ module Burl
         # ADR-0018 deleted the toolkit that needed it. Nothing after this
         # line in either half draws, so nothing can want a picture.
         @textures.clear
+        @svg_textures.clear
+        @svg_trees.clear
       end
 
       # The file's half of the exit, run by `ui.cr` after

@@ -196,7 +196,7 @@
           # shell's raylib linker paths, backend/ui's sqlite linker paths
           # (ADR-0011/0012), and pglite-embed's wasmer linker paths all
           # need restating here too.
-          LIBRARY_PATH = "${pkgs.raylib}/lib:${pkgs.sqlite.out}/lib:${pkgs.wasmer}/lib";
+          LIBRARY_PATH = "${pkgs.raylib}/lib:${pkgs.resvg}/lib:${pkgs.sqlite.out}/lib:${pkgs.wasmer}/lib";
           C_INCLUDE_PATH = "${pkgs.raylib}/include:${pkgs.sqlite.dev}/include:${pkgs.wasmer}/include";
           # The GL vendor path (ADR-0013) has the same restating problem:
           # the ui shell's LD_LIBRARY_PATH does not survive inputsFrom

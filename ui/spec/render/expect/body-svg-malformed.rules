@@ -1,0 +1,19 @@
+# Plan 418 slice 1's other half: an SVG that does not parse still says so
+# in muted grey, exactly as `body-image-undecodable` does for a text file.
+#
+# `svg-broken.svg` is a committed SVG cut off mid-tag. resvg refuses it,
+# `SvgTrees` caches `ImageFailure::Undecodable`, and the run says which
+# file and why: the same "not an image" every `.svg` said before this
+# slice, now for the reason it is true. This scenario's text is
+# `body-image-undecodable`'s with only the file changed, so the two runs
+# wrap alike.
+rows 6
+selected 2
+mode Tree
+row 2 title Examples
+body_text ![The outline](svg-broken.svg) and prose after it
+# A failure reserves no rows (`body-image-missing.rules`).
+body_lines 4
+# Once per row the wrapped run lands on (`body-image-missing.rules`).
+body_images svg-broken.svg:not an image, svg-broken.svg:not an image, svg-broken.svg:not an image
+attachments svg-broken.svg (106 B)

@@ -1,0 +1,19 @@
+--- a/crates/c-api/lib.rs
++++ b/crates/c-api/lib.rs
+@@ -133,6 +133,16 @@
+     }
+ }
+ 
++/// @brief Resolves no `href` that is not a data URL: no file is ever read.
++///
++/// usvg's default resolver treats any other `href` as a file path, absolute or
++/// relative to the resources directory or the working directory, and reads it.
++/// Added for burl (plan 418), which draws SVGs a stranger may have sent.
++#[unsafe(no_mangle)]
++pub extern "C" fn resvg_options_refuse_external_images(opt: *mut resvg_options) {
++    cast_opt(opt).image_href_resolver.resolve_string = Box::new(|_, _| None);
++}
++
+ /// @brief Sets a directory that will be used during relative paths resolving.
+ ///
+ /// Expected to be the same as the directory that contains the SVG file,

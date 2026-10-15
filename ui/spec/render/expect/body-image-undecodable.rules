@@ -4,9 +4,9 @@
 #
 # raylib refuses the bytes, `ImageFailure::Undecodable` is what the cache
 # stores, and the run says which file and why. The same shape reaches
-# here from a truncated PNG, a `.mov`, and every `.svg` until the
-# rasteriser question in #87's last comment is answered -- so this is the
-# arm that has to degrade well, not a corner.
+# here from a truncated PNG, a `.mov`, and an `.svg` resvg will not parse
+# (`body-svg-malformed`; until plan 418 it was every `.svg`) -- so this is
+# the arm that has to degrade well, not a corner.
 #
 # `attachments attach-me.txt (2.0 KB)` is the half that makes the failure
 # specific rather than generic: the file is there, burl can see it, and

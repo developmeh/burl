@@ -1,0 +1,29 @@
+# Plan 418 slice 1: an SVG attachment drawn inline, rasterised by resvg,
+# where until this slice it said "not an image" (#260).
+#
+# `svg-frame.svg` is a committed 640x360 frame in the shape of note 413's:
+# a title, two boxes, an arrow with a marker head, and a note, all in
+# DejaVu Sans, burl's own face, so the picture does not depend on a
+# machine's fonts. What the golden shows and no rule can: that the text
+# and the arrowhead are there and the right way up.
+#
+#   - `body_images svg-frame.svg:drawn` -- parsed, rasterised, uploaded
+#     and painted. The built-in invariant holds that rectangle to having
+#     ink in it.
+#   - `body_image_size svg-frame.svg 160 90` -- Paul's two rulings of
+#     2026-10-14 at this window. The body pane is 160 wide here, the line
+#     has no indent, and 640x360 fits to the line's width: 160x90. It is
+#     not #87's eight-row cap that decides it (that would allow 176 tall),
+#     and it is not enlarged. The raster itself is 192 wide
+#     (`SvgRaster.raster_width`), drawn scaled down to 160.
+#   - `body_lines 6` -- 90 px reserves five `ROW_HEIGHT` rows, and the
+#     words after it wrap onto the sixth.
+rows 6
+selected 2
+mode Tree
+row 2 title Examples
+body_text ![The frame](svg-frame.svg) after the frame
+body_lines 6
+body_images svg-frame.svg:drawn
+body_image_size svg-frame.svg 160 90
+attachments svg-frame.svg (1.5 KB)
