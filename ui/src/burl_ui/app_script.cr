@@ -359,7 +359,8 @@ module Burl
           # precedent and it cost two scenarios recording
           # byte-identical goldens several notches apart: a wheel step
           # whose handler declines does nothing, SILENTLY, and the
-          # harness passes. `context-wheel:` still has that shape.
+          # harness passes. `context-wheel:` had that shape until plan
+          # 283 gave it this refusal.
           #
           # This one raises, so a scenario that scrolls nothing is a
           # red run with a sentence in it rather than a golden of an
@@ -378,8 +379,38 @@ module Burl
           return true
         end
         if step.starts_with?("context-wheel:")
-          x_s, y_s, n_s = step[14..].split(':')
-          handle_context_wheel(x_s.to_i, y_s.to_i, -n_s.to_f32)
+          # Refuses when the handler declines, on `guidance-wheel:`'s
+          # argument above (plan 283, slice 4): a wheel over no column,
+          # or over a column with nothing below the fold, did nothing in
+          # silence, and a golden of the unscrolled column passed.
+          #
+          # A scenario whose subject IS the decline says so with a fourth
+          # argument, `context-wheel:x:y:notches:declines` (#327's
+          # `context-scroll-nothing-to-scroll`), and then it is the
+          # opposite step that refuses: a wheel there that scrolls.
+          parts = step[14..].split(':')
+          x_s, y_s, n_s = parts[0], parts[1], parts[2]
+          expect = parts[3]? || ""
+          declines = expect == "declines"
+          raise "context-wheel: unknown fourth argument #{expect.inspect} (only \"declines\")" unless declines || expect.empty?
+          # `:declines` asserts the decline it names, not any decline: the
+          # handler also declines a wheel outside the column or of zero
+          # notches, and a scenario aimed at a column that has moved would
+          # otherwise pass as "nothing to scroll" (burl-ff on 7d0feeda).
+          if declines
+            in_column = @panes.context.contains?(x_s.to_i, y_s.to_i)
+            if !in_column || context_scrolls? || n_s.to_f32 == 0
+              raise "context-wheel: declines expects the wheel inside the column with nothing to scroll -- " \
+                    "in_column=#{in_column} scrolls=#{context_scrolls?} notches=#{n_s} at (#{x_s}, #{y_s})"
+            end
+          end
+          scrolled = handle_context_wheel(x_s.to_i, y_s.to_i, -n_s.to_f32)
+          if scrolled == declines
+            raise "context-wheel: #{scrolled ? "scrolled" : "declined"} at (#{x_s}, #{y_s}) " \
+                  "where the step expects it to #{declines ? "decline" : "scroll"} -- " \
+                  "scrolls=#{context_scrolls?} in_column=#{@panes.context.contains?(x_s.to_i, y_s.to_i)} " \
+                  "offset=#{@context_scroll.offset}"
+          end
           return true
         end
         # "help-wheel:notches" -- the wheel over burl-ui(1)'s panel

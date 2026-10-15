@@ -12,7 +12,14 @@
 # three short sections and nothing else. `#handle_context_wheel` returns
 # false on `#context_scrolls?` here, which is what keeps a wheel over a
 # short CONTEXT column doing what it has always done in burl: nothing.
-# The wheel lands at x=700, inside the column at this width.
+# The step says `:declines` (plan 283): a wheel step now refuses when
+# its handler declines, so this one, whose subject is the decline,
+# asserts it instead, and goes red if the column ever scrolls here.
+# The wheel lands at x=700, inside the column at this width: pinned by
+# the `region context` rule below (x 579 to 800), and by the step
+# itself, which refuses `:declines` unless the wheel is inside the column
+# with nothing to scroll (burl-ff on 7d0feeda: any decline used to pass,
+# a missed column included).
 rows 6
 selected 0
 mode Tree
@@ -22,3 +29,4 @@ backlinks
 attachments
 links_out
 task_counts
+region context 579 0 221 430
