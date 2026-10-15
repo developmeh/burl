@@ -16,4 +16,10 @@
 # fourteen rows fit at 800x450, and nineteen exist -- sixteen before
 # this ticket.
 mode Settings
-settings_scroll 5 14 20
+settings_scroll 5 14 21
+# Plan 409 slice 4's S1 row, "What changed", in "This file" between Theme
+# and the Rows spinners -- the row that took this frame's twenty-first
+# slot. Asserted, not only recorded (burl-fb, at the golden re-record):
+# measured, not predicted, x and w; y is the row the pixel diff found.
+region_count panel.settings.changes_row 1
+region panel.settings.changes_row 40 314 290 22

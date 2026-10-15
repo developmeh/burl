@@ -347,8 +347,8 @@ module Burl
         # above it. `App#handle_click` / `App#handle_right_click`.
         ClickDrawer
         # A left press on a footer target that was drawn this frame:
-        # #457's marked-line count. `App#handle_click`, which asks it
-        # before every pane arm.
+        # #457's marked-line count or plan 409 slice 4's `changes`
+        # chip. `App#handle_click`, which asks both first.
         ClickFooter
         # A left press in the body pane. `App#handle_click`.
         ClickBody

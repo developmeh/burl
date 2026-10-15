@@ -1,0 +1,8 @@
+# Plan 409 slice 4, frame F7: leaving Welcome counts as looking at it (Q1),
+# after the 2 s it was open (`wait:3`; Paul's dwell, 2026-10-14).
+# Its title is no longer bold, and the note now selected has no changes.
+mode Tree
+seen_on true
+seen_changes 0
+unseen -
+region_count footer.changes 0

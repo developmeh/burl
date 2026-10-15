@@ -1593,6 +1593,42 @@ CREATE TABLE guidance_acceptance (
     PRIMARY KEY (note_stable_id, device)
 ) STRICT;
 
+-- ------------------------------------------- note seen (ADR-0053, plan 409)
+--
+-- What this machine last looked at in a note: the note's content hash
+-- when the selection left it, so "what changed since you looked" can be
+-- read off the object store (`Notes#blocks_at`). One row per note per
+-- device (`DeviceId.current`), written only while the file's
+-- `changes_enable` setting is on. `guidance_acceptance`'s shape and its
+-- travel rule: keyed by the note's stable id, outside the merkle hash,
+-- carried by every copy and merged by no drain, so each machine's rows
+-- describe that machine alone.
+--
+-- **No foreign key to `objects(hash)`**, for `guidance_acceptance`'s
+-- reason: a compaction may free the version a row names, and then the
+-- row means "no marks until the next look" (ADR-0053 §7) rather than
+-- pinning the version or losing the row.
+CREATE TABLE note_seen (
+    note_stable_id TEXT NOT NULL,
+    device         TEXT NOT NULL,
+    seen_hash      BLOB NOT NULL,
+    seen_at        TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+    PRIMARY KEY (note_stable_id, device)
+) STRICT;
+
+-- Which switch-on this machine's `note_seen` rows belong to (ADR-0053 §5,
+-- Paul's Q11 (b)): `changes_enable`'s row as this device last adopted it,
+-- its `updated_at` and the device that wrote it. A switch that arrives on
+-- by a drain, an import or a checkout carries another row, and this one
+-- then differs -- compared for equality, never ordered, so no clock on
+-- either machine decides it (burl-fb) -- and the device records every
+-- note as seen, then, as turning it on here does (Q6 (b)). `note_seen`'s
+-- travel rule: in every copy, merged by no drain.
+CREATE TABLE note_seen_baseline (
+    device TEXT NOT NULL PRIMARY KEY,
+    switch TEXT NOT NULL
+) STRICT, WITHOUT ROWID;
+
 -- ------------------------------------------------- guidance stop (#525)
 --
 -- A note that declares the cascade stops at it: its subtree gets its own
@@ -1915,4 +1951,10 @@ CREATE TRIGGER objects_keep_annotated BEFORE DELETE ON objects
 -- serialises as `burl-annotation-v1`, and every row migrates in at
 -- `removed_seq` 0. This line and `Migrate::CURRENT_VERSION` moved in the
 -- same edit as the columns.
-PRAGMA user_version = 28;
+--
+-- **29 is ADR-0053's `note_seen`** (plan 409 slice 4): two tables,
+-- `note_seen` and `note_seen_baseline`, in the merkle hash nowhere and
+-- altering no existing table, so `Migrate.to_v29` creates them and
+-- nothing rehashes -- 25's shape. This line and
+-- `Migrate::CURRENT_VERSION` moved in the same edit as the table.
+PRAGMA user_version = 29;

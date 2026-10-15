@@ -1,0 +1,5 @@
+# Plan 409 slice 4, frame S1: Settings' "This file" section with the new
+# row under the theme pin, "What changed: off" and "turn on". Off is the
+# default, and with it off nothing is recorded.
+mode Settings
+seen_on false

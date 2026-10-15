@@ -1,0 +1,8 @@
+# Paul's dwell (2026-10-14): Welcome left at once, with no time open, is
+# passed, not looked at. Its title stays bold; the note now selected has
+# no changes of its own.
+mode Tree
+seen_on true
+seen_changes 0
+unseen Welcome
+region_count footer.changes 0

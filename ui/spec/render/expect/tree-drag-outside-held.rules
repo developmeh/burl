@@ -9,4 +9,4 @@ footer_chip move
 # footer's status line falls back to file details -- it does not claim a
 # destination the release would not go to -- and the `move` chip above
 # is what still says a drag is live.
-footer_file scenario.burl - 330.1 KB - 6 notes
+footer_file scenario.burl - 342.1 KB - 6 notes

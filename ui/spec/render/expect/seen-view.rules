@@ -1,0 +1,19 @@
+# Plan 409 slice 4, frame F4b: the chip pressed. Read-only, the removed
+# task and the changelog task's old text back in place, struck: four
+# marked rows -- "Run just check" added, the old changelog line removed
+# over its new one, and "Push to sr.ht" removed.
+mode Tree
+seen_on true
+seen_changes 3
+seen_view true
+unseen Welcome
+region_count body.seen_change 4
+region_count footer.changes 1
+region_count body.seen_tint 0
+# The bar is the pane's first three pixels, so each row starts at x 400:
+# F4b drew it at 390-392, where the body's scissor clipped it to nothing
+# and a count alone still passed. Paul moved it into the pane (2026-10-14).
+region body.seen_change 400 52 640 22
+region body.seen_change 400 96 640 22
+region body.seen_change 400 118 640 22
+region body.seen_change 400 140 640 22

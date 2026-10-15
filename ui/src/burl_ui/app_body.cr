@@ -750,7 +750,12 @@ module Burl
       #     list's clock (`#refresh_dangling_links!`), and can move while
       #     the host's list does not -- a card's link starts resolving
       #     though the host never names it.
-      alias StructuredKey = {String?, Int64?, Int32, Int32, Array(RichText::Span), Array(DanglingLink), Hash(Int64, Array(DanglingLink)), UInt64, Int32?, String?, Int32?, Int32?, String?, Int32?, Int32, Bool, String?, Int32, Array(Int32), String, Int32, Array(Attachment), UInt64, RaylibWidgets::Fingerprint(RaylibWidgets::TreeView::Row(Note))?, {Bool, Int32?, Int32?}}
+      #   - **The changes view and `@seen_generation`** (plan 409 slice 4,
+      #     F4b): the view picks a different TEXT for the same buffer --
+      #     the note with what changed put back -- and the generation
+      #     moves whenever what changed does, with the buffer standing
+      #     still (a flush elsewhere, a leave, the switch).
+      alias StructuredKey = {String?, Int64?, Int32, Int32, Array(RichText::Span), Array(DanglingLink), Hash(Int64, Array(DanglingLink)), UInt64, Int32?, String?, Int32?, Int32?, String?, Int32?, Int32, Bool, String?, Int32, Array(Int32), String, Int32, Array(Attachment), UInt64, RaylibWidgets::Fingerprint(RaylibWidgets::TreeView::Row(Note))?, {Bool, Int32?, Int32?}, Bool, Int32}
       @body_structured_memo = RaylibWidgets::BodyMemo(Array(StyledLine)?, StructuredKey).new
 
       # Which columns of each logical line are the hidden half of a
@@ -3310,7 +3315,11 @@ module Burl
         # be kept agreeing with the buffer, which is precisely the shape
         # of bug this pane already produced once.
         if structured = structured_body_lines
-          # Ctrl+F's matches under everything (plan 410 slice 2, F1).
+          # Plan 409 slice 4 (F4b): the changes view's row tints are the
+          # rows' background, under Ctrl+F's bands and the selection -- a
+          # solid band drawn over them hid a match on a changed line.
+          draw_seen_view_rows(structured)
+          # Ctrl+F's matches under everything else (plan 410 slice 2, F1).
           draw_note_find_reading(structured)
           # #476: the reading selection under the text, its caret over it.
           draw_read_selection(structured)
@@ -3397,6 +3406,9 @@ module Burl
         refresh_remark_cards!
         rows = body_rows(wrapped)
         scroll_body_to_caret!(rows, caret_rows[0])
+        # Plan 409 slice 4 (F2g (c)): the lines changed since you looked,
+        # asked once per frame rather than once per row.
+        seen_tinted = seen_tinted_ids
         wrapped.each_with_index do |wl, i|
           # `i` stays a wrapped index for everything below that asks the
           # buffer (`wrapped[i + 1]`, `caret_rows`); only where it is
@@ -3408,6 +3420,9 @@ module Burl
           # everything else on the row -- marks, selection, text -- is
           # drawn on top of it.
           draw_body_line_tint(wl, y)
+          # ...and the changed-since-you-looked tint, in the gutter only,
+          # before the marks it sits behind (app_seen.cr).
+          draw_seen_tint(wl, y, seen_tinted)
           # #338: the conflict mark for this line, in the gutter
           # `#body_text_x` reserved. Before the text rather than after
           # it, so a marked line's ink is drawn in reading order; it
@@ -3712,6 +3727,10 @@ module Burl
             end
           end
         end
+        # Plan 409 slice 4 (F2g-removed (c)): where lines were removed,
+        # after every row so a wedge on a boundary is not painted over by
+        # the row below it.
+        draw_seen_wedges(wrapped, rows)
         # Plan 185 S2c: the open remark cards, on the slot rows `rows`
         # reserved for them under their lines.
         draw_remark_cards(rows, wrapped)
@@ -3839,7 +3858,8 @@ module Burl
                @settings.image_scale_percent_clamped, hide_completed_tasks?,
                @body_view, body_visible_rows, matrix_scroll_offsets,
                calendar_month_key, calendar_agenda_offset, @attachments,
-               @embed_generation, embed_writes_key, note_find_reveal_key}
+               @embed_generation, embed_writes_key, note_find_reveal_key,
+               changes_view?, @seen_generation}
         @body_structured_memo.get(@body_editor, key) do
           # Ctrl+F's count of hidden done tasks is rebuilt with the lines
           # that showed them (plan 410 slice 2, F8).
@@ -3868,7 +3888,11 @@ module Burl
           # untouched -- which is what keeps "the matrix is a rendering
           # of a todo.txt file" true rather than aspirational.
           lines = case @body_format
-                  when "markdown" then markdown_lines(text)
+                  when "markdown"
+                    # Plan 409 slice 4 (F4b): the changes view is this
+                    # note read with what changed put back, through the
+                    # same producer and so this same texture pass.
+                    changes_view? ? seen_view_lines { |t| markdown_lines(t) } : markdown_lines(text)
                   when "todotxt"
                     # #374's calendar is the *fifth* producer and lands
                     # in this arm rather than a sixth, which is the
@@ -3884,6 +3908,9 @@ module Burl
                       matrix_lines(text)
                     elsif calendar_view?
                       calendar_lines(text)
+                    elsif changes_view?
+                      # Q9 (T4b): the list's changes view, as markdown's.
+                      seen_view_lines { |t| todotxt_lines(t) }
                     else
                       todotxt_lines(text)
                     end

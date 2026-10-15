@@ -1,0 +1,17 @@
+# Plan 409 slice 4, frames F2g (c) and F2g-removed (c): the source view of
+# the changed note. The added and the changed line's gutters tinted green,
+# from two pixels left of the gutter to the text (x 398-415); a red wedge
+# in the gutter's first six pixels, x 400-405, on the boundary under the
+# changelog task where "Push to sr.ht" was; the footer says what the marks
+# say. No chip: it is offered only while reading.
+mode EditBody
+seen_on true
+seen_changes 3
+unseen Welcome
+region_count body.seen_tint 2
+region_count body.seen_removed 1
+region_count footer.changes 0
+# Where the wedge is, as numbers: F2g-removed drew it at 394-399, where the
+# body's scissor clipped it to nothing and a count alone still passed. Paul
+# moved it into the gutter (2026-10-14).
+region body.seen_removed 400 91 6 11

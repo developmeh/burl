@@ -1,0 +1,4 @@
+# Plan 409 slice 4, S1 turned on: the row reads "What changed: on" with
+# "turn off". The absence half is seen-settings-off.
+mode Settings
+seen_on true

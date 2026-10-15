@@ -59,7 +59,7 @@ module Burl
     # guidance OFF for a file they received, and
     # `Guidance#cascade` then reports it present-but-disabled rather
     # than absent -- see `BlockedKind::Disabled`.
-    PORTABLE_KEYS = %w[font_size wrap_at tab_size theme guidance_enable]
+    PORTABLE_KEYS = %w[font_size wrap_at tab_size theme guidance_enable changes_enable]
 
     # Portable keys that are NOT settings values (#525).
     #
@@ -88,6 +88,8 @@ module Burl
     # about the file -- AND nothing in the settings chain reads it.
     # `guidance_enable` qualifies because `Guidance#guidance_enabled?`
     # reads the row directly and no `Settings` field backs it.
+    # `changes_enable` (ADR-0053, "what changed since you looked") the
+    # same way: `Seen#enabled?` reads the row, and absent is off.
     #
     # **The assertion is exhaustive AND disjoint by construction**, and
     # the second half is free: a key in both lists makes the
@@ -95,7 +97,7 @@ module Burl
     # for a key in neither. "Classified exactly once" comes out of the
     # same line. The instinct on a red will be to append to whichever
     # list clears it; that is what this paragraph is here to stop.
-    NON_SETTINGS_KEYS = %w[guidance_enable]
+    NON_SETTINGS_KEYS = %w[guidance_enable changes_enable]
 
     # The one `theme` value `#set!` refuses. Spelled here rather than
     # read from `ui/`'s `Settings::THEME_OPTIONS` because this shard
@@ -161,7 +163,11 @@ module Burl
     # palette that lives in `settings.json` and does not travel with it
     # would pin nothing on the next machine, and a key that half-works
     # is worse than one that is absent.
-    def set!(key : String, value : String) : Bool
+    #
+    # `on:` a connection writes inside a transaction the caller already
+    # holds -- `Seen#enable!`'s, so the switch and its snapshot land
+    # together or not at all.
+    def set!(key : String, value : String, on session : DB::Database | DB::Connection = @db) : Bool
       unless FileSettings.portable?(key)
         raise ArgumentError.new("#{key.inspect} is not a portable setting; " \
                                 "only #{PORTABLE_KEYS.join(", ")} may be pinned for a file (ADR-0040 §1)")
@@ -170,7 +176,7 @@ module Burl
         raise ArgumentError.new("the custom theme cannot be pinned for a file: its colours live in " \
                                 "settings.json and would not travel with the name (ADR-0040 §4)")
       end
-      WriteTransaction.open(@db) do |conn|
+      WriteTransaction.open(session) do |conn|
         current = conn.query_one?("SELECT value FROM file_settings WHERE key = :key", key, as: String)
         next false if current == value
         conn.exec(<<-SQL, key, value, @device)

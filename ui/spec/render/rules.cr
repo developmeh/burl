@@ -561,6 +561,13 @@ class Manifest
   getter remark_hover_row : Int32
   getter remark_plus : Bool
   getter remark_count : Int32
+  # Plan 409 slice 4: the file's switch, how many lines of the open note
+  # changed since this machine looked, whether the changes view is on,
+  # and the tree titles drawn bold.
+  getter seen_on : Bool
+  getter seen_changes : Int32
+  getter seen_view : Bool
+  getter unseen_titles : Array(String)
   # S2c: each open card as drawn, `{row, remarks, rows}`.
   getter remark_cards : Array({Int32, Int32, Int32})
   # Is the pointer being offered a link or a checkbox (#514)?
@@ -914,6 +921,13 @@ class Manifest
     @remark_hover_row = remarks.try(&.["hover_row"].as_i) || -1
     @remark_plus = remarks.try(&.["plus"].as_bool) || false
     @remark_count = remarks.try(&.["count"].as_i) || 0
+    # Defaulted on `remarks`' terms: absent only in a manifest from before
+    # plan 409 slice 4, which drew none of it.
+    seen = j["seen"]?
+    @seen_on = seen.try(&.["on"].as_bool) || false
+    @seen_changes = seen.try(&.["changes"].as_i) || 0
+    @seen_view = seen.try(&.["view"].as_bool) || false
+    @unseen_titles = seen.try(&.["unseen"].as_a.map(&.as_s)) || [] of String
     @remark_cards = remarks.try(&.["cards"]?.try(&.as_a.map { |c| {c["row"].as_i, c["remarks"].as_i, c["rows"].as_i} })) || [] of {Int32, Int32, Int32}
     # **Required, not defaulted**, for the reason `body_links`' `dangling`
     # is (#97). `j["body_link_cursor"]?.try(&.as_bool?) || false` makes a
@@ -2089,6 +2103,30 @@ class Rules
                      end
         check "#{parts[0]}: expected #{remark_want}, got #{remark_got}" do
           remark_got == remark_want
+        end
+      when "seen_on", "seen_view"
+        # Plan 409 slice 4: `seen_on true` is the file's switch as the app
+        # read it; `seen_view true` is the changes view (F4b) on.
+        seen_flag_want = parts[1] == "true"
+        seen_flag_got = parts[0] == "seen_on" ? @manifest.seen_on : @manifest.seen_view
+        check "#{parts[0]}: expected #{seen_flag_want}, got #{seen_flag_got}" do
+          seen_flag_got == seen_flag_want
+        end
+      when "seen_changes"
+        # How many lines of the open note changed since you looked, the
+        # number behind the footer's clause and the chip.
+        check "seen_changes: expected #{parts[1]}, got #{@manifest.seen_changes}" do
+          @manifest.seen_changes == parts[1].to_i
+        end
+      when "unseen"
+        # The tree titles drawn bold (F1 option b), in drawn order and
+        # separated by " | ", or `unseen -` for none. Exact, so a frame that
+        # bolds a note the rule did not name fails as surely as one that
+        # misses a note it did.
+        unseen_rest = line.split(' ', 2)[1]? || ""
+        unseen_want = unseen_rest == "-" ? [] of String : unseen_rest.split(" | ")
+        check "unseen: expected #{unseen_want.inspect}, got #{@manifest.unseen_titles.inspect}" do
+          @manifest.unseen_titles == unseen_want
         end
       when "remark_cards"
         # S2c: how many cards are open and drawn.

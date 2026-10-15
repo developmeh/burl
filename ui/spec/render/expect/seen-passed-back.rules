@@ -1,0 +1,10 @@
+# Paul's dwell: down and straight back up. Welcome was never open long
+# enough to count, so it comes back as it was left -- its three changes,
+# its bold title and the chip still there (F4a).
+mode Tree
+seen_on true
+seen_changes 3
+seen_view false
+unseen Welcome
+region_count footer.changes 1
+region_count body.seen_change 0

@@ -255,6 +255,7 @@ module Burl
           end
         end
         manifest_remarks(j)
+        manifest_seen(j)
       end
 
       # Plan 185's remark marks, cards and hover, written beside

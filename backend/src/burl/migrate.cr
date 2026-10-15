@@ -251,7 +251,7 @@ module Burl
     # triggers on `blocks`, and two more `objects.kind` values. No rehash:
     # an unannotated note still serialises as `burl-note-v7`, so the
     # tree a file arrives with is already current.
-    CURRENT_VERSION = 28
+    CURRENT_VERSION = 29
 
     V1_INSERT = <<-SQL
       INSERT INTO notes_new
@@ -660,6 +660,7 @@ module Burl
               # annotations object, so it has to exist before the tree is.
               migrated = true if step(span, "v27") { to_v27(conn) }
               migrated = true if step(span, "v28") { to_v28(conn) }
+              migrated = true if step(span, "v29") { to_v29(conn) }
               # The `burl-note-v2` -> `burl-note-v3` rehash (ticket #169),
               # and **it has no version number at all** -- not even a
               # skipped one. See `#live_tree_current?` for why the tag on
@@ -3643,6 +3644,40 @@ module Burl
       }.each do |name, decl|
         next if column?(conn, "annotations", name)
         conn.exec "ALTER TABLE annotations ADD COLUMN #{name} #{decl}"
+        changed = true
+      end
+      changed
+    end
+
+    # ADR-0053's `note_seen`: what this machine last looked at in each
+    # note. One table outside the merkle hash, altering nothing, so no
+    # rehash -- `#to_v25`'s shape, guarded by the table and by nothing
+    # else (ADR-0025). Spelled as schema.sql spells it, for `migrate_spec`'s
+    # fresh-against-migrated comparison.
+    #
+    # And `note_seen_baseline`, which switch-on those rows belong to (Q11),
+    # guarded by its own table: each of the two is created when absent.
+    private def self.to_v29(conn : DB::Connection) : Bool
+      changed = false
+      unless table?(conn, "note_seen")
+        conn.exec <<-SQL
+          CREATE TABLE note_seen (
+              note_stable_id TEXT NOT NULL,
+              device         TEXT NOT NULL,
+              seen_hash      BLOB NOT NULL,
+              seen_at        TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+              PRIMARY KEY (note_stable_id, device)
+          ) STRICT
+          SQL
+        changed = true
+      end
+      unless table?(conn, "note_seen_baseline")
+        conn.exec <<-SQL
+          CREATE TABLE note_seen_baseline (
+              device TEXT NOT NULL PRIMARY KEY,
+              switch TEXT NOT NULL
+          ) STRICT, WITHOUT ROWID
+          SQL
         changed = true
       end
       changed

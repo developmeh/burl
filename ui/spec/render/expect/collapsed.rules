@@ -202,7 +202,7 @@ row 1 marker none
 # the same pair read `298.1 -> 302.1`, the light copy being *larger*.
 # Whoever next moves this number should expect the two to drift apart
 # again rather than read equality as an invariant.
-footer_file scenario.burl - 330.1 KB - 6 notes
+footer_file scenario.burl - 342.1 KB - 6 notes
 footer_save saved 14:32
 footer_chip nav
 

@@ -1445,6 +1445,9 @@ module Burl
         @body_format = nil
         @body_extension = nil
         @body_view = nil
+        # The open note's dwell with it: the next file's note 1 is not this
+        # one's, and arriving at it must start from nothing (burl-ff).
+        @seen_dwell.reset!
         @rich_spans = [] of RichText::Span
         # #545: whether the column this buffer came from could be read at
         # all, the bytes themselves when it could not, and the text its
@@ -2585,7 +2588,15 @@ module Burl
         Burl::Trace.tracer.span("burl.ui.autosave") do |span|
           compacting = @db.needs_compaction?(walk: false)
           span.attributes["burl.ui.compacted"] = compacting
-          compacting ? @db.compact! : @db.save
+          if compacting
+            @db.compact!
+            # A compaction can free a version some note was last looked at
+            # in, and `Seen#changes` then answers nil (ADR-0053 §7) where a
+            # kept diff would not.
+            @seen_memo.clear!
+          else
+            @db.save
+          end
         end
       end
 
@@ -3137,6 +3148,9 @@ module Burl
         # that deletes a remarked line retires its remark (the triggers on
         # `blocks`), and the mark has to go with it.
         refresh_body_remarks!
+        # Plan 409 slice 4: a flush moves this note's hash, and with it what
+        # changed since you looked (app_seen.cr).
+        refresh_seen!
         # The flush is what turned the typed text into `links` rows
         # (`Notes#set_body` -> `#sync_links!`), so it is also when the
         # links that resolved to *nothing* can have changed. Recomputed
@@ -3395,6 +3409,7 @@ module Burl
         # actually true: something wrote to this file.
         refresh_body_conflicts!
         refresh_body_remarks!
+        refresh_seen!
         # ...and the saved-view band (#507), hoisted here for the reason
         # the two lines above were (#543).
         # Why: docs/design/app/external-change.md#wrong-gate
@@ -3722,6 +3737,12 @@ module Burl
         @body_format = row.try(&.item.format)
         @body_extension = row.try(&.item.extension)
         @body_view = row.try(&.item.view)
+        # What changed since you looked, which is also how a leave clears the
+        # note just left (plan 409 slice 4, F7). After the format, which
+        # decides whether its lines are marked.
+        refresh_seen!
+        # The note now open starts its dwell; the same note reloaded keeps it.
+        @seen_dwell.arrive(@body_note_id)
         # #545's three pieces of state, captured here because this is the
         # only place a buffer is loaded and they must describe the same
         # row as the spans beside them.
@@ -3946,6 +3967,9 @@ module Burl
           @body_note_id.try { |held| @tree.select_item(held) }
           return
         end
+        # The leave is final here: the note being left counts as looked at
+        # (plan 409 slice 4, Q1). A no-op unless the file's switch is on.
+        record_note_seen!(@body_note_id)
         # Read *after* the flush, not before: `flush_body!` re-snapshots
         # the tree's items, so a row captured earlier would be a copy
         # from the superseded array. `#reload_body_from_tree!` is where
@@ -4130,10 +4154,10 @@ module Burl
         # through, for `#update_context_menu`'s reason: a click that
         # both went somewhere *and* reselected a row underneath would
         # make the gesture do two things.
-        if in_footer_marked?(px, py)
-          @actions["goto-next-marked-line"].call
-          return
-        end
+        #
+        # Plan 409 slice 4's `changes` chip is the second such target, on
+        # the same terms; `#footer_target_clicked!` asks both.
+        return if footer_target_clicked!(px, py)
         # The search drawer (#496), before every pane arm because it is
         # in none of them: the strip sits below `content_h`, where no
         # pane reaches, and a press in it is a toggle, a field or a chip.
@@ -4774,6 +4798,8 @@ module Burl
       private def update_in_frame : Nil
         @frame += 1
         @elapsed += frame_seconds
+        # Plan 409 slice 4: the open note's dwell runs on the same `dt`.
+        @seen_dwell.tick(frame_seconds)
         # #563: the footer's tracing line is decided once a frame, on the
         # clock that just advanced; see `TracingNotice`.
         @tracing_notice_line = @tracing_notice.observe(Burl::Trace.tracer.health, @elapsed)
@@ -6126,7 +6152,7 @@ module Burl
           panes: @panes,
           in_body_pane: in_body_pane?(mx, my),
           on_search_surface: on_search_surface?(mx, my),
-          on_footer_target: in_footer_marked?(mx, my))
+          on_footer_target: in_footer_marked?(mx, my) || in_footer_changes?(mx, my))
         in PressRoute::TreePress::ClickDrawer
           handle_click(mx, my) if Raylib::MouseButton::Left.pressed?
           handle_right_click(mx, my) if Raylib::MouseButton::Right.pressed?

@@ -1,0 +1,10 @@
+# Q9, T4a: the todo.txt list with the changes view offered and off -- the
+# chip and the count, the list as it is today, nothing tinted.
+mode Tree
+seen_on true
+seen_changes 3
+seen_view false
+unseen Welcome
+region_count footer.changes 1
+region_count body.seen_change 0
+region_count body.seen_tint 0

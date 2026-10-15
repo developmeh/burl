@@ -1,0 +1,10 @@
+# Plan 409 slice 4, F4b's "typing, or src, turns it off": the view on, then
+# the body entered. The source view's marks (F2g), not the view's rows,
+# and no chip -- it is offered only while reading.
+mode EditBody
+seen_view false
+seen_changes 3
+region_count body.seen_change 0
+region_count body.seen_tint 2
+region_count body.seen_removed 1
+region_count footer.changes 0

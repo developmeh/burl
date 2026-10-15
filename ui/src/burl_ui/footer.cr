@@ -135,6 +135,13 @@ module Burl
       # 500px minimum window with the file details.
       DICT = "dict"
 
+      # Plan 409 slice 4 (frames F4a, F4b): the changes view's switch, a
+      # third chip **left of** the pair rather than a state of it, grey
+      # while off and lit while on. Offered only on a note with unseen
+      # changes, while reading it (`App#changes_chip?`), and the one chip
+      # here a click acts on (`footer.changes`).
+      CHANGES = "changes"
+
       # Open 360 (note 257, frames R1c and A1): the one chip that replaces
       # nav/src on a view that cannot be edited -- a file opened while
       # another process holds its write lock, or an archived note. Paul's
@@ -226,14 +233,26 @@ module Burl
       # only exception. Lines, not remarks, on `marked_lines`' reasoning:
       # three remarks on one line are one mark. Not a queue -- nothing is
       # owed -- so it is last, after the two that are.
+      #
+      # ## The seventh (plan 409 slice 4)
+      #
+      # `seen` is what changed in the open note since you looked, already
+      # worded (`App#seen_footer_text`): "2 changed - 1 removed since you
+      # looked" in the source view, "3 changes since you looked" reading.
+      # **The one per-note field, and the exception the paragraph above
+      # says would be one**: the frames Paul approved (F2g, F4a, F4b on
+      # note 409) count the note you are looking at, "after any marked
+      # or remarked count", and the clause carries its scope in its own
+      # words. Last, after the remarks, as drawn.
       def self.file_details(name : String?, size_bytes : Int64?, notes : Int64,
                             conflicts : Int32 = 0, marked_lines : Int32 = 0,
-                            remarked_lines : Int32 = 0) : String
+                            remarked_lines : Int32 = 0, seen : String? = nil) : String
         return NO_FILE unless name && size_bytes
         text = "#{name}#{SEPARATOR}#{human_size(size_bytes)}#{SEPARATOR}#{note_count(notes)}"
         text += "#{SEPARATOR}#{conflict_count(conflicts)}" if conflicts > 0
         text += "#{SEPARATOR}#{marked_line_count(marked_lines)}" if marked_lines > 0
         text += "#{SEPARATOR}#{remarked_line_count(remarked_lines)}" if remarked_lines > 0
+        text += "#{SEPARATOR}#{seen}" if seen
         text
       end
 

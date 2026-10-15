@@ -6881,3 +6881,42 @@ export-sql-carries	export-sql
 export-markdown-carries	export-markdown
 save-as-carries-long-500x300	save-as,type:field-season-2026-interviews-and-transcripts	4	500x300
 export-stripped-carries-long-500x300	export-stripped,type:field-season-2026-interviews-and-transcripts	4	500x300
+
+# Plan 409 slice 4, "what changed since you looked" (ADR-0053; frames on
+# note 409). The fixture is the frames' story: Welcome is a release
+# checklist, saved; the switch is turned on, which records every note as
+# seen (Q6 (b)); then a second writer -- `remote-remove`, `remote-set`,
+# `remote-insert`, by line identity, as an agent over the MCP writes --
+# removes "Push to sr.ht", rewrites the changelog task, and adds "Run just
+# check" under the heading. `seen-off` is the same script without the switch: the
+# control, in which every one of these states is absent.
+seen-off	expand-all,edit-body,select-all,clipboard:# Release checklist\n- [ ] Tag v1.64.0\n- [ ] Write the changelog\n- [ ] Push to sr.ht\n\nShip after the check is green.,paste,escape,save,remote-remove:3,remote-set:2:- [ ] Write the changelog from the merge bodies,remote-insert:0:- [ ] Run just check	4	1280x800
+seen-read	expand-all,edit-body,select-all,clipboard:# Release checklist\n- [ ] Tag v1.64.0\n- [ ] Write the changelog\n- [ ] Push to sr.ht\n\nShip after the check is green.,paste,escape,save,enable-changes,remote-remove:3,remote-set:2:- [ ] Write the changelog from the merge bodies,remote-insert:0:- [ ] Run just check	4	1280x800
+seen-view	expand-all,edit-body,select-all,clipboard:# Release checklist\n- [ ] Tag v1.64.0\n- [ ] Write the changelog\n- [ ] Push to sr.ht\n\nShip after the check is green.,paste,escape,save,enable-changes,remote-remove:3,remote-set:2:- [ ] Write the changelog from the merge bodies,remote-insert:0:- [ ] Run just check,toggle-changes	4	1280x800
+# Ctrl+F over the changes view: a match on a changed line below a line put back, its band over the row's tint; and a removed line, which the note no longer has, matching nothing (burl-fb's ruling).
+seen-view-find	expand-all,edit-body,select-all,clipboard:# Release checklist\n- [ ] Tag v1.64.0\n- [ ] Write the changelog\n- [ ] Push to sr.ht\n\nShip after the check is green.,paste,escape,save,enable-changes,remote-remove:3,remote-set:2:- [ ] Write the changelog from the merge bodies,remote-insert:0:- [ ] Run just check,toggle-changes,note-find,type:changelog	4	1280x800
+seen-view-find-removed	expand-all,edit-body,select-all,clipboard:# Release checklist\n- [ ] Tag v1.64.0\n- [ ] Write the changelog\n- [ ] Push to sr.ht\n\nShip after the check is green.,paste,escape,save,enable-changes,remote-remove:3,remote-set:2:- [ ] Write the changelog from the merge bodies,remote-insert:0:- [ ] Run just check,toggle-changes,note-find,type:sr.ht	4	1280x800
+seen-view-off	expand-all,edit-body,select-all,clipboard:# Release checklist\n- [ ] Tag v1.64.0\n- [ ] Write the changelog\n- [ ] Push to sr.ht\n\nShip after the check is green.,paste,escape,save,enable-changes,remote-remove:3,remote-set:2:- [ ] Write the changelog from the merge bodies,remote-insert:0:- [ ] Run just check,toggle-changes,toggle-changes	4	1280x800
+seen-view-src	expand-all,edit-body,select-all,clipboard:# Release checklist\n- [ ] Tag v1.64.0\n- [ ] Write the changelog\n- [ ] Push to sr.ht\n\nShip after the check is green.,paste,escape,save,enable-changes,remote-remove:3,remote-set:2:- [ ] Write the changelog from the merge bodies,remote-insert:0:- [ ] Run just check,toggle-changes,edit-body	4	1280x800
+seen-source	expand-all,edit-body,select-all,clipboard:# Release checklist\n- [ ] Tag v1.64.0\n- [ ] Write the changelog\n- [ ] Push to sr.ht\n\nShip after the check is green.,paste,escape,save,enable-changes,remote-remove:3,remote-set:2:- [ ] Write the changelog from the merge bodies,remote-insert:0:- [ ] Run just check,edit-body	4	1280x800
+seen-left	expand-all,edit-body,select-all,clipboard:# Release checklist\n- [ ] Tag v1.64.0\n- [ ] Write the changelog\n- [ ] Push to sr.ht\n\nShip after the check is green.,paste,escape,save,enable-changes,remote-remove:3,remote-set:2:- [ ] Write the changelog from the merge bodies,remote-insert:0:- [ ] Run just check,wait:3,down	4	1280x800
+seen-left-saved	expand-all,edit-body,select-all,clipboard:# Release checklist\n- [ ] Tag v1.64.0\n- [ ] Write the changelog\n- [ ] Push to sr.ht\n\nShip after the check is green.,paste,escape,enable-changes,remote-remove:3,remote-set:2:- [ ] Write the changelog from the merge bodies,remote-insert:0:- [ ] Run just check,save,wait:3,down	4	1280x800
+seen-back	expand-all,edit-body,select-all,clipboard:# Release checklist\n- [ ] Tag v1.64.0\n- [ ] Write the changelog\n- [ ] Push to sr.ht\n\nShip after the check is green.,paste,escape,save,enable-changes,remote-remove:3,remote-set:2:- [ ] Write the changelog from the merge bodies,remote-insert:0:- [ ] Run just check,wait:3,down,up	4	1280x800
+
+# Paul's dwell (2026-10-14): a leave counts as a look only after the note
+# was open SeenDwell::SECONDS (2 s). seen-left and seen-back above wait 3 s
+# first, so they are still F7; these two do not, which is arrowing past.
+seen-passed	expand-all,edit-body,select-all,clipboard:# Release checklist\n- [ ] Tag v1.64.0\n- [ ] Write the changelog\n- [ ] Push to sr.ht\n\nShip after the check is green.,paste,escape,save,enable-changes,remote-remove:3,remote-set:2:- [ ] Write the changelog from the merge bodies,remote-insert:0:- [ ] Run just check,down	4	1280x800
+seen-passed-back	expand-all,edit-body,select-all,clipboard:# Release checklist\n- [ ] Tag v1.64.0\n- [ ] Write the changelog\n- [ ] Push to sr.ht\n\nShip after the check is green.,paste,escape,save,enable-changes,remote-remove:3,remote-set:2:- [ ] Write the changelog from the merge bodies,remote-insert:0:- [ ] Run just check,down,up	4	1280x800
+
+# Q9 (Paul, 2026-10-14): todo.txt's plain list gets line marks, with
+# markdown's gutter reserved (T2g (a)), the chip (T4a) and the changes view
+# (T4b); the matrix and calendar only bold the title. The fixture tells the
+# frames' story: Push removed, the changelog task rewritten, Run inserted.
+tt-seen-source	set-format-todotxt,edit-body,select-all,clipboard:(A) Tag v1.64.0 +release\n(B) Write the changelog +release\n(B) Push to sr.ht +release\n(C) Ship after the check is green +release,paste,escape,save,enable-changes,remote-remove:2,remote-set:1:(B) Write the changelog from the merge bodies +release,remote-insert:-1:(A) Run just check +release,edit-body	4	1280x800
+tt-seen-list-off	set-format-todotxt,edit-body,select-all,clipboard:(A) Tag v1.64.0 +release\n(B) Write the changelog +release\n(B) Push to sr.ht +release\n(C) Ship after the check is green +release,paste,escape,save,enable-changes,remote-remove:2,remote-set:1:(B) Write the changelog from the merge bodies +release,remote-insert:-1:(A) Run just check +release	4	1280x800
+tt-seen-list-on	set-format-todotxt,edit-body,select-all,clipboard:(A) Tag v1.64.0 +release\n(B) Write the changelog +release\n(B) Push to sr.ht +release\n(C) Ship after the check is green +release,paste,escape,save,enable-changes,remote-remove:2,remote-set:1:(B) Write the changelog from the merge bodies +release,remote-insert:-1:(A) Run just check +release,toggle-changes	4	1280x800
+tt-seen-matrix	set-format-todotxt,edit-body,select-all,clipboard:(A) Tag v1.64.0 +release\n(B) Write the changelog +release\n(B) Push to sr.ht +release\n(C) Ship after the check is green +release,paste,escape,save,enable-changes,remote-remove:2,remote-set:1:(B) Write the changelog from the merge bodies +release,remote-insert:-1:(A) Run just check +release,toggle-matrix-view	4	1280x800
+# S1: the row in Settings' "This file" section, off and then on.
+seen-settings-off	settings	4	1280x800
+seen-settings-on	enable-changes,settings	4	1280x800
