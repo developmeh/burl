@@ -833,6 +833,16 @@ module Burl
             end
           end
 
+          # Home has committed the merge, so the drain is counted here
+          # rather than at the end: the step below writes the *copy*, and a
+          # raise from it still leaves home holding the drain. Counted is
+          # this COMMIT, the one that changes notes, blocks or roots. A
+          # refusal, a raise before it, and a `nothing_to_do` (returned
+          # above) are not counted -- though `.read_source` may already
+          # have committed theirs' merkle objects on this connection, which
+          # no view reads (plan 284; `Database#drains_in_process`).
+          db.note_drain_committed!
+
           # Only a stamped copy gets a consumed record written back into it:
           # there is no row to update in a file burl did not stamp, and
           # minting one would be this database writing its bookkeeping into

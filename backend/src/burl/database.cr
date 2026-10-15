@@ -240,14 +240,30 @@ module Burl
     getter opened_inode : UInt64?
 
     # How many times `App#detect_external_change!` has seen
-    # `PRAGMA data_version` move on this handle; `#note_external_change!`
-    # is the increment point.
+    # `#observed_version` move on this handle -- a commit from another
+    # connection, or a drain this process committed on this one (plan
+    # 284); `#note_external_change!` is the increment point.
     #
     # It counts *consumed* moves: the UI increments at the line where it
     # adopts the new version, after the reload, so a poll that raised
     # and will be retried next frame is counted once when it finally
     # succeeds rather than once per attempt.
     getter external_changes_seen : Int32 = 0
+
+    # How many drains have committed their merge on this handle -- the
+    # one write `PRAGMA data_version` cannot report to the reader that
+    # polls it. The predicate is `Import.apply!`'s one COMMIT that changes
+    # notes, blocks or roots, and nothing earlier.
+    #
+    # **Not "a drain that wrote nothing" -- a refused or `nothing_to_do`
+    # drain can have committed.** `Import.read_source` runs on this
+    # handle's connection and commits theirs' merkle objects and edges
+    # (`INSERT OR IGNORE`) before `stamped_base` can refuse and before the
+    # `nothing_to_do` decision. What those commit is nothing a view reads,
+    # so counting them would make `#external_changes_seen` report a
+    # change nobody can see. `#note_drain_committed!` is the increment
+    # point; see `#observed_version`.
+    getter drains_in_process : Int64 = 0
 
     # How many times `#save` has been entered on this handle past its
     # missing-file refusal.
@@ -313,7 +329,7 @@ module Burl
       stat.st_ino.to_u64
     end
 
-    # Record that `PRAGMA data_version` moved. `App#detect_external_change!`
+    # Record that `#observed_version` moved. `App#detect_external_change!`
     # is the only production caller; see `#external_changes_seen`.
     def note_external_change! : Int32
       @external_changes_seen += 1
@@ -660,6 +676,44 @@ module Burl
         WriteTransaction.repair(conn)
         conn.scalar("PRAGMA data_version").as(Int64)
       end
+    end
+
+    # `#data_version`, plus every drain this process ran on this handle:
+    # the number `App#detect_external_change!` polls.
+    #
+    # **A drain received by burl-ui's own Serve panel is invisible to
+    # `PRAGMA data_version`**, and that is SQLite's documented contract
+    # rather than a gap in it -- the pragma moves for commits made by
+    # *other* connections, never for the connection asking. The panel
+    # hands `Serve::Host` this very `Database`, the pool is pinned to one
+    # connection ("Why the pool is pinned", above), so `POST /receive`
+    # commits on the connection the UI polls and the poll answers
+    # "unchanged" forever. Measured on master 7e88ad62 (plan 284, Paul's
+    # bug of 2026-10-15): the file held the drained notes, the window
+    # went on drawing the old tree 10 s later, and only the next write
+    # from another process -- or a reload -- brought it all in at once.
+    # `burl-backend merge` and an external `serve --receive` were
+    # adopted inside a second; they are other connections.
+    #
+    # A sum rather than a second field the caller compares, so every
+    # place that keys on "the version" (`@db_data_version` and the
+    # caches built on it) learns about the drain without being told.
+    # Both terms only ever grow, so the sum moves whenever either does.
+    # A drain the UI runs itself (the Import dialog) moves it too. When
+    # the dialog completes, `#reset_to!` re-baselines on this number after
+    # the drain, so the next poll sees nothing. When it does not -- a
+    # raise from `Import.record_consumption_on_copy` after the count --
+    # `#reset_to!` is skipped and the next poll adopts the drain, which is
+    # the right answer for a home that did change.
+    def observed_version : Int64
+      data_version + @drains_in_process
+    end
+
+    # Record that a drain committed on this handle. `Import.apply!` is
+    # the only caller, at the line after its COMMIT; see
+    # `#drains_in_process`.
+    def note_drain_committed! : Int64
+      @drains_in_process += 1
     end
 
     # The ADR-0011 iron rule: checkpoint WAL, truncate the file to the

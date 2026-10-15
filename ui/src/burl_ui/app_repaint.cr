@@ -21,8 +21,9 @@ module Burl
       #
       # Two sources, both async with respect to the keyboard:
       #
-      # - **An external reload.** `#update`'s `data_version` poll is how
-      #   a write by `burl-mcp`, or by a second burl, reaches the
+      # - **An external reload.** `#update`'s `observed_version` poll is how
+      #   a write by `burl-mcp`, by a second burl, or by a drain the
+      #   Serve panel received, reaches the
       #   window; `@external_change_frame` is when it last landed and
       #   `EXTERNAL_CHANGE_FRAMES` is how long the footer advertises it.
       #   The whole reason this app may not block on X11 events lives
