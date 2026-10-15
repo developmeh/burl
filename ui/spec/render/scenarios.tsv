@@ -4975,7 +4975,7 @@ icon-on-collapsed-parent	icon,icon-picker-down,icon-picker-accept
 context-scroll-overflow	expand-all,down,down,down,down,down,edit-body	4	500x300
 context-scroll-to-top	expand-all,down,down,down,down,down,edit-body,context-wheel:420:150:-3	4	500x300
 context-scroll-to-tasks	expand-all,down,down,down,down,down,edit-body,context-wheel:420:150:9	4	500x300
-context-scroll-nothing-to-scroll	expand-all,context-wheel:700:150:3	4	800x450
+context-scroll-nothing-to-scroll	expand-all,context-wheel:700:150:3:declines	4	800x450
 # --- #451: the CONTEXT column is draggable --------------------------
 #
 # Three frames for one gesture, because the interesting part of a

@@ -42,6 +42,10 @@ mkdir -p "$fix" "$work/expect" "$work/golden" "$work/seed"
 # Two frames: one with two colours (drawn) and one with one (blank).
 magick -size 40x20 xc:white -fill black -draw 'rectangle 5,5 15,15' "$fix/drawn.png"
 magick -size 40x20 xc:white "$fix/blank.png"
+# The drawn frame with its rectangle moved: a golden the stub never draws,
+# so a scenario against it fails on pixels alone (#464(b), burl-fb's
+# ruling on 7d0feeda).
+magick -size 40x20 xc:white -fill black -draw 'rectangle 22,5 32,15' "$fix/moved.png"
 
 # The stub burl-ui. harness.sh runs it under `env -i` with an allowlist,
 # so it cannot be told anything through its own environment: it reads
@@ -60,7 +64,7 @@ draw() {
   [ "${2:-}" = "nomanifest" ] || echo '{}' >"$BURL_UI_MANIFEST"
 }
 case "$name" in
-  ok|bigseed-under) draw drawn ;;
+  ok|bigseed-under|misaimed|rulesred|pixelmoved|pixelplain) draw drawn ;;
   noshot) ;;
   nonzero) echo "stub: exiting 3"; exit 3 ;;
   blank) draw blank ;;
@@ -80,15 +84,25 @@ STUB
 chmod +x "$work/burl-ui"
 
 # Stub instruments: the rules always pass, the sweep is always clean.
-printf '#!%s\necho "1 rule(s) passed"\n' "$BASH" >"$work/render-rules"
+# Fails, as a semantic rule would, for the two #464(b) cases only.
+cat >"$work/render-rules" <<RULES
+#!$BASH
+case "\$(basename "\$3")" in
+  misaimed.rules|rulesred.rules) echo "RULE FAIL: completed_tasks: expected \"hidden\", got \"shown\""; exit 1 ;;
+esac
+echo "1 rule(s) passed"
+RULES
 printf '#!%s\nexit 0\n' "$BASH" >"$work/region-drawn-check.sh"
 chmod +x "$work/render-rules" "$work/region-drawn-check.sh"
 : >"$work/regions.cr"
 
-for name in ok noshot nonzero blank nomanifest stale shaderlog bigseed bigseed-under; do
+for name in ok noshot nonzero blank nomanifest stale shaderlog bigseed bigseed-under misaimed rulesred pixelmoved pixelplain; do
   : >"$work/expect/$name.rules"
   cp "$fix/drawn.png" "$work/golden/$name.png"
 done
+# The two pixel-only cases compare against the moved frame.
+cp "$fix/moved.png" "$work/golden/pixelmoved.png"
+cp "$fix/moved.png" "$work/golden/pixelplain.png"
 # `norules` deliberately has no .rules file.
 cp "$fix/drawn.png" "$work/golden/norules.png"
 
@@ -100,8 +114,8 @@ head -c 131054 /dev/zero | tr '\0' 'x' >"$work/seed/bigseed-under.sql"
 # One harness run over one scenario. Prints the harness's output to
 # "$work/<case>.log" and returns its exit status.
 run() {
-  local name="$1" out="$2"
-  printf '%s\t-\n' "$name" >"$work/scenarios-$name.tsv"
+  local name="$1" out="$2" script="${3:--}"
+  printf '%s\t%s\n' "$name" "$script" >"$work/scenarios-$name.tsv"
   BURL_UI="$work/burl-ui" SCENARIOS="$work/scenarios-$name.tsv" \
     GOLDEN_DIR="$work/golden" OUT_DIR="$out" EXPECT_DIR="$work/expect" \
     SEED_DIR="$work/seed" RENDER_RULES="$work/render-rules" \
@@ -111,9 +125,9 @@ run() {
 }
 
 failures=0
-expect() { # case, wanted rc (0 or nonzero), a line its output must contain
+expect() { # case, wanted rc (0 or nonzero), a line its output must contain, [script]
   local name="$1" want="$2" line="$3" rc
-  run "$name" "$work/out-$name"
+  run "$name" "$work/out-$name" "${4:--}"
   rc=$?
   if [ "$want" = 0 ] && [ "$rc" -ne 0 ]; then
     echo "FAIL case $name: harness exited $rc, wanted 0"; failures=$((failures + 1))
@@ -137,6 +151,25 @@ expect norules 1 "FAIL norules: no .rules at $work/expect/norules.rules"
 expect bigseed 1 "FAIL bigseed: seed is 131055 bytes, over the 131054"
 expect bigseed-under 0 "1 render scenario(s) passed"
 expect shaderlog 0 "1 render scenario(s) passed"
+
+# #464(b): a scenario driving a coordinate step that fails a semantic rule
+# names the step beside the failure. The control fails the same rule with
+# no coordinate step, and must not grow the line.
+expect misaimed 1 "this scenario drives click:650:277 -- a click that lands elsewhere fails as content (#464)" "expand-all,click:650:277,type:a,escape"
+if expect rulesred 1 "FAIL rulesred: region rules" "expand-all,type:x:1:2y" \
+   && grep -qF "this scenario drives" "$work/rulesred.log"; then
+  echo "FAIL case rulesred: a failure with no coordinate step named one"; failures=$((failures + 1))
+fi
+
+# The same on a pixel-only failure (burl-fb's ruling on 7d0feeda): the
+# rules pass and the golden differs, and a moved click shows as pixels as
+# often as as content. `split-drag:x` has one coordinate and counts. The
+# control differs on pixels with no coordinate step and stays silent.
+expect pixelmoved 1 "this scenario drives split-drag:300 -- a click that lands elsewhere fails as content (#464)" "expand-all,split-drag:300"
+if expect pixelplain 1 "pixel(s) differ from golden" "expand-all,type:a" \
+   && grep -qF "this scenario drives" "$work/pixelplain.log"; then
+  echo "FAIL case pixelplain: a pixel failure with no coordinate step named one"; failures=$((failures + 1))
+fi
 
 # #422: a first run that captures, then a second run into the SAME
 # output directory in which the capture does not happen. The second must

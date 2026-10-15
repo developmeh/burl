@@ -289,6 +289,44 @@ clean() { env -i "${clean_env[@]}" HOME="$instrument_home" "$@"; }
 # moving on. (Reading the misattributed version costs real time: it is
 # self-consistent, and `grep -A $name` hands you the next scenario's
 # rules.)
+# #464(b): the coordinate steps a scenario's script drives, as written,
+# space-separated. A click aimed by pixel that lands on something else
+# after a layout move does not fail as a miss; it fails as content
+# (`tasks-hidden` read `completed_tasks: expected "hidden", got "shown"`,
+# which looks like re-flow), and the obvious response, updating the rule,
+# records the broken gesture as correct. Named beside the failure, the
+# coordinate is the first thing read, whether the failure is a rule or
+# the pixels alone (burl-fb's ruling on 7d0feeda: a moved click shows as
+# pixels as often as as content).
+#
+# Which steps count is a list, not a shape: every step in
+# `app_script.cr`'s grammar whose arguments include a position on the
+# screen, enumerated from its `starts_with?` arms (burl-ff on 7d0feeda
+# found `split-drag:x`, one coordinate, missed by the first version's
+# two-integer pattern). Steps that take a row (`remark-*:`, `line-hover:`,
+# `annotate:`, `remote-*:`), a width (`context-split-drag:w`), a time
+# (`tree-release:after`, `wait:`), a path or text are not positions. A
+# new positional step belongs on this list.
+COORDINATE_STEPS=" add-cursor calendar-wheel click context-wheel decorate-pointer drag drag-hover guidance-wheel matrix-drag matrix-drag-hover matrix-wheel pointer read-select right-click select split-drag tree-move tree-press "
+coordinate_steps() {
+  local steps step out=""
+  IFS=, read -ra steps <<<"$1"
+  for step in "${steps[@]}"; do
+    [[ "$step" == *:* ]] || continue
+    if [[ "$COORDINATE_STEPS" == *" ${step%%:*} "* ]]; then
+      out+="${out:+ }$step"
+    fi
+  done
+  printf '%s' "$out"
+}
+say_coordinate_steps() {
+  local coords
+  coords="$(coordinate_steps "$1")"
+  if [ -n "$coords" ]; then
+    echo "    this scenario drives $coords -- a click that lands elsewhere fails as content (#464)"
+  fi
+}
+
 rules_out=""
 flush_rules() {
   if [ -n "$rules_out" ]; then
@@ -757,6 +795,7 @@ while IFS=$'\t' read -r name script frames window || [ -n "${name:-}" ]; do
          "${EXPECT_DIR:-}/$name.rules" 2>&1); then
       echo "FAIL $name: region rules"
       flush_rules
+      say_coordinate_steps "$script"
       scenario_failed=1
     fi
   fi
@@ -889,6 +928,7 @@ while IFS=$'\t' read -r name script frames window || [ -n "${name:-}" ]; do
     echo "FAIL $name: $diff_pixels pixel(s) differ from golden (allowed $MAX_DIFF_PIXELS)"
     echo "    actual: $actual"
     echo "    diff:   $OUT_DIR/$name.diff.png"
+    say_coordinate_steps "$script"
     # Two boxes, because they answer two questions and #547 turned on
     # somebody reading one as the other -- a count of 1164 printed
     # beside a `0x0` box.
