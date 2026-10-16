@@ -59,6 +59,23 @@ class Burl::UI::App
   def bw_matrix_visible? : Bool
     matrix_view_visible?
   end
+
+  def bw_say_status!(message : String) : Nil
+    say_status!(message)
+  end
+
+  # The frames a status has been up, without drawing them.
+  def bw_advance!(frames : Int32) : Nil
+    @frame += frames
+  end
+
+  # A host bound to a free loopback port and never listening: the
+  # footer's serving line reads only its address and its gate.
+  def bw_serve! : Burl::Serve::Host
+    host = Burl::Serve::Host.new(@db, log: nil)
+    host.bind("127.0.0.1", 0)
+    @serve_host = host
+  end
 end
 
 private BOUND_MS = 100
@@ -122,6 +139,55 @@ describe "a person's write under a held lock (plan 285, lane-busywrites)" do
       notes.find(note.id).not_nil!.title.should eq("Old")
       app.bw_step("rename-commit")
       notes.find(note.id).not_nil!.title.should eq("New")
+      # The retry landed, so the refusal is no longer true and must not
+      # stay up, in the error ink, for its 150 frames (burl-ff F2).
+      app.bw_status.to_s.should_not contain("could not rename")
+      app.footer_file_error?.should be_false
+    end
+  end
+
+  # A retry that lands takes back only its own refusal. A message said
+  # since is not the refusal, and stays (burl-ff F2).
+  it "a rename that lands leaves a message said after its refusal alone" do
+    with_app do |db, notes, _|
+      note = notes.create(nil, "Old", "body")
+      app = app_on(db, notes, note)
+      app.bw_step("rename")
+      app.bw_step("select-all")
+      app.bw_step("type:New")
+      holding_lock(db) { app.bw_step("rename-commit") }
+      app.bw_status.to_s.should contain("could not rename")
+      app.bw_say_status!("something else")
+      app.bw_step("rename-commit")
+
+      notes.find(note.id).not_nil!.title.should eq("New")
+      app.bw_status.should eq("something else")
+    end
+  end
+
+  # A live refusal ranks ahead of the serving line. It shows in the error
+  # ink for its 150 frames, and then the serving line is back (burl-ff F1,
+  # accepted by the coordinator 2026-10-16).
+  it "a refusal while serving shows over the serving line, which returns after it" do
+    with_app do |db, notes, _|
+      note = notes.create(nil, "Doc", "body")
+      app = app_on(db, notes, note)
+      host = app.bw_serve!
+      begin
+        app.footer_file_details.should start_with("serving 127.0.0.1:")
+        notes.set_body(note.id, "edited")
+        app.bw_mark_tail!
+        holding_lock(db) { app.bw_step("save") }
+
+        app.footer_file_details.should eq("could not save - another program is writing")
+        app.footer_file_error?.should be_true
+
+        app.bw_advance!(Burl::UI::App::LINK_STATUS_FRAMES)
+        app.footer_file_details.should start_with("serving 127.0.0.1:")
+        app.footer_file_error?.should be_false
+      ensure
+        host.close
+      end
     end
   end
 
@@ -224,6 +290,7 @@ describe "a person's write under a held lock (plan 285, lane-busywrites)" do
 
       ms.should be < BOUND_MS
       app.bw_status.to_s.should contain("could not save")
+      app.footer_file_error?.should be_true
       app.bw_tail_dirty?.should be_true
     end
   end

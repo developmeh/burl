@@ -1102,8 +1102,7 @@ module Burl
       private def attach_refused?(path : String) : Bool
         return false unless editor_refused?
         title = @tree.selected_row.try(&.item.title) || ""
-        @link_status = Footer.attach_refused(File.basename(path), title)
-        @link_status_frame = @frame
+        say_refusal!(Footer.attach_refused(File.basename(path), title))
         true
       end
 

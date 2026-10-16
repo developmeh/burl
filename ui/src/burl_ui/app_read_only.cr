@@ -147,7 +147,7 @@ module Burl
       # written, without a list of edit controls.
       def note_archived_refusal!(refused : Burl::ReadOnly::Refused) : Nil
         write = refused.write
-        say_status!(write ? Footer.archived_refused(ARCHIVED_VERBS[write], refused.title) : Footer.archive_create_refused)
+        say_refusal!(write ? Footer.archived_refused(ARCHIVED_VERBS[write], refused.title) : Footer.archive_create_refused)
       end
 
       # What the footer calls each refused write. Only the refused ones
@@ -179,7 +179,7 @@ module Burl
       private def gesture_refused?(verb : String) : Bool
         if archived_selection?
           title = @tree.selected_row.try(&.item.title) || ""
-          say_status!(Footer.archived_refused(verb, title))
+          say_refusal!(Footer.archived_refused(verb, title))
           true
         else
           held_elsewhere?
@@ -194,31 +194,28 @@ module Burl
       # one step earlier, with the same words.
       private def add_file_refused? : Bool
         return false unless editor_refused?
-        say_status!(Footer.archived_refused("attach a file", @tree.selected_row.try(&.item.title) || ""))
+        say_refusal!(Footer.archived_refused("attach a file", @tree.selected_row.try(&.item.title) || ""))
         true
       end
 
-      # A body flush the backend refused because the note is archived --
-      # by another program, while this buffer held unsaved typing (burl-ff,
-      # plan 285's break pass: master flushed it INTO the archived note,
-      # and the first build of this slice dropped it silently, the editor
-      # left open and the footer stuck on "cannot read it yet").
-      #
-      # F3's shape (`#drop_remark_for_lost_line!`): the typing is not
-      # written and not lost. The whole buffer goes to the clipboard, the
-      # footer says so, and the buffer is reloaded from the file, so the
-      # screen shows what the note holds and nothing is left pending for
-      # an autosave that can only be refused again. The caller leaves
-      # `EditBody`; the `@mode` write stays in `app.cr`.
+      # A body flush the backend refused because another program archived
+      # the note while this buffer held unsaved typing. The typing is
+      # neither written into the archived note nor lost: the whole buffer
+      # goes to the clipboard, the footer says so in the error ink, and the
+      # buffer is reloaded from the file. The screen then shows what the
+      # note holds, and nothing is left pending for an autosave that can
+      # only be refused again (the shape of `#drop_remark_for_lost_line!`;
+      # burl-ff's break pass on plan 285). The caller leaves `EditBody`;
+      # the `@mode` write stays in `app.cr`.
       private def keep_refused_buffer!(refused : Burl::ReadOnly::Refused) : Nil
-        # Nothing unsaved -- a caller that flushes unconditionally, like a
-        # remark's commit (burl-ff's R1): there is no typing to keep, and
+        # Nothing unsaved, as when a remark's commit flushes
+        # unconditionally (burl-ff R1): there is no typing to keep, and
         # the clipboard is the person's, so it is left alone and the
-        # footer gives the plain refusal.
+        # footer says only the refusal.
         return note_archived_refusal!(refused) unless @body_autosaver.dirty?
         text = @body_editor.text
         RaylibWidgets::Clipboard.write(text) unless text.strip.empty?
-        say_status!(Footer.archived_unsaved(refused.title))
+        say_refusal!(Footer.archived_unsaved(refused.title))
         @body_autosaver.saved
         reload_body_from_tree!
       end
