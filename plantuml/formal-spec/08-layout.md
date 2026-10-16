@@ -842,6 +842,15 @@ tab `a b` and no second label; `group a [b]` has tab `a` and `[b]`.
   in one group, `+ 25` a level deeper; `n0`'s created column at
   `C_A + 50` two levels deep, where master drew it at `C_A + 32.575`
   with the outer frame over A's lifeline.
+- **A message with a note, in a group** (T172): the bar a message opens
+  pushes the next column as it does for a bare message, whatever note
+  the message carries. In 1.2026.8 the activation is its own life event.
+  `stableMaxX` counts it, and never counts the `CommunicationTileNoteLeft`
+  the message and a left note make. So `A -> B ++ : open` / `note left : n`
+  in a group puts C at the bar's right edge + 25, as without the note:
+  5 further right than the shard drew it, and 23 at two groups deep. A
+  note on the right was already drawn right, through the note's own
+  edge (`CommunicationTileNoteRight` is in `stableMaxX`).
 - **nesting:** an inner frame sits `16 + 3 = 19` inside its parent on
   the left and `16 + 9 = 25` on the right when it is the widest child
   (T39: outer left 13, inner 32; inner right 173.529, outer 198.529).
@@ -11618,6 +11627,103 @@ path M26.473,111.774 L26.473,138.774 L55.473,138.774 L55.473,121.774 L45.473,111
 path M45.473,111.774 L45.473,121.774 L55.473,121.774 L45.473,111.774 w=0.5
 text x=32.473 y=130.671 len= fs=13 "n"
 line 46.473,78.274 -> 40.99,111.774 dashed
+```
+
+### T172. A note on a bar-opening message inside a group: the next column clears the bar (1.2026.8)
+
+A15's note bullet. Measured 2026-10-16 by burl-p8 (lane-puml-groupnote) on the 1.2026.8 jar (`149874a`), all exit 0, among `participant A`, `B`, `C`. Each shows the canvas and C's lifeline, the column the bar pushes. `pl`, `plm`, `plw` and `pl2` differ on master `a120c9ff` and are drawn right now. `pr`, `po`, `ml` and `np` (a note right or over, a plain message, no note) and `pll` (the bar on the sender) were already right. burl-ff found it (barnote pass, plantuml.burl note 38: grp_pp_l, grp_pp_lml, grp2_pp_l, grp2_pp_lml). Where the bar is closed by a later `deactivate`, its height under the note is the separate 318 backlog item k01m.
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < pl.puml   # 1.2026.8 / 149874a, through heavyslot, exit 0
+  group g
+  A -> B ++ : open
+  note left : n
+  end
+  deactivate B
+  -> canvas 192 192
+  C lifeline x: 169.684
+```
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < plm.puml   # 1.2026.8 / 149874a, through heavyslot, exit 0
+  group g
+  A -> B ++ : open
+  note left
+  line one
+  line two longer
+  end note
+  end
+  deactivate B
+  -> canvas 275 210
+  C lifeline x: 253.209
+```
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < plw.puml   # 1.2026.8 / 149874a, through heavyslot, exit 0
+  group g
+  A -> B ++ : open
+  note left : a much wider note text
+  end
+  deactivate B
+  -> canvas 325 192
+  C lifeline x: 302.713
+```
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < pl2.puml   # 1.2026.8 / 149874a, through heavyslot, exit 0
+  group g
+  group h
+  A -> B ++ : open
+  note left : n
+  end
+  end
+  deactivate B
+  -> canvas 236 240
+  C lifeline x: 213.684
+```
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < pr.puml   # 1.2026.8 / 149874a, through heavyslot, exit 0
+  group g
+  A -> B ++ : open
+  note right : n
+  end
+  deactivate B
+  -> canvas 192 192
+  C lifeline x: 169.684
+```
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < po.puml   # 1.2026.8 / 149874a, through heavyslot, exit 0
+  group g
+  A -> B ++ : open
+  note over B : n
+  end
+  deactivate B
+  -> canvas 167 224
+  C lifeline x: 145.167
+```
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < ml.puml   # 1.2026.8 / 149874a, through heavyslot, exit 0
+  group g
+  A -> B : open
+  note left : n
+  end
+  -> canvas 182 192
+  C lifeline x: 159.684
+```
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < np.puml   # 1.2026.8 / 149874a, through heavyslot, exit 0
+  group g
+  A -> B ++ : open
+  end
+  deactivate B
+  -> canvas 153 186
+  C lifeline x: 130.650
+```
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < pll.puml   # 1.2026.8 / 149874a, through heavyslot, exit 0
+  group g
+  B -> A ++ : open
+  note left : n
+  end
+  deactivate A
+  -> canvas 187 192
+  C lifeline x: 164.684
 ```
 
 ## Where burl differs
