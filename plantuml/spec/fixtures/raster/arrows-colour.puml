@@ -1,0 +1,13 @@
+@startuml
+!pragma teoz true
+participant A
+participant B
+A -[#red]-> B : red dotted
+A -[#0000FF]->o B : blue circle
+B -[#green,dashed]->x A : green cross
+A -[#DarkOrange]->> A : self
+[-[#purple]\ A : edge half
+A -[bold]-> B : bold
+A -[#red]> B ++ : open
+return back
+@enduml

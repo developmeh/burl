@@ -140,7 +140,42 @@ module PlantUML::Render
     # (`ComponentRoseArrow.java:202-260`).
     getter barb : DL::Paint { DL::Paint.new(stroke: stroke("arrow", width("arrow"))) }
     getter arrow_cross : DL::Paint { DL::Paint.new(stroke: stroke("arrow", 2.0)) }
-    getter arrow_circle : DL::Paint { DL::Paint.new(fill: "#000000", stroke: stroke("arrow", ArrowEnds::THIN)) }
+    getter arrow_circle : DL::Paint { DL::Paint.new(fill: circle_fill, stroke: stroke("arrow", ArrowEnds::THIN)) }
+
+    # A circle end's fill: the arrow style's black background, through
+    # monochrome like every other paint (`monochrome reverse` fills it
+    # #FFFFFF; burl-ff's arrowcolour pass, 2026-10-16).
+    private def circle_fill : String
+      @skin.mono("#000000")
+    end
+
+    # Everything one message's arrow is painted with. With no colour of
+    # its own, the skin's (the getters above). With one (`-[#c]->`, 08
+    # A5b), every stroke of the arrow and a head's fill take it, through
+    # monochrome, beating ArrowColor and <style>; widths and dashes stay
+    # the skin's, and a circle keeps its black fill
+    # (`AbstractMessage.java:69-70`: the message style's LineColor).
+    record ArrowPaint, head : DL::Paint, shaft : DL::Paint, dotted : DL::Paint, leg : DL::Paint,
+      leg_dotted : DL::Paint, barb : DL::Paint, cross : DL::Paint, circle : DL::Paint
+
+    def arrow(colour : String?) : ArrowPaint
+      return ArrowPaint.new(arrow_head, shaft, dotted, leg, leg_dotted, barb, arrow_cross, arrow_circle) unless colour
+      c = @skin.mono(colour)
+      # A stroke of none writes no dash (a106: `-[#transparent]->` is
+      # `stroke:none` with no stroke-dasharray).
+      st = ->(w : Float64, d : Array(Float64)?) { DL::Stroke.new(c, w, c == DL::NONE ? nil : d) }
+      w = width("arrow")
+      ArrowPaint.new(
+        head: DL::Paint.new(fill: c, stroke: st.call(1.0, nil)),
+        shaft: DL::Paint.new(stroke: st.call(w, dash(@skin.dash("arrow")))),
+        dotted: DL::Paint.new(stroke: st.call(w, dash(@skin.dash("arrow")) || [2.0, 2.0])),
+        leg: DL::Paint.new(stroke: st.call(w, nil)),
+        leg_dotted: DL::Paint.new(stroke: st.call(w, [2.0, 2.0])),
+        barb: DL::Paint.new(stroke: st.call(w, nil)),
+        cross: DL::Paint.new(stroke: st.call(2.0, nil)),
+        circle: DL::Paint.new(fill: circle_fill, stroke: st.call(ArrowEnds::THIN, nil)),
+      )
+    end
 
     # ---- notes
 

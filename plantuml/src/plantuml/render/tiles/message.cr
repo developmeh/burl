@@ -208,7 +208,6 @@ module PlantUML::Render
     def self.check(m : Message) : Nil
       a = m.arrow
       line = m.line_number
-      raise Refused.new("an arrow colour", line) if a.color
       raise Refused.new("a hidden arrow", line) if a.hidden?
       raise Refused.new("a slanted arrow", line) unless a.inclination == 0
       raise Refused.new("an activation on a message", line) if (m.activation || m.activates? || m.deactivates? || m.creates? || m.destroys?) && !accepts_activation?
@@ -216,6 +215,17 @@ module PlantUML::Render
       raise Refused.new("a multicast message", line) unless m.multicast.empty?
       raise Refused.new("a message's stereotype or link", line) if m.stereotype || m.url
       label(m.label, line)
+    end
+
+    # A message's own colour (08 A5b): the last `#` token of its bracket
+    # (`withColor` per token, `CommandArrow.java:482-499`), parsed as the
+    # skin parses a colour; nil when it has none. `dashed`, `dotted` and
+    # `bold` are not colours: the parser reads the first two into the line
+    # style, and the third changes nothing. A return's own `#c` beats the
+    # colour of the arrow it reuses (`CommandReturn.java:121-123`).
+    def self.colour(m : Message) : String?
+      token = (m.arrow.color || "").split(',').reverse!.find(&.strip.starts_with?('#'))
+      token.try { |t| Colour.parse(t, "an arrow colour", m.line_number) }
     end
 
     def self.label(label : String?, line : Int32) : Nil
@@ -247,6 +257,11 @@ module PlantUML::Render
 
     def tip_x : Float64
       head[1][0]
+    end
+
+    # The message's own arrow colour, or nil for the skin's (08 A5b).
+    def colour : String?
+      MessageTile.colour(@message)
     end
   end
 

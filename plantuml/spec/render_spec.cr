@@ -619,7 +619,6 @@ describe PlantUML::Render::Layout do
     "@startuml\nA -> B ++ #automatic : x\n@enduml"                                                                                             => "a coloured activation #automatic",
     "@startuml\nA -> B : x\nactivate B #automatic\n@enduml"                                                                                    => "a coloured activation #automatic",
     "@startuml\nA -> B ++ : w\nA -> B ++ : x\ndeactivate B\ndestroy B\n@enduml"                                                                => "a deactivate and a destroy on a message that opens a bar while another is open",
-    "@startuml\nA -> B ++ : x\nreturn #red y\n@enduml"                                                                                         => "an arrow colour",
     "@startuml\nA -> B ++ : x\nB -> C : z\n& return y\n@enduml"                                                                                => "a parallel return",
     "@startuml\nA -> B : x\nnewpage\ncreate C\nA -> C : y\n@enduml"                                                                            => "a create in a diagram with newpage",
     "@startuml\n!pragma teoz false\nA -> B\n@enduml"                                                                                           => "!pragma teoz false",
