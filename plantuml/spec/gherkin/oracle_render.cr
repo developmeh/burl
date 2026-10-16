@@ -163,6 +163,7 @@ module OracleRender
     "participant A\nparticipant B\nA ->>(10) B : m",
     "participant A\nparticipant B\nA (5)<->(5) B : x",
     "participant A\nparticipant B\nA ->(10) B ++ : m\nreturn r",
+    "participant A\nparticipant B\nA (5)<->> B : m",
   ]
 
   def self.source(body : String) : String

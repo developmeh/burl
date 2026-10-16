@@ -617,13 +617,17 @@ class OracleGeometry < GeometrySteps::Geometry
   # the dropped one, so it joins the message whose heads it reaches by its
   # far end; and a rotated head (no y repeated) joins the head drawn before
   # it while the message has no shaft or label yet, as `<->(10)`'s right
-  # head follows its level left one. Before, each landed on a leg of its
-  # own and F1 refused the page (the corpus's c0245, c0304, c0344;
+  # head follows its level left one. So does an async head's first stroke,
+  # from the dropped tip, after a level filled head (`(5)<->>`, burl-3a's
+  # population: x_fwd_02520 and kin); the second stroke and the shaft then
+  # meet it on its tip's leg. Before, each landed on a leg of its own and
+  # F1 refused the page (the corpus's c0245, c0304, c0344;
   # lane-puml-f1slant, 2026-10-16).
   private def slant_join?(n : OracleSvg::Node, c : Drawn) : Bool
     case n.name
     when "line"
-      n["x1"] != n["x2"] && n["y1"] != n["y2"] && c.leg?(n.f("y2"))
+      n["x1"] != n["x2"] && n["y1"] != n["y2"] &&
+        (c.leg?(n.f("y2")) || (!c.texts? && c.shapes.none?(&.name.==("line"))))
     when "polygon"
       rotated?(n) && !c.texts? && c.shapes.none?(&.name.==("line"))
     else

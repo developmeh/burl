@@ -497,7 +497,7 @@ describe "oracle features" do
   # end moved 0.6 down, or any shape moved 0.6 right, fails naming message 1
   # (or, parted from its arrow, in the reader).
   it "reads a slanted arrow whole, and fails on any of its shapes moved" do
-    {"A ->(10) B : m" => 2, "A (10)<- B : m" => 2, "A ->>(10) B : m" => 3, "A (5)<->(5) B : x" => 3, "A <->(10) B" => 3}.each do |body, n|
+    {"A ->(10) B : m" => 2, "A (10)<- B : m" => 2, "A ->>(10) B : m" => 3, "A (5)<->(5) B : x" => 3, "A <->(10) B" => 3, "A (5)<->> B : m" => 4}.each do |body, n|
       src = "@startuml\n!pragma teoz true\nparticipant A\nparticipant B\n#{body}\n@enduml"
       d = PlantUML.parse(src)
       svg = OracleRender.shard_svg(src)
