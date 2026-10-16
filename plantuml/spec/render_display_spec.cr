@@ -7,7 +7,13 @@ require "./svg_geometry"
 # for every participant, and a quoted name with `\n` in every kind. Each
 # fixture is a probe's source (`o8/display-*.puml`) and 1.2026.8's own SVG
 # of it (`o8/display-*.svg`), recorded 2026-10-16 from the jar at
-# `149874a` with the oracle's fonts.conf.
+# `149874a` with the oracle's fonts.conf. `display-ws-*` and
+# `display-eq-*` (lane-puml-displaystrip) are display lines with blanks
+# around them and a line of `=`s: 1.2026.8 removes the indentation every
+# line shares (`BlocLines.removeEmptyColumns`) and keeps every other
+# blank. The parser trimmed each line until 2026-10-16, and drew `  ab`
+# under `wide line` 3.64 left of where 1.2026.8 does (plantuml.burl note
+# 37, `displaystrip-probes-2026-10-16.tar.gz`).
 module DisplaySpec
   DIR = Path[__DIR__, "fixtures", "render", "o8"]
 
@@ -30,7 +36,7 @@ end
 
 describe "a participant's display and multi-line name" do
   it "has the fixtures it was measured on" do
-    DisplaySpec.names.size.should eq(36)
+    DisplaySpec.names.size.should eq(55)
   end
 
   DisplaySpec.names.each do |name|
@@ -52,10 +58,35 @@ describe "a participant's display and multi-line name" do
     "participant c1 [\n== //i//\n]\nc1 -> B : m"          => "creole bold italic in a participant name",
     "participant c1 [\n**open\n]\nc1 -> B : m"            => "a creole bullet in a participant name",
     "participant \"x %autonumber% z\" as c1\nc1 -> B : m" => "%autonumber% in a participant name",
+    # A heading after a blank: 1.2026.8 draws `  = h` and ` ==` as text, and
+    # the check reads them as a heading, as it does in every element's text.
+    "participant c1 [\nwide line\n  = h\n]\nc1 -> B : m" => "creole strike-through, a heading or a separator in a participant name",
+    "participant c1 [\nx\n ==\ny\n]\nc1 -> B : m"        => "creole strike-through, a heading or a separator in a participant name",
   }.each do |body, construct|
     it "refuses #{body.gsub("\n", " / ")} as #{construct}" do
       e = expect_raises(PlantUML::Render::Refused, construct) { DisplaySpec.svg("@startuml\n#{body}\n@enduml\n") }
       e.line_number.should eq(2)
+    end
+  end
+
+  # A line indented with a tab: 1.2026.8 draws `ab` 14.56 right of where
+  # `ab` alone is, a tab's advance the measure has no glyph for.
+  it "refuses a display line indented with a tab as text the measure cannot size" do
+    expect_raises(PlantUML::Render::Refused, "text the measure cannot size") do
+      DisplaySpec.svg("@startuml\nparticipant c1 [\nwide line\n\tab\n]\nc1 -> B : m\n@enduml\n")
+    end
+  end
+
+  # A block with no line, which 1.2026.8 fails on, and one whose lines
+  # come to one empty line, which it draws with no name in a narrower head.
+  {
+    "participant c1 [\n]"       => "a `participant ... [` block with no lines; the reference implementation rejects it",
+    "participant c1 [\n    \n]" => "a `participant ... [` block of one blank line",
+  }.each do |body, detail|
+    it "keeps #{body.gsub("\n", " / ")} from the drawing: #{detail}" do
+      d = PlantUML.parse("@startuml\n#{body}\nc1 -> B : m\n@enduml\n")
+      u = d.unsupported.first
+      {u.construct, u.detail, u.line_number}.should eq({"participant", detail, 2})
     end
   end
 

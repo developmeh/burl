@@ -1,0 +1,8 @@
+@startuml
+participant A [
+x
+==a
+y
+]
+A -> B : m
+@enduml

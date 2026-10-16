@@ -1,0 +1,8 @@
+@startuml
+participant c1 [
+  x y
+    **b**   
+  x y 
+]
+c1 -> B : m
+@enduml
