@@ -351,11 +351,16 @@ module PlantUML
       @elements << ParticipantDecl.new(number, raw, participant)
     end
 
-    # `participant Foo [` ... `]`: the lines up to the closing `]`, each
-    # trimmed, are the display. Text before the `]` on the closing line
-    # is dropped, as the oracle drops it. A block that never closes is
-    # refused on its opening line, and the lines after it are read as
-    # ordinary lines.
+    # `participant Foo [` ... `]`: the lines up to the closing `]` are the
+    # display, less the indentation they share (`without_empty_columns`)
+    # and nothing else: a line's other blanks are kept. `  ab` under
+    # `wide line` is centred with its blanks and drawn 3.64 right of `ab`,
+    # `ab  ` 3.64 left of it, and `  = h` there is text, not a heading
+    # (burl-44, 2026-10-16; until then each line was trimmed here, a wrong
+    # picture for every line with a blank at an edge). Text before the
+    # `]` on the closing line is dropped, as the oracle drops it. A block
+    # that never closes is refused on its opening line, and the lines
+    # after it are read as ordinary lines.
     private def declaration_block(m : Regex::MatchData, raw, number, lines, index) : Int32
       stop = (index...lines.size).find { |i| lines[i].strip.starts_with?("@end") } || lines.size
       close = (index...stop).find { |i| DECL_BLOCK_END.matches?(lines[i].strip) }
@@ -375,7 +380,16 @@ module PlantUML
         return close + 1
       end
 
-      body = lines[index...close].map(&.strip)
+      body = without_empty_columns(lines[index...close])
+      # No line between `[` and `]`: 1.2026.8 fails on it (exit 200, an
+      # IllegalArgumentException). One line that is empty, or blanks alone:
+      # it draws no name and a head one blank narrower than the shard's,
+      # where two or more such lines are each a blank, as here (2026-10-16).
+      if body.empty? || body == [""]
+        detail = body.empty? ? "a `participant ... [` block with no lines; the reference implementation rejects it" : "a `participant ... [` block of one blank line"
+        unsupported(number, raw, "participant", body.empty? ? Unsupported::Reason::OutOfScope : Unsupported::Reason::NotImplemented, detail)
+        return close + 1
+      end
       participant = Participant.new(
         name: body.join("\n"), id: id, order: m["order"]?.try(&.to_i),
         stereotype: m["stereo"]?.try(&.[2..-3]), declared: true,
@@ -384,6 +398,17 @@ module PlantUML
       @participants << participant
       @elements << ParticipantDecl.new(number, raw, participant)
       close + 1
+    end
+
+    # `BlocLines.removeEmptyColumns` (`CommandParticipantMultilines.java:143`):
+    # while every line that is not empty starts with a space or a tab,
+    # each such line loses its first character. An empty line is passed
+    # over, and a line of blanks alone may become one.
+    private def without_empty_columns(body : Array(String)) : Array(String)
+      while body.any? { |l| !l.empty? } && body.all? { |l| l.empty? || l[0].in?(' ', '\t') }
+        body = body.map { |l| l.empty? ? l : l[1..] }
+      end
+      body
     end
 
     # A line with a hyphenated unquoted name that no other command read:
