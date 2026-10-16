@@ -60,15 +60,15 @@ Through the MCP tools alone, an assistant only reports: it can say what a drain 
 ## What an assistant cannot do
 
 - **Answer a write conflict.** When two writers change the same line at once, the assistant can list the line and show base, mine and theirs, but only you decide, in the gutter.
-- **Write remarks.** Remarks are yours; the assistant can only read them.
-- **Accept guidance.** Only you can agree to rules written for the assistant (next section).
-- **Answer your questions.** It asks; you answer.
+- **Write remarks.** Remarks are yours; the assistant can only read them. No tool or `burl-backend` command writes one.
+- **Accept guidance.** The MCP tools have no way to accept rules written for the assistant; you accept them in burl or with `burl-backend guidance` (next section). An assistant with a shell can run that command too, so accept only guidance you have read.
+- **Answer your questions.** It asks and reads your answers, and no tool answers one. Its line-editing tools can still tick a checkbox like any other text, so a question counts as answered by you only if you ticked it.
 
 ## Write guidance for an assistant
 
 Guidance is a set of rules attached to a note, for any assistant that works in that note or below it. The rules apply to every descendant, travel inside the `.burl` file, and have no effect until someone accepts them on this machine.
 
-To write guidance, open the note and find GUIDANCE in the [context column](notebooks-and-tree.md#the-parts-of-the-window). Press `[show]` to open an empty box and type the rules. `[hide]` closes the box. Guidance is shown on demand; nothing is remembered when you leave the note.
+To write guidance, open the note and find GUIDANCE in the [context column](notebooks-and-tree.md#the-parts-of-the-window). Press `[ show ]` to open an empty box and type the rules. `[ hide ]` closes the box. Guidance is shown on demand; nothing is remembered when you leave the note.
 
 The assistant reads the guidance that governs a note before it works there. Guidance on a note's ancestors applies too. If any of it is not yet accepted, the assistant gets none of the guidance and is told which note is blocked, because a partial set of rules would be a different set.
 

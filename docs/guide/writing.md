@@ -34,7 +34,7 @@ Ctrl/Cmd+G opens **Find** (the F10 menu's name for it): type a title to jump to 
 
 ## Reflow
 
-While editing, the REFLOW section of the context column wraps the selected text to a column (72 by default) or unwraps it.
+While editing a markdown note, the REFLOW section of the context column wraps the selected text, or the paragraph under the caret, to a column (72 by default) or unwraps it. Other formats have no REFLOW section.
 
 ## Tab width and wrapping
 

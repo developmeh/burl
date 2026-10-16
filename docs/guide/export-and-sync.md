@@ -31,7 +31,7 @@ In the same panel, type the host's address and code and click **Pull**, then **F
 
 ## Bring changes back
 
-Menu F10 > **Import from a copy...** and choose a copy of this notebook (one made with **Save as...**, one pulled from a host, or a plain file copy). A preview shows what would change. Nothing merges until you click **Apply**. Changes that cannot be combined are queued; menu F10 > **Resolve conflicts (N)** lets you pick **Keep mine**, **Take theirs**, or edit the text. There is no "keep both" option.
+Menu F10 > **Import from a copy...** and choose a copy of this notebook (one made with **Save as...**, one pulled from a host, or a plain file copy). A preview shows what would change. Nothing merges until you click **Apply**. Changes that cannot be combined are queued; menu F10 > **Resolve conflicts (N)** lets you pick **Keep mine**, **Take theirs**, or edit the text. There is no "keep both" option. Without the window, `burl-backend merge` applies the copy and `burl-backend resolve` takes `mine` or `theirs` for each queued conflict.
 
 Step by step: [Reintegrate a copy](../how-to/reintegrate-a-copy.md).
 

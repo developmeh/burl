@@ -9,7 +9,10 @@ burl-ui keeps one preferences file, outside every `.burl`:
 
     ~/.config/burl/settings.json
 
-on Linux, or `$XDG_CONFIG_HOME/burl/settings.json` if you've set that.
+on Linux, or `$XDG_CONFIG_HOME/burl/settings.json` if you've set that. On
+macOS it is `~/Library/Application Support/burl/settings.json`, and
+`$XDG_CONFIG_HOME` wins there too. Below, `~/.config/burl/` means that
+directory on either system.
 It is deliberately **not** stored in the database you have open. Font
 size, theme, autosave interval and the rest describe the person sitting
 at the keyboard, not the notebook — two people opening the same shared
@@ -49,7 +52,7 @@ over the network — they're created on first use, not present by default.
 | `autosave_interval_seconds` | 30 | 5–600 | how long continuous editing may run before `Database#save` runs anyway. `#save` rebuilds the whole lean tail (ADR-0011) — it's O(every note), not O(what changed), which is why the floor is 5s rather than 1s |
 | `save_on_close` | true | bool | whether quitting runs a full `#save` for a database with unsaved changes. **Does not gate the edit itself** — the in-memory body always lands in SQLite via a single `UPDATE` on the way out; turning this off costs the *derived* tail's freshness, not any note's text |
 | `wrap_at` | `"window"` | `window`, `60`, `80`, `100` | where the body pane wraps: the pane's own width, or a fixed column count |
-| `theme` | `"burl"` | `burl`, `solarized-light`, `one-light`, `custom` | which palette the text draws in. `custom` is a real, persistent fourth scheme — editing it (via the theme editor) is the only way back to your own colours after trying one of the other three |
+| `theme` | `"burl"` | `burl`, `solarized-light`, `one-light`, `custom` | which palette the text draws in. `custom` is a real, persistent fourth scheme — editing it (via the theme editor) is the only way back to your own colors after trying one of the other three |
 | `fill_columns` | 72 | 20–200 | the reflow width for hard-wrap (ticket #229's fill command), independent of `wrap_at` |
 | `attachment_link_threshold_mb` | 50 | 1–64 | attachments above this size are stored as a link rather than embedded |
 | `tab_size` | 4 | 1–8 | how wide a tab renders |
@@ -57,9 +60,17 @@ over the network — they're created on first use, not present by default.
 | `spellcheck` | true | bool | whether the spellcheck layer runs (ADR-0022) |
 | `composite_frames` | true | bool | **"Slow when idle" in the panel.** Whether idle frames are reused instead of redrawn (#324/#326) — see the trap below |
 | `idle_fps` | 15 | 1–60 | the frame rate while idle. Does nothing while `composite_frames` is off |
-| `custom_theme` / `custom_theme_parent` | — | — | the `custom` scheme's sixteen hex colours, and which shipped scheme it was forked from, for attribution |
+| `custom_theme` / `custom_theme_parent` | — | — | the `custom` scheme's seventeen hex colors (a file holding the older sixteen still loads), and which shipped scheme it was forked from, for attribution |
+| `custom_theme_burl01` / `custom_theme_burl02` | unset | `#rrggbb` | the `custom` scheme's chrome dark ink and error ink, which are not among the seventeen colors. Unset until the theme editor chooses them |
 | `recent_paths` | — | — | the *Open recent* list; entries that no longer exist on disk are filtered out when read, not deleted from the file |
-| `window_width` / `window_height` | 1440×900 | ≥500×300 | the window's last non-maximised size — see below |
+| `window_width` / `window_height` | 1440×900 | ≥500×300 | the window's last non-maximized size — see below. Absent from the file until a window has been seen at a size |
+| `window_maximized` | unset (read as false) | bool | whether the window was maximized when burl last closed. The size above stays the restored size |
+| `context_pane_width` | 220 | 170–700 | the width in pixels of the CONTEXT column, written when you drag its edge. A narrow window can grant less than the stored width |
+| `context_section_rows` | `{}` | region id → 1–200, or 0 for all | how many rows each bounded CONTEXT section shows, keyed by region id such as `context.backlinks`. A section with no entry shows 5; its header's right-click menu offers 5, 10, 20 and all |
+| `svg_origins` | `{}` | — | for each SVG attached from this machine, the folder it came from, so the CONTEXT column's "copy its pictures" row can find the files again. Keyed by notebook path, note id and file name; meaningful on this machine only |
+| `tracing_enabled` | false | bool | whether burl sends traces to a collector. It still needs an endpoint. Set from the settings panel's *Tracing...* entry |
+| `tracing_endpoint` | `""` | a URL | the collector's OTLP/HTTP address, such as `http://lenovo-server:4318` |
+| `tracing_ca_file` | `""` | a path | a CA certificate for the collector. A leading `~` is expanded |
 
 ## The trap: "Slow when idle" and "Idle fps" write different keys
 
@@ -79,8 +90,8 @@ you actually wrote.
 
 burl remembers the window's size — **only its size, deliberately not its
 position** — across sessions, in `window_width`/`window_height`. A
-maximised window records the size it would restore to, not the
-maximised dimensions, so un-maximising doesn't hand you back something
+maximized window records the size it would restore to, not the
+maximized dimensions, so un-maximizing doesn't hand you back something
 huge. A stored size is clamped to the current display with a 500×300
 floor on the way back in, so a size recorded on a bigger monitor degrades
 sensibly on a smaller one rather than opening off-screen.
@@ -95,14 +106,15 @@ burl's 500×300 minimum window some time ago.
 
 ## Environment variable overrides
 
-Four override a `settings.json` key, all of them primarily for the test
-harness and for driving burl from a script rather than for everyday
-configuration — and they do not behave alike. They are not the only
-variables burl-ui reads: the ENVIRONMENT section of `burl-ui(1)`
+The four variables in the table below override a `settings.json` key.
+They exist mostly for the test harness and for driving burl from a
+script, and they do not behave alike. `BURL_TRACE`, `BURL_TRACE_ENDPOINT`
+and `BURL_TRACE_CA_FILE` override the three tracing keys too. burl-ui reads more variables than
+these: the ENVIRONMENT section of `burl-ui(1)`
 (`docs/man/burl-ui.1.scd`) lists every one, including the fonts, the
 dictionary, tracing and the XDG directories.
 
-| variable | shape | behaviour |
+| variable | shape | behavior |
 |---|---|---|
 | `BURL_UI_SETTINGS` | a path | overrides where `settings.json` alone is read from and written to. **It does not touch `device_id`, `shader_trust.json`, `serve_host_key` or `known_hosts`** — those still resolve under the real `~/.config/burl/`. A test or script that needs full isolation must set `XDG_CONFIG_HOME` instead, or it will read and write your real device id and (once it touches the network) write a real host key into your real home directory |
 | `BURL_UI_COMPOSITE` | `0`/`1`/unset | overrides `composite_frames` **in both directions**: `1` forces compositing on, `0` forces it off, unset reads the file. `=0` is the documented way to rule compositing out when a frame looks stale |

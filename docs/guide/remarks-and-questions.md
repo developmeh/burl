@@ -16,7 +16,7 @@ A line with remarks shows an amber mark and a count; click it to open the remark
 
 The ANNOTATIONS section of the context column lists the remarks in the open note; click a row to scroll to its line. The footer shows "N remarked lines".
 
-Remarks carry no author name.
+A remark card shows when it was written, not who wrote it.
 
 ## Answer a question
 

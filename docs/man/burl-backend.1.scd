@@ -10,6 +10,7 @@ burl-backend - headless CLI against a .burl notes database
 *burl-backend* (*report*|*merge*) _PATH_ _COPY_++
 *burl-backend* *conflicts* _PATH_++
 *burl-backend* *resolve* _PATH_ _ID_ (*mine*|*theirs*)++
+*burl-backend* *guidance* _PATH_ _NOTE_ (*show*|*accept*|*unaccept*|*stop*|*unstop*|*enable*|*disable*)++
 *burl-backend* *copies* _PATH_++
 *burl-backend* *forget* _PATH_ _COPY_ID_++
 *burl-backend* *stats* _PATH_++
@@ -17,13 +18,14 @@ burl-backend - headless CLI against a .burl notes database
 *burl-backend* *export* _PATH_ _NOTE_ [--depth=_N_|--depth=all]++
 *burl-backend* *export-html* _PATH_ _DIRECTORY_ [--root=_NOTE_] [--depth=_N_|--depth=all] [--links=relative|absolute] [--base-url=_URL_]++
 *burl-backend* *snapshot* _PATH_ _DESTINATION_ [--without-attachments=true|false]++
-*burl-backend* *serve* _PATH_ [--bind=_ADDRESS_] [--port=_N_]++
+*burl-backend* *serve* _PATH_ [--bind=_ADDRESS_] [--port=_N_] [--receive=true|false]++
 *burl-backend* *roots* _URL_ --code=_NNNNNN_ [--fingerprint=_SHA256:..._]++
 *burl-backend* *fetch* _URL_ _DESTINATION_ --code=_NNNNNN_ [--fingerprint=_SHA256:..._] [--resume=true|false]++
 *burl-backend* *related* _PATH_ _URL_ --code=_NNNNNN_ [--fingerprint=_SHA256:..._]++
 *burl-backend* *pull* _PATH_ _URL_ _DESTINATION_ --code=_NNNNNN_ [--fingerprint=_SHA256:..._] [--resume=true|false]++
 *burl-backend* *absent* _PATH_++
-*burl-backend* *rehydrate* _PATH_ _URL_ --code=_NNNNNN_ [--fingerprint=_SHA256:..._]
+*burl-backend* *rehydrate* _PATH_ _URL_ --code=_NNNNNN_ [--fingerprint=_SHA256:..._]++
+*burl-backend* (*--version*|*-v*)
 
 # DESCRIPTION
 
@@ -38,6 +40,10 @@ _NOTE_ arguments accept either a note's integer id or its 32-character
 stable id. *stats*, *tasks*, *export*, *snapshot* and *absent* write one
 JSON object per line to stdout rather than a table, so their output
 composes with *jq*(1) or a script.
+
+An assistant with a shell can run every verb here, *merge* and
+*resolve* included. That is how a copy is reintegrated from an
+assistant: *burl-mcp*(1) offers no tool that merges or resolves.
 
 # COMMANDS
 
@@ -63,8 +69,7 @@ composes with *jq*(1) or a script.
 *resolve* _PATH_ _ID_ (*mine*|*theirs*)
 	Answer one queued conflict. *mine* writes nothing and discards the
 	incoming side; *theirs* writes the incoming text over the block.
-	There is no way to keep both -- see *burl-mcp*(1)'s note on why
-	that is not an oversight.
+	There is no way to keep both.
 
 *copies* _PATH_
 	List the copies _PATH_ knows about and has reintegrated with
@@ -108,13 +113,28 @@ composes with *jq*(1) or a script.
 	each -- name, size and content hash -- and compacts what that
 	frees (ADR-0037). Use *absent* and *rehydrate* on the result.
 
-*serve* _PATH_ [*--bind=*_ADDRESS_] [*--port=*_N_]
+*serve* _PATH_ [*--bind=*_ADDRESS_] [*--port=*_N_] [*--receive=*(*true*|*false*)]
 	Listen until interrupted and print the six-digit code a client
 	needs to reach this database (ADR-0034). Binds 127.0.0.1 unless
 	*--bind* names something else -- reaching the LAN is a second,
-	explicit decision. The host's key lives in
-	*~/.config/burl/serve_host_key* and outlives the session; its
-	fingerprint is what a client pins on first use.
+	explicit decision. Serves read-only unless *--receive=true*, which
+	also lets a device holding the code post a *.burl* back, to be
+	merged into _PATH_. The host's key lives in *serve_host_key* (see
+	FILES) and outlives the session; its fingerprint is what a client
+	pins on first use.
+
+*guidance* _PATH_ _NOTE_ (*show*|*accept*|*unaccept*|*stop*|*unstop*|*enable*|*disable*)
+	Decide whether the guidance in _PATH_ may instruct an assistant.
+	*show* prints the guidance that applies to _NOTE_, outermost note
+	first, or says which level is not yet accepted and prints no text.
+	*accept* and *unaccept* record or withdraw your acceptance of the
+	guidance on _NOTE_. *stop* makes the guidance stop at _NOTE_, so
+	its descendants inherit nothing above it; *unstop* undoes that.
+	*enable* and *disable* turn the whole file's guidance on or off;
+	_NOTE_ is required but ignored for these two. These verbs are not
+	MCP tools, on purpose: an assistant that could accept or stop
+	guidance could lift its own constraints. An assistant with a shell
+	can still run them, so this is a speed bump and not authorization.
 
 *roots* _URL_ *--code=*_NNNNNN_ [*--fingerprint=*_SHA256:..._]
 	Ask a running *serve* what it is related to, without downloading
@@ -148,7 +168,7 @@ composes with *jq*(1) or a script.
 
 Every network verb (*roots*, *fetch*, *related*, *pull*, *rehydrate*)
 pins the serving host's fingerprint the first time it is used, in
-*~/.config/burl/known_hosts*, and refuses if it later changes.
+*known_hosts* (see FILES), and refuses if it later changes.
 *--fingerprint* compares the value given against the one on the host's
 own screen -- the only check that covers a first use, before a
 fingerprint has been pinned.
@@ -160,14 +180,20 @@ fingerprint has been pinned.
 *1*
 	Refused: a precondition failed and nothing was written.
 *2*
-	Succeeded, and reintegration conflicts are waiting for a person
-	(*merge* only).
+	Succeeded, and reintegration conflicts are waiting for a person.
+	*report* returns it when the merge would not be clean, *merge*
+	when it queued conflicts, and *conflicts* and *resolve* while any
+	remain queued.
 
 # FILES
 
-*~/.config/burl/serve_host_key*
+Both files live in *~/.config/burl/* on Linux and
+*~/Library/Application Support/burl/* on macOS. *XDG_CONFIG_HOME*, when
+set, wins on both: the directory is then *$XDG_CONFIG_HOME/burl/*.
+
+*serve_host_key*
 	This host's long-lived key, written on first *serve*.
-*~/.config/burl/known_hosts*
+*known_hosts*
 	Fingerprints pinned on first successful *fetch*/*pull*/*rehydrate*,
 	one per host.
 
