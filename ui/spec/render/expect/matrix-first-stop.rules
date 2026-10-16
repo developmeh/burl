@@ -1,0 +1,17 @@
+# The other direction: a click at a task's first stop selects that task,
+# never the one before it. The checkbox and the priority carry actions
+# and so no source offsets, which makes the `T` of "Tidy" the lowest
+# stop on "(C) Tidy the bench dir ike:drop" -- 15 offsets into the line,
+# so a stop cannot reach back into "(C) Answer the survey" above it.
+#
+# The click is one pixel left of "Tidy", whose x is the left edge of
+# its row in this task's `body_selection` (x 487, row y 274). It
+# resolves to that stop: subtracting 16 from each span's first offset
+# in `#row_read_stops` makes this click select "(C) Answer the survey"
+# (measured 2026-10-16, burl-66).
+mode Tree
+read_focus yes
+view matrix
+read_caret none
+read_selection (C) 2026-08-23 Tidy the bench dir ike:drop
+body_selection 4

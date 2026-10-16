@@ -1,0 +1,20 @@
+# A click just past a clamped cell's ".." selects that cell's own task,
+# never the next one. `ike:sche..` is the last token of "(A) Write the
+# ADR ike:schedule", so its end-of-span stop is at that line's end
+# offset, and the next task, "(C) Answer the survey", starts one later.
+# `#matrix_clamp` keeps the uncut token's source offsets, so the stop
+# names the token's real end rather than the end of what is drawn; the
+# line ranges are inclusive at that end, so it stays on its own line.
+#
+# The click is one pixel right of the end stop. The stop's x is the
+# right edge of the `ike:sche..` row in this task's `body_selection`
+# (x 487-555, row y 98), read off a render of this seed with the task
+# selected, not from recall. It resolves to that stop: moving the end
+# stop's offset one further (`last + 2` in `#row_read_stops`) makes this
+# click select "(C) Answer the survey" (measured 2026-10-16, burl-66).
+mode Tree
+read_focus yes
+view matrix
+read_caret none
+read_selection (A) 2026-08-23 Write the ADR ike:schedule
+body_selection 4
