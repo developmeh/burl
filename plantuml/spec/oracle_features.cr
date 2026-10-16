@@ -298,7 +298,7 @@ describe "oracle features" do
   it "compares a glyph head primitive by primitive (an actor, burl-ff's finding)" do
     src = "@startuml\n!pragma teoz true\nactor Al\nparticipant B\nAl -> B : hi\n@enduml"
     svg = OracleRender.shard_svg(src)
-    heads, feet = OracleRender.bands(svg)
+    heads, feet, _ = OracleRender.bands(svg)
     heads.map(&.key).should contain(%(ellipse  cx,cy,rx,ry))
     feet.map(&.key).should contain(%(ellipse  cx,cy,rx,ry))
     {0, 1}.each { |i| OracleRender.band_difference(OracleRender.bands(svg)[i], OracleRender.bands(svg)[i]).should be_nil }
@@ -314,6 +314,39 @@ describe "oracle features" do
     moved = svg.sub(%(x1="23.5" x2="52.888" y1="120.7739"), %(x1="23.5006" x2="52.888" y1="120.7739"))
     moved.should_not eq(svg)
     {0, 1}.each { |i| OracleRender.band_difference(OracleRender.bands(svg)[i], OracleRender.bands(moved)[i]).should be_nil }
+  end
+
+  # A created column's head is on its own lifeline, in neither row (burl-ff,
+  # 2026-10-15: a created actor's ellipse moved 7 left both rows equal). Its
+  # band holds the figure; that move differs there, and the unmoved SVG
+  # matches itself. A box frame crosses both lifeline edges: it is in the
+  # third set, and moving it differs there.
+  it "compares a created glyph head in its own band, and a straddling frame in its set" do
+    src = "@startuml\n!pragma teoz true\nparticipant A\nA -> B : before\ncreate actor X\nA -> X : make\nX -> A : back\n@enduml"
+    svg = OracleRender.shard_svg(src)
+    created = OracleRender.created_bands(svg)
+    created.keys.should eq(["X"])
+    created["X"].map(&.key).should contain(%(ellipse  cx,cy,rx,ry))
+    OracleRender.band_difference(created["X"], OracleRender.created_bands(svg)["X"]).should be_nil
+    moved = svg.sub(%(cx="120.888" cy="137.2739"), %(cx="113.888" cy="137.2739"))
+    moved.should_not eq(svg)
+    OracleRender.band_difference(created["X"], OracleRender.created_bands(moved)["X"]).should_not be_nil
+    # burl-ff, 2026-10-16: under plain `participant` heads the top head row
+    # is 33 tall, and a window cut at that height held only the figure's top.
+    # Its body moved 3 down and its name moved 3 right both differ now.
+    body = svg.sub("L133.888,187.2739", "L133.888,190.2739")
+    body.should_not eq(svg)
+    OracleRender.band_difference(created["X"], OracleRender.created_bands(body)["X"]).should_not be_nil
+    name = svg.sub(%(x="113.786" y="203.7399"), %(x="116.786" y="203.7399"))
+    name.should_not eq(svg)
+    OracleRender.band_difference(created["X"], OracleRender.created_bands(name)["X"]).should_not be_nil
+    {0, 1}.each { |i| OracleRender.band_difference(OracleRender.bands(svg)[i], OracleRender.bands(moved)[i]).should be_nil }
+    boxed = OracleRender.shard_svg("@startuml\n!pragma teoz true\nbox \"bx\"\nparticipant A\nend box\nparticipant B\nA -> B : x\n@enduml")
+    frames = OracleRender.bands(boxed)[2]
+    frames.map(&.key).should contain(%(rect  x,y,width,height))
+    shifted = boxed.sub(/(<rect fill="#DDDDDD"[^>]* x=")([\d.]+)"/) { "#{$1}#{($2.to_f + 0.0006).round(4)}\"" }
+    shifted.should_not eq(boxed)
+    OracleRender.band_difference(frames, OracleRender.bands(shifted)[2]).should_not be_nil
   end
 
   # Every geometry line of README.md's *Then, for the renderer* -- the
