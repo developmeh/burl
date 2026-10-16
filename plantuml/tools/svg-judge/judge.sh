@@ -12,8 +12,10 @@
 #   EQ, DIFF  svgcmp's verdict on that page (svgcmp exited 0);
 #   ERR       no verdict could be had: svgcmp exited non-zero or printed
 #             neither EQ nor DIFF, oracle_frames.py failed or wrote no .fr,
-#             the shard's exit status was not recorded, or the source could
-#             not be copied;
+#             the oracle's page is empty, the shard's exit status was not
+#             recorded, or the source could not be copied. Any ERR fails the
+#             run (exit 1), and so does reading fewer sources than LIST has
+#             lines;
 #   REF       that shard refused the source: exit 200 and its refusal
 #             picture written (any other nonzero exit is ERR);
 #   NOPAGE    the oracle drew this page and the shard did not;
@@ -55,13 +57,18 @@ cmp=${SVGCMP:-$here/svgcmp}
 rm -rf "$o" && mkdir -p "$o/src" "$o/8" "$o/a" "$o/b" "$o/home" || { echo "judge.sh: cannot make $o" >&2; exit 1; }
 : > "$o/map" || exit 1
 i=0
-while read -r p _; do
+# `|| [ -n "$p" ]`: a list with no final newline kept its last source out
+# of the loop, and the run passed on the rest (burl-ff's judgehard pass,
+# 2026-10-16; the count is checked against the list below).
+while read -r p _ || [ -n "$p" ]; do
   i=$((i + 1)); k=$(printf 'n%05d' $i)
   # A source that cannot be copied is recorded, and judged ERR below.
   cp "$p" "$o/src/$k.puml" || echo "judge.sh: cannot copy $p" >&2
   echo "$k $p" >> "$o/map"
 done < "$list"
 [ -s "$o/map" ] || { echo "judge.sh: $list lists no sources" >&2; exit 1; }
+want=$(grep -c '' "$list"); got=$(wc -l < "$o/map")
+[ "$got" -eq "$want" ] || { echo "judge.sh: read $got of the $want lines of $list" >&2; exit 1; }
 if ls "$o"/src/*.puml > /dev/null 2>&1; then
   ls "$o"/src/*.puml | split -l 150 - "$o/batch." || { echo "judge.sh: split failed" >&2; exit 1; }
 fi
@@ -121,6 +128,13 @@ while read -r k p; do
     continue
   fi
   for sv in $pages; do
+    # An empty oracle page is no picture to judge against: it read DIFF DIFF
+    # (burl-ff's judgehard pass, 2026-10-16). ERR on both sides.
+    if [ ! -s "$o/8/$sv" ]; then
+      echo "$p $(label "$sv" "$k") ERR ERR" >> "$o/verdicts"
+      echo "emptypage $k $p $sv" >> "$o/oracle.rc"
+      continue
+    fi
     rm -f "$o/8/$sv.fr"
     "$PYTHON" "$here/oracle_frames.py" --oracle-side "$o/8/$sv" "$o/8/$sv.fr"; frc=$?
     vs=""
@@ -163,5 +177,14 @@ done < "$o/map"
 n=$(wc -l < "$o/map"); bad=$(grep -c '^nopage \|^badbatch ' "$o/oracle.rc")
 if [ "$bad" -gt 0 ]; then
   echo "judge.sh: ERR the oracle failed for $bad of $n sources (no page, or a batch exiting other than 0 or 200); see $o/oracle.rc" >&2
+  exit 1
+fi
+# Any page with no verdict fails the run too: a shard that crashed, an
+# svgcmp or oracle_frames.py that failed, an empty oracle page. Each was
+# written ERR and the run still passed (burl-ff's judgehard pass,
+# 2026-10-16).
+errs=$(awk '{for (i = 3; i <= NF; i++) if ($i == "ERR") {print; break}}' "$o/verdicts" | wc -l)
+if [ "$errs" -gt 0 ]; then
+  echo "judge.sh: ERR $errs page(s) have no verdict on one side or both; see $o/verdicts" >&2
   exit 1
 fi
