@@ -1,0 +1,8 @@
+@startuml
+participant c1 [
+top
+
+bottom
+]
+c1 -> B : m
+@enduml

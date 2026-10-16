@@ -1,0 +1,7 @@
+@startuml
+participant c1 <<container>> [
+== Name
+//<size:12>[Tech]</size>//
+]
+c1 -> B : m
+@enduml

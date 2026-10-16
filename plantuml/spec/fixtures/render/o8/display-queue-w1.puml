@@ -1,0 +1,4 @@
+@startuml
+queue "**Bold** one\n<size:12>small two</size>" as c1
+c1 -> B : m
+@enduml

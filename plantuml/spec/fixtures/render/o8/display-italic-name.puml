@@ -1,0 +1,4 @@
+@startuml
+participant "//W//" as P
+P -> A
+@enduml

@@ -66,14 +66,15 @@ describe "creole in a message label" do
 
   # Not drawn yet, each by its own name at its line (11 G2, S3).
   {
-    "A -> B : **//bi//**"    => "creole bold italic in a label",
-    "A -> B : //**ib**//"    => "creole bold italic in a label",
-    "A -> B : **open"        => "a creole bullet in a label",
-    "A -> B : ** **"         => "a creole bullet in a label",
-    "A -> B : __u__"         => "creole or an escape in a label",
-    "A -> B : <color:red>c"  => "creole or an escape in a label",
-    "A -> B : x **open"      => "creole or an escape in a label",
-    "A -> B : x**e\u0301**y" => "a combining mark in a label with creole",
+    "A -> B : **//bi//**"         => "creole bold italic in a label",
+    "A -> B : //**ib**//"         => "creole bold italic in a label",
+    "A -> B : **open"             => "a creole bullet in a label",
+    "A -> B : ** **"              => "a creole bullet in a label",
+    "A -> B : __u__"              => "creole or an escape in a label",
+    "A -> B : <color:red>c"       => "creole or an escape in a label",
+    "A -> B : x **open"           => "creole or an escape in a label",
+    "A -> B : x**e\u0301**y"      => "a combining mark in a label with creole",
+    "A -> B : two [%autonumber%]" => "%autonumber% in a label",
   }.each do |body, construct|
     it "refuses #{body} as #{construct}" do
       e = expect_raises(PlantUML::Render::Refused, construct) { CreoleSpec.svg(body) }

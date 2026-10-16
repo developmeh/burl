@@ -1,0 +1,7 @@
+@startuml
+participant c1 [
+== Single-Page App
+//<size:12>[JavaScript]</size>//
+]
+c1 -> B : m
+@enduml

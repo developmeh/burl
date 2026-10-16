@@ -666,9 +666,15 @@ module PlantUML::Render
       end
       Heads.check_stereotype(p) unless hide_stereotype
       raise Refused.new("a participant's colour", p.line_number) if p.color
-      raise Refused.new("a multi-line participant name", p.line_number) if p.name.includes?("\\n") || p.name.includes?('\n')
-      raise Refused.new("creole or an escape in a participant name", p.line_number) if creole?(p.name)
-      raise Refused.new("creole strike-through, a heading or a separator in a participant name", p.line_number) if DiagramChecks.creole_marks?(p.name, DiagramChecks::LineMarks::Block)
+      # A display's lines and a name's `\n`s are drawn (formal-spec 11, CR-3),
+      # each line read as creole, a heading included; what the subset does
+      # not hold is refused by `Creole.pieces` and, for a line that is not
+      # a heading, by `creole_marks?` (strike-through, a rule) as before.
+      p.name.split(/\\n|\n/).each do |l|
+        Creole.pieces(l, Constants::PARTICIPANT_SIZE, "participant name", p.line_number, headings: true)
+        text = (m = Creole::HEADING.match(l)) ? m[2] : l
+        raise Refused.new("creole strike-through, a heading or a separator in a participant name", p.line_number) if DiagramChecks.creole_marks?(text, DiagramChecks::LineMarks::Block)
+      end
     end
   end
 
@@ -689,8 +695,14 @@ module PlantUML::Render
     # name (`Heads.texts`).
     private def head_lines(p : Participant) : Array(Heads::Line)
       ps = name_size(p.kind)
-      lines = Heads.stereotype_lines(p, @d.hides.stereotype?).map { |s| Heads::Line.new(s, @measure.width(s, ps, italic: true), true) }
-      lines << Heads::Line.new(p.name, @measure.width(p.name, ps))
+      lines = Heads.stereotype_lines(p, @d.hides.stereotype?).map { |s| Heads::Line.stereotype(s, ps, @measure) }
+      # A display's lines, or a name's `\n`s (11 G1): each read as creole,
+      # headings and all; an empty line as one blank, drawn U+00A0.
+      p.name.split(/\\n|\n/).each do |l|
+        pieces = l.empty? ? [Creole::Piece.new(" ", size: ps)] : Creole.pieces(l, ps, "participant name", p.line_number, headings: true)
+        lines << Heads::Line.name(pieces, @measure)
+      end
+      lines
     end
 
     private def min_class_width : Float64
@@ -717,7 +729,7 @@ module PlantUML::Render
         lines = head_lines(p)
         # `skinparam padding N` pads the name's block on every side (`TextPadding`).
         pad = 2 * TextPadding.of(@d)
-        w, pref = Heads.size(p.kind, lines.max_of(&.width) + pad, lines.size * @measure.line_height(name_size(p.kind)) + pad, min_class_width, Heads.actor_style(@d))
+        w, pref = Heads.size(p.kind, lines.max_of(&.width) + pad, lines.sum(&.height(@measure)) + pad, min_class_width, Heads.actor_style(@d))
         Column.new(p, i, w, pref)
       end
       ctx = Context.new(@d, @measure, columns)
@@ -849,18 +861,17 @@ module PlantUML::Render
     private def place(c : Column, ox : Float64, oy : Float64, e1 : Float64, head_h : Float64, body_h : Float64, span : {Float64, Float64}) : Nil
       ymin, ymax = span
       kind = c.participant.kind
-      ps = name_size(kind)
       lines = head_lines(c.participant)
       c.head = if at = c.created_at
                  Heads.box(kind, at[0] + ox, at[1] + oy, c.width, c.head_pref)
                else
                  Heads.box(kind, c.left + ox, CANVAS_MARGIN + e1 + head_h - c.head_pref, c.width, c.head_pref)
                end
-      c.head_texts = Heads.texts(kind, c.head, false, lines, @measure, ps, Heads.actor_style(@d), TextPadding.of(@d))
+      c.head_texts = Heads.texts(kind, c.head, false, lines, @measure, Heads.actor_style(@d), TextPadding.of(@d))
       if @d.footbox?
         foot = Heads.box(kind, c.left + ox, oy + ymax, c.width, c.head_pref)
         c.foot = foot
-        c.foot_texts = Heads.texts(kind, foot, true, lines, @measure, ps, Heads.actor_style(@d), TextPadding.of(@d))
+        c.foot_texts = Heads.texts(kind, foot, true, lines, @measure, Heads.actor_style(@d), TextPadding.of(@d))
       end
       c.x = c.centre + ox
       # Lifelines are drawn whole and clipped to the page, which reaches 1

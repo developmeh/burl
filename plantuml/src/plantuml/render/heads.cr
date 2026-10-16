@@ -186,21 +186,50 @@ module PlantUML::Render
       kind.participant? || kind.collections? ? Rect.new(left, top, w, pref - Constants::HEAD_EXTRA) : Rect.new(left, top, w, pref)
     end
 
-    # One line of a head's text: what it says, its width, and whether it
-    # is a stereotype line (italic).
-    record Line, text : String, width : Float64, italic : Bool = false
+    # One line of a head's text: its creole pieces (formal-spec 11), its
+    # width, and whether it is a stereotype line (italic, drawn as it is).
+    record Line, pieces : Array(Creole::Piece), width : Float64, stereotype : Bool = false do
+      def self.stereotype(text : String, size : Float64, m : TextMeasure) : Line
+        new([Creole::Piece.new(text, italic: true, size: size)], m.width(text, size, italic: true), true)
+      end
+
+      def self.name(pieces : Array(Creole::Piece), m : TextMeasure) : Line
+        new(pieces, pieces.sum { |p| Creole.width(m, p) })
+      end
+
+      # Its largest ascent and descent over its pieces' sizes (11 S5).
+      def ascent(m : TextMeasure) : Float64
+        pieces.max_of { |p| m.ascent(p.size) }
+      end
+
+      def descent(m : TextMeasure) : Float64
+        pieces.max_of { |p| m.descent(p.size) }
+      end
+
+      def height(m : TextMeasure) : Float64
+        ascent(m) + descent(m)
+      end
+    end
 
     # Where a head's lines are drawn in `box`, in the head row or the
-    # footbox, top first: its stereotype lines, then its name. They are
+    # footbox, top first: its stereotype lines, then its name's. They are
     # one block as wide as the widest line, each line centred in it (a
-    # glyph kind's on its lifeline, as its name always was), one line
-    # height apart. A glyph kind's footbox has the block over the glyph
-    # (1.2026.8, ruling I; with `<<X>>` on an actor, `«X»` at 204.51 and
-    # the name at 223.58 over the circle at 236.18, measured 2026-10-11).
-    # Under `skinparam padding N` (`TextPadding`) the block is N further in
-    # and down; the caller has sized the head from the block 2N larger.
-    def self.texts(kind : ParticipantKind, box : Rect, foot : Bool, lines : Array(Line), m : TextMeasure, size : Float64 = Constants::PARTICIPANT_SIZE, style : ActorStyle = ActorStyle::Stickman, pad : Float64 = 0.0) : Array(TextRun)
-      ascent, lh = m.ascent(size), m.line_height(size)
+    # glyph kind's on its lifeline, as its name always was). A glyph
+    # kind's footbox has the block over the glyph (1.2026.8, ruling I;
+    # with `<<X>>` on an actor, `«X»` at 204.51 and the name at 223.58 over
+    # the circle at 236.18, measured 2026-10-11). Under `skinparam padding
+    # N` (`TextPadding`) the block is N further in and down; the caller has
+    # sized the head from the block 2N larger.
+    #
+    # A name of several lines, or with creole (11 S1-S7; a display, a
+    # `\n`): each line's baseline is the last one's, plus that line's
+    # largest descent, plus this one's largest ascent; a run smaller than
+    # its line sits on the line's descent; and each run starts where the
+    # last one's whole width ended, drawn without its blanks at either end
+    # (`Creole.trimmed`; `participant " a "` draws `a` 3.64 in, measured
+    # 2026-10-11 on 1.2026.8). A stereotype line is drawn as it is: its
+    # part's one blank each side is already trimmed.
+    def self.texts(kind : ParticipantKind, box : Rect, foot : Bool, lines : Array(Line), m : TextMeasure, style : ActorStyle = ActorStyle::Stickman, pad : Float64 = 0.0) : Array(TextRun)
       block = lines.max_of(&.width)
       left, top = case
                   when g = glyph_size(kind, style)
@@ -213,24 +242,23 @@ module PlantUML::Render
                     {box.x + BOX_PAD, box.y + BOX_PAD}
                   end
       left, top = left.try(&.+(pad)), top + pad
-      lines.map_with_index do |line, i|
+      runs = [] of TextRun
+      baseline, below = top, 0.0
+      lines.each do |line|
+        baseline += below + line.ascent(m)
+        below = line.descent(m)
         x = left ? left + (block - line.width) / 2 : box.x + box.w / 2 - (line.width + NAME_ROOM) / 2
-        y = top + ascent + i * lh
-        line.italic ? TextRun.new(line.text, x, y, line.width, size, italic: true) : name(line.text, x, y, line.width, m, size)
+        line.pieces.each do |p|
+          if line.stereotype
+            runs << TextRun.new(p.text, x, baseline, line.width, p.size, italic: true)
+            next
+          end
+          drawn, dx = Creole.trimmed(m, p)
+          runs << TextRun.new(drawn, x + dx, baseline + below - m.descent(p.size), Creole.width(m, p.copy_with(text: drawn)), p.size, bold: p.bold, italic: p.italic)
+          x += Creole.width(m, p)
+        end
       end
-    end
-
-    # The name is drawn without the blanks at either end, from where its
-    # first character would have been, the head sized as written
-    # (`MessageLabel.trimmed`; measured 2026-10-11 on 1.2026.8:
-    # `participant " a "` draws `a` 3.64 in). A stereotype line is not:
-    # its part's one blank each side is already trimmed (`trimmed`).
-    private def self.name(text : String, x : Float64, y : Float64, tw : Float64, m : TextMeasure, size : Float64) : TextRun
-      drawn = text.strip(' ')
-      return TextRun.new(text.gsub(' ', '\u00A0'), x, y, tw, size) if drawn.empty? && !text.empty?
-      lead = text.size - text.lstrip(' ').size
-      dx = lead > 0 ? m.width(text[0, lead], size) : 0.0
-      TextRun.new(drawn, x + dx, y, drawn == text ? tw : m.width(drawn, size), size)
+      runs
     end
 
     # A head or footbox in its kind's paints (`Paints`: the kind's, or a

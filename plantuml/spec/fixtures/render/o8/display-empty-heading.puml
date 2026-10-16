@@ -1,0 +1,4 @@
+@startuml
+participant "= " as P
+A -> P : m
+@enduml

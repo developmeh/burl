@@ -1,0 +1,4 @@
+@startuml
+actor "== H\nbody" as c1
+c1 -> B : m
+@enduml

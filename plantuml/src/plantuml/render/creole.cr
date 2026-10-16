@@ -15,20 +15,52 @@ module PlantUML::Render
     BULLET        = /\A(\*+)([^*]+(?:[^*]|\*\*[^*]+\*\*)*)\z/
     BULLET_HEADER = /\A(\*+)([ \t\n\x0B\f\r\x{00A0}].+)\z/
 
+    # A `[` or `]` that is not doubled is text: `[Tech]`, `a [b] c`, `x ]y[`
+    # and `[b` draw as written, where `[[x]]` is a link (1.2026.8,
+    # 2026-10-16, in a label and a participant's name). C4 writes
+    # `//<size:12>[Tech]</size>//` under every name and many labels.
+    LONE_BRACKET = /(?<!\[)\[(?!\[)|(?<!\])\](?!\])/
+
+    PERCENT_NAME = /%autonumber%/i
+
     # `command/Splitter.java:53`, `CommandCreoleSizeChange.java:56-57`.
     SIZE_OPEN = /\A<size[\s:]+(\d+)[ \t\n\x0B\f\r\x{00A0}]*>/i
 
-    # The pieces of `line`, a label's line after its `\n` split, at the
-    # place's base `size`. Raises `Refused` for what the subset does not
-    # draw, named for `place` ("label") at source line `at`.
-    def self.pieces(line : String, size : Float64, place : String, at : Int32) : Array(Piece)
+    # 11 G2, 1-4: a rule with or without a title, and 8: a heading, whose
+    # order is its `=`s less one (`CreoleStripeSimpleParser.java:66-73`).
+    RULE    = /\A(?:--[^-]*--|==[^=]*==|===*==|\.\.[^.]*\.\.)\z/
+    HEADING = /\A(=+)(.+)\z/
+
+    # The pieces of `line`, one line of a label or a name after its `\n`
+    # split, at the place's base `size`. Raises `Refused` for what the
+    # subset does not draw, named for `place` ("label") at source line
+    # `at`. With `headings` (a participant's name or display), a line of
+    # `=`s and text is a heading (11 G6): 4, 2 or 1 points bigger and bold
+    # by its order, italic from the fourth, its runs read in that font.
+    def self.pieces(line : String, size : Float64, place : String, at : Int32, headings : Bool = false) : Array(Piece)
       raise Refused.new("a creole bullet in a #{place}", at) if BULLET.matches?(line) || BULLET_HEADER.matches?(line)
+      bold, italic, base, text = false, false, size, line
+      if headings
+        raise Refused.new("creole strike-through, a heading or a separator in a #{place}", at) if RULE.matches?(line)
+        if m = HEADING.match(line)
+          text = m[2].strip
+          bold, italic, base = case m[1].size
+                               when 1 then {true, false, size + 4}
+                               when 2 then {true, false, size + 2}
+                               when 3 then {true, false, size + 1}
+                               else        {false, true, size}
+                               end
+        end
+      end
       # Each command's text is its own run, and so is each stretch of plain
       # text between commands: two commands of one style side by side are
       # two runs, not merged (`x**a****b**` draws `a` and `b`; burl-ff's
       # p6, 1.2026.8, 2026-10-16).
       acc = [] of Piece
-      read(line, false, false, size, acc)
+      read(text, bold, italic, base, acc)
+      # A line with nothing to draw is one blank in its font: `= ` draws an
+      # 18-point bold U+00A0 (1.2026.8, 2026-10-16).
+      acc << Piece.new(" ", bold, italic, base) if acc.empty?
       # 1.2026.8 writes a styled run's text composed (`x**é**y`, with `e`
       # and U+0301, draws a bold `é`; burl-ff's t3), and a plain label's as
       # written. Where else it composes is unmeasured, so a combining mark
@@ -39,9 +71,31 @@ module PlantUML::Render
       end
       acc.each do |p|
         raise Refused.new("creole bold italic in a #{place}", at) if p.bold && p.italic
-        raise Refused.new("creole or an escape in a #{place}", at) if DiagramChecks.creole?(p.text)
+        raise Refused.new("creole or an escape in a #{place}", at) if DiagramChecks.creole?(p.text.gsub(LONE_BRACKET, ""))
+        # `%autonumber%` is replaced by the number (`two [%autonumber%]`
+        # under `autonumber 7` draws `two [7]`; corpus c0616, 1.2026.8),
+        # where `%date%` and `%foo%` draw as written (2026-10-16).
+        raise Refused.new("%autonumber% in a #{place}", at) if p.text.matches?(PERCENT_NAME)
       end
       acc
+    end
+
+    # A piece's width in its own size and style.
+    def self.width(m : TextMeasure, p : Piece) : Float64
+      m.width(p.text, p.size, bold: p.bold, italic: p.italic)
+    end
+
+    # A piece as drawn, and how far right of where it is sized from: its
+    # blanks at either end dropped, the leading ones measured in its own
+    # size and style; a piece of blanks alone drawn as that many U+00A0
+    # (11 S4; `MessageLabel.trimmed`, a head's name alike).
+    def self.trimmed(m : TextMeasure, p : Piece) : {String, Float64}
+      text = p.text
+      return {text, 0.0} if text.includes?('\t')
+      return {text.gsub(' ', ' '), 0.0} if !text.empty? && text.each_char.all?(' ')
+      s = text.lstrip(' ')
+      lead = text[0, text.size - s.size]
+      {s.rstrip(' '), lead.empty? ? 0.0 : width(m, p.copy_with(text: lead))}
     end
 
     # Whether `line` holds anything but plain text: then it is drawn as

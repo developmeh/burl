@@ -1,0 +1,7 @@
+@startuml
+participant c1 [
+<size:12>small</size> and <size:18>big</size>
+next
+]
+c1 -> B : m
+@enduml

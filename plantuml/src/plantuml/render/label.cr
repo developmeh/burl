@@ -76,17 +76,12 @@ module PlantUML::Render
     # size and style (11 S4: `x** b**` draws `b` 3.380 past the bold
     # run's start; a run of blanks alone is drawn as U+00A0s).
     def self.trimmed(ctx : Context, piece : Creole::Piece) : {String, Float64}
-      text = piece.text
-      return {text, 0.0} if text.includes?('\t')
-      return {text.gsub(' ', NBSP), 0.0} if !text.empty? && text.each_char.all?(' ')
-      s = text.lstrip(' ')
-      lead = text[0, text.size - s.size]
-      {s.rstrip(' '), lead.empty? ? 0.0 : width_of(ctx, piece.copy_with(text: lead))}
+      Creole.trimmed(ctx.measure, piece)
     end
 
     # A piece's width in its own size and style.
     def self.width_of(ctx : Context, p : Creole::Piece) : Float64
-      ctx.measure.width(p.text, p.size, bold: p.bold, italic: p.italic)
+      Creole.width(ctx.measure, p)
     end
 
     def self.of(text : String?, index : Int32, ctx : Context, line : Int32) : MessageLabel?

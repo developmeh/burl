@@ -209,10 +209,34 @@ line, and the head grows by that line (71.204 against 52.136), unless
 diagrams and not others: `c4-bank`'s expansion has it, `c4-min`'s does
 not.
 
-**S9. Glyph heads.** An actor's or a database's display is drawn as its
-plain name is, under or inside the glyph, each line as S5 and S7 say
-(T8: `D-actor`, `D-db`). Where each glyph puts it is 02's and 08's
-geometry; this area records only the runs.
+**S9. A display is `participant`'s alone; a `\n` name is every kind's.**
+`CommandParticipantMultilines` takes `participant` and no other keyword
+(`sequencediagram/command/CommandParticipantMultilines.java:76`, and
+`executeNow` makes a PARTICIPANT whatever it read). `actor c1 [` ... `]`
+is not a sequence diagram at all: 1.2026.8 reads it as a description
+diagram's element (its SVG's `data-diagram-type` is CLASS, for all seven
+other kinds; T11). *Correction, 2026-10-16:* this paragraph first said an
+actor's or a database's display is drawn under its glyph, from T8's
+`D-actor` and `D-db`, which were class diagrams and not glyph heads. A
+quoted name with `\n` is a sequence diagram in every kind, and each kind
+stacks its lines as one block: centred in a box kind's head, and in a
+glyph kind each line centred on the lifeline (T11: `*-v9`, `*-w1`).
+
+**S10. A head of several lines** (CR-3; T11):
+- Its lines are its stereotype's, then the display's or the name's, each
+  read as a label's line is (S1-S6), and headings with them (G6). An empty
+  line is one blank in its line's font, drawn U+00A0 (`v8`; `= ` alone
+  draws an 18-point bold blank).
+- The text block is as tall as its lines' heights summed (each line its
+  largest ascent plus largest descent) and as wide as its widest line.
+  The head is sized from the block as a one-line name's is: a box kind
+  14 wider and 14 taller (52.136 for two 14-point lines, 71.204 with a
+  stereotype line above a 16 and a 12, 49.412 for 14 and 12), a glyph
+  kind the block under its glyph.
+- A `[` or `]` that is not doubled is text in a name or a label (`[Tech]`,
+  `a [b] c`, `x ]y[`, `[b`), where `[[x]]` is a link and stays refused.
+- Not drawn, by name: a rule line (`== H ==`, 1.2026.8 draws a title and
+  a line), bold italic (a heading with `//` inside), and a bullet line.
 
 ## Oracle transcripts
 
@@ -1281,6 +1305,613 @@ A -> B : x**b **y
 ```
 
 
+### T11. Displays and names of several lines, in every kind (CR-3)
+
+1.2026.8 (`149874a`), 2026-10-16. Each probe is a fixture of `spec/render_display_spec.cr` (`o8/display-*.puml` and `.svg`). The other seven kinds' `kind c1 [` ... `]` (`actor-v1` ... `queue-v8`, 56 probes, kept on plantuml.burl note 37) all have `data-diagram-type="CLASS"`: not sequence diagrams. U+00A0 is written `<NBSP>`.
+
+`actor-v9`, source:
+
+```
+actor "one\ntwo longer" as c1
+c1 -> B : m
+```
+
+```
+   head0 x=97.19 y=74.068 w=23.1 h=33.068
+   lifeline0 y=108.136..157.842
+   x=33.086   y=84.966    14    tl=25.018    "one"
+   x=10       y=104.034   14    tl=71.19     "two longer"
+   x=33.086   y=172.808   14    tl=25.018    "one"
+   x=10       y=191.876   14    tl=71.19     "two longer"
+```
+
+`actor-w1`, source:
+
+```
+actor "**Bold** one\n<size:12>small two</size>" as c1
+c1 -> B : m
+```
+
+```
+   head0 x=86.2 y=71.344 w=23.1 h=33.068
+   lifeline0 y=105.412..155.118
+   x=10       y=84.966    14 B  tl=31.542    "Bold"
+   x=45.182   y=84.966    14    tl=25.018    "one"
+   x=13.082   y=101.896   12    tl=54.036    "small two"
+   x=10       y=170.084   14 B  tl=31.542    "Bold"
+   x=45.182   y=170.084   14    tl=25.018    "one"
+   x=13.082   y=187.014   12    tl=54.036    "small two"
+```
+
+`boundary-v9`, source:
+
+```
+boundary "one\ntwo longer" as c1
+c1 -> B : m
+```
+
+```
+   head0 x=97.19 y=46.068 w=23.1 h=33.068
+   lifeline0 y=80.136..129.842
+   x=33.086   y=56.966    14    tl=25.018    "one"
+   x=10       y=76.034    14    tl=71.19     "two longer"
+   x=33.086   y=144.808   14    tl=25.018    "one"
+   x=10       y=163.876   14    tl=71.19     "two longer"
+```
+
+`boundary-w1`, source:
+
+```
+boundary "**Bold** one\n<size:12>small two</size>" as c1
+c1 -> B : m
+```
+
+```
+   head0 x=86.2 y=43.344 w=23.1 h=33.068
+   lifeline0 y=77.412..127.118
+   x=10       y=56.966    14 B  tl=31.542    "Bold"
+   x=45.182   y=56.966    14    tl=25.018    "one"
+   x=13.082   y=73.896    12    tl=54.036    "small two"
+   x=10       y=142.084   14 B  tl=31.542    "Bold"
+   x=45.182   y=142.084   14    tl=25.018    "one"
+   x=13.082   y=159.014   12    tl=54.036    "small two"
+```
+
+`bracket-b1`, source:
+
+```
+A -> B : [Tech]
+```
+
+```
+   head0 x=10 y=10 w=22.946 h=33.068
+   lifeline0 y=44.068..93.774
+   x=28.473   y=69.965    13    tl=37.388    "[Tech]"
+```
+
+`bracket-b2`, source:
+
+```
+A -> B : a [b] c
+```
+
+```
+   head0 x=10 y=10 w=22.946 h=33.068
+   lifeline0 y=44.068..93.774
+   x=28.473   y=69.965    13    tl=36.842    "a [b] c"
+```
+
+`bracket-b3`, source:
+
+```
+A -> B : x ]y[
+```
+
+```
+   head0 x=10 y=10 w=22.946 h=33.068
+   lifeline0 y=44.068..93.774
+   x=28.473   y=69.965    13    tl=25.441    "x ]y["
+```
+
+`bracket-b4`, source:
+
+```
+A -> B : //<size:12>[JSON/HTTPS]</size>//
+```
+
+```
+   head0 x=10 y=10 w=22.946 h=33.068
+   lifeline0 y=44.068..92.412
+   x=28.473   y=68.896    12 I  tl=70.752    "[JSON/HTTPS]"
+```
+
+`bracket-b7`, source:
+
+```
+participant "[Tech]" as P
+P -> B : m
+```
+
+```
+   head0 x=10 y=10 w=54.264 h=33.068
+   lifeline0 y=44.068..93.774
+   x=17       y=31.966    14    tl=40.264    "[Tech]"
+   x=17       y=115.74    14    tl=40.264    "[Tech]"
+```
+
+`bracket-b8`, source:
+
+```
+A -> B : [b
+```
+
+```
+   head0 x=10 y=10 w=22.946 h=33.068
+   lifeline0 y=44.068..93.774
+   x=28.473   y=69.965    13    tl=12.272    "[b"
+```
+
+`collections-v9`, source:
+
+```
+collections "one\ntwo longer" as c1
+c1 -> B : m
+```
+
+```
+   head0 x=14 y=10 w=85.19 h=52.136
+   lifeline0 y=67.136..116.842
+   x=40.086   y=35.966    14    tl=25.018    "one"
+   x=17       y=55.034    14    tl=71.19     "two longer"
+   x=40.086   y=142.808   14    tl=25.018    "one"
+   x=17       y=161.876   14    tl=71.19     "two longer"
+```
+
+`collections-w1`, source:
+
+```
+collections "**Bold** one\n<size:12>small two</size>" as c1
+c1 -> B : m
+```
+
+```
+   head0 x=14 y=10 w=74.2 h=49.412
+   lifeline0 y=64.412..114.118
+   x=17       y=35.966    14 B  tl=31.542    "Bold"
+   x=52.182   y=35.966    14    tl=25.018    "one"
+   x=20.082   y=52.896    12    tl=54.036    "small two"
+   x=17       y=140.084   14 B  tl=31.542    "Bold"
+   x=52.182   y=140.084   14    tl=25.018    "one"
+   x=20.082   y=157.014   12    tl=54.036    "small two"
+```
+
+`control-v9`, source:
+
+```
+control "one\ntwo longer" as c1
+c1 -> B : m
+```
+
+```
+   head0 x=97.19 y=46.068 w=23.1 h=33.068
+   lifeline0 y=80.136..129.842
+   x=33.086   y=56.966    14    tl=25.018    "one"
+   x=10       y=76.034    14    tl=71.19     "two longer"
+   x=33.086   y=144.808   14    tl=25.018    "one"
+   x=10       y=163.876   14    tl=71.19     "two longer"
+```
+
+`control-w1`, source:
+
+```
+control "**Bold** one\n<size:12>small two</size>" as c1
+c1 -> B : m
+```
+
+```
+   head0 x=86.2 y=43.344 w=23.1 h=33.068
+   lifeline0 y=77.412..127.118
+   x=10       y=56.966    14 B  tl=31.542    "Bold"
+   x=45.182   y=56.966    14    tl=25.018    "one"
+   x=13.082   y=73.896    12    tl=54.036    "small two"
+   x=10       y=142.084   14 B  tl=31.542    "Bold"
+   x=45.182   y=142.084   14    tl=25.018    "one"
+   x=13.082   y=159.014   12    tl=54.036    "small two"
+```
+
+`database-v9`, source:
+
+```
+database "one\ntwo longer" as c1
+c1 -> B : m
+```
+
+```
+   head0 x=97.19 y=60.068 w=23.1 h=33.068
+   lifeline0 y=94.136..143.842
+   x=33.086   y=70.966    14    tl=25.018    "one"
+   x=10       y=90.034    14    tl=71.19     "two longer"
+   x=33.086   y=158.808   14    tl=25.018    "one"
+   x=10       y=177.876   14    tl=71.19     "two longer"
+```
+
+`database-w1`, source:
+
+```
+database "**Bold** one\n<size:12>small two</size>" as c1
+c1 -> B : m
+```
+
+```
+   head0 x=86.2 y=57.344 w=23.1 h=33.068
+   lifeline0 y=91.412..141.118
+   x=10       y=70.966    14 B  tl=31.542    "Bold"
+   x=45.182   y=70.966    14    tl=25.018    "one"
+   x=13.082   y=87.896    12    tl=54.036    "small two"
+   x=10       y=156.084   14 B  tl=31.542    "Bold"
+   x=45.182   y=156.084   14    tl=25.018    "one"
+   x=13.082   y=173.014   12    tl=54.036    "small two"
+```
+
+`empty-heading`, source:
+
+```
+participant "= " as P
+A -> P : m
+```
+
+```
+   head0 x=10 y=10 w=18.68 h=38.516
+   lifeline0 y=49.516..99.222
+   x=17       y=36.242    18 B  tl=-         "<NBSP>"
+   x=17       y=125.464   18 B  tl=-         "<NBSP>"
+```
+
+`entity-v9`, source:
+
+```
+entity "one\ntwo longer" as c1
+c1 -> B : m
+```
+
+```
+   head0 x=97.19 y=46.068 w=23.1 h=33.068
+   lifeline0 y=80.136..129.842
+   x=33.086   y=56.966    14    tl=25.018    "one"
+   x=10       y=76.034    14    tl=71.19     "two longer"
+   x=33.086   y=144.808   14    tl=25.018    "one"
+   x=10       y=163.876   14    tl=71.19     "two longer"
+```
+
+`entity-w1`, source:
+
+```
+entity "**Bold** one\n<size:12>small two</size>" as c1
+c1 -> B : m
+```
+
+```
+   head0 x=86.2 y=43.344 w=23.1 h=33.068
+   lifeline0 y=77.412..127.118
+   x=10       y=56.966    14 B  tl=31.542    "Bold"
+   x=45.182   y=56.966    14    tl=25.018    "one"
+   x=13.082   y=73.896    12    tl=54.036    "small two"
+   x=10       y=142.084   14 B  tl=31.542    "Bold"
+   x=45.182   y=142.084   14    tl=25.018    "one"
+   x=13.082   y=159.014   12    tl=54.036    "small two"
+```
+
+`italic-name`, source:
+
+```
+participant "//W//" as P
+P -> A
+```
+
+```
+   head0 x=10 y=10 w=25.984 h=33.068
+   lifeline0 y=44.068..76.068
+   x=17       y=31.966    14 I  tl=-         "W"
+   x=17       y=98.034    14 I  tl=-         "W"
+```
+
+`mixed-sizes`, source:
+
+```
+participant c1 [
+<size:12>small</size> and <size:18>big</size>
+next
+]
+c1 -> B : m
+```
+
+```
+   head0 x=10 y=10 w=103.072 h=57.584
+   lifeline0 y=68.584..118.29
+   x=17       y=38        12    tl=29.892    "small"
+   x=50.532   y=37.414    14    tl=25.116    "and"
+   x=79.288   y=36.242    18    tl=26.784    "big"
+   x=47.032   y=56.482    14    tl=29.008    "next"
+   x=17       y=146.29    12    tl=29.892    "small"
+   x=50.532   y=145.704   14    tl=25.116    "and"
+   x=79.288   y=144.532   18    tl=26.784    "big"
+   x=47.032   y=164.772   14    tl=29.008    "next"
+```
+
+`participant-v1`, source:
+
+```
+participant c1 [
+first line
+second line
+]
+c1 -> B : m
+```
+
+```
+   head0 x=10 y=10 w=88.466 h=52.136
+   lifeline0 y=63.136..112.842
+   x=27.542   y=31.966    14    tl=53.382    "first line"
+   x=17       y=51.034    14    tl=74.466    "second line"
+   x=27.542   y=134.808   14    tl=53.382    "first line"
+   x=17       y=153.876   14    tl=74.466    "second line"
+```
+
+`participant-v2`, source:
+
+```
+participant c1 [
+== Single-Page App
+//<size:12>[JavaScript]</size>//
+]
+c1 -> B : m
+```
+
+```
+   head0 x=10 y=10 w=143.528 h=52.136
+   lifeline0 y=63.136..112.842
+   x=17       y=34.104    16 B  tl=129.528   "Single-Page App"
+   x=51.878   y=51.62     12 I  tl=59.772    "[JavaScript]"
+   x=17       y=136.946   16 B  tl=129.528   "Single-Page App"
+   x=51.878   y=154.462   12 I  tl=59.772    "[JavaScript]"
+```
+
+`participant-v3`, source:
+
+```
+participant c1 <<container>> [
+== Name
+//<size:12>[Tech]</size>//
+]
+c1 -> B : m
+```
+
+```
+   head0 x=10 y=10 w=86.562 h=71.204
+   lifeline0 y=82.204..131.91
+   x=17       y=31.966    14 I  tl=72.562    "«container»"
+   x=29.721   y=53.172    16 B  tl=47.12     "Name"
+   x=37.609   y=70.688    12 I  tl=31.344    "[Tech]"
+   x=17       y=153.876   14 I  tl=72.562    "«container»"
+   x=29.721   y=175.082   16 B  tl=47.12     "Name"
+   x=37.609   y=192.598   12 I  tl=31.344    "[Tech]"
+```
+
+`participant-v4`, source:
+
+```
+hide stereotype
+participant c1 <<container>> [
+== Name
+//<size:12>[Tech]</size>//
+]
+c1 -> B : m
+```
+
+```
+   head0 x=10 y=10 w=61.12 h=52.136
+   lifeline0 y=63.136..112.842
+   x=17       y=34.104    16 B  tl=47.12     "Name"
+   x=24.888   y=51.62     12 I  tl=31.344    "[Tech]"
+   x=17       y=136.946   16 B  tl=47.12     "Name"
+   x=24.888   y=154.462   12 I  tl=31.344    "[Tech]"
+```
+
+`participant-v5`, source:
+
+```
+participant c1 [
+= Big
+body
+]
+c1 -> B : m
+```
+
+```
+   head0 x=10 y=10 w=46.83 h=57.584
+   lifeline0 y=68.584..118.29
+   x=18.864   y=36.242    18 B  tl=29.101    "Big"
+   x=17       y=56.482    14    tl=32.83     "body"
+   x=18.864   y=144.532   18 B  tl=29.101    "Big"
+   x=17       y=164.772   14    tl=32.83     "body"
+```
+
+`participant-v6`, source:
+
+```
+participant c1 [
+plain **bold** tail
+second
+]
+c1 -> B : m
+```
+
+```
+   head0 x=10 y=10 w=104.804 h=52.136
+   lifeline0 y=63.136..112.842
+   x=17       y=31.966    14    tl=32.34     "plain"
+   x=52.98    y=31.966    14 B  tl=31.052    "bold"
+   x=87.672   y=31.966    14    tl=20.132    "tail"
+   x=38.875   y=51.034    14    tl=47.054    "second"
+   x=17       y=134.808   14    tl=32.34     "plain"
+   x=52.98    y=134.808   14 B  tl=31.052    "bold"
+   x=87.672   y=134.808   14    tl=20.132    "tail"
+   x=38.875   y=153.876   14    tl=47.054    "second"
+```
+
+`participant-v7`, source:
+
+```
+participant c1 [
+only line
+]
+c1 -> B : m
+```
+
+```
+   head0 x=10 y=10 w=69.286 h=33.068
+   lifeline0 y=44.068..93.774
+   x=17       y=31.966    14    tl=55.286    "only line"
+   x=17       y=115.74    14    tl=55.286    "only line"
+```
+
+`participant-v8`, source:
+
+```
+participant c1 [
+top
+
+bottom
+]
+c1 -> B : m
+```
+
+```
+   head0 x=10 y=10 w=62.748 h=71.204
+   lifeline0 y=82.204..131.91
+   x=30.307   y=31.966    14    tl=22.134    "top"
+   x=39.554   y=51.034    14    tl=-         "<NBSP>"
+   x=17       y=70.102    14    tl=48.748    "bottom"
+   x=30.307   y=153.876   14    tl=22.134    "top"
+   x=39.554   y=172.944   14    tl=-         "<NBSP>"
+   x=17       y=192.012   14    tl=48.748    "bottom"
+```
+
+`participant-v9`, source:
+
+```
+participant "one\ntwo longer" as c1
+c1 -> B : m
+```
+
+```
+   head0 x=10 y=10 w=85.19 h=52.136
+   lifeline0 y=63.136..112.842
+   x=40.086   y=31.966    14    tl=25.018    "one"
+   x=17       y=51.034    14    tl=71.19     "two longer"
+   x=40.086   y=134.808   14    tl=25.018    "one"
+   x=17       y=153.876   14    tl=71.19     "two longer"
+```
+
+`participant-w1`, source:
+
+```
+participant "**Bold** one\n<size:12>small two</size>" as c1
+c1 -> B : m
+```
+
+```
+   head0 x=10 y=10 w=74.2 h=49.412
+   lifeline0 y=60.412..110.118
+   x=17       y=31.966    14 B  tl=31.542    "Bold"
+   x=52.182   y=31.966    14    tl=25.018    "one"
+   x=20.082   y=48.896    12    tl=54.036    "small two"
+   x=17       y=132.084   14 B  tl=31.542    "Bold"
+   x=52.182   y=132.084   14    tl=25.018    "one"
+   x=20.082   y=149.014   12    tl=54.036    "small two"
+```
+
+`q-ah`, source:
+
+```
+actor "== H\nbody" as c1
+c1 -> B : m
+```
+
+```
+   head0 x=58.83 y=76.792 w=23.1 h=33.068
+   lifeline0 y=110.86..160.566
+   x=20.237   y=87.104    16 B  tl=-         "H"
+   x=10       y=106.758   14    tl=32.83     "body"
+   x=20.237   y=177.67    16 B  tl=-         "H"
+   x=10       y=197.324   14    tl=32.83     "body"
+```
+
+`q-h1`, source:
+
+```
+participant "= Big" as c1
+c1 -> B : m
+```
+
+```
+   head0 x=10 y=10 w=43.101 h=38.516
+   lifeline0 y=49.516..99.222
+   x=17       y=36.242    18 B  tl=29.101    "Big"
+   x=17       y=125.464   18 B  tl=29.101    "Big"
+```
+
+`q-h2`, source:
+
+```
+participant "== H\nbody" as c1
+c1 -> B : m
+```
+
+```
+   head0 x=10 y=10 w=46.83 h=54.86
+   lifeline0 y=65.86..115.566
+   x=27.237   y=34.104    16 B  tl=-         "H"
+   x=17       y=53.758    14    tl=32.83     "body"
+   x=27.237   y=139.67    16 B  tl=-         "H"
+   x=17       y=159.324   14    tl=32.83     "body"
+```
+
+`queue-v9`, source:
+
+```
+queue "one\ntwo longer" as c1
+c1 -> B : m
+```
+
+```
+   head0 x=111.19 y=24.068 w=23.1 h=33.068
+   lifeline0 y=58.136..107.842
+   x=38.086   y=29.966    14    tl=25.018    "one"
+   x=15       y=49.034    14    tl=71.19     "two longer"
+   x=38.086   y=127.808   14    tl=25.018    "one"
+   x=15       y=146.876   14    tl=71.19     "two longer"
+```
+
+`queue-w1`, source:
+
+```
+queue "**Bold** one\n<size:12>small two</size>" as c1
+c1 -> B : m
+```
+
+```
+   head0 x=100.2 y=21.344 w=23.1 h=33.068
+   lifeline0 y=55.412..105.118
+   x=15       y=29.966    14 B  tl=31.542    "Bold"
+   x=50.182   y=29.966    14    tl=25.018    "one"
+   x=18.082   y=46.896    12    tl=54.036    "small two"
+   x=15       y=125.084   14 B  tl=31.542    "Bold"
+   x=50.182   y=125.084   14    tl=25.018    "one"
+   x=18.082   y=142.014   12    tl=54.036    "small two"
+```
+
+
 ## Where burl differs
 
 With CR-1+2 (lane-puml-creoledraw, on `38b1686e`, after creolegap):
@@ -1288,8 +1919,10 @@ With CR-1+2 (lane-puml-creoledraw, on `38b1686e`, after creolegap):
 | form | 1.2026.8 | burl | status |
 |---|---|---|---|
 | `**`, `//`, `<size>`, `<b>`, `<i>` in a label (a message, self-message, return or edge message) | drawn as S1-S7 | **drawn as 1.2026.8 draws it** (CR-1+2, `render/creole.cr`, `render/label.cr`; `spec/render_creole_spec.cr` against 26 of its SVGs). Refused: under a wrap width ("creole in a wrapped label") and a `<size>` in a numbered label ("creole <size> in a numbered label"), both unmeasured | done for labels |
-| the same in a note or participant name | drawn as S1-S7 | refused by name ("creole or an escape in a note / participant name") | CR-3 (displays and names), CR-4 (notes) |
-| a multi-line display `[ … ]` | drawn as S5, S7 and S8 | refused ("a multi-line participant name") | CR-3 |
+| the same in a participant's name, a `\n` name in every kind, and a `participant` display `[ … ]` | drawn as S1-S10 | **drawn as 1.2026.8 draws it** (CR-3, `render/heads.cr`; `spec/render_display_spec.cr` against 36 of its SVGs). Refused by name: a rule line, a heading with italic in it, a bullet, a `[[link]]` | done for names |
+| the same in a note | drawn as S1-S7 | refused by name ("creole or an escape in a note") | CR-4 |
+| a display opened by another kind (`actor c1 [`) | a class diagram (S9) | refused, "not sequence-diagram syntax: actor" | unchanged, by S9 |
+| `%autonumber%` in a label or a name | replaced by the number (`two [%autonumber%]` under `autonumber 7` draws `two [7]`; corpus c0616); `%date%` and `%foo%` draw as written | refused, "%autonumber% in a label / participant name" | refused until measured further |
 | `//italic//` in a label | italic | drawn italic (CR-1+2); before creolegap, drawn as written | done |
 | `\n<size:12>` in a box title | two lines, the second 12 pt | refused, "creole or an escape in a box title" (creolegap; drawn as written before it) | CR-4 draws it |
 | `\n` in a label, plain | lines as S5 | drawn, matching (T4 `L-nl`) | unchanged |
