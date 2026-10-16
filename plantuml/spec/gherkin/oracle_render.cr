@@ -154,6 +154,16 @@ module OracleRender
     # with no width in 1.2026.8 and with one in the shard (burl-ff's c04, a
     # false red until the reader read neither as an arrow stroke).
     "participant A\nparticipant B\nA -[#transparent]> B : t\nA -> B : plain",
+    # Slanted arrows (08 A5d, T176), which F1's reader refused until
+    # lane-puml-f1slant: a slanted shaft has two ys and a rotated head none
+    # repeated, so one arrow's shapes landed on two legs (the corpus's c0245,
+    # c0304 and c0344 read "groups the SVG's arrow shapes into 2").
+    "participant A\nparticipant B\nA ->(10) B : m\nA -> B : n",
+    "participant A\nparticipant B\nA (10)<- B : m\nA -> B : n",
+    "participant A\nparticipant B\nA ->>(10) B : m",
+    "participant A\nparticipant B\nA (5)<->(5) B : x",
+    "participant A\nparticipant B\nA ->(10) B ++ : m\nreturn r",
+    "participant A\nparticipant B\nA (5)<->> B : m",
   ]
 
   def self.source(body : String) : String
