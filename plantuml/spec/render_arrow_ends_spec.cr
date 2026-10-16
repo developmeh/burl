@@ -38,6 +38,9 @@ module ArrowEndsSpec
       dash = style.includes?("dasharray") ? " dashed" : ""
       sw = style[/stroke-width:\s*([\d.]+)/, 1]?.try(&.to_f)
       w = sw && sw != 1.0 ? " w=#{r(sw)}" : ""
+      # A stroke colour other than the default, as T153's reducer prints it.
+      sc = style[/stroke:([^;]*)/, 1]?.try { |c| colour(c) }
+      w += " s=#{sc}" if sc && sc != "#181818" && kind != "rect"
       fill = a["fill"]?.try { |f| " fill=#{colour(f)}" } || ""
       out << case kind
       when "rect"    then "rect x=#{r(a["x"])} y=#{r(a["y"])} w=#{r(a["width"])} h=#{r(a["height"])}#{dash}"
@@ -55,7 +58,7 @@ module ArrowEndsSpec
     if t = line.match(/\Atext x=(\S+) y=(\S+) len=\S* fs=\d+ "(.*)"\z/)
       return "text x=#{t[1]} y=#{t[2]} #{t[3]}"
     end
-    line.gsub(/fill=(#\w+)/) { "fill=#{colour($1)}" }
+    line.gsub(/(fill|s)=(#\w+|none)/) { "#{$1}=#{colour($2)}" }
   end
 
   # `#000` and `#000000` are one colour; the transcripts keep the
@@ -183,36 +186,30 @@ describe "arrow heads, half heads and decorations (08 A5a, quirks 12 and 13)" do
 end
 
 # 1.2026.8's return reuses the answered message's whole arrow, dotted and
-# reversed (`CommandReturn.java:120-135 @ 149874a`). Drawing that is not
-# done yet, so a return answering any arrow but a plain `->` is refused at
-# the return's own line (burl-3a, 2026-10-15: be9ae61e drew it plain, a
-# wrong picture; probes r08-r18, r31-r36 against the jar).
+# reversed (`CommandReturn.java:109-135 @ 149874a`; 08 A5b, T154).
+# lane-puml-returnfix refused such a return (5d62fef2); lane-puml-
+# arrowcolour draws it, each of these equal to the jar (probes r08,
+# r11-r15, r17, r32, r36).
 module ReturnRefusalSpec
-  CONSTRUCT = "a return answering a message with an arrow head other than ->"
-
   def self.layout(body : String) : PlantUML::Render::Layout
     PlantUML::Render::Layout.compute(PlantUML.parse(ArrowEndsSpec.body(body)))
   end
 end
 
 describe "a return answering a message with an arrow head other than ->" do
-  {"full head, crossed"   => "A ->x B ++ : m\nreturn r",
-   "half head"            => "A -\\ B ++ : m\nreturn r",
-   "async head"           => "A ->> B ++ : m\nreturn r",
-   "circle"               => "A o-> B ++ : m\nreturn r",
-   "both ways"            => "A <-> B ++ : m\nreturn r",
-   "edge, circle"         => "participant A\n[->o A ++ : in\nreturn out",
-   "no bar: the last one" => "A ->x B : m\nreturn r"}.each do |family, body|
-    it "is refused by name at the return's line: #{family}" do
-      ex = expect_raises(PlantUML::Render::Refused) { ReturnRefusalSpec.layout(body) }
-      ex.construct.should eq(ReturnRefusalSpec::CONSTRUCT)
-      ex.line_number.should eq(body.lines.index!(&.starts_with?("return")) + 3)
+  {"full head, crossed"           => "A ->x B ++ : m\nreturn r",
+   "half head"                    => "A -\\ B ++ : m\nreturn r",
+   "async head"                   => "A ->> B ++ : m\nreturn r",
+   "circle"                       => "A o-> B ++ : m\nreturn r",
+   "both ways"                    => "A <-> B ++ : m\nreturn r",
+   "edge, circle"                 => "participant A\n[->o A ++ : in\nreturn out",
+   "no bar: the last one"         => "A ->x B : m\nreturn r",
+   "answered crossed, near plain" => "A ->x B ++ : m\nA -> C : n\nreturn r"}.each do |family, body|
+    it "is drawn with the answered message's arrow: #{family}" do
+      ArrowEndsSpec.svg(ArrowEndsSpec.body(body)).should start_with("<svg ")
     end
   end
 
-  # The controls: the refusal keys on the message the return ANSWERS, not
-  # on the nearest one, and a plain return still draws (each equal to
-  # 1.2026.8: r31, r33, r34, r35).
   {"A -> B ++ : m\nreturn r",
    "A <- A ++ : left\nreturn r",
    "A -> B ++ : m\nA ->x C : x\nreturn r",
@@ -220,12 +217,6 @@ describe "a return answering a message with an arrow head other than ->" do
     it "draws a return answering a plain arrow: #{body.inspect}" do
       ArrowEndsSpec.svg(ArrowEndsSpec.body(body)).should start_with("<svg ")
     end
-  end
-
-  it "refuses when the answered message is decorated though the nearest is plain (r32)" do
-    ex = expect_raises(PlantUML::Render::Refused) { ReturnRefusalSpec.layout("A ->x B ++ : m\nA -> C : n\nreturn r") }
-    ex.construct.should eq(ReturnRefusalSpec::CONSTRUCT)
-    ex.line_number.should eq(5)
   end
 
   it "names the first offending line: a decorated self-message at a bar before its return (r18)" do

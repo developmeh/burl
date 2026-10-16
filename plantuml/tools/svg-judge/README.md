@@ -76,7 +76,7 @@ empty when svgcmp gets past its argument check.
 |---|---|
 | `EQ`, `DIFF` | svgcmp's verdict for that shard's page against the oracle's (after `oracle_frames.py`) |
 | `ERR` | no verdict: svgcmp exited non-zero or printed neither EQ nor DIFF, `oracle_frames.py` failed or wrote no `.fr`, the shard's exit status was not recorded, or the source could not be copied (`path - ERR ERR`) |
-| `REF` | that shard exited non-zero on the source |
+| `REF` | that shard refused the source as the shard refuses: exit 200 with its refusal picture written as the page. Any other non-zero exit (126 or 127 for a shard that cannot run or is missing, a crash, a 200 with no picture) is `ERR` |
 | `NOPAGE` | the oracle drew this page, the shard did not |
 | `EXTRA` | the shard drew this page, the oracle did not |
 | `-` | on an `EXTRA` line, the other shard did not draw that page either (it agrees with the oracle) |
@@ -186,3 +186,12 @@ that comparison that still exist: 1,803 sources and 2,117 pages.
   undoubler. Controls: an invisible rect with and without a width, and
   with a dash, reads EQ (the previous binary read both DIFF); a visible
   rect stroked 1 against 2 still reads DIFF.
+
+`controls/judge_controls.sh [SVGCMP]` runs `judge.sh` with a fake `java`
+and fake shards, with no JVM: a shard that draws, one that refuses (exit
+200 with its refusal picture), one that crashes, one that exits 200 with
+no picture, a file without the execute bit, and a missing path. Only the
+refusal may read `REF`; every broken shard must read `ERR` on every page.
+The `judge.sh` before this check read all four broken shards as `REF`
+(measured 2026-10-15), so a broken NEW binary would have reported "0
+drawn-wrong".

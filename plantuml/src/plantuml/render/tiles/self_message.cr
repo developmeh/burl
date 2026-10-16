@@ -150,7 +150,10 @@ module PlantUML::Render
     end
 
     # The three legs, the head, the label (T21's order).
+    # Hidden: its space kept and nothing drawn (08 A5c;
+    # `ComponentRoseSelfArrow.java:71-73`).
     def draw(layout : Layout, sink : DL::Sink) : Nil
+      return if @message.arrow.hidden?
       Draw.self_message(sink.body, drawn(layout), layout.paints)
     end
   end
@@ -169,6 +172,11 @@ module PlantUML::Render
 
     def initialize(@message, @legs, @circles, @marks, @dotted, @labels, @label_box = nil)
     end
+
+    # The message's own arrow colour, or nil for the skin's (08 A5b).
+    def colour : String?
+      MessageTile.colour(@message)
+    end
   end
 
   class Layout
@@ -182,9 +190,10 @@ module PlantUML::Render
     # A self-message's legs take the arrow's colour and thickness but
     # never `ArrowStyle`'s dash (measured 2026-10-11).
     def self.self_message(l : Prims, m : SelfDraw, p : Paints) : Nil
-      marks(l, m.circles, p)
-      m.legs.each { |x1, y1, x2, y2| l << DL::Line.new(x1, y1, x2, y2, m.dotted? ? p.leg_dotted : p.leg) }
-      marks(l, m.marks, p)
+      ap = p.arrow(m.colour)
+      marks(l, m.circles, ap)
+      m.legs.each { |x1, y1, x2, y2| l << DL::Line.new(x1, y1, x2, y2, m.dotted? ? ap.leg_dotted : ap.leg) }
+      marks(l, m.marks, ap)
       m.label_box.try { |b| label_box(l, b) }
       m.labels.each { |label| text(l, label, fill: p.arrow_font) }
     end

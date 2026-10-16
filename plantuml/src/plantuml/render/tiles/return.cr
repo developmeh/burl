@@ -8,11 +8,6 @@ module PlantUML::Render
   # the same arrow, and an unlabelled one is an unlabelled message's row.
   module ReturnTiles
     DOTTED = Arrow.new("-->", LineStyle::Dotted, Head::None, Head::Open, Direction::LeftToRight, nil)
-    # The reply to a leftward self-message loops on the left as the call
-    # did (`A <- A ++ : left` / `return r`, both versions; probes r0, r1,
-    # r3, r6, 2026-10-14; burl-ff's ng g145, g216), where a reply drawn
-    # with `DOTTED` would loop on the right.
-    DOTTED_LEFT = Arrow.new("<--", LineStyle::Dotted, Head::Open, Head::None, Direction::RightToLeft, nil)
 
     # The reply's {returner, caller}: the answered message's receiver and
     # sender, swapped once more for each return a return answers.
@@ -40,28 +35,37 @@ module PlantUML::Render
       end
     end
 
-    # 1.2026.8's return reuses the answered message's whole arrow, its
-    # heads, halves, circles and colour, made dotted and reversed
-    # (`CommandReturn.java:120-135 @ 149874a`). Only the plain `->` is
-    # drawn here; any other is refused at the return's line until the
-    # return draws the answered arrow (burl-3a, 2026-10-15: drawn plain
-    # on master be9ae61e, a wrong picture).
-    def self.plain?(m : Message) : Bool
-      a, b = ArrowEnd.sender_receiver(m.arrow)
-      a.plain? && b.full_normal? && !b.circle
+    # 1.2026.8's return reuses the answered message's whole arrow (08
+    # A5b, T154; `CommandReturn.java:109-135 @ 149874a`): its heads,
+    # halves, circles and colour, made dotted, from the returner to the
+    # caller. Java keeps the configuration and swaps the participants, so
+    # the answered message's sender-end dressing goes to the return's
+    # sender (the returner) and its receiver-end dressing to the caller.
+    # A self-message keeps its own arrow, loop side included. `return #c`
+    # replaces only the colour. Before 2026-10-15 this was drawn plain (a
+    # wrong picture on be9ae61e) and then refused by name (5d62fef2).
+    def self.arrow_for(r : Return, root : Message?) : Arrow
+      colour = r.color
+      return Arrow.new("-->", LineStyle::Dotted, Head::None, Head::Open, Direction::LeftToRight, colour) unless root
+      a = root.arrow
+      colour ||= a.color
+      if root.self_message?
+        return Arrow.new("-->", LineStyle::Dotted, a.left_head, a.right_head, a.direction, colour,
+          a.left_circle?, a.right_circle?, left_part: a.left_part, right_part: a.right_part)
+      end
+      rtl = a.direction.right_to_left?
+      Arrow.new("-->", LineStyle::Dotted,
+        rtl ? a.right_head : a.left_head, rtl ? a.left_head : a.right_head,
+        a.direction.bidirectional? ? Direction::Bidirectional : Direction::LeftToRight, colour,
+        rtl ? a.right_circle? : a.left_circle?, rtl ? a.left_circle? : a.right_circle?,
+        left_part: rtl ? a.right_part : a.left_part, right_part: rtl ? a.left_part : a.right_part)
     end
 
     def self.build(r : Return, index : Int32, ctx : Context) : Tile
-      raise Refused.new("an arrow colour", r.line_number) if r.color
       raise Refused.new("a parallel return", r.line_number) if r.parallel?
       MessageTile.label(r.label, r.line_number)
-      if (answered_message = root(ctx, index)) && !plain?(answered_message)
-        raise Refused.new("a return answering a message with an arrow head other than ->", r.line_number)
-      end
       returner, caller = ends(ctx, index)
-      answered = ctx.diagram.elements[ctx.activation.answers[index]].as?(Message)
-      arrow = answered && answered.from == answered.to && answered.arrow.direction.right_to_left? ? DOTTED_LEFT : DOTTED
-      m = Message.new(r.line_number, r.source, returner, caller, arrow, r.label)
+      m = Message.new(r.line_number, r.source, returner, caller, arrow_for(r, root(ctx, index)), r.label)
       Render.message_tile(m, index)
     end
   end

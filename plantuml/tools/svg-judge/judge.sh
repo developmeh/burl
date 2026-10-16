@@ -14,7 +14,8 @@
 #             neither EQ nor DIFF, oracle_frames.py failed or wrote no .fr,
 #             the shard's exit status was not recorded, or the source could
 #             not be copied;
-#   REF       that shard's exit was not 0 (it refused the source);
+#   REF       that shard refused the source: exit 200 and its refusal
+#             picture written (any other nonzero exit is ERR);
 #   NOPAGE    the oracle drew this page and the shard did not;
 #   EXTRA     the shard drew this page and the oracle did not;
 #   -         neither the oracle nor this shard drew this page (only on a
@@ -69,6 +70,17 @@ for f in "$o"/src/*.puml; do
   "$new" -tsvg -o "$o/b" "$f" > /dev/null 2>&1; echo $? > "$o/b/$k.rc"
 done
 
+# A shard that exited $3 on source $2, on side $1: REF only when it refused
+# the way the shard refuses, exit 200 with its refusal picture written as
+# the source's page; anything else (126/127 for a binary that cannot run
+# or is missing, a crash, a refusal with no picture) is ERR. A broken shard
+# must never read as "it refused everything", which would report 0
+# drawn-wrong pages (burl-3a, 2026-10-15: a mistyped OLD path read REF on
+# every page).
+refusal() {
+  if [ "$3" = 200 ] && grep -q "refused this diagram" "$o/$1/$2.svg" 2> /dev/null; then echo REF; else echo ERR; fi
+}
+
 # The pages in directory $1 for source $2, one file name per line.
 pages_of() { (cd "$1" && ls "$2.svg" "$2"_[0-9][0-9][0-9].svg 2> /dev/null); }
 # The page label of file name $1 for source $2: p0, p1, ...
@@ -96,7 +108,7 @@ while read -r k p; do
     for s in a b; do
       rc=$(cat "$o/$s/$k.rc" 2> /dev/null)
       if [ -z "$rc" ]; then v=ERR
-      elif [ "$rc" != 0 ]; then v=REF
+      elif [ "$rc" != 0 ]; then v=$(refusal "$s" "$k" "$rc")
       elif [ ! -f "$o/$s/$sv" ]; then v=NOPAGE
       elif [ "$frc" != 0 ] || [ ! -f "$o/8/$sv.fr" ]; then v=ERR
       else
@@ -116,7 +128,7 @@ while read -r k p; do
     for s in a b; do
       rc=$(cat "$o/$s/$k.rc" 2> /dev/null)
       if [ -z "$rc" ]; then v=ERR
-      elif [ "$rc" != 0 ]; then v=REF
+      elif [ "$rc" != 0 ]; then v=$(refusal "$s" "$k" "$rc")
       elif [ -f "$o/$s/$sv" ]; then v=EXTRA
       else v=-
       fi
