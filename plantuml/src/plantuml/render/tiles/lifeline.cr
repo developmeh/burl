@@ -133,6 +133,13 @@ module PlantUML::Render
             end
             r = bar_rect(layout, ctx, tiles, col, b, start, whole)
           end
+          # A created participant's bars start no higher than its head: one
+          # opened by `++` on a message sent to it before the create starts
+          # at the creating row in 1.2026.8 (lane-puml-createbars, probes
+          # pp2 and rlpp3, 2026-10-15), and one closed before it is not drawn.
+          if r && col.created_at && r.y < col.head.y
+            r = r.bottom > col.head.y + 0.0005 ? Rect.new(r.x, col.head.y, r.w, r.bottom - col.head.y) : nil
+          end
           if r
             pieces(r, layout.lifeline_breaks).each do |piece, top_open, bottom_open|
               if whole
@@ -588,11 +595,16 @@ module PlantUML::Render
     if ActivationGeometry.creates?(ctx, tile, target)
       col = ctx.column(target)
       least = col.head_pref
-      # 5 toward the creator with an activation: left on a rightward create
-      # (T68), right on a leftward one (T118).
-      shift = ActivationGeometry.depth(ctx, target, i) > 0 ? ActivationGeometry::BAR_NESTING : 0.0
-      shift = -shift if col.index < ctx.column(sender).index
-      col.created_at = {col.left - shift, tile.top}
+      # The head is drawn at the arrow's end, which the target's bars move
+      # (`CommunicationTile.drawU`, CommunicationTile.java:341-366 at
+      # 149874a: each end takes `level * 5` before `drawHead`): the same
+      # shift as END_HOOKS gives the target end. Rightward, 5(d - 2) at
+      # depth d > 0, so 5 left at one bar (T68) and 5 right at three;
+      # leftward, 5d (T118 at one bar).
+      d = ActivationGeometry.arrow_depth(ctx, target, i)
+      rightward = col.index > ctx.column(sender).index
+      shift = rightward ? (d > 0 ? ActivationGeometry::BAR_NESTING * (d - 2) : 0.0) : ActivationGeometry::BAR_NESTING * d
+      col.created_at = {col.left + shift, tile.top}
       col.lifeline_from = tile.top
     end
     bottom = tile.top + {base, least || 0.0}.max

@@ -103,6 +103,49 @@ describe "a created head" do
   end
 end
 
+# A create on a participant already holding bars (08 T157, T158): the head
+# is drawn at the arrow's end, 5(d - 2) right of its place rightward and
+# 5d leftward at depth d, and bars opened by `++` before the create start
+# at the creating row. Against the 1.2026.8 jar's SVG (recorded 2026-10-15
+# into `fixtures/render/o8/`; lane-puml-createbars). The control is T68's
+# one bar, in "a created head" above, which this rule leaves where it was.
+describe "a create on a participant holding bars" do
+  {
+    "lr2" => "participant C\nparticipant A\nactivate A\nactivate A\nC -> A ** : x",
+    "lr3" => "participant C\nparticipant A\nactivate A\nactivate A\nactivate A\nC -> A ** : x",
+    "lr4" => "participant C\nparticipant A\nactivate A\nactivate A\nactivate A\nactivate A\nC -> A ** : x",
+    "rl2" => "participant A\nparticipant C\nactivate A\nactivate A\nC -> A ** : x",
+    "rl3" => "participant A\nparticipant C\nactivate A\nactivate A\nactivate A\nC -> A ** : x",
+    "kw2" => "participant C\nparticipant A\nactivate A\nactivate A\ncreate A\nC -> A : x",
+  }.each do |name, body|
+    it "draws #{body.gsub("\n", " / ")} as 1.2026.8 does (created-bars-#{name})" do
+      svg = PlantUML::Render::Svg.render(PlantUML::Render::Layout.compute(PlantUML.parse("@startuml\n#{body}\n@enduml\n")))
+      SvgGeometry.difference(File.read(Path[__DIR__, "fixtures", "render", "o8", "created-bars-#{name}.svg"]), svg).should be_nil
+    end
+  end
+
+  # Bars opened by `++` before the create (T158), compared order-free: the
+  # shard paints every created head before the messages, where 1.2026.8
+  # paints it at its creating message, so with messages before the create
+  # the same elements come in another order (318 backlog, note 453: the
+  # created head's paint order). Each element's name, text and geometry,
+  # to 0.01, sorted.
+  {
+    "pp2"   => "participant C\nparticipant A\nC -> A ++ : a\nC -> A ++ : b\nC -> A ** : x",
+    "rlpp3" => "participant A\nparticipant C\nC -> A ++ : a\nC -> A ++ : b\nC -> A ++ : c\nC -> A ** : x",
+  }.each do |name, body|
+    it "draws #{body.gsub("\n", " / ")} with 1.2026.8's elements (created-bars-#{name})" do
+      sig = ->(svg : String) {
+        SvgGeometry.elements(svg).map { |n|
+          ([n.name, n.text] + SvgGeometry::GEOMETRIC.map { |k| n[k]?.try { |v| v.scan(/-?\d+(?:\.\d+)?/).map(&.[0].to_f.round(2)).join(",") } || "" }).join("|")
+        }.sort
+      }
+      svg = PlantUML::Render::Svg.render(PlantUML::Render::Layout.compute(PlantUML.parse("@startuml\n#{body}\n@enduml\n")))
+      sig.call(svg).should eq(sig.call(File.read(Path[__DIR__, "fixtures", "render", "o8", "created-bars-#{name}.svg"])))
+    end
+  end
+end
+
 # A head's name is sized by its own kind's key (`actorFontSize`,
 # `databaseFontSize`, ...), not `participantFontSize`, or by
 # `defaultFontSize` (burl-ff's s260; 1.2026.8, 2026-10-05).

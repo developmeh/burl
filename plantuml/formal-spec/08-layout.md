@@ -885,6 +885,15 @@ centred on the lifeline (T68, measured 2026-10-05; 1.2026.8 the same).
 Created from its right (`create C` declared first, then `A -> C ++`), the
 head is drawn on the bar's right edge, 5 right of the lifeline, toward
 the creator (T118, both versions).
+With more than one bar the head goes on moving with the arrow's end,
+because 1.2026.8 draws it there. `CommunicationTile.drawU`
+(CommunicationTile.java:341-366 at 149874a, read off the jar's line
+table) adds `level × 5` to both ends, then calls `drawHead` at the target
+end. At depth d > 0, a rightward create's head is `5(d − 2)` right of
+its column's place: 5 left at one bar, unmoved at two, 5 right at three,
+10 at four. A leftward create's is `5d` right (T157). A bar opened by
+`++` on a message sent to the participant before it is created starts at
+the creating row, at the head's top, not at its own message (T158).
 
 **Destroy** (`destroy X` after a message involving `X`, or `A -> X !!`).
 A cross 18 × 18 (`crossSize = 9`, `ComponentRoseDestroy.java:57, 68-75`)
@@ -9858,6 +9867,50 @@ line 24.55,133.48 -> 64.05,133.48
 polygon 54.05,129.48,64.05,133.48,54.05,137.48,58.05,133.48 fill=#181818
 text x=23.55 y=114.671 len= fs=13 "t"
 ```
+
+### T157. A create on a participant already holding 0-4 bars, both directions
+
+1.2026.8 / 149874a, `-tsvg -pipe`, exit 0 for each (lane-puml-createbars,
+2026-10-15). Rightward: `participant C`, `participant A`, `activate A`
+repeated d times, then `C -> A ** : x`. Leftward: the same, with A
+declared first. The created head's rect x is read off each:
+
+| d | rightward A head x | arrow tip | leftward A head x | arrow tip |
+|---|---|---|---|---|
+| 0 | 52.301 | 50.301 | 10 | 33.946 |
+| 1 | 52.301 | 50.301 | 15 | 38.946 |
+| 2 | 57.301 | 55.301 | 20 | 43.946 |
+| 3 | 62.301 | 60.301 | 25 | 48.946 |
+| 4 | 67.301 | 65.301 | 30 | 53.946 |
+
+So the head's left edge stays 2 right of the tip rightward, and its right
+edge 1 left of the tip leftward, at every depth. Until this row the shard
+moved the head by 5 at every depth d ≥ 1 (left rightward, right
+leftward) and by nothing at d = 0. So it was right at d ≤ 1, and 5, 10
+and 15 short at d = 2-4 (burl-3a's f2a, burl-ff's r_06505 at d = 2: x 15
+where 1.2026.8 has 20). The same holds for `create A` then `C -> A : x`, for an actor head,
+after `activate` ×3 / `deactivate` (d = 2), and for bars opened by `++`.
+Full geometry (rects, texts, lines, polygons, paths) now equals 1.2026.8
+on all 15 probes. The note-on-create and both-ways-arrow variants are
+refused by name.
+
+### T158. Bars opened by `++` before the create start at the creating row
+
+```
+@startuml
+participant C
+participant A
+C -> A ++ : a
+C -> A ++ : b
+C -> A ** : x
+@enduml
+```
+
+1.2026.8 draws both of A's bars from y 115.48, the head's top on the
+creating row: rect 63.774,115.48 and 68.774,115.48, each 10 × 44.068. The
+shard drew them from their own `++` rows (75.774, 107.48), down to the
+same bottom. The same holds leftward with three bars (`rlpp3`, all three
+from 147.186).
 
 ## Where burl differs
 
