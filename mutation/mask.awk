@@ -27,12 +27,81 @@
 # (`#{...}`) is code, with its own braces counted and one level of
 # string inside it masked.
 #
-# Not modelled, and so treated as code: regex literals (`/.../`), and
-# macro bodies. Both scripts see them identically, so they still agree.
+# A regex literal (`/.../`) is a literal too, when its `/` starts a
+# value: the previous non-blank is not part of one, as for a percent
+# literal, so `a / b` stays division. It ends at the end of its line,
+# so a `/` misread as one masks one line at most.
+#
+# **The population is the code a LINUX build compiles**, because the run
+# box is Linux: a mutant on a line Linux never compiles can only survive.
+# So the branch of `{% if flag?(:darwin) %}` before its `{% else %}`, and
+# the else of `{% if flag?(:linux) %}`, are masked whole, with nested
+# macro blocks counted so their `{% end %}` does not close the branch.
+# Only those two conditions, each alone on its line, are recognised;
+# any other macro condition is code on both branches. The gate's own
+# lines stay code: Linux evaluates them (`mk_gate`).
+#
+# Not modelled, and so treated as code: macro bodies other than those
+# branches. Both scripts see them identically, so they still agree.
 
 function mk_reset() {
   MK_mode = ""; MK_close = ""; MK_open = ""; MK_depth = 0; MK_interp = 0
   MK_in_i = 0; MK_ibraces = 0; MK_istr = 0; MK_hterm = ""; MK_hpend = 0
+  MK_gate = 0; MK_mdepth = 0; MK_dead = 0
+}
+
+# One line of the file, masked; see the header. The literal scanning is
+# `mk_text`'s, run on every line, dead or not, so a string or heredoc
+# opened in a dead branch still closes where Crystal closes it.
+function mk_line(s,   dead, out, n, i) {
+  dead = MK_dead
+  if (MK_mode == "" && !MK_in_i && s ~ /^[ \t]*\{%.*%\}[ \t]*$/ && mk_gate(s)) dead = 0
+  out = mk_text(s)
+  if (!dead) return out
+  n = length(out); out = ""
+  for (i = 1; i <= n; i++) out = out " "
+  return out
+}
+
+# A macro control line, `{% ... %}` alone on its line: updates the gate
+# for the lines after it, and says whether this line is one of the
+# gate's own (its `if`, `else`, `elsif` or `end`), which is never dead.
+function mk_gate(s,   t) {
+  t = s; sub(/^[ \t]*\{%[ \t]*/, "", t); sub(/[ \t]*%\}[ \t]*$/, "", t)
+  if (!MK_gate) {
+    if (t ~ /^if[ \t]+flag\?\(:darwin\)$/) { MK_gate = 1; MK_mdepth = 0; MK_dead = 1; return 1 }
+    if (t ~ /^if[ \t]+flag\?\(:linux\)$/)  { MK_gate = 1; MK_mdepth = 0; MK_dead = 0; return 1 }
+    return 0
+  }
+  if (t ~ /^(if|unless|for|begin)([ \t(]|$)/) { MK_mdepth++; return 0 }
+  if (t == "end") {
+    if (MK_mdepth > 0) { MK_mdepth--; return 0 }
+    MK_gate = 0; MK_dead = 0; return 1
+  }
+  if (MK_mdepth > 0) return 0
+  # After an `elsif` the conditions are no longer the recognised one, so
+  # every later branch is code (MK_gate 2).
+  if (t == "else") { MK_dead = (MK_gate == 2) ? 0 : !MK_dead; return 1 }
+  if (t ~ /^elsif([ \t(]|$)/) { MK_gate = 2; MK_dead = 0; return 1 }
+  return 0
+}
+
+# Whether the code before a `/` (trailing blanks removed) ends a value,
+# which makes the `/` division rather than the start of a regex literal.
+# A method name may end in `?` or `!`, so `x? / 2` is division; a `?` or
+# `!` after a blank is a ternary or a negation, and starts a value. A
+# keyword ends no value, so `when /a<b/` starts a pattern, unless it
+# follows `.`, `:` or `@` and so names a method or a variable.
+function mk_ends_value(pv,   L, p, w) {
+  L = length(pv); p = substr(pv, L, 1)
+  if (p ~ /[?!]/ && substr(pv, L - 1, 1) ~ /[A-Za-z0-9_]/) return 1
+  if (p !~ /[A-Za-z0-9_)\]}]/) return 0
+  if (match(pv, /[A-Za-z_][A-Za-z0-9_]*$/)) {
+    w = substr(pv, RSTART)
+    if (RSTART > 1 && substr(pv, RSTART - 1, 1) ~ /[.:@]/) return 1
+    if (w ~ /^(if|unless|elsif|while|until|when|return|yield)$/) return 0
+  }
+  return 1
 }
 
 function mk_closer(c) {
@@ -41,7 +110,7 @@ function mk_closer(c) {
   return c
 }
 
-function mk_line(s,   n, i, c, nx, out, j, t, d, k, prev) {
+function mk_text(s,   n, i, c, nx, out, j, t, d, k, prev) {
   n = length(s); out = ""
   # A heredoc body is wholly literal, and so is its terminator line's
   # leading whitespace; the terminator itself ends it.
@@ -70,8 +139,8 @@ function mk_line(s,   n, i, c, nx, out, j, t, d, k, prev) {
       out = out c; continue
     }
 
-    # --- inside a string or percent literal ---
-    if (MK_mode == "str" || MK_mode == "pct") {
+    # --- inside a string, percent or regex literal ---
+    if (MK_mode == "str" || MK_mode == "pct" || MK_mode == "rx") {
       if (c == "\\") { out = out " "; if (i < n) out = out " "; i++; continue }
       if (MK_interp && c == "#" && nx == "{") {
         MK_in_i = 1; MK_ibraces = 0; MK_istr = 0; out = out "  "; i++; continue
@@ -114,11 +183,22 @@ function mk_line(s,   n, i, c, nx, out, j, t, d, k, prev) {
         for (j = 0; j <= k; j++) out = out " "; i = i + k; continue
       }
     }
+    if (c == "/") {
+      # `//` is integer division, never an empty pattern.
+      if (nx == "/") { out = out "//"; i++; continue }
+      prev = out; sub(/[ \t]+$/, "", prev)
+      if (!mk_ends_value(prev)) {
+        MK_mode = "rx"; MK_open = "/"; MK_close = "/"; MK_depth = 0; MK_interp = 1
+        out = out " "; continue
+      }
+    }
     if (c == "<" && nx == "<" && match(substr(s, i), /^<<[-~][A-Z][A-Za-z0-9_]*/)) {
       MK_hterm = substr(s, i + 3, RLENGTH - 3); MK_hpend = 1
     }
     out = out c
   }
+  # A regex literal ends with its line (see the header).
+  if (MK_mode == "rx") MK_mode = ""
   # A heredoc opened on this line: its body starts on the next.
   if (MK_hpend) { MK_hpend = 0; MK_mode = "here" }
   return out

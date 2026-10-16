@@ -1,0 +1,16 @@
+x = a < b
+{% if flag?(:darwin) %}
+  y = c < d
+  {% unless env("X") %}
+    z = e > f
+  {% end %}
+  w = g == h
+{% else %}
+  v = i <= j
+{% end %}
+{% if flag?(:linux) %}
+  u = k != l
+{% else %}
+  t = m >= n
+{% end %}
+s = o > p

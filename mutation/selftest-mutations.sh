@@ -132,7 +132,7 @@ try 'streak: signal explains' 'streak: an explained'      mutation/lib.sh     "s
 try 'streak: signature explains' 'streak: an explained'   mutation/lib.sh     "s|^  grep -q '^# signature: none\$' \"\$c\" \|\| return 0\$|  :|"
 try 'streak: testcases explain' 'streak: an explained'    mutation/lib.sh     "s|^  grep -q '^# testcases recorded 0,' \"\$c\" \|\| return 0\$|  :|"
 try 'streak: reset'          'streak: an explained'       mutation/lib.sh     's|^    MUT_CRASH_STREAK=0$|    :|'
-try 'entry: symlinked spec'  'entry: every spec crystal'  mutation/lib.sh     's|-xtype f|-type f|'
+try 'entry: symlinked spec'  'entry: every spec crystal'  mutation/lib.sh     "s|_spec.cr' -xtype f|_spec.cr' -type f|"
 # lane-mutation-532b: rows that ran no spec, and the STILLBORN control.
 try 'streak: no-spec rows'   'streak: a row that ran no'  mutation/lib.sh     's/^  case "\$verdict" in NOT-APPLIED|STILLBORN|NO-AFFINE|AFFINE-UNUSABLE) return 0 ;; esac$/  :/'
 try 'stillborn: threshold'   'stillborn: the control runs' mutation/lib.sh    's|^  if \[ "\$MUT_STILLBORN_STREAK" -ge "\$MUT_STILLBORN_STREAK_MAX" \]; then|  if false; then|'
@@ -163,16 +163,32 @@ try 'writer: #k stripped'    'writer: two occurrences'    mutation/survivors.sh 
 try 'sites: repeats refused' 'sites: a repeated site'     mutation/lib.sh     's|^  \[ -z "\$dups" \] \&\& return 0$|  return 0|'
 # One definition of code (lane-mutmask): each mechanism of mask.awk,
 # neutered alone, takes exactly its own fixture case red.
-try 'mask: string escapes'   'mask: escaped quotes in a'  mutation/mask.awk   's#out = out " "; if (i < n) out = out " "; i++; continue }#out = out " "; continue }#'
+# Escapes and #{} are one mechanism shared by strings, percent and regex
+# literals; each arm neuters it in one mode only, so exactly one case
+# goes red, and the regex pair shows that mode really uses it.
+try 'mask: string escapes'   'mask: escaped quotes in a'  mutation/mask.awk   's#if (c == "\\\\") { out = out " "; if (i < n)#if (c == "\\\\" \&\& MK_mode != "str") { out = out " "; if (i < n)#'
+try 'mask: regex escapes'    'mask: regex literals'       mutation/mask.awk   's#if (c == "\\\\") { out = out " "; if (i < n)#if (c == "\\\\" \&\& MK_mode != "rx") { out = out " "; if (i < n)#'
 try 'mask: char escapes'     'mask: char literals with'   mutation/mask.awk   's|if (substr(s, j, 1) == "\\\\") {|if (0) {|'
 try 'mask: percent literals' 'mask: percent literals'     mutation/mask.awk   's|\&\& prev !~ /\[A-Za-z0-9_)|\&\& 0 \&\& prev !~ /[A-Za-z0-9_)|'
-try 'mask: string interpolation' 'mask: interpolation is' mutation/mask.awk   's|if (MK_interp && c == "#" && nx == "{") {|if (MK_mode == "pct" \&\& MK_interp \&\& c == "#" \&\& nx == "{") {|'
+try 'mask: string interpolation' 'mask: interpolation is' mutation/mask.awk   's|if (MK_interp && c == "#" && nx == "{") {|if (MK_mode != "str" \&\& MK_interp \&\& c == "#" \&\& nx == "{") {|'
+try 'mask: regex interpolation' 'mask: regex literals'    mutation/mask.awk   's|if (MK_interp && c == "#" && nx == "{") {|if (MK_mode != "rx" \&\& MK_interp \&\& c == "#" \&\& nx == "{") {|'
 try 'mask: strings span lines' 'mask: a string across'    mutation/mask.awk   's|^  if (MK_hpend) {|  if (MK_mode == "str") MK_mode = ""; if (MK_hpend) {|'
 try 'mask: heredoc bodies'   'mask: a heredoc'            mutation/mask.awk   's|; MK_hpend = 1$|; MK_hpend = 0|'
 try 'mask: the proc arrow'   'mask: arrow, inheritance'   mutation/mask.awk   's|if (tok == ">" \&\& before == "-") continue|if (0) continue|'
 try 'mask: inheritance'      'mask: arrow, inheritance'   mutation/mask.awk   's|if (inh) { inh = 0; continue }|if (0) { inh = 0; continue }|'
 try 'mask: def <= skipped'   'mask: arrow, inheritance'   mutation/mask.awk   's|^  if (mk_line_skipped(raw)) return 0$|  if (0) return 0|'
 try 'sites: reset per file'  'mask: state resets per'     mutation/sites.awk  's|{ mk_reset(); prevpath = path }|{ prevpath = path }|'
+# lane-mutpop: the code a Linux build compiles, and regex literals.
+try 'mask: darwin gate'      'mask: darwin-gated macro'   mutation/mask.awk   's|if (t ~ /^if\[ \\t\]+flag\\?\\(:darwin\\)\$/) {|if (0) {|'
+try 'mask: linux gate'       'mask: darwin-gated macro'   mutation/mask.awk   's|if (t ~ /^if\[ \\t\]+flag\\?\\(:linux\\)\$/)  {|if (0) {|'
+try 'mask: nested macro end' 'mask: darwin-gated macro'   mutation/mask.awk   's#if (t ~ /^(if|unless|for|begin)(\[ \\t(\]|\$)/) { MK_mdepth++; return 0 }#if (0) { MK_mdepth++; return 0 }#'
+try 'mask: else flips'       'mask: darwin-gated macro'   mutation/mask.awk   's|MK_dead = (MK_gate == 2) ? 0 : !MK_dead; return 1|MK_dead = MK_dead; return 1|'
+try 'mask: regex start'      'mask: regex literals'       mutation/mask.awk   's|MK_mode = "rx"; MK_open = "/"; MK_close = "/"|MK_mode = ""; MK_open = "/"; MK_close = "/"|'
+try 'mask: integer division' 'mask: regex literals'       mutation/mask.awk   's|if (nx == "/") { out = out "//"; i++; continue }|if (0) { out = out "//"; i++; continue }|'
+try 'mask: regex ends at eol' 'mask: regex literals'      mutation/mask.awk   's|^  if (MK_mode == "rx") MK_mode = ""$|  if (0) MK_mode = ""|'
+try 'mask: ?/! end a value'  'mask: regex literals'       mutation/mask.awk   's#if (p ~ /\[?!\]/ \&\& substr(pv, L - 1, 1) ~ /\[A-Za-z0-9_\]/) return 1#if (0) return 1#'
+try 'mask: keyword, then regex' 'mask: regex literals'    mutation/mask.awk   's#if (w ~ /^(if|unless|elsif|while|until|when|return|yield)\$/) return 0#if (0) return 0#'
+try 'mask: .keyword is a name' 'mask: regex literals'     mutation/mask.awk   's#if (RSTART > 1 \&\& substr(pv, RSTART - 1, 1) ~ /\[.:@\]/) return 1#if (0) return 1#'
 
 
 # --- tautology arm -----------------------------------------------------
