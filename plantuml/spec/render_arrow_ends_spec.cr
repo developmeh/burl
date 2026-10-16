@@ -177,11 +177,8 @@ describe "arrow heads, half heads and decorations (08 A5a, quirks 12 and 13)" do
     p.find! { |l| l.starts_with?("text x=") && l.ends_with?(" m") }.should start_with("text x=23 ")
   end
 
-  it "refuses a decorated self-message at an activation bar, by name, at its line" do
-    d = PlantUML.parse(ArrowEndsSpec.body("A -> A ++ : s\nA ->o A : t"))
-    ex = expect_raises(PlantUML::Render::Refused) { PlantUML::Render::Layout.compute(d).self_messages }
-    ex.construct.should eq("a self-message with an arrow head other than -> at an activation bar")
-    ex.line_number.should eq(4)
+  it "draws a decorated self-message at an activation bar (b03; T156, render_selfbar_spec)" do
+    ArrowEndsSpec.svg(ArrowEndsSpec.body("A -> A ++ : s\nA ->o A : t")).should start_with("<svg ")
   end
 end
 
@@ -219,9 +216,7 @@ describe "a return answering a message with an arrow head other than ->" do
     end
   end
 
-  it "names the first offending line: a decorated self-message at a bar before its return (r18)" do
-    ex = expect_raises(PlantUML::Render::Refused) { ReturnRefusalSpec.layout("A ->> A ++ : m\nreturn r") }
-    ex.construct.should eq("a self-message with an arrow head other than -> at an activation bar")
-    ex.line_number.should eq(3)
+  it "draws a decorated self-message at a bar and its return (r18)" do
+    ArrowEndsSpec.svg(ArrowEndsSpec.body("A ->> A ++ : m\nreturn r")).should start_with("<svg ")
   end
 end
