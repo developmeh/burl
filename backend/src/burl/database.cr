@@ -132,12 +132,16 @@ module Burl
     # A subclass of `SQLite3::Exception` for `CheckpointBusy`'s reason
     # above: every recovery path rescues that type by name, and File >
     # Open's already shows its message in the browser.
+    #
+    # `CLI.with_source` raises it too, for report and snapshot, which did
+    # open the file and timed out reading it. So the message says only
+    # what holds for every raiser: the file is busy, and to try again.
     class OpenBusy < SQLite3::Exception
       getter path : String
 
       def initialize(@path : String)
         @message = "#{@path} is busy: another process held its write lock " \
-                   "for over #{BUSY_TIMEOUT_MS / 1000} s, so it was not opened"
+                   "for over #{BUSY_TIMEOUT_MS / 1000} s; try again once it has finished"
         @code = SQLITE_BUSY
       end
     end

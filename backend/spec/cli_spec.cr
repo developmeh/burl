@@ -1070,3 +1070,66 @@ describe "burl-backend guidance under a held write lock (plan 285)" do
     end
   {% end %}
 end
+
+# Plan 285 backlog (burl-ff, read while breaking lane-reportro): report
+# and snapshot open PATH with `Database.open_reader`, which does not turn
+# SQLITE_BUSY into `Database::OpenBusy` as `Database.open` does: without
+# `CLI.with_source`'s conversion a busy PATH ends in a backtrace. Each
+# arm wants what every other refusal on this surface gives: one line on
+# stderr naming PATH, a non-zero status and nothing on stdout. Then, with
+# the hold released, the same verb runs, so the refusal was the hold's
+# and not the fixture's.
+private def expect_busy_line(run, path : String) : Nil
+  run.status.should eq(Burl::CLI::REFUSED)
+  run.stdout.should eq("")
+  run.stderr.lines.size.should eq(1)
+  run.stderr.should contain(path)
+  run.stderr.should contain("is busy")
+  # These verbs did open PATH; it was the read that waited out the lock.
+  # So the line says what to do, not that the file was never opened.
+  run.stderr.should contain("try again")
+  run.stderr.should_not contain("not opened")
+end
+
+# A reader is blocked only by a writer that has the file exclusively,
+# which in WAL mode never happens: so PATH is put back in a rollback
+# journal, as open_busy_spec's #578 arm does, and held with
+# `BEGIN EXCLUSIVE` while the block runs.
+private def holding_exclusive(path : String, &)
+  uri = "sqlite3://#{URI.encode_path(File.expand_path(path))}"
+  DB.open(uri) { |db| db.exec "PRAGMA journal_mode=DELETE" }
+  DB.open(uri) { |db| db.scalar("PRAGMA journal_mode").should eq("delete") }
+  DB.open(uri) do |holder|
+    holder.using_connection do |conn|
+      conn.exec "BEGIN EXCLUSIVE"
+      begin
+        yield
+      ensure
+        conn.exec "ROLLBACK"
+      end
+    end
+  end
+end
+
+describe "report and snapshot on a busy PATH (plan 285, lane-busyline)" do
+  it "report refuses in one line naming PATH" do
+    with_fork do |home_path, copy_path, _|
+      holding_exclusive(home_path) do
+        expect_busy_line(cli("report", home_path, copy_path), home_path)
+      end
+      [Burl::CLI::OK, Burl::CLI::CONFLICTS].should contain(cli("report", home_path, copy_path).status)
+    end
+  end
+
+  it "snapshot refuses in one line naming PATH, and writes no copy" do
+    with_fork do |home_path, _, _|
+      with_scratch_path do |destination|
+        holding_exclusive(home_path) do
+          expect_busy_line(cli("snapshot", home_path, destination), home_path)
+        end
+        File.exists?(destination).should be_false
+        cli("snapshot", home_path, destination).status.should eq(Burl::CLI::OK)
+      end
+    end
+  end
+end

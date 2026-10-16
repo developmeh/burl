@@ -353,15 +353,14 @@ module Burl
       # the one sentence that matters.
 
       #
-      # `Database::OpenBusy` and `WriteRefused` join them (plan 285,
-      # lane-busywrites, 2026-10-07): another program holding the file's
-      # write lock is a fact about the world, the same one CheckpointBusy
-      # is, and both reached here as an unhandled exception and a
-      # backtrace. OpenBusy, from every verb that opens a held file, already
-      # names the file and says it was not opened. `WriteRefused` is the
-      # lock arriving between the open and a write; its own message is
-      # SQLite's "database is locked", so it gets a sentence that says
-      # what that means for the person.
+      # `Database::OpenBusy` and `WriteRefused` are here too: another
+      # program holding the file's write lock is a fact about the world,
+      # as CheckpointBusy is, and without them each would end in a
+      # backtrace (plan 285, lane-busywrites). OpenBusy, from every verb
+      # that meets a held file, names the file and says to try again.
+      # `WriteRefused` is the lock arriving between the open and a write;
+      # its own message is SQLite's "database is locked", so it gets a
+      # sentence that says what that means for the person.
 
 
     rescue e : Import::Error | Conflicts::Error | Database::NotFoundError | Database::AlreadyExistsError | Database::CheckpointBusy | Database::OpenBusy | WriteRefused | Serve::Client::Error | Serve::KnownHosts::Mismatch | Serve::HostKey::Error | Attachments::DigestMismatch | Socket::BindError | BadArgument
@@ -435,23 +434,12 @@ module Burl
     # neither file (the man page's promise). `copy` is read from a scratch
     # copy `Import.report` makes, so it is never opened.
     #
-    # `path` is opened with `Database.open_reader`, not `with_database`:
-    # `Database.open` migrates an older schema and then saves, and the
-    # save prunes checkpoints (cli_spec, "leaves an older-schema PATH
-    # byte-identical"). `checkpoint_on_close: false` because a PATH a crash
-    # left with WAL frames would otherwise be rewritten when this handle
-    # closes. `query_only: false` because SQLite refuses `VACUUM INTO`
-    # under `query_only`, and that statement -- `Import.report`'s mirror
-    # -- is the only one run on `path`. Any write added there breaks this
-    # guarantee, and the byte-identical spec with it. The handle cannot
-    # be opened read-only: crystal-sqlite3 opens every file READWRITE.
+    # `path` is opened with `.with_source`, which never writes it, and
+    # `Import.report`'s mirror (`VACUUM INTO`) is the only statement run
+    # on it. Any write added there breaks this guarantee, and cli_spec's
+    # "leaves an older-schema PATH byte-identical" with it.
     private def self.report(path : String, copy : String, stdout : IO) : Int32
-      db = Database.open_reader(path, query_only: false, checkpoint_on_close: false)
-      begin
-        render_report(db.import_report(copy), path, copy, stdout)
-      ensure
-        db.close
-      end
+      with_source(path) { |db| render_report(db.import_report(copy), path, copy, stdout) }
     end
 
     # Written as a pure function of a `Report` so a spec can hand it one
@@ -1629,19 +1617,12 @@ module Burl
     # attachments`, and it is this module's one-rule-instead-of-two: see
     # its header on why every flag here takes a value.
     #
-    # **The source is never written.** It is opened with
-    # `Database.open_reader` rather than `with_database`, because
-    # `Database.open` migrates an older schema and then saves, and the
-    # save prunes checkpoints: the snapshot would change the file it copies
-    # (cli_spec, "leaves an older-schema source byte-identical"). So a copy
-    # of an older file keeps that schema, its roots and its checkpoints,
-    # and the next burl to open the copy migrates it. `query_only: false`
-    # because SQLite refuses `VACUUM INTO` under `query_only`, although it
-    # writes only the new file. `checkpoint_on_close: false` because a
-    # source a crash left with WAL frames would otherwise be rewritten when
-    # this handle closes; `.open_reader` says how. The strip runs on the
-    # copy, so nothing here can delete an attachment, which was the owner's
-    # explicit requirement.
+    # **The source is never written.** It is opened with `.with_source`
+    # (cli_spec, "leaves an older-schema source byte-identical"), so a
+    # copy of an older file keeps that schema, its roots and its
+    # checkpoints, and the next burl to open the copy migrates it. The
+    # strip runs on the copy, so nothing here can delete an attachment,
+    # which was the owner's explicit requirement.
     private def self.snapshot(argv : Array(String), stdout : IO, stderr : IO) : Int32
       positional, flags = options(argv, %w[without-attachments])
       return usage(stderr) unless positional.size == 2
@@ -1657,8 +1638,7 @@ module Burl
         raise Import::Refused.new("#{destination} already exists; snapshot never overwrites")
       end
 
-      db = Database.open_reader(path, query_only: false, checkpoint_on_close: false)
-      begin
+      with_source(path) do |db|
         report = without ? db.publish_stripped_snapshot_to(destination) : begin
           db.publish_snapshot_to(destination)
           nil
@@ -1669,8 +1649,6 @@ module Burl
         # `file_chunks`.
         conflicts, shortcuts = Serve.carry_counts(db)
         render_snapshot(path, destination, report, stdout, shortcuts, conflicts)
-      ensure
-        db.close
       end
     end
 
@@ -1849,6 +1827,33 @@ module Burl
       ensure
         db.close
       end
+    end
+
+    # PATH for a verb that copies it and must never write it: report and
+    # snapshot. Not `.with_database`, because `Database.open` migrates an
+    # older schema and then saves, and the save prunes checkpoints.
+    # `checkpoint_on_close: false` because a PATH a crash left with WAL
+    # frames would otherwise be rewritten when this handle closes.
+    # `query_only: false` because SQLite refuses `VACUUM INTO` under
+    # `query_only`, although it writes only the new file. The handle
+    # cannot be opened read-only: crystal-sqlite3 opens every file
+    # READWRITE (lib/sqlite3/src/sqlite3/connection.cr).
+    #
+    # A bare SQLITE_BUSY becomes `Database::OpenBusy`, the one line
+    # naming PATH that `Database.open` gives a held file. `.open_reader`
+    # does not convert it, and a reader meets it when a writer has PATH
+    # exclusively, as on a rollback-journal file mid-commit (cli_spec,
+    # "report on a busy PATH"). A typed refusal is re-raised as it is.
+    private def self.with_source(path : String, &)
+      db = Database.open_reader(path, query_only: false, checkpoint_on_close: false)
+      begin
+        yield db
+      ensure
+        db.close
+      end
+    rescue ex : SQLite3::Exception
+      raise ex unless ex.class == SQLite3::Exception && ex.code == Database::SQLITE_BUSY
+      raise Database::OpenBusy.new(path)
     end
 
     # A hash, shortened the way every message in `Burl::Import` shortens
