@@ -208,6 +208,11 @@ module Burl
         end
         return Ref.new(href, Kind::Path, real, shown: shown) unless info.file?
         return Ref.new(href, Kind::Path, real, shown: shown) unless place_allowed?(real, svg_dir)
+        # Not read: closing the descriptor `.head` opens would drop SQLite's
+        # SHARED lock on the notebook (`Database.held_by_this_process?`).
+        if Burl::Database.held_by_this_process?(real)
+          return Ref.new(href, Kind::Refused, real, shown: shown, reason: "the notebook open here: not copied")
+        end
         unless head = head(real)
           return Ref.new(href, Kind::Refused, real, shown: shown, reason: "can't be read: not copied")
         end

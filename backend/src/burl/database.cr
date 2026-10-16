@@ -13,6 +13,7 @@ require "./citations"
 require "./notes"
 require "./merkle"
 require "./write_transaction"
+require "./main_file"
 require "./migrate"
 require "./schema_knowledge"
 require "./device_id"
@@ -329,6 +330,53 @@ module Burl
       # warning -- a file can perfectly well be sitting there already,
       # and recording its inode would be recording a stranger's.
       @opened_inode = @in_memory ? nil : self.class.inode_of(@path)
+      @held_key = @in_memory ? nil : self.class.file_key(@path)
+      if key = @held_key
+        @@held_mutex.synchronize { (@@held_files[key] ||= [] of Database) << self }
+      end
+    end
+
+    # The files this process holds a connection to, by device and inode,
+    # with the `Database`s that hold each. `.database_file?` answers from
+    # here rather than opening one of them: closing that descriptor would
+    # drop SQLite's SHARED lock, for `#with_exclusive_file`'s reason
+    # (`shared_lock_spec.cr`).
+    #
+    # A holder counts only while its pool has a connection open. A pool
+    # closed without `#close` (`db.db.close`) has let go of the file, and
+    # the inode can then belong to a new file, which must not be taken for
+    # a notebook. Holding the `Database` here keeps an unclosed one from
+    # being collected, so its connection stays open and the answer stays
+    # true for as long as the lock is really held.
+    @@held_files = {} of {UInt64, UInt64} => Array(Database)
+    @@held_mutex = Mutex.new
+    @held_key : {UInt64, UInt64}? = nil
+
+    # The device and inode at `path`, or nil if it cannot be `stat`ed.
+    def self.file_key(path : String) : {UInt64, UInt64}?
+      return nil unless LibC.stat(path, out stat).zero?
+      {stat.st_dev.to_u64, stat.st_ino.to_u64}
+    end
+
+    def self.held_by_this_process?(path : String) : Bool
+      return false unless key = file_key(path)
+      @@held_mutex.synchronize do
+        return false unless holders = @@held_files[key]?
+        holders.reject! { |holder| holder.db.pool.stats.open_connections.zero? }
+        @@held_files.delete(key) if holders.empty?
+        !holders.empty?
+      end
+    end
+
+    private def release_held_key : Nil
+      return unless key = @held_key
+      @held_key = nil
+      @@held_mutex.synchronize do
+        if holders = @@held_files[key]?
+          holders.reject!(&.same?(self))
+          @@held_files.delete(key) if holders.empty?
+        end
+      end
     end
 
     # The inode at `path`, or nil if it cannot be `stat`ed.
@@ -383,8 +431,13 @@ module Burl
     # fails there exactly as it always did. It promises only that
     # opening it is not obviously a mistake, which is the question a
     # caller holding an untrusted path actually has.
+    #
+    # A file this process already holds is answered without reading it,
+    # because closing the descriptor the read needs would drop SQLite's
+    # SHARED lock on it (`.held_by_this_process?`).
     def self.database_file?(path : String) : Bool
       return false unless File.file?(path)
+      return true if held_by_this_process?(path)
       File.open(path) do |io|
         header = Bytes.new(SQLITE_HEADER.bytesize)
         io.read_fully?(header) ? String.new(header) == SQLITE_HEADER : false
@@ -472,10 +525,10 @@ module Burl
           database
         rescue exception
           Trace::Db.attach(span, database)
-          if exception.is_a?(SQLite3::Exception) && exception.code == SQLITE_BUSY
-            database.close
-            raise OpenBusy.new(path)
-          end
+          # Closed on every failure, so a handle that never reached the
+          # caller is not left counted in `@@held_files`.
+          database.close
+          raise OpenBusy.new(path) if exception.is_a?(SQLite3::Exception) && exception.code == SQLITE_BUSY
           raise exception
         end
       end
@@ -509,6 +562,7 @@ module Burl
           database
         rescue exception
           Trace::Db.attach(span, database)
+          database.close # `.open`'s reason
           raise exception
         end
       end
@@ -621,6 +675,7 @@ module Burl
           # keyed, so a process opening many `.burl` files in turn -- or a
           # spec suite opening thousands -- does not grow that table forever.
           SchemaKnowledge.forget(@db)
+          release_held_key
         end
       end
     end
@@ -905,11 +960,18 @@ module Burl
     # on offer — a sidecar `<path>.lock` next to the database — is what
     # ADR-0010 rules out, a second file to leave behind, clean up and
     # explain beside a `.burl` that is meant to be one file you can mail.
+    #
+    # ## Why the `.burl` itself is not opened here
+    #
+    # The truncate and the append go through SQLite's own descriptor
+    # (`MainFile`). Opening `@path` here and closing it would release
+    # SQLite's SHARED lock on the file, for the POSIX reason above, and a
+    # peer's close could then unlink `-wal` and `-shm` under this
+    # connection (`shared_lock_spec.cr`).
     private def with_exclusive_file(&)
+      file = @db.using_connection { |conn| MainFile.of(conn.as(SQLite3::Connection), @path) }
       File.open(lock_path, "a") do |lock|
-        lock.flock_exclusive do
-          File.open(@path, "r+") { |file| yield file }
-        end
+        lock.flock_exclusive { yield file }
       end
     end
 
@@ -1044,7 +1106,7 @@ module Burl
     # rather than a fresh one stapled onto pages that are still in the
     # WAL. Everything below this point assumes the WAL drained, and every
     # one of those assumptions is wrong when it did not.
-    private def rebuild_lean_tail(file : File) : Nil
+    private def rebuild_lean_tail(file : MainFile) : Nil
       tail = ZipWriter.build(tail_entries, at: tail_timestamp)
       return if lean_tail_current?(file, tail)
 
@@ -1063,11 +1125,7 @@ module Burl
       true_size = page_count * page_size
 
       file.truncate(true_size)
-      # `truncate` does not move the file position, and the handle is
-      # open in `r+` rather than append mode, so without this the tail
-      # would land at offset zero — on top of the database header.
-      file.seek(true_size)
-      file.write(tail)
+      file.write_at(true_size, tail)
     end
 
     # Is the file already, byte for byte, what the sequence above would
@@ -1099,7 +1157,7 @@ module Burl
     # polyglot that is stale by those frames, which is the ordinary
     # mid-session state ADR-0011 already designs for — and that writer
     # saves for itself.
-    private def lean_tail_current?(file : File, tail : Bytes) : Bool
+    private def lean_tail_current?(file : MainFile, tail : Bytes) : Bool
       wal = "#{@path}-wal"
       return false if File.exists?(wal) && !File.size(wal).zero?
 
@@ -1108,8 +1166,7 @@ module Burl
       return false unless file.size == true_size + tail.size
 
       on_disk = Bytes.new(tail.size)
-      file.seek(true_size)
-      file.read_fully(on_disk)
+      file.read_at(true_size, on_disk)
       on_disk == tail
     end
 
