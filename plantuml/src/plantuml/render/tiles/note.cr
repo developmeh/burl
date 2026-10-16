@@ -14,6 +14,26 @@ module PlantUML::Render
   # constraint, so it overlaps the next column and only its extent moves
   # the canvas (A17).
   class NoteTile < Tile
+    # A tile a note against a message looks back past: no event that can
+    # carry a note (`EventWithNote`). Not passed over, so still refused: a
+    # destroy attached to nothing (`FreeDestroyTile`, a row of its own,
+    # unmeasured), a `deactivate`, and an `activate` (whose bar a later
+    # `deactivate` closes 14 tall where 1.2026.8 has 19 once the note sits
+    # in the message's row: burl-3a's notefar sweep, u6f/u10p f141). The jar draws a note before or after
+    # a `deactivate` alike (k01, k06), but the shard draws a note under a
+    # message whose bar a `deactivate` then closes with the bar 14 tall
+    # where 1.2026.8 has 19, already on master (453), so passing over it
+    # would draw it wrong.
+    def self.passes_over?(tile : Tile) : Bool
+      return false if tile.is_a?(FreeDestroyTile)
+      if tile.is_a?(LifeEventTile)
+        el = tile.element
+        return false if el.is_a?(BareDeactivate) || (el.is_a?(Lifeline) && (el.action.deactivate? || el.action.activate?))
+        return true
+      end
+      tile.is_a?(DividerTile) || tile.is_a?(DelayTile) || tile.is_a?(GapTile)
+    end
+
     NOTE_SIZE = 13.0 # A11: the note font, in points
     MARGIN    =  5.0 # A11: the outer padding, each side (`Rose.java:65-66`)
     FOLD      = 10.0 # T26: the folded corner
@@ -30,6 +50,8 @@ module PlantUML::Render
     # The message a `note left` or `note right` with no participant is
     # written against (A13): the tile just before it.
     property attached_to : MessageTile? = nil
+    # A note against a self-message (`CommunicationTileSelfNoteLeft`/`Right`).
+    property attached_self : SelfMessageTile? = nil
     # In a `/` row (`NotesRow`): a note over two columns keeps its
     # preferred width there, centred between them, where it stretches
     # alone (`NotesTile.getX`, burl-ff's note-331: 43 wide, not 46).
@@ -224,14 +246,17 @@ module PlantUML::Render
         # 2026-10-05 against both versions: `A -> B : x` then `note left :
         # n` ends the note's box at A's lifeline, `note right` starts it at
         # B's, whichever way the arrow points).
+        if s = @attached_self
+          return @note.position.left? ? {s.note_min_x(ctx) - w, s.note_min_x(ctx), s.note_min_x(ctx) - w} : {s.note_max_x(ctx), s.note_max_x(ctx) + w, s.note_max_x(ctx)}
+        end
         message = @attached_to || raise Refused.new("a note against a message", @note.line_number)
-        lo, hi = message.ends.minmax_of { |id| ctx.column(id).centre }
-        return {lo - w, lo, lo - w} if @note.position.left?
+        lo, hi = attached_ends(message).minmax_of { |id| ctx.column(id).centre }
+        return {lo - w, lo, lo - w} if attached_left?
         # A right note clears the bars open on the message's right end at
         # that message, a bar it opens included, 5 a level (both versions;
         # probes an1, an5, an7, an10, 2026-10-11; a left note does not move,
         # an8, an9). Before 2026-10-11 the shard put it off the lifeline.
-        right = message.ends.max_by { |id| ctx.column(id).centre }
+        right = attached_ends(message).max_by { |id| ctx.column(id).centre }
         hi += ActivationGeometry::BAR_NESTING * ActivationGeometry.depth(ctx, right, message.index)
         {hi, hi + w, hi}
       else
@@ -320,12 +345,35 @@ module PlantUML::Render
       a.index <= b.index ? {a, b} : {b, a}
     end
 
+    # The message ends a note against it is placed from: both of a
+    # message's, and only the participant of an edge message
+    # (`TileBuilder.java:122-135`: livingSpace1 is the exo's participant).
+    def attached_ends(message : MessageTile) : Array(String)
+      return [message.as(ExoMessageTile).participant] if message.is_a?(ExoMessageTile)
+      message.ends.to_a
+    end
+
+    # Which side a note against a message is drawn on. An edge message
+    # overrides what is written: a note on a message to or from the left
+    # edge is drawn right of the participant, and one at the right edge
+    # left of it (`MessageExo.overrideNotePosition`, `:62-69 @ 149874a`;
+    # probes n003, n004, n025, n026 on the jar, 2026-10-16).
+    def attached_left? : Bool
+      if (message = @attached_to).is_a?(ExoMessageTile)
+        return !message.left_edge?
+      end
+      @note.position.left?
+    end
+
     # The column the note is placed from (`livingSpace1`): the one it is
     # beside or over, the left one of two, the first for `across`.
     def anchor(ctx : Context) : Column
+      if s = @attached_self
+        return ctx.column(s.message.from)
+      end
       if message = @attached_to
-        cols = message.ends.map { |id| ctx.column(id) }
-        return @note.position.left? ? cols.min_by(&.index) : cols.max_by(&.index)
+        cols = attached_ends(message).map { |id| ctx.column(id) }
+        return attached_left? ? cols.min_by(&.index) : cols.max_by(&.index)
       end
       two_columns? ? columns(ctx)[0] : column(ctx, 0)
     end
@@ -344,7 +392,7 @@ module PlantUML::Render
     # and `livingSpace1` is the first column written, which is the right
     # one in `note over B, A`.
     def clearance(ctx : Context) : {Column, Float64, Column, Float64}?
-      return nil if @attached_to || merged_row?
+      return nil if @attached_to || @attached_self || merged_row?
       unless two_columns?
         lo, hi = extent(ctx).not_nil!
         c = column(ctx, 0)
@@ -373,7 +421,7 @@ module PlantUML::Render
     # D by (u486, measured 2026-10-11 on 1.2026.8: 22.892 for `n1`,
     # 81.246 for a 162-wide note; `note over C, D` gives C none here).
     def left_overflow(ctx : Context, col : Column) : Float64?
-      return nil if @attached_to || @note.position.across? || column(ctx, 0) != col
+      return nil if @attached_to || @attached_self || @note.position.across? || column(ctx, 0) != col
       if two_columns?
         a, b = column(ctx, 0), column(ctx, 1)
         packed = 0.0
@@ -393,7 +441,7 @@ module PlantUML::Render
     # anchored on `col` (`NoteTile.getLeftOverhang`): a `note left of`
     # its width, a `note over` one column half of it, any other none.
     def left_overhang(ctx : Context, col : Column) : Float64?
-      return nil if @attached_to || two_columns? || column(ctx, 0) != col
+      return nil if @attached_to || @attached_self || two_columns? || column(ctx, 0) != col
       case @note.position
       when .left_of? then preferred_width(ctx)
       when .over?    then preferred_width(ctx) / 2
@@ -529,10 +577,20 @@ module PlantUML::Render
     # it. With nothing before it the oracle draws nothing (05 D21, T46;
     # measured 2026-10-05: `note left : n` first, then a message, draws
     # no note under either version).
-    last = ctx.last_tile
+    # 1.2026.8 attaches it to the last event that can carry a note
+    # (`SequenceDiagram.getLastEventWithNote`), so it looks back past the
+    # tiles that cannot: a lifeline command, a divider, a delay and a gap.
+    # Each such note draws exactly as if written under its message (probes
+    # n015-n021, n037-n043, k01-k10 on the jar, 2026-10-16: same SVG).
+    list = ctx.current_tiles
+    at = list.size - 1
+    while at >= 0 && NoteTile.passes_over?(list[at])
+      at -= 1
+    end
+    last = at >= 0 ? list[at] : nil
     next nil if last.nil?
     message = last.is_a?(AttachedRow) ? last.message : last
-    unless message.class == MessageTile
+    unless message.is_a?(MessageTile) || message.is_a?(SelfMessageTile)
       # Where the oracle attaches it then (to the last message across a
       # divider or a note, to a self-message, an edge message or a `&`
       # row; not at all after a group's `end` under 1.2026.3) is not
@@ -556,8 +614,44 @@ module PlantUML::Render
     if note.position.right? && ctx.activation.creations[message.index]?
       raise Refused.new("a note right of a message that creates its target", note.line_number)
     end
-    tile.attached_to = message.as(MessageTile)
-    row = last.as?(AttachedRow) || AttachedRow.new(message.as(MessageTile)).tap { |r| ctx.replace_last(r) }
+    # A self-message's note grows its column's margins
+    # (`CommunicationTileSelfNoteLeft.ensureOwnBoxClearsNote`), which only
+    # a box reads: unmeasured there, so refused.
+    if message.is_a?(SelfMessageTile) && !ctx.box_frames.empty?
+      raise Refused.new("a note against a self-message in a diagram with a box", note.line_number)
+    end
+    # An hnote or rnote against a self-message is placed otherwise than the
+    # folded note (probes n005, n009, n027, n031 and their leftward kin, on
+    # the jar 2026-10-16: the shard is 3 to 13 off and draws no shape).
+    # Unmeasured as a rule, so refused.
+    if message.is_a?(SelfMessageTile) && !note.shape.folded?
+      raise Refused.new("an hnote or rnote against a self-message", note.line_number)
+    end
+    # A second note against one self-message: 1.2026.8 casts the tile it
+    # wraps to the bare self tile (`TileBuilder.java:104-112`), so it fails
+    # (exit 200, probes w019, w038); refused as the oracle refuses it.
+    if message.is_a?(SelfMessageTile) && last.is_a?(AttachedRow)
+      raise Refused.new("a second note against a self-message", note.line_number)
+    end
+    # A second note against an edge message: 1.2026.8 wraps every note
+    # with the first one's position (`TileBuilder.java:126-135`) and draws
+    # it otherwise than the shard (probes d3, d4; burl-ff's u11e 461).
+    # Unmeasured, so refused.
+    if message.is_a?(ExoMessageTile) && last.is_a?(AttachedRow)
+      raise Refused.new("a second note against an edge message", note.line_number)
+    end
+    # A right note against a self-message inside a group: the frame comes
+    # out 8 wide of 1.2026.8 (w026); a left one is drawn right (w007).
+    # Unmeasured as a rule, so refused.
+    if message.is_a?(SelfMessageTile) && note.position.right? && ctx.nested?
+      raise Refused.new("a right note against a self-message in a group", note.line_number)
+    end
+    if message.is_a?(SelfMessageTile)
+      tile.attached_self = message
+    else
+      tile.attached_to = message.as(MessageTile)
+    end
+    row = last.as?(AttachedRow) || AttachedRow.new(message).tap { |r| list[at] = r }
     row.children << tile
     nil
   end
@@ -645,7 +739,8 @@ module PlantUML::Render
   end
 
   class AttachedRow < Tile
-    getter message : MessageTile
+    # A MessageTile or a SelfMessageTile.
+    getter message : Tile
 
     def initialize(@message)
       super(@message.element, @message.index)

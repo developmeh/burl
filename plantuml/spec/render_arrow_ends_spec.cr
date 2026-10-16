@@ -29,7 +29,7 @@ module ArrowEndsSpec
   # content (1.2026.8 leaves out `textLength` on one-word texts).
   def self.reduce(svg : String) : Array(String)
     out = [] of String
-    svg.scan(/<(rect|line|polygon|ellipse|text)\b([^>]*?)\/?>(?:([^<]*)<\/text>)?/) do |m|
+    svg.scan(/<(rect|line|polygon|ellipse|path|text)\b([^>]*?)\/?>(?:([^<]*)<\/text>)?/) do |m|
       kind, attrs = m[1], m[2]
       a = {} of String => String
       attrs.scan(/([\w:-]+)="([^"]*)"/) { |q| a[q[1]] = q[2] }
@@ -47,6 +47,7 @@ module ArrowEndsSpec
       when "line"    then "line #{r(a["x1"])},#{r(a["y1"])} -> #{r(a["x2"])},#{r(a["y2"])}#{dash}#{w}"
       when "polygon" then "polygon #{a["points"].split(',').map { |v| r(v) }.join(',')}#{w}#{fill}"
       when "ellipse" then "ellipse cx=#{r(a["cx"])} cy=#{r(a["cy"])} rx=#{r(a["rx"])} ry=#{r(a["ry"])}#{w}#{fill}"
+      when "path"    then "path #{a["d"].gsub(/-?\d+\.\d+/) { |v| r(v) }}#{dash}#{w}"
       else                "text x=#{r(a["x"])} y=#{r(a["y"])} #{m[3]?}"
       end
     end

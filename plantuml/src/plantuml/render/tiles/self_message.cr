@@ -96,6 +96,25 @@ module PlantUML::Render
     end
 
     # The loop's reach, which grows the canvas where no column holds it.
+    # Where a note against this self-message is placed from
+    # (`CommunicationTileSelfNoteLeft`/`Right`, `:108-110` and
+    # `CommunicationTileSelf.getMinX`/`getMaxX`, `:263-277 @ 149874a`): a
+    # left note ends at getMinX, a right note starts at getMaxX. Left to
+    # right, getMinX is the lifeline and getMaxX is posC2 (the lifeline
+    # plus 5 a level of the column's deepest bar) plus the loop's width;
+    # right to left, getMinX is the lifeline less the loop's width, less 5
+    # when a bar is open before the message, and getMaxX is posC2.
+    def note_min_x(ctx : Context) : Float64
+      c = ctx.column(@message.from).centre
+      leftward? ? c - width(ctx) - shifts(ctx)[1] : c
+    end
+
+    def note_max_x(ctx : Context) : Float64
+      c = ctx.column(@message.from).centre
+      c2 = c + ActivationGeometry::BAR_NESTING * ActivationGeometry.max_depth(ctx, @message.from)
+      leftward? ? c2 : c2 + width(ctx)
+    end
+
     def extent(ctx : Context) : {Float64, Float64}?
       c = ctx.column(@message.from).centre
       leftward? ? {c - width(ctx) - shifts(ctx)[1], c} : {c, c + shifts(ctx)[2] + width(ctx)}
