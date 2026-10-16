@@ -31,6 +31,14 @@ module PlantUML
     @legend_horizontal : LegendHorizontal? = nil
     # The line the last legend opened on, for the SVG's `data-source-line`.
     @legend_line : Int32? = nil
+    # The `left`, `right` or `center` the last header and the last footer
+    # wrote (S24), by key; absent when none was (08 §8.16 C4).
+    @heading_aligns = {} of String => LegendHorizontal
+    # The heading keys whose last value was a block with a line that had
+    # spaces at either end in the source (08 §8.16 C5), and whether the
+    # block `read_block` last read had one.
+    @heading_padded = Set(String).new
+    @block_padded = false
 
     # PlantUML's `%s`: `\s` plus the non-breaking space (the grammar's `ws`).
     private FRAME_WS = JAVA_WS
@@ -297,7 +305,8 @@ module PlantUML
           unsupported(number, raw, key, Unsupported::Reason::OutOfScope,
             "an empty #{key} block")
         else
-          set_heading(key, body.join("\n"), opener, number)
+          set_heading(key, body.join("\n"), opener, number, head[1]?)
+          @heading_padded << key if @block_padded
         end
         return after
       end
@@ -306,7 +315,7 @@ module PlantUML
       # A one-line legend takes no position: every word after `legend` is
       # its text, `right` and `top` included (T83).
       if (m = HEADING_LINE.match(text)) && (value = heading_text(m[1]))
-        set_heading(key, value, nil, number) unless java_line_break?(raw, number, "a #{key}")
+        set_heading(key, value, nil, number, head[1]?) unless java_line_break?(raw, number, "a #{key}")
       elsif opener
         # D12, D18: a block that never closes is a syntax error on its
         # opening line (T55, T56). The lines after it are read again.
@@ -330,7 +339,17 @@ module PlantUML
 
     # `opener` is the block opener's match, or nil for the one-line form.
     # Only a legend's carries anything: `LEGEND_BLOCK`'s two position words.
-    private def set_heading(key, value, opener : Regex::MatchData? = nil, number : Int32 = 0) : Nil
+    # `align` is a header's or footer's `left`, `right` or `center`; the
+    # last header (or footer) wins whole, so one with no word drops it.
+    private def set_heading(key, value, opener : Regex::MatchData? = nil, number : Int32 = 0, align : String? = nil) : Nil
+      @heading_padded.delete(key)
+      if {"header", "footer"}.includes?(key)
+        if align
+          @heading_aligns[key] = LegendHorizontal.parse(align)
+        else
+          @heading_aligns.delete(key)
+        end
+      end
       case key
       when "title"   then @title = value
       when "header"  then @header = value
@@ -356,11 +375,25 @@ module PlantUML
       terminator = /\Aend#{FRAME_WS}?#{key}\z/i
       saved = @in_comment
       body = [] of String
+      @block_padded = false
+      leads = Set(String).new
       while index < lines.size
+        start = index
         text, index = logical_line(lines, index)
         next if text.nil?
-        return {body, index} if terminator.matches?(text)
+        if terminator.matches?(text)
+          @block_padded ||= leads.size > 1
+          return {body, index}
+        end
         break if END_DIRECTIVE.matches?(text) || START_DIRECTIVE.matches?(text)
+        # Each line is read trimmed. 1.2026.8 drops only the indentation
+        # every line shares (corpus c0053 draws as if trimmed) and
+        # measures the rest (c0064), so a block whose lines are indented
+        # unequally, or end in spaces, is flagged for whoever draws it
+        # (08 §8.16 C5).
+        first = lines[start]
+        leads << first[0, first.size - first.lstrip { |c| c.ord <= 0x20 }.size]
+        @block_padded ||= lines[start...index].any? { |l| l != l.rstrip { |c| c.ord <= 0x20 } }
         body << text
       end
       @in_comment = saved

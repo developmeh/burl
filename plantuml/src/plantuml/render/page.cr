@@ -5,7 +5,8 @@ module PlantUML::Render
   # followed by whatever a
   # tile draws after that lifeline; then every head with its name; then
   # every footbox with its name; then each tile's body drawing, in
-  # element order; then a bottom legend.
+  # element order; then a bottom legend. The chrome's header and title
+  # come first of all, and its caption and footer last (08 §8.16 C9).
   module Page
     # What draws across tiles rather than from one (slice 3's bars, which
     # a diagram may open with `++` on any message): each is called once
@@ -21,6 +22,7 @@ module PlantUML::Render
       p = layout.paints
       items = [] of DL::Prim
       p.background_rect.try { |paint| items << DL::Rect.new(0.0, 0.0, layout.width_px.to_f, layout.height_px.to_f, paint) }
+      layout.chrome.each { |c| Draw.chrome(items, c) if c.before? }
       layout.legend.try { |l| Draw.legend(items, l, p) if l.top? }
       layout.banner.try { |b| Draw.banner(items, b, p) }
       layout.boxes.each { |b| Draw.box(items, b, p) }
@@ -45,6 +47,7 @@ module PlantUML::Render
       layout.columns.each { |c| Heads.draw(items, c.participant, c.head, c.head_texts, false, p, style) if c.created_at }
       items.concat(sink.body)
       layout.legend.try { |l| Draw.legend(items, l, p) unless l.top? }
+      layout.chrome.each { |c| Draw.chrome(items, c) unless c.before? }
       DL::Document.new(layout.width_px, layout.height_px, items, background: p.background).scaled(OutputScale.factor(layout))
     end
 
