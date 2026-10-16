@@ -294,6 +294,40 @@ describe "oracle features" do
     e.message.not_nil!.should contain("the pages: the oracle draws 2, the shard 1")
   end
 
+  # A page break's lines are compared, one set per page at CLOSE
+  # (`OracleRender.separators`, lane-puml-f1sep, 2026-10-16): read by no ref,
+  # they passed moved 5 (burl-ff). Three pages draw 1, 2 and 1 of them, as
+  # 1.2026.8 does. On the shard's own pages, each matches itself. Each line
+  # moved 0.6 down, each one dropped, and a line added at the foot of the
+  # last page all fail in "the page-break lines". Against the oracle, a
+  # moved line on page 2 fails naming page 2.
+  it "compares a page break's lines, page by page" do
+    src = "@startuml\n!pragma teoz true\nA -> B : one\nnewpage\nB -> A : two\nnewpage\nA -> B : three\n@enduml"
+    d = PlantUML.parse(src)
+    pages = PlantUML::Render::Svg.render_pages(d)
+    re = /<line [^>]*stroke-width:0.5;stroke-dasharray:2,2;[^>]*>/
+    pages.map { |p| p.scan(re).size }.should eq([1, 2, 1])
+    OracleRender.compare_pages(src, d, pages)
+    pages.each_with_index do |p, i|
+      OracleRender.compare_page(p, p, d, i)
+      p.scan(re).map(&.[0]).each do |tag|
+        down = tag.gsub(/(y[12]=")([\d.]+)/) { "#{$1}#{($2.to_f + 0.6).round(4)}" }
+        {p.sub(tag, down), p.sub(tag, "")}.each do |broken|
+          broken.should_not eq(p)
+          expect_raises(OracleSteps::Failure, /the page-break lines/) { OracleRender.compare_page(p, broken, d, i) }
+        end
+      end
+    end
+    last = pages[2]
+    extra = last.scan(re)[0][0].gsub(/(y[12]=")([\d.]+)/) { "#{$1}#{($2.to_f + 40).round(4)}" }
+    expect_raises(OracleSteps::Failure, /the page-break lines/) { OracleRender.compare_page(last, last.sub("</svg>", "#{extra}</svg>"), d, 2) }
+    tag = pages[1].scan(re)[1][0]
+    moved = pages.dup
+    moved[1] = pages[1].sub(tag, tag.gsub(/(y[12]=")([\d.]+)/) { "#{$1}#{($2.to_f + 0.6).round(4)}" })
+    e = expect_raises(OracleSteps::Failure) { OracleRender.compare_pages(src, d, moved) }
+    e.message.not_nil!.should contain("page 2 of 3: the page-break lines")
+  end
+
   # An arrow in its own colour is read (`OracleGeometry#arrow_colours`,
   # lane-puml-f1paint, 2026-10-16): before, it grouped into nothing and F1
   # refused the page (corpus c0229 and 11 more). On the shard's SVG, each

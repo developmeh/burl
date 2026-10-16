@@ -339,6 +339,12 @@ module OracleRender
     if why = band_difference(crosses(oracle_svg, fm), crosses(shard, fm))
       raise OracleSteps::Failure.new("the destroy crosses: #{why}")
     end
+    # And every page break's line, as one set at CLOSE: read by no ref, it
+    # could move 5 or be drawn anywhere and the page passed (burl-ff,
+    # 2026-10-16, from f1return's pass; plan 318 lane-puml-f1sep).
+    if why = band_difference(separators(oracle_svg, fm), separators(shard, fm))
+      raise OracleSteps::Failure.new("the page-break lines: #{why}")
+    end
     # And each message's end decorations, an `x`'s strokes and an `o`'s circle,
     # shape by shape at CLOSE: the arrow reader passes over them
     # (`OracleGeometry#decoration?`) and keeps them on the message.
@@ -548,6 +554,21 @@ module OracleRender
     OracleSvg.parse(svg).each_descendant do |n|
       next unless n.name == "line" && n.style("stroke-width") == "2"
       next unless ((n.f("x2") - n.f("x1")).abs - 18).abs < 0.01 && ((n.f("y2") - n.f("y1")).abs - 18).abs < 0.01
+      found << band_prim(n, fm)
+    end
+    found
+  end
+
+  # A page break's line: 0.5 wide, dashed 2,2, across the diagram (1.2026.8
+  # draws one at the foot of the page before a `newpage` and one at the head
+  # of the page after, measured in file mode). A dotted return under
+  # `ArrowThickness 0.5` would be drawn the same way (a reply is 2,2 at the
+  # arrow thickness; not measured) and would be in this set too, on
+  # both sides alike, as well as compared as a return.
+  def self.separators(svg : String, fm : PlantUML::Render::TextMeasure) : Array(BandPrim)
+    found = [] of BandPrim
+    OracleSvg.parse(svg).each_descendant do |n|
+      next unless n.name == "line" && n.style("stroke-width") == "0.5" && n.style("stroke-dasharray") == "2,2"
       found << band_prim(n, fm)
     end
     found
