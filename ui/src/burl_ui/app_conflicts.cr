@@ -382,6 +382,7 @@ module Burl
           refuse_write!("resolve")
           return
         end
+        retract_refusal!("resolve")
         @conflicts.delete_at(@conflict_index)
         # Before the empty check rather than after it, which is half of
         # #240: the refresh used to sit at the bottom of this method, so

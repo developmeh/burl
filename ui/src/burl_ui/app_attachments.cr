@@ -1037,6 +1037,7 @@ module Burl
           refuse_write!("remove attachment")
           return
         end
+        retract_refusal!("remove attachment")
         # Removing rows is a change to the `.burl` like any other, so the
         # tail autosaver hears about it -- otherwise a session whose only
         # edit was deleting an attachment would never rebuild the lean

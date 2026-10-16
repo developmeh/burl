@@ -76,6 +76,30 @@ class Burl::UI::App
     host.bind("127.0.0.1", 0)
     @serve_host = host
   end
+
+  # The frame's autosave, with an announced save old enough to write now.
+  def bw_autosave! : Nil
+    @saving = true
+    @save_announced_frame = @frame - SAVE_ANNOUNCE_FRAMES
+    write_to_database!(0.016)
+  end
+
+  def bw_dictionary : Burl::Dictionary
+    @dictionary
+  end
+
+  # The spell menu's "learn", on `word`, under the frame's zero-timeout
+  # scope as a click in a frame is.
+  def bw_learn!(word : String) : Nil
+    @spell_target = SpellTarget.new(0, Spell::Word.new(0, word.size, word))
+    Burl::WriteTransaction.with_busy_timeout(0) { learn_spell_word! }
+  end
+
+  # CONTEXT's remove on attachment `index`, under the frame's scope.
+  def bw_remove_attachment!(index : Int32) : Nil
+    refresh_attachments
+    Burl::WriteTransaction.with_busy_timeout(0) { remove_attachment(index) }
+  end
 end
 
 private BOUND_MS = 100
@@ -209,6 +233,8 @@ describe "a person's write under a held lock (plan 285, lane-busywrites)" do
       app.bw_step("icon-picker-down")
       app.bw_step("icon-picker-accept")
       notes.find(note.id).not_nil!.icon.should_not be_nil
+      # The retry landed, so the refusal no longer holds (lane-roretract).
+      app.bw_status.to_s.should_not contain("could not change the icon")
     end
   end
 
@@ -292,6 +318,78 @@ describe "a person's write under a held lock (plan 285, lane-busywrites)" do
       app.bw_status.to_s.should contain("could not save")
       app.footer_file_error?.should be_true
       app.bw_tail_dirty?.should be_true
+      app.bw_step("save")
+      app.bw_tail_dirty?.should be_false
+      # The second press saved, so "could not save" no longer holds and
+      # must not stay beside the save zone's "saved" (lane-roretract).
+      app.bw_status.to_s.should_not contain("could not save")
+      app.footer_file_error?.should be_false
+    end
+  end
+
+  # A refused Ctrl+S, then the frame's own autosave writing the file: the
+  # save happened, so "could not save" no longer holds (lane-roretract).
+  it "a refused Ctrl+S is taken back when the autosave then saves" do
+    with_app do |db, notes, _|
+      note = notes.create(nil, "Doc", "body")
+      app = app_on(db, notes, note)
+      notes.set_body(note.id, "edited")
+      app.bw_mark_tail!
+      holding_lock(db) { app.bw_step("save") }
+      app.bw_status.to_s.should contain("could not save")
+
+      app.bw_autosave!
+      app.bw_tail_dirty?.should be_false
+      app.bw_status.to_s.should_not contain("could not save")
+    end
+  end
+
+  # Each direct `refuse_write!` site: refused under a held lock, then the
+  # same verb lands and its refusal is gone (lane-roretract).
+  it "a refused forget word is taken back when the forget lands" do
+    with_app do |db, notes, _|
+      note = notes.create(nil, "Doc", "body")
+      app = app_on(db, notes, note)
+      app.bw_dictionary.learn("zorkle")
+      app.bw_step("dictionary")
+      app.bw_step("dictionary-forget")
+      holding_lock(db) { app.bw_step("dictionary-forget") }
+      app.bw_status.to_s.should contain("could not forget word")
+
+      app.bw_step("dictionary-forget")
+      app.bw_step("dictionary-forget")
+      app.bw_dictionary.words.should_not contain("zorkle")
+      app.bw_status.to_s.should_not contain("could not forget word")
+    end
+  end
+
+  it "a refused learn word is taken back when the learn lands" do
+    with_app do |db, notes, _|
+      note = notes.create(nil, "Doc", "body")
+      app = app_on(db, notes, note)
+      holding_lock(db) { app.bw_learn!("zorkle") }
+      app.bw_status.to_s.should contain("could not learn word")
+      app.bw_dictionary.words.should_not contain("zorkle")
+
+      app.bw_learn!("zorkle")
+      app.bw_dictionary.words.should contain("zorkle")
+      app.bw_status.to_s.should_not contain("could not learn word")
+    end
+  end
+
+  it "a refused attachment removal is taken back when the removal lands" do
+    with_app do |db, notes, _|
+      note = notes.create(nil, "Doc", "body")
+      store = Burl::Attachments.new(db.db)
+      store.add(note.id, "a.txt", "hello".to_slice)
+      app = app_on(db, notes, note)
+      holding_lock(db) { app.bw_remove_attachment!(0) }
+      app.bw_status.to_s.should contain("could not remove attachment")
+      store.list(note.id).size.should eq(1)
+
+      app.bw_remove_attachment!(0)
+      store.list(note.id).should be_empty
+      app.bw_status.to_s.should_not contain("could not remove attachment")
     end
   end
 

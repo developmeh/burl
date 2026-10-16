@@ -345,6 +345,7 @@ module Burl
             @tail_autosaver.edited if installed
             return
           end
+          retract_refusal!("change the icon")
           @tree.replace_items(@notes.all)
         end
         return unless installed || moved
