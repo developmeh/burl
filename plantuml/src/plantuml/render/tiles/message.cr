@@ -200,7 +200,10 @@ module PlantUML::Render
 
     # In the body, after the heads and footboxes: the head polygon, the
     # shaft, the label (T1 p02's order).
+    # A hidden message is laid out as any other and draws nothing, label
+    # included (08 A5c, T155; `ComponentRoseArrow.java:86-87`).
     def draw(layout : Layout, sink : DL::Sink) : Nil
+      return if @message.arrow.hidden?
       Draw.message(sink.body, drawn(layout), layout.paints)
     end
 
@@ -208,7 +211,6 @@ module PlantUML::Render
     def self.check(m : Message) : Nil
       a = m.arrow
       line = m.line_number
-      raise Refused.new("a hidden arrow", line) if a.hidden?
       raise Refused.new("a slanted arrow", line) unless a.inclination == 0
       raise Refused.new("an activation on a message", line) if (m.activation || m.activates? || m.deactivates? || m.creates? || m.destroys?) && !accepts_activation?
       raise Refused.new("a short message", line) if m.short?

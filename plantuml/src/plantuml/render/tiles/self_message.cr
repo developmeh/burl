@@ -150,7 +150,10 @@ module PlantUML::Render
     end
 
     # The three legs, the head, the label (T21's order).
+    # Hidden: its space kept and nothing drawn (08 A5c;
+    # `ComponentRoseSelfArrow.java:71-73`).
     def draw(layout : Layout, sink : DL::Sink) : Nil
+      return if @message.arrow.hidden?
       Draw.self_message(sink.body, drawn(layout), layout.paints)
     end
   end

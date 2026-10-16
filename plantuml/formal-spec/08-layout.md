@@ -371,6 +371,21 @@ Measured on the 1.2026.8 jar, 2026-10-15 (T153, T154); read at `149874a`.
   (`CommandReturn.java:109-135`). The answered message is the activating
   one, or the last message when none is.
 
+**A5c (a hidden message).** `-[hidden]->` sets `ArrowBody.HIDDEN`
+(`CommandArrow.java:495-496`), and every arrow component returns before
+drawing anything when it is hidden (`ComponentRoseArrow.java:86-87`,
+`ComponentRoseSelfArrow.java:71-73`): no shaft, head, decoration or
+label. Its tile is laid out as any other (T155): it keeps its row, its
+label still sizes the columns, a bar it opens is drawn, its create and
+destroy are drawn, and it takes an autonumber. A return answering it is
+drawn and visible: `withBody(DOTTED)` replaces the hidden body
+(`CommandReturn.java:120`, A5b). `hidden`, `dashed` and `dotted` each set
+the body, so in a bracket the last of them wins
+(`CommandArrow.java:490-496`): `-[hidden,dashed]>` and
+`-[dashed,hidden,dotted]>` are drawn dotted with their label,
+`-[dashed,hidden]>` is hidden, and `bold` changes nothing either way
+(burl-ff's probes o1-o11 on the jar, 2026-10-16).
+
 ### 8.4 Where a label goes
 
 **A6 (label x).** Let `x1 < x2` be the arrow's two ends and `lw` the
@@ -9360,6 +9375,201 @@ polygon 32.5,103.48,22.5,107.48,32.5,111.48,28.5,107.48 fill=#181818
 line 26.5,107.48 -> 48.592,107.48 dashed
 text x=33 y=101.671 len=20.592 fs=13 "out"
 ```
+
+### T155. A hidden message, `-[hidden]->`, keeps its place and draws nothing (1.2026.8)
+
+A5c's evidence: 18 probes measured 2026-10-15 by burl-3a on the 1.2026.8 jar (`149874a`), all exit 0. They put `-[hidden]->` between columns, on a self-message either way, on both edges, with and without a label, opening a bar, creating and destroying, under a note, in a group, under autonumber, in a `&` pair, answered by a `return`, with heads and a colour, across a `newpage`, and under `responseMessageBelowArrow`. The reducer is T153's. Shown: the plain case, a self-message, both edges, a bar, autonumber, a return, and heads with a colour.
+
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < h01.puml   # 1.2026.8 / 149874a, run directly, exit 0
+@startuml
+!pragma teoz true
+A -[hidden]> B : hidden label
+A -> B : visible
+@enduml
+--- geometry (08 Reducer + stroke width, fill, and a stroke colour other than #181818)
+SVG 143 x 170
+-- A
+line 21.473,44.068 -> 21.473,125.48 dashed w=0.5
+-- B
+line 120.925,44.068 -> 120.925,125.48 dashed w=0.5
+rect x=10 y=10 w=22.946 h=33.068
+text x=17 y=31.966 len= fs=14 "A"
+rect x=109.375 y=10 w=23.1 h=33.068
+text x=116.375 y=31.966 len= fs=14 "B"
+rect x=10 y=125.48 w=22.946 h=33.068
+text x=17 y=147.446 len= fs=14 "A"
+rect x=109.375 y=125.48 w=23.1 h=33.068
+text x=116.375 y=147.446 len= fs=14 "B"
+polygon 108.925,103.48,118.925,107.48,108.925,111.48,112.925,107.48 fill=#181818
+line 21.473,107.48 -> 114.925,107.48
+text x=28.473 y=101.671 len=38.22 fs=13 "visible"
+```
+
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < h04.puml   # 1.2026.8 / 149874a, run directly, exit 0
+@startuml
+!pragma teoz true
+participant B
+A -[hidden]> A : self hidden
+A -> B : v
+@enduml
+--- geometry (08 Reducer + stroke width, fill, and a stroke colour other than #181818)
+SVG 147 x 183
+-- B
+line 21.55,44.068 -> 21.55,138.48 dashed w=0.5
+-- A
+line 54.573,44.068 -> 54.573,138.48 dashed w=0.5
+rect x=10 y=10 w=23.1 h=33.068
+text x=17 y=31.966 len= fs=14 "B"
+rect x=43.1 y=10 w=22.946 h=33.068
+text x=50.1 y=31.966 len= fs=14 "A"
+rect x=10 y=138.48 w=23.1 h=33.068
+text x=17 y=160.446 len= fs=14 "B"
+rect x=43.1 y=138.48 w=22.946 h=33.068
+text x=50.1 y=160.446 len= fs=14 "A"
+polygon 32.55,116.48,22.55,120.48,32.55,124.48,28.55,120.48 fill=#181818
+line 26.55,120.48 -> 53.573,120.48
+text x=38.55 y=114.671 len= fs=13 "v"
+```
+
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < h05.puml   # 1.2026.8 / 149874a, run directly, exit 0
+@startuml
+!pragma teoz true
+participant A
+[-[hidden]> A : in
+A -[hidden]>] : out
+A -> A : v
+@enduml
+--- geometry (08 Reducer + stroke width, fill, and a stroke colour other than #181818)
+SVG 106 x 215
+-- A
+line 45.388,44.068 -> 45.388,170.186 dashed w=0.5
+rect x=33.915 y=10 w=22.946 h=33.068
+text x=40.915 y=31.966 len= fs=14 "A"
+rect x=33.915 y=170.186 w=22.946 h=33.068
+text x=40.915 y=192.152 len= fs=14 "A"
+line 45.388,139.186 -> 87.388,139.186
+line 87.388,139.186 -> 87.388,152.186
+line 46.388,152.186 -> 87.388,152.186
+polygon 56.388,148.186,46.388,152.186,56.388,156.186,52.388,152.186 fill=#181818
+text x=52.388 y=133.377 len= fs=13 "v"
+```
+
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < h06.puml   # 1.2026.8 / 149874a, run directly, exit 0
+@startuml
+!pragma teoz true
+A -[hidden]> B ++ : open
+A -> B : v
+deactivate B
+@enduml
+--- geometry (08 Reducer + stroke width, fill, and a stroke colour other than #181818)
+SVG 104 x 170
+-- A
+line 21.473,44.068 -> 21.473,125.48 dashed w=0.5
+-- B
+line 81.699,44.068 -> 81.699,125.48 dashed w=0.5
+-- 
+rect x=76.699 y=75.774 w=10 h=31.706
+rect x=10 y=10 w=22.946 h=33.068
+text x=17 y=31.966 len= fs=14 "A"
+rect x=70.149 y=10 w=23.1 h=33.068
+text x=77.149 y=31.966 len= fs=14 "B"
+rect x=10 y=125.48 w=22.946 h=33.068
+text x=17 y=147.446 len= fs=14 "A"
+rect x=70.149 y=125.48 w=23.1 h=33.068
+text x=77.149 y=147.446 len= fs=14 "B"
+polygon 64.699,103.48,74.699,107.48,64.699,111.48,68.699,107.48 fill=#181818
+line 21.473,107.48 -> 70.699,107.48
+text x=28.473 y=101.671 len= fs=13 "v"
+```
+
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < h11.puml   # 1.2026.8 / 149874a, run directly, exit 0
+@startuml
+!pragma teoz true
+autonumber
+A -[hidden]> B : m
+A -> B : v
+@enduml
+--- geometry (08 Reducer + stroke width, fill, and a stroke colour other than #181818)
+SVG 92 x 170
+-- A
+line 21.473,44.068 -> 21.473,125.48 dashed w=0.5
+-- B
+line 69.47,44.068 -> 69.47,125.48 dashed w=0.5
+rect x=10 y=10 w=22.946 h=33.068
+text x=17 y=31.966 len= fs=14 "A"
+rect x=57.92 y=10 w=23.1 h=33.068
+text x=64.92 y=31.966 len= fs=14 "B"
+rect x=10 y=125.48 w=22.946 h=33.068
+text x=17 y=147.446 len= fs=14 "A"
+rect x=57.92 y=125.48 w=23.1 h=33.068
+text x=64.92 y=147.446 len= fs=14 "B"
+polygon 57.47,103.48,67.47,107.48,57.47,111.48,61.47,107.48 fill=#181818
+line 21.473,107.48 -> 63.47,107.48
+text x=28.473 y=101.671 len= fs=13 "2"
+text x=40.315 y=101.671 len= fs=13 "v"
+```
+
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < h13.puml   # 1.2026.8 / 149874a, run directly, exit 0
+@startuml
+!pragma teoz true
+A -[hidden]> B ++ : m
+return r
+@enduml
+--- geometry (08 Reducer + stroke width, fill, and a stroke colour other than #181818)
+SVG 85 x 170
+-- A
+line 21.473,44.068 -> 21.473,125.48 dashed w=0.5
+-- B
+line 62.628,44.068 -> 62.628,125.48 dashed w=0.5
+-- 
+rect x=57.628 y=75.774 w=10 h=31.706
+rect x=10 y=10 w=22.946 h=33.068
+text x=17 y=31.966 len= fs=14 "A"
+rect x=51.078 y=10 w=23.1 h=33.068
+text x=58.078 y=31.966 len= fs=14 "B"
+rect x=10 y=125.48 w=22.946 h=33.068
+text x=17 y=147.446 len= fs=14 "A"
+rect x=51.078 y=125.48 w=23.1 h=33.068
+text x=58.078 y=147.446 len= fs=14 "B"
+polygon 32.473,103.48,22.473,107.48,32.473,111.48,28.473,107.48 fill=#181818
+line 26.473,107.48 -> 56.628,107.48 dashed
+text x=38.473 y=101.671 len= fs=13 "r"
+```
+
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < h14.puml   # 1.2026.8 / 149874a, run directly, exit 0
+@startuml
+!pragma teoz true
+A -[hidden]->x B : m
+A -[#red,hidden]>o B : n
+A -> B : v
+@enduml
+--- geometry (08 Reducer + stroke width, fill, and a stroke colour other than #181818)
+SVG 80 x 202
+-- A
+line 21.473,44.068 -> 21.473,157.186 dashed w=0.5
+-- B
+line 57.628,44.068 -> 57.628,157.186 dashed w=0.5
+rect x=10 y=10 w=22.946 h=33.068
+text x=17 y=31.966 len= fs=14 "A"
+rect x=46.078 y=10 w=23.1 h=33.068
+text x=53.078 y=31.966 len= fs=14 "B"
+rect x=10 y=157.186 w=22.946 h=33.068
+text x=17 y=179.152 len= fs=14 "A"
+rect x=46.078 y=157.186 w=23.1 h=33.068
+text x=53.078 y=179.152 len= fs=14 "B"
+polygon 45.628,135.186,55.628,139.186,45.628,143.186,49.628,139.186 fill=#181818
+line 21.473,139.186 -> 51.628,139.186
+text x=28.473 y=133.377 len= fs=13 "v"
+```
+
+What they show, against A5c: no line, polygon, ellipse or text of the hidden message is drawn, but its row is kept (h01: the visible message on the second row, 107.48), and its label still sizes the columns (h01, labelled: 143 wide, B at 120.925; h02, the same without the label: 106 wide). A self-message's and an edge message's space is kept the same way (h04, h05). A bar the hidden message opens is drawn (h06), it takes an autonumber (h11: the next message is numbered 2), and its create and destroy are drawn (h07, h08). A return answering it is drawn, dotted and visible, with its ends (h13): `withBody(DOTTED)` replaces the hidden body. Heads and a colour change nothing (h14).
 
 ## Where burl differs
 

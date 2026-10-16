@@ -101,11 +101,9 @@ describe "a message's own colour and its return (08 A5b, T153, T154)" do
     end
   end
 
-  it "still refuses [hidden], now under its own name rather than as a colour (s18, s19)" do
+  it "no longer refuses [hidden] as a colour: it is drawn as nothing (s18, s19; render_hidden_spec)" do
     {"A -[hidden]> B : m\nA -> B : n", "A -[#red,hidden]> B : m"}.each do |body|
-      ex = expect_raises(PlantUML::Render::Refused) { ArrowColourSpec.layout(body) }
-      ex.construct.should eq("a hidden arrow")
-      ex.line_number.should eq(3)
+      ArrowEndsSpec.svg(ArrowEndsSpec.body(body)).should start_with("<svg ")
     end
   end
 end

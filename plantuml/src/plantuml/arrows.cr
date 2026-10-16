@@ -281,9 +281,15 @@ module PlantUML
       hidden = false
       (style || "").split(',', remove_empty: true).each do |token|
         case token.downcase
-        when "dashed", "dotted" then line = LineStyle::Dotted
-        when "bold"             then nil
-        when "hidden"           then hidden = true
+        # `dashed`, `dotted` and `hidden` each set the body, so the last of
+        # them wins (`applyStyle`, `CommandArrow.java:490-496`): `[hidden,
+        # dashed]` is drawn dotted, `[dashed,hidden]` hidden (burl-ff,
+        # 2026-10-16; 08 A5c, T155).
+        when "dashed", "dotted"
+          line = LineStyle::Dotted
+          hidden = false
+        when "bold"   then nil
+        when "hidden" then hidden = true
         else
           unless token.starts_with?('#')
             return {"`#{token}` is not a colour, and the oracle stops reading the diagram as a sequence diagram", false}
