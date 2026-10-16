@@ -256,6 +256,41 @@ describe "oracle features" do
   # y, and grouping by y alone handed message 2 the return's arrow. The
   # reader now splits a `&` row member by member (`OracleGeometry#
   # messages`), so message 2 is C -> D, on message 1's y, and not `r`.
+  # An arrow end's `x` or `o` is drawn among its message's shapes and ends
+  # nothing (OracleGeometry#decoration?, lane-puml-arrowgroup, 2026-10-16).
+  # The shard draws these as 1.2026.8 does, so its SVG is read: one
+  # decorated message is one arrow, and the next message is still a second.
+  it "reads an x- or o-decorated arrow as one message, and the next as another" do
+    {"A <-x B\nA -> B : two", "A o<->o B\nA -> B : two", "A <->x B\nA -> B : two"}.each do |body|
+      src = "@startuml\n!pragma teoz true\n#{body}\n@enduml"
+      g = OracleGeometry.new(OracleSvg.parse(OracleRender.shard_svg(src)), PlantUML.parse(src))
+      g.messages.size.should eq(2)
+      g.message(2).labels.map(&.text).should eq(["two"])
+    end
+  end
+
+  # What the arrow reader passes over is kept on its message and compared
+  # (burl-ff, 2026-10-16: with the x strokes or the o circles moved 5,
+  # every page still passed). On the shard's SVG: an `x` moved 5 or an `o`
+  # moved 5 differs in message 1's decorations, the unmoved SVG matches
+  # itself, and a leading `o` (`A o-> B`) is held for its message.
+  it "keeps an arrow's x and o on its message, and they differ when moved" do
+    {"A ->x B : m" => /<line ([^>]*stroke-width:2;[^>]*)x1="([\d.]+)"/, "A o-> B : m" => /<ellipse ([^>]*)cx="([\d.]+)"/}.each do |body, re|
+      src = "@startuml\n!pragma teoz true\n#{body}\n@enduml"
+      svg = OracleRender.shard_svg(src)
+      g = OracleGeometry.new(OracleSvg.parse(svg), PlantUML.parse(src))
+      g.message(1).decorations.should_not be_empty
+      moved = svg.sub(re) { "<#{$0.starts_with?("<line") ? "line" : "ellipse"} #{$1}#{$0.starts_with?("<line") ? "x1" : "cx"}=\"#{$2.to_f + 5}\"" }
+      moved.should_not eq(svg)
+      h = OracleGeometry.new(OracleSvg.parse(moved), PlantUML.parse(src))
+      fm = PlantUML::Render::TableMeasure.default
+      OracleRender.band_difference(g.message(1).decorations.map { |x| OracleRender.band_prim(x, fm) },
+        g.message(1).decorations.map { |x| OracleRender.band_prim(x, fm) }).should be_nil
+      OracleRender.band_difference(g.message(1).decorations.map { |x| OracleRender.band_prim(x, fm) },
+        h.message(1).decorations.map { |x| OracleRender.band_prim(x, fm) }).should_not be_nil
+    end
+  end
+
   it "reads a `&` pair as two messages, not message 2 as the return (burl-ff F1)" do
     src = "@startuml\n!pragma teoz true\nA -> B ++ : one\n& C -> D : two\nreturn r\n@enduml"
     run = OracleSteps.run("svg", src)
