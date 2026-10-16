@@ -281,15 +281,44 @@ describe "Burl::UI::SvgRaster.local_only resolving many references" do
   end
 end
 
-# S4: SvgRefs.of deduplicated with `Array#includes?`, quadratic in the
-# number of distinct hrefs -- 40,000 took 21.7 s, on every note open
-# (refresh_svg_reoffers!). Past a cap there is no offer at all.
+# SvgRefs.of runs on every note open (refresh_svg_reoffers!), so an SVG
+# naming 40,000 pictures must not stall it: past MAX_REFS it answers nil
+# without classifying any reference, and it dedupes with a Set, because
+# `Array#includes?` is quadratic (burl-p8-svgreview's S4). The call's CPU
+# time is bounded against the bare scan's, measured just before it on the
+# same thread, so a loaded or slower machine slows both alike. Measured
+# 2026-10-16 on 14 cores: the call took 0.99 to 1.34 times the scan at
+# load 4.4 to 43; classifying every reference first, 9.1 to 12.9 times;
+# the `Array#includes?` dedupe, 72 to 83 times. A slower scan slows both
+# sides, so the scan has its own ceiling of 4 s: 8 times the worst
+# measured, 0.50 s at load 40. Time off the CPU, such as a blocking read,
+# is not counted.
 describe "Burl::UI::SvgRefs.of with very many references" do
-  it "gives no offer past the cap, and answers quickly" do
+  it "gives no offer past the cap, at under four times the scan's CPU" do
+    # CPU seconds this thread has used: Linux's RUSAGE_THREAD (1), which
+    # Crystal's LibC does not name, leaves out every other thread in the
+    # spec process. Elsewhere the whole process is counted. The reads are
+    # of one thread only while nothing between them suspends the fiber
+    # (IO, sleep, a channel), which could resume it on another thread.
+    cpu = -> do
+      {% if flag?(:linux) %}
+        LibC.getrusage(1, out usage).should eq(0)
+        usage.ru_utime.tv_sec + usage.ru_stime.tv_sec + (usage.ru_utime.tv_usec + usage.ru_stime.tv_usec) / 1e6
+      {% else %}
+        times = Process.times
+        times.utime + times.stime
+      {% end %}
+    end
     doc = %(<svg>#{(1..40_000).map { |i| %(<image href="p#{i}.png"/>) }.join}</svg>).to_slice
-    started = Time.instant
+    GC.collect
+    started = cpu.call
+    Burl::UI::SvgRaster.local_only(doc, resolve: ->(_v : String) { nil.as(String?) }).should_not be_nil
+    scan = cpu.call - started
+    scan.should be < 4.0
+    GC.collect
+    resumed = cpu.call
     Burl::UI::SvgRefs.of(doc, "/nonexistent-p8probe").should be_nil
-    (Time.instant - started).total_seconds.should be < 5
+    ((cpu.call - resumed) / scan).should be < 4
   end
 end
 
