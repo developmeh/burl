@@ -1323,15 +1323,15 @@ class Rules
       # be asserting that a modal panel is see-through.
       occluded = row.rendered_as == "occluded"
 
-      x, y, w, h = row.text_bbox
-      # Deliberately a name used nowhere else in this method. Crystal
-      # treats a local as method-scoped if it is assigned anywhere at
-      # method level, and a `check` block closing over it then reads a
-      # different cell than the assignment above writes -- so reusing a
-      # bare `ratio` here and again for the divider below silently made
-      # every one of these read 0.0 while the interpolated description
-      # printed the true value. Found by running it.
-      row_ratio = f.ink_ratio(x, y, w, h, row_background(row))
+      # Every local a `check` block in this loop reads is a name this
+      # method assigns nowhere else. Under Crystal 1.21.0, a captured
+      # block can read the wrong value for a local that is assigned in a
+      # block before it is assigned at a shallower depth of the same
+      # method: with a bare `ratio`, also assigned for the divider, every
+      # row's check read 0.0 while its description printed the true
+      # value (plan 283, which keeps the AST walker that finds the shape).
+      text_x, text_y, text_w, text_h = row.text_bbox
+      row_ratio = f.ink_ratio(text_x, text_y, text_w, text_h, row_background(row))
 
       unless occluded
         check "row #{row.index} (#{row.title.inspect}) has visible ink" do
@@ -1370,7 +1370,7 @@ class Rules
 
       px, py, pw, ph = m.panel
       check "row #{row.index} is inside the panel" do
-        x >= px && y >= py && (x + w) <= (px + pw) && (y + h) <= (py + ph)
+        text_x >= px && text_y >= py && (text_x + text_w) <= (px + pw) && (text_y + text_h) <= (py + ph)
       end
     end
 
@@ -1440,10 +1440,10 @@ class Rules
           # ledger -- so this arm is written from the geometry rather
           # than from a frame, and it is here so that the case fails
           # loudly if it ever is exercised rather than passing silently.
-          bottom = last.band_bbox[1] + last.band_bbox[3]
+          last_band_bottom = last.band_bbox[1] + last.band_bbox[3]
           check "drag target's line is drawn under the last row " \
-                "(y #{half.y}, last row's band ends at #{bottom})" do
-            half.y == bottom
+                "(y #{half.y}, last row's band ends at #{last_band_bottom})" do
+            half.y == last_band_bottom
           end
         else
           check "drag target's #{name} names row #{half.row}, " \
@@ -1546,8 +1546,8 @@ class Rules
     body = m.regions.find { |r| r.name == "body" }
     check "EditBody mode declares a body region" { !body.nil? } if m.mode == "EditBody"
     if body
-      bx, by, bw, bh = body.bbox
-      body_ratio = f.ink_ratio(bx, by, bw, bh, m.background)
+      body_x, body_y, body_w, body_h = body.bbox
+      body_ratio = f.ink_ratio(body_x, body_y, body_w, body_h, m.background)
       if m.mode == "EditBody" || !m.body_text.empty?
         check "body pane has visible content (ink ratio #{body_ratio.round(4)})" do
           body_ratio > 0.0
