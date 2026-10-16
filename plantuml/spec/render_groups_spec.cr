@@ -1,5 +1,6 @@
 require "./spec_helper"
 require "../src/plantuml/render"
+require "./svg_geometry"
 
 # Plan 318 slice 4: groups. Where 1.2026.3 and 1.2026.8 agree the shard
 # draws 1.2026.3's SVG byte for byte (two fixtures, recorded 2026-10-05
@@ -260,5 +261,99 @@ describe "slice 4's groups, against the oracle's SVG" do
     it "refuses what slice 4 does not draw of a group: #{construct}" do
       expect_raises(PlantUML::Render::Refused, construct) { RenderGroupsSpec.layout(body) }
     end
+  end
+end
+
+# A create inside a group frames the created column's bars at the creating
+# row, C - 5 to C + 5 d, bars opened before the group included (08 A15,
+# T167; burl-ff's cb/g, plantuml.burl note 38). Each fixture is 1.2026.8's
+# own SVG (`fixtures/render/o8/group-create-*.svg`, recorded 2026-10-16
+# from the jar, sha256 5e1ecfa8…c462; lane-puml-groupcreate), compared
+# with its body rects dropped. `l`/`r` are leftward/rightward creates at
+# 0-3 bars; the rest are the shapes around it, several of them controls
+# that master already drew right.
+# The shard paints a created head before every message, where 1.2026.8
+# paints it at its creating message (318 backlog: the created head's paint
+# order), so these compare order-free, as createbars' pp2 and rlpp3 do:
+# the canvas, then each element's name, text and geometry to 0.01, sorted,
+# 1.2026.8's doubled group body rects dropped.
+module GroupCreateSpec
+  def self.sig(svg : String, oracle : Bool) : Array(String)
+    nodes = oracle ? SvgGeometry.without_body_frames(svg) : SvgGeometry.elements(svg)
+    canvas = svg[/viewBox="[^"]*"/]? || ""
+    [canvas] + nodes.map { |n|
+      ([n.name, n.text] + SvgGeometry::GEOMETRIC.map { |k| n[k]?.try { |v| v.scan(/-?\d+(?:\.\d+)?/).map(&.[0].to_f.round(2)).join(",") } || "" }).join("|")
+    }.sort
+  end
+
+  def self.fixture(name : String) : String
+    File.read(Path[__DIR__, "fixtures", "render", "o8", "group-create-#{name}.svg"])
+  end
+
+  def self.svg(body : String) : String
+    PlantUML::Render::Svg.render(PlantUML::Render::Layout.compute(PlantUML.parse("@startuml\n#{body}\n@enduml\n")))
+  end
+end
+
+describe "a create inside a group" do
+  {
+    "l0"  => "participant A\nparticipant X\nparticipant C\ngroup g\nC -> X ** : make\nend",
+    "l1"  => "participant A\nparticipant X\nparticipant C\nactivate X\ngroup g\nC -> X ** : make\nend",
+    "l2"  => "participant A\nparticipant X\nparticipant C\nactivate X\nactivate X\ngroup g\nC -> X ** : make\nend",
+    "l3"  => "participant A\nparticipant X\nparticipant C\nactivate X\nactivate X\nactivate X\ngroup g\nC -> X ** : make\nend",
+    "r0"  => "participant A\nparticipant C\nparticipant X\ngroup g\nC -> X ** : make\nend",
+    "r1"  => "participant A\nparticipant C\nparticipant X\nactivate X\ngroup g\nC -> X ** : make\nend",
+    "r2"  => "participant A\nparticipant C\nparticipant X\nactivate X\nactivate X\ngroup g\nC -> X ** : make\nend",
+    "r3"  => "participant A\nparticipant C\nparticipant X\nactivate X\nactivate X\nactivate X\ngroup g\nC -> X ** : make\nend",
+    "rk2" => "participant A\nparticipant C\nactivate X\nactivate X\ngroup g\ncreate X\nC -> X : make\nend",
+    "rp1" => "participant A\nparticipant C\nparticipant X\nactivate X\ngroup g\nC -> X ** : make\nC -> A : after\nend",
+    "ra2" => "participant A\nparticipant C\nparticipant X\ngroup g\nC -> X ** : make\nend\nactivate X\nactivate X",
+    "la2" => "participant A\nparticipant X\nparticipant C\ngroup g\nC -> X ** : make\nend\nactivate X\nactivate X",
+    "rc1" => "participant A\nparticipant C\nparticipant X\nactivate X\ndeactivate X\ngroup g\nC -> X ** : make\nend",
+    "rm2" => "participant A\nparticipant C\nparticipant X\nactivate X\nactivate X\ngroup g\nC -> X : plain\nend",
+    "n2"  => "participant A\nparticipant C\nparticipant X\nactivate X\nactivate X\ngroup outer\ngroup inner\nC -> X ** : make\nend\nend",
+    "pp"  => "participant A\nparticipant C\nparticipant X\nC -> X ++ : a\nC -> X ++ : b\ngroup g\nC -> X ** : make\nend",
+    "ac"  => "participant A\nparticipant C\nactor X\nactivate X\ngroup g\nC -> X ** : make\nend",
+    "e2"  => "participant A\nparticipant C\nparticipant X\nactivate X\nalt a\nC -> A : m\nelse b\nC -> X ** : make\nend",
+    "lb"  => "participant A\nparticipant X\nparticipant C\nactivate X\ngroup g\nC -> X ** : a much longer label on the create\nend",
+    "q1"  => "participant A\nparticipant C\nparticipant X\ngroup outer\ngroup inner\nC -> X ** : make\nend\nend",
+    "q2"  => "participant X\nparticipant C\ngroup outer\ngroup inner\nC -> X ** : make\nend\nend",
+    "q3"  => "participant A\nparticipant X\nparticipant C\ngroup only\nC -> X ** : make\nend",
+    # The columns beside a create clear its bar stack, 25 further a nesting
+    # level (08 A15, T167): the nested leftward creates, and burl-ff's
+    # groupcreate pass (plantuml.burl note 38) rightward and leftward.
+    "n0"                   => "participant A\nparticipant X\nparticipant C\ngroup outer\ngroup inner\nC -> X ** : make\nend\nend",
+    "n1"                   => "participant A\nparticipant X\nparticipant C\nactivate X\ngroup outer\ngroup inner\nC -> X ** : make\nend\nend",
+    "q4"                   => "participant A\nparticipant B\nparticipant X\nparticipant C\ngroup outer\ngroup inner\nC -> X ** : make\nend\nend",
+    "q5"                   => "participant A\nparticipant X\nparticipant C\ngroup outer\nC -> A : m\ngroup inner\nC -> X ** : make\nend\nend",
+    "ff-g1-2-ltr-star"     => "participant A\nparticipant X\nparticipant C\nactivate X\nactivate X\ngroup g\nA -> X ** : make\nend",
+    "ff-g2-0-ltr-star"     => "participant A\nparticipant X\nparticipant C\ngroup g\ngroup h\nA -> X ** : make\nend\nend",
+    "ff-g2-2-ltr-line"     => "participant A\nparticipant X\nparticipant C\nactivate X\nactivate X\ngroup g\ngroup h\ncreate X\nA -> X : make\nend\nend",
+    "ff-g3-3-ltr-star"     => "participant A\nparticipant X\nparticipant C\nactivate X\nactivate X\nactivate X\ngroup g\ngroup h\ngroup i\nA -> X ** : make\nend\nend\nend",
+    "ff-ppbars-2-ltr-star" => "participant A\nparticipant X\nparticipant C\nA -> X ++ : o\nA -> X ++ : o\ngroup g\nA -> X ** : make\nend",
+    "ff-g2-2-rtl-star"     => "participant A\nparticipant X\nparticipant C\nactivate X\nactivate X\ngroup g\ngroup h\nC -> X ** : make\nend\nend",
+    "ff-g2-0-rtl-line"     => "participant A\nparticipant X\nparticipant C\ngroup g\ngroup h\ncreate X\nC -> X : make\nend\nend",
+    "ff-g3-0-rtl-line"     => "participant A\nparticipant X\nparticipant C\ngroup g\ngroup h\ngroup i\ncreate X\nC -> X : make\nend\nend\nend",
+  }.each do |name, body|
+    it "draws #{body.gsub("\n", " / ")} as 1.2026.8 does (group-create-#{name})" do
+      GroupCreateSpec.sig(GroupCreateSpec.svg(body), false).should eq(GroupCreateSpec.sig(GroupCreateSpec.fixture(name), true))
+    end
+  end
+
+  # Named, for CONFORMANCE.md: one bar, leftward, the frame 5 further left.
+  it "frames a leftward create's bar stack from C - 5" do
+    GroupCreateSpec.sig(PlantUML::Render::Svg.render(PlantUML::Render::Layout.compute(PlantUML.parse("@startuml\nparticipant A\nparticipant X\nparticipant C\nactivate X\ngroup g\nC -> X ** : make\nend\n@enduml\n"))), false).should eq(GroupCreateSpec.sig(GroupCreateSpec.fixture("l1"), true))
+  end
+
+  # The control: the same create with no bar draws a different frame, so
+  # the comparison above can fail.
+  it "tells a create at one bar from the same create at none" do
+    GroupCreateSpec.sig(PlantUML::Render::Svg.render(PlantUML::Render::Layout.compute(PlantUML.parse("@startuml\nparticipant A\nparticipant X\nparticipant C\ngroup g\nC -> X ** : make\nend\n@enduml\n"))), false).should_not eq(GroupCreateSpec.sig(GroupCreateSpec.fixture("l1"), true))
+  end
+
+  # Named, for CONFORMANCE.md: a leftward create two groups deep clears
+  # the column before it by 50 (n0).
+  it "clears the column before a nested leftward create by 25 a level" do
+    GroupCreateSpec.sig(GroupCreateSpec.svg("participant A\nparticipant X\nparticipant C\ngroup outer\ngroup inner\nC -> X ** : make\nend\nend"), false).should eq(GroupCreateSpec.sig(GroupCreateSpec.fixture("n0"), true))
   end
 end

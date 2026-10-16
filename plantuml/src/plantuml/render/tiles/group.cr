@@ -129,6 +129,17 @@ module PlantUML::Render
     # `child_span`'s depth term, at least one level. A bar on the left end
     # alone does not push (`group` / `group` / `B -> A ++`: C as with no
     # bar, burl-ff's npz n181 reduced, 2026-10-11).
+    # The column a creating message creates, and its bar stack at the
+    # creating row about its centre: `{id, left, right}`, `{-5, 5 d}` at
+    # depth d >= 1, `{0, 0}` at none; nil for any other message (08 A15).
+    def self.create_stack(ctx : Context, c : MessageTile) : {String, Float64, Float64}?
+      return nil if c.is_a?(ExoMessageTile)
+      target = c.ends[1]
+      return nil unless ActivationGeometry.creates?(ctx, c, target)
+      d = ActivationGeometry.depth(ctx, target, c.index)
+      d > 0 ? {target, -ActivationGeometry::BAR_NESTING, ActivationGeometry::BAR_NESTING * d} : {target, 0.0, 0.0}
+    end
+
     def self.opens_bar?(ctx : Context, c : MessageTile, from : Int32) : Bool
       id = c.ends.max_by { |e| ctx.column(e).index }
       before = from >= 0 ? ActivationGeometry.depth(ctx, id, from) : 0
@@ -168,6 +179,17 @@ module PlantUML::Render
         end
         left = c.ends.min_of { |id| ctx.column(id).centre + ActivationGeometry.left_edge(depth.call(id)) }
         right = {right, c.ends.min_of { |id| ctx.column(id).centre } + c.component_width(ctx)}.max if first_pass && c.class == MessageTile
+        # A create's target end frames that column's whole bar stack at the
+        # creating row, C - 5 to C + 5 d, bars opened before the group
+        # included (08 A15, T167: a leftward create into a barred column
+        # starts the frame 5 further left at every depth, a rightward one
+        # ends it 5 d further right; burl-ff's cb/g, 2026-10-16).
+        target = c.ends[1]
+        if ActivationGeometry.creates?(ctx, c, target) && (d = ActivationGeometry.depth(ctx, target, c.index)) > 0
+          x = ctx.column(target).centre
+          left = {left, x - ActivationGeometry::BAR_NESTING}.min
+          right = {right, x + ActivationGeometry::BAR_NESTING * d}.max
+        end
         {left, right}
       when SelfMessageTile
         # What the loop draws, not the room it keeps (`getDrawnMinX`/
@@ -371,6 +393,14 @@ module PlantUML::Render
           if GroupTile.opens_bar?(ctx, c, @index)
             x.at_least_x(nxt, XSolver::Anchor::Left) { GroupTile.child_span(ctx, c, @index).not_nil![1] + margin }
           end
+          # A create is also a life event in 1.2026.8 (`stableMaxX` counts a
+          # `LifeEventTile`, at its drawn edge): the next column clears the
+          # created column's bar stack, 25 further a nesting level (08 A15,
+          # T167; burl-ff's groupcreate pass, g1-g3 and ppbars ltr).
+          if stack = GroupTile.create_stack(ctx, c)
+            id, _, right = stack
+            x.at_least_x(nxt, XSolver::Anchor::Left) { ctx.column(id).centre + right + margin }
+          end
         when SelfMessageTile
           # `stableMaxX`: a self-message's drawn edge, as for a note (G1).
           x.at_least_x(nxt, XSolver::Anchor::Left) { GroupTile.child_span(ctx, c).not_nil![1] + margin }
@@ -404,6 +434,13 @@ module PlantUML::Render
         case c
         when GroupTile
           c.clear_left(ctx, x, prev, margin + CLEARANCE)
+        when MessageTile
+          # `stableMinX`'s `LifeEventTile`, for a create (as `clear_right`).
+          if stack = GroupTile.create_stack(ctx, c)
+            id, left, _ = stack
+            anchor = ctx.column(id)
+            x.at_least_x(anchor.index, XSolver::Anchor::Centre) { anchor.centre + (ctx.columns[prev].centre + margin - (anchor.centre + left)) }
+          end
         when SelfMessageTile
           # `stableMinX`: a self-message's drawn edge (G1).
           anchor = ctx.column(c.message.from)
