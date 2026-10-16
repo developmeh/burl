@@ -2,11 +2,14 @@ module Burl
   module UI
     # How macOS hands burl a document or a URL (#111, under epic #520).
     #
-    # UNVERIFIED ON macOS. Written blind on Paul's instruction ("write it
-    # blind", 2026-09-23), cross-compiled for aarch64-apple-darwin on
-    # Linux, and never run on a Mac. He tests it there. Nothing below has
-    # been observed working, and every claim about Cocoa's behaviour is
-    # read from Apple's documentation and GLFW's source, not measured.
+    # PARTLY VERIFIED ON macOS. Written blind on Paul's instruction ("write
+    # it blind", 2026-09-23) and cross-compiled for aarch64-apple-darwin on
+    # Linux. Paul has since run it on his Mac: clicking a `burl://` link
+    # works, which exercises `application:openURLs:` (2026-10-06, "it
+    # works"). Double-clicking a `.burl` in Finder and dropping one on the
+    # Dock go through `application:openFiles:` and have NOT been tried.
+    # Every other claim below about Cocoa's behaviour is read from Apple's
+    # documentation and GLFW's source, not measured.
     #
     # ## The problem #111 found
     #
