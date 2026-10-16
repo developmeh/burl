@@ -18,7 +18,8 @@
 #             lines;
 #   REF       that shard refused the source: exit 200 and its refusal
 #             picture written (any other nonzero exit is ERR);
-#   NOPAGE    the oracle drew this page and the shard did not;
+#   NOPAGE    the oracle drew this page, past p0, and the shard did not (a
+#             shard that exits 0 without its p0 page is ERR on it);
 #   EXTRA     the shard drew this page and the oracle did not;
 #   -         neither the oracle nor this shard drew this page (only on a
 #             line where the other shard is EXTRA).
@@ -142,6 +143,11 @@ while read -r k p; do
       rc=$(cat "$o/$s/$k.rc" 2> /dev/null)
       if [ -z "$rc" ]; then v=ERR
       elif [ "$rc" != 0 ]; then v=$(refusal "$s" "$k" "$rc")
+      # A shard that exits 0 draws its first page: without p0 it drew
+      # nothing it was asked for, and NOPAGE on every page let a mis-wired
+      # binary read clean (burl-ff's judgehard re-check, judgehard2). NOPAGE
+      # stays for a later page the oracle drew and the shard did not.
+      elif [ ! -f "$o/$s/$sv" ] && [ "$sv" = "$k.svg" ]; then v=ERR
       elif [ ! -f "$o/$s/$sv" ]; then v=NOPAGE
       elif [ "$frc" != 0 ] || [ ! -f "$o/8/$sv.fr" ]; then v=ERR
       else

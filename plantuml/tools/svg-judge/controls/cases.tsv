@@ -17,6 +17,9 @@ fillabsent	DIFF	fillabsent.a.svg	fillabsent.b.svg	absent fill vs fill="none"
 strokewidth	DIFF	strokewidth.a.svg	strokewidth.b.svg	stroke-width 2 vs 1
 overtol	DIFF	overtol.a.svg	overtol.b.svg	a coordinate 0.01 apart
 text	DIFF	text.a.svg	text.b.svg	text content differs
+guill	EQ	guill.a.svg	guill.b.svg	raw «s» (1.2026.8, no XML declaration) vs &#171;s&#187; (the shard): numeric references decoded
+guillx	EQ	guill.a.svg	guillx.b.svg	raw «s» vs &#xAB;s&#xbb;: hex references decoded, either case
+guilldiff	DIFF	guill.a.svg	guilldiff.b.svg	raw «s» vs &#172;s&#187;: a different character still differs
 # --- negatives
 identical	EQ	base.svg	base.svg	the same file twice
 subtol	EQ	subtol.a.svg	subtol.b.svg	a coordinate 0.001 apart (tolerance 0.002)
