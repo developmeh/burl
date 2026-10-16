@@ -150,6 +150,10 @@ module OracleRender
     "A -[hidden]> B\nA -> B : visible",
     "A -> B ++ : call\nreturn #red failed",
     "participant A\nA -> A : m\nreturn #red r",
+    # A transparent arrow, drawn alike on both sides: its shaft is `stroke:none`
+    # with no width in 1.2026.8 and with one in the shard (burl-ff's c04, a
+    # false red until the reader read neither as an arrow stroke).
+    "participant A\nparticipant B\nA -[#transparent]> B : t\nA -> B : plain",
   ]
 
   def self.source(body : String) : String

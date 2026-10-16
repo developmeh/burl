@@ -410,6 +410,12 @@ class OracleGeometry < GeometrySteps::Geometry
           current = nil
           pending << n
         end
+      elsif p.group.empty? && n.name == "line" && stroke(n) == "none"
+        # An invisible stroke (a `#transparent` arrow's shaft) is drawn among
+        # its message's shapes and ends nothing: neither side's is read
+        # (`message_shape?`), and ending the message there left its label on
+        # no message (burl-ff's c04).
+        next
       elsif p.group.empty? && message_shape?(n) && in_body?(n, span, created)
         y = shape_y(n)
         if (c = current) && (c.leg?(y) || vertical_join?(n, c)) && !next_member?(n, y, c)
@@ -541,7 +547,11 @@ class OracleGeometry < GeometrySteps::Geometry
   private def message_shape?(n : OracleSvg::Node) : Bool
     case n.name
     when "line"
-      arrow_colours.includes?(stroke(n)) && n.style("stroke-width").try(&.to_f?) == @skin.number("arrow", PlantUML::Render::Skin::THICKNESS) &&
+      # An invisible stroke is no arrow stroke, on either side: 1.2026.8 writes
+      # `-[#transparent]->`'s shaft `stroke:none;` with no width, the shard
+      # `stroke:none;stroke-width:1;`, and keying on the width read the
+      # shard's alone (burl-ff's c04, a false red; lane-puml-f1paint).
+      stroke(n) != "none" && arrow_colours.includes?(stroke(n)) && n.style("stroke-width").try(&.to_f?) == @skin.number("arrow", PlantUML::Render::Skin::THICKNESS) &&
         n.style("stroke-dasharray") != "1,4"
     when "polygon"
       arrow_colours.includes?(fill(n))
@@ -575,7 +585,7 @@ class OracleGeometry < GeometrySteps::Geometry
   private def decoration?(n : OracleSvg::Node) : Bool
     case n.name
     when "line"
-      return false unless arrow_colours.includes?(stroke(n)) && n.style("stroke-width") == "2"
+      return false unless stroke(n) != "none" && arrow_colours.includes?(stroke(n)) && n.style("stroke-width") == "2"
       return false if n.f("x1") == n.f("x2") || n.f("y1") == n.f("y2")
       lo, hi = {n.f("y1"), n.f("y2")}.minmax
       ((hi - lo) - 10).abs < 0.01

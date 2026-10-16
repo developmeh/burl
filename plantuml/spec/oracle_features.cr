@@ -326,6 +326,21 @@ describe "oracle features" do
     end
   end
 
+  # A transparent shaft is no arrow stroke on either side (burl-ff's c04,
+  # lane-puml-f1paint): unmutated the page matches the oracle (in CORPUS),
+  # and with the shard's shaft made visible (`stroke:none` to `#181818`,
+  # ff's `untrans`) it fails on message 1.
+  it "fails a transparent arrow's shaft drawn visible" do
+    src = OracleRender.source("participant A\nparticipant B\nA -[#transparent]> B : t\nA -> B : plain")
+    d = PlantUML.parse(src)
+    pages = PlantUML::Render::Svg.render_pages(d)
+    pages[0].should contain("stroke:none;stroke-width:1;")
+    OracleRender.compare_pages(src, d, pages)
+    shown = pages[0].sub(/(<line [^>]*)stroke:none/) { "#{$1}stroke:#181818" }
+    shown.should_not eq(pages[0])
+    expect_raises(Exception, /message 1/) { OracleRender.compare_pages(src, d, [shown]) }
+  end
+
   # A hidden message draws nothing and is not counted as drawn
   # (lane-puml-f1paint): the reader expected an arrow for it and refused the
   # page (c0235). The shard's SVG matches itself, with message 2 still
