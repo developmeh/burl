@@ -173,20 +173,24 @@ module PlantUML::PNG
     # placement as `PDF::FromList#text`.
     # Returns the glyphs' contours and the run's drawn width.
     private def text(t : DL::Text) : {Array(Array(Point)), Float64}
-      raise NotDrawn.new("#{t.family} text") unless t.family == "sans-serif"
+      mono = t.family == "monospace"
+      raise NotDrawn.new("#{t.family} text") unless mono || t.family == "sans-serif"
       if (d = t.decoration) && d != "underline"
         raise NotDrawn.new("text-decoration #{d}")
       end
+      italic = t.style.try(&.!=("normal")) || false
+      # The only monospace text drawn is the banner's, regular and upright.
+      raise NotDrawn.new("styled monospace text") if mono && (italic || t.bold? || t.decoration)
       return {[] of Array(Point), 0.0} if t.text.empty?
       if mark = Render.unshaped_mark(t.text)
         raise NotDrawn.new("a combining mark, #{Render.codepoint(mark)} (not positioned as PlantUML positions it)")
       end
       # Italic in the pinned Noto Sans Italic, as the PDF embeds it (Paul,
-      # 2026-10-05: "Embed real italic").
-      font = t.style.try(&.!=("normal")) ? PDF::NOTO_SANS_ITALIC : PDF::NOTO_SANS
+      # 2026-10-05: "Embed real italic"); monospace in its Hack.
+      font = mono ? PDF::HACK : italic ? PDF::NOTO_SANS_ITALIC : PDF::NOTO_SANS
       gids = t.text.chars.map do |c|
         g = font.gid(c.ord)
-        raise NotDrawn.new("a character Noto Sans lacks: U+#{c.ord.to_s(16).upcase.rjust(4, '0')}") if g == 0
+        raise NotDrawn.new("a character #{mono ? "Hack" : "Noto Sans"} lacks: U+#{c.ord.to_s(16).upcase.rjust(4, '0')}") if g == 0
         g
       end
       em = t.size / font.units_per_em

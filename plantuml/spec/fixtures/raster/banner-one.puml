@@ -1,0 +1,8 @@
+@startuml
+!pragma teoz true
+skinparam ParticipantPadding 40
+participant Alice
+participant Bob
+Alice -> Bob : hello world
+Bob --> Alice : ok
+@enduml

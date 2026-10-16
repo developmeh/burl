@@ -201,6 +201,20 @@ module PlantUML
       elements.compact_map(&.as?(Note))
     end
 
+    # The warnings the reference implementation adds while reading the
+    # diagram (`Skinparam#warning`), each once, in the order first added:
+    # it keeps them in a `LinkedHashSet` (`Pragma.java:51`). Two
+    # `ParticipantPadding` lines warn once; `padding` then
+    # `ParticipantPadding` lists `padding`'s first (07 T138).
+    #
+    # ```
+    # d = PlantUML.parse("skinparam ParticipantPadding 4\nskinparam participantpadding 9\nA -> B")
+    # d.warnings # => ["Please use CSS style instead of skinparam ParticipantPadding"]
+    # ```
+    def warnings : Array(String)
+      elements.compact_map { |e| e.as?(Skinparam).try(&.warning) }.uniq!
+    end
+
     # Every line this shard will not draw, in source order.
     def unsupported : Array(Unsupported)
       elements.compact_map(&.as?(Unsupported))

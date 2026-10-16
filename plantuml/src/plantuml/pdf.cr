@@ -20,9 +20,14 @@ module PlantUML
     # 2026-10-05: "Embed real italic"; measured 0.016% of pixels from
     # rsvg-convert on oracle-stereotypes, 0.398% for a 12-degree oblique).
     NOTO_SANS_ITALIC = TTF.new({{ read_file("#{__DIR__}/pdf/fonts/NotoSans-Italic.pruned.ttf") }}.to_slice)
+    # The SVG's `monospace` text (the warnings banner, 07 T138), in the
+    # Hack the oracle's fonts.conf resolves it to and the width tables
+    # were generated from.
+    HACK = TTF.new({{ read_file("#{__DIR__}/pdf/fonts/Hack-Regular.pruned.ttf") }}.to_slice)
 
-    # A construct the PDF does not draw yet (slice 9a draws regular sans
-    # text; bold, italic and monospace are 9b's).
+    # A construct the PDF does not draw yet (slice 9a drew regular sans
+    # text; bold and italic came with 9b, and regular monospace with the
+    # warnings banner, 07 T138).
     class NotDrawn < Exception
       getter construct : String
 

@@ -382,13 +382,15 @@ module PlantUML::Render
     getter oy : Float64
     getter context : Context
     # Where the diagram's own block sits on the canvas, and its size: the
-    # whole canvas unless a legend (slice 5) adds to it. A legend wider
-    # than the diagram centres the diagram; one on top moves it down.
+    # whole canvas unless a legend (slice 5) or a warnings banner adds to
+    # it. A legend wider than the diagram centres the diagram; one on top
+    # moves it down, and so does a banner.
     property dx : Float64 = 0.0
     property dy : Float64 = 0.0
     property diagram_width : Float64 = 0.0
     property diagram_height : Float64 = 0.0
     property legend : LegendDraw? = nil
+    property banner : BannerDraw? = nil
 
     # The paint of every role on this layout's diagram (plan 318 slice 8).
     getter paints : Paints { Paints.for(@context.diagram) }
@@ -726,18 +728,23 @@ module PlantUML::Render
       # `hide footbox` drops the foot row and nothing else (T47: 104 against
       # 138 for `A -> B : x`, every other coordinate the same).
       height = CANVAS_MARGIN + e1 + head_h + page_h + (@d.footbox? ? head_h : 0.0) + e2 + CANVAS_MARGIN
-      # A legend (slice 5) puts the diagram's block somewhere in a larger
-      # canvas; with none, the block is the canvas.
+      # A warnings banner sits on the diagram's block, and a legend (slice
+      # 5) puts the two somewhere in a larger canvas; with neither, the
+      # block is the canvas.
+      banner = Banner.of(ctx)
+      block_w, block_h = banner ? banner.around(width, height) : {width, height}
+      below = banner.try(&.height) || 0.0
       legend = LegendBox.of(ctx)
-      total_w, total_h, dx, dy = legend ? legend.canvas(width, height) : {width, height, 0.0, 0.0}
+      total_w, total_h, dx, dy = legend ? legend.canvas(block_w, block_h) : {block_w, block_h, 0.0, 0.0}
       ox = CANVAS_MARGIN - min_x + dx
       # A page shows the body from `ymin`: body y `ymin` is the top of the
       # lifelines on the canvas.
-      oy = CANVAS_MARGIN + dy + e1 + head_h - ymin
-      cols.each { |c| place(c, ox, oy, dy + e1, head_h, body_h, span) }
+      oy = CANVAS_MARGIN + dy + below + e1 + head_h - ymin
+      cols.each { |c| place(c, ox, oy, dy + below + e1, head_h, body_h, span) }
       layout = Layout.new(total_w, total_h, cols, tiles, ox, oy, ctx)
-      layout.dx, layout.dy, layout.diagram_width, layout.diagram_height = dx, dy, width, height
-      layout.legend = legend.try(&.drawn(ctx, total_w, height))
+      layout.dx, layout.dy, layout.diagram_width, layout.diagram_height = dx, dy + below, width, height
+      layout.legend = legend.try(&.drawn(ctx, total_w, block_h))
+      layout.banner = banner.try(&.drawn(dx, dy, block_w))
       layout
     end
 

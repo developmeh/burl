@@ -377,6 +377,118 @@ module PlantUML::Render
       d.runs.each { |t| text(g, t, fill: p.legend_font) }
       l << DL::Group.new(g, klass: "legend", source_line: d.line - 1)
     end
+
+    def self.banner(l : Prims, d : BannerDraw, p : Paints) : Nil
+      r = d.rect
+      l << DL::Rect.new(r.x, r.y, r.w, r.h, p.banner, rx: Banner::RADIUS, ry: Banner::RADIUS)
+      d.runs.each do |(t, x, y, w)|
+        l << DL::Text.new(t, x, y, Banner::SIZE, w, family: "monospace", fill: p.banner_font)
+      end
+    end
+  end
+
+  # `skinparam ParticipantPadding N` moves nothing at any N, and its
+  # one-line spelling draws a deprecation banner; `padding` does too, and
+  # moves everything unless N is 0 (07 T22, T138; Paul, 2026-10-15: "Draw
+  # the banner, matching 1.2026.8"). `sequencePadding`, which normalises
+  # to a key nothing reads, moves nothing and warns nothing in any
+  # spelling. So both no-op keys are accepted in every form, and `padding`
+  # only when the value it ends on is written as zero: its geometry is
+  # not laid out (318's backlog, note 453).
+  DiagramChecks.accept_skinparam("participantpadding")
+  DiagramChecks.accept_skinparam("sequencepadding")
+  DiagramChecks.accept_skinparam("padding")
+  DiagramChecks::CONTEXT_CHECKS << ->(ctx : Context) { Banner.check_padding(ctx.diagram) }
+
+  # The warnings banner (07 T138): `DiagramChromeFactory.addWarnings` at
+  # `149874a`, measured on 1.2026.8 on 2026-10-15. It draws whenever the
+  # diagram has a warning (`Diagram#warnings`), on every page, inside
+  # the legend:
+  #
+  # - each warning a line of 10-pt monospace, the block as wide as the
+  #   widest line + 20 and as tall as the lines + 10, with 10 more
+  #   between two warnings;
+  # - the diagram drawn that block's height lower, at the same x, and the
+  #   two together as wide as the wider of them: the canvas grows by the
+  #   height, and across to the block + 10 if that is wider (`A -> B` is
+  #   392 x 160 against 97 x 138);
+  # - a rounded `#FFFFCC` rect, stroked `#FFDD88` 3 wide, 3 in from the
+  #   block and 10 narrower and 5 shorter than it, as wide as the diagram
+  #   when the diagram is the wider (392.918 on a 413-wide canvas); the
+  #   text 10 in and baseline 2 + its height down;
+  # - a legend placed around the two, as it is placed around a diagram,
+  #   and drawn before the banner when it is on top.
+  class Banner
+    SIZE    = 10.0
+    PAD     = 10.0 # around the text, across: the block is the widest + 2 PAD
+    GAP     = 10.0 # between two warnings, and the block's extra height
+    INSET   =  3.0 # the rect inside the block
+    OUTER   =  5.0 # the block inside the canvas
+    STROKE  =  3.0
+    RADIUS  =  2.5
+    TEXT_DY =  2.0
+
+    getter warnings : Array(String)
+    getter widths : Array(Float64)
+    getter line_height : Float64
+
+    def initialize(@warnings, @widths, @line_height)
+    end
+
+    def self.of(ctx : Context) : Banner?
+      w = ctx.diagram.warnings
+      return nil if w.empty?
+      m = ctx.measure
+      new(w, w.map { |t| m.width(t, SIZE, mono: true) }, m.line_height(SIZE, mono: true))
+    end
+
+    # The block's size, without the canvas's margin.
+    def width : Float64
+      @widths.max + 2 * PAD
+    end
+
+    def height : Float64
+      @warnings.size * @line_height + GAP * @warnings.size
+    end
+
+    # The diagram's block (`w` by `h`, margins in) with the banner on top:
+    # its size, and how far down the diagram moves.
+    def around(w : Float64, h : Float64) : {Float64, Float64}
+      { {w, width + 2 * OUTER}.max, h + height }
+    end
+
+    # The banner on a block `block_w` wide whose top left is `dx`, `dy`.
+    def drawn(dx : Float64, dy : Float64, block_w : Float64) : BannerDraw
+      x, y = dx + OUTER, dy + OUTER
+      # `URectangle.build(effectiveWidth - 10, height - 5)`, where the
+      # effective width is the block's, margins out.
+      rect = Rect.new(x + INSET, y + INSET, block_w - 2 * OUTER - 10.0, height - 5.0)
+      base = y + TEXT_DY
+      runs = @warnings.map_with_index do |t, i|
+        {t, x + PAD, base + (i + 1) * @line_height + i * GAP, @widths[i]}
+      end
+      BannerDraw.new(rect, runs)
+    end
+
+    # `padding` is drawn only at 0: the value it ends on, written as a
+    # zero. Its geometry at any other value is not laid out.
+    def self.check_padding(d : Diagram) : Nil
+      last = nil
+      d.elements.each { |el| last = el if el.is_a?(Skinparam) && el.normalized_key == "padding" }
+      return unless el = last
+      return if el.value.strip.matches?(/\A0+(?:\.0*)?\z/)
+      raise Refused.new("skinparam #{el.key} #{el.value.strip}", el.line_number)
+    end
+  end
+
+  # The banner as drawn: its rect, and each line's text, x, baseline and
+  # width.
+  class BannerDraw
+    getter rect : Rect
+    getter runs : Array({String, Float64, Float64, Float64})
+
+    def initialize(@rect, @runs)
+    end
   end
 end
 

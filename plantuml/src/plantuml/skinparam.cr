@@ -13,8 +13,31 @@ module PlantUML
     # True for the subset that changes *layout* rather than only colour.
     # `Skinparam.layout?` is the list.
     getter? layout : Bool
+    # The deprecation warning the reference implementation adds for this
+    # line, or nil. See `Skinparam.warning`.
+    getter warning : String?
 
-    def initialize(@line_number, @source, @key, @value, @layout)
+    def initialize(@line_number, @source, @key, @value, @layout, @warning = nil)
+    end
+
+    # The warning a one-line `skinparam NAME value` adds, by its name as
+    # written, in any case (`CommandSkinParam.java:92-99` at `149874a`,
+    # `equalsIgnoreCase`). A block's lines add none
+    # (`CommandSkinParamMultilines`), and a prefixed spelling of the same
+    # key (`sequenceParticipantPadding`) is a different name, so neither
+    # warns. 1.2026.8 draws the warnings as a banner above the diagram
+    # (07 T22, T138), and `Diagram#warnings` collects them.
+    #
+    # `handwritten` warns too (line 93), and is left out: its banner is
+    # drawn handwritten, with no `rect` and its spaces as NBSP (measured
+    # 2026-10-15), and the layout refuses the key anyway.
+    WARNINGS = {
+      "participantpadding" => "Please use CSS style instead of skinparam ParticipantPadding",
+      "padding"            => "Please use CSS style instead of skinparam padding",
+    }
+
+    def self.warning(name : String) : String?
+      WARNINGS[name.downcase]?
     end
 
     # `#key` as the reference implementation compares it. See
@@ -58,8 +81,8 @@ module PlantUML
     # `handwritten`, `monochrome`, colours, `sequenceParticipant
     # underline`) change paint and not one coordinate. The *no-effect*
     # ones change nothing at all on the oracle: `ParticipantPadding` in
-    # both spellings draws a deprecation banner and moves no participant
-    # (T22, T24), and `sequenceBoxPadding`, `lifelineStrategy`,
+    # every spelling moves no participant, and its one-line bare spelling
+    # draws a deprecation banner (T22, T24, T138; `Skinparam.warning`), and `sequenceBoxPadding`, `lifelineStrategy`,
     # `sequenceReferenceAlign`, `sequenceTitleFontSize`, `sameClassWidth`
     # and an unknown key move nothing (T28, T33, T38, T51, T54, T80).
     LAYOUT = %w[
@@ -232,7 +255,7 @@ module PlantUML
       when m = SKINPARAM_OPEN.match(text)
         return skinparam_block(m[1]?, raw, number, lines, index)
       when m = SKINPARAM_LINE.match(text)
-        skinparam(m[1], m[2].strip, raw, number)
+        skinparam(m[1], m[2].strip, raw, number, Skinparam.warning(m[1]))
       when text =~ /\Askinparam(?:locked)?[ \t\n\x0B\f\r\x{00A0}]/i
         detail = if text.includes?('{')
                    "a skinparam value may not hold a brace, and a block must open " \
@@ -268,10 +291,10 @@ module PlantUML
       index
     end
 
-    private def skinparam(key, value, raw, number)
+    private def skinparam(key, value, raw, number, warning = nil)
       @skinparams[key] = value
       @normalized_skinparams[Skinparam.normalize(key)] = value
-      @elements << Skinparam.new(number, raw, key, value, Skinparam.layout?(key, value))
+      @elements << Skinparam.new(number, raw, key, value, Skinparam.layout?(key, value), warning)
       resolve_footbox
     end
 

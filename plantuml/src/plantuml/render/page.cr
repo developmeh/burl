@@ -1,7 +1,8 @@
 module PlantUML::Render
   # A page's display list (`DL::Document`) from its `Layout`, in the
-  # order the oracle draws: a top legend; the boxes; each lifeline in a
-  # group titled with its participant's name, followed by whatever a
+  # order the oracle draws: a top legend; the warnings banner; the
+  # boxes; each lifeline in a group titled with its participant's name,
+  # followed by whatever a
   # tile draws after that lifeline; then every head with its name; then
   # every footbox with its name; then each tile's body drawing, in
   # element order; then a bottom legend.
@@ -21,6 +22,7 @@ module PlantUML::Render
       items = [] of DL::Prim
       p.background_rect.try { |paint| items << DL::Rect.new(0.0, 0.0, layout.width_px.to_f, layout.height_px.to_f, paint) }
       layout.legend.try { |l| Draw.legend(items, l, p) if l.top? }
+      layout.banner.try { |b| Draw.banner(items, b, p) }
       layout.boxes.each { |b| Draw.box(items, b, p) }
       # A group's body (`sequenceGroupBodyBackgroundColor`) is drawn under
       # everything but the boxes, before the lifelines (measured 2026-10-11).

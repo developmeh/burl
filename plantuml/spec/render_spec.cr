@@ -587,7 +587,7 @@ describe PlantUML::Render::Layout do
   {
     "@startuml\nparticipant A\nparticipant B\nparticipant C\nA -> C : w\n& B -> C : o\n@enduml"                                                => "parallel messages from different senders whose spans overlap",
     "@startuml\nA -> B : x\n& B -> B : s\n@enduml"                                                                                             => "a parallel self or edge message",
-    "@startuml\nskinparam ParticipantPadding 40\nA -> B\n@enduml"                                                                              => "skinparam ParticipantPadding",
+    "@startuml\nskinparam padding 40\nA -> B\n@enduml"                                                                                         => "skinparam padding 40",
     "@startuml\nskinparam maxMessageSize 60\nA -> B : two  spaces\n@enduml"                                                                    => "a wrapped label with a run of spaces",
     "@startuml\nA -> B : x\nnote top : n\n@enduml"                                                                                             => "a note above or below a message",
     "@startuml\nA ->> B\n@enduml"                                                                                                              => "an arrow head other than ->",

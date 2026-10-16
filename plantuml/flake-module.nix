@@ -394,7 +394,7 @@
         buildPhase = ''
           export HOME=$TMPDIR
           patchShebangs pdf-raster-check.sh
-          ./pdf-raster-check.sh spec/fixtures/raster spec/fixtures/render ${pkgs.noto-fonts}/share/fonts/noto $TMPDIR/raster
+          ./pdf-raster-check.sh spec/fixtures/raster spec/fixtures/render ${pkgs.noto-fonts}/share/fonts/noto ${pkgs.hack-font}/share/fonts/truetype $TMPDIR/raster
         '';
         installPhase = "touch $out";
       };
@@ -413,7 +413,7 @@
         buildPhase = ''
           export HOME=$TMPDIR
           patchShebangs png-raster-check.sh
-          ./png-raster-check.sh spec/fixtures/raster spec/fixtures/render ${pkgs.noto-fonts}/share/fonts/noto $TMPDIR/raster
+          ./png-raster-check.sh spec/fixtures/raster spec/fixtures/render ${pkgs.noto-fonts}/share/fonts/noto ${pkgs.hack-font}/share/fonts/truetype $TMPDIR/raster
         '';
         installPhase = "touch $out";
       };

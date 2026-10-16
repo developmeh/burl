@@ -52,15 +52,18 @@
 # images as MIFF (lossless, and without PNG's compression, which was
 # most of the time).
 #
-#     png-raster-check.sh RASTER_DIR RENDER_DIR NOTO_DIR WORK_DIR
+#     png-raster-check.sh RASTER_DIR RENDER_DIR NOTO_DIR HACK_DIR WORK_DIR
+#
+# HACK_DIR holds Hack-Regular.ttf, the face the oracle's fonts.conf gives
+# `monospace`: the warnings banner's text (07 T138).
 set -euo pipefail
-raster=$1 render=$2 noto=$3 work=$4
+raster=$1 render=$2 noto=$3 hack=$4 work=$5
 jobs=${NIX_BUILD_CORES:-0}
 [ "$jobs" -gt 0 ] || jobs=$(nproc)
 jobs=$((jobs > 4 ? 4 : jobs))
 mkdir -p "$work/fc"
 cat > "$work/fc/fonts.conf" <<CONF
-<?xml version="1.0"?><!DOCTYPE fontconfig SYSTEM "fonts.dtd"><fontconfig><dir>$noto</dir><cachedir>$work/fc/cache</cachedir><alias binding="same"><family>sans-serif</family><prefer><family>Noto Sans</family></prefer></alias></fontconfig>
+<?xml version="1.0"?><!DOCTYPE fontconfig SYSTEM "fonts.dtd"><fontconfig><dir>$noto</dir><dir>$hack</dir><cachedir>$work/fc/cache</cachedir><alias binding="same"><family>sans-serif</family><prefer><family>Noto Sans</family></prefer></alias><alias binding="same"><family>monospace</family><prefer><family>Hack</family></prefer></alias></fontconfig>
 CONF
 cp "$raster"/*.puml "$work"/
 grep -v '^#' "$raster/oracle-svgs.txt" | while read -r f; do cp "$render/$f" "$work/oracle-svg--$f"; done
@@ -132,7 +135,7 @@ page() {
       FONTCONFIG_FILE="$work/fc/fonts.conf" rsvg-convert -z 8 "$base.ref.svg" -o "$base.s8full.png"
     else
       ref=resvg
-      resvg --skip-system-fonts --use-font-file "$noto/NotoSans.ttf" --use-font-file "$noto/NotoSans-Italic.ttf" --sans-serif-family "Noto Sans" --zoom 8 "$base.ref.svg" "$base.s8full.png"
+      resvg --skip-system-fonts --use-font-file "$noto/NotoSans.ttf" --use-font-file "$noto/NotoSans-Italic.ttf" --use-font-file "$hack/Hack-Regular.ttf" --sans-serif-family "Noto Sans" --monospace-family "Hack" --zoom 8 "$base.ref.svg" "$base.s8full.png"
     fi
     magick "$base.s8full.png" -crop "$geometry+0+0" +repage -background white -flatten -alpha off -colorspace gray -blur 0x1 "$base.s8b.miff"
     ratio=$(fraction "$base.s8b.miff" "$base.p8b.miff")
@@ -155,7 +158,7 @@ page() {
   echo "$v $name: $self against its PDF (limit 0.001; 1 px shift $self_control); $ref_text" > "$base.result"
 }
 export -f page fraction longest_bold judge
-export work noto
+export work noto hack
 export MAGICK_THREAD_LIMIT=1
 # A page whose job dies leaves no verdict, and fails below.
 xargs -0 -P "$jobs" -n 1 bash -c 'page "$1"' _ < "$work/pages.list" || true
