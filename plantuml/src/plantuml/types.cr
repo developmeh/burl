@@ -156,12 +156,16 @@ module PlantUML
     # `false` when the source never closed its `@startuml` with an
     # `@enduml`, or never opened one.
     getter? complete : Bool
+    # The builtins the preprocessor called while expanding the source
+    # (09 S12), by name.
+    getter preprocessor_calls : Set(String)
 
     def initialize(@name, @title, @header, @footer, @caption, @elements,
                    @participants : Array(Participant), @skinparams,
                    @footbox, @complete, @hides = Hides.new,
                    @legend = nil, @legend_vertical = nil, @legend_horizontal = nil,
-                   @legend_line = nil, @heading_lines = {} of String => Int32)
+                   @legend_line = nil, @heading_lines = {} of String => Int32,
+                   @preprocessor_calls = Set(String).new)
     end
 
     # Columns in the order they are drawn: **a stable sort, by `order`,

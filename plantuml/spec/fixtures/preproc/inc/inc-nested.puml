@@ -1,0 +1,4 @@
+@startuml
+!include sub/nested.iuml
+Inc -> Sub : x
+@enduml

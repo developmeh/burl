@@ -1,0 +1,4 @@
+@startuml
+A -> B : eq
+A -> B : boolean
+@enduml

@@ -1,0 +1,9 @@
+@startuml
+!include <C4/C4_Sequence>
+AddElementTag("v1", $bgColor="#d73027", $fontColor="#ffffff", $legendText="version 1")
+AddRelTag("async", $textColor="green", $lineStyle=DashedLine())
+Person(u, "User", $tags="v1")
+System(s, "System")
+Rel(u, s, "Uses", $tags="async")
+SHOW_LEGEND()
+@enduml

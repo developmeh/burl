@@ -1,0 +1,6 @@
+@startuml
+A -> B : %true() %false()
+!if %true()
+A -> B : yes
+!endif
+@enduml

@@ -1,0 +1,5 @@
+@startuml
+B -> A : from sub
+participant Sub
+Inc -> Sub : x
+@enduml

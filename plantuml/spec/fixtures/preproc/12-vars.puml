@@ -1,0 +1,6 @@
+@startuml
+!$dyn = "v1"
+A -> B : %variable_exists("$dyn") %variable_exists("$nope") %function_exists("%strlen") %function_exists("$nope")
+%set_variable_value("$made", "M")
+A -> B : %get_variable_value("$made") $made
+@enduml

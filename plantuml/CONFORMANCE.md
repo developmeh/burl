@@ -81,7 +81,7 @@ Out of scope, stated here rather than discovered:
 
 | Out of scope | What this shard does |
 |---|---|
-| The preprocessor: `!include`, `!define`, `!if`, `!procedure` | Names the directive and refuses the diagram |
+| The preprocessor beyond the subset C4-PlantUML uses (`formal-spec/09-errors-and-refusal.md` S12): `!define`, `!theme`, `!assert`, a local `!include`, any standard library but C4, the builtins C4 does not call | Names the form and refuses the diagram. Inside the subset (variables, `!if`, functions and procedures, `!while`, `!foreach`, `!include <C4/...>` and 17 builtins) the source is expanded first, as 1.2026.8's `--preproc` expands it, only when it uses the preprocessor at all |
 | Sprites (`sprite $x`, `<$x>`) | Not recognised; refused as an unknown line |
 | Creole beyond what a label happens to contain | Labels are kept verbatim, unparsed |
 | Themes (`!theme`) | Refused as a preprocessor directive |
@@ -326,7 +326,7 @@ reason, so only the first one promises anything:
 |---|---|---|
 | `NotImplemented` | The oracle reads the line as sequence syntax, in some context; burl does not draw it yet. A gap in burl | `burl does not draw this yet: <construct>` |
 | `OutOfScope` | Not sequence syntax: another diagram type, a second diagram, or a line the oracle rejects or reads as some other diagram type. A mistake in the note | `not sequence-diagram syntax: <construct>` |
-| `Preprocessor` | A line whose first non-blank character is `!`. Told apart by the enum, not by a detail string | `burl does not run the PlantUML preprocessor: <directive>` |
+| `Preprocessor` | A preprocessor form outside S12's subset, named by its directive (`!define`) or by what it does (`an !include of a local file where no files can be read (x.puml)`), on the source line it was reached from. Told apart by the enum, not by a detail string | `not in burl's preprocessor subset: <directive>` |
 
 A detail, when the refusal has one, follows in parentheses. **Not yet
 right:** a bare `deactivate`, `scale`, `skin`, `-> Bob` and `Alice ->`
@@ -336,7 +336,7 @@ areas that own them (`formal-spec/09-errors-and-refusal.md`, N9).
 
 | The rule | This shard | Asserted by |
 |---|---|---|
-| A preprocessor directive is named, not run | `!include`, `!define`, `!theme`, ..., reason `Preprocessor` | `names the preprocessor directive it will not run` |
+| A preprocessor form outside the subset is named, not run | `!define`, `!theme`, a local `!include`, ..., reason `Preprocessor` | `names the preprocessor directive it will not run` |
 | A construct that is in the grammar and not implemented is distinguished from one that is out of scope and from a preprocessor line | `Unsupported::Reason` has all three | `names a skin as not implemented rather than dropping it` |
 | An unsupported line keeps its number and its text | So a reader can be pointed at the line, not just told a feature is missing | `keeps an unsupported line's number and source so a reader can be pointed at it` |
 | A diagram holding anything unsupported must not be drawn | `#renderable?` is false | `is not renderable when anything in it is unsupported` |

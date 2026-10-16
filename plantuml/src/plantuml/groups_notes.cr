@@ -306,7 +306,7 @@ module PlantUML
         # included (measured 2026-10-05: `ref#nosuchcolour over A` closed
         # by `end ref` or a bare `end` on line N gives `ERROR` / `N - 1`).
         ref(m, shared_indent_removed(lines[index...closer]), raw, number,
-          {number + (closer - index + 1), lines[closer]})
+          {closer_line(number, index, closer), lines[closer]})
         closer + 1
       else
         unsupported(number, raw, "ref", Unsupported::Reason::OutOfScope,
@@ -428,7 +428,7 @@ module PlantUML
         # on line 6 gives `ERROR` / `5`). A block with no body lines is
         # never made into a note, so its colour is never checked: it is
         # accepted, and not drawn (T96).
-        colour_number, colour_raw = number + (closer - index + 1), lines[closer]
+        colour_number, colour_raw = closer_line(number, index, closer), lines[closer]
         index = closer + 1
       else
         body = text_trim(m["text"])

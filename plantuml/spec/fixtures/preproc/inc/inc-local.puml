@@ -1,0 +1,4 @@
+@startuml
+!include part.iuml
+B -> A : back
+@enduml

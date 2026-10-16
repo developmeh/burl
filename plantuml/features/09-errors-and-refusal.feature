@@ -1356,12 +1356,14 @@ Feature: Errors and refusal
     Then message 1 is labelled "hi"
 
   # ---------------------------------------------------------------
-  # burl: the preprocessor is refused by name (S9, D7)
+  # burl: the preprocessor outside S12's subset is refused by name (S9,
+  # D7); inside it, it runs (S12). Each source below was measured again
+  # on 1.2026.8 (2026-10-15), which agrees with T102-T138's 1.2026.3.
   # ---------------------------------------------------------------
 
   # T102 -- mirrors CONFORMANCE.md "names the preprocessor directive it will not run"
   @parser
-  Scenario: An include is refused by name
+  Scenario: An include of a file is refused, a fence having no folder to read it from
     Given the diagram:
       """
       @startuml
@@ -1370,11 +1372,11 @@ Feature: Errors and refusal
       @enduml
       """
     When it is parsed
-    Then line 2 is unsupported as "!include"
+    Then line 2 is unsupported as "an !include of a local file where no files can be read (nosuch.puml)"
 
-  # T127 -- D7
+  # T127 -- D7: burl bundles only C4 (S12)
   @parser @differs
-  Scenario: A stdlib include the oracle runs is refused by name
+  Scenario: A stdlib include the oracle runs and burl does not bundle is refused by name
     Given the diagram:
       """
       @startuml
@@ -1383,11 +1385,11 @@ Feature: Errors and refusal
       @enduml
       """
     When it is parsed
-    Then line 2 is unsupported as "!include"
+    Then line 2 is unsupported as "an !include of a library file the shard does not bundle (<tupadr3/common>)"
 
   # T136
   @parser
-  Scenario: An include_many is refused by its own name
+  Scenario: An include_many of a file is refused as an include is
     Given the diagram:
       """
       @startuml
@@ -1396,7 +1398,7 @@ Feature: Errors and refusal
       @enduml
       """
     When it is parsed
-    Then line 2 is unsupported as "!include_many"
+    Then line 2 is unsupported as "an !include of a local file where no files can be read (nosuch.puml)"
 
   # T103 -- D7
   @parser @differs
@@ -1479,9 +1481,9 @@ Feature: Errors and refusal
     When it is parsed
     Then line 2 is unsupported as "!assume"
 
-  # T107 -- D7
-  @parser @differs
-  Scenario: An if is refused by name
+  # T107 -- S12: an !if never closed runs to the end, as the oracle's does
+  @parser
+  Scenario: An if is run
     Given the diagram:
       """
       @startuml
@@ -1490,11 +1492,12 @@ Feature: Errors and refusal
       @enduml
       """
     When it is parsed
-    Then line 2 is unsupported as "!if"
+    Then it is renderable
+    And message 1 is labelled "hi"
 
-  # T108 -- D7
-  @parser @differs
-  Scenario: A procedure declaration and its end are both refused by name
+  # T108 -- S12
+  @parser
+  Scenario: A procedure is run
     Given the diagram:
       """
       @startuml
@@ -1505,12 +1508,13 @@ Feature: Errors and refusal
       @enduml
       """
     When it is parsed
-    Then line 2 is unsupported as "!procedure"
-    And line 4 is unsupported as "!endprocedure"
+    Then it is renderable
+    And there are 2 participants
+    And message 1 is labelled "hi"
 
-  # T109 -- D7
-  @parser @differs
-  Scenario: A variable assignment is refused by the variable it assigns
+  # T109 -- S12
+  @parser
+  Scenario: A variable assignment is run
     Given the diagram:
       """
       @startuml
@@ -1519,7 +1523,8 @@ Feature: Errors and refusal
       @enduml
       """
     When it is parsed
-    Then line 2 is unsupported as "!$who"
+    Then it is renderable
+    And there are 2 participants
 
   # T110 -- D7
   @parser @differs
@@ -1550,9 +1555,9 @@ Feature: Errors and refusal
     Then line 2 is unsupported as "!startsub"
     And line 4 is unsupported as "!endsub"
 
-  # T112 -- D7
-  @parser @differs
-  Scenario: A log is refused by name
+  # T112 -- S12: the log goes to stderr, not the expansion
+  @parser
+  Scenario: A log is run
     Given the diagram:
       """
       @startuml
@@ -1561,11 +1566,12 @@ Feature: Errors and refusal
       @enduml
       """
     When it is parsed
-    Then line 2 is unsupported as "!log"
+    Then it is renderable
+    And there are 1 messages
 
-  # T135 -- D7
-  @parser @differs
-  Scenario: An unquoted procedure is refused by its modifier
+  # T135 -- S12
+  @parser
+  Scenario: An unquoted procedure is run
     Given the diagram:
       """
       @startuml
@@ -1576,11 +1582,12 @@ Feature: Errors and refusal
       @enduml
       """
     When it is parsed
-    Then line 2 is unsupported as "!unquoted"
+    Then it is renderable
+    And message 1 is labelled "hi"
 
-  # T138 -- D7
-  @parser @differs
-  Scenario: An endfunction with no function is refused by name
+  # T138 -- S12: the oracle passes a lone !endfunction over
+  @parser
+  Scenario: An endfunction with no function is passed over
     Given the diagram:
       """
       @startuml
@@ -1589,7 +1596,8 @@ Feature: Errors and refusal
       @enduml
       """
     When it is parsed
-    Then line 2 is unsupported as "!endfunction"
+    Then it is renderable
+    And there are 1 messages
 
   # T106
   @parser
@@ -1615,7 +1623,7 @@ Feature: Errors and refusal
       @enduml
       """
     When it is parsed
-    Then line 2 is unsupported as "!local"
+    Then line 2 is unsupported as "a preprocessor !local outside a function (Cannot use local variable here)"
 
   # ---------------------------------------------------------------
   # burl: disagreements that are not deliberate (N1-N14). Each

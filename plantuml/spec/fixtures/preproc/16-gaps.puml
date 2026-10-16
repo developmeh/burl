@@ -1,0 +1,18 @@
+@startuml
+!function $f()
+!$x = "local"
+!global $x = "global"
+!return $x
+!endfunction
+!$a = "ab" - "cd"
+A -> B : $f() $a %strlen("😀")
+!if "😀" < "Ａ"
+A -> B : utf16
+!else
+A -> B : codepoints
+!endif
+!$v = "pa"
+A -> B : x $v##
+A -> B : y##
+A -> B : q##$v
+@enduml

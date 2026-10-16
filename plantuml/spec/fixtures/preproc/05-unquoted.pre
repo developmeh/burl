@@ -1,0 +1,5 @@
+@startuml
+participant u as "User"
+participant s as "Sys tem"
+u -> s : hi!
+@enduml

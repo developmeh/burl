@@ -1,0 +1,6 @@
+@startuml
+!global $who = "Bob"
+!$x ?= "first"
+!$x ?= "second"
+Alice -> $who : $x
+@enduml

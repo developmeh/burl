@@ -9,6 +9,9 @@ module PlantUML
         end
       end
 
+      # Builtins whose answer depends on the PlantUML version (see below).
+      VERSIONED_BUILTINS = {"%version", "%newline", "%n", "%breakline"}
+
       # Every construct in `d` the text art does not draw yet, once each,
       # in the order the diagram meets them.
       def self.blockers(d : Diagram) : Array(String)
@@ -16,6 +19,11 @@ module PlantUML
         found << "a refused diagram" unless d.renderable?
         found << "title, header, footer, caption or legend" if d.title || d.header || d.footer || d.caption || d.legend
         found << "skinparam" unless d.skinparams.empty?
+        # The expansion answered these as 1.2026.8 does, and text art's
+        # oracle is 1.2026.3: `%version` names the other version, and the
+        # line-break builtins break lines another way. Refused until the
+        # expander answers for the engine it expands for (318 backlog).
+        VERSIONED_BUILTINS.each { |n| found << "preprocessor call #{n}(" if d.preprocessor_calls.includes?(n) }
         UnlinkedFold.columns(d).each do |p|
           # A box draws nothing and moves nothing in text art:
           # `SequenceDiagramTxtMaker` adds every participant with no englober
@@ -107,11 +115,13 @@ module PlantUML
         text_blockers(n.text, found)
       end
 
-      # Text the preprocessor would have rewritten: a builtin call such as
-      # `%upper("hi")` (09 T132) or `%autonumber%`. The shard has no
-      # preprocessor, so the text art refuses it rather than print it raw.
+      # Text the preprocessor would have rewritten and the shard did not.
+      # A call to a builtin 1.2026.8 registers never gets here: the parser
+      # expands it or refuses the diagram at its line (09 S12), so the
+      # call arm is a guard. Any other `%name(` is text to the oracle,
+      # drawn as written (09 T133). `%name%` (`%autonumber%`) is refused.
       private def self.text_blockers(text : String, found : Array(String)) : Nil
-        if m = text.match(/%[A-Za-z_]\w*(?:\s*\(|%)/)
+        if m = text.match(Preproc::BUILTIN_CALL) || text.match(/%[A-Za-z_]\w*%/)
           found << "preprocessor call #{m[0]}"
         end
       end

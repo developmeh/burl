@@ -1,0 +1,9 @@
+@startuml
+!$p = "Al"
+!$q = "ice"
+!procedure $mk($a, $b)
+participant $a##$b
+!endprocedure
+$mk("Bo", "b")
+Alice -> Bob : $p##$q
+@enduml

@@ -1,0 +1,10 @@
+@startuml
+!include <C4/C4_Sequence>
+LAYOUT_WITH_LEGEND()
+HIDE_STEREOTYPE()
+Person(u, "User")
+Component(c1, "Comp", "Spring", "does things")
+ComponentDb(c2, "Store", "Redis")
+Rel(u, c1, "Uses")
+Rel(c1, c2, "Caches", "RESP")
+@enduml

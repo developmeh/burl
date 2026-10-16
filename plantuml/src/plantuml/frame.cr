@@ -85,7 +85,7 @@ module PlantUML
       body_lines = 0
 
       while index < lines.size
-        number = index + 1
+        number = source_line(index)
         if outside
           raw = lines[index]
           index += 1

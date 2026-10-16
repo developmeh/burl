@@ -1,0 +1,5 @@
+@startuml
+!foreach $item in %splitstr("x,y,z", ",")
+A -> B : $item
+!endfor
+@enduml

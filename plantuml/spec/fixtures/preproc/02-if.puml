@@ -1,0 +1,13 @@
+@startuml
+!$n = 3
+!if $n == 3
+A -> B : eq
+!elseif $n >= 2
+A -> B : ge
+!else
+A -> B : else
+!endif
+!if $n != 3 || $n >= 3 && "a" == "a"
+A -> B : boolean
+!endif
+@enduml

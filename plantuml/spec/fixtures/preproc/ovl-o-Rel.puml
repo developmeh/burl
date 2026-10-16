@@ -1,0 +1,9 @@
+@startuml
+!procedure $Rel($a, $b="B")
+x -> y : two
+!endprocedure
+!procedure $Rel($a, $b="B", $c="C")
+x -> y : three
+!endprocedure
+$Rel("1")
+@enduml

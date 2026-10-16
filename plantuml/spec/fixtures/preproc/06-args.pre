@@ -1,0 +1,6 @@
+@startuml
+A -> B : calls 
+A -> B : uses 
+A -> B : calls HTTP
+B -> A : back 
+@enduml

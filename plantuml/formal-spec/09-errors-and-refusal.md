@@ -790,9 +790,10 @@ probe.
   `OutOfScope` line it tells the reader something false. **Since
   26bd9083 the message follows the reason**: `NotImplemented` "burl
   does not draw this yet: <construct>", `OutOfScope` "not
-  sequence-diagram syntax: <construct>", `Preprocessor` "burl does not
-  run the PlantUML preprocessor: <directive>", each with ` (<detail>)`
-  when there is one.
+  sequence-diagram syntax: <construct>", `Preprocessor` "not in burl's
+  preprocessor subset: <construct>" (since PRE-A, 2026-10-15, which runs
+  S12's subset; before it, "burl does not run the PlantUML preprocessor:
+  <directive>"), each with ` (<detail>)` when there is one.
 - **R8. The parse is total.** `PlantUML.parse` returns a `Diagram` for
   every input (`:11-13`). **Measured breach**: `autonumber 1 99999999999`
   raises `ArgumentError: Invalid Int32` from `String#to_i` at
@@ -818,7 +819,7 @@ rather than rendering silently wrong"):
   reader fixes them in one pass instead of one per render.
 - **Say which kind each is.** `NotImplemented` is "burl cannot draw this
   yet"; `OutOfScope` is "this is not sequence-diagram syntax" (for the
-  preprocessor: "burl does not run the PlantUML preprocessor"). R7's
+  preprocessor: "not in burl's preprocessor subset"). R7's
   wording should follow the reason.
 - **Reproduce none of the oracle's decorations**: no Welcome text, no
   version banner, no age warning, no advert, no `(Assumed diagram type:
@@ -827,6 +828,72 @@ rather than rendering silently wrong"):
 - **Never fall back to another diagram type.** Where the oracle would
   reclassify (S5) and exit 0, burl refuses the line that caused it. That
   is the deliberate difference D1.
+
+### S12. The preprocessor subset C4-PlantUML uses, on 1.2026.8 (plan 318, PRE-A)
+
+Paul, 2026-10-12: *"the preprossors I care about are pulling in other schemas like the C4 one and including other files so use that as a guide"*; 2026-10-15, on plan 318: *"PRE-A, then RND-1..3 toward drawing C4"*. The subset is what `!include <C4/C4_Sequence>` executes (plan 318 note 509: five stdlib files, 2,789 lines), in the order it first meets each form, measured on the 1.2026.8 jar (`149874a`) with `--preproc` (T144-T158). Everything else in S9 stays refused as S9 says.
+
+| form | Java at `149874a` | first use in the C4 chain | transcript |
+|---|---|---|---|
+| `!global $x = v`, `!$x = v`, `!$x ?= v` (assign if undefined), `$x` substituted in any line | `text/TLineType.java:176` (AFFECTATION), `tim/EaterAffectation` | C4:10, C4:58 | T144 |
+| `!if` / `!elseif` / `!else` / `!endif`; `==`, `!=`, `>=`, `<`, `&&`, `\|\|` | `TLineType.java:191-206`, `tim/iterator/CodeIteratorIf` | C4:17, :439 | T145 |
+| `!function $f(...)` / `!return v` / `!endfunction`, and `!end function` | `TLineType.java:221-224`, `CodeIteratorReturnFunction` | C4:43, :47 | T146 |
+| `!procedure $p(...)` / `!endprocedure`, and `!end procedure` | as above, `CodeIteratorProcedure` | C4:49, :54 | T147 |
+| `!unquoted procedure` / `!unquoted function`: bare (unquoted) arguments | `TLineType` DECLARE_* with `unquoted` | C4:310, :495 | T148 |
+| default arguments `$a="v"`, keyword arguments in a call `$a="v"` | `tim/TFunctionSignature`, `EaterFunctionCall` | throughout; C4:1671 | T149 |
+| `##` token pasting | `tim/VariableManager.java:59` | throughout | T150 |
+| `!while` / `!endwhile` | `TLineType.java:209-212`, `CodeIteratorWhile` | C4:316 | T151 |
+| `!foreach $x in <list>` / `!endfor` | `TLineType.java:215-218`, `CodeIteratorForeach`; the list from `%splitstr` (`tim/builtin/SplitStr`) | C4:1293 | T152 |
+| `%strlen`, `%strpos`, `%substr` (1 or 2 arguments), `%lower`, `%intval`, `%chr` | `tim/builtin/Strlen`, `Strpos`, `Substr`, `Lower`, `IntVal`, `Chr` | C4:311-317, :767, :1149, :1241 | T153 |
+| `%true()`, `%false()`: 1 and 0 | `tim/builtin/AlwaysTrue.java:50`, `AlwaysFalse.java:50` | C4:319, :584 | T154 |
+| `%variable_exists`, `%function_exists`, `%set_variable_value` (a computed name), `%get_variable_value` | `tim/builtin/VariableExists`, `FunctionExists`, `SetVariableValue`, `GetVariableValue` | C4:216, :298, :319, :342 | T155 |
+| `%version()`: `1.2026.8`; `%newline()`: U+E100 (`Jaws.BLOCK_E1_NEWLINE`, `tim/builtin/Newline.java:65-67`, under `JawsFlags.USE_BLOCK_E1_IN_NEWLINE_FUNCTION`), not `\n`; `%breakline()`: a real line break; `%is_dark`: 1 or 0; `!log` (to stderr, not the expansion); `!option` | `GetVersion.java:51`, `Newline.java`, `Breakline`, `IsDark`, `TLineType.java:251, 257` | C4:51, :301, :299, :589, :585, :1477 | T156 |
+| `!pragma`: passed through, unexpanded, to the diagram | `TLineType` PLAIN (G5) | C4_Sequence:19 | T157 |
+| `!include <C4/X>`: the jar's stdlib copy, spliced in | `TLineType.java:230` (INCLUDE), `tim/TContext.java` | C4_Context:1 etc. | T158 |
+
+**The instrument.** The expansion is what `--preproc -pipe` prints, compared **byte for byte**: blank lines where directives stood, a trailing space where an empty argument was substituted (T149), and U+E100 where `%newline()` stood (T156). `--preproc`'s exit status is the *diagram's*, not the preprocessor's: T156 prints its full expansion and exits 200, because `%breakline()`'s line break leaves a bare `y` that the sequence grammar rejects. So the instrument reads the output, never the exit status.
+
+**Local `!include`** resolves against the directory of the file that holds the `!include`, not the working directory: `sub/nested.iuml` including `part.iuml` looks for `sub/part.iuml`. A missing file is P1, exit 200, in pipe and file mode alike (plan 318 note 509; probes `inc/`, plantuml.burl note 37). **Every strategy includes every time** on 1.2026.8: `!include`, `!include_once` and `!include_many` of the same file twice, in any combination, each splice it twice (`--preproc`, measured 2026-10-15). `TContext.executeInclude` skips a repeated `!include` and refuses a repeated `!include_once` only when `filesUsedCurrent` holds the file, and nothing at `149874a` adds to it. *Correction:* this paragraph first said "`!include_once` twice includes once" (2026-10-15, from a `-tutxt` probe that could not tell one participant declaration from two); that was wrong. An included file that holds its own `@startuml` ... `@enduml` contributes only its body (`DiagramDetector.extractFromFile`), and a variable in the path is substituted (`!$f = "msg"` / `!include $f.iuml` includes `msg.iuml`).
+
+**In the parser (PRE-A, 2026-10-15).** `PlantUML.parse` runs the expander only on a source that uses the preprocessor: a line whose first non-blank character is `!`, other than `!pragma`, or a call `%name(` to a builtin 1.2026.8 registers. Any other source is read as written, as before PRE-A. The expansion's lines are read in place of the source's, each charged to the source line that made it: an included line to its `!include`, a procedure's lines to the call. A form outside the subset refuses the diagram on its source line, named as `Preproc::Error` names it; the source is then read unexpanded, so every other `!` line is refused by its directive, as S9 says. Three limits are the shard's, not the oracle's:
+- a local `!include` is refused, because a fence in a note has no folder to resolve it against (T102, T136);
+- `!foreach` over JSON data is refused, though the oracle runs it (T131); C4's lists come from `%splitstr`;
+- the expansion answers as 1.2026.8, and text art's oracle is 1.2026.3, so text art refuses a diagram whose expansion called `%version`, `%newline`, `%n` or `%breakline` (by name, "preprocessor call %version("); the SVG draws 1.2026.8's answer.
+
+The builtins registered are the 74 that the 1.2026.8 jar's `TContext.addStandardFunctions` registers, read with `javap -c` (2026-10-16). The sources were first read as 71, missing `%dec2hex`, `%hex2dec` and `%str2json`, which 1.2026.8 evaluates (`%dec2hex(10)` gives `a`; burl-ff's PRE-A pass). Those three are refused by name, not implemented: their edges (non-numeric input, negatives) are unmeasured.
+
+**The C4 stdlib, bundled (burl-fb, 2026-10-15).** The shard carries C4 as the 1.2026.8 jar bundles it: C4-PlantUML **v2.13.0** (`C4Version()`, C4:45), from https://github.com/plantuml-stdlib/C4-PlantUML at tag `v2.13.0`, with the bytes taken from the jar (sha256 `5e1ecfa8ecd32c90b03bbf3b1eb6f020943f98ab0fcf4032be31a0002ee2c462`). Against upstream's tag, the jar's copies are a derivative made by PlantUML's stdlib packaging, measured 2026-10-15:
+- `C4.puml` is byte-identical;
+- `C4_Context`, `C4_Container`, `C4_Component` and `C4_Sequence` replace upstream's six-line header (`!if %variable_exists("RELATIVE_INCLUDE")` … `!include https://raw.githubusercontent.com/plantuml-stdlib/C4-PlantUML/v2.13.0/X.puml` … `!endif`) with one line, `!include <C4/X>`;
+- `C4_Context` also moves its `sprite $person [48x48/16] {…}` definitions into the jar's sprite store, and refers to them as `sprite $person #c4#c4_context:person`.
+
+The licence, at https://raw.githubusercontent.com/plantuml-stdlib/C4-PlantUML/v2.13.0/LICENSE, quoted whole:
+
+```
+MIT License
+
+(c) 2018-2020 Ricardo Niepel, 2021-2026 Ricardo Niepel, kirchsth and contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+Ruling (burl-fb, 2026-10-15): MIT permits it; bundle the jar's copies with this licence beside them and a provenance file naming the upstream URL and tag, the jar as the byte source, the two transformations and each file's sha256, and a check that recomputes those hashes against the committed files.
 
 ## Oracle transcripts
 
@@ -5258,6 +5325,382 @@ coordinator settled that "Refuse by name, exit 1" held for PDF only
 until then; this paragraph's "`-tpdf` ... exit 1" was true from slice
 7 until 9a. PNG and an unknown type still exit 1.
 
+### T144. 1.2026.8 `--preproc`: `!global`, `!$x =` and `?=`: assignment, assign-if-undefined, substitution
+
+Expansion of `01-global.puml` (PRE-A, 2026-10-15), `p8 --preproc -pipe`, exit 0:
+
+```
+@startuml
+!global $who = "Bob"
+!$x ?= "first"
+!$x ?= "second"
+Alice -> $who : $x
+@enduml
+```
+
+Output (blank lines kept; a non-ASCII character is written `<U+XXXX>`):
+
+```
+@startuml
+Alice -> Bob : first
+@enduml
+```
+
+### T145. 1.2026.8 `--preproc`: `!if` / `!elseif` / `!else` / `!endif`, with `==`, `!=`, `>=`, `&&`, `||`
+
+Expansion of `02-if.puml` (PRE-A, 2026-10-15), `p8 --preproc -pipe`, exit 0:
+
+```
+@startuml
+!$n = 3
+!if $n == 3
+A -> B : eq
+!elseif $n >= 2
+A -> B : ge
+!else
+A -> B : else
+!endif
+!if $n != 3 || $n >= 3 && "a" == "a"
+A -> B : boolean
+!endif
+@enduml
+```
+
+Output (blank lines kept; a non-ASCII character is written `<U+XXXX>`):
+
+```
+@startuml
+A -> B : eq
+A -> B : boolean
+@enduml
+```
+
+### T146. 1.2026.8 `--preproc`: `!function` / `!return` / `!endfunction`, and the spaced `!end function`
+
+Expansion of `03-function.puml` (PRE-A, 2026-10-15), `p8 --preproc -pipe`, exit 0:
+
+```
+@startuml
+!function $double($v)
+!return $v + $v
+!endfunction
+!function $name()
+!return "N"
+!end function
+A -> B : $double(4) $name()
+@enduml
+```
+
+Output (blank lines kept; a non-ASCII character is written `<U+XXXX>`):
+
+```
+@startuml
+A -> B : 8 N
+@enduml
+```
+
+### T147. 1.2026.8 `--preproc`: `!procedure` / `!endprocedure`, and the spaced `!end procedure`
+
+Expansion of `04-procedure.puml` (PRE-A, 2026-10-15), `p8 --preproc -pipe`, exit 0:
+
+```
+@startuml
+!procedure $msg($from, $to, $text)
+$from -> $to : $text
+!endprocedure
+!procedure $two()
+A -> B : one
+B -> A : two
+!end procedure
+$msg("A", "B", "hello")
+$two()
+@enduml
+```
+
+Output (blank lines kept; a non-ASCII character is written `<U+XXXX>`):
+
+```
+@startuml
+A -> B : hello
+A -> B : one
+B -> A : two
+@enduml
+```
+
+### T148. 1.2026.8 `--preproc`: `!unquoted procedure` and `!unquoted function`, called with bare arguments
+
+Expansion of `05-unquoted.puml` (PRE-A, 2026-10-15), `p8 --preproc -pipe`, exit 0:
+
+```
+@startuml
+!unquoted procedure Person($alias, $label)
+participant $alias as "$label"
+!endprocedure
+!unquoted function Shout($t)
+!return $t + "!"
+!endfunction
+Person(u, User)
+Person(s, "Sys tem")
+u -> s : Shout(hi)
+@enduml
+```
+
+Output (blank lines kept; a non-ASCII character is written `<U+XXXX>`):
+
+```
+@startuml
+participant u as "User"
+participant s as "Sys tem"
+u -> s : hi!
+@enduml
+```
+
+### T149. 1.2026.8 `--preproc`: Default and keyword arguments
+
+Expansion of `06-args.puml` (PRE-A, 2026-10-15), `p8 --preproc -pipe`, exit 0:
+
+```
+@startuml
+!procedure $rel($a, $b, $label="calls", $techn="")
+$a -> $b : $label $techn
+!endprocedure
+$rel("A", "B")
+$rel("A", "B", "uses")
+$rel("A", "B", $techn="HTTP")
+$rel($b="A", $a="B", $label="back")
+@enduml
+```
+
+Output (blank lines kept; a non-ASCII character is written `<U+XXXX>`):
+
+```
+@startuml
+A -> B : calls 
+A -> B : uses 
+A -> B : calls HTTP
+B -> A : back 
+@enduml
+```
+
+### T150. 1.2026.8 `--preproc`: `##` token pasting
+
+Expansion of `07-paste.puml` (PRE-A, 2026-10-15), `p8 --preproc -pipe`, exit 0:
+
+```
+@startuml
+!$p = "Al"
+!$q = "ice"
+!procedure $mk($a, $b)
+participant $a##$b
+!endprocedure
+$mk("Bo", "b")
+Alice -> Bob : $p##$q
+@enduml
+```
+
+Output (blank lines kept; a non-ASCII character is written `<U+XXXX>`):
+
+```
+@startuml
+participant Bob
+Alice -> Bob : Alice
+@enduml
+```
+
+### T151. 1.2026.8 `--preproc`: `!while` / `!endwhile`
+
+Expansion of `08-while.puml` (PRE-A, 2026-10-15), `p8 --preproc -pipe`, exit 0:
+
+```
+@startuml
+!$i = 0
+!while $i < 3
+A -> B : n $i
+!$i = $i + 1
+!endwhile
+@enduml
+```
+
+Output (blank lines kept; a non-ASCII character is written `<U+XXXX>`):
+
+```
+@startuml
+A -> B : n 0
+A -> B : n 1
+A -> B : n 2
+@enduml
+```
+
+### T152. 1.2026.8 `--preproc`: `!foreach` over `%splitstr` / `!endfor`
+
+Expansion of `09-foreach.puml` (PRE-A, 2026-10-15), `p8 --preproc -pipe`, exit 0:
+
+```
+@startuml
+!foreach $item in %splitstr("x,y,z", ",")
+A -> B : $item
+!endfor
+@enduml
+```
+
+Output (blank lines kept; a non-ASCII character is written `<U+XXXX>`):
+
+```
+@startuml
+A -> B : x
+A -> B : y
+A -> B : z
+@enduml
+```
+
+### T153. 1.2026.8 `--preproc`: `%strlen`, `%strpos`, `%substr`, `%lower`, `%intval`, `%chr`
+
+Expansion of `10-strings.puml` (PRE-A, 2026-10-15), `p8 --preproc -pipe`, exit 0:
+
+```
+@startuml
+A -> B : %strlen("hello") %strpos("hello", "l") %substr("hello", 1, 3) %substr("hello", 2)
+A -> B : %lower("HeLLo") %intval("42") %chr(65)
+@enduml
+```
+
+Output (blank lines kept; a non-ASCII character is written `<U+XXXX>`):
+
+```
+@startuml
+A -> B : 5 2 ell llo
+A -> B : hello 42 A
+@enduml
+```
+
+### T154. 1.2026.8 `--preproc`: `%true`, `%false`
+
+Expansion of `11-bool.puml` (PRE-A, 2026-10-15), `p8 --preproc -pipe`, exit 0:
+
+```
+@startuml
+A -> B : %true() %false()
+!if %true()
+A -> B : yes
+!endif
+@enduml
+```
+
+Output (blank lines kept; a non-ASCII character is written `<U+XXXX>`):
+
+```
+@startuml
+A -> B : 1 0
+A -> B : yes
+@enduml
+```
+
+### T155. 1.2026.8 `--preproc`: `%variable_exists`, `%function_exists`, `%set_variable_value`, `%get_variable_value`
+
+Expansion of `12-vars.puml` (PRE-A, 2026-10-15), `p8 --preproc -pipe`, exit 0:
+
+```
+@startuml
+!$dyn = "v1"
+A -> B : %variable_exists("$dyn") %variable_exists("$nope") %function_exists("%strlen") %function_exists("$nope")
+%set_variable_value("$made", "M")
+A -> B : %get_variable_value("$made") $made
+@enduml
+```
+
+Output (blank lines kept; a non-ASCII character is written `<U+XXXX>`):
+
+```
+@startuml
+A -> B : 1 0 1 0
+
+A -> B : M M
+@enduml
+```
+
+### T156. 1.2026.8 `--preproc`: `%version`, `%newline`, `%breakline`, `%is_dark`, `!log`, `!option`
+
+Expansion of `13-misc.puml` (PRE-A, 2026-10-15), `p8 --preproc -pipe`, exit 200:
+
+```
+@startuml
+A -> B : %version()
+A -> B : x%newline()y
+A -> B : x%breakline()y
+A -> B : %is_dark("#000000") %is_dark("#FFFFFF")
+!log logged line
+!option handwritten false
+B -> A : end
+@enduml
+```
+
+Output (blank lines kept; a non-ASCII character is written `<U+XXXX>`):
+
+```
+@startuml
+A -> B : 1.2026.8
+A -> B : x<U+E100>y
+A -> B : x
+y
+A -> B : 1 0
+B -> A : end
+@enduml
+```
+
+### T157. 1.2026.8 `--preproc`: `!pragma` passes through
+
+Expansion of `14-pragma.puml` (PRE-A, 2026-10-15), `p8 --preproc -pipe`, exit 0:
+
+```
+@startuml
+!pragma teoz true
+A -> B : x
+@enduml
+```
+
+Output (blank lines kept; a non-ASCII character is written `<U+XXXX>`):
+
+```
+@startuml
+!pragma teoz true
+A -> B : x
+@enduml
+```
+
+### T158. 1.2026.8 `--preproc`: `!include <C4/C4_Sequence>` with three C4 calls
+
+Expansion of `15-c4.puml` (PRE-A, 2026-10-15), `p8 --preproc -pipe`, exit 0:
+
+```
+@startuml
+!include <C4/C4_Sequence>
+Person(u, "User")
+System(s, "Sys")
+Rel(u, s, "Uses")
+@enduml
+```
+
+Output: 1655 lines, sha256 `80610d7ccdd9c27066a1bcfd7699bf5242bdc5dde0ac23606e05ccf564db465e`; 1162 non-blank. Its last non-blank lines:
+
+```
+<style>
+sequenceDiagram {
+  delay {
+    FontColor #444444
+  }
+}
+</style>
+participant u <<person>>  [
+<$person>
+== User
+]
+participant s <<system>>  [
+== Sys
+]
+u -> s : **Uses**
+@enduml
+```
+
 ## Where burl differs
 
 ### Copied from `CONFORMANCE.md`
@@ -5285,7 +5728,7 @@ R1-R5 (S10), each measured above.
 | D4 | two diagrams in one source, or `@startuml` twice | both drawn, or the second start restarts the block | the second `@startuml` refused | one fence is one picture (R5) | T21, T22, T30 |
 | D5 | text before `@startuml` or after `@enduml` | ignored | refused, `Unsupported` | nothing is discarded (R1); text outside the frame is a mistake or a second thing | T24, T25 |
 | D6 | several bad lines | the first one reported | every one reported | burl parses to the end; S11 lists them all | T51 |
-| D7 | any `!` line | run by the preprocessor, or (`!pragma`, `!assume`, unknown words) by the diagram | refused by name, `Preprocessor` (until 26bd9083, `OutOfScope` with the detail "the preprocessor is out of scope") | the preprocessor is out of scope (`CONFORMANCE.md`) | S9, T102-T142. **Except `!pragma`, which is area 07's** (`07-skinparam-and-style.md`, Other departures): `preprocessor` hands it to `pragma` in `skinparam.cr`, which records a `Pragma` element (`!pragma teoz` a no-op, since burl draws that engine) and refuses only what the oracle rejects (T97, T98, T128). The scenario "A pragma is refused by name" became "A pragma is recorded rather than refused" |
+| D7 | any `!` line | run by the preprocessor, or (`!pragma`, `!assume`, unknown words) by the diagram | **narrowed by S12 (PRE-A, 2026-10-15):** a source that uses the preprocessor is expanded first, as 1.2026.8 expands it, and only a form outside the subset is refused, by name, `Preprocessor`, on the source line it was reached from (T102, T127, T134, T136 still refused; T107-T109, T112, T118, T119, T135, T138, T139 run, as the oracle runs them). Before PRE-A: refused by name, `Preprocessor` (until 26bd9083, `OutOfScope` with the detail "the preprocessor is out of scope") | the preprocessor is out of scope (`CONFORMANCE.md`) | S9, T102-T142. **Except `!pragma`, which is area 07's** (`07-skinparam-and-style.md`, Other departures): `preprocessor` hands it to `pragma` in `skinparam.cr`, which records a `Pragma` element (`!pragma teoz` a no-op, since burl draws that engine) and refuses only what the oracle rejects (T97, T98, T128). The scenario "A pragma is refused by name" became "A pragma is recorded rather than refused" |
 | D8 | a non-sequence `@start...` | drawn (`@startmindmap`) or **unsupported** | refused by name | only sequence diagrams are in scope | T32, T33 |
 | D9 | the text of a refusal | "Syntax Error?" and friends, a type guess, the Welcome text, adverts, a version-age warning | burl's own message naming the construct and the line | S11: deterministic, and names the construct | T4, T8 |
 
@@ -5314,7 +5757,7 @@ asserts the rest are refused and that no probe makes the parse raise.
 | N9 | sequence syntax the oracle accepts in context: bare `deactivate`, `scale`, `skin`, `-> Bob`, `Alice ->` | 0 when used correctly (T59, T60; the others' errors here are about their arguments) | `OutOfScope`, "not a line of the sequence grammar" | R2: these are `NotImplemented` | T59, T60, T73, T95, T96 | reason and message FIXED (26bd9083): `Reason` and `#message` are right; which reason each construct gets belongs to areas 03 (`-> Bob`, `Alice ->`), 04 (bare `deactivate`) and 07 (`scale`, `skin`). 07's two are FIXED: a refused `scale` (T95) and `skin` (T96) are `NotImplemented`, naming the command, and their `WRONG_REASON` rows are gone from `spec/unsupported_spec.cr` ; `-> Bob` and `Alice ->` FIXED by lane 03 (01f947ae): they are edge messages, accepted (03, D19) |
 | N10 | a multi-line note never closed | 200 on the `note` line | the note swallows `@enduml`; not renderable only through `complete?`; no `Unsupported` names the note | R3/S11: the reader is not pointed at the line | T89 | belongs to area 05 |
 | N11 | `\startuml` ... `\enduml` | 0 | both lines refused | -- (the backslash frame is not read) | T29 | FIXED by lane 01 (`c415a877`, its D3): the backslash frame is read |
-| N12 | `%upper("hi")` in a label | draws `HI` | renderable, label kept verbatim | D7: a builtin call is preprocessor output burl cannot reproduce, so the picture differs silently | T132 | DEFECT (open): refusing it means recognising a builtin call inside label text, which areas 03, 05 and 01 read, and deciding whether every `%name(` in text is a refusal |
+| N12 | `%upper("hi")` in a label | draws `HI` | refused at its line as `the preprocessor builtin %upper`, `Preprocessor` (PRE-A) | D7: a builtin call is preprocessor output burl cannot reproduce, so the picture differs silently | T132 | FIXED (PRE-A, 2026-10-15): a call to any builtin 1.2026.8 registers starts the expander (S12), which expands the 17 it implements and refuses the rest by name; any other `%name(` is text, as the oracle keeps it (T133), and is drawn so in text art |
 | N13 | the `Unsupported` message for an `OutOfScope` line | -- | "burl does not draw this yet: ..." | R7 | S10 | FIXED (26bd9083): the message follows the reason (R7) |
 | N14 | `HYPHENATED`'s detail text | `Foo-Bar -> Baz` stays a sequence error on 1.2026.3 | the detail says the oracle "stops treating the whole diagram as a sequence diagram" | true on 1.2026.8 without `dot` per `CONFORMANCE.md`, false on this binary (T9), true for the target side (T12) | T9, T12 | FIXED (26bd9083): the detail now says only "quote it; the reference implementation does not read a hyphenated word as one name", true of both sides |
 

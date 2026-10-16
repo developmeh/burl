@@ -1,0 +1,5 @@
+@startuml
+A -> B : n 0
+A -> B : n 1
+A -> B : n 2
+@enduml

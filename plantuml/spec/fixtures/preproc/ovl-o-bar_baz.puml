@@ -1,0 +1,9 @@
+@startuml
+!procedure $bar_baz($a, $b="B")
+x -> y : two
+!endprocedure
+!procedure $bar_baz($a, $b="B", $c="C")
+x -> y : three
+!endprocedure
+$bar_baz("1")
+@enduml

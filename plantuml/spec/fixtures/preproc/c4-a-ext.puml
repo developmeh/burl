@@ -1,0 +1,9 @@
+@startuml
+!include <C4/C4_Sequence>
+Person_Ext(c, "Customer", "A customer")
+System_Ext(m, "Mail", "E-mail system")
+SystemDb(db, "DB", "Stores data")
+SystemQueue(q, "Queue")
+Rel(c, m, "Sends e-mails", "SMTP")
+Rel_Back(db, q, "reads")
+@enduml

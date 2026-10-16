@@ -1,0 +1,9 @@
+@startuml
+!include <C4/C4_Sequence>
+UpdateElementStyle("person", $bgColor="#333333", $fontColor="#ffffff")
+UpdateRelStyle($textColor="red", $lineColor="red")
+Person(u, "User", "desc")
+System(s, "S", "desc")
+Rel(u, s, "x")
+SHOW_FLOATING_LEGEND()
+@enduml

@@ -13,13 +13,14 @@ module PlantUML
   # The distinction between the reasons is not academic. A construct
   # PlantUML itself rejects is a *bug in the note*; one PlantUML accepts
   # and this shard does not is a *gap in burl*, and only the second is a
-  # promise to the reader. A preprocessor directive is neither: it is a
-  # program burl will not run.
+  # promise to the reader. A preprocessor form outside the subset burl
+  # runs (formal-spec 09 S12) is neither: it is a program burl will not
+  # run.
   #
   # ```
-  # d = PlantUML.parse("!include common.puml\nAlice -> Bob : hi")
+  # d = PlantUML.parse("!theme plain\nAlice -> Bob : hi")
   # d.unsupported.first.reason  # => PlantUML::Unsupported::Reason::Preprocessor
-  # d.unsupported.first.message # => "burl does not run the PlantUML preprocessor: !include"
+  # d.unsupported.first.message # => "not in burl's preprocessor subset: !theme"
   # ```
   class Unsupported < Element
     enum Reason
@@ -34,8 +35,9 @@ module PlantUML
       # A preprocessor line, one whose first non-blank character is `!`.
       # The reference implementation runs it before the diagram sees the
       # source, or hands it to the diagram (`!assume`, an unknown word);
-      # burl runs none of them. `!pragma` is the exception: it is not
-      # refused but recorded, as a `Pragma` (area 07).
+      # burl runs the subset C4-PlantUML uses (09 S12) and refuses the
+      # rest, a builtin call outside it included. `!pragma` is the
+      # exception: it is not refused but recorded, as a `Pragma` (area 07).
       Preprocessor
     end
 
@@ -52,7 +54,7 @@ module PlantUML
       base = case reason
              in .not_implemented? then "burl does not draw this yet: #{construct}"
              in .out_of_scope?    then "not sequence-diagram syntax: #{construct}"
-             in .preprocessor?    then "burl does not run the PlantUML preprocessor: #{construct}"
+             in .preprocessor?    then "not in burl's preprocessor subset: #{construct}"
              end
       detail ? "#{base} (#{detail})" : base
     end
@@ -70,7 +72,39 @@ module PlantUML
     # area 07's `pragma` (skinparam.cr) records it.
     private def preprocessor(number, raw, text)
       return pragma(number, raw, text) if text =~ /\A!pragma(?:[ \t\n\x0B\f\r\x{00A0}]|\z)/i
+      return if number == @preproc_refused
       unsupported(number, raw, text.split(/[ \t\n\x0B\f\r\x{00A0}]/).first, Unsupported::Reason::Preprocessor)
+    end
+
+    # The preprocessor subset (09 S12), run only on a source that uses
+    # it (`Preproc.wanted?`); any other source is read as written. The
+    # expansion's lines are read in place of the source's, each charged
+    # to the source line that made it. A form outside the subset refuses
+    # the diagram at its line, by the name `Preproc::Error` gives it, and
+    # the source is then read unexpanded, so every other `!` line is
+    # refused by its directive as before. A local `!include` is refused:
+    # a fence in a note has no folder to resolve it against.
+    private def preprocess(lines : Array(String)) : Array(String)
+      return lines unless Preproc.wanted?(lines)
+      expanded = Preproc.expand(lines, called: @preproc_called)
+      @origins = expanded.map(&.origin)
+      expanded.map(&.text)
+    rescue e : Preproc::Error
+      line = e.line || 1
+      @preproc_refused = line
+      unsupported(line, lines[line - 1]? || "", e.construct, Unsupported::Reason::Preprocessor)
+      lines
+    end
+
+    # The source line of the line at `index` of what the parser reads.
+    private def source_line(index : Int32) : Int32
+      @origins.try(&.[index]?) || index + 1
+    end
+
+    # The line a block's closer at `closer` is reported on, the block
+    # having opened on `number` and its body starting at `index`.
+    private def closer_line(number : Int32, index : Int32, closer : Int32) : Int32
+      @origins.try(&.[closer]?) || number + (closer - index + 1)
     end
   end
 end

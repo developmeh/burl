@@ -1,0 +1,3 @@
+@startuml
+x -> y : three
+@enduml

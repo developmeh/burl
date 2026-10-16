@@ -1,0 +1,12 @@
+@startuml
+!include <C4/C4_Sequence>
+System_Boundary(sb, "My System")
+Container(api, "API", "Java")
+ContainerDb(db, "DB", "Postgres")
+Boundary_End()
+Enterprise_Boundary(eb, "Enterprise")
+Person(u, "User")
+Boundary_End()
+Rel(u, api, "Calls")
+Rel(api, db, "Reads", "JDBC")
+@enduml

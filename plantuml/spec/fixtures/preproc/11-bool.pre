@@ -1,0 +1,4 @@
+@startuml
+A -> B : 1 0
+A -> B : yes
+@enduml

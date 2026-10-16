@@ -1,0 +1,5 @@
+@startuml
+!include part.iuml
+!include_once part.iuml
+!include_many part.iuml
+@enduml
