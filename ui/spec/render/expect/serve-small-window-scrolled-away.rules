@@ -1,0 +1,9 @@
+# The absence control for `serve-small-window-type-hidden`: Tab to the
+# code field, let it draw, wheel back to the top, and type nothing. The
+# panel stays where the wheel put it, so the field is out of the band
+# and the next keystroke is the only thing that brings it back. That the
+# wheel moved it at all is this frame's offset, 0 against the Tab
+# frame's 46.
+mode Serve
+field_text none
+serve_scroll 0 178 246

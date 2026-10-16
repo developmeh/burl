@@ -4346,6 +4346,23 @@ serve-small-window-tab	file-menu,serve,pull-focus-next	4	500x300
 # field with the keyboard at open -- below the band. Opening reveals the
 # focused field, so it opens scrolled just far enough: 18px.
 serve-small-window-carries	file-menu,serve	4	500x300
+# The same three conflicts arriving while the panel is open (plan 285
+# backlog). It opens with none and the field in the band; the conflicts
+# are written at frame 1 from another connection
+# (`external/<name>.write`), and Stop at frame 2 recounts them. The
+# sentence grows to three lines, and Stop has no open to reveal the field
+# it pushed out. `frame:2` defers the rest of the script, so the open's
+# own reveal has been drawn by then. Without it the pending reveal would
+# mask a Stop that forgot to ask. Nothing is started: the frame Stop
+# leaves is the stopped half, and binding the real port would make this
+# frame depend on whether 7373 is free on the machine rendering it.
+serve-small-window-stop-carries	file-menu,serve,frame:2,serve-stop	4	500x300
+# Typing reveals (plan 285 backlog): Tab to the code field, and after
+# that has drawn (`frame:1`) the wheel goes back to the top, which hides
+# the field. A digit typed into it brings it back. `scrolled-away` is the
+# absence control: the same steps with nothing typed stay at the top.
+serve-small-window-type-hidden	file-menu,serve,pull-focus-next,frame:1,serve-scroll-up,serve-scroll-up,serve-scroll-up,type:4	4	500x300
+serve-small-window-scrolled-away	file-menu,serve,pull-focus-next,frame:1,serve-scroll-up,serve-scroll-up,serve-scroll-up	4	500x300
 
 # --- the Tracing panel (#563 S6b, ADR-0044 §4 and §7) ----------------
 #
