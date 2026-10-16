@@ -1646,9 +1646,12 @@ module Burl
           db.publish_snapshot_to(destination)
           nil
         end
-        # A snapshot copies the shortcuts table whole, stripped or not, so
-        # the source's count is the copy's (#420).
-        render_snapshot(path, destination, report, stdout, Strip.shortcut_count(db.db))
+        # A snapshot copies the shortcuts table and both conflict queues
+        # whole, stripped or not, so the source's counts are the copy's
+        # (#420, #433). The strip deletes only from `sqlar` and
+        # `file_chunks`.
+        conflicts, shortcuts = Serve.carry_counts(db)
+        render_snapshot(path, destination, report, stdout, shortcuts, conflicts)
       end
     end
 
@@ -1665,9 +1668,16 @@ module Burl
     # with `shortcuts_note` saying what they are when there are any: a
     # shortcut is a path on this machine, so in the copy it is a row that
     # can never open, and the person making the copy is told.
+    #
+    # `conflicts_note` (#433) is `Serve.carries`' conflict clause, the
+    # line `burl-backend serve` prints, and is there only when the copy
+    # carries open conflicts. It is called rather than reworded so the two
+    # verbs cannot drift apart. Shortcuts go to it as 0 because
+    # `shortcuts_note` already says what they are.
     def self.render_snapshot(path : String, destination : String,
                              report : Strip::Report?, stdout : IO,
-                             shortcuts : Int32 = report.try(&.shortcuts) || 0) : Int32
+                             shortcuts : Int32 = report.try(&.shortcuts) || 0,
+                             conflicts : Int32 = 0) : Int32
       stdout.puts(JSON.build do |json|
         json.object do
           json.field "source", path
@@ -1675,6 +1685,7 @@ module Burl
           json.field "bytes", File.size(destination)
           json.field "shortcuts", shortcuts
           Strip.shortcuts_sentence(shortcuts).try { |note| json.field "shortcuts_note", note }
+          Serve.carries("a copy", conflicts, 0).try { |note| json.field "conflicts_note", note }
           json.field "attachments" do
             if report
               report.to_json(json)
