@@ -1,6 +1,10 @@
 require "./spec_helper"
 require "../src/burl/cli"
 
+# The oldest schema burl reads, for the snapshot arm that copies one as it
+# stands. migrate_spec reads the same file for its own ladder.
+CLI_SPEC_SCHEMA_V0_SQL = {{ read_file("#{__DIR__}/fixtures/schema_v0.sql") }}
+
 # `burl-backend`'s command surface (#149) — the display-less end of
 # reintegration.
 #
@@ -812,6 +816,122 @@ describe Burl::CLI do
           # `rename(2)` clobbers unconditionally, so the refusal has to
           # come before the publish rather than out of it.
           File.read(destination).should eq("not a burl")
+        end
+      end
+    end
+
+    # Plan 285 backlog, "`burl-backend snapshot` migrates its source": a
+    # file one schema behind this build, with three checkpoints from the
+    # same day three days ago. Opening it to write would migrate it to
+    # the current schema and save, and the save would thin those three
+    # checkpoints to one. Asserted byte for byte, so either write is red.
+    {false, true}.each do |without|
+      it "leaves an older-schema source byte-identical (#{without ? "stripped" : "whole"})" do
+        with_scratch_path do |path|
+          with_scratch_path do |destination|
+            db = Burl::Database.create(path)
+            notes = Burl::Notes.new(db.db)
+            note = notes.create(nil, "Alpha", body: "one")
+            notes.set_body(note.id, "two")
+            notes.set_body(note.id, "three")
+            db.save
+            db.close
+
+            DB.open("sqlite3://#{path}") do |raw|
+              raw.exec "UPDATE merkle_roots SET created_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-3 days', '-' || rowid || ' minutes') " \
+                       "WHERE kind = 'checkpoint'"
+              raw.exec "DROP TABLE note_seen"
+              raw.exec "DROP TABLE note_seen_baseline"
+              raw.exec "PRAGMA user_version = #{Burl::Migrate::CURRENT_VERSION - 1}"
+            end
+            checkpoints = ->(file : String) do
+              DB.open("sqlite3://#{file}") do |raw|
+                raw.scalar("SELECT count(*) FROM merkle_roots WHERE kind = 'checkpoint'").as(Int64)
+              end
+            end
+            seeded = checkpoints.call(path)
+            seeded.should be >= 3
+            before = File.read(path)
+
+            run = without ? cli("snapshot", path, destination, "--without-attachments=true") : cli("snapshot", path, destination)
+            run.status.should eq(Burl::CLI::OK)
+
+            checkpoints.call(path).should eq(seeded)
+            DB.open("sqlite3://#{path}") do |raw|
+              raw.scalar("PRAGMA user_version").as(Int64).should eq(Burl::Migrate::CURRENT_VERSION - 1)
+            end
+            (File.read(path) == before).should be_true
+          end
+        end
+      end
+    end
+
+    # A source a crash left with committed frames in its -wal and nothing
+    # holding it open. A read-write reader is then the last connection,
+    # and SQLite checkpoints on its close: PATH is rewritten and truncated
+    # to page_count * page_size, which cuts the zip tail off the `.burl`.
+    # The fixture copies a live file and its -wal while a Database still
+    # holds them, so the pair has frames no connection will ever backfill.
+    {false, true}.each do |without|
+      it "leaves a source with crash-left WAL frames byte-identical, and copies the frames (#{without ? "stripped" : "whole"})" do
+        with_scratch_path do |live|
+          with_scratch_path do |path|
+            with_scratch_path do |destination|
+              db = Burl::Database.create(live)
+              Burl::Notes.new(db.db).create(nil, "Alpha", body: "one")
+              db.save
+              Burl::Notes.new(db.db).create(nil, "Crash", body: "only in the WAL")
+              File.copy(live, path)
+              File.copy("#{live}-wal", "#{path}-wal")
+              db.close
+              begin
+                File.size("#{path}-wal").should be > 0
+                before = File.read(path)
+
+                run = without ? cli("snapshot", path, destination, "--without-attachments=true") : cli("snapshot", path, destination)
+                run.status.should eq(Burl::CLI::OK)
+
+                (File.read(path) == before).should be_true
+                DB.open("sqlite3://#{destination}?mode=ro") do |copy|
+                  copy.scalar("SELECT count(*) FROM notes WHERE title = 'Crash'").as(Int64).should eq(1)
+                end
+              ensure
+                {path, destination}.each do |file|
+                  {"-wal", "-shm"}.each { |suffix| File.delete?(file + suffix) }
+                end
+              end
+            end
+          end
+        end
+      end
+    end
+
+    # The oldest schema burl has read (`schema_v0.sql`, migrate_spec's
+    # fixture): the copy's strip and tail steps read only tables and
+    # columns that schema already has, so a snapshot of it works and the
+    # source keeps its version.
+    {false, true}.each do |without|
+      it "copies a schema-0 file as it stands (#{without ? "stripped" : "whole"})" do
+        with_scratch_path do |path|
+          with_scratch_path do |destination|
+            replay_sql_script(CLI_SPEC_SCHEMA_V0_SQL, into: path)
+            DB.open("sqlite3://#{path}") do |raw|
+              raw.exec "INSERT INTO notes (id, parent_id, sort_key, title, body) VALUES (1, NULL, 1.0, 'Welcome', 'Start here')"
+            end
+            before = File.read(path)
+
+            run = without ? cli("snapshot", path, destination, "--without-attachments=true") : cli("snapshot", path, destination)
+            run.status.should eq(Burl::CLI::OK)
+
+            (File.read(path) == before).should be_true
+            DB.open("sqlite3://#{destination}?mode=ro") do |copy|
+              copy.scalar("PRAGMA user_version").as(Int64).should eq(0)
+              copy.scalar("SELECT title FROM notes").should eq("Welcome")
+            end
+            {path, destination}.each do |file|
+              {"-wal", "-shm"}.each { |suffix| File.delete?(file + suffix) }
+            end
+          end
         end
       end
     end

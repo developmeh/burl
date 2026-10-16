@@ -21,6 +21,13 @@ require "./device_id"
 # point says otherwise, and its `#span` yields and returns.
 require "./trace_db"
 
+# `sqlite3_db_config`, for `SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE` in
+# `Database.open_reader`. The shard does not bind it; the `lib` is
+# reopened rather than declared afresh, as `write_transaction.cr` does.
+lib LibSQLite3
+  fun db_config = sqlite3_db_config(db : SQLite3, op : Int32, ...) : Int32
+end
+
 module Burl
   # A `.burl` file, opened or freshly created (ADR-0011: SQLite database +
   # derived ZIP "lean tail"; ADR-0012: this is a library `ui/` links
@@ -136,6 +143,9 @@ module Burl
     end
 
     SQLITE_BUSY = 5
+
+    # sqlite3.h's op code for `sqlite3_db_config`; see `.open_reader`.
+    SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE = 1006
 
     # Embedded at compile time, not read from a runtime-relative path — the
     # packaged binary must not depend on `backend/db/schema.sql` still
@@ -2899,13 +2909,31 @@ module Burl
     # export, `#publish_stripped_snapshot_to`): SQLite refuses it under
     # `query_only` as a write, although it writes only the new file.
     # Measured 2026-10-14: "attempt to write a readonly database".
-    def self.open_reader(path : String, query_only : Bool = true) : Database
+    #
+    # `checkpoint_on_close: false` stops SQLite checkpointing when this
+    # handle is the last connection to close. That checkpoint backfills
+    # any committed frames left in `-wal` -- by a crash, say -- into
+    # `path` and truncates it to `page_count * page_size`, which rewrites
+    # the file and cuts off its zip tail (cli_spec, "leaves a source with
+    # crash-left WAL frames byte-identical"). `wal_autocheckpoint=0` does
+    # not cover the close. The frames stay in `-wal` for the next writer.
+    # `mode=ro` would do the same, and crystal-sqlite3 drops it: it opens
+    # every file `READWRITE | CREATE` and passes no URI flag.
+    def self.open_reader(path : String, query_only : Bool = true,
+                         checkpoint_on_close : Bool = true) : Database
       raise NotFoundError.new(path) unless File.exists?(path)
       encoded = URI.encode_path(File.expand_path(path))
       db = DB.open("sqlite3://#{encoded}?foreign_keys=1" \
                    "&busy_timeout=#{BUSY_TIMEOUT_MS}&wal_autocheckpoint=0" \
                    "&initial_pool_size=1&max_pool_size=1&max_idle_pool_size=1")
       begin
+        unless checkpoint_on_close
+          db.setup_connection do |conn|
+            code = LibSQLite3.db_config(conn.as(SQLite3::Connection).to_unsafe,
+              SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, 1, Pointer(Int32).null)
+            raise SQLite3::Exception.new(conn.as(SQLite3::Connection).to_unsafe) unless code.zero?
+          end
+        end
         db.exec "PRAGMA query_only = 1" if query_only
       rescue ex
         db.close
