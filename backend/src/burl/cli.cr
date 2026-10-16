@@ -431,18 +431,27 @@ module Burl
 
     # --- reintegration ---
 
-    # The dry run: what draining `copy` into `path` *would* do.
+    # The dry run: what draining `copy` into `path` *would* do, writing
+    # neither file (the man page's promise). `copy` is read from a scratch
+    # copy `Import.report` makes, so it is never opened.
     #
-    # The engine half of this is `Database#import_report`, which is where
-    # "writes nothing" is actually guaranteed; this side's only
-    # obligation is not to undo that, which means no `#save` and no
-    # second verb on the way past. Opening the home database at all still
-    # runs `Migrate.run` — `Database.open` brings an older schema forward
-    # and saves it — and that is not an exception being carved out here
-    # so much as the price of opening the file, paid identically by
-    # `burl-backend open`. Nothing touches the copy.
+    # `path` is opened with `Database.open_reader`, not `with_database`:
+    # `Database.open` migrates an older schema and then saves, and the
+    # save prunes checkpoints (cli_spec, "leaves an older-schema PATH
+    # byte-identical"). `checkpoint_on_close: false` because a PATH a crash
+    # left with WAL frames would otherwise be rewritten when this handle
+    # closes. `query_only: false` because SQLite refuses `VACUUM INTO`
+    # under `query_only`, and that statement -- `Import.report`'s mirror
+    # -- is the only one run on `path`. Any write added there breaks this
+    # guarantee, and the byte-identical spec with it. The handle cannot
+    # be opened read-only: crystal-sqlite3 opens every file READWRITE.
     private def self.report(path : String, copy : String, stdout : IO) : Int32
-      with_database(path) { |db| render_report(db.import_report(copy), path, copy, stdout) }
+      db = Database.open_reader(path, query_only: false, checkpoint_on_close: false)
+      begin
+        render_report(db.import_report(copy), path, copy, stdout)
+      ensure
+        db.close
+      end
     end
 
     # Written as a pure function of a `Report` so a spec can hand it one

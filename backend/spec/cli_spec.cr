@@ -519,6 +519,94 @@ describe Burl::CLI do
         end
       end
     end
+
+    # Plan 285 backlog, "`burl-backend report` migrates and saves an
+    # older-schema PATH": home one schema behind this build, with three
+    # checkpoints from the same day three days ago. Opening it to write
+    # would migrate it and save, and the save would thin those
+    # checkpoints to one. Asserted byte for byte, so either write is red.
+    it "leaves an older-schema PATH byte-identical" do
+      with_scratch_path do |home_path|
+        with_scratch_path do |copy_path|
+          home = Burl::Database.create(home_path)
+          notes = Burl::Notes.new(home.db)
+          note = notes.create(nil, "Alpha", body: "one")
+          notes.set_body(note.id, "two")
+          notes.set_body(note.id, "three")
+          home.save
+          home.publish_copy_to(copy_path)
+          home.close
+          editing(copy_path) do |_, copy_notes, _|
+            copy_notes.create(nil, "Written on the road", body: "only the copy has this")
+          end
+
+          DB.open("sqlite3://#{home_path}") do |raw|
+            raw.exec "UPDATE merkle_roots SET created_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-3 days', '-' || rowid || ' minutes') " \
+                     "WHERE kind = 'checkpoint'"
+            raw.exec "DROP TABLE note_seen"
+            raw.exec "DROP TABLE note_seen_baseline"
+            raw.exec "PRAGMA user_version = #{Burl::Migrate::CURRENT_VERSION - 1}"
+          end
+          checkpoints = ->(file : String) do
+            DB.open("sqlite3://#{file}") do |raw|
+              raw.scalar("SELECT count(*) FROM merkle_roots WHERE kind = 'checkpoint'").as(Int64)
+            end
+          end
+          seeded = checkpoints.call(home_path)
+          seeded.should be >= 3
+          before = File.read(home_path)
+          before_copy = File.read(copy_path)
+
+          run = cli("report", home_path, copy_path)
+          run.stderr.should be_empty
+          [Burl::CLI::OK, Burl::CLI::CONFLICTS].should contain(run.status)
+          run.stdout.should contain("Written on the road")
+
+          checkpoints.call(home_path).should eq(seeded)
+          DB.open("sqlite3://#{home_path}") do |raw|
+            raw.scalar("PRAGMA user_version").as(Int64).should eq(Burl::Migrate::CURRENT_VERSION - 1)
+          end
+          (File.read(home_path) == before).should be_true
+          (File.read(copy_path) == before_copy).should be_true
+        end
+      end
+    end
+
+    # A PATH a crash left with committed frames in its -wal and nothing
+    # holding it open. A read-write reader is then the last connection,
+    # and SQLite checkpoints on its close, rewriting PATH. The fixture
+    # copies a live file and its -wal while a Database still holds them,
+    # so the pair has frames no connection will ever backfill.
+    it "leaves a PATH with crash-left WAL frames byte-identical" do
+      with_scratch_path do |live|
+        with_scratch_path do |home_path|
+          with_scratch_path do |copy_path|
+            db = Burl::Database.create(live)
+            Burl::Notes.new(db.db).create(nil, "Alpha", body: "one")
+            db.save
+            db.publish_copy_to(copy_path)
+            Burl::Notes.new(db.db).create(nil, "Crash", body: "only in the WAL")
+            File.copy(live, home_path)
+            File.copy("#{live}-wal", "#{home_path}-wal")
+            db.close
+            begin
+              File.size("#{home_path}-wal").should be > 0
+              before = File.read(home_path)
+              before_wal = File.read("#{home_path}-wal")
+
+              run = cli("report", home_path, copy_path)
+              run.stderr.should be_empty
+              [Burl::CLI::OK, Burl::CLI::CONFLICTS].should contain(run.status)
+
+              (File.read(home_path) == before).should be_true
+              (File.read("#{home_path}-wal") == before_wal).should be_true
+            ensure
+              {"-wal", "-shm"}.each { |suffix| File.delete?(home_path + suffix) }
+            end
+          end
+        end
+      end
+    end
   end
 
   # --- copies / forget: the fork-pin lifecycle -------------------------
