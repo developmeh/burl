@@ -769,9 +769,8 @@ jar, 2026-10-16, over 65 probes (t00-t26, u01-u20, x00-x17):
   (`MessageExo.overrideNotePosition`): drawn beside the participant, away
   from the edge (t12).
 - **Still refused by name**: an hnote or rnote
-  (the shard sizes their own padding, unmeasured); one on a creating
-  message (`getPoint2` reads the created head, the row the head's height,
-  t15); one on a `&` row (t18, already refused as a parallel member
+  (the shard sizes their own padding, unmeasured); one above a creating
+  message (A13e; one below draws); one on a `&` row (t18, already refused as a parallel member
   after a row); a note above a message any lifeline event attaches to,
   `!!` included: 1.2026.8 leaves what the row anchors (a bar's start,
   the cross) at the unmoved arrow while the arrow moves down (u09: the
@@ -784,6 +783,26 @@ bottom of the row the note makes: `top + max(message, note)` beside it
 that kept it refused; x16: 125.186 under a three-line note; a
 self-message's 44.706 is taller than one note, x11), and the stacked
 row's bottom under one (x07: 131.48; x13, a self-message, 144.48).
+
+**A note on a message that creates its target** (A13e, T173). Measured
+on the jar, 2026-10-16, over 21 probes (c00-c20):
+- **Right of it** the note starts at the right end's `getPosD`, the
+  right of its head box (`CommunicationTileNoteRight.getNotePosition`,
+  `:96-101 @ 149874a`: `isCreate()` reads `getPosD`, no bar delta),
+  whichever end was created: the created head's right (c01, a wide name
+  c06, an actor c14), or the sender's when the created participant is on
+  the left (c03: A's head right, 122.735, and the note's box from
+  127.735). Bars on either end do not move it (c05, c16).
+- **Below it** (A13b) the message's points are its sender's lifeline and
+  the created head's near edge (`CommunicationTile.getPoint2`: `getPosB`
+  rightward, `getPosD` leftward), and its row is the head's height: the
+  note under a rightward create starts at the sender's lifeline (c10:
+  26.473, the connector from the middle of 21.473..79.195), under a
+  leftward one at the created head's right (c12: 58.54).
+- **Left of it** it was already drawn (c04, cn5).
+- **Above it** stays refused, "a note above a message that creates its
+  target": the created head moves down with the arrow while the row's
+  `onGaugeResolved` starts the created lifeline at its unmoved top (c11).
 
 **Several notes on one message, one of them above or below it** (A13d,
 T171). Each note wraps the tile before it, in the order written
@@ -8869,7 +8888,7 @@ So `A -> B : m0` / `activate B` / `newpage` / `...` / `A -> B : m1` draws, on pa
 
 **Refused by name with these, each measured to draw wrong on master with no activation at all, or under one:**
 - "a ref first on a page after a newpage": the ref leaves a 1-px sliver of its frame on the page before, because 1.2026.8 draws every tile on every page;
-- "a note on a message whose !! destroys a participant": the lifeline cut is 6 lower, and the note is placed otherwise (dn1, dn2);
+- "a note on a message whose !! destroys a participant": the lifeline cut is 6 lower, and the note is placed otherwise (dn1, dn2). Drawn since lane-puml-notepos (A13c, T168): the 6 is the note's row;
 - "a destroy before any message, with something between it and its activate": 1.2026.8 draws the bar to the destroy (f252, f489);
 - "a standalone activate straight after a destroy attached to nothing" (f199).
 
@@ -8878,7 +8897,7 @@ So `A -> B : m0` / `activate B` / `newpage` / `...` / `A -> B : m1` draws, on pa
 `A -> B ++ : x` / `A -> B ++ : y` / `A -> B : m` / `note right : arr`: both versions start the note 15 right of B, the lifeline + 5 for each bar open on B at `m` + the usual 5. A bar the message itself opens counts too (an10); bars on the message's left end do not (an6); a left note does not move (an8, an9). Probes an1-an10, 2026-10-11. **Before 2026-10-11 the shard put the note off the lifeline whatever the bars**, a silent wrong picture on master (burl-ff's hunt 338).
 
 **Refused by name with it, each measured against 1.2026.8 on 2026-10-11:**
-- "a note right of a message that creates its target": both versions put the note 10 right of the created head's box (cn1-cn4; u6f/u10p f157);
+- "a note right of a message that creates its target": both versions put the note 10 right of the created head's box (cn1-cn4; u6f/u10p f157). Drawn since lane-puml-notecreate (A13e, T173);
 - "an activate after a note on a message of a parallel pair" (hunt 338, an4; the pair and the note alone draw right, an11);
 - "a deactivate before any message, with something between it and its activate": 1.2026.8 runs the bar through the note (hunt 196);
 - "a lifeline command after a newpage, on the message before it" (hunt 1238).
@@ -12163,6 +12182,230 @@ $ java -jar plantuml-1.2026.8.jar -tsvg -pipe < pll.puml   # 1.2026.8 / 149874a,
   deactivate A
   -> canvas 187 192
   C lifeline x: 164.684
+```
+
+### T173. A note on a message that creates its target (1.2026.8)
+
+A13e, measured 2026-10-16 by burl-3a on the 1.2026.8 jar (`149874a`): 21 probes c00-c20 (`**` and `create X` then a message, rightward and leftward, a wide name, an actor, bars on either end, in a group, two notes, a note below and above, an hnote). Shown: a right note on a rightward create, on a leftward one (the sender's head box), with a bar the message opens, with a wide name; a note below a rightward and a leftward create; and a right note on an actor's create.
+
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < c01.puml   # 1.2026.8 / 149874a, run directly, exit 0
+@startuml
+!pragma teoz true
+participant A
+A -> New ** : make
+note right : n
+@enduml
+--- geometry (08 Reducer + stroke width, fill, and a stroke colour other than #181818)
+SVG 172 x 144
+-- A
+line 21.473,44.068 -> 21.473,99.774 dashed w=0.5
+-- New
+line 100.965,52.068 -> 100.965,99.774 dashed w=0.5
+rect x=10 y=10 w=22.946 h=33.068
+text x=17 y=31.966 len= fs=14 "A"
+rect x=10 y=99.774 w=22.946 h=33.068
+text x=17 y=121.74 len= fs=14 "A"
+rect x=79.195 y=99.774 w=43.54 h=33.068
+text x=86.195 y=121.74 len=29.54 fs=14 "New"
+rect x=79.195 y=52.068 w=43.54 h=33.068
+text x=86.195 y=74.034 len=29.54 fs=14 "New"
+polygon 67.195,71.774,77.195,75.774,67.195,79.774,71.195,75.774 fill=#181818
+line 21.473,75.774 -> 73.195,75.774
+text x=28.473 y=69.965 len=33.722 fs=13 "make"
+path M127.735,57.068 L127.735,84.068 L156.735,84.068 L156.735,67.068 L146.735,57.068 L127.735,57.068 w=0.5
+path M146.735,57.068 L146.735,67.068 L156.735,67.068 L146.735,57.068 w=0.5
+text x=133.735 y=75.965 len= fs=13 "n"
+```
+
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < c03.puml   # 1.2026.8 / 149874a, run directly, exit 0
+@startuml
+!pragma teoz true
+create New
+A -> New : make
+note right : n
+@enduml
+--- geometry (08 Reducer + stroke width, fill, and a stroke colour other than #181818)
+SVG 172 x 144
+-- New
+line 31.77,52.068 -> 31.77,99.774 dashed w=0.5
+-- A
+line 111.262,44.068 -> 111.262,99.774 dashed w=0.5
+rect x=99.789 y=10 w=22.946 h=33.068
+text x=106.789 y=31.966 len= fs=14 "A"
+rect x=10 y=99.774 w=43.54 h=33.068
+text x=17 y=121.74 len=29.54 fs=14 "New"
+rect x=99.789 y=99.774 w=22.946 h=33.068
+text x=106.789 y=121.74 len= fs=14 "A"
+rect x=10 y=52.068 w=43.54 h=33.068
+text x=17 y=74.034 len=29.54 fs=14 "New"
+polygon 64.54,71.774,54.54,75.774,64.54,79.774,60.54,75.774 fill=#181818
+line 58.54,75.774 -> 110.262,75.774
+text x=70.54 y=69.965 len=33.722 fs=13 "make"
+path M127.735,57.068 L127.735,84.068 L156.735,84.068 L156.735,67.068 L146.735,57.068 L127.735,57.068 w=0.5
+path M146.735,57.068 L146.735,67.068 L156.735,67.068 L146.735,57.068 w=0.5
+text x=133.735 y=75.965 len= fs=13 "n"
+```
+
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < c05.puml   # 1.2026.8 / 149874a, run directly, exit 0
+@startuml
+!pragma teoz true
+participant A
+create New
+A -> New ++ : make
+note right : n
+@enduml
+--- geometry (08 Reducer + stroke width, fill, and a stroke colour other than #181818)
+SVG 177 x 144
+-- A
+line 21.473,44.068 -> 21.473,99.774 dashed w=0.5
+-- New
+line 105.965,52.068 -> 105.965,99.774 dashed w=0.5
+-- 
+rect x=100.965 y=75.774 w=10 h=24
+rect x=10 y=10 w=22.946 h=33.068
+text x=17 y=31.966 len= fs=14 "A"
+rect x=10 y=99.774 w=22.946 h=33.068
+text x=17 y=121.74 len= fs=14 "A"
+rect x=84.195 y=99.774 w=43.54 h=33.068
+text x=91.195 y=121.74 len=29.54 fs=14 "New"
+rect x=79.195 y=52.068 w=43.54 h=33.068
+text x=86.195 y=74.034 len=29.54 fs=14 "New"
+polygon 67.195,71.774,77.195,75.774,67.195,79.774,71.195,75.774 fill=#181818
+line 21.473,75.774 -> 73.195,75.774
+text x=28.473 y=69.965 len=33.722 fs=13 "make"
+path M132.735,57.068 L132.735,84.068 L161.735,84.068 L161.735,67.068 L151.735,57.068 L132.735,57.068 w=0.5
+path M151.735,57.068 L151.735,67.068 L161.735,67.068 L151.735,57.068 w=0.5
+text x=138.735 y=75.965 len= fs=13 "n"
+```
+
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < c06.puml   # 1.2026.8 / 149874a, run directly, exit 0
+@startuml
+!pragma teoz true
+participant A
+A -> "A Long Created Name" as V ** : make
+note right : n
+@enduml
+--- geometry (08 Reducer + stroke width, fill, and a stroke colour other than #181818)
+SVG 287 x 144
+-- A
+line 21.473,44.068 -> 21.473,99.774 dashed w=0.5
+-- A Long Created Name
+line 158.372,52.068 -> 158.372,99.774 dashed w=0.5
+rect x=10 y=10 w=22.946 h=33.068
+text x=17 y=31.966 len= fs=14 "A"
+rect x=10 y=99.774 w=22.946 h=33.068
+text x=17 y=121.74 len= fs=14 "A"
+rect x=79.195 y=99.774 w=158.353 h=33.068
+text x=86.195 y=121.74 len=144.353 fs=14 "A Long Created Name"
+rect x=79.195 y=52.068 w=158.353 h=33.068
+text x=86.195 y=74.034 len=144.353 fs=14 "A Long Created Name"
+polygon 67.195,71.774,77.195,75.774,67.195,79.774,71.195,75.774 fill=#181818
+line 21.473,75.774 -> 73.195,75.774
+text x=28.473 y=69.965 len=33.722 fs=13 "make"
+path M242.548,57.068 L242.548,84.068 L271.548,84.068 L271.548,67.068 L261.548,57.068 L242.548,57.068 w=0.5
+path M261.548,57.068 L261.548,67.068 L271.548,67.068 L261.548,57.068 w=0.5
+text x=248.548 y=75.965 len= fs=13 "n"
+```
+
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < c10.puml   # 1.2026.8 / 149874a, run directly, exit 0
+@startuml
+!pragma teoz true
+participant A
+A -> New ** : make
+note bottom : b
+@enduml
+--- geometry (08 Reducer + stroke width, fill, and a stroke colour other than #181818)
+SVG 133 x 188
+line 50.334,75.774 -> 40.97,101.136 dashed
+-- A
+line 21.473,44.068 -> 21.473,143.842 dashed w=0.5
+-- New
+line 100.965,52.068 -> 100.965,143.842 dashed w=0.5
+rect x=10 y=10 w=22.946 h=33.068
+text x=17 y=31.966 len= fs=14 "A"
+rect x=10 y=143.842 w=22.946 h=33.068
+text x=17 y=165.808 len= fs=14 "A"
+rect x=79.195 y=143.842 w=43.54 h=33.068
+text x=86.195 y=165.808 len=29.54 fs=14 "New"
+rect x=79.195 y=52.068 w=43.54 h=33.068
+text x=86.195 y=74.034 len=29.54 fs=14 "New"
+polygon 67.195,71.774,77.195,75.774,67.195,79.774,71.195,75.774 fill=#181818
+line 21.473,75.774 -> 73.195,75.774
+text x=28.473 y=69.965 len=33.722 fs=13 "make"
+path M26.473,101.136 L26.473,128.136 L54.473,128.136 L54.473,111.136 L44.473,101.136 L26.473,101.136 w=0.5
+path M44.473,101.136 L44.473,111.136 L54.473,111.136 L44.473,101.136 w=0.5
+text x=32.473 y=120.033 len= fs=13 "b"
+line 50.334,75.774 -> 40.97,101.136 dashed
+```
+
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < c12.puml   # 1.2026.8 / 149874a, run directly, exit 0
+@startuml
+!pragma teoz true
+create New
+A -> New : make
+note bottom : b
+@enduml
+--- geometry (08 Reducer + stroke width, fill, and a stroke colour other than #181818)
+SVG 133 x 188
+line 82.401,75.774 -> 73.037,101.136 dashed
+-- New
+line 31.77,52.068 -> 31.77,143.842 dashed w=0.5
+-- A
+line 111.262,44.068 -> 111.262,143.842 dashed w=0.5
+rect x=99.789 y=10 w=22.946 h=33.068
+text x=106.789 y=31.966 len= fs=14 "A"
+rect x=10 y=143.842 w=43.54 h=33.068
+text x=17 y=165.808 len=29.54 fs=14 "New"
+rect x=99.789 y=143.842 w=22.946 h=33.068
+text x=106.789 y=165.808 len= fs=14 "A"
+rect x=10 y=52.068 w=43.54 h=33.068
+text x=17 y=74.034 len=29.54 fs=14 "New"
+polygon 64.54,71.774,54.54,75.774,64.54,79.774,60.54,75.774 fill=#181818
+line 58.54,75.774 -> 110.262,75.774
+text x=70.54 y=69.965 len=33.722 fs=13 "make"
+path M58.54,101.136 L58.54,128.136 L86.54,128.136 L86.54,111.136 L76.54,101.136 L58.54,101.136 w=0.5
+path M76.54,101.136 L76.54,111.136 L86.54,111.136 L76.54,101.136 w=0.5
+text x=64.54 y=120.033 len= fs=13 "b"
+line 82.401,75.774 -> 73.037,101.136 dashed
+```
+
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < c14.puml   # 1.2026.8 / 149874a, run directly, exit 0
+@startuml
+!pragma teoz true
+participant A
+create actor New
+A -> New : make
+note right : n
+@enduml
+--- geometry (08 Reducer + stroke width, fill, and a stroke colour other than #181818)
+SVG 164 x 276
+-- A
+line 21.473,89.068 -> 21.473,186.136 dashed w=0.5
+-- New
+line 96.965,97.068 -> 96.965,186.136 dashed w=0.5
+rect x=10 y=55 w=22.946 h=33.068
+text x=17 y=76.966 len= fs=14 "A"
+rect x=10 y=186.136 w=22.946 h=33.068
+text x=17 y=208.102 len= fs=14 "A"
+text x=79.195 y=201.102 len=29.54 fs=14 "New"
+ellipse cx=96.965 cy=213.704 rx=8 ry=8 w=0.5 fill=#E2E2F0
+path M96.965,221.704 L96.965,248.704 M83.965,229.704 L109.965,229.704 M96.965,248.704 L83.965,263.704 M96.965,248.704 L109.965,263.704 w=0.5
+text x=79.195 y=172.034 len=29.54 fs=14 "New"
+ellipse cx=96.965 cy=105.568 rx=8 ry=8 w=0.5 fill=#E2E2F0
+path M96.965,113.568 L96.965,140.568 M83.965,121.568 L109.965,121.568 M96.965,140.568 L83.965,155.568 M96.965,140.568 L109.965,155.568 w=0.5
+polygon 67.195,116.774,77.195,120.774,67.195,124.774,71.195,120.774 fill=#181818
+line 21.473,120.774 -> 73.195,120.774
+text x=28.473 y=114.965 len=33.722 fs=13 "make"
+path M119.735,102.068 L119.735,129.068 L148.735,129.068 L148.735,112.068 L138.735,102.068 L119.735,102.068 w=0.5
+path M138.735,102.068 L138.735,112.068 L148.735,112.068 L138.735,102.068 w=0.5
+text x=125.735 y=120.965 len= fs=13 "n"
 ```
 
 ## Where burl differs
