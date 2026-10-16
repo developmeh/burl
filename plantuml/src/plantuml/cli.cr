@@ -388,14 +388,16 @@ module PlantUML
 
     # `line` with every character `m` cannot measure, and every C0 control
     # (U+0000 is in the table, and is not a character XML may carry),
-    # and every combining mark, written as `<U+XXXX>`. A mark is in the
-    # table, but the PDF and PNG refuse it (`Render.unshaped_mark`), and a
-    # refusal picture that refused itself would leave nothing to draw.
+    # and every combining mark or other codepoint that makes Java shape a
+    # run (`PDF::Shape.shaped?`), written as `<U+XXXX>`. Those are in the
+    # table, but a shaped run can be refused in the PDF and PNG (a
+    # default-ignorable codepoint, a width the layout did not measure), and
+    # a refusal picture that refused itself would leave nothing to draw.
     # Everything else is drawn as it was, U+FEFF included.
     def self.drawable(line : String, m : Render::TableMeasure) : String
       String.build do |io|
         line.each_char do |c|
-          if c.ord < 0x20 || c.mark? || !m.covers?(c)
+          if c.ord < 0x20 || c.mark? || PDF::Shape.shaped?(c.to_s) || !m.covers?(c)
             io << '<' << Render.codepoint(c) << '>'
           else
             io << c

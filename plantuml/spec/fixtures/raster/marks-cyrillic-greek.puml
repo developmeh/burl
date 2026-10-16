@@ -1,0 +1,5 @@
+@startuml
+participant "б̆ ѓ" as C
+participant "ά ὲ" as G
+C -> G : ӑ б̆ 1́ (д̆)
+@enduml

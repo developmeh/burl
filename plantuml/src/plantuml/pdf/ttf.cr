@@ -1,7 +1,8 @@
 module PlantUML::PDF
   # A TrueType font, read far enough to place glyphs and to embed a
   # subset of them: `cmap` for codepoints, `hmtx` for advances, `loca`
-  # and `glyf` for outlines (`tools/font_outlines.cr` keeps just those).
+  # and `glyf` for outlines, and the Noto faces' `GDEF`, `GSUB` and `GPOS`
+  # for shaping (`tools/font_outlines.cr` keeps just those).
   class TTF
     BE = IO::ByteFormat::BigEndian
 
@@ -34,6 +35,12 @@ module PlantUML::PDF
     private def table(tag : String) : Bytes
       off, len = @tables[tag]
       @bytes[off, len]
+    end
+
+    # A table's bytes, or nil when the font has none (the shaper reads
+    # `GDEF`, `GSUB` and `GPOS`, `shape.cr`).
+    def table?(tag : String) : Bytes?
+      table(tag) if @tables.has_key?(tag)
     end
 
     def units_per_em : Int32

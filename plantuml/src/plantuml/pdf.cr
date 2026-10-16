@@ -1,4 +1,5 @@
 require "./pdf/ttf"
+require "./pdf/shape"
 require "./pdf/document"
 # The display list, not the renderer: the PDF paints a list and needs no
 # layout and no SVG writer (slice DL; `spec/no_svg/renderer.cr` builds it

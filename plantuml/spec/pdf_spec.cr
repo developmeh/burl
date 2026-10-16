@@ -165,6 +165,21 @@ describe "PDF from the shard's SVG (slice 9a)" do
     PDFSpec.page(60, 20, PDFSpec::DL::Text.new("ab", 2.0, 15.0, 13.0, nil)).should_not contain("Hack")
   end
 
+  # Java shapes a Hack run that passes its gate (formal-spec 10 S3) with
+  # Hack's own tables, which nobody has measured: such a run is refused,
+  # naming the first codepoint that shapes it. The banner, the only
+  # monospace text today, is ASCII and never reaches this, so the run is
+  # built here. The controls: the same text in sans-serif draws (it is the
+  # gate that refuses, not a missing glyph), and monospace without a
+  # trigger draws in Hack.
+  it "refuses a monospace run Java shapes, naming the codepoint" do
+    expect_raises(PlantUML::PDF::NotDrawn, "monospace text Java shapes, U+0301 (Hack's shaping is not measured)") do
+      PDFSpec.page(60, 20, PDFSpec::DL::Text.new("ab́", 2.0, 15.0, 10.0, nil, family: "monospace"))
+    end
+    PDFSpec.page(60, 20, PDFSpec::DL::Text.new("ab́", 2.0, 15.0, 10.0, nil)).should contain(" Tm <")
+    PDFSpec.page(60, 20, PDFSpec::DL::Text.new("ab", 2.0, 15.0, 10.0, nil, family: "monospace")).should contain("BT /F3 10 Tf")
+  end
+
   it "refuses what the PDF does not draw yet, by name" do
     {
       PDFSpec::DL::Text.new("m", 0.0, 9.0, 13.0, nil, family: "serif")                      => "serif text",
@@ -177,29 +192,49 @@ describe "PDF from the shard's SVG (slice 9a)" do
     end
   end
 
-  # Combining marks (`Render.unshaped_mark`): 1.2026.8 shapes them and
-  # the PDF does not, so any text carrying one is refused, naming the
-  # first. Stacked, single and below-the-line marks alike; the same text
-  # without its marks is the control that the refusal is the mark's.
-  it "refuses a text with a combining mark, naming its codepoint" do
-    {
-      "xá́̈x" => "a combining mark, U+0301",
-      "xôx"   => "a combining mark, U+0302",
-      "xạ̣x"  => "a combining mark, U+0323",
-    }.each do |text, construct|
-      expect_raises(PlantUML::PDF::NotDrawn, construct) do
-        PDFSpec.page(60, 20, PDFSpec::DL::Text.new(text, 2.0, 15.0, 13.0, nil))
-      end
-    end
-    PDFSpec.page(60, 20, PDFSpec::DL::Text.new("xaáx", 2.0, 15.0, 13.0, nil)).should start_with("%PDF-1.7\n")
+  # Combining marks, shaped as 1.2026.8's PNG shapes them (plan 318
+  # slice C; formal-spec 10): each glyph of a run Java shapes has its own
+  # text matrix. The numbers are Java's own, read off the oracle's JVM
+  # (T6, T10): at 14 px from x 2, baseline 15 on a 20-high page, a + U+0301
+  # U+0301 U+0308 is `aacute` with an acute 7.742 right and 3.22 up and a
+  # diaeresis 3.948 right and 6.426 up; a b U+0301 c in bold moves `b` and
+  # its acute 0.4375 and `c` 0.875, the size/32 of Java's bold, which the
+  # mark does not add to.
+  it "places a shaped run's glyphs where 1.2026.8's PNG puts them" do
+    stacked = PDFSpec.page(40, 20, PDFSpec::DL::Text.new("á́̈", 2.0, 15.0, 14.0, nil))
+    stacked.should contain("BT /F1 14 Tf 1 0 0 1 2 5 Tm <00a3> Tj 1 0 0 1 9.742 8.22 Tm <0a69> Tj 1 0 0 1 5.948 11.426 Tm <0a66> Tj ET")
+    bold = PDFSpec.page(40, 20, PDFSpec::DL::Text.new("ab́c", 2.0, 15.0, 14.0, nil, weight: 700))
+    bold.should contain("1 0 0 1 10.2915 5 Tm <0045> Tj 1 0 0 1 18.8315 8.136 Tm <0a69> Tj 1 0 0 1 19.339 5 Tm <0046> Tj")
+    # o + U+0302 is the one glyph `ocircumflex`, as a precomposed U+00F4 is.
+    PDFSpec.page(40, 20, PDFSpec::DL::Text.new("ô", 2.0, 15.0, 14.0, nil)).should contain("<00b6> Tj ET")
   end
 
-  it "refuses a label with a combining mark in -tpdf, draws it in -tsvg, and draws a refusal quoting one" do
+  # Java shapes a run only if a codepoint passes its gate (S3): U+1DC4
+  # alone is drawn glyph by glyph, at the pen, as an unshaped run always
+  # was. The control is the same mark beside a U+0301, which shapes it.
+  it "draws a mark Java does not shape at the pen, glyph by glyph" do
+    PDFSpec.page(40, 20, PDFSpec::DL::Text.new("b᷄", 2.0, 15.0, 14.0, nil)).should contain("2 5 Td <00450ad1> Tj ET")
+    PDFSpec.page(40, 20, PDFSpec::DL::Text.new("b᷄́", 2.0, 15.0, 14.0, nil)).should contain(" Tm <0ad1> Tj")
+  end
+
+  # What the shaper does not reproduce is refused by name: a joiner in a
+  # shaped run, and a run the layout measured at another width. The
+  # control is the same run at the width Java shapes it to.
+  it "refuses a shaped run it cannot place as Java does, by name" do
+    expect_raises(PlantUML::PDF::NotDrawn, "a default-ignorable codepoint, U+200D, in a run Java shapes") do
+      PDFSpec.page(40, 20, PDFSpec::DL::Text.new("a‍b́", 2.0, 15.0, 14.0, nil))
+    end
+    expect_raises(PlantUML::PDF::NotDrawn, "a run Java shapes to 7.854 px where the layout measured 20.0") do
+      PDFSpec.page(40, 20, PDFSpec::DL::Text.new("á", 2.0, 15.0, 14.0, 20.0))
+    end
+    PDFSpec.page(40, 20, PDFSpec::DL::Text.new("á", 2.0, 15.0, 14.0, 7.854)).should contain("<00a3> Tj ET")
+  end
+
+  it "draws a label with a combining mark in -tpdf and -tsvg, and a refusal quoting one" do
     marked = "@startuml\nAlice -> Bob : xá́̈x\n@enduml\n"
     o, e = IO::Memory.new, IO::Memory.new
-    PlantUML::CLI.run(["-tpdf", "-pipe"], IO::Memory.new(marked), o, e).should eq(200)
-    e.to_s.should contain("a combining mark, U+0301")
-    PDFSpec.latin1(o.to_slice).should start_with("%PDF-1.7\n")
+    PlantUML::CLI.run(["-tpdf", "-pipe"], IO::Memory.new(marked), o, e).should eq(0)
+    PDFSpec.latin1(o.to_slice).should contain("<00a3> Tj")
     PlantUML::CLI.run(["-tsvg", "-pipe"], IO::Memory.new(marked), IO::Memory.new, IO::Memory.new).should eq(0)
     # A parser refusal quoting a mark: its picture writes `<U+0301>`.
     quoting = "@startuml\nskinparam ArrowColor réd\nAlice -> Bob : x\n@enduml\n"

@@ -122,6 +122,14 @@
         export FONTCONFIG_FILE=${plantumlOracleFonts}
         exec ${plantumlPictureJar}/bin/plantuml "$@"
       '';
+      # The two files of the JDK source (854 MiB unpacked) that
+      # `tools/script_runs.cr` reads, so `plantuml-shape` does not carry
+      # the rest.
+      jdkScriptRunSources = pkgs.runCommand "jdk21-script-run-sources" { } ''
+        d=$out/src/java.desktop/share/classes/sun/font
+        mkdir -p $d
+        cp ${pkgs.jdk21.src}/src/java.desktop/share/classes/sun/font/{ScriptRunData,ScriptRun}.java $d/
+      '';
     in
     {
       devShells.plantuml = pkgs.mkShell {
@@ -298,6 +306,44 @@
             ${pkgs.noto-fonts.src}/fonts/LICENSE $TMPDIR/pdf-fonts
           diff -r src/plantuml/pdf/fonts $TMPDIR/pdf-fonts
           crystal spec --no-color spec/oracle_features.cr
+        '';
+        installPhase = "touch $out";
+      };
+
+      # Combining marks (plan 318 slice C, formal-spec 10): the PDF and
+      # PNG shape a run Java shapes, and this holds that shaping to its
+      # two sources in the oracle's JVM -- the script table regenerated
+      # from that JDK's source, and HarfBuzz 13.2.1 (the one its
+      # libfontmanager links) agreeing on every line of
+      # spec/fixtures/shape/ (`shape-check.sh`).
+      checks.plantuml-shape = pkgs.stdenv.mkDerivation {
+        name = "plantuml-shape";
+        src = ./.;
+        nativeBuildInputs = [ pkgs.crystal pkgs.bash pkgs.gawk ];
+        buildPhase = ''
+          export HOME=$TMPDIR
+          patchShebangs shape-check.sh
+          ./shape-check.sh ${pkgs.harfbuzz.dev}/bin/hb-shape ${pkgs.noto-fonts}/share/fonts/noto ${jdkScriptRunSources} $TMPDIR/shape
+        '';
+        installPhase = "touch $out";
+      };
+
+      # The pages judged against 1.2026.8's own PNG and never an SVG
+      # rasteriser (`oracle-png-check.sh`): a combining mark Java leaves
+      # unshaped, which resvg and rsvg shape (formal-spec 10 S3; coordinator,
+      # 2026-10-15). It runs the picture oracle, so it keeps the JVM's
+      # home and preferences directory as `plantuml-oracle` does.
+      checks.plantuml-oracle-png = pkgs.stdenv.mkDerivation {
+        name = "plantuml-oracle-png";
+        src = ./.;
+        nativeBuildInputs = [ pkgs.crystal pkgs.bash pkgs.gawk pkgs.perl pkgs.imagemagick plantumlPicture ];
+        buildPhase = ''
+          export HOME=$TMPDIR
+          export XDG_CACHE_HOME=$TMPDIR/cache
+          export LANG=C.UTF-8
+          mkdir -p "$HOME/.java/.userPrefs"
+          patchShebangs oracle-png-check.sh
+          ./oracle-png-check.sh spec/fixtures/oracle-png ${plantumlPicture}/bin/plantuml $TMPDIR/oracle-png
         '';
         installPhase = "touch $out";
       };

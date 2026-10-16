@@ -23,6 +23,12 @@
 
 KEEP = %w(cmap glyf head hhea hmtx loca maxp)
 
+# The Noto faces also keep their layout tables: the PDF and PNG shape a
+# run that Java shapes, from the face's own `GDEF`, `GSUB` and `GPOS`
+# (plan 318 slice C, formal-spec 10; `src/plantuml/pdf/shape.cr`). Hack is
+# not shaped (monospace text is refused in the PDF and PNG).
+SHAPED = KEEP + %w(GDEF GPOS GSUB)
+
 def u16(b : Bytes, o : Int32) : Int32
   IO::ByteFormat::BigEndian.decode(UInt16, b[o, 2]).to_i
 end
@@ -53,12 +59,12 @@ end
 # The same tables, in tag order, each padded to four bytes, `head`'s
 # checksum adjustment zeroed (nothing reads it, and it would change with
 # every table that is dropped).
-def pruned(b : Bytes) : Bytes
+def pruned(b : Bytes, keep : Array(String) = KEEP) : Bytes
   t = tables(b)
   head = t["head"].dup
   head[8, 4].fill(0_u8)
   t["head"] = head
-  tags = KEEP.select { |k| t.has_key?(k) || abort "no #{k} table" }
+  tags = keep.sort.select { |k| t.has_key?(k) || abort "no #{k} table" }
   io = IO::Memory.new
   io.write_bytes(0x00010000_u32, IO::ByteFormat::BigEndian)
   io.write_bytes(tags.size.to_u16, IO::ByteFormat::BigEndian)
@@ -95,8 +101,8 @@ italic = File.read(ARGV[1]).to_slice
 mono = File.read(ARGV[2]).to_slice
 out_dir = ARGV[4]
 Dir.mkdir_p(out_dir)
-File.write(File.join(out_dir, "NotoSans.pruned.ttf"), pruned(sans))
-File.write(File.join(out_dir, "NotoSans-Italic.pruned.ttf"), pruned(italic))
+File.write(File.join(out_dir, "NotoSans.pruned.ttf"), pruned(sans, SHAPED))
+File.write(File.join(out_dir, "NotoSans-Italic.pruned.ttf"), pruned(italic, SHAPED))
 File.write(File.join(out_dir, "Hack-Regular.pruned.ttf"), pruned(mono))
 File.write(File.join(out_dir, "LICENSE-NotoSans.txt"), File.read(ARGV[3]))
 hack = [name(mono, 0), name(mono, 13)].compact.join("\n\n")

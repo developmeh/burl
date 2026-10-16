@@ -39,6 +39,7 @@ says `UNMEASURED` and a feature scenario for it is tagged `@unmeasured`.
 | `07-skinparam-and-style.md` | which skinparams change layout and what each does; `hide`/`show`; `!pragma teoz`; `skinparam style strictuml`; what is cosmetic |
 | `08-layout.md` | the layout model: column assignment, x-spacing, y-flow, activation geometry, note and group extents, footbox, text wrapping under `maxMessageSize` |
 | `09-errors-and-refusal.md` | what the oracle rejects (exit 200), what it reclassifies, what it silently accepts, and the refusal rules burl keeps that the oracle does not |
+| `10-text-drawing.md` | inside one text run, in the PDF and PNG: Java2D's shape-or-not gate, HarfBuzz with kern and liga off, composition, `ccmp`, `mark`/`mkmk`, bold and italic, and the PDF's departure (ruling M) |
 
 ## The template every document follows
 

@@ -180,12 +180,15 @@ module PlantUML::PDF
       @ops << fill << " rg\n"
       chars = t.text
       return if chars.empty?
-      if mark = Render.unshaped_mark(chars)
-        raise NotDrawn.new("a combining mark, #{Render.codepoint(mark)} (not positioned as PlantUML positions it)")
-      end
       fid = mono ? "F3" : italic ? "F2" : "F1"
       font = mono ? HACK : italic ? NOTO_SANS_ITALIC : NOTO_SANS
       size = q(t.size)
+      # Java shapes a Hack run that passes its gate with Hack's own tables,
+      # which nobody has measured (formal-spec 10, Open question 2).
+      if mono && (trig = Shape.trigger(chars))
+        raise NotDrawn.new("monospace text Java shapes, #{Shape.codepoint(trig)} (Hack's shaping is not measured)")
+      end
+      return if shaped(t, chars, fid, font, size, fill)
       gids = chars.chars.map do |c|
         g = font.gid(c.ord)
         raise NotDrawn.new("a character #{mono ? "Hack" : "Noto Sans"} lacks: U+#{c.ord.to_s(16).upcase.rjust(4, '0')}") if g == 0
@@ -209,6 +212,35 @@ module PlantUML::PDF
       gids.each { |g| @ops << g.to_s(16).rjust(4, '0') }
       @ops << "> Tj ET\n"
       underline(t, size, (want = t.width) ? q(want) : natural) if t.decoration == "underline"
+    end
+
+    # A run Java shapes (formal-spec 10, S3-S7), each glyph placed where
+    # `Shape` puts it, with Java's bold. False, having drawn nothing, for
+    # a run Java draws glyph by glyph; a run the shaper cannot place as
+    # Java does is refused by name.
+    private def shaped(t : DL::Text, chars : String, fid : String, font : TTF, size : Float64, fill : String) : Bool
+      return false unless Shape.shaped?(chars)
+      chars.each_char do |c|
+        raise NotDrawn.new("a character Noto Sans lacks: #{Shape.codepoint(c)}") if font.gid(c.ord) == 0
+      end
+      em = size / font.units_per_em
+      want = (w = t.width) ? q(w) : nil
+      run, placed = begin
+        r = Shape.glyphs(font, chars, t.bold? ? font.units_per_em / 32.0 : 0.0) || return false
+        {r, Shape.place(r, em, want)}
+      rescue e : Shape::Refused
+        raise NotDrawn.new(e.message || "a run Java shapes")
+      end
+      @ops << "BT /" << fid << " " << f(size) << " Tf "
+      @ops << "2 Tr " << f(size / 32) << " w " << fill << " RG " if t.bold?
+      placed.each do |(g, dx, dy)|
+        @used[fid] << g.gid
+        @unicode[fid][g.gid] ||= g.text unless g.text.empty?
+        @ops << "1 0 0 1 " << pt(t.x + dx, t.y + dy) << " Tm <" << g.gid.to_s(16).rjust(4, '0') << "> Tj "
+      end
+      @ops << "ET\n"
+      underline(t, size, want || run.advance * em) if t.decoration == "underline"
+      true
     end
 
     private def underline(t : DL::Text, size : Float64, width : Float64) : Nil

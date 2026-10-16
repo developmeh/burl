@@ -1,0 +1,8 @@
+@startuml
+' Judged against 1.2026.8's own PNG ONLY, never resvg or rsvg
+' (oracle-png-check.sh). Java2D leaves these marks unshaped, at the
+' pen, because no codepoint in the run passes its gate (formal-spec 10
+' S3; coordinator, 2026-10-15, Q1 (a)). An SVG renderer shapes them, so
+' a resvg reference would call the right picture wrong.
+A -> B : b᷄ x᷄ o︠
+@enduml

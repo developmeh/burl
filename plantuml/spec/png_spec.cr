@@ -285,27 +285,44 @@ describe "PNG from the display list (slices 10a and 10b)" do
     expect_raises(PlantUML::PNG::NotDrawn, "serif text") { page.call("serif", nil) }
   end
 
-  # Combining marks (`Render.unshaped_mark`), as the PDF refuses them:
-  # 1.2026.8 shapes them and the PNG, placing glyph by glyph, does not.
-  # Stacked, single and below-the-line marks alike; the control is a
-  # precomposed á (U+00E1), one glyph, which draws. Through the CLI, a
-  # marked label exits 200 with the refusal picture.
-  it "refuses a text with a combining mark, naming its codepoint" do
-    page = ->(text : String) {
-      run = PlantUML::Render::DL::Text.new(text, 2.0, 15.0, 13.0, nil)
-      PlantUML::PNG.from_list(PlantUML::Render::DL::Document.new(60, 20, [run] of PlantUML::Render::DL::Prim))
+  # The PDF's Hack gate, in the PNG: a monospace run Java shapes is
+  # refused, naming the codepoint. The controls: the same text in
+  # sans-serif draws, and monospace without a trigger draws.
+  it "refuses a monospace run Java shapes, naming the codepoint" do
+    page = ->(text : String, family : String) {
+      run = PlantUML::Render::DL::Text.new(text, 2.0, 20.0, 14.0, nil, family: family)
+      PlantUML::PNG.from_list(PlantUML::Render::DL::Document.new(30, 26, [run] of PlantUML::Render::DL::Prim))
     }
-    {
-      "xa\u0301\u0301\u0308x" => "a combining mark, U+0301",
-      "xo\u0302x"             => "a combining mark, U+0302",
-      "xa\u0323\u0323x"       => "a combining mark, U+0323",
-    }.each do |text, construct|
-      expect_raises(PlantUML::PNG::NotDrawn, construct) { page.call(text) }
+    expect_raises(PlantUML::PNG::NotDrawn, "monospace text Java shapes, U+0301 (Hack's shaping is not measured)") do
+      page.call("ab́", "monospace")
     end
-    PNGSpec.decode(page.call("xa\u00E1x")).width.should eq(59) # the canvas minus one
-    rc, png, err = PNGSpec.cli(["-tpng", "-pipe"], "@startuml\nAlice -> Bob : xa\u0301x\n@enduml\n")
-    rc.should eq(200)
-    err.should contain("a combining mark, U+0301")
+    PNGSpec.decode(page.call("ab́", "sans-serif")).width.should eq(29)
+    PNGSpec.decode(page.call("ab", "monospace")).width.should eq(29)
+  end
+
+  # Combining marks, as the PDF places them (plan 318 slice C;
+  # formal-spec 10): the same shaped glyphs, rasterised. o + U+0302 is the
+  # one glyph a precomposed U+00F4 is, so its pixels are the same; a +
+  # U+0301 U+0301 U+0308 stacks its second acute and its diaeresis 3.22
+  # and 6.426 px above the composed `aacute` (Java's T6), so its ink
+  # reaches at least 6 rows higher than a single precomposed U+00E1's.
+  # U+1DC4 alone, which Java leaves unshaped, draws. Through the CLI, a
+  # marked label draws and exits 0.
+  it "draws a shaped run's glyphs where the PDF places them" do
+    page = ->(text : String) {
+      run = PlantUML::Render::DL::Text.new(text, 2.0, 20.0, 14.0, nil)
+      PNGSpec.decode(PlantUML::PNG.from_list(PlantUML::Render::DL::Document.new(30, 26, [run] of PlantUML::Render::DL::Prim)))
+    }
+    top = ->(text : String) {
+      img = page.call(text)
+      (0...25).find { |y| (0...29).any? { |x| PNGSpec.pixel(img, x, y) != {255_u8, 255_u8, 255_u8} } } || 99
+    }
+    page.call("ô").should eq(page.call("ô"))
+    (top.call("á") - top.call("á́̈")).should be >= 6
+    top.call("b᷄").should be < 99
+    rc, png, err = PNGSpec.cli(["-tpng", "-pipe"], "@startuml\nAlice -> Bob : xáx\n@enduml\n")
+    rc.should eq(0)
+    err.should eq("")
     PNGSpec.decode(png).width.should be > 100
   end
 

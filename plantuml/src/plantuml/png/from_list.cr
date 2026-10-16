@@ -182,12 +182,17 @@ module PlantUML::PNG
       # The only monospace text drawn is the banner's, regular and upright.
       raise NotDrawn.new("styled monospace text") if mono && (italic || t.bold? || t.decoration)
       return {[] of Array(Point), 0.0} if t.text.empty?
-      if mark = Render.unshaped_mark(t.text)
-        raise NotDrawn.new("a combining mark, #{Render.codepoint(mark)} (not positioned as PlantUML positions it)")
-      end
       # Italic in the pinned Noto Sans Italic, as the PDF embeds it (Paul,
       # 2026-10-05: "Embed real italic"); monospace in its Hack.
       font = mono ? PDF::HACK : italic ? PDF::NOTO_SANS_ITALIC : PDF::NOTO_SANS
+      # Java shapes a Hack run that passes its gate with Hack's own tables,
+      # which nobody has measured (formal-spec 10, Open question 2).
+      if mono && (trig = PDF::Shape.trigger(t.text))
+        raise NotDrawn.new("monospace text Java shapes, #{PDF::Shape.codepoint(trig)} (Hack's shaping is not measured)")
+      end
+      if shaped = shaped(t, font)
+        return shaped
+      end
       gids = t.text.chars.map do |c|
         g = font.gid(c.ord)
         raise NotDrawn.new("a character #{mono ? "Hack" : "Noto Sans"} lacks: U+#{c.ord.to_s(16).upcase.rjust(4, '0')}") if g == 0
@@ -204,6 +209,29 @@ module PlantUML::PNG
         x += font.advance(g) * em + spacing
       end
       {acc, t.width || natural}
+    end
+
+    # A run Java shapes, each glyph where `PDF::Shape` puts it: the same
+    # placement as `PDF::FromList#shaped`. Nil for a run Java draws glyph
+    # by glyph.
+    private def shaped(t : DL::Text, font : PDF::TTF) : {Array(Array(Point)), Float64}?
+      return nil unless PDF::Shape.shaped?(t.text)
+      t.text.each_char do |c|
+        raise NotDrawn.new("a character Noto Sans lacks: #{PDF::Shape.codepoint(c)}") if font.gid(c.ord) == 0
+      end
+      em = t.size / font.units_per_em
+      run, placed = begin
+        r = PDF::Shape.glyphs(font, t.text, t.bold? ? font.units_per_em / 32.0 : 0.0) || return nil
+        {r, PDF::Shape.place(r, em, t.width)}
+      rescue e : PDF::Shape::Refused
+        raise NotDrawn.new(e.message || "a run Java shapes")
+      end
+      acc = [] of Array(Point)
+      placed.each do |(g, dx, dy)|
+        m = {em * @scale, 0.0, 0.0, -em * @scale, (t.x + dx) * @scale, (t.y + dy) * @scale}
+        acc.concat(Glyph.contours(font, g.gid, m))
+      end
+      {acc, t.width || run.advance * em}
     end
 
     # Noto Sans's underline as the PDF draws it (`PDF::FromList`'s
