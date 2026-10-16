@@ -108,6 +108,15 @@ module OracleRender
     # print's rounding (c0118, 02:668; c0132, 02:1024): compared by parts.
     "participant Third order 30\nparticipant First order 10\nZed -> Amy\nFirst -> Third",
     "participant \"Long Name\" as L\n\"Long Name\" -> Bob",
+    # Glyph heads (lane-puml-glyphheads, 2026-10-15): read by the head and
+    # footbox bands, which `head_node` cannot read. Control, database and
+    # queue are not here: F1's other readers refuse their pages (plan 318
+    # backlog, note 453).
+    "actor X\nparticipant B\nX -> B : hi",
+    "boundary X <<S>>\nparticipant B\nX -> B : hi",
+    "entity \"A long glyph name\" as X\nparticipant B\nX -> B : hi",
+    "collections X\ncollections Y\nX -> Y : hi",
+    "box \"bx\"\nactor X\nend box\nparticipant B\nX -> B : hi",
     # A group frame before a box column (lane-puml-boxclear, 2026-10-15):
     # the push carries the box title's margin, short and long.
     "group g\nA -> B : m\nend\nbox X\nparticipant C\nend box\nC -> A : c",
@@ -185,10 +194,25 @@ module OracleRender
     unless a.size == b.size && a.zip(b).all? { |p, q| p[0] == q[0] && p[1].zip(q[1]).all? { |u, v| (u - v).abs < CLOSE } }
       raise OracleSteps::Failure.new("the legend: the oracle draws #{a}, the shard #{b}")
     end
+    # The heads and footboxes first, primitive by primitive (`bands`): they
+    # need no reader of the diagram's other shapes, which a glyph can confuse
+    # (a database's curves, a collections' two rects).
+    {"the head row", "the footbox row"}.each_with_index do |what, i|
+      if why = band_difference(bands(oracle.stdout)[i], bands(shard_svg(source))[i])
+        raise OracleSteps::Failure.new("#{what}: #{why}")
+      end
+    end
     o = geometry(oracle.stdout, source)
     s = geometry(shard_svg(source), source)
     d = PlantUML.parse(source)
-    refs = PlantUML::UnlinkedFold.columns(d).flat_map { |p| ["the lifeline", "the head", "the footbox"].map { |k| "#{k} of #{p.id.inspect}" } }
+    # A head ref only for a `participant`, whose head is one rect. Any other
+    # kind's head is a glyph (a collections' or a queue's is two rects, and
+    # `head_node` refuses those as ambiguous before anything is compared),
+    # so it is read in its band instead, below.
+    refs = PlantUML::UnlinkedFold.columns(d).flat_map do |p|
+      kinds = p.kind.participant? ? ["the lifeline", "the head", "the footbox"] : ["the lifeline"]
+      kinds.map { |k| "#{k} of #{p.id.inspect}" }
+    end
     d.messages.each_with_index(1) do |m, n|
       refs << (m.from == m.to ? "the self-loop of message #{n}" : "message #{n}'s arrow")
       # A label's box: where its texts are, which no other ref sees
@@ -198,7 +222,11 @@ module OracleRender
     refs += ["the left edge of the diagram", "the top edge of the diagram"]
     refs.each do |text|
       ref = GeometrySteps.parse_ref(text)
-      # Absent on both sides is agreement (a footbox under `hide footbox`).
+      # Absent on both sides: a footbox under `hide footbox`, or a head that
+      # is not a rect (an actor's figure, a database's drum, ...), which
+      # `head_node` does not read. Neither is agreement by itself: every
+      # head and footbox is compared primitive by primitive in its band
+      # (`bands`, below), whatever its shape.
       a, b = o.box(ref), s.box(ref)
       next if a.nil? && b.nil?
       raise OracleSteps::Failure.new("#{text}: the oracle draws #{a ? show(a) : "nothing"}, the shard #{b ? show(b) : "nothing"}") unless a && b
@@ -238,5 +266,98 @@ module OracleRender
 
   private def self.show(b : GeometrySteps::Box) : String
     [b.x, b.y].map { |s| s ? "#{s.lo.round(4)}..#{s.hi.round(4)}" : "-" }.join(" by ")
+  end
+
+  # One drawn primitive of a band: its tag, its text, the names of its
+  # geometric attributes and a path's command letters (`key`), and every
+  # number those attributes print, with a text's width (`nums`).
+  record BandPrim, key : String, nums : Array(Float64) do
+    def to_s(io)
+      io << key << ' ' << nums.map(&.round(4)).join(',')
+    end
+  end
+
+  BAND_TAGS = {"rect", "line", "polygon", "polyline", "path", "ellipse", "circle", "text"}
+  BAND_GEOM = %w(x y width height x1 y1 x2 y2 cx cy r rx ry points d)
+
+  # The head row and the footbox row of an SVG: every drawn primitive wholly
+  # above the topmost lifeline, and every one wholly below the bottommost
+  # (dashed `<line>`s). `head_node` reads a head only when it is one rect,
+  # so a glyph head (an actor's ellipse and path, a database's drum, a
+  # queue, ...) was never compared, and absent on both sides passed for
+  # agreement (burl-ff's finding on plan 318's backlog, 2026-10-15). A band
+  # reads every head, whatever its shape, with its name, its stereotype and
+  # any box title above the lifelines. Both empty when no lifeline is drawn.
+  def self.bands(svg : String) : {Array(BandPrim), Array(BandPrim)}
+    nodes = [] of OracleSvg::Node
+    OracleSvg.parse(svg).each_descendant do |n|
+      next unless BAND_TAGS.includes?(n.name)
+      next if n["fill-opacity"]?.try(&.to_f?) == 0.0
+      nodes << n
+    end
+    lifelines = nodes.select { |n| n.name == "line" && n.style("stroke-dasharray") }
+    return {[] of BandPrim, [] of BandPrim} if lifelines.empty?
+    top = lifelines.min_of { |l| {l.f("y1"), l.f("y2")}.min }
+    bottom = lifelines.max_of { |l| {l.f("y1"), l.f("y2")}.max }
+    fm = PlantUML::Render::TableMeasure.default
+    heads, feet = [] of BandPrim, [] of BandPrim
+    nodes.each do |n|
+      next if lifelines.includes?(n)
+      ys = band_ys(n)
+      next if ys.empty?
+      prim = band_prim(n, fm)
+      if ys.max <= top + CLOSE
+        heads << prim
+      elsif ys.min >= bottom - CLOSE
+        feet << prim
+      end
+    end
+    {heads, feet}
+  end
+
+  private def self.numbers(s : String) : Array(Float64)
+    s.scan(/-?\d+(?:\.\d+)?(?:e-?\d+)?/).map(&.[0].to_f)
+  end
+
+  # A primitive's y values: a text's baseline, a circle's or an ellipse's
+  # top and bottom, and every second number of a point list or a path (all
+  # of whose commands here take x,y pairs).
+  private def self.band_ys(n : OracleSvg::Node) : Array(Float64)
+    case n.name
+    when "text"    then [n.f("y")]
+    when "rect"    then [n.f("y"), n.f("y") + n.f("height")]
+    when "line"    then [n.f("y1"), n.f("y2")]
+    when "ellipse" then [n.f("cy") - n.f("ry"), n.f("cy") + n.f("ry")]
+    when "circle"  then [n.f("cy") - n.f("r"), n.f("cy") + n.f("r")]
+    else
+      nums = numbers(n[n.name == "path" ? "d" : "points"]? || "")
+      nums.each_slice(2).compact_map(&.[1]?).to_a
+    end
+  end
+
+  private def self.band_prim(n : OracleSvg::Node, fm : PlantUML::Render::TextMeasure) : BandPrim
+    names = BAND_GEOM.select { |a| n[a]? }
+    nums = names.flat_map { |a| numbers(n[a]) }
+    letters = n["d"]?.try(&.gsub(/[^A-Za-z]/, "")) || ""
+    if n.name == "text"
+      nums << OracleGeometry.text_length(n, fm)
+    end
+    BandPrim.new("#{n.name} #{n.name == "text" ? n.text.inspect : ""} #{names.join(',')} #{letters}".strip, nums)
+  end
+
+  # nil when two bands pair one to one, every number at CLOSE (each is a
+  # printed number), else the first primitive each side has unmatched.
+  def self.band_difference(oracle : Array(BandPrim), shard : Array(BandPrim)) : String?
+    left = oracle.dup
+    extra = nil
+    shard.each do |p|
+      if i = left.index { |q| q.key == p.key && q.nums.size == p.nums.size && q.nums.zip(p.nums).all? { |u, v| (u - v).abs < CLOSE } }
+        left.delete_at(i)
+      else
+        extra ||= p
+      end
+    end
+    return nil if extra.nil? && left.empty?
+    "the oracle draws #{left.first? || "nothing more"}, the shard #{extra || "nothing more"}"
   end
 end

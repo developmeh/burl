@@ -289,6 +289,33 @@ describe "oracle features" do
     OracleRender.same?(oracle, box.call(99.9995, 50.0010), rect).should be_false
   end
 
+  # The band compare sees a glyph head, which `head_node` cannot (burl-ff's
+  # finding, plan 318's backlog, 2026-10-15). The shard's own SVG for an
+  # actor against itself: equal. Its head's ellipse moved 0.0006 right, its
+  # figure's path one number 0.0006 down, or the footbox's figure dropped:
+  # each a difference, in the band it belongs to. A message's arrow moved
+  # 0.0006 is in neither band, so the bands alone stay equal.
+  it "compares a glyph head primitive by primitive (an actor, burl-ff's finding)" do
+    src = "@startuml\n!pragma teoz true\nactor Al\nparticipant B\nAl -> B : hi\n@enduml"
+    svg = OracleRender.shard_svg(src)
+    heads, feet = OracleRender.bands(svg)
+    heads.map(&.key).should contain(%(ellipse  cx,cy,rx,ry))
+    feet.map(&.key).should contain(%(ellipse  cx,cy,rx,ry))
+    {0, 1}.each { |i| OracleRender.band_difference(OracleRender.bands(svg)[i], OracleRender.bands(svg)[i]).should be_nil }
+    shifted = svg.sub(/cx="23\.5" cy="18\.5"/, %(cx="23.5006" cy="18.5"))
+    shifted.should_not eq(svg)
+    OracleRender.band_difference(heads, OracleRender.bands(shifted)[0]).should_not be_nil
+    bent = svg.sub("M23.5,26.5 L23.5,53.5", "M23.5,26.5 L23.5,53.5006")
+    bent.should_not eq(svg)
+    OracleRender.band_difference(heads, OracleRender.bands(bent)[0]).should_not be_nil
+    footless = svg.sub(/<ellipse cx="23\.5" cy="166\.3418"[^>]*\/>/, "")
+    footless.should_not eq(svg)
+    OracleRender.band_difference(feet, OracleRender.bands(footless)[1]).should_not be_nil
+    moved = svg.sub(%(x1="23.5" x2="52.888" y1="120.7739"), %(x1="23.5006" x2="52.888" y1="120.7739"))
+    moved.should_not eq(svg)
+    {0, 1}.each { |i| OracleRender.band_difference(OracleRender.bands(svg)[i], OracleRender.bands(moved)[i]).should be_nil }
+  end
+
   # Every geometry line of README.md's *Then, for the renderer* -- the
   # ones comparing `<ref>`s, the diagram's size, a label's line count --
   # is defined once in `geometry_steps.cr`, and so answers here.
