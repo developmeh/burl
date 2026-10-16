@@ -631,7 +631,7 @@ describe PlantUML::Render::Layout do
     "@startuml\nA -> B : m\n& A -> C : n\ndestroy B\ndestroy C\n@enduml"                                                                       => "a destroy line after the second message of a parallel pair",
     "@startuml\nA -> B : m\n& A -> C : n\ndestroy C\n@enduml"                                                                                  => "a destroy line after the second message of a parallel pair",
     "@startuml\n!pragma teoz false\nA -> B\n@enduml"                                                                                           => "!pragma teoz false",
-    "@startuml\nA -> B : **bold**\n@enduml"                                                                                                    => "creole or an escape in a label",
+    "@startuml\nA -> B : __u__\n@enduml"                                                                                                       => "creole or an escape in a label",
     "@startuml\nA -> B : --strike--\n@enduml"                                                                                                  => "creole strike-through, a heading or a separator in a label",
     "@startuml\nA -> B : a --s-- b\n@enduml"                                                                                                   => "creole strike-through, a heading or a separator in a label",
     "@startuml\nA -> B : = h\n@enduml"                                                                                                         => "creole strike-through, a heading or a separator in a label",
@@ -641,7 +641,7 @@ describe PlantUML::Render::Layout do
     "@startuml\nA -> B : m\nnote over A : ..\n@enduml"                                                                                         => "creole strike-through, a heading or a separator in a note",
     "@startuml\nA -> B : m\n..........\nA -> B : n\n@enduml"                                                                                   => "creole strike-through, a heading or a separator in a delay",
     "@startuml\nA -> B ++ : x\nreturn a --s-- b\n@enduml"                                                                                      => "creole strike-through, a heading or a separator in a label",
-    "@startuml\nA -> B ++ : x\nreturn **b**\n@enduml"                                                                                          => "creole or an escape in a label",
+    "@startuml\nA -> B ++ : x\nreturn __b__\n@enduml"                                                                                          => "creole or an escape in a label",
     "@startuml\nA -> B : m\nnote over A : --\n@enduml"                                                                                         => "creole strike-through, a heading or a separator in a note",
     "@startuml\nA -> B : m\nnote over A : x\\n---\n@enduml"                                                                                    => "creole strike-through, a heading or a separator in a note",
     "@startuml\nA -> B : m\nref over A : --s--\n@enduml"                                                                                       => "creole strike-through, a heading or a separator in a ref",
@@ -743,9 +743,12 @@ describe PlantUML::Render::Layout do
   # call. Each is refused by name at its own line, in every element kind
   # measured. The controls: what 1.2026.8 itself draws as written is drawn,
   # and as written.
+  # In a label, `//` (and `**`, `<size>`) is drawn now, as 1.2026.8 draws it
+  # (formal-spec 11; `render_creole_spec`), so the label rows here are
+  # forms still outside that subset.
   {
-    {"A -> B : //W//", "creole or an escape in a label", 4},
-    {"A -> B : see http://x.org/a//b", "creole or an escape in a label", 4},
+    {"A -> B : ~~W~~", "creole or an escape in a label", 4},
+    {"A -> B : see [[http://x.org]]", "creole or an escape in a label", 4},
     {"note over A : //W//", "creole or an escape in a note", 4},
     {"participant \"//W//\" as P\nP -> A", "creole or an escape in a participant name", 4},
     {"group //W//\nA -> B\nend", "creole or an escape in a group label", 4},
