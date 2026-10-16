@@ -243,7 +243,6 @@ module PlantUML::Render
         raise Refused.new("a slanted arrow with a circle, a cross, a half head or an underscore", line)
       end
       raise Refused.new("an activation on a message", line) if (m.activation || m.activates? || m.deactivates? || m.creates? || m.destroys?) && !accepts_activation?
-      raise Refused.new("a short message", line) if m.short?
       raise Refused.new("a multicast message", line) unless m.multicast.empty?
       raise Refused.new("a message's stereotype or link", line) if m.stereotype || m.url
       label(m.label, line)

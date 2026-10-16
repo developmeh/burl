@@ -48,9 +48,18 @@ module PlantUML::Render
     end
 
     def end_x(layout : Layout, id : String) : Float64
-      return layout.left_border if id.starts_with?('[')
-      return layout.right_border if id.starts_with?(']')
+      return edge_x(layout, true) if id.starts_with?('[')
+      return edge_x(layout, false) if id.starts_with?(']')
       super
+    end
+
+    # A short message, `?` for the bracket, ends W from the lifeline: the
+    # arrow is the width its constraint reserves, not stretched to the
+    # border (08 §8.6, T175; `CommunicationExoTile.java:255-261`).
+    private def edge_x(layout : Layout, left : Bool) : Float64
+      return left ? layout.left_border : layout.right_border unless @message.short?
+      c = layout.context.column(participant).x
+      left ? c - width(layout.context) : c + width(layout.context)
     end
 
     # The label is aligned as if the edge end were W from the lifeline,
@@ -61,6 +70,7 @@ module PlantUML::Render
     # `A ->] : x` under `right` at 28.473 = 21.473 + 30.877 - 7 - 6.877 -
     # 10, whatever the canvas's width).
     def label_ends(layout : Layout, s : Float64, t : Float64) : {Float64, Float64}
+      return short_label_ends(s, t) if @message.short?
       w = width(layout.context)
       edge = ->(id : String) { id.starts_with?('[') || id.starts_with?(']') }
       sender, target = ends
@@ -76,6 +86,17 @@ module PlantUML::Render
       d1, d2 = drawn_ends(s, t)
       at += left_edge? ? edge_circle_inset("[", d1) : -edge_circle_inset("]", d2)
       {edge.call(sender) ? at : s, edge.call(target) ? at : t}
+    end
+
+    # A short message's label is aligned between the arrow's own ends, as
+    # a message between two lifelines is (textDeltaX 0), and a circle at
+    # its edge end moves that end in with the arrow (08 §8.6; T175 s11,
+    # s25, s36).
+    private def short_label_ends(s : Float64, t : Float64) : {Float64, Float64}
+      d1, d2 = drawn_ends(s, t)
+      lo = {s, t}.min + (left_edge? ? edge_circle_inset("[", d1) : 0.0)
+      hi = {s, t}.max - (left_edge? ? 0.0 : edge_circle_inset("]", d2))
+      {lo, hi}
     end
   end
 end
