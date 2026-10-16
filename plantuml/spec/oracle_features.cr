@@ -294,6 +294,56 @@ describe "oracle features" do
     e.message.not_nil!.should contain("the pages: the oracle draws 2, the shard 1")
   end
 
+  # Each arrow's own shapes, its head polygons and shaft lines, are compared
+  # primitive by primitive at CLOSE (`OracleRender.compare_page`, lane-puml-
+  # f1arrow, 2026-10-16). The arrow ref is the box round them, so a shape
+  # inside the box, as a leftward shaft's start is under its head (x1 26.473
+  # under a tip at 22.473), could move and every page still passed. Every head
+  # family, every shape of message 1 moved 0.6 by its first number, one at a
+  # time: each move must reach a shape of message 1, and each must fail. A
+  # move the reader still groups fails naming message 1 (its arrow box, or a
+  # shape inside it in "message 1's shapes"); one that parts a shape from its
+  # arrow fails in the reader.
+  it "fails on any of an arrow's own shapes moved, in every head family" do
+    inside = Hash(String, Int32).new(0)
+    {"B -> A", "B ->> A", "B -\\ A", "B -// A", "B <-> A", "B \\\\- A", "B --> A",
+     "B ->x A", "B o-> A", "B o<->o A", "A -> A", "[-> A", "A ->]", "A -> B"}.each do |body|
+      src = "@startuml\n!pragma teoz true\nparticipant A\nparticipant B\n#{body} : m\n@enduml"
+      d = PlantUML.parse(src)
+      svg = OracleRender.shard_svg(src)
+      OracleRender.compare_page(svg, svg, d, nil)
+      g = OracleGeometry.new(OracleSvg.parse(svg), d)
+      fm = PlantUML::Render::TableMeasure.default
+      own = g.message(1).shapes.map { |x| OracleRender.band_prim(x, fm).to_s }
+      own.should_not be_empty
+      hits = 0
+      svg.scan(/<(?:line|polygon) [^>]*>/).each do |m|
+        tag = m[0]
+        moved_tag = tag.sub(/((?:x1|points)=")([\d.]+)/) { "#{$1}#{($2.to_f + 0.6).round(4)}" }
+        moved = svg.sub(tag, moved_tag)
+        h = OracleGeometry.new(OracleSvg.parse(moved), d)
+        begin
+          shapes = h.message(1).shapes.map { |x| OracleRender.band_prim(x, fm).to_s }
+        rescue GeometrySteps::Failure
+          hits += 1
+          expect_raises(GeometrySteps::Failure, /groups the SVG's arrow shapes/) { OracleRender.compare_page(svg, moved, d, nil) }
+          next
+        end
+        next if shapes == own
+        hits += 1
+        e = expect_raises(OracleSteps::Failure, /message 1/) { OracleRender.compare_page(svg, moved, d, nil) }
+        inside[body] += 1 if e.message.not_nil!.includes?("message 1's shapes")
+      end
+      {body, hits}.should eq({body, own.size})
+    end
+    # Measured: each family but `->x` has a shape inside its arrow box (the
+    # leftward shaft start under its head, both of a `<->`, a self-loop's
+    # legs, ...), which only "message 1's shapes" sees. `->x` draws one shape,
+    # its shaft, its box exactly; its `x` is a decoration, compared above.
+    inside.reject("B ->x A").values.should_not contain(0)
+    inside.size.should eq(13)
+  end
+
   it "reads an x- or o-decorated arrow as one message, and the next as another" do
     {"A <-x B\nA -> B : two", "A o<->o B\nA -> B : two", "A <->x B\nA -> B : two"}.each do |body|
       src = "@startuml\n!pragma teoz true\n#{body}\n@enduml"

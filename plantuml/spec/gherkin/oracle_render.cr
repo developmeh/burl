@@ -331,6 +331,16 @@ module OracleRender
         raise OracleSteps::Failure.new("message #{n}'s decorations: #{why}")
       end
     end
+    # And each message's own shapes, its head polygons and shaft lines, shape
+    # by shape at CLOSE. The arrow ref is their box, which cannot see a shape
+    # inside it: a leftward shaft's start is under its head (x1 26.473 under a
+    # tip at 22.473), and moved 0.6 every page passed (lane-puml-f1arrow,
+    # 2026-10-16). Paint is not in the key, as in a band.
+    numbers.each do |n|
+      if why = band_difference(o.message(n).shapes.map { |x| band_prim(x, fm) }, s.message(n).shapes.map { |x| band_prim(x, fm) })
+        raise OracleSteps::Failure.new("message #{n}'s shapes: #{why}")
+      end
+    end
   end
 
   # Each axis of two boxes, compared as `PRINTED` says the SVG prints it:
