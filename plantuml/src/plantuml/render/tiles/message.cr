@@ -66,8 +66,19 @@ module PlantUML::Render
     end
 
     def height(ctx : Context) : Float64
-      base = label_height(ctx) + TILE_EXTRA
+      base = label_height(ctx) + TILE_EXTRA + drops(ctx).sum
       ([base] + ROW_HOOKS.compact_map(&.call(ctx, self))).max
+    end
+
+    # A5d: how far a slanted arrow's left and right ends drop on the picture
+    # (`ArrowEnds.drops`); none for a level arrow, or an edge message (whose
+    # grammar takes no `(N)`).
+    def drops(ctx : Context) : {Float64, Float64}
+      n = @message.arrow.inclination
+      return {0.0, 0.0} if n == 0 || is_a?(ExoMessageTile)
+      sender, target = ends
+      d1, d2 = drawn_ends(ctx.column(sender).index.to_f, ctx.column(target).index.to_f)
+      ArrowEnds.drops(d1, d2, n)
     end
 
     def contact(ctx : Context) : Float64
@@ -116,10 +127,21 @@ module PlantUML::Render
       left, right = s <= t ? {sender, target} : {target, sender}
       x0 += edge_circle_inset(left, d1)
       x1 -= edge_circle_inset(right, d2)
-      shaft, marks = ArrowEnds.between(x0, x1 - x0, y, d1, d2, MessageTile.strict?(ctx))
+      inc1, inc2 = drops = drops(ctx)
+      shaft, marks = ArrowEnds.between(x0, x1 - x0, y, d1, d2, MessageTile.strict?(ctx), drops)
       label_top = below ? y + BELOW_GAP : top + LABEL_TOP
       runs, box = label_runs(ctx, label_top, label_ends(layout, s, t), ArrowEnds.direction(d1, d2))
-      MessageDraw.new(@message, y, shaft, marks, @message.arrow.style.dotted?, runs, box)
+      # A5d's shaft: from the level end to the dropped one, the left drop
+      # first (`ComponentRoseArrow.java:157-162`): to the left end itself,
+      # or to the right head's tip.
+      line = if inc1 != 0.0
+               {shaft[1], y, x0, y + inc1}
+             elsif inc2 != 0.0
+               {shaft[0], y, x1 - 2, y + inc2}
+             else
+               {shaft[0], y, shaft[1], y}
+             end
+      MessageDraw.new(@message, y, shaft, marks, @message.arrow.style.dotted?, runs, box, line, y + inc2)
     end
 
     # The ends as drawn, left then right: the sender's and the receiver's,
@@ -216,7 +238,10 @@ module PlantUML::Render
     def self.check(m : Message) : Nil
       a = m.arrow
       line = m.line_number
-      raise Refused.new("a slanted arrow", line) unless a.inclination == 0
+      # A5d draws a slant on plain, filled and async heads only (T176).
+      if a.inclination != 0 && (a.left_circle? || a.right_circle? || {a.left_head, a.right_head}.any? { |h| h.cross? || h.circle? || h.half_top? || h.half_bottom? || h.thin_half_top? || h.thin_half_bottom? } || a.raw.includes?('_'))
+        raise Refused.new("a slanted arrow with a circle, a cross, a half head or an underscore", line)
+      end
       raise Refused.new("an activation on a message", line) if (m.activation || m.activates? || m.deactivates? || m.creates? || m.destroys?) && !accepts_activation?
       raise Refused.new("a short message", line) if m.short?
       raise Refused.new("a multicast message", line) unless m.multicast.empty?
@@ -256,8 +281,17 @@ module PlantUML::Render
     getter labels : Array(TextRun)
     # The invisible rect a padded label draws (`MessageLabel#box`).
     getter label_box : Rect?
+    # The shaft as drawn, {x1, y1, x2, y2}: level at `y` along `shaft`,
+    # unless the arrow is slanted (A5d).
+    getter line : {Float64, Float64, Float64, Float64}
+    # Where both lifelines step their bars: `y`, or a slanted arrow's
+    # `y + inc2` (A5d, `CommunicationTile.onGaugeResolved`).
+    getter step_y : Float64
 
-    def initialize(@message, @y, @shaft, @marks, @dotted, @labels, @label_box = nil)
+    def initialize(@message, @y, @shaft, @marks, @dotted, @labels, @label_box = nil,
+                   line : {Float64, Float64, Float64, Float64}? = nil, step_y : Float64? = nil)
+      @line = line || {@shaft[0], @y, @shaft[1], @y}
+      @step_y = step_y || @y
     end
 
     # The receiver's filled head's points, tip second, if it has one.
