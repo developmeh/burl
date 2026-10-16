@@ -1308,24 +1308,14 @@ module Burl
 
       # Whichever modal panel is currently covering the tree, or `nil`.
       #
-      # Every one of them is listed, not just the file browser, even
-      # though the
-      # `PopupMenu` panels fill themselves with `Palette.background` and the
-      # settings panel is narrow enough that row text still peeks out
-      # from under it today. "A panel is drawn over this row, so the
-      # row's own ink rules don't apply to it" is either true of a
-      # covering panel or it isn't; making it depend on which panel, or
-      # on how wide the text under it happens to be, is how a rule
-      # quietly stops meaning anything.
-      #
-      # `ContextMenu` was the one mode with no arm here, and never had
-      # one (ticket #73). The gap did not show up as a failure, it showed
-      # up as a scenario written around it: `context-menu-open` opens the
-      # menu low on the *last* row and says so in its comment, because a
-      # menu laid over a row's text would have been asserted to be that
-      # row's own ink. It is also the overlay most likely to land on a
-      # row, being the only one whose position the user chooses -- it
-      # opens under the pointer, and the pointer was on a row.
+      # Every covering panel counts, whatever its fill or width: "a panel
+      # is drawn over this row, so the row's own ink rules don't apply to
+      # it" holds for all of them, or the rule stops meaning anything.
+      # Which mode covers what is `#mode_answer`'s exhaustive `case`
+      # (`app_kit.cr`), read here through `#modal_overlay`. A covering
+      # mode that answered no overlay would have its panel's ink asserted
+      # as the row's own. The context menu is the panel most likely to
+      # land on a row, since it opens under the pointer (#73).
       private def modal_overlay_bounds : Tuple(Int32, Int32, Int32, Int32)?
         modal_overlay.try &.last
       end
