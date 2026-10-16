@@ -1,0 +1,7 @@
+@startuml
+skinparam sequencebox<<st>>BackgroundColor #FF0000
+box "Box" <<(C,#00FF00) st>>
+participant A
+end box
+A -> B : m
+@enduml

@@ -32,4 +32,23 @@ module PlantUML::Render
       end
     end
   end
+
+  # A box's inline colour, here beside its title to keep `frame.cr` under
+  # burl-shape's 500 lines (RND-3a).
+  class BoxFrame
+    # A box's inline `#colour` as the fill it draws, nil when none is
+    # written: over its stereotype's `BackgroundColor` and `sequenceBox…`
+    # (`box "Box" <<st>> #lightblue` draws `#ADD8E6` under
+    # `sequencebox<<st>>BackgroundColor #FF0000`; plan 318 note 549, `s08`,
+    # `w3`, `w6`), the stroke and title untouched. Refused by name, as a
+    # note's are (`NoteTile.colour`): a gradient (`w5` draws a `url(#…)`
+    # fill) and an alpha (`w4`, unmeasured).
+    def self.colour(box : Box) : String?
+      v = box.color || return nil
+      ln = box.line_number
+      raise Refused.new("a box's gradient #{v}", ln) if v.lchop('#').matches?(/[-|\/\\]/)
+      raise Refused.new("a box's colour with alpha #{v}", ln) if v.lchop('#').matches?(/\A[0-9A-Fa-f]{8}\z/)
+      Colour.parse(v, "a box's colour", ln)
+    end
+  end
 end

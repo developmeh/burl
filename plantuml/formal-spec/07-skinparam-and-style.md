@@ -491,7 +491,7 @@ class below.
 | `SequenceGroupBorderColor`, `…BackgroundColor`, `…BodyBackgroundColor`, `sequenceGroupBorderThickness`, `SequenceGroupFontColor`, `…HeaderFontColor` (6) | frame, tab and else line; the tab's fill; a body rect filled and stroked in the colour, drawn before the lifelines (an element added, none moved); the frame only (the tab keeps 1.5); the `[label]` and else text; the tab's name |
 | `sequenceDivider…` BackgroundColor, BorderColor, BorderThickness, FontColor (4) | both rects; the two rules and the box; N on the box and N/2 on the rules |
 | `SequenceReference…` BorderColor, BackgroundColor, HeaderBackgroundColor, FontColor (4) | frame and tab; the frame's fill (`none` by default); the tab's fill; both texts |
-| `SequenceBox…` BackgroundColor, BorderColor, FontColor (3) | the box |
+| `SequenceBox…` BackgroundColor, BorderColor, FontColor (3) | the box's fill, its stroke and its title; `sequencebox<<st>>…` the same for a box with that stereotype (RND-3a, below) |
 | `legend…` BackgroundColor, BorderColor, FontColor, BorderThickness, BorderRoundCorner (5) | the legend; rx = N/2 |
 | `BackgroundColor` (1) | the SVG's `background:`; any colour but white also draws a canvas-sized rect first (an element added); `transparent` drops `background:` |
 | `defaultFontColor` (1) | every text |
@@ -534,6 +534,33 @@ forms, and the note is placed exactly as without it (so
 text, on both); and 1.2026.8's page separator stays `#181818` under
 `sequenceNewpageSeparatorColor` and every other colour key measured, and
 turns `#E7E7E7` only under `monochrome reverse`.
+
+**A box's stereotype** (plan 318 RND-3a, note 549; measured 2026-10-16
+on 1.2026.8, `o8/boxst-*`, T177 in 08). `box "Box" <<st>>` draws exactly
+what `box "Box"` draws: the stereotype is never drawn and moves nothing.
+It selects the box's colours (`Doll.getUsedStyles`):
+- `sequencebox<<st>>BackgroundColor`, `BorderColor` and `FontColor`
+  fill the frame, stroke it and colour the title, flat or in a block;
+- of a box's several stereotypes (C4 writes two, `<<x_boundary>><<boundary>>`)
+  **the first written in the box line wins** a property both set, in
+  either skinparam order, and the properties merge across them;
+- a qualified key beats `sequenceBox…` in either order, an inline
+  `#colour` beats both for the fill (and goes through `monochrome`), and
+  `participant<<st>>` and `sequencebox<<st>>` keys never reach each other;
+- a label matches case-insensitively, blanks trimmed, with its `_` and `.`
+  dropped as the key's are (`<<container_boundary>>`; the same holds for a
+  participant's stereotype, which the shard missed until RND-3a); a
+  spotted label `<<(C,#…) st>>` matches nothing.
+
+**No change, on a box: 11, accepted and ignored.** `sequencebox<<st>>`
+`BorderStyle`, `StereotypeFontColor`, `StereotypeFontSize`,
+`BorderThickness`, `RoundCorner`, `FontSize` and `FontStyle`, and
+unqualified `sequenceBoxBorderStyle`, `BorderThickness`, `RoundCorner` and
+`FontSize`: each set alone at a contrasting value, on a box with one
+stereotype and with two, byte for byte the plain box (and `BorderStyle`
+dashed, dotted and bold in RND-1, note 512). Unqualified
+`sequenceBoxStereotypeFontColor` and `sequenceBoxFontStyle` are not
+measured and stay refused.
 
 **Geometric: 4.** `actorBorderThickness` grows the actor glyph (+7 down
 at 4); `noteTextAlignment right` moves note text; `noteFontStyle bold`

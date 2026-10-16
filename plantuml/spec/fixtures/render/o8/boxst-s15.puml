@@ -1,0 +1,8 @@
+@startuml
+skinparam sequencebox<<st>>StereotypeFontColor #FF0000
+skinparam sequencebox<<st>>StereotypeFontSize 30
+box "Box" <<st>>
+participant A
+end box
+A -> B : m
+@enduml

@@ -1,0 +1,14 @@
+@startuml
+skinparam sequencebox<<person>> {
+  StereotypeFontColor #FF0000
+  BorderStyle dotted
+}
+skinparam sequencebox<<boundary>> {
+  StereotypeFontColor #00FF00
+  BorderStyle bold
+}
+box "Box" <<person>><<boundary>>
+participant A
+end box
+A -> B : m
+@enduml

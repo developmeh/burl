@@ -1,0 +1,5 @@
+@startuml
+skinparam participantBackgroundColor<<my.st>> #FF0000
+participant A <<my.st>>
+A -> B : m
+@enduml

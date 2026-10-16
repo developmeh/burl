@@ -237,8 +237,19 @@ module PlantUML::Render
 
     # ---- boxes and legends
 
-    getter box : DL::Paint { DL::Paint.new(fill: @skin.colour!("box", S::FILL), stroke: stroke("box", 0.5)) }
-    getter box_font : DL::Colour { font("box") }
+    # A box's frame and title: by its stereotypes (`sequencebox<<st>>`,
+    # the first of them that sets a role, then `sequenceBox…`), with its
+    # inline `#colour` filling it over both (RND-3a; `Doll.getUsedStyles`,
+    # measured in plan 318 note 549). An inline colour goes through
+    # `monochrome` too (`#FF0000` draws `#4C4C4C`).
+    def box(stereotype : String? = nil, colour : String? = nil) : DL::Paint
+      DL::Paint.new(fill: colour ? @skin.mono(colour) : @skin.colour!("box", S::FILL, stereotype), stroke: stroke("box", 0.5, nil, stereotype))
+    end
+
+    def box_font(stereotype : String? = nil) : DL::Colour
+      font("box", stereotype)
+    end
+
     getter box_radius : Float64? { radius("box", nil) }
     getter legend : DL::Paint { DL::Paint.new(fill: @skin.colour!("legend", S::FILL), stroke: stroke("legend", width("legend"))) }
     getter legend_font : DL::Colour { font("legend") }

@@ -198,13 +198,14 @@ module PlantUML::Render
       backgroundcolor defaultfontcolor roundcorner monochrome participant))
 
     # Whether the shard draws `key` (as written). A `<<stereotype>>`
-    # qualifies only a participant kind's own keys, as `addMagic` makes
-    # them; on any other key it is not drawn.
+    # qualifies a participant kind's own keys, as `addMagic` makes them,
+    # and a box's (`sequencebox<<st>>`, RND-3a, plan 318 note 549); on any
+    # other key it is not drawn.
     def self.drawn?(key : String) : Bool
       k = Skinparam.normalize(key)
       if m = /\A(.*)<<.*>>\z/.match(k)
         k = m[1]
-        return false unless KINDS.any? { |kind| k.starts_with?(kind) }
+        return false unless KINDS.any? { |kind| k.starts_with?(kind) } || k.starts_with?("sequencebox")
       end
       DRAWN.includes?(k)
     end
@@ -235,8 +236,24 @@ module PlantUML::Render
                 databasediagonalcorner entitydiagonalcorner hnotediagonalcorner rnotediagonalcorner
                 notediagonalcorner rnotestereotypefontcolor sequencenewpageseparatorcolor)
 
+    # A box's keys that draw nothing in 1.2026.8, under a stereotype as
+    # well as without one: each set alone at a contrasting value, on a box
+    # with one stereotype and with two, the SVG byte for byte the plain
+    # one's (plan 318 note 549, `s15` `s21` `s22` `s27` `s28` `u1`-`u3`;
+    # `BorderStyle` dashed, dotted and bold also in note 512, RND-1). A
+    # box's stereotype is never drawn, so its stereotype keys have nothing
+    # to reach. The unqualified `sequenceBoxStereotypeFont…` and
+    # `sequenceBoxFontStyle` are not measured and stay refused.
+    BOX_IGNORED        = %w(borderstyle borderthickness roundcorner fontsize)
+    BOX_STEREO_IGNORED = BOX_IGNORED + %w(stereotypefontcolor stereotypefontsize fontstyle)
+
     def self.ignored?(key : String) : Bool
-      IGNORED.includes?(Skinparam.normalize(key))
+      k = Skinparam.normalize(key)
+      if m = /\Asequencebox(.*)<<.*>>\z/.match(k)
+        return BOX_STEREO_IGNORED.includes?(m[1])
+      end
+      return true if (m = /\Asequencebox(.*)\z/.match(k)) && BOX_IGNORED.includes?(m[1])
+      IGNORED.includes?(k)
     end
 
     # Every drawn key's value read as its role reads it, so a value no role
@@ -320,9 +337,14 @@ module PlantUML::Render
     end
 
     # A stereotype's labels as a qualified key names them, in order:
-    # `<<A>> <<B>>` (kept by the parser as `A>> <<B`) is `a` and `b`.
+    # `<<A>> <<B>>` (kept by the parser as `A>> <<B`) is `a` and `b`. A
+    # label loses its `_` and `.` as the key's does (`Skinparam.normalize`):
+    # 1.2026.8 matches `participantBackgroundColor<<my_st>>`, and
+    # `<<myst>>` too, to `participant A <<my_st>>` (burl-44, 2026-10-16;
+    # until RND-3a the shard drew that participant unfilled, a wrong
+    # picture). C4's `<<container_boundary>>` is one such label.
     def self.labels(stereotype : String) : Array(String)
-      "<<#{stereotype}>>".scan(/<<(.*?)>>/).map(&.[1].strip.downcase)
+      "<<#{stereotype}>>".scan(/<<(.*?)>>/).map(&.[1].strip.downcase.gsub(/[_.]/, ""))
     end
 
     # A colour role, through `monochrome`: the hex (or `none`) to draw.

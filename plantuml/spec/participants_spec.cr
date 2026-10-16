@@ -232,9 +232,12 @@ describe "PlantUML participants (area 02)" do
       b.enclosure.not_nil!.parent.should be d.participant?("A").not_nil!.enclosure
     end
 
+    # A bare label is `CommandBoxStart`'s NAME2, `[^#]+`, its blank before
+    # the `#colour` kept: 1.2026.8 sizes the title with it (plan 318 note
+    # 549, `w6`, RND-3a).
     it "closes a box with endbox and reads a bare label (T45)" do
       d = parse("@startuml\nbox Plain Label #red\nparticipant A\nendbox\nA -> B\n@enduml")
-      d.participant?("A").not_nil!.box.should eq "Plain Label"
+      d.participant?("A").not_nil!.box.should eq "Plain Label "
       d.participant?("B").not_nil!.box.should be_nil
       d.renderable?.should be_true
     end
