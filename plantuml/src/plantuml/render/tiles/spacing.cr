@@ -32,15 +32,17 @@ module PlantUML::Render
       ctx.measure.width(@divider.text, ctx.font_size(nil, DIVIDER_SIZE), bold: true)
     end
 
-    # tw': the text as the oracle sizes the box, with one more space, and
-    # the trailing spaces it keeps (`Divider#kept_spaces`; probes v0-v6,
-    # burl-ff's u8f `== sect  ==`, 2026-10-11).
+    # tw': the text as the oracle sizes the box, with the trailing spaces
+    # the label keeps (`Divider#kept_spaces`) and no more
+    # (`ComponentRoseDivider.java:88-99` measures the label as written;
+    # 08 T142: `==tight==` 44.8 and `==tight ==` 48.18 on 1.2026.8, and
+    # probes v0-v6, burl-ff's u8f `== sect  ==`, 2026-10-11).
     # Under `skinparam padding N` (`TextPadding`) the text's block, and so
     # the box, is 2N wider and taller, the text N further in (measured
     # 2026-10-15 on 1.2026.8: `== div ==` 36.552 x 25.706 at 0, 46.552 x
     # 35.706 at 5).
     private def boxed_width(ctx : Context) : Float64
-      text_width(ctx) + (1 + @divider.kept_spaces) * ctx.measure.width(" ", ctx.font_size(nil, DIVIDER_SIZE)) + 2 * TextPadding.of(ctx.diagram)
+      text_width(ctx) + @divider.kept_spaces * ctx.measure.width(" ", ctx.font_size(nil, DIVIDER_SIZE)) + 2 * TextPadding.of(ctx.diagram)
     end
 
     def extent(ctx : Context) : {Float64, Float64}?

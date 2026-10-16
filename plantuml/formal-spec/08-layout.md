@@ -778,7 +778,7 @@ makes a frame 183.219 wide, not the 186.219 the padding would give.
 
 | element | tile height | x extent | citation, transcript |
 |---|---|---|---|
-| `== text ==` divider | `lh + 8 + 20` (13 pt bold, padding 4) | the whole diagram, border to border; its own width `tw + 8 + 30` can widen the diagram (the oracle measures the text with one extra space, 3.38 more than `len`: T43 is 60.773 + 3.38 = 64.153 wide) | `DividerTile.java:86-119`, `ComponentRoseDivider.java:67, 129-136`, `plantuml.skin:179-187`; T43 |
+| `== text ==` divider | `lh + 8 + 20` (13 pt bold, padding 4) | the whole diagram, border to border; its own width `tw + 8 + 30` can widen the diagram (the oracle measures the label as `CommandDivider`'s greedy group keeps it, trailing spaces included and drawn trimmed: T43's `== ... ==` keeps one, 60.773 + 3.38 = 64.153 wide; `==tight==` keeps none and is the text alone, T142) | `CommandDivider.java:56-62, 84`, `DividerTile.java:86-119`, `ComponentRoseDivider.java:67, 88-99, 129-136`, `plantuml.skin:179-187`; T43 |
 | `...` delay | `lh + 8 + 20` with the 11 pt label, `28` bare | label centred between the first and last lifelines (its x extent is `middle(first, last) ± w / 2`, `w` the label's width and none bare, `DelayTile.getMinX`/`getMaxX`: a long label grows the canvas, and a group's frame takes the extent in, 16 outside it; measured 2026-10-05, alike under 1.2026.3 and 1.2026.8: a 186.757 label between two lifelines starts at the canvas margin (x 10, canvas 207), and a bare one in a `loop` over four columns frames at their middle - 16. Every lifeline breaks over the tile, dotted between two titled pieces, T44. *D1, 2026-10-05:* `w` is the label as written, spaces and all, and the label is drawn without the spaces at either end, from where it would have started (`... 5 minutes later ...` reserves 83.6214 and draws 77.9014, 2.86 in); U+00A0 is kept; a label of spaces alone is drawn untrimmed, as U+00A0; `......` is bare; a tab is refused, since `...\ttab\t...` draws at the middle exactly. Text art keeps the spaces, so the parser does too) | `DelayTile.java:76-131`, `ComponentRoseDelayText.java:54, 73-80`; T44 |
 | `\|\|\|` gap | 25 | none | `HSpaceTile.java:73-75`, `SequenceDiagram.java:278-279`; T45 |
 | `\|\|N\|\|` gap | N | none | T45 |
@@ -8465,6 +8465,15 @@ Both versions draw the scenario's `B -> B` / `loop` / `C -> B` / `group` / `D ->
 ### T142. A divider is sized with the trailing spaces it keeps
 
 `== sect ==` boxes "sect" plus one space (43.497), and each further space before the closing `==` widens the box by a space (46.877, 50.257, 53.637 for two, three, four). Leading spaces count for nothing. The text is drawn trimmed, at the same x. Both versions agree (probes v0-v6, 2026-10-11). **Before 2026-10-11 the shard trimmed the spaces before sizing** (burl-ff's u8f `== sect  ==`, with or without any activation).
+
+**The space counted is the label's own, not one added** (corrected 2026-10-15, plan 318, lane-puml-divider; corpus c0494). Every v0-v6 probe had a space before the closing `==`, which is why "plus one space" fit them. The rule in the source (v1.2026.8 / `149874a`): `CommandDivider`'s regex is `==`, spaces, a greedy `(.*)`, spaces, `==` (`CommandDivider.java:56-62`). The greedy group keeps every trailing space and the leading spaces go to the first spaces. The label goes to the divider as written (`Display.getWithNewlines`, `:84`). `ComponentRoseDivider` sizes its box as `getTextWidth + 6` from that label (`ComponentRoseDivider.java:88-99`) and draws the text trimmed. So the box is the text plus its trailing spaces, and a label with none is the text alone. Measured on the 1.2026.8 jar, 1.2026.3 alike, the box's width (`A -> B : m1` / the divider / `A -> B : m3`):
+- `==tight==` 44.8 and `== tight==` 44.8: the text, 30.8, + 14.
+- `==tight ==` 48.18, one space more (3.38).
+- `== spaced ==` 62.9: `spaced` (45.52) + one space + 14.
+- `==  two  ==` 44.755: `two` (23.995) + two spaces + 14.
+- `==a b==` 33.481, at x 26.567: `a b` (19.481) + 14.
+- `==   lead==` 41.599 at x 22.507, as `==lead==`: the leading spaces go to the first `spaces`, and a box narrower than the diagram is centred. `==   lead   ==` 51.739, three spaces more.
+Until this, the shard sized every divider with at least one space, so `==tight==`, `== tight==`, `==a b==`, `==lead==` and `==   lead==` were 3.38 too wide (48.18, 48.18, 36.86, 44.979, 44.979).
 
 ### T143. A destroy after a gap
 
