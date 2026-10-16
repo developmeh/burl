@@ -218,7 +218,6 @@ module PlantUML::Render
       line = m.line_number
       raise Refused.new("a slanted arrow", line) unless a.inclination == 0
       raise Refused.new("an activation on a message", line) if (m.activation || m.activates? || m.deactivates? || m.creates? || m.destroys?) && !accepts_activation?
-      raise Refused.new("a short message", line) if m.short?
       raise Refused.new("a multicast message", line) unless m.multicast.empty?
       raise Refused.new("a message's stereotype or link", line) if m.stereotype || m.url
       label(m.label, line)

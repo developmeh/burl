@@ -221,3 +221,48 @@ describe "a return answering a message with an arrow head other than ->" do
     ArrowEndsSpec.svg(ArrowEndsSpec.body("A ->> A ++ : m\nreturn r")).should start_with("<svg ")
   end
 end
+
+# Plan 318: a short message, `?` for the edge's bracket, is the edge
+# message drawn W from the lifeline instead of out to the border (08
+# §8.6, T175). The transcripts are read out of 08, as T151's are.
+describe "a short message (08 §8.6, T175)" do
+  it "reads eleven T175 transcripts out of 08" do
+    ArrowEndsSpec.transcripts("T175").map(&.name).should eq(%w(s01 s02 s03 s04 s23 s16 s11 s25 s29 s27 s36))
+  end
+
+  ArrowEndsSpec.transcripts("T175").each do |t|
+    it "draws every primitive of #{t.name} (T175) as 1.2026.8 does, and nothing else" do
+      want = t.geometry.compact_map { |l| ArrowEndsSpec.transcript_line(l) }
+      got = ArrowEndsSpec.prims(t.source)
+      want.size.should eq(got.size)
+      left = got.dup
+      want.each do |w|
+        i = left.index { |g| ArrowEndsSpec.close?(g, w) }
+        fail "T175 #{t.name}: the shard draws no #{w.inspect}; it draws #{left.inspect}" unless i
+        left.delete_at(i)
+      end
+    end
+  end
+
+  # The shaft of the one message in `participant A` / `participant B` /
+  # `body`: its line, the lifelines left out.
+  shaft = ->(body : String) do
+    ArrowEndsSpec.prims(ArrowEndsSpec.body("participant A\nparticipant B\n#{body}")).find! { |l| l.starts_with?("line ") && !l.includes?("dashed") }
+  end
+
+  it "ends a found short message W from the lifeline, where the bracket form runs to the border (T175 s01, s23; probes x40, x41)" do
+    shaft.call("?-> B : in").should eq("line 19.108,75.774 -> 48.496,75.774")
+    shaft.call("[-> B : in").should eq("line 10,75.774 -> 48.496,75.774")
+  end
+
+  it "moves the label in with a circle at the stub's end, by its inset 6 (T175 s11; probes x38, x39)" do
+    label = ->(a : String) { ArrowEndsSpec.prims(ArrowEndsSpec.body("participant A\nparticipant B\n#{a} B : m")).find!(&.ends_with?(" m")).split[1] }
+    {label.call("?o->"), label.call("?->")}.should eq({"x=31.341", "x=25.341"})
+  end
+
+  it "still refuses one inside a group, as an edge message in a group is refused (T175 s19, s26)" do
+    expect_raises(PlantUML::Render::Refused, /an end that is not a participant/) do
+      ArrowEndsSpec.svg(ArrowEndsSpec.body("participant A\ngroup g\n?-> A : in\nend"))
+    end
+  end
+end
