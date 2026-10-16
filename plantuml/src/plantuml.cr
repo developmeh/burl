@@ -1,5 +1,6 @@
 require "./plantuml/version"
 require "./plantuml/types"
+require "./plantuml/preproc"
 require "./plantuml/unsupported"
 require "./plantuml/participants"
 require "./plantuml/arrows"

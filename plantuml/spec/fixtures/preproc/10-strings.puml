@@ -1,0 +1,4 @@
+@startuml
+A -> B : %strlen("hello") %strpos("hello", "l") %substr("hello", 1, 3) %substr("hello", 2)
+A -> B : %lower("HeLLo") %intval("42") %chr(65)
+@enduml

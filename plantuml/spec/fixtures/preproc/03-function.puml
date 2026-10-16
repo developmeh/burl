@@ -1,0 +1,9 @@
+@startuml
+!function $double($v)
+!return $v + $v
+!endfunction
+!function $name()
+!return "N"
+!end function
+A -> B : $double(4) $name()
+@enduml

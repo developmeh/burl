@@ -1,0 +1,5 @@
+@startuml
+A -> B : from part
+A -> B : from part
+A -> B : from part
+@enduml

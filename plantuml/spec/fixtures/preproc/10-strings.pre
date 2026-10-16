@@ -1,0 +1,4 @@
+@startuml
+A -> B : 5 2 ell llo
+A -> B : hello 42 A
+@enduml

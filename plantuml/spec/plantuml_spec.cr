@@ -480,8 +480,11 @@ describe PlantUML do
 
   describe "what it refuses" do
     it "names the preprocessor directive it will not run" do
+      d = parse("!theme plain\nAlice -> Bob : x")
+      d.unsupported.map(&.construct).should eq ["!theme"]
+      d.unsupported.first.reason.should eq PlantUML::Unsupported::Reason::Preprocessor
       d = parse("!include common.puml\nAlice -> Bob : x")
-      d.unsupported.map(&.construct).should eq ["!include"]
+      d.unsupported.map(&.construct).should eq ["an !include of a local file where no files can be read (common.puml)"]
       d.unsupported.first.reason.should eq PlantUML::Unsupported::Reason::Preprocessor
     end
 
@@ -496,7 +499,7 @@ describe PlantUML do
       u = d.unsupported.first
       u.line_number.should eq 2
       u.source.should eq "!define FOO 1"
-      u.message.should contain "burl does not run the PlantUML preprocessor: !define"
+      u.message.should contain "not in burl's preprocessor subset: !define"
     end
 
     it "is not renderable when anything in it is unsupported" do

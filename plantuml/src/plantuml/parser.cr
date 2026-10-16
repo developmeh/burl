@@ -18,6 +18,11 @@ module PlantUML
       @opened = false
       @closed = false
       @box = nil.as(Box?)
+      # The expanded line's source line, by index, when the preprocessor
+      # ran (09 S12); and the line it refused, if it refused one.
+      @origins = nil.as(Array(Int32)?)
+      @preproc_refused = nil.as(Int32?)
+      @preproc_called = Set(String).new
     end
 
     def parse : Diagram
@@ -32,7 +37,7 @@ module PlantUML
       # 2026-10-11: `A –> B : x` is an arrow, `...d–e...` reads as
       # `...d-e...`, and of 712 codepoints in a label only U+2013 is drawn
       # differently in text art).
-      complete = read_frame(@source.lines.map { |l| l.lchop('\u{FEFF}').tr("–", "-") })
+      complete = read_frame(preprocess(@source.lines.map { |l| l.lchop('\u{FEFF}').tr("–", "-") }))
       autonumber_refuse_unstarted_resumes
       refuse_activation_errors
 
@@ -43,6 +48,7 @@ module PlantUML
         hides: @hides,
         legend: @legend, legend_vertical: @legend_vertical, legend_horizontal: @legend_horizontal,
         legend_line: @legend_line, heading_lines: @heading_lines,
+        preprocessor_calls: @preproc_called,
       )
     end
 

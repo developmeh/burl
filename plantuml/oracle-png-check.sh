@@ -30,7 +30,9 @@ limit=0.0005
 export MAGICK_THREAD_LIMIT=1
 mkdir -p "$work/forced"
 crystal build src/plantuml_cli.cr -o "$work/shard"
-cp -r src "$work/forced/src"
+# The forced copy needs every directory the build reads at compile time:
+# `src/` and the bundled `stdlib/` that `preproc.cr` reads (09 S12).
+cp -r src stdlib "$work/forced/"
 shape="$work/forced/src/plantuml/pdf/shape.cr"
 perl -0pi -e 's/(def self\.shaped\?\(text : String\) : Bool\n)/$1      return true\n/' "$shape"
 if cmp -s "$shape" src/plantuml/pdf/shape.cr; then echo "oracle-png: the forced-gate control did not apply"; exit 1; fi

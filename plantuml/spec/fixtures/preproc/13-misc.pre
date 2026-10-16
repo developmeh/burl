@@ -1,0 +1,8 @@
+@startuml
+A -> B : 1.2026.8
+A -> B : xy
+A -> B : x
+y
+A -> B : 1 0
+B -> A : end
+@enduml

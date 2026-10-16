@@ -1,0 +1,4 @@
+@startuml
+!include setv.iuml
+B -> A : $v
+@enduml

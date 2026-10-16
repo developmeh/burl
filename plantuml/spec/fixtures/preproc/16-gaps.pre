@@ -1,0 +1,7 @@
+@startuml
+A -> B : global abcd 2
+A -> B : utf16
+A -> B : x pa
+A -> B : y##
+A -> B : qpa
+@enduml

@@ -1,0 +1,11 @@
+@startuml
+!unquoted procedure Person($alias, $label)
+participant $alias as "$label"
+!endprocedure
+!unquoted function Shout($t)
+!return $t + "!"
+!endfunction
+Person(u, User)
+Person(s, "Sys tem")
+u -> s : Shout(hi)
+@enduml

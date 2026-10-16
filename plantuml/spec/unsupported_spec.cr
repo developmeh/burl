@@ -124,8 +124,14 @@ describe PlantUML::Unsupported do
   end
 
   describe "the reason (R2)" do
-    it "refuses every preprocessor line as Preprocessor, naming the directive" do
+    # S12: a `!` line the subset holds is run, and every other one is
+    # refused as `Preprocessor`. The oracle's exit is the check on the
+    # first: burl runs a line only in a probe the oracle draws. A
+    # construct that is a directive word is the line's own word; one
+    # that says what failed (`an !include of a local file ...`) is not.
+    it "runs a preprocessor line the subset holds and refuses every other as Preprocessor" do
       checked = 0
+      ran = 0
       wrong = [] of String
       TranscriptProbes.all.each do |probe|
         next if TranscriptProbes::RAISES.has_key?(probe.id)
@@ -140,16 +146,21 @@ describe PlantUML::Unsupported do
           # the diagram, and burl records it as a `Pragma`, refusing it
           # only where the oracle rejects it. In these probes the pragma
           # is the line an exit-200 probe fails on (T97, T98, T128).
-          expected = if word.downcase == "!pragma"
-                       probe.exit == 200 ? "OutOfScope !pragma" : "not refused"
-                     else
-                       "Preprocessor #{word}"
-                     end
-          wrong << "#{probe.id} line #{i + 1}: #{got}" unless got == expected
+          if word.downcase == "!pragma"
+            expected = probe.exit == 200 ? "OutOfScope !pragma" : "not refused"
+            wrong << "#{probe.id} line #{i + 1}: #{got}" unless got == expected
+          elsif u.nil?
+            ran += 1
+            wrong << "#{probe.id} line #{i + 1}: run, where the oracle exits #{probe.exit}" unless probe.exit == 0
+          elsif !u.reason.preprocessor? || (u.construct.starts_with?('!') && u.construct != word)
+            wrong << "#{probe.id} line #{i + 1}: #{got}"
+          end
         end
       end
       wrong.should eq [] of String
-      checked.should eq 51
+      # Both arms reached: 16 lines of T107-T139 run (S12), the rest
+      # refused or pragmas.
+      {checked, ran}.should eq({51, 16})
     end
 
     it "does not take a ! inside a label for a directive" do
@@ -180,9 +191,9 @@ describe PlantUML::Unsupported do
       u.message.should_not contain "yet"
     end
 
-    it "names the directive of a preprocessor line and says burl does not run it" do
+    it "names the directive of a preprocessor line and says it is not in burl's subset" do
       u = parse("!define WHO Bob\nAlice -> WHO : hi").unsupported.first
-      u.message.should eq "burl does not run the PlantUML preprocessor: !define"
+      u.message.should eq "not in burl's preprocessor subset: !define"
     end
   end
 

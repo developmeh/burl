@@ -1,0 +1,9 @@
+@startuml
+!procedure $rel($a, $b, $label="calls", $techn="")
+$a -> $b : $label $techn
+!endprocedure
+$rel("A", "B")
+$rel("A", "B", "uses")
+$rel("A", "B", $techn="HTTP")
+$rel($b="A", $a="B", $label="back")
+@enduml

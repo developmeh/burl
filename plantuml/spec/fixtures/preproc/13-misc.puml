@@ -1,0 +1,8 @@
+@startuml
+A -> B : %version()
+A -> B : x%newline()y
+A -> B : x%breakline()y
+A -> B : %is_dark("#000000") %is_dark("#FFFFFF")
+!log logged line
+B -> A : end
+@enduml

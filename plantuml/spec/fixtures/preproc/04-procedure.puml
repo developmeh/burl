@@ -1,0 +1,11 @@
+@startuml
+!procedure $msg($from, $to, $text)
+$from -> $to : $text
+!endprocedure
+!procedure $two()
+A -> B : one
+B -> A : two
+!end procedure
+$msg("A", "B", "hello")
+$two()
+@enduml

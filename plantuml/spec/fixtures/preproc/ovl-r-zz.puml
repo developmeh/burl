@@ -1,0 +1,9 @@
+@startuml
+!procedure $zz($a, $b="B", $c="C")
+x -> y : three
+!endprocedure
+!procedure $zz($a, $b="B")
+x -> y : two
+!endprocedure
+$zz("1")
+@enduml
