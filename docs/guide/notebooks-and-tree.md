@@ -54,7 +54,7 @@ Right-click a note, choose **Copy reference** > **as link**, and paste: you get 
 
 Every save that changes the notebook records a checkpoint, an earlier state of the whole notebook, and burl thins checkpoints as they age. This matters when you import an old copy: a copy that split off before your oldest kept checkpoint is refused (see [bring changes back](export-and-sync.md#bring-changes-back)). burl also takes a snapshot just before a note is deleted or a copy is imported, and archiving a note drops its older versions. burl keeps these earlier states for its own merges; the app has no command that goes back to one.
 
-[The merkle merge, as a working model](https://developmeh.com/merkle-merge-explainer.html) shows how a merge works. [How burl stores a notebook](../how-burl-stores-a-notebook.html) gives burl's exact bytes, the numbers and the thinning schedule; open it in a browser from a checkout of the repository.
+[The merkle merge, as a working model](https://developmeh.com/merkle-merge-explainer.html) shows how a merge works. [How burl stores a notebook](https://developmeh.com/how-burl-stores-a-notebook.html) gives burl's exact bytes, the numbers and the thinning schedule.
 
 ## Note format and icon
 
