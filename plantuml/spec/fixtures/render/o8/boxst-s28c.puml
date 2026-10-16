@@ -1,0 +1,6 @@
+@startuml
+box "Box" <<person>><<boundary>>
+participant A
+end box
+A -> B : m
+@enduml

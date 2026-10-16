@@ -284,8 +284,9 @@ module PlantUML::Render
     # A box: its frame (`#DDDDDD` by default), and its bold title.
     def self.box(l : Prims, b : BoxDraw, p : Paints) : Nil
       f = b.frame
-      l << DL::Rect.new(f.x, f.y, f.w, f.h, p.box, rx: p.box_radius, ry: p.box_radius)
-      b.title.each { |t| text(l, t, fill: p.box_font) }
+      st = b.box.stereotype
+      l << DL::Rect.new(f.x, f.y, f.w, f.h, p.box(st, BoxFrame.colour(b.box)), rx: p.box_radius, ry: p.box_radius)
+      b.title.each { |t| text(l, t, fill: p.box_font(st)) }
     end
   end
 end

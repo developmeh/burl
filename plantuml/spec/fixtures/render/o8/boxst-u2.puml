@@ -1,0 +1,7 @@
+@startuml
+skinparam sequenceBoxRoundCorner 20
+box "Box" <<st>>
+participant A
+end box
+A -> B : m
+@enduml

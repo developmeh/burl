@@ -460,10 +460,13 @@ module PlantUML
           "no such colour; the reference implementation rejects the line")
         return true
       end
-      # An unquoted label is trimmed as Java's `trim` trims, of characters
-      # up to U+0020: `box = h<U+00A0>` keeps its NBSP (burl-ff's CR-4
-      # pass, 2026-10-16), as the quoted form does.
-      label = m[1]? || m["bare"]?.try(&.strip { |c| c.ord <= 0x20 }) || ""
+      # An unquoted label is `CommandBoxStart`'s NAME2, `[^#]+`, as read:
+      # the line is already trimmed (`logical_line`, of characters up to
+      # U+0020 as Java's `trim` is), so what is left of it is its blank
+      # before a `#colour` (`box Title #lightblue` draws a title as wide as
+      # `Title `, 1.2026.8, plan 318 note 549, `w6`), and an NBSP at its
+      # end is kept (`box = h<U+00A0>`, burl-ff's CR-4 pass).
+      label = m[1]? || m["bare"]? || ""
       @box = Box.new(label, color, m["stereo"]?.try(&.[2..-3]), @box, number)
       true
     end

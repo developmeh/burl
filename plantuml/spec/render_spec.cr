@@ -669,8 +669,6 @@ describe PlantUML::Render::Layout do
     "@startuml\nparticipant A <<<X>>>\nA -> B : hi\n@enduml"                                                                                   => "a stereotype part in triple guillemets",
     "@startuml\nparticipant A <<A>> x <<B>>\nA -> B : hi\n@enduml"                                                                             => "text between a stereotype's parts",
     "@startuml\nparticipant A <<  >>\nA -> B : hi\n@enduml"                                                                                    => "an empty stereotype",
-    "@startuml\nbox \"b\" #LightBlue\nparticipant A\nend box\nA -> B\n@enduml"                                                                 => "a box's colour",
-    "@startuml\nbox \"b\" <<S>>\nparticipant A\nend box\nA -> B\n@enduml"                                                                      => "a box's stereotype",
     "@startuml\nskinparam BoxPadding wide\nbox\nparticipant A\nend box\nA -> B\n@enduml"                                                       => "skinparam BoxPadding wide",
     "@startuml\nskinparam wrapWidth 0\nA -> B : x\n@enduml"                                                                                    => "skinparam wrapWidth 0",
     "@startuml\nskinparam MinClassWidth wide\nA -> B\n@enduml"                                                                                 => "skinparam MinClassWidth wide",

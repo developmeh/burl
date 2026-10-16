@@ -173,8 +173,9 @@ module PlantUML::Render
 
     private def self.participant(p : Participant, hide_stereotype : Bool) : Nil
       p.boxes.each do |b|
-        raise Refused.new("a box's colour", b.line_number) if b.color
-        raise Refused.new("a box's stereotype", b.line_number) if b.stereotype
+        # A box's stereotype selects its colours and is never drawn, and its
+        # inline colour fills it (RND-3a, plan 318 note 549).
+        BoxFrame.colour(b)
         # A box title's creole is drawn (`BoxTitle`, CR-4); what is left,
         # by `box_title_creole?`, is refused by name.
         BoxTitle.lines(b.label, BoxFrame::TITLE_SIZE, b.line_number)

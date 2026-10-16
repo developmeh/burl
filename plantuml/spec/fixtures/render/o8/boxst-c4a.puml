@@ -1,0 +1,18 @@
+@startuml
+skinparam sequencebox<<boundary>> {
+    FontColor #444444
+    BackgroundColor transparent
+    BorderColor #444444
+    BorderStyle dashed
+}
+skinparam sequencebox<<container_boundary>> {
+    FontColor #444444
+    BackgroundColor transparent
+    BorderColor #444444
+    BorderStyle dashed
+}
+box "API Application\n<size:12>[container]</size>" <<container_boundary>><<boundary>>
+participant A
+end box
+A -> B : m
+@enduml

@@ -1397,6 +1397,15 @@ not. Measured on the 1.2026.8 jar (2026-10-15), with `participant A` /
 - The loop with no group: 187.901, and 209.451 boxed. Nothing reads the
   margin, and the shard drew it alike before.
 
+**A box's stereotype and its inline colour** (RND-3a, plan 318 note 549;
+T177) move no coordinate. The stereotype is never drawn; with its keys it
+colours the frame and the title (07, *A box's stereotype*), and an inline
+`#colour` fills the frame over them. An unquoted title takes everything
+up to `#` (`CommandBoxStart`'s NAME2): `box Title <<st>>` draws the title
+`Title «st»` and applies no stereotype (refused, as the `«»` conversion of
+a title's `<<…>>`), and `box Title #lightblue` keeps the blank before `#`
+in the title's width.
+
 ### 8.13 Footbox and canvas
 
 **Footbox.** Unless `hide footbox`, every column's head is drawn a
@@ -13322,6 +13331,133 @@ line 63.473,75.774 -> 63.473,88.774
 line 22.473,88.774 -> 63.473,88.774
 polygon 32.473,84.774,22.473,88.774,32.473,92.774,28.473,88.774 fill=#181818
 text x=28.473 y=69.965 len= fs=13 "m"
+```
+
+### T177. A box's stereotype and its inline colour (1.2026.8)
+
+Burl-44, 2026-10-16, the 1.2026.8 jar at `149874a` (plantuml.burl note
+37, `rnd3-boxstereo-2026-10-16.tar.gz`). `s01` is byte for byte `box
+"Box"` less the embedded source. `s05`/`s07`: the first stereotype in the
+box line wins. `s24`: properties merge. `s08`: the inline colour beats the
+stereotype. `c4a`: C4's own box. `n2`: a label with `_`.
+
+`s01`, source:
+
+```
+box "Box" <<st>>
+participant A
+end box
+A -> B : m
+```
+
+```
+   box  x=16 y=11 w=48.411 h=145.548 fill=#DDD stroke:#181818;stroke-width:0.5;
+   text x=28 y=24.897 13 fill=#000 "Box"
+```
+
+`s05`, source:
+
+```
+skinparam sequencebox<<a>>BackgroundColor #FF0000
+skinparam sequencebox<<b>>BackgroundColor #00FF00
+box "Box" <<a>><<b>>
+participant A
+end box
+A -> B : m
+```
+
+```
+   box  x=16 y=11 w=48.411 h=145.548 fill=#F00 stroke:#181818;stroke-width:0.5;
+   text x=28 y=24.897 13 fill=#000 "Box"
+```
+
+`s07`, source:
+
+```
+skinparam sequencebox<<a>>BackgroundColor #FF0000
+skinparam sequencebox<<b>>BackgroundColor #00FF00
+box "Box" <<b>><<a>>
+participant A
+end box
+A -> B : m
+```
+
+```
+   box  x=16 y=11 w=48.411 h=145.548 fill=#0F0 stroke:#181818;stroke-width:0.5;
+   text x=28 y=24.897 13 fill=#000 "Box"
+```
+
+`s24`, source:
+
+```
+skinparam sequencebox<<a>>BackgroundColor #FF0000
+skinparam sequencebox<<b>>BorderColor #00FF00
+box "Box" <<a>><<b>>
+participant A
+end box
+A -> B : m
+```
+
+```
+   box  x=16 y=11 w=48.411 h=145.548 fill=#F00 stroke:#0F0;stroke-width:0.5;
+   text x=28 y=24.897 13 fill=#000 "Box"
+```
+
+`s08`, source:
+
+```
+skinparam sequencebox<<st>>BackgroundColor #FF0000
+box "Box" <<st>> #lightblue
+participant A
+end box
+A -> B : m
+```
+
+```
+   box  x=16 y=11 w=48.411 h=145.548 fill=#ADD8E6 stroke:#181818;stroke-width:0.5;
+   text x=28 y=24.897 13 fill=#000 "Box"
+```
+
+`c4a`, source:
+
+```
+skinparam sequencebox<<boundary>> {
+    FontColor #444444
+    BackgroundColor transparent
+    BorderColor #444444
+    BorderStyle dashed
+}
+skinparam sequencebox<<container_boundary>> {
+    FontColor #444444
+    BackgroundColor transparent
+    BorderColor #444444
+    BorderStyle dashed
+}
+box "API Application\n<size:12>[container]</size>" <<container_boundary>><<boundary>>
+participant A
+end box
+A -> B : m
+```
+
+```
+   box  x=16 y=11 w=122.131 h=161.892 fill=none stroke:#444;stroke-width:0.5;
+   text x=28 y=24.897 13 fill=#444 "API Application"
+   text x=28 y=41.534 12 fill=#444 "[container]"
+```
+
+`n2`, source:
+
+```
+skinparam sequencebox<<container_boundary>>BackgroundColor #FF0000
+box "Box" <<container_boundary>>
+participant A
+end box
+A -> B : m
+```
+
+```
+   box  x=16 y=11 w=48.411 h=145.548 fill=#F00 stroke:#181818;stroke-width:0.5;
+   text x=28 y=24.897 13 fill=#000 "Box"
 ```
 
 ### T178. A participant's own colour fills its head and footbox (1.2026.8)

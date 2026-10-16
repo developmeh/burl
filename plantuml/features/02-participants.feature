@@ -1256,7 +1256,9 @@ Feature: Participants
       @enduml
       """
     When it is parsed
-    Then participant "A" is in box "Plain Label"
+    # The blank before `#red` is the label's, as CommandBoxStart's NAME2
+    # reads it (plan 318 note 549, RND-3a).
+    Then participant "A" is in box "Plain Label "
     And participant "B" is in no box
     And it is renderable
 
