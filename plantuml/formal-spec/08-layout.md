@@ -561,7 +561,10 @@ it never does (`LiveBoxes.java:276-337, 398-420`).
     arrow + 13 and tile bottom + 5, coincide, since the arrow is always 8
     above the bottom); and under 1.2026.8 at least to the `deactivate` line's own
     tile when other tiles come between (T104: 26 tall past one free-destroy
-    row);
+    row). With notes written against the message, the tile is the
+    message's whole row, the notes' included: 1.2026.8 ends the bar 5
+    below the row, not below the arrow's own tile (T169: 19 tall under a
+    one-line note, measured 2026-10-16);
   - a `destroy` attached to that message draws **neither the bar nor the
     cross** (T50), and under 1.2026.8 still cuts the lifeline at the tile
     bottom (§8.11);
@@ -578,6 +581,39 @@ it never does (`LiveBoxes.java:276-337, 398-420`).
     destroy, p1 for deactivate), and counts as a close for the return
     leg's depth, which lands on C at depth 1 (T109: the bar 44.706 tall,
     to 120.48; the return leg ending at 74.632 = C).
+- **A crowded close** (T170, 1.2026.8, measured 2026-10-16): a bar closed
+  by a `deactivate` line in a run of consecutive life-event lines that
+  carries another `activate` or `deactivate` of the same participant ends
+  **5 below the close**, as a close at its own step does. This holds for a
+  detached close (at its own tile) and for one anchored to the opening
+  message past other tiles (at least to its own tile, + 5). Two
+  `deactivate`s in a row end both the bars they close at one y; one bar and
+  a second `deactivate` that closes nothing end it 5 lower too. Another
+  participant's events in the run count for nothing. A message breaks the
+  run, and so does a line that raises a detached `destroy`, which draws its
+  own free-destroy row (an anchored one draws none and does not). An
+  anchored close at a later message's arrow, and a `destroy` of the
+  participant itself in the run, are unmeasured.
+- **A bar reopened at once** (T170): when the other event is a detached
+  `activate` that follows the closing detached `deactivate`, with nothing
+  but life-event lines between, the closed bar ends 5 below the close (a
+  crowded close) and the reopening draws **no bar**. That holds when the
+  reopening is closed by a `deactivate` line, a `--` on a message or a
+  return, or is left open, with nothing meeting it first. A message between
+  the participant and another meets it; a self-message of the participant
+  does not (`A -> A : y`, `A -> A ++` left open). A return meets it when the
+  message it answers directly is the participant's, a self `++` included,
+  and not when that message is others' (`B -> C ++` / `return r`) or its
+  answer is no message (a return of a return). When something meets it
+  first (left open after `A -> B : y`, or nested by `C -> A ++` / `return`
+  or `A -> A ++ : s` / `return r`), 1.2026.8 draws the reopening, 18 or 31
+  tall; that is unmeasured as a rule and **refused by name** ("a bar reopened straight
+  after its deactivate, then met by a message before a deactivate closes
+  it"). A message, a note, a divider or a detached `destroy` between the two
+  draws both bars as usual.
+  The pair after a message that involves the participant is an error in
+  1.2026.8 ("Activate/Deactivate already done on A"), and one after `...`
+  too ("You cannot Activate/Deactivate just after a ...").
 - A delay (§8.10) cuts a bar into pieces with open ends
   (`LiveBoxesDrawer.java:105-121`; T60). Each piece is drawn in its own
   untitled group as a white-stroked rect with black left and right edges,
@@ -11628,6 +11664,85 @@ path M45.473,111.774 L45.473,121.774 L55.473,121.774 L45.473,111.774 w=0.5
 text x=32.473 y=130.671 len= fs=13 "n"
 line 46.473,78.274 -> 40.99,111.774 dashed
 ```
+
+### T169. A bar closed after a note on the message that opened it (1.2026.8)
+
+```
+@startuml
+A -> B ++ : m
+note left : n
+deactivate B
+@enduml
+```
+
+1.2026.8 draws B's bar from the arrow, 75.774, **19 tall**
+(`rect 85.189,75.774 w=10 h=19`): to the bottom of the message's row, the
+note's included, + 5 (A10). The note is 57.068 to 84.068. Without the note
+the bar is 13 tall (T64); with no `deactivate` it runs to the body's bottom
+(24); closed at a later message it ends at that arrow (37.706). Before
+2026-10-16 the shard drew it 14 tall: its close read the arrow's own tile
+and the `deactivate` line's tile top. The same holds for `note right`
+(57.628, 19), a two-line note (36.706), a three-line one (54.412), a note
+each side (80.509, 19), and a second bar nested under it
+(`B -> C ++ : n` / `note left : x` / `deactivate C` / `deactivate B`:
+C's bar 94.662,107.48, 19). Probes k01m and k06m (burl-3a's notefar sweep),
+kl2, kl3, kb2, kn2, with c0, knd and k01x as controls (lane-puml-barnote).
+
+### T170. A bar reopened straight after its `deactivate` (1.2026.8)
+
+```
+@startuml
+participant A
+participant B
+activate A
+B -> B : x
+deactivate A
+activate A
+A -> A -- : m3
+@enduml
+```
+
+1.2026.8 draws one bar, `rect 16.473,52.068 w=10 h=49.706`: to 5 below the
+`deactivate`'s step (96.774), and none for the reopening (A10). Before
+2026-10-16 the shard drew the first 44.706 tall and a second
+16.473,96.774, 23.706 to `A -> A --`'s first leg. The same one bar is drawn
+when the reopening is left open, closed by a `deactivate` after
+`B -> A : y`, after `B -> B : z` then `A -> A --`, after `A -> A : m3`,
+or by `A -> B -- : m3`; with `activate B` between, B's own bar is drawn
+(71.473,88.774, 62.706) and A's is the same one bar. With `B -> B : z`, a
+`note over B : n` or a `== d ==` between the two, both bars are drawn
+(the second from 141.48, 134.48 and 142.48, each 23.706). burl-3a's
+u6f/u10p f369 with its note removed (d1) is this shape: one bar,
+16.473,52.068, 83.774. Probes r2, r2b-r2k (lane-puml-barnote).
+
+The same 5 lands on any crowded close (A10). With `A -> B ++ : open` /
+`note over B : n`, one `deactivate B` ends the bar at its own tile
+(76.699,75.774, 45.706). A second `deactivate B`, which closes nothing,
+ends it at 50.706. Under an outer `activate B`, both bars end at 126.48
+(74.412 and 50.706), with a third `deactivate` or not. With `activate C`
+between the two `deactivate B`s, B's bar is 50.706 and C's is drawn. With
+no note, `activate B` twice, `A -> C : x` and two `deactivate B`s end both
+bars at 36.706 (31.706 on master), and one bar with two `deactivate B`s
+does the same. One `deactivate` (31.706), a message between the two
+(63.412 and 31.706), and `deactivate B` then `activate C` or
+`deactivate C` (B's bar unchanged) are the controls. Probes: burl-ff's
+barnote pass (n_pp_o_deact2, nest_pp_o, nest_act_o, nest_rev_o,
+nest_self_o, n_act_o_deact2, n_rev_o_deact2, n_self_o_deact2), and t1-t8
+(lane-puml-barnote).
+
+burl-ff's re-check over 432 sources 1.2026.8 draws, 2026-10-16, bounds the
+reopening. With `B -> B : x` / `deactivate A` / `destroy C` / `activate A`,
+the destroy is detached and draws its own row, so 1.2026.8 draws the first
+bar 44.706 (no + 5) and the reopening's bar from 114.774. That is 5 tall
+closed by `deactivate A`, and 10 tall left open. After `B -> C : x` the
+destroy is anchored and draws no row, and one bar of 36.706 is drawn. When
+`A -> B : y` follows the reopening, 1.2026.8 draws it 18 tall
+(16.473,120.48): refused by name, with `C -> A ++` / `return`.
+
+**Refused by name with it:**
+- "a bar reopened straight after its deactivate, then met by a message
+  before a deactivate closes it": 1.2026.8 draws the reopening 18 tall, as
+  no rule here places it (136 of burl-ff's 432; wrong on master too).
 
 ### T172. A note on a bar-opening message inside a group: the next column clears the bar (1.2026.8)
 
