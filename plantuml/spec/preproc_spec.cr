@@ -71,6 +71,35 @@ describe "the preprocessor's refusals" do
   end
 end
 
+# `ReadFilterMergeLines` runs before 1.2026.8's preprocessor, so a call
+# split by a continuation is one call. Each expected text is what the
+# 1.2026.8 jar's --preproc printed (2026-10-16, lane-puml-creolegap).
+describe "the preprocessor's continuation lines" do
+  {
+    {"A -> B : %true\\\n()", "A -> B : 1"},
+    {"A -> B : %tr\\\nue()", "A -> B : 1"},
+    {"A -> B : %true\\\n' a comment\n()", "A -> B : 1"},
+    {"A -> B : %true\\\n/' block '/\n()", "A -> B : 1"},
+    {"A -> B : %true\\\n/' open\nclose '/\n()", "A -> B : 1"},
+    {"A -> B : %true\\\n/' c '/()", "A -> B : 1"},
+    {"A -> B : %strlen(\"ab\\\nc\")", "A -> B : 3"},
+    {"A -> B : %true\\ \n()", "A -> B : %true\\ \n()"},
+    {"A -> B : x\\\\\n()", "A -> B : x\\\\\n()"},
+  }.each do |(body, printed)|
+    it "reads #{body.inspect} as 1.2026.8's --preproc prints it" do
+      lines = "@startuml\n#{body}\n@enduml".lines
+      PlantUML::Preproc.wanted?(lines).should eq(printed != body)
+      PlantUML::Preproc.text(lines).should eq("@startuml\n#{printed}\n@enduml\n")
+    end
+  end
+
+  it "charges a joined line to its first line" do
+    PlantUML::Preproc.expand("@startuml\nA -> B : %true\\\n()\n@enduml".lines).map { |l| {l.text, l.origin} }.should eq([
+      {"@startuml", 1}, {"A -> B : 1", 2}, {"@enduml", 4},
+    ])
+  end
+end
+
 describe "the preprocessor's line origins" do
   # A refusal after expansion names the diagram's own line: an included
   # line is charged to its `!include`, a procedure's lines to the call.

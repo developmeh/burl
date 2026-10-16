@@ -487,7 +487,7 @@ module PlantUML::Render
       colour(note)
       raise Refused.new("a note's stereotype", ln) if note.stereotype
       raise Refused.new("a note's link", ln) if note.url
-      raise Refused.new("creole or an escape in a note", ln) if note.text.gsub("\\n", "\n").matches?(DiagramChecks::CREOLE)
+      raise Refused.new("creole or an escape in a note", ln) if DiagramChecks.creole?(note.text.gsub("\\n", "\n"))
       raise Refused.new("creole strike-through, a heading or a separator in a note", ln) if DiagramChecks.creole_marks?(note.text, DiagramChecks::LineMarks::Note)
     end
   end

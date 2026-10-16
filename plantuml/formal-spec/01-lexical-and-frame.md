@@ -381,7 +381,12 @@ welcome screen, exit 0 (T35); one is "Empty description", exit 200
 **S15. One trailing `\` joins the next line** with the backslash
 removed and nothing inserted (T36 draws `one two` from `one \` +
 `two`). It works inside a message, before the target (T37). `\\` at
-the end does not join (T38). A `'` comment line between the halves is
+the end does not join (T38), and nor does a `\` with a space or tab
+after it: the line is read as written, and the next line is a command
+of its own (`a\ ` then `b` is a syntax error at `b`, 1.2026.8,
+2026-10-16; the shard trimmed first and drew `ab` until
+lane-puml-creolegap). The join runs before the preprocessor, so a
+builtin call split across it is one call (09 T159). A `'` comment line between the halves is
 skipped (T39) (`StringUtils.java:462-463`, `ReadFilterMergeLines.java:69-79`).
 
 **S16. Blank lines, indentation, trailing whitespace and tabs change

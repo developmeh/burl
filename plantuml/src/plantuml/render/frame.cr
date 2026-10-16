@@ -332,7 +332,7 @@ module PlantUML::Render
       lines = text.split('\n')
       lines.each do |l|
         raise Refused.new("an empty line in a legend", line) if l.strip.empty?
-        raise Refused.new("creole or an escape in a legend", line) if l.matches?(DiagramChecks::CREOLE)
+        raise Refused.new("creole or an escape in a legend", line) if DiagramChecks.creole?(l)
         raise Refused.new("creole strike-through, a heading or a separator in a legend", line) if DiagramChecks.creole_marks?(l, DiagramChecks::LineMarks::Block)
       end
       m = ctx.measure

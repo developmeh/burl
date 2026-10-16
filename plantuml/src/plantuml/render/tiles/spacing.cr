@@ -74,7 +74,7 @@ module PlantUML::Render
     raise Refused.new("an empty divider", d.line_number) if d.text.strip.empty?
     raise Refused.new("a tab after a divider's label", d.line_number) if d.trailing_tab
     raise Refused.new("a multi-line divider", d.line_number) if d.text.includes?("\\n")
-    raise Refused.new("creole or an escape in a divider", d.line_number) if d.text.matches?(DiagramChecks::CREOLE)
+    raise Refused.new("creole or an escape in a divider", d.line_number) if DiagramChecks.creole?(d.text)
     raise Refused.new("creole strike-through or a heading in a divider", d.line_number) if DiagramChecks.creole_marks?(d.text, DiagramChecks::LineMarks::Divider)
     DividerTile.new(d, index)
   end
@@ -176,7 +176,7 @@ module PlantUML::Render
     s = el.as(Spacer)
     if s.kind.delay?
       text = s.text
-      raise Refused.new("creole or an escape in a delay", s.line_number) if text && text.matches?(DiagramChecks::CREOLE)
+      raise Refused.new("creole or an escape in a delay", s.line_number) if text && DiagramChecks.creole?(text)
       raise Refused.new("creole strike-through, a heading or a separator in a delay", s.line_number) if text && DiagramChecks.creole_marks?(text, DiagramChecks::LineMarks::Delay)
       # `...\ttab\t...` draws `tab` at the middle exactly, which neither
       # its width as written nor a trimmed one gives (2026-10-05).
