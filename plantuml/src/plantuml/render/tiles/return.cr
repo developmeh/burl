@@ -29,10 +29,35 @@ module PlantUML::Render
       end
     end
 
+    # The message a return's arrow is taken from: the one it answers, or,
+    # for a return answering a return, the message that one answers.
+    def self.root(ctx : Context, index : Int32) : Message?
+      answered = ctx.activation.answers[index]?
+      return nil unless answered
+      case el = ctx.diagram.elements[answered]
+      when Message then el
+      when Return  then root(ctx, answered)
+      end
+    end
+
+    # 1.2026.8's return reuses the answered message's whole arrow, its
+    # heads, halves, circles and colour, made dotted and reversed
+    # (`CommandReturn.java:120-135 @ 149874a`). Only the plain `->` is
+    # drawn here; any other is refused at the return's line until the
+    # return draws the answered arrow (burl-3a, 2026-10-15: drawn plain
+    # on master be9ae61e, a wrong picture).
+    def self.plain?(m : Message) : Bool
+      a, b = ArrowEnd.sender_receiver(m.arrow)
+      a.plain? && b.full_normal? && !b.circle
+    end
+
     def self.build(r : Return, index : Int32, ctx : Context) : Tile
       raise Refused.new("an arrow colour", r.line_number) if r.color
       raise Refused.new("a parallel return", r.line_number) if r.parallel?
       MessageTile.label(r.label, r.line_number)
+      if (answered_message = root(ctx, index)) && !plain?(answered_message)
+        raise Refused.new("a return answering a message with an arrow head other than ->", r.line_number)
+      end
       returner, caller = ends(ctx, index)
       answered = ctx.diagram.elements[ctx.activation.answers[index]].as?(Message)
       arrow = answered && answered.from == answered.to && answered.arrow.direction.right_to_left? ? DOTTED_LEFT : DOTTED
