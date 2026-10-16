@@ -1,0 +1,12 @@
+# The same address after Tab (plan 285 backlog): the field without the
+# keyboard keeps its text inside the box too. The caret is in the empty
+# certificate field.
+mode Tracing
+tracing_focus ca
+field_text none
+tracing_endpoint https://collector-on-the-observability-host.example.internal:4318/v1/traces/from-the-desktop-app
+region_count panel.tracing.caret 1
+region_within panel.tracing.caret panel.tracing.field
+region_count panel.tracing.field_text 1
+region_within panel.tracing.field_text panel.tracing.field
+region_ink panel.tracing.field_text

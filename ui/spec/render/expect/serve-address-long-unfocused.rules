@@ -1,0 +1,11 @@
+# A long address in the field without the keyboard (plan 285 backlog):
+# after Tab its text still stays inside the box. The caret is in the
+# empty code field.
+mode Serve
+field_text none
+field_caret 0
+region_count panel.serve.caret 1
+region_within panel.serve.caret panel.serve.field
+region_count panel.serve.field_text 1
+region_within panel.serve.field_text panel.serve.field
+region_ink panel.serve.field_text

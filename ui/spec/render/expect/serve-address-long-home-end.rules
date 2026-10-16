@@ -1,0 +1,10 @@
+# Home, then End: the view follows the caret back to the end (plan 285
+# backlog). `serve-address-long-home` is the frame between the two.
+mode Serve
+field_text https://studio-workstation-in-the-back-office.example.internal:8443/a-path-long-enough-to-run-past-the-field
+field_caret 108
+region_count panel.serve.caret 1
+region_within panel.serve.caret panel.serve.field
+region_count panel.serve.field_text 1
+region_within panel.serve.field_text panel.serve.field
+region_ink panel.serve.field_text

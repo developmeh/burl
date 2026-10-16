@@ -1,0 +1,15 @@
+# The arrows move the view with the caret (plan 285 backlog): a 30-digit
+# code typed, then 20 Left presses, which takes the caret past the left
+# edge of the view the typing left at the end.
+mode Serve
+field_text 482913570264819375026481937502
+field_caret 10
+region_count panel.serve.caret 1
+region_within panel.serve.caret panel.serve.field
+region_count panel.serve.field_text 1
+region_within panel.serve.field_text panel.serve.field
+region_ink panel.serve.field_text
+# The view followed the caret off its left edge: the caret, at the first
+# character in view, is at the field's left inset. Before the view
+# moved, the 10th digit was mid-field.
+region panel.serve.caret 292 376 2 16

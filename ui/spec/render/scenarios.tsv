@@ -4329,6 +4329,23 @@ serve-panel-tab	file-menu,serve,pull-focus-next	4	1000x700
 # presence control, before the Tab.
 serve-panel-selection	file-menu,serve,type:studio.local,field-select-all	4	1000x700
 serve-panel-selection-tab	file-menu,serve,type:studio.local,field-select-all,pull-focus-next	4	1000x700
+# An address longer than its field (plan 285 backlog): the text and the
+# caret stay inside the box, scrolled to the caret. The address is 108
+# characters and the box shows about 64. Home, End and the arrows move the
+# view with the caret. The arrows are driven on the 120px code field,
+# where a 30-digit code needs a short walk to cross either edge.
+# The view scrolls when a frame draws, and a script runs before the
+# first frame, so `frame:1` follows the typing wherever the caret walks
+# back: without it the view never left the start and the walk tests
+# nothing.
+# `serve-address-long-unfocused` is the same address after Tab: the field
+# without the keyboard keeps its text inside the box too.
+serve-address-long	file-menu,serve,type:https://studio-workstation-in-the-back-office.example.internal:8443/a-path-long-enough-to-run-past-the-field	4	1000x700
+serve-address-long-home	file-menu,serve,type:https://studio-workstation-in-the-back-office.example.internal:8443/a-path-long-enough-to-run-past-the-field,frame:1,field-home	4	1000x700
+serve-address-long-home-end	file-menu,serve,type:https://studio-workstation-in-the-back-office.example.internal:8443/a-path-long-enough-to-run-past-the-field,frame:1,field-home,frame:2,field-end	4	1000x700
+serve-address-long-unfocused	file-menu,serve,type:https://studio-workstation-in-the-back-office.example.internal:8443/a-path-long-enough-to-run-past-the-field,frame:1,pull-focus-next	4	1000x700
+serve-code-long-right	file-menu,serve,pull-focus-next,type:482913570264819375026481937502,frame:1,field-home,frame:2,field-right,field-right,field-right,field-right,field-right,field-right,field-right,field-right,field-right,field-right,field-right,field-right,field-right,field-right,field-right,field-right,field-right,field-right,field-right,field-right,field-right,field-right,field-right,field-right	4	1000x700
+serve-code-long-left	file-menu,serve,pull-focus-next,type:482913570264819375026481937502,frame:1,field-left,field-left,field-left,field-left,field-left,field-left,field-left,field-left,field-left,field-left,field-left,field-left,field-left,field-left,field-left,field-left,field-left,field-left,field-left,field-left	4	1000x700
 
 # #420/#433: the stopped panel says what a fetch carries, after its
 # first sentence (plan 285, sheet 6, approved by Paul 2026-10-15).
@@ -4437,6 +4454,12 @@ tracing-ca-missing	settings,tracing,type:https://collector.example:4318,tracing-
 # geometry with no glyph behind it, and `field_caret` is the model
 # saying where it meant to be.
 tracing-field-focused	settings,tracing,tracing-focus-next,type:~/.config/burl/obs	4	1000x700
+# A collector address longer than its field (plan 285 backlog): the
+# Tracing fields draw through the Serve fields' helper, so the text and
+# the caret stay inside the box the same way, with the keyboard and
+# after Tab.
+tracing-endpoint-long	settings,tracing,type:https://collector-on-the-observability-host.example.internal:4318/v1/traces/from-the-desktop-app	4	1000x700
+tracing-endpoint-long-unfocused	settings,tracing,type:https://collector-on-the-observability-host.example.internal:4318/v1/traces/from-the-desktop-app,frame:1,tracing-focus-next	4	1000x700
 
 # --- the smallest window burl can be (#191, #256) ---------------------
 #
@@ -6896,7 +6919,9 @@ decorate-frozen-help	expand-all,down,decorate,decorate-panels,decorate-panels-do
 decorate-frozen-file-browser	expand-all,down,decorate,decorate-panels,decorate-panels-down,decorate-panels-down,decorate-panels-choose,decorate-pointer:640:390	4	1280x800
 decorate-frozen-settings	expand-all,down,decorate,decorate-panels,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-choose,decorate-pointer:190:150	4	1280x800
 decorate-frozen-theme-editor	expand-all,down,decorate,decorate-panels,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-choose,decorate-pointer:190:150	4	1280x800
-decorate-frozen-serve	expand-all,down,decorate,decorate-panels,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-choose,decorate-pointer:640:390	4	1280x800
+# The pointer is above the address field rather than on it: over the field
+# it would name panel.serve.field, the field's own box (plan 285 backlog).
+decorate-frozen-serve	expand-all,down,decorate,decorate-panels,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-choose,decorate-pointer:640:300	4	1280x800
 decorate-frozen-tracing	expand-all,down,decorate,decorate-panels,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-choose,decorate-pointer:640:390	4	1280x800
 # Paul, 2026-10-14: with a panel frozen and the pointer off it, the mode
 # line says so and nothing is outlined.

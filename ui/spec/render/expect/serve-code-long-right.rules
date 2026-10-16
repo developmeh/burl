@@ -1,0 +1,11 @@
+# The arrows move the view with the caret (plan 285 backlog): a 30-digit
+# code, Home, then 24 Right presses, which takes the caret past the
+# right edge of the start of the 120px code field.
+mode Serve
+field_text 482913570264819375026481937502
+field_caret 24
+region_count panel.serve.caret 1
+region_within panel.serve.caret panel.serve.field
+region_count panel.serve.field_text 1
+region_within panel.serve.field_text panel.serve.field
+region_ink panel.serve.field_text
