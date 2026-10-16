@@ -293,6 +293,9 @@ class OracleGeometry < GeometrySteps::Geometry
     getter ys = [] of Float64
     getter labels = [] of OracleSvg::Node
     getter numbers = [] of OracleSvg::Node
+    # The `x`s and `o`s drawn at its ends (`decoration?`), compared by
+    # `OracleRender.compare` shape by shape.
+    getter decorations = [] of OracleSvg::Node
 
     def leg?(y : Float64) : Bool
       @ys.any? { |v| (v - y).abs < 0.01 }
@@ -378,11 +381,22 @@ class OracleGeometry < GeometrySteps::Geometry
   private def read_messages : Array(Drawn)
     found = [] of Drawn
     current = nil.as(Drawn?)
+    pending = [] of OracleSvg::Node # decorations drawn before their message's first shape
     span = body_span
     created = created_windows(span)
     @prims.each do |p|
       n = p.node
-      if p.group.empty? && message_shape?(n) && in_body?(n, span, created)
+      if p.group.empty? && decoration?(n)
+        # Drawn among a message's own shapes; neither one of them nor its end.
+        # Tested first: under `ArrowThickness 2` an `x`'s strokes are the
+        # arrow thickness too, and read as message shapes (q061, q064, q070).
+        if (c = current) && on_leg?(n, c)
+          c.decorations << n
+        else
+          current = nil
+          pending << n
+        end
+      elsif p.group.empty? && message_shape?(n) && in_body?(n, span, created)
         y = shape_y(n)
         if (c = current) && (c.leg?(y) || vertical_join?(n, c)) && !next_member?(n, y, c)
           c.ys << n.f("y2") if n.name == "line" && n["x1"] == n["x2"] && !c.leg?(n.f("y2"))
@@ -390,6 +404,8 @@ class OracleGeometry < GeometrySteps::Geometry
           c.shapes << n
         else
           current = Drawn.new
+          current.decorations.concat(pending)
+          pending.clear
           current.ys << y
           current.ys << n.f("y2") if n.name == "line" && n["x1"] == n["x2"]
           current.shapes << n
@@ -400,6 +416,9 @@ class OracleGeometry < GeometrySteps::Geometry
       else
         current = nil
       end
+    end
+    unless pending.empty?
+      raise Failure.new("#{pending.size} arrow decorations drawn after every message's shapes: no message to put them on")
     end
     arrows = drawn_elements
     unless found.size == arrows.size
@@ -465,6 +484,44 @@ class OracleGeometry < GeometrySteps::Geometry
     else
       ys = OracleGeometry.points(n).map(&.[1])
       ys.find { |y| ys.count { |v| (v - y).abs < 0.0001 } > 1 } || ys.sum / ys.size
+    end
+  end
+
+  # An arrow end's decoration: an `x` (two width-2 diagonals in the arrow
+  # colour, 10 by 10, across the leg) or an `o` (a circle stroked in the
+  # arrow colour, its centre within 1 of the leg: 57.318 on a leg at
+  # 58.068). 1.2026.8 draws them among the message's own shapes, between
+  # the head and the shaft (`A <-x B`: polygon, the X, then the line) or
+  # ahead of the first (`A o<->o B`'s first circle), so a decoration that
+  # ended the message split one arrow into two ("groups the SVG's arrow
+  # shapes into 2 and the parser has 1": c0221, c0223, c0224, c0319, plan
+  # 318 lane-puml-arrowgroup, 2026-10-16). It is passed over, without
+  # ending the message, and kept on it (`Drawn#decorations`) when it sits
+  # on the open message's leg; otherwise the open message ends and it is
+  # held for the next one, as the first circle of `A o<->o B` is (burl-ff,
+  # 2026-10-16: skipped and kept nowhere, it was compared by nothing).
+  private def decoration?(n : OracleSvg::Node) : Bool
+    case n.name
+    when "line"
+      return false unless stroke(n) == arrow_colour && n.style("stroke-width") == "2"
+      return false if n.f("x1") == n.f("x2") || n.f("y1") == n.f("y2")
+      lo, hi = {n.f("y1"), n.f("y2")}.minmax
+      ((hi - lo) - 10).abs < 0.01
+    when "ellipse"
+      stroke(n) == arrow_colour && n["rx"]? == n["ry"]? && n.f("rx") <= 5
+    else
+      false
+    end
+  end
+
+  # Whether decoration `n` sits on one of `c`'s legs: an `x` spans one, an
+  # `o`'s centre is within 1 of one.
+  private def on_leg?(n : OracleSvg::Node, c : Drawn) : Bool
+    if n.name == "line"
+      lo, hi = {n.f("y1"), n.f("y2")}.minmax
+      c.ys.any? { |y| lo <= y <= hi }
+    else
+      c.ys.any? { |y| (n.f("cy") - y).abs <= 1.0 }
     end
   end
 

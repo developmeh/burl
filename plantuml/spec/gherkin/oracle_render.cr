@@ -108,6 +108,14 @@ module OracleRender
     # print's rounding (c0118, 02:668; c0132, 02:1024): compared by parts.
     "participant Third order 30\nparticipant First order 10\nZed -> Amy\nFirst -> Third",
     "participant \"Long Name\" as L\n\"Long Name\" -> Bob",
+    # Decorated arrows (lane-puml-arrowgroup, 2026-10-16): an `x` or an `o`
+    # drawn among a message's shapes, which F1's grouping split into two.
+    "A <-x B",
+    "A o<->o B",
+    "A <->x B",
+    "A <-x] : x",
+    # Under `ArrowThickness 2` an `x`'s strokes are the arrow thickness too.
+    "skinparam ArrowColor #FF0000\nskinparam ArrowThickness 2\nA ->x B : m",
     # Glyph heads (lane-puml-glyphheads, 2026-10-15): read by the head and
     # footbox bands, which `head_node` cannot read.
     "actor X\nparticipant B\nX -> B : hi",
@@ -262,6 +270,21 @@ module OracleRender
       a, b = at.call(o), at.call(s)
       ok = a.size == b.size && a.zip(b).all? { |p, q| p[0] == q[0] && (p[1] - q[1]).abs < CLOSE && (p[2] - q[2]).abs < CLOSE && (p[3] - q[3]).abs < CLOSE }
       raise OracleSteps::Failure.new("message #{n}'s label texts: the oracle draws #{a}, the shard #{b}") unless ok
+    end
+    # Every destroy cross, stroke by stroke at CLOSE: a width-2 diagonal 18 by
+    # 18. It was never a ref (burl-ff, 2026-10-16: moved 5, every page still
+    # passed), and a lifeline can carry several (two `destroy B` draw two, 08
+    # T77), so they are one set, not one ref per lifeline.
+    if why = band_difference(crosses(oracle.stdout, fm), crosses(shard_svg(source), fm))
+      raise OracleSteps::Failure.new("the destroy crosses: #{why}")
+    end
+    # And each message's end decorations, an `x`'s strokes and an `o`'s circle,
+    # shape by shape at CLOSE: the arrow reader passes over them
+    # (`OracleGeometry#decoration?`) and keeps them on the message.
+    (1..d.messages.size).each do |n|
+      if why = band_difference(o.message(n).decorations.map { |x| band_prim(x, fm) }, s.message(n).decorations.map { |x| band_prim(x, fm) })
+        raise OracleSteps::Failure.new("message #{n}'s decorations: #{why}")
+      end
     end
   end
 
@@ -431,7 +454,18 @@ module OracleRender
     end
   end
 
-  private def self.band_prim(n : OracleSvg::Node, fm : PlantUML::Render::TextMeasure) : BandPrim
+  # A destroy cross's strokes: width-2 lines running 18 across and 18 down.
+  def self.crosses(svg : String, fm : PlantUML::Render::TextMeasure) : Array(BandPrim)
+    found = [] of BandPrim
+    OracleSvg.parse(svg).each_descendant do |n|
+      next unless n.name == "line" && n.style("stroke-width") == "2"
+      next unless ((n.f("x2") - n.f("x1")).abs - 18).abs < 0.01 && ((n.f("y2") - n.f("y1")).abs - 18).abs < 0.01
+      found << band_prim(n, fm)
+    end
+    found
+  end
+
+  def self.band_prim(n : OracleSvg::Node, fm : PlantUML::Render::TextMeasure) : BandPrim
     names = BAND_GEOM.select { |a| n[a]? }
     nums = names.flat_map { |a| numbers(n[a]) }
     letters = n["d"]?.try(&.gsub(/[^A-Za-z]/, "")) || ""
