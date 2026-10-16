@@ -101,6 +101,23 @@ module PlantUML::Render
       leftward? ? {c - width(ctx) - shifts(ctx)[1], c} : {c, c + shifts(ctx)[2] + width(ctx)}
     end
 
+    # Any end other than a plain `->` / `<-`: 1.2026.8's own arithmetic,
+    # ported at level 0 (A5a).
+    def decorated? : Bool
+      d1, d2 = ArrowEnd.sender_receiver(@message.arrow)
+      !d1.plain? || !d2.full_normal? || d2.circle
+    end
+
+    # At a bar the loop's deltas are not ported, so a decorated loop there
+    # is refused. Called as the tile is built, so the refusal names this
+    # line before any later one (a return answering it, say).
+    def check_decorated(ctx : Context) : Nil
+      return unless decorated?
+      start, loop, _, ret = shifts(ctx)
+      return if {start, loop, ret} == {0.0, 0.0, 0.0}
+      raise Refused.new("a self-message with an arrow head other than -> at an activation bar", @message.line_number)
+    end
+
     def drawn(layout : Layout) : SelfDraw
       ctx = layout.context
       c = ctx.column(@message.from).x
@@ -124,12 +141,7 @@ module PlantUML::Render
       circles = [] of Mark
       marks = [Mark.new(MarkKind::Head, head)]
       d1, d2 = ArrowEnd.sender_receiver(@message.arrow)
-      if !d1.plain? || !d2.full_normal? || d2.circle
-        # A5a: a loop with any other end is 1.2026.8's arithmetic, ported
-        # at level 0. At a bar its deltas are not ported, so it is refused.
-        unless {start, loop, ret} == {0.0, 0.0, 0.0}
-          raise Refused.new("a self-message with an arrow head other than -> at an activation bar", @message.line_number)
-        end
+      if decorated?
         legs, circles, marks = ArrowEnds.self_loop(c, y, low, leftward?, d1, d2, MessageTile.strict?(ctx))
       end
       runs = label(ctx).try(&.runs(ctx, label_x, top + MessageTile::LABEL_TOP, MessageTile.line_align(ctx))) || [] of TextRun

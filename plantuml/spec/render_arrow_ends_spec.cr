@@ -181,3 +181,56 @@ describe "arrow heads, half heads and decorations (08 A5a, quirks 12 and 13)" do
     ex.line_number.should eq(4)
   end
 end
+
+# 1.2026.8's return reuses the answered message's whole arrow, dotted and
+# reversed (`CommandReturn.java:120-135 @ 149874a`). Drawing that is not
+# done yet, so a return answering any arrow but a plain `->` is refused at
+# the return's own line (burl-3a, 2026-10-15: be9ae61e drew it plain, a
+# wrong picture; probes r08-r18, r31-r36 against the jar).
+module ReturnRefusalSpec
+  CONSTRUCT = "a return answering a message with an arrow head other than ->"
+
+  def self.layout(body : String) : PlantUML::Render::Layout
+    PlantUML::Render::Layout.compute(PlantUML.parse(ArrowEndsSpec.body(body)))
+  end
+end
+
+describe "a return answering a message with an arrow head other than ->" do
+  {"full head, crossed"   => "A ->x B ++ : m\nreturn r",
+   "half head"            => "A -\\ B ++ : m\nreturn r",
+   "async head"           => "A ->> B ++ : m\nreturn r",
+   "circle"               => "A o-> B ++ : m\nreturn r",
+   "both ways"            => "A <-> B ++ : m\nreturn r",
+   "edge, circle"         => "participant A\n[->o A ++ : in\nreturn out",
+   "no bar: the last one" => "A ->x B : m\nreturn r"}.each do |family, body|
+    it "is refused by name at the return's line: #{family}" do
+      ex = expect_raises(PlantUML::Render::Refused) { ReturnRefusalSpec.layout(body) }
+      ex.construct.should eq(ReturnRefusalSpec::CONSTRUCT)
+      ex.line_number.should eq(body.lines.index!(&.starts_with?("return")) + 3)
+    end
+  end
+
+  # The controls: the refusal keys on the message the return ANSWERS, not
+  # on the nearest one, and a plain return still draws (each equal to
+  # 1.2026.8: r31, r33, r34, r35).
+  {"A -> B ++ : m\nreturn r",
+   "A <- A ++ : left\nreturn r",
+   "A -> B ++ : m\nA ->x C : x\nreturn r",
+   "A -> B ++ : m\nB -> C ++ : n\nreturn r1\nreturn r2"}.each do |body|
+    it "draws a return answering a plain arrow: #{body.inspect}" do
+      ArrowEndsSpec.svg(ArrowEndsSpec.body(body)).should start_with("<svg ")
+    end
+  end
+
+  it "refuses when the answered message is decorated though the nearest is plain (r32)" do
+    ex = expect_raises(PlantUML::Render::Refused) { ReturnRefusalSpec.layout("A ->x B ++ : m\nA -> C : n\nreturn r") }
+    ex.construct.should eq(ReturnRefusalSpec::CONSTRUCT)
+    ex.line_number.should eq(5)
+  end
+
+  it "names the first offending line: a decorated self-message at a bar before its return (r18)" do
+    ex = expect_raises(PlantUML::Render::Refused) { ReturnRefusalSpec.layout("A ->> A ++ : m\nreturn r") }
+    ex.construct.should eq("a self-message with an arrow head other than -> at an activation bar")
+    ex.line_number.should eq(3)
+  end
+end
