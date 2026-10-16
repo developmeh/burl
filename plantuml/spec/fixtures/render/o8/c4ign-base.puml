@@ -1,0 +1,158 @@
+@startuml
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+box "Boundary"
+participant P1 <<container>>
+participant P2 <<person>>
+end box
+box "Sys"
+participant P3 <<external_system>>
+end box
+actor A0 <<person>>
+database D0 <<container>>
+queue Q0 <<component>>
+participant R0 <<legendArea>>
+P1 -> P2 : a message label long enough to wrap past one hundred and fifty pixels of width
+note over P1 : a note\nwith two lines
+P2 -> A0 : m
+A0 -> D0 : m
+D0 -> Q0 : m
+legend
+the legend
+endlegend
+@enduml

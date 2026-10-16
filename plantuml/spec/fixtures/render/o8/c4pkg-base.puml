@@ -1,0 +1,17 @@
+@startuml
+!pragma teoz true
+
+
+
+
+
+participant A
+participant B
+A -> B : m
+group g
+B -> A : r
+end
+loop x
+A -> B : l
+end
+@enduml

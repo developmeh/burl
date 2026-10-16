@@ -1,4 +1,5 @@
 require "./colour"
+require "./skin_c4"
 
 module PlantUML::Render
   # What 07's cosmetic skinparams paint, resolved for one diagram: a
@@ -253,7 +254,7 @@ module PlantUML::Render
         return BOX_STEREO_IGNORED.includes?(m[1])
       end
       return true if (m = /\Asequencebox(.*)\z/.match(k)) && BOX_IGNORED.includes?(m[1])
-      IGNORED.includes?(k)
+      IGNORED.includes?(k) || C4_IGNORED.includes?(k) || k == PACKAGE_FILL
     end
 
     # Every drawn key's value read as its role reads it, so a value no role
@@ -261,10 +262,17 @@ module PlantUML::Render
     # value; and the one context refusal: `RoundCorner` bends a note's
     # outline and fold and a group's or ref's tab into arcs (measured
     # 2026-10-11), which the shard does not draw, so it is refused with
-    # any of those, naming the element.
+    # any of those, naming the element. `packageBackgroundColor` is
+    # ignored only as `transparent` (`PACKAGE_FILL`), and any other value
+    # is refused here, on its own line.
     def self.check(d : Diagram) : Nil
       skin = Skin.for(d)
       skin.monochrome
+      d.elements.each do |el|
+        next unless el.is_a?(Skinparam) && el.normalized_key == PACKAGE_FILL
+        next if package_fill_transparent?(el.value)
+        raise Refused.new("packageBackgroundColor other than transparent (1.2026.8 fills group frames with it)", el.line_number)
+      end
       d.elements.each do |el|
         next unless el.is_a?(Skinparam) && drawn?(el.key)
         k = el.normalized_key.sub(/<<.*>>\z/, "")

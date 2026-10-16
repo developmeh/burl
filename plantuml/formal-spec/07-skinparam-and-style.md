@@ -562,6 +562,44 @@ dashed, dotted and bold in RND-1, note 512). Unqualified
 `sequenceBoxStereotypeFontColor` and `sequenceBoxFontStyle` are not
 measured and stay refused.
 
+**C4's rectangle, person and package keys: 137, accepted** (plan 318
+RND-1, note 512; `Skin::C4_IGNORED` and `Skin::PACKAGE_FILL`,
+`render/skin_c4.cr`). C4_Sequence's expansion writes 189 distinct keys;
+these 137 are its 80 `rectangle…` (79 stereotype-qualified and
+`rectangleStereotypeFontSize`), 49 `person…` and 8 `package…` keys.
+136 of them draw nothing in a sequence diagram: set alone at a
+contrasting value (burl-p8, 2026-10-15; again by burl-44, 2026-10-16, on
+a diagram with C4's stereotyped participant, actor, database and queue,
+two stereotyped boxes, a wrapped label, a note and a legend; again by
+burl-support, 2026-11-06, on 11 diagrams with groups as well), the SVG is
+byte for byte the plain one's, where a participant's and a box
+stereotype's fill and a participant's font size, the controls, all move;
+and all 137 at C4's own values draw the same (`o8/c4ign-all`,
+`o8/c4ign-base`). In note 512's words, **no effect found in sequence
+diagrams: the element kinds they style (rectangle, person, package)
+don't occur there, and box stereotypes aren't drawn**. They are not
+proven inert. The list names keys, not families: a rectangle, person or
+package key C4 does not write stays refused. Of RND-1's other 52, 12
+`sequencebox<<st>>` keys are ignored with box stereotypes (RND-3a), 36
+are box colours, and 4 `…StereotypeFontSize` keys move geometry.
+
+**`packageBackgroundColor` fills a group's frame.** Java converts it to
+the group style's `BackGroundColor` (`FromSkinparamToStyle.java:127`),
+so set before the body it fills every `group`, `alt` and `loop` frame,
+stereotyped or not, teoz or not: `#FF0000` draws `fill="#F00"` under each
+frame (burl-support, 2026-11-06). Set after the body it draws nothing.
+C4 writes `transparent`, which draws nothing in either place: on 23
+diagrams, 14 of them with a group, `transparent`, `Transparent`,
+`TRANSPARENT` and `#transparent`, under `packageBackgroundColor`,
+`package_background_color` and a `skinparam package { }` block, before
+and after the body, each gave the plain SVG byte for byte, where
+`#FF0000` before the body filled all 14 (`o8/c4pkg-transparent`,
+`o8/c4pkg-base`). Java reads the word as `HColorSet.parseColor` does:
+one leading `#` dropped, case ignored. **Accepted as `transparent`; any
+other value is refused by name**, wherever it is written, until the group
+fill is drawn: a quoted `"transparent"`, `background` (which Java also
+reads as no colour) and a malformed value (filled white) included.
+
 **Geometric: 4.** `actorBorderThickness` grows the actor glyph (+7 down
 at 4); `noteTextAlignment right` moves note text; `noteFontStyle bold`
 and `sequenceStereotypeFontSize` change text metrics. Refused.
