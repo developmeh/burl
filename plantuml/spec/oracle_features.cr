@@ -489,6 +489,34 @@ describe "oracle features" do
     end
   end
 
+  # A slanted arrow is read whole (`OracleGeometry#read_messages`,
+  # lane-puml-f1slant, 2026-10-16): its shaft joins the message by either end,
+  # and a rotated head has its tip's y. Before, its shapes landed on two legs
+  # and F1 refused the page. On the shard's SVG, each slanted body matches
+  # itself, message 1 holds every head and the shaft, and the shaft's dropped
+  # end moved 0.6 down, or any shape moved 0.6 right, fails naming message 1
+  # (or, parted from its arrow, in the reader).
+  it "reads a slanted arrow whole, and fails on any of its shapes moved" do
+    {"A ->(10) B : m" => 2, "A (10)<- B : m" => 2, "A ->>(10) B : m" => 3, "A (5)<->(5) B : x" => 3, "A <->(10) B" => 3}.each do |body, n|
+      src = "@startuml\n!pragma teoz true\nparticipant A\nparticipant B\n#{body}\n@enduml"
+      d = PlantUML.parse(src)
+      svg = OracleRender.shard_svg(src)
+      OracleRender.compare_page(svg, svg, d, nil)
+      g = OracleGeometry.new(OracleSvg.parse(svg), d)
+      g.messages.size.should eq(1)
+      g.message(1).shapes.size.should eq(n)
+      tags = svg.scan(/<(?:line|polygon) [^>]*>/).map(&.[0]).reject(&.includes?("dasharray"))
+      tags.size.should eq(n)
+      shaft = tags.find! { |t| t.starts_with?("<line") && t[/y1="([\d.]+)"/, 1] != t[/y2="([\d.]+)"/, 1] }
+      moves = tags.map { |t| {t, t.sub(/((?:x1|points)=")([\d.]+)/) { "#{$1}#{($2.to_f + 0.6).round(4)}" }} }
+      moves << {shaft, shaft.sub(/( y2=")([\d.]+)/) { "#{$1}#{($2.to_f + 0.6).round(4)}" }}
+      moves.each do |tag, moved|
+        moved.should_not eq(tag)
+        expect_raises(Exception, /message 1|groups the SVG's arrow shapes/) { OracleRender.compare_page(svg, svg.sub(tag, moved), d, nil) }
+      end
+    end
+  end
+
   # Each arrow's own shapes, its head polygons and shaft lines, are compared
   # primitive by primitive at CLOSE (`OracleRender.compare_page`, lane-puml-
   # f1arrow, 2026-10-16). The arrow ref is the box round them, so a shape

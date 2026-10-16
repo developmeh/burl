@@ -418,7 +418,7 @@ class OracleGeometry < GeometrySteps::Geometry
         next
       elsif p.group.empty? && message_shape?(n) && in_body?(n, span, created)
         y = shape_y(n)
-        if (c = current) && (c.leg?(y) || vertical_join?(n, c)) && !next_member?(n, y, c)
+        if (c = current) && (c.leg?(y) || vertical_join?(n, c) || slant_join?(n, c)) && !next_member?(n, y, c)
           c.ys << n.f("y2") if n.name == "line" && n["x1"] == n["x2"] && !c.leg?(n.f("y2"))
           c.ys << y unless c.leg?(y)
           c.shapes << n
@@ -565,7 +565,9 @@ class OracleGeometry < GeometrySteps::Geometry
       n.f("y1")
     else
       ys = OracleGeometry.points(n).map(&.[1])
-      ys.find { |y| ys.count { |v| (v - y).abs < 0.0001 } > 1 } || ys.sum / ys.size
+      # A rotated head repeats no y: its tip's, the second point in both
+      # writers' order (08 A5d).
+      ys.find { |y| ys.count { |v| (v - y).abs < 0.0001 } > 1 } || (ys.size > 1 ? ys[1] : ys.sum / ys.size)
     end
   end
 
@@ -611,6 +613,30 @@ class OracleGeometry < GeometrySteps::Geometry
     n.name == "line" && n["x1"] == n["x2"] && c.leg?(n.f("y1"))
   end
 
+  # A slanted arrow's shapes (08 A5d): its shaft runs from the level end to
+  # the dropped one, so it joins the message whose heads it reaches by its
+  # far end; and a rotated head (no y repeated) joins the head drawn before
+  # it while the message has no shaft or label yet, as `<->(10)`'s right
+  # head follows its level left one. Before, each landed on a leg of its
+  # own and F1 refused the page (the corpus's c0245, c0304, c0344;
+  # lane-puml-f1slant, 2026-10-16).
+  private def slant_join?(n : OracleSvg::Node, c : Drawn) : Bool
+    case n.name
+    when "line"
+      n["x1"] != n["x2"] && n["y1"] != n["y2"] && c.leg?(n.f("y2"))
+    when "polygon"
+      rotated?(n) && !c.texts? && c.shapes.none?(&.name.==("line"))
+    else
+      false
+    end
+  end
+
+  # A polygon with no y repeated: a head a slant has turned (08 A5d).
+  private def rotated?(n : OracleSvg::Node) : Bool
+    ys = OracleGeometry.points(n).map(&.[1])
+    ys.none? { |y| ys.count { |v| (v - y).abs < 0.0001 } > 1 }
+  end
+
   # Message n (README.md counts `Message` elements only) is the drawn
   # arrow at its place among messages and returns.
   def message(n : Int32) : Drawn
@@ -624,8 +650,13 @@ class OracleGeometry < GeometrySteps::Geometry
   # that y (T3: lifeline 54.496, tip 52.496, line end 48.496). A `->x`
   # end is two width-2 strokes, not a message shape: the span ends where
   # the shaft does, not at the X (measured: shaft to 55.249, X to 60.249).
+  # A slanted arrow (08 A5d) has two legs and no vertical one: its arrow is
+  # the box of all its shapes, from the level end's y to the dropped end's.
   def arrow(n : Int32) : Box
     m = message(n)
+    if m.ys.size == 2 && m.shapes.none? { |s| s.name == "line" && s["x1"] == s["x2"] }
+      return OracleGeometry.bbox(m.shapes)
+    end
     raise Failure.new("message #{n} has #{m.ys.size} legs") unless m.ys.size == 1
     y = m.ys[0]
     on = m.shapes.select { |s| (shape_y(s) - y).abs < 0.01 }
