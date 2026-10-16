@@ -20,13 +20,18 @@
 #   EXTRA     the shard drew this page and the oracle did not;
 #   -         neither the oracle nor this shard drew this page (only on a
 #             line where the other shard is EXTRA).
-# A source the oracle drew no page for is "path - O-REF O-REF", followed by
-# an EXTRA line for each page a shard drew anyway. Pages are p0 for nNNNNN.svg
-# and pN for nNNNNN_00N.svg.
+# The oracle writes a page for every source, its error picture included (a
+# batch holding a source it rejects exits 200 and writes them all). So a
+# source with no oracle page, or one whose batch exited with neither 0 nor
+# 200, is "path - ERR ERR": the instrument failed there, and the source has
+# no verdict. Any such source fails the run (exit 1, after the verdicts are
+# written). Until 2026-10-16 a source with no oracle page read O-REF, and a
+# partly dead batch passed (burl-ff's CR-4 pass). Pages are p0 for
+# nNNNNN.svg and pN for nNNNNN_00N.svg.
 #
 # OUTDIR/oracle.rc gets one "batch <name> rc <status>" line per oracle JVM
-# batch, and one "nopage <nNNNNN> <path> batch <name> rc <status>" line per
-# source the oracle drew no page for (status is its batch's).
+# batch, and one "nopage <nNNNNN> <path> batch <name> rc <status>" or
+# "badbatch <nNNNNN> <path> batch <name> rc <status>" line per such source.
 #
 # Needs: PLANTUML_JAR (the 1.2026.8 jar, sha256 5e1ecfa8...c462), JAVA,
 # PYTHON (python3), and svgcmp built from svgcmp.cr beside this script
@@ -35,6 +40,13 @@
 set -u
 [ $# = 4 ] || { echo "usage: judge.sh LIST OUTDIR OLD NEW" >&2; exit 2; }
 list=$1; o=$2; old=$3; new=$4
+# The jar reads `-o DIR` against each source's own directory, so a relative
+# OUTDIR sent every oracle page somewhere else, and every source read O-REF
+# as though the oracle had drawn nothing (burl-44, 2026-10-16: 295 of 295).
+# OUTDIR is made absolute, and so is a binary given by a path.
+abs() { case $1 in /*) echo "$1" ;; */*) echo "$PWD/$1" ;; *) echo "$1" ;; esac; }
+case $o in /*) ;; *) o=$PWD/$o ;; esac
+old=$(abs "$old"); new=$(abs "$new")
 here=$(cd "$(dirname "$0")" && pwd) || exit 1
 : "${PLANTUML_JAR:?the 1.2026.8 jar}" "${JAVA:?a JDK 21 java}" "${PYTHON:?python3}"
 cmp=${SVGCMP:-$here/svgcmp}
@@ -97,9 +109,16 @@ batch_of() {
 while read -r k p; do
   if [ ! -f "$o/src/$k.puml" ]; then echo "$p - ERR ERR" >> "$o/verdicts"; continue; fi
   pages=$(pages_of "$o/8" "$k")
+  b=$(batch_of "$k"); brc=${b##* }
+  if [ "$brc" != 0 ] && [ "$brc" != 200 ]; then
+    echo "$p - ERR ERR" >> "$o/verdicts"
+    echo "badbatch $k $p $b" >> "$o/oracle.rc"
+    continue
+  fi
   if [ -z "$pages" ]; then
-    echo "$p - O-REF O-REF" >> "$o/verdicts"
-    echo "nopage $k $p $(batch_of "$k")" >> "$o/oracle.rc"
+    echo "$p - ERR ERR" >> "$o/verdicts"
+    echo "nopage $k $p $b" >> "$o/oracle.rc"
+    continue
   fi
   for sv in $pages; do
     rm -f "$o/8/$sv.fr"
@@ -137,3 +156,12 @@ while read -r k p; do
     echo "$p $(label "$sv" "$k")$vs" >> "$o/verdicts"
   done
 done < "$o/map"
+
+# A source with no oracle page, or from a batch that died, is the
+# instrument failing there (a wrong jar, a broken JVM, pages written
+# elsewhere), never a result. ERR, exit 1.
+n=$(wc -l < "$o/map"); bad=$(grep -c '^nopage \|^badbatch ' "$o/oracle.rc")
+if [ "$bad" -gt 0 ]; then
+  echo "judge.sh: ERR the oracle failed for $bad of $n sources (no page, or a batch exiting other than 0 or 200); see $o/oracle.rc" >&2
+  exit 1
+fi

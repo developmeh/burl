@@ -78,7 +78,12 @@ module PlantUML::Render
   #   `size / 32` wider (`alt` at 13 pt: 15.34 + 3 × 0.40625 = 16.5588).
   #   A combining mark is not a glyph for this (`a` followed by U+030C, an
   #   Mn, or by U+0488, an Me, is 7.6992 bold at 13 pt, the same as `a`;
-  #   measured 2026-10-05). The table holds no Mc, so none is measured;
+  #   measured 2026-10-05). The table holds no Mc, so none is measured.
+  #   Nor is an invisible format character (`FORMAT`, Cf): `x`, U+200B,
+  #   `y` is 14.32 bold at 13 pt and `x`, U+2060, `y` 22.12, each the
+  #   bold `xy` plus the character's own advance (burl-p8's and burl-44's
+  #   probes on box titles, 1.2026.8, 2026-10-16). U+00AD, the one Cf with
+  #   a visible glyph, is widened (`x`, U+00AD, `y` is 18.912);
   # - an en dash (U+2013) is measured, and drawn, as `-` (`x–y` is
   #   drawn `x-y`, 17.693 at 13 pt; see `Text.as_drawn`);
   # - italic (a participant's stereotype, `«X»`) is the italic face's own
@@ -114,6 +119,10 @@ module PlantUML::Render
       Text.as_drawn(c.to_s).each_char.all? { |d| font(mono).advances.has_key?(d.ord) }
     end
 
+    # The Cf characters Noto Sans has an advance for, but U+00AD: bold
+    # adds nothing for them. Hack's bold is not measured, so not there.
+    FORMAT = [0x200B..0x200F, 0x202A..0x202E, 0x2060..0x2064, 0x2066..0x206F, 0xFEFF..0xFEFF]
+
     def width(text : String, size : Float64, bold : Bool = false, mono : Bool = false, italic : Bool = false) : Float64
       raise ArgumentError.new("no monospace italic") if mono && italic
       f = italic ? @italic : font(mono)
@@ -122,7 +131,7 @@ module PlantUML::Render
       drawn = Text.as_drawn(text)
       drawn.each_char do |c|
         units += f.advances[c.ord]? || raise Unmeasurable.new("#{f.family} has no glyph for U+#{c.ord.to_s(16).upcase.rjust(4, '0')} (#{c.inspect})")
-        blank += 1 if c.whitespace? || c.mark?
+        blank += 1 if c.whitespace? || c.mark? || (!mono && FORMAT.any?(&.includes?(c.ord)))
       end
       w = (shaped_units(drawn, f) || units) * scale(size, f)
       bold ? w + (text.size - blank) * size / 32 : w

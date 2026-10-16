@@ -1,0 +1,7 @@
+@startuml
+skinparam padding 5
+box " lead"
+participant A
+end box
+A -> B : msg
+@enduml

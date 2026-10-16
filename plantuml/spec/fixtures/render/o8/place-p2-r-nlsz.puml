@@ -1,0 +1,4 @@
+@startuml
+A -> B : m
+rnote over A : **one**\n//<size:12>[Tech]</size>//
+@enduml

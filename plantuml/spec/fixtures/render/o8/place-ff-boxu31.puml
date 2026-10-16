@@ -1,0 +1,7 @@
+@startuml
+box = h 
+participant A
+participant B
+end box
+A -> B : m
+@enduml

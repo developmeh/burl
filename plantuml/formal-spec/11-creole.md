@@ -103,7 +103,19 @@ size holds to the end of the line (`:57`; T3, `L-uncs`).
 | `=== X` | 2 | 1 pt bigger, bold |
 | `==== X` and more | 3+ | italic, same size, not bold |
 
-The heading's text is trimmed (`StringUtils.trin`). "Bigger" is
+The heading's text is trimmed (`StringUtils.trin`) of the characters up
+to U+0020 alone, as Java's `trim` is: an NBSP at either end is kept, so
+`= h<U+00A0>` draws `h<U+00A0>`, 15.457 bold at 17 in a box title (T12
+`k1`; burl-ff's r0826 and r0166 in a display). *Correction, 2026-10-16:*
+the shard trimmed every Unicode blank there until CR-4.
+
+**A command's run inside a heading is bumped again** by the heading's
+increment: `= h**b**` in a display draws `h` at 18 and `b` at 22,
+`== h<size:18>s</size>` draws `s` at 20, and `== h<b>x</b>` in a note
+draws `x` at 17 (1.2026.8, 2026-10-16; `x1`-`x4` on note 37). CR-3 drew
+those runs at the heading's size, a wrong picture in names until CR-4,
+which refuses a heading with markup in it by name ("creole inside a
+heading in a ..."): how the bump nests is unmeasured. "Bigger" is
 relative to the place's own size: 14 in a participant display gives 18,
 16 and 15 (T8: `D-h1`, `D-h2`, `D-h3`), and 13 in a note gives 15 for
 `==` (T6, `N-h2`). A note with all four gives 17 bold, 15 bold, 14 bold
@@ -200,7 +212,9 @@ lower, 70.258 against 69.965 (T2, `L-nest`).
   - the head is the widest line + 14 wide;
   - the head's height follows S5 (T7, T8).
 - **Box titles**: 13 pt, **bold throughout**, so an italic run there is
-  bold italic (S3), and left-aligned (T9).
+  bold italic (S3); one block centred in the box, its lines left-aligned
+  in it (S11). *Correction, 2026-10-16:* this line said "left-aligned
+  (T9)", read off titles that were their box's widest part.
 
 **S8. A stereotype above a display.** `participant c1 <<container>> [`
 draws `«container»` (italic, 14 pt) as a line above the display's first
@@ -237,6 +251,76 @@ glyph kind each line centred on the lifeline (T11: `*-v9`, `*-w1`).
   `a [b] c`, `x ]y[`, `[b`), where `[[x]]` is a link and stays refused.
 - Not drawn, by name: a rule line (`== H ==`, 1.2026.8 draws a title and
   a line), bold italic (a heading with `//` inside), and a bullet line.
+
+**S11. A box title** (CR-4; T12):
+- Its lines are split at `\n` and read as a label's line is (S1-S6), with
+  headings (G6), at the title's size (13, or `defaultFontSize`), and **bold
+  throughout**: a heading of order 4 or more is bold italic, as `//` is,
+  and refused (S3).
+- The title is one block as wide as its widest line and as tall as its
+  lines (S5). The block is **centred in the box, its lines left-aligned in
+  it**: `box "a\n lead"` over a box wider than both draws `a` at 41.255 and
+  `lead` at 44.635, 3.38 further in (`u03`). When the title is the box's
+  widest part the block's left is the box's x + 12, which T9 read as
+  "left-aligned".
+- **Blanks are a label's (S4), per run.** A run's ASCII blanks count in
+  the title's width; the drawn text drops them at either end, its x moved
+  past the leading ones: `" lead"` draws `lead` at 31.38 in a 54.979 box,
+  where `"lead"` is 51.599 (`t01`). A run of blanks alone is that many
+  U+00A0 (`"   "`, three, 10.14; `t05`). An NBSP or an em space in the
+  source is kept (`t08`, `t09`, `t13`). A blank before `* a` or `= h`
+  makes it text, not a bullet or a heading (`t04`, `u05`).
+- What 1.2026.8 reads as markup in a box title is narrower than
+  elsewhere (`DiagramChecks.box_title_creole?`, creolegap): a run's text
+  left once the subset is read is refused only by that rule, so `a # b`,
+  `C:\dir` and `a < b > c` stay drawn as written.
+- An unquoted title is trimmed as Java's `trim` trims, of characters up
+  to U+0020 alone: `box = h<U+00A0>` keeps its NBSP, as the quoted form
+  does (burl-ff's CR-4 pass, 2026-10-16).
+- Not drawn, by name: a `~` escape (`~**not**` draws `**not**` as
+  written, bold, which no run here reads; burl-ff's CR-4 pass), bold
+  italic, a bullet, a rule (`====`), `\\`
+  (`a\\n b` is one line to 1.2026.8, drawn as written; split at its `\n`
+  it would be two), and every form `box_title_creole?` reads.
+
+**S12. A note** (CR-4; T12):
+- Its lines are read as a label's (S1-S6), with headings (G6), at 13 pt,
+  left-aligned at the text's left, each as tall as its runs (S5): a 20-pt
+  line moves the next 25.19 down (`q04`).
+- **A block note's lines are its real line breaks alone**: a `\n`
+  written in a block's line is text in 1.2026.8, not a break, where in
+  `note over A : a\nb` it breaks. Read as text, it is an escape and
+  refused by name; until CR-4 the shard broke it there, a wrong picture
+  in every block note on master (burl-ff's CR-4 pass, 2026-10-16).
+- A note whose lines are all plain is drawn as before, as written (05
+  D25, u59, the tab rule). Creole beside a tab, under `wrapWidth` and
+  under `defaultTextAlignment center` is unmeasured and refused by name.
+- **Headings are read as in a name**, at a line's start. A line of `=`s
+  alone is not a heading in a note: `==`, `===` and `====` draw nothing
+  and leave a gap (`n2`), and are refused as a separator. A blank before
+  `=` follows a rule of its own (` = h` after `\n` is a heading, ` ==`
+  text) and stays refused. `====x y====` and `=== h====` are a rule with
+  a title in a note, where a display reads them as a heading, and are
+  refused as a separator. `==a` is an order-2 heading of `a`, `= =` an
+  order-1 heading of `=` (`n6`, `n7`), in a note, a box title and a name
+  alike.
+- Not drawn, by name: struck text (`x--y--z`, which 1.2026.8 draws in
+  three runs), a note's separators (`--`, `..`), a bullet, bold italic,
+  and a combining mark beside markup (`e`, U+0301, `**x**` is written
+  decomposed in a note and a box title, where a label's bold run is
+  composed; why is not understood).
+
+**Bold adds nothing for an invisible format character.** Synthetic bold
+widens each glyph that is not blank or a mark by size/32; 1.2026.8 does
+not widen a Cf: `x`, U+200B, `y` is 14.32 bold at 13 pt, the bold `xy`
+alone, and `x`, U+2060, `y` 22.12. That holds for every Cf Noto Sans has
+an advance for but U+00AD, whose glyph is visible (18.912, widened).
+Measured on box titles (burl-p8's probes, plantuml.burl note 36).
+
+**`<b>` or `<i>` with nothing after it is text** in every place: `x<b>`
+draws as written (`v00`; in a label too). Until CR-4 the reader made it an
+empty bold run and dropped it, a wrong picture in a label since CR-1+2;
+it is now refused there by the escape rule, as `<` is.
 
 ## Oracle transcripts
 
@@ -1912,6 +1996,192 @@ c1 -> B : m
 ```
 
 
+### T12. Box titles and notes (CR-4)
+
+Read off 1.2026.8's own SVGs, which are the `o8/place-*` fixtures (`t*`
+are burl-p8's, plantuml.burl note 36; the rest burl-44's, note 37).
+U+00A0 is written `<NBSP>`.
+
+`t01`, source:
+
+```
+box " lead"
+participant A
+end box
+A -> B : msg
+```
+
+```
+   box x=16 w=54.979 h=145.548
+   x=31.38     y=24.897    13 B  tl=27.599  "lead"
+   x=50.49     y=92.671    13 -  tl=26.377  "msg"
+```
+
+`t05`, source:
+
+```
+box "   "
+participant A
+end box
+A -> B : msg
+```
+
+```
+   box x=16 w=34.14 h=145.548
+   x=28        y=24.897    13 B  tl=10.14   "<NBSP><NBSP><NBSP>"
+   x=40.07     y=92.671    13 -  tl=26.377  "msg"
+```
+
+`u03`, source:
+
+```
+box "a\n lead"
+participant A
+end box
+A -> A : m
+```
+
+```
+   box x=16 w=81.49 h=176.254
+   x=41.255    y=24.897    13 B  tl=-       "a"
+   x=44.635    y=42.603    13 B  tl=27.599  "lead"
+```
+
+`u04`, source:
+
+```
+box "a\ntrail \nlongerline"
+participant A
+end box
+A -> A : m
+```
+
+```
+   box x=16 w=99.043 h=193.96
+   x=32.479    y=24.897    13 B  tl=-       "a"
+   x=32.479    y=42.603    13 B  tl=26.094  "trail"
+   x=32.479    y=60.309    13 B  tl=66.086  "longerline"
+```
+
+`u06`, source:
+
+```
+box "= h "
+participant A
+end box
+A -> A : m
+```
+
+```
+   box x=16 w=71.519 h=163.996
+   x=46.241    y=29.173    17 B  tl=-       "h"
+```
+
+`u14`, source:
+
+```
+box " <size:20>s</size>"
+participant A
+end box
+A -> A : m
+```
+
+```
+   box x=16 w=72.792 h=168.082
+   x=45.604    y=34.431    13 B  tl=-       "<NBSP>"
+   x=48.984    y=32.38     20 B  tl=-       "s"
+```
+
+`w00`, source:
+
+```
+box "xéy"
+participant A
+end box
+A -> A : m
+```
+
+```
+   box x=16 w=77.029 h=158.548
+   x=43.486    y=24.897    13 B  tl=22.058  "xéy"
+```
+
+`q01`, source:
+
+```
+A -> B : m
+note over A :  = h
+```
+
+```
+   x=21        y=111.947   17 B  tl=-       "h"
+```
+
+`q04`, source:
+
+```
+A -> B : m
+note over A : a\n<size:20>b</size>\nc
+```
+
+```
+   x=21        y=107.671   13 -  tl=-       "a"
+   x=21        y=132.86    20 -  tl=-       "b"
+   x=21        y=152.617   13 -  tl=-       "c"
+```
+
+`q05`, source:
+
+```
+A -> B : m
+note over A :  lead **b** 
+```
+
+```
+   x=21        y=107.671   13 -  tl=25.974  "lead"
+   x=50.354    y=107.671   13 B  tl=-       "b"
+```
+
+`n2`, source:
+
+```
+A -> B : m
+note over A : x\n==\ny
+```
+
+```
+   x=21        y=107.671   13 -  tl=-       "x"
+   x=21        y=129.377   13 -  tl=-       "y"
+```
+
+`n6`, source:
+
+```
+A -> B : m
+note over A : x\n= =\ny
+```
+
+```
+   x=21        y=107.671   13 -  tl=-       "x"
+   x=21        y=129.653   17 B  tl=-       "="
+   x=21        y=148.531   13 -  tl=-       "y"
+```
+
+`k1`, source:
+
+```
+box "x\n= h "
+participant A
+end box
+A -> A : m
+```
+
+```
+   box x=16 w=73.729 h=181.702
+   x=45.136    y=24.897    13 B  tl=-       "x"
+   x=45.136    y=46.879    17 B  tl=15.457  "h<NBSP>"
+```
+
 ## Where burl differs
 
 With CR-1+2 (lane-puml-creoledraw, on `38b1686e`, after creolegap):
@@ -1920,11 +2190,15 @@ With CR-1+2 (lane-puml-creoledraw, on `38b1686e`, after creolegap):
 |---|---|---|---|
 | `**`, `//`, `<size>`, `<b>`, `<i>` in a label (a message, self-message, return or edge message) | drawn as S1-S7 | **drawn as 1.2026.8 draws it** (CR-1+2, `render/creole.cr`, `render/label.cr`; `spec/render_creole_spec.cr` against 26 of its SVGs). Refused: under a wrap width ("creole in a wrapped label") and a `<size>` in a numbered label ("creole <size> in a numbered label"), both unmeasured | done for labels |
 | the same in a participant's name, a `\n` name in every kind, and a `participant` display `[ … ]` | drawn as S1-S10 | **drawn as 1.2026.8 draws it** (CR-3, `render/heads.cr`; `spec/render_display_spec.cr` against 36 of its SVGs). Refused by name: a rule line, a heading with italic in it, a bullet, a `[[link]]` | done for names |
-| the same in a note | drawn as S1-S7 | refused by name ("creole or an escape in a note") | CR-4 |
+| the same in a note | drawn as S1-S7, S12 | **drawn as 1.2026.8 draws it** (CR-4, `render/tiles/note.cr`; `spec/render_creole_places_spec.cr` against its SVGs). Refused by name: creole beside a tab, under `wrapWidth` or centred, a line of `=`s, a heading after a blank, strike-through, a bullet, bold italic | done for notes |
+| the same in a box title, bold throughout | drawn as S11 | **drawn as 1.2026.8 draws it** (CR-4, `render/box_title.cr`). Refused by name: bold italic (any `//`), a bullet, a rule, `\\`, and what `box_title_creole?` reads | done for box titles |
+| a box title's blanks | kept in its width, dropped from the drawn text (S11) | drawn the same (CR-4); before it, drawn untrimmed at the unshifted x | done |
+| a Cf (U+200B, U+2060, U+FEFF...) in bold text | no bold widening | none (CR-4); before it, widened by size/32 | done |
+| `x<b>` (a tag with nothing after it) | drawn as written | refused, "creole or an escape in a label" (CR-4); before it, drawn `x` alone | refused until measured further |
 | a display opened by another kind (`actor c1 [`) | a class diagram (S9) | refused, "not sequence-diagram syntax: actor" | unchanged, by S9 |
 | `%autonumber%` in a label or a name | replaced by the number (`two [%autonumber%]` under `autonumber 7` draws `two [7]`; corpus c0616); `%date%` and `%foo%` draw as written | refused, "%autonumber% in a label / participant name" | refused until measured further |
 | `//italic//` in a label | italic | drawn italic (CR-1+2); before creolegap, drawn as written | done |
-| `\n<size:12>` in a box title | two lines, the second 12 pt | refused, "creole or an escape in a box title" (creolegap; drawn as written before it) | CR-4 draws it |
+| `\n<size:12>` in a box title | two lines, the second 12 pt | drawn (CR-4, S11) | done |
 | `\n` in a label, plain | lines as S5 | drawn, matching (T4 `L-nl`) | unchanged |
 | bold italic | its own face (S3) | refused, "creole bold italic in a label" | refused until measured |
 | bullets, numbered lists, rules | as G2 | refused; a bullet line in a label is "a creole bullet in a label" | outside C4's subset |

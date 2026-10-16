@@ -13,7 +13,8 @@ require "./svg_geometry"
 # line shares (`BlocLines.removeEmptyColumns`) and keeps every other
 # blank. The parser trimmed each line until 2026-10-16, and drew `  ab`
 # under `wide line` 3.64 left of where 1.2026.8 does (plantuml.burl note
-# 37, `displaystrip-probes-2026-10-16.tar.gz`).
+# 37, `displaystrip-probes-2026-10-16.tar.gz`). `display-hn-k3` is a heading
+# ending in an NBSP, which it keeps (CR-4, `creole-cr4-2026-10-16.tar.gz`).
 module DisplaySpec
   DIR = Path[__DIR__, "fixtures", "render", "o8"]
 
@@ -36,7 +37,7 @@ end
 
 describe "a participant's display and multi-line name" do
   it "has the fixtures it was measured on" do
-    DisplaySpec.names.size.should eq(55)
+    DisplaySpec.names.size.should eq(56)
   end
 
   DisplaySpec.names.each do |name|
@@ -54,10 +55,14 @@ describe "a participant's display and multi-line name" do
     "participant c1 [\n== H ==\nbody\n]\nc1 -> B : m" => "creole strike-through, a heading or a separator in a participant name",
     # A link (`[[x]]`), where a lone bracket is text.
     "participant \"[[x]] y\" as c1\nc1 -> B : m" => "creole or an escape in a participant name",
-    # A heading with italic inside: bold italic's face is unmeasured.
-    "participant c1 [\n== //i//\n]\nc1 -> B : m"          => "creole bold italic in a participant name",
-    "participant c1 [\n**open\n]\nc1 -> B : m"            => "a creole bullet in a participant name",
-    "participant \"x %autonumber% z\" as c1\nc1 -> B : m" => "%autonumber% in a participant name",
+    # Bold italic: its face is unmeasured. A heading with italic inside is
+    # refused before that, as a heading with markup in it.
+    "participant c1 [\n**//i//**\n]\nc1 -> B : m" => "creole bold italic in a participant name",
+    "participant c1 [\n== //i//\n]\nc1 -> B : m"  => "creole inside a heading in a participant name",
+    "participant c1 [\n**open\n]\nc1 -> B : m"    => "a creole bullet in a participant name",
+    # `b` is 22 in 1.2026.8, the heading's 4 again on its 18 (2026-10-16).
+    "participant c1 [\nwide line\n= h**b**\n]\nc1 -> B : m" => "creole inside a heading in a participant name",
+    "participant \"x %autonumber% z\" as c1\nc1 -> B : m"   => "%autonumber% in a participant name",
     # A heading after a blank: 1.2026.8 draws `  = h` and ` ==` as text, and
     # the check reads them as a heading, as it does in every element's text.
     "participant c1 [\nwide line\n  = h\n]\nc1 -> B : m" => "creole strike-through, a heading or a separator in a participant name",

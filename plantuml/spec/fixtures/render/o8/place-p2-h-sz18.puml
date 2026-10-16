@@ -1,0 +1,4 @@
+@startuml
+A -> B : m
+hnote over A : <size:18>big</size>
+@enduml

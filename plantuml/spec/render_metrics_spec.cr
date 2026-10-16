@@ -38,6 +38,23 @@ describe PlantUML::Render::TableMeasure do
     end
   end
 
+  # An invisible format character (Cf) adds no bold width, where a soft
+  # hyphen, the one Cf with a visible glyph, does: box titles on 1.2026.8,
+  # 2026-10-16, which prints three decimals.
+  {
+    {"x\u200By", 14.32},
+    {"\u200Bx", 7.283},
+    {"x\u202Ey", 14.32},
+    {"x\u2060y", 22.12},
+    {"x\u2066y", 14.32},
+    {"x\uFEFFy", 14.32},
+    {"x\u00ADy", 18.912},
+  }.each do |text, want|
+    it "measures #{text.inspect} at 13 bold as the oracle does (#{want})" do
+      m.width(text, 13.0, bold: true).should be_close(want, 0.0005)
+    end
+  end
+
   # A stereotype's `«X»`, set in italic at 14 pt, read off 1.2026.3's SVG
   # on 2026-10-11. The italic face's own advances: the upright table
   # misses every one of these, by up to 17.4.

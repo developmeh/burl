@@ -175,10 +175,9 @@ module PlantUML::Render
       p.boxes.each do |b|
         raise Refused.new("a box's colour", b.line_number) if b.color
         raise Refused.new("a box's stereotype", b.line_number) if b.stereotype
-        # A box title's markup, `\n` included (a line break in 1.2026.8;
-        # burl-ff, lane-puml-creolegap), by its own measured predicate.
-        raise Refused.new("creole or an escape in a box title", b.line_number) if DiagramChecks.box_title_creole?(b.label)
-        raise Refused.new("creole strike-through, a heading or a separator in a box title", b.line_number) if DiagramChecks.creole_marks?(b.label, DiagramChecks::LineMarks::Block)
+        # A box title's creole is drawn (`BoxTitle`, CR-4); what is left,
+        # by `box_title_creole?`, is refused by name.
+        BoxTitle.lines(b.label, BoxFrame::TITLE_SIZE, b.line_number)
       end
       Heads.check_stereotype(p) unless hide_stereotype
       raise Refused.new("a participant's colour", p.line_number) if p.color

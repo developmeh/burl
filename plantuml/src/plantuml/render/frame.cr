@@ -129,12 +129,18 @@ module PlantUML::Render
       @box.label.empty? ? 0.0 : TextPadding.of(ctx.diagram)
     end
 
+    # The title's lines (`BoxTitle`), none for no title.
+    def title_lines(ctx : Context) : Array(Heads::Line)
+      return [] of Heads::Line if @box.label.empty?
+      BoxTitle.lines(@box.label, title_size(ctx), @box.line_number).map { |l| Heads::Line.name(l, ctx.measure) }
+    end
+
     def title_width(ctx : Context) : Float64
-      @box.label.empty? ? 0.0 : ctx.measure.width(@box.label, title_size(ctx), bold: true) + 2 * title_pad(ctx)
+      (title_lines(ctx).max_of?(&.width) || 0.0) + 2 * title_pad(ctx)
     end
 
     def title_height(ctx : Context) : Float64
-      (@box.label.empty? ? 0.0 : ctx.measure.line_height(title_size(ctx))) + 2 * title_pad(ctx) + TITLE_BELOW
+      title_lines(ctx).sum(&.height(ctx.measure)) + 2 * title_pad(ctx) + TITLE_BELOW
     end
 
     protected def grow_margins(ctx : Context) : Nil
@@ -244,20 +250,16 @@ module PlantUML::Render
       above = @ancestors.sum(&.title_height(ctx))
       x, y = layout.cx(pos_a) - INSET, TOP + layout.dy + above
       frame = Rect.new(x, y, pos_e - pos_a + 2 * INSET, layout.dy + layout.diagram_height - CANVAS_BOTTOM - y)
-      title = nil
-      unless @box.label.empty?
-        w = title_width(ctx) - 2 * title_pad(ctx)
-        title = TextRun.new(@box.label, x + (frame.w - w) / 2, y + title_pad(ctx) + ctx.measure.ascent(title_size(ctx)), w, title_size(ctx), bold: true)
-      end
-      BoxDraw.new(@box, frame, title)
+      w = title_width(ctx) - 2 * title_pad(ctx)
+      BoxDraw.new(@box, frame, Creole.stacked(title_lines(ctx), x + (frame.w - w) / 2, y + title_pad(ctx), ctx.measure))
     end
   end
 
-  # A box as drawn: its frame and, when it has a label, its title.
+  # A box as drawn: its frame and its title's runs, none for no label.
   class BoxDraw
     getter box : Box
     getter frame : Rect
-    getter title : TextRun?
+    getter title : Array(TextRun)
 
     def initialize(@box, @frame, @title)
     end
@@ -283,7 +285,7 @@ module PlantUML::Render
     def self.box(l : Prims, b : BoxDraw, p : Paints) : Nil
       f = b.frame
       l << DL::Rect.new(f.x, f.y, f.w, f.h, p.box, rx: p.box_radius, ry: p.box_radius)
-      b.title.try { |t| text(l, t, fill: p.box_font) }
+      b.title.each { |t| text(l, t, fill: p.box_font) }
     end
   end
 end

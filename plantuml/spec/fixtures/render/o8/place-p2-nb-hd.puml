@@ -1,0 +1,7 @@
+@startuml
+A -> B : m
+note over A
+== Head
+body
+end note
+@enduml

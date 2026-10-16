@@ -37,18 +37,33 @@ module PlantUML::Render
     # `at`. With `headings` (a participant's name or display), a line of
     # `=`s and text is a heading (11 G6): 4, 2 or 1 points bigger and bold
     # by its order, italic from the fourth, its runs read in that font.
-    def self.pieces(line : String, size : Float64, place : String, at : Int32, headings : Bool = false) : Array(Piece)
+    # A place that is `bold` throughout (a box title) reads every run bold.
+    # What is left in a run's text once the markup is read is refused when
+    # `escape` says so: `DiagramChecks.creole?` everywhere but a box title,
+    # whose text is markup by a narrower rule (`box_title_creole?`).
+    def self.pieces(line : String, size : Float64, place : String, at : Int32, headings : Bool = false, bold : Bool = false,
+                    escape : String -> Bool = ->(t : String) { DiagramChecks.creole?(t.gsub(LONE_BRACKET, "")) }) : Array(Piece)
       raise Refused.new("a creole bullet in a #{place}", at) if BULLET.matches?(line) || BULLET_HEADER.matches?(line)
-      bold, italic, base, text = false, false, size, line
+      plain = bold
+      italic, base, text = false, size, line
       if headings
         raise Refused.new("creole strike-through, a heading or a separator in a #{place}", at) if RULE.matches?(line)
         if m = HEADING.match(line)
-          text = m[2].strip
+          # Trimmed as Java's `trim` trims, of characters up to U+0020: an
+          # NBSP at either end is kept (`= h<U+00A0>` draws `h<U+00A0>`;
+          # burl-ff's r0826 and r0166, 1.2026.8, 2026-10-16).
+          text = m[2].strip { |c| c.ord <= 0x20 }
+          # A command's run inside a heading is bumped by the heading's
+          # increment again: `= h**b**` draws `b` at 22 in a name, 18 + 4,
+          # and `== h<size:18>s</size>` draws `s` at 20 (1.2026.8,
+          # 2026-10-16, in a name, a note and a box title). How that nests
+          # is unmeasured, so a heading with markup in it is refused.
+          raise Refused.new("creole inside a heading in a #{place}", at) if markup?(text)
           bold, italic, base = case m[1].size
                                when 1 then {true, false, size + 4}
                                when 2 then {true, false, size + 2}
                                when 3 then {true, false, size + 1}
-                               else        {false, true, size}
+                               else        {plain, true, size}
                                end
         end
       end
@@ -63,15 +78,16 @@ module PlantUML::Render
       acc << Piece.new(" ", bold, italic, base) if acc.empty?
       # 1.2026.8 writes a styled run's text composed (`x**é**y`, with `e`
       # and U+0301, draws a bold `é`; burl-ff's t3), and a plain label's as
-      # written. Where else it composes is unmeasured, so a combining mark
-      # in a line with markup is refused.
-      styled = acc.any? { |p| p.bold || p.italic || p.size != size }
+      # written; a box title's, plain or with a `**` run, as written
+      # (2026-10-16). Where it composes is not understood, so a combining
+      # mark in a line with markup is refused.
+      styled = acc.any? { |p| p.bold != plain || p.italic || p.size != size }
       if styled && line.each_char.any?(&.mark?)
         raise Refused.new("a combining mark in a #{place} with creole", at)
       end
       acc.each do |p|
         raise Refused.new("creole bold italic in a #{place}", at) if p.bold && p.italic
-        raise Refused.new("creole or an escape in a #{place}", at) if DiagramChecks.creole?(p.text.gsub(LONE_BRACKET, ""))
+        raise Refused.new("creole or an escape in a #{place}", at) if escape.call(p.text)
         # `%autonumber%` is replaced by the number (`two [%autonumber%]`
         # under `autonumber 7` draws `two [7]`; corpus c0616, 1.2026.8),
         # where `%date%` and `%foo%` draw as written (2026-10-16).
@@ -96,6 +112,31 @@ module PlantUML::Render
       s = text.lstrip(' ')
       lead = text[0, text.size - s.size]
       {s.rstrip(' '), lead.empty? ? 0.0 : width(m, p.copy_with(text: lead))}
+    end
+
+    # One line's pieces as drawn from `x`, on the line's `baseline` with
+    # its largest descent `below` (11 S4, S6): each piece starts where the
+    # last one's whole width ended, drawn without its blanks at either end
+    # (`trimmed`), and a smaller piece sits on the line's descent.
+    def self.runs(pieces : Array(Piece), x : Float64, baseline : Float64, below : Float64, m : TextMeasure) : Array(TextRun)
+      pieces.map do |p|
+        drawn, dx = trimmed(m, p)
+        run = TextRun.new(drawn, x + dx, baseline + below - m.descent(p.size), width(m, p.copy_with(text: drawn)), p.size, bold: p.bold, italic: p.italic)
+        x += width(m, p)
+        run
+      end
+    end
+
+    # Lines drawn left-aligned in a block whose left is `left` and whose
+    # top is `top`, each baseline the last one's plus its descent plus
+    # this line's ascent (11 S5): a box title's and a note's.
+    def self.stacked(lines : Array(Heads::Line), left : Float64, top : Float64, m : TextMeasure) : Array(TextRun)
+      baseline, below = top, 0.0
+      lines.flat_map do |line|
+        baseline += below + line.ascent(m)
+        below = line.descent(m)
+        runs(line.pieces, left, baseline, below, m)
+      end
     end
 
     # Whether `line` holds anything but plain text: then it is drawn as
@@ -146,12 +187,15 @@ module PlantUML::Render
     end
 
     # `<b>…</b>`, or `<b>` to the line's end (`createLegacy`,
-    # `createLegacyEol`), any case.
+    # `createLegacyEol`), any case. A `<b>` with nothing after it is text:
+    # `x<b>` draws as written, in a label and a box title (1.2026.8,
+    # 2026-10-16).
     private def self.tag(s : String, i : Int32, name : String) : {String, Int32}?
       open = "<#{name}>"
       return nil unless s[i, open.size].downcase == open
       start = i + open.size
       close = s.downcase.index("</#{name}>", start)
+      return nil if close.nil? && start == s.size
       close ? {s[start...close], close + name.size + 3 - i} : {s[start..], s.size - i}
     end
 

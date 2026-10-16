@@ -1,0 +1,6 @@
+@startuml
+box "xéy\n<size:12>a</size>"
+participant A
+end box
+A -> A : m
+@enduml

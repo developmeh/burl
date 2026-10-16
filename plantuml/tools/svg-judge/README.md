@@ -24,7 +24,19 @@ shard's page as a multiset of primitives, plus the integer canvas size.
   asymmetric, so, like `--dedupe-oracle`, it takes a flag naming its side
   and refuses (usage, exit 2) without it.
 - `judge.sh LIST OUTDIR OLD NEW`: the per-page verdicts for two shard
-  binaries over a list of sources (its header says how).
+  binaries over a list of sources (its header says how). A relative OUTDIR
+  or binary path is made absolute (the jar reads `-o` against each
+  source's directory, so a relative one once read O-REF on every source),
+  and a source with no oracle page, or whose oracle batch exited with
+  neither 0 nor 200, is `ERR` and fails the run (exit 1). `judge-selftest.sh` runs each guard with a stand-in JVM.
+- `control.sh LIST BASE LANE OUT`: the base-against-lane control a lane runs
+  before `judge.sh`: for each source, whether the two binaries both draw it
+  the same (`SAME0`), both refuse it alike (`SAME200`), draw it differently
+  (`SVGDIFF`), refuse it under another name (`RENAMED`), or one draws and
+  the other refuses (`MOVED`). A missing or empty source, or a binary that
+  exits with neither 0 nor 200, is `ERR` and fails the run (exit 1): it is
+  never counted as agreement. `control-selftest.sh` runs each arm with
+  stand-in binaries.
 
 ## What svgcmp compares
 
@@ -80,14 +92,15 @@ empty when svgcmp gets past its argument check.
 | `NOPAGE` | the oracle drew this page, the shard did not |
 | `EXTRA` | the shard drew this page, the oracle did not |
 | `-` | on an `EXTRA` line, the other shard did not draw that page either (it agrees with the oracle) |
-| `O-REF` | `path - O-REF O-REF`: the oracle drew no page at all for the source |
 
-`REF` takes precedence over `NOPAGE`/`EXTRA`, as before. A source the
-oracle drew nothing for gets its `O-REF` line and then an `EXTRA` line for
-each page a shard drew anyway; pages beyond the oracle's last page get
-`EXTRA` lines after the source's other lines. `OUTDIR/oracle.rc` records
-each oracle JVM batch's exit status (`batch batch.aa rc 0`) and, for each
-source with no oracle page, `nopage nNNNNN <path> batch <name> rc <status>`.
+`REF` takes precedence over `NOPAGE`/`EXTRA`, as before. The oracle writes
+a page for every source, its error picture included, so a source with no
+oracle page, or from a batch that exited with neither 0 nor 200, is
+`path - ERR ERR` and fails the run (exit 1); until 2026-10-16 it read
+`O-REF`. Pages beyond the oracle's last page get `EXTRA` lines after the
+source's other lines. `OUTDIR/oracle.rc` records each oracle JVM batch's
+exit status (`batch batch.aa rc 0`) and, for each failed source,
+`nopage` or `badbatch nNNNNN <path> batch <name> rc <status>`.
 
 ## Controls
 

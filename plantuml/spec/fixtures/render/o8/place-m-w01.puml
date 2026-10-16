@@ -1,0 +1,6 @@
+@startuml
+box "x**é**y"
+participant A
+end box
+A -> A : m
+@enduml

@@ -158,7 +158,7 @@ describe "slice 4's notes, against the oracle's SVG" do
     "A -> B : x\nnote over A #FF000080 : n"        => "a note's colour with alpha #FF000080",
     "A -> B : x\nnote over A <<s>> : n"            => "a note's stereotype",
     "A -> B : x\nnote over A [[http://x]] : n"     => "a note's link",
-    "A -> B : x\nnote over A : **b**"              => "creole or an escape in a note",
+    "A -> B : x\nnote over A : ~~b~~"              => "creole or an escape in a note",
     "== d ==\n& note over A : n"                   => "a parallel message or note after a divider",
     "note over A : a\n/ note over A : b"           => "/ notes on the same column",
     "note over A : a\n/ note over B, C : bc"       => "a / note over two columns, right of the note it merges with",
