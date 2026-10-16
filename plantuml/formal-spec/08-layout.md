@@ -768,10 +768,7 @@ jar, 2026-10-16, over 65 probes (t00-t26, u01-u20, x00-x17):
 - **On an edge message** the position is overridden like any other
   (`MessageExo.overrideNotePosition`): drawn beside the participant, away
   from the edge (t12).
-- **Still refused by name**: a second note on such a message, of any
-  position, or a `top`/`bottom` note on a message that already has one
-  (1.2026.8 wraps the wrapper; a second `bottom` starts its line at the
-  inner tile's contact, where no arrow is, t10, t11); an hnote or rnote
+- **Still refused by name**: an hnote or rnote
   (the shard sizes their own padding, unmeasured); one on a creating
   message (`getPoint2` reads the created head, the row the head's height,
   t15); one on a `&` row (t18, already refused as a parallel member
@@ -787,6 +784,60 @@ bottom of the row the note makes: `top + max(message, note)` beside it
 that kept it refused; x16: 125.186 under a three-line note; a
 self-message's 44.706 is taller than one note, x11), and the stacked
 row's bottom under one (x07: 131.48; x13, a self-message, 144.48).
+
+**Several notes on one message, one of them above or below it** (A13d,
+T171). Each note wraps the tile before it, in the order written
+(`TileBuilder.java:102-121 @ 149874a`), so the row is the wrappers
+composed, measured over 52 probes on the jar, 2026-10-16 (s01-s52: every
+pair of a top or bottom note with any note, after a plain message either
+way and a self-message either way, three notes, wide side notes):
+- A **top or bottom** note starts at the `getMinX` of the tile it wraps,
+  which a left note inside it has moved to that note's left edge (s05:
+  the top note at the left note's x), and its connector runs from the
+  middle of that tile's `getMinX`..`getMaxX`. A top note moves everything
+  it wraps down by its height plus 10: the arrow, the notes, and their
+  connectors (s02: the bottom note's connector moves with the arrow).
+- A **side** note wrapping a stacked tile stands at the row's top, beside
+  everything (s09: a left note level with the top note above the arrow),
+  and makes `getMinX` (left) or `getMaxX` (right) its own edge.
+- **The contact** every wrapper passes outward is the one it was given,
+  unmoved by a top note inside it (`getContactPointRelative` returns the
+  inner tile's): so a connector outside a top note leaves from where the
+  arrow was before the top note moved it (s01: `note top` then `note
+  bottom` draws the bottom connector from 75.774, the arrow at 123.48;
+  t10).
+- **A self-message** takes a side note only as its first wrapper
+  (`CommunicationTileSelfNoteLeft` casts the tile it wraps to the bare
+  self tile): a note beside it after one above or below it makes
+  1.2026.8 fail (exit 200, s33-s36, s45-s48), and the shard refuses it so,
+  "a note beside a self-message with a note above or below it". A side
+  note first and then a top or bottom one draws (s29).
+- **Two notes on one side** of a message: the later wrapper makes its own
+  note's edge the row's `getMinX` (left) or `getMaxX` (right), not the
+  wider of the two, so an earlier, wider note on that side reaches
+  neither the canvas nor a group's frame. On the left that is all
+  (probes rr3-rr8, 2026-10-16: the canvas and the columns as 1.2026.8;
+  on master the earlier note pushed both, 202 wide where 1.2026.8 has
+  109 for rr4). On the right 1.2026.8's canvas still reaches the earlier
+  note's ink (rr1: 146, where the composed edge gives 142 and the ink ends
+  at 145.47), by a rule measured on that one probe, so "a second note right
+  of a message, an earlier one reaching further right" is refused by name
+  (burl-ff's u11e 420). Both were drawn wrong on master, with or without a
+  note above or below.
+- **In a group** the frame takes the wrappers' composed `getMinX` and
+  `getMaxX`, but the next column is pushed only by the outermost wrapper,
+  and only when it is a side note on that side: `stableMaxX` and
+  `stableMinX` (`GroupingTile.java:538-588 @ 149874a`) whitelist
+  `CommunicationTileNoteRight`/`Left` and the self-message's, not
+  `CommunicationTileNoteTop`/`Bottom`. So `note top` then `note right`
+  pushes the next column past the right note (probe g01; burl-ff's 178),
+  and `note right` then `note left` pushes nothing on the right (g06:
+  master pushed C to 448.513 where 1.2026.8 has 283.548, relayed from
+  burl-ff). A top or bottom wrapper outermost on a rightward self-message
+  keeps `Tile`'s `getDrawnMaxX`, which is `getMaxX`, so the frame reaches
+  the loop's reserved right, 8 past its drawn one (g12, g14, g15, g17;
+  leftward the two agree, g16). Probes g01-g17, 2026-10-16: 16 equal to
+  1.2026.8, g05 refused (a right note on a self-message in a group).
 
 **Wide notes do not push columns** (T28, T29). A note wider than the
 room beside its lifeline overlaps the neighbouring column and grows the
@@ -11743,6 +11794,279 @@ destroy is anchored and draws no row, and one bar of 36.706 is drawn. When
 - "a bar reopened straight after its deactivate, then met by a message
   before a deactivate closes it": 1.2026.8 draws the reopening 18 tall, as
   no rule here places it (136 of burl-ff's 432; wrong on master too).
+
+### T171. Several notes on one message, one of them above or below it (1.2026.8)
+
+A13d, measured 2026-10-16 by burl-3a on the 1.2026.8 jar (`149874a`): 52 probes s01-s52, each pair of a `note top` or `note bottom` with a note in any position, on `A -> B`, `B -> A`, `A -> A` and `A <- A`, three notes, and wide side notes; the eight with a side note after a top or bottom one on a self-message exit 200. Shown: top then bottom (the outer connector from the unmoved contact), bottom then top, left then top, top then left, bottom then right, left then top on a self-message, and top then two lefts. Each connector appears twice, as 1.2026.8 writes it.
+
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < s01.puml   # 1.2026.8 / 149874a, run directly, exit 0
+@startuml
+!pragma teoz true
+participant A
+participant B
+A -> B : msg
+note top : ntop
+note bottom : second bottom
+@enduml
+--- geometry (08 Reducer + stroke width, fill, and a stroke colour other than #181818)
+SVG 155 x 234
+line 46.661,123.48 -> 51.267,79.774 dashed
+line 51.267,75.774 -> 83.143,146.48 dashed
+-- A
+line 21.473,44.068 -> 21.473,189.186 dashed w=0.5
+-- B
+line 71.85,44.068 -> 71.85,189.186 dashed w=0.5
+rect x=10 y=10 w=22.946 h=33.068
+text x=17 y=31.966 len= fs=14 "A"
+rect x=60.3 y=10 w=23.1 h=33.068
+text x=67.3 y=31.966 len= fs=14 "B"
+rect x=10 y=189.186 w=22.946 h=33.068
+text x=17 y=211.152 len= fs=14 "A"
+rect x=60.3 y=189.186 w=23.1 h=33.068
+text x=67.3 y=211.152 len= fs=14 "B"
+polygon 59.85,119.48,69.85,123.48,59.85,127.48,63.85,123.48 fill=#181818
+line 21.473,123.48 -> 65.85,123.48
+text x=28.473 y=117.671 len=26.377 fs=13 "msg"
+path M26.473,57.068 L26.473,84.068 L75.473,84.068 L75.473,67.068 L65.473,57.068 L26.473,57.068 w=0.5
+path M65.473,57.068 L65.473,67.068 L75.473,67.068 L65.473,57.068 w=0.5
+text x=32.473 y=75.965 len=28.587 fs=13 "ntop"
+line 46.661,123.48 -> 51.267,79.774 dashed
+path M26.473,146.48 L26.473,173.48 L139.473,173.48 L139.473,156.48 L129.473,146.48 L26.473,146.48 w=0.5
+path M129.473,146.48 L129.473,156.48 L139.473,156.48 L129.473,146.48 w=0.5
+text x=32.473 y=165.377 len=92.339 fs=13 "second bottom"
+line 51.267,75.774 -> 83.143,146.48 dashed
+```
+
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < s02.puml   # 1.2026.8 / 149874a, run directly, exit 0
+@startuml
+!pragma teoz true
+participant A
+participant B
+A -> B : msg
+note bottom : nbottom
+note top : second top
+@enduml
+--- geometry (08 Reducer + stroke width, fill, and a stroke colour other than #181818)
+SVG 131 x 234
+line 46.661,123.48 -> 63.623,146.48 dashed
+line 63.623,123.48 -> 70.786,79.774 dashed
+-- A
+line 21.473,44.068 -> 21.473,189.186 dashed w=0.5
+-- B
+line 71.85,44.068 -> 71.85,189.186 dashed w=0.5
+rect x=10 y=10 w=22.946 h=33.068
+text x=17 y=31.966 len= fs=14 "A"
+rect x=60.3 y=10 w=23.1 h=33.068
+text x=67.3 y=31.966 len= fs=14 "B"
+rect x=10 y=189.186 w=22.946 h=33.068
+text x=17 y=211.152 len= fs=14 "A"
+rect x=60.3 y=189.186 w=23.1 h=33.068
+text x=67.3 y=211.152 len= fs=14 "B"
+polygon 59.85,119.48,69.85,123.48,59.85,127.48,63.85,123.48 fill=#181818
+line 21.473,123.48 -> 65.85,123.48
+text x=28.473 y=117.671 len=26.377 fs=13 "msg"
+path M26.473,146.48 L26.473,173.48 L100.473,173.48 L100.473,156.48 L90.473,146.48 L26.473,146.48 w=0.5
+path M90.473,146.48 L90.473,156.48 L100.473,156.48 L90.473,146.48 w=0.5
+text x=32.473 y=165.377 len=53.3 fs=13 "nbottom"
+line 46.661,123.48 -> 63.623,146.48 dashed
+path M26.473,57.068 L26.473,84.068 L114.473,84.068 L114.473,67.068 L104.473,57.068 L26.473,57.068 w=0.5
+path M104.473,57.068 L104.473,67.068 L114.473,67.068 L104.473,57.068 w=0.5
+text x=32.473 y=75.965 len=67.626 fs=13 "second top"
+line 63.623,123.48 -> 70.786,79.774 dashed
+```
+
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < s05.puml   # 1.2026.8 / 149874a, run directly, exit 0
+@startuml
+!pragma teoz true
+participant A
+participant B
+A -> B : msg
+note left : nleft
+note top : second top
+@enduml
+--- geometry (08 Reducer + stroke width, fill, and a stroke colour other than #181818)
+SVG 141 x 192
+line 64.631,123.48 -> 59.313,79.774 dashed
+-- A
+line 68.885,44.068 -> 68.885,147.48 dashed w=0.5
+-- B
+line 119.262,44.068 -> 119.262,147.48 dashed w=0.5
+rect x=57.412 y=10 w=22.946 h=33.068
+text x=64.412 y=31.966 len= fs=14 "A"
+rect x=107.712 y=10 w=23.1 h=33.068
+text x=114.712 y=31.966 len= fs=14 "B"
+rect x=57.412 y=147.48 w=22.946 h=33.068
+text x=64.412 y=169.446 len= fs=14 "A"
+rect x=107.712 y=147.48 w=23.1 h=33.068
+text x=114.712 y=169.446 len= fs=14 "B"
+polygon 107.262,119.48,117.262,123.48,107.262,127.48,111.262,123.48 fill=#181818
+line 68.885,123.48 -> 113.262,123.48
+text x=75.885 y=117.671 len=26.377 fs=13 "msg"
+path M15,104.774 L15,131.774 L63,131.774 L63,114.774 L53,104.774 L15,104.774 w=0.5
+path M53,104.774 L53,114.774 L63,114.774 L53,104.774 w=0.5
+text x=21 y=123.671 len=27.885 fs=13 "nleft"
+path M15,57.068 L15,84.068 L103,84.068 L103,67.068 L93,57.068 L15,57.068 w=0.5
+path M93,57.068 L93,67.068 L103,67.068 L93,57.068 w=0.5
+text x=21 y=75.965 len=67.626 fs=13 "second top"
+line 64.631,123.48 -> 59.313,79.774 dashed
+```
+
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < s09.puml   # 1.2026.8 / 149874a, run directly, exit 0
+@startuml
+!pragma teoz true
+participant A
+participant B
+A -> B : msg
+note top : ntop
+note left : second left
+@enduml
+--- geometry (08 Reducer + stroke width, fill, and a stroke colour other than #181818)
+SVG 180 x 186
+line 133.113,123.48 -> 137.718,79.774 dashed
+-- A
+line 107.924,44.068 -> 107.924,141.48 dashed w=0.5
+-- B
+line 158.301,44.068 -> 158.301,141.48 dashed w=0.5
+rect x=96.451 y=10 w=22.946 h=33.068
+text x=103.451 y=31.966 len= fs=14 "A"
+rect x=146.751 y=10 w=23.1 h=33.068
+text x=153.751 y=31.966 len= fs=14 "B"
+rect x=96.451 y=141.48 w=22.946 h=33.068
+text x=103.451 y=163.446 len= fs=14 "A"
+rect x=146.751 y=141.48 w=23.1 h=33.068
+text x=153.751 y=163.446 len= fs=14 "B"
+polygon 146.301,119.48,156.301,123.48,146.301,127.48,150.301,123.48 fill=#181818
+line 107.924,123.48 -> 152.301,123.48
+text x=114.924 y=117.671 len=26.377 fs=13 "msg"
+path M112.924,57.068 L112.924,84.068 L161.924,84.068 L161.924,67.068 L151.924,57.068 L112.924,57.068 w=0.5
+path M151.924,57.068 L151.924,67.068 L161.924,67.068 L151.924,57.068 w=0.5
+text x=118.924 y=75.965 len=28.587 fs=13 "ntop"
+line 133.113,123.48 -> 137.718,79.774 dashed
+path M15,57.068 L15,84.068 L102,84.068 L102,67.068 L92,57.068 L15,57.068 w=0.5
+path M92,57.068 L92,67.068 L102,67.068 L92,57.068 w=0.5
+text x=21 y=75.965 len=66.924 fs=13 "second left"
+```
+
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < s12.puml   # 1.2026.8 / 149874a, run directly, exit 0
+@startuml
+!pragma teoz true
+participant A
+participant B
+A -> B : msg
+note bottom : nbottom
+note right : second right
+@enduml
+--- geometry (08 Reducer + stroke width, fill, and a stroke colour other than #181818)
+SVG 190 x 186
+line 46.661,75.774 -> 63.623,98.774 dashed
+-- A
+line 21.473,44.068 -> 21.473,141.48 dashed w=0.5
+-- B
+line 71.85,44.068 -> 71.85,141.48 dashed w=0.5
+rect x=10 y=10 w=22.946 h=33.068
+text x=17 y=31.966 len= fs=14 "A"
+rect x=60.3 y=10 w=23.1 h=33.068
+text x=67.3 y=31.966 len= fs=14 "B"
+rect x=10 y=141.48 w=22.946 h=33.068
+text x=17 y=163.446 len= fs=14 "A"
+rect x=60.3 y=141.48 w=23.1 h=33.068
+text x=67.3 y=163.446 len= fs=14 "B"
+polygon 59.85,71.774,69.85,75.774,59.85,79.774,63.85,75.774 fill=#181818
+line 21.473,75.774 -> 65.85,75.774
+text x=28.473 y=69.965 len=26.377 fs=13 "msg"
+path M26.473,98.774 L26.473,125.774 L100.473,125.774 L100.473,108.774 L90.473,98.774 L26.473,98.774 w=0.5
+path M90.473,98.774 L90.473,108.774 L100.473,108.774 L90.473,98.774 w=0.5
+text x=32.473 y=117.671 len=53.3 fs=13 "nbottom"
+line 46.661,75.774 -> 63.623,98.774 dashed
+path M76.85,57.068 L76.85,84.068 L173.85,84.068 L173.85,67.068 L163.85,57.068 L76.85,57.068 w=0.5
+path M163.85,57.068 L163.85,67.068 L173.85,67.068 L163.85,57.068 w=0.5
+text x=82.85 y=75.965 len=76.518 fs=13 "second right"
+```
+
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < s29.puml   # 1.2026.8 / 149874a, run directly, exit 0
+@startuml
+!pragma teoz true
+participant A
+participant B
+A -> A : self
+note left : nleft
+note top : second top
+@enduml
+--- geometry (08 Reducer + stroke width, fill, and a stroke colour other than #181818)
+SVG 141 x 199
+line 64.443,125.98 -> 59.313,79.774 dashed
+-- A
+line 68.885,44.068 -> 68.885,154.48 dashed w=0.5
+-- B
+line 118.885,44.068 -> 118.885,154.48 dashed w=0.5
+rect x=57.412 y=10 w=22.946 h=33.068
+text x=64.412 y=31.966 len= fs=14 "A"
+rect x=107.335 y=10 w=23.1 h=33.068
+text x=114.335 y=31.966 len= fs=14 "B"
+rect x=57.412 y=154.48 w=22.946 h=33.068
+text x=64.412 y=176.446 len= fs=14 "A"
+rect x=107.335 y=154.48 w=23.1 h=33.068
+text x=114.335 y=176.446 len= fs=14 "B"
+line 68.885,123.48 -> 110.885,123.48
+line 110.885,123.48 -> 110.885,136.48
+line 69.885,136.48 -> 110.885,136.48
+polygon 79.885,132.48,69.885,136.48,79.885,140.48,75.885,136.48 fill=#181818
+text x=75.885 y=117.671 len=21.385 fs=13 "self"
+path M15,104.774 L15,131.774 L63,131.774 L63,114.774 L53,104.774 L15,104.774 w=0.5
+path M53,104.774 L53,114.774 L63,114.774 L53,104.774 w=0.5
+text x=21 y=123.671 len=27.885 fs=13 "nleft"
+path M15,57.068 L15,84.068 L103,84.068 L103,67.068 L93,57.068 L15,57.068 w=0.5
+path M93,57.068 L93,67.068 L103,67.068 L93,57.068 w=0.5
+text x=21 y=75.965 len=67.626 fs=13 "second top"
+line 64.443,125.98 -> 59.313,79.774 dashed
+```
+
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < s49.puml   # 1.2026.8 / 149874a, run directly, exit 0
+@startuml
+!pragma teoz true
+participant A
+participant B
+A -> B : msg
+note top : t
+note left : l
+note left : l2
+@enduml
+--- geometry (08 Reducer + stroke width, fill, and a stroke colour other than #181818)
+SVG 124 x 186
+line 76.979,123.48 -> 69.637,79.774 dashed
+-- A
+line 51.79,44.068 -> 51.79,141.48 dashed w=0.5
+-- B
+line 102.167,44.068 -> 102.167,141.48 dashed w=0.5
+rect x=40.317 y=10 w=22.946 h=33.068
+text x=47.317 y=31.966 len= fs=14 "A"
+rect x=90.617 y=10 w=23.1 h=33.068
+text x=97.617 y=31.966 len= fs=14 "B"
+rect x=40.317 y=141.48 w=22.946 h=33.068
+text x=47.317 y=163.446 len= fs=14 "A"
+rect x=90.617 y=141.48 w=23.1 h=33.068
+text x=97.617 y=163.446 len= fs=14 "B"
+polygon 90.167,119.48,100.167,123.48,90.167,127.48,94.167,123.48 fill=#181818
+line 51.79,123.48 -> 96.167,123.48
+text x=58.79 y=117.671 len=26.377 fs=13 "msg"
+path M56.79,57.068 L56.79,84.068 L81.79,84.068 L81.79,67.068 L71.79,57.068 L56.79,57.068 w=0.5
+path M71.79,57.068 L71.79,67.068 L81.79,67.068 L71.79,57.068 w=0.5
+text x=62.79 y=75.965 len= fs=13 "t"
+line 76.979,123.48 -> 69.637,79.774 dashed
+path M22.436,57.068 L22.436,84.068 L46.436,84.068 L46.436,67.068 L36.436,57.068 L22.436,57.068 w=0.5
+path M36.436,57.068 L36.436,67.068 L46.436,67.068 L36.436,57.068 w=0.5
+text x=28.436 y=75.965 len= fs=13 "l"
+path M15,57.068 L15,84.068 L46,84.068 L46,67.068 L36,57.068 L15,57.068 w=0.5
+path M36,57.068 L36,67.068 L46,67.068 L36,57.068 w=0.5
+text x=21 y=75.965 len=10.79 fs=13 "l2"
+```
 
 ### T172. A note on a bar-opening message inside a group: the next column clears the bar (1.2026.8)
 
