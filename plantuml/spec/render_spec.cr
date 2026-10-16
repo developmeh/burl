@@ -1332,3 +1332,28 @@ describe "a label's line and a participant's name, without their end blanks" do
     end
   end
 end
+
+# A divider's box is its text plus the trailing spaces the label keeps,
+# and no more (08 T142, corrected 2026-10-15, plan 318, lane-puml-divider;
+# corpus c0494). Each fixture is 1.2026.8's own SVG (`fixtures/render/o8/`,
+# recorded 2026-10-15 from the jar), compared element by element. The
+# first five were drawn one space (3.38) too wide before; the controls,
+# which keep at least one trailing space, were already right.
+describe "dividers as 1.2026.8 sizes them (T142)" do
+  {
+    "divider-no-spaces"                    => "==tight==",
+    "divider-leading-space"                => "== tight==",
+    "divider-inner-space"                  => "==a b==",
+    "divider-leading-three"                => "==   lead==",
+    "divider-no-spaces-lead"               => "==lead==",
+    "divider-trailing-space-control"       => "==tight ==",
+    "divider-both-spaces-control"          => "== spaced ==",
+    "divider-two-spaces-control"           => "==  two  ==",
+    "divider-leading-and-trailing-control" => "==   lead   ==",
+  }.each do |file, line|
+    it "draws #{line.inspect} as 1.2026.8 does (#{file})" do
+      svg = PlantUML::Render::Svg.render(PlantUML::Render::Layout.compute(PlantUML.parse("@startuml\n!pragma teoz true\nA -> B : m1\n#{line}\nA -> B : m3\n@enduml\n")))
+      SvgGeometry.difference(File.read(Path[__DIR__, "fixtures", "render", "o8", "#{file}.svg"]), svg).should be_nil
+    end
+  end
+end
