@@ -215,6 +215,20 @@ every head is drawn **bottom-aligned** in it (`LivingSpaces.java:125-146`,
 52.136-tall box at y 10 and the one-line `B` is drawn at y 29.068, so
 both end at 62.136.
 
+**Head colour.** A participant's own colour (`participant A #red`, `actor
+B #00F`, any kind, the colour abutting the name or not; 02 Colour) is
+the fill of its head and its footbox wherever its kind's skinparam fill
+would go: the box, both of a collection's boxes, the queue's and the
+database's outer path, every glyph's filled part. It beats
+`participantBackgroundColor` and the `<<S>>`-keyed key alike
+(`Participant.getUsedStyles` merges the kind's style with the
+stereotype's, then `eventuallyOverride(getColors())`, at `149874a`), maps
+under `monochrome` as any colour does, and changes no geometry: every
+probe has the canvas, heads and lifelines of its uncoloured form. A
+re-declaration's colour is ignored (02 D3), and a bar stays its own
+colour. A gradient and the other forms quirk 42 names stay refused.
+Measured 2026-10-16 on 1.2026.8 (T178).
+
 ### 8.3 Message rows
 
 A message between two different columns is one tile (`CommunicationTile`).
@@ -13308,6 +13322,216 @@ line 63.473,75.774 -> 63.473,88.774
 line 22.473,88.774 -> 63.473,88.774
 polygon 32.473,84.774,22.473,88.774,32.473,92.774,28.473,88.774 fill=#181818
 text x=28.473 y=69.965 len= fs=13 "m"
+```
+
+### T178. A participant's own colour fills its head and footbox (1.2026.8)
+
+§8.2's head-colour paragraph. Measured 2026-10-16 by burl-p8 (lane-puml-partcolour) on the 1.2026.8 jar (sha256 `5e1ecfa8…c462`, `149874a`) through `~/.claude/burl-heavyslot.sh`: 25 probes, every one exit 0. Master `b46b1d3f` refuses 23 as "a participant's colour", c19 for `skinparam handwritten` and c25 for `<style>`, and those two stay refused. Of the 23, all but c22 now match 1.2026.8: geometry within 0.0015 by 08's comparer, every fill, and every text once both SVGs' character references are decoded (1.2026.8 writes `«` raw and the shard writes `&#171;`). c22, a gradient, stays refused by quirk 42, now as "a participant's colour #red-blue". The listing is every filled shape: its kind, its fill as `#rrggbb`, and its first point (`x,y` of a rect or ellipse centre, a path's `M`, a polygon's first pair). Twelve of the probes, so that every rule is shown once: a box and a named and a hex colour (c09), the glyph kinds (c03, c04, c15), the drawn kinds (c05), the colour over `participantBackgroundColor` and over its `<<S>>` key (c06, c12), `monochrome` both ways (c10, c23), a created head (c14), a re-declaration (c16), and a bar, which keeps its own colour (c20).
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < c09.puml   # 1.2026.8 / 149874a, through heavyslot, exit 0
+@startuml
+participant A#red
+participant B #00f
+A -> B : m
+@enduml
+--- fills (kind, fill, first point)
+rect #ff0000 10,10
+rect #0000ff 46.078,10
+rect #ff0000 10,93.774
+rect #0000ff 46.078,93.774
+polygon #181818 45.628,71.774
+```
+
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < c03.puml   # 1.2026.8 / 149874a, through heavyslot, exit 0
+@startuml
+actor A #lightblue
+participant B
+A -> B : m
+@enduml
+--- fills (kind, fill, first point)
+ellipse #add8e6 23.5,18.5
+path none 23.5,26.5
+rect #e2e2f0 48.105,55
+ellipse #add8e6 23.5,166.342
+path none 23.5,174.342
+rect #e2e2f0 48.105,138.774
+polygon #181818 47.655,116.774
+```
+
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < c04.puml   # 1.2026.8 / 149874a, through heavyslot, exit 0
+@startuml
+boundary A #red
+control B #red
+entity C #red
+A -> B : m
+B -> C : n
+@enduml
+--- fills (kind, fill, first point)
+path none 14,14
+ellipse #ff0000 43,26
+ellipse #ff0000 85,26
+polygon #181818 81,14
+ellipse #ff0000 127,26
+path none 14,165.548
+ellipse #ff0000 43,177.548
+ellipse #ff0000 85,177.548
+polygon #181818 81,165.548
+ellipse #ff0000 127,177.548
+polygon #181818 73,88.774
+polygon #181818 115,120.48
+```
+
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < c15.puml   # 1.2026.8 / 149874a, through heavyslot, exit 0
+@startuml
+actor A #red
+skinparam actorStyle awesome
+actor B #red
+A -> B : m
+@enduml
+--- fills (kind, fill, first point)
+ellipse #ff0000 37.5,26.5
+path #ff0000 37.5,46.5
+ellipse #ff0000 102.5,26.5
+path #ff0000 102.5,46.5
+ellipse #ff0000 37.5,175.342
+path #ff0000 37.5,195.342
+ellipse #ff0000 102.5,175.342
+path #ff0000 102.5,195.342
+polygon #181818 90.5,117.774
+```
+
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < c05.puml   # 1.2026.8 / 149874a, through heavyslot, exit 0
+@startuml
+database A #red
+collections B #red
+queue C #red
+A -> B : m
+B -> C : n
+@enduml
+--- fills (kind, fill, first point)
+path #ff0000 10,20
+path none 10,20
+rect #ff0000 60,37
+rect #ff0000 56,41
+path #ff0000 98.1,46
+path none 116.948,46
+path #ff0000 10,185.548
+path none 10,185.548
+rect #ff0000 60,156.48
+rect #ff0000 56,160.48
+path #ff0000 98.1,156.48
+path none 116.948,156.48
+polygon #181818 57.55,102.774
+polygon #181818 95.524,134.48
+```
+
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < c06.puml   # 1.2026.8 / 149874a, through heavyslot, exit 0
+@startuml
+skinparam participantBackgroundColor yellow
+participant A #red
+participant B
+A -> B : m
+@enduml
+--- fills (kind, fill, first point)
+rect #ff0000 10,10
+rect #ffff00 46.078,10
+rect #ff0000 10,93.774
+rect #ffff00 46.078,93.774
+polygon #181818 45.628,71.774
+```
+
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < c12.puml   # 1.2026.8 / 149874a, through heavyslot, exit 0
+@startuml
+skinparam participantBackgroundColor<<S>> yellow
+participant A <<S>> #red
+participant B <<S>>
+A -> B : m
+@enduml
+--- fills (kind, fill, first point)
+rect #ff0000 10,10
+rect #ffff00 54.426,10
+rect #ff0000 10,112.842
+rect #ffff00 54.426,112.842
+polygon #181818 59.639,90.842
+```
+
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < c10.puml   # 1.2026.8 / 149874a, through heavyslot, exit 0
+@startuml
+skinparam monochrome true
+participant A #red
+A -> A : m
+@enduml
+--- fills (kind, fill, first point)
+rect #4c4c4c 10,10
+rect #4c4c4c 10,106.774
+polygon #181818 32.473,84.774
+```
+
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < c23.puml   # 1.2026.8 / 149874a, through heavyslot, exit 0
+@startuml
+skinparam monochrome reverse
+participant A #red
+actor B #00ff00
+A -> B : m
+@enduml
+--- fills (kind, fill, first point)
+rect #b3b3b3 10,55
+ellipse #6a6a6a 57.628,18.5
+path none 57.628,26.5
+rect #b3b3b3 10,138.774
+ellipse #6a6a6a 57.628,166.342
+path none 57.628,174.342
+polygon #e7e7e7 45.628,116.774
+```
+
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < c14.puml   # 1.2026.8 / 149874a, through heavyslot, exit 0
+@startuml
+participant A #red
+create participant B #00ff00
+A -> B : new
+@enduml
+--- fills (kind, fill, first point)
+rect #ff0000 10,10
+rect #ff0000 10,96.136
+rect #00ff00 71.057,96.136
+rect #00ff00 71.057,52.068
+polygon #181818 59.057,71.774
+```
+
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < c16.puml   # 1.2026.8 / 149874a, through heavyslot, exit 0
+@startuml
+participant A #red
+participant A
+A -> A : m
+@enduml
+--- fills (kind, fill, first point)
+rect #ff0000 10,10
+rect #ff0000 10,106.774
+polygon #181818 32.473,84.774
+```
+
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < c20.puml   # 1.2026.8 / 149874a, through heavyslot, exit 0
+@startuml
+participant A #red
+activate A
+A -> A : m
+@enduml
+--- fills (kind, fill, first point)
+rect #ffffff 16.473,52.068
+rect #ff0000 10,10
+rect #ff0000 10,106.774
+polygon #181818 37.473,84.774
 ```
 
 ## Where burl differs

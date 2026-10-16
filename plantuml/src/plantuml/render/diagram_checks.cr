@@ -180,7 +180,9 @@ module PlantUML::Render
         BoxTitle.lines(b.label, BoxFrame::TITLE_SIZE, b.line_number)
       end
       Heads.check_stereotype(p) unless hide_stereotype
-      raise Refused.new("a participant's colour", p.line_number) if p.color
+      # A named or hex colour is drawn (`Paints#head`); a gradient and the
+      # other forms quirk 42 names are refused, by `Colour.parse`.
+      p.color.try { |c| Colour.parse(c, "a participant's colour", p.line_number) }
       # A display's lines and a name's `\n`s are drawn (formal-spec 11, CR-3),
       # each line read as creole, a heading included; what the subset does
       # not hold is refused by `Creole.pieces` and, for a line that is not
