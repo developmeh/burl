@@ -87,19 +87,34 @@ function mk_gate(s,   t) {
 }
 
 # Whether the code before a `/` (trailing blanks removed) ends a value,
-# which makes the `/` division rather than the start of a regex literal.
-# A method name may end in `?` or `!`, so `x? / 2` is division; a `?` or
-# `!` after a blank is a ternary or a negation, and starts a value. A
-# keyword ends no value, so `when /a<b/` starts a pattern, unless it
-# follows `.`, `:` or `@` and so names a method or a variable.
-function mk_ends_value(pv,   L, p, w) {
+# which makes the `/` division rather than the start of a regex literal;
+# `nx` is the character after the `/`. A method name may end in `?` or
+# `!`, so `x? / 2` is division; a `?` or `!` after a blank is a ternary
+# or a negation, and starts a value. A reserved word ends no value, so
+# `when /a<b/` starts a pattern, unless it follows `.`, `:` or `@` and so
+# names a method or a variable.
+#
+# The list is Crystal 1.21.0's reserved words (`Keyword` in the
+# compiler's src/compiler/crystal/syntax/token.cr, the compiler burl
+# builds with) less those after which `/` is division or a name.
+# `self`, `super`, `nil`, `true`, `false`, `of`, `type`, `for`, `union`,
+# `verbatim` and `uninitialized` parse as a value before ` / 2`, and
+# after `def` or `macro` the `/` names a method. `end` closes a value:
+# `begin; 4; end / 2` compiles as division, and the `if` and `case`
+# forms are refused either way. `yield` is either, by spacing, as
+# Crystal decides it: `yield / 2` divides and `yield /a/` is a pattern.
+# Each was checked with 1.21.0, by `crystal tool format` and for `end`
+# by `crystal build --no-codegen`, on 2026-10-16. `nil?` and the other
+# `?` forms end a value by the rule above.
+function mk_ends_value(pv, nx,   L, p, w) {
   L = length(pv); p = substr(pv, L, 1)
   if (p ~ /[?!]/ && substr(pv, L - 1, 1) ~ /[A-Za-z0-9_]/) return 1
   if (p !~ /[A-Za-z0-9_)\]}]/) return 0
   if (match(pv, /[A-Za-z_][A-Za-z0-9_]*$/)) {
     w = substr(pv, RSTART)
     if (RSTART > 1 && substr(pv, RSTART - 1, 1) ~ /[.:@]/) return 1
-    if (w ~ /^(if|unless|elsif|while|until|when|return|yield)$/) return 0
+    if (w == "yield") return (nx == "" || nx ~ /[ \t]/)
+    if (w ~ /^(abstract|alias|alignof|annotation|as|asm|begin|break|case|class|do|else|elsif|ensure|enum|extend|fun|if|in|include|instance_alignof|instance_sizeof|lib|module|next|offsetof|out|pointerof|private|protected|require|rescue|return|select|sizeof|struct|then|typeof|unless|until|when|while|with)$/) return 0
   }
   return 1
 }
@@ -187,7 +202,7 @@ function mk_text(s,   n, i, c, nx, out, j, t, d, k, prev) {
       # `//` is integer division, never an empty pattern.
       if (nx == "/") { out = out "//"; i++; continue }
       prev = out; sub(/[ \t]+$/, "", prev)
-      if (!mk_ends_value(prev)) {
+      if (!mk_ends_value(prev, nx)) {
         MK_mode = "rx"; MK_open = "/"; MK_close = "/"; MK_depth = 0; MK_interp = 1
         out = out " "; continue
       }

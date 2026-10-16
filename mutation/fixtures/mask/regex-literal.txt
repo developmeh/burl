@@ -9,3 +9,34 @@ y = x? / 2 < 3
 z = foo! / 2 < 3
 when /a<b/ then c < d
 w = t.when / 2 < 3
+then /a<b/ =~ s; c < d
+else /a<b/ =~ s; c < d
+do /a<b/ =~ s; c < d
+next /a<b/ =~ s; c < d
+break /a<b/ =~ s; c < d
+begin /a<b/ =~ s; c < d
+in /a<b/ =~ s; c < d
+ensure /a<b/ =~ s; c < d
+motif / 2 < 3
+undo / 2 < 3
+case /a<b/ =~ s; c < d
+rescue /a<b/ =~ s; c < d
+with /a<b/ =~ s; c < d
+private /a<b/ =~ s; c < d
+protected /a<b/ =~ s; c < d
+self / 2 < 3
+super / 2 < 3
+type / 2 < 3
+of / 2 < 3
+for / 2 < 3
+union / 2 < 3
+verbatim / 2 < 3
+uninitialized / 2 < 3
+def /(o); a < b; end
+macro /(o); a < b; end
+nil / 2 < 3
+true / 2 < 3
+false / 2 < 3
+x = yield / 2 < 3
+yield /a<b/ =~ s; c < d
+x = begin; 4; end / 2 < 3
