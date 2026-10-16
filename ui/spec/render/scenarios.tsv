@@ -251,6 +251,11 @@ quit-keeps-rename	expand-all,down,rename,type:Kept on quit,keep-open-edits
 # Guidance being typed is written, as Escape writes it: the row gains the
 # guidance mark a note with guidance wears, and the editor is left.
 quit-keeps-guidance	expand-all,down,toggle-guidance-box,click:486:70,type:Kept on quit,keep-open-edits
+# A table cell being typed in is committed, as a click away commits it
+# (#213): the cell's text reaches the body and the cell's focus is
+# dropped. Escape would have abandoned it; quitting does not (plan 285,
+# lane-guidemenu).
+quit-keeps-table-cell	expand-all,down,down,edit-body,clipboard:| Column | Rows | Notes |\n| --- | --- | --- |\n| first | 1 | a plain cell |\n| second | 22 | another one |\n,paste,escape,click:426:40,type: ripe,keep-open-edits
 # A merge in progress is NOT written. It is a decision, not an edit, and
 # stays queued exactly as it was: the merge editor still open, one
 # conflict still waiting.
