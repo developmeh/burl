@@ -700,6 +700,117 @@ describe PlantUML::Render::Layout do
     end
   end
 
+  # Creole that got past `DiagramChecks::CREOLE` and was drawn as written,
+  # where 1.2026.8 draws markup (lane-puml-creolegap, burl-ff's `//W//`,
+  # 2026-10-15): `//text//` is italic, and `%builtin(` is a preprocessor
+  # call. Each is refused by name at its own line, in every element kind
+  # measured. The controls: what 1.2026.8 itself draws as written is drawn,
+  # and as written.
+  {
+    {"A -> B : //W//", "creole or an escape in a label", 4},
+    {"A -> B : see http://x.org/a//b", "creole or an escape in a label", 4},
+    {"note over A : //W//", "creole or an escape in a note", 4},
+    {"participant \"//W//\" as P\nP -> A", "creole or an escape in a participant name", 4},
+    {"group //W//\nA -> B\nend", "creole or an escape in a group label", 4},
+    {"== //W// ==", "creole or an escape in a divider", 4},
+    {"...//W//...", "creole or an escape in a delay", 4},
+    {"box \"a box title\\nwith two lines\"\nparticipant C\nend box", "creole or an escape in a box title", 4},
+    {"box \"//W//\"\nparticipant C\nend box", "creole or an escape in a box title", 4},
+    {"box \"~*a*\"\nparticipant C\nend box", "creole or an escape in a box title", 4},
+    {"box \"*a\"\nparticipant C\nend box", "creole or an escape in a box title", 4},
+    {"box \"# a\"\nparticipant C\nend box", "creole or an escape in a box title", 4},
+  }.each do |(body, construct, line)|
+    it "refuses #{body.gsub("\n", " / ")} as markup 1.2026.8 draws, at line #{line}" do
+      e = expect_raises(PlantUML::Render::Refused, construct) do
+        PlantUML::Render::Layout.compute(PlantUML.parse("@startuml\nparticipant A\nparticipant B\n#{body}\n@enduml"))
+      end
+      e.line_number.should eq(line)
+    end
+  end
+
+  {"x//W", "//W", "a // b", "//", "////", "a////b", "a//\\nb//", "%foo()", "%NEWLINE()", "%newline", "% newline()", "100%", "%n"}.each do |label|
+    it "draws #{label} as written, as 1.2026.8 does" do
+      svg = PlantUML::Render::Svg.render(PlantUML::Render::Layout.compute(PlantUML.parse("@startuml\nA -> B : #{label}\n@enduml")))
+      label.split("\\n").each { |part| svg.should contain(">#{part.strip}<") }
+    end
+  end
+
+  # The control for the box-title refusals: a plain title draws.
+  it "draws a plain box title, as 1.2026.8 does" do
+    svg = PlantUML::Render::Svg.render(PlantUML::Render::Layout.compute(PlantUML.parse("@startuml\nbox \"a box title\"\nparticipant A\nend box\nparticipant B\nA -> B : m\n@enduml")))
+    svg.should contain(">a box title<")
+  end
+
+  # Builtins after PRE-A (PREA-6). The 17 the expander implements are
+  # answered before the layout reads the text, as 1.2026.8 answers them.
+  # This covers a stereotype too: `<<%true()>>` draws «1», which burl-ff
+  # found master drawing as written.
+  {
+    {"A -> B : v %version()", "v 1.2026.8"},
+    {"alt a\nA -> B\nelse %true()\nA -> B\nend", "[1]"},
+    {"ref over A : %true()", "1"},
+    {"participant C <<%true()>>\nA -> C : x", "&#171;1&#187;"},
+    # A call split by a continuation is one call: 1.2026.8 joins the
+    # lines before its preprocessor runs (`ReadFilterMergeLines`), so the
+    # expander must too, or the joined text reaches the layout unanswered
+    # (burl-ff's final creolegap pass). The one-line call is the control.
+    {"A -> B : %true\\\n()", "1"},
+    {"A -> B : %version\\\n()", "1.2026.8"},
+    {"A -> B : %true\\\n' between\n()", "1"},
+    {"A -> B : %true()", "1"},
+  }.each do |(body, drawn)|
+    it "draws #{body.gsub("\n", " / ")} with the builtin answered, as 1.2026.8 does" do
+      svg = PlantUML::Render::Svg.render(PlantUML::Render::Layout.compute(PlantUML.parse("@startuml\nparticipant A\nparticipant B\n#{body}\n@enduml")))
+      svg.should contain(">#{drawn}<")
+    end
+  end
+
+  # The 57 it does not implement are refused by the parser at their own
+  # line, by name, and never reach the layout as text.
+  {"%dec2hex(10)", "%hex2dec(10)", "%str2json(1)", "%upper(\"a\")"}.each do |call|
+    it "refuses #{call} at its line, as a builtin the preprocessor does not implement" do
+      d = PlantUML.parse("@startuml\nparticipant A\nparticipant B\nA -> B : #{call}\n@enduml")
+      d.unsupported.any? { |u| u.line_number == 4 && u.construct.includes?("the preprocessor builtin #{call.split('(').first}") }.should be_true
+      expect_raises(PlantUML::Render::Refused) { PlantUML::Render::Layout.compute(d) }
+    end
+  end
+
+  # A space after the `\` is not a continuation in 1.2026.8, which then
+  # meets `()` as a command and refuses the diagram there; the shard
+  # joined it after trimming and drew `%true()` as written.
+  it "refuses %true\\ with a space after the backslash, at the line it does not join" do
+    d = PlantUML.parse("@startuml\nparticipant A\nparticipant B\nA -> B : %true\\ \n()\n@enduml")
+    d.unsupported.map(&.line_number).should eq [5]
+    expect_raises(PlantUML::Render::Refused) { PlantUML::Render::Layout.compute(d) }
+  end
+
+  # The layout's guard names exactly the builtins the expander does not
+  # implement: an implemented one, or a name 1.2026.8 does not register,
+  # is not a preprocessor call to it.
+  it "asks preprocessor_call? only of builtins the preprocessor does not implement" do
+    {"%dec2hex(1)", "%upper(\"a\")", "a %getenv(\"X\") b"}.each { |t| PlantUML::Render::DiagramChecks.preprocessor_call?(t).should be_true }
+    {"%true()", "%version()", "%strlen(\"a\")", "%foo()", "%NEWLINE()", "100%"}.each { |t| PlantUML::Render::DiagramChecks.preprocessor_call?(t).should be_false }
+  end
+
+  # `%newline()` expands to the preprocessor's own line-break mark
+  # (`Jaws.BLOCK_E1_NEWLINE`, U+E100), which the layout cannot measure, so
+  # it is refused by name rather than drawn wrong (1.2026.8 breaks the line).
+  it "refuses %newline() in a label, by name" do
+    expect_raises(PlantUML::Render::Refused, "text the measure cannot size") do
+      PlantUML::Render::Layout.compute(PlantUML.parse("@startuml\nparticipant A\nparticipant B\nA -> B : %newline()\n@enduml"))
+    end
+  end
+
+  # Box titles 1.2026.8 draws as written, which master drew right and a
+  # box title must not refuse (`DiagramChecks.box_title_creole?`; burl-ff's
+  # break pass, 2026-10-16).
+  {"**", "*a*", "a**b", "a [b] c", "&#x263A;", "a -- b", ",,a,,", "a\\b", "\\", "C:\\dir", "|a", "| a", "a < b > c"}.each do |title|
+    it "draws the box title #{title} as written, as 1.2026.8 does" do
+      svg = PlantUML::Render::Svg.render(PlantUML::Render::Layout.compute(PlantUML.parse("@startuml\nbox \"#{title}\"\nparticipant A\nend box\nparticipant B\nA -> B : x\n@enduml")))
+      svg.should contain("<title>")
+    end
+  end
+
   # The other side of `DiagramChecks.creole_marks?`: each of these is a
   # `-`, `=` or `.` both versions draw as written (burl-44, 2026-10-11),
   # so refusing it would lose a right picture.

@@ -227,7 +227,7 @@ module PlantUML
           after += 1
         end
         break if after >= lines.size
-        line = line.rstrip.rchop('\\') + lines[after]
+        line = line.rchop('\\') + lines[after]
         after += 1
       end
 
@@ -268,9 +268,12 @@ module PlantUML
       text.lstrip { |c| c.ord <= 0x20 }.rstrip { |c| c.ord <= 0x20 || c.in?('\u{85}', '\u{2028}', '\u{2029}') }
     end
 
+    # `StringUtils.endsWithBackslash`, on the line as written: a space or
+    # tab after the `\` stops the join, and 1.2026.8 then reads the next
+    # line as a command of its own (`a\ ` then `b` is a syntax error at
+    # `b`; until lane-puml-creolegap the shard trimmed first and drew `ab`).
     private def joins?(line : String) : Bool
-      r = line.rstrip
-      r.ends_with?('\\') && !r.ends_with?("\\\\")
+      line.ends_with?('\\') && !line.ends_with?("\\\\")
     end
 
     # A heading or newpage line, or nil when the line is not one of this

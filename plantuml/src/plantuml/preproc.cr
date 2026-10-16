@@ -61,7 +61,7 @@ module PlantUML
     # each charged to its source line, numbered from 1.
     def self.expand(lines : Array(String), resolver : Resolver = resolver, dir : String? = nil, called : Set(String)? = nil) : Array(Line)
       ctx = Context.new(resolver, dir)
-      body = lines.map_with_index { |l, i| Line.new(l, i + 1) }
+      body = merge_lines(lines)
       begin
         ctx.execute(Global.new, body, nil)
       rescue e : Error
@@ -76,11 +76,76 @@ module PlantUML
     # non-blank character is `!`, other than `!pragma` (which 1.2026.8
     # passes to the diagram, 09 T157), or a call to a builtin it
     # registers. A source that does neither is read as it is written.
+    # The lines asked are the joined ones the preprocessor reads, so a
+    # call split by a continuation (`%true\` then `()`) is one.
     def self.wanted?(lines : Array(String)) : Bool
-      lines.any? do |l|
+      merge_lines(lines).any? do |line|
+        l = line.text
         t = java_trim(l)
         (t.starts_with?('!') && !PRAGMA.matches?(t)) || BUILTIN_CALL.matches?(l)
       end
+    end
+
+    # `ReadFilterMergeLines`, which 1.2026.8 runs on a diagram's lines
+    # before its preprocessor: a line ending in one `\` (not `\\`, and
+    # with nothing after it, not even a space) is joined, less the `\`,
+    # to the next line `ReadFilterQuoteComment` lets through, and so on
+    # while the joined line still ends in one. The joined line is
+    # charged to the first. (The filter does not join inside a ditaa
+    # diagram, which never reaches the shard.)
+    def self.merge_lines(lines : Array(String)) : Array(Line)
+      out = [] of Line
+      i = 0
+      while i < lines.size
+        text = lines[i]
+        origin = i + 1
+        i += 1
+        in_block = false
+        while continued?(text)
+          taken = nil
+          while i < lines.size && taken.nil?
+            l = lines[i]
+            i += 1
+            t = java_trim(l.gsub('\t', ' '))
+            if in_block
+              in_block = false if t.ends_with?("'/")
+            elsif t.starts_with?('\'') || (t.starts_with?("/'") && t.ends_with?("'/"))
+            elsif t.starts_with?("/'") && !t.includes?("'/")
+              in_block = true
+            else
+              taken = remove_inner_comment(l)
+            end
+          end
+          break unless taken
+          text = text[0...-1] + taken
+        end
+        out << Line.new(text, origin)
+      end
+      out
+    end
+
+    # `StringUtils.endsWithBackslash`.
+    private def self.continued?(text : String) : Bool
+      text.ends_with?('\\') && !text.ends_with?("\\\\")
+    end
+
+    # `StringLocated.removeInnerComment`, on a line joined to a
+    # continued one: a leading `/'...'/` or a trailing `/'...'/` goes,
+    # and `/'''name'''/` goes anywhere.
+    private def self.remove_inner_comment(s : String) : String
+      t = java_trim(s.gsub('\t', ' '))
+      if t.starts_with?("/'") && (k = s.index("'/"))
+        remove_special_inner_comment(s[(k + 2)..])
+      elsif t.ends_with?("'/") && (k = s.rindex("/'"))
+        remove_special_inner_comment(s[0, k])
+      else
+        remove_special_inner_comment(s)
+      end
+    end
+
+    private def self.remove_special_inner_comment(s : String) : String
+      return s unless s.includes?("/'''") && s.includes?("'''/")
+      s.gsub(/\/'''[-A-Za-z0-9_]*'''\//, "")
     end
 
     PRAGMA       = /\A!pragma(?:[ \t\n\x0B\f\r\x{00A0}]|\z)/i

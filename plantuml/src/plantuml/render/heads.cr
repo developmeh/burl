@@ -144,6 +144,9 @@ module PlantUML::Render
     MARKERS = {"**", "//", "\"\"", "--", "__", "~~"}
 
     def self.creole?(inner : String) : Bool
+      # A preprocessor call is evaluated in a stereotype too (`<<%true()>>`
+      # draws «1» in 1.2026.8; burl-ff, lane-puml-creolegap, 2026-10-16).
+      return true if DiagramChecks.preprocessor_call?(inner)
       return true if inner.includes?("\\t") || inner.includes?('\t')
       return true if inner.matches?(/<[^<>]*>/) || inner.matches?(/\[\[.*\]\]/) || inner.includes?("&#")
       return true if inner.matches?(/~([^A-Za-z0-9~]|\z)/)

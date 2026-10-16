@@ -5701,6 +5701,99 @@ u -> s : **Uses**
 @enduml
 ```
 
+### T159. Creole and preprocessor forms in nine element kinds, against 1.2026.8 (lane-puml-creolegap)
+
+Oracle `1.2026.8 / 149874a` (the jar, sha256 `5e1ecfa8…c462`, under the
+nix oracle's openjdk-21 and fonts.conf), `-tsvg -pipe`. Each form was put
+in each of nine places (`participant A` / `participant B` first, then):
+- a label `A -> B : X`;
+- a note `note over A : X`;
+- a participant `participant "X" as P`;
+- `group X`, `alt X`, and `else X` (inside `alt a`);
+- a divider `== X ==`;
+- `ref over A : X`;
+- a delay `...X...`.
+
+A form is **literal** where the oracle's drawn text, decoded, contains it
+as written. Otherwise it is **markup**. 288 probes, plus 22 more in labels
+at the edges of `//` and `%`. The probes and the comparer are kept on
+plantuml.burl note 36.
+
+| form | 1.2026.8 | shard at 1564d980 (the census baseline) | shard now |
+|---|---|---|---|
+| `**W**` `__W__` `~~W~~` `<i>` `<u>` `<s>` `<color:…>` `<back:…>` `<size:…>` `<font:…>` `<img:…>` `<&star>` `<U+2603>` `&#9731;` `~//W//` | markup in all nine | refused | refused |
+| `""W""` | markup; refused (exit 200) as a participant name | refused | refused |
+| `--W--` | markup; refused in group, alt and else | refused | refused |
+| `= W` | markup; as written in alt and else | refused where markup; drawn, matching, in alt and else | unchanged |
+| `----` | markup; as written in alt, else and divider; refused in a delay | refused where markup; drawn, matching, in alt, else and divider | unchanged |
+| `....` | markup; as written in alt, else and divider | refused where markup; drawn, matching, in alt, else and divider | unchanged |
+| `\|a\|b\|`, `* a` | markup; `\|a\|b\|` as written in alt, else and divider, `* a` in alt and else | refused everywhere | unchanged: 5 over-refusals (alt and else for both, divider for `\|a\|b\|`), not wrong pictures |
+| **`//W//`** | **italic, all nine** | **drawn as written: wrong** | **refused** |
+| **`http://x.org/a//b`** | **`x.org/a` italic, all nine** | **drawn as written: wrong** | **refused** |
+| **`%newline()`** | **a line break, all nine** | **drawn as written: wrong** | **refused: PRE-A expands it to U+E100, which the measure refuses** |
+| `a //b// c`, `//a// //b//`, `// //`, `x // y // z`, `//W//x`, `//a//b//`, `a////b//c` | italic between each pair | drawn as written: wrong | refused |
+| `%true()`, `%version()` | `1`, `1.2026.8` | drawn as written: wrong | drawn, matches (PRE-A evaluates them) |
+| `a%newline()b` | a break | drawn as written: wrong | refused, as `%newline()` |
+| `%strlen("ab")`, `%intval("3")` | `2`, `3` | refused (for the `"`) | drawn, matches (PRE-A evaluates them) |
+| `%dec2hex(10)`, `%hex2dec(10)`, `%str2json(1)`, `%upper("a")`: the 57 builtins PRE-A does not implement | evaluated | not probed | refused by the parser at their line, "the preprocessor builtin %x" |
+| `x//W`, `//W`, `a // b`, `//`, `////`, `a////b`, `a//\nb//` | as written | drawn, matches | drawn, matches |
+| `%foo()`, `%NEWLINE()`, `%newline`, `% newline()`, `100%`, `%n`, `$W`, `&amp;`, `&lt;b&gt;` | as written | drawn, matches | drawn, matches |
+
+The rule read off these: `//`, at least one character, `//`, on one line,
+matched lazily without overlap, is italic. And `%name(`, for any of the 74
+builtins in the jar's `net/sourceforge/plantuml/tim/builtin/` (one per
+class, the 75th class being their abstract base; burl-ff found the first
+list of 71 missed `%dec2hex(`, `%hex2dec(` and `%str2json(`), is
+evaluated, case-sensitively. The shard refuses the first by name at its
+own line (`DiagramChecks::CREOLE`). The second now belongs to PRE-A
+(`src/plantuml/preproc.cr`), which evaluates the 17 builtins in
+`Preproc::Builtins::IMPLEMENTED` and refuses the other 57 at their line.
+`DiagramChecks.preprocessor_call?` keeps its name but now asks only about
+those 57, as a guard for a source read unexpanded. Across all 310 probes
+at 1564d980, 27 rows moved from drawn-wrong to refused, and none moved
+anywhere else. After rebasing onto 669c396f (PRE-A), 8 rows move from
+refused to drawn, matching: `%strlen("ab")`, `%true()`, `%version()` and
+`%intval("3")`, each in a label and in a box title. None moves anywhere
+else.
+
+Two more kinds, from burl-ff's break pass (993 sources, 2026-10-16):
+- **Box titles** had no creole check at all. In a box title 1.2026.8
+  reads markup more narrowly than `CREOLE`, so box titles have their own
+  predicate, `DiagramChecks.box_title_creole?`. It is read off the jar's
+  creole command patterns and checked against 1.2026.8 on 272 box titles
+  (142 markup, 127 literal, 3 oracle errors), with 0 mismatches. Its
+  comment lists the forms. In short: the escapes `\n \t \\ \l \r \~` and not
+  other backslashes; a decimal entity; a `[[link]]`; closed doubled pairs;
+  `~` before punctuation; a leading bullet, `#` or `|…|`; and only the tags
+  the creole commands match (`<x>`, `<br>`, `a < b > c` and `<COLOR:` are
+  literal). Over burl-ff's two sets: 0 rows go from EQ to refused, and
+  every DIFF row is refused except the four box-title whitespace rows,
+  wrong on master too (318 backlog, note 453).
+- **A call split by a continuation** (`%true\` then `()`) is one call:
+  1.2026.8 joins the lines before its preprocessor runs
+  (`ReadFilterMergeLines`, 01 S15). PRE-A read raw lines, so `wanted?`
+  missed it, the parser joined it later, and the narrowed
+  `preprocessor_call?` let `%true()` through to be drawn as written: a
+  regression from the narrowing, found in burl-ff's final pass. PRE-A now
+  joins first (`Preproc.merge_lines`, with the quote-comment filter's
+  skips), and its `--preproc` text matches 1.2026.8's on nine split
+  forms. With a space after the `\`, 1.2026.8 does not join and refuses
+  at `()`, and the shard now does the same.
+- **Stereotypes** evaluate builtins too: `<<%true()>>` draws «1». Their
+  measured predicate, `Heads.creole?`, now asks `preprocessor_call?`, and
+  `<<plain>>`, `<<a~b>>` and `<<a//b>>` still draw.
+
+Text art is unaffected by the creole rule. 1.2026.3's text art draws
+`//W//` as written, and the shard's matches it. Builtins follow a rule of
+its own. It refuses the ones whose answer depends on the version,
+`Txt::Classic::VERSIONED_BUILTINS` (`%version`, `%newline`, `%n`,
+`%breakline`), because its oracle is 1.2026.3. It refuses an
+unimplemented builtin as a refused diagram. It keeps
+`Txt::Classic.text_blockers` as the guard (T132, T133). So for
+`%version()` the picture and the text art give different answers, in
+separate outputs: the picture draws `1.2026.8` and the text art refuses.
+Neither draws anything wrong.
+
 ## Where burl differs
 
 ### Copied from `CONFORMANCE.md`

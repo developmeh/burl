@@ -208,6 +208,16 @@ describe "01 lexical structure and the frame" do
       d.complete?.should be_false
     end
 
+    # `StringUtils.endsWithBackslash` reads the line as written; 1.2026.8
+    # refuses this at `b` (measured 2026-10-16, lane-puml-creolegap).
+    it "does not join a line with a space or a tab after its backslash" do
+      {" ", "\t"}.each do |after|
+        d = parse("@startuml\nAlice -> Bob : a \\#{after}\nb\n@enduml")
+        d.messages.map(&.label).should_not eq ["a b"]
+        d.renderable?.should be_false
+      end
+    end
+
     it "D8/T39: skips a comment line between the two halves" do
       d = parse("@startuml\nAlice -> Bob : one \\\n' a comment between\ntwo\n@enduml")
       d.messages.map(&.label).should eq ["one two"]
