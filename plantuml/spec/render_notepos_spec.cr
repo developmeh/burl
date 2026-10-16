@@ -31,10 +31,7 @@ describe "a note above or below a message, and a note on a !! message (08 A13b, 
     NoteFarSpec.svg("participant A\nparticipant B\n[-> A : in\nnote top : n").should eq(NoteFarSpec.svg("participant A\nparticipant B\n[-> A : in\nnote right : n"))
   end
 
-  {"A -> B : m\nnote top : t\nnote bottom : b"        => {"a second note against a message with a note above or below it", 5},
-   "A -> B : m\nnote bottom : b\nnote left : l"       => {"a second note against a message with a note above or below it", 5},
-   "A -> B : m\nnote left : l\nnote bottom : b"       => {"a second note against a message with a note above or below it", 5},
-   "A -> B : m\nhnote bottom : n"                     => {"an hnote or rnote above or below a message", 4},
+  {"A -> B : m\nhnote bottom : n"                     => {"an hnote or rnote above or below a message", 4},
    "A -> B : m\nrnote top : n"                        => {"an hnote or rnote above or below a message", 4},
    "participant A\nA -> B ** : make\nnote bottom : n" => {"a note above or below a message that creates its target", 5},
    "A -> B !! : m\nnote top : n"                      => {"a note above a message whose !! destroys a participant", 4},

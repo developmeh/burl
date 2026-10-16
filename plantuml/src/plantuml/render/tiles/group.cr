@@ -233,8 +233,28 @@ module PlantUML::Render
         # A note above or below a message frames with it: the wrapper's
         # `getMinX`/`getMaxX` are the message's and the note's (A13b, t14).
         spans = c.children.compact_map { |m| child_span(ctx, m, from, first_pass) }
-        {spans.min_of(&.[0]), spans.max_of(&.[1])}
+        lo, hi = spans.min_of(&.[0]), spans.max_of(&.[1])
+        # A note above or below a self-message, outermost: its wrapper keeps
+        # `Tile`'s `getDrawnMaxX`, which is `getMaxX`, so the frame reaches
+        # the loop's reserved right (`note_max_x`), not its drawn one (g12,
+        # g14, g15, g17: 8 wider; leftward the two agree, g16).
+        if c.is_a?(StackedRow) && (s = c.message).is_a?(SelfMessageTile) && (n = c.notes.last?) && StackedRow.stacked?(n)
+          hi = {hi, s.note_max_x(ctx)}.max
+        end
+        {lo, hi}
       end
+    end
+
+    # The last note written against a message, whose wrapper is the
+    # outermost, when it stands on the `left` (or right) side; nil when it
+    # is on the other side or above or below.
+    def self.outer_side(row : Tile, left : Bool) : NoteTile?
+      row.children.reverse_each do |n|
+        next unless n.is_a?(NoteTile)
+        return nil if StackedRow.stacked?(n) || n.attached_left? != left
+        return n
+      end
+      nil
     end
 
     # The frame in body x (A15): 16 outside the children, and wide
@@ -404,12 +424,14 @@ module PlantUML::Render
         when SelfMessageTile
           # `stableMaxX`: a self-message's drawn edge, as for a note (G1).
           x.at_least_x(nxt, XSolver::Anchor::Left) { GroupTile.child_span(ctx, c).not_nil![1] + margin }
-        when AttachedRow
-          # A message with a note on its right is one tile in Java
-          # (`CommunicationTileNoteRight`), and its drawn right edge is the
-          # note's; one on its left only reaches left.
-          c.children.each do |n|
-            next unless n.is_a?(NoteTile) && n.note.position.right?
+        when AttachedRow, StackedRow
+          # A message with notes is one tile in Java, its last note's
+          # wrapper outermost, and `stableMaxX` pushes only a
+          # `CommunicationTileNoteRight` (or the self-message's): the
+          # outermost note's right edge when it is a right note, nothing
+          # when it is a left, top or bottom one (A13d; g01, g06: a right
+          # then a left note pushes nothing, which master overdid).
+          GroupTile.outer_side(c, left: false).try do |n|
             x.at_least_x(nxt, XSolver::Anchor::Left) { n.extent(ctx).not_nil![1] + margin }
           end
           # ... and the bar its message opens pushes as a bare message's does,
@@ -471,11 +493,10 @@ module PlantUML::Render
           x.at_least_x(anchor.index, XSolver::Anchor::Centre) do
             anchor.centre + (ctx.columns[prev].centre + margin - c.extent(ctx).not_nil![0])
           end
-        when AttachedRow
-          # `CommunicationTileNoteLeft`: a note on a message's left reaches
-          # left of its leftmost end.
-          c.children.each do |n|
-            next unless n.is_a?(NoteTile) && n.attached_left?
+        when AttachedRow, StackedRow
+          # `stableMinX`: the outermost wrapper's left edge when it is a
+          # `CommunicationTileNoteLeft` (or the self-message's), as above.
+          GroupTile.outer_side(c, left: true).try do |n|
             anchor = n.anchor(ctx)
             x.at_least_x(anchor.index, XSolver::Anchor::Centre) do
               anchor.centre + (ctx.columns[prev].centre + margin - n.extent(ctx).not_nil![0])

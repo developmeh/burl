@@ -24,6 +24,24 @@ module PlantUML::Render
     # message whose bar a `deactivate` then closes with the bar 14 tall
     # where 1.2026.8 has 19, already on master (453), so passing over it
     # would draw it wrong.
+    # Marks the side notes in `row` on `tile`'s side as `superseded?`.
+    # A right one reaching further right than `tile` is refused: 1.2026.8's
+    # canvas still reaches its ink, not its `getMaxX` (rr1: 146, where the
+    # composed edge gives 142 and the ink ends at 145.47), by a rule not
+    # measured beyond that one probe. On the left the composed edge holds
+    # (rr3, rr4, rr6, rr8).
+    def self.supersede(ctx : Context, row : Array(Tile), tile : NoteTile) : Nil
+      return if StackedRow.stacked?(tile)
+      row.each do |c|
+        next unless c.is_a?(NoteTile) && c.attached_left? == tile.attached_left?
+        next if StackedRow.stacked?(c)
+        if !tile.attached_left? && c.preferred_width(ctx) > tile.preferred_width(ctx)
+          raise Refused.new("a second note right of a message, an earlier one reaching further right", tile.note.line_number)
+        end
+        c.superseded = true
+      end
+    end
+
     def self.passes_over?(tile : Tile) : Bool
       return false if tile.is_a?(FreeDestroyTile)
       if tile.is_a?(LifeEventTile)
@@ -52,10 +70,16 @@ module PlantUML::Render
     property attached_to : MessageTile? = nil
     # A note against a self-message (`CommunicationTileSelfNoteLeft`/`Right`).
     property attached_self : SelfMessageTile? = nil
-    # A `note top` or `note bottom` against a message or a self-message
-    # (`CommunicationTileNoteTop`/`Bottom`): a `MessageTile` or a
-    # `SelfMessageTile`, the note stacked above or below it (`StackedRow`).
-    property stacked_on : Tile? = nil
+    # The row of a message with a note above or below it, when this note
+    # is one of that message's (`StackedRow`, A13b, A13d).
+    property stack : StackedRow? = nil
+    # A note beside a message with a later note on the same side of it:
+    # the later note's wrapper makes its own edge the row's `getMinX`
+    # (left) or `getMaxX` (right), not the wider of the two
+    # (`CommunicationTileNoteLeft`/`Right`), so this one reaches neither
+    # the canvas nor a group's frame (A13d; rr1, rr3, burl-ff's u11e 420:
+    # the canvas 187 where the first note ends at 191.4).
+    property? superseded = false
     # In a `/` row (`NotesRow`): a note over two columns keeps its
     # preferred width there, centred between them, where it stretches
     # alone (`NotesTile.getX`, burl-ff's note-331: 43 wide, not 46).
@@ -250,13 +274,24 @@ module PlantUML::Render
       when .across?
         over(w, ctx.columns.first, ctx.columns.last)
       when .left?, .right?, .top?, .bottom?
-        # A note above or below a message starts at the message tile's
+        # A note above or below a message starts at the tile it wraps's
         # `getMinX` (`CommunicationTileNoteBottomTopAbstract.getNotePosition`,
-        # `:105-108 @ 149874a`), whichever way it is written.
-        if m = @stacked_on
-          lo = StackedRow.min_x(ctx, m)
+        # `:105-108 @ 149874a`), whichever way it is written (`StackedRow`).
+        if (s = @stack) && StackedRow.stacked?(self)
+          lo = s.note_x(ctx, self)
           return {lo, lo + w, lo}
         end
+        side_span(ctx)
+      else
+        raise Refused.new("a note above or below a message", @note.line_number)
+      end
+    end
+
+    # A13: beside the message it is written against.
+    def side_span(ctx : Context) : {Float64, Float64, Float64}
+      w = preferred_width(ctx)
+      case @note.position
+      when .left?, .right?, .top?, .bottom?
         # A13: beside the message it is written against, left of its
         # leftmost end or right of its rightmost (T33; measured
         # 2026-10-05 against both versions: `A -> B : x` then `note left :
@@ -318,6 +353,7 @@ module PlantUML::Render
     # `note over A, L : x` 19.433 left of A's head, `note over B, C : bc`
     # 16 left of B's). A `/` row keeps its box's width (`over`).
     def extent(ctx : Context) : {Float64, Float64}?
+      return nil if superseded?
       lo, hi, _ = span(ctx)
       return {lo, hi} unless two_columns?
       a, b = columns(ctx)
@@ -408,7 +444,7 @@ module PlantUML::Render
     # and `livingSpace1` is the first column written, which is the right
     # one in `note over B, A`.
     def clearance(ctx : Context) : {Column, Float64, Column, Float64}?
-      return nil if @attached_to || @attached_self || @stacked_on || merged_row?
+      return nil if @attached_to || @attached_self || @stack || merged_row?
       unless two_columns?
         lo, hi = extent(ctx).not_nil!
         c = column(ctx, 0)
@@ -437,7 +473,7 @@ module PlantUML::Render
     # D by (u486, measured 2026-10-11 on 1.2026.8: 22.892 for `n1`,
     # 81.246 for a 162-wide note; `note over C, D` gives C none here).
     def left_overflow(ctx : Context, col : Column) : Float64?
-      return nil if @attached_to || @attached_self || @stacked_on || @note.position.across? || column(ctx, 0) != col
+      return nil if @attached_to || @attached_self || @stack || @note.position.across? || column(ctx, 0) != col
       if two_columns?
         a, b = column(ctx, 0), column(ctx, 1)
         packed = 0.0
@@ -457,7 +493,7 @@ module PlantUML::Render
     # anchored on `col` (`NoteTile.getLeftOverhang`): a `note left of`
     # its width, a `note over` one column half of it, any other none.
     def left_overhang(ctx : Context, col : Column) : Float64?
-      return nil if @attached_to || @attached_self || @stacked_on || two_columns? || column(ctx, 0) != col
+      return nil if @attached_to || @attached_self || @stack || two_columns? || column(ctx, 0) != col
       case @note.position
       when .left_of? then preferred_width(ctx)
       when .over?    then preferred_width(ctx) / 2
@@ -606,14 +642,14 @@ module PlantUML::Render
     end
     last = at >= 0 ? list[at] : nil
     next nil if last.nil?
-    # A note against a message that already has one above or below it:
-    # 1.2026.8 wraps the stacked tile again, and a second `note bottom`
-    # starts its line at the inner tile's contact, where no arrow is (t10);
-    # a side note wraps it otherwise (t11). Unmeasured as a rule, refused.
-    if last.is_a?(StackedRow)
-      raise Refused.new("a second note against a message with a note above or below it", note.line_number)
-    end
-    message = last.is_a?(AttachedRow) ? last.message : last
+    # A note against a message that already has one above or below it
+    # wraps the stacked tile again (A13d, `StackedRow`).
+    stacked = last.as?(StackedRow)
+    message = case last
+              when AttachedRow then last.message
+              when StackedRow  then last.message
+              else                  last
+              end
     unless message.is_a?(MessageTile) || message.is_a?(SelfMessageTile)
       # Where the oracle attaches it then (to the last message across a
       # divider or a note, to a self-message, an edge message or a `&`
@@ -653,8 +689,14 @@ module PlantUML::Render
     # A second note against one self-message: 1.2026.8 casts the tile it
     # wraps to the bare self tile (`TileBuilder.java:104-112`), so it fails
     # (exit 200, probes w019, w038); refused as the oracle refuses it.
-    if message.is_a?(SelfMessageTile) && last.is_a?(AttachedRow)
+    side = note.position.left? || note.position.right?
+    if message.is_a?(SelfMessageTile) && last.is_a?(AttachedRow) && side
       raise Refused.new("a second note against a self-message", note.line_number)
+    end
+    # ... and so does one beside a self-message after a note above or below
+    # it, whose wrapper is no bare self tile (s33-s36, s45-s48: exit 200).
+    if message.is_a?(SelfMessageTile) && stacked && side
+      raise Refused.new("a note beside a self-message with a note above or below it", note.line_number)
     end
     # A second note against an edge message: 1.2026.8 wraps every note
     # with the first one's position (`TileBuilder.java:126-135`) and draws
@@ -673,9 +715,6 @@ module PlantUML::Render
     # it (`StackedRow`). On an edge message it is drawn beside it, the side
     # `MessageExo.overrideNotePosition` gives any position (t12).
     if note.position.in?(NotePosition::Top, NotePosition::Bottom) && !message.is_a?(ExoMessageTile)
-      if last.is_a?(AttachedRow)
-        raise Refused.new("a second note against a message with a note above or below it", note.line_number)
-      end
       # `CommunicationTileNoteBottomTopAbstract.getComponent` asks for a
       # folded `NOTE` whatever is written (t17, t24); the shard sizes an
       # hnote and an rnote by their own padding. Unmeasured, refused.
@@ -695,8 +734,8 @@ module PlantUML::Render
       if note.position.top? && ctx.activation.events.any? { |e| e.attached_to == message.index || e.raised == message.index }
         raise Refused.new("a note above a message that opens or closes a bar", note.line_number)
       end
-      tile.stacked_on = message
-      list[at] = StackedRow.new(message, tile)
+      row = stacked || StackedRow.from(last.as?(AttachedRow), message).tap { |r| list[at] = r }
+      row.add(tile)
       next nil
     end
     if message.is_a?(SelfMessageTile)
@@ -704,91 +743,15 @@ module PlantUML::Render
     else
       tile.attached_to = message.as(MessageTile)
     end
+    if stacked
+      NoteTile.supersede(ctx, stacked.children, tile)
+      stacked.add(tile)
+      next nil
+    end
     row = last.as?(AttachedRow) || AttachedRow.new(message).tap { |r| list[at] = r }
+    NoteTile.supersede(ctx, row.children, tile)
     row.children << tile
     nil
-  end
-
-  # A message and the notes written against it (A13): one row, as tall as
-  # the tallest of them, every member at the row's top; the arrow stays
-  # where A5 puts it in the message's own tile. Measured 2026-10-05,
-  # alike under 1.2026.3 and 1.2026.8: `A -> B : y` with a three-line
-  # `note left` makes the row 73.118 (T35), the arrow still 23.706 below
-  # its top; the notes are drawn after the message, in the order written.
-  # Notes merged by `/` (T81): `/ note ...` straight after a note is one
-  # tile with it, the `Notes` event `SequenceDiagram.addNote` makes
-  # (`tryMerge`), drawn by `NotesTile`. Read from v1.2026.3's and
-  # v1.2026.8's `NotesTile.java`, and measured 2026-10-05 against both
-  # (burl-ff's N1, N2):
-  #
-  # - every member at the tile's top, the tile as tall as the tallest;
-  # - of two members whose first participants' columns differ, the one
-  #   further right is pushed until its box starts where the other's ends
-  #   (`addConstraints`).
-  #
-  # Members over the same column, or over columns another member's span
-  # takes in, are refused: 1.2026.3 pushes a note's column against itself
-  # there and stops with "Infinite Loop?" (N3). So is a member over two
-  # columns on the right of another, whose push moves both its columns
-  # (`RealMiddle2`), and a note across, which `NotesTile` cannot place.
-  class NotesRow < Tile
-    def initialize(first : NoteTile)
-      super(first.element, first.index)
-      @children << first
-    end
-
-    def height(ctx : Context) : Float64
-      @children.max_of(&.height(ctx))
-    end
-
-    def place(ctx : Context, top : Float64) : Float64
-      @top = top
-      @children.each { |t| t.top = top }
-      height(ctx)
-    end
-
-    def draw(layout : Layout, sink : DL::Sink) : Nil
-      @children.each(&.draw(layout, sink))
-    end
-
-    # The columns a member is over, lowest and highest.
-    def self.columns(ctx : Context, t : NoteTile) : {Int32, Int32}
-      cols = t.note.participants.map { |p| ctx.column(p).index }
-      {cols.min, cols.max}
-    end
-
-    # The column `NotesTile.getXcenter` reads: the first participant's.
-    def self.anchor(ctx : Context, t : NoteTile) : Int32
-      ctx.column(t.note.participants[0]).index
-    end
-
-    def join(ctx : Context, tile : NoteTile, line : Int32) : self
-      ([tile] + @children.map(&.as(NoteTile))).each do |t|
-        raise Refused.new("a / note across", line) if t.note.position.across?
-        t.merged_row = true
-      end
-      @children.each do |c|
-        a, b = NotesRow.anchor(ctx, c.as(NoteTile)), NotesRow.anchor(ctx, tile)
-        raise Refused.new("/ notes on the same column", line) if a == b
-        right = a < b ? tile : c.as(NoteTile)
-        raise Refused.new("a / note over two columns, right of the note it merges with", line) if right.note.participants.size > 1
-      end
-      @children << tile
-      self
-    end
-
-    def constrain(ctx : Context, x : XSolver) : Nil
-      notes = @children.map(&.as(NoteTile))
-      notes.each_with_index do |a, i|
-        notes.each(within: (i + 1)..) do |b|
-          left, right = NotesRow.anchor(ctx, a) < NotesRow.anchor(ctx, b) ? {a, b} : {b, a}
-          col = NotesRow.anchor(ctx, right)
-          x.at_least_x(col, XSolver::Anchor::Centre) do
-            ctx.columns[col].centre + left.span(ctx)[1] - right.span(ctx)[0]
-          end
-        end
-      end
-    end
   end
 
   class Layout
