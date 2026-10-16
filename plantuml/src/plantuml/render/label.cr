@@ -133,11 +133,18 @@ module PlantUML::Render
     end
 
     def height(ctx : Context) : Float64
-      @lines.size * ctx.measure.line_height(MessageLabel.size(ctx)) + 2 * MessageLabel.padding(ctx)[0]
+      @lines.size * ctx.measure.line_height(MessageLabel.size(ctx)) + 2 * MessageLabel.padding(ctx)[0] + 2 * text_pad(ctx)
+    end
+
+    # `skinparam padding N` (`TextPadding`): the text's block and the
+    # number's are each N larger on every side. A label with no lines
+    # draws no text, and is not padded.
+    private def text_pad(ctx : Context) : Float64
+      @lines.empty? ? 0.0 : TextPadding.of(ctx.diagram)
     end
 
     private def number_width(ctx : Context) : Float64
-      (n = @number) ? ctx.measure.width(n, MessageLabel.size(ctx), bold: true) + NUMBER_GAP : 0.0
+      (n = @number) ? ctx.measure.width(n, MessageLabel.size(ctx), bold: true) + NUMBER_GAP + 2 * text_pad(ctx) : 0.0
     end
 
     private def line_width(ctx : Context, line : Array(String)) : Float64
@@ -145,7 +152,7 @@ module PlantUML::Render
     end
 
     def width(ctx : Context) : Float64
-      number_width(ctx) + (@lines.max_of? { |l| line_width(ctx, l) } || 0.0) + 2 * MessageLabel.padding(ctx)[0]
+      number_width(ctx) + (@lines.max_of? { |l| line_width(ctx, l) } || 0.0) + 2 * MessageLabel.padding(ctx)[0] + 2 * text_pad(ctx)
     end
 
     # The texts, the number first, for a label whose left edge is `x`
@@ -155,7 +162,7 @@ module PlantUML::Render
     # `lines here`, centred at +18.486, right at +36.972).
     def runs(ctx : Context, x : Float64, top : Float64, align : String = "left") : Array(TextRun)
       m = ctx.measure
-      pad = MessageLabel.padding(ctx)[0]
+      pad = MessageLabel.padding(ctx)[0] + text_pad(ctx)
       x, top = x + pad, top + pad
       lh = m.line_height(MessageLabel.size(ctx))
       first = top + m.ascent(MessageLabel.size(ctx))

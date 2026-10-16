@@ -194,7 +194,9 @@ module PlantUML::Render
     # height apart. A glyph kind's footbox has the block over the glyph
     # (1.2026.8, ruling I; with `<<X>>` on an actor, `«X»` at 204.51 and
     # the name at 223.58 over the circle at 236.18, measured 2026-10-11).
-    def self.texts(kind : ParticipantKind, box : Rect, foot : Bool, lines : Array(Line), m : TextMeasure, size : Float64 = Constants::PARTICIPANT_SIZE, style : ActorStyle = ActorStyle::Stickman) : Array(TextRun)
+    # Under `skinparam padding N` (`TextPadding`) the block is N further in
+    # and down; the caller has sized the head from the block 2N larger.
+    def self.texts(kind : ParticipantKind, box : Rect, foot : Bool, lines : Array(Line), m : TextMeasure, size : Float64 = Constants::PARTICIPANT_SIZE, style : ActorStyle = ActorStyle::Stickman, pad : Float64 = 0.0) : Array(TextRun)
       ascent, lh = m.ascent(size), m.line_height(size)
       block = lines.max_of(&.width)
       left, top = case
@@ -207,6 +209,7 @@ module PlantUML::Render
                   else
                     {box.x + BOX_PAD, box.y + BOX_PAD}
                   end
+      left, top = left.try(&.+(pad)), top + pad
       lines.map_with_index do |line, i|
         x = left ? left + (block - line.width) / 2 : box.x + box.w / 2 - (line.width + NAME_ROOM) / 2
         y = top + ascent + i * lh

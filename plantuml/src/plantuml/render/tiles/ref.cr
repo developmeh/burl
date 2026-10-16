@@ -53,12 +53,20 @@ module PlantUML::Render
       NoteTile.written_width(ctx, l == NoteTile::BLANK ? " " : l, ctx.font_size(nil, TEXT_SIZE))
     end
 
+    # Under `skinparam padding N` (`TextPadding`) the keyword's block and the
+    # text's are each 2N larger, each text N further in: the tab 2N wider
+    # and taller, the frame 4N taller (measured 2026-10-15 on 1.2026.8:
+    # `ref over A, B : r1` 63.392 x 44.05 at 0, 73.392 x 64.05 at 5).
+    private def pad(ctx : Context) : Float64
+      TextPadding.of(ctx.diagram)
+    end
+
     private def header_height(ctx : Context) : Float64
-      ctx.measure.line_height(ctx.font_size(nil, KEYWORD_SIZE)) + 2
+      ctx.measure.line_height(ctx.font_size(nil, KEYWORD_SIZE)) + 2 + 2 * pad(ctx)
     end
 
     private def frame_height(ctx : Context) : Float64
-      header_height(ctx) + lines.size * ctx.measure.line_height(ctx.font_size(nil, TEXT_SIZE)) + FRAME_EXTRA
+      header_height(ctx) + lines.size * ctx.measure.line_height(ctx.font_size(nil, TEXT_SIZE)) + 2 * pad(ctx) + FRAME_EXTRA
     end
 
     def height(ctx : Context) : Float64
@@ -66,12 +74,12 @@ module PlantUML::Render
     end
 
     private def tab_width(ctx : Context) : Float64
-      ctx.measure.width(KEYWORD, ctx.font_size(nil, KEYWORD_SIZE), bold: true) + TAB_EXTRA
+      ctx.measure.width(KEYWORD, ctx.font_size(nil, KEYWORD_SIZE), bold: true) + TAB_EXTRA + 2 * pad(ctx)
     end
 
     # The frame's least width: its tab, and its widest line padded.
     def min_width(ctx : Context) : Float64
-      {tab_width(ctx), lines.max_of { |l| line_width(ctx, l) } + 2 * TEXT_PAD}.max
+      {tab_width(ctx), lines.max_of { |l| line_width(ctx, l) } + 2 * TEXT_PAD + 2 * pad(ctx)}.max
     end
 
     # The first and the last named columns, by index.
@@ -105,9 +113,9 @@ module PlantUML::Render
       frame = Rect.new(layout.cx(left), top, right - left, frame_height(ctx))
       tab = Rect.new(frame.x, top, tab_width(ctx).to_i.to_f, header_height(ctx).to_i.to_f)
       m = ctx.measure
-      kw = TextRun.new(KEYWORD, frame.x + KEYWORD_X, top + 2 + m.ascent(ctx.font_size(nil, KEYWORD_SIZE)),
+      kw = TextRun.new(KEYWORD, frame.x + KEYWORD_X + pad(ctx), top + 2 + pad(ctx) + m.ascent(ctx.font_size(nil, KEYWORD_SIZE)),
         m.width(KEYWORD, ctx.font_size(nil, KEYWORD_SIZE), bold: true), ctx.font_size(nil, KEYWORD_SIZE))
-      first = top + tab.h + TEXT_TOP + m.ascent(ctx.font_size(nil, TEXT_SIZE))
+      first = top + tab.h + TEXT_TOP + pad(ctx) + m.ascent(ctx.font_size(nil, TEXT_SIZE))
       runs = lines.each_with_index.flat_map do |l, i|
         # Centred as written, or under `defaultTextAlignment left` at the
         # frame's left + 4 (measured 2026-10-11: both versions on one- and
@@ -115,7 +123,7 @@ module PlantUML::Render
         # Drawn trimmed from where it would have started, a run per tab-cut
         # piece (a note's rule, `NoteTile.drawn_runs`; burl-ff, 2026-10-11:
         # `ab     ` drew untrimmed, `  cd` drew its spaces as text).
-        x = TextAlignment.left?(ctx) ? frame.x + TEXT_PAD : frame.x + (frame.w - line_width(ctx, l)) / 2
+        x = TextAlignment.left?(ctx) ? frame.x + TEXT_PAD + pad(ctx) : frame.x + (frame.w - line_width(ctx, l)) / 2
         NoteTile.drawn_runs(ctx, l, ctx.font_size(nil, TEXT_SIZE)).map do |text, dx|
           TextRun.new(text, x + dx, first + i * m.line_height(ctx.font_size(nil, TEXT_SIZE)), line_width(ctx, text), ctx.font_size(nil, TEXT_SIZE))
         end

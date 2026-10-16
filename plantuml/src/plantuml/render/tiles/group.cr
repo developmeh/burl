@@ -46,8 +46,17 @@ module PlantUML::Render
       (@start.kind.group? ? @start.secondary_label : @start.label).try { |l| "[#{l}]" }
     end
 
+    # Under `skinparam padding N` (`TextPadding`) the keyword's block, the
+    # second label's and an else label's are each 2N larger, each text N
+    # further in. The second label's room below the tab grows with it, so
+    # the body starts 4N lower: 19.982 at N = 5 for `group g [lbl]`
+    # (measured 2026-10-15 on 1.2026.8).
+    def self.pad(ctx : Context) : Float64
+      TextPadding.of(ctx.diagram)
+    end
+
     def header_height(ctx : Context) : Float64
-      ctx.measure.line_height(ctx.font_size(nil, KEYWORD_SIZE)) + 2
+      ctx.measure.line_height(ctx.font_size(nil, KEYWORD_SIZE)) + 2 + 2 * GroupTile.pad(ctx)
     end
 
     # The room a second label takes below the tab: its height past 15, as
@@ -58,7 +67,7 @@ module PlantUML::Render
     # 1.2026.3, sizes 9 to 30, plan 318 lane-puml-geom6).
     def comment_room(ctx : Context) : Float64
       return 0.0 unless second
-      {ctx.measure.line_height(ctx.font_size(nil, LABEL_SIZE)) - 15, 0.0}.max
+      {ctx.measure.line_height(ctx.font_size(nil, LABEL_SIZE)) + 2 * GroupTile.pad(ctx) - 15, 0.0}.max
     end
 
     # The tab is sized by `group`'s first label as written, with the
@@ -67,7 +76,7 @@ module PlantUML::Render
     # tabs 66.42, 69.80 and 73.18 wide, a space apiece), while its text
     # is drawn trimmed.
     def tab_width(ctx : Context) : Float64
-      ctx.measure.width(keyword + label_trailer, ctx.font_size(nil, KEYWORD_SIZE), bold: true) + TAB_LEFT + TAB_RIGHT
+      ctx.measure.width(keyword + label_trailer, ctx.font_size(nil, KEYWORD_SIZE), bold: true) + TAB_LEFT + TAB_RIGHT + 2 * GroupTile.pad(ctx)
     end
 
     private def label_trailer : String
@@ -78,7 +87,7 @@ module PlantUML::Render
 
     # A14: the tab, then 15 and the second label if there is one.
     def header_width(ctx : Context) : Float64
-      tab_width(ctx) + (second.try { |s| SECOND_GAP + ctx.measure.width(s, ctx.font_size(nil, LABEL_SIZE), bold: true) } || 0.0)
+      tab_width(ctx) + (second.try { |s| SECOND_GAP + ctx.measure.width(s, ctx.font_size(nil, LABEL_SIZE), bold: true) + 2 * GroupTile.pad(ctx) } || 0.0)
     end
 
     def place(ctx : Context, top : Float64) : Float64
@@ -215,7 +224,7 @@ module PlantUML::Render
       right = {hi + MARGIN_X, left + header_width(ctx) + MARGIN_X}.max
       @children.each do |c|
         next unless c.is_a?(ElseTile) && (l = c.label)
-        right = {right, left + ElseTile::LABEL_X + ctx.measure.width(l, ctx.font_size(nil, LABEL_SIZE), bold: true) + ElseTile::LABEL_END}.max
+        right = {right, left + ElseTile::LABEL_X + ctx.measure.width(l, ctx.font_size(nil, LABEL_SIZE), bold: true) + 2 * GroupTile.pad(ctx) + ElseTile::LABEL_END}.max
       end
       {left, right}
     end
@@ -404,17 +413,17 @@ module PlantUML::Render
       top = layout.cy(@top) + MARGIN_Y
       frame = Rect.new(layout.cx(left), top, right - left, hh + comment_room(ctx) + @body + BODY_GAP)
       tab = Rect.new(frame.x, top, tab_width(ctx), hh)
-      kw = TextRun.new(keyword, frame.x + TAB_LEFT, top + 1 + ctx.measure.ascent(ctx.font_size(nil, KEYWORD_SIZE)),
+      kw = TextRun.new(keyword, frame.x + TAB_LEFT + GroupTile.pad(ctx), top + 1 + GroupTile.pad(ctx) + ctx.measure.ascent(ctx.font_size(nil, KEYWORD_SIZE)),
         ctx.measure.width(keyword, ctx.font_size(nil, KEYWORD_SIZE), bold: true), ctx.font_size(nil, KEYWORD_SIZE))
       sec = second.try do |s|
-        TextRun.new(s, tab.right + SECOND_GAP, top + 2 + ctx.measure.ascent(ctx.font_size(nil, LABEL_SIZE)),
+        TextRun.new(s, tab.right + SECOND_GAP + GroupTile.pad(ctx), top + 2 + GroupTile.pad(ctx) + ctx.measure.ascent(ctx.font_size(nil, LABEL_SIZE)),
           ctx.measure.width(s, ctx.font_size(nil, LABEL_SIZE), bold: true), ctx.font_size(nil, LABEL_SIZE))
       end
       elses = @children.compact_map do |c|
         next unless c.is_a?(ElseTile)
         line = layout.cy(c.top) + ElseTile::LINE_TOP
         label = c.label.try do |l|
-          TextRun.new(l, frame.x + ElseTile::LABEL_X, line + 2 + ctx.measure.ascent(ctx.font_size(nil, LABEL_SIZE)),
+          TextRun.new(l, frame.x + ElseTile::LABEL_X + GroupTile.pad(ctx), line + 2 + GroupTile.pad(ctx) + ctx.measure.ascent(ctx.font_size(nil, LABEL_SIZE)),
             ctx.measure.width(l, ctx.font_size(nil, LABEL_SIZE), bold: true), ctx.font_size(nil, LABEL_SIZE))
         end
         {line, label}
@@ -468,7 +477,7 @@ module PlantUML::Render
     end
 
     def height(ctx : Context) : Float64
-      (label ? ctx.measure.line_height(ctx.font_size(nil, GroupTile::LABEL_SIZE)) : 0.0) + 2 + 4
+      (label ? ctx.measure.line_height(ctx.font_size(nil, GroupTile::LABEL_SIZE)) + 2 * GroupTile.pad(ctx) : 0.0) + 2 + 4
     end
   end
 

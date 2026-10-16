@@ -25,7 +25,7 @@ module PlantUML::Render
     end
 
     def height(ctx : Context) : Float64
-      ctx.measure.line_height(ctx.font_size(nil, DIVIDER_SIZE)) + BOX_PAD_Y + TILE_EXTRA
+      ctx.measure.line_height(ctx.font_size(nil, DIVIDER_SIZE)) + BOX_PAD_Y + TILE_EXTRA + 2 * TextPadding.of(ctx.diagram)
     end
 
     private def text_width(ctx : Context) : Float64
@@ -35,8 +35,12 @@ module PlantUML::Render
     # tw': the text as the oracle sizes the box, with one more space, and
     # the trailing spaces it keeps (`Divider#kept_spaces`; probes v0-v6,
     # burl-ff's u8f `== sect  ==`, 2026-10-11).
+    # Under `skinparam padding N` (`TextPadding`) the text's block, and so
+    # the box, is 2N wider and taller, the text N further in (measured
+    # 2026-10-15 on 1.2026.8: `== div ==` 36.552 x 25.706 at 0, 46.552 x
+    # 35.706 at 5).
     private def boxed_width(ctx : Context) : Float64
-      text_width(ctx) + (1 + @divider.kept_spaces) * ctx.measure.width(" ", ctx.font_size(nil, DIVIDER_SIZE))
+      text_width(ctx) + (1 + @divider.kept_spaces) * ctx.measure.width(" ", ctx.font_size(nil, DIVIDER_SIZE)) + 2 * TextPadding.of(ctx.diagram)
     end
 
     def extent(ctx : Context) : {Float64, Float64}?
@@ -50,8 +54,9 @@ module PlantUML::Render
       line = top + height(ctx) / 2 - 1
       lh = ctx.measure.line_height(ctx.font_size(nil, DIVIDER_SIZE))
       box_w = boxed_width(ctx) + BOX_PAD_X
-      box = Rect.new((left + right) / 2 - box_w / 2, top + BOX_TOP, box_w, lh + BOX_PAD_Y)
-      text = TextRun.new(@divider.text, box.x + TEXT_X, box.y + 4 + ctx.measure.ascent(ctx.font_size(nil, DIVIDER_SIZE)), text_width(ctx), ctx.font_size(nil, DIVIDER_SIZE))
+      pad = TextPadding.of(ctx.diagram)
+      box = Rect.new((left + right) / 2 - box_w / 2, top + BOX_TOP, box_w, lh + BOX_PAD_Y + 2 * pad)
+      text = TextRun.new(@divider.text, box.x + TEXT_X + pad, box.y + 4 + pad + ctx.measure.ascent(ctx.font_size(nil, DIVIDER_SIZE)), text_width(ctx), ctx.font_size(nil, DIVIDER_SIZE))
       Draw.divider(sink.body, left, right, line, box, text, layout.paints)
     end
 
@@ -103,7 +108,12 @@ module PlantUML::Render
     end
 
     def height(ctx : Context) : Float64
-      @spacer.text ? ctx.measure.line_height(ctx.font_size(nil, DELAY_SIZE)) + LABEL_PAD : BARE
+      # Under `skinparam padding N` (`TextPadding`) the label's block is 2N
+      # larger, centred as before, its text N lower, and a bare delay is 2N
+      # taller too (measured 2026-10-15 on 1.2026.8: `... d ...` 42.982 tall
+      # at 0 and 52.982 at 5; `...` 10 taller at 5, 80 at 40).
+      pad = 2 * TextPadding.of(ctx.diagram)
+      (@spacer.text ? ctx.measure.line_height(ctx.font_size(nil, DELAY_SIZE)) + LABEL_PAD : BARE) + pad
     end
 
     def place(ctx : Context, top : Float64) : Float64
@@ -121,7 +131,7 @@ module PlantUML::Render
     # under 1.2026.3 and 1.2026.8).
     def extent(ctx : Context) : {Float64, Float64}?
       mid = (ctx.columns.first.centre + ctx.columns.last.centre) / 2
-      w = written.try { |t| ctx.measure.width(t, ctx.font_size(nil, DELAY_SIZE)) } || 0.0
+      w = written.try { |t| ctx.measure.width(t, ctx.font_size(nil, DELAY_SIZE)) + 2 * TextPadding.of(ctx.diagram) } || 0.0
       {mid - w / 2, mid + w / 2}
     end
 
@@ -153,7 +163,7 @@ module PlantUML::Render
       ctx = layout.context
       label, lead = drawn(ctx, text)
       mid = (layout.columns.first.x + layout.columns.last.x) / 2
-      y = layout.cy(@top) + LABEL_TOP + ctx.measure.ascent(ctx.font_size(nil, DELAY_SIZE))
+      y = layout.cy(@top) + LABEL_TOP + TextPadding.of(ctx.diagram) + ctx.measure.ascent(ctx.font_size(nil, DELAY_SIZE))
       x = mid - ctx.measure.width(text, ctx.font_size(nil, DELAY_SIZE)) / 2 + lead
       Draw.text(sink.body, TextRun.new(label, x, y, ctx.measure.width(label, ctx.font_size(nil, DELAY_SIZE)), ctx.font_size(nil, DELAY_SIZE)), fill: layout.paints.delay_font)
     end

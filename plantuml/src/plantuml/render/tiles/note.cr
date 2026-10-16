@@ -87,7 +87,13 @@ module PlantUML::Render
     private def padding(ctx : Context) : {Float64, Float64, Float64, Float64}
       left, right, top, bottom = PADDING[@note.shape]
       left = right if @note.shape.folded? && centred?(ctx)
-      {left, right, top, bottom}
+      # `skinparam padding N` (`TextPadding`): the text's block N larger
+      # on every side, in every shape (measured 2026-10-15 on 1.2026.8).
+      # An empty text is one empty line to the oracle, which it draws as
+      # no text at all (`TextBlockEmpty`), unpadded: `note over A :` is the
+      # same box at N = 0 and 5.
+      n = @note.text.empty? ? 0.0 : TextPadding.of(ctx.diagram)
+      {left + n, right + n, top + n, bottom + n}
     end
 
     # `skinparam defaultTextAlignment center` (07, T58): each line centred

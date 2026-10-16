@@ -109,12 +109,20 @@ module PlantUML::Render
       ctx.font_size(nil, TITLE_SIZE)
     end
 
+    # Under `skinparam padding N` (`TextPadding`) a title's block is 2N
+    # larger, its text N lower and centred as before (measured 2026-10-15
+    # on 1.2026.8: `box "Bx"` drops its heads 2N, `Bx` N). No title, no
+    # block.
+    private def title_pad(ctx : Context) : Float64
+      @box.label.empty? ? 0.0 : TextPadding.of(ctx.diagram)
+    end
+
     def title_width(ctx : Context) : Float64
-      @box.label.empty? ? 0.0 : ctx.measure.width(@box.label, title_size(ctx), bold: true)
+      @box.label.empty? ? 0.0 : ctx.measure.width(@box.label, title_size(ctx), bold: true) + 2 * title_pad(ctx)
     end
 
     def title_height(ctx : Context) : Float64
-      (@box.label.empty? ? 0.0 : ctx.measure.line_height(title_size(ctx))) + TITLE_BELOW
+      (@box.label.empty? ? 0.0 : ctx.measure.line_height(title_size(ctx))) + 2 * title_pad(ctx) + TITLE_BELOW
     end
 
     protected def grow_margins(ctx : Context) : Nil
@@ -226,8 +234,8 @@ module PlantUML::Render
       frame = Rect.new(x, y, pos_e - pos_a + 2 * INSET, layout.dy + layout.diagram_height - CANVAS_BOTTOM - y)
       title = nil
       unless @box.label.empty?
-        w = title_width(ctx)
-        title = TextRun.new(@box.label, x + (frame.w - w) / 2, y + ctx.measure.ascent(title_size(ctx)), w, title_size(ctx), bold: true)
+        w = title_width(ctx) - 2 * title_pad(ctx)
+        title = TextRun.new(@box.label, x + (frame.w - w) / 2, y + title_pad(ctx) + ctx.measure.ascent(title_size(ctx)), w, title_size(ctx), bold: true)
       end
       BoxDraw.new(@box, frame, title)
     end
@@ -316,8 +324,11 @@ module PlantUML::Render
         raise Refused.new("creole strike-through, a heading or a separator in a legend", line) if DiagramChecks.creole_marks?(l, DiagramChecks::LineMarks::Block)
       end
       m = ctx.measure
-      w = lines.max_of { |l| m.width(l, SIZE) } + 2 * PAD
-      h = lines.size * m.line_height(SIZE) + 2 * PAD
+      # `skinparam padding N` (`TextPadding`): the text's block 2N larger,
+      # the text N further in (measured 2026-10-15 on 1.2026.8).
+      pad = 2 * TextPadding.of(d)
+      w = lines.max_of { |l| m.width(l, SIZE) } + 2 * PAD + pad
+      h = lines.size * m.line_height(SIZE) + 2 * PAD + pad
       new(lines, w, h, d.legend_vertical.try(&.top?) || false, d.legend_horizontal, line)
     end
 
@@ -348,10 +359,11 @@ module PlantUML::Render
       y = top? ? OUTER + BEFORE : h + BEFORE
       m = ctx.measure
       centre = TextAlignment.default(ctx) == "center"
+      pad = TextPadding.of(ctx.diagram)
       runs = @lines.map_with_index do |l, i|
         w = m.width(l, SIZE)
-        slack = centre ? (@width - 2 * PAD - w) / 2 : 0.0
-        TextRun.new(l, x + PAD + slack, y + PAD + m.ascent(SIZE) + i * m.line_height(SIZE), w, SIZE)
+        slack = centre ? (@width - 2 * PAD - 2 * pad - w) / 2 : 0.0
+        TextRun.new(l, x + PAD + pad + slack, y + PAD + pad + m.ascent(SIZE) + i * m.line_height(SIZE), w, SIZE)
       end
       LegendDraw.new(Rect.new(x, y, @width, @height), runs, top?, @line)
     end
@@ -393,12 +405,11 @@ module PlantUML::Render
   # the banner, matching 1.2026.8"). `sequencePadding`, which normalises
   # to a key nothing reads, moves nothing and warns nothing in any
   # spelling. So both no-op keys are accepted in every form, and `padding`
-  # only when the value it ends on is written as zero: its geometry is
-  # not laid out (318's backlog, note 453).
+  # is laid out by `TextPadding`.
   DiagramChecks.accept_skinparam("participantpadding")
   DiagramChecks.accept_skinparam("sequencepadding")
   DiagramChecks.accept_skinparam("padding")
-  DiagramChecks::CONTEXT_CHECKS << ->(ctx : Context) { Banner.check_padding(ctx.diagram) }
+  DiagramChecks::CONTEXT_CHECKS << ->(ctx : Context) { TextPadding.check(ctx) }
 
   # The warnings banner (07 T138): `DiagramChromeFactory.addWarnings` at
   # `149874a`, measured on 1.2026.8 on 2026-10-15. It draws whenever the
@@ -468,16 +479,6 @@ module PlantUML::Render
         {t, x + PAD, base + (i + 1) * @line_height + i * GAP, @widths[i]}
       end
       BannerDraw.new(rect, runs)
-    end
-
-    # `padding` is drawn only at 0: the value it ends on, written as a
-    # zero. Its geometry at any other value is not laid out.
-    def self.check_padding(d : Diagram) : Nil
-      last = nil
-      d.elements.each { |el| last = el if el.is_a?(Skinparam) && el.normalized_key == "padding" }
-      return unless el = last
-      return if el.value.strip.matches?(/\A0+(?:\.0*)?\z/)
-      raise Refused.new("skinparam #{el.key} #{el.value.strip}", el.line_number)
     end
   end
 
