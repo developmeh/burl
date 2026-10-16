@@ -735,6 +735,33 @@ tab `a b` and no second label; `group a [b]` has tab `a` and `[b]`.
   head's left (13) and A at 24.473; `group c1` / `B -> A : r` /
   `== phase ==` puts the frame 16 left of A's head and A at 40.473.
   Both are @oracle scenarios in 08's feature file.
+- **A create's target end** (T167): a message that creates its target,
+  `**` or a `create` line before it, frames the target's whole bar
+  stack at the creating row, from `C - 5` to `C + 5d` at depth `d >= 1`,
+  and counts bars opened before the group too. That is unlike any other
+  message, whose end counts only the bars the group itself opens (G4).
+  So a leftward create into a column holding bars starts the frame
+  `C - 21`, 5 further left than at no bar, at every depth; a rightward
+  one ends it at `C + 5d + 16`, 5 further right per bar. Bars opened
+  after the group, or closed before it, add nothing. The rightward half
+  is read off `CommunicationTile.getMaxX` at `149874a`: the left end
+  plus the arrow's preferred width, `max(rightPoint, leftPoint + width)`,
+  and the measured widths are `73.824 + 5d`. The leftward half is
+  measured only: `getMinX` names the head's right edge, `getPosD`, and
+  which term carries the bars there is not traced.
+  **The columns beside it clear that stack too.** In 1.2026.8 a create
+  is also a life event: `GroupingTile.stableMaxX` and `stableMinX`
+  count a `LifeEventTile` at its drawn edge, and never a plain message
+  (read at `149874a`). So the column after the group's rightmost one
+  starts 25 past the created column's stack, `C + 5d + 25`, and the
+  created column starts 25 past the column before the group's leftmost,
+  less its stack's left edge. Each nesting level adds 25, as
+  `ensureClearsFrameOf` recurses with `25 + 16 + 9`. A plain message
+  gets neither push in a nested group. Measured (T167, and burl-ff's
+  groupcreate pass, 152 sources): the next column at `X + 36.424 + 5d`
+  in one group, `+ 25` a level deeper; `n0`'s created column at
+  `C_A + 50` two levels deep, where master drew it at `C_A + 32.575`
+  with the outer frame over A's lifeline.
 - **nesting:** an inner frame sits `16 + 3 = 19` inside its parent on
   the left and `16 + 9 = 25` on the right when it is the widest child
   (T39: outer left 13, inner 32; inner right 173.529, outer 198.529).
@@ -10760,6 +10787,138 @@ $ java -jar plantuml-1.2026.8.jar -tsvg -pipe < s1.puml   # 1.2026.8 / 149874a, 
   @enduml
   -> canvas 94px x 187px
   head0 x=10 y=58.24 w=22.946 h=33.068
+
+### T167. A create inside a group frames the created column's bars (1.2026.8)
+
+A15's create bullet. Measured 2026-10-16 by burl-p8 (lane-puml-groupcreate) on the 1.2026.8 jar (`149874a`), all exit 0: a `**` create inside `group g` on a column holding 0-3 bars, leftward (`l`, X left of its creator C) and rightward (`r`); the `create X` line form (`rk2`); and the controls where nothing differs on master `1372d65c` (bars opened after the group, `ra2`/`la2`; a bar closed before it, `rc1`/`lc1`; a plain message to a barred column, `rm2`/`lm2`; a message left of the create in the group, `lm1`-`lm3`). Nested groups: `n2`, `q1`, `q2`, `q3` and `q5` were already right on master; `n0`, `n1` and `q4` (leftward, nested, a column before X) differ on master and are drawn right by the clearance term. burl-ff's groupcreate pass (plantuml.burl note 38, 152 sources: one, two and three groups deep, both forms, 0-4 bars, `++` bars, `alt`, with a message before or after) found the rightward clearance: 70 that differ on master are equal now, and the 66 already equal stay equal; the 16 `closedin` sources stay refused as on master ("a deactivate before any message, with something between it and its activate"). Each shows the group frame body rect, the vertical lines and X's bars (1.2026.8 draws the frame rect twice; one is shown). burl-ff found it (`cb/g`, plantuml.burl note 38).
+
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < l0.puml   # 1.2026.8 / 149874a, through heavyslot, exit 0
+  participant A
+  participant X
+  participant C
+  group g
+  C -> X ** : make
+  end
+  -> canvas 158 188
+  frame rect 38.048,56.068,100.824,63.774
+  line 122.872,44.068,122.872,143.842
+  line 54.048,85.774,54.048,143.842
+```
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < l1.puml   # 1.2026.8 / 149874a, through heavyslot, exit 0
+  participant A
+  participant X
+  participant C
+  activate X
+  group g
+  C -> X ** : make
+  end
+  -> canvas 163 188
+  frame rect 33.048,56.068,110.824,63.774
+  bar rect 49.048,85.774,10.000,58.068
+  line 127.872,44.068,127.872,143.842
+  line 54.048,85.774,54.048,143.842
+```
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < l2.puml   # 1.2026.8 / 149874a, through heavyslot, exit 0
+  participant A
+  participant X
+  participant C
+  activate X
+  activate X
+  group g
+  C -> X ** : make
+  end
+  -> canvas 168 188
+  frame rect 33.048,56.068,115.824,63.774
+  bar rect 49.048,85.774,10.000,58.068
+  bar rect 54.048,85.774,10.000,58.068
+  line 132.872,44.068,132.872,143.842
+  line 54.048,85.774,54.048,143.842
+```
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < l3.puml   # 1.2026.8 / 149874a, through heavyslot, exit 0
+  participant A
+  participant X
+  participant C
+  activate X
+  activate X
+  activate X
+  group g
+  C -> X ** : make
+  end
+  -> canvas 173 188
+  frame rect 33.048,56.068,120.824,63.774
+  bar rect 49.048,85.774,10.000,58.068
+  bar rect 54.048,85.774,10.000,58.068
+  bar rect 59.048,85.774,10.000,58.068
+  line 137.872,44.068,137.872,143.842
+  line 54.048,85.774,54.048,143.842
+```
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < r0.puml   # 1.2026.8 / 149874a, through heavyslot, exit 0
+  participant A
+  participant C
+  participant X
+  group g
+  C -> X ** : make
+  end
+  -> canvas 159 188
+  frame rect 38.370,56.068,100.824,63.774
+  line 123.194,85.774,123.194,143.842
+  line 54.370,44.068,54.370,143.842
+```
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < r1.puml   # 1.2026.8 / 149874a, through heavyslot, exit 0
+  participant A
+  participant C
+  participant X
+  activate X
+  group g
+  C -> X ** : make
+  end
+  -> canvas 169 188
+  frame rect 38.370,56.068,110.824,63.774
+  bar rect 123.194,85.774,10.000,58.068
+  line 128.194,85.774,128.194,143.842
+  line 54.370,44.068,54.370,143.842
+```
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < r2.puml   # 1.2026.8 / 149874a, through heavyslot, exit 0
+  participant A
+  participant C
+  participant X
+  activate X
+  activate X
+  group g
+  C -> X ** : make
+  end
+  -> canvas 174 188
+  frame rect 38.370,56.068,115.824,63.774
+  bar rect 123.194,85.774,10.000,58.068
+  bar rect 128.194,85.774,10.000,58.068
+  line 128.194,85.774,128.194,143.842
+  line 54.370,44.068,54.370,143.842
+```
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < r3.puml   # 1.2026.8 / 149874a, through heavyslot, exit 0
+  participant A
+  participant C
+  participant X
+  activate X
+  activate X
+  activate X
+  group g
+  C -> X ** : make
+  end
+  -> canvas 179 188
+  frame rect 38.370,56.068,120.824,63.774
+  bar rect 123.194,85.774,10.000,58.068
+  bar rect 128.194,85.774,10.000,58.068
+  bar rect 133.194,85.774,10.000,58.068
+  line 128.194,85.774,128.194,143.842
+  line 54.370,44.068,54.370,143.842
 ```
 
 ## Where burl differs
