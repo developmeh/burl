@@ -34,8 +34,9 @@ research.
 | `plantuml/` | [PlantUML](https://plantuml.com/sequence-diagram) sequence-diagram parser, under construction; specs run outside nix, [conformance table](plantuml/CONFORMANCE.md) | Crystal |
 | `burl-md/` | burl's own markdown extensions, as grammar and model, never drawing | Crystal |
 | `raylib-widgets/` | Widget toolkit the UI is built from; no dependencies, specs run outside nix | Crystal |
-| `raylib-compose/` | UI-composition kit (surfaces, panels, actions) with a renderer adapter | Crystal |
+| `raylib-compose/` | UI-composition kit (surfaces, panels, actions) with a renderer adapter; specs run outside nix | Crystal |
 | `burl-otel/` | OpenTelemetry exporter sized for a desktop application | Crystal |
+| `hermes-memory-plugin/` | Memory provider that lets the Hermes assistant keep its cross-session memory in a notebook, through `burl-mcp` | Python |
 | [`db/`](db/README.md) | PostgreSQL 19 / SQL-PGQ / native-`libpglite` research; not the shipping path | C (Postgres fork) |
 | `pglite-embed/` | Research: embedded Postgres through PGlite's WASM build; superseded on performance | Crystal + [wasmer](https://wasmer.io/) |
 
@@ -56,8 +57,7 @@ decision][adr-0009]).
 The maintainers plan in plans and notes inside the project's own
 notebook, `burl.burl`. It is gitignored, so a clone does not contain it,
 and its plans are the maintainers' worklist rather than something to
-claim from outside. [`AGENTS.md`](AGENTS.md) describes how that list is
-read.
+claim from outside.
 
 The sr.ht tracker holds the tickets filed before work moved into the
 notebook. No new tickets are filed there; the open ones stay, and they
@@ -105,8 +105,9 @@ Nix with flakes is the only supported development environment.
     nix develop .#ui            # crystal + shards + raylib
     nix develop .#pglite-embed  # crystal + shards + wasmer + wabt
 
-The per-shard shells are `backend`, `ui`, `todotxt`, `plantuml`,
-`raylib-widgets`, `db` and `pglite-embed`. To build and run:
+The per-shard shells are `backend`, `ui`, `todotxt`, `plantuml`, `burl-md`,
+`burl-otel`, `raylib-widgets`, `raylib-compose`, `db` and `pglite-embed`.
+To build and run:
 
     nix build .#burl-ui            # the desktop app
     nix build .#burl-backend       # the storage CLI
@@ -148,10 +149,12 @@ and raygui. The recipes exist because the traps below are the kind a
 paragraph cannot enforce; trust them over habit.
 
 `crystal spec` runs outside nix, in milliseconds, for the shards with no
-C dependencies (`todotxt/`, `plantuml/`, `raylib-widgets/`). `backend/`
-and `ui/` need `just spec`, which runs them under nix: both depend on the
-`cmark` shard, whose `postinstall` clones and cmake-builds cmark-gfm, so a
-plain checkout is missing the static archives their specs link against.
+C dependencies (`todotxt/`, `plantuml/`, `raylib-widgets/`,
+`raylib-compose/`). `backend/` and `ui/` need `just spec`, which runs them
+under nix: both depend on the `cmark` shard, whose `postinstall` clones and
+cmake-builds cmark-gfm, so a plain checkout is missing the static archives
+their specs link against. `just spec` also runs `burl-otel/` (it links
+OpenSSL) and `burl-md/` (it needs the same `cmark` build) under nix.
 
 Two checks fail on the source rather than on behavior. `burl-format` is
 `crystal tool format --check`. `crystal tool format` is not idempotent on
@@ -180,11 +183,12 @@ Four traps are worth knowing before you spend an afternoon on one:
   green. Redirect to a file and check `$?`.
 - **Update the `.rules` files before re-recording a golden.** The harness
   refuses to record a golden for a frame whose rules already fail.
-- **A live display plus a host GL stack breaks the render harness.**
-  With `DISPLAY` set and host Mesa on `LD_LIBRARY_PATH`, the harness fails
-  with "Xvfb came up without the GLX extension"; either variable alone is
-  fine. The recipes strip both unconditionally, so they do not depend on
-  the shell you came from.
+- **Run the render harness through `just`.** The recipes unset `DISPLAY`,
+  `LD_LIBRARY_PATH`, `LIBGL_DRIVERS_PATH` and `XAUTHORITY` before they
+  start Xvfb, so the result does not depend on the shell you came from.
+  An inherited display together with a host Mesa has produced the error
+  "Xvfb came up without the GLX extension"; if you call `nix run
+  .#verify-render` yourself, strip those variables first.
 
 Input-facing changes need more than specs. `BURL_UI_SCRIPT` dispatches
 straight into `App#build_actions` and never touches raylib's keyboard and
@@ -265,8 +269,10 @@ queued, and the drain completes.
 Queued conflicts land in `merge_conflicts` with all three sides still
 reachable ([named roots][adr-0026]). The resolver is an editable
 three-way diff ([the resolver decision][adr-0027]). Neither ready-made answer is bound to
-Enter, because both discard something somebody wrote, and over MCP
-reintegration is read-only (`burl_merge_report`, `burl_conflict_list`).
+Enter, because both discard something somebody wrote. Over MCP
+reintegration is read-only (`burl_merge_report`, `burl_conflict_list`); an
+assistant with a shell can still run `burl-backend merge` and
+`burl-backend resolve`, as a person can.
 
 ![Conflict resolution](docs/diagrams/conflict-resolution.svg)
 
@@ -283,18 +289,19 @@ fall back to the newest shared tree rather than being refused.
 The network side lives in `backend/src/burl/serve/` and is driven by
 `burl-backend` verbs that `backend/src/burl/cli.cr` dispatches:
 
-- `serve` is burl's only network surface ([the network decision][adr-0034]). Nothing
-  listens unless it is typed; the desktop app opens no port and holds none
-  of this code, and the verb binds `127.0.0.1` until `--bind` says
-  otherwise.
+- `serve` is burl's only network surface ([the network decision][adr-0034]).
+  Nothing listens until someone starts it, with this verb or with F10 >
+  **Serve** in the desktop app (the "Serve or pull" panel, which links the
+  same `Burl::Serve::Host`). The verb binds `127.0.0.1` until `--bind` says
+  otherwise; the panel does the same until its LAN checkbox is ticked.
 - `serve` publishes a snapshot to a fresh inode and serves that, never
   the live file, because a reader taking thousands of reads of a file
   being written assembles a torn copy out of untorn writes
   ([atomic publication][adr-0017]).
 - `roots`, `fetch`, `related` and `pull` only read the served database.
   `pull` fetches a copy and reports what a merge would do; applying it
-  takes a separate `merge` on a local file, so no network verb applies a
-  drain.
+  takes a separate `merge` on a local file, so none of these verbs
+  applies a drain.
 - `serve --receive=true` opts in to `POST /receive`, which drains an
   uploaded `.burl` through the same `Database#import_from!` that `merge`
   uses. Without the flag the route answers 403
@@ -309,8 +316,8 @@ bytes ([the stripped export][adr-0037]). Attachments sit outside the merkle tree
 a light copy stays reintegrable. `absent` lists what a light copy lacks
 without touching the network, and `rehydrate` fetches the bytes by hash
 and verifies each against its handle before writing
-([re-hydration][adr-0038]). `rehydrate` is the one network verb that writes,
-and it can because bytes either hash to the handle or they do not; there
+([re-hydration][adr-0038]). `rehydrate` is the one network verb that writes
+into an existing `.burl`, and it can because bytes either hash to the handle or they do not; there
 is nothing for a person to choose between.
 
 ## Adding a shard
@@ -452,8 +459,10 @@ has standing room:
   cache and state under `~/Library` unless an `XDG_*` variable is set
   (`ui/src/burl_ui/platform.cr`, `backend/src/burl/paths.cr`). The macOS
   file-open path (`ui/src/burl_ui/mac_open.cr`) was written and
-  cross-compiled on Linux and has not been run on a Mac. Windows is
-  unexplored, and `HANDOFF.md` lists the measured state.
+  cross-compiled on Linux. A `burl://` click has been checked on a Mac;
+  Finder double-click and Dock drop have not. Windows is unexplored, and
+  `HANDOFF.md` ("Platform reach") lists the measured state of macOS and
+  Android.
 
 ## Licensing
 

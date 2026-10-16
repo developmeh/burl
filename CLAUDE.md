@@ -31,9 +31,11 @@ was measured once about this host, nix, raylib, SQLite and Crystal, and
 the gotchas that keep biting. Where it disagrees with an ADR or the
 code, trust the ADR and the code.
 
-Open work is the sr.ht tracker `burl`
-(<https://todo.sr.ht/~ninjapanzer/burl>); `hut` is on `PATH` and
-authenticated. CONTRIBUTING.md's
+Open work lives in plans under *Work > Plans* (*Active* 275, *Backlog*
+276), ranked by the *Roadmap* (175). The sr.ht tracker `burl`
+(<https://todo.sr.ht/~ninjapanzer/burl>) holds only tickets opened before
+tracking moved into the notebook; no new ones are filed. `hut` is on
+`PATH` and authenticated. CONTRIBUTING.md's
 [Where work is tracked](CONTRIBUTING.md#where-work-is-tracked) and
 [Verifying a change](CONTRIBUTING.md#verifying-a-change) are the command
 reference.

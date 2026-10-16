@@ -353,20 +353,23 @@ The matrix and calendar views have no keys; use the mouse.
 # PREFERENCES
 
 Everything a person configures -- font size, theme, autosave interval,
-and the rest -- lives in *~/.config/burl/settings.json*, deliberately
+and the rest -- lives in *settings.json* (see FILES), deliberately
 outside every *.burl*: it describes the person at the keyboard, not the
 notebook. Every key, its default and its range are documented in full in
 *docs/how-to/configure-burl.md* in the burl source tree; this page does
-not repeat that table. Four of the variables under ENVIRONMENT override
+not repeat that table. Several of the variables under ENVIRONMENT override
 a key in it, and that page says exactly how each one does.
 
 # FILES
 
-*~/.config/burl/settings.json*
+These live in *~/.config/burl/* on Linux and *~/Library/Application
+Support/burl/* on macOS. *XDG_CONFIG_HOME*, when set, wins on both.
+
+*settings.json*
 	Preferences, written on every change.
-*~/.config/burl/device_id*
+*device_id*
 	This machine's stable identity.
-*~/.config/burl/shader_trust.json*
+*shader_trust.json*
 	Which *.burl* files embedded shaders are trusted from. Written,
 	but dormant -- icon shaders (ADR-0023) are not yet reachable from
 	a running burl.

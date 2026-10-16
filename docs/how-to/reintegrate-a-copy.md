@@ -173,7 +173,8 @@ What cannot compose is queued, and **the merge does not stop for it**.
 Your text stays exactly where it was and the incoming side is parked, so
 the database is always in a state you can keep working in. The resolver
 is a to-do list, not a modal you have to clear before burl will let you
-back in — Escape leaves it and the queue waits.
+back in — Escape leaves it and the queue waits. The system menu shows
+**Resolve conflicts (N)** while any are queued, and that reopens it.
 
 ![The conflict resolver](img/merge-05-resolver.png)
 
@@ -185,13 +186,14 @@ Three sides, and each one is a real thing rather than a label:
 
 `M` or **Keep mine** keeps your text and writes nothing. `T` or **Take
 theirs** writes the incoming text over the block. Left/Right move
-through a queue of more than one, and the count says how many are left
-rather than how many arrived.
+through a queue of more than one (so do Up/Down), and the count says how
+many are left rather than how many arrived. `E` or **Edit...** opens the
+three sides in an editor, for a block conflict, so you can compose the
+answer yourself.
 
 There is deliberately **no "keep both"**. Every shape of it burl could
 offer — concatenate, interleave, mine-then-theirs — is a guess at an
-ordering you are better placed to make by taking one side and editing
-it. The body editor is right there.
+ordering you are better placed to make in **Edit...**.
 
 There is also no default answer bound to `Enter`. Both answers lose
 something somebody wrote, and a resolver whose Enter key silently picks
@@ -264,7 +266,7 @@ like, then import.
 ## Driving it without the UI
 
 The whole flow is scriptable, which is how the screenshots above are
-produced. `burl-backend` is the headless end of it — four verbs over the
+produced. `burl-backend` is the headless end of it — six verbs over the
 same engine the menu drives, with no display and nothing to click:
 
     burl-backend report notes.burl travel.burl  # what a drain would do, writing nothing
@@ -296,8 +298,9 @@ Underneath, the library verbs are `Burl::Database#import_report`,
 
 ### From an assistant
 
-`burl-mcp` ([ADR-0015](../adr/0015-mcp-server-and-two-writer-burl.md))
-exposes the two **reads** and neither write:
+An assistant has two routes, and they differ.
+
+**Through `burl-mcp`** it can read the report and the queue and write neither:
 
 - `burl_merge_report` — hand it the path to a copy this database
   published and it answers what draining it would change, which blocks
@@ -307,10 +310,14 @@ exposes the two **reads** and neither write:
 - `burl_conflict_list` — the queue a past drain left behind, with base,
   mine and theirs as text.
 
-There is deliberately no tool that drains a copy or answers a conflict.
-Both answers to a conflict discard something somebody wrote, which is
-the same reason the resolver above binds neither of them to `Enter`;
-that decision stays with the person looking at the screen.
+There is deliberately no MCP tool that drains a copy or answers a
+conflict. Both answers to a conflict discard something somebody wrote,
+which is the same reason the resolver above binds neither of them to
+`Enter`.
+
+**With a shell** it can run `burl-backend merge` and `burl-backend
+resolve` from the section above, which do both. Ask it to run
+`burl-backend report` first and to leave the conflicts it queues for you.
 
 `burl_conflict_list` reads **this** queue only. Lines that two writers
 changed at once on one open file are a different mechanism in a

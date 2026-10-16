@@ -46,21 +46,29 @@ The assistant gets a tool for each of these:
 
 Your client lists the exact tools and their descriptions when it connects; the list changes between releases, so it is not repeated here.
 
+## Reintegrating a copy with an assistant
+
+An assistant that can run shell commands can drain a copy back into your notebook and settle what conflicts, which is useful when you are debugging a merge together. It does that with `burl-backend`, not with the MCP tools:
+
+    burl-backend report notes.burl copy.burl     # what the drain would do, writing nothing
+    burl-backend merge notes.burl copy.burl      # apply it; exits 2 if conflicts were queued
+    burl-backend conflicts notes.burl            # base, mine and theirs for each queued conflict
+    burl-backend resolve notes.burl ID theirs    # or mine
+
+Through the MCP tools alone, an assistant only reports: it can say what a drain would do and list the conflicts a past drain left, and it cannot apply a drain or answer a conflict. So an assistant without a shell leaves the drain to you, in burl or with the same commands. The full set of commands is in `burl-backend`(1), and [Reintegrate a copy](../how-to/reintegrate-a-copy.md) walks through the steps.
+
 ## What an assistant cannot do
 
-- **Resolve conflicts.** The assistant can list the lines two writers changed at once and show base, mine and theirs for each, but nothing it can call answers one. You decide in the gutter.
-- **Reintegrate a copy.** The assistant can report what draining a copy would do and list the conflicts a past drain left. It cannot apply a drain or answer a conflict. You run the drain yourself, in burl or with `burl-backend`. See [Reintegrate a copy](../how-to/reintegrate-a-copy.md).
-- **Write remarks.** Remarks are yours; the assistant can only read them.
-- **Accept guidance.** Only you can agree to rules written for the assistant (next section).
-- **Answer your questions.** It asks; you answer.
-
-The same holds for any assistant with shell access in one respect: `burl-backend` is an ordinary command, so an assistant that can run shell commands can run it. The limits above are the ones the MCP tools enforce.
+- **Answer a write conflict.** When two writers change the same line at once, the assistant can list the line and show base, mine and theirs, but only you decide, in the gutter.
+- **Write remarks.** Remarks are yours; the assistant can only read them. No tool or `burl-backend` command writes one.
+- **Accept guidance.** The MCP tools have no way to accept rules written for the assistant; you accept them in burl or with `burl-backend guidance` (next section). An assistant with a shell can run that command too, so accept only guidance you have read.
+- **Answer your questions.** It asks and reads your answers, and no tool answers one. Its line-editing tools can still tick a checkbox like any other text, so a question counts as answered by you only if you ticked it.
 
 ## Write guidance for an assistant
 
 Guidance is a set of rules attached to a note, for any assistant that works in that note or below it. The rules apply to every descendant, travel inside the `.burl` file, and have no effect until someone accepts them on this machine.
 
-To write guidance, open the note and find GUIDANCE in the [context column](notebooks-and-tree.md#the-parts-of-the-window). Press `[show]` to open an empty box and type the rules. `[hide]` closes the box. Guidance is shown on demand; nothing is remembered when you leave the note.
+To write guidance, open the note and find GUIDANCE in the [context column](notebooks-and-tree.md#the-parts-of-the-window). Press `[ show ]` to open an empty box and type the rules. `[ hide ]` closes the box. Guidance is shown on demand; nothing is remembered when you leave the note.
 
 The assistant reads the guidance that governs a note before it works there. Guidance on a note's ancestors applies too. If any of it is not yet accepted, the assistant gets none of the guidance and is told which note is blocked, because a partial set of rules would be a different set.
 
@@ -95,6 +103,6 @@ The assistant can read the answers back at any time. When it is Claude Code, `bu
 - What does the MCP configuration entry look like?
 - Can the assistant work while burl has the file open?
 - What happens when the assistant and I edit the same line?
-- Can an assistant resolve conflicts, reintegrate a copy, or accept guidance?
+- Can an assistant reintegrate a copy or resolve its conflicts? Can it answer a write conflict or accept guidance?
 - What is guidance, and how do I accept or turn it off?
 - How does an assistant ask me a question?

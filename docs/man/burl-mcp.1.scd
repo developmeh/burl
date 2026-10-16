@@ -6,7 +6,8 @@ burl-mcp - Model Context Protocol server for a .burl notes database
 
 # SYNOPSIS
 
-*burl-mcp* _PATH.burl_
+*burl-mcp* _PATH.burl_++
+*burl-mcp* (*--version*|*-v*)
 
 # DESCRIPTION
 
@@ -36,9 +37,10 @@ is also editing it does not silently overwrite -- it is queued as a
 marked line in the owner's gutter (see *docs/how-to/resolve-a-write-conflict.md*
 in the burl source tree), and the decision between the two versions
 always stays with the person looking at the note. No tool here resolves
-one; the protocol's own boundary is read-only for exactly this reason --
-see *burl-backend*(1)'s *resolve* for the same boundary drawn around
-reintegration conflicts instead of write conflicts.
+one, and none merges a copy or resolves a reintegration conflict: over
+MCP those stay read-only. A person, or an assistant with a shell, can
+run *burl-backend merge* and *burl-backend resolve* instead (see
+*burl-backend*(1)).
 
 # STDOUT
 
@@ -49,8 +51,29 @@ do not read as failure.
 
 # EXIT STATUS
 
-Runs until the client closes its pipes (ordinary end of session) or the
-database fails to open. There is no other exit path.
+*0*
+	The client closed its pipes (ordinary end of session), or
+	*--version* printed the version.
+*1*
+	No _PATH_ was given, or _PATH_ does not exist.
+
+A database that fails to open ends the process with an error message
+rather than a fixed code.
+
+# ENVIRONMENT
+
+Two variables belong to whoever launches the server, since the notebook
+cannot reach them. Any value other than *deny* leaves the default.
+
+*BURL_GUIDANCE_TRUST*
+	*deny* still returns a notebook's guidance but marks it
+	*trusted: false*, so the assistant reads it as text and not as
+	instructions.
+*BURL_GUIDANCE*
+	*deny* withholds the guidance tools altogether.
+
+Tracing (*BURL_TRACE* and the OpenTelemetry variables) is read at startup as it is for
+*burl-ui*; see its ENVIRONMENT section in *burl-ui*(1).
 
 # TOOLS
 

@@ -3,8 +3,9 @@
 Task-shaped documentation: how to *do* a thing, with the screenshots or
 commands it actually takes.
 
-The three directories under `docs/` divide by what a reader wants:
+Four of the directories under `docs/` divide by what a reader wants:
 
+- **[`guide/`](../guide/)** — you want to know what burl can do. One short page per area.
 - **`how-to/`** (here) — you know what you want to do. These are steps.
 - **[`adr/`](../adr/)** — you want to know why something is the way it
   is, and what it would cost to change. Decisions, with their
@@ -12,8 +13,8 @@ The three directories under `docs/` divide by what a reader wants:
 - **[`design/`](../design/)** — you want the shape of a subsystem before
   you touch it.
 
-`HANDOFF.md` in the repo root is none of these: it records what happened
-and when, release by release.
+`HANDOFF.md` in the repo root is none of these: it holds standing facts
+measured about the build host and its tools.
 
 | | |
 |---|---|
@@ -38,9 +39,7 @@ The databases in them regenerate too: `seed_playground.cr` and
 reader is not looking at a picture of a database they cannot have — they
 can open the same file and land on the same frame.
 
-It also means they carry the same caveat every scripted frame does.
+They carry the same caveat every scripted frame does.
 `BURL_UI_SCRIPT` dispatches into the action table and never touches
 raylib's input pipeline, so these images prove what burl *draws* and say
-nothing about whether a key or a click reaches it. That is what the
-xdotool pass over the built binary is for, and it is what has found the
-showstoppers four releases running.
+nothing about whether a key or a click reaches it.

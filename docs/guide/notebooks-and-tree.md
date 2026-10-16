@@ -60,7 +60,7 @@ A `read-only` chip in the footer means the selected note is archived, the file w
 
 ## Open a notebook from a link
 
-`burl-ui` accepts a `burl://` link as its argument. `burl://open/PATH` opens that file, or raises the window that already has it. `burl://note/ID` goes to a note in a running notebook. Clicking such a link works on macOS, and on Linux after `burl-register-desktop` (see the [README](../../README.md#install)). See [settings and command line](settings-and-command-line.md) for the command line.
+`burl-ui` accepts a `burl://` link as its argument. `burl://open/PATH` opens that file, or raises the window that already has it. `burl://note/ID` goes to that note, in the running burl that holds it or in a recent notebook that does. Clicking such a link works on macOS, and on Linux once burl is registered: the curl installer does that, and with Nix you run `burl-register-desktop` once (see the [README](../../README.md#install)). See [settings and command line](settings-and-command-line.md) for the command line.
 
 ## Questions this page answers
 

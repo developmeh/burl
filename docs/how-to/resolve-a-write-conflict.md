@@ -45,19 +45,23 @@ yet.
 - The mark **stays until you answer it**. It survives closing and
   reopening the note, and closing and reopening burl.
 
-The gutter itself only takes up space when there's something in it: a
-note with no unresolved lines has its body text starting exactly where
-it always has, pixel for pixel.
+In a markdown note the gutter is always there, 16 pixels wide, so every
+line has room for a mark. In a todo.txt note it is there while *What changed*
+is on; in any other format it appears only when a line is marked.
 
 ## Answering one
 
-**Keep mine** writes nothing — your text stands, and the incoming
-version is discarded from burl's conflict table. **Take theirs** writes
-the incoming text over your line.
+The resolver lists your version as row `0 mine` and each incoming version
+below it, numbered, each labeled `sent` or `saved`. Click a row, or press
+its digit, to choose it. `Esc` leaves the mark where it is.
+
+Choosing `0 mine` writes nothing — your text stands, and the incoming
+versions are discarded from burl's conflict table. Choosing a numbered
+row writes that incoming text over your line.
 
 The one thing worth knowing before you pick: **the incoming version
 lives only in burl's conflict table.** Your text is safe in the note
-either way, but if you take mine, the other writer's version isn't filed
+either way, but if you choose `0 mine`, the other writer's version isn't filed
 anywhere for later — it's gone, on the reasoning that the writer who sent
 it still has its own copy. Deciding between two versions is deciding
 which one to keep track of.

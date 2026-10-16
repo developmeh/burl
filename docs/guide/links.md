@@ -6,7 +6,7 @@ How to link one note to another, quote a line from another note, and see what li
 
 ## Link to a note
 
-Type `[[`. A picker drops down listing notes ranked by your text; Up and Down move, Enter accepts and Escape dismisses. If no note matches, the picker offers to create it. The result is a wiki link such as `[[Storage engine]]`; `[[Storage engine|the notes]]` shows "the notes" instead. Links work inside code too.
+Type `[[`. A picker drops down listing notes ranked by your text; Up and Down move, Enter accepts and Escape dismisses. When no note has exactly that title, the picker also offers to create one. The result is a wiki link such as `[[Storage engine]]`; `[[Storage engine|the notes]]` shows "the notes" instead. Links work inside code too.
 
 Pick from the picker and burl writes a stable form, `[[Storage engine::<id>]]`, where `<id>` is the note's own identifier, so the link keeps pointing at the note after it is renamed.
 
@@ -24,7 +24,7 @@ A line that holds only an embed, `![[Title::<line id>|label]]`, draws that line 
 
 ## Cite a line
 
-Put an embed inside a sentence and it becomes a numbered superscript. The cited lines list under **Sources** and in the **CITATIONS** section of the context column. Exports turn them into footnotes; see [export and sync](export-and-sync.md).
+Put an embed inside a sentence and it becomes a numbered superscript. The cited lines list under **SOURCES** and in the **CITATIONS** section of the context column. Exports turn them into footnotes; see [export and sync](export-and-sync.md).
 
 ## Questions this page answers
 
