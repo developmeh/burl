@@ -1,0 +1,13 @@
+# Plan 285 backlog: a 96-character collector address in the Tracing
+# panel's address field, which has the keyboard. Its text and caret stay
+# inside the box, and the caret, at the end, is in view.
+mode Tracing
+tracing_focus endpoint
+field_text https://collector-on-the-observability-host.example.internal:4318/v1/traces/from-the-desktop-app
+field_caret 96
+tracing_endpoint https://collector-on-the-observability-host.example.internal:4318/v1/traces/from-the-desktop-app
+region_count panel.tracing.caret 1
+region_within panel.tracing.caret panel.tracing.field
+region_count panel.tracing.field_text 1
+region_within panel.tracing.field_text panel.tracing.field
+region_ink panel.tracing.field_text

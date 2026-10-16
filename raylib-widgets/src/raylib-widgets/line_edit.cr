@@ -208,6 +208,45 @@ module RaylibWidgets
       @anchor = @caret unless extending
     end
 
+    # The first character a field narrower than its text shows. It is a
+    # character index rather than a pixel offset, so a drawer shows the
+    # text from a whole glyph and never cuts one at the box's left edge.
+    # Only `#scroll_to_caret` moves it, and a field that never calls that
+    # shows its text from the start, as before (burl's plan 285 backlog:
+    # an address longer than the Serve field drew past the box).
+    getter view_start : Int32 = 0
+
+    # Moves `#view_start` the least distance that keeps the caret within
+    # `width` pixels of it, `measure` being the drawer's own text width,
+    # and answers the new start. Home, End and the arrows need nothing of
+    # their own: the caret moves, and the view follows on the next draw.
+    #
+    # The second loop pulls the view back while the text after it would
+    # still fit one character earlier. Without it, deleting the tail of a
+    # scrolled field leaves empty box on the right and text hidden on the
+    # left.
+    def scroll_to_caret(width : Int32, & : String -> Int32) : Int32
+      @view_start = @view_start.clamp(0, @caret)
+      while @view_start < @caret && yield(@text[@view_start...@caret]) > width
+        @view_start += 1
+      end
+      while @view_start > 0 && yield(@text[(@view_start - 1)..]) <= width
+        @view_start -= 1
+      end
+      @view_start
+    end
+
+    # The text from `#view_start` that fits in `width` pixels, cut at a
+    # whole character, for a drawer to draw in place of `#text`.
+    def shown_text(width : Int32, & : String -> Int32) : String
+      start = @view_start.clamp(0, @text.size)
+      stop = @text.size
+      while stop > start && yield(@text[start...stop]) > width
+        stop -= 1
+      end
+      @text[start...stop]
+    end
+
     # Backspace. Deletes the selection when there is one -- deleting
     # what is selected, which happens to be everything when everything
     # is. Answers whether the text changed, so a caller whose field

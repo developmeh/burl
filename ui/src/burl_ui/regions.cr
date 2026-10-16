@@ -319,6 +319,7 @@ module Burl
         panel.merge_preview.border
         panel.serve
         panel.serve.border
+        panel.serve.field
         panel.serve.caret
         panel.serve.selection
         panel.serve.field_text
@@ -328,6 +329,9 @@ module Burl
         panel.svg_offer.border
         panel.tracing
         panel.tracing.border
+        panel.tracing.field
+        panel.tracing.caret
+        panel.tracing.field_text
         panel.bind
         panel.bind.border
         decorate

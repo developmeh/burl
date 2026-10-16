@@ -1,0 +1,11 @@
+# Plan 285 backlog: a 108-character address in a field that shows about
+# 70. The text and the caret stay inside the box, and the caret, at the
+# end, is in view.
+mode Serve
+field_text https://studio-workstation-in-the-back-office.example.internal:8443/a-path-long-enough-to-run-past-the-field
+field_caret 108
+region_count panel.serve.caret 1
+region_within panel.serve.caret panel.serve.field
+region_count panel.serve.field_text 1
+region_within panel.serve.field_text panel.serve.field
+region_ink panel.serve.field_text

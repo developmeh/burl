@@ -306,4 +306,73 @@ describe RaylibWidgets::LineEdit do
     f.delete_backward
     f.text.should eq "nave"
   end
+
+  # Ten pixels a character, so every expected index below is arithmetic
+  # on the width: 50 pixels hold five characters.
+  describe "the view of a field narrower than its text (plan 285 backlog)" do
+    measure = ->(s : String) { s.size * 10 }
+
+    it "starts at the first character and stays there while the caret is in view" do
+      f = RaylibWidgets::LineEdit.new("abc")
+      f.scroll_to_caret(50) { |s| measure.call(s) }.should eq 0
+      f.shown_text(50) { |s| measure.call(s) }.should eq "abc"
+    end
+
+    it "follows the caret off the right edge, by the least distance" do
+      f = RaylibWidgets::LineEdit.new("abcdefghij")
+      f.scroll_to_caret(50) { |s| measure.call(s) }.should eq 5
+      f.shown_text(50) { |s| measure.call(s) }.should eq "fghij"
+    end
+
+    it "follows the caret off the left edge, and Home shows the start" do
+      f = RaylibWidgets::LineEdit.new("abcdefghij")
+      f.scroll_to_caret(50) { |s| measure.call(s) }
+      f.move_left
+      f.scroll_to_caret(50) { |s| measure.call(s) }.should eq 5
+      3.times { f.move_left }
+      f.scroll_to_caret(50) { |s| measure.call(s) }.should eq 5
+      2.times { f.move_left }
+      f.caret.should eq 4
+      f.scroll_to_caret(50) { |s| measure.call(s) }.should eq 4
+      f.move_home
+      f.scroll_to_caret(50) { |s| measure.call(s) }.should eq 0
+      f.shown_text(50) { |s| measure.call(s) }.should eq "abcde"
+    end
+
+    it "does not move while the caret walks inside the view" do
+      f = RaylibWidgets::LineEdit.new("abcdefghij")
+      f.move_home
+      f.scroll_to_caret(50) { |s| measure.call(s) }
+      5.times { f.move_right }
+      f.scroll_to_caret(50) { |s| measure.call(s) }.should eq 0
+      f.move_right
+      f.scroll_to_caret(50) { |s| measure.call(s) }.should eq 1
+      f.move_end
+      f.scroll_to_caret(50) { |s| measure.call(s) }.should eq 5
+    end
+
+    it "pulls back when deleting leaves room on the right" do
+      f = RaylibWidgets::LineEdit.new("abcdefghij")
+      f.scroll_to_caret(50) { |s| measure.call(s) }
+      3.times { f.delete_backward }
+      f.text.should eq "abcdefg"
+      f.scroll_to_caret(50) { |s| measure.call(s) }.should eq 2
+      f.shown_text(50) { |s| measure.call(s) }.should eq "cdefg"
+    end
+
+    it "goes back to the start when the text is replaced by something that fits" do
+      f = RaylibWidgets::LineEdit.new("abcdefghij")
+      f.scroll_to_caret(50) { |s| measure.call(s) }
+      f.set("xy")
+      f.scroll_to_caret(50) { |s| measure.call(s) }.should eq 0
+      f.shown_text(50) { |s| measure.call(s) }.should eq "xy"
+    end
+
+    it "cuts the shown text at a whole character, never past the width" do
+      f = RaylibWidgets::LineEdit.new("abcdefghij")
+      f.move_home
+      f.scroll_to_caret(55) { |s| measure.call(s) }
+      f.shown_text(55) { |s| measure.call(s) }.should eq "abcde"
+    end
+  end
 end

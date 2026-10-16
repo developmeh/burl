@@ -1,0 +1,13 @@
+# Home after a long address: the view goes back to the start with the
+# caret (plan 285 backlog).
+mode Serve
+field_text https://studio-workstation-in-the-back-office.example.internal:8443/a-path-long-enough-to-run-past-the-field
+field_caret 0
+region_count panel.serve.caret 1
+region_within panel.serve.caret panel.serve.field
+region_count panel.serve.field_text 1
+region_within panel.serve.field_text panel.serve.field
+region_ink panel.serve.field_text
+# The view followed the caret back to the start: the caret is at the
+# field's left inset.
+region panel.serve.caret 292 328 2 16

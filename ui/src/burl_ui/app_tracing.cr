@@ -520,10 +520,21 @@ module Burl
         # is in both, and the focus outline alone does not separate them:
         # `Palette.text` against `find_border_color` is two dark greys,
         # side by side, at 16px.
+        # Both draw only the part of the text in view, as the Serve fields
+        # do, so a long address scrolls rather than drawing past the box
+        # (plan 285 backlog). The box, the text drawn and the caret are
+        # recorded so a rule can hold the last two inside the first.
+        field_w = text_w - 8
+        shown = line_edit_shown(field, field_w, MENU_FONT_SIZE)
+        record_region("panel.tracing.field", x, row, text_w, TRACING_FIELD_H)
+        shown_w = measure_text(shown, MENU_FONT_SIZE)
+        record_region("panel.tracing.field_text", x + 4, text_y, shown_w, MENU_FONT_SIZE) if shown_w > 0
         if focused
-          draw_line_edit(field, x + 4, text_y, MENU_FONT_SIZE)
+          draw_line_edit(field, x + 4, text_y, MENU_FONT_SIZE, width: field_w)
+          record_region("panel.tracing.caret", line_edit_caret_x(field, x + 4, MENU_FONT_SIZE), text_y,
+            FIND_CARET_W, MENU_FONT_SIZE)
         else
-          draw_text(field.text, x + 4, text_y, MENU_FONT_SIZE, Chrome.ink)
+          draw_text(shown, x + 4, text_y, MENU_FONT_SIZE, Chrome.ink)
         end
         @tracing_last_field_rect = {x, row, text_w, TRACING_FIELD_H}
         row += TRACING_FIELD_H + 2

@@ -1713,7 +1713,7 @@ module Burl
       # the difference between those two is the entire message the field
       # has to get across before the next keystroke replaces them.
       #
-      # Both ends of the band are measured as *prefixes of the whole
+      # Both ends of the band are measured as *prefixes of the drawn
       # string*, never as the width of the selected slice. Raylib rounds
       # every measurement to whole pixels, so a string's width is not
       # the sum of its pieces' widths (HANDOFF has the eleven goldens
@@ -1724,19 +1724,50 @@ module Burl
       # `caret: false` draws the field without its caret: the export
       # browser's Name field while the keyboard is on its Links choice
       # (frame E5, #583), where a caret would say two places have it.
+      #
+      # `width:` is the room the text has, in pixels from `x`. A field
+      # given one scrolls to keep the caret in view and draws only the
+      # characters that fit, so text and caret stay inside the box (plan
+      # 285 backlog: a Serve address longer than its field drew past it).
+      # Without one the whole text is drawn from `x`.
       private def draw_line_edit(field : RaylibWidgets::LineEdit, x : Int32, y : Int32,
                                  font_size : Int32,
                                  band_y : Int32? = nil, band_h : Int32? = nil,
-                                 caret : Bool = true) : Nil
-        if r = field.selection_range
-          x0 = x + measure_prefix(field, r[0], font_size)
-          x1 = x + measure_prefix(field, r[1], font_size)
-          Raylib.draw_rectangle(x0, band_y || y, x1 - x0, band_h || font_size, HIGHLIGHT)
+                                 caret : Bool = true, width : Int32? = nil) : Nil
+        shown = width ? line_edit_shown(field, width, font_size) : field.text
+        if band = line_edit_selection_x(field, shown, x, font_size)
+          Raylib.draw_rectangle(band[0], band_y || y, band[1] - band[0], band_h || font_size, HIGHLIGHT)
         end
-        draw_text(field.text, x, y, font_size, Chrome.ink)
+        draw_text(shown, x, y, font_size, Chrome.ink)
         return unless caret
         Raylib.draw_rectangle(line_edit_caret_x(field, x, font_size), y,
           FIND_CARET_W, font_size, find_caret_color)
+      end
+
+      # The caret's own room inside `width`: the two-pixel gap
+      # `#line_edit_caret_x` puts before it, and the caret itself.
+      LINE_EDIT_CARET_ROOM = 2 + FIND_CARET_W
+
+      # Scrolls `field` to its caret within `width` and answers the part
+      # of its text in view, for `#draw_line_edit` and for a caller that
+      # draws the field without its editing marks.
+      private def line_edit_shown(field : RaylibWidgets::LineEdit, width : Int32,
+                                  font_size : Int32) : String
+        field.scroll_to_caret(width - LINE_EDIT_CARET_ROOM) { |s| measure_text(s, font_size) }
+        field.shown_text(width) { |s| measure_text(s, font_size) }
+      end
+
+      # The selection's left and right x over `shown`, the text drawn
+      # from `x`, or nil when no selected character is in view. A
+      # selection that runs out of the view is cut at its edge.
+      private def line_edit_selection_x(field : RaylibWidgets::LineEdit, shown : String,
+                                        x : Int32, font_size : Int32) : {Int32, Int32}?
+        r = field.selection_range
+        return unless r
+        from = (r[0] - field.view_start).clamp(0, shown.size)
+        to = (r[1] - field.view_start).clamp(0, shown.size)
+        return unless to > from
+        {x + measure_prefix(shown, from, font_size), x + measure_prefix(shown, to, font_size)}
       end
 
       # Where the caret sits, for a caller that needs it for something
@@ -1758,21 +1789,25 @@ module Burl
       # the three boxes: find's border is at `PANEL_X` (4) with text at
       # 10, the rename row's at `TEXT_X` (10) with text at 14, and the
       # hex field's at its panel inset with text four past it.
+      #
+      # Measured from the field's `view_start`, which is 0 for every field
+      # that never scrolls, so the caret of a scrolled field sits at the
+      # left inset when it is at the first character in view.
       private def line_edit_caret_x(field : RaylibWidgets::LineEdit, x : Int32,
                                     font_size : Int32) : Int32
-        return x - FIND_CARET_W if field.caret <= 0
-        x + measure_prefix(field, field.caret, font_size) + 2
+        start = field.view_start
+        return x - FIND_CARET_W if field.caret <= start
+        x + measure_text(field.text[start...field.caret], font_size) + 2
       end
 
-      # `measure_text` of a prefix, short-circuited at zero characters.
-      # Not defensiveness: `MeasureTextEx` on an empty string is one
-      # more thing that would have to be true for the caret to stay put
-      # at the left inset of an empty field, and it costs one comparison
-      # to not depend on it.
-      private def measure_prefix(field : RaylibWidgets::LineEdit, n : Int32,
-                                 font_size : Int32) : Int32
+      # `measure_text` of a prefix of the drawn text, short-circuited at
+      # zero characters. Not defensiveness: `MeasureTextEx` on an empty
+      # string is one more thing that would have to be true for the caret
+      # to stay put at the left inset of an empty field, and it costs one
+      # comparison to not depend on it.
+      private def measure_prefix(shown : String, n : Int32, font_size : Int32) : Int32
         return 0 if n <= 0
-        measure_text(field.prefix(n), font_size)
+        measure_text(shown[0, n], font_size)
       end
 
       # The left inset a popup row draws its label at. Was the literal

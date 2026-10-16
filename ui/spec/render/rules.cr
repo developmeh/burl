@@ -2337,6 +2337,35 @@ class Rules
             region_ink_ratio > 0.0
           end
         end
+      when "region_within"
+        # `region_within <inner> <outer>`: every rectangle drawn under
+        # `inner` lies wholly inside one rectangle drawn under `outer`,
+        # such as a field's text and caret inside the field's box (plan
+        # 285 backlog: an address longer than the Serve field drew past
+        # the box). A name with no rectangle fails, so the rule cannot
+        # pass by drawing nothing. The locals carry this branch's prefix
+        # for the reason `region_ink` gives above.
+        within_inner_name = parts[1]
+        within_outer_name = parts[2]
+        within_inner = @manifest.regions.select { |r| r.name == within_inner_name }
+        within_outer = @manifest.regions.select { |r| r.name == within_outer_name }
+        check "region_within #{within_inner_name}: no rectangle was drawn under that name" do
+          !within_inner.empty?
+        end
+        check "region_within #{within_inner_name} #{within_outer_name}: no rectangle was drawn under #{within_outer_name}" do
+          !within_outer.empty?
+        end
+        within_inner.each do |within_r|
+          wix, wiy, wiw, wih = within_r.bbox
+          within_inside = within_outer.any? do |within_o|
+            wox, woy, wow, woh = within_o.bbox
+            wix >= wox && wiy >= woy && wix + wiw <= wox + wow && wiy + wih <= woy + woh
+          end
+          check "region_within #{within_inner_name} at #{within_r.bbox} is not inside any " \
+                "#{within_outer_name} (#{within_outer.map(&.bbox).join(", ")})" do
+            within_inside
+          end
+        end
       when "region"
         # `region <name> <x> <y> <w> <h>` -- one declared region, by
         # name, with the rectangle it claimed.
