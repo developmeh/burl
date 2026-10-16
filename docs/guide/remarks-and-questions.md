@@ -26,7 +26,7 @@ An assistant can ask a question for you to answer; see [AI assistants](ai-assist
 
 ## See what changed since you last looked
 
-When a note has changed since this device last showed it, a `changes` chip appears in the footer. Click it: new lines are tinted green, removed lines are red and struck through. Editing turns it off. To switch the feature off for a notebook, open Settings, find the "This file" section and press **turn off** on the changes row.
+This starts off, and is turned on per notebook: open Settings, find the "This file" section and press **turn on** beside "What changed: off". From then on, when a note has changed since this device last showed it, a `changes` chip appears in the footer. Click it: new lines are tinted green, removed lines are red and struck through. Editing the note closes that view. To stop marking changes, press **turn off** on the same row.
 
 ## When another writer changes a line you have open
 
