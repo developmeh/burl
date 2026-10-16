@@ -73,4 +73,39 @@ else report "partly blind oracle" "exit $rc, $(awk '{print $3}' "$t/out3/verdict
 if [ "$rc" = 0 ] && [ "$(wc -l < "$t/out4/verdicts")" = 3 ] && ! grep -q ERR "$t/out4/verdicts"; then
   report "a batch that exits 200" ok
 else report "a batch that exits 200" "exit $rc, $(awk '{print $3}' "$t/out4/verdicts" | tr '\n' ' ')"; fi
+
+# burl-ff's judgehard pass, 2026-10-16 (lane-puml-judgehard): each of these
+# exited 0 with a source left unjudged.
+# - "list with no final newline": `while read` skipped the last source, and
+#   the run passed on two of three.
+printf '%s\n%s\n%s' "$t/src/s1.puml" "$t/src/s2.puml" "$t/src/s3.puml" > "$t/list_noeol"
+(cd "$t/run" && PLANTUML_JAR=x JAVA=$t/java "$here/judge.sh" "$t/list_noeol" "$t/out5" ./shard ./shard > "$t/r5.log" 2>&1); rc=$?
+if [ "$rc" = 0 ] && [ "$(wc -l < "$t/out5/verdicts")" = 3 ]; then
+  report "list with no final newline" ok
+else report "list with no final newline" "exit $rc, $(wc -l < "$t/out5/verdicts") verdicts for 3 sources"; fi
+# - a per-page ERR: a shard that crashes on one source, an svgcmp that
+#   crashes, and an oracle_frames.py that fails. Each must fail the run.
+cat > "$t/run/shcrash" << EOF
+#!/usr/bin/env bash
+case \$(basename "\$4") in n00003.puml) exit 139 ;; esac
+mkdir -p "\$3"; cp "$page" "\$3/\$(basename "\$4" .puml).svg"
+EOF
+printf '#!/usr/bin/env bash\necho "ERR stand-in crash"\nexit 3\n' > "$t/cmpcrash"
+printf '#!/usr/bin/env bash\nexit 1\n' > "$t/pyfail"
+# - "an empty oracle page": the oracle writes a 0-byte page and exits 0.
+cat > "$t/java0" << STUB
+#!/usr/bin/env bash
+"$t/java" "\$@"; d=\$5; for f in "\${@:6}"; do case \$(basename "\$f") in n00002.puml) : > "\$d/n00002.svg" ;; esac; done
+STUB
+chmod +x "$t/run/shcrash" "$t/cmpcrash" "$t/pyfail" "$t/java0"
+arm() { # name java old new python svgcmp: exit 1 and an ERR verdict
+  local d=$t/out-${1// /_}
+  (cd "$t/run" && PLANTUML_JAR=x JAVA=$2 PYTHON=$5 SVGCMP=$6 "$here/judge.sh" "$t/list" "$d" "$3" "$4" > "$d.log" 2>&1); local rc=$?
+  if [ "$rc" = 1 ] && grep -q ' ERR' "$d/verdicts"; then report "$1" ok
+  else report "$1" "exit $rc, $(awk '{print $3, $4}' "$d/verdicts" 2> /dev/null | tr '\n' ';')"; fi
+}
+arm "a shard crash"          "$t/java"  ./shard ./shcrash "$PYTHON"  "$SVGCMP"
+arm "an svgcmp crash"        "$t/java"  ./shard ./shard   "$PYTHON"  "$t/cmpcrash"
+arm "an oracle_frames fault" "$t/java"  ./shard ./shard   "$t/pyfail" "$SVGCMP"
+arm "an empty oracle page"   "$t/java0" ./shard ./shard   "$PYTHON"  "$SVGCMP"
 exit $fail
