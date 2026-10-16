@@ -272,15 +272,15 @@ describe "oracle features" do
   # 2026-10-15): x 164.11, width 48.44 in 1.2026.8, x 164.1096, width
   # 48.4398 in the shard -- parts 0.0004 and 0.0002 apart, right edges
   # 0.0006 -- passes. burl-ff's cases against x 100, width 50 (re-check of
-  # 32bef6b6, whose summed bound passed all three) each miss on the width
+  # 32bef6b6, whose summed bound passed all four) each miss on the width
   # alone and must fail. With the width compare taken out of `same?`, all
-  # three pass, so this spec goes red (checked 2026-10-15).
+  # four pass, so this spec goes red (checked 2026-10-15).
   it "compares a head by its printed x and width, not their sum (c0118, burl-ff's cases)" do
     box = ->(x : Float64, w : Float64) { GeometrySteps::Box.new(GeometrySteps::Span.new(x, x + w), GeometrySteps::Span.new(10.0, 43.068)) }
     rect = {:extent, :extent}
     OracleRender.same?(box.call(164.11, 48.44), box.call(164.1096, 48.4398), rect).should be_true
     oracle = box.call(100.0, 50.0)
-    [{100.0, 50.001}, {99.9995, 50.0016}, {100.0005, 49.9985}].each do |x, w|
+    [{100.0, 50.001}, {100.0, 50.0006}, {99.9995, 50.0016}, {100.0005, 49.9985}].each do |x, w|
       OracleRender.same?(oracle, box.call(x, w), rect).should be_false
     end
     # By edges, a width 0.001 out passes when x leans 0.0005 the other way

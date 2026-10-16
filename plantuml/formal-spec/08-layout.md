@@ -917,6 +917,62 @@ Measured 2026-10-11, the shard against the 1.2026.8 jar:
 - Paul's #2791 example (`box "s"` / A / `end box` / B /
   `A -> A : self loop label`): canvas 184 (1.2026.3: 152).
 
+**A group frame before a box column** (added 2026-10-15, plan 318,
+lane-puml-boxclear; burl-3a's source). A group pushes the column after
+its rightmost touched one on that column's `posA`, which is the head's
+left less the column's `marginBefore`, baked in when the constraint is
+made (`GroupTile#margin_before`). A box title wider than its heads has
+already grown that margin (by half of `title + 6 + 10` less the heads,
+above) before any tile registers, so the push always carries it. The
+head lands that margin further right than it would with no box, and the
+box's left edge (`posA - 4`) clears the frame by 5. 1.2026.3 does not
+clear at all. Read at v1.2026.8 / `149874a` (2026-10-15):
+`GroupingTile.ensureFollowingParticipantClearsFrame`
+(`GroupingTile.java:413-446`) pushes `next.getPosA()` past the
+rightmost touched lifeline plus `MARGINX + EXTERNAL_MARGINX2`, and past
+the frame's own extent (`ensureClearsFrameOf`). `LivingSpace.getPosA`
+is `getPosB().addFixed(-marginBefore)` (`LivingSpace.java:293-294`),
+which takes the margin's value at that moment as a constant.
+`Doll.addInternalConstraints` (`Doll.java:225-235`) grows a box's first
+column by `ensureMarginBefore((title + 10 - (posD - posB)) / 2)`, with
+`title` the title's preferred width, its text + 6.
+`Dolls.addConstraints` runs it for every box (`Dolls.java:102-111`)
+before any tile registers (`SequenceDiagramFileMakerTeoz.java:112-115`),
+so every group push carries it. Measured on the 1.2026.8 jar (the
+frame's right edge is 82.401 throughout):
+- `group g` / `A -> B : m` / `end` / `box X` / `participant C` /
+  `end box` / `C -> A : c`: C's posA 91.401 (the frame + 9), its head
+  91.989 (X's margin, 0.588 = (8.024 + 16 - 22.848) / 2), the box at
+  87.401, C's lifeline 103.413, canvas 136. 1.2026.3: box 82.705, head
+  87.293, canvas 131. Until 2026-10-15 the shard drew the head at the
+  frame + 9 (box 86.813, canvas 135).
+- The same under `box "a long box title text"` (title 124.725): head
+  150.34, posA + 58.939, the box still at 87.401, canvas 253. The shard
+  drew no clearance at all (box 82.705, canvas 248).
+- The controls: two participants in the box, or one named `LongerName`,
+  outweigh `X`, so the margin is 0 and the box is at 87.401 either way;
+  the box before the group (box at 16, canvas 148); no box (canvas 125).
+  The fixtures are `spec/fixtures/render/o8/group-*.svg`, 1.2026.8's own
+  SVG.
+
+The same push bakes a reverse self-message's margin. For every
+self-message, box or not, `CommunicationTileSelf.addConstraints` calls
+`ensureOwnBoxClearsLoop` (`CommunicationTileSelf.java:176, 182`). For a
+reverse one (`C <- C`), that grows its column's `marginBefore` by how
+far the loop reaches left of `posB` (`:209-222`). A loop registered
+before the group's push is in the margin the push bakes in; one after is
+not. Measured on the 1.2026.8 jar (2026-10-15), with `participant A` /
+`participant B` / `participant C` and the group `group g` /
+`A -> B : m` / `end`:
+- `C <- C : a reverse loop label` before the group: C's lifeline at
+  224.806, canvas 247 (boxed: 224.806, canvas 257). Until 2026-10-15 the
+  shard drew 198.56 and 220.11 (canvas 220 and 253).
+- The same loop after the group: 198.56, and 220.11 boxed; it moves
+  nothing.
+- A `note left of C` before the group: 246.304, already drawn alike.
+- The loop with no group: 187.901, and 209.451 boxed. Nothing reads the
+  margin, and the shard drew it alike before.
+
 ### 8.13 Footbox and canvas
 
 **Footbox.** Unless `hide footbox`, every column's head is drawn a

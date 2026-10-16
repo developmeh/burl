@@ -108,6 +108,11 @@ module OracleRender
     # print's rounding (c0118, 02:668; c0132, 02:1024): compared by parts.
     "participant Third order 30\nparticipant First order 10\nZed -> Amy\nFirst -> Third",
     "participant \"Long Name\" as L\n\"Long Name\" -> Bob",
+    # A group frame before a box column (lane-puml-boxclear, 2026-10-15):
+    # the push carries the box title's margin, short and long.
+    "group g\nA -> B : m\nend\nbox X\nparticipant C\nend box\nC -> A : c",
+    "group g\nA -> B : m\nend\nbox \"a long box title text\"\nparticipant C\nend box\nC -> A : c",
+    "participant A\nparticipant B\nparticipant C\nC <- C : a reverse loop label\ngroup g\nA -> B : m\nend",
   ]
 
   def self.source(body : String) : String

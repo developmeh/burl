@@ -928,11 +928,50 @@ describe "boxes as 1.2026.8 draws them (ruling I)" do
     "box-note-over-three-short-loop" => "box\nparticipant A\nparticipant B\nparticipant C\nend box\nnote over A, C : n2\nA -> A : self3",
     "box-loop-left-of-note-span"     => "box\nparticipant A\nparticipant B\nparticipant C\nend box\nnote over B, C : a much longer self loop label here\nA -> A : a much longer self loop label here",
     "box-loop-outside-box"           => "participant X\nbox\nparticipant A\nparticipant B\nend box\nX -> X : a much longer self loop label here\nnote over A, B : a much longer self loop label here",
+    # A group frame ending before a box column (plan 318, lane-puml-boxclear,
+    # burl-3a's source; recorded 2026-10-15): the group pushes the column's
+    # posA, which is its head less the margin the box's title gave it. The
+    # first four were drawn short of 1.2026.8 before (0.588 under `X`, and
+    # under the long title no clearance at all). The controls drew right
+    # already: the box before the group, a box whose heads outweigh its
+    # title, a wide head, and no box.
+    "group-box-clears-title"      => "group g\nA -> B : m\nend\nbox X\nparticipant C\nend box\nC -> A : c",
+    "group-box-clears-wide-group" => "group a much longer group label here\nA -> B : m\nend\nbox X\nparticipant C\nend box\nC -> A : c",
+    "group-box-clears-long-title" => "group g\nA -> B : m\nend\nbox \"a long box title text\"\nparticipant C\nend box\nC -> A : c",
+    "group-box-clears-nested"     => "group g\ngroup h\nA -> B : m\nend\nend\nbox X\nparticipant C\nend box\nC -> A : c",
+    "group-box-first-control"     => "box X\nparticipant C\nend box\ngroup g\nA -> B : m\nend\nC -> A : c",
+    "group-box-two-heads-control" => "group g\nA -> B : m\nend\nbox X\nparticipant C\nparticipant D\nend box\nC -> A : c",
+    "group-box-wide-head-control" => "group g\nA -> B : m\nend\nbox X\nparticipant LongerName\nend box\nLongerName -> A : c",
+    "group-no-box-control"        => "group g\nA -> B : m\nend\nparticipant C\nC -> A : c",
+    # The same push bakes a reverse self-loop's margin on that column, box
+    # or not, when the loop registers first (`CommunicationTileSelf.
+    # ensureOwnBoxClearsLoop`, recorded 2026-10-15). The first two were
+    # drawn short before (C at 198.56 and 220.11 against 224.806). The
+    # controls: the loop after the group, plain and boxed; a left note
+    # before the group; and the loop with no group to push.
+    "group-after-reverse-loop"                => "participant A\nparticipant B\nparticipant C\nC <- C : a reverse loop label\ngroup g\nA -> B : m\nend",
+    "group-after-reverse-loop-boxed"          => "participant A\nparticipant B\nbox X\nparticipant C\nend box\nC <- C : a reverse loop label\ngroup g\nA -> B : m\nend",
+    "group-before-reverse-loop-control"       => "participant A\nparticipant B\nparticipant C\ngroup g\nA -> B : m\nend\nC <- C : a reverse loop label",
+    "group-before-reverse-loop-boxed-control" => "participant A\nparticipant B\nbox X\nparticipant C\nend box\ngroup g\nA -> B : m\nend\nC <- C : a reverse loop label",
+    "group-after-left-note-control"           => "participant A\nparticipant B\nparticipant C\nnote left of C : a long left note here\ngroup g\nA -> B : m\nend",
+    "reverse-loop-no-group-control"           => "participant A\nparticipant B\nparticipant C\nC <- C : a reverse loop label",
   }.each do |file, body|
     it "draws #{body.inspect} as 1.2026.8 does (#{file})" do
       svg = PlantUML::Render::Svg.render(PlantUML::Render::Layout.compute(PlantUML.parse("@startuml\n!pragma teoz true\n#{body}\n@enduml\n")))
-      SvgGeometry.difference(File.read(Path[__DIR__, "fixtures", "render", "o8", "#{file}.svg"]), svg).should be_nil
+      # The group- fixtures carry 1.2026.8's group body rects.
+      recorded = File.read(Path[__DIR__, "fixtures", "render", "o8", "#{file}.svg"])
+      SvgGeometry.difference(recorded, svg, drop_body_frames: file.starts_with?("group-")).should be_nil
     end
+  end
+
+  # `drop_body_frames` takes out one rect per group from 1.2026.8's SVG
+  # (two groups, two rects) and nothing from the shard's, which draws each
+  # frame once: the comparison would still see a doubled frame there.
+  it "drops one body rect per group from 1.2026.8's SVG and none from the shard's" do
+    recorded = File.read(Path[__DIR__, "fixtures", "render", "o8", "group-box-clears-nested.svg"])
+    (SvgGeometry.elements(recorded).size - SvgGeometry.without_body_frames(recorded).size).should eq(2)
+    svg = PlantUML::Render::Svg.render(PlantUML::Render::Layout.compute(PlantUML.parse("@startuml\n!pragma teoz true\ngroup g\ngroup h\nA -> B : m\nend\nend\nbox X\nparticipant C\nend box\nC -> A : c\n@enduml\n")))
+    SvgGeometry.without_body_frames(svg).size.should eq(SvgGeometry.elements(svg).size)
   end
 
   # A cleared frame wider than everything the canvas measures: 1.2026.8

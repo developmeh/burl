@@ -56,8 +56,26 @@ module SvgGeometry
     numbers(s)
   end
 
+  # The drawn elements of a recorded 1.2026.8 SVG less its group body
+  # rects. 1.2026.8 draws each group as a `fill="none"` body rect ahead of
+  # the lifelines and the same rect again as the frame after its tab, where
+  # the shard (and 1.2026.3) draw only the frame (measured 2026-10-15, plan
+  # 318, the version switch). The first of two `fill="none"` rects with
+  # the same four numbers is that body rect.
+  def self.without_body_frames(svg : String) : Array(OracleSvg::Node)
+    all = elements(svg)
+    key = ->(n : OracleSvg::Node) { %w(x y width height).map { |k| n[k]? } }
+    all.each_with_index.reject do |n, i|
+      n.name == "rect" && n["fill"]? == "none" && all[(i + 1)..].any? { |m| m.name == "rect" && m["fill"]? == "none" && key.call(m) == key.call(n) }
+    end.map(&.[0]).to_a
+  end
+
   # nil when `a` and `b` draw alike, else the first difference, named.
-  def self.difference(a : String, b : String) : String?
+  # `drop_body_frames: true` reads `a` as a recorded 1.2026.8 SVG with
+  # groups in it and drops its body rects (`without_body_frames`); `b`, the
+  # shard's, is read whole either way, so a frame the shard draws twice is
+  # still a difference.
+  def self.difference(a : String, b : String, drop_body_frames : Bool = false) : String?
     sa, sb = OracleSvg.parse(a), OracleSvg.parse(b)
     # Whole pixels, unless the page is scaled (`scale 300 width` writes
     # `width="301.3081px"`), and then to the same tolerance as the rest.
@@ -67,7 +85,7 @@ module SvgGeometry
         return "the canvas's #{k}: #{sa[k]} against #{sb[k]}"
       end
     end
-    ea, eb = elements(a), elements(b)
+    ea, eb = (drop_body_frames ? without_body_frames(a) : elements(a)), elements(b)
     return "#{ea.size} drawn elements against #{eb.size}" unless ea.size == eb.size
     ea.zip(eb).each_with_index do |(p, q), i|
       return "element #{i}: <#{p.name}> against <#{q.name}>" unless p.name == q.name
