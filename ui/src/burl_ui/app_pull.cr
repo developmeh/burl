@@ -244,6 +244,7 @@ module Burl
                 Fiber.yield
                 nil
               end)
+            Burl::Serve::RecentHosts.record!(base)
           rescue ex : Burl::Serve::Client::Refused
             # By status, not sentence: 401 is a spent (or foreign) link,
             # 410 one past `ImportToken::UNSPENT_LIFETIME`.
@@ -350,6 +351,9 @@ module Burl
                 Fiber.yield
                 nil
               end)
+            # What the Serve panel's list tries by address next time,
+            # which is how it finds this host over a VPN (plan 411 D1-1).
+            Burl::Serve::RecentHosts.record!(url)
           rescue ex
             @pull_failed = "#{ex.class}: #{ex.message}"
           ensure

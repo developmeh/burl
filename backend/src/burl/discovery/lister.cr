@@ -1,0 +1,353 @@
+require "http/client"
+require "./listing"
+require "./browser"
+
+module Burl
+  module Discovery
+    # The live listing: a browser on 5353 for the LAN, and a TCP probe of
+    # each recent host for the VPN, merged into the rows the Serve panel
+    # draws (plan 411 D1-1, D1a Revision 1).
+    #
+    # Constructing one opens nothing. A fiber binds 5353, runs the first
+    # look, then re-asks every `REASK` until `#close`. The browser socket
+    # stays bound for the listing's whole life so announces and goodbyes
+    # reach it between looks, which is how a stopped host is withdrawn
+    # without waiting for two misses.
+    #
+    # A row is keyed on its fingerprint when there is one, else on its
+    # address and port, so a host found both on the LAN and by its recent
+    # address is one row with both tags (frame 05).
+    class Lister < Listing::Source
+      # One line of `recent_hosts`, plus the fingerprint pinned for its
+      # host in `known_hosts`, if any.
+      record Recent, host : String, port : UInt16, name : String,
+        recorded_at : Time, fingerprint : String? = nil do
+        # Reads `recent_hosts`, which `Serve::RecentHosts` writes: one line
+        # per host, `<host> <port> <pulled-at> <name>`, the name last
+        # because it may hold spaces. Here rather than in the serve tree so
+        # the namespace harness reads the file the panel reads. A line it
+        # cannot read is skipped, and an unreadable file lists nothing.
+        def self.read(path : String) : Array(Recent)
+          found = [] of Recent
+          return found unless File.exists?(path)
+          File.each_line(path) do |line|
+            parts = line.strip.split(' ', 4)
+            next unless parts.size == 4
+            next if parts[0].empty?
+            port = parts[1].to_u16?
+            at = Time::Format::RFC_3339.parse(parts[2]) rescue nil
+            next unless port && at
+            found << new(parts[0], port, parts[3], at)
+          end
+          found
+        rescue File::Error | IO::Error
+          [] of Recent
+        end
+      end
+
+      # Whether a recent host answered. The default asks `GET /host` and
+      # takes burl's own refusal as a burl: without a code that refusal is
+      # all a burl server says to anyone, and the host-key proof comes only
+      # after admission (ADR-0034). So the name stays the one remembered
+      # from the last pull (plan 411 D1b, gap J).
+      alias Probe = Proc(Recent, Time::Span, Bool)
+
+      # The start of `Serve::Host#admit`'s 401 sentence. Matching it as
+      # well as the status keeps another service that answers 401 on the
+      # port from being listed as a burl. `discovery_d1_spec.cr` probes a
+      # real host, so a change to the sentence fails there.
+      REFUSAL = "a current code is required"
+
+      # The lookup inside `HTTP::Client` is a blocking getaddrinfo, so a
+      # recent host recorded by name can hold its thread for seconds. That
+      # is why the UI launches a lister off the frame's thread (`launch:`).
+      def self.http_probe(recent : Recent, timeout : Time::Span) : Bool
+        client = HTTP::Client.new(recent.host, recent.port.to_i)
+        client.connect_timeout = timeout
+        client.read_timeout = timeout
+        begin
+          response = client.get("/host")
+          response.status_code == 401 && response.body.includes?(REFUSAL)
+        ensure
+          client.close
+        end
+      rescue IO::Error | Socket::Error
+        false
+      end
+
+      # Starts the listing's first fiber. Every other fiber it spawns runs
+      # in the same execution context, so a launcher into a context of its
+      # own (burl-ui's `Network.launcher`) keeps sockets and lookups off
+      # the caller's thread (as #569 S2 did for the OTel exporter). The
+      # default spawns where the caller runs, which suits the CLI.
+      alias Launch = Proc(Proc(Nil), Nil)
+
+      SPAWN = ->(body : Proc(Nil)) { spawn { body.call }; nil }
+
+      # How long a new listing waits, in its own context, for the one
+      # before it to release 5353. A ceiling: the receive fiber wakes every
+      # `RECEIVE_SLICE`, so the usual wait is one slice.
+      RELEASE_WAIT  = 1.second
+      RECEIVE_SLICE = 100.milliseconds
+
+      # The release channel of the listing constructed last in this
+      # process. Each new listing waits on it before binding, so re-opening
+      # the panel in the frame that closed it never puts two of our sockets
+      # on the port, and `#close` never has to wait.
+      @@last_mutex = Mutex.new
+      @@last_released : Channel(Nil)? = nil
+      @after : Channel(Nil)?
+
+      # `mdns: false` leaves the browser closed and reports no route. It
+      # exists for specs run outside a namespace, which must not send a
+      # question on the LAN of whoever runs them. `browser` is for specs
+      # too: an already open one on loopback runs the whole listing in a
+      # sandbox with no multicast route.
+      def initialize(@recent : Array(Recent), @own_fingerprint : String? = nil,
+                     @log : IO? = nil, *, @mdns : Bool = true,
+                     @port : Int32 = PORT,
+                     @look : Time::Span = Listing::LOOK,
+                     @reask : Time::Span = Listing::REASK,
+                     @probe : Probe = ->Lister.http_probe(Recent, Time::Span),
+                     launch : Launch = SPAWN,
+                     browser : Browser? = nil)
+        @mutex = Mutex.new
+        @rows = {} of String => Listing::Row
+        @answered = Set(String).new
+        @state = Listing::State::Looking
+        @look_started = Time.instant.as(Time::Instant?)
+        @looked_at = nil.as(Time?)
+        @recent_tried = 0
+        # Set from the caller's thread and read in the launched context.
+        @closed = Atomic(Bool).new(false)
+        @browser = browser || Browser.new(@log, @port)
+        @wake = Channel(Nil).new(1)
+        # Closed by `#close`, which wakes every fiber waiting on it at once.
+        @stop = Channel(Nil).new
+        # Closed, not sent on, when 5353 is released, so any number of
+        # waiters wake.
+        @released = Channel(Nil).new
+        @after = @@last_mutex.synchronize do
+          before = @@last_released
+          @@last_released = @released
+          before
+        end
+        launch.call(-> { main })
+      end
+
+      def snapshot : Listing::Snapshot
+        @mutex.synchronize do
+          progress = @look_started.try { |started| ((Time.instant - started) / @look).clamp(0.0, 1.0) }
+          # A goodbye can empty the list between looks, and a late answer
+          # can fill it, so these two follow the rows rather than the look.
+          state = @state
+          if state.listed? || state.nothing?
+            state = @rows.empty? ? Listing::State::Nothing : Listing::State::Listed
+          end
+          Listing::Snapshot.new(state, @rows.values, @recent_tried, progress, @looked_at,
+            taken_at: Time.utc)
+        end
+      end
+
+      def look_again : Nil
+        return if @mutex.synchronize { @look_started }
+        select
+        when @wake.send(nil)
+        else
+        end
+      end
+
+      # Stops the listing and returns at once; the frame never waits on the
+      # release. The launched context closes the socket itself, within one
+      # `RECEIVE_SLICE`: closed from the caller's thread, its descriptor
+      # number could be reused while the launched event loop still had it
+      # registered. The next listing waits for that release before it
+      # binds (`@@last_released`).
+      def close : Nil
+        return if @closed.swap(true)
+        @stop.close
+      end
+
+      def closed? : Bool
+        @closed.get
+      end
+
+      private def main : Nil
+        receiving = nil.as(Channel(Nil)?)
+        if before = @after
+          select
+          when before.receive?
+          when timeout(RELEASE_WAIT)
+            log("the previous listing did not release 5353 within #{RELEASE_WAIT}")
+          end
+        end
+        # Closed before it ran: bind nothing. The ensure still releases, so
+        # the next listing does not wait on a bind it never needed.
+        return if @closed.get
+        if @mdns
+          begin
+            @browser.open unless @browser.open?
+            done = Channel(Nil).new(1)
+            receiving = done
+            spawn do
+              receive_loop
+            ensure
+              done.send(nil)
+            end
+          rescue ex : Socket::Error
+            log("no multicast route: #{ex.message}")
+          end
+        end
+        until @closed.get
+          look
+          break if @closed.get
+          select
+          when @wake.receive
+          when @stop.receive?
+          when timeout(@reask)
+          end
+        end
+      ensure
+        receiving.try(&.receive)
+        @browser.close
+        @released.close
+      end
+
+      private def look : Nil
+        @mutex.synchronize do
+          @look_started = Time.instant
+          @answered.clear
+        end
+        asked = @browser.open? && @browser.ask
+        done = Channel(Nil).new(@recent.size)
+        @recent.each do |recent|
+          spawn do
+            heard_recent(recent) if @probe.call(recent, @look)
+          ensure
+            done.send(nil)
+          end
+        end
+        deadline = Time.instant + @look
+        @recent.size.times do
+          left = deadline - Time.instant
+          break unless left > Time::Span.zero
+          select
+          when done.receive
+          when @stop.receive?
+            return
+          when timeout(left)
+            break
+          end
+        end
+        left = deadline - Time.instant
+        if left > Time::Span.zero
+          select
+          when @stop.receive?
+            return
+          when timeout(left)
+          end
+        end
+        @mutex.synchronize do
+          @rows.each do |key, row|
+            next if @answered.includes?(key)
+            @rows[key] = copy(row, misses: row.misses + 1)
+          end
+          @recent_tried = @recent.size
+          @state =
+            if !asked
+              Listing::State::NoRoute
+            elsif !@browser.heard_self?
+              Listing::State::Filtered
+            elsif @rows.empty?
+              Listing::State::Nothing
+            else
+              Listing::State::Listed
+            end
+          @looked_at = Time.utc
+          @look_started = nil
+        end
+      end
+
+      private def receive_loop : Nil
+        until @closed.get
+          heard = begin
+            @browser.receive(RECEIVE_SLICE)
+          rescue IO::Error
+            break
+          end
+          heard_lan(heard) if heard
+        end
+      end
+
+      private def heard_lan(heard : Browser::Heard) : Nil
+        advert = heard.advert
+        fingerprint = advert.fingerprint
+        return if fingerprint && fingerprint == @own_fingerprint
+        address = advert.addresses.first? || heard.from.address
+        key = fingerprint || "#{address}:#{advert.port}"
+        @mutex.synchronize do
+          existing = @rows[key]?
+          if advert.withdrawn?
+            return unless existing
+            if existing.sources.recent?
+              @rows[key] = copy(existing, sources: Listing::Sources::Recent)
+            else
+              @rows.delete(key)
+            end
+            return
+          end
+          sources = existing ? existing.sources | Listing::Sources::Lan : Listing::Sources::Lan
+          @rows[key] = Listing::Row.new(
+            name: advert.display_name,
+            host: advert.host.rchop(".#{DOMAIN}"),
+            address: address,
+            port: advert.port,
+            sources: sources,
+            fingerprint: fingerprint,
+            last_answered: Time.utc,
+          )
+          @answered << key
+        end
+      end
+
+      private def heard_recent(recent : Recent) : Nil
+        return if (fingerprint = recent.fingerprint) && fingerprint == @own_fingerprint
+        key = recent.fingerprint || "#{recent.host}:#{recent.port}"
+        @mutex.synchronize do
+          existing = @rows[key]?
+          @rows[key] =
+            if existing && existing.sources.lan?
+              copy(existing, sources: existing.sources | Listing::Sources::Recent,
+                last_answered: Time.utc, misses: 0)
+            else
+              Listing::Row.new(
+                name: recent.name,
+                host: recent.host,
+                address: recent.host,
+                port: recent.port,
+                sources: Listing::Sources::Recent,
+                fingerprint: recent.fingerprint,
+                last_answered: Time.utc,
+                name_recorded_at: recent.recorded_at,
+              )
+            end
+          @answered << key
+        end
+      end
+
+      private def copy(row : Listing::Row, *, sources : Listing::Sources = row.sources,
+                       last_answered : Time? = row.last_answered,
+                       misses : Int32 = row.misses) : Listing::Row
+        Listing::Row.new(row.name, row.host, row.address, row.port, sources,
+          row.fingerprint, last_answered, misses, row.name_recorded_at)
+      end
+
+      private def log(line : String) : Nil
+        io = @log
+        return unless io
+        io.puts("burl-discovery: #{line}")
+        io.flush
+      end
+    end
+  end
+end

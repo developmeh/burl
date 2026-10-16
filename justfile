@@ -1211,15 +1211,17 @@ scenarios *ARGS:
 # committing half a megabyte per diagram. If a diagram ever embeds a
 # real bitmap on purpose, that grep is the line to revisit.
 
-# The LAN discovery prototype (#397), between two network namespaces on
-# this one machine.
+# LAN discovery between two network namespaces on this one machine (#397,
+# plan 411 D1-1). Two harnesses, in order:
 #
-# **A prototype, and nothing in burl calls it.** `src/burl/discovery/` is
-# required by no binary here -- not `burl-ui`, not `burl-backend`, not
-# `burl-mcp` -- and `discovery_spec.cr` asserts that. Advertising is part
-# of serving, not part of running (ADR-0034 §6), so a responder that
-# started itself would undo the one guarantee this project has never had
-# to argue for.
+#   - `netns397.sh`: the bare responder and browser across a veth pair;
+#   - `netns-serve.sh`: two real `burl-backend serve` processes and the
+#     `Lister` the Serve panel reads, checked against D1-1's acceptance
+#     criteria -- they see each other within one look, a stopped one is
+#     withdrawn, a nixos-fw-shaped drop of UDP 5353 reports Filtered (with
+#     an allow-5353 control), a fetch writes recent_hosts and the probe
+#     lists a host on 7374, and nothing holds 5353 unless serving a LAN
+#     address. Every arm prints PASS or FAIL.
 #
 # **Not part of `just check`, deliberately, and this is the open
 # decision.** ADR-0034 §8 says a hand-rolled responder is "structurally
@@ -1229,16 +1231,15 @@ scenarios *ARGS:
 # not: `unshare(CLONE_NEWUSER|CLONE_NEWNET)` succeeds *inside* that
 # sandbox, and in the nested namespace the build is root with
 # CAP_NET_ADMIN over a stack it can build itself two interfaces on.
-# Measured 2026-09-06: `backend/spec/discovery/netns397.sh` -- this
-# recipe's whole body -- exits 0 inside a real `nix build`, with burl's
-# own responder and browser on opposite ends of a veth pair.
+# Measured 2026-09-06: `netns397.sh` exits 0 inside a real `nix build`.
 #
 # So this could be a check. Making it one puts unprivileged user
 # namespaces -- host policy, not a flake input -- into this repository's
-# gate, and that is somebody's decision rather than a drift. Until it is
-# made, this recipe is the honest shape: hand-run, and it **refuses**
-# rather than skips when the namespaces are unavailable, because a
-# harness that goes green without running is #205 in a new place.
+# gate, and that is Paul's decision rather than a drift (plan 411). Until
+# it is made, this recipe is the honest shape: hand-run, and it
+# **refuses** rather than skips when the namespaces are unavailable,
+# because a harness that goes green without running is #205 in a new
+# place.
 #
 # The two-machine procedure, which no namespace can replace, is in the
 # header of `backend/prototype/discovery397.cr`.
@@ -1246,10 +1247,17 @@ discovery397:
     #!/usr/bin/env bash
     set -uo pipefail
     cd "{{ justfile_directory() }}"
-    # No `_vendored`: the discovery tree requires nothing but Crystal's
-    # stdlib, which is what lets the same binary be built on the other
-    # machine with no nix and no shards.
-    exec backend/spec/discovery/netns397.sh
+    tmp="$(mktemp -d -t discovery397-XXXXXX)"
+    trap 'rm -rf "$tmp"' EXIT
+    # The discovery tree requires nothing but Crystal's stdlib, so the
+    # prototype builds with no nix and no shards; `burl-backend` is the
+    # real serve verb, so it is the shipped build.
+    ( cd backend && crystal build prototype/discovery397.cr -o "$tmp/discover397" ) || exit 1
+    nix build --no-link --print-out-paths .#burl-backend > "$tmp/backend" || exit 1
+    rc=0
+    backend/spec/discovery/netns397.sh "$tmp/discover397" || rc=1
+    backend/spec/discovery/netns-serve.sh "$(cat "$tmp/backend")/bin/burl-backend" "$tmp/discover397" || rc=1
+    exit "$rc"
 
 # Re-export docs/diagrams/*.svg from their .drawio sources.
 diagrams:

@@ -1,25 +1,25 @@
-# A prototype `_burl._tcp` responder and browser, and the answer to how
-# discovery gets tested (ticket #397, epic #323, ADR-0034 §8).
+# LAN discovery: a `_burl._tcp` responder that a served burl starts, and
+# the browser and listing the Serve panel reads (plan 411 D1-1; ticket
+# #397, ADR-0034 §8).
 #
-# ## This is a prototype, and the thing that makes it one is at the top
+# ## Required by the serve tree and nothing else
 #
-# **Nothing requires this file.** Not `src/burl.cr`, which is what `ui/`
-# links; not `src/burl/serve.cr`, which is the serve tree; not
-# `src/burl/cli.cr`, which owns the `serve` verb. It is reached by its
-# own spec and by `prototype/discovery397.cr`, and by nothing else --
-# `discovery_spec.cr` asserts all four of those in the shape
-# `serve_spec.cr` already asserts the serve tree's absence from
-# `burl.cr`, because "not wired in" is a property a single `require`
-# undoes silently.
+# `src/burl/serve.cr` requires this file, so it reaches the two binaries
+# that already link the serve tree -- `burl-backend` through `cli.cr` and
+# `burl-ui` through `app_serve.cr` -- and no other. `discovery_spec.cr`
+# asserts that `burl.cr`, `cli.cr` and `mcp.cr` do not require it and
+# that `serve.cr` does.
 #
-# That absence is doing the same job here that it does one directory
-# over, and one job more. ADR-0034 §6 makes "nothing listens by default"
-# a fact about which code is in which binary rather than a setting whose
-# default is off, and a **responder is a second listening socket** -- a
-# UDP one, joined to a multicast group, answering strangers. Advertising
-# is part of serving, not part of running: whatever ships must be started
-# by the same act that starts the HTTP host, and it must not be
-# constructible from a binary that never typed `serve`.
+# Two listening sockets live here, and each is opened by one act
+# (ADR-0034 §6):
+#
+#   - the responder, by `Serve::Host` serving a non-loopback address, and
+#     closed with the host;
+#   - the browser's socket on 5353, by a `Lister`, which the Serve panel
+#     builds when it opens and closes when it closes.
+#
+# `Listing` and `FakeListing` hold no socket, so a golden can draw every
+# state of the list with no network.
 #
 # ## What is here, split the way the ticket asked it to be split
 #
@@ -84,34 +84,17 @@
 #     single largest gap between this prototype and a shippable
 #     responder, and it is written here rather than left to be found.
 #
-# ## What would have to happen for this to become real
+# ## What D1 leaves open
 #
-# Six things, in order, and the first two are decisions rather than code:
-#
-#   1. **ADR-0034 §8 gets amended**, because it says a responder is
-#      untestable by this gate and that is now false. The amendment
-#      should say what the nested-namespace harness costs: it depends on
-#      unprivileged user namespaces being enabled on whatever machine
-#      runs the check, which is host policy, not flake input. A check
-#      that *skips* when they are off is #205's disease; a check that
-#      *refuses* is the only acceptable shape.
-#   2. **Somebody decides whether to hand-roll or take a shard.** This
-#      tree is the hand-rolled answer at prototype depth and it is
-#      missing probing, defence, cache-flush discipline, known-answer
-#      suppression and TTL refresh. ADR-0034 §8 says a survey would have
-#      decided nothing while the untestable finding stood; it no longer
-#      stands, so the survey is now worth doing against ADR-0015's bar.
-#   3. `Responder` gets probing and conflict defence, or it gets a
-#      documented refusal to run when the name is already claimed.
-#   4. The responder is bound to the *host*: constructed by
-#      `Burl::Serve::Host`, started when it binds a non-loopback
-#      address, stopped when it closes. Never by `burl.cr`, never by a
-#      setting.
-#   5. `require "./discovery"` appears in `serve.cr` -- one line, and the
-#      spec that forbids it today changes to require it, the way
-#      `serve_spec.cr` asserts `cli.cr` *does* require the serve tree.
-#   6. The manual-address path stays the product (ADR-0034 §8). Nothing
-#      here is allowed to become the only way to find a host.
+#   - ADR-0034 §8 still says a responder is untestable by this gate. The
+#     namespace harness (`just discovery397`) shows otherwise and runs by
+#     hand: putting unprivileged user namespaces into `nix flake check`
+#     is an open decision (plan 411).
+#   - No probing or conflict defence, no known-answer suppression, IPv4
+#     only, and one interface, the one the routing table picks (plan
+#     411, "Not in D1").
+#   - The manual-address path stays the product (ADR-0034 §8). Nothing
+#     here is the only way to find a host.
 #
 # ## Identity: what a record may carry, and it is not what #323 guessed
 #
@@ -131,6 +114,8 @@ require "./discovery/message"
 require "./discovery/advert"
 require "./discovery/responder"
 require "./discovery/browser"
+require "./discovery/listing"
+require "./discovery/lister"
 
 module Burl
   module Discovery

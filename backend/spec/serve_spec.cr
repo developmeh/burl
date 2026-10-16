@@ -1859,6 +1859,34 @@ describe Burl::Serve do
       end
     end
 
+    it "remembers where it fetched from, port included, for the Serve panel's list" do
+      # Plan 411 D1-1: the list tries these by address over a VPN.
+      with_config do |config|
+        with_host do |_db, host, gate|
+          with_scratch_path do |path|
+            recent = File.join(config, "burl", "recent_hosts")
+            File.exists?(recent).should be_false
+            Burl::CLI.run(["fetch", host.base_url, path, "--code=#{gate.code}"],
+              IO::Memory.new, IO::Memory.new).should eq(Burl::CLI::OK)
+            entries = Burl::Serve::RecentHosts.entries(recent)
+            entries.map { |e| {e.host, e.port} }.should eq([{"127.0.0.1", host.address.not_nil!.port.to_u16}])
+          end
+        end
+      end
+    end
+
+    it "remembers nothing from a fetch that was refused" do
+      with_config do |config|
+        with_host do |_db, host, _gate|
+          with_scratch_path do |path|
+            Burl::CLI.run(["fetch", host.base_url, path, "--code=000000"],
+              IO::Memory.new, IO::Memory.new).should_not eq(Burl::CLI::OK)
+            File.exists?(File.join(config, "burl", "recent_hosts")).should be_false
+          end
+        end
+      end
+    end
+
     it "refuses a fingerprint that is not the one somebody read off the screen" do
       with_config do
         with_host do |_db, host, gate|

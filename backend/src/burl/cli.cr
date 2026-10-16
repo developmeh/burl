@@ -1284,6 +1284,15 @@ module Burl
         stdout.flush
 
         spawn { host.listen }
+        # Ctrl-C closes the host, which sends the mDNS goodbye: without it a
+        # browser would keep listing this host until its records expired
+        # (plan 411 D1-1).
+        {Signal::INT, Signal::TERM}.each do |signal|
+          signal.trap do
+            host.close
+            exit 0
+          end
+        end
         # Printed once, immediately above the first code, which is what
         # "shown beside the code" has to mean for a value that does not
         # rotate: repeating 50 characters every 30 seconds would bury the
@@ -1352,6 +1361,7 @@ module Burl
 
       fetched = Serve::Client.fetch(positional[0], code, destination,
         resume: resume, identity: identity)
+      Serve::RecentHosts.record!(positional[0])
       # The line above is printed before the transfer, because a transfer
       # takes time and a person watching wants to know it is not starting
       # from zero. It can turn out to have been wrong: `If-Range` may not
@@ -1452,6 +1462,7 @@ module Burl
 
         fetched = Serve::Client.fetch(url, code, destination,
           resume: resume, identity: identity)
+        Serve::RecentHosts.record!(url)
         stdout.puts "#{fetched.path}: #{fetched.bytes} bytes, sha256 verified"
         stdout.puts
 

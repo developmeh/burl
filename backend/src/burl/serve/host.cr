@@ -11,6 +11,7 @@ require "./gate"
 require "./host_key"
 require "./import_token"
 require "./web"
+require "../discovery"
 
 module Burl
   module Serve
@@ -319,15 +320,63 @@ module Burl
       # ephemeral one, which is what the specs use: a test that needs a
       # fixed port is a test that fails when somebody else is running one.
       def bind(address : String = DEFAULT_BIND, port : Int32 = 0) : Socket::IPAddress
-        @address = @server.bind_tcp(address, port)
+        bound = @server.bind_tcp(address, port)
+        @address = bound
+        @advert = advert_for(bound)
+        bound
       end
 
+      # The `_burl._tcp` advert this host publishes while it listens, or
+      # nil: a loopback bind advertises nothing, since nobody on the LAN
+      # could reach it, and neither does a stack with no multicast route.
+      getter advert : Discovery::Advert?
+      @responder : Discovery::Responder? = nil
+
+      # Starts the responder, then serves. The responder is opened here
+      # and nowhere else, so advertising starts with serving and not with
+      # binding (ADR-0034 §6). A responder that cannot open is logged and
+      # serving goes on: the address can still be typed.
       def listen : Nil
+        if advert = @advert
+          responder = Discovery::Responder.new(advert, log: @log)
+          begin
+            responder.open
+            responder.start
+            @responder = responder
+            log("advertising #{advert.service_instance} at #{advert.base_url}")
+          rescue ex : Socket::Error | Discovery::Refused
+            # Refused: a name the encoder will not put on the wire, such as
+            # an empty hostname giving an empty label.
+            responder.close
+            log("not advertising: #{ex.message}")
+          end
+        end
         @server.listen
       end
 
+      # Sends the goodbye before the HTTP socket closes, so a browser drops
+      # this host now rather than when its records expire.
       def close : Nil
+        if responder = @responder
+          @responder = nil
+          responder.close
+        end
         @server.close
+      end
+
+      private def advert_for(bound : Socket::IPAddress) : Discovery::Advert?
+        return nil if bound.loopback?
+        address = bound.unspecified? ? Discovery.source_address : bound.address
+        return nil unless address
+        Discovery::Advert.serving(
+          notebook: File.basename(@database.path, ".burl"),
+          hostname: System.hostname,
+          fingerprint: @host_key.fingerprint,
+          port: bound.port.to_u16,
+          address: address)
+      rescue ex : Discovery::Refused
+        log("not advertising: #{ex.message}")
+        nil
       end
 
       def base_url : String

@@ -71,18 +71,33 @@ module DiscoverySpecHelper
 end
 
 describe Burl::Discovery do
-  describe "the prototype is a prototype, and that is a property of the requires" do
-    # The shape `serve_spec.cr` uses for ADR-0034 §6, one subsystem over
-    # and for a stronger reason: a responder is a *second* listening
-    # socket, UDP and multicast-joined, and "advertising is part of
-    # serving, not part of running". A `require` added to any of these
-    # four files would put it in a binary somebody did not type `serve`
-    # into, with every spec still green.
-    {"burl.cr", "burl/serve.cr", "burl/cli.cr", "mcp.cr"}.each do |file|
+  describe "the requires that keep discovery inside the serve tree" do
+    # A responder and the browser are listening sockets, and advertising
+    # is part of serving, not part of running (ADR-0034 §6). The serve
+    # tree requires this one, so it reaches exactly the binaries that
+    # already link serving. A `require` added to any of these three
+    # would put it in a binary nobody typed `serve` into, with every
+    # spec still green.
+    {"burl.cr", "burl/cli.cr", "mcp.cr"}.each do |file|
       it "is not required from src/#{file}" do
         source = File.read(File.join(__DIR__, "..", "src", file))
         source.should_not match(/require ".*discovery/)
       end
+    end
+
+    it "is required from src/burl/serve.cr" do
+      source = File.read(File.join(__DIR__, "..", "src", "burl", "serve.cr"))
+      source.should match(/^require "\.\/discovery"$/m)
+    end
+
+    it "has its responder constructed by Serve::Host and nothing else under src/" do
+      src = File.join(__DIR__, "..", "src")
+      namers = Dir.glob(File.join(src, "**", "*.cr")).sort.compact_map do |path|
+        next if path.includes?("/discovery/") || path.ends_with?("/discovery.cr")
+        code = File.read(path).lines.reject(&.lstrip.starts_with?("#")).join("\n")
+        File.basename(path) if code.includes?("Responder.new")
+      end
+      namers.should eq(["host.cr"])
     end
 
     it "requires nothing outside its own tree, so it builds with no shards" do
@@ -516,8 +531,8 @@ describe Burl::Discovery do
   describe Burl::Discovery::Responder do
     it "does not open a socket when it is constructed" do
       # "Nothing listens by default" (ADR-0034 §6) survives a responder
-      # only if constructing one is inert. `#open` is the act, and it is
-      # called from nowhere in this repository.
+      # only if constructing one is inert. `#open` is the act, and
+      # `Serve::Host#listen` is what calls it.
       responder = Burl::Discovery::Responder.new(
         Burl::Discovery::Advert.new(instance: "paul", host: "paul.local", port: 7373_u16),
         log: nil)
