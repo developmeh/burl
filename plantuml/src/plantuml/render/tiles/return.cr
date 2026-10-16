@@ -53,12 +53,13 @@ module PlantUML::Render
         return Arrow.new("-->", LineStyle::Dotted, a.left_head, a.right_head, a.direction, colour,
           a.left_circle?, a.right_circle?, left_part: a.left_part, right_part: a.right_part)
       end
+      # ... and its slant (A5d, T176 s15): the whole configuration is reused.
       rtl = a.direction.right_to_left?
       Arrow.new("-->", LineStyle::Dotted,
         rtl ? a.right_head : a.left_head, rtl ? a.left_head : a.right_head,
         a.direction.bidirectional? ? Direction::Bidirectional : Direction::LeftToRight, colour,
         rtl ? a.right_circle? : a.left_circle?, rtl ? a.left_circle? : a.right_circle?,
-        left_part: rtl ? a.right_part : a.left_part, right_part: rtl ? a.left_part : a.right_part)
+        inclination: a.inclination, left_part: rtl ? a.right_part : a.left_part, right_part: rtl ? a.left_part : a.right_part)
     end
 
     def self.build(r : Return, index : Int32, ctx : Context) : Tile

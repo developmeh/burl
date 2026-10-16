@@ -375,7 +375,7 @@ module PlantUML::Render
     private def self.step(layout : Layout, ctx : Context, tiles : Hash(Int32, Tile), index : Int32) : Float64
       tile = tiles[index]? || raise Refused.new("an activation step with no tile (element #{index + 1})")
       case tile
-      when MessageTile     then tile.drawn(layout).y
+      when MessageTile     then tile.drawn(layout).step_y
       when SelfMessageTile then tile.drawn(layout).legs[self_leg(ctx, index)][1]
       else                      layout.cy(tile.top)
       end

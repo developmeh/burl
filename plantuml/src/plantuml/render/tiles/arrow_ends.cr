@@ -92,12 +92,29 @@ module PlantUML::Render
       :both
     end
 
+    # A5d: how far a slanted arrow's left and right ends drop, for an
+    # inclination `n` (both `(N)`s added). The left end drops when the right
+    # has no head (or a cross), the right end when the left has none, a cross
+    # or a filled head (`ArrowConfiguration.getInclination1/2` at 149874a).
+    # Both can be `n`: then only the left end is drawn dropped, and the tile
+    # is `2n` taller (T176 s05).
+    def self.drops(d1 : ArrowEnd, d2 : ArrowEnd, n : Int32) : {Float64, Float64}
+      inc1 = d2.head.none? || d2.head.cross? ? n : 0
+      inc2 = d1.head.none? || d1.head.cross? || d1.head.normal? ? n : 0
+      {inc1.to_f, inc2.to_f}
+    end
+
     # An arrow between two x on one row (`ComponentRoseArrow.drawInternalU`,
     # `:84-140`, and `drawDressing1`/`drawDressing2`, `:199-311`): `x0` its
     # left end, `w` the distance to its right end, `d1` the left end's
     # dressing and `d2` the right's. Returns the shaft and the marks, in
     # the order the oracle writes them: the left end's, the right's.
-    def self.between(x0 : Float64, w : Float64, y : Float64, d1 : ArrowEnd, d2 : ArrowEnd, strict : Bool) : { {Float64, Float64}, Array(Mark) }
+    # `drops`, the left and right ends' (A5d): each end's dressing is drawn
+    # at its tip moved down by its drop and rotated about the tip, the left
+    # by atan2(-inc1, w) and the right by atan2(inc2, w)
+    # (`ComponentRoseArrow.java:152-154, 212-265`).
+    def self.between(x0 : Float64, w : Float64, y : Float64, d1 : ArrowEnd, d2 : ArrowEnd, strict : Bool,
+                     drops : {Float64, Float64} = {0.0, 0.0}) : { {Float64, Float64}, Array(Mark) }
       start = 0.0
       len = w - 1
       pos1 = x0 + 1
@@ -126,22 +143,41 @@ module PlantUML::Render
         len -= 2 * CROSS
       end
 
+      inc1, inc2 = drops
       marks = [] of Mark
       # drawDressing1 (`:199-233`): the left end, pointing left.
       x = pos1
+      y1 = y + inc1
       if d1.circle
-        marks << Mark.new(MarkKind::Circle, [{x - THIN, y - CIRCLE_RISE}])
+        marks << Mark.new(MarkKind::Circle, [{x - THIN, y1 - CIRCLE_RISE}])
         x += DIAM / 2 + THIN unless d1.head.cross?
       end
-      dressing(marks, d1, x, y, 1.0, strict)
+      left = [] of Mark
+      dressing(left, d1, x, y1, 1.0, strict)
+      marks.concat(rotated(left, x, y1, Math.atan2(-inc1, w)))
       # drawDressing2 (`:235-270`): the right end, pointing right.
       x = pos2
+      y2 = y + inc2
       if d2.circle
-        marks << Mark.new(MarkKind::Circle, [{x + THIN, y - CIRCLE_RISE}])
+        marks << Mark.new(MarkKind::Circle, [{x + THIN, y2 - CIRCLE_RISE}])
         x -= DIAM / 2 + THIN
       end
-      dressing(marks, d2, x, y, -1.0, strict)
+      right = [] of Mark
+      dressing(right, d2, x, y2, -1.0, strict)
+      marks.concat(rotated(right, x, y2, Math.atan2(inc2, w)))
       { {x0 + start, x0 + start + len}, marks }
+    end
+
+    # Marks rotated by `theta` about (`cx`, `cy`), as `UPolygon.rotate` and
+    # `ULine.rotate` turn a dressing about its origin, the tip: x' = x cos -
+    # y sin, y' = x sin + y cos, y pointing down. A level arrow's marks come
+    # back as they were.
+    private def self.rotated(marks : Array(Mark), cx : Float64, cy : Float64, theta : Float64) : Array(Mark)
+      return marks if theta == 0.0
+      c, s = Math.cos(theta), Math.sin(theta)
+      marks.map do |mk|
+        Mark.new(mk.kind, mk.points.map { |(px, py)| {cx + (px - cx) * c - (py - cy) * s, cy + (px - cx) * s + (py - cy) * c} })
+      end
     end
 
     # One end's head at its tip `x`; `back` is +1 when the head's body

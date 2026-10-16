@@ -127,7 +127,7 @@ module PlantUML::Render
     def self.message(l : Prims, m : MessageDraw, p : Paints) : Nil
       ap = p.arrow(m.colour)
       marks(l, m.marks, ap)
-      l << DL::Line.new(m.shaft[0], m.y, m.shaft[1], m.y, m.dotted? ? ap.dotted : ap.shaft)
+      l << DL::Line.new(*m.line, m.dotted? ? ap.dotted : ap.shaft)
       m.label_box.try { |b| label_box(l, b) }
       m.labels.each { |label| text(l, label, fill: p.arrow_font) }
     end
