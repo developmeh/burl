@@ -1,0 +1,4 @@
+  q = <<-SQL
+    a < b AND c <> d
+    SQL
+  x < y

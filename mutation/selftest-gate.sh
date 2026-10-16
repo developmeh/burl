@@ -236,12 +236,12 @@ expect_eq 'kernel: an unreadable log is said' 'log not readable here (journalctl
 mkdir -p "$tmp/occ/src"
 printf 'def f\n      while i < b_mid.size || j < o_mid.size\nend\n' > "$tmp/occ/src/o.cr"
 expect_eq 'sites: each occurrence its own site' '< <#2/0' \
-  bash -c 'cd "$2"; s="$(grep -Hn "" src/o.cr | awk -f "$1/sites.awk")"; printf "%s/%s" "$(printf "%s\n" "$s" | grep CMP_BOUNDARY | cut -d: -f4 | tr "\n" " " | sed "s/ $//")" "$(printf "%s\n" "$s" | sort | uniq -d | grep -c .)"' _ "$here" "$tmp/occ"
+  bash -c 'cd "$2"; s="$(grep -Hn "" src/o.cr | awk -f "$1/mask.awk" -f "$1/sites.awk")"; printf "%s/%s" "$(printf "%s\n" "$s" | grep CMP_BOUNDARY | cut -d: -f4 | tr "\n" " " | sed "s/ $//")" "$(printf "%s\n" "$s" | sort | uniq -d | grep -c .)"' _ "$here" "$tmp/occ"
 # Two occurrences, two different trees -- each edit on its own `<` --
 # and a third that the line does not have refused, never quietly read as
 # the first. One case, because one count decides all three.
 expect_eq 'mutate: one tree per occurrence' 'while i <= b_mid.size || j < o_mid.size|while i < b_mid.size || j <= o_mid.size|MUTATE-FAILED token not found outside literals' \
-  bash -c 'm() { awk -v OP=CMP_BOUNDARY -v TOK="$1" -v LN=2 -f "$H/mutate.awk" "$F" 2>/dev/null | sed -n 2p | sed "s/^ *//"; }; H="$1"; F="$2"; c="$(awk -v OP=CMP_BOUNDARY -v TOK="<#3" -v LN=2 -f "$H/mutate.awk" "$F" 2>&1 >/dev/null)"; printf "%s|%s|%s" "$(m "<")" "$(m "<#2")" "$c"' _ "$here" "$tmp/occ/src/o.cr"
+  bash -c 'm() { awk -v OP=CMP_BOUNDARY -v TOK="$1" -v LN=2 -f "$H/mask.awk" -f "$H/mutate.awk" "$F" 2>/dev/null | sed -n 2p | sed "s/^ *//"; }; H="$1"; F="$2"; c="$(awk -v OP=CMP_BOUNDARY -v TOK="<#3" -v LN=2 -f "$H/mask.awk" -f "$H/mutate.awk" "$F" 2>&1 >/dev/null)"; printf "%s|%s|%s" "$(m "<")" "$(m "<#2")" "$c"' _ "$here" "$tmp/occ/src/o.cr"
 # Two survivors of one token on one line are two keys, and the writer's
 # token check reads `<#2` as `<`.
 git -C "$tmp/occ" init -q . && git -C "$tmp/occ" add -A \
@@ -256,6 +256,86 @@ expect_refusal 'sites: a repeated site refuses' 'appear more than once' \
 printf 'src/o.cr:2:CMP_BOUNDARY:<\nsrc/o.cr:2:CMP_BOUNDARY:<#2\n' > "$tmp/sites-uniq.txt"
 expect_ok      'sites: numbered occurrences pass' \
   mut_sites_unique_or_refuse "$tmp/sites-uniq.txt"
+
+# --- one definition of code: mask.awk (lane-mutmask) ----------------------
+#
+# sites.awk and mutate.awk read code through ONE mask, so a site exists
+# exactly when mutate.awk can apply it. Each fixture in
+# `fixtures/mask/` is one mechanism of that mask, shaped like the line at
+# e2962e7c that the two old definitions disagreed on. Each case asserts
+# the exact sites (line:token), that every one applies, and that each
+# gives a different tree. One mechanism per case, so neutering one goes
+# red in one place.
+#
+#     mprobe <fixture> [awk]  ->  "<line:token ...>|applied <ok>/<n>|trees <distinct>"
+mfix="$here/fixtures/mask"
+mprobe() {
+  local fx="$1" a="${2:-awk}" s n=0 ok=0 sums="" f ln op tok out
+  s="$(cd "$mfix" && grep -Hn '' "$fx" | "$a" -f "$here/mask.awk" -f "$here/sites.awk")"
+  while IFS=: read -r f ln op tok; do
+    [ -n "$f" ] || continue
+    n=$((n+1))
+    out="$(cd "$mfix" && "$a" -v OP="$op" -v TOK="$tok" -v LN="$ln" -f "$here/mask.awk" -f "$here/mutate.awk" "$f" 2>&1)"
+    case "$out" in *MUTATE-FAILED*) ;; *) ok=$((ok+1)) ;; esac
+    sums="$sums$(printf '%s' "$out" | cksum)
+"
+  done <<< "$s"
+  printf '%s|applied %s/%s|trees %s' "$(printf '%s\n' "$s" | cut -d: -f2,4 | tr '\n' ' ' | sed 's/ $//')" \
+    "$ok" "$n" "$(printf '%s' "$sums" | sort -u | grep -c .)"
+}
+# `<` and `>` INSIDE a string with \" escapes are not code; a `||`
+# BETWEEN two such strings is (tools.cr:1333/1419/1420, html_export.cr:425).
+expect_eq 'mask: escaped quotes in a string' '2:< 2:if 3:|||applied 3/3|trees 3' mprobe escaped-strings.txt
+# A char literal's closing quote is found by its escape, never the next
+# quote. Lines 1-3 have the shapes of the source lines that met it
+# (spell.cr:199 and :225, burl-ff F3; table_source.cr:181). A misread
+# quote mostly falls back to code, so on those lines alone the case
+# would pass with escapes neutered. Lines 4-6 are where the escape rules
+# alone decide: read without them, a stray quote pairs with the next `,`
+# and the `<` or `>` after it becomes code. No token repeats on a line,
+# so this case does not depend on `#k` numbering.
+expect_eq 'mask: char literals with escapes' '1:== 1:!= 1:&& 1:|| 2:unless 3:== 3:!= 3:&& 3:|||applied 9/9|trees 9' mprobe char-literals.txt
+# A percent literal is a literal; its #{} is code, once (footer.cr:245).
+expect_eq 'mask: percent literals' '1:< 1:if 2:|||applied 3/3|trees 3' mprobe percent-literals.txt
+expect_eq 'mask: interpolation is code' '1:< 1:|| 1:unless|applied 3/3|trees 3' mprobe interpolation.txt
+# A string that spans lines: its second line is not code.
+expect_eq 'mask: a string across lines' '3:<|applied 1/1|trees 1' mprobe multiline-string.txt
+# A heredoc body is not code, and the line after its terminator is.
+expect_eq 'mask: a heredoc' '4:<|applied 1/1|trees 1' mprobe heredoc.txt
+# `->` is a proc arrow, `class X < Y` inheritance and `def <=` an
+# operator's definition: none is a comparison. The case reads the sites
+# AND the edit of line 1, because the old reading edited the arrow
+# (`->=(x ...`) and left the comparison alone.
+arrow_probe() {
+  printf '%s|%s' "$(mprobe arrow-inheritance.txt)" \
+    "$(cd "$mfix" && awk -v OP=CMP_BOUNDARY -v TOK=">" -v LN=1 -f "$here/mask.awk" -f "$here/mutate.awk" arrow-inheritance.txt | sed -n 1p)"
+}
+expect_eq 'mask: arrow, inheritance, def <=' '1:> 3:<|applied 2/2|trees 2|  f = ->(x : Int32) { x >= 1 }' arrow_probe
+# The mask's state is per FILE: a heredoc left open at the end of one
+# file must not mask the next.
+expect_eq 'mask: state resets per file' 'reset-b.txt:1:CMP_BOUNDARY:<' \
+  bash -c 'cd "$2"; grep -Hn "" reset-a.txt reset-b.txt | awk -f "$1/mask.awk" -f "$1/sites.awk" | grep "^reset-b"' _ "$here" "$mfix"
+# lenovo-server's awk is mawk 1.3.4; these cases run gawk. Every
+# fixture's sites and edits must read the same under both. A missing
+# mawk is a failure, not a skip: a skip passes the case it exists for.
+# Both awks are named: a host whose `awk` IS mawk (lenovo) would
+# otherwise compare mawk with itself and pass. Every fixture in the
+# directory is read, not a list of them, and the reset pair is read
+# through the two-file pipeline that is its point.
+mawk_same() {
+  command -v mawk >/dev/null || { echo no-mawk; return; }
+  command -v gawk >/dev/null || { echo no-gawk; return; }
+  local fx n=0 pair
+  for fx in "$mfix"/*.txt; do
+    fx="${fx##*/}"; n=$((n+1))
+    [ "$(mprobe "$fx" gawk)" = "$(mprobe "$fx" mawk)" ] || { echo "differs: $fx"; return; }
+  done
+  [ "$n" -ge 9 ] || { echo "read $n fixtures, expected at least 9"; return; }
+  pair() { (cd "$mfix" && grep -Hn '' reset-a.txt reset-b.txt | "$1" -f "$here/mask.awk" -f "$here/sites.awk"); }
+  [ "$(pair gawk)" = "$(pair mawk)" ] || { echo "differs: the reset pair"; return; }
+  echo same
+}
+expect_eq 'mask: mawk reads it as gawk does' same mawk_same
 
 # The status reaches the caller and the output reaches the log -- the
 # two halves a redirect around the call swapped, which left every `rc`

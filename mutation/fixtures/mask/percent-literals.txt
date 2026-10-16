@@ -1,0 +1,2 @@
+  x = %(a < b > c) + %w(d < e) if p < q
+  %(move "#{title}" #{ARROW} #{parent || ROOT}#{SEP}esc)

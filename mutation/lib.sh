@@ -341,7 +341,16 @@ mut_run_with_deadline() {
   local started; started="$(date +%s)"
   mut_mem_write "$mem" "$started" "$every" 0 - 0 - ""
   setsid "$@" & local pid=$! pgid rc
-  pgid="$(ps -o pgid= -p "$pid" 2>/dev/null | tr -d ' ')"
+  # **The group is numbered by the child's pid** once setsid() has run in
+  # it, and until then the child is in OUR group. A group read with `ps`
+  # here could land before setsid() and name the caller's group, and the
+  # deadline's kill would then take the caller. So the group is $pid by
+  # construction, and every signal goes through mut_signal_group. That
+  # holds only with job control off, as in every caller here: with `set
+  # -m` the background child leads its own group, setsid(1) forks, $!
+  # exits at once, and the run would read as finished while the command
+  # ran on unwatched (burl-ff, measured).
+  pgid="$pid"
   while :; do
     kill -0 "$pid" 2>/dev/null || { wait "$pid"; echo $?; return 0; }
     now=$((SECONDS - t0))
@@ -364,7 +373,7 @@ mut_run_with_deadline() {
   # growing 50 MiB per 0.1 s, detected at 521 MiB, lived another 20 s
   # and reached 2,296 MiB. What the row needs is already in memory.tsv.
   if [ -n "$capped" ]; then
-    [ -n "$pgid" ] && kill -KILL "-$pgid" 2>/dev/null
+    mut_signal_group KILL "$pid"
     wait "$pid" 2>/dev/null
     { printf '# %s; killed at once, nothing sampled after\n' "$why"
       mut_mem_line "$mem"; } > "$readings" 2>/dev/null
@@ -372,11 +381,33 @@ mut_run_with_deadline() {
     return 0
   fi
   mut_group_readings "$pgid" "$why" "$mem" > "$readings" 2>/dev/null
-  [ -n "$pgid" ] && kill -TERM "-$pgid" 2>/dev/null
+  mut_signal_group TERM "$pid"
   sleep 2
-  [ -n "$pgid" ] && kill -KILL "-$pgid" 2>/dev/null
+  mut_signal_group KILL "$pid"
   wait "$pid" 2>/dev/null
   echo 124
+  return 0
+}
+
+# Signal the group mut_run_with_deadline made, numbered by its child's
+# pid, and never any other group. A child still shown in another group
+# has not run setsid() yet, and that group is the CALLER's. So it waits
+# for the child to join its own, at most 20 reads 0.1 s apart (about 2 s
+# unloaded; each read is a `ps`, so longer on a loaded box), and past
+# that signals the child alone and says so. A child `ps` no longer shows
+# has been reaped: its group, if it made one, outlives it while any
+# member is alive and its number is not reused meanwhile. Once the group
+# is empty the number is free, but pids are allocated cyclically up to
+# pid_max, so it cannot come round again in the seconds before the next
+# signal. -pid is ours or nobody's.
+mut_signal_group() {               # <SIG> <pid>
+  local g n=0
+  while g="$(ps -o pgid= -p "$2" 2>/dev/null | tr -d ' ')"; [ -n "$g" ] && [ "$g" != "$2" ] && [ "$n" -lt 20 ]; do
+    sleep 0.1; n=$((n + 1))
+  done
+  if [ -z "$g" ] || [ "$g" = "$2" ]; then kill -"$1" "-$2" 2>/dev/null; return 0; fi
+  echo "mutation: pid $2 is not in its own process group after 2 s (it is in $g); signalling it alone, never group $g" >&2
+  kill -"$1" "$2" 2>/dev/null
   return 0
 }
 

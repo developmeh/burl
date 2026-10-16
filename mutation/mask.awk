@@ -1,0 +1,161 @@
+# What counts as CODE on a line, and which occurrences of a token in it
+# qualify as a mutation site -- the ONE definition `sites.awk` and
+# `mutate.awk` both load (#532, plan 310, lane-mutmask):
+#
+#     awk -f mutation/mask.awk -f mutation/sites.awk
+#     awk -f mutation/mask.awk -f mutation/mutate.awk
+#
+# Because both scripts load this file, a site exists exactly when
+# mutate.awk can apply it. A second reading of what is code, in either
+# script, gives sites naming an occurrence mutate.awk cannot find
+# (NOT-APPLIED) and occurrences no site names (mutants never generated).
+#
+# Plain POSIX awk: lenovo-server's `awk` is mawk 1.3.4, the selftests
+# run gawk, and both must read this the same way (`selftest-gate.sh`
+# reads every fixture under gawk and mawk, and fails if either is missing).
+#
+# `mk_line(s)` returns `s` with every character that is not code -- the
+# inside of a string, char, percent or heredoc literal, and a comment --
+# replaced by a space. It is LENGTH-PRESERVING, so a column in the mask
+# is a column in the line, and an edit found in the mask can never land
+# inside a literal: an edit inside a literal always compiles, which
+# would read as a survivor.
+#
+# It carries state ACROSS lines (an open string, a percent literal's
+# nesting, a heredoc body), so a caller feeds it every line of a file in
+# order and calls `mk_reset()` at the start of each file. Interpolation
+# (`#{...}`) is code, with its own braces counted and one level of
+# string inside it masked.
+#
+# Not modelled, and so treated as code: regex literals (`/.../`), and
+# macro bodies. Both scripts see them identically, so they still agree.
+
+function mk_reset() {
+  MK_mode = ""; MK_close = ""; MK_open = ""; MK_depth = 0; MK_interp = 0
+  MK_in_i = 0; MK_ibraces = 0; MK_istr = 0; MK_hterm = ""; MK_hpend = 0
+}
+
+function mk_closer(c) {
+  if (c == "(") return ")"; if (c == "[") return "]"
+  if (c == "{") return "}"; if (c == "<") return ">"
+  return c
+}
+
+function mk_line(s,   n, i, c, nx, out, j, t, d, k, prev) {
+  n = length(s); out = ""
+  # A heredoc body is wholly literal, and so is its terminator line's
+  # leading whitespace; the terminator itself ends it.
+  if (MK_mode == "here") {
+    t = s; gsub(/^[ \t]+|[ \t]+$/, "", t)
+    if (t == MK_hterm) { MK_mode = ""; MK_hterm = "" }
+    for (i = 1; i <= n; i++) out = out " "
+    return out
+  }
+  for (i = 1; i <= n; i++) {
+    c = substr(s, i, 1); nx = substr(s, i + 1, 1)
+
+    # --- inside an interpolation: code, until its own closing brace ---
+    if (MK_in_i) {
+      if (MK_istr) {                         # a string inside #{...}
+        if (c == "\\") { out = out "  "; i++; continue }
+        if (c == "\"") MK_istr = 0
+        out = out " "; continue
+      }
+      if (c == "\"") { MK_istr = 1; out = out " "; continue }
+      if (c == "{") MK_ibraces++
+      if (c == "}") {
+        if (MK_ibraces == 0) { MK_in_i = 0; out = out " "; continue }
+        MK_ibraces--
+      }
+      out = out c; continue
+    }
+
+    # --- inside a string or percent literal ---
+    if (MK_mode == "str" || MK_mode == "pct") {
+      if (c == "\\") { out = out " "; if (i < n) out = out " "; i++; continue }
+      if (MK_interp && c == "#" && nx == "{") {
+        MK_in_i = 1; MK_ibraces = 0; MK_istr = 0; out = out "  "; i++; continue
+      }
+      if (MK_mode == "pct" && MK_open != MK_close && c == MK_open) MK_depth++
+      if (c == MK_close) {
+        if (MK_mode == "pct" && MK_depth > 0) MK_depth--
+        else MK_mode = ""
+      }
+      out = out " "; continue
+    }
+
+    # --- code ---
+    if (c == "#") { while (i <= n) { out = out " "; i++ }; break }
+    if (c == "\"") { MK_mode = "str"; MK_close = "\""; MK_open = "\""; MK_depth = 0; MK_interp = 1; out = out " "; continue }
+    if (c == "'") {
+      # A char literal: 'x', '\x', '\u{...}'. Its closing quote is found
+      # by the escape rules, never by the next quote -- '\'' and '\\'
+      # are where a regex reading went wrong.
+      j = i + 1
+      if (substr(s, j, 1) == "\\") {
+        if (substr(s, j + 1, 1) == "u" && substr(s, j + 2, 1) == "{") {
+          k = index(substr(s, j + 3), "}"); j = (k ? j + 2 + k : n)
+        } else j = j + 1
+      }
+      j = j + 1
+      if (substr(s, j, 1) == "'") { for (k = i; k <= j; k++) out = out " "; i = j; continue }
+      out = out c; continue                   # not a char literal after all
+    }
+    if (c == "%") {
+      # A percent literal is `%` then a delimiter, optionally after one
+      # of q Q w i r, with nothing between -- `a % b` is modulo. It must
+      # also start a value: the previous non-blank is not part of one.
+      prev = out; sub(/[ \t]+$/, "", prev); prev = substr(prev, length(prev), 1)
+      t = nx; d = substr(s, i + 2, 1); k = 1
+      if (t ~ /[qQwir]/ && d ~ /[(\[{<|]/) { k = 2; t = d }
+      if (t ~ /[(\[{<|]/ && prev !~ /[A-Za-z0-9_)\]}]/) {
+        MK_mode = "pct"; MK_open = t; MK_close = mk_closer(t); MK_depth = 0
+        MK_interp = (k == 1 || nx == "Q" || nx == "r")
+        for (j = 0; j <= k; j++) out = out " "; i = i + k; continue
+      }
+    }
+    if (c == "<" && nx == "<" && match(substr(s, i), /^<<[-~][A-Z][A-Za-z0-9_]*/)) {
+      MK_hterm = substr(s, i + 3, RLENGTH - 3); MK_hpend = 1
+    }
+    out = out c
+  }
+  # A heredoc opened on this line: its body starts on the next.
+  if (MK_hpend) { MK_hpend = 0; MK_mode = "here" }
+  return out
+}
+
+# Lines whose tokens are never sites: an operator DEFINITION (`def <=`,
+# `def ==`), where the token is a method name and not a comparison.
+function mk_line_skipped(raw) {
+  return raw ~ /^[ \t]*(private +|protected +)?(def|macro) +(self\.)?[<>=!\[]/
+}
+
+# The column of the `want`-th QUALIFYING occurrence of `tok` in the
+# masked line m (raw is the line itself), or 0. `mk_count` is how many
+# there are. A symbol token does not qualify inside a longer operator
+# (`<=>`, `<<`, `>>`, `=>`, `->`, `===`, `||=`, `&&=`); a word token does
+# not qualify inside a longer word, after `.`, `:` or `@`, or before `?`
+# or `!`; and the `<` of `class X < Y` is inheritance.
+function mk_find(m, raw, tok, want,   i, n, L, before, after, seen, inh) {
+  if (mk_line_skipped(raw)) return 0
+  n = length(m); L = length(tok); seen = 0
+  inh = (tok == "<" && raw ~ /^[ \t]*(private +)?(abstract +)?(class|struct) +[A-Z]/)
+  for (i = 1; i <= n - L + 1; i++) {
+    if (substr(m, i, L) != tok) continue
+    before = (i == 1) ? " " : substr(m, i - 1, 1)
+    after  = substr(m, i + L, 1); if (after == "") after = " "
+    if (tok == "if" || tok == "unless" || tok == "true" || tok == "false") {
+      if (before ~ /[A-Za-z0-9_.:@]/ || after ~ /[A-Za-z0-9_?!]/) continue
+    } else {
+      if (before ~ /[<>=!]/ || after ~ /[<>=]/) continue
+      if (tok == ">" && before == "-") continue
+    }
+    if (inh) { inh = 0; continue }
+    if (++seen == want) return i
+  }
+  return 0
+}
+function mk_count(m, raw, tok,   k) {
+  for (k = 0; mk_find(m, raw, tok, k + 1); k++) ;
+  return k
+}
