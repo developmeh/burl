@@ -25,8 +25,9 @@ module PlantUML::Render
     NUMBER_GAP =  4.0 # from the number's right edge to the lines
     NBSP       = "\u00A0"
 
-    # Each line, as the texts drawn on it, left to right.
-    getter lines : Array(Array(String))
+    # Each line, as the pieces drawn on it, left to right: a word of a
+    # wrapped line, or a run of one creole style (formal-spec 11).
+    getter lines : Array(Array(Creole::Piece))
     getter number : String?
 
     def initialize(@lines, @number)
@@ -70,12 +71,22 @@ module PlantUML::Render
     # as written (measured 2026-10-11, 1.2026.8: `A -> B : x \ny` draws
     # `x`, the box as wide as `x `; `x\n y` draws `y` 3.38 in; the same
     # for a self, edge or return label and a participant's name).
-    def self.trimmed(ctx : Context, piece : String) : {String, Float64}
-      return {piece, 0.0} if piece.includes?('\t')
-      return {piece.gsub(' ', ' '), 0.0} if !piece.empty? && piece.each_char.all?(' ')
-      s = piece.lstrip(' ')
-      lead = piece[0, piece.size - s.size]
-      {s.rstrip(' '), lead.empty? ? 0.0 : ctx.measure.width(lead, size(ctx))}
+    #
+    # A creole run is trimmed the same way, its blanks measured in its own
+    # size and style (11 S4: `x** b**` draws `b` 3.380 past the bold
+    # run's start; a run of blanks alone is drawn as U+00A0s).
+    def self.trimmed(ctx : Context, piece : Creole::Piece) : {String, Float64}
+      text = piece.text
+      return {text, 0.0} if text.includes?('\t')
+      return {text.gsub(' ', NBSP), 0.0} if !text.empty? && text.each_char.all?(' ')
+      s = text.lstrip(' ')
+      lead = text[0, text.size - s.size]
+      {s.rstrip(' '), lead.empty? ? 0.0 : width_of(ctx, piece.copy_with(text: lead))}
+    end
+
+    # A piece's width in its own size and style.
+    def self.width_of(ctx : Context, p : Creole::Piece) : Float64
+      ctx.measure.width(p.text, p.size, bold: p.bold, italic: p.italic)
     end
 
     def self.of(text : String?, index : Int32, ctx : Context, line : Int32) : MessageLabel?
@@ -88,11 +99,23 @@ module PlantUML::Render
         n, outer = padding(ctx)
         return nil if n == 0.0
         raise Refused.new("an unlabelled message under SequenceMessageMargin", line) unless outer
-        return new([] of Array(String), nil)
+        return new([] of Array(Creole::Piece), nil)
       end
       raw = text ? text.split("\\n") : [""]
+      base = size(ctx)
       wrap = wrap_width(ctx, line)
-      lines = wrap ? raw.flat_map { |l| wrapped(l, wrap, ctx, line) } : raw.map { |l| [l.empty? ? NBSP : l] }
+      lines = if wrap
+                # Creole under a wrap width is unmeasured.
+                raise Refused.new("creole in a wrapped label", line) if raw.any? { |l| Creole.markup?(l) }
+                raw.flat_map { |l| wrapped(l, wrap, ctx, line) }.map { |ws| ws.map { |w| Creole::Piece.new(w, size: base) } }
+              else
+                raw.map { |l| l.empty? ? [Creole::Piece.new(NBSP, size: base)] : Creole.pieces(l, base, "label", line) }
+              end
+      # A number is centred on lines of one height; on lines of mixed sizes
+      # where it goes is unmeasured.
+      if number && lines.any?(&.any?(&.size.!=(base)))
+        raise Refused.new("creole <size> in a numbered label", line)
+      end
       new(lines, number)
     end
 
@@ -133,7 +156,16 @@ module PlantUML::Render
     end
 
     def height(ctx : Context) : Float64
-      @lines.size * ctx.measure.line_height(MessageLabel.size(ctx)) + 2 * MessageLabel.padding(ctx)[0] + 2 * text_pad(ctx)
+      @lines.sum { |l| ascent(ctx, l) + descent(ctx, l) } + 2 * MessageLabel.padding(ctx)[0] + 2 * text_pad(ctx)
+    end
+
+    # A line's largest ascent and descent, over its pieces' sizes (11 S5).
+    private def ascent(ctx : Context, line : Array(Creole::Piece)) : Float64
+      line.max_of { |p| ctx.measure.ascent(p.size) }
+    end
+
+    private def descent(ctx : Context, line : Array(Creole::Piece)) : Float64
+      line.max_of { |p| ctx.measure.descent(p.size) }
     end
 
     # `skinparam padding N` (`TextPadding`): the text's block and the
@@ -147,8 +179,8 @@ module PlantUML::Render
       (n = @number) ? ctx.measure.width(n, MessageLabel.size(ctx), bold: true) + NUMBER_GAP + 2 * text_pad(ctx) : 0.0
     end
 
-    private def line_width(ctx : Context, line : Array(String)) : Float64
-      line.sum { |t| ctx.measure.width(t, MessageLabel.size(ctx)) }
+    private def line_width(ctx : Context, line : Array(Creole::Piece)) : Float64
+      line.sum { |p| MessageLabel.width_of(ctx, p) }
     end
 
     def width(ctx : Context) : Float64
@@ -160,26 +192,37 @@ module PlantUML::Render
     # baseline). Each line sits in the block of the widest one by
     # `align`: left, centred, or right (measured 2026-10-05: `two` over
     # `lines here`, centred at +18.486, right at +36.972).
+    #
+    # Creole (formal-spec 11): each line's baseline is the last line's,
+    # plus that line's largest descent, plus this one's largest ascent
+    # (S5); a run smaller than its line sits with its descent on the
+    # line's (S6); and each run starts where the last one's whole width
+    # ended, its own blanks included (S4).
     def runs(ctx : Context, x : Float64, top : Float64, align : String = "left") : Array(TextRun)
       m = ctx.measure
       pad = MessageLabel.padding(ctx)[0] + text_pad(ctx)
       x, top = x + pad, top + pad
-      lh = m.line_height(MessageLabel.size(ctx))
-      first = top + m.ascent(MessageLabel.size(ctx))
       runs = [] of TextRun
       if n = @number
+        # Lines of one size (`MessageLabel.of` refuses others): centred.
+        lh = m.line_height(MessageLabel.size(ctx))
+        first = top + m.ascent(MessageLabel.size(ctx))
         runs << TextRun.new(n, x, first + (@lines.size - 1) * lh / 2, m.width(n, MessageLabel.size(ctx), bold: true), MessageLabel.size(ctx), bold: true)
       end
       lx = x + number_width(ctx)
       block = @lines.max_of? { |l| line_width(ctx, l) } || 0.0
-      @lines.each_with_index do |texts, i|
-        slack = block - line_width(ctx, texts)
+      baseline = top
+      below = 0.0
+      @lines.each do |pieces|
+        baseline += below + ascent(ctx, pieces)
+        below = descent(ctx, pieces)
+        slack = block - line_width(ctx, pieces)
         tx = lx + (align == "right" ? slack : align == "center" ? slack / 2 : 0.0)
-        texts.each do |t|
-          w = m.width(t, MessageLabel.size(ctx))
-          drawn, dx = MessageLabel.trimmed(ctx, t)
-          runs << TextRun.new(drawn, tx + dx, first + i * lh, m.width(drawn, MessageLabel.size(ctx)), MessageLabel.size(ctx))
-          tx += w
+        pieces.each do |p|
+          drawn, dx = MessageLabel.trimmed(ctx, p)
+          y = baseline + below - m.descent(p.size)
+          runs << TextRun.new(drawn, tx + dx, y, MessageLabel.width_of(ctx, p.copy_with(text: drawn)), p.size, bold: p.bold, italic: p.italic)
+          tx += MessageLabel.width_of(ctx, p)
         end
       end
       runs

@@ -111,8 +111,12 @@ and 13 italic (T10, `h1`).
 
 ## Semantics
 
-**S1. One `<text>` per run.** A run is a maximal stretch of one style
-within one line. 1.2026.8 emits it as one `<text>`:
+**S1. One `<text>` per run.** A run is the text one command consumes (G3),
+or a stretch of plain text between commands, within one line. Two
+commands of one style side by side are two runs, not one:
+`x**a****b**` draws bold `a` and bold `b` (burl-ff's `p6`, 1.2026.8,
+2026-10-16). *Correction:* this line first said "a maximal stretch of one
+style", which would merge them. 1.2026.8 emits each run as one `<text>`:
 - `font-weight="700"` for bold;
 - `font-style="italic"` for italic;
 - `font-size` for the run's size.
@@ -1279,17 +1283,18 @@ A -> B : x**b **y
 
 ## Where burl differs
 
-At `669c396f`, before RND-2 draws anything:
+With CR-1+2 (lane-puml-creoledraw, on `38b1686e`, after creolegap):
 
 | form | 1.2026.8 | burl | status |
 |---|---|---|---|
-| `**`, `<size>`, `<b>`, `<i>`, a bullet line, in a label, note or participant name | drawn as S1-S7 | refused by name ("creole or an escape in a label / note / participant name") | CR-1 and CR-2 draw labels; CR-4 draws notes |
+| `**`, `//`, `<size>`, `<b>`, `<i>` in a label (a message, self-message, return or edge message) | drawn as S1-S7 | **drawn as 1.2026.8 draws it** (CR-1+2, `render/creole.cr`, `render/label.cr`; `spec/render_creole_spec.cr` against 26 of its SVGs). Refused: under a wrap width ("creole in a wrapped label") and a `<size>` in a numbered label ("creole <size> in a numbered label"), both unmeasured | done for labels |
+| the same in a note or participant name | drawn as S1-S7 | refused by name ("creole or an escape in a note / participant name") | CR-3 (displays and names), CR-4 (notes) |
 | a multi-line display `[ … ]` | drawn as S5, S7 and S8 | refused ("a multi-line participant name") | CR-3 |
-| `//italic//` in a label | italic | **drawn as written, slashes included: wrong** | creolegap refuses it; CR-1 and CR-2 draw it |
-| `\n<size:12>` in a box title | two lines, the second 12 pt | **drawn as written, 288 wide: wrong** | creolegap refuses it; CR-4 draws it |
+| `//italic//` in a label | italic | drawn italic (CR-1+2); before creolegap, drawn as written | done |
+| `\n<size:12>` in a box title | two lines, the second 12 pt | refused, "creole or an escape in a box title" (creolegap; drawn as written before it) | CR-4 draws it |
 | `\n` in a label, plain | lines as S5 | drawn, matching (T4 `L-nl`) | unchanged |
-| bold italic | its own face (S3) | not drawn | refused until measured |
-| bullets, numbered lists, rules | as G2 | refused | outside C4's subset |
+| bold italic | its own face (S3) | refused, "creole bold italic in a label" | refused until measured |
+| bullets, numbered lists, rules | as G2 | refused; a bullet line in a label is "a creole bullet in a label" | outside C4's subset |
 
 **Text art** keeps refusing every creole form. Its oracle is 1.2026.3,
 whose text art draws `//W//` as written (09's creolegap transcript), and

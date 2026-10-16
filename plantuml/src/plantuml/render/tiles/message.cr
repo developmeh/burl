@@ -232,9 +232,10 @@ module PlantUML::Render
 
     def self.label(label : String?, line : Int32) : Nil
       return unless label
-      # `\n` as the line break it is, so `//` either side of one is not a
-      # pair (`DiagramChecks::CREOLE`).
-      raise Refused.new("creole or an escape in a label", line) if DiagramChecks.creole?(label.gsub("\\n", "\n"))
+      # Each `\n` line on its own, so `//` either side of one is not a pair:
+      # the subset of formal-spec 11 is drawn, and the rest is refused by
+      # the names `Creole.pieces` gives it.
+      label.split("\\n").each { |l| Creole.pieces(l, MessageLabel::SIZE, "label", line) }
       raise Refused.new("creole strike-through, a heading or a separator in a label", line) if DiagramChecks.creole_marks?(label, DiagramChecks::LineMarks::Block)
     end
   end
