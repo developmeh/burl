@@ -30,8 +30,19 @@ module Burl
 
     # The two counts `.carries` takes, read the way the Save As hint
     # reads them: both conflict queues, and the shortcut rows.
+    #
+    # A queue's table is asked for first. `burl-backend snapshot` reads
+    # its source without migrating it, and a file older than a queue has
+    # no table for it and so no conflicts in it: schema 0 has neither
+    # (cli_spec, "copies a schema-0 file as it stands").
     def self.carry_counts(db : Database) : Tuple(Int32, Int32)
-      {db.pending_conflict_count + db.write_conflict_count, Strip.shortcut_count(db.db)}
+      merge = table?(db, "merge_conflicts") ? db.pending_conflict_count : 0
+      write = table?(db, "write_conflicts") ? db.write_conflict_count : 0
+      {merge + write, Strip.shortcut_count(db.db)}
+    end
+
+    private def self.table?(db : Database, name : String) : Bool
+      db.db.scalar("SELECT count(*) FROM sqlite_schema WHERE type = 'table' AND name = ?", name).as(Int64) > 0
     end
   end
 end

@@ -1620,12 +1620,19 @@ module Burl
     # attachments`, and it is this module's one-rule-instead-of-two: see
     # its header on why every flag here takes a value.
     #
-    # **The source is opened read-only in every sense that matters.**
-    # `with_database` runs `Migrate.run`, which is the price of opening
-    # any `.burl` and is paid identically by `burl-backend open`; past
-    # that, publishing is a `VACUUM INTO` out of a read transaction and
-    # the strip happens on the copy. Nothing here can delete an
-    # attachment, which was the owner's explicit requirement.
+    # **The source is never written.** It is opened with
+    # `Database.open_reader` rather than `with_database`, because
+    # `Database.open` migrates an older schema and then saves, and the
+    # save prunes checkpoints: the snapshot would change the file it copies
+    # (cli_spec, "leaves an older-schema source byte-identical"). So a copy
+    # of an older file keeps that schema, its roots and its checkpoints,
+    # and the next burl to open the copy migrates it. `query_only: false`
+    # because SQLite refuses `VACUUM INTO` under `query_only`, although it
+    # writes only the new file. `checkpoint_on_close: false` because a
+    # source a crash left with WAL frames would otherwise be rewritten when
+    # this handle closes; `.open_reader` says how. The strip runs on the
+    # copy, so nothing here can delete an attachment, which was the owner's
+    # explicit requirement.
     private def self.snapshot(argv : Array(String), stdout : IO, stderr : IO) : Int32
       positional, flags = options(argv, %w[without-attachments])
       return usage(stderr) unless positional.size == 2
@@ -1641,7 +1648,8 @@ module Burl
         raise Import::Refused.new("#{destination} already exists; snapshot never overwrites")
       end
 
-      with_database(path) do |db|
+      db = Database.open_reader(path, query_only: false, checkpoint_on_close: false)
+      begin
         report = without ? db.publish_stripped_snapshot_to(destination) : begin
           db.publish_snapshot_to(destination)
           nil
@@ -1652,6 +1660,8 @@ module Burl
         # `file_chunks`.
         conflicts, shortcuts = Serve.carry_counts(db)
         render_snapshot(path, destination, report, stdout, shortcuts, conflicts)
+      ensure
+        db.close
       end
     end
 

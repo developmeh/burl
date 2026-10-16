@@ -108,7 +108,9 @@ assistant: *burl-mcp*(1) offers no tool that merges or resolves.
 
 *snapshot* _PATH_ _DESTINATION_ [*--without-attachments=*(*true*|*false*)]
 	Write a whole *.burl* to _DESTINATION_, which must not already
-	exist. Never modifies _PATH_. *--without-attachments=true* leaves
+	exist. Never modifies _PATH_, so a snapshot of an older-schema file
+	keeps that schema; the next burl to open the copy brings it up to
+	date. *--without-attachments=true* leaves
 	every embedded attachment's bytes behind, keeping a handle for
 	each -- name, size and content hash -- and compacts what that
 	frees (ADR-0037). Use *absent* and *rehydrate* on the result.
