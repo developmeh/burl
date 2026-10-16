@@ -1,0 +1,59 @@
+# Writing in a note
+
+[Guide](README.md)
+
+How to edit a note's body: the formats, the reading view and editor, and the helpers that work on text. The terms body, reading view, footer chip and context column are explained in [the parts of the window](notebooks-and-tree.md#the-parts-of-the-window). For anyone writing in the desktop app.
+
+## Formats
+
+Each note has one format, chosen from right-click > **Format:** (see [notebooks and the tree](notebooks-and-tree.md)).
+
+| Format | Use |
+|---|---|
+| markdown | The default: headings, lists, tables, fenced code, checkboxes, images, quotes |
+| plain | Text shown as typed |
+| todotxt | The menu's name for todo.txt: a task list, one task per line; see [tasks](tasks.md) |
+| richtext | Bold, italic, red and blue text, set with toolbar buttons while editing |
+| code | Syntax highlighted by file extension |
+
+Fenced code blocks in markdown are highlighted too (Crystal, Python, SQL, Nix, shell, C and C++, CSS, Go, Rust, JavaScript and TypeScript, Java, HTML, XML and SVG).
+
+## Reading view and editor
+
+A note opens in the reading view. Click in the text to place a caret there and start editing, or press Ctrl/Cmd+E. In the reading view a click gives a gray caret: arrows and Shift+arrows select, and Ctrl/Cmd+C copies the source text. Escape returns to the tree. The footer chip shows `nav` when the keys go to the tree and `src` when they go to the text.
+
+The editor supports several carets: Ctrl/Cmd+D selects the current word, and each further press adds the next occurrence; Ctrl/Cmd+click adds a caret. Escape collapses to one caret. Tab and Shift+Tab indent and outdent selected lines.
+
+In the reading view, click a table cell to edit it (Tab and Shift+Tab walk the cells, Enter commits, Escape abandons).
+
+## Find in note, and Find
+
+Ctrl/Cmd+F (Find in note) opens a bar over the note showing "k of n" matches. Enter and Shift+Enter step through them, **Aa** (Alt+C) toggles case, and **all notes...** hands the query to [search](search.md).
+
+Ctrl/Cmd+G opens **Find** (the F10 menu's name for it): type a title to jump to that note, `#12` for note number 12, or `:40` for line 40 of the open note.
+
+## Reflow
+
+While editing, the REFLOW section of the context column wraps the selected text to a column (72 by default) or unwraps it.
+
+## Tab width and wrapping
+
+Tab width (1 to 8) and wrapping (the window width, or 60, 80 or 100 columns) are settings; see [settings and command line](settings-and-command-line.md).
+
+## Spellcheck
+
+With a dictionary available, right-click a word for suggestions or **Add to dictionary**. The **Dictionary (N)** entry in the F10 menu lists the words you added so you can forget them. Without a dictionary, burl runs with no spellcheck.
+
+## Drop a file into a note
+
+Drag a file onto the window. burl attaches it and writes `![name](name)` into the note; see [attachments](attachments.md).
+
+## Questions this page answers
+
+- Which note formats exist, and how do I change one?
+- How do I start editing, and how do I stop?
+- How do I edit several places at once?
+- How do I search inside one note?
+- How do I jump to a note by title or number?
+- How do I turn on or use spellcheck?
+- How do I make text bold in a note?

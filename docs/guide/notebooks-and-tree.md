@@ -1,0 +1,73 @@
+# Notebooks and the note tree
+
+[Guide](README.md)
+
+This page covers creating, opening and saving a burl notebook, and arranging the notes inside it. It is for anyone using the desktop app (`burl-ui`).
+
+A notebook is one `.burl` file. Inside it, notes form a tree, and every note is both a folder (it can hold child notes) and a document (it has a body).
+
+## The parts of the window
+
+- The **tree pane** is the left column: one row per note, nested by parent.
+- The **body** is the selected note's text, in the main pane. It shows as the **reading view** (formatted text you can click) until you start editing; the **editor** is the same text as typed source.
+- The **gutter** is the narrow strip left of the body text, where marks for remarks and changed lines appear.
+- The **context column** is the right-hand column. Its sections have capitalized names, such as BACKLINKS, ATTACHMENTS, TODO, ANNOTATIONS, GUIDANCE and SEARCHES, and show only what applies to the open note.
+- The **footer** is the strip along the bottom. It holds the menu button, the time of the last save, and **chips**: small labels such as `read-only`, `nav` or `src`, and `changes`.
+
+## Open, create and save
+
+Press F10 (or click the footer's menu button) and pick **New database...**, **Open database...**, **Save** or **Save as...** (the menu says "database" where this guide says notebook). The keys are Ctrl/Cmd+N, Ctrl/Cmd+O and Ctrl/Cmd+S; see [keyboard shortcuts](keyboard.md).
+
+- `burl-ui notes.burl` opens that file, and creates it with a small demo tree if it does not exist.
+- `burl-ui` with no file starts an in-memory notebook. **Save as...** gives it a file and you keep editing there.
+- **Open recent >** lists the last eight notebooks.
+- Edits autosave on an interval, and quitting saves. Both are settings; see [configure burl](../how-to/configure-burl.md).
+
+## Make, rename and move notes
+
+Select a row in the tree on the left, then:
+
+| Do this | Key |
+|---|---|
+| New sibling note | Enter |
+| New child note | Shift+Enter |
+| Rename | F2 |
+| Delete | Delete or Backspace |
+| Nest under the note above / move out | Tab / Shift+Tab |
+| Reorder among siblings | Alt+Up / Alt+Down |
+
+The same actions (New sibling, New child, Rename, Delete) are in the right-click menu on a row. To move a note anywhere else, press and hold on its row for about a third of a second, then drag it. Dropping outside the tree moves nothing.
+
+Arrow keys walk the tree; Alt+Left goes back through the notes you reached by following links.
+
+## Undo
+
+Ctrl/Cmd+Z undoes the last delete, create, rename, move or archive. Ctrl/Cmd+Shift+Z or Ctrl/Cmd+Y redoes it. The footer says "nothing to undo" when there is nothing to undo.
+
+## Archive a note
+
+Right-click a row and choose **Archive**. burl asks first, because the note moves under a single **Archive** section at the top of the tree and becomes read-only. Archiving a note makes only that note read-only; its children stay editable. Drag a note out of the Archive to restore it. Searches skip archived notes unless you turn on the `archived` toggle (see [search](search.md)).
+
+## Note format and icon
+
+Right-click a row and choose **Format:** to pick plain, markdown, todotxt (the menu's name for todo.txt), richtext or code. See [writing](writing.md) for what each does.
+
+Choose **Icon...** (or Ctrl/Cmd+I) to give the note a marker symbol: `.`, `*`, `+`, `-`, `!`, `?`, `#` or `@`.
+
+## Read-only notebooks
+
+A `read-only` chip in the footer means the selected note is archived, the file was written by a newer burl, or another program holds the notebook. In the last case the footer counts "waiting N s" and the notebook becomes writable in place when the other program lets go. If another program (such as an assistant, see [AI assistants](ai-assistants.md)) changes the notebook while it is open, the footer says "changed by another program - reloaded".
+
+## Open a notebook from a link
+
+`burl-ui` accepts a `burl://` link as its argument. `burl://open/PATH` opens that file, or raises the window that already has it. `burl://note/ID` goes to a note in a running notebook. Clicking such a link works on macOS, and on Linux after `burl-register-desktop` (see the [README](../../README.md#install)). See [settings and command line](settings-and-command-line.md) for the command line.
+
+## Questions this page answers
+
+- How do I start a new notebook, or open one?
+- How do I make a note inside another note?
+- How do I move or reorder notes?
+- Can I undo a delete?
+- What does Archive do, and how do I get a note back?
+- Why does the footer say `read-only`?
+- What is the `.burl` file?

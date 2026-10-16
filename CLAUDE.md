@@ -10,8 +10,9 @@
 - **Work** (note 177) carries how work gets *done*: the fleet and its
   roles, the worklist, briefing, verification, goldens, instruments,
   trailers, merging and releases, and the MCP server's rules. Its
-  children are *Handoffs* (60, with *Open*, note 61, the live worklist),
-  *Plans* (62) and *Tooling for others* (110).
+  children are *Handoffs* (60),
+  *Plans* (62), *Tooling for others* (110) and *Docs* (522, which tracks
+  the README, the guide, the man pages and CONTRIBUTING).
 
 The coordinator is the tech lead between the two and reads both. The
 full reasoning behind every rule — what this file used to hold, verbatim
@@ -32,7 +33,7 @@ code, trust the ADR and the code.
 
 Open work is the sr.ht tracker `burl`
 (<https://todo.sr.ht/~ninjapanzer/burl>); `hut` is on `PATH` and
-authenticated. The README's
-[Where work is tracked](README.md#where-work-is-tracked) and
-[Verifying a change](README.md#verifying-a-change) are the command
+authenticated. CONTRIBUTING.md's
+[Where work is tracked](CONTRIBUTING.md#where-work-is-tracked) and
+[Verifying a change](CONTRIBUTING.md#verifying-a-change) are the command
 reference.

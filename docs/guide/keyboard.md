@@ -1,0 +1,199 @@
+# Keyboard
+
+Every shortcut in burl, grouped by where it works. Ctrl/Cmd means Cmd on macOS and Ctrl elsewhere (Ctrl also works on macOS). Which keys work depends on where the keyboard focus is: the tree pane, a note's body, the reading view or a dialog; [the parts of the window](notebooks-and-tree.md#the-parts-of-the-window) defines these terms. F10, then Help, shows the same list inside burl.
+
+## Everywhere
+
+| Keys | What it does |
+|------|--------------|
+| Ctrl/Cmd+Q | Quits from any screen. |
+| F10 | Opens the File menu. Works when the tree or the reading view has the keyboard. |
+| Ctrl/Cmd+S | Saves now. Works in the tree and in the body editor. |
+| Ctrl/Cmd+F | Opens Find in note. Works in the tree and in the body editor. |
+| Escape | Steps back one layer: closes the dialog, panel or bar in front, or leaves the editor. |
+
+## The tree
+
+| Keys | What it does |
+|------|--------------|
+| Up, Down | Move the selection to the previous or next row. Holding repeats. |
+| Left | Collapses the selected note. |
+| Right | Expands the selected note. |
+| Alt+Up, Alt+Down | Move the selected note up or down among its siblings. |
+| Alt+Left | Goes back to the note you followed a link from. There is no forward. |
+| Enter | Adds a new note after the selected one and starts naming it. |
+| Shift+Enter | Adds a new note inside the selected one. |
+| Delete, Backspace | Deletes the selected note. |
+| Tab | Indents the selected note, making it a child of the sibling above. |
+| Shift+Tab | Outdents the selected note, moving it up beside its parent. |
+| F2 | Renames the selected note. Enter keeps the new title; Escape cancels. |
+| Escape | Abandons a half-finished drag, cancels an attachment removal or archive that is waiting for confirmation, or closes the search drawer. |
+| Ctrl/Cmd+E | Edits the body of the selected note. |
+| Ctrl/Cmd+Z | Undoes the last change to the tree. |
+| Ctrl/Cmd+Shift+Z, Ctrl/Cmd+Y | Redoes it. |
+| Ctrl/Cmd+I | Opens the icon picker for the selected note. |
+| Ctrl/Cmd+G | Opens Find: a quick jump to a note by title or number. |
+| Ctrl/Cmd+Shift+F | Opens the search drawer. |
+| Ctrl/Cmd+T | Opens the task list across the whole notebook. |
+| Ctrl/Cmd+, | Opens Settings. |
+| Ctrl/Cmd+O | Opens a notebook. |
+| Ctrl/Cmd+N | Starts a new notebook. |
+
+## Editing a note's body
+
+Ctrl/Cmd+E, a click on the body text, or Enter in the reading view starts editing. Escape leaves.
+
+Navigation keys:
+
+| Keys | What it does |
+|------|--------------|
+| Left, Right | Move the caret one character. |
+| Ctrl/Cmd+Left, Ctrl/Cmd+Right | Move the caret one word. |
+| Up, Down | Move the caret one wrapped line. |
+| Home, End | Move to the start or end of the wrapped line. |
+| Alt+Left | Goes back to the note you followed a link from. |
+
+Selection keys:
+
+| Keys | What it does |
+|------|--------------|
+| Shift+arrows, Shift+Home, Shift+End | Extend the selection from the caret. |
+| Ctrl/Cmd+Shift+Left, Ctrl/Cmd+Shift+Right | Extend the selection one word. |
+| Ctrl/Cmd+A | Selects the whole body. |
+
+Multiple carets:
+
+| Keys | What it does |
+|------|--------------|
+| Ctrl/Cmd+D | Selects the word under the caret; each further press adds a caret at the next occurrence of the selected text. |
+| Ctrl/Cmd+click | Adds a caret where you click. |
+| Escape | With several carets, drops back to one. A second Escape leaves the editor. |
+
+Editing keys:
+
+| Keys | What it does |
+|------|--------------|
+| Enter | Inserts a newline. |
+| Tab, Shift+Tab | Indent or outdent the selected lines. |
+| Backspace, Delete | Delete a character. On a link, the first press selects the whole link. |
+| Ctrl/Cmd+Z | Undoes. |
+| Ctrl/Cmd+Shift+Z, Ctrl/Cmd+Y | Redoes. |
+| Ctrl/Cmd+C, Ctrl/Cmd+X, Ctrl/Cmd+V | Copy, cut and paste. |
+| Ctrl/Cmd+Enter | In a remark box, adds the remark. |
+| Ctrl/Cmd+S | Saves now. In the guidance box, saves the guidance and stays in it. |
+
+Links:
+
+| Keys | What it does |
+|------|--------------|
+| Ctrl/Cmd+Enter | Follows the link under the caret. |
+| [[ | Typing two opening brackets opens a list of notes to link to. |
+| Down, Up | Move through that list. |
+| Enter | Inserts the highlighted link. |
+| Escape | Closes the list and keeps what you typed. |
+
+## Reading view
+
+A click in a note's reading view (the `nav` chip in the footer) puts a gray caret under the pointer. The text now has the keyboard and the tree's highlight dims, until Escape or a click on the tree. A link, an image or a checkbox still acts on a single click. In a todo.txt matrix a click selects a task's whole line, and a drag still moves it.
+
+| Keys | What it does |
+|------|--------------|
+| Left, Right, Up, Down | Move the caret. |
+| Home, End | Move to the start or end of the line. |
+| Shift+arrows, Shift+Home, Shift+End | Select. A drag selects too. |
+| Ctrl/Cmd+Left, Ctrl/Cmd+Right | Step by word; add Shift to select by word. |
+| Ctrl/Cmd+C | Copies the selection as its source, markup included. |
+| Ctrl/Cmd+Shift+C | Copies the line under the caret as an embed reference. |
+| Enter, double-click | Edits the note with the caret, or the selection, where it was. |
+| Escape | Drops the caret and gives the keyboard back to the tree. |
+
+## Find in note, Find, Search
+
+Find in note:
+
+| Keys | What it does |
+|------|--------------|
+| Ctrl/Cmd+F | Opens a find bar over the open note. Pressed again in the bar, it closes the bar. |
+| Enter, Shift+Enter | Jump to the next or previous match. |
+| Alt+C | Switches case sensitivity on or off. |
+| Ctrl/Cmd+Shift+F | In the bar, widens the search to every note. |
+| Escape | Closes the bar. |
+
+Find (Ctrl/Cmd+G):
+
+| Keys | What it does |
+|------|--------------|
+| Ctrl/Cmd+G | Opens Find: type a title to search, #28 for note 28, or :28 for line 28 of the open note. |
+| Up, Down | Move through the results. |
+| Enter | Opens the highlighted result. |
+| Tab | Cycles the scope chips. |
+| Escape, Ctrl/Cmd+F, Ctrl/Cmd+G | Close it. |
+
+Search:
+
+| Keys | What it does |
+|------|--------------|
+| Ctrl/Cmd+Shift+F | Opens the search drawer; pressed again, closes it. |
+| Enter | Runs the search. |
+| Tab | Moves between the field and the filter chips. |
+| Backspace | On an empty field, removes the last chip. |
+| Up, Down, Enter, Escape | In an open filter list: move, accept, cancel. |
+| Escape | Closes the drawer. |
+
+## todo.txt notes
+
+| Keys | What it does |
+|------|--------------|
+| Ctrl/Cmd+T | Opens the task list; pressed again, closes it. |
+| Up, Down | Move through the tasks. |
+| Enter | Opens the highlighted task. |
+| Tab, Shift+Tab | Move to the next or previous filter. |
+| Enter, Escape | In the key:value panel or the view query field: commit or cancel. |
+| Escape | Closes the task list. |
+
+The matrix and calendar views have no keys; use the mouse.
+
+## Tables
+
+| Keys | What it does |
+|------|--------------|
+| Enter | Keeps the edit to the cell. |
+| Escape | Cancels it. |
+| Tab, Shift+Tab | Move to the next or previous cell. |
+| Left, Right, Home, End | Move within the cell; Shift selects. |
+| Ctrl/Cmd+Left, Ctrl/Cmd+Right | Move by word. |
+| Ctrl/Cmd+V | Pastes as a single line. |
+
+## Dialogs and pickers
+
+| Keys | What it does |
+|------|--------------|
+| Escape | Closes the dialog, menu or panel in front. In Settings, it closes an open dropdown first. |
+| Up, Down, Enter | Move and choose in the file browser, icon picker and Import from a copy lists. Enter also accepts the Copy offer for an SVG attachment. |
+| Ctrl/Cmd+Enter | In a save or export file browser, confirms the destination. |
+| Tab, Left, Right | In the export file browser, Tab moves between the name and the links choice, and Left and Right pick relative or absolute links. |
+| =, - | In Settings, make the font bigger or smaller. |
+| Up, Down | In Settings, scroll the form. |
+| M, T, E | In the conflicts panel: keep mine, take theirs, edit by hand. |
+| Left, Up, Right, Down | In the conflicts panel, move to the previous or next conflict. |
+| 0, 1, 2... | In a line conflict, take mine (0) or that numbered candidate. |
+| Delete | In the spelling dictionary, forgets the highlighted word. |
+| Ctrl/Cmd+Left, Ctrl/Cmd+Right | In the theme editor, move to the previous or next color slot. |
+| Ctrl/Cmd+A, Ctrl/Cmd+C, Ctrl/Cmd+X, Ctrl/Cmd+V | In any single-line field: select all, copy, cut and paste. |
+
+## Mouse
+
+| Gesture | What it does |
+|------|--------------|
+| Click a row | Selects it. The disclosure triangle expands or collapses it. |
+| Double-click a row | Renames the note. |
+| Press, hold and drag a row | Moves the note to a new parent or position. Escape cancels. |
+| Right-click a row | Opens the row's menu. |
+| Right-click the body | Opens spelling suggestions. |
+| Click the body text | Puts a caret there. Double-click a word to select it, and drag to select a range. |
+| Shift+click | Extends the selection to the pointer. |
+| Ctrl/Cmd+click | Adds a caret in the body editor. |
+| Click a table cell | Starts editing the cell. |
+| Wheel | Scrolls the pane, list or panel under the pointer. |
+| Double-click a file | Opens it in the file browser or the Import from a copy list. |
+

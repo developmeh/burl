@@ -526,6 +526,27 @@ entries it was written in.
 
 ## Gotchas that survive
 
+- **`fuser` is not installed on this machine** (re-checked 2026-10-15:
+  `command -v fuser` finds nothing). A probe that uses it prints
+  `command not found`, which reads exactly like a negative result. Match
+  the file's inode in `/proc/locks` instead.
+- **`grep` is a shell function in a Claude Code shell** (re-checked
+  2026-10-15: `type grep` says "grep is a function"). It routes to a
+  different regex engine. Simple patterns agree with the real grep;
+  bracket, anchor and alternation patterns can disagree, and they fail
+  toward no match. Use `command grep` in anything whose result you will
+  report. Scripts run as `bash foo.sh` get the real grep.
+- **`TMPDIR=` on the command line does nothing for a `nix build`.** The
+  daemon socket is present, so builds run in the daemon's environment.
+  Moving build temp to tmpfs means configuring the daemon.
+- **Two bare `crystal spec` runs at once share one binary path**
+  (`~/.cache/crystal/crystal-run-spec.tmp`). The loser prints "you've
+  found a bug in the Crystal compiler" and runs zero examples. Give every
+  bare `crystal spec` its own `CRYSTAL_CACHE_DIR`. (Measured 2026-09-26.)
+- **`burl_note_append` puts one blank line between the old text and the
+  new**, so a file mirrored into a note in chunks gains a line at every
+  seam unless each chunk is cut at a blank line. Compare `line_count`
+  with `wc -l` to check.
 - **A hyphen in an unquoted PlantUML participant name changes the
   diagram's *type*** (#339). Every sequence arrow contains at least one
   `-`, so `Foo-Bar -> Baz` is indistinguishable from `Foo` linked to
