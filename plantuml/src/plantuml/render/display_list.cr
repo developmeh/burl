@@ -275,6 +275,10 @@ module PlantUML::Render
     # lifeline group, or in the body after every head and footbox.
     class Sink
       getter body = [] of Prim
+      # Drawn after the boxes and the group bodies, before the first
+      # lifeline: 1.2026.8 draws a note's connector there as well as in
+      # the body (A13b).
+      getter before_lifelines = [] of Prim
       @after_lifeline = {} of Int32 => Array(Prim)
 
       def after_lifeline(column : Int32) : Array(Prim)

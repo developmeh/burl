@@ -699,9 +699,58 @@ before and draws exactly as if written under it (T166: the same SVG).
   group (the frame 8 wide of 1.2026.8); a note on a self-message in a
   diagram with a box (the margins it grows, unmeasured); a second note on
   an edge message (1.2026.8 keeps the canvas, the shard grows it: 237
-  wide where the oracle has 96, probe d3). `note top` and
-  `note bottom` draw a dashed connector and move the arrow, unmeasured
-  beyond that, and are refused by name.
+  wide where the oracle has 96, probe d3).
+
+**A note above or below a message** (A13b, T168). `note top` and `note
+bottom` against a message or a self-message wrap its tile in
+`CommunicationTileNoteTop`/`Bottom` (`TileBuilder.java:117-120 @
+149874a`; `CommunicationTileNoteBottomTopAbstract.java`). Measured on the
+jar, 2026-10-16, over 65 probes (t00-t26, u01-u20, x00-x17):
+- **The row** is the message, `spacey` 10, and the note, stacked
+  (`getPreferredHeight`, `:88-92`): the note under the message for
+  `bottom`, over it for `top`, the message then drawn the note's height
+  plus 10 lower (t01: a 31.706 message and a 37.706 note make a row
+  79.412 tall; t02 draws the arrow at 123.48 where it had 75.774).
+- **The note** starts at the message tile's `getMinX`
+  (`getNotePosition`, `:105-108`): its leftmost lifeline, whichever way
+  the arrow points (t03), and a self-message's loop's left edge (t07,
+  t20). It is the folded `NOTE` whatever is written
+  (`getComponent`, `:94-99`; an hnote or rnote draws the fold, t17, t24).
+  It grows the canvas (`getMaxX`: the message's or the note's right,
+  t05) and the frame of a group around it (t14), and pushes no column
+  (`addConstraints` is the message's).
+- **The connector** (`drawU`, `drawLine`, `:96-103`): a line, `UStroke(2,
+  2, 1)` in the diagram's `LineColor` (#181818; `ArrowColor`,
+  `sequenceLifeLineBorderColor` and `monochrome` leave it, u01-u03),
+  from the middle of the message's `getMinX`..`getMaxX` at its contact
+  (`getContactPointRelative`; a self-message's is 2.5 below the plain
+  arrow's, `ComponentRoseSelfArrow.getYPoint` `:310-314`) to the note's
+  middle, `paddingY` 5 into a note below and 10 short of the bottom of a
+  note above. 1.2026.8 writes it twice, the same, once after the boxes
+  and the group bodies before the first lifeline, and once after the
+  note (t01, t14, t25).
+- **On an edge message** the position is overridden like any other
+  (`MessageExo.overrideNotePosition`): drawn beside the participant, away
+  from the edge (t12).
+- **Still refused by name**: a second note on such a message, of any
+  position, or a `top`/`bottom` note on a message that already has one
+  (1.2026.8 wraps the wrapper; a second `bottom` starts its line at the
+  inner tile's contact, where no arrow is, t10, t11); an hnote or rnote
+  (the shard sizes their own padding, unmeasured); one on a creating
+  message (`getPoint2` reads the created head, the row the head's height,
+  t15); one on a `&` row (t18, already refused as a parallel member
+  after a row); a note above a message any lifeline event attaches to,
+  `!!` included: 1.2026.8 leaves what the row anchors (a bar's start,
+  the cross) at the unmoved arrow while the arrow moves down (u09: the
+  bar from 75.774, the arrow at 123.48; x10: the cross at 75.774).
+
+**A note on a message whose `!!` destroys a participant** (A13c, T168)
+is drawn as on any other message, and the `!!` cuts the lifeline at the
+bottom of the row the note makes: `top + max(message, note)` beside it
+(x01: 89.774 for a 37.706 note on a 31.706 message, which is the 6 lower
+that kept it refused; x16: 125.186 under a three-line note; a
+self-message's 44.706 is taller than one note, x11), and the stacked
+row's bottom under one (x07: 131.48; x13, a self-message, 144.48).
 
 **Wide notes do not push columns** (T28, T29). A note wider than the
 room beside its lifeline overlaps the neighbouring column and grows the
@@ -11094,6 +11143,321 @@ text x=56.034 y=69.965 len= fs=13 "m"
 path M15,57.068 L15,84.068 L44,84.068 L44,67.068 L34,57.068 L15,57.068 w=0.5
 path M34,57.068 L34,67.068 L44,67.068 L34,57.068 w=0.5
 text x=21 y=75.965 len= fs=13 "n"
+```
+
+### T168. A note above or below a message, and a note on a message whose `!!` destroys a participant (1.2026.8)
+
+A13b and A13c, measured 2026-10-16 by burl-3a on the 1.2026.8 jar (`149874a`): 65 probes of `note top`/`note bottom` and of notes on a `!!` message (t00-t26, t00 the bare message: both directions, wide, self-messages either way, at a bar, two notes, an edge message, multi-line, in a group, a create, past a divider, an inline colour, hnote and rnote, a `&` row, a box; u01-u20: skinparams, nested groups, `alt`/`else`, a two-line label, bars, `newpage`, `autonumber`; x00-x17: `!!` with a note on each side, above, below, on self-messages and under a bar). Shown: a note below and above a message, below a leftward one, a wide one, below a self-message and below a message that opens a bar; a note left of, and below, a `!!` message, and below a self-message's `!!`. The dashed connector appears twice in each, as 1.2026.8 writes it.
+
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < t01.puml   # 1.2026.8 / 149874a, run directly, exit 0
+@startuml
+!pragma teoz true
+participant A
+participant B
+A -> B : msg
+note bottom : n
+@enduml
+--- geometry (08 Reducer + stroke width, fill, and a stroke colour other than #181818)
+SVG 94 x 186
+line 46.661,75.774 -> 40.99,98.774 dashed
+-- A
+line 21.473,44.068 -> 21.473,141.48 dashed w=0.5
+-- B
+line 71.85,44.068 -> 71.85,141.48 dashed w=0.5
+rect x=10 y=10 w=22.946 h=33.068
+text x=17 y=31.966 len= fs=14 "A"
+rect x=60.3 y=10 w=23.1 h=33.068
+text x=67.3 y=31.966 len= fs=14 "B"
+rect x=10 y=141.48 w=22.946 h=33.068
+text x=17 y=163.446 len= fs=14 "A"
+rect x=60.3 y=141.48 w=23.1 h=33.068
+text x=67.3 y=163.446 len= fs=14 "B"
+polygon 59.85,71.774,69.85,75.774,59.85,79.774,63.85,75.774 fill=#181818
+line 21.473,75.774 -> 65.85,75.774
+text x=28.473 y=69.965 len=26.377 fs=13 "msg"
+path M26.473,98.774 L26.473,125.774 L55.473,125.774 L55.473,108.774 L45.473,98.774 L26.473,98.774 w=0.5
+path M45.473,98.774 L45.473,108.774 L55.473,108.774 L45.473,98.774 w=0.5
+text x=32.473 y=117.671 len= fs=13 "n"
+line 46.661,75.774 -> 40.99,98.774 dashed
+```
+
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < t02.puml   # 1.2026.8 / 149874a, run directly, exit 0
+@startuml
+!pragma teoz true
+participant A
+participant B
+A -> B : msg
+note top : n
+@enduml
+--- geometry (08 Reducer + stroke width, fill, and a stroke colour other than #181818)
+SVG 94 x 186
+line 46.661,123.48 -> 40.99,79.774 dashed
+-- A
+line 21.473,44.068 -> 21.473,141.48 dashed w=0.5
+-- B
+line 71.85,44.068 -> 71.85,141.48 dashed w=0.5
+rect x=10 y=10 w=22.946 h=33.068
+text x=17 y=31.966 len= fs=14 "A"
+rect x=60.3 y=10 w=23.1 h=33.068
+text x=67.3 y=31.966 len= fs=14 "B"
+rect x=10 y=141.48 w=22.946 h=33.068
+text x=17 y=163.446 len= fs=14 "A"
+rect x=60.3 y=141.48 w=23.1 h=33.068
+text x=67.3 y=163.446 len= fs=14 "B"
+polygon 59.85,119.48,69.85,123.48,59.85,127.48,63.85,123.48 fill=#181818
+line 21.473,123.48 -> 65.85,123.48
+text x=28.473 y=117.671 len=26.377 fs=13 "msg"
+path M26.473,57.068 L26.473,84.068 L55.473,84.068 L55.473,67.068 L45.473,57.068 L26.473,57.068 w=0.5
+path M45.473,57.068 L45.473,67.068 L55.473,67.068 L45.473,57.068 w=0.5
+text x=32.473 y=75.965 len= fs=13 "n"
+line 46.661,123.48 -> 40.99,79.774 dashed
+```
+
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < t03.puml   # 1.2026.8 / 149874a, run directly, exit 0
+@startuml
+!pragma teoz true
+participant A
+participant B
+B -> A : msg
+note bottom : n
+@enduml
+--- geometry (08 Reducer + stroke width, fill, and a stroke colour other than #181818)
+SVG 94 x 186
+line 46.661,75.774 -> 40.99,98.774 dashed
+-- A
+line 21.473,44.068 -> 21.473,141.48 dashed w=0.5
+-- B
+line 71.85,44.068 -> 71.85,141.48 dashed w=0.5
+rect x=10 y=10 w=22.946 h=33.068
+text x=17 y=31.966 len= fs=14 "A"
+rect x=60.3 y=10 w=23.1 h=33.068
+text x=67.3 y=31.966 len= fs=14 "B"
+rect x=10 y=141.48 w=22.946 h=33.068
+text x=17 y=163.446 len= fs=14 "A"
+rect x=60.3 y=141.48 w=23.1 h=33.068
+text x=67.3 y=163.446 len= fs=14 "B"
+polygon 32.473,71.774,22.473,75.774,32.473,79.774,28.473,75.774 fill=#181818
+line 26.473,75.774 -> 70.85,75.774
+text x=38.473 y=69.965 len=26.377 fs=13 "msg"
+path M26.473,98.774 L26.473,125.774 L55.473,125.774 L55.473,108.774 L45.473,98.774 L26.473,98.774 w=0.5
+path M45.473,98.774 L45.473,108.774 L55.473,108.774 L45.473,98.774 w=0.5
+text x=32.473 y=117.671 len= fs=13 "n"
+line 46.661,75.774 -> 40.99,98.774 dashed
+```
+
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < t05.puml   # 1.2026.8 / 149874a, run directly, exit 0
+@startuml
+!pragma teoz true
+participant A
+participant B
+A -> B : m
+note bottom : a much wider note than the arrow
+@enduml
+--- geometry (08 Reducer + stroke width, fill, and a stroke colour other than #181818)
+SVG 271 x 186
+line 39.55,75.774 -> 141.201,98.774 dashed
+-- A
+line 21.473,44.068 -> 21.473,141.48 dashed w=0.5
+-- B
+line 57.628,44.068 -> 57.628,141.48 dashed w=0.5
+rect x=10 y=10 w=22.946 h=33.068
+text x=17 y=31.966 len= fs=14 "A"
+rect x=46.078 y=10 w=23.1 h=33.068
+text x=53.078 y=31.966 len= fs=14 "B"
+rect x=10 y=141.48 w=22.946 h=33.068
+text x=17 y=163.446 len= fs=14 "A"
+rect x=46.078 y=141.48 w=23.1 h=33.068
+text x=53.078 y=163.446 len= fs=14 "B"
+polygon 45.628,71.774,55.628,75.774,45.628,79.774,49.628,75.774 fill=#181818
+line 21.473,75.774 -> 51.628,75.774
+text x=28.473 y=69.965 len= fs=13 "m"
+path M26.473,98.774 L26.473,125.774 L255.473,125.774 L255.473,108.774 L245.473,98.774 L26.473,98.774 w=0.5
+path M245.473,98.774 L245.473,108.774 L255.473,108.774 L245.473,98.774 w=0.5
+text x=32.473 y=117.671 len=208.455 fs=13 "a much wider note than the arrow"
+line 39.55,75.774 -> 141.201,98.774 dashed
+```
+
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < t07.puml   # 1.2026.8 / 149874a, run directly, exit 0
+@startuml
+!pragma teoz true
+participant A
+participant B
+A -> A : self
+note bottom : n
+@enduml
+--- geometry (08 Reducer + stroke width, fill, and a stroke colour other than #181818)
+SVG 94 x 199
+line 46.473,78.274 -> 40.99,111.774 dashed
+-- A
+line 21.473,44.068 -> 21.473,154.48 dashed w=0.5
+-- B
+line 71.473,44.068 -> 71.473,154.48 dashed w=0.5
+rect x=10 y=10 w=22.946 h=33.068
+text x=17 y=31.966 len= fs=14 "A"
+rect x=59.923 y=10 w=23.1 h=33.068
+text x=66.923 y=31.966 len= fs=14 "B"
+rect x=10 y=154.48 w=22.946 h=33.068
+text x=17 y=176.446 len= fs=14 "A"
+rect x=59.923 y=154.48 w=23.1 h=33.068
+text x=66.923 y=176.446 len= fs=14 "B"
+line 21.473,75.774 -> 63.473,75.774
+line 63.473,75.774 -> 63.473,88.774
+line 22.473,88.774 -> 63.473,88.774
+polygon 32.473,84.774,22.473,88.774,32.473,92.774,28.473,88.774 fill=#181818
+text x=28.473 y=69.965 len=21.385 fs=13 "self"
+path M26.473,111.774 L26.473,138.774 L55.473,138.774 L55.473,121.774 L45.473,111.774 L26.473,111.774 w=0.5
+path M45.473,111.774 L45.473,121.774 L55.473,121.774 L45.473,111.774 w=0.5
+text x=32.473 y=130.671 len= fs=13 "n"
+line 46.473,78.274 -> 40.99,111.774 dashed
+```
+
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < t09.puml   # 1.2026.8 / 149874a, run directly, exit 0
+@startuml
+!pragma teoz true
+participant A
+participant B
+A -> B ++ : m
+note bottom : n
+B -> A -- : r
+@enduml
+--- geometry (08 Reducer + stroke width, fill, and a stroke colour other than #181818)
+SVG 85 x 218
+line 42.05,75.774 -> 40.99,98.774 dashed
+-- A
+line 21.473,44.068 -> 21.473,173.186 dashed w=0.5
+-- B
+line 62.628,44.068 -> 62.628,173.186 dashed w=0.5
+-- 
+rect x=57.628 y=75.774 w=10 h=79.412
+rect x=10 y=10 w=22.946 h=33.068
+text x=17 y=31.966 len= fs=14 "A"
+rect x=51.078 y=10 w=23.1 h=33.068
+text x=58.078 y=31.966 len= fs=14 "B"
+rect x=10 y=173.186 w=22.946 h=33.068
+text x=17 y=195.152 len= fs=14 "A"
+rect x=51.078 y=173.186 w=23.1 h=33.068
+text x=58.078 y=195.152 len= fs=14 "B"
+polygon 45.628,71.774,55.628,75.774,45.628,79.774,49.628,75.774 fill=#181818
+line 21.473,75.774 -> 51.628,75.774
+text x=28.473 y=69.965 len= fs=13 "m"
+path M26.473,98.774 L26.473,125.774 L55.473,125.774 L55.473,108.774 L45.473,98.774 L26.473,98.774 w=0.5
+path M45.473,98.774 L45.473,108.774 L55.473,108.774 L45.473,98.774 w=0.5
+text x=32.473 y=117.671 len= fs=13 "n"
+line 42.05,75.774 -> 40.99,98.774 dashed
+polygon 32.473,151.186,22.473,155.186,32.473,159.186,28.473,155.186 fill=#181818
+line 26.473,155.186 -> 56.628,155.186
+text x=38.473 y=149.377 len= fs=13 "r"
+```
+
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < x01.puml   # 1.2026.8 / 149874a, run directly, exit 0
+@startuml
+!pragma teoz true
+participant A
+participant B
+A -> B !! : m
+note left : n
+@enduml
+--- geometry (08 Reducer + stroke width, fill, and a stroke colour other than #181818)
+SVG 107 x 144
+-- A
+line 49.034,44.068 -> 49.034,99.774 dashed w=0.5
+-- B
+line 85.189,44.068 -> 85.189,89.774 dashed w=0.5
+line 76.189,66.774 -> 94.189,84.774 w=2 s=#A80036
+line 76.189,84.774 -> 94.189,66.774 w=2 s=#A80036
+rect x=37.561 y=10 w=22.946 h=33.068
+text x=44.561 y=31.966 len= fs=14 "A"
+rect x=73.639 y=10 w=23.1 h=33.068
+text x=80.639 y=31.966 len= fs=14 "B"
+rect x=37.561 y=99.774 w=22.946 h=33.068
+text x=44.561 y=121.74 len= fs=14 "A"
+rect x=73.639 y=99.774 w=23.1 h=33.068
+text x=80.639 y=121.74 len= fs=14 "B"
+polygon 73.189,71.774,83.189,75.774,73.189,79.774,77.189,75.774 fill=#181818
+line 49.034,75.774 -> 79.189,75.774
+text x=56.034 y=69.965 len= fs=13 "m"
+path M15,57.068 L15,84.068 L44,84.068 L44,67.068 L34,57.068 L15,57.068 w=0.5
+path M34,57.068 L34,67.068 L44,67.068 L34,57.068 w=0.5
+text x=21 y=75.965 len= fs=13 "n"
+```
+
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < x07.puml   # 1.2026.8 / 149874a, run directly, exit 0
+@startuml
+!pragma teoz true
+participant A
+participant B
+A -> B !! : m
+note bottom : n
+@enduml
+--- geometry (08 Reducer + stroke width, fill, and a stroke colour other than #181818)
+SVG 80 x 186
+line 39.55,75.774 -> 40.99,98.774 dashed
+-- A
+line 21.473,44.068 -> 21.473,141.48 dashed w=0.5
+-- B
+line 57.628,44.068 -> 57.628,131.48 dashed w=0.5
+line 48.628,66.774 -> 66.628,84.774 w=2 s=#A80036
+line 48.628,84.774 -> 66.628,66.774 w=2 s=#A80036
+rect x=10 y=10 w=22.946 h=33.068
+text x=17 y=31.966 len= fs=14 "A"
+rect x=46.078 y=10 w=23.1 h=33.068
+text x=53.078 y=31.966 len= fs=14 "B"
+rect x=10 y=141.48 w=22.946 h=33.068
+text x=17 y=163.446 len= fs=14 "A"
+rect x=46.078 y=141.48 w=23.1 h=33.068
+text x=53.078 y=163.446 len= fs=14 "B"
+polygon 45.628,71.774,55.628,75.774,45.628,79.774,49.628,75.774 fill=#181818
+line 21.473,75.774 -> 51.628,75.774
+text x=28.473 y=69.965 len= fs=13 "m"
+path M26.473,98.774 L26.473,125.774 L55.473,125.774 L55.473,108.774 L45.473,98.774 L26.473,98.774 w=0.5
+path M45.473,98.774 L45.473,108.774 L55.473,108.774 L45.473,98.774 w=0.5
+text x=32.473 y=117.671 len= fs=13 "n"
+line 39.55,75.774 -> 40.99,98.774 dashed
+```
+
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < x13.puml   # 1.2026.8 / 149874a, run directly, exit 0
+@startuml
+!pragma teoz true
+participant A
+participant B
+A -> A !! : s
+note bottom : n
+@enduml
+--- geometry (08 Reducer + stroke width, fill, and a stroke colour other than #181818)
+SVG 94 x 199
+line 46.473,78.274 -> 40.99,111.774 dashed
+-- A
+line 21.473,44.068 -> 21.473,144.48 dashed w=0.5
+line 12.473,79.774 -> 30.473,97.774 w=2 s=#A80036
+line 12.473,97.774 -> 30.473,79.774 w=2 s=#A80036
+-- B
+line 71.473,44.068 -> 71.473,154.48 dashed w=0.5
+rect x=10 y=10 w=22.946 h=33.068
+text x=17 y=31.966 len= fs=14 "A"
+rect x=59.923 y=10 w=23.1 h=33.068
+text x=66.923 y=31.966 len= fs=14 "B"
+rect x=10 y=154.48 w=22.946 h=33.068
+text x=17 y=176.446 len= fs=14 "A"
+rect x=59.923 y=154.48 w=23.1 h=33.068
+text x=66.923 y=176.446 len= fs=14 "B"
+line 21.473,75.774 -> 63.473,75.774
+line 63.473,75.774 -> 63.473,88.774
+line 22.473,88.774 -> 63.473,88.774
+polygon 32.473,84.774,22.473,88.774,32.473,92.774,28.473,88.774 fill=#181818
+text x=28.473 y=69.965 len= fs=13 "s"
+path M26.473,111.774 L26.473,138.774 L55.473,138.774 L55.473,121.774 L45.473,111.774 L26.473,111.774 w=0.5
+path M45.473,111.774 L45.473,121.774 L55.473,121.774 L45.473,111.774 w=0.5
+text x=32.473 y=130.671 len= fs=13 "n"
+line 46.473,78.274 -> 40.99,111.774 dashed
 ```
 
 ## Where burl differs

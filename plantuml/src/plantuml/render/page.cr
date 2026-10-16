@@ -31,6 +31,7 @@ module PlantUML::Render
       p.group_body.try do |body|
         layout.groups.each { |g, d| items << DL::Rect.new(d.frame.x, d.frame.y, d.frame.w, d.frame.h, body) if layout.on_page?(g) }
       end
+      items.concat(sink.before_lifelines)
       breaks = layout.lifeline_breaks
       clip = Pages.clip(layout)
       layout.columns.each do |c|

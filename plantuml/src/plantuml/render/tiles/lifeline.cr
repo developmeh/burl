@@ -567,10 +567,11 @@ module PlantUML::Render
   end
 
   # `!!` on a self-message stops the lifeline at the bottom of the
-  # self-message's tile under 1.2026.8 (T93), the first destroy only; a
+  # self-message's tile under 1.2026.8 (T93), or of the row a note against
+  # it makes (`cut_floor`, A13c), the first destroy only; a
   # `destroy` line cuts at its own tile (LifeEventTile#place).
   SelfMessageTile::ROW_HOOKS << ->(ctx : Context, tile : SelfMessageTile) do
-    bottom = tile.top + tile.label_height(ctx) + SelfMessageTile::TILE_EXTRA
+    bottom = {tile.top + tile.label_height(ctx) + SelfMessageTile::TILE_EXTRA, tile.cut_floor || 0.0}.max
     ctx.activation.events.each do |e|
       next unless e.action.destroy? && e.attached_to == tile.index && e.raised == tile.index && ActivationGeometry.first_destroy(ctx, e.participant) == e
       ctx.column(e.participant).lifeline_to = bottom
@@ -584,8 +585,9 @@ module PlantUML::Render
   #   (T48: 34.068), its head drawn at the row's top (5 left with an
   #   activation, T68) and its lifeline starting there;
   # - `!!` on the message stops the lifeline at the bottom of the
-  #   message's tile under 1.2026.8 (T49 e04; ruling I); a `destroy` line
-  #   cuts at its own tile (LifeEventTile#place).
+  #   message's tile under 1.2026.8 (T49 e04; ruling I), or of the row a
+  #   note against it makes (`cut_floor`, A13c); a `destroy` line cuts at
+  #   its own tile (LifeEventTile#place).
   MessageTile::ROW_HOOKS << ->(ctx : Context, tile : MessageTile) do
     return nil if tile.is_a?(ExoMessageTile)
     i = tile.index
@@ -607,7 +609,7 @@ module PlantUML::Render
       col.created_at = {col.left + shift, tile.top}
       col.lifeline_from = tile.top
     end
-    bottom = tile.top + {base, least || 0.0}.max
+    bottom = {tile.top + {base, least || 0.0}.max, tile.cut_floor || 0.0}.max
     ctx.activation.events.each do |e|
       next unless e.action.destroy? && e.attached_to == i && e.raised == i && ActivationGeometry.first_destroy(ctx, e.participant) == e
       ctx.column(e.participant).lifeline_to = bottom

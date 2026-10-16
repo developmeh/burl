@@ -52,6 +52,10 @@ module PlantUML::Render
     property attached_to : MessageTile? = nil
     # A note against a self-message (`CommunicationTileSelfNoteLeft`/`Right`).
     property attached_self : SelfMessageTile? = nil
+    # A `note top` or `note bottom` against a message or a self-message
+    # (`CommunicationTileNoteTop`/`Bottom`): a `MessageTile` or a
+    # `SelfMessageTile`, the note stacked above or below it (`StackedRow`).
+    property stacked_on : Tile? = nil
     # In a `/` row (`NotesRow`): a note over two columns keeps its
     # preferred width there, centred between them, where it stretches
     # alone (`NotesTile.getX`, burl-ff's note-331: 43 wide, not 46).
@@ -240,7 +244,14 @@ module PlantUML::Render
         end
       when .across?
         over(w, ctx.columns.first, ctx.columns.last)
-      when .left?, .right?
+      when .left?, .right?, .top?, .bottom?
+        # A note above or below a message starts at the message tile's
+        # `getMinX` (`CommunicationTileNoteBottomTopAbstract.getNotePosition`,
+        # `:105-108 @ 149874a`), whichever way it is written.
+        if m = @stacked_on
+          lo = StackedRow.min_x(ctx, m)
+          return {lo, lo + w, lo}
+        end
         # A13: beside the message it is written against, left of its
         # leftmost end or right of its rightmost (T33; measured
         # 2026-10-05 against both versions: `A -> B : x` then `note left :
@@ -392,7 +403,7 @@ module PlantUML::Render
     # and `livingSpace1` is the first column written, which is the right
     # one in `note over B, A`.
     def clearance(ctx : Context) : {Column, Float64, Column, Float64}?
-      return nil if @attached_to || @attached_self || merged_row?
+      return nil if @attached_to || @attached_self || @stacked_on || merged_row?
       unless two_columns?
         lo, hi = extent(ctx).not_nil!
         c = column(ctx, 0)
@@ -421,7 +432,7 @@ module PlantUML::Render
     # D by (u486, measured 2026-10-11 on 1.2026.8: 22.892 for `n1`,
     # 81.246 for a 162-wide note; `note over C, D` gives C none here).
     def left_overflow(ctx : Context, col : Column) : Float64?
-      return nil if @attached_to || @attached_self || @note.position.across? || column(ctx, 0) != col
+      return nil if @attached_to || @attached_self || @stacked_on || @note.position.across? || column(ctx, 0) != col
       if two_columns?
         a, b = column(ctx, 0), column(ctx, 1)
         packed = 0.0
@@ -441,7 +452,7 @@ module PlantUML::Render
     # anchored on `col` (`NoteTile.getLeftOverhang`): a `note left of`
     # its width, a `note over` one column half of it, any other none.
     def left_overhang(ctx : Context, col : Column) : Float64?
-      return nil if @attached_to || @attached_self || two_columns? || column(ctx, 0) != col
+      return nil if @attached_to || @attached_self || @stacked_on || two_columns? || column(ctx, 0) != col
       case @note.position
       when .left_of? then preferred_width(ctx)
       when .over?    then preferred_width(ctx) / 2
@@ -531,7 +542,6 @@ module PlantUML::Render
     # What this slice does not draw of a note yet, by name.
     def self.check(note : Note) : Nil
       ln = note.line_number
-      raise Refused.new("a note above or below a message", ln) if note.position.in?(NotePosition::Top, NotePosition::Bottom)
       colour(note)
       raise Refused.new("a note's stereotype", ln) if note.stereotype
       raise Refused.new("a note's link", ln) if note.url
@@ -572,7 +582,7 @@ module PlantUML::Render
         end
       end
     end
-    next tile unless note.position.left? || note.position.right?
+    next tile unless note.position.in?(NotePosition::Left, NotePosition::Right, NotePosition::Top, NotePosition::Bottom)
     # A13: a note against a message joins the row of the message before
     # it. With nothing before it the oracle draws nothing (05 D21, T46;
     # measured 2026-10-05: `note left : n` first, then a message, draws
@@ -589,6 +599,13 @@ module PlantUML::Render
     end
     last = at >= 0 ? list[at] : nil
     next nil if last.nil?
+    # A note against a message that already has one above or below it:
+    # 1.2026.8 wraps the stacked tile again, and a second `note bottom`
+    # starts its line at the inner tile's contact, where no arrow is (t10);
+    # a side note wraps it otherwise (t11). Unmeasured as a rule, refused.
+    if last.is_a?(StackedRow)
+      raise Refused.new("a second note against a message with a note above or below it", note.line_number)
+    end
     message = last.is_a?(AttachedRow) ? last.message : last
     unless message.is_a?(MessageTile) || message.is_a?(SelfMessageTile)
       # Where the oracle attaches it then (to the last message across a
@@ -597,15 +614,14 @@ module PlantUML::Render
       # drawn here yet.
       raise Refused.new("a note against a message that is not the tile just before it", note.line_number)
     end
-    # A note on a message whose own `!!` destroys a participant: 1.2026.8
-    # cuts the lifeline 6 lower and places the note otherwise than the
-    # attached row does (`A -> C !! : m0` / `note left : n`, with or without
-    # any activation: dn1, dn2, burl-ff's u6f/u10p f155, f157, f258,
-    # 2026-10-11). A `destroy` line after the note is drawn right (dn5).
-    # Unmeasured as a rule, so refused.
-    if ctx.activation.events.any? { |e| e.action.destroy? && e.raised == message.index }
-      raise Refused.new("a note on a message whose !! destroys a participant", note.line_number)
-    end
+    # A note on a message whose own `!!` destroys a participant is drawn as
+    # on any other message, and the `!!` cuts the lifeline at the bottom of
+    # the row the note makes (A13c; x01-x17 on the jar, 2026-10-16: the
+    # 6 lower dn1 and dn2 showed is a 37.706 note's row against a 31.706
+    # message). A note above one is refused: 1.2026.8 draws the cross at
+    # the arrow's unmoved place while the arrow moves down under the note
+    # (x10).
+    destroys = ctx.activation.events.any? { |e| e.action.destroy? && e.raised == message.index }
     # A note right of a message that creates its target: both versions put
     # it 10 right of the created head's box, which stands in the row, not
     # off the lifeline (`A -> New **` / `note right : n`: 94.013 against the
@@ -645,6 +661,36 @@ module PlantUML::Render
     # Unmeasured as a rule, so refused.
     if message.is_a?(SelfMessageTile) && note.position.right? && ctx.nested?
       raise Refused.new("a right note against a self-message in a group", note.line_number)
+    end
+    # A13b: a note above or below a message or a self-message stacks with
+    # it (`StackedRow`). On an edge message it is drawn beside it, the side
+    # `MessageExo.overrideNotePosition` gives any position (t12).
+    if note.position.in?(NotePosition::Top, NotePosition::Bottom) && !message.is_a?(ExoMessageTile)
+      if last.is_a?(AttachedRow)
+        raise Refused.new("a second note against a message with a note above or below it", note.line_number)
+      end
+      # `CommunicationTileNoteBottomTopAbstract.getComponent` asks for a
+      # folded `NOTE` whatever is written (t17, t24); the shard sizes an
+      # hnote and an rnote by their own padding. Unmeasured, refused.
+      raise Refused.new("an hnote or rnote above or below a message", note.line_number) unless note.shape.folded?
+      # A creating message's `getMinX`/`getMaxX` read the created head's
+      # edges (`CommunicationTile.getPoint2`), and its row the head's
+      # height (t15). Unmeasured here, refused.
+      if ctx.activation.creations[message.index]?
+        raise Refused.new("a note above or below a message that creates its target", note.line_number)
+      end
+      raise Refused.new("a note above a message whose !! destroys a participant", note.line_number) if destroys && note.position.top?
+      # Under a note above it the message is drawn lower, but what its row
+      # anchors on its participants stays where the arrow would be: a bar
+      # it opens starts at the unmoved arrow (u09: 75.774, the arrow at
+      # 123.48), as the cross does (x10). Unmeasured as a rule beyond that,
+      # so a note above a message any lifeline event attaches to is refused.
+      if note.position.top? && ctx.activation.events.any? { |e| e.attached_to == message.index || e.raised == message.index }
+        raise Refused.new("a note above a message that opens or closes a bar", note.line_number)
+      end
+      tile.stacked_on = message
+      list[at] = StackedRow.new(message, tile)
+      next nil
     end
     if message.is_a?(SelfMessageTile)
       tile.attached_self = message
@@ -735,30 +781,6 @@ module PlantUML::Render
           end
         end
       end
-    end
-  end
-
-  class AttachedRow < Tile
-    # A MessageTile or a SelfMessageTile.
-    getter message : Tile
-
-    def initialize(@message)
-      super(@message.element, @message.index)
-      @children << @message
-    end
-
-    def place(ctx : Context, top : Float64) : Float64
-      @top = top
-      @children.each(&.place(ctx, top))
-      height(ctx)
-    end
-
-    def height(ctx : Context) : Float64
-      @children.max_of(&.height(ctx))
-    end
-
-    def draw(layout : Layout, sink : DL::Sink) : Nil
-      @children.each(&.draw(layout, sink))
     end
   end
 
