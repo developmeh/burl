@@ -2156,16 +2156,18 @@ module Burl
           # on the same terms: the caret does not move.
           if remark = remark_block
             toggle_remark_card!(remark)
-            # The hold that follows is this press's, not a drag (F1).
-            consume_body_press!
           elsif plus = remark_plus
             start_first_remark!(plus)
-            # The same for the "+": the remark editor now has the keyboard,
-            # and the shared pointer path would otherwise drag in it.
-            consume_body_press!
           else
             gutter_block.try { |block| open_line_conflict!(block) }
           end
+          # Every branch answers the press without moving the caret, so the
+          # frames the button stays down for are this press's, not a drag
+          # (burl-ff F1). A conflict mark needs it too: when its rows were
+          # resolved since the marks were last read, `#open_line_conflict!`
+          # only re-reads them and the mode stays EditBody, and the hold
+          # would move the caret to the start of the marked line (#383).
+          consume_body_press!
           return
         in PressRoute::Gesture::Ignore
           # Nothing for this block: the press, if there is one, belongs
