@@ -627,7 +627,9 @@ module PlantUML::Render
       # columns, 79 wide, measured 2026-10-05).
       columns = UnlinkedFold.columns(@d).map_with_index do |p, i|
         lines = head_lines(p)
-        w, pref = Heads.size(p.kind, lines.max_of(&.width), lines.size * @measure.line_height(name_size(p.kind)), min_class_width, Heads.actor_style(@d))
+        # `skinparam padding N` pads the name's block on every side (`TextPadding`).
+        pad = 2 * TextPadding.of(@d)
+        w, pref = Heads.size(p.kind, lines.max_of(&.width) + pad, lines.size * @measure.line_height(name_size(p.kind)) + pad, min_class_width, Heads.actor_style(@d))
         Column.new(p, i, w, pref)
       end
       ctx = Context.new(@d, @measure, columns)
@@ -758,11 +760,11 @@ module PlantUML::Render
                else
                  Heads.box(kind, c.left + ox, CANVAS_MARGIN + e1 + head_h - c.head_pref, c.width, c.head_pref)
                end
-      c.head_texts = Heads.texts(kind, c.head, false, lines, @measure, ps, Heads.actor_style(@d))
+      c.head_texts = Heads.texts(kind, c.head, false, lines, @measure, ps, Heads.actor_style(@d), TextPadding.of(@d))
       if @d.footbox?
         foot = Heads.box(kind, c.left + ox, oy + ymax, c.width, c.head_pref)
         c.foot = foot
-        c.foot_texts = Heads.texts(kind, foot, true, lines, @measure, ps, Heads.actor_style(@d))
+        c.foot_texts = Heads.texts(kind, foot, true, lines, @measure, ps, Heads.actor_style(@d), TextPadding.of(@d))
       end
       c.x = c.centre + ox
       # Lifelines are drawn whole and clipped to the page, which reaches 1

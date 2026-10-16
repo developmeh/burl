@@ -76,19 +76,11 @@ describe "ParticipantPadding and padding spellings that change nothing" do
     {"", "-p2"}.each_with_index { |p, i| BannerSpec.difference("partpad-glyphs-pp#{p}", pages[i]).should be_nil }
   end
 
-  # `padding` moves everything at any value but 0 (318's backlog, note
-  # 453), in its one-line and its block form; refused by name and line.
-  it "refuses padding at a value other than zero, naming the line" do
-    {"skinparam padding 40\nA -> B"                                     => "skinparam padding 40 (line 2)",
-     "skinparam {\n  Padding 5\n}\nA -> B"                              => "skinparam Padding 5 (line 3)",
-     "skinparam padding 0\nskinparam padding 7\nA -> B"                 => "skinparam padding 7 (line 3)",
-     "skinparam padding 0\nskinparam sequence {\n Padding 7\n}\nA -> B" => nil}.each do |body, refusal|
-      if refusal
-        expect_raises(PlantUML::Render::Refused, refusal) { BannerSpec.pages(body) }
-      else
-        BannerSpec.pages(body).size.should eq(1)
-      end
-    end
+  # `padding` pads every text (`render_padding_spec.cr`); a
+  # `sequence { Padding }` is the key `sequencepadding`, which nothing
+  # reads, so beside `padding 0` it changes nothing.
+  it "reads `sequence { Padding }` as another key than padding" do
+    BannerSpec.pages("skinparam padding 0\nskinparam sequence {\n Padding 7\n}\nA -> B").should eq(BannerSpec.pages("skinparam padding 0\nA -> B"))
   end
 end
 

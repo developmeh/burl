@@ -70,12 +70,12 @@ end
 # and here strictuml, defaultFontSize, the <x>FontSize row (arrow and
 # participant), MinClassWidth, SequenceMessagePadding and -Margin, and
 # defaultTextAlignment; `dpi` and `scale` in render_scale_spec.cr
-# (lane-puml-geom6). Shadowing true is refused above; `skin rose` is
+# (lane-puml-geom6); Padding in render_padding_spec.cr (lane-puml-padding,
+# 07 T139). Shadowing true is refused above; `skin rose` is
 # refused at parse ("burl does not draw this yet: skin", unsupported_spec).
 # The rest are refused here.
 describe "07's geometric rows this slice does not draw" do
   {
-    "skinparam Padding 10\nA -> B : x"              => "skinparam Padding",
     "skinparam defaultFontName Courier\nA -> B : x" => "skinparam defaultFontName",
     "skinparam titleFontSize 20\nA -> B : x"        => "skinparam titleFontSize",
   }.each do |body, reason|
@@ -105,7 +105,7 @@ describe "07's 22 geometric rows" do
       "skinparam BoxPadding 20"                  => {"box\nparticipant A\nend box\nA -> B : x", nil},
       "skinparam style strictuml"                => {"A -> B : x", nil},
       "skinparam Shadowing true"                 => {"A -> B : x", "skinparam Shadowing true"},
-      "skinparam Padding 10"                     => {"A -> B : x", "skinparam Padding"},
+      "skinparam Padding 10"                     => {"A -> B : x", nil},
       "skinparam defaultFontSize 20"             => {"A -> B : x", nil},
       "skinparam defaultFontName Courier"        => {"A -> B : x", "skinparam defaultFontName"},
       "skinparam ArrowFontSize 20"               => {"A -> B : x", nil},

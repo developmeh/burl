@@ -325,7 +325,7 @@ another. Coordinates are SVG user units.
 | `style strictuml` | **geometric** | Removes the footbox (canvas height 162 -> 123 in 1.2026.3-classic; 170 -> 136 in 1.2026.8, the target picture; no `participant-tail`). This overrides a later `show footbox` (`SequenceDiagram.java:480-482`). Arrowheads become open: 3-point polygons instead of 4 (`niceArrow = !strictUmlStyle`, `Rose.java:296, 339`). It also loads `strictuml.skin`, which sets `Shadowing 0.0` (`SkinParam.java:233-249`). `utxt` drops the footbox too | off | T35, T36, T126, T127 |
 | `sequenceReferenceAlign V` | **neither: no effect** | The `ref` body text stays at x 78.59 (centred) for `left` and for `right`. No reader at `87fe16c`: `AlignmentParam.sequenceReferenceAlignment` is defined (`AlignmentParam.java:44`) and referenced nowhere else in the checked-out tree | center (`plantuml.skin`, `reference { HorizontalAlignment center }`) | T37, T38, T39 |
 | `Shadowing true` | **geometric** (small) | Adds a drop-shadow filter and 3 units of room for it: canvas 150x162 -> 153x168, lifeline x 27 -> 28, lifeline top y 39.07 -> 42.07. The heads stay at x 5 | false (`plantuml.skin:18`, `Shadowing: 0.0`) | T40, T41 |
-| `Padding N` | **geometric** | Pads every textual component by N on every side. The Alice head goes from 44.79x33.07 to 84.79x73.07, and its text inset from 7 to 27; each message label sits 27 from its arrow's start. It also draws a warning banner, "Please use CSS style instead of skinparam padding" (+21.64 down, 321x344 overall). At `87fe16c` that warning is commented out (`CommandSkinParam.java:107`); at `149874a` it is live (`:98-99`). A block's `Padding N` (`skinparam { Padding N }`) moves the same and draws no banner, and `padding 0` draws only the banner (T138) | 0 (`SkinParam.java:1145-1167`) | T42, T138 |
+| `Padding N` | **geometric** | Pads every textual component by N on every side. The Alice head goes from 44.79x33.07 to 84.79x73.07, and its text inset from 7 to 27; each message label sits 27 from its arrow's start. It also draws a warning banner, "Please use CSS style instead of skinparam padding" (+21.64 down, 321x344 overall). At `87fe16c` that warning is commented out (`CommandSkinParam.java:107`); at `149874a` it is live (`:98-99`). A block's `Padding N` (`skinparam { Padding N }`) moves the same and draws no banner, and `padding 0` draws only the banner (T138). At 1.2026.8 every creole text block is padded N on every side (`Display.getCreole`; T139) | 0 (`SkinParam.java:1145-1167`) | T42, T138, T139 |
 | `RoundCorner N` | cosmetic (shape) | Only the participant `rx` changes, 2.5 -> 10. Mapped to `root.RoundCorner` (`FromSkinparamToStyle.java:167`) | participant 5 (`plantuml.skin:194`) | T43 |
 | `sequenceParticipantBorderThickness N` / block form | cosmetic (stroke) | The participant rect's stroke goes 0.5 -> 4, with no coordinate moved. Normalises to `participantborderthickness` -> `participant.LineThickness` (`addMagic`, `FromSkinparamToStyle.java:81, 277`) | 0.5 | T44, T45 |
 | `defaultFontSize N` | **geometric** (text metrics) | All text goes to N; boxes and rows grow (Alice head 44.79x33.07 -> 66.78x46.69; canvas 150x162 -> 228x219). `FromSkinparamToStyle.java:94` | 14 (`plantuml.skin:10`) | T46 |
@@ -3317,6 +3317,32 @@ backgroundColor #333333, defaultFontColor red   the banner unchanged
 ```
 
 So: the block is the widest line (10-pt monospace) + 20 wide and its lines + 10 tall, with 10 more between two warnings; the rect is 3 in, as wide as the block or the diagram, whichever is wider, less 10, and 5 shorter than the block; each text is 10 in and its baseline 2 + its lines down; the diagram is drawn the block's height lower at the same x; a legend is placed around the two. The SVG writes a monospace text's spaces as NBSP (`SvgGraphics.java:729-730`); a label's stay spaces. `skinparam handwritten` warns too (line 93), drawn handwritten: no `rect`, NBSP spaces, a trimmed `textLength` 355.21.
+
+### T139. 1.2026.8: `skinparam padding N` pads every text block by N
+
+Measured 2026-10-15 (plan 318, lane-puml-padding) on the 1.2026.8 jar (`149874a`), with the oracle's fonts.conf. The probes use the block form `skinparam {` / `Padding N` / `}`, which pads and draws no banner (T138). N = 0, 5 and 40 on every construct, and 0.5, 1.0, 2.5 and 7.25 on six of them; every probe exits 0 as a SEQUENCE diagram.
+
+Java: `SkinParam.getPadding()` (`SkinParam.java:1147-1150`) reads `padding` as a number, 0 if it is not one (`getAsDouble`, `:1158-1164`), and is read by nobody in the sequence renderer but `Display.getCreole` (`Display.java:692-700`), which wraps every creole text in `new SheetBlock1(sheet, maxMessageSize, padding, …)`. So every text drawn through creole is a block 2N wider and 2N taller than its text, the text N in from the block's left and top. A display that is one empty line is a `TextBlockEmpty` (`AbstractTextualComponent.java:86-87`), not creole, and is not padded. The banner (T138) is a `UText`, and is not padded either.
+
+Every consequence measured, N = 5 unless said:
+
+| construct | at N | |
+|---|---|---|
+| a head, every kind (participant, actor, boundary, control, entity, database, collections, queue), stereotyped or not | 2N wider and 2N taller; the name N further in and down; a glyph kind's name centred as before | `A` 22.946 x 33.068 -> 32.946 x 43.068 |
+| a message label, one line or several | its row 2N taller, the text N further right and down; lines 17.706 apart as before (padded once, not per line) | `hello` +10 right of its lifeline's +5 |
+| a numbered label | the number and the text padded as two blocks (`createMessageNumber`): the number N in, the text 3N further right | `1` at +12, `x` at +33.842 (+18.842 at 0) |
+| an unlabelled message, `A -> B :` | not moved | the arrow 14 below the lifeline's top at 0 and 5 |
+| a note of every shape, attached or not | 2N wider and taller, the text N in | `note left : nl` 32 x 27 -> 42 x 37 |
+| `note over A :`, a block of one blank line | not padded (one empty line) | same box at 0 and 5 |
+| a ref | the keyword's tab and the text's block each 2N larger: the tab 2N wider and taller, the frame 4N taller, `ref` and the text N in | 63.392 x 44.05 -> 73.392 x 64.05 |
+| a group | the tab 2N wider and taller and its keyword N in; the `[comment]` N in, and its room below the tab grows with it, so the body starts 4N − 0.018 lower; an `else` label's row 2N taller, the label N in | `group g [lbl]`: 19.982 at N = 5 |
+| a divider | the box 2N wider and taller, the text N in, centred as before | 36.552 x 25.706 -> 46.552 x 35.706 |
+| a delay, with a label or bare | the row 2N taller; a label N lower, centred as before | 42.982 -> 52.982; `...` 10 taller |
+| a gap, `\|\|\|` or `\|\|45\|\|` | not moved | |
+| a box title | 2N taller: the heads under it 2N lower, the title N lower, centred; a box with no title, no block | |
+| a legend | 2N wider and taller, the text N in | 25.344 x 29.068 -> 35.344 x 39.068 |
+
+N = 0 (`padding 0`, `00`) is the plain picture. A fractional N pads by that fraction (0.5, 2.5, 7.25 measured; a note's outline is truncated to whole units as it always is). The one-line `skinparam padding N` draws the same and its banner (T138), on every page. Not measured: padding beside `MinClassWidth`, `SequenceMessagePadding` or `SequenceMessageMargin`, each of which also sizes a text's box, and a negative or non-numeric value; the shard refuses those by name. Fixtures: `spec/fixtures/render/o8/padding-*.svg`.
 
 
 ## Where burl differs
