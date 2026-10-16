@@ -302,6 +302,26 @@ expect_eq 'mask: interpolation is code' '1:< 1:|| 1:unless|applied 3/3|trees 3' 
 expect_eq 'mask: a string across lines' '3:<|applied 1/1|trees 1' mprobe multiline-string.txt
 # A heredoc body is not code, and the line after its terminator is.
 expect_eq 'mask: a heredoc' '4:<|applied 1/1|trees 1' mprobe heredoc.txt
+# A macro branch Linux never compiles is not code: the darwin side of
+# `{% if flag?(:darwin) %}` and the else side of `{% if flag?(:linux) %}`.
+# Their mutants could only survive on the Linux run box (mac_open.cr,
+# app.cr:1374). The nested `{% unless %}...{% end %}` on lines 4-6 must
+# not close the darwin branch, so line 7 is masked too. The darwin
+# block's else (line 9), the linux branch (line 12) and the line after
+# the blocks are code, and so are the two `{% if %}` lines: Linux
+# evaluates them, and inverting one changes what Linux compiles.
+expect_eq 'mask: darwin-gated macro branches' '1:< 2:if 9:<= 11:if 12:!= 16:>|applied 6/6|trees 6' mprobe darwin-gate.txt
+# A regex literal is a literal: the `>` inside line 1's pattern is the
+# shape of citations.cr:23. A `/` after a value is division (line 2), an
+# escaped `\/` does not end the pattern (line 3), its #{} is code (line
+# 4), and `//` is integer division, not an empty pattern (line 5). A
+# `/` misread as a pattern masks the rest of its own line only (line 6
+# reads `"s" / 2` that way, the masked string leaving `=` before the
+# `/`), so line 7 is code. A method name ending in `?` or `!`
+# ends a value, so lines 8 and 9 are division and their `<` is a site
+# (burl-ff F1); a keyword does not (line 10, F2), unless it follows `.`
+# and names a method (line 11).
+expect_eq 'mask: regex literals' '1:< 1:if 2:> 3:&& 4:> 5:> 7:< 8:< 9:< 10:< 11:<|applied 11/11|trees 11' mprobe regex-literal.txt
 # `->` is a proc arrow, `class X < Y` inheritance and `def <=` an
 # operator's definition: none is a comparison. The case reads the sites
 # AND the edit of line 1, because the old reading edited the arrow
@@ -330,7 +350,7 @@ mawk_same() {
     fx="${fx##*/}"; n=$((n+1))
     [ "$(mprobe "$fx" gawk)" = "$(mprobe "$fx" mawk)" ] || { echo "differs: $fx"; return; }
   done
-  [ "$n" -ge 9 ] || { echo "read $n fixtures, expected at least 9"; return; }
+  [ "$n" -ge 11 ] || { echo "read $n fixtures, expected at least 11"; return; }
   pair() { (cd "$mfix" && grep -Hn '' reset-a.txt reset-b.txt | "$1" -f "$here/mask.awk" -f "$here/sites.awk"); }
   [ "$(pair gawk)" = "$(pair mawk)" ] || { echo "differs: the reset pair"; return; }
   echo same

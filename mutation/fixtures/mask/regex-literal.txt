@@ -1,0 +1,11 @@
+PREFIX = /\A[ \t]*(?:>[ \t]*)*x/ if a < b
+r = x / y > z / w
+m = s.match(/a\/b > c/) && t
+q = /#{a > b}/ =~ s
+n = a // 2 > b
+d = "s" / 2
+e = f < g
+y = x? / 2 < 3
+z = foo! / 2 < 3
+when /a<b/ then c < d
+w = t.when / 2 < 3

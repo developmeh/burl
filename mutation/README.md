@@ -32,7 +32,7 @@ its site named — see both for the run that made this necessary.
 
 | file | what it does |
 |---|---|
-| `mask.awk` | **the one definition of code**: a length-preserving mask (strings, chars, percent literals, heredocs, comments; interpolation is code) and the qualifying-occurrence finder, loaded by both awks below, so a site exists exactly when it can be applied. Plain POSIX awk, because lenovo-server's `awk` is mawk |
+| `mask.awk` | **the one definition of code**: a length-preserving mask (strings, chars, percent and regex literals, heredocs, comments, and macro branches a Linux build never compiles; interpolation is code) and the qualifying-occurrence finder, loaded by both awks below, so a site exists exactly when it can be applied. Plain POSIX awk, because lenovo-server's `awk` is mawk |
 | `sites.awk` | operator set v1 → one line per mutable site (`-f mask.awk -f sites.awk`) |
 | `strip-heredocs.awk` | blanked heredoc bodies before `sites.awk` saw them; redundant since `mask.awk` masks them, and harmless in the pipeline |
 | `mutate.awk` | applies one mutation at the occurrence `mask.awk` finds (`-f mask.awk -f mutate.awk`) |
