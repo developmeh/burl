@@ -260,6 +260,40 @@ describe "oracle features" do
   # nothing (OracleGeometry#decoration?, lane-puml-arrowgroup, 2026-10-16).
   # The shard draws these as 1.2026.8 does, so its SVG is read: one
   # decorated message is one arrow, and the next message is still a second.
+  # A `newpage` diagram is judged page by page, each page with its own
+  # messages (`OracleRender.compare_page`, lane-puml-f1pages, 2026-10-16).
+  # On the shard's own pages: each matches itself, page 2's arrow's far end
+  # (the shaft's x2; its start is under the head, which no ref reads) moved 0.6
+  # differs on page 2 (naming message 2, its own), and page 1 is untouched.
+  it "judges a newpage diagram page by page, each page with its own messages" do
+    src = "@startuml\n!pragma teoz true\nA -> B : m\nnewpage\nB -> A : n\n@enduml"
+    d = PlantUML.parse(src)
+    pages = PlantUML::Render::Svg.render_pages(d)
+    pages.size.should eq(2)
+    OracleRender.compare_page(pages[0], pages[0], d, 0)
+    OracleRender.compare_page(pages[1], pages[1], d, 1)
+    OracleGeometry.new(OracleSvg.parse(pages[1]), d, page: 1).message_numbers.should eq([2])
+    shifted = pages[1].sub(/(<line [^>]*stroke-width:1;[^>]*x2=")([\d.]+)"/) { "#{$1}#{($2.to_f + 0.6).round(4)}\"" }
+    shifted.should_not eq(pages[1])
+    e = expect_raises(OracleSteps::Failure) { OracleRender.compare_page(pages[1], shifted, d, 1) }
+    e.message.not_nil!.should contain("message 2")
+    OracleRender.compare_page(pages[0], pages[0], d, 0)
+  end
+
+  # Paged or not is the parse's call, not the shard's page count (burl-ff,
+  # 2026-10-16): a shard that drops a trailing empty page draws one page,
+  # took the one-page path and passed. With page 2 dropped it now fails on
+  # the count; with both pages it passes.
+  it "fails a shard that draws fewer pages than the oracle, down to one" do
+    src = "@startuml\n!pragma teoz true\nA -> B : one\nnewpage\n@enduml"
+    d = PlantUML.parse(src)
+    shard = PlantUML::Render::Svg.render_pages(d)
+    shard.size.should eq(2)
+    OracleRender.compare_pages(src, d, shard)
+    e = expect_raises(OracleSteps::Failure) { OracleRender.compare_pages(src, d, shard[0, 1]) }
+    e.message.not_nil!.should contain("the pages: the oracle draws 2, the shard 1")
+  end
+
   it "reads an x- or o-decorated arrow as one message, and the next as another" do
     {"A <-x B\nA -> B : two", "A o<->o B\nA -> B : two", "A <->x B\nA -> B : two"}.each do |body|
       src = "@startuml\n!pragma teoz true\n#{body}\n@enduml"

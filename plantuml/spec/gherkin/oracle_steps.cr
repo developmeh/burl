@@ -71,7 +71,9 @@ module OracleSteps
 
   # What one run of `oracle.sh` printed. `files` is file mode's list of
   # what it wrote, sorted; empty for every other mode.
-  record Run, mode : String, stdout : String, stderr : String, exit : Int32, files : Array(String)
+  # `pages`: under `svg-pages`, each page's SVG in page order (file mode
+  # writes `diagram.svg`, `diagram_001.svg`, ...); empty for every other mode.
+  record Run, mode : String, stdout : String, stderr : String, exit : Int32, files : Array(String), pages : Array(String) = [] of String
 
   # Every run, keyed by mode and source. The runner fills it in
   # parallel before any example runs; a step that finds its run missing
@@ -82,13 +84,15 @@ module OracleSteps
     stdout = IO::Memory.new
     err = IO::Memory.new
     files = [] of String
-    if mode == "file"
+    pages = [] of String
+    if mode == "file" || mode == "svg-pages"
       dir = File.tempname("oracle-file")
       Dir.mkdir_p(dir)
       begin
-        status = Process.run(ORACLE_SH, ["file", dir], input: IO::Memory.new(source), output: stdout, error: err)
+        status = Process.run(ORACLE_SH, [mode, dir], input: IO::Memory.new(source), output: stdout, error: err)
         outdir = File.join(dir, "out")
         files = Dir.exists?(outdir) ? Dir.children(outdir).sort : [] of String
+        pages = files.select(&.ends_with?(".svg")).map { |f| File.read(File.join(outdir, f)) } if mode == "svg-pages"
       ensure
         FileUtils.rm_rf(dir)
       end
@@ -96,7 +100,7 @@ module OracleSteps
       status = Process.run(ORACLE_SH, [mode], input: IO::Memory.new(source), output: stdout, error: err)
     end
     raise Failure.new("oracle.sh #{mode} did not exit normally: #{status}") unless status.normal_exit?
-    Run.new(mode, stdout.to_s, err.to_s, status.exit_code, files)
+    Run.new(mode, stdout.to_s, err.to_s, status.exit_code, files, pages)
   end
 
   def self.run(mode : String, source : String) : Run

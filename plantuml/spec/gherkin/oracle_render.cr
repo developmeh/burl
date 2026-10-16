@@ -116,6 +116,10 @@ module OracleRender
     "A <-x] : x",
     # Under `ArrowThickness 2` an `x`'s strokes are the arrow thickness too.
     "skinparam ArrowColor #FF0000\nskinparam ArrowThickness 2\nA ->x B : m",
+    # `newpage` diagrams, judged page by page (lane-puml-f1pages, 2026-10-16):
+    # burl-3a's q173 and q177, one message per page.
+    "A <-> B : m\nnewpage\nB <-> A : n",
+    "A o<->o B : m\nnewpage\nB o<->o A : n",
     # Glyph heads (lane-puml-glyphheads, 2026-10-15): read by the head and
     # footbox bands, which `head_node` cannot read.
     "actor X\nparticipant B\nX -> B : hi",
@@ -200,12 +204,52 @@ module OracleRender
     end
   end
 
+  # F1, shape for shape. A diagram of one page is read off the picture
+  # oracle's pipe output. A `newpage` diagram is judged page by page:
+  # pipe mode draws page 1 only, so the oracle runs in file mode
+  # (`svg-pages`, one SVG per page), the shard draws each page
+  # (`Svg.render_pages`), and each pair is compared with that page's own
+  # messages (`OracleGeometry`'s `page`), a failure naming its page. It
+  # used to read page 1 against every page's messages and fail on the
+  # count (burl-3a's q166-q180; plan 318 lane-puml-f1pages, 2026-10-16).
   def self.compare(source : String) : Nil
-    oracle = OracleSteps.run("svg", source)
+    d = PlantUML.parse(source)
+    compare_pages(source, d, PlantUML::Render::Svg.render_pages(d))
+  end
+
+  # The shard's pages given, so a spec can drop one. Paged or not is the
+  # parse's call (any `newpage`), never the shard's page count: a shard that
+  # drew one page of two took the one-page path and was never asked the
+  # count, and with the dropped page empty (`A -> B : one` then `newpage`,
+  # two pages in 1.2026.8) it passed (burl-ff, 2026-10-16).
+  def self.compare_pages(source : String, d : PlantUML::Diagram, shard : Array(String)) : Nil
+    unless d.elements.any?(PlantUML::Newpage)
+      oracle = OracleSteps.run("svg", source)
+      raise OracleSteps::Failure.new("the oracle exits #{oracle.exit}") unless oracle.exit == 0
+      raise OracleSteps::Failure.new("the pages: the oracle draws 1, the shard #{shard.size}") unless shard.size == 1
+      compare_page(oracle.stdout, shard[0], d, nil)
+      return
+    end
+    oracle = OracleSteps.run("svg-pages", source)
     raise OracleSteps::Failure.new("the oracle exits #{oracle.exit}") unless oracle.exit == 0
+    unless oracle.pages.size == shard.size
+      raise OracleSteps::Failure.new("the pages: the oracle draws #{oracle.pages.size}, the shard #{shard.size}")
+    end
+    oracle.pages.zip(shard).each_with_index do |(o, s), i|
+      begin
+        compare_page(o, s, d, i)
+      rescue e : OracleSteps::Failure | GeometrySteps::Failure
+        raise OracleSteps::Failure.new("page #{i + 1} of #{shard.size}: #{e.message}")
+      end
+    end
+  end
+
+  # One page: the oracle's SVG for it, the shard's, and its page number
+  # (nil for a one-page diagram).
+  def self.compare_page(oracle_svg : String, shard : String, d : PlantUML::Diagram, page : Int32?) : Nil
     # The legend (slice 5): its rect and each line, where either side
     # draws one. The steps have no legend ref, so it is read here.
-    a, b = legend(oracle.stdout), legend(shard_svg(source))
+    a, b = legend(oracle_svg), legend(shard)
     unless a.size == b.size && a.zip(b).all? { |p, q| p[0] == q[0] && p[1].zip(q[1]).all? { |u, v| (u - v).abs < CLOSE } }
       raise OracleSteps::Failure.new("the legend: the oracle draws #{a}, the shard #{b}")
     end
@@ -213,12 +257,12 @@ module OracleRender
     # need no reader of the diagram's other shapes, which a glyph can confuse
     # (a database's curves, a collections' two rects).
     {"the head row", "the footbox row", "the primitives crossing a band edge"}.each_with_index do |what, i|
-      if why = band_difference(bands(oracle.stdout)[i], bands(shard_svg(source))[i])
+      if why = band_difference(bands(oracle_svg)[i], bands(shard)[i])
         raise OracleSteps::Failure.new("#{what}: #{why}")
       end
     end
     # And a created column's head, which is on its own lifeline, in no row.
-    oc, sc = created_bands(oracle.stdout), created_bands(shard_svg(source))
+    oc, sc = created_bands(oracle_svg), created_bands(shard)
     unless oc.keys.sort == sc.keys.sort
       raise OracleSteps::Failure.new("the created columns: the oracle creates #{oc.keys.sort}, the shard #{sc.keys.sort}")
     end
@@ -227,9 +271,9 @@ module OracleRender
         raise OracleSteps::Failure.new("the created head of #{title.inspect}: #{why}")
       end
     end
-    o = geometry(oracle.stdout, source)
-    s = geometry(shard_svg(source), source)
-    d = PlantUML.parse(source)
+    o = OracleGeometry.new(OracleSvg.parse(oracle_svg), d, page: page)
+    s = OracleGeometry.new(OracleSvg.parse(shard), d, page: page)
+    numbers = o.message_numbers
     # A head ref only for a `participant`, whose head is one rect. Any other
     # kind's head is a glyph (a collections' or a queue's is two rects, and
     # `head_node` refuses those as ambiguous before anything is compared),
@@ -238,7 +282,8 @@ module OracleRender
       kinds = p.kind.participant? ? ["the lifeline", "the head", "the footbox"] : ["the lifeline"]
       kinds.map { |k| "#{k} of #{p.id.inspect}" }
     end
-    d.messages.each_with_index(1) do |m, n|
+    numbers.each do |n|
+      m = d.messages[n - 1]
       refs << (m.from == m.to ? "the self-loop of message #{n}" : "message #{n}'s arrow")
       # A label's box: where its texts are, which no other ref sees
       # (burl-ff's S2-1 and S2-2 were label positions alone).
@@ -259,13 +304,13 @@ module OracleRender
       raise OracleSteps::Failure.new("#{text}: the oracle draws #{show(a)}, the shard #{show(b)}")
     end
     OracleSteps.eq("the canvas", s.size, o.size)
-    (1..d.messages.size).each { |n| OracleSteps.eq("message #{n}'s label lines", s.label_lines(n), o.label_lines(n)) }
+    numbers.each { |n| OracleSteps.eq("message #{n}'s label lines", s.label_lines(n), o.label_lines(n)) }
     # And each text where it is drawn: a box cannot see how the lines sit
     # inside it (burl-ff's S2-2, lines aligned within the block). Its width
     # too, as printed (`text_length`: a width table for the one-character
     # text 1.2026.8 prints none for), which is the label's far edge.
     fm = PlantUML::Render::TableMeasure.default
-    (1..d.messages.size).each do |n|
+    numbers.each do |n|
       at = ->(g : OracleGeometry) { (g.message(n).numbers + g.message(n).labels).map { |t| {t.text, t.f("x"), t.f("y"), OracleGeometry.text_length(t, fm)} } }
       a, b = at.call(o), at.call(s)
       ok = a.size == b.size && a.zip(b).all? { |p, q| p[0] == q[0] && (p[1] - q[1]).abs < CLOSE && (p[2] - q[2]).abs < CLOSE && (p[3] - q[3]).abs < CLOSE }
@@ -275,13 +320,13 @@ module OracleRender
     # 18. It was never a ref (burl-ff, 2026-10-16: moved 5, every page still
     # passed), and a lifeline can carry several (two `destroy B` draw two, 08
     # T77), so they are one set, not one ref per lifeline.
-    if why = band_difference(crosses(oracle.stdout, fm), crosses(shard_svg(source), fm))
+    if why = band_difference(crosses(oracle_svg, fm), crosses(shard, fm))
       raise OracleSteps::Failure.new("the destroy crosses: #{why}")
     end
     # And each message's end decorations, an `x`'s strokes and an `o`'s circle,
     # shape by shape at CLOSE: the arrow reader passes over them
     # (`OracleGeometry#decoration?`) and keeps them on the message.
-    (1..d.messages.size).each do |n|
+    numbers.each do |n|
       if why = band_difference(o.message(n).decorations.map { |x| band_prim(x, fm) }, s.message(n).decorations.map { |x| band_prim(x, fm) })
         raise OracleSteps::Failure.new("message #{n}'s decorations: #{why}")
       end

@@ -10,6 +10,7 @@
 #   plantuml/oracle.sh check < diagram.puml     # prints the real exit code: 0 drawn, 200 error, 100 no closed block, 50 no input
 #   plantuml/oracle.sh syntax < diagram.puml    # the diagram type the oracle settled on (SEQUENCE, CLASS, ...) -- reclassification is visible here
 #   plantuml/oracle.sh file DIR < diagram.puml  # file mode: saves DIR/diagram.puml, writes into DIR/out, exits as the oracle did
+#   plantuml/oracle.sh svg-pages DIR < diagram.puml  # the picture oracle's file mode, -tsvg: one SVG per page (diagram.svg, diagram_001.svg, ...)
 #   plantuml/oracle.sh version                  # the text-art oracle's version
 #   plantuml/oracle.sh which                    # the binary every mode but svg runs
 #   plantuml/oracle.sh picture-version          # the picture oracle's version
@@ -75,6 +76,12 @@ case "$mode" in
   utxt)    run -tutxt -pipe ;;
   svg)     run_picture -tsvg -pipe ;;
   svg-classic) run -tsvg -pipe ;;   # 1.2026.3's own SVG: its classic engine without the teoz pragma
+  svg-pages)   # the picture oracle in file mode: one SVG per page into DIR/out (pipe mode draws page 1 only)
+    dir="${2:?oracle.sh svg-pages DIR}"
+    mkdir -p "$dir/out"
+    cat > "$dir/diagram.puml"
+    run_picture -tsvg -o "$dir/out" "$dir/diagram.puml"
+    ;;
   check)   set +e; run -tutxt -pipe > /dev/null 2>&1; rc=$?; set -e; echo "exit $rc" ;;
   syntax)  run -syntax -pipe ;;   # prints the diagram TYPE the oracle settled on, or the error
   file)
