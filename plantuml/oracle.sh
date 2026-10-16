@@ -6,18 +6,35 @@
 #
 #   plantuml/oracle.sh utxt  < diagram.puml     # ASCII art; the backend that needs no fonts
 #   plantuml/oracle.sh svg   < diagram.puml     # SVG, for geometry; needs fontconfig and a font
+#   plantuml/oracle.sh svg-classic < diagram.puml  # 1.2026.3's SVG: parse evidence, not the target picture
 #   plantuml/oracle.sh check < diagram.puml     # prints the real exit code: 0 drawn, 200 error, 100 no closed block, 50 no input
 #   plantuml/oracle.sh syntax < diagram.puml    # the diagram type the oracle settled on (SEQUENCE, CLASS, ...) -- reclassification is visible here
 #   plantuml/oracle.sh file DIR < diagram.puml  # file mode: saves DIR/diagram.puml, writes into DIR/out, exits as the oracle did
-#   plantuml/oracle.sh version
-#   plantuml/oracle.sh which                    # the binary the other modes run
+#   plantuml/oracle.sh version                  # the text-art oracle's version
+#   plantuml/oracle.sh which                    # the binary every mode but svg runs
+#   plantuml/oracle.sh picture-version          # the picture oracle's version
+#   plantuml/oracle.sh picture-which            # the binary svg runs
 #
-# PLANTUML names the binary. Unset, it is the flake's own
+# **Two oracles** (plan 318, the version-switch slice). Pictures target
+# 1.2026.8 and text art stays on 1.2026.3 (Paul, 2026-10-11: "1.2026.8
+# for pictures"; decision K), so `svg` runs the picture oracle and every
+# other mode the text-art one. `check`, `syntax` and `file` stay on
+# 1.2026.3 because each runs `-tutxt` or asks the parser, which is text
+# art's half. `svg-classic` is 1.2026.3's own SVG, which without the teoz
+# pragma is its classic engine: parse evidence for the transcripts that
+# read its `<g class="message">` groups, never the target picture.
+# 1.2026.8 ignores the pragma and always draws teoz.
+#
+# PLANTUML names the text-art binary. Unset, it is the flake's own
 # `packages.plantuml-oracle`: the nixpkgs plantuml the flake pins
 # (1.2026.3, build 208af3a) with a fonts.conf naming Noto Sans and Hack, so a
 # hand probe and `checks.plantuml-oracle` run the same build. It used to
 # be `nix shell nixpkgs#plantuml`, which follows the machine's registry
 # rather than the lock and on 2026-10-04 resolved to 1.2025.10.
+# PLANTUML_PICTURE names the picture binary, and unset is
+# `packages.plantuml-oracle-picture` (1.2026.8, build 149874a, the same
+# fonts). To see 1.2026.3's picture, which is no longer the target:
+# `PLANTUML_PICTURE="$(oracle.sh which)" oracle.sh svg`.
 #
 # Run it, never pipe it: `oracle.sh utxt < x | head` reports head's exit
 # status, not the oracle's (README.md, the instrument traps).
@@ -31,6 +48,13 @@ binary() {
     printf '%s/bin/plantuml\n' "$(nix build --no-link --print-out-paths "$here/..#plantuml-oracle")"
   fi
 }
+picture_binary() {
+  if [ -n "${PLANTUML_PICTURE:-}" ]; then
+    printf '%s\n' "$PLANTUML_PICTURE"
+  else
+    printf '%s/bin/plantuml\n' "$(nix build --no-link --print-out-paths "$here/..#plantuml-oracle-picture")"
+  fi
+}
 run() {
   # Resolved on its own line, so a failed `nix build` stops the script
   # here rather than running an empty command name.
@@ -38,11 +62,19 @@ run() {
   bin="$(binary)"
   "$bin" "$@"
 }
+run_picture() {
+  local bin
+  bin="$(picture_binary)"
+  "$bin" "$@"
+}
 case "$mode" in
   version) bin="$(binary)"; "$bin" -version 2>&1 | head -1 ;;
   which)   binary ;;
+  picture-version) bin="$(picture_binary)"; "$bin" -version 2>&1 | head -1 ;;
+  picture-which)   picture_binary ;;
   utxt)    run -tutxt -pipe ;;
-  svg)     run -tsvg -pipe ;;
+  svg)     run_picture -tsvg -pipe ;;
+  svg-classic) run -tsvg -pipe ;;   # 1.2026.3's own SVG: its classic engine without the teoz pragma
   check)   set +e; run -tutxt -pipe > /dev/null 2>&1; rc=$?; set -e; echo "exit $rc" ;;
   syntax)  run -syntax -pipe ;;   # prints the diagram TYPE the oracle settled on, or the error
   file)

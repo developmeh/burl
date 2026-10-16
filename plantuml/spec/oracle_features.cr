@@ -70,10 +70,11 @@ module OracleRunner
     source = sc.steps.find(&.keyword.==("Given")).try(&.docstring)
     return [] of {String, String} unless source
     modes = [mode]
+    classic = sc.steps.any?(&.text.==(OracleSteps::CLASSIC_WHEN))
     sc.steps.each do |s|
-      modes << "svg" if s.text.matches?(/\Athe oracle draws/)
+      modes << OracleSteps.svg_mode(classic) if s.text.matches?(/\Athe oracle draws/)
       if m = /\Athe oracle's output matches transcript (\d+) of (\S+\.md)\z/.match(s.text)
-        modes.concat(OracleTranscript.find(m[2], m[1].to_i).modes(mode))
+        modes.concat(OracleTranscript.find(m[2], m[1].to_i).modes(mode, classic))
       end
     end
     modes.uniq.map { |md| {md, source} }
@@ -93,17 +94,23 @@ module OracleRunner
   end
 end
 
-# The binary, settled once: `oracle.sh` resolves it through the flake
-# when `PLANTUML` is unset, which is a nix evaluation per call.
-unless ENV["PLANTUML"]?
+# The binaries, settled once: `oracle.sh` resolves each through the flake
+# when its variable is unset, which is a nix evaluation per call. Two of
+# them: `svg` runs the picture oracle, every other mode the text-art one.
+{"PLANTUML" => "which", "PLANTUML_PICTURE" => "picture-which"}.each do |var, mode|
+  next if ENV[var]?
   captured = IO::Memory.new
-  status = Process.run(OracleSteps::ORACLE_SH, ["which"], output: captured, error: STDERR)
-  abort "oracle.sh which: #{status}" unless status.success?
-  ENV["PLANTUML"] = captured.to_s.strip
+  status = Process.run(OracleSteps::ORACLE_SH, [mode], output: captured, error: STDERR)
+  abort "oracle.sh #{mode}: #{status}" unless status.success?
+  ENV[var] = captured.to_s.strip
 end
 
 version = IO::Memory.new
 Process.run(OracleSteps::ORACLE_SH, ["version"], output: version, error: version)
+picture_version = IO::Memory.new
+Process.run(OracleSteps::ORACLE_SH, ["picture-version"], output: picture_version, error: picture_version)
+pinned = version.to_s.starts_with?(OracleSteps::ORACLE_VERSION) &&
+         picture_version.to_s.starts_with?(OracleSteps::ORACLE_PICTURE_VERSION)
 
 selected = [] of {Gherkin::Scenario, String, String}
 census = Hash(String, Int32).new(0)
@@ -135,15 +142,20 @@ started = Time.instant
 # halves the load at a cost inside the run-to-run noise; two doubles the
 # time. ORACLE_WORKERS overrides it.
 workers = (ENV["ORACLE_WORKERS"]? || System.cpu_count.clamp(1, 4).to_s).to_i
-OracleSteps.prefetch(requests, workers) if version.to_s.starts_with?(OracleSteps::ORACLE_VERSION)
+OracleSteps.prefetch(requests, workers) if pinned
 
 puts "oracle: #{version.to_s.lines.first?} (PLANTUML=#{ENV["PLANTUML"]})"
+puts "oracle, pictures: #{picture_version.to_s.lines.first?} (PLANTUML_PICTURE=#{ENV["PLANTUML_PICTURE"]})"
 puts "oracle: #{requests.uniq.size} runs in #{(Time.instant - started).total_seconds.round(1)} s, #{workers} at a time"
 census.to_a.sort.each { |k, v| puts "oracle census: #{v} #{k}" }
 
 describe "oracle features" do
   it "runs the pinned oracle, #{OracleSteps::ORACLE_VERSION}" do
     version.to_s.should start_with(OracleSteps::ORACLE_VERSION)
+  end
+
+  it "runs the pinned picture oracle, #{OracleSteps::ORACLE_PICTURE_VERSION}" do
+    picture_version.to_s.should start_with(OracleSteps::ORACLE_PICTURE_VERSION)
   end
 
   selected.each do |sc, path, _|
@@ -249,9 +261,32 @@ describe "oracle features" do
     run = OracleSteps.run("svg", src)
     g = OracleGeometry.new(OracleSvg.parse(run.stdout), PlantUML.parse(src))
     one, two = g.arrow(1), g.arrow(2)
-    {two.x!.lo, two.x!.hi, two.y!.lo}.should eq({106.678, 151.454, 75.7739})
-    {one.x!.lo, one.x!.hi, one.y!.lo}.should eq({21.473, 66.704, 75.7739})
+    # As 1.2026.8 prints them, to 3 decimals (1.2026.3 printed y 75.7739).
+    {two.x!.lo, two.x!.hi, two.y!.lo}.should eq({106.678, 151.454, 75.774})
+    {one.x!.lo, one.x!.hi, one.y!.lo}.should eq({21.473, 66.704, 75.774})
     g.message(2).labels.map(&.text).should eq(["two"])
+  end
+
+  # A head is compared by its printed parts, x and width, each at CLOSE
+  # (`OracleRender.same?`, `:extent`). c0118's head of "Third" (02:668,
+  # 2026-10-15): x 164.11, width 48.44 in 1.2026.8, x 164.1096, width
+  # 48.4398 in the shard -- parts 0.0004 and 0.0002 apart, right edges
+  # 0.0006 -- passes. burl-ff's cases against x 100, width 50 (re-check of
+  # 32bef6b6, whose summed bound passed all three) each miss on the width
+  # alone and must fail. With the width compare taken out of `same?`, all
+  # three pass, so this spec goes red (checked 2026-10-15).
+  it "compares a head by its printed x and width, not their sum (c0118, burl-ff's cases)" do
+    box = ->(x : Float64, w : Float64) { GeometrySteps::Box.new(GeometrySteps::Span.new(x, x + w), GeometrySteps::Span.new(10.0, 43.068)) }
+    rect = {:extent, :extent}
+    OracleRender.same?(box.call(164.11, 48.44), box.call(164.1096, 48.4398), rect).should be_true
+    oracle = box.call(100.0, 50.0)
+    [{100.0, 50.001}, {99.9995, 50.0016}, {100.0005, 49.9985}].each do |x, w|
+      OracleRender.same?(oracle, box.call(x, w), rect).should be_false
+    end
+    # By edges, a width 0.001 out passes when x leans 0.0005 the other way
+    # (its far edge is then 0.0005 out); by parts it fails.
+    OracleRender.same?(oracle, box.call(99.9995, 50.0010), {:edges, :edges}).should be_true
+    OracleRender.same?(oracle, box.call(99.9995, 50.0010), rect).should be_false
   end
 
   # Every geometry line of README.md's *Then, for the renderer* -- the

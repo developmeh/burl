@@ -5,6 +5,42 @@ require "./oracle_steps"
 # `checks.plantuml-oracle` loads this file, through
 # `../oracle_features.cr`: it needs the oracle's SVG.
 module OracleRender
+  # Equal to three decimals (decision G), as closely as the picture oracle
+  # can say. 1.2026.8 prints a value rounded to 3 decimals where the shard
+  # prints it rounded to 4 (1.2026.3's convention, which a strict
+  # `< 0.0005` was enough for), so the two prints of one number can sit
+  # 0.0005 + 0.00005 apart: a lifeline at 85.2165 in the shard is 85.217
+  # in 1.2026.8 (measured 2026-10-15). That is CLOSE, and every number is
+  # compared as the SVG prints it.
+  #
+  # So an edge the SVG does not print is not compared. A head's and a
+  # footbox's far edges are `x + width` and `y + height`, and a label's
+  # `x + textLength`; their printed parts are compared instead, each at
+  # CLOSE (`PRINTED_EXTENT`, and the label texts below). A sum carries
+  # both roundings: c0118 (02:668), the head of "Third", is x 164.1096,
+  # width 48.4398 in the shard and x 164.11, width 48.44 in 1.2026.8, so
+  # its right edge is 0.0006 apart while each part is within CLOSE (0.0004,
+  # 0.0002). The history: VS first compared the sum at CLOSE and claimed,
+  # without measuring it, that the corpus then failed nowhere (c0118,
+  # c0132 and c0712 did). 32bef6b6 then compared the sum at twice CLOSE,
+  # which burl-ff showed lets a width 0.0016 out through when x leans the
+  # other way (x 99.9995, width 50.0016 against 100, 50). This replaces it.
+  # The 1e-9 is for the float subtraction, as in `GeometrySteps`.
+  CLOSE = 0.00055 + 1e-9
+
+  # How each ref kind's box is printed, {x, y} (`same?`). A head or a
+  # footbox is one rect (`OracleGeometry#head_node`), so its far edges are
+  # not compared and its printed width and height are: the box's hi - lo,
+  # which for one rect is exactly that. A label's far x edge is not
+  # compared either; each of its texts' x and textLength is (`compare`).
+  # Its y edges are a printed baseline and a font constant both sides
+  # share. Every other kind `compare` reads is bounded by printed points.
+  PRINTED = {
+    "head"    => {:extent, :extent},
+    "footbox" => {:extent, :extent},
+    "label"   => {:near, :edges},
+  }
+
   # Sources slice 1 draws, each wrapped in `@startuml` / `!pragma teoz
   # true` / `@enduml`. Every direction, line style and column order the
   # slice claims to draw is here once.
@@ -68,6 +104,10 @@ module OracleRender
     "A -> B : hi\nlegend hello one line",
     "A -> B : hi\n== d ==\nA -> B\n[-> A : f\nlegend\na legend line much wider than the whole diagram is\nendlegend",
     "box \"bx\"\nparticipant A\nend box\nparticipant B\nparticipant C\nA -> C : hi\nlegend top\nhello\nendlegend",
+    # Head edges that are sums of two printed numbers, off by more than one
+    # print's rounding (c0118, 02:668; c0132, 02:1024): compared by parts.
+    "participant Third order 30\nparticipant First order 10\nZed -> Amy\nFirst -> Third",
+    "participant \"Long Name\" as L\n\"Long Name\" -> Bob",
   ]
 
   def self.source(body : String) : String
@@ -137,7 +177,7 @@ module OracleRender
     # The legend (slice 5): its rect and each line, where either side
     # draws one. The steps have no legend ref, so it is read here.
     a, b = legend(oracle.stdout), legend(shard_svg(source))
-    unless a.size == b.size && a.zip(b).all? { |p, q| p[0] == q[0] && p[1].zip(q[1]).all? { |u, v| (u - v).abs < 0.0005 } }
+    unless a.size == b.size && a.zip(b).all? { |p, q| p[0] == q[0] && p[1].zip(q[1]).all? { |u, v| (u - v).abs < CLOSE } }
       raise OracleSteps::Failure.new("the legend: the oracle draws #{a}, the shard #{b}")
     end
     o = geometry(oracle.stdout, source)
@@ -157,25 +197,37 @@ module OracleRender
       a, b = o.box(ref), s.box(ref)
       next if a.nil? && b.nil?
       raise OracleSteps::Failure.new("#{text}: the oracle draws #{a ? show(a) : "nothing"}, the shard #{b ? show(b) : "nothing"}") unless a && b
-      next if same?(a, b)
+      next if same?(a, b, PRINTED[GeometrySteps.chain(ref).last.kind]? || {:edges, :edges})
       raise OracleSteps::Failure.new("#{text}: the oracle draws #{show(a)}, the shard #{show(b)}")
     end
     OracleSteps.eq("the canvas", s.size, o.size)
     (1..d.messages.size).each { |n| OracleSteps.eq("message #{n}'s label lines", s.label_lines(n), o.label_lines(n)) }
     # And each text where it is drawn: a box cannot see how the lines sit
-    # inside it (burl-ff's S2-2, lines aligned within the block).
+    # inside it (burl-ff's S2-2, lines aligned within the block). Its width
+    # too, as printed (`text_length`: a width table for the one-character
+    # text 1.2026.8 prints none for), which is the label's far edge.
+    fm = PlantUML::Render::TableMeasure.default
     (1..d.messages.size).each do |n|
-      at = ->(g : OracleGeometry) { (g.message(n).numbers + g.message(n).labels).map { |t| {t.text, t.f("x"), t.f("y")} } }
+      at = ->(g : OracleGeometry) { (g.message(n).numbers + g.message(n).labels).map { |t| {t.text, t.f("x"), t.f("y"), OracleGeometry.text_length(t, fm)} } }
       a, b = at.call(o), at.call(s)
-      ok = a.size == b.size && a.zip(b).all? { |p, q| p[0] == q[0] && (p[1] - q[1]).abs < 0.0005 && (p[2] - q[2]).abs < 0.0005 }
+      ok = a.size == b.size && a.zip(b).all? { |p, q| p[0] == q[0] && (p[1] - q[1]).abs < CLOSE && (p[2] - q[2]).abs < CLOSE && (p[3] - q[3]).abs < CLOSE }
       raise OracleSteps::Failure.new("message #{n}'s label texts: the oracle draws #{a}, the shard #{b}") unless ok
     end
   end
 
-  private def self.same?(a : GeometrySteps::Box, b : GeometrySteps::Box) : Bool
-    [a.x, a.y].zip([b.x, b.y]).all? do |p, q|
+  # Each axis of two boxes, compared as `PRINTED` says the SVG prints it:
+  # `:edges`, both edges at CLOSE (printed points); `:extent`, the near
+  # edge and the width or height at CLOSE (one rect); `:near`, the near
+  # edge alone, its far edge checked through its parts elsewhere.
+  def self.same?(a : GeometrySteps::Box, b : GeometrySteps::Box, modes : {Symbol, Symbol} = {:edges, :edges}) : Bool
+    [a.x, a.y].zip([b.x, b.y], modes.to_a).all? do |p, q, mode|
       next p.nil? && q.nil? if p.nil? || q.nil?
-      (p.lo - q.lo).abs < 0.0005 && (p.hi - q.hi).abs < 0.0005
+      far = case mode
+            when :extent then ((p.hi - p.lo) - (q.hi - q.lo)).abs
+            when :near   then 0.0
+            else              (p.hi - q.hi).abs
+            end
+      (p.lo - q.lo).abs < CLOSE && far < CLOSE
     end
   end
 

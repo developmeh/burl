@@ -23,8 +23,10 @@ require "../src/plantuml/cli"
 #   for this shard: the one sample of real use.
 # - It is not burl-ff's fuzz, which is generated toward edge cases, nor
 #   spec/txt/*.puml, which were kept because text art draws them.
-# - A diagram 1.2026.3 refuses (`manifest.tsv`, `tools/corpus/oracle.sh`)
-#   is not in the share's denominator: refusing it is right, not work.
+# - A diagram the picture oracle, 1.2026.8, refuses (`manifest.tsv`,
+#   `tools/corpus/oracle.sh`) is not in the share's denominator:
+#   refusing it is right, not work. The text-art share uses the same
+#   verdict (until 2026-10-15 it was 1.2026.3's on `-tsvg`).
 #   It is counted on its own line, with how many the shard draws anyway.
 #
 # Each diagram goes through `CLI.run` with `-t<format> -pipe`, exactly
@@ -115,7 +117,7 @@ describe "the drawn share over the committed corpus" do
     oracle = entries.group_by(&.oracle).transform_values(&.size)
     puts
     puts "drawn share: corpus #{entries.size} diagrams (spec/fixtures/corpus): " \
-         "1.2026.3 draws #{oracle["drawn"]? || 0}, refuses #{oracle["refused"]? || 0}, " \
+         "1.2026.8 draws #{oracle["drawn"]? || 0}, refuses #{oracle["refused"]? || 0}, " \
          "errors on #{oracle["error"]? || 0}"
     listed = [] of String
     DrawnShare::FORMATS.each do |format|
@@ -139,7 +141,7 @@ describe "the drawn share over the committed corpus" do
              "(#{reasons.size - DrawnShare::TOP} other reasons)"
       end
       outcomes.each { |e, o| listed << "#{format} #{e.id} (#{e.from}): crashed: #{o.reason}" if o.kind == :crashed }
-      outcomes.each { |e, o| listed << "#{format} #{e.id} (#{e.from}): drawn, where 1.2026.3 refuses it" if e.oracle == "refused" && o.kind == :drawn }
+      outcomes.each { |e, o| listed << "#{format} #{e.id} (#{e.from}): drawn, where 1.2026.8 refuses it" if e.oracle == "refused" && o.kind == :drawn }
     end
     listed.each { |c| puts "drawn share: listed #{c}" }
     puts "drawn share: measured in #{(Time.instant - t0).total_seconds.round(1)} s"

@@ -146,6 +146,7 @@ Feature: Groups, notes, dividers, delays, gaps and references
       @enduml
       """
     When it is run through the oracle
+    And it is run through the oracle as classic svg: 1.2026.3, parse evidence, not the target picture
     Then the oracle's output matches transcript 2 of 05-groups-notes-dividers.md
 
   # CONFORMANCE: "A group's label is free text" -- `reads every group-opening keyword`
@@ -1385,7 +1386,7 @@ Feature: Groups, notes, dividers, delays, gaps and references
       rnote over B : rectangle
       @enduml
       """
-    When it is run through the oracle as svg
+    When it is run through the oracle as classic svg: 1.2026.3, parse evidence, not the target picture
     Then the oracle's output matches transcript 43 of 05-groups-notes-dividers.md
 
   # CONFORMANCE: "A note may carry a background colour before its :" -- `reads a note's background colour without acting on it`

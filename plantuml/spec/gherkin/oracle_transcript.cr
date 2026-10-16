@@ -168,13 +168,14 @@ module OracleTranscript
     end
 
     # Every run `check` reads, so the runner can make them in advance.
-    def modes(primary : String) : Array(String)
+    def modes(primary : String, classic : Bool = false) : Array(String)
       found = [primary]
+      svg = OracleSteps.svg_mode(classic)
       found << "utxt" if @fences.any? { |f| f.kind.utxt? || f.kind.fragment? }
-      found << "svg" if @fences.any? { |f| f.kind.messages? || f.kind.text_xy? || f.kind.extract? || f.kind.bars? || f.kind.text_y? || f.kind.groups? }
+      found << svg if @fences.any? { |f| f.kind.messages? || f.kind.text_xy? || f.kind.extract? || f.kind.bars? || f.kind.text_y? || f.kind.groups? }
       @prose.each do |line|
         found << "utxt" if line.matches?(/\butxt\b|\brow `/)
-        found << "svg" if line.matches?(/\bsvg\b|data-diagram-type|canvas \d+x\d+|`msg\d+ /)
+        found << svg if line.matches?(/\bsvg\b|data-diagram-type|canvas \d+x\d+|`msg\d+ /)
       end
       found.uniq
     end
@@ -194,7 +195,7 @@ module OracleTranscript
       mode = nil
       line.scan(/\b(utxt|svg)\b|\bexit\b\**\s*\**\s*(\d+)|`(msg\d+ [^`]*)`/i) do |m|
         if word = m[1]?
-          mode = word.downcase
+          mode = word.downcase == "svg" ? OracleSteps.svg_mode(w.classic) : word.downcase
         elsif code = m[2]?
           run = mode ? OracleSteps.run(mode, w.source!) : w.primary
           OracleSteps.eq("#{where}: `exit #{code}` (#{run.mode})", run.exit, code.to_i)

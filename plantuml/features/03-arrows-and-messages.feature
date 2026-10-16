@@ -4,6 +4,11 @@
 # Oracle: PlantUML 1.2026.3 / 208af3a (every transcript Tn cited below)
 # Java:   plantuml/plantuml @ 87fe16c0
 #
+# Those transcripts read 1.2026.3's classic SVG (its `<g class="message">`
+# groups), so the scenarios that cite them run `as classic svg`: they
+# evidence the parse, and the teoz picture the shard targets (1.2026.8) is
+# held by F1, F2 and 08 (plan 318, the version switch, 2026-10-15).
+#
 # Numbering: "message <n>" counts messages only, 1-based, in source
 # order. No scenario here numbers elements.
 #
@@ -34,6 +39,7 @@ Feature: Arrows and messages
       @enduml
       """
     When it is run through the oracle
+    And it is run through the oracle as classic svg: 1.2026.3, parse evidence, not the target picture
     Then the oracle exits 0
     And the oracle's output matches transcript 1 of 03-arrows-and-messages.md
 
@@ -47,6 +53,7 @@ Feature: Arrows and messages
       @enduml
       """
     When it is run through the oracle
+    And it is run through the oracle as classic svg: 1.2026.3, parse evidence, not the target picture
     Then the oracle exits 0
     And the oracle's output matches transcript 2 of 03-arrows-and-messages.md
 
@@ -60,6 +67,7 @@ Feature: Arrows and messages
       @enduml
       """
     When it is run through the oracle
+    And it is run through the oracle as classic svg: 1.2026.3, parse evidence, not the target picture
     Then the oracle exits 0
     And the oracle's output matches transcript 3 of 03-arrows-and-messages.md
 
@@ -73,6 +81,7 @@ Feature: Arrows and messages
       @enduml
       """
     When it is run through the oracle
+    And it is run through the oracle as classic svg: 1.2026.3, parse evidence, not the target picture
     Then the oracle exits 0
     And the oracle's output matches transcript 4 of 03-arrows-and-messages.md
 
@@ -86,6 +95,7 @@ Feature: Arrows and messages
       @enduml
       """
     When it is run through the oracle
+    And it is run through the oracle as classic svg: 1.2026.3, parse evidence, not the target picture
     Then the oracle exits 0
     And the oracle's output matches transcript 5 of 03-arrows-and-messages.md
 
@@ -99,6 +109,7 @@ Feature: Arrows and messages
       @enduml
       """
     When it is run through the oracle
+    And it is run through the oracle as classic svg: 1.2026.3, parse evidence, not the target picture
     Then the oracle exits 0
     And the oracle's output matches transcript 6 of 03-arrows-and-messages.md
 
@@ -112,6 +123,7 @@ Feature: Arrows and messages
       @enduml
       """
     When it is run through the oracle
+    And it is run through the oracle as classic svg: 1.2026.3, parse evidence, not the target picture
     Then the oracle exits 0
     And the oracle's output matches transcript 7 of 03-arrows-and-messages.md
 
@@ -125,6 +137,7 @@ Feature: Arrows and messages
       @enduml
       """
     When it is run through the oracle
+    And it is run through the oracle as classic svg: 1.2026.3, parse evidence, not the target picture
     Then the oracle exits 0
     And the oracle's output matches transcript 8 of 03-arrows-and-messages.md
 
@@ -138,6 +151,7 @@ Feature: Arrows and messages
       @enduml
       """
     When it is run through the oracle
+    And it is run through the oracle as classic svg: 1.2026.3, parse evidence, not the target picture
     Then the oracle exits 0
     And the oracle's output matches transcript 9 of 03-arrows-and-messages.md
 
@@ -151,6 +165,7 @@ Feature: Arrows and messages
       @enduml
       """
     When it is run through the oracle
+    And it is run through the oracle as classic svg: 1.2026.3, parse evidence, not the target picture
     Then the oracle exits 0
     And the oracle's output matches transcript 10 of 03-arrows-and-messages.md
 
@@ -164,6 +179,7 @@ Feature: Arrows and messages
       @enduml
       """
     When it is run through the oracle
+    And it is run through the oracle as classic svg: 1.2026.3, parse evidence, not the target picture
     Then the oracle exits 0
     And the oracle's output matches transcript 11 of 03-arrows-and-messages.md
 
@@ -177,6 +193,7 @@ Feature: Arrows and messages
       @enduml
       """
     When it is run through the oracle
+    And it is run through the oracle as classic svg: 1.2026.3, parse evidence, not the target picture
     Then the oracle exits 0
     And the oracle's output matches transcript 12 of 03-arrows-and-messages.md
 
@@ -190,6 +207,7 @@ Feature: Arrows and messages
       @enduml
       """
     When it is run through the oracle
+    And it is run through the oracle as classic svg: 1.2026.3, parse evidence, not the target picture
     Then the oracle exits 0
     And the oracle's output matches transcript 13 of 03-arrows-and-messages.md
 
@@ -203,6 +221,7 @@ Feature: Arrows and messages
       @enduml
       """
     When it is run through the oracle
+    And it is run through the oracle as classic svg: 1.2026.3, parse evidence, not the target picture
     Then the oracle exits 0
     And the oracle's output matches transcript 14 of 03-arrows-and-messages.md
 
@@ -216,6 +235,7 @@ Feature: Arrows and messages
       @enduml
       """
     When it is run through the oracle
+    And it is run through the oracle as classic svg: 1.2026.3, parse evidence, not the target picture
     Then the oracle exits 0
     And the oracle's output matches transcript 15 of 03-arrows-and-messages.md
 
@@ -229,6 +249,7 @@ Feature: Arrows and messages
       @enduml
       """
     When it is run through the oracle
+    And it is run through the oracle as classic svg: 1.2026.3, parse evidence, not the target picture
     Then the oracle exits 0
     And the oracle's output matches transcript 16 of 03-arrows-and-messages.md
 
@@ -242,6 +263,7 @@ Feature: Arrows and messages
       @enduml
       """
     When it is run through the oracle
+    And it is run through the oracle as classic svg: 1.2026.3, parse evidence, not the target picture
     Then the oracle exits 0
     And the oracle's output matches transcript 17 of 03-arrows-and-messages.md
 
@@ -255,6 +277,7 @@ Feature: Arrows and messages
       @enduml
       """
     When it is run through the oracle
+    And it is run through the oracle as classic svg: 1.2026.3, parse evidence, not the target picture
     Then the oracle exits 0
     And the oracle's output matches transcript 18 of 03-arrows-and-messages.md
 
@@ -268,6 +291,7 @@ Feature: Arrows and messages
       @enduml
       """
     When it is run through the oracle
+    And it is run through the oracle as classic svg: 1.2026.3, parse evidence, not the target picture
     Then the oracle exits 0
     And the oracle's output matches transcript 19 of 03-arrows-and-messages.md
 
@@ -281,6 +305,7 @@ Feature: Arrows and messages
       @enduml
       """
     When it is run through the oracle
+    And it is run through the oracle as classic svg: 1.2026.3, parse evidence, not the target picture
     Then the oracle exits 0
     And the oracle's output matches transcript 20 of 03-arrows-and-messages.md
 
@@ -294,6 +319,7 @@ Feature: Arrows and messages
       @enduml
       """
     When it is run through the oracle
+    And it is run through the oracle as classic svg: 1.2026.3, parse evidence, not the target picture
     Then the oracle exits 0
     And the oracle's output matches transcript 21 of 03-arrows-and-messages.md
 
@@ -307,6 +333,7 @@ Feature: Arrows and messages
       @enduml
       """
     When it is run through the oracle
+    And it is run through the oracle as classic svg: 1.2026.3, parse evidence, not the target picture
     Then the oracle exits 0
     And the oracle's output matches transcript 22 of 03-arrows-and-messages.md
 
@@ -320,6 +347,7 @@ Feature: Arrows and messages
       @enduml
       """
     When it is run through the oracle
+    And it is run through the oracle as classic svg: 1.2026.3, parse evidence, not the target picture
     Then the oracle exits 0
     And the oracle's output matches transcript 23 of 03-arrows-and-messages.md
 
@@ -333,6 +361,7 @@ Feature: Arrows and messages
       @enduml
       """
     When it is run through the oracle
+    And it is run through the oracle as classic svg: 1.2026.3, parse evidence, not the target picture
     Then the oracle exits 0
     And the oracle's output matches transcript 24 of 03-arrows-and-messages.md
 
@@ -346,6 +375,7 @@ Feature: Arrows and messages
       @enduml
       """
     When it is run through the oracle
+    And it is run through the oracle as classic svg: 1.2026.3, parse evidence, not the target picture
     Then the oracle exits 0
     And the oracle's output matches transcript 25 of 03-arrows-and-messages.md
 
@@ -359,6 +389,7 @@ Feature: Arrows and messages
       @enduml
       """
     When it is run through the oracle
+    And it is run through the oracle as classic svg: 1.2026.3, parse evidence, not the target picture
     Then the oracle exits 0
     And the oracle's output matches transcript 26 of 03-arrows-and-messages.md
 
@@ -372,6 +403,7 @@ Feature: Arrows and messages
       @enduml
       """
     When it is run through the oracle
+    And it is run through the oracle as classic svg: 1.2026.3, parse evidence, not the target picture
     Then the oracle exits 0
     And the oracle's output matches transcript 27 of 03-arrows-and-messages.md
 
@@ -385,6 +417,7 @@ Feature: Arrows and messages
       @enduml
       """
     When it is run through the oracle
+    And it is run through the oracle as classic svg: 1.2026.3, parse evidence, not the target picture
     Then the oracle exits 0
     And the oracle's output matches transcript 28 of 03-arrows-and-messages.md
 
@@ -398,6 +431,7 @@ Feature: Arrows and messages
       @enduml
       """
     When it is run through the oracle
+    And it is run through the oracle as classic svg: 1.2026.3, parse evidence, not the target picture
     Then the oracle exits 0
     And the oracle's output matches transcript 29 of 03-arrows-and-messages.md
 
@@ -463,6 +497,7 @@ Feature: Arrows and messages
       @enduml
       """
     When it is run through the oracle
+    And it is run through the oracle as classic svg: 1.2026.3, parse evidence, not the target picture
     Then the oracle exits 0
     And the oracle's output matches transcript 34 of 03-arrows-and-messages.md
 
@@ -476,6 +511,7 @@ Feature: Arrows and messages
       @enduml
       """
     When it is run through the oracle
+    And it is run through the oracle as classic svg: 1.2026.3, parse evidence, not the target picture
     Then the oracle exits 0
     And the oracle's output matches transcript 35 of 03-arrows-and-messages.md
 
@@ -489,6 +525,7 @@ Feature: Arrows and messages
       @enduml
       """
     When it is run through the oracle
+    And it is run through the oracle as classic svg: 1.2026.3, parse evidence, not the target picture
     Then the oracle exits 0
     And the oracle's output matches transcript 36 of 03-arrows-and-messages.md
 
@@ -502,6 +539,7 @@ Feature: Arrows and messages
       @enduml
       """
     When it is run through the oracle
+    And it is run through the oracle as classic svg: 1.2026.3, parse evidence, not the target picture
     Then the oracle exits 0
     And the oracle's output matches transcript 37 of 03-arrows-and-messages.md
 
@@ -515,6 +553,7 @@ Feature: Arrows and messages
       @enduml
       """
     When it is run through the oracle
+    And it is run through the oracle as classic svg: 1.2026.3, parse evidence, not the target picture
     Then the oracle exits 0
     And the oracle's output matches transcript 38 of 03-arrows-and-messages.md
 
@@ -528,6 +567,7 @@ Feature: Arrows and messages
       @enduml
       """
     When it is run through the oracle
+    And it is run through the oracle as classic svg: 1.2026.3, parse evidence, not the target picture
     Then the oracle exits 0
     And the oracle draws, left to right: A, xB
     And the oracle's output matches transcript 39 of 03-arrows-and-messages.md
@@ -542,6 +582,7 @@ Feature: Arrows and messages
       @enduml
       """
     When it is run through the oracle
+    And it is run through the oracle as classic svg: 1.2026.3, parse evidence, not the target picture
     Then the oracle exits 0
     And the oracle draws, left to right: Ax, B
     And the oracle's output matches transcript 40 of 03-arrows-and-messages.md
@@ -556,6 +597,7 @@ Feature: Arrows and messages
       @enduml
       """
     When it is run through the oracle
+    And it is run through the oracle as classic svg: 1.2026.3, parse evidence, not the target picture
     Then the oracle exits 0
     And the oracle's output matches transcript 41 of 03-arrows-and-messages.md
 
@@ -569,6 +611,7 @@ Feature: Arrows and messages
       @enduml
       """
     When it is run through the oracle
+    And it is run through the oracle as classic svg: 1.2026.3, parse evidence, not the target picture
     Then the oracle exits 0
     And the oracle's output matches transcript 42 of 03-arrows-and-messages.md
 
@@ -582,6 +625,7 @@ Feature: Arrows and messages
       @enduml
       """
     When it is run through the oracle
+    And it is run through the oracle as classic svg: 1.2026.3, parse evidence, not the target picture
     Then the oracle exits 0
     And the oracle's output matches transcript 43 of 03-arrows-and-messages.md
 
@@ -595,6 +639,7 @@ Feature: Arrows and messages
       @enduml
       """
     When it is run through the oracle
+    And it is run through the oracle as classic svg: 1.2026.3, parse evidence, not the target picture
     Then the oracle exits 0
     And the oracle's output matches transcript 44 of 03-arrows-and-messages.md
 
@@ -608,6 +653,7 @@ Feature: Arrows and messages
       @enduml
       """
     When it is run through the oracle
+    And it is run through the oracle as classic svg: 1.2026.3, parse evidence, not the target picture
     Then the oracle exits 0
     And the oracle's output matches transcript 45 of 03-arrows-and-messages.md
 
@@ -621,6 +667,7 @@ Feature: Arrows and messages
       @enduml
       """
     When it is run through the oracle
+    And it is run through the oracle as classic svg: 1.2026.3, parse evidence, not the target picture
     Then the oracle exits 0
     And the oracle's output matches transcript 46 of 03-arrows-and-messages.md
 
@@ -634,6 +681,7 @@ Feature: Arrows and messages
       @enduml
       """
     When it is run through the oracle
+    And it is run through the oracle as classic svg: 1.2026.3, parse evidence, not the target picture
     Then the oracle exits 0
     And the oracle's output matches transcript 47 of 03-arrows-and-messages.md
 
@@ -648,6 +696,7 @@ Feature: Arrows and messages
       @enduml
       """
     When it is run through the oracle
+    And it is run through the oracle as classic svg: 1.2026.3, parse evidence, not the target picture
     Then the oracle exits 0
     And the oracle's output matches transcript 48 of 03-arrows-and-messages.md
 
@@ -661,6 +710,7 @@ Feature: Arrows and messages
       @enduml
       """
     When it is run through the oracle
+    And it is run through the oracle as classic svg: 1.2026.3, parse evidence, not the target picture
     Then the oracle exits 0
     And the oracle's output matches transcript 49 of 03-arrows-and-messages.md
 
@@ -714,6 +764,7 @@ Feature: Arrows and messages
       @enduml
       """
     When it is run through the oracle
+    And it is run through the oracle as classic svg: 1.2026.3, parse evidence, not the target picture
     Then the oracle exits 0
     And the oracle's output matches transcript 53 of 03-arrows-and-messages.md
 
@@ -741,6 +792,7 @@ Feature: Arrows and messages
       @enduml
       """
     When it is run through the oracle
+    And it is run through the oracle as classic svg: 1.2026.3, parse evidence, not the target picture
     Then the oracle exits 0
     And the oracle's output matches transcript 55 of 03-arrows-and-messages.md
 
@@ -754,6 +806,7 @@ Feature: Arrows and messages
       @enduml
       """
     When it is run through the oracle
+    And it is run through the oracle as classic svg: 1.2026.3, parse evidence, not the target picture
     Then the oracle exits 0
     And the oracle's output matches transcript 56 of 03-arrows-and-messages.md
 
@@ -767,6 +820,7 @@ Feature: Arrows and messages
       @enduml
       """
     When it is run through the oracle
+    And it is run through the oracle as classic svg: 1.2026.3, parse evidence, not the target picture
     Then the oracle exits 0
     And the oracle's output matches transcript 57 of 03-arrows-and-messages.md
 
@@ -780,6 +834,7 @@ Feature: Arrows and messages
       @enduml
       """
     When it is run through the oracle
+    And it is run through the oracle as classic svg: 1.2026.3, parse evidence, not the target picture
     Then the oracle exits 0
     And the oracle's output matches transcript 58 of 03-arrows-and-messages.md
 
@@ -793,6 +848,7 @@ Feature: Arrows and messages
       @enduml
       """
     When it is run through the oracle
+    And it is run through the oracle as classic svg: 1.2026.3, parse evidence, not the target picture
     Then the oracle exits 0
     And the oracle's output matches transcript 59 of 03-arrows-and-messages.md
 
@@ -806,6 +862,7 @@ Feature: Arrows and messages
       @enduml
       """
     When it is run through the oracle
+    And it is run through the oracle as classic svg: 1.2026.3, parse evidence, not the target picture
     Then the oracle exits 0
     And the oracle's output matches transcript 60 of 03-arrows-and-messages.md
 
@@ -819,6 +876,7 @@ Feature: Arrows and messages
       @enduml
       """
     When it is run through the oracle
+    And it is run through the oracle as classic svg: 1.2026.3, parse evidence, not the target picture
     Then the oracle exits 0
     And the oracle's output matches transcript 61 of 03-arrows-and-messages.md
 
@@ -832,6 +890,7 @@ Feature: Arrows and messages
       @enduml
       """
     When it is run through the oracle
+    And it is run through the oracle as classic svg: 1.2026.3, parse evidence, not the target picture
     Then the oracle exits 0
     And the oracle's output matches transcript 62 of 03-arrows-and-messages.md
 
@@ -845,6 +904,7 @@ Feature: Arrows and messages
       @enduml
       """
     When it is run through the oracle
+    And it is run through the oracle as classic svg: 1.2026.3, parse evidence, not the target picture
     Then the oracle exits 0
     And the oracle's output matches transcript 63 of 03-arrows-and-messages.md
 
@@ -858,6 +918,7 @@ Feature: Arrows and messages
       @enduml
       """
     When it is run through the oracle
+    And it is run through the oracle as classic svg: 1.2026.3, parse evidence, not the target picture
     Then the oracle exits 0
     And the oracle's output matches transcript 64 of 03-arrows-and-messages.md
 
@@ -871,6 +932,7 @@ Feature: Arrows and messages
       @enduml
       """
     When it is run through the oracle
+    And it is run through the oracle as classic svg: 1.2026.3, parse evidence, not the target picture
     Then the oracle exits 0
     And the oracle's output matches transcript 65 of 03-arrows-and-messages.md
 
@@ -884,6 +946,7 @@ Feature: Arrows and messages
       @enduml
       """
     When it is run through the oracle
+    And it is run through the oracle as classic svg: 1.2026.3, parse evidence, not the target picture
     Then the oracle exits 0
     And the oracle's output matches transcript 66 of 03-arrows-and-messages.md
 
@@ -897,6 +960,7 @@ Feature: Arrows and messages
       @enduml
       """
     When it is run through the oracle
+    And it is run through the oracle as classic svg: 1.2026.3, parse evidence, not the target picture
     Then the oracle exits 0
     And the oracle's output matches transcript 67 of 03-arrows-and-messages.md
 
@@ -911,6 +975,7 @@ Feature: Arrows and messages
       @enduml
       """
     When it is run through the oracle
+    And it is run through the oracle as classic svg: 1.2026.3, parse evidence, not the target picture
     Then the oracle exits 0
     And the oracle's output matches transcript 68 of 03-arrows-and-messages.md
 
@@ -924,6 +989,7 @@ Feature: Arrows and messages
       @enduml
       """
     When it is run through the oracle
+    And it is run through the oracle as classic svg: 1.2026.3, parse evidence, not the target picture
     Then the oracle exits 0
     And the oracle's output matches transcript 69 of 03-arrows-and-messages.md
 
@@ -937,6 +1003,7 @@ Feature: Arrows and messages
       @enduml
       """
     When it is run through the oracle
+    And it is run through the oracle as classic svg: 1.2026.3, parse evidence, not the target picture
     Then the oracle exits 0
     And the oracle's output matches transcript 70 of 03-arrows-and-messages.md
 
@@ -950,6 +1017,7 @@ Feature: Arrows and messages
       @enduml
       """
     When it is run through the oracle
+    And it is run through the oracle as classic svg: 1.2026.3, parse evidence, not the target picture
     Then the oracle exits 0
     And the oracle's output matches transcript 71 of 03-arrows-and-messages.md
 
@@ -963,6 +1031,7 @@ Feature: Arrows and messages
       @enduml
       """
     When it is run through the oracle
+    And it is run through the oracle as classic svg: 1.2026.3, parse evidence, not the target picture
     Then the oracle exits 0
     And the oracle's output matches transcript 72 of 03-arrows-and-messages.md
 
@@ -977,6 +1046,7 @@ Feature: Arrows and messages
       @enduml
       """
     When it is run through the oracle
+    And it is run through the oracle as classic svg: 1.2026.3, parse evidence, not the target picture
     Then the oracle exits 0
     And the oracle's output matches transcript 73 of 03-arrows-and-messages.md
 
@@ -990,6 +1060,7 @@ Feature: Arrows and messages
       @enduml
       """
     When it is run through the oracle
+    And it is run through the oracle as classic svg: 1.2026.3, parse evidence, not the target picture
     Then the oracle exits 0
     And the oracle's output matches transcript 74 of 03-arrows-and-messages.md
 
@@ -1016,6 +1087,7 @@ Feature: Arrows and messages
       @enduml
       """
     When it is run through the oracle
+    And it is run through the oracle as classic svg: 1.2026.3, parse evidence, not the target picture
     Then the oracle exits 0
     And the oracle's output matches transcript 76 of 03-arrows-and-messages.md
 
@@ -1029,6 +1101,7 @@ Feature: Arrows and messages
       @enduml
       """
     When it is run through the oracle
+    And it is run through the oracle as classic svg: 1.2026.3, parse evidence, not the target picture
     Then the oracle exits 0
     And the oracle's output matches transcript 77 of 03-arrows-and-messages.md
 
@@ -1056,6 +1129,7 @@ Feature: Arrows and messages
       @enduml
       """
     When it is run through the oracle
+    And it is run through the oracle as classic svg: 1.2026.3, parse evidence, not the target picture
     Then the oracle exits 0
     And the oracle's output matches transcript 79 of 03-arrows-and-messages.md
 
@@ -1070,6 +1144,7 @@ Feature: Arrows and messages
       @enduml
       """
     When it is run through the oracle
+    And it is run through the oracle as classic svg: 1.2026.3, parse evidence, not the target picture
     Then the oracle exits 0
     And the oracle draws, left to right: Zed, Amy, Bob
     And the oracle's output matches transcript 80 of 03-arrows-and-messages.md
@@ -1084,6 +1159,7 @@ Feature: Arrows and messages
       @enduml
       """
     When it is run through the oracle
+    And it is run through the oracle as classic svg: 1.2026.3, parse evidence, not the target picture
     Then the oracle exits 0
     And the oracle's output matches transcript 81 of 03-arrows-and-messages.md
 
@@ -1097,6 +1173,7 @@ Feature: Arrows and messages
       @enduml
       """
     When it is run through the oracle
+    And it is run through the oracle as classic svg: 1.2026.3, parse evidence, not the target picture
     Then the oracle exits 0
     And the oracle's output matches transcript 82 of 03-arrows-and-messages.md
 
@@ -1110,6 +1187,7 @@ Feature: Arrows and messages
       @enduml
       """
     When it is run through the oracle
+    And it is run through the oracle as classic svg: 1.2026.3, parse evidence, not the target picture
     Then the oracle exits 0
     And the oracle's output matches transcript 83 of 03-arrows-and-messages.md
 
@@ -1123,6 +1201,7 @@ Feature: Arrows and messages
       @enduml
       """
     When it is run through the oracle
+    And it is run through the oracle as classic svg: 1.2026.3, parse evidence, not the target picture
     Then the oracle exits 0
     And the oracle's output matches transcript 84 of 03-arrows-and-messages.md
 
@@ -1136,6 +1215,7 @@ Feature: Arrows and messages
       @enduml
       """
     When it is run through the oracle
+    And it is run through the oracle as classic svg: 1.2026.3, parse evidence, not the target picture
     Then the oracle exits 0
     And the oracle's output matches transcript 85 of 03-arrows-and-messages.md
 
@@ -1149,6 +1229,7 @@ Feature: Arrows and messages
       @enduml
       """
     When it is run through the oracle
+    And it is run through the oracle as classic svg: 1.2026.3, parse evidence, not the target picture
     Then the oracle exits 0
     And the oracle's output matches transcript 86 of 03-arrows-and-messages.md
 
@@ -1162,6 +1243,7 @@ Feature: Arrows and messages
       @enduml
       """
     When it is run through the oracle
+    And it is run through the oracle as classic svg: 1.2026.3, parse evidence, not the target picture
     Then the oracle exits 0
     And the oracle's output matches transcript 87 of 03-arrows-and-messages.md
 
@@ -1175,6 +1257,7 @@ Feature: Arrows and messages
       @enduml
       """
     When it is run through the oracle
+    And it is run through the oracle as classic svg: 1.2026.3, parse evidence, not the target picture
     Then the oracle exits 0
     And the oracle's output matches transcript 88 of 03-arrows-and-messages.md
 
@@ -1188,6 +1271,7 @@ Feature: Arrows and messages
       @enduml
       """
     When it is run through the oracle
+    And it is run through the oracle as classic svg: 1.2026.3, parse evidence, not the target picture
     Then the oracle exits 0
     And the oracle's output matches transcript 89 of 03-arrows-and-messages.md
 
@@ -1201,6 +1285,7 @@ Feature: Arrows and messages
       @enduml
       """
     When it is run through the oracle
+    And it is run through the oracle as classic svg: 1.2026.3, parse evidence, not the target picture
     Then the oracle exits 0
     And the oracle's output matches transcript 90 of 03-arrows-and-messages.md
 
@@ -1214,6 +1299,7 @@ Feature: Arrows and messages
       @enduml
       """
     When it is run through the oracle
+    And it is run through the oracle as classic svg: 1.2026.3, parse evidence, not the target picture
     Then the oracle exits 0
     And the oracle's output matches transcript 91 of 03-arrows-and-messages.md
 
@@ -1227,6 +1313,7 @@ Feature: Arrows and messages
       @enduml
       """
     When it is run through the oracle
+    And it is run through the oracle as classic svg: 1.2026.3, parse evidence, not the target picture
     Then the oracle exits 0
     And the oracle's output matches transcript 92 of 03-arrows-and-messages.md
 
@@ -1240,6 +1327,7 @@ Feature: Arrows and messages
       @enduml
       """
     When it is run through the oracle
+    And it is run through the oracle as classic svg: 1.2026.3, parse evidence, not the target picture
     Then the oracle exits 0
     And the oracle's output matches transcript 93 of 03-arrows-and-messages.md
 
@@ -1253,6 +1341,7 @@ Feature: Arrows and messages
       @enduml
       """
     When it is run through the oracle
+    And it is run through the oracle as classic svg: 1.2026.3, parse evidence, not the target picture
     Then the oracle exits 0
     And the oracle's output matches transcript 94 of 03-arrows-and-messages.md
 
@@ -1267,6 +1356,7 @@ Feature: Arrows and messages
       @enduml
       """
     When it is run through the oracle
+    And it is run through the oracle as classic svg: 1.2026.3, parse evidence, not the target picture
     Then the oracle exits 0
     And the oracle's output matches transcript 95 of 03-arrows-and-messages.md
 
@@ -1281,6 +1371,7 @@ Feature: Arrows and messages
       @enduml
       """
     When it is run through the oracle
+    And it is run through the oracle as classic svg: 1.2026.3, parse evidence, not the target picture
     Then the oracle exits 0
     And the oracle's output matches transcript 96 of 03-arrows-and-messages.md
 
@@ -1296,6 +1387,7 @@ Feature: Arrows and messages
       @enduml
       """
     When it is run through the oracle
+    And it is run through the oracle as classic svg: 1.2026.3, parse evidence, not the target picture
     Then the oracle exits 0
     And the oracle's output matches transcript 97 of 03-arrows-and-messages.md
 
@@ -1311,6 +1403,7 @@ Feature: Arrows and messages
       @enduml
       """
     When it is run through the oracle
+    And it is run through the oracle as classic svg: 1.2026.3, parse evidence, not the target picture
     Then the oracle exits 0
     And the oracle's output matches transcript 98 of 03-arrows-and-messages.md
 
@@ -1324,6 +1417,7 @@ Feature: Arrows and messages
       @enduml
       """
     When it is run through the oracle
+    And it is run through the oracle as classic svg: 1.2026.3, parse evidence, not the target picture
     Then the oracle exits 0
     And the oracle's output matches transcript 99 of 03-arrows-and-messages.md
 
@@ -1338,6 +1432,7 @@ Feature: Arrows and messages
       @enduml
       """
     When it is run through the oracle
+    And it is run through the oracle as classic svg: 1.2026.3, parse evidence, not the target picture
     Then the oracle exits 0
     And the oracle's output matches transcript 100 of 03-arrows-and-messages.md
 
@@ -1365,6 +1460,7 @@ Feature: Arrows and messages
       @enduml
       """
     When it is run through the oracle
+    And it is run through the oracle as classic svg: 1.2026.3, parse evidence, not the target picture
     Then the oracle exits 0
     And the oracle draws, left to right: A, B, C
     And the oracle's output matches transcript 102 of 03-arrows-and-messages.md
@@ -1380,6 +1476,7 @@ Feature: Arrows and messages
       @enduml
       """
     When it is run through the oracle
+    And it is run through the oracle as classic svg: 1.2026.3, parse evidence, not the target picture
     Then the oracle exits 0
     And the oracle's output matches transcript 103 of 03-arrows-and-messages.md
 
@@ -1409,6 +1506,7 @@ Feature: Arrows and messages
       @enduml
       """
     When it is run through the oracle
+    And it is run through the oracle as classic svg: 1.2026.3, parse evidence, not the target picture
     Then the oracle exits 0
     And the oracle's output matches transcript 105 of 03-arrows-and-messages.md
 
@@ -1422,6 +1520,7 @@ Feature: Arrows and messages
       @enduml
       """
     When it is run through the oracle
+    And it is run through the oracle as classic svg: 1.2026.3, parse evidence, not the target picture
     Then the oracle exits 0
     And the oracle's output matches transcript 106 of 03-arrows-and-messages.md
 
@@ -1435,6 +1534,7 @@ Feature: Arrows and messages
       @enduml
       """
     When it is run through the oracle
+    And it is run through the oracle as classic svg: 1.2026.3, parse evidence, not the target picture
     Then the oracle exits 0
     And the oracle draws, left to right: Long A, Long B
     And the oracle's output matches transcript 107 of 03-arrows-and-messages.md
@@ -1449,6 +1549,7 @@ Feature: Arrows and messages
       @enduml
       """
     When it is run through the oracle
+    And it is run through the oracle as classic svg: 1.2026.3, parse evidence, not the target picture
     Then the oracle exits 0
     And the oracle draws, left to right: Long A, B
     And the oracle's output matches transcript 108 of 03-arrows-and-messages.md
@@ -1476,6 +1577,7 @@ Feature: Arrows and messages
       @enduml
       """
     When it is run through the oracle
+    And it is run through the oracle as classic svg: 1.2026.3, parse evidence, not the target picture
     Then the oracle exits 0
     And the oracle's output matches transcript 110 of 03-arrows-and-messages.md
 
@@ -1572,6 +1674,7 @@ Feature: Arrows and messages
       @enduml
       """
     When it is run through the oracle
+    And it is run through the oracle as classic svg: 1.2026.3, parse evidence, not the target picture
     Then the oracle exits 0
     And the oracle's output matches transcript 117 of 03-arrows-and-messages.md
 
@@ -1585,6 +1688,7 @@ Feature: Arrows and messages
       @enduml
       """
     When it is run through the oracle
+    And it is run through the oracle as classic svg: 1.2026.3, parse evidence, not the target picture
     Then the oracle exits 0
     And the oracle's output matches transcript 118 of 03-arrows-and-messages.md
 
@@ -1598,6 +1702,7 @@ Feature: Arrows and messages
       @enduml
       """
     When it is run through the oracle
+    And it is run through the oracle as classic svg: 1.2026.3, parse evidence, not the target picture
     Then the oracle exits 0
     And the oracle's output matches transcript 119 of 03-arrows-and-messages.md
 
@@ -1611,6 +1716,7 @@ Feature: Arrows and messages
       @enduml
       """
     When it is run through the oracle
+    And it is run through the oracle as classic svg: 1.2026.3, parse evidence, not the target picture
     Then the oracle exits 0
     And the oracle's output matches transcript 120 of 03-arrows-and-messages.md
 
@@ -1624,6 +1730,7 @@ Feature: Arrows and messages
       @enduml
       """
     When it is run through the oracle
+    And it is run through the oracle as classic svg: 1.2026.3, parse evidence, not the target picture
     Then the oracle exits 0
     And the oracle draws, left to right: A, xB
     And the oracle's output matches transcript 121 of 03-arrows-and-messages.md
@@ -1651,6 +1758,7 @@ Feature: Arrows and messages
       @enduml
       """
     When it is run through the oracle
+    And it is run through the oracle as classic svg: 1.2026.3, parse evidence, not the target picture
     Then the oracle exits 0
     And the oracle's output matches transcript 123 of 03-arrows-and-messages.md
 
@@ -1665,6 +1773,7 @@ Feature: Arrows and messages
       @enduml
       """
     When it is run through the oracle
+    And it is run through the oracle as classic svg: 1.2026.3, parse evidence, not the target picture
     Then the oracle exits 0
     And the oracle's output matches transcript 124 of 03-arrows-and-messages.md
 
@@ -1678,6 +1787,7 @@ Feature: Arrows and messages
       @enduml
       """
     When it is run through the oracle
+    And it is run through the oracle as classic svg: 1.2026.3, parse evidence, not the target picture
     Then the oracle exits 0
     And the oracle's output matches transcript 125 of 03-arrows-and-messages.md
 
@@ -1704,6 +1814,7 @@ Feature: Arrows and messages
       @enduml
       """
     When it is run through the oracle
+    And it is run through the oracle as classic svg: 1.2026.3, parse evidence, not the target picture
     Then the oracle exits 0
     And the oracle's output matches transcript 127 of 03-arrows-and-messages.md
 
@@ -1717,6 +1828,7 @@ Feature: Arrows and messages
       @enduml
       """
     When it is run through the oracle
+    And it is run through the oracle as classic svg: 1.2026.3, parse evidence, not the target picture
     Then the oracle exits 0
     And the oracle's output matches transcript 128 of 03-arrows-and-messages.md
 
@@ -1732,6 +1844,7 @@ Feature: Arrows and messages
       @enduml
       """
     When it is run through the oracle
+    And it is run through the oracle as classic svg: 1.2026.3, parse evidence, not the target picture
     Then the oracle exits 0
     And the oracle's output matches transcript 129 of 03-arrows-and-messages.md
 
@@ -1745,6 +1858,7 @@ Feature: Arrows and messages
       @enduml
       """
     When it is run through the oracle
+    And it is run through the oracle as classic svg: 1.2026.3, parse evidence, not the target picture
     Then the oracle exits 0
     And the oracle's output matches transcript 130 of 03-arrows-and-messages.md
 
@@ -1758,6 +1872,7 @@ Feature: Arrows and messages
       @enduml
       """
     When it is run through the oracle
+    And it is run through the oracle as classic svg: 1.2026.3, parse evidence, not the target picture
     Then the oracle exits 0
     And the oracle's output matches transcript 131 of 03-arrows-and-messages.md
 
@@ -1771,6 +1886,7 @@ Feature: Arrows and messages
       @enduml
       """
     When it is run through the oracle
+    And it is run through the oracle as classic svg: 1.2026.3, parse evidence, not the target picture
     Then the oracle exits 0
     And the oracle's output matches transcript 132 of 03-arrows-and-messages.md
 
@@ -1784,6 +1900,7 @@ Feature: Arrows and messages
       @enduml
       """
     When it is run through the oracle
+    And it is run through the oracle as classic svg: 1.2026.3, parse evidence, not the target picture
     Then the oracle exits 0
     And the oracle's output matches transcript 133 of 03-arrows-and-messages.md
 
@@ -1797,6 +1914,7 @@ Feature: Arrows and messages
       @enduml
       """
     When it is run through the oracle
+    And it is run through the oracle as classic svg: 1.2026.3, parse evidence, not the target picture
     Then the oracle exits 0
     And the oracle's output matches transcript 134 of 03-arrows-and-messages.md
 
@@ -1810,6 +1928,7 @@ Feature: Arrows and messages
       @enduml
       """
     When it is run through the oracle
+    And it is run through the oracle as classic svg: 1.2026.3, parse evidence, not the target picture
     Then the oracle exits 0
     And the oracle's output matches transcript 135 of 03-arrows-and-messages.md
 
@@ -1823,6 +1942,7 @@ Feature: Arrows and messages
       @enduml
       """
     When it is run through the oracle
+    And it is run through the oracle as classic svg: 1.2026.3, parse evidence, not the target picture
     Then the oracle exits 0
     And the oracle's output matches transcript 136 of 03-arrows-and-messages.md
 
@@ -1836,6 +1956,7 @@ Feature: Arrows and messages
       @enduml
       """
     When it is run through the oracle
+    And it is run through the oracle as classic svg: 1.2026.3, parse evidence, not the target picture
     Then the oracle exits 0
     And the oracle's output matches transcript 137 of 03-arrows-and-messages.md
 
@@ -1877,6 +1998,7 @@ Feature: Arrows and messages
       @enduml
       """
     When it is run through the oracle
+    And it is run through the oracle as classic svg: 1.2026.3, parse evidence, not the target picture
     Then the oracle exits 0
     And the oracle's output matches transcript 140 of 03-arrows-and-messages.md
 
@@ -1890,6 +2012,7 @@ Feature: Arrows and messages
       @enduml
       """
     When it is run through the oracle
+    And it is run through the oracle as classic svg: 1.2026.3, parse evidence, not the target picture
     Then the oracle exits 0
     And the oracle draws, left to right: Zed, Amy
     And the oracle's output matches transcript 141 of 03-arrows-and-messages.md
@@ -1943,6 +2066,7 @@ Feature: Arrows and messages
       @enduml
       """
     When it is run through the oracle
+    And it is run through the oracle as classic svg: 1.2026.3, parse evidence, not the target picture
     Then the oracle exits 0
     And the oracle's output matches transcript 145 of 03-arrows-and-messages.md
 
@@ -1957,6 +2081,7 @@ Feature: Arrows and messages
       @enduml
       """
     When it is run through the oracle
+    And it is run through the oracle as classic svg: 1.2026.3, parse evidence, not the target picture
     Then the oracle exits 0
     And the oracle's output matches transcript 146 of 03-arrows-and-messages.md
 
@@ -1973,6 +2098,7 @@ Feature: Arrows and messages
       @enduml
       """
     When it is run through the oracle
+    And it is run through the oracle as classic svg: 1.2026.3, parse evidence, not the target picture
     Then the oracle exits 0
     And the oracle's output matches transcript 147 of 03-arrows-and-messages.md
 
@@ -1987,6 +2113,7 @@ Feature: Arrows and messages
       @enduml
       """
     When it is run through the oracle
+    And it is run through the oracle as classic svg: 1.2026.3, parse evidence, not the target picture
     Then the oracle exits 0
     And the oracle's output matches transcript 148 of 03-arrows-and-messages.md
 
@@ -2000,6 +2127,7 @@ Feature: Arrows and messages
       @enduml
       """
     When it is run through the oracle
+    And it is run through the oracle as classic svg: 1.2026.3, parse evidence, not the target picture
     Then the oracle exits 0
     And the oracle's output matches transcript 149 of 03-arrows-and-messages.md
 
@@ -2014,6 +2142,7 @@ Feature: Arrows and messages
       @enduml
       """
     When it is run through the oracle
+    And it is run through the oracle as classic svg: 1.2026.3, parse evidence, not the target picture
     Then the oracle exits 0
     And the oracle's output matches transcript 150 of 03-arrows-and-messages.md
 
@@ -2029,6 +2158,7 @@ Feature: Arrows and messages
       @enduml
       """
     When it is run through the oracle
+    And it is run through the oracle as classic svg: 1.2026.3, parse evidence, not the target picture
     Then the oracle exits 0
     And the oracle's output matches transcript 151 of 03-arrows-and-messages.md
 
@@ -2044,6 +2174,7 @@ Feature: Arrows and messages
       @enduml
       """
     When it is run through the oracle
+    And it is run through the oracle as classic svg: 1.2026.3, parse evidence, not the target picture
     Then the oracle exits 0
     And the oracle's output matches transcript 152 of 03-arrows-and-messages.md
 
@@ -2085,6 +2216,7 @@ Feature: Arrows and messages
       @enduml
       """
     When it is run through the oracle
+    And it is run through the oracle as classic svg: 1.2026.3, parse evidence, not the target picture
     Then the oracle exits 0
     And the oracle's output matches transcript 155 of 03-arrows-and-messages.md
 
@@ -2099,6 +2231,7 @@ Feature: Arrows and messages
       @enduml
       """
     When it is run through the oracle
+    And it is run through the oracle as classic svg: 1.2026.3, parse evidence, not the target picture
     Then the oracle exits 0
     And the oracle's output matches transcript 156 of 03-arrows-and-messages.md
 
@@ -2126,6 +2259,7 @@ Feature: Arrows and messages
       @enduml
       """
     When it is run through the oracle
+    And it is run through the oracle as classic svg: 1.2026.3, parse evidence, not the target picture
     Then the oracle exits 0
     And the oracle's output matches transcript 158 of 03-arrows-and-messages.md
 

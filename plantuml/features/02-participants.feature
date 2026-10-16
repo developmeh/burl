@@ -250,6 +250,7 @@ Feature: Participants
       @enduml
       """
     When it is run through the oracle
+    And it is run through the oracle as classic svg: 1.2026.3, parse evidence, not the target picture
     Then the oracle exits 0
     And the oracle draws, left to right: a.b@c_d9, Ünï
 
@@ -1314,7 +1315,7 @@ Feature: Participants
       B -> C
       @enduml
       """
-    When it is run through the oracle as svg
+    When it is run through the oracle as classic svg: 1.2026.3, parse evidence, not the target picture
     Then the oracle draws box "Outer" around A
     And the oracle draws box "Inner" around B
     And the oracle draws box "Outer" around C

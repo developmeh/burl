@@ -33,15 +33,23 @@ When it is parsed
 When it is laid out   # renderer scenarios only
 When it is run through the oracle   # transcript scenarios
 When it is run through the oracle as svg
+When it is run through the oracle as classic svg: 1.2026.3, parse evidence, not the target picture
 When it is run through the oracle in file mode
 When it is syntax-checked by the oracle
 When it is run through the shard   # the shard's text art (318 slice 11)
 ```
 
-`run through the oracle` is `oracle.sh utxt` -- pipe mode, ASCII art.
-`as svg` is `oracle.sh svg`, pipe mode; the oracle's output is then the
+`run through the oracle` is `oracle.sh utxt` -- pipe mode, ASCII art,
+on 1.2026.3 (decision K).
+`as svg` is `oracle.sh svg`, pipe mode, on the picture oracle, 1.2026.8
+(plan 318's version switch); the oracle's output is then the
 contents of the SVG's `<text>` elements, which is where the header,
-footer, caption and legend are (utxt does not draw them). `in file
+footer, caption and legend are (utxt does not draw them). `as classic
+svg` is `oracle.sh svg-classic`, 1.2026.3's own SVG: without `!pragma
+teoz true` that is its classic engine, whose `<g class="message">`
+groups 03 reads the parse off. It is parse evidence and never the
+target picture, and the geometry steps refuse it; 1.2026.8 ignores the
+pragma and draws teoz. `in file
 mode` runs the binary on the source saved as a file, `$PLANTUML -tutxt
 -o <dir> <file>`, because file mode frames diagrams differently from
 pipe mode (`01-lexical-and-frame.md`, G1 against G4); the output is

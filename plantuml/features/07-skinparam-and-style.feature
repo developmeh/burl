@@ -6,6 +6,10 @@
 #
 # Transcripts (Tn) are in 07-skinparam-and-style.md, run under PlantUML
 # 1.2026.3, which lays out with puma unless `!pragma teoz true` is given.
+# The scenarios whose transcript reads that puma SVG (a canvas, a
+# diagram type) run `as classic svg`: they evidence the parse, and the
+# teoz picture the shard targets (1.2026.8, which ignores the pragma) is
+# held by F1, F2 and 08 (plan 318, the version switch, 2026-10-15).
 # Geometry numbers in comments are SVG user units read by the probe
 # directory's geo.pl; "canvas" is the SVG viewBox.
 #
@@ -1073,6 +1077,7 @@ Feature: Skinparam and style
       @enduml
       """
     When it is run through the oracle
+    And it is run through the oracle as classic svg: 1.2026.3, parse evidence, not the target picture
     Then the oracle's output matches transcript 2 of 07-skinparam-and-style.md
 
   # T13 = T12: 'ok' at 97.71
@@ -1089,6 +1094,7 @@ Feature: Skinparam and style
       @enduml
       """
     When it is run through the oracle
+    And it is run through the oracle as classic svg: 1.2026.3, parse evidence, not the target picture
     Then the oracle's output matches transcript 13 of 07-skinparam-and-style.md
 
   # T17: a nameless block with a nested block and a comment; 'ok' at 97.71
@@ -1110,6 +1116,7 @@ Feature: Skinparam and style
       @enduml
       """
     When it is run through the oracle
+    And it is run through the oracle as classic svg: 1.2026.3, parse evidence, not the target picture
     Then the oracle exits 0
     And the oracle's output matches transcript 17 of 07-skinparam-and-style.md
 
@@ -1127,6 +1134,7 @@ Feature: Skinparam and style
       @enduml
       """
     When it is run through the oracle
+    And it is run through the oracle as classic svg: 1.2026.3, parse evidence, not the target picture
     Then the oracle's output matches transcript 19 of 07-skinparam-and-style.md
 
   # T21: arrow y 104.48 -> 84.77
@@ -1141,6 +1149,7 @@ Feature: Skinparam and style
       @enduml
       """
     When it is run through the oracle
+    And it is run through the oracle as classic svg: 1.2026.3, parse evidence, not the target picture
     Then the oracle's output matches transcript 21 of 07-skinparam-and-style.md
 
   # T22: canvas 150x162 -> 387x184 from the banner; heads at x 5 and 99.42 as in T1
@@ -1157,6 +1166,7 @@ Feature: Skinparam and style
       @enduml
       """
     When it is run through the oracle
+    And it is run through the oracle as classic svg: 1.2026.3, parse evidence, not the target picture
     Then the oracle's output matches transcript 22 of 07-skinparam-and-style.md
 
   # T27: everything +30 right, canvas 169 -> 229
@@ -1175,6 +1185,7 @@ Feature: Skinparam and style
       @enduml
       """
     When it is run through the oracle
+    And it is run through the oracle as classic svg: 1.2026.3, parse evidence, not the target picture
     Then the oracle's output matches transcript 27 of 07-skinparam-and-style.md
 
   # T33 = T32
@@ -1191,6 +1202,7 @@ Feature: Skinparam and style
       @enduml
       """
     When it is run through the oracle
+    And it is run through the oracle as classic svg: 1.2026.3, parse evidence, not the target picture
     Then the oracle's output matches transcript 33 of 07-skinparam-and-style.md
 
   # T35: canvas height 162 -> 123, 3-point arrowheads
@@ -1207,6 +1219,7 @@ Feature: Skinparam and style
       @enduml
       """
     When it is run through the oracle
+    And it is run through the oracle as classic svg: 1.2026.3, parse evidence, not the target picture
     Then the oracle's output matches transcript 35 of 07-skinparam-and-style.md
 
   # T36: participant-tail count 0
@@ -1221,6 +1234,7 @@ Feature: Skinparam and style
       @enduml
       """
     When it is run through the oracle
+    And it is run through the oracle as classic svg: 1.2026.3, parse evidence, not the target picture
     Then the oracle's output matches transcript 36 of 07-skinparam-and-style.md
 
   # T38: ref text x 78.59 as in T37
@@ -1238,6 +1252,7 @@ Feature: Skinparam and style
       @enduml
       """
     When it is run through the oracle
+    And it is run through the oracle as classic svg: 1.2026.3, parse evidence, not the target picture
     Then the oracle's output matches transcript 38 of 07-skinparam-and-style.md
 
   # T42: Alice head 44.79x33.07 -> 84.79x73.07, text inset 7 -> 27
@@ -1254,6 +1269,7 @@ Feature: Skinparam and style
       @enduml
       """
     When it is run through the oracle
+    And it is run through the oracle as classic svg: 1.2026.3, parse evidence, not the target picture
     Then the oracle's output matches transcript 42 of 07-skinparam-and-style.md
 
   # T55: participant boxes 114 wide
@@ -1270,6 +1286,7 @@ Feature: Skinparam and style
       @enduml
       """
     When it is run through the oracle
+    And it is run through the oracle as classic svg: 1.2026.3, parse evidence, not the target picture
     Then the oracle's output matches transcript 55 of 07-skinparam-and-style.md
 
   # T63: rects become polygons; text x unchanged
@@ -1286,6 +1303,7 @@ Feature: Skinparam and style
       @enduml
       """
     When it is run through the oracle
+    And it is run through the oracle as classic svg: 1.2026.3, parse evidence, not the target picture
     Then the oracle's output matches transcript 63 of 07-skinparam-and-style.md
 
   # T65: every coordinate as in T1
@@ -1302,6 +1320,7 @@ Feature: Skinparam and style
       @enduml
       """
     When it is run through the oracle
+    And it is run through the oracle as classic svg: 1.2026.3, parse evidence, not the target picture
     Then the oracle's output matches transcript 65 of 07-skinparam-and-style.md
 
   # T67: canvas 150x162 -> 300x324
@@ -1318,6 +1337,7 @@ Feature: Skinparam and style
       @enduml
       """
     When it is run through the oracle
+    And it is run through the oracle as classic svg: 1.2026.3, parse evidence, not the target picture
     Then the oracle's output matches transcript 67 of 07-skinparam-and-style.md
 
   # T69 = T67
@@ -1334,6 +1354,7 @@ Feature: Skinparam and style
       @enduml
       """
     When it is run through the oracle
+    And it is run through the oracle as classic svg: 1.2026.3, parse evidence, not the target picture
     Then the oracle's output matches transcript 69 of 07-skinparam-and-style.md
 
   # T73
@@ -1427,6 +1448,7 @@ Feature: Skinparam and style
       @enduml
       """
     When it is run through the oracle
+    And it is run through the oracle as classic svg: 1.2026.3, parse evidence, not the target picture
     Then the oracle's output matches transcript 82 of 07-skinparam-and-style.md
 
   # T84: a second <style> closes the block
@@ -1444,6 +1466,7 @@ Feature: Skinparam and style
       @enduml
       """
     When it is run through the oracle
+    And it is run through the oracle as classic svg: 1.2026.3, parse evidence, not the target picture
     Then the oracle exits 0
     And the oracle's output matches transcript 84 of 07-skinparam-and-style.md
 
@@ -1474,6 +1497,7 @@ Feature: Skinparam and style
       @enduml
       """
     When it is run through the oracle
+    And it is run through the oracle as classic svg: 1.2026.3, parse evidence, not the target picture
     Then the oracle's output matches transcript 94 of 07-skinparam-and-style.md
 
   # T96
@@ -1487,9 +1511,15 @@ Feature: Skinparam and style
       @enduml
       """
     When it is run through the oracle
+    And it is run through the oracle as classic svg: 1.2026.3, parse evidence, not the target picture
     Then the oracle's output matches transcript 96 of 07-skinparam-and-style.md
 
-  # T98: NullPointerException in CommandFootbox, then data-diagram-type CLASS
+  # T98: NullPointerException in CommandFootbox, then data-diagram-type CLASS.
+  # That is 1.2026.3's parse. The two versions split here: the picture
+  # oracle, 1.2026.8, draws it as a sequence diagram (the next scenario;
+  # measured 2026-10-15, data-diagram-type SEQUENCE, no crash). The shard
+  # refuses `footbox` by name (CONFORMANCE.md's bare-`footbox` row), so
+  # neither version's picture is drawn wrong (plan 318 backlog, note 453).
   @oracle
   Scenario: A bare footbox line reclassifies the diagram as a class diagram
     Given the diagram:
@@ -1500,7 +1530,24 @@ Feature: Skinparam and style
       @enduml
       """
     When it is run through the oracle
+    And it is run through the oracle as classic svg: 1.2026.3, parse evidence, not the target picture
     Then the oracle's output matches transcript 98 of 07-skinparam-and-style.md
+
+  # T98 on the picture oracle (plan 318, the version switch, 2026-10-15):
+  # 1.2026.8 reads the same source as a sequence diagram and draws it.
+  @oracle
+  Scenario: The picture oracle draws a bare footbox line's diagram as a sequence diagram
+    Given the diagram:
+      """
+      @startuml
+      footbox
+      Alice -> Bob : hi
+      @enduml
+      """
+    When it is run through the oracle as svg
+    Then the oracle exits 0
+    And the oracle draws, left to right: Alice, Bob
+    And the oracle's output contains "hi"
 
   # T99
   @oracle
@@ -1513,6 +1560,7 @@ Feature: Skinparam and style
       @enduml
       """
     When it is run through the oracle
+    And it is run through the oracle as classic svg: 1.2026.3, parse evidence, not the target picture
     Then the oracle's output matches transcript 99 of 07-skinparam-and-style.md
 
   # T100
@@ -1526,6 +1574,7 @@ Feature: Skinparam and style
       @enduml
       """
     When it is run through the oracle
+    And it is run through the oracle as classic svg: 1.2026.3, parse evidence, not the target picture
     Then the oracle's output matches transcript 100 of 07-skinparam-and-style.md
 
   # T104
@@ -1572,6 +1621,7 @@ Feature: Skinparam and style
       @enduml
       """
     When it is run through the oracle
+    And it is run through the oracle as classic svg: 1.2026.3, parse evidence, not the target picture
     Then the oracle's output matches transcript 109 of 07-skinparam-and-style.md
 
   # T113: data-diagram-type CLASS
