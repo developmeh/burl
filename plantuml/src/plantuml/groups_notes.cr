@@ -123,8 +123,13 @@ module PlantUML
   class Divider < Element
     getter text : String
     getter kept_spaces : Int32
+    # Whether the whitespace after the text holds a tab (`== sect<TAB>==`).
+    # 1.2026.8 sizes the box with the tab expanded to its next tab stop
+    # (75.04 for `== sect<TAB>==`, 102.08 for `== sect <TAB>==`; burl-ff,
+    # 2026-10-16), which is not measured, so the tile refuses it by name.
+    getter trailing_tab : Bool
 
-    def initialize(@line_number, @source, @text, @kept_spaces = 0)
+    def initialize(@line_number, @source, @text, @kept_spaces = 0, @trailing_tab = false)
     end
   end
 
@@ -250,7 +255,8 @@ module PlantUML
       case
       when m = DIVIDER.match(text)
         kept = m[1].size - m[1].rstrip(' ').size
-        @elements << Divider.new(number, raw, text_trim(m[1]), kept) unless java_line_break?(raw, number, "a divider")
+        tab = m[1][m[1].rstrip.size..].includes?('\t')
+        @elements << Divider.new(number, raw, text_trim(m[1]), kept, tab) unless java_line_break?(raw, number, "a divider")
       when m = DELAY.match(text)
         # `......` stays bare, as the SVG draws it; `...   ...` keeps its
         # label of three spaces, which both oracles draw (D1, 2026-10-05).
