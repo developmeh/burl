@@ -248,14 +248,10 @@ module PlantUML::Render
         baseline += below + line.ascent(m)
         below = line.descent(m)
         x = left ? left + (block - line.width) / 2 : box.x + box.w / 2 - (line.width + NAME_ROOM) / 2
-        line.pieces.each do |p|
-          if line.stereotype
-            runs << TextRun.new(p.text, x, baseline, line.width, p.size, italic: true)
-            next
-          end
-          drawn, dx = Creole.trimmed(m, p)
-          runs << TextRun.new(drawn, x + dx, baseline + below - m.descent(p.size), Creole.width(m, p.copy_with(text: drawn)), p.size, bold: p.bold, italic: p.italic)
-          x += Creole.width(m, p)
+        if line.stereotype
+          runs.concat(line.pieces.map { |p| TextRun.new(p.text, x, baseline, line.width, p.size, italic: true) })
+        else
+          runs.concat(Creole.runs(line.pieces, x, baseline, below, m))
         end
       end
       runs

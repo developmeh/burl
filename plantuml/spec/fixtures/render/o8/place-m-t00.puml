@@ -1,0 +1,6 @@
+@startuml
+box "plain"
+participant A
+end box
+A -> B : msg
+@enduml

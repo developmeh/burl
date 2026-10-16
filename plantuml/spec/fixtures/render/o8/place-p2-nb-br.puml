@@ -1,0 +1,6 @@
+@startuml
+A -> B : m
+note over A
+x [Tech] y
+end note
+@enduml

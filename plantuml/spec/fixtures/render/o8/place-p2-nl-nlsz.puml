@@ -1,0 +1,4 @@
+@startuml
+A -> B : m
+note left of A : **one**\n//<size:12>[Tech]</size>//
+@enduml

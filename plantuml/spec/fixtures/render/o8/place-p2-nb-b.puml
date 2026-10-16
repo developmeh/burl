@@ -1,0 +1,6 @@
+@startuml
+A -> B : m
+note over A
+**bold** tail
+end note
+@enduml

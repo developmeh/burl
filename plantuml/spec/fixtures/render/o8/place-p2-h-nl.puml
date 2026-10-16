@@ -1,0 +1,4 @@
+@startuml
+A -> B : m
+hnote over A : one\ntwo longer
+@enduml

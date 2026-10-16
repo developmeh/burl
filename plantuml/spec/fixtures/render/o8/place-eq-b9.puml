@@ -1,0 +1,6 @@
+@startuml
+box "x\n== \ny"
+participant A
+end box
+A -> A : m
+@enduml

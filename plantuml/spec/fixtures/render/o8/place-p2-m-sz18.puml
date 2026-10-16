@@ -1,0 +1,4 @@
+@startuml
+A -> B : m
+note right : <size:18>big</size>
+@enduml

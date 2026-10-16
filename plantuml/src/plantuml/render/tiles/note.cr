@@ -144,7 +144,9 @@ module PlantUML::Render
     # agree (plan 318, lane-puml-geom6): `note over A : n` at 50 is
     # 50 + 21 wide, and a wider text keeps its width.
     private def text_width(ctx : Context) : Float64
-      w = if rows = wrapped(ctx)
+      w = if cl = creole_lines(ctx)
+            cl.max_of(&.width)
+          elsif rows = wrapped(ctx)
             rows.max_of? { |r| r.sum { |t| ctx.measure.width(t, ctx.font_size(nil, NOTE_SIZE)) } } || 0.0
           else
             lines.max_of? { |l| line_width(ctx, l) } || 0.0
@@ -203,6 +205,9 @@ module PlantUML::Render
 
     def height(ctx : Context) : Float64
       _, _, top, bottom = padding(ctx)
+      if cl = creole_lines(ctx)
+        return cl.sum(&.height(ctx.measure)) + top + bottom + 2 * MARGIN
+      end
       rows = wrapped(ctx).try(&.size) || lines.size
       rows * ctx.measure.line_height(ctx.font_size(nil, NOTE_SIZE)) + top + bottom + 2 * MARGIN
     end
@@ -473,6 +478,9 @@ module PlantUML::Render
       tx = layout.cx(text_left) + MARGIN + pad_left
       lh = ctx.measure.line_height(ctx.font_size(nil, NOTE_SIZE))
       ascent = ctx.measure.ascent(ctx.font_size(nil, NOTE_SIZE))
+      if cl = creole_lines(ctx)
+        return NoteDraw.new(@note, index, ink, Creole.stacked(cl, tx, y + pad_top, ctx.measure))
+      end
       if rows = wrapped(ctx)
         size = ctx.font_size(nil, NOTE_SIZE)
         runs = rows.each_with_index.flat_map do |row, i|
@@ -545,8 +553,7 @@ module PlantUML::Render
       colour(note)
       raise Refused.new("a note's stereotype", ln) if note.stereotype
       raise Refused.new("a note's link", ln) if note.url
-      raise Refused.new("creole or an escape in a note", ln) if DiagramChecks.creole?(note.text.gsub("\\n", "\n"))
-      raise Refused.new("creole strike-through, a heading or a separator in a note", ln) if DiagramChecks.creole_marks?(note.text, DiagramChecks::LineMarks::Note)
+      check_creole(note)
     end
   end
 

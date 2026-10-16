@@ -744,20 +744,21 @@ describe PlantUML::Render::Layout do
   # measured. The controls: what 1.2026.8 itself draws as written is drawn,
   # and as written.
   # In a label, `//` (and `**`, `<size>`) is drawn now, as 1.2026.8 draws it
-  # (formal-spec 11; `render_creole_spec`), so the label rows here are
-  # forms still outside that subset.
+  # (formal-spec 11; `render_creole_spec`), and in a note and a box title
+  # (CR-4; `render_creole_places_spec`), so the rows here are forms still
+  # outside that subset.
   {
     {"A -> B : ~~W~~", "creole or an escape in a label", 4},
     {"A -> B : see [[http://x.org]]", "creole or an escape in a label", 4},
-    {"note over A : //W//", "creole or an escape in a note", 4},
+    {"note over A : ~~W~~", "creole or an escape in a note", 4},
     {"participant \"~~W~~\" as P\nP -> A", "creole or an escape in a participant name", 4},
     {"group //W//\nA -> B\nend", "creole or an escape in a group label", 4},
     {"== //W// ==", "creole or an escape in a divider", 4},
     {"...//W//...", "creole or an escape in a delay", 4},
-    {"box \"a box title\\nwith two lines\"\nparticipant C\nend box", "creole or an escape in a box title", 4},
-    {"box \"//W//\"\nparticipant C\nend box", "creole or an escape in a box title", 4},
+    {"box \"~~W~~\"\nparticipant C\nend box", "creole or an escape in a box title", 4},
+    {"box \"//W//\"\nparticipant C\nend box", "creole bold italic in a box title", 4},
     {"box \"~*a*\"\nparticipant C\nend box", "creole or an escape in a box title", 4},
-    {"box \"*a\"\nparticipant C\nend box", "creole or an escape in a box title", 4},
+    {"box \"*a\"\nparticipant C\nend box", "a creole bullet in a box title", 4},
     {"box \"# a\"\nparticipant C\nend box", "creole or an escape in a box title", 4},
   }.each do |(body, construct, line)|
     it "refuses #{body.gsub("\n", " / ")} as markup 1.2026.8 draws, at line #{line}" do

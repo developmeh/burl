@@ -1,0 +1,6 @@
+@startuml
+box " lead and a longer title than the heads"
+participant A
+end box
+A -> B : msg
+@enduml
