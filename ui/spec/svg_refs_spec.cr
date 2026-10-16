@@ -344,20 +344,35 @@ describe "Burl::UI::SvgRaster.local_only, a resolver's answer as a nested payloa
     String.new(Burl::UI::SvgRaster.local_only(named, roomy.call, resolve: answer).not_nil!).should contain(payload)
   end
 
-  # burl-p8's S3 measurement, the case that ended burl: twenty references
-  # to one 16 MB attachment. Four fit the 64 MiB budget; the other
-  # sixteen are blanked; the frame around them still draws.
-  it "draws the frame of twenty 16 MB references, the ones past the budget blanked, in bounded time" do
+  # Twenty references to one 16 MB attachment (burl-p8's S3): four fit
+  # the 64 MiB budget, the other sixteen are blanked, and the frame
+  # around them still draws.
+  #
+  # An answer past the budget is judged by its base64 length and never
+  # decoded, so the sixteen allocate nothing: twenty references allocate
+  # what the four that fit do. Measured 2026-10-16: the four allocated
+  # 749 MB, the twenty 8 KB more, and one answer decoded alone 162 MB.
+  # The bound, one answer's size (16 MiB), sits far above the 8 KB and
+  # far below one decode. Bytes allocated are counted rather than seconds
+  # because load does not change them; the same day, load took this
+  # example from 13 s alone to 68 s.
+  it "draws the frame of twenty 16 MB references, blanking the ones past the budget without decoding them" do
     big = png + Bytes.new(16 * 1024 * 1024 - png.size)
     answer = "data:image/png;base64,#{Base64.strict_encode(big)}"
-    doc = %(<svg #{ns} width="40" height="40"><rect width="40" height="40" fill="#08f"/>#{%(<image href="big.png" width="1" height="1"/>) * 20}</svg>).to_slice
-    started = Time.instant
-    written = String.new(Burl::UI::SvgRaster.local_only(doc, resolve: ->(_v : String) { answer.as(String?) }).not_nil!)
+    frame = ->(refs : Int32) { %(<svg #{ns} width="40" height="40"><rect width="40" height="40" fill="#08f"/>#{%(<image href="big.png" width="1" height="1"/>) * refs}</svg>).to_slice }
+    scan = ->(doc : Bytes) do
+      before = GC.stats.total_bytes
+      written = Burl::UI::SvgRaster.local_only(doc, resolve: ->(_v : String) { answer.as(String?) }).not_nil!
+      {String.new(written), (GC.stats.total_bytes - before).to_i64}
+    end
+    doc = frame.call(20)
+    written, twenty = scan.call(doc)
+    _, four = scan.call(frame.call(4))
+    (twenty - four).should be < big.size
     written.scan(%(href="")).size.should eq(16)
     fonts = Burl::UI::SvgRaster::Fonts.new([] of String, system: false)
     tree = Burl::UI::SvgRaster.parse(doc, fonts, ->(_v : String) { answer.as(String?) })
     tree.should_not be_nil
     tree.try(&.destroy)
-    (Time.instant - started).total_seconds.should be < 30
   end
 end
