@@ -45,6 +45,8 @@ module PlantUML::Render
     end
 
     def self.check(ctx : Context) : Nil
+      create_twice_check(ctx)
+      parallel_destroy_check(ctx)
       newpage_check(ctx)
       sweep_check(ctx)
       loose_check(ctx)
@@ -257,6 +259,59 @@ module PlantUML::Render
       return if act.creations.empty?
       if page = ctx.diagram.elements.find(&.is_a?(Newpage))
         raise Refused.new("a create in a diagram with newpage", page.line_number)
+      end
+    end
+
+    # Two creates the heads do not draw as 1.2026.8 does (probes of
+    # 2026-10-16), each refused on the create's own line, its `create`
+    # line where it has one:
+    # - a participant created a second time (`create C` twice, `A -> C **`
+    #   twice, or one of each): 1.2026.8 starts its head at the first
+    #   create, the heads at the last (head y 86.136 against 52.068 in
+    #   probe c1; c2 and c5 alike);
+    # - a participant created again after it was destroyed (`A -> C !!`,
+    #   then `create C` or `D -> C **`): the shard draws a lifeline
+    #   segment where 1.2026.8 draws the cross (probe e2).
+    # A `create C` line and a `**` on the message it anchors to are one
+    # creation (`creations` holds one entry; c6). Drawn: two participants
+    # created (c3, c4), and a participant created after it merely
+    # appeared (e1).
+    private def self.create_twice_check(ctx : Context) : Nil
+      act = ctx.activation
+      return if act.creations.empty?
+      destroys = act.events.select(&.action.destroy?).group_by(&.raised)
+      created = Set(String).new
+      destroyed = Set(String).new
+      announced = {} of String => Int32
+      ctx.diagram.elements.each_with_index do |el, i|
+        if el.is_a?(Lifeline) && el.action.create?
+          announced[el.target] = el.line_number
+        elsif p = act.creations[i]?
+          line = announced.delete(p) || el.line_number
+          raise Refused.new("a participant created again after it was destroyed", line) if destroyed.includes?(p)
+          raise Refused.new("a participant created a second time", line) unless created.add?(p)
+        end
+        destroys[i]?.try &.each { |e| destroyed << e.participant }
+      end
+    end
+
+    # A destroy on the second message of a parallel pair: 1.2026.8 draws no
+    # cross there. `A -> B : m` / `& A -> C !! : k` draws none (probe d4),
+    # `A -> B !!` / `& A -> C !!` one, on B (d1), and a `destroy C` line
+    # after the pair none (d7), where the shard draws each. A destroy on
+    # the pair's first message (d5), destroys in sequence (d2, d3), and a
+    # `destroy` line after the pair for a participant the second message
+    # does not involve (d8, detached) are drawn and match. Measured
+    # 2026-10-16. Named by its form: the `!!` raises the event from the
+    # message itself, a `destroy` line from its own element.
+    private def self.parallel_destroy_check(ctx : Context) : Nil
+      elements = ctx.diagram.elements
+      ctx.activation.events.each do |e|
+        next unless e.action.destroy? && (at = e.attached_to)
+        msg = elements[at]
+        next unless msg.is_a?(Message) && msg.parallel?
+        what = e.raised == at ? "a destroy on the second message of a parallel pair" : "a destroy line after the second message of a parallel pair"
+        raise Refused.new(what, elements[e.raised].line_number)
       end
     end
 
