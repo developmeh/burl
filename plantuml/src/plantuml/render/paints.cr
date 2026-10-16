@@ -133,6 +133,14 @@ module PlantUML::Render
     getter leg : DL::Paint { DL::Paint.new(stroke: stroke("arrow", width("arrow"))) }
     getter leg_dotted : DL::Paint { DL::Paint.new(stroke: stroke("arrow", width("arrow"), [2.0, 2.0])) }
     getter arrow_font : DL::Colour { font("arrow") }
+    # A5a's marks at an arrow's ends. An async barb is drawn with the
+    # arrow's thickness and never its dash (`applyThicknessOnly`); a
+    # cross's strokes are 2 wide and a circle's 1.5, whatever the
+    # thickness; a circle is filled black, the arrow style's background
+    # (`ComponentRoseArrow.java:202-260`).
+    getter barb : DL::Paint { DL::Paint.new(stroke: stroke("arrow", width("arrow"))) }
+    getter arrow_cross : DL::Paint { DL::Paint.new(stroke: stroke("arrow", 2.0)) }
+    getter arrow_circle : DL::Paint { DL::Paint.new(fill: "#000000", stroke: stroke("arrow", ArrowEnds::THIN)) }
 
     # ---- notes
 

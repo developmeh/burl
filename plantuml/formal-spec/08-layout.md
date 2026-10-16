@@ -268,6 +268,87 @@ label is the numbered label when `autonumber` is on, number included
 - **create.** The tile is `max(lh + 14, headHeight(target))` tall
   (`CommunicationTile.java:393-401`), and §8.11 draws the head in it.
 
+**A5a (heads, half heads and decorations; quirks 12 and 13).** Paul's
+ruling of 2026-10-12 on the quirk ballot: *"Draw them as PlantUML
+1.2026.8 does"*. Everything here was read at `149874a` (v1.2026.8) and
+measured on the 1.2026.8 jar (T151). None of it moves a column or a row:
+A5's W and height do not depend on the heads
+(`ComponentRoseArrow.java:341-349`), and every probe in T151 has the
+canvas and lifelines of the plain `->`.
+
+- **Which end is which.** `CommandArrow` builds an `ArrowConfiguration`
+  whose `dressing1` is the *sender's* end and `dressing2` the
+  receiver's (`CommandArrow.java:316-389`). For an arrow written right
+  to left it swaps the participants and the `o`/async flags, but reads
+  the half (`\`, `/`) off the written glyphs (`:361-365`); 03 S3 has the
+  rules, and `Arrow` already holds the result end for end. The tile
+  then reverses the configuration when the sender is right of the
+  receiver (`CommunicationTile.java:153-160`). So **when drawn,
+  `dressing1` is the canvas-left end and `dressing2` the canvas-right
+  end.** Each end has a head (`NONE`, `NORMAL`, `ASYNC`, `CROSSX`), a
+  part (`FULL`, `TOP_PART`, `BOTTOM_PART`), and a decoration (`NONE`,
+  `CIRCLE`).
+- **Between two columns** (`ComponentRoseArrow.drawInternalU`,
+  `:84-180`). Let `x0` be the arrow's left end and `W` the distance to
+  its right end (A5's ends, bars included). The shaft starts at
+  `start = 0` with length `len = W - 1`, and the two ends are drawn at
+  `pos1 = 1` and `pos2 = W - 2`, all from `x0`. Then, in this order
+  (`:103-140`):
+  - a circle at the right end takes 4 off `len` if that end has no head,
+    else 5.5 (`diamCircle / 2 + thinCircle`);
+  - a circle at the left end moves `start` right and takes the same off
+    `len`: 4 with no head, 5.5 with a `NORMAL` or `ASYNC` head, and
+    nothing with a `CROSSX` head (no branch for it);
+  - a `NORMAL` `FULL` head takes 5 (`arrowDeltaX / 2`) off its end;
+  - a `CROSSX` takes 12 (`2 × spaceCrossX`) off its end.
+  A half head (`NORMAL`, half) and an async head take nothing, so their
+  shaft runs to `pos2 + 1` (T151 c09: shaft 21.473..56.628, tip 55.628).
+- **What is drawn at an end** (`drawDressing1`, `drawDressing2`,
+  `:199-311`). At the right end, from `pos2`, pointing right; the left
+  end is the mirror, from `pos1`:
+  - `CIRCLE`: an ellipse of radius 4, stroke 1.5, **filled `#000`**
+    (`getBackgroundColor()` of the arrow style), centred at `pos2 + 1.5`
+    (left: `pos1 - 1.5`) and **0.75 above the arrow's y**. The head is
+    then drawn 5.5 further in (`:243`; left `:206`, not for a `CROSSX`).
+  - `NORMAL`, `FULL`: the usual 4-point head, `(-10, -4) (0, 0) (-10, 4)
+    (-6, 0)`, filled. `TOP_PART`: `(-10, -4) (0, 0) (-10, 0)`.
+    `BOTTOM_PART`: `(-10, 0) (0, 0) (-10, 4)`. Three points each, filled
+    (`getPolygonNormal`, `:272-290`; `getPolygonReverse`, `:292-311`).
+  - `ASYNC`: stroked lines, width 1, from the tip to `(-10, -4)` unless
+    `BOTTOM_PART`, and to `(-10, 4)` unless `TOP_PART`. A half async head
+    is one barb (`:246-253`).
+  - `CROSSX`: two lines of stroke 2, `(-16, -5)` to `(-6, 5)` and
+    `(-16, 5)` to `(-6, -5)` (left: `(6, ∓5)` to `(16, ±5)`), so the
+    cross is centred 11 in from `pos2` (`:255-260`).
+  The circle comes first in the SVG, then the head, then the shaft.
+- **The label** moves 10 right whenever the left end has any head,
+  `CROSSX` included: `getArrowDirection()` is `BOTH_DIRECTION` unless
+  exactly one end has no head (`ArrowConfiguration.java:184-194`,
+  `ComponentRoseArrow.java:173-178`). So `x->` and `x-` put the label
+  where `<->` does (T151 c04: 38.473, against 28.473 for `->x`).
+- **Self-messages** (`ComponentRoseSelfArrow.drawRightSide`, `:91-174`,
+  and `drawLeftSide` for an arrow written right to left, `:176-273`). The
+  ends are the loop's two legs: `dressing1` the outgoing leg, `dressing2`
+  the return leg, and the part is the configuration's one part
+  (`ArrowConfiguration.getPart`, `:221-226`): the receiver's end's, a
+  cross included, since an `x` replaces the head and keeps the part
+  `withPart` gave it. So `A /->x A` draws its outgoing head as a top
+  half (T152). The loop's shape and width
+  do not change. Its legs are shortened and the heads placed by the
+  arithmetic in those lines, which is not the mirror of the
+  between-columns rule. A circle is centred 0.5 left of the lifeline on
+  either leg, whichever side the loop is drawn (T151 s02; s14 and s15
+  measured the same at 71.05 against a lifeline at 71.55). A cross is
+  drawn 6 to 16 out from the lifeline, on the leg whose end the `x`
+  names (the sender's end is the outgoing leg), and that leg starts 12
+  further out (T151 s13: `x<-` crosses the return leg). The shard ports
+  these lines one for one rather than restating them as rules.
+- **Edge messages** (`CommunicationExoTile.drawU`,
+  `CommunicationExoTile.java:128-153`) draw through
+  `ComponentRoseArrow` as above, after taking `diamCircle / 2 + 2 = 6`
+  off the area at the edge for a circle at the edge's end (T151 e02,
+  e05); a circle beside the participant takes nothing extra (e01).
+
 ### 8.4 Where a label goes
 
 **A6 (label x).** Let `x1 < x2` be the arrow's two ends and `lw` the
@@ -8403,6 +8484,405 @@ text x=38.424 y=74.965 len= fs=13 "s"
 ```
 
 Issue #2791 (§8.12): the loop reaches 38.576 right of C's head (C's `posD` 42.848, the loop's right 81.424), which grows C's `marginAfter`. The frame runs to `posE + 4` = 85.424, and D's `posA` is at least 20 past `posE` (`Doll.java:267-269`). The canvas reaches only to D's head, plus the margin. Measured 2026-10-11 by burl-fb; the 1.2026.8 jar is sha256 `5e1ecfa8…c462`, run under the flake oracle's JDK and fonts.conf. 1.2026.8 omits `textLength` on these single-word texts.
+
+### T151. Arrow heads, half heads and decorations, as 1.2026.8 draws them (quirks 12, 13)
+
+A5a's evidence. 91 probes, measured 2026-10-15 by burl-3a on the 1.2026.8 jar (sha256 `5e1ecfa8…c462`, `149874a`), run directly under the flake oracle's JDK: 42 between two columns (every head, half head, async and decoration form 03 S3 parses, written either way and both ways), 21 self-messages, 24 edge messages and 4 with bars. Every one exits 0, and within each family every probe has the canvas and lifelines of its plain-headed form: no head or decoration moves a column or a row. The reducer is 08's, plus two fields the decorations need: ` w=` a stroke width other than 1, and ` fill=` on ellipses and polygons. Ten of the probes, chosen so every rule in A5a is shown at least once:
+
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < c02.puml   # 1.2026.8 / 149874a, run directly, exit 0
+@startuml
+!pragma teoz true
+A ->o B : m
+@enduml
+--- geometry (08 Reducer + stroke width and fill)
+SVG 80 x 138
+-- A
+line 21.473,44.068 -> 21.473,93.774 dashed w=0.5
+-- B
+line 57.628,44.068 -> 57.628,93.774 dashed w=0.5
+rect x=10 y=10 w=22.946 h=33.068
+text x=17 y=31.966 len= fs=14 "A"
+rect x=46.078 y=10 w=23.1 h=33.068
+text x=53.078 y=31.966 len= fs=14 "B"
+rect x=10 y=93.774 w=22.946 h=33.068
+text x=17 y=115.74 len= fs=14 "A"
+rect x=46.078 y=93.774 w=23.1 h=33.068
+text x=53.078 y=115.74 len= fs=14 "B"
+ellipse cx=57.128 cy=75.024 rx=4 ry=4 w=1.5 fill=#000
+polygon 40.128,71.774,50.128,75.774,40.128,79.774,44.128,75.774 fill=#181818
+line 21.473,75.774 -> 46.128,75.774
+text x=28.473 y=69.965 len= fs=13 "m"
+```
+
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < c04.puml   # 1.2026.8 / 149874a, run directly, exit 0
+@startuml
+!pragma teoz true
+A x-> B : m
+@enduml
+--- geometry (08 Reducer + stroke width and fill)
+SVG 80 x 138
+-- A
+line 21.473,44.068 -> 21.473,93.774 dashed w=0.5
+-- B
+line 57.628,44.068 -> 57.628,93.774 dashed w=0.5
+rect x=10 y=10 w=22.946 h=33.068
+text x=17 y=31.966 len= fs=14 "A"
+rect x=46.078 y=10 w=23.1 h=33.068
+text x=53.078 y=31.966 len= fs=14 "B"
+rect x=10 y=93.774 w=22.946 h=33.068
+text x=17 y=115.74 len= fs=14 "A"
+rect x=46.078 y=93.774 w=23.1 h=33.068
+text x=53.078 y=115.74 len= fs=14 "B"
+line 28.473,70.774 -> 38.473,80.774 w=2
+line 28.473,80.774 -> 38.473,70.774 w=2
+polygon 45.628,71.774,55.628,75.774,45.628,79.774,49.628,75.774 fill=#181818
+line 33.473,75.774 -> 51.628,75.774
+text x=38.473 y=69.965 len= fs=13 "m"
+```
+
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < c09.puml   # 1.2026.8 / 149874a, run directly, exit 0
+@startuml
+!pragma teoz true
+A -\ B : m
+@enduml
+--- geometry (08 Reducer + stroke width and fill)
+SVG 80 x 138
+-- A
+line 21.473,44.068 -> 21.473,93.774 dashed w=0.5
+-- B
+line 57.628,44.068 -> 57.628,93.774 dashed w=0.5
+rect x=10 y=10 w=22.946 h=33.068
+text x=17 y=31.966 len= fs=14 "A"
+rect x=46.078 y=10 w=23.1 h=33.068
+text x=53.078 y=31.966 len= fs=14 "B"
+rect x=10 y=93.774 w=22.946 h=33.068
+text x=17 y=115.74 len= fs=14 "A"
+rect x=46.078 y=93.774 w=23.1 h=33.068
+text x=53.078 y=115.74 len= fs=14 "B"
+polygon 45.628,71.774,55.628,75.774,45.628,75.774 fill=#181818
+line 21.473,75.774 -> 56.628,75.774
+text x=28.473 y=69.965 len= fs=13 "m"
+```
+
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < c11.puml   # 1.2026.8 / 149874a, run directly, exit 0
+@startuml
+!pragma teoz true
+A -\\ B : m
+@enduml
+--- geometry (08 Reducer + stroke width and fill)
+SVG 80 x 138
+-- A
+line 21.473,44.068 -> 21.473,93.774 dashed w=0.5
+-- B
+line 57.628,44.068 -> 57.628,93.774 dashed w=0.5
+rect x=10 y=10 w=22.946 h=33.068
+text x=17 y=31.966 len= fs=14 "A"
+rect x=46.078 y=10 w=23.1 h=33.068
+text x=53.078 y=31.966 len= fs=14 "B"
+rect x=10 y=93.774 w=22.946 h=33.068
+text x=17 y=115.74 len= fs=14 "A"
+rect x=46.078 y=93.774 w=23.1 h=33.068
+text x=53.078 y=115.74 len= fs=14 "B"
+line 55.628,75.774 -> 45.628,71.774
+line 21.473,75.774 -> 56.628,75.774
+text x=28.473 y=69.965 len= fs=13 "m"
+```
+
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < c33.puml   # 1.2026.8 / 149874a, run directly, exit 0
+@startuml
+!pragma teoz true
+A /-\ B : m
+@enduml
+--- geometry (08 Reducer + stroke width and fill)
+SVG 80 x 138
+-- A
+line 21.473,44.068 -> 21.473,93.774 dashed w=0.5
+-- B
+line 57.628,44.068 -> 57.628,93.774 dashed w=0.5
+rect x=10 y=10 w=22.946 h=33.068
+text x=17 y=31.966 len= fs=14 "A"
+rect x=46.078 y=10 w=23.1 h=33.068
+text x=53.078 y=31.966 len= fs=14 "B"
+rect x=10 y=93.774 w=22.946 h=33.068
+text x=17 y=115.74 len= fs=14 "A"
+rect x=46.078 y=93.774 w=23.1 h=33.068
+text x=53.078 y=115.74 len= fs=14 "B"
+polygon 32.473,71.774,22.473,75.774,32.473,79.774,28.473,75.774 fill=#181818
+polygon 45.628,71.774,55.628,75.774,45.628,75.774 fill=#181818
+line 26.473,75.774 -> 56.628,75.774
+text x=38.473 y=69.965 len= fs=13 "m"
+```
+
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < c22.puml   # 1.2026.8 / 149874a, run directly, exit 0
+@startuml
+!pragma teoz true
+A x<- B : m
+@enduml
+--- geometry (08 Reducer + stroke width and fill)
+SVG 80 x 138
+-- A
+line 21.473,44.068 -> 21.473,93.774 dashed w=0.5
+-- B
+line 57.628,44.068 -> 57.628,93.774 dashed w=0.5
+rect x=10 y=10 w=22.946 h=33.068
+text x=17 y=31.966 len= fs=14 "A"
+rect x=46.078 y=10 w=23.1 h=33.068
+text x=53.078 y=31.966 len= fs=14 "B"
+rect x=10 y=93.774 w=22.946 h=33.068
+text x=17 y=115.74 len= fs=14 "A"
+rect x=46.078 y=93.774 w=23.1 h=33.068
+text x=53.078 y=115.74 len= fs=14 "B"
+line 28.473,70.774 -> 38.473,80.774 w=2
+line 28.473,80.774 -> 38.473,70.774 w=2
+line 33.473,75.774 -> 56.628,75.774
+text x=38.473 y=69.965 len= fs=13 "m"
+```
+
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < s02.puml   # 1.2026.8 / 149874a, run directly, exit 0
+@startuml
+!pragma teoz true
+participant B
+A ->o A : m
+@enduml
+--- geometry (08 Reducer + stroke width and fill)
+SVG 115 x 151
+-- B
+line 21.55,44.068 -> 21.55,106.774 dashed w=0.5
+-- A
+line 54.573,44.068 -> 54.573,106.774 dashed w=0.5
+rect x=10 y=10 w=23.1 h=33.068
+text x=17 y=31.966 len= fs=14 "B"
+rect x=43.1 y=10 w=22.946 h=33.068
+text x=50.1 y=31.966 len= fs=14 "A"
+rect x=10 y=106.774 w=23.1 h=33.068
+text x=17 y=128.74 len= fs=14 "B"
+rect x=43.1 y=106.774 w=22.946 h=33.068
+text x=50.1 y=128.74 len= fs=14 "A"
+ellipse cx=54.073 cy=88.024 rx=4 ry=4 w=1.5 fill=#000
+line 54.573,75.774 -> 96.573,75.774
+line 96.573,75.774 -> 96.573,88.774
+line 61.073,88.774 -> 96.573,88.774
+polygon 71.073,84.774,61.073,88.774,71.073,92.774,67.073,88.774 fill=#181818
+text x=61.573 y=69.965 len= fs=13 "m"
+```
+
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < s13.puml   # 1.2026.8 / 149874a, run directly, exit 0
+@startuml
+!pragma teoz true
+participant B
+A x<- A : m
+@enduml
+--- geometry (08 Reducer + stroke width and fill)
+SVG 94 x 151
+-- B
+line 21.55,44.068 -> 21.55,106.774 dashed w=0.5
+-- A
+line 71.55,44.068 -> 71.55,106.774 dashed w=0.5
+rect x=10 y=10 w=23.1 h=33.068
+text x=17 y=31.966 len= fs=14 "B"
+rect x=60.077 y=10 w=22.946 h=33.068
+text x=67.077 y=31.966 len= fs=14 "A"
+rect x=10 y=106.774 w=23.1 h=33.068
+text x=17 y=128.74 len= fs=14 "B"
+rect x=60.077 y=106.774 w=22.946 h=33.068
+text x=67.077 y=128.74 len= fs=14 "A"
+line 29.55,75.774 -> 70.55,75.774
+line 29.55,75.774 -> 29.55,88.774
+line 29.55,88.774 -> 58.55,88.774
+line 55.55,83.774 -> 65.55,93.774 w=2
+line 55.55,93.774 -> 65.55,83.774 w=2
+text x=28.55 y=69.965 len= fs=13 "m"
+```
+
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < e01.puml   # 1.2026.8 / 149874a, run directly, exit 0
+@startuml
+!pragma teoz true
+participant A
+participant B
+[->o A : m
+@enduml
+--- geometry (08 Reducer + stroke width and fill)
+SVG 101 x 138
+-- A
+line 46.155,44.068 -> 46.155,93.774 dashed w=0.5
+-- B
+line 79.178,44.068 -> 79.178,93.774 dashed w=0.5
+rect x=34.682 y=10 w=22.946 h=33.068
+text x=41.682 y=31.966 len= fs=14 "A"
+rect x=67.628 y=10 w=23.1 h=33.068
+text x=74.628 y=31.966 len= fs=14 "B"
+rect x=34.682 y=93.774 w=22.946 h=33.068
+text x=41.682 y=115.74 len= fs=14 "A"
+rect x=67.628 y=93.774 w=23.1 h=33.068
+text x=74.628 y=115.74 len= fs=14 "B"
+ellipse cx=45.655 cy=75.024 rx=4 ry=4 w=1.5 fill=#000
+polygon 28.655,71.774,38.655,75.774,28.655,79.774,32.655,75.774 fill=#181818
+line 10,75.774 -> 34.655,75.774
+text x=17 y=69.965 len= fs=13 "m"
+```
+
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < e05.puml   # 1.2026.8 / 149874a, run directly, exit 0
+@startuml
+!pragma teoz true
+participant A
+participant B
+A ->o] : m
+@enduml
+--- geometry (08 Reducer + stroke width and fill)
+SVG 77 x 138
+-- A
+line 21.473,44.068 -> 21.473,93.774 dashed w=0.5
+-- B
+line 54.496,44.068 -> 54.496,93.774 dashed w=0.5
+rect x=10 y=10 w=22.946 h=33.068
+text x=17 y=31.966 len= fs=14 "A"
+rect x=42.946 y=10 w=23.1 h=33.068
+text x=49.946 y=31.966 len= fs=14 "B"
+rect x=10 y=93.774 w=22.946 h=33.068
+text x=17 y=115.74 len= fs=14 "A"
+rect x=42.946 y=93.774 w=23.1 h=33.068
+text x=49.946 y=115.74 len= fs=14 "B"
+ellipse cx=59.546 cy=75.024 rx=4 ry=4 w=1.5 fill=#000
+polygon 42.546,71.774,52.546,75.774,42.546,79.774,46.546,75.774 fill=#181818
+line 21.473,75.774 -> 48.546,75.774
+text x=28.473 y=69.965 len= fs=13 "m"
+```
+
+What they show, against A5a: c02 a right circle 0.75 above the arrow, centred 0.5 left of B's lifeline, filled `#000`, and the head 5.5 further in; c04 a left cross 6 to 16 in from A and the label 10 right (both ends have a head); c09 a filled half head of three points, the shaft running to `pos2 + 1`; c11 an async half head, one barb; c33 (`/-\`) a full head on the left and the half only on the right (03 S3's "a half applies to one head only"); c22 (`x<-`) a cross at A, the sender being B, and no head at all; s02 the self-loop's circle, and s13 a leftward loop's cross on the return leg, the leg `x<-` names; e01 and e05 a circle beside a participant and beside the edge.
+
+**Before lane-puml-arrows the shard refused every one of these** in SVG, PDF and PNG: "an arrow head other than ->", "an arrow decoration", or "a both-ways arrow" (`MessageTile.check`). Text art drew them all from slice 11b.
+
+### T152. A self-loop's other head is halved by the part a cross keeps (quirks 12, 13; burl-ff's G2 cross, 2026-10-15)
+
+`withPart` puts the half on the receiver's end, and an `x` on that end then replaces its head with `CROSSX` but leaves the part (`CommandArrow.java:361-386`, `ArrowConfiguration.withHead2` keeps the dressing's part). A message between two columns never reads a cross's part, so `A /->x B` draws a full head at A (r062, equal). A self-loop reads the configuration's ONE part (`ArrowConfiguration.getPart`, `:221-226`: the receiver's whenever it has a head, a cross included) and draws its other head by it. `A /->x A` draws the outgoing end's head as the TOP half, `A <-//x A` as the bottom, and `A o<<-\\x A` as one async barb. Measured 2026-10-15 on the 1.2026.8 jar (`149874a`), reduced as T151. burl-ff's break pass found 73 of its 6,924-source G2 cross (seed 3180) drawn wrong here by lane-puml-arrows at 971e8d41, which mapped a cross to a full part. burl-3a's 276-form matrix put 52 wrong; every one is a self-loop, with the half glyph on either end.
+
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < r061.puml   # 1.2026.8 / 149874a, run directly, exit 0
+@startuml
+!pragma teoz true
+participant B
+A /->x A : m
+@enduml
+--- geometry (08 Reducer + stroke width and fill)
+SVG 115 x 151
+-- B
+line 21.55,44.068 -> 21.55,106.774 dashed w=0.5
+-- A
+line 54.573,44.068 -> 54.573,106.774 dashed w=0.5
+rect x=10 y=10 w=23.1 h=33.068
+text x=17 y=31.966 len= fs=14 "B"
+rect x=43.1 y=10 w=22.946 h=33.068
+text x=50.1 y=31.966 len= fs=14 "A"
+rect x=10 y=106.774 w=23.1 h=33.068
+text x=17 y=128.74 len= fs=14 "B"
+rect x=43.1 y=106.774 w=22.946 h=33.068
+text x=50.1 y=128.74 len= fs=14 "A"
+line 54.573,75.774 -> 96.573,75.774
+line 96.573,75.774 -> 96.573,88.774
+line 67.573,88.774 -> 96.573,88.774
+polygon 63.573,71.774,53.573,75.774,63.573,75.774 fill=#181818
+line 60.573,83.774 -> 70.573,93.774 w=2
+line 60.573,93.774 -> 70.573,83.774 w=2
+text x=61.573 y=69.965 len= fs=13 "m"
+```
+
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < r029.puml   # 1.2026.8 / 149874a, run directly, exit 0
+@startuml
+!pragma teoz true
+participant B
+A <-//x A : m
+@enduml
+--- geometry (08 Reducer + stroke width and fill)
+SVG 115 x 151
+-- B
+line 21.55,44.068 -> 21.55,106.774 dashed w=0.5
+-- A
+line 54.573,44.068 -> 54.573,106.774 dashed w=0.5
+rect x=10 y=10 w=23.1 h=33.068
+text x=17 y=31.966 len= fs=14 "B"
+rect x=43.1 y=10 w=22.946 h=33.068
+text x=50.1 y=31.966 len= fs=14 "A"
+rect x=10 y=106.774 w=23.1 h=33.068
+text x=17 y=128.74 len= fs=14 "B"
+rect x=43.1 y=106.774 w=22.946 h=33.068
+text x=50.1 y=128.74 len= fs=14 "A"
+line 54.573,75.774 -> 96.573,75.774
+line 96.573,75.774 -> 96.573,88.774
+line 67.573,88.774 -> 96.573,88.774
+polygon 63.573,75.774,53.573,75.774,63.573,79.774 fill=#181818
+line 60.573,83.774 -> 70.573,93.774 w=2
+line 60.573,93.774 -> 70.573,83.774 w=2
+text x=61.573 y=69.965 len= fs=13 "m"
+```
+
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < r167.puml   # 1.2026.8 / 149874a, run directly, exit 0
+@startuml
+!pragma teoz true
+participant B
+A o<<-\\x A : m
+@enduml
+--- geometry (08 Reducer + stroke width and fill)
+SVG 115 x 151
+-- B
+line 21.55,44.068 -> 21.55,106.774 dashed w=0.5
+-- A
+line 54.573,44.068 -> 54.573,106.774 dashed w=0.5
+rect x=10 y=10 w=23.1 h=33.068
+text x=17 y=31.966 len= fs=14 "B"
+rect x=43.1 y=10 w=22.946 h=33.068
+text x=50.1 y=31.966 len= fs=14 "A"
+rect x=10 y=106.774 w=23.1 h=33.068
+text x=17 y=128.74 len= fs=14 "B"
+rect x=43.1 y=106.774 w=22.946 h=33.068
+text x=50.1 y=128.74 len= fs=14 "A"
+ellipse cx=54.073 cy=75.024 rx=4 ry=4 w=1.5 fill=#000
+line 61.073,75.774 -> 96.573,75.774
+line 96.573,75.774 -> 96.573,88.774
+line 67.573,88.774 -> 96.573,88.774
+line 61.073,75.774 -> 71.073,79.774
+line 60.573,83.774 -> 70.573,93.774 w=2
+line 60.573,93.774 -> 70.573,83.774 w=2
+text x=61.573 y=69.965 len= fs=13 "m"
+```
+
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < r062.puml   # 1.2026.8 / 149874a, run directly, exit 0
+@startuml
+!pragma teoz true
+A /->x B : m
+@enduml
+--- geometry (08 Reducer + stroke width and fill)
+SVG 80 x 138
+-- A
+line 21.473,44.068 -> 21.473,93.774 dashed w=0.5
+-- B
+line 57.628,44.068 -> 57.628,93.774 dashed w=0.5
+rect x=10 y=10 w=22.946 h=33.068
+text x=17 y=31.966 len= fs=14 "A"
+rect x=46.078 y=10 w=23.1 h=33.068
+text x=53.078 y=31.966 len= fs=14 "B"
+rect x=10 y=93.774 w=22.946 h=33.068
+text x=17 y=115.74 len= fs=14 "A"
+rect x=46.078 y=93.774 w=23.1 h=33.068
+text x=53.078 y=115.74 len= fs=14 "B"
+polygon 32.473,71.774,22.473,75.774,32.473,79.774,28.473,75.774 fill=#181818
+line 39.628,70.774 -> 49.628,80.774 w=2
+line 39.628,80.774 -> 49.628,70.774 w=2
+line 26.473,75.774 -> 44.628,75.774
+text x=38.473 y=69.965 len= fs=13 "m"
+```
 
 ## Where burl differs
 

@@ -121,10 +121,22 @@ module PlantUML::Render
 
     # A message: its head polygon, its shaft, its label's texts.
     def self.message(l : Prims, m : MessageDraw, p : Paints) : Nil
-      l << DL::Poly.new(m.head.to_a, p.arrow_head)
+      marks(l, m.marks, p)
       l << DL::Line.new(m.shaft[0], m.y, m.shaft[1], m.y, m.dotted? ? p.dotted : p.shaft)
       m.label_box.try { |b| label_box(l, b) }
       m.labels.each { |label| text(l, label, fill: p.arrow_font) }
+    end
+
+    # What A5a draws at an arrow's ends, in order.
+    def self.marks(l : Prims, marks : Array(Mark), p : Paints) : Nil
+      marks.each do |mk|
+        case mk.kind
+        in .head?   then l << DL::Poly.new(mk.points.dup, p.arrow_head)
+        in .barb?   then l << DL::Line.new(*mk.points[0], *mk.points[1], p.barb)
+        in .cross?  then l << DL::Line.new(*mk.points[0], *mk.points[1], p.arrow_cross)
+        in .circle? then l << DL::Ellipse.new(*mk.points[0], ArrowEnds::DIAM / 2, ArrowEnds::DIAM / 2, p.arrow_circle)
+        end
+      end
     end
 
     # A padded label's rect: drawn, though it shows nothing.

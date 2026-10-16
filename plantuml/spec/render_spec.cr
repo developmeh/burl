@@ -590,7 +590,6 @@ describe PlantUML::Render::Layout do
     "@startuml\nskinparam padding 5\nskinparam MinClassWidth 80\nA -> B\n@enduml"                                                              => "skinparam MinClassWidth with skinparam padding",
     "@startuml\nskinparam maxMessageSize 60\nA -> B : two  spaces\n@enduml"                                                                    => "a wrapped label with a run of spaces",
     "@startuml\nA -> B : x\nnote top : n\n@enduml"                                                                                             => "a note above or below a message",
-    "@startuml\nA ->> B\n@enduml"                                                                                                              => "an arrow head other than ->",
     "@startuml\nA -> B ++ : x\nB <- B --++ : s\n@enduml"                                                                                       => "a self-message at an activation bar",
     "@startuml\nparticipant A\nparticipant B\nA -> A : q\ndeactivate B\nactivate B\nactivate B\nA -> B : y\n@enduml"                           => "a second activate before a loose bar starts",
     "@startuml\nparticipant A\nparticipant B\nA -> A : q\ndeactivate B\ngroup g\nactivate B\nA -> B : y\nend\n@enduml"                         => "a group edge between a deactivate with nothing active and an activate",

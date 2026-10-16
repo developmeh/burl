@@ -1,0 +1,35 @@
+# name	expect	a	b	note
+# expect: EQ/DIFF (exit 0), ERR (exit 3), USAGE (exit 2, nothing on stdout)
+# --- the six cases burl-ff found (expected EQ under the old comparer)
+arrowdash	DIFF	arrowdash.a.svg	arrowdash.b.svg	A --> B vs A -> B: dasharray on the line only
+dash	DIFF	dash.a.svg	dash.b.svg	one line, stroke-dasharray vs none
+arrowred	DIFF	arrowred.a.svg	arrowred.b.svg	-[#red]> vs ->: line stroke, head fill and stroke
+stroke	DIFF	stroke.a.svg	stroke.b.svg	stroke colour only
+fillcolour	DIFF	fillcolour.a.svg	fillcolour.b.svg	fill colour only
+fillnone	DIFF	fillnone.a.svg	fillnone.b.svg	polygon fill="none" vs fill="#181818", same points
+swapped	DIFF	swapped.a.svg	swapped.b.svg	two lines, same geometry, dash style swapped between them
+pathcmd	DIFF	pathcmd.a.svg	pathcmd.b.svg	M0,0 L10,10 vs M0,0 C10,10
+circle	DIFF	circle.a.svg	circle.b.svg	an extra <circle>
+image	ERR	image.a.svg	image.b.svg	an extra <image>: refused, not ignored
+transform	ERR	transform.a.svg	transform.b.svg	an extra <g transform=...>: refused, not ignored
+# --- further positives
+fillabsent	DIFF	fillabsent.a.svg	fillabsent.b.svg	absent fill vs fill="none"
+strokewidth	DIFF	strokewidth.a.svg	strokewidth.b.svg	stroke-width 2 vs 1
+overtol	DIFF	overtol.a.svg	overtol.b.svg	a coordinate 0.01 apart
+text	DIFF	text.a.svg	text.b.svg	text content differs
+# --- negatives
+identical	EQ	base.svg	base.svg	the same file twice
+subtol	EQ	subtol.a.svg	subtol.b.svg	a coordinate 0.001 apart (tolerance 0.002)
+swsubtol	EQ	swsubtol.a.svg	swsubtol.b.svg	stroke-width 1.001 vs 1 (numeric, within tolerance)
+shorthex	EQ	shorthex.a.svg	shorthex.b.svg	fill #aBc vs #AABBCC
+attrstyle	EQ	attrstyle.a.svg	attrstyle.b.svg	stroke as attributes vs in style=
+dashsep	EQ	dashsep.a.svg	dashsep.b.svg	dasharray "5 5" vs "5.0,5.0"
+order	EQ	order.a.svg	order.b.svg	the same two lines in the other order
+# --- errors and guards
+entity	ERR	entity.a.svg	entity.b.svg	&#55296; (a surrogate) in text
+missing	ERR	base.svg	no-such-file.svg	the oracle file does not exist
+badflag	USAGE	base.svg	base.svg	third argument 1 (the old positional dedupe)	1
+dedupe	EQ	base.svg	base.svg	--dedupe-oracle still accepted	--dedupe-oracle
+nonewidth	EQ	nonewidth.a.svg	nonewidth.b.svg	stroke:none with stroke-width:1 vs no width (sm0): nothing drawn, EQ
+nonedash	EQ	nonedash.a.svg	nonedash.b.svg	stroke:none with a width and dash vs neither: EQ
+rectwidth	DIFF	rectwidth.a.svg	rectwidth.b.svg	a visible rect stroked 1 vs 2: still DIFF

@@ -1,0 +1,11 @@
+@startuml
+!pragma teoz true
+participant A
+participant B
+A -\ B : top
+A -/ B : bottom
+A \- B : back
+A /-\ B : both
+A -\ A : self
+[-/ B : found
+@enduml

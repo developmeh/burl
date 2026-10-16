@@ -1,0 +1,11 @@
+@startuml
+!pragma teoz true
+participant A
+participant B
+A ->x B : crossed
+A x-> B : from a cross
+A x<- B : back
+A ->x A : self
+A x<- A : left self
+B ->x] : lost
+@enduml
