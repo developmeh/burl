@@ -108,14 +108,11 @@ module PlantUML::Render
       !d1.plain? || !d2.full_normal? || d2.circle
     end
 
-    # At a bar the loop's deltas are not ported, so a decorated loop there
-    # is refused. Called as the tile is built, so the refusal names this
-    # line before any later one (a return answering it, say).
-    def check_decorated(ctx : Context) : Nil
-      return unless decorated?
-      start, loop, _, ret = shifts(ctx)
-      return if {start, loop, ret} == {0.0, 0.0, 0.0}
-      raise Refused.new("a self-message with an arrow head other than -> at an activation bar", @message.line_number)
+    # The depth at this message before its own activations: the Java's
+    # `levelIgnore` (EventsHistoryMode.IGNORE_FUTURE_ACTIVATE).
+    def level(ctx : Context) : Int32
+      id = @message.from
+      ActivationGeometry.depth(ctx, id, @index) - ActivationGeometry.own_activations(ctx, id, @index)
     end
 
     def drawn(layout : Layout) : SelfDraw
@@ -142,7 +139,15 @@ module PlantUML::Render
       marks = [Mark.new(MarkKind::Head, head)]
       d1, d2 = ArrowEnd.sender_receiver(@message.arrow)
       if decorated?
-        legs, circles, marks = ArrowEnds.self_loop(c, y, low, leftward?, d1, d2, MessageTile.strict?(ctx))
+        # The Java's area, recovered from the loop the bar hooks place for
+        # a plain arrow (each equal to 1.2026.8): its origin is the far
+        # leg less 42, its outgoing leg starts `start - loop` from there and
+        # its return leg ends `1 + ret - loop` from there, on either side;
+        # the level is the depth before the message's own activations
+        # (`CommunicationTileSelf.java:129-157`).
+        origin = leftward? ? c - loop : c + loop
+        legs, circles, marks = ArrowEnds.self_loop(origin, y, low, leftward?, d1, d2, MessageTile.strict?(ctx),
+          x1: start - loop, x2: 1.0 + ret - loop, level: level(ctx))
       end
       runs = label(ctx).try(&.runs(ctx, label_x, top + MessageTile::LABEL_TOP, MessageTile.line_align(ctx))) || [] of TextRun
       box = label(ctx).try(&.box(ctx, label_x, top + MessageTile::LABEL_TOP))

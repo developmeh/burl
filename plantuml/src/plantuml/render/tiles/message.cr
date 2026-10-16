@@ -280,7 +280,6 @@ module PlantUML::Render
     m = el.as(Message)
     MessageTile.check(m)
     tile = message_tile(m, index)
-    tile.as?(SelfMessageTile).try(&.check_decorated(ctx))
     m.parallel? ? ParallelRow.join(ctx, tile, m.line_number) : tile
   end
 

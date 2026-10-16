@@ -343,6 +343,20 @@ canvas and lifelines of the plain `->`.
   names (the sender's end is the outgoing leg), and that leg starts 12
   further out (T151 s13: `x<-` crosses the return leg). The shard ports
   these lines one for one rather than restating them as rules.
+  **At a bar** (T156) the tile sets the area's `deltaX1` to
+  `(levelIgnore - levelConsidere) * 5`, its level to `levelIgnore` and
+  its live delta to 5, and moves a left-to-right loop's origin right by
+  `5 * levelIgnore`, and by `5 * (levelConsidere - levelIgnore)` more when
+  that is positive (`CommunicationTileSelf.java:129-157`). The two draw
+  methods then start their legs from those deltas (`:92-93` on the
+  right; `:177-193` on the left), and a leftward cross sits
+  `spaceCrossX + (level > 0 ? 5 * level : spaceCrossX)` in
+  (`:214-219`). The plain arrow at a bar was already drawn equal to
+  1.2026.8, so the shard recovers the area from the loop its bar hooks
+  place: the origin is the far leg less 42, the outgoing leg starts
+  `start - loop` from it and the return leg ends `1 + ret - loop` from
+  it, on either side, with the level the depth before the message's own
+  activations. The draw methods' arithmetic then runs unchanged.
 - **Edge messages** (`CommunicationExoTile.drawU`,
   `CommunicationExoTile.java:128-153`) draw through
   `ComponentRoseArrow` as above, after taking `diamCircle / 2 + 2 = 6`
@@ -9572,6 +9586,278 @@ text x=28.473 y=133.377 len= fs=13 "v"
 ```
 
 What they show, against A5c: no line, polygon, ellipse or text of the hidden message is drawn, but its row is kept (h01: the visible message on the second row, 107.48), and its label still sizes the columns (h01, labelled: 143 wide, B at 120.925; h02, the same without the label: 106 wide). A self-message's and an edge message's space is kept the same way (h04, h05). A bar the hidden message opens is drawn (h06), it takes an autonumber (h11: the next message is numbered 2), and its create and destroy are drawn (h07, h08). A return answering it is drawn, dotted and visible, with its ends (h13): `withBody(DOTTED)` replaces the hidden body. Heads and a colour change nothing (h14).
+
+### T156. A decorated self-message at an activation bar (1.2026.8)
+
+A5a's self-message rule at a bar. 144 probes measured 2026-10-16 by burl-3a on the 1.2026.8 jar (`149874a`), all exit 0: sixteen ends (nine written left to right, seven right to left) in eight bar contexts each (one and two bars open, the message's own `++`, `++` on an open bar, `--` at depths one and two, a bar closed after it, and two loops on one bar), plus the plain `->` and `<-` in the same eight. With the area recovered from the plain loop (A5a), every one equals the jar. Shown: a cross at depths one and two, with `++` and with `--`, a half head, a leftward cross, and a leftward circle at depth two and after a close.
+
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < b001.puml   # 1.2026.8 / 149874a, run directly, exit 0
+@startuml
+!pragma teoz true
+participant B
+activate A
+A ->x A : s
+@enduml
+--- geometry (08 Reducer + stroke width, fill, and a stroke colour other than #181818)
+SVG 120 x 151
+-- B
+line 21.55,44.068 -> 21.55,106.774 dashed w=0.5
+-- A
+line 54.573,44.068 -> 54.573,106.774 dashed w=0.5
+-- 
+rect x=49.573 y=52.068 w=10 h=54.706
+rect x=10 y=10 w=23.1 h=33.068
+text x=17 y=31.966 len= fs=14 "B"
+rect x=43.1 y=10 w=22.946 h=33.068
+text x=50.1 y=31.966 len= fs=14 "A"
+rect x=10 y=106.774 w=23.1 h=33.068
+text x=17 y=128.74 len= fs=14 "B"
+rect x=43.1 y=106.774 w=22.946 h=33.068
+text x=50.1 y=128.74 len= fs=14 "A"
+line 59.573,75.774 -> 101.573,75.774
+line 101.573,75.774 -> 101.573,88.774
+line 72.573,88.774 -> 101.573,88.774
+line 65.573,83.774 -> 75.573,93.774 w=2
+line 65.573,93.774 -> 75.573,83.774 w=2
+text x=66.573 y=69.965 len= fs=13 "s"
+```
+
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < b002.puml   # 1.2026.8 / 149874a, run directly, exit 0
+@startuml
+!pragma teoz true
+participant B
+activate A
+activate A
+A ->x A : s
+@enduml
+--- geometry (08 Reducer + stroke width, fill, and a stroke colour other than #181818)
+SVG 125 x 151
+-- B
+line 21.55,44.068 -> 21.55,106.774 dashed w=0.5
+-- A
+line 54.573,44.068 -> 54.573,106.774 dashed w=0.5
+-- 
+rect x=49.573 y=52.068 w=10 h=54.706
+-- 
+rect x=54.573 y=52.068 w=10 h=54.706
+rect x=10 y=10 w=23.1 h=33.068
+text x=17 y=31.966 len= fs=14 "B"
+rect x=43.1 y=10 w=22.946 h=33.068
+text x=50.1 y=31.966 len= fs=14 "A"
+rect x=10 y=106.774 w=23.1 h=33.068
+text x=17 y=128.74 len= fs=14 "B"
+rect x=43.1 y=106.774 w=22.946 h=33.068
+text x=50.1 y=128.74 len= fs=14 "A"
+line 64.573,75.774 -> 106.573,75.774
+line 106.573,75.774 -> 106.573,88.774
+line 77.573,88.774 -> 106.573,88.774
+line 70.573,83.774 -> 80.573,93.774 w=2
+line 70.573,93.774 -> 80.573,83.774 w=2
+text x=71.573 y=69.965 len= fs=13 "s"
+```
+
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < b003.puml   # 1.2026.8 / 149874a, run directly, exit 0
+@startuml
+!pragma teoz true
+participant B
+A ->x A ++ : s
+@enduml
+--- geometry (08 Reducer + stroke width, fill, and a stroke colour other than #181818)
+SVG 120 x 151
+-- B
+line 21.55,44.068 -> 21.55,106.774 dashed w=0.5
+-- A
+line 54.573,44.068 -> 54.573,106.774 dashed w=0.5
+-- 
+rect x=49.573 y=88.774 w=10 h=18
+rect x=10 y=10 w=23.1 h=33.068
+text x=17 y=31.966 len= fs=14 "B"
+rect x=43.1 y=10 w=22.946 h=33.068
+text x=50.1 y=31.966 len= fs=14 "A"
+rect x=10 y=106.774 w=23.1 h=33.068
+text x=17 y=128.74 len= fs=14 "B"
+rect x=43.1 y=106.774 w=22.946 h=33.068
+text x=50.1 y=128.74 len= fs=14 "A"
+line 54.573,75.774 -> 101.573,75.774
+line 101.573,75.774 -> 101.573,88.774
+line 72.573,88.774 -> 101.573,88.774
+line 65.573,83.774 -> 75.573,93.774 w=2
+line 65.573,93.774 -> 75.573,83.774 w=2
+text x=66.573 y=69.965 len= fs=13 "s"
+```
+
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < b005.puml   # 1.2026.8 / 149874a, run directly, exit 0
+@startuml
+!pragma teoz true
+participant B
+activate A
+A ->x A -- : s
+@enduml
+--- geometry (08 Reducer + stroke width, fill, and a stroke colour other than #181818)
+SVG 120 x 151
+-- B
+line 21.55,44.068 -> 21.55,106.774 dashed w=0.5
+-- A
+line 54.573,44.068 -> 54.573,106.774 dashed w=0.5
+-- 
+rect x=49.573 y=52.068 w=10 h=23.706
+rect x=10 y=10 w=23.1 h=33.068
+text x=17 y=31.966 len= fs=14 "B"
+rect x=43.1 y=10 w=22.946 h=33.068
+text x=50.1 y=31.966 len= fs=14 "A"
+rect x=10 y=106.774 w=23.1 h=33.068
+text x=17 y=128.74 len= fs=14 "B"
+rect x=43.1 y=106.774 w=22.946 h=33.068
+text x=50.1 y=128.74 len= fs=14 "A"
+line 59.573,75.774 -> 101.573,75.774
+line 101.573,75.774 -> 101.573,88.774
+line 66.573,88.774 -> 101.573,88.774
+line 65.573,83.774 -> 75.573,93.774 w=2
+line 65.573,93.774 -> 75.573,83.774 w=2
+text x=66.573 y=69.965 len= fs=13 "s"
+```
+
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < b033.puml   # 1.2026.8 / 149874a, run directly, exit 0
+@startuml
+!pragma teoz true
+participant B
+activate A
+A -\ A : s
+@enduml
+--- geometry (08 Reducer + stroke width, fill, and a stroke colour other than #181818)
+SVG 120 x 151
+-- B
+line 21.55,44.068 -> 21.55,106.774 dashed w=0.5
+-- A
+line 54.573,44.068 -> 54.573,106.774 dashed w=0.5
+-- 
+rect x=49.573 y=52.068 w=10 h=54.706
+rect x=10 y=10 w=23.1 h=33.068
+text x=17 y=31.966 len= fs=14 "B"
+rect x=43.1 y=10 w=22.946 h=33.068
+text x=50.1 y=31.966 len= fs=14 "A"
+rect x=10 y=106.774 w=23.1 h=33.068
+text x=17 y=128.74 len= fs=14 "B"
+rect x=43.1 y=106.774 w=22.946 h=33.068
+text x=50.1 y=128.74 len= fs=14 "A"
+line 59.573,75.774 -> 101.573,75.774
+line 101.573,75.774 -> 101.573,88.774
+line 60.573,88.774 -> 101.573,88.774
+polygon 69.573,84.774,59.573,88.774,69.573,88.774 fill=#181818
+text x=66.573 y=69.965 len= fs=13 "s"
+```
+
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < b073.puml   # 1.2026.8 / 149874a, run directly, exit 0
+@startuml
+!pragma teoz true
+participant B
+activate A
+A <-x A : s
+@enduml
+--- geometry (08 Reducer + stroke width, fill, and a stroke colour other than #181818)
+SVG 94 x 151
+-- B
+line 21.55,44.068 -> 21.55,106.774 dashed w=0.5
+-- A
+line 71.55,44.068 -> 71.55,106.774 dashed w=0.5
+-- 
+rect x=66.55 y=52.068 w=10 h=54.706
+rect x=10 y=10 w=23.1 h=33.068
+text x=17 y=31.966 len= fs=14 "B"
+rect x=60.077 y=10 w=22.946 h=33.068
+text x=67.077 y=31.966 len= fs=14 "A"
+rect x=10 y=106.774 w=23.1 h=33.068
+text x=17 y=128.74 len= fs=14 "B"
+rect x=60.077 y=106.774 w=22.946 h=33.068
+text x=67.077 y=128.74 len= fs=14 "A"
+line 24.55,75.774 -> 54.55,75.774
+line 24.55,75.774 -> 24.55,88.774
+line 24.55,88.774 -> 64.55,88.774
+line 51.55,70.774 -> 61.55,80.774 w=2
+line 51.55,80.774 -> 61.55,70.774 w=2
+polygon 54.55,84.774,64.55,88.774,54.55,92.774,58.55,88.774 fill=#181818
+text x=23.55 y=69.965 len= fs=13 "s"
+```
+
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < b098.puml   # 1.2026.8 / 149874a, run directly, exit 0
+@startuml
+!pragma teoz true
+participant B
+activate A
+activate A
+A o<- A : s
+@enduml
+--- geometry (08 Reducer + stroke width, fill, and a stroke colour other than #181818)
+SVG 94 x 151
+-- B
+line 21.55,44.068 -> 21.55,106.774 dashed w=0.5
+-- A
+line 71.55,44.068 -> 71.55,106.774 dashed w=0.5
+-- 
+rect x=66.55 y=52.068 w=10 h=54.706
+-- 
+rect x=71.55 y=52.068 w=10 h=54.706
+rect x=10 y=10 w=23.1 h=33.068
+text x=17 y=31.966 len= fs=14 "B"
+rect x=60.077 y=10 w=22.946 h=33.068
+text x=67.077 y=31.966 len= fs=14 "A"
+rect x=10 y=106.774 w=23.1 h=33.068
+text x=17 y=128.74 len= fs=14 "B"
+rect x=60.077 y=106.774 w=22.946 h=33.068
+text x=67.077 y=128.74 len= fs=14 "A"
+ellipse cx=71.05 cy=88.024 rx=4 ry=4 w=1.5 fill=#000
+line 24.55,75.774 -> 70.55,75.774
+line 24.55,75.774 -> 24.55,88.774
+line 24.55,88.774 -> 64.05,88.774
+polygon 54.05,84.774,64.05,88.774,54.05,92.774,58.05,88.774 fill=#181818
+text x=23.55 y=69.965 len= fs=13 "s"
+```
+
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < b104.puml   # 1.2026.8 / 149874a, run directly, exit 0
+@startuml
+!pragma teoz true
+participant B
+A o<- A ++ : s
+A o<- A : t
+deactivate A
+@enduml
+--- geometry (08 Reducer + stroke width, fill, and a stroke colour other than #181818)
+SVG 94 x 196
+-- B
+line 21.55,44.068 -> 21.55,151.48 dashed w=0.5
+-- A
+line 71.55,44.068 -> 71.55,151.48 dashed w=0.5
+-- 
+rect x=66.55 y=88.774 w=10 h=31.706
+rect x=10 y=10 w=23.1 h=33.068
+text x=17 y=31.966 len= fs=14 "B"
+rect x=60.077 y=10 w=22.946 h=33.068
+text x=67.077 y=31.966 len= fs=14 "A"
+rect x=10 y=151.48 w=23.1 h=33.068
+text x=17 y=173.446 len= fs=14 "B"
+rect x=60.077 y=151.48 w=22.946 h=33.068
+text x=67.077 y=173.446 len= fs=14 "A"
+ellipse cx=66.05 cy=88.024 rx=4 ry=4 w=1.5 fill=#000
+line 29.55,75.774 -> 70.55,75.774
+line 29.55,75.774 -> 29.55,88.774
+line 29.55,88.774 -> 59.05,88.774
+polygon 49.05,84.774,59.05,88.774,49.05,92.774,53.05,88.774 fill=#181818
+text x=28.55 y=69.965 len= fs=13 "s"
+ellipse cx=71.05 cy=132.73 rx=4 ry=4 w=1.5 fill=#000
+line 24.55,120.48 -> 65.55,120.48
+line 24.55,120.48 -> 24.55,133.48
+line 24.55,133.48 -> 64.05,133.48
+polygon 54.05,129.48,64.05,133.48,54.05,137.48,58.05,133.48 fill=#181818
+text x=23.55 y=114.671 len= fs=13 "t"
+```
 
 ## Where burl differs
 

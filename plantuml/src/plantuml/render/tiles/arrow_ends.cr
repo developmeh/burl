@@ -177,27 +177,31 @@ module PlantUML::Render
     # The loop's far leg, from the lifeline (`arrowWidth - 3`).
     LOOP_FAR = 42.0
 
-    # A self-message's loop with no bar at its lifeline `c`
-    # (`ComponentRoseSelfArrow.drawRightSide`, `:91-174`, and
-    # `drawLeftSide`, `:176-273`, at level 0 with no delta). `d1` is the
-    # outgoing leg's end, `d2` the return leg's; `y` the outgoing leg,
-    # `low` the return. Returns the three legs and the marks: the
-    # circles, then the outgoing end's head, then the return's.
-    def self.self_loop(c : Float64, y : Float64, low : Float64, leftward : Bool, d1 : ArrowEnd, d2 : ArrowEnd, strict : Bool) : {Array({Float64, Float64, Float64, Float64}), Array(Mark), Array(Mark)}
+    # A self-message's loop (`ComponentRoseSelfArrow.drawRightSide`,
+    # `:91-174`, and `drawLeftSide`, `:176-273`). `c` is the area's origin
+    # on the page: right to left, the point the Java calls
+    # `prefTextWidth`. `x1` and `x2` are the outgoing and return legs'
+    # starting offsets after the Java's area deltas (`getDeltaX1`, and on
+    # the left `getLevel` and `getLiveDeltaSize`), and `level` is the
+    # area's level; at no bar they are 0, 1 and 0. `d1` is the outgoing
+    # leg's end, `d2` the return leg's; `y` the outgoing leg, `low` the
+    # return. Returns the three legs and the marks: the circles, then the
+    # outgoing end's head, then the return's.
+    def self.self_loop(c : Float64, y : Float64, low : Float64, leftward : Bool, d1 : ArrowEnd, d2 : ArrowEnd, strict : Bool,
+                       x1 : Float64 = 0.0, x2 : Float64 = 1.0, level : Int32 = 0) : {Array({Float64, Float64, Float64, Float64}), Array(Mark), Array(Mark)}
       part = d2.head.none? ? d1.part : d2.part # ArrowConfiguration.getPart
       circles = [] of Mark
       heads = [] of Mark
       legs = if leftward
-               self_loop_left(c, y, low, part, d1, d2, strict, circles, heads)
+               self_loop_left(c, y, low, part, d1, d2, strict, circles, heads, x1, x2, level)
              else
-               self_loop_right(c, y, low, part, d1, d2, strict, circles, heads)
+               self_loop_right(c, y, low, part, d1, d2, strict, circles, heads, x1, x2)
              end
       {legs, circles, heads}
     end
 
     # `drawLeftSide` (`:176-273`): a loop written right to left.
-    private def self.self_loop_left(c, y, low, part, d1, d2, strict, circles, heads) : Array({Float64, Float64, Float64, Float64})
-      x1, x2 = 0.0, 1.0
+    private def self.self_loop_left(c, y, low, part, d1, d2, strict, circles, heads, x1, x2, level) : Array({Float64, Float64, Float64, Float64})
       if d1.circle
         circles << Mark.new(MarkKind::Circle, [{c - x1 + 1 - THIN, y - CIRCLE_RISE}])
         x1 += DIAM / 2 - THIN
@@ -207,8 +211,10 @@ module PlantUML::Render
         circles << Mark.new(MarkKind::Circle, [{c - x2 + 2 - THIN, low - CIRCLE_RISE}])
         x2 += DIAM / 2 + THIN
       end
-      x1 += 2 * CROSS if d1.head.cross?
-      x2 += 2 * CROSS if d2.head.cross?
+      # spaceCrossX + (level > 0 ? level * deltaSize : spaceCrossX) (`:214-219`).
+      indent = level > 0 ? 5.0 * level : CROSS
+      x1 += CROSS + indent if d1.head.cross?
+      x2 += CROSS + indent if d2.head.cross?
       extra = d2.full_normal? ? 1.0 : 0.0
       x1 += 1
       far = c - LOOP_FAR
@@ -231,8 +237,7 @@ module PlantUML::Render
     end
 
     # `drawRightSide` (`:91-174`): a loop written left to right.
-    private def self.self_loop_right(c, y, low, part, d1, d2, strict, circles, heads) : Array({Float64, Float64, Float64, Float64})
-      x1, x2 = 0.0, 1.0
+    private def self.self_loop_right(c, y, low, part, d1, d2, strict, circles, heads, x1, x2) : Array({Float64, Float64, Float64, Float64})
       if d1.circle
         circles << Mark.new(MarkKind::Circle, [{c + x1 + 1 - THIN, y - CIRCLE_RISE}])
         x1 += DIAM / 2 + THIN + 1
