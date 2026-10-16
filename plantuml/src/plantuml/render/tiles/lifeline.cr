@@ -100,8 +100,16 @@ module PlantUML::Render
       tiles = tiles(layout)
       found = [] of DrawnBar
       layout.columns.each do |col|
-        ctx.activation.bars(col.participant.id).each do |b|
+        bars = ctx.activation.bars(col.participant.id)
+        reopenings = bars.compact_map { |x| reopening(ctx, x) }
+        bars.each do |b|
           id = col.participant.id
+          # A bar reopened straight after its `deactivate` draws nothing
+          # (`reopening`), when that is what was measured.
+          if reopenings.includes?(b.opening)
+            next if reopening_vanishes?(ctx, b)
+            raise Refused.new("a bar reopened straight after its deactivate, then met by a message before a deactivate closes it", ctx.diagram.elements[b.opening.raised].line_number)
+          end
           restart = initial_restart?(ctx, id, b.opening)
           r = nil.as(Rect?)
           if (closing = b.closing) && b.to.nil?
@@ -200,6 +208,10 @@ module PlantUML::Render
       # A bar still open runs to the body's bottom, past a destroy's cut of
       # the lifeline (both oracles; burl-ff's fuzz, 2026-10-05).
       y2 = (to = b.to) ? step(layout, ctx, tiles, to) : (whole ? col.full_bottom : col.body_bottom)
+      # Closed by a `deactivate` in a run of life-event lines that carries
+      # another of the participant's, the bar ends 5 below the close, as a
+      # close at its own step does (`crowded_close?`).
+      y2 += SAME_STEP_EXTRA if to && b.closing.try(&.attachment.detached?) && crowded_close?(ctx, b)
       # A bar closed on a message that also opens one for the participant ends
       # with that one, 13 tall past the step (both versions: `Bob -> C ++` /
       # `C -> C ++` / `deactivate C` / `deactivate C`, and the same with a
@@ -212,17 +224,149 @@ module PlantUML::Render
         # tile's bottom + 5 (T64, T65; and T66, where a self-message opens
         # and closes the bar at its one step, the return leg).
         return nil if b.closing.try(&.action.destroy?)
-        tile = tiles[to]
+        # The closing tile is the message's whole row when notes are written
+        # against it (`AttachedRow`): 1.2026.8 wraps a message and its note
+        # in one tile (`CommunicationTileNoteLeft` and kin), and a bar closed
+        # by a later `deactivate` ends 5 below that, not below the arrow's
+        # own tile (`A -> B ++ : m` / `note left : n` / `deactivate B`: 19
+        # tall against 14; burl-3a's k01m, k06m; lane-puml-barnote).
+        tile = row_of(layout, to) || tiles[to]
         y2 = layout.cy(tile.top) + tile.height(ctx) + SAME_STEP_EXTRA
         # ... and at least to the closing `deactivate` line's own tile, when
         # other tiles come between it and the message (1.2026.8, burl-ff's
         # fuzz, 2026-10-05: 26 tall past one free-destroy row, 44 past two).
         if (c = b.closing) && c.raised != to && (own = tiles[c.raised]?)
-          y2 = {y2, layout.cy(own.top)}.max
+          y2 = {y2, layout.cy(own.top) + (crowded_close?(ctx, b) ? SAME_STEP_EXTRA : 0.0)}.max
         end
       end
       x = col.x + BAR_NESTING * (b.level - 1) - BAR_WIDTH / 2
       Rect.new(x, y1, BAR_WIDTH, y2 - y1)
+    end
+
+    # Whether bar `b` is closed by a `deactivate` line in a run of
+    # consecutive life-event lines that carries another `activate`
+    # or `deactivate` of the same participant. 1.2026.8 lands every such
+    # close 5 below its step, as a close at its own step does: two
+    # `deactivate`s in a row end both bars they close 5 lower (both at one y),
+    # and so does one bar and a second `deactivate` that closes nothing; so
+    # does a `deactivate` and an `activate` (`reopening`). Another
+    # participant's events in the run count for nothing (`deactivate B` /
+    # `activate C` / `deactivate B`: B's bar 5 lower), and a message between
+    # breaks the run. Measured 2026-10-16, lane-puml-barnote: burl-ff's
+    # n_pp_o_deact2 and nest_*_o (`note over B` on the opening message, then
+    # two `deactivate`s: 50.706 against 45.706; one matched), t1-t8 (t3, no
+    # note at all, was wrong on master too; t6, t7, t8 and t4 are the
+    # controls: one close, a message between, the other event another
+    # participant's), r2, r2b-r2k. The close lands 5 lower whether the line
+    # is detached (at its own tile) or anchored to the opening message past
+    # other tiles (at least to its own tile, + 5). An anchored close at a
+    # later message's arrow is left as it was, and `destroy` is not counted:
+    # both unmeasured.
+    def self.crowded_close?(ctx : Context, b : ActivationFold::Bar) : Bool
+      c = b.closing || return false
+      return false unless c.action.deactivate?
+      return false unless life_line?(ctx.diagram.elements[c.raised])
+      els = ctx.diagram.elements
+      lo, hi = c.raised, c.raised
+      while lo > 0 && quiet_line?(ctx, lo - 1)
+        lo -= 1
+      end
+      while hi + 1 < els.size && quiet_line?(ctx, hi + 1)
+        hi += 1
+      end
+      ctx.activation.events.count { |e|
+        e.participant == b.participant && (lo..hi).includes?(e.raised) &&
+          (e.action.activate? || e.action.deactivate?)
+      } > 1
+    end
+
+    # A line that raises life events.
+    private def self.life_line?(el : Element) : Bool
+      el.is_a?(Lifeline) || el.is_a?(BareDeactivate)
+    end
+
+    # A life-event line that keeps a run together: any but one that raises a
+    # detached `destroy`, which draws its own free-destroy row between the
+    # two and parts them. 1.2026.8 then draws the first bar with no + 5 and
+    # the reopening's bar, as the shard did before (burl-ff's barnote
+    # re-check, 2026-10-16: `B -> B : x` / `deactivate A` / `destroy C` /
+    # `activate A`, 24 sources). After `B -> C`, the destroy is anchored and
+    # draws no row, and the rule holds.
+    private def self.quiet_line?(ctx : Context, j : Int32) : Bool
+      return false unless life_line?(ctx.diagram.elements[j])
+      ctx.activation.events.none? { |e| e.raised == j && e.action.destroy? && e.attachment.detached? }
+    end
+
+    # Whether a bar reopened straight after its `deactivate` (`b`, the
+    # reopening's) draws nothing, which is what 1.2026.8 was measured to do
+    # (burl-ff's re-checks, 2026-10-16): closed by a `deactivate` line, by a
+    # `--` on a message, or by a return (`B -> C ++ : q` / `return r` closing
+    # it: 10 of the 216, drawn right on ff7a1284), or left open, with no
+    # message meeting it first (`meets?`). When one does (left open after
+    # `A -> B : y`, or `C -> A ++` / `return`, or `A -> A ++` / `return`),
+    # 1.2026.8 draws it 18 or 31 tall, unmeasured as a rule, so `bars`
+    # refuses it.
+    private def self.reopening_vanishes?(ctx : Context, b : ActivationFold::Bar) : Bool
+      els = ctx.diagram.elements
+      if c = b.closing
+        return true if c.action.deactivate? && life_line?(els[c.raised])
+        return false unless c.action.deactivate? && (els[c.raised].is_a?(Message) || els[c.raised].is_a?(Return))
+        return (b.opening.raised + 1...c.raised).none? { |j| meets?(ctx, j, b.participant) }
+      end
+      (b.opening.raised + 1...els.size).none? { |j| meets?(ctx, j, b.participant) }
+    end
+
+    # Whether element `j` meets a reopening of `participant`'s bar, as
+    # 1.2026.8 was measured to (burl-ff's boundary re-checks, 2026-10-16):
+    # - a message between `participant` and another does; a self-message of
+    #   `participant` does not (`A -> A : y` left open, and `A -> A ++` left
+    #   open, draw no bar: 42 of the 960);
+    # - a return does when the message it answers directly is
+    #   `participant`'s, a self-message included (`A -> A ++ : s` /
+    #   `return r` draws the reopening, 31 tall: 10 of the 216); it does not
+    #   when that message is others' (`B -> C ++` / `return r`: 30 of the
+    #   960), or when its answer is no message (a return of a return, or one
+    #   the fold cannot follow: 10 of the 216, drawn right on ff7a1284).
+    private def self.meets?(ctx : Context, j : Int32, participant : String) : Bool
+      els = ctx.diagram.elements
+      case el = els[j]
+      when Message
+        el.from != el.to && (el.from == participant || el.to == participant)
+      when Return
+        m = ctx.activation.answers[j]?.try { |k| els[k].as?(Message) }
+        !m.nil? && (m.from == participant || m.to == participant)
+      else
+        false
+      end
+    end
+
+    # The `activate` that reopens bar `b` straight after the detached
+    # `deactivate` that closed it, if any: a detached `activate` of the same
+    # participant with nothing but life-event lines between the two.
+    # 1.2026.8 draws no bar for the reopening at all, whatever closes it
+    # later or if nothing does, and ends `b` 5 below the close
+    # (`crowded_close?`): `activate A` / `B -> B : x` / `deactivate A` /
+    # `activate A` / `A -> A -- : m3` draws one bar 49.706 tall where the
+    # shard drew 44.706 and a second 23.706. Measured 2026-10-16,
+    # lane-puml-barnote: probes r2, r2b-r2g, r2k (an `activate B` between
+    # still counts as straight after), against r2d, r2h and r2i (a message, a
+    # note or a divider between draws both bars, as before). burl-3a's
+    # u6f/u10p f369 without its note (d1) is this shape. The pair after a
+    # message that involves the participant is an error in 1.2026.8
+    # ("Activate/Deactivate already done").
+    def self.reopening(ctx : Context, b : ActivationFold::Bar) : ActivationFold::Event?
+      c = b.closing || return nil
+      return nil unless c.action.deactivate? && c.attachment.detached?
+      ctx.activation.events.find do |e|
+        e.participant == b.participant && e.action.activate? && e.attachment.detached? && e.raised > c.raised &&
+          (c.raised + 1...e.raised).all? { |j| quiet_line?(ctx, j) }
+      end
+    end
+
+    # The row a message shares with the notes written against it, if any.
+    private def self.row_of(layout : Layout, index : Int32) : AttachedRow?
+      layout.all_tiles.each { |t| return t if t.is_a?(AttachedRow) && t.message.index == index }
+      nil
     end
 
     # A step's y on the canvas: a message's arrow; a self-message's leg
