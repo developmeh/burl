@@ -294,6 +294,117 @@ describe "oracle features" do
     e.message.not_nil!.should contain("the pages: the oracle draws 2, the shard 1")
   end
 
+  # A page break's lines are compared, one set per page at CLOSE
+  # (`OracleRender.separators`, lane-puml-f1sep, 2026-10-16): read by no ref,
+  # they passed moved 5 (burl-ff). Three pages draw 1, 2 and 1 of them, as
+  # 1.2026.8 does. On the shard's own pages, each matches itself. Each line
+  # moved 0.6 down, each one dropped, and a line added at the foot of the
+  # last page all fail in "the page-break lines". Against the oracle, a
+  # moved line on page 2 fails naming page 2.
+  it "compares a page break's lines, page by page" do
+    src = "@startuml\n!pragma teoz true\nA -> B : one\nnewpage\nB -> A : two\nnewpage\nA -> B : three\n@enduml"
+    d = PlantUML.parse(src)
+    pages = PlantUML::Render::Svg.render_pages(d)
+    re = /<line [^>]*stroke-width:0.5;stroke-dasharray:2,2;[^>]*>/
+    pages.map { |p| p.scan(re).size }.should eq([1, 2, 1])
+    OracleRender.compare_pages(src, d, pages)
+    pages.each_with_index do |p, i|
+      OracleRender.compare_page(p, p, d, i)
+      p.scan(re).map(&.[0]).each do |tag|
+        down = tag.gsub(/(y[12]=")([\d.]+)/) { "#{$1}#{($2.to_f + 0.6).round(4)}" }
+        {p.sub(tag, down), p.sub(tag, "")}.each do |broken|
+          broken.should_not eq(p)
+          expect_raises(OracleSteps::Failure, /the page-break lines/) { OracleRender.compare_page(p, broken, d, i) }
+        end
+      end
+    end
+    last = pages[2]
+    extra = last.scan(re)[0][0].gsub(/(y[12]=")([\d.]+)/) { "#{$1}#{($2.to_f + 40).round(4)}" }
+    expect_raises(OracleSteps::Failure, /the page-break lines/) { OracleRender.compare_page(last, last.sub("</svg>", "#{extra}</svg>"), d, 2) }
+    tag = pages[1].scan(re)[1][0]
+    moved = pages.dup
+    moved[1] = pages[1].sub(tag, tag.gsub(/(y[12]=")([\d.]+)/) { "#{$1}#{($2.to_f + 0.6).round(4)}" })
+    e = expect_raises(OracleSteps::Failure) { OracleRender.compare_pages(src, d, moved) }
+    e.message.not_nil!.should contain("page 2 of 3: the page-break lines")
+  end
+
+  # An arrow in its own colour is read (`OracleGeometry#arrow_colours`,
+  # lane-puml-f1paint, 2026-10-16): before, it grouped into nothing and F1
+  # refused the page (corpus c0229 and 11 more). On the shard's SVG, each
+  # coloured arrow is message 1 and matches itself, and every shape of it
+  # moved 0.6 fails naming message 1 (or, parted from its arrow, in the
+  # reader).
+  it "reads an arrow in its own colour, and fails on any of its shapes moved" do
+    {"A -[#red]> B", "B -[#red]> A", "A -[#red]-> B", "A -[#red,dashed]> B", "A -[#red]x B",
+     "A o-[#blue]>> B", "A <-[#red]- B", "A -[#red]> A", "[-[#red]-> A"}.each do |body|
+      src = "@startuml\n!pragma teoz true\nparticipant A\nparticipant B\n#{body} : m\n@enduml"
+      d = PlantUML.parse(src)
+      svg = OracleRender.shard_svg(src)
+      svg.should_not contain("#181818;stroke-width:1;\" x1") # drawn in its colour, not the skin's
+      OracleRender.compare_page(svg, svg, d, nil)
+      g = OracleGeometry.new(OracleSvg.parse(svg), d)
+      fm = PlantUML::Render::TableMeasure.default
+      own = g.message(1).shapes.map { |x| OracleRender.band_prim(x, fm).to_s }
+      own.should_not be_empty
+      hits = 0
+      svg.scan(/<(?:line|polygon) [^>]*>/).each do |m|
+        tag = m[0]
+        node = nil.as(OracleSvg::Node?)
+        OracleSvg.parse(%(<svg xmlns="http://www.w3.org/2000/svg">#{tag}</svg>)).each_descendant { |n| node ||= n if n.name.in?("line", "polygon") }
+        next unless own.includes?(OracleRender.band_prim(node.not_nil!, fm).to_s)
+        hits += 1
+        moved = svg.sub(tag, tag.sub(/((?:x1|points)=")([\d.]+)/) { "#{$1}#{($2.to_f + 0.6).round(4)}" })
+        expect_raises(Exception, /message 1|groups the SVG's arrow shapes/) { OracleRender.compare_page(svg, moved, d, nil) }
+      end
+      {body, hits}.should eq({body, own.size})
+    end
+  end
+
+  # A transparent shaft is no arrow stroke on either side (burl-ff's c04,
+  # lane-puml-f1paint): unmutated the page matches the oracle (in CORPUS),
+  # and with the shard's shaft made visible (`stroke:none` to `#181818`,
+  # ff's `untrans`) it fails on message 1.
+  it "fails a transparent arrow's shaft drawn visible" do
+    src = OracleRender.source("participant A\nparticipant B\nA -[#transparent]> B : t\nA -> B : plain")
+    d = PlantUML.parse(src)
+    pages = PlantUML::Render::Svg.render_pages(d)
+    pages[0].should contain("stroke:none;stroke-width:1;")
+    OracleRender.compare_pages(src, d, pages)
+    shown = pages[0].sub(/(<line [^>]*)stroke:none/) { "#{$1}stroke:#181818" }
+    shown.should_not eq(pages[0])
+    expect_raises(Exception, /message 1/) { OracleRender.compare_pages(src, d, [shown]) }
+  end
+
+  # A hidden message draws nothing and is not counted as drawn
+  # (lane-puml-f1paint): the reader expected an arrow for it and refused the
+  # page (c0235). The shard's SVG matches itself, with message 2 still
+  # message 2; drawn a second time in the hidden row (halfway from the
+  # lifelines' top to the visible arrow), standing in for a drawn hidden
+  # message, the page groups one arrow more than the parse and fails.
+  it "leaves a hidden message out of the count, and fails a page that draws it" do
+    src = "@startuml\n!pragma teoz true\nA -[hidden]> B : h\nA -> B : visible\n@enduml"
+    d = PlantUML.parse(src)
+    svg = OracleRender.shard_svg(src)
+    OracleRender.compare_page(svg, svg, d, nil)
+    g = OracleGeometry.new(OracleSvg.parse(svg), d)
+    g.hidden?(1).should be_true
+    g.messages.size.should eq(1)
+    g.message(2).labels.map(&.text).should eq(["visible"])
+    shapes = svg.scan(/<(?:line|polygon) [^>]*>/).map(&.[0]).select { |t| t.includes?("#181818") && !t.includes?("dasharray") }
+    shapes.size.should eq(2)
+    top = svg.scan(/<line [^>]*stroke-dasharray:5,5;[^>]*y1="([\d.]+)"/).map(&.[1].to_f).min
+    vy = shapes.first.match!(/y1="([\d.]+)"|points="[\d.]+,([\d.]+)/).captures.compact.first.to_f
+    dy = (top - vy) / 2
+    up = ->(v : String) { (v.to_f + dy).round(4).to_s }
+    extra = shapes.map do |t|
+      t.gsub(/(y[12]=")([\d.]+)/) { "#{$1}#{up.call($2)}" }
+        .gsub(/points="([^"]+)"/) { "points=\"#{$1.split(',').map_with_index { |v, i| i.odd? ? up.call(v) : v }.join(',')}\"" }
+    end
+    drawn = svg.sub(shapes.last, shapes.last + extra.join)
+    drawn.should_not eq(svg)
+    expect_raises(GeometrySteps::Failure, /groups the SVG's arrow shapes into 2 and the parser has 1/) { OracleRender.compare_page(svg, drawn, d, nil) }
+  end
+
   # Each return is compared (`OracleRender.compare_page`, lane-puml-f1return,
   # 2026-10-16): no ref named a return, so its head, shaft and box passed
   # moved 5 (burl-ff's probe: `A -> B ++` / `return r`, 2 of 4 shapes blind;
@@ -302,7 +413,10 @@ describe "oracle features" do
   # in the reader); the unmoved SVG matches itself.
   it "fails on any shape of a return moved" do
     {"A -> B ++ : m\nreturn r", "A ->> B ++ : m\nreturn r", "A -> B ++ : m\nB -> C ++ : n\nreturn ri\nreturn r",
-     "A -> A ++ : m\nreturn r", "B -> A ++ : m\nreturn r"}.each do |body|
+     "A -> A ++ : m\nreturn r", "B -> A ++ : m\nreturn r",
+     # In its own colour, and in the colour of the arrow it answers
+     # (lane-puml-f1paint: unread before, the reader knew ArrowColor alone).
+     "A -> B ++ : m\nreturn #red r", "A -[#blue]> B ++ : m\nreturn r"}.each do |body|
       src = "@startuml\n!pragma teoz true\nparticipant A\nparticipant B\nparticipant C\n#{body}\n@enduml"
       d = PlantUML.parse(src)
       svg = OracleRender.shard_svg(src)

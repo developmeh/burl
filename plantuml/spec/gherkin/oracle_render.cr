@@ -141,6 +141,19 @@ module OracleRender
     "group g\nA -> B : m\nend\nbox X\nparticipant C\nend box\nC -> A : c",
     "group g\nA -> B : m\nend\nbox \"a long box title text\"\nparticipant C\nend box\nC -> A : c",
     "participant A\nparticipant B\nparticipant C\nC <- C : a reverse loop label\ngroup g\nA -> B : m\nend",
+    # Pages F1's reader refused until lane-puml-f1paint (2026-10-16): an
+    # arrow in its own colour grouped into nothing, and a hidden message was
+    # counted as drawn (corpus c0229, c0243, c0306, c0235, c0367, c0412).
+    "A -[#red]> B",
+    "A <-[#red]- B",
+    "A -[#red]x B : x",
+    "A -[hidden]> B\nA -> B : visible",
+    "A -> B ++ : call\nreturn #red failed",
+    "participant A\nA -> A : m\nreturn #red r",
+    # A transparent arrow, drawn alike on both sides: its shaft is `stroke:none`
+    # with no width in 1.2026.8 and with one in the shard (burl-ff's c04, a
+    # false red until the reader read neither as an arrow stroke).
+    "participant A\nparticipant B\nA -[#transparent]> B : t\nA -> B : plain",
   ]
 
   def self.source(body : String) : String
@@ -273,7 +286,10 @@ module OracleRender
     end
     o = OracleGeometry.new(OracleSvg.parse(oracle_svg), d, page: page)
     s = OracleGeometry.new(OracleSvg.parse(shard), d, page: page)
-    numbers = o.message_numbers
+    # A hidden message draws nothing, so it has no arrow, label or shapes to
+    # compare; that the shard draws nothing for it either is the reader's
+    # count (`OracleGeometry#drawn_elements`), which fails on one more.
+    numbers = o.message_numbers.reject { |n| o.hidden?(n) }
     # A head ref only for a `participant`, whose head is one rect. Any other
     # kind's head is a glyph (a collections' or a queue's is two rects, and
     # `head_node` refuses those as ambiguous before anything is compared),
@@ -322,6 +338,12 @@ module OracleRender
     # T77), so they are one set, not one ref per lifeline.
     if why = band_difference(crosses(oracle_svg, fm), crosses(shard, fm))
       raise OracleSteps::Failure.new("the destroy crosses: #{why}")
+    end
+    # And every page break's line, as one set at CLOSE: read by no ref, it
+    # could move 5 or be drawn anywhere and the page passed (burl-ff,
+    # 2026-10-16, from f1return's pass; plan 318 lane-puml-f1sep).
+    if why = band_difference(separators(oracle_svg, fm), separators(shard, fm))
+      raise OracleSteps::Failure.new("the page-break lines: #{why}")
     end
     # And each message's end decorations, an `x`'s strokes and an `o`'s circle,
     # shape by shape at CLOSE: the arrow reader passes over them
@@ -532,6 +554,21 @@ module OracleRender
     OracleSvg.parse(svg).each_descendant do |n|
       next unless n.name == "line" && n.style("stroke-width") == "2"
       next unless ((n.f("x2") - n.f("x1")).abs - 18).abs < 0.01 && ((n.f("y2") - n.f("y1")).abs - 18).abs < 0.01
+      found << band_prim(n, fm)
+    end
+    found
+  end
+
+  # A page break's line: 0.5 wide, dashed 2,2, across the diagram (1.2026.8
+  # draws one at the foot of the page before a `newpage` and one at the head
+  # of the page after, measured in file mode). A dotted return under
+  # `ArrowThickness 0.5` would be drawn the same way (a reply is 2,2 at the
+  # arrow thickness; not measured) and would be in this set too, on
+  # both sides alike, as well as compared as a return.
+  def self.separators(svg : String, fm : PlantUML::Render::TextMeasure) : Array(BandPrim)
+    found = [] of BandPrim
+    OracleSvg.parse(svg).each_descendant do |n|
+      next unless n.name == "line" && n.style("stroke-width") == "0.5" && n.style("stroke-dasharray") == "2,2"
       found << band_prim(n, fm)
     end
     found
