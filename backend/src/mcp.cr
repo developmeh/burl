@@ -74,7 +74,7 @@ unless File.exists?(path)
 end
 
 # #563, ADR-0044 §4: `burl-mcp` follows the machine's `settings.json` --
-# the same file burl-ui's (not yet built) Tracing panel writes, resolved
+# the same file burl-ui's Tracing panel writes, resolved
 # through the identical `BURL_TRACE*`/`OTEL_*`/file precedence chain.
 # `exporter` stays `nil` whenever tracing is off or refused, which is
 # what keeps `Burl::Trace.tracer` at `Tracer.disabled` -- ADR-0044's

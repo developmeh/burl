@@ -1,5 +1,6 @@
 require "./app"
 require "./footer"
+require "./version"
 
 module Burl
   module UI
@@ -127,14 +128,17 @@ module Burl
 
       # `⏎ first note   Ctrl-O open   ☰ menu` in the mockup.
       #
-      # `Ctrl-O open` is deliberately absent: there is no `Ctrl-O`
-      # binding in `#update_tree` today (Item A2 of this batch adds one),
-      # and the empty state is the single worst place in the app to name
-      # a key that does nothing — it is read by someone who has no other
-      # way to tell. Open is still reachable and still named here, via
-      # the menu that holds it. When that binding lands, `Ctrl-O  open`
-      # belongs in this list between the two below.
-      EMPTY_BODY_HINTS = ["Enter  first note", "F10  menu"]
+      # Every hint names a key that works on this screen, because the
+      # empty state is read by someone with no other way to find out.
+      # `Ctrl-O` is `#update_tree`'s open-database chord, behind
+      # `@accel_down`. `ACCEL` prints `Cmd` on darwin, where `@accel_down`
+      # accepts Cmd as well as Ctrl.
+      #
+      # "Enter  new" is shorter than the mockup's "first note", and the
+      # row still overflows the body pane of the default 800x450 window,
+      # where `Footer.truncate` ends it "F10..". Paul accepted that cut
+      # over two lines of hints (2026-10-16).
+      EMPTY_BODY_HINTS = ["Enter  new", "#{ACCEL}-O  open", "F10  menu"]
       # Gap between two hints on the hint row.
       EMPTY_HINT_GAP = 24
 
