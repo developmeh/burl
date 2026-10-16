@@ -341,6 +341,23 @@ module OracleRender
         raise OracleSteps::Failure.new("message #{n}'s shapes: #{why}")
       end
     end
+    # And each return, which no ref above names (a return is no message):
+    # its shapes and decorations at CLOSE, which pin its box, and its label's
+    # lines and texts as a message's are. Before, a return's head, shaft and
+    # box all passed moved 5 (burl-ff, 2026-10-16; lane-puml-f1return).
+    o.return_numbers.each do |k|
+      a, b = o.return_drawn(k), s.return_drawn(k)
+      {"shapes" => {a.shapes, b.shapes}, "decorations" => {a.decorations, b.decorations}}.each do |what, (p, q)|
+        if why = band_difference(p.map { |x| band_prim(x, fm) }, q.map { |x| band_prim(x, fm) })
+          raise OracleSteps::Failure.new("return #{k}'s #{what}: #{why}")
+        end
+      end
+      OracleSteps.eq("return #{k}'s label lines", b.labels.map(&.["y"]).uniq.size, a.labels.map(&.["y"]).uniq.size)
+      at = ->(m : OracleGeometry::Drawn) { (m.numbers + m.labels).map { |t| {t.text, t.f("x"), t.f("y"), OracleGeometry.text_length(t, fm)} } }
+      p, q = at.call(a), at.call(b)
+      ok = p.size == q.size && p.zip(q).all? { |u, v| u[0] == v[0] && (1..3).all? { |i| (u[i].as(Float64) - v[i].as(Float64)).abs < CLOSE } }
+      raise OracleSteps::Failure.new("return #{k}'s label texts: the oracle draws #{p}, the shard #{q}") unless ok
+    end
   end
 
   # Each axis of two boxes, compared as `PRINTED` says the SVG prints it:

@@ -294,6 +294,45 @@ describe "oracle features" do
     e.message.not_nil!.should contain("the pages: the oracle draws 2, the shard 1")
   end
 
+  # Each return is compared (`OracleRender.compare_page`, lane-puml-f1return,
+  # 2026-10-16): no ref named a return, so its head, shaft and box passed
+  # moved 5 (burl-ff's probe: `A -> B ++` / `return r`, 2 of 4 shapes blind;
+  # nested, 4 of 8). On the shard's SVG, every shape of every return moved
+  # 0.6, one at a time, fails naming that return (or, parted from its arrow,
+  # in the reader); the unmoved SVG matches itself.
+  it "fails on any shape of a return moved" do
+    {"A -> B ++ : m\nreturn r", "A ->> B ++ : m\nreturn r", "A -> B ++ : m\nB -> C ++ : n\nreturn ri\nreturn r",
+     "A -> A ++ : m\nreturn r", "B -> A ++ : m\nreturn r"}.each do |body|
+      src = "@startuml\n!pragma teoz true\nparticipant A\nparticipant B\nparticipant C\n#{body}\n@enduml"
+      d = PlantUML.parse(src)
+      svg = OracleRender.shard_svg(src)
+      OracleRender.compare_page(svg, svg, d, nil)
+      g = OracleGeometry.new(OracleSvg.parse(svg), d)
+      fm = PlantUML::Render::TableMeasure.default
+      ks = g.return_numbers
+      ks.should_not be_empty
+      own = ks.map { |k| g.return_drawn(k).shapes.map { |x| OracleRender.band_prim(x, fm).to_s } }
+      hits = 0
+      flat = own.flatten
+      svg.scan(/<(?:line|polygon) [^>]*>/).each do |m|
+        tag = m[0]
+        node = nil.as(OracleSvg::Node?)
+        OracleSvg.parse(%(<svg xmlns="http://www.w3.org/2000/svg">#{tag}</svg>)).each_descendant { |n| node ||= n if n.name.in?("line", "polygon") }
+        next unless flat.includes?(OracleRender.band_prim(node.not_nil!, fm).to_s)
+        hits += 1
+        moved = svg.sub(tag, tag.sub(/((?:x1|points)=")([\d.]+)/) { "#{$1}#{($2.to_f + 0.6).round(4)}" })
+        begin
+          OracleGeometry.new(OracleSvg.parse(moved), d).messages
+        rescue GeometrySteps::Failure
+          expect_raises(GeometrySteps::Failure, /groups the SVG's arrow shapes/) { OracleRender.compare_page(svg, moved, d, nil) }
+          next
+        end
+        expect_raises(OracleSteps::Failure, /^return \d/) { OracleRender.compare_page(svg, moved, d, nil) }
+      end
+      {body, hits}.should eq({body, own.sum(&.size)})
+    end
+  end
+
   # Each arrow's own shapes, its head polygons and shaft lines, are compared
   # primitive by primitive at CLOSE (`OracleRender.compare_page`, lane-puml-
   # f1arrow, 2026-10-16). The arrow ref is the box round them, so a shape

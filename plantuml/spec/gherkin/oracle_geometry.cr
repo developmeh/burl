@@ -481,6 +481,27 @@ class OracleGeometry < GeometrySteps::Geometry
     @diagram.messages.each_with_index(1).select { |m, _| mine.any?(&.same?(m)) }.map(&.[1]).to_a
   end
 
+  # The numbers (1-based, over the whole diagram, in `Return` elements
+  # alone) of the returns on the page being read. A return is drawn and is
+  # no message, so `message_numbers` never named one, and F1 compared no
+  # return at all (burl-ff, 2026-10-16: `A -> B ++` / `return r`, its head
+  # and shaft moved 5, passed; plan 318 lane-puml-f1return).
+  def return_numbers : Array(Int32)
+    mine = page_elements.select(&.is_a?(PlantUML::Return))
+    all_returns.each_with_index(1).select { |r, _| mine.any?(&.same?(r)) }.map(&.[1]).to_a
+  end
+
+  # Return k (as `return_numbers` counts) is the drawn arrow at its place
+  # among messages and returns, as `message` finds a message's.
+  def return_drawn(k : Int32) : Drawn
+    r = all_returns[k - 1]? || raise Failure.new("return #{k}: the parser has #{all_returns.size}")
+    messages[drawn_elements.index!(&.same?(r))]
+  end
+
+  private def all_returns : Array(PlantUML::Element)
+    @diagram.elements.select(&.is_a?(PlantUML::Return))
+  end
+
   # The fills a note outline may have: each shape's skin fill, and each
   # note's inline `#colour` (plan 318, lane-puml-stereo), as drawn.
   private def note_fills : Array(String?)
