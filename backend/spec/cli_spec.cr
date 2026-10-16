@@ -737,6 +737,67 @@ describe Burl::CLI do
       end
     end
 
+    # #433: a snapshot carries both conflict queues, so it says so in
+    # `Serve.carries`' words -- the clause `burl-backend serve` prints.
+    # Three rows across the two queues, so a count of either queue alone
+    # (2 or 1) cannot pass. Shortcuts keep their own `shortcuts_note`.
+    {false, true}.each do |without|
+      it "says how many open conflicts the copy includes (#{without ? "stripped" : "whole"})" do
+        with_scratch_path do |path|
+          with_scratch_path do |destination|
+            db = Burl::Database.create(path)
+            note = Burl::Notes.new(db.db).create(nil, "Alpha", body: "one")
+            line = Burl::Blocks.new(db.db).of(note.id).first.stable_id
+            db.db.exec "INSERT INTO imports (import_id, source_kind, fork_root, theirs_root, pre_import_root) " \
+                       "VALUES ('spec-433', 'git', x'00', x'00', x'00')"
+            {"spec-433-1", "spec-433-2"}.each do |block|
+              db.db.exec "INSERT INTO merge_conflicts (import_id, note_stable_id, block_stable_id, theirs_hash) " \
+                         "VALUES ('spec-433', ?, ?, x'00')", note.stable_id, block
+            end
+            db.db.exec "INSERT INTO write_conflicts (note_stable_id, block_stable_id, theirs_text) " \
+                       "VALUES (?, ?, 'theirs')", note.stable_id, line
+            Burl::Serve.carry_counts(db).should eq({3, 0})
+            db.save
+            db.close
+
+            run = without ? cli("snapshot", path, destination, "--without-attachments=true") : cli("snapshot", path, destination)
+            run.status.should eq(Burl::CLI::OK)
+
+            reported = JSON.parse(run.stdout)
+            reported["conflicts_note"].as_s.should eq("a copy includes 3 open conflicts")
+          end
+        end
+      end
+    end
+
+    # Rows that exist and must not count: a resolved import conflict and
+    # a write conflict on a line that is gone. Counting rows instead of
+    # open conflicts turns this red.
+    it "says nothing about conflicts when there are none open" do
+      with_scratch_path do |path|
+        with_scratch_path do |destination|
+          db = Burl::Database.create(path)
+          note = Burl::Notes.new(db.db).create(nil, "Alpha", body: "one")
+          Burl::Attachments.new(db.db).add_shortcut(note.id, "/home/somebody/talk.pdf")
+          db.db.exec "INSERT INTO imports (import_id, source_kind, fork_root, theirs_root, pre_import_root) " \
+                     "VALUES ('spec-433', 'git', x'00', x'00', x'00')"
+          db.db.exec "INSERT INTO merge_conflicts (import_id, note_stable_id, block_stable_id, theirs_hash, resolved_at, resolution) " \
+                     "VALUES ('spec-433', ?, 'spec-433-1', x'00', '2026-10-16T00:00:00.000Z', 'mine')", note.stable_id
+          db.db.exec "INSERT INTO write_conflicts (note_stable_id, block_stable_id, theirs_text) " \
+                     "VALUES (?, 'spec-433-gone', 'theirs')", note.stable_id
+          db.db.scalar("SELECT (SELECT count(*) FROM merge_conflicts) + (SELECT count(*) FROM write_conflicts)").should eq(2)
+          db.save
+          db.close
+
+          reported = JSON.parse(cli("snapshot", path, destination).stdout)
+          reported["conflicts_note"]?.should be_nil
+          # Nothing else is new either: the keys a snapshot printed
+          # before #433, and no more.
+          reported.as_h.keys.sort.should eq(%w[attachments bytes shortcuts shortcuts_note snapshot source])
+        end
+      end
+    end
+
     it "refuses a destination that already exists, before writing anything" do
       with_scratch_path do |path|
         with_scratch_path do |destination|

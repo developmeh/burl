@@ -1154,6 +1154,14 @@ are the edges of it:
   authentication as the file itself, which is the bound.
 - **A snapshot is a whole database.** There is no partial or subtree serve,
   and a code that reaches the file reaches all of it, attachments included.
+  So the file a peer fetches still holds a note deleted last month, because
+  a snapshot copies retained history as it stands and prunes nothing first
+  ([0026](0026-merkle-roots-are-named-roots-with-lifecycles.md)). The tree
+  from before each delete, import or revert is kept until compaction trims
+  history to 200 trees and 90 days. Every edit's tree is kept as a
+  checkpoint for 48 hours, then one a day for a year and one a month for
+  ten years. The file also holds both conflict queues, an import's and a
+  concurrent write's, and the personal spelling dictionary.
 - **A session cookie is a longer-lived credential than the code it was
   traded for** (§12, #437). Every other request re-proves a code that
   just rotated; a cookie deliberately does not, for as long as the tab
