@@ -1,0 +1,45 @@
+# Search
+
+[Guide](README.md)
+
+How to find a note, a line or a task in a burl notebook: jumping to a note by name, searching text across the notebook, narrowing by tag, and keeping a search for later. For people using the desktop app.
+
+## Jump to a note
+
+Press Ctrl/Cmd+G (menu F10 > **Find**) and type part of a title. Enter opens the highlighted result. Type `#12` to open note 12, or `:40` to jump to line 40 of the open note. Tab cycles the scope chip between `all` (full text), `.re` (regular expression) and `tree` (titles only).
+
+## Find in note
+
+Press Ctrl/Cmd+F. A bar over the note shows "k of n"; Enter and Shift+Enter step through matches, and `Aa` (Alt+C) toggles case. The bar's "all notes..." button hands the query to the search drawer.
+
+## Search the whole notebook
+
+Press Ctrl/Cmd+Shift+F (or menu F10 > Search) to open the search drawer along the bottom. Type in **Find** and press Enter. Results appear in the main pane, grouped by note, with a line number beside each hit and a few lines of context.
+
+The drawer's controls:
+
+- **titles, body, tasks, tags** switch which parts of a note are searched.
+- **Aa** matches case; **(.\*)** reads the query as a regular expression; **archived** includes [archived notes](notebooks-and-tree.md), which are otherwise left out.
+- **in:** limits the search to named notes and their children. Right-click a chip to exclude that note instead.
+- **+ filter** adds a tag filter: a `+project`, an `@context`, a priority such as `(A)`, or a `key:value` pair such as `due:2026-10-20`. `due:` alone matches any value. Right-click a filter chip to exclude it.
+- **+ group** starts another set of filters. Within a group, **any** or **all** (click to flip) says how its filters combine; groups are always combined with "and".
+
+To search one branch, right-click a note in the tree and choose **Search in <note>**.
+
+## Keep a search
+
+Click **Save as view...** in the drawer. The search becomes a saved view in a band above the tree; it is stored in the notebook and goes with it. Click a view to run it, or expand it to see its filters. Searches you have not saved are listed under SEARCHES in the [context column](notebooks-and-tree.md#the-parts-of-the-window) until you remove them.
+
+## Walk through marked lines
+
+When another writer has changed a line you have open, the footer chip shows "N marked lines". Click it to jump to the next one. See [Remarks and questions](remarks-and-questions.md#when-another-writer-changes-a-line-you-have-open).
+
+See also [keyboard shortcuts](keyboard.md) and [Tasks](tasks.md) for the notebook-wide task list.
+
+## Questions this page answers
+
+- How do I open a note by its title or number?
+- How do I search inside the note I am reading?
+- How do I search every note, or only one branch?
+- How do I filter by project, context, priority or due date?
+- How do I save a search?

@@ -1,5 +1,10 @@
 # Contributing to burl
 
+This is the one document for people changing burl: how the repository is
+laid out, where work is tracked, how a change is verified, how the merge
+engine works, and how to send a patch. Using burl is covered by the
+[README](README.md).
+
 burl lives on [sourcehut](https://sr.ht/~ninjapanzer/burl), not GitHub.
 There is no mirror and no pull-request button; contribution here is
 email and a mailing list, the way git itself is developed. If that flow
@@ -13,46 +18,300 @@ The three addresses that matter:
 |------|-------|
 | Source | <https://git.sr.ht/~ninjapanzer/burl> |
 | Patches & discussion | [~ninjapanzer/burl-devel@lists.sr.ht](https://lists.sr.ht/~ninjapanzer/burl-devel) |
-| Bugs & planned work | <https://todo.sr.ht/~ninjapanzer/burl> |
+| Existing tickets (none are filed now) | <https://todo.sr.ht/~ninjapanzer/burl> |
 
-## Before you write code
+## How the repo is laid out
 
-Read [`HANDOFF.md`](HANDOFF.md) — it is short, and it is the list of
-things that have already cost somebody an afternoon. The README's
-[Verifying a change](README.md#verifying-a-change) section explains how
-this repo is checked; [`docs/adr/`](docs/adr/) explains why it is shaped
-the way it is. If your change contradicts an ADR, the ADR is the thing
-to argue with (on the list), not silently route around.
+The repository is a monorepo with one nix flake. `ui/` is the program a
+person installs; everything else is a library it stands on, a tool, or
+research.
 
-For anything larger than a bugfix, say what you intend on
-[burl-devel](https://lists.sr.ht/~ninjapanzer/burl-devel) first, or
-check the [tracker](https://todo.sr.ht/~ninjapanzer/burl) for an
-existing ticket. Design discussion up front is cheap; a finished patch
-built on a rejected premise is not.
+| Path | What it is | Stack |
+|------|-----------|-------|
+| `ui/` | Native desktop UI, `burl-ui` | Crystal + [raylib](https://www.raylib.com/) |
+| `backend/` | Storage library over SQLite, plus the `burl-backend` CLI and the `burl-mcp` server | Crystal |
+| `todotxt/` | [todo.txt](https://github.com/todotxt/todo.txt) parser and writer; no dependencies, specs run outside nix, [conformance table](todotxt/CONFORMANCE.md) | Crystal |
+| `plantuml/` | [PlantUML](https://plantuml.com/sequence-diagram) sequence-diagram parser, under construction; specs run outside nix, [conformance table](plantuml/CONFORMANCE.md) | Crystal |
+| `burl-md/` | burl's own markdown extensions, as grammar and model, never drawing | Crystal |
+| `raylib-widgets/` | Widget toolkit the UI is built from; no dependencies, specs run outside nix | Crystal |
+| `raylib-compose/` | UI-composition kit (surfaces, panels, actions) with a renderer adapter | Crystal |
+| `burl-otel/` | OpenTelemetry exporter sized for a desktop application | Crystal |
+| [`db/`](db/README.md) | PostgreSQL 19 / SQL-PGQ / native-`libpglite` research; not the shipping path | C (Postgres fork) |
+| `pglite-embed/` | Research: embedded Postgres through PGlite's WASM build; superseded on performance | Crystal + [wasmer](https://wasmer.io/) |
 
-## Building and verifying
+Beside the shards, `nix/` holds the flake modules and gates, `docs/`
+holds the ADRs, how-tos and design notes, `mutation/` holds the
+mutation-testing runner, and `.builds/` holds the sourcehut build
+manifests.
 
-Nix with flakes is the only supported environment
-([README](README.md#quick-start) has the full matrix of dev shells):
+The storage engine is SQLite, embedded in-process through
+`crystal-sqlite3`. A `.burl` file is a SQLite database with a derived ZIP
+"lean tail" appended ([the SQLite storage decision][adr-0011]).
+`pglite-embed/` and `db/` are Postgres research tracks, kept as options
+and not wired into the shipping build ([the WASM Postgres
+decision][adr-0009]).
+
+## Where work is tracked
+
+The maintainers plan in plans and notes inside the project's own
+notebook, `burl.burl`. It is gitignored, so a clone does not contain it,
+and its plans are the maintainers' worklist rather than something to
+claim from outside. [`AGENTS.md`](AGENTS.md) describes how that list is
+read.
+
+The sr.ht tracker holds the tickets filed before work moved into the
+notebook. No new tickets are filed there; the open ones stay, and they
+remain the place to read what is known to be wrong:
+
+    hut todo ticket list -t burl              # what's open
+    hut todo ticket show -t burl 3            # one ticket
+
+Four documents divide the rest, so nothing is recorded twice:
+
+| Where | What belongs there |
+|-------|--------------------|
+| [`HANDOFF.md`](HANDOFF.md) | standing facts: what was measured once, verified facts, gotchas that keep biting |
+| [`docs/handoff/`](docs/handoff/) | the archived session log: what happened and why, entry by entry |
+| [`docs/adr/`](docs/adr/) | decisions with consequences future work has to live with |
+| [`docs/design/`](docs/design/) | the shape of a subsystem, such as the [schema](docs/design/0002-schema.md) and the [bounded contexts](docs/design/0004-bounded-contexts.md), with PlantUML sources under `c4/` and `sequences/` |
+
+## Why decisions were made the way they were
+
+[`docs/adr/`](docs/adr/) holds the architecture decision records. Start
+there when a piece of the design looks odd. The ones a new contributor
+meets first cover:
+
+- the monorepo and flake-parts layout, and why backend and UI are both
+  Crystal;
+- why the UI is raylib rather than web-based or Rust-native;
+- the storage engine, from Postgres to SQLite: start at [the SQLite
+  decision][adr-0011] and follow its "supersedes" links backward;
+- why graph traversal uses recursive CTEs rather than SQL/PGQ or a
+  graph-native engine;
+- [the MCP server and the two-writer `.burl`][adr-0015];
+- [the network surface and relatedness][adr-0034].
+
+If your change contradicts an ADR, the ADR is the thing to argue with, on
+the list; do not route around it silently.
+
+## Quick start
+
+Nix with flakes is the only supported development environment.
 
     git clone https://git.sr.ht/~ninjapanzer/burl
     cd burl
-    nix develop -c just --list    # the runbook
-    just check                    # what CI-equivalent green looks like
+    nix develop                 # everything: crystal, shards, raylib, wasmer, db build deps, just
+    nix develop .#backend       # one shard's toolchain
+    nix develop .#ui            # crystal + shards + raylib
+    nix develop .#pglite-embed  # crystal + shards + wasmer + wabt
 
-Run `just check` before sending a patch. It is not a formality — it
-enforces traps that pass silently otherwise, the worst being that **nix
-builds from git's tracked set**, so a brand-new spec that was never
-`git add`ed compiles nowhere and "passes". `just check` refuses on
-untracked files for exactly that reason. The other traps (exit codes
-read through pipes, golden re-recording, the Xvfb/GLX environment
-interaction) are documented in the README and enforced by the same
-recipes; trust the recipes over your habits.
+The per-shard shells are `backend`, `ui`, `todotxt`, `plantuml`,
+`raylib-widgets`, `db` and `pglite-embed`. To build and run:
 
-`crystal spec` works outside nix only for `raylib-widgets/`. For
-`backend/` and `ui/` use `just spec`, which runs them under nix — a
-plain checkout is missing the cmark static archives their specs link
-against.
+    nix build .#burl-ui            # the desktop app
+    nix build .#burl-backend       # the storage CLI
+    nix build .#burl-mcp           # the MCP server
+    nix run .#pglite-embed-spike   # instantiates the real pglite.wasm
+    cd db && ./setup.sh --demo     # PG19 + SQL/PGQ demo, see db/README.md
+
+Before you write code, read [`HANDOFF.md`](HANDOFF.md). It is short, and
+it lists the things that have already cost somebody an afternoon. For
+anything larger than a bugfix, say what you intend on
+[burl-devel](https://lists.sr.ht/~ninjapanzer/burl-devel) first, or check
+the tracker for an existing ticket. Design discussion up front is cheap;
+a finished patch built on a rejected premise is not.
+
+## Verifying a change
+
+Run `just check` before sending a patch. `just` is in the default dev
+shell, and every recipe also works without taking that shell:
+
+    nix develop -c just --list           # what there is
+    nix shell nixpkgs#just -c just check # or skip the shell entirely
+
+    just check      # refuse on untracked files, flake check, print the counts
+    just spec       # the local Crystal loop: one shard or all of them
+    just format     # crystal tool format to a fixed point
+    just lint       # ameba, seconds; `just spec` does not lint at all
+    just format-check  # ask whether it is formatted; `just format` fixes
+    just ui         # nix build .#burl-ui --out-link result-ui
+    just render     # verify the render goldens here; never writes them
+    just goldens    # re-record them (destructive), then say what moved
+    just play       # seed the playground pair, diverged and not yet drained
+    just scenarios  # the named reintegration scenarios, files left behind
+    just diagrams   # re-export docs/diagrams/*.svg from their .drawio sources
+    just shots      # regenerate docs/how-to/img/
+
+Underneath, `nix flake check` runs every suite, the golden renders and
+the macOS bundle check, and `nix build .#burl-ui` links against raylib
+and raygui. The recipes exist because the traps below are the kind a
+paragraph cannot enforce; trust them over habit.
+
+`crystal spec` runs outside nix, in milliseconds, for the shards with no
+C dependencies (`todotxt/`, `plantuml/`, `raylib-widgets/`). `backend/`
+and `ui/` need `just spec`, which runs them under nix: both depend on the
+`cmark` shard, whose `postinstall` clones and cmake-builds cmark-gfm, so a
+plain checkout is missing the static archives their specs link against.
+
+Two checks fail on the source rather than on behavior. `burl-format` is
+`crystal tool format --check`. `crystal tool format` is not idempotent on
+the pinned Crystal (a multi-paragraph comment above a def-level `rescue`
+needs two passes), so a tree you just formatted can still fail; `just
+format` runs to the fixed point. `burl-lint` is `ameba` and fails on a
+single finding. Every rule turned off carries its argument in
+[`.ameba.yml`](.ameba.yml), and that file is where a new exemption's
+reasoning goes.
+
+`burl-coverage` (Linux only) runs the display-free suites under `kcov` and
+fails below a per-suite floor. `ui/` is not in it, because its specs need
+the Xvfb-and-GL path and it is covered by render scenarios that kcov
+cannot see. A percentage says which lines ran, not that anything asserted
+about them; `nix/coverage/flake-module.nix` explains how much a Crystal
+percentage can hide.
+
+Four traps are worth knowing before you spend an afternoon on one:
+
+- **`git add` before `nix flake check`.** Nix builds this flake from
+  git's tracked set. Edits to a tracked file are picked up, but a brand
+  new spec compiles nowhere and a brand new golden is never compared, and
+  the check passes anyway. `just check` refuses and lists them.
+- **Read the exit code directly, not through a pipe.** `nix flake check |
+  tail; echo $?` reports the status of `tail`, so a failing suite reads
+  green. Redirect to a file and check `$?`.
+- **Update the `.rules` files before re-recording a golden.** The harness
+  refuses to record a golden for a frame whose rules already fail.
+- **A live display plus a host GL stack breaks the render harness.**
+  With `DISPLAY` set and host Mesa on `LD_LIBRARY_PATH`, the harness fails
+  with "Xvfb came up without the GLX extension"; either variable alone is
+  fine. The recipes strip both unconditionally, so they do not depend on
+  the shell you came from.
+
+Input-facing changes need more than specs. `BURL_UI_SCRIPT` dispatches
+straight into `App#build_actions` and never touches raylib's keyboard and
+mouse pipeline, so scripted scenarios cannot see bugs that live there.
+Drive the real binary on a real display (`xdotool`).
+
+Set `BURL_UI_SETTINGS` when running the UI from a test or script;
+otherwise it reads and writes the real `settings.json`. It covers that
+file alone, so full isolation needs `XDG_CONFIG_HOME` as well. Every
+preference and the other environment overrides are in
+[Configure burl](docs/how-to/configure-burl.md).
+
+## Releases, versions and MCP servers
+
+The version lives in one place, the root [`VERSION`](VERSION) file. The
+flake reads it and threads it into every derivation, so `burl-ui
+--version` reports the derivation that produced it. A release is an
+annotated `v*` tag on the commit carrying that `VERSION`, cut with `just
+release <version> <notes-file>`, which refuses on a dirty tree and
+verifies that the tag message survived git's `#`-stripping. Pushing the
+tag is the maintainer's call.
+
+Pushing a `v*` tag starts the sourcehut build in
+[`.builds/release.yml`](.builds/release.yml). It builds
+`packages.x86_64-linux.burl-dist-linux` with nix, signs the tarball with
+minisign, and attaches `burl-<VERSION>-linux-x86_64.tar.gz`, its
+`.sha256` and its `.minisig` to the tag. [`install.sh`](install.sh)
+installs that tarball on a machine without nix; it checks the glibc
+floor and the checksum, and the signature when `minisign` is present.
+macOS is built on a Mac from the flake: `nix run .#package-macos-app`
+builds the bundle into a zip, and `nix run .#install-macos-app` installs
+it. The `burl-macos-bundle` check validates the bundle's `Info.plist` and
+`.icns` header from Linux, because macOS reads both and fails silently on
+a bad one.
+
+This repo checks in no MCP configuration. To work against the repo's own
+notebook, register a local-scope server from the repo root:
+
+    claude mcp add burl-burl -s local -- burl-mcp "$PWD/burl.burl"
+
+To try a `burl-mcp` change before it is released, build it and point a
+local-scope server at the build:
+
+    nix build .#burl-mcp
+    claude mcp add burl-dev -s local -- "$PWD/result/bin/burl-mcp" /path/to/scratch.burl
+
+`result` moves with the next `nix build`, so rebuild and reconnect after
+changing the server. Do not point a server at `nix run .#burl-mcp` from a
+changing checkout: `nix run` builds from whatever the checkout holds, and
+the first connect spends minutes compiling until the client gives up.
+
+## How reintegration works
+
+A `.burl` leaves the machine it was made on, as a published copy or a
+plain `cp`, and comes back changed. Draining those changes back in is the
+merge engine's job. The four diagrams in [`docs/diagrams/`](docs/diagrams/)
+map it; each is exported from a `.drawio` source beside it, so edit the
+source and run `just diagrams`. The user-facing commands are in
+[Export and sync](docs/guide/export-and-sync.md) and
+[Reintegrate a copy](docs/how-to/reintegrate-a-copy.md).
+
+Two files with the same notes hash to the same root. Notes and their
+one-line blocks form a content-addressed merkle forest with rowids and
+timestamps excluded ([stable ids and content blocks][adr-0016]), so equal root hashes mean
+equal files after one comparison, and everything below a root is keyed by
+stable ids rather than position.
+
+![The content-addressed tree](docs/diagrams/tree.svg)
+
+A drain diffs two such trees and descends only where hashes differ; a
+subtree whose hash appears on both sides is skipped whole. What the
+descent finds is merged in three tiers, and a conflict never blocks the
+drain: where neither side can win, the local row stays, the other is
+queued, and the drain completes.
+
+![The merge reduction](docs/diagrams/merge-reduction.svg)
+
+Queued conflicts land in `merge_conflicts` with all three sides still
+reachable ([named roots][adr-0026]). The resolver is an editable
+three-way diff ([the resolver decision][adr-0027]). Neither ready-made answer is bound to
+Enter, because both discard something somebody wrote, and over MCP
+reintegration is read-only (`burl_merge_report`, `burl_conflict_list`).
+
+![Conflict resolution](docs/diagrams/conflict-resolution.svg)
+
+The drain never guesses which snapshot to diff against. Two `.burl` files
+are reintegrable exactly when their `merkle_roots` sets intersect, and the
+newest tree both name is the merge base. A stamped copy's first drain
+starts from the fork point and later drains from where the last stopped.
+A stamp is a claim about trees, checked against the file presenting it,
+and bytes that fail the check (a `cp` beside the copy, a copy of a copy)
+fall back to the newest shared tree rather than being refused.
+
+![Base selection](docs/diagrams/base-selection.svg)
+
+The network side lives in `backend/src/burl/serve/` and is driven by
+`burl-backend` verbs that `backend/src/burl/cli.cr` dispatches:
+
+- `serve` is burl's only network surface ([the network decision][adr-0034]). Nothing
+  listens unless it is typed; the desktop app opens no port and holds none
+  of this code, and the verb binds `127.0.0.1` until `--bind` says
+  otherwise.
+- `serve` publishes a snapshot to a fresh inode and serves that, never
+  the live file, because a reader taking thousands of reads of a file
+  being written assembles a torn copy out of untorn writes
+  ([atomic publication][adr-0017]).
+- `roots`, `fetch`, `related` and `pull` only read the served database.
+  `pull` fetches a copy and reports what a merge would do; applying it
+  takes a separate `merge` on a local file, so no network verb applies a
+  drain.
+- `serve --receive=true` opts in to `POST /receive`, which drains an
+  uploaded `.burl` through the same `Database#import_from!` that `merge`
+  uses. Without the flag the route answers 403
+  ([the upload opt-in][adr-0034-13]).
+- The host key and the client's pins live outside the database, as
+  `serve_host_key` and `known_hosts` in the config directory, because
+  anything written into a `.burl` is inherited by every copy of it.
+
+`snapshot --without-attachments=true` writes a copy that keeps each
+attachment's handle (filename, mime type, size, SHA-256) and drops its
+bytes ([the stripped export][adr-0037]). Attachments sit outside the merkle tree, so
+a light copy stays reintegrable. `absent` lists what a light copy lacks
+without touching the network, and `rehydrate` fetches the bytes by hash
+and verifies each against its handle before writing
+([re-hydration][adr-0038]). `rehydrate` is the one network verb that writes,
+and it can because bytes either hash to the handle or they do not; there
+is nothing for a person to choose between.
 
 ## Adding a shard
 
@@ -65,16 +324,14 @@ directory with nothing to report.
 **`checks.burl-paired-lists` compares every one of those lists to the
 shards on disk**, so a new shard fails `nix flake check` until it is in
 each list or excluded from it with a reason. Its passing output is the
-grid of which shard is in which list, and that grid is the record; this
-file used to keep a hand-measured copy of it, which had already gone
-stale. Read it with:
+grid of which shard is in which list, and that grid is the record. Read it with:
 
     nix build .#checks.x86_64-linux.burl-paired-lists -L
 
 A deliberate absence is one line in `nix/paired-lists/exclusions.tsv`,
 citing where the decision is recorded. The decisions recorded here:
 
-- **pglite-embed** — research (ADR-0009), outside every gate but its own
+- **pglite-embed** — research ([the WASM Postgres decision][adr-0009]), outside every gate but its own
   spec check and coverage. HANDOFF.md: *only relevant if pglite-embed/
   research resumes*.
 - **burl-otel** and **raylib-compose** — not on the aggregate docs site, on
@@ -82,16 +339,16 @@ citing where the decision is recorded. The decisions recorded here:
   own checks (`checks.burl-otel-spec`, `checks.raylib-compose-spec`).
   Their **coverage is pending, not decided out**: nothing measures it yet,
   and the rows say to revisit when a floor is first measured. raylib-compose's fmt and ameba
-  registrations were proved by planting a defect (#571, 2026-09-25).
-- **plantuml** — no coverage floor and no docs, decided 2026-09-26: the
+  registrations were proved by planting a defect ([ticket][t571]).
+- **plantuml** — no coverage floor and no docs (dated under References): the
   shard is in active construction under the PlantUML plan, so a floor or
   an API doc set now would be measured against code about to be
   rewritten. **Revisit when the PlantUML plan's renderer slice lands.**
-- **burl-md** — no coverage floor and no docs yet, decided 2026-10-05 on
-  plantuml's reasoning: plan 308 builds it slice by slice, and its API
-  is settled only once the UI and the MCP pair consume it. **Revisit
-  when plan 308's slice 4 (the MCP pair) lands.** Out of gl-prim for
-  good: plan 308 rules that it owns grammar and model, not drawing. Its
+- **burl-md** — no coverage floor and no docs yet (dated under References),
+  on plantuml's reasoning: the burl-md plan builds it slice by slice, and
+  its API is settled only once the UI and the MCP pair consume it.
+  **Revisit when the plan's MCP-pair slice lands.** Out of gl-prim for
+  good: the plan rules that it owns grammar and model, not drawing. Its
   specs run only in `checks.burl-md-spec`, because cr-cmark-gfm's
   postinstall needs cmake; `just spec burl-md` builds that check.
 
@@ -111,7 +368,6 @@ separate:
    without it is a **silent no-op**: a glob over a directory the sandbox
    was never given matches nothing and reports success.
 6. **just-lint** — `just lint`'s refusal to run over untracked source.
-   It missed burl-otel until this check existed.
 7–8. **arch-set, arch-find** — the fileset in `nix/arch/flake-module.nix`
    *and* the `find` in `nix/arch/shape-check.sh`. A shard in one and not
    the other is silent both ways. Plus rows in the baselines under
@@ -146,7 +402,7 @@ violation the gate exists to catch — an unused variable for ameba, a
 misindented line for the formatter — and require the gate to *name your
 file*. A gate that stays green over a planted defect has not been
 extended, and re-reading the configuration cannot tell you that:
-`burl-otel` was added to `.ameba.yml` alone during #563 and the lint
+`burl-otel` was added to `.ameba.yml` alone once ([ticket][t563]) and the lint
 check reported 232 files inspected before and 232 after, 0 failures
 both times, with a deliberate `unused = 42` sitting in the tree.
 
@@ -168,35 +424,36 @@ Notes on form, none of them exotic:
 - One logical change per patch; a series is fine and `git send-email`
   handles it. Use `-v2`, `-v3` for revisions, with a note under the
   `---` line about what changed.
-- Commit messages here carry the *why* in prose, and the codebase's
-  comment style is unusually discursive — match it. A comment that says
-  what the next line does gets dropped in review; a comment that records
-  a constraint the code cannot express is the house style.
+- Commit messages carry the why in prose, and the codebase's comment
+  style is discursive; match it. A comment that says what the next line
+  does gets dropped in review; a comment that records a constraint the
+  code cannot express is the house style.
 - If your change addresses a tracker ticket, name it in the commit
-  message prose (e.g. "closes the gap #264 describes"). The maintainer
-  adds the ticket-closing trailer at merge time — sourcehut's
-  integration fires on push to master with the full ticket URL, so a
-  bare `#264` in a trailer does nothing and you should not worry about
-  the mechanics from your side.
-- Expect review as replies on the list. Reply inline, send a v2. This
-  is a small project; response times are human-scale.
+  message prose (for example "closes the gap ticket describes"). The
+  maintainer adds the ticket-closing trailer at merge time, because
+  sourcehut's integration fires on push with the full ticket URL and a
+  bare `#` number in a trailer does nothing.
+- Expect review as replies on the list. Reply inline, send a v2. This is
+  a small project; response times are human-scale.
 
-Bugs go to the [tracker](https://todo.sr.ht/~ninjapanzer/burl), or by
-mail to [~ninjapanzer/burl@todo.sr.ht](mailto:~ninjapanzer/burl@todo.sr.ht)
-if you would rather not make a sourcehut account.
+Bugs go to the [burl-devel list](https://lists.sr.ht/~ninjapanzer/burl-devel).
 
 ## What needs doing
 
-The [tracker](https://todo.sr.ht/~ninjapanzer/burl) is the honest
-backlog — every open ticket is real, scoped, and unclaimed unless it
-says otherwise. Two standing invitations beyond it:
+The maintainers' worklist is plans in `burl.burl`, which a clone does not
+carry, so the quickest way to find work is to ask on
+[burl-devel](https://lists.sr.ht/~ninjapanzer/burl-devel). The
+[open tickets](https://todo.sr.ht/~ninjapanzer/burl) are real and scoped,
+and unclaimed unless one says otherwise; no new ones are filed. One area
+has standing room:
 
-- **A release pipeline.** Every install currently builds from source
-  because nothing publishes artifacts; the README says plainly that if
-  you want prebuilt binaries, this is the thing to add.
-- **Platform reach.** The macOS story works but has rough edges
-  (`HANDOFF.md` lists them: attachments shell out to `xdg-open`, config
-  lives in XDG rather than `~/Library`). Windows is unexplored.
+- **Platform reach.** macOS builds as an application bundle, opens
+  attachments with `open` (`xdg-open` elsewhere), and keeps its config,
+  cache and state under `~/Library` unless an `XDG_*` variable is set
+  (`ui/src/burl_ui/platform.cr`, `backend/src/burl/paths.cr`). The macOS
+  file-open path (`ui/src/burl_ui/mac_open.cr`) was written and
+  cross-compiled on Linux and has not been run on a Mac. Windows is
+  unexplored, and `HANDOFF.md` lists the measured state.
 
 ## Licensing
 
@@ -205,3 +462,21 @@ agree to license your contribution under the same terms. Work
 transcribed from elsewhere needs an entry in
 [`THIRD-PARTY-LICENSES.md`](THIRD-PARTY-LICENSES.md) naming where the
 license was read and when.
+
+## References
+
+Dated decisions: plantuml, 2026-09-26; burl-md, 2026-10-05, in plan 308.
+
+[t571]: https://todo.sr.ht/~ninjapanzer/burl/571
+[t563]: https://todo.sr.ht/~ninjapanzer/burl/563
+[adr-0009]: docs/adr/0009-wasm-embedded-postgres.md
+[adr-0011]: docs/adr/0011-sqlite-lean-tail-polyglot.md
+[adr-0015]: docs/adr/0015-mcp-server-and-two-writer-burl.md
+[adr-0016]: docs/adr/0016-sync-stable-ids-and-content-blocks.md
+[adr-0017]: docs/adr/0017-atomic-publication-not-an-atomic-save.md
+[adr-0026]: docs/adr/0026-merkle-roots-are-named-roots-with-lifecycles.md
+[adr-0027]: docs/adr/0027-the-resolver-becomes-an-editable-three-way-diff.md
+[adr-0034]: docs/adr/0034-a-burl-serves-a-snapshot-and-relatedness-is-a-shared-root.md
+[adr-0034-13]: docs/adr/0034-a-burl-serves-a-snapshot-and-relatedness-is-a-shared-root.md#13-a-device-sends-a-burl-back-behind-its-own-opt-in
+[adr-0037]: docs/adr/0037-a-stripped-export-keeps-the-handle-and-leaves-the-bytes.md
+[adr-0038]: docs/adr/0038-re-hydration-is-a-fetch-by-content-hash.md

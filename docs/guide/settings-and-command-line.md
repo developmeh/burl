@@ -1,0 +1,54 @@
+# Settings and command line
+
+[Guide](README.md)
+
+Where burl keeps your preferences, what the settings panel offers, and what the three command-line programs do. For people who want to change how burl looks or script it.
+
+## Change a setting
+
+Open Settings from F10 > Settings or with Ctrl/Cmd+,. Every change is saved the moment you make it; there is no Apply button. The panel offers font size, theme, text wrap, tab size, autosave interval, save on close, spellcheck, the size above which an attachment is stored as a link, image scale, and two idle-power controls (`Slow when idle`, `Idle fps`). [Configure burl](../how-to/configure-burl.md) lists every preference, its default and its range.
+
+Three rows deserve a mention:
+
+- **Edit theme...** (a menu under the panel) opens a color editor for a custom theme.
+- **This file** pins font size, wrap, tab size or theme into the notebook, so it opens that way for everyone. Each of its rows reads `follows you` or `pinned`. It also holds the per-notebook switches for [guidance](ai-assistants.md) and the `changes` chip (see [Remarks and questions](remarks-and-questions.md)).
+- **Rows** controls how many entries each section of the [context column](notebooks-and-tree.md#the-parts-of-the-window) shows. You can also right-click a section header to set it.
+
+
+## Find the settings file
+
+burl keeps preferences outside every notebook, in one folder per person:
+
+| Platform | Folder |
+|---|---|
+| Linux | `~/.config/burl` |
+| macOS | `~/Library/Application Support/burl` |
+
+If `XDG_CONFIG_HOME` is set, burl uses `$XDG_CONFIG_HOME/burl` on either platform. The folder holds `settings.json`, `device_id`, and, once you use Serve or Pull, `serve_host_key` and `known_hosts`. Locks and crash reports live in the platform's cache and log folders; the [burl-ui manual page](../man/burl-ui.1.scd) lists them with every environment variable burl reads.
+
+A missing or unreadable `settings.json` falls back to defaults. A macOS app started from Finder or the Dock does not see shell environment variables, so change settings in the panel there.
+
+## Turn on tracing
+
+Settings > Tracing... sends timing data to an OpenTelemetry collector you name. It is off until you enable it and sends no file paths unless you ask.
+
+## Run burl from a terminal
+
+`burl-ui` opens the app. `burl-ui notes.burl` opens that notebook, creating it with a small demo tree if the file does not exist; with no argument it opens an unsaved notebook that F10 > **Save as...** gives a file. It also accepts a `burl://` link. `burl-ui --version` and `--help` print and exit. See `man burl-ui`.
+
+`burl-mcp notes.burl` is the server an assistant launches; see [AI assistants](ai-assistants.md) and `man burl-mcp`.
+
+`burl-backend` works on a notebook without the window, for scripts. Its commands cover creating a notebook, merging a copy, listing tasks, exporting notes as JSON or a static HTML site, making a snapshot, serving a notebook to another machine and fetching one, and managing guidance. See `man burl-backend` and [Export and sync](export-and-sync.md).
+
+## Coming later
+
+Decorate mode and shader icons are built but switched off in this release.
+
+## Questions this page answers
+
+- Where does burl store my preferences on Linux and macOS?
+- How do I change the font size, theme or autosave interval?
+- How do I make a notebook open with the same theme for everyone?
+- How do I open a notebook from a terminal?
+- What are `burl-ui`, `burl-mcp` and `burl-backend` for?
+- Why do environment variables not work on the macOS app?

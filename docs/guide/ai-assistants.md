@@ -1,0 +1,100 @@
+# AI assistants
+
+[Guide](README.md)
+
+How to let an AI assistant read and write a notebook through `burl-mcp`, what it can and cannot do there, and how you keep control. For people who already have a notebook and an assistant that supports MCP (the Model Context Protocol, the standard way assistants such as Claude Code call outside tools).
+
+## Connect an assistant to a notebook
+
+You point the assistant's MCP configuration at `burl-mcp` followed by the path of one `.burl` file. With Claude Code, one command registers it for your user:
+
+    claude mcp add burl -s user -- burl-mcp /path/to/notes.burl
+
+Any other MCP client takes the same two pieces, a command and an argument. In a client that reads a `.mcp.json` file the entry looks like this:
+
+    {
+      "mcpServers": {
+        "burl": {
+          "command": "burl-mcp",
+          "args": ["/path/to/notes.burl"]
+        }
+      }
+    }
+
+`burl-mcp` ships as its own package; the README's [Install](../../README.md#install) section says how to get it onto your `PATH`. The client starts `burl-mcp` itself, so nothing listens on a port and there is nothing to start or stop by hand.
+
+The notebook is fixed by that configuration. An assistant cannot ask the server to open a different file. If the path does not exist, `burl-mcp` refuses to start and suggests `burl-backend create PATH` or creating the notebook in burl first. To work in two notebooks, register two servers under two names.
+
+`burl-mcp --version` prints the installed version. After you upgrade burl, restart the assistant's MCP server so it picks up the new build.
+
+## Use the notebook while burl has it open
+
+You can keep burl open on the same file while the assistant works. Burl shows the assistant's writes within a frame, and the footer's `saved` time moves as it saves.
+
+The assistant edits by line, not by replacing whole notes, so your typing and its edits merge. When it changes a line you are editing at that moment, your version stays and a mark appears in the gutter beside the line. The footer chip shows `N marked lines`. Hover the mark to see both versions and click it to keep yours or take theirs. [Resolve a write conflict](../how-to/resolve-a-write-conflict.md) walks through it.
+
+## What an assistant can do
+
+The assistant gets a tool for each of these:
+
+- **Read.** List the tree, read a note or one heading of it, search the text, follow backlinks and outgoing links, list attachments, and read tasks.
+- **Write.** Create, rename, move, change the format of, and delete notes; restore deleted ones; add or change lines; add and remove attachments; create, edit, complete, move and delete tasks; keep a search as a saved view.
+- **Archive.** Archive a note. An archived note refuses every other write, including new children and guidance, so an assistant cannot change what you have put away.
+- **Ask.** Put a question in a note and read your answer later (see below).
+- **Read your remarks.** List the remarks you wrote in your notes. The assistant treats them as feedback addressed to it.
+- **Create a new notebook.** Make a separate `.burl` file at a path it names. The server keeps serving the original notebook.
+
+Your client lists the exact tools and their descriptions when it connects; the list changes between releases, so it is not repeated here.
+
+## What an assistant cannot do
+
+- **Resolve conflicts.** The assistant can list the lines two writers changed at once and show base, mine and theirs for each, but nothing it can call answers one. You decide in the gutter.
+- **Reintegrate a copy.** The assistant can report what draining a copy would do and list the conflicts a past drain left. It cannot apply a drain or answer a conflict. You run the drain yourself, in burl or with `burl-backend`. See [Reintegrate a copy](../how-to/reintegrate-a-copy.md).
+- **Write remarks.** Remarks are yours; the assistant can only read them.
+- **Accept guidance.** Only you can agree to rules written for the assistant (next section).
+- **Answer your questions.** It asks; you answer.
+
+The same holds for any assistant with shell access in one respect: `burl-backend` is an ordinary command, so an assistant that can run shell commands can run it. The limits above are the ones the MCP tools enforce.
+
+## Write guidance for an assistant
+
+Guidance is a set of rules attached to a note, for any assistant that works in that note or below it. The rules apply to every descendant, travel inside the `.burl` file, and have no effect until someone accepts them on this machine.
+
+To write guidance, open the note and find GUIDANCE in the [context column](notebooks-and-tree.md#the-parts-of-the-window). Press `[show]` to open an empty box and type the rules. `[hide]` closes the box. Guidance is shown on demand; nothing is remembered when you leave the note.
+
+The assistant reads the guidance that governs a note before it works there. Guidance on a note's ancestors applies too. If any of it is not yet accepted, the assistant gets none of the guidance and is told which note is blocked, because a partial set of rules would be a different set.
+
+An assistant can also write guidance, but doing so never accepts it. Every change to the text invalidates your earlier acceptance, so rules an assistant wrote for itself stay inert until you read and accept them.
+
+## Accept guidance
+
+When a note you are viewing has guidance this machine has not accepted, a strip appears at the bottom of the window: `this machine has not accepted "<title>"'s guidance`. Press `Show to accept` to display the rules, read them, then press `Accept guidance`. `Not now` dismisses the strip for that note.
+
+Guidance on an ancestor is accepted where it lives. GUIDANCE in the context column lists the ancestors that carry their own guidance, marked accepted or not; clicking one takes you to it.
+
+Acceptance is also available from the command line, which is how you handle a note without opening burl:
+
+    burl-backend guidance notes.burl NOTE show
+    burl-backend guidance notes.burl NOTE accept
+
+`NOTE` is a note's id or stable id. `show` prints every level of the chain, outermost first. The other verbs are `unaccept`, `stop`, `unstop`, `enable` and `disable`. `stop` makes a note the end of the chain, so its descendants inherit nothing from above it.
+
+### Turn guidance off for a file
+
+A notebook you received from someone else can carry guidance that wants to instruct your assistant. In Settings (F10 > Settings, or Ctrl/Cmd+,) a row near the middle reads `Guidance in force` or `Guidance not in force`, with a `Turn off` or `Turn on` button. With guidance off, the file's guidance is present but the assistant is not given it. The row reads `No guidance in this file` when there is none to decide about. From the command line, the same switch is `burl-backend guidance notes.burl NOTE disable` and `enable`.
+
+## Ask and answer questions
+
+An assistant can put a question in a note. It appears as a heading with a list of choices under it, and you answer by clicking a choice or typing in the short field. Pick-one questions allow one answer; pick-any questions allow several; an `Other` field takes free text. The answer is stored as plain markdown in the note. [Remarks and questions](remarks-and-questions.md) covers the controls.
+
+The assistant can read the answers back at any time. When it is Claude Code, `burl-mcp` also messages the session that asked once you answer, so an idle session wakes up. This works only while that session and its `burl-mcp` process are still running, and `burl-mcp` prints the session it will message on its error stream when it starts.
+
+## Questions this page answers
+
+- How do I connect an assistant to a notebook?
+- What does the MCP configuration entry look like?
+- Can the assistant work while burl has the file open?
+- What happens when the assistant and I edit the same line?
+- Can an assistant resolve conflicts, reintegrate a copy, or accept guidance?
+- What is guidance, and how do I accept or turn it off?
+- How does an assistant ask me a question?
