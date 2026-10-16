@@ -25,6 +25,14 @@ shard's page as a multiset of primitives, plus the integer canvas size.
   and refuses (usage, exit 2) without it.
 - `judge.sh LIST OUTDIR OLD NEW`: the per-page verdicts for two shard
   binaries over a list of sources (its header says how).
+- `control.sh LIST BASE LANE OUT`: the base-against-lane control a lane runs
+  before `judge.sh`: for each source, whether the two binaries both draw it
+  the same (`SAME0`), both refuse it alike (`SAME200`), draw it differently
+  (`SVGDIFF`), refuse it under another name (`RENAMED`), or one draws and
+  the other refuses (`MOVED`). A missing or empty source, or a binary that
+  exits with neither 0 nor 200, is `ERR` and fails the run (exit 1): it is
+  never counted as agreement. `control-selftest.sh` runs each arm with
+  stand-in binaries.
 
 ## What svgcmp compares
 
