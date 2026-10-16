@@ -1905,18 +1905,14 @@ module Burl
       end
 
       # `could not save - another program is writing`, in the footer's
-      # transient acknowledgement zone (#313).
-      #
-      # The zone is the one a dropped attachment and a copied reference
-      # already use -- `@link_status`, which `app_footer.cr` describes as
-      # "a gesture the user just made" -- and a refused Ctrl+S or a
-      # refused conflict answer is precisely that: a deliberate act that
+      # transient zone and in the error ink, as every refused write is
+      # (plan 285; Paul, 2026-10-07: "one ink for every refused write").
+      # A refused Ctrl+S or conflict answer is a deliberate act that
       # produced nothing, on a screen where nothing else changed to show
-      # it. `App::WRITE_RETRY_FRAMES_MIN` argues at length why the two
-      # autosaves get no such message and this does.
+      # it (#313). The two autosaves say nothing when refused;
+      # `App::WRITE_RETRY_FRAMES_MIN` gives the reason.
       private def refuse_write!(verb : String, hint : String? = nil) : Nil
-        @link_status = Footer.write_refused(verb, hint)
-        @link_status_frame = @frame
+        say_refusal!(Footer.write_refused(verb, hint))
       end
 
       # A person's write, named (plan 285, lane-busywrites, 2026-10-07):
@@ -1926,8 +1922,16 @@ module Burl
       # when refused. Every write a gesture makes is one atomic
       # `WriteTransaction` or a path the audit (note 404) made wait, so a
       # refusal here has changed nothing.
+      #
+      # A write that lands takes back the refusal it said earlier. Without
+      # this, a rename retried with Enter leaves "could not rename" up, in
+      # the error ink, after the note is renamed (burl-ff F2). Only that
+      # exact refusal is cleared: a message said since, by this write or
+      # another, stays.
       private def refusing(verb : String, hint : String? = nil, &) : Bool
         yield
+        refusal = Footer.write_refused(verb, hint)
+        clear_status! if @link_status == refusal && link_status_refusal == refusal
         true
       rescue Burl::WriteRefused | Burl::Database::CheckpointBusy
         refuse_write!(verb, hint)
@@ -1953,21 +1957,12 @@ module Burl
       # Put a transient message in the footer, for the frame budget
       # `#link_status_text` allows it.
       #
-      # `#refuse_write!` above is the same two lines and has been since
-      # it was written; this is that pair with the message passed in.
-      #
-      # It exists because `checks.burl-seams` said so. `@link_status`
-      # and `@link_status_frame` are app state, and the seam rule is
-      # **"app state is written in one file"** -- the baseline carries
-      # five files already, and #538's gesture would have made a sixth:
-      #
-      #     @link_status ui/src/burl_ui/app_archive_gesture.cr multi-writer
-      #
-      # The check offers raising the baseline, in as many words, and
-      # that is the wrong answer here: a baseline line is permanent and
-      # a helper is two lines. A new writer of an ivar five files
-      # already fight over is the drift the rule exists to stop, and the
-      # gesture needed a *message*, never the fields.
+      # Another file says a message by calling this, never by writing
+      # `@link_status` and `@link_status_frame` itself. `checks.burl-seams`
+      # holds app state to one writing file, and its baseline already
+      # lists five files that write these two; a sixth fails the check
+      # (#538). Raising the baseline is the wrong answer: a baseline line
+      # is permanent, and this helper is two lines.
       private def say_status!(message : String) : Nil
         @link_status = message
         @link_status_frame = @frame

@@ -139,6 +139,7 @@ describe "a remark write under a held lock refuses at once (plan 185, note 379)"
         ms.should be < BOUND_MS
         result.should be_false
         app.bf_status.should eq(Burl::UI::App::REMARK_BUSY)
+        app.footer_file_error?.should be_true
         app.bf_remark_line.should_not be_nil
         app.bf_remark_text.should eq("kept words")
         notes.annotations(note.id).size.should eq(1)

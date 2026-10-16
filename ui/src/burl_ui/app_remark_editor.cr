@@ -228,7 +228,7 @@ module Burl
           # write in this app rescues the same class (`#write_to_database!`);
           # this one keeps the editor open with the text, so a second
           # Ctrl+Enter once the lock is free writes it.
-          say_status!(REMARK_BUSY)
+          say_refusal!(REMARK_BUSY)
           return false
         end
         # A remark is a write the file's tail has to take in, like every
@@ -315,7 +315,7 @@ module Burl
         close_remark_editor!
         unless text.strip.empty?
           RaylibWidgets::Clipboard.write(text)
-          say_status!(REMARK_LINE_GONE)
+          say_refusal!(REMARK_LINE_GONE)
         end
       end
 
