@@ -167,14 +167,33 @@ module PlantUML::Render
     # The message's `getMinX` and `getMaxX` (`CommunicationTile.java:445-460`,
     # `CommunicationTileSelf`): its leftmost and rightmost lifelines, the
     # self-message's loop.
+    #
+    # A creating message's created end is its head's near edge
+    # (`getPoint2`: `getPosB` rightward, `getPosD` leftward), and `getMaxX`
+    # is at least the left end plus the arrow's width (A13e, c10, c12).
     def self.min_x(ctx : Context, m : Tile) : Float64
       return m.note_min_x(ctx) if m.is_a?(SelfMessageTile)
-      m.as(MessageTile).ends.min_of { |id| ctx.column(id).centre }
+      StackedRow.points(ctx, m.as(MessageTile))[0]
     end
 
     def self.max_x(ctx : Context, m : Tile) : Float64
       return m.note_max_x(ctx) if m.is_a?(SelfMessageTile)
-      m.as(MessageTile).ends.max_of { |id| ctx.column(id).centre }
+      m = m.as(MessageTile)
+      lo, hi = StackedRow.points(ctx, m)
+      {hi, lo + m.component_width(ctx)}.max
+    end
+
+    # The message's two points, left first: each end's lifeline, the
+    # created end's head edge facing the sender.
+    def self.points(ctx : Context, m : MessageTile) : {Float64, Float64}
+      created = ctx.activation.creations[m.index]?
+      other = m.ends.find { |id| id != created } || m.ends[0]
+      xs = m.ends.map do |id|
+        c = ctx.column(id)
+        next c.centre unless id == created
+        c.index > ctx.column(other).index ? c.left : c.right
+      end
+      {xs.min, xs.max}
     end
 
     # Where the line leaves the message: its arrow's contact

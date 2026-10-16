@@ -31,12 +31,12 @@ describe "a note above or below a message, and a note on a !! message (08 A13b, 
     NoteFarSpec.svg("participant A\nparticipant B\n[-> A : in\nnote top : n").should eq(NoteFarSpec.svg("participant A\nparticipant B\n[-> A : in\nnote right : n"))
   end
 
-  {"A -> B : m\nhnote bottom : n"                     => {"an hnote or rnote above or below a message", 4},
-   "A -> B : m\nrnote top : n"                        => {"an hnote or rnote above or below a message", 4},
-   "participant A\nA -> B ** : make\nnote bottom : n" => {"a note above or below a message that creates its target", 5},
-   "A -> B !! : m\nnote top : n"                      => {"a note above a message whose !! destroys a participant", 4},
-   "A -> B ++ : m\nnote top : n\nB --> A -- : r"      => {"a note above a message that opens or closes a bar", 4},
-   "A -> B : m\nactivate B\nnote top : n"             => {"a note against a message that is not the tile just before it", 5}}.each do |body, (construct, line)|
+  {"A -> B : m\nhnote bottom : n"                  => {"an hnote or rnote above or below a message", 4},
+   "A -> B : m\nrnote top : n"                     => {"an hnote or rnote above or below a message", 4},
+   "participant A\nA -> B ** : make\nnote top : n" => {"a note above a message that creates its target", 5},
+   "A -> B !! : m\nnote top : n"                   => {"a note above a message whose !! destroys a participant", 4},
+   "A -> B ++ : m\nnote top : n\nB --> A -- : r"   => {"a note above a message that opens or closes a bar", 4},
+   "A -> B : m\nactivate B\nnote top : n"          => {"a note against a message that is not the tile just before it", 5}}.each do |body, (construct, line)|
     it "refuses by name at its line: #{construct}" do
       ex = NoteFarSpec.refusal(body)
       ex.construct.should eq(construct)
