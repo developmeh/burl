@@ -294,6 +294,48 @@ describe "oracle features" do
     e.message.not_nil!.should contain("the pages: the oracle draws 2, the shard 1")
   end
 
+  # Every activation bar is compared, primitive by primitive at CLOSE
+  # (`OracleRender.activation_bars`, lane-puml-f1bars, 2026-10-16): no ref
+  # read a bar, so a bar of any wrong height passed (burl-3a's k01m, r2 and
+  # d1, wrong pictures on master, read EQ). On the shard's own SVG, with a
+  # nested bar, a bar a delay cuts into two pieces and a bar open to the end:
+  # it matches itself; each bar primitive moved 0.6 down (its y) or made 0.6
+  # taller (a rect's height, a piece edge's y2), each one dropped, and one
+  # more bar all fail: in "the activation bars", unless the change takes a
+  # bar primitive across or below a band edge, which a band names first.
+  it "compares every activation bar, primitive by primitive" do
+    src = "@startuml\n!pragma teoz true\nparticipant A\nparticipant B\nactivate A\nA -> B ++ : x\nB -> B ++ : n\n" \
+          "deactivate B\n...\nB -> A -- : y\nA -> B ++ : z\n@enduml"
+    d = PlantUML.parse(src)
+    svg = OracleRender.shard_svg(src)
+    OracleRender.compare_page(svg, svg, d, nil)
+    fm = PlantUML::Render::TableMeasure.default
+    bars = OracleRender.activation_bars(svg, fm)
+    bars.count(&.key.starts_with?("rect")).should be >= 5
+    bars.count(&.key.starts_with?("line")).should be > 0
+    groups = svg.scan(/<g><title\/>.*?<\/g>/).map(&.[0])
+    groups.size.should eq(bars.count(&.key.starts_with?("rect")))
+    hits, only = 0, 0
+    groups.each do |g|
+      g.scan(/<(?:rect|line) [^>]*>/).map(&.[0]).each do |tag|
+        down = tag.sub(/( y1?=")([\d.]+)/) { "#{$1}#{($2.to_f + 0.6).round(4)}" }
+        taller = tag.sub(/( (?:height|y2)=")([\d.]+)/) { "#{$1}#{($2.to_f + 0.6).round(4)}" }
+        {down, taller}.each do |moved|
+          moved.should_not eq(tag)
+          e = expect_raises(OracleSteps::Failure) { OracleRender.compare_page(svg, svg.sub(tag, moved), d, nil) }
+          hits += 1
+          only += 1 if e.message.not_nil!.includes?("the activation bars")
+        end
+      end
+      e = expect_raises(OracleSteps::Failure) { OracleRender.compare_page(svg, svg.sub(g, ""), d, nil) }
+      only += 1 if e.message.not_nil!.includes?("the activation bars")
+    end
+    hits.should eq(2 * bars.size)
+    only.should be > 0
+    extra = groups.last.gsub(/( y1?=")([\d.]+)/) { "#{$1}#{($2.to_f + 40).round(4)}" }
+    expect_raises(OracleSteps::Failure) { OracleRender.compare_page(svg, svg.sub(groups.last, groups.last + extra), d, nil) }
+  end
+
   # A page break's lines are compared, one set per page at CLOSE
   # (`OracleRender.separators`, lane-puml-f1sep, 2026-10-16): read by no ref,
   # they passed moved 5 (burl-ff). Three pages draw 1, 2 and 1 of them, as
