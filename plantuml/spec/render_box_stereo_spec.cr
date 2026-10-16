@@ -50,7 +50,7 @@ module BoxStereoSpec
 end
 
 describe "a box's stereotype and colour" do
-  it "has the fixtures it was measured on" do
+  it "has the 42 box fixtures it was measured on" do
     BoxStereoSpec.names.size.should eq(42)
   end
 
