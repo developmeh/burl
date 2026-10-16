@@ -6,8 +6,9 @@
 #   SVGDIFF              both drew, and the SVGs differ
 #   RENAMED [a] -> [b]   both refused, under different names
 #   MOVED x->y           one drew and the other refused
-#   ERR <why>            the source is missing or empty, or either binary
-#                        exited with neither 0 nor 200 (a crash)
+#   ERR <why>            the source is missing or empty, either binary
+#                        exited with neither 0 nor 200 (a crash), or one
+#                        exited 0 and wrote no SVG
 # A source that cannot be read is never "same": every ERR is counted, and
 # the script exits 1 when there is one, after printing the tally. Written
 # lane-puml-creoledisplay (2026-10-16), after a cleanup deleted a running
@@ -21,8 +22,16 @@ while IFS= read -r f; do
   if [ ! -s "$f" ]; then echo "ERR missing or empty: $f" >> "$out"; continue; fi
   "$base" -tsvg -pipe < "$f" > "$work/b.svg" 2> "$work/b.err"; be=$?
   "$lane" -tsvg -pipe < "$f" > "$work/l.svg" 2> "$work/l.err"; le=$?
-  if [ "$be" -ne 0 ] && [ "$be" -ne 200 ] || [ "$le" -ne 0 ] && [ "$le" -ne 200 ]; then
+  # Each side's test grouped on its own: `A && B || C && D` is
+  # `((A && B) || C) && D` in the shell, which let a BASE crash beside a
+  # LANE refusal read as MOVED (burl-ff's CR-4 pass, 2026-10-16).
+  if { [ "$be" -ne 0 ] && [ "$be" -ne 200 ]; } || { [ "$le" -ne 0 ] && [ "$le" -ne 200 ]; }; then
     echo "ERR exit base=$be lane=$le: $f" >> "$out"; continue
+  fi
+  # A binary that exits 0 has drawn a page; one that wrote nothing is not
+  # "the same" as another that wrote nothing (burl-ff's CR-4 pass).
+  if { [ "$be" -eq 0 ] && [ ! -s "$work/b.svg" ]; } || { [ "$le" -eq 0 ] && [ ! -s "$work/l.svg" ]; }; then
+    echo "ERR empty SVG on exit 0 base=$be lane=$le: $f" >> "$out"; continue
   fi
   bm=$(sed -n 3p "$work/b.err" | sed 's/ (line [0-9]*)//')
   lm=$(sed -n 3p "$work/l.err" | sed 's/ (line [0-9]*)//')

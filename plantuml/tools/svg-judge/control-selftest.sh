@@ -9,7 +9,8 @@ trap 'rm -r "$t"' EXIT
 printf '#!/usr/bin/env bash\ncat\n' > "$t/draw"            # draws: echoes the source
 printf '#!/usr/bin/env bash\ncat > /dev/null\nprintf "ERROR\\n1\\nnot laid out yet: x (line 2)\\n" >&2\nexit 200\n' > "$t/refuse"
 printf '#!/usr/bin/env bash\ncat > /dev/null\nexit 1\n' > "$t/crash"
-chmod +x "$t/draw" "$t/refuse" "$t/crash"
+printf '#!/usr/bin/env bash\ncat > /dev/null\nexit 0\n' > "$t/silent"     # exits 0, draws nothing
+chmod +x "$t/draw" "$t/refuse" "$t/crash" "$t/silent"
 printf '@startuml\nA -> B\n@enduml\n' > "$t/ok.puml"
 : > "$t/empty.puml"
 fail=0
@@ -24,4 +25,9 @@ echo "$t/nothing.puml" > "$t/l3"; check "missing input" "$t/l3" "$t/draw"   "$t/
 echo "$t/empty.puml" > "$t/l4";   check "empty input"   "$t/l4" "$t/draw"   "$t/draw"   1 ERR
 echo "$t/ok.puml" > "$t/l5";      check "a crash"       "$t/l5" "$t/draw"   "$t/crash"  1 ERR
 echo "$t/ok.puml" > "$t/l6";      check "both refuse"   "$t/l6" "$t/refuse" "$t/refuse" 0 SAME200
+# burl-ff's CR-4 pass, 2026-10-16: a BASE crash beside a LANE refusal read
+# MOVED (the shell's `A && B || C && D`), and two empty pages read SAME0.
+echo "$t/ok.puml" > "$t/l7";      check "base crash, lane refuses" "$t/l7" "$t/crash" "$t/refuse" 1 ERR
+echo "$t/ok.puml" > "$t/l8";      check "both silent"   "$t/l8" "$t/silent" "$t/silent" 1 ERR
+echo "$t/ok.puml" > "$t/l9";      check "lane silent"   "$t/l9" "$t/draw"   "$t/silent" 1 ERR
 exit $fail
