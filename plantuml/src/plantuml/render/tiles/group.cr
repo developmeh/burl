@@ -304,14 +304,46 @@ module PlantUML::Render
     # `rnote over C : rect` before a nested `loop` pushes C 9.393 further
     # than the same note after it; the note reaches 20.817 - 11.424 left
     # of C's head).
+    #
+    # A box title wider than its heads grows its first column's margin
+    # before any tile registers (`BoxFrame.prepare`), so that margin is
+    # always baked in. Measured 2026-10-15 on 1.2026.8 (plan 318,
+    # lane-puml-boxclear; burl-3a's source): with `group g` / `A -> B : m`
+    # / `end` then `box X` / `participant C` / `end box`, C's posA is 9
+    # past the frame (91.401) and its head 0.588 further, which is X's
+    # title margin, (8.024 + 6 + 10 - 22.848) / 2. Under a title 124.725
+    # wide the head is 58.939 past posA (150.34), and the box still clears
+    # the frame by 5. Before this, the push read the head and missed the
+    # margin: 0.588 short under `X`, no clearance at all under the long one.
     private def margin_before(ctx : Context, col : Int32) : Float64
       last = 0
       each_tile { |t| last = {last, t.index}.max }
-      overflows = [] of Float64
+      overflows = [BoxFrame.title_margin_before(ctx, col)]
       ctx.top_tiles.each do |top|
         top.each_tile do |t|
-          next unless t.is_a?(NoteTile) && t.index <= last
-          t.left_overflow(ctx, ctx.columns[col]).try { |o| overflows << o }
+          next unless t.index <= last
+          case t
+          when NoteTile
+            t.left_overflow(ctx, ctx.columns[col]).try { |o| overflows << o }
+          when SelfMessageTile
+            # A reverse self-message grows its column's marginBefore by how
+            # far its loop reaches left of the head, for every column, box
+            # or not (`CommunicationTileSelf.ensureOwnBoxClearsLoop`,
+            # `CommunicationTileSelf.java:209-222`, called unconditionally at
+            # :176), so one registered before this group's push is baked in.
+            # Measured 2026-10-15 on 1.2026.8: `C <- C : a reverse loop
+            # label` before `group g` / `A -> B : m` / `end` puts C at
+            # 224.806, where the shard drew 198.56 (220.11 boxed). After the
+            # group it moves nothing (198.56, 220.11). With no group nothing
+            # reads the margin, and the shard already agrees (187.901).
+            next unless t.leftward? && ctx.column(t.message.from).index == col
+            begin
+              lo, _ = t.extent(ctx).not_nil!
+              overflows << ctx.columns[col].left - lo
+            rescue Refused | Unmeasurable
+              # As in `BoxFrame.clear`: the solve refuses it at its own line.
+            end
+          end
         end
       end
       overflows.max? || 0.0

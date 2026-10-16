@@ -1772,6 +1772,52 @@ Feature: Layout of a sequence diagram
     When it is laid out
     Then the frame of the group at element 5 is left of the head of "C"
 
+  # 08 §8.12, a group frame before a box column (plan 318,
+  # lane-puml-boxclear, 2026-10-15, burl-3a's source): the push is on C's
+  # posA, so X's title margin (0.588) moves C's head 9.588 past the frame,
+  # not 9: head 91.989 against the frame's 13 to 82.401, canvas 136.
+  # 1.2026.3 does not clear (canvas 131); the shard drew 135 until this.
+  @oracle
+  Scenario: The oracle clears a box column after a group by its title's margin
+    Given the diagram:
+      """
+      @startuml
+      !pragma teoz true
+      group g
+      A -> B : m
+      end
+      box X
+      participant C
+      end box
+      C -> A : c
+      @enduml
+      """
+    When it is run through the oracle as svg
+    Then the head of "C" is 78.989 pixels right of the frame of the group at element 2
+    And the diagram is 136 by 250 pixels
+
+  # The same under a title wider than C's head: its margin is 58.939, and
+  # the head lands at 150.34 (canvas 253). The shard drew no clearance
+  # at all here (canvas 248) until 2026-10-15.
+  @oracle
+  Scenario: The oracle clears a box column after a group under a long box title
+    Given the diagram:
+      """
+      @startuml
+      !pragma teoz true
+      group g
+      A -> B : m
+      end
+      box "a long box title text"
+      participant C
+      end box
+      C -> A : c
+      @enduml
+      """
+    When it is run through the oracle as svg
+    Then the head of "C" is 137.34 pixels right of the frame of the group at element 2
+    And the diagram is 253 by 250 pixels
+
   # T42: the frame is drawn and closed at the end of the diagram
   @renderer
   Scenario: An unclosed group is closed at the end of the diagram
