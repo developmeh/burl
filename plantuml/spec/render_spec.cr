@@ -621,6 +621,15 @@ describe PlantUML::Render::Layout do
     "@startuml\nA -> B ++ : w\nA -> B ++ : x\ndeactivate B\ndestroy B\n@enduml"                                                                => "a deactivate and a destroy on a message that opens a bar while another is open",
     "@startuml\nA -> B ++ : x\nB -> C : z\n& return y\n@enduml"                                                                                => "a parallel return",
     "@startuml\nA -> B : x\nnewpage\ncreate C\nA -> C : y\n@enduml"                                                                            => "a create in a diagram with newpage",
+    "@startuml\nparticipant A\nA -> C ** : one\nA -> C ** : two\n@enduml"                                                                      => "a participant created a second time",
+    "@startuml\nparticipant A\ncreate C\nA -> C : one\ncreate C\nA -> C : two\n@enduml"                                                        => "a participant created a second time",
+    "@startuml\nparticipant A\ncreate C\nA -> C : one\nA -> C ** : two\n@enduml"                                                               => "a participant created a second time",
+    "@startuml\nparticipant A\nA -> B !! : m\ncreate B\nA -> B : c\n@enduml"                                                                   => "a participant created again after it was destroyed",
+    "@startuml\nparticipant A\nA -> B : m\ndestroy B\nA -> B ** : c\n@enduml"                                                                  => "a participant created again after it was destroyed",
+    "@startuml\nA -> B !! : k1\n& A -> C !! : k2\n@enduml"                                                                                     => "a destroy on the second message of a parallel pair",
+    "@startuml\nA -> B : m\n& A -> C !! : k\n@enduml"                                                                                          => "a destroy on the second message of a parallel pair",
+    "@startuml\nA -> B : m\n& A -> C : n\ndestroy B\ndestroy C\n@enduml"                                                                       => "a destroy line after the second message of a parallel pair",
+    "@startuml\nA -> B : m\n& A -> C : n\ndestroy C\n@enduml"                                                                                  => "a destroy line after the second message of a parallel pair",
     "@startuml\n!pragma teoz false\nA -> B\n@enduml"                                                                                           => "!pragma teoz false",
     "@startuml\nA -> B : **bold**\n@enduml"                                                                                                    => "creole or an escape in a label",
     "@startuml\nA -> B : --strike--\n@enduml"                                                                                                  => "creole strike-through, a heading or a separator in a label",
@@ -673,6 +682,22 @@ describe PlantUML::Render::Layout do
     end
   end
 
+  # Each refusal names the create or the destroy that made it, not the
+  # message before or after: the second create (its `create` line where
+  # it has one), the `!!` message, the `destroy` line.
+  {
+    "participant A\nA -> C ** : one\nA -> C ** : two"               => 4,
+    "participant A\ncreate C\nA -> C : one\ncreate C\nA -> C : two" => 5,
+    "participant A\nA -> B !! : m\ncreate B\nA -> B : c"            => 4,
+    "A -> B : m\n& A -> C !! : k"                                   => 3,
+    "A -> B : m\n& A -> C : n\ndestroy B\ndestroy C"                => 5,
+  }.each do |body, line|
+    it "refuses #{body.gsub("\n", " / ")} at line #{line}" do
+      e = expect_raises(PlantUML::Render::Refused) { PlantUML::Render::Layout.compute(PlantUML.parse("@startuml\n#{body}\n@enduml")) }
+      e.line_number.should eq(line)
+    end
+  end
+
   # The controls for the refusals above: what each spares is drawn
   # (probes e4, f5, h2, h6, h7, c4, d1, k2, k3, n2, n3, n5 and burl-ff's A1
   # controls, 2026-10-14, each equal to 1.2026.8).
@@ -694,6 +719,18 @@ describe PlantUML::Render::Layout do
     "A -> Bob : m\nnote over A : n\ndestroy Bob",
     "A -> Bob ++ : m\nnote over A : n\ndeactivate Bob",
     "A -> Bob ++ : m\nnote over A : n\nA -> C : z\ndestroy Bob",
+    # A participant created once each, and destroys the pair's first
+    # message or a sequence carries, or a destroy line the second message
+    # does not involve (probes c3, c4, c6, d2, d3, d5, d8, 2026-10-16,
+    # each equal to 1.2026.8).
+    "create C\nA -> C : one\ncreate D\nA -> D : two",
+    "A -> C ** : one\nA -> D ** : two",
+    "create C\nA -> C ** : one\nA -> C : two",
+    "A -> C : m\ncreate C\nA -> C : c",
+    "A -> Bob !! : k1\nA -> C !! : k2",
+    "A -> Bob : m\ndestroy Bob\ndestroy C",
+    "A -> Bob !! : k1\n& A -> C : k2",
+    "A -> Bob : m\n& A -> C : n\ndestroy Bob",
   }.each do |body|
     it "draws #{body.gsub("\n", " / ")}" do
       PlantUML::Render::Layout.compute(PlantUML.parse("@startuml\nparticipant A\nparticipant Bob\n#{body}\n@enduml"))
