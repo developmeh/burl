@@ -1,0 +1,6 @@
+@startuml
+participant c1 [
+only line
+]
+c1 -> B : m
+@enduml

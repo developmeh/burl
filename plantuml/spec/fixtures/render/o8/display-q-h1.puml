@@ -1,0 +1,4 @@
+@startuml
+participant "= Big" as c1
+c1 -> B : m
+@enduml

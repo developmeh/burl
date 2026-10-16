@@ -1,0 +1,4 @@
+@startuml
+queue "one\ntwo longer" as c1
+c1 -> B : m
+@enduml

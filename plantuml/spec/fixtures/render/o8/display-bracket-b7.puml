@@ -1,0 +1,4 @@
+@startuml
+participant "[Tech]" as P
+P -> B : m
+@enduml
