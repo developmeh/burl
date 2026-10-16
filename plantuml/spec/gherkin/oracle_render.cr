@@ -345,6 +345,14 @@ module OracleRender
     if why = band_difference(separators(oracle_svg, fm), separators(shard, fm))
       raise OracleSteps::Failure.new("the page-break lines: #{why}")
     end
+    # And every activation bar, primitive by primitive at CLOSE: its rect, and
+    # a cut piece's edge lines (`activation_bars`). No ref read a bar, so a bar
+    # of any wrong height passed (burl-66, 2026-10-16: burl-3a's k01m, 14 tall
+    # where 1.2026.8 has 19, and r2, an extra bar, both read EQ; plan 318
+    # lane-puml-f1bars).
+    if why = band_difference(activation_bars(oracle_svg, fm), activation_bars(shard, fm))
+      raise OracleSteps::Failure.new("the activation bars: #{why}")
+    end
     # And each message's end decorations, an `x`'s strokes and an `o`'s circle,
     # shape by shape at CLOSE: the arrow reader passes over them
     # (`OracleGeometry#decoration?`) and keeps them on the message.
@@ -555,6 +563,20 @@ module OracleRender
       next unless n.name == "line" && n.style("stroke-width") == "2"
       next unless ((n.f("x2") - n.f("x1")).abs - 18).abs < 0.01 && ((n.f("y2") - n.f("y1")).abs - 18).abs < 0.01
       found << band_prim(n, fm)
+    end
+    found
+  end
+
+  # Every activation bar's primitives: both versions draw each bar, or each
+  # piece a delay cuts, in its own `<g>` with an empty `<title>` (a whole bar
+  # is one stroked rect; a piece is a white-stroked rect with its edge lines,
+  # A10). Over the corpus's 914 1.2026.8 SVGs, every empty-titled group (147)
+  # opens with a 10-wide rect, a bar's; nothing else uses one.
+  def self.activation_bars(svg : String, fm : PlantUML::Render::TextMeasure) : Array(BandPrim)
+    found = [] of BandPrim
+    OracleSvg.parse(svg).each_descendant do |g|
+      next unless g.name == "g" && (t = g.children.first?) && t.name == "title" && t.text.strip.empty?
+      g.children.each { |n| found << band_prim(n, fm) unless n.name == "title" }
     end
     found
   end
