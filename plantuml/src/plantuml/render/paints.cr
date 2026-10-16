@@ -192,6 +192,13 @@ module PlantUML::Render
     getter legend_font : DL::Colour { font("legend") }
     getter legend_radius : Float64? { radius("legend", LegendBox::RX) }
 
+    # The warning banner's (07 T138): fixed colours that no skinparam
+    # reaches but monochrome (`DiagramChromeFactory.WarningBannerBlock`;
+    # `#F9F9F9`/`#DDD` under `monochrome true`, `#060606`/`#222` and white
+    # text under `reverse`, 1.2026.8, 2026-10-15).
+    getter banner : DL::Paint { DL::Paint.new(fill: @skin.mono("#FFFFCC"), stroke: DL::Stroke.new(@skin.mono("#FFDD88"), Banner::STROKE)) }
+    getter banner_font : DL::Colour { DL::Colour.new(@skin.mono("#000000")) }
+
     # ---- pages
 
     # The separator between pages (1.2026.8's, ruling I; 1.2026.3 draws

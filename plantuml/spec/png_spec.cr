@@ -269,6 +269,22 @@ describe "PNG from the display list (slices 10a and 10b)" do
     expect_raises(PlantUML::PNG::NotDrawn, "text-decoration line-through") { page.call("line-through") }
   end
 
+  # The warnings banner's monospace text (07 T138), in the committed
+  # Hack: its `i` sits centred in a 1233-unit cell, where Noto Sans's
+  # starts near the run's x (258 units wide), so the first inked column
+  # is further right. Styled monospace and any other family are refused
+  # by name, as the PDF refuses them.
+  it "draws monospace text in Hack, and refuses styled monospace" do
+    page = ->(family : String, weight : Int32?) {
+      run = PlantUML::Render::DL::Text.new("i", 2.0, 30.0, 40.0, nil, family: family, weight: weight)
+      PNGSpec.decode(PlantUML::PNG.from_list(PlantUML::Render::DL::Document.new(40, 40, [run] of PlantUML::Render::DL::Prim)))
+    }
+    first = ->(f : String) { (0...40).find! { |x| PNGSpec.pixel(page.call(f, nil), x, 25) != {255_u8, 255_u8, 255_u8} } }
+    first.call("monospace").should be > first.call("sans-serif") + 4
+    expect_raises(PlantUML::PNG::NotDrawn, "styled monospace text") { page.call("monospace", 700) }
+    expect_raises(PlantUML::PNG::NotDrawn, "serif text") { page.call("serif", nil) }
+  end
+
   # Combining marks (`Render.unshaped_mark`), as the PDF refuses them:
   # 1.2026.8 shapes them and the PNG, placing glyph by glyph, does not.
   # Stacked, single and below-the-line marks alike; the control is a

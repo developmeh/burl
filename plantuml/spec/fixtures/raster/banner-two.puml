@@ -1,0 +1,9 @@
+@startuml
+!pragma teoz true
+skinparam padding 0
+skinparam ParticipantPadding 40
+A -> B : hello
+legend top
+TL
+endlegend
+@enduml

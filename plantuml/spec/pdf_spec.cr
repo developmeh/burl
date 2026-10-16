@@ -152,9 +152,24 @@ describe "PDF from the shard's SVG (slice 9a)" do
     pdf.should contain("BT /F2 13 Tf #{PlantUML::Render::Svg.num(20 - natural)} Tc ")
   end
 
+  # The warnings banner (07 T138) is the only monospace text: drawn in
+  # the committed Hack, a third embedded font, fixed-pitch, with its own
+  # map. A page without it embeds no Hack.
+  it "draws monospace text in the embedded Hack" do
+    pdf = PDFSpec.page(60, 20, PDFSpec::DL::Text.new("ab", 2.0, 15.0, 10.0, nil, family: "monospace"))
+    pdf.should contain("/BaseFont /BURLAC+Hack")
+    pdf.should contain("/Flags 33 ")
+    pdf.should contain("BT /F3 10 Tf")
+    hack = PlantUML::PDF::HACK
+    pdf.should contain("<#{hack.gid('a'.ord).to_s(16).rjust(4, '0')}> <0061>")
+    PDFSpec.page(60, 20, PDFSpec::DL::Text.new("ab", 2.0, 15.0, 13.0, nil)).should_not contain("Hack")
+  end
+
   it "refuses what the PDF does not draw yet, by name" do
     {
-      PDFSpec::DL::Text.new("m", 0.0, 9.0, 13.0, nil, family: "monospace") => "monospace text",
+      PDFSpec::DL::Text.new("m", 0.0, 9.0, 13.0, nil, family: "serif")                      => "serif text",
+      PDFSpec::DL::Text.new("m", 0.0, 9.0, 13.0, nil, family: "monospace", weight: 700)     => "styled monospace text",
+      PDFSpec::DL::Text.new("m", 0.0, 9.0, 13.0, nil, family: "monospace", style: "italic") => "styled monospace text",
       PDFSpec::DL::Path.new([PDFSpec::DL::Segment.new('M', [0.0, 0.0]), PDFSpec::DL::Segment.new('Q', [1.0, 1.0, 2.0, 2.0])],
         PDFSpec::DL::Paint.new(stroke: PDFSpec::DL::Stroke.new("#000000", 1.0))) => "a path command Q",
     }.each do |prim, construct|

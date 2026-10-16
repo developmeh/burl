@@ -14,10 +14,10 @@ module PlantUML::PDF
     @width = 0.0
     @height = 0.0
     @ops = IO::Memory.new
-    # Per embedded font (/F1 regular, /F2 italic): the glyphs used, and
-    # each one's text for ToUnicode.
-    @used = {"F1" => Set(Int32){0}, "F2" => Set(Int32){0}}
-    @unicode = {"F1" => {} of Int32 => String, "F2" => {} of Int32 => String}
+    # Per embedded font (/F1 regular, /F2 italic, /F3 monospace): the
+    # glyphs used, and each one's text for ToUnicode.
+    @used = {"F1" => Set(Int32){0}, "F2" => Set(Int32){0}, "F3" => Set(Int32){0}}
+    @unicode = {"F1" => {} of Int32 => String, "F2" => {} of Int32 => String, "F3" => {} of Int32 => String}
 
     # Noto Sans's underline, from the pinned font's `post` table
     # (noto-fonts 2026.07.01: underlinePosition -100, underlineThickness 50,
@@ -164,14 +164,18 @@ module PlantUML::PDF
       @ops << "h " << paint << "\n"
     end
 
-    # Glyph by glyph in Noto Sans, at the run's x and baseline, spread to
-    # its width as SVG's `lengthAdjust="spacing"` spreads it.
+    # Glyph by glyph in Noto Sans, or Hack for `monospace`, at the run's x
+    # and baseline, spread to its width as SVG's `lengthAdjust="spacing"`
+    # spreads it.
     private def text(t : DL::Text) : Nil
-      raise NotDrawn.new("#{t.family} text") unless t.family == "sans-serif"
+      mono = t.family == "monospace"
+      raise NotDrawn.new("#{t.family} text") unless mono || t.family == "sans-serif"
       if (d = t.decoration) && d != "underline"
         raise NotDrawn.new("text-decoration #{d}")
       end
       italic = t.style.try(&.!=("normal")) || false
+      # The only monospace text drawn is the banner's, regular and upright.
+      raise NotDrawn.new("styled monospace text") if mono && (italic || t.bold? || t.decoration)
       fill = rgb(t.fill) || "0 0 0"
       @ops << fill << " rg\n"
       chars = t.text
@@ -179,12 +183,12 @@ module PlantUML::PDF
       if mark = Render.unshaped_mark(chars)
         raise NotDrawn.new("a combining mark, #{Render.codepoint(mark)} (not positioned as PlantUML positions it)")
       end
-      fid = italic ? "F2" : "F1"
-      font = italic ? NOTO_SANS_ITALIC : NOTO_SANS
+      fid = mono ? "F3" : italic ? "F2" : "F1"
+      font = mono ? HACK : italic ? NOTO_SANS_ITALIC : NOTO_SANS
       size = q(t.size)
       gids = chars.chars.map do |c|
         g = font.gid(c.ord)
-        raise NotDrawn.new("a character Noto Sans lacks: U+#{c.ord.to_s(16).upcase.rjust(4, '0')}") if g == 0
+        raise NotDrawn.new("a character #{mono ? "Hack" : "Noto Sans"} lacks: U+#{c.ord.to_s(16).upcase.rjust(4, '0')}") if g == 0
         @used[fid] << g
         @unicode[fid][g] ||= c.to_s
         g
@@ -220,6 +224,7 @@ module PlantUML::PDF
       content = doc.stream("", @ops.to_slice)
       fonts = "/F1 #{font(doc, NOTO_SANS, "F1", "BURLAA+NotoSans")} 0 R"
       fonts += " /F2 #{font(doc, NOTO_SANS_ITALIC, "F2", "BURLAB+NotoSans-Italic")} 0 R" if @used["F2"].size > 1
+      fonts += " /F3 #{font(doc, HACK, "F3", "BURLAC+Hack")} 0 R" if @used["F3"].size > 1
       page = doc.add("<< /Type /Page /Parent #{pages} 0 R /MediaBox [0 0 #{f(@width)} #{f(@height)}] " \
                      "/Contents #{content} 0 R /Resources << /Font << #{fonts} >> >> >>")
       doc.set(pages, "<< /Type /Pages /Kids [#{page} 0 R] /Count 1 >>")
@@ -238,9 +243,11 @@ module PlantUML::PDF
       file = doc.stream("/Length1 #{sub.size}", sub)
       x0, y0, x1, y1 = font.bbox
       # Flags: non-symbolic (32), and italic (64) for the italic face, whose
-      # `post` italicAngle is -12 (the pruned copy drops `post`).
+      # `post` italicAngle is -12 (the pruned copy drops `post`), and
+      # fixed-pitch (1) for Hack.
       italic = font.same?(NOTO_SANS_ITALIC)
-      desc = doc.add("<< /Type /FontDescriptor /FontName /#{name} /Flags #{italic ? 96 : 32} " \
+      flags = (italic ? 96 : 32) | (font.same?(HACK) ? 1 : 0)
+      desc = doc.add("<< /Type /FontDescriptor /FontName /#{name} /Flags #{flags} " \
                      "/FontBBox [#{scale.call(x0)} #{scale.call(y0)} #{scale.call(x1)} #{scale.call(y1)}] " \
                      "/ItalicAngle #{italic ? -12 : 0} /Ascent #{scale.call(font.ascent)} /Descent #{scale.call(font.descent)} " \
                      "/CapHeight #{scale.call(font.ascent)} /StemV 80 /FontFile2 #{file} 0 R >>")

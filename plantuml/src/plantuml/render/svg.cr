@@ -117,7 +117,15 @@ module PlantUML::Render
       p.width.try { |w| attr(io, "textLength", w) }
       attr(io, "x", p.x)
       attr(io, "y", p.y)
-      io << ">" << escape(p.text) << "</text>"
+      io << ">" << escape(monospaced(p)) << "</text>"
+    end
+
+    # A monospace text's spaces written as NBSP, as the oracle's SVG
+    # writer writes them (`SvgGraphics.java:729-730` at `149874a`; the
+    # warnings banner, 07 T138). The text is measured and drawn with its
+    # spaces: Hack's NBSP is as wide as its space.
+    private def self.monospaced(p : DL::Text) : String
+      p.family == "monospace" ? p.text.tr(" ", " ") : p.text
     end
 
     private def self.write(io : IO, p : DL::Prim) : Nil

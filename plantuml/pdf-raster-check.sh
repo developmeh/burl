@@ -29,15 +29,18 @@
 # most 4 at once (lane-puml-heavy, 2026-10-11), one ImageMagick thread
 # each, the blurred images as MIFF.
 #
-#     pdf-raster-check.sh RASTER_DIR RENDER_DIR NOTO_DIR WORK_DIR
+#     pdf-raster-check.sh RASTER_DIR RENDER_DIR NOTO_DIR HACK_DIR WORK_DIR
+#
+# HACK_DIR holds Hack-Regular.ttf, the face the oracle's fonts.conf gives
+# `monospace`: the warnings banner's text (07 T138).
 set -euo pipefail
-raster=$1 render=$2 noto=$3 work=$4
+raster=$1 render=$2 noto=$3 hack=$4 work=$5
 jobs=${NIX_BUILD_CORES:-0}
 [ "$jobs" -gt 0 ] || jobs=$(nproc)
 jobs=$((jobs > 4 ? 4 : jobs))
 mkdir -p "$work/fc"
 cat > "$work/fc/fonts.conf" <<CONF
-<?xml version="1.0"?><!DOCTYPE fontconfig SYSTEM "fonts.dtd"><fontconfig><dir>$noto</dir><cachedir>$work/fc/cache</cachedir><alias binding="same"><family>sans-serif</family><prefer><family>Noto Sans</family></prefer></alias></fontconfig>
+<?xml version="1.0"?><!DOCTYPE fontconfig SYSTEM "fonts.dtd"><fontconfig><dir>$noto</dir><dir>$hack</dir><cachedir>$work/fc/cache</cachedir><alias binding="same"><family>sans-serif</family><prefer><family>Noto Sans</family></prefer></alias><alias binding="same"><family>monospace</family><prefer><family>Hack</family></prefer></alias></fontconfig>
 CONF
 cp "$raster"/*.puml "$work"/
 grep -v '^#' "$raster/oracle-svgs.txt" | while read -r f; do cp "$render/$f" "$work/oracle-svg--$f"; done
@@ -87,7 +90,7 @@ page() {
     FONTCONFIG_FILE="$work/fc/fonts.conf" rsvg-convert -z 8 "$base.ref.svg" -o "$base.s8.png"
   else
     ref=resvg
-    resvg --skip-system-fonts --use-font-file "$noto/NotoSans.ttf" --use-font-file "$noto/NotoSans-Italic.ttf" --sans-serif-family "Noto Sans" --zoom 8 "$base.ref.svg" "$base.s8.png"
+    resvg --skip-system-fonts --use-font-file "$noto/NotoSans.ttf" --use-font-file "$noto/NotoSans-Italic.ttf" --use-font-file "$hack/Hack-Regular.ttf" --sans-serif-family "Noto Sans" --monospace-family "Hack" --zoom 8 "$base.ref.svg" "$base.s8.png"
   fi
   pdftoppm -r 576 -png -singlefile "$base.pdf" "$base.p8"
   geometry=$(magick identify -format '%wx%h' "$base.s8.png")
@@ -106,7 +109,7 @@ page() {
   echo "$verdict $name: $ratio of pixels against $ref (limit $limit; 1 px shift $control)" > "$base.result"
 }
 export -f page fraction longest_bold
-export work noto
+export work noto hack
 # One OpenMP thread per magick. By default each takes 13 on this 14-core
 # host. Measured 2026-10-11 on the 83 pages, this check's own runnable
 # threads: default mean 2.4, peak 13, build 488 s; one thread mean 0.9,
