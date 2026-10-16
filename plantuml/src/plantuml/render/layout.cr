@@ -298,6 +298,12 @@ module PlantUML::Render
       list = @open.last?.try(&.children) || @top_tiles
       list[-1] = tile
     end
+
+    # The current container's tiles, oldest first, for a note that looks
+    # back past tiles it does not attach to (`note.cr`).
+    def current_tiles : Array(Tile)
+      @open.last?.try(&.children) || @top_tiles
+    end
   end
 
   # One element's tile (A2): its height, the x constraints it adds, its x

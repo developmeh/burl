@@ -689,14 +689,17 @@ before and draws exactly as if written under it (T166: the same SVG).
   the participant alone (`TileBuilder.java:122-135`).
 - **Still refused by name**, each measured to differ or unmeasured: a
   note after a group's `end` or a `ref` (which the note attaches to, and
-  which the shard does not draw notes on), after a `&` row, after a
-  `deactivate` (1.2026.8 draws it as if under the message, but the shard
-  draws a note under a message whose bar a `deactivate` then closes with
-  the bar 14 tall where 1.2026.8 has 19, on master), after a destroy
+  which the shard does not draw notes on), after a `&` row, after an
+  `activate` or a `deactivate` (1.2026.8 draws it as if under the
+  message, but the shard draws a note under a message whose bar a
+  `deactivate` then closes with the bar 14 tall where 1.2026.8 has 19, on
+  master; past an `activate` the same bar, u6f/u10p f141), after a destroy
   attached to nothing; an `hnote` or `rnote` on a self-message (placed
   otherwise than the folded note); a right note on a self-message in a
   group (the frame 8 wide of 1.2026.8); a note on a self-message in a
-  diagram with a box (the margins it grows, unmeasured). `note top` and
+  diagram with a box (the margins it grows, unmeasured); a second note on
+  an edge message (1.2026.8 keeps the canvas, the shard grows it: 237
+  wide where the oracle has 96, probe d3). `note top` and
   `note bottom` draw a dashed connector and move the arrow, unmeasured
   beyond that, and are refused by name.
 
@@ -10791,7 +10794,7 @@ $ java -jar plantuml-1.2026.8.jar -tsvg -pipe < s1.puml   # 1.2026.8 / 149874a, 
 
 ### T166. A note against the last event that carries one: a self-message, an edge message, and past a lifeline command, divider, delay or gap (1.2026.8)
 
-A13's attachment rule, measured 2026-10-16 by burl-3a on the 1.2026.8 jar (`149874a`): 44 probes of where a `note left`/`note right` lands (on a self-message either way, on an edge message to or from either edge, and after `activate`, a divider, `...`, `|||`, `||45||`, another note, a group's `end`, a `ref` and a `&` row), 10 more after `deactivate`, `destroy`, `create`, `||45||` and an activate-divider pair, and 38 wider ones. For each note written past a lifeline command, divider, delay or gap, the jar's SVG is the same as with the note moved up under its message. Shown: a note left and right of a rightward self-message, left of a leftward one, left of one at a bar, on a message from and to an edge (whatever side is written), and after `activate`, a divider and `destroy`.
+A13's attachment rule, measured 2026-10-16 by burl-3a on the 1.2026.8 jar (`149874a`): 44 probes of where a `note left`/`note right` lands (on a self-message either way, on an edge message to or from either edge, and after `activate`, a divider, `...`, `|||`, `||45||`, another note, a group's `end`, a `ref` and a `&` row), 10 more after `deactivate`, `destroy`, `create`, `||45||` and an activate-divider pair, and 38 wider ones. For each note written past a lifeline command, divider, delay or gap, the jar's SVG is the same as with the note moved up under its message. Shown: a note left and right of a rightward self-message, left of a leftward one, left of one at a bar, on a message from and to an edge (whatever side is written), and after `activate`, a divider and `destroy`. The shard draws each of them but n015, which it refuses (a note past an `activate`; see A13's still-refused list).
 
 ```
 $ java -jar plantuml-1.2026.8.jar -tsvg -pipe < n001.puml   # 1.2026.8 / 149874a, run directly, exit 0
