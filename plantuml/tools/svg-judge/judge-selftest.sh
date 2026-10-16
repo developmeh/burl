@@ -108,4 +108,16 @@ arm "a shard crash"          "$t/java"  ./shard ./shcrash "$PYTHON"  "$SVGCMP"
 arm "an svgcmp crash"        "$t/java"  ./shard ./shard   "$PYTHON"  "$t/cmpcrash"
 arm "an oracle_frames fault" "$t/java"  ./shard ./shard   "$t/pyfail" "$SVGCMP"
 arm "an empty oracle page"   "$t/java0" ./shard ./shard   "$PYTHON"  "$SVGCMP"
+# burl-ff's judgehard re-check, 2026-10-16 (lane-puml-judgehard2): a shard
+# that exits 0 and writes no page read NOPAGE on every page, and one that
+# writes its page under the wrong name (only `_001`) read NOPAGE and EXTRA.
+# Neither failed the run, so a mis-wired NEW binary read clean everywhere.
+printf '#!/usr/bin/env bash\nexit 0\n' > "$t/run/sh_silent"
+cat > "$t/run/sh_wrongname" << EOF
+#!/usr/bin/env bash
+mkdir -p "\$3"; cp "$page" "\$3/\$(basename "\$4" .puml)_001.svg"
+EOF
+chmod +x "$t/run/sh_silent" "$t/run/sh_wrongname"
+arm "a shard drawing no page"        "$t/java" ./shard ./sh_silent    "$PYTHON" "$SVGCMP"
+arm "a shard drawing no first page"  "$t/java" ./shard ./sh_wrongname "$PYTHON" "$SVGCMP"
 exit $fail

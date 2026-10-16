@@ -40,7 +40,7 @@ shard's page as a multiset of primitives, plus the integer canvas size.
   the other refuses (`MOVED`). A missing or empty source, a binary that
   exits with neither 0 nor 200, one that exits 0 with no SVG document (an
   `<svg` root, the file ending `</svg>`), or one that exits 200 naming no
-  refusal, is `ERR` and fails the run (exit 1): it is never counted as
+  refusal (or only a blank), is `ERR` and fails the run (exit 1): it is never counted as
   agreement. So is a run with fewer verdicts than the list has sources (a
   last line with no newline is read). `control-selftest.sh` runs each arm
   with stand-in binaries.
@@ -96,7 +96,7 @@ empty when svgcmp gets past its argument check.
 | `EQ`, `DIFF` | svgcmp's verdict for that shard's page against the oracle's (after `oracle_frames.py`) |
 | `ERR` | no verdict: svgcmp exited non-zero or printed neither EQ nor DIFF, `oracle_frames.py` failed or wrote no `.fr`, the oracle's page is empty (`ERR ERR`), the shard's exit status was not recorded, or the source could not be copied (`path - ERR ERR`). Any `ERR` fails the run (exit 1) |
 | `REF` | that shard refused the source as the shard refuses: exit 200 with its refusal picture written as the page. Any other non-zero exit (126 or 127 for a shard that cannot run or is missing, a crash, a 200 with no picture) is `ERR` |
-| `NOPAGE` | the oracle drew this page, the shard did not |
+| `NOPAGE` | the oracle drew this page, past the first, and the shard did not. A shard that exits 0 without its first page is `ERR` there |
 | `EXTRA` | the shard drew this page, the oracle did not |
 | `-` | on an `EXTRA` line, the other shard did not draw that page either (it agrees with the oracle) |
 

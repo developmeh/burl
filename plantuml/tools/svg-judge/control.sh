@@ -47,8 +47,9 @@ while IFS= read -r f || [ -n "$f" ]; do
   bm=$(sed -n 3p "$work/b.err" | sed 's/ (line [0-9]*)//')
   lm=$(sed -n 3p "$work/l.err" | sed 's/ (line [0-9]*)//')
   # A refusal names what it refuses; one that names nothing read SAME200
-  # against itself and RENAMED against a named one (burl-ff, the same pass).
-  if { [ "$be" -eq 200 ] && [ -z "$bm" ]; } || { [ "$le" -eq 200 ] && [ -z "$lm" ]; }; then
+  # against itself and RENAMED against a named one (burl-ff, the same pass),
+  # and so did one naming only a blank (burl-ff's re-check, judgehard2).
+  if { [ "$be" -eq 200 ] && [ -z "${bm//[[:space:]]/}" ]; } || { [ "$le" -eq 200 ] && [ -z "${lm//[[:space:]]/}" ]; }; then
     echo "ERR a refusal naming nothing base=$be lane=$le: $f" >> "$out"; continue
   fi
   if [ "$be" -ne "$le" ]; then echo "MOVED $be->$le $f" >> "$out"

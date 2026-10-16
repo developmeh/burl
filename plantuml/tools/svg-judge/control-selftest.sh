@@ -13,7 +13,9 @@ printf '#!/usr/bin/env bash\ncat > /dev/null\necho junk\n' > "$t/junk"     # exi
 printf '#!/usr/bin/env bash\ncat > /dev/null\nprintf "ERROR\\n1\\nnot laid out yet: x (line 2)\\n" >&2\nexit 200\n' > "$t/refuse"
 printf '#!/usr/bin/env bash\ncat > /dev/null\nexit 1\n' > "$t/crash"
 printf '#!/usr/bin/env bash\ncat > /dev/null\nexit 0\n' > "$t/silent"     # exits 0, draws nothing
-chmod +x "$t/draw" "$t/refuse" "$t/crash" "$t/silent" "$t/mute200" "$t/junk"
+# refuses, naming only a blank (burl-ff's mutesp, judgehard re-check)
+printf '#!/usr/bin/env bash\ncat > /dev/null\nprintf "ERROR\\n1\\n \\n" >&2\nexit 200\n' > "$t/mutesp"
+chmod +x "$t/draw" "$t/refuse" "$t/crash" "$t/silent" "$t/mute200" "$t/junk" "$t/mutesp"
 printf '@startuml\nA -> B\n@enduml\n' > "$t/ok.puml"
 : > "$t/empty.puml"
 fail=0
@@ -44,4 +46,6 @@ check "list with no final newline" "$t/l10" "$t/draw" "$t/draw" 0 SAME0
 echo "$t/ok.puml" > "$t/l11";     check "refusal with no reason"        "$t/l11" "$t/mute200" "$t/mute200" 1 ERR
 echo "$t/ok.puml" > "$t/l12";     check "no reason against a reason"    "$t/l12" "$t/mute200" "$t/refuse"  1 ERR
 echo "$t/ok.puml" > "$t/l13";     check "exit 0 with no SVG"            "$t/l13" "$t/junk"    "$t/junk"    1 ERR
+# A reason that is only a blank is no reason (burl-ff's judgehard re-check).
+echo "$t/ok.puml" > "$t/l14";     check "refusal naming a blank"        "$t/l14" "$t/mutesp"  "$t/mutesp"  1 ERR
 exit $fail
