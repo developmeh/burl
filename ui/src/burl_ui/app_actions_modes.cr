@@ -340,7 +340,7 @@ module Burl
           "serve-lan-toggle"     => -> { toggle_serve_lan! },
           "serve-receive-toggle" => -> { toggle_serve_receive! },
           "serve-start"          => -> { start_serving! },
-          "serve-stop"           => -> { stop_serving!; count_serve_carries! },
+          "serve-stop"           => -> { stop_serving!; count_serve_carries!; reveal_serve_focus! },
           # The two things a click on the panel's own text does, named
           # so a scenario can reach them without a pixel coordinate --
           # `build_actions`' standing rule, and the same reason

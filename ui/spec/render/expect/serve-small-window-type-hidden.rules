@@ -1,0 +1,14 @@
+# Plan 285 backlog: a keystroke into a field scrolled out of view
+# reveals it. Tab gives the code field the keyboard and reveals it (46);
+# after that has drawn, the wheel goes back to the top, where the code
+# field (195..219 of the middle) is below the band. A digit typed there
+# brings it back: 224 - 178, the Tab frame's own offset.
+# `serve-small-window-scrolled-away` is the same frame with nothing
+# typed, and stays at the top.
+mode Serve
+# That the keystroke reached the field. Without it, a type: step that
+# went nowhere would leave the band at the top, and the next rule red
+# for the wrong reason.
+field_text 4
+serve_focus_in_band
+serve_scroll 46 178 246

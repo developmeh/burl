@@ -191,10 +191,23 @@ module Burl
       # drawn, and a stale one is clamped rather than trusted.
       @serve_scroll : Int32 = 0
       @serve_scroll_total : Int32 = 0
-      # Set by Tab, read by the next draw: bring the focused field into
-      # the band, so the keyboard never types into a field nobody can
-      # see. Only the draw knows where the field is.
+      # Set by opening, Tab and Stop, read by the next draw: bring the
+      # focused field into the band, so the keyboard never types into a
+      # field nobody can see. Only the draw knows where the field is.
+      #
+      # Stop asks because it recounts what a copy carries. Conflicts that
+      # arrive while serving grow the stopped half's sentence by a line,
+      # which at 500x300 pushes the address field below the band (plan 285
+      # backlog, serve-small-window-stop-carries).
       @serve_reveal_focus : Bool = false
+      # Which field had the keyboard, and what it held, when the band last
+      # drew. When it changes between two draws, the draw reveals the field
+      # as Tab does; otherwise text typed after the wheel scrolled the field
+      # away goes in unseen (plan 285 backlog). It is compared at the draw
+      # because a character, a deletion, a caret key and a paste reach the
+      # field by four routes, and the field is where all four arrive. `nil`
+      # until the panel's first frame, so opening is not read as an edit.
+      @serve_field_seen : Tuple(String, String, Int32, Int32)? = nil
       SERVE_SCROLLBAR_W = 6
 
       # The band between the title rule and the buttons, as `{top, h}`.
@@ -220,6 +233,7 @@ module Burl
         @serve_scroll = 0
         @serve_scroll_total = 0
         @serve_reveal_focus = true
+        @serve_field_seen = nil
       end
 
       # Clamped against the measured height once there is one. Before
@@ -240,6 +254,16 @@ module Burl
       def pull_focus_next! : Nil
         @pull_focus = @pull_focus == "url" ? "code" : "url"
         reveal_serve_focus!
+      end
+
+      # A typed character, into whichever field has the keyboard: the
+      # keyboard's path from `#update_serve` and a script's `type:`, one
+      # method, so a scenario types through the path a person does.
+      # Nothing goes in while a fetch is running, `#update_serve`'s own
+      # gate.
+      def serve_type_char(ch : Char) : Nil
+        return if @pull_stage == "fetching"
+        focused_field.try(&.insert_char(ch))
       end
 
       # Whether the pointer is over the band, which is the whole of "a
@@ -396,7 +420,7 @@ module Burl
             @actions["pull-focus-next"].call if Raylib::KeyboardKey::Tab.pressed?
             update_text_field_keys
             while (ch = Raylib.get_char_pressed) > 0
-              focused_field.try(&.insert_char(ch.chr))
+              serve_type_char(ch.chr)
             end
           end
           leave_link_pull_if_typed!
@@ -621,6 +645,9 @@ module Burl
         # bar describe what was drawn here.
         @serve_scroll_total = row + off - band_top + SERVE_PANEL_PAD // 2
         @serve_scroll = @serve_scroll.clamp(0, {@serve_scroll_total - band_h, 0}.max)
+        seen = focused_field.try { |f| {@pull_focus, f.text, f.caret, f.anchor} }
+        reveal_serve_focus! if (was = @serve_field_seen) && seen != was
+        @serve_field_seen = seen
         reveal_serve_field!(off, band_top, band_h)
 
         # Settings' bar, in the panel's right margin, so no control moves

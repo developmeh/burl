@@ -21,6 +21,7 @@ require "./burl_ui/minimized_floor"
 # `ClayRender::Target`.
 require "./burl_ui/clay_render"
 require "./burl_ui/external_write"
+require "./burl_ui/script_schedule"
 require "./burl_ui/hold_lock"
 require "./burl_ui/scenario_seed"
 require "./burl_ui/burl_url"
@@ -595,6 +596,17 @@ screenshot_path = ENV["BURL_UI_SCREENSHOT"]?
 # back buffer rather than the drawn frame; the view is static without
 # input, so any later frame is identical to the one a user would see.
 screenshot_frames = (ENV["BURL_UI_SCREENSHOT_FRAMES"]? || "4").to_i
+# BURL_UI_SCRIPT's `frame:<n>` segments (`ScriptSchedule`), parsed here
+# so a malformed one, or one the screenshot would be taken before, is
+# refused before a window opens. The script itself runs further down.
+script_schedule = begin
+  ENV["BURL_UI_SCRIPT"]?.try { |s| Burl::UI::ScriptSchedule.parse(s) }.tap do |schedule|
+    schedule.try(&.check_photographed!(screenshot_frames)) if screenshot_path
+  end
+rescue exception : ArgumentError
+  STDERR.puts "burl: #{exception.message}"
+  exit 2
+end
 
 # BURL_UI_MANIFEST -- see Burl::UI::App#write_manifest. Expanded before
 # the chdir screenshot mode performs, so a relative path still resolves
@@ -1090,8 +1102,10 @@ trace_exporter = Burl::UI::TraceInstall.install(app.settings)
 
 # BURL_UI_SCRIPT replays a comma-separated action list before the first
 # frame is drawn, which is how a render scenario reaches a specific view
-# without an interactive user -- see Burl::UI::App#run_script.
-if script = ENV["BURL_UI_SCRIPT"]?
+# without an interactive user -- see Burl::UI::App#run_script. A step
+# `frame:<n>` defers the rest of it to frame n (`ScriptSchedule`), and the
+# frame loop below runs that part through this same proc.
+run_scripted = ->(script : String) do
   # #563: the same one-class rescue the frame loop below carries, and it
   # has to be here as well rather than only there. `#run_script`
   # dispatches the whole script **before the first `#update`**, so a
@@ -1124,7 +1138,9 @@ if script = ENV["BURL_UI_SCRIPT"]?
     # `waiting N s` only while something is owed.
     app.note_refused_write!
   end
+  nil
 end
+script_schedule.try { |schedule| run_scripted.call(schedule.head) }
 
 # `app.quit_requested?` is File > Quit: the menu sets a flag rather than
 # calling `Raylib.close_window` itself, which would tear down GLFW state
@@ -1239,6 +1255,10 @@ until app.leave_frame_loop?(Raylib.close_window?)
   # Open 360's render hook: the held lock is given back at its named
   # frame, before `app.update`, for `ExternalWrite`'s reason above.
   hold_lock.try(&.tick(app.frame))
+  # A script's `frame:<n>` segment, here for the same reason: before
+  # `app.update`, after n frames have drawn. After the write above, so a
+  # segment and a write named for one frame run in that order.
+  script_schedule.try(&.take_due(app.frame)).try { |segment| run_scripted.call(segment) }
 
   # The third gate #324 built -- an `idle` verdict taken here and passed
   # into `app.update`, so that a frame `Composite` had decided not to

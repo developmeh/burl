@@ -1,0 +1,13 @@
+# Plan 285 backlog (burl-ff's re-read of lane-carryhint): Stop recounts
+# what a copy carries, and must reveal the field with the keyboard too.
+# The panel opens with no conflicts and the field in the band. Three
+# arrive at frame 1, from a second connection, and Stop at frame 2
+# recounts them. The intro wraps to a third line and pushes "Address of
+# the host" 18px below the band unless Stop reveals it.
+mode Serve
+# That the conflicts arrived and Stop counted them. Without this line a
+# fixture that wrote nothing would leave the field in the band, and the
+# rule below would pass for the wrong reason.
+serve_intro Starts a server other machines on this network can fetch a copy of this database from. The copy includes 3 open conflicts; 1 shortcut stays on this machine.
+serve_focus_in_band
+serve_scroll 18 178 266
