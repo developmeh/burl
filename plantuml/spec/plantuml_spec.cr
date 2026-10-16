@@ -457,6 +457,21 @@ describe PlantUML do
       d.title.should eq "line one\nline two"
       d.messages.size.should eq 1
     end
+
+    # 08 §8.16 C4 and C5 (lane-puml-chrome).
+    it "keeps a header's and a footer's left, center or right, the last one winning whole" do
+      d = parse("left header H\nright footer F\nAlice -> Bob : x")
+      d.heading_aligns.should eq({"header" => PlantUML::LegendHorizontal::Left, "footer" => PlantUML::LegendHorizontal::Right})
+      parse("left header H\nheader I\nAlice -> Bob : x").heading_aligns.should be_empty
+      parse("center footer\nF\nend footer\nAlice -> Bob : x").heading_aligns.should eq({"footer" => PlantUML::LegendHorizontal::Center})
+    end
+
+    it "flags a heading block whose lines are indented unequally or end in spaces" do
+      parse("title\n  a\n    b\nend title\nAlice -> Bob : x").heading_padded.should eq Set{"title"}
+      parse("title\n  a\n  b\nend title\nAlice -> Bob : x").heading_padded.should be_empty
+      parse("caption\nC \nend caption\nAlice -> Bob : x").heading_padded.should eq Set{"caption"}
+      parse("title\n  a\n    b\nend title\ntitle T\nAlice -> Bob : x").heading_padded.should be_empty
+    end
   end
 
   describe "skinparam" do

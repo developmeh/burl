@@ -360,15 +360,17 @@ module PlantUML::Render
     end
 
     # The rect and its lines on a canvas `total_w` wide, below a diagram
-    # `h` high unless it is on top.
-    def drawn(ctx : Context, total_w : Float64, h : Float64) : LegendDraw
+    # `h` high unless it is on top, the two at `x0`, `y0` (the chrome's
+    # offset, 08 §8.16; 0 without it).
+    def drawn(ctx : Context, total_w : Float64, h : Float64, x0 : Float64 = 0.0, y0 : Float64 = 0.0) : LegendDraw
       slack = total_w - block_width
       x = OUTER + BEFORE + case @horizontal
       when .nil?, LegendHorizontal::Center then slack / 2
       when LegendHorizontal::Right         then slack
       else                                      0.0
       end
-      y = top? ? OUTER + BEFORE : h + BEFORE
+      x += x0
+      y = y0 + (top? ? OUTER + BEFORE : h + BEFORE)
       m = ctx.measure
       centre = TextAlignment.default(ctx) == "center"
       pad = TextPadding.of(ctx.diagram)

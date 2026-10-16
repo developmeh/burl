@@ -1222,6 +1222,110 @@ Recovered: **44 constants**. Seven are measured only (glyph sizes, queue
 extras, line heights, the note fold); the rest are read off the Java and
 confirmed by a transcript.
 
+### 8.16 The chrome: title, caption, header, footer
+
+Measured on the 1.2026.8 jar (`149874a`) on 2026-10-16: burl-44's 27
+probes (plan 318 note 533, kept on plantuml.burl note 37,
+`chrome-title-2026-10-16.tar.gz`), and lane-puml-chrome's 30 more (T159
+to T165). The Java was read at `149874a`: `core/DiagramChromeFactory.java`,
+`svek/DecorateEntityImage.java`, `skin/plantuml.skin`.
+
+**C1. The layers, inside out** (`DiagramChromeFactory.create`,
+`:123-136`): the warnings banner, the mainframe, the legend, then the
+**title** above, the **caption** below, and the **header** on top and
+the **footer** at the very bottom. So a title sits above a banner and a
+legend on top (T163, T159), and a caption sits between the diagram (or
+a legend below it) and the footer.
+
+**C2. The block the chrome wraps.** Take the canvas A17 gives, with the
+banner and the legend around it, `W` by `H`. The chrome wraps the
+inner block `R = (W - 10) × (H - 10)`: the image margin, 5 on every side
+(`SequenceDiagram.getDefaultMargins`, `:629-633`, under teoz), is
+outside every layer. Each layer is as wide as the wider of the block it
+wraps and its own text block, and as tall as the two together
+(`DecorateEntityImage` `addTop`, `addBottom`, `addTopAndBottom`,
+`:41-92`). The wrapped block is centred across it, at
+`(width - inner) / 2`. The text block is placed at 0, at `(width - b) / 2`
+or at `width - b`, by its alignment (C4). The canvas is the outermost
+layer plus 10, drawn by A17's pixels rule (`floor + 1`), and every layer
+is drawn 5 in from the top left.
+
+**C3. Each block** (`plantuml.skin`, `document`; n lines, `t` the widest
+line's width, line heights as everywhere else at that size):
+
+| element | font | colour | block width | block height | first baseline below the block's top | a line's x in the block |
+|---|---|---|---|---|---|---|
+| title | 14, bold | `#000` | `t + 21` | `19.068 n + 21` | 10 + ascent | `10 + (t - w) / 2` |
+| caption | 14 | `#000` | `t + 3` | `19.068 n + 3` | 1 + ascent | `1 + (t - w) / 2` |
+| header | 10 | `#888` | `t + 1` | `13.62 n + 1` | ascent | `t - w` |
+| footer | 10 | `#888` | `t + 1` | `13.62 n + 1` | ascent | `(t - w) / 2` |
+
+The title's 10 and 21 are its style's Margin 5 and Padding 5 a side,
+plus `TextBlockBordered`'s 1 (`klimt/shape/TextBlockBordered.java:95-98`);
+the caption's are Margin 1 and Padding 0, plus the 1. The header and
+footer are ribbons with neither (`Display.createRibbon`), plus the 1.
+Each later line is one line height lower. Checked on all four together
+(T159, `a1`): 137.842 + 14.62 + 40.068 + 22.068 + 14.62 = 229.218,
+canvas 230.
+
+Under `skinparam padding N` (07 T139), every block is 2N wider and taller
+and its text N further in, as the legend's is (T163: the title's
+baseline 34.966 at N = 5, the header's 20.69).
+
+**C4. Alignment.** The title and the caption are centred. The header's
+block is right-aligned and the footer's centred, unless the line says
+`left`, `center` or `right header` / `footer` (01 G21, G22, S24), which moves the
+block. **The lines inside a block keep the element's own alignment**,
+whatever the word: a `left header` block's lines are right-aligned
+inside it, and a `left footer` block's centred (T160: `H1` at 38.33,
+`H2 longer` at 5, so the narrower line is flush right).
+
+**C5. Text.** A one-line form's `\n` splits it into lines, in all four
+(T161), and a block's lines are its own. 01's reading applies
+first: quotes dropped and the ends trimmed (`title "Quoted title"`,
+`title    Spaced title   `). The text is escaped as any SVG text
+(`a &amp; b &lt; c`). Creole in any of the four is refused by name
+until formal-spec 11's runs are drawn (CR-1+2): 1.2026.8 reads it,
+`title **Bold** and //italic//` drawing bold and bold-italic runs (T165).
+An empty line inside a block is refused by name: 1.2026.8 draws it as a
+text of one no-break space, U+00A0, a line tall (T165).
+
+**C6. Pages.** On a diagram with `newpage`, every page draws the header,
+the footer and the caption. The first page draws the title. A page after
+a `newpage` with text draws that text as its title, in the title's
+style; a page after a bare `newpage` draws no title (T162). Each page's
+chrome wraps that page's own canvas, so a page title wider than the
+diagram widens only its page. **The shard keeps refusing a newpage's
+title** (C8), so it draws the first page's title and every page's
+header, footer and caption.
+
+**C7. What does not reach the chrome**, each measured against the same
+probe without it (T164): `defaultFontSize` (the header stays 10 and the
+title 14), `defaultTextAlignment` (the title and caption stay centred),
+`hide footbox` (the caption and footer follow the diagram's bottom, as
+always), and `skinparam backgroundColor`.
+
+**C8. Refused by name, and why.**
+- **A mainframe**, with or without chrome: the shard draws none
+  (1.2026.8 puts the title outside it, 40.068 above).
+- **The chrome's own font skinparams** (`titleFontSize`,
+  `titleFontColor`, `titleFontStyle`, `captionFontSize`,
+  `headerFontSize`, `footerFontSize` and their kin), as unknown
+  skinparams. Each needs its own rule: `titleFontStyle italic`
+  *replaces* the title's bold (note 533, `s3`).
+- **Creole and empty lines** (C5).
+- **A newpage's title** (C6): Paul's 2026-10-12 quirk ballot kept it
+  refused (CONFORMANCE.md row 59, Q59), ruled when 1.2026.3, which does
+  not draw it, was the picture's target.
+- **Text art** still refuses all four: its oracle is 1.2026.3's classic
+  engine (`Txt::Classic`).
+
+**C9. The SVG.** Each layer is one group, `<g class="title">` (and
+`caption`, `header`, `footer`), carrying the line it was written on as
+`data-source-line`, counted from 0. The header and the title are written
+before the diagram, and the caption and the footer after it (and after a
+legend below it).
+
 ## Oracle transcripts
 
 Every transcript: the source, run with `PLANTUML=<the 1.2026.3 path in
@@ -9891,8 +9995,13 @@ and 15 short at d = 2-4 (burl-3a's f2a, burl-ff's r_06505 at d = 2: x 15
 where 1.2026.8 has 20). The same holds for `create A` then `C -> A : x`, for an actor head,
 after `activate` ×3 / `deactivate` (d = 2), and for bars opened by `++`.
 Full geometry (rects, texts, lines, polygons, paths) now equals 1.2026.8
-on all 15 probes. The note-on-create and both-ways-arrow variants are
-refused by name.
+on all 15 probes. The note-on-create variant is refused by name. *Corrected
+2026-10-16 (lane-puml-chrome):* this row first said the both-ways-arrow
+variant is refused by name too. It was written at createbars' first
+base, before lane-puml-arrows drew both-ways arrows, and was not
+re-measured when createbars was rebased onto it. On master: `C <-> A ** : x` over 0-3 bars, both
+directions, is drawn and equals 1.2026.8 on all 8 probes (master
+`716c95d6`).
 
 ### T158. Bars opened by `++` before the create start at the creating row
 
@@ -9911,6 +10020,747 @@ creating row: rect 63.774,115.48 and 68.774,115.48, each 10 × 44.068. The
 shard drew them from their own `++` rows (75.774, 107.48), down to the
 same bottom. The same holds leftward with three bars (`rlpp3`, all three
 from 147.186).
+
+### T159. The chrome ring: title, caption, header and footer, alone and together (1.2026.8)
+
+C1-C3 and C9. `t0` is the same diagram with no chrome. Each probe is the one-message diagram `A -> B : msg` with what its source shows. lane-puml-chrome, 2026-10-16.
+
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < t0.puml   # 1.2026.8 / 149874a, through heavyslot, exit 0
+  @startuml
+  
+  A -> B : msg
+  @enduml
+  -> canvas 94px x 138px
+  head0 x=10 y=10 w=22.946 h=33.068
+```
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < t1.puml   # 1.2026.8 / 149874a, through heavyslot, exit 0
+  @startuml
+  title Short
+  A -> B : msg
+  @enduml
+  -> canvas 94px x 178px
+  head0 x=10 y=50.068 w=22.946 h=33.068
+  x=27.284   y=29.966    14 B  tl=37.831    fill=#000     "Short"
+```
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < t3.puml   # 1.2026.8 / 149874a, through heavyslot, exit 0
+  @startuml
+  title
+  Line one
+  Line two longer
+  end title
+  A -> B : msg
+  @enduml
+  -> canvas 140px x 197px
+  head0 x=32.807 y=69.136 w=22.946 h=33.068
+  x=39.398   y=29.966    14 B  tl=59.216    fill=#000     "Line one"
+  x=15       y=49.034    14 B  tl=108.013   fill=#000     "Line two longer"
+```
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < c1.puml   # 1.2026.8 / 149874a, through heavyslot, exit 0
+  @startuml
+  caption Cap
+  A -> B : msg
+  @enduml
+  -> canvas 94px x 160px
+  head0 x=10 y=10 w=22.946 h=33.068
+  x=33.544   y=148.808   14    tl=25.312    fill=#000     "Cap"
+```
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < c2.puml   # 1.2026.8 / 149874a, through heavyslot, exit 0
+  @startuml
+  caption
+  C1
+  C2 longer
+  end caption
+  A -> B : msg
+  @enduml
+  -> canvas 94px x 179px
+  head0 x=10 y=10 w=22.946 h=33.068
+  x=37.772   y=148.808   14    tl=16.856    fill=#000     "C1"
+  x=14.441   y=167.876   14    tl=63.518    fill=#000     "C2 longer"
+```
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < h1.puml   # 1.2026.8 / 149874a, through heavyslot, exit 0
+  @startuml
+  header Head
+  A -> B : msg
+  @enduml
+  -> canvas 94px x 153px
+  head0 x=10 y=24.62 w=22.946 h=33.068
+  x=62.59    y=15.69     10    tl=24.81     fill=#888     "Head"
+```
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < f1.puml   # 1.2026.8 / 149874a, through heavyslot, exit 0
+  @startuml
+  footer Foot
+  A -> B : msg
+  @enduml
+  -> canvas 94px x 153px
+  head0 x=10 y=10 w=22.946 h=33.068
+  x=35.75    y=143.532   10    tl=20.9      fill=#888     "Foot"
+```
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < a1.puml   # 1.2026.8 / 149874a, through heavyslot, exit 0
+  @startuml
+  title T
+  header H
+  footer F
+  caption C
+  A -> B : msg
+  @enduml
+  -> canvas 94px x 230px
+  head0 x=10 y=64.688 w=22.946 h=33.068
+  x=79.99    y=15.69     10    tl=-         fill=#888     "H"
+  x=42.089   y=44.586    14 B  tl=-         fill=#000     "T"
+  x=41.776   y=203.496   14    tl=-         fill=#000     "C"
+  x=43.605   y=220.288   10    tl=-         fill=#888     "F"
+```
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < a2.puml   # 1.2026.8 / 149874a, through heavyslot, exit 0
+  @startuml
+  title T
+  legend
+  L
+  endlegend
+  A -> B : msg
+  @enduml
+  -> canvas 94px x 232px
+  head0 x=10 y=50.068 w=22.946 h=33.068
+  x=42.089   y=29.966    14 B  tl=-         fill=#000     "T"
+  x=42.532   y=204.876   14    tl=-         fill=#000     "L"
+```
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < p03.puml   # 1.2026.8 / 149874a, through heavyslot, exit 0
+  @startuml
+  title T
+  legend top
+  L
+  endlegend
+  A -> B : msg
+  @enduml
+  -> canvas 94px x 232px
+  head0 x=10 y=104.136 w=22.946 h=33.068
+  x=42.089   y=29.966    14 B  tl=-         fill=#000     "T"
+  x=42.532   y=77.034    14    tl=-         fill=#000     "L"
+```
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < p17.puml   # 1.2026.8 / 149874a, through heavyslot, exit 0
+  @startuml
+  title T
+  caption C
+  legend
+  L
+  endlegend
+  A -> B : msg
+  @enduml
+  -> canvas 94px x 255px
+  head0 x=10 y=50.068 w=22.946 h=33.068
+  x=42.089   y=29.966    14 B  tl=-         fill=#000     "T"
+  x=42.532   y=204.876   14    tl=-         fill=#000     "L"
+  x=41.776   y=242.944   14    tl=-         fill=#000     "C"
+```
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < a3.puml   # 1.2026.8 / 149874a, through heavyslot, exit 0
+  @startuml
+  title T
+  box "bx"
+  participant A
+  end box
+  A -> B : msg
+  @enduml
+  -> canvas 108px x 211px
+  head0 x=24.369 y=72.774 w=22.946 h=33.068
+  x=49.274   y=29.966    14 B  tl=-         fill=#000     "T"
+```
+
+### T160. Where each block goes, and its lines inside it (1.2026.8)
+
+C4. The written word moves the block; the lines inside keep the element's own alignment (header right, footer centre).
+
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < h2.puml   # 1.2026.8 / 149874a, through heavyslot, exit 0
+  @startuml
+  left header Left
+  A -> B : msg
+  @enduml
+  -> canvas 94px x 153px
+  head0 x=10 y=24.62 w=22.946 h=33.068
+  x=5        y=15.69     10    tl=17.93     fill=#888     "Left"
+```
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < h3.puml   # 1.2026.8 / 149874a, through heavyslot, exit 0
+  @startuml
+  center header Center
+  A -> B : msg
+  @enduml
+  -> canvas 94px x 153px
+  head0 x=10 y=24.62 w=22.946 h=33.068
+  x=30.44    y=15.69     10    tl=31.52     fill=#888     "Center"
+```
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < h4.puml   # 1.2026.8 / 149874a, through heavyslot, exit 0
+  @startuml
+  right header Right
+  A -> B : msg
+  @enduml
+  -> canvas 94px x 153px
+  head0 x=10 y=24.62 w=22.946 h=33.068
+  x=62.66    y=15.69     10    tl=24.74     fill=#888     "Right"
+```
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < h5.puml   # 1.2026.8 / 149874a, through heavyslot, exit 0
+  @startuml
+  header
+  H1
+  H2 longer
+  endheader
+  A -> B : msg
+  @enduml
+  -> canvas 94px x 167px
+  head0 x=10 y=38.24 w=22.946 h=33.068
+  x=74.27    y=15.69     10    tl=13.13     fill=#888     "H1"
+  x=40.94    y=29.31     10    tl=46.46     fill=#888     "H2 longer"
+```
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < f2.puml   # 1.2026.8 / 149874a, through heavyslot, exit 0
+  @startuml
+  left footer Left
+  A -> B : msg
+  @enduml
+  -> canvas 94px x 153px
+  head0 x=10 y=10 w=22.946 h=33.068
+  x=5        y=143.532   10    tl=17.93     fill=#888     "Left"
+```
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < f3.puml   # 1.2026.8 / 149874a, through heavyslot, exit 0
+  @startuml
+  right footer Right
+  A -> B : msg
+  @enduml
+  -> canvas 94px x 153px
+  head0 x=10 y=10 w=22.946 h=33.068
+  x=62.66    y=143.532   10    tl=24.74     fill=#888     "Right"
+```
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < f4.puml   # 1.2026.8 / 149874a, through heavyslot, exit 0
+  @startuml
+  center footer Center
+  A -> B : msg
+  @enduml
+  -> canvas 94px x 153px
+  head0 x=10 y=10 w=22.946 h=33.068
+  x=30.44    y=143.532   10    tl=31.52     fill=#888     "Center"
+```
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < f5.puml   # 1.2026.8 / 149874a, through heavyslot, exit 0
+  @startuml
+  footer
+  F1
+  F2 longer
+  end footer
+  A -> B : msg
+  @enduml
+  -> canvas 94px x 167px
+  head0 x=10 y=10 w=22.946 h=33.068
+  x=40.745   y=143.532   10    tl=10.91     fill=#888     "F1"
+  x=24.08    y=157.152   10    tl=44.24     fill=#888     "F2 longer"
+```
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < p10.puml   # 1.2026.8 / 149874a, through heavyslot, exit 0
+  @startuml
+  left header
+  H1
+  H2 longer
+  endheader
+  A -> B : msg
+  @enduml
+  -> canvas 94px x 167px
+  head0 x=10 y=38.24 w=22.946 h=33.068
+  x=38.33    y=15.69     10    tl=13.13     fill=#888     "H1"
+  x=5        y=29.31     10    tl=46.46     fill=#888     "H2 longer"
+```
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < p11.puml   # 1.2026.8 / 149874a, through heavyslot, exit 0
+  @startuml
+  left footer
+  F1
+  F2 longer
+  end footer
+  A -> B : msg
+  @enduml
+  -> canvas 94px x 167px
+  head0 x=10 y=10 w=22.946 h=33.068
+  x=21.665   y=143.532   10    tl=10.91     fill=#888     "F1"
+  x=5        y=157.152   10    tl=44.24     fill=#888     "F2 longer"
+```
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < p12.puml   # 1.2026.8 / 149874a, through heavyslot, exit 0
+  @startuml
+  right footer
+  F1
+  F2 longer
+  end footer
+  A -> B : msg
+  @enduml
+  -> canvas 94px x 167px
+  head0 x=10 y=10 w=22.946 h=33.068
+  x=59.825   y=143.532   10    tl=10.91     fill=#888     "F1"
+  x=43.16    y=157.152   10    tl=44.24     fill=#888     "F2 longer"
+```
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < p13.puml   # 1.2026.8 / 149874a, through heavyslot, exit 0
+  @startuml
+  center header
+  H1
+  H2 longer
+  end header
+  A -> B : msg
+  @enduml
+  -> canvas 94px x 167px
+  head0 x=10 y=38.24 w=22.946 h=33.068
+  x=56.3     y=15.69     10    tl=13.13     fill=#888     "H1"
+  x=22.97    y=29.31     10    tl=46.46     fill=#888     "H2 longer"
+```
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < p06.puml   # 1.2026.8 / 149874a, through heavyslot, exit 0
+  @startuml
+  right header Right
+  left footer Left
+  participant A
+  participant B
+  participant C
+  participant D
+  A -> D : a much wider message label here
+  @enduml
+  -> canvas 273px x 168px
+  head0 x=10 y=24.62 w=22.946 h=33.068
+  x=241.723  y=15.69     10    tl=24.74     fill=#888     "Right"
+  x=83.046   y=46.586    14    tl=-         fill=#000     "C"
+  x=83.046   y=130.36    14    tl=-         fill=#000     "C"
+  x=5        y=158.152   10    tl=17.93     fill=#888     "Left"
+```
+
+### T161. Text wider than the diagram, and `\n` (1.2026.8)
+
+C2 and C5: a wide block widens the canvas and centres the diagram under it; `\n` splits a one-line form.
+
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < t2.puml   # 1.2026.8 / 149874a, through heavyslot, exit 0
+  @startuml
+  title A title that is much wider than the diagram below it
+  A -> B : msg
+  @enduml
+  -> canvas 387px x 178px
+  head0 x=156.491 y=50.068 w=22.946 h=33.068
+  x=15       y=29.966    14 B  tl=355.382   fill=#000     "A title that is much wider than the diagram below it"
+```
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < h6.puml   # 1.2026.8 / 149874a, through heavyslot, exit 0
+  @startuml
+  header A header that is much wider than the diagram below it
+  A -> B : msg
+  @enduml
+  -> canvas 268px x 153px
+  head0 x=96.825 y=24.62 w=22.946 h=33.068
+  x=5        y=15.69     10    tl=256.05    fill=#888     "A header that is much wider than the diagram below it"
+```
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < c3.puml   # 1.2026.8 / 149874a, through heavyslot, exit 0
+  @startuml
+  caption A caption that is much wider than the diagram below it
+  A -> B : msg
+  @enduml
+  -> canvas 374px x 160px
+  head0 x=150.175 y=10 w=22.946 h=33.068
+```
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < f6.puml   # 1.2026.8 / 149874a, through heavyslot, exit 0
+  @startuml
+  footer A footer that is much wider than the diagram below it
+  A -> B : msg
+  @enduml
+  -> canvas 263px x 153px
+  head0 x=94.61 y=10 w=22.946 h=33.068
+  x=5        y=143.532   10    tl=251.62    fill=#888     "A footer that is much wider than the diagram below it"
+```
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < t5.puml   # 1.2026.8 / 149874a, through heavyslot, exit 0
+  @startuml
+  title One\nTwo
+  A -> B : msg
+  @enduml
+  -> canvas 94px x 197px
+  head0 x=10 y=69.136 w=22.946 h=33.068
+  x=31.803   y=29.966    14 B  tl=28.794    fill=#000     "One"
+  x=31.915   y=49.034    14 B  tl=28.57     fill=#000     "Two"
+```
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < p14.puml   # 1.2026.8 / 149874a, through heavyslot, exit 0
+  @startuml
+  header One\nTwo longer
+  footer
+  F1
+  F2 longer
+  end footer
+  caption
+  C1
+  C2 longer
+  end caption
+  A -> B : msg
+  @enduml
+  -> canvas 94px x 236px
+  head0 x=10 y=38.24 w=22.946 h=33.068
+  x=67.77    y=15.69     10    tl=19.63     fill=#888     "One"
+  x=34.6     y=29.31     10    tl=52.8      fill=#888     "Two longer"
+  x=37.772   y=177.048   14    tl=16.856    fill=#000     "C1"
+  x=14.441   y=196.116   14    tl=63.518    fill=#000     "C2 longer"
+  x=40.745   y=212.908   10    tl=10.91     fill=#888     "F1"
+  x=24.08    y=226.528   10    tl=44.24     fill=#888     "F2 longer"
+```
+
+### T162. Pages: header, footer and caption on each, the title on the first, a newpage text as its page's title (1.2026.8)
+
+C6, file mode (`-tsvg -o out`), which writes one SVG per page.
+
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg  n1.puml   # 1.2026.8 / 149874a, through heavyslot, exit 0
+  @startuml
+  title T
+  header H
+  footer F
+  A -> B : one
+  newpage
+  A -> B : two
+  @enduml
+  -> canvas 91px x 219px
+  head0 x=10 y=64.688 w=22.946 h=33.068
+  x=76.844   y=15.69     10    tl=-         fill=#888     "H"
+  x=40.516   y=44.586    14 B  tl=-         fill=#000     "T"
+  x=42.032   y=209.22    10    tl=-         fill=#888     "F"
+```
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg (page 2 of) n1.puml   # 1.2026.8 / 149874a, through heavyslot, exit 0
+  @startuml
+  title T
+  header H
+  footer F
+  A -> B : one
+  newpage
+  A -> B : two
+  @enduml
+  -> canvas 91px x 181px
+  head0 x=10 y=24.62 w=22.946 h=33.068
+  x=76.844   y=15.69     10    tl=-         fill=#888     "H"
+  x=42.032   y=171.152   10    tl=-         fill=#888     "F"
+```
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg  n2.puml   # 1.2026.8 / 149874a, through heavyslot, exit 0
+  @startuml
+  caption C
+  A -> B : one
+  newpage
+  A -> B : two
+  @enduml
+  -> canvas 91px x 171px
+  head0 x=10 y=10 w=22.946 h=33.068
+  x=40.203   y=159.808   14    tl=-         fill=#000     "C"
+```
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg (page 2 of) n2.puml   # 1.2026.8 / 149874a, through heavyslot, exit 0
+  @startuml
+  caption C
+  A -> B : one
+  newpage
+  A -> B : two
+  @enduml
+  -> canvas 91px x 173px
+  head0 x=10 y=10 w=22.946 h=33.068
+  x=40.203   y=161.808   14    tl=-         fill=#000     "C"
+```
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg  n3.puml   # 1.2026.8 / 149874a, through heavyslot, exit 0
+  @startuml
+  title T
+  header H
+  footer F
+  caption C
+  A -> B : one
+  newpage
+  A -> B : two
+  B -> A : three
+  @enduml
+  -> canvas 100px x 241px
+  head0 x=10 y=64.688 w=22.946 h=33.068
+  x=86.373   y=15.69     10    tl=-         fill=#888     "H"
+  x=45.281   y=44.586    14 B  tl=-         fill=#000     "T"
+  x=44.968   y=214.496   14    tl=-         fill=#000     "C"
+  x=46.796   y=231.288   10    tl=-         fill=#888     "F"
+```
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg (page 2 of) n3.puml   # 1.2026.8 / 149874a, through heavyslot, exit 0
+  @startuml
+  title T
+  header H
+  footer F
+  caption C
+  A -> B : one
+  newpage
+  A -> B : two
+  B -> A : three
+  @enduml
+  -> canvas 100px x 234px
+  head0 x=10 y=24.62 w=22.946 h=33.068
+  x=86.373   y=15.69     10    tl=-         fill=#888     "H"
+  x=44.968   y=208.134   14    tl=-         fill=#000     "C"
+  x=46.796   y=224.926   10    tl=-         fill=#888     "F"
+```
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg  n4.puml   # 1.2026.8 / 149874a, through heavyslot, exit 0
+  @startuml
+  footer F
+  A -> B : one
+  B -> A : longer page one
+  newpage
+  A -> B : two
+  @enduml
+  -> canvas 168px x 196px
+  head0 x=10 y=10 w=22.946 h=33.068
+  x=80.694   y=186.238   10    tl=-         fill=#888     "F"
+```
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg (page 2 of) n4.puml   # 1.2026.8 / 149874a, through heavyslot, exit 0
+  @startuml
+  footer F
+  A -> B : one
+  B -> A : longer page one
+  newpage
+  A -> B : two
+  @enduml
+  -> canvas 168px x 166px
+  head0 x=10 y=10 w=22.946 h=33.068
+  x=80.694   y=156.532   10    tl=-         fill=#888     "F"
+```
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg  n5.puml   # 1.2026.8 / 149874a, through heavyslot, exit 0
+  @startuml
+  title T
+  A -> B : one
+  newpage second page title
+  A -> B : two
+  @enduml
+  -> canvas 91px x 189px
+  head0 x=10 y=50.068 w=22.946 h=33.068
+  x=40.516   y=29.966    14 B  tl=-         fill=#000     "T"
+```
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg (page 2 of) n5.puml   # 1.2026.8 / 149874a, through heavyslot, exit 0
+  @startuml
+  title T
+  A -> B : one
+  newpage second page title
+  A -> B : two
+  @enduml
+  -> canvas 151px x 191px
+  head0 x=39.92 y=50.068 w=22.946 h=33.068
+  x=15       y=29.966    14 B  tl=119.094   fill=#000     "second page title"
+```
+
+### T163. Under `skinparam padding` and the warnings banner (1.2026.8)
+
+C1 and C3: the title above the banner; every block 2N larger, its text N in.
+
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < a4.puml   # 1.2026.8 / 149874a, through heavyslot, exit 0
+  @startuml
+  title T
+  skinparam padding 5
+  A -> B : msg
+  @enduml
+  -> canvas 326px x 240px
+  head0 x=10 y=81.709 w=32.946 h=43.068
+  x=157.892  y=34.966    14 B  tl=-         fill=#000     "T"
+```
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < p04.puml   # 1.2026.8 / 149874a, through heavyslot, exit 0
+  @startuml
+  skinparam padding 5
+  header H
+  footer F
+  A -> B : msg
+  @enduml
+  -> canvas 326px x 239px
+  head0 x=10 y=56.261 w=32.946 h=43.068
+  x=306.595  y=20.69     10    tl=-         fill=#888     "H"
+  x=159.407  y=224.792   10    tl=-         fill=#888     "F"
+```
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < p05.puml   # 1.2026.8 / 149874a, through heavyslot, exit 0
+  @startuml
+  skinparam padding 5
+  caption C
+  A -> B : msg
+  @enduml
+  -> canvas 326px x 222px
+  head0 x=10 y=31.641 w=32.946 h=43.068
+  x=157.578  y=205.448   14    tl=-         fill=#000     "C"
+```
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < p19.puml   # 1.2026.8 / 149874a, through heavyslot, exit 0
+  @startuml
+  title T
+  skinparam padding 5
+  legend
+  L
+  endlegend
+  A -> B : msg
+  @enduml
+  -> canvas 326px x 304px
+  head0 x=10 y=81.709 w=32.946 h=43.068
+  x=157.892  y=34.966    14 B  tl=-         fill=#000     "T"
+  x=158.334  y=271.516   14    tl=-         fill=#000     "L"
+```
+
+### T164. What does not reach the chrome (1.2026.8)
+
+C7, each against its probe without the key (`t1`, `h1`, `c1`, `f1` in T159).
+
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < p15.puml   # 1.2026.8 / 149874a, through heavyslot, exit 0
+  @startuml
+  skinparam defaultFontSize 12
+  title T
+  header H
+  A -> B : msg
+  @enduml
+  -> canvas 91px x 186px
+  head0 x=10 y=64.688 w=21.668 h=30.344
+  x=76.672   y=15.69     10    tl=-         fill=#888     "H"
+  x=40.43    y=44.586    14 B  tl=-         fill=#000     "T"
+```
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < p21.puml   # 1.2026.8 / 149874a, through heavyslot, exit 0
+  @startuml
+  skinparam defaultTextAlignment left
+  title T
+  caption Cap longer
+  A -> B : msg
+  @enduml
+  -> canvas 94px x 200px
+  head0 x=10 y=50.068 w=22.946 h=33.068
+  x=42.089   y=29.966    14 B  tl=-         fill=#000     "T"
+  x=10.213   y=188.876   14    tl=71.974    fill=#000     "Cap longer"
+```
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < p23.puml   # 1.2026.8 / 149874a, through heavyslot, exit 0
+  @startuml
+  hide footbox
+  caption C
+  footer F
+  A -> B : msg
+  @enduml
+  -> canvas 94px x 141px
+  head0 x=10 y=10 w=22.946 h=33.068
+  x=41.776   y=114.74    14    tl=-         fill=#000     "C"
+  x=43.605   y=131.532   10    tl=-         fill=#888     "F"
+```
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < p24.puml   # 1.2026.8 / 149874a, through heavyslot, exit 0
+  @startuml
+  skinparam backgroundColor #EEEEEE
+  title T
+  A -> B : msg
+  @enduml
+  -> canvas 94px x 178px
+  head0 x=10 y=50.068 w=22.946 h=33.068
+  x=42.089   y=29.966    14 B  tl=-         fill=#000     "T"
+```
+
+### T165. Read by 01, refused here, and the forms 1.2026.8 draws that the shard refuses (1.2026.8)
+
+C5 and C8. `p08`, `p09` and `p16` are drawn; `t4` (creole), `p22` (an empty line), `m1` (a mainframe) and `s1` (`titleFontSize`) are refused by name.
+
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < p08.puml   # 1.2026.8 / 149874a, through heavyslot, exit 0
+  @startuml
+  title "Quoted title"
+  A -> B : msg
+  @enduml
+  -> canvas 115px x 178px
+  head0 x=20.448 y=50.068 w=22.946 h=33.068
+  x=15       y=29.966    14 B  tl=83.296    fill=#000     "Quoted title"
+```
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < p09.puml   # 1.2026.8 / 149874a, through heavyslot, exit 0
+  @startuml
+  title    Spaced title   
+  A -> B : msg
+  @enduml
+  -> canvas 113px x 178px
+  head0 x=19.328 y=50.068 w=22.946 h=33.068
+  x=15       y=29.966    14 B  tl=81.056    fill=#000     "Spaced title"
+```
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < p16.puml   # 1.2026.8 / 149874a, through heavyslot, exit 0
+  @startuml
+  title a & b < c > d
+  A -> B : msg
+  @enduml
+  -> canvas 114px x 178px
+  head0 x=20.28 y=50.068 w=22.946 h=33.068
+  x=15       y=29.966    14 B  tl=82.96     fill=#000     "a &amp; b &lt; c > d"
+```
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < t4.puml   # 1.2026.8 / 149874a, through heavyslot, exit 0
+  @startuml
+  title **Bold** and //italic//
+  A -> B : msg
+  @enduml
+  -> canvas 130px x 178px
+  head0 x=27.97 y=50.068 w=22.946 h=33.068
+  x=15       y=29.966    14 B  tl=31.542    fill=#000     "Bold"
+  x=50.182   y=29.966    14 B  tl=26.428    fill=#000     "and"
+  x=80.25    y=29.966    14 BI tl=33.089    fill=#000     "italic"
+```
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < p22.puml   # 1.2026.8 / 149874a, through heavyslot, exit 0
+  @startuml
+  title
+  Line one
+  
+  Line three
+  end title
+  A -> B : msg
+  @enduml
+  -> canvas 102px x 217px
+  head0 x=13.977 y=88.204 w=22.946 h=33.068
+  x=20.568   y=29.966    14 B  tl=59.216    fill=#000     "Line one"
+  x=48.357   y=49.034    14 B  tl=-         fill=#000     " "
+  x=15       y=68.102    14 B  tl=70.353    fill=#000     "Line three"
+```
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < m1.puml   # 1.2026.8 / 149874a, through heavyslot, exit 0
+  @startuml
+  mainframe Frame
+  title T
+  A -> B : msg
+  @enduml
+  -> canvas 120px x 242px
+  head0 x=20 y=90.136 w=22.946 h=33.068
+  x=55.089   y=29.966    14 B  tl=-         fill=#000     "T"
+```
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < s1.puml   # 1.2026.8 / 149874a, through heavyslot, exit 0
+  @startuml
+  skinparam titleFontSize 20
+  title T
+  A -> B : msg
+  @enduml
+  -> canvas 94px x 187px
+  head0 x=10 y=58.24 w=22.946 h=33.068
+```
 
 ## Where burl differs
 

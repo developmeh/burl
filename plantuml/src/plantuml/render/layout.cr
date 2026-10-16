@@ -641,9 +641,6 @@ module PlantUML::Render
       MessageTile.strict?(d)
       TextAlignment.check(d)
       Shadowing.check(d)
-      {"title" => d.title, "header" => d.header, "footer" => d.footer, "caption" => d.caption}.each do |what, value|
-        raise Refused.new(what) if value
-      end
       Skin.check(d)
       d.skinparams.each_key do |key|
         next if ACCEPTED_SKINPARAMS.includes?(Skinparam.normalize(key)) || Skin.drawn?(key) || Skin.ignored?(key)
@@ -823,6 +820,13 @@ module PlantUML::Render
       below = banner.try(&.height) || 0.0
       legend = LegendBox.of(ctx)
       total_w, total_h, dx, dy = legend ? legend.canvas(block_w, block_h) : {block_w, block_h, 0.0, 0.0}
+      legend_w = total_w
+      # The chrome (08 §8.16) wraps all of that, and moves it by `cx`, `cy`.
+      chrome = Chrome.of(ctx, @page)
+      cx = cy = 0.0
+      at = {} of String => {Float64, Float64}
+      total_w, total_h, cx, cy, at = chrome.canvas(total_w, total_h) if chrome
+      dx, dy = dx + cx, dy + cy
       ox = CANVAS_MARGIN - min_x + dx
       # A page shows the body from `ymin`: body y `ymin` is the top of the
       # lifelines on the canvas.
@@ -830,7 +834,8 @@ module PlantUML::Render
       cols.each { |c| place(c, ox, oy, dy + below + e1, head_h, body_h, span) }
       layout = Layout.new(total_w, total_h, cols, tiles, ox, oy, ctx)
       layout.dx, layout.dy, layout.diagram_width, layout.diagram_height = dx, dy + below, width, height
-      layout.legend = legend.try(&.drawn(ctx, total_w, block_h))
+      layout.legend = legend.try(&.drawn(ctx, legend_w, block_h, cx, cy))
+      layout.chrome = chrome.try(&.drawn(ctx, at)) || [] of ChromeDraw
       layout.banner = banner.try(&.drawn(dx, dy, block_w))
       layout
     end

@@ -336,7 +336,9 @@ describe "the plantuml command line (slice 7)" do
       r = CLISpec.run(["-tsvg", "-pipe"], bg)
       {r.rc, r.stderr.lines[0, 2]}.should eq({200, ["ERROR", "3"]})
       r.stdout.should contain("line 4: skinparam handwritten")
-      CLISpec.run(["-tsvg", "-pipe"], "@startuml\ntitle T\nA -> B\n@enduml\n").stderr.lines[1].should eq("1")
+      # A title is drawn since lane-puml-chrome (08 §8.16); a creole one is
+      # still refused, at its line.
+      CLISpec.run(["-tsvg", "-pipe"], "@startuml\ntitle **T**\nA -> B\n@enduml\n").stderr.lines[1].should eq("1")
       CLISpec.in_dir({"bg.puml" => bg}) do |dir|
         path = File.join(dir, "bg.puml")
         CLISpec.run(["-tsvg", path]).stderr.lines[0].should eq("Error line 4 in file: #{path}")

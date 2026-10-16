@@ -153,6 +153,13 @@ module PlantUML
     # The line each of `title`, `header`, `footer` and `caption` was last
     # set on, 1-based: what a refusal of it names.
     getter heading_lines : Hash(String, Int32)
+    # The `left`, `right` or `center` the last header and the last footer
+    # were written with, by key; absent for one written without (01 S24).
+    getter heading_aligns : Hash(String, LegendHorizontal)
+    # The keys among those four whose last value was a block with a line
+    # written with spaces at either end, which the trimmed text above no
+    # longer shows.
+    getter heading_padded : Set(String)
     # `false` when the source never closed its `@startuml` with an
     # `@enduml`, or never opened one.
     getter? complete : Bool
@@ -165,6 +172,8 @@ module PlantUML
                    @footbox, @complete, @hides = Hides.new,
                    @legend = nil, @legend_vertical = nil, @legend_horizontal = nil,
                    @legend_line = nil, @heading_lines = {} of String => Int32,
+                   @heading_aligns = {} of String => LegendHorizontal,
+                   @heading_padded = Set(String).new,
                    @preprocessor_calls = Set(String).new)
     end
 
