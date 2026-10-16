@@ -812,8 +812,9 @@ last updated — re-measure rather than trusting a version written down.
 
 What actually stands in the way:
 
-- **macOS** — **one thing now, not two, and this bullet said two for
-  three weeks after the first was fixed** (corrected 2026-09-07). It used
+- **macOS** — **nothing in the code now; what is left is a Mac run of
+  two open paths** (corrected 2026-10-16; on 2026-09-07 this bullet
+  still said two things, three weeks after the first was fixed). It used
   to read "`xdg-open` is hardcoded with no fallback
   (`app_attachments.cr:568`)". That was written in `5de416d` on
   2026-08-16; `ui/src/burl_ui/platform.cr` was created in `811f994` on
@@ -826,16 +827,22 @@ What actually stands in the way:
   checked, not assumed — so the seam holds rather than leaking. The old
   line number is now a comment about #160's EXTENSION buttons.
 
-  **What actually remains is the config dir**:
-  `${XDG_CONFIG_HOME:-~/.config}` where macOS wants
-  `~/Library/Application Support`. The clipboard already goes through
-  GLFW, and the desktop-entry work is `isLinux`-gated so a darwin build
-  skips it. Render verification would not work (goldens are pinned to
-  llvmpipe since #74) and that is accepted.
+  **The config dir is now platform-aware too** (re-checked 2026-10-16):
+  `backend/src/burl/paths.cr` picks `~/Library/Application Support`,
+  `~/Library/Caches` and `~/Library/Logs` on darwin at compile time,
+  and the `XDG_*` variables still win when set. The clipboard goes
+  through GLFW, and the desktop-entry work is `isLinux`-gated so a
+  darwin build skips it. Render verification does not work on macOS
+  (goldens are pinned to llvmpipe since #74), and that is accepted.
 
-  So **#94 is half done** — it is scoped as "a Platform module for the
-  one xdg-open/config-dir seam" and the launcher half exists. Check the
-  ticket before scoping it, and #111 with it.
+  **What has been run on a Mac**, by Paul: the app bundle
+  (`nix run .#install-macos-app`) builds and opens, and clicking a
+  `burl://` link opens it (2026-10-06). Double-clicking a `.burl` in
+  Finder and dropping one on the Dock (`application:openFiles:` in
+  `ui/src/burl_ui/mac_open.cr`) have not been tried, and the darwin
+  config paths have not been observed on a Mac either, only read from
+  the source. So #94's seam is built for both halves; what is left is a
+  Mac run of the Finder and Dock paths.
 
   **Why this is worth the paragraph rather than a silent fix**: an agent
   was told to reuse the hardcoded call *because this document said there

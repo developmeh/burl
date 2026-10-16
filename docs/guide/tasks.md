@@ -12,7 +12,7 @@ In any markdown note, a `- [ ]` checkbox line is a task too, and it appears in e
 
 ## Edit a todo.txt line
 
-While you edit a line, the TODO section of the [context column](notebooks-and-tree.md#the-parts-of-the-window) offers a priority picker, a due-date picker (day, week and month views, "today" and "clear"), project and context chips, and key:value pairs. Pressing Enter in the key:value panel commits it.
+While you edit a line, the TODO section of the [context column](notebooks-and-tree.md#the-parts-of-the-window) offers a priority picker, a due-date picker (a month grid, with **Today** and **(none)** buttons), project and context chips, and key:value pairs. Pressing Enter in the key:value panel commits it.
 
 ## See one note as a matrix or calendar
 

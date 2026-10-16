@@ -12,7 +12,7 @@ footer on purpose:
 |---|---|---|
 | footer field | `N conflicts` | `N marked lines` |
 | when it arrives | draining a copy you published elsewhere ([Reintegrate a copy](reintegrate-a-copy.md)) | another writer — `burl-mcp`, a peer over the LAN, a second burl — changes a line while you have it open |
-| where you answer it | a modal reached from the system menu, one row at a time | a mark in the gutter of the note itself |
+| where you answer it | a modal reached from the menu (F10), one row at a time | a mark in the gutter of the note itself |
 | how many sides | three: base, mine, theirs | two or more incoming versions, plus yours |
 
 If a page uses the word "conflict" for both without saying which, it will

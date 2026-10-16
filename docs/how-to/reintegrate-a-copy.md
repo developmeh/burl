@@ -129,11 +129,11 @@ deleted and this side kept writing in.
 
 ![The travel copy, before it is drained](img/merge-01-travel.png)
 
-## 2. Open the system menu
+## 2. Open the menu
 
 `F10`, or the `menu` button at the far left of the footer.
 
-![The system menu, with Import from a copy](img/merge-02-file-menu.png)
+![The menu, with Import from a copy](img/merge-02-file-menu.png)
 
 **Import from a copy...** sits directly under **Save as...**, because
 it is the other end of it. One writes the file, the other
@@ -173,7 +173,7 @@ What cannot compose is queued, and **the merge does not stop for it**.
 Your text stays exactly where it was and the incoming side is parked, so
 the database is always in a state you can keep working in. The resolver
 is a to-do list, not a modal you have to clear before burl will let you
-back in — Escape leaves it and the queue waits. The system menu shows
+back in — Escape leaves it and the queue waits. The menu (F10) shows
 **Resolve conflicts (N)** while any are queued, and that reopens it.
 
 ![The conflict resolver](img/merge-05-resolver.png)
