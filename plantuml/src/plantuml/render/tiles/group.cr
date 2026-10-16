@@ -412,6 +412,14 @@ module PlantUML::Render
             next unless n.is_a?(NoteTile) && n.note.position.right?
             x.at_least_x(nxt, XSolver::Anchor::Left) { n.extent(ctx).not_nil![1] + margin }
           end
+          # ... and the bar its message opens pushes as a bare message's does,
+          # whatever note it carries: 1.2026.8 counts the activation as its
+          # own life event (08 A15, T172; burl-ff's barnote finding 2: a
+          # `note left` on `A -> B ++` in a group left the next column 5 short).
+          c.children.each do |m|
+            next unless m.is_a?(MessageTile) && GroupTile.opens_bar?(ctx, m, @index)
+            x.at_least_x(nxt, XSolver::Anchor::Left) { GroupTile.child_span(ctx, m, @index).not_nil![1] + margin }
+          end
         end
       end
     end

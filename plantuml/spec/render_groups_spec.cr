@@ -357,3 +357,38 @@ describe "a create inside a group" do
     GroupCreateSpec.sig(GroupCreateSpec.svg("participant A\nparticipant X\nparticipant C\ngroup outer\ngroup inner\nC -> X ** : make\nend\nend"), false).should eq(GroupCreateSpec.sig(GroupCreateSpec.fixture("n0"), true))
   end
 end
+
+# A note on a bar-opening message inside a group: the next column clears
+# the bar as for a bare message (08 A15, T172; burl-ff's barnote finding
+# 2). Each fixture is 1.2026.8's own SVG (`fixtures/render/o8/
+# group-note-*.svg`, recorded 2026-10-16 from the jar, sha256
+# 5e1ecfa8…c462; lane-puml-groupnote), its doubled body rects dropped.
+# `pl`, `plm`, `plw`, `pl2` and burl-ff's grp2_pp_l were wrong on master;
+# the rest are the controls master drew right.
+describe "a note on a bar-opening message inside a group" do
+  {
+    "pl"           => "participant A\nparticipant B\nparticipant C\ngroup g\nA -> B ++ : open\nnote left : n\nend\ndeactivate B",
+    "plm"          => "participant A\nparticipant B\nparticipant C\ngroup g\nA -> B ++ : open\nnote left\nline one\nline two longer\nend note\nend\ndeactivate B",
+    "plw"          => "participant A\nparticipant B\nparticipant C\ngroup g\nA -> B ++ : open\nnote left : a much wider note text\nend\ndeactivate B",
+    "pl2"          => "participant A\nparticipant B\nparticipant C\ngroup g\ngroup h\nA -> B ++ : open\nnote left : n\nend\nend\ndeactivate B",
+    "pr"           => "participant A\nparticipant B\nparticipant C\ngroup g\nA -> B ++ : open\nnote right : n\nend\ndeactivate B",
+    "po"           => "participant A\nparticipant B\nparticipant C\ngroup g\nA -> B ++ : open\nnote over B : n\nend\ndeactivate B",
+    "ml"           => "participant A\nparticipant B\nparticipant C\ngroup g\nA -> B : open\nnote left : n\nend",
+    "pll"          => "participant A\nparticipant B\nparticipant C\ngroup g\nB -> A ++ : open\nnote left : n\nend\ndeactivate A",
+    "ff-grp2-pp-l" => "participant A\nparticipant B\nparticipant C\ngroup g\nA -> B ++ : open\nnote left : n\nend\ndeactivate B",
+  }.each do |name, body|
+    it "draws #{body.gsub("\n", " / ")} as 1.2026.8 does (group-note-#{name})" do
+      svg = PlantUML::Render::Svg.render(PlantUML::Render::Layout.compute(PlantUML.parse("@startuml\n#{body}\n@enduml\n")))
+      SvgGeometry.difference(File.read(Path[__DIR__, "fixtures", "render", "o8", "group-note-#{name}.svg"]), svg, drop_body_frames: true).should be_nil
+    end
+  end
+
+  # Named, for CONFORMANCE.md, with its control: without the bar the
+  # column stays where it was, so the fixture can tell the two apart.
+  it "pushes the column after a group past a bar opened by a message with a note on its left" do
+    svg = PlantUML::Render::Svg.render(PlantUML::Render::Layout.compute(PlantUML.parse("@startuml\nparticipant A\nparticipant B\nparticipant C\ngroup g\nA -> B ++ : open\nnote left : n\nend\ndeactivate B\n@enduml\n")))
+    SvgGeometry.difference(File.read(Path[__DIR__, "fixtures", "render", "o8", "group-note-pl.svg"]), svg, drop_body_frames: true).should be_nil
+    bare = PlantUML::Render::Svg.render(PlantUML::Render::Layout.compute(PlantUML.parse("@startuml\nparticipant A\nparticipant B\nparticipant C\ngroup g\nA -> B : open\nnote left : n\nend\n@enduml\n")))
+    SvgGeometry.difference(File.read(Path[__DIR__, "fixtures", "render", "o8", "group-note-pl.svg"]), bare, drop_body_frames: true).should_not be_nil
+  end
+end
