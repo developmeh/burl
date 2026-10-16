@@ -4,8 +4,10 @@
 # HAND-RUN, once after gen.cr; the manifest is committed, so the check
 # never runs a JVM for it.
 #
-# The verdict is 1.2026.3's (the flake's `packages.plantuml-oracle`) on
-# `-tsvg -pipe`: `drawn` for exit 0, `refused` for exit 200, `error` for
+# The verdict is the picture oracle's, 1.2026.8 (the flake's
+# `packages.plantuml-oracle-picture`; plan 318, the version switch,
+# 2026-10-15; it was 1.2026.3's until then), on `-tsvg -pipe`: `drawn`
+# for exit 0, `refused` for exit 200, `error` for
 # anything else (a JVM exception). The drawn share counts only `drawn`
 # diagrams against the shard: a diagram the oracle refuses too is not
 # work, and is printed on its own line.
@@ -19,10 +21,15 @@ cd "$(dirname "$0")/../.."
 P=4
 [ "${1:-}" = -P ] && P="$2"
 dir=spec/fixtures/corpus
-oracle="$(nix build --no-link --print-out-paths ..#plantuml-oracle)/bin/plantuml" || { echo "corpus: no oracle" >&2; exit 2; }
+oracle="$(nix build --no-link --print-out-paths ..#plantuml-oracle-picture)/bin/plantuml" || { echo "corpus: no oracle" >&2; exit 2; }
 SLOT=
 [ -x "$HOME/.claude/burl-heavyslot.sh" ] && SLOT="$HOME/.claude/burl-heavyslot.sh"
-echo "corpus: oracle $oracle ($($SLOT "$oracle" -version 2>&1 | head -1))" >&2
+# The manifest names no version, so a run under any other build would
+# rewrite every verdict silently: refuse it (burl-ff, VS break pass).
+want="PlantUML version 1.2026.8 / 149874a"
+version="$($SLOT "$oracle" -version 2>&1 | head -1)"
+echo "corpus: oracle $oracle ($version)" >&2
+case "$version" in "$want"*) ;; *) echo "corpus: refusing $version; the manifest is $want's" >&2; exit 2 ;; esac
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 export oracle work SLOT dir

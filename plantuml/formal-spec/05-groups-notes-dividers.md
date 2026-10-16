@@ -9,7 +9,8 @@ Source: `87fe16c0d75e95191e5d2434d0609e7f298c1428` of plantuml/plantuml,
 
 - `CONFORMANCE.md`'s Oracle row is **1.2026.8**. None of its rows were
   re-measured under that binary for this document.
-- The binary every transcript below ran under is **1.2026.3**, which is
+- The binary every transcript below ran under is **1.2026.3** (except T27,
+  re-recorded on 1.2026.8 on 2026-10-15 for plan 318's version switch), which is
   *older* than the source commit.
 - The source at `87fe16c0` renders every sequence diagram with the teoz
   engine: the puma branch is commented out
@@ -1490,26 +1491,28 @@ end
                     └─┘          └─┘          └─┘          └─┘
 ```
 
-`oracle.sh svg < g11.puml` -- exit 0, data-diagram-type="SEQUENCE"; text and outline elements, extracted by grep (lifeline boxes, heads and style attributes dropped):
+`oracle.sh svg < g11.puml` -- exit 0, data-diagram-type="SEQUENCE"; text and outline elements, extracted by grep (lifeline boxes, heads and style attributes dropped). Re-recorded 2026-10-15 on the picture oracle, 1.2026.8 / 149874a (plan 318, the version switch), which prints 3 decimals and short hex:
 
 ```
-text x=24.527 y=31.9659 "A"
-text x=68.041 y=31.9659 "B"
-text x=101.141 y=31.9659 "C"
-text x=144.046 y=31.9659 "D"
-text x=24.527 y=163.4459 "A"
-text x=68.041 y=163.4459 "B"
-text x=101.141 y=163.4459 "C"
-text x=144.046 y=163.4459 "D"
-text x=28 y=70.9649 "g1"
-text x=36 y=103.6709 "m1"
-text x=104.565 y=70.9649 "g2"
-text x=112.565 y=103.6709 "m2"
-<path d="M13,56.0679 L74.2435,56.0679 L74.2435,65.7739 L64.2435,75.7739 L13,75.7739 L13,56.0679" fill="#EEEEEE"/>
-<rect fill="none" height="61.412" width="77.2435" x="13" y="56.0679"/>
-<path d="M89.565,56.0679 L150.8085,56.0679 L150.8085,65.7739 L140.8085,75.7739 L89.565,75.7739 L89.565,56.0679" fill="#EEEEEE"/>
-<rect fill="none" height="61.412" width="77.2435" x="89.565" y="56.0679"/>
+text x=24.527 y=31.966 "A"
+text x=68.041 y=31.966 "B"
+text x=113.82 y=31.966 "C"
+text x=156.725 y=31.966 "D"
+text x=24.527 y=163.446 "A"
+text x=68.041 y=163.446 "B"
+text x=113.82 y=163.446 "C"
+text x=156.725 y=163.446 "D"
+text x=28 y=70.965 "g1"
+text x=36 y=103.671 "m1"
+text x=117.244 y=70.965 "g2"
+text x=125.244 y=103.671 "m2"
+<path d="M13,56.068 L74.244,56.068 L74.244,65.774 L64.244,75.774 L13,75.774 L13,56.068" fill="#EEE"/>
+<rect x="13" y="56.068" width="77.244" height="61.412" fill="none"/>
+<path d="M102.244,56.068 L163.487,56.068 L163.487,65.774 L153.487,75.774 L102.244,75.774 L102.244,56.068" fill="#EEE"/>
+<rect x="102.244" y="56.068" width="77.244" height="61.412" fill="none"/>
 ```
+
+The two versions differ here, and only in x right of the first group. 1.2026.8 starts g2's frame at 102.244, 12 past g1's right edge (90.244), and C's head 12.679 further right than 1.2026.3 did (113.82 against 101.141). 1.2026.3 started g2's frame at 89.565, 0.679 inside g1's right edge, so the two frames overlapped. The y values agree to 3 decimals. 1.2026.8 also draws each frame rect twice: once ahead of the lifelines, and once after its tab, which is where 1.2026.3 drew its only one.
 
 ### T28. A diagram with groups and no participants
 

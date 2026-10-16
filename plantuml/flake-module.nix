@@ -20,7 +20,8 @@
 # text files. `checks.plantuml-oracle` is the exception Paul ruled on
 # 2026-09-26 (plan 193, decision D: "the @oracle check may depend on
 # the nix plantuml binary"). It re-runs the `@oracle` scenarios against
-# the binary the flake pins, so drift between the oracle and the
+# the binaries the flake pins (1.2026.8 for pictures, 1.2026.3 for text
+# art: plan 318, the version switch), so drift between the oracle and the
 # transcripts is a red check instead of a sentence in CONFORMANCE.md.
 { ... }:
 {
@@ -51,8 +52,8 @@
         in
         lib.trim raw;
 
-      # The oracle: the plantuml this flake's nixpkgs pins (1.2026.3,
-      # build 208af3a, the build every transcript names), with fonts.
+      # The text-art oracle: the plantuml this flake's nixpkgs pins (1.2026.3,
+      # build 208af3a, the build the text-art transcripts name), with fonts.
       #
       # `-tsvg` measures text with whatever font fontconfig resolves, so
       # every SVG coordinate in a transcript is a fact about the font as
@@ -97,6 +98,29 @@
       plantumlOracle = pkgs.writeShellScriptBin "plantuml" ''
         export FONTCONFIG_FILE=${plantumlOracleFonts}
         exec ${pkgs.plantuml}/bin/plantuml "$@"
+      '';
+
+      # The picture oracle (plan 318, the version-switch slice): PlantUML
+      # 1.2026.8, which SVG, PDF and PNG target (Paul, 2026-10-11,
+      # "1.2026.8 for pictures"). Text art stays on 1.2026.3 above
+      # (decision K: 1.2026.8's text art is unfinished and crashes on any
+      # divider), so the flake carries both. The same nixpkgs derivation
+      # -- its JRE, its graphviz, its wrapper -- over the release jar,
+      # pinned by hash, under the same fonts, so a coordinate that moves
+      # between the two oracles is a fact about PlantUML and not about a
+      # font. 1.2026.8 ships no `plantuml-pdf-` jar, the asset nixpkgs
+      # fetches for 1.2026.3; the plain jar is the one every 1.2026.8
+      # probe was taken with (sha256 5e1ecfa8...c462).
+      plantumlPictureJar = pkgs.plantuml.overrideAttrs (_: rec {
+        version = "1.2026.8";
+        src = pkgs.fetchurl {
+          url = "https://github.com/plantuml/plantuml/releases/download/v${version}/plantuml-${version}.jar";
+          hash = "sha256-Xh7PqOzTLJCwO787HrbwIJQ/mKsPz0AyvjGgAC7ixGI=";
+        };
+      });
+      plantumlPicture = pkgs.writeShellScriptBin "plantuml" ''
+        export FONTCONFIG_FILE=${plantumlOracleFonts}
+        exec ${plantumlPictureJar}/bin/plantuml "$@"
       '';
     in
     {
@@ -219,6 +243,9 @@
       # `oracle.sh`'s default binary, and the way a hand probe reaches the
       # check's: `nix run .#plantuml-oracle -- -tutxt -pipe < x.puml`.
       packages.plantuml-oracle = plantumlOracle;
+      # The picture oracle, 1.2026.8: `oracle.sh svg`'s default binary, and
+      # `nix run .#plantuml-oracle-picture -- -tsvg -pipe < x.puml`.
+      packages.plantuml-oracle-picture = plantumlPicture;
 
       # The `@oracle` step layer (plan 193, decision D): every scenario
       # whose `When` runs the oracle, re-run against the pinned binary,
@@ -240,12 +267,13 @@
       checks.plantuml-oracle = pkgs.stdenv.mkDerivation {
         name = "plantuml-oracle";
         src = ./.;
-        nativeBuildInputs = [ pkgs.crystal pkgs.bash pkgs.plantuml plantumlOracle ];
+        nativeBuildInputs = [ pkgs.crystal pkgs.bash pkgs.plantuml plantumlOracle plantumlPicture ];
         buildPhase = ''
           export HOME=$TMPDIR
           export XDG_CACHE_HOME=$TMPDIR/cache
           export LANG=C.UTF-8
           export PLANTUML=${plantumlOracle}/bin/plantuml
+          export PLANTUML_PICTURE=${plantumlPicture}/bin/plantuml
           mkdir -p "$HOME/.java/.userPrefs"
           patchShebangs oracle.sh
           # The renderer's width tables (plan 318, decision E) are

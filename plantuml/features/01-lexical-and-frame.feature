@@ -1371,7 +1371,7 @@ Feature: The lexical layer and the frame of a PlantUML sequence diagram
       Alice -> Bob : hi
       @enduml
       """
-    When it is run through the oracle as svg
+    When it is run through the oracle as classic svg: 1.2026.3, parse evidence, not the target picture
     Then the oracle's output matches transcript 49 of 01-lexical-and-frame.md
 
   # D10, fixed.

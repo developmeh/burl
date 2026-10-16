@@ -1596,6 +1596,7 @@ Feature: Lifelines and activation
       @enduml
       """
     When it is run through the oracle
+    And it is run through the oracle as classic svg: 1.2026.3, parse evidence, not the target picture
     Then the oracle's output matches transcript 10 of 04-lifelines-and-activation.md
 
   # ------------------------------------------------------------------

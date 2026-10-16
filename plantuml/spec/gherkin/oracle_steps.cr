@@ -36,17 +36,38 @@ module OracleSteps
   ORACLE_SH      = (ORACLE_ROOT / "oracle.sh").to_s
   ORACLE_SPECDIR = ORACLE_ROOT / "formal-spec"
 
-  # The build every transcript in `formal-spec/` names. The runner
-  # refuses to run against any other (`oracle_features.cr`).
-  ORACLE_VERSION = "PlantUML version 1.2026.3 / 208af3a"
+  # The builds the transcripts in `formal-spec/` name: text art, and
+  # every mode but `svg`, on 1.2026.3; pictures on 1.2026.8 (plan 318,
+  # the version-switch slice; `oracle.sh`). The runner refuses to run
+  # against any other (`oracle_features.cr`).
+  ORACLE_VERSION         = "PlantUML version 1.2026.3 / 208af3a"
+  ORACLE_PICTURE_VERSION = "PlantUML version 1.2026.8 / 149874a"
 
   # The modes a `When` selects, as `oracle.sh` spells them.
+  #
+  # `svg-classic` is 1.2026.3's own SVG (plan 318, the version-switch
+  # slice, burl-fb's ruling of 2026-10-15). A source without `!pragma teoz
+  # true` is drawn by 1.2026.3's classic engine, whose SVG groups each
+  # message (`<g class="message">`), and 03 and 07 read the parse off
+  # those groups and the classic canvas. 1.2026.8 ignores the pragma and
+  # draws teoz, which has no such groups. So those scenarios run here, as
+  # parse evidence; no ruling targets the classic picture, and the teoz
+  # picture is held by F1, F2 and 08. Geometry steps refuse this mode.
+  CLASSIC_WHEN = "it is run through the oracle as classic svg: 1.2026.3, parse evidence, not the target picture"
   ORACLE_WHENS = {
     "it is run through the oracle"              => "utxt",
     "it is run through the oracle as svg"       => "svg",
+    CLASSIC_WHEN                                => "svg-classic",
     "it is run through the oracle in file mode" => "file",
     "it is syntax-checked by the oracle"        => "syntax",
   }
+
+  # The svg run a scenario's svg-reading steps take: the classic one
+  # when the scenario has the classic When, the picture oracle's
+  # otherwise.
+  def self.svg_mode(classic : Bool) : String
+    classic ? "svg-classic" : "svg"
+  end
 
   # What one run of `oracle.sh` printed. `files` is file mode's list of
   # what it wrote, sorted; empty for every other mode.
@@ -109,6 +130,9 @@ module OracleSteps
   class World
     property source : String? = nil
     property mode : String? = nil
+    # Whether the scenario has the classic When: its svg reads take
+    # 1.2026.3's own SVG (`ORACLE_WHENS`).
+    property classic : Bool = false
     property doc : String? = nil
 
     def source! : String
@@ -129,7 +153,7 @@ module OracleSteps
     end
 
     def svg_run : Run
-      OracleSteps.run("svg", source!)
+      OracleSteps.run(OracleSteps.svg_mode(classic), source!)
     end
 
     def svg : OracleSvg::Node
@@ -209,7 +233,7 @@ module OracleSteps
   def self.output(w : World) : String
     run = w.primary
     case run.mode
-    when "svg"
+    when "svg", "svg-classic"
       return "" if run.stdout.empty?
       w.svg.descendants("text").join('\n', &.text)
     when "file"
@@ -326,7 +350,15 @@ module OracleSteps
   ORACLE_WHENS.each do |text, mode|
     step(Regex.new("\\A#{Regex.escape(text)}\\z")) do |w, _|
       w.source!
-      w.mode = mode
+      if mode == "svg-classic"
+        # After another When (`And it is run through the oracle as classic
+        # svg ...` under a text-art run whose transcript reads the SVG), it
+        # only says which SVG those reads take; alone, it is the run.
+        w.classic = true
+        w.mode ||= mode
+      else
+        w.mode = mode
+      end
     end
   end
 

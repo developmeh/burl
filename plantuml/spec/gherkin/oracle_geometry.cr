@@ -121,6 +121,18 @@ class OracleGeometry < GeometrySteps::Geometry
 
   # ------------------------------------------------------------ shapes
 
+  # A text's drawn width: its `textLength`, which 1.2026.8 leaves off a
+  # one-character text (`A`, `x`; measured 2026-10-11, and `svg_geometry.cr`
+  # skips it there for the same reason). Such a text is one glyph's
+  # advance, so it is read off the width tables, which `checks.plantuml-
+  # oracle` holds to the fonts the oracle measures with (decision E).
+  def self.text_length(t : OracleSvg::Node, fm : PlantUML::Render::TextMeasure) : Float64
+    return t.f("textLength") if t["textLength"]?
+    raise Failure.new("a text of #{t.text.size} characters with no textLength: #{t.text.inspect}") unless t.text.size == 1
+    fm.width(t.text, t.f("font-size"), bold: t["font-weight"]? == "bold" || t["font-weight"]? == "700",
+      mono: t["font-family"]? == "monospace", italic: t["font-style"]? == "italic")
+  end
+
   def self.points(n : OracleSvg::Node) : Array({Float64, Float64})
     case n.name
     when "polygon"
@@ -451,7 +463,7 @@ class OracleGeometry < GeometrySteps::Geometry
     raise Failure.new("message #{n} draws no label") if texts.empty?
     fm = PlantUML::Render::TableMeasure.default
     lefts = texts.map(&.f("x"))
-    rights = texts.map { |t| t.f("x") + t.f("textLength") }
+    rights = texts.map { |t| t.f("x") + OracleGeometry.text_length(t, fm) }
     tops = texts.map { |t| t.f("y") - fm.ascent(t.f("font-size")) }
     bottoms = texts.map { |t| t.f("y") + fm.descent(t.f("font-size")) }
     Box.new(Span.new(lefts.min, rights.max), Span.new(tops.min, bottoms.max))
@@ -546,12 +558,21 @@ class OracleGeometry < GeometrySteps::Geometry
   # T39: outer at 13, inner at 32). A `ref over` draws the same rect, but
   # its tab, a width-2 path, comes right after it, where a group draws
   # its tab before (T59, measured 2026-10-05); such a rect is skipped.
+  #
+  # 1.2026.8 draws each group's frame rect twice: once ahead of the
+  # lifelines and again after its tab, where 1.2026.3 drew its only one
+  # (measured 2026-10-15, `group g [lbl]` around one message; the two are
+  # not adjacent, so note 453's "consecutive" did not fit). Two groups
+  # never share a frame's four numbers (a nested one is inset, a later one
+  # lower), so a frame repeated exactly is one frame, and the last copy of
+  # each is kept, which puts them in 1.2026.3's order.
   def frame(n : Int32) : Box
     k = rank(n, PlantUML::GroupStart)
     frames = @prims.each_with_index.select do |p, i|
       p.node.name == "rect" && p.node["fill"]? == "none" && p.node.style("stroke-width").try(&.to_f?) == @skin.number("group", PlantUML::Render::Skin::THICKNESS) &&
         !@prims[i + 1]?.try { |q| q.node.name == "path" && q.node.style("stroke-width") == "2" }
     end.map(&.[0]).to_a
+    frames = frames.reverse.uniq { |p| %w(x y width height).map { |a| p.node[a]? } }.reverse
     total = @diagram.elements.count(&.is_a?(PlantUML::GroupStart))
     raise Failure.new("the SVG draws #{frames.size} frames and the parser has #{total} groups") unless frames.size == total
     OracleGeometry.bbox([frames[k].node])

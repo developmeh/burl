@@ -171,7 +171,7 @@ c0169	features/02-participants.feature:2155	drawn
 c0170	features/02-participants.feature:2172	drawn
 c0171	features/02-participants.feature:2189	drawn
 c0172	features/02-participants.feature:2206	drawn
-c0173	features/02-participants.feature:2224	drawn
+c0173	features/02-participants.feature:2224	refused
 c0174	features/02-participants.feature:2240	drawn
 c0175	features/02-participants.feature:2258	drawn
 c0176	features/02-participants.feature:2277	refused
@@ -182,7 +182,7 @@ c0180	features/02-participants.feature:2360	drawn
 c0181	features/02-participants.feature:2374	drawn
 c0182	features/02-participants.feature:2388	drawn
 c0183	features/02-participants.feature:2402	drawn
-c0184	features/02-participants.feature:2416	refused
+c0184	features/02-participants.feature:2416	drawn
 c0185	features/02-participants.feature:2442	refused
 c0186	features/02-participants.feature:2471	refused
 c0187	features/02-participants.feature:2499	refused
@@ -402,7 +402,7 @@ c0400	features/04-lifelines-and-activation.feature:1223	drawn
 c0401	features/04-lifelines-and-activation.feature:1261	drawn
 c0402	features/04-lifelines-and-activation.feature:1279	drawn
 c0403	features/04-lifelines-and-activation.feature:1296	drawn
-c0404	features/04-lifelines-and-activation.feature:1312	refused
+c0404	features/04-lifelines-and-activation.feature:1312	drawn
 c0405	features/04-lifelines-and-activation.feature:1330	drawn
 c0406	features/04-lifelines-and-activation.feature:1404	drawn
 c0407	features/04-lifelines-and-activation.feature:1609	refused
@@ -603,7 +603,7 @@ c0601	features/06-autonumber.feature:1112	drawn
 c0602	features/06-autonumber.feature:1127	drawn
 c0603	features/06-autonumber.feature:1140	drawn
 c0604	features/06-autonumber.feature:1153	drawn
-c0605	features/06-autonumber.feature:1166	drawn
+c0605	features/06-autonumber.feature:1166	refused
 c0606	features/06-autonumber.feature:1179	drawn
 c0607	features/06-autonumber.feature:1192	drawn
 c0608	features/06-autonumber.feature:1206	drawn
@@ -682,7 +682,7 @@ c0680	features/07-skinparam-and-style.feature:1246	drawn
 c0681	features/07-skinparam-and-style.feature:1278	drawn
 c0682	features/07-skinparam-and-style.feature:1294	drawn
 c0683	features/07-skinparam-and-style.feature:1356	drawn
-c0684	features/07-skinparam-and-style.feature:1453	refused
+c0684	features/07-skinparam-and-style.feature:1453	drawn
 c0685	features/07-skinparam-and-style.feature:1550	drawn
 c0686	features/07-skinparam-and-style.feature:1594	drawn
 c0687	features/07-skinparam-and-style.feature:1607	drawn

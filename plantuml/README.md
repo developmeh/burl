@@ -134,6 +134,14 @@ those two are different programs -- the binary still lays out with the
 older engine by default, the source has only teoz -- and every document
 says which of the two each claim comes from.
 
+Since 2026-10-15 there are two oracle binaries (plan 318, the version
+switch). Pictures target **1.2026.8** (Paul, 2026-10-11): `oracle.sh svg`
+runs `packages.plantuml-oracle-picture`, which draws teoz whether or not
+the pragma is given. Text art stays on **1.2026.3** (decision K):
+`oracle.sh utxt`, `file`, `syntax` and `check` run
+`packages.plantuml-oracle`. `oracle.sh svg-classic` is 1.2026.3's own SVG,
+kept for the transcripts that read its classic engine as parse evidence.
+
 ## Version
 
 This shard's version lives in its own `shard.yml` and is independent of

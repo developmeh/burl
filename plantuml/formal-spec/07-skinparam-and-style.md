@@ -3,7 +3,8 @@
 Source: `87fe16c0d75e95191e5d2434d0609e7f298c1428` of plantuml/plantuml,
 2026-09-25; oracle `PlantUML version 1.2026.3 / 208af3a [2026-05-08
 16:11:48 UTC]` (T0). `CONFORMANCE.md` measured 1.2026.8; nothing here
-was re-run against that binary.
+was re-run against that binary, except T120, re-recorded on 1.2026.8 on
+2026-10-15 for plan 318's version switch.
 
 **Read this first: the two sources describe different layout engines.**
 At `87fe16c` the puma engine is gone. `getSequenceDiagramPngMaker`
@@ -318,7 +319,7 @@ another. Coordinates are SVG user units.
 | `sequenceBoxPadding N` | **neither: ignored** | Nothing moves. The key normalises to `sequenceboxpadding`, which nobody reads | -- | T28 |
 | `sequenceArrowThickness N` / `ArrowThickness N` | cosmetic (stroke) | The arrow line's stroke width goes 1 -> 4. The arrowhead polygon keeps stroke 1, and no coordinate moves. Normalises to `arrowthickness` -> `arrow.LineThickness` (`FromSkinparamToStyle.java:153`) | 1 (`plantuml.skin:15`) | T29, T30, T31 |
 | `lifelineStrategy solid` / `nosolid` | **neither: no effect** | Geometry is identical, and the lifeline keeps `stroke-dasharray:5,5`. At `87fe16c` the only mention is commented out (`FromSkinparamToStyle.java:252, 314-316`) | -- | T32, T33, T34 |
-| `style strictuml` | **geometric** | Removes the footbox (canvas height 162 -> 123, no `participant-tail`). This overrides a later `show footbox` (`SequenceDiagram.java:480-482`). Arrowheads become open: 3-point polygons instead of 4 (`niceArrow = !strictUmlStyle`, `Rose.java:296, 339`). It also loads `strictuml.skin`, which sets `Shadowing 0.0` (`SkinParam.java:233-249`). `utxt` drops the footbox too | off | T35, T36, T126, T127 |
+| `style strictuml` | **geometric** | Removes the footbox (canvas height 162 -> 123 in 1.2026.3-classic; 170 -> 136 in 1.2026.8, the target picture; no `participant-tail`). This overrides a later `show footbox` (`SequenceDiagram.java:480-482`). Arrowheads become open: 3-point polygons instead of 4 (`niceArrow = !strictUmlStyle`, `Rose.java:296, 339`). It also loads `strictuml.skin`, which sets `Shadowing 0.0` (`SkinParam.java:233-249`). `utxt` drops the footbox too | off | T35, T36, T126, T127 |
 | `sequenceReferenceAlign V` | **neither: no effect** | The `ref` body text stays at x 78.59 (centred) for `left` and for `right`. No reader at `87fe16c`: `AlignmentParam.sequenceReferenceAlignment` is defined (`AlignmentParam.java:44`) and referenced nowhere else in the checked-out tree | center (`plantuml.skin`, `reference { HorizontalAlignment center }`) | T37, T38, T39 |
 | `Shadowing true` | **geometric** (small) | Adds a drop-shadow filter and 3 units of room for it: canvas 150x162 -> 153x168, lifeline x 27 -> 28, lifeline top y 39.07 -> 42.07. The heads stay at x 5 | false (`plantuml.skin:18`, `Shadowing: 0.0`) | T40, T41 |
 | `Padding N` | **geometric** | Pads every textual component by N on every side. The Alice head goes from 44.79x33.07 to 84.79x73.07, and its text inset from 7 to 27; each message label sits 27 from its arrow's start. It also draws a warning banner, "Please use CSS style instead of skinparam padding" (+21.64 down, 321x344 overall). At `87fe16c` that warning is commented out (`CommandSkinParam.java:107`) | 0 (`SkinParam.java:1145-1167`) | T42 |
@@ -337,7 +338,7 @@ another. Coordinates are SVG user units.
 | `skinparam handwritten true` | cosmetic (jitter) | Rects become polygons and lines become paths; the text x positions are unchanged. Also draws the banner "Please use '!option handwritten true' to enable handwritten" (+21.64 down, width 387). `CommandSkinParam.java:99-100` at `87fe16c` words it differently | false | T63 |
 | `!option handwritten true` | cosmetic (jitter) | The same jittered shapes, with no banner and the canvas unchanged | false | T64 |
 | `monochrome true` / `reverse` | cosmetic | Colours only. With `true`, fill `#E2E2F0` becomes `#E3E3E3`. With `reverse`, the palette goes dark: fills `#1C1C1C` and `#FFFFFF`, strokes `#E7E7E7`. Every coordinate is identical | false | T65, T66 |
-| `dpi N` | **geometric** (whole image) | Scales every coordinate by N/96: 192 gives 150x162 -> 300x324, font 14 -> 28; 48 gives 110x130 -> 55x65. `SkinParam.getDpi`, default 96 (`SkinParam.java:648-654`) | 96 | T67, T68 |
+| `dpi N` | **geometric** (whole image) | Scales every coordinate by N/96: 192 gives 150x162 -> 300x324 in 1.2026.3-classic (155x170 -> 310x340 in 1.2026.8, the target picture), font 14 -> 28; 48 gives 110x130 -> 55x65. `SkinParam.getDpi`, default 96 (`SkinParam.java:648-654`) | 96 | T67, T68 |
 | `scale` (a command, not a skinparam) | **geometric** (whole image) | `scale 2` = `dpi 192` exactly (T69 = T67). `0.5` gives 55x65, `3/2` gives 165x195, `300 width` gives 300x354. `scale 0` is refused | 1 | T69-T73 |
 | `maxAsciiMessageLength N` | **geometric** (`utxt`); unexplained in svg | In `utxt` the columns stop making room for labels: the gap between the Alice and Bob boxes shrinks from 10 characters to 2, and `hello world` runs past both lifelines. In svg the canvas loses 8 (150 -> 142) and every x shifts left by 4 (head x 5 -> 1), which no Java reader explains (see Open questions) | -1 (`SkinParam.java:1099-1101`) | T74 |
 | `footbox hide` (as a skinparam) | **geometric** | Hides the footbox, as `hide footbox` does. `isShowFootbox` reads `getValue("footbox")` (`SequenceDiagram.java:484-490`) | shown | T100 |
@@ -1347,7 +1348,7 @@ Bob --> Alice : ok
 @enduml
 ```
 
-`oracle.sh svg` exit 0; canvas 150x123; data-diagram-type SEQUENCE.
+`oracle.sh svg` exit 0; canvas 150x123; data-diagram-type SEQUENCE. These are 1.2026.3-classic numbers (no teoz pragma), parse evidence and not the target picture: 1.2026.8 draws this 155x136 (measured 2026-10-15, plan 318's version switch).
 
 ```
 message#msg1: polygon(sw=1 pts=107.513,68.7739,117.513,72.7739,107.513,76.7739) line(x1=27.3929,x2=113.513,y1=72.7739,y2=72.7739,sw=1) text(x=34.3929,y=66.9649,font-size=13 'hello world')
@@ -1975,7 +1976,7 @@ Bob --> Alice : ok
 @enduml
 ```
 
-`oracle.sh svg` exit 0; canvas 300x324; data-diagram-type SEQUENCE.
+`oracle.sh svg` exit 0; canvas 300x324; data-diagram-type SEQUENCE. These are 1.2026.3-classic numbers (no teoz pragma), parse evidence and not the target picture: 1.2026.8 draws this 310x340 (measured 2026-10-15, plan 318's version switch).
 
 ```
 participant-head#part1: rect(x=10,y=10,width=89.5717,height=66.1358,rx=5,sw=1) text(x=24,y=53.9319,font-size=28 'Alice')
@@ -3002,9 +3003,14 @@ Bob -> Carol : a much longer label here
 @enduml
 ```
 
-`oracle.sh svg` exit 0; canvas 245x170; data-diagram-type SEQUENCE.
+`oracle.sh svg` exit 0; canvas 272x170; data-diagram-type SEQUENCE.
 
 Unclassed (teoz) output: 6 participant boxes (fill #E2E2F0).
+
+Re-recorded 2026-10-15 on the picture oracle, 1.2026.8 / 149874a (plan
+318, the version switch). The two versions differ here. 1.2026.3 drew
+it 245 wide. Without the pragma, both draw it 296 wide, so the pragma
+still narrows the diagram on 1.2026.8, by 24 rather than 51.
 
 ### T121. teoz honours `hide footbox`
 
