@@ -1,0 +1,1308 @@
+# 11. Creole: the markup inside a text, in the subset C4 uses
+
+Source: PlantUML `1.2026.8 / 149874a [2026-09-05 15:59:17 UTC]`, the
+release the pictures target, run as `plantuml-1.2026.8.jar` (sha256
+`5e1ecfa8…c462`) with `-tsvg -pipe`, under the nix oracle's
+`openjdk-21.0.12+8` and `fonts.conf`, through `~/.claude/burl-heavyslot.sh`.
+The Java is read at `149874a1bb2b64c42889d7178cb89f6647ac14bc` of
+plantuml/plantuml, fetched file by file with `gh api`: the
+`klimt/creole` package, `klimt/font/FontStyle.java`, the
+`com/plantuml/ubrex` matcher and `klimt/drawing/svg/SvgGraphics.java`.
+Measured 2026-10-16 by burl-44 for plan 318's RND-2 (note 529), unit
+CR-0: spec only, nothing drawn yet.
+
+**Scope.** C4_Sequence's expansion (09 S12) writes five creole forms, in
+four places. The forms are `**bold**`, `//italic//`, `<size:N>…</size>`,
+`\n`, and an `==` heading line. The places are message labels,
+multi-line participant displays (`participant c1 <<container>> [` …
+`]`), box titles and notes (note 529, *What C4 needs*). This area
+specifies those forms in those places, and the edges a parser meets
+around them. Everything else creole can do (underline, strike-through,
+colour, fonts, images, icons, tables, bullets, links) is
+pane 8's census, 09's creolegap transcript, and stays refused by name.
+
+This area says how each run is laid out and emitted. How a glyph is
+drawn inside a run is area 10's.
+
+## Grammar
+
+**G1. A text is split into lines first.** In a label, a note, a
+participant name and a box title, `\n` ends a line (03's `\n` in labels;
+`Display`). Measured here in labels and box titles (T4, T9), and by
+burl-ff for notes and names (T10: `q1`, `q2`), each with S5's step. In
+a multi-line display, each source line between `[` and `]` is a line. Each line is then read on its own: nothing below spans
+two lines (T4, T8).
+
+**G2. Each line has a type, decided before any run is read**
+(`legacy/CreoleStripeSimpleParser.java:66-157`, tried in this order):
+1. `--X--`: a horizontal rule with a title (`:92-97`);
+2. `==X==`: a horizontal rule with a title, `=` style (`:99-104`). So
+   `== Name ==` in a display is a titled rule, **not** a heading (T8,
+   `D-title`);
+3. `===…==`: a rule with no title (`:105-110`);
+4. `..X..`: a dotted rule (`:112-117`);
+5. in FULL mode only, `*`, then text: a bullet line, whose depth is the
+   number of `*` less one (`:119-126`). **This is why `**open` with no
+   closing `**` is not bold.** It is a depth-1 bullet: the text `open`,
+   plain, indented 16, after a 3.5 × 3.5 square (T3 `L-unc`, T6 `N-unc`,
+   T7 `P-unc`). `** **` is a depth-1 bullet whose text is `**` (T3,
+   `L-sp4`). **Depth 0** (one `*`: `*open`, `* open`) draws a filled
+   circle of radius 2.5, centred 5.5 right of the text's left, and
+   the text 12 right of it (T10: `b2`, `b3`);
+6. in FULL mode, `*` and whitespace: also a bullet (`:129-136`);
+7. in FULL mode, `#`: a numbered list (`:139-146`);
+8. `=` then text: **a heading**, of order (number of `=`) − 1
+   (`:149-154`);
+9. anything else: a normal line.
+
+Every place in this area is FULL mode: bullets are read in labels,
+self-message labels, notes and participant names (T3, T5, T6, T7), and
+in multi-line displays and box titles (T10: `q3`, a depth-1 square
+then a depth-0 circle in one display; `b9`, a depth-1 square in a box
+title).
+
+**G3. Within a line, runs.** `StripeSimple.modifyStripe`
+(`legacy/StripeSimple.java`) walks the line. At each position it asks
+each command in the order `CommandCreoleBuilder` registered it
+(`legacy/CommandCreoleBuilder.java:76-119`), takes the first that
+matches there, and lets it consume its text. A position no command
+matches is plain text. The order begins: bold (`**`, `<b>…</b>`, `<b>`
+to the end), italic (`//`, `<i>…</i>`, `<i>`), plain, underline,
+strike-through, wave, back colour, then `<size>`, `<color>`. The text a
+style command consumes is read again with the same commands, so runs
+nest (`**//bi//**`, `**a <size:12>b</size> c**`; T1, T2).
+
+**G4. Bold and italic.** `CommandCreoleStyle.createCreole`
+(`command/CommandCreoleStyle.java:68-70`) builds the UBrex pattern
+*marker*, `〶$V=〄+〴.->〘`*marker*`〙`, with the markers `**` and `//`
+(`klimt/font/FontStyle.java:207-221`). `〄+ X -> Y` is
+`ChallengeOneOrMoreUpToOldVersion` (`com/plantuml/ubrex/AtomicParser.java:166-197`):
+one or more `X`, stopping at the **first** place `Y` matches. Here `X`
+is any character. So a pair is the marker, **at least one character**,
+and the **first** following marker:
+- `**a**b**c**` is bold `a`, plain `b`, bold `c` (T2, `L-seq`);
+- an unclosed `**` that does not begin the line is plain text (G5);
+- one that begins the line is a bullet (G2).
+
+`<b>…</b>` and `<i>…</i>` are the same style (`createLegacy`), and a
+`<b>` with no close holds to the end of the line (`createLegacyEol`;
+T1, `L-html`, `L-eolb`).
+
+**G5. Size.** `<size:N>…</size>` and `<size N>…</size>`, N decimal
+digits, with optional spaces before `>`
+(`command/CommandCreoleSizeChange.java:56`,
+`command/Splitter.java:53`). The close is lazy. With no `</size>`, the
+size holds to the end of the line (`:57`; T3, `L-uncs`).
+
+**G6. Headings** (`legacy/StripeSimple.java:199-210`):
+
+| line | order | font |
+|---|---|---|
+| `= X` | 0 | 4 pt bigger, bold |
+| `== X` | 1 | 2 pt bigger, bold |
+| `=== X` | 2 | 1 pt bigger, bold |
+| `==== X` and more | 3+ | italic, same size, not bold |
+
+The heading's text is trimmed (`StringUtils.trin`). "Bigger" is
+relative to the place's own size: 14 in a participant display gives 18,
+16 and 15 (T8: `D-h1`, `D-h2`, `D-h3`), and 13 in a note gives 15 for
+`==` (T6, `N-h2`). A note with all four gives 17 bold, 15 bold, 14 bold
+and 13 italic (T10, `h1`).
+
+## Semantics
+
+**S1. One `<text>` per run.** A run is a maximal stretch of one style
+within one line. 1.2026.8 emits it as one `<text>`:
+- `font-weight="700"` for bold;
+- `font-style="italic"` for italic;
+- `font-size` for the run's size.
+
+A run is **not** split into words: `**Submits credentials to**` is one
+`<text>`, 144.261 wide (note 529's probe `l5`). *Correction to note 529:*
+it said 1.2026.8 "splits a bold label into one text per word". That was
+recalled, not measured, and is wrong.
+
+**S2. `textLength` is written only for a run of more than one UTF-16
+unit.** `SvgGraphics.java:700-705`: `if (text.length() > 1 && …)
+setAttribute("textLength", …)`. Every one-character run has none, and
+every longer run has one (T2: `a`, `d`, `b`, `" "`). This is not about
+runs sitting side by side.
+
+**S3. Widths are the shard's existing measure.**
+- Bold is synthetic, from the regular face: size/32 per non-blank glyph.
+- Italic uses the italic face's own advances.
+- Each run is measured at its own size.
+
+Checked against the oracle's positions with `TableMeasure`
+(`render/metrics.cr`), at three decimals:
+- bold `b c` 18.428, bold `b ` 11.781, plain `a ` 10.673;
+- italic `italic` 27.651;
+- a 16-pt bold heading, `Heading two`, 100.744;
+- 12-pt bold `b` 7.755.
+
+**Bold italic is not italic plus synthetic bold.** `it` is 8.86 in the
+oracle and 8.483 by that rule; `bi` is 12.162 against 11.694. It is
+UNMEASURED which face Java uses. C4's subset produces bold italic only
+as an italic run inside a box title (G9), where it is refused until
+measured.
+
+**S4. Where a run starts.**
+- The runs of a line follow one another: each run's x is the previous
+  run's x plus the previous run's **whole** width, its spaces included.
+- The **emitted** text drops the run's leading and trailing ASCII
+  spaces, and its x moves right past the leading ones, measured at the
+  run's own size and style.
+- **A run that is only ASCII spaces is emitted with each space as
+  U+00A0** (bytes `C2 A0`), at the next x: `**b** //i//` gives a plain
+  one-NBSP run (T2, `L-sp3`), `x** **y` a bold one-NBSP run, and
+  `x**   **y` a bold three-NBSP run with `textLength` 10.14 (T10: `t5`,
+  `s5`). *Correction, 2026-10-16:* this line first said such a run "is
+  emitted as it is: `\" \"`". burl-ff found the byte is U+00A0; the
+  transcripts below always held it, and only this sentence misread it.
+- **An NBSP in the source at a run's edge is kept**, in the text and in
+  `textLength`: `x**b<U+00A0>**y` emits bold `b<U+00A0>`, 11.781, the
+  same as bold `b ` measures, where `x**b **y` emits `b` (T10: `n1`,
+  `n2`, `n3`).
+
+From T2 (`L-sp1`, `L-sp2`, `L-sp3`, `L-nest`), each checked to the
+thousandth:
+- `**b **x`: bold `b ` is 11.781 wide, and `x` starts there;
+- `x** b**`: `x` is 6.877 wide, and `b` starts 3.380 further on, past
+  the bold run's own leading space;
+- `**b** //i//`: bold `b` (8.401), then a one-NBSP run (3.380), then
+  italic `i`.
+
+**S5. Lines.** The first line's baseline is where a one-line text's
+would be. Each next line's baseline is the previous line's baseline,
+plus the previous line's largest descent, plus this line's largest
+ascent, at each run's size (Noto Sans `hhea`: ascent 1.069 em, descent
+0.293 em). Checked:
+- 13 then 12 pt: 69.965 → 86.602 (T4, `L-nlsz`);
+- 13, 18, 13 pt: 69.965 → 93.016 → 112.187 (`L-nl3`).
+
+The element grows by the sum of its line heights: a label's row, a
+note's body, a head.
+
+**S6. Sizes within one line align at their descent.** A 12-pt run in a
+13-pt line sits with its descent on the line's: its baseline is 0.293
+lower, 70.258 against 69.965 (T2, `L-nest`).
+
+**S7. Each place keeps its own base size and alignment.**
+- **Labels** (messages and self-messages): 13 pt, left-aligned at the
+  label's x.
+- **Notes**: 13 pt, left-aligned.
+- **Participant names and displays**: 14 pt. **Lines are centred**:
+  - each line's x is the head's left + 7 + (widest line − this line)/2;
+  - the head is the widest line + 14 wide;
+  - the head's height follows S5 (T7, T8).
+- **Box titles**: 13 pt, **bold throughout**, so an italic run there is
+  bold italic (S3), and left-aligned (T9).
+
+**S8. A stereotype above a display.** `participant c1 <<container>> [`
+draws `«container»` (italic, 14 pt) as a line above the display's first
+line, and the head grows by that line (71.204 against 52.136), unless
+`hide stereotype` is set (T8: `D-st`, `D-sthide`). C4 sets it in some
+diagrams and not others: `c4-bank`'s expansion has it, `c4-min`'s does
+not.
+
+**S9. Glyph heads.** An actor's or a database's display is drawn as its
+plain name is, under or inside the glyph, each line as S5 and S7 say
+(T8: `D-actor`, `D-db`). Where each glyph puts it is 02's and 08's
+geometry; this area records only the runs.
+
+## Oracle transcripts
+
+Each transcript gives the probe's source between `@startuml` and
+`@enduml`, then the parts of 1.2026.8's SVG that matter:
+- the canvas;
+- the first participant head (`head0`, the first `#E2E2F0` rect);
+- the first lifeline's span;
+- every `<text>` as x, y, size, `B`/`I`, and `textLength` (`tl=-` where
+  none is written).
+
+The heads' and footboxes' own names (`A`, `B`, `P`) and the label `m`
+are left out, and so is a footbox's repeat of a head's text. All 87
+probes, with their SVGs and the extractor, are on plantuml.burl note
+37 (`creole-cr0-2026-10-16.tar.gz`).
+
+**A run that looks like `" "` in T1-T9 is U+00A0**, one character, which
+these blocks hold as its bytes and a terminal shows as a space (S4). T10
+writes it `<NBSP>`.
+
+### T1. Labels: one form each (`A -> B : X`)
+
+`L-b`, source:
+
+```
+A -> B : **bold**
+```
+
+```
+   canvas 96px x 138px
+   head0 x=10 y=10 w=22.946 h=33.068
+   lifeline0 y=44.068..93.774
+   x=28.473   y=69.965    13 B  tl=28.834    "bold"
+```
+
+`L-i`, source:
+
+```
+A -> B : //italic//
+```
+
+```
+   canvas 95px x 138px
+   head0 x=10 y=10 w=22.946 h=33.068
+   lifeline0 y=44.068..93.774
+   x=28.473   y=69.965    13 I  tl=27.651    "italic"
+```
+
+`L-bi`, source:
+
+```
+A -> B : **//bi//**
+```
+
+```
+   canvas 80px x 138px
+   head0 x=10 y=10 w=22.946 h=33.068
+   lifeline0 y=44.068..93.774
+   x=28.473   y=69.965    13 BI tl=12.162    "bi"
+```
+
+`L-ib`, source:
+
+```
+A -> B : //**ib**//
+```
+
+```
+   canvas 80px x 138px
+   head0 x=10 y=10 w=22.946 h=33.068
+   lifeline0 y=44.068..93.774
+   x=28.473   y=69.965    13 BI tl=12.162    "ib"
+```
+
+`L-sz`, source:
+
+```
+A -> B : <size:12>small</size>
+```
+
+```
+   canvas 97px x 137px
+   head0 x=10 y=10 w=22.946 h=33.068
+   lifeline0 y=44.068..92.412
+   x=28.473   y=68.896    12    tl=29.892    "small"
+```
+
+`L-sz18`, source:
+
+```
+A -> B : <size:18>big</size>
+```
+
+```
+   canvas 94px x 145px
+   head0 x=10 y=10 w=22.946 h=33.068
+   lifeline0 y=44.068..100.584
+   x=28.473   y=75.31     18    tl=26.784    "big"
+```
+
+`L-html`, source:
+
+```
+A -> B : <b>b</b> <i>i</i>
+```
+
+```
+   canvas 83px x 138px
+   head0 x=10 y=10 w=22.946 h=33.068
+   lifeline0 y=44.068..93.774
+   x=28.473   y=69.965    13 B  tl=-         "b"
+   x=36.874   y=69.965    13    tl=-         " "
+   x=40.254   y=69.965    13 I  tl=-         "i"
+```
+
+`L-eolb`, source:
+
+```
+A -> B : <b>to the end
+```
+
+```
+   canvas 134px x 138px
+   head0 x=10 y=10 w=22.946 h=33.068
+   lifeline0 y=44.068..93.774
+   x=28.473   y=69.965    13 B  tl=65.988    "to the end"
+```
+
+### T2. Labels: runs side by side, and spaces at a run's edge
+
+`L-mix`, source:
+
+```
+A -> B : a **b c** d
+```
+
+```
+   canvas 108px x 138px
+   head0 x=10 y=10 w=22.946 h=33.068
+   lifeline0 y=44.068..93.774
+   x=28.473   y=69.965    13    tl=-         "a"
+   x=39.146   y=69.965    13 B  tl=18.428    "b c"
+   x=60.954   y=69.965    13    tl=-         "d"
+```
+
+`L-mixi`, source:
+
+```
+A -> B : a //b c// d
+```
+
+```
+   canvas 106px x 138px
+   head0 x=10 y=10 w=22.946 h=33.068
+   lifeline0 y=44.068..93.774
+   x=28.473   y=69.965    13    tl=-         "a"
+   x=39.146   y=69.965    13 I  tl=16.796    "b c"
+   x=59.322   y=69.965    13    tl=-         "d"
+```
+
+`L-sp1`, source:
+
+```
+A -> B : **b **x
+```
+
+```
+   canvas 86px x 138px
+   head0 x=10 y=10 w=22.946 h=33.068
+   lifeline0 y=44.068..93.774
+   x=28.473   y=69.965    13 B  tl=-         "b"
+   x=40.254   y=69.965    13    tl=-         "x"
+```
+
+`L-sp2`, source:
+
+```
+A -> B : x** b**
+```
+
+```
+   canvas 86px x 138px
+   head0 x=10 y=10 w=22.946 h=33.068
+   lifeline0 y=44.068..93.774
+   x=28.473   y=69.965    13    tl=-         "x"
+   x=38.73    y=69.965    13 B  tl=-         "b"
+```
+
+`L-sp3`, source:
+
+```
+A -> B : **b** //i//
+```
+
+```
+   canvas 83px x 138px
+   head0 x=10 y=10 w=22.946 h=33.068
+   lifeline0 y=44.068..93.774
+   x=28.473   y=69.965    13 B  tl=-         "b"
+   x=36.874   y=69.965    13    tl=-         " "
+   x=40.254   y=69.965    13 I  tl=-         "i"
+```
+
+`L-seq`, source:
+
+```
+A -> B : **a**b**c**
+```
+
+```
+   canvas 90px x 138px
+   head0 x=10 y=10 w=22.946 h=33.068
+   lifeline0 y=44.068..93.774
+   x=28.473   y=69.965    13 B  tl=-         "a"
+   x=36.172   y=69.965    13    tl=-         "b"
+   x=44.167   y=69.965    13 B  tl=-         "c"
+```
+
+`L-nest`, source:
+
+```
+A -> B : **a <size:12>b</size> c**
+```
+
+```
+   canvas 96px x 138px
+   head0 x=10 y=10 w=22.946 h=33.068
+   lifeline0 y=44.068..93.774
+   x=28.473   y=69.965    13 B  tl=-         "a"
+   x=39.552   y=70.258    12 B  tl=-         "b"
+   x=50.687   y=69.965    13 B  tl=-         "c"
+```
+
+### T3. Labels: what is not a pair (`**` opening a line, an unclosed `<size>`)
+
+`L-unc`, source:
+
+```
+A -> B : **open
+```
+
+```
+   canvas 115px x 138px
+   head0 x=10 y=10 w=22.946 h=33.068
+   lifeline0 y=44.068..93.774
+   x=44.473   y=69.965    13    tl=31.226    "open"
+```
+
+`L-sp4`, source:
+
+```
+A -> B : ** **
+```
+
+```
+   canvas 98px x 138px
+   head0 x=10 y=10 w=22.946 h=33.068
+   lifeline0 y=44.068..93.774
+   x=44.473   y=69.965    13    tl=14.326    "**"
+```
+
+`L-uncs`, source:
+
+```
+A -> B : <size:12>open
+```
+
+```
+   canvas 96px x 137px
+   head0 x=10 y=10 w=22.946 h=33.068
+   lifeline0 y=44.068..92.412
+   x=28.473   y=68.896    12    tl=28.824    "open"
+```
+
+### T4. Labels: lines (`\n`) of different sizes
+
+`L-nl`, source:
+
+```
+A -> B : one\ntwo
+```
+
+```
+   canvas 91px x 156px
+   head0 x=10 y=10 w=22.946 h=33.068
+   lifeline0 y=44.068..111.48
+   x=28.473   y=69.965    13    tl=23.231    "one"
+   x=28.473   y=87.671    13    tl=22.776    "two"
+```
+
+`L-nlsz`, source:
+
+```
+A -> B : **one**\n//<size:12>two</size>//
+```
+
+```
+   canvas 92px x 155px
+   head0 x=10 y=10 w=22.946 h=33.068
+   lifeline0 y=44.068..110.118
+   x=28.473   y=69.965    13 B  tl=24.45     "one"
+   x=28.473   y=86.602    12 I  tl=19.416    "two"
+```
+
+`L-nl3`, source:
+
+```
+A -> B : a\n<size:18>b</size>\nc
+```
+
+```
+   canvas 79px x 181px
+   head0 x=10 y=10 w=22.946 h=33.068
+   lifeline0 y=44.068..135.996
+   x=28.473   y=69.965    13    tl=-         "a"
+   x=28.473   y=93.016    18    tl=-         "b"
+   x=28.473   y=112.187   13    tl=-         "c"
+```
+
+### T5. Self-message labels (`A -> A : X`)
+
+`S-b`, source:
+
+```
+A -> A : **bold**
+```
+
+```
+   canvas 82px x 151px
+   head0 x=10 y=10 w=22.946 h=33.068
+   lifeline0 y=44.068..106.774
+   x=28.473   y=69.965    13 B  tl=28.834    "bold"
+```
+
+`S-i`, source:
+
+```
+A -> A : //italic//
+```
+
+```
+   canvas 82px x 151px
+   head0 x=10 y=10 w=22.946 h=33.068
+   lifeline0 y=44.068..106.774
+   x=28.473   y=69.965    13 I  tl=27.651    "italic"
+```
+
+`S-bi`, source:
+
+```
+A -> A : **//bi//**
+```
+
+```
+   canvas 82px x 151px
+   head0 x=10 y=10 w=22.946 h=33.068
+   lifeline0 y=44.068..106.774
+   x=28.473   y=69.965    13 BI tl=12.162    "bi"
+```
+
+`S-sz`, source:
+
+```
+A -> A : <size:12>small</size>
+```
+
+```
+   canvas 82px x 150px
+   head0 x=10 y=10 w=22.946 h=33.068
+   lifeline0 y=44.068..105.412
+   x=28.473   y=68.896    12    tl=29.892    "small"
+```
+
+`S-mix`, source:
+
+```
+A -> A : a **b c** d
+```
+
+```
+   canvas 86px x 151px
+   head0 x=10 y=10 w=22.946 h=33.068
+   lifeline0 y=44.068..106.774
+   x=28.473   y=69.965    13    tl=-         "a"
+   x=39.146   y=69.965    13 B  tl=18.428    "b c"
+   x=60.954   y=69.965    13    tl=-         "d"
+```
+
+`S-sp3`, source:
+
+```
+A -> A : **b** //i//
+```
+
+```
+   canvas 82px x 151px
+   head0 x=10 y=10 w=22.946 h=33.068
+   lifeline0 y=44.068..106.774
+   x=28.473   y=69.965    13 B  tl=-         "b"
+   x=36.874   y=69.965    13    tl=-         " "
+   x=40.254   y=69.965    13 I  tl=-         "i"
+```
+
+`S-unc`, source:
+
+```
+A -> A : **open
+```
+
+```
+   canvas 93px x 151px
+   head0 x=10 y=10 w=22.946 h=33.068
+   lifeline0 y=44.068..106.774
+   x=44.473   y=69.965    13    tl=31.226    "open"
+```
+
+### T6. Notes (`note over A : X`), and a heading in a block note
+
+`N-b`, source:
+
+```
+A -> B : m
+note over A : **bold**
+```
+
+```
+   canvas 98px x 176px
+   head0 x=28.444 y=10 w=22.946 h=33.068
+   lifeline0 y=44.068..131.48
+   x=21       y=107.671   13 B  tl=28.834    "bold"
+```
+
+`N-i`, source:
+
+```
+A -> B : m
+note over A : //italic//
+```
+
+```
+   canvas 98px x 176px
+   head0 x=27.853 y=10 w=22.946 h=33.068
+   lifeline0 y=44.068..131.48
+   x=21       y=107.671   13 I  tl=27.651    "italic"
+```
+
+`N-bi`, source:
+
+```
+A -> B : m
+note over A : **//bi//**
+```
+
+```
+   canvas 90px x 176px
+   head0 x=20.108 y=10 w=22.946 h=33.068
+   lifeline0 y=44.068..131.48
+   x=21       y=107.671   13 BI tl=12.162    "bi"
+```
+
+`N-sz`, source:
+
+```
+A -> B : m
+note over A : <size:12>small</size>
+```
+
+```
+   canvas 99px x 175px
+   head0 x=28.973 y=10 w=22.946 h=33.068
+   lifeline0 y=44.068..130.118
+   x=21       y=106.602   12    tl=29.892    "small"
+```
+
+`N-mix`, source:
+
+```
+A -> B : m
+note over A : a **b c** d
+```
+
+```
+   canvas 104px x 176px
+   head0 x=34.265 y=10 w=22.946 h=33.068
+   lifeline0 y=44.068..131.48
+   x=21       y=107.671   13    tl=-         "a"
+   x=31.673   y=107.671   13 B  tl=18.428    "b c"
+   x=53.481   y=107.671   13    tl=-         "d"
+```
+
+`N-sp3`, source:
+
+```
+A -> B : m
+note over A : **b** //i//
+```
+
+```
+   canvas 91px x 176px
+   head0 x=21.595 y=10 w=22.946 h=33.068
+   lifeline0 y=44.068..131.48
+   x=21       y=107.671   13 B  tl=-         "b"
+   x=29.401   y=107.671   13    tl=-         " "
+   x=32.781   y=107.671   13 I  tl=-         "i"
+```
+
+`N-unc`, source:
+
+```
+A -> B : m
+note over A : **open
+```
+
+```
+   canvas 107px x 176px
+   head0 x=37.64 y=10 w=22.946 h=33.068
+   lifeline0 y=44.068..131.48
+   x=37       y=107.671   13    tl=31.226    "open"
+```
+
+`N-h2`, source:
+
+```
+A -> B : m
+note over A
+== Heading
+body
+end note
+```
+
+```
+   canvas 115px x 196px
+   head0 x=45.458 y=10 w=22.946 h=33.068
+   lifeline0 y=44.068..151.91
+   x=21       y=109.809   15 B  tl=62.862    "Heading"
+   x=21       y=128.101   13    tl=30.485    "body"
+```
+
+### T7. Participant names (`participant "X" as P`)
+
+`P-b`, source:
+
+```
+participant "**bold**" as P
+P -> B : m
+```
+
+```
+   canvas 99px x 138px
+   head0 x=10 y=10 w=45.052 h=33.068
+   lifeline0 y=44.068..93.774
+   x=17       y=31.966    14 B  tl=31.052    "bold"
+```
+
+`P-i`, source:
+
+```
+participant "//italic//" as P
+P -> B : m
+```
+
+```
+   canvas 97px x 138px
+   head0 x=10 y=10 w=43.778 h=33.068
+   lifeline0 y=44.068..93.774
+   x=17       y=31.966    14 I  tl=29.778    "italic"
+```
+
+`P-bi`, source:
+
+```
+participant "**//bi//**" as P
+P -> B : m
+```
+
+```
+   canvas 82px x 138px
+   head0 x=10 y=10 w=27.097 h=33.068
+   lifeline0 y=44.068..93.774
+   x=17       y=31.966    14 BI tl=13.097    "bi"
+```
+
+`P-sz`, source:
+
+```
+participant "<size:12>small</size>" as P
+P -> B : m
+```
+
+```
+   canvas 97px x 138px
+   head0 x=10 y=12.724 w=43.892 h=30.344
+   lifeline0 y=44.068..93.774
+   x=17       y=32.552    12    tl=29.892    "small"
+```
+
+`P-mix`, source:
+
+```
+participant "a **b c** d" as P
+P -> B : m
+```
+
+```
+   canvas 111px x 138px
+   head0 x=10 y=10 w=57.589 h=33.068
+   lifeline0 y=44.068..93.774
+   x=17       y=31.966    14    tl=-         "a"
+   x=28.494   y=31.966    14 B  tl=19.845    "b c"
+   x=51.979   y=31.966    14    tl=-         "d"
+```
+
+`P-sp3`, source:
+
+```
+participant "**b** //i//" as P
+P -> B : m
+```
+
+```
+   canvas 84px x 138px
+   head0 x=10 y=10 w=30.299 h=33.068
+   lifeline0 y=44.068..93.774
+   x=17       y=31.966    14 B  tl=-         "b"
+   x=26.047   y=31.966    14    tl=-         " "
+   x=29.687   y=31.966    14 I  tl=-         "i"
+```
+
+`P-unc`, source:
+
+```
+participant "**open" as P
+P -> B : m
+```
+
+```
+   canvas 117px x 138px
+   head0 x=10 y=10 w=63.628 h=33.068
+   lifeline0 y=44.068..93.774
+   x=33       y=31.966    14    tl=33.628    "open"
+```
+
+`P-sp4`, source:
+
+```
+participant "** **" as P
+P -> B : m
+```
+
+```
+   canvas 99px x 138px
+   head0 x=10 y=10 w=45.428 h=33.068
+   lifeline0 y=44.068..93.774
+   x=33       y=31.966    14    tl=15.428    "**"
+```
+
+### T8. Multi-line participant displays (`participant c1 [` ... `]`)
+
+`D-plain`, source:
+
+```
+participant c1 [
+first line
+second line
+]
+c1 -> B : m
+```
+
+```
+   canvas 142px x 176px
+   head0 x=10 y=10 w=88.466 h=52.136
+   lifeline0 y=63.136..112.842
+   x=27.542   y=31.966    14    tl=53.382    "first line"
+   x=17       y=51.034    14    tl=74.466    "second line"
+```
+
+`D-h1`, source:
+
+```
+participant c1 [
+= Heading one
+body
+]
+c1 -> B : m
+```
+
+```
+   canvas 182px x 187px
+   head0 x=10 y=10 w=127.966 h=57.584
+   lifeline0 y=68.584..118.29
+   x=17       y=36.242    18 B  tl=113.966   "Heading one"
+   x=57.568   y=56.482    14    tl=32.83     "body"
+```
+
+`D-h2`, source:
+
+```
+participant c1 [
+== Heading two
+//<size:12>[Tech]</size>//
+]
+c1 -> B : m
+```
+
+```
+   canvas 168px x 176px
+   head0 x=10 y=10 w=114.744 h=52.136
+   lifeline0 y=63.136..112.842
+   x=17       y=34.104    16 B  tl=100.744   "Heading two"
+   x=51.7     y=51.62     12 I  tl=31.344    "[Tech]"
+```
+
+`D-h3`, source:
+
+```
+participant c1 [
+=== Heading three
+body
+]
+c1 -> B : m
+```
+
+```
+   canvas 175px x 179px
+   head0 x=10 y=10 w=120.906 h=53.498
+   lifeline0 y=64.498..114.204
+   x=17       y=33.035    15 B  tl=106.906   "Heading three"
+   x=54.038   y=52.396    14    tl=32.83     "body"
+```
+
+`D-title`, source:
+
+```
+participant c1 [
+== Name ==
+body
+]
+c1 -> B : m
+```
+
+```
+   canvas 114px x 176px
+   head0 x=10 y=10 w=60.76 h=52.136
+   lifeline0 y=63.136..112.842
+   x=20.64    y=31.466    14    tl=39.48     "Name"
+   x=23.965   y=51.034    14    tl=32.83     "body"
+```
+
+`D-st`, source:
+
+```
+participant c1 <<container>> [
+== Name
+//<size:12>[Tech]</size>//
+]
+c1 -> B : m
+```
+
+```
+   canvas 140px x 215px
+   head0 x=10 y=10 w=86.562 h=71.204
+   lifeline0 y=82.204..131.91
+   x=17       y=31.966    14 I  tl=72.562    "«container»"
+   x=29.721   y=53.172    16 B  tl=47.12     "Name"
+   x=37.609   y=70.688    12 I  tl=31.344    "[Tech]"
+```
+
+`D-sthide`, source:
+
+```
+hide stereotype
+participant c1 <<container>> [
+== Name
+//<size:12>[Tech]</size>//
+]
+c1 -> B : m
+```
+
+```
+   canvas 115px x 176px
+   head0 x=10 y=10 w=61.12 h=52.136
+   lifeline0 y=63.136..112.842
+   x=17       y=34.104    16 B  tl=47.12     "Name"
+   x=24.888   y=51.62     12 I  tl=31.344    "[Tech]"
+```
+
+`D-actor`, source:
+
+```
+actor c1 [
+== Name
+//<size:12>[Tech]</size>//
+]
+c1 -> B : m
+```
+
+```
+   canvas 158px x 116px
+   x=6        y=82.604    16 B  tl=47.12     "Name"
+   x=6        y=100.12    12 I  tl=31.344    "[Tech]"
+```
+
+`D-db`, source:
+
+```
+database c1 [
+== Name
+//<size:12>[Tech]</size>//
+]
+c1 -> B : m
+```
+
+```
+   canvas 178px x 98px
+   x=16       y=47.104    16 B  tl=47.12     "Name"
+   x=16       y=64.62     12 I  tl=31.344    "[Tech]"
+```
+
+### T9. Box titles (`box "X"`)
+
+`B-nl`, source:
+
+```
+box "Title\n<size:12>[container]</size>"
+participant A
+end box
+A -> B : m
+```
+
+```
+   canvas 155px x 187px
+   head0 x=49.406 y=49.05 w=22.946 h=33.068
+   lifeline0 y=83.118..132.824
+   x=28       y=24.897    13 B  tl=27.992    "Title"
+   x=28       y=41.534    12 B  tl=65.757    "[container]"
+```
+
+`B-b`, source:
+
+```
+box "**bold** //it//"
+participant A
+end box
+A -> B : m
+```
+
+```
+   canvas 131px x 171px
+   head0 x=37.064 y=32.706 w=22.946 h=33.068
+   lifeline0 y=66.774..116.48
+   x=28       y=24.897    13 B  tl=28.834    "bold"
+   x=56.834   y=24.897    13 B  tl=-         " "
+   x=60.214   y=24.897    13 BI tl=8.86      "it"
+```
+
+
+### T10. burl-ff's answers (bullets everywhere, `\n` in notes and names, heading order 3, NBSP runs), and an NBSP at a run's edge
+
+`q1`-`t5` are burl-ff's probes (plantuml.burl note 38, `creole-spec-break-2026-10-16.tar.gz`, sha256 `4ac6008a…6d57`), read here with this area's extractor. `n1`-`n3` are burl-44's, 2026-10-16. U+00A0 is written `<NBSP>`.
+
+`q1`, source:
+
+```
+!pragma teoz true
+participant A
+note over A : one\ntwo
+```
+
+```
+   head0 x=25.643 y=10 w=22.946 h=33.068
+   lifeline0 y=44.068..117.48
+   x=21       y=75.965    13    tl=23.231    "one"
+   x=21       y=93.671    13    tl=22.776    "two"
+   shapes: 
+```
+
+`q2`, source:
+
+```
+!pragma teoz true
+participant "one\ntwo" as P
+participant B
+P -> B : x
+```
+
+```
+   head0 x=10 y=10 w=39.018 h=52.136
+   lifeline0 y=63.136..112.842
+   x=17       y=31.966    14    tl=25.018    "one"
+   x=17.245   y=51.034    14    tl=24.528    "two"
+   x=17       y=134.808   14    tl=25.018    "one"
+   x=17.245   y=153.876   14    tl=24.528    "two"
+   shapes: 
+```
+
+`q3`, source:
+
+```
+!pragma teoz true
+participant P [
+**open
+* item
+plain
+]
+participant B
+P -> B : x
+```
+
+```
+   head0 x=10 y=10 w=63.628 h=71.204
+   lifeline0 y=82.204..131.91
+   x=33       y=31.966    14    tl=33.628    "open"
+   x=32.988   y=51.034    14    tl=29.652    "item"
+   x=25.644   y=70.102    14    tl=32.34     "plain"
+   x=33       y=153.876   14    tl=33.628    "open"
+   x=32.988   y=172.944   14    tl=29.652    "item"
+   x=25.644   y=192.012   14    tl=32.34     "plain"
+   shapes: rect x="26" y="26.068" width="3.5" height="3.5" fill="#000"/ ellipse cx="26.488" cy="47.636" rx="2.5" ry="2.5" fill="#000"/ 
+```
+
+`b2`, source:
+
+```
+!pragma teoz true
+participant A
+participant B
+A -> B : *open
+```
+
+```
+   head0 x=10 y=10 w=22.946 h=33.068
+   lifeline0 y=44.068..93.774
+   x=40.473   y=69.965    13    tl=31.226    "open"
+   shapes: ellipse cx="33.973" cy="66.274" rx="2.5" ry="2.5" fill="#000"/ 
+```
+
+`b3`, source:
+
+```
+!pragma teoz true
+participant A
+participant B
+A -> B : * open
+```
+
+```
+   head0 x=10 y=10 w=22.946 h=33.068
+   lifeline0 y=44.068..93.774
+   x=40.473   y=69.965    13    tl=31.226    "open"
+   shapes: ellipse cx="33.973" cy="66.274" rx="2.5" ry="2.5" fill="#000"/ 
+```
+
+`b9`, source:
+
+```
+!pragma teoz true
+participant A
+participant B
+box "**open"
+participant A
+end box
+A -> B : x
+```
+
+```
+   head0 x=10 y=32.706 w=23.1 h=33.068
+   lifeline0 y=66.774..116.48
+   x=67.1     y=24.897    13 B  tl=32.851    "open"
+   shapes: rect x="60.1" y="18.706" width="3.5" height="3.5" fill="#000"/ 
+```
+
+`h1`, source:
+
+```
+!pragma teoz true
+participant A
+participant B
+note over A
+= h1
+== h2
+=== h3
+==== h4
+body
+end note
+```
+
+```
+   head0 x=29.27 y=10 w=22.946 h=33.068
+   lifeline0 y=44.068..180.132
+   x=21       y=80.241    17 B  tl=21.292    "h1"
+   x=21       y=101.257   15 B  tl=18.788    "h2"
+   x=21       y=120.618   14 B  tl=17.535    "h3"
+   x=21       y=138.617   13 I  tl=14.69     "h4"
+   x=21       y=156.323   13    tl=30.485    "body"
+   shapes: 
+```
+
+`t5`, source:
+
+```
+!pragma teoz true
+participant A
+participant B
+A -> B : x** **y
+```
+
+```
+   head0 x=10 y=10 w=22.946 h=33.068
+   lifeline0 y=44.068..93.774
+   x=35.35    y=69.965    13 B  tl=-         "<NBSP>"
+   x=38.73    y=69.965    13    tl=-         "y"
+   shapes: 
+```
+
+`s5`, source:
+
+```
+!pragma teoz true
+participant A
+participant B
+A -> B : x**   **y
+```
+
+```
+   head0 x=10 y=10 w=22.946 h=33.068
+   lifeline0 y=44.068..93.774
+   x=35.35    y=69.965    13 B  tl=10.14     "<NBSP><NBSP><NBSP>"
+   x=45.49    y=69.965    13    tl=-         "y"
+   shapes: 
+```
+
+`n1`, source:
+
+```
+A -> B : x**b<NBSP>**y
+```
+
+```
+   x=28.473   y=69.965    13    tl=-         "x"
+   x=35.35    y=69.965    13 B  tl=11.781    "b<NBSP>"
+   x=47.131   y=69.965    13    tl=-         "y"
+```
+
+`n2`, source:
+
+```
+A -> B : x**<NBSP>b**y
+```
+
+```
+   x=28.473   y=69.965    13    tl=-         "x"
+   x=35.35    y=69.965    13 B  tl=11.781    "<NBSP>b"
+   x=47.131   y=69.965    13    tl=-         "y"
+```
+
+`n3`, source:
+
+```
+A -> B : x**b **y
+```
+
+```
+   x=28.473   y=69.965    13    tl=-         "x"
+   x=35.35    y=69.965    13 B  tl=-         "b"
+   x=47.131   y=69.965    13    tl=-         "y"
+```
+
+
+## Where burl differs
+
+At `669c396f`, before RND-2 draws anything:
+
+| form | 1.2026.8 | burl | status |
+|---|---|---|---|
+| `**`, `<size>`, `<b>`, `<i>`, a bullet line, in a label, note or participant name | drawn as S1-S7 | refused by name ("creole or an escape in a label / note / participant name") | CR-1 and CR-2 draw labels; CR-4 draws notes |
+| a multi-line display `[ … ]` | drawn as S5, S7 and S8 | refused ("a multi-line participant name") | CR-3 |
+| `//italic//` in a label | italic | **drawn as written, slashes included: wrong** | creolegap refuses it; CR-1 and CR-2 draw it |
+| `\n<size:12>` in a box title | two lines, the second 12 pt | **drawn as written, 288 wide: wrong** | creolegap refuses it; CR-4 draws it |
+| `\n` in a label, plain | lines as S5 | drawn, matching (T4 `L-nl`) | unchanged |
+| bold italic | its own face (S3) | not drawn | refused until measured |
+| bullets, numbered lists, rules | as G2 | refused | outside C4's subset |
+
+**Text art** keeps refusing every creole form. Its oracle is 1.2026.3,
+whose text art draws `//W//` as written (09's creolegap transcript), and
+drawing creole there is a separate slice (note 529, ruled 2026-10-16).
+
+## Open questions
+
+1. **The bold italic face** (S3). Settle it by reading `FontConfiguration`
+   and the oracle's `fonts.conf` for the bold italic slot, then measuring
+   a dozen strings.
+2. **The `<U+…>` and `&#…;` forms** C4's legend writes are RND-3's
+   (the legend table), not this area's.
+
+Answered on 2026-10-16 by burl-ff's probes (T10), and folded in above:
+bullets in displays and box titles (G2), `\n` in notes and names (G1),
+and heading order 3 (G6).

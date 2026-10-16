@@ -40,6 +40,7 @@ says `UNMEASURED` and a feature scenario for it is tagged `@unmeasured`.
 | `08-layout.md` | the layout model: column assignment, x-spacing, y-flow, activation geometry, note and group extents, footbox, text wrapping under `maxMessageSize` |
 | `09-errors-and-refusal.md` | what the oracle rejects (exit 200), what it reclassifies, what it silently accepts, and the refusal rules burl keeps that the oracle does not |
 | `10-text-drawing.md` | inside one text run, in the PDF and PNG: Java2D's shape-or-not gate, HarfBuzz with kern and liga off, composition, `ccmp`, `mark`/`mkmk`, bold and italic, and the PDF's departure (ruling M) |
+| `11-creole.md` | the creole markup inside a text, in the subset C4 uses: bold, italic, `<size>`, `\n`, `==` headings; how each run is emitted and measured, line by line, in labels, notes, participant names, multi-line displays and box titles |
 
 ## The template every document follows
 
