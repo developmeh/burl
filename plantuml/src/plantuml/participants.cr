@@ -460,7 +460,10 @@ module PlantUML
           "no such colour; the reference implementation rejects the line")
         return true
       end
-      label = m[1]? || m["bare"]?.try(&.strip) || ""
+      # An unquoted label is trimmed as Java's `trim` trims, of characters
+      # up to U+0020: `box = h<U+00A0>` keeps its NBSP (burl-ff's CR-4
+      # pass, 2026-10-16), as the quoted form does.
+      label = m[1]? || m["bare"]?.try(&.strip { |c| c.ord <= 0x20 }) || ""
       @box = Box.new(label, color, m["stereo"]?.try(&.[2..-3]), @box, number)
       true
     end

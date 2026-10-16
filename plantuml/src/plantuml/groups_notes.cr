@@ -32,10 +32,16 @@ module PlantUML
     # as a message's and a ref's are recorded. The oracle accepts it on
     # every note form and wraps the drawn note in an `<a href>` (T114).
     getter url : String?
+    # Whether the note was written as a block (`note over A` ... `end
+    # note`), whose lines are its text's real line breaks alone: a `\n`
+    # written in a block's line is text in 1.2026.8, not a break (burl-ff's
+    # CR-4 pass, 2026-10-16), where in `note over A : a\nb` it breaks.
+    getter? block : Bool
 
     def initialize(@line_number, @source, @position, @shape,
                    @participants, @text, @color = nil, @stereotype = nil,
-                   @merged = false, @body_lines = 1, @url = nil, @parallel = false, @vmerge = false)
+                   @merged = false, @body_lines = 1, @url = nil, @parallel = false, @vmerge = false,
+                   @block = false)
     end
 
     # False only for a block note with no body lines, which the oracle
@@ -455,7 +461,7 @@ module PlantUML
       targets.each { |t| touch(t, number) }
       @elements << Note.new(number, raw, position, note_shape(style), targets, body,
         m["color"]?, m["stereo1"]? || m["stereo2"]?, !!(m["amp"]? || m["slash"]?), count, m["url"]?,
-        parallel: !!m["amp"]?, vmerge: !!m["slash"]?)
+        parallel: !!m["amp"]?, vmerge: !!m["slash"]?, block: !!block)
       index
     end
 

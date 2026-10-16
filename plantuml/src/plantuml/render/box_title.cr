@@ -22,6 +22,11 @@ module PlantUML::Render
       # `a\\n b` is one line in 1.2026.8, drawn `a\\n b`; split at its `\n`
       # it would be two.
       raise Refused.new("creole or an escape in a box title", at) if label.includes?("\\\\")
+      # A `~` escape (`~**not**` draws `**not**` as written, in bold): read
+      # by no run here, so a title with one is refused rather than split
+      # around it (burl-ff's CR-4 pass, 2026-10-16). The pattern is
+      # `box_title_creole?`'s own.
+      raise Refused.new("creole or an escape in a box title", at) if label.matches?(/~[^A-Za-z0-9~\s|]/)
       label.split(/\\n|\n/).map do |l|
         Creole.pieces(l, size, "box title", at, headings: true, bold: true, escape: ->DiagramChecks.box_title_creole?(String))
       end

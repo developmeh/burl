@@ -9,7 +9,9 @@ require "./svg_geometry"
 # box titles and their blanks (`t*` are burl-p8's, plantuml.burl note
 # 36), `place-p2-*` each form in a box title and five kinds of note,
 # `place-q-*` a note's edge cases, `place-eq-*` a line of `=`s in either,
-# `place-hn-*` a heading with an NBSP at an end, which it keeps.
+# `place-hn-*` a heading with an NBSP at an end, which it keeps,
+# `place-ff-boxu31` the same in an unquoted box title (burl-ff's CR-4
+# pass, plantuml.burl note 38, `cr4-break-2026-10-16.tar.gz`).
 module CreolePlacesSpec
   DIR = Path[__DIR__, "fixtures", "render", "o8"]
 
@@ -32,7 +34,7 @@ end
 
 describe "creole in a box title and a note" do
   it "has the fixtures it was measured on" do
-    CreolePlacesSpec.names.size.should eq(142)
+    CreolePlacesSpec.names.size.should eq(143)
   end
 
   CreolePlacesSpec.names.each do |name|
@@ -70,6 +72,13 @@ describe "creole in a box title and a note" do
     # again (`== h<b>x</b>` draws `x` at 17 in a note), nesting unmeasured.
     {"A -> B : m\nnote over A : == h<b>x</b>", "creole inside a heading in a note", 3},
     {"box \"x\\n== h<b>b</b>\"\nparticipant A\nend box\nA -> B : m", "creole inside a heading in a box title", 2},
+    # burl-ff's CR-4 pass: a `~` escape, which 1.2026.8 reads (`~**not**`
+    # draws `**not**`, bold), quoted and unquoted; and a `\n` in a block
+    # note's line, which is text in 1.2026.8, not a break.
+    {"box \"~**not**\"\nparticipant A\nend box\nA -> B : m", "creole or an escape in a box title", 2},
+    {"box ~**not**\nparticipant A\nend box\nA -> B : m", "creole or an escape in a box title", 2},
+    {"A -> B : m\nnote right\na\\nb\nend note", "creole or an escape in a note", 3},
+    {"note over A\n= Title\na\\nb\nend note\nA -> B : m", "creole or an escape in a note", 2},
     # A rule with a title in a note, where a display reads a heading.
     {"A -> B : m\nnote over A : ====x y====", "creole strike-through, a heading or a separator in a note", 3},
   }.each do |(body, construct, line)|

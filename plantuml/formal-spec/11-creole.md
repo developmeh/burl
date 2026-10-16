@@ -274,7 +274,12 @@ glyph kind each line centred on the lifeline (T11: `*-v9`, `*-w1`).
   elsewhere (`DiagramChecks.box_title_creole?`, creolegap): a run's text
   left once the subset is read is refused only by that rule, so `a # b`,
   `C:\dir` and `a < b > c` stay drawn as written.
-- Not drawn, by name: bold italic, a bullet, a rule (`====`), `\\`
+- An unquoted title is trimmed as Java's `trim` trims, of characters up
+  to U+0020 alone: `box = h<U+00A0>` keeps its NBSP, as the quoted form
+  does (burl-ff's CR-4 pass, 2026-10-16).
+- Not drawn, by name: a `~` escape (`~**not**` draws `**not**` as
+  written, bold, which no run here reads; burl-ff's CR-4 pass), bold
+  italic, a bullet, a rule (`====`), `\\`
   (`a\\n b` is one line to 1.2026.8, drawn as written; split at its `\n`
   it would be two), and every form `box_title_creole?` reads.
 
@@ -282,6 +287,11 @@ glyph kind each line centred on the lifeline (T11: `*-v9`, `*-w1`).
 - Its lines are read as a label's (S1-S6), with headings (G6), at 13 pt,
   left-aligned at the text's left, each as tall as its runs (S5): a 20-pt
   line moves the next 25.19 down (`q04`).
+- **A block note's lines are its real line breaks alone**: a `\n`
+  written in a block's line is text in 1.2026.8, not a break, where in
+  `note over A : a\nb` it breaks. Read as text, it is an escape and
+  refused by name; until CR-4 the shard broke it there, a wrong picture
+  in every block note on master (burl-ff's CR-4 pass, 2026-10-16).
 - A note whose lines are all plain is drawn as before, as written (05
   D25, u59, the tab rule). Creole beside a tab, under `wrapWidth` and
   under `defaultTextAlignment center` is unmeasured and refused by name.

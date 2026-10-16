@@ -20,6 +20,13 @@ module PlantUML::Render
       ls.map { |l| Heads::Line.name(Creole.pieces(l == BLANK ? "" : l, size, "note", ln, headings: true), ctx.measure) }
     end
 
+    # A note's text as lines: a block's at its line breaks alone, where its
+    # `\n` is text (and refused as an escape), a one-line note's at `\n`
+    # too (`Note#block?`).
+    def self.split(note : Note) : Array(String)
+      note.block? ? note.text.split('\n') : note.text.split(/\\n|\n/)
+    end
+
     def self.creole_line?(l : String) : Bool
       Creole.markup?(l) || heading?(l)
     end
@@ -39,7 +46,7 @@ module PlantUML::Render
       # separators (`--`, `..`, a line of `=`s, which `heading?` is not),
       # and a heading after a blank, which the oracle reads by its own rule
       # (` = h` is a heading, ` ==` text), are refused.
-      note.text.split(/\\n|\n/).each do |l|
+      NoteTile.split(note).each do |l|
         heading = heading?(l)
         # `====x y====` and `=== h====` are a rule with a title in a note
         # (a heading in a display; 1.2026.8, 2026-10-16).

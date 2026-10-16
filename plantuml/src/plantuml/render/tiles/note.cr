@@ -75,7 +75,7 @@ module PlantUML::Render
     # `&#160;` runs, 3.38 wide, and an outline 24 x 45).
     def lines : Array(String)
       return [] of String if @note.text.empty?
-      @note.text.split(/\\n|\n/).map { |l| l.empty? ? BLANK : l }
+      NoteTile.split(@note).map { |l| l.empty? ? BLANK : l }
     end
 
     BLANK = "\u00A0"
