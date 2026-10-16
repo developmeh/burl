@@ -268,7 +268,7 @@ module PlantUML::Render
     # 2026-10-11, 1.2026.3 and 1.2026.8).
     def self.draw(l : Draw::Prims, participant : Participant, box : Rect, texts : Array(TextRun), foot : Bool, p : Paints, style : ActorStyle = ActorStyle::Stickman) : Nil
       kind, st = participant.kind, participant.stereotype
-      head = p.head(kind, st)
+      head = p.head(kind, st, participant.color)
       text = -> do
         texts.each do |run|
           if run.italic

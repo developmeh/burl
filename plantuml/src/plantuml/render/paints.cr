@@ -52,9 +52,13 @@ module PlantUML::Render
 
     # ---- heads
 
-    def head(kind : ParticipantKind, stereotype : String?) : DL::Paint
+    # A participant's own colour (`participant A #red`) is its fill, over
+    # its kind's and its stereotype's skinparam (08 §8.2, T178;
+    # `Participant.getUsedStyles`: `eventuallyOverride(getColors())`).
+    def head(kind : ParticipantKind, stereotype : String?, colour : String? = nil) : DL::Paint
       k = kind.to_s.downcase
-      DL::Paint.new(fill: @skin.colour!(k, S::FILL, stereotype),
+      fill = colour.try { |c| @skin.mono(Colour.parse(c, "a participant's colour")) } || @skin.colour!(k, S::FILL, stereotype)
+      DL::Paint.new(fill: fill,
         stroke: stroke(k, width(k, stereotype), dash(@skin.dash(k, stereotype)), stereotype))
     end
 
