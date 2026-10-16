@@ -48,6 +48,14 @@ Ctrl/Cmd+Z undoes the last delete, create, rename, move or archive. Ctrl/Cmd+Shi
 
 Right-click a row and choose **Archive**. burl asks first, because the note moves under a single **Archive** section at the top of the tree and becomes read-only. Archiving a note makes only that note read-only; its children stay editable. Drag a note out of the Archive to restore it. Searches skip archived notes unless you turn on the `archived` toggle (see [search](search.md)).
 
+## Stable ids and history
+
+Right-click a note, choose **Copy reference** > **as link**, and paste: you get `burl://note/<id>`, where `<id>` is a 32-character stable id. Rename that note and move it under another parent, and the link still opens it, because the id never changes. Every line of a note has an id too, and a copy of the notebook keeps all of them, which is how an imported copy lines up with yours. Ids also appear in `[[Title::<id>]]` links and `![[Title::<line id>|label]]` embeds (see [links](links.md#link-to-a-note)), in `burl-backend export` output, and as the NOTE argument of `burl-backend guidance`.
+
+Every save that changes the notebook records a checkpoint, an earlier state of the whole notebook, and burl thins checkpoints as they age. This matters when you import an old copy: a copy that split off before your oldest kept checkpoint is refused (see [bring changes back](export-and-sync.md#bring-changes-back)). burl also takes a snapshot just before a note is deleted or a copy is imported, and archiving a note drops its older versions. burl keeps these earlier states for its own merges; the app has no command that goes back to one.
+
+[The merkle merge, as a working model](https://developmeh.com/merkle-merge-explainer.html) shows how a merge works. [How burl stores a notebook](../how-burl-stores-a-notebook.html) gives burl's exact bytes, the numbers and the thinning schedule; open it in a browser from a checkout of the repository.
+
 ## Note format and icon
 
 Right-click a row and choose **Format:** to pick plain, markdown, todotxt (the menu's name for todo.txt), richtext or code. See [writing](writing.md) for what each does.
@@ -69,5 +77,7 @@ A `read-only` chip in the footer means the selected note is archived, the file w
 - How do I move or reorder notes?
 - Can I undo a delete?
 - What does Archive do, and how do I get a note back?
+- What is a stable id, and how do I copy a link to a note?
+- How long does burl keep earlier states of my notebook?
 - Why does the footer say `read-only`?
 - What is the `.burl` file?

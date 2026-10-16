@@ -2,7 +2,7 @@
 
 What burl can do, for people who use it. Each page is a short overview of one area, enough to know a feature exists or to search for it. Step-by-step recipes are in [docs/how-to/](../how-to/). The window's parts (tree pane, body, context column, footer) are named in [Notebooks and the note tree](notebooks-and-tree.md#the-parts-of-the-window).
 
-- [Notebooks and the note tree](notebooks-and-tree.md): the `.burl` file, the parts of the window, creating and organizing notes, undo, archive.
+- [Notebooks and the note tree](notebooks-and-tree.md): the `.burl` file, the parts of the window, creating and organizing notes, undo, archive, stable ids and history.
 - [Writing in a note](writing.md): the body editor, markdown, rich text, tables, multiple carets.
 - [Links, embeds and citations](links.md): wiki links, backlinks, embedding one note or line in another.
 - [Attachments and pictures](attachments.md): attaching files to notes and showing images inline.

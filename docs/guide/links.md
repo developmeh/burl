@@ -8,7 +8,7 @@ How to link one note to another, quote a line from another note, and see what li
 
 Type `[[`. A picker drops down listing notes ranked by your text; Up and Down move, Enter accepts and Escape dismisses. When no note has exactly that title, the picker also offers to create one. The result is a wiki link such as `[[Storage engine]]`; `[[Storage engine|the notes]]` shows "the notes" instead. Links work inside code too.
 
-Pick from the picker and burl writes a stable form, `[[Storage engine::<id>]]`, where `<id>` is the note's own identifier, so the link keeps pointing at the note after it is renamed.
+Pick from the picker and burl writes a stable form, `[[Storage engine::<id>]]`, where `<id>` is the note's own identifier, so the link keeps pointing at the note after it is renamed. See [stable ids](notebooks-and-tree.md#stable-ids-and-history).
 
 Click a link, or put the caret in it and press Ctrl/Cmd+Enter, to follow it. Alt+Left goes back. Links to web addresses open in your browser.
 

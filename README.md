@@ -91,7 +91,7 @@ Ctrl/Cmd means Cmd on macOS and Ctrl elsewhere. Keys depend on where focus is; F
 
 ## Features
 
-- [Notebooks and the note tree](docs/guide/notebooks-and-tree.md): the `.burl` file, the parts of the window, organizing notes, undo, archive.
+- [Notebooks and the note tree](docs/guide/notebooks-and-tree.md): the `.burl` file, the parts of the window, organizing notes, undo, archive, stable ids and history.
 - [Writing in a note](docs/guide/writing.md): the body editor, markdown, rich text, tables.
 - [Links, embeds and citations](docs/guide/links.md): wiki links, backlinks, embedding one note in another.
 - [Attachments and pictures](docs/guide/attachments.md): files on notes, images inline.
