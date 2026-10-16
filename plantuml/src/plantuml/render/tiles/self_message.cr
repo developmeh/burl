@@ -37,6 +37,9 @@ module PlantUML::Render
     # lifeline at the tile's bottom).
     alias RowHook = Context, SelfMessageTile -> Nil
     ROW_HOOKS = [] of RowHook
+    # `MessageTile#cut_floor`: the bottom of the row a note against this
+    # self-message makes (A13c).
+    property cut_floor : Float64? = nil
 
     def shifts(ctx : Context) : {Float64, Float64, Float64, Float64}
       start = loop = reach = back = 0.0

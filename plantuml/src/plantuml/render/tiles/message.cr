@@ -23,6 +23,11 @@ module PlantUML::Render
     GAP_HOOKS = [] of GapHook
     ROW_HOOKS = [] of RowHook
     class_property? accepts_activation = false
+    # The bottom of the row a note against this message makes, on the
+    # body, when that row is taller than the message (A13c): a `!!` on the
+    # message cuts the lifeline there. Set by the row before it places
+    # the message.
+    property cut_floor : Float64? = nil
 
     ARROW_PADDING_X = 24.0 # A5: label padding 7 + 7, plus arrowDeltaX 10
     TILE_EXTRA      = 14.0 # A5: a message tile is lh + 14 (T5, T6)

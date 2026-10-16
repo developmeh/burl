@@ -207,7 +207,9 @@ module PlantUML::Render
         c.extent(ctx, first_pass)
       when NoteTile, RefTile, DividerTile, DelayTile
         c.extent(ctx)
-      when AttachedRow
+      when AttachedRow, StackedRow
+        # A note above or below a message frames with it: the wrapper's
+        # `getMinX`/`getMaxX` are the message's and the note's (A13b, t14).
         spans = c.children.compact_map { |m| child_span(ctx, m, from, first_pass) }
         {spans.min_of(&.[0]), spans.max_of(&.[1])}
       end
@@ -428,7 +430,7 @@ module PlantUML::Render
           # `CommunicationTileNoteLeft`: a note on a message's left reaches
           # left of its leftmost end.
           c.children.each do |n|
-            next unless n.is_a?(NoteTile) && n.note.position.left?
+            next unless n.is_a?(NoteTile) && n.attached_left?
             anchor = n.anchor(ctx)
             x.at_least_x(anchor.index, XSolver::Anchor::Centre) do
               anchor.centre + (ctx.columns[prev].centre + margin - n.extent(ctx).not_nil![0])

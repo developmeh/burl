@@ -97,6 +97,11 @@ module PlantUML::Render
     # ---- lifelines, bars, crosses
 
     getter lifeline : DL::Paint { DL::Paint.new(stroke: stroke("lifeline", 0.5, [5.0, 5.0])) }
+    # The dashed line from a message to a note above or below it
+    # (`CommunicationTileNoteBottomTopAbstract.drawLine`, `:96-103 @
+    # 149874a`): the sequence diagram's `LineColor`, `UStroke(2, 2, 1)`.
+    # No skinparam reaches it here; the ones that would are refused (A13b).
+    getter note_connector : DL::Paint { DL::Paint.new(stroke: DL::Stroke.new("#181818", 1.0, [2.0, 2.0])) }
     getter delay : DL::Paint { DL::Paint.new(stroke: stroke("delay", 0.5, [1.0, 4.0])) }
     # The lifeline's hit box keeps its black under monochrome: the oracle
     # writes it unmapped (it is never seen; fill-opacity 0).
