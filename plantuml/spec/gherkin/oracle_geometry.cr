@@ -83,7 +83,21 @@ class OracleGeometry < GeometrySteps::Geometry
   @prims = [] of Prim
   @last_lifeline : Float64? = nil
 
-  def initialize(@svg, @diagram, skin : PlantUML::Render::Skin? = nil)
+  # `page`: read one page of a `newpage` diagram (0-based), whose SVG holds
+  # only that page: what the reader counts and ranks from the diagram (its
+  # messages and returns, notes, groups, delays) is then that page's, the
+  # elements between its `newpage` lines. Columns stay the whole diagram's:
+  # every page draws every head (plan 318 lane-puml-f1pages, 2026-10-16).
+  @first = 0
+  @last = 0
+
+  def initialize(@svg, @diagram, skin : PlantUML::Render::Skin? = nil, page : Int32? = nil)
+    breaks = @diagram.elements.each_index.select { |i| @diagram.elements[i].is_a?(PlantUML::Newpage) }.to_a
+    starts = [0] + breaks.map(&.+(1))
+    ends = breaks + [@diagram.elements.size]
+    p = page || 0
+    raise Failure.new("page #{p}: the diagram has #{starts.size}") unless p < starts.size
+    @first, @last = page ? {starts[p], ends[p]} : {0, @diagram.elements.size}
     @skin = skin || PlantUML::Render::Skin.for(@diagram)
     collect(@svg, "")
   end
@@ -448,11 +462,23 @@ class OracleGeometry < GeometrySteps::Geometry
   # messages alone could balance a merged `&` pair against a return and
   # hand message 2 the return's arrow (burl-ff, 2026-10-04).
   private def drawn_elements : Array(PlantUML::Element)
-    @diagram.elements.select { |el| el.is_a?(PlantUML::Message) || el.is_a?(PlantUML::Return) }
+    page_elements.select { |el| el.is_a?(PlantUML::Message) || el.is_a?(PlantUML::Return) }
   end
 
   private def arrow_colour : String
     OracleGeometry.hex(@skin.colour!("arrow", PlantUML::Render::Skin::LINE)).not_nil!
+  end
+
+  # The elements of the page being read (`initialize`'s `page`), or all.
+  private def page_elements : Array(PlantUML::Element)
+    @diagram.elements[@first...@last]
+  end
+
+  # The numbers (1-based, over the whole diagram, as README.md counts
+  # them) of the messages on the page being read.
+  def message_numbers : Array(Int32)
+    mine = page_elements.select(&.is_a?(PlantUML::Message))
+    @diagram.messages.each_with_index(1).select { |m, _| mine.any?(&.same?(m)) }.map(&.[1]).to_a
   end
 
   # The fills a note outline may have: each shape's skin fill, and each
@@ -638,7 +664,8 @@ class OracleGeometry < GeometrySteps::Geometry
   private def rank(n : Int32, klass : T.class) : Int32 forall T
     el = @diagram.elements[n - 1]? || raise Failure.new("element #{n}: the diagram has #{@diagram.elements.size}")
     raise Failure.new("element #{n} is a #{el.class.name.sub("PlantUML::", "")}, not a #{T.name.sub("PlantUML::", "")}") unless el.is_a?(T)
-    @diagram.elements.first(n).count(&.is_a?(T)) - 1
+    raise Failure.new("element #{n} is not on this page") unless @first < n <= @last
+    @diagram.elements[@first...n].count(&.is_a?(T)) - 1
   end
 
   # **A note's outline** is a path, polygon or rect filled in a note colour
@@ -658,7 +685,7 @@ class OracleGeometry < GeometrySteps::Geometry
       next if (last = outlines.last?) && inside?(b, last)
       outlines << b
     end
-    total = @diagram.elements.count(&.is_a?(PlantUML::Note))
+    total = page_elements.count(&.is_a?(PlantUML::Note))
     raise Failure.new("the SVG draws #{outlines.size} note outlines and the parser has #{total} notes") unless outlines.size == total
     outlines[k]
   end
@@ -689,7 +716,7 @@ class OracleGeometry < GeometrySteps::Geometry
         !@prims[i + 1]?.try { |q| q.node.name == "path" && q.node.style("stroke-width") == "2" }
     end.map(&.[0]).to_a
     frames = frames.reverse.uniq { |p| %w(x y width height).map { |a| p.node[a]? } }.reverse
-    total = @diagram.elements.count(&.is_a?(PlantUML::GroupStart))
+    total = page_elements.count(&.is_a?(PlantUML::GroupStart))
     raise Failure.new("the SVG draws #{frames.size} frames and the parser has #{total} groups") unless frames.size == total
     OracleGeometry.bbox([frames[k].node])
   end
@@ -746,7 +773,7 @@ class OracleGeometry < GeometrySteps::Geometry
   # (T44: 83.774..111.774).
   def delay_row(n : Int32) : Box
     k = 0
-    @diagram.elements.first(n).each { |el| k += 1 if el.is_a?(PlantUML::Spacer) && el.kind.delay? }
+    @diagram.elements[@first...n].each { |el| k += 1 if el.is_a?(PlantUML::Spacer) && el.kind.delay? }
     spans = @prims.select { |p| p.node.name == "line" && p.node.style("stroke-dasharray") == "1,4" }
       .map { |p| {p.node.f("y1"), p.node.f("y2")} }.uniq.sort
     span = spans[k - 1]? || raise Failure.new("delay #{k}: the SVG draws #{spans.size} delay spans")
