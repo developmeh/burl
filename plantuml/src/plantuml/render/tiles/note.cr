@@ -303,6 +303,14 @@ module PlantUML::Render
         # probes an1, an5, an7, an10, 2026-10-11; a left note does not move,
         # an8, an9). Before 2026-10-11 the shard put it off the lifeline.
         right = attached_ends(message).max_by { |id| ctx.column(id).centre }
+        # On a creating message it starts at that end's `getPosD`, the right
+        # of its head box, whichever end was created and whatever bars are
+        # open (`CommunicationTileNoteRight.getNotePosition`, `:96-101 @
+        # 149874a`; A13e, c01-c07, c14, c16).
+        if ctx.activation.creations[message.index]?
+          d = ctx.column(right).right
+          return {d, d + w, d}
+        end
         hi += ActivationGeometry::BAR_NESTING * ActivationGeometry.depth(ctx, right, message.index)
         {hi, hi + w, hi}
       else
@@ -658,14 +666,6 @@ module PlantUML::Render
     # the arrow's unmoved place while the arrow moves down under the note
     # (x10).
     destroys = ctx.activation.events.any? { |e| e.action.destroy? && e.raised == message.index }
-    # A note right of a message that creates its target: both versions put
-    # it 10 right of the created head's box, which stands in the row, not
-    # off the lifeline (`A -> New **` / `note right : n`: 94.013 against the
-    # shard's 72.243; probes cn1-cn4, burl-ff's u6f/u10p f157, 2026-10-11).
-    # A left note is drawn right (cn5). Refused.
-    if note.position.right? && ctx.activation.creations[message.index]?
-      raise Refused.new("a note right of a message that creates its target", note.line_number)
-    end
     # A self-message's note grows its column's margins
     # (`CommunicationTileSelfNoteLeft.ensureOwnBoxClearsNote`), which only
     # a box reads: unmeasured there, so refused.
@@ -712,11 +712,12 @@ module PlantUML::Render
       # folded `NOTE` whatever is written (t17, t24); the shard sizes an
       # hnote and an rnote by their own padding. Unmeasured, refused.
       raise Refused.new("an hnote or rnote above or below a message", note.line_number) unless note.shape.folded?
-      # A creating message's `getMinX`/`getMaxX` read the created head's
-      # edges (`CommunicationTile.getPoint2`), and its row the head's
-      # height (t15). Unmeasured here, refused.
-      if ctx.activation.creations[message.index]?
-        raise Refused.new("a note above or below a message that creates its target", note.line_number)
+      # A note above a creating message: the created head moves down with
+      # the arrow, while 1.2026.8 starts the created lifeline at the row's
+      # unmoved top (`onGaugeResolved` reads the inner gauge, c11), as for
+      # a bar (u09). Refused. One below draws (A13e, c10, c12, t15).
+      if note.position.top? && ctx.activation.creations[message.index]?
+        raise Refused.new("a note above a message that creates its target", note.line_number)
       end
       raise Refused.new("a note above a message whose !! destroys a participant", note.line_number) if destroys && note.position.top?
       # Under a note above it the message is drawn lower, but what its row

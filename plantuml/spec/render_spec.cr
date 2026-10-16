@@ -599,7 +599,7 @@ describe PlantUML::Render::Layout do
     "@startuml\nparticipant C\nA -> B : x\ndestroy C\nactivate C\nA -> C : y\n@enduml"                                                         => "a standalone activate straight after a destroy attached to nothing",
     "@startuml\nA -> C !! : m0\nnote top : n\n@enduml"                                                                                         => "a note above a message whose !! destroys a participant",
     "@startuml\nA -> B : x\nnewpage\nref over A : r\n@enduml"                                                                                  => "a ref first on a page after a newpage",
-    "@startuml\nparticipant A\nA -> New ** : c\nnote right : n\n@enduml"                                                                       => "a note right of a message that creates its target",
+    "@startuml\nparticipant A\nA -> New ** : c\nnote top : n\n@enduml"                                                                         => "a note above a message that creates its target",
     "@startuml\nparticipant A\nparticipant B\nparticipant C\nA -> B : p1\n& B -> C : p2\nnote right of B : n\nactivate B\nA -> B : m\n@enduml" => "an activate after a note on a message of a parallel pair",
     "@startuml\nactivate B\nhnote over B : h\ndeactivate B\nA -> B : x\n@enduml"                                                               => "a deactivate before any message, with something between it and its activate",
     "@startuml\nA -> B --++ : x\nnewpage\nactivate B\nA -> B : y\n@enduml"                                                                     => "a lifeline command after a newpage, on the message before it",
