@@ -1,0 +1,15 @@
+# Plan 285 backlog (W7): a field without the keyboard draws no editing
+# state. The address is selected, then Tab gives the code field the
+# keyboard, and the address draws plain text, as the Tracing panel's
+# unfocused field does. `serve-panel-selection` is the same address with
+# the keyboard still in it, where the selection is drawn.
+mode Serve
+field_text none
+region_count panel.serve.selection 0
+region_count panel.serve.caret 1
+region panel.serve.caret 292 376 2 16
+# The address keeps its text when it loses the keyboard: only the
+# editing marks go.
+region_count panel.serve.field_text 1
+region panel.serve.field_text 294 328 72 16
+region_ink panel.serve.field_text

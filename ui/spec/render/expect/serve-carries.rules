@@ -4,3 +4,5 @@
 
 mode Serve
 serve_intro Starts a server other machines on this network can fetch a copy of this database from. The copy includes 3 open conflicts; 1 shortcut stays on this machine.
+# Plan 285 backlog (W7): only the field that takes typing draws a caret.
+region_count panel.serve.caret 1

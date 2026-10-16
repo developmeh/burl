@@ -34,3 +34,6 @@ region panel.serve 279 149 442 382
 # sentence after the first says only what stays behind.
 serve_intro Starts a server other machines on this network can fetch a copy of this database from. 1 shortcut stays on this machine.
 serve_scroll 0 246 246
+# Plan 285 backlog (W7): only the field that takes typing draws a caret.
+region_count panel.serve.caret 1
+region panel.serve.caret 292 328 2 16

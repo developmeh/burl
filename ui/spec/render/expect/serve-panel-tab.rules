@@ -1,0 +1,8 @@
+# Plan 285 backlog (W7): Tab moves the caret with the keyboard. Both
+# fields are in view at 1000x700, so the caret's position names the
+# field: the address field's text row is at 328 (`serve-panel-open`),
+# the code field's at 376.
+mode Serve
+field_text none
+region_count panel.serve.caret 1
+region panel.serve.caret 292 376 2 16
