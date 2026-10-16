@@ -35,6 +35,13 @@
 set -u
 [ $# = 4 ] || { echo "usage: judge.sh LIST OUTDIR OLD NEW" >&2; exit 2; }
 list=$1; o=$2; old=$3; new=$4
+# The jar reads `-o DIR` against each source's own directory, so a relative
+# OUTDIR sent every oracle page somewhere else, and every source read O-REF
+# as though the oracle had drawn nothing (burl-44, 2026-10-16: 295 of 295).
+# OUTDIR is made absolute, and so is a binary given by a path.
+abs() { case $1 in /*) echo "$1" ;; */*) echo "$PWD/$1" ;; *) echo "$1" ;; esac; }
+case $o in /*) ;; *) o=$PWD/$o ;; esac
+old=$(abs "$old"); new=$(abs "$new")
 here=$(cd "$(dirname "$0")" && pwd) || exit 1
 : "${PLANTUML_JAR:?the 1.2026.8 jar}" "${JAVA:?a JDK 21 java}" "${PYTHON:?python3}"
 cmp=${SVGCMP:-$here/svgcmp}
@@ -137,3 +144,12 @@ while read -r k p; do
     echo "$p $(label "$sv" "$k")$vs" >> "$o/verdicts"
   done
 done < "$o/map"
+
+# A run in which the oracle drew no page for any source is never a result:
+# it is the instrument failing (a wrong jar, a broken JVM, pages written
+# elsewhere), and it would read as "every source refused". ERR, exit 1.
+n=$(wc -l < "$o/map"); nopage=$(grep -c '^nopage ' "$o/oracle.rc")
+if [ "$n" -gt 0 ] && [ "$nopage" -eq "$n" ]; then
+  echo "judge.sh: ERR the oracle drew no page for any of $n sources; see $o/oracle.rc" >&2
+  exit 1
+fi

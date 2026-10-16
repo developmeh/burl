@@ -24,7 +24,11 @@ shard's page as a multiset of primitives, plus the integer canvas size.
   asymmetric, so, like `--dedupe-oracle`, it takes a flag naming its side
   and refuses (usage, exit 2) without it.
 - `judge.sh LIST OUTDIR OLD NEW`: the per-page verdicts for two shard
-  binaries over a list of sources (its header says how).
+  binaries over a list of sources (its header says how). A relative OUTDIR
+  or binary path is made absolute (the jar reads `-o` against each
+  source's directory, so a relative one once read O-REF on every source),
+  and a run in which the oracle drew no page for any source is `ERR`
+  (exit 1). `judge-selftest.sh` runs both guards with a stand-in JVM.
 - `control.sh LIST BASE LANE OUT`: the base-against-lane control a lane runs
   before `judge.sh`: for each source, whether the two binaries both draw it
   the same (`SAME0`), both refuse it alike (`SAME200`), draw it differently
