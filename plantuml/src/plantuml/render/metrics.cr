@@ -1,24 +1,10 @@
+require "../pdf"
+
 module PlantUML::Render
   # A text the measure cannot size: a codepoint the font does not carry.
   # The oracle would fall back to another font, by a rule nobody has
   # measured, so the layout refuses rather than guess (plan 318).
   class Unmeasurable < Exception
-  end
-
-  # The first combining mark in a text, or nil: what an output that
-  # places glyphs itself (PDF, PNG) must refuse until it shapes marks.
-  # 1.2026.8's PNG (Java, through HarfBuzz) applies Noto Sans's GSUB
-  # `ccmp` and GPOS `mark`/`mkmk`; placing a zero-advance mark at the pen
-  # does not reproduce them. Measured 2026-10-11 (burl-66,
-  # lane-puml-metric): `a` + U+0301 U+0301 U+0308 stacks at rows 60, 57
-  # and 54 in Java and overprints at 60; `o` + U+0302 lands 4 px right of
-  # Java's; `i` + U+0301 keeps its dot where Java draws a dotless i; an
-  # acute on `A` overlaps it where Java draws the `.case` mark. An SVG
-  # renderer shapes the text itself, so the SVG draws marks as written.
-  # Coordinator, 2026-10-11: refuse by name, naming the codepoint, until
-  # the shaping slice (plan 318's backlog) lands.
-  def self.unshaped_mark(text : String) : Char?
-    text.each_char.find(&.mark?)
   end
 
   # `U+0301`: a codepoint as a refusal names it.
@@ -133,12 +119,29 @@ module PlantUML::Render
       f = italic ? @italic : font(mono)
       units = 0
       blank = 0
-      Text.as_drawn(text).each_char do |c|
+      drawn = Text.as_drawn(text)
+      drawn.each_char do |c|
         units += f.advances[c.ord]? || raise Unmeasurable.new("#{f.family} has no glyph for U+#{c.ord.to_s(16).upcase.rjust(4, '0')} (#{c.inspect})")
         blank += 1 if c.whitespace? || c.mark?
       end
-      w = units * scale(size, f)
+      w = (shaped_units(drawn, f) || units) * scale(size, f)
       bold ? w + (text.size - blank) * size / 32 : w
+    end
+
+    # A run Java shapes is as wide as its shaped glyphs (formal-spec 10;
+    # plan 318 slice C), which composition can make different from the
+    # sum of its characters' advances: `ӑ б̆ 1́ (д̆)` at 13 pt is 48.321
+    # in 1.2026.8's own SVG, where the sum gives 48.256 (а + U+0306
+    # composes to U+04D1, ten units wider than а). Nil for a run Java
+    # draws glyph by glyph, for a table that is not one of the Noto faces
+    # the PDF embeds, and for a run the shaper refuses: those keep the sum.
+    private def shaped_units(text : String, f : FontMetrics) : Float64?
+      return nil unless PDF::Shape.shaped?(text)
+      face = f.same?(NOTO_SANS) ? PDF::NOTO_SANS : f.same?(NOTO_SANS_ITALIC) ? PDF::NOTO_SANS_ITALIC : return nil
+      return nil if text.each_char.any? { |c| face.gid(c.ord) == 0 }
+      PDF::Shape.glyphs(face, text).try(&.advance)
+    rescue PDF::Shape::Refused
+      nil
     end
 
     def ascent(size : Float64, mono : Bool = false) : Float64

@@ -1,0 +1,4 @@
+@startuml
+participant "Q́ j́" as A <<é́ j́ ñ̈>>
+A -> A : ñ̈ ǧ
+@enduml
