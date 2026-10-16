@@ -320,8 +320,17 @@ expect_eq 'mask: darwin-gated macro branches' '1:< 2:if 9:<= 11:if 12:!= 16:>|ap
 # `/`), so line 7 is code. A method name ending in `?` or `!`
 # ends a value, so lines 8 and 9 are division and their `<` is a site
 # (burl-ff F1); a keyword does not (line 10, F2), unless it follows `.`
-# and names a method (line 11).
-expect_eq 'mask: regex literals' '1:< 1:if 2:> 3:&& 4:> 5:> 7:< 8:< 9:< 10:< 11:<|applied 11/11|trees 11' mprobe regex-literal.txt
+# and names a method (line 11). Lines 12-19 and 22-26 put a pattern
+# after each other reserved word that can precede an expression, so each
+# line's only `<` site is the one after the pattern; `next` and `break`
+# also start an early exit. A keyword is a whole identifier: `motif` and
+# `undo` end in `if` and `do` and are values, so lines 20 and 21 are
+# division. Lines 27-39 are the thirteen reserved words after which `/`
+# is division or a method name, so each `<` there is a site. `yield`
+# decides by spacing, as Crystal does: `yield / 2` divides (line 40) and
+# `yield /a<b/` is a pattern (line 41). `end` closes a value, so the
+# `/` after `begin ... end` is division (line 42).
+expect_eq 'mask: regex literals' '1:< 1:if 2:> 3:&& 4:> 5:> 7:< 8:< 9:< 10:< 11:< 12:< 13:< 14:< 15:< 15:guard 16:< 16:guard 17:< 18:< 19:< 20:< 21:< 22:< 23:< 24:< 25:< 26:< 27:< 28:< 29:< 30:< 31:< 32:< 33:< 34:< 35:< 36:< 37:< 38:< 38:true 39:< 39:false 40:< 41:< 42:<|applied 46/46|trees 46' mprobe regex-literal.txt
 # `->` is a proc arrow, `class X < Y` inheritance and `def <=` an
 # operator's definition: none is a comparison. The case reads the sites
 # AND the edit of line 1, because the old reading edited the arrow

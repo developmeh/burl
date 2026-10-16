@@ -187,7 +187,42 @@ try 'mask: regex start'      'mask: regex literals'       mutation/mask.awk   's
 try 'mask: integer division' 'mask: regex literals'       mutation/mask.awk   's|if (nx == "/") { out = out "//"; i++; continue }|if (0) { out = out "//"; i++; continue }|'
 try 'mask: regex ends at eol' 'mask: regex literals'      mutation/mask.awk   's|^  if (MK_mode == "rx") MK_mode = ""$|  if (0) MK_mode = ""|'
 try 'mask: ?/! end a value'  'mask: regex literals'       mutation/mask.awk   's#if (p ~ /\[?!\]/ \&\& substr(pv, L - 1, 1) ~ /\[A-Za-z0-9_\]/) return 1#if (0) return 1#'
-try 'mask: keyword, then regex' 'mask: regex literals'    mutation/mask.awk   's#if (w ~ /^(if|unless|elsif|while|until|when|return|yield)\$/) return 0#if (0) return 0#'
+try 'mask: keyword, then regex' 'mask: regex literals'    mutation/mask.awk   '/^    if (w ~ /s#^    if (w ~ .*) return 0$#    if (0) return 0#'
+# Each reserved word with a fixture line (12-19, 22-26), dropped alone,
+# takes that line red; each word left out (27-39, 42), added alone,
+# takes its control red; dropping the `^` makes `motif` and `undo`
+# read as keywords.
+try 'mask: then starts a value'  'mask: regex literals'    mutation/mask.awk   '/^    if (w ~ /s#|then|#|#'
+try 'mask: else starts a value'  'mask: regex literals'    mutation/mask.awk   '/^    if (w ~ /s#|else|#|#'
+try 'mask: do starts a value'    'mask: regex literals'    mutation/mask.awk   '/^    if (w ~ /s#|do|#|#'
+try 'mask: next starts a value'  'mask: regex literals'    mutation/mask.awk   '/^    if (w ~ /s#|next|#|#'
+try 'mask: break starts a value' 'mask: regex literals'    mutation/mask.awk   '/^    if (w ~ /s#|break|#|#'
+try 'mask: begin starts a value' 'mask: regex literals'    mutation/mask.awk   '/^    if (w ~ /s#|begin|#|#'
+try 'mask: in starts a value'    'mask: regex literals'    mutation/mask.awk   '/^    if (w ~ /s#|in|#|#'
+try 'mask: ensure starts a value' 'mask: regex literals'    mutation/mask.awk   '/^    if (w ~ /s#|ensure|#|#'
+try 'mask: case starts a value'  'mask: regex literals'    mutation/mask.awk   '/^    if (w ~ /s#|case|#|#'
+try 'mask: rescue starts a value' 'mask: regex literals'    mutation/mask.awk   '/^    if (w ~ /s#|rescue|#|#'
+try 'mask: with starts a value'  'mask: regex literals'    mutation/mask.awk   '/^    if (w ~ /s#|with)#)#'
+try 'mask: private starts a value' 'mask: regex literals'    mutation/mask.awk   '/^    if (w ~ /s#|private|#|#'
+try 'mask: protected starts a value' 'mask: regex literals'    mutation/mask.awk   '/^    if (w ~ /s#|protected|#|#'
+try 'mask: self is not a keyword' 'mask: regex literals'    mutation/mask.awk   '/^    if (w ~ /s#|with)#|with|self)#'
+try 'mask: super is not a keyword' 'mask: regex literals'    mutation/mask.awk   '/^    if (w ~ /s#|with)#|with|super)#'
+try 'mask: of is not a keyword'  'mask: regex literals'    mutation/mask.awk   '/^    if (w ~ /s#|with)#|with|of)#'
+try 'mask: type is not a keyword' 'mask: regex literals'    mutation/mask.awk   '/^    if (w ~ /s#|with)#|with|type)#'
+try 'mask: for is not a keyword' 'mask: regex literals'    mutation/mask.awk   '/^    if (w ~ /s#|with)#|with|for)#'
+try 'mask: union is not a keyword' 'mask: regex literals'    mutation/mask.awk   '/^    if (w ~ /s#|with)#|with|union)#'
+try 'mask: verbatim is not a keyword' 'mask: regex literals'    mutation/mask.awk   '/^    if (w ~ /s#|with)#|with|verbatim)#'
+try 'mask: uninitialized is not a keyword' 'mask: regex literals'    mutation/mask.awk   '/^    if (w ~ /s#|with)#|with|uninitialized)#'
+try 'mask: def is not a keyword' 'mask: regex literals'    mutation/mask.awk   '/^    if (w ~ /s#|with)#|with|def)#'
+try 'mask: macro is not a keyword' 'mask: regex literals'    mutation/mask.awk   '/^    if (w ~ /s#|with)#|with|macro)#'
+try 'mask: nil is not a keyword' 'mask: regex literals'    mutation/mask.awk   '/^    if (w ~ /s#|with)#|with|nil)#'
+try 'mask: true is not a keyword' 'mask: regex literals'    mutation/mask.awk   '/^    if (w ~ /s#|with)#|with|true)#'
+try 'mask: false is not a keyword' 'mask: regex literals'    mutation/mask.awk   '/^    if (w ~ /s#|with)#|with|false)#'
+try 'mask: end is not a keyword' 'mask: regex literals'    mutation/mask.awk   '/^    if (w ~ /s#|with)#|with|end)#'
+# `yield` is division before a blank and a pattern otherwise (lines 40, 41).
+try 'mask: yield / divides'      'mask: regex literals'    mutation/mask.awk   's#if (w == "yield") return (nx == "" || nx ~ /\[ \\t\]/)#if (w == "yield") return 0#'
+try 'mask: yield /re/ is a pattern' 'mask: regex literals'  mutation/mask.awk   's#if (w == "yield") return (nx == "" || nx ~ /\[ \\t\]/)#if (w == "yield") return 1#'
+try 'mask: keywords are whole'  'mask: regex literals'    mutation/mask.awk   '/^    if (w ~ /s#/^(abstract|#/(abstract|#'
 try 'mask: .keyword is a name' 'mask: regex literals'     mutation/mask.awk   's#if (RSTART > 1 \&\& substr(pv, RSTART - 1, 1) ~ /\[.:@\]/) return 1#if (0) return 1#'
 
 
