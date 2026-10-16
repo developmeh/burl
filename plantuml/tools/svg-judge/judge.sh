@@ -1,0 +1,127 @@
+#!/usr/bin/env bash
+# judge.sh LIST OUTDIR OLD NEW: burl-ff's page judge, OLD against NEW shard
+# binaries, each page against PlantUML 1.2026.8.
+#
+# LIST holds one source path per line (anything after a space is ignored).
+# Each source is copied as nNNNNN.puml and rendered in file mode by the
+# 1.2026.8 jar (batches of 150, each JVM through ~/.claude/burl-heavyslot.sh),
+# then by OLD and NEW. Every oracle page is passed through oracle_frames.py
+# and compared with svgcmp (no de-duplication) against each shard's page.
+#
+# OUTDIR/verdicts gets "path page old new". Per shard, a verdict is:
+#   EQ, DIFF  svgcmp's verdict on that page (svgcmp exited 0);
+#   ERR       no verdict could be had: svgcmp exited non-zero or printed
+#             neither EQ nor DIFF, oracle_frames.py failed or wrote no .fr,
+#             the shard's exit status was not recorded, or the source could
+#             not be copied;
+#   REF       that shard's exit was not 0 (it refused the source);
+#   NOPAGE    the oracle drew this page and the shard did not;
+#   EXTRA     the shard drew this page and the oracle did not;
+#   -         neither the oracle nor this shard drew this page (only on a
+#             line where the other shard is EXTRA).
+# A source the oracle drew no page for is "path - O-REF O-REF", followed by
+# an EXTRA line for each page a shard drew anyway. Pages are p0 for nNNNNN.svg
+# and pN for nNNNNN_00N.svg.
+#
+# OUTDIR/oracle.rc gets one "batch <name> rc <status>" line per oracle JVM
+# batch, and one "nopage <nNNNNN> <path> batch <name> rc <status>" line per
+# source the oracle drew no page for (status is its batch's).
+#
+# Needs: PLANTUML_JAR (the 1.2026.8 jar, sha256 5e1ecfa8...c462), JAVA,
+# PYTHON (python3), and svgcmp built from svgcmp.cr beside this script
+# (SVGCMP, default ./svgcmp next to it). svgcmp exits 0 with EQ/DIFF, 2 on
+# usage, 3 with "ERR ...".
+set -u
+[ $# = 4 ] || { echo "usage: judge.sh LIST OUTDIR OLD NEW" >&2; exit 2; }
+list=$1; o=$2; old=$3; new=$4
+here=$(cd "$(dirname "$0")" && pwd) || exit 1
+: "${PLANTUML_JAR:?the 1.2026.8 jar}" "${JAVA:?a JDK 21 java}" "${PYTHON:?python3}"
+cmp=${SVGCMP:-$here/svgcmp}
+[ -x "$cmp" ] || { echo "judge.sh: no svgcmp at $cmp" >&2; exit 1; }
+[ -r "$list" ] || { echo "judge.sh: cannot read $list" >&2; exit 1; }
+rm -rf "$o" && mkdir -p "$o/src" "$o/8" "$o/a" "$o/b" "$o/home" || { echo "judge.sh: cannot make $o" >&2; exit 1; }
+: > "$o/map" || exit 1
+i=0
+while read -r p _; do
+  i=$((i + 1)); k=$(printf 'n%05d' $i)
+  # A source that cannot be copied is recorded, and judged ERR below.
+  cp "$p" "$o/src/$k.puml" || echo "judge.sh: cannot copy $p" >&2
+  echo "$k $p" >> "$o/map"
+done < "$list"
+[ -s "$o/map" ] || { echo "judge.sh: $list lists no sources" >&2; exit 1; }
+if ls "$o"/src/*.puml > /dev/null 2>&1; then
+  ls "$o"/src/*.puml | split -l 150 - "$o/batch." || { echo "judge.sh: split failed" >&2; exit 1; }
+fi
+pids=() names=()
+for b in "$o"/batch.*; do
+  [ -f "$b" ] || continue
+  HOME=$o/home LANG=C.UTF-8 ~/.claude/burl-heavyslot.sh "$JAVA" -jar "$PLANTUML_JAR" -tsvg -o "$o/8" $(cat "$b") > /dev/null 2>&1 &
+  pids+=($!) names+=("$(basename "$b")")
+done
+: > "$o/oracle.rc"
+for j in "${!pids[@]}"; do
+  wait "${pids[$j]}"; echo "batch ${names[$j]} rc $?" >> "$o/oracle.rc"
+done
+for f in "$o"/src/*.puml; do
+  [ -f "$f" ] || continue
+  k=$(basename "$f" .puml)
+  "$old" -tsvg -o "$o/a" "$f" > /dev/null 2>&1; echo $? > "$o/a/$k.rc"
+  "$new" -tsvg -o "$o/b" "$f" > /dev/null 2>&1; echo $? > "$o/b/$k.rc"
+done
+
+# The pages in directory $1 for source $2, one file name per line.
+pages_of() { (cd "$1" && ls "$2.svg" "$2"_[0-9][0-9][0-9].svg 2> /dev/null); }
+# The page label of file name $1 for source $2: p0, p1, ...
+label() { local n=${1%.svg}; n=${n#$2}; if [ -z "$n" ]; then echo p0; else echo "p$((10#${n#_}))"; fi; }
+# The batch that carried source $1, and its recorded status.
+batch_of() {
+  local bn
+  bn=$(grep -l "/$1.puml\$" "$o"/batch.* 2> /dev/null | head -1)
+  bn=${bn:+$(basename "$bn")}
+  echo "batch ${bn:--} rc $(awk -v b="$bn" '$2 == b {print $4}' "$o/oracle.rc" | head -1)"
+}
+
+: > "$o/verdicts"
+while read -r k p; do
+  if [ ! -f "$o/src/$k.puml" ]; then echo "$p - ERR ERR" >> "$o/verdicts"; continue; fi
+  pages=$(pages_of "$o/8" "$k")
+  if [ -z "$pages" ]; then
+    echo "$p - O-REF O-REF" >> "$o/verdicts"
+    echo "nopage $k $p $(batch_of "$k")" >> "$o/oracle.rc"
+  fi
+  for sv in $pages; do
+    rm -f "$o/8/$sv.fr"
+    "$PYTHON" "$here/oracle_frames.py" --oracle-side "$o/8/$sv" "$o/8/$sv.fr"; frc=$?
+    vs=""
+    for s in a b; do
+      rc=$(cat "$o/$s/$k.rc" 2> /dev/null)
+      if [ -z "$rc" ]; then v=ERR
+      elif [ "$rc" != 0 ]; then v=REF
+      elif [ ! -f "$o/$s/$sv" ]; then v=NOPAGE
+      elif [ "$frc" != 0 ] || [ ! -f "$o/8/$sv.fr" ]; then v=ERR
+      else
+        out=$("$cmp" "$o/$s/$sv" "$o/8/$sv.fr" 2> /dev/null); crc=$?
+        v=${out%%[ $'\n']*}
+        if [ "$crc" != 0 ] || { [ "$v" != EQ ] && [ "$v" != DIFF ]; }; then v=ERR; fi
+      fi
+      vs="$vs $v"
+    done
+    echo "$p $(label "$sv" "$k")$vs" >> "$o/verdicts"
+  done
+  # Pages a shard drew that the oracle did not.
+  extra=$( (pages_of "$o/a" "$k"; pages_of "$o/b" "$k") | sort -u)
+  for sv in $extra; do
+    [ -f "$o/8/$sv" ] && continue
+    vs=""
+    for s in a b; do
+      rc=$(cat "$o/$s/$k.rc" 2> /dev/null)
+      if [ -z "$rc" ]; then v=ERR
+      elif [ "$rc" != 0 ]; then v=REF
+      elif [ -f "$o/$s/$sv" ]; then v=EXTRA
+      else v=-
+      fi
+      vs="$vs $v"
+    done
+    echo "$p $(label "$sv" "$k")$vs" >> "$o/verdicts"
+  done
+done < "$o/map"

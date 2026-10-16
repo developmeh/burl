@@ -1,0 +1,11 @@
+@startuml
+!pragma teoz true
+participant A
+participant B
+A ->> B : async
+A -// B : one barb
+A <<- B : back
+A ->> A : self
+A <<->> B : both
+A -->>o B : dotted
+@enduml

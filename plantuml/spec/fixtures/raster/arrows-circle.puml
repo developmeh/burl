@@ -1,0 +1,11 @@
+@startuml
+!pragma teoz true
+participant A
+participant B
+A ->o B : to a circle
+B o-> A : from a circle
+A o<->o B : both
+[o-> A : found
+B ->o] : lost
+A ->o A : self
+@enduml

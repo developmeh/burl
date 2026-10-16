@@ -44,10 +44,18 @@ module PlantUML
     # The pixels `(N)` slants the line by, both ends added (S3, T58,
     # T158). Read, and not acted on: burl draws level arrows.
     getter inclination : Int32
+    # The half (`:top` or `:bottom`) the Java's `withPart` gave the end
+    # at the written left / right, whatever its head. A half head already
+    # says it (`HalfTop`, ...), but an `x` on that end replaces the head
+    # and keeps the part, and a self-loop draws its OTHER head by it
+    # (`ArrowConfiguration.getPart`; 08 A5a, T152: `A /->x A`).
+    getter left_part : Symbol?
+    getter right_part : Symbol?
 
     def initialize(@raw, @style, @left_head, @right_head, @direction, @color,
                    @left_circle = false, @right_circle = false,
-                   @hidden = false, @inclination = 0)
+                   @hidden = false, @inclination = 0,
+                   @left_part = nil, @right_part = nil)
     end
 
     # The left and right ends of an arrow, before and after the dashes,
@@ -155,6 +163,8 @@ module PlantUML
         left_circle: left_circle,
         right_circle: right_circle,
         hidden: hidden,
+        left_part: part_at(part, points_right, :left),
+        right_part: part_at(part, points_right, :right),
       )
     end
 
@@ -213,7 +223,15 @@ module PlantUML
         right_circle: d2.includes?('o'),
         hidden: hidden,
         inclination: inclination(dressing1) + inclination(dressing2),
+        left_part: part_at(part, !reversed, :left),
+        right_part: part_at(part, !reversed, :right),
       )
+    end
+
+    # The half on the written `side`: the receiver's end has it, which
+    # is the right end when the arrow points right.
+    private def self.part_at(part : Symbol?, points_right : Bool, side : Symbol) : Symbol?
+      (side == :right) == points_right ? part : nil
     end
 
     # `ArrowHead`, the Java head kinds (`skin/ArrowHead.java:38-40`).

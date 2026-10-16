@@ -121,9 +121,20 @@ module PlantUML::Render
       end
       head = [{tip + 10 * back, low - 4}, {tip, low}, {tip + 10 * back, low + 4}, {tip + 6 * back, low}]
       head.pop if MessageTile.strict?(ctx)
+      circles = [] of Mark
+      marks = [Mark.new(MarkKind::Head, head)]
+      d1, d2 = ArrowEnd.sender_receiver(@message.arrow)
+      if !d1.plain? || !d2.full_normal? || d2.circle
+        # A5a: a loop with any other end is 1.2026.8's arithmetic, ported
+        # at level 0. At a bar its deltas are not ported, so it is refused.
+        unless {start, loop, ret} == {0.0, 0.0, 0.0}
+          raise Refused.new("a self-message with an arrow head other than -> at an activation bar", @message.line_number)
+        end
+        legs, circles, marks = ArrowEnds.self_loop(c, y, low, leftward?, d1, d2, MessageTile.strict?(ctx))
+      end
       runs = label(ctx).try(&.runs(ctx, label_x, top + MessageTile::LABEL_TOP, MessageTile.line_align(ctx))) || [] of TextRun
       box = label(ctx).try(&.box(ctx, label_x, top + MessageTile::LABEL_TOP))
-      SelfDraw.new(@message, legs, head, @message.arrow.style.dotted?, runs, box)
+      SelfDraw.new(@message, legs, circles, marks, @message.arrow.style.dotted?, runs, box)
     end
 
     # The three legs, the head, the label (T21's order).
@@ -133,16 +144,18 @@ module PlantUML::Render
   end
 
   # A self-message as drawn, on the canvas: its three legs as {x1, y1,
-  # x2, y2}, the head's four points (tip second), the style, the label.
+  # x2, y2}, its circles (drawn before the legs) and its heads (after),
+  # the style, the label.
   class SelfDraw
     getter message : Message
     getter legs : Array({Float64, Float64, Float64, Float64})
-    getter head : Array({Float64, Float64})
+    getter circles : Array(Mark)
+    getter marks : Array(Mark)
     getter? dotted : Bool
     getter labels : Array(TextRun)
     getter label_box : Rect?
 
-    def initialize(@message, @legs, @head, @dotted, @labels, @label_box = nil)
+    def initialize(@message, @legs, @circles, @marks, @dotted, @labels, @label_box = nil)
     end
   end
 
@@ -157,8 +170,9 @@ module PlantUML::Render
     # A self-message's legs take the arrow's colour and thickness but
     # never `ArrowStyle`'s dash (measured 2026-10-11).
     def self.self_message(l : Prims, m : SelfDraw, p : Paints) : Nil
+      marks(l, m.circles, p)
       m.legs.each { |x1, y1, x2, y2| l << DL::Line.new(x1, y1, x2, y2, m.dotted? ? p.leg_dotted : p.leg) }
-      l << DL::Poly.new(m.head.dup, p.arrow_head)
+      marks(l, m.marks, p)
       m.label_box.try { |b| label_box(l, b) }
       m.labels.each { |label| text(l, label, fill: p.arrow_font) }
     end

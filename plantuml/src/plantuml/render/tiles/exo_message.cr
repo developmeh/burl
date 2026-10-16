@@ -40,6 +40,13 @@ module PlantUML::Render
       {c, c + width(ctx)}
     end
 
+    # `CommunicationExoTile.java:138-148`: a circle at the edge's end
+    # takes `diamCircle / 2 + 2` off the arrow there; a circle beside the
+    # participant takes nothing (A5a, T151 e01, e02, e05).
+    def edge_circle_inset(id : String, d : ArrowEnd) : Float64
+      d.circle && (id.starts_with?('[') || id.starts_with?(']')) ? ArrowEnds::DIAM / 2 + 2 : 0.0
+    end
+
     def end_x(layout : Layout, id : String) : Float64
       return layout.left_border if id.starts_with?('[')
       return layout.right_border if id.starts_with?(']')
@@ -63,6 +70,11 @@ module PlantUML::Render
       # (both versions, probes x5a-x5e, e0-e3, f0-f3, 2026-10-11).
       c = layout.context.column(participant).x if left_edge?
       at = left_edge? ? {layout.left_border, c - w}.max : {layout.right_border, c + w}.min
+      # A circle at the edge's end moves the area's origin in, and the
+      # label with it (`CommunicationExoTile.java:122-152`: textDeltaX is
+      # taken before the inset; T151 e02, 2026-10-15).
+      d1, d2 = drawn_ends(s, t)
+      at += left_edge? ? edge_circle_inset("[", d1) : -edge_circle_inset("]", d2)
       {edge.call(sender) ? at : s, edge.call(target) ? at : t}
     end
   end

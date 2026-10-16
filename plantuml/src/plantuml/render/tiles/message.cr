@@ -89,14 +89,14 @@ module PlantUML::Render
       x.at_least(hi, XSolver::Anchor::Centre, lo, XSolver::Anchor::Centre, w)
     end
 
-    # The arrow as drawn, on the canvas: its y, the shaft's x span, the
-    # head's four points (tip second) and the label. Left to right, the
-    # shaft runs from the source lifeline to 6 short of the target's and
-    # the tip stops 2 short (T3). Right to left, the shaft runs from 5
-    # past the target's lifeline to 1 short of the source's and the tip
-    # stops 1 past the target (measured 2026-10-04, `B -> A : back`: tip
-    # 22.473, shaft 26.473..72.943, lifelines 21.473 and 73.943). The
-    # head is 10 long and 8 tall, its notch 6 back from the tip.
+    # The arrow as drawn, on the canvas: its y, the shaft's x span, what
+    # is drawn at its ends, and the label. A5a: the ends are ported from
+    # 1.2026.8's `ComponentRoseArrow` (`ArrowEnds.between`), with the
+    # arrow's left end as its origin and the distance to its right end as
+    # its width. For a plain `->` that is T3: the shaft from the source
+    # lifeline to 6 short of the target's, the tip 2 short; right to left
+    # (`B -> A : back`, 2026-10-04), the tip 1 past the target and the
+    # shaft from 5 past it to 1 short of the source.
     def drawn(layout : Layout) : MessageDraw
       ctx = layout.context
       sender, target = ends
@@ -104,15 +104,31 @@ module PlantUML::Render
       s = s0 + END_HOOKS.sum(&.call(ctx, self, sender, s0 < t0))
       t = t0 + END_HOOKS.sum(&.call(ctx, self, target, t0 < s0))
       top = layout.cy(@top)
-      rightward = t > s
       below = below?(ctx)
       y = top + contact(ctx)
-      tip, shaft, back = rightward ? {t - 2, {s, t - 6}, -1.0} : {t + 1, {t + 5, s - 1}, 1.0}
-      head = [{tip + 10 * back, y - 4}, {tip, y}, {tip + 10 * back, y + 4}, {tip + 6 * back, y}]
-      head.pop if MessageTile.strict?(ctx)
+      d1, d2 = drawn_ends(s, t)
+      x0, x1 = {s, t}.min, {s, t}.max
+      left, right = s <= t ? {sender, target} : {target, sender}
+      x0 += edge_circle_inset(left, d1)
+      x1 -= edge_circle_inset(right, d2)
+      shaft, marks = ArrowEnds.between(x0, x1 - x0, y, d1, d2, MessageTile.strict?(ctx))
       label_top = below ? y + BELOW_GAP : top + LABEL_TOP
-      runs, box = label_runs(ctx, label_top, label_ends(layout, s, t), rightward)
-      MessageDraw.new(@message, y, shaft, head, @message.arrow.style.dotted?, runs, box)
+      runs, box = label_runs(ctx, label_top, label_ends(layout, s, t), ArrowEnds.direction(d1, d2))
+      MessageDraw.new(@message, y, shaft, marks, @message.arrow.style.dotted?, runs, box)
+    end
+
+    # The ends as drawn, left then right: the sender's and the receiver's,
+    # swapped when the sender is right of the receiver
+    # (`CommunicationTile.java:153-160`).
+    def drawn_ends(s : Float64, t : Float64) : {ArrowEnd, ArrowEnd}
+      a, b = ArrowEnd.sender_receiver(@message.arrow)
+      s <= t ? {a, b} : {b, a}
+    end
+
+    # How far the end at participant `id` moves in for a circle there;
+    # only an edge message's edge end does (`ExoMessageTile`).
+    def edge_circle_inset(id : String, d : ArrowEnd) : Float64
+      0.0
     end
 
     # The two x a label is aligned between (A6): the arrow's ends, for a
@@ -138,23 +154,26 @@ module PlantUML::Render
     # A6: where the label starts, by `skinparam sequenceMessageAlign`, x1
     # and x2 being the two ends' lifelines (or borders), lw the label's
     # width. Measured 2026-10-05 on `A -> C : x` and `C -> A : y`:
-    # - left (the default): x1 + 7, and 10 more when the arrow points left;
-    # - right: x2 - 7 - lw, and 10 less when it points right;
+    # - left (the default): x1 + 7, and 10 more when the arrow's left end
+    #   has any head, a cross included (A5a: `x->` is labelled as `<->`);
+    # - right: x2 - 7 - lw, and 10 less when only its right end has one;
     # - center: (x1 + x2 - lw) / 2;
-    # - direction: left for a rightward arrow, right for a leftward one;
-    #   reversedirection the mirror. Either places the BLOCK by the side it
-    #   resolves to and keeps its lines left-aligned inside it, where an
+    # - direction: left for a rightward arrow, right for a leftward one,
+    #   center for both ways (`Rose.java:321-336`); reversedirection the
+    #   mirror, "rightward" being `ArrowEnds.direction`, read off the
+    #   heads. Either places the BLOCK by the side it resolves to and
+    #   keeps its lines left-aligned inside it, where an
     #   explicit right or center aligns the lines too (burl-ff S2-2,
     #   measured 2026-10-05: `direction`, `C -> A : two\nlonger line`,
     #   `two` at 38.473 with the block's left edge, not right-aligned).
-    private def label_runs(ctx : Context, top : Float64, ends : {Float64, Float64}, rightward : Bool) : {Array(TextRun), Rect?}
+    private def label_runs(ctx : Context, top : Float64, ends : {Float64, Float64}, dir : Symbol) : {Array(TextRun), Rect?}
       return {[] of TextRun, nil} unless l = label(ctx)
       x1, x2 = ends.min, ends.max
       lw = l.width(ctx)
-      x = case align(ctx, rightward)
-          when "right"  then x2 - LABEL_X - lw - (rightward ? LABEL_LEFTWARD : 0.0)
+      x = case align(ctx, dir)
+          when "right"  then x2 - LABEL_X - lw - (dir == :right ? LABEL_LEFTWARD : 0.0)
           when "center" then (x1 + x2 - lw) / 2
-          else               x1 + LABEL_X + (rightward ? 0.0 : LABEL_LEFTWARD)
+          else               x1 + LABEL_X + (dir == :right ? 0.0 : LABEL_LEFTWARD)
           end
       {l.runs(ctx, x, top, MessageTile.line_align(ctx)), l.box(ctx, x, top)}
     end
@@ -168,12 +187,12 @@ module PlantUML::Render
       v.in?("right", "center") ? v : "left"
     end
 
-    private def align(ctx : Context, rightward : Bool) : String
+    private def align(ctx : Context, dir : Symbol) : String
       v = (ctx.skinparam("sequencemessagealignment") || TextAlignment.default(ctx) || "left").strip.downcase
       case v
       when "left", "right", "center" then v
-      when "direction"               then rightward ? "left" : "right"
-      when "reversedirection"        then rightward ? "right" : "left"
+      when "direction"               then {right: "left", left: "right", both: "center"}[dir]? || "center"
+      when "reversedirection"        then {right: "right", left: "left", both: "center"}[dir]? || "center"
       else
         raise Refused.new("skinparam sequenceMessageAlign #{v}", @message.line_number)
       end
@@ -189,10 +208,6 @@ module PlantUML::Render
     def self.check(m : Message) : Nil
       a = m.arrow
       line = m.line_number
-      raise Refused.new("a both-ways arrow", line) if a.direction.bidirectional?
-      pointed, other = a.direction.left_to_right? ? {a.right_head, a.left_head} : {a.left_head, a.right_head}
-      raise Refused.new("an arrow head other than ->", line) unless pointed.open? && other.none?
-      raise Refused.new("an arrow decoration", line) if a.left_circle? || a.right_circle?
       raise Refused.new("an arrow colour", line) if a.color
       raise Refused.new("a hidden arrow", line) if a.hidden?
       raise Refused.new("a slanted arrow", line) unless a.inclination == 0
@@ -215,17 +230,23 @@ module PlantUML::Render
     getter message : Message
     getter y : Float64
     getter shaft : {Float64, Float64}
-    getter head : Array({Float64, Float64})
+    # What is drawn at the ends, in the oracle's order (A5a).
+    getter marks : Array(Mark)
     getter? dotted : Bool
     getter labels : Array(TextRun)
     # The invisible rect a padded label draws (`MessageLabel#box`).
     getter label_box : Rect?
 
-    def initialize(@message, @y, @shaft, @head, @dotted, @labels, @label_box = nil)
+    def initialize(@message, @y, @shaft, @marks, @dotted, @labels, @label_box = nil)
+    end
+
+    # The receiver's filled head's points, tip second, if it has one.
+    def head : Array({Float64, Float64})
+      @marks.reverse_each.find!(&.kind.head?).points
     end
 
     def tip_x : Float64
-      @head[1][0]
+      head[1][0]
     end
   end
 

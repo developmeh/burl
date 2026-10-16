@@ -475,7 +475,7 @@ Java rules above come out as:
 | `ASYNC`, `FULL` | `Thin` |
 | `NORMAL`, `TOP_PART` / `BOTTOM_PART` | `HalfTop` / `HalfBottom` |
 | `ASYNC`, `TOP_PART` / `BOTTOM_PART` | `ThinHalfTop` / `ThinHalfBottom` |
-| `CROSSX` (any part) | `Cross` |
+| `CROSSX` (any part) | `Cross`, the end's part kept in `left_part` / `right_part` (a self-loop draws its other head by it; 08 T152, corrected 2026-10-15) |
 
 and `ArrowDecoration.CIRCLE` is `left_circle?` / `right_circle?`,
 independent of the head: `->o` is `right_head == Open` with

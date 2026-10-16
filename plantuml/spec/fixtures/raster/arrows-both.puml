@@ -1,0 +1,11 @@
+@startuml
+!pragma teoz true
+participant A
+participant B
+A <-> B : both
+A <--> B : dotted
+A x<->x B : crosses
+A /->x A : kept part
+A <<-\x A : barb
+[<-> A : edge
+@enduml
