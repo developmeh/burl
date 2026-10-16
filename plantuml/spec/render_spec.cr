@@ -1357,3 +1357,31 @@ describe "dividers as 1.2026.8 sizes them (T142)" do
     end
   end
 end
+
+# A tab after a divider's label is refused by name (08 T142, 2026-10-16,
+# plan 318, lane-puml-dividertab): 1.2026.8 expands it to a tab stop that
+# is not measured (75.04 for `== sect<TAB>==` where the shard drew 74.117).
+# burl-ff's probes t1-t4 are refused at their line. Its controls draw as
+# before: spaces alone (t5, t6), and a leading tab, which the regex's
+# first spaces take. A tab inside the label is refused as before, by the
+# width tables, which have no U+0009 (t7).
+describe "a tab after a divider's label (T142)" do
+  {"== sect\t==", "== sect\t ==", "== sect \t==", "==\tsect\t=="}.each do |line|
+    it "refuses #{line.inspect} by name at its line" do
+      e = expect_raises(PlantUML::Render::Refused, "a tab after a divider's label") do
+        PlantUML::Render::Layout.compute(PlantUML.parse("@startuml\n!pragma teoz true\nA -> B : m1\n#{line}\nA -> B : m3\n@enduml\n"))
+      end
+      e.line_number.should eq(4)
+    end
+  end
+  {"== sect ==", "== sect  ==", "==\tsect =="}.each do |line|
+    it "draws #{line.inspect}" do
+      PlantUML::Render::Layout.compute(PlantUML.parse("@startuml\n!pragma teoz true\nA -> B : m1\n#{line}\nA -> B : m3\n@enduml\n"))
+    end
+  end
+  it "still refuses a tab inside the label, by the width tables" do
+    expect_raises(PlantUML::Render::Refused, "no glyph for U+0009") do
+      PlantUML::Render::Layout.compute(PlantUML.parse("@startuml\n!pragma teoz true\nA -> B : m1\n== se\tct ==\nA -> B : m3\n@enduml\n"))
+    end
+  end
+end

@@ -8475,6 +8475,8 @@ Both versions draw the scenario's `B -> B` / `loop` / `C -> B` / `group` / `D ->
 - `==   lead==` 41.599 at x 22.507, as `==lead==`: the leading spaces go to the first `spaces`, and a box narrower than the diagram is centred. `==   lead   ==` 51.739, three spaces more.
 Until this, the shard sized every divider with at least one space, so `==tight==`, `== tight==`, `==a b==`, `==lead==` and `==   lead==` were 3.38 too wide (48.18, 48.18, 36.86, 44.979, 44.979).
 
+**A tab after the label is refused by name** (2026-10-16, plan 318, lane-puml-dividertab; burl-ff's break pass on lane-puml-divider). 1.2026.8 expands a tab before the closing `==` to its next tab stop and sizes the box with it: `== sect<TAB>==` is 75.04 wide, and `== sect <TAB>==` 102.08. The shard counted only spaces (`kept_spaces`) and `text_trim` dropped the tab, so it drew both 74.117 wide. The tab stops are not measured, so `a tab after a divider's label` is refused at its line. A tab inside the label is refused already (the width tables have no U+0009), and a leading tab goes to the regex's first spaces and is drawn right. 61 pages of burl-ff's set (seed 4949, plantuml.burl note 38) drew wrong this way, and no page that drew right has a trailing tab.
+
 ### T143. A destroy after a gap
 
 `A -> B : x` / `|||` / `destroy B`: 1.2026.8 draws no cross at `x`, though the fold attaches the destroy to it (x1, x3, x5, x7; 1.2026.3 lays this out otherwise). At a bar, 1.2026.8 runs the bar on to the destroy, 33 tall in x8, x9 and x10, where T50 drops it. No rule here places that end, so it is refused by name: "a destroy after a ||| gap, at an activation bar". **Before 2026-10-11 the shard drew the cross**, a silent wrong picture on master.
