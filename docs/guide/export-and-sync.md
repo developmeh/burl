@@ -35,6 +35,8 @@ Menu F10 > **Import from a copy...** and choose a copy of this notebook (one mad
 
 Step by step: [Reintegrate a copy](../how-to/reintegrate-a-copy.md).
 
+A copy is matched to your notebook by stable ids, and the merge needs a shared earlier state; see [stable ids and history](notebooks-and-tree.md#stable-ids-and-history).
+
 ## Questions this page answers
 
 - How do I export my notes to markdown, HTML or SQL?

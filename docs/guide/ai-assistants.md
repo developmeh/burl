@@ -85,7 +85,7 @@ Acceptance is also available from the command line, which is how you handle a no
     burl-backend guidance notes.burl NOTE show
     burl-backend guidance notes.burl NOTE accept
 
-`NOTE` is a note's id or stable id. `show` prints every level of the chain, outermost first. The other verbs are `unaccept`, `stop`, `unstop`, `enable` and `disable`. `stop` makes a note the end of the chain, so its descendants inherit nothing from above it.
+`NOTE` is a note's id or stable id. See [stable ids](notebooks-and-tree.md#stable-ids-and-history). `show` prints every level of the chain, outermost first. The other verbs are `unaccept`, `stop`, `unstop`, `enable` and `disable`. `stop` makes a note the end of the chain, so its descendants inherit nothing from above it.
 
 ### Turn guidance off for a file
 

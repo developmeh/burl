@@ -18,7 +18,7 @@ require "./spec_helper"
 # says) with nothing asserting it, which is the shape #205 and #221 both
 # warn about: a rule written down and never measured is a rule that can
 # change without anybody noticing. The explainer in
-# `docs/merkle-merge-explainer.html` draws this edge, and a diagram of a
+# https://developmeh.com/merkle-merge-explainer.html draws this edge, and a diagram of a
 # rule needs the rule pinned. The assertion that carries the mechanism
 # is the last one: the two surviving blocks carry *different* stable ids
 # from each other and from the base block. Without it, two lines
