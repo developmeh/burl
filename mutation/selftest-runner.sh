@@ -216,6 +216,26 @@ sleep 0.5
 check "deadline: nothing of ours survives"   none \
   "$(CRYSTAL_CACHE_DIR="$CACHE" mut_own_pids "$T" | grep -c . | sed 's/^0$/none/')"
 
+# **The deadline's kill never reaches the caller.** Until the child has
+# run setsid() it is in the CALLER's process group, so a group read too
+# early names the caller's, and the kill took the caller: selftest-runner
+# died "Terminated" in a full check on 2026-10-16. A shim delays setsid
+# to make the early read certain. Each probe runs in a session of its
+# own, so a kill that goes wrong takes the probe and prints nothing,
+# never this script. The second probe's child is still outside its group
+# when the deadline fires: it is signalled alone, and stderr says so.
+race() {                           # race <setsid delay s> <deadline s>
+  command setsid -w bash -c '
+    . "$1"; d="$2"
+    setsid() { command sleep "$d"; command setsid "$@"; }
+    T="$(mktemp -d)"; X="$(mktemp -d)"
+    rc="$(mut_run_with_deadline "$3" "$X/r.tsv" "$T" -- "$(command -v bash)" -c "exec sleep 6" 2>"$X/err")"
+    printf "survived:%s:alone-%s" "$rc" "$(grep -c "signalling it alone" "$X/err")"
+    rm -rf "$T" "$X"' _ "$here/lib.sh" "$1" "$2" 2>/dev/null
+}
+check "deadline: the kill never reaches the caller" survived:124:alone-0 "$(race 0.5 1)"
+check "deadline: a child not yet in its group"      survived:124:alone-1 "$(race 5 1)"
+
 # **The deadline is wall clock.** Every `sleep 1` in the loop is made to
 # cost 3 s, which is the shape of lenovo-server in a swap storm at load
 # 57: counted in iterations, a 3 s deadline fires after 9 s plus the

@@ -54,7 +54,14 @@ export MUT_SELFTEST_CRYSTAL_CACHE="$tmp/crystal-cache"
 # It is the same rule the gate enforces on a mutation run: a green suite
 # and a suite that did not run produce the same artefact, so count what
 # was recorded rather than reading an absence.
-base_out="$(bash "$g/mutation/selftest-gate.sh" 2>&1)"; base_rc=$?
+#
+# The baseline and every arm have a deadline, because a gate can loop
+# rather than fail: if mk_find ignores `want`, mk_count never stops.
+# Without a deadline that is a check that never ends, not a red one, in
+# a mutated tree or an unmutated one. 600 s is twenty times the whole
+# gate's 26 s (measured 2026-10-16 at load ~10).
+MUT_ARM_DEADLINE="${MUT_ARM_DEADLINE:-600}"
+base_out="$(timeout "$MUT_ARM_DEADLINE" bash "$g/mutation/selftest-gate.sh" 2>&1)"; base_rc=$?
 base_ok="$(printf '%s' "$base_out" | grep -c '^ok')"
 if [ "$base_rc" -ne 0 ] || [ "$base_ok" -lt 8 ]; then
   echo "gate mutations: REFUSING -- the unmutated selftest exits $base_rc with $base_ok ok line(s)." >&2
@@ -66,10 +73,13 @@ echo "baseline: $base_ok guard case(s) green before any mutation"
 
 fail=0
 try() {  # try <label> <expected-case> <file> <sed-expr>
-  local label="$1" expect="$2" file="$g/$3" expr="$4" out n
+  local label="$1" expect="$2" file="$g/$3" expr="$4" out n rc
   cp "$file" "$file.bak"; sed -i "$expr" "$file"
-  out="$(bash "$g/mutation/selftest-gate.sh" 2>&1)"
+  out="$(timeout "$MUT_ARM_DEADLINE" bash "$g/mutation/selftest-gate.sh" 2>&1)"; rc=$?
   cp "$file.bak" "$file"; rm -f "$file.bak"
+  if [ "$rc" = "124" ]; then
+    printf 'HUNG    %-30s the suite did not finish in %ss\n' "$label" "$MUT_ARM_DEADLINE"; fail=1; return
+  fi
   if ! printf '%s' "$out" | grep -q "^FAIL  $expect"; then
     printf 'VACUOUS %-30s guard removed, suite stayed green\n' "$label"; fail=1; return
   fi
@@ -144,10 +154,25 @@ try 'kernel: comm and adj'   'kernel: an unsampled victim' mutation/lib.sh    's
 try 'kernel: unreadable'     'kernel: an unreadable log'  mutation/lib.sh     's#^  if ! journalctl -k -q --no-pager -n 1 >/dev/null 2>&1; then$#  if false; then#'
 # One mutant per occurrence (lane-mutverdict, plan 310).
 try 'sites: occurrence numbered' 'sites: each occurrence its' mutation/sites.awk  's|print path ":" lineno ":" op ":" tok (k ? "#" (k + 1) : "")|print path ":" lineno ":" op ":" tok|'
-try 'mutate: k-th counted'   'mutate: one tree per'       mutation/mutate.awk 's|    if (++seen == want) return i|    return i|'
+# mutate.awk asks mask.awk for the k-th occurrence. Neutered at the ask,
+# not inside mk_find: there, returning on every occurrence also makes
+# mk_count never stop, and the arm hangs instead of going red.
+try 'mutate: k-th asked for' 'mutate: one tree per'       mutation/mutate.awk 's|  at = mk_find(m, \$0, tok, want)|  at = mk_find(m, $0, tok, 1)|'
 try 'mutate: #k stripped'    'mutate: one tree per'       mutation/mutate.awk 's|want = substr(tok, RSTART + 1) + 0; tok = substr(tok, 1, RSTART - 1)|want = substr(tok, RSTART + 1) + 0|'
 try 'writer: #k stripped'    'writer: two occurrences'    mutation/survivors.sh 's|local t tok="\${4%#\*}";|local t tok="$4";|'
 try 'sites: repeats refused' 'sites: a repeated site'     mutation/lib.sh     's|^  \[ -z "\$dups" \] \&\& return 0$|  return 0|'
+# One definition of code (lane-mutmask): each mechanism of mask.awk,
+# neutered alone, takes exactly its own fixture case red.
+try 'mask: string escapes'   'mask: escaped quotes in a'  mutation/mask.awk   's#out = out " "; if (i < n) out = out " "; i++; continue }#out = out " "; continue }#'
+try 'mask: char escapes'     'mask: char literals with'   mutation/mask.awk   's|if (substr(s, j, 1) == "\\\\") {|if (0) {|'
+try 'mask: percent literals' 'mask: percent literals'     mutation/mask.awk   's|\&\& prev !~ /\[A-Za-z0-9_)|\&\& 0 \&\& prev !~ /[A-Za-z0-9_)|'
+try 'mask: string interpolation' 'mask: interpolation is' mutation/mask.awk   's|if (MK_interp && c == "#" && nx == "{") {|if (MK_mode == "pct" \&\& MK_interp \&\& c == "#" \&\& nx == "{") {|'
+try 'mask: strings span lines' 'mask: a string across'    mutation/mask.awk   's|^  if (MK_hpend) {|  if (MK_mode == "str") MK_mode = ""; if (MK_hpend) {|'
+try 'mask: heredoc bodies'   'mask: a heredoc'            mutation/mask.awk   's|; MK_hpend = 1$|; MK_hpend = 0|'
+try 'mask: the proc arrow'   'mask: arrow, inheritance'   mutation/mask.awk   's|if (tok == ">" \&\& before == "-") continue|if (0) continue|'
+try 'mask: inheritance'      'mask: arrow, inheritance'   mutation/mask.awk   's|if (inh) { inh = 0; continue }|if (0) { inh = 0; continue }|'
+try 'mask: def <= skipped'   'mask: arrow, inheritance'   mutation/mask.awk   's|^  if (mk_line_skipped(raw)) return 0$|  if (0) return 0|'
+try 'sites: reset per file'  'mask: state resets per'     mutation/sites.awk  's|{ mk_reset(); prevpath = path }|{ prevpath = path }|'
 
 
 # --- tautology arm -----------------------------------------------------

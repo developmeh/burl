@@ -61,6 +61,17 @@
 # `setsid`, which `util-linux` and `procps` now supply, and it passes in
 # the sandbox.
 #
+# **`mawk` since lane-mutmask.** lenovo-server, where the whole-tree run
+# happens, has mawk 1.3.4 as its `awk`; this sandbox's `awk` is gawk.
+# `selftest-gate.sh` reads every `mask.awk` fixture under both and
+# fails, rather than skips, when mawk is missing.
+#
+# **Each selftest has a deadline** (lane-mutmask): a mask.awk whose
+# occurrence counter never stops hung the gate in sites.awk with no
+# output, and a check that never ends is not a red one. 600 s each for
+# the gate (26 s measured) and the runner (~75 s); selftest-mutations.sh
+# bounds its own baseline and every arm.
+#
 # The selftests were made to build their own repo rather than borrow the
 # one they stand in precisely so this check can exist -- see the commit
 # before this one. A sandbox gets git's tracked set and no `.git`, so the
@@ -72,12 +83,12 @@
     {
       checks.burl-mutation-selftest =
         pkgs.runCommand "burl-mutation-selftest"
-          { nativeBuildInputs = [ pkgs.git pkgs.crystal pkgs.util-linux pkgs.procps pkgs.perl ]; } ''
+          { nativeBuildInputs = [ pkgs.git pkgs.crystal pkgs.util-linux pkgs.procps pkgs.perl pkgs.mawk ]; } ''
           cp -r ${../../mutation} mutation
           chmod -R u+w mutation
           export HOME=$TMPDIR
-          bash mutation/selftest-gate.sh
-          bash mutation/selftest-runner.sh
+          timeout 600 bash mutation/selftest-gate.sh
+          timeout 600 bash mutation/selftest-runner.sh
           bash mutation/selftest-mutations.sh
           touch $out
         '';

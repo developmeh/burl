@@ -1,0 +1,3 @@
+    "(a ticked one: \"- [x] <completed> <created> text\", the box) " \
+    "x" if a < b
+    io << "<nav class=\"burl\"><a href=\"" << (site.base || "../") << INDEX << "\">i</a>"

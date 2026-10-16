@@ -46,7 +46,7 @@ mkdir -p "$OUT"
 # Generate one with the stamp:
 #
 #     { echo "#rev $(git -C <worktree> rev-parse HEAD)"
-#       grep -Hn '' <files...> | awk -f mutation/sites.awk
+#       grep -Hn '' <files...> | awk -f mutation/mask.awk -f mutation/sites.awk
 #     } > sites.txt
 #
 # Refusing a file with no stamp rather than accepting it is deliberate
@@ -243,7 +243,7 @@ while IFS=: read -r f ln op tok; do
   affine="$(mut_affine_for "$W" "$f" || true)"
   affine_rel="${affine#$shard/}"
 
-  awk -v OP="$op" -v TOK="$tok" -v LN="$ln" -f "$here/mutate.awk" "$W/$f" \
+  awk -v OP="$op" -v TOK="$tok" -v LN="$ln" -f "$here/mask.awk" -f "$here/mutate.awk" "$W/$f" \
     > "$OUT/.mut" 2>"$OUT/.muterr"
   mv "$OUT/.mut" "$W/$f"
   landed="$(mut_assert_landed "$W" "$f" "$op" "$OUT/.muterr" "$ln")"

@@ -1,0 +1,6 @@
+  c != '/' && c == '\\' || c.number?
+    io << '\\' unless escaped?(text, i)
+  elsif (c == '\'' || d != 'x') && start
+  when '\\','<' then 1
+  when '\'','>' then 2
+  when '\u{7c}','<' then 3

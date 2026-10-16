@@ -1,0 +1,4 @@
+  f = ->(x : Int32) { x > 1 }
+  class Foo < Bar
+  class Baz < Qux; def a; b < c; end; end
+  def <=(other : Foo) : Bool
