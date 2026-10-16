@@ -1,0 +1,16 @@
+# The same probe in the left column, with a neighbour in the other
+# column: `ike:dele..` ends "(C) Answer the survey ike:delegate", and
+# the next task in the file, "(C) Tidy the bench dir", is drawn to the
+# right under DROP. A click just past the ".." selects its own task.
+#
+# The end stop is the right edge of the `ike:dele..` row in this task's
+# `body_selection` (x 400-465, row y 340), and the click is one pixel
+# right of it. Moving the end stop's offset one further (`last + 2` in
+# `#row_read_stops`) makes this click select "(C) Tidy the bench dir"
+# (measured 2026-10-16, burl-66).
+mode Tree
+read_focus yes
+view matrix
+read_caret none
+read_selection (C) 2026-08-23 Answer the survey ike:delegate
+body_selection 5
