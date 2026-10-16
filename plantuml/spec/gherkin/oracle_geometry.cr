@@ -460,14 +460,39 @@ class OracleGeometry < GeometrySteps::Geometry
   # What draws an arrow, in stream order: every `Message` and every
   # `Return`. A return is drawn but is not a message, so counting
   # messages alone could balance a merged `&` pair against a return and
-  # hand message 2 the return's arrow (burl-ff, 2026-10-04).
+  # hand message 2 the return's arrow (burl-ff, 2026-10-04). A hidden
+  # message (`-[hidden]>`) keeps its row and draws nothing, so it is not
+  # here: a shard that drew it groups one arrow more than this and fails
+  # on the count (plan 318, lane-puml-f1paint, 2026-10-16).
   private def drawn_elements : Array(PlantUML::Element)
-    page_elements.select { |el| el.is_a?(PlantUML::Message) || el.is_a?(PlantUML::Return) }
+    page_elements.select { |el| (el.is_a?(PlantUML::Message) && !el.arrow.hidden?) || el.is_a?(PlantUML::Return) }
   end
 
-  private def arrow_colour : String
-    OracleGeometry.hex(@skin.colour!("arrow", PlantUML::Render::Skin::LINE)).not_nil!
+  # Whether message n is hidden, and so has no arrow to read.
+  def hidden?(n : Int32) : Bool
+    @diagram.messages[n - 1]?.try(&.arrow.hidden?) || false
   end
+
+  # Every colour an arrow is drawn in: the diagram's (`ArrowColor`, or
+  # `#181818`), and each message's and return's own (`-[#red]>`, `return
+  # #red`; 08 A5b), as the shard resolves them (`MessageTile.colour`,
+  # through monochrome). A return with no colour of its own reuses the
+  # answered message's, which is here already. The reader knew the
+  # diagram's alone, so a coloured arrow grouped into nothing ("into 0 and
+  # the parser has 1": c0229, c0367 and 10 more, lane-puml-f1paint).
+  private def arrow_colours : Array(String)
+    @arrow_colours ||= begin
+      own = @diagram.elements.compact_map do |el|
+        case el
+        when PlantUML::Message then PlantUML::Render::MessageTile.colour(el)
+        when PlantUML::Return  then el.color.try { |c| PlantUML::Render::Colour.parse?(c) }
+        end
+      end
+      ([OracleGeometry.hex(@skin.colour!("arrow", PlantUML::Render::Skin::LINE))] + own.map { |c| OracleGeometry.hex(@skin.mono(c)) }).compact
+    end
+  end
+
+  @arrow_colours : Array(String)? = nil
 
   # The elements of the page being read (`initialize`'s `page`), or all.
   private def page_elements : Array(PlantUML::Element)
@@ -516,10 +541,10 @@ class OracleGeometry < GeometrySteps::Geometry
   private def message_shape?(n : OracleSvg::Node) : Bool
     case n.name
     when "line"
-      stroke(n) == arrow_colour && n.style("stroke-width").try(&.to_f?) == @skin.number("arrow", PlantUML::Render::Skin::THICKNESS) &&
+      arrow_colours.includes?(stroke(n)) && n.style("stroke-width").try(&.to_f?) == @skin.number("arrow", PlantUML::Render::Skin::THICKNESS) &&
         n.style("stroke-dasharray") != "1,4"
     when "polygon"
-      fill(n) == arrow_colour
+      arrow_colours.includes?(fill(n))
     else
       false
     end
@@ -550,12 +575,12 @@ class OracleGeometry < GeometrySteps::Geometry
   private def decoration?(n : OracleSvg::Node) : Bool
     case n.name
     when "line"
-      return false unless stroke(n) == arrow_colour && n.style("stroke-width") == "2"
+      return false unless arrow_colours.includes?(stroke(n)) && n.style("stroke-width") == "2"
       return false if n.f("x1") == n.f("x2") || n.f("y1") == n.f("y2")
       lo, hi = {n.f("y1"), n.f("y2")}.minmax
       ((hi - lo) - 10).abs < 0.01
     when "ellipse"
-      stroke(n) == arrow_colour && n["rx"]? == n["ry"]? && n.f("rx") <= 5
+      arrow_colours.includes?(stroke(n)) && n["rx"]? == n["ry"]? && n.f("rx") <= 5
     else
       false
     end

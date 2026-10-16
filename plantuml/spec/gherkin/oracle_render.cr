@@ -141,6 +141,15 @@ module OracleRender
     "group g\nA -> B : m\nend\nbox X\nparticipant C\nend box\nC -> A : c",
     "group g\nA -> B : m\nend\nbox \"a long box title text\"\nparticipant C\nend box\nC -> A : c",
     "participant A\nparticipant B\nparticipant C\nC <- C : a reverse loop label\ngroup g\nA -> B : m\nend",
+    # Pages F1's reader refused until lane-puml-f1paint (2026-10-16): an
+    # arrow in its own colour grouped into nothing, and a hidden message was
+    # counted as drawn (corpus c0229, c0243, c0306, c0235, c0367, c0412).
+    "A -[#red]> B",
+    "A <-[#red]- B",
+    "A -[#red]x B : x",
+    "A -[hidden]> B\nA -> B : visible",
+    "A -> B ++ : call\nreturn #red failed",
+    "participant A\nA -> A : m\nreturn #red r",
   ]
 
   def self.source(body : String) : String
@@ -273,7 +282,10 @@ module OracleRender
     end
     o = OracleGeometry.new(OracleSvg.parse(oracle_svg), d, page: page)
     s = OracleGeometry.new(OracleSvg.parse(shard), d, page: page)
-    numbers = o.message_numbers
+    # A hidden message draws nothing, so it has no arrow, label or shapes to
+    # compare; that the shard draws nothing for it either is the reader's
+    # count (`OracleGeometry#drawn_elements`), which fails on one more.
+    numbers = o.message_numbers.reject { |n| o.hidden?(n) }
     # A head ref only for a `participant`, whose head is one rect. Any other
     # kind's head is a glyph (a collections' or a queue's is two rects, and
     # `head_node` refuses those as ambiguous before anything is compared),
