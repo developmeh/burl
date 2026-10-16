@@ -6,3 +6,5 @@ decorate_current panel.serve
 decorate_line panel.serve < panel - click to bind it - ] climbs - Esc closes the panel
 region_count decorate.panels 0
 region_count decorate.tag 1
+# Plan 285 backlog (W7): only the field that takes typing draws a caret.
+region_count panel.serve.caret 1

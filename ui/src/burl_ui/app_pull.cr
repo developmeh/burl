@@ -451,7 +451,44 @@ module Burl
         @pull_focused_field_y = y if focused
         Raylib.draw_rectangle(x, y, w, PULL_FIELD_H, RENAME_FIELD_BG)
         draw_thin_outline(x, y, w, PULL_FIELD_H, focused ? Palette.text : find_border_color)
-        draw_line_edit(field, x + 4, y + (PULL_FIELD_H - MENU_FONT_SIZE) // 2, MENU_FONT_SIZE)
+        text_y = y + (PULL_FIELD_H - MENU_FONT_SIZE) // 2
+        # Only the field with the keyboard draws a caret or a selection, as
+        # the Tracing panel's two fields do: editing marks in both say
+        # typing goes into both, and the outlines alone are two close greys
+        # (plan 285 backlog, W7).
+        # The text is recorded too, so a field that lost its text along with
+        # its caret fails a rule rather than only a golden.
+        unless focused
+          draw_text(field.text, x + 4, text_y, MENU_FONT_SIZE, Chrome.ink)
+          record_in_serve_band("panel.serve.field_text", x + 4, text_y, measure_text(field.text, MENU_FONT_SIZE))
+          return
+        end
+        draw_line_edit(field, x + 4, text_y, MENU_FONT_SIZE)
+        record_in_serve_band("panel.serve.field_text", x + 4, text_y, measure_text(field.text, MENU_FONT_SIZE))
+        record_pull_caret(field, x + 4, text_y)
+        if r = field.selection_range
+          x0 = x + 4 + measure_prefix(field, r[0], MENU_FONT_SIZE)
+          x1 = x + 4 + measure_prefix(field, r[1], MENU_FONT_SIZE)
+          record_in_serve_band("panel.serve.selection", x0, text_y, x1 - x0)
+        end
+      end
+
+      # The caret as a region, so a scenario can count the carets on
+      # screen (`region_count panel.serve.caret`).
+      private def record_pull_caret(field : RaylibWidgets::LineEdit, x : Int32, text_y : Int32) : Nil
+        record_in_serve_band("panel.serve.caret", line_edit_caret_x(field, x, MENU_FONT_SIZE), text_y,
+          FIND_CARET_W)
+      end
+
+      # A text row's mark recorded as the part inside the band, and not
+      # at all when none is: a mark under the clip has no ink, and a
+      # region with no ink fails the region rules.
+      private def record_in_serve_band(name : String, x : Int32, text_y : Int32, w : Int32) : Nil
+        top, band_h = serve_scroll_band
+        y0 = {text_y, top}.max
+        y1 = {text_y + MENU_FONT_SIZE, top + band_h}.min
+        return unless y1 > y0 && w > 0
+        record_region(name, x, y0, w, y1 - y0)
       end
 
       # Step one's answer, which is the whole reason `/roots` is asked

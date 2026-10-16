@@ -515,15 +515,11 @@ module Burl
         draw_thin_outline(x, row, text_w, TRACING_FIELD_H,
           focused ? Palette.text : find_border_color)
         text_y = row + (TRACING_FIELD_H - MENU_FONT_SIZE) // 2
-        # **Only the focused field draws a caret**, and that is a
-        # correction of the serve panel rather than a copy of it.
-        # `#draw_pull_field` calls `draw_line_edit` for both of its
-        # boxes, so both draw a caret, and the only thing distinguishing
-        # them is a one-pixel outline in `Palette.text` against one in
-        # `find_border_color` -- two dark greys, side by side, at 16px. Read
-        # off the first rendered frame of this panel: two identical
-        # boxes each with a bar in it, which says the keyboard is in both
-        # and is the one thing a two-field panel has to get right.
+        # **Only the focused field draws a caret**, as in the Serve panel
+        # (`#draw_pull_field`). Two boxes each with a bar say the keyboard
+        # is in both, and the focus outline alone does not separate them:
+        # `Palette.text` against `find_border_color` is two dark greys,
+        # side by side, at 16px.
         if focused
           draw_line_edit(field, x + 4, text_y, MENU_FONT_SIZE)
         else

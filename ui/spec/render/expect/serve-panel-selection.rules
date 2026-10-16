@@ -1,0 +1,9 @@
+# The presence control for `serve-panel-selection-tab`: the whole address
+# selected while the address field has the keyboard draws its selection.
+mode Serve
+field_text studio.local
+region_count panel.serve.selection 1
+region_count panel.serve.caret 1
+region_count panel.serve.field_text 1
+region panel.serve.field_text 294 328 72 16
+region_ink panel.serve.field_text

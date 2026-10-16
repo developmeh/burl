@@ -319,6 +319,9 @@ module Burl
         panel.merge_preview.border
         panel.serve
         panel.serve.border
+        panel.serve.caret
+        panel.serve.selection
+        panel.serve.field_text
         panel.import_pick
         panel.import_pick.border
         panel.svg_offer

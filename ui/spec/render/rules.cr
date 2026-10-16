@@ -2313,6 +2313,30 @@ class Rules
         check "region_count #{count_name}: expected #{count_want}, got #{count_got}" do
           count_got == count_want
         end
+      when "region_ink"
+        # `region_ink <name>`: every rectangle drawn under `name` holds
+        # pixels other than its own most common colour. A recorded region
+        # says only that the draw was reached; this says the draw left
+        # something on its own background, such as text in a filled field
+        # (plan 285 backlog, W7: a field that loses its text with its
+        # caret).
+        ink_name = parts[1]
+        ink_rects = @manifest.regions.select { |r| r.name == ink_name }
+        check "region_ink #{ink_name}: no rectangle was drawn under that name" do
+          !ink_rects.empty?
+        end
+        ink_rects.each do |r|
+          rx, ry, rw, rh = r.bbox
+          # A name no other branch of this method assigns. Named `ratio`,
+          # it is the variable the pane-gap and drawer-margin rules set
+          # one block out, and under Crystal 1.21.0 the captured block
+          # below then reads uninitialised memory instead of this value
+          # (measured 2026-10-16: 0.0 here, 6.95e-310 in a reduction).
+          region_ink_ratio = @frame.ink_ratio(rx, ry, rw, rh, @frame.most_common(rx, ry, rw, rh))
+          check "region_ink #{ink_name} at #{r.bbox}: expected ink on its own background, ink ratio #{region_ink_ratio.round(4)}" do
+            region_ink_ratio > 0.0
+          end
+        end
       when "region"
         # `region <name> <x> <y> <w> <h>` -- one declared region, by
         # name, with the rectangle it claimed.

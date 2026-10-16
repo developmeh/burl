@@ -4,3 +4,5 @@
 mode Serve
 serve_focus_in_band
 serve_scroll 18 178 266
+# Plan 285 backlog (W7): only the field that takes typing draws a caret.
+region_count panel.serve.caret 1

@@ -7,3 +7,6 @@
 mode Serve
 field_text none
 serve_scroll 0 178 246
+# Plan 285 backlog (W7): the code field has the keyboard and is scrolled
+# out of view, and the address field in view draws no caret of its own.
+region_count panel.serve.caret 0

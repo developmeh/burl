@@ -2,3 +2,5 @@
 # would read 60; an unclamped fourth would read 80.
 mode Serve
 serve_scroll 68 178 246
+# Plan 285 backlog (W7): only the field that takes typing draws a caret.
+region_count panel.serve.caret 1

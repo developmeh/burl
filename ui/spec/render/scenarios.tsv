@@ -4318,6 +4318,14 @@ file-menu-dictionary	edit-body,type:teh.,right-click:421:17,spell-learn,escape,f
 # (confirmed the same way) -- and is recorded in this ticket's own
 # report rather than in a frame nothing here can hold still.
 serve-panel-open	file-menu,serve	4	1000x700
+# Tab at 1000x700, where both fields are in view, so the one caret's
+# position says which field has the keyboard (plan 285 backlog, W7).
+serve-panel-tab	file-menu,serve,pull-focus-next	4	1000x700
+# A selection belongs to the field with the keyboard (plan 285 backlog,
+# W7): the address selected, then Tab. `serve-panel-selection` is the
+# presence control, before the Tab.
+serve-panel-selection	file-menu,serve,type:studio.local,field-select-all	4	1000x700
+serve-panel-selection-tab	file-menu,serve,type:studio.local,field-select-all,pull-focus-next	4	1000x700
 
 # #420/#433: the stopped panel says what a fetch carries, after its
 # first sentence (plan 285, sheet 6, approved by Paul 2026-10-15).
