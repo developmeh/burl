@@ -133,13 +133,22 @@ class OracleGeometry < GeometrySteps::Geometry
       mono: t["font-family"]? == "monospace", italic: t["font-style"]? == "italic")
   end
 
+  # A shape's outline points. A path takes `M`, `L` and the cubic `C`,
+  # every one of whose numbers comes in x,y pairs; a curve contributes its
+  # control points as well as its ends, so its box is its control
+  # polygon's, which holds the curve and can reach past the ink. Both SVGs
+  # are read the same way, so a comparison stays like for like. A
+  # database's drum and a queue's ends are `C` curves, and refusing them
+  # left those pages unread past their bands (plan 318
+  # lane-puml-glyphreaders, 2026-10-15). `m` and `l` are read as before; any
+  # other command (an arc, whose flags are not pairs) is refused by name.
   def self.points(n : OracleSvg::Node) : Array({Float64, Float64})
     case n.name
     when "polygon"
       n["points"].split(',').map(&.to_f).each_slice(2).map { |p| {p[0], p[1]} }.to_a
     when "path"
       d = n["d"]
-      raise Failure.new("a path with commands other than M and L: #{d[0, 60]}") if d.matches?(/[^MLml\d.,\s-]/)
+      raise Failure.new("a path with commands other than M, L and C: #{d[0, 60]}") if d.matches?(/[^MLmlC\d.,\s-]/)
       d.scan(/(-?[\d.]+),(-?[\d.]+)/).map { |m| {m[1].to_f, m[2].to_f} }
     when "line"
       [{n.f("x1"), n.f("y1")}, {n.f("x2"), n.f("y2")}]
@@ -250,6 +259,13 @@ class OracleGeometry < GeometrySteps::Geometry
   # **A participant's head** is the `<rect>` above the top of its
   # lifeline whose x span contains the lifeline; **its footbox** is the
   # one below the lifeline's bottom (T7: heads at 10..32.946; T1 p02).
+  # Each touches the lifeline: a head's bottom is 1 above its top (43.068
+  # against 44.068), a footbox starts at its bottom. So a rect that only
+  # spans the lifeline's x from further away is not a candidate: under
+  # `skinparam padding N`, the warning banner (fill #FFC, x 8, the
+  # diagram's width, 8..24.641) spans every lifeline above the heads, and
+  # read as a second head of each (plan 318 lane-puml-glyphreaders,
+  # measured 2026-10-15 on 1.2026.8 and the shard alike).
   private def head(id : String, foot : Bool) : Box?
     head_node(id, foot).try { |n| OracleGeometry.bbox([n]) }
   end
@@ -260,7 +276,7 @@ class OracleGeometry < GeometrySteps::Geometry
     found = @prims.select do |p|
       n = p.node
       next false unless p.group.empty? && n.name == "rect" && n["width"]? && n.f("x") <= x <= n.f("x") + n.f("width")
-      foot ? n.f("y") >= bottom - 0.5 : n.f("y") + n.f("height") <= top + 1.5
+      foot ? bottom - 0.5 <= n.f("y") <= bottom + 1.5 : top - 1.5 <= n.f("y") + n.f("height") <= top + 1.5
     end
     return nil if found.empty?
     raise Failure.new("#{found.size} rects could be the #{foot ? "footbox" : "head"} of #{id.inspect}") if found.size > 1
@@ -318,12 +334,55 @@ class OracleGeometry < GeometrySteps::Geometry
 
   @messages : Array(Drawn)? = nil
 
+  # The y span every message is drawn in: from the topmost lifeline's top
+  # to the bottommost one's bottom. A head or a footbox lies wholly outside
+  # it, so a glyph's own shapes are never read as a message's: a control's
+  # head is a circle with a filled `#181818` polygon on it, the arrow
+  # colour, and was counted as an arrowhead ("groups the SVG's arrow shapes
+  # into 3 and the parser has 1", plan 318 lane-puml-glyphreaders,
+  # 2026-10-15). nil when no lifeline is drawn.
+  private def body_span : {Float64, Float64}?
+    ends = @prims.select { |p| !p.group.empty? && p.group != BAR_GROUP && p.node.name == "line" && p.node.style("stroke-dasharray") }
+      .flat_map { |p| [p.node.f("y1"), p.node.f("y2")] }
+    ends.empty? ? nil : {ends.min, ends.max}
+  end
+
+  # Where a created column's head is drawn, as {x, top, bottom}: on its own
+  # lifeline, from that lifeline's top down by the head row's height (as
+  # `OracleRender.created_bands` cuts it). A created control's polygon is
+  # in the body span, so this keeps it from the arrows too (cr_control,
+  # 2026-10-15).
+  private def created_windows(span : {Float64, Float64}?) : Array({Float64, Float64, Float64})
+    return [] of {Float64, Float64, Float64} unless span
+    top = span[0]
+    heads = @prims.select { |p| p.group.empty? && p.node.name.in?("rect", "line", "polygon", "path", "ellipse") }
+      .flat_map { |p| OracleGeometry.points(p.node).map(&.[1]) }.select(&.<=(top + 0.5))
+    return [] of {Float64, Float64, Float64} if heads.empty?
+    row = top - heads.min
+    @prims.select { |p| !p.group.empty? && p.group != BAR_GROUP && p.node.name == "line" && p.node.style("stroke-dasharray") }
+      .group_by(&.group).compact_map do |_, ls|
+      from = ls.min_of { |l| {l.node.f("y1"), l.node.f("y2")}.min }
+      {ls[0].node.f("x1"), from, from + row} if from > top + 0.5
+    end
+  end
+
+  private def in_body?(n : OracleSvg::Node, span : {Float64, Float64}?, created : Array({Float64, Float64, Float64})) : Bool
+    return true unless span
+    pts = OracleGeometry.points(n)
+    ys = pts.map(&.[1])
+    return false if ys.max < span[0] - 0.5 || ys.min > span[1] + 0.5
+    xs = pts.map(&.[0])
+    created.none? { |x, from, to| xs.min - 0.5 <= x <= xs.max + 0.5 && ys.min >= from - 1.5 && ys.max <= to + 0.5 }
+  end
+
   private def read_messages : Array(Drawn)
     found = [] of Drawn
     current = nil.as(Drawn?)
+    span = body_span
+    created = created_windows(span)
     @prims.each do |p|
       n = p.node
-      if p.group.empty? && message_shape?(n)
+      if p.group.empty? && message_shape?(n) && in_body?(n, span, created)
         y = shape_y(n)
         if (c = current) && (c.leg?(y) || vertical_join?(n, c)) && !next_member?(n, y, c)
           c.ys << n.f("y2") if n.name == "line" && n["x1"] == n["x2"] && !c.leg?(n.f("y2"))

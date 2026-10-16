@@ -109,14 +109,21 @@ module OracleRender
     "participant Third order 30\nparticipant First order 10\nZed -> Amy\nFirst -> Third",
     "participant \"Long Name\" as L\n\"Long Name\" -> Bob",
     # Glyph heads (lane-puml-glyphheads, 2026-10-15): read by the head and
-    # footbox bands, which `head_node` cannot read. Control, database and
-    # queue are not here: F1's other readers refuse their pages (plan 318
-    # backlog, note 453).
+    # footbox bands, which `head_node` cannot read.
     "actor X\nparticipant B\nX -> B : hi",
     "boundary X <<S>>\nparticipant B\nX -> B : hi",
     "entity \"A long glyph name\" as X\nparticipant B\nX -> B : hi",
     "collections X\ncollections Y\nX -> Y : hi",
     "box \"bx\"\nactor X\nend box\nparticipant B\nX -> B : hi",
+    # Pages F1's other readers refused until lane-puml-glyphreaders: a
+    # control's polygon (read as an arrowhead), a database's and a queue's
+    # curves (refused by `points`), and padding's banner (a second head).
+    "control X\nparticipant B\nX -> B : hi",
+    "database X\nparticipant B\nX -> B : hi",
+    "queue X\nparticipant B\nX -> B : hi",
+    "skinparam padding 5\nactor X\nparticipant B\nX -> B : hi",
+    # A created glyph participant, read in its own band.
+    "participant A\nA -> B : before\ncreate actor X\nA -> X : make\nX -> A : back",
     # A group frame before a box column (lane-puml-boxclear, 2026-10-15):
     # the push carries the box title's margin, short and long.
     "group g\nA -> B : m\nend\nbox X\nparticipant C\nend box\nC -> A : c",
@@ -197,9 +204,19 @@ module OracleRender
     # The heads and footboxes first, primitive by primitive (`bands`): they
     # need no reader of the diagram's other shapes, which a glyph can confuse
     # (a database's curves, a collections' two rects).
-    {"the head row", "the footbox row"}.each_with_index do |what, i|
+    {"the head row", "the footbox row", "the primitives crossing a band edge"}.each_with_index do |what, i|
       if why = band_difference(bands(oracle.stdout)[i], bands(shard_svg(source))[i])
         raise OracleSteps::Failure.new("#{what}: #{why}")
+      end
+    end
+    # And a created column's head, which is on its own lifeline, in no row.
+    oc, sc = created_bands(oracle.stdout), created_bands(shard_svg(source))
+    unless oc.keys.sort == sc.keys.sort
+      raise OracleSteps::Failure.new("the created columns: the oracle creates #{oc.keys.sort}, the shard #{sc.keys.sort}")
+    end
+    oc.each do |title, prims|
+      if why = band_difference(prims, sc[title])
+        raise OracleSteps::Failure.new("the created head of #{title.inspect}: #{why}")
       end
     end
     o = geometry(oracle.stdout, source)
@@ -288,7 +305,13 @@ module OracleRender
   # agreement (burl-ff's finding on plan 318's backlog, 2026-10-15). A band
   # reads every head, whatever its shape, with its name, its stereotype and
   # any box title above the lifelines. Both empty when no lifeline is drawn.
-  def self.bands(svg : String) : {Array(BandPrim), Array(BandPrim)}
+  #
+  # A primitive that crosses the top or the bottom lifeline edge is in
+  # neither row and was dropped (burl-ff, 2026-10-15). It is its own set, the
+  # third, compared like the rows: a box frame always crosses both, and
+  # anything else that does is named when it differs. A primitive wholly
+  # between the edges is the body, which the refs read.
+  def self.bands(svg : String) : {Array(BandPrim), Array(BandPrim), Array(BandPrim)}
     nodes = [] of OracleSvg::Node
     OracleSvg.parse(svg).each_descendant do |n|
       next unless BAND_TAGS.includes?(n.name)
@@ -296,11 +319,11 @@ module OracleRender
       nodes << n
     end
     lifelines = nodes.select { |n| n.name == "line" && n.style("stroke-dasharray") }
-    return {[] of BandPrim, [] of BandPrim} if lifelines.empty?
+    return {[] of BandPrim, [] of BandPrim, [] of BandPrim} if lifelines.empty?
     top = lifelines.min_of { |l| {l.f("y1"), l.f("y2")}.min }
     bottom = lifelines.max_of { |l| {l.f("y1"), l.f("y2")}.max }
     fm = PlantUML::Render::TableMeasure.default
-    heads, feet = [] of BandPrim, [] of BandPrim
+    heads, feet, straddles = [] of BandPrim, [] of BandPrim, [] of BandPrim
     nodes.each do |n|
       next if lifelines.includes?(n)
       ys = band_ys(n)
@@ -310,9 +333,82 @@ module OracleRender
         heads << prim
       elsif ys.min >= bottom - CLOSE
         feet << prim
+      elsif (ys.min < top - CLOSE && ys.max > top + CLOSE) || (ys.min < bottom - CLOSE && ys.max > bottom + CLOSE)
+        straddles << prim
       end
     end
-    {heads, feet}
+    {heads, feet, straddles}
+  end
+
+  # The band of each created column, by its lifeline's title: a column
+  # whose lifeline starts below the others' is created mid-diagram, and its
+  # head is drawn on its own lifeline from that top down (1.2026.8 and the
+  # shard alike: `create actor X` puts X's figure at 129.27..187.27 and its
+  # name at 203.74, on a lifeline from 128.774), so it is in neither
+  # `bands` row and, as a glyph, has no `head_node` either (burl-ff, plan
+  # 318 lane-puml-glyphreaders, 2026-10-15: a created actor's ellipse moved
+  # 7 left both rows equal). The band is every top-level primitive whose x
+  # span holds that lifeline's x, from 1.5 above its top (a created
+  # control's polygon tip is 1 above it, 99.774 on a lifeline from 100.774)
+  # down to the first message row below that no such primitive crosses,
+  # less the 13 pt texts that are message labels. The creating message's
+  # arrow meets the head at mid-height (152.48, inside the figure's
+  # 145.27..187.27), so it is passed over and the next row ends the band;
+  # with none, the lifeline's bottom does. A message row is a horizontal,
+  # undashed top-level line that does not reach that x (an entity's own
+  # underline does). This replaces a cut at the top head row's height,
+  # which under plain `participant` heads (33 tall) kept only an actor's
+  # figure top and missed its body and name moving 3 px (burl-ff, 2026-10-16).
+  def self.created_bands(svg : String) : Hash(String, Array(BandPrim))
+    root = OracleSvg.parse(svg)
+    lifelines = [] of {String, OracleSvg::Node}
+    top_level = [] of OracleSvg::Node
+    root.each_descendant do |n|
+      next unless BAND_TAGS.includes?(n.name)
+      next if n["fill-opacity"]?.try(&.to_f?) == 0.0
+      g = n.parent
+      if n.name == "line" && n.style("stroke-dasharray") && g && (t = g.children.find(&.name.==("title")))
+        lifelines << {t.text, n}
+      elsif g && !g.children.any?(&.name.==("title"))
+        top_level << n
+      end
+    end
+    found = {} of String => Array(BandPrim)
+    return found if lifelines.empty?
+    tops = lifelines.map { |_, l| {l.f("y1"), l.f("y2")}.min }
+    top = tops.min
+    fm = PlantUML::Render::TableMeasure.default
+    lifelines.each_with_index do |(title, line), i|
+      next unless tops[i] > top + 0.5
+      x, from, to = line.f("x1"), tops[i], {line.f("y1"), line.f("y2")}.max
+      on = top_level.select do |n|
+        next false if n.name == "text" && n["font-size"]? == "13"
+        ys, xs = band_ys(n), band_xs(n, fm)
+        !ys.empty? && !xs.empty? && ys.min >= from - 1.5 && ys.max <= to && xs.min - CLOSE <= x <= xs.max + CLOSE
+      end
+      rows = top_level.select do |n|
+        n.name == "line" && !n.style("stroke-dasharray") && n.f("y1") == n.f("y2") && n.f("y1") > from &&
+          !({n.f("x1"), n.f("x2")}.min - CLOSE <= x <= {n.f("x1"), n.f("x2")}.max + CLOSE)
+      end.map(&.f("y1")).uniq.sort
+      bottom = rows.find { |r| on.none? { |n| ys = band_ys(n); ys.min < r < ys.max } } || to
+      found[title] = on.select { |n| band_ys(n).max <= bottom }.map { |n| band_prim(n, fm) }
+    end
+    found
+  end
+
+  # A primitive's x values, as `band_ys` reads its y values; a text's run
+  # from x to x + its width.
+  private def self.band_xs(n : OracleSvg::Node, fm : PlantUML::Render::TextMeasure) : Array(Float64)
+    case n.name
+    when "text"    then [n.f("x"), n.f("x") + OracleGeometry.text_length(n, fm)]
+    when "rect"    then [n.f("x"), n.f("x") + n.f("width")]
+    when "line"    then [n.f("x1"), n.f("x2")]
+    when "ellipse" then [n.f("cx") - n.f("rx"), n.f("cx") + n.f("rx")]
+    when "circle"  then [n.f("cx") - n.f("r"), n.f("cx") + n.f("r")]
+    else
+      nums = numbers(n[n.name == "path" ? "d" : "points"]? || "")
+      nums.each_slice(2).map(&.[0]).to_a
+    end
   end
 
   private def self.numbers(s : String) : Array(Float64)
