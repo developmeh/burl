@@ -253,6 +253,7 @@ module Burl
           refuse_write!("forget word")
           return
         end
+        retract_refusal!("forget word")
         @tail_autosaver.edited
         reopen_speller!
         refresh_dictionary!

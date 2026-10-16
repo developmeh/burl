@@ -187,6 +187,8 @@ module Burl
           return
         end
         return unless dropped
+        # Replaces an earlier "could not archive", so this site needs no
+        # `#retract_refusal!`.
         say_status!(Footer.archived_note(title))
         @tail_autosaver.edited
       end

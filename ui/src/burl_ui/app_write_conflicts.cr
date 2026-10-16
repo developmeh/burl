@@ -474,6 +474,7 @@ module Burl
           refuse_write!("resolve")
           return
         end
+        retract_refusal!("resolve")
 
         close_line_conflict!
         # The bottom half: the resolution landed and only the view of it

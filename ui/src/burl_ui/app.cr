@@ -1889,6 +1889,7 @@ module Burl
         @saving = false
         @write_refusals = 0
         @write_refused_since = nil
+        retract_refusal!("save")
       rescue SQLite3::Exception
         # The other side has the file, exactly as it can have it in
         # `#write_to_database!` -- but this one the person asked for and
@@ -1915,23 +1916,27 @@ module Burl
         say_refusal!(Footer.write_refused(verb, hint))
       end
 
+      # A write that lands takes back the refusal `#refuse_write!` said for
+      # the same verb. Without this, a Ctrl+S that saves after a refused
+      # one leaves "could not save" up, in the error ink, beside the save
+      # zone's "saved" (burl-ff F2). Only that exact refusal is cleared: a
+      # message said since, by this write or another, stays.
+      private def retract_refusal!(verb : String, hint : String? = nil) : Nil
+        refusal = Footer.write_refused(verb, hint)
+        clear_status! if @link_status == refusal && link_status_refusal == refusal
+      end
+
       # A person's write, named (plan 285, lane-busywrites, 2026-10-07):
       # refused by another connection's lock -- at once, under the frame's
       # scope -- it says `could not <verb> - another program is writing`
       # instead of reaching ui.cr's backstop with nothing to say. False
-      # when refused. Every write a gesture makes is one atomic
-      # `WriteTransaction` or a path the audit (note 404) made wait, so a
-      # refusal here has changed nothing.
-      #
-      # A write that lands takes back the refusal it said earlier. Without
-      # this, a rename retried with Enter leaves "could not rename" up, in
-      # the error ink, after the note is renamed (burl-ff F2). Only that
-      # exact refusal is cleared: a message said since, by this write or
-      # another, stays.
+      # when refused, and the refusal is taken back when it lands. Every
+      # write a gesture makes is one atomic `WriteTransaction` or a path
+      # the audit (note 404) made wait, so a refusal here has changed
+      # nothing.
       private def refusing(verb : String, hint : String? = nil, &) : Bool
         yield
-        refusal = Footer.write_refused(verb, hint)
-        clear_status! if @link_status == refusal && link_status_refusal == refusal
+        retract_refusal!(verb, hint)
         true
       rescue Burl::WriteRefused | Burl::Database::CheckpointBusy
         refuse_write!(verb, hint)
@@ -1939,6 +1944,9 @@ module Burl
       end
 
       # What ui.cr's backstop says for a refused write no gesture named.
+      # Never taken back by `#retract_refusal!`: no gesture is named, so
+      # no later write is the same one landing, and the message expires
+      # after its 150 frames.
       def note_refused_write! : Nil
         refuse_write!("make that change")
         note_write_refused!
@@ -5599,6 +5607,7 @@ module Burl
               save_or_compact!
               @tail_autosaver.saved
               @saving = false
+              retract_refusal!("save")
               wrote = true
             end
           elsif tail_due && db_on_disk?
