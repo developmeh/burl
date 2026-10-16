@@ -125,10 +125,15 @@ assistant: *burl-mcp*(1) offers no tool that merges or resolves.
 
 *guidance* _PATH_ _NOTE_ (*show*|*accept*|*unaccept*|*stop*|*unstop*|*enable*|*disable*)
 	Decide whether the guidance in _PATH_ may instruct an assistant.
+	_NOTE_ is a note id or the 32-character stable id that *export*
+	reports.
 	*show* prints the guidance that applies to _NOTE_, outermost note
 	first, or says which level is not yet accepted and prints no text.
 	*accept* and *unaccept* record or withdraw your acceptance of the
-	guidance on _NOTE_. *stop* makes the guidance stop at _NOTE_, so
+	guidance on _NOTE_. An acceptance is recorded for this machine and
+	for the guidance text as it is now: each machine keeps its own, and
+	a change to the text has to be accepted again. *stop* makes the
+	guidance stop at _NOTE_, so
 	its descendants inherit nothing above it; *unstop* undoes that.
 	*enable* and *disable* turn the whole file's guidance on or off;
 	_NOTE_ is required but ignored for these two. These verbs are not
