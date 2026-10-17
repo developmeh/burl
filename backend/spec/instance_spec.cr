@@ -3,8 +3,8 @@ require "./spec_helper"
 # property the first describe block below asserts rather than assumes.
 require "../src/burl/instance"
 
-# Each example gets its own cache dir, because the socket is keyed off
-# `Database.lock_path_for` and that reads `XDG_CACHE_HOME`. Without it
+# Each example gets its own cache dir, because the socket lives in
+# `Database.lock_dir` and that reads `XDG_CACHE_HOME`. Without it
 # they would share a directory with each other and with whatever burl
 # the person running the suite has open — which is #416's hazard used as
 # a test isolation seam rather than met as a bug.
@@ -46,8 +46,8 @@ private def with_isolated_cache(&)
   end
 end
 
-# A real `.burl` at a scratch path, since the socket key goes through
-# `File.realpath` and there is nothing to key on until the file exists.
+# A real `.burl` at a scratch path, since the socket key is the file's
+# device and inode and there is nothing to key on until the file exists.
 private def with_instance_db(&)
   with_isolated_cache do
     with_scratch_path do |path|
@@ -118,24 +118,55 @@ describe Burl::Instance do
   end
 
   describe ".socket_path_for" do
-    it "is the save lock's own key, so the two cannot drift" do
+    # The directory is shared with the save lock, so two burls with
+    # different `XDG_CACHE_HOME` miss each other's socket and lock alike
+    # (#416). The name is not: the lock is keyed on `File.realpath` and
+    # the socket on device and inode (plan 285 backlog).
+    it "sits in the save lock's directory, under the same length of name" do
       with_instance_db do |path|
         lock = Burl::Database.lock_path_for(path)
         socket = Burl::Instance.socket_path_for(path)
 
-        # Derived from that function rather than recomputed. If
-        # `lock_path_for` changes its hash, its directory or its length,
-        # this follows — which is what its own comment asks of a peer.
         File.dirname(socket).should eq(File.dirname(lock))
-        File.basename(socket).should eq(File.basename(lock).sub(".lock", ".sock"))
+        File.basename(socket).size.should eq(File.basename(lock).size)
         socket.should end_with(".sock")
       end
     end
 
+    # A hard link has a realpath of its own, so a socket keyed on
+    # spelling gave a launch through one no socket to find, and it started
+    # a second burl on the open notebook (plan 285 backlog). The copy is
+    # the control: the same bytes in a different file must not match, or
+    # the key is the content and not the file.
+    it "gives a hard link the same socket and identity, and a copy its own" do
+      with_instance_db do |path|
+        link = File.tempname("burl-spec-instance-hardlink", ".burl")
+        copy = File.tempname("burl-spec-instance-copy", ".burl")
+        File.link(path, link)
+        File.copy(path, copy)
+        begin
+          File.realpath(link).should_not eq(File.realpath(path))
+          Burl::Instance.socket_path_for(link).should eq(Burl::Instance.socket_path_for(path))
+          Burl::Instance.identity(link).should eq(Burl::Instance.identity(path))
+
+          Burl::Instance.socket_path_for(copy).should_not eq(Burl::Instance.socket_path_for(path))
+          Burl::Instance.identity(copy).should_not eq(Burl::Instance.identity(path))
+        ensure
+          File.delete(link) rescue nil
+          File.delete(copy) rescue nil
+        end
+      end
+    end
+
+    it "raises File::Error for a path with nothing at it" do
+      with_scratch_path do |path|
+        expect_raises(File::Error) { Burl::Instance.identity(path) }
+      end
+    end
+
     # **Two spellings of one file must be one socket AND one identity.**
-    # The socket half was always true -- `lock_path_for` hashes
-    # `File.realpath`. The identity half was not: the first version of
-    # this sent `File.expand_path` in the message and compared against
+    # The socket is a hash of the identity, so the socket half follows.
+    # The identity half once failed: the first version of this sent `File.expand_path` in the message and compared against
     # `File.expand_path` at the far end, so a `.burl` reached through a
     # symlink matched the socket, arrived, and was **silently
     # discarded** -- a handoff that appears to do nothing, with no error
@@ -234,6 +265,24 @@ describe Burl::Instance do
           listening(path) do |listener|
             Burl::Instance.deliver(link, "open #{Burl::Instance.identity(link)}").should be_true
             # What `ui.cr` compares against is `identity(its own path)`.
+            listener.take.should eq(["open #{Burl::Instance.identity(path)}"])
+          end
+        ensure
+          File.delete(link) rescue nil
+        end
+      end
+    end
+
+    # The second launch through a hard link (plan 285 backlog): the
+    # sender reaches the listener holding the other name, and the line it
+    # queues is the one `ui.cr` compares with `identity(its own path)`.
+    it "delivers through a hard link to the listener holding the other name" do
+      with_instance_db do |path|
+        link = File.tempname("burl-spec-instance-deliver-hardlink", ".burl")
+        File.link(path, link)
+        begin
+          listening(path) do |listener|
+            Burl::Instance.deliver(link, "open #{Burl::Instance.identity(link)}").should be_true
             listener.take.should eq(["open #{Burl::Instance.identity(path)}"])
           end
         ensure

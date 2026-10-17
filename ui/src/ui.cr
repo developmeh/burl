@@ -485,8 +485,8 @@ end
 #
 # ## Only for a file that is already there
 #
-# `Burl::Instance` keys its socket off `Database.lock_path_for`, which
-# calls `File.realpath` -- so there is nothing to key on until the file
+# `Burl::Instance` keys its socket on the file's device and inode
+# (`Instance.identity`), so there is nothing to key on until the file
 # exists. That is not a limitation worth working around: the three other
 # cases all end with this process owning a window anyway. A path burl is
 # about to *create* has no running holder by definition.

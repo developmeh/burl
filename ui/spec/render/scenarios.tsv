@@ -6431,6 +6431,10 @@ readonly-add-file-held	down,click:1100:204	4	1280x800
 #   inapp-recent-held-behind   Open recent on an older held file: P2's
 #                              footer sentence, and the menu reopened
 #                              still lists it (it used to be forgotten)
+#   inapp-recent-held-behind-tree  the same refusal, stopped there: the
+#                              menu it closed is gone and the mode is
+#                              back to Tree, not FileMenu with nothing
+#                              drawn and every key swallowed
 #   inapp-open-held-behind     File > Open on an older held file: P2's
 #                              sentence in the panel, nothing switched
 #   inapp-open-held-behind-long-name  the same with a name wider than
@@ -6440,6 +6444,7 @@ inapp-open-held	hold-other:a-other.burl,file-menu,open-database,browse-down,brow
 inapp-open-free	make-other:a-other.burl,file-menu,open-database,browse-down,browse-open	4	1280x800
 inapp-recent-held	make-other:a-other.burl,file-menu,open-database,browse-down,browse-open,file-menu,open-recent,open-recent:1,hold-other:a-other.burl,file-menu,open-recent,open-recent:1	4	1280x800
 inapp-recent-held-behind	make-other:a-other.burl,file-menu,open-database,browse-down,browse-open,file-menu,open-recent,open-recent:1,hold-other-behind:a-other.burl,file-menu,open-recent,open-recent:1,file-menu,open-recent	4	1280x800
+inapp-recent-held-behind-tree	make-other:a-other.burl,file-menu,open-database,browse-down,browse-open,file-menu,open-recent,open-recent:1,hold-other-behind:a-other.burl,file-menu,open-recent,open-recent:1	4	1280x800
 inapp-open-held-behind	hold-other-behind:a-other.burl,file-menu,open-database,browse-down,browse-open	4	1280x800
 inapp-open-held-behind-long-name	hold-other-behind:a-notebook-somebody-else-is-still-writing-to-from-another-machine-on-the-network.burl,file-menu,open-database,browse-down,browse-open	4	1280x800
 #
