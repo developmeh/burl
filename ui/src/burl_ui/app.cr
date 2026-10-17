@@ -552,6 +552,18 @@ module Burl
 
       @window_closed = false
 
+      # Set by `#open_database!` when it is asked for the notebook already
+      # open, and taken once a frame by `ui.cr`, which raises the window
+      # there as it does for a handoff's `open`: raylib is not reentrant,
+      # so nothing mid-frame calls into the window.
+      @raise_requested = false
+
+      def take_raise_request! : Bool
+        requested = @raise_requested
+        @raise_requested = false
+        requested
+      end
+
       # Layout, recomputed every frame by `#update` -- `app_draw.cr` and
       # `app_manifest.cr` both read these afterwards, so they have to be
       # instance state, not method-locals of `#update` itself.
@@ -1743,8 +1755,28 @@ module Burl
       # holding a closed database on exactly that path.
       def open_database!(path : String, outgoing_save_optional : Bool = false) : Nil
         # An export still running holds this switch until the whole queue
-        # has landed, as a quit waits (Paul, 2026-10-14; plan 196 S3).
+        # has landed, as a quit waits (Paul, 2026-10-14; plan 196 S3). Even
+        # for the file already open: the queued open supersedes a pending
+        # Save As switch, and the footer says it waits
+        # (`export-saveas-then-open`, `export-switch-held`).
         return if switch_waits_for_exports?(path) { open_database!(path, outgoing_save_optional) }
+        # The file this connection holds, by any name for it: show it
+        # rather than reopen it, as a Linux handoff's `open` does
+        # (`ui.cr`). Reopening opened a second connection and reset the
+        # window to it, and on macOS a Finder or Dock open of the same
+        # file comes here (plan 285 backlog). `#holds?`, not
+        # `#this_file?`: a file moved onto this path since the open is a
+        # different file, and reopening is how it gets loaded.
+        #
+        # A show writes nothing and leaves the mode alone: it can arrive
+        # from any mode (a macOS open, a deferred switch), and must not
+        # take the person out of an editor. A caller that took a menu or
+        # panel down puts its own mode back (`#open_recent!`,
+        # `#activate_browser_selection`).
+        if @db.holds?(path)
+          @raise_requested = true
+          return
+        end
         # Waits for the lock, as before the frame's scope existed (plan
         # 285, lane-busywrites). **The outgoing save comes first** (plan
         # 285 (e), lane-busy2): it used to follow the open, so a save the

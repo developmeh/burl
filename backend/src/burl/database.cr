@@ -368,6 +368,28 @@ module Burl
       end
     end
 
+    # Whether `path` names the file this database has open: the same
+    # spelling, or the same device and inode, so a symlink, a symlinked
+    # directory or a hard link to it all count. Never for an in-memory
+    # database, whose path only says where it would be saved.
+    def this_file?(path : String) : Bool
+      return false if @in_memory
+      return true if File.expand_path(path) == File.expand_path(@path)
+      return false unless key = Database.file_key(path)
+      key == Database.file_key(@path)
+    end
+
+    # Whether `path` names the inode this connection holds, compared with
+    # the key taken at open and never with the spelling or a fresh `stat`
+    # of `@path`. Once another file is moved onto `@path`, `#this_file?`
+    # still says yes and this says no, and only a reopen reaches the new
+    # file. False for an in-memory database and once closed: neither
+    # holds a file.
+    def holds?(path : String) : Bool
+      return false unless key = @held_key
+      Database.file_key(path) == key
+    end
+
     private def release_held_key : Nil
       return unless key = @held_key
       @held_key = nil
@@ -2042,11 +2064,22 @@ module Burl
 
     # Publishing onto the live `.burl` would swap the inode under an open
     # SQLite handle whose `-wal`/`-shm` are named from the path — the trap
-    # ADR-0017 rejects write-and-rename over. Both publication verbs ask,
-    # because both of them rename.
+    # ADR-0017 rejects write-and-rename over. Every publication verb asks,
+    # because every one of them renames.
+    #
+    # By device and inode as well as by name (`#this_file?`), because a
+    # path through a symlinked directory shares no text with `@path` and
+    # its rename lands in the notebook's own directory. Another notebook
+    # this process holds is refused too: the rename would leave that
+    # connection on an unlinked inode in the same way. The spelling is
+    # still compared for an in-memory database, which `#this_file?`
+    # leaves out.
     private def refuse_publishing_onto_self!(path : String) : Nil
-      return unless File.expand_path(path) == File.expand_path(@path)
-      raise ArgumentError.new("#{path} is this database; publish elsewhere")
+      if this_file?(path) || File.expand_path(path) == File.expand_path(@path)
+        raise ArgumentError.new("#{path} is this database; publish elsewhere")
+      end
+      return unless Database.held_by_this_process?(path)
+      raise ArgumentError.new("#{path} is open in this process; publish elsewhere")
     end
 
     # The temporary-then-`rename(2)` half both publication verbs share, so

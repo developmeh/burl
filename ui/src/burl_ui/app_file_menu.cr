@@ -1113,6 +1113,10 @@ module Burl
         @file_menu.close
         begin
           open_database!(path)
+          # A reopen lands in the tree through `#reset_to!`, and a show of
+          # the notebook already open or a switch waiting for exports does
+          # not, so the menu this closed is put back to the tree here.
+          @mode = Mode::Tree
         rescue ex
           # The exception's class as well as its message: what comes back
           # from pointing `Database.open` at a file that is not one is a
@@ -1576,6 +1580,11 @@ module Burl
           in BrowsePurpose::OpenDatabase
             open_database!(path)
             close_file_browser!
+            # As for attaching below: a show of the notebook already open,
+            # or a switch waiting for exports, does not pass through
+            # `#reset_to!`. Without this the mode stays FileBrowser with
+            # no browser until `#update_file_browser`'s escape a frame on.
+            @mode = Mode::Tree
           in BrowsePurpose::ImportCopy
             # The one arm here that decides for itself whether the panel
             # closes. A drain with nothing to do leaves the browser open
@@ -1588,9 +1597,8 @@ module Burl
           in BrowsePurpose::AttachFile
             attached = attach_file!(path)
             close_file_browser!
-            # Unlike opening a database, which lands in `Mode::Tree` via
-            # `#reset_to!`, attaching leaves the app exactly where it was
-            # -- so this is the one that has to put the mode back itself.
+            # Attaching leaves the app exactly where it was, so this puts
+            # the mode back itself, as the OpenDatabase arm above does.
             @mode = Mode::Tree
             # Plan 418 slice 1b: an SVG naming local pictures offers them.
             attached.try { |svg| offer_svg_pictures!(svg, path) }

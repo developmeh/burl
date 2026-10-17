@@ -1242,6 +1242,13 @@ until app.leave_frame_loop?(Raylib.close_window?)
         -> { Raylib.restore_window }, -> { Raylib.set_window_focused })
     end
   end
+  # The same raise for an open of the notebook already open that arrived
+  # some other way: the File menu, Open recent, or macOS's `MacOpen`
+  # above (`App#open_database!`).
+  if app.take_raise_request!
+    Burl::UI::WindowRaise.raise!(Raylib.window_minimized?,
+      -> { Raylib.restore_window }, -> { Raylib.set_window_focused })
+  end
 
   # `BURL_UI_EXTERNAL_WRITE=frame:<n>:<sql>` (#543), beside the crash
   # hook and for the same reason it sits here: before `app.update`, so

@@ -9,3 +9,10 @@
 mode FileBrowser
 file_browser_open true
 file_browser_rows parent .., database scenario-2.burl, database scenario.burl
+
+# The Open that superseded Save As's switch names scenario.burl, the
+# notebook already open, so once the export lands it shows that notebook
+# rather than reopening it, and the save zone keeps the export's own
+# report. A reopen would replace it with the fresh "saved 14:32"
+# (plan 285 backlog).
+footer_save exported scenario.sql

@@ -1,0 +1,16 @@
+# File > Open, in the browser, of scenario.burl, the notebook already open
+# (plan 285 backlog). `App#open_database!` shows it rather than reopening
+# it, and the browser's OpenDatabase arm puts the mode back to the tree
+# itself, since nothing passed through `#reset_to!`.
+mode Tree
+menu none
+file_browser_open false
+
+# The second row was selected before the open and still is: a reopen
+# builds a fresh `TreeView` with the first row selected.
+rows 2
+selected 1
+row 1 title Second root note
+
+# Still the same file, with its six notes.
+footer_file scenario.burl - 342.1 KB - 6 notes

@@ -11,14 +11,24 @@ require "compress/zip"
 # file is about that seam.
 #
 # Most specs here use two independent `Burl::Database` handles on one
-# path. That is a genuine test of the cross-process case and not a
-# simulation of it: `flock` is held per *open file description*, and the
-# WAL is shared through the filesystem, so two handles in one process see
-# exactly the same locking and the same shared WAL two processes would.
+# path. For `Database`'s own `flock` and for the WAL, that is the
+# cross-process case and not a simulation of it: `flock` is held per
+# *open file description*, so two handles contend as two processes would,
+# and the WAL is shared through the filesystem.
 #
-# Two of the groups here stop being true, and both fork: the race that
-# *becomes* WAL at the bottom of the file, and #311's polling reader —
-# see each one's own header for why.
+# It is not the cross-process case for SQLite's own locks. Those are
+# POSIX record locks, which belong to the process: two connections in one
+# process never contend for them in the kernel, because SQLite arbitrates
+# between them in its own memory, and closing any descriptor of the file
+# drops every such lock the process holds. So no spec here can show
+# whether a connection still holds its SHARED lock, or what a peer does
+# when it believes it is the last connection. `shared_lock_spec.cr` asks
+# the kernel from a separate process, since `F_GETLK` never reports the
+# asker's own locks and a fork inherits SQLite's lock table.
+#
+# Two of the groups here fork instead of opening a second handle: the
+# race that *becomes* WAL at the bottom of the file, and #311's polling
+# reader. Each one's own header says why.
 #
 # Every group above them is about writers. #311 is the reminder that this
 # file had no spec about a **reader** at all, and that the hole was not in
