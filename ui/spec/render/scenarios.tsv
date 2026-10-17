@@ -2846,6 +2846,11 @@ spellcheck-off	spellcheck-toggle,edit-body,type:teh recieve adn.
 # instant this menu opened and the text re-wrapped underneath it. A
 # golden is the only thing that would have caught that, and this is it.
 spell-menu-open	edit-body,type:teh recieve. ,right-click:421:17
+
+# The same menu where the body pane is exactly as wide as it, 190px at
+# 830x450: the full width, at the same x. One pixel narrower and the
+# menu narrows with the body (spell-menu-open).
+spell-menu-open-wide	edit-body,type:teh recieve. ,right-click:421:17	4	830x450
 # ...and the entry doing its job. The action closes the menu itself, so
 # this is the frame a user actually ends on after clicking a suggestion:
 # `teh` replaced by hunspell's first answer, squiggle gone, caret still
@@ -4598,6 +4603,14 @@ file-menu-small-window	file-menu	4	500x300
 # #149's clamp those last rows were drawn *under the footer*, so the
 # thing a person could not reach at a 300px window was the way out.
 file-menu-small-window-more	file-menu,file-menu-more	4	500x300
+
+# The keys across `More >` (plan 285, BUG MENUTIDY): twelve Downs reach
+# `More >`, the last of page one's twelve rows, and Return opens page two
+# with nothing highlighted. The first scenario is the control that the
+# Downs land on `More >`; without it an empty highlight on page two
+# would also be what a Return that never ran leaves behind.
+file-menu-small-window-keys-at-more	file-menu,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down	4	500x300
+file-menu-small-window-keys-more	file-menu,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-enter	4	500x300
 
 # The settings panel at the same size (#256, and #330 on top of it).
 #

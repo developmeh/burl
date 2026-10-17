@@ -87,8 +87,9 @@ module RaylibWidgets
 
     # Forget the held key, so it acts again only on a fresh press. For a
     # host whose context changes under a held key: burl calls this when
-    # its mode changes, so Down held in a menu does not go on moving the
-    # selection in whatever a Return opened (plan 285 backlog).
+    # whatever reads its keys changes, so Down held in a menu does not go
+    # on moving the selection in whatever a Return opened (plan 285
+    # backlog).
     def reset : Nil
       @key = nil
       @fires = false

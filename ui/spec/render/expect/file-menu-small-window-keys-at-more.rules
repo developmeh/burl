@@ -1,0 +1,7 @@
+# Twelve Downs on page one at 500x300 land on `More >`, its last row.
+# The control for file-menu-small-window-keys-more: it shows the Return
+# there runs from `More >` and not from some other row.
+mode FileMenu
+menu_highlight More >
+rows 2
+selected 0

@@ -4,3 +4,9 @@
 rows 2
 selected 0
 body_text teh recieve.Start here.
+
+# The menu fits the body pane, x 400 to 560 at this size, so its right
+# border and every row are inside the scissor it is drawn in. The body
+# is 160px here, under the menu's 190, and the menu is as wide as the
+# body (plan 285, BUG MENUTIDY).
+overlay spell_menu 400 17 160 132
