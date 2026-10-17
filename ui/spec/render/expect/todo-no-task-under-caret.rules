@@ -20,3 +20,12 @@ selected 5
 mode EditBody
 format todotxt
 body_text (A) Call Mom @phone +family\n
+# The PRIORITY dropdown is raygui's and the other four boxes are this
+# file's, and while the section is line-less the dropdown has to look
+# like them: their fill, their hint-grey ink (plan 285 backlog). Until
+# that was measured it drew in raygui's live colours -- base 201, border
+# 131, ink 104 -- because the binding's `Raygui.disable` called
+# `GuiEnable`. One line for all four fields: DUE, PROJECT, CONTEXT and
+# PAIRS are drawn by one fill and one ink, and `like` reads the first.
+region_look context.todo.priority context.todo.field
+region_count context.todo.field 4

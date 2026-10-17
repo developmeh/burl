@@ -1789,6 +1789,24 @@
           touch $out
         '';
 
+        # `checks.burl-raygui-state`: no `Raygui.disable` or
+        # `Raygui.enable` in any shard that draws (plan 285 backlog). The
+        # pinned raylib-cr binds `fun disable = GuiEnable`, so the call
+        # disables nothing, and nothing at a call site can show it. The
+        # script names the binding and the `set_state` replacement. Its
+        # selftest runs first, over a fixture that must fail the check
+        # and one that must pass it.
+        burl-raygui-state = pkgs.runCommand "burl-raygui-state" { } ''
+          mkdir -p ui raylib-widgets raylib-compose
+          cp -r ${./src} ui/src
+          cp -r ${../raylib-widgets/src} raylib-widgets/src
+          cp -r ${../raylib-compose/src} raylib-compose/src
+          cp ${./raygui-state-check.sh} raygui-state-check.sh
+          bash ${./raygui-state-check-selftest.sh} raygui-state-check.sh
+          bash raygui-state-check.sh ui/src raylib-widgets/src raylib-compose/src
+          touch $out
+        '';
+
         # `checks.burl-tree-press`: `PressRoute.tree_press` is consulted
         # from `App#update_tree` and from nowhere else (#510).
         #

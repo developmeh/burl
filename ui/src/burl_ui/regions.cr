@@ -281,6 +281,8 @@ module Burl
         context.reflow
         context.extension
         context.todo
+        context.todo.priority
+        context.todo.field
         context.tasks
         divider
         footer

@@ -371,6 +371,17 @@ entries it was written in.
   to it automatically). Check the declared type before trusting any
   other `Char*`-returning binding in that shard — `get_monitor_name` has
   the same shape.
+- **raylib-cr's `Raygui.disable` calls `GuiEnable`.** The pinned
+  binding (efaf862, `src/raylib-cr/raygui.cr:412-413`) declares
+  `fun disable = GuiEnable`, so a control drawn under it keeps its live
+  colours and keeps reading the mouse. The todo panel's PRIORITY
+  dropdown looked live on a line-less section for this reason (measured
+  2026-10-16: base 201, border 131, ink 104 either way). Use
+  `Raygui.set_state(Raygui::State::Disabled.value)` and set the
+  control's `*_COLOR_DISABLED` styles, because raygui's default
+  disabled colours are a blue-grey burl uses nowhere else.
+  `checks.burl-raygui-state` refuses `Raygui.disable` and
+  `Raygui.enable`. Read a binding's `fun` line before trusting a name.
 - **Cross-process clipboard testing works with a private Xvfb and
   `xclip`, and needs no shared display**: `Xvfb :99 -screen 0
   1280x1024x24 +extension GLX +iglx` with `LIBGL_DRIVERS_PATH` pointed

@@ -141,6 +141,27 @@ class Frame
     end
     counts.max_by { |_, n| n }[0]
   end
+
+  # The pixel in the rectangle furthest from `from`, by summed channel
+  # distance: a control's ink when `from` is its fill. Furthest rather
+  # than darkest so the answer does not depend on the theme being light.
+  # Anti-aliased glyph edges sit between ink and fill, so a glyph's
+  # solid core wins; the first such pixel in reading order breaks a tie.
+  def farthest(x, y, w, h, from : RGB) : RGB
+    best = from
+    best_d = -1
+    (y...(y + h)).each do |py|
+      (x...(x + w)).each do |px|
+        next unless in_bounds?(px, py)
+        p = at(px, py)
+        d = (p.r.to_i - from.r.to_i).abs + (p.g.to_i - from.g.to_i).abs + (p.b.to_i - from.b.to_i).abs
+        if d > best_d
+          best, best_d = p, d
+        end
+      end
+    end
+    best
+  end
 end
 
 # One half of the tree's drop visual: which row it describes, and the
@@ -2335,6 +2356,42 @@ class Rules
           region_ink_ratio = @frame.ink_ratio(rx, ry, rw, rh, @frame.most_common(rx, ry, rw, rh))
           check "region_ink #{ink_name} at #{r.bbox}: expected ink on its own background, ink ratio #{region_ink_ratio.round(4)}" do
             region_ink_ratio > 0.0
+          end
+        end
+      when "region_look"
+        # `region_look <name> <like>`: every rectangle drawn under `name`
+        # has the fill and the ink of the first rectangle drawn under
+        # `like` -- its most common colour, and the pixel furthest from
+        # that. Written for a disabled raygui control, which has to look
+        # like the greyed fields beside it (plan 285 backlog): the
+        # binding's `Raygui.disable` called `GuiEnable`, so the control
+        # drew in its live colours and nothing pixel-level noticed. A
+        # control still in its live colours fails here on its fill, its
+        # ink or both. A name with no rectangle fails, so the rule cannot
+        # pass by drawing nothing. The locals carry this branch's prefix
+        # for the reason `region_ink` gives above.
+        look_name = parts[1]
+        look_like = parts[2]
+        look_rects = @manifest.regions.select { |r| r.name == look_name }
+        look_ref = @manifest.regions.find { |r| r.name == look_like }
+        check "region_look #{look_name}: no rectangle was drawn under that name" do
+          !look_rects.empty?
+        end
+        check "region_look #{look_like}: no rectangle was drawn under that name" do
+          !look_ref.nil?
+        end
+        if look_ref_r = look_ref
+          lx, ly, lw, lh = look_ref_r.bbox
+          look_ref_fill = @frame.most_common(lx, ly, lw, lh)
+          look_ref_ink = @frame.farthest(lx, ly, lw, lh, look_ref_fill)
+          look_rects.each do |r|
+            rx, ry, rw, rh = r.bbox
+            look_fill = @frame.most_common(rx, ry, rw, rh)
+            look_ink = @frame.farthest(rx, ry, rw, rh, look_fill)
+            check "region_look #{look_name} at #{r.bbox}: fill #{look_fill} ink #{look_ink}, " \
+                  "expected #{look_like}'s fill #{look_ref_fill} ink #{look_ref_ink}" do
+              look_fill == look_ref_fill && look_ink == look_ref_ink
+            end
           end
         end
       when "region_within"
