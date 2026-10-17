@@ -59,6 +59,11 @@ module Burl
 
       # Does the notebook at `path` hold a note with this `stable_id`?
       def self.holds?(path : String, stable_id : String) : Bool
+        # A notebook this process holds is never read through a path,
+        # whichever path names it now (burl-fb's ruling, 2026-10-17): one
+        # moved away while held is still this process's file, under a name
+        # it never opened.
+        return false if Burl::Database.held_by_this_process?(path)
         return false unless Burl::Database.database_file?(path)
         read_modes(path).each do |mode|
           answer = ask(path, mode, stable_id)
@@ -112,11 +117,57 @@ module Burl
       # SQLITE_CANTOPEN -- hence `immutable=1` after it: a stale answer
       # beats none, and none reads as "no recent notebook holds this
       # note" for a note that is right there.
+      #
+      # **Except when the file was moved here after its -wal was last
+      # written** (plan 285, BUG 666). A notebook moved onto the path of a
+      # crashed one leaves the crashed one's -wal beside it, and `mode=ro`
+      # reads that WAL's frames over the new file's pages: measured with
+      # sqlite3 on 2026-10-17, the read returned the OLD notebook's rows.
+      # A rename changes only the moved file's metadata, so its ctime
+      # passes its mtime; a checkpoint writes content, which moves both
+      # together. So the -wal is skipped, and `immutable=1` reads the file
+      # alone, when the -wal was last written before the file's ctime and
+      # the file's content is older than its ctime too.
+      #
+      # Three limits, accepted (burl-fb's rulings, 2026-10-17):
+      #   - A burl still holding the old file writes its tail into the same
+      #     -wal when it notices the replacement (`Database#save_original!`).
+      #     That -wal is then newer than the file, so it is read.
+      #   - A file whose metadata alone changed after its last WAL write (a
+      #     chmod, a hard link) is read immutable, which can be stale: the
+      #     "no recent notebook holds this note" answer above.
+      #   - A replacement written and renamed within one tick of the
+      #     filesystem's clock has an mtime equal to its ctime, so the stale
+      #     -wal is read.
       private def self.read_modes(path : String) : Array(String)
         wal = "#{path}-wal"
-        File.exists?(wal) && File.size(wal) > 0 ? ["mode=ro", "immutable=1"] : ["immutable=1"]
+        return ["immutable=1"] unless File.exists?(wal) && File.size(wal) > 0
+        moved_here_after?(path, wal) ? ["immutable=1"] : ["mode=ro", "immutable=1"]
       rescue File::Error
         ["mode=ro", "immutable=1"]
+      end
+
+      # Was the file at `path` moved there after `wal` was last written:
+      # its ctime later than both the -wal's mtime and its own? False when
+      # either cannot be `stat`ed.
+      private def self.moved_here_after?(path : String, wal : String) : Bool
+        return false unless LibC.stat(path, out file).zero? && LibC.stat(wal, out log).zero?
+        file_written, file_changed = times(file)
+        log_written = times(log)[0]
+        log_written < file_changed && file_written < file_changed
+      end
+
+      # A `stat`'s mtime and ctime, each as {seconds, nanoseconds}.
+      private def self.times(stat : LibC::Stat) : { {Int64, Int64}, {Int64, Int64} }
+        {% if flag?(:darwin) %}
+          {stamp(stat.st_mtimespec), stamp(stat.st_ctimespec)}
+        {% else %}
+          {stamp(stat.st_mtim), stamp(stat.st_ctim)}
+        {% end %}
+      end
+
+      private def self.stamp(time : LibC::Timespec) : {Int64, Int64}
+        {time.tv_sec.to_i64, time.tv_nsec.to_i64}
       end
     end
   end

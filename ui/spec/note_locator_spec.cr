@@ -20,6 +20,18 @@ private def with_notebook(&)
   end
 end
 
+# A file's mtime and ctime, each as {seconds, nanoseconds}.
+private def stat_times(path : String) : { {Int64, Int64}, {Int64, Int64} }
+  LibC.stat(path, out stat).should eq(0)
+  {% if flag?(:darwin) %}
+    { {stat.st_mtimespec.tv_sec.to_i64, stat.st_mtimespec.tv_nsec.to_i64},
+     {stat.st_ctimespec.tv_sec.to_i64, stat.st_ctimespec.tv_nsec.to_i64} }
+  {% else %}
+    { {stat.st_mtim.tv_sec.to_i64, stat.st_mtim.tv_nsec.to_i64},
+     {stat.st_ctim.tv_sec.to_i64, stat.st_ctim.tv_nsec.to_i64} }
+  {% end %}
+end
+
 describe Burl::UI::NoteLocator do
   # Both arms, so neither can be a constant.
   it "answers yes for a note the notebook holds and no for one it does not" do
@@ -115,6 +127,103 @@ describe Burl::UI::NoteLocator do
       ensure
         File.chmod(crashed_dir, 0o755)
       end
+    end
+  end
+
+  # A notebook replaced on disk (plan 285, BUG 666): another file moved
+  # onto the path of a crashed one leaves the crashed one's -wal beside
+  # it, and `mode=ro` reads that WAL's frames over the new file's pages.
+  # Measured with sqlite3 on 2026-10-17: the read returned the OLD
+  # notebook's rows. The -wal was last written before the file now at
+  # the path arrived, so it is skipped and the file is read on its own.
+  #
+  # The control is the same crashed copy before the replacement, whose
+  # -wal is read: its WAL-only id is found.
+  it "reads a notebook moved onto a crashed one's path without the -wal it left" do
+    with_notebook do |path, _stable_id, dir|
+      writer = DB.open("sqlite3:#{path}?wal_autocheckpoint=0")
+      crashed_dir = File.join(dir, "crashed")
+      Dir.mkdir(crashed_dir)
+      copy = File.join(crashed_dir, "book.burl")
+      begin
+        writer.exec("UPDATE notes SET stable_id = ?", "a" * 32)
+        # Main file first, then its -wal, as a crashed burl leaves them: the
+        # -wal is the newer, which is what makes this copy a control.
+        File.copy(path, copy)
+        File.copy("#{path}-wal", "#{copy}-wal")
+      ensure
+        writer.close
+      end
+      File.size("#{copy}-wal").should be > 0 # the premise: a crashed WAL
+      Burl::UI::NoteLocator.holds?(copy, "a" * 32).should be_true
+
+      with_notebook do |other, other_id, _d2|
+        # Past the clock's tick, so the rename's ctime is later than the
+        # -wal's last write by more than the filesystem's resolution.
+        sleep 50.milliseconds
+        File.rename(other, copy)
+        File.size("#{copy}-wal").should be > 0 # the old -wal is still there
+        Burl::UI::NoteLocator.holds?(copy, other_id).should be_true
+        Burl::UI::NoteLocator.holds?(copy, "a" * 32).should be_false
+      end
+    end
+  end
+
+  # burl's own save is a `wal_checkpoint(TRUNCATE)`, and with one reader
+  # still in a transaction it backfills only part of the -wal. A backfill
+  # copies a page's newest frame only if that frame is at or before the
+  # reader's mark, so a page written before the reader began and never
+  # after is copied: the main file is written after the -wal's last
+  # append, and its ctime passes the -wal's mtime with frames still in
+  # the -wal (burl-ff's reproduction, 2026-10-17). Here that page is a
+  # scratch table's; the notes page is written again after the mark and
+  # stays in the -wal. A checkpoint writes content, so the file's mtime
+  # moves with its ctime, and that alone tells this apart from a move:
+  # the -wal is read, and the note only in the unbackfilled frames is
+  # found.
+  it "reads the -wal after a save that a reader cut short" do
+    with_notebook do |path, _stable_id, _dir|
+      writer = DB.connect("sqlite3:#{path}?wal_autocheckpoint=0")
+      reader = DB.connect("sqlite3:#{path}")
+      begin
+        writer.exec("CREATE TABLE spec_scratch(x)")
+        writer.exec("INSERT INTO spec_scratch VALUES (1)")
+        reader.exec("BEGIN")
+        reader.query_one("SELECT count(*) FROM notes", as: Int64)
+        writer.exec("UPDATE notes SET stable_id = ?", "b" * 32)
+        sleep 50.milliseconds
+        busy, log, done = writer.query_one("PRAGMA wal_checkpoint(TRUNCATE)", as: {Int64, Int64, Int64})
+        # The premise: a partial backfill, frames left in the -wal, and
+        # the file written after the -wal was, which a move also leaves.
+        # Only the file's mtime tells the two apart.
+        busy.should eq(1)
+        done.should be > 0
+        done.should be < log
+        File.size("#{path}-wal").should be > 0
+        file_written, file_changed = stat_times(path)
+        (stat_times("#{path}-wal")[0] < file_changed).should be_true
+        file_written.should eq(file_changed)
+        Burl::UI::NoteLocator.holds?(path, "b" * 32).should be_true
+      ensure
+        reader.exec("COMMIT") rescue nil
+        reader.close
+        writer.close
+      end
+    end
+  end
+
+  # A notebook this process holds is not read through its path
+  # (burl-fb's ruling, 2026-10-17). Closed again, it is found: the guard
+  # is the only thing that changed.
+  it "answers no for a notebook this process holds, and yes once it is closed" do
+    with_notebook do |path, stable_id, _dir|
+      db = Burl::Database.open(path)
+      begin
+        Burl::UI::NoteLocator.holds?(path, stable_id).should be_false
+      ensure
+        db.close
+      end
+      Burl::UI::NoteLocator.holds?(path, stable_id).should be_true
     end
   end
 
