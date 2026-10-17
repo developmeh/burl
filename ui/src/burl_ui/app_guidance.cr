@@ -17,9 +17,9 @@ module Burl
     #
     # ## Two surfaces, one record
     #
-    # `App::GuidanceView` is refreshed once per frame in
-    # `#refresh_guidance_view!` and both surfaces read it. They must
-    # never disagree: the section says in words whether this note is
+    # `App::GuidanceView` is refreshed in `#refresh_guidance_view!`
+    # whenever `App::GuidanceMarksKey` moves, and both surfaces read it.
+    # They must never disagree: the section says in words whether this note is
     # accepted and the strip offers the button, and a frame where those
     # two differ is a person pressing Accept on a note that already is.
     #
@@ -987,14 +987,73 @@ module Burl
       # rows mid-edit -- the same reason `#body_text` reads the editor
       # rather than the note while `EditBody` is up.
       def guidance_edit_lines : Array(String)
+        guidance_wrap.lines
+      end
+
+      # The buffer's wrap, once: the drawn rows and their positions in
+      # the buffer, from one walk.
+      #
+      # **Remembered, because the height asks for it about a hundred
+      # times a frame.** `#guidance_section_h` counts these rows, and
+      # `#body_text_top`, `#body_visible_rows` and the hit tests all ask
+      # the height. Wrapping the source measures every word, and
+      # burl-ff measured it on note 177's guidance (17,882 characters)
+      # on 2026-10-17: a 311 ms mean frame while scrolling the editor,
+      # against 28 ms for the view, which already remembers its rows.
+      #
+      # The key is read from live state, `BodyMemo`'s rule: which editor
+      # this is, each of its lines BY IDENTITY, the width and the font
+      # size. `TextEditor` replaces a line's string whenever it changes
+      # it, and Crystal strings are immutable, so the same object at the
+      # same row means the same characters. A rebuilt line with the same
+      # characters costs one re-wrap. Nothing reads as unchanged when it
+      # has changed.
+      #
+      # The returned arrays belong to the memo; callers only read them.
+      private record GuidanceWrap,
+        lines : Array(String),
+        positions : Array(Tuple(Int32, Int32, Int32))
+
+      @guidance_wrap : GuidanceWrap? = nil
+      @guidance_wrap_editor : RaylibWidgets::TextEditor? = nil
+      @guidance_wrap_source = [] of String
+      @guidance_wrap_width = 0
+      @guidance_wrap_size = 0
+
+      private def guidance_wrap : GuidanceWrap
         _, _, w, _ = guidance_header_bounds
         width = {w - 2 * GUIDANCE_PAD, 1}.max
         size = @settings.font_size
-        out = [] of String
-        @guidance_editor.text.each_line do |line|
-          wrap_source_rows(line, width, size).each { |from, to| out << line[from...to] }
+        editor = @guidance_editor
+        cached = @guidance_wrap
+        if cached && editor.same?(@guidance_wrap_editor) && width == @guidance_wrap_width &&
+           size == @guidance_wrap_size && guidance_wrap_source_same?(editor)
+          return cached
         end
-        out.empty? ? [""] : out
+        lines = [] of String
+        positions = [] of Tuple(Int32, Int32, Int32)
+        editor.text.each_line.with_index do |line, row|
+          wrap_source_rows(line, width, size).each do |from, to|
+            lines << line[from...to]
+            positions << {row, from, to}
+          end
+        end
+        lines << "" if lines.empty?
+        positions << {0, 0, 0} if positions.empty?
+        @guidance_wrap_editor = editor
+        @guidance_wrap_source = Array(String).new(editor.line_count) { |row| editor.line(row) }
+        @guidance_wrap_width = width
+        @guidance_wrap_size = size
+        @guidance_wrap = GuidanceWrap.new(lines, positions)
+      end
+
+      private def guidance_wrap_source_same?(editor : RaylibWidgets::TextEditor) : Bool
+        source = @guidance_wrap_source
+        return false unless source.size == editor.line_count
+        source.each_with_index do |line, row|
+          return false unless line.same?(editor.line(row))
+        end
+        true
       end
 
       # Every visual row of the buffer as `{logical_row, from_col,
@@ -1017,15 +1076,7 @@ module Burl
       # wherever a line is long. It is the trap this avoided rather
       # than one it solved.
       def guidance_row_positions : Array(Tuple(Int32, Int32, Int32))
-        _, _, w, _ = guidance_header_bounds
-        width = {w - 2 * GUIDANCE_PAD, 1}.max
-        size = @settings.font_size
-        out = [] of Tuple(Int32, Int32, Int32)
-        @guidance_editor.text.each_line.with_index do |line, row|
-          wrap_source_rows(line, width, size).each { |from, to| out << {row, from, to} }
-        end
-        out << {0, 0, 0} if out.empty?
-        out
+        guidance_wrap.positions
       end
 
       # Which VISUAL row the caret is on, counted from the top of the
