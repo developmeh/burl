@@ -6,8 +6,37 @@ require "../src/burl/serve"
 # multicast off. The socket half is `spec/discovery/netns-serve.sh`, run
 # by `checks.burl-discovery-netns` in network namespaces.
 
+# The other recorder, as another process: this spec binary run again with
+# `BURL_SPEC_RECENT_THROUGH` set to `<path> <prefix> <count>`. It waits
+# for a line on stdin, so that two of them start together, then records
+# hosts `<prefix>-0` .. `<prefix>-<count - 1>` into `path` and exits
+# before the spec runner starts. A method, so its locals stay its own.
+private def record_through(spec : String) : NoReturn
+  path, prefix, count = spec.split(' ', 3)
+  STDOUT.puts "ready"
+  STDOUT.flush
+  STDIN.gets
+  count.to_i.times do |i|
+    Burl::Serve::RecentHosts.record!("http://#{prefix}-#{i}.example:7373", nil, Time.utc, path)
+  end
+  LibC._exit(0)
+end
+
+if through = ENV["BURL_SPEC_RECENT_THROUGH"]?
+  record_through(through)
+end
+
 private FP_A = "SHA256:ab12" + "A" * 39
 private FP_B = "SHA256:c7E0" + "B" * 39
+
+# A scratch `recent_hosts`, and the lock file `record!` leaves beside it.
+private def with_recent_path(&)
+  with_scratch_path do |path|
+    yield path
+  ensure
+    File.delete?("#{path}.lock")
+  end
+end
 
 private def recent(port : UInt16, fingerprint : String? = nil, host = "127.0.0.1") : Burl::Discovery::Lister::Recent
   Burl::Discovery::Lister::Recent.new(host, port, "notes on laptop",
@@ -151,7 +180,7 @@ end
 
 describe Burl::Serve::RecentHosts do
   it "writes one line per host, the newest pull winning, port and name included" do
-    with_scratch_path do |path|
+    with_recent_path do |path|
       Burl::Serve::RecentHosts.entries(path).should be_empty
       Burl::Serve::RecentHosts.record!("http://10.0.0.2:7373", "notes on nixos", Time.utc(2026, 10, 1), path)
       Burl::Serve::RecentHosts.record!("http://10.0.0.3:7373", nil, Time.utc(2026, 10, 2), path)
@@ -165,8 +194,105 @@ describe Burl::Serve::RecentHosts do
     end
   end
 
+  # Two processes, each recording its own 200 hosts flat out. Without a
+  # lock around the read-modify-rename, a writer that read before the
+  # other's rename puts back a file without the other's host, and that
+  # host is gone. Every line read off the file meanwhile has to be a whole
+  # one, and no temporary file is left behind.
+  it "keeps every host when two processes record at once, and never shows a torn file" do
+    with_recent_path do |path|
+      count = 200
+      prefixes = %w(left right)
+      children = prefixes.map do |prefix|
+        Process.new(Process.executable_path.not_nil!,
+          env: {"BURL_SPEC_RECENT_THROUGH" => "#{path} #{prefix} #{count}"},
+          input: Process::Redirect::Pipe, output: Process::Redirect::Pipe,
+          error: Process::Redirect::Inherit)
+      end
+      begin
+        children.each(&.output.gets.should(eq("ready")))
+        children.each { |child| child.input.puts("go"); child.input.flush }
+        torn = [] of String
+        reads = 0
+        until children.all?(&.terminated?)
+          if File.exists?(path)
+            reads += 1
+            File.read_lines(path).each do |line|
+              torn << line unless line.matches?(/\A\S+ \d+ \S+ \S+\z/)
+            end
+          end
+          Fiber.yield
+        end
+        children.each(&.wait.success?.should(be_true))
+        torn.should be_empty
+        # The control that the watch above watched something.
+        reads.should be > 0
+        hosts = Burl::Serve::RecentHosts.entries(path).map(&.host).to_set
+        missing = prefixes.flat_map { |prefix| (0...count).map { |i| "#{prefix}-#{i}.example" } }
+          .reject { |host| hosts.includes?(host) }
+        STDERR.puts "  (#{missing.size} of #{count * 2} hosts lost, #{reads} reads)" unless missing.empty?
+        missing.should be_empty
+        Dir.glob("#{path}.*.tmp").should be_empty
+      ensure
+        children.each { |child| child.terminate unless child.terminated? }
+      end
+    end
+  end
+
+  it "knows a host by any spelling of its name, keeping the newest spelling" do
+    with_recent_path do |path|
+      Burl::Serve::RecentHosts.record!("http://nixos.local:7373", nil, Time.utc(2026, 10, 1), path)
+      Burl::Serve::RecentHosts.record!("http://Nixos.local:7374", "notes on nixos", Time.utc(2026, 10, 2), path)
+      Burl::Serve::RecentHosts.entries(path).map { |e| {e.host, e.port, e.name} }
+        .should eq([{"Nixos.local", 7374_u16, "notes on nixos"}])
+      # An IP literal has no letters to fold, so distinct addresses stay
+      # distinct.
+      Burl::Serve::RecentHosts.record!("http://10.0.0.2:7373", nil, Time.utc(2026, 10, 3), path)
+      Burl::Serve::RecentHosts.record!("http://10.0.0.20:7373", nil, Time.utc(2026, 10, 4), path)
+      Burl::Serve::RecentHosts.entries(path).map(&.host).sort
+        .should eq(["10.0.0.2", "10.0.0.20", "Nixos.local"])
+    end
+  end
+
+  it "lists a host recorded under two spellings as one row" do
+    with_recent_path do |path|
+      Burl::Serve::RecentHosts.record!("http://nixos.local:7373", nil, Time.utc(2026, 10, 1), path)
+      Burl::Serve::RecentHosts.record!("http://Nixos.local:7373", nil, Time.utc(2026, 10, 2), path)
+      answers = ->(_recent : Burl::Discovery::Lister::Recent, _timeout : Time::Span) { true }
+      lister = track Burl::Discovery::Lister.new(Burl::Serve::RecentHosts.recent(path, "#{path}.known"),
+        mdns: false, probe: answers, launch: Burl::Discovery::Lister::SPAWN)
+      eventually { lister.snapshot.looked_at }
+      lister.snapshot.rows.map(&.host).should eq(["Nixos.local"])
+      lister.close
+    end
+  end
+
+  it "collapses spellings already in the file on the next write, keeping the newer entry" do
+    with_recent_path do |path|
+      # The newer spelling first, so position cannot stand in for age.
+      File.write(path, "NixOS.local 7374 2026-10-03T00:00:00Z newer\n" \
+                       "nixos.local 7373 2026-10-01T00:00:00Z older\n")
+      Burl::Serve::RecentHosts.record!("http://10.0.0.9:7373", nil, Time.utc(2026, 10, 5), path)
+      Burl::Serve::RecentHosts.entries(path).map { |e| {e.host, e.port, e.name} }.sort
+        .should eq([{"10.0.0.9", 7373_u16, "10.0.0.9"}, {"NixOS.local", 7374_u16, "newer"}])
+    end
+  end
+
+  it "reads spellings already in the file as one host, the newer entry, before any write" do
+    with_recent_path do |path|
+      # The newer spelling first, so position cannot stand in for age.
+      written = "NixOS.local 7374 2026-10-03T00:00:00Z newer\n" \
+                "nixos.local 7373 2026-10-01T00:00:00Z older\n"
+      File.write(path, written)
+      Burl::Serve::RecentHosts.recent(path, "#{path}.known").map { |r| {r.host, r.port, r.name} }
+        .should eq([{"NixOS.local", 7374_u16, "newer"}])
+      # Reading folds; only a write changes the file.
+      File.read(path).should eq(written)
+    end
+  end
+
   it "takes the default port when the URL has none, and records nothing for a URL with no host" do
-    with_scratch_path do |path|
+    with_recent_path do |path|
       Burl::Serve::RecentHosts.record!("http://laptop", nil, Time.utc, path)
       Burl::Serve::RecentHosts.record!("not a url", nil, Time.utc, path)
       Burl::Serve::RecentHosts.entries(path).map(&.port).should eq([7373_u16])
@@ -174,14 +300,14 @@ describe Burl::Serve::RecentHosts do
   end
 
   it "skips a line it cannot read rather than refusing the file" do
-    with_scratch_path do |path|
+    with_recent_path do |path|
       File.write(path, "garbage\n10.0.0.2 7374 2026-10-03T00:00:00Z notes\n10.0.0.4 port x y\n")
       Burl::Serve::RecentHosts.entries(path).map(&.host).should eq(["10.0.0.2"])
     end
   end
 
   it "builds the panel's listing from the file, trying each recent host" do
-    with_scratch_path do |path|
+    with_recent_path do |path|
       Burl::Serve::RecentHosts.record!("http://127.0.0.1:1", "x", Time.utc, path)
       lister = track Burl::Serve::RecentHosts.listing(nil, nil, path, "#{path}.known", mdns: false,
         launch: Burl::Discovery::Lister::SPAWN)
@@ -192,7 +318,7 @@ describe Burl::Serve::RecentHosts do
   end
 
   it "gives each recent host the fingerprint pinned for it, and none to a host never pinned" do
-    with_scratch_path do |path|
+    with_recent_path do |path|
       known = "#{path}.known"
       begin
         Burl::Serve::RecentHosts.record!("http://10.0.0.2:7374", "notes on nixos", Time.utc, path)

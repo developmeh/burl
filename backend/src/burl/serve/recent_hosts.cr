@@ -44,19 +44,61 @@ module Burl
         return unless host
         port = (uri.port || Host::DEFAULT_PORT).to_u16
         label = (name.presence || host).gsub(/[\r\n]/, " ")
-        kept = entries(path).reject { |entry| entry.host == host }
-        kept << Entry.new(host, port, at, label)
         Dir.mkdir_p(File.dirname(path))
-        temp = "#{path}.#{Process.pid}.#{Random::Secure.hex(4)}.tmp"
-        File.open(temp, "w") do |file|
-          kept.each do |entry|
-            file.puts("#{entry.host} #{entry.port} #{entry.pulled_at.to_rfc3339} #{entry.name}")
+        locked(path) do
+          # `entries` has already folded spellings of one host into one,
+          # so rewriting it is what collapses them in the file.
+          kept = entries(path).to_h { |entry| {Discovery::Lister::Recent.key(entry.host), entry} }
+          kept[Discovery::Lister::Recent.key(host)] = Entry.new(host, port, at, label)
+          temp = "#{path}.#{Process.pid}.#{Random::Secure.hex(4)}.tmp"
+          begin
+            File.open(temp, "w") do |file|
+              kept.each_value do |entry|
+                file.puts("#{entry.host} #{entry.port} #{entry.pulled_at.to_rfc3339} #{entry.name}")
+              end
+            end
+            File.rename(temp, path)
+          ensure
+            File.delete?(temp)
           end
         end
-        File.rename(temp, path)
       rescue URI::Error | File::Error | IO::Error
         # A pull that finished is not failed by its bookkeeping: an
         # unwritable file only means the list will not try this host.
+      end
+
+      # How long `record!` waits for another process's write before it
+      # gives up on recording this pull. A write holds the lock for a read
+      # and a rename of a few lines, so this is only reached when a holder
+      # has stopped.
+      LOCK_WAIT = 2.seconds
+
+      # Holds a `flock` on a lock file beside `path` across the whole
+      # read-modify-rename, so that two processes recording at once both
+      # land; without it the last rename wins and the other host is lost.
+      # A lock file rather than `path` itself, because the rename replaces
+      # `path`'s inode and a lock on the old one guards nothing. The lock
+      # file stays in the config directory, empty, and that is fine:
+      # nothing reads it, and deleting it would race a writer that has it
+      # open.
+      #
+      # Non-blocking attempts in a loop rather than `flock_exclusive`'s
+      # blocking form, which polls every 100 ms: two processes recording 200
+      # hosts each, contending throughout, finished in about a second
+      # (2026-10-17), so that interval would be most of every contended
+      # record.
+      private def self.locked(path : String, &) : Nil
+        File.open("#{path}.lock", "a") do |lock|
+          deadline = Time.instant + LOCK_WAIT
+          loop do
+            lock.flock_exclusive(blocking: false)
+            break
+          rescue error : IO::Error
+            raise error if Time.instant > deadline
+            sleep 2.milliseconds
+          end
+          yield
+        end
       end
 
       # The live list for the Serve panel. Pass the serving host's

@@ -27,9 +27,13 @@ module Burl
         # because it may hold spaces. Here rather than in the serve tree so
         # the namespace harness reads the file the panel reads. A line it
         # cannot read is skipped, and an unreadable file lists nothing.
+        #
+        # Two spellings of one host (`key`) come back as one, the newer
+        # pull's, so a file written before hosts were folded lists one row
+        # without waiting for the next pull to rewrite it.
         def self.read(path : String) : Array(Recent)
-          found = [] of Recent
-          return found unless File.exists?(path)
+          found = {} of String => Recent
+          return [] of Recent unless File.exists?(path)
           File.each_line(path) do |line|
             parts = line.strip.split(' ', 4)
             next unless parts.size == 4
@@ -37,11 +41,20 @@ module Burl
             port = parts[1].to_u16?
             at = Time::Format::RFC_3339.parse(parts[2]) rescue nil
             next unless port && at
-            found << new(parts[0], port, parts[3], at)
+            older = found[key(parts[0])]?
+            next if older && older.recorded_at > at
+            found[key(parts[0])] = new(parts[0], port, parts[3], at)
           end
-          found
+          found.values
         rescue File::Error | IO::Error
           [] of Recent
+        end
+
+        # The same host however its name is spelled: DNS names are
+        # case-insensitive, and an IP literal is unchanged by folding (IPv6's
+        # hex digits are case-insensitive too).
+        def self.key(host : String) : String
+          host.downcase
         end
       end
 
