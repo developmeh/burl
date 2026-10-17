@@ -81,6 +81,9 @@ module Burl
               # file they had.
               fresh = Burl::Database.in_memory(App.untitled_path)
               @db.save if dirty_needs_save?
+              # #394, `#open_database!`'s reason: a running host reads this
+              # `@db`, so it stops before the close (BUG DISCLOOSE).
+              stop_serving!
               @db.close
               reset_to!(Notes.new(fresh.db), fresh)
             end

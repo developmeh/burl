@@ -4983,7 +4983,7 @@ module Burl
         # A notebook replaced on disk is seen here too, for the same reason
         # (`app_replaced.cr`).
         notice_replaced_on_disk!
-        close_discovery_if_shut!
+        tend_discovery!
         # A shown reference owns the keyboard (ADR-0041 §2). An overlay
         # opened over it -- Settings, the view menu, the File menu --
         # leaves back to `Tree` by its own exit, and this puts the

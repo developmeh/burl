@@ -267,3 +267,78 @@ describe "Burl::UI::App.disc_ago" do
     Burl::UI::App.disc_ago(now + 5.seconds, now).should eq("0 s ago")
   end
 end
+
+# A config directory of its own, so this machine's real host key is never
+# read or minted.
+private def with_config_home(&)
+  previous = ENV["XDG_CONFIG_HOME"]?
+  with_test_dir do |config|
+    ENV["XDG_CONFIG_HOME"] = config
+    begin
+      yield
+    ensure
+      previous ? (ENV["XDG_CONFIG_HOME"] = previous) : ENV.delete("XDG_CONFIG_HOME")
+    end
+  end
+end
+
+# A live panel whose listings are fakes, each recorded with the
+# fingerprint it was built to hide. Nothing binds 5353.
+private def recording_listings(app : Burl::UI::App) : Array(Tuple(String?, Burl::Discovery::FakeListing))
+  built = [] of Tuple(String?, Burl::Discovery::FakeListing)
+  app.discovery_live = true
+  app.disc_live_listing = ->(own : String?) do
+    fake = Burl::Discovery::FakeListing.new(
+      Burl::Discovery::Listing::Snapshot.new(
+        Burl::Discovery::Listing::State::Looking, look_progress: 0.0, taken_at: Time.utc))
+    built << {own, fake}
+    fake.as(Burl::Discovery::Listing::Source)
+  end
+  built
+end
+
+# BUG DISCLOOSE, item 2. The list hides this machine's own server by its
+# host key. A machine that has never served has no key, and the key can
+# be minted by another process while the panel is open.
+describe "the Serve panel's live listing and this machine's host key" do
+  it "hides this machine's server when `burl-backend serve` mints the key while the panel is open" do
+    with_config_home do
+      with_app do |db, notes|
+        app = Burl::UI::App.new(notes, db)
+        built = recording_listings(app)
+        app.spec_step("serve")
+        built.map(&.[0]).should eq([nil] of String?)
+
+        # A frame with still no key keeps the listing and its look.
+        app.tend_discovery!
+        built.size.should eq(1)
+
+        # What `burl-backend serve` does first (`cli.cr`'s serve verb).
+        minted = Burl::Serve::HostKey.load.fingerprint
+        app.tend_discovery!
+        built.map(&.[0]).should eq([nil, minted])
+        built[0][1].closed?.should be_true
+        app.disc_source.should be(built[1][1])
+
+        # Once the listing knows the key, a frame keeps it.
+        app.tend_discovery!
+        built.size.should eq(2)
+      end
+    end
+  end
+
+  # The absence control: a key there before the panel opened is hidden
+  # from the first listing, and no frame rebuilds it.
+  it "builds one listing when the key was there before the panel opened" do
+    with_config_home do
+      minted = Burl::Serve::HostKey.load.fingerprint
+      with_app do |db, notes|
+        app = Burl::UI::App.new(notes, db)
+        built = recording_listings(app)
+        app.spec_step("serve")
+        app.tend_discovery!
+        built.map(&.[0]).should eq([minted])
+      end
+    end
+  end
+end

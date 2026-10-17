@@ -62,8 +62,9 @@ module Burl
       @disc_for_freeze = false
 
       # Whether the live listing was built knowing this machine's host
-      # key. A machine that has never served has none until its first
-      # Start mints it (`#restart_discovery!`).
+      # key. A machine that has never served has none until something
+      # mints it: this window's Start, another window's, or
+      # `burl-backend serve` (`#restart_discovery!`).
       @disc_knew_own = false
 
       # Where each row was drawn last frame, with the address a click on it
@@ -127,6 +128,11 @@ module Burl
       # it outside the render harness.
       property discovery_live : Bool = false
 
+      # Builds the live listing from the fingerprint it hides. Nil means
+      # the network's own; a spec sets one that records the fingerprint
+      # and binds nothing.
+      property disc_live_listing : Proc(String?, Burl::Discovery::Listing::Source)? = nil
+
       # The live listing on the network context, with this machine's own
       # server hidden by its fingerprint. Otherwise a fake still on its
       # first look, which a scenario replaces with a `disc:<state>` step
@@ -139,6 +145,9 @@ module Burl
         return first_look_fake unless @discovery_live
         own = own_host_fingerprint
         @disc_knew_own = !own.nil?
+        if build = @disc_live_listing
+          return build.call(own)
+        end
         Burl::Serve::RecentHosts.listing(own, launch: Network.launcher("discovery"))
       end
 
@@ -160,20 +169,33 @@ module Burl
 
       # A listing takes this machine's fingerprint once, at construction,
       # and the fingerprint changes only when a machine with no host key
-      # mints one, on its first Start. Then the open panel's listing is
-      # replaced, at the cost of one fresh look, rather than list this
-      # window's own server. Every other Start and Stop keeps the listing.
+      # mints one. Then the open panel's listing is replaced, at the cost
+      # of one fresh look, rather than list this machine's own server.
+      #
+      # Run every frame as well as on this window's Start and Stop,
+      # because the key may be minted by another process while the panel
+      # is open: `burl-backend serve` or a second window (BUG DISCLOOSE).
+      # Until a key can be read this costs one `File.exists?` and keeps
+      # the listing; once the listing knows the key it returns at once.
       def restart_discovery! : Nil
         return unless @disc_source && @discovery_live
         return if @disc_for_freeze || @disc_knew_own
+        return unless own_host_fingerprint
         close_discovery!
         @disc_source = new_discovery_source
       end
 
-      # Run at the top of every frame. A LAN row leaves when the panel
-      # closes (frame 06), and the listing's sockets go with it, whether
-      # the panel left by Escape, a click away, the merge preview opening
-      # or another file being opened.
+      # The listing's work at the top of every frame: close it if the
+      # panel has gone, and otherwise rebuild it if a key has appeared.
+      def tend_discovery! : Nil
+        close_discovery_if_shut!
+        restart_discovery!
+      end
+
+      # A LAN row leaves when the panel closes (frame 06), and the
+      # listing's sockets go with it, whether the panel left by Escape, a
+      # click away, the merge preview opening or another file being
+      # opened.
       def close_discovery_if_shut! : Nil
         up = @disc_for_freeze ? decorate_frozen == "panel.serve" : @mode == Mode::Serve
         close_discovery! unless up
