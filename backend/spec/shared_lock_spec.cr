@@ -187,6 +187,38 @@ describe "Burl::Database and SQLite's SHARED lock" do
     end
   end
 
+  # crystal-db opens every new connection by path. Once a sync tool has
+  # renamed another file over the notebook, the pool's next connection
+  # lands on the replacement, while the registry still names the inode the
+  # pool was opened on. When the first connection closes, that inode is
+  # freed, the pool still counts a connection open, and the next file
+  # created can be given the freed inode: `.database_file?` then called a
+  # plain text file a notebook (plan 285 backlog, measured by burl-ff
+  # 2026-10-17; shipped in v1.65.1).
+  #
+  # The hunt for a file on the freed inode is asserted, not assumed: on a
+  # filesystem that does not reuse inode numbers this example would pass
+  # against the bug.
+  it "does not count a stranger file as held after the path was replaced and the first connection closed" do
+    {% unless flag?(:linux) %}
+      pending!("reads /proc/self/fd, which only Linux has")
+    {% end %}
+    with_scratch_path do |path|
+      db = Burl::Database.create(path)
+      begin
+        stranger = stranger_on_inode(path, replace_and_free_first_inode(db))
+        begin
+          Burl::Database.held_by_this_process?(stranger).should be_false
+          Burl::Database.database_file?(stranger).should be_false
+        ensure
+          File.delete(stranger)
+        end
+      ensure
+        db.close
+      end
+    end
+  end
+
   # The probe's two controls. A plain connection that has read a WAL file
   # holds the lock until it closes: the probe can see a holder. Nothing
   # open: the probe reports nobody.

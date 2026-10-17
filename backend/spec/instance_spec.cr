@@ -549,6 +549,43 @@ describe Burl::Instance do
       end
     end
 
+    # The held-files registry bug, seen from the handoff (plan 285
+    # backlog). After a rename onto the path and the first connection's
+    # close, the socket bound for the first inode must go: that inode can
+    # be given to a later file, and a launch of that file would otherwise
+    # raise this window.
+    it "stops answering once the database lets its key go, so a file on the freed inode is not handed here" do
+      {% unless flag?(:linux) %}
+        pending!("reads /proc/self/fd, which only Linux has")
+      {% end %}
+      with_isolated_cache do
+        with_scratch_path do |path|
+          db = Burl::Database.create(path)
+          handoff = Burl::Instance::Handoff.new
+          begin
+            handoff.follow(path, db.holding?)
+            # The presence, so the absences below mean something.
+            Burl::Instance.holder?(path).should be_true
+
+            freed = replace_and_free_first_inode(db)
+            db.holding?.should be_false
+            handoff.follow(path, db.holding?)
+            handoff.identity.should be_nil
+
+            stranger = stranger_on_inode(path, freed)
+            begin
+              Burl::Instance.holder?(stranger).should be_false
+            ensure
+              File.delete(stranger)
+            end
+          ensure
+            handoff.close
+            db.close
+          end
+        end
+      end
+    end
+
     it "holds nothing once the app has no file" do
       with_instance_db do |x|
         handoff = Burl::Instance::Handoff.new

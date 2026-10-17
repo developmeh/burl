@@ -119,8 +119,8 @@ module Burl
     # a window on the new file instead of raising the one still showing
     # the old.
     #
-    # Raises `File::Error` when nothing is at `path`, which every caller
-    # already rescues.
+    # Raises `File::Error` when nothing is at `path`. `.deliver` and
+    # `.holder?` answer false for that; any other caller must rescue it.
     def self.identity(path : String) : String
       key = Database.file_key(path) || raise File::NotFoundError.new("Unable to stat", file: path)
       "#{key[0]}:#{key[1]}"
@@ -310,6 +310,9 @@ module Burl
     private def self.exchange(db_path : String, request : String) : Bool
       return false unless addressable?(db_path)
       exchange_at(socket_path_for(db_path), request)
+    rescue File::Error
+      # The file went after `addressable?` stat'ed it: nobody is holding it.
+      false
     end
 
     # How long to wait for a peer that has accepted the connection to
@@ -512,19 +515,27 @@ module Burl
     # socket is closed (and unlinked) before the new one is bound. `nil`
     # is "no file on disk", which binds `NO_FILE_SOCKET` (N4): a burl with
     # no file is still the most recent burl, and an import link is for it.
+    #
+    # `held` is `Database#holding?`. It turns false when another file was
+    # renamed onto the path and the database let its key go; the socket
+    # then closes and nothing is bound. Kept open, it would go on answering
+    # for an inode that can be freed and given to a later notebook, whose
+    # launch would then raise this window (plan 285 backlog).
     class Handoff
       getter identity : String? = nil
       @listener : Listener? = nil
       @followed : String? = nil
+      @followed_held = true
       @started = false
 
       def initialize(@vet : Proc(String, Bool)? = nil)
       end
 
-      def follow(db_path : String?) : Nil
-        return if @started && db_path == @followed
+      def follow(db_path : String?, held : Bool = true) : Nil
+        return if @started && db_path == @followed && held == @followed_held
         @started = true
         @followed = db_path
+        @followed_held = held
         @listener.try(&.close)
         @listener = nil
         @identity = nil
@@ -532,6 +543,7 @@ module Burl
           @listener = Instance.listen_without_file(@vet)
           return
         end
+        return unless held
         # `nil` when another burl already holds the new file: two windows
         # on one file is what File > Open did before the handoff existed,
         # and this one keeps its window rather than answering for a file
