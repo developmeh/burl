@@ -104,8 +104,8 @@ module Burl
         @recovered_path ? Footer.replaced_kept(Recovered.dir_for_footer) : Footer::REPLACED_ON_DISK
       end
 
-      # Draws refused because the notebook was replaced on disk, and the
-      # frame the last one was.
+      # Draws refused because the notebook was replaced on disk or was not
+      # at its path, and the frame the last one was.
       @draws_refused = 0
       @draw_refused_frame = -1_000_000
 
@@ -117,7 +117,9 @@ module Burl
       # the draw as it has around `#update`. A read during the draw can be
       # refused once the notebook is replaced: the pool refuses a new
       # connection, which would open the replacement. That frame's draw
-      # stops where the read was (burl-ff's pass, F3).
+      # stops where the read was (burl-ff's pass, F3). So does a read that
+      # needs a new connection while nothing is at the path
+      # (`PathEmptyRefused`, F4 on BUG note 666), until the file is back.
       #
       # What it leaves behind is undone here (burl-ff's re-pass): the body
       # and context panes' scissor and shader modes have no `ensure`, so a
@@ -128,14 +130,13 @@ module Burl
       # read, every frame stops there, and the footer may not be drawn.
       def draw_guarded : Nil
         draw
-      rescue Burl::ReplacedRefused
+      rescue Burl::ReplacedRefused | Burl::PathEmptyRefused
         @draws_refused += 1
         @draw_refused_frame = @frame
         reset_draw_modes!
       end
 
-      # Both are harmless when the mode is already off (burl-ff's re-pass;
-      # not read in raylib's source here).
+      # Both are harmless when the mode is already off (burl-ff's re-pass).
       private def reset_draw_modes! : Nil
         Raylib.end_scissor_mode
         Raylib.end_shader_mode

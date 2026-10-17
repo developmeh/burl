@@ -185,3 +185,36 @@ describe "drawing a window whose notebook was replaced on disk" do
     end
   end
 end
+
+# F4 on BUG note 666: the notebook moved away, not replaced. A read that
+# needs a new connection finds nothing at the path, and the pool no
+# longer creates a file there; the frame is skipped the same way.
+describe "drawing a window whose notebook is not at its path" do
+  it "skips a frame whose draw read finds nothing at the path, and creates no file there" do
+    with_replaced_app do |app, db, _recovered|
+      away = "#{db.path}.away"
+      File.rename(db.path, away)
+      begin
+        # The window's connection gone, a read needs a new one.
+        db.db.close
+        read = false
+        Burl::UI::App.draw_for_spec = -> do
+          Burl::Notes.new(db.db).all
+          read = true
+          nil
+        end
+        begin
+          app.draw_guarded
+          read.should be_false # the read raised
+          app.draws_refused.should eq(1)
+          File.exists?(db.path).should be_false
+          app.replaced_on_disk?.should be_false
+        ensure
+          Burl::UI::App.draw_for_spec = nil
+        end
+      ensure
+        File.rename(away, db.path)
+      end
+    end
+  end
+end

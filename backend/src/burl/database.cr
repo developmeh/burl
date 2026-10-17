@@ -13,6 +13,7 @@ require "./citations"
 require "./notes"
 require "./merkle"
 require "./write_transaction"
+require "./existing_file_connection"
 require "./main_file"
 require "./connection_setup"
 require "./migrate"
@@ -3331,15 +3332,14 @@ module Burl
     # the file and cuts off its zip tail (cli_spec, "leaves a source with
     # crash-left WAL frames byte-identical"). `wal_autocheckpoint=0` does
     # not cover the close. The frames stay in `-wal` for the next writer.
-    # `mode=ro` would do the same, and crystal-sqlite3 drops it: it opens
-    # every file `READWRITE | CREATE` and passes no URI flag.
+    # `mode=ro` would do the same, and crystal-sqlite3 drops it: it passes
+    # no URI flag, so SQLite never reads the query string.
     def self.open_reader(path : String, query_only : Bool = true,
                          checkpoint_on_close : Bool = true) : Database
       raise NotFoundError.new(path) unless File.exists?(path)
-      encoded = URI.encode_path(File.expand_path(path))
-      db = DB.open("sqlite3://#{encoded}?foreign_keys=1" \
-                   "&busy_timeout=#{BUSY_TIMEOUT_MS}&wal_autocheckpoint=0" \
-                   "&initial_pool_size=1&max_pool_size=1&max_idle_pool_size=1")
+      db = pool_on_existing(path, "foreign_keys=1" \
+                                  "&busy_timeout=#{BUSY_TIMEOUT_MS}&wal_autocheckpoint=0" \
+                                  "&initial_pool_size=1&max_pool_size=1&max_idle_pool_size=1")
       begin
         unless checkpoint_on_close
           ConnectionSetup.set(db, "no-checkpoint-on-close") do |conn|
@@ -3368,6 +3368,29 @@ module Burl
         yield
       ensure
         @db.exec "COMMIT"
+      end
+    end
+
+    # `DB.open("sqlite3://<path>?<params>")`, except that each connection
+    # is opened without `CREATE` (F4 on BUG note 666). crystal-db opens a
+    # pool's every new connection by path, and crystal-sqlite3 opens with
+    # `CREATE`, so a pool that grew while the notebook was moved away made
+    # an empty file at its path. The held-key step refused that file as a
+    # stranger, and the notebook stayed read-only after it came back.
+    # Now that growth raises `PathEmptyRefused`, nothing is marked, and the
+    # next growth once the file is back opens it.
+    #
+    # Every pool on a notebook's file is built here; none of them needs
+    # `CREATE`. A brand-new notebook's file is made by `.apply_schema`'s own
+    # open, which keeps it, before `.create` reaches `.connect`.
+    protected def self.pool_on_existing(path : String, params : String) : DB::Database
+      uri = URI.parse("sqlite3://#{URI.encode_path(File.expand_path(path))}?#{params}")
+      query = HTTP::Params.parse(params)
+      driver = SQLite3::Driver.new
+      options = driver.connection_options(query)
+      sqlite3_options = SQLite3::Connection::Options.from_uri(uri)
+      DB::Database.new(options, driver.pool_options(query)) do
+        SQLite3::Connection.new(options, sqlite3_options, existing_file: true)
       end
     end
 
@@ -3400,9 +3423,8 @@ module Burl
       # mutating tool call) to keep it small. **Do not drop this
       # parameter**: on one writer it changes nothing observable, so a
       # removal looks harmless right up until the day two writers meet.
-      encoded = URI.encode_path(File.expand_path(path))
-      db = DB.open("sqlite3://#{encoded}?foreign_keys=1" \
-                   "&busy_timeout=#{BUSY_TIMEOUT_MS}&wal_autocheckpoint=0")
+      db = pool_on_existing(path, "foreign_keys=1" \
+                                  "&busy_timeout=#{BUSY_TIMEOUT_MS}&wal_autocheckpoint=0")
       # A no-op unless armed (#322). Installed before `enter_wal_mode`
       # so the pragma's own connection is armed too, rather than being the
       # one physical connection the guard never sees.

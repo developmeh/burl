@@ -255,6 +255,27 @@ module Burl
     end
   end
 
+  # A connection refused because nothing is at the notebook's path: the
+  # file was moved or deleted while it was open (F4 on BUG note 666). The
+  # pool opens each new connection without `CREATE`
+  # (`Database.pool_on_existing`), so a pool that needs one finds nothing
+  # to open, where it used to create an empty file there.
+  #
+  # It does not last, unlike `ReplacedRefused`: nothing is marked, and
+  # once the file is back at the path the next connection opens it. So it
+  # is not a `ReplacedRefused`, whose rescues say to reopen or restart,
+  # and not a `WriteRefused`, which burl-mcp answers with "retry" even
+  # after a commit. Its message says nothing about whether anything was
+  # written, because it can come after a commit, at the save.
+  class PathEmptyRefused < SQLite3::Exception
+    def initialize(path : String)
+      @message = "#{path}: nothing is at this notebook's path just now (it was " \
+                 "moved or deleted), so no new connection to it could be opened."
+      # Distinct from the -1 to -5 above, and every SQLite code.
+      @code = -6
+    end
+  end
+
   # `BEGIN IMMEDIATE` around a read-modify-write, and the reason the
   # default is not good enough (ticket #315).
   #

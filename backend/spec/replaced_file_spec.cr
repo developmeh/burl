@@ -374,3 +374,49 @@ describe "reads from a notebook replaced on disk" do
     end
   end
 end
+
+# F4 on BUG note 666: crystal-sqlite3 opens every connection with
+# `CREATE`, so a pool that grew while nothing was at the path made an
+# empty file there. The held-key step then refused that file as a
+# stranger, so a notebook moved away and back stayed read-only, and a
+# move left an empty file behind at the old path.
+describe "a pool that grows while nothing is at the notebook's path" do
+  it "creates no file there, and works again once the notebook is back" do
+    with_scratch_path do |path|
+      db = Burl::Database.create(path)
+      begin
+        Burl::Notes.new(db.db).create(nil, "kept")
+        db.save
+        File.rename(path, "#{path}.away")
+        held = db.db.pool.checkout
+        grew = begin
+          titles_through(db)
+          "grew"
+        rescue ex
+          ex.class.name
+        ensure
+          db.db.pool.release(held)
+        end
+        File.exists?(path).should be_false
+        grew.should eq("Burl::PathEmptyRefused")
+        db.replaced?.should be_false
+
+        File.rename("#{path}.away", path)
+        held = db.db.pool.checkout
+        begin
+          titles_through(db).should eq(["kept"])
+          db.db.pool.stats.open_connections.should eq(2)
+        ensure
+          db.db.pool.release(held)
+        end
+        db.replaced?.should be_false
+        refused? { Burl::Notes.new(db.db).create(nil, "after") }.should be_false
+        refused? { db.save }.should be_false
+      ensure
+        db.close
+        FileUtils.rm_rf("#{path}.away")
+      end
+      titles_after_close(path).should eq(["after", "kept"])
+    end
+  end
+end

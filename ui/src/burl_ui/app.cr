@@ -2230,7 +2230,7 @@ module Burl
         true
       rescue Burl::NewerFileRefused | Burl::HeldElsewhereRefused | Burl::ReadOnly::Refused | Burl::ReplacedRefused
         true
-      rescue Burl::WriteRefused | Burl::Database::CheckpointBusy
+      rescue Burl::WriteRefused | Burl::PathEmptyRefused | Burl::Database::CheckpointBusy
         note_write_refused!
         false
       end

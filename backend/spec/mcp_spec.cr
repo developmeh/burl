@@ -8755,3 +8755,76 @@ describe "Burl::MCP::Tools on a notebook replaced on disk, after a tool that wro
     end
   end
 end
+
+# F4 on BUG note 666: the notebook moved away rather than replaced. Its
+# pool's next connection finds nothing at the path (`PathEmptyRefused`)
+# and creates nothing there. Unlike a replacement it is over once the file
+# is back, so the advice says when to retry, and never after a commit.
+private def with_tools_moved_away(&)
+  with_tools do |tools, notes, db|
+    note = notes.create(nil, "Log", body: "one")
+    db.save
+    away = "#{db.path}.away"
+    File.rename(db.path, away)
+    begin
+      yield tools, notes, db, note, away
+    ensure
+      File.rename(away, db.path) if File.exists?(away)
+    end
+  end
+end
+
+describe "Burl::MCP::Tools on a notebook not at its path" do
+  it "tells a read tool to retry once the file is back, and creates no file" do
+    with_tools_moved_away do |tools, _notes, db, note, _away|
+      db.db.close
+      expect_raises(Burl::MCP::Tools::ToolFailure, Burl::MCP::Tools::PATH_EMPTY_READ_ADVICE) do
+        tools.call("burl_note_read", args(%({"id":#{note.id}})))
+      end
+      File.exists?(db.path).should be_false
+    end
+  end
+
+  it "tells a write tool refused before it wrote that nothing was written" do
+    with_tools_moved_away do |tools, _notes, db, note, away|
+      db.db.close
+      commits = db.commits
+      expect_raises(Burl::MCP::Tools::ToolFailure, Burl::MCP::Tools::PATH_EMPTY_BEFORE_WRITE_ADVICE) do
+        tools.call("burl_note_append", args(%({"id":#{note.id},"text":"two"})))
+      end
+      db.commits.should eq(commits)
+      File.exists?(db.path).should be_false
+      File.rename(away, db.path)
+      Burl::Notes.new(db.db).find(note.id).not_nil!.body.should eq("one")
+    end
+  end
+
+  # The append commits, then a read inside the same call finds nothing at
+  # the path: the write happened, so "retry" would make a second one.
+  it "tells a write tool refused after its commit not to retry" do
+    with_tools_moved_away do |tools, _notes, db, note, away|
+      File.rename(away, db.path) # back for the append itself
+      reached = false
+      ran = false
+      Burl::MCP::Tools.after_append_for_spec = -> do
+        File.rename(db.path, away)
+        db.db.close
+        reached = true
+        db.db.scalar("SELECT 1") # the read after the commit
+        ran = true
+        nil
+      end
+      begin
+        failure = expect_raises(Burl::MCP::Tools::ToolFailure, Burl::MCP::Tools::PATH_EMPTY_ADVICE) do
+          tools.call("burl_note_append", args(%({"id":#{note.id},"text":"two"})))
+        end
+        failure.message.to_s.should_not contain("Retry")
+        reached.should be_true # the append committed and the hook ran
+        ran.should be_false    # the read raised, inside the tool
+        File.exists?(db.path).should be_false
+      ensure
+        Burl::MCP::Tools.after_append_for_spec = nil
+      end
+    end
+  end
+end
