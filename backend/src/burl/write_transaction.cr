@@ -220,6 +220,22 @@ module Burl
     end
   end
 
+  # A save or compaction that had no file of its own to lock: an
+  # `.in_memory` session, or a `Database` whose file was replaced on disk
+  # after it opened (`Database#lock_path`). A `WriteRefused`, so the
+  # rescues every UI write path already has (`App#write_to_database!`,
+  # the frame loop's last line in `ui.cr`) turn it into the footer's
+  # refused-write notice rather than letting it take the window.
+  class NoFileHeldError < WriteRefused
+    def initialize(path : String)
+      @message = "#{path}: this database holds no file of its own to save into. Nothing was saved into the file."
+      # Distinct from `HeldElsewhereRefused`'s -2, `ReadOnly::Refused`'s
+      # -3 and plan 285 A1's `ReplacedRefused` at -4, for the reason those
+      # give.
+      @code = -5
+    end
+  end
+
   # `BEGIN IMMEDIATE` around a read-modify-write, and the reason the
   # default is not good enough (ticket #315).
   #

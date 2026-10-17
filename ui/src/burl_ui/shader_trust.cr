@@ -89,13 +89,14 @@ module Burl
 
       # What identifies a `.burl` for trust purposes.
       #
-      # `File.realpath`, exactly as `Burl::Database#lock_path` keys its
-      # mutex, and for a related reason: two openers that reached one
-      # file by different names, or through a symlink, are looking at one
-      # file and must get one answer. The same thing it gives up applies
-      # here as well — two hard links to one inode read as two files,
-      # because the honest key is device+inode and Crystal's `File::Info`
-      # exposes neither.
+      # `File.realpath`: two openers that reached one file by different
+      # names, or through a symlink, are looking at one file and must get
+      # one answer. It is not device and inode, as the save lock is
+      # (`Burl::Database#lock_path`), because a trust record is kept
+      # across sessions: a sync tool or an editor that replaces the file
+      # gives it a new inode, and the trust would be lost with every
+      # replace. What realpath gives up is that two hard links to one
+      # inode read as two files, so the second is asked about again.
       #
       # Falls back to `File.expand_path` for a path with nothing at it
       # yet (an in-memory session's notional path, which is never
