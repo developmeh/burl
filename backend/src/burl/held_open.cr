@@ -135,6 +135,7 @@ module Burl
           SchemaKnowledge.remember!(db)
         rescue ex
           db.close
+          ConnectionSetup.forget(db)
           raise ex
         end
         database = new(path, db)

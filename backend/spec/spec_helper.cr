@@ -287,3 +287,52 @@ end
 def hash_hex?(bytes : Bytes?) : String?
   Burl::Merkle.hex?(bytes)
 end
+
+# The inodes behind this process's open descriptors.
+def open_inodes : Array(UInt64)
+  Dir.children("/proc/self/fd").compact_map do |fd|
+    LibC.stat("/proc/self/fd/#{fd}", out stat).zero? ? stat.st_ino.to_u64 : nil
+  end
+end
+
+# A plain text file in `dir` that the kernel gave inode `inode`, or nil
+# after `limit` tries. Every other file made on the way is deleted.
+def file_on_inode(dir : String, inode : UInt64, limit = 4000) : String?
+  limit.times do |i|
+    path = File.join(dir, "stranger-#{i}-#{Random::Secure.hex(4)}.txt")
+    File.write(path, "plain text, not a notebook\n")
+    return path if Burl::Database.inode_of(path) == inode
+    File.delete(path)
+  end
+  nil
+end
+
+# The held-files registry bug's production shape (plan 285 backlog):
+# renames another notebook onto `db`'s path, grows the pool to two so the
+# new connection lands on the replacement, then lets crystal-db close the
+# first. Returns the inode that frees, after asserting the pool still
+# counts one connection and no descriptor here is on that inode.
+def replace_and_free_first_inode(db : Burl::Database) : UInt64
+  freed = Burl::Database.inode_of(db.path).not_nil!
+  other = "#{db.path}.other"
+  Burl::Database.create(other).close
+  File.rename(other, db.path)
+  # The new connection goes back first, so the old one is the one
+  # crystal-db closes when the idle list is full.
+  old_conn = db.db.pool.checkout
+  new_conn = db.db.pool.checkout
+  db.db.pool.release(new_conn)
+  db.db.pool.release(old_conn)
+  db.db.pool.stats.open_connections.should eq(1)
+  open_inodes.should_not contain(freed)
+  freed
+end
+
+# A stranger file on `inode` beside `near`, failing the example if the
+# kernel never hands that inode out: without the reuse, an example built
+# on it tests nothing.
+def stranger_on_inode(near : String, inode : UInt64) : String
+  stranger = file_on_inode(File.dirname(near), inode)
+  stranger.should_not be_nil, "no new file was given inode #{inode} in 4000 tries, so this example tests nothing"
+  stranger.not_nil!
+end

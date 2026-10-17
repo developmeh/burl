@@ -572,12 +572,19 @@ if path && File.exists?(path) && !ENV["BURL_UI_NO_HANDOFF"]?.presence
       STDERR.puts "  a handoff here would exit 0 having written no screenshot."
       exit 1
     end
-  elsif Burl::Instance.deliver(path, "open #{Burl::Instance.identity(path)}")
+  else
+    # A file deleted since the check above has no identity, and nobody can
+    # be holding it: carry on starting, as for nobody home.
+    request = begin
+      "open #{Burl::Instance.identity(path)}"
+    rescue File::Error
+      nil
+    end
     # Nothing printed on success. A link that worked should look like a
     # window coming forward, not like a command that had something to
     # say -- and stdout here is a browser's child process, which nobody
     # reads.
-    exit 0
+    exit 0 if request && Burl::Instance.deliver(path, request)
   end
 end
 
@@ -718,7 +725,7 @@ note_vet = ->(line : String) { Burl::UI::NoteRef.handoff_accepts?(line, app.db.d
 # answering for the launch file cost. Bound here for the first time and
 # followed once a frame in the loop below.
 handoff = Burl::Instance::Handoff.new(note_vet)
-handoff.follow(app.db.in_memory? ? nil : app.db.path)
+handoff.follow(app.db.in_memory? ? nil : app.db.path, app.db.holding?)
 
 # `BURL_UI_CRASH_TEST=startup` (ticket #312's harness hook). Here rather
 # than in the frame loop because this point needs no display: the
@@ -1209,8 +1216,9 @@ until app.leave_frame_loop?(Raylib.close_window?)
   # dispatch a Linux argv reaches. Empty on every other platform.
   Burl::UI::MacOpen.take.each { |entry| app.receive_os_open!(entry) }
 
-  # A string comparison until the file changes; see `Handoff#follow`.
-  handoff.follow(app.db.in_memory? ? nil : app.db.path)
+  # A string comparison until the file or `holding?` changes; see
+  # `Handoff#follow`.
+  handoff.follow(app.db.in_memory? ? nil : app.db.path, app.db.holding?)
   # Taken with no file too (N4): the no-file burl answers import links.
   held = handoff.identity
   begin
