@@ -1,0 +1,13 @@
+# burl launched with no path, from this scenario's own directory, which
+# holds nothing (plan 285, BUG UNTITLEDHARNESS). The session is
+# `Database.in_memory(App.untitled_path)`: the empty state, with the
+# footer reporting no file, as `empty-state` reaches it by an action.
+rows 0
+body_text none
+
+footer_file no file - in-memory
+footer_save unsaved -- never written
+footer_chip nav
+
+# Nothing at the session's path: the directory is empty.
+session_file untitled.burl in-memory absent

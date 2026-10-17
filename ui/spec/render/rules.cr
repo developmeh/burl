@@ -403,6 +403,10 @@ class Manifest
   getter footer_file : String
   getter footer_save : String
   getter footer_chip : String
+  # What was at the session's path when the manifest was written:
+  # `untitled.burl in-memory 34 B`, or `absent` for the size. Empty for
+  # a manifest that predates it.
+  getter session_file : String
   # The CONTEXT column's backlink rows, as drawn. Empty for a manifest
   # that predates the column, which is what those frames meant.
   getter backlinks : Array(String)
@@ -876,6 +880,7 @@ class Manifest
     @footer_file = footer.try(&.["file"].as_s) || ""
     @footer_save = footer.try(&.["save"].as_s) || ""
     @footer_chip = footer.try(&.["chip"].as_s) || ""
+    @session_file = j["session_file"]?.try(&.as_s) || ""
     @backlinks = j["backlinks"]?.try(&.as_a.map(&.as_s)) || [] of String
     @searches = j["searches"]?.try(&.as_a.map(&.as_s)) || [] of String
     @filters = j["filters"]?.try(&.as_a.map(&.as_s)) || [] of String
@@ -2044,6 +2049,7 @@ class Rules
   #   footer_save saved 14:32
   #   footer_file scenario.burl - 20.0 KB - 6 notes
   #   footer_chip nav
+  #   session_file untitled.burl in-memory 34 B
   #   backlinks A nested note, Second root note
   #   attachments outline.md (1.2 KB), talk.pdf (link)
   #   links_out Getting started, Stroage engine (new)
@@ -4091,6 +4097,15 @@ class Rules
         check "#{parts[0]}: expected #{tracing_tok_want.inspect}, " \
               "got #{tracing_tok_got.inspect}" do
           tracing_tok_got == tracing_tok_want
+        end
+      when "session_file"
+        # Rest of line, unquoted, like `footer_file` below. The footer
+        # says "no file" for an in-memory session whatever sits at its
+        # path, so this is how a scenario shows that a file it seeded
+        # at that path was there (plan 285, A4).
+        session_want = line.split(' ', 2)[1]? || ""
+        check "session_file: expected #{session_want.inspect}, got #{@manifest.session_file.inspect}" do
+          @manifest.session_file == session_want
         end
       when "footer_file", "footer_save", "footer_chip"
         # Rest of line, unquoted, like `row N title` -- these strings

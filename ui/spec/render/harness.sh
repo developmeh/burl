@@ -210,6 +210,17 @@ fi
 mkdir -p "$OUT_DIR"
 [ "$UPDATE_GOLDEN" = "1" ] && mkdir -p "$GOLDEN_DIR"
 
+# Every burl-ui is launched from its scenario's own directory (see the
+# launch below), so the two paths it is handed that a caller may spell
+# relative are made absolute here, while they still mean what the
+# caller meant. A bare `BURL_UI` with no slash is a PATH lookup and is
+# left alone: `clean_env` passes the same PATH.
+OUT_DIR="$(cd "$OUT_DIR" && pwd)"
+case "$BURL_UI" in
+  /*) ;;
+  */*) BURL_UI="$PWD/$BURL_UI" ;;
+esac
+
 failed=0
 ran=0
 
@@ -465,6 +476,27 @@ while IFS=$'\t' read -r name script frames window || [ -n "${name:-}" ]; do
     hold_lock="$(cat "$EXTERNAL_DIR/$name.hold")"
   fi
 
+  # The untitled launch (plan 285, BUG UNTITLEDHARNESS), beside the hold
+  # because it is the same kind of thing: how the app is started, not
+  # what it is asked to do. `external/<name>.untitled` launches burl-ui
+  # with no `.burl` argument, so `ui.cr` opens
+  # `Database.in_memory(App.untitled_path)`: `untitled.burl` in the
+  # directory burl-ui started in, which is this scenario's own
+  # `$demo_tmp` (the launch below). An empty file launches into an empty
+  # directory. A non-empty one is copied there first as `untitled.burl`:
+  # a file the session did not write, sitting at its path (A4). It need
+  # not be a notebook, because the session never opens it.
+  #
+  # Absence fails closed: the scenario gets the seeded fixture, and the
+  # rules waiting on `no file - in-memory` go red.
+  untitled=0
+  if [ -n "${EXTERNAL_DIR:-}" ] && [ -f "$EXTERNAL_DIR/$name.untitled" ]; then
+    untitled=1
+    if [ -s "$EXTERNAL_DIR/$name.untitled" ]; then
+      cp "$EXTERNAL_DIR/$name.untitled" "$demo_tmp/untitled.burl"
+    fi
+  fi
+
   # #538's fixture seed, and the difference from the hook directly above
   # is the whole reason both exist. `seed/<name>.sql` is applied **before
   # `App.new`**, on the connection the app is built from, so a scenario's
@@ -494,6 +526,23 @@ while IFS=$'\t' read -r name script frames window || [ -n "${name:-}" ]; do
     echo "FAIL $name: seed is $seed_bytes bytes, over the $seed_limit an environment string can carry ($SEED_DIR/$name.sql)"
     failed=$((failed + 1))
     continue
+  fi
+
+  # The untitled launch opens no `$demo`, and the write, the hold and the
+  # seed each act on `$demo` or on the app built from it. With no path
+  # they would be dropped silently and the scenario would claim a state
+  # it never set up, so the combination is refused, by the hook files'
+  # presence rather than their content.
+  if [ "$untitled" = "1" ]; then
+    untitled_with=""
+    [ -f "$EXTERNAL_DIR/$name.write" ] && untitled_with="$untitled_with $name.write"
+    [ -f "$EXTERNAL_DIR/$name.hold" ] && untitled_with="$untitled_with $name.hold"
+    [ -n "${SEED_DIR:-}" ] && [ -f "$SEED_DIR/$name.sql" ] && untitled_with="$untitled_with $name.sql"
+    if [ -n "$untitled_with" ]; then
+      echo "FAIL $name: .untitled launches with no file, so it cannot be combined with:$untitled_with"
+      failed=$((failed + 1))
+      continue
+    fi
   fi
 
   # A file to attach, for the one scenario whose script has to name a
@@ -649,6 +698,15 @@ while IFS=$'\t' read -r name script frames window || [ -n "${name:-}" ]; do
   # run's picture.
   rm -f "$actual" "$manifest" "$OUT_DIR/$name.log"
 
+  # The `.burl` argument, or none for the untitled launch above. Every
+  # scenario starts in its own `$demo_tmp`, so the one directory `ui.cr`
+  # resolves against before its own chdir to the screenshot's directory
+  # (`App.untitled_path`, for a launch with no path) is this scenario's
+  # and nobody else's. Before that, every scenario started in the
+  # harness's working directory.
+  launch_args=("$demo")
+  [ "$untitled" = "1" ] && launch_args=()
+
   # A pinned clock, for the same reason the settings file is isolated
   # above: the footer prints `saved HH:MM`, and a real wall clock in a
   # pixel-exact golden would make every committed image expire within
@@ -754,7 +812,7 @@ while IFS=$'\t' read -r name script frames window || [ -n "${name:-}" ]; do
   # denylist's gap: every other host variable used to pass. The sandbox
   # itself has `XDG_DATA_DIRS` from the inputs' setup hooks, which burl-ui
   # never received there either.
-  if ! env -i "${clean_env[@]}" HOME="$demo_tmp" BURL_UI_SCREENSHOT="$actual" BURL_UI_MANIFEST="$manifest" BURL_UI_SCRIPT="$script" \
+  if ! (cd "$demo_tmp" && exec env -i "${clean_env[@]}" HOME="$demo_tmp" BURL_UI_SCREENSHOT="$actual" BURL_UI_MANIFEST="$manifest" BURL_UI_SCRIPT="$script" \
        BURL_UI_SETTINGS="$settings" BURL_UI_CLOCK="14:32" BURL_UI_TODAY="2026-08-23" \
        BURL_DEVICE_ID="burl-demo-fixture" \
        BURL_STABLE_ID_SEED="$name" \
@@ -766,7 +824,7 @@ while IFS=$'\t' read -r name script frames window || [ -n "${name:-}" ]; do
        BURL_UI_SEED_SQL="$seed_sql" \
        BURL_UI_SCREENSHOT_FRAMES="${frames:-4}" \
        BURL_UI_WINDOW="${window:-$HARNESS_WINDOW}" \
-       "$BURL_UI" "$demo" >"$OUT_DIR/$name.log" 2>&1; then
+       "$BURL_UI" "${launch_args[@]}") >"$OUT_DIR/$name.log" 2>&1; then
     echo "FAIL $name: burl-ui exited nonzero"
     sed 's/^/    /' "$OUT_DIR/$name.log" | tail -20
     failed=$((failed + 1))
