@@ -841,7 +841,7 @@ end
 # so the handlers are added to GLFW's delegate class here, before it.
 # A no-op everywhere else. UNVERIFIED ON macOS; see `mac_open.cr`.
 Burl::UI::MacOpen.install
-Raylib.init_window(window_w, window_h, "burl")
+Raylib.init_window(window_w, window_h, Burl::UI::App::DEFAULT_TITLE)
 # #569 S1, ADR-0049: the thread that just made the GL context current is
 # the frame's from here on. Pinned before the readiness check below, so
 # even the refusal runs on the recorded thread. See `FramePin`.
@@ -1185,6 +1185,11 @@ pacer = Burl::UI::Pacer.new(app.settings)
 # ticks first in the frame and what one line is.
 frame_log = Burl::UI::FrameLog.from_env
 
+# The title the window was last given (`App#window_title`). Compared
+# each frame so `SetWindowTitle`, a call through to the window manager,
+# runs only when the title changes.
+shown_title = Burl::UI::App::DEFAULT_TITLE
+
 until app.leave_frame_loop?(Raylib.close_window?)
   frame_log.try(&.tick)
   Burl::UI::FramePin.check!
@@ -1388,6 +1393,13 @@ until app.leave_frame_loop?(Raylib.close_window?)
   # turn is applied before this frame is drawn; in a harness run it first
   # drains every unheld job, so a scripted frame never depends on timing.
   app.apply_finished_jobs!(drain: !harness_run.nil?)
+
+  # After the jobs, so a title changed by a finished job (an import's
+  # new note, a reload) reaches the window this frame.
+  if (title = app.window_title) != shown_title
+    Raylib.set_window_title(title)
+    shown_title = title
+  end
 
   idle = composite.idle?(app)
   pacer.apply(composite.input_active?, app.elapsed)

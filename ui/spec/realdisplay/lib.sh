@@ -99,8 +99,18 @@ rd_start() {
   # A path that does not exist yet: burl seeds the demo tree itself,
   # exactly as `harness.sh` does. So a failure here is comparable against
   # a scenario there, because both start from one world.
+  #
+  # `RD_NO_PATH=1` launches with no path instead, which is the in-memory
+  # session `ui.cr` opens for a bare `burl`: an empty tree and no file.
+  # `RD_DB` is still set, but nothing is ever written there. It runs from
+  # inside `$RD_WORK`, so the untitled path is the work dir's and never a
+  # file of the caller's, and so `BURL_UI` must be an absolute path.
   RD_DB="$RD_WORK/probe.burl"
-  BURL_UI_WINDOW="${RD_WINDOW:-800x450}" DISPLAY="$RD_DISP" "$BURL_UI" "$RD_DB" >"$RD_WORK/app.log" 2>&1 &
+  if [ -n "${RD_NO_PATH:-}" ]; then
+    (cd "$RD_WORK" && BURL_UI_WINDOW="${RD_WINDOW:-800x450}" DISPLAY="$RD_DISP" exec "$BURL_UI") >"$RD_WORK/app.log" 2>&1 &
+  else
+    BURL_UI_WINDOW="${RD_WINDOW:-800x450}" DISPLAY="$RD_DISP" "$BURL_UI" "$RD_DB" >"$RD_WORK/app.log" 2>&1 &
+  fi
   RD_APP_PID=$!
 
   RD_WIN=""

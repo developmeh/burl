@@ -2745,6 +2745,47 @@ module Burl
         !@db_file_size.nil?
       end
 
+      # The OS window title: `<number> <title>` for the note the body pane
+      # holds, the number being the id that Find's numbered search takes
+      # (Paul, 2026-10-17: "include the note number at the start"; plan
+      # 285, BUG WINTITLE). With no note open it is the notebook's file
+      # name, as the footer's file zone shows it, and `DEFAULT_TITLE` for a
+      # session with no file. `ui.cr` sets it on the window whenever this
+      # changes, so a rename, a switch to another note and a close all
+      # reach the title on the next frame.
+      #
+      # Read off the tree's selected row rather than the database: it is
+      # the row the body was loaded from (`#reload_body_from_tree!`), and
+      # a rename updates it in the same frame without a query.
+      #
+      # A note's title is whatever was written, and an assistant writing
+      # through burl-mcp can put a newline, a tab or a NUL in one
+      # (`Notes#rename` keeps them). So the title is made one line of
+      # valid UTF-8 before it reaches the window manager, and capped:
+      # a NUL would cut it short at the C boundary, and how a window
+      # manager draws a newline or an over-long title is its own business
+      # (burl-fb's ruling on burl-ff's review, 2026-10-17; recalled, not
+      # measured).
+      def window_title : String
+        title =
+          if (id = @body_note_id) && (row = @tree.selected_row) && row.item.id == id
+            "#{id} #{row.item.title}"
+          elsif @db.in_memory? || !db_on_disk?
+            DEFAULT_TITLE
+          else
+            File.basename(@db.path)
+          end
+        title = title.scrub.gsub(/[[:cntrl:]\s]+/, " ").strip
+        title.size > TITLE_MAX ? "#{title[0, TITLE_MAX - 1]}…" : title
+      end
+
+      # What `ui.cr` passes to `Raylib.init_window`, and the title of a
+      # window with no note open and no file.
+      DEFAULT_TITLE = "burl"
+
+      # The longest window title, in characters, the ellipsis included.
+      TITLE_MAX = 200
+
       # The `stat` behind `#db_on_disk?` and the footer's file zone.
       #
       # A missing file leaves the size nil rather than raising: the path
