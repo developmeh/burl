@@ -1879,15 +1879,15 @@ context-no-attachments	edit-body
 # `new-empty-database` is the same named action `ui.cr` reaches for at
 # startup when burl is launched with no `.burl` argument at all (both
 # construct a `Burl::Database.in_memory`), which is the launch path this
-# screen actually belongs to. The scenario has to go through the action
-# because harness.sh hands every scenario a `.burl` path by construction
-# -- there is no way to spell "run this one with no argument" -- and
+# screen actually belongs to. The scenario goes through the action
 # because a state no named action can reach is a state no scenario can
-# photograph, which is the rule App#build_actions exists for.
+# photograph, which is the rule App#build_actions exists for. When it was
+# written, harness.sh handed every scenario a `.burl` path; the launch
+# itself is now photographed too, by `untitled-launch` below.
 #
-# This is also the only frame that reaches the footer's fourth save
-# state, `unsaved -- never written`, and the file zone's `no file -
-# in-memory` -- both asserted in expect/empty-state.rules.
+# This frame reaches the footer's fourth save state, `unsaved -- never
+# written`, and the file zone's `no file - in-memory` -- both asserted
+# in expect/empty-state.rules, and again by the two untitled launches.
 empty-state	new-empty-database
 
 # ...and the first note made from it. Enter on a completely empty tree
@@ -1897,6 +1897,22 @@ empty-state	new-empty-database
 # behind is the ordinary outline rather than a tree with a placeholder
 # still drawn over it.
 empty-state-first-note	new-empty-database,create-sibling,escape
+
+# The launch with no path itself (plan 285, BUG UNTITLEDHARNESS).
+# `external/untitled-launch.untitled` tells harness.sh to start burl-ui
+# with no `.burl` argument, from this scenario's own directory, so
+# `ui.cr` opens `Database.in_memory(App.untitled_path)` the way a person
+# starting burl from a terminal gets it. The frame is `empty-state`'s,
+# reached by launching rather than by an action.
+untitled-launch	-
+
+# ...and the same launch from a directory that already holds an
+# `untitled.burl` (plan 285, A4). The file is somebody else's, so the
+# footer still says `no file - in-memory`: counted as this session's,
+# the footer would show its name and size, and the autosave and the
+# close would try to save into it. `ui/spec/untitled_stranger_spec.cr`
+# covers the saves; this is the screen.
+untitled-stranger	-
 
 # Find-as-you-type (this item). `find` is the same named action Ctrl-K
 # dispatches to, and `type:` is the very same `App#type_char` the real

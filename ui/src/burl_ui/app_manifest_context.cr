@@ -8,6 +8,12 @@ module Burl
     # surfaces. Split out of `app_manifest.cr`, which keeps the call
     # list that fixes the manifest's key order -- see there.
     class App
+      private def session_file_manifest_line : String
+        info = File.info?(@db.path)
+        size = info ? "#{info.size} B" : "absent"
+        "#{File.basename(@db.path)} #{@db.in_memory? ? "in-memory" : "on-disk"} #{size}"
+      end
+
       private def manifest_context_pane(j : JSON::Builder) : Nil
         # The footer's three text zones, as `#draw_footer` recorded
         # them at the moment it drew them (the truncated file string,
@@ -23,6 +29,14 @@ module Burl
             j.field "chip", @footer_chip
           end
         end
+        # What is at the session's path right now, as one line:
+        # `untitled.burl in-memory 34 B`, or `absent` for the size.
+        # The footer cannot say this for an in-memory session, which
+        # reads "no file" whatever sits at its path (A4), so a
+        # scenario that seeds a stranger `untitled.burl` needs this to
+        # show the stranger was there. The basename only, because the
+        # directory is a scenario's random temp dir.
+        j.field "session_file", session_file_manifest_line
         # The CONTEXT column's backlink rows, as `#draw_context_pane`
         # recorded them at the moment it drew them -- the truncated
         # strings, not the titles they came from, on the same

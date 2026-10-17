@@ -1,0 +1,18 @@
+# burl launched with no path, from a directory that already holds an
+# `untitled.burl` it did not write (plan 285, A4; the file is
+# `external/untitled-stranger.untitled`). The session's path names that
+# file, and the footer still says there is no file: it reads
+# `#db_on_disk?`, which is false for an in-memory session whatever is at
+# its path. Counting the stranger as this session's file is what the
+# footer line below would show first.
+rows 0
+body_text none
+
+footer_file no file - in-memory
+footer_save unsaved -- never written
+footer_chip nav
+
+# The stranger is at the session's path, all 34 bytes: the premise the
+# footer lines above stand on. Without this they pass on an empty
+# directory too, and this frame is byte-identical to untitled-launch's.
+session_file untitled.burl in-memory 34 B
