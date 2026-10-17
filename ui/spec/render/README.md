@@ -52,14 +52,16 @@ Each catches what the others structurally cannot.
 | Region rules | manifest rectangles vs pixels | invisible, clipped, overdrawn, blank, tofu, undeclared panes | yes |
 | Goldens | committed PNG vs frame | anything nobody wrote a rule for | no |
 
-169 scenarios today — count it with
-`grep -cvE '^\s*#|^\s*$' scenarios.tsv` rather than trusting this line,
-which has been wrong three times: tree navigation (D2), editing — create,
-delete, indent, undo, rename (D3) — the body editor pane, opened from
-two different selections and closed again (D4), mouse click/toggle,
-typed text, drag-to-reparent (live and committed), and the settings
-panel. See `scenarios.tsv` for the exact list — this count is worth
-skimming for staleness, not trusting; nothing here regenerates it.
+Every line of `scenarios.tsv` that is neither blank nor a comment is one
+scenario, from tree navigation and editing to the body editor, the mouse,
+drag-to-reparent and the floating panels. The render census counts them
+on every run of `just render`, `just goldens` and
+`checks.burl-render-census`, as `N render scenario(s) surveyed`, and the
+same count is one command away:
+
+```
+grep -cvE '^\s*#|^\s*$' scenarios.tsv
+```
 
 The middle layer is the one worth explaining, because it is the reason
 this isn't just golden images.
