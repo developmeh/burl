@@ -1266,24 +1266,53 @@ module Burl
       #     that rewrote the buffer unconditionally would retype the
       #     user's task sixty times a second.
       #
-      # `Raygui.disable`/`#enable` around a line-less section, so the
-      # controls are visibly inert rather than merely doing nothing --
+      # A line-less section draws the dropdown in raygui's disabled
+      # state, so it is visibly inert rather than merely doing nothing --
       # see the class comment for why the section is drawn at all with
-      # no task under the caret.
+      # no task under the caret. `GuiSetState`, not `Raygui.disable`:
+      # the pinned raylib-cr binds `disable` to `GuiEnable`, and
+      # `ui/raygui-state-check.sh` refuses it.
       private def draw_todo_priority_dropdown(live : Bool) : Nil
         labels = todo_priority_labels
         active = todo_priority_index
-        Raygui.disable unless live
+        unless live
+          todo_dropdown_disabled_style!
+          Raygui.set_state(Raygui::State::Disabled.value)
+        end
         clicked = Raygui.dropdown_box(todo_control_bounds(TODO_ROW_PRIORITY),
           labels.to_unsafe.as(Pointer(LibC::Char)),
           pointerof(active), @todo_priority_dropdown_open)
-        Raygui.enable unless live
+        Raygui.set_state(Raygui::State::Normal.value) unless live
+        record_todo_control("context.todo.priority", todo_control_bounds(TODO_ROW_PRIORITY))
         return unless live
         set_todo_priority_index!(active)
         unless clicked.zero?
           @todo_priority_dropdown_open = !@todo_priority_dropdown_open
           note_todo_popup_row!
         end
+      end
+
+      # The disabled dropdown wears the boxes this file draws beside it:
+      # their fill, no border, and the hint grey their `(none)` is
+      # written in. raygui's own disabled colours are a blue-grey nothing
+      # else in burl uses. Set on every disabled draw, because the theme
+      # can change between any two frames.
+      private def todo_dropdown_disabled_style! : Nil
+        box = Raygui::Control::DropdownBox.value
+        fill = Raylib.color_to_int(todo_control_bg_color)
+        Raygui.set_style(box, Raygui::ControlProperty::BorderColorDisabled.value, fill)
+        Raygui.set_style(box, Raygui::ControlProperty::BaseColorDisabled.value, fill)
+        Raygui.set_style(box, Raygui::ControlProperty::TextColorDisabled.value,
+          Raylib.color_to_int(todo_disabled_color))
+      end
+
+      # One control's box, under `name`: `context.todo.priority` for the
+      # raygui dropdown and `context.todo.field` for each box this file
+      # fills. Recorded so a rule can hold the dropdown to the fields'
+      # look while the section is line-less (`region_look` in
+      # todo-no-task-under-caret.rules).
+      private def record_todo_control(name : String, bounds : Raylib::Rectangle) : Nil
+        record_region(name, bounds.x.to_i, bounds.y.to_i, bounds.width.to_i, bounds.height.to_i)
       end
 
       # PROJECT and CONTEXT: the whole set, in the DUE row's shape
@@ -1320,6 +1349,7 @@ module Burl
         bounds = todo_control_bounds(row)
         Raylib.draw_rectangle(bounds.x.to_i, bounds.y.to_i,
           bounds.width.to_i, bounds.height.to_i, todo_control_bg_color)
+        record_todo_control("context.todo.field", bounds)
         text = live ? yield(bounds.width.to_i - TODO_LABEL_GAP) : TODO_NONE_LABEL
         draw_text(text, bounds.x.to_i + 4,
           bounds.y.to_i + (TODO_CONTROL_H - TODO_FONT_SIZE) // 2,
@@ -1416,6 +1446,7 @@ module Burl
         bounds = todo_control_bounds(TODO_ROW_DUE)
         Raylib.draw_rectangle(bounds.x.to_i, bounds.y.to_i,
           bounds.width.to_i, bounds.height.to_i, todo_control_bg_color)
+        record_todo_control("context.todo.field", bounds)
         value = todo_line.try(&.due) || TODO_NONE_LABEL
         drawn = Footer.truncate(value, bounds.width.to_i - TODO_LABEL_GAP) do |s|
           measure_text(s, TODO_FONT_SIZE)
