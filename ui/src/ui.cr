@@ -1396,6 +1396,7 @@ until app.leave_frame_loop?(Raylib.close_window?)
     # Basename only, and after end_drawing: see the chdir note above for
     # the first, and the frame-count note for the second.
     Raylib.take_screenshot(File.basename(screenshot_path))
+    app.record_photographed_body!
     break
   end
 end

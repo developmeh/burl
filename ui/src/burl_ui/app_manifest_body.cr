@@ -8,6 +8,18 @@ module Burl
     # view state behind them. Split out of `app_manifest.cr`, which keeps
     # the call list that fixes the manifest's key order -- see there.
     class App
+      # `body_text` as it stood on the photographed frame, recorded by
+      # `ui.cr` as it takes the screenshot. Nil until then.
+      @photographed_body_text : String? = nil
+
+      def record_photographed_body! : Nil
+        @photographed_body_text = live_body_text
+      end
+
+      private def live_body_text : String
+        @body_note_id ? @body_editor.text : ""
+      end
+
       private def manifest_body(j : JSON::Builder) : Nil
         # The `[[links]]` the *body pane* drew this frame, with the
         # rectangles their glyphs went into (ticket #17). Both
@@ -237,7 +249,12 @@ module Burl
         # selection came back. A golden proves that too, but only
         # until the next font change re-records every golden; this
         # survives that.
-        j.field "body_text", @body_note_id ? @body_editor.text : ""
+        #
+        # The buffer as photographed, not as it is when this runs:
+        # `#shutdown!` runs between the two, and its keep commits a table
+        # cell being typed in through this buffer (#579). Live only when
+        # no frame was photographed.
+        j.field "body_text", @photographed_body_text || live_body_text
         # The same body as the *view* laid it out (#309), which is a
         # different claim from `body_text` above and became one with
         # this ticket. `body_text` is the buffer, which is the file:

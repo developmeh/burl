@@ -1,0 +1,14 @@
+# #579 and plan 285 (lane-guidemenu): " ripe" was being typed into the
+# cell "first" when the edits were kept for a quit. The cell is
+# committed, as a click away commits it, so the body holds the new text;
+# `markdown-table-cell-typed`, the same cell typed with nothing kept,
+# holds the old. The frame is the table unfocused, because committing a
+# cell drops its focus.
+rows 6
+selected 2
+mode Tree
+row 2 title Examples
+format markdown
+
+body_text | Column | Rows | Notes |\n| --- | --- | --- |\n| first ripe | 1 | a plain cell |\n| second | 22 | another one |\n
+body_links none

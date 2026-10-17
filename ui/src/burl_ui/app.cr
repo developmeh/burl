@@ -2099,6 +2099,11 @@ module Burl
       #   out.
       # - **Guidance being typed is written**, as Escape writes it.
       # - **A rename in progress is committed**, as Enter commits it.
+      # - **A table cell being typed in is committed**, as a click away
+      #   commits it (#213), and before the body's flush, which is what
+      #   writes it. Escape would have abandoned it, but quitting is
+      #   leaving with the text on screen, which is the click away's case.
+      #   Unlike the other keeps it also drops the cell's focus.
       # - **A merge in progress is NOT written.** Writing a merge is a
       #   decision, not a flush, so it stays queued exactly as it was.
       #
@@ -2112,10 +2117,13 @@ module Burl
       #
       # The rename and guidance keeps are keyed on the mode, and can be:
       # the footer's menu button refuses to open over a rename, so a
-      # pending rename is always `Mode::Rename` at quit. Guidance has no
-      # such guard -- opening the File menu from the guidance editor
-      # already abandons its buffer before quit is involved (reported
-      # with #579, not fixed here).
+      # pending rename is always `Mode::Rename` at quit. Guidance needs no
+      # such guard. A press outside the box leaves the editor and writes
+      # (`#update_edit_guidance`), and the menu button fires on the
+      # release, by which time the mode is `Tree`. So the menu never
+      # opens over unwritten guidance: measured 2026-10-16 on a real
+      # display, typed guidance was in the file once the button was
+      # pressed, before Quit or Escape (plan 285, lane-guidemenu).
       #
       # **Nothing is kept from a file that refuses writes** -- one a newer
       # burl wrote (#563, `NewerFileRefused`) or one another program holds
@@ -2175,6 +2183,7 @@ module Burl
             return false
           end
         end
+        commit_table_cell! if table_cell_focused?
         flush_body! if @body_autosaver.dirty?
         true
       rescue Burl::NewerFileRefused | Burl::HeldElsewhereRefused | Burl::ReadOnly::Refused
