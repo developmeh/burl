@@ -1,0 +1,6 @@
+# Up then Down: the first Up lands on the last row, and Down from there
+# wraps to the first.
+mode FileMenu
+menu_highlight New database...
+rows 2
+selected 0

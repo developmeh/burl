@@ -1918,6 +1918,10 @@ module Burl
         avail = menu.width - MENU_LABEL_PAD - 1
         menu.entries.each_with_index do |entry, i|
           b = menu.bounds_for(i)
+          # The keyboard highlight, in the fill every keyboard-driven list
+          # here uses for its selected row, inset 1px so it never paints
+          # over the box's border on the first or last row.
+          Raylib.draw_rectangle(b.x + 1, b.y + 1, b.w - 2, b.h - 2, HIGHLIGHT) if i == menu.highlighted
           colour = entry.clickable ? Chrome.ink : Chrome.text
           drawn = Footer.truncate(entry.label, avail) { |s| measure_text(s, MENU_FONT_SIZE) }
           @menu_overflow << entry.label unless drawn == entry.label

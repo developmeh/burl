@@ -112,4 +112,87 @@ describe RaylibWidgets::PopupMenu do
     m.open_at(50, 60, [Entry.new("Rename", "rename"), Entry.new("Delete", "delete")])
     m.menu_bounds.h.should eq(2 * m.row_height)
   end
+
+  # The keyboard highlight (plan 285 backlog, lane-menukeys): F10 opens
+  # the File menu from the keyboard, and Down, Up and Return are how the
+  # same keyboard picks a row.
+  describe "the keyboard highlight" do
+    it "opens with no row highlighted" do
+      m = RaylibWidgets::PopupMenu.new
+      m.open_at(0, 0, [Entry.new("A", "a"), Entry.new("B", "b")])
+      m.highlighted.should be_nil
+      m.highlighted_action.should be_nil
+    end
+
+    it "the first Down highlights the first row, and each Down the next" do
+      m = RaylibWidgets::PopupMenu.new
+      m.open_at(0, 0, [Entry.new("A", "a"), Entry.new("B", "b"), Entry.new("C", "c")])
+      m.move_highlight(1)
+      m.highlighted.should eq(0)
+      m.move_highlight(1)
+      m.highlighted.should eq(1)
+      m.highlighted_action.should eq("b")
+    end
+
+    it "the first Up highlights the last row" do
+      m = RaylibWidgets::PopupMenu.new
+      m.open_at(0, 0, [Entry.new("A", "a"), Entry.new("B", "b"), Entry.new("C", "c")])
+      m.move_highlight(-1)
+      m.highlighted.should eq(2)
+    end
+
+    it "wraps at both ends" do
+      m = RaylibWidgets::PopupMenu.new
+      m.open_at(0, 0, [Entry.new("A", "a"), Entry.new("B", "b")])
+      m.move_highlight(1)
+      m.move_highlight(1)
+      m.move_highlight(1) # past the last row
+      m.highlighted.should eq(0)
+      m.move_highlight(-1) # above the first row
+      m.highlighted.should eq(1)
+    end
+
+    it "skips a heading in both directions, including across the wrap" do
+      m = RaylibWidgets::PopupMenu.new
+      m.open_at(0, 0, [Entry.heading("Format:"), Entry.new("plain", "plain"),
+                       Entry.heading("Other:"), Entry.new("rich", "rich")])
+      m.move_highlight(1)
+      m.highlighted.should eq(1) # not the heading at 0
+      m.move_highlight(1)
+      m.highlighted.should eq(3) # not the heading at 2
+      m.move_highlight(1)
+      m.highlighted.should eq(1) # wrapped, and skipped 0 on the way
+      m.move_highlight(-1)
+      m.highlighted.should eq(3) # wrapped up, past the heading at 0
+    end
+
+    it "does nothing in a menu with no clickable row, or a closed one" do
+      m = RaylibWidgets::PopupMenu.new
+      m.open_at(0, 0, [Entry.heading("(no suggestions)")])
+      m.move_highlight(1)
+      m.highlighted.should be_nil
+      m.close
+      m.move_highlight(1)
+      m.highlighted.should be_nil
+    end
+
+    it "re-opening, or closing, clears the highlight" do
+      m = RaylibWidgets::PopupMenu.new
+      m.open_at(0, 0, [Entry.new("A", "a"), Entry.new("B", "b")])
+      m.move_highlight(1)
+      m.open_at(0, 0, [Entry.new("C", "c")])
+      m.highlighted.should be_nil
+      m.move_highlight(1)
+      m.close
+      m.highlighted.should be_nil
+    end
+
+    it "a click after a highlight resolves to the CLICKED row" do
+      m = RaylibWidgets::PopupMenu.new(row_height: 20, width: 100)
+      m.open_at(50, 60, [Entry.new("A", "a"), Entry.new("B", "b"), Entry.new("C", "c")])
+      m.move_highlight(1) # A
+      m.index_at(75, 105).should eq(2)
+      m.click(75, 105).should eq("c")
+    end
+  end
 end

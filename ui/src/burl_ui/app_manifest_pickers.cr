@@ -282,6 +282,10 @@ module Burl
         j.field "menu" do
           j.array { @file_menu.entries.each { |e| j.string e.label } }
         end
+        # The label of the File menu row the keyboard has highlighted, or
+        # "" when none is. A golden shows that a band is drawn; this says
+        # which row it is on.
+        j.field "menu_highlight", @file_menu.highlighted.try { |i| @file_menu.entries[i].label } || ""
         # The tree context menu's submenu, when one is open (#481).
         #
         # **Added because a scenario could not fail the way the

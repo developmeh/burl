@@ -76,6 +76,12 @@ module RaylibWidgets
     # (#342).
     getter width : Int32
 
+    # The row the keyboard has highlighted, or nil. It is nil on every
+    # open, so a menu opened by the mouse draws exactly as it did before
+    # the keyboard could drive it; the first Down or Up is what shows one.
+    # A click ignores it: `#index_at` answers for the point alone.
+    getter highlighted : Int32? = nil
+
     def initialize(@row_height : Int32 = 22, @width : Int32 = 160)
       @entries = [] of Entry
       @x = 0
@@ -88,11 +94,35 @@ module RaylibWidgets
       @y = y
       @entries = entries
       @open = true
+      @highlighted = nil
     end
 
     def close : Nil
       @open = false
       @entries = [] of Entry
+      @highlighted = nil
+    end
+
+    # Moves the highlight one clickable row down (`step` 1) or up (-1),
+    # wrapping at either end and passing over headings. With nothing
+    # highlighted yet, down lands on the first clickable row and up on
+    # the last. A closed menu, or one with no clickable row, keeps nil.
+    def move_highlight(step : Int32) : Nil
+      return unless @open
+      size = @entries.size
+      start = @highlighted || (step > 0 ? -1 : size)
+      size.times do |n|
+        i = (start + step * (n + 1)) % size
+        if @entries[i].clickable
+          @highlighted = i
+          return
+        end
+      end
+    end
+
+    # The highlighted row's action, or nil when no row is highlighted.
+    def highlighted_action : String?
+      @highlighted.try { |i| @entries[i].action }
     end
 
     def bounds_for(index : Int32) : Bounds

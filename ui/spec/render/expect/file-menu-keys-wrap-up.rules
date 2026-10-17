@@ -1,0 +1,5 @@
+# Down then Up: Up from the first row wraps to the last.
+mode FileMenu
+menu_highlight Quit
+rows 2
+selected 0

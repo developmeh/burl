@@ -1,0 +1,9 @@
+# Two Downs from a menu F10 opened with nothing highlighted: the first
+# lands on row 0, the second on row 1. The golden is the only frame of
+# the band itself; the rest of the menu is asserted in full by
+# file-menu-open.
+mode FileMenu
+menu_highlight Open database...
+menu New database..., Open database..., Open recent >, Save, Save as..., Import from a copy..., Find, Search, Tasks, Serve, Settings, Export SQL..., Export Markdown..., Export HTML..., Without attachments..., Help, Quit
+rows 2
+selected 0

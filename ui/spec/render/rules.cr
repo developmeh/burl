@@ -484,6 +484,9 @@ class Manifest
   # The system menu's rows, as drawn -- empty on every frame where it
   # is closed, and for any manifest that predates ticket #11.
   getter menu : Array(String)
+  # The label of the File menu row the keyboard has highlighted, or ""
+  # when none is (and for any manifest that predates the field).
+  getter menu_highlight : String
   # The tree context menu's submenu rows (#481), as the menu holds
   # them -- empty on every frame with none open, and for any manifest
   # recorded before the field existed. See the `context_submenu` rule
@@ -896,6 +899,7 @@ class Manifest
     @todo_pairs_panel = todo_tags.try(&.["pairs_panel"]?.try(&.as_s)) || ""
     @todo_ike = todo_tags.try(&.["ike"]?.try(&.as_s)) || ""
     @menu = j["menu"]?.try(&.as_a.map(&.as_s)) || [] of String
+    @menu_highlight = j["menu_highlight"]?.try(&.as_s) || ""
     @context_submenu = j["context_submenu"]?.try(&.as_a.map(&.as_s)) || [] of String
     @context_menu = j["context_menu"]?.try(&.as_a.map(&.as_s)) || [] of String
     @menu_overflow = j["menu_overflow"]?.try(&.as_a.map(&.as_s)) || [] of String
@@ -4448,6 +4452,14 @@ class Rules
         expected_menu = want_menu.split(',').map(&.strip).reject(&.empty?)
         check "menu: expected #{expected_menu.inspect}, got #{@manifest.menu.inspect}" do
           @manifest.menu == expected_menu
+        end
+      when "menu_highlight"
+        # The File menu row the keyboard has highlighted, by its label:
+        # `menu_highlight Open database...`, or `menu_highlight none`.
+        want_highlight = line.split(' ', 2)[1]? || ""
+        want_highlight = "" if want_highlight == "none"
+        check "menu_highlight: expected #{want_highlight.inspect}, got #{@manifest.menu_highlight.inspect}" do
+          @manifest.menu_highlight == want_highlight
         end
       when "context_submenu"
         # The tree context menu's submenu (#481), spelled like `menu`

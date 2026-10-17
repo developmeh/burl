@@ -1,0 +1,8 @@
+# Return on "Open recent >" re-opens the menu with the recent rows, and
+# with no row highlighted: a new list starts unhighlighted, like any
+# other opening of this menu.
+mode FileMenu
+menu scenario.burl
+menu_highlight none
+rows 2
+selected 0

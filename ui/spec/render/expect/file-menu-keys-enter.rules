@@ -1,0 +1,10 @@
+# Return on the row two Downs highlighted runs it: "Open database..."
+# opens the browser, the same frame open-database-browser reaches by
+# naming the action.
+mode FileBrowser
+file_browser_open true
+menu none
+menu_highlight none
+hint Double-click, Enter or Open to choose, Esc to cancel
+rows 2
+selected 0
