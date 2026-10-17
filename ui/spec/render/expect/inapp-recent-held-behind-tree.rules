@@ -1,0 +1,11 @@
+# Plan 285 backlog: `inapp-recent-held-behind` stopped at the refusal.
+# Open recent closes its menu before it opens, and a refusal of a busy
+# file returns from `#open_recent!` without opening anything, so it
+# must put the mode back itself: without that, `Mode::FileMenu` stays
+# with no menu drawn and owns every key. A real display cannot see
+# that mode, because it draws nothing; this rule can.
+mode Tree
+menu none
+footer_file could not open a-other.burl - another program is writing
+footer_chip nav
+footer_save saved 14:32

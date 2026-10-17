@@ -25,18 +25,18 @@ module Burl
   # That is also what keeps the hard half testable. A seam whose only
   # test is a desktop pass is a seam that gets tested once.
   #
-  # ## The socket sits beside the save lock, on purpose
+  # ## The socket sits in the save lock's directory, under its own name
   #
-  # `Database.lock_path_for` already answers "which file belongs to this
-  # `.burl`", and it is **public precisely so a peer does not re-derive
-  # it** -- its own comment says hardcoding the derivation elsewhere
-  # "would let the two drift apart in the one direction that matters".
-  # So the key here is that same key, taken from that same function,
-  # rather than a second `SHA256(realpath)` that would agree until
-  # somebody changed one of them.
+  # The socket is named by the file's device and inode (`.identity`), so
+  # a symlink and a hard link to the open notebook both reach it. The
+  # save lock beside it is still named by `File.realpath`
+  # (`Database.lock_path_for`), so for a hard link the two names differ.
+  # That is deliberate: moving the save lock changes which writers
+  # exclude each other, which is `concurrency_spec.cr`'s subject (plan
+  # 285 backlog: the save lock keyed on device and inode).
   #
-  # **It also inherits #416 exactly, and that is an argument for the
-  # placement rather than against it.** Two burls running with different
+  # **The shared directory inherits #416 exactly, and that is an argument
+  # for the placement rather than against it.** Two burls running with different
   # `XDG_CACHE_HOME` take different save locks on one `.burl` today;
   # with this, they would also fail to find each other's socket and both
   # open a window. One directory, one bug, one fix -- where a socket
@@ -97,28 +97,33 @@ module Burl
     # fact without the side effect.
     PING = "ping"
 
+    # In `Database.lock_dir`, named by a hash of `.identity`.
     def self.socket_path_for(path : String) : String
-      lock = Database.lock_path_for(path)
-      lock.sub(/\.lock\z/, ".sock")
+      key = Digest::SHA256.hexdigest(identity(path))[0, 32]
+      File.join(Database.lock_dir, "#{key}.sock")
     end
 
     # The name of a `.burl` that **both ends of a handoff will spell the
-    # same way**.
+    # same way**: its device and inode, as `<dev>:<ino>`.
     #
-    # `File.realpath`, because that is what `Database.lock_path_for`
-    # hashes to choose the socket, and the two must agree about what
-    # "the same file" means. They did not in the first version of this:
-    # the socket was keyed on `realpath` and the message carried
-    # `expand_path`, so on any machine reaching a `.burl` through a
-    # symlink -- a symlinked home, `/tmp` on macOS -- the sender and the
-    # receiver spelled one file two ways. **The socket matched and the
-    # message was then silently discarded**, which is the handoff
-    # appearing to do nothing at all, with no error on either side.
+    # The socket is keyed on this and the receiver compares the `open`
+    # line against it, so the two always agree about what "the same
+    # file" means. If they disagree, the socket matches and the message
+    # is then silently discarded: the handoff appears to do nothing, with
+    # no error on either side.
     #
-    # Two notions of identity, one of them implicit, is the whole defect.
-    # There is now one, and it is this function.
+    # A spelling cannot be the key. A hard link has its own realpath, so
+    # a launch through one found no socket and started a second burl on
+    # the open notebook (plan 285 backlog). A file replaced at the path,
+    # by a sync tool's rename, is a new inode: a later launch on it opens
+    # a window on the new file instead of raising the one still showing
+    # the old.
+    #
+    # Raises `File::Error` when nothing is at `path`, which every caller
+    # already rescues.
     def self.identity(path : String) : String
-      File.realpath(path)
+      key = Database.file_key(path) || raise File::NotFoundError.new("Unable to stat", file: path)
+      "#{key[0]}:#{key[1]}"
     end
 
     # The kernel's limit on an `AF_UNIX` path, and it is **107 bytes of
@@ -153,8 +158,8 @@ module Burl
     # reverse. **A feature quietly unavailable on an exotic path is a
     # smaller problem than two identity mechanisms that can disagree**,
     # and this file already spent a defect on exactly that (see
-    # `.identity`, where `realpath` and `expand_path` were two notions of
-    # one thing).
+    # `.identity`, which says what a socket and a message that spell one
+    # file two ways do).
     #
     # So the trade is: shared fate with the lock, bought with a cap that
     # an ordinary home clears by 35 bytes, and a degradation that is
@@ -182,7 +187,7 @@ module Burl
     def self.addressable?(db_path : String) : Bool
       socket_path_for(db_path).bytesize <= SOCKET_PATH_MAX
     rescue File::Error
-      # `socket_path_for` realpaths, which raises for a file that went
+      # `socket_path_for` stats the file, which raises for a file that went
       # away between a caller's check and this one.
       false
     end
@@ -252,8 +257,8 @@ module Burl
     # notebook it serves. `waited` is how long each attempt waited before
     # giving up (first, then the retry), measured, for the refusal's span.
     record BusySocket, path : String, waited : Array(Time::Span) do
-      # The socket's name without `.sock`: the notebook's lock key, a
-      # hash of its realpath. What a span may carry where a path may not
+      # The socket's name without `.sock`: a hash of the notebook's
+      # device and inode. What a span may carry where a path may not
       # (ADR-0044).
       def path_hash : String
         File.basename(path, ".sock")
@@ -534,7 +539,7 @@ module Burl
         @listener = Instance.listen(db_path, @vet)
         @identity = Instance.identity(db_path) if @listener
       rescue File::Error
-        # The file went between the check and `realpath`. Nothing bound.
+        # The file went between the check and `identity`. Nothing bound.
         @identity = nil
       end
 

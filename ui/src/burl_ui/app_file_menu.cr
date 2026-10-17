@@ -1126,6 +1126,10 @@ module Burl
           # doing it, not assumed.
           STDERR.puts "burl: could not open recent database #{path}: #{ex.class}: #{ex.message}"
           if open_busy?(ex)
+            # Nothing opened, so nothing put the tree back either; the
+            # menu closed above would leave `Mode::FileMenu` owning every
+            # key with nothing drawn.
+            @mode = Mode::Tree
             say_status!(open_failure_text(path, ex))
             return
           end
