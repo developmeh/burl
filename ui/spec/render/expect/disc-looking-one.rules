@@ -1,0 +1,18 @@
+# Plan 411 D1-2, frame 03a (right): two seconds into the first look, one
+# burl has answered. Its row is listed at once, above the "Looking..."
+# line, which stays until the look ends.
+mode Serve
+region panel.serve 419 89 442 602
+disc_state Looking
+disc_header looking...
+disc_look_again greyed
+disc_looking 2 s of 3
+disc_rows 1
+disc_row 0 name burl on pauls-mbp (Qm9u)
+disc_row 0 detail 192.168.1.23:7373
+disc_row 0 tags unverified,LAN
+disc_row 0 look plain
+region panel.serve.disc.list 430 393 420 92
+region panel.serve.disc.row 431 394 418 44
+region panel.serve.disc.bar 440 469 267 4
+region_count panel.serve.disc.tag 2

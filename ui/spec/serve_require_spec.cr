@@ -44,4 +44,47 @@ describe "the serve tree's door into burl-ui" do
     end
     openers.should eq(["app_serve.cr"])
   end
+
+  # The same door carries the Serve panel's mDNS browser, a socket on UDP
+  # 5353 that is open while the panel is, whether or not this machine
+  # serves (plan 411, D1-2). `serve.cr` requires the discovery tree, and
+  # `backend/spec/discovery_spec.cr` asserts that half. What is asserted
+  # here: burl-ui reaches discovery directly only for `listing`, the types
+  # the panel draws, which hold no socket.
+  it "reaches discovery directly only for the listing types" do
+    direct = [] of String
+    Dir.glob(File.join(ui_src, "**", "*.cr")).sort.each do |path|
+      File.read(path).scan(/^\s*require "burl-backend\/burl\/(discovery[^"]*)"/m) do |m|
+        direct << "#{File.basename(path)}: #{m[1]}"
+      end
+    end
+    direct.reject(&.ends_with?(": discovery/listing")).should be_empty
+    direct.should_not be_empty
+  end
+
+  # And one place opens the browser: the panel's own listing, built when
+  # the panel opens and closed when it shuts (`app_discovery.cr`).
+  it "opens the live listing from app_discovery.cr alone" do
+    callers = [] of String
+    Dir.glob(File.join(ui_src, "**", "*.cr")).sort.each do |path|
+      callers << File.basename(path) if File.read(path).includes?("RecentHosts.listing(")
+    end
+    callers.should eq(["app_discovery.cr"])
+  end
+
+  # The require lines above are not the only way in: `ui.cr` reaches
+  # `burl/serve`, which requires the discovery tree, so any file under
+  # ui/src can build a lister or a browser with no require of its own.
+  # Each of those holds or starts a socket, so none is built here outside
+  # the panel's own file. `(?<!\w)` keeps `FileBrowser.new` out.
+  it "builds no Lister or Browser outside app_discovery.cr" do
+    builders = [] of String
+    Dir.glob(File.join(ui_src, "**", "*.cr")).sort.each do |path|
+      next if File.basename(path) == "app_discovery.cr"
+      File.read(path).scan(/(?<!\w)(Lister|Browser)\.new\b/) do |m|
+        builders << "#{File.basename(path)}: #{m[1]}.new"
+      end
+    end
+    builders.should be_empty
+  end
 end

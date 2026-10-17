@@ -1,6 +1,6 @@
-# Plan 285 at 500x300: four steps of 20px against a 68px end. Three
-# would read 60; an unclamped fourth would read 80.
+# Plan 285 at 500x300: after the first frame, nine steps of 20px against a
+# 162px end. Eight would read 160; an unclamped ninth would read 180.
 mode Serve
-serve_scroll 68 178 246
+serve_scroll 162 178 340
 # Plan 285 backlog (W7): only the field that takes typing draws a caret.
 region_count panel.serve.caret 1

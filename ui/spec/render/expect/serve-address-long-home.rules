@@ -10,4 +10,4 @@ region_within panel.serve.field_text panel.serve.field
 region_ink panel.serve.field_text
 # The view followed the caret back to the start: the caret is at the
 # field's left inset.
-region panel.serve.caret 292 328 2 16
+region panel.serve.caret 292 218 2 16

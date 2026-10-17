@@ -325,6 +325,12 @@ module Burl
         panel.serve.caret
         panel.serve.selection
         panel.serve.field_text
+        panel.serve.disc
+        panel.serve.disc.list
+        panel.serve.disc.row
+        panel.serve.disc.tag
+        panel.serve.disc.look_again
+        panel.serve.disc.bar
         panel.import_pick
         panel.import_pick.border
         panel.svg_offer

@@ -1,0 +1,10 @@
+# Plan 411 D1-2 at 500x300, frame 08g A (Paul, item 3, 2026-10-17): from
+# the end, a click on the third row fills the address and moves the
+# keyboard to the code, and the panel scrolls up from 251 to show both,
+# from "Address of the host" to the code field's foot. The row clicked
+# leaves view.
+mode Serve
+disc_address http://192.168.1.57:7373
+serve_scroll 124 178 429
+serve_focus_in_band
+region_count panel.serve.caret 1

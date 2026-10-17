@@ -1,0 +1,19 @@
+# Plan 411 D1-2, frame 07: a pull from the first row, 12.4 MB of 63.0 MB in.
+# The row says "pulling" with the count and a bar along its foot; the
+# other rows are greyed and take no clicks.
+#
+# The scenario clicks the third row during the fetch. The address still
+# naming the first row is what says the click was refused; without that
+# click this line could not fail.
+mode Serve
+disc_address http://192.168.1.23:7373
+disc_row 0 look pulling
+disc_row 0 tags pulling
+disc_row 0 detail 192.168.1.23:7373 · pulling: 12.4 MB of 63.0 MB
+disc_row 1 look dim
+disc_row 2 look dim
+# 12.4 of 63.0 MB of the row's 418px. The fetch's two lines sit under the
+# fields, so the list is 36px lower than with nothing pulled (frame 08i;
+# Paul kept Pull's lines under the fields, item 4, 2026-10-17).
+region panel.serve.disc.bar 431 471 82 3
+region_count panel.serve.disc.bar 1

@@ -2327,6 +2327,7 @@ module Burl
         # hand off to a different one -- so this is the last chance to
         # close the socket before the connection under it goes away.
         stop_serving!
+        close_discovery!
         @db.close
       end
 
@@ -4868,6 +4869,7 @@ module Burl
         # freed, and becomes writable here, before this frame reads or
         # dispatches anything -- so the whole frame agrees on which it is.
         poll_held_elsewhere!
+        close_discovery_if_shut!
         # A shown reference owns the keyboard (ADR-0041 §2). An overlay
         # opened over it -- Settings, the view menu, the File menu --
         # leaves back to `Tree` by its own exit, and this puts the

@@ -12,4 +12,4 @@ region_ink panel.serve.field_text
 # The view followed the caret off its left edge: the caret, at the first
 # character in view, is at the field's left inset. Before the view
 # moved, the 10th digit was mid-field.
-region panel.serve.caret 292 376 2 16
+region panel.serve.caret 292 266 2 16

@@ -810,6 +810,9 @@ class Manifest
   getter serve_scroll : Array(Int32)
   # `{field_y, field_h, band_top, band_h}`; field_y nil when no field.
   getter serve_focus : Tuple(Int32?, Int32, Int32, Int32)? = nil
+  # The Serve panel's list of burls on this network as drawn (plan 411,
+  # D1-2), or nil when no list was drawn. Read whole by the `disc_*` rules.
+  getter discovery : JSON::Any? = nil
 
   def initialize(path : String)
     j = JSON.parse(File.read(path))
@@ -1095,6 +1098,7 @@ class Manifest
     if focus = j["serve_focus"]?
       @serve_focus = {focus["field_y"].as_i?, focus["field_h"].as_i, focus["band_top"].as_i, focus["band_h"].as_i}
     end
+    @discovery = j["discovery"]?
     @rename_text = j["rename_text"]?.try(&.as_s) || ""
     @rename_select_all = j["rename_select_all"]?.try(&.as_bool) || false
     text_field = j["text_field"]?
@@ -3192,6 +3196,9 @@ class Rules
             false
           end
         end
+      when "disc_state", "disc_header", "disc_look_again", "disc_reason", "disc_detail", "disc_address",
+           "disc_looking", "disc_rows", "disc_row"
+        disc_expectation(parts, line)
       when "body_drawn"
         # What the read-only structural view actually laid out, one
         # laid-out line per `\n`, on `body_text`'s conventions exactly
@@ -4720,6 +4727,54 @@ class Rules
       end
     end
     region_counts
+  end
+
+  # The `disc_*` rules, against the Serve panel's list as drawn (plan 411,
+  # D1-2). Every text is the rest of the line, exact, as `hint` is, and
+  # `none` stands for nothing drawn:
+  #
+  #   disc_state <Looking|NoRoute|Filtered|Nothing|Listed>
+  #   disc_header <status left of "Look again">
+  #   disc_look_again <enabled|greyed>
+  #   disc_reason <the empty box's headline>
+  #   disc_detail <the explanation under it, whole>
+  #   disc_looking <the first look's "N s of 3">
+  #   disc_address <what the address field holds>
+  #   disc_rows <count>
+  #   disc_row <i> name|detail <text>
+  #   disc_row <i> tags <tag,tag,...>     right to left, as drawn
+  #   disc_row <i> look <plain|hover|selected|dim|pulling>
+  private def disc_expectation(parts : Array(String), line : String) : Nil
+    disc = @manifest.discovery
+    unless disc
+      check "#{parts[0]}: expected a discovery list, but none was drawn" { false }
+      return
+    end
+    rest = line.split(' ', 2)[1]? || ""
+    text = ->(v : JSON::Any?) { v.try(&.as_s?) || "none" }
+    case parts[0]
+    when "disc_rows"
+      got = disc["rows"].as_a.size
+      check "disc_rows: expected #{parts[1]}, got #{got}" { got == parts[1].to_i }
+    when "disc_row"
+      i = parts[1].to_i
+      field = parts[2]
+      want = line.split(' ', 4)[3]? || ""
+      row = disc["rows"].as_a[i]?
+      got = if row.nil?
+              "no row #{i}"
+            elsif field == "tags"
+              row["tags"].as_a.map(&.as_s).join(',')
+            else
+              text.call(row[field]?)
+            end
+      check "disc_row #{i} #{field}: expected #{want.inspect}, got #{got.inspect}" { got == want }
+    else
+      key = parts[0].lchop("disc_")
+      got = text.call(disc[key]?)
+      got = "" if key == "header" && got == "none"
+      check "#{parts[0]}: expected #{rest.inspect}, got #{got.inspect}" { got == rest }
+    end
   end
 
   # The half of the `region` directive a single line cannot state: a

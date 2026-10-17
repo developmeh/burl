@@ -1,0 +1,21 @@
+# Plan 411 D1-2, frame 03a (left): the panel has just opened and the first
+# look is half a second in. Nothing has answered, and the box says it is
+# still asking rather than that it is empty. "Look again" is greyed while
+# the look runs.
+mode Serve
+region panel.serve 419 89 442 602
+disc_state Looking
+disc_header looking...
+disc_look_again greyed
+disc_reason none
+disc_looking 0.5 s of 3
+disc_rows 0
+# The box is the "Looking..." line alone: 46 plus its border. The bar is
+# 0.5 / 3 of 400px, rounded.
+region panel.serve.disc.list 430 393 420 47
+region panel.serve.disc.bar 440 424 67 4
+region panel.serve.disc.look_again 754 363 96 24
+region_count panel.serve.disc.row 0
+# The address field still has the keyboard: typing never waits on a look.
+region_count panel.serve.caret 1
+region panel.serve.caret 432 268 2 16

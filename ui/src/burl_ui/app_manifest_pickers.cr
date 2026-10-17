@@ -424,6 +424,9 @@ module Burl
             end
           end
         end
+        # The list, wherever the Serve panel is drawn: opened, or frozen by
+        # Decorate (plan 186 9b, F-b), which draws it as opened.
+        write_discovery_manifest(j) if @mode == Mode::Serve || decorate_frozen == "panel.serve"
       end
     end
   end

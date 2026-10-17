@@ -4382,17 +4382,22 @@ serve-carries	file-menu,serve	4	1000x700
 serve-carries-none	file-menu,serve	4	1000x700
 
 # Plan 285, the 500x300 frame Paul approved 2026-10-15: the panel has
-# 248px there and its middle needs 246 of the 178 between the title rule
+# 248px there and its middle needs 340 of the 178 between the title rule
 # and the buttons, so the middle is clipped and scrolls, with Settings'
-# bar in the right margin. Three frames: it opens at the top; four steps
-# reach the end, and the fourth is the clamp (three are 60px of 68, four
-# unclamped would be 80); and Tab to the code field, which starts below
-# the band, scrolls just far enough to show it. `serve-panel-open` above
-# is the 1000x700 half: everything fits, no bar, nothing moved. The
+# bar in the right margin. Three frames: it opens at the top; after the
+# first frame, nine steps reach the end, and the ninth is the clamp (eight
+# are 160px of 162, nine unclamped would be 180); and Tab to the code
+# field, which starts below the band, scrolls just far enough to show it.
+# The steps wait for the first frame because opening reveals the address
+# field, which has the keyboard, and steps taken before it would be
+# pulled back to 142 to show it. The middle's 340 includes the list of
+# burls on this network on its first look, under the fields (plan 411,
+# D1-2 frame 08 Revision 2), measured 2026-10-17. `serve-panel-open`
+# above is the 1000x700 half: everything fits, no bar, nothing moved. The
 # running half scrolls by the same code and has no frame here, for the
 # reason `serve-panel-open`'s comment gives.
 serve-small-window	file-menu,serve	4	500x300
-serve-small-window-scrolled	file-menu,serve,serve-scroll-down,serve-scroll-down,serve-scroll-down,serve-scroll-down	4	500x300
+serve-small-window-scrolled	file-menu,serve,frame:1,serve-scroll-down,serve-scroll-down,serve-scroll-down,serve-scroll-down,serve-scroll-down,serve-scroll-down,serve-scroll-down,serve-scroll-down,serve-scroll-down	4	500x300
 serve-small-window-tab	file-menu,serve,pull-focus-next	4	500x300
 # The carries seed at 500x300 (burl-ff's break pass): three conflicts
 # wrap the sentence to three lines and push "Address of the host" -- the
@@ -4416,6 +4421,55 @@ serve-small-window-stop-carries	file-menu,serve,frame:2,serve-stop	4	500x300
 # absence control: the same steps with nothing typed stay at the top.
 serve-small-window-type-hidden	file-menu,serve,pull-focus-next,frame:1,serve-scroll-up,serve-scroll-up,serve-scroll-up,type:4	4	500x300
 serve-small-window-scrolled-away	file-menu,serve,pull-focus-next,frame:1,serve-scroll-up,serve-scroll-up,serve-scroll-up	4	500x300
+
+# --- the list of burls on this network (plan 411, D1-2) ---------------
+#
+# One scenario per state D1a Revision 1 draws, at the frames' own
+# 1280x800, so each golden can be laid beside its frame region for
+# region. `disc:<fixture>` gives the panel a fake listing
+# (`DiscFixtures`), because a golden cannot hold a network. Every other
+# serve scenario above draws the fake's own default: the first look,
+# just begun.
+#
+# Frame 03a: the first look, at 0.5 s with nothing yet and at 2 s with one
+# row. Frames 03b and 03c: the three empty reasons, in the listing's
+# order. The two `none-tried` scenarios are "nothing serving" and the
+# filter with no recent host to try, the second being what a machine that
+# has never pulled shows behind a firewall. No frame draws either; the
+# sentence for them is Paul's (plan 411, 2026-10-17).
+disc-looking-empty	file-menu,serve,disc:looking-empty	4	1280x800
+disc-looking-one	file-menu,serve,disc:looking-one	4	1280x800
+disc-empty-filtered	file-menu,serve,disc:filtered	4	1280x800
+disc-empty-no-route	file-menu,serve,disc:no-route	4	1280x800
+disc-empty-nothing	file-menu,serve,disc:nothing	4	1280x800
+disc-empty-none-tried	file-menu,serve,disc:nothing-none-tried	4	1280x800
+disc-empty-filtered-none-tried	file-menu,serve,disc:filtered-none-tried	4	1280x800
+# Frame 08: three LAN rows, two of them "notes on nixos" told apart by the
+# fingerprint suffix. Frame 04: the first row clicked, which fills the
+# address and moves the keyboard to the code, with the third row hovered.
+# `disc-reasking` is a 15 s re-ask over listed rows: only the header
+# changes, and "Look again" greys.
+disc-lan	file-menu,serve,disc:lan	4	1280x800
+disc-lan-clicked	file-menu,serve,disc:lan,disc-click:0,disc-hover:2	4	1280x800
+disc-reasking	file-menu,serve,disc:reasking	4	1280x800
+# Frame 05: recent hosts under "no multicast route", by remembered name
+# and port. Frame 06: the second row has missed two looks.
+disc-recent	file-menu,serve,disc:recent	4	1280x800
+disc-quiet	file-menu,serve,disc:quiet	4	1280x800
+# Frame 07: a pull from the first row in flight. `pull-pin-fetching:`
+# holds the fetching stage at 12.4 of 63.0 MB with no host behind it.
+# The click during the fetch is the absence control for "rows are inert
+# while a fetch runs": the address must still name the first row.
+disc-pulling	file-menu,serve,disc:lan,disc-click:0,type:482913,pull-pin-fetching:13002342:66060288,disc-click:2	4	1280x800
+# At 500x300 (frame 08e, Revision 2): the panel opens as master's does,
+# with the description, the LAN checkbox and the address field in view,
+# and the list below the fold. The second scenario scrolls to the end,
+# where the rows are. The third then clicks the third row (frame 08g, A,
+# Paul's answer to item 3): the panel scrolls up just far enough to show
+# the filled address with the code field, so the row clicked leaves view.
+disc-small-window	file-menu,serve,disc:lan	4	500x300
+disc-small-window-scrolled	file-menu,serve,disc:lan,frame:1,serve-scroll-down,serve-scroll-down,serve-scroll-down,serve-scroll-down,serve-scroll-down,serve-scroll-down,serve-scroll-down,serve-scroll-down,serve-scroll-down,serve-scroll-down,serve-scroll-down,serve-scroll-down,serve-scroll-down	4	500x300
+disc-small-window-clicked	file-menu,serve,disc:lan,frame:1,serve-scroll-down,serve-scroll-down,serve-scroll-down,serve-scroll-down,serve-scroll-down,serve-scroll-down,serve-scroll-down,serve-scroll-down,serve-scroll-down,serve-scroll-down,serve-scroll-down,serve-scroll-down,serve-scroll-down,frame:2,disc-click:2	4	500x300
 
 # --- the Tracing panel (#563 S6b, ADR-0044 §4 and §7) ----------------
 #
@@ -6949,9 +7003,11 @@ decorate-frozen-help	expand-all,down,decorate,decorate-panels,decorate-panels-do
 decorate-frozen-file-browser	expand-all,down,decorate,decorate-panels,decorate-panels-down,decorate-panels-down,decorate-panels-choose,decorate-pointer:640:390	4	1280x800
 decorate-frozen-settings	expand-all,down,decorate,decorate-panels,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-choose,decorate-pointer:190:150	4	1280x800
 decorate-frozen-theme-editor	expand-all,down,decorate,decorate-panels,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-choose,decorate-pointer:190:150	4	1280x800
-# The pointer is above the address field rather than on it: over the field
-# it would name panel.serve.field, the field's own box (plan 285 backlog).
-decorate-frozen-serve	expand-all,down,decorate,decorate-panels,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-choose,decorate-pointer:640:300	4	1280x800
+# The pointer is over the serve half, above the fields and the list of
+# burls on this network: over the address field it would name
+# panel.serve.field, and over the list panel.serve.disc.list, each a box
+# of its own (plan 285 backlog; plan 411 D1-2).
+decorate-frozen-serve	expand-all,down,decorate,decorate-panels,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-choose,decorate-pointer:640:200	4	1280x800
 decorate-frozen-tracing	expand-all,down,decorate,decorate-panels,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-choose,decorate-pointer:640:390	4	1280x800
 # Paul, 2026-10-14: with a panel frozen and the pointer off it, the mode
 # line says so and nothing is outlined.

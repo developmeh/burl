@@ -133,6 +133,8 @@ require "./burl_ui/app_help"
 # it here. See `app_serve.cr`'s header for what it means and ADR-0034
 # §6's 2026-09-06 amendment for the guarantee it narrows.
 require "./burl_ui/app_serve"
+require "./burl_ui/app_discovery"
+require "./burl_ui/app_discovery_fixtures"
 
 # #563 S6b's Tracing panel, on `app_serve`'s terms: the settings
 # popup strip is the door into it, and every `app_*.cr` is required from
@@ -687,6 +689,9 @@ end
 # taking its lock: a held pool would refuse the seed.
 Burl::UI::ScenarioSeed.apply!(initial_db) unless hold_lock
 app = Burl::UI::App.new(Burl::Notes.new(initial_db.db), initial_db)
+# The Serve panel's list asks the network only outside the render
+# harness: a golden cannot hold a network, so a scenario draws a fake.
+app.discovery_live = harness_run.nil?
 # What the `at_exit` above reports state from, from this line onward.
 crash_app = app
 # #520 S3: the import link no running burl took (see where it was kept).

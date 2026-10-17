@@ -1,0 +1,12 @@
+# Plan 411 D1-2, frame 03c (left): no route to the multicast group, the
+# WiFiman case. Checked first of the three reasons, so it shows even
+# though nothing else is known.
+mode Serve
+region panel.serve 419 89 442 602
+disc_state NoRoute
+disc_header looked 3 s ago
+disc_look_again enabled
+disc_reason This machine cannot ask the network.
+disc_rows 0
+region panel.serve.disc.list 430 393 420 92
+disc_detail No route to the mDNS group (224.0.0.251). On a VPN such as WiFiman this is expected. Recent hosts are still tried by address: none answered (2 tried).

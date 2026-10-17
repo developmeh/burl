@@ -1,0 +1,9 @@
+# Plan 411 D1-2 at 500x300, frame 08e (Revision 2, approved by Paul
+# 2026-10-17): the panel opens at the top, as master's does, with the
+# address field in view and the keyboard in it. The list is under the
+# fields, below the fold until scrolled. 429px of middle, 178 shown.
+mode Serve
+disc_rows 3
+serve_scroll 0 178 429
+serve_focus_in_band
+region_count panel.serve.disc.row 0

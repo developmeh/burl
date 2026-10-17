@@ -1,0 +1,16 @@
+# Plan 411 D1-2, frame 04: the first row clicked. The address takes the
+# row's http://address:port and the keyboard moves to the code (Paul, D1a
+# Q2, 2026-10-16). The clicked row is selected because the address names
+# it; the third is hovered (pinned, as a script cannot move the pointer).
+mode Serve
+disc_address http://192.168.1.23:7373
+disc_row 0 look selected
+disc_row 1 look plain
+disc_row 2 look hover
+# The caret is in the code field, below the address, and the code is
+# empty: the click fills only the address.
+field_text none
+region_count panel.serve.caret 1
+region panel.serve.caret 432 316 2 16
+region_count panel.serve.field_text 1
+serve_focus_in_band

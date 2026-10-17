@@ -10,6 +10,6 @@ mode Serve
 # rule below would pass for the wrong reason.
 serve_intro Starts a server other machines on this network can fetch a copy of this database from. The copy includes 3 open conflicts; 1 shortcut stays on this machine.
 serve_focus_in_band
-serve_scroll 18 178 266
+serve_scroll 18 178 360
 # Plan 285 backlog (W7): only the field that takes typing draws a caret.
 region_count panel.serve.caret 1

@@ -1,0 +1,7 @@
+# Plan 411 D1-2 at 500x300, frame 08e: scrolled to the end, where the
+# three rows are. Thirteen notches of 20 clamp at 429 - 178 = 251 (twelve
+# would read 240).
+mode Serve
+disc_rows 3
+serve_scroll 251 178 429
+region_count panel.serve.disc.row 3
