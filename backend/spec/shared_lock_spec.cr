@@ -196,23 +196,19 @@ describe "Burl::Database and SQLite's SHARED lock" do
   # plain text file a notebook (plan 285 backlog, measured by burl-ff
   # 2026-10-17; shipped in v1.65.1).
   #
-  # The hunt for a file on the freed inode is asserted, not assumed: on a
-  # filesystem that does not reuse inode numbers this example would pass
-  # against the bug.
-  it "does not count a stranger file as held after the path was replaced and the first connection closed" do
+  # Asked by the freed device and inode (`.held_key?`), which is what a
+  # path lookup of a file given that inode reduces to, so the example
+  # does not wait for the kernel to reuse it.
+  it "does not count the freed inode as held after the path was replaced and the first connection closed" do
     {% unless flag?(:linux) %}
       pending!("reads /proc/self/fd, which only Linux has")
     {% end %}
     with_scratch_path do |path|
       db = Burl::Database.create(path)
       begin
-        stranger = stranger_on_inode(path, replace_and_free_first_inode(db))
-        begin
-          Burl::Database.held_by_this_process?(stranger).should be_false
-          Burl::Database.database_file?(stranger).should be_false
-        ensure
-          File.delete(stranger)
-        end
+        Burl::Database.held_key?(Burl::Database.file_key(path).not_nil!).should be_true
+        freed = replace_and_free_first_inode(db)
+        Burl::Database.held_key?(freed).should be_false
       ensure
         db.close
       end

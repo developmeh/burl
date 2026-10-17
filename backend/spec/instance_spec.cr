@@ -568,16 +568,14 @@ describe Burl::Instance do
             Burl::Instance.holder?(path).should be_true
 
             freed = replace_and_free_first_inode(db)
+            freed_identity = "#{freed[0]}:#{freed[1]}"
+            # Asked by identity, which is what a launch of a file on the
+            # freed inode would ask by: no reuse needs to happen.
+            Burl::Instance.holder_of?(freed_identity).should be_true
             db.holding?.should be_false
             handoff.follow(path, db.holding?)
             handoff.identity.should be_nil
-
-            stranger = stranger_on_inode(path, freed)
-            begin
-              Burl::Instance.holder?(stranger).should be_false
-            ensure
-              File.delete(stranger)
-            end
+            Burl::Instance.holder_of?(freed_identity).should be_false
           ensure
             handoff.close
             db.close
