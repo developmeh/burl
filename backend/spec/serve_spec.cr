@@ -1426,6 +1426,145 @@ describe Burl::Serve do
         File.read(path).strip.should eq("10.0.0.5 SHA256:aaa")
       end
     end
+
+    it "matches a pin whatever case the host name is spelled in, and pins it once" do
+      with_config do |config|
+        path = File.join(config, "known_hosts")
+        Burl::Serve::KnownHosts.check!("http://nixos.local:7373", "SHA256:aaa", path)
+          .should eq(Burl::Serve::KnownHosts::Verdict::Pinned)
+        Burl::Serve::KnownHosts.check!("http://Nixos.local:7373", "SHA256:aaa", path)
+          .should eq(Burl::Serve::KnownHosts::Verdict::Matched)
+        Burl::Serve::KnownHosts.fingerprint_for("NIXOS.LOCAL", path).should eq("SHA256:aaa")
+        File.read(path).should eq("nixos.local SHA256:aaa\n")
+      end
+    end
+
+    # The trust half: a spelling that pinned on first use would accept any
+    # key at all, once, under a name that is the pinned machine's.
+    it "refuses another spelling of a pinned host that offers a different key, and pins nothing" do
+      with_config do |config|
+        path = File.join(config, "known_hosts")
+        Burl::Serve::KnownHosts.check!("http://nixos.local:7373", "SHA256:aaa", path)
+        message = expect_raises(Burl::Serve::KnownHosts::Mismatch) do
+          Burl::Serve::KnownHosts.check!("http://NixOS.local:7373", "SHA256:bbb", path)
+        end.message.not_nil!
+        # Named as the file spells it, so the line can be found to remove.
+        message.should contain("remove the nixos.local line")
+        Burl::Serve::KnownHosts.pin!("NixOS.local", "SHA256:bbb", path)
+        File.read(path).should eq("nixos.local SHA256:aaa\n")
+      end
+    end
+
+    it "keeps pins written before names folded, under whatever case they were written" do
+      with_config do |config|
+        path = File.join(config, "known_hosts")
+        written = "NixOS.local SHA256:aaa\n10.0.0.5 SHA256:ccc\n"
+        File.write(path, written)
+        Burl::Serve::KnownHosts.check!("http://nixos.local:7373", "SHA256:aaa", path)
+          .should eq(Burl::Serve::KnownHosts::Verdict::Matched)
+        Burl::Serve::KnownHosts.check!("http://NixOS.local:7373", "SHA256:aaa", path)
+          .should eq(Burl::Serve::KnownHosts::Verdict::Matched)
+        Burl::Serve::KnownHosts.check!("http://10.0.0.5:7373", "SHA256:ccc", path)
+          .should eq(Burl::Serve::KnownHosts::Verdict::Matched)
+        File.read(path).should eq(written)
+      end
+    end
+
+    # A file from before the fold can pin one host twice, the second line
+    # made on first use of a second spelling. The first line is the pin.
+    it "holds a host to its first pin when an older file pinned two spellings" do
+      with_config do |config|
+        path = File.join(config, "known_hosts")
+        written = "nixos.local SHA256:aaa\nNixos.local SHA256:bbb\n"
+        File.write(path, written)
+        expect_raises(Burl::Serve::KnownHosts::Mismatch, /pinned SHA256:aaa, offered SHA256:bbb/) do
+          Burl::Serve::KnownHosts.check!("http://Nixos.local:7373", "SHA256:bbb", path)
+        end
+        File.read(path).should eq(written)
+      end
+    end
+
+    # Removing only the first line would hand the host to the second,
+    # silently, so the refusal names every line that would have to go.
+    it "names every line pinning a refused host, so removing one cannot hand it to another" do
+      with_config do |config|
+        path = File.join(config, "known_hosts")
+        File.write(path, "nixos.local SHA256:aaa\n10.0.0.5 SHA256:ccc\nNixos.local SHA256:bbb\n")
+        message = expect_raises(Burl::Serve::KnownHosts::Mismatch) do
+          Burl::Serve::KnownHosts.check!("http://NIXOS.local:7373", "SHA256:ddd", path)
+        end.message.not_nil!
+        message.should contain("remove all 2 lines for it (nixos.local, Nixos.local) from #{path}")
+        message.should_not contain("10.0.0.5")
+      end
+    end
+
+    # The resolver takes `nixos.local.` as the FQDN `nixos.local` names, so
+    # a pin that missed it would be pinned again on first use.
+    it "takes a name with one trailing dot as the same host" do
+      with_config do |config|
+        path = File.join(config, "known_hosts")
+        Burl::Serve::KnownHosts.check!("http://nixos.local:7373", "SHA256:aaa", path)
+        Burl::Serve::KnownHosts.check!("http://nixos.local.:7373", "SHA256:aaa", path)
+          .should eq(Burl::Serve::KnownHosts::Verdict::Matched)
+        expect_raises(Burl::Serve::KnownHosts::Mismatch, /pinned SHA256:aaa, offered SHA256:bbb/) do
+          Burl::Serve::KnownHosts.check!("http://Nixos.local.:7373", "SHA256:bbb", path)
+        end
+        File.read(path).should eq("nixos.local SHA256:aaa\n")
+        # And the other way round: a pin written with the dot.
+        File.write(path, "laptop.lan. SHA256:eee\n")
+        Burl::Serve::KnownHosts.fingerprint_for("laptop.lan", path).should eq("SHA256:eee")
+      end
+    end
+
+    # Every spelling the resolver turns into one address: IPv4-mapped IPv6,
+    # and the inet_aton forms (one number, a.b.c, hex, octal).
+    it "shares one pin across every spelling of one address" do
+      with_config do |config|
+        path = File.join(config, "known_hosts")
+        Burl::Serve::KnownHosts.check!("http://192.0.2.5:7373", "SHA256:aaa", path)
+        Burl::Serve::KnownHosts.check!("http://[::ffff:192.0.2.5]:7373", "SHA256:aaa", path)
+          .should eq(Burl::Serve::KnownHosts::Verdict::Matched)
+        expect_raises(Burl::Serve::KnownHosts::Mismatch, /pinned SHA256:aaa, offered SHA256:bbb/) do
+          Burl::Serve::KnownHosts.check!("http://[::ffff:192.0.2.5]:7373", "SHA256:bbb", path)
+        end
+        ["3221225989", "192.0.517", "0xc0.0.2.5", "0300.0.2.5", "[::FFFF:c000:205]", "192.0.2.5."].each do |host|
+          {host, Burl::Serve::KnownHosts.fingerprint_for(host, path)}.should eq({host, "SHA256:aaa"})
+        end
+        File.read(path).should eq("192.0.2.5 SHA256:aaa\n")
+        # IPv6 zero compression and hex case.
+        Burl::Serve::KnownHosts.pin!("[2001:db8::1]", "SHA256:fff", path)
+        Burl::Serve::KnownHosts.fingerprint_for("[2001:DB8:0:0:0:0:0:1]", path).should eq("SHA256:fff")
+        Burl::Serve::KnownHosts.fingerprint_for("[2001:db8::2]", path).should be_nil
+        # One link-local address on two links can be two machines.
+        Burl::Serve::KnownHosts.pin!("[fe80::1%eth0]", "SHA256:ggg", path)
+        Burl::Serve::KnownHosts.fingerprint_for("[FE80:0::1%eth0]", path).should eq("SHA256:ggg")
+        Burl::Serve::KnownHosts.fingerprint_for("[fe80::1%wlan0]", path).should be_nil
+        Burl::Serve::KnownHosts.fingerprint_for("[fe80::1]", path).should be_nil
+      end
+    end
+
+    it "never lets a different host satisfy a pin" do
+      with_config do |config|
+        path = File.join(config, "known_hosts")
+        Burl::Serve::KnownHosts.pin!("key.local", "SHA256:aaa", path)
+        Burl::Serve::KnownHosts.pin!("10.0.0.2", "SHA256:aaa", path)
+        Burl::Serve::KnownHosts.pin!("[FE80::1]", "SHA256:aaa", path)
+        # Same letters, other names; and U+212A KELVIN SIGN, which Unicode
+        # lowercases to `k` and DNS does not fold at all.
+        others = ["\u212Aey.local", "key.local.example", "ey.local", "akey.local",
+                  "key.locaI", "key-local", "key.local..", "10.0.0.20", "10.0.0.2.example",
+                  "167772180", "[::ffff:10.0.0.20]", "[::10.0.0.2]", "10.0.0.2 x", "[fe80::10]"]
+        others.each do |host|
+          {host, Burl::Serve::KnownHosts.fingerprint_for(host, path)}.should eq({host, nil})
+        end
+        # Unpinned, so the different host is pinned under its own line.
+        Burl::Serve::KnownHosts.check!("http://\u212Aey.local:7373", "SHA256:bbb", path)
+          .should eq(Burl::Serve::KnownHosts::Verdict::Pinned)
+        Burl::Serve::KnownHosts.fingerprint_for("key.local", path).should eq("SHA256:aaa")
+        # The same address, hex in either case, is the same host.
+        Burl::Serve::KnownHosts.fingerprint_for("[fe80::1]", path).should eq("SHA256:aaa")
+      end
+    end
   end
 
   describe Burl::Serve::Client do

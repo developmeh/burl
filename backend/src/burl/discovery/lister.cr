@@ -2,6 +2,12 @@ require "http/client"
 require "./listing"
 require "./browser"
 
+lib LibC
+  # POSIX: glibc and macOS's libc both have it. `Lister::Recent.ip_key`
+  # uses it to read an IPv4 literal exactly as the resolver does.
+  fun inet_aton(cp : Char*, inp : InAddr*) : Int
+end
+
 module Burl
   module Discovery
     # The live listing: a browser on 5353 for the LAN, and a TCP probe of
@@ -27,9 +33,13 @@ module Burl
         # because it may hold spaces. Here rather than in the serve tree so
         # the namespace harness reads the file the panel reads. A line it
         # cannot read is skipped, and an unreadable file lists nothing.
+        #
+        # Two spellings of one host (`key`) come back as one, the newer
+        # pull's, so a file written before hosts were folded lists one row
+        # without waiting for the next pull to rewrite it.
         def self.read(path : String) : Array(Recent)
-          found = [] of Recent
-          return found unless File.exists?(path)
+          found = {} of String => Recent
+          return [] of Recent unless File.exists?(path)
           File.each_line(path) do |line|
             parts = line.strip.split(' ', 4)
             next unless parts.size == 4
@@ -37,11 +47,67 @@ module Burl
             port = parts[1].to_u16?
             at = Time::Format::RFC_3339.parse(parts[2]) rescue nil
             next unless port && at
-            found << new(parts[0], port, parts[3], at)
+            older = found[key(parts[0])]?
+            next if older && older.recorded_at > at
+            found[key(parts[0])] = new(parts[0], port, parts[3], at)
           end
-          found
+          found.values
         rescue File::Error | IO::Error
           [] of Recent
+        end
+
+        # One spelling for every way of writing the host the resolver would
+        # reach. `Serve::KnownHosts` matches pins by it, so a spelling this
+        # misses is a second pin, made on first use, for a machine already
+        # pinned.
+        #
+        # - One trailing dot goes: `nixos.local.` is the FQDN `nixos.local`
+        #   names.
+        # - An IP literal becomes its address (`ip_key`).
+        # - A name folds ASCII letters only, because that is all DNS folds
+        #   (RFC 4343). Crystal's default `downcase` folds Unicode, and that
+        #   would make two different names one host: the Kelvin sign U+212A
+        #   lowercases to `k`, so a host spelled with it would find
+        #   `key.local`'s pin.
+        #
+        # Not handled: names that IDNA treats as equal (punycode, fullwidth
+        # letters, UTS-46 mappings) stay separate pins. That is only a way
+        # round a pin through a resolver that applies IDNA mapping itself.
+        def self.key(host : String) : String
+          name = host.chomp('.')
+          ip_key(name) || name.downcase(Unicode::CaseOptions::ASCII)
+        end
+      end
+
+      # Outside `record`'s block, because `crystal docs` cannot parse a
+      # `private def self.` there (burl-backend-docs: "unexpected token:
+      # NEWLINE"), though the compiler can.
+      struct Recent
+        # The address an IP literal names, written one way, or nil for a
+        # name. IPv6, bracketed or not, is written compressed in lower case,
+        # and an IPv4-mapped one as the IPv4 address it maps. IPv4 is read by
+        # libc's own `inet_aton`, the parser the resolver uses for a numeric
+        # host, so `3221225989`, `192.0.517` and `0xc0.0.2.5` are all
+        # 192.0.2.5 here because they are all 192.0.2.5 there.
+        private def self.ip_key(host : String) : String?
+          bare = host.starts_with?('[') && host.ends_with?(']') ? host[1..-2] : host
+          if fields = Socket::IPAddress.parse_v6_fields?(bare)
+            if fields.to_slice[0, 5].all?(&.zero?) && fields[5] == 0xffff
+              return "#{fields[6] >> 8}.#{fields[6] & 0xff}.#{fields[7] >> 8}.#{fields[7] & 0xff}"
+            end
+            # The parser drops a zone (`fe80::1%eth0`), and one link-local
+            # address on two links can be two machines, so it stays, as
+            # written: an interface name is not case-folded.
+            _, percent, zone = bare.partition('%')
+            return "#{Socket::IPAddress.v6(fields, 0_u16).address}#{percent}#{zone}"
+          end
+          # glibc's inet_aton stops at whitespace and takes anything after
+          # it, so only hand it what a numeric host can be made of.
+          return unless bare.matches?(/\A[0-9a-fA-FxX.]+\z/)
+          address = LibC::InAddr.new
+          return unless LibC.inet_aton(bare, pointerof(address)) == 1
+          bytes = pointerof(address).as(UInt8*)
+          "#{bytes[0]}.#{bytes[1]}.#{bytes[2]}.#{bytes[3]}"
         end
       end
 

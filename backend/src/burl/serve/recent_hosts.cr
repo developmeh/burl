@@ -37,27 +37,97 @@ module Burl
       # pulled from, when the caller knows it (a row in the list); without
       # one the host stands in, since no route tells a client a host's
       # name (plan 411 D1b, gap J).
+      #
+      # `log` hears about a lock that was refused or never came, the only
+      # failures here that are not a plain unwritable file.
       def self.record!(base_url : String, name : String? = nil,
-                       at : Time = Time.utc, path : String = self.path) : Nil
+                       at : Time = Time.utc, path : String = self.path, *,
+                       log : IO = STDERR, try_lock : TryLock = TRY_LOCK) : Nil
         uri = URI.parse(base_url)
         host = uri.host.presence
         return unless host
         port = (uri.port || Host::DEFAULT_PORT).to_u16
         label = (name.presence || host).gsub(/[\r\n]/, " ")
-        kept = entries(path).reject { |entry| entry.host == host }
-        kept << Entry.new(host, port, at, label)
         Dir.mkdir_p(File.dirname(path))
-        temp = "#{path}.#{Process.pid}.#{Random::Secure.hex(4)}.tmp"
-        File.open(temp, "w") do |file|
-          kept.each do |entry|
-            file.puts("#{entry.host} #{entry.port} #{entry.pulled_at.to_rfc3339} #{entry.name}")
+        locked(path, log, try_lock) do
+          # `entries` has already folded spellings of one host into one,
+          # so rewriting it is what collapses them in the file.
+          kept = entries(path).to_h { |entry| {Discovery::Lister::Recent.key(entry.host), entry} }
+          key = Discovery::Lister::Recent.key(host)
+          # A pull that finished before the one already recorded, whose
+          # record arrives late, keeps the newer entry, the same rule the
+          # reader applies to two spellings.
+          newer = kept[key]?
+          kept[key] = Entry.new(host, port, at, label) unless newer && newer.pulled_at > at
+          temp = "#{path}.#{Process.pid}.#{Random::Secure.hex(4)}.tmp"
+          begin
+            File.open(temp, "w") do |file|
+              kept.each_value do |entry|
+                file.puts("#{entry.host} #{entry.port} #{entry.pulled_at.to_rfc3339} #{entry.name}")
+              end
+            end
+            File.rename(temp, path)
+          ensure
+            File.delete?(temp)
           end
         end
-        File.rename(temp, path)
       rescue URI::Error | File::Error | IO::Error
         # A pull that finished is not failed by its bookkeeping: an
         # unwritable file only means the list will not try this host.
       end
+
+      # How long `record!` waits for another process's write before it
+      # gives up on recording this pull. A write holds the lock for a read
+      # and a rename of a few lines, so this is only reached when a holder
+      # has stopped.
+      LOCK_WAIT = 2.seconds
+
+      # Holds a `flock` on a lock file beside `path` across the whole
+      # read-modify-rename, so that two processes recording at once both
+      # land; without it the last rename wins and the other host is lost.
+      # A lock file rather than `path` itself, because the rename replaces
+      # `path`'s inode and a lock on the old one guards nothing. The lock
+      # file stays in the config directory, empty, and that is fine:
+      # nothing reads it, and deleting it would race a writer that has it
+      # open.
+      #
+      # Non-blocking attempts in a loop rather than `flock_exclusive`'s
+      # blocking form, which polls every 100 ms: two processes recording 200
+      # hosts each, contending throughout, finished in about a second
+      # (2026-10-17), so that interval would be most of every contended
+      # record.
+      #
+      # Only EWOULDBLOCK means another writer holds the lock. Any other
+      # errno (ENOLCK, EINVAL) is a filesystem that refuses `flock`, where
+      # waiting would only skip every pull; there the write goes ahead
+      # unlocked, as before the lock existed, and says so once.
+      private def self.locked(path : String, log : IO, try_lock : TryLock, &) : Nil
+        File.open("#{path}.lock", "a") do |lock|
+          deadline = Time.instant + LOCK_WAIT
+          loop do
+            try_lock.call(lock)
+            break
+          rescue error : IO::Error
+            errno = error.os_error
+            unless errno.in?(Errno::EAGAIN, Errno::EWOULDBLOCK)
+              log.puts("burl: recent_hosts: flock refused (#{errno || error.message}), recording without the lock")
+              break
+            end
+            if Time.instant > deadline
+              log.puts("burl: recent_hosts: #{path}.lock still held after #{LOCK_WAIT.total_seconds.to_i} s (#{errno}), this pull is not recorded")
+              return
+            end
+            sleep 2.milliseconds
+          end
+          yield
+        end
+      end
+
+      # One non-blocking attempt at the lock. A spec passes one that
+      # raises, standing in for a filesystem without `flock`.
+      alias TryLock = Proc(File, Nil)
+
+      TRY_LOCK = ->(lock : File) { lock.flock_exclusive(blocking: false); nil }
 
       # The live list for the Serve panel. Pass the serving host's
       # fingerprint while this session serves, so its own row is hidden.
