@@ -5,3 +5,6 @@ mode EditGuidance
 rows 6
 selected 1
 guidance_edit ## Examples\n- Keep examples runnable.\n- Prefer the shortest one.\n\nA **green** suite is *not* evidence.
+# The offset the paste followed to survives leaving and reopening
+# (BUG PASTEFOLLOW, note 798).
+guidance_scroll 3 8 4

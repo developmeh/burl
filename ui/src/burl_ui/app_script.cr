@@ -179,6 +179,9 @@ module Burl
           if mode_before == Mode::EditBody && @mode == Mode::EditBody &&
              @body_note_id == note_before && body_text != text_before
             @body_autosaver.edited
+            # The view follows the edit, as `#follow_body_edit!` makes it
+            # after a real key: a scripted `cut` or `paste` is that key.
+            @body_scroll.follow!
           end
           # And the other half of `#update_edit_body`'s pair, for the
           # same reason: a step that moved the caret without typing --

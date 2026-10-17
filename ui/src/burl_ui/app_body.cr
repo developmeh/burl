@@ -2402,6 +2402,9 @@ module Burl
         ed = input_editor
         extending = @shift_down.call
         before = {ed.text, ed.cursors.map(&.cursor)} unless body
+        # Through the memo, so an idle frame compares one String with
+        # itself, as `#update_edit_body`'s own compare does.
+        body_before = {@body_note_id, body_text} if body
         # Three parts in the order the frame always ran them -- the keys
         # that move and edit, then the pointer, then the chords and the
         # typed characters -- split only so each is a readable size.
@@ -2418,6 +2421,23 @@ module Burl
         if before && before != {ed.text, ed.cursors.map(&.cursor)}
           @mode == Mode::EditRemark ? follow_remark_caret! : follow_guidance_caret!
         end
+        follow_body_edit!(body_before)
+      end
+
+      # Any edit to the body hands the view back to the caret, after a
+      # wheel scroll as much as before one. The scrollbar re-arms itself
+      # only when the caret changes row, and a cut, an undo, a paste or a
+      # Backspace inside one line leaves the row alone, so the edit
+      # happened off screen (burl-ff on lane-pastefollow). Asked once,
+      # here and per script step, instead of at each edit, so a new edit
+      # follows without anyone remembering to.
+      #
+      # `before` is the note id and text from the start of the frame or
+      # step. A different note is a navigation, not an edit, and it lays
+      # its own view out.
+      private def follow_body_edit!(before : {Int64?, String}?) : Nil
+        return unless before && @mode == Mode::EditBody
+        @body_scroll.follow! if before[0] == @body_note_id && before[1] != body_text
       end
 
       # The arrows, Home/End, Enter, Tab, Backspace and Delete.
