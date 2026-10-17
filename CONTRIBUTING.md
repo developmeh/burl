@@ -179,9 +179,9 @@ needs unprivileged user namespaces on your machine, and a kernel with
 netfilter's nf_tables and conntrack available.** If
 `unshare --user --map-root-user --net true` fails, the check fails too,
 with a line that says why; it never skips. A firewall test inside it
-needs the nf_tables, nft_compat, xt_conntrack and nf_conntrack modules,
-and a namespace cannot load them, so the host has to (`lsmod` lists
-them). Nothing reaches your real
+needs the nf_tables, nft_compat, xt_conntrack and nf_conntrack modules:
+the host must have them loaded, or allow them to autoload (`lsmod`
+lists the loaded ones). Nothing reaches your real
 network. `just discovery397` runs the same tests without the rest of the
 check.
 
