@@ -100,9 +100,10 @@ module Burl
       # is a live socket, not panel state: closing the panel must not
       # silently drop a connection a person on another machine may be
       # mid-fetch through (`Mode::Serve`'s own comment). The only writers
-      # are `#start_serving!`, `#stop_serving!`, and the three places in
-      # `app.cr` that must not outlive the `@database` a running host
-      # reads (`#open_database!`, `#new_database!`, `#shutdown!`).
+      # are `#start_serving!`, `#stop_serving!`, and the four places that
+      # must not outlive the `@database` a running host reads
+      # (`#open_database!`, `#new_database!` and `#shutdown!` in `app.cr`,
+      # and the `"new-empty-database"` action).
       @serve_host : Burl::Serve::Host? = nil
 
       # The "Allow connections from other devices on this network"
@@ -381,11 +382,12 @@ module Burl
       end
 
       # Stops the server -- the panel's "Stop" button, a script's
-      # `"serve-stop"` step, and the three places in `app.cr` that must
-      # close it before the `@database` a running host reads stops being
-      # this session's own (`#open_database!`, `#new_database!`,
-      # `#shutdown!`). Idempotent, since all four call it unconditionally
-      # rather than checking first.
+      # `"serve-stop"` step, and the four places that must close it before
+      # the `@database` a running host reads stops being this session's
+      # own (`#open_database!`, `#new_database!` and `#shutdown!` in
+      # `app.cr`, and the `"new-empty-database"` action). Idempotent,
+      # since every caller calls it unconditionally rather than checking
+      # first.
       def stop_serving! : Nil
         return unless host = @serve_host
         host.close
