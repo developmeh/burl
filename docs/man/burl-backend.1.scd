@@ -125,6 +125,40 @@ assistant: *burl-mcp*(1) offers no tool that merges or resolves.
 	FILES) and outlives the session; its fingerprint is what a client
 	pins on first use.
 
+	When the bound address is not loopback, *serve* also announces
+	itself with mDNS on UDP port 5353, so that the Serve panel of
+	*burl-ui*(1) on other machines lists it. Anyone on the same local
+	network can see what it announces:
+
+	- the notebook's file name and this machine's host name, as
+	  "notes on nixos";
+	- the address and port;
+	- the fingerprint of *serve_host_key*.
+
+	It never carries the notes or the code. Routers do not forward it,
+	and *serve* answers a question for it only from a link-local or
+	loopback address, or from inside the subnet of an interface that is
+	up, not point-to-point and no wider than /8. A VPN peer over a
+	tunnel gets no answer. A TAP-style overlay such as ZeroTier counts
+	as the local link, and an mDNS reflector on the router passes on
+	questions from every segment it relays.
+
+	*serve* writes "burl-serve: advertising" and the address to stderr
+	when the announcement starts, or "burl-serve: not advertising:" and
+	the reason when it cannot. With *--bind=0.0.0.0* and no multicast
+	route, it announces nothing and prints neither line. In every case
+	it keeps serving, and clients can still type the address.
+
+	Ctrl-C (SIGINT) or SIGTERM sends an mDNS goodbye before exiting, so
+	an open Serve panel elsewhere drops the host at once, or keeps it as
+	a recent host if that machine has pulled from it before. After
+	SIGKILL no goodbye is sent, and the panel marks the host "not
+	answering" within about 40 seconds.
+
+	To serve without announcing, leave out *--bind*: a loopback address
+	such as 127.0.0.1 announces nothing. No flag serves on the network
+	without announcing.
+
 *guidance* _PATH_ _NOTE_ (*show*|*accept*|*unaccept*|*stop*|*unstop*|*enable*|*disable*)
 	Decide whether the guidance in _PATH_ may instruct an assistant.
 	_NOTE_ is a note id or the 32-character stable id that *export*
@@ -194,7 +228,7 @@ fingerprint has been pinned.
 
 # FILES
 
-Both files live in *~/.config/burl/* on Linux and
+These files live in *~/.config/burl/* on Linux and
 *~/Library/Application Support/burl/* on macOS. *XDG_CONFIG_HOME*, when
 set, wins on both: the directory is then *$XDG_CONFIG_HOME/burl/*.
 
@@ -203,6 +237,11 @@ set, wins on both: the directory is then *$XDG_CONFIG_HOME/burl/*.
 *known_hosts*
 	Fingerprints pinned on first successful *fetch*/*pull*/*rehydrate*,
 	one per host.
+*recent_hosts*
+	The hosts this machine has pulled from, one line each with its port,
+	the time of the pull and its name, rewritten after each finished
+	*fetch* or *pull*. The Serve panel of *burl-ui*(1) tries each by
+	address. Delete it to forget them.
 
 # SEE ALSO
 

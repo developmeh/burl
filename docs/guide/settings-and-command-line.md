@@ -24,7 +24,7 @@ burl keeps preferences outside every notebook, in one folder per person:
 | Linux | `~/.config/burl` |
 | macOS | `~/Library/Application Support/burl` |
 
-If `XDG_CONFIG_HOME` is set, burl uses `$XDG_CONFIG_HOME/burl` on either platform. The folder holds `settings.json`, `device_id`, and, once you use Serve or Pull, `serve_host_key` and `known_hosts`. Locks and crash reports live in the platform's cache and log folders; the [burl-ui manual page](../man/burl-ui.1.scd) lists them with every environment variable burl reads.
+If `XDG_CONFIG_HOME` is set, burl uses `$XDG_CONFIG_HOME/burl` on either platform. The folder holds `settings.json`, `device_id`, and, once you use Serve or Pull, `serve_host_key`, `known_hosts` and `recent_hosts`. Locks and crash reports live in the platform's cache and log folders; the [burl-ui manual page](../man/burl-ui.1.scd) lists them with every environment variable burl reads.
 
 A missing or unreadable `settings.json` falls back to defaults. A macOS app started from Finder or the Dock does not see shell environment variables, so change settings in the panel there.
 

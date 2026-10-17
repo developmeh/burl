@@ -19,15 +19,57 @@ Attachments missing from such a copy show as "absent" in the ATTACHMENTS section
 
 To open your notebook on a second computer, choose menu F10 > **Serve**, which opens the "Serve or pull" panel. **Start** shares a frozen copy of the open notebook. The panel shows an address, a fingerprint and a six-digit code that changes every 30 seconds. The other computer needs the address and the current code.
 
-- By default only this machine can connect. Tick the LAN box to allow others on the network.
+- By default only this computer can connect. Tick "Allow connections from other devices on this network (LAN)" to let others connect. Serving that way also announces the notebook's name on the network, as the next section describes.
 - Tick "Let a device with the code send changes back" to allow upload; otherwise the host is read-only.
 - A browser that opens the address gets a sign-in page asking for the code. After signing in it can download the notebook, hand it to its own burl with **Import into my burl** (burl asks before merging anything), or upload a copy back. Upload is refused unless sending changes back is ticked.
 
-The transfer is not encrypted, and anyone who sees the code can fetch the notebook. Addresses are typed by hand; burl does not discover hosts. The command line equivalent is `burl-backend serve`.
+The fingerprint the panel shows belongs to this computer's serve key. burl creates the key the first time you serve and reuses it every time after. A computer that pulls from yours remembers the fingerprint, and refuses a later pull if it changes. The transfer is not encrypted, and anyone who sees the code can fetch the notebook. The command line equivalent is `burl-backend serve`.
+
+### What serving on the network announces
+
+While burl serves with the LAN box ticked, it announces itself with mDNS, the way printers are found on a network. Other burls then show it in their "On this network" list, described below. Anyone on the same local network can see:
+
+- the notebook's file name and this computer's name, such as "notes on nixos";
+- the address and port it serves on;
+- the fingerprint of this computer's serve key.
+
+The notes themselves and the code are never announced. Routers do not forward the announcement, and burl answers a question for it only from a computer on your local network: a computer that reaches yours across a router or over a VPN gets no answer. Two setups count as local anyway. A virtual network that behaves like a LAN, such as ZeroTier, is local to burl, and a router set to relay mDNS between networks passes on questions from every network it relays.
+
+When you click **Stop**, burl tells the network it has stopped, and other burls with the list open drop your notebook from it at once. Opening another notebook or quitting burl stops serving the same way. If burl stops without telling the network, for instance because it crashed, other lists mark it **not answering** within about 40 seconds instead.
+
+If the LAN box is unticked, or you never serve, burl announces nothing. No setting serves on the network without announcing. On a shared or public network, leave the LAN box unticked: the transfer is not encrypted, and ticking it also tells everyone on the network the notebook's name.
 
 ## Pull from a host
 
-In the same panel, type the host's address and code and click **Pull**, then **Fetch**. The copy is downloaded and the import preview opens.
+In the same panel, type the host's address and code and click **Pull**, then **Fetch**. The copy is downloaded and the import preview opens. Instead of typing the address, you can pick the host from the list under the code field.
+
+### The "On this network" list
+
+![The Serve or pull panel with nothing typed yet. Under the address and code fields, the On this network list reads "looked 3 s ago" beside a Look again button, and lists three rows: "burl on pauls-mbp (Qm9u)", "notes on nixos (ab12)" and "notes on nixos (c7E0)", each with its address and port 7373 below it and the tags LAN and unverified at the right.](img/serve-on-this-network.png)
+
+**On this network** lists the burls announcing on your network. It also lists each host you have pulled from before, if the host answers when burl tries it. A row such as "notes on nixos (ab12)" gives the notebook's file name, the computer's name, and the first four characters of its serve key's fingerprint. The line under it is the address and port. The list asks the network over and over while it is open, and each round of asking is called a look.
+
+The tags at the right say where a row came from, and whether it still answers:
+
+- **LAN**: it was heard announcing on this network.
+- **recent host**: you have pulled from it before. burl contacts each of these directly at its address, so it finds them even over a VPN, which announcements do not cross. Unless it is also heard on the LAN, its name is the one it had at your last pull, and the line under it says when, such as "name from last pull, 2 days ago". If you typed its address, the address is its name. A recent host that stops serving stays listed and turns **not answering**.
+- **not answering**: it did not answer the last two looks. This tag replaces the others.
+
+The other rows are also tagged **unverified**, except the one you are pulling from, which shows **pulling**. A row is unverified because any computer on the network can announce any name. In the picture, the two "notes on nixos" rows have different fingerprints, ab12 and c7E0, so they are two different computers. A row tells you only that a burl claims that name. The code is still what lets you pull, so read it off the other computer's screen or get it from the person whose notebook it is.
+
+Click a row and burl fills in its address and moves the cursor to the code field. Type the code, then click **Pull** and **Fetch** as usual. While a fetch runs, rows ignore clicks. burl hides any row that carries this computer's own serve key, so your own server is not listed.
+
+A look lasts 3 seconds. The first starts when the panel opens, and another starts 15 seconds after each one ends. **Look again** starts one now, and is grayed out while one is running. While the panel is open, burl listens on UDP port 5353 for announcements and connects to each recent host to see whether it is still there. When the panel closes, it stops listening and starts no new connections.
+
+When a look finds nothing, the list shows one of three reasons:
+
+- "This machine cannot ask the network." This computer cannot send the question onto the local network, which is expected when a VPN such as WiFiman carries its traffic. Type the address instead.
+- "Inbound mDNS is filtered on this machine." Answers cannot reach this computer, usually because a firewall drops UDP port 5353. Allow that port, or type the address.
+- "Nothing is serving on this network." The question went out, and no burl answered within 3 seconds.
+
+Under each reason, the list says how many recent hosts it tried and that none answered, or, if you have never pulled, that there are none to try yet.
+
+burl keeps the hosts you have pulled from in a file called `recent_hosts`, in burl's settings folder (see [Settings and the command line](settings-and-command-line.md)). It is updated each time a pull finishes. Delete the file to forget them.
 
 ## Bring changes back
 
@@ -43,5 +85,10 @@ A copy is matched to your notebook by stable ids, and the merge needs a shared e
 - How do I make a smaller copy without attachments?
 - How do I share a notebook with my other computer?
 - What is the six-digit code in the Serve panel?
+- How do I find a burl on my network without typing its address?
+- Why is every row in "On this network" marked unverified?
+- What does burl announce when I serve on the network, and how do I serve without announcing?
+- Why does the list say "Nothing is serving on this network"?
+- How do I make burl forget the hosts I have pulled from?
 - How do I merge changes from a copy back in?
 - What does "N conflicts" in the footer mean?

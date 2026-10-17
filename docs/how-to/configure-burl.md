@@ -38,11 +38,52 @@ answer to the same override:
 | `settings.json` | always | the preferences below |
 | `device_id` | always | this machine's stable identity, used where a decision needs to tell one writer from another |
 | `shader_trust.json` | always | which `.burl` files you've agreed to run embedded shaders from (dormant — see below) |
-| `serve_host_key` | first `burl-backend serve` | this host's long-lived key; its fingerprint is what a client pins |
+| `serve_host_key` | first serve, from the Serve panel's **Start** or `burl-backend serve` | this host's long-lived key; its fingerprint is what a client pins |
 | `known_hosts` | first successful `fetch`/`pull`/`rehydrate` | the fingerprints you've pinned, one per host you've fetched from |
+| `recent_hosts` | each finished fetch or pull | the hosts you've pulled from, one line each with its port, the time of the pull and its name; the Serve panel's "On this network" list tries each one |
 
-The last two don't exist on a machine that has never served or fetched
-over the network — they're created on first use, not present by default.
+`serve_host_key`, `known_hosts` and `recent_hosts` don't exist on a
+machine that has never served or fetched over the network — they're
+created on first use, not present by default.
+Delete `recent_hosts` to make the list forget the hosts you've pulled
+from.
+
+## What serving on the network announces
+
+When burl serves on an address other machines can reach, it announces
+itself with mDNS, the way printers are found on a network. Other
+machines then show it in their Serve panel's "On this network" list.
+That happens in two cases: the Serve panel's "Allow connections from
+other devices on this network (LAN)" box is ticked when you press
+**Start**, or `burl-backend serve` runs with a `--bind` address that is
+not loopback (127.0.0.1, this machine only). Anyone on the same local
+network can then see:
+
+- the notebook's file name and this machine's host name, as
+  "notes on nixos";
+- the address and port it serves on;
+- the fingerprint of this machine's `serve_host_key`.
+
+The announcement never carries the notes or the code. Routers do not
+forward it, and burl answers a question for it only from a machine on
+a network this one is directly attached to: a machine across a router
+or over a VPN gets no answer. A virtual LAN such as ZeroTier counts as
+directly attached, and a router that relays mDNS between networks
+passes on questions from every network it relays.
+
+When serving stops, burl sends a goodbye, and an open "On this network"
+list on another machine drops this host at once. A list on a machine
+that has pulled from this one before keeps it as a recent host instead.
+Serving stops with the panel's **Stop**, when burl-ui opens another
+notebook or quits, and with Ctrl-C or SIGTERM to `burl-backend serve`.
+Without a goodbye, as after a crash, a list marks the host "not
+answering" within about 40 seconds.
+
+To serve without announcing, serve on loopback: leave the LAN box
+unticked, or give `burl-backend serve` no `--bind`. No option serves on
+the network without announcing. On a shared or public network, serve on
+loopback only: the announcement names the notebook to everyone there,
+and the transfer is not encrypted.
 
 ## Every preference, as it actually behaves
 
@@ -116,7 +157,7 @@ dictionary, tracing and the XDG directories.
 
 | variable | shape | behavior |
 |---|---|---|
-| `BURL_UI_SETTINGS` | a path | overrides where `settings.json` alone is read from and written to. **It does not touch `device_id`, `shader_trust.json`, `serve_host_key` or `known_hosts`** — those still resolve under the real `~/.config/burl/`. A test or script that needs full isolation must set `XDG_CONFIG_HOME` instead, or it will read and write your real device id and (once it touches the network) write a real host key into your real home directory |
+| `BURL_UI_SETTINGS` | a path | overrides where `settings.json` alone is read from and written to. **It does not touch `device_id`, `shader_trust.json`, `serve_host_key`, `known_hosts` or `recent_hosts`** — those still resolve under the real `~/.config/burl/`. A test or script that needs full isolation must set `XDG_CONFIG_HOME` instead, or it will read and write your real device id and (once it touches the network) write a real host key into your real home directory |
 | `BURL_UI_COMPOSITE` | `0`/`1`/unset | overrides `composite_frames` **in both directions**: `1` forces compositing on, `0` forces it off, unset reads the file. `=0` is the documented way to rule compositing out when a frame looks stale |
 | `BURL_UI_IDLE_FPS` | a number | overrides `idle_fps` as a value — the number given wins over the file, clamped to at least 1 |
 | `BURL_UI_WINDOW` | `WIDTHxHEIGHT`, or present-but-empty | gates on **presence, not value**. Setting it at all — even to `""` — switches off the *entire* stored-window-size path, both reading and writing #331's remembered size. The render harness sets it on every scenario for exactly this reason — since #460 to an explicit `800x450` rather than to the empty string: a stored size must never leak into a golden. A person who sets this is silently opting out of "reopen at the size I left it" |
