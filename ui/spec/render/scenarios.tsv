@@ -7044,6 +7044,13 @@ tt-seen-matrix	set-format-todotxt,edit-body,select-all,clipboard:(A) Tag v1.64.0
 seen-settings-off	settings	4	1280x800
 seen-settings-on	enable-changes,settings	4	1280x800
 
+# The user guide's screenshot of What changed (docs/guide/img/changes-view.png,
+# lane-changesdoc). seen-view's story told so a newcomer can read it: the
+# open note is titled as its heading reads, and a second note changed by
+# another writer shows bold while unselected. Second root note is left
+# without the two-second dwell, so leaving it is not a look.
+seen-guide	expand-all,rename,type:Release checklist,rename-commit,edit-body,select-all,clipboard:# Release checklist\n- [ ] Tag v1.64.0\n- [ ] Write the changelog\n- [ ] Push to sr.ht\n\nShip after the check is green.,paste,escape,save,down,down,down,down,down,edit-body,select-all,clipboard:# Second root note\n- Draft the release post\n- Ask for a review,paste,escape,save,enable-changes,remote-set:1:- Draft the release post for the mailing list,up,up,up,up,up,remote-remove:3,remote-set:2:- [ ] Write the changelog from the merge bodies,remote-insert:0:- [ ] Run just check,toggle-changes	4	1280x800
+
 # Plan 285, the note scrollbar (frames 2, 3 and 4a, approved by Paul
 # 2026-10-15): Settings' thin bar in the gutter between the note pane and
 # CONTEXT, drawn only when the note does not fit. The long note is 66 rows
