@@ -2372,8 +2372,11 @@ class Rules
         # drew in its live colours and nothing pixel-level noticed. A
         # control still in its live colours fails here on its fill, its
         # ink or both. A name with no rectangle fails, so the rule cannot
-        # pass by drawing nothing. The locals carry this branch's prefix
-        # for the reason `region_ink` gives above.
+        # pass by drawing nothing, and so does a rectangle with no ink, on
+        # either side: a blank box's ink is its own fill, so two blank
+        # boxes would otherwise agree (region-look-selftest.sh). The
+        # locals carry this branch's prefix for the reason `region_ink`
+        # gives above.
         look_name = parts[1]
         look_like = parts[2]
         look_rects = @manifest.regions.select { |r| r.name == look_name }
@@ -2388,10 +2391,16 @@ class Rules
           lx, ly, lw, lh = look_ref_r.bbox
           look_ref_fill = @frame.most_common(lx, ly, lw, lh)
           look_ref_ink = @frame.farthest(lx, ly, lw, lh, look_ref_fill)
+          check "region_look #{look_like} at #{look_ref_r.bbox}: no ink on its fill #{look_ref_fill}" do
+            look_ref_ink != look_ref_fill
+          end
           look_rects.each do |r|
             rx, ry, rw, rh = r.bbox
             look_fill = @frame.most_common(rx, ry, rw, rh)
             look_ink = @frame.farthest(rx, ry, rw, rh, look_fill)
+            check "region_look #{look_name} at #{r.bbox}: no ink on its fill #{look_fill}" do
+              look_ink != look_fill
+            end
             check "region_look #{look_name} at #{r.bbox}: fill #{look_fill} ink #{look_ink}, " \
                   "expected #{look_like}'s fill #{look_ref_fill} ink #{look_ref_ink}" do
               look_fill == look_ref_fill && look_ink == look_ref_ink

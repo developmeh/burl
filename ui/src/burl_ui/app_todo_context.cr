@@ -1275,14 +1275,20 @@ module Burl
       private def draw_todo_priority_dropdown(live : Bool) : Nil
         labels = todo_priority_labels
         active = todo_priority_index
-        unless live
-          todo_dropdown_disabled_style!
-          Raygui.set_state(Raygui::State::Disabled.value)
+        # The state is raygui's one global, so it goes back to normal in
+        # an `ensure`: left disabled, every raygui control drawn after
+        # this one would draw disabled and ignore the mouse.
+        clicked = begin
+          unless live
+            todo_dropdown_disabled_style!
+            Raygui.set_state(Raygui::State::Disabled.value)
+          end
+          Raygui.dropdown_box(todo_control_bounds(TODO_ROW_PRIORITY),
+            labels.to_unsafe.as(Pointer(LibC::Char)),
+            pointerof(active), @todo_priority_dropdown_open)
+        ensure
+          Raygui.set_state(Raygui::State::Normal.value) unless live
         end
-        clicked = Raygui.dropdown_box(todo_control_bounds(TODO_ROW_PRIORITY),
-          labels.to_unsafe.as(Pointer(LibC::Char)),
-          pointerof(active), @todo_priority_dropdown_open)
-        Raygui.set_state(Raygui::State::Normal.value) unless live
         record_todo_control("context.todo.priority", todo_control_bounds(TODO_ROW_PRIORITY))
         return unless live
         set_todo_priority_index!(active)
@@ -1297,6 +1303,12 @@ module Burl
       # written in. raygui's own disabled colours are a blue-grey nothing
       # else in burl uses. Set on every disabled draw, because the theme
       # can change between any two frames.
+      #
+      # These three styles are DROPDOWNBOX's, global to raygui, and are
+      # never put back: every dropdown drawn disabled after this one
+      # wears them too. Today this is the only one. A second disabled
+      # dropdown that wants a different look has to set its own before
+      # it draws.
       private def todo_dropdown_disabled_style! : Nil
         box = Raygui::Control::DropdownBox.value
         fill = Raylib.color_to_int(todo_control_bg_color)

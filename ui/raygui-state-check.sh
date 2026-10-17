@@ -38,6 +38,26 @@
 # backticked spans first and then a `#` with the rest of its line, so
 # the explanation above and the comments that quote it are not call
 # sites. Every verdict is read off a file, never a pipe (#233).
+#
+# ## What it misses, on purpose
+#
+# Two spellings get past it, and neither is in the tree (grepped
+# 2026-10-16, each pattern controlled on a line that has it):
+#
+#   - A call reached through another name: `alias R = Raygui`,
+#     `include Raygui`, or a constant holding the module, then
+#     `R.disable` or a bare `disable`.
+#   - A call after a string holding ` #` on the same line, such as
+#     `x = " #"; Raygui.disable`. The comment strip reads from the ` #`
+#     to the end of the line as a comment.
+#
+# Masking strings first would close the second, and was tried with
+# `mutation/mask.awk`'s `mk_line`. It was worse: a char literal holding
+# `{` or `"` inside an interpolation desyncs that mask for the rest of
+# the file, and it blanks the darwin branch of every
+# `{% if flag?(:darwin) %}`, which is dead code to a Linux mutant and
+# live code in the Mac app. Either miss is a real call going unread,
+# where this one needs a spelling nobody writes.
 set -uo pipefail
 
 if [ "$#" -eq 0 ]; then
