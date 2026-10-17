@@ -218,3 +218,229 @@ describe "drawing a window whose notebook is not at its path" do
     end
   end
 end
+
+# lane-awaysave, on BUG note 666's backlog: the notebook moved away (or
+# deleted) while the window has edits owed. A save there raised
+# `Database::NotFoundError`, which the autosave's rescue does not catch,
+# and a commit landed in the old path's `-wal`, which the moved file never
+# reads.
+class Burl::UI::App
+  # One autosave tick, long enough that the body's debounce is due.
+  def rn_autosave! : Nil
+    @write_retry_frame = @frame
+    write_to_database!(10.0)
+  end
+
+  # The tail's save, announced and due now, as a later frame would run it.
+  def rn_save_now! : Nil
+    @write_retry_frame = @frame
+    @saving = true
+    @save_announced_frame = @frame - SAVE_ANNOUNCE_FRAMES
+    write_to_database!(0.0)
+  end
+
+  def rn_tail_dirty? : Bool
+    @tail_autosaver.dirty?
+  end
+end
+
+private def wal_size(path : String) : Int64
+  wal = "#{path}-wal"
+  File.exists?(wal) ? File.size(wal).to_i64 : 0_i64
+end
+
+describe "a window whose notebook is not at its path" do
+  it "keeps an edit and survives a save while the notebook is away, and writes both once it is back" do
+    with_replaced_app do |app, db, recovered|
+      id = Burl::Notes.new(db.db).all.find! { |note| note.title == "Typed" }.id
+      # Flushed while the file is there, so a save is owed and nothing else.
+      app.rn_type!("here ")
+      app.rn_autosave!
+      app.rn_body_dirty?.should be_false
+      app.rn_tail_dirty?.should be_true
+      away = "#{db.path}.away"
+      File.rename(db.path, away)
+      begin
+        wal_before = wal_size(db.path)
+        app.rn_save_now! # raised NotFoundError out of the window
+        app.rn_tail_dirty?.should be_true
+        app.rn_type!("away ")
+        app.rn_autosave!
+        app.rn_body_dirty?.should be_true # kept, for when the file is back
+        wal_size(db.path).should eq(wal_before)
+        File.exists?(db.path).should be_false
+        app.replaced_on_disk?.should be_false
+        # And in a recovered file, so a crash before the file is back loses
+        # nothing (W2).
+        files_in(recovered).size.should eq(1)
+      ensure
+        File.rename(away, db.path)
+      end
+
+      app.rn_autosave!
+      app.rn_body_dirty?.should be_false
+      app.rn_save_now!
+      app.rn_tail_dirty?.should be_false
+      Burl::Notes.new(db.db).find(id).not_nil!.body.should eq("here away first line")
+    end
+  end
+
+  it "closes without a save, and without raising, when a save is owed and the notebook is away" do
+    with_replaced_app do |app, db, recovered|
+      app.rn_type!("here ")
+      app.rn_autosave!
+      app.rn_tail_dirty?.should be_true
+      away = "#{db.path}.away"
+      File.rename(db.path, away)
+      begin
+        app.ready_to_quit?.should be_true
+        files_in(recovered).should be_empty # nothing was unwritten
+        app.close_database!                 # its save raised NotFoundError
+        File.exists?(db.path).should be_false
+      ensure
+        File.rename(away, db.path)
+      end
+    end
+  end
+
+  {"moved away" => false, "deleted" => true}.each do |how, delete|
+    it "keeps an owed edit in a recovered file and quits without waiting, when the notebook is #{how}" do
+      with_replaced_app do |app, db, recovered|
+        away = "#{db.path}.away"
+        File.rename(db.path, away)
+        begin
+          bytes = File.read(away).to_slice.dup
+          File.delete(away) if delete
+          wal_before = wal_size(db.path)
+          app.rn_type!("owed words ")
+
+          app.ready_to_quit?.should be_true
+          files = files_in(recovered)
+          files.size.should eq(1)
+          File.read(files.first).should contain("owed words first line")
+          app.close_database!
+
+          wal_size(db.path).should eq(wal_before)
+          File.exists?(db.path).should be_false
+          File.read(away).to_slice.should eq(bytes) unless delete
+        ensure
+          File.rename(away, db.path) if File.exists?(away)
+        end
+      end
+    end
+  end
+end
+
+describe "quitting from the guidance editor while the notebook is away" do
+  # A refused guidance write that is not a busy lock is swallowed, with the
+  # text left in a box that is about to close, so the quit asks about the
+  # path before it writes anything.
+  it "keeps the guidance being typed in a recovered file" do
+    with_replaced_app do |app, db, recovered|
+      app.rn_step("escape")
+      app.rn_step("edit-guidance")
+      app.rn_mode.should eq(Burl::UI::App::Mode::EditGuidance) # the door opened
+      app.rn_step("type:GUIDE")
+      away = "#{db.path}.away"
+      File.rename(db.path, away)
+      begin
+        app.ready_to_quit?.should be_true
+        files = files_in(recovered)
+        files.size.should eq(1)
+        text = File.read(files.first)
+        text.should contain(%(## The guidance being edited on "Typed"))
+        text.should contain("GUIDE")
+      ensure
+        File.rename(away, db.path)
+      end
+    end
+  end
+end
+
+# burl-ff's pass on lane-awaysave, W1: the move lands during the quit's
+# garbage walk, after `#close_database!` asked whether the path was empty.
+# The hook moves the file from inside the walk and answers that a
+# compaction is due, so `#compact!` meets nothing at the path.
+class Burl::Database
+  class_property rn_during_walk : Proc(Nil)? = nil
+
+  def needs_compaction?(min_bytes : Int64 = COMPACT_MIN_BYTES,
+                        min_ratio : Float64 = COMPACT_MIN_RATIO,
+                        at : Time = Time.utc,
+                        walk : Bool = true) : Bool
+    result = previous_def
+    if hook = Burl::Database.rn_during_walk
+      Burl::Database.rn_during_walk = nil
+      hook.call
+      return true
+    end
+    result
+  end
+end
+
+describe "a notebook moved away during the quit's garbage walk" do
+  it "closes the notebook without raising, and writes nothing" do
+    with_replaced_app do |app, db, _recovered|
+      app.rn_type!("here ")
+      app.rn_autosave!
+      app.rn_tail_dirty?.should be_true
+      away = "#{db.path}.away"
+      moved = false
+      Burl::Database.rn_during_walk = -> do
+        File.rename(db.path, away)
+        moved = true
+        nil
+      end
+      begin
+        app.ready_to_quit?.should be_true
+        app.close_database!  # raised PathEmptyRefused, skipping @db.close
+        moved.should be_true # the hook ran, inside the walk
+        # `@db.close` ran: it is what forgets the pool's path, which is
+        # otherwise reported empty while the file is away.
+        Burl::Replacement.empty_path(db.db).should be_nil
+        File.exists?(db.path).should be_false
+      ensure
+        Burl::Database.rn_during_walk = nil
+        File.rename(away, db.path) if File.exists?(away)
+      end
+    end
+  end
+end
+
+# burl-ff's pass on lane-awaysave, W2: while the notebook is away, an edit
+# lives only in the window, so a crash or a kill before quit lost it. The
+# first refused flush writes the recovered file, each later refused one
+# overwrites it, and the quit refreshes the same file.
+describe "an edit refused because the notebook is away" do
+  it "is in a recovered file from the first refused flush, kept current, and refreshed at quit" do
+    with_replaced_app do |app, db, recovered|
+      away = "#{db.path}.away"
+      File.rename(db.path, away)
+      begin
+        app.rn_type!("one ")
+        app.rn_autosave!
+        app.rn_body_dirty?.should be_true # still owed to the notebook
+        files = files_in(recovered)
+        files.size.should eq(1)
+        File.read(files.first).should contain("one first line")
+
+        # A new file is named by the second it is written in, so without the
+        # wait a second write could land on the same name and pass for an
+        # overwrite.
+        sleep 1.1.seconds
+        app.rn_type!("two ")
+        app.rn_autosave!
+        files_in(recovered).should eq(files)
+        File.read(files.first).should contain("one two first line")
+
+        sleep 1.1.seconds
+        app.rn_type!("three ")
+        app.ready_to_quit?.should be_true
+        files_in(recovered).should eq(files)
+        File.read(files.first).should contain("one two three first line")
+      ensure
+        File.rename(away, db.path) if File.exists?(away)
+      end
+    end
+  end
+end

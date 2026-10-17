@@ -148,7 +148,7 @@ describe "database and reintegration spans (#563)" do
         File.delete(db.path)
 
         spans = collecting do
-          expect_raises(Burl::Database::NotFoundError) { db.save }
+          expect_raises(Burl::PathEmptyRefused) { db.save }
         end
 
         save = span_named(spans, "burl.db.save")
@@ -166,7 +166,7 @@ describe "database and reintegration spans (#563)" do
       # Two reorderings, one example, and each of them is a real edit
       # somebody could make while adding or moving instrumentation:
       #
-      # - `@saves_issued += 1` above the `NotFoundError` refusal makes
+      # - `@saves_issued += 1` above the `PathEmptyRefused` refusal makes
       #   `saves_issued` move here, and it must not: S3a put the counter
       #   after the refusal on purpose.
       # - the span opened *below* the refusal (the obvious way to write
@@ -188,7 +188,7 @@ describe "database and reintegration spans (#563)" do
         File.delete(db.path)
 
         spans = collecting do
-          expect_raises(Burl::Database::NotFoundError) { db.save }
+          expect_raises(Burl::PathEmptyRefused) { db.save }
         end
 
         db.saves_issued.should eq(before)

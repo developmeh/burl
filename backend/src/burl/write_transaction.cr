@@ -261,6 +261,11 @@ module Burl
   # (`Database.pool_on_existing`), so a pool that needs one finds nothing
   # to open, where it used to create an empty file there.
   #
+  # It is also how a write or a save is refused in that state
+  # (`Database#path_empty?`, lane-awaysave): through a connection already
+  # open, a commit would land in the old path's `-wal`, which the moved
+  # file never reads.
+  #
   # It does not last, unlike `ReplacedRefused`: nothing is marked, and
   # once the file is back at the path the next connection opens it. So it
   # is not a `ReplacedRefused`, whose rescues say to reopen or restart,
@@ -270,7 +275,7 @@ module Burl
   class PathEmptyRefused < SQLite3::Exception
     def initialize(path : String)
       @message = "#{path}: nothing is at this notebook's path just now (it was " \
-                 "moved or deleted), so no new connection to it could be opened."
+                 "moved or deleted), so it cannot be opened or written until it is back."
       # Distinct from the -1 to -5 above, and every SQLite code.
       @code = -6
     end
@@ -433,6 +438,12 @@ module Burl
       # A replaced file comes before all of these: the refusals below can
       # clear, and this one lasts until a reopen (`ReplacedRefused`).
       raise ReplacedRefused.new if Replacement.replaced?(session)
+      # Nothing at the path: moved away or deleted, and over once the file
+      # is back (`Database#path_empty?`). The commit would land in the old
+      # path's `-wal`, which the moved file never reads.
+      if empty = Replacement.empty_path(session)
+        raise PathEmptyRefused.new(empty)
+      end
       # Open 360: held elsewhere, and first -- see `HeldElsewhereRefused`.
       raise HeldElsewhereRefused.new if SchemaKnowledge.held_elsewhere?(session)
       raise NewerFileRefused.new if SchemaKnowledge.from_the_future?(session)
@@ -490,8 +501,11 @@ module Burl
           # window back, and the next window on this connection resets
           # whatever is still active on it. A file replaced since the
           # check above is refused here by `Replacement`'s commit hook,
-          # and named as such.
+          # and named as such, and so is a file moved away since.
           raise ReplacedRefused.new if Replacement.replaced?(session)
+          if empty = Replacement.empty_path(session)
+            raise PathEmptyRefused.new(empty)
+          end
           raise WriteRefused.new(ex)
         end
         result

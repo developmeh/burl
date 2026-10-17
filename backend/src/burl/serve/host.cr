@@ -174,6 +174,18 @@ module Burl
                                "has since been replaced - reopen it on the serving machine, and do " \
                                "not push again until it is reopened"
 
+      # The 409's body when nothing was at the served notebook's path: it
+      # was moved or deleted while open (`PathEmptyRefused`, burl-ff's pass
+      # on lane-awaysave, W3). Unlike a replacement it is over once the
+      # file is back, so it says to try again rather than to reopen.
+      NOT_AT_PATH = "the notebook is not at its path just now - try again later"
+
+      # The 409's body when a push was drained and committed and the
+      # notebook then moved away before the save. What arrived is in it
+      # once it is back at its path; pushing again would bring it twice.
+      RECEIVED_THEN_AWAY = "the push landed, but the notebook has since been moved from its path " \
+                           "on the serving machine - put it back, and do not push again"
+
       # The subset of `ROUTES` that is not `GET`, checked by `#handle`
       # before the `GET`-only gate runs. Two, today: `POST /session`
       # (#437) mints a cookie and writes nothing to `@database`; `POST
@@ -402,6 +414,7 @@ module Burl
       private def handle(context : HTTP::Server::Context) : Nil
         # Read back by the rescue below (`#replaced?`).
         refused_before = @database.commits_refused
+        away_before = @database.commits_refused_away
         request = context.request
         path = request.path
 
@@ -490,6 +503,8 @@ module Burl
           # written into it. The reason is the one thing the person at the
           # other end can act on.
           refuse(context, 409, REPLACED_ON_DISK) rescue nil
+        elsif away?(ex, away_before)
+          refuse(context, 409, NOT_AT_PATH) rescue nil
         else
           refuse(context, 500, "the host could not answer that") rescue nil
         end
@@ -505,6 +520,16 @@ module Burl
         return true if ex.is_a?(ReplacedRefused)
         return false unless ex.is_a?(SQLite3::Exception) && refused_before
         @database.commits_refused != refused_before
+      end
+
+      # Whether `ex` is the served notebook being away from its path: a
+      # `PathEmptyRefused`, or a SQLite failure while the commit hook
+      # refused a COMMIT for it since `away_before` was read, which a raw
+      # write sees as a bare "constraint failed", as `#replaced?` argues.
+      private def away?(ex : Exception, away_before : Int64?) : Bool
+        return true if ex.is_a?(PathEmptyRefused)
+        return false unless ex.is_a?(SQLite3::Exception) && away_before
+        @database.commits_refused_away != away_before
       end
 
       # Whether `context` carries a cookie `@gate` minted -- the one
@@ -752,12 +777,18 @@ module Burl
         # means it landed in the notebook the host opened, so the answer
         # says that, rather than the plain refusal `#handle` would give.
         refused_before = @database.commits_refused
+        away_before = @database.commits_refused_away
         begin
           @database.save unless result.nothing_to_do
         rescue ex
-          raise ex unless replaced?(ex, refused_before)
+          answer = if replaced?(ex, refused_before)
+                     RECEIVED_THEN_REPLACED
+                   elsif away?(ex, away_before)
+                     RECEIVED_THEN_AWAY
+                   end
+          raise ex unless answer
           log("error #{ex.class}: #{ex.message}")
-          return refuse(context, 409, RECEIVED_THEN_REPLACED)
+          return refuse(context, 409, answer)
         end
         log("200 #{RECEIVE_ROUTE} (#{result.nothing_to_do ? "nothing to do" : "#{result.conflict_count} conflict(s)"})")
 

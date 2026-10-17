@@ -2580,3 +2580,50 @@ describe "a host whose notebook was replaced, answering an unrelated failure" do
     end
   end
 end
+
+# burl-ff's pass on lane-awaysave, W3: a notebook moved away from its path
+# is a transient state, not a replacement. The commit hook refuses the
+# drain's adoption there too, and the host used to read that refusal as a
+# replacement and answer "replaced on disk - reopen it".
+describe "a host receiving into a notebook that is not at its path" do
+  it "refuses a push that arrives while the notebook is away, saying to try again later" do
+    with_receiving_host do |home, host, gate|
+      upload = related_upload(home)
+      away = "#{home.path}.away"
+      File.rename(home.path, away)
+      begin
+        response = HTTP::Client.post("#{host.base_url}#{Burl::Serve::Host::RECEIVE_ROUTE}",
+          headers: HTTP::Headers{Burl::Serve::Host::CODE_HEADER => gate.code}, body: upload)
+        response.status_code.should eq(409)
+        response.body.should eq("#{Burl::Serve::Host::NOT_AT_PATH}\n")
+      ensure
+        File.rename(away, home.path)
+      end
+      sent_back_count(home.path).should eq(0)
+    end
+  end
+
+  it "says a push landed when the notebook moves away after it committed" do
+    with_receiving_host do |home, host, gate|
+      upload = related_upload(home)
+      away = "#{home.path}.away"
+      moved = false
+      Burl::Database.after_import_for_spec = -> do
+        File.rename(home.path, away)
+        moved = true
+        nil
+      end
+      begin
+        response = HTTP::Client.post("#{host.base_url}#{Burl::Serve::Host::RECEIVE_ROUTE}",
+          headers: HTTP::Headers{Burl::Serve::Host::CODE_HEADER => gate.code}, body: upload)
+        moved.should be_true # the hook ran, between the commit and the save
+        response.status_code.should eq(409)
+        response.body.should eq("#{Burl::Serve::Host::RECEIVED_THEN_AWAY}\n")
+      ensure
+        Burl::Database.after_import_for_spec = nil
+        File.rename(away, home.path) if File.exists?(away)
+      end
+      sent_back_count(home.path).should eq(1)
+    end
+  end
+end

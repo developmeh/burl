@@ -255,7 +255,7 @@ describe Burl::Database do
       db = Burl::Database.create(path)
       begin
         File.delete(path)
-        expect_raises(Burl::Database::NotFoundError, path) { db.save }
+        expect_raises(Burl::PathEmptyRefused, path) { db.save }
       ensure
         db.close
         File.delete(path) if File.exists?(path)

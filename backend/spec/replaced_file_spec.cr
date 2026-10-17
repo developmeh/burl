@@ -143,15 +143,18 @@ describe "a notebook replaced on disk" do
       db = Burl::Database.create(path)
       begin
         File.rename(path, "#{path}.away")
-        refused? { Burl::Notes.new(db.db).create(nil, "while-away") }.should be_false
+        # Refused while away, but not as replaced (lane-awaysave: the
+        # commit would land in the old path's WAL).
+        expect_raises(Burl::PathEmptyRefused) { Burl::Notes.new(db.db).create(nil, "while-away") }
         db.replaced?.should be_false
         File.rename("#{path}.away", path)
         db.replaced?.should be_false
+        refused? { Burl::Notes.new(db.db).create(nil, "back") }.should be_false
         refused? { db.save }.should be_false
       ensure
         db.close
       end
-      titles_after_close(path).should eq(["while-away"])
+      titles_after_close(path).should eq(["back"])
     end
   end
 end
@@ -417,6 +420,64 @@ describe "a pool that grows while nothing is at the notebook's path" do
         FileUtils.rm_rf("#{path}.away")
       end
       titles_after_close(path).should eq(["after", "kept"])
+    end
+  end
+end
+
+# lane-awaysave, on BUG note 666's backlog: a notebook moved away is still
+# open, and SQLite keeps writing through the descriptors it holds. The
+# main file's follows the move; `<path>-wal` is the old path's, so a commit
+# landed there and the moved file never had it, and `#save` then raised
+# `NotFoundError`, which no rescue in the window catches.
+describe "a notebook that is not at its path" do
+  it "refuses a write and a save, puts nothing in the old path's WAL, and takes both once it is back" do
+    with_scratch_path do |path|
+      db = Burl::Database.create(path)
+      begin
+        Burl::Notes.new(db.db).create(nil, "kept")
+        db.save
+        wal_bytes(path).should eq(0)
+        File.rename(path, "#{path}.away")
+
+        expect_raises(Burl::PathEmptyRefused) { Burl::Notes.new(db.db).create(nil, "while away") }
+        # A raw write never passes `WriteTransaction`; the commit hook
+        # refuses it.
+        # Counted as away, not as replaced, so a caller that reads the count
+        # can tell a transient move from a replacement (W3).
+        hook_refusals = db.commits_refused
+        away_refusals = db.commits_refused_away
+        refused? { db.db.exec("UPDATE notes SET title = 'raw while away' WHERE title = 'kept'") }.should be_true
+        db.commits_refused_away.should eq(away_refusals + 1)
+        db.commits_refused.should eq(hook_refusals)
+        expect_raises(Burl::PathEmptyRefused) { db.save }
+        wal_bytes(path).should eq(0)
+        File.exists?(path).should be_false
+        db.replaced?.should be_false
+
+        File.rename("#{path}.away", path)
+        refused? { Burl::Notes.new(db.db).create(nil, "after") }.should be_false
+        refused? { db.save }.should be_false
+      ensure
+        db.close
+        FileUtils.rm_rf("#{path}.away")
+      end
+      titles_after_close(path).should eq(["after", "kept"])
+    end
+  end
+
+  it "refuses a save of a notebook deleted from its path" do
+    with_scratch_path do |path|
+      db = Burl::Database.create(path)
+      begin
+        Burl::Notes.new(db.db).create(nil, "kept")
+        db.save
+        File.delete(path)
+        expect_raises(Burl::PathEmptyRefused) { db.save }
+        expect_raises(Burl::PathEmptyRefused) { db.compact! }
+        File.exists?(path).should be_false
+      ensure
+        db.close
+      end
     end
   end
 end
