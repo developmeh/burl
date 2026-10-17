@@ -508,7 +508,7 @@ module Burl
       # many backticks as opened it, so a note containing a fenced code
       # block -- which, in a markdown notebook, is most of them -- would
       # otherwise terminate the recovered buffer early and silently.
-      private def self.fence_for(text : String) : String
+      def self.fence_for(text : String) : String
         longest = 0
         run = 0
         text.each_char do |char|

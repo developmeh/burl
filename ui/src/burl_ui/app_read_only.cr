@@ -175,14 +175,15 @@ module Burl
       # write anyway; this is so the screen never shows an edit the file
       # does not have. An archived note says so in the footer with
       # `verb`. A held file is silent, as every held write is (Open 360,
-      # Paul: "silently ignored").
+      # Paul: "silently ignored"), and so is a notebook replaced on disk
+      # (plan 285, A1).
       private def gesture_refused?(verb : String) : Bool
         if archived_selection?
           title = @tree.selected_row.try(&.item.title) || ""
           say_refusal!(Footer.archived_refused(verb, title))
           true
         else
-          held_elsewhere?
+          held_elsewhere? || replaced_on_disk?
         end
       end
 

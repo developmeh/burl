@@ -162,6 +162,16 @@ module Burl
         "waiting #{seconds} s"
       end
 
+      # The save zone's line for a notebook replaced on disk, until a
+      # reopen, and the same line naming the folder the unsaved text went
+      # to. Paul approved both words on plan 285's replaced-notebook
+      # footer review (2026-10-17).
+      REPLACED_ON_DISK = "replaced on disk - reopen to edit"
+
+      def self.replaced_kept(folder : String) : String
+        "replaced on disk - unsaved text kept in #{folder} - reopen to edit"
+      end
+
       KB = 1024_i64
       MB = 1024_i64 * 1024
       GB = 1024_i64 * 1024 * 1024

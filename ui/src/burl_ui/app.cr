@@ -1662,6 +1662,8 @@ module Burl
         # ...and the held-open count and probe (plan note 284, slice 4),
         # which describe the file being left as much as these do.
         reset_held_state!
+        # ...and whether that file was replaced on disk.
+        reset_replaced_state!
         # Whether *this* file's shaders may run, and whether to offer
         # (ADR-0023 §5, ticket #124). Here for the same reason
         # `#record_recent_database!` below is: this is the one choke
@@ -2207,6 +2209,8 @@ module Burl
       @quit_kept = false
 
       private def keep_edits_for_quit : Bool
+        # Already kept, in a file, when the replacement was seen.
+        return true if replaced_on_disk?
         case @mode
         when Mode::Rename then write_rename!
         when Mode::EditGuidance
@@ -2218,7 +2222,7 @@ module Burl
         commit_table_cell! if table_cell_focused?
         flush_body! if @body_autosaver.dirty?
         true
-      rescue Burl::NewerFileRefused | Burl::HeldElsewhereRefused | Burl::ReadOnly::Refused
+      rescue Burl::NewerFileRefused | Burl::HeldElsewhereRefused | Burl::ReadOnly::Refused | Burl::ReplacedRefused
         true
       rescue Burl::WriteRefused | Burl::Database::CheckpointBusy
         note_write_refused!
@@ -2296,7 +2300,7 @@ module Burl
         # compaction this would collide with. `Database#save`/`#compact!`
         # refuse it themselves; this spares the whole garbage walk that
         # would come first.
-        if @settings.save_on_close && db_on_disk? && !held_elsewhere?
+        if @settings.save_on_close && db_on_disk? && !held_elsewhere? && !replaced_on_disk?
           begin
             if @db.needs_compaction?(walk: true)
               @db.compact!
@@ -2588,6 +2592,7 @@ module Burl
       # rather than guess.
       def dirty_needs_save? : Bool
         return false unless db_on_disk?
+        return false if replaced_on_disk?
         @tail_autosaver.dirty? || @db.unflushed?
       end
 
@@ -4904,6 +4909,14 @@ module Burl
         Burl::WriteTransaction.with_busy_timeout(0) { update_in_frame }
       end
 
+      # `#poll_replaced_on_disk!`, then the editors close once their text
+      # is kept, and `#editor_refused?` keeps the doors shut after. Here
+      # because `@mode` is written only in this file (`checks.burl-seams`).
+      private def notice_replaced_on_disk! : Nil
+        poll_replaced_on_disk!
+        @mode = Mode::Tree if replaced_on_disk? && @mode.in?(Mode::Rename, Mode::EditGuidance, Mode::EditBody)
+      end
+
       private def update_in_frame : Nil
         @frame += 1
         @elapsed += frame_seconds
@@ -4916,6 +4929,9 @@ module Burl
         # freed, and becomes writable here, before this frame reads or
         # dispatches anything -- so the whole frame agrees on which it is.
         poll_held_elsewhere!
+        # A notebook replaced on disk is seen here too, for the same reason
+        # (`app_replaced.cr`).
+        notice_replaced_on_disk!
         close_discovery_if_shut!
         # A shown reference owns the keyboard (ADR-0041 §2). An overlay
         # opened over it -- Settings, the view menu, the File menu --
@@ -5030,7 +5046,8 @@ module Burl
       end
 
       # Whether the editor may not open on the selected note: it is
-      # archived (#538), or another process holds the file (Open 360).
+      # archived (#538), another process holds the file (Open 360), or the
+      # file was replaced on disk (plan 285, A1).
       # **The one predicate for "read-only" as the editor means it**, asked
       # by the tree's refusal (`#sync_body_to_selection!`) and by a follow
       # that would enter the editor at a line (`#follow_to_line!`), so the
@@ -5038,7 +5055,7 @@ module Burl
       # `#read_only?`) is not in it: that one lets the editor open and
       # refuses each write with a flash, which is its own design.
       private def editor_refused? : Bool
-        archived_selection? || held_elsewhere?
+        archived_selection? || held_elsewhere? || replaced_on_disk?
       end
 
       # The pane row, laid out by Clay, and the five ivars that are now
@@ -5654,6 +5671,9 @@ module Burl
       # `Burl::Cli.run` gives about its own: a nil dereference in here is
       # a bug in burl and has to stay loud.
       private def write_to_database!(dt : Float64) : Nil
+        # A replaced notebook takes no writes, and its unwritten text was
+        # kept when the replacement was seen (`#keep_unwritten_edits!`).
+        return if replaced_on_disk?
         # Both ticks first, ahead of the gate, for the reason above. The
         # tail one keeps the `unless saving?` it always had: while an
         # announced save is outstanding the autosaver is still dirty and
@@ -5824,9 +5844,9 @@ module Burl
         # an identity and renaming the row changes nothing.
         return if row.item.archived?
         # Open 360: and the whole file is, while another process holds its
-        # lock. Refused here for the archived arm's reason -- the rename
+        # lock or once it was replaced on disk. Refused here for the archived arm's reason -- the rename
         # would be typed in memory before any write was asked for.
-        return if held_elsewhere?
+        return if held_elsewhere? || replaced_on_disk?
         @mode = Mode::Rename
         # Arrives selected, so the first keystroke replaces it -- which
         # is what a double-click rename needed and what raygui's box
