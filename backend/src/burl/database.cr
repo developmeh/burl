@@ -14,6 +14,7 @@ require "./notes"
 require "./merkle"
 require "./write_transaction"
 require "./main_file"
+require "./connection_setup"
 require "./migrate"
 require "./schema_knowledge"
 require "./device_id"
@@ -333,6 +334,24 @@ module Burl
       @held_key = @in_memory ? nil : self.class.file_key(@path)
       if key = @held_key
         @@held_mutex.synchronize { (@@held_files[key] ||= [] of Database) << self }
+        # crystal-db opens every new connection by path. If another file
+        # has been renamed onto `@path`, the new connection is on that
+        # file and the key no longer names everything this pool holds, so
+        # the key is let go. The stat comes just after the open, so a
+        # rename landing between the two also lets go: the wrong way to
+        # err would be keeping a key whose inode can be freed and reused.
+        #
+        # Only a file that is there and different lets go. Nothing at the
+        # path means a rename away that has not come back yet. A new
+        # connection never sees that, since SQLite creates the file it
+        # opens, but the step also re-runs over idle connections whenever
+        # a hook is installed again. A key let go then would stay gone,
+        # and `.database_file?` would open and close a descriptor on the
+        # notebook, dropping SQLite's lock (`connection_setup_spec.cr`).
+        ConnectionSetup.set(@db, "held-key") do
+          now = self.class.file_key(@path)
+          release_held_key if now && now != key
+        end
       end
     end
 
@@ -342,12 +361,17 @@ module Burl
     # drop SQLite's SHARED lock, for `#with_exclusive_file`'s reason
     # (`shared_lock_spec.cr`).
     #
-    # A holder counts only while its pool has a connection open. A pool
-    # closed without `#close` (`db.db.close`) has let go of the file, and
-    # the inode can then belong to a new file, which must not be taken for
-    # a notebook. Holding the `Database` here keeps an unclosed one from
-    # being collected, so its connection stays open and the answer stays
-    # true for as long as the lock is really held.
+    # A holder counts only while its pool has a connection open, and only
+    # while its key still names a file every connection is on. An open
+    # connection is not enough on its own: crystal-db reconnects by path,
+    # so after a rename onto the path a pool can count a connection on the
+    # replacement while the key's inode has been freed, and the next file
+    # created can be given that inode. `#initialize`'s "held-key" step lets
+    # the key go when a new connection lands elsewhere (`shared_lock_spec.cr`,
+    # "does not count a stranger file as held ..."). A pool closed without
+    # `#close` (`db.db.close`) has no connection, so it does not count
+    # either. Holding the `Database` here keeps an unclosed one from being
+    # collected while it is counted.
     @@held_files = {} of {UInt64, UInt64} => Array(Database)
     @@held_mutex = Mutex.new
     @held_key : {UInt64, UInt64}? = nil
@@ -366,6 +390,12 @@ module Burl
         @@held_files.delete(key) if holders.empty?
         !holders.empty?
       end
+    end
+
+    # Whether this database still holds the key it took at open: false
+    # in memory, once closed, and once the "held-key" step has let it go.
+    def holding? : Bool
+      !@held_key.nil?
     end
 
     private def release_held_key : Nil
@@ -675,6 +705,7 @@ module Burl
           # keyed, so a process opening many `.burl` files in turn -- or a
           # spec suite opening thousands -- does not grow that table forever.
           SchemaKnowledge.forget(@db)
+          ConnectionSetup.forget(@db)
           release_held_key
         end
       end
@@ -2989,7 +3020,7 @@ module Burl
                    "&initial_pool_size=1&max_pool_size=1&max_idle_pool_size=1")
       begin
         unless checkpoint_on_close
-          db.setup_connection do |conn|
+          ConnectionSetup.set(db, "no-checkpoint-on-close") do |conn|
             code = LibSQLite3.db_config(conn.as(SQLite3::Connection).to_unsafe,
               SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, 1, Pointer(Int32).null)
             raise SQLite3::Exception.new(conn.as(SQLite3::Connection).to_unsafe) unless code.zero?
@@ -2998,6 +3029,7 @@ module Burl
         db.exec "PRAGMA query_only = 1" if query_only
       rescue ex
         db.close
+        ConnectionSetup.forget(db)
         raise ex
       end
       new(path, db)
@@ -3060,6 +3092,7 @@ module Burl
         # built: `.open`/`.create` are the only callers and neither has a
         # handle to close.
         db.close
+        ConnectionSetup.forget(db)
         raise ex
       end
       db

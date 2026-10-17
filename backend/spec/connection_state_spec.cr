@@ -254,50 +254,54 @@ describe Burl::ConnectionState do
     it "still returns a state, with the reads that raised named" do
       with_scratch_path do |path|
         db = Burl::Database.create(path)
-        opened = db.opened_inode.not_nil!
+        begin
+          opened = db.opened_inode.not_nil!
 
-        File.write("#{path}.replacement", "not a burl at all")
-        File.rename("#{path}.replacement", path)
-        db.db.close
+          File.write("#{path}.replacement", "not a burl at all")
+          File.rename("#{path}.replacement", path)
+          db.db.close
 
-        state = Burl::ConnectionState.of(db)
+          state = Burl::ConnectionState.of(db)
 
-        # The plain fields are ivars and survive.
-        state.path.should eq(path)
-        state.opened_inode.should eq(opened)
-        state.saves_issued.should be > 0
+          # The plain fields are ivars and survive.
+          state.path.should eq(path)
+          state.opened_inode.should eq(opened)
+          state.saves_issued.should be > 0
 
-        # The queried ones are nil AND named. Either alone is
-        # ambiguous -- a nil could be a database with nothing to report.
-        state.data_version.should be_nil
-        state.page_count.should be_nil
-        state.user_version.should be_nil
-        state.schema_cookie.should be_nil
-        state.freelist_bytes.should be_nil
-        state.garbage_bytes.should be_nil
-        state.reclaimable_bytes.should be_nil
-        %w[data_version page_count freelist_count schema_cookie
-          user_version freelist_bytes garbage_bytes].each do |name|
-          state.unreadable.should contain(name)
+          # The queried ones are nil AND named. Either alone is
+          # ambiguous -- a nil could be a database with nothing to report.
+          state.data_version.should be_nil
+          state.page_count.should be_nil
+          state.user_version.should be_nil
+          state.schema_cookie.should be_nil
+          state.freelist_bytes.should be_nil
+          state.garbage_bytes.should be_nil
+          state.reclaimable_bytes.should be_nil
+          %w[data_version page_count freelist_count schema_cookie
+            user_version freelist_bytes garbage_bytes].each do |name|
+            state.unreadable.should contain(name)
+          end
+
+          # `PRAGMA page_size` is the one query that answers anyway --
+          # SQLite hands back the compile-time default without needing the
+          # file. Asserted rather than tidied away, because a reader who
+          # expects every number to be gone would otherwise read this one
+          # as the file still being fine.
+          state.page_size.should eq(4096_i64)
+          state.unreadable.should_not contain("page_size")
+
+          # The filesystem is still readable, so those reads are not in the
+          # list -- which is what stops `unreadable` degenerating into
+          # "everything, whenever anything fails".
+          state.file_bytes.should eq(File.size(path).to_i64)
+          state.unreadable.should_not contain("file_bytes")
+
+          # ...and the inode comparison names what happened, which is the
+          # whole point of having it beside the failed reads.
+          state.inode_replaced?.should be_true
+        ensure
+          db.close
         end
-
-        # `PRAGMA page_size` is the one query that answers anyway --
-        # SQLite hands back the compile-time default without needing the
-        # file. Asserted rather than tidied away, because a reader who
-        # expects every number to be gone would otherwise read this one
-        # as the file still being fine.
-        state.page_size.should eq(4096_i64)
-        state.unreadable.should_not contain("page_size")
-
-        # The filesystem is still readable, so those reads are not in the
-        # list -- which is what stops `unreadable` degenerating into
-        # "everything, whenever anything fails".
-        state.file_bytes.should eq(File.size(path).to_i64)
-        state.unreadable.should_not contain("file_bytes")
-
-        # ...and the inode comparison names what happened, which is the
-        # whole point of having it beside the failed reads.
-        state.inode_replaced?.should be_true
       end
     end
   end

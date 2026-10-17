@@ -1,5 +1,6 @@
 require "db"
 require "sqlite3"
+require "./connection_setup"
 
 # `sqlite3_update_hook` fires once per row a statement inserts, updates
 # or deletes, at the moment it happens, on the connection it happens on;
@@ -190,28 +191,26 @@ module Burl
 
     # Arms every connection this pool hands out, now and later.
     #
-    # `DB::Database#setup_connection` is crystal-db's own per-connection
-    # hook and is the only place that sees a physical connection being
-    # built -- the pool opens them lazily, so installing on whatever is
-    # checked out at open time would arm one of them and miss the rest.
+    # crystal-db's per-connection hook (`ConnectionSetup`) is the only
+    # place that sees a physical connection being built -- the pool opens
+    # them lazily, so installing on whatever is checked out at open time
+    # would arm one of them and miss the rest.
     def self.install(db : DB::Database) : Nil
       return unless @@enabled
-      db.setup_connection { |conn| arm(conn) }
+      ConnectionSetup.set(db, "write-audit") { |conn| arm(conn) }
     end
 
     # The same, composed with a second per-connection step (Open 360's
     # `PRAGMA query_only`), and installed whether or not the audit is
     # armed -- because the second step is not optional.
     #
-    # **Composed rather than installed beside, because crystal-db has one
-    # hook and `#setup_connection` REPLACES it** (`@setup_connection =
-    # proc`). A second install would silently disarm the audit; one
-    # installed before this would be silently removed by it. It also
+    # Set under the same name as `.install(db)`, so installing again with
+    # another step replaces the first rather than running both. The hook
     # re-runs on the pool's *idle* connections, which is what lets
-    # `Database#upgrade_if_free!` flip them in place.
+    # `Database#upgrade_if_free!` flip them in place (`ConnectionSetup`).
     def self.install(db : DB::Database, &step : DB::Connection -> Nil) : Nil
       armed = @@enabled
-      db.setup_connection do |conn|
+      ConnectionSetup.set(db, "write-audit") do |conn|
         arm(conn) if armed
         step.call(conn)
         nil
