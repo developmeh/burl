@@ -341,4 +341,111 @@ describe "the Serve panel's live listing and this machine's host key" do
       end
     end
   end
+
+  # BUG DISCKEY, item 1. A key replaced while the panel is open: the
+  # listing built to hide the old one is rebuilt to hide the new one.
+  it "hides the new key when this machine's key is replaced while the panel is open" do
+    with_config_home do
+      old = Burl::Serve::HostKey.load.fingerprint
+      with_app do |db, notes|
+        app = Burl::UI::App.new(notes, db)
+        built = recording_listings(app)
+        app.spec_step("serve")
+        app.tend_discovery!
+        built.map(&.[0]).should eq([old])
+
+        File.delete(Burl::Serve::HostKey.path)
+        replaced = Burl::Serve::HostKey.load.fingerprint
+        replaced.should_not eq(old)
+        app.tend_discovery!
+        built.map(&.[0]).should eq([old, replaced])
+        built[0][1].closed?.should be_true
+        app.disc_source.should be(built[1][1])
+
+        app.tend_discovery!
+        built.size.should eq(2)
+      end
+    end
+  end
+
+  # The control for the cheap check: a key file rewritten with the same
+  # key (a new inode, so it is re-read) keeps the listing, and so does a
+  # key file deleted while a server may still hold the key in memory.
+  it "keeps the listing when the key file changes but the key does not" do
+    with_config_home do
+      key = Burl::Serve::HostKey.load
+      with_app do |db, notes|
+        app = Burl::UI::App.new(notes, db)
+        built = recording_listings(app)
+        app.spec_step("serve")
+        app.tend_discovery!
+
+        path = Burl::Serve::HostKey.path
+        File.delete(path)
+        File.write(path, key.hex + "\n")
+        app.tend_discovery!
+        built.size.should eq(1)
+
+        File.delete(path)
+        app.tend_discovery!
+        built.size.should eq(1)
+        app.disc_source.should be(built[0][1])
+      end
+    end
+  end
+
+  # What makes the check cheap: a frame reads the key only when the
+  # file's inode or mtime moved. A new key written into the same inode
+  # with its mtime put back is not read; touching the mtime reads it.
+  it "reads the key only when the key file's inode or mtime moves" do
+    with_config_home do
+      old = Burl::Serve::HostKey.load.fingerprint
+      with_app do |db, notes|
+        app = Burl::UI::App.new(notes, db)
+        built = recording_listings(app)
+        app.spec_step("serve")
+        app.tend_discovery!
+
+        path = Burl::Serve::HostKey.path
+        mtime = File.info(path).modification_time
+        other = Burl::Serve::HostKey.generate
+        File.open(path, "r+") { |file| file.truncate(0); file.puts(other.hex) }
+        File.utime(mtime, mtime, path)
+        app.tend_discovery!
+        built.map(&.[0]).should eq([old])
+
+        File.touch(path, mtime + 1.second)
+        app.tend_discovery!
+        built.map(&.[0]).should eq([old, other.fingerprint])
+      end
+    end
+  end
+
+  # `HostKey.load` writes in place: it truncates, then writes. A frame
+  # between the two sees an empty file, and the write that follows
+  # usually lands in the same mtime tick, on the same inode. The size
+  # moves, so the key is still read.
+  it "reads a key that fills an empty key file within one mtime tick" do
+    with_config_home do
+      old = Burl::Serve::HostKey.load.fingerprint
+      with_app do |db, notes|
+        app = Burl::UI::App.new(notes, db)
+        built = recording_listings(app)
+        app.spec_step("serve")
+        app.tend_discovery!
+
+        path = Burl::Serve::HostKey.path
+        File.open(path, "r+", &.truncate(0))
+        tick = File.info(path).modification_time
+        app.tend_discovery!
+        built.map(&.[0]).should eq([old])
+
+        other = Burl::Serve::HostKey.generate
+        File.open(path, "r+", &.puts(other.hex))
+        File.utime(tick, tick, path)
+        app.tend_discovery!
+        built.map(&.[0]).should eq([old, other.fingerprint])
+      end
+    end
+  end
 end
