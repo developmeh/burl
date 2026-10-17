@@ -24,9 +24,11 @@
 #
 #     burl-discover397 advertise NAME PORT [--fingerprint=SHA256:...]
 #     burl-discover397 browse [SECONDS]
+#     burl-discover397 watch SECONDS [--own=FP] [--recent=HOST:PORT:NAME]...
+#                            [--recent-file=PATH] [--known-hosts=PATH]
 #
-# Nothing here opens a `.burl`, and nothing here is reachable from
-# `burl-ui`, `burl-backend` or `burl-mcp`.
+# `watch` runs the `Lister` the Serve panel reads and prints a line each
+# time what it would draw changes. Nothing here opens a `.burl`.
 #
 # ## The two-machine procedure, which is the part no namespace replaces
 #
@@ -43,15 +45,12 @@
 #     No `shards install` and no nix. If `crystal` is missing on the
 #     second machine, `nix shell nixpkgs#crystal` is enough.
 #
-#  2. On the host, note the fingerprint burl already prints and start the
-#     real server, then advertise beside it:
+#  2. On the host, start the real server on a LAN address. It advertises
+#     itself from then until it stops:
 #
-#         burl-backend serve notes.burl --listen=0.0.0.0
-#         /tmp/burl-discover397 advertise "$(hostname)" 7373 --fingerprint=SHA256:...
+#         burl-backend serve notes.burl --bind=0.0.0.0
 #
-#     The two are separate processes on purpose: this prototype is not
-#     wired into the serve path, and running them by hand is what keeps
-#     that true while still producing the thing being tested.
+#     `advertise` still exists, for a host that has no burl to serve.
 #
 #  3. On the client:
 #
@@ -102,6 +101,9 @@
 #     precisely why step 4 exists.
 require "option_parser"
 require "../src/burl/discovery"
+# Stdlib-only like the discovery tree, so the prototype still builds with
+# no shards: the pin file's own reader, for `watch --known-hosts`.
+require "../src/burl/serve/known_hosts"
 
 module Burl::Discovery::Prototype
   def self.run(argv : Array(String), stdout : IO = STDOUT, stderr : IO = STDERR) : Int32
@@ -109,6 +111,7 @@ module Burl::Discovery::Prototype
     case verb
     when "advertise" then advertise(argv[1..], stdout, stderr)
     when "browse"    then browse(argv[1..], stdout, stderr)
+    when "watch"     then watch(argv[1..], stdout, stderr)
     else
       stderr.puts(USAGE)
       1
@@ -129,6 +132,7 @@ module Burl::Discovery::Prototype
   USAGE = <<-TEXT
     burl-discover397 advertise NAME PORT [--fingerprint=SHA256:...]
     burl-discover397 browse [SECONDS]
+    burl-discover397 watch SECONDS [--own=FP] [--recent=HOST:PORT:NAME]... [--recent-file=PATH] [--known-hosts=PATH]
 
   A prototype for ticket #397.  Advertises or browses `_burl._tcp.local`
   and does nothing else -- it opens no database and starts no server.
@@ -176,13 +180,15 @@ module Burl::Discovery::Prototype
 
   private def self.browse(argv : Array(String), stdout : IO, stderr : IO) : Int32
     seconds = (argv[0]?.try(&.to_f?) || 3.0)
-    result = Browser.new(log: stderr).browse(timeout: seconds.seconds)
-    stdout.puts("#{result.packets} packet(s) seen, #{result.refusals} refused")
-    if result.adverts.empty?
+    browser = Browser.new(log: stderr)
+    adverts, heard_self = browse_once(browser, seconds.seconds)
+    stdout.puts("#{browser.packets} packet(s) seen, #{browser.refusals} refused, " \
+                "own question #{heard_self ? "heard" : "NOT heard (inbound mDNS filtered?)"}")
+    if adverts.empty?
       stdout.puts("no _burl._tcp instance answered")
       return 1
     end
-    result.adverts.each do |advert|
+    adverts.each do |advert|
       stdout.puts("#{advert.display_name}  #{advert.base_url}")
       stdout.puts("  instance:    #{advert.service_instance}")
       stdout.puts("  fingerprint: #{advert.fingerprint || "(not advertised)"}")
@@ -191,6 +197,83 @@ module Burl::Discovery::Prototype
       stdout.puts("  a fingerprint here is a hint.  Trust is still GET /host behind the")
       stdout.puts("  code, checked against known_hosts.")
     end
+    0
+  end
+
+  # One question and its answers: opens, asks, collects for `timeout`,
+  # closes. Keyed on the instance name, so a responder that answers and
+  # announces is one entry.
+  private def self.browse_once(browser : Browser, timeout : Time::Span) : {Array(Advert), Bool}
+    browser.open
+    begin
+      browser.ask
+      adverts = [] of Advert
+      seen = Set(String).new
+      deadline = Time.instant + timeout
+      while (left = deadline - Time.instant) > Time::Span.zero
+        heard = browser.receive(left)
+        next unless heard
+        next if heard.advert.withdrawn?
+        adverts << heard.advert if seen.add?(heard.advert.service_instance)
+      end
+      {adverts, browser.heard_self?}
+    ensure
+      browser.close
+    end
+  end
+
+  # Prints `state=<State> rows=<n>` and one indented line per row each
+  # time either changes, then exits after SECONDS. The namespace harness
+  # reads these lines.
+  private def self.watch(argv : Array(String), stdout : IO, stderr : IO) : Int32
+    own = nil.as(String?)
+    known = nil.as(String?)
+    recent = [] of Lister::Recent
+    rest = [] of String
+    OptionParser.parse(argv.dup) do |parser|
+      parser.on("--own=FP", "this machine's fingerprint, hidden from the list") { |v| own = v }
+      parser.on("--recent=HOST:PORT:NAME", "a recent host to probe by address") do |v|
+        host, port, name = v.split(':', 3)
+        recent << Lister::Recent.new(host, port.to_u16, name, Time.utc)
+      end
+      parser.on("--recent-file=PATH", "a recent_hosts file, read as the panel reads it") do |v|
+        recent.concat(Lister::Recent.read(v))
+      end
+      parser.on("--known-hosts=PATH", "pins to give recent hosts their fingerprints") { |v| known = v }
+      parser.unknown_args { |args| rest = args }
+    end
+    # Through `KnownHosts.fingerprint_for`, the lookup the panel's
+    # `RecentHosts.recent` uses, so the namespace harness merges a recent
+    # host with its LAN row by the same parse.
+    if path = known
+      recent = recent.map do |r|
+        r.copy_with(fingerprint: Burl::Serve::KnownHosts.fingerprint_for(r.host, path) || r.fingerprint)
+      end
+    end
+    seconds = rest[0]?.try(&.to_f?) || 10.0
+    lister = Lister.new(recent, own, stderr)
+    last = ""
+    started = Time.instant
+    deadline = started + seconds.seconds
+    while Time.instant < deadline
+      snapshot = lister.snapshot
+      text = String.build do |io|
+        io << "state=" << snapshot.state << " rows=" << snapshot.rows.size << '\n'
+        snapshot.rows.sort_by(&.name).each do |row|
+          io << "  " << row.name << " (" << row.suffix << ") " << row.base_url
+          # By name: a flags enum with every flag set prints as `All`.
+          sources = [row.sources.lan? ? "Lan" : nil, row.sources.recent? ? "Recent" : nil].compact.join('|')
+          io << " sources=" << sources << " misses=" << row.misses << '\n'
+        end
+      end
+      unless text == last
+        stdout.print("t=#{(Time.instant - started).total_seconds.round(1)} #{text}")
+        stdout.flush
+        last = text
+      end
+      sleep 0.1.seconds
+    end
+    lister.close
     0
   end
 

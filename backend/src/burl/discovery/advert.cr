@@ -1,5 +1,6 @@
 require "./name"
 require "./message"
+require "./listing"
 
 module Burl
   module Discovery
@@ -106,11 +107,14 @@ module Burl
       getter addresses : Array(String)
       getter display_name : String
       getter fingerprint : String?
+      # The PTR record's TTL. Zero only in a goodbye (RFC 6762 §10.1).
+      getter ttl : UInt32
 
       def initialize(@instance : String, @host : String, @port : UInt16,
                      @addresses : Array(String) = [] of String,
                      display_name : String? = nil,
-                     @fingerprint : String? = nil)
+                     @fingerprint : String? = nil,
+                     @ttl : UInt32 = Responder::TTL)
         @display_name = self.class.legible!(display_name || @instance)
         raise Refused.new("an advert has no port") if @port.zero?
         if fp = @fingerprint
@@ -129,6 +133,49 @@ module Burl
         # mDNS resolver the client may not have -- the whole point of the
         # A record riding along in the additional section.
         "http://#{@addresses.first? || @host}:#{@port}"
+      end
+
+      def withdrawn? : Bool
+        @ttl.zero?
+      end
+
+      # What a served notebook publishes. The instance is
+      # `<notebook> on <host> (ab12)`, and the suffix is what keeps it
+      # unique: two machines left on the NixOS default hostname `nixos`,
+      # both serving "notes", would otherwise share one instance name, and
+      # a browser keys on that name, so one of them would silently vanish
+      # (plan 411 D1b, gap E). The display name leaves the suffix out,
+      # because the list draws it from the fingerprint (frame 04).
+      def self.serving(notebook : String, hostname : String, fingerprint : String,
+                       port : UInt16, address : String) : Advert
+        suffix = Listing.suffix(fingerprint)
+        raise Refused.new("#{fingerprint.inspect} is not a SHA256 fingerprint") unless suffix && fingerprint.matches?(FINGERPRINT)
+        machine = hostname.partition('.').first
+        raise Refused.new("#{hostname.inspect} has no first label to advertise") if machine.empty?
+        label = "#{notebook} on #{machine}"
+        tail = " (#{suffix})"
+        new(
+          instance: fit(label, Name::MAX_LABEL - tail.bytesize) + tail,
+          host: "#{machine}.#{DOMAIN}",
+          port: port,
+          addresses: [address],
+          display_name: fit(label, MAX_NAME_BYTES),
+          fingerprint: fingerprint,
+        )
+      end
+
+      # The longest prefix of `text` that fits in `bytes`, cut on a
+      # character so a long notebook name never ends in half of one.
+      private def self.fit(text : String, bytes : Int32) : String
+        return text if text.bytesize <= bytes
+        String.build do |io|
+          used = 0
+          text.each_char do |char|
+            break if used + char.bytesize > bytes
+            io << char
+            used += char.bytesize
+          end
+        end
       end
 
       # The records a responder answers a `_burl._tcp` query with, in the
@@ -202,6 +249,7 @@ module Burl
           addresses: addresses,
           display_name: pairs[KEY_NAME]?,
           fingerprint: pairs[KEY_FINGERPRINT]?,
+          ttl: ptr.ttl,
         )
       end
 

@@ -9,30 +9,27 @@ module Burl
     #
     # ## Started by the same act that starts serving, or not at all
     #
-    # `#run` blocks and `#start` spawns; **neither is called from
-    # anywhere in this repository.** ADR-0034 §6 makes "nothing listens
-    # by default" a fact about which code is in which binary, and a
-    # responder is a second listening socket -- UDP, multicast-joined,
-    # answering strangers who typed nothing. Advertising is part of
-    # serving. When this stops being a prototype, a `Responder` is
-    # constructed by `Serve::Host` when it binds a non-loopback address
-    # and closed when the host closes, and there is still no path to one
-    # from `burl-ui`.
+    # A responder is a listening socket -- UDP, multicast-joined,
+    # answering strangers who typed nothing -- so ADR-0034 §6's "nothing
+    # listens by default" covers it. `Serve::Host` is the only thing that
+    # constructs one: when it serves a non-loopback address, and closed
+    # with the host. `discovery_spec.cr` asserts that no other file under
+    # `src/` names `Responder`.
     #
     # It is also why `advertise` takes an `Advert` rather than a
     # `Database`: this tree cannot open a `.burl`, so there is no version
     # of it that leaks one. Everything on the wire was chosen by the
     # caller.
     #
-    # ## What this prototype does not do, and the first one is the big one
+    # ## What this responder does not do, and the first one is the big one
     #
     #   - **No probing and no conflict defence** (RFC 6762 §8, §9). A
     #     real responder asks three times whether its name is taken
-    #     before claiming it, and defends it afterwards. Two machines
-    #     called `paul` on one segment is the ordinary case, not the
-    #     exotic one, and this prototype will happily answer for a name
-    #     another host already owns. That is the single largest gap
-    #     between this and something shippable.
+    #     before claiming it, and defends it afterwards. The fingerprint
+    #     suffix in the instance name (`Advert.serving`) makes a clash
+    #     need two machines with the same hostname, notebook name and
+    #     first four fingerprint characters. Full probing is outside D1
+    #     (plan 411).
     #   - **No known-answer suppression** (§7.1), so it answers questions
     #     a well-behaved responder would stay quiet for.
     #   - **No shared-port coexistence testing.** `SO_REUSEADDR` and
@@ -60,6 +57,8 @@ module Burl
       # §10.1: a goodbye is the same record with a TTL of zero, which
       # tells every cache to drop it now rather than in an hour.
       GOODBYE_TTL = 0_u32
+
+      ANNOUNCE_GAP = 1.second
 
       getter advert : Advert
       getter refusals : Int32 = 0
@@ -113,9 +112,16 @@ module Burl
         send(response_packet(GOODBYE_TTL))
       end
 
+      # Runs the loop in a fiber, and announces a second time a second
+      # after `#open`'s first: RFC 6762 §8.3 asks for at least two, so
+      # one lost datagram does not hide a host for an hour.
       def start : Nil
         @running = true
         spawn { run }
+        spawn do
+          sleep ANNOUNCE_GAP
+          announce if @running
+        end
       end
 
       # The loop. Every packet is decoded inside a `rescue Refused`,
