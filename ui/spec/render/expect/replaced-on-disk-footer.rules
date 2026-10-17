@@ -1,0 +1,10 @@
+# Plan 285, A1: the open notebook is replaced on disk at frame 1, with
+# nothing typed and unwritten. Paul's rulings on plan 285's
+# replaced-notebook footer review (2026-10-17): the `read-only` chip
+# where nav/src sit, and the save zone's line until a reopen.
+#
+# The line appears only once the window has seen another file at its
+# path, so it is also the proof that the replacement happened.
+mode Tree
+footer_chip read-only
+footer_save replaced on disk - reopen to edit

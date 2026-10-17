@@ -396,7 +396,9 @@ describe "two writers on one .burl" do
     # (crystal-db opens by path), the "held-key" step lets the key go. The
     # save must refuse before its prunes, whose DELETEs go through a pool
     # that is now on the replacement. The counter sits just ahead of the
-    # prunes, so a save that got as far as them has counted itself.
+    # prunes, so a save that got as far as them has counted itself. The
+    # refusal is plan 285 A1's `ReplacedRefused`, which comes first;
+    # `NoFileHeldError` is left to the in-memory case above.
     it "refuses #save after a replace, before it prunes anything" do
       with_test_db do |db|
         replacement = "#{db.path}.replacement.burl"
@@ -409,7 +411,7 @@ describe "two writers on one .burl" do
         db.holding?.should be_false
 
         issued = db.saves_issued
-        expect_raises(Burl::NoFileHeldError) { db.save }
+        expect_raises(Burl::ReplacedRefused) { db.save }
         db.saves_issued.should eq(issued)
       end
     end

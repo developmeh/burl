@@ -331,27 +331,37 @@ module Burl
       # warning -- a file can perfectly well be sitting there already,
       # and recording its inode would be recording a stranger's.
       @opened_inode = @in_memory ? nil : self.class.inode_of(@path)
-      @held_key = @in_memory ? nil : self.class.file_key(@path)
+      # Read off the descriptor SQLite opened (`MainFile.key_of`), not a
+      # `stat` of the path: a rename landing between `.connect` and here
+      # would otherwise key this handle on the replacement, and
+      # `#replaced?` would then never see the replacement it is on.
+      @held_key = @in_memory ? nil : (@db.using_connection { |conn| MainFile.key_of(conn) } || self.class.file_key(@path))
+      @opened_key = @held_key
       if key = @held_key
         @@held_mutex.synchronize { (@@held_files[key] ||= [] of Database) << self }
         # crystal-db opens every new connection by path. If another file
         # has been renamed onto `@path`, the new connection is on that
         # file and the key no longer names everything this pool holds, so
-        # the key is let go. The stat comes just after the open, so a
-        # rename landing between the two also lets go: the wrong way to
-        # err would be keeping a key whose inode can be freed and reused.
+        # the key is let go, and this notebook is marked replaced on disk
+        # (`#replaced?`). The file is the one the connection opened, read
+        # off its descriptor, so a rename between the open and this step
+        # cannot change the answer.
         #
-        # Only a file that is there and different lets go. Nothing at the
-        # path means a rename away that has not come back yet. A new
-        # connection never sees that, since SQLite creates the file it
-        # opens, but the step also re-runs over idle connections whenever
-        # a hook is installed again. A key let go then would stay gone,
-        # and `.database_file?` would open and close a descriptor on the
+        # Only where `MainFile.key_of` cannot answer is the path `stat`ed,
+        # and there only a file that is there and different counts.
+        # Nothing at the path means a rename away that has not come back
+        # yet. The step re-runs over idle connections whenever a hook is
+        # installed again, and a key let go then would stay gone:
+        # `.database_file?` would open and close a descriptor on the
         # notebook, dropping SQLite's lock (`connection_setup_spec.cr`).
-        ConnectionSetup.set(@db, "held-key") do
-          now = self.class.file_key(@path)
-          release_held_key if now && now != key
+        ConnectionSetup.set(@db, "held-key") do |conn|
+          now = MainFile.key_of(conn) || self.class.file_key(@path)
+          mark_replaced! if now && now != key
         end
+        # Every connection gets the commit hook that refuses writes once
+        # the file is replaced, the first one included (`Burl::Replacement`).
+        Replacement.watch(@db) { |save| replaced?(save) }
+        ConnectionSetup.set(@db, "replaced-guard") { |conn| Replacement.guard(@db, conn) }
       end
     end
 
@@ -375,6 +385,16 @@ module Burl
     @@held_files = {} of {UInt64, UInt64} => Array(Database)
     @@held_mutex = Mutex.new
     @held_key : {UInt64, UInt64}? = nil
+    # The key `@held_key` started as, kept after the held-key step lets
+    # that go, because `#replaced?` compares against it.
+    @opened_key : {UInt64, UInt64}? = nil
+    # Set by `#replaced_on_path?`, which the commit hook calls inside a
+    # commit, so an atomic rather than a field behind a lock.
+    @replaced = Atomic(Bool).new(false)
+    # Whether a `#replaced?` that may save has seen the replacement yet.
+    @replacement_noticed = false
+    # Set when the replacement is first seen, until `#save_original!` runs.
+    @final_save_owed = false
 
     # The device and inode at `path`, or nil if it cannot be `stat`ed.
     def self.file_key(path : String) : {UInt64, UInt64}?
@@ -427,6 +447,125 @@ module Burl
     # Answered without a `stat`, so a caller may ask every frame.
     def holding? : Bool
       !@held_key.nil?
+    end
+
+    # Has another file been put at this notebook's path since it was
+    # opened? Then every write through this handle is refused
+    # (`ReplacedRefused`), because each one could reach that file
+    # (`replaced_file_spec.cr`). Once true it stays true until a reopen,
+    # even if the original comes back: what this handle wrote meanwhile
+    # is not known to be in it.
+    #
+    # One `stat` until it is true, so a writer may ask before every
+    # commit. Nothing at the path is not a replacement: that is a rename
+    # away, and the writes still reach the original file. False in
+    # memory.
+    #
+    # The first answer of true from a caller that may save runs
+    # `#save_original!` once. The commit hook passes `save: false`: it
+    # runs inside SQLite's commit, holding the connection's mutex, so it
+    # only compares and sets a flag (`#replaced_on_path?`) and takes no
+    # lock (burl-fb's ruling, 2026-10-17).
+    def replaced?(save : Bool = true) : Bool
+      return false unless replaced_on_path?
+      return true unless save
+      unless @replacement_noticed
+        @replacement_noticed = true
+        # Already decided when the held-key step saw a connection land on
+        # the replacement (`FinalSave::MixedPool`).
+        @final_save_owed = @final_save.nil?
+      end
+      save_original! if @final_save_owed
+      true
+    end
+
+    # A `stat` of the path against the file opened, and an atomic flag.
+    # Nothing else, because the commit hook calls it.
+    private def replaced_on_path? : Bool
+      return true if @replaced.get
+      return false unless key = @opened_key
+      now = self.class.file_key(@path)
+      return false unless now && now != key
+      @replaced.set(true)
+      true
+    end
+
+    # How `#save_original!` went, or nil before it has run.
+    enum FinalSave
+      # X was checkpointed and its tail rebuilt through its own connection.
+      Saved
+      # A connection was already on the replacement, so a save could read
+      # the replacement's notes into X's tail. Nothing was done.
+      MixedPool
+      # The checkpoint was refused or failed. Nothing more was done.
+      Failed
+    end
+
+    getter final_save : FinalSave? = nil
+
+    # A connection landed on another file (the held-key step): this pool
+    # now spans two files, so the key goes at once and no final save is
+    # owed (`FinalSave::MixedPool`).
+    private def mark_replaced! : Nil
+      @replaced.set(true)
+      @final_save_owed = false
+      @final_save = FinalSave::MixedPool
+      release_held_key
+    end
+
+    # Writes what this handle committed into the file it opened, X, once
+    # X has been replaced at the path: a checkpoint and a tail rebuild,
+    # through X's own connection (plan 285, A1b).
+    #
+    # Committed frames sit in `<path>-wal` until a checkpoint, and that
+    # WAL is named after the path, so the replacement's first opener --
+    # the person reopening from the footer, a burl-mcp -- would read them
+    # as its own and checkpoint them into it. Emptying the WAL into X
+    # first leaves the replacement's opener nothing to take, and leaves X
+    # complete, which is strictly better wherever X went (a sync tool's
+    # conflict copy, a backup).
+    #
+    # Only while the pool's one connection is on X, checked off its
+    # descriptor. With a connection on the replacement, the tail's reads
+    # could come from it. No prunes: they delete, and a commit here is
+    # refused. The held key is kept until this has run, so the save lock
+    # still names X.
+    private def save_original! : Nil
+      stats = @db.pool.stats
+      # A connection checked out or being opened: ask again on a later
+      # call rather than decide now.
+      # Nothing else runs between this read and the tail: one fiber at a
+      # time on the default single-scheduler context (`Burl::Runtime`).
+      return unless stats.open_connections == stats.idle_connections && stats.in_flight_connections.zero?
+      @final_save_owed = false
+      @final_save = write_original(stats.open_connections)
+      release_held_key
+    end
+
+    # The save lock first, then the pool's one connection: the tail's
+    # reads, the checkpoint and page_count all run on that connection, so
+    # there is no second checkout, and a second checkout is what could
+    # open a connection on the replacement (crystal-db opens by path).
+    # `#with_exclusive_file`'s own checkout is released before its block
+    # runs, so the checkout here is that same idle connection.
+    private def write_original(connections : Int32) : FinalSave
+      return FinalSave::MixedPool unless connections == 1
+      with_exclusive_file do |_file|
+        @db.using_connection { |conn| write_original_on(conn) }
+      end
+    rescue CheckpointBusy | SQLite3::Exception | IO::Error
+      FinalSave::Failed
+    end
+
+    # Everything the final save writes or reads, on `conn` alone, and only
+    # if `conn` is on the file opened. Checked off its descriptor, since a
+    # connection on the replacement would checkpoint the original's frames
+    # INTO the replacement and truncate the original to the replacement's
+    # size (burl-ff's pass, burl-fb's ruling).
+    private def write_original_on(conn : DB::Connection) : FinalSave
+      return FinalSave::MixedPool unless conn.is_a?(SQLite3::Connection) && MainFile.key_of(conn) == @opened_key
+      rebuild_lean_tail(MainFile.of(conn, @path), conn)
+      FinalSave::Saved
     end
 
     private def release_held_key : Nil
@@ -737,6 +876,7 @@ module Burl
           # spec suite opening thousands -- does not grow that table forever.
           SchemaKnowledge.forget(@db)
           ConnectionSetup.forget(@db)
+          Replacement.forget(@db)
           release_held_key
         end
       end
@@ -893,6 +1033,11 @@ module Burl
       # measured. `Trace::Db.span` attaches them on the error path only.
       Trace::Db.span("burl.db.save", self) do |_span|
         raise NotFoundError.new(@path) unless File.exists?(@path)
+        # A replaced file: the checkpoint and the tail would reach the file
+        # now at the path, through its WAL or a connection on it
+        # (`#replaced?`). File writes, so `Replacement`'s commit hook
+        # does not see them either.
+        raise ReplacedRefused.new if replaced?
         # Open 360: a pool opened to read while another process holds the
         # write lock must not rewrite the file under that process. The
         # checkpoint, the truncate and the tail below are file writes that
@@ -1216,26 +1361,38 @@ module Burl
     # rather than a fresh one stapled onto pages that are still in the
     # WAL. Everything below this point assumes the WAL drained, and every
     # one of those assumptions is wrong when it did not.
-    private def rebuild_lean_tail(file : MainFile) : Nil
-      tail = ZipWriter.build(tail_entries, at: tail_timestamp)
-      return if lean_tail_current?(file, tail)
+    private def rebuild_lean_tail(file : MainFile, session : Merkle::Session = @db) : Nil
+      tail = ZipWriter.build(tail_entries(session), at: tail_timestamp(session))
+      return if lean_tail_current?(file, tail, session)
 
       # On one checked-out connection, so a `WriteTransaction.with_busy_timeout`
       # scope reaches it: the checkpoint waits on the busy handler, and the
       # frame's autosave runs it under `with_busy_timeout(0)` (plan 285,
       # lane-autosavefreeze).
-      busy, _log, _checkpointed = @db.using_connection do |conn|
-        WriteTransaction.under_override(conn) do
-          conn.query_one("PRAGMA wal_checkpoint(TRUNCATE)", as: {Int64, Int64, Int64})
-        end
-      end
+      busy, _log, _checkpointed = checkpoint_on(session)
       raise CheckpointBusy.new(@path) unless busy.zero?
-      page_count = @db.scalar("PRAGMA page_count").as(Int64)
-      page_size = @db.scalar("PRAGMA page_size").as(Int64)
+      page_count = session.scalar("PRAGMA page_count").as(Int64)
+      page_size = session.scalar("PRAGMA page_size").as(Int64)
       true_size = page_count * page_size
 
       file.truncate(true_size)
       file.write_at(true_size, tail)
+    end
+
+    # The checkpoint, on `session` itself when it is one connection (the
+    # final save, `#write_original_on`), and otherwise on one checkout of
+    # the pool, as `#save` has always done.
+    private def checkpoint_on(session : Merkle::Session) : {Int64, Int64, Int64}
+      case session
+      in DB::Connection then checkpoint_through(session)
+      in DB::Database   then session.using_connection { |conn| checkpoint_through(conn) }
+      end
+    end
+
+    private def checkpoint_through(conn : DB::Connection) : {Int64, Int64, Int64}
+      WriteTransaction.under_override(conn) do
+        conn.query_one("PRAGMA wal_checkpoint(TRUNCATE)", as: {Int64, Int64, Int64})
+      end
     end
 
     # Is the file already, byte for byte, what the sequence above would
@@ -1267,12 +1424,12 @@ module Burl
     # polyglot that is stale by those frames, which is the ordinary
     # mid-session state ADR-0011 already designs for — and that writer
     # saves for itself.
-    private def lean_tail_current?(file : MainFile, tail : Bytes) : Bool
+    private def lean_tail_current?(file : MainFile, tail : Bytes, session : Merkle::Session = @db) : Bool
       wal = "#{@path}-wal"
       return false if File.exists?(wal) && !File.size(wal).zero?
 
-      true_size = @db.scalar("PRAGMA page_count").as(Int64) *
-                  @db.scalar("PRAGMA page_size").as(Int64)
+      true_size = session.scalar("PRAGMA page_count").as(Int64) *
+                  session.scalar("PRAGMA page_size").as(Int64)
       return false unless file.size == true_size + tail.size
 
       on_disk = Bytes.new(tail.size)
@@ -1295,7 +1452,7 @@ module Burl
     # "when were these notes last touched" is what a person unzipping a
     # `.burl` years later actually wants from a file date; "when did some
     # autosave tick happen" is not.
-    private def tail_timestamp(db : DB::Database = @db) : Time
+    private def tail_timestamp(db : Merkle::Session = @db) : Time
       newest = db.scalar("SELECT MAX(updated_at) FROM notes").as(String?)
       return ZIP_EPOCH unless newest
       parsed = begin
@@ -1640,6 +1797,8 @@ module Burl
       # lock are in the order and the condition they were in before.
       Trace::Db.span("burl.db.compact", self) do |span|
         raise NotFoundError.new(@path) unless File.exists?(@path)
+        # A replaced file writes nothing -- see `#save`.
+        raise ReplacedRefused.new if replaced?
         # Open 360: a held pool writes nothing -- see `#save`.
         raise HeldElsewhereRefused.new if held?
         # #563, outside `#with_exclusive_file` for `#save`'s reason: the
@@ -2896,7 +3055,7 @@ module Burl
     # One definition, because `#save` and `#save_copy_to` write the same
     # tail to different files and a copy whose tail was built a second
     # way would not be the same document.
-    private def tail_entries(db : DB::Database = @db) : Array(ZipWriter::Entry)
+    private def tail_entries(db : Merkle::Session = @db) : Array(ZipWriter::Entry)
       entries = [ZipWriter::Entry.new("README.txt", README_TEXT.to_slice)]
       notes_as_markdown(db).each do |name, body|
         entries << ZipWriter::Entry.new(name, body.to_slice)
@@ -2912,7 +3071,7 @@ module Burl
     # the note as written. Only a body holding `![[` is scanned, and a cited
     # line is looked up only once the whole result set has been read, so no
     # query runs inside another.
-    private def notes_as_markdown(db : DB::Database = @db) : Hash(String, String)
+    private def notes_as_markdown(db : Merkle::Session = @db) : Hash(String, String)
       rows = [] of {Int64, String, String, String}
       db.query "SELECT id, title, body, format FROM notes ORDER BY id" do |rs|
         rs.each do

@@ -164,6 +164,8 @@ end
 STDERR.puts "burl-mcp: session socket: #{Burl::MCP::SessionSocket.resolve.describe}"
 
 begin
+  # Plan 285, A1b: notices a replacement while no tool is being called.
+  Burl::MCP::ReplacementWatch.new(database).start
   tools = Burl::MCP::Tools.new(Burl::Notes.new(database.db), database)
   Burl::MCP::Server.new(Burl::MCP::Protocol.new(tools, server_version: Burl::VERSION)).run
 ensure

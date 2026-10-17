@@ -103,6 +103,23 @@ module Burl
       ENV["XDG_CACHE_HOME"]?.presence || default_cache_base
     end
 
+    # `#state_dir`'s `recovered` folder, for text burl-ui could not write
+    # because its notebook was replaced on disk (plan 285, A1). An
+    # `XDG_STATE_HOME` set in the environment wins here as everywhere.
+    #
+    # macOS: `~/Library/Application Support/burl/recovered`, not under
+    # `~/Library/Logs`, where `#state_dir` falls back to: this is a
+    # person's text, not a log (burl-fb's ruling, 2026-10-17).
+    def self.recovered_dir : String
+      base = ENV["XDG_STATE_HOME"]?.presence
+      {% if flag?(:darwin) %}
+        base ||= File.join(Path.home.to_s, "Library", "Application Support")
+      {% else %}
+        base ||= default_state_base
+      {% end %}
+      File.join(base, APP, "recovered")
+    end
+
     private def self.state_base : String
       ENV["XDG_STATE_HOME"]?.presence || default_state_base
     end

@@ -1,0 +1,274 @@
+require "./spec_helper"
+
+# A running window keeps writing after its notebook is replaced on disk
+# (plan 285 backlog, A1 on note 632). A sync tool, git or a file manager
+# renames another file Y onto the open notebook X's path. Nothing written
+# through this `Database` after that may reach Y.
+#
+# Two routes reach Y, and each example below is one of them (measured on
+# master 3edaf64b, lane-replaced's probe):
+#
+# - **The shared WAL.** SQLite names `-wal` and `-shm` after the path, so
+#   X's own connection goes on writing frames into the WAL that anything
+#   opening Y reads as Y's. One write, then a checkpoint by any opener of
+#   Y, left Y holding X's notes and missing its own.
+# - **A new connection.** crystal-db opens each new connection by path,
+#   so a grown pool has one on Y, and a write or a `#save` through it
+#   lands in Y directly.
+#
+# So every write is refused once the path names a different file, on
+# every connection, not only on new ones.
+
+# Opens X with one note, saved, then renames a second notebook Y (one
+# note, `y-own`) onto X's path. Yields the window's database and Y's
+# bytes as they were the moment the rename landed.
+private def with_replaced_notebook(&)
+  with_scratch_path do |path|
+    db = Burl::Database.create(path)
+    begin
+      Burl::Notes.new(db.db).create(nil, "x-before")
+      db.save
+      other = "#{path}.y"
+      y = Burl::Database.create(other)
+      Burl::Notes.new(y.db).create(nil, "y-own")
+      y.close
+      File.rename(other, path)
+      yield db, File.read(path).to_slice.dup
+    ensure
+      db.close
+      FileUtils.rm_rf("#{path}.y")
+    end
+  end
+end
+
+# What the WAL beside the path holds, in bytes: 0 when absent.
+private def wal_bytes(path : String) : Int64
+  wal = "#{path}-wal"
+  File.exists?(wal) ? File.size(wal).to_i64 : 0_i64
+end
+
+# Y's note titles, read after the window has closed, by a fresh open.
+private def titles_after_close(path : String) : Array(String)
+  reader = Burl::Database.open_reader(path, checkpoint_on_close: false)
+  begin
+    reader.db.query_all("SELECT title FROM notes ORDER BY title", as: String)
+  ensure
+    reader.close
+  end
+end
+
+# Did `block` raise a refusal? Any SQLite3 exception counts here; the
+# class each route raises is asserted where it is named.
+private def refused?(&) : Bool
+  yield
+  false
+rescue SQLite3::Exception
+  true
+end
+
+describe "a notebook replaced on disk" do
+  it "refuses a write through the original connection, so nothing reaches the shared WAL" do
+    with_replaced_notebook do |db, y_bytes|
+      wal_bytes(db.path).should eq(0)
+      db.db.pool.stats.open_connections.should eq(1)
+
+      expect_raises(Burl::ReplacedRefused) { Burl::Notes.new(db.db).create(nil, "x-after") }
+      db.replaced?.should be_true
+      wal_bytes(db.path).should eq(0)
+      File.read(db.path).to_slice.should eq(y_bytes)
+    end
+  end
+
+  it "refuses a raw write that no WriteTransaction guards" do
+    with_replaced_notebook do |db, y_bytes|
+      refused? { db.db.exec("UPDATE notes SET title = 'renamed-by-x'") }.should be_true
+      wal_bytes(db.path).should eq(0)
+      File.read(db.path).to_slice.should eq(y_bytes)
+    end
+  end
+
+  it "refuses writes and a save through a pool grown onto the replacement" do
+    with_replaced_notebook do |db, _y_bytes|
+      old_conn = db.db.pool.checkout
+      new_conn = db.db.pool.checkout
+      begin
+        db.db.pool.stats.open_connections.should eq(2)
+        refused? { new_conn.exec("UPDATE notes SET title = 'renamed-by-x'") }.should be_true
+      ensure
+        # The refused statement keeps its error code until reset, and the
+        # pool closes this surplus connection on release, which would
+        # raise that code again (#316).
+        Burl::WriteTransaction.repair(new_conn)
+        db.db.pool.release(new_conn)
+        db.db.pool.release(old_conn)
+      end
+      refused? { Burl::Notes.new(db.db).create(nil, "x-after") }.should be_true
+      refused? { db.save }.should be_true
+      path = db.path
+      db.close
+      titles_after_close(path).should eq(["y-own"])
+    end
+  end
+
+  it "refuses #save and #compact! on the original connection" do
+    with_replaced_notebook do |db, y_bytes|
+      expect_raises(Burl::ReplacedRefused) { db.save }
+      expect_raises(Burl::ReplacedRefused) { db.compact! }
+      File.read(db.path).to_slice.should eq(y_bytes)
+    end
+  end
+
+  it "stays refused after the replacement moves away again, until a reopen" do
+    with_replaced_notebook do |db, _y_bytes|
+      refused? { Burl::Notes.new(db.db).create(nil, "x-after") }.should be_true
+      File.rename(db.path, "#{db.path}.y")
+      refused? { Burl::Notes.new(db.db).create(nil, "x-later") }.should be_true
+    end
+  end
+
+  # The no-standing cases: the refusal must not fire on a file nobody
+  # replaced, nor on a rename away that leaves nothing at the path.
+  it "writes and saves normally when nothing was replaced" do
+    with_scratch_path do |path|
+      db = Burl::Database.create(path)
+      begin
+        refused? { Burl::Notes.new(db.db).create(nil, "kept") }.should be_false
+        refused? { db.save }.should be_false
+        db.replaced?.should be_false
+      ensure
+        db.close
+      end
+      titles_after_close(path).should eq(["kept"])
+    end
+  end
+
+  it "does not count a rename away, with nothing at the path, as replaced" do
+    with_scratch_path do |path|
+      db = Burl::Database.create(path)
+      begin
+        File.rename(path, "#{path}.away")
+        refused? { Burl::Notes.new(db.db).create(nil, "while-away") }.should be_false
+        db.replaced?.should be_false
+        File.rename("#{path}.away", path)
+        db.replaced?.should be_false
+        refused? { db.save }.should be_false
+      ensure
+        db.close
+      end
+      titles_after_close(path).should eq(["while-away"])
+    end
+  end
+end
+
+# A1b (plan 285, BUG note 666): frames this handle committed BEFORE the
+# replacement still sit in `<path>-wal`, which is named after the path,
+# so the replacement's first opener reads them as its own. When the
+# replacement is seen, `Database#replaced?` empties them into the
+# original file through its own connection (`#save_original!`).
+private def with_unsaved_write_then_replaced(save_first : Bool, &)
+  with_scratch_path do |path|
+    db = Burl::Database.create(path)
+    begin
+      Burl::Notes.new(db.db).create(nil, "x-unsaved")
+      db.save if save_first
+      other = "#{path}.y"
+      y = Burl::Database.create(other)
+      Burl::Notes.new(y.db).create(nil, "y-own")
+      y.close
+      File.rename(other, path)
+      yield db, path
+    ensure
+      db.close
+      FileUtils.rm_rf("#{path}.y")
+    end
+  end
+end
+
+# What an opener of the replacement sees, opened while the window is
+# still open -- the person reopening from the footer.
+private def titles_seen_by_an_opener(path : String) : Array(String)
+  opener = Burl::Database.open(path)
+  begin
+    opener.db.query_all("SELECT title FROM notes ORDER BY title", as: String)
+  ensure
+    opener.close
+  end
+end
+
+describe "a notebook replaced on disk with writes not yet saved" do
+  it "empties them into the original, so the replacement's opener sees only its own notes" do
+    with_unsaved_write_then_replaced(save_first: false) do |db, path|
+      wal_bytes(path).should be > 0 # the unsaved frames are there
+      db.replaced?.should be_true
+      db.final_save.should eq(Burl::Database::FinalSave::Saved)
+      wal_bytes(path).should eq(0)
+      titles_seen_by_an_opener(path).should eq(["y-own"])
+    end
+  end
+
+  it "leaves the replacement as it was when the window had saved first" do
+    with_unsaved_write_then_replaced(save_first: true) do |db, path|
+      db.replaced?.should be_true
+      titles_seen_by_an_opener(path).should eq(["y-own"])
+    end
+  end
+
+  # A connection on the replacement means the tail's reads could come
+  # from it, so nothing is saved. The replacement's opener can still take
+  # the original's unsaved frames here: the residual put to Paul on
+  # BUG note 666.
+  it "saves nothing once a connection is on the replacement" do
+    with_unsaved_write_then_replaced(save_first: false) do |db, _path|
+      old_conn = db.db.pool.checkout
+      new_conn = db.db.pool.checkout
+      db.db.pool.release(new_conn)
+      db.db.pool.release(old_conn)
+      db.replaced?.should be_true
+      db.final_save.should eq(Burl::Database::FinalSave::MixedPool)
+    end
+  end
+end
+
+# The commit hook runs inside SQLite's commit, holding the connection's
+# mutex, so it only compares the path's file against the one opened and
+# sets a flag (burl-fb's ruling on burl-ff's pre-pass, 2026-10-17). The
+# rest -- letting the held key go under `@@held_mutex`, the final save --
+# waits for the next `#replaced?` outside SQLite.
+describe "a replacement first seen by the commit hook" do
+  it "refuses the write and lets the key go only on the next #replaced?" do
+    with_replaced_notebook do |db, y_bytes|
+      refused? { db.db.exec("UPDATE notes SET title = 'renamed-by-x'") }.should be_true
+      db.holding?.should be_true # the hook took no lock to let it go
+      db.replaced?.should be_true
+      db.holding?.should be_false
+      File.read(db.path).to_slice.should eq(y_bytes)
+    end
+  end
+end
+
+# Everything the final save reads and writes runs on the one connection
+# whose file was checked: a connection on the replacement would
+# checkpoint the original's frames INTO the replacement and truncate the
+# original to the replacement's size (burl-ff's pass, burl-fb's ruling).
+# A spec cannot make the pool hand out a new connection mid-save, so it
+# hands the step a connection on the replacement, which is what that
+# would be.
+class Burl::Database
+  def write_original_on_for_spec(conn : DB::Connection) : FinalSave
+    write_original_on(conn)
+  end
+end
+
+describe "the final save's writes" do
+  it "do nothing on a connection to a file that is not the one opened" do
+    with_unsaved_write_then_replaced(save_first: false) do |db, path|
+      y_bytes = File.read(path).to_slice.dup
+      DB.open("sqlite3://#{URI.encode_path(File.expand_path(path))}?max_pool_size=1") do |y|
+        outcome = y.using_connection { |conn| db.write_original_on_for_spec(conn) }
+        File.read(path).to_slice.should eq(y_bytes)
+        wal_bytes(path).should be > 0 # the original's frames were not checkpointed anywhere
+        outcome.should eq(Burl::Database::FinalSave::MixedPool)
+      end
+    end
+  end
+end

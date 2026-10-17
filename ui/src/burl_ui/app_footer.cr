@@ -236,6 +236,9 @@ module Burl
         # one saving. Ahead of everything below, including the newer-file
         # sentence, because nothing below is true while nothing can be
         # written: an edit that failed is ignored silently, as ruled.
+        # A notebook replaced on disk says so ahead of everything, the held
+        # count included: it lasts until a reopen (`app_replaced.cr`).
+        return replaced_save_text if replaced_on_disk?
         return Footer.waiting(held_waiting_seconds) if held_elsewhere?
         # The same drawn state for an autosave another process's lock has
         # refused for TORN_READ_SECONDS_BEFORE_NOTICE (plan 285; the
@@ -654,8 +657,10 @@ module Burl
       # viewing something archived"*. And a file written by a newer burl
       # (#563), which keeps its sentence in the save zone beside the chip
       # (frame N1 on note 257, approved 2026-09-26).
+      # And a notebook replaced on disk, whose line in the save zone says
+      # so (plan 285, A1).
       def footer_read_only? : Bool
-        held_elsewhere? || archived_selection? || read_only?
+        replaced_on_disk? || held_elsewhere? || archived_selection? || read_only?
       end
 
       # The pair, and the changes view's chip before it while that is

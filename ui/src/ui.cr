@@ -151,6 +151,7 @@ require "./burl_ui/app_code"
 require "./burl_ui/app_todo_context"
 require "./burl_ui/app_read_only"
 require "./burl_ui/app_held_open"
+require "./burl_ui/app_replaced"
 require "./burl_ui/app_script_other"
 
 # The entrypoint: env vars, window setup, and the frame loop's own
@@ -1139,10 +1140,12 @@ run_scripted = ->(script : String) do
     # Unlike a held file it says so -- every refused write to an
     # archived note answers in the footer, as attach and drop do.
     app.note_archived_refusal!(ex)
-  rescue Burl::HeldElsewhereRefused
+  rescue Burl::HeldElsewhereRefused | Burl::ReplacedRefused
     # Open 360: an edit while another process holds the file is silently
     # ignored (Paul, note 257) -- no flash, unlike the arm above. The
-    # footer's chip and its count are the whole explanation.
+    # footer's chip and its count are the whole explanation. A notebook
+    # replaced on disk is ignored the same way, and its footer line
+    # explains it (plan 285, A1).
   rescue Burl::WriteRefused | Burl::Database::CheckpointBusy
     # Plan 285, note 400: the last line, not the handling (see the frame
     # loop's rescue below). A refused write no gesture named says
@@ -1346,10 +1349,12 @@ until app.leave_frame_loop?(Raylib.close_window?)
     # Unlike a held file it says so -- every refused write to an
     # archived note answers in the footer, as attach and drop do.
     app.note_archived_refusal!(ex)
-  rescue Burl::HeldElsewhereRefused
+  rescue Burl::HeldElsewhereRefused | Burl::ReplacedRefused
     # Open 360: an edit while another process holds the file is silently
     # ignored (Paul, note 257) -- no flash, unlike the arm above. The
-    # footer's chip and its count are the whole explanation.
+    # footer's chip and its count are the whole explanation. A notebook
+    # replaced on disk is ignored the same way, and its footer line
+    # explains it (plan 285, A1).
   rescue Burl::WriteRefused | Burl::Database::CheckpointBusy
     # Plan 285, note 400: the last line, not the handling (see the
     # paragraph above the loop). A refused write no gesture named says

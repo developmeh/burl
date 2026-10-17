@@ -2,6 +2,7 @@ require "db"
 require "sqlite3"
 require "./write_audit"
 require "./schema_knowledge"
+require "./replacement"
 
 # `sqlite3_next_stmt` walks the prepared statements a connection holds,
 # oldest first, and is the only way to reach one crystal-sqlite3 has
@@ -236,6 +237,24 @@ module Burl
     end
   end
 
+  # A write refused because this notebook's path now names a different
+  # file: a sync tool, git or a file manager renamed another file onto it
+  # while it was open (plan 285, A1). It lasts for this handle's life, and
+  # only a reopen reaches the new file. `Burl::Replacement` says why every
+  # connection is refused, not only new ones.
+  #
+  # burl-ui swallows it silently, as it does `HeldElsewhereRefused`: the
+  # footer says the file was replaced, and that is the whole explanation.
+  class ReplacedRefused < SQLite3::Exception
+    def initialize
+      @message = "this notebook was replaced on disk by another file, so it " \
+                 "is open read-only. Nothing was changed; reopen it to edit."
+      # Distinct from the -1, -2 and -5 above, `ReadOnly::Refused`'s -3,
+      # and every SQLite code.
+      @code = -4
+    end
+  end
+
   # `BEGIN IMMEDIATE` around a read-modify-write, and the reason the
   # default is not good enough (ticket #315).
   #
@@ -390,6 +409,9 @@ module Burl
       # "your schema is unrecognised" is the less useful of the two
       # things we could tell somebody whose only problem is an old
       # build. On a pure tag bump it is also the *only* one that fires.
+      # A replaced file comes before all of these: the refusals below can
+      # clear, and this one lasts until a reopen (`ReplacedRefused`).
+      raise ReplacedRefused.new if Replacement.replaced?(session)
       # Open 360: held elsewhere, and first -- see `HeldElsewhereRefused`.
       raise HeldElsewhereRefused.new if SchemaKnowledge.held_elsewhere?(session)
       raise NewerFileRefused.new if SchemaKnowledge.from_the_future?(session)
@@ -445,7 +467,10 @@ module Burl
           # the caller is told what a refusal at `BEGIN` tells it:
           # nothing was written, call again. The `ensure` below rolls the
           # window back, and the next window on this connection resets
-          # whatever is still active on it.
+          # whatever is still active on it. A file replaced since the
+          # check above is refused here by `Replacement`'s commit hook,
+          # and named as such.
+          raise ReplacedRefused.new if Replacement.replaced?(session)
           raise WriteRefused.new(ex)
         end
         result

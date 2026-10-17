@@ -1,0 +1,12 @@
+# Plan 285, A1: the open notebook is replaced on disk at frame 1, while
+# the body editor holds typing no write has reached. Paul ruled (plan
+# 285's replaced-notebook footer review, item 2, 2026-10-17) that the
+# text goes to a file in the recovered folder and the footer names the
+# folder. The scenario's HOME is its own directory, so the folder draws
+# as `~/.local/state/burl/recovered`.
+#
+# The editor is closed and the typing dropped from the window once it
+# is kept: `mode` is Tree, not EditBody.
+mode Tree
+footer_chip read-only
+footer_save replaced on disk - unsaved text kept in ~/.local/state/burl/recovered - reopen to edit

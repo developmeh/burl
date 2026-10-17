@@ -376,13 +376,22 @@ module Burl
                      "this database and this call was refused before it wrote anything. " \
                      "Nothing changed. Call the same tool again with the same arguments."
 
-      # The answer when a write committed but its save was refused because
-      # the database holds no file of its own any more (`NoFileHeldError`).
-      # It says the write happened, so calling again is not safe, and what
-      # does fix it.
+      # The answer when a write committed but its save was then refused:
+      # the notebook was replaced on disk in between (`ReplacedRefused`,
+      # plan 285 A1), or the database holds no file of its own to save
+      # into (`NoFileHeldError`, A2). It says the write happened, so
+      # calling again is not safe, and what does fix it. "The file now at
+      # that path", not "the .burl": the final save may just have written
+      # into the original (A1b).
       REPLACED_ADVICE = "the write was committed to the database this server opened, but that " \
-                        "file has been replaced on disk, so nothing was saved into the .burl. " \
+                        "file has been replaced on disk, so nothing was saved into the file now at that path. " \
                         "Do not retry this call. Restart the MCP server to reopen the notebook."
+
+      # The same replacement seen before the write: WriteTransaction.open
+      # refused ahead of any commit, so nothing was written.
+      REPLACED_BEFORE_WRITE_ADVICE = "nothing was written: the notebook this server opened has been " \
+                                     "replaced on disk by another file, so every write is refused. " \
+                                     "Do not retry this call. Restart the MCP server to reopen the notebook."
 
       # **Split in two on 2026-09-02, and `.ameba.yml` asked for it in
       # advance.** That file's `Metrics/CyclomaticComplexity` note ends
@@ -554,18 +563,21 @@ module Burl
             # Narrow on purpose. `WriteRefused` below is the opposite
             # case -- there the write itself did not land -- and it
             # still tells the model to retry.
-          rescue NoFileHeldError
-            # A `WriteRefused`, but raised by the save after the rows
-            # committed, so `RETRY_ADVICE` below would be false and a
-            # model following it would write twice. It means the notebook
-            # was replaced on disk and this server's pool now writes to
-            # the file put in its place (plan 285, A2).
+          rescue ReplacedRefused | NoFileHeldError
+            # Raised by the save after the rows committed: the notebook was
+            # replaced on disk (plan 285, A1 and A2). `RETRY_ADVICE` below
+            # and `ReplacedRefused`'s "Nothing was changed" would both be
+            # false, and a model following either would write twice.
             raise ToolFailure.new(REPLACED_ADVICE)
           end
         end
         text
       rescue WriteRefused
         raise ToolFailure.new(RETRY_ADVICE)
+      rescue ReplacedRefused
+        # Refused at WriteTransaction.open, before anything committed;
+        # one that met #save after its commit is answered above.
+        raise ToolFailure.new(REPLACED_BEFORE_WRITE_ADVICE)
       end
 
       # The tools that only read the served database, or `nil` when the

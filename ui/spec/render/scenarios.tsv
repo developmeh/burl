@@ -6441,6 +6441,21 @@ held-rename-ignored	down,rename	4	1280x800
 held-drag-ignored	expand-all,drag:60:186:20:320
 held-writable-now	down	24	1280x800
 
+# --- Plan 285, A1: a notebook replaced on disk while it is open --------
+#
+# Paul's rulings on plan 285's replaced-notebook footer review
+# (2026-10-17). `external/<name>.write` holds `frame:1:replace`, which
+# renames a new, empty notebook onto the open one's path before frame
+# 1's update (`ExternalWrite::REPLACE`), as a sync tool or git would.
+#
+#   replaced-on-disk-footer  nothing unwritten: the read-only chip, and
+#                            "replaced on disk - reopen to edit"
+#   replaced-on-disk-kept    typing not yet written: it goes to a file in
+#                            the recovered folder, the editor closes,
+#                            and the footer names the folder
+replaced-on-disk-footer	down	4	1280x800
+replaced-on-disk-kept	down,edit-body,type:unsaved words	4	1280x800
+
 # **Plan 285, burl-ff's R1: a read-only note takes no attachment.** An
 # archived note (`Retired handoff`, row 7 of `archive-edit-refused`'s
 # world) and a note in a file another program holds both refuse an attach

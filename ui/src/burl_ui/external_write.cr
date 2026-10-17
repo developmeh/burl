@@ -41,6 +41,7 @@ module Burl
     # The four tickets above are four different tables, and a hook that
     # only knew how to add a view would serve #543 and leave the others
     # exactly where they are.
+    # The one exception is a rename, which no SQL can make (`REPLACE`).
     #
     # ## The correctness condition, which is the whole point
     #
@@ -107,6 +108,7 @@ module Burl
       # app mid-scenario and surface as a geometry error a long way from
       # its cause.
       def self.write!(path : String, sql : String) : Nil
+        return replace!(path) if sql == REPLACE
         database = Burl::Database.open(path)
         begin
           database.db.exec(sql)
@@ -115,6 +117,20 @@ module Burl
         end
       rescue ex
         STDERR.puts "burl: #{ENV_VAR} could not run #{sql.inspect}: #{ex.message}"
+      end
+
+      # The one instruction that is not SQL: `frame:<n>:replace` renames a
+      # new, empty notebook onto the open one's path, as a sync tool or
+      # git does (plan 285, A1). A rename cannot be written as SQL, and
+      # "replace" alone is not a statement, so the two cannot be confused.
+      REPLACE = "replace"
+
+      private def self.replace!(path : String) : Nil
+        other = "#{path}.replacement"
+        Burl::Database.create(other).close
+        File.rename(other, path)
+      rescue ex
+        STDERR.puts "burl: #{ENV_VAR} could not replace #{path}: #{ex.message}"
       end
     end
   end

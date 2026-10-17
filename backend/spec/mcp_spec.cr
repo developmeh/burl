@@ -2237,11 +2237,12 @@ describe Burl::MCP::Tools do
 
     # The opposite of the example above. After the notebook is replaced on
     # disk and the pool reconnects onto the replacement (crystal-db opens
-    # by path), the held-key step lets the key go. The tool's rows then
-    # commit and `#save` refuses with `NoFileHeldError`, a `WriteRefused`.
-    # "Nothing changed, call again" would be false here, and a model that
-    # followed it would append the same paragraph twice (plan 285, A2).
-    it "does not tell the caller to retry a write that committed when the file was replaced" do
+    # by path), the held-key step marks the notebook replaced, and every
+    # write is refused before it commits (plan 285, A1). The answer says
+    # nothing was written and not to retry: calling again can never work
+    # until the server restarts. A write that committed before the
+    # replacement is "a notebook replaced on disk, seen by a tool call".
+    it "refuses a write once the file was replaced, saying nothing was written and not to retry" do
       with_tools do |tools, notes, db|
         note = notes.create(nil, "Log", body: "one")
         db.save
@@ -2263,9 +2264,9 @@ describe Burl::MCP::Tools do
         end
 
         failure.should be_a(Burl::MCP::Tools::ToolFailure)
-        failure.try(&.message).should_not eq(Burl::MCP::Tools::RETRY_ADVICE)
+        failure.try(&.message).should eq(Burl::MCP::Tools::REPLACED_BEFORE_WRITE_ADVICE)
         failure.try(&.message).to_s.should contain("Do not retry")
-        notes.find(note.id).not_nil!.body.should eq("one\n\ntwo")
+        notes.find(note.id).not_nil!.body.should eq("one")
       end
     end
 
@@ -8597,6 +8598,58 @@ describe "Burl::MCP::Tools, finding lines (plan 409 slice 3)" do
       end
       pages.should be > 1 # the premise: it did page
       seen.should eq((0...600).to_a)
+    end
+  end
+end
+
+# The notebook is replaced on disk between a tool's commit and the
+# `#save` that follows it (burl-ff's pre-pass of plan 285 A1). `#wrote`
+# runs exactly there, so the rename goes in it.
+private class RenamingAnnouncer < Burl::MCP::Announcer
+  def initialize(notes : Burl::Notes, db : Burl::Database, @replacement : String)
+    super(notes, db)
+  end
+
+  def wrote : Nil
+    super
+    File.rename(@replacement, @db.path)
+  end
+end
+
+describe "a notebook replaced on disk, seen by a tool call" do
+  it "says the write was committed and must not be retried, not that nothing changed" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      replacement = "#{db.path}.y"
+      Burl::Database.create(replacement).close
+      tools = Burl::MCP::Tools.new(notes, db, RenamingAnnouncer.new(notes, db, replacement))
+
+      failure = expect_raises(Burl::MCP::Tools::ToolFailure) do
+        tools.call("burl_note_create", args(%({"title":"Committed"})))
+      end
+      failure.message.should eq(Burl::MCP::Tools::REPLACED_ADVICE)
+      db.replaced?.should be_true
+      db.db.scalar("SELECT count(*) FROM notes WHERE title = 'Committed'").should eq(1)
+    end
+  end
+
+  # Replaced before the call: WriteTransaction.open refuses ahead of any
+  # commit, so the advice says nothing was written (burl-ff, read off
+  # savelockino's mcp_spec; burl-fb's ruling).
+  it "says nothing was written and not to retry when the notebook was replaced before the call" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      note = notes.create(nil, "Kept", body: "one")
+      replacement = "#{db.path}.y"
+      Burl::Database.create(replacement).close
+      File.rename(replacement, db.path)
+      tools = Burl::MCP::Tools.new(notes, db)
+
+      failure = expect_raises(Burl::MCP::Tools::ToolFailure) do
+        tools.call("burl_note_append", args(%({"id":#{note.id},"text":"two"})))
+      end
+      failure.message.should eq(Burl::MCP::Tools::REPLACED_BEFORE_WRITE_ADVICE)
+      notes.find(note.id).not_nil!.body.should eq("one")
     end
   end
 end
