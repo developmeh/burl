@@ -1171,9 +1171,18 @@ module Burl
     # them of the real home path while everything after runs against a
     # mirror.
     private def self.check_source_file!(home_path : String, source_path : String) : Nil
-      if File.expand_path(source_path) == File.expand_path(home_path)
-        raise Refused.new("#{source_path} is this database, not a copy of it")
-      end
+      # By device and inode as well as by name, so a symlink or a hard link
+      # to the home is the home. The source is copied with a descriptor of
+      # its own, and closing one on the home drops SQLite's SHARED lock on
+      # it (`Database.held_by_this_process?`).
+      #
+      # Only the home is refused, because every importer holds only the
+      # home. A process that holds two notebooks and imports one into the
+      # other has to copy the source through its held connection
+      # (`VACUUM INTO`), not `File.copy`, or the copy drops that lock.
+      same = File.expand_path(source_path) == File.expand_path(home_path) ||
+             ((key = Database.file_key(source_path)) && key == Database.file_key(home_path))
+      raise Refused.new("#{source_path} is this database, not a copy of it") if same
       raise Refused.new("#{source_path} does not exist") unless File.exists?(source_path)
       # "At rest" is a precondition, not a hope: a non-empty WAL beside
       # the source means somebody has it open mid-write, and a byte-wise

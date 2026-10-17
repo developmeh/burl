@@ -494,6 +494,10 @@ module Burl
           path = attachment.external_path
           return nil unless path && File.exists?(path)
           return nil if File.size(path) > TextureCache::MAX_SOURCE_BYTES
+          # A link row can name the notebook itself (written by another
+          # program, or the link's target since replaced). Not read:
+          # closing the descriptor would drop SQLite's SHARED lock on it.
+          return nil if Burl::Database.held_by_this_process?(path)
           File.open(path) { |f| f.getb_to_end }
         end
       end

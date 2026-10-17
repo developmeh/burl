@@ -208,8 +208,18 @@ module Burl
       end
     end
 
+    # A notebook this process has open, offered as an attachment. Reading
+    # it would close a descriptor of the file, which drops SQLite's SHARED
+    # lock on it (`Database.held_by_this_process?`).
+    class OpenNotebookError < Exception
+      def initialize(path : String)
+        super("#{File.basename(path)} is the notebook burl has open, so it cannot be attached")
+      end
+    end
+
     def add_file(note_id : Int64, path : String, link_threshold_mb : Int32,
                  mime : String? = nil, filename : String = File.basename(path)) : Attachment
+      raise OpenNotebookError.new(path) if Database.held_by_this_process?(path)
       if File.size(path) > link_threshold_mb.to_i64 * 1024 * 1024
         add_shortcut(note_id, path, filename)
       else

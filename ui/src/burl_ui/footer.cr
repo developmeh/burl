@@ -654,6 +654,13 @@ module Burl
         %(could not attach "#{filename}"#{SEPARATOR}"#{title}" is #{READ_ONLY})
       end
 
+      # `could not attach "notes.burl" - it is the notebook open here`: the
+      # open notebook offered as an attachment to itself, which
+      # `Attachments#add_file` refuses (`Attachments::OpenNotebookError`).
+      def self.attach_open_notebook(filename : String) : String
+        %(could not attach "#{filename}"#{SEPARATOR}it is the notebook open here)
+      end
+
       # `could not tick a task - "Q3 notes" is read-only` (plan 285): any
       # other write an archived note refuses, in `#attach_refused`'s
       # shape and word, the verb being the gesture the person made.

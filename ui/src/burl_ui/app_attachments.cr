@@ -1100,7 +1100,14 @@ module Burl
       # `@body_note_id`; the body follows the selection
       # (`#sync_body_to_selection!`), which is what makes them the same
       # note, as they already are for the editor's own refusal.
+      #
+      # It also refuses the open notebook itself, which
+      # `Attachments#add_file` would raise on.
       private def attach_refused?(path : String) : Bool
+        if Burl::Database.held_by_this_process?(path)
+          say_refusal!(Footer.attach_open_notebook(File.basename(path)))
+          return true
+        end
         return false unless editor_refused?
         title = @tree.selected_row.try(&.item.title) || ""
         say_refusal!(Footer.attach_refused(File.basename(path), title))
