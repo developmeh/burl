@@ -160,6 +160,20 @@ module Burl
       ROUTES = ["/", "/host", "/roots", "/burl", "/file/:hash",
                 Web::SESSION_ROUTE, RECEIVE_ROUTE, Web::IMPORT_LINK_ROUTE]
 
+      # The 409's body when the notebook being served was replaced on disk
+      # and a request was refused for it (`ReplacedRefused`), in the
+      # footer's words: the person pulling is not at the serving machine,
+      # so it says where to reopen.
+      REPLACED_ON_DISK = "the notebook was replaced on disk - reopen it on the serving machine"
+
+      # The 409's body when a push was drained and committed and only then
+      # met the replacement, at the save. What arrived is in the notebook
+      # the host opened; pushing again would be refused, or would arrive
+      # twice once the original is reopened.
+      RECEIVED_THEN_REPLACED = "the push landed in the original notebook, but the file at its path " \
+                               "has since been replaced - reopen it on the serving machine, and do " \
+                               "not push again until it is reopened"
+
       # The subset of `ROUTES` that is not `GET`, checked by `#handle`
       # before the `GET`-only gate runs. Two, today: `POST /session`
       # (#437) mints a cookie and writes nothing to `@database`; `POST
@@ -386,6 +400,8 @@ module Burl
       end
 
       private def handle(context : HTTP::Server::Context) : Nil
+        # Read back by the rescue below (`#replaced?`).
+        refused_before = @database.commits_refused
         request = context.request
         path = request.path
 
@@ -469,7 +485,26 @@ module Burl
         # the wire. Say nothing useful to the caller and everything to the
         # host's own stderr.
         log("error #{ex.class}: #{ex.message}")
-        refuse(context, 500, "the host could not answer that") rescue nil
+        if replaced?(ex, refused_before)
+          # This request would have been answered from the replacement or
+          # written into it. The reason is the one thing the person at the
+          # other end can act on.
+          refuse(context, 409, REPLACED_ON_DISK) rescue nil
+        else
+          refuse(context, 500, "the host could not answer that") rescue nil
+        end
+      end
+
+      # Whether `ex` is the served notebook's replacement on disk: a
+      # `ReplacedRefused`, or a SQLite failure while the replacement's
+      # commit hook refused a COMMIT since `refused_before` was read. A raw
+      # write the hook refuses (the drain's adoption in `Import`) arrives
+      # as SQLite's bare "constraint failed", not as a `ReplacedRefused`.
+      # Any other failure keeps its own answer, replaced or not.
+      private def replaced?(ex : Exception, refused_before : Int64?) : Bool
+        return true if ex.is_a?(ReplacedRefused)
+        return false unless ex.is_a?(SQLite3::Exception) && refused_before
+        @database.commits_refused != refused_before
       end
 
       # Whether `context` carries a cookie `@gate` minted -- the one
@@ -712,7 +747,18 @@ module Burl
         # `#save` is cheap and idempotent when there is nothing new to
         # checkpoint, so calling it unconditionally is correct under
         # both rather than a guess about which one is listening.
-        @database.save unless result.nothing_to_do
+        #
+        # The drain has committed by now. A replacement seen at the save
+        # means it landed in the notebook the host opened, so the answer
+        # says that, rather than the plain refusal `#handle` would give.
+        refused_before = @database.commits_refused
+        begin
+          @database.save unless result.nothing_to_do
+        rescue ex
+          raise ex unless replaced?(ex, refused_before)
+          log("error #{ex.class}: #{ex.message}")
+          return refuse(context, 409, RECEIVED_THEN_REPLACED)
+        end
         log("200 #{RECEIVE_ROUTE} (#{result.nothing_to_do ? "nothing to do" : "#{result.conflict_count} conflict(s)"})")
 
         if from_browser

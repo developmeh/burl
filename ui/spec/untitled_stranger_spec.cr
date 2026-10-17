@@ -150,10 +150,9 @@ describe "a session whose notebook was replaced on disk (plan 285, A2)" do
         File.copy(path, replacement)
         File.rename(replacement, path)
         db.db.close
-        db.db.scalar("SELECT 1")
-        # The setup, controlled: without the release the save below would
-        # simply succeed and this would be about nothing.
-        db.holding?.should be_false
+        # The setup, controlled: the reconnect is refused, so the save
+        # below cannot simply succeed and make this about nothing.
+        expect_raises(Burl::ReplacedRefused) { db.db.scalar("SELECT 1") }
 
         app.us_type!("typed ")
         6.times { app.us_frame!(10.0) }

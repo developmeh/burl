@@ -120,3 +120,68 @@ describe "a notebook replaced on disk, in the window" do
     end
   end
 end
+
+# A read during the draw, refused because the notebook was replaced on
+# disk (burl-ff's pass, F3). No spec here opens a window, so `#draw` is
+# replaced outright by a stand-in, a real read through the window's
+# database. Outright rather than falling back to the real one: a local
+# `just spec ui` on this file links no raygui (the nix check does), and
+# referencing the real `#draw` breaks that link. No other spec under
+# `ui/spec` calls `#draw` (grep, 2026-10-17).
+#
+# The draw modes are reset by raylib calls a spec cannot make without a
+# window, so `#reset_draw_modes!` is replaced by a counter: the spec shows
+# it is called, not what raylib does with it.
+class Burl::UI::App
+  class_property draw_for_spec : Proc(Nil)? = nil
+  class_property draw_mode_resets = 0
+
+  def draw : Nil
+    Burl::UI::App.draw_for_spec.try &.call
+  end
+
+  private def reset_draw_modes! : Nil
+    Burl::UI::App.draw_mode_resets += 1
+  end
+
+  def rn_next_frame! : Nil
+    @frame += 1
+  end
+end
+
+describe "drawing a window whose notebook was replaced on disk" do
+  it "skips a frame whose draw read is refused, instead of raising out of the frame loop" do
+    with_replaced_app do |app, db, _recovered|
+      replace_on_disk(db)
+      app.rn_poll!
+      # The window's connection gone, a read needs a new one, which would
+      # open the replacement and is refused.
+      db.db.close
+      # The control: well past the frame the replacement was seen, a
+      # window with nothing else pending is idle.
+      3.times { app.rn_next_frame! }
+      app.repaint_hint?.should be_false
+      called = false
+      read = false
+      resets = Burl::UI::App.draw_mode_resets
+      Burl::UI::App.draw_for_spec = -> do
+        called = true
+        Burl::Notes.new(db.db).all
+        read = true
+        nil
+      end
+      begin
+        app.draw_guarded
+        called.should be_true # the draw ran its read
+        read.should be_false  # and the read raised
+        app.draws_refused.should eq(1)
+        Burl::UI::App.draw_mode_resets.should eq(resets + 1)
+        # The next frame redraws rather than re-presenting a partial one.
+        app.rn_next_frame!
+        app.repaint_hint?.should be_true
+      ensure
+        Burl::UI::App.draw_for_spec = nil
+      end
+    end
+  end
+end

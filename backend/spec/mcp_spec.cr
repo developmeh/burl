@@ -2236,25 +2236,25 @@ describe Burl::MCP::Tools do
     end
 
     # The opposite of the example above. After the notebook is replaced on
-    # disk and the pool reconnects onto the replacement (crystal-db opens
-    # by path), the held-key step marks the notebook replaced, and every
-    # write is refused before it commits (plan 285, A1). The answer says
-    # nothing was written and not to retry: calling again can never work
-    # until the server restarts. A write that committed before the
-    # replacement is "a notebook replaced on disk, seen by a tool call".
+    # disk and the pool's connection is gone, its next connection would
+    # open the replacement (crystal-db opens by path). The held-key step
+    # refuses it and marks the notebook replaced, and every write is
+    # refused before it commits (plan 285, A1). The answer says nothing
+    # was written and not to retry: calling again can never work until the
+    # server restarts. A write that committed before the replacement is "a
+    # notebook replaced on disk, seen by a tool call".
     it "refuses a write once the file was replaced, saying nothing was written and not to retry" do
       with_tools do |tools, notes, db|
         note = notes.create(nil, "Log", body: "one")
         db.save
         replacement = "#{db.path}.replacement.burl"
-        # A copy, so the note exists in the file the pool moves to.
+        # A copy, so the note exists in the file a write would reach.
         File.copy(db.path, replacement)
         File.rename(replacement, db.path)
         db.db.close
-        db.db.scalar("SELECT 1")
-        # The setup, controlled: without the release, the save succeeds
-        # and this would be about nothing.
-        db.holding?.should be_false
+        # The setup, controlled: the reconnect is refused, so this is
+        # about a replaced notebook and not one that still saves.
+        expect_raises(Burl::ReplacedRefused) { db.db.scalar("SELECT 1") }
 
         failure = nil.as(Exception?)
         begin
@@ -2266,7 +2266,13 @@ describe Burl::MCP::Tools do
         failure.should be_a(Burl::MCP::Tools::ToolFailure)
         failure.try(&.message).should eq(Burl::MCP::Tools::REPLACED_BEFORE_WRITE_ADVICE)
         failure.try(&.message).to_s.should contain("Do not retry")
-        notes.find(note.id).not_nil!.body.should eq("one")
+        # Read off the file, since this handle can no longer read at all.
+        reader = Burl::Database.open_reader(db.path, checkpoint_on_close: false)
+        begin
+          Burl::Notes.new(reader.db).find(note.id).not_nil!.body.should eq("one")
+        ensure
+          reader.close
+        end
       end
     end
 
@@ -8650,6 +8656,102 @@ describe "a notebook replaced on disk, seen by a tool call" do
       end
       failure.message.should eq(Burl::MCP::Tools::REPLACED_BEFORE_WRITE_ADVICE)
       notes.find(note.id).not_nil!.body.should eq("one")
+    end
+  end
+end
+
+# A replaced notebook's refusal can now come from a READ: the pool
+# refuses a connection on the replacement, so once the server's own
+# connection is gone every read is refused too (BUG note 666's backlog,
+# burl-ff's pass, F2). The advice depends on what had happened when the
+# refusal came, read off the commits the database let through, not off
+# which tool it was.
+class Burl::MCP::Tools
+  class_property after_append_for_spec : Proc(Nil)? = nil
+
+  private def note_append(args : JSON::Any) : String
+    text = previous_def
+    Burl::MCP::Tools.after_append_for_spec.try &.call
+    text
+  end
+end
+
+# Replaces the notebook on disk and drops the pool's connection, so the
+# next connection would open the replacement and is refused.
+private def replace_and_drop_the_connection(db : Burl::Database) : Nil
+  replacement = "#{db.path}.replacement.burl"
+  File.copy(db.path, replacement)
+  File.rename(replacement, db.path)
+  db.db.close
+end
+
+describe "Burl::MCP::Tools on a notebook replaced on disk" do
+  it "tells a read tool the notebook was replaced, not that nothing was written" do
+    with_tools do |tools, notes, db|
+      note = notes.create(nil, "Log", body: "one")
+      db.save
+      replace_and_drop_the_connection(db)
+      expect_raises(Burl::MCP::Tools::ToolFailure, Burl::MCP::Tools::REPLACED_READ_ADVICE) do
+        tools.call("burl_note_read", args(%({"id":#{note.id}})))
+      end
+    end
+  end
+
+  it "tells a write tool refused before it wrote that nothing was written" do
+    with_tools do |tools, notes, db|
+      note = notes.create(nil, "Log", body: "one")
+      db.save
+      replace_and_drop_the_connection(db)
+      expect_raises(Burl::MCP::Tools::ToolFailure, Burl::MCP::Tools::REPLACED_BEFORE_WRITE_ADVICE) do
+        tools.call("burl_note_append", args(%({"id":#{note.id},"text":"two"})))
+      end
+    end
+  end
+
+  # The append commits, then a read inside the same tool call is refused:
+  # the write happened, so "nothing was written" would invite a second one.
+  it "tells a write tool refused after its commit that the write was committed" do
+    with_tools do |tools, notes, db|
+      note = notes.create(nil, "Log", body: "one")
+      db.save
+      reached = false
+      ran = false
+      Burl::MCP::Tools.after_append_for_spec = -> do
+        replace_and_drop_the_connection(db)
+        reached = true
+        db.db.scalar("SELECT 1") # the read after the commit
+        ran = true
+        nil
+      end
+      begin
+        expect_raises(Burl::MCP::Tools::ToolFailure, Burl::MCP::Tools::REPLACED_ADVICE) do
+          tools.call("burl_note_append", args(%({"id":#{note.id},"text":"two"})))
+        end
+        reached.should be_true # the append committed and the hook ran
+        ran.should be_false    # the read raised, inside the tool
+      ensure
+        Burl::MCP::Tools.after_append_for_spec = nil
+      end
+    end
+  end
+end
+
+# The save after a mutating tool is refused, but the tool changed
+# nothing -- completing a task already done writes nothing -- so "the
+# write was committed" would be false (burl-ff's re-pass).
+describe "Burl::MCP::Tools on a notebook replaced on disk, after a tool that wrote nothing" do
+  it "says nothing was written when the save is refused" do
+    with_tools do |tools, notes, db|
+      note = notes.create(nil, "Tasks", "x 2026-10-17 already done", format: "todotxt")
+      db.save
+      replacement = "#{db.path}.replacement.burl"
+      File.copy(db.path, replacement)
+      File.rename(replacement, db.path)
+      commits = db.commits
+      expect_raises(Burl::MCP::Tools::ToolFailure, Burl::MCP::Tools::REPLACED_BEFORE_WRITE_ADVICE) do
+        tools.call("burl_task_complete", args(%({"note_id":#{note.id},"line":0})))
+      end
+      db.commits.should eq(commits) # the tool committed nothing
     end
   end
 end

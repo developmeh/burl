@@ -187,19 +187,21 @@ describe "Burl::Database and SQLite's SHARED lock" do
     end
   end
 
-  # crystal-db opens every new connection by path. Once a sync tool has
+  # crystal-db opens every new connection by path. Once a sync tool had
   # renamed another file over the notebook, the pool's next connection
-  # lands on the replacement, while the registry still names the inode the
-  # pool was opened on. When the first connection closes, that inode is
-  # freed, the pool still counts a connection open, and the next file
-  # created can be given the freed inode: `.database_file?` then called a
-  # plain text file a notebook (plan 285 backlog, measured by burl-ff
-  # 2026-10-17; shipped in v1.65.1).
+  # landed on the replacement while the registry still named the inode
+  # the pool was opened on. When the first connection closed, that inode
+  # was freed, the pool still counted a connection open, and the next file
+  # created could be given the freed inode: `.database_file?` then called
+  # a plain text file a notebook (plan 285 backlog, measured by burl-ff
+  # 2026-10-17; shipped in v1.65.1). The pool now refuses a connection on
+  # the replacement, so its connection stays on the original and the
+  # inode cannot be freed while the key is counted. The key goes with the
+  # final save, on the first `#replaced?`.
   #
-  # Asked by the freed device and inode (`.held_key?`), which is what a
-  # path lookup of a file given that inode reduces to, so the example
-  # does not wait for the kernel to reuse it.
-  it "does not count the freed inode as held after the path was replaced and the first connection closed" do
+  # Asked by device and inode (`.held_key?`), which is what a path lookup
+  # of a file given that inode reduces to.
+  it "counts the original as held while its connection is open, after the path was replaced" do
     {% unless flag?(:linux) %}
       pending!("reads /proc/self/fd, which only Linux has")
     {% end %}
@@ -207,8 +209,10 @@ describe "Burl::Database and SQLite's SHARED lock" do
       db = Burl::Database.create(path)
       begin
         Burl::Database.held_key?(Burl::Database.file_key(path).not_nil!).should be_true
-        freed = replace_and_free_first_inode(db)
-        Burl::Database.held_key?(freed).should be_false
+        original = replace_and_refuse_a_new_connection(db)
+        Burl::Database.held_key?(original).should be_true
+        db.replaced?.should be_true
+        Burl::Database.held_key?(original).should be_false
       ensure
         db.close
       end

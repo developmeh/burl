@@ -2401,3 +2401,182 @@ describe "reintegrating from someone else's server" do
     end
   end
 end
+
+# Serving a notebook that was replaced on disk while it was open (BUG
+# note 666's backlog, burl-fb's ruling 2026-10-17). The host's pool
+# refuses a connection on the replacement (`Database#refuse_stranger!`),
+# so a request whose read overlaps the window's own is refused rather
+# than answered from the other file. The refusal says why, in the
+# footer's words, as a 409 rather than the catch-all 500.
+#
+# X and Y each carry a stored live root, and the WAL is empty at the
+# rename: with X's frames still in it, a connection on Y reads them over
+# Y's pages, and the overlapped read before this fix reported X's root
+# out of a blend of the two files.
+private def with_replaced_host(&)
+  with_test_db do |db|
+    Burl::Notes.new(db.db).create(title: "x-served", body: "x", parent_id: nil)
+    x_root = db.merkle.update_root!
+    db.save
+    other = "#{db.path}.y"
+    y = Burl::Database.create(other)
+    Burl::Notes.new(y.db).create(title: "y-own", body: "y", parent_id: nil)
+    y_root = y.merkle.update_root!
+    y.close
+    File.rename(other, db.path)
+    gate = Burl::Serve::Gate.new
+    host = Burl::Serve::Host.new(db, gate, log: nil)
+    host.bind("127.0.0.1", 0)
+    spawn { host.listen }
+    Fiber.yield
+    begin
+      yield db, host, gate, x_root, y_root
+    ensure
+      host.close
+    end
+  end
+end
+
+# The window's read, in flight while the request is answered.
+private def with_the_window_reading(db : Burl::Database, &)
+  held = db.db.pool.checkout
+  begin
+    yield
+  ensure
+    db.db.pool.release(held)
+  end
+end
+
+describe "a host whose notebook was replaced on disk" do
+  it "answers from the file it opened when no other read overlaps" do
+    with_replaced_host do |_db, host, gate, x_root, y_root|
+      response = HTTP::Client.get("#{host.base_url}/roots", headers: signed_in_cookie(host, gate))
+      response.status_code.should eq(200)
+      response.body.should contain(x_root)
+      response.body.should_not contain(y_root)
+    end
+  end
+
+  it "refuses a read that overlaps the window's with a 409 that says why" do
+    with_replaced_host do |db, host, gate, _x_root, y_root|
+      headers = signed_in_cookie(host, gate)
+      response = with_the_window_reading(db) { HTTP::Client.get("#{host.base_url}/roots", headers: headers) }
+      response.body.should_not contain(y_root)
+      response.status_code.should eq(409)
+      response.body.should eq("#{Burl::Serve::Host::REPLACED_ON_DISK}\n")
+    end
+  end
+
+  # What a person pulling sees: `Client::Refused`'s message is the text
+  # the pull panel shows (`app_pull.cr`).
+  it "gives a pull the reason, not a generic failure" do
+    with_replaced_host do |db, host, gate, _x_root, _y_root|
+      with_scratch_path do |path|
+        failure = with_the_window_reading(db) do
+          Burl::Serve::Client.fetch(host.base_url, gate.code, path)
+          nil
+        rescue ex : Burl::Serve::Client::Refused
+          ex
+        end
+        failure.should_not be_nil
+        failure.try(&.status).should eq(409)
+        failure.try(&.message).should eq("the host answered 409: #{Burl::Serve::Host::REPLACED_ON_DISK}")
+      end
+    end
+  end
+end
+
+# `POST /receive` meets a replacement at two points (burl-ff's pass, F1).
+# Before the drain commits, nothing lands and the 409 is the plain
+# refusal. After it commits, `#save` is what is refused: the drain is in
+# the notebook the host opened, and only the file at the path is new.
+# The hook places the rename between the two; nil everywhere else.
+class Burl::Database
+  class_property after_import_for_spec : Proc(Nil)? = nil
+
+  def import_from!(source_path : String) : Burl::Import::Result
+    result = previous_def
+    Burl::Database.after_import_for_spec.try &.call
+    result
+  end
+end
+
+# A notebook with one note, `y-own`, renamed onto `path`.
+private def rename_another_onto(path : String) : Nil
+  other = "#{path}.y"
+  y = Burl::Database.create(other)
+  Burl::Notes.new(y.db).create(title: "y-own", body: "y", parent_id: nil)
+  y.close
+  File.rename(other, path)
+end
+
+private def sent_back_count(path : String) : Int64
+  reader = Burl::Database.open_reader(path, checkpoint_on_close: false)
+  begin
+    reader.db.scalar("SELECT count(*) FROM notes WHERE title = 'Sent back'").as(Int64)
+  ensure
+    reader.close
+  end
+end
+
+describe "a host receiving into a notebook replaced on disk" do
+  it "refuses a push that arrives after the replacement, saying it was replaced" do
+    with_receiving_host do |home, host, gate|
+      upload = related_upload(home)
+      rename_another_onto(home.path)
+      response = HTTP::Client.post("#{host.base_url}#{Burl::Serve::Host::RECEIVE_ROUTE}",
+        headers: HTTP::Headers{Burl::Serve::Host::CODE_HEADER => gate.code}, body: upload)
+      response.status_code.should eq(409)
+      response.body.should eq("#{Burl::Serve::Host::REPLACED_ON_DISK}\n")
+      sent_back_count(home.path).should eq(0)
+    end
+  end
+
+  it "says a push landed in the original when the replacement comes after it committed" do
+    with_receiving_host do |home, host, gate|
+      upload = related_upload(home)
+      original = "#{home.path}.original"
+      File.link(home.path, original)
+      renamed = false
+      Burl::Database.after_import_for_spec = -> do
+        rename_another_onto(home.path)
+        renamed = true
+        nil
+      end
+      begin
+        response = HTTP::Client.post("#{host.base_url}#{Burl::Serve::Host::RECEIVE_ROUTE}",
+          headers: HTTP::Headers{Burl::Serve::Host::CODE_HEADER => gate.code}, body: upload)
+        renamed.should be_true # the hook ran, between the commit and the save
+        response.status_code.should eq(409)
+        response.body.should eq("#{Burl::Serve::Host::RECEIVED_THEN_REPLACED}\n")
+        sent_back_count(original).should eq(1)
+        sent_back_count(home.path).should eq(0)
+      ensure
+        Burl::Database.after_import_for_spec = nil
+        File.delete(original) if File.exists?(original)
+      end
+    end
+  end
+end
+
+# The replacement is read off the refusal itself -- a `ReplacedRefused`,
+# or a COMMIT the replacement's hook refused during this request -- and
+# not off "the notebook was replaced" alone, so a failure that has
+# nothing to do with it keeps its own answer (burl-ff's re-pass).
+describe "a host whose notebook was replaced, answering an unrelated failure" do
+  it "gives a malformed push the answer it gets when nothing was replaced" do
+    garbage = "not a burl at all\n".to_slice
+    control = with_receiving_host do |_home, host, gate|
+      HTTP::Client.post("#{host.base_url}#{Burl::Serve::Host::RECEIVE_ROUTE}",
+        headers: HTTP::Headers{Burl::Serve::Host::CODE_HEADER => gate.code}, body: garbage)
+    end
+    with_receiving_host do |home, host, gate|
+      rename_another_onto(home.path)
+      response = HTTP::Client.post("#{host.base_url}#{Burl::Serve::Host::RECEIVE_ROUTE}",
+        headers: HTTP::Headers{Burl::Serve::Host::CODE_HEADER => gate.code}, body: garbage)
+      home.replaced?(save: false).should be_true # the replacement is there to be misread
+      response.status_code.should eq(control.status_code)
+      response.body.should eq(control.body)
+    end
+  end
+end

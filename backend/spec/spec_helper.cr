@@ -295,28 +295,31 @@ def open_inodes : Array(UInt64)
   end
 end
 
-# The held-files registry bug's production shape (plan 285 backlog):
-# renames another notebook onto `db`'s path, grows the pool to two so the
-# new connection lands on the replacement, then lets crystal-db close the
-# first. Returns the device and inode that free, after asserting the pool
-# still counts one connection and no descriptor here is on that inode.
+# What used to be the held-files registry bug's production shape (plan
+# 285 backlog): renames another notebook onto `db`'s path and asks the
+# pool to grow. The new connection would land on the replacement, and
+# crystal-db could then close the first, freeing the original's inode
+# while the key still named it. The held-key step now refuses that
+# connection (BUG note 666's backlog), so the pool keeps its one
+# connection on the original and the inode stays open. Returns the
+# original's device and inode after asserting all of that.
 #
-# Callers ask about the freed key directly (`Database.held_key?`,
-# `Instance.holder_of?`) rather than waiting for the kernel to give the
+# Callers ask about the key directly (`Database.held_key?`,
+# `Instance.holder_of?`) rather than waiting for the kernel to give an
 # inode to a new file: whether it does is up to the allocator, and a
 # hunt for it failed a full check (no reuse in 4000 tries, 2026-10-17).
-def replace_and_free_first_inode(db : Burl::Database) : {UInt64, UInt64}
-  freed = Burl::Database.file_key(db.path).not_nil!
+def replace_and_refuse_a_new_connection(db : Burl::Database) : {UInt64, UInt64}
+  original = Burl::Database.file_key(db.path).not_nil!
   other = "#{db.path}.other"
   Burl::Database.create(other).close
   File.rename(other, db.path)
-  # The new connection goes back first, so the old one is the one
-  # crystal-db closes when the idle list is full.
-  old_conn = db.db.pool.checkout
-  new_conn = db.db.pool.checkout
-  db.db.pool.release(new_conn)
-  db.db.pool.release(old_conn)
+  held = db.db.pool.checkout
+  begin
+    expect_raises(Burl::ReplacedRefused) { db.db.pool.checkout }
+  ensure
+    db.db.pool.release(held)
+  end
   db.db.pool.stats.open_connections.should eq(1)
-  open_inodes.should_not contain(freed[1])
-  freed
+  open_inodes.should contain(original[1])
+  original
 end

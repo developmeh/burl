@@ -393,6 +393,13 @@ module Burl
                                      "replaced on disk by another file, so every write is refused. " \
                                      "Do not retry this call. Restart the MCP server to reopen the notebook."
 
+      # The same replacement met by a read: this server's connection to
+      # the notebook it opened is gone, and a new one would open the
+      # replacement, so the read is refused rather than answered from it.
+      REPLACED_READ_ADVICE = "the notebook this server opened has been replaced on disk by another " \
+                             "file, so it can no longer be read here. Do not retry this call. " \
+                             "Restart the MCP server to reopen the notebook."
+
       # **Split in two on 2026-09-02, and `.ameba.yml` asked for it in
       # advance.** That file's `Metrics/CyclomaticComplexity` note ends
       # "it leaves `Tools#call` two branches of headroom on purpose: the
@@ -527,6 +534,9 @@ module Burl
         # the tools vanished from `tools/list` and answered `tools/call`
         # perfectly.
         raise UnknownTool.new("Unknown tool: #{name}") unless definitions.any? { |d| d.name == name }
+        # Read back in the `ReplacedRefused` rescue below: whether this
+        # call committed anything before it was refused.
+        commits_before = @db.commits
 
         # Before dispatch, not inside a handler: a refusal that fires
         # after a tool has started writing is a refusal that has already
@@ -563,11 +573,19 @@ module Burl
             # Narrow on purpose. `WriteRefused` below is the opposite
             # case -- there the write itself did not land -- and it
             # still tells the model to retry.
-          rescue ReplacedRefused | NoFileHeldError
-            # Raised by the save after the rows committed: the notebook was
-            # replaced on disk (plan 285, A1 and A2). `RETRY_ADVICE` below
-            # and `ReplacedRefused`'s "Nothing was changed" would both be
-            # false, and a model following either would write twice.
+          rescue ReplacedRefused
+            # Raised by the save after the tool ran: the notebook was
+            # replaced on disk (plan 285, A1). If the tool committed rows,
+            # `RETRY_ADVICE` below and `ReplacedRefused`'s "Nothing was
+            # changed" would both be false, and a model following either
+            # would write twice. If it committed nothing (completing a task
+            # already done), "the write was committed" is the false one.
+            raise ToolFailure.new(@db.commits == commits_before ? REPLACED_BEFORE_WRITE_ADVICE : REPLACED_ADVICE)
+          rescue NoFileHeldError
+            # The database holds no file of its own to save into (A2). No
+            # commit hook runs on it, so `#commits` cannot say whether the
+            # tool wrote; the advice that the write committed is the one
+            # that cannot make a model write twice.
             raise ToolFailure.new(REPLACED_ADVICE)
           end
         end
@@ -575,9 +593,21 @@ module Burl
       rescue WriteRefused
         raise ToolFailure.new(RETRY_ADVICE)
       rescue ReplacedRefused
-        # Refused at WriteTransaction.open, before anything committed;
-        # one that met #save after its commit is answered above.
-        raise ToolFailure.new(REPLACED_BEFORE_WRITE_ADVICE)
+        # One that met #save after the tool's commit is answered above.
+        # Otherwise it can come from a write refused at
+        # WriteTransaction.open, or from a read refused because its
+        # connection would open the replacement -- in any tool, and in a
+        # write tool before or after its commit. So the advice follows
+        # what this call committed, read off the commit hook's count,
+        # rather than which tool it was.
+        advice = if @db.commits != commits_before
+                   REPLACED_ADVICE
+                 elsif MUTATING.includes?(name)
+                   REPLACED_BEFORE_WRITE_ADVICE
+                 else
+                   REPLACED_READ_ADVICE
+                 end
+        raise ToolFailure.new(advice)
       end
 
       # The tools that only read the served database, or `nil` when the

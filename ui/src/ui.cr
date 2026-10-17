@@ -1416,7 +1416,7 @@ until app.leave_frame_loop?(Raylib.close_window?)
   # only when something changed and re-presents that texture otherwise
   # (#324).
   #
-  # The block is `app.draw` alone rather than the clear as well: *which
+  # The block is `app.draw_guarded` alone rather than the clear as well: *which
   # surface* gets cleared differs between the two paths -- the
   # framebuffer or the texture -- and that is `Composite`'s business
   # rather than this file's.
@@ -1425,7 +1425,7 @@ until app.leave_frame_loop?(Raylib.close_window?)
   # half of `EndDrawing` a skipped draw would lose -- and naps, which
   # yields to the handoff listener. See `MinimizedFloor`.
   Burl::UI::MinimizedFloor.pass(Raylib.window_minimized?,
-    -> { composite.frame(app, idle) { app.draw } },
+    -> { composite.frame(app, idle) { app.draw_guarded } },
     -> { Raylib.poll_input_events },
     -> { sleep Burl::UI::MinimizedFloor::NAP })
 

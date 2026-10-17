@@ -59,9 +59,11 @@ describe "the held key" do
         File.rename(other, path)
         armed = true
         old_conn = db.db.pool.checkout
-        new_conn = db.db.pool.checkout
-        db.db.pool.release(new_conn)
-        db.db.pool.release(old_conn)
+        begin
+          expect_raises(Burl::ReplacedRefused) { db.db.pool.checkout }
+        ensure
+          db.db.pool.release(old_conn)
+        end
         File.exists?("#{path}.x").should be_false # the swap ran
         db.replaced?.should be_true
         db.holding?.should be_false
