@@ -77,7 +77,12 @@ module Burl
           name = host.chomp('.')
           ip_key(name) || name.downcase(Unicode::CaseOptions::ASCII)
         end
+      end
 
+      # Outside `record`'s block, because `crystal docs` cannot parse a
+      # `private def self.` there (burl-backend-docs: "unexpected token:
+      # NEWLINE"), though the compiler can.
+      struct Recent
         # The address an IP literal names, written one way, or nil for a
         # name. IPv6, bracketed or not, is written compressed in lower case,
         # and an IPv4-mapped one as the IPv4 address it maps. IPv4 is read by
