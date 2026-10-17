@@ -1219,7 +1219,7 @@ scenarios *ARGS:
 # real bitmap on purpose, that grep is the line to revisit.
 
 # LAN discovery between two network namespaces on this one machine (#397,
-# plan 411 D1-1). Two harnesses, in order:
+# plan 411 D1-1). Three harnesses, in order:
 #
 #   - `netns397.sh`: the bare responder and browser across a veth pair;
 #   - `netns-serve.sh`: two real `burl-backend serve` processes and the
@@ -1228,7 +1228,9 @@ scenarios *ARGS:
 #     withdrawn, a nixos-fw-shaped drop of UDP 5353 reports Filtered (with
 #     an allow-5353 control), a fetch writes recent_hosts and the probe
 #     lists a host on 7374, and nothing holds 5353 unless serving a LAN
-#     address. Every arm prints PASS or FAIL.
+#     address. Every arm prints PASS or FAIL;
+#   - `netns-reap.sh`: a netns-serve.sh run killed with SIGKILL leaves
+#     nothing running.
 #
 # **`just check` runs both too, as `checks.burl-discovery-netns`, so the
 # gate needs unprivileged user namespaces** -- host policy, not a flake
@@ -1265,6 +1267,7 @@ discovery397:
     rc=0
     backend/spec/discovery/netns397.sh "$tmp/discover397" || rc=1
     backend/spec/discovery/netns-serve.sh "$(cat "$tmp/backend")/bin/burl-backend" "$tmp/discover397" || rc=1
+    backend/spec/discovery/netns-reap.sh "$(cat "$tmp/backend")/bin/burl-backend" "$tmp/discover397" || rc=1
     exit "$rc"
 
 # Re-export docs/diagrams/*.svg from their .drawio sources.

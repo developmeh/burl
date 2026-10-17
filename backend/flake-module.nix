@@ -238,6 +238,11 @@
           bash spec/discovery/netns-serve.sh \
             ${config.packages.burl-backend}/bin/burl-backend \
             "$TMPDIR/discover397" > "$TMPDIR/serve.log" 2>&1 || rc=1
+          # A run killed with SIGKILL leaves nothing running (lane-netnsreap).
+          # Its two arms are counted and pinned with netns-serve.sh's.
+          bash spec/discovery/netns-reap.sh \
+            ${config.packages.burl-backend}/bin/burl-backend \
+            "$TMPDIR/discover397" >> "$TMPDIR/serve.log" 2>&1 || rc=1
           cat "$TMPDIR/serve.log"
           # Distinct arm names, so a copied arm cannot stand in for a
           # deleted one.
@@ -245,9 +250,10 @@
           # `just check` prints this line as the check's count.
           echo "burl-discovery-netns: $passed arm(s) passed, $(grep -c '^FAIL ' "$TMPDIR/serve.log") failed"
           # A deleted arm leaves every remaining arm green, so the count is
-          # pinned: adding or removing an arm in netns-serve.sh changes it.
-          if [ "$passed" != 33 ]; then
-            echo "burl-discovery-netns: expected 33 arms to pass, $passed did" >&2
+          # pinned: adding or removing an arm in netns-serve.sh or
+          # netns-reap.sh changes it.
+          if [ "$passed" != 35 ]; then
+            echo "burl-discovery-netns: expected 35 arms to pass, $passed did" >&2
             rc=1
           fi
           [ "$rc" = 0 ]

@@ -29,6 +29,14 @@
 #
 #     backend/spec/discovery/netns-serve.sh BURL_BACKEND DISCOVER397
 #
+# The inside runs as PID 1 of a PID namespace of its own
+# (`--pid --fork --kill-child --mount-proc`), so however it ends, SIGKILL
+# included, the kernel ends every process it started. Without it, a run
+# killed before its EXIT trap left its last serve running in an orphaned
+# namespace: 18 such serves were found on 2026-10-17, from runs a day old,
+# beside 16 of netns397.sh's responders left the same way
+# (netns-reap.sh is the arm that says so).
+#
 # BURL_BACKEND is a built `burl-backend` (`nix build .#burl-backend`);
 # DISCOVER397 is `crystal build prototype/discovery397.cr`.
 set -uo pipefail
@@ -42,11 +50,13 @@ if [ "${1:-}" != "--inside" ]; then
   for tool in ip unshare nsenter iptables ss; do
     command -v "$tool" >/dev/null || die "$tool is not on PATH"
   done
-  unshare --user --map-root-user --net true 2>/dev/null \
+  unshare --user --map-root-user --net --pid --fork --kill-child --mount-proc true 2>/dev/null \
     || die "this machine will not give an unprivileged user namespace with a network namespace in it. REFUSING rather than skipping."
-  out="$(mktemp -d -t netns-serve-XXXXXX)"
+  # `NETNS_SERVE_OUT` names the log directory instead, for netns-reap.sh,
+  # which has to know it while this is still running.
+  out="${NETNS_SERVE_OUT:-$(mktemp -d -t netns-serve-XXXXXX)}"
   BACKEND="$(readlink -f "$backend")" DISCOVER="$(readlink -f "$discover")" OUT="$out" \
-    unshare --user --map-root-user --net bash "$0" --inside
+    unshare --user --map-root-user --net --pid --fork --kill-child --mount-proc bash "$0" --inside
   status=$?
   echo "netns-serve: logs under $out"
   exit $status
