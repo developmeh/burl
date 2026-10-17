@@ -4431,45 +4431,50 @@ serve-small-window-scrolled-away	file-menu,serve,pull-focus-next,frame:1,serve-s
 # serve scenario above draws the fake's own default: the first look,
 # just begun.
 #
+# `disc-hover:none` pins that no row is hovered. The harness never moves
+# the pointer, and where it rests falls on a row (the third at 1280x800,
+# the second once the small window has scrolled), while the frames draw
+# every row plain. Only `disc-lan-clicked` hovers, pinned, as frame 04 does.
+#
 # Frame 03a: the first look, at 0.5 s with nothing yet and at 2 s with one
 # row. Frames 03b and 03c: the three empty reasons, in the listing's
 # order. The two `none-tried` scenarios are "nothing serving" and the
 # filter with no recent host to try, the second being what a machine that
 # has never pulled shows behind a firewall. No frame draws either; the
 # sentence for them is Paul's (plan 411, 2026-10-17).
-disc-looking-empty	file-menu,serve,disc:looking-empty	4	1280x800
-disc-looking-one	file-menu,serve,disc:looking-one	4	1280x800
-disc-empty-filtered	file-menu,serve,disc:filtered	4	1280x800
-disc-empty-no-route	file-menu,serve,disc:no-route	4	1280x800
-disc-empty-nothing	file-menu,serve,disc:nothing	4	1280x800
-disc-empty-none-tried	file-menu,serve,disc:nothing-none-tried	4	1280x800
-disc-empty-filtered-none-tried	file-menu,serve,disc:filtered-none-tried	4	1280x800
+disc-looking-empty	file-menu,serve,disc:looking-empty,disc-hover:none	4	1280x800
+disc-looking-one	file-menu,serve,disc:looking-one,disc-hover:none	4	1280x800
+disc-empty-filtered	file-menu,serve,disc:filtered,disc-hover:none	4	1280x800
+disc-empty-no-route	file-menu,serve,disc:no-route,disc-hover:none	4	1280x800
+disc-empty-nothing	file-menu,serve,disc:nothing,disc-hover:none	4	1280x800
+disc-empty-none-tried	file-menu,serve,disc:nothing-none-tried,disc-hover:none	4	1280x800
+disc-empty-filtered-none-tried	file-menu,serve,disc:filtered-none-tried,disc-hover:none	4	1280x800
 # Frame 08: three LAN rows, two of them "notes on nixos" told apart by the
 # fingerprint suffix. Frame 04: the first row clicked, which fills the
 # address and moves the keyboard to the code, with the third row hovered.
 # `disc-reasking` is a 15 s re-ask over listed rows: only the header
 # changes, and "Look again" greys.
-disc-lan	file-menu,serve,disc:lan	4	1280x800
+disc-lan	file-menu,serve,disc:lan,disc-hover:none	4	1280x800
 disc-lan-clicked	file-menu,serve,disc:lan,disc-click:0,disc-hover:2	4	1280x800
-disc-reasking	file-menu,serve,disc:reasking	4	1280x800
+disc-reasking	file-menu,serve,disc:reasking,disc-hover:none	4	1280x800
 # Frame 05: recent hosts under "no multicast route", by remembered name
 # and port. Frame 06: the second row has missed two looks.
-disc-recent	file-menu,serve,disc:recent	4	1280x800
-disc-quiet	file-menu,serve,disc:quiet	4	1280x800
+disc-recent	file-menu,serve,disc:recent,disc-hover:none	4	1280x800
+disc-quiet	file-menu,serve,disc:quiet,disc-hover:none	4	1280x800
 # Frame 07: a pull from the first row in flight. `pull-pin-fetching:`
 # holds the fetching stage at 12.4 of 63.0 MB with no host behind it.
 # The click during the fetch is the absence control for "rows are inert
 # while a fetch runs": the address must still name the first row.
-disc-pulling	file-menu,serve,disc:lan,disc-click:0,type:482913,pull-pin-fetching:13002342:66060288,disc-click:2	4	1280x800
+disc-pulling	file-menu,serve,disc:lan,disc-hover:none,disc-click:0,type:482913,pull-pin-fetching:13002342:66060288,disc-click:2	4	1280x800
 # At 500x300 (frame 08e, Revision 2): the panel opens as master's does,
 # with the description, the LAN checkbox and the address field in view,
 # and the list below the fold. The second scenario scrolls to the end,
 # where the rows are. The third then clicks the third row (frame 08g, A,
 # Paul's answer to item 3): the panel scrolls up just far enough to show
 # the filled address with the code field, so the row clicked leaves view.
-disc-small-window	file-menu,serve,disc:lan	4	500x300
-disc-small-window-scrolled	file-menu,serve,disc:lan,frame:1,serve-scroll-down,serve-scroll-down,serve-scroll-down,serve-scroll-down,serve-scroll-down,serve-scroll-down,serve-scroll-down,serve-scroll-down,serve-scroll-down,serve-scroll-down,serve-scroll-down,serve-scroll-down,serve-scroll-down	4	500x300
-disc-small-window-clicked	file-menu,serve,disc:lan,frame:1,serve-scroll-down,serve-scroll-down,serve-scroll-down,serve-scroll-down,serve-scroll-down,serve-scroll-down,serve-scroll-down,serve-scroll-down,serve-scroll-down,serve-scroll-down,serve-scroll-down,serve-scroll-down,serve-scroll-down,frame:2,disc-click:2	4	500x300
+disc-small-window	file-menu,serve,disc:lan,disc-hover:none	4	500x300
+disc-small-window-scrolled	file-menu,serve,disc:lan,disc-hover:none,frame:1,serve-scroll-down,serve-scroll-down,serve-scroll-down,serve-scroll-down,serve-scroll-down,serve-scroll-down,serve-scroll-down,serve-scroll-down,serve-scroll-down,serve-scroll-down,serve-scroll-down,serve-scroll-down,serve-scroll-down	4	500x300
+disc-small-window-clicked	file-menu,serve,disc:lan,disc-hover:none,frame:1,serve-scroll-down,serve-scroll-down,serve-scroll-down,serve-scroll-down,serve-scroll-down,serve-scroll-down,serve-scroll-down,serve-scroll-down,serve-scroll-down,serve-scroll-down,serve-scroll-down,serve-scroll-down,serve-scroll-down,frame:2,disc-click:2	4	500x300
 
 # --- the Tracing panel (#563 S6b, ADR-0044 §4 and §7) ----------------
 #

@@ -13,4 +13,7 @@ disc_row 0 tags unverified,recent host
 disc_row 1 name notes on studio-pi (Zx3k)
 disc_row 1 detail 10.0.4.12:7374 · name from last pull, 9 Oct
 disc_row 1 tags unverified,recent host
+# Neither row is hovered, as frame 05 draws them (plan 411, BUG DISCHOVER).
+disc_row 0 look plain
+disc_row 1 look plain
 region panel.serve.disc.list 430 393 420 91

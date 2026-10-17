@@ -20,10 +20,7 @@ disc_row 1 tags unverified,LAN
 disc_row 2 tags unverified,LAN
 disc_row 0 look plain
 disc_row 1 look plain
-# The harness never moves the pointer, and where it rests falls on the
-# third row now that the list is under the fields, so that row draws
-# hovered: the pointer path, not a pinned hover.
-disc_row 2 look hover
+disc_row 2 look plain
 # The section, header to the box's foot: 30 + 136.
 region panel.serve.disc 430 363 420 166
 # Three rows of 45, one shared border: 136. Every row two tags.

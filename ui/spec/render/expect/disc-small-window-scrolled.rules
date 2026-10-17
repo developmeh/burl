@@ -5,3 +5,6 @@ mode Serve
 disc_rows 3
 serve_scroll 251 178 429
 region_count panel.serve.disc.row 3
+disc_row 0 look plain
+disc_row 1 look plain
+disc_row 2 look plain

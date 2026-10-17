@@ -62,7 +62,9 @@ module Burl
       #
       # "disc:<fixture>" replaces the open panel's listing with one of
       # `DiscFixtures`' snapshots; "disc-click:<row>" is a click on a row
-      # and "disc-hover:<row>" pins the hover a pointer would make.
+      # and "disc-hover:<row>" pins the hover a pointer would make;
+      # "disc-hover:none" pins that no row is hovered, wherever the
+      # harness's pointer rests (BUG DISCHOVER).
       # "pull-pin-fetching:<bytes>:<total>" puts the pull into its
       # fetching stage at that count with no transfer behind it, which no
       # scenario could otherwise reach without a host (frame 07).
@@ -72,6 +74,8 @@ module Burl
           use_discovery_source!(Burl::Discovery::FakeListing.new(snap))
         elsif step.starts_with?("disc-click:")
           disc_choose!(step[11..].to_i)
+        elsif step == "disc-hover:none"
+          pin_disc_hover_off!
         elsif step.starts_with?("disc-hover:")
           pin_disc_hover!(step[11..].to_i)
         elsif step.starts_with?("pull-pin-fetching:")

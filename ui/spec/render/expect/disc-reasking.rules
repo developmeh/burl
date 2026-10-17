@@ -9,3 +9,6 @@ disc_looking none
 disc_rows 3
 region panel.serve.disc.list 430 393 420 136
 region_count panel.serve.disc.bar 0
+disc_row 0 look plain
+disc_row 1 look plain
+disc_row 2 look plain

@@ -74,6 +74,10 @@ module Burl
       # the pointer, and the pointer test would clear a hover set any other
       # way (HANDOFF.md, "`BURL_UI_SCRIPT` replays before the first frame").
       @disc_hover_pin : Int32? = nil
+      # A scripted absence of hover, for every other golden of the list.
+      # The harness never moves the pointer, and where it rests falls on
+      # a row, which frame 08b draws plain (BUG DISCHOVER).
+      @disc_hover_off = false
 
       # What one drawn row said, kept for the manifest.
       record DiscDrawnRow, name : String, detail : String, tags : Array(String), look : String
@@ -100,6 +104,7 @@ module Burl
       # already up keeps its listing, so rows that have answered stay.
       def open_discovery! : Nil
         @disc_hover_pin = nil
+        @disc_hover_off = false
         close_discovery! if @disc_for_freeze
         @disc_source ||= new_discovery_source
       end
@@ -111,6 +116,7 @@ module Burl
       def open_frozen_discovery! : Nil
         close_discovery!
         @disc_hover_pin = nil
+        @disc_hover_off = false
         @disc_source = first_look_fake
         @disc_for_freeze = true
       end
@@ -193,6 +199,10 @@ module Burl
         @disc_hover_pin = index
       end
 
+      def pin_disc_hover_off! : Nil
+        @disc_hover_off = true
+      end
+
       # A click on a row: the address takes the row's `http://address:port`
       # and the keyboard moves to the code (Paul's ruling on D1a Q2,
       # 2026-10-16). The code is left as it is: it is read off the other
@@ -249,13 +259,15 @@ module Burl
         true
       end
 
-      # The row under the pointer, or the pinned one. No row is hot while a
-      # fetch runs, because none takes a click.
+      # The row under the pointer, or the pinned one, or none when a script
+      # pinned that. No row is hot while a fetch runs, because none takes a
+      # click.
       private def disc_hover_index(rects : Array(Tuple(Int32, Int32, Int32, Int32, String))) : Int32?
         return nil if @pull_stage == "fetching"
         if pin = @disc_hover_pin
           return pin
         end
+        return nil if @disc_hover_off
         return nil unless serve_pointer_in_band?
         px, py = Raylib.get_mouse_x, Raylib.get_mouse_y
         rects.index { |r| px >= r[0] && px < r[0] + r[2] && py >= r[1] && py < r[1] + r[3] }
