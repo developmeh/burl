@@ -898,6 +898,12 @@ module Burl
         # checkpoint, the truncate and the tail below are file writes that
         # `query_only` does not see, so this is the guard, not a belt.
         raise HeldElsewhereRefused.new if held?
+        # No file of this database's own: an `.in_memory` session, or one
+        # whose key was let go after a replace (`#lock_path`, which
+        # refuses the same thing). Here, ahead of the prunes, because
+        # theirs are DELETEs through this pool, and after a replace the
+        # pool may be writing to the file put in its place.
+        raise NoFileHeldError.new(@path) unless @held_key
         # #563, and the placement is the whole of what there is to say
         # about it. `#rebuild_lean_tail` owns an ordering nothing may
         # disturb -- the checkpoint's result row is read, and a blocked
@@ -997,20 +1003,12 @@ module Burl
     # it held before: `flock` is per open file description, and each
     # `#with_exclusive_file` opens its own.
     #
-    # Hence keying on `File.realpath` rather than on `@path`: two
-    # openers that reached one file by different names, or through a
-    # symlink, have to land on one lock. What that does *not* cover is
-    # two hard links to one inode, which the kernel would treat as one
-    # file and this treats as two — the honest key is device+inode, and
-    # Crystal's `File::Info` does not expose either.
-    #
-    # **`File::Info` still does not, and the number is reachable anyway**
-    # (#563): `.inode_of` reads it through `LibC.stat`. That closes the
-    # stated obstacle and settles nothing else — changing this key
-    # changes which pairs of openers exclude each other, which is
-    # `backend/spec/concurrency_spec.cr`'s subject and not a thing to do
-    # in passing. Noted here so the sentence above is not read as "this
-    # cannot be done".
+    # Hence the key is the file's device and inode, not any name for it:
+    # two openers that reached one file by different names, through a
+    # symlink or through a hard link, land on one lock. Which pairs of
+    # openers exclude each other is `backend/spec/concurrency_spec.cr`'s
+    # subject ("through a hard link"), so a change to the key starts
+    # there. `#lock_path` says which inode, and why not the one at `@path`.
     #
     # ## What this gives up
     #
@@ -1030,33 +1028,83 @@ module Burl
     # SQLite's SHARED lock on the file, for the POSIX reason above, and a
     # peer's close could then unlink `-wal` and `-shm` under this
     # connection (`shared_lock_spec.cr`).
+    #
+    # ## Two locks, for one release
+    #
+    # A burl from before plan 285's A2 locks only by realpath
+    # (`.realpath_lock_path_for`). So that one and a burl from after it
+    # still exclude each other on the same file, this takes that lock
+    # too, always first and the inode's always second. A fixed order
+    # means two burls from after A2 cannot each hold one and wait on the
+    # other. Drop the realpath lock in the first release after the one
+    # that ships A2, once no burl or burl-mcp older than that one can
+    # still be holding the file (plan 285 backlog).
     private def with_exclusive_file(&)
+      path = lock_path
       file = @db.using_connection { |conn| MainFile.of(conn.as(SQLite3::Connection), @path) }
-      File.open(lock_path, "a") do |lock|
-        lock.flock_exclusive { yield file }
+      File.open(self.class.realpath_lock_path_for(@path), "a") do |old_lock|
+        old_lock.flock_exclusive do
+          File.open(path, "a") do |lock|
+            lock.flock_exclusive { yield file }
+          end
+        end
       end
     end
 
-    # The lock file for this database, created on first use.
+    # The lock file for the inode this database opened (`@held_key`),
+    # created on first use.
     #
-    # `realpath` needs the file to exist; both callers already refuse
-    # (with `NotFoundError`) before they get here, so a raise from this
-    # would mean a caller that skipped that check.
+    # Not the inode at `@path` now: after another file is renamed onto
+    # `@path`, the truncate still goes through this connection's
+    # descriptor, so a lock named for the new file would guard a file
+    # this save does not write. A nil key is that case, once the
+    # "held-key" step has let the key go, or an `.in_memory` session,
+    # which opened no file. Either way there is no file of this
+    # database's own to lock, and saving would write into a stranger's,
+    # so this raises. `#save` refuses the same case earlier, ahead of
+    # its prunes, and plan 285's A1 refuses a replaced file at the top of
+    # `#save` and `#compact!`. This is the backstop under both.
+    #
+    # A lock file outlives its inode, and a new file can be given that
+    # inode. The two then share an empty lock file, which is harmless:
+    # the inode is free only once no connection holds the old file, so
+    # nothing on it can still be saving.
     private def lock_path : String
-      self.class.lock_path_for(@path)
+      key = @held_key || raise NoFileHeldError.new(@path)
+      self.class.lock_path_for_key(key)
     end
 
-    # Where the mutex for a given `.burl` lives — public because a peer
-    # that wants to take it has to be able to ask rather than assume,
-    # which is exactly what `backend/spec/concurrency_spec.cr` does when
-    # it stands in for the other writer. Hardcoding the derivation in the
-    # spec instead would let the two drift apart in the one direction
-    # that matters: a spec still passing while excluding nothing.
+    # Where the mutex for the `.burl` at `path` lives, by the device and
+    # inode there now. Public so a peer that wants to take the lock can
+    # ask rather than assume, which is what
+    # `backend/spec/concurrency_spec.cr` does when it stands in for the
+    # other writer. A derivation copied into the spec could drift from
+    # this one and leave the spec passing while it excluded nothing.
     def self.lock_path_for(path : String) : String
+      key = file_key(path) || raise File::NotFoundError.new("Unable to stat", file: path)
+      lock_path_for_key(key)
+    end
+
+    # The lock a burl from before plan 285's A2 takes for the `.burl` at
+    # `path`: named by its realpath, so two hard links get two of them.
+    # Taken first by `#with_exclusive_file` until the release that drops
+    # it. It has to stay byte-for-byte what those builds compute, which
+    # `backend/spec/concurrency_spec.cr` checks with a copy of their
+    # derivation ("makes another process's save wait for a writer holding
+    # only the realpath lock").
+    protected def self.realpath_lock_path_for(path : String) : String
       dir = lock_dir
       Dir.mkdir_p(dir) unless Dir.exists?(dir)
-      key = Digest::SHA256.hexdigest(File.realpath(path))[0, 32]
-      File.join(dir, "#{key}.lock")
+      File.join(dir, "#{Digest::SHA256.hexdigest(File.realpath(path))[0, 32]}.lock")
+    end
+
+    # The same `<dev>:<ino>` spelling and hash as `Instance.socket_path_for`,
+    # so one notebook's lock and handoff socket share a stem in
+    # `.lock_dir`.
+    protected def self.lock_path_for_key(key : {UInt64, UInt64}) : String
+      dir = lock_dir
+      Dir.mkdir_p(dir) unless Dir.exists?(dir)
+      File.join(dir, "#{Digest::SHA256.hexdigest("#{key[0]}:#{key[1]}")[0, 32]}.lock")
     end
 
     # Deliberately the same `XDG_CACHE_HOME`-or-`~/.cache` shape

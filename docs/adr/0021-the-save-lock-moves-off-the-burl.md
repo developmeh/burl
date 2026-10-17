@@ -56,6 +56,12 @@ said as much) and because Linux cannot produce it.
 named by a hash of the `.burl`'s `realpath`.** It stays a blocking
 `flock`, and it stays around exactly the sequences 0015 put it around.
 
+*Amended 2026-10-17 (plan 285, A2):* the lock file is now named by the
+`.burl`'s device and inode, the inode the database opened, so two hard
+links to one notebook take one lock. The realpath lock is still taken
+first, for one release, so a burl from before the change and one from
+after it exclude each other. See `Database#with_exclusive_file`.
+
 Three properties had to survive the move, and did:
 
 - **Per open file description.** `flock` is held per descriptor, not per
@@ -64,7 +70,9 @@ Three properties had to survive the move, and did:
   cross-process case honestly rather than by simulation.
 - **Two openers of one file agree on one lock.** Hence `realpath` rather
   than the path as given: two names for one file, or a symlink, must not
-  produce two locks.
+  produce two locks. *Amended 2026-10-17:* a hard link is a name with a
+  realpath of its own, so `realpath` gave it a second lock; device and
+  inode do not (plan 285, A2, above).
 - **Nothing new lands beside the `.burl`.** 0010's premise is intact —
   this is the part of 0015's reasoning that the move preserves rather
   than discards.

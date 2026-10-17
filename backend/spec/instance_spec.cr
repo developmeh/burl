@@ -120,15 +120,15 @@ describe Burl::Instance do
   describe ".socket_path_for" do
     # The directory is shared with the save lock, so two burls with
     # different `XDG_CACHE_HOME` miss each other's socket and lock alike
-    # (#416). The name is not: the lock is keyed on `File.realpath` and
-    # the socket on device and inode (plan 285 backlog).
-    it "sits in the save lock's directory, under the same length of name" do
+    # (#416). Both are keyed on device and inode, so one notebook's
+    # socket and lock share a stem and differ in the suffix.
+    it "sits in the save lock's directory, under the lock's stem" do
       with_instance_db do |path|
         lock = Burl::Database.lock_path_for(path)
         socket = Burl::Instance.socket_path_for(path)
 
         File.dirname(socket).should eq(File.dirname(lock))
-        File.basename(socket).size.should eq(File.basename(lock).size)
+        File.basename(socket, ".sock").should eq(File.basename(lock, ".lock"))
         socket.should end_with(".sock")
       end
     end

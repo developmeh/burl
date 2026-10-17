@@ -2235,6 +2235,40 @@ describe Burl::MCP::Tools do
       end
     end
 
+    # The opposite of the example above. After the notebook is replaced on
+    # disk and the pool reconnects onto the replacement (crystal-db opens
+    # by path), the held-key step lets the key go. The tool's rows then
+    # commit and `#save` refuses with `NoFileHeldError`, a `WriteRefused`.
+    # "Nothing changed, call again" would be false here, and a model that
+    # followed it would append the same paragraph twice (plan 285, A2).
+    it "does not tell the caller to retry a write that committed when the file was replaced" do
+      with_tools do |tools, notes, db|
+        note = notes.create(nil, "Log", body: "one")
+        db.save
+        replacement = "#{db.path}.replacement.burl"
+        # A copy, so the note exists in the file the pool moves to.
+        File.copy(db.path, replacement)
+        File.rename(replacement, db.path)
+        db.db.close
+        db.db.scalar("SELECT 1")
+        # The setup, controlled: without the release, the save succeeds
+        # and this would be about nothing.
+        db.holding?.should be_false
+
+        failure = nil.as(Exception?)
+        begin
+          tools.call("burl_note_append", args(%({"id":#{note.id},"text":"two"})))
+        rescue ex
+          failure = ex
+        end
+
+        failure.should be_a(Burl::MCP::Tools::ToolFailure)
+        failure.try(&.message).should_not eq(Burl::MCP::Tools::RETRY_ADVICE)
+        failure.try(&.message).to_s.should contain("Do not retry")
+        notes.find(note.id).not_nil!.body.should eq("one\n\ntwo")
+      end
+    end
+
     it "keeps a richtext note's spans indexing text that is still there" do
       # Ticket #299. `richtext` is in `Note::FORMATS` and both
       # `burl_note_create` and `burl_note_set_format` accept it, so this

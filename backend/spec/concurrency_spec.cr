@@ -1,6 +1,43 @@
 require "./spec_helper"
 require "compress/zip"
 
+# The other writer, as another process: this spec binary run again with
+# `BURL_SPEC_SAVE_THROUGH` set to a name for a `.burl`. It opens that
+# name, prints "opened", writes a note and saves, prints "saved", and
+# exits before the spec runner starts.
+#
+# The hard-link examples in "the save lock" need it to be another
+# process. The `flock` alone would contend between two handles in one
+# process, but the writer the AC is about is burl-mcp or the CLI, and only
+# another process has its own SQLite locks and its own way of naming the
+# file (`shared_lock_spec.cr` says why a fork will not do).
+#
+# A method, so its locals stay its own: a top-level local is captured by
+# every block below it, the examples' included.
+private def save_through(path : String) : NoReturn
+  db = Burl::Database.open(path)
+  STDOUT.puts "opened"
+  STDOUT.flush
+  Burl::Notes.new(db.db).create(nil, "From the other process")
+  db.save
+  db.close
+  STDOUT.puts "saved"
+  STDOUT.flush
+  LibC._exit(0)
+end
+
+if through = ENV["BURL_SPEC_SAVE_THROUGH"]?
+  save_through(through)
+end
+
+# The save lock a burl from v1.65.2 or earlier takes for `path`, named by
+# its realpath. Copied rather than asked of `Burl::Database`: this stands
+# in for a binary that has already shipped, whose derivation does not
+# move when this tree's does.
+private def pre_a2_lock_path(path : String) : String
+  File.join(Burl::Database.lock_dir, "#{Digest::SHA256.hexdigest(File.realpath(path))[0, 32]}.lock")
+end
+
 # Two writers on one `.burl` (ADR-0015, ticket #29).
 #
 # ADR-0012 assumed "one `.burl` file open at a time, no multi-client
@@ -219,6 +256,186 @@ describe "two writers on one .burl" do
           raise failure.not_nil! if failure
           saved.should be_true
           holder.flock_unlock
+        end
+      end
+    end
+
+    # Plan 285, A2. Two hard links are two names for one inode, so the
+    # kernel treats them as one file, and the save has to as well. A
+    # window and a burl-mcp or CLI writer that reached the notebook by two
+    # such names must still take one lock, or both rewrite the ZIP tail
+    # at once.
+    describe "through a hard link" do
+      it "gives both names one lock" do
+        with_test_db do |db|
+          link = "#{db.path}.link.burl"
+          File.link(db.path, link)
+          begin
+            Burl::Database.lock_path_for(link).should eq(Burl::Database.lock_path_for(db.path))
+          ensure
+            File.delete(link)
+          end
+        end
+      end
+
+      # The control for the one above, which one lock for every file
+      # would also pass. A copy has the same bytes and another inode, so
+      # it is another file with another lock.
+      it "gives a copy of the file a lock of its own" do
+        with_test_db do |db|
+          copy = "#{db.path}.copy.burl"
+          File.copy(db.path, copy)
+          begin
+            Burl::Database.lock_path_for(copy).should_not eq(Burl::Database.lock_path_for(db.path))
+          ensure
+            File.delete(copy)
+          end
+        end
+      end
+
+      # The first example's shape, with the holder asking by the other
+      # name: the lock is held through the link, and the save goes
+      # through the name the database was opened by.
+      it "makes #save wait for a lock held through the other name" do
+        with_test_db do |db|
+          Burl::Notes.new(db.db).create(nil, "Note")
+          link = "#{db.path}.link.burl"
+          File.link(db.path, link)
+          begin
+            saved = false
+            failure = nil.as(Exception?)
+
+            File.open(Burl::Database.lock_path_for(link), "a") do |holder|
+              holder.flock_exclusive
+              spawn do
+                begin
+                  db.save
+                  saved = true
+                rescue e
+                  failure = e
+                end
+              end
+
+              5.times { sleep 40.milliseconds }
+              saved.should be_false
+              failure.should be_nil
+
+              holder.flock_unlock
+            end
+
+            20.times { break if saved || failure; sleep 40.milliseconds }
+            raise failure.not_nil! if failure
+            saved.should be_true
+          ensure
+            File.delete(link)
+          end
+        end
+      end
+
+      # Two writers in two processes. The other one opens the notebook
+      # through the link and saves with its own lock key, not with this
+      # spec's call to `.lock_path_for`. Meanwhile this process holds the
+      # lock under the name the database was opened by.
+      it "makes another process's save through the link wait for this one's lock" do
+        with_test_db do |db|
+          link = "#{db.path}.link.burl"
+          File.link(db.path, link)
+          begin
+            File.open(Burl::Database.lock_path_for(db.path), "a") do |holder|
+              holder.flock_exclusive
+              writer = Process.new(Process.executable_path.not_nil!,
+                env: {"BURL_SPEC_SAVE_THROUGH" => link},
+                output: Process::Redirect::Pipe, error: Process::Redirect::Inherit)
+              begin
+                # "opened" comes before the save, so the child's start-up
+                # does not count toward the wait below. A child that dies
+                # before printing it fails here, not as a lock that held.
+                writer.output.gets.should eq("opened")
+
+                # A save on a notebook this small takes milliseconds, so a
+                # child holding another lock would be gone by now. That
+                # assumes a box not so loaded that the child has not yet
+                # reached its save: a green run under load shows less, and
+                # a red run still means the two did not share the lock.
+                10.times { sleep 40.milliseconds }
+                writer.terminated?.should be_false
+
+                holder.flock_unlock
+                writer.output.gets.should eq("saved")
+                writer.wait.success?.should be_true
+              ensure
+                writer.terminate unless writer.terminated?
+              end
+            end
+          ensure
+            File.delete(link)
+          end
+        end
+      end
+    end
+
+    # The lock is named by the file this database opened. An `.in_memory`
+    # session opened none, and its path only says where it would be
+    # saved, so a file sitting at that path is a stranger's. `#save`'s
+    # file check passes on it, and the refusal has to come from knowing
+    # that this database holds no file.
+    it "refuses #save for an in-memory database with a file at its path" do
+      stranger = File.tempname("burl-spec-stranger", ".burl")
+      File.write(stranger, "not this database\n")
+      db = Burl::Database.in_memory(stranger)
+      begin
+        expect_raises(Burl::NoFileHeldError) { db.save }
+        File.read(stranger).should eq("not this database\n")
+      ensure
+        db.close
+        File.delete(stranger)
+      end
+    end
+
+    # After another file is renamed onto the path and the pool reconnects
+    # (crystal-db opens by path), the "held-key" step lets the key go. The
+    # save must refuse before its prunes, whose DELETEs go through a pool
+    # that is now on the replacement. The counter sits just ahead of the
+    # prunes, so a save that got as far as them has counted itself.
+    it "refuses #save after a replace, before it prunes anything" do
+      with_test_db do |db|
+        replacement = "#{db.path}.replacement.burl"
+        Burl::Database.create(replacement).close
+        File.rename(replacement, db.path)
+        db.db.close
+        db.db.scalar("SELECT 1")
+        # The setup, controlled: without the release this example would
+        # be about a database that still holds its file.
+        db.holding?.should be_false
+
+        issued = db.saves_issued
+        expect_raises(Burl::NoFileHeldError) { db.save }
+        db.saves_issued.should eq(issued)
+      end
+    end
+
+    # A burl from before plan 285's A2 takes only the realpath lock. Until
+    # the release that drops it, a burl from after takes that one too, so
+    # the two still exclude each other on one file. This stands in for
+    # the old writer in this process and runs the new one as another.
+    it "makes another process's save wait for a writer holding only the realpath lock" do
+      with_test_db do |db|
+        File.open(pre_a2_lock_path(db.path), "a") do |holder|
+          holder.flock_exclusive
+          writer = Process.new(Process.executable_path.not_nil!,
+            env: {"BURL_SPEC_SAVE_THROUGH" => db.path},
+            output: Process::Redirect::Pipe, error: Process::Redirect::Inherit)
+          begin
+            writer.output.gets.should eq("opened")
+            10.times { sleep 40.milliseconds }
+            writer.terminated?.should be_false
+
+            holder.flock_unlock
+            writer.output.gets.should eq("saved")
+            writer.wait.success?.should be_true
+          ensure
+            writer.terminate unless writer.terminated?
+          end
         end
       end
     end

@@ -17,8 +17,8 @@ module Burl
     # purpose), so the log line is stderr, as Paul was told.
     #
     # The span carries no path (ADR-0044): a notebook is named by its
-    # lock key, the hash of its realpath that its handoff socket is
-    # already named by.
+    # lock key, the hash of its device and inode that its handoff socket
+    # is already named by.
     module NoteLinkRefusal
       SPAN = "burl.note_link.refused"
 

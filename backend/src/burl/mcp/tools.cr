@@ -376,6 +376,14 @@ module Burl
                      "this database and this call was refused before it wrote anything. " \
                      "Nothing changed. Call the same tool again with the same arguments."
 
+      # The answer when a write committed but its save was refused because
+      # the database holds no file of its own any more (`NoFileHeldError`).
+      # It says the write happened, so calling again is not safe, and what
+      # does fix it.
+      REPLACED_ADVICE = "the write was committed to the database this server opened, but that " \
+                        "file has been replaced on disk, so nothing was saved into the .burl. " \
+                        "Do not retry this call. Restart the MCP server to reopen the notebook."
+
       # **Split in two on 2026-09-02, and `.ameba.yml` asked for it in
       # advance.** That file's `Metrics/CyclomaticComplexity` note ends
       # "it leaves `Tools#call` two branches of headroom on purpose: the
@@ -546,6 +554,13 @@ module Burl
             # Narrow on purpose. `WriteRefused` below is the opposite
             # case -- there the write itself did not land -- and it
             # still tells the model to retry.
+          rescue NoFileHeldError
+            # A `WriteRefused`, but raised by the save after the rows
+            # committed, so `RETRY_ADVICE` below would be false and a
+            # model following it would write twice. It means the notebook
+            # was replaced on disk and this server's pool now writes to
+            # the file put in its place (plan 285, A2).
+            raise ToolFailure.new(REPLACED_ADVICE)
           end
         end
         text

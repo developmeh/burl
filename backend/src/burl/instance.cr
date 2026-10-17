@@ -29,11 +29,8 @@ module Burl
   #
   # The socket is named by the file's device and inode (`.identity`), so
   # a symlink and a hard link to the open notebook both reach it. The
-  # save lock beside it is still named by `File.realpath`
-  # (`Database.lock_path_for`), so for a hard link the two names differ.
-  # That is deliberate: moving the save lock changes which writers
-  # exclude each other, which is `concurrency_spec.cr`'s subject (plan
-  # 285 backlog: the save lock keyed on device and inode).
+  # save lock beside it is named by the same key and hash, with `.lock`
+  # in place of `.sock` (`Database.lock_path_for`).
   #
   # **The shared directory inherits #416 exactly, and that is an argument
   # for the placement rather than against it.** Two burls running with different

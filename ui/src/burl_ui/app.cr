@@ -2752,12 +2752,18 @@ module Burl
       # exactly the "nothing is on disk" state the footer has a reading
       # for.
       #
+      # An in-memory session is nil whatever is at its path. That path is
+      # `App.untitled_path`, and a file already sitting there is somebody
+      # else's: counted as this session's, the autosave and the close
+      # would ask `Database#save` to write into it (plan 285, A4;
+      # `untitled_stranger_spec.cr`).
+      #
       # Its own method rather than a line inside `#update` because
       # `#reset_to!` needs it too (ticket #11) -- a database swap changes
       # the answer, and the next frame is too late for the two callers
       # that ask between frames.
       private def refresh_db_file_size : Nil
-        @db_file_size = File.exists?(@db.path) ? File.size(@db.path) : nil
+        @db_file_size = !@db.in_memory? && File.exists?(@db.path) ? File.size(@db.path) : nil
       end
 
       # The `COUNT(*)` behind the footer's conflict field and the system
