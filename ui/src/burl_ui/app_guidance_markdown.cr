@@ -34,16 +34,23 @@ module Burl
       # Indent for a block quote and for a code block's lines, in pixels.
       GUIDANCE_BLOCK_INDENT = 12
 
-      @guidance_rows_memo : {String, Int32, Int32, Array(StyledLine)}? = nil
+      @guidance_rows_memo : {Array(String), Int32, Int32, Array(StyledLine)}? = nil
 
-      # The box's reading rows for `text` at `width`, memoised on both and
-      # on the font size: the section asks for these several times a
-      # frame (its height, its scroll and its drawing).
-      def guidance_markdown_rows(text : String, width : Int32) : Array(StyledLine)
+      # The box's reading rows for the guidance lines `own` at `width`,
+      # memoised on both and on the font size: the section asks for these
+      # several times a frame (its height, its scroll and its drawing).
+      #
+      # Keyed on `own`'s identity, not its text. The text was joined and
+      # compared on every hit, which cost the length of the guidance on
+      # each of those calls. `own` is the array `GuidanceView` was built
+      # with, and nothing writes to it afterwards: a change to the
+      # guidance builds a new view, and so a new array.
+      def guidance_markdown_rows(own : Array(String), width : Int32) : Array(StyledLine)
         size = @settings.font_size
-        if (memo = @guidance_rows_memo) && memo[0] == text && memo[1] == width && memo[2] == size
+        if (memo = @guidance_rows_memo) && memo[0].same?(own) && memo[1] == width && memo[2] == size
           return memo[3]
         end
+        text = own.join("\n")
         lines = [] of StyledLine
         # No blank row between blocks, as wireframe W2 was approved: the
         # box is capped at a third of the pane and a spacer row costs a
@@ -52,7 +59,7 @@ module Burl
         Markdown.blocks(Markdown.parse(text)).each do |block|
           guidance_block(lines, block, 0, width)
         end
-        @guidance_rows_memo = {text, width, size, lines}
+        @guidance_rows_memo = {own, width, size, lines}
         lines
       end
 

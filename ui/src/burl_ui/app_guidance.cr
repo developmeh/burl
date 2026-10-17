@@ -244,7 +244,7 @@ module Burl
           return [StyledLine.new([StyledSpan.new("(none of its own)", Palette.muted, @settings.font_size)], 0)]
         end
         _, _, w, _ = guidance_header_bounds
-        guidance_markdown_rows(view.own.join("\n"), {w - 2 * GUIDANCE_PAD, 1}.max)
+        guidance_markdown_rows(view.own, {w - 2 * GUIDANCE_PAD, 1}.max)
       end
 
       # How many rows the box holds this frame: the source's wrapped rows
@@ -434,7 +434,6 @@ module Burl
         # somebody scrolls the block above them.
         unless editing
           draw_guidance_reading(x + GUIDANCE_PAD, line_y)
-          draw_guidance_scroll_hint(x, y + h + 1, w, guidance_section_h - h - 1)
           return
         end
         rows = guidance_scrolled_rows
@@ -517,37 +516,58 @@ module Burl
           line_y += ROW_HEIGHT
         end
         draw_guidance_error(x, y)
-        draw_guidance_scroll_hint(x, y + h + 1, w, guidance_section_h - h - 1)
       end
 
-      # A 2px thumb down the right edge, showing which part of the block
-      # is on screen. Drawn only when the box can actually scroll, so a
-      # section that fits carries no furniture.
+      # --- the box's scrollbar (BUG GUIDEBAR, Paul 2026-10-17) -----------
       #
-      # **Without it a clipped block and a complete one look identical**,
-      # and the person is being asked to agree to the whole thing. That
-      # is the difference between a box that scrolls and a box that
-      # hides text, which is what Paul called idiotic, correctly.
-      #
-      # **The thumb alone, with no track behind it.** A track wants a
-      # fainter grey than `muted` and there is no such role: `.dimmed`
-      # is `desaturated`, which this file's own note says means "less
-      # than fully real" and is the wrong thing to say about a
-      # scrollbar. `palette.cr` is explicit that a colour outside the
-      # scheme is not derived by eye (#164/#172), so the choice is a
-      # thumb with no track rather than a new grey. It reads as a
-      # position indicator either way.
-      #
-      # Filled rectangles on integer bounds: `burl-gl-primitives`
-      # refuses anything whose coverage is decided by a device-space
-      # tie-break.
-      private def draw_guidance_scroll_hint(x : Int32, y : Int32, w : Int32,
-                                            track_h : Int32) : Nil
-        return if @guidance_scroll.max_offset.zero?
-        return if track_h <= 0
-        start, len = @guidance_scroll.thumb(track_h)
-        Raylib.draw_rectangle(x + w - GUIDANCE_PAD, y + start, 2, {len, 2}.max,
-          Palette.muted)
+      # The note pane's bar, the same `PaneScrollbar`, in the same gutter
+      # at the same x, beside the box rather than inside it: Paul's (b) on
+      # REVIEW note 754, frame `b-gutter-split.svg`. The note bar starts
+      # below the box while the box is shown (`#body_scrollbar_bounds`),
+      # so each bar sits beside what it scrolls and no text moves. Reading
+      # and editing draw the same bar (754, Q2), and a box that fits draws
+      # none, so a clipped block and a complete one never look alike.
+
+      @guidance_bar = PaneScrollbar.new
+
+      # The track, when the box is shown and its block does not fit. It
+      # runs beside the box's rows, 4 px inside the header's rule and the
+      # box's foot. Read after this frame's rows were counted, so the
+      # totals are the ones just drawn.
+      def guidance_scrollbar_bounds : Tuple(Int32, Int32, Int32, Int32)?
+        return nil unless guidance_section_shown?
+        return nil if @guidance_scroll.max_offset.zero?
+        top = guidance_section_top + GUIDANCE_HEADER_H + BODY_SCROLLBAR_MARGIN
+        h = guidance_section_h - GUIDANCE_HEADER_H - 2 * BODY_SCROLLBAR_MARGIN
+        return nil if h <= 0
+        {@body_pane_x + @body_pane_width + BODY_SCROLLBAR_INSET, top, BODY_SCROLLBAR_W, h}
+      end
+
+      # Is this point on the bar this frame drew? A press here is the
+      # bar's, so the editor's click-away (`#update_edit_guidance`) lets
+      # it through instead of saving and leaving.
+      def on_guidance_scrollbar?(px : Int32, py : Int32) : Bool
+        return false unless track = @guidance_bar.track
+        x, y, w, h = track
+        px >= x && px < x + w && py >= y && py < y + h
+      end
+
+      def update_guidance_scroll_drag : Nil
+        # Decorate mode (plan 186 slice 9): a press picks, it does not drag.
+        return if decorating? && !@guidance_bar.dragging?
+        @guidance_bar.update(@guidance_scroll, Raylib.get_mouse_x, Raylib.get_mouse_y,
+          Raylib::MouseButton::Left.pressed?, Raylib::MouseButton::Left.down?)
+      end
+
+      # Drawn beside `#draw_body_scrollbar`, after the body pane's
+      # scissor closes: the bar is in the gutter, outside the pane.
+      def draw_guidance_scrollbar : Nil
+        track = guidance_scrollbar_bounds
+        @guidance_bar.drawn(track)
+        return unless track
+        x, y, w, h = track
+        draw_panel_scrollbar(x, y, w, h, @guidance_scroll.thumb(h))
+        record_region("body.guidance.scrollbar", x, y, w, h)
       end
 
       # --- the accept strip ------------------------------------------------
@@ -909,8 +929,9 @@ module Burl
           end
           # A press anywhere outside the box saves, leaves, and then does
           # what was clicked (Paul, 2026-09-24, G2): what a press outside
-          # the body does while a note is being edited.
-          unless guidance_at?(mx, my)
+          # the body does while a note is being edited. The box's own bar
+          # is in the gutter, outside the box, and its press is a scroll.
+          unless guidance_at?(mx, my) || on_guidance_scrollbar?(mx, my)
             leave_guidance_editor!
             handle_click(mx, my)
             return

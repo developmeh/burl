@@ -2466,9 +2466,10 @@ module Burl
         # Decorate mode repurposes every press (plan 186 slice 9): a press
         # on the divider picks it, it does not start a drag.
         return if decorating? && !@splitter.dragging? && !@context_splitter.dragging?
-        # A held thumb on the note's bar owns the pointer (plan 285): a
-        # splitter starts on any frame the button is down near it, so a
-        # thumb dragged across a divider would otherwise resize a pane.
+        # A held thumb on a gutter bar, the note's or the guidance box's,
+        # owns the pointer (plan 285): a splitter starts on any frame the
+        # button is down near it, so a thumb dragged across a divider
+        # would otherwise resize a pane.
         return if body_scroll_dragging?
         down = Raylib::MouseButton::Left.down?
         mouse_x = Raylib.get_mouse_x
@@ -5542,8 +5543,10 @@ module Burl
         # offset is one fact for the whole frame -- `#draw_context_pane`
         # then only draws it.
         update_context_scroll_drag
-        # The note pane's bar (plan 285), on the same terms.
+        # The note pane's bar (plan 285), and the guidance box's beside
+        # it (BUG GUIDEBAR), on the same terms.
         update_body_scroll_drag
+        update_guidance_scroll_drag
       rescue SQLite3::Exception
         # Somebody else is mid-save. `#detect_external_change!` swallows
         # its own, so reaching here means one of the other seven lines --

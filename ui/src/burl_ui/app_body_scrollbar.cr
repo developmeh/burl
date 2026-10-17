@@ -31,7 +31,7 @@ module Burl
       # by their own models.
       #
       # The wheel is unchanged (3 rows a notch). The thumb drags and the
-      # track jumps, on `#update_context_scroll_drag`'s shape.
+      # track jumps, through `PaneScrollbar`.
       BODY_SCROLLBAR_W = 6
       # Into the gutter from the pane's right edge: 6 px from the pane, 7
       # short of CONTEXT's edge, and so 3 px clear of the CONTEXT
@@ -40,84 +40,49 @@ module Burl
       BODY_SCROLLBAR_INSET  = 6
       BODY_SCROLLBAR_MARGIN = 4
 
-      # Where the thumb was grabbed, or nil when no drag is held.
-      @body_scroll_grab : Int32? = nil
-
-      # The track this frame's draw put on screen, read by the next
-      # frame's press. Nil when no bar was drawn, so a press can never
-      # land on a bar that is not there.
-      @body_scrollbar_track : Tuple(Int32, Int32, Int32, Int32)? = nil
+      @body_bar = PaneScrollbar.new
 
       # Called first thing in `#draw`: a frame that does not draw the body
       # pane must not leave last frame's track for the next press.
       def forget_body_scrollbar! : Nil
-        @body_scrollbar_track = nil
+        @body_bar.forget!
       end
 
       # The track, when the note does not fit and the view scrolls by
-      # `@body_scroll`.
+      # `@body_scroll`. While the guidance box is shown the track starts
+      # below it, beside the note's own text, and the box's bar has the
+      # gutter beside the box (`#guidance_scrollbar_bounds`; Paul's (b) on
+      # REVIEW note 754).
       def body_scrollbar_bounds : Tuple(Int32, Int32, Int32, Int32)?
         return nil if matrix_view? || calendar_view?
         return nil unless @body_scroll.laid_out?
         return nil unless @body_scroll.total > @body_scroll.visible
+        top = guidance_section_shown? ? body_text_top + BODY_SCROLLBAR_MARGIN : BODY_SCROLLBAR_MARGIN
         {@body_pane_x + @body_pane_width + BODY_SCROLLBAR_INSET,
-         BODY_SCROLLBAR_MARGIN,
+         top,
          BODY_SCROLLBAR_W,
-         {content_h - 2 * BODY_SCROLLBAR_MARGIN, 0}.max}
+         {content_h - BODY_SCROLLBAR_MARGIN - top, 0}.max}
       end
 
-      # A thumb drag is held. `#drive_splitters!` stands aside while it
-      # is: `Splitter#update` starts a drag on any frame the button is
-      # down near a divider, not only on the press, so a thumb dragged
-      # across the CONTEXT edge would otherwise resize the column.
+      # `#drive_splitters!` stands aside while either bar in the gutter
+      # holds a drag (`PaneScrollbar#dragging?` says why).
       def body_scroll_dragging? : Bool
-        !@body_scroll_grab.nil?
+        @body_bar.dragging? || @guidance_bar.dragging?
       end
 
-      # Thumb drag and click-to-jump, one path with one rounding rule
-      # (`Scrollbar#offset_for_thumb_position`), modelled on
-      # `#update_context_scroll_drag` and moving through `#scroll` for
-      # its reason: a person moving the view drops caret-following, as
-      # the wheel does.
       def update_body_scroll_drag : Nil
         # Decorate mode (plan 186 slice 9): a press picks, it does not drag.
-        return if decorating? && @body_scroll_grab.nil?
-        unless track = @body_scrollbar_track
-          @body_scroll_grab = nil
-          return
-        end
-        bx, by, bw, bh = track
-        thumb_y, thumb_h = @body_scroll.thumb(bh)
-
-        if Raylib::MouseButton::Left.pressed?
-          mx, my = Raylib.get_mouse_x, Raylib.get_mouse_y
-          return unless mx >= bx && mx < bx + bw && my >= by && my < by + bh
-          local = my - by
-          if local >= thumb_y && local < thumb_y + thumb_h
-            @body_scroll_grab = local - thumb_y
-          else
-            @body_scroll_grab = thumb_h // 2
-            scroll_body_to!(bh, local - thumb_h // 2)
-          end
-        elsif Raylib::MouseButton::Left.down?
-          if grab = @body_scroll_grab
-            scroll_body_to!(bh, Raylib.get_mouse_y - by - grab)
-          end
-        else
-          @body_scroll_grab = nil
-        end
-      end
-
-      private def scroll_body_to!(track_h : Int32, thumb_coord : Int32) : Nil
-        target = @body_scroll.offset_for_thumb_position(track_h, thumb_coord)
-        @body_scroll.scroll(target - @body_scroll.offset)
+        return if decorating? && !@body_bar.dragging?
+        @body_bar.update(@body_scroll, Raylib.get_mouse_x, Raylib.get_mouse_y,
+          Raylib::MouseButton::Left.pressed?, Raylib::MouseButton::Left.down?)
       end
 
       # Drawn after the body pane, outside its scissor: the bar is in the
       # gutter, beside the pane rather than inside it. Recorded as
       # `body.scrollbar`, the name `regions.cr` reserved for it.
       private def draw_body_scrollbar : Nil
-        @body_scrollbar_track = track = body_scrollbar_bounds
+        track = body_scrollbar_bounds
+        @body_bar.drawn(track)
         return unless track
         x, y, w, h = track
         draw_panel_scrollbar(x, y, w, h, @body_scroll.thumb(h))
