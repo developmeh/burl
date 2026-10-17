@@ -542,10 +542,18 @@ module Burl
       # as a shared thing. `PopupMenu#click` answers both halves at once
       # -- the action, or `nil` for a press that hit nothing.
       def update_context_menu : Nil
+        # With a submenu open, Escape closes only the submenu, as Left does,
+        # and a second Escape closes the menu (Paul, 2026-10-17, plan 285
+        # menu review item 3).
         if Raylib::KeyboardKey::Escape.pressed?
-          close_context_menu
+          if @context_submenu.open?
+            @actions["popup-left"].call
+          else
+            close_context_menu
+          end
           return
         end
+        return if update_popup_keys
 
         return unless Raylib::MouseButton::Left.pressed?
         mx, my = Raylib.get_mouse_x, Raylib.get_mouse_y
@@ -564,8 +572,7 @@ module Burl
         # live row, so the case is unreachable rather than handled.
         if @context_submenu.open?
           if action = @context_submenu.click(mx, my)
-            close_context_menu
-            dispatch_context_menu_action(action)
+            pick_context_menu_row!(action, submenu: true)
             return
           end
           # Anything else closes the submenu and leaves the parent open:
@@ -614,6 +621,10 @@ module Burl
         # of them and missed for the others.
         if index = @context_menu.index_at(mx, my)
           if CONTEXT_SUBMENU_ACTIONS.includes?(row_action = @context_menu.entries[index].action)
+            # A click names its own row, so a highlight the keys left on
+            # another row would stand beside the submenu for nothing, and
+            # Left would go back to it.
+            @context_menu.clear_highlight
             open_context_submenu!(row_action)
             return
           end
@@ -632,6 +643,21 @@ module Burl
         # dismissing one destructive by accident.
         close_context_menu
         return unless action
+        dispatch_context_menu_action(action)
+      end
+
+      # A row picked from the menu or its submenu, by a click or by Return.
+      # A parent row that opens a submenu opens it; only Return reaches
+      # that branch, since a click on such a row is resolved above. Any
+      # other row closes the menu first and then acts, for the reason
+      # `#update_context_menu` gives (an action that changes mode must not
+      # be stomped).
+      private def pick_context_menu_row!(action : String, submenu : Bool) : Nil
+        if !submenu && CONTEXT_SUBMENU_ACTIONS.includes?(action)
+          open_context_submenu_from_keys!(action)
+          return
+        end
+        close_context_menu
         dispatch_context_menu_action(action)
       end
 

@@ -71,4 +71,30 @@ describe RaylibWidgets::KeyRepeat do
     keys.tick(1.01) { true }
     keys.repeated?(KEY_REPEAT_DOWN, pressed: false, now: 1.01).should be_false
   end
+
+  it "stops repeating a key that is still held after a reset" do
+    keys = RaylibWidgets::KeyRepeat.new
+    keys.repeated?(KEY_REPEAT_DOWN, pressed: true, now: 0.0)
+    keys.reset
+    keys.tick(0.5) { true }
+    keys.repeated?(KEY_REPEAT_DOWN, pressed: false, now: 0.5).should be_false
+  end
+
+  it "silences the rest of the frame a reset lands in" do
+    keys = RaylibWidgets::KeyRepeat.new
+    keys.repeated?(KEY_REPEAT_DOWN, pressed: true, now: 0.0)
+    keys.tick(0.35) { true }
+    keys.repeated?(KEY_REPEAT_DOWN, pressed: false, now: 0.35).should be_true
+    keys.reset
+    keys.repeated?(KEY_REPEAT_DOWN, pressed: false, now: 0.35).should be_false
+  end
+
+  it "repeats again after a reset once the key is pressed afresh" do
+    keys = RaylibWidgets::KeyRepeat.new
+    keys.repeated?(KEY_REPEAT_DOWN, pressed: true, now: 0.0)
+    keys.reset
+    keys.repeated?(KEY_REPEAT_DOWN, pressed: true, now: 0.6).should be_true
+    keys.tick(0.95) { true }
+    keys.repeated?(KEY_REPEAT_DOWN, pressed: false, now: 0.95).should be_true
+  end
 end

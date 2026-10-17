@@ -993,6 +993,33 @@ file-menu-keys-wrap-down	file-menu,file-menu-up,file-menu-down
 file-menu-keys-enter-none	file-menu,file-menu-enter
 file-menu-keys-recent	file-menu,file-menu-down,file-menu-down,file-menu-down,file-menu-enter
 
+# The four menus a mouse opens, from the keyboard (plan 285 backlog;
+# frames m1-m6 and Paul's three answers in its menu review,
+# 2026-10-17). The popup-* actions are the keys: Down and Up move the
+# File menu's highlight, Return picks the highlighted row as a click
+# would, and in the tree's context menu Right opens a submenu row's
+# submenu and Left (or Escape) closes just the submenu. A submenu opened
+# from the keys starts on its first row. Every menu still opens with
+# nothing highlighted, so no existing frame moves.
+popup-keys-context-down	right-click:120:35,popup-down
+popup-keys-context-wrap-up	right-click:120:35,popup-up
+popup-keys-context-enter	right-click:120:35,popup-down,popup-down,popup-down,popup-enter
+popup-keys-context-enter-none	right-click:120:35,popup-enter
+popup-keys-context-right-noop	right-click:120:35,popup-down,popup-right
+popup-keys-context-left-noop	right-click:120:35,popup-down,popup-left
+popup-keys-context-submenu-return	right-click:120:35,popup-down,popup-down,popup-down,popup-down,popup-down,popup-enter
+popup-keys-context-submenu-right	right-click:120:35,popup-down,popup-down,popup-down,popup-down,popup-down,popup-right
+popup-keys-context-submenu-down	right-click:120:35,popup-down,popup-down,popup-down,popup-down,popup-down,popup-right,popup-down
+popup-keys-context-submenu-wrap	right-click:120:35,popup-down,popup-down,popup-down,popup-down,popup-down,popup-right,popup-down,popup-down
+popup-keys-context-submenu-left	right-click:120:35,popup-down,popup-down,popup-down,popup-down,popup-down,popup-right,popup-left
+popup-keys-context-submenu-pick	expand-all,clipboard:not the note reference,right-click:120:41,popup-down,popup-down,popup-down,popup-down,popup-down,popup-enter,popup-enter,rename,paste
+popup-keys-spell-wrap-up	edit-body,type:teh recieve. ,right-click:421:17,popup-up
+popup-keys-spell-enter	edit-body,type:teh recieve. ,right-click:421:17,popup-down,popup-enter
+popup-keys-section-down	expand-all,down,edit-body,right-click:650:85,popup-down
+popup-keys-section-all	expand-all,down,edit-body,select-all,clipboard:[[One]] [[Two]] [[Three]] [[Four]] [[Five]] [[Six]],paste,escape,right-click:650:230,popup-up,popup-enter	4	800x520
+popup-keys-view-down	expand-all,down,down,down,down,down,open-view-menu,popup-down
+popup-keys-view-matrix	expand-all,down,down,down,down,down,open-view-menu,popup-down,popup-down,popup-enter
+
 # --- #474: the help viewer, over a note with something in it ----------
 #
 # Paul's report, and the first frame this panel has ever had. `#352`
@@ -2819,6 +2846,11 @@ spellcheck-off	spellcheck-toggle,edit-body,type:teh recieve adn.
 # instant this menu opened and the text re-wrapped underneath it. A
 # golden is the only thing that would have caught that, and this is it.
 spell-menu-open	edit-body,type:teh recieve. ,right-click:421:17
+
+# The same menu where the body pane is exactly as wide as it, 190px at
+# 830x450: the full width, at the same x. One pixel narrower and the
+# menu narrows with the body (spell-menu-open).
+spell-menu-open-wide	edit-body,type:teh recieve. ,right-click:421:17	4	830x450
 # ...and the entry doing its job. The action closes the menu itself, so
 # this is the frame a user actually ends on after clicking a suggestion:
 # `teh` replaced by hunspell's first answer, squiggle gone, caret still
@@ -4576,6 +4608,14 @@ file-menu-small-window	file-menu	4	500x300
 # #149's clamp those last rows were drawn *under the footer*, so the
 # thing a person could not reach at a 300px window was the way out.
 file-menu-small-window-more	file-menu,file-menu-more	4	500x300
+
+# The keys across `More >` (plan 285, BUG MENUTIDY): twelve Downs reach
+# `More >`, the last of page one's twelve rows, and Return opens page two
+# with nothing highlighted. The first scenario is the control that the
+# Downs land on `More >`; without it an empty highlight on page two
+# would also be what a Return that never ran leaves behind.
+file-menu-small-window-keys-at-more	file-menu,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down	4	500x300
+file-menu-small-window-keys-more	file-menu,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-enter	4	500x300
 
 # The settings panel at the same size (#256, and #330 on top of it).
 #

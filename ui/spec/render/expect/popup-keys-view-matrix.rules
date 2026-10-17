@@ -1,0 +1,4 @@
+# Down, Down, Return picks "matrix" from the view menu: the note is
+# shown in the matrix view.
+view matrix
+popup_highlight none

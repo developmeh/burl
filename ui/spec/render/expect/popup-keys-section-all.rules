@@ -1,0 +1,8 @@
+# Up then Return picks "all" from the section's rows menu: the same
+# end state links-out-rows-all reaches by naming the action.
+rows 6
+selected 1
+mode Tree
+row 1 title Getting started
+links_out One (new), Two (new), Three (new), Four (new), Five (new), Six (new)
+region context.links_out 580 222 220 154

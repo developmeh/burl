@@ -85,6 +85,16 @@ module RaylibWidgets
       @next_at = now + INTERVAL_SECONDS
     end
 
+    # Forget the held key, so it acts again only on a fresh press. For a
+    # host whose context changes under a held key: burl calls this when
+    # whatever reads its keys changes, so Down held in a menu does not go
+    # on moving the selection in whatever a Return opened (plan 285
+    # backlog).
+    def reset : Nil
+      @key = nil
+      @fires = false
+    end
+
     # "This key should act this frame" -- the drop-in replacement for a
     # key's pressed-this-frame test at any binding where holding the key
     # should keep it happening. Commands deliberately keep the plain

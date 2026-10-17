@@ -4993,7 +4993,7 @@ module Burl
 
         # Before any dispatch, so every `#key_repeated?` in this frame
         # gets the same answer regardless of which mode reads it first.
-        tick_key_repeat!
+        tick_key_repeat! { |key| Raylib.key_down?(key) }
         # A drop is the year's quietest input: GLFW hands the window a
         # list of paths between frames and nothing else in this app ever
         # asks. Polled here, ahead of everything mode-specific, so a
@@ -6046,11 +6046,34 @@ module Burl
 
       # --- key repeat (ticket #32): `RaylibWidgets::KeyRepeat` -----------
 
+      # The keyboard owner the repeat last ticked under. A held key acts
+      # only for the owner it was pressed under: hold Down in the File
+      # menu, press Return on "Open database...", and the browser's
+      # selection must not go on moving until Down is pressed again (plan
+      # 285 backlog, B5). Compared once a frame below, rather than at
+      # each place an owner opens.
+      @key_repeat_owner : Tuple(Mode, Bool, Bool, Bool)? = nil
+
+      # Who reads this frame's keys. The mode, and the three lists that
+      # take Up and Down without changing it: the link picker inside
+      # EditBody, note-find inside Tree and EditBody, and the tree's
+      # submenu inside ContextMenu (plan 285, BUG MENUTIDY item 3).
+      private def key_repeat_owner : Tuple(Mode, Bool, Bool, Bool)
+        {@mode, link_picker_open?, note_find_open?, @context_submenu.open?}
+      end
+
       # Once per frame, from `#update`, before anything dispatches, so
       # every `#key_repeated?` in the frame gets the same answer. The
-      # clock is `#elapsed` (#268), the one a scenario can pin.
-      private def tick_key_repeat! : Nil
-        @key_repeat.tick(@elapsed) { |key| Raylib.key_down?(key) }
+      # clock is `#elapsed` (#268), the one a scenario can pin. The block
+      # answers whether a key is still held: `Raylib.key_down?` in a
+      # frame, and a spec's own answer in `key_repeat_owner_spec.cr`.
+      private def tick_key_repeat!(& : Int32 -> Bool) : Nil
+        owner = key_repeat_owner
+        unless owner == @key_repeat_owner
+          @key_repeat.reset
+          @key_repeat_owner = owner
+        end
+        @key_repeat.tick(@elapsed) { |key| yield key }
       end
 
       # "This key should act this frame" -- for a motion, where holding

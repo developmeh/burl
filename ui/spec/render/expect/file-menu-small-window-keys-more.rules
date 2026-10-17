@@ -1,0 +1,9 @@
+# Return on `More >` opens page two with no row highlighted, the same as
+# every other opening of this menu (file-menu-keys-recent makes this
+# claim for "Open recent >"). The menu is page two's rows, so Return did
+# run `More >`.
+mode FileMenu
+menu_highlight none
+menu Export SQL..., Export Markdown..., Export HTML..., Without attachments..., Help, Quit
+rows 2
+selected 0

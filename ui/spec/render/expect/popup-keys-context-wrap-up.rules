@@ -1,0 +1,5 @@
+# Up from nothing lands on the last row (frame m1, right).
+mode ContextMenu
+selected 1
+popup_highlight Delete
+context_menu New sibling, New child, Rename, Icon..., Copy reference >, Format: todotxt >, View: list >, Search in Second ro....., Archive, Delete

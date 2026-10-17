@@ -1,0 +1,6 @@
+# Return on the third row runs Rename, as a click on it does: the
+# rename field opens on the selected note.
+mode Rename
+selected 1
+rename_text Second root note
+context_menu none

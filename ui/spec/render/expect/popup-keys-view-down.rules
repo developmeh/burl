@@ -1,0 +1,3 @@
+# Down in the task view menu highlights its first row (frame m4).
+mode ViewMenu
+popup_highlight [x] list

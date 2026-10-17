@@ -1,0 +1,7 @@
+# Down in a right-click menu that opened with nothing highlighted lands
+# on the first row (frame m1, middle).
+mode ContextMenu
+selected 1
+popup_highlight New sibling
+context_menu_highlight New sibling
+context_menu New sibling, New child, Rename, Icon..., Copy reference >, Format: todotxt >, View: list >, Search in Second ro....., Archive, Delete

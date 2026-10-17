@@ -1,0 +1,8 @@
+# Left closes just the submenu: the menu stays open with "Copy
+# reference >" still highlighted (frame m6, middle). Escape does the
+# same on a real display (Paul, item 3); keys reach no scenario.
+mode ContextMenu
+context_submenu none
+popup_highlight Copy reference >
+context_menu_highlight Copy reference >
+context_menu New sibling, New child, Rename, Icon..., Copy reference >, Format: todotxt >, View: list >, Search in Second ro....., Archive, Delete

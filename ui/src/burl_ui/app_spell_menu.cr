@@ -79,9 +79,15 @@ module Burl
         # clamp `#open_context_menu_at` applies to the tree pane and for
         # the identical reason: the render harness fails any frame with
         # ink outside a declared region, and this menu's region is the
-        # body.
-        max_x = {@body_pane_x + @body_pane_width - SPELL_MENU_WIDTH, @body_pane_x}.max
-        x = px.clamp(@body_pane_x, max_x)
+        # body. The menu is drawn inside the body's scissor, so a body
+        # narrower than `SPELL_MENU_WIDTH` gets a menu as narrow as
+        # itself rather than one cut off at its right edge: with the
+        # default pane widths that is every window under 830px wide,
+        # 160px at 800x450 (`spell-menu-open`). A label too long for the
+        # narrower menu is shortened where it is drawn (#342).
+        width = {SPELL_MENU_WIDTH, @body_pane_width}.min
+        @spell_menu = RaylibWidgets::PopupMenu.new(row_height: SPELL_MENU_ROW_H, width: width)
+        x = px.clamp(@body_pane_x, @body_pane_x + @body_pane_width - width)
         y = py.clamp(0, {content_h - entries.size * SPELL_MENU_ROW_H, 0}.max)
         @spell_menu.open_at(x, y, entries)
         @mode = Mode::SpellMenu
@@ -160,12 +166,20 @@ module Burl
           close_spell_menu
           return
         end
+        return if update_popup_keys
 
         return unless Raylib::MouseButton::Left.pressed?
         action = @spell_menu.click(Raylib.get_mouse_x, Raylib.get_mouse_y)
         close_spell_menu
         return unless action
+        pick_spell_menu_row!(action)
+      end
 
+      # A row picked by a click or by Return. The menu closes before the
+      # row acts, as `#close_spell_menu` explains; closing an already
+      # closed menu does nothing.
+      private def pick_spell_menu_row!(action : String) : Nil
+        close_spell_menu
         unless act = @actions[action]?
           raise "burl: spell menu entry #{action.inspect} has no matching action"
         end

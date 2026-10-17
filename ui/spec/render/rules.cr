@@ -487,6 +487,11 @@ class Manifest
   # The label of the File menu row the keyboard has highlighted, or ""
   # when none is (and for any manifest that predates the field).
   getter menu_highlight : String
+  # The same for the mouse-opened menu the keys act on (a context submenu
+  # before its parent), and for the context menu's own row, which stays
+  # lit beside a submenu. "" when none is, and for older manifests.
+  getter popup_highlight : String
+  getter context_menu_highlight : String
   # The tree context menu's submenu rows (#481), as the menu holds
   # them -- empty on every frame with none open, and for any manifest
   # recorded before the field existed. See the `context_submenu` rule
@@ -903,6 +908,8 @@ class Manifest
     @todo_ike = todo_tags.try(&.["ike"]?.try(&.as_s)) || ""
     @menu = j["menu"]?.try(&.as_a.map(&.as_s)) || [] of String
     @menu_highlight = j["menu_highlight"]?.try(&.as_s) || ""
+    @popup_highlight = j["popup_highlight"]?.try(&.as_s) || ""
+    @context_menu_highlight = j["context_menu_highlight"]?.try(&.as_s) || ""
     @context_submenu = j["context_submenu"]?.try(&.as_a.map(&.as_s)) || [] of String
     @context_menu = j["context_menu"]?.try(&.as_a.map(&.as_s)) || [] of String
     @menu_overflow = j["menu_overflow"]?.try(&.as_a.map(&.as_s)) || [] of String
@@ -4476,6 +4483,19 @@ class Rules
         want_highlight = "" if want_highlight == "none"
         check "menu_highlight: expected #{want_highlight.inspect}, got #{@manifest.menu_highlight.inspect}" do
           @manifest.menu_highlight == want_highlight
+        end
+      when "popup_highlight"
+        # `menu_highlight`'s spelling, for the mouse-opened menus.
+        want_popup = line.split(' ', 2)[1]? || ""
+        want_popup = "" if want_popup == "none"
+        check "popup_highlight: expected #{want_popup.inspect}, got #{@manifest.popup_highlight.inspect}" do
+          @manifest.popup_highlight == want_popup
+        end
+      when "context_menu_highlight"
+        want_parent = line.split(' ', 2)[1]? || ""
+        want_parent = "" if want_parent == "none"
+        check "context_menu_highlight: expected #{want_parent.inspect}, got #{@manifest.context_menu_highlight.inspect}" do
+          @manifest.context_menu_highlight == want_parent
         end
       when "context_submenu"
         # The tree context menu's submenu (#481), spelled like `menu`

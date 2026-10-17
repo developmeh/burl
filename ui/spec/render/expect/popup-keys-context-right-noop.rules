@@ -1,0 +1,6 @@
+# Right on a row that opens no submenu does nothing: New sibling is
+# still highlighted and no submenu is open.
+mode ContextMenu
+popup_highlight New sibling
+context_submenu none
+context_menu New sibling, New child, Rename, Icon..., Copy reference >, Format: todotxt >, View: list >, Search in Second ro....., Archive, Delete

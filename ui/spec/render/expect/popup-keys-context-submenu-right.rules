@@ -1,0 +1,6 @@
+# Right opens the submenu as Return does (frame m5 A).
+mode ContextMenu
+context_submenu as info, as link
+popup_highlight as info
+context_menu_highlight Copy reference >
+context_menu New sibling, New child, Rename, Icon..., Copy reference >, Format: todotxt >, View: list >, Search in Second ro....., Archive, Delete

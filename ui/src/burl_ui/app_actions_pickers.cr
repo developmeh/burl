@@ -201,6 +201,13 @@ module Burl
           # Ctrl+Shift+C: both dispatch this name.
           "copy-note-ref-embed" => -> { copy_caret_line_ref! },
           "copy-ref-submenu"    => -> { open_context_submenu!(CONTEXT_MENU_COPY_REF_ACTION) },
+          # Down, Up, Return, Right and Left in whichever mouse-opened menu
+          # is up (`app_popup_keys.cr`), named so a scenario can press them.
+          "popup-down"  => -> { popup_move_highlight!(1) },
+          "popup-up"    => -> { popup_move_highlight!(-1) },
+          "popup-enter" => -> { popup_enter! },
+          "popup-right" => -> { popup_right! },
+          "popup-left"  => -> { popup_left! },
           # `Format: <current> >` and `View: <current> >` (2026-09-24),
           # in this table for `copy-ref-submenu`'s reason and landing in
           # the same opener.
