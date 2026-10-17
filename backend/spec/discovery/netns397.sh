@@ -125,7 +125,10 @@ inb "$IP" route add 224.0.0.0/4 dev veth-b                   || exit 1
 
 echo "netns397: A 10.97.0.1  <-- veth -->  10.97.0.2 B"
 
-inb "$BIN" advertise burl-397-responder 7373 \
+# nsenter by name, not through `inb`: a function run with `&` is a
+# subshell, and `$!` would name it rather than the responder, so the kill
+# below would miss the responder (netns-serve.sh arm 7, 2026-10-17).
+"$NSENTER" --net=/proc/$bpid/ns/net --preserve-credentials "$BIN" advertise burl-397-responder 7373 \
   --address=10.97.0.2 \
   --fingerprint=SHA256:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA \
   > "$OUT/responder.log" 2>&1 &

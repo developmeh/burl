@@ -112,6 +112,7 @@ module Burl::Discovery::Prototype
     when "advertise" then advertise(argv[1..], stdout, stderr)
     when "browse"    then browse(argv[1..], stdout, stderr)
     when "watch"     then watch(argv[1..], stdout, stderr)
+    when "ask"       then ask(argv[1..], stdout, stderr)
     else
       stderr.puts(USAGE)
       1
@@ -133,10 +134,45 @@ module Burl::Discovery::Prototype
     burl-discover397 advertise NAME PORT [--fingerprint=SHA256:...]
     burl-discover397 browse [SECONDS]
     burl-discover397 watch SECONDS [--own=FP] [--recent=HOST:PORT:NAME]... [--recent-file=PATH] [--known-hosts=PATH]
+    burl-discover397 ask HOST [SECONDS]
 
   A prototype for ticket #397.  Advertises or browses `_burl._tcp.local`
   and does nothing else -- it opens no database and starts no server.
   TEXT
+
+  # One QU question sent by unicast to HOST:5353 from an ephemeral port,
+  # which is the question a machine off this link can still send: no
+  # router forwards the group, but any router forwards a unicast datagram.
+  # Prints the first answer and exits 0, or exits 1 with none.
+  private def self.ask(argv : Array(String), stdout : IO, stderr : IO) : Int32
+    host = argv[0]?
+    unless host
+      stderr.puts(USAGE)
+      return 1
+    end
+    seconds = argv[1]?.try(&.to_f?) || 3.0
+    socket = UDPSocket.new(Socket::Family::INET)
+    begin
+      socket.bind("0.0.0.0", 0)
+      question = Message.question(Discovery.service_name, Message::TYPE_PTR, unicast: true)
+      socket.send(Message.encode(Message.query([question])), to: Socket::IPAddress.new(host, PORT))
+      socket.read_timeout = seconds.seconds
+      buffer = Bytes.new(Message::MAX_PACKET)
+      size, from = socket.receive(buffer)
+      advert = Advert.from_packet?(Message.decode(buffer[0, size]))
+      unless advert
+        stdout.puts("a packet from #{from.address} that is not an advert")
+        return 1
+      end
+      stdout.puts("answered by #{from.address}: #{advert.base_url}")
+      0
+    rescue IO::TimeoutError
+      stdout.puts("no answer from #{host} in #{seconds}s")
+      1
+    ensure
+      socket.close
+    end
+  end
 
   private def self.advertise(argv : Array(String), stdout : IO, stderr : IO) : Int32
     fingerprint : String? = nil

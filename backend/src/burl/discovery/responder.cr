@@ -1,6 +1,7 @@
 require "socket"
 require "./advert"
 require "./message"
+require "./on_link"
 
 module Burl
   module Discovery
@@ -63,6 +64,9 @@ module Burl
       getter advert : Advert
       getter refusals : Int32 = 0
       getter answers : Int32 = 0
+      getter off_link : Int32 = 0
+
+      @links = OnLink::Cache.new { OnLink.subnets }
 
       def initialize(@advert : Advert, @log : IO? = STDERR)
         @socket = nil.as(UDPSocket?)
@@ -152,6 +156,14 @@ module Burl
             (question.type == Message::TYPE_PTR || question.type == Message::TYPE_ANY)
         end
         return unless wanted
+
+        # Only the local link is answered, by unicast or to the group:
+        # `OnLink` says why, and what counts.
+        unless OnLink.on_link?(from.address, @links.subnets)
+          @off_link += 1
+          log("ignored a question from #{from}: not on a directly attached subnet")
+          return
+        end
 
         reply = Message.encode(response_packet(TTL))
         if wanted.unicast
