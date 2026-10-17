@@ -1,0 +1,19 @@
+# The user guide's screenshot of What changed: seen-view's three changes
+# on a note whose title matches its heading, with the changes view open,
+# and a second note an outside write changed, bold while unselected.
+#
+# Release checklist is the open note and Second root note is the other
+# bold title. Second root note was left at once, without the two-second
+# dwell, so it was never looked at after its change and stays bold: the
+# state the guide's "Arrowing down the tree past a note does not count"
+# describes.
+rows 6
+selected 0
+row 0 title Release checklist
+mode Tree
+seen_on true
+seen_changes 3
+seen_view true
+unseen Release checklist | Second root note
+region_count body.seen_change 4
+region_count footer.changes 1

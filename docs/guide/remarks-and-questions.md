@@ -26,7 +26,28 @@ An assistant can ask a question for you to answer; see [AI assistants](ai-assist
 
 ## See what changed since you last looked
 
-This starts off, and is turned on per notebook: open Settings, find the "This file" section and press **turn on** beside "What changed: off". From then on, when a note has changed since this device last showed it, a `changes` chip appears in the footer. Click it: new lines are tinted green, removed lines are red and struck through. Editing the note closes that view. To stop marking changes, press **turn off** on the same row.
+When an assistant edits your notes, or you merge in a copy someone else worked on, burl can show which notes changed and which of their lines are new, changed or gone since you last looked at them. The setting is called **What changed**.
+
+![The note Release checklist open in the changes view: an added line tinted green, a changed line's old version struck through in red above its new version in green, a removed line red and struck through, and the footer reading "showing 3 changes since you looked". In the tree, Release checklist and Second root note have bold titles, because both changed since they were last looked at.](img/changes-view.png)
+
+The What changed setting starts off, and is turned on per notebook: open Settings (Ctrl/Cmd+,), find the **This file** section and press **turn on** beside "What changed: off". Turning it on counts every note as seen at that moment, so only later changes are shown. **turn off** on the same row turns it off again.
+
+While What changed is on:
+
+- A note with lines that changed since you last looked has its title in **bold** in the tree.
+- In the reading view, a `changes` chip appears in the footer. Click it to open the changes view, shown above.
+- In the changes view, new lines are tinted green and removed lines are red and struck through. A changed line shows its old version in red, struck through, above the new one in green. The view is read-only; clicking `src` or starting to edit closes it.
+- In the editor, the gutter beside an added or changed line is tinted green, and a small red wedge in the gutter points at the place where lines were removed.
+- The footer counts the changes:
+  - while reading: "3 changes since you looked";
+  - while the changes view is open: "showing 3 changes since you looked";
+  - in the editor: "2 changed - 1 removed since you looked".
+
+A note counts as looked at when you leave it after it has been open for about two seconds. Its highlighting stays while you read it and clears when you move to another note. Arrowing down the tree past a note does not count, so its title stays bold. A note created after What changed was turned on has nothing to compare against, so it is not highlighted until you have looked at it once.
+
+The green tint, the red wedge and the changes view are drawn for markdown notes and for todo.txt notes in their list view (see [Tasks](tasks.md)). Notes in the plain, richtext and code formats (see [Writing in a note](writing.md)), and todo.txt's matrix and calendar views, show only the bold title and the footer count.
+
+The What changed setting is saved in the notebook, so a copy of the whole file carries it; merging another copy in does not change it. What you last looked at is kept per device, so each computer keeps its own record for the notebook. The first time a computer opens the notebook with What changed on, it counts every note as seen at that moment, and marks only the changes after it.
 
 ## When another writer changes a line you have open
 
@@ -39,5 +60,8 @@ Importing a copy queues a different kind of conflict; see [Export, copies and sy
 - How do I comment on a single line?
 - How do I write a multiple-choice question in a note?
 - How do I see what changed since I last looked?
+- Why is a note's title bold in the tree?
+- What do the green tint and the red wedge in the gutter mean?
+- How do I see what an assistant changed in my notes?
 - What is the mark in the gutter beside a line?
 - What do "marked lines" and "remarked lines" in the footer mean?
