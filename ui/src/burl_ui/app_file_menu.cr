@@ -830,10 +830,11 @@ module Burl
       # `@file_menu`, the same `Mode::FileMenu`, the same
       # `#draw_file_menu`, the same click-away and the same Escape --
       # which is the whole reason it is the shape chosen over a scrolling
-      # `PopupMenu`. A scroll offset would be a change to a widget with
-      # two consumers *and* a new input path (a wheel, and keys the menu
-      # does not currently have at all), and `BURL_UI_SCRIPT` is
-      # structurally blind to both. An entry is an entry.
+      # `PopupMenu`. A scroll offset would be a change to the widget every
+      # popup menu here shares, *and* two more inputs: a wheel, which
+      # `BURL_UI_SCRIPT` is structurally blind to, and a keyboard
+      # highlight that would have to scroll its row into view. An entry
+      # is an entry.
       #
       # `>` and not `...` is this menu's own convention, stated by two
       # rows above: every `...` here opens the file browser, and `>`
@@ -1143,6 +1144,12 @@ module Burl
           @actions["escape"].call
           return
         end
+        if Raylib::KeyboardKey::Enter.pressed? || Raylib::KeyboardKey::KpEnter.pressed?
+          @actions["file-menu-enter"].call
+          return
+        end
+        @actions["file-menu-down"].call if key_repeated?(Raylib::KeyboardKey::Down)
+        @actions["file-menu-up"].call if key_repeated?(Raylib::KeyboardKey::Up)
 
         return unless Raylib::MouseButton::Left.pressed?
         mx, my = Raylib.get_mouse_x, Raylib.get_mouse_y
@@ -1155,7 +1162,18 @@ module Burl
         # which closes it properly.
         return if in_footer_menu?(mx, my)
         idx = @file_menu.index_at(mx, my)
-        action = idx ? @file_menu.entries[idx].action : "escape" # click-away dismisses
+        dispatch_file_menu_entry(idx ? @file_menu.entries[idx].action : "escape") # click-away dismisses
+      end
+
+      # Return on the highlighted row runs it exactly as a click on that
+      # row would. With no row highlighted it does nothing and the menu
+      # stays open: Return is not a way to dismiss it, Escape is.
+      private def activate_file_menu_highlight! : Nil
+        return unless action = @file_menu.highlighted_action
+        dispatch_file_menu_entry(action)
+      end
+
+      private def dispatch_file_menu_entry(action : String) : Nil
         unless act = @actions[action]?
           raise "burl: file menu entry #{action.inspect} has no matching action"
         end

@@ -1,0 +1,8 @@
+# Return with no row highlighted does nothing: the menu stays open and
+# nothing is highlighted. It is the case beside file-menu-keys-enter
+# where Return has no row to run.
+mode FileMenu
+menu_highlight none
+menu New database..., Open database..., Open recent >, Save, Save as..., Import from a copy..., Find, Search, Tasks, Serve, Settings, Export SQL..., Export Markdown..., Export HTML..., Without attachments..., Help, Quit
+rows 2
+selected 0

@@ -32,6 +32,12 @@ module Burl
           # exists only at some window sizes would be a crash at the
           # others.
           "file-menu-more" => -> { open_menu_overflow! },
+          # Down, Up and Return while the menu is open (plan 285 backlog,
+          # lane-menukeys). Named so a scenario can drive them:
+          # `BURL_UI_SCRIPT` presses no keys.
+          "file-menu-down"  => -> { @file_menu.move_highlight(1) },
+          "file-menu-up"    => -> { @file_menu.move_highlight(-1) },
+          "file-menu-enter" => -> { activate_file_menu_highlight! },
           # The five entries that lead to the file browser. Each closes
           # the dropdown and opens the one panel with a different purpose
           # (`app_file_menu.cr`'s `BrowsePurpose`); nothing else about

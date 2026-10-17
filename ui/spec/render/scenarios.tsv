@@ -980,6 +980,19 @@ body-markdown-inline	expand-all,edit-body,type:a **bold** and `code` here
 # were drawn, then a panel was drawn on top of them.
 file-menu-open	file-menu
 
+# The File menu from the keyboard (plan 285 backlog, lane-menukeys).
+# F10 opens it, and Down, Up and Return dispatch these three actions
+# while it is open. It opens with no row highlighted, so every other
+# frame with the menu open is unchanged. The first Down highlights the
+# first row and the first Up the last, both wrap, and Return runs the
+# highlighted row as a click on it would.
+file-menu-keys-down	file-menu,file-menu-down,file-menu-down
+file-menu-keys-enter	file-menu,file-menu-down,file-menu-down,file-menu-enter
+file-menu-keys-wrap-up	file-menu,file-menu-down,file-menu-up
+file-menu-keys-wrap-down	file-menu,file-menu-up,file-menu-down
+file-menu-keys-enter-none	file-menu,file-menu-enter
+file-menu-keys-recent	file-menu,file-menu-down,file-menu-down,file-menu-down,file-menu-enter
+
 # --- #474: the help viewer, over a note with something in it ----------
 #
 # Paul's report, and the first frame this panel has ever had. `#352`

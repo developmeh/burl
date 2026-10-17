@@ -298,6 +298,9 @@ The matrix and calendar views have no keys; use the mouse.
 *Escape*
 	Closes the dialog, menu or panel in front. In Settings, it closes an
 	open dropdown first.
+*Down*, *Up*, *Enter*
+	In the File menu, highlight a row and open it. The first Down
+	highlights the top row; the first Up, the bottom one.
 *Up*, *Down*, *Enter*
 	Move and choose in the file browser, icon picker and Import from a
 	copy lists. Enter also accepts the Copy offer for an SVG attachment.
