@@ -9,8 +9,5 @@ disc_row 1 detail 192.168.1.40:7373 · last answered 1 min ago
 disc_row 1 tags not answering
 disc_row 1 look dim
 disc_row 0 look plain
-# The harness never moves the pointer, and where it rests falls on the
-# third row now that the list is under the fields, so that row draws
-# hovered: the pointer path, not a pinned hover.
-disc_row 2 look hover
+disc_row 2 look plain
 region_count panel.serve.disc.tag 5

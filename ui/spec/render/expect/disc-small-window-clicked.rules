@@ -5,6 +5,11 @@
 # leaves view.
 mode Serve
 disc_address http://192.168.1.57:7373
+# The row clicked is the one the address names, so it draws selected; the
+# other two are plain, none hovered (plan 411, BUG DISCHOVER).
+disc_row 0 look plain
+disc_row 1 look plain
+disc_row 2 look selected
 serve_scroll 124 178 429
 serve_focus_in_band
 region_count panel.serve.caret 1
