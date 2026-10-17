@@ -225,7 +225,12 @@ module Burl
         return unless row
         id = row.item.id
         old_title = row.item.title
-        return if old_title == new_title
+        # Compared as `#rename` will store it (plan 285, BUG NULTITLE): a
+        # typed "Old\n" over "Old" stores "Old" again, which is no rename
+        # and leaves nothing to undo. A typed title that folds to nothing
+        # keeps the old one, as the app's rename field does for "".
+        folded = Burl::Notes.fold_title(new_title)
+        return if folded.empty? || old_title == folded
         # The rename binds every waiting `[[new_title]]` elsewhere to this
         # note (`Notes#resync_referrers!`), and the undo reverses exactly
         # those writes (plan 188 R1): without it an undone rename left a
@@ -236,8 +241,8 @@ module Burl
         # place, so the next undo reverses the redo's bindings.
         _, bound = @notes.recording_bindings { @notes.rename(id, new_title) }
         push_edit(Edit.new(
-          -> { bound.replace(@notes.recording_bindings { @notes.rename(id, new_title) }[1]); nil },
-          -> { @notes.rename(id, old_title); @notes.unbind!(bound); nil },
+          -> { bound.replace(@notes.recording_bindings { @notes.rename(id, new_title, refuse_empty: false) }[1]); nil },
+          -> { @notes.rename(id, old_title, refuse_empty: false); @notes.unbind!(bound); nil },
         ))
       end
 

@@ -123,6 +123,7 @@ module Burl
                 "checkout of #{name} rebuilt to #{rebuilt}, not #{expected} — rolled back")
             end
           end
+          fold_titles!(conn, store)
           unwind_imports(conn, target)
         end
       rescue ex
@@ -292,6 +293,35 @@ module Burl
           conn.exec("UPDATE published_copies SET consumed_root = :root WHERE copy_id = :id",
             Merkle.bin(base), copy_id)
         end
+      end
+    end
+
+    # Folds every title the target held from before `Notes.fold_title`
+    # existed (plan 285, BUG NULTITLE), as an ordinary edit made after the
+    # revert, inside its transaction. It runs after the equality gate
+    # because a fold inside `.upsert` rebuilds a tree that cannot equal
+    # the target, and the gate then refuses every revert to such a root
+    # (measured 2026-10-17: "rebuilt to 5f59f786…, not c4b915c3…"). So
+    # the revert reproduces the target exactly and then changes it, and
+    # the live root differs from the target by exactly these titles. The
+    # history shows the fold as a change on top of the revert, which is
+    # what happened.
+    #
+    # Read as a blob, because SQLite's text read stops at a NUL and the
+    # fold should see the whole title the store held.
+    private def self.fold_titles!(conn : DB::Connection, store : Merkle) : Nil
+      folds = [] of {Int64, String}
+      conn.query("SELECT id, CAST(title AS BLOB) FROM notes") do |rs|
+        rs.each do
+          id = rs.read(Int64)
+          title = String.new(rs.read(Bytes))
+          folded = Notes.fold_title(title)
+          folds << {id, folded} unless folded == title
+        end
+      end
+      folds.each do |id, folded|
+        conn.exec "UPDATE notes SET title = :title WHERE id = :id", folded, id
+        store.touch!(id)
       end
     end
 

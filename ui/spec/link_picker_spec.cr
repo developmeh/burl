@@ -216,6 +216,40 @@ describe Burl::UI::LinkPicker do
         Burl::UI::LinkPicker.run(notes, all, "Unrelated sequel").candidates.should be_empty
       end
     end
+
+    # Plan 285, BUG NULTITLE: the query is folded the way `Notes#create`
+    # will store it before it is resolved, so a pasted "Foo<BEL>" finds
+    # the "Foo" that exists rather than offering to make a second one,
+    # and a query of control characters alone offers no create row.
+    it "folds the query before resolving it, so a control character cannot make a second note" do
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        notes.create(nil, "Foo")
+        results = Burl::UI::LinkPicker.run(notes, notes.all, "Foo\u0007")
+        results.create_title.should be_nil
+        results.candidates.map(&.title).should eq(["Foo"])
+
+        Burl::UI::LinkPicker.run(notes, notes.all, "Bar\u0007").create_title.should eq("Bar")
+        Burl::UI::LinkPicker.run(notes, notes.all, "\u0007\t").rows.should be_empty
+      end
+    end
+
+    # The same case end to end, as `App#create_link_picker_note!` drives
+    # it: the create row's title goes to `EditController#create_child_of`.
+    # Unfolded, "Foo<BEL>" is offered, and created as a second "Foo".
+    it "leaves one Foo when the picker is asked for Foo<BEL>" do
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        parent = notes.create(nil, "Parent")
+        notes.create(nil, "Foo")
+        tree = RaylibWidgets::TreeView(Burl::Note).new(notes.all)
+        ctl = Burl::UI::EditController.new(notes, tree)
+        if title = Burl::UI::LinkPicker.run(notes, notes.all, "Foo\u0007").create_title
+          ctl.create_child_of(parent.id, title)
+        end
+        notes.all.count { |n| n.title == "Foo" }.should eq(1)
+      end
+    end
   end
 
   describe ".fit_path" do

@@ -1016,6 +1016,17 @@ module Burl
         end
       end
 
+      # Taking theirs' title goes through `Notes#rename`, which refuses a
+      # title that folds to nothing (plan 285, BUG NULTITLE): a peer that
+      # predates the fold can hold one. Refused here, before any field is
+      # written, so the panel shows why under the row rather than the
+      # rename raising part way through.
+      if fields.includes?("title") && !theirs.title.empty? && Notes.fold_title(theirs.title).empty?
+        raise Refused.new(row.id,
+          "theirs' title is only control characters and spaces, and a note " \
+          "title must keep some text. Resolve as mine, or rename the note.")
+      end
+
       fields.each do |field|
         case field
         when "title"      then notes.rename(note_id, theirs.title)

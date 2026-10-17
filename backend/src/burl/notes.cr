@@ -208,6 +208,65 @@ module Burl
       end
     end
 
+    # Refused by `#create` and `#rename`: a title that held something and
+    # keeps nothing once its control characters are folded and its edge
+    # spaces stripped. `#create` has no rule of its own for an empty title
+    # (it stores ""), so this refuses rather than turn "\n" into a blank
+    # row nobody can name or link to. Only those two refuse, because a
+    # person or an agent is there to read the error and try again. Import,
+    # restore and checkout store "" instead, so one title never refuses a
+    # whole pull or undo.
+    class TitleFoldsEmptyError < Exception
+      def initialize(title : String)
+        super("a note title must keep some text: #{title.inspect} is only " \
+              "control characters and spaces")
+      end
+    end
+
+    # A title as it is stored, and the one rule every writer of
+    # `notes.title` goes through (plan 285, BUG NULTITLE): `#create`,
+    # `#rename` and `#restore` here, `Import`'s create and update, and
+    # `Checkout` once its gate has passed. `Migrate` copies rows as they
+    # are and is exempt.
+    #
+    # Invalid UTF-8 is scrubbed to U+FFFD first. Then every run of control
+    # characters (Unicode Cc: NUL, newline, tab, DEL, C1) and of the line
+    # and paragraph separators U+2028 and U+2029 becomes one space, and
+    # ASCII spaces at either end go. Other spaces, a no-break space among
+    # them, stay where they are. A title with none of those comes back
+    # equal. `refuse_empty` raises `TitleFoldsEmptyError` where the result
+    # would be "" from a title that was not.
+    #
+    # A title is one line everywhere it is shown, and SQLite's text
+    # functions stop at a NUL: "a\nb\u0000c\td" was stored as 7 bytes and
+    # read back as "a\nb" (measured 2026-10-17). "Title\n" folded without
+    # the strip was stored as "Title ", which `[[Title]]` does not name.
+    # Titles stored before the fold stay as they are until rewritten.
+    def self.fold_title(title : String, refuse_empty : Bool = false) : String
+      clean = title.valid_encoding? ? title : title.scrub
+      if clean.each_char.any? { |ch| title_break?(ch) }
+        clean = String.build do |io|
+          folding = false
+          clean.each_char do |ch|
+            if title_break?(ch)
+              io << ' ' unless folding
+              folding = true
+            else
+              io << ch
+              folding = false
+            end
+          end
+        end
+      end
+      kept = clean.strip(' ')
+      raise TitleFoldsEmptyError.new(title) if refuse_empty && kept.empty? && !title.empty?
+      kept
+    end
+
+    private def self.title_break?(ch : Char) : Bool
+      ch.control? || ch == ' ' || ch == ' '
+    end
+
     # The Merkle tree over this database (ADR-0016 part 5, ticket #45).
     #
     # Every mutation below ends in a `@merkle.touch!`, and that is the
@@ -602,6 +661,7 @@ module Burl
     def create(parent_id : Int64?, title : String, body : String = "",
                icon : String? = nil, sort_key : String? = nil,
                format : String = "markdown", extension : String? = nil) : Note
+      title = Notes.fold_title(title, refuse_empty: true)
       structural_span("create") do |span|
         current = count
         raise TooManyNotesError.new(current.to_i32) if current >= MAX_NOTES
@@ -692,7 +752,7 @@ module Burl
           span.attributes["burl.note.new_parent_stable_id"] = trace_stable_id(note.parent_id)
         end
         in_write_window do |conn|
-          restored = conn.query_one(<<-SQL, note.id, note.parent_id, note.sort_key, note.title, note.body, note.icon, format, note.rich_spans, note.stable_id, note.extension, note.view, note.archived? ? 1 : 0) { |rs| Note.from_result_set(rs) }
+          restored = conn.query_one(<<-SQL, note.id, note.parent_id, note.sort_key, Notes.fold_title(note.title), note.body, note.icon, format, note.rich_spans, note.stable_id, note.extension, note.view, note.archived? ? 1 : 0) { |rs| Note.from_result_set(rs) }
             INSERT INTO notes (id, parent_id, sort_key, title, body, icon, format, rich_spans, stable_id, extension, view, archived)
             VALUES (:id, :parent_id, :sort_key, :title, :body, :icon, :format, :rich_spans, :stable_id, :extension, :view, :archived)
             #{RETURNING_NOTE}
@@ -785,7 +845,13 @@ module Burl
     # editing what somebody's prose says, and this cannot. See
     # `#bind_link_ids!` for the full argument -- and do not read the
     # call below as the rule having been quietly dropped.
-    def rename(id : Int64, title : String) : Nil
+    #
+    # Returns the title as stored, which `.fold_title` may have changed.
+    # `refuse_empty: false` is for a caller putting back a title the note
+    # already had -- the undo and redo of a rename -- which stores "" as
+    # `#restore` does rather than refuse.
+    def rename(id : Int64, title : String, refuse_empty : Bool = true) : String
+      title = Notes.fold_title(title, refuse_empty: refuse_empty)
       structural_span("rename") do |span|
         span.attributes["burl.note.stable_id"] = trace_stable_id(id) if span.recording?
         previous = @db.query_one?("SELECT title FROM notes WHERE id = :id", id, as: String)
@@ -842,6 +908,7 @@ module Burl
           @merkle.touch!(id)
         end
       end
+      title
     end
 
     # Replaces a note's whole body.
