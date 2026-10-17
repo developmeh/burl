@@ -2885,7 +2885,51 @@ module Burl
         own_accepted : Bool,
         enabled : Bool
 
-      private def refresh_guidance_marks! : Nil
+      # Everything `#refresh_guidance_marks!`'s answer is computed from,
+      # read out of live state: `ContextLinksKey`'s rule and its reasons.
+      #
+      #   - `data_version` -- **somebody else wrote.** Read live from
+      #     `@db`, not from `@db_data_version`: the frame asks for the
+      #     marks BEFORE `#detect_external_change!` adopts a write, and
+      #     the marks describe the file as it is on that frame.
+      #   - `note_id`, `body_note_id` -- the selection, which the view and
+      #     the "from above" ancestors are about.
+      #   - `tree_rows` -- **we wrote.** A move, a delete, an archive or a
+      #     restore changes which notes carry guidance or what is above
+      #     the selection, and every local write rebuilds the tree's rows
+      #     (`ContextLinksKey` names the paths).
+      #
+      # Our own writes to guidance itself -- an edit, an accept, the
+      # file's on/off pin -- move none of these, so each of the three
+      # calls `#refresh_guidance_marks!` itself (grep the name).
+      #
+      # Rebuilding on every frame instead is not free: burl-ff measured
+      # it at 57% of the main thread on Paul's idle window, 2026-10-17
+      # (BUG GUIDEPERF, note 736).
+      record GuidanceMarksKey,
+        data_version : Int64,
+        note_id : Int64?,
+        body_note_id : Int64?,
+        tree_rows : RaylibWidgets::Fingerprint(RaylibWidgets::TreeView::Row(Note))
+
+      @guidance_marks_key : GuidanceMarksKey? = nil
+
+      private def guidance_marks_key : GuidanceMarksKey
+        GuidanceMarksKey.new(@db.observed_version, @tree.selected_row.try(&.item.id),
+          @body_note_id, RaylibWidgets::Fingerprint.of(@tree.visible_rows))
+      end
+
+      # The frame's call: the rebuild, only when its key has moved.
+      private def refresh_guidance_marks_if_moved! : Nil
+        key = guidance_marks_key
+        refresh_guidance_marks!(key) unless key == @guidance_marks_key
+      end
+
+      # The key is taken before the queries, so a write landing during
+      # them moves the key again and the next frame catches it. It is
+      # stored only after they all return: a torn read raises out of here
+      # and leaves the old key, so the next frame tries again.
+      private def refresh_guidance_marks!(key : GuidanceMarksKey = guidance_marks_key) : Nil
         guided = Set(Int64).new
         @db.db.query("SELECT DISTINCT note_id FROM guidance_blocks") do |rs|
           rs.each { guided << rs.read(Int64) }
@@ -2907,6 +2951,7 @@ module Burl
         @unaccepted_notes = unaccepted
         @guidance_ancestors = compute_guidance_ancestors
         refresh_guidance_view!
+        @guidance_marks_key = key
       end
 
       # The selected note's view, recomputed in the same pass as the
@@ -2936,10 +2981,10 @@ module Burl
       # different cause. That is why it survived the lazy build that
       # fixed those: the view existed, it was simply the wrong note's.
       #
-      # The frame loop still calls `#refresh_guidance_view!` once per
-      # frame; this is what makes a reader arriving between frames, or
-      # before the first one, get an answer about the note that is
-      # actually selected now.
+      # The frame loop calls `#refresh_guidance_view!` whenever
+      # `GuidanceMarksKey` moves; the key here is what makes a reader
+      # arriving between frames, or before the first one, get an answer
+      # about the note that is actually selected now.
       private def guidance_view : GuidanceView?
         id = @tree.selected_row.try(&.item.id)
         return nil unless id
@@ -5438,7 +5483,7 @@ module Burl
         # session. See `#refresh_queued_conflicts` for why the alternative
         # is worse here than it is for the note count.
         refresh_queued_conflicts
-        refresh_guidance_marks!
+        refresh_guidance_marks_if_moved!
         # ADR-0015: and has anyone *else* written to this `.burl` since
         # the last frame? Beside the two above rather than on a timer of
         # its own, for the same reason and with the same justification --
