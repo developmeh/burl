@@ -108,6 +108,7 @@
 require "./discovery/name"
 require "./discovery/message"
 require "./discovery/advert"
+require "./discovery/on_link"
 require "./discovery/responder"
 require "./discovery/browser"
 require "./discovery/listing"

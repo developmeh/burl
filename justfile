@@ -1228,7 +1228,8 @@ scenarios *ARGS:
 #     withdrawn, a nixos-fw-shaped drop of UDP 5353 reports Filtered (with
 #     an allow-5353 control), a fetch writes recent_hosts and the probe
 #     lists a host on 7374, and nothing holds 5353 unless serving a LAN
-#     address. Every arm prints PASS or FAIL;
+#     address, and a question from off the link (a third namespace
+#     routed through A) gets no answer. Every arm prints PASS or FAIL;
 #   - `netns-reap.sh`: a netns-serve.sh run killed with SIGKILL leaves
 #     nothing running.
 #

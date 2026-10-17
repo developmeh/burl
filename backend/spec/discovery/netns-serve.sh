@@ -20,7 +20,16 @@
 #      5353 allowed, its LAN row and its recent row are one row, merged on
 #      the fingerprint the fetch pinned;
 #   7. a host whose hostname has no first label goes on serving, and
-#      does not advertise.
+#      does not advertise;
+#   8. a unicast question from off the link gets no answer, and the same
+#      question from on it does. A third namespace, C, is routed to B
+#      through A:
+#
+#          ns C  10.98.0.2  veth-c  <--->  veth-ac  10.98.0.1  ns A
+#
+#      so C can reach B's port 5353 the way a machine behind a router or
+#      a VPN can, and is on none of B's subnets. 8b gives B an address
+#      with a /0 mask, which must not make C on-link.
 #
 # Run by `checks.burl-discovery-netns` and by `just discovery397`. It
 # refuses rather than skips when the namespaces are unavailable, for the
@@ -108,7 +117,17 @@ serve() {
   echo "netns-serve: serve on $side never printed a code; its log:" >&2; cat "$log" >&2
   return 1
 }
-stop() { kill -INT "$1" 2>/dev/null; for _ in $(seq 1 50); do [ -e "/proc/$1" ] || return 0; sleep 0.1; done; kill "$1"; }
+# Returns only once the pid is gone, so the next arm never meets a server
+# still holding its port: INT, then TERM, then KILL, five seconds each.
+stop() {
+  local sig
+  for sig in INT TERM KILL; do
+    kill -"$sig" "$1" 2>/dev/null
+    for _ in $(seq 1 50); do [ -e "/proc/$1" ] || return 0; sleep 0.1; done
+  done
+  echo "netns-serve: pid $1 outlived INT, TERM and KILL" >&2
+  return 1
+}
 fp_of() { sed -n 's/^host \(SHA256:[^ ]*\).*/\1/p' "$1"; }
 
 echo "netns-serve: A 10.97.0.1 <-- veth --> 10.97.0.2 B"
@@ -232,7 +251,14 @@ iptables -F INPUT && iptables -P INPUT ACCEPT
 # fails, and so does that arm.
 case "$(uname -m)" in x86_64) nr=170 ;; aarch64) nr=161 ;; *) nr=-1 ;; esac
 sethost='syscall('"$nr"', $ARGV[0], length $ARGV[0]) == 0 or die "sethostname: $!\n"'
-inb unshare --uts bash -c "perl -e '$sethost' .x && echo hostname=\$(uname -n) && XDG_CONFIG_HOME='$OUT/b/config' exec '$BACKEND' serve '$OUT/b/notes.burl' --bind=0.0.0.0" \
+# nsenter by name, not through `inb`: a shell function run with `&` is a
+# subshell, and `$!` names that subshell, not the server it starts. Until
+# 2026-10-17 this line used `inb`, so `stop` signalled the subshell and
+# B's server outlived it, reparented to PID 1, still holding 7373 when the
+# next arm served (measured: `$!` was comm `bash`, the server a separate
+# pid). Called directly, nsenter execs unshare, which execs bash, which
+# execs burl-backend, so `$!` is the server.
+nsenter --net="/proc/$bpid/ns/net" --preserve-credentials unshare --uts bash -c "perl -e '$sethost' .x && echo hostname=\$(uname -n) && XDG_CONFIG_HOME='$OUT/b/config' exec '$BACKEND' serve '$OUT/b/notes.burl' --bind=0.0.0.0" \
   >"$OUT/7-b-serve.log" 2>&1 &
 b_pid=$!
 pids+=("$b_pid")
@@ -247,6 +273,52 @@ XDG_CONFIG_HOME="$OUT/a/config" timeout 20 "$BACKEND" fetch http://10.97.0.2:737
 check "7 B is still serving: a fetch from it succeeds" grep -q 'sha256 verified' "$OUT/7-a-fetch.log"
 watch_a 4 >"$OUT/7-a.txt"
 check "7 and A lists nothing from it" bash -c "! grep -q 'rows=[1-9]' '$OUT/7-a.txt'"
+stop "$b_pid"
+
+# 8. Off the link. C sits behind A, which forwards, and B routes C's
+# subnet back through A, so a datagram from C reaches B's 5353 and B's
+# answer could reach C. Only the on-link check stands between them.
+"$(command -v unshare)" --net sleep 600 &
+cpid=$!
+pids+=("$cpid")
+for _ in $(seq 1 50); do [ -e "/proc/$cpid/ns/net" ] && break; sleep 0.1; done
+[ -e "/proc/$cpid/ns/net" ] || die "the third namespace never appeared"
+inc() { nsenter --net="/proc/$cpid/ns/net" --preserve-credentials "$@"; }
+ip link add veth-ac type veth peer name veth-c || exit 1
+ip link set veth-c netns "$cpid" || exit 1
+ip addr add 10.98.0.1/24 dev veth-ac && ip link set veth-ac up || exit 1
+echo 1 > /proc/sys/net/ipv4/ip_forward || die "A will not forward (net.ipv4.ip_forward)"
+inc ip addr add 10.98.0.2/24 dev veth-c && inc ip link set veth-c up && inc ip link set lo up || exit 1
+inc ip route add default via 10.98.0.1 || exit 1
+inb ip route add 10.98.0.0/24 via 10.97.0.1 || exit 1
+
+serve b "$OUT/8-b-serve.log" --bind=0.0.0.0 || exit 1
+b_pid=$last_pid
+# The route, both ways, over TCP: a connect completes only if B's SYN-ACK
+# came back to C through A. Without it, "no answer" below would be a
+# missing route rather than a refusal.
+check "8 setup: C reaches B through A (a TCP connect to 7373 completes)" \
+  inc timeout 5 bash -c 'exec 3<>/dev/tcp/10.97.0.2/7373'
+inc "$DISCOVER" ask 10.97.0.2 3 >"$OUT/8-c-ask.txt" 2>&1
+check "8 an off-link asker in C gets no answer from B" grep -q '^no answer from 10.97.0.2' "$OUT/8-c-ask.txt"
+# That the question arrived and was the check's to drop, not lost.
+check "8 and B heard C's question and dropped it as off-link" \
+  grep -q 'ignored a question from 10.98.0.2:[0-9]*: not on a directly attached subnet' "$OUT/8-b-serve.log"
+"$DISCOVER" ask 10.97.0.2 3 >"$OUT/8-a-ask.txt" 2>&1
+check "8 control: the same unicast question from A, on the link, is answered" \
+  grep -q '^answered by 10.97.0.2: http://10.97.0.2:7373' "$OUT/8-a-ask.txt"
+
+# 8b. An interface address with a /0 mask, which getifaddrs reports with
+# netmask 0.0.0.0. Counted as a subnet it would contain every address and
+# turn the check off. `noprefixroute`, so B's routing does not change and
+# C's question still arrives. The wait outlasts the responder's one-second
+# cache of the subnets, so the second question sees the new address.
+inb ip addr add 10.99.0.2/0 dev veth-b noprefixroute || exit 1
+check "8b setup: B has an address with a /0 mask" bash -c "nsenter --net=/proc/$bpid/ns/net --preserve-credentials ip -4 -o addr show dev veth-b | grep -q '10.99.0.2/0'"
+sleep 1.5
+inc "$DISCOVER" ask 10.97.0.2 3 >"$OUT/8b-c-ask.txt" 2>&1
+check "8b with a /0 interface in B, C still gets no answer" grep -q '^no answer from 10.97.0.2' "$OUT/8b-c-ask.txt"
+inb ip addr del 10.99.0.2/0 dev veth-b
 stop "$b_pid"
 
 for f in "$OUT"/[0-9]-*.txt; do echo "--- $(basename "$f")"; cat "$f"; done

@@ -545,6 +545,87 @@ describe Burl::Discovery do
       Burl::Serve::Host::DEFAULT_PORT.should eq(7373)
     end
   end
+
+  describe Burl::Discovery::OnLink do
+    lan = Burl::Discovery::OnLink::Subnet.new(0x0A610002_u32, 0xFFFFFF00_u32) # 10.97.0.2/24
+
+    it "answers an address inside an attached subnet, and nothing outside it" do
+      Burl::Discovery::OnLink.on_link?("10.97.0.1", [lan]).should be_true
+      Burl::Discovery::OnLink.on_link?("10.97.0.255", [lan]).should be_true
+      Burl::Discovery::OnLink.on_link?("10.98.0.2", [lan]).should be_false
+      Burl::Discovery::OnLink.on_link?("10.97.1.1", [lan]).should be_false
+    end
+
+    it "answers IPv4 link-local with no subnet at all, and only that" do
+      Burl::Discovery::OnLink.on_link?("169.254.3.4", [] of Burl::Discovery::OnLink::Subnet).should be_true
+      Burl::Discovery::OnLink.on_link?("169.255.3.4", [] of Burl::Discovery::OnLink::Subnet).should be_false
+      Burl::Discovery::OnLink.on_link?("10.97.0.1", [] of Burl::Discovery::OnLink::Subnet).should be_false
+    end
+
+    it "answers nothing it cannot read as a dotted quad" do
+      ["", "10.97.0", "10.97.0.1.5", "10.97.0.256", "::1", "fe80::1"].each do |address|
+        Burl::Discovery::OnLink.on_link?(address, [lan]).should be_false
+      end
+    end
+
+    it "never lets an interface with a mask shorter than /8 widen the link to the world" do
+      # A /0 mask would make `Subnet#includes?` true of every address,
+      # which turns the filter off: it would fail open.
+      up = Burl::Discovery::OnLink::IFF_UP
+      lan_ip = 0x0A610002_u32 # 10.97.0.2
+      Burl::Discovery::OnLink.subnet_for(up, lan_ip, 0_u32).should be_nil
+      Burl::Discovery::OnLink.subnet_for(up, lan_ip, 0xFE000000_u32).should be_nil # /7
+      wide = [Burl::Discovery::OnLink.subnet_for(up, lan_ip, 0_u32)].compact
+      Burl::Discovery::OnLink.on_link?("8.8.8.8", wide).should be_false
+      # The presence control: /8 is the shortest that counts.
+      Burl::Discovery::OnLink.subnet_for(up, lan_ip, 0xFF000000_u32).to_s.should eq("10.0.0.0/8")
+    end
+
+    it "counts only interfaces that are up and not point-to-point" do
+      up = Burl::Discovery::OnLink::IFF_UP
+      p2p = Burl::Discovery::OnLink::IFF_POINTOPOINT
+      Burl::Discovery::OnLink.subnet_for(up, 0x0A610002_u32, 0xFFFFFF00_u32).to_s.should eq("10.97.0.0/24")
+      Burl::Discovery::OnLink.subnet_for(0_u32, 0x0A610002_u32, 0xFFFFFF00_u32).should be_nil
+      Burl::Discovery::OnLink.subnet_for(up | p2p, 0x0A610002_u32, 0xFFFFFF00_u32).should be_nil
+    end
+
+    it "reads a darwin-trimmed netmask, and refuses one too short to carry a byte" do
+      # A sockaddr_in's first four bytes are length/family and port; the
+      # mask starts at offset 4. darwin trims trailing zero bytes and
+      # says so in sa_len.
+      bytes = Bytes[16, 2, 0, 0, 255, 255, 0, 0]
+      Burl::Discovery::OnLink.ipv4_from(bytes, 8).should eq(0xFFFF0000_u32)
+      Burl::Discovery::OnLink.ipv4_from(bytes, 6).should eq(0xFFFF0000_u32)
+      Burl::Discovery::OnLink.ipv4_from(bytes, 5).should eq(0xFF000000_u32)
+      # sa_len 0 to 4 has no mask byte at all. Read as zeros it would be
+      # /0, so it is refused, and the interface skipped.
+      Burl::Discovery::OnLink.ipv4_from(bytes, 4).should be_nil
+      Burl::Discovery::OnLink.ipv4_from(bytes, 0).should be_nil
+    end
+
+    it "reads getifaddrs at most once a second, and sees a change after that" do
+      read = [[lan]]
+      reads = 0
+      cache = Burl::Discovery::OnLink::Cache.new(1.second) { reads += 1; read.last }
+      t0 = Time.instant
+      cache.subnets(t0).should eq([lan])
+      wider = Burl::Discovery::OnLink::Subnet.new(0x0A620001_u32, 0xFFFFFF00_u32) # 10.98.0.1/24
+      read << [lan, wider]
+      cache.subnets(t0 + 0.5.seconds).should eq([lan])
+      reads.should eq(1)
+      cache.subnets(t0 + 1.1.seconds).should eq([lan, wider])
+      reads.should eq(2)
+    end
+
+    it "reads this host's subnets off getifaddrs, loopback among them" do
+      # Every stack has `lo`, the nix sandbox's included, so this is the
+      # one subnet a spec can count on. It is read off the real call, so
+      # a struct laid out wrong reads a wrong address here and fails.
+      subnets = Burl::Discovery::OnLink.subnets
+      subnets.map(&.to_s).should contain("127.0.0.0/8")
+      Burl::Discovery::OnLink.on_link?("127.0.0.1", subnets).should be_true
+    end
+  end
 end
 
 # Rebuild a packet with a different TXT record, which is how a hostile
