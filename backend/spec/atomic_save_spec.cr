@@ -577,6 +577,45 @@ describe "a .burl seen from outside" do
         expect_raises(ArgumentError, /is this database/) { db.publish_snapshot_to(db.path) }
       end
     end
+
+    # Another name for the same file is the same file. The symlinked
+    # directory is the case that does damage: its path shares no text
+    # with `db.path`, and the rename lands in the notebook's real
+    # directory, so the live connection is left on an unlinked inode.
+    # A symlinked or hard-linked file only replaces that name, but that
+    # name opened the notebook a moment ago, and afterwards it opens a
+    # copy that has split from it.
+    it "refuses to publish onto the live database through a symlink, a symlinked directory or a hard link" do
+      with_test_db do |db|
+        with_scratch_path("") do |dir|
+          Dir.mkdir(dir)
+          File.symlink(db.path, File.join(dir, "file-link.burl"))
+          File.symlink(File.dirname(db.path), File.join(dir, "dir-link"))
+          File.link(db.path, File.join(dir, "hard-link.burl"))
+          inode = Burl::Database.inode_of(db.path)
+
+          {File.join(dir, "file-link.burl"),
+           File.join(dir, "dir-link", File.basename(db.path)),
+           File.join(dir, "hard-link.burl")}.each do |alias_path|
+            expect_raises(ArgumentError, /is this database/) { db.publish_snapshot_to(alias_path) }
+            expect_raises(ArgumentError, /is this database/) { db.publish_copy_to(alias_path) }
+            expect_raises(ArgumentError, /is this database/) { db.publish_stripped_snapshot_to(alias_path) }
+          end
+          Burl::Database.inode_of(db.path).should eq(inode)
+        end
+      end
+    end
+
+    # The same trap with a different victim: a second notebook this
+    # process holds is left on an unlinked inode exactly as this one
+    # would be.
+    it "refuses to publish onto another notebook this process holds open" do
+      with_test_db do |db|
+        with_test_db do |other|
+          expect_raises(ArgumentError, /is open in this process/) { db.publish_snapshot_to(other.path) }
+        end
+      end
+    end
   end
 
   describe "#save" do

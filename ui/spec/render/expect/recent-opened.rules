@@ -1,22 +1,23 @@
-# Opening a recent database for real (ticket #11): `open-recent:0` is
-# the action the first row of the recent list dispatches, and it runs
-# the same `App#open_database!` the file browser's Open button does.
+# Following a recent row through (ticket #11): `open-recent:0` is the
+# action the first row of the recent list dispatches, and it runs the
+# same `App#open_database!` the file browser's Open button does. The only
+# row here is the database this scenario is already in, which that
+# method shows rather than reopens (plan 285 backlog). A reopen of a
+# different file through the same method is `stripped-attachment-absent`.
 #
-# Back to the tree with the menu gone, which is what a completed open
-# looks like: a failure would have left `Mode::FileMenu` with the dead
-# row pruned out of the list.
+# Back to the tree with the menu gone, which is where a reopen ends and
+# where showing the open file must end too. A show does not touch the
+# mode, so `#open_recent!` puts it back after closing its menu; without
+# that, `Mode::FileMenu` stays with no menu drawn, owning every key.
 mode Tree
 menu none
 
-# The reopened database is the same one, so the tree comes back exactly
-# as it opens -- both roots collapsed, selection reset to the first row
-# by `#reset_to!`'s fresh `TreeView`.
+# Nothing was reopened, so the tree is the one the scenario opened with:
+# both roots collapsed, the first row selected.
 rows 2
 selected 0
 row 0 title Welcome
 row 1 title Second root note
 
-# The footer is what says a real `Database.open` came back rather than
-# the panel having merely closed: the file zone is recomputed from
-# `@db.path` and a live `COUNT(*)` against the reopened connection.
+# Still the same file, with its six notes.
 footer_file scenario.burl - 342.1 KB - 6 notes

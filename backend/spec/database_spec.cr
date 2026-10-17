@@ -1439,3 +1439,104 @@ private def tail_note(db : Burl::Database, name : String) : String
     zip[name].open(&.gets_to_end)
   end
 end
+
+# Whether a path names the notebook already open, which is how burl-ui's
+# `#open_database!` tells "show me the one you have" from "open another"
+# (plan 285 backlog). The App is in no spec's require graph, so the
+# question lives here, where a spec can ask it.
+describe "Burl::Database#this_file?" do
+  it "says yes to the path, to another spelling of it, and to every other name for the same file" do
+    with_test_db do |db|
+      with_scratch_path("") do |dir|
+        Dir.mkdir(dir)
+        File.symlink(db.path, File.join(dir, "file-link.burl"))
+        File.symlink(File.dirname(db.path), File.join(dir, "dir-link"))
+        File.link(db.path, File.join(dir, "hard-link.burl"))
+
+        db.this_file?(db.path).should be_true
+        db.this_file?(File.join(File.dirname(db.path), ".", File.basename(db.path))).should be_true
+        db.this_file?(File.join(dir, "file-link.burl")).should be_true
+        db.this_file?(File.join(dir, "dir-link", File.basename(db.path))).should be_true
+        db.this_file?(File.join(dir, "hard-link.burl")).should be_true
+      end
+    end
+  end
+
+  it "says no to a copy of the file, to another notebook, and to a path with nothing at it" do
+    with_test_db do |db|
+      with_test_db do |other|
+        with_scratch_path do |copy|
+          db.save
+          File.copy(db.path, copy)
+
+          db.this_file?(copy).should be_false
+          db.this_file?(other.path).should be_false
+          db.this_file?(File.tempname("absent", ".burl")).should be_false
+        end
+      end
+    end
+  end
+
+  # An in-memory session's path names where it *would* be saved, and a
+  # file sitting there is a stranger's that opening must reach.
+  it "says no for an in-memory database, even about a file at its path" do
+    with_test_db do |db|
+      memory = Burl::Database.in_memory(db.path)
+      begin
+        memory.this_file?(db.path).should be_false
+      ensure
+        memory.close
+      end
+    end
+  end
+end
+
+# Whether this connection holds the file `path` names now, which is what
+# burl-ui's `#open_database!` asks before showing the open notebook
+# instead of opening the path (plan 285 backlog). `#this_file?` is the
+# wrong question there: after a sync tool or a `mv` puts another file at
+# the path, the spelling still matches, and only reopening loads the new
+# file (burl-ff, 2026-10-16).
+describe "Burl::Database#holds?" do
+  it "says yes to the path and to every other name for the inode it holds" do
+    with_test_db do |db|
+      with_scratch_path("") do |dir|
+        Dir.mkdir(dir)
+        File.symlink(db.path, File.join(dir, "file-link.burl"))
+        File.symlink(File.dirname(db.path), File.join(dir, "dir-link"))
+        File.link(db.path, File.join(dir, "hard-link.burl"))
+
+        db.holds?(db.path).should be_true
+        db.holds?(File.join(dir, "file-link.burl")).should be_true
+        db.holds?(File.join(dir, "dir-link", File.basename(db.path))).should be_true
+        db.holds?(File.join(dir, "hard-link.burl")).should be_true
+      end
+    end
+  end
+
+  it "says no once another file has been moved onto its path" do
+    with_test_db do |db|
+      with_scratch_path do |other|
+        Burl::Database.create(other).close
+        File.rename(other, db.path)
+
+        db.this_file?(db.path).should be_true
+        db.holds?(db.path).should be_false
+      end
+    end
+  end
+
+  it "says no for an in-memory database, and for a closed one" do
+    with_test_db do |db|
+      memory = Burl::Database.in_memory(db.path)
+      begin
+        memory.holds?(db.path).should be_false
+      ensure
+        memory.close
+      end
+      closed = Burl::Database.open(db.path)
+      closed.close
+      closed.holds?(db.path).should be_false
+    end
+  end
+end

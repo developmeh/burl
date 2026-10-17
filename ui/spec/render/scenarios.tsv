@@ -1046,13 +1046,20 @@ file-menu-recent	file-menu,open-recent
 
 # ...and following one through, which is the whole point of the feature.
 # `open-recent:0` is what the first row dispatches when clicked. It
-# reopens the very database this scenario is already in, so what comes
-# back is an ordinary tree -- and that *is* the assertion, because the
-# alternatives look nothing like it: a raise would have left the menu up
-# with the row pruned, and a mis-indexed action would have opened
-# something else or nothing at all. The footer naming `scenario.burl`
-# with its six notes is what says a real `Database.open` came back.
+# names the very database this scenario is already in, which
+# `App#open_database!` shows rather than reopens, so what comes back is
+# the ordinary tree with the menu gone -- and that *is* the assertion,
+# because the alternatives look nothing like it: an exception would have
+# left the menu up with the row pruned, a show that skipped the menu's
+# exit would have left `Mode::FileMenu` with nothing drawn, and a
+# mis-indexed action would have opened something else or nothing at all.
 recent-opened	file-menu,open-recent,open-recent:0
+
+# File > Open of the notebook already open, picked in the browser and not
+# waiting on an export: it is shown, not reopened, so the second row
+# chosen before the open is still selected afterwards. A reopen would
+# have reset the selection to the first row.
+open-database-held	down,open-database,browse-down,browse-open
 
 # The browser lists the directory the current .burl lives in, which for a
 # scenario is a fresh mktemp dir holding exactly `scenario.burl` -- the
