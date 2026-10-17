@@ -105,14 +105,24 @@ module Burl
       # here the sharper form is that it cannot crash it **with the
       # wrong exception**, which is worse than crashing it, because the
       # stack trace then names telemetry and the real fault is gone.
+      #
+      # ## `started`, for work found to be worth a span only once it is over
+      #
+      # The span begins at `started` instead of now, so it covers work
+      # that ran before the block. Its wall start is now, less the
+      # monotonic time since `started`, so start and end are on the same
+      # clock, as `Span` requires. burl-ui's slow frame is the caller: a
+      # frame is known to be slow only when it ends, and a span opened
+      # around every frame would allocate on every frame to keep a few.
       def span(
         name : String,
         attributes : Attributes? = nil,
         kind : SpanKind = SpanKind::Internal,
         parent : Span? = nil,
+        started : Time::Instant? = nil,
         &
       )
-        span = new_span(name, attributes, kind, parent)
+        span = new_span(name, attributes, kind, parent, started)
 
         begin
           yield span
@@ -126,7 +136,8 @@ module Burl
         end
       end
 
-      private def new_span(name : String, attributes : Attributes?, kind : SpanKind, parent : Span?) : Span
+      private def new_span(name : String, attributes : Attributes?, kind : SpanKind, parent : Span?,
+                           started : Time::Instant?) : Span
         # A parent that is the no-op carries OTLP's invalid context --
         # all-zero ids -- so inheriting from it would mint a trace
         # nothing can look up. It happens whenever a live tracer is
@@ -135,12 +146,16 @@ module Burl
         # to do.
         parent = nil if parent && parent.noop?
 
+        now = Time.instant
+        started ||= now
         Span.new(
           name,
           kind: kind,
           attributes: attributes,
           trace_id: parent.try(&.trace_id),
           parent_span_id: parent.try(&.span_id),
+          start_at: Time.utc - (now - started),
+          start_monotonic: started,
         )
       end
 
@@ -195,6 +210,7 @@ module Burl
         attributes : Attributes? = nil,
         kind : SpanKind = SpanKind::Internal,
         parent : Span? = nil,
+        started : Time::Instant? = nil,
         &
       )
         yield Span.noop

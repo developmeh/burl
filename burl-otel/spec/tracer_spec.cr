@@ -80,6 +80,20 @@ describe Burl::OTel::Tracer do
       collector.last.trace_id.should_not eq(Bytes.new(16))
       collector.last.parent_span_id.should be_nil
     end
+
+    it "begins at `started` when given one, on the wall clock as well" do
+      collector = Collector.new
+      tracer = Burl::OTel::Tracer.new(collector.sink)
+      before = Time.utc
+
+      tracer.span("burl.ui.slow_frame", started: Time.instant - 300.milliseconds) { }
+
+      span = collector.last
+      span.duration_nanos.not_nil!.should be >= 300_000_000
+      span.duration_nanos.not_nil!.should be < 1_000_000_000
+      # Its wall start is about 300 ms before the call, not at it.
+      (before.to_unix_ns - span.start_unix_nano).should be >= 290_000_000
+    end
   end
 
   describe "when the block raises" do

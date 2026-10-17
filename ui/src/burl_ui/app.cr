@@ -17,6 +17,7 @@ require "raylib-compose/raylib_adapter"
 require "./layout"
 require "./clay_render"
 require "./edit_controller"
+require "./frame_trace"
 require "./body_blocks"
 require "./autosaver"
 require "./settings"
@@ -568,6 +569,9 @@ module Burl
       # `app_manifest.cr` both read these afterwards, so they have to be
       # instance state, not method-locals of `#update` itself.
       getter frame : Int32 = 0
+      # Times this frame's phases, and reports a slow one (`FrameTrace`).
+      # `ui.cr` times the phases outside `#update`.
+      getter frame_trace : FrameTrace = FrameTrace.new
       # Read by `ui.cr` to construct `Composite` and `Pacer` (#326), so
       # that the one `Settings.load` this process does is the one those
       # two obey. A second `Settings.load` in `ui.cr` would be a second
@@ -3710,11 +3714,13 @@ module Burl
       # read after the work so it describes the tree the frame will draw.
       # Both are counts (§3); neither names a note.
       private def reload_from_disk! : Bool
-        Burl::Trace.tracer.span("burl.ui.reload_from_disk") do |span|
-          changed = adopt_database_rows!
-          span.attributes["burl.ui.changed"] = changed
-          span.attributes["burl.ui.note_count"] = @tree.items.size
-          changed
+        @frame_trace.time(:reload) do
+          Burl::Trace.tracer.span("burl.ui.reload_from_disk") do |span|
+            changed = adopt_database_rows!
+            span.attributes["burl.ui.changed"] = changed
+            span.attributes["burl.ui.note_count"] = @tree.items.size
+            changed
+          end
         end
       end
 
@@ -4974,7 +4980,9 @@ module Burl
         # serve host's own fiber still waits. Quit is not in it:
         # `#ready_to_quit?` runs from the loop's condition and waits, as
         # ruled for note 400.
-        Burl::WriteTransaction.with_busy_timeout(0) { update_in_frame }
+        @frame_trace.time(:update) do
+          Burl::WriteTransaction.with_busy_timeout(0) { update_in_frame }
+        end
       end
 
       # `#poll_replaced_on_disk!`, then the editors close once their text
@@ -5524,7 +5532,7 @@ module Burl
         # redundant: the version it must not consume on failure is state
         # that outlives the frame, so the method has to be safe on its own
         # terms rather than by grace of its caller.
-        detect_external_change!
+        @frame_trace.time(:detect_external_change) { detect_external_change! }
 
         # Once per frame, before any input is dispatched: whatever the
         # tree has selected is what the body pane shows, and the note
@@ -5586,7 +5594,7 @@ module Burl
         # Everything this frame asks the database, in one place and under
         # one rescue (#311). Its own comment carries the ordering, which
         # is load-bearing, and the argument for the rescue.
-        refresh_from_database!
+        @frame_trace.time(:refresh_from_database) { refresh_from_database! }
 
         # The shader-trust offer (ticket #124) gets the frame's press
         # before any mode does, and swallows the mode dispatch when it
@@ -5647,7 +5655,7 @@ module Burl
         # Everything this frame writes to the database, in one place and
         # under one rescue and one backoff (#313) -- the twin of the
         # `#refresh_from_database!` line at the top of this method.
-        write_to_database!(frame_seconds)
+        @frame_trace.time(:write_to_database) { write_to_database!(frame_seconds) }
       end
 
       # Everything one frame *writes* to the `.burl`, behind one rescue

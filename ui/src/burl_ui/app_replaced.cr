@@ -177,7 +177,7 @@ module Burl
       # (`#replaced_repaint_hint?`). If every draw is refused at the same
       # read, every frame stops there, and the footer may not be drawn.
       def draw_guarded : Nil
-        draw
+        @frame_trace.time(:draw) { draw }
       rescue Burl::ReplacedRefused | Burl::PathEmptyRefused
         @draws_refused += 1
         @draw_refused_frame = @frame

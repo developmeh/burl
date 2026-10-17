@@ -200,7 +200,28 @@ module Burl
       # The extension is handed to `LoadImageFromMemory` as the format
       # hint, which is how raylib picks a decoder. A file with no
       # extension gets `.png` and either decodes or joins the list above.
+      #
+      # `burl.ui.image_decode` (plan 418's "and on image decode", plan 285
+      # BUG FRAMETRACE), around the blob's read as well, since inflating it
+      # is part of the cost. The format hint, never the name.
       private def decode(filename : String, read : -> Bytes?) : ImageEntry
+        Burl::Trace.tracer.span("burl.ui.image_decode") do |span|
+          span.attributes["burl.ui.image.format"] = format_hint(filename)
+          entry = decode_image(filename, read)
+          case entry
+          in ImageTexture
+            span.attributes["burl.ui.image.width"] = entry.natural_w
+            span.attributes["burl.ui.image.height"] = entry.natural_h
+            span.attributes["burl.ui.image.decoded"] = true
+          in ImageFailure
+            span.attributes["burl.ui.image.decoded"] = false
+            span.attributes["burl.ui.image.failure"] = entry.to_s
+          end
+          entry
+        end
+      end
+
+      private def decode_image(filename : String, read : -> Bytes?) : ImageEntry
         raw = begin
           read.call
         rescue
