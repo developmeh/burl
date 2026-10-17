@@ -1,0 +1,4 @@
+# Return on the first suggestion replaces the word, as a click on it
+# does (spell-suggestion-applied).
+mode EditBody
+body_text the recieve.Start here.

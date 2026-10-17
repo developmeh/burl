@@ -1,0 +1,4 @@
+# Down in a CONTEXT section's rows menu highlights its first row
+# (frame m3).
+mode SectionMenu
+popup_highlight [x] 5

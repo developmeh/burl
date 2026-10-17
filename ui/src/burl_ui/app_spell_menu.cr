@@ -160,12 +160,20 @@ module Burl
           close_spell_menu
           return
         end
+        return if update_popup_keys
 
         return unless Raylib::MouseButton::Left.pressed?
         action = @spell_menu.click(Raylib.get_mouse_x, Raylib.get_mouse_y)
         close_spell_menu
         return unless action
+        pick_spell_menu_row!(action)
+      end
 
+      # A row picked by a click or by Return. The menu closes before the
+      # row acts, as `#close_spell_menu` explains; closing an already
+      # closed menu does nothing.
+      private def pick_spell_menu_row!(action : String) : Nil
+        close_spell_menu
         unless act = @actions[action]?
           raise "burl: spell menu entry #{action.inspect} has no matching action"
         end

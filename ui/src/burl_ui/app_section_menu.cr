@@ -128,6 +128,7 @@ module Burl
           close_section_menu
           return
         end
+        return if update_popup_keys
 
         return unless Raylib::MouseButton::Left.pressed?
         action = @section_menu.click(Raylib.get_mouse_x, Raylib.get_mouse_y)
@@ -140,7 +141,12 @@ module Burl
           close_section_menu
           return
         end
+        pick_section_menu_row!(action)
+      end
 
+      # A row picked by a click or by Return. The action closes the menu
+      # itself, as `#set_section_rows!` does.
+      private def pick_section_menu_row!(action : String) : Nil
         unless act = @actions[action]?
           raise "burl: section menu entry #{action.inspect} has no matching action"
         end

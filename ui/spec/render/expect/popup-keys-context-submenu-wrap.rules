@@ -1,0 +1,6 @@
+# Down twice in a two-row submenu wraps within the submenu, back to its
+# first row, and never reaches the menu below it.
+mode ContextMenu
+context_submenu as info, as link
+popup_highlight as info
+context_menu_highlight Copy reference >

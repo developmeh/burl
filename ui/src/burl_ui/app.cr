@@ -6040,10 +6040,21 @@ module Burl
 
       # --- key repeat (ticket #32): `RaylibWidgets::KeyRepeat` -----------
 
+      # The mode the repeat last ticked in. A held key acts only in the
+      # mode it was pressed in: hold Down in the File menu, press Return on
+      # "Open database...", and the browser's selection must not go on
+      # moving until Down is pressed again (plan 285 backlog). Compared
+      # once a frame below, rather than at each place `@mode` is set.
+      @key_repeat_mode : Mode? = nil
+
       # Once per frame, from `#update`, before anything dispatches, so
       # every `#key_repeated?` in the frame gets the same answer. The
       # clock is `#elapsed` (#268), the one a scenario can pin.
       private def tick_key_repeat! : Nil
+        unless @mode == @key_repeat_mode
+          @key_repeat.reset
+          @key_repeat_mode = @mode
+        end
         @key_repeat.tick(@elapsed) { |key| Raylib.key_down?(key) }
       end
 

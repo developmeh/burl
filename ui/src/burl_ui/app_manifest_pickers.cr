@@ -328,6 +328,12 @@ module Burl
             @context_menu.entries.each { |e| j.string e.label } if @context_menu.open?
           end
         end
+        # The highlighted row's label in the mouse-opened menu the keys
+        # act on (`#keyboard_popup`: a context submenu before its
+        # parent), and in the context menu itself, which keeps its row lit
+        # beside a submenu. "" when no row is.
+        j.field "popup_highlight", keyboard_popup.try { |m| m.highlighted.try { |i| m.entries[i].label } } || ""
+        j.field "context_menu_highlight", (@context_menu.open? && (i = @context_menu.highlighted)) ? @context_menu.entries[i].label : ""
         # The labels any popup this frame drew could not draw in
         # full (#342), untruncated. Empty on every healthy frame.
         #

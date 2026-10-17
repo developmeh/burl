@@ -1,0 +1,4 @@
+# Up from nothing lands on the spelling menu's last row (frame m2).
+mode SpellMenu
+popup_highlight Add to dictionary
+body_text teh recieve.Start here.

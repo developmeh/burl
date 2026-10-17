@@ -552,12 +552,19 @@ module Burl
           close_view_menu
           return
         end
+        return if update_popup_keys
 
         return unless Raylib::MouseButton::Left.pressed?
         action = @view_menu.click(Raylib.get_mouse_x, Raylib.get_mouse_y)
         close_view_menu
         return unless action
+        pick_view_menu_row!(action)
+      end
 
+      # A row picked by a click or by Return. The menu closes before the
+      # row acts; closing an already closed menu does nothing.
+      private def pick_view_menu_row!(action : String) : Nil
+        close_view_menu
         unless act = @actions[action]?
           raise "burl: view menu entry #{action.inspect} has no matching action"
         end

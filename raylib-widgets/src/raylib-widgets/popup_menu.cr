@@ -120,6 +120,13 @@ module RaylibWidgets
       end
     end
 
+    # Drops the highlight and leaves the menu open. For a host whose
+    # menu was just used by the pointer, so a row the keys lit earlier
+    # does not stay lit beside the one clicked.
+    def clear_highlight : Nil
+      @highlighted = nil
+    end
+
     # The highlighted row's action, or nil when no row is highlighted.
     def highlighted_action : String?
       @highlighted.try { |i| @entries[i].action }

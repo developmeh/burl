@@ -176,6 +176,18 @@ describe RaylibWidgets::PopupMenu do
       m.highlighted.should be_nil
     end
 
+    it "clear_highlight drops the highlight and leaves the menu open" do
+      m = RaylibWidgets::PopupMenu.new
+      m.open_at(0, 0, [Entry.new("A", "a"), Entry.new("B", "b")])
+      m.move_highlight(1)
+      m.move_highlight(1)
+      m.clear_highlight
+      m.highlighted.should be_nil
+      m.open?.should be_true
+      m.move_highlight(1)
+      m.highlighted_action.should eq("a")
+    end
+
     it "re-opening, or closing, clears the highlight" do
       m = RaylibWidgets::PopupMenu.new
       m.open_at(0, 0, [Entry.new("A", "a"), Entry.new("B", "b")])

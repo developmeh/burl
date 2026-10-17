@@ -1,0 +1,5 @@
+# Down inside the submenu moves within it; the menu's row stays put.
+mode ContextMenu
+context_submenu as info, as link
+popup_highlight as link
+context_menu_highlight Copy reference >
