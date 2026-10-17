@@ -23,9 +23,9 @@ require "../src/burl/serve"
 #
 # The socket half is `spec/discovery/netns397.sh`, and it is not
 # unrunnable -- see `src/burl/discovery.cr` for the measurement that
-# corrects ADR-0034 §8. It is not wired into `nix flake check` yet
-# because doing so makes unprivileged user namespaces a requirement of
-# this repository's gate, and that is a decision rather than a commit.
+# corrects ADR-0034 §8. `checks.burl-discovery-netns` runs it, so the
+# gate needs unprivileged user namespaces (plan 411, Paul's ruling of
+# 2026-10-16).
 module DiscoverySpecHelper
   extend self
 

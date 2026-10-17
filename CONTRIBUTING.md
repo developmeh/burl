@@ -172,6 +172,19 @@ cannot see. A percentage says which lines ran, not that anything asserted
 about them; `nix/coverage/flake-module.nix` explains how much a Crystal
 percentage can hide.
 
+`burl-discovery-netns` (Linux only) tests LAN discovery: two real
+`burl-backend serve` processes in private network namespaces inside the
+build sandbox, finding each other over a virtual link. **So `just check`
+needs unprivileged user namespaces on your machine, and a kernel with
+netfilter's nf_tables and conntrack available.** If
+`unshare --user --map-root-user --net true` fails, the check fails too,
+with a line that says why; it never skips. A firewall test inside it
+needs the nf_tables, nft_compat, xt_conntrack and nf_conntrack modules,
+and a namespace cannot load them, so the host has to (`lsmod` lists
+them). Nothing reaches your real
+network. `just discovery397` runs the same tests without the rest of the
+check.
+
 Four traps are worth knowing before you spend an afternoon on one:
 
 - **`git add` before `nix flake check`.** Nix builds this flake from

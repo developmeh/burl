@@ -3,9 +3,8 @@ require "../src/burl/serve"
 
 # Plan 411 D1-1, the parts that need no network namespace: the advert a
 # served notebook publishes, `recent_hosts`, and the live `Lister` with
-# multicast off. The socket half runs by hand in `just discovery397`,
-# because putting unprivileged user namespaces into the gate is an open
-# decision (plan 411).
+# multicast off. The socket half is `spec/discovery/netns-serve.sh`, run
+# by `checks.burl-discovery-netns` in network namespaces.
 
 private FP_A = "SHA256:ab12" + "A" * 39
 private FP_B = "SHA256:c7E0" + "B" * 39

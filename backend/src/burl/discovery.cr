@@ -86,10 +86,6 @@
 #
 # ## What D1 leaves open
 #
-#   - ADR-0034 §8 still says a responder is untestable by this gate. The
-#     namespace harness (`just discovery397`) shows otherwise and runs by
-#     hand: putting unprivileged user namespaces into `nix flake check`
-#     is an open decision (plan 411).
 #   - No probing or conflict defence, no known-answer suppression, IPv4
 #     only, and one interface, the one the routing table picks (plan
 #     411, "Not in D1").

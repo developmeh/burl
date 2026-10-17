@@ -353,6 +353,13 @@ check:
         printf '  %-22s  %s\n' "$name" "${verdict#burl-coverage: }"
         continue
       fi
+      # burl-discovery-netns runs shell harnesses, not specs: its count
+      # is the arms that passed, kept out of the example total.
+      if [ "$name" = "burl-discovery-netns" ]; then
+        verdict="$(printf '%s\n' "$body" | grep -oE 'burl-discovery-netns: [0-9]+ arm\(s\) passed, [0-9]+ failed' | tail -1)"
+        printf '  %-22s  %s\n' "$name" "${verdict#burl-discovery-netns: }"
+        continue
+      fi
       # burl-dist-linux is the release tarball; its own log is tar and
       # sha256sum. What it proves is the portability gate's verdict, which
       # runs in the tree it packs (passthru `tree`) and is in THAT log.
@@ -1223,23 +1230,24 @@ scenarios *ARGS:
 #     lists a host on 7374, and nothing holds 5353 unless serving a LAN
 #     address. Every arm prints PASS or FAIL.
 #
-# **Not part of `just check`, deliberately, and this is the open
-# decision.** ADR-0034 §8 says a hand-rolled responder is "structurally
-# untestable by this project's gate", measured on a nix build sandbox
-# that has only `lo`, where `IP_ADD_MEMBERSHIP` on `224.0.0.251` fails
-# ENODEV. Every one of those measurements reproduces. The conclusion does
-# not: `unshare(CLONE_NEWUSER|CLONE_NEWNET)` succeeds *inside* that
-# sandbox, and in the nested namespace the build is root with
-# CAP_NET_ADMIN over a stack it can build itself two interfaces on.
-# Measured 2026-09-06: `netns397.sh` exits 0 inside a real `nix build`.
+# **`just check` runs both too, as `checks.burl-discovery-netns`, so the
+# gate needs unprivileged user namespaces** -- host policy, not a flake
+# input (Paul's ruling, 2026-10-16, plan 411 D1-2 review item 3). The
+# sandbox has only `lo`, but `unshare(CLONE_NEWUSER|CLONE_NEWNET)`
+# succeeds inside it, and in the nested namespace the build is root with
+# CAP_NET_ADMIN over a stack it can build two interfaces on (ADR-0034
+# §8). Without the namespaces, this recipe and the check both **refuse**
+# rather than skip: a harness that goes green without running is #205 in
+# a new place.
 #
-# So this could be a check. Making it one puts unprivileged user
-# namespaces -- host policy, not a flake input -- into this repository's
-# gate, and that is Paul's decision rather than a drift (plan 411). Until
-# it is made, this recipe is the honest shape: hand-run, and it
-# **refuses** rather than skips when the namespaces are unavailable,
-# because a harness that goes green without running is #205 in a new
-# place.
+# The gate also needs a kernel with netfilter's nf_tables and conntrack
+# available: arm 5's nixos-fw-shaped rules use nf_tables, nft_compat,
+# xt_conntrack and nf_conntrack, and a user namespace cannot load a
+# module. Without them arm 5 refuses and names the four.
+#
+# This recipe stays as the quick loop: it reruns the harnesses against a
+# `crystal build` of the working tree's prototype without the whole
+# check.
 #
 # The two-machine procedure, which no namespace can replace, is in the
 # header of `backend/prototype/discovery397.cr`.

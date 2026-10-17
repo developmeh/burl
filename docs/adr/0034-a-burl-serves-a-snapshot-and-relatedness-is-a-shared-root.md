@@ -529,6 +529,20 @@ paragraph, written the moment the code changed rather than found later
 by someone reading `packages.burl-ui`'s actual dependency graph against
 a document that had stopped describing it.
 
+**Amended 2026-10-16 (plan 411 D1-1).** burl now opens up to two
+more listening sockets, both UDP on 5353: a 5353 mDNS browser,
+bound only while the Serve panel is open, and the responder, bound
+only while serving. The browser answers nothing; it reads answers
+and announces. The responder is constructed only by `Serve::Host`,
+when it serves a non-loopback address, and is closed with the host
+(`discovery_spec.cr` asserts both). The "somebody has to click it"
+guarantee from the 2026-09-06 amendment still holds for each: opening
+the panel is the click for the browser, and Start on a LAN address
+is the click for the responder.
+
+Added as written on Paul's ruling, 2026-10-16 (plan 411, D1-2 review
+item 2, "Add it as written").
+
 ### 7. Authentication: RFC 6238, and an honest account of what it is
 
 `Burl::Totp` implements RFC 6238 over `OpenSSL::HMAC`: HMAC-SHA1, a 30
@@ -603,6 +617,12 @@ picking a successor. Three ways to get there, and v1 takes none of them:
   user namespaces, which are host policy rather than a flake input, into
   this project's gate; it is `just discovery397` until somebody decides
   otherwise.
+
+  **Decided 2026-10-16 (plan 411, D1-2 review item 3): it is a check.**
+  Paul ruled the namespace tests into `nix flake check`, so every check
+  now needs unprivileged user namespaces. `checks.burl-discovery-netns`
+  runs both harnesses inside the sandbox and refuses, rather than
+  skips, on a machine that will not give them.
 - **A shard.** Not surveyed, and said plainly rather than dressed up as a
   finding: the measurement above rules a responder out of v1 whatever
   implements it, so a survey would have decided nothing. **That reason
