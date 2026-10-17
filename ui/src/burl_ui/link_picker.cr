@@ -267,7 +267,12 @@ module Burl
       # of every note in the file into an index lookup.
       def self.run(notes : Burl::Notes, all : Array(Burl::Note), query : String,
                    limit : Int32 = DEFAULT_LIMIT) : Results
-        text = query.strip
+        # Folded as `Notes#create` will store it (plan 285, BUG NULTITLE),
+        # before it is searched for, resolved or offered: "Foo<BEL>" finds
+        # the "Foo" that exists rather than offering to create a second
+        # one, and a query of control characters alone is empty, so it has
+        # no create row to offer a title that would be refused.
+        text = Burl::Notes.fold_title(query.strip)
         return EMPTY if text.empty?
         by_id = {} of Int64 => Burl::Note
         all.each { |note| by_id[note.id] = note }

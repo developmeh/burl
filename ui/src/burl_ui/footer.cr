@@ -650,6 +650,10 @@ module Burl
         hint ? "#{sentence}#{SEPARATOR}#{hint}" : sentence
       end
 
+      # `#note_title_refused!`'s line: a title that held only control
+      # characters and spaces (plan 285, BUG NULTITLE).
+      TITLE_FOLDS_EMPTY = "a note title must keep some text#{SEPARATOR}that one is only control characters and spaces"
+
       # The rename's hint for `write_refused`.
       RETRY_WITH_ENTER = "press Enter to try again"
 

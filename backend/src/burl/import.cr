@@ -2684,7 +2684,7 @@ module Burl
         note = @source.notes[sid]? ||
                raise Error.new("theirs' tree names #{sid} but its rows do not carry it")
         parent_id = resolve_parent(note.parent_stable_id)
-        @conn.exec(<<-SQL, parent_id, note.sort_key, note.title, note.icon, note.format, note.extension, note.rich_spans, sid, note.archived ? 1 : 0)
+        @conn.exec(<<-SQL, parent_id, note.sort_key, Notes.fold_title(note.title), note.icon, note.format, note.extension, note.rich_spans, sid, note.archived ? 1 : 0)
           INSERT INTO notes (parent_id, sort_key, title, body, icon, format, extension, rich_spans, stable_id, archived)
           VALUES (:parent_id, :sort_key, :title, '', :icon, :format, :extension, :rich_spans, :stable_id, :archived)
           SQL
@@ -2758,6 +2758,10 @@ module Burl
             end
           else
             column = SCALAR_FIELDS.includes?(field) ? field : raise Error.new("unknown field #{field.inspect}")
+            # Folding theirs' title makes ours differ from base, so a later rename
+            # by theirs can conflict over a change ours never made (rare: only a
+            # peer that writes control characters).
+            value = value.try { |v| Notes.fold_title(v) } if field == "title"
             @conn.exec "UPDATE notes SET #{column} = :value WHERE id = :id", value, id
           end
         end

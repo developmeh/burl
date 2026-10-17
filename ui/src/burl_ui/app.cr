@@ -1977,6 +1977,12 @@ module Burl
         false
       end
 
+      # What ui.cr's backstop says for a title that folds to nothing
+      # (plan 285, BUG NULTITLE). Nothing was written.
+      def note_title_refused! : Nil
+        say_refusal!(Footer::TITLE_FOLDS_EMPTY)
+      end
+
       # What ui.cr's backstop says for a refused write no gesture named.
       # Never taken back by `#retract_refusal!`: no gesture is named, so
       # no later write is the same one landing, and the message expires
@@ -6090,8 +6096,11 @@ module Burl
         # arrives the same way (select-all, space, Enter), so both are
         # refused by the same guard -- refused as in "keep the old
         # title", not as in an error: there is nothing to tell the user
-        # that the row still showing its name does not already say.
-        title = rename_text.strip
+        # that the row still showing its name does not already say. Folded
+        # first, as `Notes#rename` will store it, so a pasted title of
+        # control characters keeps the old one here too, rather than
+        # reaching the rename's refusal (plan 285, BUG NULTITLE).
+        title = Burl::Notes.fold_title(rename_text.strip)
         unless title.empty?
           # Measured across the rename (ticket #42): a title that
           # starts existing is what makes every `[[that title]]`

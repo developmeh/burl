@@ -184,12 +184,17 @@ describe "the OS window title (plan 285, BUG WINTITLE)" do
     end
   end
 
-  # A title is whatever was written, control characters included, and
-  # an assistant writes titles too. The window gets one line, with no
-  # NUL to cut it short at the C boundary, and a bounded length.
+  # A title written now is folded at the write (plan 285, BUG NULTITLE),
+  # but one stored before the fold keeps its control characters, so the
+  # window still guards itself: one line, with no NUL to cut it short at
+  # the C boundary, and a bounded length. `odd` and `prefold` are stored
+  # past `Notes.fold_title`, as an older build would have stored them.
   it "gives the window one line of bounded length, whatever the title holds" do
     with_titled_app do |db, notes, _|
-      odd = notes.create(nil, "a\nb\tc\rd\u0007e", "body")
+      odd = notes.create(nil, "Odd", "body")
+      db.db.exec("UPDATE notes SET title = ? WHERE id = ?", "a\nb\tc\rd\u0007e", odd.id)
+      prefold = notes.create(nil, "Prefold", "body")
+      db.db.exec("UPDATE notes SET title = ? WHERE id = ?", "a\nb\u0000c", prefold.id)
       nul = notes.create(nil, "a\nb\u0000c", "body")
       long = notes.create(nil, "x" * 1000, "body")
       db.save
@@ -198,13 +203,19 @@ describe "the OS window title (plan 285, BUG WINTITLE)" do
       app.wt_frame!
       app.window_title.should eq("#{odd.id} a b c d e")
 
-      # The NUL is stored, but every read of the title stops at it: SQLite's
-      # `length()` counts 3 of these 5 bytes and `Notes#find` returns
-      # "a\nb" (measured 2026-10-17). So the window shows what the tree
-      # shows, on one line, and never the NUL.
+      # A stored NUL cuts every read of the title: SQLite's `length()`
+      # counts 3 of these 5 bytes and `Notes#find` returns "a\nb"
+      # (measured 2026-10-17). So the window shows what the tree shows, on
+      # one line, and never the NUL.
+      app.wt_select!(prefold.id)
+      app.wt_frame!
+      app.window_title.should eq("#{prefold.id} a b")
+
+      # Written now, the NUL is folded at the write and the window shows
+      # the whole title.
       app.wt_select!(nul.id)
       app.wt_frame!
-      app.window_title.should eq("#{nul.id} a b")
+      app.window_title.should eq("#{nul.id} a b c")
 
       app.wt_select!(long.id)
       app.wt_frame!

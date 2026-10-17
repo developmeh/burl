@@ -74,6 +74,13 @@ module Burl
   # one dropping what the first had just finished writing.
   # `BEGIN IMMEDIATE` takes the write lock first, so the loser of that
   # race probes a schema that already has everything and does nothing.
+  #
+  # ## Titles are copied as they are
+  #
+  # Every table rebuild below copies `notes.title` without
+  # `Notes.fold_title`. A migration rewrites a file's shape and never its
+  # content, and a title folded here would change the note's hash under
+  # every peer that holds the old one (plan 285, BUG NULTITLE).
   module Migrate
     class Error < Exception
     end

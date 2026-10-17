@@ -101,6 +101,67 @@ describe Burl::UI::EditController do
     end
   end
 
+  # Plan 285, BUG NULTITLE: the tree row shows the title as stored, folded,
+  # never the one typed. A typed title that folds to the one already
+  # stored is no rename at all, and leaves nothing to undo.
+  it "shows the stored, folded title in the row, and a rename that folds to the same title is no edit" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      root = notes.create(nil, "Old")
+      tree = RaylibWidgets::TreeView(Burl::Note).new(notes.all)
+      tree.select_item(root.id)
+      ctl = Burl::UI::EditController.new(notes, tree)
+
+      ctl.rename_selected("a\tb\n")
+      ctl.tree.selected_row.not_nil!.item.title.should eq("a b")
+      ctl.can_undo?.should be_true
+
+      ctl.undo
+      ctl.can_undo?.should be_false
+      ctl.rename_selected("Old\r\n")
+      notes.find(root.id).not_nil!.title.should eq("Old")
+      ctl.can_undo?.should be_false
+    end
+  end
+
+  # Undo and redo of a rename restore a title, as `Notes#restore` does,
+  # so they never refuse one that folds to nothing. A title stored before
+  # the fold can be only control characters; renaming it and undoing put
+  # back "", rather than raising `TitleFoldsEmptyError` into the window.
+  it "undoes a rename of a pre-fold title that folds to nothing, and redoes it" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      root = notes.create(nil, "Prefold")
+      db.db.exec("UPDATE notes SET title = ? WHERE id = ?", "\n\t", root.id)
+      tree = RaylibWidgets::TreeView(Burl::Note).new(notes.all)
+      tree.select_item(root.id)
+      ctl = Burl::UI::EditController.new(notes, tree)
+
+      ctl.rename_selected("Named")
+      notes.find(root.id).not_nil!.title.should eq("Named")
+      ctl.undo.should be_true
+      notes.find(root.id).not_nil!.title.should eq("")
+      ctl.redo.should be_true
+      notes.find(root.id).not_nil!.title.should eq("Named")
+    end
+  end
+
+  # A typed title that folds to nothing keeps the old one, as the app's
+  # rename field already does for "": no rename, nothing to undo.
+  it "keeps the old title when the typed one folds to nothing" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      root = notes.create(nil, "Old")
+      tree = RaylibWidgets::TreeView(Burl::Note).new(notes.all)
+      tree.select_item(root.id)
+      ctl = Burl::UI::EditController.new(notes, tree)
+
+      ctl.rename_selected("\u0007\n")
+      notes.find(root.id).not_nil!.title.should eq("Old")
+      ctl.can_undo?.should be_false
+    end
+  end
+
   it "indents the selected row under its previous sibling (Tab)" do
     with_test_db do |db|
       notes = Burl::Notes.new(db.db)

@@ -557,8 +557,16 @@ module Burl
         # evidence available of whether the title was ever anything but
         # automatic; there is no rename gesture for a view yet, and the
         # day there is, this is the line that has to notice.
-        was_auto = view.title == VirtualNote::SearchSource.new(
-          Burl::SmartView.parse(view.body).query).label
+        #
+        # Both labels are compared folded, as `Notes#rename` stores a title
+        # (plan 285, BUG NULTITLE). A label always starts "SEARCH", so it
+        # never folds to nothing and the rename below cannot refuse it. But
+        # its query text is `inspect`ed and its chip names are not, so a
+        # chip holding a control character would make an unfolded
+        # comparison read the view as named by hand after its first rename.
+        was_auto = view.title == Burl::Notes.fold_title(VirtualNote::SearchSource.new(
+          Burl::SmartView.parse(view.body).query).label)
+        auto_title = Burl::Notes.fold_title(source.label)
         # **The sequence comes from here now, not from inside
         # `.rewrite`** (#531). It is parsed from the BLOCKS rather than
         # from `view.body` because the blocks' text is what `.rewrite`
@@ -574,7 +582,7 @@ module Burl
         # the audit, note 404).
         waiting_for_lock do
           @notes.set_body_lines(id, Burl::SmartView.rewrite(body_parsed, source.query, blocks))
-          @notes.rename(id, source.label) if was_auto && view.title != source.label
+          @notes.rename(id, auto_title) if was_auto && view.title != auto_title
         end
         # `@view_notes` holds the rows the band draws its titles from and
         # `@view_clauses` the words under them; both just changed.

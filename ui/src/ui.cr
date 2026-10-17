@@ -1146,6 +1146,12 @@ run_scripted = ->(script : String) do
     # footer's chip and its count are the whole explanation. A notebook
     # replaced on disk is ignored the same way, and its footer line
     # explains it (plan 285, A1).
+  rescue Burl::Notes::TitleFoldsEmptyError
+    # Plan 285, BUG NULTITLE: every gesture that names a note folds its
+    # title first and keeps the old one when the fold leaves nothing, so
+    # this is the last line rather than the handling. It raises before
+    # anything is written, and says so in the footer.
+    app.note_title_refused!
   rescue Burl::WriteRefused | Burl::Database::CheckpointBusy
     # Plan 285, note 400: the last line, not the handling (see the frame
     # loop's rescue below). A refused write no gesture named says
@@ -1355,6 +1361,12 @@ until app.leave_frame_loop?(Raylib.close_window?)
     # footer's chip and its count are the whole explanation. A notebook
     # replaced on disk is ignored the same way, and its footer line
     # explains it (plan 285, A1).
+  rescue Burl::Notes::TitleFoldsEmptyError
+    # Plan 285, BUG NULTITLE: every gesture that names a note folds its
+    # title first and keeps the old one when the fold leaves nothing, so
+    # this is the last line rather than the handling. It raises before
+    # anything is written, and says so in the footer.
+    app.note_title_refused!
   rescue Burl::WriteRefused | Burl::Database::CheckpointBusy
     # Plan 285, note 400: the last line, not the handling (see the
     # paragraph above the loop). A refused write no gesture named says
