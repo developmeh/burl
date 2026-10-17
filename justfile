@@ -1242,8 +1242,8 @@ scenarios *ARGS:
 #
 # The gate also needs a kernel with netfilter's nf_tables and conntrack
 # available: arm 5's nixos-fw-shaped rules use nf_tables, nft_compat,
-# xt_conntrack and nf_conntrack, and a user namespace cannot load a
-# module. Without them arm 5 refuses and names the four.
+# xt_conntrack and nf_conntrack, and the host must have them loaded, or
+# allow them to autoload. Without them arm 5 refuses and names the four.
 #
 # This recipe stays as the quick loop: it reruns the harnesses against a
 # `crystal build` of the working tree's prototype without the whole

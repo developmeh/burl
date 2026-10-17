@@ -239,7 +239,9 @@
             ${config.packages.burl-backend}/bin/burl-backend \
             "$TMPDIR/discover397" > "$TMPDIR/serve.log" 2>&1 || rc=1
           cat "$TMPDIR/serve.log"
-          passed=$(grep -c '^PASS ' "$TMPDIR/serve.log" || true)
+          # Distinct arm names, so a copied arm cannot stand in for a
+          # deleted one.
+          passed=$( { grep '^PASS ' "$TMPDIR/serve.log" || true; } | sort -u | wc -l)
           # `just check` prints this line as the check's count.
           echo "burl-discovery-netns: $passed arm(s) passed, $(grep -c '^FAIL ' "$TMPDIR/serve.log") failed"
           # A deleted arm leaves every remaining arm green, so the count is

@@ -172,7 +172,7 @@ fw() {
 }
 serve b "$OUT/5-b-serve.log" --bind=0.0.0.0 || exit 1
 b_pid=$last_pid
-fw || die "iptables refused the nixos-fw-shaped rules. This kernel must have nf_tables, nft_compat, xt_conntrack and nf_conntrack available; a user namespace cannot load a module, so the host has to."
+fw || die "iptables refused the nixos-fw-shaped rules. This kernel must have nf_tables, nft_compat, xt_conntrack and nf_conntrack available: the host must have them loaded, or allow them to autoload."
 watch_a 4 >"$OUT/5-a-drop.txt"
 check "5 with 5353 dropped, A reports Filtered" grep -q 'state=Filtered rows=0' "$OUT/5-a-drop.txt"
 iptables -A INPUT -p udp --dport 5353 -j ACCEPT
