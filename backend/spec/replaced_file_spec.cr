@@ -87,19 +87,15 @@ describe "a notebook replaced on disk" do
     end
   end
 
-  it "refuses writes and a save through a pool grown onto the replacement" do
+  # The pool never grows onto the replacement, so no write or save can go
+  # through a connection there.
+  it "refuses a new connection on the replacement, then writes and a save" do
     with_replaced_notebook do |db, _y_bytes|
       old_conn = db.db.pool.checkout
-      new_conn = db.db.pool.checkout
       begin
-        db.db.pool.stats.open_connections.should eq(2)
-        refused? { new_conn.exec("UPDATE notes SET title = 'renamed-by-x'") }.should be_true
+        expect_raises(Burl::ReplacedRefused) { db.db.pool.checkout }
+        db.db.pool.stats.open_connections.should eq(1)
       ensure
-        # The refused statement keeps its error code until reset, and the
-        # pool closes this surplus connection on release, which would
-        # raise that code again (#316).
-        Burl::WriteTransaction.repair(new_conn)
-        db.db.pool.release(new_conn)
         db.db.pool.release(old_conn)
       end
       refused? { Burl::Notes.new(db.db).create(nil, "x-after") }.should be_true
@@ -213,18 +209,49 @@ describe "a notebook replaced on disk with writes not yet saved" do
     end
   end
 
-  # A connection on the replacement means the tail's reads could come
-  # from it, so nothing is saved. The replacement's opener can still take
-  # the original's unsaved frames here: the residual put to Paul on
-  # BUG note 666.
-  it "saves nothing once a connection is on the replacement" do
-    with_unsaved_write_then_replaced(save_first: false) do |db, _path|
-      old_conn = db.db.pool.checkout
-      new_conn = db.db.pool.checkout
-      db.db.pool.release(new_conn)
-      db.db.pool.release(old_conn)
+  # The pool asked to grow onto the replacement: the new connection is
+  # closed and refused. A connection that has read opens `<path>-wal`,
+  # which holds the original's unsaved frames, and a plain close then
+  # checkpoints them into the replacement. No step burl sets reads before
+  # the held-key step, so a reading step is installed to run first
+  # (`WriteAudit.install`'s block does), and counted. Then the final save
+  # runs, as when nothing had tried to grow the pool.
+  it "closes a refused connection without checkpointing into the replacement, and still saves" do
+    with_unsaved_write_then_replaced(save_first: false) do |db, path|
+      reads = 0
+      Burl::WriteAudit.install(db.db) do |conn|
+        conn.scalar("SELECT count(*) FROM notes")
+        reads += 1
+      end
+      y_bytes = File.read(path).to_slice.dup
+      unsaved = wal_bytes(path)
+      unsaved.should be > 0
+      reads_before = reads
+      held = db.db.pool.checkout
+      begin
+        expect_raises(Burl::ReplacedRefused) { db.db.pool.checkout }
+      ensure
+        db.db.pool.release(held)
+      end
+      reads.should eq(reads_before + 1) # the refused connection read first
+      File.read(path).to_slice.should eq(y_bytes)
+      wal_bytes(path).should eq(unsaved)
       db.replaced?.should be_true
-      db.final_save.should eq(Burl::Database::FinalSave::MixedPool)
+      db.final_save.should eq(Burl::Database::FinalSave::Saved)
+      titles_seen_by_an_opener(path).should eq(["y-own"])
+    end
+  end
+
+  # The pool closed before the replacement is noticed: no connection is
+  # on the original to save through, and a new one would be refused.
+  it "saves nothing when the pool has no connection left" do
+    with_unsaved_write_then_replaced(save_first: false) do |db, path|
+      unsaved = wal_bytes(path)
+      unsaved.should be > 0
+      db.db.close
+      db.replaced?.should be_true
+      db.final_save.should eq(Burl::Database::FinalSave::NoConnection)
+      wal_bytes(path).should eq(unsaved)
     end
   end
 end
@@ -268,6 +295,81 @@ describe "the final save's writes" do
         File.read(path).to_slice.should eq(y_bytes)
         wal_bytes(path).should be > 0 # the original's frames were not checkpointed anywhere
         outcome.should eq(Burl::Database::FinalSave::MixedPool)
+      end
+    end
+  end
+end
+
+# Reads after a replacement come from the original file X, the one the
+# window opened (BUG note 666's backlog, burl-ff's A1 pre-pass). crystal-db
+# opens every new connection by path, so a pool that grows after the
+# rename gets a connection on Y; and with one idle connection kept, a
+# release can retire X's and leave only Y's. Either way the window would
+# show a mix of the two files. X has one note, `x-before`; Y has `y-own`.
+private def titles_through(db : Burl::Database) : Array(String)
+  db.db.query_all("SELECT title FROM notes ORDER BY title", as: String)
+end
+
+# What a read shows, or "refused": a refusal shows nothing from Y.
+private def titles_or_refused(&) : Array(String) | String
+  yield
+rescue Burl::ReplacedRefused
+  "refused"
+end
+
+describe "reads from a notebook replaced on disk" do
+  it "never come from the replacement when the pool grows after the replacement is seen" do
+    with_replaced_notebook do |db, _y_bytes|
+      db.replaced?.should be_true
+      held = db.db.pool.checkout
+      grown = begin
+        titles_or_refused { titles_through(db) }
+      ensure
+        db.db.pool.release(held)
+      end
+      grown.should_not eq(["y-own"])
+      titles_through(db).should eq(["x-before"])
+      grown.should eq("refused")
+      db.db.pool.stats.open_connections.should eq(1)
+    end
+  end
+
+  # The pool grows before anything asked `#replaced?`, and the release
+  # order is the one that retires X's connection: the surplus is closed,
+  # and the first one back is kept.
+  it "never come from the replacement when the original's connection would be retired" do
+    with_replaced_notebook do |db, _y_bytes|
+      held = db.db.pool.checkout
+      grown = begin
+        titles_or_refused do
+          db.db.pool.checkout.tap { |conn| db.db.pool.release(conn) }
+          "grew"
+        end
+      ensure
+        db.db.pool.release(held)
+      end
+      titles_through(db).should eq(["x-before"])
+      grown.should eq("refused")
+      db.replaced?.should be_true
+    end
+  end
+
+  # The no-standing case: a pool on a file nobody replaced still grows.
+  it "still grows the pool when nothing was replaced" do
+    with_scratch_path do |path|
+      db = Burl::Database.create(path)
+      begin
+        Burl::Notes.new(db.db).create(nil, "kept")
+        held = db.db.pool.checkout
+        begin
+          titles_through(db).should eq(["kept"])
+          db.db.pool.stats.open_connections.should eq(2)
+        ensure
+          db.db.pool.release(held)
+        end
+        db.replaced?.should be_false
+      ensure
+        db.close
       end
     end
   end

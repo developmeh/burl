@@ -376,6 +376,10 @@ module Burl
             # What the Serve panel's list tries by address next time,
             # which is how it finds this host over a VPN (plan 411 D1-1).
             Burl::Serve::RecentHosts.record!(url, name)
+          rescue ex : Burl::Serve::Client::Refused
+            # The host's own sentence, as the link pull shows it: a 409
+            # says the notebook was replaced on disk and where to reopen it.
+            @pull_failed = ex.message
           rescue ex
             @pull_failed = "#{ex.class}: #{ex.message}"
           ensure

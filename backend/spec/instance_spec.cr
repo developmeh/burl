@@ -550,11 +550,12 @@ describe Burl::Instance do
     end
 
     # The held-files registry bug, seen from the handoff (plan 285
-    # backlog). After a rename onto the path and the first connection's
-    # close, the socket bound for the first inode must go: that inode can
-    # be given to a later file, and a launch of that file would otherwise
-    # raise this window.
-    it "stops answering once the database lets its key go, so a file on the freed inode is not handed here" do
+    # backlog). After a rename onto the path, the socket bound for the
+    # first inode must go once the database lets its key go: an inode
+    # nothing holds can be given to a later file, and a launch of that
+    # file would otherwise raise this window. The key goes with the final
+    # save, on the first `#replaced?`.
+    it "stops answering once the database lets its key go, so a file on a later inode is not handed here" do
       {% unless flag?(:linux) %}
         pending!("reads /proc/self/fd, which only Linux has")
       {% end %}
@@ -567,11 +568,13 @@ describe Burl::Instance do
             # The presence, so the absences below mean something.
             Burl::Instance.holder?(path).should be_true
 
-            freed = replace_and_free_first_inode(db)
+            freed = replace_and_refuse_a_new_connection(db)
             freed_identity = "#{freed[0]}:#{freed[1]}"
-            # Asked by identity, which is what a launch of a file on the
-            # freed inode would ask by: no reuse needs to happen.
+            # Asked by identity, which is what a launch of a file on that
+            # inode would ask by: no reuse needs to happen.
             Burl::Instance.holder_of?(freed_identity).should be_true
+            db.holding?.should be_true
+            db.replaced?.should be_true
             db.holding?.should be_false
             handoff.follow(path, db.holding?)
             handoff.identity.should be_nil

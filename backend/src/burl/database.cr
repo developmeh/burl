@@ -341,26 +341,46 @@ module Burl
         @@held_mutex.synchronize { (@@held_files[key] ||= [] of Database) << self }
         # crystal-db opens every new connection by path. If another file
         # has been renamed onto `@path`, the new connection is on that
-        # file and the key no longer names everything this pool holds, so
-        # the key is let go, and this notebook is marked replaced on disk
-        # (`#replaced?`). The file is the one the connection opened, read
+        # file, so it is closed and refused before the pool can hand it
+        # out (`#refuse_stranger!`), and this notebook is marked replaced
+        # on disk (`#replaced?`). Every connection the pool keeps is then
+        # on the file opened, so every read comes from it and the key
+        # still names it. The file is the one the connection opened, read
         # off its descriptor, so a rename between the open and this step
         # cannot change the answer.
         #
         # Only where `MainFile.key_of` cannot answer is the path `stat`ed,
-        # and there only a file that is there and different counts.
+        # and there only a file that is there and different counts, and
+        # nothing is refused: the step also re-runs over idle connections
+        # whenever a hook is installed again, and a `stat` cannot tell an
+        # idle connection on the file opened from one on the replacement.
         # Nothing at the path means a rename away that has not come back
-        # yet. The step re-runs over idle connections whenever a hook is
-        # installed again, and a key let go then would stay gone:
-        # `.database_file?` would open and close a descriptor on the
-        # notebook, dropping SQLite's lock (`connection_setup_spec.cr`).
+        # yet. A key let go then would stay gone: `.database_file?` would
+        # open and close a descriptor on the notebook, dropping SQLite's
+        # lock (`connection_setup_spec.cr`).
         ConnectionSetup.set(@db, "held-key") do |conn|
-          now = MainFile.key_of(conn) || self.class.file_key(@path)
-          mark_replaced! if now && now != key
+          if on = MainFile.key_of(conn)
+            refuse_stranger!(conn) unless on == key
+          elsif (now = self.class.file_key(@path)) && now != key
+            # Untested on the 64-bit unix VFS, where `key_of` always
+            # answers and cannot be made nil from a spec: the held-files
+            # registry specs (`shared_lock_spec.cr`, `instance_spec.cr`)
+            # now run the descriptor arm above, so this arm letting the key
+            # go -- the guard against counting a freed inode as held -- has
+            # no spec on such a host.
+            mark_replaced!
+          end
         end
         # Every connection gets the commit hook that refuses writes once
         # the file is replaced, the first one included (`Burl::Replacement`).
-        Replacement.watch(@db) { |save| replaced?(save) }
+        Replacement.watch(@db) do |save|
+          refused = replaced?(save)
+          # Only the commit hook passes `save: false`; it counts each
+          # commit it lets through (`#commits`) or refuses
+          # (`#commits_refused`).
+          (refused ? @commits_refused : @commits).add(1) unless save
+          refused
+        end
         ConnectionSetup.set(@db, "replaced-guard") { |conn| Replacement.guard(@db, conn) }
       end
     end
@@ -391,6 +411,27 @@ module Burl
     # Set by `#replaced_on_path?`, which the commit hook calls inside a
     # commit, so an atomic rather than a field behind a lock.
     @replaced = Atomic(Bool).new(false)
+    # Commits through this handle that the replacement's commit hook let
+    # through: a caller compares two readings to learn whether something
+    # it ran wrote before a refusal. Zero in memory, where no hook runs.
+    # The hook runs before SQLite writes the commit, so a commit it let
+    # through that then failed is counted too (accepted, burl-fb's ruling
+    # on burl-ff's re-pass).
+    @commits = Atomic(Int64).new(0)
+    # Commits the hook refused because the file was replaced. SQLite
+    # reports one as a bare "constraint failed"; crystal-sqlite3 exposes
+    # only the primary code, not SQLITE_CONSTRAINT_COMMITHOOK, so a caller
+    # tells it from any other constraint failure by this count moving.
+    @commits_refused = Atomic(Int64).new(0)
+
+    def commits : Int64
+      @commits.get
+    end
+
+    def commits_refused : Int64
+      @commits_refused.get
+    end
+
     # Whether a `#replaced?` that may save has seen the replacement yet.
     @replacement_noticed = false
     # Set when the replacement is first seen, until `#save_original!` runs.
@@ -471,8 +512,8 @@ module Burl
       return true unless save
       unless @replacement_noticed
         @replacement_noticed = true
-        # Already decided when the held-key step saw a connection land on
-        # the replacement (`FinalSave::MixedPool`).
+        # Already decided when the held-key step had to `stat` the path to
+        # see the replacement (`FinalSave::MixedPool`).
         @final_save_owed = @final_save.nil?
       end
       save_original! if @final_save_owed
@@ -494,16 +535,23 @@ module Burl
     enum FinalSave
       # X was checkpointed and its tail rebuilt through its own connection.
       Saved
-      # A connection was already on the replacement, so a save could read
-      # the replacement's notes into X's tail. Nothing was done.
+      # A connection was on the replacement, so a save could read the
+      # replacement's notes into X's tail. Nothing was done. In production,
+      # only where a connection's file cannot be read off its descriptor:
+      # elsewhere the pool refuses such a connection (`#refuse_stranger!`).
       MixedPool
+      # The pool had no connection open -- it was closed, or its connection
+      # was lost -- so none was on X to save through, and a new one would
+      # open the replacement and be refused. Nothing was done.
+      NoConnection
       # The checkpoint was refused or failed. Nothing more was done.
       Failed
     end
 
     getter final_save : FinalSave? = nil
 
-    # A connection landed on another file (the held-key step): this pool
+    # A connection landed on another file, seen by a `stat` of the path
+    # because its descriptor could not be read (the held-key step): this pool
     # now spans two files, so the key goes at once and no final save is
     # owed (`FinalSave::MixedPool`).
     private def mark_replaced! : Nil
@@ -511,6 +559,30 @@ module Burl
       @final_save_owed = false
       @final_save = FinalSave::MixedPool
       release_held_key
+    end
+
+    # A new connection opened on the replacement, Y: closed before the
+    # pool can hand it out, and the checkout raises `ReplacedRefused`.
+    # Kept, it would serve reads from Y, and crystal-db, keeping one idle
+    # connection, could close X's and leave only Y's (BUG note 666's
+    # backlog: reads after a replacement are not pinned to one file).
+    #
+    # It is closed with no checkpoint. It shares `<path>-wal` with X's
+    # connection, and SQLite's last close of a file checkpoints that WAL
+    # into it: MEASURED, a plain close moved X's unsaved frames into Y
+    # and emptied the WAL; with `SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE` both
+    # were left as they were (`replaced_file_spec.cr`).
+    #
+    # Only the flag is set, not the held key: every connection the pool
+    # keeps is still on the file opened. The first `#replaced?` that may
+    # save then runs the final save, as for a replacement found by `stat`.
+    private def refuse_stranger!(conn : DB::Connection) : NoReturn
+      @replaced.set(true)
+      if conn.is_a?(SQLite3::Connection)
+        LibSQLite3.db_config(conn.to_unsafe, SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, 1, Pointer(Int32).null)
+      end
+      conn.close
+      raise ReplacedRefused.new
     end
 
     # Writes what this handle committed into the file it opened, X, once
@@ -549,6 +621,7 @@ module Burl
     # `#with_exclusive_file`'s own checkout is released before its block
     # runs, so the checkout here is that same idle connection.
     private def write_original(connections : Int32) : FinalSave
+      return FinalSave::NoConnection if connections.zero?
       return FinalSave::MixedPool unless connections == 1
       with_exclusive_file do |_file|
         @db.using_connection { |conn| write_original_on(conn) }

@@ -104,11 +104,49 @@ module Burl
         @recovered_path ? Footer.replaced_kept(Recovered.dir_for_footer) : Footer::REPLACED_ON_DISK
       end
 
+      # Draws refused because the notebook was replaced on disk, and the
+      # frame the last one was.
+      @draws_refused = 0
+      @draw_refused_frame = -1_000_000
+
+      def draws_refused : Int32
+        @draws_refused
+      end
+
+      # `#draw`, for the frame loop (`ui.cr`), which has no rescue around
+      # the draw as it has around `#update`. A read during the draw can be
+      # refused once the notebook is replaced: the pool refuses a new
+      # connection, which would open the replacement. That frame's draw
+      # stops where the read was (burl-ff's pass, F3).
+      #
+      # What it leaves behind is undone here (burl-ff's re-pass): the body
+      # and context panes' scissor and shader modes have no `ensure`, so a
+      # raise inside one leaves the present clipped, and the composited
+      # texture holds a partial frame an idle window would re-present. So
+      # the modes are ended and the next frame is not idle
+      # (`#replaced_repaint_hint?`). If every draw is refused at the same
+      # read, every frame stops there, and the footer may not be drawn.
+      def draw_guarded : Nil
+        draw
+      rescue Burl::ReplacedRefused
+        @draws_refused += 1
+        @draw_refused_frame = @frame
+        reset_draw_modes!
+      end
+
+      # Both are harmless when the mode is already off (burl-ff's re-pass;
+      # not read in raylib's source here).
+      private def reset_draw_modes! : Nil
+        Raylib.end_scissor_mode
+        Raylib.end_shader_mode
+      end
+
       # For `#repaint_hint?`: the frame the replacement was seen is not
       # input, so without this a composited idle window would show the
-      # footer up to `Composite::FLOOR_SECONDS` late.
+      # footer up to `Composite::FLOOR_SECONDS` late. A refused draw
+      # likewise, so its partial frame is drawn over rather than kept.
       private def replaced_repaint_hint? : Bool
-        @frame - @replaced_frame < 2
+        @frame - @replaced_frame < 2 || @frame - @draw_refused_frame < 2
       end
     end
   end

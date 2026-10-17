@@ -16,7 +16,9 @@ describe Burl::ConnectionSetup do
 
   # `upgrade_if_free!` installs WriteAudit's hook again on a pool that is
   # already open. Installed raw, that would drop the registry's step and
-  # leave the held-files bug in every notebook that was opened held.
+  # leave every notebook that was opened held able to grow its pool onto a
+  # replacement. Without the step the helper's new connection is not
+  # refused.
   it "keeps the registry's held-key step through a later WriteAudit install" do
     {% unless flag?(:linux) %}
       pending!("reads /proc/self/fd, which only Linux has")
@@ -25,8 +27,7 @@ describe Burl::ConnectionSetup do
       db = Burl::Database.create(path)
       begin
         Burl::WriteAudit.install(db.db) { }
-        replace_and_free_first_inode(db)
-        db.holding?.should be_false
+        replace_and_refuse_a_new_connection(db)
       ensure
         db.close
       end

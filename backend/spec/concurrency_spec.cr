@@ -392,23 +392,23 @@ describe "two writers on one .burl" do
       end
     end
 
-    # After another file is renamed onto the path and the pool reconnects
-    # (crystal-db opens by path), the "held-key" step lets the key go. The
-    # save must refuse before its prunes, whose DELETEs go through a pool
-    # that is now on the replacement. The counter sits just ahead of the
-    # prunes, so a save that got as far as them has counted itself. The
-    # refusal is plan 285 A1's `ReplacedRefused`, which comes first;
-    # `NoFileHeldError` is left to the in-memory case above.
+    # After another file is renamed onto the path and the pool's
+    # connection is gone, its next connection would open the replacement
+    # (crystal-db opens by path); the "held-key" step refuses it. The save
+    # must refuse before its prunes, whose DELETEs would go through that
+    # pool. The counter sits just ahead of the prunes, so a save that got
+    # as far as them has counted itself. The refusal is plan 285 A1's
+    # `ReplacedRefused`, which comes first; `NoFileHeldError` is left to
+    # the in-memory case above.
     it "refuses #save after a replace, before it prunes anything" do
       with_test_db do |db|
         replacement = "#{db.path}.replacement.burl"
         Burl::Database.create(replacement).close
         File.rename(replacement, db.path)
         db.db.close
-        db.db.scalar("SELECT 1")
-        # The setup, controlled: without the release this example would
-        # be about a database that still holds its file.
-        db.holding?.should be_false
+        # The setup, controlled: the reconnect is refused, so this example
+        # is about a replaced notebook, not one that still holds its file.
+        expect_raises(Burl::ReplacedRefused) { db.db.scalar("SELECT 1") }
 
         issued = db.saves_issued
         expect_raises(Burl::ReplacedRefused) { db.save }

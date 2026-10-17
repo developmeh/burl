@@ -282,13 +282,13 @@ describe Burl::ConnectionState do
             state.unreadable.should contain(name)
           end
 
-          # `PRAGMA page_size` is the one query that answers anyway --
-          # SQLite hands back the compile-time default without needing the
-          # file. Asserted rather than tidied away, because a reader who
-          # expects every number to be gone would otherwise read this one
-          # as the file still being fine.
-          state.page_size.should eq(4096_i64)
-          state.unreadable.should_not contain("page_size")
+          # `PRAGMA page_size` used to answer anyway: SQLite hands back the
+          # compile-time default without needing the file. It is gone too
+          # now, because there is no connection to ask: the pool refuses a
+          # new connection on a file other than the one opened (BUG note
+          # 666's backlog, `Database#refuse_stranger!`).
+          state.page_size.should be_nil
+          state.unreadable.should contain("page_size")
 
           # The filesystem is still readable, so those reads are not in the
           # list -- which is what stops `unreadable` degenerating into
