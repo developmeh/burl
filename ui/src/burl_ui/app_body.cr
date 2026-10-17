@@ -755,7 +755,7 @@ module Burl
       #     the note with what changed put back -- and the generation
       #     moves whenever what changed does, with the buffer standing
       #     still (a flush elsewhere, a leave, the switch).
-      alias StructuredKey = {String?, Int64?, Int32, Int32, Array(RichText::Span), Array(DanglingLink), Hash(Int64, Array(DanglingLink)), UInt64, Int32?, String?, Int32?, Int32?, String?, Int32?, Int32, Bool, String?, Int32, Array(Int32), String, Int32, Array(Attachment), UInt64, RaylibWidgets::Fingerprint(RaylibWidgets::TreeView::Row(Note))?, {Bool, Int32?, Int32?}, Bool, Int32}
+      alias StructuredKey = {String?, Int64?, Int32, Int32, Array(RichText::Span), Array(DanglingLink), Hash(Int64, Array(DanglingLink)), UInt64, Int32?, String?, Int32?, Int32?, String?, Int32?, Int32, Bool, String?, Int32, Array(Int32), String, Int32, Array(Attachment), UInt64, RaylibWidgets::Fingerprint(RaylibWidgets::TreeView::Row(Note))?, {Bool, Int32?, Int32?}, Bool, Int32, Int32}
       @body_structured_memo = RaylibWidgets::BodyMemo(Array(StyledLine)?, StructuredKey).new
 
       # Which columns of each logical line are the hidden half of a
@@ -3265,6 +3265,7 @@ module Burl
         @drawn_body_links.clear
         forget_citation_markers!
         @drawn_body_images.clear
+        begin_svg_wants!
         @drawn_body_chips.clear
         @drawn_body_selection.clear
         forget_read_caret_frame!
@@ -3868,7 +3869,9 @@ module Burl
                @body_view, body_visible_rows, matrix_scroll_offsets,
                calendar_month_key, calendar_agenda_offset, @attachments,
                @embed_generation, embed_writes_key, note_find_reveal_key,
-               changes_view?, @seen_generation}
+               changes_view?, @seen_generation, svg_generation}
+        # `svg_generation` moves when an SVG's raster lands off the frame
+        # (app_svg_jobs.cr), and nothing else here moves with it.
         @body_structured_memo.get(@body_editor, key) do
           # Ctrl+F's count of hidden done tasks is rebuilt with the lines
           # that showed them (plan 410 slice 2, F8).
@@ -3879,8 +3882,7 @@ module Burl
           # safe for the cache to give them back. Every texture this
           # build fetches is pinned until the next one starts.
           @textures.begin_pass
-          @svg_trees.begin_pass
-          @svg_textures.begin_pass
+          svg_textures.begin_pass
           # `body_text`, not `@body_editor.text`: the three renderers
           # want the joined buffer and the memo next door already has
           # it. Deliberately *not* the `lines` the block is handed --

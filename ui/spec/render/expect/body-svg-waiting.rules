@@ -1,0 +1,24 @@
+# Plan 418, lane-svgbudget: `body-svg-inline`'s SVG photographed while its
+# raster is still being made off the frame. `hold:svg` parks the jobs
+# thread's results (ADR-0051 D3), so the picture never lands here.
+#
+# What is drawn is Paul's ruling (A) on plan 418's REVIEW 2026-10-17: a
+# one-pixel box in the rule grey at the size the picture will take,
+# holding its caption, "The frame", and then "[image drawing:
+# svg-frame.svg]", in muted grey. The golden shows the box and its two
+# lines; these rules hold what no golden can say by itself:
+#
+#   - `body_images svg-frame.svg:drawing` -- the picture is the waiting
+#     one, not drawn and not a failure.
+#   - `body_image_size svg-frame.svg 624 351` -- the box is already the
+#     size the picture will draw at, so nothing below it moves when the
+#     raster lands. The body text is 624 wide at 1280x800, and the
+#     640x360 frame fits to it, read from the root tag's size alone
+#     (`SvgSize`), since nothing has parsed it.
+rows 6
+selected 2
+mode Tree
+row 2 title Examples
+body_text ![The frame](svg-frame.svg) after the frame
+body_images svg-frame.svg:drawing
+body_image_size svg-frame.svg 624 351

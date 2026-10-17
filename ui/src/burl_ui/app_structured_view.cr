@@ -472,6 +472,11 @@ module Burl
             # new. See `#draw_span_texture` (app_images.cr) for why the
             # source rectangle is the interesting part.
             draw_span_texture(texture, placed, box)
+          elsif (box = span.box) && (image = span.image) && (request = image.svg)
+            # An SVG whose raster is still being made off the frame
+            # (app_svg_jobs.cr): its box is kept at the picture's size,
+            # and being drawn is what asks for the raster.
+            draw_svg_waiting(request, placed, box, span.size)
           elsif (box = span.box) && (chip = span.chip)
             # #93's chip: the filled rectangle first, then the label
             # inside it. One span rather than two because `#span_width`

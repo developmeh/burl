@@ -4231,6 +4231,15 @@ body-image-missing	expand-all,down,down,edit-body,type:![A diagram](nowhere.png)
 # (see #87's own last comment).
 body-image-undecodable	expand-all,down,down,attach:%ATTACH%,edit-body,type:![The outline](attach-me.txt) and prose after it,escape
 body-svg-inline	expand-all,down,down,attach:%FIXTURE:svg-frame.svg%,edit-body,type:![The frame](svg-frame.svg) after the frame,escape
+#
+# Plan 418, lane-svgbudget: the same SVG while its raster is still being
+# made off the frame. `hold:svg` parks the jobs thread's results (ADR-0051
+# D3), so the frame shows what a person sees for the moment between a
+# note opening and its picture landing: Paul's ruling (A) on plan 418's
+# REVIEW 2026-10-17, the box at the picture's size with its caption and
+# "[image drawing: svg-frame.svg]". At 1280x800 so the box has room for
+# both lines.
+body-svg-waiting	hold:svg,expand-all,down,down,attach:%FIXTURE:svg-frame.svg%,edit-body,type:![The frame](svg-frame.svg) after the frame,escape	4	1280x800
 body-svg-malformed	expand-all,down,down,attach:%FIXTURE:svg-broken.svg%,edit-body,type:![The outline](svg-broken.svg) and prose after it,escape
 body-svg-nested	expand-all,down,down,attach:%FIXTURE:svg-nested.svg%,edit-body,type:![The outline](svg-nested.svg) and prose after it,escape
 svg-offer-open	expand-all,down,down,edit-body,type:![Frame](svg-pictures.svg),escape,attach:%FIXTURE:svg-pictures/frame/svg-pictures.svg%	4	1280x800

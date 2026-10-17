@@ -4,63 +4,113 @@ require "./inline_images"
 require "./lru_budget"
 require "./svg_raster"
 require "./texture_cache"
+require "./svg_refs"
 
 module Burl
   module UI
-    alias SvgTreeEntry = SvgRaster::Tree | ImageFailure
-
-    # Parsed SVG attachments, one per attachment `Key` (plan 418).
+    # Parsed SVG attachments, one per attachment `Key` (plan 418), held by
+    # the jobs thread and touched nowhere else (lane-svgbudget).
     #
     # **Separate from the textures because an SVG has no one size.** A
     # raster image is decoded once and drawn at any size from one upload
-    # (ADR-0029). An SVG is rasterised at the width it is drawn at, so
-    # a pane resize needs a new raster, and parsing is ten times the cost
-    # of rendering (165-259 ms against 18-29 ms on note 413's frames,
-    # plan 418). The tree is kept so a new width costs only the render.
+    # (ADR-0029). An SVG is rasterised at the width it is drawn at, so a
+    # pane resize needs a new raster, and on note 410 a parse costs 12 ms
+    # against a render's 44 ms. The tree is kept so a new width costs only
+    # the render.
     #
-    # A failure is cached on the same terms as `TextureCache`'s, for the
-    # same reason: the asker is the body view's line builder.
-    class SvgTrees < LruBudget(InlineImages::Key, SvgTreeEntry)
-      # resvg reports no size for a parsed tree, so each counts as a
-      # flat 1 MiB and this keeps sixteen between body rebuilds. Every
-      # tree the current rebuild asked for stays pinned, as
-      # `TextureCache` pins its textures (#477), so a note with more
-      # frames than this holds them all while it is on screen.
-      BUDGET_BYTES = 16_i64 * 1024 * 1024
-      TREE_COST    = 1_i64 * 1024 * 1024
+    # **Only the jobs thread reads or writes this** (`Jobs::CONTEXT`: one
+    # thread, one job at a time). A tree is resvg memory, and the frame
+    # evicting one while a job rendered it would free it mid-render, so
+    # the frame never holds a tree: it holds sizes and textures.
+    module SvgWorker
+      # Trees kept between renders, oldest evicted first. resvg reports no
+      # size for a tree; sixteen is what the frame's tree cache kept.
+      MAX_TREES = 16
 
-      def budget : Int64
-        BUDGET_BYTES
+      @@trees = {} of InlineImages::Key => SvgRaster::Tree
+      @@fonts : SvgRaster::Fonts? = nil
+
+      # The fonts resvg draws with, loaded on the first SVG and kept:
+      # burl's own faces first, so an SVG asking for DejaVu Sans gets the
+      # face burl draws its text in, then the host's. The host's cost
+      # 133 ms cold on note 410, now off the frame.
+      def self.fonts(paths : Array(String)) : SvgRaster::Fonts
+        @@fonts ||= SvgRaster::Fonts.new(paths)
       end
 
-      def cost(value : SvgTreeEntry) : Int64
-        value.is_a?(SvgRaster::Tree) ? TREE_COST : 0_i64
-      end
-
-      def release(value : SvgTreeEntry) : Nil
-        value.destroy if value.is_a?(SvgRaster::Tree)
-      end
-
-      # The parsed tree for `attachment`, or the reason there isn't one:
-      # `Unreadable` when no bytes came back, `Undecodable` for anything
-      # resvg will not read as a drawable SVG (it says "not an image",
-      # which is what a malformed `.svg` showed before this slice too).
-      #
-      # `fonts` is called only on a miss, so a cached tree never loads them.
-      #
-      # `resolve` answers a reference with the picture it names (plan 418
-      # slice 1b; see `SvgRaster.local_only`).
-      def get(attachment : Burl::Attachment, fonts : -> SvgRaster::Fonts,
-              resolve : Proc(String, String?)? = nil, &bytes : -> Bytes?) : SvgTreeEntry
-        fetch(InlineImages::Key.for(attachment)) do
-          raw = begin
-            bytes.call
-          rescue
-            nil
-          end
-          next ImageFailure::Unreadable unless raw
-          SvgRaster.parse(raw, fonts.call, resolve) || ImageFailure::Undecodable
+      # The tree for `key`, parsed by the block on a miss; nil when the
+      # block answers nil (nothing resvg will draw).
+      def self.tree(key : InlineImages::Key, & : -> SvgRaster::Tree?) : SvgRaster::Tree?
+        if hit = @@trees.delete(key)
+          return @@trees[key] = hit
         end
+        tree = yield
+        return nil unless tree
+        @@trees[key] = tree
+        while @@trees.size > MAX_TREES
+          oldest, evicted = @@trees.first
+          @@trees.delete(oldest)
+          evicted.destroy
+        end
+        tree
+      end
+
+      # What a job made, for the frame: the SVG's natural size and its
+      # raster at `width`, or the references it names when the frame has
+      # yet to answer them (`refs`), or neither when resvg would not draw it.
+      record Landed, key : InlineImages::Key, width : Int32,
+        natural : {Float64, Float64}? = nil, raster : SvgRaster::Raster? = nil,
+        took : Time::Span = Time::Span.zero, refs : Array(String)? = nil
+
+      # One job's work, on the jobs thread. `bytes` were read on the frame,
+      # and `table` answers each reference the frame resolved, so nothing
+      # here reads the notebook. With `collect`, the references come back
+      # first, unanswered, when there are any: answering one reads an
+      # attachment, which only the frame may do.
+      # It never raises: a failure is a `Landed` with neither a size nor a
+      # raster, which the frame draws as "not an image".
+      def self.work(key : InlineImages::Key, width : Int32, bytes : Bytes, font_paths : Array(String),
+                    table : Hash(String, String?)?, collect : Bool) : Landed
+        if collect
+          refs = references(bytes) || return Landed.new(key, width)
+          return Landed.new(key, width, refs: refs) unless refs.empty?
+        end
+        resolve = table.try { |answers| ->(href : String) { answers[href]? } }
+        tree = tree(key) { SvgRaster.parse(bytes, fonts(font_paths), resolve) }
+        return Landed.new(key, width) unless tree
+        started = Time.instant
+        raster = tree.render(width)
+        Landed.new(key, width, {tree.natural_w, tree.natural_h}, raster, Time.instant - started)
+      rescue ex
+        # A picture that cannot be made is that picture failing to draw,
+        # never the process ending: raised, it would re-raise on the frame
+        # before `App#land_svg!` cleared the one job in flight, and every
+        # later SVG would wait for it forever (burl-ff's pass). Said on
+        # stderr, by class, so a bug here is not silent.
+        STDERR.puts "burl: could not draw an SVG: #{ex.class}"
+        Landed.new(key, width)
+      end
+
+      # Every distinct reference `local_only` would ask about, or nil when
+      # it refuses the document (as `SvgRaster.parse` would) or names more
+      # than `SvgRefs::MAX_REFS`.
+      private def self.references(bytes : Bytes) : Array(String)?
+        seen = Set(String).new
+        record = ->(href : String) { seen << href; nil.as(String?) }
+        scanned = begin
+          SvgRaster.local_only(bytes, resolve: record)
+        rescue IO::Error | ArgumentError | OverflowError
+          nil
+        end
+        return nil unless scanned && seen.size <= SvgRefs::MAX_REFS
+        seen.to_a
+      end
+
+      # Every tree, given back: the notebook changed, or a copy changed
+      # what an SVG's references draw.
+      def self.clear : Nil
+        @@trees.each_value(&.destroy)
+        @@trees.clear
       end
     end
 
@@ -70,6 +120,10 @@ module Burl
     # `SvgRaster.raster_width`, so a splitter drag makes a new raster
     # once per `WIDTH_STEP` pixels rather than once a frame. Rasters at
     # widths no longer drawn fall out by the same LRU as everything else.
+    #
+    # Nothing here rasterises (lane-svgbudget): the jobs thread does, and
+    # `#store` uploads what it made, on the frame, which owns the GL
+    # context.
     #
     # There is no display scale to multiply by: burl does not open its
     # window high-DPI, so a body pixel is a screen pixel.
@@ -95,20 +149,28 @@ module Burl
 
       @costs = SvgRaster::CostMemo(InlineImages::Key).new
 
-      # `tree` rasterised `width` pixels wide and uploaded, or
-      # `Undecodable` when that raster is past `SvgRaster::MAX_PIXELS` or
-      # the upload failed. An SVG that was expensive to rasterise is drawn
-      # from the raster it already has, at whatever width that was, while
-      # it is still held (`SvgRaster::CostMemo`).
-      def get(attachment : Burl::Attachment, tree : SvgRaster::Tree, width : Int32) : ImageEntry
-        key = InlineImages::Key.for(attachment)
-        width = @costs.width_for(key, width) { |held| includes?({key, held}) }
+      # The width to draw `key` from: `width`, or, for an SVG that was
+      # expensive to rasterise, the width of the raster it already has
+      # while that is still held (`SvgRaster::CostMemo`).
+      def width_for(key : InlineImages::Key, width : Int32) : Int32
+        @costs.width_for(key, width) { |held| includes?({key, held}) }
+      end
+
+      # The raster for `key` at `width` if it is held, pinned for this
+      # pass; nil when it has not been made yet.
+      def cached(key : InlineImages::Key, width : Int32) : ImageEntry?
+        return nil unless includes?({key, width})
+        fetch({key, width}) { raise "unreachable: held a moment ago" }
+      end
+
+      # A raster the jobs thread made, uploaded, or `Undecodable` when it
+      # was past `SvgRaster::MAX_PIXELS` (nil) or the upload failed.
+      def store(key : InlineImages::Key, width : Int32, raster : SvgRaster::Raster?,
+                natural : {Float64, Float64}, took : Time::Span) : ImageEntry
+        @costs.record(key, width, took)
+        delete!({key, width})
         fetch({key, width}) do
-          started = Time.instant
-          raster = tree.render(width)
-          @costs.record(key, width, Time.instant - started)
-          next ImageFailure::Undecodable unless raster
-          upload(raster, tree)
+          raster ? upload(raster, natural) : ImageFailure::Undecodable
         end
       end
 
@@ -117,7 +179,7 @@ module Burl
         @costs.clear
       end
 
-      private def upload(raster : SvgRaster::Raster, tree : SvgRaster::Tree) : ImageEntry
+      private def upload(raster : SvgRaster::Raster, natural : {Float64, Float64}) : ImageEntry
         # raylib copies `data` to the GPU and does not keep it, so the
         # Crystal-owned pixels are never handed to `UnloadImage`.
         image = Raylib::Image.new(
@@ -131,7 +193,7 @@ module Burl
         # at that reduction.
         Raylib.set_texture_filter(texture, Raylib::TextureFilter::Bilinear.value)
         ImageTexture.new(texture: texture,
-          natural_w: tree.natural_w.round.to_i, natural_h: tree.natural_h.round.to_i)
+          natural_w: natural[0].round.to_i, natural_h: natural[1].round.to_i)
       end
     end
   end
