@@ -22,9 +22,10 @@
 #   7. a host whose hostname has no first label goes on serving, and
 #      does not advertise.
 #
-# Hand-run, and it refuses rather than skips when the namespaces are
-# unavailable, for the reason netns397.sh gives. Nothing here touches a
-# real interface: both stacks are private to the namespaces.
+# Run by `checks.burl-discovery-netns` and by `just discovery397`. It
+# refuses rather than skips when the namespaces are unavailable, for the
+# reason netns397.sh gives. Nothing here touches a real interface: both
+# stacks are private to the namespaces.
 #
 #     backend/spec/discovery/netns-serve.sh BURL_BACKEND DISCOVER397
 #
@@ -171,7 +172,7 @@ fw() {
 }
 serve b "$OUT/5-b-serve.log" --bind=0.0.0.0 || exit 1
 b_pid=$last_pid
-fw || die "iptables refused the nixos-fw-shaped rules"
+fw || die "iptables refused the nixos-fw-shaped rules. This kernel must have nf_tables, nft_compat, xt_conntrack and nf_conntrack available; a user namespace cannot load a module, so the host has to."
 watch_a 4 >"$OUT/5-a-drop.txt"
 check "5 with 5353 dropped, A reports Filtered" grep -q 'state=Filtered rows=0' "$OUT/5-a-drop.txt"
 iptables -A INPUT -p udp --dport 5353 -j ACCEPT
@@ -215,14 +216,18 @@ stop "$b_pid"
 # fetch from A succeeds.
 iptables -F INPUT && iptables -P INPUT ACCEPT
 # `hostname` refuses ".x" before asking the kernel, so this calls
-# sethostname(2) itself (170 is its syscall number on x86_64 Linux).
-sethost='syscall(170, $ARGV[0], length $ARGV[0]) == 0 or die "sethostname: $!\n"'
+# sethostname(2) itself: syscall 170 on x86_64 Linux, 161 on aarch64. 161
+# has never been run (2026-10-17: only x86_64 has passed this arm), so the
+# setup arm below names the number it used. On any other machine the call
+# fails, and so does that arm.
+case "$(uname -m)" in x86_64) nr=170 ;; aarch64) nr=161 ;; *) nr=-1 ;; esac
+sethost='syscall('"$nr"', $ARGV[0], length $ARGV[0]) == 0 or die "sethostname: $!\n"'
 inb unshare --uts bash -c "perl -e '$sethost' .x && echo hostname=\$(uname -n) && XDG_CONFIG_HOME='$OUT/b/config' exec '$BACKEND' serve '$OUT/b/notes.burl' --bind=0.0.0.0" \
   >"$OUT/7-b-serve.log" 2>&1 &
 b_pid=$!
 pids+=("$b_pid")
 for _ in $(seq 1 100); do grep -q '^code ' "$OUT/7-b-serve.log" 2>/dev/null && break; [ -e "/proc/$b_pid" ] || break; sleep 0.1; done
-check "7 setup: B's hostname really is .x" grep -qx 'hostname=.x' "$OUT/7-b-serve.log"
+check "7 setup: B's hostname really is .x (sethostname as syscall $nr on $(uname -m))" grep -qx 'hostname=.x' "$OUT/7-b-serve.log"
 check "7 B says it is not advertising" grep -q 'not advertising' "$OUT/7-b-serve.log"
 code="$(sed -n 's/^code \([0-9]*\).*/\1/p' "$OUT/7-b-serve.log" | tail -n 1)"
 # The fetch is the proof of serving: the code is printed by the main loop

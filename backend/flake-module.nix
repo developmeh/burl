@@ -10,7 +10,7 @@
 # this file started needing them too; the reasoning went with them.
 { ... }:
 {
-  perSystem = { pkgs, lib, burlVersion, ... }:
+  perSystem = { config, pkgs, lib, burlVersion, ... }:
     let
       # Ticket #168, the same narrowing ui/flake-module.nix explains at
       # length: `src = ./.` hashed the whole shard, so editing anything
@@ -39,6 +39,7 @@
       inherit (import ./shards.nix { inherit pkgs lib; }) vendorShards;
     in
     {
+    imports = [ {
       # mkShell, not mkShellNoCC: a shell with no compiler falls through to
       # the host's /usr/bin/cc, which silently mismatches glibc versions
       # against anything here that links against a nix-built .so — the same
@@ -202,5 +203,55 @@
           scdoc < ${../docs/man/burl-backend.1.scd} > $out/share/man/man1/burl-backend.1
         '';
       };
+    } ];
+
+    # LAN discovery across two network namespaces (plan 411 D1-1): the
+    # responder and browser on a veth pair, then two real `burl-backend
+    # serve` processes checked against D1-1's acceptance criteria. The
+    # sandbox has only `lo`, but `unshare --user --map-root-user --net`
+    # works inside it and makes the build root over a network stack of
+    # its own (ADR-0034 §8, measured 2026-09-06).
+    #
+    # So this check needs unprivileged user namespaces on the machine
+    # running it, and refuses without them: each script exits 1 naming
+    # the host policy, because a skip would go green without having run
+    # (#205). Paul ruled the requirement into the gate on 2026-10-16
+    # (plan 411, D1-2 review item 3).
+    #
+    # Linux only: namespaces are a Linux kernel feature, and util-linux
+    # and iptables do not evaluate on darwin. A fixed `checks` key, so the
+    # module's shape never waits on `pkgs` (that is infinite recursion).
+    checks = lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
+      burl-discovery-netns = pkgs.stdenv.mkDerivation {
+        name = "burl-discovery-netns";
+        # The prototype needs only the discovery tree and
+        # `serve/known_hosts.cr`, both stdlib-only, so no `vendorShards`.
+        src = narrowSrc (backendCode ++ [ ./prototype ./spec/discovery ]);
+        nativeBuildInputs = [
+          pkgs.crystal pkgs.iproute2 pkgs.util-linux pkgs.iptables pkgs.perl
+        ];
+        buildPhase = ''
+          export HOME=$TMPDIR
+          crystal build prototype/discovery397.cr -o "$TMPDIR/discover397"
+          rc=0
+          bash spec/discovery/netns397.sh "$TMPDIR/discover397" || rc=1
+          bash spec/discovery/netns-serve.sh \
+            ${config.packages.burl-backend}/bin/burl-backend \
+            "$TMPDIR/discover397" > "$TMPDIR/serve.log" 2>&1 || rc=1
+          cat "$TMPDIR/serve.log"
+          passed=$(grep -c '^PASS ' "$TMPDIR/serve.log" || true)
+          # `just check` prints this line as the check's count.
+          echo "burl-discovery-netns: $passed arm(s) passed, $(grep -c '^FAIL ' "$TMPDIR/serve.log") failed"
+          # A deleted arm leaves every remaining arm green, so the count is
+          # pinned: adding or removing an arm in netns-serve.sh changes it.
+          if [ "$passed" != 33 ]; then
+            echo "burl-discovery-netns: expected 33 arms to pass, $passed did" >&2
+            rc=1
+          fi
+          [ "$rc" = 0 ]
+        '';
+        installPhase = "touch $out";
+      };
+    };
     };
 }
