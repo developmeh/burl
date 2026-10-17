@@ -400,6 +400,22 @@ module Burl
                              "file, so it can no longer be read here. Do not retry this call. " \
                              "Restart the MCP server to reopen the notebook."
 
+      # Nothing was at the notebook's path when the call needed a new
+      # connection to it: the file was moved or deleted (F4 on BUG note
+      # 666, `PathEmptyRefused`). Unlike a replacement it is over once the
+      # file is back, so the texts say when to retry, and which one is
+      # picked follows what the call committed: after a commit, a retry
+      # would write twice.
+      PATH_EMPTY_ADVICE = "the write was committed to the notebook this server opened, but nothing is " \
+                          "at its path just now (it was moved or deleted), so it has not been saved into " \
+                          "the file. Do not retry this call."
+
+      PATH_EMPTY_BEFORE_WRITE_ADVICE = "nothing was written: nothing is at the notebook's path just now " \
+                                       "(it was moved or deleted). Retry once the file is back at its path."
+
+      PATH_EMPTY_READ_ADVICE = "nothing is at the notebook's path just now (it was moved or deleted), so " \
+                               "this read could not reach it. Retry once the file is back at its path."
+
       # **Split in two on 2026-09-02, and `.ameba.yml` asked for it in
       # advance.** That file's `Metrics/CyclomaticComplexity` note ends
       # "it leaves `Tools#call` two branches of headroom on purpose: the
@@ -606,6 +622,18 @@ module Burl
                    REPLACED_BEFORE_WRITE_ADVICE
                  else
                    REPLACED_READ_ADVICE
+                 end
+        raise ToolFailure.new(advice)
+      rescue PathEmptyRefused
+        # Chosen the way the arm above chooses, and for its reason: this
+        # can come from a read in any tool, or from the save after a
+        # commit, where "retry" would make a model write twice.
+        advice = if @db.commits != commits_before
+                   PATH_EMPTY_ADVICE
+                 elsif MUTATING.includes?(name)
+                   PATH_EMPTY_BEFORE_WRITE_ADVICE
+                 else
+                   PATH_EMPTY_READ_ADVICE
                  end
         raise ToolFailure.new(advice)
       end

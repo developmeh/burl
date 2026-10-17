@@ -13,6 +13,7 @@ require "./citations"
 require "./notes"
 require "./merkle"
 require "./write_transaction"
+require "./existing_file_connection"
 require "./main_file"
 require "./connection_setup"
 require "./migrate"
@@ -373,12 +374,24 @@ module Burl
         end
         # Every connection gets the commit hook that refuses writes once
         # the file is replaced, the first one included (`Burl::Replacement`).
-        Replacement.watch(@db) do |save|
+        Replacement.watch(@db, @path) do |save|
           refused = replaced?(save)
           # Only the commit hook passes `save: false`; it counts each
           # commit it lets through (`#commits`) or refuses
-          # (`#commits_refused`).
-          (refused ? @commits_refused : @commits).add(1) unless save
+          # (`#commits_refused`). It also refuses a commit while nothing
+          # is at the path (`#path_empty?`), which `WriteTransaction`
+          # asks about on its own, to raise the refusal that names it, and
+          # counts that apart (`#commits_refused_away`).
+          unless save
+            if refused
+              @commits_refused.add(1)
+            elsif path_empty?
+              refused = true
+              @commits_refused_away.add(1)
+            else
+              @commits.add(1)
+            end
+          end
           refused
         end
         ConnectionSetup.set(@db, "replaced-guard") { |conn| Replacement.guard(@db, conn) }
@@ -430,6 +443,16 @@ module Burl
 
     def commits_refused : Int64
       @commits_refused.get
+    end
+
+    # Commits the hook refused because nothing was at the path
+    # (`#path_empty?`), counted apart so a caller can tell a move, which
+    # is over once the file is back, from a replacement, which is not
+    # (burl-ff's pass on lane-awaysave, W3).
+    @commits_refused_away = Atomic(Int64).new(0)
+
+    def commits_refused_away : Int64
+      @commits_refused_away.get
     end
 
     # Whether a `#replaced?` that may save has seen the replacement yet.
@@ -499,8 +522,7 @@ module Burl
     #
     # One `stat` until it is true, so a writer may ask before every
     # commit. Nothing at the path is not a replacement: that is a rename
-    # away, and the writes still reach the original file. False in
-    # memory.
+    # away or a delete, which `#path_empty?` answers. False in memory.
     #
     # The first answer of true from a caller that may save runs
     # `#save_original!` once. The commit hook passes `save: false`: it
@@ -529,6 +551,22 @@ module Burl
       return false unless now && now != key
       @replaced.set(true)
       true
+    end
+
+    # Is nothing at this notebook's path just now? It was moved away or
+    # deleted while open (BUG note 666's backlog, lane-awaysave). Every
+    # write is refused while it lasts (`PathEmptyRefused`), by
+    # `WriteTransaction`, the commit hook, `#save` and `#compact!`. SQLite
+    # writes a commit into `<path>-wal`, named after the path at open, so
+    # the moved file never reads it (measured), and a save has no file at
+    # the path to rewrite. Unlike `#replaced?` it does not stick: it is
+    # over once the file is back.
+    #
+    # One `stat`, so the commit hook may ask on every commit. False in
+    # memory, where the path names only where a save would go.
+    def path_empty? : Bool
+      return false unless @opened_key
+      self.class.file_key(@path).nil?
     end
 
     # How `#save_original!` went, or nil before it has run.
@@ -1070,11 +1108,13 @@ module Burl
     # Refuses outright when there is no file at `@path` to rewrite. Two
     # states reach that, and neither is a programming error worth a
     # crash-by-errno: a database from `.in_memory` (never written, and
-    # `Save as…` is what gives it a file), and a `.burl` deleted out from
-    # under a running app. Without this the failure was an `Errno` out of
-    # `File.open(@path, "r+")` two statements below — after the WAL
-    # checkpoint had already run — which named neither the cause nor the
-    # file.
+    # `Save as…` is what gives it a file, `NotFoundError`), and a `.burl`
+    # moved away or deleted out from under a running app
+    # (`PathEmptyRefused`, a write refusal like any other, so the window's
+    # autosave backs off on it rather than ending; lane-awaysave). Without
+    # this the failure was an `Errno` out of `File.open(@path, "r+")` two
+    # statements below — after the WAL checkpoint had already run — which
+    # named neither the cause nor the file.
     #
     # This rewrites the live file in place and is **not** atomic to
     # anything reading that file without the lock. `#rebuild_lean_tail`
@@ -1105,6 +1145,7 @@ module Burl
       # PRAGMAs on every save would be an instrument that changed what it
       # measured. `Trace::Db.span` attaches them on the error path only.
       Trace::Db.span("burl.db.save", self) do |_span|
+        raise PathEmptyRefused.new(@path) if path_empty?
         raise NotFoundError.new(@path) unless File.exists?(@path)
         # A replaced file: the checkpoint and the tail would reach the file
         # now at the path, through its WAL or a connection on it
@@ -1869,6 +1910,8 @@ module Burl
       # the refusal, the counter and the six-step sequence inside the
       # lock are in the order and the condition they were in before.
       Trace::Db.span("burl.db.compact", self) do |span|
+        # Moved away or deleted: refused -- see `#save`.
+        raise PathEmptyRefused.new(@path) if path_empty?
         raise NotFoundError.new(@path) unless File.exists?(@path)
         # A replaced file writes nothing -- see `#save`.
         raise ReplacedRefused.new if replaced?
@@ -3331,15 +3374,14 @@ module Burl
     # the file and cuts off its zip tail (cli_spec, "leaves a source with
     # crash-left WAL frames byte-identical"). `wal_autocheckpoint=0` does
     # not cover the close. The frames stay in `-wal` for the next writer.
-    # `mode=ro` would do the same, and crystal-sqlite3 drops it: it opens
-    # every file `READWRITE | CREATE` and passes no URI flag.
+    # `mode=ro` would do the same, and crystal-sqlite3 drops it: it passes
+    # no URI flag, so SQLite never reads the query string.
     def self.open_reader(path : String, query_only : Bool = true,
                          checkpoint_on_close : Bool = true) : Database
       raise NotFoundError.new(path) unless File.exists?(path)
-      encoded = URI.encode_path(File.expand_path(path))
-      db = DB.open("sqlite3://#{encoded}?foreign_keys=1" \
-                   "&busy_timeout=#{BUSY_TIMEOUT_MS}&wal_autocheckpoint=0" \
-                   "&initial_pool_size=1&max_pool_size=1&max_idle_pool_size=1")
+      db = pool_on_existing(path, "foreign_keys=1" \
+                                  "&busy_timeout=#{BUSY_TIMEOUT_MS}&wal_autocheckpoint=0" \
+                                  "&initial_pool_size=1&max_pool_size=1&max_idle_pool_size=1")
       begin
         unless checkpoint_on_close
           ConnectionSetup.set(db, "no-checkpoint-on-close") do |conn|
@@ -3368,6 +3410,29 @@ module Burl
         yield
       ensure
         @db.exec "COMMIT"
+      end
+    end
+
+    # `DB.open("sqlite3://<path>?<params>")`, except that each connection
+    # is opened without `CREATE` (F4 on BUG note 666). crystal-db opens a
+    # pool's every new connection by path, and crystal-sqlite3 opens with
+    # `CREATE`, so a pool that grew while the notebook was moved away made
+    # an empty file at its path. The held-key step refused that file as a
+    # stranger, and the notebook stayed read-only after it came back.
+    # Now that growth raises `PathEmptyRefused`, nothing is marked, and the
+    # next growth once the file is back opens it.
+    #
+    # Every pool on a notebook's file is built here; none of them needs
+    # `CREATE`. A brand-new notebook's file is made by `.apply_schema`'s own
+    # open, which keeps it, before `.create` reaches `.connect`.
+    protected def self.pool_on_existing(path : String, params : String) : DB::Database
+      uri = URI.parse("sqlite3://#{URI.encode_path(File.expand_path(path))}?#{params}")
+      query = HTTP::Params.parse(params)
+      driver = SQLite3::Driver.new
+      options = driver.connection_options(query)
+      sqlite3_options = SQLite3::Connection::Options.from_uri(uri)
+      DB::Database.new(options, driver.pool_options(query)) do
+        SQLite3::Connection.new(options, sqlite3_options, existing_file: true)
       end
     end
 
@@ -3400,9 +3465,8 @@ module Burl
       # mutating tool call) to keep it small. **Do not drop this
       # parameter**: on one writer it changes nothing observable, so a
       # removal looks harmless right up until the day two writers meet.
-      encoded = URI.encode_path(File.expand_path(path))
-      db = DB.open("sqlite3://#{encoded}?foreign_keys=1" \
-                   "&busy_timeout=#{BUSY_TIMEOUT_MS}&wal_autocheckpoint=0")
+      db = pool_on_existing(path, "foreign_keys=1" \
+                                  "&busy_timeout=#{BUSY_TIMEOUT_MS}&wal_autocheckpoint=0")
       # A no-op unless armed (#322). Installed before `enter_wal_mode`
       # so the pragma's own connection is armed too, rather than being the
       # one physical connection the guard never sees.

@@ -23,25 +23,46 @@ module Burl
   # this module carries that answer to `WriteTransaction.open` and to the
   # commit hook, which see a `DB::Database` or a raw connection and never
   # the `Database` around it.
+  #
+  # It carries one more answer the same way: whether anything is at the
+  # path at all (`Database#path_empty?`). A notebook moved away or deleted
+  # takes no writes either, for the same reason: the WAL is the old path's.
   module Replacement
     @@checks = {} of DB::Database => Box(Bool -> Bool)
+    # The path each watched pool opened, for `.empty_path`.
+    @@paths = {} of DB::Database => String
     @@mutex = Mutex.new
 
     # The commit hook. It returns 1, refusing the commit, when the pool
-    # it was installed for is replaced. It must not raise: an exception
-    # cannot unwind through SQLite's C frames. It asks with `false`,
-    # "do not save": a checkpoint cannot run inside a commit
-    # (`Database#replaced?`).
+    # it was installed for is replaced or nothing is at its path. It
+    # must not raise: an exception cannot unwind through SQLite's C
+    # frames. It asks with `false`, "do not save": a checkpoint cannot
+    # run inside a commit (`Database#replaced?`).
     private HOOK = ->(arg : Void*) : Int32 do
       Box(Bool -> Bool).unbox(arg).call(false) ? 1 : 0
     end
 
-    def self.watch(db : DB::Database, &check : Bool -> Bool) : Nil
-      @@mutex.synchronize { @@checks[db] = Box.new(check) }
+    def self.watch(db : DB::Database, path : String, &check : Bool -> Bool) : Nil
+      @@mutex.synchronize do
+        @@checks[db] = Box.new(check)
+        @@paths[db] = path
+      end
     end
 
     def self.forget(db : DB::Database) : Nil
-      @@mutex.synchronize { @@checks.delete(db) }
+      @@mutex.synchronize do
+        @@checks.delete(db)
+        @@paths.delete(db)
+      end
+    end
+
+    # The path of a watched pool when nothing is at it just now, else nil
+    # (`Database#path_empty?`). For `WriteTransaction.open`, which sees the
+    # pool and not the `Database`, and needs the path to name in its
+    # refusal. One `stat`.
+    def self.empty_path(db : DB::Database) : String?
+      return nil unless path = @@mutex.synchronize { @@paths[db]? }
+      Database.file_key(path) ? nil : path
     end
 
     # False for a pool nobody watches: an in-memory database has no file

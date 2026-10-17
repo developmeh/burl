@@ -39,6 +39,7 @@ module Burl
         @replaced_on_disk = false
         @recovered_path = nil
         @replaced_frame = -1_000_000
+        forget_away_file!
       end
 
       # Once a frame, from `#update`, before anything in the frame reads
@@ -59,7 +60,16 @@ module Burl
       # a write that would be refused; `#update_in_frame` closes the editor
       # in the same frame. Nil when nothing was unwritten or the file
       # could not be written.
-      private def keep_unwritten_edits! : String?
+      private def keep_unwritten_edits!(away : Bool = false) : String?
+        commit_table_cell! if table_cell_focused?
+        entries = unwritten_entries
+        @body_autosaver.saved
+        reload_body_from_tree!
+        entries.empty? ? nil : Recovered.write!(@db.path, entries, into: @away_recovered_path, away: away)
+      end
+
+      # What `#keep_unwritten_edits!` keeps, read without changing anything.
+      private def unwritten_entries : Array(Recovered::Entry)
         entries = [] of Recovered::Entry
         selected = @tree.selected_row.try(&.item)
         case @mode
@@ -73,15 +83,53 @@ module Burl
             entries << Recovered::Entry.new(%(The guidance being edited on "#{selected.title}"), @guidance_editor.text)
           end
         end
-        commit_table_cell! if table_cell_focused?
         if @body_autosaver.dirty? && (id = @body_note_id)
           title = selected.try { |note| note.id == id ? note.title : nil } || "note #{id}"
           entries << Recovered::Entry.new(%(The text of "#{title}"), @body_editor.text)
         end
+        entries
+      end
 
-        @body_autosaver.saved
-        reload_body_from_tree!
-        entries.empty? ? nil : Recovered.write!(@db.path, entries)
+      # Quitting while nothing is at the notebook's path, moved away or
+      # deleted (lane-awaysave, BUG note 666's backlog): no write can land
+      # until the file is back, and it may never be, so the window does not
+      # wait for it. The unwritten text goes to the recovered folder, as a
+      # replacement's does (burl-fb's ruling, following Paul's (b) for A1b
+      # on 2026-10-17). True: there is nothing left for the quit to wait on.
+      private def keep_unwritten_at_quit! : Bool
+        @recovered_path = keep_unwritten_edits!(away: true)
+        true
+      end
+
+      # The recovered file an absence is being kept in, and what was last
+      # written to it. Nil while the notebook is at its path.
+      @away_recovered_path : String? = nil
+      @away_kept : Array(Recovered::Entry)? = nil
+
+      # A flush refused because nothing is at the notebook's path (burl-ff's
+      # pass on lane-awaysave, W2). The edits stay in the window for the
+      # retry, and are also written to a recovered file, so a crash or a
+      # kill before the file is back loses none of them. Later refusals
+      # overwrite the same file when the text has changed, and the quit
+      # refreshes it (`#keep_unwritten_at_quit!`). Nothing is dropped from
+      # the window, unlike `#keep_unwritten_edits!`.
+      #
+      # A table cell being typed is not read: committing it would close
+      # the cell under the person's hands. It is in the file at quit.
+      private def keep_away_edits! : Nil
+        entries = unwritten_entries
+        return if entries.empty? || entries == @away_kept
+        if path = Recovered.write!(@db.path, entries, into: @away_recovered_path, away: true)
+          @away_recovered_path = path
+          @away_kept = entries
+        end
+      end
+
+      # A write landed, so the notebook is back. A later absence starts a
+      # new file rather than overwriting this one.
+      private def forget_away_file! : Nil
+        @away_recovered_path = nil
+        @away_kept = nil
       end
 
       # Is the guidance in the editor different from what is stored? A
@@ -104,8 +152,8 @@ module Burl
         @recovered_path ? Footer.replaced_kept(Recovered.dir_for_footer) : Footer::REPLACED_ON_DISK
       end
 
-      # Draws refused because the notebook was replaced on disk, and the
-      # frame the last one was.
+      # Draws refused because the notebook was replaced on disk or was not
+      # at its path, and the frame the last one was.
       @draws_refused = 0
       @draw_refused_frame = -1_000_000
 
@@ -117,7 +165,9 @@ module Burl
       # the draw as it has around `#update`. A read during the draw can be
       # refused once the notebook is replaced: the pool refuses a new
       # connection, which would open the replacement. That frame's draw
-      # stops where the read was (burl-ff's pass, F3).
+      # stops where the read was (burl-ff's pass, F3). So does a read that
+      # needs a new connection while nothing is at the path
+      # (`PathEmptyRefused`, F4 on BUG note 666), until the file is back.
       #
       # What it leaves behind is undone here (burl-ff's re-pass): the body
       # and context panes' scissor and shader modes have no `ensure`, so a
@@ -128,14 +178,13 @@ module Burl
       # read, every frame stops there, and the footer may not be drawn.
       def draw_guarded : Nil
         draw
-      rescue Burl::ReplacedRefused
+      rescue Burl::ReplacedRefused | Burl::PathEmptyRefused
         @draws_refused += 1
         @draw_refused_frame = @frame
         reset_draw_modes!
       end
 
-      # Both are harmless when the mode is already off (burl-ff's re-pass;
-      # not read in raylib's source here).
+      # Both are harmless when the mode is already off (burl-ff's re-pass).
       private def reset_draw_modes! : Nil
         Raylib.end_scissor_mode
         Raylib.end_shader_mode

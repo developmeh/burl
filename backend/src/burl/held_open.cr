@@ -125,10 +125,9 @@ module Burl
       Trace.tracer.span("burl.db.open", Burl::OTel::Attributes{"burl.db.verb" => "hold"}) do |span|
         Trace::Db.identify(span, path, false)
         raise NotFoundError.new(path) unless File.exists?(path)
-        encoded = URI.encode_path(File.expand_path(path))
         # `.connect`'s parameters, and its warning about the last one.
-        db = DB.open("sqlite3://#{encoded}?foreign_keys=1" \
-                     "&busy_timeout=#{BUSY_TIMEOUT_MS}&wal_autocheckpoint=0")
+        db = pool_on_existing(path, "foreign_keys=1" \
+                                    "&busy_timeout=#{BUSY_TIMEOUT_MS}&wal_autocheckpoint=0")
         begin
           WriteAudit.install(db, &QUERY_ONLY_ON)
           SchemaKnowledge.hold!(db)

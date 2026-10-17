@@ -1153,7 +1153,7 @@ run_scripted = ->(script : String) do
     # this is the last line rather than the handling. It raises before
     # anything is written, and says so in the footer.
     app.note_title_refused!
-  rescue Burl::WriteRefused | Burl::Database::CheckpointBusy
+  rescue Burl::WriteRefused | Burl::PathEmptyRefused | Burl::Database::CheckpointBusy
     # Plan 285, note 400: the last line, not the handling (see the frame
     # loop's rescue below). A refused write no gesture named says
     # `could not make that change` (lane-busywrites), and the footer counts
@@ -1368,11 +1368,13 @@ until app.leave_frame_loop?(Raylib.close_window?)
     # this is the last line rather than the handling. It raises before
     # anything is written, and says so in the footer.
     app.note_title_refused!
-  rescue Burl::WriteRefused | Burl::Database::CheckpointBusy
+  rescue Burl::WriteRefused | Burl::PathEmptyRefused | Burl::Database::CheckpointBusy
     # Plan 285, note 400: the last line, not the handling (see the
     # paragraph above the loop). A refused write no gesture named says
     # `could not make that change` (lane-busywrites), and the footer counts
     # `waiting N s` only while something is owed.
+    # `PathEmptyRefused` is the same refusal from a notebook moved away
+    # (F4 on BUG note 666), and it is over once the file is back.
     app.note_refused_write!
   end
 

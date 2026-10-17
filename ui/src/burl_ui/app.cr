@@ -2217,6 +2217,8 @@ module Burl
       private def keep_edits_for_quit : Bool
         # Already kept, in a file, when the replacement was seen.
         return true if replaced_on_disk?
+        # Moved away or deleted: kept in a file now, rather than waited for.
+        return keep_unwritten_at_quit! if @db.path_empty?
         case @mode
         when Mode::Rename then write_rename!
         when Mode::EditGuidance
@@ -2233,6 +2235,9 @@ module Burl
       rescue Burl::WriteRefused | Burl::Database::CheckpointBusy
         note_write_refused!
         false
+      rescue Burl::PathEmptyRefused
+        # Moved away between the check above and a write.
+        keep_unwritten_at_quit!
       end
 
       def shutdown! : Nil
@@ -2306,7 +2311,11 @@ module Burl
         # compaction this would collide with. `Database#save`/`#compact!`
         # refuse it themselves; this spares the whole garbage walk that
         # would come first.
-        if @settings.save_on_close && db_on_disk? && !held_elsewhere? && !replaced_on_disk?
+        #
+        # Nor while nothing is at the path (lane-awaysave): both refuse
+        # with `PathEmptyRefused`, which nothing here would catch, and the
+        # quit has already kept what was unwritten (`#keep_edits_for_quit`).
+        if @settings.save_on_close && db_on_disk? && !held_elsewhere? && !replaced_on_disk? && !@db.path_empty?
           begin
             if @db.needs_compaction?(walk: true)
               @db.compact!
@@ -2329,6 +2338,13 @@ module Burl
             # session's `Database.open`/save cycle drains it. That is
             # exactly the state `#unflushed?` exists to name, and the
             # narrow rescue keeps every other save failure fatal.
+          rescue Burl::PathEmptyRefused
+            # Moved away after the guard above asked: during the garbage
+            # walk, which takes seconds on a large file (burl-ff's pass on
+            # lane-awaysave, W1). Raising here skipped `@db.close` and the
+            # two stops before it. The edits are committed, in the WAL at
+            # the old path, which the file reads again once it is back, and
+            # the quit has already kept what was unwritten.
           end
         end
         # #394. Before `@db.close`, on `#open_database!`'s own reasoning:
@@ -5777,7 +5793,10 @@ module Burl
           end
         end
         note_write_accepted! if wrote
-      rescue SQLite3::Exception
+      rescue ex : SQLite3::Exception
+        # Nothing at the path: the edits wait here for the file, and are
+        # kept in a recovered file meanwhile (`#keep_away_edits!`).
+        keep_away_edits! if ex.is_a?(Burl::PathEmptyRefused)
         note_write_refused!
       end
 
@@ -5788,6 +5807,7 @@ module Burl
       private def note_write_accepted! : Nil
         @write_refusals = 0
         @write_refused_since = nil
+        forget_away_file!
       end
 
       # One frame in which the `.burl` would not take a write, and how
