@@ -331,6 +331,64 @@ describe Burl::Serve::RecentHosts do
       end
     end
   end
+
+  # The row is recorded as the newest spelling, and the pin was made under
+  # the first; without the pin folding case, the row reads as unverified.
+  it "keeps a recent row's fingerprint when the pin spells the host differently" do
+    with_recent_path do |path|
+      known = "#{path}.known"
+      begin
+        Burl::Serve::KnownHosts.pin!("nixos.local", FP_A, known)
+        Burl::Serve::RecentHosts.record!("http://nixos.local:7373", nil, Time.utc(2026, 10, 1), path)
+        Burl::Serve::RecentHosts.record!("http://Nixos.local:7373", nil, Time.utc(2026, 10, 2), path)
+        Burl::Serve::RecentHosts.recent(path, known).map { |r| {r.host, r.fingerprint} }
+          .should eq([{"Nixos.local", FP_A}])
+      ensure
+        File.delete?(known)
+      end
+    end
+  end
+
+  it "keeps the newer entry when an older pull is recorded after it" do
+    with_recent_path do |path|
+      Burl::Serve::RecentHosts.record!("http://Nixos.local:7374", "newer", Time.utc(2026, 10, 2), path)
+      Burl::Serve::RecentHosts.record!("http://nixos.local:7373", "older", Time.utc(2026, 10, 1), path)
+      Burl::Serve::RecentHosts.entries(path).map { |e| {e.host, e.port, e.name} }
+        .should eq([{"Nixos.local", 7374_u16, "newer"}])
+    end
+  end
+
+  it "records without the lock, and says so, on a filesystem that refuses flock" do
+    with_recent_path do |path|
+      log = IO::Memory.new
+      Burl::Serve::RecentHosts.record!("http://10.0.0.2:7373", nil, Time.utc, path, log: log)
+      # The absence control: a lock that is granted says nothing.
+      log.to_s.should be_empty
+      refuses = ->(_lock : File) { raise IO::Error.from_os_error("flock", Errno::ENOLCK) }
+      started = Time.instant
+      Burl::Serve::RecentHosts.record!("http://10.0.0.3:7373", nil, Time.utc, path,
+        log: log, try_lock: refuses)
+      (Time.instant - started).should be < Burl::Serve::RecentHosts::LOCK_WAIT
+      Burl::Serve::RecentHosts.entries(path).map(&.host).sort.should eq(["10.0.0.2", "10.0.0.3"])
+      log.to_s.should contain("ENOLCK")
+      log.to_s.lines.size.should eq(1)
+    end
+  end
+
+  it "skips a pull, and says so, when another writer holds the lock past the wait" do
+    with_recent_path do |path|
+      log = IO::Memory.new
+      # flock belongs to an open file, so a second open in this process
+      # contends with it as another process would.
+      File.open("#{path}.lock", "a") do |held|
+        held.flock_exclusive
+        Burl::Serve::RecentHosts.record!("http://10.0.0.2:7373", nil, Time.utc, path, log: log)
+      end
+      Burl::Serve::RecentHosts.entries(path).should be_empty
+      log.to_s.should contain("still held")
+      log.to_s.should contain("EAGAIN")
+    end
+  end
 end
 
 describe Burl::Discovery::Browser do

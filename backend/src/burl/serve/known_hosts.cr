@@ -47,18 +47,36 @@ module Burl
         nil
       end
 
+      # The fingerprint pinned for `host`, however either side spells it:
+      # `Nixos.local`, `nixos.local.` and `nixos.local` are one machine, and
+      # a lookup that missed one would pin that machine again, on first
+      # use, under a second line that agrees with whatever answers. The
+      # rule is `Discovery::Lister::Recent.key`, the one `recent_hosts`
+      # uses, so a recent row and its pin cannot disagree about which host
+      # is which.
       def self.fingerprint_for(host : String, path : String = self.path) : String?
+        pins_for(host, path).first?.try(&.[1])
+      end
+
+      # Every line naming `host`, as `{spelling, fingerprint}`, in file
+      # order. The first is the pin rather than the exact spelling's: a
+      # file written before spellings folded can hold a second line for one
+      # host, pinned on first use of the second spelling, and that is the
+      # line with no history behind it.
+      private def self.pins_for(host : String, path : String) : Array({String, String})
+        key = Discovery::Lister::Recent.key(host)
+        pins = [] of {String, String}
         each_line(path) do |name, fingerprint|
-          return fingerprint if name == host
+          pins << {name, fingerprint} if Discovery::Lister::Recent.key(name) == key
         end
-        nil
+        pins
       end
 
       # Append a pin. Never rewrites an existing line: a pin that changed
       # itself would be a pin that cannot fail, and this file's only job
       # is to fail.
       def self.pin!(host : String, fingerprint : String, path : String = self.path) : Nil
-        return if fingerprint_for(host, path)
+        return unless pins_for(host, path).empty?
         Dir.mkdir_p(File.dirname(path))
         File.open(path, "a") { |file| file.puts("#{host} #{fingerprint}") }
       end
@@ -84,11 +102,12 @@ module Burl
         host = host_of(base_url)
         return Verdict::Unpinnable unless host
 
-        known = fingerprint_for(host, path)
-        unless known
+        pins = pins_for(host, path)
+        if pins.empty?
           pin!(host, fingerprint, path)
           return Verdict::Pinned
         end
+        known = pins.first[1]
         return Verdict::Matched if known == fingerprint
 
         # SSH's shape, and its tone. The sentence has to carry three
@@ -97,11 +116,16 @@ module Burl
         # and where the pin lives -- because accepting a legitimate change
         # (a reinstalled machine, a lost config directory) means editing
         # that file, and a refusal that does not say how to proceed is a
-        # refusal somebody works around by deleting something larger.
+        # refusal somebody works around by deleting something larger. Lines
+        # are named as the file spells them, which may not be how this URL
+        # spelled the host, and all of them: removing only the first would
+        # hand the host to the next, silently.
+        spellings = pins.map(&.[0])
+        remove = spellings.size == 1 ? "the #{spellings[0]} line" : "all #{spellings.size} lines for it (#{spellings.join(", ")})"
         raise Mismatch.new(
           "the host key for #{host} changed: pinned #{known}, offered #{fingerprint}. " \
           "Nothing was fetched. If this is not the machine you meant, stop; if it is, " \
-          "remove the #{host} line from #{path}")
+          "remove #{remove} from #{path}")
       end
 
       private def self.each_line(path : String, &)
