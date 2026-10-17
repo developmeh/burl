@@ -2032,6 +2032,18 @@
           touch $out
         '';
 
+        # `region_look`'s verdicts on frames the script builds itself: a
+        # blank reference or a blank rectangle must fail, a matching pair
+        # must pass, a different ink must fail (plan 285 backlog). The
+        # overlay fixture's manifest supplies the fields render-rules
+        # requires; its frame is not used.
+        burl-region-look-selftest = pkgs.runCommand "burl-region-look-selftest" { } ''
+          bash ${./spec/render/region-look-selftest.sh} \
+            ${config.packages.burl-render-rules}/bin/render-rules \
+            ${./spec/render/fixtures/overlay-overhang.json}
+          touch $out
+        '';
+
         # The scenario census (#205): every scenario in scenarios.tsv has
         # an `expect/*.rules` beside it with at least one rule in it, and
         # no `.rules` or golden is left over from a scenario that no
