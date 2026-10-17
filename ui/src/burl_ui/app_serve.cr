@@ -49,13 +49,14 @@ module Burl
     # own comment thread and ADR-0034 §8.
     class App
       SERVE_PANEL_MAX_W = 440
-      # 380 since the panel gained its lower half (#434). Worst case is
-      # the running serve state at its `SERVE_TEXT_MAX_LINES` cap over
-      # the pull section at its own: ~110 + rule + ~90 of fields + up to
-      # 3 status lines + 2 error lines + the buttons, which lands near
-      # 350. `#serve_panel_bounds` still clamps to `content_h` so the
-      # panel cannot overhang the footer whatever this says (#265).
-      SERVE_PANEL_MAX_H  = 380
+      # 600 since the list of burls on this network sits under the pull
+      # fields (plan 411, D1a Revision 1 and frame 08 Revision 2, approved
+      # by Paul 2026-10-16 and 2026-10-17). 380 held the serve half and the
+      # pull fields; three rows of the list add 5 + 30 + 3 x 45 + 12. A
+      # window too short for 600 gets the
+      # band's scroll (plan 285), and `#serve_panel_bounds` still clamps
+      # to `content_h`, so the panel never overhangs the footer (#265).
+      SERVE_PANEL_MAX_H  = 600
       SERVE_PANEL_MARGIN =  16
       SERVE_PANEL_PAD    =  10
       SERVE_TITLE_H      =  26
@@ -255,6 +256,18 @@ module Burl
         @pull_focus = @pull_focus == "url" ? "code" : "url"
         reveal_serve_focus!
       end
+
+      # Give the code field the keyboard and bring it into the band, with
+      # the address above it: what a click on a row of the list does once
+      # the address is filled (`#reveal_serve_field!`).
+      def pull_focus_code! : Nil
+        @pull_focus = "code"
+        @serve_reveal_address = true
+        reveal_serve_focus!
+      end
+
+      # Set by a row click and read once by the next reveal.
+      @serve_reveal_address : Bool = false
 
       # A typed character, into whichever field has the keyboard: the
       # keyboard's path from `#update_serve` and a script's `type:`, one
@@ -463,6 +476,7 @@ module Burl
         # reads `pressed?` and would otherwise never see these because
         # `#in_serve_panel?` returns early on them anyway.
         if Raylib::MouseButton::Left.released?
+          return if disc_click?
           if serve_hot?(@serve_code_rect)
             @actions["serve-copy-code"].call
             return
@@ -584,10 +598,12 @@ module Burl
         # running half grows a line. What the halves return is read only
         # to measure the band's contents for the scroll.
         #
-        # #436 measured 130px of worst-case running content against 226px
-        # at `SERVE_PANEL_MAX_H`, and that holds. It does not hold at
-        # 500x300 (plan 285): 248px of panel against about 320 of
-        # contents. So the middle is clipped to the band and scrolls; the
+        # At `SERVE_PANEL_MAX_H` the band is 530px, and the stopped half
+        # with three rows of the list takes 429 (`disc-lan`, measured
+        # 2026-10-17). It does not fit at 500x300 (plan 285): 178px of
+        # band against 340 of contents on the list's first look
+        # (`serve-small-window`), and more rows or the running half add
+        # to that. So the middle is clipped to the band and scrolls; the
         # title and the buttons do not move.
         draw_serve_band(x, y, w, text_w)
 
@@ -636,7 +652,12 @@ module Burl
         row += SERVE_PANEL_PAD // 2
         draw_hrule(x + SERVE_PANEL_PAD, row, text_w, serve_border_color)
         row += SERVE_PANEL_PAD
+        # The fields first, then the list of burls on this network (plan
+        # 411, D1-2 frame 08 Revision 2, approved by Paul 2026-10-17): rows
+        # coming and going, and the box turning into an explanation, move
+        # nothing above them, so the field being typed into stays put.
         row = draw_pull_section(x + SERVE_PANEL_PAD, row, text_w)
+        row = draw_disc_list(x + SERVE_PANEL_PAD, row, text_w)
 
         Raylib.end_scissor_mode
         Raygui.unlock if lock
@@ -662,15 +683,24 @@ module Burl
       # Tab's half of the scroll: once the draw has said where the
       # focused field is, scroll just far enough to show it, with half a
       # pad of room either side. Read by the next frame, like the wheel.
+      #
+      # A click on a row of the list reveals more: from the address label
+      # down, so the address the click filled is in view with the code
+      # field the keyboard moved to (plan 411, D1-2 frame 08 Revision 2
+      # item 3, Paul chose A 2026-10-17). Both fields are above the list,
+      # so in a small window this scrolls up, and the row clicked leaves.
       private def reveal_serve_field!(off : Int32, band_top : Int32, band_h : Int32) : Nil
         return unless @serve_reveal_focus
         @serve_reveal_focus = false
+        from_label = @serve_reveal_address
+        @serve_reveal_address = false
         return unless field_y = @pull_focused_field_y
         # Measured against the WANTED offset, not this frame's: on the
         # panel's first frame nothing is measured yet and `off` is 0, so a
         # script's scroll steps would otherwise be undone by the reveal.
         cur = @serve_scroll
-        top = field_y + off - band_top - SERVE_PANEL_PAD // 2
+        first_y = (from_label ? @pull_url_label_y : nil) || field_y
+        top = first_y + off - band_top - SERVE_PANEL_PAD // 2
         bottom = field_y + off - band_top + PULL_FIELD_H + SERVE_PANEL_PAD // 2
         want = if top < cur
                  top

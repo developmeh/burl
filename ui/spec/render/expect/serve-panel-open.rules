@@ -18,22 +18,24 @@ row 1 title Second root note
 # fills them -- top, bottom, left, right -- one line per rectangle, so
 # the count rule holds. Corners read as border ink on this frame, with
 # page on both sides of the edge.
-region panel.serve.border 280 150 440 1
-region panel.serve.border 280 529 440 1
-region panel.serve.border 280 151 1 378
-region panel.serve.border 719 151 1 378
+region panel.serve.border 280 40 440 1
+region panel.serve.border 280 639 440 1
+region panel.serve.border 280 41 1 598
+region panel.serve.border 719 41 1 598
 
 # #250 coverage: every distinct rectangle set these names take in the
 # corpus is asserted by at least one scenario, and this is the first
-# scenario (by name) to draw these. Read off master 974b399f's manifests;
+# scenario (by name) to draw these. Read off master 974b399f's manifests,
+# re-measured 2026-10-16 when the panel grew to 600 (plan 411, D1-2), and
+# 2026-10-17 when the list moved under the fields (frame 08 Revision 2);
 # the frame count is how many scenarios share this exact geometry.
 # panel.serve: 1 frame(s)
-region panel.serve 279 149 442 382
+region panel.serve 279 39 442 602
 
 # #420/#433: the fixture's one shortcut, and no conflicts, so the
 # sentence after the first says only what stays behind.
 serve_intro Starts a server other machines on this network can fetch a copy of this database from. 1 shortcut stays on this machine.
-serve_scroll 0 246 246
+serve_scroll 0 340 340
 # Plan 285 backlog (W7): only the field that takes typing draws a caret.
 region_count panel.serve.caret 1
-region panel.serve.caret 292 328 2 16
+region panel.serve.caret 292 218 2 16

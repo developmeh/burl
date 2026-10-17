@@ -1,0 +1,11 @@
+# Plan 411 D1-2: frame 03c's "nothing serving" when no host has been
+# pulled from yet, so no recent host was tried. No frame draws this; the
+# sentence is Paul's (plan 411, 2026-10-17), in place of "none answered
+# (0 tried)".
+mode Serve
+region panel.serve 419 89 442 602
+disc_state Nothing
+disc_reason Nothing is serving on this network.
+disc_rows 0
+region panel.serve.disc.list 430 393 420 92
+disc_detail This machine heard its own question, and no burl answered on the LAN for 3 s. No past hosts to check yet. Once you pull from a burl, it's tried here next time.

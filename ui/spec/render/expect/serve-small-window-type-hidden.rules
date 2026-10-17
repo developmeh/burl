@@ -11,6 +11,6 @@ mode Serve
 # for the wrong reason.
 field_text 4
 serve_focus_in_band
-serve_scroll 46 178 246
+serve_scroll 46 178 340
 # Plan 285 backlog (W7): only the field that takes typing draws a caret.
 region_count panel.serve.caret 1

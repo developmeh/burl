@@ -1,0 +1,16 @@
+# Plan 411 D1-2, frame 03b: the look ended with nothing listed, and this
+# machine never heard its own question. The headline states the effect
+# (burl-ff's wording), and the text names UDP 5353 as the usual cause
+# without asserting it. Recent hosts were still tried by address.
+mode Serve
+region panel.serve 419 89 442 602
+disc_state Filtered
+disc_header looked 3 s ago
+disc_look_again enabled
+disc_reason Inbound mDNS is filtered on this machine.
+disc_looking none
+disc_rows 0
+region panel.serve.disc.list 430 393 420 92
+region_count panel.serve.disc.row 0
+region_count panel.serve.disc.bar 0
+disc_detail This machine did not hear its own question, so answers from the LAN cannot reach it either. A firewall that drops UDP port 5353 is the usual cause. Recent hosts are still tried by address: none answered (2 tried).

@@ -1,0 +1,12 @@
+# Plan 411 D1-2, frame 03c (right): this machine heard its own question
+# and nothing answered, which is what tells it apart from 03b's filter.
+# One line shorter than 03b: the box is 20px shorter, and nothing above it
+# moves (frame 08 Revision 2).
+mode Serve
+region panel.serve 419 89 442 602
+disc_state Nothing
+disc_header looked 3 s ago
+disc_reason Nothing is serving on this network.
+disc_rows 0
+region panel.serve.disc.list 430 393 420 72
+disc_detail This machine heard its own question, and no burl answered on the LAN for 3 s. Recent hosts were tried by address: none answered (2 tried).

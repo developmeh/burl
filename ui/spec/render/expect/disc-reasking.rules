@@ -1,0 +1,11 @@
+# Plan 411 D1-2, frame 03a's note: a 15 s re-ask over rows already listed
+# changes only the header. The rows stay, there is no "Looking..." line,
+# and "Look again" is greyed while the re-ask runs.
+mode Serve
+disc_state Listed
+disc_header looking...
+disc_look_again greyed
+disc_looking none
+disc_rows 3
+region panel.serve.disc.list 430 393 420 136
+region_count panel.serve.disc.bar 0

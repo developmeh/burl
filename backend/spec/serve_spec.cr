@@ -1338,6 +1338,18 @@ describe Burl::Serve do
         end
       end
     end
+
+    # The Serve panel's list hides this machine's own server by this key
+    # whether or not the window serves (plan 411, D1-2), and a panel that
+    # only looks must not mint the key a later server is pinned by.
+    it "reads the key without minting one" do
+      with_config do |_config|
+        Burl::Serve::HostKey.read.should be_nil
+        File.exists?(Burl::Serve::HostKey.path).should be_false
+        minted = Burl::Serve::HostKey.load
+        Burl::Serve::HostKey.read.not_nil!.fingerprint.should eq(minted.fingerprint)
+      end
+    end
   end
 
   # #420/#433: what a served copy carries, said by the Serve panel and

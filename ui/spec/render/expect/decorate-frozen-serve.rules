@@ -8,3 +8,10 @@ region_count decorate.panels 0
 region_count decorate.tag 1
 # Plan 285 backlog (W7): only the field that takes typing draws a caret.
 region_count panel.serve.caret 1
+# Plan 411 D1-2 (burl-ff's break pass): the frozen panel carries the list
+# as the opened panel does, on its first look, just begun.
+disc_state Looking
+disc_look_again greyed
+disc_looking 0 s of 3
+region_count panel.serve.disc 1
+region_count panel.serve.disc.list 1

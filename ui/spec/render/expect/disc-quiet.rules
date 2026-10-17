@@ -1,0 +1,16 @@
+# Plan 411 D1-2, frame 06: the second row has missed two looks. It is
+# greyed, says when it last answered, and carries one tag in place of the
+# other two. The suffix stays, so it is clear which nixos went quiet.
+mode Serve
+disc_header looked 2 s ago
+disc_rows 3
+disc_row 1 name notes on nixos (ab12)
+disc_row 1 detail 192.168.1.40:7373 · last answered 1 min ago
+disc_row 1 tags not answering
+disc_row 1 look dim
+disc_row 0 look plain
+# The harness never moves the pointer, and where it rests falls on the
+# third row now that the list is under the fields, so that row draws
+# hovered: the pointer path, not a pinned hover.
+disc_row 2 look hover
+region_count panel.serve.disc.tag 5

@@ -177,6 +177,18 @@ module Burl
         raise Error.new("cannot read or create the host key at #{path}: #{ex.message}")
       end
 
+      # The key at `path`, or nil when there is none yet. Never mints one:
+      # for a reader that only needs to recognise this machine's own
+      # server (the Serve panel's list, plan 411 D1-2), and must not
+      # create the key a later server would be pinned by.
+      def self.read(path : String = self.path) : HostKey?
+        return nil unless File.exists?(path)
+        existing = File.read(path).strip
+        existing.empty? ? nil : from_hex(existing)
+      rescue ex : File::Error | IO::Error
+        raise Error.new("cannot read the host key at #{path}: #{ex.message}")
+      end
+
       class Error < Exception; end
     end
   end

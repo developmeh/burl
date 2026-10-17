@@ -271,6 +271,24 @@ module Burl
         @pull_via_link = false
       end
 
+      # An address chosen from the Serve panel's list replaces whatever was
+      # typed, and leaves a link pull the way typing does (plan 411, D1-2).
+      def fill_pull_address!(url : String) : Nil
+        @pull_via_link = false
+        @pull_url_field.set(url)
+      end
+
+      # Holds the fetching stage at a count, with no transfer behind it: the
+      # `pull-pin-fetching:` script step, for frame 07's golden, which no
+      # scenario could otherwise reach without a host (plan 411, D1-2).
+      def pin_pull_fetching!(bytes : Int64, total : Int64?) : Nil
+        @pull_destination = pull_destination_for(@pull_url_field.text.strip)
+        @pull_stage = "fetching"
+        @pull_bytes = bytes
+        @pull_total = total
+        @pull_done = false
+      end
+
       private def pull_verdict_label(verdict : Burl::Serve::KnownHosts::Verdict) : String
         case verdict
         in Burl::Serve::KnownHosts::Verdict::Matched    then "pinned"
@@ -331,6 +349,10 @@ module Burl
         # told it would.
         destination = @pull_destination
         return unless destination
+        # The listed row's name, when the address came from a click on one,
+        # so the list shows this host by that name next time. Taken now,
+        # from the frame's own fiber: the listing is not the fetch's to read.
+        name = disc_pull_name
         @pull_bytes = 0
         @pull_total = nil
         @pull_done = false
@@ -353,7 +375,7 @@ module Burl
               end)
             # What the Serve panel's list tries by address next time,
             # which is how it finds this host over a VPN (plan 411 D1-1).
-            Burl::Serve::RecentHosts.record!(url)
+            Burl::Serve::RecentHosts.record!(url, name)
           rescue ex
             @pull_failed = "#{ex.class}: #{ex.message}"
           ensure
@@ -404,6 +426,7 @@ module Burl
 
       private def draw_pull_ask(left : Int32, row : Int32, text_w : Int32) : Int32
         @pull_focused_field_y = nil
+        @pull_url_label_y = nil
         return draw_pull_link(left, row, text_w) if @pull_via_link
         # A label per field rather than one caption over both. The first
         # golden had "Address of the host, and the code it is showing:"
@@ -411,6 +434,7 @@ module Burl
         # which -- width implies it and implication is not a label. A
         # code typed into the address field is the mistake this costs,
         # and it is one a person would blame on the code.
+        @pull_url_label_y = row
         draw_text("Address of the host", left, row, MENU_FONT_SIZE, Palette.muted)
         row += PULL_LINE_H
         draw_pull_field(@pull_url_field, left, row, text_w, @pull_focus == "url")
@@ -445,6 +469,10 @@ module Burl
       # panel's Tab reveal (`app_serve.cr`, which only reads it). Reset
       # by `#draw_pull_ask`, so it is nil on a frame that drew no field.
       @pull_focused_field_y : Int32? = nil
+
+      # Where "Address of the host" was drawn this frame, for a row click's
+      # reveal, which shows the address with the code (`app_serve.cr`).
+      @pull_url_label_y : Int32? = nil
 
       # `#draw_theme_hex_field`'s shape, plus a focus outline, because
       # this is the first panel with two fields and "which one has the

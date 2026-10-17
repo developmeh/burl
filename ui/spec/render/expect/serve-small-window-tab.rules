@@ -1,7 +1,7 @@
 # Plan 285 at 500x300: Tab to the code field, drawn at 195..219 of the
 # middle, scrolls it into the band with half a pad below: 224 - 178.
 mode Serve
-serve_scroll 46 178 246
+serve_scroll 46 178 340
 serve_focus_in_band
 # Plan 285 backlog (W7): only the field that takes typing draws a caret.
 region_count panel.serve.caret 1

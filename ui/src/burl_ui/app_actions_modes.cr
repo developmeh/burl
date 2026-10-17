@@ -286,11 +286,13 @@ module Burl
       end
 
       # Counted as the "serve" action counts, so the frozen panel says
-      # what this file's copy would carry rather than nothing.
+      # what this file's copy would carry rather than nothing, and given
+      # the list the opened panel draws (`#open_frozen_discovery!`).
       def prepare_frozen_serve! : Nil
         @serve_error = nil
         reset_serve_scroll!
         count_serve_carries!
+        open_frozen_discovery!
       end
 
       private def panel_actions : Hash(String, Proc(Nil))
@@ -329,8 +331,12 @@ module Burl
             @serve_error = nil
             count_serve_carries!
             reset_serve_scroll!
+            open_discovery!
             nil
           },
+          # "Look again" under the list's header, named so a scenario and
+          # the button reach the listing through one method.
+          "disc-look-again" => -> { disc_look_again! },
           # The three zero-argument steps a script needs to reach every
           # state of the panel without a pixel coordinate -- the same
           # reason `"font-increase"`/`"spellcheck-toggle"` exist beside
@@ -339,8 +345,8 @@ module Burl
           # copy of what they do (`app_serve.cr`).
           "serve-lan-toggle"     => -> { toggle_serve_lan! },
           "serve-receive-toggle" => -> { toggle_serve_receive! },
-          "serve-start"          => -> { start_serving! },
-          "serve-stop"           => -> { stop_serving!; count_serve_carries!; reveal_serve_focus! },
+          "serve-start"          => -> { start_serving!; restart_discovery! },
+          "serve-stop"           => -> { stop_serving!; count_serve_carries!; reveal_serve_focus!; restart_discovery! },
           # The two things a click on the panel's own text does, named
           # so a scenario can reach them without a pixel coordinate --
           # `build_actions`' standing rule, and the same reason

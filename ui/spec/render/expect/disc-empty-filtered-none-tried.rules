@@ -1,0 +1,11 @@
+# Plan 411 D1-2: frame 03b's filter on a machine that has pulled from no
+# host, so no recent host was tried by address. What this machine showed
+# live on 2026-10-16 (the real-display case's settled frame). No frame draws
+# it; the sentence is Paul's (plan 411, 2026-10-17).
+mode Serve
+region panel.serve 419 89 442 602
+disc_state Filtered
+disc_header looked 3 s ago
+disc_reason Inbound mDNS is filtered on this machine.
+disc_detail This machine did not hear its own question, so answers from the LAN cannot reach it either. A firewall that drops UDP port 5353 is the usual cause. No past hosts to check yet. Once you pull from a burl, it's tried here next time.
+disc_rows 0

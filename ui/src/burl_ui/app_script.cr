@@ -248,7 +248,9 @@ module Burl
           # move the pointer -- see `#script_line_hover!`.
           script_line_hover!(step[11..].to_i)
         else
-          return false
+          # The Serve panel's list: `disc:`, `disc-click:`, `disc-hover:`
+          # and `pull-pin-fetching:` (app_discovery_fixtures.cr).
+          return run_disc_step(step)
         end
         true
       end
