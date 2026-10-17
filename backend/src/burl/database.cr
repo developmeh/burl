@@ -384,6 +384,14 @@ module Burl
 
     def self.held_by_this_process?(path : String) : Bool
       return false unless key = file_key(path)
+      held_key?(key)
+    end
+
+    # `.held_by_this_process?` by device and inode rather than by path,
+    # for an inode no file may have yet: a spec asks whether a freed key
+    # is still counted, without waiting for the kernel to reuse it
+    # (`shared_lock_spec.cr`).
+    def self.held_key?(key : {UInt64, UInt64}) : Bool
       @@held_mutex.synchronize do
         return false unless holders = @@held_files[key]?
         holders.reject! { |holder| holder.db.pool.stats.open_connections.zero? }

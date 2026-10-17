@@ -99,7 +99,11 @@ module Burl
 
     # In `Database.lock_dir`, named by a hash of `.identity`.
     def self.socket_path_for(path : String) : String
-      key = Digest::SHA256.hexdigest(identity(path))[0, 32]
+      socket_path_for_identity(identity(path))
+    end
+
+    def self.socket_path_for_identity(identity : String) : String
+      key = Digest::SHA256.hexdigest(identity)[0, 32]
       File.join(Database.lock_dir, "#{key}.sock")
     end
 
@@ -200,6 +204,14 @@ module Burl
     # one function underneath.
     def self.holder?(db_path : String) : Bool
       exchange(db_path, PING)
+    end
+
+    # `.holder?` by `.identity` rather than by path, for a file that may
+    # not exist: a spec asks whether anything answers for an inode that
+    # has been freed, without waiting for the kernel to reuse it
+    # (`instance_spec.cr`).
+    def self.holder_of?(identity : String) : Bool
+      exchange_at(socket_path_for_identity(identity), PING)
     end
 
     # Hand `request` to a burl already holding `db_path`, and say whether

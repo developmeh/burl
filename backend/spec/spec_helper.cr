@@ -295,25 +295,18 @@ def open_inodes : Array(UInt64)
   end
 end
 
-# A plain text file in `dir` that the kernel gave inode `inode`, or nil
-# after `limit` tries. Every other file made on the way is deleted.
-def file_on_inode(dir : String, inode : UInt64, limit = 4000) : String?
-  limit.times do |i|
-    path = File.join(dir, "stranger-#{i}-#{Random::Secure.hex(4)}.txt")
-    File.write(path, "plain text, not a notebook\n")
-    return path if Burl::Database.inode_of(path) == inode
-    File.delete(path)
-  end
-  nil
-end
-
 # The held-files registry bug's production shape (plan 285 backlog):
 # renames another notebook onto `db`'s path, grows the pool to two so the
 # new connection lands on the replacement, then lets crystal-db close the
-# first. Returns the inode that frees, after asserting the pool still
-# counts one connection and no descriptor here is on that inode.
-def replace_and_free_first_inode(db : Burl::Database) : UInt64
-  freed = Burl::Database.inode_of(db.path).not_nil!
+# first. Returns the device and inode that free, after asserting the pool
+# still counts one connection and no descriptor here is on that inode.
+#
+# Callers ask about the freed key directly (`Database.held_key?`,
+# `Instance.holder_of?`) rather than waiting for the kernel to give the
+# inode to a new file: whether it does is up to the allocator, and a
+# hunt for it failed a full check (no reuse in 4000 tries, 2026-10-17).
+def replace_and_free_first_inode(db : Burl::Database) : {UInt64, UInt64}
+  freed = Burl::Database.file_key(db.path).not_nil!
   other = "#{db.path}.other"
   Burl::Database.create(other).close
   File.rename(other, db.path)
@@ -324,15 +317,6 @@ def replace_and_free_first_inode(db : Burl::Database) : UInt64
   db.db.pool.release(new_conn)
   db.db.pool.release(old_conn)
   db.db.pool.stats.open_connections.should eq(1)
-  open_inodes.should_not contain(freed)
+  open_inodes.should_not contain(freed[1])
   freed
-end
-
-# A stranger file on `inode` beside `near`, failing the example if the
-# kernel never hands that inode out: without the reuse, an example built
-# on it tests nothing.
-def stranger_on_inode(near : String, inode : UInt64) : String
-  stranger = file_on_inode(File.dirname(near), inode)
-  stranger.should_not be_nil, "no new file was given inode #{inode} in 4000 tries, so this example tests nothing"
-  stranger.not_nil!
 end
