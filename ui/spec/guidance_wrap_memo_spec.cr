@@ -164,3 +164,34 @@ describe "the guidance editor's remembered wrap (BUG GUIDEPERF, note 736)" do
     end
   end
 end
+
+# burl-ff on lane-guidebar: the READING rows' memo
+# (`#guidance_markdown_rows`) joined the guidance and compared the text
+# on every hit. It is keyed on the view's array now, so it can be wrong
+# in one more way than before: answering for guidance that changed under
+# the same view.
+describe "the guidance box's remembered reading rows" do
+  it "answers from the memo while nothing has changed" do
+    with_guidance_editor(["first", "second"]) do |app|
+      app.gw_step("escape")
+      app.gw_mode.should_not eq(Burl::UI::App::Mode::EditGuidance)
+      first = app.guidance_reading_rows
+      first.map(&.spans.map(&.text).join).should eq(["first", "second"])
+      # The control that the memo answered: the same array.
+      app.guidance_reading_rows.should be(first)
+    end
+  end
+
+  it "follows a saved edit" do
+    with_guidance_editor(["first"]) do |app|
+      app.gw_step("escape")
+      first = app.guidance_reading_rows
+      first.map(&.spans.map(&.text).join).should eq(["first"])
+      app.gw_step("edit-guidance")
+      app.gw_step("type:new-")
+      app.gw_step("escape")
+      app.gw_mode.should_not eq(Burl::UI::App::Mode::EditGuidance)
+      app.guidance_reading_rows.map(&.spans.map(&.text).join).should eq(["new-first"])
+    end
+  end
+end

@@ -1,0 +1,12 @@
+# BUG GUIDEBAR, the editor: REVIEW note 754's frame b-gutter-split.svg.
+# The box is capped at a third of content_h (780 / 3 = 260) and shows 10
+# of its 18 rules, from the top: the scripted paste does not follow the
+# caret (`guidance-paste` records offset 0 too). Its bar is NOTEBAR's,
+# at the pane edge (1040) + 6, from 4 below the header's rule (30) to 4
+# above the box's foot (270). The note bar starts 4 below the note's
+# text (274, the box's 12 rows of 22) and runs to 776 as it always did.
+mode EditGuidance
+guidance_scroll 0 18 10
+region body.guidance 416 10 624 260
+region body.guidance.scrollbar 1046 34 6 232
+region body.scrollbar 1046 278 6 498

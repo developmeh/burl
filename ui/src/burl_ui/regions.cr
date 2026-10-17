@@ -256,6 +256,7 @@ module Burl
         body.note_find
         body.guidance
         body.guidance.error
+        body.guidance.scrollbar
         body.scrollbar
         context
         context.rule

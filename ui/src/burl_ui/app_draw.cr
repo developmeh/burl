@@ -390,10 +390,11 @@ module Burl
         # kind of bug that shows as "the footer is only decoratable in
         # Find mode".
         clear_drawn_regions
-        # The note bar's track is this frame's too (plan 285): a frame that
-        # does not draw the body pane must not leave last frame's track for
-        # the next press to land on.
+        # The note bar's and the guidance box's tracks are this frame's
+        # too (plan 285): a frame that does not draw the body pane must not
+        # leave last frame's track for the next press to land on.
         forget_body_scrollbar!
+        @guidance_bar.forget!
         # Same per-frame contract, same reason, one line over (#342):
         # any of the four popup consumers can contribute to it, so it is
         # cleared where the frame starts rather than where one of them
@@ -712,8 +713,9 @@ module Burl
         draw_host_surface(HostSurface::Id::ConflictHover)
         draw_open_kit_panel(KitLayer::BodyPanel)
         Raylib.end_scissor_mode
-        # Outside the scissor: the bar is in the gutter beside the pane.
+        # Outside the scissor: both bars are in the gutter beside the pane.
         draw_body_scrollbar
+        draw_guidance_scrollbar
       end
 
       # The outline column's ordinary contents: the tree's virtualised

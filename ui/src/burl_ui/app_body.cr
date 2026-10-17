@@ -2532,15 +2532,18 @@ module Burl
       end
 
       # Click, drag, Shift-click, Ctrl-click, double-click, and the wheel.
-      private def update_editor_pointer(mx : Int32, my : Int32, body : Bool, extending : Bool) : Nil
+      #
+      # The button's state is a parameter, defaulting to Raylib's, so a
+      # spec can drive a held frame with no window.
+      private def update_editor_pointer(mx : Int32, my : Int32, body : Bool, extending : Bool,
+                                        clicking : Bool = Raylib::MouseButton::Left.pressed?,
+                                        held : Bool = Raylib::MouseButton::Left.down?) : Nil
         # Click (or click-and-drag) to position the cursor, and the
         # second half of #235's seam. A press sets the cursor;
         # continuing to hold and move extends the selection to the new
         # point the same way Shift-arrow does, since both are "move with
         # extending: true" as far as `TextEditor` is concerned -- a drag
         # has no selection logic of its own beyond that.
-        clicking = Raylib::MouseButton::Left.pressed?
-        held = Raylib::MouseButton::Left.down?
         # Every press starts a fresh gesture, so the word-select latch
         # below is answered by *this* press or not at all. Cleared out
         # here rather than inside the routing, and on a press anywhere:
@@ -2573,11 +2576,16 @@ module Burl
         consume_body_press! if clicking && @mode == Mode::EditBody && remark_card_at?(mx, my)
         # #476: a calendar press's latched hold lets go once it moves.
         @body_word_selected = false if body && calendar_hold_released?(mx, my, clicking, held)
+        # A thumb held on either gutter bar is a third such press: the bar
+        # takes it in the update pass, before this, and keeps it until
+        # release. Without it, a drag that drifted left into the text
+        # selected from the caret to the pointer while it scrolled
+        # (burl-ff's G1 on lane-guidebar).
         case PressRoute.body_caret(left_pressed: clicking, left_down: held,
           shift: extending, accel: @accel_down.call,
           in_body_pane: input_pane_at?(mx, my),
           word_selected: @body_word_selected,
-          toolbar_press: @body_toolbar_press || @body_press_consumed)
+          toolbar_press: @body_toolbar_press || @body_press_consumed || body_scroll_dragging?)
         in PressRoute::Caret::Ignore
           # Either the mouse is doing nothing in here, or the button is
           # still down after a gesture that has already had its answer --
