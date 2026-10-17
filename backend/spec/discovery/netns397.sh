@@ -68,7 +68,7 @@ command -v ip >/dev/null || die "iproute2 is not on PATH"
 command -v unshare >/dev/null || die "util-linux's unshare is not on PATH"
 command -v nsenter >/dev/null || die "util-linux's nsenter is not on PATH"
 
-if ! unshare --user --map-root-user --net true 2>/dev/null; then
+if ! unshare --user --map-root-user --net --pid --fork --kill-child --mount-proc true 2>/dev/null; then
   die "this machine will not give an unprivileged user namespace with a network
   namespace in it.  That is host policy (user.max_user_namespaces, or a
   hardened kernel), not something this script can arrange.  REFUSING rather
@@ -96,7 +96,7 @@ export UNSHARE="$(command -v unshare)"
 export NSENTER="$(command -v nsenter)"
 export OUT="$(mktemp -d -t netns397-XXXXXX)"
 
-"$UNSHARE" --user --map-root-user --net bash -c '
+"$UNSHARE" --user --map-root-user --net --pid --fork --kill-child --mount-proc bash -c '
 set -uo pipefail
 
 "$UNSHARE" --net sleep 120 &
