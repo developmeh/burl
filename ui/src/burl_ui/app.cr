@@ -1326,6 +1326,7 @@ module Burl
         # drawn" contract `@drawn_rows` follows -- a manifest that
         # recomputed them would be free to disagree with the pixels.
         @db_file_size = nil.as(Int64?)
+        @last_db_file_size = nil.as(Int64?)
         @note_count = 0_i64
         # #230: how many rows `merge_conflicts` is still holding. The
         # footer's file zone reports it and the system menu's "Resolve
@@ -1420,6 +1421,10 @@ module Burl
       # the file just closed must not survive into the new one, where it
       # would trigger a `Database#save` of something nothing had edited.
       private def reset_to!(notes : Notes, db : Database) : Nil
+        # Another notebook: the remark drafts belong to this one, and are
+        # kept under its name before it goes (BUG KEEPEDITS). A reset to the
+        # same notebook keeps them, as its lines are the same lines.
+        leave_remark_drafts! unless db.path == @db.path
         @notes = notes
         @db = db
         # Rebuilt, not reused: `Attachments` holds the `DB::Database` it
@@ -1903,6 +1908,18 @@ module Burl
       # either way: there is a real body edit to keep even when there is
       # nowhere yet to write the file it belongs to.
       def save_now! : Nil
+        # Nothing at the notebook's path (burl-fb's ruling on burl-ff's pass,
+        # BUG KEEPEDITS): Ctrl+S opens nothing and says the away line again,
+        # which names the one thing that fixes it. Ahead of the flush, whose
+        # refusal reached the rescue below and said "another program is
+        # writing", and of `#db_on_disk?`, which is false while away and
+        # opened Save As -- whose open then met the refused switch. What
+        # was typed is kept in the away file as a refused flush keeps it.
+        if notebook_away?
+          keep_away_edits!
+          say_refusal!(Footer::NOT_AT_PATH)
+          return
+        end
         flush_body! if @body_autosaver.dirty?
         # A session with nowhere to write is not a save that fails, it is
         # a save that has not been told where to go yet -- so ask, rather
@@ -1990,9 +2007,15 @@ module Burl
       # Never taken back by `#retract_refusal!`: no gesture is named, so
       # no later write is the same one landing, and the message expires
       # after its 150 frames.
+      #
+      # A rename refused because nothing is at the notebook's path lands
+      # here, and its title is then only in the field. So the unwritten
+      # edits go to the recovered file now, as a refused body flush's do,
+      # rather than only at quit (plan 285, BUG KEEPEDITS).
       def note_refused_write! : Nil
         refuse_write!("make that change")
         note_write_refused!
+        keep_away_edits! if @db.path_empty?
       end
 
       # A path that must not be cut off between two of its transactions
@@ -2218,6 +2241,9 @@ module Burl
       @quit_kept = false
 
       private def keep_edits_for_quit : Bool
+        # First, and on every path: remarks never reach the notebook at
+        # quit, so nothing below can refuse them (BUG KEEPEDITS).
+        keep_remark_drafts!
         # Already kept, in a file, when the replacement was seen.
         return true if replaced_on_disk?
         # Moved away or deleted: kept in a file now, rather than waited for.
@@ -2835,6 +2861,12 @@ module Burl
       # that ask between frames.
       private def refresh_db_file_size : Nil
         @db_file_size = !@db.in_memory? && File.exists?(@db.path) ? File.size(@db.path) : nil
+        # The size the file had the last time it was there, for the footer's
+        # file zone while nothing is at the path (BUG KEEPEDITS, as burl-66
+        # drew it on note 666): the window still has that notebook, so the
+        # zone names it rather than saying "no file - in-memory".
+        # `@db_file_size` itself stays nil, since `#db_on_disk?` reads it.
+        @last_db_file_size = @db.in_memory? ? nil : (@db_file_size || @last_db_file_size)
       end
 
       # The `COUNT(*)` behind the footer's conflict field and the system
@@ -5021,8 +5053,11 @@ module Burl
       # `#poll_replaced_on_disk!`, then the editors close once their text
       # is kept, and `#editor_refused?` keeps the doors shut after. Here
       # because `@mode` is written only in this file (`checks.burl-seams`).
+      # The same once-a-frame place keeps what the window holds when the
+      # notebook is away (`#poll_away!`, BUG KEEPEDITS).
       private def notice_replaced_on_disk! : Nil
         poll_replaced_on_disk!
+        poll_away!
         @mode = Mode::Tree if replaced_on_disk? && @mode.in?(Mode::Rename, Mode::EditGuidance, Mode::EditBody)
       end
 

@@ -294,8 +294,13 @@ describe "a window whose notebook is not at its path" do
       File.rename(db.path, away)
       begin
         app.ready_to_quit?.should be_true
-        files_in(recovered).should be_empty # nothing was unwritten
-        app.close_database!                 # its save raised NotFoundError
+        # The edit is committed but no save took it, so it is only in the
+        # WAL at the old path: kept, though nothing was left to write
+        # (BUG KEEPEDITS, the stranded frames).
+        files = files_in(recovered)
+        files.size.should eq(1)
+        File.read(files.first).should contain("here first line")
+        app.close_database! # its save raised NotFoundError
         File.exists?(db.path).should be_false
       ensure
         File.rename(away, db.path)

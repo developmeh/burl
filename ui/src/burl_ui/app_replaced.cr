@@ -63,9 +63,12 @@ module Burl
       private def keep_unwritten_edits!(away : Bool = false) : String?
         commit_table_cell! if table_cell_focused?
         entries = unwritten_entries
+        # Away, the remark drafts go in the same file (`#keep_remark_drafts!`
+        # leaves them to this one, so a quit while away writes one file).
+        entries += remark_draft_entries + stranded_entries if away
         @body_autosaver.saved
         reload_body_from_tree!
-        entries.empty? ? nil : Recovered.write!(@db.path, entries, into: @away_recovered_path, away: away)
+        entries.empty? ? nil : Recovered.write!(@db.path, entries, into: @away_recovered_path, why: away ? Recovered::Why::Away : Recovered::Why::Replaced)
       end
 
       # What `#keep_unwritten_edits!` keeps, read without changing anything.
@@ -107,7 +110,10 @@ module Burl
       @away_kept : Array(Recovered::Entry)? = nil
 
       # A flush refused because nothing is at the notebook's path (burl-ff's
-      # pass on lane-awaysave, W2). The edits stay in the window for the
+      # pass on lane-awaysave, W2), and likewise a refused rename or
+      # guidance write (`#note_refused_write!`, `#write_guidance!`; plan
+      # 285, BUG KEEPEDITS), which leaves the body clean and would otherwise
+      # be kept only at quit. The edits stay in the window for the
       # retry, and are also written to a recovered file, so a crash or a
       # kill before the file is back loses none of them. Later refusals
       # overwrite the same file when the text has changed, and the quit
@@ -117,9 +123,9 @@ module Burl
       # A table cell being typed is not read: committing it would close
       # the cell under the person's hands. It is in the file at quit.
       private def keep_away_edits! : Nil
-        entries = unwritten_entries
+        entries = unwritten_entries + remark_draft_entries + stranded_entries
         return if entries.empty? || entries == @away_kept
-        if path = Recovered.write!(@db.path, entries, into: @away_recovered_path, away: true)
+        if path = Recovered.write!(@db.path, entries, into: @away_recovered_path, why: Recovered::Why::Away)
           @away_recovered_path = path
           @away_kept = entries
         end
@@ -130,6 +136,90 @@ module Burl
       private def forget_away_file! : Nil
         @away_recovered_path = nil
         @away_kept = nil
+        @away_stranded = nil
+      end
+
+      # What the last `#poll_away!` found: nothing at the notebook's path.
+      # The footer says so while it lasts (`Footer::NOT_AT_PATH`), and the
+      # frame the file is back it stops.
+      @notebook_away = false
+
+      def notebook_away? : Bool
+        @notebook_away
+      end
+
+      # The frame `#notebook_away?` last changed, for `#away_repaint_hint?`.
+      @away_changed_frame = -1_000_000
+
+      # Once a frame (`#notice_replaced_on_disk!`), one `stat`: is the notebook
+      # away? The first frame that finds it so keeps everything at once,
+      # edits committed before the move included (`#stranded_entries`), so a
+      # crash or a kill before any write is refused loses nothing. After
+      # that, only a remark draft can change without a refused write to
+      # say so, so the file is refreshed while one exists.
+      private def poll_away! : Nil
+        away = @db.path_empty?
+        @away_changed_frame = @frame if away != @notebook_away
+        @notebook_away = away
+        unless @notebook_away
+          @away_stranded = nil
+          return
+        end
+        keep_away_edits! if @away_stranded.nil? || remark_drafts?
+      end
+
+      # Edits committed before the notebook moved and not yet saved into it
+      # (BUG A1-A3's backlog; BUG KEEPEDITS, note 804). They are in the WAL
+      # at the old path, which the moved file never reads, and `#close`
+      # does not checkpoint a moved database, so a notebook that never
+      # comes back has lost them. The window's own connection still reads
+      # that WAL, so the notes that changed since the last save are read
+      # through it: `Merkle::Diff` from `Database#saved_root` to the live
+      # root, about 2 ms on this repo's 752-note notebook with one note
+      # changed. Read once per absence.
+      @away_stranded : Array(Recovered::Entry)? = nil
+
+      private def stranded_entries : Array(Recovered::Entry)
+        @away_stranded ||= read_stranded_entries
+      end
+
+      private def read_stranded_entries : Array(Recovered::Entry)
+        merkle = @db.merkle
+        base = @db.saved_root || return [] of Recovered::Entry
+        live = merkle.stored_root_hash || return [] of Recovered::Entry
+        Burl::Merkle::Diff.between_roots(merkle, base, merkle, live).flat_map do |change|
+          stranded_entries_for(merkle, change)
+        end
+      rescue ex : Burl::Merkle::Error | SQLite3::Exception
+        # Another process's compaction can collect the saved root's
+        # objects. The away file still names the WAL that holds them.
+        STDERR.puts "burl: could not read the edits made before the move: #{ex.message}"
+        [] of Recovered::Entry
+      end
+
+      # A deleted note is still in the moved file, so a removal keeps
+      # nothing. A moved or re-sorted one has no text to lose.
+      private def stranded_entries_for(merkle : Burl::Merkle, change : Burl::Merkle::Diff::Change) : Array(Recovered::Entry)
+        entries = [] of Recovered::Entry
+        note = change.other || return entries
+        added = change.kind.added?
+        title = note.title
+        if !added && change.fields.includes?("title")
+          entries << Recovered::Entry.new(%(The title "#{title}", written before the move (it was "#{change.base.try(&.title)}")), title)
+        end
+        if added || change.fields.includes?("body")
+          entries << Recovered::Entry.new(%(The text of "#{title}", written before the move), merkle.body_of(note))
+        end
+        id = @notes.resolve_stable_id(note.stable_id)
+        if id && (added || change.fields.includes?("guidance"))
+          lines = Burl::Guidance.new(@db.db).of(id).map(&.text)
+          entries << Recovered::Entry.new(%(The guidance on "#{title}", written before the move), lines.join("\n")) unless lines.empty?
+        end
+        if id && (added || change.fields.includes?("annotations"))
+          remarks = @notes.annotations(id).map { |remark| "> #{remark.line_text}\n\n#{remark.text}" }
+          entries << Recovered::Entry.new(%(The remarks on "#{title}", written before the move), remarks.join("\n\n")) unless remarks.empty?
+        end
+        entries
       end
 
       # Is the guidance in the editor different from what is stored? A
@@ -196,6 +286,14 @@ module Burl
       # likewise, so its partial frame is drawn over rather than kept.
       private def replaced_repaint_hint? : Bool
         @frame - @replaced_frame < 2 || @frame - @draw_refused_frame < 2
+      end
+
+      # For `#repaint_hint?`, on `#replaced_repaint_hint?`'s reasoning: the
+      # away line appears and goes on a `stat`, not on input, so without this
+      # an idle composited window drew either change up to
+      # `Composite::FLOOR_SECONDS` late (burl-ff's pass on BUG KEEPEDITS).
+      private def away_repaint_hint? : Bool
+        @frame - @away_changed_frame < 2
       end
     end
   end

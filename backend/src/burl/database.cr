@@ -324,6 +324,37 @@ module Burl
     # different answers, which is what `nil` is for.
     getter last_needs_compaction : Bool?
 
+    # The live merkle root as of this handle's last save: what the file at
+    # `@path` holds on its own, as near as one read can say (plan 285, BUG
+    # KEEPEDITS). A notebook moved away keeps everything committed since in
+    # the WAL at the old path, and `#close` does not checkpoint a database
+    # whose file has moved, so those edits are lost if it never comes back.
+    # `Merkle::Diff.between_roots` from this to the live root names them,
+    # through the connection that still reads that WAL.
+    #
+    # Read **before** each save's checkpoint and kept once it succeeds, so a
+    # write that lands between the read and the checkpoint is counted as
+    # unsaved: an answer too wide, never too narrow. Set at open too, so a
+    # session with no save yet compares against the file it opened. Nil
+    # for a database nothing has hashed. Another process's save makes it
+    # older than the file, which also errs wide, and another process's
+    # compaction can collect its objects, which the caller has to expect.
+    getter saved_root : String?
+
+    def remember_saved_root! : Nil
+      @saved_root = live_root?
+    end
+
+    # The live root, or nil where there is none to read: a database older
+    # than the merkle tables (schema v1), which a migration is about to
+    # give one, has no `merkle_roots` to ask, and its save must not fail
+    # for a record kept only to name unsaved edits.
+    private def live_root? : String?
+      @merkle.stored_root_hash
+    rescue SQLite3::Exception
+      nil
+    end
+
     private def initialize(@path, @db, @in_memory = false)
       @merkle = Merkle.new(@db)
       @opened_at = Time.local
@@ -832,6 +863,8 @@ module Burl
           # the same call in both arms. A failed open is the case #563 was
           # filed about, and it is the one where a `user_version` read off
           # the file is worth the most (#542's skew).
+          # A migration's save set it; otherwise this is the file as opened.
+          database.remember_saved_root! unless database.saved_root
           Trace::Db.attach(span, database)
           database
         rescue exception
@@ -1172,9 +1205,12 @@ module Burl
         # file and cannot raise, so every statement below it runs in the
         # order and the condition it ran in before.
         @saves_issued += 1
+        # `#saved_root`, read before the checkpoint (its comment says why).
+        root = live_root?
         prune_checkpoints_if_due!
         prune_consumed_records_if_due!
         with_exclusive_file { |file| rebuild_lean_tail(file) }
+        @saved_root = root
       end
     end
 
@@ -1923,6 +1959,8 @@ module Burl
         # a counter has no business between any two of them. Above the
         # lock it cannot reorder anything, and it cannot raise.
         @compactions_issued += 1
+        # `#saved_root`, read before the lock as `#save` reads it.
+        root = live_root?
         # Two `stat`s rather than the eight PRAGMAs §2 rations, and they
         # are the measurement this span exists for: what the VACUUM gave
         # back. Read here and below rather than through
@@ -1944,6 +1982,7 @@ module Burl
           @db.exec "VACUUM"
           rebuild_lean_tail(file)
         end
+        @saved_root = root
         if start_bytes = before
           span.attributes["burl.db.file_bytes_before"] = start_bytes
           span.attributes["burl.db.file_bytes_after"] = File.size(@path).to_i64
