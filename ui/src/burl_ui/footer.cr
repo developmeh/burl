@@ -825,6 +825,15 @@ module Burl
         notes == 1 ? "1 note" : "#{notes} notes"
       end
 
+      # What a drain the app applied could not take, said after Apply (#376):
+      # both sides reordered the same note, and this file's order stood. The
+      # CLI's sentence (`burl-backend merge`), with its "note(s)", so the
+      # two say one thing (burl-fb, 2026-10-17); the preview already said it
+      # as a row before Apply, and this is the after-the-fact half.
+      def self.import_reorders_declined(source : String, count : Int32) : String
+        "imported #{source}#{SEPARATOR}#{count} note(s) reordered on both sides, this file's order kept"
+      end
+
       # `3 conflicts`, `1 conflict` (#230). `.note_count`'s twin, and
       # written out rather than sharing one pluralise helper for the
       # reason that helper would need a second argument to be worth

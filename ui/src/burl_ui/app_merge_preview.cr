@@ -37,12 +37,13 @@ module Burl
     # the applied result differ from the report shown. This says so when
     # it happens, and it is deliberately narrow about how:
     # `Import::Result` carries `conflict_count`, `nothing_to_do` and
-    # `reorders_declined`, and those three are compared. It does **not**
-    # carry the note and block counts `Import::Report` has, so "it
-    # touched four notes, not three" is a sentence this cannot honestly
-    # say and does not attempt. Widening `Result` to carry them is its
-    # own ticket; inventing a comparison here would be a claim the data
-    # does not support.
+    # `reorders_declined`. The first two are compared with the report's,
+    # and the third is said after Apply however the preview counted it
+    # (#376). It does **not** carry the note and block counts
+    # `Import::Report` has, so "it touched four notes, not three" is a
+    # sentence this cannot honestly say and does not attempt. Widening
+    # `Result` to carry them is its own ticket; inventing a comparison
+    # here would be a claim the data does not support.
     class App
       # 440, not 520: in an 800x450 window a 520-wide panel spans
       # x 340..860 and the CONTEXT column starts at 830, so it overlapped
@@ -129,21 +130,33 @@ module Burl
         previewed = @merge_preview
         result = @db.import_from!(path)
 
-        # Said before the tree is rebuilt, because `#reset_to!` is what
-        # makes the panel go away and this is the sentence that has to
+        # Read before the tree is rebuilt, because `#reset_to!` is what
+        # makes the panel go away and these are the sentences that have to
         # outlive it.
         note = divergence_note(previewed, result)
+        declined = result.reorders_declined
+        source = File.basename(path)
 
         close_merge_preview!
         close_file_browser!
         reset_to!(Notes.new(@db.db), @db)
-        @browse_error = note
+        # Said in the footer, after the rebuild (#376). The divergence note
+        # used to go to `@browse_error` -- the file browser's line -- the
+        # moment that browser was closed, so nobody saw it unless they
+        # opened it again. A declined reorder was not said at all after
+        # Apply, though the preview had shown it as a row. The divergence
+        # comes first: it is the more surprising of the two, and a narrow
+        # window's cut takes the tail (burl-fb, on burl-ff's pass).
+        line = [note, declined > 0 ? Footer.import_reorders_declined(source, declined) : nil].compact
+        say_status!(line.join(Footer::SEPARATOR)) unless line.empty?
         open_conflicts! if result.conflict_count > 0
       end
 
-      # The three fields `Import::Result` and `Import::Report` genuinely
-      # share, compared -- and nothing else. See this class's header for
-      # why the note and block counts are absent rather than forgotten.
+      # Two of the three fields `Import::Result` and `Import::Report`
+      # genuinely share, compared -- and nothing else. The third,
+      # `reorders_declined`, is said after Apply whatever the preview showed
+      # (`#apply_merge_preview!`). See this class's header for why the note
+      # and block counts are absent rather than forgotten.
       private def divergence_note(previewed : Burl::Import::Report?,
                                   result : Burl::Import::Result) : String?
         return nil unless report = previewed
@@ -155,6 +168,24 @@ module Burl
                  "the preview showed #{report.conflict_count}"
         end
         nil
+      end
+
+      # `remote-move:<from>:<before>` (#376): line `from` of the selected
+      # note moved to stand before line `before`, every line keeping its id,
+      # through `Notes#set_body_lines` -- the write `burl_task_move` ends in.
+      # It stands for an agent working beside the window. No gesture here
+      # reorders lines (`Blocks#reconcile` keeps a line's ordinal), and a
+      # reorder on both sides of a drain is the only way one is declined, so
+      # a scenario runs this on the copy and again at home. A line out of
+      # range is a no-op, for `#script_remote_write!`'s reason.
+      def script_remote_move!(from : Int32, before : Int32) : Nil
+        id = @tree.selected_row.try(&.item.id) || return
+        lines = Burl::Blocks.new(@db.db).of(id).map { |block| {block.stable_id.as(String?), block.text} }
+        return if from < 0 || from >= lines.size || before < 0 || before > lines.size
+        moved = lines.delete_at(from)
+        lines.insert(before < from ? before : before - 1, moved)
+        @notes.set_body_lines(id, lines)
+        reload_from_disk!
       end
 
       def close_merge_preview! : Nil
@@ -220,6 +251,16 @@ module Burl
         @actions["escape"].call if Raygui.button(cancel, "Cancel") != 0
       end
 
+      # One row of the report, cut to the panel's text width with the
+      # footer's ".." (#376). A declined reorder's row -- "the copy reordered
+      # these lines; this order stands", after the note's title -- ran past
+      # the panel into the CONTEXT column, and so would any long title or
+      # line. The kind label stays whole, so a cut row still says what it
+      # is; the title and the text after it are what get cut.
+      private def merge_preview_row(kind : String, text : String, width : Int32) : String
+        Footer.truncate_keeping("  #{kind}  ", text, "", width) { |s| measure_text(s, MENU_FONT_SIZE) }
+      end
+
       # The report, in the order a person reads it: what would change,
       # then how many questions it would ask, then which base it diffed
       # from. Returns the next free row on `#draw_serve_stopped`'s "each
@@ -252,14 +293,14 @@ module Burl
         shown = 0
         report.notes.each do |change|
           break if shown >= MERGE_PREVIEW_MAX_ROWS
-          draw_text("  #{change.kind}  #{change.title}", left, row,
+          draw_text(merge_preview_row(change.kind, change.title, text_w), left, row,
             MENU_FONT_SIZE, Palette.text)
           row += MERGE_PREVIEW_LINE_H
           shown += 1
         end
         report.blocks.each do |change|
           break if shown >= MERGE_PREVIEW_MAX_ROWS
-          draw_text("  #{change.kind}  #{change.note_title}: #{change.preview}",
+          draw_text(merge_preview_row(change.kind, "#{change.note_title}: #{change.preview}", text_w),
             left, row, MENU_FONT_SIZE, Palette.text)
           row += MERGE_PREVIEW_LINE_H
           shown += 1

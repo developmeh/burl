@@ -542,6 +542,7 @@ class Manifest
   getter merge_preview_notes : Int32
   getter merge_preview_blocks : Int32
   getter merge_preview_conflicts : Int32
+  getter merge_preview_declined : Int32
   getter merge_preview_base : String
   # Find-as-you-type's model side: the query the results were run
   # against, the scope chip they ran under, and how many hits came back.
@@ -937,6 +938,7 @@ class Manifest
     @merge_preview_notes = preview.try(&.["notes"].as_i) || 0
     @merge_preview_blocks = preview.try(&.["blocks"].as_i) || 0
     @merge_preview_conflicts = preview.try(&.["conflicts"].as_i) || 0
+    @merge_preview_declined = preview.try(&.["declined"]?.try(&.as_i)) || 0
     @merge_preview_base = preview.try(&.["base"].as_s) || ""
     find = j["find"]?
     @find_query = find.try(&.["query"].as_s) || ""
@@ -4658,6 +4660,15 @@ class Rules
             @manifest.merge_preview_notes == parts[2].to_i &&
             @manifest.merge_preview_blocks == parts[3].to_i &&
             @manifest.merge_preview_conflicts == parts[4].to_i
+        end
+      when "merge_preview_declined"
+        # `merge_preview_declined <n>` (#376): how many reorders the drain
+        # would decline. A scenario that photographs the footer after Apply
+        # asserts this on the frame before it, so a fixture that reordered
+        # nothing cannot pass as a footer that stayed silent.
+        want = parts[1].to_i
+        check "merge_preview_declined: expected #{want}, got #{@manifest.merge_preview_declined}" do
+          @manifest.merge_preview_declined == want
         end
       when "merge_preview_base"
         # The sentence #430's fields are rendered into, asserted as text

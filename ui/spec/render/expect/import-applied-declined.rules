@@ -1,0 +1,6 @@
+# #376: the same drain, applied. The preview said "the copy reordered
+# these lines; this order stands" as a row; after Apply the footer says
+# it in the CLI's words, which burl-fb ruled on 2026-10-17. The fixture
+# firing is import-preview-declined's rule, on the same script.
+mode Tree
+footer_file imported scenario-2.burl - 1 note(s) reordered on both sides, this file's order kept
