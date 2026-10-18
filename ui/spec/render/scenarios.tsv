@@ -6517,6 +6517,16 @@ held-writable-now	down	24	1280x800
 replaced-on-disk-footer	down	4	1280x800
 replaced-on-disk-kept	down,edit-body,type:unsaved words	4	1280x800
 
+# --- Plan 285, BUG A1-A3 (in BUG KEEPEDITS): a notebook not at its path ---
+#
+# Paul's answer to the review on note 666 (2026-10-17): (b). The
+# `.write` holds `frame:1:away`, which renames the open notebook to
+# `<path>.away` before frame 1's update (`ExternalWrite::AWAY`).
+#
+#   not-at-path-footer  "not at its path - put it back to save" in the
+#                       save zone, and no read-only chip
+not-at-path-footer	down	4	1280x800
+
 # **Plan 285, burl-ff's R1: a read-only note takes no attachment.** An
 # archived note (`Retired handoff`, row 7 of `archive-edit-refused`'s
 # world) and a note in a file another program holds both refuse an attach

@@ -221,6 +221,16 @@ module Burl
         rescue ex : Burl::Annotations::Error | Burl::NewerFileRefused | Burl::HeldElsewhereRefused
           @remark_notice = archived_selection? ? archived_remark_notice : "remark not added: #{ex.message} - your text is kept"
           return false
+        rescue Burl::ReplacedRefused
+          # Not a lock, so not "busy" (BUG KEEPEDITS): the replaced footer's
+          # own words, which Paul approved.
+          @remark_notice = "remark not added: #{Footer::REPLACED_ON_DISK} - your text is kept"
+          return false
+        rescue Burl::PathEmptyRefused
+          # Nor this: the words Paul picked for the footer while nothing is
+          # at the notebook's path (the review on BUG A1-A3, note 666).
+          @remark_notice = "remark not added: #{Footer::NOT_AT_PATH} - your text is kept"
+          return false
         rescue SQLite3::Exception
           # burl-ff's F4: another process holding the write lock raised
           # `Burl::WriteRefused` (an SQLite3::Exception) out of here
@@ -247,7 +257,9 @@ module Burl
       end
 
       # Leaving the note, or opening another line's editor: a non-empty
-      # draft is kept for the session, an empty one dropped.
+      # draft is kept for the session, an empty one dropped. Its label is
+      # taken now, off the screen, while its note is the one open: later
+      # the notebook may refuse the read, or be another notebook.
       def park_remark! : Nil
         line = @remark_line || return
         text = @remark_editor.text
@@ -255,8 +267,91 @@ module Burl
           @remark_drafts.delete(line)
         else
           @remark_drafts[line] = text
+          @remark_draft_labels[line] = remark_draft_label(line)
         end
         close_remark_editor!
+      end
+
+      # Each parked draft's `A remark on ...` heading, by line id.
+      @remark_draft_labels = {} of String => String
+
+      # The recovered file this window's remark drafts went to at quit, so
+      # a second keep overwrites it rather than adding one.
+      @remark_recovered_path : String? = nil
+
+      # At quit (plan 285, BUG KEEPEDITS; burl-fb, 2026-10-17): every
+      # remark draft -- the open editor, with the keyboard or without it,
+      # and every one parked by leaving its line -- goes to the recovered
+      # folder. None is committed, since nothing is written until [add] and
+      # a quit is not an [add]. So nothing here touches the notebook, and
+      # nothing waits on its lock or is refused by it.
+      #
+      # Not while the notebook is away: the away file carries them then
+      # (`#keep_unwritten_edits!`), so the quit writes one file, not two.
+      private def keep_remark_drafts! : Nil
+        write_remark_drafts! unless @db.path_empty?
+      end
+
+      private def write_remark_drafts! : Nil
+        entries = remark_draft_entries
+        return if entries.empty?
+        if path = Recovered.write!(@db.path, entries, into: @remark_recovered_path, why: Recovered::Why::Remarks)
+          @remark_recovered_path = path
+        end
+      end
+
+      # Whether any remark draft exists, open or parked. Typing one writes
+      # nothing, so no refused write keeps it while the notebook is away;
+      # `#poll_away!` refreshes the away file while this is true, and the
+      # file is rewritten only when the text changed.
+      private def remark_drafts? : Bool
+        !@remark_line.nil? || !@remark_drafts.empty?
+      end
+
+      # Switching to another notebook (`#reset_to!`): the drafts belong to
+      # the one being left. They go to the recovered folder under its name,
+      # then are dropped, so none is kept under the next notebook's name
+      # (burl-fb's K2).
+      private def leave_remark_drafts! : Nil
+        write_remark_drafts!
+        @remark_drafts.clear
+        @remark_draft_labels.clear
+        @remark_recovered_path = nil
+        close_remark_editor!
+      end
+
+      private def remark_draft_entries : Array(Recovered::Entry)
+        drafts = @remark_drafts.dup
+        if open = @remark_line
+          drafts[open] = @remark_editor.text
+        end
+        drafts.compact_map do |line, text|
+          next if text.strip.empty?
+          Recovered::Entry.new(@remark_draft_labels[line]? || remark_draft_label(line), text)
+        end
+      end
+
+      # `A remark on "Title", under "the line"`, so it can be found again.
+      # The open note's line is read off the screen; a parked draft's line
+      # may be in another note, and is read from the notebook, which may
+      # refuse the read (replaced, or away).
+      private def remark_draft_label(line : String) : String
+        note_id, text = remark_line_place(line) || return "A remark on a line burl could not find (line #{line})"
+        title = @tree.items.find { |note| note.id == note_id }.try(&.title) || "note #{note_id}"
+        text = "#{text[0, 60]}..." if text.size > 60
+        %(A remark on "#{title}", under "#{text}")
+      end
+
+      private def remark_line_place(line : String) : {Int64, String}?
+        if note_id = @body_note_id
+          @body_editor.line_count.times do |row|
+            return {note_id, @body_editor.line(row)} if @body_editor.line_id(row) == line
+          end
+        end
+        block = Burl::Blocks.new(@db.db).find(line) || return nil
+        {block.note_id, block.text}
+      rescue SQLite3::Exception
+        nil
       end
 
       private def close_remark_editor! : Nil

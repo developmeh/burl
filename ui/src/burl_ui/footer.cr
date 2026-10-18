@@ -172,6 +172,12 @@ module Burl
         "replaced on disk - unsaved text kept in #{folder} - reopen to edit"
       end
 
+      # The save zone's line while nothing is at the notebook's path, moved
+      # or deleted. Paul's answer to the review on BUG A1-A3 (note 666),
+      # 2026-10-17: (b), true whether the file was moved or deleted, and it
+      # names the one thing that fixes it.
+      NOT_AT_PATH = "not at its path#{SEPARATOR}put it back to save"
+
       KB = 1024_i64
       MB = 1024_i64 * 1024
       GB = 1024_i64 * 1024 * 1024

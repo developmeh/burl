@@ -862,6 +862,10 @@ module Burl
           # save slot agrees. `Guidance#set` rolls the rows and the rehash
           # back together, so nothing half-applied is left behind.
           @guidance_write_failed = busy?(ex) ? GUIDANCE_NOT_SAVED_BUSY : GUIDANCE_NOT_SAVED_OTHER
+          # Nothing at the notebook's path: the text is kept in the
+          # recovered file from this refusal on, not only at quit (plan
+          # 285, BUG KEEPEDITS).
+          keep_away_edits! if ex.is_a?(Burl::PathEmptyRefused)
           return false
         end
         @guidance_write_failed = nil

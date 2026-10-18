@@ -239,6 +239,11 @@ module Burl
         # A notebook replaced on disk says so ahead of everything, the held
         # count included: it lasts until a reopen (`app_replaced.cr`).
         return replaced_save_text if replaced_on_disk?
+        # Nothing at the notebook's path (Paul, 2026-10-17, the review on BUG
+        # A1-A3): below a replacement, which has a file there, and above
+        # every `waiting N s`, which would count a wait that may never end.
+        # No read-only chip: typing is still accepted, and kept.
+        return Footer::NOT_AT_PATH if notebook_away?
         return Footer.waiting(held_waiting_seconds) if held_elsewhere?
         # The same drawn state for an autosave another process's lock has
         # refused for TORN_READ_SECONDS_BEFORE_NOTICE (plan 285; the
@@ -311,8 +316,14 @@ module Burl
       def footer_file_details : String
         drag_status_text || live_refusal_text || remark_act_hover_text || citation_hover_text || embed_follow_hover_text || unreadable_text || held_notice_text || serve_notice_text || serving_status_text || link_status_text ||
           spans_unreadable_text || tracing_notice_text || external_change_text || Footer.file_details(
-          @db_file_size ? File.basename(@db.path) : nil, @db_file_size, @note_count,
+          file_zone_size ? File.basename(@db.path) : nil, file_zone_size, @note_count,
           @queued_conflicts, @queued_write_conflicts, @remarked_lines, seen_footer_text)
+      end
+
+      # The size the file zone shows: the file's, or while it is not at its
+      # path, the last size it had (`#refresh_db_file_size`).
+      private def file_zone_size : Int64?
+        @db_file_size || (notebook_away? ? @last_db_file_size : nil)
       end
 
       # The zone is showing a refused write (plan 185, frame R7): the text

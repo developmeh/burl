@@ -49,6 +49,9 @@ module Burl
       #   arrives the same way. See `#held_repaint_hint?`.
       # - **A notebook replaced on disk** (plan 285, A1): the footer's
       #   line arrives on a stat, not on input. See `#replaced_repaint_hint?`.
+      # - **A notebook not at its path** (BUG KEEPEDITS): the same, on the
+      #   frame its line appears and the frame it goes. See
+      #   `#away_repaint_hint?`.
       def repaint_hint? : Bool
         return true if saving?
         return true if @frame - @external_change_frame < EXTERNAL_CHANGE_FRAMES
@@ -56,6 +59,7 @@ module Burl
         return true if @tail_autosaver.dirty?
         return true if held_repaint_hint?
         return true if replaced_repaint_hint?
+        return true if away_repaint_hint?
         false
       end
     end

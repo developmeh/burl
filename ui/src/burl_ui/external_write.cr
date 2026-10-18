@@ -41,7 +41,8 @@ module Burl
     # The four tickets above are four different tables, and a hook that
     # only knew how to add a view would serve #543 and leave the others
     # exactly where they are.
-    # The one exception is a rename, which no SQL can make (`REPLACE`).
+    # The exceptions are two renames, which no SQL can make (`REPLACE`,
+    # `AWAY`).
     #
     # ## The correctness condition, which is the whole point
     #
@@ -109,6 +110,7 @@ module Burl
       # its cause.
       def self.write!(path : String, sql : String) : Nil
         return replace!(path) if sql == REPLACE
+        return away!(path) if sql == AWAY
         database = Burl::Database.open(path)
         begin
           database.db.exec(sql)
@@ -119,7 +121,7 @@ module Burl
         STDERR.puts "burl: #{ENV_VAR} could not run #{sql.inspect}: #{ex.message}"
       end
 
-      # The one instruction that is not SQL: `frame:<n>:replace` renames a
+      # An instruction that is not SQL: `frame:<n>:replace` renames a
       # new, empty notebook onto the open one's path, as a sync tool or
       # git does (plan 285, A1). A rename cannot be written as SQL, and
       # "replace" alone is not a statement, so the two cannot be confused.
@@ -131,6 +133,18 @@ module Burl
         File.rename(other, path)
       rescue ex
         STDERR.puts "burl: #{ENV_VAR} could not replace #{path}: #{ex.message}"
+      end
+
+      # `frame:<n>:away` renames the open notebook off its path, so nothing
+      # is there (BUG A1-A3, lane-awaysave; the footer Paul picked on its
+      # review, 2026-10-17). It goes beside, as `<path>.away`, which is
+      # where a person who moved it would look for it.
+      AWAY = "away"
+
+      private def self.away!(path : String) : Nil
+        File.rename(path, "#{path}.away")
+      rescue ex
+        STDERR.puts "burl: #{ENV_VAR} could not move #{path} away: #{ex.message}"
       end
     end
   end

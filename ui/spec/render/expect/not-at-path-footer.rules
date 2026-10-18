@@ -1,0 +1,14 @@
+# Plan 285, BUG A1-A3 (in BUG KEEPEDITS): the open notebook is renamed off
+# its path at frame 1, with nothing typed. Paul's answer to the review on
+# note 666 (2026-10-17): the save zone says "not at its path - put it back
+# to save", and there is no read-only chip, since typing is still
+# accepted and kept.
+#
+# The line appears only once the window has found nothing at the path, so
+# it is also the proof that the file went. The file zone still names the
+# notebook, as burl-66 drew it on note 666, rather than "no file -
+# in-memory".
+mode Tree
+footer_chip nav
+footer_save not at its path - put it back to save
+footer_file scenario.burl - 342.1 KB - 6 notes
