@@ -7246,3 +7246,30 @@ tooltip-last-row-1280	expand-all,tree-hover:200:767,wait:1	4	1280x800
 tooltip-wrapped-500	expand-all,tree-hover:200:107,wait:1	4	500x300
 tooltip-wrapped-last-row-500	expand-all,tree-hover:200:261,wait:1	4	500x300
 tooltip-under-context-500	expand-all,tree-hover:350:107,wait:1	4	500x300
+
+# --- A link that arrives while the notebook is away (plan 285, BUG AWAYREADERS)
+#
+# The notebook is moved off its path at frame 1 (`external/*.write`,
+# KEEPEDITS' `away`), and the link arrives at frame 3 through `os-open:`,
+# the path a Mac takes for both link kinds and Linux's handoff takes for
+# an import link. Away, the notebook is still the one open: an import link
+# says so rather than reaching the picker or a pull into a file that is
+# not there, and a note link it does not hold starts a new burl (Paul's
+# rule 3, 2026-09-25) rather than switching this window. The harness's
+# launcher starts nothing, so the manifest's `launch_requests` is what
+# shows the start was asked for.
+away-import-link	expand-all,frame:3,os-open:burl://import/studio.invalid:7373/tok	4	800x450
+away-note-link	expand-all,frame:3,os-open:burl://note/0de000000000000000000000000000ff	4	800x450
+away-note-link-held	expand-all,frame:3,os-open:burl://note/0de00000000000000000000000000002	4	800x450
+#
+# A switch to another file while away is refused (awaysave's ruling, BUG
+# KEEPEDITS). It held only when the body was dirty, because only then
+# does the outgoing save run, and refuse: with a clean body
+# `#dirty_needs_save?` skipped the save and Open recent switched the
+# window away silently (burl-ff's pass on AWAYREADERS). `a-other.burl` is
+# made, opened and left so that it is in the recent list; the open notebook
+# then goes away at frame 1, which takes its own entry out of the list, so
+# `a-other.burl` is entry 0.
+away-open-recent	make-other:a-other.burl,file-menu,open-database,browse-down,browse-open,file-menu,open-recent,open-recent:1,frame:3,file-menu,open-recent,open-recent:0	4	800x450
+away-open-recent-dirty	make-other:a-other.burl,file-menu,open-database,browse-down,browse-open,file-menu,open-recent,open-recent:1,frame:3,edit-body,type:zz,file-menu,open-recent,open-recent:0	4	800x450
+away-new-database	expand-all,frame:3,new-database,type:fresh,browse-confirm	4	800x450

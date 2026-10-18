@@ -1,0 +1,9 @@
+# File > New database... while the notebook is away, with nothing typed
+# (plan 285, BUG AWAYREADERS; burl-ff's pass): refused, as Open recent is,
+# and the away line said again. On master it created fresh.burl and
+# switched the window to it.
+mode Tree
+footer_file not at its path - put it back to save
+footer_save not at its path - put it back to save
+rows 6
+row 0 title Welcome

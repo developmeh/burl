@@ -170,6 +170,22 @@ module Burl
         @@launcher = DEFAULT_LAUNCHER
       end
 
+      # Every command line this process asked the launcher to start, in
+      # order, as `command arg...`. The render manifest reports it
+      # (`launch_requests`): the harness's launcher starts nothing, and a
+      # frame cannot see a process.
+      @@requested = [] of String
+
+      def self.requested : Array(String)
+        @@requested
+      end
+
+      # `command` with `args`, through the launcher, and recorded.
+      def self.start(command : String, args : Array(String)) : Nil
+        @@requested << ([command] + args).join(' ')
+        @@launcher.call(command, args)
+      end
+
       # Is `target` a URL burl is willing to hand to the OS handler?
       #
       # Asked by the *pointer* as well as by the opener
@@ -264,7 +280,7 @@ module Burl
       # desktop utility is not a reason to take down an editor with an
       # unsaved note in it.
       private def self.launch(target : String) : Bool
-        @@launcher.call(OPEN_COMMAND, [target])
+        start(OPEN_COMMAND, [target])
         true
       rescue ex
         STDERR.puts "burl: could not run #{OPEN_COMMAND} for #{target}: #{ex.message}"

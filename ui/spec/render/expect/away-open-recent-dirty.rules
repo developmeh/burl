@@ -1,0 +1,8 @@
+# The control for away-open-recent: the same Open recent with text typed
+# into the body. It was already refused, by the outgoing save; now the
+# away guard refuses it first, and the typed text is still in the body.
+mode Tree
+footer_save not at its path - put it back to save
+rows 2
+row 0 title Welcome
+body_text zzStart here.
