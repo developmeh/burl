@@ -3971,6 +3971,21 @@ import-preview-link-cursor	edit-body,select-all,clipboard:hello,paste,escape,sav
 # never ran.
 import-preview-cancelled	edit-body,select-all,clipboard:hello,paste,escape,save-as,browse-confirm,edit-body,select-all,clipboard:THEIRS on the train,paste,escape,open-database,browse-down,browse-down,browse-open,edit-body,select-all,clipboard:MINE at the desk,paste,escape,import-copy,browse-down,browse-open,escape	4	1000x700
 
+# --- #376: a drain that declines a reorder says so after Apply ---------
+#
+# `remote-move:<from>:<before>` stands for an agent moving a task line
+# (`burl_task_move`): no gesture in the app reorders lines. It runs on the
+# copy (D A B C) and at home (B C D A), so the drain declines one reorder.
+#
+#   import-preview-declined        the preview, asserting the fixture fired:
+#                                  one declined row, no conflicts
+#   import-applied-declined        after Apply: the footer says what the
+#                                  CLI says (burl-fb, 2026-10-17)
+#   import-applied-declined-narrow the same at 500x300, where it truncates
+import-preview-declined	down,save-as,browse-confirm,down,remote-move:3:0,open-database,browse-down,browse-down,browse-open,down,remote-move:0:4,import-copy,browse-down,browse-open	4	1000x700
+import-applied-declined	down,save-as,browse-confirm,down,remote-move:3:0,open-database,browse-down,browse-down,browse-open,down,remote-move:0:4,import-copy,browse-down,browse-open,merge-preview-apply	4	800x450
+import-applied-declined-narrow	down,save-as,browse-confirm,down,remote-move:3:0,open-database,browse-down,browse-down,browse-open,down,remote-move:0:4,import-copy,browse-down,browse-open,merge-preview-apply	4	500x300
+
 merge-editor-open	edit-body,select-all,clipboard:hello,paste,escape,save-as,browse-confirm,edit-body,select-all,clipboard:THEIRS on the train,paste,escape,open-database,browse-down,browse-down,browse-open,edit-body,select-all,clipboard:MINE at the desk,paste,escape,import-copy,browse-down,browse-open,merge-preview-apply,conflict-edit
 
 # #230: the queue is reachable from the menu, and the footer says it is

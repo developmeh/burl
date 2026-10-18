@@ -1,0 +1,5 @@
+# #376 at 500x300, where the footer's line cannot fit and has to cut
+# cleanly, with the footer's own "..", before the chips (burl-fb approved
+# the frame on 2026-10-17).
+mode Tree
+footer_file imported scenario-2.burl - 1 note(s) reordered o..

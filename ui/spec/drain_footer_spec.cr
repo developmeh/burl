@@ -1,0 +1,129 @@
+require "./spec_helper"
+# Everything, for `App`, on `app_trace_spec.cr`'s precedent.
+require "../src/burl_ui/*"
+
+# Ticket #376 (plan 285's Backlog): a drain that declined a reorder said so
+# in its preview and then nothing once applied, and a preview that the
+# result contradicted put its note in `@browse_error` and closed the
+# browser that shows it. Both now say so in the footer after Apply.
+class Burl::UI::App
+  def df_report : Burl::Import::Report?
+    @merge_preview
+  end
+end
+
+# Moves line `from` to stand before line `before`, keeping every line's
+# id: the write `burl_task_move` ends in (`Notes#set_body_lines`), as an
+# agent working beside the window would make it. No gesture in the app
+# reorders lines (`Blocks#reconcile` keeps a line's ordinal), so this is
+# the only way a declined reorder reaches a drain.
+private def move_line(db : Burl::Database, title : String, from : Int32, before : Int32) : Nil
+  notes = Burl::Notes.new(db.db)
+  note = notes.all.find! { |n| n.title == title }
+  lines = Burl::Blocks.new(db.db).of(note.id).map { |b| {b.stable_id.as(String?), b.text} }
+  moved = lines.delete_at(from)
+  lines.insert(before < from ? before : before - 1, moved)
+  notes.set_body_lines(note.id, lines)
+end
+
+private def with_fork(&)
+  previous = ENV["BURL_UI_SETTINGS"]?
+  with_test_dir do |dir|
+    ENV["BURL_UI_SETTINGS"] = File.join(dir, "settings.json")
+    with_test_db do |home|
+      Burl::Notes.new(home.db).create(nil, "Errands", "(A) one\n(B) two\n(C) three", format: "todotxt")
+      home.save
+      copy_path = File.join(dir, "copy.burl")
+      home.publish_copy_to(copy_path)
+      yield home, copy_path
+    end
+  ensure
+    previous ? (ENV["BURL_UI_SETTINGS"] = previous) : ENV.delete("BURL_UI_SETTINGS")
+  end
+end
+
+private def on_copy(path : String, &)
+  copy = Burl::Database.open(path)
+  begin
+    yield copy
+    copy.save
+  ensure
+    copy.close
+  end
+end
+
+describe "App#apply_merge_preview! when the drain declined a reorder (#376)" do
+  it "says so in the footer, in the CLI's words" do
+    with_fork do |home, copy_path|
+      on_copy(copy_path) { |copy| move_line(copy, "Errands", 2, 0) } # C A B
+      move_line(home, "Errands", 0, 2)                               # B A C
+      home.save
+      app = Burl::UI::App.new(Burl::Notes.new(home.db), home)
+      app.preview_copy!(copy_path)
+      report = app.df_report.not_nil!
+      # The fixture fired: the preview names exactly one declined reorder.
+      report.blocks.count(&.kind.==("declined")).should eq(1)
+      report.conflict_count.should eq(0)
+
+      app.apply_merge_preview!
+      app.footer_file_details.should eq("imported copy.burl - 1 note(s) reordered on both sides, this file's order kept")
+    end
+  end
+
+  it "says nothing of the kind for a drain that declined nothing (the absence control)" do
+    with_fork do |home, copy_path|
+      on_copy(copy_path) { |copy| move_line(copy, "Errands", 2, 0) }
+      app = Burl::UI::App.new(Burl::Notes.new(home.db), home)
+      app.preview_copy!(copy_path)
+      app.df_report.not_nil!.blocks.count(&.kind.==("declined")).should eq(0)
+      app.apply_merge_preview!
+      app.footer_file_details.should_not contain("imported")
+    end
+  end
+end
+
+describe "App#apply_merge_preview! when the result contradicts the preview" do
+  it "says so in the footer, not in a browser it has just closed" do
+    with_fork do |home, copy_path|
+      on_copy(copy_path) { |copy| move_line(copy, "Errands", 2, 0) }
+      app = Burl::UI::App.new(Burl::Notes.new(home.db), home)
+      app.preview_copy!(copy_path)
+      app.df_report.not_nil!.nothing_to_do.should be_false
+      home.import_from!(copy_path) # drained by something else meanwhile
+      app.apply_merge_preview!
+      app.footer_file_details.should eq("the copy was drained by something else before this applied")
+    end
+  end
+end
+
+# burl-ff's pass on 6c592e8a: with both, the width cut on a narrow window
+# kept the declined line and dropped the divergence, the more surprising
+# fact. burl-fb ruled the divergence goes first.
+private def set_line(db : Burl::Database, title : String, row : Int32, text : String) : Nil
+  note = Burl::Notes.new(db.db).all.find! { |n| n.title == title }
+  Burl::Blocks.new(db.db).set_text(Burl::Blocks.new(db.db).of(note.id)[row].stable_id, text)
+end
+
+describe "App#apply_merge_preview! when the drain both declines a reorder and contradicts the preview" do
+  it "says the contradiction first, so a narrow footer keeps it" do
+    with_fork do |home, copy_path|
+      on_copy(copy_path) { |copy| move_line(copy, "Errands", 2, 0) }
+      move_line(home, "Errands", 0, 2)
+      home.save
+      app = Burl::UI::App.new(Burl::Notes.new(home.db), home)
+      app.preview_copy!(copy_path)
+      report = app.df_report.not_nil!
+      report.blocks.count(&.kind.==("declined")).should eq(1)
+      report.conflict_count.should eq(0)
+      # The same line edited on both sides after the preview, so the drain
+      # meets a conflict the preview did not show.
+      on_copy(copy_path) { |copy| set_line(copy, "Errands", 1, "(A) one, theirs") }
+      set_line(home, "Errands", 1, "(A) one, mine")
+
+      app.apply_merge_preview!
+      app.footer_file_details.should eq(
+        "applied with 1 conflict(s); the preview showed 0 - " \
+        "imported copy.burl - 1 note(s) reordered on both sides, this file's order kept")
+    end
+  end
+end

@@ -95,6 +95,9 @@ module Burl
               j.field "notes", report.notes.size
               j.field "blocks", report.blocks.size
               j.field "conflicts", report.conflict_count
+              # #376: the rows that say a reorder was declined, so a rule can
+              # check the fixture made one before the frame it photographs.
+              j.field "declined", report.blocks.count(&.kind.==("declined"))
               j.field "base", base_line(report)
             end
           end

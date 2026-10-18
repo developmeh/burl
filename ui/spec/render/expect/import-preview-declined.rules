@@ -1,0 +1,9 @@
+# #376: the fixture behind import-applied-declined, photographed at the
+# preview. An agent reordered the same note on the copy and at home
+# (`remote-move:`), so the drain would decline one reorder and queue no
+# conflict. Without this, a seed that moved nothing would leave the
+# footer silent for the wrong reason, and the applied scenario would
+# still pass on a rule that only looked for silence.
+mode MergePreview
+merge_preview scenario-2.burl 0 1 0
+merge_preview_declined 1
