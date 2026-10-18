@@ -3,3 +3,6 @@ mode EditGuidance
 rows 6
 selected 1
 guidance_edit ## Examples\n- Keep examples runnable.\n- Prefer the shortest one.\n\nA **green** suite is *not* evidence.
+# The paste leaves the caret at the end of the paragraph, on the last
+# of 8 rows, and the box follows it (BUG PASTEFOLLOW, note 798).
+guidance_scroll 3 8 5

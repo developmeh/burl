@@ -6038,11 +6038,23 @@ module Burl
       #
       # `Mode::EditBody` is listed here so this method means "paste
       # wherever the caret is" rather than "paste, except in the one
-      # place it already worked". `#update_edit_body`'s own Ctrl+V still
-      # calls `@body_editor.paste` directly; both land on the identical
-      # `TextEditor#paste`, so routing that chord through this table
-      # entry too is a one-line follow-up rather than a behaviour
-      # change, and it belongs in a diff that owns `app_body.cr`.
+      # place it already worked". Every editor's Ctrl+V reaches it
+      # through `@actions["paste"]` (`#update_editor_chords`), and so
+      # does a scripted `paste` step.
+      #
+      # **A paste shows the caret, in the body, the box and a remark, by
+      # either route** (BUG PASTEFOLLOW, note 798). Measured on a real
+      # display: a real Ctrl+V in the guidance box followed the caret,
+      # because `#update_editor_input` follows on any frame that changed
+      # the text, but the scripted step skips that frame and left the box
+      # where it was. A remark editor had the same gap (plan 285's
+      # backlog). In the body, after a wheel scroll, typing brought the
+      # view back to the caret and a paste did not: `Scrollbar#follow`
+      # re-arms only when the caret changes visual row, and a short paste
+      # leaves it on the same one. The box and a remark follow their carets
+      # here, where both routes meet. The body follows any edit, a paste
+      # among them, in `#follow_body_edit!` and in `#run_script`'s
+      # per-step compare, because cut, undo and Backspace had the same bug.
       #
       # A new arm joins one of two families. A multi-line editor (a
       # `TextEditor`) takes the whole clipboard through its own `#paste`;
@@ -6056,12 +6068,20 @@ module Burl
         # The pairs editor's field while it is open (#285), the body
         # otherwise -- the same second question `#type_char`'s arm asks.
         when Mode::EditBody
-          todo_pairs_panel_open? ? todo_pairs_paste! : @body_editor.paste
-        when Mode::EditGuidance then @guidance_editor.paste
-        when Mode::EditRemark   then @remark_editor.paste
-        when Mode::Find         then find_paste!
-        when Mode::Search       then search_paste!
-        when Mode::Rename       then rename_paste!
+          if todo_pairs_panel_open?
+            todo_pairs_paste!
+          else
+            @body_editor.paste
+          end
+        when Mode::EditGuidance
+          @guidance_editor.paste
+          follow_guidance_caret!
+        when Mode::EditRemark
+          @remark_editor.paste
+          follow_remark_caret!
+        when Mode::Find   then find_paste!
+        when Mode::Search then search_paste!
+        when Mode::Rename then rename_paste!
           # #188. The hex field had no paste at all before it -- the
           # editor's Ctrl guard existed only to stop a Ctrl+V typing a
           # `v` into it -- and transcribing a scheme is exactly the

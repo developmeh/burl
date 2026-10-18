@@ -1,8 +1,10 @@
 # BUG GUIDEBAR, the view: the same box, read rather than edited. The
 # view draws the editor's bar in the same place (754, Q2), and the note
-# bar starts below the box as it does there.
+# bar starts below the box as it does there. The box is where the
+# paste left it, following the caret to the last rule (BUG PASTEFOLLOW):
+# leaving the editor keeps the offset.
 mode Tree
-guidance_scroll 0 18 10
+guidance_scroll 8 18 10
 region body.guidance 416 10 624 260
 region body.guidance.scrollbar 1046 34 6 232
 region body.scrollbar 1046 278 6 498
