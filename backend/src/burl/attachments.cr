@@ -520,6 +520,33 @@ module Burl
       rows(LIST_SQL, note_id)
     end
 
+    # `LIST_SQL`'s three shapes for every note, bound at or after `at`, a
+    # `created_at` value (BUG STRANDATTACH). At, not after: a save and an
+    # attach in one millisecond count as unsaved, which errs wide.
+    ADDED_SINCE_SQL = <<-SQL
+      SELECT 'sqlar' AS kind, note_id, filename, mime_type AS mime, sz AS size,
+             created_at, NULL AS file_id, NULL AS shortcut_id, NULL AS external_path,
+             'present' AS presence
+      FROM sqlar WHERE created_at >= :at
+      UNION ALL
+      SELECT 'chunked', nf.note_id, f.name_hint, f.mime, f.size_raw,
+             nf.created_at, f.id, NULL, NULL, 'present'
+      FROM note_files nf JOIN files f ON f.id = nf.file_id
+      WHERE nf.created_at >= :at
+      UNION ALL
+      SELECT 'shortcut', note_id, filename, NULL, NULL,
+             created_at, NULL, id, external_path, 'present'
+      FROM shortcuts WHERE created_at >= :at
+      ORDER BY note_id, filename
+      SQL
+
+    # Every attachment, of any note, bound to it at or after `at`: what a
+    # notebook moved away before its next save holds only in the old WAL
+    # (`Database#saved_at`).
+    def added_since(at : String) : Array(Attachment)
+      rows(ADDED_SINCE_SQL, at)
+    end
+
     # The original bytes of an embedded attachment, decompressed.
     #
     # Raises `NotEmbeddedError` for a `Shortcut` rather than returning nil:
