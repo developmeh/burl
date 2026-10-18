@@ -61,11 +61,16 @@ module Burl
       # reaches the network.
       @disc_for_freeze = false
 
-      # Whether the live listing was built knowing this machine's host
-      # key. A machine that has never served has none until something
-      # mints it: this window's Start, another window's, or
-      # `burl-backend serve` (`#restart_discovery!`).
-      @disc_knew_own = false
+      # The fingerprint the live listing was built to hide, nil when the
+      # machine had no host key yet. Something can mint or replace the
+      # key while the panel is open: this window's Start, another
+      # window's, or `burl-backend serve` (`#restart_discovery!`).
+      @disc_own : String? = nil
+
+      # The key file's device, inode, mtime and size when it was last read,
+      # or nil when there was no file. `#restart_discovery!` re-reads the
+      # key only when this changes.
+      @disc_key_stamp : Tuple(UInt64, UInt64, Int64, Int64, Int64)? = nil
 
       # Where each row was drawn last frame, with the address a click on it
       # fills. Read by `#update_serve` on the next frame's release edge.
@@ -143,8 +148,8 @@ module Burl
       # the one key, so another window's server is hidden too.
       private def new_discovery_source : Burl::Discovery::Listing::Source
         return first_look_fake unless @discovery_live
-        own = own_host_fingerprint
-        @disc_knew_own = !own.nil?
+        @disc_key_stamp = disc_key_stamp
+        own = @disc_own = own_host_fingerprint
         if build = @disc_live_listing
           return build.call(own)
         end
@@ -167,22 +172,37 @@ module Burl
         nil
       end
 
-      # A listing takes this machine's fingerprint once, at construction,
-      # and the fingerprint changes only when a machine with no host key
-      # mints one. Then the open panel's listing is replaced, at the cost
+      # A listing takes this machine's fingerprint once, at construction.
+      # When a key is minted on a machine that had none, or replaced by
+      # a different one, the open panel's listing is replaced, at the cost
       # of one fresh look, rather than list this machine's own server.
       #
       # Run every frame as well as on this window's Start and Stop,
-      # because the key may be minted by another process while the panel
-      # is open: `burl-backend serve` or a second window (BUG DISCLOOSE).
-      # Until a key can be read this costs one `File.exists?` and keeps
-      # the listing; once the listing knows the key it returns at once.
+      # because another process can write the key while the panel is
+      # open: `burl-backend serve` or a second window (BUG DISCLOOSE,
+      # BUG DISCKEY). A frame costs one `stat`; the key is read only when
+      # the file's device, inode, mtime or size moved. The size is there
+      # because `HostKey.load` truncates and then writes in place: a frame
+      # between the two reads an empty file, and the write usually lands
+      # in the same mtime tick. A key file that is gone or unreadable
+      # keeps the listing, because a server started under the old key
+      # still holds it in memory.
       def restart_discovery! : Nil
         return unless @disc_source && @discovery_live
-        return if @disc_for_freeze || @disc_knew_own
-        return unless own_host_fingerprint
+        return if @disc_for_freeze
+        stamp = disc_key_stamp
+        return if stamp == @disc_key_stamp
+        @disc_key_stamp = stamp
+        own = own_host_fingerprint
+        return if own.nil? || own == @disc_own
         close_discovery!
         @disc_source = new_discovery_source
+      end
+
+      private def disc_key_stamp : Tuple(UInt64, UInt64, Int64, Int64, Int64)?
+        return nil unless LibC.stat(Burl::Serve::HostKey.path, out stat).zero?
+        mtime = {% if flag?(:darwin) %} stat.st_mtimespec {% else %} stat.st_mtim {% end %}
+        {stat.st_dev.to_u64, stat.st_ino.to_u64, mtime.tv_sec.to_i64, mtime.tv_nsec.to_i64, stat.st_size.to_i64}
       end
 
       # The listing's work at the top of every frame: close it if the

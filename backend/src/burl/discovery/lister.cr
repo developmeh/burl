@@ -127,6 +127,11 @@ module Burl
       # The lookup inside `HTTP::Client` is a blocking getaddrinfo, so a
       # recent host recorded by name can hold its thread for seconds. That
       # is why the UI launches a lister off the frame's thread (`launch:`).
+      # It holds up only its own probe: crystal 1.21 makes the call inside
+      # `Fiber.syscall`, and the runtime's monitor moves the context's
+      # other fibers to another thread within about 10 ms. Measured with a
+      # 6 s lookup, the other rows still answered in 10 ms (BUG DISCKEY,
+      # note 794).
       def self.http_probe(recent : Recent, timeout : Time::Span) : Bool
         client = HTTP::Client.new(recent.host, recent.port.to_i)
         client.connect_timeout = timeout
