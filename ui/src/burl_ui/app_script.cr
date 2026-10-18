@@ -459,8 +459,9 @@ module Burl
         false
       end
 
-      # The three `tree-*` steps described in `#run_script_step`, apart
-      # from it so that method stays under the complexity ceiling.
+      # The `tree-*` pointer steps (`#run_script_step` describes the press,
+      # hold and release; `tree-hover:` is below), apart from it so that
+      # method stays under the complexity ceiling.
       # Returns whether `step` was one of them.
       private def run_tree_press_step?(step : String) : Bool
         if step.starts_with?("tree-press:")
@@ -471,6 +472,11 @@ module Burl
           tree_press_held!(x_s.to_i, y_s.to_i, @elapsed + after_s.to_f)
         elsif step.starts_with?("tree-release:")
           tree_press_released!(@elapsed + step[13..].to_f)
+        elsif step.starts_with?("tree-hover:")
+          # "tree-hover:x:y" -- the pointer resting at (x, y) for every frame
+          # after, for the tree tooltip (BUG TOOLTIP). `wait:` is how long.
+          x_s, y_s = step[11..].split(':')
+          pin_tree_pointer!(x_s.to_i, y_s.to_i)
         else
           return false
         end
@@ -983,11 +989,13 @@ module Burl
           # ...and the open note's dwell (plan 409 slice 4), so a scenario
           # can stay on a note long enough for its leave to count.
           @seen_dwell.tick(seconds)
+          # ...and the tree tooltip's wait, for a `tree-hover:` pointer.
+          wait_tree_tooltip(seconds)
           return
         end
         unless action = @actions[step]?
           STDERR.puts "burl: unknown script action #{step.inspect}"
-          STDERR.puts "  known actions: #{known_action_names.join(", ")}, or click:x:y / pointer:x:y / right-click:x:y / add-cursor:x:y / select:x1:y1:x2:y2 / drag:x1:y1:x2:y2 / drag-hover:x1:y1:x2:y2 / tree-press:x:y / tree-move:x:y:after / tree-release:after / tree-wheel:notches / split-drag:x / context-split-drag:width / type:text / clipboard:text / wait:seconds / hold:job / release:job / attach:path / remove-attachment:n / remote-write:row:text / remote-line:id[:text] / annotate:row:text / line-hover:row / remark-toggle:row / remark-begin:row / remark-plus:row / remark-commit / remark-cancel / remote-delete:row"
+          STDERR.puts "  known actions: #{known_action_names.join(", ")}, or click:x:y / pointer:x:y / right-click:x:y / add-cursor:x:y / select:x1:y1:x2:y2 / drag:x1:y1:x2:y2 / drag-hover:x1:y1:x2:y2 / tree-press:x:y / tree-move:x:y:after / tree-release:after / tree-hover:x:y / tree-wheel:notches / split-drag:x / context-split-drag:width / type:text / clipboard:text / wait:seconds / hold:job / release:job / attach:path / remove-attachment:n / remote-write:row:text / remote-line:id[:text] / annotate:row:text / line-hover:row / remark-toggle:row / remark-begin:row / remark-plus:row / remark-commit / remark-cancel / remote-delete:row"
           Raylib.close_window
           @db.close
           exit 2

@@ -7204,3 +7204,26 @@ notebar-short	expand-all,down,down,down	4	1280x800
 # the box.
 guidancebar-editing	expand-all,down,toggle-guidance-box,edit-guidance,select-all,clipboard:- Rule 1: name the ticket.\n- Rule 2: quote the source.\n- Rule 3: measure then claim.\n- Rule 4: one change a commit.\n- Rule 5: keep examples runnable.\n- Rule 6: prefer the shortest one.\n- Rule 7: read the verdict off a file.\n- Rule 8: kill by pid.\n- Rule 9: rules before goldens.\n- Rule 10: predict the movers.\n- Rule 11: a green suite is not proof.\n- Rule 12: mutate the source.\n- Rule 13: label every number.\n- Rule 14: date every record.\n- Rule 15: clean up after yourself.\n- Rule 16: ask before pushing a tag.\n- Rule 17: say what was left undone.\n- Rule 18: stop at the AC.,paste	4	1280x800
 guidancebar-reading	expand-all,down,toggle-guidance-box,edit-guidance,select-all,clipboard:- Rule 1: name the ticket.\n- Rule 2: quote the source.\n- Rule 3: measure then claim.\n- Rule 4: one change a commit.\n- Rule 5: keep examples runnable.\n- Rule 6: prefer the shortest one.\n- Rule 7: read the verdict off a file.\n- Rule 8: kill by pid.\n- Rule 9: rules before goldens.\n- Rule 10: predict the movers.\n- Rule 11: a green suite is not proof.\n- Rule 12: mutate the source.\n- Rule 13: label every number.\n- Rule 14: date every record.\n- Rule 15: clean up after yourself.\n- Rule 16: ask before pushing a tag.\n- Rule 17: say what was left undone.\n- Rule 18: stop at the AC.,paste,escape,accept-guidance	4	1280x800
+
+# --- The tree row tooltip (plan 285, BUG TOOLTIP) ----------------------
+#
+# Paul's rulings and the frames these scenarios reproduce are on burl.burl
+# note 813, *Revision 1*: a note's whole title drawn in a box over its row
+# once the pointer has rested there for 1 s, wrapped when it is wider than
+# the window, moved left and up to stay 4 px inside. `tree-hover:x:y` pins
+# the pointer and `wait:` is the rest, because a script runs before the
+# first frame. The seeds put a medium and a long title in the demo tree,
+# or forty notes after it so a long title lands on the last row.
+#
+# A key, click or wheel turn hides it, and a script step cannot show
+# that: steps call the app's methods, not raylib's input, which is what
+# the tooltip reads for them. The real-display pass covers dismissal.
+tooltip-short-1280	expand-all,tree-hover:90:129,wait:1	4	1280x800
+tooltip-before-delay-1280	expand-all,tree-hover:90:129,wait:0.9	4	1280x800
+tooltip-long-1280	expand-all,tree-hover:200:107,wait:1	4	1280x800
+tooltip-moved-at-once-1280	expand-all,tree-hover:90:129,wait:1,tree-hover:90:85	4	1280x800
+tooltip-hidden-while-renaming-1280	expand-all,tree-hover:90:129,wait:1,rename	4	1280x800
+tooltip-last-row-1280	expand-all,tree-hover:200:767,wait:1	4	1280x800
+tooltip-wrapped-500	expand-all,tree-hover:200:107,wait:1	4	500x300
+tooltip-wrapped-last-row-500	expand-all,tree-hover:200:261,wait:1	4	500x300
+tooltip-under-context-500	expand-all,tree-hover:350:107,wait:1	4	500x300

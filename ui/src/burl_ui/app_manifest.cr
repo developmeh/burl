@@ -164,6 +164,7 @@ module Burl
           end
         end
         j.field "selected", @tree.selected
+        write_tree_tooltip_manifest(j)
         j.field "rows" do
           j.array do
             @drawn_rows.each do |r|

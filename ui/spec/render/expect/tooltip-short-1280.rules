@@ -1,0 +1,9 @@
+# The tree tooltip on a short title (plan 285, BUG TOOLTIP; burl.burl note
+# 813, Revision 1): Paul ruled every row gets one, so "Second root note",
+# which the tree already shows whole, gets the box too, over its row, its
+# text on the row's title.
+mode Tree
+tree_tooltip row 5 at 19 116 140 26
+tree_tooltip lines 1
+tree_tooltip line 0 Second root note
+row 5 rendered_as occluded

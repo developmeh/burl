@@ -1,0 +1,6 @@
+# The control for tooltip-short-1280: the same pointer on the same row,
+# resting 0.9 s and the four captured frames (about 0.97 s), short of the
+# 1 s delay Paul ruled (note 813, item 3). Nothing shows yet.
+mode Tree
+tree_tooltip none
+row 5 rendered_as text

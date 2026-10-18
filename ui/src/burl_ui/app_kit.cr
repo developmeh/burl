@@ -550,6 +550,8 @@ module Burl
           in .tree_pane?    then {0, 0, @tree_pane_width, content_h}
           in .divider?      then {@tree_pane_width - 1, 0, 2, content_h}
           in .context_pane? then {@context_pane_x - 1, 0, @context_pane_width + 1, content_h}
+            # Its own box while one is showing, and no box otherwise.
+          in .tree_tooltip? then @tree_tip_layout.try(&.bounds) || {0, 0, 0, 0}
           end
         RaylibCompose::Rect.new(x, y, w, h)
       end
@@ -573,6 +575,7 @@ module Burl
         in .divider?        then draw_vrule(@tree_pane_width, 0, content_h, Chrome.rule)
         in .body_pane?      then draw_body_surface
         in .context_pane?   then draw_context_pane
+        in .tree_tooltip?   then draw_tree_tooltip
         end
       end
 

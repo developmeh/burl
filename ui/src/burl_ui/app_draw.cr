@@ -447,6 +447,9 @@ module Burl
         # Above all three panes, since a carried row may leave the tree
         # (Open 365); see `#draw_drag_copy`.
         draw_drag_copy
+        # Above all three panes as well: a long title's box runs over the
+        # body and, in a narrow window, the CONTEXT pane (note 813).
+        draw_host_surface(HostSurface::Id::TreeTooltip)
 
         # **These overlays draw after both panes, and the comment that
         # used to sit here explains why they must (#474).** It read:
@@ -604,6 +607,9 @@ module Burl
       # its own scissor. `#draw`'s comment above its call still says why it
       # is a branch rather than an overlay.
       private def draw_tree_pane : Nil
+        # `#draw_tree_column` lays the tree tooltip out; a frame that does
+        # not draw the column has none.
+        forget_tree_tooltip_layout!
         if @mode == Mode::Find
           draw_find_panel
         elsif @mode == Mode::Dictionary
@@ -767,6 +773,8 @@ module Burl
         # fit.
         draw_views_band
         band_h = views_band_h
+        # Before the rows, so each row the box will cover can say so below.
+        tip = lay_out_tree_tooltip!(rows, scroll_offset, band_h)
         rows.each_with_index do |row, i|
           next if i < scroll_offset || i >= scroll_offset + @visible_rows
           y = (i - scroll_offset) * ROW_HEIGHT + TEXT_TOP + band_h
@@ -899,11 +907,13 @@ module Burl
           #
           # (`renaming` is computed above, where the draw branch needs
           # it -- it used to be recomputed here.)
-          rendered_as = if overlay && covers_row?(overlay, y)
-                          # Drawn, then covered by a modal panel: the
-                          # pixels in this band belong to that panel now,
-                          # so the row's own ink/selection-colour rules
-                          # cannot hold and `rules.cr` skips them.
+          rendered_as = if (overlay && covers_row?(overlay, y)) ||
+                           (tip && covers_row?(tip.bounds, y))
+                          # Drawn, then covered by a modal panel or the
+                          # tree tooltip: the pixels in this band belong
+                          # to what covers it now, so the row's own
+                          # ink/selection-colour rules cannot hold and
+                          # `rules.cr` skips them.
                           "occluded"
                         elsif dragging_this_row
                           "drag_outline"

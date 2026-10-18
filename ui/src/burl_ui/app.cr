@@ -5662,6 +5662,9 @@ module Burl
           # and #41's for the link picker being a sub-state of EditBody.
           update_mode_answer
         end
+        # After the dispatch, so a frame no mode's tree handling reached
+        # hides the tree tooltip (app_tree_tooltip.cr).
+        settle_tree_tooltip
 
         # After the mode dispatch, because it describes what a click
         # *would* do and the mode is what decides that (ticket #17):
@@ -6451,6 +6454,7 @@ module Burl
         end
 
         handle_tree_mouse
+        tick_tree_tooltip
 
         # Wheel over the body pane scrolls it in `Tree` mode too: it is a
         # real, readable view now, not a pane that only exists while it

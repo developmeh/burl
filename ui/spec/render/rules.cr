@@ -252,6 +252,10 @@ record Region, name : String, bbox : Array(Int32) do
   end
 end
 
+# The tree row tooltip this frame drew, or none (plan 285, BUG TOOLTIP):
+# the row it belongs to, the lines it wrapped the title into, and its box.
+record TreeTooltipInfo, row : Int32, title : String, lines : Array(String), bbox : Array(Int32)
+
 # The floating panel a frame has up, exactly as it claims to be (#191,
 # #256) -- and with none of the border slack the `Region` of the same
 # name carries.
@@ -299,6 +303,8 @@ class Manifest
   # measure", which for the older ones is the honest answer: they were
   # recorded before anything measured a popup against its window.
   getter overlay : Overlay?
+  # The tree tooltip, or nil for none and for a manifest that predates it.
+  getter tree_tooltip : TreeTooltipInfo?
   getter mode : String
   getter body_lines : Int32
   getter body_text : String
@@ -1145,6 +1151,10 @@ class Manifest
     @overlay = j["overlay"]?.try(&.as_h?).try do |o|
       Overlay.new(name: o["name"].as_s, bbox: o["bbox"].as_a.map(&.as_i))
     end
+    @tree_tooltip = j["tree_tooltip"]?.try(&.as_h?).try do |t|
+      TreeTooltipInfo.new(row: t["row"].as_i, title: t["title"].as_s,
+        lines: t["lines"].as_a.map(&.as_s), bbox: t["bbox"].as_a.map(&.as_i))
+    end
     @rows = j["rows"].as_a.map do |r|
       Row.new(
         index: r["index"].as_i,
@@ -1945,6 +1955,29 @@ class Rules
       end
     end
 
+    # The tree tooltip stays 4 px inside the window and above the floor,
+    # shows its row's whole title unless its last line ends in "...", and
+    # has ink, so a box the manifest reports and the frame did not draw
+    # fails here (note 813, Revision 1). Unconditional, on the overlay
+    # invariant's argument above. Its locals are `tool_`-prefixed for the
+    # capture hazard the row loop's comment describes.
+    if tool_tip = m.tree_tooltip
+      tool_x, tool_y, tool_w, tool_h = tool_tip.bbox
+      check "the tree tooltip stays 4 px inside the window and above the floor " \
+            "(#{tool_tip.bbox}, window #{m.window_w}, content #{m.content_h}px)" do
+        tool_x >= 4 && tool_y >= 4 && tool_x + tool_w <= m.window_w - 4 && tool_y + tool_h <= m.content_h - 4
+      end
+      tool_whole = tool_tip.lines.join(" ") == tool_tip.title || tool_tip.lines.join == tool_tip.title
+      tool_cut = tool_tip.lines.last.ends_with?("...") && tool_tip.title.starts_with?(tool_tip.lines[0])
+      check "the tree tooltip's lines are its row's whole title (#{tool_tip.lines.inspect} for #{tool_tip.title.inspect})" do
+        tool_whole || tool_cut
+      end
+      tool_ratio = f.ink_ratio(tool_x + 1, tool_y + 1, tool_w - 2, tool_h - 2, m.background)
+      check "the tree tooltip has visible text (ink ratio #{tool_ratio.round(4)})" do
+        tool_ratio > 0.01
+      end
+    end
+
     # ...and a menu label has to fit the menu it is a row of (#342).
     #
     # The horizontal twin of the invariant above, and it exists for the
@@ -2538,6 +2571,37 @@ class Rules
               false
             end
           end
+        end
+      when "tree_tooltip"
+        # `tree_tooltip none`, `tree_tooltip row <N> at <x> <y> <w> <h>`,
+        # `tree_tooltip lines <K>`, or `tree_tooltip line <k> <text>` (the
+        # rest of the line, `k` from 0): the tree row tooltip this frame
+        # drew (plan 285, BUG TOOLTIP).
+        tt_tip = @manifest.tree_tooltip
+        tt_got = tt_tip.try { |t| "row #{t.row} at #{t.bbox}, #{t.lines.size} line(s)" } || "none"
+        case parts[1]?
+        when "none"
+          check "expected no tree tooltip, got #{tt_got}" { tt_tip.nil? }
+        when "row"
+          tt_row = parts[2].to_i
+          tt_bbox = parts[4..7].map(&.to_i)
+          check "expected the tree tooltip on row #{tt_row} at #{tt_bbox}, got #{tt_got}" do
+            !tt_tip.nil? && tt_tip.row == tt_row && tt_tip.bbox == tt_bbox
+          end
+        when "lines"
+          tt_count = parts[2].to_i
+          check "expected the tree tooltip in #{tt_count} line(s), got #{tt_got}" do
+            !tt_tip.nil? && tt_tip.lines.size == tt_count
+          end
+        when "line"
+          tt_k = parts[2].to_i
+          tt_want = line.split(' ', 4)[3]? || ""
+          tt_have = tt_tip.try(&.lines[tt_k]?)
+          check "expected tree tooltip line #{tt_k} #{tt_want.inspect}, got #{tt_have.inspect}" do
+            tt_have == tt_want
+          end
+        else
+          check "unknown tree_tooltip expectation #{line.inspect}" { false }
         end
       when "pane_gap_clear"
         # **Nothing reaches the strip between the outline column and the
