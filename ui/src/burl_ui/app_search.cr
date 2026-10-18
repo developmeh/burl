@@ -1718,11 +1718,10 @@ module Burl
                                     w : Int32, h : Int32, focused : Bool) : Nil
         draw_thin_outline(x, y, w, h, focused ? search_border_color : search_rule_color)
         text_y = y + (h - MENU_FONT_SIZE) // 2
-        if focused
-          draw_line_edit(field, x + SEARCH_CHIP_PAD, text_y, MENU_FONT_SIZE)
-        else
-          draw_text(field.text, x + SEARCH_CHIP_PAD, text_y, MENU_FONT_SIZE, Palette.text)
-        end
+        # Scrolled to its caret within the box, focused or not
+        # (lane-lineedits); all three fields are `drawer.search.field`.
+        draw_boxed_line_edit(field, "drawer.search.field", {x, y, w, h}, x + SEARCH_CHIP_PAD, text_y,
+          MENU_FONT_SIZE, marks: focused, color: Palette.text)
       end
     end
   end

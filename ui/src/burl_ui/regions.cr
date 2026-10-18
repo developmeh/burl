@@ -230,6 +230,11 @@ module Burl
         tree
         tree.views
         tree.rename_field
+        tree.rename_field.text
+        tree.rename_field.caret
+        tree.find_field
+        tree.find_field.text
+        tree.find_field.caret
         tree.guidance_mark
         tree.drag_copy
         tree.tooltip
@@ -255,6 +260,9 @@ module Burl
         body.seen_change
         body.results
         body.note_find
+        body.note_find.field
+        body.note_find.field.text
+        body.note_find.field.caret
         body.guidance
         body.guidance.error
         body.guidance.scrollbar
@@ -265,6 +273,9 @@ module Burl
         context.searches
         context.filters
         context.filters.query
+        context.filters.query.field
+        context.filters.query.field.text
+        context.filters.query.field.caret
         context.filters.kinds
         context.filters.chips
         context.filters.scope
@@ -285,6 +296,9 @@ module Burl
         context.todo
         context.todo.priority
         context.todo.field
+        context.todo.pairs_field
+        context.todo.pairs_field.text
+        context.todo.pairs_field.caret
         context.tasks
         divider
         footer
@@ -298,6 +312,9 @@ module Burl
         footer.mode
         drawer
         drawer.search
+        drawer.search.field
+        drawer.search.field.text
+        drawer.search.field.caret
         drawer.filter
         drawer.picker
         empty_state
@@ -306,6 +323,12 @@ module Burl
         panel.help.border
         panel.file_browser
         panel.file_browser.border
+        panel.file_browser.base_field
+        panel.file_browser.base_field.text
+        panel.file_browser.base_field.caret
+        panel.file_browser.name_field
+        panel.file_browser.name_field.text
+        panel.file_browser.name_field.caret
         panel.shader_offer
         panel.guidance_offer
         panel.settings
@@ -313,6 +336,9 @@ module Burl
         panel.settings.changes_row
         panel.theme_editor
         panel.theme_editor.border
+        panel.theme_editor.hex_field
+        panel.theme_editor.hex_field.text
+        panel.theme_editor.hex_field.caret
         panel.conflicts
         panel.conflicts.border
         panel.merge_editor

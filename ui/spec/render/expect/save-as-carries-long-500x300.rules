@@ -2,3 +2,11 @@ mode FileBrowser
 field_text field-season-2026-interviews-and-transcripts
 
 hint copies the whole notebook, including 1,248 open conflicts; 37 shortcuts stay on this machine
+
+# lane-lineedits (plan 285 backlog): the name, wider than its field at
+# 500x300, is drawn scrolled to its caret, inside the field's box.
+region_count panel.file_browser.name_field.caret 1
+region_within panel.file_browser.name_field.caret panel.file_browser.name_field
+region_count panel.file_browser.name_field.text 1
+region_within panel.file_browser.name_field.text panel.file_browser.name_field
+region_ink panel.file_browser.name_field.text

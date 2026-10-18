@@ -172,8 +172,8 @@ module Burl
           bx, by, bw, bh = export_base_rect
           Raylib.draw_rectangle(bx, by, bw, bh, RENAME_FIELD_BG)
           draw_thin_outline(bx, by, bw, bh, find_border_color)
-          draw_line_edit(@export_base_field, bx + 4, by + (bh - MENU_FONT_SIZE) // 2, MENU_FONT_SIZE,
-            caret: @browse_focus == BROWSE_FOCUS_BASE)
+          draw_boxed_line_edit(@export_base_field, "panel.file_browser.base_field", {bx, by, bw, bh},
+            bx + 4, by + (bh - MENU_FONT_SIZE) // 2, MENU_FONT_SIZE, caret: @browse_focus == BROWSE_FOCUS_BASE)
           hint_top += EXPORT_BASE_ROW_H
         end
         _, _, w, _ = file_browser_bounds

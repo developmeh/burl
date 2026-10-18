@@ -468,7 +468,8 @@ module Burl
         Raylib.draw_rectangle(fx, fy, fw, fh, Raylib::WHITE)
         draw_thin_outline(fx, fy, fw, fh, Chrome.ink)
         text_y = fy + (fh - @settings.font_size) // 2
-        draw_line_edit(@note_find_field, fx + 6, text_y, @settings.font_size)
+        draw_boxed_line_edit(@note_find_field, "body.note_find.field", {fx, fy, fw, fh},
+          fx + 6, text_y, @settings.font_size)
         refresh_note_find!
         label = NoteFind.label(@note_find_field.text, @note_find_matches.size, @note_find_current)
         ax, ay, aw, ah = note_find_aa_rect

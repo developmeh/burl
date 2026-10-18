@@ -179,9 +179,10 @@ module Burl
           return draw_context_row(x, y, text, context_text_color)
         end
         right = @window_w - CONTEXT_PAD
-        draw_thin_outline(x + CONTEXT_PAD - 2, y, right - x - CONTEXT_PAD + 2, ROW_HEIGHT,
-          Chrome.border_quiet)
-        draw_line_edit(@view_query_field, x + CONTEXT_PAD, top, CONTEXT_FONT_SIZE)
+        box = {x + CONTEXT_PAD - 2, y, right - x - CONTEXT_PAD + 2, ROW_HEIGHT}
+        draw_thin_outline(*box, Chrome.border_quiet)
+        draw_boxed_line_edit(@view_query_field, "context.filters.query.field", box,
+          x + CONTEXT_PAD, top, CONTEXT_FONT_SIZE)
         text
       end
 

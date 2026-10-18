@@ -332,11 +332,10 @@ module Burl
       TODO_PAIRS_REFUSED     = "not one key:value token"
       TODO_PAIRS_FIELD_H     = 18
       TODO_PAIRS_MESSAGE_H   = TODO_TAG_HEADER_H
-      # A cap the column can show. `LineEdit` has no viewport, so a
-      # token wider than the field would run under the panel's edge;
-      # the field is scissored to its box so that it cannot, and 24 is
-      # wider than any token the format's own extensions produce
-      # (`due:2026-09-01` is 14).
+      # A cap on the token, 24 being wider than any the format's own
+      # extensions produce (`due:2026-09-01` is 14). It does not bound the
+      # width: the field scrolls to its caret within its box
+      # (lane-lineedits), and the scissor round it stays as a backstop.
       TODO_PAIRS_MAX_CHARS = 24
 
       # --- the quadrant control (ticket #325) -------------------------------
@@ -1689,7 +1688,8 @@ module Burl
         text_x = x + 4
         text_y = y + (TODO_PAIRS_FIELD_H - TODO_TAG_FONT_SIZE) // 2
         Raylib.begin_scissor_mode(x, y, w, TODO_PAIRS_FIELD_H)
-        draw_line_edit(@todo_pairs_field, text_x, text_y, TODO_TAG_FONT_SIZE)
+        draw_boxed_line_edit(@todo_pairs_field, "context.todo.pairs_field", {x, y, w, TODO_PAIRS_FIELD_H},
+          text_x, text_y, TODO_TAG_FONT_SIZE)
         if @todo_pairs_field.empty?
           caret_x = line_edit_caret_x(@todo_pairs_field, text_x, TODO_TAG_FONT_SIZE)
           draw_text(TODO_PAIRS_PLACEHOLDER, caret_x + FIND_CARET_W + 4, text_y,
