@@ -3633,15 +3633,16 @@ module Burl
         # and did this session finish adopting the move.
         @db.note_external_change! if version != @db_data_version
         # Another writer may have moved a line an open note embeds (plan
-        # note 188), which `#reload_from_disk!` cannot see when the open
-        # note itself is unchanged; see `StructuredKey`'s last entry.
+        # note 188). The card's layout needs nothing here: a write that
+        # moved a line changed its note's row, so `#reload_from_disk!`
+        # rebuilt the tree's rows, which `#embed_writes_key` names. This
+        # used to bump `@embed_generation` as well, on every commit, the
+        # tail save's included, and so re-laid out every open note, card
+        # or not (BUG REPARSE, note 815).
         # The CONTEXT column's embed rows are on the dangling list's clock,
-        # so they are re-read here too, or a line deleted elsewhere would
+        # so they are re-read here, or a line deleted elsewhere would
         # vanish from the body's card and stay live in LINKS OUT.
-        if version != @db_data_version
-          embeds_moved!
-          refresh_dangling_links!
-        end
+        refresh_dangling_links! if version != @db_data_version
         @db_data_version = version
         @torn_read_since = nil
 
@@ -3737,9 +3738,17 @@ module Burl
         # `@reload_incomplete` is what suspends it, and only for one run
         # (#311). See the paragraph below for why an unfinished reload has
         # to bypass a guard whose whole job is to stop unnecessary ones.
-        if !@reload_incomplete && fresh.sort_by(&.id) == @tree.items.sort_by(&.id)
+        before = @tree.items
+        if !@reload_incomplete && fresh.sort_by(&.id) == before.sort_by(&.id)
+          @notes_moved_ids = Set(Int64).new
           return false
         end
+        # Which notes the other writer changed, so the open note re-lays
+        # out only when it, or a note it embeds, is one of them (BUG
+        # REPARSE, note 815). A retry of an unfinished run cannot tell
+        # (the tree may already hold `fresh`), so it counts as every note.
+        retrying = @reload_incomplete
+        @notes_moved_ids = retrying ? fresh.map(&.id).to_set : moved_note_ids(before, fresh)
 
         # ## Everything past here mutates, and any of it can raise
         #
@@ -3799,10 +3808,11 @@ module Burl
         # drag-to-reparent work found by looking at a golden and noticing
         # the wrong row was blue.
         selected_id = @tree.selected_row.try(&.item.id)
-        # Re-read rather than reusing `fresh`: the flush above may have
-        # written to it, and `flush_body!` re-snapshots the tree from its
-        # own query.
-        @tree.replace_items(@notes.all)
+        # Re-read only after a flush, which may have written to `fresh`
+        # (and `flush_body!` re-snapshots the tree from its own query).
+        # Otherwise `fresh` is what a second read would return, and on a
+        # big notebook the read is the cost: every body, every write.
+        @tree.replace_items(flushed ? @notes.all : fresh)
         @tree.reveal(selected_id) if selected_id
 
         # The body pane, in three cases rather than the two it had
@@ -3833,7 +3843,12 @@ module Burl
         if @mode == Mode::EditBody || @mode == Mode::EditRemark
           reload_body_preserving_caret! unless flushed
         elsif !editing_body?
-          reload_body_from_tree!
+          # A write to another note leaves this one's row equal, and a new
+          # buffer would re-parse and re-lay out all of it for nothing
+          # (BUG REPARSE: twice per outside write, on any note). The
+          # refreshes that read other notes -- dangling links, remarks,
+          # conflicts, seen -- still run in `#adopt_external_change_work!`.
+          reload_body_from_tree! if retrying || open_note_moved?
         end
         drop_remark_for_lost_line! if remark_editing_line && !remark_line_present?
 
@@ -3859,6 +3874,26 @@ module Burl
         # so there is nothing left for a retry to finish (#311).
         @reload_incomplete = false
         true
+      end
+
+      # The notes the last `#adopt_database_rows!` found changed: added,
+      # removed, or any column different. Empty when nothing was. Read by
+      # `#open_note_moved?`.
+      @notes_moved_ids = Set(Int64).new
+
+      private def moved_note_ids(before : Array(Note), fresh : Array(Note)) : Set(Int64)
+        old = before.to_h { |note| {note.id, note} }
+        moved = fresh.reject { |note| old.delete(note.id) == note }.map(&.id).to_set
+        moved.concat(old.keys)
+      end
+
+      # Does the open note need a new buffer? Yes when its row changed,
+      # and when the pane no longer shows the selected note (it was
+      # removed, or nothing was open).
+      private def open_note_moved? : Bool
+        id = @body_note_id
+        return true unless id && @tree.selected_row.try(&.item.id) == id
+        @notes_moved_ids.includes?(id)
       end
 
       # Reload the body pane's state from the tree's current snapshot of

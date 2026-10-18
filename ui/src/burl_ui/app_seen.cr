@@ -40,7 +40,12 @@ module Burl
       # F4b: the changes view is on. Only ever true while the chip is
       # offered (`#changes_chip?`).
       @changes_view = false
-      # Bumped by every refresh, so the reading view's memo can name it.
+      # Bumped by a refresh that changed what the open note's marks draw
+      # from -- the switch, its changes, the view -- so the reading view's
+      # memo can name it. Not by every refresh: one runs for each outside
+      # write, and a bump re-lays out the whole note (BUG REPARSE, note
+      # 815). `@seen_unseen` is left out: it bolds tree titles, and a
+      # first write to another note adds that note to it.
       @seen_generation = 0
       # The diffs, kept by the two versions they compare (`Seen::Memo`), so a
       # refresh re-diffs only notes whose hash moved since the last one.
@@ -61,6 +66,7 @@ module Burl
       # A refused read keeps the last answer: the marks are a hint, and a
       # frame that dropped them for one locked read would flicker.
       def refresh_seen! : Nil
+        before = {@seen_on, @seen_changes, @changes_view}
         seen = Burl::Seen.new(@db.db, @notes, memo: @seen_memo)
         @seen_on = seen.enabled?
         if @seen_on
@@ -73,7 +79,7 @@ module Burl
           @seen_changes = nil
         end
         @changes_view = false unless changes_chip?
-        @seen_generation += 1
+        @seen_generation += 1 if before != {@seen_on, @seen_changes, @changes_view}
       rescue SQLite3::Exception
       end
 
