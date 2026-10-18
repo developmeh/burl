@@ -1,0 +1,10 @@
+# lane-lineedits (plan 285 backlog): the theme hex field takes at most seven
+# characters, `#` and six hex digits, and `#DDDDDD` is the widest of them.
+# This measures that the cap fits the box: the text drawn, and the caret
+# after it, are inside `panel.theme_editor.hex_field`
+# (`App#draw_boxed_line_edit` also scrolls it, though it never needs to).
+region_count panel.theme_editor.hex_field.caret 1
+region_within panel.theme_editor.hex_field.caret panel.theme_editor.hex_field
+region_count panel.theme_editor.hex_field.text 1
+region_within panel.theme_editor.hex_field.text panel.theme_editor.hex_field
+region_ink panel.theme_editor.hex_field.text

@@ -1703,13 +1703,16 @@ module Burl
         # and is the same conditional-declaration rule `empty_state` and
         # `panel.file_browser` already follow. A decoration bound to it simply
         # has nothing to paint on the frames where nobody is renaming.
-        record_region("tree.rename_field", TEXT_X, y - 2, w, ROW_HEIGHT)
+        #
         # The band is taller than the glyphs and starts a pixel above
         # them, which is this row's own geometry rather than the default
         # `#draw_line_edit` uses -- the field is a whole tree row here,
         # not a box drawn around one line of text.
-        draw_line_edit(@rename_field, TEXT_X + 4, y, @settings.font_size,
-          band_y: y - 1, band_h: ROW_HEIGHT - 2)
+        #
+        # Scrolled to its caret within the box (lane-lineedits), which
+        # `#draw_boxed_line_edit` records as `tree.rename_field`.
+        draw_boxed_line_edit(@rename_field, "tree.rename_field", {TEXT_X, y - 2, w, ROW_HEIGHT},
+          TEXT_X + 4, y, @settings.font_size, band_y: y - 1, band_h: ROW_HEIGHT - 2)
       end
 
       # A `RaylibWidgets::LineEdit` on screen: the selection behind the
@@ -1754,6 +1757,36 @@ module Burl
         return unless caret
         Raylib.draw_rectangle(line_edit_caret_x(field, x, font_size), y,
           FIND_CARET_W, font_size, find_caret_color)
+      end
+
+      # A field inside its box, scrolled to its caret, as the Serve and
+      # Tracing fields are (plan 285 backlog, lane-lineedits): the text has
+      # the box's width less the inset `text_x` is in from its left, taken
+      # off both sides. Records the box as `region`, the text drawn as
+      # `<region>.text` and the caret as `<region>.caret`, so a rule can
+      # hold the last two inside the first. `marks: false` draws a field
+      # without the keyboard as plain text in `color`, still scrolled, with
+      # no selection or caret; `caret: false` keeps the selection.
+      private def draw_boxed_line_edit(field : RaylibWidgets::LineEdit, region : String,
+                                       box : {Int32, Int32, Int32, Int32}, text_x : Int32, text_y : Int32,
+                                       font_size : Int32, caret : Bool = true, marks : Bool = true,
+                                       color : Raylib::Color = Chrome.ink,
+                                       band_y : Int32? = nil, band_h : Int32? = nil) : Nil
+        bx, by, bw, bh = box
+        width = bw - 2 * (text_x - bx)
+        record_region(region, bx, by, bw, bh)
+        shown = line_edit_shown(field, width, font_size)
+        shown_w = measure_text(shown, font_size)
+        record_region("#{region}.text", text_x, text_y, shown_w, font_size) if shown_w > 0
+        unless marks
+          draw_text(shown, text_x, text_y, font_size, color)
+          return
+        end
+        draw_line_edit(field, text_x, text_y, font_size, band_y: band_y, band_h: band_h,
+          caret: caret, width: width)
+        return unless caret
+        record_region("#{region}.caret", line_edit_caret_x(field, text_x, font_size), text_y,
+          FIND_CARET_W, font_size)
       end
 
       # The caret's own room inside `width`: the two-pixel gap

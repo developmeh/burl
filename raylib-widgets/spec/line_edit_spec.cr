@@ -375,4 +375,78 @@ describe RaylibWidgets::LineEdit do
       f.shown_text(55) { |s| measure.call(s) }.should eq "abcde"
     end
   end
+
+  # burl-ff's pass on lane-lineedits: the view was found one character at a
+  # time, measuring a substring each step, so a pasted 100,000-character
+  # line in an uncapped field (note-find, a view's query) cost about 10^10
+  # glyph measures on one frame. The predicate: placing the view and cutting
+  # the shown text over a line that long costs at most `MEASURE_BOUND`
+  # measures in each direction a caret can jump.
+  describe "the view of a very long line" do
+    long = "a" * 100_000
+    width = 300
+
+    it "is placed with a bounded number of measures, wherever the caret jumps" do
+      f = RaylibWidgets::LineEdit.new(long)
+      measures = 0
+      count = ->(s : String) { measures += 1; s.size * 10 }
+      [-> { }, -> { f.move_home }, -> { f.move_to(50_000) }, -> { f.move_end }].each do |jump|
+        jump.call
+        measures = 0
+        f.scroll_to_caret(width) { |s| count.call(s) }
+        f.shown_text(width) { |s| count.call(s) }
+        measures.should be <= MEASURE_BOUND
+      end
+    end
+
+    it "lands where the one-character-at-a-time search landed, for any widths" do
+      rng = Random.new(42)
+      500.times do
+        text = String.build { |io| rng.rand(1..60).times { io << "ilmwW. "[rng.rand(7)] } }
+        widths = {'i' => 4, 'l' => 5, 'm' => 13, 'w' => 12, 'W' => 16, '.' => 4, ' ' => 5}
+        measure = ->(s : String) { s.chars.sum { |c| widths[c] } }
+        box = rng.rand(10..120)
+        f = RaylibWidgets::LineEdit.new(text)
+        reference = ReferenceView.new
+        rng.rand(1..6).times do
+          f.move_to(rng.rand(0..text.size)) if rng.rand(2) == 0
+          got = f.scroll_to_caret(box) { |s| measure.call(s) }
+          want = reference.scroll(text, f.caret, box, measure)
+          got.should eq want
+          f.shown_text(box) { |s| measure.call(s) }.should eq reference.shown(text, box, measure)
+        end
+      end
+    end
+  end
+end
+
+# Three passes, one for each direction a caret can jump plus the cut:
+# a binary search over 100,000 characters is about 17 measures, so each
+# call is a few dozen. One character at a time was about 100,000.
+MEASURE_BOUND = 200
+
+# The one-character-at-a-time view as lane-lineedits wrote it (42ee737e),
+# kept here as the reference the faster search must agree with.
+private class ReferenceView
+  @start = 0
+
+  def scroll(text : String, caret : Int32, width : Int32, measure : String -> Int32) : Int32
+    @start = @start.clamp(0, caret)
+    while @start < caret && measure.call(text[@start...caret]) > width
+      @start += 1
+    end
+    while @start > 0 && measure.call(text[(@start - 1)..]) <= width
+      @start -= 1
+    end
+    @start
+  end
+
+  def shown(text : String, width : Int32, measure : String -> Int32) : String
+    start = @start.clamp(0, text.size)
+    stop = text.size
+    while stop > start && measure.call(text[start...stop]) > width
+      stop -= 1
+    end
+    text[start...stop]
+  end
 end

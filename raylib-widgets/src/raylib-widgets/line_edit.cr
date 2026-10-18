@@ -225,13 +225,22 @@ module RaylibWidgets
     # still fit one character earlier. Without it, deleting the tail of a
     # scrolled field leaves empty box on the right and text hidden on the
     # left.
+    #
+    # Each step is a binary search, because a substring only grows wider as
+    # it gains characters: a pasted 100,000-character line takes about
+    # seventeen measures where a character at a time took 100,000, each of
+    # a long substring (burl-ff's pass on lane-lineedits). It lands where
+    # the character-at-a-time search did, which line_edit_spec.cr checks.
     def scroll_to_caret(width : Int32, & : String -> Int32) : Int32
       @view_start = @view_start.clamp(0, @caret)
-      while @view_start < @caret && yield(@text[@view_start...@caret]) > width
-        @view_start += 1
+      if @view_start < @caret && yield(@text[@view_start...@caret]) > width
+        # The least later start whose text up to the caret fits; the caret
+        # itself always does.
+        @view_start = least(@view_start + 1, @caret) { |s| yield(@text[s...@caret]) <= width }
       end
-      while @view_start > 0 && yield(@text[(@view_start - 1)..]) <= width
-        @view_start -= 1
+      if @view_start > 0 && yield(@text[(@view_start - 1)..]) <= width
+        # The least start, one or more characters back, whose tail fits.
+        @view_start = least(0, @view_start - 1) { |s| yield(@text[s..]) <= width }
       end
       @view_start
     end
@@ -240,11 +249,24 @@ module RaylibWidgets
     # whole character, for a drawer to draw in place of `#text`.
     def shown_text(width : Int32, & : String -> Int32) : String
       start = @view_start.clamp(0, @text.size)
-      stop = @text.size
-      while stop > start && yield(@text[start...stop]) > width
-        stop -= 1
+      # By the same search: the least end past `start` that does not fit,
+      # less one, with one past the text standing for "everything fits".
+      over = least(start + 1, @text.size + 1) { |stop| stop > @text.size || yield(@text[start...stop]) > width }
+      @text[start...(over - 1)]
+    end
+
+    # The least `i` in `lo..hi` for which the block holds, given that it
+    # holds at `hi` and, once it holds, holds for every larger `i`.
+    private def least(lo : Int32, hi : Int32, & : Int32 -> Bool) : Int32
+      while lo < hi
+        mid = lo + (hi - lo) // 2
+        if yield(mid)
+          hi = mid
+        else
+          lo = mid + 1
+        end
       end
-      @text[start...stop]
+      lo
     end
 
     # Backspace. Deletes the selection when there is one -- deleting

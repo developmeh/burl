@@ -7246,3 +7246,19 @@ tooltip-last-row-1280	expand-all,tree-hover:200:767,wait:1	4	1280x800
 tooltip-wrapped-500	expand-all,tree-hover:200:107,wait:1	4	500x300
 tooltip-wrapped-last-row-500	expand-all,tree-hover:200:261,wait:1	4	500x300
 tooltip-under-context-500	expand-all,tree-hover:350:107,wait:1	4	500x300
+
+# lane-lineedits (plan 285 backlog, burl-3a's sweep): every single-line field
+# keeps text longer than its box, and its caret, inside the box, scrolled to
+# the caret, as the Serve and Tracing fields already did. One scenario per
+# field, each typing text wider than its box with the field still focused;
+# the export browser's Name field is held by save-as-carries-long-500x300.
+# The theme hex field takes seven hex characters, and #DDDDDD is the widest
+# of them: its scenario measures that the cap fits the box.
+find-query-long	find,type:the-quick-brown-fox-jumps-over-the-lazy-dog-and-keeps-running-past-the-end
+rename-long-in-progress	expand-all,down,rename,type:the-quick-brown-fox-jumps-over-the-lazy-dog-and-keeps-running-past-the-end
+note-find-long	expand-all,down,down,down,note-find,type:the-quick-brown-fox-jumps-over-the-lazy-dog-and-keeps-running-past-the-end
+search-query-long	search,type:the-quick-brown-fox-jumps-over-the-lazy-dog-and-keeps-running-past-the-end
+export-html-base-long	export-html,browse-links-absolute,browse-focus-next,browse-focus-next,type:https://studio-workstation-in-the-back-office.example.internal/burl/exports/
+views-query-long	search,type:burl,search-submit,search-keep,escape,click:60:18,click:650:60,type:the-quick-brown-fox-jumps-over-the-lazy-dog-and-keeps-running-past-the-end
+todo-pairs-long	expand-all,down,down,down,down,down,edit-body,select-all,clipboard:(A) Call Mom @phone +family due:2026-09-01 rec:1m\nRead https://example.com t:2026-09-05\nx 2026-08-22 pri:A Email the list +burl due:2026-09-01 rec:1m id:7 t:2026-09-05,paste,todo-pairs-toggle,type:key:WWWWWWWWWWWWWWWWWWWW
+theme-hex-widest	expand-all,down,down,edit-body,clipboard:# Heading\n\nA line with **strong** and *emphasis* and a [[Getting started]] link.\n\n- a bullet\n\n```crystal\n# a comment\ndef greet\n  puts "hi"\nend\n```,paste,escape,settings,theme-editor,theme-slot:13,type:#DDDDDD

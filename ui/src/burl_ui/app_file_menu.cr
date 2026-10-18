@@ -2362,8 +2362,8 @@ module Burl
           file_browser_label_color)
         Raylib.draw_rectangle(fx, fy, fw, fh, RENAME_FIELD_BG)
         draw_thin_outline(fx, fy, fw, fh, find_border_color)
-        draw_line_edit(@browse_name_field, fx + 4,
-          fy + (fh - MENU_FONT_SIZE) // 2, MENU_FONT_SIZE, caret: @browse_focus == BROWSE_FOCUS_NAME)
+        draw_boxed_line_edit(@browse_name_field, "panel.file_browser.name_field", {fx, fy, fw, fh},
+          fx + 4, fy + (fh - MENU_FONT_SIZE) // 2, MENU_FONT_SIZE, caret: @browse_focus == BROWSE_FOCUS_NAME)
       end
 
       # The band the hint's lines occupy, however many there are.

@@ -549,7 +549,8 @@ module Burl
         y = find_field_y
         draw_thin_outline(PANEL_X, y, @panel_w, FIND_FIELD_H, find_border_color)
         text_y = y + (FIND_FIELD_H - @settings.font_size) // 2
-        draw_line_edit(@find_field, FIND_TEXT_X, text_y, @settings.font_size)
+        draw_boxed_line_edit(@find_field, "tree.find_field", {PANEL_X, y, @panel_w, FIND_FIELD_H},
+          FIND_TEXT_X, text_y, @settings.font_size)
         return unless @find_field.empty?
         # Pushed past the caret rather than drawn under it: with an
         # empty query the caret sits at the field's own left inset,

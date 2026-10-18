@@ -900,7 +900,8 @@ module Burl
         Raylib.draw_rectangle(x, y, THEME_FIELD_W, THEME_FIELD_H, RENAME_FIELD_BG)
         draw_thin_outline(x, y, THEME_FIELD_W, THEME_FIELD_H, find_border_color)
         text_y = y + (THEME_FIELD_H - MENU_FONT_SIZE) // 2
-        draw_line_edit(@theme_hex_field, x + 4, text_y, MENU_FONT_SIZE)
+        draw_boxed_line_edit(@theme_hex_field, "panel.theme_editor.hex_field", {x, y, THEME_FIELD_W, THEME_FIELD_H},
+          x + 4, text_y, MENU_FONT_SIZE)
       end
 
       # The two resets. `Raygui.button` rather than a hand-drawn box for

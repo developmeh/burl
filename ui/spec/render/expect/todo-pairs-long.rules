@@ -1,0 +1,10 @@
+# lane-lineedits (plan 285 backlog): The todo pairs field, at its 24-character cap,, typed longer than its box, keeps
+# its text and its caret inside the box, scrolled to the caret, as the
+# Serve and Tracing fields do. `context.todo.pairs_field` is the box, `.text` the part of the
+# text drawn and `.caret` the caret (`App#draw_boxed_line_edit`). Before
+# the lane the whole text was drawn from the left inset, past the box.
+region_count context.todo.pairs_field.caret 1
+region_within context.todo.pairs_field.caret context.todo.pairs_field
+region_count context.todo.pairs_field.text 1
+region_within context.todo.pairs_field.text context.todo.pairs_field
+region_ink context.todo.pairs_field.text
