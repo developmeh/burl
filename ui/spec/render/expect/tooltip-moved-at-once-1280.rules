@@ -1,0 +1,7 @@
+# With one tooltip showing (row 5, after its 1 s), the pointer moves to row
+# 3 and that row's shows on the next frame, with no new wait (note 813,
+# item 3: "then at once on other rows while one is showing").
+mode Tree
+tree_tooltip row 3 at 37 72 116 26
+tree_tooltip line 0 A nested note
+row 5 rendered_as text

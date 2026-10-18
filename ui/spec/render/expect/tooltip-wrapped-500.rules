@@ -1,0 +1,12 @@
+# The long title at 500x300 (note 813, Revision 1, over-row-wrapped-500x300.svg):
+# wider than the window, so it wraps at its spaces onto three lines no wider
+# than 476 px, and the box moves left to end 4 px inside the window. It is
+# drawn over the CONTEXT pane.
+mode Tree
+tree_tooltip row 4 at 16 94 480 70
+tree_tooltip lines 3
+tree_tooltip line 0 2026-10-17 -- burl-44: lane-disckey abb8998e green, waits to be
+tree_tooltip line 1 rebased onto master after combined run C; pincase f926fab4
+tree_tooltip line 2 fixes C's docs break
+row 4 rendered_as occluded
+row 5 rendered_as occluded

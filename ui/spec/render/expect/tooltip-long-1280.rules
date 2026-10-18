@@ -1,0 +1,9 @@
+# The long title over its row at 1280x800 (note 813, Revision 1): one line
+# that fits the window, so the box is not moved and its text starts at the
+# row title's own x, 63, past the row's guidance mark.
+mode Tree
+tree_tooltip row 4 at 55 94 1075 26
+tree_tooltip lines 1
+tree_tooltip line 0 2026-10-17 -- burl-44: lane-disckey abb8998e green, waits to be rebased onto master after combined run C; pincase f926fab4 fixes C's docs break
+row 4 rendered_as occluded
+row 5 rendered_as occluded

@@ -1,0 +1,7 @@
+# The medium title on the last row the window shows (note 813, Revision 1,
+# over-row-last-row-1280x800.svg): the 26 px box over a 22 px row would end
+# at the footer, so it moves up 4 px to stay 4 px clear of it.
+mode Tree
+tree_tooltip row 34 at 19 750 606 26
+tree_tooltip line 0 Meeting notes from the quarterly planning session, with the follow-ups we agreed
+row 34 rendered_as occluded

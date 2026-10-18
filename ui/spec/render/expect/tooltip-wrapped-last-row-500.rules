@@ -1,0 +1,10 @@
+# The long title on the last row at 500x300 (note 813, Revision 1,
+# over-row-wrapped-last-row-500x300.svg): three wrapped lines do not fit
+# below the row's top, so the box moves up just enough to end 4 px above
+# the footer, covering the two rows above.
+mode Tree
+tree_tooltip row 11 at 16 206 480 70
+tree_tooltip lines 3
+row 9 rendered_as occluded
+row 10 rendered_as occluded
+row 11 rendered_as occluded

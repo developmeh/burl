@@ -1,0 +1,6 @@
+# The control for the CONTEXT pane's overlap: at 500x300 that pane covers
+# the tree from x 329, and a pointer resting there, over row 4's band, is
+# on the CONTEXT pane and not on the row. No tooltip.
+mode Tree
+tree_tooltip none
+row 4 rendered_as text

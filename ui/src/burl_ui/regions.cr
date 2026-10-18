@@ -232,6 +232,7 @@ module Burl
         tree.rename_field
         tree.guidance_mark
         tree.drag_copy
+        tree.tooltip
         body
         body.caret
         body.conflict_hover

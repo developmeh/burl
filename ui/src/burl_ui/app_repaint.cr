@@ -49,6 +49,9 @@ module Burl
       #   arrives the same way. See `#held_repaint_hint?`.
       # - **A notebook replaced on disk** (plan 285, A1): the footer's
       #   line arrives on a stat, not on input. See `#replaced_repaint_hint?`.
+      # - **The tree tooltip appearing** (plan 285, BUG TOOLTIP): it shows
+      #   after a second with no input, on the frame it changes. See
+      #   `#tree_tooltip_repaint_hint?`.
       def repaint_hint? : Bool
         return true if saving?
         return true if @frame - @external_change_frame < EXTERNAL_CHANGE_FRAMES
@@ -56,6 +59,7 @@ module Burl
         return true if @tail_autosaver.dirty?
         return true if held_repaint_hint?
         return true if replaced_repaint_hint?
+        return true if tree_tooltip_repaint_hint?
         false
       end
     end

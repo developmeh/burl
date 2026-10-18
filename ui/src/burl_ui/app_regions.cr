@@ -175,6 +175,10 @@ module Burl
         # a thin line rasterises on is a GL/driver detail, not something
         # raylib pins down.
         each_host_surface_region(HostSurface::Id::ContextPane) { |name, x, y, w, h| emit.call(name, x, y, w, h) }
+        # The tree tooltip's box, only while one is showing (plan 285, BUG
+        # TOOLTIP). A long title's box crosses the strip between the tree
+        # and the body, which no pane's region covers.
+        each_host_surface_region(HostSurface::Id::TreeTooltip) { |name, x, y, w, h| emit.call(name, x, y, w, h) }
         # The empty state's right-hand placeholder
         # (`app_empty_state.cr`), which occupies the rectangle the body
         # pane would have if there were a note to select.

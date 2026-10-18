@@ -1,0 +1,5 @@
+# A tooltip showing on row 5, then F2 renames the selected row: the tooltip
+# does not show while a rename is open (note 813, Revision 1). Rename is
+# its own mode, and every mode but the tree's hides it.
+mode Rename
+tree_tooltip none

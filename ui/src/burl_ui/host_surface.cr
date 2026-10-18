@@ -19,6 +19,13 @@ module Burl
     # they are clipped to. Each places itself inside it, as it always
     # has.
     #
+    # **And the tree tooltip** (plan 285, BUG TOOLTIP): a box over a tree
+    # row that may run across the body and the CONTEXT pane, so it is
+    # handed its own box rather than a pane, and declares `tree.tooltip`
+    # over it only while one is showing. The rows under it say so as
+    # `occluded`, but it is never the frame's overlay: it is not a panel,
+    # and opening any panel hides it.
+    #
     # Like `HostPanel`, the draw delegates to the `App` method that did
     # it before, so every raylib call stays where it was and no pixel can
     # move. The declaration owns the name and the regions.
@@ -34,6 +41,7 @@ module Burl
         Divider
         BodyPane
         ContextPane
+        TreeTooltip
       end
 
       module Host
@@ -66,6 +74,7 @@ module Burl
         in .divider?        then "divider"
         in .body_pane?      then @host.host_body_region_name || "body"
         in .context_pane?   then "context"
+        in .tree_tooltip?   then "tree.tooltip"
         end
       end
 
@@ -104,6 +113,8 @@ module Burl
           yield name, rect
         in .body_pane?
           yield name, rect if @host.host_body_region_name
+        in .tree_tooltip?
+          yield name, rect if rect.w > 0
         end
       end
     end
