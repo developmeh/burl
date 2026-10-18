@@ -575,11 +575,13 @@ module Burl
             pick_context_menu_row!(action, submenu: true)
             return
           end
-          # Anything else closes the submenu and leaves the parent open:
-          # a person who opened the wrong branch gets the menu back
-          # rather than having to right-click again. `#close` on the
-          # widget rather than `#close_context_menu`, which would take
-          # the parent with it.
+          # Anything else closes the submenu, and the parent's rows below
+          # decide the rest. A press on another row that opens a submenu
+          # opens that one and leaves the parent open; a press on any other
+          # parent row picks it; a press anywhere else closes the parent
+          # too, because `PopupMenu#click` closes on a miss. `#close` on
+          # the widget rather than `#close_context_menu`, which would close
+          # the parent before its rows are asked.
           @context_submenu.close
         end
 

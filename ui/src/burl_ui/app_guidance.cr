@@ -716,9 +716,18 @@ module Burl
       # The press, `#update_shader_offer`'s shape: swallow anything
       # landing in the strip so a click on its background does not fall
       # through to whatever the pane above would have done with it.
+      #
+      # Declined, wherever the press lands, while the open menu or panel is
+      # one that closes on a press outside it (`#open_panel_clicks_away?`):
+      # that press closes it and does nothing else, here as over the panes.
+      # Taking it left the menu open over a strip press (plan 285, BUG
+      # STRIPMENU, measured on a real display). Under a panel that stays
+      # open, a press beside it on the strip is still the strip's, and only
+      # a press on the panel itself is not.
       private def update_guidance_offer : Bool
         return false unless guidance_offer_visible?
         return false unless Raylib::MouseButton::Left.pressed?
+        return false if open_panel_clicks_away?
         mx, my = Raylib.get_mouse_x, Raylib.get_mouse_y
         x, y, w, h = guidance_offer_bounds
         return false unless mx >= x && mx < x + w && my >= y && my < y + h

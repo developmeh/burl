@@ -260,6 +260,16 @@ module Burl
         decorate_frozen_kit_panel || mode_answer.as?(RaylibCompose::Panel)
       end
 
+      # Whether the open panel or menu closes on a press outside it
+      # (`HostPanel#clicks_away?`, `HelpPanel#clicks_away?`); false with
+      # none open.
+      private def open_panel_clicks_away? : Bool
+        case panel = open_kit_panel
+        when HostPanel, HelpPanel then panel.clicks_away?
+        else                           false
+        end
+      end
+
       include HostMode::Host
 
       @host_modes = {} of HostMode::Id => HostMode

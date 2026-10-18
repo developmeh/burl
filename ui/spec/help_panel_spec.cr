@@ -60,6 +60,10 @@ describe Burl::UI::HelpPanel do
     Burl::UI::HelpPanel.new(16).update(press(left: true, x: 119, y: 25), rect).dismiss?.should be_true
   end
 
+  it "says it closes on a press outside it, as its update does" do
+    Burl::UI::HelpPanel.new(16).clicks_away?.should be_true
+  end
+
   it "scrolls three lines per wheel notch toward the end" do
     panel = Burl::UI::HelpPanel.new(16)
     panel.update(press(wheel: -1.0_f32), rect)
