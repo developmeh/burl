@@ -84,10 +84,15 @@ Spec.after_each do
 end
 
 # Records which execution context closes it, so a spec can tell a socket
-# closed by the context that waits on it from one closed under it. With a
-# `gate`, its close waits until the spec opens the gate, which holds the
-# release back for as long as a spec needs. Opens and closes go into a
-# shared log, so a spec can read their order across two listings.
+# closed by the context that waits on it from one closed under it.
+# Recorded, and logged, only once `super` has closed the socket: a spec
+# that waits for `closed_in` and then binds the port reads it as
+# "released", and recorded first it raced the close and lost under
+# checks.burl-coverage ("Address already in use").
+#
+# With a `gate`, its close waits until the spec opens the gate, which
+# holds the release back for as long as a spec needs. Opens and closes go
+# into a shared log, so a spec can read their order across two listings.
 private class SpyBrowser < Burl::Discovery::Browser
   getter closed_in = [] of Fiber::ExecutionContext
 
@@ -103,9 +108,9 @@ private class SpyBrowser < Burl::Discovery::Browser
 
   def close : Nil
     @gate.try(&.receive?)
+    super
     @closed_in << Fiber::ExecutionContext.current
     @events_mutex.synchronize { @events.try(&.<<("close #{@tag}")) }
-    super
   end
 end
 
