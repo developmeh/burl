@@ -1133,3 +1133,208 @@ describe "report and snapshot on a busy PATH (plan 285, lane-busyline)" do
     end
   end
 end
+
+# Plan 285 Backlog, "a read-only `Database` open". report and snapshot
+# opened PATH read-write, with `query_only` off for `VACUUM INTO`, so a
+# write through that handle committed: measured on ac839e92, an INSERT
+# succeeded and its frame stayed in `-wal`, where the next ordinary open
+# adopted it, while the main file stayed byte-identical. The byte-identical
+# specs above could not see it.
+describe "Burl::CLI.open_source" do
+  it "is the handle report and snapshot open, and it refuses a write but still copies" do
+    with_test_db do |db|
+      Burl::Notes.new(db.db).create(nil, "Kept", "body")
+      db.save
+      path = db.path
+      db.close
+      before = File.read(path).to_slice.dup
+      copy = "#{path}.copy"
+
+      source = Burl::CLI.open_source(path)
+      begin
+        expect_raises(SQLite3::Exception, "attempt to write a readonly database") do
+          source.db.exec("INSERT INTO notes (title, body, sort_key, stable_id, format) " \
+                         "VALUES ('Written', '', 'z', 'deadbeefdeadbeefdeadbeefdeadbeef', 'markdown')")
+        end
+        source.db.exec("VACUUM INTO '#{copy}'")
+      ensure
+        source.close
+      end
+
+      File.exists?(copy).should be_true
+      File.read(path).to_slice.should eq(before)
+      reopened = Burl::Database.open(path)
+      begin
+        reopened.db.scalar("SELECT COUNT(*) FROM notes WHERE title = 'Written'").should eq(0)
+      ensure
+        reopened.close
+      end
+      File.delete(copy)
+    end
+  end
+end
+
+# A PATH that a program stopped writing mid-transaction, in a rollback
+# journal: a hot `-journal` beside it, and nobody holding a lock. It is
+# made by copying PATH and its `-journal` while a writer's transaction is
+# open, then rolling the writer back. `cache_size` is small so the
+# transaction spills: the journal is synced and dirty pages reach PATH, so
+# the copy differs from PATH at rest and recovering it rewrites the copy.
+# Without the spill the journal's record count stays 0 and recovery would
+# put nothing back, and the byte-identical assert below could not fail.
+private def with_hot_journal(home_path : String, &)
+  uri = "sqlite3://#{URI.encode_path(File.expand_path(home_path))}"
+  DB.open(uri) { |db| db.exec "PRAGMA journal_mode=DELETE" }
+  with_scratch_path do |hot_path|
+    DB.open(uri) do |writer|
+      writer.using_connection do |conn|
+        conn.exec "PRAGMA cache_size=2"
+        conn.exec "BEGIN IMMEDIATE"
+        begin
+          conn.exec "CREATE TABLE stopped_midway (x BLOB)"
+          conn.exec "WITH RECURSIVE c(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM c WHERE i < 64) " \
+                    "INSERT INTO stopped_midway SELECT randomblob(4000) FROM c"
+          File.copy(home_path, hot_path)
+          File.copy("#{home_path}-journal", "#{hot_path}-journal")
+        ensure
+          conn.exec "ROLLBACK"
+        end
+      end
+    end
+    # The fixture fired: a journal with pages in it, and a PATH the spill
+    # changed, so a recovery has something to put back.
+    File.size("#{hot_path}-journal").should be > 4096
+    File.read(hot_path).should_not eq(File.read(home_path))
+    yield hot_path
+  end
+end
+
+private def expect_hot_journal_line(run, path : String) : Nil
+  run.status.should eq(Burl::CLI::REFUSED)
+  run.stdout.should eq("")
+  run.stderr.lines.size.should eq(1)
+  run.stderr.should contain(path)
+  run.stderr.should contain("unfinished transaction")
+  run.stderr.should contain("open it in burl")
+end
+
+# R1, burl-p0-support's break pass on lane-readonlyopen. A READONLY handle
+# cannot roll back a hot journal, so SQLite refuses even a SELECT. The
+# read-write open this lane replaced rolled it back silently, which wrote
+# PATH. Ruled by the coordinator: stay read-only, refuse in one line,
+# never recover. Run through `CLI.run`, not `CLI.open_source`, so a
+# `with_source` that stopped opening read-only goes red here too (R2).
+describe "report and snapshot on a PATH with a hot journal (plan 285, lane-readonlyopen)" do
+  # PATH is asserted before the line: never writing it is the promise, and
+  # a handle that recovered the journal would go on to succeed, so the
+  # status would hide which promise broke.
+  it "report leaves PATH and its journal alone, and refuses in one line naming PATH" do
+    with_fork do |home_path, copy_path, _|
+      with_hot_journal(home_path) do |hot_path|
+        before = File.read(hot_path).to_slice.dup
+        journal = File.read("#{hot_path}-journal").to_slice.dup
+        run = cli("report", hot_path, copy_path)
+        File.read(hot_path).to_slice.should eq(before)
+        File.read("#{hot_path}-journal").to_slice.should eq(journal)
+        expect_hot_journal_line(run, hot_path)
+      end
+    end
+  end
+
+  it "snapshot leaves PATH and its journal alone, writes no copy, and refuses in one line naming PATH" do
+    with_fork do |home_path, _, _|
+      with_hot_journal(home_path) do |hot_path|
+        with_scratch_path do |destination|
+          before = File.read(hot_path).to_slice.dup
+          journal = File.read("#{hot_path}-journal").to_slice.dup
+          run = cli("snapshot", hot_path, destination)
+          File.read(hot_path).to_slice.should eq(before)
+          File.read("#{hot_path}-journal").to_slice.should eq(journal)
+          File.exists?(destination).should be_false
+          expect_hot_journal_line(run, hot_path)
+        end
+      end
+    end
+  end
+end
+
+# A WAL notebook with no `-wal` or `-shm`, alone in a folder made
+# read-only: SQLite must create those to read it, even through a
+# read-only handle, and cannot (SQLITE_READONLY_DIRECTORY, 1544). With
+# `stale_journal` a 4096-byte zeroed `-journal` sits beside it too, which
+# is not a hot journal: its first byte is 0, and PATH is not in rollback
+# mode. Before D1 that file was what decided "hot journal".
+private def with_read_only_folder(home_path : String, stale_journal : Bool, &)
+  with_scratch_path do |folder|
+    Dir.mkdir(folder)
+    path = File.join(folder, "notebook.burl")
+    File.copy(home_path, path)
+    File.write("#{path}-journal", Bytes.new(4096)) if stale_journal
+    File.chmod(folder, 0o555)
+    begin
+      # The fixture fired: the folder refuses writes, PATH is in WAL mode
+      # (header bytes 18 and 19 are 2), and it has no sidecars.
+      File::Info.writable?(folder).should be_false
+      File.read(path).to_slice[18, 2].should eq(Bytes[2, 2])
+      File.exists?("#{path}-wal").should be_false
+      File.exists?("#{path}-shm").should be_false
+      File.exists?("#{path}-journal").should eq(stale_journal)
+      yield path
+    ensure
+      File.chmod(folder, 0o755)
+      FileUtils.rm_rf(folder)
+    end
+  end
+end
+
+private def expect_read_only_folder_line(run, path : String) : Nil
+  run.status.should eq(Burl::CLI::REFUSED)
+  run.stdout.should eq("")
+  run.stderr.lines.size.should eq(1)
+  run.stderr.should contain(path)
+  run.stderr.should contain("folder holding it is not writable")
+  run.stderr.should_not contain("unfinished transaction")
+end
+
+# D1, burl-p0-support's delta pass on 94f74413: "hot journal" was decided
+# by finding a non-empty `-journal`, so a stale one beside a WAL notebook
+# in a read-only folder was reported as an unfinished transaction, and
+# "open it in burl" would not have helped. SQLite's extended code says
+# which it is, and the folder gets its own line (ruled in by the
+# coordinator) in place of a raw `SQLite3::Exception`.
+describe "report and snapshot on a WAL PATH in a read-only folder (plan 285, lane-readonlyopen)" do
+  it "report says the folder is the problem" do
+    with_fork do |home_path, copy_path, _|
+      with_read_only_folder(home_path, stale_journal: false) do |path|
+        before = File.read(path).to_slice.dup
+        run = cli("report", path, copy_path)
+        File.read(path).to_slice.should eq(before)
+        expect_read_only_folder_line(run, path)
+      end
+    end
+  end
+
+  it "snapshot says the folder is the problem, and writes no copy" do
+    with_fork do |home_path, _, _|
+      with_read_only_folder(home_path, stale_journal: false) do |path|
+        with_scratch_path do |destination|
+          run = cli("snapshot", path, destination)
+          File.exists?(destination).should be_false
+          expect_read_only_folder_line(run, path)
+        end
+      end
+    end
+  end
+
+  it "report does not call a stale zeroed -journal an unfinished transaction" do
+    with_fork do |home_path, copy_path, _|
+      with_read_only_folder(home_path, stale_journal: true) do |path|
+        before = File.read(path).to_slice.dup
+        run = cli("report", path, copy_path)
+        File.read(path).to_slice.should eq(before)
+        File.read("#{path}-journal").to_slice.should eq(Bytes.new(4096))
+        expect_read_only_folder_line(run, path)
+      end
+    end
+  end
+end

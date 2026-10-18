@@ -361,9 +361,15 @@ module Burl
       # `WriteRefused` is the lock arriving between the open and a write;
       # its own message is SQLite's "database is locked", so it gets a
       # sentence that says what that means for the person.
+      #
+      # `HotJournal` is report and snapshot meeting a PATH that a program
+      # stopped writing mid-transaction: their read-only handle cannot
+      # recover it, and recovering it would write PATH anyway.
+      # `ReadOnlyFolder` is them meeting a WAL notebook with no sidecars in
+      # a folder they cannot create those in.
 
 
-    rescue e : Import::Error | Conflicts::Error | Database::NotFoundError | Database::AlreadyExistsError | Database::CheckpointBusy | Database::OpenBusy | WriteRefused | Serve::Client::Error | Serve::KnownHosts::Mismatch | Serve::HostKey::Error | Attachments::DigestMismatch | Socket::BindError | BadArgument
+    rescue e : Import::Error | Conflicts::Error | Database::NotFoundError | Database::AlreadyExistsError | Database::CheckpointBusy | Database::OpenBusy | WriteRefused | Serve::Client::Error | Serve::KnownHosts::Mismatch | Serve::HostKey::Error | Attachments::DigestMismatch | Socket::BindError | BadArgument | HotJournal | ReadOnlyFolder
       stderr.puts "burl-backend: #{refusal_line(e)}"
       REFUSED
     end
@@ -389,6 +395,29 @@ module Burl
     # line, on stderr, with nothing on stdout — which is the property a
     # caller piping this into `jq` actually depends on.
     class BadArgument < Exception
+    end
+
+    # PATH has a hot rollback journal: a program stopped partway through a
+    # transaction and nobody has recovered it. Recovering it means rolling
+    # the journal back into PATH, which report and snapshot must never do,
+    # so they refuse and say what will (plan 285, lane-readonlyopen, R1).
+    class HotJournal < Exception
+      def initialize(path : String)
+        super("#{path} holds an unfinished transaction, left by a program that stopped " \
+              "partway through writing it; nothing was read or written. burl must open the " \
+              "file to recover it: open it in burl, then try again")
+      end
+    end
+
+    # PATH is a WAL notebook with no `-wal` or `-shm` beside it, in a
+    # folder that cannot be written: SQLite needs to create those files to
+    # read it at all, even read-only (plan 285, lane-readonlyopen, D1).
+    class ReadOnlyFolder < Exception
+      def initialize(path : String)
+        super("#{path} cannot be read here: the folder holding it is not writable, and reading " \
+              "it needs its -wal and -shm files beside it; nothing was read or written. Make " \
+              "the folder writable, or copy the file somewhere that is, then try again")
+      end
     end
 
     private def self.usage(stderr : IO) : Int32
@@ -1846,25 +1875,53 @@ module Burl
     # `checkpoint_on_close: false` because a PATH a crash left with WAL
     # frames would otherwise be rewritten when this handle closes.
     # `query_only: false` because SQLite refuses `VACUUM INTO` under
-    # `query_only`, although it writes only the new file. The handle
-    # cannot be opened read-only: crystal-sqlite3 opens every file
-    # READWRITE (lib/sqlite3/src/sqlite3/connection.cr).
+    # `query_only`, although it writes only the new file. `read_only: true`
+    # opens PATH `SQLITE_OPEN_READONLY` instead, so SQLite refuses any write
+    # through this handle while `VACUUM INTO` still runs (plan 285 Backlog,
+    # lane-readonlyopen).
     #
     # A bare SQLITE_BUSY becomes `Database::OpenBusy`, the one line
     # naming PATH that `Database.open` gives a held file. `.open_reader`
     # does not convert it, and a reader meets it when a writer has PATH
     # exclusively, as on a rollback-journal file mid-commit (cli_spec,
     # "report on a busy PATH"). A typed refusal is re-raised as it is.
+    #
+    # This handle reports extended result codes (existing_file_connection.cr),
+    # so BUSY is compared on its low byte, as every BUSY variant was before.
+    #
+    # SQLITE_READONLY_ROLLBACK becomes `HotJournal`. A read-only handle
+    # cannot roll a hot journal back, so SQLite refuses even a SELECT, and
+    # the read-write open this replaced rolled it back silently, which
+    # wrote PATH (R1, cli_spec, "on a PATH with a hot journal").
+    # SQLITE_READONLY_DIRECTORY becomes `ReadOnlyFolder`. The code is
+    # SQLite's own verdict. Finding a `-journal` beside PATH is not: a stale
+    # one sits beside a WAL notebook in a read-only folder too (D1).
     private def self.with_source(path : String, &)
-      db = Database.open_reader(path, query_only: false, checkpoint_on_close: false)
+      db = open_source(path)
       begin
         yield db
       ensure
         db.close
       end
     rescue ex : SQLite3::Exception
-      raise ex unless ex.class == SQLite3::Exception && ex.code == Database::SQLITE_BUSY
-      raise Database::OpenBusy.new(path)
+      raise ex unless ex.class == SQLite3::Exception
+      raise Database::OpenBusy.new(path) if ex.code & 0xff == Database::SQLITE_BUSY
+      raise HotJournal.new(path) if ex.code == SQLITE_READONLY_ROLLBACK
+      raise ReadOnlyFolder.new(path) if ex.code == SQLITE_READONLY_DIRECTORY
+      raise ex
+    end
+
+    # SQLite's extended codes for a read refused on a read-only handle:
+    # a hot journal it may not roll back, and a WAL file whose `-wal` and
+    # `-shm` it may not create.
+    SQLITE_READONLY_ROLLBACK  =  776
+    SQLITE_READONLY_DIRECTORY = 1544
+
+    # The handle `.with_source` opens, on its own so a spec can try to
+    # write through it (cli_spec, "the handle report and snapshot open
+    # refuses a write").
+    def self.open_source(path : String) : Database
+      Database.open_reader(path, query_only: false, checkpoint_on_close: false, read_only: true)
     end
 
     # A hash, shortened the way every message in `Burl::Import` shortens
