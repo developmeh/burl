@@ -341,8 +341,24 @@ module Burl
     # compaction can collect its objects, which the caller has to expect.
     getter saved_root : String?
 
+    # When `#saved_root` was read, on SQLite's own clock and in the form
+    # every attachment row's `created_at` takes, so "committed since the
+    # last save" is one comparison (BUG STRANDATTACH). Attachments are in a
+    # note's hash but not in `Merkle::Diff`'s fields, so the diff cannot
+    # name them. Read beside `#saved_root` and errs wide the same way.
+    getter saved_at : String?
+
     def remember_saved_root! : Nil
+      @saved_at = db_now?
       @saved_root = live_root?
+    end
+
+    # SQLite's `now`, as `created_at` defaults are written, or nil when the
+    # read is refused.
+    private def db_now? : String?
+      @db.scalar("SELECT strftime('%Y-%m-%dT%H:%M:%fZ', 'now')").as(String)
+    rescue SQLite3::Exception
+      nil
     end
 
     # The live root, or nil where there is none to read: a database older
@@ -1207,10 +1223,12 @@ module Burl
         @saves_issued += 1
         # `#saved_root`, read before the checkpoint (its comment says why).
         root = live_root?
+        at = db_now?
         prune_checkpoints_if_due!
         prune_consumed_records_if_due!
         with_exclusive_file { |file| rebuild_lean_tail(file) }
         @saved_root = root
+        @saved_at = at
       end
     end
 
@@ -1961,6 +1979,7 @@ module Burl
         @compactions_issued += 1
         # `#saved_root`, read before the lock as `#save` reads it.
         root = live_root?
+        at = db_now?
         # Two `stat`s rather than the eight PRAGMAs §2 rations, and they
         # are the measurement this span exists for: what the VACUUM gave
         # back. Read here and below rather than through
@@ -1983,6 +2002,7 @@ module Burl
           rebuild_lean_tail(file)
         end
         @saved_root = root
+        @saved_at = at
         if start_bytes = before
           span.attributes["burl.db.file_bytes_before"] = start_bytes
           span.attributes["burl.db.file_bytes_after"] = File.size(@path).to_i64

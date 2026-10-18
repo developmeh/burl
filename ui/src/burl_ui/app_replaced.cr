@@ -184,17 +184,65 @@ module Burl
       end
 
       private def read_stranded_entries : Array(Recovered::Entry)
+        stranded_text_entries + stranded_attachment_entries
+      end
+
+      private def stranded_text_entries : Array(Recovered::Entry)
         merkle = @db.merkle
         base = @db.saved_root || return [] of Recovered::Entry
         live = merkle.stored_root_hash || return [] of Recovered::Entry
-        Burl::Merkle::Diff.between_roots(merkle, base, merkle, live).flat_map do |change|
-          stranded_entries_for(merkle, change)
-        end
+        changes = Burl::Merkle::Diff.between_roots(merkle, base, merkle, live)
+        entries = changes.flat_map { |change| stranded_entries_for(merkle, change) }
+        # What the diff finds and this file cannot carry: where a note sits,
+        # whether it is archived, and how it is formatted (BUG
+        # STRANDATTACH). Named, so a notebook that never comes back has
+        # not lost them silently.
+        unkept = changes.compact_map { |change| unkept_line(change) }
+        entries << Recovered::Entry.new("Changes before the move that this file does not keep", unkept.join("\n")) unless unkept.empty?
+        entries
       rescue ex : Burl::Merkle::Error | SQLite3::Exception
         # Another process's compaction can collect the saved root's
         # objects. The away file still names the WAL that holds them.
         STDERR.puts "burl: could not read the edits made before the move: #{ex.message}"
         [] of Recovered::Entry
+      end
+
+      # Attachments are in a note's hash but not in `Merkle::Diff`'s
+      # fields, so the diff cannot name one: they are read from the
+      # attachment tables through the connection that still reads the old
+      # WAL, by `Database#saved_at` (BUG STRANDATTACH). Named, not kept:
+      # their bytes stay in that WAL.
+      private def stranded_attachment_entries : Array(Recovered::Entry)
+        at = @db.saved_at || return [] of Recovered::Entry
+        lines = Burl::Attachments.new(@db.db).added_since(at).map do |attachment|
+          title = @notes.find(attachment.note_id).try(&.title) || "note #{attachment.note_id}"
+          shortcut = attachment.external_path.try { |path| " (a shortcut to #{path})" } || ""
+          %("#{title}": #{attachment.filename}#{shortcut})
+        end
+        return [] of Recovered::Entry if lines.empty?
+        [Recovered::Entry.new("Attachments added before the move, whose bytes are only in #{@db.path}-wal", lines.join("\n"))]
+      rescue ex : SQLite3::Exception
+        STDERR.puts "burl: could not read the attachments added before the move: #{ex.message}"
+        [] of Recovered::Entry
+      end
+
+      # One note's changes this file does not keep, as `"<title>": moved,
+      # archived`, or nil when it has none. A note added or removed since
+      # the save has nothing here: its text is kept, or it is still in
+      # the moved file.
+      private def unkept_line(change : Burl::Merkle::Diff::Change) : String?
+        return nil unless change.kind.modified?
+        note = change.other || return nil
+        fields = change.fields
+        words = [] of String
+        words << "moved" if fields.includes?("parent")
+        words << "reordered" if fields.includes?("sort_key") && !fields.includes?("parent")
+        words << "format changed" if fields.includes?("format")
+        words << "extension changed" if fields.includes?("extension")
+        words << "icon changed" if fields.includes?("icon")
+        words << "formatting changed" if fields.includes?("rich_spans")
+        words << (note.archived ? "archived" : "unarchived") if fields.includes?("archived")
+        words.empty? ? nil : %("#{note.title}": #{words.join(", ")})
       end
 
       # A deleted note is still in the moved file, so a removal keeps
@@ -208,7 +256,13 @@ module Burl
           entries << Recovered::Entry.new(%(The title "#{title}", written before the move (it was "#{change.base.try(&.title)}")), title)
         end
         if added || change.fields.includes?("body")
-          entries << Recovered::Entry.new(%(The text of "#{title}", written before the move), merkle.body_of(note))
+          body = merkle.body_of(note)
+          # The Archive section, as archiving creates it: a container with
+          # no text of its own (BUG STRANDATTACH). A note somebody emptied
+          # is a change, and is still kept.
+          unless added && note.stable_id == Burl::Archive::SECTION_STABLE_ID && body.empty?
+            entries << Recovered::Entry.new(%(The text of "#{title}", written before the move), body)
+          end
         end
         id = @notes.resolve_stable_id(note.stable_id)
         if id && (added || change.fields.includes?("guidance"))
