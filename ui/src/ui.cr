@@ -1204,6 +1204,10 @@ shown_title = Burl::UI::App::DEFAULT_TITLE
 
 until app.leave_frame_loop?(Raylib.close_window?)
   frame_log.try(&.tick)
+  # Plan 285, BUG FRAMETRACE: ends the last frame, reporting it as
+  # `burl.ui.slow_frame` when it ran over `FrameTrace::SLOW_MS`, and starts
+  # this one. The frame number is the one `app.update` is about to count.
+  app.frame_trace.begin_frame!(app.frame.to_i64 + 1)
   Burl::UI::FramePin.check!
 
   # `BURL_UI_CRASH_TEST=frame:<n>`, the second half of #312's hook: a
@@ -1409,12 +1413,12 @@ until app.leave_frame_loop?(Raylib.close_window?)
   # the same reasoning `draw_serve_panel`'s own gating uses for cost, not
   # correctness: a `spawn` added here later for an unrelated reason should
   # not have to remember to also add this line.
-  Fiber.yield
+  app.frame_trace.time(:yield) { Fiber.yield }
   # ADR-0051: the one point where results from off the frame are applied
   # (plan 196 S3). Beside the yield, so a job that finished during this
   # turn is applied before this frame is drawn; in a harness run it first
   # drains every unheld job, so a scripted frame never depends on timing.
-  app.apply_finished_jobs!(drain: !harness_run.nil?)
+  app.frame_trace.time(:jobs) { app.apply_finished_jobs!(drain: !harness_run.nil?) }
 
   # After the jobs, so a title changed by a finished job (an import's
   # new note, a reload) reaches the window this frame.
@@ -1442,7 +1446,7 @@ until app.leave_frame_loop?(Raylib.close_window?)
   # half of `EndDrawing` a skipped draw would lose -- and naps, which
   # yields to the handoff listener. See `MinimizedFloor`.
   Burl::UI::MinimizedFloor.pass(Raylib.window_minimized?,
-    -> { composite.frame(app, idle) { app.draw_guarded } },
+    -> { app.frame_trace.time(:composite) { composite.frame(app, idle) { app.draw_guarded } } },
     -> { Raylib.poll_input_events },
     -> { sleep Burl::UI::MinimizedFloor::NAP })
 

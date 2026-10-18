@@ -1,5 +1,6 @@
 require "base64"
 require "compress/gzip"
+require "burl-backend/burl/trace"
 
 module Burl
   module UI
@@ -187,17 +188,32 @@ module Burl
         getter options : LibResvg::Options
 
         def initialize(font_paths : Array(String), system : Bool = true)
-          @options = LibResvg.resvg_options_create
-          font_paths.each do |path|
-            LibResvg.resvg_options_load_font_file(@options, path) if File.exists?(path)
+          @options = Fonts.load(font_paths, system)
+        end
+
+        # `burl.ui.svg_fonts` (plan 285, BUG FRAMETRACE): the first SVG a
+        # window draws loads every system font first, on the frame.
+        def self.load(font_paths : Array(String), system : Bool) : LibResvg::Options
+          Burl::Trace.tracer.span("burl.ui.svg_fonts") do |span|
+            span.attributes["burl.ui.svg.system_fonts"] = system
+            span.attributes["burl.ui.svg.font_files"] = font_paths.size
+            options_with(font_paths, system)
           end
-          LibResvg.resvg_options_load_system_fonts(@options) if system
+        end
+
+        private def self.options_with(font_paths : Array(String), system : Bool) : LibResvg::Options
+          options = LibResvg.resvg_options_create
+          font_paths.each do |path|
+            LibResvg.resvg_options_load_font_file(options, path) if File.exists?(path)
+          end
+          LibResvg.resvg_options_load_system_fonts(options) if system
           # The structural half of `.local_only`: whatever that scan misses,
           # resvg itself reads no file an href names. Verified against
           # usvg 0.48's two href callers, `image.rs:142` and
           # `filter.rs:860`, both through `get_href_data`: any resvg bump
           # must re-read those call sites before trusting this.
-          LibResvg.resvg_options_refuse_external_images(@options)
+          LibResvg.resvg_options_refuse_external_images(options)
+          options
         end
       end
 
@@ -213,7 +229,20 @@ module Burl
 
         # The tree drawn `width` pixels wide, aspect kept, or nil when
         # that raster would be degenerate or past `MAX_PIXELS`.
+        #
+        # `burl.ui.svg_rasterise` (plan 418's "put a span on rasterise",
+        # plan 285 BUG FRAMETRACE): the size asked for and drawn.
         def render(width : Int32) : Raster?
+          Burl::Trace.tracer.span("burl.ui.svg_rasterise") do |span|
+            span.attributes["burl.ui.svg.width"] = width
+            raster = rasterise(width)
+            span.attributes["burl.ui.svg.height"] = raster.height if raster
+            span.attributes["burl.ui.svg.rendered"] = !raster.nil?
+            raster
+          end
+        end
+
+        private def rasterise(width : Int32) : Raster?
           height = SvgRaster.raster_height(@natural_w, @natural_h, width)
           return nil unless height
           scale = width / @natural_w
@@ -234,7 +263,19 @@ module Burl
       # with something in it: not UTF-8, malformed XML, a root that is not
       # `<svg>`, a broken gzip, a zero or negative size, or no drawable
       # node at all. External references are blanked first (`.local_only`).
+      #
+      # `burl.ui.svg_parse` (plan 285, BUG FRAMETRACE): the source's size,
+      # and whether it parsed.
       def self.parse(bytes : Bytes, fonts : Fonts, resolve : Proc(String, String?)? = nil) : Tree?
+        Burl::Trace.tracer.span("burl.ui.svg_parse") do |span|
+          span.attributes["burl.ui.svg.source_bytes"] = bytes.size
+          tree = parse_tree(bytes, fonts, resolve)
+          span.attributes["burl.ui.svg.parsed"] = !tree.nil?
+          tree
+        end
+      end
+
+      private def self.parse_tree(bytes : Bytes, fonts : Fonts, resolve : Proc(String, String?)?) : Tree?
         return nil if bytes.empty?
         # A scan that raises -- a resolver's error, or a String::Builder
         # past its limit (burl-p8-svgreview's S3 ended burl that way) -- is
