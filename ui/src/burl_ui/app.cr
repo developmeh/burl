@@ -1619,8 +1619,7 @@ module Burl
         # row in *a* database -- an entry that survived the swap would
         # serve one file's picture inside another file's note.
         @textures.clear
-        @svg_textures.clear
-        @svg_trees.clear
+        reset_svgs!
         # ...and the pending remove that named a row of the old file's
         # list. Everything about it -- the index, the note id it was
         # taken against -- means something else in the database being
@@ -2267,8 +2266,7 @@ module Burl
         # ADR-0018 deleted the toolkit that needed it. Nothing after this
         # line in either half draws, so nothing can want a picture.
         @textures.clear
-        @svg_textures.clear
-        @svg_trees.clear
+        unload_svg_textures!
       end
 
       # The file's half of the exit, run by `ui.cr` after
@@ -5044,6 +5042,9 @@ module Burl
         # (`app_replaced.cr`).
         notice_replaced_on_disk!
         tend_discovery!
+        # The next SVG raster the last draw asked for, off the frame
+        # (app_svg_jobs.cr). One is in flight at a time.
+        pump_svgs!
         # A shown reference owns the keyboard (ADR-0041 §2). An overlay
         # opened over it -- Settings, the view menu, the File menu --
         # leaves back to `Tree` by its own exit, and this puts the

@@ -5,6 +5,7 @@ require "./inline_images"
 require "./inline_drops"
 require "./texture_cache"
 require "./svg_cache"
+require "./app_svg_jobs"
 
 module Burl
   module UI
@@ -64,7 +65,8 @@ module Burl
       # `name` is the attachment's filename, or the destination as
       # written when nothing resolved. It is what the manifest names the
       # image by and what #244/#245 would name a player by.
-      record SpanImage, name : String, state : String, texture : Raylib::Texture2D? = nil
+      record SpanImage, name : String, state : String, texture : Raylib::Texture2D? = nil,
+        svg : SvgRequest? = nil
 
       # One inline image the body pane drew this frame, at the rectangle
       # it drew it in -- `DrawnLink`'s contract (app_structured_view.cr)
@@ -111,24 +113,6 @@ module Burl
       @textures = TextureCache.new
 
       getter textures : TextureCache
-
-      # SVG attachments (plan 418): their parsed trees, and their rasters
-      # by width. Owned here for `@textures`' reasons, and emptied
-      # wherever it is.
-      #
-      # The fonts resvg draws with are loaded on the first SVG and kept:
-      # burl's own faces first, so an SVG asking for DejaVu Sans gets the
-      # face burl draws its text in, then the host's. Loading the host's
-      # costs 123 ms cold (measured 2026-10-14), which a note with no SVG
-      # never pays.
-      @svg_fonts : SvgRaster::Fonts? = nil
-      @svg_trees = SvgTrees.new
-      @svg_textures = SvgTextures.new
-
-      private def svg_fonts : SvgRaster::Fonts
-        @svg_fonts ||= SvgRaster::Fonts.new([Fonts.default_path, Fonts.bold_default_path,
-                                             Fonts.oblique_default_path, Fonts.bold_oblique_default_path].compact)
-      end
 
       # The pixel indent of the markdown block currently being laid out,
       # live only for the duration of one layout pass (ticket #262).
@@ -333,29 +317,48 @@ module Burl
       # wide with 11 px text, and eight rows would draw that text at
       # 2.3 px. #261's scale reduces both bounds, as it does a photo's.
       #
-      # Fitted from the parsed tree's natural size, then rasterised at
-      # that width rounded up to `SvgRaster::WIDTH_STEP` and drawn
-      # scaled down to it: the raster's width is in the cache key, so a
-      # resize makes a new one only when it crosses a step.
+      # Fitted from the SVG's natural size, then rasterised at that width
+      # rounded up to `SvgRaster::WIDTH_STEP` and drawn scaled down to it:
+      # the raster's width is in the cache key, so a resize makes a new
+      # one only when it crosses a step.
+      #
+      # Nothing here parses or rasterises (lane-svgbudget). The size is
+      # the root tag's (`#svg_natural`), and a raster not made yet is a
+      # waiting box at the picture's size, which asks for its raster when
+      # it is drawn (app_svg_jobs.cr). An SVG the probe cannot size waits
+      # in a box `SVG_PROVISIONAL_ROWS` tall until its parse says.
       private def append_svg(spans : Array(StyledSpan), attachment : Burl::Attachment,
                              alt : String, size : Int32, face : Fonts::Face, strike : Bool) : Nil
-        tree = @svg_trees.get(attachment, ->svg_fonts, svg_picture_resolver(attachment)) { attachment_image_bytes(attachment) }
-        if tree.is_a?(ImageFailure)
-          spans << unavailable_image_span(alt, attachment.filename, tree, size, face, strike)
+        natural = svg_natural(attachment) || {image_max_width.to_f, (ROW_HEIGHT * SVG_PROVISIONAL_ROWS).to_f}
+        if natural.is_a?(ImageFailure)
+          spans << unavailable_image_span(alt, attachment.filename, natural, size, face, strike)
           return
         end
-        w, h = InlineImages.fit_svg(tree.natural_w, tree.natural_h, image_max_width, svg_max_height)
-        entry = w > 0 && h > 0 ? @svg_textures.get(attachment, tree, SvgRaster.raster_width(w)) : ImageFailure::Undecodable
+        w, h = InlineImages.fit_svg(natural[0], natural[1], image_max_width, svg_max_height)
+        unless w > 0 && h > 0
+          spans << unavailable_image_span(alt, attachment.filename, ImageFailure::Undecodable, size, face, strike)
+          return
+        end
+        key = InlineImages::Key.for(attachment)
+        width = svg_textures.width_for(key, SvgRaster.raster_width(w))
+        entry = svg_textures.cached(key, width)
         if entry.is_a?(ImageFailure)
           spans << unavailable_image_span(alt, attachment.filename, entry, size, face, strike)
           return
         end
+        image = if entry
+                  SpanImage.new(name: attachment.filename, state: IMAGE_STATE_DRAWN, texture: entry.texture)
+                else
+                  SpanImage.new(name: attachment.filename, state: IMAGE_STATE_DRAWING,
+                    svg: SvgRequest.new(attachment, width, @card_attachments || @attachments, alt))
+                end
         spans << StyledSpan.new("", Raylib::WHITE, size,
-          box: SpanBox.new(dy: 0, w: w, h: h),
-          image: SpanImage.new(name: attachment.filename, state: IMAGE_STATE_DRAWN,
-            texture: entry.texture),
+          box: SpanBox.new(dy: 0, w: w, h: h), image: image,
           action: @card_attachments ? embed_image_slot(attachment) : attachment_action_for(attachment))
       end
+
+      # The height an SVG waits at when its root tag gives no size.
+      SVG_PROVISIONAL_ROWS = 4
 
       # How an SVG draws the pictures it names (plan 418 slice 1b): a
       # reference that names another attachment of the same note -- or of
@@ -365,11 +368,10 @@ module Burl
       # answer; every other reference is blanked as before, and no file is
       # read off disk. A linked SVG, whose bytes burl never rewrites,
       # draws its pictures through this alone (coordinator's ruling (a)).
-      private def svg_picture_resolver(svg : Burl::Attachment) : Proc(String, String?)
-        pool = @card_attachments || @attachments
-        ->(href : String) { svg_picture_data(pool, svg, href) }
-      end
-
+      #
+      # `pool` is the note's attachments, or the card's source note's,
+      # carried in from the layout by the `SvgRequest`. Answered on the
+      # frame, before the parse is submitted (app_svg_jobs.cr).
       private def svg_picture_data(pool : Array(Burl::Attachment), svg : Burl::Attachment, href : String) : String?
         return nil unless named = AttachmentRefs.resolve(pool, href)
         return nil if named.filename == svg.filename
@@ -557,6 +559,46 @@ module Burl
         end
         return 0 if tallest.zero?
         InlineImages.rows(tallest, ROW_HEIGHT) - 1
+      end
+
+      # An SVG still waiting for its raster: asked for when any of its box
+      # is inside the pane, so a picture scrolled past costs nothing.
+      #
+      # It is drawn as Paul ruled on plan 418's REVIEW 2026-10-17 ("Its
+      # caption and "[image drawing: name]" in a box at the picture's
+      # size"): a one-pixel box in the rule grey, at the size the picture
+      # will take, holding the caption and then the failure line's marker
+      # with the `drawing` label, both in muted grey. Each line is cut to
+      # the box, and a line scrolled above the pane is not drawn.
+      private def draw_svg_waiting(request : SvgRequest, placed : PlacedSpan, box : SpanBox, size : Int32) : Nil
+        top = placed.y + box.dy
+        return if top + box.h <= body_text_top
+        want_svg!(request)
+        shown = {top, body_text_top}.max
+        draw_thin_outline(placed.x, shown, box.w, top + box.h - shown, Chrome.rule)
+        marker = "[image #{IMAGE_STATE_DRAWING}: #{request.attachment.filename}]"
+        lines = request.alt.empty? ? [marker] : [request.alt, marker]
+        room = box.w - 2 * SVG_WAITING_PAD
+        lines.each_with_index do |line, i|
+          y = top + SVG_WAITING_PAD + i * ROW_HEIGHT
+          next if y < body_text_top
+          break if y + ROW_HEIGHT > top + box.h
+          draw_text(elide_to(line, room, size), placed.x + SVG_WAITING_PAD, y, size, Palette.muted)
+        end
+      end
+
+      # The waiting box's inset, measured off the frame Paul approved.
+      SVG_WAITING_PAD = 14
+
+      # `text` cut from the right, with an ellipsis, to fit `width`.
+      private def elide_to(text : String, width : Int32, size : Int32) : String
+        return text if measure_text(text, size) <= width
+        chars = text.chars
+        (chars.size - 1).downto(0) do |keep|
+          candidate = chars[0, keep].join + "…"
+          return candidate if measure_text(candidate, size) <= width
+        end
+        ""
       end
 
       # One thumbnail, painted into the rectangle `#place_structured`

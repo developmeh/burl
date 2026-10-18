@@ -132,6 +132,17 @@ module Burl
         value
       end
 
+      # The value for `key` given back, if it is held, so the next `#fetch`
+      # makes it again.
+      def delete!(key : K) : Nil
+        return unless @entries.has_key?(key)
+        value = @entries.delete(key)
+        @pinned.delete(key)
+        return if value.nil?
+        @cost_held -= cost(value)
+        release(value)
+      end
+
       # Everything, given back. Idempotent: a second call has nothing
       # left to release, which matters because the one caller in burl is
       # a teardown path that several routes reach.

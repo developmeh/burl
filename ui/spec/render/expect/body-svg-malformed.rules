@@ -1,8 +1,9 @@
 # Plan 418 slice 1's other half: an SVG that does not parse still says so
 # in muted grey, exactly as `body-image-undecodable` does for a text file.
 #
-# `svg-broken.svg` is a committed SVG cut off mid-tag. resvg refuses it,
-# `SvgTrees` caches `ImageFailure::Undecodable`, and the run says which
+# `svg-broken.svg` is a committed SVG cut off mid-tag. resvg refuses it
+# on the jobs thread, the window keeps `ImageFailure::Undecodable` for it
+# (app_svg_jobs.cr), and the run says which
 # file and why: the same "not an image" every `.svg` said before this
 # slice, now for the reason it is true. This scenario's text is
 # `body-image-undecodable`'s with only the file changed, so the two runs

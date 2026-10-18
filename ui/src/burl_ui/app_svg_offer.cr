@@ -154,7 +154,7 @@ module Burl
       # the existing link threshold, then the SVG's hrefs rewritten to
       # the names they were attached under (1b-6). A linked SVG, whose
       # bytes burl never writes, is left as it is and draws its pictures
-      # by name (`#svg_picture_resolver`).
+      # by name (`#svg_picture_data`).
       #
       # **Every row is decided again at Copy time** (burl-ff's break pass,
       # F1 and F2). The store is re-read, so a name another writer took
@@ -193,8 +193,7 @@ module Burl
         invalidate_svg_reoffers!
         @tail_autosaver.edited
         refresh_attachments
-        @svg_trees.clear
-        @svg_textures.clear
+        reset_svgs!
         title = @notes.find(svg.note_id).try(&.title) || ""
         unless failed.empty?
           @svg_offer_rows = failed

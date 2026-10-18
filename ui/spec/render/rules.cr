@@ -232,12 +232,13 @@ record CitationMarker, number : Int32, dangling : Bool
 # One inline image the body pane drew, as the manifest reports it (#87):
 # which attachment, what became of it, and where the rectangle went.
 #
-# `state` is `"drawn"` for a thumbnail and one of `ImageFailure`'s labels
-# otherwise -- `not attached`, `file missing`, `not an image`. It is the
-# field this record exists for. A golden can see a picture; what it
-# cannot see is the difference between an image reference that failed and
-# said nothing and a body with no image reference in it at all, because
-# both of those are a paragraph of text.
+# `state` is `"drawn"` for a thumbnail, `"drawing"` for an SVG whose raster
+# is still being made off the frame (lane-svgbudget), and one of
+# `ImageFailure`'s labels otherwise -- `not attached`, `file missing`, `not
+# an image`. It is the field this record exists for. A golden can see a
+# picture; what it cannot see is the difference between an image reference
+# that failed and said nothing and a body with no image reference in it at
+# all, because both of those are a paragraph of text.
 record BodyImage, name : String, state : String, bbox : Array(Int32)
 
 # #93's attachment chip. No bbox, unlike `BodyImage`: a chip's size is a

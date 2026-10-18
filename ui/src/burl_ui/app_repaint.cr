@@ -52,6 +52,9 @@ module Burl
       # - **The tree tooltip appearing** (plan 285, BUG TOOLTIP): it shows
       #   after a second with no input, on the frame it changes. See
       #   `#tree_tooltip_repaint_hint?`.
+      # - **An SVG raster landing off the frame** (lane-svgbudget): it
+      #   arrives from the jobs thread, not on input. See
+      #   `#svg_repaint_hint?`.
       def repaint_hint? : Bool
         return true if saving?
         return true if @frame - @external_change_frame < EXTERNAL_CHANGE_FRAMES
@@ -60,6 +63,7 @@ module Burl
         return true if held_repaint_hint?
         return true if replaced_repaint_hint?
         return true if tree_tooltip_repaint_hint?
+        return true if svg_repaint_hint?
         false
       end
     end
