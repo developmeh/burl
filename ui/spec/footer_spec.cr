@@ -260,6 +260,11 @@ describe Burl::UI::Footer do
       Burl::UI::Footer.archived_unsaved("Live handoff")
         .should eq(%(not saved: "Live handoff" was archived - your text is on the clipboard))
     end
+
+    it "names the recovered folder when the text was kept there too (BUG REFUSEDKEEP)" do
+      Burl::UI::Footer.archived_unsaved("Live handoff", "~/.local/state/burl/recovered")
+        .should eq(%(not saved: "Live handoff" was archived - your text is on the clipboard and in ~/.local/state/burl/recovered))
+    end
   end
 
   describe ".archive_create_refused" do

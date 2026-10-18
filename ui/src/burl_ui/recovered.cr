@@ -8,11 +8,12 @@ module Burl
     # replaced-notebook footer review (2026-10-17) that it goes to a plain
     # file, and the footer names the folder. Remarks still being typed when
     # the window closes go here too, since none is written until [add]
-    # (BUG KEEPEDITS).
+    # (BUG KEEPEDITS), and so does typing refused because another program
+    # archived the note it was typed into (BUG REFUSEDKEEP, note 822).
     #
-    # Neither notebook file can take it: the one the window opened is no
-    # longer at its path, and the file now there belongs to whatever put
-    # it there (`Burl::ReplacedRefused`).
+    # For a notebook replaced or moved, neither notebook file can take it:
+    # the one the window opened is no longer at its path, and the file now
+    # there belongs to whatever put it there (`Burl::ReplacedRefused`).
     module Recovered
       # One piece of unwritten text, and what it was: a note's body, its
       # guidance, a title being typed, or a remark.
@@ -21,11 +22,13 @@ module Burl
       # Why the text could not be written, which the file's first paragraph
       # says: the notebook was replaced on disk, it was not at its path, or
       # the window closed with remarks being typed (plan 285, BUG KEEPEDITS),
-      # which are never written until [add].
+      # which are never written until [add], or another program archived
+      # the note (BUG REFUSEDKEEP), whose title `archived_title` carries.
       enum Why
         Replaced
         Away
         Remarks
+        Archived
       end
 
       # Overrides the folder, for a test that must not write under the
@@ -54,8 +57,9 @@ module Burl
       #
       # `into` overwrites a file this window already wrote, so an absence
       # that is kept again and again leaves one file (`App#keep_away_edits!`).
-      # `why` says which of the three it was, for the file's first paragraph
-      # and its name.
+      # `why` says which it was, for the file's first paragraph and its
+      # name; `archived_title` names the note, and is read only with
+      # `Why::Archived`.
       #
       # **A new file never replaces one already there** (BUG KEEPEDITS, K1).
       # Two keeps in one second, by one process, for one notebook used to
@@ -64,11 +68,11 @@ module Burl
       # moment later. The name carries `why`, and a name already taken gets
       # a number. Only `into` is ever overwritten.
       def self.write!(notebook : String, entries : Array(Entry), now : Time = Time.local,
-                      into : String? = nil, why : Why = Why::Replaced) : String?
+                      into : String? = nil, why : Why = Why::Replaced, archived_title : String? = nil) : String?
         folder = dir
         Dir.mkdir_p(folder)
         path = into || fresh_path(folder, "#{CrashReport.stamp(now)}-#{File.basename(notebook, ".burl")}-#{why.to_s.downcase}")
-        File.write(path, render(notebook, entries, now, why, stranded_wal?(notebook, why)))
+        File.write(path, render(notebook, entries, now, why, stranded_wal?(notebook, why), archived_title))
         path
       rescue error
         STDERR.puts "burl: could not keep the unsaved text: #{error.message}"
@@ -96,7 +100,7 @@ module Burl
 
       # The Markdown, as a string, so a spec can read it without a file.
       def self.render(notebook : String, entries : Array(Entry), now : Time = Time.local, why : Why = Why::Replaced,
-                      stranded : Bool = false) : String
+                      stranded : Bool = false, archived_title : String? = nil) : String
         String.build do |io|
           io << "# Unsaved text from " << File.basename(notebook) << "\n\n"
           case why
@@ -112,6 +116,10 @@ module Burl
               io << "\n" << notebook << "-wal holds edits made before the move; put the notebook back at "
               io << notebook << " before opening it elsewhere.\n"
             end
+          in Why::Archived
+            io << notebook << %(: the note ") << archived_title << %(" was archived by another program at )
+            io << now.to_s("%Y-%m-%d %H:%M:%S") << ", before this text was written to it. "
+            io << "burl kept it here, and wrote it to no note.\n"
           in Why::Replaced
             io << notebook << " was replaced on disk by another file at "
             io << now.to_s("%Y-%m-%d %H:%M:%S") << ", before this text was written to it. "

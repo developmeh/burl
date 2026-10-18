@@ -702,8 +702,14 @@ module Burl
       # the note was archived by another program under unsaved typing, and
       # the typing went to the clipboard rather than into the archived note
       # or nowhere. REMARK_LINE_GONE's shape for the same kind of loss.
-      def self.archived_unsaved(title : String) : String
-        %(not saved: "#{title}" was archived#{SEPARATOR}your text is on the clipboard)
+      #
+      # With `folder`, the text was also written to the recovered folder,
+      # and the footer names it (BUG REFUSEDKEEP, note 822): on X11 the
+      # clipboard dies with the process, so a person who quits after
+      # reading this lost the text. Without it, writing that file failed.
+      def self.archived_unsaved(title : String, folder : String? = nil) : String
+        kept = folder ? "your text is on the clipboard and in #{folder}" : "your text is on the clipboard"
+        %(not saved: "#{title}" was archived#{SEPARATOR}#{kept})
       end
 
       # The four states of mockup rev 2's "Footer states" strip, in the

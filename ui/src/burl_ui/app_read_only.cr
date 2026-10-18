@@ -202,8 +202,11 @@ module Burl
       # A body flush the backend refused because another program archived
       # the note while this buffer held unsaved typing. The typing is
       # neither written into the archived note nor lost: the whole buffer
-      # goes to the clipboard, the footer says so in the error ink, and the
-      # buffer is reloaded from the file. The screen then shows what the
+      # goes to the clipboard and to a file in the recovered folder, the
+      # footer says so in the error ink, and the buffer is reloaded from
+      # the file. The clipboard alone was not enough: on X11 it dies with
+      # the process, so quitting after the footer lost the text (BUG
+      # REFUSEDKEEP, note 822, measured on a real display). The screen then shows what the
       # note holds, and nothing is left pending for an autosave that can
       # only be refused again (the shape of `#drop_remark_for_lost_line!`;
       # burl-ff's break pass on plan 285). The caller leaves `EditBody`;
@@ -215,8 +218,12 @@ module Burl
         # footer says only the refusal.
         return note_archived_refusal!(refused) unless @body_autosaver.dirty?
         text = @body_editor.text
-        RaylibWidgets::Clipboard.write(text) unless text.strip.empty?
-        say_refusal!(Footer.archived_unsaved(refused.title))
+        unless text.strip.empty?
+          RaylibWidgets::Clipboard.write(text)
+          kept = Recovered.write!(@db.path, [Recovered::Entry.new(%(The text of "#{refused.title}"), text)],
+            why: Recovered::Why::Archived, archived_title: refused.title)
+        end
+        say_refusal!(Footer.archived_unsaved(refused.title, kept && Recovered.dir_for_footer))
         @body_autosaver.saved
         reload_body_from_tree!
       end
