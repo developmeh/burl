@@ -730,7 +730,10 @@ module Burl
       #     texts would cost a query per embed per frame to compare, and the
       #     plan names the two events that can move one -- this session
       #     flushing a note (`#write_body!`) and another writer landing
-      #     (`#adopt_external_change_work!`). Both bump it, and a bump the
+      #     (`#adopt_external_change_work!`). Both bumped it. The second no
+      #     longer does: another writer's line moves its note's row, which
+      #     `#embed_writes_key` below sees, and bumping on every commit
+      #     re-laid out every open note (BUG REPARSE, note 815). A bump the
       #     host did not need costs one re-layout.
       #
       #     **Those two events were not all of them** (found by the

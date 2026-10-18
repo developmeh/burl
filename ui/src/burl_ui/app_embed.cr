@@ -19,7 +19,8 @@ module Burl
     # rendered and wrapped inside it. The text stays the data (ADR-0033):
     # nothing here writes, and the card is read off `Blocks#find` each
     # time the body's layout is rebuilt -- which `StructuredKey`'s
-    # `@embed_generation` forces on a flush or an external write.
+    # `@embed_generation` forces on a flush, and its tree-rows entry on
+    # any other write.
     #
     # ## When a reference is a card
     #
@@ -892,8 +893,8 @@ module Burl
       end
 
       # `StructuredKey`'s embed generation (app_body.cr), written only here
-      # for the same rule; `#write_body!` and `#adopt_external_change_work!`
-      # (app.cr) call `#embeds_moved!`.
+      # for the same rule; `#write_body!` (app.cr) and `#tick_embed!` call
+      # `#embeds_moved!`.
       @embed_generation = 0_u64
 
       private def embeds_moved! : Nil
