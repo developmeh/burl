@@ -505,12 +505,13 @@ module Burl
       # security prompt and having the tree selection change underneath
       # it is worse than the click doing nothing.
       #
-      # Skipped while a modal is up: `#modal_overlay_bounds` is drawn on
-      # top of this strip, and a press on a File menu entry that happens
-      # to overlap it belongs to the menu.
+      # Skipped as `#update_guidance_offer` is: wherever the press lands
+      # while the open menu or panel closes on a press outside it, and only
+      # on the panel itself while it is one that stays open.
       private def update_shader_offer : Bool
         return false unless shader_offer_visible?
         return false unless Raylib::MouseButton::Left.pressed?
+        return false if open_panel_clicks_away?
         mx, my = Raylib.get_mouse_x, Raylib.get_mouse_y
         x, y, w, h = shader_offer_bounds
         return false unless mx >= x && mx < x + w && my >= y && my < y + h

@@ -112,4 +112,18 @@ describe Burl::UI::HostPanel do
     panel.update(INPUT, panel.placement(VIEW)).stay?.should be_true
     host.log.should eq ["update Conflicts"]
   end
+
+  # Read off each panel's update in `App` on 2026-10-17 (plan 285, BUG
+  # STRIPMENU): a panel whose update ever starts or stops closing on a
+  # press outside it changes this list on purpose.
+  it "says which panels close on a press outside them, and covers every id" do
+    stays = [
+      Burl::UI::HostPanel::Id::FileBrowser, Burl::UI::HostPanel::Id::Conflicts,
+      Burl::UI::HostPanel::Id::MergeEditor, Burl::UI::HostPanel::Id::ImportPick,
+      Burl::UI::HostPanel::Id::SvgOffer,
+    ]
+    Burl::UI::HostPanel::Id.values.each do |id|
+      Burl::UI::HostPanel.new(FakeHost.new, id).clicks_away?.should eq !stays.includes?(id)
+    end
+  end
 end

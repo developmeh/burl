@@ -93,6 +93,12 @@ module Burl
         Outcome::Dismiss
       end
 
+      # A press outside the panel closes it (`#update`), the same answer
+      # `HostPanel#clicks_away?` gives for the panels `App` still draws.
+      def clicks_away? : Bool
+        true
+      end
+
       # The first line drawn, for a spec to watch the wheel move it.
       def scroll_offset : Int32
         @scroll.offset

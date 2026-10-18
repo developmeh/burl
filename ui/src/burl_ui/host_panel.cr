@@ -124,6 +124,23 @@ module Burl
           true
         end
       end
+
+      # Whether a left press outside the panel closes it, as its update in
+      # `App` does today (each read off that update, 2026-10-17). The offer
+      # strips ask (`#update_guidance_offer`): under a panel that clicks
+      # away they leave every press to it, so a press on a strip closes the
+      # panel as a press anywhere outside it does; under one that stays,
+      # the strip's buttons still act beside it (plan 285, BUG STRIPMENU).
+      def clicks_away? : Bool
+        case @id
+        in .icon_picker?, .settings?, .theme_editor?, .line_conflict?, .serve?,
+           .merge_preview?, .tracing?, .file_menu?, .context_menu?, .view_menu?,
+           .section_menu?, .spell_menu?, .bind?
+          true
+        in .file_browser?, .conflicts?, .merge_editor?, .import_pick?, .svg_offer?
+          false
+        end
+      end
     end
   end
 end
