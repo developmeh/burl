@@ -1,0 +1,9 @@
+# An import link while the notebook is away (plan 285, BUG AWAYREADERS):
+# no "Import into which notebook?" picker, whose open would meet the
+# switch the away state refuses, and no launch. The footer says why, in
+# the away line's own words (burl-fb's ruling on note 826's frames).
+mode Tree
+overlay none
+footer_file import link not used: not at its path - put it back to save
+footer_save not at its path - put it back to save
+launch_requested none

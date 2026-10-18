@@ -29,6 +29,11 @@ class Burl::UI::App
     refresh_db_file_size
     sync_body_to_selection!
   end
+
+  # The frame's once-a-frame `stat` for a notebook moved off its path.
+  def wt_poll_away! : Nil
+    poll_away!
+  end
 end
 
 # `closes: true` for an example whose app closes the database itself
@@ -224,6 +229,31 @@ describe "the OS window title (plan 285, BUG WINTITLE)" do
       title.should start_with("#{long.id} xxx")
       title.should end_with("…")
       title.should_not contain('\n')
+    end
+  end
+
+  # Plan 285, BUG AWAYREADERS: while the file is away from its path the
+  # notebook is still the one open, so the title keeps its name. The
+  # notebook is empty, so no note is open and the name is all the title
+  # has to show.
+  it "keeps naming the notebook while its file is away from its path" do
+    with_titled_app("project.burl") do |db, notes, dir|
+      # Anything the away frame keeps goes to this test's folder, never
+      # the person's own recovered folder.
+      previous = ENV[Burl::UI::Recovered::DIR_ENV]?
+      ENV[Burl::UI::Recovered::DIR_ENV] = File.join(dir, "recovered")
+      db.save
+      app = Burl::UI::App.new(notes, db)
+      app.wt_frame!
+      app.window_title.should eq("project.burl")
+
+      File.rename(File.join(dir, "project.burl"), File.join(dir, "project.burl.away"))
+      app.wt_poll_away!
+      app.wt_frame!
+      app.notebook_away?.should be_true
+      app.window_title.should eq("project.burl")
+    ensure
+      previous ? (ENV[Burl::UI::Recovered::DIR_ENV] = previous) : ENV.delete(Burl::UI::Recovered::DIR_ENV)
     end
   end
 end

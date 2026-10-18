@@ -304,6 +304,10 @@ class Manifest
   # measure", which for the older ones is the honest answer: they were
   # recorded before anything measured a popup against its window.
   getter overlay : Overlay?
+  # The command lines the app asked its launcher to start, in order, as
+  # `command arg...` (`Platform.requested`); empty for a manifest that
+  # predates the field.
+  getter launch_requests : Array(String) = [] of String
   # The tree tooltip, or nil for none and for a manifest that predates it.
   getter tree_tooltip : TreeTooltipInfo?
   getter mode : String
@@ -1154,6 +1158,7 @@ class Manifest
     @overlay = j["overlay"]?.try(&.as_h?).try do |o|
       Overlay.new(name: o["name"].as_s, bbox: o["bbox"].as_a.map(&.as_i))
     end
+    @launch_requests = j["launch_requests"]?.try(&.as_a?).try(&.map(&.as_s)) || [] of String
     @tree_tooltip = j["tree_tooltip"]?.try(&.as_h?).try do |t|
       TreeTooltipInfo.new(row: t["row"].as_i, title: t["title"].as_s,
         lines: t["lines"].as_a.map(&.as_s), bbox: t["bbox"].as_a.map(&.as_i))
@@ -2605,6 +2610,21 @@ class Rules
           end
         else
           check "unknown tree_tooltip expectation #{line.inspect}" { false }
+        end
+      when "launch_requested"
+        # `launch_requested none`, or `launch_requested <args>` (the rest of
+        # the line): some request this session made ends in those
+        # arguments. The command is matched by its end because it is the
+        # binary's store path, which changes with every build (plan 285, BUG
+        # AWAYREADERS).
+        lr_got = @manifest.launch_requests
+        lr_want = line.split(' ', 2)[1]? || ""
+        if lr_want == "none"
+          check "expected no launch requests, got #{lr_got.inspect}" { lr_got.empty? }
+        else
+          check "expected a launch request ending #{lr_want.inspect}, got #{lr_got.inspect}" do
+            lr_got.any? { |r| r == lr_want || r.ends_with?(" #{lr_want}") }
+          end
         end
       when "pane_gap_clear"
         # **Nothing reaches the strip between the outline column and the

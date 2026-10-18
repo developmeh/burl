@@ -96,6 +96,28 @@ describe Burl::UI::Platform do
     end
   end
 
+  # The record the render manifest reports as `launch_requests` (plan
+  # 285, BUG AWAYREADERS): the harness's launcher starts nothing, so this
+  # is the only evidence a frame can carry that a start was asked for.
+  describe ".start" do
+    it "hands the command to the launcher and records the command line" do
+      with_recording_launcher do |calls|
+        before = Burl::UI::Platform.requested.size
+        Burl::UI::Platform.start("/bin/burl-ui", ["burl://note/x"])
+        calls.should eq [{"/bin/burl-ui", ["burl://note/x"]}]
+        Burl::UI::Platform.requested.size.should eq before + 1
+        Burl::UI::Platform.requested.last.should eq "/bin/burl-ui burl://note/x"
+      end
+    end
+
+    it "records an opened URL too, since it goes through the same launcher" do
+      with_recording_launcher do |_|
+        Burl::UI::Platform.open_url("https://example.com/b").should be_true
+        Burl::UI::Platform.requested.last.should end_with " https://example.com/b"
+      end
+    end
+  end
+
   describe ".open_url" do
     it "hands an http URL to the platform's opener, once, as a single argument" do
       with_recording_launcher do |calls|

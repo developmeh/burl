@@ -1,0 +1,10 @@
+# A note link this notebook does not hold, while it is away (plan 285,
+# BUG AWAYREADERS): a notebook is still open, so Paul's rule 3 applies and
+# a new burl is asked to follow the link. This window does not switch:
+# its file line and its tree are the ones it had.
+mode Tree
+overlay none
+launch_requested burl://note/0de000000000000000000000000000ff
+footer_file scenario.burl - 342.1 KB - 6 notes
+footer_save not at its path - put it back to save
+row 0 title Welcome

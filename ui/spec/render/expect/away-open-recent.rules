@@ -1,0 +1,8 @@
+# Open recent while the notebook is away, with nothing typed (plan 285, BUG
+# AWAYREADERS): refused, and the away line said again. The window keeps
+# its notebook; on master it switched to a-other.burl.
+mode Tree
+footer_file not at its path - put it back to save
+footer_save not at its path - put it back to save
+rows 2
+row 0 title Welcome

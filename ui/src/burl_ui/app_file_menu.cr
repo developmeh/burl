@@ -983,7 +983,16 @@ module Burl
       # no notebook open, the "Import into which notebook?" picker (S3) --
       # which is also where a second link lands while that picker is up
       # (N4), replacing the first.
+      #
+      # While the open notebook is away there is a notebook, so not the
+      # picker, and nothing to pull into, so not the pull: both would end
+      # at the switch or the write the away state refuses. It says so.
+      # `@db_file_size` alone cannot tell, since it is nil while away too.
       def receive_import_link!(url : String) : Nil
+        if notebook_away?
+          say_refusal!(Footer::IMPORT_LINK_AWAY)
+          return
+        end
         @db_file_size.nil? ? arrive_cold_import_link!(url) : start_link_pull!(url)
       end
 
@@ -1004,7 +1013,11 @@ module Burl
       #      another file.
       private def receive_note_link!(url : String, target : NoteRef::Target) : Nil
         return if follow_burl_link!(url)
-        unless @db_file_size.nil?
+        # A notebook is open, on disk or away from its path: step 3. While
+        # away `@db_file_size` is nil, which read as step 2's "no notebook"
+        # and switched this window, a switch the away state refuses (plan
+        # 285, BUG AWAYREADERS).
+        if !@db_file_size.nil? || notebook_away?
           spawn_burl_for!(url)
           return
         end
@@ -1047,11 +1060,11 @@ module Burl
         open_busy?(ex) ? Footer.write_refused("open #{name}") : "could not open #{name}"
       end
 
-      # Start another burl with `url` as its argument, and reap it.
+      # Start another burl with `url` as its argument, through the launcher,
+      # so the render harness records the request and starts nothing.
       private def spawn_burl_for!(url : String) : Nil
         return unless exe = Process.executable_path
-        child = Process.new(exe, [url], input: :close, output: :close, error: :inherit)
-        spawn { child.wait }
+        Platform.start(exe, [url])
       end
 
       def receive_os_open!(entry : String) : Nil

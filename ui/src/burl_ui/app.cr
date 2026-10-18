@@ -1764,6 +1764,10 @@ module Burl
       # had. Tearing down first and opening second would leave the App
       # holding a closed database on exactly that path.
       def open_database!(path : String, outgoing_save_optional : Bool = false) : Nil
+        # Not while the open notebook is away from its path (BUG AWAYREADERS):
+        # File > Open, Open recent and New all arrive here. Save As does not
+        # reach it while away, because its copy is refused first.
+        return if refuse_while_away!
         # An export still running holds this switch until the whole queue
         # has landed, as a quit waits (Paul, 2026-10-14; plan 196 S3). Even
         # for the file already open: the queued open supersedes a pending
@@ -1858,6 +1862,9 @@ module Burl
       # (`backend/src/burl/database.cr`), so "new" means "a new file on
       # disk", chosen the same way an existing one is.
       def new_database!(path : String) : Nil
+        # Not while the open notebook is away from its path, as
+        # `#open_database!` refuses (BUG AWAYREADERS).
+        return if refuse_while_away!
         # Waits for running exports, as `#open_database!` does.
         return if switch_waits_for_exports?(path) { new_database!(path) }
         # Waits for the lock, as before the frame's scope existed (plan
@@ -1915,11 +1922,7 @@ module Burl
         # writing", and of `#db_on_disk?`, which is false while away and
         # opened Save As -- whose open then met the refused switch. What
         # was typed is kept in the away file as a refused flush keeps it.
-        if notebook_away?
-          keep_away_edits!
-          say_refusal!(Footer::NOT_AT_PATH)
-          return
-        end
+        return if refuse_while_away!
         flush_body! if @body_autosaver.dirty?
         # A session with nowhere to write is not a save that fails, it is
         # a save that has not been told where to go yet -- so ask, rather
@@ -1957,6 +1960,20 @@ module Burl
         # nothing" is the same sentence whichever half of the save was
         # turned away.
         refuse_write!("save")
+      end
+
+      # While nothing is at the notebook's path, a save, a switch to
+      # another file or a new notebook is refused: what was typed is kept
+      # in the away file, as a refused flush keeps it, and the away line is
+      # said again. Answers whether it refused. A switch has to ask before
+      # its outgoing save, which a clean body skips (`#dirty_needs_save?`),
+      # so with nothing typed the window used to switch away silently
+      # (plan 285, BUG AWAYREADERS).
+      private def refuse_while_away! : Bool
+        return false unless notebook_away?
+        keep_away_edits!
+        say_refusal!(Footer::NOT_AT_PATH)
+        true
       end
 
       # `could not save - another program is writing`, in the footer's
@@ -2806,9 +2823,10 @@ module Burl
       # (Paul, 2026-10-17: "include the note number at the start"; plan
       # 285, BUG WINTITLE). With no note open it is the notebook's file
       # name, as the footer's file zone shows it, and `DEFAULT_TITLE` for a
-      # session with no file. `ui.cr` sets it on the window whenever this
-      # changes, so a rename, a switch to another note and a close all
-      # reach the title on the next frame.
+      # session with no file. A notebook away from its path is still the one
+      # open, so it keeps its name (plan 285, BUG AWAYREADERS). `ui.cr` sets
+      # it on the window whenever this changes, so a rename, a switch to
+      # another note and a close all reach the title on the next frame.
       #
       # Read off the tree's selected row rather than the database: it is
       # the row the body was loaded from (`#reload_body_from_tree!`), and
@@ -2826,7 +2844,7 @@ module Burl
         title =
           if (id = @body_note_id) && (row = @tree.selected_row) && row.item.id == id
             "#{id} #{row.item.title}"
-          elsif @db.in_memory? || !db_on_disk?
+          elsif @db.in_memory? || (!db_on_disk? && !notebook_away?)
             DEFAULT_TITLE
           else
             File.basename(@db.path)

@@ -1,0 +1,7 @@
+# The control for away-note-link: a note this notebook holds is gone to,
+# away or not, because going to it switches nothing, and no burl is
+# started for it.
+mode Tree
+launch_requested none
+selected 1
+row 1 title Getting started

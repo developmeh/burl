@@ -178,6 +178,12 @@ module Burl
       # names the one thing that fixes it.
       NOT_AT_PATH = "not at its path#{SEPARATOR}put it back to save"
 
+      # An import link that arrived while nothing is at the notebook's path:
+      # said with that line, as a refused remark is, instead of reaching the
+      # switch or the write the away state refuses (plan 285, BUG
+      # AWAYREADERS).
+      IMPORT_LINK_AWAY = "import link not used: #{NOT_AT_PATH}"
+
       KB = 1024_i64
       MB = 1024_i64 * 1024
       GB = 1024_i64 * 1024 * 1024
