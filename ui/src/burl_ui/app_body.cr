@@ -2278,6 +2278,14 @@ module Burl
           # -> `#handle_context_click` -> `@actions[name]`, the identical
           # path a scripted step takes.
           handle_click(mx, my)
+          # Answered here, so the frames the button stays down for are this
+          # press's and not a drag: the mode stays EditBody, and a hold that
+          # wandered into the body selected from the caret to the pointer,
+          # which the next key replaced (BUG CTXDRAG, measured on a real
+          # display). PRIORITY's dropdown is untouched by it: raygui reads
+          # the mouse itself, opening on the press and picking on the
+          # release.
+          consume_body_press!
           return
         in PressRoute::Gesture::LeaveAndClick
           # Click-away: pressing anywhere outside the body pane gives the
