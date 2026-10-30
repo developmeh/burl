@@ -96,3 +96,8 @@ region panel.settings.border 40 6 300 1
 region panel.settings.border 40 279 300 1
 region panel.settings.border 40 7 1 272
 region panel.settings.border 339 7 1 272
+
+# The settings panel is a modal drawn over the panes, so it covers part of
+# both of the context column's rules (`App#host_panel_bounds`, app_kit.cr).
+covered_by_design context.rule panel.settings 1
+covered_by_design context.header_rule panel.settings 1

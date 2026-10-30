@@ -110,6 +110,14 @@ module Burl
         (@drawn_layout_regions || layout_regions) + @drawn_regions
       end
 
+      # How many of `#frame_regions`' leading entries are layout regions.
+      # The rest are recorded where they paint, so only they can say
+      # whether a covering panel painted after them; `rules.cr`'s
+      # `#coverings` reads this to tell the two apart.
+      def frame_layout_region_count : Int32
+        (@drawn_layout_regions || layout_regions).size
+      end
+
       # The eight ADR-0013 declared, moved here verbatim from
       # `#write_manifest` and deliberately not renamed or reordered:
       # they are asserted by the render corpus's rules, and they are the

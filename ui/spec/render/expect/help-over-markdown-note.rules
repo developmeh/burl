@@ -58,3 +58,7 @@ region panel.help.border 120 25 560 1
 region panel.help.border 120 404 560 1
 region panel.help.border 120 26 1 378
 region panel.help.border 679 26 1 378
+
+# The help panel is a modal drawn over the panes, so it covers part of
+# the context column's vertical rule (`App#host_panel_bounds`, app_kit.cr).
+covered_by_design context.rule panel.help 1

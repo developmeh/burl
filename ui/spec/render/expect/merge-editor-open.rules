@@ -51,3 +51,8 @@ region panel.merge_editor.border 16 16 768 1
 region panel.merge_editor.border 16 413 768 1
 region panel.merge_editor.border 16 17 1 396
 region panel.merge_editor.border 783 17 1 396
+
+# The merge editor panel is a modal drawn over the panes, so it covers part of
+# both of the context column's rules (`App#host_panel_bounds`, app_kit.cr).
+covered_by_design context.rule panel.merge_editor 1
+covered_by_design context.header_rule panel.merge_editor 1

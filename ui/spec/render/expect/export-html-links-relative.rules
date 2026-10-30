@@ -7,3 +7,7 @@ file_browser_links relative
 file_browser_focus name
 file_browser_base_url none
 file_browser_links_hint pages link by relative path: the site works from any folder
+
+# The file browser panel is a modal drawn over the panes, so it covers part of
+# the context column's vertical rule (`App#host_panel_bounds`, app_kit.cr).
+covered_by_design context.rule panel.file_browser 1

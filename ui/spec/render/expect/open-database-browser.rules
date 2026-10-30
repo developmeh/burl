@@ -36,3 +36,7 @@ body_text Start here.
 # `attach-browser-open`'s are the pair that would notice the day one
 # panel started telling the user to press a button it does not have.
 hint Double-click, Enter or Open to choose, Esc to cancel
+
+# The file browser panel is a modal drawn over the panes, so it covers part of
+# the context column's vertical rule (`App#host_panel_bounds`, app_kit.cr).
+covered_by_design context.rule panel.file_browser 1

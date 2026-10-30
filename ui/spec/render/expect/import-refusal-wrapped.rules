@@ -80,3 +80,7 @@ region panel.file_browser 159 64 482 302
 # draws, from the fully-generic one to this one, without touching either
 # string.
 hint could not use scenario.burl: no common root: the only tree in common is the empty one, which every database passes through
+
+# The file browser panel is a modal drawn over the panes, so it covers part of
+# the context column's vertical rule (`App#host_panel_bounds`, app_kit.cr).
+covered_by_design context.rule panel.file_browser 1

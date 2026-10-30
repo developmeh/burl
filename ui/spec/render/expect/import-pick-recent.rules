@@ -17,3 +17,7 @@ region panel.import_pick.border 160 65 480 1
 region panel.import_pick.border 160 364 480 1
 region panel.import_pick.border 160 66 1 298
 region panel.import_pick.border 639 66 1 298
+
+# The import pick panel is a modal drawn over the panes, so it covers part of
+# the context column's vertical rule (`App#host_panel_bounds`, app_kit.cr).
+covered_by_design context.rule panel.import_pick 1

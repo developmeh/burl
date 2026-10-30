@@ -118,6 +118,7 @@ module Burl
             end
           end
         end
+        j.field "layout_regions", frame_layout_region_count
         j.field "mode", @mode.to_s
         # #525's guidance row. Emitted by `app_settings.cr` rather
         # than written out here, because that is where this project

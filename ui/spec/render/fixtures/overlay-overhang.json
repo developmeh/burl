@@ -263,6 +263,7 @@
       ]
     }
   ],
+  "layout_regions": 11,
   "mode": "ThemeEditor",
   "shaders": {
     "count": 0,

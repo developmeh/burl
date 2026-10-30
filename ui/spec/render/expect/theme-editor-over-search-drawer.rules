@@ -29,3 +29,8 @@ region panel.theme_editor.border 40 12 300 1
 region panel.theme_editor.border 40 173 300 1
 region panel.theme_editor.border 40 13 1 160
 region panel.theme_editor.border 339 13 1 160
+
+# The theme editor panel is a modal drawn over the panes, so it covers part of
+# both of the context column's rules (`App#host_panel_bounds`, app_kit.cr).
+covered_by_design context.rule panel.theme_editor 1
+covered_by_design context.header_rule panel.theme_editor 1

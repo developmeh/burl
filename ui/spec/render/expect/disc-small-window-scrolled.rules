@@ -8,3 +8,8 @@ region_count panel.serve.disc.row 3
 disc_row 0 look plain
 disc_row 1 look plain
 disc_row 2 look plain
+
+# The serve panel is a modal drawn over the panes, so it covers part of
+# both of the context column's rules (`App#host_panel_bounds`, app_kit.cr).
+covered_by_design context.rule panel.serve 1
+covered_by_design context.header_rule panel.serve 1

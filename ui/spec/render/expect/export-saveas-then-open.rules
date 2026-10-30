@@ -16,3 +16,7 @@ file_browser_rows parent .., database scenario-2.burl, database scenario.burl
 # report. A reopen would replace it with the fresh "saved 14:32"
 # (plan 285 backlog).
 footer_save exported scenario.sql
+
+# The file browser panel is a modal drawn over the panes, so it covers part of
+# the context column's vertical rule (`App#host_panel_bounds`, app_kit.cr).
+covered_by_design context.rule panel.file_browser 1

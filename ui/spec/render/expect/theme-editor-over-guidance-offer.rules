@@ -28,6 +28,10 @@ region panel.theme_editor.border 339 25 1 226
 
 # The theme editor sits over the tree pane on purpose, so the note beside
 # it is the live preview (`App#draw`, app_draw.cr, ticket #166), and paints
-# the background over the rows behind it, guidance mark included
+# the background over the rows behind it and their guidance marks
 # (`App#host_panel_bounds`, app_kit.cr, ticket #174).
-covered_by_design tree.guidance_mark panel.theme_editor 1
+covered_by_design tree.guidance_mark panel.theme_editor 2
+
+# The theme editor panel is a modal drawn over the panes, so it covers part of
+# the context column's vertical rule (`App#host_panel_bounds`, app_kit.cr).
+covered_by_design context.rule panel.theme_editor 1

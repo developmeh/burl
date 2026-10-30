@@ -315,6 +315,11 @@ class Manifest
   getter selected : Int32
   getter rows : Array(Row)
   getter regions : Array(Region)
+  # How many of `regions`' leading entries are layout regions
+  # (`App#frame_layout_region_count`), or nil for a manifest written
+  # before the field. `#coverings` refuses to judge a partly covered
+  # region on such a manifest rather than guess which kind it is.
+  getter layout_regions : Int32?
   # The one floating panel this frame has up, or nil -- for no panel,
   # and for a manifest that predates the field. Both read as "nothing to
   # measure", which for the older ones is the honest answer: they were
@@ -1174,6 +1179,7 @@ class Manifest
     # rather than raising, exactly as `settings_row` above does.
     @tracing_status = tracing.try(&.["status"]?).try(&.as_s) || ""
     @tracing_focus = tracing.try(&.["focus"]?).try(&.as_s) || ""
+    @layout_regions = j["layout_regions"]?.try(&.as_i?)
     @regions = j["regions"].as_a.map do |r|
       Region.new(name: r["name"].as_s, bbox: r["bbox"].as_a.map(&.as_i))
     end
@@ -2660,9 +2666,10 @@ class Rules
         end
       when "covered_by_design"
         # `covered_by_design <name> <panel> <count>`: this frame hides
-        # <count> rectangles of <name> under the covering panel on purpose.
-        # Judged by `#coverings`, which fails the line when the frame
-        # covers a different number of them, none included.
+        # <count> rectangles of <name>, wholly or in part, under the
+        # covering panel on purpose. Judged by `#coverings`, which fails
+        # the line when the frame covers a different number of them, none
+        # included.
         stated = parts[3]?.try(&.to_i?)
         if parts.size == 4 && stated && stated > 0
           @covered_by_design << {parts[1], parts[2], stated, "#{path}:#{lineno}"}
@@ -5122,20 +5129,37 @@ class Rules
     end
   end
 
-  # A region recorded, then painted over whole by a covering panel, fails
-  # unless the scenario's `.rules` says `covered_by_design <name> <panel>`.
-  # The recorded rectangle is all `region_count` and `region-drawn-check`
-  # see, so a region hidden this way still counts as drawn: Decorate's
-  # name tag went under the file browser and every rule passed (plan 283
-  # backlog, 2026-10-14).
+  # A region recorded, then painted over by a covering panel, fails
+  # unless the scenario's `.rules` says `covered_by_design <name> <panel>
+  # <count>`. The recorded rectangle is all `region_count` and
+  # `region-drawn-check` see, so a region hidden this way still counts as
+  # drawn: Decorate's name tag went under the file browser and every rule
+  # passed (plan 283 backlog, 2026-10-14).
   #
   # A covering panel is region-drawn-check rule 5's: a `panel.<name>`
   # drawn with its `panel.<name>.border` ring. It paints where its FIRST
-  # ring rectangle is recorded. The `panel.<name>` rectangle itself is
-  # emitted with the layout regions, ahead of every drawn region
-  # (`App#frame_regions`), so its own place in the list says nothing about
-  # when it painted. The panel's own `panel.<name>.*` regions and the
-  # `panel` alias are its content, not something it covers.
+  # ring rectangle is recorded, over the bounding box of its ring
+  # rectangles (`#panel_rings`). The `panel.<name>` rectangle cannot stand
+  # in for either. It is emitted with the layout regions, ahead of every
+  # drawn region (`App#frame_regions`), so its place in the list says
+  # nothing about when it painted. And it carries a pixel of slack outside
+  # the ring that nothing paints (`App#layout_regions`), so a caret ending
+  # on that row would read as covered. The panel's own `panel.<name>.*`
+  # regions and the `panel` alias are its content, not something it
+  # covers.
+  #
+  # A drawn region fails when any part of it is under the panel, and the
+  # failure gives the fraction hidden: a name tag straddling the panel's
+  # edge is the same bug as one under it whole. A layout region fails only
+  # when it is under the panel whole, because a pane with a modal over
+  # part of it is what a modal is; the manifest's `layout_regions` says
+  # which leading entries those are. They include the context pane's
+  # surface regions (`context.guidance`, `context.backlinks`,
+  # `context.attachments`, `context.links_out`, `context.tasks`,
+  # `context.reflow`, `context.todo`), which therefore fail only when
+  # covered whole. No threshold on the fraction tells design from bug:
+  # the context column's rules, which modals cover by design, are 5.9% to
+  # 97.9% hidden across the corpus (plan 283, lane-283c, 2026-10-30).
   #
   # Blind, by construction, to a surface that covers without being a
   # covering panel (a menu, a card, the drawer), to a covering panel that
@@ -5143,53 +5167,90 @@ class Rules
   # first in the list (plan 283 backlog, lane-283b).
   #
   # A declaration states how many rectangles of the name the panel covers,
-  # as a `region` line does: a name can emit one rectangle per row, so a
-  # second one going under the panel fails rather than riding on the first.
+  # wholly or in part, as a `region` line does: a name can emit one
+  # rectangle per row, so a second one going under the panel fails rather
+  # than riding on the first.
   def coverings : Nil
     regions = @manifest.regions
-    ring = {} of String => Int32
-    regions.each_with_index do |r, i|
-      if m = r.name.match(/\A(panel\.[^.]+)\.border\z/)
-        ring[m[1]] = i unless ring.has_key?(m[1])
+    layout_count = @manifest.layout_regions
+    rings = panel_rings
+
+    if layout_count.nil? && !rings.empty?
+      check "this manifest has no layout_regions, so a region partly under " \
+            "#{rings.keys.join(", ")} cannot be told from a pane box; record it again" do
+        false
       end
     end
 
-    covered = {} of {String, String} => Array(Array(Int32))
-    ring.each do |panel, first_ring|
-      box = regions.find { |r| r.name == panel }
+    covered = {} of {String, String} => Array({Array(Int32), Float64})
+    rings.each do |panel, (first_ring, paint)|
+      has_panel_region = regions.any? { |r| r.name == panel }
       check "#{panel}.border is drawn with no #{panel} region, so nothing can be " \
             "judged as under it" do
-        !box.nil?
+        has_panel_region
       end
-      next unless box
-      bx, by, bw, bh = box.bbox
-      regions[0...first_ring].each do |r|
+      next unless has_panel_region
+      px, py, pw, ph = paint
+      regions[0...first_ring].each_with_index do |r, i|
         next if r.name == "panel" || r.name == panel || r.name.starts_with?("#{panel}.")
         ax, ay, aw, ah = r.bbox
         next if aw <= 0 || ah <= 0
-        next unless ax >= bx && ay >= by && ax + aw <= bx + bw && ay + ah <= by + bh
-        (covered[{r.name, panel}] ||= [] of Array(Int32)) << r.bbox
+        over_w = Math.min(ax + aw, px + pw) - Math.max(ax, px)
+        over_h = Math.min(ay + ah, py + ph) - Math.max(ay, py)
+        next if over_w <= 0 || over_h <= 0
+        hidden = (over_w * over_h) / (aw * ah).to_f
+        next if hidden < 1.0 && (layout_count.nil? || i < layout_count)
+        (covered[{r.name, panel}] ||= [] of {Array(Int32), Float64}) << {r.bbox, hidden}
       end
     end
 
-    covered.each do |(name, panel), boxes|
-      box = regions.find { |r| r.name == panel }.not_nil!.bbox
+    covered.each do |(name, panel), hits|
       next if @covered_by_design.any? { |(n, p, _, _)| n == name && p == panel }
-      check "region #{name} at #{boxes.join(", ")} is recorded before #{panel} paints and " \
-            "lies entirely inside it at #{box}, so the panel is drawn over it; if that is " \
-            "the design, say `covered_by_design #{name} #{panel} #{boxes.size}` in the .rules" do
+      at = hits.map { |(bbox, _)| bbox.to_s }.join(", ")
+      paint_box = rings[panel][1]
+      how = if hits.all? { |(_, share)| share >= 1.0 }
+              "lies entirely inside it at #{paint_box}, so the panel is drawn over it"
+            else
+              shares = hits.map { |(_, share)| "#{(share * 100).round(1)}%" }.join(", ")
+              "lies partly inside it at #{paint_box} (#{shares} hidden), so the panel " \
+              "is drawn over that part"
+            end
+      check "region #{name} at #{at} is recorded before #{panel} paints and #{how}; if " \
+            "that is the design, say `covered_by_design #{name} #{panel} #{hits.size}` " \
+            "in the .rules" do
         false
       end
     end
 
     @covered_by_design.each do |(name, panel, stated, where)|
-      boxes = covered[{name, panel}]? || [] of Array(Int32)
+      found = (covered[{name, panel}]? || [] of {Array(Int32), Float64}).map(&.[0])
       check "#{where}: covered_by_design #{name} #{panel} #{stated}, but this frame draws " \
-            "#{boxes.size} #{name} rectangle(s) under that panel" \
-            "#{boxes.empty? ? "" : " (#{boxes.join(", ")})"}" do
-        boxes.size == stated
+            "#{found.size} #{name} rectangle(s) under that panel" \
+            "#{found.empty? ? "" : " (#{found.join(", ")})"}" do
+        found.size == stated
       end
     end
+  end
+
+  # Each covering panel's first ring rectangle's index in the regions
+  # list, and the bounding box of all its ring rectangles, which is the
+  # area the panel paints.
+  private def panel_rings : Hash(String, {Int32, Array(Int32)})
+    out = {} of String => {Int32, Array(Int32)}
+    @manifest.regions.each_with_index do |r, i|
+      m = r.name.match(/\A(panel\.[^.]+)\.border\z/)
+      next unless m
+      rx, ry, rw, rh = r.bbox
+      if seen = out[m[1]]?
+        sx, sy, sw, sh = seen[1]
+        left, top = Math.min(sx, rx), Math.min(sy, ry)
+        right, bottom = Math.max(sx + sw, rx + rw), Math.max(sy + sh, ry + rh)
+        out[m[1]] = {seen[0], [left, top, right - left, bottom - top]}
+      else
+        out[m[1]] = {i, [rx, ry, rw, rh]}
+      end
+    end
+    out
   end
 end
 
