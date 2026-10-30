@@ -748,3 +748,163 @@ describe "nothing listens on 5353 unless serving a LAN address" do
     lister.close
   end
 end
+
+# Plan 411 slice D2. The address source is the spec's own, and every
+# responder is a `FakeResponder`, which opens no socket: nothing here is
+# announced on the network of the machine running it. The wire half is
+# arms 9 and 9b of `spec/discovery/netns-serve.sh`.
+
+# Records what the host does with each responder, in order, as
+# "open <address>" and "close <address> goodbye=<bool>". `on_open` runs
+# inside `#open`, where a real responder's open could let another fiber
+# run.
+private class FakeResponder < Burl::Discovery::Responder
+  def initialize(advert : Burl::Discovery::Advert, @events : Array(String), @on_open : Proc(Nil)? = nil)
+    super(advert, log: nil)
+  end
+
+  def open(bind_address : String = "0.0.0.0", port : Int32 = Burl::Discovery::PORT) : Nil
+    @events << "open #{advert.addresses.first?}"
+    @on_open.try &.call
+  end
+
+  def start : Nil
+  end
+
+  def close(goodbye say_goodbye : Bool = true) : Nil
+    @events << "close #{advert.addresses.first?} goodbye=#{say_goodbye}"
+  end
+end
+
+private def following_host(db, events : Array(String), source : Proc(String?), log : IO? = nil,
+                           address_poll : Time::Span = 1.hour, on_open : Proc(Nil)? = nil)
+  Burl::Serve::Host.new(db, Burl::Serve::Gate.new, log: log, source_address: source,
+    address_poll: address_poll,
+    responder_for: ->(advert : Burl::Discovery::Advert) {
+      FakeResponder.new(advert, events, on_open).as(Burl::Discovery::Responder)
+    })
+end
+
+describe "a serve on all interfaces follows its address" do
+  it "advertises the new address, nothing while there is none, and the address that returns" do
+    with_test_db do |db|
+      source = "10.0.0.1".as(String?)
+      log = IO::Memory.new
+      host = following_host(db, Array(String).new, -> { source }, log: log)
+      host.bind("0.0.0.0", 0)
+      first = host.advert.should_not be_nil
+      first.addresses.should eq(["10.0.0.1"])
+
+      source = "10.0.0.2"
+      host.follow_address!
+      moved = host.advert.should_not be_nil
+      moved.addresses.should eq(["10.0.0.2"])
+      # The same instance, so a browser moves its row rather than adding one.
+      moved.service_instance.should eq(first.service_instance)
+      moved.fingerprint.should eq(first.fingerprint)
+      log.to_s.should contain("address changed from 10.0.0.1 to 10.0.0.2")
+
+      source = nil
+      host.follow_address!
+      host.advert.should be_nil
+      log.to_s.should contain("not advertising: no route to the mDNS group")
+
+      source = "10.0.0.3"
+      host.follow_address!
+      returned = host.advert.should_not be_nil
+      returned.addresses.should eq(["10.0.0.3"])
+      log.to_s.should contain("address changed from none to 10.0.0.3")
+      host.close
+    end
+  end
+
+  # A goodbye withdraws the instance, and a browser keys its row on the
+  # instance's fingerprint. Sent on a move, a goodbye that reached a
+  # browser after the new announcement would remove the row that the
+  # announcement had just moved. With no address, and at close, there is
+  # nothing to move to, so a goodbye is sent.
+  it "closes the old responder without a goodbye on a move, and with one when the address goes and at close" do
+    with_test_db do |db|
+      source = "10.0.0.1".as(String?)
+      events = [] of String
+      host = following_host(db, events, -> { source })
+      host.bind("0.0.0.0", 0)
+      spawn { host.listen }
+      eventually { events == ["open 10.0.0.1"] }
+
+      source = "10.0.0.2"
+      host.follow_address!
+      source = nil
+      host.follow_address!
+      source = "10.0.0.3"
+      host.follow_address!
+      host.close
+      events.should eq([
+        "open 10.0.0.1",
+        "close 10.0.0.1 goodbye=false", "open 10.0.0.2",
+        "close 10.0.0.2 goodbye=true",
+        "open 10.0.0.3",
+        "close 10.0.0.3 goodbye=true",
+      ])
+    end
+  end
+
+  it "closes a responder that was opening when the host closed, and leaves none open" do
+    with_test_db do |db|
+      source = "10.0.0.1".as(String?)
+      events = [] of String
+      host = nil.as(Burl::Serve::Host?)
+      # The second responder's open is where the host is closed: the
+      # moment a cooperative yield in follow_address! would allow.
+      on_open = -> { host.try(&.close) if events.size > 1; nil }
+      h = following_host(db, events, -> { source }, on_open: on_open)
+      host = h
+      h.bind("0.0.0.0", 0)
+      spawn { h.listen }
+      eventually { events == ["open 10.0.0.1"] }
+
+      source = "10.0.0.2"
+      h.follow_address!
+      events.should eq([
+        "open 10.0.0.1",
+        "close 10.0.0.1 goodbye=false", "open 10.0.0.2",
+        "close 10.0.0.2 goodbye=true",
+      ])
+    end
+  end
+
+  it "says nothing when the address has not changed" do
+    with_test_db do |db|
+      log = IO::Memory.new
+      host = following_host(db, Array(String).new, -> { "10.0.0.1".as(String?) }, log: log)
+      host.bind("0.0.0.0", 0)
+      3.times { host.follow_address! }
+      log.to_s.should_not contain("address changed")
+      host.close
+    end
+  end
+
+  it "does not follow a host bound to one address" do
+    with_test_db do |db|
+      source = "10.0.0.1".as(String?)
+      host = following_host(db, Array(String).new, -> { source })
+      host.bind("127.0.0.1", 0)
+      source = "10.0.0.2"
+      host.follow_address!
+      host.advert.should be_nil
+      host.close
+    end
+  end
+
+  it "re-reads the address on its own while listening, every address_poll" do
+    with_test_db do |db|
+      source = "10.0.0.1".as(String?)
+      host = following_host(db, Array(String).new, -> { source }, address_poll: 20.milliseconds)
+      host.bind("0.0.0.0", 0)
+      spawn { host.listen }
+      source = "10.0.0.2"
+      eventually { host.advert.try(&.addresses) == ["10.0.0.2"] }
+      host.close
+    end
+  end
+end

@@ -37,6 +37,8 @@ The notes themselves and the code are never announced. Routers do not forward th
 
 When you click **Stop**, burl tells the network it has stopped, and other burls with the list open drop your notebook from it at once. Opening another notebook or quitting burl stops serving the same way. If burl stops without telling the network, for instance because it crashed, other lists mark it **not answering** within about 40 seconds instead.
 
+If your computer's address changes while burl serves, as when a laptop joins another Wi-Fi network or a dock, burl announces the new address within about 5 seconds, and other lists show your notebook at it. While your computer has no network, burl announces nothing, and starts again when the network returns.
+
 If the LAN box is unticked, or you never serve, burl announces nothing. No setting serves on the network without announcing. On a shared or public network, leave the LAN box unticked: the transfer is not encrypted, and ticking it also tells everyone on the network the notebook's name.
 
 ## Pull from a host

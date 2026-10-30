@@ -326,13 +326,25 @@ module Burl
       # `#serve_receive` for the same reason `@spool` is: a spec proving
       # the cap actually refuses has no reason to hold a gigabyte of
       # bytes in memory to do it.
+      #
+      # `source_address` is what a serve on all interfaces advertises, read
+      # again every `address_poll` (`#follow_address!`). A spec passes its
+      # own, so it can move the address without a network.
+      #
+      # `responder_for` builds each responder, and defaults to a real one.
+      # A spec passes one that opens no socket, so it announces nothing on
+      # the network of the machine running it and can see how each
+      # responder was closed.
       def initialize(@database : Database,
                      @gate : Gate = Gate.new,
                      @spool : String = Dir.tempdir,
                      @log : IO? = STDERR,
                      @host_key : HostKey = HostKey.generate,
                      @receive_enabled : Bool = false,
-                     @max_receive_bytes : Int64 = MAX_RECEIVE_BYTES)
+                     @max_receive_bytes : Int64 = MAX_RECEIVE_BYTES,
+                     @source_address : Proc(String?) = -> { Discovery.source_address },
+                     @address_poll : Time::Span = ADDRESS_POLL,
+                     @responder_for : Proc(Discovery::Advert, Discovery::Responder)? = nil)
         @address = nil
         # One per server, because its tier-1 index is what stops a
         # re-hydration of N handles costing N full passes over the
@@ -357,32 +369,25 @@ module Burl
       # could reach it, and neither does a stack with no multicast route.
       getter advert : Discovery::Advert?
       @responder : Discovery::Responder? = nil
+      @closed = false
 
       # Starts the responder, then serves. The responder is opened here
       # and nowhere else, so advertising starts with serving and not with
       # binding (ADR-0034 §6). A responder that cannot open is logged and
       # serving goes on: the address can still be typed.
+      #
+      # A serve on all interfaces also follows its address while it
+      # serves (`address_follow.cr`).
       def listen : Nil
-        if advert = @advert
-          responder = Discovery::Responder.new(advert, log: @log)
-          begin
-            responder.open
-            responder.start
-            @responder = responder
-            log("advertising #{advert.service_instance} at #{advert.base_url}")
-          rescue ex : Socket::Error | Discovery::Refused
-            # Refused: a name the encoder will not put on the wire, such as
-            # an empty hostname giving an empty label.
-            responder.close
-            log("not advertising: #{ex.message}")
-          end
-        end
+        advertise
+        follow_addresses
         @server.listen
       end
 
       # Sends the goodbye before the HTTP socket closes, so a browser drops
       # this host now rather than when its records expire.
       def close : Nil
+        @closed = true
         if responder = @responder
           @responder = nil
           responder.close
@@ -390,19 +395,30 @@ module Burl
         @server.close
       end
 
-      private def advert_for(bound : Socket::IPAddress) : Discovery::Advert?
-        return nil if bound.loopback?
-        address = bound.unspecified? ? Discovery.source_address : bound.address
-        return nil unless address
-        Discovery::Advert.serving(
-          notebook: File.basename(@database.path, ".burl"),
-          hostname: System.hostname,
-          fingerprint: @host_key.fingerprint,
-          port: bound.port.to_u16,
-          address: address)
-      rescue ex : Discovery::Refused
-        log("not advertising: #{ex.message}")
-        nil
+      private def advertise : Nil
+        return if @closed
+        return unless advert = @advert
+        make = @responder_for
+        responder = make ? make.call(advert) : Discovery::Responder.new(advert, log: @log)
+        begin
+          responder.open
+          responder.start
+          # `#close` can run while this responder opens, because the log
+          # line before it in `#follow_address!` can yield, and then it
+          # found no responder to close. Kept, this one would answer for a
+          # host whose server is gone (burl-support R1).
+          if @closed
+            responder.close
+            return
+          end
+          @responder = responder
+          log("advertising #{advert.service_instance} at #{advert.base_url}")
+        rescue ex : Socket::Error | Discovery::Refused
+          # Refused: a name the encoder will not put on the wire, such as
+          # an empty hostname giving an empty label.
+          responder.close
+          log("not advertising: #{ex.message}")
+        end
       end
 
       def base_url : String
