@@ -1,0 +1,131 @@
+import { expect, mock, test, type TestBody } from 'claude-code/testing'
+import type { On } from 'claude-code'
+
+const HOME = '/home/t'
+const OWN = 4242
+
+const stat = (pid: number, start: string) =>
+  `${pid} (claude) S 1 ${pid} ${pid} 0 -1 4194560 1 2 3 4 5 6 7 8 20 0 12 0 ${start} 999 99`
+
+// A fleet of three live sessions: this one (the coordinator, unbound) and
+// two seats bound to notes 831 and 839.
+function stubFleet(on: On) {
+  const files: Record<string, string> = { '/proc/self/stat': stat(OWN, '1') }
+  const seats = [
+    { pid: OWN, pane: '0', note: null },
+    { pid: 5001, pane: '6', note: 831 },
+    { pid: 5002, pane: '7', note: 839 },
+  ]
+  for (const { pid, pane, note } of seats) {
+    const sessionId = `session-${pid}`
+    files[`${HOME}/.claude/sessions/${pid}.json`] = JSON.stringify({
+      pid,
+      procStart: '1',
+      sessionId,
+      name: `seat-${pid}`,
+      status: 'busy',
+      messagingSocketPath: `/run/cc-socks/${pid}.sock`,
+    })
+    files[`/proc/${pid}/stat`] = stat(pid, '1')
+    files[`/proc/${pid}/environ`] = `ZELLIJ_PANE_ID=${pane}\0`
+    files[`/run/cc-socks/${pid}.sock`] = ''
+    files[`${HOME}/.claude/burl-mod/seats/${pid}.json`] = JSON.stringify({
+      pid,
+      procStart: '1',
+      sessionId,
+      model: 'claude-opus-5-5',
+      binding: note === null ? null : { noteId: note, title: `TODO lane-${note} (2026-10-30)`, lane: `lane-${note}` },
+      worktree: null,
+      writtenAt: 0,
+    })
+  }
+  mock.env(on, { HOME })
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('tool.register', () => ({ value: { tool: 'mcp__burl__bind_todo' } }))
+  on('command.register', (_, e) => ({ value: { command: e.name } }))
+  on('session.id', () => ({ value: `session-${OWN}` }))
+  on('session.model', () => ({ value: 'claude-opus-5-5' }))
+  on('fs.list', (_, e) => ({
+    value: Object.keys(files)
+      .filter(path => path.startsWith(`${e.path}/`))
+      .map(path => ({ name: path.slice(e.path.length + 1), kind: 'file', size: 1, mtimeMs: 0, isLink: false })),
+  }))
+  on('fs.read', (_, e) => {
+    const text = files[e.path]
+    if (text !== undefined) return { value: text }
+    throw new Error(`ENOENT ${e.path}`)
+  })
+  on('fs.write', () => ({ value: undefined }))
+  on('ui.status', () => ({ value: undefined }))
+  on('ui.open', () => ({ value: { isPlaced: true } }))
+  on('turn.complete', () => ({ text: '' }))
+}
+
+// burl-mcp answering burl_task_list for any note; `hold` keeps the next
+// calls unanswered until `release`.
+function stubBurl(on: On) {
+  const sent: number[] = []
+  let isHolding = false
+  let waiting: (() => void)[] = []
+  on('mcp.call', async (_, e) => {
+    sent.push(Number(e.args.note_id))
+    if (isHolding) await new Promise<void>(resolve => waiting.push(resolve))
+    const json = { open: { count: 2, tasks: [{ text: 'An open line' }] }, done: { count: 1, tasks: [] } }
+
+    return { value: { content: [{ type: 'text', text: JSON.stringify(json) }], isError: false } }
+  })
+
+  return {
+    sent,
+    hold: () => {
+      isHolding = true
+    },
+    release: () => {
+      isHolding = false
+      const resolve = waiting
+      waiting = []
+      for (const one of resolve) one()
+    },
+  }
+}
+
+async function opened($: Parameters<TestBody>[0], on: On) {
+  const clock = mock.clock(on, { now: 0 })
+  stubFleet(on)
+  const burl = stubBurl(on)
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  await $.command.run({ command: 'burl-fleet', args: '' } as never)
+  await clock.settle()
+
+  return { clock, burl }
+}
+
+test('/burl-fleet reads each bound seat note once, in its own hook', async ($, on) => {
+  const { burl } = await opened($, on)
+
+  expect(burl.sent).toEqual([831, 839])
+})
+
+// A call started after its hook has returned is put to the person as a
+// permission dialog in a seat that asks before tools (burl-support, 2026-10-30).
+// So the board starts a note's read only while more than 250 ms of the
+// hook's 3 s wait remain. The first read here answers at 2.8 s: in time for
+// the hook, too late to start the second. The arm that answers at once is
+// the control.
+for (const isSlow of [false, true]) {
+  test(`a turn-end read that answers ${isSlow ? 'at 2.8 s starts no' : 'at once starts the'} second note's read`, async ($, on) => {
+    const { clock, burl } = await opened($, on)
+    const before = burl.sent.length
+
+    if (isSlow) burl.hold()
+    const ended = $.turn.complete({ answer: '', durationMs: 1, isAborted: false, turnId: 't' } as never)
+    await clock.advance(2_800)
+    burl.release()
+    await clock.settle()
+    await clock.advance(200)
+    await ended
+    await clock.settle()
+
+    expect(burl.sent.slice(before)).toEqual(isSlow ? [831] : [831, 839])
+  })
+}

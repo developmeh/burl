@@ -627,6 +627,30 @@ for (const isSlow of [false, true]) {
   })
 }
 
+// The arms above release the held count after the whole wait, so they pin
+// the deadline but not CALL_MARGIN_MS. Here the count answers at 2.8 s:
+// inside the hook's 3 s, but past its last 250 ms, so the slice is left to
+// the next read.
+test('a turn-end count that answers at 2.8 s starts no slice read', async ($, on) => {
+  const { clock, burl } = await started(on)
+  on('turn.complete', () => ({ text: '' }))
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  burl.failOnce('burl_ancestors')
+  await $.tool.call({ tool: 'mcp__burl__bind_todo', note: 50 })
+  const before = burl.sent.length
+
+  burl.hold('burl_task_list')
+  const ended = $.turn.complete({ answer: '', durationMs: 1, isAborted: false, turnId: 't' } as never)
+  await clock.advance(2_800)
+  burl.release()
+  await clock.settle()
+  await clock.advance(200)
+  await ended
+  await clock.settle()
+
+  expect(burl.sent.slice(before).map(call => call.tool)).toEqual(['burl_task_list'])
+})
+
 test('a bind whose first read outlasts its wait starts no second read', async ($, on) => {
   const { clock, burl } = await started(on)
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
