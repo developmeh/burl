@@ -96,7 +96,7 @@ text[just-lint]=$(awk 'index($0, "git ls-files --others --exclude-standard --") 
 truth[just-lint]=shards+loose
 text[arch-set]=$(between nix/arch/flake-module.nix 'fileset = lib.fileset.unions [' '];' | grep -oE '\.\./\.\./[a-z0-9-]+/src' | sed 's#\.\./\.\./##; s#/src##')
 truth[arch-set]=shards
-text[arch-find]=$(one_line nix/arch/shape-check.sh '^find [a-z]' | grep -oE '[a-z0-9-]+/src' | sed 's#/src##')
+text[arch-find]=$(one_line nix/arch/shape-check.sh '^find [a-z0-9-]+/src ' | grep -oE '[a-z0-9-]+/src' | sed 's#/src##')
 truth[arch-find]=shards
 text[gl-prim]=$(one_line ui/flake-module.nix 'bash gl-primitive-check\.sh ' | grep -oE '[a-z0-9-]+/src' | sed 's#/src##')
 truth[gl-prim]=shards

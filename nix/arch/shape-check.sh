@@ -79,7 +79,18 @@ find backend/src ui/src raylib-widgets/src todotxt/src plantuml/src burl-otel/sr
   -name '*.cr' 2>/dev/null | sort >"$work/files"
 arch_population "Crystal source files" "$work/files"
 
-shape_file_lines "$work/files" "$work/lines"
+# The Claude Code mod's sources, held to the same file limit as a `.cr`
+# file. Its specs in `claude-mod/tests` are left out, as `spec/` is for
+# Crystal. It has no def rule: that needs a TypeScript parser, and plan
+# 836 records why it was not taken. `checks.burl-paired-lists` reads only
+# the `find` line above as arch's shard list, so this one names no
+# `<shard>/src`.
+find claude-mod/hooks \( -name '*.ts' -o -name '*.tsx' \) 2>/dev/null | sort >"$work/tsfiles"
+arch_population "TypeScript source files in claude-mod/hooks" "$work/tsfiles"
+
+shape_file_lines "$work/files" "$work/crlines"
+shape_file_lines "$work/tsfiles" "$work/tslines" '//'
+sort -rn "$work/crlines" "$work/tslines" >"$work/lines"
 shape_defs "$work/files" "$work/defs"
 
 # The instrument's own sensitivity, and it is not decoration. If the def

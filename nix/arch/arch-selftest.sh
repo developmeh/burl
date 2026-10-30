@@ -810,6 +810,40 @@ printf '%s\n' "10 a.cr" >"$work/shape/lines3"
 expect 0 "shape: a file under the limit is not a violation" -- \
   shape_big_files "$work/shape/lines3" "$work/out" 500
 
+# Counting by comment marker. Both fixtures have 4 code lines and 2
+# comment lines, so a limit of 4 passes them and a limit of 3 fails them.
+# The TypeScript one has a `#private` field, which is code there: counted
+# with `#` as the marker it measures 5, and the limit-4 case goes red.
+cat >"$work/shape/mod.ts" <<'EOF'
+// The mod's own comment.
+export class A {
+  #count = 0
+  // why
+  get() { return this.#count }
+
+}
+EOF
+cat >"$work/shape/lib.cr" <<'EOF'
+# A Crystal comment.
+class A
+  # why
+  def get
+    1
+  end
+EOF
+printf '%s\n' "$work/shape/mod.ts" >"$work/shape/tsfiles"
+printf '%s\n' "$work/shape/lib.cr" >"$work/shape/crfiles"
+shape_file_lines "$work/shape/tsfiles" "$work/shape/tslines" '//' >/dev/null 2>&1
+shape_file_lines "$work/shape/crfiles" "$work/shape/crlines" >/dev/null 2>&1
+expect 0 "shape: a TypeScript file at the limit, its // lines not counted" -- \
+  shape_big_files "$work/shape/tslines" "$work/out" 4
+expect 1 "shape: a TypeScript file over the limit, its #private field counted" -- \
+  shape_big_files "$work/shape/tslines" "$work/out" 3
+expect 0 "shape: a Crystal file at the limit, its # lines not counted" -- \
+  shape_big_files "$work/shape/crlines" "$work/out" 4
+expect 1 "shape: a Crystal file over the limit" -- \
+  shape_big_files "$work/shape/crlines" "$work/out" 3
+
 # --- the intersection across binaries ------------------------------------
 #
 # Three fixtures standing for three binaries. `shared.cr` is compiled by

@@ -46,13 +46,17 @@ SHAPE_MAX_DEF_LINES="${SHAPE_MAX_DEF_LINES:-60}"
 # can only keep something out of a baseline rather than put it in
 # wrongly.
 
-# `<count> <file>` for every file, non-comment non-blank lines.
+# `<count> <file>` for every file, non-comment non-blank lines. A comment
+# line is one that starts with `marker`: `#` for Crystal, `//` for the
+# mod's TypeScript. A TypeScript `/* */` block counts as code, so a file
+# that used one would measure larger than it is; the mod has none
+# (measured 2026-10-30 at feb0fa83).
 shape_file_lines() {
-  local files="$1" out="$2"
+  local files="$1" out="$2" marker="${3:-#}"
   : >"$out"
   while IFS= read -r f; do
     [ -n "$f" ] || continue
-    printf '%s %s\n' "$(grep -vcE '^[[:space:]]*(#|$)' "$f")" "$f"
+    printf '%s %s\n' "$(grep -vcE "^[[:space:]]*(${marker}|\$)" "$f")" "$f"
   done <"$files" | sort -rn >"$out"
 }
 
