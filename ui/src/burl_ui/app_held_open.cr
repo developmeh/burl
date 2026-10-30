@@ -43,6 +43,10 @@ module Burl
       @held_writable_frame = -1_000_000
       # The count the footer last drew, so a new second repaints.
       @held_drawn_seconds : Int32? = nil
+      # Why this file's upgrade raised, or nil when none has since it was
+      # opened (plan 285's backlog, HELDRAISE). While it is set, nothing
+      # probes again until a reopen.
+      @held_upgrade_failure : String? = nil
 
       # Is this file open read-only because another process holds its
       # write lock? Read off the pool (`SchemaKnowledge`), not cached, for
@@ -62,6 +66,13 @@ module Burl
         @held_probe_at = 0.0
         @held_writable_frame = -1_000_000
         @held_drawn_seconds = nil
+        @held_upgrade_failure = nil
+      end
+
+      # Why this held file's last upgrade failed, in the raise's own
+      # words, or nil.
+      def held_upgrade_failure : String?
+        @held_upgrade_failure
       end
 
       # Whole seconds since this app first saw the file held.
@@ -77,15 +88,41 @@ module Burl
       # tree, the open note and its scroll are untouched, which is R2's
       # "the same note stays open at the same scroll" -- and R2's line
       # goes up in the file zone.
+      #
+      # **An upgrade that raises leaves the window held, not closed**
+      # (plan 285's backlog, HELDRAISE). Anything but `SQLITE_BUSY` is
+      # re-raised by `Database.upgrade_held`, and nothing in the frame
+      # rescues it: a notebook moved away mid-migration, which
+      # `#upgrade_if_free!`'s guard narrows but cannot close, used to end
+      # the window. The rescue is broad because `upgrade_held` re-holds
+      # the pool for every exception before re-raising it, so whatever
+      # raised, the window is still a held window reading a held pool.
+      #
+      # **And after one, it stops probing until a reopen** (burl-p8's
+      # ruling, after the "replaced on disk - reopen to edit" precedent).
+      # A cause that persists, a migration that always fails or a full
+      # disk, would otherwise re-run the whole migration under the write
+      # lock four times a second for as long as the window is open.
       private def poll_held_elsewhere! : Nil
         unless held_elsewhere?
           @held_since = nil
           return
         end
         @held_since ||= elapsed
+        return if @held_upgrade_failure
         return if elapsed < @held_probe_at
         @held_probe_at = elapsed + HELD_PROBE_SECONDS
-        return unless @db.upgrade_if_free!
+        upgraded = begin
+          @db.upgrade_if_free!
+        rescue ex
+          # Said once, here, because the probing stops: until the footer
+          # says it too, this line is the only place the reason shows.
+          STDERR.puts "burl: #{@db.path} could not become writable: #{ex.class}: #{ex.message}"
+          # `presence`: an empty message is truthy, and would say nothing.
+          @held_upgrade_failure = ex.message.presence || ex.class.name
+          false
+        end
+        return unless upgraded
         @held_since = nil
         @held_drawn_seconds = nil
         @held_writable_frame = @frame

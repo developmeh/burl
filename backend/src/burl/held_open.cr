@@ -96,7 +96,22 @@ module Burl
     # raises `HeldBehind` at once instead, and the caller says so.
     def self.open_or_hold(path : String, wait_when_behind : Bool = true) : Database
       database = hold(path)
-      return database if database.upgrade_if_free!
+      begin
+        return database if database.upgrade_if_free!
+      rescue ex
+        # An upgrade that raised has already gone back to held, so the
+        # pool is whole, but nobody will ever get it: close it rather than
+        # leave its connections and its place in `.held_by_this_process?`
+        # behind (plan 285's backlog, HELDRAISE; burl-p0's pass on
+        # d5858cd0).
+        begin
+          database.close
+        rescue
+          # The upgrade's exception is the one worth raising, and must not
+          # be replaced by this.
+        end
+        raise ex
+      end
       return database unless database.behind_this_build?
 
       # The pool is not the last connection to close -- somebody holds the
@@ -219,39 +234,71 @@ module Burl
     def self.upgrade_held(database : Database) : Bool
       db = database.db
       Trace.tracer.span("burl.db.upgrade") do |span|
-        begin
+        # Nil when it went back to held: a `SQLITE_BUSY`, which is a wait.
+        migrated = begin
           WriteAudit.install(db, &QUERY_ONLY_OFF)
           enter_wal_mode(db)
-          migrated = Migrate.run(db, parent: span)
+          ran = Migrate.run(db, parent: span)
           SchemaKnowledge.remember!(db)
-          SchemaKnowledge.release!(db)
-          # What the file holds as this window takes it, as `.open`
-          # remembers it (plan 285's backlog, lane-heldroot). Here and not
-          # at the hold: a held window cannot commit, so every root change
-          # until now is the other program's, and the away keep must not
-          # call those this window's edits. Before this, `#saved_root`
-          # stayed nil until the first save. A migration's save below
-          # remembers it again.
-          database.remember_saved_root!
-          database.note_migration! if migrated
-          if migrated
-            begin
-              database.save
-            rescue CheckpointBusy
-              # `.open`'s reason, word for word: the tail refresh is
-              # opportunistic, and the migration is committed.
-            end
-          end
-          true
-        rescue ex : SQLite3::Exception
+          ran
+        rescue ex
           # Still held: back to reading, and nothing half-done to undo --
-          # a refused `BEGIN IMMEDIATE` ran nothing, and the WAL switch is
-          # idempotent.
+          # a refused `BEGIN IMMEDIATE` ran nothing, `Migrate.run` rolls
+          # back whatever raised inside its transaction, and the WAL
+          # switch is idempotent. `SchemaKnowledge.remember!` is inside
+          # too: it is a read, and until `.release!` below the pool is
+          # still marked held, so holding it again is still the truth.
+          #
+          # Every exception, not only SQLite's (plan 285's backlog,
+          # HELDRAISE). `Migrate::Error` is not one, and it used to leave
+          # the pool marked held with `query_only` off on every
+          # connection: read-only to burl's own checks and writable to
+          # SQLite. Only `SQLITE_BUSY` is a wait; anything else is
+          # re-raised for the caller to report, on a pool held again.
+          # The primary code is masked out, as `.write_lock_free?` masks
+          # it, so the test does not depend on whether this pool's
+          # connections report extended codes.
           SchemaKnowledge.hold!(db)
           WriteAudit.install(db, &QUERY_ONLY_ON)
-          raise ex unless ex.code == SQLITE_BUSY
-          false
+          raise ex unless ex.is_a?(SQLite3::Exception) && (ex.code & 0xff) == SQLITE_BUSY
+          nil
         end
+        next false if migrated.nil?
+
+        # From here the pool is this window's, and nothing holds it again:
+        # whatever the migration wrote is committed.
+        SchemaKnowledge.release!(db)
+        # What the file holds as this window takes it, as `.open`
+        # remembers it (plan 285's backlog, lane-heldroot). Here and not
+        # at the hold: a held window cannot commit, so every root change
+        # until now is the other program's, and the away keep must not
+        # call those this window's edits. Before this, `#saved_root`
+        # stayed nil until the first save. A migration's save below
+        # remembers it again.
+        database.remember_saved_root!
+        if migrated
+          database.note_migration!
+          begin
+            database.save
+          rescue ex
+            # `.open`'s reason for `CheckpointBusy`, word for word: the
+            # tail refresh is opportunistic, and the migration is
+            # committed. A full disk, an I/O error, a notebook moved since
+            # (`WriteRefused`), or anything else are the same case here
+            # (burl-p0's passes on d5858cd0 and a44c6871, R1 and E2).
+            # Raised on, they held again a pool that had already migrated,
+            # and the window stopped asking for good; or, raised past
+            # `.release!`, they reached the window as a failure to become
+            # writable on a pool that already was. Instead it is writable,
+            # its tail stays stale as an autosave refused by the same
+            # causes leaves it, and the next save refreshes it.
+            #
+            # Said once (E1), because swallowing it would hide a save that
+            # fails the same way every time.
+            STDERR.puts "burl: #{database.path} migrated, but its tail was not refreshed: #{ex.class}: #{ex.message}"
+          end
+        end
+        true
       end
     end
 
