@@ -165,8 +165,10 @@ class Frame
 end
 
 # One half of the tree's drop visual: which row it describes, and the
-# `y` it was actually drawn at (#508).
-record DragTargetHalf, row : Int32, y : Int32
+# `y` it was actually drawn at (#508). The line half also carries the
+# `x` it starts at and the `depth` it stands for (#139); the parent
+# half, an outline across the whole row, has neither.
+record DragTargetHalf, row : Int32, y : Int32, x : Int32? = nil, depth : Int32? = nil
 
 # The drop visual a frame drew. Either half is nil when that half was not
 # drawn -- a drop at root outlines no parent, and either is skipped when
@@ -882,7 +884,11 @@ class Manifest
     # over it.
     @drag_target = j["drag_target"]?.try do |dt|
       half = ->(key : String) do
-        dt[key]?.try { |h| h.as_h? ? DragTargetHalf.new(row: h["row"].as_i, y: h["y"].as_i) : nil }
+        dt[key]?.try do |h|
+          next nil unless h.as_h?
+          DragTargetHalf.new(row: h["row"].as_i, y: h["y"].as_i,
+            x: h["x"]?.try(&.as_i), depth: h["depth"]?.try(&.as_i))
+        end
       end
       DragTarget.new(line: half.call("line"), parent: half.call("parent"))
     end
@@ -1596,6 +1602,26 @@ class Rules
         else
           check "drag target's #{name} names row #{half.row}, " \
                 "which the frame did not draw (#{m.rows.size} row(s))" { false }
+        end
+      end
+
+      # #139: the drop line starts where a title at its depth starts on a
+      # row wearing no icon (Paul's ruling, REVIEW note 892, item 1). That
+      # x is the left edge of every row's icon cell at that depth, whether
+      # or not the row wears an icon, so each drawn row at the line's
+      # depth is a second, independently recorded witness.
+      #
+      # Vacuous when the frame draws no row at the line's depth. The
+      # `drop-line-depth-*` scenarios draw one at every depth they drop
+      # at, which is what makes this answerable.
+      if (line = dt.line) && (line_x = line.x) && (line_depth = line.depth)
+        m.rows.each do |row|
+          next unless row.depth == line_depth
+          next unless slot = row.slot_bbox
+          check "drag target's line starts at x #{line_x}, where row #{row.index}'s " \
+                "title would start at depth #{line_depth} (x #{slot[0]})" do
+            line_x == slot[0]
+          end
         end
       end
     end
@@ -3052,6 +3078,12 @@ class Rules
         # of an index -- `drag_target line 6 parent none` is a drop at
         # root. #508.
         #
+        # An optional `depth N` asserts the depth the drop asks for,
+        # as `drag_target line 7 parent 3 depth 3` (#139). The built-in
+        # invariant then checks the line starts where a title at that
+        # depth does, so the pair says the pointer picked the depth the
+        # line shows.
+        #
         # **Row indices only; this rule cannot name a `y`.** The pixel
         # positions are in the manifest and the built-in invariant checks
         # them against each row's own band, which is the comparison #507
@@ -3102,6 +3134,13 @@ class Rules
           check "expected drag target line #{want_line.inspect} parent #{want_parent.inspect}, " \
                 "got line #{got_line.inspect} parent #{got_parent.inspect}" do
             got_line == want_line && got_parent == want_parent
+          end
+          if parts.includes?("depth")
+            want_depth = drag_target_want.call("depth")
+            got_depth = got_dt.line.try(&.depth)
+            check "expected drag target depth #{want_depth.inspect}, got #{got_depth.inspect}" do
+              !want_depth.nil? && got_depth == want_depth
+            end
           end
         end
       when "lifted"

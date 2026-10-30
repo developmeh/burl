@@ -438,13 +438,6 @@ module Burl
       # How far a row a hold has lifted rises above its slot (Open 365,
       # frame 2 on note 271: "raised 2 px", approved as drawn).
       LIFT_PX = 2
-      # Indent width per tree depth, in pixels -- the same "two spaces at
-      # ~8px/char" unit `handle_tree_click`'s marker-column hit test and
-      # `#draw`'s `"  " * row.depth` indentation already assume, so a
-      # dragged row's target depth lines up with wherever it looks like
-      # it would land.
-      DEPTH_INDENT_PX = 16
-
       # The page colour used to be `App::BACKGROUND` here, aliasing
       # `Palette::BACKGROUND` so that `ui.cr`'s `clear_background`,
       # every popup panel that fills itself so the text underneath
@@ -941,7 +934,7 @@ module Burl
         # other way round (`#matrix_drag_summary`, app_matrix.cr).
         # Why: docs/design/app/initialize-and-reset.md#drag-target-drawn
         @drag_target_parent = nil.as(Tuple(Int32, Int32)?)
-        @drag_target_line = nil.as(Tuple(Int32, Int32)?)
+        @drag_target_line = nil.as(Tuple(Int32, Int32, Int32, Int32)?)
         # Where the pointer is during a tree drag, for the raised copy
         # that follows it (`#draw_drag_copy`); nil outside a drag.
         @drag_pointer = nil.as(Tuple(Int32, Int32)?)
@@ -4821,12 +4814,23 @@ module Burl
         (@tree_scroll.offset + row + extra).clamp(0, @tree.visible_rows.size)
       end
 
-      # The indent depth the pointer's horizontal position is asking for --
+      # The indent depth the pointer's horizontal position is asking for:
+      # the deepest depth whose drop line starts at or left of `px`, so a
+      # pointer on a drawn line asks for that line's depth (#139).
       # `TreeView#drop_target` clamps this into whatever's structurally
       # possible at the target gap, so over-asking (dragging far to the
-      # right) is safe to just floor-divide without its own clamp here.
+      # right) needs no clamp here.
+      #
+      # The walk stops if a level adds no width, which would otherwise
+      # never end.
       private def desired_depth_for(px : Int32) : Int32
-        {(px - TEXT_X) // DEPTH_INDENT_PX, 0}.max
+        depth = 0
+        here = drop_line_x(0)
+        while (deeper = drop_line_x(depth + 1)) <= px && deeper > here
+          depth += 1
+          here = deeper
+        end
+        depth
       end
 
       # Applies a completed drag: `target` is `nil` only if `dragging_id`
