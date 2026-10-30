@@ -35,6 +35,14 @@ class Burl::UI::App
     @elapsed += HELD_PROBE_SECONDS
   end
 
+  def hr_after_seconds!(seconds : Float64) : Nil
+    @elapsed += seconds
+  end
+
+  def hr_held_repaint_hint? : Bool
+    held_repaint_hint?
+  end
+
   # What a reopen does to the held state: `#reset_to!` calls this. The
   # whole `#reset_to!` swaps the database, which this spec does not need.
   def hr_reopen! : Nil
@@ -144,6 +152,43 @@ describe "a held window whose upgrade raises (plan 285, HELDRAISE)" do
       app.hr_poll_held!
       app.held_elsewhere?.should be_false
       db.held?.should be_false
+    end
+  end
+end
+
+# The footer line (note 866): it replaces `waiting N s` once the upgrade
+# has failed, and only then.
+describe "the footer of a held window whose upgrade raises (plan 285, HELDRAISE)" do
+  it "says the upgrade failed, why, and to reopen, in place of the count" do
+    with_freed_window do |app, _db, _path|
+      app.footer_save_state.should eq("waiting 0 s")
+      Burl::Migrate.heldraise_inside = -> { raise Burl::Migrate::Error.new("database or disk is full") }
+      app.hr_poll_held!
+      app.footer_save_state.should eq("couldn't become writable - database or disk is full - reopen to edit")
+      app.footer_read_only?.should be_true
+    end
+  end
+
+  it "keeps counting while the upgrade has not failed" do
+    with_freed_window do |app, _db, path|
+      hr_hold_lock(path) do
+        app.hr_poll_held!
+        app.hr_after_seconds!(3.0)
+        app.held_upgrade_failure.should be_nil
+        app.footer_save_state.should eq("waiting 3 s")
+      end
+    end
+  end
+
+  # Nothing draws the count once the line replaces it, so the count's
+  # "a new second is due" hint would be true on every frame after.
+  it "stops asking for a repaint each second once the line replaces the count" do
+    with_freed_window do |app, _db, _path|
+      Burl::Migrate.heldraise_inside = -> { raise Burl::Migrate::Error.new("once") }
+      app.hr_poll_held!
+      app.footer_save_state
+      app.hr_after_seconds!(2.0)
+      app.hr_held_repaint_hint?.should be_false
     end
   end
 end

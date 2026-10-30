@@ -1,0 +1,8 @@
+# Plan 285, HELDRAISE, the control for held-upgrade-failed-footer: the
+# same armed failure, but the lock is never given back
+# (`external/held-upgrade-armed-waiting.hold`), so no probe gets as far as
+# an upgrade and nothing raises. The footer is held-readonly-footer's:
+# arming a failure draws nothing by itself.
+mode Tree
+footer_chip read-only
+footer_save waiting 0 s

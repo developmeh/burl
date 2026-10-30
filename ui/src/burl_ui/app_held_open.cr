@@ -47,6 +47,22 @@ module Burl
       # opened (plan 285's backlog, HELDRAISE). While it is set, nothing
       # probes again until a reopen.
       @held_upgrade_failure : String? = nil
+      # The reason the next upgrade will raise with instead of upgrading,
+      # armed only by the `held-upgrade-fails:` script step, or nil.
+      @held_upgrade_fault : String? = nil
+
+      # A render scenario's step, never a person's: the next probe that
+      # finds the lock free raises `HeldUpgradeFault` with REASON, so the
+      # scenario photographs the footer after a real trip through the
+      # probe's rescue.
+      HELD_UPGRADE_FAILS_STEP = "held-upgrade-fails:"
+
+      class HeldUpgradeFault < Exception
+      end
+
+      private def arm_held_upgrade_fault!(reason : String) : Nil
+        @held_upgrade_fault = reason
+      end
 
       # Is this file open read-only because another process holds its
       # write lock? Read off the pool (`SchemaKnowledge`), not cached, for
@@ -113,10 +129,11 @@ module Burl
         return if elapsed < @held_probe_at
         @held_probe_at = elapsed + HELD_PROBE_SECONDS
         upgraded = begin
-          @db.upgrade_if_free!
+          upgrade_held_file!
         rescue ex
-          # Said once, here, because the probing stops: until the footer
-          # says it too, this line is the only place the reason shows.
+          # Said once, here, because the probing stops. The footer shows
+          # the reason cut to fit (`#held_failure_text`); this line keeps
+          # it whole.
           STDERR.puts "burl: #{@db.path} could not become writable: #{ex.class}: #{ex.message}"
           # `presence`: an empty message is truthy, and would say nothing.
           @held_upgrade_failure = ex.message.presence || ex.class.name
@@ -126,6 +143,29 @@ module Burl
         @held_since = nil
         @held_drawn_seconds = nil
         @held_writable_frame = @frame
+      end
+
+      # The upgrade, or the armed fault in its place once the lock is free,
+      # which is the only time a real upgrade can raise.
+      private def upgrade_held_file! : Bool
+        if (reason = @held_upgrade_fault) && Burl::Database.write_lock_free?(@db.path)
+          @held_upgrade_fault = nil
+          raise HeldUpgradeFault.new(reason)
+        end
+        @db.upgrade_if_free!
+      end
+
+      # The save zone's line after a failed upgrade. The reason is cut so
+      # the file zone keeps the notebook's name whole: `Footer.truncate`
+      # cuts that zone to a prefix ending in `..`, so the room kept is the
+      # name's width with the marker (note 866, item 3). Below that room the
+      # reason goes, then the name gives way (`Footer.held_failed`).
+      private def held_failure_text(reason : String) : String
+        keep_w = measure_text("#{File.basename(@db.path)}..", FOOTER_FONT_SIZE)
+        room = FooterSurface.save_room_beside_read_only(@window_w, keep_w) do |s|
+          measure_text(s, FOOTER_FONT_SIZE)
+        end
+        Footer.held_failed(reason, room) { |s| measure_text(s, FOOTER_FONT_SIZE) }
       end
 
       # R2: `burl.burl - writable now` (Paul's neutral wording, Q1), for
@@ -140,6 +180,9 @@ module Burl
       # idle window would show them up to `Composite::FLOOR_SECONDS` late.
       private def held_repaint_hint? : Bool
         return true if @frame - @held_writable_frame < LINK_STATUS_FRAMES
+        # A failed upgrade's line replaces the count, so nothing draws the
+        # count and every frame would otherwise read as one second behind.
+        return false if @held_upgrade_failure
         return false unless since = @held_since
         (elapsed - since).floor.to_i != @held_drawn_seconds
       end

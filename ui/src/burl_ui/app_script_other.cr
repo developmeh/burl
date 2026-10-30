@@ -36,7 +36,15 @@ module Burl
       # caller, so on any other platform the path is unreachable except
       # here. A bare file name is taken as beside the open file, like the
       # three above; anything else is passed through as the entry.
+      #
+      # And "release-other": gives back every lock `hold-other` took, as the
+      # other program finishing would, so a held notebook opened by name
+      # can reach its upgrade (HELDRAISE's long-name scenarios).
       private def run_other_notebook_step?(step : String) : Bool
+        if step == "release-other"
+          @script_holds.each(&.release!)
+          return true
+        end
         verb, _, name = step.partition(':')
         if verb == "os-open"
           plain = !name.includes?('/') && !name.includes?(':')

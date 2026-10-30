@@ -1,0 +1,7 @@
+# Plan 285, HELDRAISE: burl-coordinator's ruling on 866's Q2 and Q3, the
+# second step. At 500x300 beside a 16-character name, not one character of
+# the reason fits, so the line drops it, and the name is still whole.
+mode Tree
+footer_chip read-only
+footer_save couldn't become writable - reopen to edit
+footer_file a-fieldnote.burl - ..

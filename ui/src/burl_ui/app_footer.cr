@@ -244,6 +244,12 @@ module Burl
         # every `waiting N s`, which would count a wait that may never end.
         # No read-only chip: typing is still accepted, and kept.
         return Footer::NOT_AT_PATH if notebook_away?
+        # Below the away line, which says what to do for the one cause a
+        # person is likely to meet, and in place of the count: a window
+        # whose upgrade failed has stopped waiting.
+        if held_elsewhere? && (reason = held_upgrade_failure)
+          return held_failure_text(reason)
+        end
         return Footer.waiting(held_waiting_seconds) if held_elsewhere?
         # The same drawn state for an autosave another process's lock has
         # refused for TORN_READ_SECONDS_BEFORE_NOTICE (plan 285; the

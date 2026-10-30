@@ -98,6 +98,23 @@ describe Burl::UI::FooterSurface do
     got.should eq [{"footer", {0, 430, 800, 20}}]
   end
 
+  # HELDRAISE's footer line is cut to this room so the notebook's name
+  # survives (note 866, item 3). The draw is the judge: a save line as
+  # wide as the room leaves the file zone exactly `scenario.burl..`.
+  it "leaves the file zone keep_w beside the read-only chip, by the draw's own layout" do
+    seven = ->(s : String) { s.size * 7 }
+    room = Burl::UI::FooterSurface.save_room_beside_read_only(800, seven.call("scenario.burl..")) { |s| seven.call(s) }
+    host = FakeHost.new
+    host.read_only = true
+    host.save = "x" * (room // 7)
+    host.details = "scenario.burl - 1 KB"
+    draw(host)
+    host.drawn.not_nil![0].should eq("scenario.burl..")
+    host.save = "x" * (room // 7 + 1)
+    draw(host)
+    host.drawn.not_nil![0].should eq("scenario.bur..")
+  end
+
   it "puts the menu trigger one pixel under the rule, pinned left" do
     Burl::UI::FooterSurface.menu_rect(RECT).should eq RaylibCompose::Rect.new(0, 431, 64, 19)
   end
