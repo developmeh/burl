@@ -2,9 +2,10 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, McpToolResult, Register } from 'claude-code'
 
 import type { Binding } from '../types'
+import { bandRows, type Tone } from './band'
 import { OneInFlight } from './gate'
 import { type SeatFile, seatsDir, sessionsDir, startTimeOf } from './seats'
-import { type Count, formatClock, laneOf, statusText } from './todo'
+import { type Count, formatClock, laneOf, nextLineOf, sliceOf, statusText } from './todo'
 
 // The seat's own burl-mcp on burl.burl, as /mcp names it in every seat here
 // (NOTE 840). The mod reads burl only through it (plan 836, Decisions).
@@ -18,10 +19,27 @@ const READ_WAIT_MS = 3_000
 // The bind makes two reads in a row, so it waits longer, still well inside
 // the hook's 10 s.
 const BIND_WAIT_MS = 5_000
+// A read that makes a second call starts it only this long before its
+// hook's wait ends or sooner. A call started after the hook returned is put
+// to the person as a permission dialog in a seat that asks before tools
+// (measured by burl-support, 2026-10-30, with burl_ancestors after a slow
+// list), so a late second call is left to the next read instead.
+const CALL_MARGIN_MS = 250
 // A call held this long is taken as one that will never return: only a
 // reload of the mod clears the gate then.
 const STUCK_MS = 30_000
 const WORK_PANE = 'burl-work'
+// The band's colours, as the frames draw them. Every run has its own,
+// because the fill is fixed: the theme's text colour is dark on a light
+// theme, and would vanish on it.
+const TONES: Record<Tone, { color: string; weight?: 'bold' }> = {
+  lane: { color: '#4fc1ff', weight: 'bold' },
+  dim: { color: '#7a7a7a' },
+  text: { color: '#d4d4d4' },
+  bar: { color: '#6a9955' },
+}
+const BAND_BORDER = '#569cd6'
+const BAND_FILL = '#202a33'
 const SUBAGENT_DENY = 'bind_todo binds the seat itself; a subagent cannot call it. Nothing is bound.'
 
 const binding = atom({ plugin: 'burl', key: 'binding' } as const, null, {
@@ -31,6 +49,12 @@ const binding = atom({ plugin: 'burl', key: 'binding' } as const, null, {
 // Module variables start over on a reload; the next read fills them again.
 const gate = new OneInFlight()
 let count: Count | null = null
+// The first open line, as the band shows it; null when every line is done.
+let nextLine: string | null = null
+// The slice the bound note works, read apart from the bind so that a slow
+// read cannot fail it. `noteId` says which note it was read for; `title`
+// is null for a note with none. Null until read.
+let slice: { noteId: number; title: string | null } | null = null
 let isStale = false
 let published: { sessionId: string; pid: number; procStart: string } | null = null
 // Counts the binds that got the gate, and every `off`. A bind's answer is
@@ -72,26 +96,60 @@ async function callBurl(
   }
 }
 
+type Task = { text?: string; pairs?: Record<string, string> }
 type TaskList = {
-  open: { count: number; tasks: { pairs?: Record<string, string> }[] }
-  done: { count: number; tasks: { pairs?: Record<string, string> }[] }
+  open: { count: number; tasks: Task[] }
+  done: { count: number; tasks: Task[] }
+}
+
+// The band's second row: the first open line, or null when none is open.
+// A list read with a `limit` still lists the first open line first.
+function nextOf(list: TaskList): string | null {
+  const first = list.open.tasks[0]
+
+  return list.open.count === 0 || first === undefined ? null : nextLineOf(first)
+}
+
+// Reads the note's slice. Only a call to run inside the gate; a failed
+// read leaves it unread, and the next read tries again.
+async function readSlice($: EngineInterface, noteId: number) {
+  const path = await callBurl($, 'burl_ancestors', { id: noteId })
+  if (!path.ok) return
+  slice = { noteId, title: sliceOf((path.json as { notes?: { title: string }[] }).notes ?? []) }
+}
+
+// Whether a further call can still start inside the hook whose wait ends
+// at `deadline` (CALL_MARGIN_MS).
+async function isInTime($: EngineInterface, deadline: number) {
+  return (await $.clock.now()) < deadline - CALL_MARGIN_MS
 }
 
 async function show($: EngineInterface) {
   const bound = await read($, binding)
-  if (bound === null) return $.ui.status(undefined)
+  if (bound === null) {
+    $.ui.status(undefined)
+    $.ui.invalidate('ui.render')
+    return
+  }
   const now = await $.clock.now()
   $.ui.status(statusText(bound.lane, count, now, isStale ? (count?.readAt ?? now) : null))
+  $.ui.invalidate('ui.render')
 }
 
-// Reads the bound note's counts, unless a read is already in flight.
-async function refresh($: EngineInterface) {
+// Reads the bound note's counts, unless a read is already in flight, and
+// the slice while it is unread, if there is still time inside the hook.
+async function refresh($: EngineInterface, deadline: number) {
   const bound = await read($, binding)
   if (bound === null) return
   const sent = await $.clock.now()
-  const answer = await gate.run(sent, () =>
-    callBurl($, 'burl_task_list', { note_id: bound.noteId, limit: 1 }),
-  )
+  const answer = await gate.run(sent, async () => {
+    const list = await callBurl($, 'burl_task_list', { note_id: bound.noteId, limit: 1 })
+    if (list.ok && slice?.noteId !== bound.noteId && (await isInTime($, deadline))) {
+      await readSlice($, bound.noteId)
+    }
+
+    return list
+  })
   if ('busy' in answer) {
     isStale = true
     return show($)
@@ -103,6 +161,7 @@ async function refresh($: EngineInterface) {
     const list = answer.value.json as TaskList
     const done = list.done.count
     count = { done, total: list.open.count + done, readAt: await $.clock.now() }
+    nextLine = nextOf(list)
   }
   await show($)
 }
@@ -115,33 +174,35 @@ async function refresh($: EngineInterface) {
 // dialog (measured 2026-10-29, Claude Code 2.1.312). The read may outlast
 // the wait; the gate still holds it, and the next read is turned away.
 async function readWithin($: EngineInterface) {
-  await Promise.race([refresh($), $.clock.sleep(READ_WAIT_MS)])
+  const deadline = (await $.clock.now()) + READ_WAIT_MS
+  await Promise.race([refresh($, deadline), $.clock.sleep(READ_WAIT_MS)])
 }
 
-// The seat's own entry in `~/.claude/sessions`, found by its session id:
-// a mod is told no pid, and that file is where Claude Code writes it. A
-// killed session leaves its file behind, so more than one may carry the id;
-// only the one whose pid is alive with that start time is this seat.
+// This seat's own pid and start time. A mod is told no pid, and `$.fs` runs
+// in the claude process, so /proc/self is this seat. The session id cannot
+// find it: `claude --resume <id>` keeps the id, and claude lets a second
+// process resume an id that is still live, so two live entries in
+// `~/.claude/sessions` can carry it (BUG SEATRESUME, plan 836). The entry
+// for this pid must still name this session and start time, so a read that
+// was not claude's own publishes nothing.
 async function ownSession($: EngineInterface, home: string, sessionId: string) {
-  for (const entry of await $.fs.list(sessionsDir(home))) {
-    if (!entry.name.endsWith('.json')) continue
-    try {
-      const session = JSON.parse(await $.fs.read(`${sessionsDir(home)}/${entry.name}`)) as {
-        pid?: unknown
-        sessionId?: unknown
-        procStart?: unknown
-      }
-      if (session.sessionId !== sessionId || typeof session.pid !== 'number') continue
-      const procStart = String(session.procStart)
-      if (startTimeOf(await $.fs.read(`/proc/${session.pid}/stat`)) === procStart) {
-        return { pid: session.pid, procStart }
-      }
-    } catch {
-      // Another session's file mid-write, or a dead pid with no /proc entry.
+  try {
+    const stat = await $.fs.read('/proc/self/stat')
+    const pid = Number(stat.slice(0, stat.indexOf(' ')))
+    const procStart = startTimeOf(stat)
+    if (!Number.isInteger(pid) || pid <= 0 || procStart === null) return null
+    const session = JSON.parse(await $.fs.read(`${sessionsDir(home)}/${pid}.json`)) as {
+      sessionId?: unknown
+      procStart?: unknown
     }
-  }
+    if (session.sessionId !== sessionId || String(session.procStart) !== procStart) return null
 
-  return null
+    return { pid, procStart }
+  } catch {
+    // No sessions file for this pid, or one caught mid-write; the next tick
+    // tries again.
+    return null
+  }
 }
 
 // Writes this seat's per-pid file. Called at start, on every bind, and on a
@@ -187,6 +248,8 @@ async function bind($: EngineInterface, args: BindArgs): Promise<{ result: strin
     ++bindGeneration
     await update($, binding, () => null)
     count = null
+    nextLine = null
+    slice = null
     isStale = false
     await show($)
     await publish($)
@@ -201,8 +264,10 @@ async function bind($: EngineInterface, args: BindArgs): Promise<{ result: strin
   // own text. Only a todo note that binds is named.
   const notTodo = `Note ${noteId} is not a todo note this seat can bind; nothing is bound.`
   type Read = { refusal: string } | { note: { title: string; format: string }; list: TaskList }
+  const late = `${SERVER} did not answer within ${BIND_WAIT_MS / 1000} s. Nothing is bound; try again shortly.`
   let generation = 0
-  const read = gate.run(await $.clock.now(), async (): Promise<Read> => {
+  const started = await $.clock.now()
+  const read = gate.run(started, async (): Promise<Read> => {
     generation = ++bindGeneration
     const tree = await callBurl($, 'burl_tree', { id: noteId, depth: 0 })
     if (!tree.ok && tree.isUnreachable) {
@@ -210,6 +275,7 @@ async function bind($: EngineInterface, args: BindArgs): Promise<{ result: strin
     }
     const note = tree.ok ? (tree.json as { notes: { title: string; format: string }[] }).notes[0] : undefined
     if (note === undefined || note.format !== 'todotxt') return { refusal: notTodo }
+    if (!(await isInTime($, started + BIND_WAIT_MS))) return { refusal: late }
     const list = await callBurl($, 'burl_task_list', {
       note_id: noteId,
       include_done: true,
@@ -222,9 +288,7 @@ async function bind($: EngineInterface, args: BindArgs): Promise<{ result: strin
   // The read may outlast the wait; the gate holds it until it returns, and
   // its answer is dropped.
   const answer = await Promise.race([read, $.clock.sleep(BIND_WAIT_MS).then(() => 'late' as const)])
-  if (answer === 'late') {
-    return { deny: `${SERVER} did not answer within ${BIND_WAIT_MS / 1000} s. Nothing is bound; try again shortly.` }
-  }
+  if (answer === 'late') return { deny: late }
   if ('busy' in answer) {
     if ((await $.clock.now()) - answer.busy >= STUCK_MS) {
       return { deny: `An earlier call has not returned since ${formatClock(answer.busy)}; reload the mod. Nothing is bound.` }
@@ -241,9 +305,16 @@ async function bind($: EngineInterface, args: BindArgs): Promise<{ result: strin
   const bound: Binding = { noteId, title: note.title, lane: laneOf(note.title), worktree, boundAt: now }
   await update($, binding, () => bound)
   count = { done: list.done.count, total: list.open.count + list.done.count, readAt: now }
+  nextLine = nextOf(list)
   isStale = false
   await show($)
   await publish($)
+  // The slice is read after the bind, in a wait of its own, so the bind
+  // stands however slow it is; a turn's end reads it if this one is late.
+  await Promise.race([
+    gate.run(now, () => readSlice($, noteId)).then(() => show($)),
+    $.clock.sleep(READ_WAIT_MS),
+  ])
 
   return {
     result:
@@ -292,8 +363,12 @@ export const register: Register = on => {
   // reason: $.mcp.call is put to the session's permission check like the
   // model's own call (measured 2026-10-29 under claude -p in default mode:
   // "you haven't granted it yet"). Only calls this plugin raised, and only
-  // these two read-only tools; the model's own calls go on to the engine.
-  for (const tool of ['mcp__burl-burl__burl_tree', 'mcp__burl-burl__burl_task_list'] as const) {
+  // these three read-only tools; the model's own calls go on to the engine.
+  for (const tool of [
+    'mcp__burl-burl__burl_tree',
+    'mcp__burl-burl__burl_task_list',
+    'mcp__burl-burl__burl_ancestors',
+  ] as const) {
     on('tool.check', { tool }, ($, e, next) =>
       next.origin.plugin === $.plugin.name ? { decision: 'allow' } : next(e),
     )
@@ -324,6 +399,44 @@ export const register: Register = on => {
     if (e.agentId === undefined) await readWithin($)
 
     return done
+  })
+
+  // The band above the prompt: a bound seat's lane, slice, count and next
+  // line (frames seat-band.svg, seat-band-alldone.svg). An unbound seat, or
+  // one whose count is not read yet, passes and draws none; so does a band
+  // a survey holds.
+  on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
+    const bound = await read($, binding)
+    if (bound === null || count === null || e.props.hasSurvey) return next(e)
+    const { Box, Text } = $.ui.resolve(e)
+    const now = await $.clock.now()
+    const rows = bandRows(
+      {
+        lane: bound.lane,
+        slice: slice?.noteId === bound.noteId ? slice.title : null,
+        count,
+        next: nextLine,
+        now,
+        staleSince: isStale ? count.readAt : null,
+      },
+      // The frames box the band, so its rows have the band's width less
+      // the two border columns.
+      e.props.bodyColumns - 2,
+    )
+
+    return (
+      <Box key="band-box" flexDirection="column" borderStyle="single" borderColor={BAND_BORDER} backgroundColor={BAND_FILL}>
+        {rows.map((runs, row) => (
+          <Box key={`band-${row}`}>
+            <Text wrap="truncate-end" color={TONES.text.color}>
+              {runs.map(run => (
+                <Text {...TONES[run.tone]}>{run.text}</Text>
+              ))}
+            </Text>
+          </Box>
+        ))}
+      </Box>
+    )
   })
 
   on('command.run', { command: WORK_PANE }, async $ => {

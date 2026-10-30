@@ -7,33 +7,53 @@ const HOME = '/home/t'
 const PID = 4242
 const START = 0
 
-type Note = { title: string; format: string; open: number; done: number; worktree?: string }
+// `next` is the text of the first open line; `slice` the note's
+// grandparent, which burl_ancestors names.
+type Note = {
+  title: string
+  format: string
+  open: number
+  done: number
+  worktree?: string
+  next?: string
+  slice?: string
+}
 
-// burl-mcp as the mod sees it through `$.mcp.call`: answers burl_tree and
-// burl_task_list from `notes`, and refuses an unknown id the way the real
-// server does ("No note with id N", isError). `hold` keeps every later
-// request unanswered until `release`.
+// burl-mcp as the mod sees it through `$.mcp.call`: answers burl_tree,
+// burl_task_list and burl_ancestors from `notes`, and refuses an unknown
+// id the way the real server does ("No note with id N", isError). `hold`
+// keeps every later request (or one tool's) unanswered until `release`;
+// `failOnce` answers a tool's next call with isError.
 function stubBurl(on: On, notes: Record<number, Note>) {
   const sent: { tool: string; args: Record<string, unknown> }[] = []
   let isHolding = false
   let refusal: string | null = null
+  // A tool whose calls wait for `release` while every other call is answered.
+  let heldTool: string | null = null
+  const failing = new Set<string>()
   let waiting: (() => void)[] = []
   on('mcp.call', async (_, e) => {
     sent.push({ tool: e.tool, args: e.args })
-    if (isHolding) await new Promise<void>(resolve => waiting.push(resolve))
+    if (isHolding || e.tool === heldTool) await new Promise<void>(resolve => waiting.push(resolve))
     if (refusal !== null) throw new Error(refusal)
-    const id = Number(e.tool === 'burl_tree' ? e.args.id : e.args.note_id)
+    if (failing.delete(e.tool)) {
+      return { value: { content: [{ type: 'text', text: 'Busy' }], isError: true } }
+    }
+    const id = Number(e.tool === 'burl_task_list' ? e.args.note_id : e.args.id)
     const note = notes[id]
     if (note === undefined) {
       return { value: { content: [{ type: 'text', text: `No note with id ${id}` }], isError: true } }
     }
+    const first = { text: note.next ?? 'An open line', pairs: note.worktree ? { worktree: note.worktree } : {} }
     const json =
       e.tool === 'burl_tree'
         ? { count: 1, notes: [{ id, title: note.title, format: note.format }] }
-        : {
-            open: { count: note.open, tasks: note.worktree ? [{ pairs: { worktree: note.worktree } }] : [] },
-            done: { count: note.done, tasks: [] },
-          }
+        : e.tool === 'burl_ancestors'
+          ? { notes: [{ title: 'Work' }, { title: note.slice ?? 'A slice' }, { title: 'LANES -- S9' }, { title: note.title }] }
+          : {
+              open: { count: note.open, tasks: note.open > 0 ? [first] : [] },
+              done: { count: note.done, tasks: [] },
+            }
 
     return { value: { content: [{ type: 'text', text: JSON.stringify(json) }], isError: false } }
   })
@@ -43,11 +63,16 @@ function stubBurl(on: On, notes: Record<number, Note>) {
     refuse: (text: string) => {
       refusal = text
     },
-    hold: () => {
-      isHolding = true
+    failOnce: (tool: string) => {
+      failing.add(tool)
+    },
+    hold: (tool?: string) => {
+      if (tool === undefined) isHolding = true
+      else heldTool = tool
     },
     release: () => {
       isHolding = false
+      heldTool = null
       const resolve = waiting
       waiting = []
       for (const one of resolve) one()
@@ -60,18 +85,27 @@ const stat = (pid: number, start: string) =>
   `${pid} (claude) S 1 ${pid} ${pid} 0 -1 4194560 1 2 3 4 5 6 7 8 20 0 12 0 ${start} 999 99`
 
 // The rest of the engine the mod calls: its own sessions file and /proc
-// entry, the status line and the files it writes, each recorded for the
-// test to read. `sessionFiles` adds other sessions' files, each `{ pid,
-// sessionId, procStart }`, with no /proc entry: dead sessions.
-function stubEngine(on: On, env: Record<string, string> = {}, sessionFiles: object[] = []) {
+// entries (`/proc/self` is PID), the status line and the files it writes,
+// each recorded for the test to read. `sessionFiles` adds other sessions'
+// files, each `{ pid, sessionId, procStart }`, with no /proc entry (dead
+// sessions) unless it says `live: true`. `files` is returned so a test can
+// change the disk before the session starts.
+type SessionFile = { pid: number; sessionId: string; procStart: string; live?: true }
+
+function stubEngine(on: On, env: Record<string, string> = {}, sessionFiles: SessionFile[] = []) {
   const statuses: (string | undefined)[] = []
   const written: Record<string, string> = {}
   const sessions = `${HOME}/.claude/sessions`
   const files: Record<string, string> = {
     [`/proc/${PID}/stat`]: stat(PID, '216666348'),
+    '/proc/self/stat': stat(PID, '216666348'),
   }
-  for (const session of [...sessionFiles, { pid: PID, sessionId: 'session-1', procStart: '216666348' }]) {
-    files[`${sessions}/${(session as { pid: number }).pid}.json`] = JSON.stringify(session)
+  for (const { live, ...session } of [
+    ...sessionFiles,
+    { pid: PID, sessionId: 'session-1', procStart: '216666348' } as SessionFile,
+  ]) {
+    files[`${sessions}/${session.pid}.json`] = JSON.stringify(session)
+    if (live) files[`/proc/${session.pid}/stat`] = stat(session.pid, session.procStart)
   }
   mock.env(on, { HOME, ...env })
   on('session.start', (_, e) => ({ cwd: e.cwd }))
@@ -93,16 +127,30 @@ function stubEngine(on: On, env: Record<string, string> = {}, sessionFiles: obje
     written[e.path] = e.text
     return { value: undefined }
   })
+  // The engine's own band, drawn when the mod passes.
+  on('ui.render', ($, e) => {
+    const { Text } = $.ui.resolve(e)
+
+    return <Text>engine</Text>
+  })
   on('ui.status', (_, e) => {
     statuses.push(e.text)
     return { value: undefined }
   })
 
-  return { statuses, written, last: () => statuses.at(-1) }
+  return { statuses, written, files, last: () => statuses.at(-1) }
 }
 
 const SCRATCH: Record<number, Note> = {
-  50: { title: 'TODO lane-scratch (2026-10-29)', format: 'todotxt', open: 2, done: 1, worktree: '~/repos/burl-lane-scratch' },
+  50: {
+    title: 'TODO lane-scratch (2026-10-29)',
+    format: 'todotxt',
+    open: 2,
+    done: 1,
+    worktree: '~/repos/burl-lane-scratch',
+    next: '(B) Scratch line two +lane-scratch',
+    slice: 'SLICE S9 -- a scratch slice',
+  },
   836: { title: 'PLAN -- a burl mod', format: 'markdown', open: 0, done: 0 },
 }
 
@@ -354,6 +402,65 @@ test("the seat file is written for the live pid, not a dead session's file with 
   expect(Object.keys(engine.written)).toEqual([`${HOME}/.claude/burl-mod/seats/${PID}.json`])
 })
 
+// BUG SEATRESUME (plan 836): `claude --resume <id>` keeps the id, so a
+// second live process can carry this seat's session id. Its entry is
+// listed first here, the order in which a search by id would take it.
+test('a seat resumed on an id another live process holds publishes under its own pid only', async ($, on) => {
+  mock.clock(on, { now: START })
+  stubBurl(on, structuredClone(SCRATCH))
+  const engine = stubEngine(on, {}, [{ pid: 1111, sessionId: 'session-1', procStart: '1', live: true }])
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+
+  expect(Object.keys(engine.written)).toEqual([`${HOME}/.claude/burl-mod/seats/${PID}.json`])
+  const seat = JSON.parse(engine.written[`${HOME}/.claude/burl-mod/seats/${PID}.json`] ?? 'null')
+  expect(seat).toMatchObject({ pid: PID, procStart: '216666348', sessionId: 'session-1', binding: null })
+})
+
+test('a seat whose own sessions entry names another session publishes nothing', async ($, on) => {
+  mock.clock(on, { now: START })
+  stubBurl(on, structuredClone(SCRATCH))
+  const engine = stubEngine(on)
+  engine.files[`${HOME}/.claude/sessions/${PID}.json`] = JSON.stringify({
+    pid: PID,
+    sessionId: 'session-other',
+    procStart: '216666348',
+  })
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+
+  expect(engine.written).toEqual({})
+})
+
+// A sessions file left by a dead claude whose pid this one reused can carry
+// this session's id (a resume keeps it) with the dead process's start time.
+test('a seat whose own sessions entry has another start time publishes nothing', async ($, on) => {
+  mock.clock(on, { now: START })
+  stubBurl(on, structuredClone(SCRATCH))
+  const engine = stubEngine(on)
+  engine.files[`${HOME}/.claude/sessions/${PID}.json`] = JSON.stringify({
+    pid: PID,
+    sessionId: 'session-1',
+    procStart: '1',
+  })
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+
+  expect(engine.written).toEqual({})
+})
+
+test('a seat that could not publish at start publishes on the tick after its sessions entry names it', async ($, on) => {
+  const clock = mock.clock(on, { now: START })
+  stubBurl(on, structuredClone(SCRATCH))
+  const engine = stubEngine(on)
+  const own = `${HOME}/.claude/sessions/${PID}.json`
+  engine.files[own] = JSON.stringify({ pid: PID, sessionId: 'session-other', procStart: '216666348' })
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  expect(engine.written).toEqual({})
+
+  engine.files[own] = JSON.stringify({ pid: PID, sessionId: 'session-1', procStart: '216666348' })
+  await clock.advance(10_000)
+
+  expect(Object.keys(engine.written)).toEqual([`${HOME}/.claude/burl-mod/seats/${PID}.json`])
+})
+
 // A second bind refused before it reached burl changed nothing, so the
 // first, held bind still binds when its answer comes.
 for (const second of [50, 'abc'] as const) {
@@ -373,3 +480,163 @@ for (const second of [50, 'abc'] as const) {
     expect(engine.last()).toBe('lane-scratch 1/3 0s')
   })
 }
+
+// The band above the prompt (plan 836, slice S2), mounted as the terminal
+// draws it. `columns` is the band's bodyColumns: the terminal's less five.
+async function band($: Parameters<TestBody>[0], columns = 112, hasSurvey = false) {
+  const ui = await $.ui.mount({
+    plugin: 'burl',
+    surface: 'terminal',
+    component: 'AbovePrompt',
+    props: { hasSurvey, isWorking: false, maxRows: 8, bodyColumns: columns, scroll: { offset: 0, bodyRows: 7 }, view: {} },
+  })
+  const rows = async () => [(await ui.find({ key: 'band-0' }))?.text, (await ui.find({ key: 'band-1' }))?.text]
+  const engine = async () => (await ui.find({ type: 'Text', text: /^engine$/ })) !== undefined
+
+  return { ui, rows, engine }
+}
+
+test('an unbound seat shows no band', async ($, on) => {
+  await started(on)
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  const { ui, rows, engine } = await band($)
+
+  expect(await rows()).toEqual([undefined, undefined])
+  expect(await engine()).toBe(true)
+  await ui.unmount()
+})
+
+test('a bound seat shows its lane, slice, count and next line in two rows', async ($, on) => {
+  await started(on)
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  await $.tool.call({ tool: 'mcp__burl__bind_todo', note: 50 })
+  const { ui, rows } = await band($)
+
+  expect(await rows()).toEqual(['lane-scratch | SLICE S9 -- a scratch slice ##.... 1/3 0s', 'next Scratch line two'])
+  await ui.unmount()
+})
+
+test('a line ticked in burl changes the count and the next line by the end of the next turn', async ($, on) => {
+  const { clock, notes } = await started(on)
+  on('turn.complete', () => ({ text: '' }))
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  await $.tool.call({ tool: 'mcp__burl__bind_todo', note: 50 })
+  const { ui, rows } = await band($)
+
+  Object.assign(notes[50] ?? {}, { open: 1, done: 2, next: 'Scratch line three +lane-scratch' })
+  await endTurn($, clock)
+
+  expect(await rows()).toEqual(['lane-scratch | SLICE S9 -- a scratch slice ####.. 2/3 0s', 'next Scratch line three'])
+  Object.assign(notes[50] ?? {}, { open: 0, done: 3 })
+  await endTurn($, clock)
+
+  expect((await rows())[1]).toBe('next (none)')
+  await ui.unmount()
+})
+
+test('bind_todo off takes the band away', async ($, on) => {
+  await started(on)
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  await $.tool.call({ tool: 'mcp__burl__bind_todo', note: 50 })
+  const { ui, rows, engine } = await band($)
+  await $.tool.call({ tool: 'mcp__burl__bind_todo', note: 'off' })
+
+  expect(await rows()).toEqual([undefined, undefined])
+  expect(await engine()).toBe(true)
+  await ui.unmount()
+})
+
+test('the band yields to a survey', async ($, on) => {
+  await started(on)
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  await $.tool.call({ tool: 'mcp__burl__bind_todo', note: 50 })
+  const { ui, rows, engine } = await band($, 112, true)
+
+  expect(await rows()).toEqual([undefined, undefined])
+  expect(await engine()).toBe(true)
+  await ui.unmount()
+})
+
+test('the band is boxed, so its rows are cut two columns inside its width', async ($, on) => {
+  await started(on)
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  await $.tool.call({ tool: 'mcp__burl__bind_todo', note: 50 })
+  const { ui, rows } = await band($, 20)
+
+  expect(await rows()).toEqual(['lane-scratch | ~ ~', 'next Scratch line~'])
+  expect((await ui.find({ key: 'band-box' }))?.props).toMatchObject({ borderStyle: 'single' })
+  await ui.unmount()
+})
+
+// burl-support's break pass: the slice was a third call inside the bind's
+// 5 s, so a slow one failed a bind whose count had already come back.
+test('a slice read held past its wait binds anyway, and the band names the slice once it comes', async ($, on) => {
+  const { clock, burl } = await started(on)
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  burl.hold('burl_ancestors')
+  const pending = $.tool.call({ tool: 'mcp__burl__bind_todo', note: 50 })
+  await clock.advance(3_000)
+  const bound = await pending
+  const { ui, rows } = await band($)
+
+  expect(bound.deny).toBeUndefined()
+  expect((await rows())[0]).toBe('lane-scratch ##.... 1/3 3s')
+  burl.release()
+  await clock.settle()
+
+  expect((await rows())[0]).toBe('lane-scratch | SLICE S9 -- a scratch slice ##.... 1/3 3s')
+  await ui.unmount()
+})
+
+// The fill is fixed, so a run left in the theme's colour would be dark on
+// dark under a light theme.
+test('every run of the band has a colour of its own', async ($, on) => {
+  await started(on)
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  await $.tool.call({ tool: 'mcp__burl__bind_todo', note: 50 })
+  const { ui } = await band($)
+  const texts = await ui.findAll({ type: 'Text' })
+
+  expect(texts.length).toBeGreaterThan(4)
+  for (const element of texts) expect(typeof element.props.color).toBe('string')
+  await ui.unmount()
+})
+
+// A call started after its hook has returned is put to the person as a
+// permission dialog in a seat that asks before tools (burl-support, measured
+// with burl_ancestors after a slow list). So a read whose first call outlasts
+// the hook's wait starts no second one; the arm where it answers in time is
+// the control.
+for (const isSlow of [false, true]) {
+  test(`a turn-end read whose count ${isSlow ? 'outlasts' : 'answers inside'} its wait ${isSlow ? 'starts no' : 'reads the unread'} slice`, async ($, on) => {
+    const { clock, burl } = await started(on)
+    on('turn.complete', () => ({ text: '' }))
+    await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+    burl.failOnce('burl_ancestors')
+    await $.tool.call({ tool: 'mcp__burl__bind_todo', note: 50 })
+    const before = burl.sent.length
+
+    if (isSlow) burl.hold('burl_task_list')
+    await endTurn($, clock)
+    burl.release()
+    await clock.settle()
+
+    expect(burl.sent.slice(before).map(call => call.tool)).toEqual(
+      isSlow ? ['burl_task_list'] : ['burl_task_list', 'burl_ancestors'],
+    )
+  })
+}
+
+test('a bind whose first read outlasts its wait starts no second read', async ($, on) => {
+  const { clock, burl } = await started(on)
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  burl.hold('burl_tree')
+  const pending = $.tool.call({ tool: 'mcp__burl__bind_todo', note: 50 })
+  await clock.advance(5_000)
+
+  expect((await pending).deny).toContain('did not answer within 5 s')
+  burl.release()
+  await clock.settle()
+
+  expect(burl.sent.map(call => call.tool)).toEqual(['burl_tree'])
+})
