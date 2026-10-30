@@ -7252,6 +7252,17 @@ notebar-short	expand-all,down,down,down	4	1280x800
 guidancebar-editing	expand-all,down,toggle-guidance-box,edit-guidance,select-all,clipboard:- Rule 1: name the ticket.\n- Rule 2: quote the source.\n- Rule 3: measure then claim.\n- Rule 4: one change a commit.\n- Rule 5: keep examples runnable.\n- Rule 6: prefer the shortest one.\n- Rule 7: read the verdict off a file.\n- Rule 8: kill by pid.\n- Rule 9: rules before goldens.\n- Rule 10: predict the movers.\n- Rule 11: a green suite is not proof.\n- Rule 12: mutate the source.\n- Rule 13: label every number.\n- Rule 14: date every record.\n- Rule 15: clean up after yourself.\n- Rule 16: ask before pushing a tag.\n- Rule 17: say what was left undone.\n- Rule 18: stop at the AC.,paste	4	1280x800
 guidancebar-reading	expand-all,down,toggle-guidance-box,edit-guidance,select-all,clipboard:- Rule 1: name the ticket.\n- Rule 2: quote the source.\n- Rule 3: measure then claim.\n- Rule 4: one change a commit.\n- Rule 5: keep examples runnable.\n- Rule 6: prefer the shortest one.\n- Rule 7: read the verdict off a file.\n- Rule 8: kill by pid.\n- Rule 9: rules before goldens.\n- Rule 10: predict the movers.\n- Rule 11: a green suite is not proof.\n- Rule 12: mutate the source.\n- Rule 13: label every number.\n- Rule 14: date every record.\n- Rule 15: clean up after yourself.\n- Rule 16: ask before pushing a tag.\n- Rule 17: say what was left undone.\n- Rule 18: stop at the AC.,paste,escape,accept-guidance	4	1280x800
 
+# BUG GUIDECARET (plan 285, note 872): after Enter at the end of the
+# guidance buffer, the caret draws at column 0 of the new, empty last
+# line, and the next character typed lands there. Paul, on v1.66.2: the
+# caret jumped to the box's top line while the text went to the right
+# place. `newline` is Enter's named verb. The long block is
+# guidancebar-editing's, where the box is at its cap and has to follow
+# the caret down to the new line.
+guidance-enter-caret	expand-all,down,toggle-guidance-box,click:486:70,select-all,clipboard:Keep it short.,paste,newline
+guidance-enter-typed	expand-all,down,toggle-guidance-box,click:486:70,select-all,clipboard:Keep it short.,paste,newline,type:X
+guidancebar-enter-end	expand-all,down,toggle-guidance-box,edit-guidance,select-all,clipboard:- Rule 1: name the ticket.\n- Rule 2: quote the source.\n- Rule 3: measure then claim.\n- Rule 4: one change a commit.\n- Rule 5: keep examples runnable.\n- Rule 6: prefer the shortest one.\n- Rule 7: read the verdict off a file.\n- Rule 8: kill by pid.\n- Rule 9: rules before goldens.\n- Rule 10: predict the movers.\n- Rule 11: a green suite is not proof.\n- Rule 12: mutate the source.\n- Rule 13: label every number.\n- Rule 14: date every record.\n- Rule 15: clean up after yourself.\n- Rule 16: ask before pushing a tag.\n- Rule 17: say what was left undone.\n- Rule 18: stop at the AC.,paste,newline	4	1280x800
+
 # --- The tree row tooltip (plan 285, BUG TOOLTIP) ----------------------
 #
 # Paul's rulings and the frames these scenarios reproduce are on burl.burl

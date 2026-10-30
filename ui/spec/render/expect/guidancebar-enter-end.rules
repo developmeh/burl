@@ -1,0 +1,9 @@
+# BUG GUIDECARET at the box's cap: Enter after the last of eighteen rules
+# (guidancebar-editing's block, 1280x800, ten rows visible). The caret is
+# drawn on row 18 at column 0, and the box follows it down: offset 9 of
+# 19 rows. Before the fix the caret was drawn on row 0 and the box
+# scrolled up to it, which is the jump to the top Paul saw.
+mode EditGuidance
+guidance_edit - Rule 1: name the ticket.\n- Rule 2: quote the source.\n- Rule 3: measure then claim.\n- Rule 4: one change a commit.\n- Rule 5: keep examples runnable.\n- Rule 6: prefer the shortest one.\n- Rule 7: read the verdict off a file.\n- Rule 8: kill by pid.\n- Rule 9: rules before goldens.\n- Rule 10: predict the movers.\n- Rule 11: a green suite is not proof.\n- Rule 12: mutate the source.\n- Rule 13: label every number.\n- Rule 14: date every record.\n- Rule 15: clean up after yourself.\n- Rule 16: ask before pushing a tag.\n- Rule 17: say what was left undone.\n- Rule 18: stop at the AC.\n
+guidance_carets 18:0
+guidance_scroll 9 19 10

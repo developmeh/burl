@@ -317,6 +317,10 @@ class Manifest
   # empty otherwise -- what the box is being edited to say, before it is
   # written. See the `guidance_edit` rule.
   getter guidance_edit : String
+  # Every caret the guidance box drew, `{row, col}` (row from the top of
+  # the block); nil for a manifest older than the field. See the
+  # `guidance_carets` rule.
+  getter guidance_carets : Array({Int32, Int32})?
   # The text the *structured* view laid out, line by line (#309), or
   # empty for a frame that drew none -- the editing view, the plain
   # path, and every manifest recorded before the field existed. All
@@ -851,6 +855,7 @@ class Manifest
     # body", which is what those frames meant.
     @body_text = j["body_text"]?.try(&.as_s) || ""
     @guidance_edit = j["guidance_edit"]?.try(&.as_s) || ""
+    @guidance_carets = j["guidance_carets"]?.try(&.as_a.map { |c| a = c.as_a; {a[0].as_i, a[1].as_i} })
     @body_drawn = j["body_drawn"]?.try(&.as_s) || ""
     @body_rows_past_pane = j["body_rows_past_pane"]?.try(&.as_a.map { |r| a = r.as_a; {a[0].as_i, a[1].as_i, a[2].as_i} })
     @format = j["format"]?.try(&.as_s) || ""
@@ -2832,6 +2837,21 @@ class Rules
         guidance_want = guidance_want.gsub("\\n", "\n")
         check "expected guidance editor text #{guidance_want.inspect}, got #{@manifest.guidance_edit.inspect}" do
           @manifest.guidance_edit == guidance_want
+        end
+      when "guidance_carets"
+        # `guidance_carets <row>:<col> ...` -- every caret the box drew,
+        # in drawing order, or `none`. Rows count from the top of the
+        # whole block and columns into the drawn row. A caret is two
+        # pixels, so one drawn on the wrong row is a golden diff nobody
+        # reads (BUG GUIDECARET). A manifest without the field fails
+        # rather than reading as no caret.
+        want_carets = parts[1..].reject { |p| p == "none" }.map do |p|
+          r, c = p.split(':')
+          {r.to_i, c.to_i}
+        end
+        got_carets = @manifest.guidance_carets
+        check "expected guidance_carets #{want_carets}, got #{got_carets.inspect}" do
+          got_carets == want_carets
         end
       when "rich_toolbar"
         # `rich_toolbar bold:on italic:mixed color-red:off color-blue:off`

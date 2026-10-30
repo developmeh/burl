@@ -250,6 +250,9 @@ module Burl
           # *binding* that is mode-gated, in `#update_edit_body`.
           "indent-lines"  => -> { indent_body_lines! },
           "outdent-lines" => -> { outdent_body_lines! },
+          # Enter in an editor, named for the same reason as the two
+          # above: a scenario cannot press a key (BUG GUIDECARET).
+          "newline" => -> { insert_newline! },
 
           # Not a keybinding — a harness convenience, so a scenario can
           # reach a deep tree without spelling out a long path of arrow
