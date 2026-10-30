@@ -122,24 +122,76 @@ describe Burl::UI::Spell do
 
         # Pinned deliberately: the affixes are **per entry**, not per
         # rule. `burl` is in the dictionary and `burl's` is not, because
-        # that entry does not carry the possessive flag while `note`'s
-        # does. Anyone who reads "hunspell handles possessives" into the
+        # its entry (`burl/DS`) carries no possessive flag; `note's`
+        # passes only because the word list spells it as an entry of its
+        # own. Anyone who reads "hunspell handles possessives" into the
         # line above should see this one immediately underneath it.
         checker.ok?("burl").should be_true
         checker.ok?("burl's").should be_false
 
-        # What a personal dictionary (#116) actually gets: the word, and
-        # hunspell's own capitalisation rule on top of it -- but no
-        # plural and no possessive, because `Hunspell_add` copies no
-        # affix flags. `Hunspell_add_with_affix` is the one that would,
-        # is still not bound, and is #251.
         checker.ok?("zzzqqq").should be_false
         checker.learn("zzzqqq")
         checker.ok?("zzzqqq").should be_true
         checker.ok?("Zzzqqq").should be_true
-        checker.ok?("zzzqqq's").should be_false
       ensure
         checker.close
+      end
+    end
+
+    # A learned word takes a regular noun's endings, -s and -'s, copied
+    # from `Spell::MODEL_WORD`'s entry (#251). The -ed, -ing and -ly lines
+    # are the other half: a model whose flags also made verbs of every
+    # learned word would pass the first lines and fail those.
+    it "gives a learned word a plural and a possessive, and nothing else" do
+      checker = Spell::Checker.open
+      next unless checker
+
+      begin
+        checker.ok?("zzzqqqs").should be_false
+        checker.ok?("zzzqqq's").should be_false
+        checker.learn("zzzqqq")
+        checker.ok?("zzzqqqs").should be_true
+        checker.ok?("zzzqqq's").should be_true
+        checker.ok?("Zzzqqq's").should be_true
+        checker.ok?("zzzqqqed").should be_false
+        checker.ok?("zzzqqqing").should be_false
+        checker.ok?("zzzqqqly").should be_false
+
+        # The case reported. The shipped `burl/DS` already gives `burls`,
+        # and `Burl/M` gives only the capitalised possessive, so `burl's`
+        # is the ending that learning the word adds.
+        checker.ok?("burls").should be_true
+        checker.ok?("burl's").should be_false
+        checker.learn("burl")
+        checker.ok?("burl's").should be_true
+
+        # A capitalised word's lowercase twin gets the endings too.
+        checker.learn("Yyywww")
+        checker.ok?("yyywww's").should be_true
+        checker.ok?("Yyywwws").should be_true
+      ensure
+        checker.close
+      end
+    end
+
+    # The shipped affix file with a one-word list that lacks the model:
+    # what a `BURL_UI_DICT_PATH` pointing at another language looks like
+    # to `#learn`. `Hunspell_add_with_affix` adds nothing there, so the
+    # word must still be learned, without endings.
+    it "still learns a word when the dictionary has no model word" do
+      next unless base = Spell.default_path
+      with_test_dir do |dir|
+        File.copy("#{base}.aff", File.join(dir, "xx.aff"))
+        File.write(File.join(dir, "xx.dic"), "1\ncat/SM\n")
+        checker = Spell::Checker.open(File.join(dir, "xx")).not_nil!
+        begin
+          checker.ok?(Spell::MODEL_WORD).should be_false
+          checker.learn("zzzqqq")
+          checker.ok?("zzzqqq").should be_true
+          checker.ok?("zzzqqqs").should be_false
+        ensure
+          checker.close
+        end
       end
     end
 

@@ -42,7 +42,7 @@ Tab width (1 to 8) and wrapping (the window width, or 60, 80 or 100 columns) are
 
 ## Spellcheck
 
-With a dictionary available, right-click a word for suggestions or **Add to dictionary**. The **Dictionary (N)** entry in the F10 menu lists the words you added so you can forget them. Without a dictionary, burl runs with no spellcheck.
+With a dictionary available, right-click a word for suggestions or **Add to dictionary**. A word you add also passes with -s and -'s on the end, so adding `burl` covers `burls` and `burl's`; an irregular plural still has to be added on its own. The **Dictionary (N)** entry in the F10 menu lists the words you added so you can forget them. Without a dictionary, burl runs with no spellcheck.
 
 ## Drop a file into a note
 
