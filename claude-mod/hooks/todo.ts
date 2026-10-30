@@ -47,3 +47,36 @@ export function statusText(
     ? `${tally} ${formatAge(now - count.readAt)}`
     : `${tally} stale since ${formatClock(count.readAt)}`
 }
+
+// A todo line as the band's second row and the fleet board's `next` row
+// show it: the text without its priority, its +tags or its key:value pairs,
+// which are the line's metadata rather than what it asks for. `pairs` is
+// the server's own reading of the line, so a word with a colon in it that
+// is not a pair is kept.
+export function nextLineOf(task: { text?: string; pairs?: Record<string, string> }): string {
+  const pairs = task.pairs ?? {}
+
+  return (task.text ?? '')
+    .replace(/^\([A-Z]\)\s+/, '')
+    .split(/\s+/)
+    .filter(word => {
+      if (/^\+\S/.test(word)) return false
+      const colon = word.indexOf(':')
+      return colon <= 0 || !Object.hasOwn(pairs, word.slice(0, colon))
+    })
+    .join(' ')
+    .trim()
+}
+
+// The slice a lane's todo note works, as the band names it: the nearest
+// note above it that is not a `LANES --` note. A TODO filed under
+// `LANES -- <slice>` names that slice, and one filed directly under a plan
+// names the plan. `path` is burl_ancestors' answer, root first, ending with
+// the note itself; null for a note with nothing above it.
+export function sliceOf(path: readonly { title: string }[]): string | null {
+  for (const note of path.slice(0, -1).reverse()) {
+    if (!/^LANES --/.test(note.title)) return note.title
+  }
+
+  return null
+}
