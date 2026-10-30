@@ -26,6 +26,12 @@ W="${1:?worktree}"; SITES="${2:?sites file}"; OUT="${3:?out dir}"; FULL_BUDGET="
 # 0005's second cause is a contended box, where a real run is merely
 # slow and scoring it `DID-NOT-FINISH` would be the wrong finding.
 DEADLINE="${MUT_DEADLINE:-1800}"
+
+# The worktree's run lock comes before anything is written, here or in
+# the tree, so a second run on a busy worktree refuses having changed
+# nothing (`mut_lock_worktree_or_refuse`).
+DEV_ENV_DIR="$(mut_dev_env_dir "$W")" || exit 13
+mut_lock_worktree_or_refuse "$DEV_ENV_DIR" "$W" || exit $?
 mkdir -p "$OUT"
 
 # --- the sites file names the tree it was generated against ----------
@@ -96,7 +102,6 @@ mut_assert_clean "$W" "before the baseline" || exit $?
 # links behind; on exit, for every other way out. They live in the
 # worktree's git dir, and `mut_drop_dev_envs` says why. The logs stay
 # with the run's output.
-DEV_ENV_DIR="$(mut_dev_env_dir "$W")" || exit 13
 mut_drop_dev_envs "$DEV_ENV_DIR"
 trap 'mut_drop_dev_envs "$DEV_ENV_DIR"' EXIT
 declare -A DEV_ENV

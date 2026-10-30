@@ -1,0 +1,13 @@
+[Unit]
+Description=Probe the unattended mutation run every 10 minutes (plan 310)
+
+[Timer]
+# A calendar timer, because a calendar time that passes while the box is
+# suspended still elapses once on wake, where a monotonic one pauses.
+# Persistent= (calendar timers only) also runs a tick missed while the
+# box was off or the user manager was not running (systemd.timer(5)).
+OnCalendar=*:0/10
+Persistent=true
+
+[Install]
+WantedBy=timers.target

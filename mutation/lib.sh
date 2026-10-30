@@ -852,6 +852,41 @@ mut_drop_dev_envs() {
         "$1"/mut-dev-env-ui "$1"/mut-dev-env-ui-*-link
 }
 
+# One run per worktree.
+#
+#     mut_lock_worktree_or_refuse <git-dir> <worktree>   # holds the lock, or REFUSES (14)
+#
+# A second run on the same worktree mutates the tree the first is
+# testing, and its `mut_drop_dev_envs` deletes the first run's saved
+# shells, so the first run's next build refuses (burl-support, reading
+# lane-mutleak at 1cf5b676). The clean-tree guards cannot catch it: the
+# tree is clean for the whole of a run's baseline phase.
+#
+# The lock is `flock` on `mut-run.lock` in the git dir, beside the saved
+# shells, so it never shows in `git status`. It is held on a descriptor
+# of the calling shell and lasts until that shell exits, however it
+# exits: the kernel drops a flock when the last holder of the descriptor
+# closes it, SIGKILL included. Children inherit the descriptor, so a
+# spec worker that outlives run.sh keeps the worktree locked until it
+# dies too. The file is never removed, because a run that removed it
+# would let a third run lock a new file of the same name while the
+# second still held the old one.
+mut_lock_worktree_or_refuse() {
+  local lock="$1/mut-run.lock"
+  # Without flock on PATH the test below fails as if the lock were held.
+  command -v flock >/dev/null || {
+    echo "mutation: REFUSING -- flock (util-linux) is not on PATH, so the run lock cannot be taken." >&2; return 14; }
+  exec {MUT_RUN_LOCK_FD}>>"$lock" || {
+    echo "mutation: REFUSING -- cannot open the run lock $lock." >&2; return 14; }
+  if ! flock -n "$MUT_RUN_LOCK_FD"; then
+    echo "mutation: REFUSING -- $2 is in use: another run holds $lock" \
+         "(\`fuser -v\` on it names the process). Two runs on one worktree each" \
+         "mutate the tree the other is testing. Wait for it to finish, or use" \
+         "another worktree." >&2
+    return 14
+  fi
+}
+
 # The per-mutant build and its verdict.
 #
 #     mut_build <shard-dir> <flake> <log>     # echoes BUILT or STILLBORN, or REFUSES (9)

@@ -40,6 +40,8 @@ its site named — see both for the run that made this necessary.
 | `junit.awk` | failing example **identities** out of `--junit_output` XML |
 | `lib.sh` | the guards — every one refuses rather than warning |
 | `run.sh` | the loop |
+| `run-watch.sh` | probes an unattended run on another box, and asks one burl question when it stops |
+| `systemd` | the user timer and service that run `run-watch.sh`, and an example settings file |
 | `selftest-runner.sh` | a positive control for every branch of those guards |
 | `survivors.sh` | the results of a run → the survivors file |
 | `ratchet.sh` | freshness, audit and delta over that file |
@@ -92,6 +94,13 @@ That is why the guards refuse instead of warning, and why they test for a
   (`crystal/compiler/crystal/util.cr:29`), so a shared cache means
   compiling your tree and running somebody else's binary. #541 measured
   that going wrong three times in eight, one of them silently.
+- `mut_lock_worktree_or_refuse` — one run per worktree. It takes a
+  `flock` on `mut-run.lock` in the worktree's git dir, before the run
+  writes anything, and holds it until the run exits. A second run on a
+  busy worktree refuses with exit 14. Without it, the second run would
+  mutate the tree the first is testing and delete the first's saved dev
+  shells, and the clean-tree guards cannot see it, because the tree is
+  clean all through a run's baselines.
 - `mut_assert_clean` — before the baseline as well as in the loop.
 - `mut_assert_landed` — the only step that compares **two independent
   readings of the same line**, which is how the heredoc over-count was
@@ -151,7 +160,45 @@ That is why the guards refuse instead of warning, and why they test for a
 `CRYSTAL_CACHE_DIR` must be set to a directory nothing else uses, or the
 runner refuses. Use a dedicated scratch worktree, never a lane's — the
 loop mutates tracked files in place and restores with
-`git checkout -- .`.
+`git checkout -- .`. One worktree takes one run at a time; a second
+refuses with exit 14 and names the lock it found held.
+
+## Hearing when an unattended run stops
+
+A whole-tree run takes days on lenovo-server, and when it stops, the
+only record is a log on that box. `run-watch.sh` probes the run from
+this box every 10 minutes and asks a burl question on plan 310 when the
+run has stopped: what to do next, with the supervisor's last line in
+the question. It asks once per stopped run. A run that cannot be read
+for 3 probes in a row gets a question of its own.
+
+It reads the supervisor's process group (the pgid in the watchdog's
+`watching pgid` line) and the last line of `supervisor.log`, so it also
+sees a run that was killed or whose box rebooted, which write nothing.
+It does not see anything while this box is asleep: a tick missed then
+runs when the box wakes.
+
+To install it, run these from the repo root. They write to your user
+systemd config, and nothing else:
+
+    mkdir -p ~/.config/systemd/user
+    cp mutation/systemd/burl-mutation-watch.service mutation/systemd/burl-mutation-watch.timer ~/.config/systemd/user/
+    cp mutation/systemd/burl-mutation-watch.env.example ~/.config/burl-mutation-watch.env
+    systemctl --user daemon-reload
+    systemctl --user enable --now burl-mutation-watch.timer
+
+The service runs `~/repos/burl/mutation/run-watch.sh`, so it follows
+master. The settings file names the box, the notebook, the note and
+the burl-mcp to write with, which must be 1.65.1 or later; the header
+of `run-watch.sh` lists every setting and its default. With no
+`MUTWATCH_RUN` it watches the run whose `supervisor.log` was written
+last, which is the live one.
+
+To check it, `systemctl --user list-timers burl-mutation-watch.timer`
+shows the next tick, and `journalctl --user -u burl-mutation-watch`
+shows each probe's one line. A refused write (an old burl-mcp, or the
+notebook refusing) shows there and is tried again on the next tick.
+User timers stop when you log out, because lingering is off on this box.
 
 ## What has and has not been exercised
 
