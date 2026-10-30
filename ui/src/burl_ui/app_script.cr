@@ -510,8 +510,8 @@ module Burl
           keep_open_edits!
         when .starts_with?("hand-edited-image-scale:")
           # "hand-edited-image-scale:N" -- #467: a `settings.json` edited
-          # by hand to N, which `.load` reads straight onto the property
-          # with no clamp and no grid. That is the only way a scale gets
+          # by hand to N, which `.load` keeps off the grid when N is in
+          # range (it clamps only). That is the only way a scale gets
           # off the grid, and the harness gives every scenario a fresh
           # settings file. A step, not an action: a person does this
           # with an editor.
