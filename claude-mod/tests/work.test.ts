@@ -118,7 +118,9 @@ describe('workRows', () => {
 })
 
 describe('unboundRows', () => {
-  test('reads as seat-notodo.svg', () => {
+  // Less the frame's line about burl_task_*, which Paul ruled dropped (plan
+  // 836, S3 review item 1): nothing but bind_todo binds a seat.
+  test('reads as seat-notodo.svg, without the burl_task_* line', () => {
     expect(text(unboundRows({ name: 'burl-p0-support', pane: '0' }, 50))).toEqual([
       'burl-p0-support | pane 0',
       '',
@@ -126,7 +128,6 @@ describe('unboundRows', () => {
       '',
       'It binds when its model calls the tool',
       '  bind_todo <note id>',
-      'or works a TODO note with burl_task_*.',
       '',
       "The coordinator's brief names the note.",
       'A support seat has none, by design.',
