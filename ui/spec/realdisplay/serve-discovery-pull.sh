@@ -106,13 +106,19 @@ start_b() {
 # B's code changes every 30 s (`code NNNNNN  (30s)` in its log), so a
 # code read early is stale by the time it is typed. This waits for the
 # next one to be printed and answers with it, leaving 30 s to use it in.
+# No new code within 35 s is a failure: the old one could expire mid-type.
+# It runs inside $(...), where rd_die ends only the subshell, so the
+# caller has to exit too.
 fresh_code() {
   local n; n="$(grep -c '^code ' "$OUT/b/serve.log")"
   for _ in $(seq 1 350); do
-    [ "$(grep -c '^code ' "$OUT/b/serve.log")" -gt "$n" ] && break
+    if [ "$(grep -c '^code ' "$OUT/b/serve.log")" -gt "$n" ]; then
+      sed -n 's/^code \([0-9]*\).*/\1/p' "$OUT/b/serve.log" | tail -n 1
+      return 0
+    fi
     sleep 0.1
   done
-  sed -n 's/^code \([0-9]*\).*/\1/p' "$OUT/b/serve.log" | tail -n 1
+  rd_die "B printed no new code in 35 s; the last one may expire before it is typed"
 }
 
 final_cleanup() {
@@ -232,6 +238,7 @@ rd_check_eq "2 the row clicked is still where it was measured" "$ROW" "$(region 
 
 # 2c. The control for the code-field check.
 launch noclick
+rd_assert_hold_margin
 open_serve
 sleep 6
 assert_geometry
@@ -246,7 +253,7 @@ open_serve
 sleep 6
 assert_geometry
 rd_click "$CLICK_X" "$CLICK_Y"
-code="$(fresh_code)"
+code="$(fresh_code)" || exit 1
 wrong=$(( (10#$code + 1) % 1000000 )); wrong="$(printf '%06d' "$wrong")"
 type_text "$wrong"
 RD_PANE_CROP="${pw}x${ph}+${px}+${py}"
@@ -255,6 +262,7 @@ rd_click "$PULL_X" "$PULL_Y"
 sleep 2
 rd_shot after_wrong
 rd_note "red in the panel: $(rd_count_red before_wrong) before Pull, $(rd_count_red after_wrong) after"
+rd_check "3 control: no red before Pull" no "$(rd_count_red before_wrong)"
 rd_check "3 the wrong code: Pull refuses in red" yes "$(rd_count_red after_wrong)"
 rd_check_eq "3 B refused it (a 401 for /host in its log)" 1 "$(command grep -c '^burl-serve: 401 /host' "$OUT/b/serve.log")"
 rd_check_eq "3 nothing is pinned" absent "$( [ -s "$APP_CFG/burl/known_hosts" ] && echo present || echo absent)"
