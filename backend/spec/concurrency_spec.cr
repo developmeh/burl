@@ -1419,10 +1419,14 @@ end
 # written that buffer back over the newer one by last-writer-wins the
 # moment its owner touched a key.
 #
-# Two handles in one process is a genuine test of it for this file's
-# standing reason: the WAL and the locks are shared through the
-# filesystem, so a second connection is a second connection whichever
-# process it is in. What that cannot reach is ADR-0011's save, and this
+# Two handles in one process can show this defect, because both halves
+# of it happen inside SQLite. SQLite arbitrates the write lock between
+# two connections in one process in its own memory, so a writer that
+# finds it taken is refused (the `expect_raises` below). The snapshot a
+# refused connection keeps is that connection's own state. The handles
+# cannot show what the kernel's locks do: POSIX record locks belong to
+# the process, so these handles share them (`shared_lock_spec.cr` asks
+# from a separate process). Nor can they reach ADR-0011's save, and this
 # defect does not live there.
 describe "a reader whose write was refused (#319)" do
   it "still sees the other writer's commits, through the transactional path" do
