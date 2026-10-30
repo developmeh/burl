@@ -345,7 +345,17 @@ module Burl
     # every attachment row's `created_at` takes, so "committed since the
     # last save" is one comparison (BUG STRANDATTACH). Attachments are in a
     # note's hash but not in `Merkle::Diff`'s fields, so the diff cannot
-    # name them. Read beside `#saved_root` and errs wide the same way.
+    # name them. Read beside `#saved_root` and errs wide the same way, and
+    # read first, at every site: an attachment that lands between the two
+    # reads is then listed although the root already holds it, never the
+    # other way round. `created_at` is stamped at INSERT, not COMMIT, so
+    # what covers a writer still open at this read is where it is read.
+    # After a save or a compaction it is kept only once its checkpoint
+    # completed, which no open write transaction survives. At open and in
+    # `.upgrade_held` it is read with no checkpoint, just after
+    # `Migrate.run`'s `BEGIN IMMEDIATE` commits: a writer open across that
+    # waits for it, but one that begins in the gap and is still open here
+    # is not covered.
     getter saved_at : String?
 
     def remember_saved_root! : Nil
@@ -1222,8 +1232,8 @@ module Burl
         # order and the condition it ran in before.
         @saves_issued += 1
         # `#saved_root`, read before the checkpoint (its comment says why).
-        root = live_root?
         at = db_now?
+        root = live_root?
         prune_checkpoints_if_due!
         prune_consumed_records_if_due!
         with_exclusive_file { |file| rebuild_lean_tail(file) }
@@ -1978,8 +1988,8 @@ module Burl
         # lock it cannot reorder anything, and it cannot raise.
         @compactions_issued += 1
         # `#saved_root`, read before the lock as `#save` reads it.
-        root = live_root?
         at = db_now?
+        root = live_root?
         # Two `stat`s rather than the eight PRAGMAs §2 rations, and they
         # are the measurement this span exists for: what the VACUUM gave
         # back. Read here and below rather than through
