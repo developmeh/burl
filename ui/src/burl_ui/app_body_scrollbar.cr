@@ -64,6 +64,14 @@ module Burl
          {content_h - BODY_SCROLLBAR_MARGIN - top, 0}.max}
       end
 
+      # Is this point on the bar the last frame drew? A press here is the
+      # bar's, so `#drive_splitters!` offers it to no divider.
+      def on_body_scrollbar?(px : Int32, py : Int32) : Bool
+        return false unless track = @body_bar.track
+        x, y, w, h = track
+        px >= x && px < x + w && py >= y && py < y + h
+      end
+
       # `#drive_splitters!` stands aside while either bar in the gutter
       # holds a drag (`PaneScrollbar#dragging?` says why).
       def body_scroll_dragging? : Bool

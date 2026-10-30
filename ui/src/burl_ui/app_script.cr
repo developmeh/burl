@@ -720,9 +720,9 @@ module Burl
         # against the 380px layout the drag just replaced.
         if step.starts_with?("split-drag:")
           x = step[11..].to_i
-          @splitter.update(@splitter.position, true)
-          @splitter.update(x, true)
-          @splitter.update(x, false)
+          @splitter.update(@splitter.position, true, true)
+          @splitter.update(x, false, true)
+          @splitter.update(x, false, false)
           recompute_layout!
           return
         end
@@ -748,9 +748,9 @@ module Burl
         # in a second place.
         if step.starts_with?("context-split-drag:")
           w = step[19..].to_i.clamp(0, context_pane_ceiling)
-          @context_splitter.update(@context_splitter.position, true)
-          @context_splitter.update(w, true)
-          @context_splitter.update(w, false)
+          @context_splitter.update(@context_splitter.position, true, true)
+          @context_splitter.update(w, false, true)
+          @context_splitter.update(w, false, false)
           recompute_layout!
           return
         end

@@ -276,9 +276,10 @@ module Burl
         # frame; only the one actually near its own divider (or already
         # mid-drag) does anything, `Splitter#update`'s own contract.
         mx, my = Raylib.get_mouse_x, Raylib.get_mouse_y
+        pressed = Raylib::MouseButton::Left.pressed?
         mouse_down = Raylib::MouseButton::Left.down?
-        editor.left_splitter.update(mx - px, mouse_down)
-        editor.right_splitter.update(mx - px, mouse_down)
+        editor.left_splitter.update(mx - px, pressed, mouse_down)
+        editor.right_splitter.update(mx - px, pressed, mouse_down)
 
         # Mouse wheel, routed to whichever pane the pointer is over --
         # the same `-(wheel * 3).to_i` convention every other scrollable

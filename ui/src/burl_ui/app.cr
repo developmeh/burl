@@ -2528,21 +2528,45 @@ module Burl
         # on the divider picks it, it does not start a drag.
         return if decorating? && !@splitter.dragging? && !@context_splitter.dragging?
         # A held thumb on a gutter bar, the note's or the guidance box's,
-        # owns the pointer (plan 285): a splitter starts on any frame the
-        # button is down near it, so a thumb dragged across a divider
-        # would otherwise resize a pane.
+        # owns the pointer (plan 285). `Splitter#update` starts a drag
+        # only on a press, so a thumb dragged across a divider resizes
+        # nothing either way; this return keeps the dividers out of a
+        # thumb drag entirely.
         return if body_scroll_dragging?
+        pressed = Raylib::MouseButton::Left.pressed?
         down = Raylib::MouseButton::Left.down?
         mouse_x = Raylib.get_mouse_x
+        mouse_y = Raylib.get_mouse_y
+        # `Splitter#near?` tests x alone, over the window's full height,
+        # and this runs before any mode's dispatch. So a press on anything
+        # drawn across a divider's x -- a panel, the merge editor, a gutter
+        # bar -- would start that divider's drag under it. A press there
+        # is that thing's, and no divider is offered it (plan 285,
+        # DIVIDERGRAB, burl-p0's X1 and X2). A divider already dragging
+        # keeps its drag, so a release over a panel still ends it.
+        unless @splitter.dragging? || @context_splitter.dragging?
+          return if @mode == Mode::MergeEditor
+          return if press_owned_elsewhere?(mouse_x, mouse_y)
+        end
         column_coord = (@window_w - mouse_x).clamp(0, context_pane_ceiling)
 
         if @splitter.dragging?
-          @splitter.update(mouse_x, down)
+          @splitter.update(mouse_x, pressed, down)
           return
         end
-        @context_splitter.update(column_coord, down)
+        @context_splitter.update(column_coord, pressed, down)
         return if @context_splitter.dragging?
-        @splitter.update(mouse_x, down)
+        @splitter.update(mouse_x, pressed, down)
+      end
+
+      # Whether the pointer is over a modal panel or a gutter bar, either
+      # of which takes a press made there.
+      private def press_owned_elsewhere?(x : Int32, y : Int32) : Bool
+        if overlay = modal_overlay_bounds
+          ox, oy, ow, oh = overlay
+          return true if x >= ox && x < ox + ow && y >= oy && y < oy + oh
+        end
+        on_body_scrollbar?(x, y) || on_guidance_scrollbar?(x, y)
       end
 
       # The widest the CONTEXT column may be in the window as it stands.
