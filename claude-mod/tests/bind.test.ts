@@ -1,0 +1,375 @@
+import { expect, mock, test, type TestBody } from 'claude-code/testing'
+import type { On } from 'claude-code'
+
+import { formatClock } from '../hooks/todo'
+
+const HOME = '/home/t'
+const PID = 4242
+const START = 0
+
+type Note = { title: string; format: string; open: number; done: number; worktree?: string }
+
+// burl-mcp as the mod sees it through `$.mcp.call`: answers burl_tree and
+// burl_task_list from `notes`, and refuses an unknown id the way the real
+// server does ("No note with id N", isError). `hold` keeps every later
+// request unanswered until `release`.
+function stubBurl(on: On, notes: Record<number, Note>) {
+  const sent: { tool: string; args: Record<string, unknown> }[] = []
+  let isHolding = false
+  let refusal: string | null = null
+  let waiting: (() => void)[] = []
+  on('mcp.call', async (_, e) => {
+    sent.push({ tool: e.tool, args: e.args })
+    if (isHolding) await new Promise<void>(resolve => waiting.push(resolve))
+    if (refusal !== null) throw new Error(refusal)
+    const id = Number(e.tool === 'burl_tree' ? e.args.id : e.args.note_id)
+    const note = notes[id]
+    if (note === undefined) {
+      return { value: { content: [{ type: 'text', text: `No note with id ${id}` }], isError: true } }
+    }
+    const json =
+      e.tool === 'burl_tree'
+        ? { count: 1, notes: [{ id, title: note.title, format: note.format }] }
+        : {
+            open: { count: note.open, tasks: note.worktree ? [{ pairs: { worktree: note.worktree } }] : [] },
+            done: { count: note.done, tasks: [] },
+          }
+
+    return { value: { content: [{ type: 'text', text: JSON.stringify(json) }], isError: false } }
+  })
+
+  return {
+    sent,
+    refuse: (text: string) => {
+      refusal = text
+    },
+    hold: () => {
+      isHolding = true
+    },
+    release: () => {
+      isHolding = false
+      const resolve = waiting
+      waiting = []
+      for (const one of resolve) one()
+    },
+  }
+}
+
+// A /proc/<pid>/stat line whose field 22 is `start`.
+const stat = (pid: number, start: string) =>
+  `${pid} (claude) S 1 ${pid} ${pid} 0 -1 4194560 1 2 3 4 5 6 7 8 20 0 12 0 ${start} 999 99`
+
+// The rest of the engine the mod calls: its own sessions file and /proc
+// entry, the status line and the files it writes, each recorded for the
+// test to read. `sessionFiles` adds other sessions' files, each `{ pid,
+// sessionId, procStart }`, with no /proc entry: dead sessions.
+function stubEngine(on: On, env: Record<string, string> = {}, sessionFiles: object[] = []) {
+  const statuses: (string | undefined)[] = []
+  const written: Record<string, string> = {}
+  const sessions = `${HOME}/.claude/sessions`
+  const files: Record<string, string> = {
+    [`/proc/${PID}/stat`]: stat(PID, '216666348'),
+  }
+  for (const session of [...sessionFiles, { pid: PID, sessionId: 'session-1', procStart: '216666348' }]) {
+    files[`${sessions}/${(session as { pid: number }).pid}.json`] = JSON.stringify(session)
+  }
+  mock.env(on, { HOME, ...env })
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('tool.register', () => ({ value: { tool: 'mcp__burl__bind_todo' } }))
+  on('command.register', () => ({ value: { command: 'burl-work' } }))
+  on('session.id', () => ({ value: 'session-1' }))
+  on('session.model', () => ({ value: 'claude-opus-5-5' }))
+  on('fs.list', (_, e) => ({
+    value: Object.keys(files)
+      .filter(path => path.startsWith(`${e.path}/`))
+      .map(path => ({ name: path.slice(e.path.length + 1), kind: 'file', size: 1, mtimeMs: 0, isLink: false })),
+  }))
+  on('fs.read', (_, e) => {
+    const text = files[e.path]
+    if (text !== undefined) return { value: text }
+    throw new Error(`ENOENT ${e.path}`)
+  })
+  on('fs.write', (_, e) => {
+    written[e.path] = e.text
+    return { value: undefined }
+  })
+  on('ui.status', (_, e) => {
+    statuses.push(e.text)
+    return { value: undefined }
+  })
+
+  return { statuses, written, last: () => statuses.at(-1) }
+}
+
+const SCRATCH: Record<number, Note> = {
+  50: { title: 'TODO lane-scratch (2026-10-29)', format: 'todotxt', open: 2, done: 1, worktree: '~/repos/burl-lane-scratch' },
+  836: { title: 'PLAN -- a burl mod', format: 'markdown', open: 0, done: 0 },
+}
+
+async function started(on: On) {
+  const clock = mock.clock(on, { now: START })
+  const notes = structuredClone(SCRATCH)
+  const burl = stubBurl(on, notes)
+  const engine = stubEngine(on)
+
+  return { clock, burl, engine, notes }
+}
+
+test('bind_todo binds a todotxt note and the status line reads its count', async ($, on) => {
+  const { engine } = await started(on)
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+
+  const bound = await $.tool.call({ tool: 'mcp__burl__bind_todo', note: 50 })
+
+  expect(bound.deny).toBeUndefined()
+  expect(String(bound.result)).toContain('Bound to note 50')
+  expect(engine.last()).toBe('lane-scratch 1/3 0s')
+  const seat = JSON.parse(engine.written[`${HOME}/.claude/burl-mod/seats/${PID}.json`] ?? 'null')
+  expect(seat).toMatchObject({
+    pid: PID,
+    procStart: '216666348',
+    sessionId: 'session-1',
+    model: 'claude-opus-5-5',
+    binding: { noteId: 50, lane: 'lane-scratch' },
+    worktree: '~/repos/burl-lane-scratch',
+  })
+})
+
+test('bind_todo answers its own permission check with allow', async ($, on) => {
+  await started(on)
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+
+  const verdict = await $.tool.check({ tool: 'mcp__burl__bind_todo', input: { note: 50 } })
+
+  expect(verdict.decision).toBe('allow')
+})
+
+test('bind_todo 999999 says there is no such note and binds nothing', async ($, on) => {
+  const { engine } = await started(on)
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+
+  const refused = await $.tool.call({ tool: 'mcp__burl__bind_todo', note: 999999 })
+
+  expect(refused.deny).toBe('Note 999999 is not a todo note this seat can bind; nothing is bound.')
+  expect(engine.statuses.filter(text => text !== undefined)).toEqual([])
+})
+
+// The bind runs without a prompt on an id the model picks, so it must not
+// be a way to read a note: a refusal names neither the note's title, its
+// format nor burl's own error text.
+test('bind_todo 836 refuses a markdown note without saying what it is', async ($, on) => {
+  const { engine } = await started(on)
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+
+  const refused = await $.tool.call({ tool: 'mcp__burl__bind_todo', note: 836 })
+
+  expect(refused.deny).toBe('Note 836 is not a todo note this seat can bind; nothing is bound.')
+  expect(engine.statuses.filter(text => text !== undefined)).toEqual([])
+})
+
+test('bind_todo on a missing note does not pass on what burl said', async ($, on) => {
+  await started(on)
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+
+  const refused = await $.tool.call({ tool: 'mcp__burl__bind_todo', note: 999999 })
+
+  expect(refused.deny).not.toContain('No note with id')
+})
+
+test('a subagent cannot bind: its check is denied, and so is its call', async ($, on) => {
+  const { engine } = await started(on)
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+
+  const verdict = await $.tool.check({ tool: 'mcp__burl__bind_todo', input: { note: 50 }, agentId: 'a1' } as never)
+  const refused = await $.tool.call({ tool: 'mcp__burl__bind_todo', note: 50, agentId: 'a1' } as never)
+
+  expect((verdict as { decision?: string }).decision).toBe('deny')
+  expect(refused.deny).toContain('a subagent cannot call it')
+  expect(engine.statuses.filter(text => text !== undefined)).toEqual([])
+})
+
+test("a model-origin read of burl_tree or burl_task_list is not the mod's to allow", async ($, on) => {
+  on('tool.check', () => ({ decision: 'ask' }))
+  for (const tool of ['mcp__burl-burl__burl_tree', 'mcp__burl-burl__burl_task_list']) {
+    const verdict = await $.tool.check({ tool, input: { id: 1 } } as never)
+    expect((verdict as { decision?: string }).decision).toBe('ask')
+  }
+})
+
+test('bind_todo off unbinds and clears the status line', async ($, on) => {
+  const { engine } = await started(on)
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  await $.tool.call({ tool: 'mcp__burl__bind_todo', note: 50 })
+
+  const unbound = await $.tool.call({ tool: 'mcp__burl__bind_todo', note: 'off' })
+
+  expect(String(unbound.result)).toContain('Unbound')
+  expect(engine.last()).toBeUndefined()
+})
+
+// The end of a main-loop turn, as the engine raises it; the mod reads the
+// count there.
+async function endTurn($: Parameters<TestBody>[0], clock: ReturnType<typeof mock.clock>) {
+  const ended = $.turn.complete({ answer: '', durationMs: 1, isAborted: false, turnId: 't' } as never)
+  // The hook waits at most 3 s on the mock clock for its read.
+  await clock.advance(3_000)
+  await ended
+}
+
+test('one read in flight: a held read is never joined by another, and the next one follows its answer', async ($, on) => {
+  const { clock, burl, engine, notes } = await started(on)
+  on('turn.complete', () => ({ text: '' }))
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  await $.tool.call({ tool: 'mcp__burl__bind_todo', note: 50 })
+  const afterBind = burl.sent.length
+
+  burl.hold()
+  await endTurn($, clock)
+  expect(burl.sent.length).toBe(afterBind + 1)
+
+  // A tick, a second turn's end and a bind while the stub holds the first
+  // read: none of them sends.
+  await clock.advance(10_000)
+  await endTurn($, clock)
+  const busy = await $.tool.call({ tool: 'mcp__burl__bind_todo', note: 50 })
+  expect(busy.deny).toContain('still answering')
+  expect(burl.sent.length).toBe(afterBind + 1)
+  expect(engine.last()).toBe(`lane-scratch 1/3 stale since ${formatClock(START)}`)
+
+  // Liveness control: the stub answers, and the next turn's end sends
+  // exactly one more read and the age starts again from that answer.
+  notes[50] = { ...notes[50]!, open: 1, done: 2 }
+  burl.release()
+  await clock.settle()
+  await endTurn($, clock)
+  expect(burl.sent.length).toBe(afterBind + 2)
+  expect(engine.last()).toBe('lane-scratch 2/3 0s')
+})
+
+test('the timer never reads, and the age grows on its ticks while the seat is idle', async ($, on) => {
+  const { clock, burl, engine } = await started(on)
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  await $.tool.call({ tool: 'mcp__burl__bind_todo', note: 50 })
+  const afterBind = burl.sent.length
+
+  await clock.advance(10_000)
+  await clock.advance(10_000)
+  await clock.advance(10_000)
+  await clock.advance(30_000)
+
+  expect(burl.sent.length).toBe(afterBind)
+  expect(engine.last()).toBe('lane-scratch 1/3 1m')
+})
+
+test('a read that fails keeps the count and marks it stale since the last good read', async ($, on) => {
+  const { clock, burl, engine } = await started(on)
+  on('turn.complete', () => ({ text: '' }))
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  await $.tool.call({ tool: 'mcp__burl__bind_todo', note: 50 })
+  await clock.advance(20_000)
+
+  // What the engine answers a read it refused: measured in a seat that
+  // asks before tools, for a read started outside the mod's hooks.
+  burl.refuse("Claude requested permissions to use mcp__burl-burl__burl_task_list, but you haven't granted it yet.")
+  await endTurn($, clock)
+
+  expect(engine.last()).toBe(`lane-scratch 1/3 stale since ${formatClock(START)}`)
+})
+
+test('bind_todo says the server was not reached, rather than that the note is missing', async ($, on) => {
+  mock.clock(on, { now: START })
+  stubEngine(on)
+  on('mcp.call', () => {
+    throw new Error('no connected MCP tool "burl_tree" on a server named "burl-burl"')
+  })
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+
+  const refused = await $.tool.call({ tool: 'mcp__burl__bind_todo', note: 853 })
+
+  expect(refused.deny).toContain('burl-burl could not be reached')
+  expect(refused.deny).not.toContain('There is no note')
+})
+
+test('BURL_MOD_SEATS_DIR moves the seat file, and nothing is written where the board reads', async ($, on) => {
+  mock.clock(on, { now: START })
+  stubBurl(on, structuredClone(SCRATCH))
+  const engine = stubEngine(on, { BURL_MOD_SEATS_DIR: '/tmp/seats' })
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+
+  expect(Object.keys(engine.written)).toEqual([`/tmp/seats/${PID}.json`])
+})
+
+test('a bind whose read is held past 5 s is refused, and its late answer binds nothing', async ($, on) => {
+  const { clock, burl, engine } = await started(on)
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+
+  burl.hold()
+  const pending = $.tool.call({ tool: 'mcp__burl__bind_todo', note: 50 })
+  await clock.advance(5_000)
+  const refused = await pending
+  burl.release()
+  await clock.settle()
+
+  expect(refused.deny).toContain('did not answer within 5 s')
+  expect(engine.statuses.filter(text => text !== undefined)).toEqual([])
+})
+
+test('an answer that arrives after a later bind_todo off is dropped', async ($, on) => {
+  const { clock, burl, engine } = await started(on)
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+
+  burl.hold()
+  const pending = $.tool.call({ tool: 'mcp__burl__bind_todo', note: 50 })
+  await clock.settle()
+  await $.tool.call({ tool: 'mcp__burl__bind_todo', note: 'off' })
+  burl.release()
+  const replaced = await pending
+
+  expect(replaced.deny).toContain('A later bind_todo call replaced this one')
+  expect(engine.last()).toBeUndefined()
+})
+
+test('a bind that finds a read held over 30 s says to reload the mod', async ($, on) => {
+  const { clock, burl } = await started(on)
+  on('turn.complete', () => ({ text: '' }))
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  await $.tool.call({ tool: 'mcp__burl__bind_todo', note: 50 })
+
+  burl.hold()
+  await endTurn($, clock)
+  await clock.advance(30_000)
+  const refused = await $.tool.call({ tool: 'mcp__burl__bind_todo', note: 50 })
+
+  expect(refused.deny).toBe(
+    `An earlier call has not returned since ${formatClock(START)}; reload the mod. Nothing is bound.`,
+  )
+})
+
+test("the seat file is written for the live pid, not a dead session's file with the same id", async ($, on) => {
+  mock.clock(on, { now: START })
+  stubBurl(on, structuredClone(SCRATCH))
+  const engine = stubEngine(on, {}, [{ pid: 1111, sessionId: 'session-1', procStart: '1' }])
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+
+  expect(Object.keys(engine.written)).toEqual([`${HOME}/.claude/burl-mod/seats/${PID}.json`])
+})
+
+// A second bind refused before it reached burl changed nothing, so the
+// first, held bind still binds when its answer comes.
+for (const second of [50, 'abc'] as const) {
+  test(`a held bind still binds after a refused second bind_todo ${second}`, async ($, on) => {
+    const { clock, burl, engine } = await started(on)
+    await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+
+    burl.hold()
+    const pending = $.tool.call({ tool: 'mcp__burl__bind_todo', note: 50 })
+    await clock.settle()
+    const refused = await $.tool.call({ tool: 'mcp__burl__bind_todo', note: second })
+    burl.release()
+    const bound = await pending
+
+    expect(refused.deny).toBeDefined()
+    expect(bound.deny).toBeUndefined()
+    expect(engine.last()).toBe('lane-scratch 1/3 0s')
+  })
+}

@@ -537,6 +537,12 @@ entries it was written in.
 
 ## Gotchas that survive
 
+- **`checks.claude-mod` runs the claude from the `claude-code-nix` flake
+  input, which is pinned to the rev `/etc/nixos` installs** (2026-10-29:
+  `1ce054c0`, Claude Code 2.1.312). Bump the two together. A red
+  `claude-mod` check right after a bump is the mod API moving, not a
+  burl regression: the API is early access and changes between Claude
+  Code releases.
 - **`fuser` is not installed on this machine** (re-checked 2026-10-15:
   `command -v fuser` finds nothing). A probe that uses it prints
   `command not found`, which reads exactly like a negative result. Match

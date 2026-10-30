@@ -4,6 +4,12 @@
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
     flake-parts.url = "github:hercules-ci/flake-parts";
+    # The claude that checks claude-mod/: see nix/claude-mod/flake-module.nix.
+    # Pinned to the rev /etc/nixos uses; bump the two together.
+    claude-code-nix = {
+      url = "github:sadjow/claude-code-nix/1ce054c09e8a10c4480c281178ff7e2a737aec17";
+      flake = false;
+    };
   };
 
   outputs = inputs@{ flake-parts, ... }:
@@ -52,6 +58,7 @@
         ./nix/lint/flake-module.nix
         ./nix/paired-lists/flake-module.nix
         ./nix/hermes-memory/flake-module.nix
+        ./nix/claude-mod/flake-module.nix
         # The non-nix Linux release tarball (plan 282 slice A).
         ./nix/dist/flake-module.nix
       ];
