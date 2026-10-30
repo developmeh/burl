@@ -34,6 +34,7 @@ type SessionFile = {
   name?: unknown
   status?: unknown
   messagingSocketPath?: unknown
+  entrypoint?: unknown
 }
 
 const stringOr = (value: unknown, fallback: string | null) =>
@@ -51,6 +52,10 @@ function parseSession(pid: number, text: string | null) {
     if (session.pid !== pid || procStart === null || sessionId === null) return null
 
     return {
+      // A seat is a session someone started with `claude`. A `claude -p` run
+      // (`sdk-cli`) writes a sessions file too, under its parent's pane, and
+      // its `kind` reads `interactive` just the same (burl-support, 2026-10-30).
+      isSeat: session.entrypoint === 'cli',
       procStart,
       sessionId,
       name: stringOr(session.name, null),
@@ -75,9 +80,11 @@ export async function readFleet(
   home: string,
   now: number,
   previous: ReadonlyMap<number, SeatRow>,
-): Promise<{ rows: FleetRow[]; seats: Map<number, SeatRow> }> {
+): Promise<{ rows: FleetRow[]; seats: Map<number, SeatRow>; livePids: Set<number> }> {
   const seats = await readSeats(io, home, now, previous)
   const rows: FleetRow[] = []
+  // Every live session, a seat or not, so its socket is never counted stale.
+  const livePids = new Set<number>()
   for (const file of await io.list(sessionsDir(home))) {
     const match = /^(\d+)\.json$/.exec(file)
     if (match === null) continue
@@ -86,29 +93,33 @@ export async function readFleet(
     if (session === null) continue
     const stat = await io.read(`/proc/${pid}/stat`)
     if (stat === null || startTimeOf(stat) !== session.procStart) continue
+    livePids.add(pid)
+    const { isSeat, ...listed } = session
+    if (!isSeat) continue
     const seat = seats.get(pid)
     rows.push({
       pid,
-      ...session,
+      ...listed,
       pane: paneOf(await io.read(`/proc/${pid}/environ`)),
       seat: seat !== undefined && seat.seat.sessionId === session.sessionId ? seat : null,
     })
   }
 
-  return { rows, seats }
+  return { rows, seats, livePids }
 }
 
-// The cc-socks files named for a pid that no listed session has: a killed
+// The cc-socks files named for a pid with no live session: a killed
 // session leaves its socket behind (Paul, 2026-10-30: the footer counts
 // them). A pid that is alive again under another process is still stale,
-// which is why this compares against the listed sessions and not /proc.
-export async function countStaleSockets(io: SeatIo, socketsDir: string, rows: readonly FleetRow[]) {
-  const live = new Set(rows.map(row => row.pid))
+// which is why this compares against the live sessions and not /proc.
+// Null when the directory could not be listed.
+export function countStaleSockets(names: readonly string[] | null, livePids: ReadonlySet<number>): number | null {
+  if (names === null) return null
 
-  return (await io.list(socketsDir)).filter(name => {
+  return names.filter(name => {
     const match = /^(\d+)\.sock$/.exec(name)
 
-    return match !== null && !live.has(Number(match[1]))
+    return match !== null && !livePids.has(Number(match[1]))
   }).length
 }
 

@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'claude-code/testing'
 
+import { cellsOf } from '../hooks/band'
 import { type Board, boardLines, NARROW_BELOW, textOf } from '../hooks/board'
 import type { FleetRow, NoteReading } from '../hooks/fleet'
 import { formatClock } from '../hooks/todo'
@@ -142,4 +143,40 @@ test('a board with only this session says there are no other seats', () => {
   const lines = texts(board({ rows: [FLEET[0]!] }), 52)
 
   expect(lines).toContain('  No other seats.')
+})
+
+test('says it could not count the stale sockets when the directory could not be listed', () => {
+  expect(texts(board({ staleSockets: null }), 52).at(-1)).toBe('stale sockets: ?')
+  expect(texts(board({ staleSockets: null }, READ), 104)).toContain('stale sockets: ?')
+})
+
+describe('cells, not code units', () => {
+  // Each CJK character is two cells wide and one UTF-16 unit long; the emoji
+  // is two cells and two units, a surrogate pair.
+  const wide = (name: string) => board({ rows: [{ ...FLEET[0]!, name }, FLEET[1]!] })
+
+  test('a wide name is cut to its column, so the pane column stays put', () => {
+    const lines = boardLines(wide('漢字漢字漢字漢字漢字漢字漢字'), 52, NOW)
+    const name = lines[2]![0]!.text
+
+    expect(cellsOf(name)).toBe(22)
+    // Ten characters fill 20 cells, the ~ the 21st, and a pad space the 22nd.
+    expect(name).toBe(`${'漢字'.repeat(5)}~ `)
+    for (const line of lines) expect(cellsOf(textOf(line))).toBeLessThanOrEqual(52)
+  })
+
+  test('a name of emoji is cut between characters, never inside a surrogate pair', () => {
+    const name = boardLines(wide('😀'.repeat(15)), 52, NOW)[2]![0]!.text
+
+    expect(cellsOf(name)).toBe(22)
+    expect(/[\ud800-\udbff](?![\udc00-\udfff])/.test(name)).toBe(false)
+  })
+})
+
+// At 30 columns the seat row is longer than the dock, so how much room the
+// wide name used decides where the rest of the row is cut.
+test('a row after a wide name is cut at the dock in cells', () => {
+  const lines = boardLines(board({ rows: [{ ...FLEET[0]!, name: '漢字'.repeat(7) }, FLEET[1]!] }), 30, NOW)
+
+  for (const line of lines) expect(cellsOf(textOf(line))).toBeLessThanOrEqual(30)
 })

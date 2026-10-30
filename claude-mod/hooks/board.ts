@@ -1,10 +1,13 @@
 // The fleet board's lines, kept apart from the hooks so a spec can lay out
 // a fleet at a fixed width and time. The layouts are REVIEW 841's frames:
 // board-default.svg from 104 columns, board-narrow.svg below (Paul,
-// 2026-10-30, "Narrow layout under 104"). Cells are ASCII only, because the
-// box and bullet glyphs are East Asian Ambiguous width and can take two
-// cells on some terminals.
+// 2026-10-30, "Narrow layout under 104"). The board draws its own cells in
+// ASCII, because the box and bullet glyphs are East Asian Ambiguous width
+// and can take two cells on some terminals. What it shows from a session,
+// a name or a todo line, may be wide, so every width is counted in cells
+// (band.ts, cellsOf).
 
+import { cellsOf, cut } from './band'
 import { type FleetRow, type NoteReading, shortModel } from './fleet'
 import { formatAge, formatClock } from './todo'
 
@@ -20,16 +23,16 @@ export type Board = {
   rows: readonly FleetRow[]
   ownPid: number | null
   readAt: number
-  staleSockets: number
+  // Null when the sockets directory could not be listed.
+  staleSockets: number | null
   note: (noteId: number) => { reading: NoteReading | null; staleSince: number | null }
 }
 
 // Pads to `width`, or cuts to it with `~` as the last cell, as the frames do.
 export function fit(text: string, width: number): string {
-  if (width <= 0) return ''
-  if (text.length <= width) return text.padEnd(width)
+  const kept = cut(text, width)
 
-  return `${text.slice(0, width - 1)}~`
+  return kept + ' '.repeat(Math.max(0, width - cellsOf(kept)))
 }
 
 function bar(done: number, total: number, width: number): string {
@@ -70,9 +73,9 @@ function clip(line: Line, width: number): Line {
   for (const segment of line) {
     const room = width - used
     if (room <= 0) break
-    const text = segment.text.length <= room ? segment.text : fit(segment.text, room)
+    const text = cellsOf(segment.text) <= room ? segment.text : fit(segment.text, room)
     out.push({ text, tone: segment.tone })
-    used += text.length
+    used += cellsOf(text)
   }
 
   return out
@@ -84,7 +87,7 @@ function wrap(text: string, width: number, indent: string): string[] {
   const lines: string[] = []
   let line = indent
   for (const word of text.split(' ')) {
-    if (line.length > indent.length && line.length + 1 + word.length > width) {
+    if (line.length > indent.length && cellsOf(line) + 1 + cellsOf(word) > width) {
       lines.push(line)
       line = indent
     }
@@ -95,11 +98,15 @@ function wrap(text: string, width: number, indent: string): string[] {
   return lines
 }
 
-// Paul, 2026-10-30, "Count them": absent when there are none.
-const staleLine = (board: Board, width: number): Line[] =>
-  board.staleSockets === 0
-    ? []
-    : [clip([{ text: `${board.staleSockets} stale sockets, not listed`, tone: 'dim' }], width)]
+// Paul, 2026-10-30, "Count them": absent when there are none. A directory
+// that could not be listed says so, rather than reading as none.
+function staleLine(board: Board, width: number): Line[] {
+  if (board.staleSockets === 0) return []
+  const text =
+    board.staleSockets === null ? 'stale sockets: ?' : `${board.staleSockets} stale sockets, not listed`
+
+  return [clip([{ text, tone: 'dim' }], width)]
+}
 
 const EMPTY = [
   'No other seats.',
@@ -175,7 +182,7 @@ function narrow(board: Board, rows: FleetRow[], width: number, now: number): Lin
   const busy = rows.filter(row => row.status === 'busy').length
   // Wide enough for the longest status and a space, so the model column
   // lines up when a raw status is longer than busy or idle.
-  const stateWidth = Math.max(5, ...rows.map(row => (row.status ?? '?').length + 1))
+  const stateWidth = Math.max(5, ...rows.map(row => cellsOf(row.status ?? '?') + 1))
   const lines: Line[] = [
     clip(
       [
