@@ -37,10 +37,6 @@ export type WorkInput = {
 
 export type UnboundInput = { name: string | null; pane: string | null }
 
-// seat-notodo.svg's line about burl_task_*, held apart until Paul rules on
-// it (plan 836, S3 review item 1): no such route binds a seat.
-export const NOTODO_TASK_ROUTE: string | null = 'or works a TODO note with burl_task_*.'
-
 const SEPARATOR = ' | '
 const FOOTER = 'counts re-read after each turn; age is since read'
 // seat-narrow.svg caps an open line at two rows where seat-default.svg
@@ -174,14 +170,15 @@ export function workRows(input: WorkInput, cells: number): WorkRun[][] {
   return rows
 }
 
-// seat-notodo.svg: a seat with no todo note bound.
+// seat-notodo.svg: a seat with no todo note bound. The frame's line "or works
+// a TODO note with burl_task_*." is not drawn: only bind_todo binds a seat
+// (Paul, plan 836 S3 review item 1, "Drop the line").
 export function unboundRows(input: UnboundInput, cells: number): WorkRun[][] {
   const said: [string, WorkTone][] = [
     ['No todo note is bound to this session.', 'warn'],
     ['', 'dim'],
     ['It binds when its model calls the tool', 'text'],
     ['  bind_todo <note id>', 'lane'],
-    ...(NOTODO_TASK_ROUTE === null ? [] : [[NOTODO_TASK_ROUTE, 'text'] as [string, WorkTone]]),
     ['', 'dim'],
     ["The coordinator's brief names the note.", 'dim'],
     ['A support seat has none, by design.', 'dim'],
