@@ -956,13 +956,21 @@ module Burl
     # gets rebuilt, which is the repair, and is the same answer the old
     # `body` being nil produced.
     #
-    # The one case that is genuinely *nothing to do* is a file with no
-    # notes: the root object is `burl-tree-v1` over an empty child list
-    # in every serialisation, so there is no note object to ask about
-    # and no hash that could be stale. It has to be checked explicitly,
-    # or a brand-new empty `.burl` would report itself migrated -- and a
+    # A file with no notes has no note object to ask about and no hash
+    # that could be stale: the root object is `burl-tree-v1` over an
+    # empty child list in every serialisation. So it is current when it
+    # has a live root at all. It has to be checked explicitly, or a
+    # brand-new empty `.burl` would report itself migrated -- and a
     # migration is a write, so `Database.open` would save on every open
     # of a file nothing had touched.
+    #
+    # With no live root it is rebuilt, which publishes the empty tree's
+    # root once. A pre-merkle file with no notes reaches here that way,
+    # and without a root `Database#saved_root` is nil until the first
+    # save, while the first edit publishes one. burl-ui's away keep diffs
+    # the saved root against the live root, so a move in that window
+    # kept none of the window's edits (plan 285, the stranded-frames
+    # keep with no live root; `empty_v0_saved_root_spec.cr`).
     #
     # **This establishes only that the probe now answers its own
     # question.** It is not a claim about how #387's object came to be;
@@ -1243,7 +1251,13 @@ module Burl
       # A file whose object store was never created has no tree to be
       # stale, and `Merkle#rebuild!` could not run against it anyway.
       return true unless table?(conn, "objects")
-      return true unless conn.query_one?("SELECT 1 FROM notes LIMIT 1", as: Int32)
+      unless conn.query_one?("SELECT 1 FROM notes LIMIT 1", as: Int32)
+        # No notes: current once it has a live root (the comment above
+        # `.settle_object_store!`). `Merkle#rebuild!` needs `merkle_roots`
+        # to publish one, so a file without the table is left alone.
+        return true unless table?(conn, "merkle_roots")
+        return !conn.query_one?("SELECT 1 FROM merkle_roots WHERE name = ?", Merkle::LIVE_ROOT, as: Int32).nil?
+      end
       # One walk, two facts: how many note objects the live tree reaches
       # at all, and how many of those are not in the current tag. Two
       # queries would walk it twice for no gain.
