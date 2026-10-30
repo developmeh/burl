@@ -60,11 +60,22 @@ const toneProps: Record<Tone, Record<string, unknown>> = {
   good: { color: 'green' },
 }
 
+// The names in a directory, or null when it cannot be listed. The readers'
+// disk (fsIo) answers an empty list instead, which the footer would read as
+// no stale sockets.
+async function namesIn($: EngineInterface, dir: string): Promise<string[] | null> {
+  try {
+    return (await $.fs.list(dir)).map(entry => entry.name)
+  } catch {
+    return null
+  }
+}
+
 // Module variables, so a reload starts the board closed and empty; the next
 // /burl-fleet fills it again.
 let rows: FleetRow[] = []
 let seats: ReadonlyMap<number, SeatRow> = new Map()
-let staleSockets = 0
+let staleSockets: number | null = 0
 let listedAt = 0
 let ownPid: number | null = null
 let listing: Timer | null = null
@@ -85,7 +96,7 @@ async function list($: EngineInterface) {
   seats = read.seats
   const socketPath = rows.find(row => row.socketPath !== null)?.socketPath ?? null
   const dir = socketPath === null ? null : socketsDirOf(socketPath)
-  staleSockets = dir === null ? 0 : await countStaleSockets(io, dir, rows)
+  staleSockets = countStaleSockets(dir === null ? null : await namesIn($, dir), read.livePids)
   listedAt = now
   $.ui.invalidate('ui.render')
 }

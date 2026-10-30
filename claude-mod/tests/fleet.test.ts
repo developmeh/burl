@@ -49,6 +49,7 @@ const session = (pid: number, start: string, pane: string, name = `seat-${pid}`)
     sessionId: `session-${pid}`,
     name,
     status: 'busy',
+    entrypoint: 'cli',
   }),
   [`/proc/${pid}/stat`]: stat(pid, start),
   [`/proc/${pid}/environ`]: environ(pane),
@@ -119,23 +120,38 @@ describe('readFleet', () => {
     const files: Record<string, string> = { ...session(10, '100', '0'), ...session(11, '101', '7') }
     // 10.json names pid 11, with pid 10's own start time, so only the pid
     // check can drop it.
-    files[`${HOME}/.claude/sessions/10.json`] = JSON.stringify({ pid: 11, procStart: '100', sessionId: 'session-11' })
+    files[`${HOME}/.claude/sessions/10.json`] = JSON.stringify({ pid: 11, procStart: '100', sessionId: 'session-11', entrypoint: 'cli' })
     const { rows } = await readFleet(disk(files), HOME, 5000, none)
 
     expect(pids(rows)).toEqual([11])
   })
 
-  test('counts a socket as stale only when no listed session has its pid', async () => {
-    const { rows } = await readFleet(disk({ ...session(10, '100', '0'), ...session(11, '101', '7') }), HOME, 5000, none)
-    const sockets = disk({
-      '/run/cc-socks/10.sock': '',
-      '/run/cc-socks/11.sock': '',
-      '/run/cc-socks/1609777.sock': '',
-      '/run/cc-socks/71037.sock': '',
-      '/run/cc-socks/10.abc.key': '',
-    })
+  test('lists a claude -p run nowhere, and a session with no entrypoint nowhere either', async () => {
+    const files: Record<string, string> = { ...session(10, '100', '0'), ...session(11, '101', '0'), ...session(12, '102', '7') }
+    const sdk = JSON.parse(files[`${HOME}/.claude/sessions/11.json`] ?? '{}') as Record<string, unknown>
+    files[`${HOME}/.claude/sessions/11.json`] = JSON.stringify({ ...sdk, kind: 'interactive', entrypoint: 'sdk-cli' })
+    const bare = JSON.parse(files[`${HOME}/.claude/sessions/12.json`] ?? '{}') as Record<string, unknown>
+    delete bare.entrypoint
+    files[`${HOME}/.claude/sessions/12.json`] = JSON.stringify(bare)
+    const { rows, livePids } = await readFleet(disk(files), HOME, 5000, none)
 
-    expect(await countStaleSockets(sockets, '/run/cc-socks', rows)).toBe(2)
+    expect(pids(rows)).toEqual([10])
+    // Still live, so its socket is not stale.
+    expect([...livePids].sort()).toEqual([10, 11, 12])
+  })
+
+  test('counts a socket as stale only when no live session has its pid, seat or not', async () => {
+    const files: Record<string, string> = { ...session(10, '100', '0'), ...session(11, '101', '0') }
+    const sdk = JSON.parse(files[`${HOME}/.claude/sessions/11.json`] ?? '{}') as Record<string, unknown>
+    files[`${HOME}/.claude/sessions/11.json`] = JSON.stringify({ ...sdk, entrypoint: 'sdk-cli' })
+    const { livePids } = await readFleet(disk(files), HOME, 5000, none)
+    const names = ['10.sock', '11.sock', '1609777.sock', '71037.sock', '10.abc.key']
+
+    expect(countStaleSockets(names, livePids)).toBe(2)
+  })
+
+  test('counts nothing, and says so, when the sockets directory could not be listed', () => {
+    expect(countStaleSockets(null, new Set([10]))).toBe(null)
   })
 
   test('takes the sockets directory from a session socket path', () => {

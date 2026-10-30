@@ -9,8 +9,9 @@ const stat = (pid: number, start: string) =>
 
 // A fleet of three live sessions: this one (the coordinator, unbound) and
 // two seats bound to notes 831 and 839.
-function stubFleet(on: On) {
+function stubFleet(on: On, { canListSockets = true, deadSockets = [] as number[] } = {}) {
   const files: Record<string, string> = { '/proc/self/stat': stat(OWN, '1') }
+  for (const pid of deadSockets) files[`/run/cc-socks/${pid}.sock`] = ''
   const seats = [
     { pid: OWN, pane: '0', note: null },
     { pid: 5001, pane: '6', note: 831 },
@@ -24,6 +25,7 @@ function stubFleet(on: On) {
       sessionId,
       name: `seat-${pid}`,
       status: 'busy',
+      entrypoint: 'cli',
       messagingSocketPath: `/run/cc-socks/${pid}.sock`,
     })
     files[`/proc/${pid}/stat`] = stat(pid, '1')
@@ -45,11 +47,15 @@ function stubFleet(on: On) {
   on('command.register', (_, e) => ({ value: { command: e.name } }))
   on('session.id', () => ({ value: `session-${OWN}` }))
   on('session.model', () => ({ value: 'claude-opus-5-5' }))
-  on('fs.list', (_, e) => ({
-    value: Object.keys(files)
+  on('fs.list', (_, e) => {
+    if (!canListSockets && e.path === '/run/cc-socks') throw new Error('EACCES /run/cc-socks')
+
+    return {
+      value: Object.keys(files)
       .filter(path => path.startsWith(`${e.path}/`))
-      .map(path => ({ name: path.slice(e.path.length + 1), kind: 'file', size: 1, mtimeMs: 0, isLink: false })),
-  }))
+        .map(path => ({ name: path.slice(e.path.length + 1), kind: 'file', size: 1, mtimeMs: 0, isLink: false })),
+    }
+  })
   on('fs.read', (_, e) => {
     const text = files[e.path]
     if (text !== undefined) return { value: text }
@@ -89,9 +95,9 @@ function stubBurl(on: On) {
   }
 }
 
-async function opened($: Parameters<TestBody>[0], on: On) {
+async function opened($: Parameters<TestBody>[0], on: On, fleet: Parameters<typeof stubFleet>[1] = {}) {
   const clock = mock.clock(on, { now: 0 })
-  stubFleet(on)
+  stubFleet(on, fleet)
   const burl = stubBurl(on)
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
   await $.command.run({ command: 'burl-fleet', args: '' } as never)
@@ -127,5 +133,31 @@ for (const isSlow of [false, true]) {
     await clock.settle()
 
     expect(burl.sent.slice(before)).toEqual(isSlow ? [831] : [831, 839])
+  })
+}
+
+// The footer as the terminal draws the board's pane at today's 52 columns.
+async function footer($: Parameters<TestBody>[0]) {
+  const ui = await $.ui.mount({
+    plugin: 'burl',
+    surface: 'terminal',
+    component: 'Pane',
+    requestId: 'burl-fleet',
+    props: { title: 'burl fleet', isFocused: false, bodyColumns: 52, placement: 'dock', scroll: { offset: 0, bodyRows: 58 }, view: {} },
+  } as never)
+  const line = (await ui.find({ type: 'Text', text: /stale sockets/ }))?.text
+  await ui.unmount()
+
+  return line
+}
+
+// A sockets directory that cannot be listed must not read as one with no
+// stale sockets in it. The listable arm, with one dead session's socket
+// left behind, is the control.
+for (const canListSockets of [true, false]) {
+  test(`the footer ${canListSockets ? 'counts' : 'cannot count'} stale sockets when the directory ${canListSockets ? 'lists' : 'refuses'}`, async ($, on) => {
+    await opened($, on, { canListSockets, deadSockets: [1609777] })
+
+    expect(await footer($)).toBe(canListSockets ? '1 stale sockets, not listed' : 'stale sockets: ?')
   })
 }
