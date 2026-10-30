@@ -1338,3 +1338,135 @@ describe "report and snapshot on a WAL PATH in a read-only folder (plan 285, lan
     end
   end
 end
+
+# CANTOPENWAL (D2, burl-p0-support's delta pass on lane-readonlyopen): a
+# WAL notebook with its `-wal` and no `-shm`, in `folder`. SQLite has to
+# create the `-shm` to read it, even read-only, and in a 0555 folder it
+# cannot: a plain SQLITE_CANTOPEN (14) on the first read, with no
+# extended reason. With `frames` the `-wal` holds a committed note the
+# main file does not ("Only in the wal"); without, it is empty. With
+# `unreadable_wal` the `-wal` is mode 000, which gives the same 14 (W1).
+private def with_wal_without_shm(home_path : String, frames : Bool, read_only : Bool,
+                                 unreadable_wal : Bool = false, &)
+  with_scratch_path do |folder|
+    Dir.mkdir(folder)
+    path = File.join(folder, "notebook.burl")
+    if frames
+      home = Burl::Database.open(home_path)
+      Burl::Notes.new(home.db).create(nil, "Only in the wal", body: "two")
+      File.copy(home_path, path)
+      File.copy("#{home_path}-wal", "#{path}-wal")
+      home.close
+    else
+      File.copy(home_path, path)
+      File.write("#{path}-wal", Bytes.empty)
+    end
+    File.chmod("#{path}-wal", 0o000) if unreadable_wal
+    File.chmod(folder, 0o555) if read_only
+    begin
+      # The fixture fired: the sidecars are as named, and so is the folder.
+      File.exists?("#{path}-wal").should be_true
+      File::Info.readable?("#{path}-wal").should eq(!unreadable_wal)
+      (File.size("#{path}-wal") > 0).should eq(frames)
+      File.exists?("#{path}-shm").should be_false
+      File::Info.writable?(folder).should eq(!read_only)
+      yield path
+    ensure
+      File.chmod(folder, 0o755)
+      File.chmod("#{path}-wal", 0o644) if File.exists?("#{path}-wal")
+      FileUtils.rm_rf(folder)
+    end
+  end
+end
+
+private def expect_wal_without_shm_line(run, path : String) : Nil
+  run.status.should eq(Burl::CLI::REFUSED)
+  run.stdout.should eq("")
+  run.stderr.lines.size.should eq(1)
+  run.stderr.should contain(path)
+  run.stderr.should contain("its -wal is beside it but its -shm is not")
+  run.stderr.should contain("Copy the file and its -wal together")
+  # The fixture names the file notebook.burl: the line names it, not NAME.
+  run.stderr.should contain("keeping their names matched (notebook.burl and notebook.burl-wal)")
+end
+
+private def count_titled(path : String, title : String) : Int64
+  db = Burl::Database.open(path)
+  begin
+    db.db.scalar("SELECT COUNT(*) FROM notes WHERE title = ?", title).as(Int64)
+  ensure
+    db.close
+  end
+end
+
+describe "report and snapshot on a -wal with no -shm in a read-only folder (plan 285, CANTOPENWAL)" do
+  it "report refuses in one line, and only a copy with a matched -wal keeps the change" do
+    with_fork do |home_path, copy_path, _|
+      with_wal_without_shm(home_path, frames: true, read_only: true) do |path|
+        before = File.read(path).to_slice.dup
+        wal = File.read("#{path}-wal").to_slice.dup
+        run = cli("report", path, copy_path)
+        File.read(path).to_slice.should eq(before)
+        File.read("#{path}-wal").to_slice.should eq(wal)
+        expect_wal_without_shm_line(run, path)
+
+        # The advice, checked: the note is only in the -wal, and SQLite
+        # finds a -wal only as NAME-wal (W2). A renamed pair keeps it; the
+        # file renamed beside a -wal still named for the old file loses it.
+        with_scratch_path do |elsewhere|
+          Dir.mkdir(elsewhere)
+          begin
+            renamed = File.join(elsewhere, "renamed.burl")
+            File.copy(path, renamed)
+            File.copy("#{path}-wal", "#{renamed}-wal")
+            count_titled(renamed, "Only in the wal").should eq(1)
+
+            mismatched = File.join(elsewhere, "mismatched.burl")
+            File.copy(path, mismatched)
+            File.copy("#{path}-wal", File.join(elsewhere, "notebook.burl-wal"))
+            count_titled(mismatched, "Only in the wal").should eq(0)
+          ensure
+            FileUtils.rm_rf(elsewhere)
+          end
+        end
+      end
+    end
+  end
+
+  it "snapshot refuses in one line on an empty -wal, and writes no copy" do
+    with_fork do |home_path, _, _|
+      with_wal_without_shm(home_path, frames: false, read_only: true) do |path|
+        with_scratch_path do |destination|
+          run = cli("snapshot", path, destination)
+          File.exists?(destination).should be_false
+          expect_wal_without_shm_line(run, path)
+        end
+      end
+    end
+  end
+
+  # W1: a -wal that cannot be read gives the same 14, and the line's
+  # advice to copy it would fail, so the line is not printed: SQLite's
+  # own 14 goes through as it is. Pinned as that exception rather than as
+  # an absence, so a run that silently succeeded would go red too.
+  it "report lets SQLite's 14 through, not this line, when the -wal cannot be read" do
+    with_fork do |home_path, copy_path, _|
+      with_wal_without_shm(home_path, frames: true, read_only: true, unreadable_wal: true) do |path|
+        ex = expect_raises(SQLite3::Exception, "unable to open database file") do
+          cli("report", path, copy_path)
+        end
+        ex.code.should eq(14)
+      end
+    end
+  end
+
+  # The control: the same files in a folder that can be written are read,
+  # because SQLite makes the -shm. The folder is the whole problem.
+  it "report reads the same files in a writable folder" do
+    with_fork do |home_path, copy_path, _|
+      with_wal_without_shm(home_path, frames: true, read_only: false) do |path|
+        [Burl::CLI::OK, Burl::CLI::CONFLICTS].should contain(cli("report", path, copy_path).status)
+      end
+    end
+  end
+end
