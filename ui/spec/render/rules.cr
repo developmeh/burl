@@ -1231,6 +1231,10 @@ class Rules
   # name, so `#region_counts` can require one line per rectangle.
   @region_lines = {} of String => Int32
 
+  # The `covered_by_design <name> <panel> <count>` lines, with where each
+  # was written, for `#coverings`.
+  @covered_by_design = [] of {String, String, Int32, String}
+
   def initialize(@manifest : Manifest, @frame : Frame)
   end
 
@@ -2627,6 +2631,18 @@ class Rules
                    end
         check "expected region #{want_name} rectangle #{nth + 1} at #{want_bbox}, got #{got_desc}" do
           !got_region.nil? && got_region.not_nil!.bbox == want_bbox
+        end
+      when "covered_by_design"
+        # `covered_by_design <name> <panel> <count>`: this frame hides
+        # <count> rectangles of <name> under the covering panel on purpose.
+        # Judged by `#coverings`, which fails the line when the frame
+        # covers a different number of them, none included.
+        stated = parts[3]?.try(&.to_i?)
+        if parts.size == 4 && stated && stated > 0
+          @covered_by_design << {parts[1], parts[2], stated, "#{path}:#{lineno}"}
+        else
+          @checked += 1
+          @failures << "#{path}:#{lineno}: covered_by_design takes <name> <panel> <count>, got #{line.inspect}"
         end
       when "overlay"
         # `overlay <name> <x> <y> <w> <h>`, or `overlay none` -- the one
@@ -5066,6 +5082,76 @@ class Rules
       end
     end
   end
+
+  # A region recorded, then painted over whole by a covering panel, fails
+  # unless the scenario's `.rules` says `covered_by_design <name> <panel>`.
+  # The recorded rectangle is all `region_count` and `region-drawn-check`
+  # see, so a region hidden this way still counts as drawn: Decorate's
+  # name tag went under the file browser and every rule passed (plan 283
+  # backlog, 2026-10-14).
+  #
+  # A covering panel is region-drawn-check rule 5's: a `panel.<name>`
+  # drawn with its `panel.<name>.border` ring. It paints where its FIRST
+  # ring rectangle is recorded. The `panel.<name>` rectangle itself is
+  # emitted with the layout regions, ahead of every drawn region
+  # (`App#frame_regions`), so its own place in the list says nothing about
+  # when it painted. The panel's own `panel.<name>.*` regions and the
+  # `panel` alias are its content, not something it covers.
+  #
+  # Blind, by construction, to a surface that covers without being a
+  # covering panel (a menu, a card, the drawer), to a covering panel that
+  # draws no ring, and to a layout region painted late, which always sits
+  # first in the list (plan 283 backlog, lane-283b).
+  #
+  # A declaration states how many rectangles of the name the panel covers,
+  # as a `region` line does: a name can emit one rectangle per row, so a
+  # second one going under the panel fails rather than riding on the first.
+  def coverings : Nil
+    regions = @manifest.regions
+    ring = {} of String => Int32
+    regions.each_with_index do |r, i|
+      if m = r.name.match(/\A(panel\.[^.]+)\.border\z/)
+        ring[m[1]] = i unless ring.has_key?(m[1])
+      end
+    end
+
+    covered = {} of {String, String} => Array(Array(Int32))
+    ring.each do |panel, first_ring|
+      box = regions.find { |r| r.name == panel }
+      check "#{panel}.border is drawn with no #{panel} region, so nothing can be " \
+            "judged as under it" do
+        !box.nil?
+      end
+      next unless box
+      bx, by, bw, bh = box.bbox
+      regions[0...first_ring].each do |r|
+        next if r.name == "panel" || r.name == panel || r.name.starts_with?("#{panel}.")
+        ax, ay, aw, ah = r.bbox
+        next if aw <= 0 || ah <= 0
+        next unless ax >= bx && ay >= by && ax + aw <= bx + bw && ay + ah <= by + bh
+        (covered[{r.name, panel}] ||= [] of Array(Int32)) << r.bbox
+      end
+    end
+
+    covered.each do |(name, panel), boxes|
+      box = regions.find { |r| r.name == panel }.not_nil!.bbox
+      next if @covered_by_design.any? { |(n, p, _, _)| n == name && p == panel }
+      check "region #{name} at #{boxes.join(", ")} is recorded before #{panel} paints and " \
+            "lies entirely inside it at #{box}, so the panel is drawn over it; if that is " \
+            "the design, say `covered_by_design #{name} #{panel} #{boxes.size}` in the .rules" do
+        false
+      end
+    end
+
+    @covered_by_design.each do |(name, panel, stated, where)|
+      boxes = covered[{name, panel}]? || [] of Array(Int32)
+      check "#{where}: covered_by_design #{name} #{panel} #{stated}, but this frame draws " \
+            "#{boxes.size} #{name} rectangle(s) under that panel" \
+            "#{boxes.empty? ? "" : " (#{boxes.join(", ")})"}" do
+        boxes.size == stated
+      end
+    end
+  end
 end
 
 manifest_path = ARGV[0]?
@@ -5083,6 +5169,7 @@ rules = Rules.new(manifest, frame)
 
 rules.invariants
 rules.expectations(expect_path) if expect_path && File.exists?(expect_path)
+rules.coverings
 
 if rules.failures.empty?
   puts "    #{rules.checked} rule(s) passed"

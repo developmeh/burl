@@ -13,3 +13,9 @@ theme_hex #1d4e89
 #
 # `#1d4e89` is burl's heading slot since 2026-09-24 (it was `#000000`),
 # so reset lands back on it; the ruling is on note 83 entry 7b.
+
+# The theme editor sits over the tree pane on purpose, so the note beside
+# it is the live preview (`App#draw`, app_draw.cr, ticket #166), and paints
+# the background over the rows behind it, guidance mark included
+# (`App#host_panel_bounds`, app_kit.cr, ticket #174).
+covered_by_design tree.guidance_mark panel.theme_editor 1

@@ -6,3 +6,9 @@ decorate_current panel.theme_editor
 decorate_line panel.theme_editor < panel - click to bind it - ] climbs - Esc closes the panel
 region_count decorate.panels 0
 region_count decorate.tag 1
+
+# The theme editor sits over the tree pane on purpose, so the note beside
+# it is the live preview (`App#draw`, app_draw.cr, ticket #166), and paints
+# the background over the rows behind it, guidance mark included
+# (`App#host_panel_bounds`, app_kit.cr, ticket #174).
+covered_by_design tree.guidance_mark panel.theme_editor 1

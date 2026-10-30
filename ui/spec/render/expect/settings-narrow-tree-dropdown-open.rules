@@ -18,3 +18,8 @@ mode Settings
 region tree 0 0 200 430
 region body 220 0 340 430
 region panel.settings 39 -1 302 432
+
+# The settings panel floats over the tree and may cross the divider by
+# design: `App#host_panel_bounds` calls it a floating overlay that "may
+# cross" (app_kit.cr, ticket #174), and this frame is the crossing.
+covered_by_design divider panel.settings 1
