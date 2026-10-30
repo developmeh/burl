@@ -7,9 +7,10 @@
 // holder writes its line after it wins a lock and empties it when it ends,
 // so an empty file is a free slot. The one line that outlives its holder
 // is a wrapper killed while its child keeps the fd: the line then names a
-// dead pid, while the lock may still be held by the child. So a holder is
-// live only while `/proc/<pid>/cmdline` still names the wrapper, never
-// because a line names it.
+// dead pid, while the lock may still be held by the child, and that pid can
+// later be reused by another wrapper. So a holder is live only while
+// `/proc/<pid>/cmdline` still names the wrapper and `/proc/<pid>/stat` still
+// carries the start time the line ends with, never because a line names it.
 //
 // A holder belongs to the seat it was started from, found by walking its
 // parents up to that seat's claude process, or by the CLAUDE_PID it
@@ -35,6 +36,10 @@ export type Holder = {
   // When the holder won the lock, in epoch ms.
   since: number
   command: string
+  // The wrapper's start time, field 22 of its /proc stat, from the line's
+  // `start=`. Null on a line from a wrapper older than the field, whose
+  // reused pid only its cmdline can give away.
+  start: string | null
   // False when the pid is gone, or is now some other process.
   isLive: boolean
   // The holder's parent pids, nearest first, and those of them that are
@@ -57,6 +62,15 @@ export type SlotReading = {
 const AT = String.raw`(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d[+-]\d\d:\d\d)`
 const CHECK_LINE = new RegExp(String.raw`^check (\d+) in (.+?) at ${AT}: (.*)$`)
 const SLOT_LINE = new RegExp(String.raw`^(\d+) (\S+) in (.+?) at ${AT}: (.*)$`)
+// The command runs to the last ` start=`; fields the wrapper adds later go
+// after it.
+const START = /^(.*) start=(\d+)(?: .*)?$/
+
+function splitStart(rest: string): { command: string; start: string | null } {
+  const match = START.exec(rest)
+
+  return match === null ? { command: rest, start: null } : { command: match[1], start: match[2] }
+}
 
 // One lock file's line, or null for an empty file or one it cannot read.
 export function parseLine(
@@ -71,7 +85,7 @@ export function parseLine(
 
     return Number.isNaN(since)
       ? null
-      : { lock, pid: Number(match[1]), kind: 'check', dir: match[2], since, command: match[4] }
+      : { lock, pid: Number(match[1]), kind: 'check', dir: match[2], since, ...splitStart(match[4]) }
   }
   const match = SLOT_LINE.exec(line)
   if (match === null) return null
@@ -79,7 +93,7 @@ export function parseLine(
 
   return Number.isNaN(since)
     ? null
-    : { lock, pid: Number(match[1]), kind: match[2], dir: match[3], since, command: match[5] }
+    : { lock, pid: Number(match[1]), kind: match[2], dir: match[3], since, ...splitStart(match[5]) }
 }
 
 const lockOrder = (name: string) => Number(/\d+$/.exec(name)?.[0] ?? 1)
@@ -142,6 +156,15 @@ async function lineageOf(io: SeatIo, home: string, pid: number) {
   return { ancestors, seatAncestors }
 }
 
+// Whether the pid still carries the start time its line was written with.
+// A line with no `start=` passes, as every line did before the field.
+async function isWriter(io: SeatIo, line: { pid: number; start: string | null }): Promise<boolean> {
+  if (line.start === null) return true
+  const stat = await io.read(`/proc/${line.pid}/stat`)
+
+  return stat !== null && startTimeOf(stat) === line.start
+}
+
 // `names` is the slots directory's listing, or null when it could not be
 // listed: that answers null, so it never reads as every slot free.
 export async function readSlots(io: SeatIo, home: string, names: readonly string[] | null): Promise<SlotReading | null> {
@@ -156,11 +179,14 @@ export async function readSlots(io: SeatIo, home: string, names: readonly string
     const line = parseLine(lock, text)
     if (line === null && (text ?? '').trim() !== '') unreadable.push(lock)
     const cmdline = line === null ? null : await io.read(`/proc/${line.pid}/cmdline`)
-    const isLive = cmdline !== null && cmdline.includes('burl-buildslot')
+    const isNamed = line !== null && cmdline !== null && cmdline.includes('burl-buildslot')
+    const lineage = line !== null && isNamed ? await lineageOf(io, home, line.pid) : null
+    // The start time is read after the parents and the environ, not before:
+    // the pid can be reused while they are read, and what they gave would
+    // then be another process's.
+    const isLive = line !== null && lineage !== null && (await isWriter(io, line))
     const holder =
-      line === null
-        ? null
-        : { ...line, isLive, ...(isLive ? await lineageOf(io, home, line.pid) : { ancestors: [], seatAncestors: [] }) }
+      line === null ? null : { ...line, isLive, ...(isLive && lineage !== null ? lineage : { ancestors: [], seatAncestors: [] }) }
     if (lock.startsWith('check')) {
       if (holder !== null) checks.push(holder)
     } else {

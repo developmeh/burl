@@ -114,7 +114,8 @@ function stateOf(board: Board, row: FleetRow, now: number): Segment {
 // Who a check holder is: the seat it belongs to, or else its directory's
 // last name. A holder whose wrapper is gone is said to be gone,
 // never named as live: its child may still hold the lock, but the line's
-// pid no longer runs the wrapper (burl-buildslot.sh says the same).
+// pid no longer runs the wrapper that wrote it (burl-buildslot.sh says the
+// same).
 function checkText(board: Board, slots: SlotReading, check: Holder, now: number): string {
   const slot = slotOf(slots, check) ?? 'no slot yet'
   if (!check.isLive) return `check: holder gone, pid ${check.pid} (${slot})`

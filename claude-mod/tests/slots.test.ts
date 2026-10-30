@@ -40,6 +40,7 @@ describe('parseLine', () => {
       dir: '/home/t/repos/burl-combined-1030g',
       since: Date.parse('2026-10-30T10:15:41-04:00'),
       command: 'nix shell nixpkgs#just -c just check',
+      start: null,
     })
     expect(parseLine('slot4', SLOT)).toMatchObject({ lock: 'slot4', pid: 3330001, kind: 'check' })
     expect(parseLine('slot1', '42 build in /x at 2026-10-30T10:15:41-04:00: nix build .#a')).toMatchObject({
@@ -225,7 +226,7 @@ describe('a holder\'s lineage', () => {
 
 describe('ownerOf', () => {
   const holder = (dir: string, ancestors: number[], seatAncestors = ancestors, isLive = true): Holder => ({
-    lock: 'check', pid: 70, kind: 'check', dir, since: 0, command: 'just check', isLive, ancestors, seatAncestors,
+    lock: 'check', pid: 70, kind: 'check', dir, since: 0, command: 'just check', start: null, isLive, ancestors, seatAncestors,
   })
   const LANE = { pid: 4242, worktree: '~/repos/burl-lane-x' }
   const MAIN = { pid: 8, worktree: '~/repos/burl' }
@@ -336,10 +337,71 @@ describe('a holder launched detached', () => {
 // check to X, and Y, asking only about itself, must not claim it.
 test('ownerOf lets the nearest seat above decide, listed or not', () => {
   const nested: Holder = {
-    lock: 'check', pid: 70, kind: 'check', dir: '/d', since: 0, command: 'just check', isLive: true,
+    lock: 'check', pid: 70, kind: 'check', dir: '/d', since: 0, command: 'just check', start: null, isLive: true,
     ancestors: [71, 10, 72, 20], seatAncestors: [10, 20],
   }
 
   expect(ownerOf(nested, [{ pid: 10, worktree: null }, { pid: 20, worktree: null }], HOME)).toBe(10)
   expect(ownerOf(nested, [{ pid: 20, worktree: null }], HOME)).toBeNull()
+})
+
+// burl-buildslot.sh ends every line with ` start=<field 22 of its
+// /proc/$$/stat>` since 2026-10-30, so a pid reused by another wrapper is
+// told from the holder that wrote the line (plan 836's backlog).
+describe('a holder line with its start time', () => {
+  const STARTED = `check 70 in /home/t/repos/burl-lane-x-verify at 2026-10-30T10:15:41-04:00: just check start=9`
+  const ALIVE = { [`${DIR}/check`]: STARTED, '/proc/70/cmdline': WRAPPER, '/proc/70/stat': statOf(70, 1) }
+
+  test('takes start= off the end of the command, and leaves later fields after it', () => {
+    expect(parseLine('check', STARTED)).toMatchObject({ command: 'just check', start: '9' })
+    expect(parseLine('slot4', `70 check in /x at 2026-10-30T10:15:41-04:00: just check start=9 next=1`)).toMatchObject({
+      command: 'just check',
+      start: '9',
+    })
+    expect(parseLine('slot4', SLOT)?.start).toBeNull()
+  })
+
+  test('is live while its pid carries that start time', async () => {
+    expect((await read(ALIVE))?.checks[0]?.isLive).toBe(true)
+  })
+
+  // The AC: a wrapper reusing a dead holder's pid passes the cmdline test.
+  test('reads holder gone when its pid runs the wrapper under another start time', async () => {
+    const check = (await read({ ...ALIVE, '/proc/70/stat': statOf(70, 1, '10') }))?.checks[0]
+
+    expect(check?.isLive).toBe(false)
+    expect(check?.ancestors).toEqual([])
+  })
+
+  test('without start=, as an older wrapper writes it, is live under any start time', async () => {
+    const old = { ...ALIVE, [`${DIR}/check`]: STARTED.replace(' start=9', ''), '/proc/70/stat': statOf(70, 1, '10') }
+
+    expect((await read(old))?.checks[0]?.isLive).toBe(true)
+  })
+
+  // B2 on plan 836's backlog: the pid is reused after its line and cmdline
+  // are read, and before its environ is. The environ is then the new
+  // process's, so its CLAUDE_PID must not name the seat.
+  test('reads holder gone when its pid is reused while its environ is read', async () => {
+    const files: Record<string, string> = {
+      ...ALIVE,
+      '/proc/70/stat': statOf(70, 1806),
+      '/proc/1806/stat': statOf(1806, 1),
+      '/proc/70/environ': 'CLAUDE_PID=4242\0',
+      '/proc/4242/stat': statOf(4242, 900),
+      [`${HOME}/.claude/sessions/4242.json`]: seatSession(4242),
+    }
+    const reusedOnEnviron = (reuse: boolean): SeatIo => ({
+      list: async () => [],
+      read: async path => {
+        if (reuse && path === '/proc/70/environ') files['/proc/70/stat'] = statOf(70, 1806, '10')
+        return files[path] ?? null
+      },
+    })
+
+    const kept = await readSlots(reusedOnEnviron(false), HOME, ['check'])
+    expect(kept?.checks[0]).toMatchObject({ isLive: true, seatAncestors: [4242] })
+    const reused = (await readSlots(reusedOnEnviron(true), HOME, ['check']))?.checks[0]
+    expect(reused).toMatchObject({ isLive: false, ancestors: [], seatAncestors: [] })
+  })
 })
