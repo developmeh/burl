@@ -223,7 +223,15 @@ async function started(on: On) {
   return { clock, burl, engine, notes }
 }
 
-test('bind_todo binds a todotxt note and the status line reads its count', async ($, on) => {
+// The clock is fake, so this test's time is the CPU it takes to boot the
+// engine and load the mod, and it pays the file's cold load as the first
+// test. That cost cannot be faked, so it gets 60 s instead of the kit's 5.
+// The timeout belongs to whichever test is first in the file: a test added
+// above this one takes the cold load, and needs the timeout moved to it.
+// Measured 2026-10-30 on claude 2.1.312: 317 ms at load 11 on 14 cores,
+// where the same test run warm took 169 ms; 11550-27631 ms pinned to one
+// core beside 15 busy loops, where 5 s failed it. 60 s is twice the slowest.
+test('bind_todo binds a todotxt note and the status line reads its count', { timeoutMs: 60_000 }, async ($, on) => {
   const { engine } = await started(on)
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
 
