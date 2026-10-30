@@ -1122,7 +1122,14 @@ module Burl
       # A `Settings` built rather than loaded counts every key as changed
       # except the window state. When the file is missing or is not a
       # JSON object, the whole object is written.
-      def save(path : String = self.class.default_path) : Nil
+      #
+      # A write that fails returns false, says why on stderr, and changes
+      # nothing in memory: the person's choice stays in effect for this
+      # session, and the next save tries the same keys again. The usual
+      # cause is a settings.json that home-manager links into the
+      # read-only nix store. Callers ignore the result; a failed write is
+      # not worth stopping a click for.
+      def save(path : String = self.class.default_path) : Bool
         dir = File.dirname(path)
         Dir.mkdir_p(dir) unless Dir.exists?(dir)
         fields = JSON.parse(to_json).as_h
@@ -1140,11 +1147,79 @@ module Burl
           # Compared as text: `JSON::Any` calls 16 and 16.0 equal, and a
           # person who chose 16 over a refused 16.0 must still get a write.
           text = merged.to_json
-          File.write(path, text) unless text == stored.to_json
+          self.class.replace(path, text) unless text == stored.to_json
         else
-          File.write(path, to_json)
+          self.class.replace(path, to_json)
         end
         @loaded = fields
+        true
+      rescue ex : File::Error | IO::Error
+        STDERR.puts "burl: could not save settings to #{path} (#{ex.message}); " \
+                    "the change holds for this session only"
+        false
+      end
+
+      # Replaces the file at `path` with `text`, so that a crash at any
+      # point leaves either the old file or the new one. A plain
+      # `File.write` truncates first, and a burl killed before the write
+      # finished left a short settings.json that loads as the defaults.
+      #
+      # The text goes to a temporary file, which is then renamed over the
+      # file `path` resolves to. Renaming over the resolved file rather
+      # than over `path` keeps a symlinked settings.json a symlink, as a
+      # dotfiles repository or home-manager makes it. The temporary is
+      # beside that resolved file, because a rename is atomic only within
+      # one filesystem. It takes the old file's mode before the rename.
+      #
+      # A file this user cannot write is refused rather than replaced.
+      # The rename needs only the directory to be writable, so without
+      # this check a settings.json made read-only on purpose would be
+      # replaced anyway.
+      #
+      # A writable file in a directory this user cannot write is written
+      # in place, as `File.write` did, because there is nowhere to put
+      # the temporary. That case is not crash-safe; refusing it instead
+      # would mean its settings never saved at all.
+      #
+      # The rename gives the file a new inode, created by this user. Only
+      # the mode is copied: the owner, group, ACLs, extended attributes
+      # and any second hard link stay with the old inode. None of these
+      # is expected on a per-user config file.
+      #
+      # A kill between writing the temporary and the rename leaves the
+      # temporary behind; the `ensure` cleans up only a write that
+      # raised.
+      protected def self.replace(path : String, text : String) : Nil
+        target = File.exists?(path) ? File.realpath(path) : path
+        mode = File.info?(target).try(&.permissions)
+        if mode && !File::Info.writable?(target)
+          raise File::AccessDeniedError.new("#{target} is not writable", file: target)
+        end
+        temp = File.join(File.dirname(target),
+          ".#{File.basename(target)}.#{Process.pid}.#{Random::Secure.hex(4)}.tmp")
+        begin
+          File.open(temp, "w") do |file|
+            File.chmod(temp, mode) if mode
+            write_text(file, text)
+            # Without it, a power cut after the rename can leave the new
+            # name pointing at a file whose data was never written.
+            file.fsync
+          end
+          File.rename(temp, target)
+        rescue ex : File::AccessDeniedError
+          # Only a temporary that could not be created falls back; a
+          # refused rename, or a target that does not exist yet, raises.
+          raise ex if mode.nil? || File.exists?(temp)
+          File.open(target, "w") { |file| write_text(file, text) }
+        ensure
+          File.delete?(temp)
+        end
+      end
+
+      # One method so `settings_atomic_spec.cr` can stop a write halfway,
+      # in a child process it then kills.
+      protected def self.write_text(io : IO, text : String) : Nil
+        io.print(text)
       end
 
       private def changed_keys(fields : Hash(String, JSON::Any)) : Array(String)
