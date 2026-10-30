@@ -17,7 +17,8 @@ entry, which is the one place the argument as first written was wrong.
 words being outside the Merkle hash — is closed won't-fix, with the
 reasoning in [0016](0016-sync-stable-ids-and-content-blocks.md)'s
 2026-08-25 addendum. #251 (whether a learned word should take affixes)
-is still open and is still "not yet".
+is answered in §3: it takes a regular noun's -s and -'s, and nothing
+else.
 
 ## Context
 
@@ -72,14 +73,15 @@ Measured against the exact dictionary this flake pins, because two things
 that sound like general rules are not:
 
 - **Affixes are per entry.** `burl` is in the dictionary and `burl's` is
-  not — that entry does not carry the possessive flag, while `note`'s
-  does. "hunspell handles possessives" is the wrong model to reason from;
+  not — its entry, `burl/DS`, carries no possessive flag. `note's`
+  passes only because the word list spells it as an entry of its own.
+  "hunspell handles possessives" is the wrong model to reason from;
   "each entry declares which endings it takes" is the right one.
 - **`Hunspell_add` copies no affix flags.** After adding `zzzqqq`, both
   `zzzqqq` and `Zzzqqq` pass (hunspell's own capitalisation rule) while
-  `zzzqqqs` and `zzzqqq's` do not. #116 will have to decide whether a
-  learned word should take endings, which is `Hunspell_add_with_affix`
-  and an example word to copy from.
+  `zzzqqqs` and `zzzqqq's` do not. A learned word takes endings only
+  through `Hunspell_add_with_affix` and an example word to copy them
+  from, which §3 settles.
 
 The C API is nine functions (`Hunspell_create`, `_spell`, `_suggest`,
 `_free_list`, `_add`, `_destroy` are all this needs), which makes the
@@ -173,12 +175,18 @@ made, so "which words does this checker know" has one answer.
   squiggle where #60's costs a file. The addendum also corrects #253's
   stated blocker, which was tombstones and is not one.
 
-The affix question §1 left to this ticket is answered "not yet":
-`Hunspell_add` copies no flags, so a learned word takes no plural and no
-possessive. `Hunspell_add_with_affix` needs an example word to copy from,
-and since the flags are per entry that choice fixes the morphology of
-every word anybody will ever learn —
-[#251](https://todo.sr.ht/~ninjapanzer/burl/251).
+A learned word takes a regular noun's endings: `Checker#learn` adds it
+with `Hunspell_add_with_affix`, copying the flags of `desk`
+(`Spell::MODEL_WORD`), so `burl` learned also passes `burls` and
+`burl's`. Paul ruled a fixed noun model on 2026-10-30, accepting that a
+learned verb or adjective gets noun endings and an irregular plural is
+still flagged. `desk` was measured rather than taken from the ruling's
+example: in the pinned dictionary `desk/SM` expands to exactly `desk
+desks desk's`, while `book/SBJGMD` also gives `booked`, `booking` and
+`bookable`. The table keeps the word alone and every open replays it,
+so no row needed migrating and forgetting a word drops its endings with
+the handle
+([#251](https://todo.sr.ht/~ninjapanzer/burl/251)).
 
 ### Rejected: a plain word list in Crystal
 

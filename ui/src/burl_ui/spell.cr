@@ -7,8 +7,9 @@ module Burl
     #
     # Two things live here, and they are separable on purpose:
     #
-    #   - `Checker`, a binding over libhunspell. Six C functions, no
-    #     policy.
+    #   - `Checker`, a binding over libhunspell. Seven C functions, and
+    #     one policy: the model word learned words copy their endings
+    #     from (`MODEL_WORD`).
     #   - `.words`, which decides *which spans of a line are even prose*.
     #     This is the part with the interesting bugs, and the part
     #     `ui/spec/spell_spec.cr` leans on.
@@ -31,15 +32,16 @@ module Burl
     # Note what that verification also turned up, because it is the
     # shape of every future surprise here: **the affixes are per word,
     # not per rule.** `burl` is in the dictionary and `burl's` is not —
-    # that entry simply does not carry the possessive flag, while
-    # `note`'s does. So "hunspell handles possessives" is the wrong
-    # mental model; "each entry declares which endings it takes" is the
-    # right one, and a word that seems like it should pass and does not
-    # is usually this rather than a bug here.
+    # its entry (`burl/DS`) carries no possessive flag, and `note's`
+    # passes only because the word list spells it as an entry of its
+    # own. So "hunspell handles possessives" is the wrong mental model;
+    # "each entry declares which endings it takes" is the right one, and
+    # a word that seems like it should pass and does not is usually this
+    # rather than a bug here.
     #
     # This is the **first hand-written `lib` binding in burl** — cmark
     # comes through a shard and sqlite through `crystal-sqlite3`. It is
-    # six functions wide and that is the whole reason it is acceptable
+    # seven functions wide and that is the whole reason it is acceptable
     # here rather than as a shard.
     #
     # `pkg_config:` rather than a bare library name, and that is not
@@ -63,7 +65,22 @@ module Burl
         fun suggest = Hunspell_suggest(h : Handle, slst : LibC::Char***, word : LibC::Char*) : LibC::Int
         fun free_list = Hunspell_free_list(h : Handle, slst : LibC::Char***, n : LibC::Int) : Void
         fun add = Hunspell_add(h : Handle, word : LibC::Char*) : LibC::Int
+        fun add_with_affix = Hunspell_add_with_affix(h : Handle, word : LibC::Char*, example : LibC::Char*) : LibC::Int
       end
+
+      # The dictionary entry every learned word copies its endings from:
+      # a regular noun, so a learned word takes -s and -'s and nothing
+      # else (Paul's ruling on #251, 2026-10-30). `desk/SM` in the pinned
+      # `hunspellDicts.en_US` (2026.02.25) expands to `desk desks desk's`
+      # under `unmunch`. `book/SBJGMD`, the ruling's own example, also
+      # gives `booked`, `booking`, `bookings` and `bookable`, and would
+      # make every learned word a verb.
+      #
+      # `S` is the plural rule, so the -s is spelled as English spells
+      # it: `-ies` after a consonant and `y`, `-es` after s, x, z or h.
+      # A verb or adjective learned gets these noun endings too, and an
+      # irregular plural is still flagged; both are the ruling's cost.
+      MODEL_WORD = "desk"
 
       # The dictionary's *base* path — `<dir>/en_US`, with `.aff` and
       # `.dic` appended by `Checker.open`. Baked in at compile time by
@@ -350,20 +367,28 @@ module Burl
         # therefore "lowercase, possibly with an initial capital", and
         # lowercasing one loses nothing anybody meant.
         #
-        # **No affix flags.** `zzzqqqs` and `zzzqqq's` still do not pass
-        # after learning `zzzqqq`, because `Hunspell_add` copies none.
-        # `Hunspell_add_with_affix` takes a second word to copy them from
-        # and is still not bound: that example word would decide the
-        # morphology of every learned word forever, and a personal
-        # dictionary is mostly proper nouns and jargon -- exactly the
-        # words nobody can pick an example for. Filed as #251 rather than
-        # left as a note here.
+        # Both are added with `MODEL_WORD`'s affix flags, so `zzzqqq`
+        # learned also passes `zzzqqqs` and `zzzqqq's` (#251). Nothing
+        # about the endings is stored: the `dictionary` table keeps the
+        # word alone, and every open replays it through here, so a word
+        # learned before the endings existed gets them at the next open.
+        #
+        # `Hunspell_add_with_affix` adds **nothing** when the model word
+        # is not in the dictionary, and returns 1 (measured with a model
+        # absent from en_US, 2026-10-30). A `BURL_UI_DICT_PATH` pointing
+        # at another language would otherwise lose every learned word,
+        # so a non-zero answer falls back to a plain add.
         def learn(word : String) : Nil
           return if @closed
-          LibHunspell.add(@handle, word)
+          add_like_model(word)
           lower = word.downcase
-          LibHunspell.add(@handle, lower) unless lower == word
+          add_like_model(lower) unless lower == word
           @generation += 1
+        end
+
+        private def add_like_model(word : String) : Nil
+          return if LibHunspell.add_with_affix(@handle, word, MODEL_WORD) == 0
+          LibHunspell.add(@handle, word)
         end
 
         # The whole personal dictionary, at the moment a database is
