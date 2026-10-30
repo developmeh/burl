@@ -234,6 +234,8 @@ module Burl
     def self.upgrade_held(database : Database) : Bool
       db = database.db
       Trace.tracer.span("burl.db.upgrade") do |span|
+        # Before the migration takes the lock (`Database#saved_at`).
+        taken_at = database.db_now?
         # Nil when it went back to held: a `SQLITE_BUSY`, which is a wait.
         migrated = begin
           WriteAudit.install(db, &QUERY_ONLY_OFF)
@@ -275,7 +277,7 @@ module Burl
         # call those this window's edits. Before this, `#saved_root`
         # stayed nil until the first save. A migration's save below
         # remembers it again.
-        database.remember_saved_root!
+        database.remember_saved_root!(taken_at)
         if migrated
           database.note_migration!
           begin
