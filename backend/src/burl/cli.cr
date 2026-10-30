@@ -365,11 +365,12 @@ module Burl
       # `HotJournal` is report and snapshot meeting a PATH that a program
       # stopped writing mid-transaction: their read-only handle cannot
       # recover it, and recovering it would write PATH anyway.
-      # `ReadOnlyFolder` is them meeting a WAL notebook with no sidecars in
-      # a folder they cannot create those in.
+      # `ReadOnlyFolder` is them meeting a WAL notebook with no `-wal` in a
+      # folder they cannot create one in, and `WalWithoutShm` one with a
+      # `-wal` but no `-shm` there.
 
 
-    rescue e : Import::Error | Conflicts::Error | Database::NotFoundError | Database::AlreadyExistsError | Database::CheckpointBusy | Database::OpenBusy | WriteRefused | Serve::Client::Error | Serve::KnownHosts::Mismatch | Serve::HostKey::Error | Attachments::DigestMismatch | Socket::BindError | BadArgument | HotJournal | ReadOnlyFolder
+    rescue e : Import::Error | Conflicts::Error | Database::NotFoundError | Database::AlreadyExistsError | Database::CheckpointBusy | Database::OpenBusy | WriteRefused | Serve::Client::Error | Serve::KnownHosts::Mismatch | Serve::HostKey::Error | Attachments::DigestMismatch | Socket::BindError | BadArgument | HotJournal | ReadOnlyFolder | WalWithoutShm
       stderr.puts "burl-backend: #{refusal_line(e)}"
       REFUSED
     end
@@ -409,14 +410,33 @@ module Burl
       end
     end
 
-    # PATH is a WAL notebook with no `-wal` or `-shm` beside it, in a
-    # folder that cannot be written: SQLite needs to create those files to
-    # read it at all, even read-only (plan 285, lane-readonlyopen, D1).
+    # PATH is a WAL notebook with no `-wal` beside it, with or without a
+    # `-shm`, in a folder that cannot be written: SQLite needs to create
+    # the missing files to read it at all, even read-only (plan 285,
+    # lane-readonlyopen, D1).
     class ReadOnlyFolder < Exception
       def initialize(path : String)
         super("#{path} cannot be read here: the folder holding it is not writable, and reading " \
               "it needs its -wal and -shm files beside it; nothing was read or written. Make " \
               "the folder writable, or copy the file somewhere that is, then try again")
+      end
+    end
+
+    # PATH is a WAL notebook with its `-wal` beside it and no `-shm`, in a
+    # folder that cannot be written, so SQLite cannot create the `-shm`.
+    # The `-wal` may hold committed changes the main file does not, so the
+    # advice is to copy the two together, and with matched names: SQLite
+    # finds a `-wal` only as NAME-wal, so a file copied under a new name
+    # beside the old `-wal` silently loses its frames (plan 285 Backlog,
+    # CANTOPENWAL, W2).
+    class WalWithoutShm < Exception
+      def initialize(path : String)
+        name = File.basename(path)
+        super("#{path} cannot be read here: its -wal is beside it but its -shm is not, and the " \
+              "folder holding it is not writable, so the -shm cannot be made; nothing was read " \
+              "or written. Copy the file and its -wal together somewhere writable, keeping " \
+              "their names matched (#{name} and #{name}-wal), since the -wal can hold changes the " \
+              "file alone does not; or make the folder writable; then try again")
       end
     end
 
@@ -1896,6 +1916,13 @@ module Burl
     # SQLITE_READONLY_DIRECTORY becomes `ReadOnlyFolder`. The code is
     # SQLite's own verdict. Finding a `-journal` beside PATH is not: a stale
     # one sits beside a WAL notebook in a read-only folder too (D1).
+    #
+    # A `-wal` with no `-shm` in such a folder is the one case SQLite gives
+    # no extended reason for: a plain SQLITE_CANTOPEN on the first read.
+    # So `WalWithoutShm` is decided from the files, and only from exactly
+    # that state, so every clause of its line is true when it prints:
+    # the `-wal` is there and can be read (so it can be copied), the `-shm`
+    # is not, and the folder is not writable (CANTOPENWAL).
     private def self.with_source(path : String, &)
       db = open_source(path)
       begin
@@ -1908,14 +1935,24 @@ module Burl
       raise Database::OpenBusy.new(path) if ex.code & 0xff == Database::SQLITE_BUSY
       raise HotJournal.new(path) if ex.code == SQLITE_READONLY_ROLLBACK
       raise ReadOnlyFolder.new(path) if ex.code == SQLITE_READONLY_DIRECTORY
+      raise WalWithoutShm.new(path) if ex.code == SQLITE_CANTOPEN && wal_without_shm_in_read_only_folder?(path)
       raise ex
     end
 
+    # Readable too: an unreadable `-wal` gives the same 14, in any folder,
+    # and the line's advice to copy it would then fail (W1).
+    private def self.wal_without_shm_in_read_only_folder?(path : String) : Bool
+      File.exists?("#{path}-wal") && File::Info.readable?("#{path}-wal") &&
+        !File.exists?("#{path}-shm") &&
+        !File::Info.writable?(File.dirname(File.expand_path(path)))
+    end
+
     # SQLite's extended codes for a read refused on a read-only handle:
-    # a hot journal it may not roll back, and a WAL file whose `-wal` and
-    # `-shm` it may not create.
+    # a hot journal it may not roll back, and a WAL file whose `-wal` it
+    # may not create. And the plain code a `-wal` with no `-shm` gets.
     SQLITE_READONLY_ROLLBACK  =  776
     SQLITE_READONLY_DIRECTORY = 1544
+    SQLITE_CANTOPEN           =   14
 
     # The handle `.with_source` opens, on its own so a spec can try to
     # write through it (cli_spec, "the handle report and snapshot open
