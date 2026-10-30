@@ -212,7 +212,21 @@ record Row,
   # fact a rule should be able to fail on **by name**, where a default of
   # `0` would let `row 3 count 0` pass against an ordinary note that has
   # no section behind it at all.
-  section_count : Int32?
+  section_count : Int32?,
+  # The note id the row drew at the pane's right edge (#354), nil when
+  # it drew none. `note_id_reported` is false only for a manifest
+  # written before the field existed, so `row N id none` cannot pass
+  # against a frame that never said.
+  note_id : NoteIdInfo? = nil,
+  note_id_reported : Bool = false
+
+# A tree row's note id as drawn (#354): the text, its `[x, y, w, h]`,
+# `"hint"` or `"row"` for its ink, and the x the title is cut at.
+record NoteIdInfo,
+  text : String,
+  bbox : Array(Int32),
+  ink : String,
+  clip_x : Int32
 
 # One `[[link]]` the body pane drew, as the manifest reports it
 # (ticket #17): what it points at, and where its glyphs went.
@@ -1195,7 +1209,12 @@ class Manifest
         # does for `slot_bbox`. `nil` here is what lets a `count`
         # expectation fail by name instead of comparing against a number
         # nobody wrote.
-        section_count: r["section_count"]?.try(&.as_i))
+        section_count: r["section_count"]?.try(&.as_i),
+        note_id: r["note_id"]?.try(&.as_h?).try do |n|
+          NoteIdInfo.new(text: n["text"].as_s, bbox: n["bbox"].as_a.map(&.as_i),
+            ink: n["ink"].as_s, clip_x: n["clip_x"].as_i)
+        end,
+        note_id_reported: r.as_h.has_key?("note_id"))
     end
   end
 
@@ -1435,6 +1454,67 @@ class Rules
       px, py, pw, ph = m.panel
       check "row #{row.index} is inside the panel" do
         text_x >= px && text_y >= py && (text_x + text_w) <= (px + pw) && (text_y + text_h) <= (py + ph)
+      end
+
+      # #354, frame 354-2b on note 892: an id is drawn where the manifest
+      # says, it ends 6 px inside the tree's visible edge (the title's own
+      # left inset, mirrored), and the title is cut 8 px before it. All
+      # three are read off the pixels: the manifest derives the id's box
+      # and the cut from one float, so comparing its numbers with each
+      # other cannot fail. The visible edge is the panel's, or the
+      # CONTEXT column's left edge where that column covers the tree
+      # (TREEOVERFLOW on plan 285); one column of the inset is left to
+      # the id's antialiased last glyph.
+      if nid_info = row.note_id
+        nid_x, _, nid_w, _ = nid_info.bbox
+        nid_clip = nid_info.clip_x
+        nid_edge = px + pw
+        if nid_context = m.regions.find { |r| r.name == "context" }
+          nid_edge = {nid_edge, nid_context.bbox[0]}.min
+        end
+        check "row #{row.index} id is left of the tree's visible edge (#{nid_x + nid_w} <= #{nid_edge})" do
+          nid_x + nid_w <= nid_edge
+        end
+        if row.rendered_as == "text" || row.rendered_as == "archive_armed"
+          nid_bg = row_background(row)
+          nid_ink = f.ink_ratio(nid_x, text_y, nid_w, text_h, nid_bg)
+          check "row #{row.index} draws ink in its id's box (ratio #{nid_ink.round(3)})" do
+            nid_ink > 0.0
+          end
+          # Not on a drag's drop parent, whose outline runs to the
+          # panel's edge.
+          unless m.drag_target.try(&.parent).try(&.row) == row.index
+            nid_inset = f.ink_ratio(nid_edge - 5, text_y, 5, text_h, nid_bg)
+            check "row #{row.index} has no ink in the 5 px before the tree's visible edge (ratio #{nid_inset.round(3)})" do
+              nid_inset == 0.0
+            end
+          end
+          nid_gap = f.ink_ratio(nid_clip, text_y, nid_x - nid_clip, text_h, nid_bg)
+          check "row #{row.index} has no ink in the #{nid_x - nid_clip} px before its id (ratio #{nid_gap.round(3)})" do
+            nid_gap == 0.0
+          end
+        end
+      end
+    end
+
+    # #354: the copy a drag carries draws the dragged row again, moved by
+    # the card's offset, and its title must be cut before its id there
+    # too. The slot's row reports the id untranslated; the card's
+    # top-left is the slot's band moved by that offset.
+    if (card = m.drag_copy) &&
+       (carried = m.rows.find { |r| r.rendered_as == "drag_outline" }) &&
+       (carried_id = carried.note_id)
+      card_dx = card[0] - m.panel[0]
+      card_dy = card[1] - carried.band_bbox[1]
+      card_id_x, card_id_y, card_id_w, card_id_h = carried_id.bbox
+      card_ink = f.ink_ratio(card_id_x + card_dx, card_id_y + card_dy, card_id_w, card_id_h, m.background)
+      check "the drag copy draws ink in its id's box (ratio #{card_ink.round(3)})" do
+        card_ink > 0.0
+      end
+      card_gap = f.ink_ratio(carried_id.clip_x + card_dx, card_id_y + card_dy,
+        card_id_x - carried_id.clip_x, card_id_h, m.background)
+      check "the drag copy has no ink in the gap before its id (ratio #{card_gap.round(3)})" do
+        card_gap == 0.0
       end
     end
 
@@ -4786,6 +4866,46 @@ class Rules
             @checked += 1
             @failures << "#{path}:#{lineno}: row #{index} has no count -- " \
                          "it is not a section row"
+          end
+        when "id", "id_bbox", "id_ink", "title_clip"
+          # `row N id <text>|none`, `row N id_bbox x y w h`,
+          # `row N id_ink hint|row`, `row N title_clip <x>`: the note id
+          # the row drew at the pane's right edge, and where its title
+          # was cut (#354). The last three fail by name on a row that
+          # drew no id, which is the usual mistake: a rule aimed at a
+          # frame with ids off.
+          id_info = row.note_id
+          if !row.note_id_reported
+            @checked += 1
+            @failures << "#{path}:#{lineno}: row #{index} reports no note_id -- " \
+                         "the manifest predates note ids"
+          elsif field == "id"
+            got_id = id_info.try(&.text) || "none"
+            check "row #{index} id: expected #{want.inspect}, got #{got_id.inspect}" do
+              got_id == want
+            end
+          elsif id_info.nil?
+            @checked += 1
+            @failures << "#{path}:#{lineno}: row #{index} drew no note id"
+          elsif field == "id_bbox"
+            want_box = parts[3..].map(&.to_i?)
+            if want_box.size != 4 || want_box.any?(&.nil?)
+              @checked += 1
+              @failures << "#{path}:#{lineno}: id_bbox wants four integers (x y w h), got #{parts[3..].join(' ').inspect}"
+            else
+              expected_box = want_box.map(&.not_nil!)
+              check "row #{index} id_bbox: expected #{expected_box.inspect}, got #{id_info.bbox.inspect}" do
+                id_info.bbox == expected_box
+              end
+            end
+          elsif field == "id_ink"
+            check "row #{index} id_ink: expected #{want.inspect}, got #{id_info.ink.inspect}" do
+              id_info.ink == want
+            end
+          else
+            check "row #{index} title_clip: expected #{want}, got #{id_info.clip_x}" do
+              id_info.clip_x == want.to_s.to_i?
+            end
           end
         when "icon"
           # `row N icon <value>` -- what `notes.icon` holds for the note

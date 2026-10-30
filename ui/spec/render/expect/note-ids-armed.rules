@@ -1,0 +1,15 @@
+# Ids on, with row 0 asking whether to archive (#354). The armed
+# question's width stops where the title is cut, 8 px before the id, so
+# it is shortened to fit there rather than run under the id: at the
+# default window the whole sentence still fits before x 353.
+mode Tree
+setting show_note_ids true
+rows 2
+selected 0
+archive_armed Welcome
+row 0 rendered_as archive_armed
+row 0 text > Archive "Welcome"? it becomes read-only
+row 0 id 1
+row 0 id_ink row
+row 0 title_clip 353
+row 1 id 6

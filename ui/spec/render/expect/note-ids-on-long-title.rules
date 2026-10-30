@@ -1,0 +1,21 @@
+# Ids on, with a title far wider than the tree pane (#354, frame 354-2b
+# on note 892: "a long title is cut 8 px before its id"). The new note
+# is row 1, id 7, and the selection is back on row 0, so the long row
+# is drawn in the ordinary muted-id state.
+#
+# The cut itself is checked by the rules.cr invariant, which reads the
+# pixels between `title_clip` and the id and requires them blank: on
+# this row the title runs well past 353, so a missing cut leaves glyph
+# ink there.
+mode Tree
+setting show_note_ids true
+rows 3
+selected 0
+row 1 title Quarterly planning notes for the distributed systems working group
+row 1 id 7
+row 1 id_ink hint
+row 1 id_bbox 361 32 9 18
+row 1 title_clip 353
+row 0 id 1
+row 2 id 6
+pane_gap_clear

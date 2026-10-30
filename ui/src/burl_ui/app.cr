@@ -6680,6 +6680,13 @@ module Burl
             # Ctrl+T again, in `#update_tasks`, dismisses it.
             # Why: docs/design/app/tree-input.md#ctrl-t-tasks
             @actions["tasks"].call
+          elsif Raylib::KeyboardKey::J.pressed?
+            # Ctrl/Cmd+J: show or hide note ids in the tree (#354), the
+            # verb the File menu's "Show note ids" row calls. J because
+            # no common editor or macOS chord claims it: Cmd+H hides the
+            # app, W closes, P prints, B and U are bold and underline, L
+            # is go-to-line and R reloads.
+            @actions["note-ids-toggle"].call
             # The four file verbs the mockup's keyboard model gives a
             # chord (frame 7). `"open-database"` and `"quit"` already
             # existed and were reachable only through the menu; this is

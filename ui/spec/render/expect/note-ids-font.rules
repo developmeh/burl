@@ -1,0 +1,11 @@
+# Ids on at the smallest font, 10 px (#354): a digit is 5 px wide there,
+# so a one-digit id sits at x 365 and the title is cut at 357.
+mode Tree
+setting show_note_ids true
+setting font_size 10
+rows 6
+row 0 id 1
+row 0 id_bbox 365 10 5 10
+row 0 title_clip 357
+row 5 id 6
+row 5 id_ink hint

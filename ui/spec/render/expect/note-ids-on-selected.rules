@@ -1,0 +1,15 @@
+# Ids on with the selection moved to row 2, "Examples" (#354). The
+# selected row's id takes the row's ink, because muted ink on the
+# selection band is too faint to read; every other row stays muted,
+# row 0 included now that it is not selected.
+mode Tree
+setting show_note_ids true
+rows 6
+selected 2
+row 2 title Examples
+row 2 id 3
+row 2 id_ink row
+row 2 id_bbox 361 54 9 18
+row 0 id 1
+row 0 id_ink hint
+row 3 id_ink hint

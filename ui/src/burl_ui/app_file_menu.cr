@@ -536,22 +536,14 @@ module Burl
           # the feature exists, which #150 named as the condition for a
           # chord not being a feature's whole affordance. It costs one
           # entry of the menu's upward height budget
-          # (`#open_recent_menu!` does that arithmetic): fourteen rows is
-          # 308px against the 280 a 500x300 window leaves above the
-          # footer, now that "Help" (#352) is a fourteenth fixed row.
-          # **This was already past budget at thirteen (286px) before
-          # Help** -- "twelve rows is 264px" was this comment's own claim
-          # until #352 went looking, and it stopped being true the day
-          # "Without attachments..." (#336/#337) became the thirteenth
-          # fixed row without anyone updating the arithmetic beside it.
-          # Nothing broke, because #149's paging absorbs any total past
-          # what fits and the only goldens that would notice are the
-          # `file-menu-small-window`/`-more` pair, whose own fixture
-          # already carries "Open recent >" and so read thirteen either
-          # way. Left as a fixed-row comment rather than a computed
-          # constant on purpose: the number is meant to be checked by a
-          # person adding the next row, not trusted to stay in sync on
-          # its own -- which is exactly how this one drifted.
+          # (`#open_recent_menu!` does that arithmetic): the menu has
+          # seventeen fixed rows (counting "Help", #352, and "Show note
+          # ids", #354), which is 374px against the 280 a 500x300 window
+          # leaves above the footer. #149's paging absorbs any total past
+          # what fits, and the goldens that show it are the
+          # `file-menu-small-window`/`-more` pair. A fixed-row comment
+          # rather than a computed constant on purpose: the number is
+          # meant to be checked by a person adding the next row.
           RaylibWidgets::PopupMenu::Entry.new("Tasks", "tasks"),
         ])
         # "Dictionary (7)" (#252) -- the personal dictionary's word list,
@@ -589,10 +581,10 @@ module Burl
         # thing to cache.
         #
         # The height budget `#open_menu_with` does the arithmetic for:
-        # twelve fixed rows is 264px against the 280 a 500x300 window
+        # seventeen fixed rows is 374px against the 280 a 500x300 window
         # leaves above the footer, and this is the *third* conditional
         # row, so a file that is diverged, remembered and word-learning
-        # at once reaches fifteen and 330. The clamp there turns that
+        # at once reaches twenty and 440. The clamp there turns that
         # into the bottom rows tucking under the footer rather than the
         # top ones being drawn off-screen; it is still #191's complaint
         # and this row does not fix it, but it does not pay it in the
@@ -622,6 +614,11 @@ module Burl
           @serve_host ? "Serving..." : "Serve", "serve")
         entries.concat([
           RaylibWidgets::PopupMenu::Entry.new("Settings", "settings"),
+          # The label names what a click will do, as "Save" and "Find"
+          # do, so the row needs no on/off mark (#354, frames 354-3a and
+          # 354-3b on note 892).
+          RaylibWidgets::PopupMenu::Entry.new(
+            @settings.show_note_ids ? "Hide note ids" : "Show note ids", "note-ids-toggle"),
           RaylibWidgets::PopupMenu::Entry.new("Export SQL...", "export-sql"),
           RaylibWidgets::PopupMenu::Entry.new("Export Markdown...", "export-markdown"),
           RaylibWidgets::PopupMenu::Entry.new("Export HTML...", "export-html"),
@@ -1203,6 +1200,10 @@ module Burl
         # open underneath it would draw on the next frame.
         @file_menu.close
         act.call
+        # A row that opens no mode and no menu of its own ("Save", "Show
+        # note ids") would leave the keys with a menu that is no longer
+        # drawn, so they go back to the tree (#354).
+        @mode = Mode::Tree if @mode == Mode::FileMenu && !@file_menu.open?
       end
 
       private def draw_file_menu : Nil

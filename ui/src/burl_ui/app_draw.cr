@@ -3,6 +3,7 @@ require "./thin_lines"
 require "./app_shader_offer"
 require "./app_icon_picker"
 require "./app_icon_paint"
+require "./app_note_ids"
 
 module Burl
   module UI
@@ -348,7 +349,11 @@ module Burl
         # the row and its count cannot disagree; "how much is hidden
         # underneath" is a different number and needs a different name if
         # anybody ever wants it.
-        section_count : Int32?
+        section_count : Int32?,
+        # The note id this row drew at the pane's right edge (#354), or
+        # nil when ids are off, and always nil for a find result, a
+        # dictionary row or a row being renamed.
+        note_id : NoteIdLabel? = nil
 
       # How many notes the section on this row stands for, or `nil` if
       # the row is not the Archive section.
@@ -882,6 +887,7 @@ module Burl
           # `slot` itself makes by being nilable, said in the vocabulary
           # a rule can assert.
           slot_paint = "none"
+          note_id = nil
           if renaming
             # The rename text box replaces the whole row, marker
             # included, exactly as it did before the split -- so the slot
@@ -894,7 +900,7 @@ module Burl
             # rather than BLACK (see the outline treatment above), and
             # the marker is part of the row being dragged.
             ink = dragging_this_row ? Chrome.hint : Chrome.ink
-            slot, slot_paint = draw_tree_row_content(row, marker, y, ink,
+            slot, slot_paint, note_id = draw_tree_row_content(row, marker, y, ink,
               i == selected && !dragging_this_row)
           end
 
@@ -953,7 +959,7 @@ module Burl
             text_h: renaming ? ROW_HEIGHT : @settings.font_size,
             band_x: PANEL_X, band_y: y - 2, band_w: @panel_w, band_h: ROW_HEIGHT,
             slot: slot, slot_paint: slot_paint, icon: row.item.icon,
-            section_count: section_count_for(row.item))
+            section_count: section_count_for(row.item), note_id: note_id)
         end
 
         # Every shader icon this frame queued, in one pass grouped by
@@ -1412,6 +1418,7 @@ module Burl
         RLGL.push_matrix
         RLGL.translate_f(dx.to_f32, dy.to_f32, 0_f32)
         @drawing_drag_copy = true
+        @drag_copy_dx = dx
         begin
           draw_lift_shadow(PANEL_X, y - 2, @panel_w, ROW_HEIGHT)
           Raylib.draw_rectangle(PANEL_X, y - 2, @panel_w, ROW_HEIGHT, Palette.background)
@@ -1421,6 +1428,7 @@ module Burl
           draw_queued_icons
         ensure
           @drawing_drag_copy = false
+          @drag_copy_dx = 0
           RLGL.pop_matrix
         end
         # The card and its shadow, as the one region it is. A copy may go
@@ -1441,11 +1449,12 @@ module Burl
       # for every row that is not being renamed, and, under a translation,
       # the raised copy a drag carries (`#draw_drag_copy`, Open 365).
       # Returns the icon cell and what painted it, which the loop records
-      # in `DrawnRow`. `selected_band` is whether the row sits on the
-      # selection band, which `#paint_slot` inks for.
+      # in `DrawnRow`, and the note id it drew when ids are on (#354).
+      # `selected_band` is whether the row sits on the selection band,
+      # which `#paint_slot` and the id both ink for.
       private def draw_tree_row_content(row, marker : String, y : Int32,
                                         ink : Raylib::Color,
-                                        selected_band : Bool) : {Slot, String}
+                                        selected_band : Bool) : {Slot, String, NoteIdLabel?}
         font_size = @settings.font_size
         # The four gutter cells, all derived from `#icon_pen_x` and
         # `#title_pen_x` so the picture and the hit test cannot
@@ -1521,40 +1530,51 @@ module Burl
         # collide today. If that ever changes, the question wins:
         # it is the only thing on this row that is about to destroy
         # something.
-        if armed_archive?(row.item)
-          draw_text_at(
-            armed_archive_label(row.item.title, armed_archive_budget(row)),
-            title_x, y, font_size, CONTEXT_ATTACHMENT_ARMED_COLOR)
-        else
-          # Plan 409 slice 4 (F1 option b): a note with lines changed
-          # since you looked has its title in bold, until you leave it
-          # (F7). Weight only, no colour or glyph: Paul's pick.
-          title_face = unseen_note?(row.item.id) ? Fonts::Face::Bold : Fonts::Face::Regular
-          @drawn_unseen_titles << row.item.title if title_face.bold?
-          draw_text_at(row.item.title, title_x, y, font_size, ink, title_face)
-          # ...and the section's count after it (#538), which is the
-          # half of "a collapsed section with a count" a `rows`
-          # assertion cannot make: the row being present says nothing
-          # about how much is behind it.
-          #
-          # Its own `draw_text_at` rather than appended to the title
-          # string, for two reasons that happen to agree. The title is
-          # `notes.title` and must stay exactly that -- it is what
-          # `[[Wiki links]]` resolve against and what the manifest
-          # reports -- so concatenating would put a rendering artefact
-          # into an identity. And a separate call can ink it GRAY,
-          # which is what says "this is about the row, not part of its
-          # name".
-          #
-          # Placed by measuring the title rather than guessing: the
-          # font is proportional, so nothing here is a round number.
-          if section_count = section_count_for(row.item)
-            count_x = title_x + measure_text(row.item.title, font_size, title_face)
-            draw_text_at(" (#{section_count})", count_x, y, font_size,
-              Chrome.hint)
+        #
+        # With ids on, everything in this cell is cut at `clip_x`, 8 px
+        # left of the id: the title, a section's count and the armed
+        # question alike (#354, frame 354-2b on note 892).
+        id_x = note_id_pen_x(row, font_size)
+        clip_x = id_x.try { |x| x - NOTE_ID_GAP }
+        with_title_clip(clip_x) do
+          if armed_archive?(row.item)
+            draw_text_at(
+              armed_archive_label(row.item.title, armed_archive_budget(row)),
+              title_x, y, font_size, CONTEXT_ATTACHMENT_ARMED_COLOR)
+          else
+            # Plan 409 slice 4 (F1 option b): a note with lines changed
+            # since you looked has its title in bold, until you leave it
+            # (F7). Weight only, no colour or glyph: Paul's pick.
+            title_face = unseen_note?(row.item.id) ? Fonts::Face::Bold : Fonts::Face::Regular
+            @drawn_unseen_titles << row.item.title if title_face.bold?
+            draw_text_at(row.item.title, title_x, y, font_size, ink, title_face)
+            # ...and the section's count after it (#538), which is the
+            # half of "a collapsed section with a count" a `rows`
+            # assertion cannot make: the row being present says nothing
+            # about how much is behind it.
+            #
+            # Its own `draw_text_at` rather than appended to the title
+            # string, for two reasons that happen to agree. The title is
+            # `notes.title` and must stay exactly that -- it is what
+            # `[[Wiki links]]` resolve against and what the manifest
+            # reports -- so concatenating would put a rendering artefact
+            # into an identity. And a separate call can ink it GRAY,
+            # which is what says "this is about the row, not part of its
+            # name".
+            #
+            # Placed by measuring the title rather than guessing: the
+            # font is proportional, so nothing here is a round number.
+            if section_count = section_count_for(row.item)
+              count_x = title_x + measure_text(row.item.title, font_size, title_face)
+              draw_text_at(" (#{section_count})", count_x, y, font_size,
+                Chrome.hint)
+            end
           end
         end
-        {slot, slot_paint}
+        note_id = if id_x && clip_x
+                    draw_note_id(row, id_x, clip_x, y, font_size, ink, selected_band)
+                  end
+        {slot, slot_paint, note_id}
       end
 
       # The insertion-line-and-highlighted-parent visual

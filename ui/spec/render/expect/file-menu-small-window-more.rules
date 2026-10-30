@@ -1,15 +1,11 @@
 # Page two: what `More >` leads to (#191).
 #
-# Five rows, because sixteen entries into eleven visible slots leaves
-# five -- fifteen fixed rows (fourteen plus "Serve", #394) plus "Open
-# recent >" for this fixture. **This comment said "two" until #352 went
-# looking, had already been wrong since "Without attachments..."
-# (#336/#337) made it three, and went stale again the moment "Serve"
-# made it five** -- the same drift `app_file_menu.cr`'s "Tasks" row
-# comment had, from the same cause, caught each time. They are the rows
-# the first page could not show, in the order they were in -- the
-# paging keeps the menu's order rather than reflowing it, so a person
-# who knows "Quit is at the bottom" is still right.
+# Seven rows, because eighteen entries into eleven visible slots leaves
+# seven: the menu's seventeen fixed rows (`app_file_menu.cr` counts
+# them beside "Tasks") plus "Open recent >" for this fixture. They are
+# the rows the first page could not show, in the order they were in --
+# the paging keeps the menu's order rather than reflowing it, so a
+# person who knows "Quit is at the bottom" is still right.
 #
 # **`Quit` being here is the ticket.** #149's `{..., 0}.max` clamp turned
 # "rows drawn off the top of the window" into "rows tucked under the
@@ -25,7 +21,7 @@
 # scrolling menu is a new input path, and `BURL_UI_SCRIPT` is
 # structurally blind to input paths.
 mode FileMenu
-menu Export SQL..., Export Markdown..., Export HTML..., Without attachments..., Help, Quit
+menu Show note ids, Export SQL..., Export Markdown..., Export HTML..., Without attachments..., Help, Quit
 
 # Unchanged underneath, as on page one.
 rows 2

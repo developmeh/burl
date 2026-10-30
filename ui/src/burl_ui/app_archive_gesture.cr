@@ -120,7 +120,9 @@ module Burl
 
       # How much width an armed row's question has: everything from the
       # title pen to the right edge of the tree pane, which is
-      # `app_dictionary.cr`'s idiom for the same question.
+      # `app_dictionary.cr`'s idiom for the same question. With note ids
+      # on it stops where the row's title is cut, 8 px before the id, so
+      # the question is shortened rather than clipped mid-word (#354).
       #
       # A method rather than the expression written twice, because it IS
       # needed twice -- once to paint the row and once to record what was
@@ -132,7 +134,10 @@ module Burl
       # the measurement side is integer pixels, so the rounding happens
       # here, once.
       def armed_archive_budget(row) : Int32
-        (PANEL_X + @panel_w - title_pen_x(row, @settings.font_size)).round.to_i
+        font_size = @settings.font_size
+        right = note_id_pen_x(row, font_size).try { |x| x - NOTE_ID_GAP } ||
+                (PANEL_X + @panel_w).to_f32
+        (right - title_pen_x(row, font_size)).round.to_i
       end
 
       # The armed row's text, and the whole of the confirm step.

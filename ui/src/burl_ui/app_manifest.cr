@@ -206,7 +206,9 @@ module Burl
                 # this reads "nothing visible" instead of a negative
                 # width that would silently invert every comparison.
                 j.field "text_bbox" do
-                  panel_right = PANEL_X + @panel_w
+                  # With note ids on, the title is cut at the id's
+                  # `clip_x` rather than at the panel (#354).
+                  panel_right = r.note_id.try(&.clip_x) || PANEL_X + @panel_w
                   visible_w = { {r.text_x + r.text_w, panel_right}.min - r.text_x, 0 }.max
                   j.array { [r.text_x, r.text_y, visible_w, r.text_h].each { |v| j.number v } }
                 end
@@ -292,6 +294,22 @@ module Burl
                 # say it is 3 rather than 8.
                 if section_count = r.section_count
                   j.field "section_count", section_count
+                end
+                # The note id the row drew (#354). Always present and
+                # null when none was drawn, so `row N id none` is a
+                # claim about this frame and not a key a manifest
+                # written before ids could be shown would also lack.
+                j.field "note_id" do
+                  if id = r.note_id
+                    j.object do
+                      j.field "text", id.text
+                      j.field "bbox" { j.array { [id.x, id.y, id.w, id.h].each { |v| j.number v } } }
+                      j.field "ink", id.ink
+                      j.field "clip_x", id.clip_x
+                    end
+                  else
+                    j.null
+                  end
                 end
               end
             end

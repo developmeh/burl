@@ -114,6 +114,9 @@ anywhere with a mouse.
 	Opens the search drawer.
 *Ctrl/Cmd+T*
 	Opens the task list across the whole notebook.
+*Ctrl/Cmd+J*
+	Shows or hides each note's id at the right end of its row. The menu's
+	"Show note ids" row does the same.
 *Ctrl/Cmd+,*
 	Opens Settings.
 *Ctrl/Cmd+O*

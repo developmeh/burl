@@ -40,6 +40,10 @@ The same actions (New sibling, New child, Rename, Delete) are in the right-click
 
 Arrow keys walk the tree; Alt+Left goes back through the notes you reached by following links.
 
+## Show note ids
+
+Every note has a number, its note id. An assistant working through burl-mcp names a note by it, and Find (Ctrl/Cmd+G) opens a note when you type its number. To see each note's number at the right end of its row, choose **Show note ids** from the menu (F10), or press Ctrl/Cmd+J; the menu row then reads **Hide note ids**. A title too long for the row is cut short before the number. burl remembers the choice the next time it starts.
+
 ## Undo
 
 Ctrl/Cmd+Z undoes the last delete, create, rename, move or archive. Ctrl/Cmd+Shift+Z or Ctrl/Cmd+Y redoes it. The footer says "nothing to undo" when there is nothing to undo.
@@ -77,6 +81,7 @@ A `read-only` chip in the footer means the selected note is archived, the file w
 - How do I move or reorder notes?
 - Can I undo a delete?
 - What does Archive do, and how do I get a note back?
+- How do I see a note's id number in the tree?
 - What is a stable id, and how do I copy a link to a note?
 - How long does burl keep earlier states of my notebook?
 - Why does the footer say `read-only`?

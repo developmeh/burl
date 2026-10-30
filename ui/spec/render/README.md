@@ -164,7 +164,9 @@ differs between them is the band, which is what #508 was about.
 `setting` names any row of the settings panel — `font_size`,
 `autosave_interval_seconds`, `save_on_close`, `wrap_at`,
 `attachment_link_threshold_mb`, `tab_size`, `image_scale_percent`,
-`spellcheck`, `composite_frames`, `idle_fps` — compared as text, so
+`spellcheck`, `composite_frames`, `idle_fps` — plus `show_note_ids`,
+which has no panel row and is toggled from the File menu — compared as
+text, so
 `setting save_on_close false` and `setting wrap_at 60` are one rule.
 `image_scale_percent` (#261) is the one of those with no row in the
 panel yet, which makes it the only way to say what scale a frame was
