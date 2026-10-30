@@ -1,0 +1,5 @@
+# #467: `image-scale-increase` from an off-grid 55 takes the arrow's
+# step to 60. A verb that moved ten from wherever it started would
+# give 65.
+mode Settings
+setting image_scale_percent 60

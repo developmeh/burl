@@ -1,0 +1,5 @@
+# #467's setup alone: a settings.json hand-edited to 55 and the panel
+# open, nothing pressed. Drawing the row must leave an off-grid value
+# alone, and this is the 55 the three scenarios beside it start from.
+mode Settings
+setting image_scale_percent 55

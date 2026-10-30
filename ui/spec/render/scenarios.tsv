@@ -4694,9 +4694,8 @@ settings-small-window-scrolled	settings,settings-scroll-down,settings-scroll-dow
 #
 # The same note and the same fixture as `body-image-inline`, drawn at
 # half size. `image-scale-decrease` five times because the verb steps by
-# `Settings::IMAGE_SCALE_STEP_PERCENT` (10) -- there is no spinner to
-# click, and that is #256's fault rather than this ticket's (see
-# `App#set_image_scale_percent!`).
+# `Settings::IMAGE_SCALE_STEP_PERCENT` (10), the same step the panel's
+# spinner takes since #467 (`Settings.image_scale_step`).
 #
 # What it proves is that the setting reaches the *bounds* rather than
 # only the file. Both are halved, so the same 200x400 PNG that fits to
@@ -4706,6 +4705,20 @@ settings-small-window-scrolled	settings,settings-scroll-down,settings-scroll-dow
 # would pass `setting image_scale_percent 50` and fail every other line
 # of the expectations file.
 body-image-scaled	expand-all,down,down,attach:%IMAGE%,edit-body,type:![Test card](test-card.png) after the picture,escape,image-scale-decrease,image-scale-decrease,image-scale-decrease,image-scale-decrease,image-scale-decrease
+
+# --- #467: the spinner and the verbs step by the same 10 ----------------
+#
+# All four start from a `settings.json` hand-edited to 55, the one way a
+# scale gets off the grid. `image-scale-spinner-right` / `-left` are
+# raygui's half of an arrow press, not a click (see
+# `App#take_image_scale_spinner!`): an arrow snaps to the next ten in
+# its direction, and the verb takes the same step. The first scenario
+# presses nothing, so it shows that 55 is what the other three started
+# from.
+settings-image-scale-hand-edited	hand-edited-image-scale:55,settings
+settings-image-scale-spinner-right	hand-edited-image-scale:55,settings,image-scale-spinner-right
+settings-image-scale-spinner-left	hand-edited-image-scale:55,settings,image-scale-spinner-left
+settings-image-scale-verb-off-grid	hand-edited-image-scale:55,settings,image-scale-increase
 
 # --- #262: the width bound is the line's indent --------------------------
 #

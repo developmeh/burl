@@ -206,16 +206,34 @@ module Burl
           # other rows meet theirs at, which is what the entry was
           # written to cost nothing either way.
           #
-          # `Settings::IMAGE_SCALE_STEP_PERCENT` rather than the 1 the
-          # verbs above step by, because the range is ninety-one values
-          # wide -- see that constant.
+          # `Settings.image_scale_step` rather than the 1 the verbs above
+          # step by, because the range is ninety-one values wide; the
+          # panel's spinner steps through the same method (#467).
           "image-scale-increase" => -> {
-            set_image_scale_percent!(@settings.image_scale_percent_clamped +
-                                     Settings::IMAGE_SCALE_STEP_PERCENT)
+            set_image_scale_percent!(Settings.image_scale_step(@settings.image_scale_percent_clamped, true))
           },
           "image-scale-decrease" => -> {
-            set_image_scale_percent!(@settings.image_scale_percent_clamped -
-                                     Settings::IMAGE_SCALE_STEP_PERCENT)
+            set_image_scale_percent!(Settings.image_scale_step(@settings.image_scale_percent_clamped, false))
+          },
+          # Not verbs: raygui's half of one arrow press on the panel's
+          # spinner, for `"wrap-dropdown-toggle"`'s reason
+          # (`app_actions_modes.cr`) -- scripted steps run before the first
+          # frame, so raygui never sees a press. Each hands
+          # `#take_image_scale_spinner!` what raygui would: the value one
+          # up or down, held at the range's ends (#467).
+          "image-scale-spinner-right" => -> {
+            if @mode == Mode::Settings
+              take_image_scale_spinner!((@settings.image_scale_percent_clamped + 1)
+                .clamp(Settings::MIN_IMAGE_SCALE_PERCENT, Settings::MAX_IMAGE_SCALE_PERCENT))
+            end
+            nil
+          },
+          "image-scale-spinner-left" => -> {
+            if @mode == Mode::Settings
+              take_image_scale_spinner!((@settings.image_scale_percent_clamped - 1)
+                .clamp(Settings::MIN_IMAGE_SCALE_PERCENT, Settings::MAX_IMAGE_SCALE_PERCENT))
+            end
+            nil
           },
 
           # --- #166's theme editor ---------------------------------------

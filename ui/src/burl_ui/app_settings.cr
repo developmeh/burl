@@ -714,6 +714,18 @@ module Burl
         @settings.save
       end
 
+      # What the Image scale row does with the value its spinner hands
+      # back. An arrow moves raygui's value by 1, and only an arrow can
+      # move it (`Settings::IMAGE_SCALE_STEP_PERCENT`), so a change says
+      # which way was pressed and `.image_scale_step` says how far: the
+      # step the verbs take too (#467). The `image-scale-spinner-right`
+      # / `-left` steps call this with raygui's result, because a render
+      # scenario cannot press the arrow itself.
+      private def take_image_scale_spinner!(raw : Int32) : Nil
+        stored = @settings.image_scale_percent_clamped
+        set_image_scale_percent!(raw == stored ? stored : Settings.image_scale_step(stored, raw > stored))
+      end
+
       # #324's two frame gates (#326, given a row by #330).
       #
       # The live half is the point, exactly as it is for the autosave
@@ -1626,11 +1638,11 @@ module Burl
           # the eight-row cap allow", which is why the range stops
           # there. See `App#image_max_width`.
           draw_settings_label("Image scale (%)", row)
-          image_scale = @settings.image_scale_percent
+          image_scale = @settings.image_scale_percent_clamped
           Raygui.spinner(settings_control_bounds(row),
             Pointer(LibC::Char).null, pointerof(image_scale),
             Settings::MIN_IMAGE_SCALE_PERCENT, Settings::MAX_IMAGE_SCALE_PERCENT, false)
-          set_image_scale_percent!(image_scale)
+          take_image_scale_spinner!(image_scale)
         when SETTINGS_ROW_THIS_FILE
           draw_settings_label("This file", row)
         when SETTINGS_ROW_PIN_FONT_SIZE
