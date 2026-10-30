@@ -77,6 +77,55 @@ describe "Database.open_or_hold" do
     end
   end
 
+  # lane-heldroot (plan 285's backlog): `.open` remembers what the file
+  # holds as it opens, and `.open_or_hold` did not, so `#saved_root` and
+  # `#saved_at` stayed nil until the first save. The away keep then saw
+  # nothing committed since the open (BUG KEEPEDITS) and named no stranded
+  # attachment (BUG STRANDATTACH). `.open_or_hold` is burl-ui's every
+  # launch and every in-app Open, and its free-lock path upgrades too.
+  it "remembers the file's saved root when it opens with the lock free" do
+    with_test_db do |db|
+      Burl::Notes.new(db.db).create(nil, "Kept")
+      db.save
+      root = db.merkle.stored_root_hash
+      root.should_not be_nil
+      opened = Burl::Database.open_or_hold(db.path)
+      opened.held?.should be_false
+      opened.saved_root.should eq(root)
+      opened.saved_at.should_not be_nil
+      opened.close
+    end
+  end
+
+  # Remembered at the upgrade, not at the hold: a held window cannot
+  # commit, so a root that moves between the two is the other program's
+  # (the quitting burl's tail). This pins that the upgrade takes the root
+  # the other program left, not the one the hold saw.
+  it "remembers the saved root at the upgrade, after the other program's last commit" do
+    with_test_db do |db|
+      Burl::Notes.new(db.db).create(nil, "Kept")
+      db.save
+      at_hold = db.merkle.stored_root_hash
+      path = db.path
+      held : Burl::Database? = nil
+      hold_lock(path) do
+        held = Burl::Database.open_or_hold(path)
+        held.not_nil!.held?.should be_true
+        held.not_nil!.saved_root.should be_nil
+        held.not_nil!.saved_at.should be_nil
+      end
+      # The other program commits after the hold and before the upgrade.
+      Burl::Notes.new(db.db).create(nil, "The other program's tail")
+      at_upgrade = db.merkle.stored_root_hash
+      at_upgrade.should_not eq(at_hold)
+      h = held.not_nil!
+      h.upgrade_if_free!.should be_true
+      h.saved_root.should eq(at_upgrade)
+      h.saved_at.should_not be_nil
+      h.close
+    end
+  end
+
   it "opens writable at once when nobody holds the lock (the control)" do
     with_test_db do |db|
       database = Burl::Database.open_or_hold(db.path)

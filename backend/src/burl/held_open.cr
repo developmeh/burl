@@ -214,6 +214,14 @@ module Burl
           migrated = Migrate.run(db, parent: span)
           SchemaKnowledge.remember!(db)
           SchemaKnowledge.release!(db)
+          # What the file holds as this window takes it, as `.open`
+          # remembers it (plan 285's backlog, lane-heldroot). Here and not
+          # at the hold: a held window cannot commit, so every root change
+          # until now is the other program's, and the away keep must not
+          # call those this window's edits. Before this, `#saved_root`
+          # stayed nil until the first save. A migration's save below
+          # remembers it again.
+          database.remember_saved_root!
           database.note_migration! if migrated
           if migrated
             begin

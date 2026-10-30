@@ -179,7 +179,11 @@ module Burl
       # changed. Read once per absence.
       @away_stranded : Array(Recovered::Entry)? = nil
 
+      # None while the window is held (`Database#held?`): it cannot commit,
+      # so anything in the WAL is the other program's, not its own. Not
+      # cached, so a window that upgrades while away reads its own next.
       private def stranded_entries : Array(Recovered::Entry)
+        return [] of Recovered::Entry if @db.held?
         @away_stranded ||= read_stranded_entries
       end
 
