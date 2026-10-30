@@ -158,9 +158,9 @@ assistant: *burl-mcp*(1) offers no tool that merges or resolves.
 	writes "burl-serve: not advertising: no route to the mDNS group".
 
 	Ctrl-C (SIGINT) or SIGTERM sends an mDNS goodbye before exiting, so
-	an open Serve panel elsewhere drops the host at once, or keeps it as
-	a recent host if that machine has pulled from it before. After
-	SIGKILL no goodbye is sent, and the panel marks the host "not
+	an open Serve panel elsewhere drops the host about a second later, or
+	keeps it as a recent host if that machine has pulled from it before.
+	After SIGKILL no goodbye is sent, and the panel marks the host "not
 	answering" within about 40 seconds.
 
 	To serve without announcing, leave out *--bind*: a loopback address

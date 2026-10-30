@@ -12,7 +12,8 @@
 #   3. A and B serving on LAN addresses see each other within one look,
 #      and each hides itself, while without its fingerprint it lists
 #      itself (the control);
-#   4. a stopped B is withdrawn from A's list by its goodbye;
+#   4. a stopped B is withdrawn from A's list by its goodbye, about a
+#      second later rather than at once;
 #   5. with a nixos-fw-shaped rule dropping 5353 in A, A reports Filtered,
 #      and with 5353 allowed it does not (the control);
 #   6. a fetch from B on port 7374 writes A's recent_hosts, and with 5353
@@ -181,10 +182,12 @@ check "3 control: without --own, A lists itself" grep -q 'http://10.97.0.1:7373 
 check "3 B hides itself" bash -c "! grep -q 'http://10.97.0.2:' '$OUT/3-b.txt'"
 check "3 the name carries the suffix of B's fingerprint" grep -q " on .* (${fp_b:7:4}) http://10.97.0.2" "$OUT/3-a.txt"
 
-# 4. B stops; its goodbye withdraws it from A's running list.
-watch_a 9 --own="$fp_a" >"$OUT/4-a.txt" &
+# 4. B stops; its goodbye withdraws it from A's running list about a
+# second later (`Lister::GOODBYE_GRACE`, RFC 6762 §10.1).
+watch_a 9 --own="$fp_a" --epoch >"$OUT/4-a.txt" &
 wa=$!
 sleep 4
+stopped_at="$(date +%s.%N)"
 stop "$b_pid"
 wait "$wa"
 check "4 A listed B before it stopped" grep -q 'http://10.97.0.2:7373' "$OUT/4-a.txt"
@@ -192,9 +195,20 @@ check "4 A's list ends empty after B stopped, and says Nothing" bash -c "tail -n
 # The first empty list after B was listed, not the empty one the look
 # starts with.
 withdrawn_at="$(awk '/rows=[1-9]/ { seen = 1 } seen && /rows=0/ { sub(/^t=/, "", $1); print $1; exit }' "$OUT/4-a.txt")"
-# A goodbye, not two misses: two misses would take two REASKs, 30 s.
-check "4 withdrawn by the goodbye, not by misses (at ${withdrawn_at}s)" \
-  awk -v t="$withdrawn_at" 'BEGIN { exit !(t != "" && t < 7.0) }'
+# Seconds from the stop to that empty list: watch's epoch line puts
+# `stopped_at` on its t= axis.
+epoch="$(sed -n 's/^epoch=//p' "$OUT/4-a.txt")"
+gone_after="$(awk -v e="$epoch" -v t="$withdrawn_at" -v s="$stopped_at" \
+  'BEGIN { if (e != "" && t != "") printf "%.2f", e + t - s }')"
+# Not at once: B's goodbye leaves after `stopped_at`, and A keeps B for a
+# second after hearing it. 0.9, not 1.0, because watch rounds t= to 0.1 s.
+check "4 A keeps B through the goodbye's grace (gone ${gone_after}s after the stop)" \
+  awk -v g="$gone_after" 'BEGIN { exit !(g != "" && g >= 0.9) }'
+# A goodbye, not two misses, which would take two REASKs (30 s). Measured
+# 1.00-1.06 s over seven runs at load 7-19 (2026-10-30), so 2 s leaves
+# most of a second for a slow stop.
+check "4 and drops B within 2 s of the stop" \
+  awk -v g="$gone_after" 'BEGIN { exit !(g != "" && g < 2.0) }'
 stop "$a_pid"
 
 # 5. A nixos-fw-shaped INPUT chain in A: lo, ESTABLISHED/RELATED and the

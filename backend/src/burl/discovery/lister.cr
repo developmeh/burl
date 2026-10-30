@@ -18,7 +18,8 @@ module Burl
     # look, then re-asks every `REASK` until `#close`. The browser socket
     # stays bound for the listing's whole life so announces and goodbyes
     # reach it between looks, which is how a stopped host is withdrawn
-    # without waiting for two misses.
+    # about a second after its goodbye (`GOODBYE_GRACE`) rather than after
+    # two misses.
     #
     # A row is keyed on its fingerprint when there is one, else on its
     # address and port, so a host found both on the LAN and by its recent
@@ -161,6 +162,12 @@ module Burl
       RELEASE_WAIT  = 1.second
       RECEIVE_SLICE = 100.milliseconds
 
+      # How long a row outlives its host's goodbye. RFC 6762 §10.1 has a
+      # browser keep a goodbye'd record for one more second, so an announce
+      # that arrives behind the goodbye keeps the row with no gap.
+      # `#snapshot` drops the row once this has passed.
+      GOODBYE_GRACE = 1.second
+
       # The release channel of the listing constructed last in this
       # process. Each new listing waits on it before binding, so re-opening
       # the panel in the frame that closed it never puts two of our sockets
@@ -185,6 +192,9 @@ module Burl
         @mutex = Mutex.new
         @rows = {} of String => Listing::Row
         @answered = Set(String).new
+        # The rows a goodbye has withdrawn, each with when its first
+        # goodbye arrived. An announce takes its row back out.
+        @goodbyes = {} of String => Time::Instant
         @state = Listing::State::Looking
         @look_started = Time.instant.as(Time::Instant?)
         @looked_at = nil.as(Time?)
@@ -208,6 +218,7 @@ module Burl
 
       def snapshot : Listing::Snapshot
         @mutex.synchronize do
+          drop_goodbyes
           progress = @look_started.try { |started| ((Time.instant - started) / @look).clamp(0.0, 1.0) }
           # A goodbye can empty the list between looks, and a late answer
           # can fill it, so these two follow the rows rather than the look.
@@ -319,6 +330,7 @@ module Burl
           end
         end
         @mutex.synchronize do
+          drop_goodbyes
           @rows.each do |key, row|
             next if @answered.includes?(key)
             @rows[key] = copy(row, misses: row.misses + 1)
@@ -359,14 +371,10 @@ module Burl
         @mutex.synchronize do
           existing = @rows[key]?
           if advert.withdrawn?
-            return unless existing
-            if existing.sources.recent?
-              @rows[key] = copy(existing, sources: Listing::Sources::Recent)
-            else
-              @rows.delete(key)
-            end
+            @goodbyes[key] ||= Time.instant if existing
             return
           end
+          @goodbyes.delete(key)
           sources = existing ? existing.sources | Listing::Sources::Lan : Listing::Sources::Lan
           @rows[key] = Listing::Row.new(
             name: advert.display_name,
@@ -378,6 +386,23 @@ module Burl
             last_answered: Time.utc,
           )
           @answered << key
+        end
+      end
+
+      # Withdraws each row whose goodbye is `GOODBYE_GRACE` old. A row that
+      # is also a recent host stays, as a recent row. Called with `@mutex`
+      # held.
+      private def drop_goodbyes : Nil
+        now = Time.instant
+        @goodbyes.reject! do |key, at|
+          next false if now - at < GOODBYE_GRACE
+          row = @rows[key]?
+          if row && row.sources.recent?
+            @rows[key] = copy(row, sources: Listing::Sources::Recent)
+          else
+            @rows.delete(key)
+          end
+          true
         end
       end
 
