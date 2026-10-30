@@ -39,8 +39,16 @@ range in the table below is read as the nearest end of it: an
 file still loads.
 
 A missing file (first run), or one that isn't a JSON object, falls back
-to defaults rather than refuse to start, and the next write replaces it
-with a whole file.
+to defaults rather than refuse to start. A file with a stray comma from
+a hand edit is one of these, and burl keeps its text: before its next
+write it renames the file to `settings.json.bad-` plus the date and time,
+such as `settings.json.bad-20261030-170211`, then writes a fresh
+`settings.json` beside it. Copy your edits back from the `.bad` file. A
+line on stderr names it, and an earlier `.bad` file is never written
+over. When `settings.json` is a symlink, the file it points to is the one
+renamed, and the link points at the fresh file. When the folder can't be
+written, the file can't be renamed, so burl leaves it as it is and your
+change holds until burl closes.
 
 ## The rest of the directory
 
