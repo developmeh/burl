@@ -71,6 +71,13 @@ or over a VPN gets no answer. A virtual LAN such as ZeroTier counts as
 directly attached, and a router that relays mDNS between networks
 passes on questions from every network it relays.
 
+When burl serves on every address (the LAN box, or `--bind=0.0.0.0`)
+and this machine's address changes, as when a laptop joins another Wi-Fi
+network or a dock, burl announces the new address within about 5
+seconds, and open lists elsewhere show the host at it. While this
+machine has no network at all, burl announces nothing, and starts again
+when a network returns.
+
 When serving stops, burl sends a goodbye, and an open "On this network"
 list on another machine drops this host at once. A list on a machine
 that has pulled from this one before keeps it as a recent host instead.

@@ -96,10 +96,13 @@ module Burl
         announce
       end
 
-      def close : Nil
+      # `goodbye: false` is for a host whose address changed: the
+      # responder that replaces it announces the same instance at the new
+      # address, and a goodbye would withdraw that instance.
+      def close(goodbye say_goodbye : Bool = true) : Nil
         @running = false
         if socket = @socket
-          goodbye rescue nil
+          (goodbye rescue nil) if say_goodbye
           socket.close
           @socket = nil
         end

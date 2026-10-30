@@ -146,8 +146,16 @@ assistant: *burl-mcp*(1) offers no tool that merges or resolves.
 	*serve* writes "burl-serve: advertising" and the address to stderr
 	when the announcement starts, or "burl-serve: not advertising:" and
 	the reason when it cannot. With *--bind=0.0.0.0* and no multicast
-	route, it announces nothing and prints neither line. In every case
+	route when it starts, it announces nothing and prints neither line
+	until a route appears. In every case
 	it keeps serving, and clients can still type the address.
+
+	With *--bind=0.0.0.0*, *serve* checks every 5 seconds which address
+	it would announce. When that address changes, as on another Wi-Fi
+	network or a dock, it writes "burl-serve: address changed from" the
+	old address, or "none", "to" the new one, and announces the new
+	address. When the multicast route goes, it stops announcing and
+	writes "burl-serve: not advertising: no route to the mDNS group".
 
 	Ctrl-C (SIGINT) or SIGTERM sends an mDNS goodbye before exiting, so
 	an open Serve panel elsewhere drops the host at once, or keeps it as

@@ -33,6 +33,10 @@
 #      WireGuard interface whose /24 holds C's address, which must not
 #      make C on-link either: a tunnel's subnet is the VPN. The same /24
 #      on veth-b, a broadcast link, does, which is the control.
+#   9. B, serving on all interfaces, follows its address: when it moves,
+#      A lists B at the new one, one row throughout; when B has none, it
+#      stops advertising and goes on serving; when one returns, A lists B
+#      at it (plan 411 slice D2).
 #
 # Run by `checks.burl-discovery-netns` and by `just discovery397`. It
 # refuses rather than skips when the namespaces are unavailable, for the
@@ -355,6 +359,50 @@ inc "$DISCOVER" ask 10.97.0.2 3 >"$OUT/8c-c-ask-control.txt" 2>&1
 check "8c control: the same /24 on veth-b, a broadcast link, and C is answered" \
   grep -q '^answered by 10.97.0.2: http://10.97.0.2:7373' "$OUT/8c-c-ask-control.txt"
 inb ip addr del 10.98.0.5/24 dev veth-b
+stop "$b_pid"
+
+# 9. B serves on all interfaces and its address changes under it, as a
+# laptop's does when it roams to another Wi-Fi network or onto a dock.
+# B re-reads its address every 5 s (`Serve::Host::ADDRESS_POLL`).
+# Removing veth-b's only address takes its 224/4 route with it, so the
+# route is added again with the new address.
+serve b "$OUT/9-b-serve.log" --bind=0.0.0.0 || exit 1
+b_pid=$last_pid
+watch_a 14 >"$OUT/9-a.txt" &
+wa=$!
+sleep 4
+inb ip -batch - <<'BATCH' || exit 1
+addr del 10.97.0.2/24 dev veth-b
+addr add 10.97.0.3/24 dev veth-b
+route add 224.0.0.0/4 dev veth-b
+BATCH
+wait "$wa"
+# The watch's final state: its lines from the last `t=` line on.
+awk '/^t=/ { block = "" } { block = block $0 "\n" } END { printf "%s", block }' \
+  "$OUT/9-a.txt" >"$OUT/9-a-last.txt"
+check "9 A listed B at its first address before the change" grep -q 'http://10.97.0.2:7373 sources=Lan' "$OUT/9-a.txt"
+check "9 A lists B at its new address after the change" grep -q 'http://10.97.0.3:7373 sources=Lan' "$OUT/9-a-last.txt"
+check "9 and no longer at the old one" bash -c "! grep -q 'http://10.97.0.2:' '$OUT/9-a-last.txt'"
+# The row moves: it is never two rows, and never gone in between.
+check "9 B is one row on every line" bash -c "! grep -q 'rows=[2-9]' '$OUT/9-a.txt'"
+check "9 B's row never empties between its two addresses" \
+  awk '/rows=[1-9]/ { seen = 1 } seen && /rows=0/ { bad = 1 } END { exit bad }' "$OUT/9-a.txt"
+check "9 B's log names the change" grep -q 'address changed from 10.97.0.2 to 10.97.0.3' "$OUT/9-b-serve.log"
+
+# 9b. B loses its only address, and with it the route to the group: it
+# stops advertising and goes on serving. A new address brings it back.
+inb ip addr del 10.97.0.3/24 dev veth-b || exit 1
+for _ in $(seq 1 80); do grep -q 'no route to the mDNS group' "$OUT/9-b-serve.log" && break; sleep 0.1; done
+check "9b B says it is not advertising, with no route" grep -q 'not advertising: no route to the mDNS group' "$OUT/9-b-serve.log"
+check "9b and holds no 5353" bash -c "! nsenter --net=/proc/$bpid/ns/net --preserve-credentials ss -lun | grep -q ':5353 '"
+check "9b and its serve is still running" test -e "/proc/$b_pid"
+inb ip -batch - <<'BATCH' || exit 1
+addr add 10.97.0.4/24 dev veth-b
+route add 224.0.0.0/4 dev veth-b
+BATCH
+watch_a 9 >"$OUT/9b-a.txt"
+check "9b with an address again, A lists B at it" grep -q 'http://10.97.0.4:7373 sources=Lan' "$OUT/9b-a.txt"
+check "9b B's log names the return" grep -q 'address changed from none to 10.97.0.4' "$OUT/9-b-serve.log"
 stop "$b_pid"
 
 for f in "$OUT"/[0-9]-*.txt; do echo "--- $(basename "$f")"; cat "$f"; done

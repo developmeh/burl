@@ -1,0 +1,84 @@
+require "./host"
+
+module Burl
+  module Serve
+    # A serve on all interfaces follows its computer's address (plan 411
+    # slice D2). It is kept apart from `host.cr` to keep that file under
+    # the `burl-shape` gate's 500 lines.
+    class Host
+      # How often a serve on all interfaces re-reads its address. A laptop
+      # that roams to another Wi-Fi network or onto a dock is announced at
+      # its new address within this long.
+      ADDRESS_POLL = 5.seconds
+
+      # The address last read for a serve on all interfaces, kept apart
+      # from the advert: a refused advert is nil too, and must not read as
+      # a change at every poll.
+      @followed : String? = nil
+
+      # Re-reads the address every `address_poll` until the host closes.
+      # A serve that had no route at bind, and so started with no advert,
+      # follows too.
+      private def follow_addresses : Nil
+        return unless (bound = @address) && bound.unspecified?
+        spawn do
+          until @closed
+            sleep @address_poll
+            follow_address! unless @closed
+          end
+        end
+      end
+
+      # One step of the loop: read the address again and, when it has
+      # changed, advertise the new one. The old responder closes without a
+      # goodbye: a browser keys its row on the fingerprint, and a goodbye
+      # arriving after the new announcement would remove the row the
+      # announcement just moved. The announcement's A record carries the
+      # cache-flush bit, which tells other mDNS caches to drop the old
+      # address (RFC 6762 §10.2). With no address at all (no route to the
+      # group), the responder closes with a goodbye, and nothing is
+      # advertised until a route returns. That goodbye usually cannot
+      # leave the machine: removing an interface's last address removes
+      # its multicast route too (measured 2026-10-30), so other lists mark
+      # this host not answering after two missed looks.
+      def follow_address! : Nil
+        bound = @address
+        return unless bound && bound.unspecified?
+        was = @followed
+        now = @source_address.call
+        return if now == was
+        @followed = now
+        if responder = @responder
+          @responder = nil
+          responder.close(goodbye: now.nil?)
+        end
+        @advert = now ? advert_at(now, bound.port) : nil
+        if now
+          log("address changed from #{was || "none"} to #{now}")
+          advertise
+        else
+          log("not advertising: no route to the mDNS group")
+        end
+      end
+
+      private def advert_for(bound : Socket::IPAddress) : Discovery::Advert?
+        return nil if bound.loopback?
+        address = bound.unspecified? ? (@followed = @source_address.call) : bound.address
+        return nil unless address
+        advert_at(address, bound.port)
+      end
+
+      private def advert_at(address : String, port : Int32) : Discovery::Advert?
+        Discovery::Advert.serving(
+          notebook: File.basename(@database.path, ".burl"),
+          hostname: System.hostname,
+          fingerprint: @host_key.fingerprint,
+          port: port.to_u16,
+          address: address)
+      rescue ex : Discovery::Refused
+        log("not advertising: #{ex.message}")
+        nil
+      end
+    end
+  end
+end
