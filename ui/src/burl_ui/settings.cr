@@ -276,44 +276,39 @@ module Burl
       MIN_IMAGE_SCALE_PERCENT     =  10
       MAX_IMAGE_SCALE_PERCENT     = 100
 
-      # How far one press of `image-scale-increase` / `-decrease`
-      # (app_actions.cr) moves it.
+      # How far one press moves the thumbnail scale, from the panel's
+      # spinner (`SETTINGS_ROW_IMAGE_SCALE`) and from the
+      # `image-scale-increase` / `-decrease` verbs alike: both go through
+      # `.image_scale_step`, so they cannot disagree about what one press
+      # means (Paul's ruling on #467: the spinner moves to ten, not the
+      # keyboard to one).
       #
       # Ten, rather than the 1 every other numeric setting steps by, and
       # the reason is the range: `tab_size` spans eight values and this
-      # spans ninety-one, so a verb stepping by 1 would need fifty
-      # presses to halve a thumbnail. A percentage is also the one
-      # number in this file nobody wants to the unit -- "half size" is a
-      # decision somebody makes and "63%" is not.
+      # spans ninety-one, so a step of 1 would need fifty presses to halve
+      # a thumbnail. A percentage is also the one number in this file
+      # nobody wants to the unit -- "half size" is a decision somebody
+      # makes and "63%" is not.
       #
-      # **This constant is the keyboard's step and only the keyboard's.**
-      # It was written while the panel row was still hypothetical, and
-      # claimed the row would "inherit the same step, so the spinner and
-      # the keyboard cannot end up disagreeing about what one press
-      # means". The row exists now (`SETTINGS_ROW_IMAGE_SCALE`) and that
-      # is not what happens: a `Raygui.spinner`'s arrows move its value
-      # by raygui's own increment, which this constant does not reach.
-      # What the two surfaces *do* share is the committing method and
-      # the clamp -- `#set_image_scale_percent!` -- so they cannot
-      # disagree about which values are legal, only about how far one
-      # press travels.
-      #
-      # **Paul has since decided they should match, with the spinner
-      # moving to ten rather than the keyboard to one -- that is #467.**
-      # It is not done here because the obvious implementation
-      # (translate raygui's delta into a ten) is correct only if an
-      # arrow press is the only thing that can change the spinner's
-      # value, and that is a property of *raygui* rather than of burl.
-      # burl's six spinner call sites all pass `editMode: false` and
-      # never use the return that would toggle it, which is checkable
-      # here; what raygui does with that is not, from a worktree where
-      # `ui/lib` is not vendored. #467 carries the xdotool pass that
-      # settles it, plus the open question of what an arrow should do
-      # from an off-grid value.
-      #
-      # So this says what is verifiable and stops, which is the whole
-      # reason the sentence it replaced went stale.
+      # raygui's spinner arrows move by 1, and the row turns that one into
+      # this step. That is sound because an arrow press is the only thing
+      # that can change the spinner: burl passes `editMode: false` and
+      # never takes up raygui's request to edit, so a click on the value
+      # box and typing change nothing (measured on a real display,
+      # 2026-10-18, on BUG 467).
       IMAGE_SCALE_STEP_PERCENT = 10
+
+      # The scale one press up (`up`) or down moves `from` to: the next
+      # multiple of `IMAGE_SCALE_STEP_PERCENT` in that direction, so an
+      # off-grid value snaps to the grid (55 goes up to 60 and down to 50)
+      # and an on-grid one moves by a whole step (50 to 60 or 40), within
+      # the range. A hand-edited `settings.json` is how a value gets off
+      # the grid (burl-fb's ruling on #467, 2026-10-18).
+      def self.image_scale_step(from : Int32, up : Bool) : Int32
+        step = IMAGE_SCALE_STEP_PERCENT
+        to = up ? (from // step + 1) * step : ((from - 1) // step) * step
+        to.clamp(MIN_IMAGE_SCALE_PERCENT, MAX_IMAGE_SCALE_PERCENT)
+      end
 
       # Whether the body editor checks spelling (ADR-0022, ticket #117).
       #
@@ -1443,10 +1438,13 @@ module Burl
         @idle_fps = fps.clamp(MIN_IDLE_FPS, MAX_IDLE_FPS)
       end
 
-      # #261's thumbnail scale, clamped in the setter for the reason
-      # every other number here is: the panel row is a `Raygui.spinner`
-      # (`SETTINGS_ROW_IMAGE_SCALE`), and a spinner hands back whatever
-      # was typed into it.
+      # #261's thumbnail scale, clamped in the setter although no caller
+      # needs it today: raygui's spinner clamps its own value to the
+      # range, typing cannot reach it (`IMAGE_SCALE_STEP_PERCENT`), and
+      # `.image_scale_step` clamps too. The guard that matters is
+      # `#image_scale_percent_clamped`, because a hand-edited
+      # `settings.json` is read straight onto the property and never
+      # passes through here.
       def set_image_scale_percent!(percent : Int32) : Nil
         @image_scale_percent = percent.clamp(MIN_IMAGE_SCALE_PERCENT, MAX_IMAGE_SCALE_PERCENT)
       end

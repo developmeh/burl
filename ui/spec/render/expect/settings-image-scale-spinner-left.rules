@@ -1,0 +1,4 @@
+# #467: the spinner's left arrow from an off-grid 55 snaps down to 50.
+# raygui alone would give 54; flipping the direction would give 60.
+mode Settings
+setting image_scale_percent 50

@@ -1,0 +1,5 @@
+# #467: the spinner's right arrow from an off-grid 55 snaps up to 60,
+# the next ten (burl-fb's ruling, 2026-10-18). raygui alone would
+# give 56; flipping the direction would give 50.
+mode Settings
+setting image_scale_percent 60

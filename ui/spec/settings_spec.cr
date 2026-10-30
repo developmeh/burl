@@ -404,6 +404,27 @@ describe Burl::UI::Settings do
     end
   end
 
+  # #467: the one step the panel's spinner and the two verbs both take
+  # (burl-fb's ruling, 2026-10-18).
+  it "steps the image scale by ten from a value on the grid" do
+    Burl::UI::Settings.image_scale_step(50, true).should eq(60)
+    Burl::UI::Settings.image_scale_step(50, false).should eq(40)
+  end
+
+  it "snaps an off-grid image scale to the next ten in the direction pressed" do
+    Burl::UI::Settings.image_scale_step(55, true).should eq(60)
+    Burl::UI::Settings.image_scale_step(55, false).should eq(50)
+    Burl::UI::Settings.image_scale_step(51, true).should eq(60)
+    Burl::UI::Settings.image_scale_step(59, false).should eq(50)
+  end
+
+  it "keeps a stepped image scale inside its range" do
+    Burl::UI::Settings.image_scale_step(100, true).should eq(100)
+    Burl::UI::Settings.image_scale_step(95, true).should eq(100)
+    Burl::UI::Settings.image_scale_step(10, false).should eq(10)
+    Burl::UI::Settings.image_scale_step(15, false).should eq(10)
+  end
+
   # The upgrade path every field added since `font_size` has needed: no
   # `settings.json` on disk holds this key, and `JSON::Serializable`
   # raises on a missing key unless the instance variable has a default.
