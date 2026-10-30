@@ -229,13 +229,16 @@ esac
 # directory marked by `$out_stamp` as this harness's own: OUT_DIR is the
 # caller's argument (`just render <dir>`), and pictures already in a
 # folder of theirs are not the harness's to delete. The stamp goes only
-# on a directory with nothing in it but dotfiles. A folder that already
-# holds a file of any kind is never stamped and never pruned, however
+# on a directory with nothing in it at all, dotfiles included: a folder
+# holding only a `.hidden` or a `.DS_Store` is still somebody's. A folder
+# that already holds anything is never stamped and never pruned, however
 # many runs land in it, so a picture saved there later is safe too
-# (harness-selftest.sh's `foreign` and `othersonly` cases run twice).
+# (harness-selftest.sh's `foreign`, `othersonly` and `dotonly` cases run
+# twice).
 out_stamp="$OUT_DIR/.burl-render-out"
 out_is_empty=1
-for out_file in "$OUT_DIR"/*; do
+for out_file in "$OUT_DIR"/* "$OUT_DIR"/.*; do
+  case "${out_file##*/}" in .|..) continue ;; esac
   { [ -e "$out_file" ] || [ -L "$out_file" ]; } && { out_is_empty=0; break; }
 done
 if [ ! -f "$out_stamp" ]; then
@@ -407,6 +410,21 @@ while IFS=$'\t' read -r name script frames window || [ -n "${name:-}" ]; do
   actual="$OUT_DIR/$name.png"
   manifest="$OUT_DIR/$name.json"
 
+  # `<name>.diff.png` is where a failing scenario's diff image goes, so a
+  # scenario named `x.diff` would take scenario `x`'s diff as its own
+  # frame: the delete below would remove it, and the render would
+  # overwrite it. So the name is refused ahead of that delete, which
+  # leaves `x.diff.png` alone and still clears the refused name's own
+  # manifest and log for the region sweep.
+  case "$name" in
+    *.diff)
+      rm -f "$manifest" "$OUT_DIR/$name.log"
+      echo "FAIL $name: a scenario name may not end in .diff, because $name.png is where scenario ${name%.diff}'s diff image goes"
+      failed=$((failed + 1))
+      continue
+      ;;
+  esac
+
   # #422: last run's outputs go first, ahead of every refusal below. The
   # checks after the render read `$actual` and `$manifest` by name and
   # accept any nonempty file, so in a reused output directory a capture
@@ -576,7 +594,13 @@ while IFS=$'\t' read -r name script frames window || [ -n "${name:-}" ]; do
   seed_bytes="$(LC_ALL=C; echo "${#seed_sql}")"
   seed_limit=$((131072 - 18)) # `BURL_UI_SEED_SQL=` (17) and the NUL
   if [ "$seed_bytes" -gt "$seed_limit" ]; then
-    echo "FAIL $name: seed is $seed_bytes bytes, over the $seed_limit an environment string can carry ($SEED_DIR/$name.sql)"
+    # A seed of non-ASCII text is shorter in characters than in bytes,
+    # and characters are what an editor counts, so the line gives both
+    # when they differ. In the C locale they never differ, which is how
+    # harness-selftest.sh's `mbseed` case sees that this ran in UTF-8.
+    seed_size="$seed_bytes bytes"
+    [ "${#seed_sql}" = "$seed_bytes" ] || seed_size="$seed_size (${#seed_sql} characters)"
+    echo "FAIL $name: seed is $seed_size, over the $seed_limit an environment string can carry ($SEED_DIR/$name.sql)"
     failed=$((failed + 1))
     continue
   fi

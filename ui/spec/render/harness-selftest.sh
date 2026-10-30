@@ -17,7 +17,10 @@
 # refused. The stale-output case runs the harness twice into one output
 # directory, which is the shape #422 was. Every refusing case also starts
 # from an earlier run's PNG, manifest and log, and fails if the refusal
-# leaves any of them for the region sweep to read.
+# leaves any of them for the region sweep to read. The planted log can
+# only survive a refusal made before burl-ui launches, because the launch
+# rewrites the log: `norules`, the seed, script and fixture refusals,
+# `untitledseed` and `x.diff` are the cases that see a log left behind.
 #
 # What this does NOT cover, said here so nobody reads it as covered:
 # the wrapper refusals in ui/flake-module.nix (`update-render-golden`
@@ -165,7 +168,11 @@ head -c 131054 /dev/zero | tr '\0' 'x' >"$work/seed/bigseed-under.sql"
 # counted in bytes: 65527 of them are exactly 131054 bytes, and one ASCII
 # byte more is over. Counted in characters the over seed is 65528, under
 # the limit, and would run. They run under a UTF-8 locale, because in the
-# C locale bash counts bytes either way and the case could not fail.
+# C locale bash counts bytes either way and the case could not fail. The
+# probe below checks this shell's locale; the harness's own is checked by
+# `mbseed` asserting "(65528 characters)", which its refusal prints only
+# when characters and bytes differ, so a harness run in the C locale
+# fails the case.
 yes é | head -n 65527 | tr -d '\n' >"$work/seed/mbseed-under.sql"
 { cat "$work/seed/mbseed-under.sql"; printf x; } >"$work/seed/mbseed.sql"
 mb_locale=C.UTF-8
@@ -234,12 +241,25 @@ expect norules 1 "FAIL norules: no .rules at $work/expect/norules.rules"
 expect bigseed 1 "FAIL bigseed: seed is 131055 bytes, over the 131054"
 expect bigseed-under 0 "1 render scenario(s) passed"
 run_lc="$mb_locale"
-expect mbseed 1 "FAIL mbseed: seed is 131055 bytes, over the 131054"
+expect mbseed 1 "FAIL mbseed: seed is 131055 bytes (65528 characters), over the 131054"
 expect mbseed-under 0 "1 render scenario(s) passed"
 run_lc=""
 expect noscript 1 "FAIL noscript: no script column" ""
 expect untitledseed 1 "FAIL untitledseed: .untitled launches with no file, so it cannot be combined with: untitledseed.sql"
 expect shaderlog 0 "1 render scenario(s) passed"
+# `x.diff.png` is scenario x's diff image, so the name is refused, and
+# the refusal must leave that image alone while clearing x.diff's own
+# manifest and log. So `expect`, which wants all three gone, does not fit.
+d="$work/out-x.diff"
+mkdir -p "$d" && for f in "$d/x.diff.png" "$d/x.diff.json" "$d/x.diff.log"; do echo "$stale_mark" >"$f"; done
+if ! run x.diff "$d" && grep -qF "FAIL x.diff: a scenario name may not end in .diff" "$work/x.diff.log" \
+   && [ -f "$d/x.diff.png" ] && [ ! -e "$d/x.diff.json" ] && [ ! -e "$d/x.diff.log" ]; then
+  echo "ok   case x.diff: refused, kept x's diff image and cleared x.diff's manifest and log"
+else
+  echo "FAIL case x.diff: left in $d:" "$(ls -A "$d" 2>/dev/null | tr '\n' ' ')"
+  failures=$((failures + 1))
+  sed 's/^/    /' "$work/x.diff.log"
+fi
 
 # Plan 418 slice 1b: `%FIXTURE:<dir>/<file>%` copies the folder whole and
 # writable; a flat token is unchanged; a missing folder, a missing file
@@ -321,6 +341,17 @@ if run ok "$d" && cp "$fix/drawn.png" "$d/saved.png" && run ok "$d" \
   echo "ok   case othersonly: a folder of other files kept the saved.png put there between two runs"
 else
   echo "FAIL case othersonly: left in $d:" "$(ls -A "$d" 2>/dev/null | tr '\n' ' ')"
+  failures=$((failures + 1))
+  sed 's/^/    /' "$work/ok.log"
+fi
+# The same for a folder holding only a dotfile.
+d="$work/out-dotonly"
+mkdir -p "$d" && echo keep >"$d/.hidden"
+if run ok "$d" && cp "$fix/drawn.png" "$d/saved.png" && run ok "$d" \
+   && [ -f "$d/saved.png" ] && [ -f "$d/.hidden" ] && [ ! -e "$d/.burl-render-out" ]; then
+  echo "ok   case dotonly: a folder holding only .hidden kept the saved.png put there between two runs"
+else
+  echo "FAIL case dotonly: left in $d:" "$(ls -A "$d" 2>/dev/null | tr '\n' ' ')"
   failures=$((failures + 1))
   sed 's/^/    /' "$work/ok.log"
 fi
