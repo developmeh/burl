@@ -1127,36 +1127,43 @@ module Burl
       # -- is moved aside by `.move_aside` before the whole object is
       # written, so the person's text is never written over.
       #
+      # The read, the merge and the write happen under `.locked`, so a
+      # second burl saving at the same moment reads this one's file
+      # rather than the one before it, and both burls' keys land.
+      #
       # A write that fails returns false, says why on stderr, and changes
       # nothing in memory: the person's choice stays in effect for this
       # session, and the next save tries the same keys again. The usual
       # cause is a settings.json that home-manager links into the
-      # read-only nix store. Callers ignore the result; a failed write is
-      # not worth stopping a click for.
+      # read-only nix store; another is a second burl holding the lock
+      # for longer than `LOCK_WAIT`. Callers ignore the result; a failed
+      # write is not worth stopping a click for.
       def save(path : String = self.class.default_path) : Bool
         dir = File.dirname(path)
         Dir.mkdir_p(dir) unless Dir.exists?(dir)
         fields = JSON.parse(to_json).as_h
         changed = changed_keys(fields)
-        stored = stored_fields(path)
-        if stored
-          merged = stored.dup
-          changed.each do |key|
-            if value = fields[key]?
-              merged[key] = value
-            else
-              merged.delete(key)
+        self.class.locked(path) do
+          stored = stored_fields(path)
+          if stored
+            merged = stored.dup
+            changed.each do |key|
+              if value = fields[key]?
+                merged[key] = value
+              else
+                merged.delete(key)
+              end
             end
+            # Compared as text: `JSON::Any` calls 16 and 16.0 equal, and a
+            # person who chose 16 over a refused 16.0 must still get a write.
+            text = merged.to_json
+            self.class.replace(path, text) unless text == stored.to_json
+          elsif File.exists?(path)
+            target, mode = self.class.move_aside(path)
+            self.class.replace(target, to_json, mode)
+          else
+            self.class.replace(path, to_json)
           end
-          # Compared as text: `JSON::Any` calls 16 and 16.0 equal, and a
-          # person who chose 16 over a refused 16.0 must still get a write.
-          text = merged.to_json
-          self.class.replace(path, text) unless text == stored.to_json
-        elsif File.exists?(path)
-          target, mode = self.class.move_aside(path)
-          self.class.replace(target, to_json, mode)
-        else
-          self.class.replace(path, to_json)
         end
         @loaded = fields
         true
@@ -1234,12 +1241,13 @@ module Burl
       # name that is taken gets `-2`, `-3` and so on (Paul's ruling on
       # plan 285's SETTINGBADJSON, 2026-10-30).
       #
-      # The file is read again here rather than trusting `#save`'s read:
-      # a second burl may have moved it aside and written a fresh one
-      # since. A file that now parses is not moved, and the answer is
-      # `{path, nil}`, the plain write. A file that cannot be read raises,
-      # refusing the save, because moving it aside would call it
-      # something it may not be.
+      # The file is read again here rather than trusting `#save`'s read.
+      # `.locked` keeps another burl from writing in between, but not a
+      # burl built before that lock, which may have moved the file aside
+      # and written a fresh one since. A file that now parses is not
+      # moved, and the answer is `{path, nil}`, the plain write. A file
+      # that cannot be read raises, refusing the save, because moving it
+      # aside would call it something it may not be.
       #
       # A file or directory that refuses the move refuses the whole save:
       # writing the fresh file in place, as `.replace` does in a read-only
@@ -1804,3 +1812,5 @@ module Burl
     end
   end
 end
+
+require "./settings_lock"

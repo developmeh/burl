@@ -47,6 +47,12 @@ private def with_sb_dir(&)
   end
 end
 
+# Every file in `dir` but the lock a save takes (`Settings.locked`),
+# which is left in place, empty, by design.
+private def sb_files(dir : String) : Array(String)
+  Dir.children(dir) - [".settings.json.lock"]
+end
+
 # The .bad files in `dir`, sorted by name.
 private def sb_bad_files(dir : String) : Array(String)
   Dir.children(dir).select(&.starts_with?("settings.json.bad-")).sort
@@ -256,7 +262,7 @@ describe "Burl::UI::Settings, a settings.json that is not JSON" do
       settings.save(path).should be_false
       File.chmod(path, 0o644)
       File.read(path).should eq(%({"font_size":12}))
-      Dir.children(dir).should eq(["settings.json"])
+      sb_files(dir).should eq(["settings.json"])
     end
   end
 
@@ -269,7 +275,7 @@ describe "Burl::UI::Settings, a settings.json that is not JSON" do
       settings.increase_font!
       settings.save(path).should be_false
       File.read(path).should eq(SB_BROKEN)
-      Dir.children(dir).should eq(["settings.json"])
+      sb_files(dir).should eq(["settings.json"])
     end
   end
 end
@@ -287,7 +293,7 @@ describe "Burl::UI::Settings, a settings.json that parses" do
         settings = Burl::UI::Settings.load(path)
         settings.increase_font!
         settings.save(path).should be_true
-        Dir.children(dir).should eq(["settings.json"])
+        sb_files(dir).should eq(["settings.json"])
         Burl::UI::Settings.load(path).font_size.should eq(13)
       end
     end
