@@ -118,30 +118,31 @@ async function readWithin($: EngineInterface) {
   await Promise.race([refresh($), $.clock.sleep(READ_WAIT_MS)])
 }
 
-// The seat's own entry in `~/.claude/sessions`, found by its session id:
-// a mod is told no pid, and that file is where Claude Code writes it. A
-// killed session leaves its file behind, so more than one may carry the id;
-// only the one whose pid is alive with that start time is this seat.
+// This seat's own pid and start time. A mod is told no pid, and `$.fs` runs
+// in the claude process, so /proc/self is this seat. The session id cannot
+// find it: `claude --resume <id>` keeps the id, and claude lets a second
+// process resume an id that is still live, so two live entries in
+// `~/.claude/sessions` can carry it (BUG SEATRESUME, plan 836). The entry
+// for this pid must still name this session and start time, so a read that
+// was not claude's own publishes nothing.
 async function ownSession($: EngineInterface, home: string, sessionId: string) {
-  for (const entry of await $.fs.list(sessionsDir(home))) {
-    if (!entry.name.endsWith('.json')) continue
-    try {
-      const session = JSON.parse(await $.fs.read(`${sessionsDir(home)}/${entry.name}`)) as {
-        pid?: unknown
-        sessionId?: unknown
-        procStart?: unknown
-      }
-      if (session.sessionId !== sessionId || typeof session.pid !== 'number') continue
-      const procStart = String(session.procStart)
-      if (startTimeOf(await $.fs.read(`/proc/${session.pid}/stat`)) === procStart) {
-        return { pid: session.pid, procStart }
-      }
-    } catch {
-      // Another session's file mid-write, or a dead pid with no /proc entry.
+  try {
+    const stat = await $.fs.read('/proc/self/stat')
+    const pid = Number(stat.slice(0, stat.indexOf(' ')))
+    const procStart = startTimeOf(stat)
+    if (!Number.isInteger(pid) || pid <= 0 || procStart === null) return null
+    const session = JSON.parse(await $.fs.read(`${sessionsDir(home)}/${pid}.json`)) as {
+      sessionId?: unknown
+      procStart?: unknown
     }
-  }
+    if (session.sessionId !== sessionId || String(session.procStart) !== procStart) return null
 
-  return null
+    return { pid, procStart }
+  } catch {
+    // No sessions file for this pid, or one caught mid-write; the next tick
+    // tries again.
+    return null
+  }
 }
 
 // Writes this seat's per-pid file. Called at start, on every bind, and on a

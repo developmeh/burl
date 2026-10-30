@@ -60,18 +60,27 @@ const stat = (pid: number, start: string) =>
   `${pid} (claude) S 1 ${pid} ${pid} 0 -1 4194560 1 2 3 4 5 6 7 8 20 0 12 0 ${start} 999 99`
 
 // The rest of the engine the mod calls: its own sessions file and /proc
-// entry, the status line and the files it writes, each recorded for the
-// test to read. `sessionFiles` adds other sessions' files, each `{ pid,
-// sessionId, procStart }`, with no /proc entry: dead sessions.
-function stubEngine(on: On, env: Record<string, string> = {}, sessionFiles: object[] = []) {
+// entries (`/proc/self` is PID), the status line and the files it writes,
+// each recorded for the test to read. `sessionFiles` adds other sessions'
+// files, each `{ pid, sessionId, procStart }`, with no /proc entry (dead
+// sessions) unless it says `live: true`. `files` is returned so a test can
+// change the disk before the session starts.
+type SessionFile = { pid: number; sessionId: string; procStart: string; live?: true }
+
+function stubEngine(on: On, env: Record<string, string> = {}, sessionFiles: SessionFile[] = []) {
   const statuses: (string | undefined)[] = []
   const written: Record<string, string> = {}
   const sessions = `${HOME}/.claude/sessions`
   const files: Record<string, string> = {
     [`/proc/${PID}/stat`]: stat(PID, '216666348'),
+    '/proc/self/stat': stat(PID, '216666348'),
   }
-  for (const session of [...sessionFiles, { pid: PID, sessionId: 'session-1', procStart: '216666348' }]) {
-    files[`${sessions}/${(session as { pid: number }).pid}.json`] = JSON.stringify(session)
+  for (const { live, ...session } of [
+    ...sessionFiles,
+    { pid: PID, sessionId: 'session-1', procStart: '216666348' } as SessionFile,
+  ]) {
+    files[`${sessions}/${session.pid}.json`] = JSON.stringify(session)
+    if (live) files[`/proc/${session.pid}/stat`] = stat(session.pid, session.procStart)
   }
   mock.env(on, { HOME, ...env })
   on('session.start', (_, e) => ({ cwd: e.cwd }))
@@ -98,7 +107,7 @@ function stubEngine(on: On, env: Record<string, string> = {}, sessionFiles: obje
     return { value: undefined }
   })
 
-  return { statuses, written, last: () => statuses.at(-1) }
+  return { statuses, written, files, last: () => statuses.at(-1) }
 }
 
 const SCRATCH: Record<number, Note> = {
@@ -350,6 +359,65 @@ test("the seat file is written for the live pid, not a dead session's file with 
   stubBurl(on, structuredClone(SCRATCH))
   const engine = stubEngine(on, {}, [{ pid: 1111, sessionId: 'session-1', procStart: '1' }])
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+
+  expect(Object.keys(engine.written)).toEqual([`${HOME}/.claude/burl-mod/seats/${PID}.json`])
+})
+
+// BUG SEATRESUME (plan 836): `claude --resume <id>` keeps the id, so a
+// second live process can carry this seat's session id. Its entry is
+// listed first here, the order in which a search by id would take it.
+test('a seat resumed on an id another live process holds publishes under its own pid only', async ($, on) => {
+  mock.clock(on, { now: START })
+  stubBurl(on, structuredClone(SCRATCH))
+  const engine = stubEngine(on, {}, [{ pid: 1111, sessionId: 'session-1', procStart: '1', live: true }])
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+
+  expect(Object.keys(engine.written)).toEqual([`${HOME}/.claude/burl-mod/seats/${PID}.json`])
+  const seat = JSON.parse(engine.written[`${HOME}/.claude/burl-mod/seats/${PID}.json`] ?? 'null')
+  expect(seat).toMatchObject({ pid: PID, procStart: '216666348', sessionId: 'session-1', binding: null })
+})
+
+test('a seat whose own sessions entry names another session publishes nothing', async ($, on) => {
+  mock.clock(on, { now: START })
+  stubBurl(on, structuredClone(SCRATCH))
+  const engine = stubEngine(on)
+  engine.files[`${HOME}/.claude/sessions/${PID}.json`] = JSON.stringify({
+    pid: PID,
+    sessionId: 'session-other',
+    procStart: '216666348',
+  })
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+
+  expect(engine.written).toEqual({})
+})
+
+// A sessions file left by a dead claude whose pid this one reused can carry
+// this session's id (a resume keeps it) with the dead process's start time.
+test('a seat whose own sessions entry has another start time publishes nothing', async ($, on) => {
+  mock.clock(on, { now: START })
+  stubBurl(on, structuredClone(SCRATCH))
+  const engine = stubEngine(on)
+  engine.files[`${HOME}/.claude/sessions/${PID}.json`] = JSON.stringify({
+    pid: PID,
+    sessionId: 'session-1',
+    procStart: '1',
+  })
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+
+  expect(engine.written).toEqual({})
+})
+
+test('a seat that could not publish at start publishes on the tick after its sessions entry names it', async ($, on) => {
+  const clock = mock.clock(on, { now: START })
+  stubBurl(on, structuredClone(SCRATCH))
+  const engine = stubEngine(on)
+  const own = `${HOME}/.claude/sessions/${PID}.json`
+  engine.files[own] = JSON.stringify({ pid: PID, sessionId: 'session-other', procStart: '216666348' })
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  expect(engine.written).toEqual({})
+
+  engine.files[own] = JSON.stringify({ pid: PID, sessionId: 'session-1', procStart: '216666348' })
+  await clock.advance(10_000)
 
   expect(Object.keys(engine.written)).toEqual([`${HOME}/.claude/burl-mod/seats/${PID}.json`])
 })
