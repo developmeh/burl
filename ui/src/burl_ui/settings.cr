@@ -1123,6 +1123,10 @@ module Burl
       # except the window state. When the file is missing or is not a
       # JSON object, the whole object is written.
       #
+      # A file that is not a JSON object -- a hand edit with a stray comma
+      # -- is moved aside by `.move_aside` before the whole object is
+      # written, so the person's text is never written over.
+      #
       # A write that fails returns false, says why on stderr, and changes
       # nothing in memory: the person's choice stays in effect for this
       # session, and the next save tries the same keys again. The usual
@@ -1148,6 +1152,9 @@ module Burl
           # person who chose 16 over a refused 16.0 must still get a write.
           text = merged.to_json
           self.class.replace(path, text) unless text == stored.to_json
+        elsif File.exists?(path)
+          target, mode = self.class.move_aside(path)
+          self.class.replace(target, to_json, mode)
         else
           self.class.replace(path, to_json)
         end
@@ -1189,11 +1196,14 @@ module Burl
       # A kill between writing the temporary and the rename leaves the
       # temporary behind; the `ensure` cleans up only a write that
       # raised.
-      protected def self.replace(path : String, text : String) : Nil
+      #
+      # `mode` is for a target `.move_aside` has just moved away, so the
+      # fresh file keeps the mode the old one had.
+      protected def self.replace(path : String, text : String, mode : File::Permissions? = nil) : Nil
         target = File.exists?(path) ? File.realpath(path) : path
-        mode = File.info?(target).try(&.permissions)
-        if mode && !File::Info.writable?(target)
-          raise File::AccessDeniedError.new("#{target} is not writable", file: target)
+        if existing = File.info?(target).try(&.permissions)
+          raise File::AccessDeniedError.new("#{target} is not writable", file: target) unless File::Info.writable?(target)
+          mode = existing
         end
         temp = File.join(File.dirname(target),
           ".#{File.basename(target)}.#{Process.pid}.#{Random::Secure.hex(4)}.tmp")
@@ -1209,11 +1219,72 @@ module Burl
         rescue ex : File::AccessDeniedError
           # Only a temporary that could not be created falls back; a
           # refused rename, or a target that does not exist yet, raises.
-          raise ex if mode.nil? || File.exists?(temp)
+          raise ex if existing.nil? || File.exists?(temp)
           File.open(target, "w") { |file| write_text(file, text) }
         ensure
           File.delete?(temp)
         end
+      end
+
+      # Moves the file `path` resolves to, which is not a JSON object, to
+      # `<name>.bad-<time>` beside it, and answers the resolved path and
+      # its mode for `.replace` to write the fresh file with. For a
+      # symlinked settings.json the target moves and the link stays, so
+      # the link points at the fresh file. The time sorts as text, and a
+      # name that is taken gets `-2`, `-3` and so on (Paul's ruling on
+      # plan 285's SETTINGBADJSON, 2026-10-30).
+      #
+      # The file is read again here rather than trusting `#save`'s read:
+      # a second burl may have moved it aside and written a fresh one
+      # since. A file that now parses is not moved, and the answer is
+      # `{path, nil}`, the plain write. A file that cannot be read raises,
+      # refusing the save, because moving it aside would call it
+      # something it may not be.
+      #
+      # A file or directory that refuses the move refuses the whole save:
+      # writing the fresh file in place, as `.replace` does in a read-only
+      # directory, would destroy the text this exists to keep.
+      protected def self.move_aside(path : String) : {String, File::Permissions?}
+        target = File.realpath(path)
+        return {path, nil} if parse_object(File.read(target))
+        mode = File.info(target).permissions
+        bad = "#{target}.bad-#{bad_name_time.to_s("%Y%m%d-%H%M%S")}"
+        begin
+          raise File::AccessDeniedError.new("not writable", file: target) unless File::Info.writable?(target)
+          bad = link_aside(target, bad)
+          File.delete(target)
+        rescue ex : File::Error
+          reason = ex.os_error.try(&.message) || ex.message
+          raise File::Error.new("it is not a JSON object, and moving it aside to #{bad} failed: #{reason}", file: target)
+        end
+        STDERR.puts "burl: #{target} is not a JSON object, so it was moved to #{bad} " \
+                    "and a fresh one is written in its place; copy your edits back from there"
+        {target, mode}
+      end
+
+      # A hard link, then `.move_aside` deletes the old name: link(2)
+      # refuses a name that exists, where rename(2) would replace it. Two
+      # burls moving the same file in the same second would otherwise
+      # let the second rename the first's fresh file over the .bad file,
+      # the only copy of the person's text (burl-support's break pass on
+      # SETTINGBADJSON). A dangling symlink at a name counts as taken.
+      private def self.link_aside(target : String, base : String) : String
+        name = base
+        taken = 1
+        loop do
+          begin
+            File.link(target, name)
+            return name
+          rescue File::AlreadyExistsError
+            taken += 1
+            name = "#{base}-#{taken}"
+          end
+        end
+      end
+
+      # One method, so `settings_bad_json_spec.cr` can fix the time.
+      protected def self.bad_name_time : Time
+        Time.local
       end
 
       # One method so `settings_atomic_spec.cr` can stop a write halfway,
