@@ -2,6 +2,7 @@ import { expect, mock, test, type TestBody } from 'claude-code/testing'
 import type { On } from 'claude-code'
 
 import { formatClock } from '../hooks/todo'
+import { HookWindow } from './hook-window'
 
 const HOME = '/home/t'
 const PID = 4242
@@ -40,9 +41,11 @@ function listOf(lines: { text: string; done: boolean }[], args: Record<string, u
 // burl_task_list and burl_ancestors from `notes`, and refuses an unknown
 // id the way the real server does ("No note with id N", isError). `hold`
 // keeps every later request (or one tool's) unanswered until `release`;
-// `failOnce` answers a tool's next call with isError.
+// `failOnce` answers a tool's next call with isError. Each call is reported to
+// `hookWindow`, which lists the ones sent after their hook returned.
 function stubBurl(on: On, notes: Record<number, Note>) {
   const sent: { tool: string; args: Record<string, unknown> }[] = []
+  const hookWindow = new HookWindow()
   let isHolding = false
   let refusal: string | null = null
   // A tool whose calls wait for `release` while every other call is answered.
@@ -51,6 +54,7 @@ function stubBurl(on: On, notes: Record<number, Note>) {
   let waiting: (() => void)[] = []
   on('mcp.call', async (_, e) => {
     sent.push({ tool: e.tool, args: e.args })
+    hookWindow.arrived(e.tool)
     if (isHolding || e.tool === heldTool) await new Promise<void>(resolve => waiting.push(resolve))
     if (refusal !== null) throw new Error(refusal)
     if (failing.delete(e.tool)) {
@@ -87,6 +91,7 @@ function stubBurl(on: On, notes: Record<number, Note>) {
 
   return {
     sent,
+    hookWindow,
     refuse: (text: string) => {
       refusal = text
     },
@@ -311,9 +316,14 @@ test('bind_todo off unbinds and clears the status line', async ($, on) => {
 })
 
 // The end of a main-loop turn, as the engine raises it; the mod reads the
-// count there.
-async function endTurn($: Parameters<TestBody>[0], clock: ReturnType<typeof mock.clock>) {
-  const ended = $.turn.complete({ answer: '', durationMs: 1, isAborted: false, turnId: 't' } as never)
+// count there. `within`, when given, is the HookWindow the dispatch is
+// raised through.
+async function endTurn(
+  $: Parameters<TestBody>[0],
+  clock: ReturnType<typeof mock.clock>,
+  within: HookWindow['within'] = dispatch => dispatch(),
+) {
+  const ended = within(() => $.turn.complete({ answer: '', durationMs: 1, isAborted: false, turnId: 't' } as never))
   // The hook waits at most 3 s on the mock clock for its read.
   await clock.advance(3_000)
   await ended
@@ -763,16 +773,18 @@ for (const isSlow of [false, true]) {
   test(`a turn-end read whose count ${isSlow ? 'outlasts' : 'answers inside'} its wait ${isSlow ? 'starts no' : 'reads the unread'} slice`, async ($, on) => {
     const { clock, burl } = await started(on)
     on('turn.complete', () => ({ text: '' }))
-    await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+    const { within, late } = burl.hookWindow
+    await within(() => $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true }))
     burl.failOnce('burl_ancestors')
-    await $.tool.call({ tool: 'mcp__burl__bind_todo', note: 50 })
+    await within(() => $.tool.call({ tool: 'mcp__burl__bind_todo', note: 50 }))
     const before = burl.sent.length
 
     if (isSlow) burl.hold('burl_task_list')
-    await endTurn($, clock)
+    await endTurn($, clock, within)
     burl.release()
     await clock.settle()
 
+    expect(late).toEqual([])
     expect(burl.sent.slice(before).map(call => call.tool)).toEqual(
       isSlow ? ['burl_task_list'] : ['burl_task_list', 'burl_ancestors'],
     )
@@ -786,13 +798,14 @@ for (const isSlow of [false, true]) {
 test('a turn-end count that answers at 2.8 s starts no slice read', async ($, on) => {
   const { clock, burl } = await started(on)
   on('turn.complete', () => ({ text: '' }))
-  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  const { within, late } = burl.hookWindow
+  await within(() => $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true }))
   burl.failOnce('burl_ancestors')
-  await $.tool.call({ tool: 'mcp__burl__bind_todo', note: 50 })
+  await within(() => $.tool.call({ tool: 'mcp__burl__bind_todo', note: 50 }))
   const before = burl.sent.length
 
   burl.hold('burl_task_list')
-  const ended = $.turn.complete({ answer: '', durationMs: 1, isAborted: false, turnId: 't' } as never)
+  const ended = within(() => $.turn.complete({ answer: '', durationMs: 1, isAborted: false, turnId: 't' } as never))
   await clock.advance(2_800)
   burl.release()
   await clock.settle()
@@ -800,20 +813,46 @@ test('a turn-end count that answers at 2.8 s starts no slice read', async ($, on
   await ended
   await clock.settle()
 
+  expect(late).toEqual([])
   expect(burl.sent.slice(before).map(call => call.tool)).toEqual(['burl_task_list'])
+})
+
+// The slice read a turn's end starts holds the gate until it answers, as the
+// count does, so a held one is never joined by the next turn's read. The
+// answer is the liveness control: the turn after it reads again.
+test('a turn-end slice read that is held keeps the next turn from reading', async ($, on) => {
+  const { clock, burl } = await started(on)
+  on('turn.complete', () => ({ text: '' }))
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  burl.failOnce('burl_ancestors')
+  await $.tool.call({ tool: 'mcp__burl__bind_todo', note: 50 })
+  const before = burl.sent.length
+  const tools = () => burl.sent.slice(before).map(call => call.tool)
+
+  burl.hold('burl_ancestors')
+  await endTurn($, clock)
+  await endTurn($, clock)
+  expect(tools()).toEqual(['burl_task_list', 'burl_ancestors'])
+
+  burl.release()
+  await clock.settle()
+  await endTurn($, clock)
+  expect(tools()).toEqual(['burl_task_list', 'burl_ancestors', 'burl_task_list'])
 })
 
 test('a bind whose first read outlasts its wait starts no second read', async ($, on) => {
   const { clock, burl } = await started(on)
-  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  const { within, late } = burl.hookWindow
+  await within(() => $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true }))
   burl.hold('burl_tree')
-  const pending = $.tool.call({ tool: 'mcp__burl__bind_todo', note: 50 })
+  const pending = within(() => $.tool.call({ tool: 'mcp__burl__bind_todo', note: 50 }))
   await clock.advance(5_000)
 
   expect((await pending).deny).toContain('did not answer within 5 s')
   burl.release()
   await clock.settle()
 
+  expect(late).toEqual([])
   expect(burl.sent.map(call => call.tool)).toEqual(['burl_tree'])
 })
 
@@ -1061,3 +1100,71 @@ test('the slot read stays idle while the work pane is closed', async ($, on) => 
 
   expect(engine.listed.filter(path => path.endsWith('/burl-slots'))).toEqual([])
 })
+
+// Every hook that reads burl starts its reads before it returns: a read sent
+// after its hook has returned is put to the person as a permission dialog in
+// a seat that asks before tools (hook-window.ts). One arm per hook. Each arm
+// also checks that its hook did read, so an arm cannot pass by reading
+// nothing. A session start reads only for a seat already bound, as one is
+// after a reload. An arm passes `within` its dispatch and nothing else: a
+// clock advanced inside the window holds it open after the hook returns,
+// and a late read sent then reads as inside.
+const READERS: {
+  hook: string
+  reads: string[]
+  run: ($: Parameters<TestBody>[0], within: HookWindow['within']) => Promise<unknown>
+}[] = [
+  {
+    hook: 'session.start',
+    reads: ['burl_task_list'],
+    run: ($, within) => within(() => $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })),
+  },
+  {
+    hook: 'bind_todo',
+    reads: ['burl_tree', 'burl_task_list', 'burl_ancestors'],
+    run: async ($, within) => {
+      await within(() => $.tool.call({ tool: 'mcp__burl__bind_todo', note: 'off' }))
+      await within(() => $.tool.call({ tool: 'mcp__burl__bind_todo', note: 50 }))
+    },
+  },
+  {
+    hook: 'burl_task_complete',
+    reads: ['burl_task_list'],
+    run: ($, within) => within(() => $.tool.call({ tool: 'mcp__burl-burl__burl_task_complete', note_id: 50, line: 0 } as never)),
+  },
+  {
+    hook: 'burl_task_edit',
+    reads: ['burl_task_list'],
+    run: ($, within) => within(() => $.tool.call({ tool: 'mcp__burl-burl__burl_task_edit', note_id: 50, line: 0, text: 'An edit' } as never)),
+  },
+  {
+    hook: 'turn.complete',
+    reads: ['burl_task_list'],
+    run: ($, within) => within(() => $.turn.complete({ answer: '', durationMs: 1, isAborted: false, turnId: 't' } as never)),
+  },
+  {
+    hook: '/burl-work',
+    reads: ['burl_task_list'],
+    run: ($, within) => within(() => $.command.run({ command: 'burl-work', args: '' } as never)),
+  },
+]
+
+for (const { hook, reads, run } of READERS) {
+  test(`${hook} sends every read before its hook returns`, async ($, on) => {
+    const { clock, burl } = await paneSeat(on)
+    for (const tool of ['mcp__burl-burl__burl_task_complete', 'mcp__burl-burl__burl_task_edit']) {
+      on('tool.call', { tool }, () => ({ result: 'ok' }) as never)
+    }
+    const { within, late } = burl.hookWindow
+    await within(() => $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true }))
+    await within(() => $.tool.call({ tool: 'mcp__burl__bind_todo', note: 50 }))
+    await clock.settle()
+    const before = burl.sent.length
+
+    await run($, within)
+    await clock.settle()
+
+    expect(burl.sent.slice(before).map(call => call.tool)).toEqual(reads)
+    expect(late).toEqual([])
+  })
+}

@@ -1,6 +1,8 @@
 import { expect, mock, test, type TestBody } from 'claude-code/testing'
 import type { On } from 'claude-code'
 
+import { HookWindow } from './hook-window'
+
 const HOME = '/home/t'
 const OWN = 4242
 
@@ -74,13 +76,16 @@ function stubFleet(
 }
 
 // burl-mcp answering burl_task_list for any note; `hold` keeps the next
-// calls unanswered until `release`.
+// calls unanswered until `release`. Each call is reported to `hookWindow`,
+// which lists the ones sent after their hook returned.
 function stubBurl(on: On) {
   const sent: number[] = []
+  const hookWindow = new HookWindow()
   let isHolding = false
   let waiting: (() => void)[] = []
   on('mcp.call', async (_, e) => {
     sent.push(Number(e.args.note_id))
+    hookWindow.arrived(`${e.tool} ${e.args.note_id}`)
     if (isHolding) await new Promise<void>(resolve => waiting.push(resolve))
     const json = { open: { count: 2, tasks: [{ text: 'An open line' }] }, done: { count: 1, tasks: [] } }
 
@@ -89,6 +94,7 @@ function stubBurl(on: On) {
 
   return {
     sent,
+    hookWindow,
     hold: () => {
       isHolding = true
     },
@@ -106,7 +112,7 @@ async function opened($: Parameters<TestBody>[0], on: On, fleet: Parameters<type
   const files = stubFleet(on, fleet)
   const burl = stubBurl(on)
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
-  await $.command.run({ command: 'burl-fleet', args: '' } as never)
+  await burl.hookWindow.within(() => $.command.run({ command: 'burl-fleet', args: '' } as never))
   await clock.settle()
 
   return { clock, burl, files }
@@ -124,6 +130,7 @@ test('/burl-fleet reads each bound seat note once, in its own hook', { timeoutMs
   const { burl } = await opened($, on)
 
   expect(burl.sent).toEqual([831, 839])
+  expect(burl.hookWindow.late).toEqual([])
 })
 
 // A call started after its hook has returned is put to the person as a
@@ -138,7 +145,7 @@ for (const isSlow of [false, true]) {
     const before = burl.sent.length
 
     if (isSlow) burl.hold()
-    const ended = $.turn.complete({ answer: '', durationMs: 1, isAborted: false, turnId: 't' } as never)
+    const ended = burl.hookWindow.within(() => $.turn.complete({ answer: '', durationMs: 1, isAborted: false, turnId: 't' } as never))
     await clock.advance(2_800)
     burl.release()
     await clock.settle()
@@ -147,6 +154,7 @@ for (const isSlow of [false, true]) {
     await clock.settle()
 
     expect(burl.sent.slice(before)).toEqual(isSlow ? [831] : [831, 839])
+    expect(burl.hookWindow.late).toEqual([])
   })
 }
 
