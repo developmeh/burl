@@ -7328,3 +7328,31 @@ away-note-link-held	expand-all,frame:3,os-open:burl://note/0de000000000000000000
 away-open-recent	make-other:a-other.burl,file-menu,open-database,browse-down,browse-open,file-menu,open-recent,open-recent:1,frame:3,file-menu,open-recent,open-recent:0	4	800x450
 away-open-recent-dirty	make-other:a-other.burl,file-menu,open-database,browse-down,browse-open,file-menu,open-recent,open-recent:1,frame:3,edit-body,type:zz,file-menu,open-recent,open-recent:0	4	800x450
 away-new-database	expand-all,frame:3,new-database,type:fresh,browse-confirm	4	800x450
+
+# Note ids in the tree (#354; frames 354-1, 354-2b, 354-3a and 354-3b on
+# note 892). Ids are off by default and `note-ids-toggle` is the verb
+# both Ctrl/Cmd+J and the File menu's "Show note ids" row call.
+#
+# `note-ids-off` is `expanded` with nothing toggled, so its golden is
+# that frame byte for byte: ids off changes nothing in the tree. The
+# three "on" frames are the same tree with the selection on row 0, on
+# row 2, and with a title too long for the pane. `note-ids-menu-*` are
+# the File menu open with ids off and on, and `note-ids-from-menu`
+# chooses the row with the keyboard, so the menu's own dispatch is what
+# turns ids on.
+note-ids-off	expand-all
+note-ids-on	expand-all,note-ids-toggle
+note-ids-on-selected	expand-all,down,down,note-ids-toggle
+note-ids-on-long-title	create-sibling,type:Quarterly planning notes for the distributed systems working group,rename-commit,up,note-ids-toggle
+note-ids-menu-off	file-menu
+note-ids-menu-on	note-ids-toggle,file-menu
+note-ids-from-menu	file-menu,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-enter
+# The arms the scenarios above leave out (burl-support's break pass,
+# 2026-10-30): the armed archive question, whose width stops at the
+# cut, at the default window and at 500x300; the copy a drag carries,
+# whose cut is moved with the card, on a title long enough to reach it;
+# and the smallest font, whose id is narrower.
+note-ids-armed	note-ids-toggle,archive
+note-ids-armed-small	note-ids-toggle,archive	4	500x300
+note-ids-drag	create-sibling,type:Quarterly planning notes for the distributed systems working group,rename-commit,note-ids-toggle,tree-press:100:41,tree-move:100:41:0.35,tree-move:45:20:0.5
+note-ids-font	font-decrease,font-decrease,font-decrease,font-decrease,font-decrease,font-decrease,font-decrease,font-decrease,expand-all,note-ids-toggle

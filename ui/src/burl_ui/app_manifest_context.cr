@@ -408,6 +408,9 @@ module Burl
             # with.
             j.field "composite_frames", @settings.composite_frames
             j.field "idle_fps", @settings.idle_fps
+            # Whether the tree draws note ids (#354). It has no row in
+            # the panel; the File menu and a chord toggle it.
+            j.field "show_note_ids", @settings.show_note_ids
           end
         end
         # Which rows of the settings form are on screen (#330).

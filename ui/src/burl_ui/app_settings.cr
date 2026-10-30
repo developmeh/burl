@@ -605,6 +605,14 @@ module Burl
         reopen_speller!
       end
 
+      # Saved at once, like every other toggle here, so a crash or a
+      # killed window still comes back with the ids as they were (#354).
+      # The tree reads the setting each frame, so nothing else changes.
+      private def set_show_note_ids!(value : Bool) : Nil
+        @settings.show_note_ids = value
+        @settings.save
+      end
+
       # The text palette, live (#164). The live half is the whole point,
       # for the reason `#set_spellcheck!` gives below: a setting that
       # only took effect on the next launch is indistinguishable from

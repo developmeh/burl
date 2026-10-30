@@ -1,0 +1,15 @@
+# Ids off, the default (#354): every row of the expanded demo tree, and
+# not one of them drew an id. The golden is `expanded.png` byte for
+# byte, which is the claim that ids off changes nothing.
+mode Tree
+setting show_note_ids false
+rows 6
+selected 0
+row 0 title Welcome
+row 5 title Second root note
+row 0 id none
+row 1 id none
+row 2 id none
+row 3 id none
+row 4 id none
+row 5 id none

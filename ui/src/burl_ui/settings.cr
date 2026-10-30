@@ -395,6 +395,10 @@ module Burl
       # which fell under it and left only the corner.
       DEFAULT_COMPOSITE_FRAMES = true
 
+      # Note ids in the tree start hidden, so a first launch looks the
+      # way it did before ids could be shown (#354).
+      DEFAULT_SHOW_NOTE_IDS = false
+
       # 15 is measured, not chosen: on a 370 KB note in a 1600x1000
       # window, an idle window costs 10.3% of a core at 60fps and 0.8%
       # here. The cost is that the first event after a pause waits out
@@ -656,6 +660,7 @@ module Burl
       property spellcheck : Bool = DEFAULT_SPELLCHECK
       property composite_frames : Bool = DEFAULT_COMPOSITE_FRAMES
       property idle_fps : Int32 = DEFAULT_IDLE_FPS
+      property show_note_ids : Bool = DEFAULT_SHOW_NOTE_IDS
 
       # #563, ADR-0044 §4: the collector's address is per machine and
       # never in the `.burl`. These three live here, beside `font_size`

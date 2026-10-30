@@ -1,0 +1,14 @@
+# Ids on, while a long-titled note is carried by a drag (#354). The
+# copy is drawn translated to the pointer and outside the tree's
+# scissor, so its title cut is moved with it. The rules.cr invariant
+# for the drag copy reads that copy's id box and the gap before it at
+# the card's position.
+mode Tree
+setting show_note_ids true
+rows 3
+selected 1
+row 1 rendered_as drag_outline
+row 1 title Quarterly planning notes for the distributed systems working group
+row 1 id 7
+row 0 id 1
+row 2 id 6

@@ -1,0 +1,30 @@
+# Ids on (#354, frame 354-2b on note 892): each row of the expanded demo
+# tree draws its note id right-aligned 6 px inside the panel, which
+# ends at x 376. A one-digit id at 18 px is 9 px wide, so it sits at
+# x 361 and the title is cut at 353. The invariants in rules.cr check
+# the same geometry on every frame; these lines pin the numbers.
+mode Tree
+setting show_note_ids true
+rows 6
+selected 0
+row 0 id 1
+row 1 id 2
+row 2 id 3
+row 3 id 4
+row 4 id 5
+row 5 id 6
+row 0 id_bbox 361 10 9 18
+row 3 id_bbox 361 76 9 18
+row 5 id_bbox 361 120 9 18
+row 0 title_clip 353
+row 5 title_clip 353
+
+# Row 0 is selected, so its id takes the row's own ink; the rest are
+# muted, like a section's count.
+row 0 id_ink row
+row 1 id_ink hint
+row 5 id_ink hint
+
+# The titles have not moved: the same pen as with ids off.
+row 0 slot_bbox 27 10 0 18
+row 3 slot_bbox 45 76 0 18
