@@ -17,6 +17,23 @@ type Note = {
   worktree?: string
   next?: string
   slice?: string
+  // The note's lines in order, for the work pane. When set, they give
+  // burl_task_list its counts and rows in place of `open` and `done`.
+  lines?: { text: string; done: boolean }[]
+}
+
+// burl_task_list's answer from a note's `lines`: each list's count, and its
+// rows up to `limit`, the done rows only when `include_done` asks for them.
+function listOf(lines: { text: string; done: boolean }[], args: Record<string, unknown>) {
+  const rows = lines.map((line, at) => ({ text: line.text, line: at, done: line.done, pairs: {} }))
+  const limit = Number(args.limit ?? 25)
+  const open = rows.filter(row => !row.done)
+  const done = rows.filter(row => row.done)
+
+  return {
+    open: { count: open.length, tasks: open.slice(0, limit) },
+    done: { count: done.length, tasks: args.include_done === true ? done.slice(0, limit) : [] },
+  }
 }
 
 // burl-mcp as the mod sees it through `$.mcp.call`: answers burl_tree,
@@ -49,11 +66,21 @@ function stubBurl(on: On, notes: Record<number, Note>) {
       e.tool === 'burl_tree'
         ? { count: 1, notes: [{ id, title: note.title, format: note.format }] }
         : e.tool === 'burl_ancestors'
-          ? { notes: [{ title: 'Work' }, { title: note.slice ?? 'A slice' }, { title: 'LANES -- S9' }, { title: note.title }] }
-          : {
-              open: { count: note.open, tasks: note.open > 0 ? [first] : [] },
-              done: { count: note.done, tasks: [] },
+          ? {
+              notes: [
+                { id: 1, title: 'Work' },
+                { id: 836, title: 'PLAN -- a burl mod' },
+                { id: 847, title: note.slice ?? 'A slice' },
+                { id: 848, title: 'LANES -- S9' },
+                { id, title: note.title },
+              ],
             }
+          : note.lines !== undefined
+            ? listOf(note.lines, e.args)
+            : {
+                open: { count: note.open, tasks: note.open > 0 ? [first] : [] },
+                done: { count: note.done, tasks: [] },
+              }
 
     return { value: { content: [{ type: 'text', text: JSON.stringify(json) }], isError: false } }
   })
@@ -127,6 +154,21 @@ function stubEngine(on: On, env: Record<string, string> = {}, sessionFiles: Sess
     written[e.path] = e.text
     return { value: undefined }
   })
+  // The mod's open panes, as $.ui.panes lists them: `/burl-work` opens one,
+  // and a test closes it by hand by emptying the list. An opened pane is
+  // listed unplaced until `place`, which a test calls after the command
+  // returns: live, a read inside `/burl-work`'s own hook found its pane
+  // not yet placed (lane-mod-s3, 2026-10-30, 110x31).
+  const panes: { id: string; title: string; isShown: boolean; isFocused: boolean; isPlaced: boolean }[] = []
+  const opened: Record<string, unknown>[] = []
+  on('ui.open', (_, e) => {
+    opened.push({ ...e })
+    if (!panes.some(pane => pane.id === e.id)) {
+      panes.push({ id: e.id, title: e.title ?? e.id, isShown: true, isFocused: false, isPlaced: false })
+    }
+    return { value: { isPlaced: true } }
+  })
+  on('ui.panes', () => ({ value: panes.map(pane => ({ ...pane })) }))
   // The engine's own band, drawn when the mod passes.
   on('ui.render', ($, e) => {
     const { Text } = $.ui.resolve(e)
@@ -138,7 +180,7 @@ function stubEngine(on: On, env: Record<string, string> = {}, sessionFiles: Sess
     return { value: undefined }
   })
 
-  return { statuses, written, files, last: () => statuses.at(-1) }
+  return { statuses, written, files, panes, opened, place: () => panes.forEach(pane => (pane.isPlaced = true)), last: () => statuses.at(-1) }
 }
 
 const SCRATCH: Record<number, Note> = {
@@ -663,4 +705,208 @@ test('a bind whose first read outlasts its wait starts no second read', async ($
   await clock.settle()
 
   expect(burl.sent.map(call => call.tool)).toEqual(['burl_tree'])
+})
+
+// The work pane (plan 836, slice S3). Note 60 holds the lines of note 831 as
+// seat-default.svg draws them (REVIEW 841), tags and pairs already dropped;
+// note 61 is a bound TODO with no lines, as seat-empty.svg draws it.
+const LINES_831 = [
+  { done: true, text: "Read the image-scale row, its keyboard verbs, the step constant and settings.cr's comment; read raygui's GuiSpinner and GuiValueBox for editMode false" },
+  { done: true, text: 'Measure on a real display at ac839e92: spinner up and down, the keyboard verbs, from 50 and from 55; a click and typing in the value box' },
+  { done: true, text: "One stepping function per the ruling (snap to the next 10 in the arrow's direction), used by the spinner and the verbs; spec on it" },
+  { done: false, text: "Correct settings.cr's comment; real-display pass green; gates incl. burl-gl-primitives; full check; one commit with the #467 trailer; sha to burl-fb" },
+  { done: false, text: 'burl-p5-467 (2026-10-29, for burl-35): rebase onto 53b9474e; lint, format, arch gates; predict movers + just goldens; real-display pass incl. no-input control; mutation red; full check via slot; squash; sha+tree+exit line to burl-35' },
+  { done: false, text: 'Combined run, fold this note, handoff' },
+]
+const SLICE_467 = 'BUG 467 -- the image-scale spinner and its keyboard verbs step by the same 10'
+const PANE_NOTES: Record<number, Note> = {
+  60: { title: 'TODO lane-467 (2026-10-18)', format: 'todotxt', open: 0, done: 0, slice: SLICE_467, lines: LINES_831 },
+  61: { title: 'TODO lane-467 (2026-10-29)', format: 'todotxt', open: 0, done: 0, slice: SLICE_467, lines: [] },
+}
+
+// `/burl-work` as the person types it, and the engine placing its pane.
+async function openWork($: Parameters<TestBody>[0], engine: { place: () => void }) {
+  await $.command.run({ command: 'burl-work', args: '' } as never)
+  engine.place()
+}
+
+// A session named burl-p5-467 in zellij pane 5, as the frames' seat is.
+async function paneSeat(on: On) {
+  const clock = mock.clock(on, { now: START })
+  const burl = stubBurl(on, { ...structuredClone(SCRATCH), ...structuredClone(PANE_NOTES) })
+  const engine = stubEngine(on, { ZELLIJ_PANE_ID: '5' })
+  on('turn.complete', () => ({ text: '' }))
+  const own = `${HOME}/.claude/sessions/${PID}.json`
+  engine.files[own] = JSON.stringify({ ...JSON.parse(engine.files[own] ?? '{}'), name: 'burl-p5-467' })
+
+  return { clock, burl, engine }
+}
+
+// The pane mounted as a dock `columns` cells wide, and its rows' text.
+async function workPane($: Parameters<TestBody>[0], columns: number) {
+  const ui = await $.ui.mount({
+    plugin: 'burl',
+    surface: 'terminal',
+    component: 'Pane',
+    requestId: 'burl-work',
+    props: { isFocused: false, bodyColumns: columns, placement: 'dock', scroll: { offset: 0, bodyRows: 24 }, view: {} },
+  } as never)
+  const rows: string[] = []
+  for (let row = 0; ; ++row) {
+    const found = await ui.find({ key: `work-${row}` })
+    if (found === undefined) break
+    rows.push(found.text === ' ' ? '' : found.text)
+  }
+  await ui.unmount()
+
+  return rows
+}
+
+const RULE_50 = '-'.repeat(50)
+
+test('the mod opens no pane at the start of a session, only on /burl-work', async ($, on) => {
+  const { clock, engine } = await paneSeat(on)
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  await $.tool.call({ tool: 'mcp__burl__bind_todo', note: 60 })
+  await endTurn($, clock)
+
+  expect(engine.opened).toEqual([])
+  await openWork($, engine)
+
+  expect(engine.opened.map(open => open.id)).toEqual(['burl-work'])
+})
+
+test('a bound pane reads as seat-default.svg in a dock 50 cells wide', async ($, on) => {
+  const { clock, engine } = await paneSeat(on)
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  await $.tool.call({ tool: 'mcp__burl__bind_todo', note: 60 })
+  await openWork($, engine)
+  await clock.advance(2_000)
+
+  expect(await workPane($, 50)).toEqual([
+    'burl-p5-467 | lane-467 | pane 5',
+    '',
+    'BUG 467 -- the image-scale spinner and its',
+    'keyboard verbs step by the same 10',
+    'plan 836 | note 847',
+    RULE_50,
+    'TODO lane-467 (2026-10-18)          ###... 3/6 2s',
+    'x Read the image-scale row, its keyboard verbs,~',
+    'x Measure on a real display at ac839e92: spinner~',
+    'x One stepping function per the ruling (snap to~',
+    "o Correct settings.cr's comment; real-display pass",
+    '  green; gates incl. burl-gl-primitives; full',
+    '  check; one commit with the #467 trailer; sha to~',
+    'o burl-p5-467 (2026-10-29, for burl-35): rebase',
+    '  onto 53b9474e; lint, format, arch gates; predict',
+    '  movers + just goldens; real-display pass incl.~',
+    'o Combined run, fold this note, handoff',
+    RULE_50,
+    'counts re-read after each turn; age is since read',
+  ])
+})
+
+test('a pane bound to a TODO with no lines reads as seat-empty.svg', async ($, on) => {
+  const { clock, engine } = await paneSeat(on)
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  await $.tool.call({ tool: 'mcp__burl__bind_todo', note: 61 })
+  await openWork($, engine)
+  await clock.advance(2_000)
+
+  expect(await workPane($, 50)).toEqual([
+    'burl-p5-467 | lane-467 | pane 5',
+    '',
+    'BUG 467 -- the image-scale spinner and its',
+    'keyboard verbs step by the same 10',
+    'plan 836 | note 847',
+    RULE_50,
+    'TODO lane-467 (2026-10-29)          ...... 0/0 2s',
+    '',
+    'No lines yet. The coordinator writes the',
+    "slice's steps here at dispatch.",
+    RULE_50,
+    'counts re-read after each turn; age is since read',
+  ])
+})
+
+test('an unbound pane reads as seat-notodo.svg', async ($, on) => {
+  const { engine } = await paneSeat(on)
+  engine.files[`${HOME}/.claude/sessions/${PID}.json`] = JSON.stringify({
+    pid: PID,
+    sessionId: 'session-1',
+    procStart: '216666348',
+    name: 'burl-p0-support',
+  })
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  await openWork($, engine)
+
+  expect((await workPane($, 50)).slice(0, 4)).toEqual([
+    'burl-p0-support | pane 5',
+    '',
+    'No todo note is bound to this session.',
+    '',
+  ])
+})
+
+test('the pane reads every line while it is up, and one line again once it is closed by hand', async ($, on) => {
+  const { clock, burl, engine } = await paneSeat(on)
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  await $.tool.call({ tool: 'mcp__burl__bind_todo', note: 60 })
+  const lists = () => burl.sent.filter(call => call.tool === 'burl_task_list').map(call => call.args)
+
+  await endTurn($, clock)
+  expect(lists().at(-1)).toEqual({ note_id: 60, limit: 1 })
+  await openWork($, engine)
+  expect(lists().at(-1)).toEqual({ note_id: 60, include_done: true, limit: 2000 })
+  await endTurn($, clock)
+  expect(lists().at(-1)).toEqual({ note_id: 60, include_done: true, limit: 2000 })
+
+  engine.panes.length = 0
+  await endTurn($, clock)
+  expect(lists().at(-1)).toEqual({ note_id: 60, limit: 1 })
+})
+
+test('the band gives way while the pane is up, and closing it by hand brings the band back', async ($, on) => {
+  const { engine } = await paneSeat(on)
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  await $.tool.call({ tool: 'mcp__burl__bind_todo', note: 60 })
+  const shown = async () => (await (await band($)).rows())[0]
+
+  expect(await shown()).toMatch(/^lane-467 \| BUG 467/)
+  await openWork($, engine)
+  expect(await shown()).toBeUndefined()
+
+  engine.panes.length = 0
+  expect(await shown()).toMatch(/^lane-467 \| BUG 467/)
+})
+
+// Live at 110x31, a seat that bound, ended a turn with the pane closed and
+// then typed /burl-work showed "reading" until its next turn ended: the
+// read inside the command's own hook found the pane not yet placed, and
+// read one line (lane-mod-s3, 2026-10-30).
+test('/burl-work opened after a turn shows every line at once, without waiting for the next turn', async ($, on) => {
+  const { clock, engine } = await paneSeat(on)
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  await $.tool.call({ tool: 'mcp__burl__bind_todo', note: 60 })
+  await endTurn($, clock)
+  await openWork($, engine)
+
+  const rows = await workPane($, 50)
+  expect(rows.filter(row => /^[xo] /.test(row)).length).toBe(6)
+})
+
+// burl-support's break pass: a /rename reaches the open pane's header on the
+// next tick, which reads the session's name while the pane is up.
+test('a session renamed while the pane is up shows its new name by the next tick', async ($, on) => {
+  const { clock, engine } = await paneSeat(on)
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  await $.tool.call({ tool: 'mcp__burl__bind_todo', note: 60 })
+  await openWork($, engine)
+  const own = `${HOME}/.claude/sessions/${PID}.json`
+  engine.files[own] = JSON.stringify({ ...JSON.parse(engine.files[own] ?? '{}'), name: 'burl-renamed' })
+
+  expect((await workPane($, 50))[0]).toBe('burl-p5-467 | lane-467 | pane 5')
+  await clock.advance(10_000)
+  await clock.settle()
+  expect((await workPane($, 50))[0]).toBe('burl-renamed | lane-467 | pane 5')
 })

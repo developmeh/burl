@@ -74,9 +74,23 @@ export function nextLineOf(task: { text?: string; pairs?: Record<string, string>
 // names the plan. `path` is burl_ancestors' answer, root first, ending with
 // the note itself; null for a note with nothing above it.
 export function sliceOf(path: readonly { title: string }[]): string | null {
-  for (const note of path.slice(0, -1).reverse()) {
-    if (!/^LANES --/.test(note.title)) return note.title
-  }
+  return path[sliceIndex(path)]?.title ?? null
+}
 
-  return null
+function sliceIndex(path: readonly { title: string }[]): number {
+  return path.slice(0, -1).findLastIndex(note => !/^LANES --/.test(note.title))
+}
+
+// The slice as the work pane names it: its title and id, and the nearest
+// `PLAN --` note at or above it. That is the slice itself for a TODO filed
+// directly under a plan, and null for a slice under no plan.
+export function sliceRefOf(
+  path: readonly { id: number; title: string }[],
+): { title: string; noteId: number; planId: number | null } | null {
+  const at = sliceIndex(path)
+  const slice = path[at]
+  if (slice === undefined) return null
+  const plan = path.slice(0, at + 1).findLast(note => /^PLAN --/.test(note.title))
+
+  return { title: slice.title, noteId: slice.id, planId: plan?.id ?? null }
 }
