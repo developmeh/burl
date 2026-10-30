@@ -29,7 +29,10 @@
 #
 #      so C can reach B's port 5353 the way a machine behind a router or
 #      a VPN can, and is on none of B's subnets. 8b gives B an address
-#      with a /0 mask, which must not make C on-link.
+#      with a /0 mask, which must not make C on-link. 8c gives B a
+#      WireGuard interface whose /24 holds C's address, which must not
+#      make C on-link either: a tunnel's subnet is the VPN. The same /24
+#      on veth-b, a broadcast link, does, which is the control.
 #
 # Run by `checks.burl-discovery-netns` and by `just discovery397`. It
 # refuses rather than skips when the namespaces are unavailable, for the
@@ -319,6 +322,39 @@ sleep 1.5
 inc "$DISCOVER" ask 10.97.0.2 3 >"$OUT/8b-c-ask.txt" 2>&1
 check "8b with a /0 interface in B, C still gets no answer" grep -q '^no answer from 10.97.0.2' "$OUT/8b-c-ask.txt"
 inb ip addr del 10.99.0.2/0 dev veth-b
+
+# 8c. A point-to-point interface whose subnet holds C's address. Its
+# "subnet" is the far side of a tunnel, so C must still get no answer
+# (`OnLink.subnet_for` skips IFF_POINTOPOINT). WireGuard, because the
+# sandbox has no /dev/net/tun for a tun device (measured 2026-10-29:
+# `ip tuntap` fails there with "open: No such file or directory"), and a
+# wireguard link needs only the kernel module. So a tun device itself is
+# untested: this arm covers the flag test, not every point-to-point
+# driver's flags. No peer and a /24: a
+# peer address would give a /32 mask, and nothing but the peer would be
+# inside it. `noprefixroute` as in 8b, so B still answers C through A.
+dropped() { grep -c 'ignored a question from 10.98.0.2:[0-9]*: not on a directly attached subnet' "$OUT/8-b-serve.log"; }
+inb ip link add wg-b type wireguard \
+  || die "B cannot make a wireguard interface for arm 8c. The host kernel must have the wireguard module: load it with 'modprobe wireguard'."
+inb ip addr add 10.98.0.5/24 dev wg-b noprefixroute && inb ip link set wg-b up || exit 1
+check "8c setup: B has an up point-to-point interface holding 10.98.0.5/24" bash -c \
+  "nsenter --net=/proc/$bpid/ns/net --preserve-credentials ip -o link show dev wg-b | grep -q '<[^>]*POINTOPOINT[^>]*,UP[,>]' &&
+   nsenter --net=/proc/$bpid/ns/net --preserve-credentials ip -4 -o addr show dev wg-b | grep -q '10.98.0.5/24'"
+before=$(dropped)
+sleep 1.5
+inc "$DISCOVER" ask 10.97.0.2 3 >"$OUT/8c-c-ask.txt" 2>&1
+check "8c with C's subnet on a point-to-point interface in B, C still gets no answer" grep -q '^no answer from 10.97.0.2' "$OUT/8c-c-ask.txt"
+check "8c and B heard C's question and dropped it as off-link" bash -c "[ \"\$(grep -c 'ignored a question from 10.98.0.2:[0-9]*: not on a directly attached subnet' '$OUT/8-b-serve.log')\" -gt $before ]"
+inb ip link del wg-b
+# The control: the same /24 on veth-b, which is not point-to-point, puts
+# C on the link, so the refusal above is the flag's doing and not the
+# subnet's shape.
+inb ip addr add 10.98.0.5/24 dev veth-b noprefixroute || exit 1
+sleep 1.5
+inc "$DISCOVER" ask 10.97.0.2 3 >"$OUT/8c-c-ask-control.txt" 2>&1
+check "8c control: the same /24 on veth-b, a broadcast link, and C is answered" \
+  grep -q '^answered by 10.97.0.2: http://10.97.0.2:7373' "$OUT/8c-c-ask-control.txt"
+inb ip addr del 10.98.0.5/24 dev veth-b
 stop "$b_pid"
 
 for f in "$OUT"/[0-9]-*.txt; do echo "--- $(basename "$f")"; cat "$f"; done

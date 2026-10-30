@@ -1229,7 +1229,9 @@ scenarios *ARGS:
 #     an allow-5353 control), a fetch writes recent_hosts and the probe
 #     lists a host on 7374, and nothing holds 5353 unless serving a LAN
 #     address, and a question from off the link (a third namespace
-#     routed through A) gets no answer. Every arm prints PASS or FAIL;
+#     routed through A) gets no answer, even when B has a WireGuard
+#     interface whose subnet holds the asker. Every arm prints PASS or
+#     FAIL;
 #   - `netns-reap.sh`: a netns-serve.sh run killed with SIGKILL leaves
 #     nothing running.
 #
