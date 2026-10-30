@@ -1,0 +1,159 @@
+// The fleet board's hooks: `/burl-fleet` opens it, a timer re-lists the
+// sessions while it is open, and the coordinator's own turns re-read the
+// bound notes (plan 836, slice S4). The board only shows; it never types
+// into a pane or sends a session anything (Paul, review 841 item 4).
+
+import type { EngineInterface, On, Timer } from 'claude-code'
+
+import { boardLines, type Tone } from './board'
+import { CALL_MARGIN_MS, callBurl, gate } from './call'
+import {
+  countStaleSockets,
+  type FirstTask,
+  type FleetRow,
+  NoteReadings,
+  orderRows,
+  readFleet,
+  socketsDirOf,
+} from './fleet'
+import { type SeatIo, type SeatRow, seatsDir } from './seats'
+
+const BOARD = 'burl-fleet'
+// The AC gives a session 10 s to appear on the board or leave it, so the
+// list is re-read at half that.
+const LIST_MS = 5_000
+// A hook's wait for its note reads, as register.tsx's READ_WAIT_MS. No read
+// starts in the last CALL_MARGIN_MS of it (call.ts says why). At turn end
+// the wait follows the seat's own read, up to 3 s, so the hook spends at
+// most 6 s of its 10.
+const READ_WAIT_MS = 3_000
+
+// `$.fs` as the readers' disk. BURL_MOD_SEATS_DIR moves the seat files for
+// a test run, as publish() writes them, so the board reads them there too.
+function fsIo($: EngineInterface, home: string, seats: string | undefined): SeatIo {
+  const moved = (path: string) =>
+    seats !== undefined && path.startsWith(seatsDir(home)) ? seats + path.slice(seatsDir(home).length) : path
+
+  return {
+    list: async dir => {
+      try {
+        return (await $.fs.list(moved(dir))).map(entry => entry.name)
+      } catch {
+        return []
+      }
+    },
+    read: async path => {
+      try {
+        return await $.fs.read(moved(path))
+      } catch {
+        return null
+      }
+    },
+  }
+}
+
+const toneProps: Record<Tone, Record<string, unknown>> = {
+  head: { bold: true },
+  text: {},
+  dim: { dimColor: true },
+  self: { color: 'cyan' },
+  good: { color: 'green' },
+}
+
+// Module variables, so a reload starts the board closed and empty; the next
+// /burl-fleet fills it again.
+let rows: FleetRow[] = []
+let seats: ReadonlyMap<number, SeatRow> = new Map()
+let staleSockets = 0
+let listedAt = 0
+let ownPid: number | null = null
+let listing: Timer | null = null
+const notes = new NoteReadings()
+
+async function list($: EngineInterface) {
+  const home = await $.env.get('HOME')
+  if (home === undefined) return
+  const io = fsIo($, home, await $.env.get('BURL_MOD_SEATS_DIR'))
+  if (ownPid === null) {
+    const stat = await io.read('/proc/self/stat')
+    const pid = stat === null ? NaN : Number(stat.slice(0, stat.indexOf(' ')))
+    ownPid = Number.isInteger(pid) && pid > 0 ? pid : null
+  }
+  const now = await $.clock.now()
+  const read = await readFleet(io, home, now, seats)
+  rows = orderRows(read.rows, ownPid)
+  seats = read.seats
+  const socketPath = rows.find(row => row.socketPath !== null)?.socketPath ?? null
+  const dir = socketPath === null ? null : socketsDirOf(socketPath)
+  staleSockets = dir === null ? 0 : await countStaleSockets(io, dir, rows)
+  listedAt = now
+  $.ui.invalidate('ui.render')
+}
+
+// Inside a hook only: see NoteReadings.
+async function readNotes($: EngineInterface) {
+  const ids = [...new Set(rows.flatMap(row => row.seat?.seat.binding?.noteId ?? []))]
+  if (ids.length === 0) return
+  const deadline = (await $.clock.now()) + READ_WAIT_MS - CALL_MARGIN_MS
+  const reads = notes.readEach(ids, () => $.clock.now(), deadline, async noteId => {
+    const answer = await gate.run(await $.clock.now(), () =>
+      callBurl($, 'burl_task_list', { note_id: noteId, limit: 1 }),
+    )
+    if ('busy' in answer) return 'busy'
+
+    return answer.value.ok ? (answer.value.json as FirstTask) : null
+  })
+  await Promise.race([reads, $.clock.sleep(READ_WAIT_MS)])
+  $.ui.invalidate('ui.render')
+}
+
+// Called from register.tsx's session.start: the engine takes one unmatched
+// hook per event from a mod, and register.tsx holds that one.
+export async function boardStart($: EngineInterface) {
+  await $.command.register({ name: BOARD, description: 'Opens the burl fleet board beside the chat' })
+}
+
+// Called from register.tsx's turn.complete, for the same reason. The
+// coordinator's own turn is the only time the board re-reads notes.
+export async function boardTurnEnd($: EngineInterface) {
+  if (listing !== null) await readNotes($)
+}
+
+export function registerBoard(on: On) {
+  on('command.run', { command: BOARD }, async $ => {
+    await $.ui.open({ id: BOARD, title: 'burl fleet' })
+    await list($)
+    listing ??= $.clock.every(LIST_MS, () => void list($))
+    await readNotes($)
+
+    return { text: 'Opened the burl fleet board.' }
+  })
+
+  on('ui.close', async ($, e, next) => {
+    if (e.id === BOARD) {
+      listing?.cancel()
+      listing = null
+    }
+
+    return next(e)
+  })
+
+  on('ui.render', { component: 'Pane', requestId: BOARD }, async ($, e) => {
+    const { Box, Text } = $.ui.resolve(e)
+    const lines = boardLines(
+      { rows, ownPid, readAt: listedAt, staleSockets, note: id => notes.get(id) },
+      e.props.bodyColumns,
+      await $.clock.now(),
+    )
+
+    return (
+      <Box flexDirection="column">
+        {lines.map(line => (
+          <Text wrap="truncate">
+            {line.length === 0 ? ' ' : line.map(segment => <Text {...toneProps[segment.tone]}>{segment.text}</Text>)}
+          </Text>
+        ))}
+      </Box>
+    )
+  })
+}

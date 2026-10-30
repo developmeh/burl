@@ -1,0 +1,232 @@
+// The fleet board's lines, kept apart from the hooks so a spec can lay out
+// a fleet at a fixed width and time. The layouts are REVIEW 841's frames:
+// board-default.svg from 104 columns, board-narrow.svg below (Paul,
+// 2026-10-30, "Narrow layout under 104"). Cells are ASCII only, because the
+// box and bullet glyphs are East Asian Ambiguous width and can take two
+// cells on some terminals.
+
+import { type FleetRow, type NoteReading, shortModel } from './fleet'
+import { formatAge, formatClock } from './todo'
+
+export const NARROW_BELOW = 104
+
+// How a run of text is drawn: the header, ordinary text, dim text, the
+// session reading the board, and the green of busy and progress.
+export type Tone = 'head' | 'text' | 'dim' | 'self' | 'good'
+export type Segment = { text: string; tone: Tone }
+export type Line = Segment[]
+
+export type Board = {
+  rows: readonly FleetRow[]
+  ownPid: number | null
+  readAt: number
+  staleSockets: number
+  note: (noteId: number) => { reading: NoteReading | null; staleSince: number | null }
+}
+
+// Pads to `width`, or cuts to it with `~` as the last cell, as the frames do.
+export function fit(text: string, width: number): string {
+  if (width <= 0) return ''
+  if (text.length <= width) return text.padEnd(width)
+
+  return `${text.slice(0, width - 1)}~`
+}
+
+function bar(done: number, total: number, width: number): string {
+  const filled = total <= 0 ? 0 : Math.min(width, Math.round((done / total) * width))
+
+  return '#'.repeat(filled) + '.'.repeat(width - filled)
+}
+
+const clockOf = (epochMs: number) => formatClock(epochMs).slice(0, 5)
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
+
+// The count cells for a bound seat. While its read is pending, the bar is
+// dropped to leave room for `stale since <time>`, which no frame draws.
+function progress(board: Board, noteId: number, barWidth: number, now: number): Segment[] {
+  const { reading, staleSince } = board.note(noteId)
+  if (reading === null) {
+    return [
+      { text: '.'.repeat(barWidth), tone: 'dim' },
+      { text: staleSince === null ? ' ?/?' : ' ?/? no read yet', tone: 'dim' },
+    ]
+  }
+  const tally = { text: ` ${reading.done}/${reading.total}`, tone: 'text' as const }
+  if (staleSince !== null) {
+    return [tally, { text: ` stale since ${formatClock(staleSince)}`, tone: 'dim' }]
+  }
+
+  return [
+    { text: bar(reading.done, reading.total, barWidth), tone: 'good' },
+    tally,
+    { text: ` ${formatAge(now - reading.readAt)}`, tone: 'dim' },
+  ]
+}
+
+// Cuts a line's segments so the whole is at most `width` cells.
+function clip(line: Line, width: number): Line {
+  const out: Line = []
+  let used = 0
+  for (const segment of line) {
+    const room = width - used
+    if (room <= 0) break
+    const text = segment.text.length <= room ? segment.text : fit(segment.text, room)
+    out.push({ text, tone: segment.tone })
+    used += text.length
+  }
+
+  return out
+}
+
+const stateTone = (status: string | null): Tone => (status === 'busy' ? 'good' : 'dim')
+
+function wrap(text: string, width: number, indent: string): string[] {
+  const lines: string[] = []
+  let line = indent
+  for (const word of text.split(' ')) {
+    if (line.length > indent.length && line.length + 1 + word.length > width) {
+      lines.push(line)
+      line = indent
+    }
+    line += line.length > indent.length ? ` ${word}` : word
+  }
+  lines.push(line)
+
+  return lines
+}
+
+// Paul, 2026-10-30, "Count them": absent when there are none.
+const staleLine = (board: Board, width: number): Line[] =>
+  board.staleSockets === 0
+    ? []
+    : [clip([{ text: `${board.staleSockets} stale sockets, not listed`, tone: 'dim' }], width)]
+
+const EMPTY = [
+  'No other seats.',
+  'A seat appears here when its session starts, whether or not the mod runs in it.',
+]
+
+function wide(board: Board, rows: FleetRow[], width: number, now: number): Line[] {
+  const busy = rows.filter(row => row.status === 'busy').length
+  const idle = rows.filter(row => row.status === 'idle').length
+  const counts = `${plural(rows.length, 'seat', 'seats')} | ${busy} busy | ${idle} idle`
+  const lines: Line[] = [
+    [
+      { text: 'FLEET  ', tone: 'head' },
+      { text: fit(counts, width - 7 - 5), tone: 'text' },
+      { text: clockOf(board.readAt), tone: 'dim' },
+    ],
+    [],
+    [{ text: 'SEAT                   PANE MODEL     STATE       LANE               TODO  PROGRESS', tone: 'dim' }],
+  ]
+  for (const row of rows) {
+    const binding = row.seat?.seat.binding ?? null
+    const head: Line = [
+      { text: fit(row.name ?? `pid ${row.pid}`, 23), tone: row.pid === board.ownPid ? 'self' : 'text' },
+      { text: `${(row.pane ?? '?').padStart(4)} `, tone: 'text' },
+      { text: fit(row.seat === null ? '?' : shortModel(row.seat.seat.model), 10), tone: 'text' },
+      { text: fit(row.status ?? '?', 12), tone: stateTone(row.status) },
+    ]
+    if (binding === null) {
+      lines.push(clip([...head, { text: '- no todo bound', tone: 'dim' }], width))
+      continue
+    }
+    lines.push(
+      clip(
+        [
+          ...head,
+          { text: fit(binding.lane, 19), tone: 'text' },
+          { text: fit(String(binding.noteId), 6), tone: 'text' },
+          ...progress(board, binding.noteId, 7, now),
+        ],
+        width,
+      ),
+    )
+    const next = board.note(binding.noteId).reading?.next
+    if (next !== undefined && next !== null) {
+      lines.push(clip([{ text: `${' '.repeat(23)}next `, tone: 'dim' }, { text: next, tone: 'dim' }], width))
+    }
+  }
+  if (rows.length <= 1) {
+    lines.push([], [], ...EMPTY.flatMap(text => wrap(text, width, '  ')).map(text => [{ text, tone: 'dim' as const }]))
+    const stale = staleLine(board, width)
+    if (stale.length > 0) lines.push([], ...stale)
+
+    return lines
+  }
+  const unbound = rows.filter(row => row.seat?.seat.binding == null).length
+  lines.push([], [{ text: '-'.repeat(width), tone: 'dim' }])
+  if (unbound > 0) {
+    const verb = unbound === 1 ? 'seat has' : 'seats have'
+    lines.push(clip([{ text: `${unbound} ${verb} no todo bound: a seat binds by calling its bind_todo tool`, tone: 'dim' }], width))
+  }
+  lines.push(...staleLine(board, width))
+  lines.push(
+    clip(
+      [{ text: "read ~/.claude/sessions/*.json and each seat's published file; a count's age is since its read", tone: 'dim' }],
+      width,
+    ),
+  )
+
+  return lines
+}
+
+function narrow(board: Board, rows: FleetRow[], width: number, now: number): Line[] {
+  const busy = rows.filter(row => row.status === 'busy').length
+  // Wide enough for the longest status and a space, so the model column
+  // lines up when a raw status is longer than busy or idle.
+  const stateWidth = Math.max(5, ...rows.map(row => (row.status ?? '?').length + 1))
+  const lines: Line[] = [
+    clip(
+      [
+        { text: 'FLEET ', tone: 'head' },
+        { text: `${plural(rows.length, 'seat', 'seats')} | ${busy} busy`, tone: 'text' },
+        { text: `   ${clockOf(board.readAt)}`, tone: 'dim' },
+      ],
+      width,
+    ),
+    [{ text: '-'.repeat(width), tone: 'dim' }],
+  ]
+  for (const row of rows) {
+    lines.push(
+      clip(
+        [
+          { text: fit(row.name ?? `pid ${row.pid}`, 22), tone: row.pid === board.ownPid ? 'self' : 'text' },
+          { text: `${(row.pane ?? '?').padStart(3)} `, tone: 'text' },
+          { text: fit(row.status ?? '?', stateWidth), tone: stateTone(row.status) },
+          { text: row.seat === null ? '?' : shortModel(row.seat.seat.model), tone: 'dim' },
+        ],
+        width,
+      ),
+    )
+    const binding = row.seat?.seat.binding ?? null
+    lines.push(
+      binding === null
+        ? [{ text: '  - no todo bound', tone: 'dim' }]
+        : clip(
+            [
+              { text: `  ${fit(binding.lane, 19)}`, tone: 'text' },
+              { text: fit(String(binding.noteId), 5), tone: 'dim' },
+              ...progress(board, binding.noteId, 6, now),
+            ],
+            width,
+          ),
+    )
+  }
+  if (rows.length <= 1) {
+    lines.push([], ...EMPTY.flatMap(text => wrap(text, width, '  ')).map(text => [{ text, tone: 'dim' as const }]))
+  }
+  const stale = staleLine(board, width)
+  if (stale.length > 0) lines.push([], ...stale)
+
+  return lines
+}
+
+export function boardLines(board: Board, width: number, now: number): Line[] {
+  const rows = [...board.rows]
+
+  return width < NARROW_BELOW ? narrow(board, rows, width, now) : wide(board, rows, width, now)
+}
+
+// A line as plain text, for specs and for counting cells.
+export const textOf = (line: Line) => line.map(segment => segment.text).join('')

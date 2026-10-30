@@ -1,15 +1,13 @@
 import { atom, read, update } from 'claude-code'
-import type { EngineInterface, McpToolResult, Register } from 'claude-code'
+import type { EngineInterface, Register } from 'claude-code'
 
 import type { Binding } from '../types'
 import { bandRows, type Tone } from './band'
-import { OneInFlight } from './gate'
+import { boardStart, boardTurnEnd, registerBoard } from './board-hooks'
+import { callBurl, gate, isInTime, SERVER } from './call'
 import { type SeatFile, seatsDir, sessionsDir, startTimeOf } from './seats'
 import { type Count, formatClock, laneOf, nextLineOf, sliceOf, statusText } from './todo'
 
-// The seat's own burl-mcp on burl.burl, as /mcp names it in every seat here
-// (NOTE 840). The mod reads burl only through it (plan 836, Decisions).
-const SERVER = 'burl-burl'
 const BIND = 'bind_todo'
 const BIND_TOOL = 'mcp__burl__bind_todo'
 const TICK_MS = 10_000
@@ -19,12 +17,6 @@ const READ_WAIT_MS = 3_000
 // The bind makes two reads in a row, so it waits longer, still well inside
 // the hook's 10 s.
 const BIND_WAIT_MS = 5_000
-// A read that makes a second call starts it only this long before its
-// hook's wait ends or sooner. A call started after the hook returned is put
-// to the person as a permission dialog in a seat that asks before tools
-// (measured by burl-support, 2026-10-30, with burl_ancestors after a slow
-// list), so a late second call is left to the next read instead.
-const CALL_MARGIN_MS = 250
 // A call held this long is taken as one that will never return: only a
 // reload of the mod clears the gate then.
 const STUCK_MS = 30_000
@@ -47,7 +39,6 @@ const binding = atom({ plugin: 'burl', key: 'binding' } as const, null, {
 })
 
 // Module variables start over on a reload; the next read fills them again.
-const gate = new OneInFlight()
 let count: Count | null = null
 // The first open line, as the band shows it; null when every line is done.
 let nextLine: string | null = null
@@ -61,40 +52,6 @@ let published: { sessionId: string; pid: number; procStart: string } | null = nu
 // kept only if neither came after it, so a slow answer cannot undo a newer
 // one. A bind refused before the gate does not count: it changed nothing.
 let bindGeneration = 0
-
-type Answer =
-  | { ok: true; json: unknown }
-  | { ok: false; text: string; isUnreachable?: true }
-
-function textOf(result: McpToolResult): string {
-  return result.content
-    .map(block => (block.type === 'text' ? block.text : ''))
-    .join('')
-}
-
-async function callBurl(
-  $: EngineInterface,
-  tool: string,
-  args: Record<string, unknown>,
-): Promise<Answer> {
-  // A call the engine refuses (the server not connected yet, or a
-  // permission) rejects; it is answered here so no caller is left with a
-  // rejection, and a refusal to bind can say the server was not reached
-  // rather than that the note is missing.
-  let result: McpToolResult
-  try {
-    result = await $.mcp.call(SERVER, tool, args)
-  } catch (error) {
-    return { ok: false, text: String(error), isUnreachable: true }
-  }
-  const text = textOf(result)
-  if (result.isError) return { ok: false, text }
-  try {
-    return { ok: true, json: JSON.parse(text) }
-  } catch {
-    return { ok: false, text: `${tool} answered something that is not JSON: ${text.slice(0, 200)}` }
-  }
-}
 
 type Task = { text?: string; pairs?: Record<string, string> }
 type TaskList = {
@@ -116,12 +73,6 @@ async function readSlice($: EngineInterface, noteId: number) {
   const path = await callBurl($, 'burl_ancestors', { id: noteId })
   if (!path.ok) return
   slice = { noteId, title: sliceOf((path.json as { notes?: { title: string }[] }).notes ?? []) }
-}
-
-// Whether a further call can still start inside the hook whose wait ends
-// at `deadline` (CALL_MARGIN_MS).
-async function isInTime($: EngineInterface, deadline: number) {
-  return (await $.clock.now()) < deadline - CALL_MARGIN_MS
 }
 
 async function show($: EngineInterface) {
@@ -324,6 +275,8 @@ async function bind($: EngineInterface, args: BindArgs): Promise<{ result: strin
 }
 
 export const register: Register = on => {
+  registerBoard(on)
+
   on('session.start', async ($, e, next) => {
     await $.tool.register({
       name: BIND,
@@ -345,6 +298,7 @@ export const register: Register = on => {
       name: WORK_PANE,
       description: 'Opens the burl work pane beside the chat',
     })
+    await boardStart($)
     await publish($)
     await readWithin($)
     $.clock.every(TICK_MS, () => tick($))
@@ -396,7 +350,10 @@ export const register: Register = on => {
 
   on('turn.complete', async ($, e, next) => {
     const done = await next(e)
-    if (e.agentId === undefined) await readWithin($)
+    if (e.agentId === undefined) {
+      await readWithin($)
+      await boardTurnEnd($)
+    }
 
     return done
   })
