@@ -1,0 +1,6 @@
+{
+  "name": "burl",
+  "version": "0.1.0",
+  "description": "Shows a seat's bound burl todo note in the status line, and publishes the binding for the fleet board",
+  "types": "./types/index.d.ts"
+}

@@ -1,0 +1,109 @@
+// The per-pid file a seat publishes, and the reader that decides which of
+// those files name a live seat. The fleet board (plan 836, slice S4) lists
+// what `readSeats` returns.
+//
+// `$.fs` can neither delete nor rename, so a seat's file outlives it and a
+// write can be read half done. Both are the reader's to handle: a file only
+// counts while Claude Code's own `sessions/<pid>.json` carries the same
+// `procStart`, and field 22 of `/proc/<pid>/stat` (the process's start time)
+// equals it too.
+
+export type SeatFile = {
+  pid: number
+  procStart: string
+  sessionId: string
+  model: string
+  binding: { noteId: number; title: string; lane: string } | null
+  worktree: string | null
+  writtenAt: number
+}
+
+// The files `readSeats` touches, so a spec can stand in for the disk. `read`
+// answers null for a file that is not there.
+export type SeatIo = {
+  list: (dir: string) => Promise<string[]>
+  read: (path: string) => Promise<string | null>
+}
+
+// A listed seat. `isHeld` says the file failed to parse this time, and the
+// row is the last good reading, as old as `readAt` says.
+export type SeatRow = { seat: SeatFile; readAt: number; isHeld: boolean }
+
+export const seatsDir = (home: string) => `${home}/.claude/burl-mod/seats`
+export const sessionsDir = (home: string) => `${home}/.claude/sessions`
+
+// Field 22 of /proc/<pid>/stat, the start time in clock ticks since boot.
+// The second field is the command name in parentheses and may itself hold
+// spaces or parentheses, so fields are counted from the last `)`: field 3
+// is the first after it.
+export function startTimeOf(stat: string): string | null {
+  const close = stat.lastIndexOf(')')
+  if (close < 0) return null
+  const field = stat.slice(close + 2).split(' ')[22 - 3]
+
+  return field === undefined || field === '' ? null : field
+}
+
+export function parseSeat(text: string): SeatFile | null {
+  try {
+    const seat = JSON.parse(text) as Partial<SeatFile>
+    const isWhole =
+      typeof seat.pid === 'number' &&
+      typeof seat.procStart === 'string' &&
+      typeof seat.sessionId === 'string' &&
+      typeof seat.writtenAt === 'number'
+
+    return isWhole ? (seat as SeatFile) : null
+  } catch {
+    return null
+  }
+}
+
+// Claude Code's `sessions/<pid>.json` stores `procStart` as a string; a
+// number is accepted too, so a change of that spelling does not drop every
+// seat.
+function procStartOfSession(text: string | null): string | null {
+  if (text === null) return null
+  try {
+    const procStart = (JSON.parse(text) as { procStart?: unknown }).procStart
+
+    return typeof procStart === 'string' || typeof procStart === 'number'
+      ? String(procStart)
+      : null
+  } catch {
+    return null
+  }
+}
+
+async function isLive(io: SeatIo, home: string, pid: number, procStart: string) {
+  const session = await io.read(`${sessionsDir(home)}/${pid}.json`)
+  if (procStartOfSession(session) !== procStart) return false
+  const stat = await io.read(`/proc/${pid}/stat`)
+
+  return stat !== null && startTimeOf(stat) === procStart
+}
+
+export async function readSeats(
+  io: SeatIo,
+  home: string,
+  now: number,
+  previous: ReadonlyMap<number, SeatRow>,
+): Promise<Map<number, SeatRow>> {
+  const rows = new Map<number, SeatRow>()
+  for (const name of await io.list(seatsDir(home))) {
+    const match = /^(\d+)\.json$/.exec(name)
+    if (match === null) continue
+    const pid = Number(match[1])
+    const text = await io.read(`${seatsDir(home)}/${name}`)
+    const seat = text === null ? null : parseSeat(text)
+    const held = previous.get(pid)
+    const row: SeatRow | undefined =
+      seat !== null && seat.pid === pid
+        ? { seat, readAt: now, isHeld: false }
+        : held && { ...held, isHeld: true }
+    if (row === undefined) continue
+    if (await isLive(io, home, pid, row.seat.procStart)) rows.set(pid, row)
+  }
+
+  return rows
+}
