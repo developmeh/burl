@@ -93,8 +93,9 @@ machine has no network at all, burl announces nothing, and starts again
 when a network returns.
 
 When serving stops, burl sends a goodbye, and an open "On this network"
-list on another machine drops this host at once. A list on a machine
-that has pulled from this one before keeps it as a recent host instead.
+list on another machine drops this host about a second later. A list
+on a machine that has pulled from this one before keeps it as a recent
+host instead.
 Serving stops with the panel's **Stop**, when burl-ui opens another
 notebook or quits, and with Ctrl-C or SIGTERM to `burl-backend serve`.
 Without a goodbye, as after a crash, a list marks the host "not

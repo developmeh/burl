@@ -25,7 +25,7 @@
 #     burl-discover397 advertise NAME PORT [--fingerprint=SHA256:...]
 #     burl-discover397 browse [SECONDS]
 #     burl-discover397 watch SECONDS [--own=FP] [--recent=HOST:PORT:NAME]...
-#                            [--recent-file=PATH] [--known-hosts=PATH]
+#                            [--recent-file=PATH] [--known-hosts=PATH] [--epoch]
 #
 # `watch` runs the `Lister` the Serve panel reads and prints a line each
 # time what it would draw changes. Nothing here opens a `.burl`.
@@ -133,7 +133,7 @@ module Burl::Discovery::Prototype
   USAGE = <<-TEXT
     burl-discover397 advertise NAME PORT [--fingerprint=SHA256:...]
     burl-discover397 browse [SECONDS]
-    burl-discover397 watch SECONDS [--own=FP] [--recent=HOST:PORT:NAME]... [--recent-file=PATH] [--known-hosts=PATH]
+    burl-discover397 watch SECONDS [--own=FP] [--recent=HOST:PORT:NAME]... [--recent-file=PATH] [--known-hosts=PATH] [--epoch]
     burl-discover397 ask HOST [SECONDS]
 
   A prototype for ticket #397.  Advertises or browses `_burl._tcp.local`
@@ -264,6 +264,7 @@ module Burl::Discovery::Prototype
   private def self.watch(argv : Array(String), stdout : IO, stderr : IO) : Int32
     own = nil.as(String?)
     known = nil.as(String?)
+    epoch = false
     recent = [] of Lister::Recent
     rest = [] of String
     OptionParser.parse(argv.dup) do |parser|
@@ -276,6 +277,7 @@ module Burl::Discovery::Prototype
         recent.concat(Lister::Recent.read(v))
       end
       parser.on("--known-hosts=PATH", "pins to give recent hosts their fingerprints") { |v| known = v }
+      parser.on("--epoch", "print the wall clock at t=0 first, as epoch=<unix seconds>") { epoch = true }
       parser.unknown_args { |args| rest = args }
     end
     # Through `KnownHosts.fingerprint_for`, the lookup the panel's
@@ -290,6 +292,9 @@ module Burl::Discovery::Prototype
     lister = Lister.new(recent, own, stderr)
     last = ""
     started = Time.instant
+    # So a script can place its own `date +%s.%N` on this run's `t=` axis
+    # (netns-serve.sh arm 4 times a goodbye from the stop that sent it).
+    stdout.puts("epoch=%.3f" % Time.utc.to_unix_f) if epoch
     deadline = started + seconds.seconds
     while Time.instant < deadline
       snapshot = lister.snapshot

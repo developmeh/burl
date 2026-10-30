@@ -385,7 +385,7 @@ module Burl
       end
 
       # Sends the goodbye before the HTTP socket closes, so a browser drops
-      # this host now rather than when its records expire.
+      # this host a second later rather than when its records expire.
       def close : Nil
         @closed = true
         if responder = @responder

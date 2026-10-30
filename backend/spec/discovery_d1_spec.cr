@@ -133,6 +133,17 @@ private def loopback_browser(gate : Channel(Nil)? = nil) : {SpyBrowser, Int32}
   {SpyBrowser.new(nil, port, group: "127.0.0.1", socket: socket, gate: gate), port}
 end
 
+# Sends `advert` to a loopback browser on `port`: an announce, or with
+# `GOODBYE_TTL` a goodbye.
+private def send_advert(advert : Burl::Discovery::Advert, port : Int32,
+                        ttl : UInt32 = Burl::Discovery::Responder::TTL) : Nil
+  answers, additionals = advert.records(ttl)
+  sender = UDPSocket.new(Socket::Family::INET)
+  sender.send(Burl::Discovery::Message.encode(Burl::Discovery::Message.response(answers, additionals)),
+    to: Socket::IPAddress.new("127.0.0.1", port))
+  sender.close
+end
+
 describe "Burl::Discovery::Advert.serving" do
   it "names an instance <notebook> on <host> (<4 fingerprint chars>)" do
     advert = Burl::Discovery::Advert.serving(
@@ -561,6 +572,70 @@ describe Burl::Discovery::Lister do
     rows.size.should eq(1)
     rows.first.sources.should eq(Burl::Discovery::Listing::Sources::Lan | Burl::Discovery::Listing::Sources::Recent)
     rows.first.name.should eq("notes on nixos")
+  end
+
+  # RFC 6762 §10.1 gives a goodbye'd record one more second
+  # (`Lister::GOODBYE_GRACE`). The three examples below send the packets
+  # themselves, so the order a goodbye and an announce arrive in is the
+  # spec's to choose.
+  it "drops a goodbye'd row between one and two seconds after the goodbye, not at once" do
+    browser, port = loopback_browser
+    lister = track Burl::Discovery::Lister.new([] of Burl::Discovery::Lister::Recent,
+      look: 300.milliseconds, browser: browser)
+    advert = Burl::Discovery::Advert.serving("notes", "nixos", FP_B, 7374_u16, "127.0.0.1")
+    send_advert(advert, port)
+    eventually { lister.snapshot.rows.size == 1 }
+    said = Time.instant
+    send_advert(advert, port, Burl::Discovery::Responder::GOODBYE_TTL)
+    sleep 500.milliseconds
+    lister.snapshot.rows.size.should eq(1)
+    eventually { lister.snapshot.rows.empty? }
+    gone = Time.instant - said
+    lister.close
+    gone.should be >= Burl::Discovery::Lister::GOODBYE_GRACE
+    gone.should be < 2.seconds
+  end
+
+  it "keeps a row through a goodbye that an announce follows inside the grace, with no gap" do
+    browser, port = loopback_browser
+    lister = track Burl::Discovery::Lister.new([] of Burl::Discovery::Lister::Recent,
+      look: 300.milliseconds, browser: browser)
+    advert = Burl::Discovery::Advert.serving("notes", "nixos", FP_B, 7374_u16, "127.0.0.1")
+    send_advert(advert, port)
+    eventually { lister.snapshot.rows.size == 1 }
+    said = Time.instant
+    send_advert(advert, port, Burl::Discovery::Responder::GOODBYE_TTL)
+    announced = false
+    sizes = [] of Int32
+    # Past the grace by a second, so a goodbye the announce failed to
+    # cancel would have dropped the row inside the window.
+    while Time.instant - said < Burl::Discovery::Lister::GOODBYE_GRACE + 1.second
+      if !announced && Time.instant - said >= 300.milliseconds
+        send_advert(advert, port)
+        announced = true
+      end
+      sizes << lister.snapshot.rows.size
+      sleep 10.milliseconds
+    end
+    lister.close
+    sizes.size.should be > 100
+    sizes.uniq.should eq([1])
+  end
+
+  it "keeps a goodbye'd row that is also a recent host, as a recent row, once the grace has passed" do
+    browser, port = loopback_browser
+    probe = ->(_r : Burl::Discovery::Lister::Recent, _t : Time::Span) { true }
+    lister = track Burl::Discovery::Lister.new([recent(7374_u16, FP_B)],
+      look: 300.milliseconds, probe: probe, browser: browser)
+    advert = Burl::Discovery::Advert.serving("notes", "nixos", FP_B, 7374_u16, "127.0.0.1")
+    both = Burl::Discovery::Listing::Sources::Lan | Burl::Discovery::Listing::Sources::Recent
+    send_advert(advert, port)
+    eventually { lister.snapshot.rows.first?.try(&.sources) == both }
+    send_advert(advert, port, Burl::Discovery::Responder::GOODBYE_TTL)
+    sleep 500.milliseconds
+    lister.snapshot.rows.first.sources.should eq(both)
+    eventually { lister.snapshot.rows.first?.try(&.sources) == Burl::Discovery::Listing::Sources::Recent }
+    lister.close
   end
 
   it "binds nothing when it is closed before its first fiber runs" do
