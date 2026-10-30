@@ -109,9 +109,9 @@ describe RaylibWidgets::ThreeWayMerge do
       # A press has to land near the divider's *current* position to
       # grab it (`Splitter#near?`) -- exactly `splitter_spec.cr`'s own
       # two-step drag: grab, then move while still held.
-      m.left_splitter.update(102, true)
-      m.left_splitter.update(150, true)
-      m.left_splitter.update(150, false)
+      m.left_splitter.update(102, true, true)
+      m.left_splitter.update(150, false, true)
+      m.left_splitter.update(150, false, false)
       left, mid, right = m.pane_widths(300, divider_width: 0)
       left.should eq(150)
       (left + mid + right).should eq(300)
@@ -122,12 +122,12 @@ describe RaylibWidgets::ThreeWayMerge do
         total_width: 300, min_pane: 40)
       # Force both splitters to the same spot (as if a drag momentarily
       # crossed them, or a resize left both stale).
-      m.left_splitter.update(102, true)
-      m.left_splitter.update(250, true)
-      m.left_splitter.update(250, false)
-      m.right_splitter.update(202, true)
-      m.right_splitter.update(250, true)
-      m.right_splitter.update(250, false)
+      m.left_splitter.update(102, true, true)
+      m.left_splitter.update(250, false, true)
+      m.left_splitter.update(250, false, false)
+      m.right_splitter.update(202, true, true)
+      m.right_splitter.update(250, false, true)
+      m.right_splitter.update(250, false, false)
       left, mid, right = m.pane_widths(300, divider_width: 0)
       left.should be >= 40
       mid.should be >= 0

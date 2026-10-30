@@ -33,14 +33,11 @@ module Burl
       end
 
       # A thumb drag is held. The note pane's caller keeps the splitters
-      # off the pointer while it is: `Splitter#update` starts a drag on
-      # any frame the button is down near a divider, not only on the
-      # press, so a thumb dragged across a divider would resize a pane.
+      # off the pointer while it is (`App#drive_splitters!`).
       #
       # It holds until the button comes up, even if the track goes away
-      # mid-drag (the block stopped overflowing, say). A grab dropped
-      # while the button was still held let a splitter start at the
-      # CONTEXT edge on the next frame (burl-ff, lane-guidebar).
+      # mid-drag (the block stopped overflowing, say), so the press stays
+      # the thumb's until its release (burl-ff, lane-guidebar).
       def dragging? : Bool
         !@grab.nil?
       end
