@@ -1036,50 +1036,130 @@ module Burl
         Platform.config_dir
       end
 
-      # Missing file (first run) or a corrupt one (hand-edited, or from a
-      # future version with fields this one doesn't understand) both fall
-      # back to defaults rather than crash the app over a preferences
-      # file -- losing a remembered font size is a minor annoyance, not
-      # something worth refusing to start over.
+      # The keys `#set_window_state!` writes. See `#save`.
+      WINDOW_KEYS = %w[window_width window_height window_maximized]
+
+      # Every key as this process loaded it, after `#normalize!`; nil for
+      # a `Settings` built rather than loaded. `#save` compares against
+      # it to find the keys this process changed.
+      @[JSON::Field(ignore: true)]
+      @loaded : Hash(String, JSON::Any)? = nil
+
+      # A missing file (first run) or one that is not a JSON object loads
+      # as the defaults. A file with one value of the wrong type -- a
+      # hand-edited `"show_note_ids": "yes"` -- loads every other key, and
+      # the bad one takes its default: `JSON::Serializable` refuses the
+      # whole object over one field, so on that refusal each key is tried
+      # alone and the ones it refuses are left out. `#save` leaves the bad
+      # key's text in the file until the person changes that setting
+      # (Paul's ruling on plan 285's SETTINGWRONGTYPE, 2026-10-30).
       def self.load(path : String = default_path) : Settings
-        return new unless File.exists?(path)
-        begin
-          from_json(File.read(path))
-        rescue JSON::ParseException
-          new
-        end
+        settings = File.exists?(path) ? parse_usable(File.read(path)) : new
+        settings.normalize!
+        settings.remember_loaded!
+        settings
       end
 
-      # A save writes this whole object: the file as this process loaded
-      # it, plus what this process changed since. For the window state
-      # that snapshot is usually stale. Two burls open at once each
-      # loaded the size at launch, and the second to save *anything* -- a
-      # dragged CONTEXT column, a database opened from the menu -- put
-      # its launch size back over the one the first had just remembered
-      # on its way out (Open 359, measured under marco: 1100x700 written,
-      # then 800x450 again from a burl that had only dragged its column).
-      # So unless this process set the window state itself, the file's
-      # own is carried forward instead of this snapshot's.
+      private def self.parse_usable(text : String) : Settings
+        from_json(text)
+      rescue JSON::ParseException
+        fields = parse_object(text)
+        return new unless fields
+        from_json(fields.select { |key, value| usable_field?(key, value) }.to_json)
+      end
+
+      def self.parse_object(text : String) : Hash(String, JSON::Any)?
+        JSON.parse(text).as_h?
+      rescue JSON::ParseException
+        nil
+      end
+
+      private def self.usable_field?(key : String, value : JSON::Any) : Bool
+        from_json({key => value}.to_json)
+        true
+      rescue JSON::ParseException
+        false
+      end
+
+      # Clamps every ranged number the way its setter does, so a
+      # hand-edited `"image_scale_percent": 150` is 100 in memory. The
+      # settings panel's spinners clamp what they show to the same range,
+      # and every panel setter returns early when the value is unchanged;
+      # with the field already clamped, drawing a row is not a change and
+      # saves nothing (plan 285's SETTINGCLAMPSAVE,
+      # `settings_keep_text_spec.cr`). The file keeps the 150 until the
+      # person moves that spinner.
+      protected def normalize! : Nil
+        set_font_size!(@font_size)
+        set_autosave_interval!(@autosave_interval_seconds)
+        set_fill_columns!(@fill_columns)
+        set_attachment_link_threshold_mb!(@attachment_link_threshold_mb)
+        set_tab_size!(@tab_size)
+        set_idle_fps!(@idle_fps)
+        set_image_scale_percent!(@image_scale_percent)
+        set_context_pane_width!(@context_pane_width)
+      end
+
+      protected def remember_loaded! : Nil
+        @loaded = JSON.parse(to_json).as_h
+      end
+
+      # A save rewrites only the keys this process changed since it
+      # loaded the file, and leaves every other key's text as the file
+      # holds it now: a key burl could not use, a key a newer burl wrote,
+      # and a key another burl changed since this one launched. When no
+      # key's value differs from the file, nothing is written, so the
+      # file stays byte-identical. A changed file is written as compact
+      # JSON in the file's own key order; its other keys keep their
+      # values, not their whitespace.
       #
-      # Every other field has the same staleness and is left alone:
-      # those change when a person changes them in *this* window, so the
-      # last writer is at least the last person to ask. The window state
-      # is the one thing burl writes about you rather than for you.
+      # The window state is written whenever this process set it, even
+      # to the size it launched at. Two burls open at once each loaded
+      # the size at launch, and the last one closed is the size to
+      # reopen at (Open 359, measured under marco: 1100x700 written,
+      # then 800x450 again from a burl that had only dragged its column).
+      #
+      # A `Settings` built rather than loaded counts every key as changed
+      # except the window state. When the file is missing or is not a
+      # JSON object, the whole object is written.
       def save(path : String = self.class.default_path) : Nil
         dir = File.dirname(path)
         Dir.mkdir_p(dir) unless Dir.exists?(dir)
-        adopt_stored_window_state!(path) unless @window_state_set
-        File.write(path, to_json)
+        fields = JSON.parse(to_json).as_h
+        changed = changed_keys(fields)
+        stored = stored_fields(path)
+        if stored
+          merged = stored.dup
+          changed.each do |key|
+            if value = fields[key]?
+              merged[key] = value
+            else
+              merged.delete(key)
+            end
+          end
+          # Compared as text: `JSON::Any` calls 16 and 16.0 equal, and a
+          # person who chose 16 over a refused 16.0 must still get a write.
+          text = merged.to_json
+          File.write(path, text) unless text == stored.to_json
+        else
+          File.write(path, to_json)
+        end
+        @loaded = fields
       end
 
-      private def adopt_stored_window_state!(path : String) : Nil
-        return unless File.exists?(path)
-        stored = Settings.from_json(File.read(path))
-        @window_width = stored.window_width
-        @window_height = stored.window_height
-        @window_maximized = stored.window_maximized
-      rescue JSON::ParseException | File::Error
-        # A file `.load` would also have refused: keep this snapshot's.
+      private def changed_keys(fields : Hash(String, JSON::Any)) : Array(String)
+        changed = if loaded = @loaded
+                    (fields.keys | loaded.keys).reject { |key| fields[key]? == loaded[key]? }
+                  else
+                    fields.keys - WINDOW_KEYS
+                  end
+        @window_state_set ? changed | WINDOW_KEYS : changed
+      end
+
+      private def stored_fields(path : String) : Hash(String, JSON::Any)?
+        self.class.parse_object(File.read(path))
+      rescue File::Error
+        nil
       end
 
       # Clamped in the setter because its callers step without looking at
@@ -1395,9 +1475,9 @@ module Burl
       end
 
       # The column a fill actually uses, clamped on read as well as on
-      # write. Both, because `.load` reads JSON straight onto the
-      # property and a `"fill_columns": 0` in a hand-edited file would
-      # otherwise reach `Reflow.fill` as a zero-width budget.
+      # write and at `.load`. On read too, because the plain
+      # `fill_columns=` setter takes any number, and a `0` would reach
+      # `Reflow.fill` as a zero-width budget.
       def fill_columns_clamped : Int32
         @fill_columns.clamp(MIN_FILL_COLUMNS, MAX_FILL_COLUMNS)
       end
@@ -1412,10 +1492,9 @@ module Burl
       end
 
       # The width one Tab actually inserts, clamped on read as well as
-      # on write -- both, for `#fill_columns_clamped`'s reason: `.load`
-      # reads JSON straight onto the property, and a `"tab_size": 0` in
-      # a hand-edited file would otherwise reach the editor as an empty
-      # indent string and make Tab silently dead.
+      # on write, for `#fill_columns_clamped`'s reason: the plain
+      # `tab_size=` setter takes any number, and a `0` would reach the
+      # editor as an empty indent string and make Tab silently dead.
       def tab_size_clamped : Int32
         tab_size.clamp(MIN_TAB_SIZE, MAX_TAB_SIZE)
       end
@@ -1446,13 +1525,12 @@ module Burl
         @idle_fps = fps.clamp(MIN_IDLE_FPS, MAX_IDLE_FPS)
       end
 
-      # #261's thumbnail scale, clamped in the setter although no caller
-      # needs it today: raygui's spinner clamps its own value to the
-      # range, typing cannot reach it (`IMAGE_SCALE_STEP_PERCENT`), and
-      # `.image_scale_step` clamps too. The guard that matters is
-      # `#image_scale_percent_clamped`, because a hand-edited
-      # `settings.json` is read straight onto the property and never
-      # passes through here.
+      # #261's thumbnail scale, clamped here because `.load` runs this
+      # on the file's value (`#normalize!`). The panel does not need it:
+      # raygui's spinner clamps its own value to the range, typing cannot
+      # reach it (`IMAGE_SCALE_STEP_PERCENT`), and `.image_scale_step`
+      # clamps too. `#image_scale_percent_clamped` guards the plain
+      # `image_scale_percent=` setter, which takes any number.
       def set_image_scale_percent!(percent : Int32) : Nil
         @image_scale_percent = percent.clamp(MIN_IMAGE_SCALE_PERCENT, MAX_IMAGE_SCALE_PERCENT)
       end
@@ -1515,11 +1593,9 @@ module Burl
       end
 
       # The column width the layout should start from, clamped on read
-      # as well as on write for `#window_size`'s reason exactly: `.load`
-      # writes JSON straight onto the property and never passes through
-      # the setter, so a hand-edited `"context_pane_width": 12` would
-      # otherwise reach `Layout.pane_row` untouched and draw a column
-      # narrower than its own padding.
+      # as well as on write and at `.load`: the plain `context_pane_width=`
+      # setter takes any number, and a `12` would reach `Layout.pane_row`
+      # untouched and draw a column narrower than its own padding.
       #
       # This is the *stored* width and not necessarily the drawn one.
       # What the frame actually gets is this put through
@@ -1540,11 +1616,9 @@ module Burl
       # is the same shape arriving from a different direction and is why
       # the two fit without a translation step.
       #
-      # Clamped on read as well as on write, for
-      # `#context_pane_width_clamped`'s reason exactly: `.load` writes
-      # JSON straight onto the property and never passes through the
-      # setter, so a hand-edited `"context.backlinks": -4` would
-      # otherwise reach the layout untouched. A negative is read as
+      # Clamped on read as well as on write: `.load` does not clamp this
+      # hash (`#normalize!`), so a hand-edited `"context.backlinks": -4`
+      # would otherwise reach the layout untouched. A negative is read as
       # `all` rather than as 1, because it cannot have been typed as an
       # attempt to say "one row".
       def context_section_rows_for(id : String) : Int32?

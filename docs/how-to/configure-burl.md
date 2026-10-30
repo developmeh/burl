@@ -23,10 +23,24 @@ Every write to a preference — moving the font-size spinner, ticking a
 checkbox, picking a theme — lands on disk immediately. There is no
 "Apply" or "Save" step and nothing to lose by closing burl without one.
 
-A missing file (first run) or a corrupt one (hand-edited into something
-that won't parse, or written by a future burl carrying fields this one
-doesn't know) both fall back to defaults rather than refuse to start.
-Losing a remembered font size is an annoyance, not a reason to crash.
+A write changes only the keys that changed: the preference you set, or
+what burl records for itself, such as the window size and the recent
+list. Every other key keeps its value, including keys this burl doesn't
+know, such as ones a newer burl wrote. The file is rewritten as compact
+JSON in its own key order, so a hand-edited file loses its indentation
+the first time a key changes. Opening the settings panel and closing it
+without changing anything writes nothing.
+
+A value burl can't use stays in the file as you wrote it until you change
+that preference. A value of the wrong type, such as
+`"show_note_ids": "yes"`, is read as the default. A number outside the
+range in the table below is read as the nearest end of it: an
+`image_scale_percent` of 150 shows as 100. Every other preference in the
+file still loads.
+
+A missing file (first run), or one that isn't a JSON object, falls back
+to defaults rather than refuse to start, and the next write replaces it
+with a whole file.
 
 ## The rest of the directory
 

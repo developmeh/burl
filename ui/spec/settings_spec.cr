@@ -352,14 +352,14 @@ describe Burl::UI::Settings do
     settings.tab_size.should eq(2)
   end
 
-  # Clamped on *read* as well, because `.load` writes JSON straight onto
-  # the property: a hand-edited `"tab_size": 0` would otherwise reach the
-  # editor as an empty indent string and make Tab silently dead.
+  # Clamped at `.load` and again on read: the plain `tab_size=` setter takes
+  # any number, and a `"tab_size": 0` reaching the editor would make an
+  # empty indent string and leave Tab silently dead. The file keeps the 0.
   it "clamps a hand-edited tab size on the way out of the file" do
     with_temp_path do |path|
       File.write(path, %({"font_size":18,"tab_size":0}))
       settings = Burl::UI::Settings.load(path)
-      settings.tab_size.should eq(0)
+      settings.tab_size.should eq(Burl::UI::Settings::MIN_TAB_SIZE)
       settings.tab_size_clamped.should eq(Burl::UI::Settings::MIN_TAB_SIZE)
       settings.indent_string.should eq(" ")
     end
@@ -457,15 +457,15 @@ describe Burl::UI::Settings do
     settings.image_scale_percent.should eq(50)
   end
 
-  # Clamped on *read* as well, and this is the field where that matters
-  # most: `.load` writes JSON straight onto the property, so the read
-  # clamp is the only thing between a hand-edited `settings.json` and a
-  # 704-pixel photograph in the body pane.
+  # Clamped at `.load` and again on read, and this is the field where that
+  # matters most: the plain `image_scale_percent=` setter takes any number,
+  # and the read clamp is what stands between it and a 704-pixel
+  # photograph in the body pane. The file keeps the 400.
   it "clamps a hand-edited image scale on the way out of the file" do
     with_temp_path do |path|
       File.write(path, %({"font_size":18,"image_scale_percent":400}))
       settings = Burl::UI::Settings.load(path)
-      settings.image_scale_percent.should eq(400)
+      settings.image_scale_percent.should eq(Burl::UI::Settings::MAX_IMAGE_SCALE_PERCENT)
       settings.image_scale_percent_clamped
         .should eq(Burl::UI::Settings::MAX_IMAGE_SCALE_PERCENT)
     end
