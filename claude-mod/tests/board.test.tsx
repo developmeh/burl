@@ -112,7 +112,15 @@ async function opened($: Parameters<TestBody>[0], on: On, fleet: Parameters<type
   return { clock, burl, files }
 }
 
-test('/burl-fleet reads each bound seat note once, in its own hook', async ($, on) => {
+// The clock is fake, so this test's time is the CPU it takes to boot the
+// engine and load the mod, and it pays the file's cold load as the first
+// test. That cost cannot be faked, so it gets 60 s instead of the kit's 5.
+// The timeout belongs to whichever test is first in the file: a test added
+// above this one takes the cold load, and needs the timeout moved to it.
+// Measured 2026-10-30 on claude 2.1.312: 249-404 ms at load 6.5 on 14 cores;
+// 5152.70 ms in a full combined check, where 5 s failed it; 10894-19709 ms
+// pinned to one core beside 15 busy loops. 60 s is 3 times the slowest.
+test('/burl-fleet reads each bound seat note once, in its own hook', { timeoutMs: 60_000 }, async ($, on) => {
   const { burl } = await opened($, on)
 
   expect(burl.sent).toEqual([831, 839])

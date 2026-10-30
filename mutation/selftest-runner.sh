@@ -224,17 +224,28 @@ check "deadline: nothing of ours survives"   none \
 # own, so a kill that goes wrong takes the probe and prints nothing,
 # never this script. The second probe's child is still outside its group
 # when the deadline fires: it is signalled alone, and stderr says so.
-race() {                           # race <setsid delay s> <deadline s>
+# That probe's shim opens a fifo nothing ever writes, so its child stays
+# outside its group until it is killed, however late the deadline is
+# acted on. With a 5 s sleep there instead, a loaded box acted on the
+# deadline after the sleep had ended, and the child read as in its group
+# (alone-0 in 3 of 3 runs on one core beside 15 busy loops, 2026-10-30).
+# So a lib.sh whose kill never reaches the child hangs this probe, and
+# the flake's `timeout 600` is what ends it.
+race() {                           # race <setsid delay s, or "held"> <deadline s>
   command setsid -w bash -c '
     . "$1"; d="$2"
-    setsid() { command sleep "$d"; command setsid "$@"; }
     T="$(mktemp -d)"; X="$(mktemp -d)"
+    mkfifo "$X/hold"
+    setsid() {
+      if [ "$d" = held ]; then read -r _ < "$X/hold"; else command sleep "$d"; fi
+      command setsid "$@"
+    }
     rc="$(mut_run_with_deadline "$3" "$X/r.tsv" "$T" -- "$(command -v bash)" -c "exec sleep 6" 2>"$X/err")"
     printf "survived:%s:alone-%s" "$rc" "$(grep -c "signalling it alone" "$X/err")"
     rm -rf "$T" "$X"' _ "$here/lib.sh" "$1" "$2" 2>/dev/null
 }
 check "deadline: the kill never reaches the caller" survived:124:alone-0 "$(race 0.5 1)"
-check "deadline: a child not yet in its group"      survived:124:alone-1 "$(race 5 1)"
+check "deadline: a child not yet in its group"      survived:124:alone-1 "$(race held 1)"
 
 # **The deadline is wall clock.** Every `sleep 1` in the loop is made to
 # cost 3 s, which is the shape of lenovo-server in a swap storm at load
