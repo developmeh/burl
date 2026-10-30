@@ -11,14 +11,24 @@ require "../src/burl/serve"
 # for a line on stdin, so that two of them start together, then records
 # hosts `<prefix>-0` .. `<prefix>-<count - 1>` into `path` and exits
 # before the spec runner starts. A method, so its locals stay its own.
+#
+# Each host whose `record!` logged that it gave up on the lock is named
+# on stdout as `refused <host>`. Every call gets a log of its own, so a
+# refusal names the host it skipped rather than being read off a shared
+# stream. The text still goes on to stderr for whoever reads the run.
 private def record_through(spec : String) : NoReturn
   path, prefix, count = spec.split(' ', 3)
   STDOUT.puts "ready"
   STDOUT.flush
   STDIN.gets
   count.to_i.times do |i|
-    Burl::Serve::RecentHosts.record!("http://#{prefix}-#{i}.example:7373", nil, Time.utc, path)
+    host = "#{prefix}-#{i}.example"
+    log = IO::Memory.new
+    Burl::Serve::RecentHosts.record!("http://#{host}:7373", nil, Time.utc, path, log: log)
+    STDERR.print log.to_s
+    STDOUT.puts "refused #{host}" if log.to_s.includes?(Burl::Serve::RecentHosts::NOT_RECORDED)
   end
+  STDOUT.flush
   LibC._exit(0)
 end
 
@@ -204,6 +214,14 @@ describe Burl::Serve::RecentHosts do
   # other's rename puts back a file without the other's host, and that
   # host is gone. Every line read off the file meanwhile has to be a whole
   # one, and no temporary file is left behind.
+  #
+  # A writer may still give up on the lock after `LOCK_WAIT` and skip its
+  # pull, because a recent host is a convenience and recording one must
+  # not hold up a pull (burl-p8-coordinator, 2026-10-30, BUG RECENTFLAKE).
+  # Under kcov in the full check one writer did, and 1 host of 400 was
+  # missing. So a host may be missing only when its own `record!` logged
+  # the refusal, and every refusal logged must be missing. What fails here
+  # is a host lost without a word.
   it "keeps every host when two processes record at once, and never shows a torn file" do
     with_recent_path do |path|
       count = 200
@@ -228,6 +246,9 @@ describe Burl::Serve::RecentHosts do
           end
           Fiber.yield
         end
+        refused = children.flat_map do |child|
+          child.output.gets_to_end.lines.compact_map(&.lchop?("refused "))
+        end
         children.each(&.wait.success?.should(be_true))
         torn.should be_empty
         # The control that the watch above watched something.
@@ -235,8 +256,11 @@ describe Burl::Serve::RecentHosts do
         hosts = Burl::Serve::RecentHosts.entries(path).map(&.host).to_set
         missing = prefixes.flat_map { |prefix| (0...count).map { |i| "#{prefix}-#{i}.example" } }
           .reject { |host| hosts.includes?(host) }
-        STDERR.puts "  (#{missing.size} of #{count * 2} hosts lost, #{reads} reads)" unless missing.empty?
-        missing.should be_empty
+        unless missing.empty? && refused.empty?
+          STDERR.puts "  (#{missing.size} of #{count * 2} hosts missing, " \
+                      "#{refused.size} refused with the lock held, #{reads} reads)"
+        end
+        missing.sort.should eq(refused.sort)
         Dir.glob("#{path}.*.tmp").should be_empty
       ensure
         children.each { |child| child.terminate unless child.terminated? }
@@ -377,6 +401,29 @@ describe Burl::Serve::RecentHosts do
       Burl::Serve::RecentHosts.entries(path).map(&.host).sort.should eq(["10.0.0.2", "10.0.0.3"])
       log.to_s.should contain("ENOLCK")
       log.to_s.lines.size.should eq(1)
+    end
+  end
+
+  # The two-writer example above accepts a logged refusal, so it would
+  # also pass a `record!` that gave up at the first EAGAIN. This one pins
+  # the wait itself, with no clock in it: the lock is refused 20 times,
+  # about 40 ms of retries and far inside `LOCK_WAIT`, and then granted.
+  it "waits for a lock that is busy at first, and records the pull without a word" do
+    with_recent_path do |path|
+      log = IO::Memory.new
+      busy = 20
+      attempts = 0
+      busy_at_first = ->(lock : File) do
+        attempts += 1
+        raise IO::Error.from_os_error("flock", Errno::EAGAIN) if attempts <= busy
+        Burl::Serve::RecentHosts::TRY_LOCK.call(lock)
+      end
+      Burl::Serve::RecentHosts.record!("http://10.0.0.2:7373", nil, Time.utc, path,
+        log: log, try_lock: busy_at_first)
+      # The control that the refusals were met, not skipped past.
+      attempts.should eq(busy + 1)
+      Burl::Serve::RecentHosts.entries(path).map(&.host).should eq(["10.0.0.2"])
+      log.to_s.should be_empty
     end
   end
 
