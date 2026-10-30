@@ -15,7 +15,9 @@
 #
 # There is a green case, so the selftest cannot pass by everything being
 # refused. The stale-output case runs the harness twice into one output
-# directory, which is the shape #422 was.
+# directory, which is the shape #422 was. Every refusing case also starts
+# from an earlier run's PNG, manifest and log, and fails if the refusal
+# leaves any of them for the region sweep to read.
 #
 # What this does NOT cover, said here so nobody reads it as covered:
 # the wrapper refusals in ui/flake-module.nix (`update-render-golden`
@@ -37,7 +39,7 @@ command -v magick >/dev/null || { echo "harness-selftest: magick is not on PATH"
 work="$(mktemp -d)"
 trap 'chmod -R u+w "$work" 2>/dev/null; rm -rf "$work"' EXIT
 fix="$work/fixtures"
-mkdir -p "$fix" "$work/expect" "$work/golden" "$work/seed"
+mkdir -p "$fix" "$work/expect" "$work/golden" "$work/seed" "$work/external"
 
 # Two frames: one with two colours (drawn) and one with one (blank).
 magick -size 40x20 xc:white -fill black -draw 'rectangle 5,5 15,15' "$fix/drawn.png"
@@ -83,7 +85,7 @@ draw() {
   [ "${2:-}" = "nomanifest" ] || echo '{}' >"$BURL_UI_MANIFEST"
 }
 case "$name" in
-  ok|bigseed-under|misaimed|rulesred|pixelmoved|pixelplain) draw drawn ;;
+  ok|dropped|bigseed-under|mbseed-under|misaimed|rulesred|pixelmoved|pixelplain) draw drawn ;;
   noshot) ;;
   nonzero) echo "stub: exiting 3"; exit 3 ;;
   blank) draw blank ;;
@@ -118,6 +120,7 @@ case "$name" in
       { echo "stub: folder star fixture wrong: $BURL_UI_SCRIPT"; exit 6; }
     draw drawn ;;
   fixnodir|fixnofile|fixdots|fixslash) echo "stub: ran on a fixture the harness should have refused"; exit 7 ;;
+  untitledseed) echo "stub: ran an untitled launch the harness should have refused"; exit 7 ;;
   # #137: the shader log is the scenario's own, not under HOME (the
   # directory the file browser lists).
   shaderlog)
@@ -144,7 +147,7 @@ printf '#!%s\nexit 0\n' "$BASH" >"$work/region-drawn-check.sh"
 chmod +x "$work/render-rules" "$work/region-drawn-check.sh"
 : >"$work/regions.cr"
 
-for name in ok noshot nonzero blank nomanifest stale shaderlog bigseed bigseed-under misaimed rulesred pixelmoved pixelplain fixdir fixflat fixnodir fixnofile fixdots fixbracket fixstar fixslash fixdirstar; do
+for name in ok dropped noshot nonzero blank nomanifest stale shaderlog bigseed bigseed-under mbseed mbseed-under untitledseed misaimed rulesred pixelmoved pixelplain fixdir fixflat fixnodir fixnofile fixdots fixbracket fixstar fixslash fixdirstar; do
   : >"$work/expect/$name.rules"
   cp "$fix/drawn.png" "$work/golden/$name.png"
 done
@@ -158,31 +161,63 @@ cp "$fix/drawn.png" "$work/golden/norules.png"
 # exactly the limit (131072 less `BURL_UI_SEED_SQL=` and the NUL).
 head -c 131055 /dev/zero | tr '\0' 'x' >"$work/seed/bigseed.sql"
 head -c 131054 /dev/zero | tr '\0' 'x' >"$work/seed/bigseed-under.sql"
+# The same two in a two-byte character (é), so the limit is shown to be
+# counted in bytes: 65527 of them are exactly 131054 bytes, and one ASCII
+# byte more is over. Counted in characters the over seed is 65528, under
+# the limit, and would run. They run under a UTF-8 locale, because in the
+# C locale bash counts bytes either way and the case could not fail.
+yes é | head -n 65527 | tr -d '\n' >"$work/seed/mbseed-under.sql"
+{ cat "$work/seed/mbseed-under.sql"; printf x; } >"$work/seed/mbseed.sql"
+mb_locale=C.UTF-8
+mb_probe="é"
+if [ "$(LC_ALL=$mb_locale; echo "${#mb_probe}")" != 1 ]; then
+  echo "harness-selftest: $mb_locale does not count é as one character, so the multibyte seed cases cannot fail" >&2
+  exit 2
+fi
+
+# An untitled launch opens no file, so a seed beside it is refused.
+: >"$work/external/untitledseed.untitled"
+echo "select 1;" >"$work/seed/untitledseed.sql"
 
 # One harness run over one scenario. Prints the harness's output to
-# "$work/<case>.log" and returns its exit status.
+# "$work/<case>.log" and returns its exit status. A missing script is
+# `-` (no steps); an empty one writes a row with no script column. A
+# nonempty `run_lc` runs the harness under that locale.
+run_lc=""
 run() {
-  local name="$1" out="$2" script="${3:--}"
+  local name="$1" out="$2" script="${3--}"
   printf '%s\t%s\n' "$name" "$script" >"$work/scenarios-$name.tsv"
-  BURL_UI="$work/burl-ui" SCENARIOS="$work/scenarios-$name.tsv" \
+  env ${run_lc:+"LC_ALL=$run_lc"} \
+    BURL_UI="$work/burl-ui" SCENARIOS="$work/scenarios-$name.tsv" \
     GOLDEN_DIR="$work/golden" OUT_DIR="$out" EXPECT_DIR="$work/expect" \
-    SEED_DIR="$work/seed" RENDER_RULES="$work/render-rules" \
+    SEED_DIR="$work/seed" EXTERNAL_DIR="$work/external" RENDER_RULES="$work/render-rules" \
     REGION_DRAWN_CHECK="$work/region-drawn-check.sh" REGIONS_CR="$work/regions.cr" \
     DIFF_PIXELS="$diff_pixels" TEMPDIR_CHECK="$tempdir_check" FIXTURE_DIR="$work/fixdir" \
     timeout 60 bash "$harness" >>"$work/$name.log" 2>&1
 }
 
 failures=0
+stale_mark="stale output planted by harness-selftest"
 expect() { # case, wanted rc (0 or nonzero), a line its output must contain, [script]
-  local name="$1" want="$2" line="$3" rc
-  run "$name" "$work/out-$name" "${4:--}"
+  local name="$1" want="$2" line="$3" rc kept f
+  local out="$work/out-$name"
+  if [ "$want" != 0 ]; then
+    mkdir -p "$out"
+    for f in "$out/$name.png" "$out/$name.json" "$out/$name.log"; do
+      echo "$stale_mark" >"$f"
+    done
+  fi
+  run "$name" "$out" "${4--}"
   rc=$?
+  kept="$(grep -lF -- "$stale_mark" "$out/$name.png" "$out/$name.json" "$out/$name.log" 2>/dev/null)"
   if [ "$want" = 0 ] && [ "$rc" -ne 0 ]; then
     echo "FAIL case $name: harness exited $rc, wanted 0"; failures=$((failures + 1))
   elif [ "$want" != 0 ] && [ "$rc" -eq 0 ]; then
     echo "FAIL case $name: harness exited 0, wanted a refusal"; failures=$((failures + 1))
   elif ! grep -qF -- "$line" "$work/$name.log"; then
     echo "FAIL case $name: no line containing: $line"; failures=$((failures + 1))
+  elif [ -n "$kept" ]; then
+    echo "FAIL case $name: refused, and left an earlier run's output:" $kept; failures=$((failures + 1))
   else
     echo "ok   case $name: rc $rc, \"$line\""
     return 0
@@ -198,6 +233,12 @@ expect nomanifest 1 "FAIL nomanifest: no manifest produced"
 expect norules 1 "FAIL norules: no .rules at $work/expect/norules.rules"
 expect bigseed 1 "FAIL bigseed: seed is 131055 bytes, over the 131054"
 expect bigseed-under 0 "1 render scenario(s) passed"
+run_lc="$mb_locale"
+expect mbseed 1 "FAIL mbseed: seed is 131055 bytes, over the 131054"
+expect mbseed-under 0 "1 render scenario(s) passed"
+run_lc=""
+expect noscript 1 "FAIL noscript: no script column" ""
+expect untitledseed 1 "FAIL untitledseed: .untitled launches with no file, so it cannot be combined with: untitledseed.sql"
 expect shaderlog 0 "1 render scenario(s) passed"
 
 # Plan 418 slice 1b: `%FIXTURE:<dir>/<file>%` copies the folder whole and
@@ -242,6 +283,46 @@ else
   echo "FAIL case stale: a reused output directory passed a capture that did not happen"
   failures=$((failures + 1))
   sed 's/^/    /' "$work/stale.log"
+fi
+
+# A scenario dropped from the list between two runs into one output
+# directory: the second run, which lists only `ok`, must clear the
+# dropped scenario's PNG, manifest, log and diff, and keep a file that is
+# none of those (notes.txt). A folder that already held a PNG and a JSON
+# before the harness first ran in it is never stamped, so both stay
+# through two runs: the second run is where an unconditional stamp would
+# have pruned them. A folder holding only other files (holiday.jpg,
+# notes.txt) is not stamped either, so a PNG the person saves there
+# between two runs stays.
+d="$work/out-dropped"
+if run dropped "$d" && cp "$fix/drawn.png" "$d/dropped.diff.png" && echo keep >"$d/notes.txt" \
+   && run ok "$d" \
+   && ! ls "$d"/dropped.* >/dev/null 2>&1 && [ -f "$d/ok.json" ] && [ -f "$d/notes.txt" ]; then
+  echo "ok   case dropped: a reused directory lost the dropped scenario's outputs and kept notes.txt"
+else
+  echo "FAIL case dropped: left in $d:" "$(ls -A "$d" 2>/dev/null | tr '\n' ' ')"
+  failures=$((failures + 1))
+  sed 's/^/    /' "$work/dropped.log" "$work/ok.log"
+fi
+d="$work/out-foreign"
+mkdir -p "$d" && cp "$fix/drawn.png" "$d/holiday.png" && echo '{}' >"$d/settings.json"
+if run ok "$d" && run ok "$d" && [ -f "$d/holiday.png" ] && [ -f "$d/settings.json" ] \
+   && [ ! -e "$d/.burl-render-out" ]; then
+  echo "ok   case foreign: a folder with its own files kept holiday.png and settings.json through two runs"
+else
+  echo "FAIL case foreign: left in $d:" "$(ls -A "$d" 2>/dev/null | tr '\n' ' ')"
+  failures=$((failures + 1))
+  sed 's/^/    /' "$work/ok.log"
+fi
+d="$work/out-othersonly"
+mkdir -p "$d" && cp "$fix/drawn.png" "$d/holiday.jpg" && echo keep >"$d/notes.txt"
+if run ok "$d" && cp "$fix/drawn.png" "$d/saved.png" && run ok "$d" \
+   && [ -f "$d/saved.png" ] && [ -f "$d/holiday.jpg" ] && [ ! -e "$d/.burl-render-out" ]; then
+  echo "ok   case othersonly: a folder of other files kept the saved.png put there between two runs"
+else
+  echo "FAIL case othersonly: left in $d:" "$(ls -A "$d" 2>/dev/null | tr '\n' ' ')"
+  failures=$((failures + 1))
+  sed 's/^/    /' "$work/ok.log"
 fi
 
 if [ "$failures" -gt 0 ]; then

@@ -221,6 +221,46 @@ case "$BURL_UI" in
   */*) BURL_UI="$PWD/$BURL_UI" ;;
 esac
 
+# A scenario deleted, renamed or commented out of `$SCENARIOS` leaves its
+# PNG, manifest and log in a reused output directory, and the region
+# sweep would read that manifest as a frame this run drew. So before the
+# loop, every `*.png`, `*.json` and `*.log` whose name is not a listed
+# scenario goes, stale `<name>.diff.png` images included. Only in a
+# directory marked by `$out_stamp` as this harness's own: OUT_DIR is the
+# caller's argument (`just render <dir>`), and pictures already in a
+# folder of theirs are not the harness's to delete. The stamp goes only
+# on a directory with nothing in it but dotfiles. A folder that already
+# holds a file of any kind is never stamped and never pruned, however
+# many runs land in it, so a picture saved there later is safe too
+# (harness-selftest.sh's `foreign` and `othersonly` cases run twice).
+out_stamp="$OUT_DIR/.burl-render-out"
+out_is_empty=1
+for out_file in "$OUT_DIR"/*; do
+  { [ -e "$out_file" ] || [ -L "$out_file" ]; } && { out_is_empty=0; break; }
+done
+if [ ! -f "$out_stamp" ]; then
+  if [ "$out_is_empty" = 1 ]; then
+    : >"$out_stamp"
+  else
+    echo "note: $OUT_DIR was not empty when first used and has no $out_stamp, so outputs of scenarios no longer listed are not cleared from it" >&2
+  fi
+elif [ -r "$SCENARIOS" ]; then
+  listed_names=$'\n'
+  while IFS=$'\t' read -r listed_name _ || [ -n "${listed_name:-}" ]; do
+    case "$listed_name" in ''|'#'*) continue ;; esac
+    listed_names="$listed_names$listed_name"$'\n'
+  done <"$SCENARIOS"
+  for out_file in "$OUT_DIR"/*.png "$OUT_DIR"/*.json "$OUT_DIR"/*.log; do
+    [ -f "$out_file" ] || continue
+    out_stem="${out_file##*/}"
+    out_stem="${out_stem%.*}"
+    case "$listed_names" in
+      *$'\n'"$out_stem"$'\n'*) ;;
+      *) rm -f "$out_file" ;;
+    esac
+  done
+fi
+
 failed=0
 ran=0
 
@@ -362,11 +402,25 @@ flush_rules() {
 # second file to look a scenario's options up in.
 while IFS=$'\t' read -r name script frames window || [ -n "${name:-}" ]; do
   cleanup_scenario
-  # Skip comments and blanks. Guard against a scenarios file edited to
-  # use spaces instead of a tab, which would otherwise silently produce a
-  # scenario named "foo bar" with an empty script and a confusing failure.
+  # Skip comments and blanks.
   case "$name" in ''|'#'*) continue ;; esac
+  actual="$OUT_DIR/$name.png"
+  manifest="$OUT_DIR/$name.json"
+
+  # #422: last run's outputs go first, ahead of every refusal below. The
+  # checks after the render read `$actual` and `$manifest` by name and
+  # accept any nonempty file, so in a reused output directory a capture
+  # that did not happen would pass on the previous run's picture. A
+  # refused scenario must leave nothing either: the region sweep reads
+  # every `*.json` in `$OUT_DIR`, and would count an old manifest as a
+  # frame this run drew (harness-selftest.sh plants stale outputs ahead
+  # of each refusing case).
+  rm -f "$actual" "$manifest" "$OUT_DIR/$name.log"
+
   rules_out=""
+  # Guard against a scenarios file edited to use spaces instead of a tab,
+  # which would otherwise silently produce a scenario named "foo bar" with
+  # an empty script and a confusing failure.
   if [ -z "${script:-}" ]; then
     echo "FAIL $name: no script column (is the separator a real tab?)"
     failed=$((failed + 1))
@@ -375,7 +429,6 @@ while IFS=$'\t' read -r name script frames window || [ -n "${name:-}" ]; do
   [ "$script" = "-" ] && script=""
 
   ran=$((ran + 1))
-  actual="$OUT_DIR/$name.png"
   golden="$GOLDEN_DIR/$name.png"
 
   # #424: a scenario with no `.rules` is refused, not judged by the
@@ -689,14 +742,6 @@ while IFS=$'\t' read -r name script frames window || [ -n "${name:-}" ]; do
       script="${script//"%FIXTURE:$fixture_name%"/$scenario_tmp/fixture/$fixture_name}"
     done
   fi
-
-  manifest="$OUT_DIR/$name.json"
-
-  # #422: last run's outputs go first. Every check below reads `$actual`
-  # and `$manifest` by name and accepts any nonempty file, so in a reused
-  # output directory a capture that did not happen passed on the previous
-  # run's picture.
-  rm -f "$actual" "$manifest" "$OUT_DIR/$name.log"
 
   # The `.burl` argument, or none for the untitled launch above. Every
   # scenario starts in its own `$demo_tmp`, so the one directory `ui.cr`
