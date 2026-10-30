@@ -105,7 +105,13 @@ rd_start() {
   # `RD_DB` is still set, but nothing is ever written there. It runs from
   # inside `$RD_WORK`, so the untitled path is the work dir's and never a
   # file of the caller's, and so `BURL_UI` must be an absolute path.
+  #
+  # `RD_SEED=<file>` opens a copy of that notebook instead of the demo,
+  # for a case whose other side has to share its history.
   RD_DB="$RD_WORK/probe.burl"
+  if [ -n "${RD_SEED:-}" ]; then
+    cp "$RD_SEED" "$RD_DB" || rd_die "could not copy RD_SEED=$RD_SEED"
+  fi
   if [ -n "${RD_NO_PATH:-}" ]; then
     (cd "$RD_WORK" && BURL_UI_WINDOW="${RD_WINDOW:-800x450}" DISPLAY="$RD_DISP" exec "$BURL_UI") >"$RD_WORK/app.log" 2>&1 &
   else
