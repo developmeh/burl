@@ -9,6 +9,7 @@
 // a tick, a circle and an ellipsis.
 
 import { bar, cellsOf, cut, type Run } from './band'
+import { type OwnSlot, slotText } from './slots'
 import { type Count, formatAge, formatClock } from './todo'
 
 export type WorkTone = 'head' | 'lane' | 'dim' | 'text' | 'bar' | 'warn'
@@ -33,6 +34,9 @@ export type WorkInput = {
   lines: WorkLine[] | null
   now: number
   staleSince: number | null
+  // The slot this seat's worktree holds, drawn as seat-check.svg's amber
+  // row under the header; null when it holds none.
+  ownSlot?: OwnSlot | null
 }
 
 export type UnboundInput = { name: string | null; pane: string | null }
@@ -130,7 +134,12 @@ function fitRow(runs: WorkRun[], cells: number): WorkRun[] {
 export function workRows(input: WorkInput, cells: number): WorkRun[][] {
   const { count, lines, slice } = input
   const rule: WorkRun[] = [{ text: '-'.repeat(cells), tone: 'dim' }]
-  const rows: WorkRun[][] = [fitRow(header(input.name, input.lane, input.pane), cells), []]
+  const rows: WorkRun[][] = [fitRow(header(input.name, input.lane, input.pane), cells)]
+  const own = input.ownSlot ?? null
+  if (own !== null) {
+    rows.push([{ text: cut(slotText(own, input.now), cells), tone: 'warn' }])
+  }
+  rows.push([])
   if (slice !== null) {
     for (const line of wrap(slice.title, cells, 3)) rows.push([{ text: line, tone: 'text' }])
     const where = slice.planId === slice.noteId ? `plan ${slice.planId}` : slice.planId === null ? `note ${slice.noteId}` : `plan ${slice.planId} | note ${slice.noteId}`

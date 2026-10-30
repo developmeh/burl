@@ -17,6 +17,7 @@ import {
   socketsDirOf,
 } from './fleet'
 import { type SeatIo, type SeatRow, seatsDir } from './seats'
+import { readSlots, type SlotReading, slotsDir } from './slots'
 
 const BOARD = 'burl-fleet'
 // The AC gives a session 10 s to appear on the board or leave it, so the
@@ -58,6 +59,9 @@ const toneProps: Record<Tone, Record<string, unknown>> = {
   dim: { dimColor: true },
   self: { color: 'cyan' },
   good: { color: 'green' },
+  // The frames' amber, fixed rather than named: it is the one color here
+  // that must read as a warning on any theme.
+  warn: { color: '#d7ba7d' },
 }
 
 // The names in a directory, or null when it cannot be listed. The readers'
@@ -76,14 +80,17 @@ async function namesIn($: EngineInterface, dir: string): Promise<string[] | null
 let rows: FleetRow[] = []
 let seats: ReadonlyMap<number, SeatRow> = new Map()
 let staleSockets: number | null = 0
+let slots: SlotReading | null = { checks: [], slots: [], unreadable: [] }
+let home = ''
 let listedAt = 0
 let ownPid: number | null = null
 let listing: Timer | null = null
 const notes = new NoteReadings()
 
 async function list($: EngineInterface) {
-  const home = await $.env.get('HOME')
-  if (home === undefined) return
+  const found = await $.env.get('HOME')
+  if (found === undefined) return
+  home = found
   const io = fsIo($, home, await $.env.get('BURL_MOD_SEATS_DIR'))
   if (ownPid === null) {
     const stat = await io.read('/proc/self/stat')
@@ -97,6 +104,7 @@ async function list($: EngineInterface) {
   const socketPath = rows.find(row => row.socketPath !== null)?.socketPath ?? null
   const dir = socketPath === null ? null : socketsDirOf(socketPath)
   staleSockets = countStaleSockets(dir === null ? null : await namesIn($, dir), read.livePids)
+  slots = await readSlots(io, home, await namesIn($, slotsDir(home)))
   listedAt = now
   $.ui.invalidate('ui.render')
 }
@@ -152,7 +160,7 @@ export function registerBoard(on: On) {
   on('ui.render', { component: 'Pane', requestId: BOARD }, async ($, e) => {
     const { Box, Text } = $.ui.resolve(e)
     const lines = boardLines(
-      { rows, ownPid, readAt: listedAt, staleSockets, note: id => notes.get(id) },
+      { rows, ownPid, readAt: listedAt, staleSockets, slots, home, note: id => notes.get(id) },
       e.props.bodyColumns,
       await $.clock.now(),
     )

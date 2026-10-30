@@ -9,9 +9,13 @@ const stat = (pid: number, start: string) =>
 
 // A fleet of three live sessions: this one (the coordinator, unbound) and
 // two seats bound to notes 831 and 839.
-function stubFleet(on: On, { canListSockets = true, deadSockets = [] as number[] } = {}) {
+function stubFleet(
+  on: On,
+  { canListSockets = true, deadSockets = [] as number[], slots = {} as Record<string, string> } = {},
+) {
   const files: Record<string, string> = { '/proc/self/stat': stat(OWN, '1') }
   for (const pid of deadSockets) files[`/run/cc-socks/${pid}.sock`] = ''
+  for (const [lock, line] of Object.entries(slots)) files[`${HOME}/.claude/burl-slots/${lock}`] = line
   const seats = [
     { pid: OWN, pane: '0', note: null },
     { pid: 5001, pane: '6', note: 831 },
@@ -37,7 +41,7 @@ function stubFleet(on: On, { canListSockets = true, deadSockets = [] as number[]
       sessionId,
       model: 'claude-opus-5-5',
       binding: note === null ? null : { noteId: note, title: `TODO lane-${note} (2026-10-30)`, lane: `lane-${note}` },
-      worktree: null,
+      worktree: note === null ? null : `~/repos/burl-lane-${note}`,
       writtenAt: 0,
     })
   }
@@ -65,6 +69,8 @@ function stubFleet(on: On, { canListSockets = true, deadSockets = [] as number[]
   on('ui.status', () => ({ value: undefined }))
   on('ui.open', () => ({ value: { isPlaced: true } }))
   on('turn.complete', () => ({ text: '' }))
+
+  return files
 }
 
 // burl-mcp answering burl_task_list for any note; `hold` keeps the next
@@ -97,13 +103,13 @@ function stubBurl(on: On) {
 
 async function opened($: Parameters<TestBody>[0], on: On, fleet: Parameters<typeof stubFleet>[1] = {}) {
   const clock = mock.clock(on, { now: 0 })
-  stubFleet(on, fleet)
+  const files = stubFleet(on, fleet)
   const burl = stubBurl(on)
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
   await $.command.run({ command: 'burl-fleet', args: '' } as never)
   await clock.settle()
 
-  return { clock, burl }
+  return { clock, burl, files }
 }
 
 test('/burl-fleet reads each bound seat note once, in its own hook', async ($, on) => {
@@ -161,3 +167,43 @@ for (const canListSockets of [true, false]) {
     expect(await footer($)).toBe(canListSockets ? '1 stale sockets, not listed' : 'stale sockets: ?')
   })
 }
+
+// The board's pane at 52 columns, as text, one entry per line.
+async function boardText($: Parameters<TestBody>[0]) {
+  const ui = await $.ui.mount({
+    plugin: 'burl',
+    surface: 'terminal',
+    component: 'Pane',
+    requestId: 'burl-fleet',
+    props: { title: 'burl fleet', isFocused: false, bodyColumns: 52, placement: 'dock', scroll: { offset: 0, bodyRows: 58 }, view: {} },
+  } as never)
+  const texts = (await ui.findAll({ type: 'Text' })).map(node => node.text)
+  await ui.unmount()
+
+  return texts
+}
+
+// S5's AC, on a fake disk: a check run from seat 5001's worktree shows in
+// the header and in its STATE, and goes within one listing of its line
+// being emptied. The listing timer is 5 s, inside the AC's 10.
+test('a check from a bound seat\'s worktree shows on the board, and clears when its line empties', async ($, on) => {
+  const line = (kind: string) =>
+    `${kind === 'check' ? 'check 9100' : '9100 check'} in ${HOME}/repos/burl-lane-831 at ${new Date(0).toISOString().slice(0, 19)}+00:00: sleep 90`
+  const { clock, files } = await opened($, on, { slots: { check: line('check'), slot4: line('slot'), slot1: '' } })
+  files['/proc/9100/cmdline'] = `bash\0${HOME}/.claude/burl-buildslot.sh\0sleep\x0090\0`
+  await clock.advance(5_000)
+  await clock.settle()
+
+  const during = await boardText($)
+  expect(during).toContain('check: seat-5001 0:05 (slot4) | slots 1 free')
+  expect(during.some(text => /^seat-5001 .* CHECK 0:05 /.test(text ?? ''))).toBe(true)
+
+  files[`${HOME}/.claude/burl-slots/check`] = ''
+  files[`${HOME}/.claude/burl-slots/slot4`] = ''
+  await clock.advance(5_000)
+  await clock.settle()
+
+  const after = await boardText($)
+  expect(after).toContain('check: free | slots 1,4 free')
+  expect(after.some(text => (text ?? '').includes('CHECK'))).toBe(false)
+})
