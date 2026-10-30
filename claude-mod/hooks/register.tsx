@@ -6,7 +6,8 @@ import { bandRows, type Tone } from './band'
 import { boardStart, boardTurnEnd, registerBoard } from './board-hooks'
 import { callBurl, gate, isInTime, SERVER } from './call'
 import { type SeatFile, seatsDir, sessionsDir, startTimeOf } from './seats'
-import { type Count, formatClock, laneOf, nextLineOf, sliceOf, statusText } from './todo'
+import { type Count, formatClock, laneOf, nextLineOf, sliceOf, sliceRefOf, statusText } from './todo'
+import { type SliceRef, unboundRows, type WorkLine, type WorkTone, workRows } from './work'
 
 const BIND = 'bind_todo'
 const BIND_TOOL = 'mcp__burl__bind_todo'
@@ -32,6 +33,17 @@ const TONES: Record<Tone, { color: string; weight?: 'bold' }> = {
 }
 const BAND_BORDER = '#569cd6'
 const BAND_FILL = '#202a33'
+// The work pane's colours and fill, as seat-default.svg draws them; fixed
+// for the band's reason.
+const WORK_TONES: Record<WorkTone, { color: string; weight?: 'bold' }> = {
+  head: { color: '#ffffff', weight: 'bold' },
+  lane: { color: '#4fc1ff' },
+  dim: { color: '#7a7a7a' },
+  text: { color: '#d4d4d4' },
+  bar: { color: '#6a9955' },
+  warn: { color: '#d7ba7d' },
+}
+const WORK_FILL = '#252526'
 const SUBAGENT_DENY = 'bind_todo binds the seat itself; a subagent cannot call it. Nothing is bound.'
 
 const binding = atom({ plugin: 'burl', key: 'binding' } as const, null, {
@@ -44,8 +56,16 @@ let count: Count | null = null
 let nextLine: string | null = null
 // The slice the bound note works, read apart from the bind so that a slow
 // read cannot fail it. `noteId` says which note it was read for; `title`
-// is null for a note with none. Null until read.
-let slice: { noteId: number; title: string | null } | null = null
+// and `ref` are null for a note with none. Null until read.
+let slice: { noteId: number; title: string | null; ref: SliceRef | null } | null = null
+// Every line of the bound note, for the work pane. Read only while the pane
+// is placed, so a seat with it closed reads one line, and holds the gate
+// the fleet board shares no longer than it did (lane-mod-s4). Null when
+// the last read was not a full one.
+let lines: WorkLine[] | null = null
+// The session's name, for the pane's header; read when the pane opens and
+// on each tick while it is up, since /rename can change it.
+let seatName: string | null = null
 let isStale = false
 let published: { sessionId: string; pid: number; procStart: string } | null = null
 // Counts the binds that got the gate, and every `off`. A bind's answer is
@@ -53,7 +73,7 @@ let published: { sessionId: string; pid: number; procStart: string } | null = nu
 // one. A bind refused before the gate does not count: it changed nothing.
 let bindGeneration = 0
 
-type Task = { text?: string; pairs?: Record<string, string> }
+type Task = { text?: string; pairs?: Record<string, string>; line?: number; done?: boolean }
 type TaskList = {
   open: { count: number; tasks: Task[] }
   done: { count: number; tasks: Task[] }
@@ -67,12 +87,45 @@ function nextOf(list: TaskList): string | null {
   return list.open.count === 0 || first === undefined ? null : nextLineOf(first)
 }
 
+// The work pane's lines: open and done merged back into the note's order,
+// each shown as the band shows its next line.
+function linesOf(list: TaskList): WorkLine[] {
+  return [...list.open.tasks.map(task => ({ task, done: false })), ...list.done.tasks.map(task => ({ task, done: true }))]
+    .sort((a, b) => (a.task.line ?? 0) - (b.task.line ?? 0))
+    .map(({ task, done }) => ({ done, text: nextLineOf(task) }))
+}
+
+// Whether the work pane is drawn now. The engine's record rather than a
+// flag of the module's, so a pane closed by hand, or one that outlived a
+// reload, reads right without a ui.close hook (board-hooks.tsx holds the
+// mod's one).
+async function isPaneUp($: EngineInterface) {
+  return (await $.ui.panes()).some(pane => pane.id === WORK_PANE && pane.isPlaced)
+}
+
+// The full read the pane needs, or the one line the band and status need.
+function listArgs(noteId: number, isFull: boolean) {
+  return isFull ? { note_id: noteId, include_done: true, limit: 2000 } : { note_id: noteId, limit: 1 }
+}
+
+async function readName($: EngineInterface) {
+  const home = await $.env.get('HOME')
+  if (home === undefined || published === null) return
+  try {
+    const session = JSON.parse(await $.fs.read(`${sessionsDir(home)}/${published.pid}.json`)) as { name?: unknown }
+    seatName = typeof session.name === 'string' && session.name !== '' ? session.name : null
+  } catch {
+    // Caught mid-write; the next tick reads it again.
+  }
+}
+
 // Reads the note's slice. Only a call to run inside the gate; a failed
 // read leaves it unread, and the next read tries again.
 async function readSlice($: EngineInterface, noteId: number) {
   const path = await callBurl($, 'burl_ancestors', { id: noteId })
   if (!path.ok) return
-  slice = { noteId, title: sliceOf((path.json as { notes?: { title: string }[] }).notes ?? []) }
+  const notes = (path.json as { notes?: { id: number; title: string }[] }).notes ?? []
+  slice = { noteId, title: sliceOf(notes), ref: sliceRefOf(notes) }
 }
 
 async function show($: EngineInterface) {
@@ -89,12 +142,15 @@ async function show($: EngineInterface) {
 
 // Reads the bound note's counts, unless a read is already in flight, and
 // the slice while it is unread, if there is still time inside the hook.
-async function refresh($: EngineInterface, deadline: number) {
+// `isFull` reads every line for the pane; left out, the pane's own state
+// decides.
+async function refresh($: EngineInterface, deadline: number, isFull?: boolean) {
   const bound = await read($, binding)
   if (bound === null) return
   const sent = await $.clock.now()
+  isFull ??= await isPaneUp($)
   const answer = await gate.run(sent, async () => {
-    const list = await callBurl($, 'burl_task_list', { note_id: bound.noteId, limit: 1 })
+    const list = await callBurl($, 'burl_task_list', listArgs(bound.noteId, isFull === true))
     if (list.ok && slice?.noteId !== bound.noteId && (await isInTime($, deadline))) {
       await readSlice($, bound.noteId)
     }
@@ -113,6 +169,7 @@ async function refresh($: EngineInterface, deadline: number) {
     const done = list.done.count
     count = { done, total: list.open.count + done, readAt: await $.clock.now() }
     nextLine = nextOf(list)
+    lines = isFull ? linesOf(list) : null
   }
   await show($)
 }
@@ -124,9 +181,9 @@ async function refresh($: EngineInterface, deadline: number) {
 // refused in a seat that asks before tools, or put to the person as a
 // dialog (measured 2026-10-29, Claude Code 2.1.312). The read may outlast
 // the wait; the gate still holds it, and the next read is turned away.
-async function readWithin($: EngineInterface) {
+async function readWithin($: EngineInterface, isFull?: boolean) {
   const deadline = (await $.clock.now()) + READ_WAIT_MS
-  await Promise.race([refresh($, deadline), $.clock.sleep(READ_WAIT_MS)])
+  await Promise.race([refresh($, deadline, isFull), $.clock.sleep(READ_WAIT_MS)])
 }
 
 // This seat's own pid and start time. A mod is told no pid, and `$.fs` runs
@@ -189,6 +246,7 @@ async function tick($: EngineInterface) {
   if ((await $.session.id()) !== published?.sessionId) await publish($)
   const since = gate.since
   if (since !== null && (await $.clock.now()) - since >= TICK_MS) isStale = true
+  if (await isPaneUp($)) await readName($)
   await show($)
 }
 
@@ -200,6 +258,7 @@ async function bind($: EngineInterface, args: BindArgs): Promise<{ result: strin
     await update($, binding, () => null)
     count = null
     nextLine = null
+    lines = null
     slice = null
     isStale = false
     await show($)
@@ -257,6 +316,7 @@ async function bind($: EngineInterface, args: BindArgs): Promise<{ result: strin
   await update($, binding, () => bound)
   count = { done: list.done.count, total: list.open.count + list.done.count, readAt: now }
   nextLine = nextOf(list)
+  lines = linesOf(list)
   isStale = false
   await show($)
   await publish($)
@@ -361,10 +421,11 @@ export const register: Register = on => {
   // The band above the prompt: a bound seat's lane, slice, count and next
   // line (frames seat-band.svg, seat-band-alldone.svg). An unbound seat, or
   // one whose count is not read yet, passes and draws none; so does a band
-  // a survey holds.
+  // a survey holds, and one whose work pane is up, which shows the same and
+  // more (plan 836, Paul's ruling 3: closing the pane brings the band back).
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     const bound = await read($, binding)
-    if (bound === null || count === null || e.props.hasSurvey) return next(e)
+    if (bound === null || count === null || e.props.hasSurvey || (await isPaneUp($))) return next(e)
     const { Box, Text } = $.ui.resolve(e)
     const now = await $.clock.now()
     const rows = bandRows(
@@ -396,22 +457,55 @@ export const register: Register = on => {
     )
   })
 
+  // Opens the pane only here, in answer to the person's own command, and
+  // never at a session's start: the engine's 110-column floor is kept per
+  // mod and pane id, so an open at start would bring the pane back in every
+  // seat (plan 836, S3). The full list is read now, inside this hook, and
+  // by what the open answered: $.ui.panes() can list the pane as not yet
+  // placed until the hook returns (measured 2026-10-30 at 110x31).
   on('command.run', { command: WORK_PANE }, async $ => {
-    await $.ui.open({ id: WORK_PANE, title: 'burl work' })
+    const opened = await $.ui.open({ id: WORK_PANE, title: 'burl work', backgroundColor: WORK_FILL })
+    await readName($)
+    await readWithin($, opened.isPlaced)
 
-    return { text: 'Opened the burl work pane.' }
+    return { text: opened.isPlaced ? 'Opened the burl work pane.' : `The burl work pane is not shown: ${opened.reason}.` }
   })
 
-  // One line of the dock's own measurements, until slice S3 draws the pane.
-  on('ui.render', { component: 'Pane', requestId: WORK_PANE }, ($, e) => {
-    const { Text } = $.ui.resolve(e)
-    const { bodyColumns, placement, scroll } = e.props
+  // The work pane (frames seat-default.svg, seat-empty.svg, seat-narrow.svg,
+  // seat-notodo.svg). The engine scrolls it when it is taller than the dock.
+  on('ui.render', { component: 'Pane', requestId: WORK_PANE }, async ($, e) => {
+    const { Box, Text } = $.ui.resolve(e)
+    const bound = await read($, binding)
+    const pane = (await $.env.get('ZELLIJ_PANE_ID')) ?? null
+    const cells = e.props.bodyColumns
+    const rows =
+      bound === null
+        ? unboundRows({ name: seatName, pane }, cells)
+        : workRows(
+            {
+              name: seatName,
+              pane,
+              lane: bound.lane,
+              todoTitle: bound.title,
+              slice: slice?.noteId === bound.noteId ? slice.ref : null,
+              count,
+              lines,
+              now: await $.clock.now(),
+              staleSince: isStale && count !== null ? count.readAt : null,
+            },
+            cells,
+          )
 
     return (
-      <Text>
-        bodyRows {scroll.bodyRows} bodyColumns {bodyColumns} {placement} viewport{' '}
-        {e.viewport ? `${e.viewport.rows}x${e.viewport.columns}` : 'unmeasured'}
-      </Text>
+      <Box key="work" flexDirection="column">
+        {rows.map((runs, row) => (
+          <Box key={`work-${row}`}>
+            <Text wrap="truncate-end" color={WORK_TONES.text.color}>
+              {runs.length === 0 ? ' ' : runs.map(run => <Text {...WORK_TONES[run.tone]}>{run.text}</Text>)}
+            </Text>
+          </Box>
+        ))}
+      </Box>
     )
   })
 }
