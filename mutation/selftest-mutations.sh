@@ -132,6 +132,27 @@ try 'devenv: absolute path'  'devenv: the saved profile'  mutation/lib.sh     's
 # burl-support's K1: a killed run's links go before the next run, the rest on exit.
 try 'run: drop before'       'run: profiles dropped'      mutation/run.sh     '/^mut_drop_dev_envs "\$DEV_ENV_DIR"$/d'
 try 'run: drop on exit'      'run: profiles dropped'      mutation/run.sh     's|^trap .mut_drop_dev_envs "\$DEV_ENV_DIR". EXIT$|:|'
+# The run lock (plan 310): a lock that does not refuse, a lock let go
+# once taken, and a lock taken after the first writes.
+try 'lock: a held lock refuses' 'run: a busy worktree'    mutation/lib.sh     's#^  if ! flock -n "\$MUT_RUN_LOCK_FD"; then$#  if ! flock -n "$MUT_RUN_LOCK_FD" \&\& false; then#'
+try 'lock: held for the run'    'run: the lock is held'   mutation/run.sh     's#^mut_lock_worktree_or_refuse "\$DEV_ENV_DIR" "\$W" || exit \$?$#&; flock -u "$MUT_RUN_LOCK_FD"#'
+try 'lock: before any write'    'run: a busy worktree'    mutation/run.sh     '/^mut_lock_worktree_or_refuse /d; s#^mut_drop_dev_envs "\$DEV_ENV_DIR"$#mut_lock_worktree_or_refuse "$DEV_ENV_DIR" "$W" || exit $?\n&#'
+# The stopped-run watch (plan 310): once per run, every way a run ends,
+# an outage asked once and reset, and the writer's two checks.
+try 'watch: asked once'         'watch: one question per'  mutation/run-watch.sh '/^\[ -e "\$key" \] && { say /d'
+try 'watch: a run is its pgid'  'watch: one question per'  mutation/run-watch.sh 's#key_of "\$HOST:\$run:\$pgid"#key_of "$HOST:$run"#'
+try 'watch: alive asks nothing' 'watch: a live run'        mutation/run-watch.sh 's#^\[ "\$(field group)" = alive \] && {#false \&\& {#'
+try 'watch: STOP is stopped'    'watch: one question per'  mutation/run-watch.sh '/^  \*" STOP: "\*) kind=stopped ;;$/d'
+try 'watch: DONE is finished'   'watch: a finished run'    mutation/run-watch.sh '/^  \*" DONE: "\*) kind=finished ;;$/d'
+try 'watch: N failures first'   'watch: unreachable asks'  mutation/run-watch.sh 's#^  \[ "\$n" -ge "\$TRIES" \] || exit 0$#  :#'
+try 'watch: an outage asks once' 'watch: unreachable asks' mutation/run-watch.sh '/^  \[ -e "\$STATE\/asked-unreachable" \] && exit 0$/d'
+try 'watch: a read ends it'     'watch: unreachable asks'  mutation/run-watch.sh 's#^rm -f "\$STATE/failures" "\$STATE/asked-unreachable"$#:#'
+try 'watch: no group line'      'watch: a probe that reads' mutation/run-watch.sh 's#^elif \[ -z "\$(field group)" \]; then#elif false; then#'
+try 'watch: version checked'    'watch: an old burl-mcp'   mutation/run-watch.sh 's#^  mcp_version_or_refuse || return \$?$#  :#'
+try 'watch: version three numbers' 'watch: an old burl-mcp' mutation/run-watch.sh 's#^  if ! printf .%s. "\$v"#  if false \&\& ! printf %s "$v"#'
+try 'watch: write must succeed' 'watch: a failed write'    mutation/run-watch.sh 's#grep -qv ."isError":true.#grep -q .#'
+try 'watch: newest log, not dir' 'watch: the live run is'  mutation/run-watch.sh 's#ls -t \(.*\)/\*/supervisor\.log 2>/dev/null | head -n 1)"; r="\\\${r%/supervisor\.log}"#ls -td \1/*/ 2>/dev/null | head -n 1)"; r="\\${r%/}"#'
+try 'lock: flock missing named' 'run: no flock is named'  mutation/lib.sh      's#^  command -v flock >/dev/null || {#  true || {#'
 try 'readings: signature'    'readings: the signature is' mutation/lib.sh     's|^  said="\$(grep -o -m1 -E "\$MUT_CRASH_SIGNATURES" "\$jdir/stdout.log" 2>/dev/null)"|  said="$(false)"|'
 try 'streak: threshold'      'streak: three quiet'        mutation/lib.sh     's|^  if \[ "\$MUT_CRASH_STREAK" -ge "\$MUT_CRASH_STREAK_MAX" \]; then|  if false; then|'
 try 'streak: signal explains' 'streak: an explained'      mutation/lib.sh     "s|^  grep -q '^# crashed: exit \[0-9\]\*, signal -\$' \"\$c\" \|\| return 0\$|  :|"
@@ -248,8 +269,11 @@ try 'baseline count (taut)'    'outcome: a full run cut'   mutation/lib.sh      
 try 'full crash (taut)'        'outcome: a full run cut'   mutation/lib.sh       's|\[ "\$n" -lt "\$want" \]; then|[ "$n" -lt "$n" ]; then|'
 try 'streak threshold (taut)'  'streak: three quiet'       mutation/lib.sh       's|-ge "\$MUT_CRASH_STREAK_MAX" \]; then|-ge "$((MUT_CRASH_STREAK + 1))" ]; then|'
 try 'stillborn threshold (taut)' 'stillborn: the control runs' mutation/lib.sh   's|-ge "\$MUT_STILLBORN_STREAK_MAX" \]; then|-ge "$((MUT_STILLBORN_STREAK + 1))" ]; then|'
+try 'watch: version (taut)'    'watch: an old burl-mcp'   mutation/run-watch.sh 's#"\$MCP_MIN" "\$v" | sort -V#"$MCP_MIN" "$MCP_MIN" | sort -V#'
 echo
 echo "no tautology arm -- these are EXISTENCE checks, so removal is the only mutation:"
 echo "    results-missing check, token_present (drift), fresh: file exists"
+echo "no arm of its own -- run-watch.sh's ssh exit and remote 'error' checks are"
+echo "    backed by its group-line check, so either removed alone still counts the probe."
 [ "$fail" = "0" ] && echo "gate mutations: every guard is the only thing holding its case, both arms." \
                   || { echo "gate mutations: FAILURES above." >&2; exit 1; }

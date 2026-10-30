@@ -439,6 +439,10 @@ cat >> "$fake/nix" <<'FAKE'
 # Every invocation counted, when asked, so a case can count the builds
 # a guard actually made rather than infer them from what it returned.
 [ -n "${FAKE_NIX_COUNT:-}" ] && echo x >> "$FAKE_NIX_COUNT"
+# Whether the run lock is held while nix runs, when asked: a lock of our
+# own on the file fails while run.sh holds it.
+[ -n "${FAKE_NIX_LOCK:-}" ] && \
+  { flock -n "$FAKE_NIX_LOCK" true && echo free || echo held; } >> "$FAKE_NIX_LOCK.probes"
 case "${FAKE_NIX:-}" in
   compiler) printf 'In src/x.cr:1:1\n\n 1 | x\n     ^\nError: undefined local variable or method x\n'; exit 1 ;;
   nixfails) printf "error: cannot open connection to remote store 'daemon'\n"; exit 1 ;;
@@ -512,6 +516,46 @@ expect_eq 'run: profiles dropped before and after' 'saved 2, stale 0, left 0' \
              "$(grep -c -v " stale=0$" "$2/run-profiles")" "$(ls "$4/.git" | grep -c mut-dev-env)"' \
   _ "$fake" "$tmp" "$here" "$rr"
 
+# The run lock (burl-support, plan 310): a second run.sh on a worktree
+# whose run is still going refuses before it touches anything. `flock`
+# holds the lock for the length of the second run, standing in for the
+# first. A killed run's link is planted again: a run that got as far as
+# its drop would delete it, and one that got further would call nix,
+# write its output dir or write the entry files.
+# The run above leaves its entry files (only the loop's trap removes
+# them), so they go first.
+: > "$rr/.git/mut-dev-env-ui-7-link"
+rm -f "$rr"/backend/spec/__mut_entry.cr "$rr"/ui/spec/__mut_entry.cr
+: > "$tmp/lock-nix-count"
+expect_eq 'run: a busy worktree refuses untouched' 'exit 14, in use, nix 0, out 0, entries 0, link 1' \
+  bash -c 'env PATH="$1:$PATH" FAKE_NIX=ok FAKE_NIX_COUNT="$2/lock-nix-count" CRYSTAL_CACHE_DIR="$2/run-cache" \
+             flock "$4/.git/mut-run.lock" bash "$3/run.sh" "$4" "$2/run-sites.txt" "$2/lock-out" > "$2/lock.log" 2>&1
+           rc=$?
+           printf "exit %s, %s, nix %s, out %s, entries %s, link %s" "$rc" \
+             "$(grep -q "is in use" "$2/lock.log" && echo in use || echo silent)" \
+             "$(grep -c . "$2/lock-nix-count")" "$(ls -d "$2/lock-out" 2>/dev/null | grep -c .)" \
+             "$(ls "$4"/backend/spec "$4"/ui/spec | grep -c __mut_entry)" \
+             "$(ls "$4/.git" | grep -c -- mut-dev-env-ui-7-link)"' \
+  _ "$fake" "$tmp" "$here" "$rr"
+# Without flock on PATH, the refusal names flock rather than claiming
+# the worktree is in use. The lock function alone, on a PATH with no
+# flock, so where run.sh calls it does not change this case.
+nf="$tmp/noflock"; mkdir -p "$nf" "$tmp/nf-git"
+expect_refusal 'run: no flock is named'           'flock (util-linux) is not on PATH' \
+  bash -c '. "$1/lib.sh"; PATH="$2"; mut_lock_worktree_or_refuse "$3" w' _ "$here" "$nf" "$tmp/nf-git"
+# Held for the run, not only taken: the fake nix tries the lock each time
+# it is called. The same run is also the control for the case above: with
+# the lock free, run.sh gets past it.
+expect_eq 'run: the lock is held while it runs' 'past the lock, held at every nix call' \
+  bash -c 'env PATH="$1:$PATH" FAKE_NIX=ok FAKE_NIX_LOCK="$4/.git/mut-run.lock" CRYSTAL_CACHE_DIR="$2/run-cache" \
+             bash "$3/run.sh" "$4" "$2/run-sites.txt" "$2/held-out" > "$2/held.log" 2>&1
+           p="$4/.git/mut-run.lock.probes"
+           if grep -q "is in use" "$2/held.log"; then echo "refused as in use"
+           elif [ "$(grep -c . "$p")" -eq 0 ]; then echo "nix never called"
+           elif grep -q free "$p"; then echo "free at $(grep -c free "$p") of $(grep -c . "$p") nix calls"
+           else echo "past the lock, held at every nix call"; fi' \
+  _ "$fake" "$tmp" "$here" "$rr"
+
 # --- a streak of unexplained crashes: mut_crash_streak_or_refuse --------
 #
 # crash.txt files in the shape mut_crash_readings writes: one that says
@@ -568,6 +612,108 @@ expect_eq 'stillborn: NOT-APPLIED leaves it'    same \
   bash -c "$(declare -f sb); fake=\"\$1\" tmp=\"\$2\" here=\"\$3\"; [ \"\$(sb ok $S4 NOT-APPLIED STILLBORN)\" = \"\$(sb ok $S5)\" ] && echo same || echo differs" _ "$fake" "$tmp" "$here"
 expect_refusal 'stillborn: an unbuildable tree refuses' 'does not build either' \
   env PATH="$fake:$PATH" FAKE_NIX=compiler bash -c '. "$1/lib.sh"; mut_stillborn_control "$2" x "$2/ctl.log"' _ "$here" "$tmp"
+
+# --- the stopped-run watch: run-watch.sh (plan 310, lane-mutstop) ------
+#
+# A fake ssh runs the probe's remote half here, against a run dir under
+# a fake remote home, so the remote half is what is tested and not a
+# canned answer. A fake burl-mcp records each question it is asked.
+# Each case counts those questions, because a watch that never asks and
+# a run that never stops look the same.
+printf '#!%s\n' "$(command -v bash)" > "$fake/ssh"
+cat >> "$fake/ssh" <<'FAKE'
+case "${FAKE_SSH:-}" in
+  down) echo "ssh: connect to host x port 22: No route to host" >&2; exit 255 ;;
+  motd) cat > /dev/null; echo "Welcome to the box"; exit 0 ;;
+esac
+HOME="$FAKE_SSH_HOME" bash -s
+FAKE
+printf '#!%s\n' "$(command -v bash)" > "$fake/burl-mcp"
+cat >> "$fake/burl-mcp" <<'FAKE'
+while IFS= read -r l; do
+  case "$l" in
+    *'"method":"initialize"'*)
+      printf '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"x","capabilities":{},"serverInfo":{"name":"burl","version":"%s"}}}\n' "${FAKE_MCP_VERSION:-1.66.2}" ;;
+    *'"method":"tools/call"'*)
+      echo "$l" >> "$FAKE_MCP_CALLS"
+      if [ -n "${FAKE_MCP_FAIL:-}" ]; then echo '{"jsonrpc":"2.0","id":2,"result":{"content":[],"isError":true}}'
+      else echo '{"jsonrpc":"2.0","id":2,"result":{"content":[],"isError":false}}'; fi ;;
+  esac
+done
+FAKE
+chmod +x "$fake/ssh" "$fake/burl-mcp"
+# A live process group, and the pgid of one that has exited.
+setsid -f bash -c 'echo $$ > "$0"; exec sleep 600' "$tmp/alive.pid"
+dead_pid="$(bash -c 'echo $$')"; dead_pid2="$(bash -c 'echo $$')"
+for _ in 1 2 3 4 5 6 7 8 9 10; do [ -s "$tmp/alive.pid" ] && break; sleep 0.2; done
+alive_pgid="$(cat "$tmp/alive.pid")"
+wrun() {                           # wrun <case> <pgid> <last line>: a run dir for a case
+  local d="$tmp/w-$1/home/mutation-run/run-x"; mkdir -p "$d" "$tmp/w-$1/state"
+  echo "2026-10-30T11:55:29-04:00 watching pgid $2, window 10" > "$d/watchdog.log"
+  printf '2026-10-30T11:55:29-04:00 chunk 3: from global mutant 5625\n%s\n' "$3" > "$d/supervisor.log"
+  : > "$tmp/w-$1/calls"
+}
+watch() {                          # watch <case> [VAR=value...]: one tick, in that case's dirs
+  local c="$1"; shift
+  env PATH="$fake:$PATH" FAKE_SSH_HOME="$tmp/w-$c/home" FAKE_MCP_CALLS="$tmp/w-$c/calls" \
+      MUTWATCH_MCP=burl-mcp MUTWATCH_BURL=x MUTWATCH_STATE="$tmp/w-$c/state" "$@" \
+      bash "$here/run-watch.sh" >> "$tmp/w-$c/log" 2>&1
+}
+calls() { grep -c . "$tmp/w-$1/calls"; }
+STOPLINE='2026-10-18T15:32:28-04:00 STOP: chunk 2 exited 9 (not a mutant crash)'
+export -f wrun watch calls; export tmp here fake STOPLINE dead_pid2
+
+wrun alive "$alive_pgid" '2026-10-30T12:00:00-04:00 chunk 3: from global mutant 5625'
+expect_eq 'watch: a live run asks nothing'      'calls 0, running' \
+  bash -c 'watch alive; watch alive; printf "calls %s, %s" "$(calls alive)" "$(grep -q "is running" "$tmp/w-alive/log" && echo running || echo silent)"'
+# With no MUTWATCH_RUN the live run is the one watched, even after a
+# file is written into an older run's dir, which moves that dir's mtime
+# and not the live run's (burl-support W1).
+wrun pick "$alive_pgid" '2026-10-30T12:00:00-04:00 chunk 3: from global mutant 5625'
+old="$tmp/w-pick/home/mutation-run/run-old"; mkdir -p "$old"
+echo "2026-10-20T00:00:00-04:00 watching pgid $dead_pid, window 10" > "$old/watchdog.log"
+echo "$STOPLINE" > "$old/supervisor.log"
+touch -d '2026-10-20 00:00' "$old/supervisor.log" "$old"
+touch -d '2026-10-29 00:00' "$tmp/w-pick/home/mutation-run/run-x" "$tmp/w-pick/home/mutation-run/run-x/supervisor.log"
+: > "$old/survivors.tsv"
+expect_eq 'watch: the live run is the one picked' 'probed run-x' \
+  bash -c 'watch pick; printf "probed %s" "$(grep -o "mutation-run/run-[a-z]*" "$tmp/w-pick/log" | head -n 1 | sed "s|.*/||")"'
+# Three ticks on one stopped run, then a resumed run under a new pgid
+# that stopped too: one question each.
+wrun stop "$dead_pid" "$STOPLINE"
+expect_eq 'watch: one question per stopped run' 'calls 1, stopped, line, then 2' \
+  bash -c 'watch stop; watch stop; watch stop; a="$(calls stop)"
+           k="$(grep -c "stopped (pgid" "$tmp/w-stop/calls")"; l="$(grep -c "chunk 2 exited 9" "$tmp/w-stop/calls")"
+           echo "2026-10-30T13:00:00-04:00 watching pgid $dead_pid2, window 10" >> "$tmp/w-stop/home/mutation-run/run-x/watchdog.log"
+           watch stop; watch stop
+           printf "calls %s, %s, %s, then %s" "$a" "$([ "$k" = 1 ] && echo stopped || echo "kind $k")" \
+             "$([ "$l" = 1 ] && echo line || echo "line $l")" "$(calls stop)"'
+wrun done "$dead_pid" '2026-10-31T02:00:00-04:00 DONE: 6122 of 6122 sites, 0 recorded CRASHED'
+expect_eq 'watch: a finished run asks what next' 'calls 1, finished' \
+  bash -c 'watch done; printf "calls %s, %s" "$(calls done)" "$(grep -q "finished (pgid" "$tmp/w-done/calls" && echo finished || echo other)"'
+wrun died "$dead_pid" '2026-10-30T12:00:00-04:00 chunk 3: from global mutant 5625'
+expect_eq 'watch: a run gone with no line'      'calls 1, died' \
+  bash -c 'watch died; printf "calls %s, %s" "$(calls died)" "$(grep -q "died without a STOP or DONE" "$tmp/w-died/calls" && echo died || echo other)"'
+# Down for three ticks asks, a fourth does not; a read in between ends
+# the outage, so the next three ask again.
+wrun down "$alive_pgid" 'x'
+expect_eq 'watch: unreachable asks after N'     '0 0 1 1 1 1 1 2' \
+  bash -c 'for s in down down down down "" down down down; do watch down FAKE_SSH="$s" MUTWATCH_TRIES=3; printf "%s " "$(grep -c "could not be read" "$tmp/w-down/calls")"; done | sed "s/ $//"'
+wrun motd "$alive_pgid" 'x'
+expect_eq 'watch: a probe that reads nothing counts' 'calls 1, unreadable' \
+  bash -c 'watch motd FAKE_SSH=motd MUTWATCH_TRIES=1; printf "calls %s, %s" "$(calls motd)" "$(grep -q "could not be read" "$tmp/w-motd/calls" && echo unreadable || echo other)"'
+# Refused, then asked once a good writer is back: the refusal is not
+# recorded as asked.
+wrun oldmcp "$dead_pid" "$STOPLINE"
+expect_eq 'watch: an old burl-mcp is refused'   'calls 0, refused, then 1' \
+  bash -c 'watch oldmcp FAKE_MCP_VERSION=1.65.0; watch oldmcp FAKE_MCP_VERSION=dev; a="$(calls oldmcp)"
+           watch oldmcp
+           printf "calls %s, %s, then %s" "$a" "$(grep -c "REFUSING" "$tmp/w-oldmcp/log" | sed "s/^2$/refused/")" "$(calls oldmcp)"'
+wrun failwrite "$dead_pid" "$STOPLINE"
+expect_eq 'watch: a failed write is retried'    'calls 1, then 2' \
+  bash -c 'watch failwrite FAKE_MCP_FAIL=1; a="$(calls failwrite)"; watch failwrite
+           printf "calls %s, then %s" "$a" "$(calls failwrite)"'
+kill -- "-$alive_pgid" 2>/dev/null
 
 [ "$fail" = "0" ] && echo "mutation selftest: all guards refuse when they should, and accept when they should." || echo "mutation selftest: FAILURES above." >&2
 exit "$fail"

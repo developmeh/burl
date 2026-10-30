@@ -1,0 +1,7 @@
+[Unit]
+Description=Ask a burl question when the unattended mutation run stops (plan 310)
+
+[Service]
+Type=oneshot
+EnvironmentFile=-%h/.config/burl-mutation-watch.env
+ExecStart=/usr/bin/env bash %h/repos/burl/mutation/run-watch.sh
