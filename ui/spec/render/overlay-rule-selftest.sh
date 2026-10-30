@@ -55,11 +55,17 @@ work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 magick "$png" "$work/frame.ppm" || { echo "FAIL: could not convert $png"; exit 1; }
 
+# The theme editor covers a tree guidance mark in this frame, by the same
+# design as the corpus's theme-editor scenarios, so it is declared the way
+# their `.rules` declare it. Without it `#coverings` adds a second failure
+# to arm 1 and fails arm 2.
+printf 'covered_by_design tree.guidance_mark panel.theme_editor 1\n' >"$work/frame.rules"
+
 failed=0
 fail() { echo "FAIL: $*"; failed=1; }
 
 # --- 1. presence --------------------------------------------------------
-out="$("$rules" "$json" "$work/frame.ppm" 2>&1)"
+out="$("$rules" "$json" "$work/frame.ppm" "$work/frame.rules" 2>&1)"
 status=$?
 want="RULE FAIL: the panel.theme_editor overlay fits above the content area's floor (y 24, 250px tall, ends at 274, content is 252px, footer at 280)"
 if [ "$status" -ne 1 ]; then
@@ -84,7 +90,7 @@ after="$(grep -cE '"content_h":[[:space:]]*280,' "$work/footer.json")"
 if [ "$before" -ne 1 ] || [ "$after" -ne 1 ]; then
   fail "absence: could not set content_h to 280 (found $before at 252, $after at 280)"
 else
-  out="$("$rules" "$work/footer.json" "$work/frame.ppm" 2>&1)"
+  out="$("$rules" "$work/footer.json" "$work/frame.ppm" "$work/frame.rules" 2>&1)"
   status=$?
   if [ "$status" -ne 0 ] || ! printf '%s\n' "$out" | grep -q 'rule(s) passed'; then
     fail "absence: at the footer's ceiling the frame should pass everything (exit $status)"

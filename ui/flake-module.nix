@@ -2044,6 +2044,22 @@
           touch $out
         '';
 
+        # `#coverings` on Decorate's name tag recorded before the file
+        # browser paints over it, the order that hid the tag with every
+        # rule green (plan 283 backlog): the pre-fix order must fail
+        # naming both regions, the shipped order, a ringless panel and a
+        # declared covering must pass, and a stale or malformed
+        # declaration must fail. No display: the fixtures are the frame.
+        burl-covered-rule-selftest = pkgs.runCommand "burl-covered-rule-selftest"
+          { nativeBuildInputs = [ pkgs.imagemagick ]; } ''
+          bash ${./spec/render/covered-rule-selftest.sh} \
+            ${config.packages.burl-render-rules}/bin/render-rules \
+            ${./spec/render/fixtures/covered-tag-prefix-order.json} \
+            ${./spec/render/fixtures/covered-tag-shipped-order.json} \
+            ${./spec/render/fixtures/covered-tag.png}
+          touch $out
+        '';
+
         # The scenario census (#205): every scenario in scenarios.tsv has
         # an `expect/*.rules` beside it with at least one rule in it, and
         # no `.rules` or golden is left over from a scenario that no

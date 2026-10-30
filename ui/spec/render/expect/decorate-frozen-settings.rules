@@ -7,3 +7,8 @@ decorate_line panel.settings < panel - click to bind it - ] climbs - Esc closes 
 region_count decorate.panels 0
 region_count decorate.tag 1
 region_count panel.settings.border 4
+
+# The settings panel floats over the tree by design, painting the
+# background over the rows behind it, guidance mark included
+# (`App#host_panel_bounds`, app_kit.cr, ticket #174).
+covered_by_design tree.guidance_mark panel.settings 1

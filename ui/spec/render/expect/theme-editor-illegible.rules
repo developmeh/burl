@@ -17,3 +17,9 @@ theme_hex #f0f0f0
 # this frame, and that is not a contradiction: the heading, the link
 # and the fenced block are untouched, and it is the prose alone that
 # has gone. Which is precisely the failure worth warning about.
+
+# The theme editor sits over the tree pane on purpose, so the note beside
+# it is the live preview (`App#draw`, app_draw.cr, ticket #166), and paints
+# the background over the rows behind it, guidance mark included
+# (`App#host_panel_bounds`, app_kit.cr, ticket #174).
+covered_by_design tree.guidance_mark panel.theme_editor 1

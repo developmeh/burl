@@ -8,3 +8,9 @@ region_within panel.theme_editor.hex_field.caret panel.theme_editor.hex_field
 region_count panel.theme_editor.hex_field.text 1
 region_within panel.theme_editor.hex_field.text panel.theme_editor.hex_field
 region_ink panel.theme_editor.hex_field.text
+
+# The theme editor sits over the tree pane on purpose, so the note beside
+# it is the live preview (`App#draw`, app_draw.cr, ticket #166), and paints
+# the background over the rows behind it, guidance mark included
+# (`App#host_panel_bounds`, app_kit.cr, ticket #174).
+covered_by_design tree.guidance_mark panel.theme_editor 1
