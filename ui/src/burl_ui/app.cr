@@ -3649,7 +3649,21 @@ module Burl
         # against the old shader set would be a row whose icon and whose
         # title came from two different moments.
         shaders_moved = refresh_shader_trust_if_changed!
+        # Read before anything is adopted, so a failed read leaves nothing
+        # half done for the next frame's retry.
+        seen_clock = Burl::Seen.new(@db.db, @notes).clock
+        loads = @body_loads
         notes_moved = reload_from_disk!
+        # A rebuilt buffer has already run every refresh in this method
+        # against the rows just adopted, so none of them runs twice.
+        reloaded = @body_loads != loads
+        # Seen and the dangling list (below) run only when what they read
+        # moved: a notes row, or for seen its own rows and switch
+        # (`Seen#clock`). Each outside write bumps the version twice, for
+        # its commit and for its writer's tail save, and the tail save
+        # moves neither. Measured 2026-10-30 on master fff81387, 12
+        # appends to the open 1080-line note ran each refresh 36 times.
+        refresh_seen! if !reloaded && (notes_moved || seen_clock != @seen_clock)
         # #338, and it has to be here rather than inside
         # `#reload_from_disk!` -- which is the whole point of the line.
         # A concurrent write that collides on a line leaves the body
@@ -3658,9 +3672,10 @@ module Burl
         # only thing that moved is a row in `write_conflicts`. Refreshed
         # off the version bump instead, which is the fact that is
         # actually true: something wrote to this file.
-        refresh_body_conflicts!
-        refresh_body_remarks!
-        refresh_seen!
+        unless reloaded
+          refresh_body_conflicts!
+          refresh_body_remarks!
+        end
         # ...and the saved-view band (#507), hoisted here for the reason
         # the two lines above were (#543).
         # Why: docs/design/app/external-change.md#wrong-gate
@@ -3710,8 +3725,13 @@ module Burl
         # or not (BUG REPARSE, note 815).
         # The CONTEXT column's embed rows are on the dangling list's clock,
         # so they are re-read here, or a line deleted elsewhere would
-        # vanish from the body's card and stay live in LINKS OUT.
-        refresh_dangling_links! if version != @db_data_version
+        # vanish from the body's card and stay live in LINKS OUT. A view
+        # moves no notes row the tree holds, but a link can resolve to its
+        # title (`Notes#resolve_title`), so the views the seed above just
+        # read count as well.
+        refresh_dangling_links! if !reloaded && (notes_moved || @view_notes != @dangling_views)
+        @seen_clock = seen_clock
+        @dangling_views = @view_notes
         @db_data_version = version
         @torn_read_since = nil
 
@@ -3977,7 +3997,17 @@ module Burl
       # flushing the editor, resetting the scroll, the matrix and the
       # calendar) belong to a selection *move* and would be wrong here,
       # where the reading position should survive.
+      # How many buffers `#reload_body_from_tree!` has built, so a caller
+      # can tell whether the refreshes that method ends with have run.
+      @body_loads = 0_u64
+      # What the last adopted outside change saw of the seen rows and of
+      # the views (`#adopt_external_change_work!`). Nil until the first,
+      # so the first refreshes both.
+      @seen_clock : String? = nil
+      @dangling_views : Array(Note)? = nil
+
       private def reload_body_from_tree! : Nil
+        @body_loads &+= 1
         row = @tree.selected_row
         @body_note_id = row.try(&.item.id)
         # Seeded with the note's block ids, which is what makes the next

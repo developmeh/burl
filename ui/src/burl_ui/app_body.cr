@@ -741,12 +741,13 @@ module Burl
       #     other paths than the body editor -- a rename, a tick from the
       #     TASKS overlay, a delete or an archive -- and `data_version`
       #     does not move for a connection's own commits. So the last
-      #     entry, `#embed_writes_key`, is the choke point every local
-      #     write already ends in: `TreeView#replace_items`, which
-      #     rebuilds the tree's row array. `ContextLinksKey` keys on the
-      #     same identity for the same reason and argues the invariant at
-      #     length. It is nil for a note with no card, so expanding a tree
-      #     row re-lays-out only a note that embeds something.
+      #     entry, `#embed_writes_key`, is the rows of the notes the cards
+      #     quote. Every write to a note, local or outside, ends in
+      #     `TreeView#replace_items`, and every write to a view in a new
+      #     `@view_notes`, and a write to a quoted line changes its note's
+      #     row. A write to any other note leaves those rows equal, so it
+      #     costs no re-layout (plan 285's backlog). It is nil for a note
+      #     with no card.
       #   - **`@embed_dangling`** (plan 188's backlog), beside
       #     `@dangling_links`: each quoted note's dangling set, which a
       #     card's links are coloured against. It moves on the host
@@ -758,7 +759,7 @@ module Burl
       #     the note with what changed put back -- and the generation
       #     moves whenever what changed does, with the buffer standing
       #     still (a flush elsewhere, a leave, the switch).
-      alias StructuredKey = {String?, Int64?, Int32, Int32, Array(RichText::Span), Array(DanglingLink), Hash(Int64, Array(DanglingLink)), UInt64, Int32?, String?, Int32?, Int32?, String?, Int32?, Int32, Bool, String?, Int32, Array(Int32), String, Int32, Array(Attachment), UInt64, RaylibWidgets::Fingerprint(RaylibWidgets::TreeView::Row(Note))?, {Bool, Int32?, Int32?}, Bool, Int32, Int32}
+      alias StructuredKey = {String?, Int64?, Int32, Int32, Array(RichText::Span), Array(DanglingLink), Hash(Int64, Array(DanglingLink)), UInt64, Int32?, String?, Int32?, Int32?, String?, Int32?, Int32, Bool, String?, Int32, Array(Int32), String, Int32, Array(Attachment), UInt64, Array(Note?)?, {Bool, Int32?, Int32?}, Bool, Int32, Int32}
       @body_structured_memo = RaylibWidgets::BodyMemo(Array(StyledLine)?, StructuredKey).new
 
       # Which columns of each logical line are the hidden half of a
@@ -4027,11 +4028,34 @@ module Burl
       # memoised -- `@body_format` has been the first element of the key
       # since the key existed, so the format that picks the walk is
       # already the format that invalidates it.
-      # `StructuredKey`'s last entry: the identity of the tree's row array
-      # while this note draws a card, else nil. See the declaration.
-      private def embed_writes_key : RaylibWidgets::Fingerprint(RaylibWidgets::TreeView::Row(Note))?
-        RaylibWidgets::Fingerprint.of(@tree.visible_rows) unless @embed_links.empty?
+      # `StructuredKey`'s embed entry: the rows of the notes this note's
+      # cards quote, nil for a missing one, or nil for a note with no card.
+      # See the declaration. A card can quote a view's line, and the tree
+      # holds no views, so they are looked up in `@view_notes` as well.
+      #
+      # Looked up again only when the tree's row array, the views or the
+      # card list is replaced, and the last array is kept while the rows
+      # read equal, so a frame compares the same strings rather than equal
+      # copies.
+      private def embed_writes_key : Array(Note?)?
+        return nil if @embed_links.empty?
+        rows = RaylibWidgets::Fingerprint.of(@tree.visible_rows)
+        unless rows == @embed_sources_rows && @view_notes.same?(@embed_sources_views) &&
+               @embed_links.same?(@embed_sources_links)
+          by_id = (@tree.items + @view_notes).to_h { |note| {note.id, note} }
+          sources = @embed_links.compact_map(&.source.try(&.id)).uniq!.map { |id| by_id[id]? }
+          @embed_sources = sources unless sources == @embed_sources
+          @embed_sources_rows = rows
+          @embed_sources_views = @view_notes
+          @embed_sources_links = @embed_links
+        end
+        @embed_sources
       end
+
+      @embed_sources = [] of Note?
+      @embed_sources_rows : RaylibWidgets::Fingerprint(RaylibWidgets::TreeView::Row(Note))? = nil
+      @embed_sources_views : Array(Note)? = nil
+      @embed_sources_links : Array(EmbedLink)? = nil
 
       private def body_line_tokens(editor : RaylibWidgets::TextEditor = @body_editor) : Array(Array(RaylibWidgets::SyntaxHighlighter::Token))
         @body_tokens_memo.get(editor, {@body_format, @body_extension}) do |lines|
