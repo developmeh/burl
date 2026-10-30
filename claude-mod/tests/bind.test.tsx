@@ -140,8 +140,10 @@ function stubEngine(on: On, env: Record<string, string> = {}, sessionFiles: Sess
   on('command.register', () => ({ value: { command: 'burl-work' } }))
   on('session.id', () => ({ value: 'session-1' }))
   on('session.model', () => ({ value: 'claude-opus-5-5' }))
+  // Every directory the mod lists, so a spec can say what it never read.
+  const listed: string[] = []
   on('fs.list', (_, e) => ({
-    value: Object.keys(files)
+    value: (listed.push(e.path), Object.keys(files))
       .filter(path => path.startsWith(`${e.path}/`))
       .map(path => ({ name: path.slice(e.path.length + 1), kind: 'file', size: 1, mtimeMs: 0, isLink: false })),
   }))
@@ -180,7 +182,7 @@ function stubEngine(on: On, env: Record<string, string> = {}, sessionFiles: Sess
     return { value: undefined }
   })
 
-  return { statuses, written, files, panes, opened, place: () => panes.forEach(pane => (pane.isPlaced = true)), last: () => statuses.at(-1) }
+  return { statuses, written, files, listed, panes, opened, place: () => panes.forEach(pane => (pane.isPlaced = true)), last: () => statuses.at(-1) }
 }
 
 const SCRATCH: Record<number, Note> = {
@@ -909,4 +911,45 @@ test('a session renamed while the pane is up shows its new name by the next tick
   await clock.advance(10_000)
   await clock.settle()
   expect((await workPane($, 50))[0]).toBe('burl-renamed | lane-467 | pane 5')
+})
+
+// S5's AC in the seat, on a fake disk: a check from the bound worktree shows
+// as the pane's amber row within one 5 s read, and goes within one read of
+// its lines being emptied. The pane before the check is the control.
+test('the pane shows this seat\'s own check as an amber row, and clears it when the check ends', async ($, on) => {
+  const { clock, engine } = await paneSeat(on)
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  await $.tool.call({ tool: 'mcp__burl__bind_todo', note: 60, worktree: '~/repos/burl-lane-467' })
+  await openWork($, engine)
+  await clock.advance(2_000)
+  expect((await workPane($, 50))[1]).toBe('')
+
+  const lane = `${HOME}/repos/burl-lane-467`
+  const at = `${new Date(START + 2_000).toISOString().slice(0, 19)}+00:00`
+  engine.files[`${HOME}/.claude/burl-slots/check`] = `check 9100 in ${lane} at ${at}: just check\n`
+  engine.files[`${HOME}/.claude/burl-slots/slot4`] = `9100 check in ${lane} at ${at}: just check\n`
+  engine.files['/proc/9100/cmdline'] = `bash\0${HOME}/.claude/burl-buildslot.sh\0just\0check\0`
+  await clock.advance(5_000)
+  expect((await workPane($, 50))[1]).toMatch(/^> full check \| slot4 \| 0:0\d \| just check$/)
+
+  engine.files[`${HOME}/.claude/burl-slots/check`] = ''
+  engine.files[`${HOME}/.claude/burl-slots/slot4`] = ''
+  await clock.advance(5_000)
+  expect((await workPane($, 50))[1]).toBe('')
+})
+
+// The seat's 5 s slot read runs only while its work pane is up, the one
+// place that shows its result (Paul, 2026-10-30: "/burl-work pane only").
+// Bound, with the pane never opened and this seat's check running, it lists
+// nothing. The open pane, in the test above, is the control.
+test('the slot read stays idle while the work pane is closed', async ($, on) => {
+  const { clock, engine } = await paneSeat(on)
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  await $.tool.call({ tool: 'mcp__burl__bind_todo', note: 60, worktree: '~/repos/burl-lane-467' })
+  const lane = `${HOME}/repos/burl-lane-467`
+  engine.files[`${HOME}/.claude/burl-slots/check`] = `check 9100 in ${lane} at 1970-01-01T00:00:00+00:00: just check\n`
+  engine.files['/proc/9100/cmdline'] = `bash\0${HOME}/.claude/burl-buildslot.sh\0`
+  await clock.advance(15_000)
+
+  expect(engine.listed.filter(path => path.endsWith('/burl-slots'))).toEqual([])
 })

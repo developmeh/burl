@@ -6,6 +6,7 @@ import { bandRows, type Tone } from './band'
 import { boardStart, boardTurnEnd, registerBoard } from './board-hooks'
 import { callBurl, gate, isInTime, SERVER } from './call'
 import { type SeatFile, seatsDir, sessionsDir, startTimeOf } from './seats'
+import { type OwnSlot, ownSlot, readSlots, slotsDir } from './slots'
 import { type Count, formatClock, laneOf, nextLineOf, sliceOf, sliceRefOf, statusText } from './todo'
 import { type SliceRef, unboundRows, type WorkLine, type WorkTone, workRows } from './work'
 
@@ -22,6 +23,9 @@ const BIND_WAIT_MS = 5_000
 // reload of the mod clears the gate then.
 const STUCK_MS = 30_000
 const WORK_PANE = 'burl-work'
+// How often a seat re-reads the slot files for its own check. S5's AC gives
+// the amber row 10 s to appear and to clear, and TICK_MS is all of that.
+const SLOT_MS = 5_000
 // The band's colours, as the frames draw them. Every run has its own,
 // because the fill is fixed: the theme's text colour is dark on a light
 // theme, and would vanish on it.
@@ -68,6 +72,8 @@ let lines: WorkLine[] | null = null
 let seatName: string | null = null
 let isStale = false
 let published: { sessionId: string; pid: number; procStart: string } | null = null
+// The slot this seat's worktree holds, as last read; null for none.
+let heldSlot: OwnSlot | null = null
 // Counts the binds that got the gate, and every `off`. A bind's answer is
 // kept only if neither came after it, so a slow answer cannot undo a newer
 // one. A bind refused before the gate does not count: it changed nothing.
@@ -240,6 +246,41 @@ async function publish($: EngineInterface) {
   await $.fs.write(`${dir}/${own.pid}.json`, `${JSON.stringify(seat)}\n`)
 }
 
+// Reads the slot files for this seat's own build or check, while its work
+// pane is up: the band never shows it (Paul, 2026-10-30, "/burl-work pane
+// only"). Only $.fs, which a timer may use (plan 836, Measured by S1);
+// it takes no lock.
+async function readOwnSlot($: EngineInterface) {
+  const bound = await read($, binding)
+  const ownPid = published?.pid ?? null
+  const isShown = bound !== null && ownPid !== null && (await isPaneUp($))
+  const home = await $.env.get('HOME')
+  let found: OwnSlot | null = null
+  if (isShown && ownPid !== null && home !== undefined) {
+    const io = {
+      list: async (dir: string) => (await $.fs.list(dir)).map(entry => entry.name),
+      read: async (path: string) => {
+        try {
+          return await $.fs.read(path)
+        } catch {
+          return null
+        }
+      },
+    }
+    let names: string[] | null = null
+    try {
+      names = await io.list(slotsDir(home))
+    } catch {
+      names = null
+    }
+    found = ownSlot(await readSlots(io, home, names), ownPid, bound.worktree, home)
+  }
+  // A held slot redraws every read, for its elapsed time.
+  if (found === null && heldSlot === null) return
+  heldSlot = found
+  $.ui.invalidate('ui.render')
+}
+
 // Redraws the age, and marks the count stale once a read has been held for
 // a whole tick. It never reads: a timer runs outside every hook (readWithin).
 async function tick($: EngineInterface) {
@@ -362,6 +403,7 @@ export const register: Register = on => {
     await publish($)
     await readWithin($)
     $.clock.every(TICK_MS, () => tick($))
+    $.clock.every(SLOT_MS, () => readOwnSlot($))
 
     return next(e)
   })
@@ -492,6 +534,7 @@ export const register: Register = on => {
               lines,
               now: await $.clock.now(),
               staleSince: isStale && count !== null ? count.readAt : null,
+              ownSlot: heldSlot,
             },
             cells,
           )

@@ -9,13 +9,15 @@
 
 import { cellsOf, cut } from './band'
 import { type FleetRow, type NoteReading, shortModel } from './fleet'
+import { formatElapsed, type Holder, ownerOf, ranges, type SlotReading, slotOf } from './slots'
 import { formatAge, formatClock } from './todo'
 
 export const NARROW_BELOW = 104
 
 // How a run of text is drawn: the header, ordinary text, dim text, the
-// session reading the board, and the green of busy and progress.
-export type Tone = 'head' | 'text' | 'dim' | 'self' | 'good'
+// session reading the board, the green of busy and progress, and the amber
+// of a check slot that is held.
+export type Tone = 'head' | 'text' | 'dim' | 'self' | 'good' | 'warn'
 export type Segment = { text: string; tone: Tone }
 export type Line = Segment[]
 
@@ -25,6 +27,9 @@ export type Board = {
   readAt: number
   // Null when the sockets directory could not be listed.
   staleSockets: number | null
+  // The slot files as last read, and the home a `~/` worktree is under.
+  slots: SlotReading | null
+  home: string
   note: (noteId: number) => { reading: NoteReading | null; staleSince: number | null }
 }
 
@@ -83,6 +88,69 @@ function clip(line: Line, width: number): Line {
 
 const stateTone = (status: string | null): Tone => (status === 'busy' ? 'good' : 'dim')
 
+// The listed seat a holder belongs to (slots.ts, ownerOf), or null.
+function ownerRowOf(board: Board, holder: Holder): FleetRow | null {
+  const seats = board.rows.map(row => ({ pid: row.pid, worktree: row.seat?.seat.worktree ?? null }))
+  const pid = ownerOf(holder, seats, board.home)
+
+  return board.rows.find(row => row.pid === pid) ?? null
+}
+
+// The live check this seat holds, if any.
+function checkOf(board: Board, row: FleetRow): Holder | null {
+  return board.slots?.checks.find(check => ownerRowOf(board, check)?.pid === row.pid) ?? null
+}
+
+// The STATE cell: `CHECK 4:12` while the seat's own check holds a lock,
+// as board-check.svg draws it, and otherwise the raw status.
+function stateOf(board: Board, row: FleetRow, now: number): Segment {
+  const check = checkOf(board, row)
+
+  return check === null
+    ? { text: row.status ?? '?', tone: stateTone(row.status) }
+    : { text: `CHECK ${formatElapsed(now - check.since)}`, tone: 'warn' }
+}
+
+// Who a check holder is: the seat it belongs to, or else its directory's
+// last name. A holder whose wrapper is gone is said to be gone,
+// never named as live: its child may still hold the lock, but the line's
+// pid no longer runs the wrapper (burl-buildslot.sh says the same).
+function checkText(board: Board, slots: SlotReading, check: Holder, now: number): string {
+  const slot = slotOf(slots, check) ?? 'no slot yet'
+  if (!check.isLive) return `check: holder gone, pid ${check.pid} (${slot})`
+  const who = ownerRowOf(board, check)?.name ?? check.dir.slice(check.dir.lastIndexOf('/') + 1)
+
+  return `check: ${who} ${formatElapsed(now - check.since)} (${slot})`
+}
+
+// The header's slot lines. board-narrow.svg draws `check: free | slots 1-4
+// free` on one row, and board-check.svg a holder and the free slots on one.
+// A row that would not fit, and every row past one holder, gets its own
+// (Paul, 2026-10-30, two checks at once: "One row per check").
+function slotLines(board: Board, width: number, now: number): Line[] {
+  const reading = board.slots
+  if (reading === null) return [clip([{ text: 'check: ? (cannot list ~/.claude/burl-slots)', tone: 'dim' }], width)]
+  const free = reading.slots.flatMap(slot =>
+    slot.holder === null && !reading.unreadable.includes(slot.lock) ? [Number(slot.lock.slice(4))] : [],
+  )
+  // A lock whose line does not parse is held by something unnamed: it is
+  // said so, and never counted free.
+  const unread: Segment[] = reading.unreadable.map(lock => ({ text: `${lock} held (line unreadable)`, tone: 'warn' }))
+  const slots: Segment = {
+    text: free.length === 0 ? 'no slot free' : `slots ${ranges(free)} free`,
+    tone: 'dim',
+  }
+  const held: Segment[] = reading.checks.map(check => ({ text: checkText(board, reading, check, now), tone: 'warn' }))
+  const checks: Segment[] = held.length + unread.length === 0 ? [{ text: 'check: free', tone: 'good' }] : [...held, ...unread]
+  if (reading.slots.length === 0) return checks.map(check => clip([check], width))
+  const [first] = checks
+  if (checks.length === 1 && cellsOf(first.text) + 3 + cellsOf(slots.text) <= width) {
+    return [[first, { text: ` | ${slots.text}`, tone: 'dim' }]]
+  }
+
+  return [...checks, slots].map(segment => clip([segment], width))
+}
+
 function wrap(text: string, width: number, indent: string): string[] {
   const lines: string[] = []
   let line = indent
@@ -123,16 +191,18 @@ function wide(board: Board, rows: FleetRow[], width: number, now: number): Line[
       { text: fit(counts, width - 7 - 5), tone: 'text' },
       { text: clockOf(board.readAt), tone: 'dim' },
     ],
+    ...slotLines(board, width, now),
     [],
     [{ text: 'SEAT                   PANE MODEL     STATE       LANE               TODO  PROGRESS', tone: 'dim' }],
   ]
   for (const row of rows) {
     const binding = row.seat?.seat.binding ?? null
+    const state = stateOf(board, row, now)
     const head: Line = [
       { text: fit(row.name ?? `pid ${row.pid}`, 23), tone: row.pid === board.ownPid ? 'self' : 'text' },
       { text: `${(row.pane ?? '?').padStart(4)} `, tone: 'text' },
       { text: fit(row.seat === null ? '?' : shortModel(row.seat.seat.model), 10), tone: 'text' },
-      { text: fit(row.status ?? '?', 12), tone: stateTone(row.status) },
+      { ...state, text: fit(state.text, 12) },
     ]
     if (binding === null) {
       lines.push(clip([...head, { text: '- no todo bound', tone: 'dim' }], width))
@@ -182,7 +252,8 @@ function narrow(board: Board, rows: FleetRow[], width: number, now: number): Lin
   const busy = rows.filter(row => row.status === 'busy').length
   // Wide enough for the longest status and a space, so the model column
   // lines up when a raw status is longer than busy or idle.
-  const stateWidth = Math.max(5, ...rows.map(row => cellsOf(row.status ?? '?') + 1))
+  const states = new Map(rows.map(row => [row.pid, stateOf(board, row, now)]))
+  const stateWidth = Math.max(5, ...[...states.values()].map(state => cellsOf(state.text) + 1))
   const lines: Line[] = [
     clip(
       [
@@ -192,15 +263,17 @@ function narrow(board: Board, rows: FleetRow[], width: number, now: number): Lin
       ],
       width,
     ),
+    ...slotLines(board, width, now),
     [{ text: '-'.repeat(width), tone: 'dim' }],
   ]
   for (const row of rows) {
+    const state = states.get(row.pid) as Segment
     lines.push(
       clip(
         [
           { text: fit(row.name ?? `pid ${row.pid}`, 22), tone: row.pid === board.ownPid ? 'self' : 'text' },
           { text: `${(row.pane ?? '?').padStart(3)} `, tone: 'text' },
-          { text: fit(row.status ?? '?', stateWidth), tone: stateTone(row.status) },
+          { text: fit(state.text, stateWidth), tone: state.tone },
           { text: row.seat === null ? '?' : shortModel(row.seat.seat.model), tone: 'dim' },
         ],
         width,

@@ -156,3 +156,33 @@ describe('sliceRefOf', () => {
     expect(sliceRefOf(path('TODO lane-root'))).toBeNull()
   })
 })
+
+// seat-check.svg: the seat's own check holds slot4, 4:12 in.
+describe('the amber row (plan 836, slice S5)', () => {
+  const CHECKING: WorkInput = {
+    ...AT_831,
+    now: 252_000,
+    ownSlot: { label: 'full check', lock: 'slot4', since: 0, command: 'just check' },
+  }
+
+  test('sits under the header and over the slice, as seat-check.svg draws it', () => {
+    expect(text(workRows(CHECKING, 50)).slice(0, 4)).toEqual([
+      'burl-p5-467 | lane-467 | pane 5',
+      '> full check | slot4 | 4:12 | just check',
+      '',
+      'BUG 467 -- the image-scale spinner and its',
+    ])
+    expect(workRows(CHECKING, 50)[1]?.[0]?.tone).toBe('warn')
+  })
+
+  test('is cut with ~ in a narrow dock', () => {
+    const row = text(workRows(CHECKING, 30))[1]
+
+    expect(row).toBe('> full check | slot4 | 4:12 |~')
+    expect(cellsOf(row ?? '')).toBe(30)
+  })
+
+  test('is absent when the seat holds no slot', () => {
+    expect(text(workRows({ ...CHECKING, ownSlot: null }, 50))[1]).toBe('')
+  })
+})

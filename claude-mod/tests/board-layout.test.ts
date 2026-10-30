@@ -3,9 +3,12 @@ import { describe, expect, test } from 'claude-code/testing'
 import { cellsOf } from '../hooks/band'
 import { type Board, boardLines, NARROW_BELOW, textOf } from '../hooks/board'
 import type { FleetRow, NoteReading } from '../hooks/fleet'
+import type { SlotReading } from '../hooks/slots'
 import { formatClock } from '../hooks/todo'
 
 const NOW = 1_793_366_000_000
+// board-narrow.svg's slots: four, all free, and no check held.
+const FREE: SlotReading = { checks: [], slots: [1, 2, 3, 4].map(n => ({ lock: `slot${n}`, holder: null })), unreadable: [] }
 
 function row(pid: number, pane: string, name: string, status: string, note?: { id: number; lane: string }): FleetRow {
   return {
@@ -58,6 +61,8 @@ function board(over: Partial<Board> = {}, readings: Record<number, NoteReading> 
     ownPid: 8,
     readAt: NOW,
     staleSockets: 0,
+    slots: FREE,
+    home: '/home/t',
     note: id => ({ reading: readings[id] ?? null, staleSince: stale[id] ?? null }),
     ...over,
   }
@@ -70,11 +75,11 @@ describe('the narrow board, below 104 columns', () => {
   test('draws a seat in two rows, cell for cell as board-narrow.svg', () => {
     const lines = texts(board({}, READ), 47)
 
-    expect(lines.slice(2, 4)).toEqual([
+    expect(lines.slice(3, 5)).toEqual([
       'burl-p8-coordinator     8 idle  opus-5.5',
       '  - no todo bound',
     ])
-    expect(lines.slice(4, 6)).toEqual([
+    expect(lines.slice(5, 7)).toEqual([
       'burl-p2-readonlyopen    2 busy  opus-5.5',
       '  lane-readonlyopen  839  #..... 1/7 4s',
     ])
@@ -83,20 +88,21 @@ describe('the narrow board, below 104 columns', () => {
   test('shows a raw status as reported, and ? for the model of a session without the mod', () => {
     const lines = texts(board({}, READ), 52)
 
-    expect(lines.slice(6, 8)).toEqual(['burl-p9-nomod           9 shell ?', '  - no todo bound'])
+    expect(lines.slice(7, 9)).toEqual(['burl-p9-nomod           9 shell ?', '  - no todo bound'])
   })
 
-  test('heads with the seat count, the busy count and the time of the list', () => {
-    const [head, rule] = texts(board(), 52)
+  test('heads with the seat count, the busy count, the time of the list and the slots', () => {
+    const [head, slots, rule] = texts(board(), 52)
 
     expect(head).toBe(`FLEET 3 seats | 1 busy   ${formatClock(NOW).slice(0, 5)}`)
+    expect(slots).toBe('check: free | slots 1-4 free')
     expect(rule).toBe('-'.repeat(52))
   })
 
   test('says a count is stale since its last good read while its read is pending', () => {
     const lines = texts(board({}, READ, { 839: NOW - 4_000 }), 52)
 
-    expect(lines[5]).toBe(`  lane-readonlyopen  839   1/7 stale since ${formatClock(NOW - 4_000)}`)
+    expect(lines[6]).toBe(`  lane-readonlyopen  839   1/7 stale since ${formatClock(NOW - 4_000)}`)
   })
 
   test('counts the stale sockets in one line, and says nothing when there are none', () => {
@@ -115,17 +121,17 @@ describe('the narrow board, below 104 columns', () => {
 
 describe('the wide board, from 104 columns', () => {
   test('switches layout at exactly 104 columns', () => {
-    expect(texts(board(), 103)[2]).toContain('burl-p8-coordinator')
-    expect(texts(board(), 104)[2]).toContain('SEAT')
+    expect(texts(board(), 103)[3]).toContain('burl-p8-coordinator')
+    expect(texts(board(), 104)[3]).toContain('SEAT')
   })
 
   test('draws one row per seat, and a lane its next line', () => {
     const lines = texts(board({}, READ), 104)
 
-    expect(lines[4]).toBe(
+    expect(lines[5]).toBe(
       'burl-p2-readonlyopen      2 opus-5.5  busy        lane-readonlyopen  839   #...... 1/7 4s',
     )
-    expect(lines[5]).toBe(`${' '.repeat(23)}next red spec against master`)
+    expect(lines[6]).toBe(`${' '.repeat(23)}next red spec against master`)
   })
 
   test('counts the unbound seats and the stale sockets in its footer', () => {
@@ -157,7 +163,7 @@ describe('cells, not code units', () => {
 
   test('a wide name is cut to its column, so the pane column stays put', () => {
     const lines = boardLines(wide('漢字漢字漢字漢字漢字漢字漢字'), 52, NOW)
-    const name = lines[2]![0]!.text
+    const name = lines[3]![0]!.text
 
     expect(cellsOf(name)).toBe(22)
     // Ten characters fill 20 cells, the ~ the 21st, and a pad space the 22nd.
@@ -166,7 +172,7 @@ describe('cells, not code units', () => {
   })
 
   test('a name of emoji is cut between characters, never inside a surrogate pair', () => {
-    const name = boardLines(wide('😀'.repeat(15)), 52, NOW)[2]![0]!.text
+    const name = boardLines(wide('😀'.repeat(15)), 52, NOW)[3]![0]!.text
 
     expect(cellsOf(name)).toBe(22)
     expect(/[\ud800-\udbff](?![\udc00-\udfff])/.test(name)).toBe(false)
@@ -179,4 +185,125 @@ test('a row after a wide name is cut at the dock in cells', () => {
   const lines = boardLines(board({ rows: [{ ...FLEET[0]!, name: '漢字'.repeat(7) }, FLEET[1]!] }), 30, NOW)
 
   for (const line of lines) expect(cellsOf(textOf(line))).toBeLessThanOrEqual(30)
+})
+
+describe('the check slot (plan 836, slice S5)', () => {
+  const AT = NOW - 252_000
+  const holder = (lock: string, pid: number, dir: string, isLive = true) => ({
+    lock,
+    pid,
+    kind: 'check',
+    dir,
+    since: AT,
+    command: 'just check',
+    isLive,
+    ancestors: [] as number[],
+    seatAncestors: [] as number[],
+  })
+  // burl-p2-readonlyopen bound with its worktree, as board-check.svg's
+  // burl-p4-heldroot is.
+  const IN_WORKTREE = [
+    FLEET[0]!,
+    { ...FLEET[1]!, seat: { ...FLEET[1]!.seat!, seat: { ...FLEET[1]!.seat!.seat, worktree: '~/repos/burl-lane-ro' } } },
+    FLEET[2]!,
+  ]
+  // The first check holds slot4 and the second slot3: a check walks the
+  // slots from the top down.
+  const held = (...checks: ReturnType<typeof holder>[]): SlotReading => ({
+    checks,
+    slots: [1, 2, 3, 4].map(n => ({ lock: `slot${n}`, holder: checks[4 - n] ?? null })),
+    unreadable: [],
+  })
+
+  test('names the seat whose worktree holds the check, its slot and elapsed time, and its STATE reads CHECK', () => {
+    const lines = texts(board({ rows: IN_WORKTREE, slots: held(holder('check', 70, '/home/t/repos/burl-lane-ro')) }, READ), 52)
+
+    expect(lines.slice(1, 3)).toEqual(['check: burl-p2-readonlyopen 4:12 (slot4)', 'slots 1-3 free'])
+    expect(lines[6]).toBe('burl-p2-readonlyopen    2 CHECK 4:12 opus-5.5')
+  })
+
+  test('keeps a holder and the free slots on one row when they fit, as board-check.svg does', () => {
+    const lines = texts(board({ rows: IN_WORKTREE, slots: held(holder('check', 70, '/home/t/repos/burl-lane-ro')) }, READ), 60)
+
+    expect(lines[1]).toBe('check: burl-p2-readonlyopen 4:12 (slot4) | slots 1-3 free')
+  })
+
+  test('draws the amber of a held check, in the header and in STATE', () => {
+    const lines = boardLines(board({ rows: IN_WORKTREE, slots: held(holder('check', 70, '/home/t/repos/burl-lane-ro')) }, READ), 52, NOW)
+
+    expect(lines[1]![0]!.tone).toBe('warn')
+    expect(lines[6]!.find(segment => segment.text.startsWith('CHECK'))?.tone).toBe('warn')
+  })
+
+  test('says the holder is gone when its wrapper is, and never shows CHECK for it', () => {
+    const lines = texts(board({ rows: IN_WORKTREE, slots: held(holder('check', 70, '/home/t/repos/burl-lane-ro', false)) }, READ), 52)
+
+    expect(lines[1]).toBe('check: holder gone, pid 70 (slot4) | slots 1-3 free')
+    expect(lines.some(line => line.includes('CHECK'))).toBe(false)
+    expect(lines.some(line => line.includes('burl-p2-readonlyopen 4:12'))).toBe(false)
+  })
+
+  test('names a check run outside any seat\'s worktree by its directory', () => {
+    const lines = texts(board({ slots: held(holder('check', 71, '/home/t/repos/burl-combined-1030g')) }), 52)
+
+    expect(lines[1]).toBe('check: burl-combined-1030g 4:12 (slot4)')
+  })
+
+  test('gives each of two check holders its own row, then the free slots', () => {
+    const slots = held(holder('check', 70, '/home/t/repos/burl-lane-ro'), holder('check2', 71, '/home/t/repos/burl-combined-1030g'))
+    const lines = texts(board({ rows: IN_WORKTREE, slots }, READ), 52)
+
+    expect(lines.slice(1, 4)).toEqual([
+      'check: burl-p2-readonlyopen 4:12 (slot4)',
+      'check: burl-combined-1030g 4:12 (slot3)',
+      'slots 1-2 free',
+    ])
+  })
+
+  // A lane checks from its verify worktree, outside its own (Work guidance,
+  // Verifying a change); its seat is found above the wrapper, not by path.
+  test('names the seat that started a check from a verify worktree, and its STATE reads CHECK', () => {
+    const check = { ...holder('check', 70, '/home/t/repos/burl-lane-ro-verify'), ancestors: [71, 2], seatAncestors: [2] }
+    const lines = texts(board({ rows: IN_WORKTREE, slots: held(check) }, READ), 60)
+
+    expect(lines[1]).toBe('check: burl-p2-readonlyopen 4:12 (slot4) | slots 1-3 free')
+    expect(lines[5]).toBe('burl-p2-readonlyopen    2 CHECK 4:12 opus-5.5')
+  })
+
+  test('says a lock whose line it cannot read is held, and never counts it free', () => {
+    const slots: SlotReading = { checks: [], slots: FREE.slots, unreadable: ['slot2'] }
+    const lines = texts(board({ slots }), 52)
+
+    expect(lines[1]).toBe('slot2 held (line unreadable) | slots 1,3-4 free')
+    const check = texts(board({ slots: { ...FREE, unreadable: ['check'] } }), 52)[1]
+    expect(check).toBe('check held (line unreadable) | slots 1-4 free')
+  })
+
+  // Short names, so the first holder and the free slots would fit on one
+  // row: the second holder must still get its own (Paul, 2026-10-30: "One
+  // row per check").
+  test('gives the second holder its own row even when the first would share one', () => {
+    const lines = texts(board({ slots: held(holder('check', 70, '/r/a'), holder('check2', 71, '/r/b')) }), 60)
+
+    expect(lines.slice(1, 4)).toEqual(['check: a 4:12 (slot4)', 'check: b 4:12 (slot3)', 'slots 1-2 free'])
+  })
+
+  test('a check still waiting for a build slot says so', () => {
+    const slots: SlotReading = { checks: [holder('check', 70, '/x/burl-lane-ro')], slots: FREE.slots, unreadable: [] }
+
+    expect(texts(board({ slots }), 52)[1]).toBe('check: burl-lane-ro 4:12 (no slot yet)')
+  })
+
+  test('says it cannot tell when the slots directory could not be listed', () => {
+    expect(texts(board({ slots: null }), 52)[1]).toBe('check: ? (cannot list ~/.claude/burl-slots)')
+  })
+
+  test('keeps every slot row inside the dock', () => {
+    const slots = held(holder('check', 70, '/home/t/repos/burl-lane-ro'), holder('check2', 71, `/r/${'w'.repeat(80)}`))
+    for (const width of [30, 46, 52, 104]) {
+      for (const line of texts(board({ rows: IN_WORKTREE, slots }, READ), width)) {
+        expect(cellsOf(line)).toBeLessThanOrEqual(width)
+      }
+    }
+  })
 })

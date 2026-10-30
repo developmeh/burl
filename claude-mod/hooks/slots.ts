@@ -1,0 +1,271 @@
+// Who holds the build and check slots (plan 836, slice S5), read off the
+// lines `~/.claude/burl-buildslot.sh` writes into its lock files. The board
+// names the check holder in its header, and a seat whose own check runs
+// shows it in its work pane.
+//
+// The reader never takes or waits on a lock: it only reads the lines. A
+// holder writes its line after it wins a lock and empties it when it ends,
+// so an empty file is a free slot. The one line that outlives its holder
+// is a wrapper killed while its child keeps the fd: the line then names a
+// dead pid, while the lock may still be held by the child. So a holder is
+// live only while `/proc/<pid>/cmdline` still names the wrapper, never
+// because a line names it.
+//
+// A holder belongs to the seat it was started from, found by walking its
+// parents up to that seat's claude process, or by the CLAUDE_PID it
+// inherited when it was launched detached: a lane checks from a verify
+// worktree whose path is not its own (Work guidance, Verifying a change),
+// and a coordinator's combined check runs from a directory no seat binds.
+// Measured 2026-10-30: wrapper 4084019, then `bash -c` 4084012, then
+// `claude -n burl-coordinator` 2144930. A holder with no seat above it, one
+// started from a person's own shell, falls back to the longest bound
+// worktree that holds its directory.
+
+import { type SeatIo, sessionsDir, startTimeOf } from './seats'
+
+export const slotsDir = (home: string) => `${home}/.claude/burl-slots`
+
+export type Holder = {
+  // The lock file's name: `check`, `check2`, `slot4`.
+  lock: string
+  pid: number
+  // `check` in a check lock; `build` or `check` in a slot.
+  kind: string
+  dir: string
+  // When the holder won the lock, in epoch ms.
+  since: number
+  command: string
+  // False when the pid is gone, or is now some other process.
+  isLive: boolean
+  // The holder's parent pids, nearest first, and those of them that are
+  // live sessions started with `claude`. Both empty for a holder not live.
+  ancestors: number[]
+  seatAncestors: number[]
+}
+
+export type SlotReading = {
+  // The check locks with a line, in order: `check`, then `check2`.
+  checks: Holder[]
+  // Every slot file, `slot1` first; `holder` is null for an empty one.
+  slots: { lock: string; holder: Holder | null }[]
+  // Locks whose line is there but does not parse. Such a lock is held by
+  // something the reader cannot name, so it is never counted free.
+  unreadable: string[]
+}
+
+// `burl-buildslot.sh` writes `date -Is`, which carries its offset.
+const AT = String.raw`(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d[+-]\d\d:\d\d)`
+const CHECK_LINE = new RegExp(String.raw`^check (\d+) in (.+?) at ${AT}: (.*)$`)
+const SLOT_LINE = new RegExp(String.raw`^(\d+) (\S+) in (.+?) at ${AT}: (.*)$`)
+
+// One lock file's line, or null for an empty file or one it cannot read.
+export function parseLine(
+  lock: string,
+  text: string | null,
+): Omit<Holder, 'isLive' | 'ancestors' | 'seatAncestors'> | null {
+  const line = text?.split('\n')[0] ?? ''
+  if (lock.startsWith('check')) {
+    const match = CHECK_LINE.exec(line)
+    if (match === null) return null
+    const since = Date.parse(match[3])
+
+    return Number.isNaN(since)
+      ? null
+      : { lock, pid: Number(match[1]), kind: 'check', dir: match[2], since, command: match[4] }
+  }
+  const match = SLOT_LINE.exec(line)
+  if (match === null) return null
+  const since = Date.parse(match[4])
+
+  return Number.isNaN(since)
+    ? null
+    : { lock, pid: Number(match[1]), kind: match[2], dir: match[3], since, command: match[5] }
+}
+
+const lockOrder = (name: string) => Number(/\d+$/.exec(name)?.[0] ?? 1)
+
+// How far up the parent chain a holder is followed. A seat's check is two
+// hops below its claude process (measured, above); the bound keeps a chain
+// that loops, which a fake /proc can, from running on.
+export const MAX_HOPS = 32
+
+// Field 4 of /proc/<pid>/stat, counted from the last `)` as startTimeOf does.
+function parentOf(stat: string): number | null {
+  const close = stat.lastIndexOf(')')
+  const ppid = close < 0 ? NaN : Number(stat.slice(close + 2).split(' ')[1])
+
+  return Number.isInteger(ppid) && ppid > 0 ? ppid : null
+}
+
+// A pid is a seat while its sessions file names it, was started with
+// `claude`, and carries the start time /proc gives it, as fleet.ts lists.
+async function isSeat(io: SeatIo, home: string, pid: number, stat: string): Promise<boolean> {
+  const text = await io.read(`${sessionsDir(home)}/${pid}.json`)
+  if (text === null) return false
+  try {
+    const session = JSON.parse(text) as { pid?: unknown; procStart?: unknown; entrypoint?: unknown }
+
+    return session.pid === pid && session.entrypoint === 'cli' && String(session.procStart) === startTimeOf(stat)
+  } catch {
+    return false
+  }
+}
+
+async function lineageOf(io: SeatIo, home: string, pid: number) {
+  const ancestors: number[] = []
+  const seatAncestors: number[] = []
+  let stat = await io.read(`/proc/${pid}/stat`)
+  for (let hop = 0; hop < MAX_HOPS && stat !== null; hop++) {
+    const parent = parentOf(stat)
+    if (parent === null || parent === 1) break
+    stat = await io.read(`/proc/${parent}/stat`)
+    ancestors.push(parent)
+    if (stat !== null && (await isSeat(io, home, parent, stat))) seatAncestors.push(parent)
+  }
+  // A check launched detached (setsid, nohup, a backgrounded subshell) is
+  // reparented to systemd --user and has no seat above it. Claude Code
+  // exports CLAUDE_PID to every child, and the environment survives the
+  // detach (burl-support, 2026-10-30: a probe with ppid 1806 still read
+  // CLAUDE_PID=2147299). The pid it names counts as a seat above the holder
+  // only if it passes the same test, so a stale or forged value claims
+  // nothing.
+  if (seatAncestors.length === 0) {
+    const named = /(?:^|\0)CLAUDE_PID=(\d+)(?:\0|$)/.exec((await io.read(`/proc/${pid}/environ`)) ?? '')
+    const claude = named === null ? null : Number(named[1])
+    const claudeStat = claude === null ? null : await io.read(`/proc/${claude}/stat`)
+    if (claude !== null && claudeStat !== null && (await isSeat(io, home, claude, claudeStat))) {
+      ancestors.push(claude)
+      seatAncestors.push(claude)
+    }
+  }
+
+  return { ancestors, seatAncestors }
+}
+
+// `names` is the slots directory's listing, or null when it could not be
+// listed: that answers null, so it never reads as every slot free.
+export async function readSlots(io: SeatIo, home: string, names: readonly string[] | null): Promise<SlotReading | null> {
+  if (names === null) return null
+  const dir = slotsDir(home)
+  const checks: Holder[] = []
+  const slots: SlotReading['slots'] = []
+  const unreadable: string[] = []
+  const sorted = names.filter(name => /^(check\d*|slot\d+)$/.test(name)).sort((a, b) => lockOrder(a) - lockOrder(b))
+  for (const lock of sorted) {
+    const text = await io.read(`${dir}/${lock}`)
+    const line = parseLine(lock, text)
+    if (line === null && (text ?? '').trim() !== '') unreadable.push(lock)
+    const cmdline = line === null ? null : await io.read(`/proc/${line.pid}/cmdline`)
+    const isLive = cmdline !== null && cmdline.includes('burl-buildslot')
+    const holder =
+      line === null
+        ? null
+        : { ...line, isLive, ...(isLive ? await lineageOf(io, home, line.pid) : { ancestors: [], seatAncestors: [] }) }
+    if (lock.startsWith('check')) {
+      if (holder !== null) checks.push(holder)
+    } else {
+      slots.push({ lock, holder })
+    }
+  }
+
+  return { checks, slots, unreadable }
+}
+
+// A seat as the owner rule needs it: its claude pid and its bound worktree.
+export type SeatPlace = { pid: number; worktree: string | null }
+
+// Which of `seats` a live holder belongs to: the nearest seat above it in
+// its parent chain, or named by its CLAUDE_PID; else, when no seat at all is above it, the one whose
+// worktree holds its directory, the longest such worktree winning, so a
+// worktree nested inside another bound one is claimed once. Null for a
+// holder that is not live, or whose seat is not among `seats`.
+export function ownerOf(holder: Holder, seats: readonly SeatPlace[], home: string): number | null {
+  if (!holder.isLive) return null
+  // The nearest seat above decides, listed or not, so a seat asking only
+  // about itself agrees with the board about a check started under a
+  // nearer seat.
+  for (const pid of holder.ancestors) {
+    if (seats.some(seat => seat.pid === pid)) return pid
+    if (holder.seatAncestors.includes(pid)) return null
+  }
+  if (holder.seatAncestors.length > 0) return null
+  const rootOf = (worktree: string) => (worktree.startsWith('~/') ? home + worktree.slice(1) : worktree).replace(/\/+$/, '')
+  const holding = seats
+    .filter(seat => seat.worktree !== null && isInWorktree(holder.dir, seat.worktree, home))
+    .sort((a, b) => rootOf(b.worktree as string).length - rootOf(a.worktree as string).length)
+
+  return holding[0]?.pid ?? null
+}
+
+// The slot a check holder's build runs in, once it has won one.
+export function slotOf(reading: SlotReading, check: Holder): string | null {
+  return reading.slots.find(slot => slot.holder?.pid === check.pid)?.lock ?? null
+}
+
+// Whether a holder's directory is the worktree, or inside it. A `worktree:`
+// pair may be written with `~`.
+export function isInWorktree(dir: string, worktree: string, home: string): boolean {
+  const root = (worktree.startsWith('~/') ? home + worktree.slice(1) : worktree).replace(/\/+$/, '')
+
+  return root !== '' && (dir === root || dir.startsWith(`${root}/`))
+}
+
+// `4:12`, as the frames draw it; `1:04:12` past the hour.
+export function formatElapsed(ms: number): string {
+  const seconds = Math.max(0, Math.floor(ms / 1000))
+  const two = (n: number) => String(n).padStart(2, '0')
+  const hours = Math.floor(seconds / 3600)
+  const minutes = Math.floor(seconds / 60) % 60
+
+  return hours > 0 ? `${hours}:${two(minutes)}:${two(seconds % 60)}` : `${minutes}:${two(seconds % 60)}`
+}
+
+// `1-3`, or `1,3-4` when a slot in the middle is held.
+export function ranges(numbers: readonly number[]): string {
+  const runs: string[] = []
+  let start: number | null = null
+  let last: number | null = null
+  for (const n of [...numbers].sort((a, b) => a - b)) {
+    if (last !== null && n === last + 1) {
+      last = n
+      continue
+    }
+    if (start !== null) runs.push(start === last ? `${start}` : `${start}-${last}`)
+    start = n
+    last = n
+  }
+  if (start !== null) runs.push(start === last ? `${start}` : `${start}-${last}`)
+
+  return runs.join(',')
+}
+
+// What a seat's own work pane says about the slot it holds, as
+// seat-check.svg's amber row does: `> full check | slot4 | 4:12 | just
+// check`. A check is shown before a build. Only a live holder is: a gone
+// one is the board's to report. The seat knows only itself, so a holder
+// with no seat above it is claimed by path without the longest-worktree
+// rule the board applies.
+export type OwnSlot = { label: string; lock: string | null; since: number; command: string }
+
+export function ownSlot(
+  reading: SlotReading | null,
+  ownPid: number,
+  worktree: string | null,
+  home: string,
+): OwnSlot | null {
+  if (reading === null) return null
+  const self = [{ pid: ownPid, worktree }]
+  const isOwn = (holder: Holder) => ownerOf(holder, self, home) === ownPid
+  const check = reading.checks.find(isOwn)
+  if (check !== undefined) {
+    return { label: 'full check', lock: slotOf(reading, check), since: check.since, command: check.command }
+  }
+  const build = reading.slots.find(slot => slot.holder !== null && isOwn(slot.holder))?.holder ?? null
+
+  return build === null ? null : { label: build.kind, lock: build.lock, since: build.since, command: build.command }
+}
+
+// The amber row's text: `> full check | slot4 | 4:12 | just check`.
+export function slotText(own: OwnSlot, now: number): string {
+  return [`> ${own.label}`, own.lock ?? 'no slot yet', formatElapsed(now - own.since), own.command].join(' | ')
+}
