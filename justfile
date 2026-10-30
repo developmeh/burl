@@ -1232,8 +1232,8 @@ scenarios *ARGS:
 #     routed through A) gets no answer, even when B has a WireGuard
 #     interface whose subnet holds the asker. Every arm prints PASS or
 #     FAIL;
-#   - `netns-reap.sh`: a netns-serve.sh run killed with SIGKILL leaves
-#     nothing running.
+#   - `netns-reap.sh`: a netns-serve.sh or netns397.sh run killed with
+#     SIGKILL leaves nothing running.
 #
 # **`just check` runs both too, as `checks.burl-discovery-netns`, so the
 # gate needs unprivileged user namespaces** -- host policy, not a flake
