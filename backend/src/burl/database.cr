@@ -351,21 +351,29 @@ module Burl
     # other way round. `created_at` is stamped at INSERT, not COMMIT, so
     # what covers a writer still open at this read is where it is read.
     # After a save or a compaction it is kept only once its checkpoint
-    # completed, which no open write transaction survives. At open and in
-    # `.upgrade_held` it is read with no checkpoint, just after
-    # `Migrate.run`'s `BEGIN IMMEDIATE` commits: a writer open across that
-    # waits for it, but one that begins in the gap and is still open here
-    # is not covered.
+    # completed, which no open write transaction survives.
+    #
+    # At open and in `.upgrade_held` there is no checkpoint, so it is read
+    # before `Migrate.run` and the root after it. A writer that inserted
+    # before this read holds the write lock until it commits, so the
+    # migration's `BEGIN IMMEDIATE` waits for it and the root includes it.
+    # A writer that inserts after this read is listed, even one that
+    # commits before the migration takes the lock: also too wide, never
+    # too narrow. Read after the migration, it would miss a writer that
+    # took the lock in between and was still open at the read: that
+    # attachment is in neither the root nor the list (plan 285,
+    # STRANDGAP; `saved_at_gap_spec.cr`).
     getter saved_at : String?
 
-    def remember_saved_root! : Nil
-      @saved_at = db_now?
+    def remember_saved_root!(at : String? = db_now?) : Nil
+      @saved_at = at
       @saved_root = live_root?
     end
 
     # SQLite's `now`, as `created_at` defaults are written, or nil when the
-    # read is refused.
-    private def db_now? : String?
+    # read is refused. Public so `.open` and `.upgrade_held` can read it
+    # before the migration, for `#saved_at`.
+    def db_now? : String?
       @db.scalar("SELECT strftime('%Y-%m-%dT%H:%M:%fZ', 'now')").as(String)
     rescue SQLite3::Exception
       nil
@@ -850,6 +858,8 @@ module Burl
         end
         database = new(path, connection)
         begin
+          # Before the migration takes the lock (`#saved_at`).
+          opened_at = database.db_now?
           # Parented explicitly, because this shard has no ambient current
           # span (ADR-0044 §6 propagates no context) and a migration that
           # was not a child of the open it happened inside would be a
@@ -890,7 +900,7 @@ module Burl
           # filed about, and it is the one where a `user_version` read off
           # the file is worth the most (#542's skew).
           # A migration's save set it; otherwise this is the file as opened.
-          database.remember_saved_root! unless database.saved_root
+          database.remember_saved_root!(opened_at) unless database.saved_root
           Trace::Db.attach(span, database)
           database
         rescue exception
