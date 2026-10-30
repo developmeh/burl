@@ -6538,6 +6538,43 @@ held-edit-ignored	down,edit-body	4	1280x800
 held-rename-ignored	down,rename	4	1280x800
 held-drag-ignored	expand-all,drag:60:186:20:320
 held-writable-now	down	24	1280x800
+#
+# Plan 285, HELDRAISE (Paul's answers on note 866, 2026-10-30): an
+# upgrade that raises leaves the window held, and the save zone says
+# `couldn't become writable - <reason> - reopen to edit` in place of the
+# count. `held-upgrade-fails:REASON` (`app_held_open.cr`) arms the next
+# probe that finds the lock free to raise REASON instead of upgrading, so
+# each frame is the probe's own rescue at work.
+#
+#   held-upgrade-failed-footer  the lock goes at frame 2, as in
+#                               held-writable-now, and the probe raises:
+#                               the whole line, with a short reason
+#   held-upgrade-failed-cut     the same at 800x450 with a reason too long
+#                               for it: the reason ends in `..`, and the
+#                               notebook's name and "reopen to edit" stay
+#   held-upgrade-armed-waiting  the control: armed, but the lock is never
+#                               given back, so no probe raises and the
+#                               count runs as in held-readonly-footer
+#   held-upgrade-failed-narrow  the smallest window, 500x300 (burl-support's
+#                               H1): two characters of the reason fit
+#
+# Below that, "reopen to edit" is never cut (burl-coordinator's ruling on
+# 866's Q2 and Q3): the reason goes, then the file zone's name gives way.
+# These open a long-named held notebook by File > Open (`hold-other`,
+# named `a-...` to list first), then `release-other` gives its lock back
+# so the next probe raises.
+#
+#   held-upgrade-failed-no-reason  a 16-character name: no character of
+#                                  the reason fits, the line drops it
+#   held-upgrade-failed-name-gives a name wider than the window: the line
+#                                  without the reason, whole, and the
+#                                  name cut
+held-upgrade-failed-footer	held-upgrade-fails:database or disk is full,down	24	1280x800
+held-upgrade-failed-cut	held-upgrade-fails:migration left dangling references: 3 rows in note_links point at notes that do not exist,down	24
+held-upgrade-armed-waiting	held-upgrade-fails:database or disk is full,down	4	1280x800
+held-upgrade-failed-narrow	held-upgrade-fails:attempt to write a readonly database,down	24	500x300
+held-upgrade-failed-no-reason	hold-other:a-fieldnote.burl,file-menu,open-database,browse-down,browse-open,held-upgrade-fails:disk I/O error,release-other	24	500x300
+held-upgrade-failed-name-gives	hold-other:a-notebook-somebody-else-is-still-writing-to-from-another-machine-on-the-network.burl,file-menu,open-database,browse-down,browse-open,held-upgrade-fails:disk I/O error,release-other	24	500x300
 
 # --- Plan 285, A1: a notebook replaced on disk while it is open --------
 #

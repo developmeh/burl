@@ -178,6 +178,34 @@ module Burl
       # names the one thing that fixes it.
       NOT_AT_PATH = "not at its path#{SEPARATOR}put it back to save"
 
+      # The save zone's line for a held notebook whose upgrade raised, until
+      # a reopen: `couldn't become writable - <reason> - reopen to edit`,
+      # with the raise's own words as the reason (Paul's answers on
+      # HELDRAISE's footer review, note 866, 2026-10-30).
+      #
+      # "reopen to edit" is never cut (burl-coordinator's ruling on 866's
+      # Q2 and Q3): the reason is cut with `..` to fit `max_width`; when
+      # not one character of it fits, the line drops it and reads
+      # `couldn't become writable - reopen to edit`, Q2's own alternative;
+      # and that line is returned whole even when it is wider than
+      # `max_width`, because the save zone is drawn whole and the file
+      # zone's name is cut instead. The stderr line always has the reason.
+      HELD_FAILED_HEAD = "couldn't become writable#{SEPARATOR}"
+      HELD_FAILED_TAIL = "#{SEPARATOR}reopen to edit"
+      HELD_FAILED_BARE = "couldn't become writable#{SEPARATOR}reopen to edit"
+
+      def self.held_failed(reason : String, max_width : Int32, & : String -> Int32) : String
+        whole = "#{HELD_FAILED_HEAD}#{reason}#{HELD_FAILED_TAIL}"
+        return whole if yield(whole) <= max_width
+        n = reason.size - 1
+        while n > 0
+          candidate = "#{HELD_FAILED_HEAD}#{reason[0, n]}..#{HELD_FAILED_TAIL}"
+          return candidate if yield(candidate) <= max_width
+          n -= 1
+        end
+        HELD_FAILED_BARE
+      end
+
       # An import link that arrived while nothing is at the notebook's path:
       # said with that line, as a refused remark is, instead of reaching the
       # switch or the write the away state refuses (plan 285, BUG

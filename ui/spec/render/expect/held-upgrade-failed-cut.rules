@@ -1,0 +1,8 @@
+# Plan 285, HELDRAISE, note 866 item 3: at 800x450 the migration's reason
+# is too long for the footer, so only the reason is cut, ending in `..`.
+# "couldn't become writable - " and " - reopen to edit" stay whole, and
+# the file zone keeps the notebook's whole name.
+mode Tree
+footer_chip read-only
+footer_save couldn't become writable - migration left dangling references: 3 rows in note_links .. - reopen to edit
+footer_file scenario.burl..

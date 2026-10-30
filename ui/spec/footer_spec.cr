@@ -494,6 +494,38 @@ describe Burl::UI::Footer do
     end
   end
 
+  # Note 866: only the reason is cut, and the words either side of it
+  # stay whole.
+  describe ".held_failed" do
+    mono = ->(s : String) { s.size }
+    head = Burl::UI::Footer::HELD_FAILED_HEAD
+    tail = Burl::UI::Footer::HELD_FAILED_TAIL
+
+    it "draws the whole line when it fits" do
+      Burl::UI::Footer.held_failed("disk I/O error", 200) { |s| mono.call(s) }
+        .should eq("couldn't become writable - disk I/O error - reopen to edit")
+    end
+
+    it "cuts the reason with .., keeping the words either side whole" do
+      max = head.size + "migra..".size + tail.size
+      Burl::UI::Footer.held_failed("migration left dangling references", max) { |s| mono.call(s) }
+        .should eq("couldn't become writable - migra.. - reopen to edit")
+    end
+
+    # burl-coordinator's ruling on 866's Q2 and Q3: "reopen to edit" is
+    # never the part that goes.
+    it "drops the reason when not one character of it fits" do
+      max = head.size + "m..".size + tail.size - 1
+      Burl::UI::Footer.held_failed("migration left dangling references", max) { |s| mono.call(s) }
+        .should eq("couldn't become writable - reopen to edit")
+    end
+
+    it "keeps the line without the reason whole however little room there is" do
+      Burl::UI::Footer.held_failed("disk I/O error", -40) { |s| mono.call(s) }
+        .should eq("couldn't become writable - reopen to edit")
+    end
+  end
+
   describe ".truncate" do
     # A stand-in for `App#measure_text` -- proportional on purpose (an
     # 'i' is narrower than everything else), so a spec that passed only

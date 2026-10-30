@@ -104,6 +104,15 @@ module Burl
       def initialize(@host : Host, @font_size : Int32)
       end
 
+      # The widest save line that still leaves the file zone `keep_w` beside
+      # the one `read-only` chip, by `#draw`'s own arithmetic: the right
+      # PAD, the save line, PAD, the chip, PAD, the file zone, PAD, then
+      # the menu trigger. Negative when the window cannot hold both.
+      def self.save_room_beside_read_only(footer_w : Int32, keep_w : Int32, & : String -> Int32) : Int32
+        chip_w = yield(Footer::READ_ONLY) + 2 * CHIP_PAD
+        footer_w - 4 * PAD - chip_w - keep_w - MENU_W
+      end
+
       def name : String
         "footer"
       end
