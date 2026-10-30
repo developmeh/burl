@@ -79,8 +79,14 @@ module Burl
       # How long `record!` waits for another process's write before it
       # gives up on recording this pull. A write holds the lock for a read
       # and a rename of a few lines, so this is only reached when a holder
-      # has stopped.
+      # has stopped or slowed to a crawl. Under kcov one did (BUG
+      # RECENTFLAKE, 2026-10-30).
       LOCK_WAIT = 2.seconds
+
+      # The end of the line logged when the wait runs out. The two-writer
+      # spec reads it to tell a skipped pull from a lost one, so it is
+      # spelled once, here.
+      NOT_RECORDED = "this pull is not recorded"
 
       # Holds a `flock` on a lock file beside `path` across the whole
       # read-modify-rename, so that two processes recording at once both
@@ -114,7 +120,7 @@ module Burl
               break
             end
             if Time.instant > deadline
-              log.puts("burl: recent_hosts: #{path}.lock still held after #{LOCK_WAIT.total_seconds.to_i} s (#{errno}), this pull is not recorded")
+              log.puts("burl: recent_hosts: #{path}.lock still held after #{LOCK_WAIT.total_seconds.to_i} s (#{errno}), #{NOT_RECORDED}")
               return
             end
             sleep 2.milliseconds
