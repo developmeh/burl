@@ -196,6 +196,7 @@ describe('the check slot (plan 836, slice S5)', () => {
     dir,
     since: AT,
     command: 'just check',
+    start: null as string | null,
     isLive,
     ancestors: [] as number[],
     seatAncestors: [] as number[],
