@@ -88,9 +88,24 @@ for _s in backend ui; do mut_write_entry "$W/$_s" || exit $?; done
 mut_require_private_cache || exit $?
 mut_assert_clean "$W" "before the baseline" || exit $?
 
+# Every `nix develop` below enters one of these, never the worktree's
+# flake: see `mut_dev_env` for the 434 GiB that cost.
+#
+# **Each profile is a GC root, so it is removed before the run and on
+# every exit.** Before, because a SIGKILLed run (an OOM kill) left its
+# links behind; on exit, for every other way out. They live in the
+# worktree's git dir, and `mut_drop_dev_envs` says why. The logs stay
+# with the run's output.
+DEV_ENV_DIR="$(mut_dev_env_dir "$W")" || exit 13
+mut_drop_dev_envs "$DEV_ENV_DIR"
+trap 'mut_drop_dev_envs "$DEV_ENV_DIR"' EXIT
+declare -A DEV_ENV
+DEV_ENV[backend]="$(mut_dev_env "$W/backend" "$W" "$DEV_ENV_DIR/mut-dev-env-backend" "$OUT/dev-env-backend.log")" || exit $?
+DEV_ENV[ui]="$(mut_dev_env "$W/ui" "$W#ui" "$DEV_ENV_DIR/mut-dev-env-ui" "$OUT/dev-env-ui.log")" || exit $?
+
 
 spec_run() {                       # spec_run <shard> <target> <junit-dir>
-  local shard="$1" target="$2" jdir="$3" flake="$W" link=()
+  local shard="$1" target="$2" jdir="$3" flake="${DEV_ENV[$1]}" link=()
   # **`-lraygui` for the ui shard, and the dev shell is why.** It puts
   # `pkg-config` on PATH, nixpkgs' `raygui.pc` has an empty `Libs:`, and
   # Crystal prefers pkg-config's empty answer to its own `-lraygui`
@@ -99,7 +114,7 @@ spec_run() {                       # spec_run <shard> <target> <junit-dir>
   # 58 undefined `Gui*` references, so the ui BASELINE recorded 0
   # testcases and the run refused before mutant 1. A single spec that
   # never calls raygui links, which is why one file does not show it.
-  [ "$shard" = ui ] && { flake="$W#ui"; link=(--link-flags -lraygui); }
+  [ "$shard" = ui ] && link=(--link-flags -lraygui)
   rm -rf "$jdir"; mkdir -p "$jdir"
   # `--junit_output` is given an explicit FILE path, never the directory.
   # Measured 2026-09-14, crystal 1.19.1, same command three ways:
@@ -173,7 +188,8 @@ affine_precheck() {
   local spec shard flake rel rc bad=0 good=0
   while read -r spec; do
     [ -n "$spec" ] || continue
-    case "$spec" in backend/*) shard=backend; flake="$W" ;; *) shard=ui; flake="$W#ui" ;; esac
+    case "$spec" in backend/*) shard=backend ;; *) shard=ui ;; esac
+    flake="${DEV_ENV[$shard]}"
     rel="${spec#$shard/}"
     ( cd "$W/$shard" && nix develop "$flake" -c crystal build --no-codegen "$rel" ) \
       > "$OUT/precheck-$(echo "$spec" | tr / _).log" 2>&1
@@ -233,7 +249,7 @@ mut_assert_clean "$W" "after the baseline" || exit $?
 #
 # A trap rather than a restore before each exit, because the next
 # guard added would have to remember, and this one did not.
-trap 'git -C "$W" checkout -- . 2>/dev/null || true; rm -f "$W"/backend/spec/__mut_entry.cr "$W"/ui/spec/__mut_entry.cr' EXIT
+trap 'git -C "$W" checkout -- . 2>/dev/null || true; rm -f "$W"/backend/spec/__mut_entry.cr "$W"/ui/spec/__mut_entry.cr; mut_drop_dev_envs "$DEV_ENV_DIR"' EXIT
 
 printf 'n\tfile\tline\top\ttoken\tlanded\taffine\tbuild\tverdict\tkillers\tsecs\n' > "$OUT/results.tsv"
 n=0; full_left="$FULL_BUDGET"
@@ -258,7 +274,7 @@ while IFS=: read -r f ln op tok; do
     # refused" from "the binary crashed before writing anything".
     # `mut_build` scores STILLBORN only on the compiler's own `Error:`
     # line, and refuses any other failure (lib.sh says why).
-    flake="$W"; [ "$shard" = ui ] && flake="$W#ui"
+    flake="${DEV_ENV[$shard]}"
     built="$(mut_build "$W/$shard" "$flake" "$OUT/build-$n.log")" || exit $?
     [ "$built" = BUILT ] && build=0 || build=1
     if [ "$built" = STILLBORN ]; then
@@ -319,7 +335,7 @@ while IFS=: read -r f ln op tok; do
   crash=""; case "$killers" in readings:*/crash.txt) crash="${killers#readings:}" ;; esac
   mut_crash_streak_or_refuse "$verdict" "$crash" || exit $?
   # Five STILLBORN in a row build the restored, unmutated tree once.
-  sflake="$W"; [ "$shard" = ui ] && sflake="$W#ui"
+  sflake="${DEV_ENV[$shard]}"
   mut_stillborn_streak_or_refuse "$verdict" "$W/$shard" "$sflake" "$OUT/control-$n.log" || exit $?
 done < "$SITES_BODY"
 echo "mutation: $n mutants, results in $OUT/results.tsv"

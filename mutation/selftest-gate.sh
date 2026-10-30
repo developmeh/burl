@@ -442,8 +442,22 @@ cat >> "$fake/nix" <<'FAKE'
 case "${FAKE_NIX:-}" in
   compiler) printf 'In src/x.cr:1:1\n\n 1 | x\n     ^\nError: undefined local variable or method x\n'; exit 1 ;;
   nixfails) printf "error: cannot open connection to remote store 'daemon'\n"; exit 1 ;;
-  *) exit 0 ;;
+  # Exit 0 and save nothing, so a caller that trusts the status alone
+  # is caught.
+  noprofile) exit 0 ;;
 esac
+# `--profile <path>` saves the shell as the real one does: the profile
+# and its `-1-link`. Each save is recorded when asked, with how many
+# `-7-link`s (a killed run's leftovers, planted by a case) were there.
+while [ $# -gt 0 ]; do
+  if [ "$1" = --profile ]; then
+    [ -n "${FAKE_NIX_PROFILES:-}" ] && \
+      echo "$2 stale=$(ls "$(dirname "$2")" | grep -c -- '-7-link$')" >> "$FAKE_NIX_PROFILES"
+    : > "$2"; : > "$2-1-link"; break
+  fi
+  shift
+done
+exit 0
 FAKE
 chmod +x "$fake/nix"
 expect_eq 'build: the compiler Error is STILLBORN' STILLBORN \
@@ -452,6 +466,51 @@ expect_eq 'build: a build that passes'          BUILT \
   env PATH="$fake:$PATH" FAKE_NIX=ok bash -c '. "$1/lib.sh"; mut_build "$2" x "$2/b2.log"' _ "$here" "$tmp"
 expect_refusal 'build: nix failing is refused'  "exited 1 with no compiler 'Error:' line" \
   env PATH="$fake:$PATH" FAKE_NIX=nixfails bash -c '. "$1/lib.sh"; mut_build "$2" x "$2/b3.log"' _ "$here" "$tmp"
+
+# --- each shard's dev shell, saved once: mut_dev_env (lane-mutleak) -----
+#
+# The saved profile is what every later `nix develop` enters, so the
+# path it echoes must be the file nix wrote, and absolute: the loop
+# enters it from inside the shard directory.
+expect_eq 'devenv: the saved profile, absolute' "$tmp/de1" \
+  env PATH="$fake:$PATH" FAKE_NIX=ok bash -c '. "$1/lib.sh"; cd "$2" && mut_dev_env "$2" x de1 "$2/de1.log"' _ "$here" "$tmp"
+expect_refusal 'devenv: nix failing is refused'  'could not save the dev shell' \
+  env PATH="$fake:$PATH" FAKE_NIX=nixfails bash -c '. "$1/lib.sh"; mut_dev_env "$2" x "$2/de2" "$2/de2.log"' _ "$here" "$tmp"
+expect_refusal 'devenv: no profile is refused'   'could not save the dev shell' \
+  env PATH="$fake:$PATH" FAKE_NIX=noprofile bash -c '. "$1/lib.sh"; mut_dev_env "$2" x "$2/de3" "$2/de3.log"' _ "$here" "$tmp"
+# Every profile link goes, of both shards and any generation, and
+# nothing else in the directory does.
+mkdir -p "$tmp/dd"
+for f in mut-dev-env-backend mut-dev-env-backend-1-link mut-dev-env-backend-7-link \
+         mut-dev-env-ui mut-dev-env-ui-1-link keep-me; do : > "$tmp/dd/$f"; done
+expect_eq 'devenv: drop removes every link'  keep-me \
+  bash -c '. "$1/lib.sh"; mut_drop_dev_envs "$2"; ls "$2"' _ "$here" "$tmp/dd"
+
+# run.sh's own handling, through the fake nix (burl-support on
+# 48711e38): a real run.sh on a synthetic repo, which refuses after the
+# profiles are saved and before the loop. A killed run's link is planted
+# first. The run must save both shells (the case's liveness), find no
+# leftover when it does (the drop before the run), and leave no link
+# (the drop on exit).
+rr="$tmp/runrepo"
+mkdir -p "$rr/backend/src" "$rr/backend/spec" "$rr/ui/spec"
+echo 'x = 1 < 2' > "$rr/backend/src/a.cr"
+# Two specs a shard, so the `entry: every spec` arm (which drops the
+# first) leaves this case's path unchanged and stays its own.
+for s in backend/spec/a_spec.cr backend/spec/b_spec.cr ui/spec/a_spec.cr ui/spec/b_spec.cr; do
+  echo 'require "spec"' > "$rr/$s"; done
+echo '__mut_entry.cr' > "$rr/.gitignore"
+git -C "$rr" init -q . && git -C "$rr" add -A \
+  && git -C "$rr" -c user.email=selftest@burl -c user.name=selftest commit -q -m 'run fixture'
+printf '#rev %s\nbackend/src/a.cr:1:CMP_BOUNDARY:<\n' "$(git -C "$rr" rev-parse HEAD)" > "$tmp/run-sites.txt"
+: > "$rr/.git/mut-dev-env-ui-7-link"
+: > "$tmp/run-profiles"
+expect_eq 'run: profiles dropped before and after' 'saved 2, stale 0, left 0' \
+  bash -c 'env PATH="$1:$PATH" FAKE_NIX=ok FAKE_NIX_PROFILES="$2/run-profiles" CRYSTAL_CACHE_DIR="$2/run-cache" \
+             bash "$3/run.sh" "$4" "$2/run-sites.txt" "$2/run-out" > "$2/run.log" 2>&1
+           printf "saved %s, stale %s, left %s" "$(grep -c . "$2/run-profiles")" \
+             "$(grep -c -v " stale=0$" "$2/run-profiles")" "$(ls "$4/.git" | grep -c mut-dev-env)"' \
+  _ "$fake" "$tmp" "$here" "$rr"
 
 # --- a streak of unexplained crashes: mut_crash_streak_or_refuse --------
 #

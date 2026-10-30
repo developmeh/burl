@@ -126,6 +126,12 @@ try 'entry: no specs'        'entry: a spec dir with no'  mutation/lib.sh     's
 try 'readings: logged signal' 'outcome: the log names the' mutation/lib.sh    's|^  elif logged="\$(grep|  elif false \&\& logged="$(grep|'
 # burl-ff F1: STILLBORN needs the compiler's line; quiet crashes in a row refuse.
 try 'build: Error line'      'build: nix failing is'      mutation/lib.sh     "s|^  if grep -q '^Error:' \"\$log\" 2>/dev/null; then echo STILLBORN; return 0; fi|  echo STILLBORN; return 0|"
+# lane-mutleak: the saved profile must exist, and be absolute.
+try 'devenv: profile exists' 'devenv: no profile is'      mutation/lib.sh     's|^     \&\& \[ -e "\$profile" \]; then$|     ; then|'
+try 'devenv: absolute path'  'devenv: the saved profile'  mutation/lib.sh     's|^  profile="\$(cd "\$(dirname "\$3")" \&\& pwd)/\$(basename "\$3")" \|\| return 13$|  profile="$3"|'
+# burl-support's K1: a killed run's links go before the next run, the rest on exit.
+try 'run: drop before'       'run: profiles dropped'      mutation/run.sh     '/^mut_drop_dev_envs "\$DEV_ENV_DIR"$/d'
+try 'run: drop on exit'      'run: profiles dropped'      mutation/run.sh     's|^trap .mut_drop_dev_envs "\$DEV_ENV_DIR". EXIT$|:|'
 try 'readings: signature'    'readings: the signature is' mutation/lib.sh     's|^  said="\$(grep -o -m1 -E "\$MUT_CRASH_SIGNATURES" "\$jdir/stdout.log" 2>/dev/null)"|  said="$(false)"|'
 try 'streak: threshold'      'streak: three quiet'        mutation/lib.sh     's|^  if \[ "\$MUT_CRASH_STREAK" -ge "\$MUT_CRASH_STREAK_MAX" \]; then|  if false; then|'
 try 'streak: signal explains' 'streak: an explained'      mutation/lib.sh     "s|^  grep -q '^# crashed: exit \[0-9\]\*, signal -\$' \"\$c\" \|\| return 0\$|  :|"

@@ -792,6 +792,66 @@ mut_crash_streak_or_refuse() {
   return 0
 }
 
+# Each shard's dev shell, resolved ONCE from the unmutated tree.
+#
+#     mut_dev_env <shard-dir> <flake> <profile> <log>   # echoes <profile> made absolute, or REFUSES (13)
+#
+# **A flake that is the worktree is copied into the store every time
+# the worktree's content changes, and a mutant changes it.** Before
+# this, every `nix develop "$W"` in the loop evaluated the flake afresh,
+# so each mutant left one ~67 MB `-source` copy of the whole tree in
+# the store, with no GC root. Measured on lenovo-server, 2026-10-30:
+# 6,621 such copies, 434 GiB, the disk at 100% -- which stopped the
+# e2962e7c baseline at 5,624 of 6,122 with `No space left on device`.
+#
+# `nix develop --profile` saves the shell's environment as a GC-rooted
+# profile, and `nix develop <profile>` re-enters it from the store
+# without evaluating the flake, so nothing about the tree is copied
+# again. Measured at dbb0cf7e: the profile's `env` equals the flake's,
+# variable for variable, in both shards; three mutated trees added
+# three `-source` copies through the flake and none through the profile.
+#
+# Called while the tree is clean, so the environment is the unmutated
+# tree's. A dev shell depends on the flake's nix files, never on a `.cr`
+# file, so it is the same environment every mutant would have had.
+mut_dev_env() {
+  local dir="$1" flake="$2" profile log="$4"
+  profile="$(cd "$(dirname "$3")" && pwd)/$(basename "$3")" || return 13
+  if ( cd "$dir" && nix develop "$flake" --profile "$profile" -c true ) > "$log" 2>&1 \
+     && [ -e "$profile" ]; then
+    echo "$profile"; return 0
+  fi
+  echo "mutation: REFUSING -- could not save the dev shell for $flake as a" \
+       "profile ($log). Without it every mutant would evaluate the" \
+       "flake again and copy the tree into the store." >&2
+  tail -5 "$log" >&2 2>/dev/null
+  return 13
+}
+
+# Where a worktree's saved dev shells live, and their removal.
+#
+#     mut_dev_env_dir <worktree>        # echoes the worktree's own git dir
+#     mut_drop_dev_envs <dir>           # removes every profile link there
+#
+# **One fixed place per worktree, not the run's output dir, because a
+# SIGKILL runs no trap** (burl-support's K1 on 48711e38). An OOM kill is
+# a SIGKILL. The links a killed run leaves are live GC roots -- nix
+# registers `gcroots/auto/<hash>` pointing at `<profile>-<n>-link` -- and
+# they pin the shells' closures, 3.9 GiB for backend and 3.5 GiB for ui
+# (measured with `nix path-info -S`). Kept in each run's output dir, a
+# supervisor's next chunk never saw them, and runs on different flake
+# locks would each pin a different ~4 GiB. Here, each run removes what a
+# killed run before it left, so at most one pair per worktree survives.
+#
+# The git dir and not the tree: nothing in it is tracked or shows in
+# `git status`, so the clean-tree guards never see the profiles, and a
+# linked worktree has a git dir of its own.
+mut_dev_env_dir() { git -C "$1" rev-parse --absolute-git-dir; }
+mut_drop_dev_envs() {
+  rm -f "$1"/mut-dev-env-backend "$1"/mut-dev-env-backend-*-link \
+        "$1"/mut-dev-env-ui "$1"/mut-dev-env-ui-*-link
+}
+
 # The per-mutant build and its verdict.
 #
 #     mut_build <shard-dir> <flake> <log>     # echoes BUILT or STILLBORN, or REFUSES (9)
