@@ -2,3 +2,7 @@ mode FileBrowser
 
 # Markdown is the notes as text: no conflicts, no shortcuts, no history.
 hint writes the notes as they are now
+
+# The file browser panel is a modal drawn over the panes, so it covers part of
+# the context column's vertical rule (`App#host_panel_bounds`, app_kit.cr).
+covered_by_design context.rule panel.file_browser 1

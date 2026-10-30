@@ -55,11 +55,13 @@ work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 magick "$png" "$work/frame.ppm" || { echo "FAIL: could not convert $png"; exit 1; }
 
-# The theme editor covers a tree guidance mark in this frame, by the same
-# design as the corpus's theme-editor scenarios, so it is declared the way
-# their `.rules` declare it. Without it `#coverings` adds a second failure
-# to arm 1 and fails arm 2.
-printf 'covered_by_design tree.guidance_mark panel.theme_editor 1\n' >"$work/frame.rules"
+# The theme editor covers two tree guidance marks, one whole and one in
+# part, and part of the context column's vertical rule, by the same
+# design as the corpus's theme-editor scenarios, so they are declared the
+# way their `.rules` declare them. Without the lines `#coverings` adds
+# failures to arm 1 and fails arm 2.
+printf '%s\n' 'covered_by_design tree.guidance_mark panel.theme_editor 2' \
+  'covered_by_design context.rule panel.theme_editor 1' >"$work/frame.rules"
 
 failed=0
 fail() { echo "FAIL: $*"; failed=1; }

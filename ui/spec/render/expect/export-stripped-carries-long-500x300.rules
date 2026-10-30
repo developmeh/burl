@@ -2,3 +2,7 @@ mode FileBrowser
 field_text field-season-2026-interviews-and-transcripts
 
 hint copies the notebook without attachment bytes, not a backup, including 1,248 open conflicts; 37 shortcuts stay on this machine
+
+# The file browser panel is a modal drawn over the panes, so it covers part of
+# the context column's vertical rule (`App#host_panel_bounds`, app_kit.cr).
+covered_by_design context.rule panel.file_browser 1

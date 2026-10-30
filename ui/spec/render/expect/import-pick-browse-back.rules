@@ -3,3 +3,7 @@
 mode ImportPick
 overlay panel.import_pick 160 65 480 300
 region panel.import_pick 159 64 482 302
+
+# The import pick panel is a modal drawn over the panes, so it covers part of
+# the context column's vertical rule (`App#host_panel_bounds`, app_kit.cr).
+covered_by_design context.rule panel.import_pick 1

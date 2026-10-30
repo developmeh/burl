@@ -11,3 +11,8 @@ disc_row 2 look plain
 serve_scroll 0 178 429
 serve_focus_in_band
 region_count panel.serve.disc.row 0
+
+# The serve panel is a modal drawn over the panes, so it covers part of
+# both of the context column's rules (`App#host_panel_bounds`, app_kit.cr).
+covered_by_design context.rule panel.serve 1
+covered_by_design context.header_rule panel.serve 1

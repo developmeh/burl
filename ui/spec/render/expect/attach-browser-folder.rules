@@ -53,3 +53,7 @@ hint Double-click, Enter or Attach to choose, Esc to cancel
 # where "a directory named `archive.burl` is still a directory" is
 # asserted; what this frame adds is that the directory branch is
 # reached, and drawn, by the real app at all.
+
+# The file browser panel is a modal drawn over the panes, so it covers part of
+# the context column's vertical rule (`App#host_panel_bounds`, app_kit.cr).
+covered_by_design context.rule panel.file_browser 1

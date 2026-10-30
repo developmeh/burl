@@ -10,3 +10,7 @@ region_within panel.file_browser.name_field.caret panel.file_browser.name_field
 region_count panel.file_browser.name_field.text 1
 region_within panel.file_browser.name_field.text panel.file_browser.name_field
 region_ink panel.file_browser.name_field.text
+
+# The file browser panel is a modal drawn over the panes, so it covers part of
+# the context column's vertical rule (`App#host_panel_bounds`, app_kit.cr).
+covered_by_design context.rule panel.file_browser 1

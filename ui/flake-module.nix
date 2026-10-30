@@ -2049,9 +2049,12 @@
         # rule green (plan 283 backlog): the pre-fix order must fail
         # naming both regions, the shipped order, a ringless panel and a
         # declared covering must pass, and a stale or malformed
-        # declaration must fail. No display: the fixtures are the frame.
+        # declaration must fail. A tag straddling the browser's edge must
+        # fail with the fraction hidden. No display: the fixtures are the
+        # frame. perl edits copies of the fixtures for the arms that move a
+        # region or drop a field.
         burl-covered-rule-selftest = pkgs.runCommand "burl-covered-rule-selftest"
-          { nativeBuildInputs = [ pkgs.imagemagick ]; } ''
+          { nativeBuildInputs = [ pkgs.imagemagick pkgs.perl ]; } ''
           bash ${./spec/render/covered-rule-selftest.sh} \
             ${config.packages.burl-render-rules}/bin/render-rules \
             ${./spec/render/fixtures/covered-tag-prefix-order.json} \

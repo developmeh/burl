@@ -29,3 +29,7 @@ region panel.merge_preview.border 180 85 440 1
 region panel.merge_preview.border 180 344 440 1
 region panel.merge_preview.border 180 86 1 258
 region panel.merge_preview.border 619 86 1 258
+
+# The merge preview panel is a modal drawn over the panes, so it covers part of
+# the context column's vertical rule (`App#host_panel_bounds`, app_kit.cr).
+covered_by_design context.rule panel.merge_preview 1

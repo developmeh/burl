@@ -5,3 +5,7 @@ mode FileBrowser
 overlay panel.file_browser 160 65 480 300
 region panel.file_browser 159 64 482 302
 footer_save saved 14:32
+
+# The file browser panel is a modal drawn over the panes, so it covers part of
+# the context column's vertical rule (`App#host_panel_bounds`, app_kit.cr).
+covered_by_design context.rule panel.file_browser 1
