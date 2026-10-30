@@ -1,0 +1,9 @@
+# BUG GUIDECARET: Enter at the end of a one-line guidance buffer. The
+# buffer gains an empty second line, and the caret is drawn on it, at
+# column 0. Before the fix the box's wrap had no row for an empty last
+# line, so the caret was drawn on row 0 (the top line, Paul's report)
+# and the box was one row short.
+mode EditGuidance
+guidance_edit Keep it short.\n
+guidance_carets 1:0
+guidance_scroll 0 2 2

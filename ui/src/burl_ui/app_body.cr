@@ -1822,6 +1822,25 @@ module Burl
       # normalises leading whitespace, so what Tab inserts is what the
       # database holds.
 
+      # Enter, in whichever editor has the keyboard: the body, the
+      # guidance box or a remark. A named verb, as Tab's are, so a render
+      # scenario reaches the same call the key does (BUG GUIDECARET).
+      # The box and the remark follow their caret here, as `#type_char`
+      # does, because a script step runs no frame to follow it; a real
+      # key's frame follows again, which moves nothing.
+      def insert_newline! : Nil
+        case @mode
+        when Mode::EditBody
+          @body_editor.insert_newline
+        when Mode::EditGuidance
+          @guidance_editor.insert_newline
+          follow_guidance_caret!
+        when Mode::EditRemark
+          @remark_editor.insert_newline
+          follow_remark_caret!
+        end
+      end
+
       # Tab. With no selection anywhere this inserts one indent at each
       # caret; with any selection it indents every line the selection
       # touches, keeping the selection.
@@ -2508,7 +2527,7 @@ module Burl
         # binding down in the Ctrl chain below: without this guard it
         # would split the line *and* jump, leaving a stray newline in a
         # note the user has just navigated away from.
-        ed.insert_newline if Raylib::KeyboardKey::Enter.pressed? && !@accel_down.call
+        @actions["newline"].call if Raylib::KeyboardKey::Enter.pressed? && !@accel_down.call
         # Tab and Shift+Tab (#187), beside Enter because they are the
         # same kind of binding -- a bare key that edits the buffer -- and
         # because keeping every chord in one readable place is the rule

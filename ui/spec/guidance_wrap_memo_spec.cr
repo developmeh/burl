@@ -47,15 +47,16 @@ class Burl::UI::App
     @guidance_editor.undo
   end
 
-  # The uncached walk, as `#guidance_edit_lines` and
-  # `#guidance_row_positions` each did it before the memo.
+  # The uncached walk, over the editor's lines as `#guidance_wrap` walks
+  # them (BUG GUIDECARET).
   def gw_fresh : {Array(String), Array(Tuple(Int32, Int32, Int32))}
     _, _, w, _ = guidance_header_bounds
     width = {w - 2 * GUIDANCE_PAD, 1}.max
     size = @settings.font_size
     lines = [] of String
     positions = [] of Tuple(Int32, Int32, Int32)
-    @guidance_editor.text.each_line.with_index do |line, row|
+    @guidance_editor.line_count.times do |row|
+      line = @guidance_editor.line(row)
       wrap_source_rows(line, width, size).each do |from, to|
         lines << line[from...to]
         positions << {row, from, to}
@@ -192,6 +193,35 @@ describe "the guidance box's remembered reading rows" do
       app.gw_step("escape")
       app.gw_mode.should_not eq(Burl::UI::App::Mode::EditGuidance)
       app.guidance_reading_rows.map(&.spans.map(&.text).join).should eq(["new-first"])
+    end
+  end
+end
+
+# BUG GUIDECARET (plan 285, note 872): Enter at the end of the buffer
+# makes an empty last line, and the caret is on it. `text.each_line`
+# yields no row for that line, so a wrap built from it put the caret on
+# row 0. `newline` is Enter's verb, and the spec has no window, so no
+# word wraps: each line is one row.
+describe "Enter in the guidance editor (BUG GUIDECARET, note 872)" do
+  it "gives the empty line Enter makes at the end a row, with the caret on it" do
+    with_guidance_editor(["short"]) do |app|
+      app.gw_step("select-all")
+      app.gw_step("type:short")
+      app.gw_step("newline")
+      app.guidance_edit_lines.should eq(["short", ""])
+      app.guidance_row_positions.should eq([{0, 0, 5}, {1, 0, 0}])
+      app.guidance_caret_row.should eq(1)
+      should_match_fresh(app)
+    end
+  end
+
+  # The control: Enter before the text leaves no empty last line, so it
+  # had a row before the fix too.
+  it "puts the caret on the second row after Enter before the text" do
+    with_guidance_editor(["short"]) do |app|
+      app.gw_step("newline")
+      app.guidance_edit_lines.should eq(["", "short"])
+      app.guidance_caret_row.should eq(1)
     end
   end
 end

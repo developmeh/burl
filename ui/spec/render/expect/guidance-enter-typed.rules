@@ -1,0 +1,6 @@
+# BUG GUIDECARET: the character typed after Enter lands on the new line,
+# and the caret is drawn after it.
+mode EditGuidance
+guidance_edit Keep it short.\nX
+guidance_carets 1:1
+guidance_scroll 0 2 2

@@ -118,6 +118,13 @@ module Burl
         # part of it as pixels; a paste or a cut is a claim about the
         # whole text, and this is where a rule can read it.
         j.field "guidance_edit", @mode == Mode::EditGuidance ? @guidance_editor.text : ""
+        # Every caret the guidance box drew this frame, `[row, col]`, as
+        # the draw loop placed it rather than where the buffer says it
+        # is: the two disagree exactly when the box's wrap is missing a
+        # row (BUG GUIDECARET).
+        j.field "guidance_carets" do
+          j.array { @drawn_guidance_carets.each { |(row, col)| j.array { j.number row; j.number col } } }
+        end
         # The same, for LINKS OUT (D7, ticket #1) -- and it carries
         # a distinction no golden could: a dangling link is drawn in
         # the section colour with a `(new)` suffix, so a scenario
