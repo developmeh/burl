@@ -1077,14 +1077,13 @@ module Burl
         # A file `.load` would also have refused: keep this snapshot's.
       end
 
-      # Every write to `font_size` goes through here, clamped once.
-      #
-      # It used to be enough for the two stepping methods below to clamp
-      # themselves, because they were the only writers. The settings
-      # panel's font row is a `Raygui.spinner` now, and a spinner hands
-      # back whatever the user typed or clicked to -- so "the value is in
-      # range" has to be a property of the setter, not of the two callers
-      # that happened to exist first.
+      # Clamped in the setter because its callers step without looking at
+      # the range: the font-increase and font-decrease actions, and the
+      # specs' `#increase_font!` and `#decrease_font!` below, add or
+      # subtract 1, and at either end this clamp keeps the value in range.
+      # The settings panel's font row does not depend on it. raygui's
+      # spinner clamps its own value to the range, and typing cannot reach
+      # that value (`IMAGE_SCALE_STEP_PERCENT`).
       def set_font_size!(size : Int32) : Nil
         @font_size = size.clamp(MIN_FONT_SIZE, MAX_FONT_SIZE)
       end
@@ -1101,10 +1100,12 @@ module Burl
         @autosave_interval_seconds = seconds.clamp(MIN_AUTOSAVE_INTERVAL_SECONDS, MAX_AUTOSAVE_INTERVAL_SECONDS)
       end
 
-      # Clamped in the setter rather than at the call sites, for the same
-      # reason `#set_font_size!` is: the panel's row is a `Raygui.spinner`
-      # and a spinner hands back whatever was typed into it, so "the
-      # value is in range" has to be a property of the setter.
+      # Clamped in the setter rather than at the call sites, for the
+      # reason `#set_font_size!` is: the attachment-threshold-increase
+      # and -decrease actions add or subtract 1 without looking at the
+      # range. The panel's spinner does not depend on it, because raygui
+      # clamps the spinner's value and typing cannot reach it
+      # (`IMAGE_SCALE_STEP_PERCENT`).
       def set_attachment_link_threshold_mb!(mb : Int32) : Nil
         @attachment_link_threshold_mb = mb.clamp(MIN_ATTACHMENT_LINK_THRESHOLD_MB, MAX_ATTACHMENT_LINK_THRESHOLD_MB)
       end
@@ -1397,9 +1398,10 @@ module Burl
       end
 
       # Clamped in the setter for the reason `#set_font_size!` and
-      # `#set_attachment_link_threshold_mb!` are: the panel's row is a
-      # `Raygui.spinner` and a spinner hands back whatever was typed
-      # into it.
+      # `#set_attachment_link_threshold_mb!` are: the tab-size-increase
+      # and -decrease actions add or subtract 1 without looking at the
+      # range. raygui clamps the panel's spinner itself, and typing
+      # cannot reach it (`IMAGE_SCALE_STEP_PERCENT`).
       def set_tab_size!(size : Int32) : Nil
         @tab_size = size.clamp(MIN_TAB_SIZE, MAX_TAB_SIZE)
       end
@@ -1422,9 +1424,10 @@ module Burl
       end
 
       # #324's idle frame rate, clamped in the setter for the reason
-      # every other number here is: the panel's row is a
-      # `Raygui.spinner` and a spinner hands back whatever was typed
-      # into it.
+      # `#set_font_size!` is: the idle-fps-increase and -decrease actions
+      # add or subtract 1 without looking at the range. raygui clamps the
+      # panel's spinner itself, and typing cannot reach it
+      # (`IMAGE_SCALE_STEP_PERCENT`).
       #
       # No `#idle_fps_clamped` beside it, deliberately, and the absence
       # is the interesting half. `Pacer#initialize` already clamps what
