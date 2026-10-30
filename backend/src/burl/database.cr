@@ -3435,12 +3435,23 @@ module Burl
     # not cover the close. The frames stay in `-wal` for the next writer.
     # `mode=ro` would do the same, and crystal-sqlite3 drops it: it passes
     # no URI flag, so SQLite never reads the query string.
+    #
+    # `read_only: true` opens the file `SQLITE_OPEN_READONLY`, through
+    # `existing_file_connection.cr`'s constructor rather than the shard's,
+    # which has no flags. SQLite then refuses every write through the
+    # handle, whatever `query_only` says, and `VACUUM INTO` still works,
+    # since it writes only the new file. For a caller that must never write
+    # `path`: `burl-backend report` and `snapshot`. With `query_only: false`
+    # and a read-write open, an INSERT through that handle committed, and
+    # its frame stayed in `-wal` for the next writer to adopt (measured on
+    # ac839e92, lane-readonlyopen).
     def self.open_reader(path : String, query_only : Bool = true,
-                         checkpoint_on_close : Bool = true) : Database
+                         checkpoint_on_close : Bool = true, read_only : Bool = false) : Database
       raise NotFoundError.new(path) unless File.exists?(path)
       db = pool_on_existing(path, "foreign_keys=1" \
                                   "&busy_timeout=#{BUSY_TIMEOUT_MS}&wal_autocheckpoint=0" \
-                                  "&initial_pool_size=1&max_pool_size=1&max_idle_pool_size=1")
+                                  "&initial_pool_size=1&max_pool_size=1&max_idle_pool_size=1",
+        read_only: read_only)
       begin
         unless checkpoint_on_close
           ConnectionSetup.set(db, "no-checkpoint-on-close") do |conn|
@@ -3484,14 +3495,14 @@ module Burl
     # Every pool on a notebook's file is built here; none of them needs
     # `CREATE`. A brand-new notebook's file is made by `.apply_schema`'s own
     # open, which keeps it, before `.create` reaches `.connect`.
-    protected def self.pool_on_existing(path : String, params : String) : DB::Database
+    protected def self.pool_on_existing(path : String, params : String, read_only : Bool = false) : DB::Database
       uri = URI.parse("sqlite3://#{URI.encode_path(File.expand_path(path))}?#{params}")
       query = HTTP::Params.parse(params)
       driver = SQLite3::Driver.new
       options = driver.connection_options(query)
       sqlite3_options = SQLite3::Connection::Options.from_uri(uri)
       DB::Database.new(options, driver.pool_options(query)) do
-        SQLite3::Connection.new(options, sqlite3_options, existing_file: true)
+        SQLite3::Connection.new(options, sqlite3_options, existing_file: true, read_only: read_only)
       end
     end
 
