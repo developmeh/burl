@@ -32,6 +32,19 @@ in the archive above are what changed. Everything here outlived the
 entries it was written in.
 ## Verified facts to carry forward (don't re-derive)
 
+- **`checks.burl-discovery-netns` needs the host kernel's `wireguard`
+  module** (BUG NETNSP2P, plan 411, 2026-10-29). Arm 8c of
+  `backend/spec/discovery/netns-serve.sh` makes a WireGuard link, because
+  the build sandbox has no `/dev/net/tun` for a tun device. Without the
+  module, arm 8c refuses and fails the check, naming it; `modprobe
+  wireguard` fixes it. On this host (kernel 6.12.93, `CONFIG_WIREGUARD=m`,
+  `kernel.modules_disabled` 0) the module does not need loading by hand:
+  creating a link from an unprivileged user namespace autoloads its
+  module, measured with `nlmon` from a namespace on the host and with
+  `ifb` from a namespace inside a nix build, each absent from
+  `/sys/module` before and present after. Not measured: a kernel with
+  `modules_disabled` set, or one where wireguard is not built at all.
+
 - **A concurrent-write conflict is now a mark in the body's gutter, and
   the whole cycle was driven live rather than asserted** (#338,
   2026-09-05). Two real processes on one `.burl`, on a real display, with
