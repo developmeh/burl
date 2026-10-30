@@ -1,4 +1,5 @@
 require "./app"
+require "./app_action_rescue"
 
 module Burl
   module UI
@@ -83,11 +84,15 @@ module Burl
       # kit reads the observer at dispatch, so after would work too, but
       # this order is true under either reading of how it works. Unset,
       # nothing is observed and nothing written.
+      #
+      # The guard is the one rescue around every verb (plan 285, rescue
+      # per action; `app_action_rescue.cr`).
       private def new_action_table : RaylibCompose::ActionTable
         table = RaylibCompose::ActionTable.new
         if log = ENV["BURL_UI_ACTION_LOG"]?
           table.observe { |name| File.write(log, "#{name}\n", mode: "a") }
         end
+        table.guard { |name, verb| dispatch_guarded(name, verb) }
         table
       end
 

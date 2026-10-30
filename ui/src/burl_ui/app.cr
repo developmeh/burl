@@ -1414,6 +1414,12 @@ module Burl
       # the file just closed must not survive into the new one, where it
       # would trigger a `Database#save` of something nothing had edited.
       private def reset_to!(notes : Notes, db : Database) : Nil
+        # From here to `#end_notebook_swap!`, an error ends the process
+        # rather than being survived (`app_action_rescue.cr`). Every call
+        # between `@db = db` and `@tree` must stay read-only: a refused
+        # write there reaches ui.cr's refusal arms, which survive it with
+        # `@db` and `@tree` naming different notebooks.
+        begin_notebook_swap!
         # Another notebook: the remark drafts belong to this one, and are
         # kept under its name before it goes (BUG KEEPEDITS). A reset to the
         # same notebook keeps them, as its lines are the same lines.
@@ -1679,6 +1685,7 @@ module Burl
         # `#warm_shader_cache!` for both.
         warm_shader_cache!
         record_recent_database!
+        end_notebook_swap!
       end
 
       # A spellchecker holding exactly the words `@dictionary` holds, or
@@ -1834,6 +1841,7 @@ module Burl
           # publishing a snapshot of a closed connection. Stopped here,
           # before the close, on `#shutdown!`'s own ordering.
           stop_serving!
+          begin_notebook_swap!
           @db.close
           reset_to!(Notes.new(opened.db), opened)
         end
@@ -1870,6 +1878,7 @@ module Burl
           # is about to stop existing, and a `Burl::Serve::Host` bound to it
           # must stop before that happens rather than after.
           stop_serving!
+          begin_notebook_swap!
           @db.close
           reset_to!(Notes.new(created.db), created)
         end

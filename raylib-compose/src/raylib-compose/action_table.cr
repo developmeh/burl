@@ -44,6 +44,7 @@ module RaylibCompose
     end
 
     @observer : Proc(String, Nil)? = nil
+    @guard : Proc(String, Proc(Nil), Nil)? = nil
 
     def initialize
       @table = {} of String => Proc(Nil)
@@ -54,11 +55,16 @@ module RaylibCompose
       if @table.has_key?(name)
         raise DuplicateAction.new("action #{name.inspect} is registered twice; the second would silently replace the first")
       end
-      # `@observer` is read here, when the verb is dispatched, not when it
-      # is registered -- see the class comment.
+      # `@observer` and `@guard` are read here, when the verb is
+      # dispatched, not when it is registered -- see the class comment.
       @table[name] = -> {
         @observer.try &.call(name)
-        action.call
+        if guard = @guard
+          guard.call(name, action)
+        else
+          action.call
+        end
+        nil
       }
     end
 
@@ -100,6 +106,15 @@ module RaylibCompose
     # before or after the verbs are registered.
     def observe(&observer : String -> Nil) : Nil
       @observer = observer
+    end
+
+    # Runs every dispatch in place of calling the verb: handed the verb's
+    # name and the verb, it decides whether and how to call it. One guard;
+    # setting it replaces the last, and it is read at dispatch like the
+    # observer. A consumer uses it to put one rescue around every verb,
+    # however the verb was reached, without touching a call site.
+    def guard(&guard : String, Proc(Nil) -> Nil) : Nil
+      @guard = guard
     end
   end
 end

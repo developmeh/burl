@@ -1,0 +1,13 @@
+# Plan 285, rescue per action. See its comment in scenarios.tsv.
+#
+# `rows 7` and `row 2 title New note`: the verb ran before the fault, and
+# what it committed stays in the notebook (sibling-created has the same
+# seven rows). `mode Tree` and `selected 3`: the two steps after the
+# failure worked -- escape closed the rename field the verb opened, and
+# down moved the selection off the new note. `footer_file` is the
+# failure's line; stderr carries the backtrace (the scenario's .log).
+mode Tree
+rows 7
+selected 3
+row 2 title New note
+footer_file create-sibling failed - see stderr

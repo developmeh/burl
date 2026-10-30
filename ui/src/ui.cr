@@ -1341,10 +1341,12 @@ until app.leave_frame_loop?(Raylib.close_window?)
   #
   # Narrow on purpose: `NewerFileRefused`, and since Open 360 its
   # transient sibling `HeldElsewhereRefused` (a file another process
-  # holds, open read-only until it frees), and nothing else. Whether this
-  # loop should rescue *broadly* is a live question on *Open* with its
-  # own tradeoffs, and answering it by accident here would be the wrong
-  # way to settle it.
+  # holds, open read-only until it frees), and nothing else. This loop
+  # still does not rescue broadly. Paul ruled the broad question on
+  # 2026-10-30 (plan 285, "Rescue per action"), and the answer sits one
+  # level down: every named action runs inside one rescue
+  # (`app_action_rescue.cr`), which passes the classes below up to these
+  # arms. An error raised outside an action still reaches `at_exit`.
   #
   # Plan 285, note 400 (coordinator, 2026-10-07) adds `WriteRefused` and
   # `CheckpointBusy` -- another connection's lock, the narrowest pair
@@ -1352,8 +1354,9 @@ until app.leave_frame_loop?(Raylib.close_window?)
   # that edits before it writes handles its own refusal, and one that
   # flushes first has changed nothing when it lands here. Other writes
   # refused here (a rename, a format change) took the window down on
-  # master; this change did not enumerate them. The broad question above
-  # stays open.
+  # master; this change did not enumerate them. Since the per-action
+  # rescue, those that come from an action are survived and named in the
+  # footer.
   begin
     app.update
   rescue Burl::NewerFileRefused

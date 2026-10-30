@@ -7413,3 +7413,12 @@ drop-line-depth-4	expand-all,drag-hover:100:204:63:154
 drop-line-depth-5	expand-all,drag-hover:100:204:72:154
 # ...and one pixel left of depth 3's line, which asks for depth 2.
 drop-line-depth-left-of-3	expand-all,drag-hover:100:204:53:154
+
+# Plan 285, rescue per action (Paul, 2026-10-30). The script step
+# `action-fails:create-sibling` arms a fault: the next `create-sibling`
+# runs, creates its note, and then raises an error no rescue arm lists.
+# Before the rescue that ended the process, so this scenario produced no
+# frame at all. Now the window stays, the note the verb created stays,
+# the footer says which action failed, and the two steps after it
+# (`escape` closing the rename field, `down` moving the selection) work.
+action-failed-survived	expand-all,down,action-fails:create-sibling,create-sibling,escape,down

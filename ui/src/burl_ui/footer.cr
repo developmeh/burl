@@ -690,6 +690,16 @@ module Burl
         hint ? "#{sentence}#{SEPARATOR}#{hint}" : sentence
       end
 
+      # `rename-commit failed - see stderr`: an action raised an error no
+      # rescue arm lists, and burl kept running (plan 285, rescue per
+      # action). `verb` is the name the action table registered it under,
+      # the same name stderr's line and `BURL_UI_ACTION_LOG` carry, so the
+      # footer says what to look for. Paul chose these words on note 936
+      # (2026-10-30).
+      def self.action_failed(verb : String) : String
+        "#{verb} failed#{SEPARATOR}see stderr"
+      end
+
       # `#note_title_refused!`'s line: a title that held only control
       # characters and spaces (plan 285, BUG NULTITLE).
       TITLE_FOLDS_EMPTY = "a note title must keep some text#{SEPARATOR}that one is only control characters and spaces"
