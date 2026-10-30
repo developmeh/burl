@@ -1018,7 +1018,14 @@ module Burl
       # the indent. The one part that is still measured rather than
       # constant, because the indent genuinely is a string.
       private def gutter_pen_x(row, font_size : Int32) : Float32
-        TEXT_X.to_f32 + pen_advance("  " * row.depth, font_size)
+        depth_pen_x(row.depth, font_size)
+      end
+
+      # Where a gutter at `depth` starts, with no row needed: the drop
+      # line asks this for a depth the dragged note is not at yet
+      # (`#drop_line_x`).
+      private def depth_pen_x(depth : Int32, font_size : Int32) : Float32
+        TEXT_X.to_f32 + pen_advance("  " * depth, font_size)
       end
 
       # The chevron's cell: as wide as the widest marker the tree can
@@ -1623,8 +1630,8 @@ module Burl
 
         return unless target.line_row_index >= scroll_offset && target.line_row_index <= scroll_offset + @visible_rows
         line_y = (target.line_row_index - scroll_offset) * ROW_HEIGHT + TEXT_TOP + band_h - 2
-        @drag_target_line = {target.line_row_index, line_y}
-        line_x = TEXT_X + target.depth * DEPTH_INDENT_PX
+        line_x = drop_line_x(target.depth)
+        @drag_target_line = {target.line_row_index, line_y, line_x, target.depth}
         # `#draw_hrule` takes a width, and that is one deliberate
         # behaviour change (#329). `draw_line` drew a *reversed* segment
         # when the indent had run past the panel's right edge -- depth 23
@@ -1634,6 +1641,20 @@ module Burl
         # nothing instead. The drop parent's outline above is still drawn
         # at any depth, so the gesture keeps its feedback.
         draw_hrule(line_x, line_y, PANEL_X + @panel_w - line_x, DRAG_LINE)
+      end
+
+      # Where the drop line for `depth` starts: where the title of a row
+      # at that depth starts when the row wears no icon and no guidance
+      # mark (Paul's ruling on #139, REVIEW note 892, item 1). A row
+      # wearing either starts its title 18 or 36 px further right at the
+      # 18 px default, so the line starts left of that title.
+      #
+      # `#desired_depth_for` reads a pointer's x back through this, so
+      # the depth a drag asks for is the depth of the line drawn under
+      # the pointer. Rounded once here, so both read the same pixel.
+      private def drop_line_x(depth : Int32) : Int32
+        font_size = @settings.font_size
+        (depth_pen_x(depth, font_size) + chevron_cell_w(font_size)).round.to_i
       end
 
       # The tree drop target this frame drew, onto the manifest's JSON
@@ -1663,18 +1684,33 @@ module Burl
       # "a drag whose parent is off-screen", so a rule asserting the
       # gesture would pass on a frame where half of it never reached the
       # framebuffer.
+      #
+      # The line also carries the `x` it starts at and the `depth` it
+      # stands for, so a rule can check the line starts where a title at
+      # that depth starts (#139). The outline spans the whole row, so the
+      # parent half has no `x` to report.
       def build_drag_target(j : JSON::Builder) : Nil
         j.object do
-          {"line" => @drag_target_line, "parent" => @drag_target_parent}.each do |name, half|
-            j.field name do
-              if half
-                j.object do
-                  j.field "row", half[0]
-                  j.field "y", half[1]
-                end
-              else
-                j.null
+          j.field "line" do
+            if line = @drag_target_line
+              j.object do
+                j.field "row", line[0]
+                j.field "y", line[1]
+                j.field "x", line[2]
+                j.field "depth", line[3]
               end
+            else
+              j.null
+            end
+          end
+          j.field "parent" do
+            if parent = @drag_target_parent
+              j.object do
+                j.field "row", parent[0]
+                j.field "y", parent[1]
+              end
+            else
+              j.null
             end
           end
         end

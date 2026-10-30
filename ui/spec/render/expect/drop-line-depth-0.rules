@@ -1,0 +1,9 @@
+# "Second root note"(row 8) held over the gap under "Depth five"(row 6),
+# with the pointer on the x where the line for depth 0 is drawn. The
+# drop asks for depth 0. The built-in drop-line invariant checks the
+# line starts where a title at depth 0 starts.
+rows 9
+row 6 title Depth five
+row 6 depth 5
+footer_chip move
+drag_target line 7 parent none depth 0

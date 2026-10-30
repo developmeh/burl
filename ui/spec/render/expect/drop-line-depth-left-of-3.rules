@@ -1,0 +1,8 @@
+# The same drag as `drop-line-depth-3`, with the pointer one pixel left
+# of depth 3's line. It asks for depth 2, so the line is the one for
+# depth 2 and the outline is on "Examples"(row 2), depth 2's parent.
+rows 9
+row 6 title Depth five
+row 6 depth 5
+footer_chip move
+drag_target line 7 parent 2 depth 2

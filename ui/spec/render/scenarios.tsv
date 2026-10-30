@@ -7167,7 +7167,7 @@ remark-removed-elsewhere	expand-all,edit-body,select-all,clipboard:mine at the d
 annotations-orphan-remove-hover	expand-all,edit-body,select-all,clipboard:mine at the desk a line that somebody remarked on while it was being edited\na plain line under it\nthird line remarked\na fourth line that goes,paste,annotate:0:is this still true after the 542 rebuild,annotate:0:yes re-measured and the rules line still holds,annotate:0:then note it in HANDOFF,annotate:2:check this against the golden,annotate:3:this line is about to go,remote-delete:3,escape,pointer:1100:326	4	1280x800
 annotations-orphan-remove-control-hovered	expand-all,edit-body,select-all,clipboard:mine at the desk a line that somebody remarked on while it was being edited\na plain line under it\nthird line remarked\na fourth line that goes,paste,annotate:0:is this still true after the 542 rebuild,annotate:0:yes re-measured and the rules line still holds,annotate:0:then note it in HANDOFF,annotate:2:check this against the golden,annotate:3:this line is about to go,remote-delete:3,escape,pointer:1228:327	4	1280x800
 annotations-orphan-removed	expand-all,edit-body,select-all,clipboard:mine at the desk a line that somebody remarked on while it was being edited\na plain line under it\nthird line remarked\na fourth line that goes,paste,annotate:0:is this still true after the 542 rebuild,annotate:0:yes re-measured and the rules line still holds,annotate:0:then note it in HANDOFF,annotate:2:check this against the golden,annotate:3:this line is about to go,remote-delete:3,escape,orphan-remove:0	4	1280x800
-drag-dropped-where-it-started	expand-all,drag:100:57:30:57
+drag-dropped-where-it-started	expand-all,drag:100:57:40:57
 note-find-not-in-tasks	expand-all,down,down,down,tasks,note-find,type:o
 
 # #420/#433: a copy's hint says what the copy carries, before the button
@@ -7356,3 +7356,23 @@ note-ids-armed	note-ids-toggle,archive
 note-ids-armed-small	note-ids-toggle,archive	4	500x300
 note-ids-drag	create-sibling,type:Quarterly planning notes for the distributed systems working group,rename-commit,note-ids-toggle,tree-press:100:41,tree-move:100:41:0.35,tree-move:45:20:0.5
 note-ids-font	font-decrease,font-decrease,font-decrease,font-decrease,font-decrease,font-decrease,font-decrease,font-decrease,expand-all,note-ids-toggle
+
+# #139: where a drag's drop line starts, at every depth from 0 to 5.
+# Paul ruled it starts where a title at that depth starts, on a row
+# wearing no icon (REVIEW note 892, item 1). The seed hangs a chain of
+# notes off "A nested note", so the tree draws a row at each depth and
+# the gap under "Depth five"(row 6) takes any depth from 0 to 6. Each
+# scenario carries "Second root note"(row 8) into that gap with the
+# pointer exactly on the x the line is drawn at for its depth, which is
+# the edge case: the pointer on a line must ask for that line's depth.
+# At the 18 px default those x are 27 + 9 per level. The press is low
+# in the row (y 204, 20 px under its top), so the carried copy is drawn
+# above the gap and the start of the line stays in view.
+drop-line-depth-0	expand-all,drag-hover:100:204:27:154
+drop-line-depth-1	expand-all,drag-hover:100:204:36:154
+drop-line-depth-2	expand-all,drag-hover:100:204:45:154
+drop-line-depth-3	expand-all,drag-hover:100:204:54:154
+drop-line-depth-4	expand-all,drag-hover:100:204:63:154
+drop-line-depth-5	expand-all,drag-hover:100:204:72:154
+# ...and one pixel left of depth 3's line, which asks for depth 2.
+drop-line-depth-left-of-3	expand-all,drag-hover:100:204:53:154
