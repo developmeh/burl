@@ -214,6 +214,134 @@ describe "Database.open_or_hold" do
     end
   end
 
+  # lane-heldmoved (plan 285's backlog, P1): `.write_lock_free?` answers
+  # "free" when it cannot open the path, and a READWRITE open with no
+  # CREATE cannot open a path nothing is at. So a held window whose
+  # notebook was moved away tried to upgrade at its next probe. Measured
+  # on 53b9474e: nothing was written, because SQLite refused the WAL
+  # switch (`attempt to write a readonly database`) and the commit hook
+  # refused the migration's COMMIT (`constraint failed`). But neither is
+  # `SQLITE_BUSY`, so `#upgrade_if_free!` raised, and burl-ui's frame
+  # loop rescues no `SQLite3::Exception`. Each example below raises there
+  # without the guard; its asserts pin that nothing was written.
+  it "stays held when its notebook was moved away while it waited" do
+    path = File.tempname("burl-spec-held-moved", ".burl")
+    moved = "#{path}.away"
+    begin
+      Burl::Database.create(path).close
+      DB.open("sqlite3://#{URI.encode_path(File.expand_path(path))}") { |d| d.exec "PRAGMA journal_mode=DELETE" }
+      journal_mode(path).should eq("delete")
+      held : Burl::Database? = nil
+      hold_lock(path) do
+        held = Burl::Database.open_or_hold(path)
+        held.not_nil!.held?.should be_true
+        File.rename(path, moved)
+      end
+      held = held.not_nil!
+      held.path_empty?.should be_true
+      held.upgrade_if_free!.should be_false
+      held.held?.should be_true
+      # Nothing was written: no WAL was made where the file used to be
+      # (read before the close, which would delete one), and the moved
+      # file is still out of WAL.
+      File.exists?("#{path}-wal").should be_false
+      held.close
+      journal_mode(moved).should eq("delete")
+    ensure
+      cleanup(path)
+      cleanup(moved)
+    end
+  end
+
+  # The common case, a file already in WAL: the upgrade has no switch to
+  # refuse, so it must be the guard that keeps the window held.
+  it "stays held when its notebook, already in WAL, was moved away while it waited" do
+    path = File.tempname("burl-spec-held-moved-wal", ".burl")
+    moved = "#{path}.away"
+    begin
+      Burl::Database.create(path).close
+      journal_mode(path).should eq("wal")
+      held : Burl::Database? = nil
+      hold_lock(path) do
+        held = Burl::Database.open_or_hold(path)
+        held.not_nil!.held?.should be_true
+        File.rename(path, moved)
+      end
+      held = held.not_nil!
+      held.path_empty?.should be_true
+      wal = "#{path}-wal"
+      before = File.exists?(wal) ? File.size(wal) : -1_i64
+      held.upgrade_if_free!.should be_false
+      held.held?.should be_true
+      (File.exists?(wal) ? File.size(wal) : -1_i64).should eq(before)
+      held.close
+    ensure
+      cleanup(path)
+      cleanup(moved)
+    end
+  end
+
+  # The same defect with another file renamed onto the path: the probe
+  # asked the stranger's lock, and the upgrade's WAL switch named its WAL
+  # after the stranger.
+  it "stays held when another file was renamed onto its path while it waited" do
+    path = File.tempname("burl-spec-held-replaced", ".burl")
+    stranger = File.tempname("burl-spec-held-stranger", ".burl")
+    begin
+      Burl::Database.create(path).close
+      DB.open("sqlite3://#{URI.encode_path(File.expand_path(path))}") { |d| d.exec "PRAGMA journal_mode=DELETE" }
+      Burl::Database.create(stranger).close
+      DB.open("sqlite3://#{URI.encode_path(File.expand_path(stranger))}") { |d| d.exec "PRAGMA journal_mode=DELETE" }
+      journal_mode(path).should eq("delete")
+      journal_mode(stranger).should eq("delete")
+      stranger_bytes = File.read(stranger).to_slice.dup
+      held : Burl::Database? = nil
+      hold_lock(path) do
+        held = Burl::Database.open_or_hold(path)
+        held.not_nil!.held?.should be_true
+        File.rename(stranger, path)
+      end
+      held = held.not_nil!
+      held.path_empty?.should be_false
+      held.upgrade_if_free!.should be_false
+      held.held?.should be_true
+      File.exists?("#{path}-wal").should be_false
+      # The stranger is untouched, before the close and after it; read as
+      # bytes, before anything opens it with SQLite.
+      File.read(path).to_slice.should eq(stranger_bytes)
+      held.close
+      File.read(path).to_slice.should eq(stranger_bytes)
+      journal_mode(path).should eq("delete")
+    ensure
+      cleanup(path)
+      cleanup(stranger)
+    end
+  end
+
+  # The control, the same case with the notebook still at its path: it
+  # upgrades, and the WAL switch lands in the file.
+  it "upgrades when its notebook is still at its path (the control)" do
+    path = File.tempname("burl-spec-held-moved", ".burl")
+    begin
+      Burl::Database.create(path).close
+      DB.open("sqlite3://#{URI.encode_path(File.expand_path(path))}") { |d| d.exec "PRAGMA journal_mode=DELETE" }
+      journal_mode(path).should eq("delete")
+      held : Burl::Database? = nil
+      hold_lock(path) do
+        held = Burl::Database.open_or_hold(path)
+        held.not_nil!.held?.should be_true
+      end
+      held = held.not_nil!
+      held.path_empty?.should be_false
+      held.upgrade_if_free!.should be_true
+      held.held?.should be_false
+      held.close
+      journal_mode(path).should eq("wal")
+    ensure
+      cleanup(path)
+    end
+  end
+
   it "waits and refuses, as .open does, for a held file behind this build" do
     # A held pool cannot migrate, so it does not try to read a schema
     # older than this build's queries.

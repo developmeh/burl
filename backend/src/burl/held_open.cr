@@ -189,8 +189,19 @@ module Burl
     # statement per chunk (`Attachments#read_chunks`, #345), and its other
     # routes finish their query before they print. The guard stays because
     # it makes the premise true by construction rather than by that reading.
+    #
+    # **And not while the path names another inode** (plan 285's backlog,
+    # P1). Moved away, `.write_lock_free?` cannot open the path and
+    # answers "free"; replaced, it probes the stranger's lock. Either way
+    # the upgrade then writes to a file the path no longer names, and
+    # SQLite or the commit hook refuses it: measured, the WAL switch
+    # raised `attempt to write a readonly database` and the migration's
+    # COMMIT raised `constraint failed`, neither a `SQLITE_BUSY`, so the
+    # probe raised into the frame. `save: false`: a probe must not run
+    # `#replaced?`'s save.
     def upgrade_if_free! : Bool
       return false unless held?
+      return false if path_empty? || replaced?(save: false)
       return false unless every_connection_idle?
       return false unless self.class.write_lock_free?(@path)
       self.class.upgrade_held(self)
