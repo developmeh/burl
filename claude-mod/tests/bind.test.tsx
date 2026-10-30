@@ -138,7 +138,14 @@ function stubEngine(on: On, env: Record<string, string> = {}, sessionFiles: Sess
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('tool.register', () => ({ value: { tool: 'mcp__burl__bind_todo' } }))
   on('command.register', () => ({ value: { command: 'burl-work' } }))
-  on('session.id', () => ({ value: 'session-1' }))
+  // A spec sets `session.id` to stand for a /clear, which starts a new id.
+  const session = { id: 'session-1' }
+  on('session.id', () => ({ value: session.id }))
+  const logs: { text: string; to: string }[] = []
+  on('ui.log', (_, e) => {
+    logs.push({ text: e.text, to: e.to })
+    return { value: undefined }
+  })
   on('session.model', () => ({ value: 'claude-opus-5-5' }))
   // Every directory the mod lists, so a spec can say what it never read.
   const listed: string[] = []
@@ -147,7 +154,11 @@ function stubEngine(on: On, env: Record<string, string> = {}, sessionFiles: Sess
       .filter(path => path.startsWith(`${e.path}/`))
       .map(path => ({ name: path.slice(e.path.length + 1), kind: 'file', size: 1, mtimeMs: 0, isLink: false })),
   }))
-  on('fs.read', (_, e) => {
+  // A spec sets `hold.ownEntry` to keep reads of this seat's own sessions
+  // entry waiting, so that two lookups can be in flight at once.
+  const hold: { ownEntry: Promise<void> | null } = { ownEntry: null }
+  on('fs.read', async (_, e) => {
+    if (hold.ownEntry !== null && e.path === `${sessions}/${PID}.json`) await hold.ownEntry
     const text = files[e.path]
     if (text !== undefined) return { value: text }
     throw new Error(`ENOENT ${e.path}`)
@@ -182,7 +193,7 @@ function stubEngine(on: On, env: Record<string, string> = {}, sessionFiles: Sess
     return { value: undefined }
   })
 
-  return { statuses, written, files, listed, panes, opened, place: () => panes.forEach(pane => (pane.isPlaced = true)), last: () => statuses.at(-1) }
+  return { statuses, written, files, listed, panes, opened, session, logs, hold, place: () => panes.forEach(pane => (pane.isPlaced = true)), last: () => statuses.at(-1) }
 }
 
 const SCRATCH: Record<number, Note> = {
@@ -503,6 +514,103 @@ test('a seat that could not publish at start publishes on the tick after its ses
   await clock.advance(10_000)
 
   expect(Object.keys(engine.written)).toEqual([`${HOME}/.claude/burl-mod/seats/${PID}.json`])
+})
+
+// A seat that loads the mod and never finds its own sessions entry says so
+// once, in its transcript, after 30 s of failed lookups (plan 836).
+const NOT_PUBLISHING = 'this seat is not publishing to the fleet board'
+
+test('a seat that never finds its sessions entry says so once, after 30 s, naming the missing file', async ($, on) => {
+  const clock = mock.clock(on, { now: START })
+  stubBurl(on, structuredClone(SCRATCH))
+  const engine = stubEngine(on)
+  delete engine.files[`${HOME}/.claude/sessions/${PID}.json`]
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+
+  await clock.advance(20_000)
+  expect(engine.logs).toEqual([])
+
+  await clock.advance(10_000)
+  expect(engine.logs).toEqual([
+    { text: `${NOT_PUBLISHING} (no ${HOME}/.claude/sessions/${PID}.json after 30 s)`, to: 'transcript' },
+  ])
+
+  await clock.advance(60_000)
+  expect(engine.logs).toHaveLength(1)
+  expect(engine.written).toEqual({})
+})
+
+// `bind_todo off` publishes too. Started at 29 s, its lookup is still held
+// when the 30 s tick starts another, so both fail past the wait at once
+// (burl-support, D1).
+test('two lookups that fail at once past 30 s say it once', async ($, on) => {
+  const clock = mock.clock(on, { now: START })
+  stubBurl(on, structuredClone(SCRATCH))
+  const engine = stubEngine(on)
+  delete engine.files[`${HOME}/.claude/sessions/${PID}.json`]
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  await clock.advance(29_000)
+
+  let release = () => {}
+  engine.hold.ownEntry = new Promise<void>(resolve => (release = resolve))
+  const off = $.tool.call({ tool: 'mcp__burl__bind_todo', note: 'off' })
+  await clock.advance(1_000)
+  engine.hold.ownEntry = null
+  release()
+  await off
+  await clock.advance(1)
+
+  expect(engine.logs).toHaveLength(1)
+})
+
+for (const [entry, why] of [
+  [{ pid: PID, sessionId: 'session-other', procStart: '216666348' }, 'names another session'],
+  [{ pid: PID, sessionId: 'session-1', procStart: '1' }, 'has another start time'],
+  ['{"pid": 42', 'did not parse'],
+] as const) {
+  test(`a seat whose sessions entry ${why} says that, after 30 s`, async ($, on) => {
+    const clock = mock.clock(on, { now: START })
+    stubBurl(on, structuredClone(SCRATCH))
+    const engine = stubEngine(on)
+    const own = `${HOME}/.claude/sessions/${PID}.json`
+    engine.files[own] = typeof entry === 'string' ? entry : JSON.stringify(entry)
+    await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+    await clock.advance(30_000)
+
+    expect(engine.logs.map(log => log.text)).toEqual([`${NOT_PUBLISHING} (${own} ${why} after 30 s)`])
+  })
+}
+
+test('a seat that finds its sessions entry on a later tick never says it is not publishing', async ($, on) => {
+  const clock = mock.clock(on, { now: START })
+  stubBurl(on, structuredClone(SCRATCH))
+  const engine = stubEngine(on)
+  const own = `${HOME}/.claude/sessions/${PID}.json`
+  engine.files[own] = JSON.stringify({ pid: PID, sessionId: 'session-other', procStart: '216666348' })
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  await clock.advance(20_000)
+
+  engine.files[own] = JSON.stringify({ pid: PID, sessionId: 'session-1', procStart: '216666348' })
+  await clock.advance(60_000)
+
+  expect(engine.logs).toEqual([])
+  expect(Object.keys(engine.written)).toEqual([`${HOME}/.claude/burl-mod/seats/${PID}.json`])
+})
+
+// After a /clear the session id changes, and the entry still names the old
+// one until claude rewrites it. A seat that has published once has shown
+// the board it is there, so it says nothing however long that takes.
+test('a seat that has published once never says it is not publishing, though later lookups fail', async ($, on) => {
+  const clock = mock.clock(on, { now: START })
+  stubBurl(on, structuredClone(SCRATCH))
+  const engine = stubEngine(on)
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  expect(Object.keys(engine.written)).toEqual([`${HOME}/.claude/burl-mod/seats/${PID}.json`])
+
+  engine.session.id = 'session-2'
+  await clock.advance(60_000)
+
+  expect(engine.logs).toEqual([])
 })
 
 // A second bind refused before it reached burl changed nothing, so the

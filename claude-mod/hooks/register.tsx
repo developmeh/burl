@@ -26,6 +26,10 @@ const WORK_PANE = 'burl-work'
 // How often a seat re-reads the slot files for its own check. S5's AC gives
 // the amber row 10 s to appear and to clear, and TICK_MS is all of that.
 const SLOT_MS = 5_000
+// How long a seat's lookups of its own sessions entry may fail before it
+// says so. A file caught mid-write fails one read and passes the next, so a
+// first failure alone says nothing (plan 836, coordinator's ruling).
+const NOT_FOUND_MS = 30_000
 // The band's colours, as the frames draw them. Every run has its own,
 // because the fill is fixed: the theme's text colour is dark on a light
 // theme, and would vanish on it.
@@ -72,6 +76,12 @@ let lines: WorkLine[] | null = null
 let seatName: string | null = null
 let isStale = false
 let published: { sessionId: string; pid: number; procStart: string } | null = null
+// When this seat's lookups of its own sessions entry began failing, whether
+// one has ever succeeded, and whether the seat has said it is not
+// publishing. Once a lookup succeeds, the seat never says it.
+let notFoundSince: number | null = null
+let hasFound = false
+let hasSaidNotFound = false
 // The slot this seat's worktree holds, as last read; null for none.
 let heldSlot: OwnSlot | null = null
 // Counts the binds that got the gate, and every `off`. A bind's answer is
@@ -198,25 +208,59 @@ async function readWithin($: EngineInterface, isFull?: boolean) {
 // process resume an id that is still live, so two live entries in
 // `~/.claude/sessions` can carry it (BUG SEATRESUME, plan 836). The entry
 // for this pid must still name this session and start time, so a read that
-// was not claude's own publishes nothing.
-async function ownSession($: EngineInterface, home: string, sessionId: string) {
+// was not claude's own publishes nothing. A failed lookup gives the step
+// that failed, in words for the line `sayNotFound` writes; the next tick
+// tries again.
+async function ownSession(
+  $: EngineInterface,
+  home: string,
+  sessionId: string,
+): Promise<{ pid: number; procStart: string } | { why: string }> {
+  let stat: string
   try {
-    const stat = await $.fs.read('/proc/self/stat')
-    const pid = Number(stat.slice(0, stat.indexOf(' ')))
-    const procStart = startTimeOf(stat)
-    if (!Number.isInteger(pid) || pid <= 0 || procStart === null) return null
-    const session = JSON.parse(await $.fs.read(`${sessionsDir(home)}/${pid}.json`)) as {
-      sessionId?: unknown
-      procStart?: unknown
-    }
-    if (session.sessionId !== sessionId || String(session.procStart) !== procStart) return null
-
-    return { pid, procStart }
+    stat = await $.fs.read('/proc/self/stat')
   } catch {
-    // No sessions file for this pid, or one caught mid-write; the next tick
-    // tries again.
-    return null
+    return { why: '/proc/self/stat could not be read' }
   }
+  const pid = Number(stat.slice(0, stat.indexOf(' ')))
+  const procStart = startTimeOf(stat)
+  if (!Number.isInteger(pid) || pid <= 0 || procStart === null) {
+    return { why: '/proc/self/stat gave no pid and start time' }
+  }
+  const file = `${sessionsDir(home)}/${pid}.json`
+  let text: string
+  try {
+    text = await $.fs.read(file)
+  } catch {
+    return { why: `no ${file}` }
+  }
+  let session: { sessionId?: unknown; procStart?: unknown }
+  try {
+    session = JSON.parse(text) as typeof session
+  } catch {
+    return { why: `${file} did not parse` }
+  }
+  if (session.sessionId !== sessionId) return { why: `${file} names another session` }
+  if (String(session.procStart) !== procStart) return { why: `${file} has another start time` }
+
+  return { pid, procStart }
+}
+
+// Writes one line to the seat's transcript, once, when this seat has never
+// found its own sessions entry and has failed to for NOT_FOUND_MS. Without
+// it, a mod that loads but cannot publish looks the same on the fleet board
+// as a seat with no mod. The engine leads the line with the plugin's name,
+// so it reads "burl: this seat is not publishing ..." (measured live,
+// 2026-10-30, Claude Code 2.1.312). The guard comes after the clock read,
+// with no wait between it and the flag: two publishes can fail at once,
+// and a check made before the wait let both write the line.
+async function sayNotFound($: EngineInterface, why: string) {
+  const now = await $.clock.now()
+  if (hasFound || hasSaidNotFound) return
+  notFoundSince ??= now
+  if (now - notFoundSince < NOT_FOUND_MS) return
+  hasSaidNotFound = true
+  $.ui.log(`this seat is not publishing to the fleet board (${why} after ${NOT_FOUND_MS / 1000} s)`)
 }
 
 // Writes this seat's per-pid file. Called at start, on every bind, and on a
@@ -228,7 +272,8 @@ async function publish($: EngineInterface) {
   const sessionId = await $.session.id()
   const own =
     published?.sessionId === sessionId ? published : await ownSession($, home, sessionId)
-  if (own === null) return
+  if ('why' in own) return await sayNotFound($, own.why)
+  hasFound = true
   published = { sessionId, pid: own.pid, procStart: own.procStart }
   const bound = await read($, binding)
   const seat: SeatFile = {

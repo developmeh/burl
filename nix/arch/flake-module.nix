@@ -57,6 +57,15 @@
           ../../burl-md/src
         ];
       };
+
+      # The Claude Code mod's sources, which only `checks.burl-shape`
+      # reads. Kept out of `archSrc` so that editing the mod moves
+      # burl-shape's derivation and leaves burl-layering's, which
+      # compiles Crystal, cached.
+      modSrc = lib.fileset.toSource {
+        root = ../..;
+        fileset = ../../claude-mod/hooks;
+      };
     in
     {
       # The rules themselves, against the committed baselines.
@@ -110,6 +119,8 @@
       # already answers the coupling question that count was a proxy for.
       checks.burl-shape = pkgs.runCommand "burl-shape" { } ''
         cp -r ${archSrc} src
+        chmod -R u+w src
+        cp -r ${modSrc}/claude-mod src/
         chmod -R u+w src
         bash src/nix/arch/shape-check.sh src
         touch $out
