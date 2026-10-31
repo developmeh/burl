@@ -803,8 +803,10 @@ entries it was written in.
   once. A compiler build patched to print each wrong binding found no site
   in burl's tree at `893bea61`. The cause is a name overwrite in the
   compiler's `setup_closure_vars`. A patch for it passes Crystal's closure,
-  block and proc specs and is not filed upstream. Note 601, *Crystal closure
-  misread*, has the patch, the measurements and the draft upstream report.
+  block and proc specs. The bug is reported upstream as
+  crystal-lang/crystal#17779, and Paul's fix is crystal-lang/crystal#17780;
+  both were open on 2026-10-31. Note 601, *Crystal closure misread*, has the
+  patch and the measurements.
 - **SQLite specifics**: `PRAGMA foreign_keys = ON` and `PRAGMA
   journal_mode = WAL` are set via URI query params on every
   `Burl::Database` connect, not a one-time setup — SQLite doesn't persist
