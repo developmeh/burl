@@ -2275,7 +2275,7 @@ module Burl
         case @mode
         when Mode::Rename then write_rename!
         when Mode::EditGuidance
-          if !write_guidance! && @guidance_write_failed == GUIDANCE_NOT_SAVED_BUSY
+          if !write_guidance!(at_quit: true) && @guidance_write_failed == GUIDANCE_NOT_SAVED_BUSY
             note_write_refused!
             return false
           end

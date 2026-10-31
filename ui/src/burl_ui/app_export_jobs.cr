@@ -194,10 +194,28 @@ module Burl
       # the switch, so the window it lands in carries it. A copy that
       # failed is a refusal, worded as the write it was, and its own
       # switch does not run: there is no file to open.
+      #
+      # The guidance box is left (or, at quit, written) BEFORE the copies,
+      # so a copy carries guidance typed while it waited (plan 285,
+      # GUIDEHIDESTRAND residual L2). The switch's own `#open_database!`
+      # used to do that leave after the copies were taken, writing the text
+      # into the file the window was about to leave. Only when a switch or
+      # a copy is waiting: this runs whenever the export queue drains, and
+      # an export alone must not close a box being typed in (burl-support
+      # L2a). Under `waiting_for_lock`, as the copies are, so a lock held
+      # for a moment is waited out by both rather than refusing one. A
+      # leave still refused goes on as before: the copies are written and
+      # the switch tries the leave again. Holding them is on plan 285's
+      # backlog (GUIDEHELDSWITCH).
       private def switch_after_exports! : Nil
         pending = @switch_after_exports
         @switch_after_exports = nil
         leaving = @quit_requested || @window_closed
+        if @mode == Mode::EditGuidance && (pending || !@copies_after_exports.empty?)
+          waiting_for_lock do
+            leaving ? write_guidance!(at_quit: true) : guidance_editor_left?(arrival: true)
+          end
+        end
         written = [] of String
         failed = [] of {String, String}
         while path = @copies_after_exports.shift?

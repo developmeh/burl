@@ -49,6 +49,25 @@ class Burl::UI::App
   def target_spec_ctrl_s! : Nil
     save_guidance_in_place!
   end
+
+  # The body has an edit waiting, so the quit's flush has a write to make.
+  def target_spec_body_edited! : Nil
+    @body_autosaver.edited
+  end
+end
+
+# Another connection holding the write lock, as another program would.
+private def target_spec_hold_lock(path : String, &)
+  DB.open("sqlite3://#{URI.encode_path(File.expand_path(path))}") do |holder|
+    holder.using_connection do |conn|
+      conn.exec "BEGIN IMMEDIATE"
+      begin
+        yield
+      ensure
+        conn.exec "ROLLBACK"
+      end
+    end
+  end
 end
 
 # Alpha and Beta, root notes in that order; Beta has its own guidance.
@@ -132,6 +151,75 @@ describe "The guidance editor's target (plan 285, GUIDEHIDESTRAND)" do
       guidance_of(db, alpha).should eq([] of String)
       guidance_of(db, beta).should eq(["beta rule"])
       recovered_text(folder).should contain("alpha rule")
+    end
+  end
+
+  # The same keep at quit writes and does not leave (GUIDEHIDESTRAND
+  # residual N2): every quit keep is the write without the leave, because
+  # the render harness writes its manifest after the quit from the frame
+  # it photographed (the comment above `App#keep_edits_for_quit`).
+  it "keeps the text at quit when its note was archived, and leaves the mode as it was" do
+    with_two_notes do |app, db, alpha, beta, folder|
+      app.target_spec_step("edit-guidance")
+      app.target_spec_typed!("alpha rule")
+      Burl::Notes.new(db.db).set_archived(alpha, true)
+      app.target_spec_reload!
+      app.ready_to_quit?.should be_true
+      app.target_spec_mode.should eq(Burl::UI::App::Mode::EditGuidance)
+      guidance_of(db, alpha).should eq([] of String)
+      guidance_of(db, beta).should eq(["beta rule"])
+      recovered_text(folder).should contain("alpha rule")
+      app.guidance_write_failed.should be_nil
+    end
+  end
+
+  # ...and keeps it once, however often a held lock makes the quit ask
+  # again (burl-support N1). Before, the keep ran on every retry -- the
+  # mode it no longer leaves still says EditGuidance -- and wrote one
+  # recovered file each time.
+  it "keeps the text at quit once while a held lock makes the quit retry" do
+    with_two_notes do |app, db, alpha, _beta, folder|
+      app.target_spec_step("edit-guidance")
+      app.target_spec_typed!("alpha rule")
+      Burl::Notes.new(db.db).set_archived(alpha, true)
+      app.target_spec_reload!
+      app.target_spec_body_edited!
+      target_spec_hold_lock(db.path) do
+        app.ready_to_quit?.should be_false
+        app.ready_to_quit?.should be_false
+      end
+      app.target_spec_mode.should eq(Burl::UI::App::Mode::EditGuidance)
+      Dir.children(folder).size.should eq(1)
+      recovered_text(folder).should contain("alpha rule")
+    end
+  end
+
+  # ...but text typed while the quit waits is new text, and is kept too
+  # (burl-support T1). Frames run during the wait, and the box still takes
+  # typing, so a guard that only remembered "kept once" let the quit
+  # finish with the later text in no file and no clipboard.
+  it "keeps text typed while the quit waits, as well as the text it kept first" do
+    with_two_notes do |app, db, alpha, _beta, folder|
+      app.target_spec_step("edit-guidance")
+      app.target_spec_typed!("alpha rule")
+      Burl::Notes.new(db.db).set_archived(alpha, true)
+      app.target_spec_reload!
+      app.target_spec_body_edited!
+      target_spec_hold_lock(db.path) do
+        app.ready_to_quit?.should be_false
+        app.target_spec_typed!("alpha rule, typed while waiting")
+        app.ready_to_quit?.should be_false
+      end
+      app.ready_to_quit?.should be_true
+      app.target_spec_mode.should eq(Burl::UI::App::Mode::EditGuidance)
+      # Two guidance keeps, one per text. The released lock also lets the
+      # waiting body edit flush into the archived note, and that is kept
+      # by the body's own keep in a file of its own, not counted here.
+      guidance_files = Dir.children(folder).count { |name| File.read(File.join(folder, name)).includes?("The guidance being edited") }
+      guidance_files.should eq(2)
+      recovered_text(folder).should contain("typed while waiting")
+      # Not the clipboard: the body's keep comes after and puts the body
+      # there, which is its own behaviour, not this one's.
     end
   end
 

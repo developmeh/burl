@@ -81,10 +81,14 @@ module Burl
       #
       # The editor is left here as well, so a Ctrl+S that keeps does not
       # leave the box open to keep the same text again (burl-support L1).
-      private def keep_unwritable_guidance!(why : Recovered::Why) : Nil
+      private def keep_unwritable_guidance!(why : Recovered::Why, close : Bool = true) : Nil
         text = @guidance_editor.text
         title = @guidance_note_title
-        close_guidance_editor!
+        if close
+          close_guidance_editor!
+        else
+          mark_guidance_kept_at_quit!
+        end
         if text.strip.empty? || text.rstrip == @guidance_opened_text.rstrip
           say_refusal!(Footer.archived_refused("save guidance", title)) if why.archived?
           return
@@ -99,6 +103,18 @@ module Burl
                else                  Footer.archived_unsaved(title, folder)
                end
         say_refusal!(line)
+        @guidance_kept_frame = @frame
+      end
+
+      # The frame a keep last said where the text went. An arrival that
+      # kept the text and then reports its own outcome in the same frame
+      # would put its line over this one, and nothing on screen would say
+      # where the text is (GUIDEHIDESTRAND residual J1). So the arrival's
+      # line gives way in that frame, through `#guidance_kept_this_frame?`.
+      @guidance_kept_frame = -1
+
+      private def guidance_kept_this_frame? : Bool
+        @guidance_kept_frame == @frame
       end
 
       # Asked first on every frame of the box being edited (burl-support

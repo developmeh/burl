@@ -18,6 +18,14 @@ class Burl::UI::App
   def export_spec_jobs=(jobs : Burl::UI::Jobs) : Nil
     @jobs = jobs
   end
+
+  def export_spec_typed!(text : String) : Nil
+    @guidance_editor = RaylibWidgets::TextEditor.new(text)
+  end
+
+  def export_spec_guidance_text : String
+    @guidance_editor.text
+  end
 end
 
 # Runs each submitted job's work when `#run_next` is called, on the
@@ -324,6 +332,90 @@ describe "the stripped export's reader (plan 285, EXPORTRO)" do
         writable.close
       end
       File.read(request.path).to_slice.should eq(File.read(reference).to_slice)
+    end
+  end
+end
+
+# Plan 285, GUIDEHIDESTRAND residual L2, the half that is built: guidance
+# typed while a Save As waits for the exports is in the copy. The switch's
+# own leave used to run after the copies were written, so the text went
+# into the file the window was leaving. A refused leave keeps today's
+# behaviour exactly; holding the copies and the switch is on the backlog.
+private def copy_guidance(copy : String) : Array(String)
+  db = Burl::Database.open(copy)
+  begin
+    first = Burl::Notes.new(db.db).all.find! { |n| n.title == "First" }
+    Burl::Guidance.new(db.db).of(first.id).map(&.text)
+  ensure
+    db.close
+  end
+end
+
+describe "guidance typed while a Save As waits (plan 285, GUIDEHIDESTRAND L2)" do
+  it "is in the copy, and the window switches to it" do
+    with_export_app do |app, launch, dir|
+      copy = File.join(dir, "book-2.burl")
+      start(app, "export-sql")
+      app.save_as!(copy)
+      app.export_spec_step("edit-guidance")
+      app.export_spec_typed!("typed while waiting")
+      launch.run_next
+      app.jobs.apply_finished
+      app.db.path.should eq(copy)
+      copy_guidance(copy).should eq(["typed while waiting"])
+    end
+  end
+
+  # The control: a refused leave goes on exactly as before. The copy is
+  # written without the text, the switch meets the same refusal and is
+  # dropped, and the box keeps its line and the text.
+  it "goes on as before when the leave is refused: copy written, switch dropped, box kept" do
+    with_export_app do |app, launch, dir|
+      copy = File.join(dir, "book-2.burl")
+      start(app, "export-sql")
+      app.save_as!(copy)
+      app.export_spec_step("edit-guidance")
+      app.export_spec_typed!("typed while waiting")
+      app.arm_guidance_write_fault!
+      launch.run_next
+      app.jobs.apply_finished
+      File.exists?(copy).should be_true
+      copy_guidance(copy).should eq([] of String)
+      File.basename(app.db.path).should eq("book.burl")
+      app.export_spec_mode.should eq(Burl::UI::App::Mode::EditGuidance)
+      app.guidance_write_failed.should eq(Burl::UI::App::GUIDANCE_NOT_SAVED_BUSY)
+    end
+  end
+
+  # Only when something waits: an export alone, landing while the box is
+  # being typed in, leaves it alone (burl-support L2a). The leave runs
+  # whenever the export queue drains, and closed the box under the typing.
+  it "leaves the box open when an export lands with nothing waiting" do
+    with_export_app do |app, launch, _dir|
+      start(app, "export-sql")
+      app.export_spec_step("edit-guidance")
+      app.export_spec_typed!("typed while exporting")
+      launch.run_next
+      app.jobs.apply_finished
+      app.export_spec_mode.should eq(Burl::UI::App::Mode::EditGuidance)
+      app.export_spec_guidance_text.should eq("typed while exporting")
+    end
+  end
+
+  # At a quit the box is written, not left: the copy carries the text and
+  # the mode stays what the frame showed (N2).
+  it "is in the copy a quit writes, and the box stays open" do
+    with_export_app do |app, launch, dir|
+      copy = File.join(dir, "book-2.burl")
+      start(app, "export-sql")
+      app.save_as!(copy)
+      app.export_spec_step("edit-guidance")
+      app.export_spec_typed!("typed while waiting")
+      app.export_spec_step("quit")
+      launch.run_next
+      app.jobs.apply_finished
+      copy_guidance(copy).should eq(["typed while waiting"])
+      app.export_spec_mode.should eq(Burl::UI::App::Mode::EditGuidance)
     end
   end
 end
