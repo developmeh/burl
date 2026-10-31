@@ -52,10 +52,31 @@ module Burl
       # directory, because that is the one location a process can name
       # about its user's intent without guessing -- burl was launched
       # from somewhere.
+      #
+      # The directory burl was launched FROM, not the current one
+      # (plan 285, UNTITLEDOUT). Under BURL_UI_SCREENSHOT, ui.cr chdirs
+      # into the screenshot's directory, which is the OUT_DIR every
+      # render scenario shares. So a session a script step made after
+      # that (`new-empty-database`, `new-database`) resolved untitled.burl
+      # there. That chdir goes through `chdir_keeping_launch_dir!`, which
+      # remembers the launch directory first. Nothing else changes the
+      # working directory, so outside the harness `@@launch_dir` stays
+      # nil and this is the working directory, as it always was.
       UNTITLED_NAME = "untitled.burl"
 
+      @@launch_dir : String? = nil
+
+      def self.remember_launch_dir! : Nil
+        @@launch_dir ||= Dir.current
+      end
+
+      def self.chdir_keeping_launch_dir!(dir : String) : Nil
+        remember_launch_dir!
+        Dir.cd(dir)
+      end
+
       def self.untitled_path : String
-        File.join(Dir.current, UNTITLED_NAME)
+        File.join(@@launch_dir || Dir.current, UNTITLED_NAME)
       end
 
       # Is there nothing at all to show in the outline?
