@@ -35,6 +35,29 @@ class Burl::UI::App
   def rp_body_text : String
     body_text
   end
+
+  # A write by this session, which `data_version` never sees: the row
+  # first, then the tree rebuilt from the notes, as a rename or a task
+  # tick does.
+  def rp_local_write!(& : Burl::Notes ->) : Nil
+    yield @notes
+    @tree.replace_items(@notes.all)
+  end
+
+  # How many times each refresh an outside write can trigger has run.
+  @rp_seen_runs = 0
+  @rp_dangling_runs = 0
+  getter rp_seen_runs, rp_dangling_runs
+
+  def refresh_seen! : Nil
+    @rp_seen_runs += 1
+    previous_def
+  end
+
+  def refresh_dangling_links! : Nil
+    @rp_dangling_runs += 1
+    previous_def
+  end
 end
 
 private def with_notes(seen : Bool = false, &)
@@ -49,9 +72,14 @@ private def with_notes(seen : Bool = false, &)
         body = (1..40).map { |i| "line #{i} of the open note" }.join("\n")
         open = notes.create(nil, "Open", body, format: "markdown")
         host = notes.create(nil, "Host", "before\n![[Other::#{line}]]\nafter", format: "markdown")
+        view = notes.create(nil, "Query", "find:burl", format: Burl::Note::VIEW_FORMAT)
+        view_line = notes.blocks.of(view.id).first.stable_id
+        view_host = notes.create(nil, "View host", "before\n![[Query::#{view_line}]]\nafter", format: "markdown")
+        linker = notes.create(nil, "Linker", "see [[Saved Search]]", format: "markdown")
         Burl::Seen.new(db.db, notes).enable! if seen
         db.save
-        yield Burl::UI::App.new(notes, db), db, {open: open.id, other: other.id, host: host.id, line: line}
+        yield Burl::UI::App.new(notes, db), db, {open: open.id, other: other.id, host: host.id, linker: linker.id, line: line,
+                                                 view_host: view_host.id, view_line: view_line}
       end
     ensure
       previous ? (ENV["BURL_UI_SETTINGS"] = previous) : ENV.delete("BURL_UI_SETTINGS")
@@ -136,9 +164,9 @@ describe "an outside write re-lays out the open note only when it must (BUG REPA
   end
 
   # A note that embeds a line draws it, so a write to the line's note is
-  # a write to what this layout shows (plan note 188). The new tree rows
-  # carry it (`#embed_writes_key`): the outside write no longer bumps the
-  # embed generation.
+  # a write to what this layout shows (plan note 188). The quoted note's
+  # new tree row carries it (`#embed_writes_key`): the outside write no
+  # longer bumps the embed generation.
   it "re-lays out a note when a line it embeds is rewritten elsewhere" do
     with_notes do |app, db, ids|
       app.rp_select!(ids[:host])
@@ -146,6 +174,97 @@ describe "an outside write re-lays out the open note only when it must (BUG REPA
       from_elsewhere(db) { |notes| notes.blocks.set_text(ids[:line], "embedded line rewritten") }
       app.rp_detect!
       app.rp_layout_misses.should eq(misses + 1)
+    end
+  end
+
+  # Plan 285's backlog: the key was the identity of the tree's whole row
+  # array, so any row change re-laid out a note with a card.
+  it "leaves a note with a card alone when a note it does not quote is written elsewhere" do
+    with_notes do |app, db, ids|
+      app.rp_select!(ids[:host])
+      misses = app.rp_layout_misses
+      from_elsewhere(db) { |notes| notes.set_body(ids[:open], "rewritten elsewhere") }
+      app.rp_detect!
+      app.rp_layout_misses.should eq(misses)
+    end
+  end
+
+  # This session's own writes, which no version bump announces: the
+  # quoted line is shown once, and another note costs nothing.
+  it "re-lays out a note with a card for this session's write to its quoted line, and not to another note" do
+    with_notes do |app, _, ids|
+      app.rp_select!(ids[:host])
+      misses = app.rp_layout_misses
+      app.rp_local_write! { |notes| notes.set_body(ids[:open], "rewritten here") }
+      app.rp_layout_misses.should eq(misses)
+      app.rp_local_write! { |notes| notes.blocks.set_text(ids[:line], "embedded line rewritten here") }
+      app.rp_layout_misses.should eq(misses + 1)
+    end
+  end
+
+  # The tree holds no views, so a card quoting a view's line is looked up
+  # in the views as well (burl-support, V1).
+  it "re-lays out a note with a card when the view line it quotes is rewritten elsewhere" do
+    with_notes do |app, db, ids|
+      app.rp_select!(ids[:view_host])
+      misses = app.rp_layout_misses
+      from_elsewhere(db) { |notes| notes.blocks.set_text(ids[:view_line], "find:other") }
+      app.rp_detect!
+      app.rp_layout_misses.should eq(misses + 1)
+    end
+  end
+end
+
+# Plan 285's backlog, after BUG REPARSE: an outside write to the open note
+# ran `#refresh_seen!` and `#refresh_dangling_links!` three times, once in
+# the body reload and once for each of its two version bumps (the write
+# and its tail save).
+describe "an outside write runs each refresh once (plan 285)" do
+  it "runs seen and the dangling list once for a write to the open note and its tail save" do
+    with_notes(seen: true) do |app, db, ids|
+      app.rp_select!(ids[:open])
+      seen, dangling = app.rp_seen_runs, app.rp_dangling_runs
+      from_elsewhere(db) { |notes| notes.set_body(ids[:open], "rewritten elsewhere") }
+      app.rp_detect!
+      from_elsewhere(db) { |_, other| other.save }
+      app.rp_detect!
+      app.rp_body_text.should eq("rewritten elsewhere")
+      app.rp_seen_runs.should eq(seen + 1)
+      app.rp_dangling_runs.should eq(dangling + 1)
+    end
+  end
+
+  # The gates skip a bump that moved no notes row. These two inputs move
+  # without one, and each still shows on its own bump.
+  it "unbolds a note on the bump where another process records it seen" do
+    with_notes(seen: true) do |app, db, ids|
+      app.rp_select!(ids[:open])
+      from_elsewhere(db) { |notes| notes.set_body(ids[:other], "rewritten elsewhere") }
+      app.rp_detect!
+      app.unseen_note?(ids[:other]).should be_true
+      from_elsewhere(db) { |notes, other| Burl::Seen.new(other.db, notes).mark!(ids[:other]).should be_true }
+      app.rp_detect!
+      app.unseen_note?(ids[:other]).should be_false
+    end
+  end
+
+  # A view inserted as a drain inserts a note it carries (`Import#create`):
+  # the row alone, with no referrer rebound. `Notes#create` would rebind
+  # the linking note's body, which moves a notes row, and so could not
+  # tell the views from the notes.
+  it "stops calling a link dangling on the bump where a drain-style insert adds a view it names" do
+    with_notes do |app, db, ids|
+      app.rp_select!(ids[:linker])
+      app.dangling_links.map(&.[1]).should eq(["Saved Search"])
+      from_elsewhere(db) do |notes, other|
+        other.db.exec(<<-SQL, Burl::Note::VIEW_FORMAT, Burl::Notes.new_stable_id)
+          INSERT INTO notes (parent_id, sort_key, title, body, format, stable_id)
+          VALUES (NULL, 'zz', 'Saved Search', 'find:burl', ?, ?)
+          SQL
+        notes.find(ids[:linker]).try(&.body).should eq("see [[Saved Search]]")
+      end
+      app.rp_detect!
+      app.dangling_links.should be_empty
     end
   end
 end

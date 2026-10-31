@@ -82,6 +82,35 @@ module Burl
       false
     end
 
+    # Everything the answers here read besides the notes, as one string:
+    # this device's rows, its baseline and the switch's row. It differs
+    # whenever any of them has been written since it was last read, so a
+    # caller holding the last one can skip a refresh that would find
+    # nothing new. The rows are spelled out by their hashes, in row order,
+    # rather than summarized by `seen_at`: a look rewritten within the same
+    # millisecond, or after the wall clock stepped back, leaves the latest
+    # `seen_at` where it was (burl-support, C1). A rewrite keeps its row,
+    # so its hash changes in place, and a rewrite with the same hash
+    # changes nothing a refresh would show. Each hash's first 8 bytes stand
+    # for it, which halves the read: 0.2 ms against 0.35 ms for every
+    # hash in full, over 590 rows of burl.burl (sqlite3, 2026-10-30).
+    # The rows carry no note ids, which is safe only because no two notes
+    # share a hash: each note's hash serializes its own stable id first
+    # (`Merkle.serialize_note`, merkle.cr). Were that to change, two notes
+    # swapping hashes would leave this unchanged, and the ids would have
+    # to join the digest.
+    # Raises on a read that fails, so a caller never takes a failed read
+    # for an unchanged one.
+    def clock : String
+      @db.query_one(<<-SQL, @device, @device, KEY, as: String)
+        SELECT (SELECT count(*) || ' ' || ifnull(group_concat(hex(substr(seen_hash, 1, 8)), ''), '')
+                  FROM (SELECT seen_hash FROM note_seen WHERE device = ? ORDER BY rowid))
+          || '|' || ifnull((SELECT switch FROM note_seen_baseline WHERE device = ?), '')
+          || '|' || ifnull((SELECT value || ' ' || updated_at || ' ' || device
+                              FROM file_settings WHERE key = ?), '')
+        SQL
+    end
+
     # Turns the switch on for this file, and records every note as seen,
     # now, on this machine (Paul, 2026-10-14, Q6 (b)): every change after
     # this moment shows here. Rows from an earlier time it was on are

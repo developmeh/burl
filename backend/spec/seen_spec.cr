@@ -518,3 +518,58 @@ describe "Burl::Seen.text_matches (Myers)" do
     end
   end
 end
+
+# What the window compares, bump to bump, to skip a seen refresh that would
+# find nothing new (plan 285's backlog, lane-reparse2).
+describe "Burl::Seen#clock" do
+  it "moves when this device records a look at a new version, and when the switch is turned off" do
+    seen_fixture do |db, notes, seen|
+      note = notes.create(nil, "Doc", body: "alpha")
+      switch_on(db)
+      before = seen.clock
+      notes.set_body(note.id, "alpha\nbeta")
+      seen.clock.should eq(before)
+      seen.mark!(note.id).should be_true
+      seen.clock.should_not eq(before)
+      off = seen.clock
+      seen.disable!
+      seen.clock.should_not eq(off)
+    end
+  end
+
+  # The case `seen_at` cannot see: a look stamped no later than the latest
+  # one, as a second mark in the same millisecond is, or any mark after the
+  # wall clock stepped back (burl-support, C1).
+  it "moves for a look stamped earlier than the latest one" do
+    seen_fixture do |db, notes, seen|
+      early = notes.create(nil, "Early", body: "alpha")
+      late = notes.create(nil, "Late", body: "alpha")
+      switch_on(db)
+      notes.set_body(early.id, "alpha\nbeta")
+      notes.set_body(late.id, "alpha\nbeta")
+      seen.mark!(late.id).should be_true
+      seen.unseen?(early.id).should be_true
+      before = seen.clock
+      db.db.exec(<<-SQL, early.stable_id)
+        UPDATE note_seen
+           SET seen_hash = (SELECT h.hash FROM note_hashes h JOIN notes n ON n.id = h.note_id
+                             WHERE n.stable_id = note_seen.note_stable_id),
+               seen_at = '2000-01-01T00:00:00.000Z'
+         WHERE note_stable_id = ? AND device = 'device-a'
+        SQL
+      seen.unseen?(early.id).should be_false
+      seen.clock.should_not eq(before)
+    end
+  end
+
+  it "stays put for another device's look and for a note write" do
+    seen_fixture do |db, notes, seen|
+      note = notes.create(nil, "Doc", body: "alpha")
+      switch_on(db)
+      before = seen.clock
+      Burl::Seen.new(db.db, notes, "device-b").mark!(note.id).should be_true
+      notes.set_body(note.id, "alpha\nbeta")
+      seen.clock.should eq(before)
+    end
+  end
+end
