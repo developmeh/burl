@@ -760,14 +760,21 @@ module Burl
 
       private def note_read(args : JSON::Any) : String
         note = fetch(arg_i64(args, "id"))
+        # The hash first, then every line from the version it names, so
+        # the answer's `hash` is the version its text and ids came from.
+        # Taken the other way round (plan 409's backlog, measured by
+        # lane-readrace), a person's line written between the two reads
+        # was in `hash`'s version but not in the text, and a whole-body
+        # write from this read, with that hash as base, deleted it.
+        snapshot, blocks = versioned(note)
         # `section` (plan 409 slice 3): one markdown heading's lines only.
-        section = arg_s?(args, "section").try { |name| resolve_section(note, @notes.blocks.of(note.id), name, "section") }
+        section = arg_s?(args, "section").try { |name| resolve_section(note, blocks, name, "section") }
         # Through `#read_result`, so the answer carries `hash` -- the
         # version this read saw, and the string a later
         # `burl_note_set_body` hands back as its `base` (#297). A read
         # that did not report it would leave the merge with no way to be
         # asked for.
-        read_result(note, block_projection(args), page_of(note.id, args, section), section)
+        read_result(note, block_projection(args), page_of(note.id, args, section, blocks), section, snapshot)
       end
 
       private def tree(args : JSON::Any) : String
