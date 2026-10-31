@@ -1,0 +1,8 @@
+# Plan 412 F1b, frame fork-opened on REVIEW 924, mark 3: on a fork's top
+# note GUIDANCE reads "from home, read-only" above its show button, with
+# no arrow, because the mark goes nowhere.
+mode Tree
+selected 0
+row 0 title Welcome
+guidance_row 0 from home, read-only
+guidance_row 1 ->[ show ]

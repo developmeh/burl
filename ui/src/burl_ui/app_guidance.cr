@@ -70,6 +70,9 @@ module Burl
       GUIDANCE_NOT_SAVED_BUSY  = "Not saved: the file is busy. Your text is still here - leave the editor to try again."
       GUIDANCE_NOT_SAVED_OTHER = "Not saved: the file could not be written. Your text is still here - leave the editor to try again."
       GUIDANCE_NOT_SAVED       = "guidance not saved"
+      # A fork's guidance from home (plan 412, F1b), which no retry can
+      # write, with the footer's reason (Footer::GUIDANCE_FROM_HOME_REASON).
+      GUIDANCE_NOT_SAVED_FROM_HOME = "Not saved: #{Footer::GUIDANCE_FROM_HOME_REASON}. Leave the editor again to drop your text."
 
       # The inline line, while a failed write stands; nil otherwise.
       @guidance_write_failed : String? = nil
@@ -820,6 +823,14 @@ module Burl
       def enter_guidance_editor! : Nil
         return unless id = @tree.selected_row.try(&.item.id)
         return if gesture_refused?("edit guidance")
+        # A fork's guidance from home is refused before anything is typed
+        # (plan 412, F1b), so the box never shows an edit the file will
+        # not keep. Asked of the database, not `@guidance_from_home`,
+        # which is the last frame's answer.
+        if Burl::ReadOnly.from_home?(@db.db, id)
+          say_refusal!(Footer.guidance_from_home_refused)
+          return
+        end
         @guidance_write_failed = nil
         @guidance_shown_note = id
         own = Burl::Guidance.new(@db.db).of(id).map(&.text)
@@ -845,6 +856,19 @@ module Burl
       # object's hash does not depend on newlines nobody can see. It used
       # to strip every line and drop every blank, when a line was a rule.
       def leave_guidance_editor! : Nil
+        # A from-home refusal cannot succeed on a retry, so a second leave
+        # after its line goes without writing, as that line says, instead
+        # of holding the box open for good. Here and not in
+        # `#write_guidance!`: only a leave means "drop", and Ctrl+S taking
+        # this branch would clear the line and save with the text unkept
+        # (burl-support, S1).
+        if @guidance_write_failed == GUIDANCE_NOT_SAVED_FROM_HOME
+          # Cleared, or the footer's save slot would go on saying
+          # "guidance not saved" about text that is gone.
+          @guidance_write_failed = nil
+          @mode = Mode::Tree
+          return
+        end
         return unless write_guidance!
         @mode = Mode::Tree
       end
@@ -875,6 +899,12 @@ module Burl
         return true if guidance.of(id).map(&.text) == lines
         begin
           guidance.set(id, lines)
+        rescue Burl::ReadOnly::FromHomeRefused
+          # Before the generic arm, which would call this a file that
+          # could not be written. Reached only when the pin arrived while
+          # the box was open: `#enter_guidance_editor!` refuses otherwise.
+          @guidance_write_failed = GUIDANCE_NOT_SAVED_FROM_HOME
+          return false
         rescue ex : SQLite3::Exception
           # Note 203: the editor stays open with the text (the caller sees
           # false and does not leave), the section says why, the footer's
@@ -946,7 +976,7 @@ module Burl
           # selection, and `#write_guidance!` writes to whichever note is
           # selected -- so a jump here would save this text under another
           # note. The click-away below leaves first, which is safe.
-          if guidance_context_row_at(mx, my) == 0
+          if guidance_context_row_at(mx, my) == guidance_button_row
             toggle_guidance_box!
             return
           end

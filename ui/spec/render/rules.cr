@@ -463,6 +463,8 @@ class Manifest
   # that predates D7, which is what those frames meant (that section
   # drew `(none)` for every note until ticket #1).
   getter links_out : Array(String)
+  # GUIDANCE's rows as drawn, markers included (plan 412, F1b).
+  getter guidance_rows : Array(String)
   # Its CITATIONS rows, as drawn (plan note 188, slice 6): `1  A nested
   # note`, a missing line's with `(line missing)`. Empty where the
   # section is not drawn, and for a manifest that predates it.
@@ -931,6 +933,7 @@ class Manifest
     @svg_reoffers = j["svg_reoffers"]?.try(&.as_a.map(&.as_s)) || [] of String
     @svg_reoffer_scans = j["svg_reoffer_scans"]?.try(&.as_i) || -1
     @links_out = j["links_out"]?.try(&.as_a.map(&.as_s)) || [] of String
+    @guidance_rows = j["guidance_rows"]?.try(&.as_a.map(&.as_s)) || [] of String
     @citations = j["citations"]?.try(&.as_a.map(&.as_s)) || [] of String
     dec = j["decorate"]?
     @decorate_current = dec.try(&.["current"]?).try(&.as_s?) || ""
@@ -4498,6 +4501,16 @@ class Rules
         want_annotation_rows = parts[1].to_i
         check "annotations: expected #{want_annotation_rows} rows, got #{@manifest.annotations.inspect}" do
           @manifest.annotations.size == want_annotation_rows
+        end
+      when "guidance_row"
+        # `guidance_row <i> <row as drawn>` -- one GUIDANCE row, whole,
+        # marker included: `->[ show ]`, or on a fork's top note `from
+        # home, read-only` above it (plan 412, F1b). One row per rule, as
+        # `annotation` below, because that mark holds a comma.
+        guidance_index = parts[1].to_i
+        want_guidance_row = line.split(' ', 3)[2]? || ""
+        check "guidance_row #{guidance_index}: expected #{want_guidance_row.inspect}, got #{@manifest.guidance_rows[guidance_index]?.inspect}" do
+          @manifest.guidance_rows[guidance_index]? == want_guidance_row
         end
       when "annotation"
         # `annotation <i> <row as drawn>` -- one row, whole: `| first words

@@ -1253,6 +1253,15 @@ fork-written	right-click:120:35,popup-down,popup-down,popup-down,popup-down,popu
 # says why in the error ink, and Fork is greyed while the box is ticked.
 fork-dialog-guidance-refused	expand-all,down,down,down,down,fork
 
+# Plan 412 F1b, frame fork-opened, mark 3: the window on a fork. The seed
+# makes the demo file a fork whose top note is Welcome, so GUIDANCE marks
+# Welcome's guidance "from home, read-only"...
+fork-opened-guidance	-
+
+# ...and editing it is refused before the editor opens, with the reason
+# in the footer.
+fork-opened-guidance-refused	edit-guidance
+
 # #335: what a stripped `.burl` looks like from the inside, which until
 # now nothing here had ever drawn.
 #
