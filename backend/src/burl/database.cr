@@ -2752,6 +2752,11 @@ module Burl
     # opposite of the state this method exists to reach safely. Reversing
     # the two would only have swapped which half survived. The read stays
     # outside: it is a read, and `WriteTransaction` is for writes.
+    #
+    # A drained copy forgets like any other since v30 (BUG FORGETFK, plan
+    # 280). Its drains' `imports` rows stay and keep naming it, which is
+    # what `audit-drains` prints. Before v30 they referenced this row, and
+    # the delete failed with `FOREIGN KEY constraint failed`.
     def forget_copy!(copy_id : String) : Bool
       return false unless @db.query_one?(
                             "SELECT 1 FROM published_copies WHERE copy_id = :copy_id AND is_copy = 0",

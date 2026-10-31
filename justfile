@@ -772,9 +772,10 @@ _vendored shard:
     # where that link points, and coreutils computes it from the link's
     # real parent rather than from the spelling.
     #
-    # `burl-md` (plan 308) is the same case: a `path:` dependency of
-    # backend, so linked the same way.
-    for dep in todotxt burl-md; do
+    # `burl-md` (plan 308) and `burl-otel` (#563) are the same case:
+    # `path:` dependencies of backend, so linked the same way. Without
+    # burl-otel here, a fresh worktree failed at `require "burl-otel"`.
+    for dep in todotxt burl-md burl-otel; do
       if [ ! -e "lib/$dep" ]; then
         [ -L "lib/$dep" ] && rm -f "lib/$dep"
         if ! ln -sr "$dep" "lib/$dep"; then

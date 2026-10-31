@@ -258,7 +258,13 @@ module Burl
     # triggers on `blocks`, and two more `objects.kind` values. No rehash:
     # an unannotated note still serialises as `burl-note-v7`, so the
     # tree a file arrives with is already current.
-    CURRENT_VERSION = 29
+    #
+    # **30 is `imports.copy_id` without its foreign key** (BUG FORGETFK,
+    # plan 280). A drain's record outlives the copy record it names, so
+    # `forget` on a drained copy stops failing. A table rebuild, since a
+    # foreign key cannot be dropped by `ALTER`. Nothing hashed, so no
+    # rehash. See `#to_v30`.
+    CURRENT_VERSION = 30
 
     V1_INSERT = <<-SQL
       INSERT INTO notes_new
@@ -668,6 +674,11 @@ module Burl
               migrated = true if step(span, "v27") { to_v27(conn) }
               migrated = true if step(span, "v28") { to_v28(conn) }
               migrated = true if step(span, "v29") { to_v29(conn) }
+              # v30 (BUG FORGETFK): `imports` rebuilt without the key to
+              # `published_copies`. Below v21, which rebuilds `imports`
+              # from older files with the key still in it, and anywhere
+              # relative to the rehash: `imports` is not hashed.
+              migrated = true if step(span, "v30") { to_v30(conn) }
               # The `burl-note-v2` -> `burl-note-v3` rehash (ticket #169),
               # and **it has no version number at all** -- not even a
               # skipped one. See `#live_tree_current?` for why the tag on
@@ -3250,6 +3261,8 @@ module Burl
             created_at    TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
         ) STRICT
         SQL
+      # v21's table, key included. The key differs from schema.sql on
+      # purpose: `#to_v30` removes it later in the same run.
       conn.exec <<-SQL
         CREATE TABLE imports (
             import_id       TEXT PRIMARY KEY,
@@ -3702,6 +3715,63 @@ module Burl
         changed = true
       end
       changed
+    end
+
+    # BUG FORGETFK (plan 280): `imports.copy_id` stops referencing
+    # `published_copies`. Each drain writes an `imports` row naming the
+    # copy it came from, and `audit-drains` reads that name. While the key
+    # stood, `Database#forget_copy!` could not delete the record of any
+    # copy that had been drained. Paul ruled on 2026-10-31 that a drain's
+    # record keeps the copy's id after the copy is forgotten.
+    #
+    # The rebuild is `#widen_object_kinds`' shape. `merge_conflicts`
+    # references `imports(import_id)`, and that reference is kept:
+    # `#run`'s `#check_foreign_keys` verifies it after the copy. `#run`
+    # has turned `foreign_keys` off, so dropping the old table does not
+    # cascade into `merge_conflicts`. `legacy_alter_table` is set around
+    # the rename as `#widen_object_kinds` sets it, as a precaution: with
+    # it removed, every spec here stays green on the SQLite this tree
+    # builds with (measured 2026-10-31).
+    #
+    # The probe asks the table itself, so the step is right at every
+    # `user_version`. The hash columns are BLOB because `#to_v21` has run.
+    # The DDL is spelled as schema.sql spells it, for `migrate_spec`'s
+    # fresh-against-migrated comparison.
+    private def self.to_v30(conn : DB::Connection) : Bool
+      return false unless table?(conn, "imports")
+      keyed = conn.scalar(
+        "SELECT COUNT(*) FROM pragma_foreign_key_list('imports') WHERE \"table\" = 'published_copies'")
+        .as(Int64) > 0
+      return false unless keyed
+      conn.exec <<-SQL
+        CREATE TABLE imports_new (
+            import_id       TEXT PRIMARY KEY,
+            source_kind     TEXT NOT NULL CHECK (source_kind IN ('copy', 'git')),
+            copy_id         TEXT,
+            fork_root       BLOB NOT NULL,
+            theirs_root     BLOB NOT NULL,
+            pre_import_root BLOB NOT NULL,
+            merged_root     BLOB,
+            started_at      TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+            finished_at     TEXT
+        ) STRICT
+        SQL
+      conn.exec <<-SQL
+        INSERT INTO imports_new
+            (import_id, source_kind, copy_id, fork_root, theirs_root, pre_import_root,
+             merged_root, started_at, finished_at)
+        SELECT import_id, source_kind, copy_id, fork_root, theirs_root, pre_import_root,
+               merged_root, started_at, finished_at
+          FROM imports
+        SQL
+      conn.exec "DROP TABLE imports"
+      conn.exec "PRAGMA legacy_alter_table = ON"
+      begin
+        conn.exec "ALTER TABLE imports_new RENAME TO imports"
+      ensure
+        conn.exec "PRAGMA legacy_alter_table = OFF"
+      end
+      true
     end
 
     # ADR-0052's delete guard; schema.sql argues it. Spelled as there.
