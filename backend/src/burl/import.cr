@@ -2660,9 +2660,8 @@ module Burl
       # deletion stays out and the report says so (`#kept_linked`). A fork
       # carries a linked note without its children (`Fork.write!`), so
       # deleting it would otherwise delete it at home and lift those
-      # children to its parent. Interim, pending Paul's answer to plan
-      # 412's item-3 follow-up (burl-coordinator, 2026-10-31: the
-      # fail-safe arm until he rules).
+      # children to its parent. Paul ruled it on plan 412's item-3
+      # follow-up, 2026-10-31: "Keep it at home".
       private def uncarried_children?(sid : String) : Bool
         return false unless @shape.linked.includes?(sid)
         id = @ids[sid]? || return false

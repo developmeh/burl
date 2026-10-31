@@ -453,10 +453,10 @@ end
 
 # burl-support's C-a on F2b: a fork carries a linked note without its
 # children. Measured as first built, deleting it in the fork deleted it at
-# home and lifted its children there to its parent. Interim, pending
-# Paul's answer to plan 412's item-3 follow-up (burl-coordinator's
-# fail-safe ruling): a linked note with a note under it at home that the
-# fork never carried stays at home, and the preview says so.
+# home and lifted its children there to its parent. Paul ruled it on plan
+# 412's item-3 follow-up, 2026-10-31: "Keep it at home". A linked note
+# with a note under it at home that the fork never carried stays at home,
+# and the preview says so.
 describe "a linked note with children at home (plan 412, F2b)" do
   it "stays at home, with a row saying why, when the fork never carried its children" do
     with_fork do |home, fork_path, _|
