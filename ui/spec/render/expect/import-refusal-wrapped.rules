@@ -36,7 +36,9 @@ row 0 depth 0
 # is `import-nothing-to-drain` and draws one line.
 # 224.8 -> 236.8 KB with #338, the same two pages `collapsed.rules`
 # measures at length -- a fresh file rather than the demo seed, so a
-# different number moving by the identical amount.
+# different number moving by the identical amount. Those are #338's
+# figures; the size has moved since, and the line below holds the
+# current one (#568).
 footer_file untitled.burl - 320.8 KB - 1 note
 footer_chip nav
 

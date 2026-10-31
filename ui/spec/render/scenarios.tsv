@@ -1225,9 +1225,11 @@ export-html-links-absolute	export-html,browse-links-absolute,browse-focus-next,b
 export-stripped-browser	export-stripped
 
 # ...and the write, which is the frame worth the most here for a reason
-# that has nothing to do with the menu: this demo `.burl` is 262.1 KB
-# before the export and 262.1 KB after it. #333 measured that case and
-# ADR-0037 §3 states it -- what leaves is the *stored* size, and 1.2 KB
+# that has nothing to do with the menu: this demo `.burl` reads the
+# same size before the export and after it (the figures are the .rules
+# file's, not quoted here because they move, #568). #333 measured that
+# case and ADR-0037 §3 states it -- what leaves is the *stored* size,
+# and 1.2 KB
 # of markdown compresses to a few hundred bytes while the `files` and
 # `note_files` rows minted in their place cost whole pages. A footer
 # that reported `Strip::Report#bytes` would say "saved 0.9 KB" over a
@@ -1309,7 +1311,8 @@ stripped-attachment-absent	export-stripped,browse-confirm,open-database,browse-d
 # not. The file did not change; the drawing did.
 #
 # It also draws two things the first scenario cannot. The footer says
-# `262.1 KB -> 262.2 KB` -- the light copy is **larger** than what it
+# the light copy is **larger** (its .rules holds the
+# figures, not quoted here because they move, #568) than what it
 # was stripped from, because a PNG is already compressed so almost
 # nothing leaves, while the `files` and `note_files` rows minted in its
 # place land on new pages. And the CONTEXT row truncates, which is a bug

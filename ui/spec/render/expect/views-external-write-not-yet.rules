@@ -73,13 +73,17 @@ filters none
 # script, so this line and that one cannot both be right unless the
 # frame number is doing what it claims.
 #
-# **266.1 KB, read off this scenario's own `got:` output and not
-# computed.** The 4.0 KB over the old 262.1 is one SQLite page, from
-# `ALTER TABLE notes ADD COLUMN archived` rewriting `sqlite_schema` --
-# but the page arithmetic is the *explanation*, not the source: a fresh
-# `.burl` gains the same schema text by a different delta, which is why
-# three databases in this corpus moved by three different amounts.
+# **At #538 this size moved 262.1 -> 266.1 KB, read off this
+# scenario's own `got:` output and not computed.** Those 4.0 KB were
+# one SQLite page, from `ALTER TABLE notes ADD COLUMN archived`
+# rewriting `sqlite_schema` -- but the page arithmetic was the
+# *explanation*, not the source: a fresh `.burl` gains the same schema
+# text by a different delta, which is why three databases in this
+# corpus moved by three different amounts. The size has moved since;
+# the figure below is the current one, and the two above are #538's
+# (#568).
 #
-# The note count did **not** move. This scenario has no `seed/*.sql`, so
-# its fixture is the plain demo tree; only the schema grew.
+# The note count did **not** move then. This scenario has no
+# `seed/*.sql`, so its fixture is the plain demo tree; only the schema
+# grew.
 footer_file scenario.burl - 342.1 KB - 6 notes

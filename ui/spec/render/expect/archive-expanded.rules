@@ -80,8 +80,10 @@ row 7 marker none
 # nothing else. A seed that silently did nothing would leave 6 here, and
 # a seed that ran twice would leave 10.
 #
-# The size is unchanged at 266.1 KB: two small rows fit in pages the
-# file already had, so the note count moves and the size does not. Both
-# halves were read off the harness's own output, not computed from the
-# fixture or transcribed from the rendered frame.
+# The size is the unseeded fixture's, the one `collapsed.rules` asserts:
+# two small rows fit in pages the file already had, so the note count
+# moves and the size does not. Both halves were read off the harness's
+# own output, not computed from the fixture or transcribed from the
+# rendered frame. No figure is quoted here: the size moves with every
+# schema change, and the claim is only that the two files agree (#568).
 footer_file scenario.burl - 342.1 KB - 8 notes

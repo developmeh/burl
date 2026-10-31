@@ -45,10 +45,11 @@ backlinks none
 #
 # **The size pair is VACUOUS at this fixture size and that is ledgered
 # rather than repaired (#542).** It read `274.1 KB -> 262.1 KB` until
-# the object store shrank; it now reads `266.1 KB -> 266.1 KB`,
-# because the one attachment left behind is 1.2 KB and no longer
-# crosses a 0.1 KB rounding boundary at this scale. A bare before/after
-# equality reads as *evidence the strip preserved the file*, which is
+# the object store shrank; since then both sides read the same, as the
+# line below asserts, because the one attachment left behind is 1.2 KB
+# and no longer crosses a 0.1 KB rounding boundary at this scale (#568).
+# A bare before/after equality reads as *evidence the strip preserved
+# the file*, which is
 # the opposite of what it now says, so: **the assertion with teeth on
 # this line is `1 attachment left behind (1.2 KB)`**, and the two sizes
 # carry nothing. No stronger assertion was invented -- this is the

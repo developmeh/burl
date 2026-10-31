@@ -18,12 +18,14 @@ footer_chip nav
 # The report, and the reason this scenario is worth more than the panel
 # one.
 #
-# **274.1 KB -> 274.1 KB.** The demo's one embedded attachment is 1.2 KB
-# of markdown; `Attachments#add` zlib-compresses it to a few hundred
-# bytes, and the `files` and `note_files` rows the strip mints in its
-# place cost whole pages. So the stripped copy of this database is
-# exactly the same size as the database, which is #333's measured
-# finding and ADR-0037 §3's stated one, photographed.
+# **The strip saves nothing.** The demo's one embedded attachment is
+# 1.2 KB of markdown; `Attachments#add` zlib-compresses it to a few
+# hundred bytes, and the `files` and `note_files` rows the strip mints
+# in its place cost whole pages. So the stripped copy of this database
+# is no smaller than the database, which is #333's measured finding and
+# ADR-0037 §3's stated one. This frame used to photograph it as
+# `274.1 KB -> 274.1 KB`; the #542 paragraph below says why its size
+# pair can no longer show it (#568).
 #
 # That is why `Footer.stripped_export` takes two `File.size` results
 # rather than `Strip::Report#bytes`. Reporting the stored size that left
@@ -40,7 +42,8 @@ footer_chip nav
 #
 # **And since #542 the size pair on this line is vacuous, which is
 # ledgered rather than repaired.** It read `274.1 KB -> 262.1 KB`
-# until the object store shrank and now reads `266.1 KB -> 266.1 KB`:
+# until the object store shrank, and since then both sides read the
+# same, as the line below asserts:
 # the 1.2 KB left behind no longer crosses a 0.1 KB rounding boundary
 # at this fixture size. **`1 attachment left behind (1.2 KB)` is the
 # half of this line that can still go red**; the two sizes carry
