@@ -135,12 +135,23 @@ module Burl
     # rather than `FileSettings#get`, for `Guidance#guidance_enabled?`'s
     # reason: one query on `conn`, inside the caller's window.
     def self.check_from_home!(conn : DB::Connection | DB::Database, note_id : Int64) : Nil
-      title = conn.query_one?(<<-SQL, note_id, as: String)
+      title = from_home_title(conn, note_id)
+      raise FromHomeRefused.new(note_id, title) if title
+    end
+
+    # Whether `note_id`'s guidance is the fork's guidance from home, for
+    # the window to mark it and to refuse the editor before anything is
+    # typed (plan 412, F1b). The same question `check_from_home!` asks.
+    def self.from_home?(conn : DB::Connection | DB::Database, note_id : Int64) : Bool
+      !from_home_title(conn, note_id).nil?
+    end
+
+    private def self.from_home_title(conn : DB::Connection | DB::Database, note_id : Int64) : String?
+      conn.query_one?(<<-SQL, note_id, as: String)
         SELECT n.title FROM notes n
         JOIN file_settings s ON s.key = 'guidance_from_home' AND s.value = n.stable_id
         WHERE n.id = :id
         SQL
-      raise FromHomeRefused.new(note_id, title) if title
     end
 
     # Refuses a new note under `parent_id` when the parent is the Archive

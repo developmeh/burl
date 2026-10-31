@@ -1,0 +1,7 @@
+# Plan 412 F1b: editing that guidance is refused before the editor
+# opens, and the footer says why, in the archived refusal's shape. The
+# words are Paul's (plan 412, F1b review, 2026-10-31).
+mode Tree
+selected 0
+guidance_row 0 from home, read-only
+footer_file could not edit guidance - it comes from home, read-only in this fork

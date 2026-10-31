@@ -545,9 +545,14 @@ module Burl
 
       # --- #525's CONTEXT GUIDANCE section ---------------------------
 
-      # The section's own rows: the `[ show ]` / `[ hide ]` button,
-      # then -- when the selected note has guided ancestors -- a
-      # `from above:` label and one row per ancestor.
+      # Plan 412's fork-opened frame, mark 3: the row above the button
+      # on a fork's top note, whose guidance is home's and read-only.
+      GUIDANCE_FROM_HOME_MARK = "from home, read-only"
+
+      # The section's own rows: on a fork's top note the from-home mark
+      # first, then the `[ show ]` / `[ hide ]` button, then -- when the
+      # selected note has guided ancestors -- a `from above:` label and
+      # one row per ancestor.
       #
       # **Outermost first**, which is `#ancestors`' own order and the
       # order the rules would apply in. Paul's amendment: the UI may
@@ -564,7 +569,8 @@ module Burl
         # chains off this section's height, so it ran before anything
         # drew and took the whole binary with it.
         return [] of String unless @body_note_id
-        rows = [guidance_shown? ? "[ hide ]" : "[ show ]"]
+        rows = guidance_from_home? ? [GUIDANCE_FROM_HOME_MARK] : [] of String
+        rows << (guidance_shown? ? "[ hide ]" : "[ show ]")
         ancestors = guidance_ancestors
         return rows if ancestors.empty?
         rows << "from above:"
@@ -573,19 +579,25 @@ module Burl
       end
 
       # Which of those rows is a link, and to which note. Nil for the
-      # button and the label.
+      # mark, the button and the label.
       #
       # One list, built the same way as the titles, so the row a click
       # resolves to and the row that was drawn cannot disagree -- the
       # rule `#body_text_top` enforces for the body pane, applied to a
       # list.
       def guidance_context_targets : Array(Int64?)
-        targets = [nil.as(Int64?)]
+        targets = [nil.as(Int64?)] * (guidance_button_row + 1)
         ancestors = guidance_ancestors
         return targets if ancestors.empty?
         targets << nil
         ancestors.each { |(id, _, _)| targets << id }
         targets
+      end
+
+      # The `[ show ]` / `[ hide ]` row's index: under the from-home
+      # mark when there is one.
+      def guidance_button_row : Int32
+        guidance_from_home? ? 1 : 0
       end
 
       def guidance_context_section : ContextSection
@@ -622,7 +634,7 @@ module Burl
       def handle_guidance_context_click(px : Int32, py : Int32) : Bool
         row = guidance_context_row_at(px, py)
         return false unless row
-        if row.zero?
+        if row == guidance_button_row
           toggle_guidance_box!
           return true
         end
@@ -1970,6 +1982,7 @@ module Burl
         @drawn_searches.clear
         @drawn_filters.clear
         @drawn_links_out.clear
+        @drawn_guidance_rows.clear
         @drawn_attachments.clear
         # Cleared here rather than in `#draw_tasks_section`, which the
         # early return below can skip entirely: a manifest still holding
@@ -2382,8 +2395,13 @@ module Burl
       # meaning.
       private def draw_guidance_context_section(x : Int32) : Nil
         top = context_guidance_top
-        titles = guidance_context_titles
-        draw_context_section(x, top, guidance_context_section, titles, "->")
+        # The from-home mark is a statement about this note, not a way
+        # to anywhere, so it is the one row drawn without the arrow, as
+        # the fork-opened frame draws it.
+        button = guidance_button_row
+        titles = guidance_context_titles.map_with_index { |title, i| i < button ? title : "->#{title}" }
+        draw_context_section(x, top, guidance_context_section, titles, "",
+          record: @drawn_guidance_rows)
         # The two shapes from the tree gutter, per ancestor row.
         #
         # **The same two shapes, drawn by the same helper**, because a
@@ -2393,11 +2411,11 @@ module Burl
         # is dimmed -- unaccepted guidance is entirely real.
         ancestors = guidance_ancestors
         return if ancestors.empty?
-        # Row 0 is the button and row 1 is `from above:`, so the first
-        # ancestor is the third row of the section and the header is
-        # one row above that. Built from the same list the titles are,
+        # The button, then `from above:`, so the first ancestor is two
+        # rows under the button and the header is one row above the
+        # section's first row. Built from the same list the titles are,
         # so a row added to one cannot fall out of step with the other.
-        first = top + ROW_HEIGHT * 3
+        first = top + ROW_HEIGHT * (3 + button)
         ancestors.each_with_index do |(_, _, accepted), i|
           y = first + i * ROW_HEIGHT - context_scroll_offset
           next unless context_band_visible?(y, ROW_HEIGHT)

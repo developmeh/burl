@@ -732,6 +732,18 @@ module Burl
         %(could not #{verb}#{SEPARATOR}"#{title}" is #{READ_ONLY})
       end
 
+      # Why a fork's guidance from home cannot be edited (plan 412, F1b),
+      # in Paul's words (F1b review, 2026-10-31). Shared by this footer
+      # line and the guidance box's own `GUIDANCE_NOT_SAVED_FROM_HOME`.
+      GUIDANCE_FROM_HOME_REASON = "it comes from home, #{READ_ONLY} in this fork"
+
+      # `could not edit guidance - it comes from home, read-only in this
+      # fork`: the guidance editor refused at its door on a fork's top
+      # note, in `#archived_refused`'s shape.
+      def self.guidance_from_home_refused : String
+        "could not edit guidance#{SEPARATOR}#{GUIDANCE_FROM_HOME_REASON}"
+      end
+
       # `could not create a note - nothing new goes inside the Archive`
       # (Paul, in burl, 2026-10-06: every new note inside the Archive is
       # refused). It names the section rather than the note under the

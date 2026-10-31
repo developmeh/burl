@@ -135,6 +135,12 @@ module Burl
         j.field "links_out" do
           j.array { @drawn_links_out.each { |t| j.string t } }
         end
+        # GUIDANCE's rows as drawn, on `links_out`'s contract: on a
+        # fork's top note the first is `from home, read-only` (plan 412,
+        # F1b), a mark only the frame's text could otherwise show.
+        j.field "guidance_rows" do
+          j.array { @drawn_guidance_rows.each { |t| j.string t } }
+        end
         # Plan 185 slice 3 (frames A7, C6): the ANNOTATIONS rows as drawn,
         # `| first words 3` and `| (line deleted) snapshot [x]`, and the
         # header button's label, `""` on a frame with none.

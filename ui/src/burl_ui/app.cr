@@ -1303,6 +1303,7 @@ module Burl
         @links_out = [] of Note
         @dangling_links = [] of DanglingLink
         @drawn_links_out = [] of String
+        @drawn_guidance_rows = [] of String
         # What `#navigate_back!` unwinds: note ids, pushed by every
         # link follow. Not a general undo of the selection -- arrowing
         # around the tree pushes nothing, because "back" after a *jump*
@@ -1604,6 +1605,7 @@ module Burl
         # `#refresh_dangling_links!`).
         @dangling_links = [] of DanglingLink
         @drawn_links_out.clear
+        @drawn_guidance_rows.clear
         # ...and the link-follow history, which is a list of note ids
         # from the file being closed. Not clearing it would make Alt+Left
         # in the newly-opened database jump to whatever note happens to
@@ -3104,6 +3106,7 @@ module Burl
         end
         @unaccepted_notes = unaccepted
         @guidance_ancestors = compute_guidance_ancestors
+        @guidance_from_home = compute_guidance_from_home
         refresh_guidance_view!
         @guidance_marks_key = key
       end
@@ -3260,6 +3263,22 @@ module Burl
           found << {note.id, note.title, accepted}
         end
         found
+      end
+
+      # Whether the selected note's guidance is a fork's guidance from
+      # home (plan 412, F1b): GUIDANCE marks it and the editor refuses
+      # it. Cached beside `@guidance_ancestors`, for that list's reason.
+      @guidance_from_home = false
+
+      def guidance_from_home? : Bool
+        @guidance_from_home
+      end
+
+      private def compute_guidance_from_home : Bool
+        return false unless @body_note_id
+        id = @tree.selected_row.try(&.item.id)
+        return false unless id
+        Burl::ReadOnly.from_home?(@db.db, id)
       end
 
       private def refresh_queued_conflicts : Nil
