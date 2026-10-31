@@ -617,12 +617,7 @@ module Burl
       private def pull_handoff? : Bool
         return false unless @pull_stage == "fetching" && @pull_done
         if failure = @pull_failed
-          # A link pull has no "related" answer to go back to -- it never
-          # ran the check a typed pull runs -- so it fails back to "ask",
-          # where the error sits under the link it is about and the
-          # fields are one keystroke away (#520 S2).
-          @pull_stage = @pull_via_link ? "ask" : "related"
-          @pull_error = failure
+          pull_failed_back!(failure)
           return false
         end
         return false unless destination = @pull_destination
@@ -630,9 +625,37 @@ module Burl
         # the network: the fetched file is a copy on this disk like any
         # other, and `#preview_copy!` is the same call the "Import from a
         # copy..." row makes.
+        #
+        # Rescued here, as that row's browser rescues it, because this runs
+        # from the frame loop, outside the action rescue: a fetched copy the
+        # drain refuses (a damaged store, #432; a note at home burl cannot
+        # read) ended burl-ui (REVIEW note 1024, I7; lane-pullrescue). The
+        # refusal says the File menu's line, under the panel.
+        #
+        # The open notebook's flush runs first, outside the rescue, so a
+        # failure writing it reaches the loop as it always did: a held
+        # lock gets the loop's own line, and a CORRUPT or IOERR still ends
+        # the process. Inside the rescue it would read as a fault of the
+        # fetched file (burl-support's break pass). `#preview_copy!`'s own
+        # flush then finds nothing to write.
         @pull_stage = "ask"
-        preview_copy!(destination)
+        flush_body! if @body_autosaver.dirty?
+        begin
+          preview_copy!(destination)
+        rescue ex
+          pull_failed_back!(could_not_use_text(destination, ex))
+          return false
+        end
         true
+      end
+
+      # A link pull has no "related" answer to go back to -- it never ran
+      # the check a typed pull runs -- so it fails back to "ask", where the
+      # error sits under the link it is about and the fields are one
+      # keystroke away (#520 S2).
+      private def pull_failed_back!(error : String) : Nil
+        @pull_stage = @pull_via_link ? "ask" : "related"
+        @pull_error = error
       end
     end
   end
