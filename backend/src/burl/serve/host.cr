@@ -774,7 +774,11 @@ module Burl
 
         begin
           result = @database.import_from!(spool_path)
-        rescue ex : Import::Refused
+        rescue ex : Import::Refused | Merkle::UnreadableNote
+          # A note here that this build cannot read refuses every drain,
+          # nothing written, and the line names it (Paul, 2026-10-31,
+          # "Refuse, naming the note"; plan 280, lane-unreadactions). It
+          # used to reach `#handle`'s 500, which names nothing.
           return refuse(context, 409, "the drain was refused: #{ex.message}")
         ensure
           File.delete(spool_path) if File.exists?(spool_path)

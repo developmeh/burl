@@ -149,7 +149,16 @@ module Burl
           io.flush
         rescue IO::Error
         end
-        say_refusal!(Footer.action_failed(name))
+        say_refusal!(action_failed_line(name, ex))
+      end
+
+      # A note burl cannot read is named with the sentence its selection
+      # shows (plan 280, lane-unreadactions): resolving its conflicts or
+      # accepting its guidance reaches its damaged object. Anything else
+      # points at stderr.
+      private def action_failed_line(name : String, ex : Exception) : String
+        return Footer.action_failed(name, ex.sentence) if ex.is_a?(Burl::Merkle::UnreadableNote)
+        Footer.action_failed(name)
       end
     end
   end

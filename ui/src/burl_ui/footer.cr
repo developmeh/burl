@@ -705,8 +705,13 @@ module Burl
       # the same name stderr's line and `BURL_UI_ACTION_LOG` carry, so the
       # footer says what to look for. Paul chose these words on note 936
       # (2026-10-30).
-      def self.action_failed(verb : String) : String
-        "#{verb} failed#{SEPARATOR}see stderr"
+      #
+      # `cause` replaces `see stderr` when the error can say what went
+      # wrong in a person's words: `accept-guidance failed - note 4
+      # "Parent" is stored in a form this burl cannot read` (plan 280,
+      # lane-unreadactions). stderr still gets its line.
+      def self.action_failed(verb : String, cause : String = "see stderr") : String
+        "#{verb} failed#{SEPARATOR}#{cause}"
       end
 
       # `#note_title_refused!`'s line: a title that held only control

@@ -394,9 +394,14 @@ module Burl
       # `ReadOnlyFolder` is them meeting a WAL notebook with no `-wal` in a
       # folder they cannot create one in, and `WalWithoutShm` one with a
       # `-wal` but no `-shm` there.
+      #
+      # `Merkle::UnreadableNote` is a note whose stored object this build
+      # cannot read, met by `conflicts`, `resolve`, `report`, `merge` or
+      # `guidance accept`. Its message names the note and says why (plan
+      # 280, lane-unreadactions); a backtrace would bury both.
 
 
-    rescue e : Import::Error | Fork::Error | Conflicts::Error | Database::NotFoundError | Database::AlreadyExistsError | Database::CheckpointBusy | Database::OpenBusy | WriteRefused | Serve::Client::Error | Serve::KnownHosts::Mismatch | Serve::HostKey::Error | Attachments::DigestMismatch | Socket::BindError | BadArgument | HotJournal | ReadOnlyFolder | WalWithoutShm
+    rescue e : Import::Error | Fork::Error | Conflicts::Error | Merkle::UnreadableNote | Database::NotFoundError | Database::AlreadyExistsError | Database::CheckpointBusy | Database::OpenBusy | WriteRefused | Serve::Client::Error | Serve::KnownHosts::Mismatch | Serve::HostKey::Error | Attachments::DigestMismatch | Socket::BindError | BadArgument | HotJournal | ReadOnlyFolder | WalWithoutShm
       stderr.puts "burl-backend: #{refusal_line(e)}"
       REFUSED
     end
@@ -1195,7 +1200,9 @@ module Burl
           # Plan 280 (lane-unreadname): each note whose live object does
           # not parse, named by its row and by the sentence burl-ui's
           # footer and burl-mcp say. Always emitted, empty in the ordinary
-          # case, on `body_mismatches`' "checked, none" reason.
+          # case, on `body_mismatches`' "checked, none" reason. A live
+          # object in an older or a newer note tag is listed too, and
+          # `form` says which of the three it is (lane-unreadactions).
           json.field "unreadable_notes" do
             json.array do
               stats.unreadable_notes.each do |row|
@@ -1204,6 +1211,7 @@ module Burl
                   json.field "title", row.title
                   json.field "message", row.message
                   json.field "reason", row.reason
+                  json.field "form", row.form.to_json_value
                 end
               end
             end

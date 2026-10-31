@@ -1644,11 +1644,15 @@ module Burl
           end
         rescue ex
           # A busy file says what the approved frame P2 says (plan note
-          # 284), in the panel the person is looking at.
+          # 284), in the panel the person is looking at. A drain refused for
+          # a note here that burl cannot read names it with the selection's
+          # sentence, without the parse's reason (plan 280,
+          # lane-unreadactions).
+          cause = ex.is_a?(Burl::Merkle::UnreadableNote) ? ex.sentence : ex.message
           @browse_error = if open_busy?(ex)
                             open_failure_text(path, ex)
                           else
-                            "could not use #{File.basename(path)}: #{ex.message}"
+                            "could not use #{File.basename(path)}: #{cause}"
                           end
         end
       end

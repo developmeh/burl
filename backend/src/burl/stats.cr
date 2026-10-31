@@ -149,7 +149,13 @@ module Burl
     # Read off `#body_mismatches`' `Unreadable` rows, so it costs a
     # second parse only for a note already found damaged. Before this,
     # one such note made `burl-backend stats` an unhandled exception.
-    record UnreadableNote, note_id : Int64, title : String, message : String, reason : String
+    #
+    # A live object in an older or a newer note tag is listed too, with
+    # `form` saying which and the sentence saying so (Paul, 2026-10-31:
+    # "Name older/newer"; lane-unreadactions). Before that, stats exited 1
+    # on one.
+    record UnreadableNote, note_id : Int64, title : String, message : String, reason : String,
+      form : Merkle::NoteForm
     getter unreadable_notes : Array(UnreadableNote)
 
     def initialize(@path, @schema_version, @file_bytes, @page_size, @page_count,
@@ -228,9 +234,9 @@ module Burl
                                          mismatches : Array(Merkle::BodyMismatch)) : Array(UnreadableNote)
       mismatches.select(&.unreadable?).compact_map do |row|
         hash = row.hash || next
-        reason = database.merkle.unreadable_note_reason(hash) || next
+        form, reason = database.merkle.unreadable_note_form(hash) || next
         title = database.db.query_one?("SELECT title FROM notes WHERE id = ?", row.note_id, as: String) || next
-        UnreadableNote.new(row.note_id, title, Merkle.unreadable_note_sentence(row.note_id, title), reason)
+        UnreadableNote.new(row.note_id, title, Merkle.unreadable_note_sentence(row.note_id, title, form), reason, form)
       end
     end
 
