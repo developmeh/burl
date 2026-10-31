@@ -150,7 +150,10 @@ arch_population "lines in the mcp tool sections" "$work/mcp-lines"
 #
 # 11 since ADR-0052 added `tools/annotations.cr` (burl_annotation_list),
 # a deliberate new section; Paul approved the count on 2026-10-06.
-layering_rule3_standing "$mcp_root/tools" "$work/mcp-lines" 11 || exit 2
+# 12 since plan 1009's TABLE-MCP added `tools/tables.cr` (burl_table_read,
+# burl_table_set_cell, burl_table_add_row); Paul approved the count on
+# 2026-10-31 (question prompt, relayed by burl-coordinator): "Raise to 12".
+layering_rule3_standing "$mcp_root/tools" "$work/mcp-lines" 12 || exit 2
 
 
 layering_rule3_violations "$work/mcp-lines" "$work/rule3" "$root"
