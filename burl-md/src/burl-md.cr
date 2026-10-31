@@ -5,6 +5,7 @@ require "./burl-md/answer"
 require "./burl-md/compose"
 require "./burl-md/table_source"
 require "./burl-md/table"
+require "./burl-md/board"
 
 # burl's markdown extensions as grammar and model (plan 308). The first
 # is the question:

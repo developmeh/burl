@@ -105,7 +105,7 @@ module BurlMd
   module Tables
     def self.read(body : String) : Array(Table)
       lines = body.split('\n')
-      line_of = line_map(body)
+      line_of = Doc.line_map(body)
       tables = [] of Table
       Doc.with_tree(body) do |root|
         Doc.children(root) do |node|
@@ -184,33 +184,6 @@ module BurlMd
       return cells unless cells.empty?
       text = raw.strip
       text.empty? ? cells : [text]
-    end
-
-    # cmark's line numbers as indexes into `body.split('\n')`. They
-    # differ when the body holds a lone carriage return: the CommonMark
-    # spec ends a line at LF, CR or CRLF, so cmark counts one more line
-    # for each lone CR, and a burl line (a block) does not. Element *n*
-    # is the burl line cmark's 0-based line *n* is in.
-    private def self.line_map(body : String) : Array(Int32)
-      map = [0]
-      burl = 0
-      bytes = body.to_slice
-      i = 0
-      while i < bytes.size
-        case bytes[i]
-        when '\n'.ord
-          burl += 1
-          map << burl
-        when '\r'.ord
-          if bytes[i + 1]? == '\n'.ord
-            i += 1
-            burl += 1
-          end
-          map << burl
-        end
-        i += 1
-      end
-      map
     end
 
     # The line a new last row is: one cell per column, the ones not
