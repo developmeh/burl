@@ -5,6 +5,7 @@ require "./conflicts"
 require "./notes"
 require "./tasks"
 require "./stats"
+require "./drain_audit"
 # One of two places the serve tree is pulled in -- `ui/src/burl_ui/
 # app_serve.cr` is the other, since #394 -- and `src/burl.cr`, what
 # `ui/`'s shard depends on, still deliberately does not: the listening
@@ -149,6 +150,8 @@ module Burl
     REFUSED = 1
     # Succeeded, and conflicts are waiting for a person.
     CONFLICTS = 2
+    # audit-drains found a note a past drain deleted that neither side had.
+    LOST = 3
 
     USAGE = <<-TEXT
       usage: burl-backend (create|open) PATH
@@ -159,6 +162,7 @@ module Burl
              burl-backend guidance PATH NOTE (enable|disable)
              burl-backend copies PATH
              burl-backend forget PATH COPY_ID
+             burl-backend audit-drains PATH
              burl-backend stats PATH
              burl-backend tasks PATH [--note=ID] [--project=NAME] [--context=NAME]
                                      [--done=true|false] [--due-before=YYYY-MM-DD]
@@ -230,6 +234,14 @@ module Burl
       it never applies one. Applying is `merge PATH DESTINATION`, a verb
       that takes a local file and knows nothing about a network.
 
+      audit-drains reads PATH and changes nothing. For every drain PATH
+      recorded, it names the notes that were in PATH before the drain and in
+      the copy, and were gone after it: notes no correct drain deletes. It
+      says whether each one's text is still kept, and which drains it cannot
+      check because their trees have been compacted away. When only the
+      tree after a drain is gone, it lists the notes both sides had that are
+      not in PATH now, which the drain or a later delete removed.
+
       absent lists the attachments a stripped export left handles for and
       contacts nothing. rehydrate asks that host for each of those hashes
       and writes back only bytes that hash to the handle already in PATH;
@@ -239,6 +251,8 @@ module Burl
       --resume=false, which discards what is parked and starts over.
 
       exit: 0 nothing waiting, 1 refused (nothing written), 2 conflicts waiting
+      audit-drains exits 3 when it finds a lost note, or a drain whose
+      merged tree is gone and whose notes may have been lost.
       TEXT
 
     # The whole program, minus the process. `argv` is `ARGV` — without
@@ -270,9 +284,8 @@ module Burl
       when "resolve"
         return usage(stderr) unless rest.size == 3
         resolve(rest[0], rest[1], rest[2], stdout, stderr)
-      when "copies"
-        return usage(stderr) unless rest.size == 1
-        copies(rest[0], stdout)
+      when "copies"       then copies(rest, stdout, stderr)
+      when "audit-drains" then audit_drains(rest, stdout, stderr)
       when "forget"
         return usage(stderr) unless rest.size == 2
         forget(rest[0], rest[1], stdout, stderr)
@@ -715,7 +728,9 @@ module Burl
     # waiting for a person the way a queued conflict is. It is a fact
     # about the file, and a script that lists copies is asking a
     # question, not checking a gate.
-    private def self.copies(path : String, stdout : IO) : Int32
+    private def self.copies(rest : Array(String), stdout : IO, stderr : IO) : Int32
+      return usage(stderr) unless rest.size == 1
+      path = rest[0]
       with_database(path) do |db|
         rows = db.published_copies
         if rows.empty?
@@ -759,6 +774,58 @@ module Burl
         stdout.puts "forgot #{copy_id}; nothing here holds its fork tree, " \
                     "and draining that copy refuses once this database moves on"
         OK
+      end
+    end
+
+    # The notes past drains deleted that neither side had deleted (BUG
+    # MERKLEORPHAN, plan 280). Opened with `.with_source`, read-only, so a
+    # notebook somebody is worried about is never written by the check.
+    # One line per drain, then one per lost note under it, then a count.
+    private def self.audit_drains(rest : Array(String), stdout : IO, stderr : IO) : Int32
+      return usage(stderr) unless rest.size == 1
+      with_source(rest[0]) do |db|
+        findings = DrainAudit.run(db)
+        findings.each do |finding|
+          head = "drain #{finding.import_id[0, 8]}  #{finding.started_at}  copy #{short(finding.copy_id)}"
+          case finding.state
+          in .clean?
+            stdout.puts "#{head}  clean"
+          in .unfinished?
+            stdout.puts "#{head}  never finished; nothing to check"
+          in .unknown?
+            stdout.puts "#{head}  cannot be checked: #{trees_gone(finding.missing)}"
+          in .suspect?
+            stdout.puts "#{head}  #{trees_gone(finding.missing)}; " \
+                        "#{finding.lost.size} note(s) both sides had are not in the notebook now, " \
+                        "deleted by the drain or since"
+            audit_lines(finding, stdout)
+          in .lossy?
+            stdout.puts "#{head}  lost #{finding.lost.size} note(s)"
+            audit_lines(finding, stdout)
+          end
+        end
+        counts = findings.group_by(&.state).transform_values(&.size)
+        suspect = findings.count { |f| f.state.suspect? && !f.lost.empty? }
+        stdout.puts "#{findings.size} drain(s): #{counts[DrainAudit::State::Lossy]? || 0} with lost notes, " \
+                    "#{suspect} that may have, " \
+                    "#{counts[DrainAudit::State::Clean]? || 0} clean, " \
+                    "#{(counts[DrainAudit::State::Suspect]? || 0) - suspect} partly checked with nothing missing, " \
+                    "#{counts[DrainAudit::State::Unknown]? || 0} cannot be checked, " \
+                    "#{counts[DrainAudit::State::Unfinished]? || 0} never finished"
+        counts.has_key?(DrainAudit::State::Lossy) || suspect > 0 ? LOST : OK
+      end
+    end
+
+    private def self.trees_gone(missing : Array(String)) : String
+      names = missing.size > 1 ? "#{missing[0..-2].join(", ")} and #{missing.last}" : missing.first
+      "the #{names} #{missing.size > 1 ? "trees are" : "tree is"} no longer kept"
+    end
+
+    private def self.audit_lines(finding : DrainAudit::Finding, stdout : IO) : Nil
+      finding.lost.each do |lost|
+        kept = lost.text ? "text kept in the tree before the drain" : "text no longer kept"
+        here = lost.at_home ? "back in the notebook now" : "not in the notebook now"
+        stdout.puts "  #{lost.stable_id}  #{one_line(lost.title).inspect}  #{kept}; #{here}"
       end
     end
 

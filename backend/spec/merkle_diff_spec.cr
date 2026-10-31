@@ -299,6 +299,59 @@ describe Burl::Merkle::Diff do
     end
   end
 
+  # The note is unmatched at its own level on both sides (top level in
+  # base, under a new note in other), so it pairs up only after both sides
+  # have been expanded -- and expanding base put its children among the
+  # unmatched too. Plan 412, F2: a fork's base has the forked note at the
+  # top, and home has it under its real parent, so every fork drains
+  # through this shape.
+  it "reports nothing about the children of a note found only by expanding" do
+    with_two_dbs do |base, other|
+      seed(base)
+      seed(other)
+      wrapper = other.create(nil, "Wrapper")
+      other.move(1_i64, wrapper.id, other.next_sort_key(wrapper.id))
+
+      changes = Burl::Merkle::Diff.between(base.merkle, other.merkle)
+      changes.map { |c| {c.kind, c.stable_id} }.sort_by(&.to_s)
+        .should eq([{Burl::Merkle::Diff::Kind::Added, wrapper.stable_id},
+                    {Burl::Merkle::Diff::Kind::Modified, "1" * 32}].sort_by(&.to_s))
+    end
+  end
+
+  it "reports a child edited under a note found only by expanding once, as Modified" do
+    with_two_dbs do |base, other|
+      seed(base)
+      seed(other)
+      wrapper = other.create(nil, "Wrapper")
+      other.move(1_i64, wrapper.id, other.next_sort_key(wrapper.id))
+      other.set_body(4_i64, "deeper")
+
+      changes = Burl::Merkle::Diff.between(base.merkle, other.merkle)
+      deep = changes.select { |c| c.stable_id == "4" * 32 }
+      deep.map(&.kind).should eq([Burl::Merkle::Diff::Kind::Modified])
+      changes.none?(&.kind.removed?).should be_true
+    end
+  end
+
+  # The other direction: Beta leaves Root for the top level and Root is
+  # deleted, so Beta pairs only after expanding, and expanding *other*
+  # put Beta's child among the unmatched there, as Added. A drain shrugs
+  # an Added off for a note home has (`Import::Pass#create` returns the
+  # row it finds), so this is asserted on the diff.
+  it "reports nothing about the children of a note moved out of a deleted parent" do
+    with_two_dbs do |base, other|
+      seed(base)
+      seed(other)
+      other.move(3_i64, nil, other.next_sort_key(nil))
+      other.delete(1_i64)
+
+      changes = Burl::Merkle::Diff.between(base.merkle, other.merkle)
+      changes.none?(&.kind.added?).should be_true
+      changes.map(&.stable_id).should_not contain("4" * 32)
+    end
+  end
+
   it "compares a fork point against the tree that grew out of it" do
     # The three-way merge base, without a second store to keep it in: the
     # pinned tree *is* the base, and diffing the live root against it is
