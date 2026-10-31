@@ -7,7 +7,7 @@ require "./oracle_geometry"
 # vocabulary: its oracle `When`s and every line of *Then, for the
 # oracle*. They drive `../../oracle.sh`, which runs the reference
 # implementation; `../oracle_features.cr` is the runner, and
-# `checks.plantuml-oracle` is the only check that loads either file
+# `plantumlChecks.plantuml-oracle` is the only check that loads either file
 # (plan 193, decision D: the `@oracle` check may depend on the nix
 # plantuml binary, and nothing else may).
 #

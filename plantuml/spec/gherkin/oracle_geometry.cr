@@ -138,7 +138,7 @@ class OracleGeometry < GeometrySteps::Geometry
   # A text's drawn width: its `textLength`, which 1.2026.8 leaves off a
   # one-character text (`A`, `x`; measured 2026-10-11, and `svg_geometry.cr`
   # skips it there for the same reason). Such a text is one glyph's
-  # advance, so it is read off the width tables, which `checks.plantuml-
+  # advance, so it is read off the width tables, which `plantumlChecks.plantuml-
   # oracle` holds to the fonts the oracle measures with (decision E).
   def self.text_length(t : OracleSvg::Node, fm : PlantUML::Render::TextMeasure) : Float64
     return t.f("textLength") if t["textLength"]?

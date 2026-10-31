@@ -5,7 +5,7 @@ require "spec"
 #
 # The pending count alone does not say how much of the spec is done:
 # most pending examples are pending by design -- an `@oracle` scenario
-# runs in `checks.plantuml-oracle`, a transcript that records no utxt
+# runs in `plantumlChecks.plantuml-oracle`, a transcript that records no utxt
 # picture has nothing to compare -- and only a few are work. So every
 # pending example is put in exactly one kind below, the kinds are
 # printed one per line after the summary, and their sum is checked
@@ -30,7 +30,7 @@ module PendingTally
   # exact text its runner produces, so a reworded reason fails loudly
   # rather than drifting into a neighbouring kind.
   KINDS = [
-    Kind.new("@oracle: runs in checks.plantuml-oracle, not here",
+    Kind.new("@oracle: runs in plantumlChecks.plantuml-oracle, not here",
       /\(@oracle\)\z/),
     Kind.new("@unmeasured: needs a measurement, not code",
       /\(@unmeasured\)\z/),

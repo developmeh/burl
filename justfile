@@ -183,8 +183,9 @@ default:
 #    run where every scenario passed. A flag that can turn a green
 #    check red is not a way to read a number off it.
 
-# Everything, gated: refuse on untracked files, nix flake check, print the counts.
-check:
+# Gated: refuse on untracked files, show what each component would build, build it, print the counts.
+# `just check` is the lane check and the merge gate; `just check ui backend` runs only those components.
+check *COMPONENTS:
     #!/usr/bin/env bash
     set -uo pipefail
     cd "{{ justfile_directory() }}"
@@ -205,8 +206,56 @@ check:
       exit 1
     fi
 
+    # Every check is in one component of nix/check-components.tsv, which
+    # checks.burl-check-components proves. PlantUML's checks live in
+    # legacyPackages.<system>.plantumlChecks, outside `checks`, so
+    # `nix flake check` never builds them; this recipe builds them when
+    # the dry run below says they changed (plan 281, CHECKSPLIT).
+    tsv=nix/check-components.tsv
+    all_components="$(sed -n 's/^# components: //p' "$tsv")"
+    system="$(nix eval --raw --impure --expr builtins.currentSystem 2>/dev/null)"
+    attr_of() {
+      if [ "$2" = plantuml ]; then printf '.#plantumlChecks.%s' "$1"
+      else printf '.#checks.%s.%s' "$system" "$1"; fi
+    }
+    checks_of() {
+      grep -v '^#' "$tsv" | while IFS=$'\t' read -r n comp; do
+        [ "$comp" = "$1" ] && printf '%s\n' "$n"
+      done
+    }
+    requested=({{ COMPONENTS }})
+    for c in "${requested[@]}"; do
+      case " $all_components " in
+        *" $c "*) ;;
+        *) echo "no component named '$c'.  The components are: $all_components" >&2; exit 2 ;;
+      esac
+    done
+    if [ "${#requested[@]}" -gt 0 ]; then shown=("${requested[@]}"); else read -ra shown <<<"$all_components"; fi
+
+    # What runs is what changed, and nix decides it: a derivation whose
+    # inputs are unchanged is already in the store and is not rebuilt, so
+    # an untouched component costs nothing (Paul, 2026-10-31: "full check
+    # is not needed on merge if we didnt touch it dont test it"). This
+    # table shows that selection before anything builds. A dry run that
+    # fails to evaluate prints FAILED, never 0: a 0 there would read as
+    # "untouched" (plan 281, CHECKSPLIT).
+    echo "to build, by component (nix's dry run; 0 = untouched, already in the store):"
+    declare -A to_build
+    for c in "${shown[@]}"; do
+      targets=()
+      while read -r n; do targets+=("$(attr_of "$n" "$c")"); done < <(checks_of "$c")
+      if dry="$(nix build --dry-run --no-link "${targets[@]}" 2>&1)"; then
+        to_build[$c]="$(printf '%s\n' "$dry" | grep -cE '^ +/nix/store/[^ ]+\.drv$')"
+        printf '  %-9s %4s\n' "$c" "${to_build[$c]}"
+      else
+        to_build[$c]=FAILED
+        printf '  %-9s %4s   the dry run did not evaluate; the build below says why\n' "$c" FAILED
+      fi
+    done
+    echo
+
     log="$(mktemp -t burl-flake-check-XXXXXXXX.log)"
-    echo "nix flake check  ->  $log"
+    echo "logs  ->  $log"
     echo "(minutes, and CPU-hungry; another worktree running the same thing"
     echo " shares the store and doubles the wall clock, not the work)"
     # Printed here because this is the moment somebody is about to spend
@@ -230,10 +279,84 @@ check:
     [ -n "$cores" ] && limits+=(--cores "$cores")
     echo "limits: ${limits[*]:-none, so nix.conf max-jobs and cores}"
 
+    # With no argument, the burl set runs as `nix flake check`, which also
+    # evaluates every other flake output, and PlantUML's set is built only
+    # when its dry run above was not 0. Named components are built with
+    # `nix build`. Either way, `built` holds the checks `nix build` is run
+    # on, which its verdict below names.
+    comp_of() { grep -v '^#' "$tsv" | awk -F'\t' -v n="$1" '$1 == n { print $2 }'; }
+    flake=0
+    built=()
+    if [ "${#requested[@]}" -eq 0 ]; then
+      flake=1
+      if [ "${to_build[plantuml]}" = 0 ]; then
+        echo "plantuml: 0 to build, skipped"
+      else
+        while read -r n; do built+=("$n"); done < <(checks_of plantuml)
+      fi
+    else
+      for c in "${requested[@]}"; do
+        while read -r n; do built+=("$n"); done < <(checks_of "$c")
+      done
+    fi
+
     # No pipe. The status below is nix's; with `| tee` it would be
     # tee's, which is 0 essentially always.
-    nix flake check --keep-going --print-build-logs "${limits[@]}" >"$log" 2>&1
-    status=$?
+    status=0
+    if [ "$flake" = 1 ]; then
+      nix flake check --keep-going --print-build-logs "${limits[@]}" >"$log" 2>&1
+      status=$?
+    fi
+    bstatus=0
+    blog="${log%.log}-build.log"
+    if [ "${#built[@]}" -gt 0 ]; then
+      targets=()
+      for n in "${built[@]}"; do targets+=("$(attr_of "$n" "$(comp_of "$n")")"); done
+      nix build --no-link --keep-going --print-build-logs "${limits[@]}" "${targets[@]}" >"$blog" 2>&1
+      bstatus=$?
+    fi
+
+    if [ "$bstatus" -ne 0 ]; then
+      # `nix build` names derivations, never flake attributes (measured on
+      # nix 2.34.8: `error: Cannot build '<drv>'.`), so each failing
+      # derivation is matched to the check whose drvPath it is. One that
+      # matches no check is a dependency of one, and is named as that.
+      for n in "${built[@]}"; do
+        printf '%s\t%s\n' "$(nix eval --raw "$(attr_of "$n" "$(comp_of "$n")").drvPath" 2>/dev/null)" "$n"
+      done >"$blog.drvs"
+      failed_drvs="$(grep -oE "^error: Cannot build '/nix/store/[^']+\.drv'" "$blog" \
+        | sed -E "s|^error: Cannot build '||; s|'$||" | sort -u)"
+      if [ -n "$failed_drvs" ]; then
+        echo "--- every check that failed in the nix build (--keep-going, so this is all of them) ---"
+        for d in $failed_drvs; do
+          # Two checks can be one derivation, so this can name several.
+          n="$(awk -F'\t' -v d="$d" '$1 == d { print "    " $2 }' "$blog.drvs")"
+          if [ -n "$n" ]; then echo "$n"; else echo "    a dependency: $(basename "$d" | sed -E 's/^[a-z0-9]{32}-//; s/\.drv$//')"; fi
+        done
+      else
+        # As for `nix flake check` below: an empty list from a red run is
+        # the pattern gone stale, never "nothing failed".
+        echo "--- WHICH checks failed could NOT be determined ---"
+        echo "    nix build exited $bstatus and no line matched; the names are in the log:"
+        echo
+        echo "        grep -n '^error:' $blog"
+        # The usual cause is an evaluation error. nix build evaluates every
+        # target before it builds any, and --keep-going does not cover
+        # evaluation, so nothing was built: a component whose own checks
+        # are fine has no verdict either (measured by burl-support on nix
+        # 2.34.8: one eval break under mod left repo's 2 unbuilt).
+        echo
+        echo "--- components with NO verdict (most likely an evaluation error stopped nix build before it built any) ---"
+        for n in "${built[@]}"; do comp_of "$n"; done | awk '!seen[$0]++ { print "    " $0 }'
+      fi
+      echo
+      echo "--- last 40 lines of $blog ---"
+      tail -n 40 "$blog"
+      echo
+      echo "nix build FAILED (exit $bstatus).  Full log: $blog"
+      [ "$status" -eq 0 ] && exit "$bstatus"
+      echo
+    fi
 
     if [ "$status" -ne 0 ]; then
       # Both phrasings, anchored to the start of a line (#524).
@@ -325,14 +448,19 @@ check:
       exit "$status"
     fi
 
-    echo "nix flake check: exit 0"
-    # Before the header, not after: these two print nix's "Git tree is
-    # dirty" warning on stderr, and a warning landing in the middle of a
-    # table of numbers looks like it is about one of them.
-    system="$(nix eval --raw --impure --expr builtins.currentSystem)"
-    names="$(nix eval --raw --apply \
-      'cs: builtins.concatStringsSep "\n" (builtins.attrNames cs)' \
-      ".#checks.$system")"
+    [ "$bstatus" -ne 0 ] && exit "$bstatus"
+    [ "$flake" = 1 ] && echo "nix flake check: exit 0"
+    [ "${#built[@]}" -gt 0 ] && echo "nix build of ${#built[@]} check(s): exit 0"
+    # Before the header, not after: this prints nix's "Git tree is dirty"
+    # warning on stderr, and a warning landing in the middle of a table of
+    # numbers looks like it is about one of them.
+    names=""
+    if [ "$flake" = 1 ]; then
+      names="$(nix eval --raw --apply \
+        'cs: builtins.concatStringsSep "\n" (builtins.attrNames cs)' \
+        ".#checks.$system")"
+    fi
+    names="$(printf '%s\n' $names "${built[@]}")"
 
     echo
     echo "counts, read out of each check's own build log (nix log), not remembered:"
@@ -348,7 +476,7 @@ check:
       # nothing (`burl-docs`, `burl-macos-bundle`) has an empty log,
       # which is a different fact and falls through to the last branch
       # below.
-      if ! body="$(nix log ".#checks.$system.$name" 2>/dev/null)"; then
+      if ! body="$(nix log "$(attr_of "$name" "$(comp_of "$name")")" 2>/dev/null)"; then
         printf '  %-22s  no build log in this store -- substituted, or collected\n' "$name"
         unreadable=$(( unreadable + 1 ))
         continue
@@ -426,7 +554,7 @@ check:
     # so per check -- but it used to add up whatever it could read and
     # print the result under "put these in a commit message", which is
     # how a real run reported 850 for a tree whose true count was 1123.
-    # The verdict is unaffected: flake check exited 0, so every check
+    # The verdict is unaffected: the build exited 0, so every check
     # passed. What went missing is the counts, not the result.
     if [ "$unreadable" -gt 0 ]; then
       echo "  total: $total_examples examples, $total_failures failures   <-- INCOMPLETE"
@@ -434,7 +562,7 @@ check:
       echo "$unreadable check(s) above had no readable build log, so that total is a"
       echo "PARTIAL SUM.  Do not quote it, and do not put it in a commit message."
       echo
-      echo "nix flake check still exited 0, so every check genuinely passed -- a"
+      echo "The build still exited 0, so every check genuinely passed -- a"
       echo "missing log says something about this store, not about the tree."
       echo "To get real numbers, make the suites run here rather than be reused:"
       echo

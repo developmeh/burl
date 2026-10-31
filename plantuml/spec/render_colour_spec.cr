@@ -399,7 +399,7 @@ end
 # oracle's geometry is the shard's, byte for byte, its `<?plantuml ...?>`
 # instructions cut; where a destroy or an else follows 1.2026.8 (ruling
 # I), paint for paint, element by element, titles and background
-# included. The top-level ones are also the PDF's: `checks.plantuml-pdf-
+# included. The top-level ones are also the PDF's: `plantumlChecks.plantuml-pdf-
 # raster` rasterises each against its SVG.
 describe "the shard's SVG under 07's cosmetic skinparams" do
   {

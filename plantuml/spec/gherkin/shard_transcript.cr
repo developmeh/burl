@@ -6,7 +6,7 @@ require "../../src/plantuml"
 # oracle. `../txt_transcripts_spec.cr` matches every one;
 # `shard_steps.cr`'s `the shard's output matches transcript` matches one
 # transcript's. Neither loads `oracle_transcript.cr`, which only
-# `checks.plantuml-oracle` may (plan 193, decision D).
+# `plantumlChecks.plantuml-oracle` may (plan 193, decision D).
 #
 # A transcript is the block that opens with `## T<n>` (or `###`, `####`)
 # or a bold `**T<n>**` / `**<n>**` paragraph, up to the next one. Its

@@ -369,7 +369,7 @@ oracle's to three decimals.
 
 ### T13. The shaper against `hb-shape` 13.2.1
 
-`shape-check.sh` (`checks.plantuml-shape`) over `spec/fixtures/shape/`:
+`shape-check.sh` (`plantumlChecks.plantuml-shape`) over `spec/fixtures/shape/`:
 1,500 lines each of Latin, Greek, Cyrillic and common bases (regular), and
 Latin and Cyrillic (italic). Each base takes up to three marks from every
 mark Noto Sans maps. **9,000 lines, 0 differ.** The control, `hb-shape`
@@ -430,7 +430,7 @@ the raster checks (8x, against resvg and the shard's own PDF), which
 judge the four `marks-*` fixtures with the rest. The gate-off case is not
 one of them, because resvg shapes those marks and Java does not (Q1,
 below). It is `spec/fixtures/oracle-png/marks-gate-off.puml`, judged
-against 1.2026.8's own PNG alone by `checks.plantuml-oracle-png`
+against 1.2026.8's own PNG alone by `plantumlChecks.plantuml-oracle-png`
 (`oracle-png-check.sh`), with the instrument above. A page may differ
 from the oracle by at most 0.05 points more than its mark-free twin does.
 Two controls must fail that limit. One is the 1 px shift. The other is
@@ -465,7 +465,7 @@ removed: the SVG with S11 is byte-identical to `1564d980`'s in 300 of 300.
 | PDF fonts | Helvetica, `Cp1252` (S9) | Noto Sans embedded, glyphs placed as the PNG places them | ruling M (2026-10-04); the PNG self-check (2026-10-11) |
 | Glyph pixels | snapped to whole pixels (S8) | placed exactly | a raster effect: the positions match (T14, T15) |
 | Combining marks in PDF/PNG | S3-S7 | drawn as 1.2026.8's PNG draws them; refused by name where S13 says | slice C (Paul, 2026-10-12: "shape them from the font's tables") |
-| A mark Java leaves unshaped (no trigger in its run) | at the pen (S3) | at the pen | coordinator, 2026-10-15 (Q1 (a)): match 1.2026.8. It is judged against the oracle's own PNG (`spec/fixtures/oracle-png/`, `checks.plantuml-oracle-png`), never resvg, which shapes it |
+| A mark Java leaves unshaped (no trigger in its run) | at the pen (S3) | at the pen | coordinator, 2026-10-15 (Q1 (a)): match 1.2026.8. It is judged against the oracle's own PNG (`spec/fixtures/oracle-png/`, `plantumlChecks.plantuml-oracle-png`), never resvg, which shapes it |
 
 ## Open questions
 

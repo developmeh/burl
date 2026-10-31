@@ -7,9 +7,9 @@ require "./gherkin/oracle_render"
 # The Gherkin features in `../features/`, run against the oracle.
 #
 # **Not a `_spec.cr` file, on purpose.** A bare `crystal spec` -- and so
-# `checks.plantuml-spec` -- never loads it, so the parser suite stays
+# `plantumlChecks.plantuml-spec` -- never loads it, so the parser suite stays
 # free of the plantuml binary and keeps reporting the oracle scenarios
-# as pending. `checks.plantuml-oracle` runs this file alone:
+# as pending. `plantumlChecks.plantuml-oracle` runs this file alone:
 #
 #     crystal spec spec/oracle_features.cr
 #

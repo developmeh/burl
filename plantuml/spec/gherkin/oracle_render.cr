@@ -2,7 +2,7 @@ require "../../src/plantuml/render"
 require "./oracle_steps"
 
 # The shard's renderer against the oracle (plan 318, decision F). Only
-# `checks.plantuml-oracle` loads this file, through
+# `plantumlChecks.plantuml-oracle` loads this file, through
 # `../oracle_features.cr`: it needs the oracle's SVG.
 module OracleRender
   # Equal to three decimals (decision G), as closely as the picture oracle

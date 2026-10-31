@@ -10,7 +10,7 @@ require "../src/plantuml/cli"
 # in Crystal with stored deflate (Paul, 2026-10-04, ruling L: "Pure-
 # Crystal rasteriser"). These read the file back with Crystal's own zlib
 # and CRC, a decoder the shard does not link, so a writer bug cannot hide
-# behind the same code reading it; `checks.plantuml-png-raster` compares
+# behind the same code reading it; `plantumlChecks.plantuml-png-raster` compares
 # the pixels with an SVG rasteriser.
 module PNGSpec
   P02 = "@startuml\n!pragma teoz true\nAlice -> Bob : hello\n@enduml\n"

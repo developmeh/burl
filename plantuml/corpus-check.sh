@@ -10,7 +10,7 @@
 # with no thought for this shard cannot have been fitted to it.
 #
 # The corpus lives outside the shard, so it is passed in rather than
-# reached for. `checks.plantuml-corpus` hands over a store path; by hand
+# reached for. `plantumlChecks.plantuml-corpus` hands over a store path; by hand
 # the default is the tree in this checkout.
 set -uo pipefail
 cd "$(dirname "$0")"

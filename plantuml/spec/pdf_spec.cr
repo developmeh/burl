@@ -8,7 +8,7 @@ require "../src/plantuml/cli"
 # (Paul, 2026-10-04, ruling M: "Own layout, Noto embedded"; 2026-10-05:
 # "Commit generated data"). No PlantUML the flake runs makes a PDF
 # (1.2026.3 refuses `-tpdf`), so these read the file back for what it
-# must say; `checks.plantuml-pdf` adds qpdf, pdftotext and a raster
+# must say; `plantumlChecks.plantuml-pdf` adds qpdf, pdftotext and a raster
 # comparison against the SVG.
 module PDFSpec
   P02 = "@startuml\n!pragma teoz true\nAlice -> Bob : hello\n@enduml\n"
