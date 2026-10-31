@@ -289,19 +289,41 @@ describe "importing a fork back (plan 412, F2)" do
 
   # The control for deleting the forked note: an edit home made to it
   # still beats the fork's deletion of it (item 5, "unless home edited it
-  # meanwhile"). Its children home left alone go, as they would from a
-  # copy; this is the copies' rule, not the half-delete.
-  it "control: keeps the forked note when home edited it, as a copy's drain would" do
+  # meanwhile"). Its children stay with it, as they would from a copy: a
+  # folder one side deleted and the other edited comes back whole (Paul,
+  # 2026-10-31, "Whole folder comes back"; BUG RESURRECTSUBTREE).
+  it "control: keeps the forked note and its children when home edited it, as a copy's drain would" do
     with_fork do |home, fork, fork_path|
       edit(home, "Plan", "plan line, edited at home")
       Burl::Notes.new(fork.db).delete(note_titled(fork, "Plan").id)
       save_both(home, fork)
 
-      home.import_report(fork_path).notes.map { |c| {c.kind, c.title} }.sort
-        .should eq([{"deleted", "Plan child"}, {"deleted", "Second child"}])
+      report = home.import_report(fork_path)
+      report.notes.select(&.kind.==("deleted")).should be_empty
+      report.notes.select(&.kind.==("kept")).map(&.title)
+        .should eq(["Plan -- the fork deleted it; something under it changed here"])
       home.import_from!(fork_path)
       note_titled(home, "Plan").body.should start_with("plan line, edited at home")
       note_titled(home, "Plan").parent_id.should eq(note_titled(home, "Rules").id)
+      note_titled(home, "Plan child").parent_id.should eq(note_titled(home, "Plan").id)
+      note_titled(home, "Second child").parent_id.should eq(note_titled(home, "Plan").id)
+    end
+  end
+
+  # A fork's base holds only what the fork carried, so a home note it
+  # did not carry reads as added at home, and keeps the note the fork
+  # deleted above it. The preview words that keep as F2b words a linked
+  # note's (burl-support's break pass on RESURRECTSUBTREE, F1).
+  it "says why it keeps a forked note with a home note under it the fork never saw" do
+    with_fork do |home, fork, fork_path|
+      Burl::Notes.new(home.db).create(note_titled(home, "Plan").id, "Made at home", body: "home")
+      Burl::Notes.new(fork.db).delete(note_titled(fork, "Plan").id)
+      save_both(home, fork)
+
+      home.import_report(fork_path).notes.select(&.kind.==("kept")).map(&.title)
+        .should eq(["Plan -- has notes under it the fork never saw"])
+      home.import_from!(fork_path)
+      note_titled(home, "Made at home").parent_id.should eq(note_titled(home, "Plan").id)
     end
   end
 
@@ -428,14 +450,19 @@ describe "importing a fork back (plan 412, F2)" do
       end
     end
 
-    it "lands a note made under a note home deleted under the nearest ancestor home has" do
+    # A note made inside a note home deleted brings that note back, with
+    # the new note under it: adding to a folder is editing something in
+    # it (Paul, 2026-10-31, "Whole folder comes back"; BUG
+    # RESURRECTSUBTREE).
+    it "brings back a note home deleted when the fork made a note under it" do
       with_fork do |home, fork, fork_path|
         Burl::Notes.new(fork.db).create(note_titled(fork, "Plan child").id, "Under the child", body: "new")
         Burl::Notes.new(home.db).delete(note_titled(home, "Plan child").id)
         save_both(home, fork)
 
         home.import_from!(fork_path)
-        note_titled(home, "Under the child").parent_id.should eq(note_titled(home, "Plan").id)
+        note_titled(home, "Plan child").parent_id.should eq(note_titled(home, "Plan").id)
+        note_titled(home, "Under the child").parent_id.should eq(note_titled(home, "Plan child").id)
       end
     end
   end

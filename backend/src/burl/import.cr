@@ -1036,6 +1036,7 @@ module Burl
       conflicts = [] of Conflict
       declined = [] of String
       kept = [] of String
+      kept_whole = {} of String => String
       after_notes = {} of String => NoteState
 
       import_id = UUID.random.hexstring
@@ -1090,6 +1091,7 @@ module Burl
         conflicts = pass.conflicts
         declined = pass.declined_reorders
         kept = pass.kept_linked
+        kept_whole = pass.kept_whole
       end
 
       # A linked note the fork deleted that stays at home (plan 412 F2b),
@@ -1097,6 +1099,12 @@ module Burl
       kept.each do |sid|
         title = after_notes[sid]?.try(&.title) || ""
         notes << NoteChange.new(sid, "#{title} -- has notes under it the fork never saw", "kept")
+      end
+      # A folder theirs deleted that stays, whole, because home changed
+      # something under it (BUG RESURRECTSUBTREE).
+      kept_whole.each do |sid, reason|
+        title = after_notes[sid]?.try(&.title) || ""
+        notes << NoteChange.new(sid, "#{title} -- #{reason}", "kept")
       end
 
       # A theirs-side reordering the drain would not take, because mine
@@ -1364,6 +1372,7 @@ module Burl
         .index_by(&.stable_id)
       pass = Pass.new(conn, store, source, device, import_id, mine_by_sid, from_home, shape)
       theirs_changes.each { |change| unplace(change, shape, nil, theirs: true).try { |kept| pass.plan(kept) } }
+      pass.keep_subtrees_whole!
       pass
     end
 
@@ -1563,7 +1572,9 @@ module Burl
     # aside, a reorder home made after forking is set aside with it. And
     # a forked note home deleted and the fork edited comes back where the
     # fork had it (`Pass#create` reads theirs' placement), not under its
-    # old parent at home, which the fork's base never recorded.
+    # old parent at home, which the fork's base never recorded. Since
+    # `Pass#keep_subtrees_whole!`, its whole subtree comes back with it,
+    # at the fork's top level.
     #
     # When both sides keep a change to the note, `Pass#plan_both_modified`
     # merges it field by field from the objects rather than from these
@@ -2527,6 +2538,10 @@ module Burl
       # Linked notes theirs deleted that stay at home, because home has
       # notes under them the fork never carried (`#uncarried_children?`).
       getter kept_linked = [] of String
+      # Notes theirs deleted that stay, with everything under them, because
+      # home changed something there (`#keep_folders_home_edited`), each
+      # with the reason the preview gives.
+      getter kept_whole = {} of String => String
 
       # stable id -> rowid for every home note, kept current as creates
       # mint rows.
@@ -2539,6 +2554,9 @@ module Burl
       @updates = {} of String => Hash(String, String?)
       # sids whose home row is to be deleted.
       @delete_set = Set(String).new
+      # Every note theirs deleted, whatever mine did to it, so
+      # `#keep_subtrees_whole!` can find the folder a home edit sits in.
+      @theirs_removed = Set(String).new
       # sid -> the full block row set the note ends up with.
       @rewrites = {} of String => Array(BlockRow)
       # #525: the same, for the note's guidance. A separate map
@@ -2605,6 +2623,7 @@ module Burl
             plan_both_modified(sid, nil, mine.other.not_nil!, change.other.not_nil!)
           end
         in .removed?
+          @theirs_removed << sid
           if mine.nil? && uncarried_children?(sid)
             @kept_linked << sid
           elsif mine.nil?
@@ -2624,6 +2643,102 @@ module Burl
           else
             plan_both_modified(sid, change.base, mine.other.not_nil!, change.other.not_nil!)
           end
+        end
+      end
+
+      # A folder deleted on one side and edited on the other comes back
+      # whole: every note under it, where it was (Paul, 2026-10-31, on
+      # REVIEW 1024 item 2: "Whole folder comes back"). `#plan` decides
+      # note by note, and an edit there saves only the edited note, so the
+      # notes beside it were lost with nothing said. Asked once, after
+      # every change is planned, because the folder is found by walking
+      # up from the edit. A note the editing side deleted itself stays
+      # deleted, and a folder nobody edited under is deleted as before.
+      def keep_subtrees_whole! : Nil
+        bring_back_deleted_folders
+        keep_folders_home_edited
+      end
+
+      # Home deleted the folder; theirs edited, moved or added something
+      # in it. Each note `#plan` brings back, and each note theirs added,
+      # finds the highest note above it, along theirs' tree, that home
+      # deleted. Everything under that note in theirs' tree comes back
+      # with it; `#create` leaves a note home still holds where home has it.
+      private def bring_back_deleted_folders : Nil
+        deleted_here = @mine_by_sid.select { |_, change| change.kind.removed? }.keys.to_set
+        # A fork's *Linked from home* folder is in the fork's base and never
+        # at home, so it reads as a note home deleted. It never comes home
+        # (Paul, plan 412 item 1); a note made in it lands under the
+        # forked note instead (`#resolve_parent`).
+        @shape.folder.try { |folder| deleted_here.delete(folder) }
+        return if deleted_here.empty?
+        children = Hash(String, Array(String)).new { |h, k| h[k] = [] of String }
+        @source.notes.each_value { |note| note.parent_stable_id.try { |p| children[p] << note.stable_id } }
+        @creates.dup.each do |sid|
+          top = highest_in(deleted_here, sid) { |at| @source.notes[at]?.try(&.parent_stable_id) }
+          each_below(top, children) { |below| @creates << below if @created.add?(below) }
+        end
+      end
+
+      # Theirs deleted the folder; home edited, moved or added something
+      # in it. Each note home changed finds the highest note above it, in
+      # home's tree, that theirs deleted, and nothing under that note is
+      # deleted.
+      private def keep_folders_home_edited : Nil
+        return if @theirs_removed.empty?
+        parents = {} of String => String?
+        children = Hash(String, Array(String)).new { |h, k| h[k] = [] of String }
+        @conn.query("SELECT n.stable_id, p.stable_id FROM notes n LEFT JOIN notes p ON p.id = n.parent_id") do |rs|
+          rs.each do
+            sid, parent = rs.read(String), rs.read(String?)
+            parents[sid] = parent
+            parent.try { |p| children[p] << sid }
+          end
+        end
+        saved = Set(String).new
+        reasons = {} of String => String
+        @mine_by_sid.each do |sid, change|
+          top = highest_in(@theirs_removed, sid) { |at| parents[at]? } || next
+          each_below(top, children) { |below| saved << top if @delete_set.delete(below) }
+          # A real change under the folder outranks a note the fork never
+          # carried, whichever the diff happens to list first.
+          reasons[top] = kept_reason(change) if reasons[top]?.in?(nil, NEVER_SAW)
+        end
+        saved.each { |top| @kept_whole[top] = reasons[top] }
+      end
+
+      NEVER_SAW = "has notes under it the fork never saw"
+
+      # Why the preview says a note theirs deleted was kept. A fork's base
+      # holds only what the fork carried, so a home note it did not carry
+      # reads as added at home even when nobody touched it; that keep is
+      # worded as F2b words it for a linked note (`#uncarried_children?`).
+      private def kept_reason(change : Merkle::Diff::Change) : String
+        if @shape.forked && change.kind.added? && !@shape.carried.includes?(change.stable_id)
+          NEVER_SAW
+        else
+          "#{@shape.forked ? "the fork" : "the copy"} deleted it; something under it changed here"
+        end
+      end
+
+      # The highest note in `set` on the way up from `sid`, itself
+      # included, going up by the block; nil when none is.
+      private def highest_in(set : Set(String), sid : String, & : String -> String?) : String?
+        top = nil.as(String?)
+        at = sid.as(String?)
+        while at
+          top = at if set.includes?(at)
+          at = yield at
+        end
+        top
+      end
+
+      # `top` and every note under it, by `children`. Nothing for nil.
+      private def each_below(top : String?, children : Hash(String, Array(String)), & : String ->) : Nil
+        queue = top ? [top] : [] of String
+        while sid = queue.pop?
+          yield sid
+          queue.concat(children[sid]? || [] of String)
         end
       end
 

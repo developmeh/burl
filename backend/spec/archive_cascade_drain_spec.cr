@@ -104,11 +104,14 @@ describe "plan 280 CASCADEDRAIN: a drain settles the Archive on the notes it tou
     end
   end
 
-  # A survivor: home added a note under one the copy deleted, so the
-  # drain climbs it to home's nearest surviving ancestor. In a file
-  # archived before #564 that ancestor can be an archived folder, and
-  # the survivor lands inside the Archive (burl-support's pass, (a)).
-  it "flags a note a drain climbs into an archived folder when its parent is deleted" do
+  # Home added a note under one the copy deleted. In a file archived
+  # before #564, Folder is archived and Child under it is live. A folder
+  # one side deleted and the other added inside comes back whole (Paul,
+  # 2026-10-31, "Whole folder comes back"; BUG RESURRECTSUBTREE), so
+  # Child stays and nothing climbs. Neither note is touched, so settle
+  # leaves both as they were: the legacy live child stays live, as
+  # "leaves an untouched archived folder's live child alone" says.
+  it "keeps a note home added under, with its parent, inside a folder archived before #564" do
     cd_published do |home, notes, folder, child, _, copy_path|
       section = notes.archive_section!
       raw = Burl::Notes.new(home.db, bypass: Burl::ReadOnly::Bypass::Drain)
@@ -122,11 +125,54 @@ describe "plan 280 CASCADEDRAIN: a drain settles the Archive on the notes it tou
 
       home.import_from!(copy_path)
 
-      # Setup control: the copy's delete stood and the survivor climbed.
-      notes.find(child.id).should be_nil
-      climbed = notes.find(survivor.id).not_nil!
-      climbed.parent_id.should eq(folder.id)
-      climbed.archived?.should be_true
+      notes.find(child.id).not_nil!.parent_id.should eq(folder.id)
+      notes.find(survivor.id).not_nil!.parent_id.should eq(child.id)
+      notes.find(child.id).not_nil!.archived?.should be_false
+    end
+  end
+
+  # A note still climbs out of a deleted parent with no change of its own
+  # in one shape, a fork's: a linked note whose home parent is a carried
+  # note the fork deletes. Its placement in the fork is fork-local, so
+  # neither side has a change for it, and only `reparent_survivors`
+  # moves it; settle reaches it through `survivors` (burl-support, on
+  # RESURRECTSUBTREE). Home: Arch > A > B > C, A links to C, and A is
+  # forked one level deep, so B is carried and C only comes in linked.
+  it "flags a fork's linked note that climbs into an archived folder when the fork deletes its parent" do
+    with_test_db do |home|
+      notes = Burl::Notes.new(home.db)
+      arch = notes.create(nil, "Arch", body: "arch")
+      a = notes.create(arch.id, "A", body: "see [[C]]")
+      b = notes.create(a.id, "B", body: "b")
+      c = notes.create(b.id, "C", body: "c")
+      home.save
+      with_scratch_path do |fork_path|
+        Burl::Fork.write!(home, a.id, fork_path, Burl::Fork::Choices.new(depth: 1))
+        section = notes.archive_section!
+        raw = Burl::Notes.new(home.db, bypass: Burl::ReadOnly::Bypass::Drain)
+        raw.move(arch.id, section.id, notes.next_sort_key(section.id))
+        raw.set_archived(arch.id, true)
+        home.save
+        fork = Burl::Database.open(fork_path)
+        begin
+          fnotes = Burl::Notes.new(fork.db)
+          fnotes.delete(fnotes.all.find { |n| n.stable_id == b.stable_id }.not_nil!.id)
+          # Setup control: C came in linked, not as B's child, and survives
+          # B's deletion in the fork.
+          in_fork = fnotes.all.find { |n| n.stable_id == c.stable_id }.not_nil!
+          fnotes.find(in_fork.parent_id.not_nil!).not_nil!.title.should eq(Burl::Fork::LINKED_FOLDER)
+          fork.save
+        ensure
+          fork.close
+        end
+
+        home.import_from!(fork_path)
+
+        notes.find(b.id).should be_nil
+        climbed = notes.find(c.id).not_nil!
+        climbed.parent_id.should eq(a.id)
+        climbed.archived?.should be_true
+      end
     end
   end
 
