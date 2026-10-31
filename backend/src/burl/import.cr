@@ -2052,7 +2052,7 @@ module Burl
             "SELECT hash FROM theirs.merkle_roots WHERE name = :name",
             "fork:#{copy_id}", as: Bytes?)) : nil
 
-          validate_adoption!(conn)
+          validate_adoption!(conn, theirs_root)
 
           # Adoption: the whole reason the rest of the engine runs in
           # one store. Content-addressed, so OR IGNORE is exact; objects
@@ -2188,10 +2188,63 @@ module Burl
     #
     # Only objects home lacks are hashed, so a drain pays for what the
     # copy wrote since the two last met, not for the whole store.
-    private def self.validate_adoption!(conn : DB::Connection) : Nil
+    #
+    # Then the tree being drained must name each note once
+    # (`.refuse_twice_named_notes!`). That one walks the whole tree,
+    # because a note can be named twice by a new object and a held one.
+    private def self.validate_adoption!(conn : DB::Connection, theirs_root : String) : Nil
       refuse_edges_under_held_objects!(conn)
       refuse_missing_children!(conn)
       check_new_objects!(conn)
+      refuse_twice_named_notes!(conn, theirs_root)
+    end
+
+    # A copy's tree that names one note twice -- at the top and under
+    # another note, say -- with every object valid on its own. burl's
+    # writer never makes one; a damaged or forged upload can. Before this
+    # (plan 280, lane-twicenamed) such a copy drained with no error and no
+    # conflict: `Merkle::Diff` paired the first placement it met and
+    # dropped the other, so which one survived was a property of the walk
+    # (measured on 0bb3d6fe). Refused here, before adoption, naming the
+    # note by title and stable id, since a copy's note ids are not home's.
+    #
+    # Run after the per-object checks, so every object it parses is either
+    # checked or home's own, and an object neither file holds was already
+    # refused. A home object that does not parse is named as
+    # `Merkle#note_object` names it (`Merkle::UnreadableNote`), because
+    # this walk now meets it before `Merkle::Diff` does (burl-support's
+    # break pass).
+    private def self.refuse_twice_named_notes!(conn : DB::Connection, theirs_root : String) : Nil
+      body, edges = source_object(conn, theirs_root)
+      queue = Merkle.parse_root_object(body, edges).children
+      seen = Set(String).new
+      store = Merkle.new(conn)
+      while hash = queue.pop?
+        body, edges = source_object(conn, hash)
+        note = begin
+          Merkle.parse_note(hash, body, edges)
+        rescue ex : Merkle::Error
+          raise store.unreadable_note(hash) || ex
+        end
+        unless seen.add?(note.stable_id)
+          damaged!("its tree names note #{note.title.inspect} (#{note.stable_id}) twice")
+        end
+        queue.concat(note.children)
+      end
+    end
+
+    # An object's body and edges as the drain will see them after
+    # adoption: home's row when home holds it, since `INSERT OR IGNORE`
+    # keeps home's row, and the source's otherwise.
+    private def self.source_object(conn : DB::Connection, hash : String) : {String, Array(String)}
+      key = Merkle.bin(hash)
+      {"main", "theirs"}.each do |file|
+        body = conn.query_one?("SELECT body FROM #{file}.objects WHERE hash = ?", key, as: String) || next
+        edges = conn.query_all("SELECT child_hash FROM #{file}.object_edges WHERE parent_hash = ? ORDER BY seq",
+          key, as: Bytes).map { |b| Merkle.hex(b) }
+        return {body, edges}
+      end
+      damaged!("its tree names #{hash}, which neither file holds")
     end
 
     # The second population: an edge under an object home holds must
