@@ -51,6 +51,8 @@ magick -size 40x20 xc:white "$fix/blank.png"
 # so a scenario against it fails on pixels alone (#464(b), burl-fb's
 # ruling on 7d0feeda).
 magick -size 40x20 xc:white -fill black -draw 'rectangle 22,5 32,15' "$fix/moved.png"
+# The drawn frame, wider than the 40x20 every scenario here asks for.
+magick -size 60x20 xc:white -fill black -draw 'rectangle 5,5 15,15' "$fix/wide.png"
 
 # Plan 418 slice 1b: committed fixtures for `%FIXTURE:...%`. A flat file,
 # and a folder whose SVG names a picture in a subfolder and one outside
@@ -85,10 +87,25 @@ cat >>"$work/burl-ui" <<'STUB'
 name="$BURL_STABLE_ID_SEED"
 draw() {
   cp "$fix/$1.png" "$BURL_UI_SCREENSHOT"
-  [ "${2:-}" = "nomanifest" ] || echo '{}' >"$BURL_UI_MANIFEST"
+  # The manifest is indented, as `AppManifest` writes it, and carries the
+  # window the frame was drawn at: the stub's 40x20 unless told otherwise.
+  case "${2:-}" in
+    nomanifest) ;;
+    # A manifest that says nothing about the window (burl-support L1).
+    nowindow) printf '{\n  "rows": []\n}\n' >"$BURL_UI_MANIFEST" ;;
+    *) printf '{\n  "window": {\n    "w": %s,\n    "h": 20\n  }\n}\n' "${2:-40}" >"$BURL_UI_MANIFEST" ;;
+  esac
 }
 case "$name" in
-  ok|dropped|bigseed-under|mbseed-under|misaimed|rulesred|pixelmoved|pixelplain) draw drawn ;;
+  ok|dropped|bigseed-under|mbseed-under|misaimed|rulesred|pixelmoved|pixelplain|goldensize) draw drawn ;;
+  # Drawn at a size the scenario did not ask for (plan 281, SIZEGUARD):
+  # in both readings, as a clamped window is, then in the manifest alone
+  # and in the frame alone, so each reading is shown to be one the size
+  # guard acts on.
+  wrongsize) draw wide 60 ;;
+  wrongmanifest) draw drawn 60 ;;
+  wrongshot) draw wide 40 ;;
+  nowindow) draw drawn nowindow ;;
   noshot) ;;
   nonzero) echo "stub: exiting 3"; exit 3 ;;
   blank) draw blank ;;
@@ -150,13 +167,15 @@ printf '#!%s\nexit 0\n' "$BASH" >"$work/region-drawn-check.sh"
 chmod +x "$work/render-rules" "$work/region-drawn-check.sh"
 : >"$work/regions.cr"
 
-for name in ok dropped noshot nonzero blank nomanifest stale shaderlog bigseed bigseed-under mbseed mbseed-under untitledseed misaimed rulesred pixelmoved pixelplain fixdir fixflat fixnodir fixnofile fixdots fixbracket fixstar fixslash fixdirstar; do
+for name in ok dropped noshot nonzero blank nomanifest wrongsize wrongmanifest wrongshot nowindow goldensize stale shaderlog bigseed bigseed-under mbseed mbseed-under untitledseed misaimed rulesred pixelmoved pixelplain fixdir fixflat fixnodir fixnofile fixdots fixbracket fixstar fixslash fixdirstar; do
   : >"$work/expect/$name.rules"
   cp "$fix/drawn.png" "$work/golden/$name.png"
 done
 # The two pixel-only cases compare against the moved frame.
 cp "$fix/moved.png" "$work/golden/pixelmoved.png"
 cp "$fix/moved.png" "$work/golden/pixelplain.png"
+# A golden recorded at another size than the frame it is compared with.
+cp "$fix/wide.png" "$work/golden/goldensize.png"
 # `norules` deliberately has no .rules file.
 cp "$fix/drawn.png" "$work/golden/norules.png"
 
@@ -193,7 +212,15 @@ echo "select 1;" >"$work/seed/untitledseed.sql"
 run_lc=""
 run() {
   local name="$1" out="$2" script="${3--}"
-  printf '%s\t%s\n' "$name" "$script" >"$work/scenarios-$name.tsv"
+  # Pinned to the stub's 40x20 frame, which the harness now requires the
+  # frame to be drawn at. The empty-script row keeps its one column:
+  # tabs are IFS whitespace, so an empty field between two of them
+  # collapses, and that row is refused before anything is drawn.
+  if [ -n "$script" ]; then
+    printf '%s\t%s\t4\t40x20\n' "$name" "$script" >"$work/scenarios-$name.tsv"
+  else
+    printf '%s\t%s\n' "$name" "$script" >"$work/scenarios-$name.tsv"
+  fi
   env ${run_lc:+"LC_ALL=$run_lc"} \
     BURL_UI="$work/burl-ui" SCENARIOS="$work/scenarios-$name.tsv" \
     GOLDEN_DIR="$work/golden" OUT_DIR="$out" EXPECT_DIR="$work/expect" \
@@ -237,6 +264,11 @@ expect noshot 1 "FAIL noshot: no screenshot produced"
 expect nonzero 1 "FAIL nonzero: burl-ui exited nonzero"
 expect blank 1 "FAIL blank: rendered 1 unique colour(s)"
 expect nomanifest 1 "FAIL nomanifest: no manifest produced"
+expect wrongsize 1 "FAIL wrongsize: asked for a 40x20 window and was drawn at 60x20 (manifest), 60x20 (screenshot)"
+expect wrongmanifest 1 "FAIL wrongmanifest: asked for a 40x20 window and was drawn at 60x20 (manifest), 40x20 (screenshot)"
+expect wrongshot 1 "FAIL wrongshot: asked for a 40x20 window and was drawn at 40x20 (manifest), 60x20 (screenshot)"
+expect nowindow 1 "FAIL nowindow: asked for a 40x20 window and was drawn at ? (manifest), 40x20 (screenshot)"
+expect goldensize 1 "FAIL goldensize: the golden is 60x20 and the frame 40x20"
 expect norules 1 "FAIL norules: no .rules at $work/expect/norules.rules"
 expect bigseed 1 "FAIL bigseed: seed is 131055 bytes, over the 131054"
 expect bigseed-under 0 "1 render scenario(s) passed"
