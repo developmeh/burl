@@ -979,6 +979,9 @@ module Burl
             # not from the refusal, that an archived note is read-only.
             json.field "archived", note.archived?
             json.field "hash", hash
+            # The read's field, here too: a grep hands out the same hash a
+            # write takes as its base (plan 280, lane-unreadname).
+            write_unreadable_field(json, note, hash)
             json.field "line_count", blocks.size
             # Every match from the cursor on, not only this page's: says
             # how much paging is left without walking it.

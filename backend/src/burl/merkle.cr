@@ -1887,10 +1887,19 @@ module Burl
         # Both readable, and the body the rows spell is not the body the
         # object spells. The state #412 closed the window on.
         Differs
+        # The note object is there, in a note tag this build reads, and
+        # does not parse (`#unreadable_note_reason`). Nothing was
+        # compared, and the report goes on rather than raising
+        # (plan 280, lane-unreadname).
+        Unreadable
       end
 
       def unhashed? : Bool
         reason.unhashed?
+      end
+
+      def unreadable? : Bool
+        reason.unreadable?
       end
 
       def differs? : Bool
@@ -1968,7 +1977,17 @@ module Burl
           found << BodyMismatch.new(id, stable_id, nil, BodyMismatch::Reason::Unhashed)
           next
         end
-        object = note_object?(hash)
+        object =
+          begin
+            note_object?(hash)
+          rescue ex : Error
+            # Asked only on a failure, so a healthy file parses each note
+            # once. Anything other than a damaged note of our own tag --
+            # a block in a note's slot, say -- still raises.
+            raise ex unless unreadable_note_reason(hash)
+            found << BodyMismatch.new(id, stable_id, hash, BodyMismatch::Reason::Unreadable)
+            next
+          end
         unless object
           found << BodyMismatch.new(id, stable_id, hash, BodyMismatch::Reason::Missing)
           next
@@ -2084,6 +2103,17 @@ module Burl
       nil
     rescue ex : Error
       ex.message.to_s
+    end
+
+    # `note 1 "Welcome" is stored in a form this burl cannot read`: the one
+    # sentence for a note `#unreadable_note_reason` answers for. Paul kept
+    # it on 2026-10-31 and it is frame A of REVIEW note 989. burl-ui's
+    # footer, `burl-backend stats` and burl-mcp all say it, so it lives
+    # here, below all three (plan 280, lane-unreadname). The title is
+    # spelled as `inspect` spells it, so a quote or a newline in it cannot
+    # break a one-line footer or a JSON reader's line.
+    def self.unreadable_note_sentence(id : Int64, title : String) : String
+      %(note #{id} #{title.inspect} is stored in a form this burl cannot read)
     end
 
     # #525: the guidance object a note names, or nil for a note carrying

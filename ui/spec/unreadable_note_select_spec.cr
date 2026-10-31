@@ -169,4 +169,12 @@ describe "the footer line for a note that cannot be read" do
     Burl::UI::Footer.unreadable_note(4, %(say "hi"\nthen)).should eq(
       %(note 4 "say \\"hi\\"\\nthen" is stored in a form this burl cannot read))
   end
+
+  # The footer says the backend's sentence, which `burl-backend stats` and
+  # burl-mcp also say (`backend/spec/unreadable_note_report_spec.cr`).
+  it "is the backend's sentence, the one the CLI and burl-mcp say" do
+    [{1_i64, "Parent"}, {4_i64, %(say "hi"\nthen)}].each do |(id, title)|
+      Burl::UI::Footer.unreadable_note(id, title).should eq(Burl::Merkle.unreadable_note_sentence(id, title))
+    end
+  end
 end
