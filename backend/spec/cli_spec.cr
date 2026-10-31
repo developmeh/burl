@@ -802,6 +802,9 @@ describe Burl::CLI do
               notes.delete(plan.id)
               home.save
               home.import_from!(fork_path)
+              # The drain pins the tree the fork was written as since F2b;
+              # a home before F2b did not, and that is the case here.
+              home.merkle.unpin!("fork-written:#{written.copy_id}")
               home.save
               home.compact!(history_keep: 0, history_max_age_days: 0, checkpoint_dense_hours: 0,
                 checkpoint_daily_keep_days: 0, checkpoint_monthly_keep_days: 0, consumed_keep_days: 0)

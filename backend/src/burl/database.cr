@@ -2757,7 +2757,12 @@ module Burl
                             "SELECT 1 FROM published_copies WHERE copy_id = :copy_id AND is_copy = 0",
                             copy_id, as: Int64)
       WriteTransaction.open(@db) do |conn|
-        @merkle.on_connection(conn) { @merkle.unpin!("fork:#{copy_id}") }
+        @merkle.on_connection(conn) do
+          @merkle.unpin!("fork:#{copy_id}")
+          # A fork's tree as it was written (plan 412 F2b); absent for a
+          # Save As copy, and removing an absent name is a no-op.
+          @merkle.unpin!("fork-written:#{copy_id}")
+        end
         conn.exec("DELETE FROM published_copies WHERE copy_id = :copy_id", copy_id)
       end
       true

@@ -301,8 +301,9 @@ module Burl
         #
         # A fork's preview has one more line under the rows, so it lists
         # one row fewer: the panel's height is fixed, and the base line
-        # must not move down onto the buttons.
-        budget = fork ? MERGE_PREVIEW_MAX_ROWS - 1 : MERGE_PREVIEW_MAX_ROWS
+        # must not move down onto the buttons. A fork whose folder was not
+        # found has a second line, and one row fewer again.
+        budget = MERGE_PREVIEW_MAX_ROWS - (fork ? 1 : 0) - (fork.try(&.linked_unidentified) ? 1 : 0)
         shown = 0
         report.notes.each do |change|
           break if shown >= budget
@@ -328,6 +329,11 @@ module Burl
         if fork
           draw_text(fork_outside_line(fork.outside), left, row, MENU_FONT_SIZE, Palette.muted)
           row += MERGE_PREVIEW_LINE_H
+          if fork.linked_unidentified
+            draw_text(Footer.truncate(FORK_LINKED_UNIDENTIFIED, text_w) { |s| measure_text(s, MENU_FONT_SIZE) },
+              left, row, MENU_FONT_SIZE, Palette.muted)
+            row += MERGE_PREVIEW_LINE_H
+          end
         end
         draw_text(base_line(report), left, row, MENU_FONT_SIZE, Palette.muted)
         row + MERGE_PREVIEW_LINE_H
@@ -347,6 +353,12 @@ module Burl
       def fork_note_count(carried : Int32) : String
         carried == 1 ? "1 note" : "#{carried} notes"
       end
+
+      # The line a fork's preview adds when its *Linked from home* folder
+      # was not found (plan 412 F2b, `Import::ForkSummary`): the fork's
+      # moves and deletions of linked notes are left out, as before F2b,
+      # and this says so rather than letting the rows read as complete.
+      FORK_LINKED_UNIDENTIFIED = "linked notes: their moves and deletions are not brought home"
 
       # The fork-preview frame's line under the rows: the notes the fork
       # did not carry, which no fork drain can change.
