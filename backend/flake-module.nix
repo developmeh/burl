@@ -37,6 +37,7 @@
       # four of them. `checks.burl-backend-spec` below says why a second
       # copy of that list is the thing to avoid.
       inherit (import ./shards.nix { inherit pkgs lib; }) vendorShards;
+      specBinary = import ../nix/spec-binary.nix { inherit pkgs lib; };
     in
     {
     imports = [ {
@@ -66,21 +67,30 @@
       # Same `vendorShards` the package build uses, so the specs and the
       # binary see identical dependency trees rather than two
       # separately-maintained lists.
-      checks.burl-backend-spec = pkgs.stdenv.mkDerivation {
-        name = "burl-backend-spec";
-        # The one derivation here that genuinely needs `spec/`, including
-        # `spec/fixtures/schema_v0.sql` -- migrate_spec.cr bakes that in
-        # with `{{ read_file(...) }}` the same way database.cr does with
-        # the live schema.
-        src = narrowSrc (backendCode ++ [ ./spec ]);
-        nativeBuildInputs = [ pkgs.crystal ];
+      #
+      # The binary is compiled once, in `packages.backend-spec-binary`,
+      # and checks.burl-coverage runs the same one under kcov
+      # (nix/spec-binary.nix). This check still pulls in the compiler and
+      # the vendored shards: mcp_spec builds its trace-stdout probe at run
+      # time.
+      packages.backend-spec-binary = specBinary.mkSpecBinary {
+        dir = "backend";
+        # Needs `spec/`, including `spec/fixtures/schema_v0.sql`, which
+        # migrate_spec.cr bakes in with `{{ read_file(...) }}` the same
+        # way database.cr does with the live schema.
+        src = specBinary.suiteSrc {
+          dir = "backend";
+          files = [ "src" "spec" "shard.yml" "shard.lock" "db/schema.sql" ];
+        };
         buildInputs = [ pkgs.sqlite pkgs.cmark-gfm ];
-        buildPhase = ''
-          export HOME=$TMPDIR
-          ${vendorShards}
-          crystal spec --no-color
-        '';
-        installPhase = "touch $out";
+        preBuild = vendorShards;
+      };
+      checks.burl-backend-spec = specBinary.mkSpecCheck {
+        name = "burl-backend-spec";
+        dir = "backend";
+        bin = config.packages.backend-spec-binary;
+        buildInputs = [ pkgs.sqlite pkgs.cmark-gfm ];
+        preBuild = vendorShards;
       };
 
       # #532: the mutation runner's per-mutant build entry, written by

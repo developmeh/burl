@@ -5,8 +5,9 @@
 # stock server) unless/until this proves out. See ADR-0009.
 { ... }:
 {
-  perSystem = { pkgs, ... }:
+  perSystem = { config, pkgs, lib, ... }:
     let
+      specBinary = import ../nix/spec-binary.nix { inherit pkgs lib; };
       # ElectricSQL's actual shipped, working WASM artifact — not something
       # built here (that would need emsdk; see db/README.md's own "What this
       # is not"). Pinned by content hash, not by trusting unpkg to keep
@@ -121,17 +122,22 @@
       #
       # gnutar is a real dependency of the suite: one spec proves a .burl file
       # is an ordinary archive by making GNU tar list and extract it.
-      checks.pglite-embed-spec = pkgs.stdenv.mkDerivation {
+      #
+      # Compiled once and also run under kcov by checks.burl-coverage
+      # (nix/spec-binary.nix).
+      packages.pglite-embed-spec-binary = specBinary.mkSpecBinary {
+        dir = "pglite-embed";
+        src = specBinary.suiteSrc { dir = "pglite-embed"; files = [ "src" "spec" "shard.yml" ]; };
+      };
+      checks.pglite-embed-spec = specBinary.mkSpecCheck {
         name = "pglite-embed-spec";
-        src = ./.;
-        nativeBuildInputs = [ pkgs.crystal pkgs.gnutar ];
-        PGLITE_DATA_PATH = pglite-data;
-        PGLITE_FS_MANIFEST_PATH = pglite-fs-manifest;
-        buildPhase = ''
-          export HOME=$TMPDIR
-          crystal spec --no-color
-        '';
-        installPhase = "touch $out";
+        dir = "pglite-embed";
+        bin = config.packages.pglite-embed-spec-binary;
+        nativeBuildInputs = [ pkgs.gnutar ];
+        env = {
+          PGLITE_DATA_PATH = pglite-data;
+          PGLITE_FS_MANIFEST_PATH = pglite-fs-manifest;
+        };
       };
 
       # Builds and runs against the pinned pglite.wasm, proving the

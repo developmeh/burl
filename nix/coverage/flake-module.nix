@@ -130,25 +130,20 @@
 {
   perSystem = { config, pkgs, lib, ... }:
     let
-      # The suites, in the order `measure` runs them. The fileset and the
-      # `measure` lines are both rendered from this, and `floors` below is
-      # asserted to name exactly these -- three lists that used to be kept
-      # in step by hand, now one list and a check. `extra` is what a suite
-      # needs beyond its `src`, `spec` and `shard.yml`.
+      # The suites, in the order `measure` runs them. The `measure` lines
+      # are rendered from this, `floors` below is asserted to name
+      # exactly these, and nix/paired-lists reads the names out of this
+      # literal list. Each suite's spec binary is the one its own spec
+      # check runs (nix/spec-binary.nix), so coverage measures the binary
+      # that check passed, and the suite is compiled once per check.
       suites = [
-        { name = "todotxt"; extra = [ ]; }
-        { name = "backend"; extra = [ "shard.lock" "db/schema.sql" ]; }
-        { name = "raylib-widgets"; extra = [ ]; }
-        { name = "pglite-embed"; extra = [ ]; }
+        { name = "todotxt"; }
+        { name = "backend"; }
+        { name = "raylib-widgets"; }
+        { name = "pglite-embed"; }
       ];
       suiteNames = map (s: s.name) suites;
-
-      coverageSrc = lib.fileset.toSource {
-        root = ../..;
-        fileset = lib.fileset.unions (lib.concatMap
-          (s: map (f: ../.. + "/${s.name}/${f}") ([ "src" "spec" "shard.yml" ] ++ s.extra))
-          suites);
-      };
+      suiteBins = map (s: s // { bin = config.packages."${s.name}-spec-binary"; }) suites;
 
       # backend/'s vendored shard tree, out of the file it moved to in
       # #305 precisely so this check could have it without restating
@@ -201,7 +196,10 @@
       checks = lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
         burl-coverage = pkgs.stdenv.mkDerivation {
           name = "burl-coverage";
-          src = coverageSrc;
+          # Each suite's source is unpacked by `measure`, one at a time, at
+          # the path its binary was compiled in.
+          dontUnpack = true;
+          # crystal: backend's mcp_spec builds a probe at run time.
           nativeBuildInputs = [ pkgs.crystal pkgs.kcov pkgs.jq pkgs.gnutar ];
           buildInputs = [ pkgs.sqlite pkgs.cmark-gfm ];
           # pglite-embed's own spec check sets both of these: one spec
@@ -213,33 +211,43 @@
             mkdir -p "$TMPDIR/cov"
             : > "$TMPDIR/cov/results"
 
-            # One binary per suite rather than `crystal spec`, because
-            # kcov needs something to exec and `crystal spec` compiles
-            # to a temporary it then runs itself. The generated file
-            # requires exactly what `crystal spec` would -- every
-            # `*_spec.cr` under `spec/` -- so the example count under
-            # coverage is the count that suite's own check prints.
+            # The binary is the one the suite's own spec check runs
+            # (nix/spec-binary.nix), so the example count under coverage
+            # is the count that check prints. It reads fixtures by
+            # `__DIR__` and kcov maps it by its line tables, and both name
+            # the directory it was compiled in, so each suite's source is
+            # unpacked there, under $NIX_BUILD_TOP/source. The four
+            # sources hold disjoint directories, so they share one tree
+            # and nothing is ever removed.
+            mkdir "$NIX_BUILD_TOP/source"
+            ${lib.concatMapStringsSep "\n" (s: ''cp -r ${s.bin.src}/${s.name} "$NIX_BUILD_TOP/source/${s.name}"'') suiteBins}
+            chmod -R u+w "$NIX_BUILD_TOP/source"
+
+            # Called plainly, never inside `( ... ) || ...` or an `if`:
+            # bash ignores errexit in a context that tests a failure, and
+            # then only the last command's status would count.
             measure() {
-              local name="$1"
+              local name="$1" bin="$2"
 
-              (
-                cd "$name"
-                find spec -name '*_spec.cr' | sort \
-                  | sed 's|^|require "./|; s|$|"|' > burl_coverage_all_spec.cr
-                # -no-pie: see this file's header. Without it a loaded
-                # machine silently collects nothing about a quarter of
-                # the time.
-                crystal build --debug --link-flags=-no-pie \
-                  burl_coverage_all_spec.cr -o burl-coverage-spec
-                # kcov's exit status is the traced program's, so a
-                # failing example fails this check too. That is right,
-                # and it does mean a red line here can mean either
-                # thing -- read the per-suite spec check first.
-                kcov --include-path="$PWD/src" \
-                  "$TMPDIR/cov/$name" ./burl-coverage-spec --no-color
-              ) || exit 1
+              cd "$NIX_BUILD_TOP/source/$name"
+              if [ "$name" = backend ]; then
+                ${vendorShards}
+              fi
+              local want
+              want="$(cat "$bin/compiled-in")"
+              if [ "$PWD" != "$want" ]; then
+                echo "burl-coverage: $name's spec binary was compiled in $want"
+                echo "but would run from $PWD; see nix/spec-binary.nix."
+                exit 1
+              fi
+              # kcov's exit status is the traced program's, so a
+              # failing example fails this check too. That is right,
+              # and it does mean a red line here can mean either
+              # thing -- read the per-suite spec check first.
+              kcov --include-path="$PWD/src" \
+                "$TMPDIR/cov/$name" "$bin/bin/spec-binary" --no-color
 
-              local json="$TMPDIR/cov/$name/burl-coverage-spec/coverage.json"
+              local json="$TMPDIR/cov/$name/spec-binary/coverage.json"
               # Read off a file, never off a pipe: a `producer | grep
               # -q` under `pipefail` can report failure because it
               # succeeded, which is what #233 cost months on.
@@ -263,12 +271,7 @@
               echo "$name $pct $cov $tot" >> "$TMPDIR/cov/results"
             }
 
-            (
-              cd backend
-              ${vendorShards}
-            )
-
-            ${lib.concatMapStringsSep "\n" (s: "measure ${s}") suiteNames}
+            ${lib.concatMapStringsSep "\n" (s: "measure ${s.name} ${s.bin}") suiteBins}
 
             printf '%s\n' ${floorRows} > "$TMPDIR/cov/floors"
 
@@ -310,7 +313,19 @@
               }
             ' "$TMPDIR/cov/floors" "$TMPDIR/cov/results"
           '';
-          installPhase = "touch $out";
+          # kcov's own per-file and per-line report for each suite, so a
+          # change in the line counts above can be traced to the lines:
+          # `nix build .#checks.x86_64-linux.burl-coverage`, then diff
+          # result/<suite>/cobertura.xml against an earlier build's.
+          installPhase = ''
+            mkdir -p $out
+            cp "$TMPDIR/cov/results" $out/results
+            for s in ${toString suiteNames}; do
+              mkdir -p "$out/$s"
+              cp "$TMPDIR/cov/$s/spec-binary/coverage.json" \
+                 "$TMPDIR/cov/$s/spec-binary/cobertura.xml" "$out/$s/"
+            done
+          '';
         };
       };
     };

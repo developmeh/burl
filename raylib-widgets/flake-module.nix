@@ -1,11 +1,14 @@
 # raylib-widgets: immediate-mode UI widgets raygui doesn't provide (see
 # shard.yml). Zero shard dependencies -- every widget's logic is plain
 # Crystal, deliberately kept independent of raylib-cr itself -- so unlike
-# backend/ and ui/ there is nothing to vendor here and no binary to build.
+# backend/ and ui/ there is nothing to vendor here and no product binary.
 # The one artifact worth a nix check is that its specs pass.
 { ... }:
 {
-  perSystem = { pkgs, burlVersion, ... }:
+  perSystem = { config, pkgs, lib, burlVersion, ... }:
+    let
+      specBinary = import ../nix/spec-binary.nix { inherit pkgs lib; };
+    in
     {
       devShells.raylib-widgets = pkgs.mkShell {
         packages = with pkgs; [ crystal shards ];
@@ -41,15 +44,16 @@
         '';
       };
 
-      checks.raylib-widgets-spec = pkgs.stdenv.mkDerivation {
+      # Compiled once and also run under kcov by checks.burl-coverage
+      # (nix/spec-binary.nix).
+      packages.raylib-widgets-spec-binary = specBinary.mkSpecBinary {
+        dir = "raylib-widgets";
+        src = specBinary.suiteSrc { dir = "raylib-widgets"; files = [ "src" "spec" "shard.yml" ]; };
+      };
+      checks.raylib-widgets-spec = specBinary.mkSpecCheck {
         name = "raylib-widgets-spec";
-        src = ./.;
-        nativeBuildInputs = [ pkgs.crystal ];
-        buildPhase = ''
-          export HOME=$TMPDIR
-          crystal spec --no-color
-        '';
-        installPhase = "touch $out";
+        dir = "raylib-widgets";
+        bin = config.packages.raylib-widgets-spec-binary;
       };
     };
 }

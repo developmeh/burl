@@ -941,16 +941,26 @@ private SESSION_LINES = %({"jsonrpc":"2.0","id":1,"method":"initialize","params"
 # write from the export path never touches that `IO::Memory` at all, so
 # an assertion built on it cannot fail on the one defect ADR-0044 exists
 # to prevent (measured while writing this slice -- see that file's
-# header for the mutation that exposed it). Compiled once, here, rather
-# than once per example: a `crystal build` of the whole backend is
-# ~10s, and `crystal spec` only pays it the first time this file's
-# top-level code runs.
-private MCP_TRACE_STDOUT_PROBE = begin
-  binary = File.tempname("burl-mcp-trace-stdout-probe")
-  source = File.join(__DIR__, "support", "mcp_trace_stdout_probe.cr")
-  status = Process.run("crystal", ["build", "--no-debug", "-o", binary, source])
-  raise "could not build #{source}" unless status.success?
-  binary
+# header for the mutation that exposed it).
+#
+# Built on first use and never at load. Several specs re-run this spec
+# binary as a child process (`Process.executable_path`), and each child
+# runs every file's top-level code until its own guard exits, so a
+# top-level constant here was compiled once per child: 12 builds in one
+# `burl-backend-spec` and 10 under `burl-coverage`, about 10-17 s and
+# 0.9 GB each (plan 281, CHECKMEM, measured 2026-10-30).
+private module McpTraceStdoutProbe
+  @@binary : String?
+
+  def self.binary : String
+    @@binary ||= begin
+      binary = File.tempname("burl-mcp-trace-stdout-probe")
+      source = File.join(__DIR__, "support", "mcp_trace_stdout_probe.cr")
+      status = Process.run("crystal", ["build", "--no-debug", "-o", binary, source])
+      raise "could not build #{source}" unless status.success?
+      binary
+    end
+  end
 end
 
 # Runs the probe against a fresh throwaway `.burl`, feeding it
@@ -963,7 +973,7 @@ private def run_stdout_probe(endpoint : String?, &)
   begin
     stdout = IO::Memory.new
     stderr = IO::Memory.new
-    status = Process.run(MCP_TRACE_STDOUT_PROBE, [path, endpoint || ""],
+    status = Process.run(McpTraceStdoutProbe.binary, [path, endpoint || ""],
       input: IO::Memory.new(SESSION_LINES), output: stdout, error: stderr)
     status.success?.should be_true
     yield stdout.to_s, stderr.to_s
