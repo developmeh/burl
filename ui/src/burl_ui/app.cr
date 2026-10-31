@@ -1739,18 +1739,14 @@ module Burl
       # means this and the footer's `no file - in-memory` can never
       # disagree about what counts.
       #
-      # The write is rescued, unlike `app_settings.cr`'s: those save in
-      # response to the user changing a setting, where a failure is
-      # worth hearing about at the moment it happens, and this one runs
-      # on every launch and every database swap for something nobody
-      # asked for. A read-only or full config directory must not be able
-      # to stop burl opening a file.
+      # This runs on every launch and every database swap, so a read-only
+      # or full config directory must not be able to stop burl opening a
+      # file. It cannot: `Settings#save` rescues its own failure and says
+      # so on stderr.
       private def record_recent_database! : Nil
         return unless db_on_disk?
         @settings.record_recent!(@db.path)
         @settings.save
-      rescue ex : File::Error
-        STDERR.puts "burl: could not record #{@db.path} as recent: #{ex.message}"
       end
 
       # Opens a different `.burl` in place, the File menu's "Open

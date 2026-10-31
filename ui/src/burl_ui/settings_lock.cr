@@ -43,7 +43,7 @@ module Burl
       # run as another user, would otherwise leave every save unlocked
       # and nobody told (burl-support's break pass, L2).
       protected def self.locked(path : String, &) : Nil
-        target = File.exists?(path) ? File.realpath(path) : path
+        target = resolve(path)
         lock_path = File.join(File.dirname(target), ".#{File.basename(target)}.lock")
         lock = begin
           File.open(lock_path, "a")
