@@ -16,11 +16,11 @@ require "../src/burl_ui/*"
 # its refusal in the footer. So this file holds no raise, nothing written
 # by a selection, the footer line on that note and only on that note,
 # and the edit that repairs it.
-# Helpers prefixed `unr_`: every UI spec compiles into one binary, and
-# `us_select!` is already `undo_selection_spec.cr`'s and
-# `untitled_stranger_spec.cr`'s (returning Nil). Reopening `App` with the
-# same name replaced one with the other by load order, which a one-file
-# run cannot show (the combined check 1031u did).
+# Helpers prefixed `unr_`: every UI spec compiles into one binary, so a
+# helper reopening `App` under a name another spec file defines with the
+# same parameters replaces that one by load order, and a one-file run
+# cannot show it (the combined check 1031u did). `unr_select!` returns a
+# Bool, which the shared `spec_select!` does not.
 class Burl::UI::App
   # Selects `id` and says whether the selection landed there: a row
   # under a collapsed parent is not visible, and selecting it does

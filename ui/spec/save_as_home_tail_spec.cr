@@ -1,5 +1,6 @@
 require "./spec_helper"
 require "../src/burl_ui/*"
+require "./support/app_helpers"
 
 # Plan 285's backlog (lane-smallfix; burl-ff's pass on lane-busy2): Save
 # As saves home a second time on its way to the copy, because writing the
@@ -9,15 +10,6 @@ require "../src/burl_ui/*"
 # only render goldens (12 of them) noticed. This is the test of its own:
 # after Save As, home on disk is exactly what saving it again would
 # leave, so nothing about home is owed.
-class Burl::UI::App
-  def sa_select!(id : Int64) : Nil
-    @tree.select_item(id)
-  end
-
-  def sa_step(step : String) : Nil
-    run_script(step)
-  end
-end
 
 describe "Save As leaves home saved (plan 285 backlog, lane-smallfix)" do
   it "leaves home's file as a fresh save of it would" do
@@ -30,10 +22,10 @@ describe "Save As leaves home saved (plan 285 backlog, lane-smallfix)" do
           note = notes.create(nil, "Mine", "body")
           db.save
           app = Burl::UI::App.new(notes, db)
-          app.sa_select!(note.id)
+          app.spec_select!(note.id)
           # Something owed, so Save As has a first save to make as well.
-          app.sa_step("create-sibling")
-          app.sa_step("escape")
+          app.spec_step("create-sibling")
+          app.spec_step("escape")
           home = db.path
           target = File.join(dir, "copy.burl")
 

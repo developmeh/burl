@@ -1,5 +1,6 @@
 require "./spec_helper"
 require "../src/burl_ui/*"
+require "./support/app_helpers"
 
 # Plan 285, ruled by Paul (2026-10-14, relayed by the coordinator):
 # after create, Esc and undo, the tree's selection returns to the row it
@@ -7,14 +8,6 @@ require "../src/burl_ui/*"
 # which after the undo is the next note down, so a Delete straight after
 # the undo deleted a note the person never touched.
 class Burl::UI::App
-  def us_select!(id : Int64) : Nil
-    @tree.select_item(id)
-  end
-
-  def us_step(step : String) : Nil
-    run_script(step)
-  end
-
   def us_selected : Int64?
     @tree.selected_row.try(&.item.id)
   end
@@ -43,19 +36,19 @@ describe "undoing a create (plan 285, Paul 2026-10-14)" do
         c = notes.create(nil, "C", "")
         db.save
         app = Burl::UI::App.new(notes, db)
-        app.us_select!(b.id)
+        app.spec_select!(b.id)
 
-        app.us_step(verb)
+        app.spec_step(verb)
         created = app.us_selected
         # The fixture fired: the create moved the selection to a new note.
         created.should_not be_nil
         [a.id, b.id, c.id].should_not contain(created)
-        app.us_step("escape")
-        app.us_step("undo")
+        app.spec_step("escape")
+        app.spec_step("undo")
         notes.find(created.not_nil!).should be_nil
 
         app.us_selected.should eq(b.id)
-        app.us_step("delete")
+        app.spec_step("delete")
         notes.find(b.id).should be_nil
         notes.find(a.id).should_not be_nil
         notes.find(c.id).should_not be_nil

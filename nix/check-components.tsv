@@ -46,6 +46,8 @@ burl-layering	repo
 burl-seams	repo
 burl-shape	repo
 burl-arch-selftest	repo
+burl-spec-clash	repo
+burl-spec-clash-selftest	repo
 burl-adr-status	repo
 burl-handoff-order	repo
 burl-diagrams-manifest	repo

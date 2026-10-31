@@ -1,5 +1,7 @@
 # `checks.burl-layering`, `burl-seams`, `burl-shape` and `burl-arch-selftest`:
 # #518 phase 0's code-shape instruments, over baselines of named violations.
+# `burl-spec-clash` and its selftest share the library and the store, and
+# read the spec files rather than the sources (plan 281's backlog).
 #
 # ## Why these run here and not from a worktree
 #
@@ -65,6 +67,30 @@
       modSrc = lib.fileset.toSource {
         root = ../..;
         fileset = ../../claude-mod/hooks;
+      };
+
+      # `checks.burl-spec-clash`'s producer, built from its one file so
+      # that editing a spec reruns the check and not the compile.
+      specClashProducer = pkgs.stdenv.mkDerivation {
+        name = "burl-specclash";
+        src = lib.fileset.toSource {
+          root = ./.;
+          fileset = ./specclash.cr;
+        };
+        nativeBuildInputs = [ pkgs.crystal ];
+        buildPhase = ''
+          export HOME=$TMPDIR
+          crystal build specclash.cr -o specclash
+        '';
+        installPhase = "install -Dm755 specclash $out/bin/specclash";
+      };
+
+      # Every `.cr` in the tree, which is a superset of what the check
+      # reads: it finds the suites by their `spec/**/*_spec.cr`, and a
+      # fileset predicate sees a file's name but not its directory.
+      specSrc = lib.fileset.toSource {
+        root = ../..;
+        fileset = lib.fileset.fileFilter (f: f.hasExt "cr") ../..;
       };
     in
     {
@@ -136,6 +162,29 @@
         cp -r ${../arch} arch
         chmod -R u+w arch
         bash arch/arch-selftest.sh
+        touch $out
+      '';
+
+      # `checks.burl-spec-clash`: no two spec files of one suite define the
+      # same method. Every suite compiles its spec files into one binary,
+      # where the copy loaded last wins and a one-file run cannot see it
+      # (plan 281's backlog). `specclash-check.sh` says which way it fails.
+      checks.burl-spec-clash = pkgs.runCommand "burl-spec-clash" { } ''
+        cp -r ${../arch} arch
+        chmod -R u+w arch
+        SPECCLASH=${specClashProducer}/bin/specclash \
+          bash arch/specclash-check.sh ${specSrc}
+        touch $out
+      '';
+
+      # The same check over fixture trees whose answers are known: a red
+      # fixture per property Crystal ignores, a silent one per property it
+      # keeps, and every refusal.
+      checks.burl-spec-clash-selftest = pkgs.runCommand "burl-spec-clash-selftest" { } ''
+        cp -r ${../arch} arch
+        chmod -R u+w arch
+        SPECCLASH=${specClashProducer}/bin/specclash \
+          bash arch/specclash-selftest.sh
         touch $out
       '';
     };

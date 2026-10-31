@@ -2,6 +2,7 @@ require "./spec_helper"
 # Everything, for `app_trace_spec.cr`'s reason: `App` is reopened by sixty
 # `app_*.cr` files and compiles only whole.
 require "../src/burl_ui/*"
+require "./support/app_helpers"
 
 # Plan 284, Paul's bug of 2026-10-15: a drain received by `serve` does not
 # show in the open burl until reload.
@@ -23,11 +24,6 @@ require "../src/burl_ui/*"
 # handle is the fixture here, and an HTTP server would add nothing but a
 # port. Like `app_trace_spec.cr` this drives `App` with no window: fit for
 # "did the poll adopt the rows", not for anything drawn.
-class Burl::UI::App
-  def spec_detect_external_change! : Nil
-    detect_external_change!
-  end
-end
 
 private def with_app_and_copy(&)
   previous = ENV["BURL_UI_SETTINGS"]?

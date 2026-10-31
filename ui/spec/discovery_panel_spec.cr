@@ -1,15 +1,12 @@
 require "./spec_helper"
 # Everything, for `App`, on `app_trace_spec.cr`'s precedent.
 require "../src/burl_ui/*"
+require "./support/app_helpers"
 
 # The Serve panel's list of burls on this network (plan 411, D1-2), on a
 # real `App` with no window, driven by the script verbs a person's keys
 # reach. The listing is the fake a golden draws, which records `#close`.
 class Burl::UI::App
-  def spec_step(step : String) : Nil
-    run_script(step)
-  end
-
   def spec_disc_fake : Burl::Discovery::FakeListing?
     disc_source.as?(Burl::Discovery::FakeListing)
   end

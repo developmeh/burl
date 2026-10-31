@@ -1,6 +1,7 @@
 require "./spec_helper"
 # Everything, for `App`, on `app_trace_spec.cr`'s precedent.
 require "../src/burl_ui/*"
+require "./support/app_helpers"
 
 # Plan 285, rescue per action (Paul, 2026-10-30): an action that raises an
 # error no rescue arm lists leaves the window open, the notebook as the
@@ -13,14 +14,6 @@ require "../src/burl_ui/*"
 # the running app that is the process ending. Removing the guard instead
 # proves nothing, because the fault is injected by the guard too.
 class Burl::UI::App
-  def spec_actions : RaylibCompose::ActionTable
-    @actions
-  end
-
-  def spec_run_script_step(step : String) : Nil
-    run_script_step(step)
-  end
-
   def spec_footer_status : String?
     @link_status
   end

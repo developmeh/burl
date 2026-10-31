@@ -1,6 +1,7 @@
 require "./spec_helper"
 # Everything, for `App`, on `app_trace_spec.cr`'s precedent.
 require "../src/burl_ui/*"
+require "./support/app_helpers"
 
 # Plan 185, removing a remark (ADR-0052's amendment), on a real `App`
 # with no window, driven by the script steps a scenario uses. The pixels
@@ -9,14 +10,6 @@ require "../src/burl_ui/*"
 # file opens read-only, so no card can be open to refuse in) and the
 # session's undo bookkeeping across a closed card.
 class Burl::UI::App
-  def spec_select!(id : Int64) : Nil
-    @tree.select_item(id)
-  end
-
-  def spec_step(step : String) : Nil
-    run_script(step)
-  end
-
   def spec_remark_count(line_id : String) : Int32
     @body_remarks[line_id]? || 0
   end
@@ -31,10 +24,6 @@ class Burl::UI::App
 
   def spec_say_status!(text : String) : Nil
     say_status!(text)
-  end
-
-  def spec_detect_external_change! : Nil
-    detect_external_change!
   end
 
   # The hover text a drawn frame leaves while the pointer is on a

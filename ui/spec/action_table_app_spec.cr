@@ -1,6 +1,7 @@
 require "./spec_helper"
 # Everything, for `App`, on `app_trace_spec.cr`'s precedent.
 require "../src/burl_ui/*"
+require "./support/app_helpers"
 
 # burl's action table as a kit `ActionTable` (#571 slice 6), on a real
 # `App` with no window.
@@ -15,15 +16,6 @@ require "../src/burl_ui/*"
 # The script route is driven here. A key and a menu entry are read from
 # raylib, which a windowless App cannot press; those two are shown on a
 # real display with `BURL_UI_ACTION_LOG` (see the commit).
-class Burl::UI::App
-  def spec_actions : RaylibCompose::ActionTable
-    @actions
-  end
-
-  def spec_run_script_step(step : String) : Nil
-    run_script_step(step)
-  end
-end
 
 private def with_app(&)
   previous = ENV["BURL_UI_SETTINGS"]?
