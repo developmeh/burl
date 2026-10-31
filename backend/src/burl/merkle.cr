@@ -1446,7 +1446,24 @@ module Burl
     # The two together cover a pure tag bump in either a note tag or the
     # root tag, which is the case a schema check misses entirely --
     # a tag bump deliberately carries no schema change.
+    #
+    # False for a file older than the object store, with none of the three
+    # tables the query reads: no build wrote a tree into it.
+    # `Database.open_or_hold` asks this before any migration, and burl-ui
+    # opens every notebook that way, so on a pre-merkle (v0) file the
+    # query raised "no such table: merkle_roots" and the launch died
+    # (plan 285, V0OPEN; `v0_open_or_hold_spec.cr`). True for a file with
+    # one or two of them: `Migrate.to_v3` creates all three together, so
+    # that shape is damaged or from a schema this build does not know,
+    # and this is the only guard that refuses writes to a newer file.
+    # Asked rather than rescued, for `#retirable_checkpoints`' reason.
     def live_tree_from_the_future?(known : Enumerable(String) = ALL_TAGS) : Bool
+      present = @db.scalar(
+        "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' " \
+        "AND name IN ('objects', 'note_hashes', 'merkle_roots')"
+      ).as(Int64)
+      return false if present.zero?
+      return true if present < 3
       tags = [] of String
       @db.query(<<-SQL) do |rs|
         SELECT DISTINCT substr(o.body, instr(o.body, ':') + 1,
