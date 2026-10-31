@@ -26,15 +26,22 @@ license: MIT
 repository: https://git.sr.ht/~ninjapanzer/burl
 homepage: https://sr.ht/~ninjapanzer/burl
 
-# Pinned to v0.1.3's commit, the version ui/shard.lock and
-# backend/shard.lock resolve to, and vendored in the nix sandbox from the
-# one pin in nix/cmark-gfm.nix.
+# Pinned to v0.1.3, the version ui/shard.lock and backend/shard.lock
+# resolve to. The nix sandbox vendors it from the one pin in
+# nix/cmark-gfm.nix, which is that tag's commit, a1dddcf.
+#
+# **A version, not `commit: a1dddcf...`, though both name the same
+# commit.** With the commit pin, shards 0.19.1 refused to resolve it
+# against the `cmark (*)` that backend/ and ui/ declare. It refused with
+# their lock and without it (`shards lock --update cmark`), so `shards
+# install` failed in every fresh checkout. A version is a requirement
+# backend/ and ui/ can share.
 # The binding's postinstall git-clones and cmake-builds cmark-gfm, which
 # is why this shard's specs run under nix (`checks.burl-md-spec`) and
 # not with a bare `crystal spec`.
 dependencies:
   cmark:
     github: amauryt/cr-cmark-gfm
-    commit: a1dddcf35252c82b2fe55239ab198ad8239e8a33
+    version: 0.1.3
 
 crystal: ">= 1.14.0"
