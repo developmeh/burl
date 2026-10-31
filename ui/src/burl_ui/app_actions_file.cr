@@ -87,6 +87,7 @@ module Burl
                 # #394, `#open_database!`'s reason: a running host reads this
                 # `@db`, so it stops before the close (BUG DISCLOOSE).
                 stop_serving!
+                begin_notebook_swap!
                 @db.close
                 reset_to!(Notes.new(fresh.db), fresh)
               end

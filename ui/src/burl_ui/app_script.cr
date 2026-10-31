@@ -505,6 +505,12 @@ module Burl
           # write raises what a busy file raises. A step, not an action,
           # so no person can arm it -- see `GuidanceWriteFault`.
           arm_guidance_write_fault!
+        when .starts_with?("action-fails:")
+          # "action-fails:<verb>" -- plan 285, rescue per action: the next
+          # dispatch of <verb> raises an error no rescue arm lists, after
+          # the verb has run. A step, not an action, so no person can arm
+          # it -- see `App::ActionFault`.
+          arm_action_fault!(step[13..])
         when "keep-open-edits"
           # #579: what quitting keeps, without quitting -- the method
           # `#shutdown!` runs first on every way out (Ctrl+Q, File >
