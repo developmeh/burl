@@ -789,10 +789,22 @@ entries it was written in.
   raising.** End proc literals passed where `Proc(Nil)` is expected with
   an explicit trailing `nil` if the last expression isn't already
   `Nil`-typed by its own method signature.
-- **A Crystal local assigned both inside a block and at method level is
-  method-scoped, and a closure over it reads a different cell than the
-  direct assignment writes** — same family as the `Proc(Nil)` bug above;
-  give closured locals distinct names. Bit `ui/spec/render/rules.cr` once.
+- **A closure made inside a block can read the wrong variable when two
+  captured locals share a name, so give closured locals distinct names.**
+  Two shapes produce it: a name first assigned inside the block and
+  assigned again later in the method, and a block parameter named like an
+  enclosing local. A proc, captured block or `spawn` made inside that block
+  then reads and writes the method's variable, or in the parameter shape
+  the enclosing local, instead of the block's own. Measured outcomes: a
+  silent wrong value (garbage, 0, or that other variable's real value),
+  lost writes, a segfault with `String` locals, and a compiler `BUG:` abort
+  when the two types differ. Every release tried has it, up to 1.22.2;
+  1.21.0 and 1.21.1 were both measured. It bit `ui/spec/render/rules.cr`
+  once. A compiler build patched to print each wrong binding found no site
+  in burl's tree at `893bea61`. The cause is a name overwrite in the
+  compiler's `setup_closure_vars`. A patch for it passes Crystal's closure,
+  block and proc specs and is not filed upstream. Note 601, *Crystal closure
+  misread*, has the patch, the measurements and the draft upstream report.
 - **SQLite specifics**: `PRAGMA foreign_keys = ON` and `PRAGMA
   journal_mode = WAL` are set via URI query params on every
   `Burl::Database` connect, not a one-time setup — SQLite doesn't persist
