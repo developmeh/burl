@@ -105,6 +105,7 @@ module Burl
               fork = report.fork
               j.field "fork", fork ? fork_line(@merge_preview_path.try { |p| File.basename(p) } || "", fork) : ""
               j.field "outside", fork ? fork_outside_line(fork.outside) : ""
+              j.field "linked", fork.try(&.linked_unidentified) ? FORK_LINKED_UNIDENTIFIED : ""
             end
           end
         end

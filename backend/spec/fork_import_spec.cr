@@ -156,10 +156,10 @@ describe "importing a fork back (plan 412, F2)" do
   # The AC's last deletion sentence. A linked note sits in the folder in
   # the fork's base and elsewhere at home, so home reads as having moved
   # it; this asks whether the fork's deletion still reaches it. Red on
-  # `2dae1e75`: nothing is deleted and the preview has no row. Pending on
-  # Paul's question (iii) in plan 412's F2 review, which decides whether
-  # it should pass or say "kept at home" (`Import.unplace`).
-  pending "deletes the linked notes when the fork deletes the Linked from home folder" do
+  # `2dae1e75`: nothing is deleted and the preview has no row. Paul's
+  # item 3, "Yes, as item 5 ruled", made it the rule (F2b,
+  # `Import.unplace`; the rest of its arms are in fork_linked_spec).
+  it "deletes the linked notes when the fork deletes the Linked from home folder" do
     with_fork do |home, fork, fork_path|
       Burl::Notes.new(fork.db).delete(note_titled(fork, Burl::Fork::LINKED_FOLDER).id)
       save_both(home, fork)

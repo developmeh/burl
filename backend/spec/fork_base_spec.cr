@@ -139,7 +139,9 @@ describe "a partial fork drained against its own pinned tree (plan 412, F1 step 
       note_titled(home, "Linked").body.should eq("linked line, edited in the fork")
       note_titled(home, "Made in the fork").parent_id.should eq(note_titled(home, "Plan").id)
       note_titled?(home, "Linked from home").should be_nil
-      note_titled(home, "Made in the folder").parent_id.should be_nil
+      # Under the forked note, not at home's top level as F1 measured it
+      # (Paul, plan 412 item 1: "Under the forked note"; F2b).
+      note_titled(home, "Made in the folder").parent_id.should eq(note_titled(home, "Plan").id)
       Burl::Conflicts.pending(home).should be_empty
     end
   end

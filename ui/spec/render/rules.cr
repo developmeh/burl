@@ -578,6 +578,7 @@ class Manifest
   getter merge_preview_title : String
   getter merge_preview_fork : String
   getter merge_preview_outside : String
+  getter merge_preview_linked : String
   # Find-as-you-type's model side: the query the results were run
   # against, the scope chip they ran under, and how many hits came back.
   # A manifest that predates find reads as "no query, all scope, no
@@ -983,6 +984,7 @@ class Manifest
     @merge_preview_title = preview.try(&.["title"]?.try(&.as_s)) || ""
     @merge_preview_fork = preview.try(&.["fork"]?.try(&.as_s)) || ""
     @merge_preview_outside = preview.try(&.["outside"]?.try(&.as_s)) || ""
+    @merge_preview_linked = preview.try(&.["linked"]?.try(&.as_s)) || ""
     find = j["find"]?
     @find_query = find.try(&.["query"].as_s) || ""
     @find_scope = find.try(&.["scope"].as_s) || "all"
@@ -4911,16 +4913,18 @@ class Rules
               "got #{@manifest.merge_preview_base.inspect}" do
           @manifest.merge_preview_base == want
         end
-      when "merge_preview_title", "merge_preview_fork", "merge_preview_outside"
+      when "merge_preview_title", "merge_preview_fork", "merge_preview_outside", "merge_preview_linked"
         # Plan 412 F2: the panel's title, and a fork's file line and the
         # line naming the notes it left alone, each asserted as text for
         # `merge_preview_base`'s reason. The fork line is the whole one,
-        # before the panel cuts its title to fit.
+        # before the panel cuts its title to fit. F2b adds the line a fork
+        # whose folder was not found carries.
         want = line.split(' ', 2)[1]? || ""
         got = case parts[0]
-              when "merge_preview_title" then @manifest.merge_preview_title
-              when "merge_preview_fork"  then @manifest.merge_preview_fork
-              else                            @manifest.merge_preview_outside
+              when "merge_preview_title"   then @manifest.merge_preview_title
+              when "merge_preview_fork"    then @manifest.merge_preview_fork
+              when "merge_preview_outside" then @manifest.merge_preview_outside
+              else                              @manifest.merge_preview_linked
               end
         check "#{parts[0]}: expected #{want.inspect}, got #{got.inspect}" do
           got == want

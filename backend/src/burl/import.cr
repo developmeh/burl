@@ -339,7 +339,7 @@ module Burl
     # A fork, as the preview names it: the note it was forked from (home's
     # title, or the fork's if home deleted it), how many of home's notes
     # it carried, and how many of home's notes it did not.
-    record ForkSummary, note_title : String, carried : Int32, outside : Int32
+    record ForkSummary, note_title : String, carried : Int32, outside : Int32, linked_unidentified : Bool = false
 
     # What a drain would do, having done none of it.
     #
@@ -727,6 +727,20 @@ module Burl
               # different lifetime with a different retirer — the table in
               # `Conflicts.retire_pins_if_drained` is the whole list.
               if copy_id = source.copy_id
+                # Moving `fork:` on leaves the tree the copy was written as
+                # rooted by nothing. A fork identifies its folder by that
+                # tree on every later drain (`.fork_shape`), so it is kept
+                # under its own name, here at its first drain, whichever
+                # burl wrote the fork. Only a fork: a Save As copy's tree
+                # is the whole notebook, and pinning it would keep that
+                # much history alive for nothing. The cost: the fork's tree
+                # stays reachable until `forget`, and `forget` itself fails
+                # on a drained copy today (BUG FORGETFK, plan 280), so for
+                # now the pin is held until that is fixed.
+                if pass.shape.forked && (written = original_tree(store, conn, copy_id)) &&
+                   store.root_hash_named("fork-written:#{copy_id}").nil?
+                  store.pin!("fork-written:#{copy_id}", written)
+                end
                 store.pin!("fork:#{copy_id}", source.theirs_root)
               else
                 # A discovered source has no id, so `published_copies` has
@@ -1021,6 +1035,7 @@ module Burl
       blocks = [] of BlockChange
       conflicts = [] of Conflict
       declined = [] of String
+      kept = [] of String
       after_notes = {} of String => NoteState
 
       import_id = UUID.random.hexstring
@@ -1074,6 +1089,14 @@ module Burl
           block_snapshot(conn, rewritten))
         conflicts = pass.conflicts
         declined = pass.declined_reorders
+        kept = pass.kept_linked
+      end
+
+      # A linked note the fork deleted that stays at home (plan 412 F2b),
+      # plan-derived for the declined rows' reason below.
+      kept.each do |sid|
+        title = after_notes[sid]?.try(&.title) || ""
+        notes << NoteChange.new(sid, "#{title} -- has notes under it the fork never saw", "kept")
       end
 
       # A theirs-side reordering the drain would not take, because mine
@@ -1335,13 +1358,114 @@ module Burl
       mine_changes = Merkle::Diff.between_roots(store, base, store, home_live)
       theirs_changes = Merkle::Diff.between_roots(store, base, store, source.theirs_root)
       pins = theirs_pins(store, source.theirs_root)
-      fork_of = pins["fork_of"]?
       from_home = pins["guidance_from_home"]?
-      mine_by_sid = mine_changes.compact_map { |change| unplace(change, fork_of, from_home) }
+      shape = fork_shape(store, conn, source, base, pins)
+      mine_by_sid = mine_changes.compact_map { |change| unplace(change, shape, from_home, theirs: false) }
         .index_by(&.stable_id)
-      pass = Pass.new(conn, store, source, device, import_id, mine_by_sid, from_home, fork_of)
-      theirs_changes.each { |change| unplace(change, fork_of, nil).try { |kept| pass.plan(kept) } }
+      pass = Pass.new(conn, store, source, device, import_id, mine_by_sid, from_home, shape)
+      theirs_changes.each { |change| unplace(change, shape, nil, theirs: true).try { |kept| pass.plan(kept) } }
       pass
+    end
+
+    # A fork, as home identifies it (plan 412 F2b): the note it was forked
+    # from, the note that is its *Linked from home* folder, and the notes
+    # the base has in that folder. `unidentified` says the source is a
+    # fork with a folder-like note no tree here names, so its linked notes
+    # keep the rule before F2b and the preview says so.
+    #
+    # `carried` is every note the base holds: what the fork has, so what
+    # it can be said to have seen.
+    record ForkShape, forked : String?, folder : String?, linked : Set(String), unidentified : Bool,
+      carried : Set(String) = Set(String).new do
+      def self.none : ForkShape
+        new(nil, nil, Set(String).new, false)
+      end
+    end
+
+    # The tree a stamped fork was written as: home's `fork-written:` pin,
+    # which a fork's first drain sets, else the row's `fork_root`, which
+    # `fork:<copy_id>` holds until then. A drain moves `fork:` on, so
+    # after it `fork_root` alone is not rooted and `compact!` frees it.
+    # Nil for a source this home did not stamp.
+    private def self.original_tree(store : Merkle, db : DB::Connection | DB::Database,
+                                   copy_id : String?) : String?
+      copy_id || return nil
+      if named = store.root_hash_named("fork-written:#{copy_id}")
+        return named
+      end
+      root = db.query_one?("SELECT fork_root FROM published_copies WHERE copy_id = :c AND is_copy = 0",
+        copy_id, as: Bytes) || return nil
+      hex = Merkle.hex(root)
+      store.object(hex) ? hex : nil
+    end
+
+    # Which note was forked, and which is the folder, read first off the
+    # tree the fork was written as, because a rename or a move in the fork
+    # never reaches it: `Fork.write!` puts the forked note and, when
+    # anything is linked, the folder at its top and nothing else. A fork
+    # written by v1.68.0 carries no `fork_of`, so the forked note is the
+    # one other top-level note of that tree, which home holds. Failing
+    # that tree, the base stands in for it: the forked note is its one
+    # top-level note home holds, beside the folder.
+    #
+    # Without a pin, a tree is taken for a fork only when it has the
+    # folder: a top-level note titled as `Fork.write!` titles it, which
+    # home does not hold. Nothing else a whole-notebook copy can produce
+    # is evidence (burl-support, on F2b: a copy of a notebook kept under
+    # one root, once home nests that root, has the same shape). A fork
+    # with no pin and no folder -- one written before F2a, with nothing
+    # linked and no guidance -- is not recognised, and drains as on master.
+    private def self.fork_shape(store : Merkle, db : DB::Connection | DB::Database, source : Source,
+                                base : String, pins : Hash(String, String)) : ForkShape
+      at_home = Set(String).new
+      db.query("SELECT stable_id FROM notes") { |rs| rs.each { at_home << rs.read(String) } }
+      original = original_tree(store, db, source.copy_id)
+      forked = pins["fork_of"]? || pins["guidance_from_home"]?
+      folder = nil.as(String?)
+      if original
+        tops = store.root_children(original).map { |hash| store.note_object(hash) }
+        folders, others = tops.partition { |n| n.title == Fork::LINKED_FOLDER && !at_home.includes?(n.stable_id) }
+        if others.size == 1 && folders.size <= 1 && at_home.includes?(others[0].stable_id) &&
+           (forked || folders.size == 1)
+          forked ||= others[0].stable_id
+          folder = folders[0]?.try(&.stable_id)
+        end
+      elsif forked.nil? && source.copy_id
+        held, strangers = store.root_children(base).map { |hash| store.note_object(hash) }
+          .partition { |n| at_home.includes?(n.stable_id) }
+        named = strangers.select { |n| n.title == Fork::LINKED_FOLDER }
+        if held.size == 1 && named.size == 1
+          forked = held[0].stable_id
+          folder = named[0].stable_id
+        end
+      end
+      return ForkShape.none unless forked
+      unidentified = false
+      if folder.nil? && original.nil?
+        strangers = store.root_children(base).map { |hash| store.note_object(hash) }
+          .reject { |n| n.stable_id == forked || at_home.includes?(n.stable_id) }
+        named = strangers.select { |n| n.title == Fork::LINKED_FOLDER }
+        folder = named[0].stable_id if named.size == 1
+        unidentified = folder.nil? && !strangers.empty?
+      end
+      linked = folder ? children_in(store, base, folder) : Set(String).new
+      ForkShape.new(forked, folder, linked, unidentified, tree_sids(store, base).to_set)
+    rescue Merkle::Error
+      ForkShape.none
+    end
+
+    # The stable ids of `parent`'s children in the tree under `root`, or
+    # none when that tree does not hold `parent`.
+    private def self.children_in(store : Merkle, root : String, parent : String) : Set(String)
+      queue = store.root_children(root)
+      while hash = queue.pop?
+        object = store.note_object(hash)
+        if object.stable_id == parent
+          return object.children.map { |child| store.note_object(child).stable_id }.to_set
+        end
+        queue.concat(object.children)
+      end
+      Set(String).new
     end
 
     # Theirs' file pins, read off the tree this drain reads. A drain never
@@ -1361,14 +1485,15 @@ module Burl
     # before the drain, which is what the preview describes.
     private def self.fork_summary(home : Database, source : Source, base : String) : ForkSummary?
       store = home.merkle
-      sid = theirs_pins(store, source.theirs_root)["fork_of"]? || return nil
+      shape = fork_shape(store, home.db, source, base, theirs_pins(store, source.theirs_root))
+      sid = shape.forked || return nil
       at_home = {} of String => String
       home.db.query("SELECT stable_id, title FROM notes WHERE #{Notes::NOT_A_VIEW} AND archived = 0") do |rs|
         rs.each { at_home[rs.read(String)] = rs.read(String) }
       end
       carried = tree_sids(store, base).count { |each| at_home.has_key?(each) }
       title = at_home[sid]? || source.notes[sid]?.try(&.title) || return nil
-      ForkSummary.new(title, carried, at_home.size - carried)
+      ForkSummary.new(title, carried, at_home.size - carried, shape.unidentified)
     end
 
     # Every note's stable id under `root`.
@@ -1409,10 +1534,28 @@ module Burl
     # Theirs' copy of it is refused by `Pass#guidance_writable?`, so
     # theirs' side passes nil.
     #
-    # The linked notes in *Linked from home* have the same mismatch, and
-    # whether they get the same arm is question (iii) of plan 412's F2
-    # review. Until Paul rules, a fork's deletion or move of a linked note
-    # still loses to home's placement, as it did before F2.
+    # The linked notes in *Linked from home* have the same mismatch: in the
+    # base they sit in the folder, at home where home keeps them (plan 412
+    # F2b; Paul, item 3: "Yes, as item 5 ruled"). Mine's placement of them
+    # is left out the same way, so a fork's deletion of one deletes it at
+    # home unless home edited it. Theirs' placement is left out only while
+    # it is still the folder, a reorder there meaning nothing at home; a
+    # fork that moves one out of the folder moves it at home. The folder
+    # itself is the fork's own and never comes home, whatever the fork did
+    # to it, and a note created in it lands under the forked note
+    # (`Pass#resolve_parent`; item 1). With no folder identified
+    # (`ForkShape#unidentified`), linked notes keep the rule before F2b:
+    # nothing the fork does to their placement reaches home.
+    #
+    # And the costs on that side, for the forked note's reason -- the base
+    # knows only "in the folder", never where home keeps the note: a move
+    # home made to a linked note after forking reads as the folder's
+    # phantom, so a fork's deletion still deletes it, and a fork's move of
+    # it out of the folder replaces home's placement without a row. And a
+    # fork carries a linked note without its children (`Fork.write!`), so
+    # deleting it in the fork deletes it at home and lifts its children
+    # there to its parent (`Pass#reparent_survivors`), as a copy's drain
+    # would.
     #
     # The cost: a move home made to the forked note after forking is not
     # seen either, because the base records no parent at home; and for a
@@ -1425,13 +1568,23 @@ module Burl
     # When both sides keep a change to the note, `Pass#plan_both_modified`
     # merges it field by field from the objects rather than from these
     # trimmed lists, so it sets the same two fields aside itself
-    # (`Pass#fork_local?`).
-    private def self.unplace(change : Merkle::Diff::Change, sid : String?,
-                             from_home : String?) : Merkle::Diff::Change?
-      return change unless sid && change.stable_id == sid
-      return change unless change.kind.modified? && change.base.try(&.parent_stable_id).nil?
-      fields = change.fields - FORK_PLACEMENT
-      fields -= %w[guidance] if from_home == sid
+    # (`Pass#fork_placement`).
+    private def self.unplace(change : Merkle::Diff::Change, shape : ForkShape, from_home : String?,
+                             theirs : Bool) : Merkle::Diff::Change?
+      sid = change.stable_id
+      return nil if theirs && sid == shape.folder
+      return change unless change.kind.modified?
+      base_parent = change.base.try(&.parent_stable_id)
+      if sid == shape.forked
+        return change unless base_parent.nil?
+        fields = change.fields - FORK_PLACEMENT
+        fields -= %w[guidance] if from_home == sid
+      elsif shape.linked.includes?(sid) && base_parent == shape.folder
+        return change if theirs && change.other.try(&.parent_stable_id) != shape.folder
+        fields = change.fields - FORK_PLACEMENT
+      else
+        return change
+      end
       fields.empty? ? nil : change.copy_with(fields: fields)
     end
 
@@ -2371,6 +2524,9 @@ module Burl
       # `#adopt_theirs_order?` argues why this is a rule rather than a
       # row in `merge_conflicts`.
       getter declined_reorders = [] of String
+      # Linked notes theirs deleted that stay at home, because home has
+      # notes under them the fork never carried (`#uncarried_children?`).
+      getter kept_linked = [] of String
 
       # stable id -> rowid for every home note, kept current as creates
       # mint rows.
@@ -2412,10 +2568,15 @@ module Burl
       def initialize(@conn : DB::Connection, @store : Merkle, @source : Source,
                      @device : String, @import_id : String,
                      @mine_by_sid : Hash(String, Merkle::Diff::Change),
-                     @theirs_from_home : String? = nil, @fork_of : String? = nil)
+                     @theirs_from_home : String? = nil, @shape : ForkShape = ForkShape.none)
         @conn.query("SELECT stable_id, id FROM notes") do |rs|
           rs.each { @ids[rs.read(String)] = rs.read(Int64) }
         end
+      end
+
+      # The fork this plan identified, for the apply's `fork-written:` pin.
+      def shape : ForkShape
+        @shape
       end
 
       # The notes whose block rows this plan would rewrite. Asked by
@@ -2444,7 +2605,11 @@ module Burl
             plan_both_modified(sid, nil, mine.other.not_nil!, change.other.not_nil!)
           end
         in .removed?
-          @delete_set << sid if mine.nil?
+          if mine.nil? && uncarried_children?(sid)
+            @kept_linked << sid
+          elsif mine.nil?
+            @delete_set << sid
+          end
           # mine removed it too: already gone. mine modified it:
           # deletion loses to edit, theirs' delete drops on the floor.
         in .modified?
@@ -2490,17 +2655,50 @@ module Burl
         plan_annotations(sid, change.base) if change.fields.includes?("annotations")
       end
 
+      # A linked note that has a note under it at home the fork never
+      # carried: the fork deleted something it held only in part, so the
+      # deletion stays out and the report says so (`#kept_linked`). A fork
+      # carries a linked note without its children (`Fork.write!`), so
+      # deleting it would otherwise delete it at home and lift those
+      # children to its parent. Interim, pending Paul's answer to plan
+      # 412's item-3 follow-up (burl-coordinator, 2026-10-31: the
+      # fail-safe arm until he rules).
+      private def uncarried_children?(sid : String) : Bool
+        return false unless @shape.linked.includes?(sid)
+        id = @ids[sid]? || return false
+        uncarried = false
+        @conn.query("SELECT stable_id FROM notes WHERE parent_id = :id", id) do |rs|
+          rs.each do
+            child = rs.read(String)
+            uncarried ||= !@shape.carried.includes?(child)
+          end
+        end
+        uncarried
+      end
+
       # Both sides changed the note: merge field by field, then the body
       # block by block. Scalars that collide keep mine and queue the
       # note itself under its own stable id.
-      # A field the fork set for itself on the forked note, which home
-      # keeps as it is: `Import.unplace`'s rule, for the arm that merges
-      # from the objects. Without it a home edit plus a fork move queued a
-      # "parent" row whose only right answer was home's (burl-support,
-      # F2a re-read).
-      private def fork_local?(sid : String, base_obj : Merkle::NoteObject?, field : String) : Bool
-        sid == @fork_of && FORK_PLACEMENT.includes?(field) &&
-          !base_obj.nil? && base_obj.parent_stable_id.nil?
+      # Whose placement a fork's note keeps when both sides changed it:
+      # `Import.unplace`'s rule, for the arm that merges from the objects.
+      # Mine's for the forked note, and for a linked note the fork left in
+      # its folder; theirs' for a linked note the fork moved out of it.
+      # Nil for every other note. Without it a home edit plus a fork move
+      # of the forked note queued a "parent" row whose only right answer
+      # was home's (burl-support, F2a re-read).
+      private def fork_placement(sid : String, base_obj : Merkle::NoteObject?,
+                                 theirs_obj : Merkle::NoteObject) : Side?
+        base_obj || return nil
+        if sid == @shape.forked
+          base_obj.parent_stable_id.nil? ? Side::Mine : nil
+        elsif @shape.linked.includes?(sid) && base_obj.parent_stable_id == @shape.folder
+          theirs_obj.parent_stable_id == @shape.folder ? Side::Mine : Side::Theirs
+        end
+      end
+
+      enum Side
+        Mine
+        Theirs
       end
 
       private def plan_both_modified(sid : String, base_obj : Merkle::NoteObject?,
@@ -2509,10 +2707,14 @@ module Burl
         fields = @updates[sid] ||= {} of String => String?
         @scalar_sides[sid] = {base_obj.try(&.hash), theirs_obj.hash}
         colliding = [] of String
+        placement = fork_placement(sid, base_obj, theirs_obj)
         SCALAR_FIELDS.each do |field|
-          next if fork_local?(sid, base_obj, field)
           mine_v = field_of(mine_obj, field)
           theirs_v = field_of(theirs_obj, field)
+          if placement && FORK_PLACEMENT.includes?(field)
+            fields[field] = theirs_v if placement.theirs? && mine_v != theirs_v
+            next
+          end
           next if mine_v == theirs_v
           base_v = base_obj.try { |b| field_of(b, field) }
           if base_obj && base_v == mine_v
@@ -2983,6 +3185,9 @@ module Burl
       # it, mirroring the survivor rule `reparent_survivors` applies to
       # mine's notes.
       private def resolve_parent(parent_sid : String?) : Int64?
+        # A note the fork made or moved into its folder lands under the
+        # forked note: the folder never comes home (Paul, item 1).
+        parent_sid = @shape.forked if parent_sid && parent_sid == @shape.folder
         while parent_sid
           return create(parent_sid) if @created.includes?(parent_sid)
           if !@delete_set.includes?(parent_sid) && (id = @ids[parent_sid]?)
