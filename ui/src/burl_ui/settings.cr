@@ -1144,6 +1144,7 @@ module Burl
         fields = JSON.parse(to_json).as_h
         changed = changed_keys(fields)
         self.class.locked(path) do
+          self.class.sweep_temporaries(self.class.resolve(path))
           stored = stored_fields(path)
           if stored
             merged = stored.dup
@@ -1207,7 +1208,7 @@ module Burl
       # `mode` is for a target `.move_aside` has just moved away, so the
       # fresh file keeps the mode the old one had.
       protected def self.replace(path : String, text : String, mode : File::Permissions? = nil) : Nil
-        target = File.exists?(path) ? File.realpath(path) : path
+        target = resolve(path)
         if existing = File.info?(target).try(&.permissions)
           raise File::AccessDeniedError.new("#{target} is not writable", file: target) unless File::Info.writable?(target)
           mode = existing
@@ -1814,3 +1815,4 @@ module Burl
 end
 
 require "./settings_lock"
+require "./settings_paths"

@@ -227,7 +227,7 @@ module Burl
         end
 
         # Written whole, at the moment of the decision. Unlike
-        # `#record_recent_database!`'s rescued write, a failure here is
+        # `Settings#save`, which rescues its own failure, a failure here is
         # **not** swallowed by this method: granting trust is something
         # the user just explicitly asked for, and silently not recording
         # it would leave them re-answering the same prompt every launch

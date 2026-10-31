@@ -1152,11 +1152,7 @@ module Burl
             return
           end
           @settings.forget_recent!(path)
-          begin
-            @settings.save
-          rescue error : File::Error
-            STDERR.puts "burl: could not update recent list: #{error.message}"
-          end
+          @settings.save
           open_recent_menu!
         end
       end

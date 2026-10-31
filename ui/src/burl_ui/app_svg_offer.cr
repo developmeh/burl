@@ -294,8 +294,6 @@ module Burl
         return unless db_on_disk?
         @settings.svg_origins[Settings.svg_origin_key(@db.path, svg.note_id, svg.filename)] = dir
         @settings.save
-      rescue ex : File::Error
-        STDERR.puts "burl: could not remember where #{svg.filename} came from: #{ex.message}"
       end
 
       # Each SVG whose origin this machine remembers, and that names found
