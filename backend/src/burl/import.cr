@@ -1585,7 +1585,20 @@ module Burl
       # Unconditionally, and before anything reads a row out of it.
       # `Database.open` runs the probes and caches the schema answer;
       # `#close` forgets it, so the question is asked while it is open.
-      copy = Database.open(scratch)
+      #
+      # Opening is also the first check the source's store meets (#432):
+      # `Migrate`'s superseded-tag sweep drops, on the scratch, every
+      # object whose body is not in the current tag for its kind, and
+      # everything above it, and its foreign-key check refuses an edge
+      # with no object behind it. So kind-against-tag never reaches
+      # `.validate_adoption!` below, and a store with a dangling edge
+      # refuses here (both held by `import_validation_spec.cr`).
+      copy =
+        begin
+          Database.open(scratch)
+        rescue ex : Migrate::Error
+          raise Refused.new("the source cannot be opened, so nothing was drained -- #{ex.message}")
+        end
       unknown =
         begin
           SchemaKnowledge.unknown_objects_for(copy.db)
@@ -1780,6 +1793,8 @@ module Burl
             "SELECT hash FROM theirs.merkle_roots WHERE name = :name",
             "fork:#{copy_id}", as: Bytes?)) : nil
 
+          validate_adoption!(conn)
+
           # Adoption: the whole reason the rest of the engine runs in
           # one store. Content-addressed, so OR IGNORE is exact; objects
           # land before edges so `object_edges.parent_hash`'s foreign
@@ -1888,6 +1903,128 @@ module Burl
           conn.exec "DETACH theirs"
         end
       end
+    end
+
+    # Everything the adoption in `.read_source` would write, checked
+    # before it writes any of it (#432). Raises `Refused`, naming the
+    # first thing wrong; nothing is written either way.
+    #
+    # Adoption is `INSERT OR IGNORE`, so a row home already holds is never
+    # overwritten, and what lands is exactly two populations:
+    #
+    # - **Objects home does not hold.** Each one's hash must be the
+    #   digest of its body and edges, and its kind's parser must read it
+    #   whole (`Merkle.check_object!`). Every reader after this one looks
+    #   objects up by hash and trusts what comes back, and
+    #   `Merkle::Diff.between_roots` decides the whole merge that way, so
+    #   the key has to be checked here or nowhere. Each edge one names
+    #   must be an object one of the two files holds.
+    # - **Edges under an object home does hold.** There are none in an
+    #   honest file, because an object's hash covers its edges and home
+    #   wrote them with it. Any such edge is one home's copy of that
+    #   object never had, and `INSERT OR IGNORE` would add it, leaving
+    #   home's own object with more edges than its body counts. Without
+    #   this check that drain succeeds and home's object no longer parses
+    #   (measured 2026-10-31, `import_validation_spec.cr`).
+    #
+    # Only objects home lacks are hashed, so a drain pays for what the
+    # copy wrote since the two last met, not for the whole store.
+    private def self.validate_adoption!(conn : DB::Connection) : Nil
+      refuse_edges_under_held_objects!(conn)
+      refuse_missing_children!(conn)
+      check_new_objects!(conn)
+    end
+
+    # The second population: an edge under an object home holds must
+    # already be one of home's edges for it.
+    private def self.refuse_edges_under_held_objects!(conn : DB::Connection) : Nil
+      conn.query(<<-SQL) do |rs|
+        SELECT e.parent_hash, e.seq FROM theirs.object_edges e
+         WHERE EXISTS (SELECT 1 FROM main.objects m WHERE m.hash = e.parent_hash)
+           AND NOT EXISTS (SELECT 1 FROM main.object_edges h
+                            WHERE h.parent_hash = e.parent_hash AND h.seq = e.seq
+                              AND h.child_hash = e.child_hash)
+         LIMIT 1
+        SQL
+        rs.each do
+          parent = Merkle.hex(rs.read(Bytes))
+          damaged!("edge #{parent}##{rs.read(Int64)} is not one this database's copy of that object has")
+        end
+      end
+    end
+
+    # An edge of an object home lacks must name an object one of the two
+    # files holds.
+    private def self.refuse_missing_children!(conn : DB::Connection) : Nil
+      conn.query(<<-SQL) do |rs|
+        SELECT e.parent_hash, e.seq, e.child_hash FROM theirs.object_edges e
+         WHERE NOT EXISTS (SELECT 1 FROM main.objects m WHERE m.hash = e.parent_hash)
+           AND NOT EXISTS (SELECT 1 FROM theirs.objects t WHERE t.hash = e.child_hash)
+           AND NOT EXISTS (SELECT 1 FROM main.objects m WHERE m.hash = e.child_hash)
+         LIMIT 1
+        SQL
+        rs.each do
+          parent = Merkle.hex(rs.read(Bytes))
+          seq = rs.read(Int64)
+          damaged!("object #{parent} names #{Merkle.hex(rs.read(Bytes))} at edge #{seq}, " \
+                   "which neither file holds")
+        end
+      end
+    end
+
+    # The first population, one object at a time, its edges beside it in
+    # `seq` order, so memory holds one object rather than the copy's
+    # whole store. A child's kind is home's when home holds it: adoption
+    # keeps home's row, and the source's row for that hash is never
+    # checked.
+    private def self.check_new_objects!(conn : DB::Connection) : Nil
+      current = nil.as({String, String, Int64, String}?)
+      edges = [] of String
+      edge_kinds = [] of String?
+      conn.query(<<-SQL) do |rs|
+        SELECT o.hash, o.kind, o.size, o.body, e.seq, e.child_hash,
+               COALESCE((SELECT m.kind FROM main.objects m WHERE m.hash = e.child_hash),
+                        (SELECT t.kind FROM theirs.objects t WHERE t.hash = e.child_hash))
+          FROM theirs.objects o LEFT JOIN theirs.object_edges e ON e.parent_hash = o.hash
+         WHERE NOT EXISTS (SELECT 1 FROM main.objects m WHERE m.hash = o.hash)
+         ORDER BY o.hash, e.seq
+        SQL
+        rs.each do
+          hash = Merkle.hex(rs.read(Bytes))
+          kind = rs.read(String)
+          size = rs.read(Int64)
+          body = rs.read(String)
+          seq = rs.read(Int64?)
+          child = rs.read(Bytes?)
+          child_kind = rs.read(String?)
+          unless current.try(&.[0]) == hash
+            check_adopted!(current, edges, edge_kinds)
+            current = {hash, kind, size, body}
+            edges = [] of String
+            edge_kinds = [] of String?
+          end
+          next unless seq && child
+          unless seq == edges.size
+            damaged!("object #{hash}'s edges are numbered #{seq} where #{edges.size} belongs")
+          end
+          edges << Merkle.hex(child)
+          edge_kinds << child_kind
+        end
+      end
+      check_adopted!(current, edges, edge_kinds)
+    end
+
+    private def self.check_adopted!(object : {String, String, Int64, String}?,
+                                    edges : Array(String), edge_kinds : Array(String?)) : Nil
+      return unless object
+      hash, kind, size, body = object
+      Merkle.check_object!(hash, kind, size, body, edges, edge_kinds)
+    rescue ex : Merkle::Error
+      damaged!(ex.message.to_s)
+    end
+
+    private def self.damaged!(detail : String) : NoReturn
+      raise Refused.new("the source's object store is damaged, so nothing was drained -- #{detail}")
     end
 
     # Home's own record of where a lineage stands: the state the last

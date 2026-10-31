@@ -1015,6 +1015,43 @@ module Burl
         end
       end
 
+      # The shortest netstring, `0:,`. Entry sizes below are counted in
+      # these, plus one byte for each `opt` marker.
+      NET_MIN = 3
+
+      # A count of entries that follow it in this body, each at least
+      # `entry_bytes` long (#432). The bound is the bytes left: a count
+      # the rest of the body cannot hold is corruption, and refusing it
+      # keeps an allocation sized by the count proportional to the body.
+      # `.parse_settings` sizes an array by it, and without the bound a
+      # 37-byte settings object counting 2,000,000,000 pairs (which fits
+      # an `Int32`) took the process past 4 GB (measured 2026-10-31,
+      # `import_validation_spec.cr`).
+      def count(what : String, entry_bytes : Int32) : Int32
+        value = net
+        count = value.to_i? || raise Error.new("#{what} count #{value.inspect} is not a number")
+        left = @bytes.size - @pos
+        room = left // entry_bytes
+        if count < 0 || count > room
+          raise Error.new("#{what} count #{value} is more than the #{left} bytes after it can hold")
+        end
+        count
+      end
+
+      # A count of edges rather than of bytes: the body says how many of
+      # the object's edges are of one kind, so the bound is the edges it
+      # has. Refusing a negative count or one above `edges` here is what
+      # keeps the callers' sums and slices from raising something other
+      # than `Error` on a forged body (burl-support, #432 break pass).
+      def edge_count(what : String, edges : Int32) : Int32
+        value = net
+        count = value.to_i? || raise Error.new("#{what} count #{value.inspect} is not a number")
+        unless 0 <= count <= edges
+          raise Error.new("#{what} count #{value} is not between 0 and the #{edges} edge(s) there are")
+        end
+        count
+      end
+
       def done! : Nil
         raise Error.new("#{@bytes.size - @pos} bytes left over") unless @pos == @bytes.size
       end
@@ -1073,18 +1110,18 @@ module Burl
       # edge 0.
       has_guidance = reader.flag
       files = Array(FileEntry).new
-      reader.net.to_i.times do
+      reader.count("file", 2 * Reader::NET_MIN + 1).times do
         files << FileEntry.new(reader.net, reader.opt, reader.net)
       end
       linked = Array(LinkedEntry).new
-      reader.net.to_i.times do
+      reader.count("linked file", 2 * Reader::NET_MIN + 1).times do
         linked << LinkedEntry.new(reader.net, reader.net, reader.opt)
       end
       shortcuts = Array(ShortcutEntry).new
-      reader.net.to_i.times { shortcuts << ShortcutEntry.new(reader.net) }
+      reader.count("shortcut", Reader::NET_MIN).times { shortcuts << ShortcutEntry.new(reader.net) }
       attached = Attached.new(files, linked, shortcuts)
-      block_count = reader.net.to_i? || raise Error.new("block count is not a number")
-      child_count = reader.net.to_i? || raise Error.new("child count is not a number")
+      block_count = reader.edge_count("block", edges.size)
+      child_count = reader.edge_count("child", edges.size)
       reader.done!
       # The guidance edge is counted by a marker rather than by a
       # number, which is its one difference from the two counts above:
@@ -1116,7 +1153,7 @@ module Burl
       reader = Reader.new(text)
       tag = reader.net
       refuse_tag(hash, ANNOTATIONS_TAG, tag) unless tag == ANNOTATIONS_TAG
-      count = reader.net.to_i? || raise Error.new("annotation count is not a number")
+      count = reader.edge_count("annotation", edges.size)
       reader.done!
       unless edges.size == count
         raise Error.new("#{hash} names #{count} annotation(s) but has #{edges.size} edge(s)")
@@ -1163,7 +1200,7 @@ module Burl
       unless tag == GUIDANCE_TAG
         refuse_tag(hash, GUIDANCE_TAG, tag)
       end
-      block_count = reader.net.to_i? || raise Error.new("block count is not a number")
+      block_count = reader.edge_count("block", edges.size)
       reader.done!
       unless edges.size == block_count
         raise Error.new("#{hash} names #{block_count} block(s) but has #{edges.size} edge(s)")
@@ -1192,7 +1229,7 @@ module Burl
       tag = reader.net
       refuse_tag("", ROOT_TAG, tag) unless tag == ROOT_TAG
       has_settings = reader.flag
-      child_count = reader.net.to_i? || raise Error.new("child count is not a number")
+      child_count = reader.edge_count("child", edges.size)
       reader.done!
       expected = child_count + (has_settings ? 1 : 0)
       unless edges.size == expected
@@ -1207,13 +1244,71 @@ module Burl
       reader = Reader.new(text)
       tag = reader.net
       refuse_tag(hash, SETTINGS_TAG, tag) unless tag == SETTINGS_TAG
-      count = reader.net.to_i? || raise Error.new("pair count is not a number")
+      count = reader.count("pair", 2 * Reader::NET_MIN)
       pairs = Array({String, String}).new(count) do
         key = reader.net
         {key, reader.net}
       end
       reader.done!
       SettingsObject.new(hash, pairs)
+    end
+
+    # Whether an object read out of somebody else's file is what its row
+    # says it is (#432): its hash is the digest of its body and edges,
+    # its size is its body's, and the parser for its kind reads it whole
+    # with exactly those edges, and each edge names an object of the kind
+    # its position holds. Raises `Error` naming the first thing that is
+    # not so. `edges` must be in `seq` order, and `edge_kinds` holds the
+    # kind of the object each one names (nil for one neither file holds).
+    #
+    # The parse is what checks kind against tag, framing, and that the
+    # body's counts consume the edges. The digest is what nothing else
+    # checks: every reader trusts the key it looked an object up by.
+    #
+    # The edge kinds are what the hashes cannot vouch for. A note whose
+    # block slot names a note object hashes honestly, drains, and is kept
+    # by the import that adopted it, and `#block_object` then refuses it
+    # on every later read (measured 2026-10-31, `import_validation_spec.cr`).
+    def self.check_object!(hash : String, kind : String, size : Int64,
+                           text : String, edges : Array(String),
+                           edge_kinds : Array(String?)) : Nil
+      unless size == text.bytesize
+        raise Error.new("object #{hash} says it is #{size} bytes and its body is #{text.bytesize}")
+      end
+      unless digest(preimage(text, edges)) == hash
+        raise Error.new("object #{hash} is not the digest of its body and edges")
+      end
+      if {"block", "settings", "annotation"}.includes?(kind) && !edges.empty?
+        raise Error.new("#{hash} is a #{kind} object and has #{edges.size} edge(s)")
+      end
+      # The kind each edge position holds, in edge order: `.note_edges`'
+      # order for a note, `#root_edges`' for a root.
+      expected =
+        case kind
+        when "note"
+          note = parse_note(hash, text, edges)
+          (note.guidance ? ["guidance"] : [] of String) +
+            (note.annotations ? ["annotations"] : [] of String) +
+            Array.new(note.blocks.size, "block") + Array.new(note.children.size, "note")
+        when "root"
+          root = parse_root_object(text, edges)
+          (root.settings ? ["settings"] : [] of String) + Array.new(root.children.size, "note")
+        when "guidance"
+          Array.new(parse_guidance(hash, text, edges).blocks.size, "block")
+        when "annotations"
+          Array.new(parse_annotations(hash, text, edges).members.size, "annotation")
+        when "block"      then parse_block(hash, text); [] of String
+        when "settings"   then parse_settings(hash, text); [] of String
+        when "annotation" then parse_annotation(hash, text); [] of String
+        else                   raise Error.new("object #{hash} is of kind #{kind.inspect}, which this build does not know")
+        end
+      expected.each_with_index do |want, i|
+        got = edge_kinds[i]?
+        next if got == want
+        raise Error.new("object #{hash}'s edge #{i} names #{got ? "a #{got}" : "no"} object " \
+                        "where a #{want} object belongs")
+      end
+      nil
     end
 
     # ------------------------------------------------------------------
