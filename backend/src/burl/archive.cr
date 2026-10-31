@@ -199,5 +199,58 @@ module Burl
     # so it needs no second read of a subtree another process may have
     # changed since.
     record Archived, dropped : Int64, flagged : Array(Int64)
+
+    # The notes at and under `id` whose flag disagrees with where they
+    # now are, each with the flag it should have: archived inside the
+    # section, live outside it (plan 280, CASCADEDRAIN). A drain and a
+    # conflict pick write `parent` and `archived` separately, so either
+    # can leave a live note inside the Archive or an archived one
+    # outside, and each settles the notes it touched with this. Paul,
+    # 2026-10-31: "The place wins", and a live note landing inside is
+    # flagged rather than refused.
+    #
+    # **Inside is `ReadOnly.inside_archive?` of the parent**, the
+    # question `ReadOnly.check_enter!` asks before it refuses a move or a
+    # create: the section, or an archived note, at or above it. One
+    # predicate, so a note a person may not file somewhere is never left
+    # live there by a drain. The one shape where it differs from "the
+    # section is above" is an archived note outside the section (#562's
+    # split, reachable today only by a pick on `archived` alone): a note
+    # filed under it is flagged, not left as a live note under a
+    # read-only one, which is #564's own defect. Measured 2026-10-31 on
+    # burl.burl: 300 archived notes, none outside the section.
+    #
+    # **The section itself answers nothing.** It is live, and every note
+    # under it is settled by its own touch: a drain that makes the
+    # section also makes or moves everything it holds. Settling from the
+    # section would give each note below the section's own outside place,
+    # and the result would then depend on the order notes were touched
+    # in. Everywhere else a note's subtree shares its place: the notes
+    # between the two all take the same answer.
+    #
+    # Read only; the caller writes, `Import` raw inside its pass (the
+    # pass rehashes the whole tree after) and `Conflicts.resolve!`
+    # through `Notes#set_archived`.
+    def self.misplaced(conn : DB::Connection | DB::Database, id : Int64) : Array({Int64, Bool})
+      row = conn.query_one?("SELECT parent_id, stable_id, archived FROM notes WHERE id = :id", id,
+        as: {Int64?, String, Bool})
+      return [] of {Int64, Bool} unless row
+      parent_id, stable_id, archived = row
+      return [] of {Int64, Bool} if stable_id == SECTION_STABLE_ID
+      inside = parent_id ? ReadOnly.inside_archive?(conn, parent_id) : false
+      out = [] of {Int64, Bool}
+      out << {id, inside} if archived != inside
+      conn.query(<<-SQL, id, inside ? 1 : 0) do |rs|
+        WITH RECURSIVE down(id) AS (
+          SELECT id FROM notes WHERE parent_id = ?
+          UNION ALL
+          SELECT n.id FROM notes n JOIN down ON n.parent_id = down.id
+        )
+        SELECT notes.id FROM notes JOIN down ON notes.id = down.id WHERE notes.archived != ?
+        SQL
+        rs.each { out << {rs.read(Int64), inside} }
+      end
+      out
+    end
   end
 end

@@ -3137,15 +3137,40 @@ module Burl
       def apply! : Nil
         @creates.each { |sid| create(sid) }
         @updates.each { |sid, fields| update(sid, fields) }
-        reparent_survivors
+        survivors = reparent_survivors
         @delete_set.each do |sid|
           if id = @ids[sid]?
             @conn.exec "DELETE FROM notes WHERE id = :id", id
           end
         end
+        settle_archive(survivors)
         write_blocks
         write_annotations
         insert_conflicts
+      end
+
+      # Every note this pass created, or whose `parent` or `archived` it
+      # wrote, and everything under each, gets the flag its place says:
+      # archived inside the Archive, live outside (plan 280,
+      # CASCADEDRAIN; `Archive.misplaced`). A note home added under a
+      # folder the copy archived is flagged (D6), and one home moved out
+      # of it is cleared (D3, Paul: "The place wins"). Only touched notes:
+      # a file archived before #564 keeps the live children it has under
+      # archived folders until a drain moves them. Raw writes, like the
+      # rest of the pass, which rehashes the whole tree after.
+      #
+      # `survivors` are the notes `#reparent_survivors` climbed out of a
+      # deleted parent: in a file archived before #564 home's surviving
+      # ancestor can be an archived folder (burl-support's pass).
+      private def settle_archive(survivors : Array(String)) : Nil
+        touched = @creates + survivors + @updates.select { |_, f| f.has_key?("parent") || f.has_key?("archived") }.keys
+        touched.uniq.each do |sid|
+          next if @delete_set.includes?(sid)
+          id = @ids[sid]? || next
+          Archive.misplaced(@conn, id).each do |(note_id, archived)|
+            @conn.exec "UPDATE notes SET archived = :archived WHERE id = :id", archived ? 1 : 0, note_id
+          end
+        end
       end
 
       # Insert one theirs note (and, through `resolve_parent`, any of
@@ -3260,8 +3285,10 @@ module Burl
       # parent is going away climbs to its nearest surviving ancestor
       # *before* the deletes run, so the `ON DELETE CASCADE` can only
       # ever reach notes that are themselves condemned — the same
-      # ordering argument `Checkout.apply!` makes.
-      private def reparent_survivors : Nil
+      # ordering argument `Checkout.apply!` makes. Returns the notes it
+      # moved, which `#settle_archive` settles.
+      private def reparent_survivors : Array(String)
+        moved = [] of String
         @delete_set.each do |sid|
           doomed_id = @ids[sid]? || next
           children = [] of {Int64, String}
@@ -3272,8 +3299,10 @@ module Burl
             next if @delete_set.includes?(child_sid)
             @conn.exec("UPDATE notes SET parent_id = :parent_id WHERE id = :id",
               surviving_ancestor(sid), child_id)
+            moved << child_sid
           end
         end
+        moved
       end
 
       private def surviving_ancestor(sid : String) : Int64?
