@@ -2020,13 +2020,14 @@ module Burl
         Definition.new(
           name: "burl_note_archive",
           title: "Archive a note",
-          description: "Archive a note: it moves into the root Archive section, becomes " \
-                       "READ-ONLY to every other tool here, and its collapsed version " \
-                       "history is dropped except for versions another file still needs. " \
-                       "IT IS ONE-WAY FROM HERE. There is no tool that un-archives -- a " \
+          description: "Archive a note AND EVERY NOTE UNDER IT: the note moves into the root " \
+                       "Archive section with its descendants still under it, all of them " \
+                       "become READ-ONLY to every other tool here, and each one's collapsed " \
+                       "version history is dropped except for versions another file still " \
+                       "needs. IT IS ONE-WAY FROM HERE. There is no tool that un-archives -- a " \
                        "person moves the note back out of the Archive section in burl " \
-                       "itself, and what they get back is the note, editable, with the " \
-                       "collapsed history GONE and not restored. Archiving is for a note " \
+                       "itself, and what they get back is the note and everything under it, " \
+                       "editable, with the collapsed history GONE and not restored. Archiving is for a note " \
                        "somebody has finished with; ask before archiving anything you " \
                        "were not asked to archive. The note stays searchable, and " \
                        "burl_note_read still reads it.",

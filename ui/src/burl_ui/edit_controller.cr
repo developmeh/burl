@@ -597,20 +597,27 @@ module Burl
         # Undo restores the flag as well as the place, because a note
         # that came back read-write and stayed that way after undo would
         # leave the column disagreeing with the tree -- one window too.
+        #
+        # The flag comes off the moved note's whole subtree, a note
+        # archived on its own before included: "bring everything back;
+        # the earlier note comes back editable and you archive it again by
+        # hand" (#564, Paul on plan 280, 2026-10-31). Undo puts the flag
+        # back on exactly the notes that had it.
         un_archived = note.archived? && !inside_archive?(new_parent_id)
+        flagged = un_archived ? [id] + @notes.subtree(id, Int32::MAX).select(&.archived?).map(&.id) : [] of Int64
         @notes.atomically do
           @notes.move(id, new_parent_id, new_sort_key)
-          @notes.set_archived(id, false) if un_archived
+          flagged.each { |f| @notes.set_archived(f, false) }
         end
         push_edit(Edit.new(
           -> { @notes.atomically do
             @notes.move(id, new_parent_id, new_sort_key)
-            @notes.set_archived(id, false) if un_archived
+            flagged.each { |f| @notes.set_archived(f, false) }
           end
           nil },
           -> { @notes.atomically do
             @notes.move(id, old_parent_id, old_sort_key)
-            @notes.set_archived(id, true) if un_archived
+            flagged.each { |f| @notes.set_archived(f, true) }
           end
           nil },
         ))
@@ -670,22 +677,29 @@ module Burl
         title = note.title
         old_parent_id = note.parent_id
         old_sort_key = note.sort_key
-        dropped = Burl::Archive.archive!(@notes, id)
+        # The archive flags the whole subtree, so the undo clears the flag
+        # on exactly the notes it flagged and leaves one that was already
+        # archived as it was: a restore, not an un-archive (#564).
+        archived = Burl::Archive.archive!(@notes, id)
+        flagged = archived.flagged
         push_edit(Edit.new(
           # Redo re-archives. The squash is idempotent by construction --
           # it deletes what nothing points at, and the first pass already
           # took those -- so a redo drops 0 more and is not a second
-          # destruction.
-          -> { Burl::Archive.archive!(@notes, id); nil },
+          # destruction. The next undo clears what this redo flagged:
+          # `replace` changes the one array both procs hold, so no
+          # closured local is reassigned (HANDOFF.md warns about that
+          # shape).
+          -> { flagged.replace(Burl::Archive.archive!(@notes, id).flagged); nil },
           # The move back and the flag in one window (plan 285 backlog
           # (b)); the footer's callback only after both have committed.
           -> { @notes.atomically do
             @notes.move(id, old_parent_id, old_sort_key)
-            @notes.set_archived(id, false)
+            flagged.each { |f| @notes.set_archived(f, false) }
           end
           @on_archive_undone.try &.call(title) },
         ))
-        dropped
+        archived.dropped
       end
 
       # Pushes a completed edit onto the undo stack and refreshes the

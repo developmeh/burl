@@ -39,7 +39,7 @@ The assistant gets a tool for each of these:
 
 - **Read.** List the tree, read a note or one heading of it, search the text, follow backlinks and outgoing links, list attachments, and read tasks.
 - **Write.** Create, rename, move, change the format of, and delete notes; restore deleted ones; add or change lines; add and remove attachments; create, edit, complete, move and delete tasks; keep a search as a saved view.
-- **Archive.** Archive a note. An archived note refuses every other write, including new children and guidance, so an assistant cannot change what you have put away.
+- **Archive.** Archive a note and every note under it. An archived note refuses every other write, including new children and guidance, so an assistant cannot change what you have put away.
 - **Ask.** Put a question in a note and read your answer later (see below).
 - **Read your remarks.** List the remarks you wrote in your notes. The assistant treats them as feedback addressed to it.
 - **Create a new notebook.** Make a separate `.burl` file at a path it names. The server keeps serving the original notebook.

@@ -94,6 +94,10 @@ archive-armed	archive
 # is gone from the roots, an `Archive` section exists where it did not,
 # and the count on it says the note is inside.
 archive-confirmed	archive,archive
+# The same archive, then everything opened: `Welcome` arrived with its
+# four descendants under it, and the section's count is still 1, its
+# direct children, not the subtree.
+archive-confirmed-expanded	archive,archive,expand-all
 # Escape while armed. The question goes and nothing else does -- the
 # third member of the `disarm_attachment!` / `disarm_dictionary!` family
 # and the one whose arm sits in front of a squash, so "Escape gets me

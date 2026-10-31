@@ -90,7 +90,8 @@ module Burl
     end
 
     # The transition (#538): the section exists, the note moves into it,
-    # the flag goes on, and the note's unpinned history goes.
+    # the flag goes on it and on every note under it, and each one's
+    # unpinned history goes (#564).
     # **The one write an archived note accepts.**
     #
     # It is **not** the only thing that sets the flag true, which this
@@ -104,7 +105,9 @@ module Burl
     # reparent-then-flag-then-squash, and the conflict path is **flag
     # only**. So `archived = 1` does not imply "inside the `Archive`
     # section", and anything inferring one from the other is wrong.
-    # Filed as https://todo.sr.ht/~ninjapanzer/burl/562
+    # Filed as https://todo.sr.ht/~ninjapanzer/burl/562. A descendant
+    # this method flags is inside the section by ancestry, not as a
+    # direct child of it.
     #
     # **And `Notes#restore` is a third, since #558.** Restoring a
     # deleted archived note has to give the flag back, or the undo
@@ -143,10 +146,9 @@ module Burl
     # the next compaction runs. That is Paul's "squash A" and it is why
     # archiving can never make `Import.require_base!` refuse a drain.
     #
-    # **Returns how many objects the squash collected** (#538).
-    # `#squash_note!` has always returned that count and this method
-    # used to declare `: Nil` and throw it away; declaring it costs
-    # nothing and no caller that ignores it changes.
+    # **Returns how many objects the squashes collected**, summed over the
+    # notes it flagged, as `Archived#dropped`, beside the ids it flagged
+    # (#538, #564).
     #
     # **Nothing in the UI displays it, deliberately.** #538's gesture
     # reported it in the footer until the premise behind that report was
@@ -161,11 +163,11 @@ module Burl
     # collected nothing" from "did not archive", which a caller reading
     # the tree cannot, and it is the honest measure of what this call
     # freed for anybody counting bytes rather than warning a person.
-    def self.archive!(notes : Notes, id : Int64) : Int64
+    def self.archive!(notes : Notes, id : Int64) : Archived
       # Plan 285 (lane-busywrites; the audit, note 404): still more than
-      # one window -- the section (when it is new), the move-and-flag pair
-      # (one window since lane-unarchiveone), then the squash. A squash
-      # refused after the pair has committed would leave the note archived
+      # one window -- the section (when it is new), the move and the
+      # subtree's flags (one window since lane-unarchiveone), then the
+      # squashes. A squash refused after the flags have committed would leave the note archived
       # with its undo never pushed (the caller raises before `push_edit`),
       # so this waits for the lock even inside a caller's refuse-at-once
       # scope (the UI's frame).
@@ -174,12 +176,29 @@ module Burl
         raise Error.new("the Archive section cannot be archived") if id == section.id
         stable_id = notes.find(id).try(&.stable_id) ||
                     raise Error.new("no note #{id} to archive")
+        # The flag goes on the whole subtree: `ReadOnly.check!` reads each
+        # row's own flag, so a folder flagged alone would leave its
+        # children writable (#564, Paul's ruling 2026-09-16). Only the
+        # folder moves; its descendants keep their places under it, and
+        # `#archive_descendants!` reads them inside this window.
+        flagged = [] of Note
         notes.atomically do
           notes.move(id, section.id, notes.next_sort_key(section.id))
           notes.set_archived(id, true)
+          flagged = notes.archive_descendants!(id)
         end
-        notes.merkle.squash_note!(stable_id)
+        # One squash per note this call flagged: the expensive half of a
+        # cascade. A descendant flagged before was not changed here.
+        dropped = notes.merkle.squash_note!(stable_id) +
+                  flagged.sum(0_i64) { |d| notes.merkle.squash_note!(d.stable_id) }
+        Archived.new(dropped, [id] + flagged.map(&.id))
       end
     end
+
+    # What `.archive!` did: the objects its squashes collected, and every
+    # note it flagged, the target first. An undo clears exactly `flagged`,
+    # so it needs no second read of a subtree another process may have
+    # changed since.
+    record Archived, dropped : Int64, flagged : Array(Int64)
   end
 end
