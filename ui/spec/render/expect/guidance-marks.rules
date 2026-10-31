@@ -99,7 +99,9 @@ region tree.guidance_mark 45 96 18 22
 # nothing that shows up as a row in the tree.
 #
 # The size moved 294.1 -> 298.1 KB when `demo_seed.cr` started writing
-# guidance, and that is the whole corpus's business rather than this
+# guidance (that change's figures; it has moved since, and the line
+# below holds the current one, #568), and that is the whole corpus's
+# business rather than this
 # scenario's: burl paints the database's size in the window title, so
 # 28 `.rules` files had to be repaired off the harness's own
 # `expected`/`got` lines in the same commit. It is pinned here because

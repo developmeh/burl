@@ -13,6 +13,12 @@ row 1 marker none
 # nav chip lit. Every other scenario asserts only whichever zone it is
 # actually about -- pinning the file's size in thirty expectation files
 # would make one schema change look like thirty regressions.
+#
+# What follows is a history. Each entry is true of the change it names,
+# and its figures are that change's, not this line's: the size asserted
+# below has moved since the last entry, and not every move is recorded
+# here (#568).
+#
 # 210.1 -> 242.1 KB with ticket #160, and the four kilobytes are the
 # migration: step 9 rebuilds `notes` to widen a CHECK and append
 # `extension`, which is a copy of the table into fresh pages. Seven
@@ -196,10 +202,11 @@ row 1 marker none
 # other side -- the third page is *where the total lands*, so a
 # repacked file does not pay it at all.
 #
-# The `310.1 KB -> 310.1 KB` in the three strip scenarios is not a
-# strip that did nothing. It is the vacuumed light copy landing on the
-# same 77 pages the unvacuumed source happens to occupy; at f095ebb9
-# the same pair read `298.1 -> 302.1`, the light copy being *larger*.
+# The `310.1 KB -> 310.1 KB` the three strip scenarios read after this
+# change was not a strip that did nothing. It was the vacuumed light
+# copy landing on the same 77 pages the unvacuumed source occupied;
+# at f095ebb9 the same pair read `298.1 -> 302.1`, the light copy
+# being *larger*.
 # Whoever next moves this number should expect the two to drift apart
 # again rather than read equality as an invariant.
 footer_file scenario.burl - 342.1 KB - 6 notes
