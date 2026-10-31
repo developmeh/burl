@@ -106,6 +106,16 @@ module Burl
         end
       end
 
+      # A write that ran on the frame, said in the save zone the way a
+      # landed export is, and cleared by the same next save. Fork (plan
+      # 412) is the caller: it writes a file like an export does, but
+      # never queues, so it has no `ExportOutcome` to land.
+      private def note_written!(note : String) : Nil
+        @export_note = note
+        @export_note_error = false
+        @export_note_after = @tail_autosaver.last_saved_at
+      end
+
       # On the frame, at the apply point.
       private def export_landed!(outcome : ExportOutcome) : Nil
         @export_running = nil

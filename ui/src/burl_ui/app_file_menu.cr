@@ -1,6 +1,7 @@
 require "./app"
 require "./browser_mark"
 require "./help_text"
+require "./app_fork"
 
 module Burl
   module UI
@@ -154,6 +155,11 @@ module Burl
         # from the worst outcome this feature has.
         ExportStripped
 
+        # Fork a note (plan 412, F1): a `.burl` holding one note and the
+        # notes chosen with it, written from the context menu's *Fork...*
+        # row with the box section `app_fork.cr` draws above the list.
+        Fork
+
         # Which files this purpose's browser lists. Exhaustive, so a
         # ninth purpose fails to compile here rather than silently
         # inheriting whichever branch an `else` happened to be.
@@ -162,7 +168,7 @@ module Burl
           in OpenDatabase, ImportCopy, ImportTarget then RaylibWidgets::FileBrowser::Listing::Databases
           in AttachFile                             then RaylibWidgets::FileBrowser::Listing::AnyFile
           in NewDatabase, SaveAs, ExportSql, ExportMarkdown, ExportHtml,
-             ExportStripped
+             ExportStripped, Fork
             RaylibWidgets::FileBrowser::Listing::Directories
           end
         end
@@ -1267,6 +1273,12 @@ module Burl
         forget_export_links!
       end
 
+      # The panel's error line, from a purpose's own file (app_fork.cr):
+      # `@browse_error` is this file's to write.
+      private def browse_failed!(message : String?) : Nil
+        @browse_error = message
+      end
+
       private def close_file_browser! : Nil
         @file_browser = nil
         @browse_error = nil
@@ -1294,6 +1306,7 @@ module Burl
           # and a title bar reading "Export" would have dropped the only
           # words that say what this export leaves out.
         in BrowsePurpose::ExportStripped then "Export without attachments"
+        in BrowsePurpose::Fork           then fork_title
         end
       end
 
@@ -1317,6 +1330,7 @@ module Burl
           # attachments" would be the only one here wider than its own
           # row.
         in BrowsePurpose::ExportStripped then "Export"
+        in BrowsePurpose::Fork           then "Fork"
         end
       end
 
@@ -1371,6 +1385,7 @@ module Burl
           # notes" -- a backup -- which is exactly the reading this
           # whole row is written to prevent.
         in BrowsePurpose::ExportStripped then {"#{base}-light", RaylibWidgets::FileBrowser::EXTENSION}
+        in BrowsePurpose::Fork           then {fork_stem, RaylibWidgets::FileBrowser::EXTENSION}
         end
       end
 
@@ -1558,6 +1573,8 @@ module Burl
           return "copies the notebook without attachment bytes, not a backup#{carries}"
         when .export_markdown?, .export_html?
           return "writes the notes as they are now"
+        when .fork?
+          return fork_hint || FORK_IMPORT_HINT
         else
           # New database: an empty file, which carries nothing.
         end
@@ -1623,7 +1640,8 @@ module Burl
           in BrowsePurpose::NewDatabase,
              BrowsePurpose::SaveAs,
              BrowsePurpose::ExportSql, BrowsePurpose::ExportMarkdown,
-             BrowsePurpose::ExportHtml, BrowsePurpose::ExportStripped
+             BrowsePurpose::ExportHtml, BrowsePurpose::ExportStripped,
+             BrowsePurpose::Fork
             return
           end
         rescue ex
@@ -1688,6 +1706,7 @@ module Burl
           in BrowsePurpose::ExportSql, BrowsePurpose::ExportMarkdown,
              BrowsePurpose::ExportHtml, BrowsePurpose::ExportStripped
             start_export!(@browse_purpose, path)
+          in BrowsePurpose::Fork then return unless fork_to!(path)
             # Guarded out by the `destination?` check above; spelled here
             # so the `in` stays exhaustive.
           in BrowsePurpose::AttachFile then return
@@ -1745,10 +1764,11 @@ module Burl
       # this one is modal precisely while a database swap is being
       # decided -- which is when that indicator matters most.
       def file_browser_bounds : Tuple(Int32, Int32, Int32, Int32)
-        w = {FILE_BROWSER_MAX_W, @window_w - 2 * FILE_BROWSER_MARGIN}.min
+        w = {@browse_purpose.fork? ? FORK_PANEL_W : FILE_BROWSER_MAX_W, @window_w - 2 * FILE_BROWSER_MARGIN}.min
         # Export HTML's Links rows (app_export_links.cr) grow the panel
-        # rather than the list shrinking for them (frames E2, E3).
-        h = {FILE_BROWSER_MAX_H + export_links_h, content_h - 2 * FILE_BROWSER_MARGIN}.min
+        # rather than the list shrinking for them (frames E2, E3), and
+        # Fork's box section does the same (fork-dialog).
+        h = {FILE_BROWSER_MAX_H + export_links_h + fork_section_h, content_h - 2 * FILE_BROWSER_MARGIN}.min
         {(@window_w - w) // 2, (content_h - h) // 2, w, h}
       end
 
@@ -1759,7 +1779,7 @@ module Burl
       # user was actually looking at.
       private def file_browser_list_bounds : Tuple(Int32, Int32, Int32, Int32)
         x, y, w, h = file_browser_bounds
-        {x + FILE_BROWSER_PAD, y + FILE_BROWSER_TITLE_H + browse_source_h,
+        {x + FILE_BROWSER_PAD, y + FILE_BROWSER_TITLE_H + browse_source_h + fork_section_h,
          w - 2 * FILE_BROWSER_PAD, {h - file_browser_chrome_h, 0}.max}
       end
 
@@ -1787,7 +1807,7 @@ module Burl
       private def file_browser_chrome_h : Int32
         FILE_BROWSER_TITLE_H + browse_source_h + browse_hint_lines.size * FILE_BROWSER_HINT_H +
           FILE_BROWSER_BUTTON_H + 2 * FILE_BROWSER_PAD +
-          (@browse_purpose.destination? ? FILE_BROWSER_NAME_H : 0) + export_links_h
+          (@browse_purpose.destination? ? FILE_BROWSER_NAME_H : 0) + export_links_h + fork_section_h
       end
 
       # The filename row's band (#248), between the list and the hint.
@@ -2260,6 +2280,7 @@ module Burl
             MENU_FONT_SIZE, Palette.muted)
         end
 
+        draw_fork_section
         draw_file_browser_list(browser)
         draw_file_browser_name
         draw_file_browser_hint
@@ -2276,7 +2297,11 @@ module Burl
         # database returns to `Mode::Tree` and clears `@file_browser`, and
         # a Cancel button drawn after that would be painting a panel that
         # no longer exists.
+        # Fork is greyed while home's guidance cannot go and its box is
+        # ticked (fork-dialog-guidance-refused, mark 3).
+        Raygui.lock if fork_refused?
         confirm_clicked = Raygui.button(file_browser_button_bounds(0), browse_confirm_label) != 0
+        Raygui.unlock if fork_refused?
         cancel_clicked = Raygui.button(file_browser_button_bounds(1), "Cancel") != 0
 
         # Both buttons dispatch through `@actions`, same as the keyboard
@@ -2429,7 +2454,7 @@ module Burl
         return false if @browse_notice
         return true if @browse_error
         return false unless @browse_purpose.destination?
-        browse_name_taken? || destination_path.nil?
+        browse_name_taken? || destination_path.nil? || fork_hint_error?
       end
 
       private def draw_file_browser_hint : Nil

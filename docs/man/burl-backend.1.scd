@@ -18,6 +18,7 @@ burl-backend - headless CLI against a .burl notes database
 *burl-backend* *export* _PATH_ _NOTE_ [--depth=_N_|--depth=all]++
 *burl-backend* *export-html* _PATH_ _DIRECTORY_ [--root=_NOTE_] [--depth=_N_|--depth=all] [--links=relative|absolute] [--base-url=_URL_]++
 *burl-backend* *snapshot* _PATH_ _DESTINATION_ [--without-attachments=true|false]++
+*burl-backend* *fork* _PATH_ _NOTE_ _DESTINATION_ [--children=true|false] [--depth=_N_|--depth=all] [--links-out=true|false] [--backlinks=true|false] [--guidance=true|false]++
 *burl-backend* *serve* _PATH_ [--bind=_ADDRESS_] [--port=_N_] [--receive=true|false]++
 *burl-backend* *roots* _URL_ --code=_NNNNNN_ [--fingerprint=_SHA256:..._]++
 *burl-backend* *fetch* _URL_ _DESTINATION_ --code=_NNNNNN_ [--fingerprint=_SHA256:..._] [--resume=true|false]++
@@ -37,7 +38,7 @@ binds 127.0.0.1 unless told otherwise; there is no other daemon and no
 other lifecycle.
 
 _NOTE_ arguments accept either a note's integer id or its 32-character
-stable id. *stats*, *tasks*, *export*, *snapshot* and *absent* write one
+stable id. *stats*, *tasks*, *export*, *snapshot*, *fork* and *absent* write one
 JSON object per line to stdout rather than a table, so their output
 composes with *jq*(1) or a script.
 
@@ -114,6 +115,24 @@ assistant: *burl-mcp*(1) offers no tool that merges or resolves.
 	every embedded attachment's bytes behind, keeping a handle for
 	each -- name, size and content hash -- and compacts what that
 	frees (ADR-0037). Use *absent* and *rehydrate* on the result.
+
+*fork* _PATH_ _NOTE_ _DESTINATION_ [*--children=*(*true*|*false*)] [*--depth=*_N_|*--depth=all*] [*--links-out=*(*true*|*false*)] [*--backlinks=*(*true*|*false*)] [*--guidance=*(*true*|*false*)]
+	Write a new *.burl* to _DESTINATION_, which must not already
+	exist, holding _NOTE_ and only the notes chosen with it. It is the
+	same as *Fork...* on a note's right-click menu, and each flag is one
+	of that dialog's boxes, starting the way the box does. By default
+	the fork carries _NOTE_'s children at every level (*--depth* limits
+	them), the notes it links to, and _NOTE_'s guidance from _PATH_.
+	*--backlinks=true* adds the notes that link to _NOTE_.
+
+	The notes keep their stable ids and their embedded attachments; a
+	shortcut to a file elsewhere is not carried. A note carried only
+	because it is linked sits inside a folder note, *Linked from home*, which only the
+	fork has. No other note of _PATH_ is in the file, in its notes or
+	its history. The guidance sits on the fork's top note as one text,
+	every level that governs _NOTE_ in _PATH_, and cannot be edited in
+	the fork. _PATH_'s notes are not changed; _PATH_ records the fork,
+	so the file can be imported back with *merge*.
 
 *serve* _PATH_ [*--bind=*_ADDRESS_] [*--port=*_N_] [*--receive=*(*true*|*false*)]
 	Listen until interrupted and print the six-digit code a client

@@ -1,0 +1,424 @@
+require "uuid"
+require "./database"
+require "./notes"
+require "./merkle"
+require "./sort_key"
+require "./write_transaction"
+require "./device_id"
+require "./guidance"
+require "./file_settings"
+require "./attachments"
+
+module Burl
+  # Fork a note: write a new `.burl` holding one note, the notes chosen
+  # around it, and nothing else, and record at home that it was written
+  # (plan 412, slice F1).
+  #
+  # ## Why a fresh file and not a trimmed copy
+  #
+  # Save As and `snapshot` are `VACUUM INTO` copies, so they carry every
+  # note home has ever held: the object store keeps old versions, and
+  # history roots keep deleted notes reachable. Trimming such a copy
+  # would mean finding every table that can hold a left-out note's text
+  # and proving each one empty. A fork is instead built from nothing:
+  # `Database.create`, then only the carried notes' rows, written with
+  # their stable ids. A left-out note cannot be in the file because no
+  # code path here writes it.
+  #
+  # ## The base home keeps
+  #
+  # Home pins the fork's own tree, as the fork wrote it, under
+  # `fork:<copy_id>`. Draining the fork against that base diffs only the
+  # notes the fork carried. Against home's whole tree instead, every
+  # note the fork left out would read as deleted by the fork and be
+  # deleted at home. `fork_base_spec.cr` runs both.
+  module Fork
+    # The folder that holds notes carried only because they are linked.
+    # Only the fork has it. Paul's ruling on REVIEW 924, item 2.
+    LINKED_FOLDER = "Linked from home"
+
+    class Error < Exception
+    end
+
+    # The Fork dialog's boxes. The defaults are how the dialog starts
+    # (REVIEW 924, items 1 and 3). `depth` is how many levels of children
+    # come, when `children` does; the dialog always takes every level,
+    # and the CLI's `--depth` sets it.
+    record Choices,
+      children : Bool = true,
+      links_out : Bool = true,
+      backlinks : Bool = false,
+      guidance : Bool = true,
+      depth : Int32 = Int32::MAX
+
+    # What a fork will hold, before anything is written. `top` is the
+    # forked note and, if chosen, its descendants, parents before
+    # children. `linked` is every other note that comes in through a
+    # link, and goes in the folder.
+    record Selection, note : Note, top : Array(Note), linked : Array(Note) do
+      # Notes carried from home. The folder is not counted: it is not
+      # one of home's notes.
+      def count : Int32
+        top.size + linked.size
+      end
+
+      def notes : Array(Note)
+        top + linked
+      end
+    end
+
+    record Result, path : String, copy_id : String, root : String,
+      note_count : Int32, bytes : Int64
+
+    def self.choose(home : Database, note_id : Int64, choices : Choices = Choices.new) : Selection
+      notes = Notes.new(home.db)
+      note = notes.find(note_id) || raise Error.new("no note #{note_id}")
+
+      top = [note]
+      if choices.children
+        below = notes.subtree(note_id, choices.depth).reject { |n| n.id == note_id }
+        top.concat(parents_first(note_id, below))
+      end
+
+      carried = top.map(&.id).to_set
+      linked = [] of Note
+      sources = choices.links_out ? [notes.links_out(note_id)] : [] of Array(Note)
+      sources << notes.backlinks(note_id) if choices.backlinks
+      sources.each do |list|
+        list.each do |other|
+          next if carried.includes?(other.id)
+          carried << other.id
+          linked << other
+        end
+      end
+      Selection.new(note, top, linked)
+    end
+
+    # The counts the Fork dialog shows beside each box, the same whether
+    # the box is ticked or not, so a person can see what ticking it would
+    # add. Linked notes already among the children are not counted again,
+    # because ticking that box would not add them. `guidance_levels` is
+    # how many notes' guidance governs the note; `guidance_blocked` is
+    # why it cannot be carried, when it cannot.
+    record Candidates, children : Int32, links_out : Int32, backlinks : Int32,
+      guidance_levels : Int32, guidance_blocked : String?
+
+    def self.candidates(home : Database, note_id : Int64) : Candidates
+      notes = Notes.new(home.db)
+      below = notes.subtree(note_id, Int32::MAX).map(&.id).to_set
+      below << note_id
+      outs = notes.links_out(note_id).count { |n| !below.includes?(n.id) }
+      backs = notes.backlinks(note_id).count { |n| !below.includes?(n.id) }
+      cascade = Guidance.new(home.db).cascade(note_id)
+      Candidates.new(below.size - 1, outs, backs, cascade.segments.size, cascade.blocked.try(&.reason))
+    end
+
+    # Titles of the notes the carried notes link to that the fork leaves
+    # out: their links stay in the text and draw as missing in the fork.
+    def self.left_out_links(home : Database, selection : Selection) : Array(String)
+      notes = Notes.new(home.db)
+      carried = selection.notes.map(&.id).to_set
+      selection.notes.flat_map { |n| notes.links_out(n.id) }
+        .reject { |n| carried.includes?(n.id) }.map(&.title).uniq!.sort!
+    end
+
+    # `subtree` does not promise an order; inserting a child before its
+    # parent would have no row to point at.
+    private def self.parents_first(root_id : Int64, below : Array(Note)) : Array(Note)
+      by_parent = below.group_by(&.parent_id)
+      ordered = [] of Note
+      queue = [root_id]
+      while id = queue.shift?
+        (by_parent[id]? || [] of Note).sort_by(&.sort_key).each do |child|
+          ordered << child
+          queue << child.id
+        end
+      end
+      ordered
+    end
+
+    # Write the fork to `destination` and record it at home. A failure
+    # leaves nothing behind: the file is built under a temporary name and
+    # linked into place last, and home's record is undone if that fails.
+    # A process killed between the record and the link is the exception:
+    # home keeps a record of a fork no file carries.
+    def self.write!(home : Database, note_id : Int64, destination : String,
+                    choices : Choices = Choices.new) : Result
+      raise Error.new("#{destination} already exists") if File.exists?(destination) || File.symlink?(destination)
+      # Home's record of the fork lives in home's file. A notebook that
+      # has never been saved has no file, so the record would be gone at
+      # quit and the fork could never come back.
+      if home.in_memory?
+        raise Error.new("this notebook has not been saved to a file yet, so it cannot " \
+                        "record the fork; save it first")
+      end
+      if File.expand_path(destination) == File.expand_path(home.path)
+        raise Error.new("a fork cannot be written over the notebook it is forked from")
+      end
+      selection = choose(home, note_id, choices)
+      from_home = choices.guidance ? flattened_guidance(home, note_id) : nil
+      copy_id = UUID.random.hexstring
+      temp = "#{destination}.forking-#{copy_id}"
+
+      begin
+        root, objects, edges = build(home, selection, temp, copy_id, choices, from_home)
+        stamp_home!(home, copy_id, root, objects, edges)
+        begin
+          place(temp, destination)
+        rescue ex
+          unstamp_home(home, copy_id)
+          raise ex
+        end
+        Result.new(destination, copy_id, root, selection.count, File.size(destination).to_i64)
+      ensure
+        {temp, "#{temp}-wal", "#{temp}-shm"}.each { |path| File.delete?(path) }
+      end
+    end
+
+    # Put the built file at `destination` without replacing anything that
+    # appeared there during the build, which the check at the top of
+    # `write!` cannot see. link(2) refuses an existing name, a dangling
+    # symlink included; rename(2) would replace it. A USB stick (FAT,
+    # exFAT), an SMB share and some FUSE folders have no hard links, and
+    # those are where a fork is most often written, so there it falls back
+    # to checking and renaming, and the race is only as narrow as that
+    # filesystem allows. The temp name is removed by `write!`'s `ensure`.
+    # `link` is a parameter so a spec can be a filesystem without links.
+    # How link(2) says a filesystem has no hard links. Linux uses EPERM or
+    # EOPNOTSUPP (95), and some FUSE mounts ENOSYS. macOS says ENOTSUP
+    # (45), a different number from its EOPNOTSUPP (102), and Crystal's
+    # `Errno` has no member for it, so it is built from `LibC` there
+    # (read off Crystal 1.21.0's `lib_c` darwin errno.cr). The darwin arm
+    # is type-checked by cross-compiling to aarch64-apple-darwin, which
+    # burl-support ran on 2026-10-30. No spec runs it, and nothing here
+    # has measured what macOS's link(2) returns.
+    NO_HARD_LINKS = {% if flag?(:darwin) %}
+                      [Errno::EPERM, Errno::EOPNOTSUPP, Errno::ENOSYS, Errno.new(LibC::ENOTSUP)]
+                    {% else %}
+                      [Errno::EPERM, Errno::EOPNOTSUPP, Errno::ENOSYS]
+                    {% end %}
+
+    def self.place(temp : String, destination : String,
+                   link : Proc(String, String, Nil) = ->(from : String, to : String) { File.link(from, to) }) : Nil
+      link.call(temp, destination)
+    rescue ex : File::AlreadyExistsError
+      raise Error.new("#{destination} already exists")
+    rescue ex : File::Error
+      raise ex unless ex.os_error.in?(NO_HARD_LINKS)
+      if File.exists?(destination) || File.symlink?(destination)
+        raise Error.new("#{destination} already exists")
+      end
+      File.rename(temp, destination)
+    end
+
+    private alias ObjectRow = {Bytes, String, Int64, String}
+    private alias EdgeRow = {Bytes, Int64, Bytes}
+
+    # Builds the fork file at `temp`, stamps it as a copy, and returns
+    # its tree and every object in its store, for home to adopt.
+    private def self.build(home : Database, selection : Selection, temp : String,
+                           copy_id : String, choices : Choices, from_home : String?) : {String, Array(ObjectRow), Array(EdgeRow)}
+      fork = Database.create(temp)
+      begin
+        ids = {} of Int64 => Int64 # home's note id => the fork's
+        WriteTransaction.open(fork.db) do |conn|
+          selection.top.each do |note|
+            parent = note.id == selection.note.id ? nil : ids[note.parent_id.not_nil!]
+            own = choices.guidance && note.id != selection.note.id
+            ids[note.id] = copy_note(home, conn, note, parent, note.sort_key, own)
+          end
+        end
+        write_from_home(fork, ids[selection.note.id], selection.note.stable_id, from_home) if from_home
+
+        unless selection.linked.empty?
+          fork_notes = Notes.new(fork.db)
+          folder = fork_notes.create(nil, LINKED_FOLDER)
+          WriteTransaction.open(fork.db) do |conn|
+            key = nil.as(String?)
+            selection.linked.each do |note|
+              key = SortKey.key_between(key, nil, DeviceId.current)
+              ids[note.id] = copy_note(home, conn, note, folder.id, key, choices.guidance)
+            end
+          end
+        end
+
+        copy_attachments(home, fork, ids)
+
+        fork_notes = Notes.new(fork.db)
+        ids.each_value do |id|
+          if body = fork.db.query_one?("SELECT body FROM notes WHERE id = :id", id, as: String)
+            fork_notes.sync_links!(id, body)
+          end
+        end
+
+        root = fork.merkle.rebuild!
+        WriteTransaction.open(fork.db) do |conn|
+          conn.exec(<<-SQL, copy_id, Merkle.bin(root))
+            INSERT INTO published_copies (copy_id, fork_root, is_copy) VALUES (:copy_id, :fork_root, 1)
+            SQL
+          Merkle.new(conn).pin!("fork:#{copy_id}", root)
+        end
+
+        objects = [] of ObjectRow
+        fork.db.query("SELECT hash, kind, size, body FROM objects") do |rs|
+          rs.each { objects << {rs.read(Bytes), rs.read(String), rs.read(Int64), rs.read(String)} }
+        end
+        edges = [] of EdgeRow
+        fork.db.query("SELECT parent_hash, seq, child_hash FROM object_edges") do |rs|
+          rs.each { edges << {rs.read(Bytes), rs.read(Int64), rs.read(Bytes)} }
+        end
+        fork.save
+        {root, objects, edges}
+      ensure
+        fork.close
+      end
+    end
+
+    # One note's row, its lines and its live remarks, with every stable id
+    # as home has it. A remark somebody removed stays home: it is not
+    # shown, and a fork is read by people the remover may not have meant
+    # it for. Writes through `conn` directly, as `Checkout` does: the
+    # body is materialised by the block triggers as the lines land.
+    private def self.copy_note(home : Database, conn : DB::Connection, note : Note,
+                               parent_id : Int64?, sort_key : String,
+                               own_guidance : Bool) : Int64
+      archived = note.archived? ? 1 : 0
+      conn.exec(<<-SQL, parent_id, sort_key, note.title, note.icon, note.format, note.extension, note.rich_spans, note.view, archived, note.stable_id)
+        INSERT INTO notes (parent_id, sort_key, title, body, icon, format, extension, rich_spans, view, archived, stable_id)
+        VALUES (:parent_id, :sort_key, :title, '', :icon, :format, :extension, :rich_spans, :view, :archived, :stable_id)
+        SQL
+      id = conn.scalar("SELECT last_insert_rowid()").as(Int64)
+
+      home.db.query_all(<<-SQL, note.id, as: {String, String, String?, String}).each do |(ordinal, text, spans, sid)|
+        SELECT ordinal, text, rich_spans, stable_id FROM blocks WHERE note_id = :id ORDER BY ordinal
+        SQL
+        conn.exec(<<-SQL, id, ordinal, text, spans, sid)
+          INSERT INTO blocks (note_id, ordinal, text, rich_spans, stable_id)
+          VALUES (:note_id, :ordinal, :text, :rich_spans, :stable_id)
+          SQL
+      end
+
+      if own_guidance
+        home.db.query_all(<<-SQL, note.id, as: {String, String, String?, String}).each do |(ordinal, text, spans, sid)|
+          SELECT ordinal, text, rich_spans, stable_id FROM guidance_blocks WHERE note_id = :id ORDER BY ordinal
+          SQL
+          conn.exec(<<-SQL, id, ordinal, text, spans, sid)
+            INSERT INTO guidance_blocks (note_id, ordinal, text, rich_spans, stable_id)
+            VALUES (:note_id, :ordinal, :text, :rich_spans, :stable_id)
+            SQL
+        end
+      end
+
+      home.db.query_all(<<-SQL, note.stable_id, as: {String, String, String, String, String, String, String?, Int64, Int64, String?}).each do |row|
+        SELECT stable_id, line_stable_id, author, at, line_text, text, retired_at, removed, removed_seq, removed_at
+        FROM annotations WHERE note_stable_id = :sid AND removed = 0
+        SQL
+        sid, line, author, at, line_text, text, retired_at, removed, removed_seq, removed_at = row
+        conn.exec(<<-SQL, sid, note.stable_id, line, author, at, line_text, text, retired_at, removed, removed_seq, removed_at)
+          INSERT INTO annotations (stable_id, note_stable_id, line_stable_id, author, at, line_text, text, retired_at, removed, removed_seq, removed_at)
+          VALUES (:sid, :note_sid, :line, :author, :at, :line_text, :text, :retired_at, :removed, :removed_seq, :removed_at)
+          SQL
+      end
+      id
+    end
+
+    # Every embedded attachment of every carried note (Paul, F1 review
+    # item 3, "Yes, always"), read from home and
+    # added to the fork's copy of the note through `Attachments#add`, so
+    # the fork stores it the way any attach would. Skipped: a shortcut,
+    # which is a path on this machine, and an absent one, whose bytes
+    # this notebook does not have either.
+    #
+    # An archived note refuses an attach (`ReadOnly`), and a carried note
+    # can be archived. Its flag is lifted around the add and put back,
+    # in raw SQL like the rest of the fork's rows; the tree is rebuilt
+    # after this, so the hash is the one the finished rows give.
+    private def self.copy_attachments(home : Database, fork : Database,
+                                      ids : Hash(Int64, Int64)) : Nil
+      from = Attachments.new(home.db)
+      to = Attachments.new(fork.db)
+      ids.each do |home_id, fork_id|
+        found = from.list(home_id).reject { |a| a.kind.shortcut? || a.absent? }
+        next if found.empty?
+        archived = fork.db.scalar("SELECT archived FROM notes WHERE id = :id", fork_id) == 1
+        fork.db.exec("UPDATE notes SET archived = 0 WHERE id = :id", fork_id) if archived
+        begin
+          found.each { |a| to.add(fork_id, a.filename, from.open_bytes(a), a.mime) }
+        ensure
+          fork.db.exec("UPDATE notes SET archived = 1 WHERE id = :id", fork_id) if archived
+        end
+      end
+    end
+
+    # Everything that governs the forked note at home, outermost first,
+    # or nil when nothing does. A blocked cascade is refused rather than
+    # carried in part (Paul, F1 review item 2, "Refuse, with a line"):
+    # the levels missing from it are where prohibitions live, so a part
+    # is different guidance, not less of it (`Guidance::Cascade`).
+    private def self.flattened_guidance(home : Database, note_id : Int64) : String?
+      cascade = Guidance.new(home.db).cascade(note_id)
+      if blocked = cascade.blocked
+        raise Error.new("home's guidance for this note cannot be carried: #{blocked.reason}. " \
+                        "Untick the guidance box, or settle it at home first")
+      end
+      cascade.text
+    end
+
+    # The forked note's guidance in the fork is home's cascade as one
+    # text, under fresh line ids, and the `guidance_from_home` pin names
+    # the note so `ReadOnly.check!` refuses edits to it. Only this note
+    # (Paul, F1 review item 1, "Top note only"): carried notes keep their
+    # own guidance, editable in the fork.
+    private def self.write_from_home(fork : Database, note_id : Int64, stable_id : String,
+                                     text : String) : Nil
+      WriteTransaction.open(fork.db) do |conn|
+        previous = nil.as(String?)
+        text.split('\n').each do |line|
+          previous = SortKey.key_between(previous, nil, DeviceId.current)
+          conn.exec(<<-SQL, note_id, previous, line, UUID.random.hexstring)
+            INSERT INTO guidance_blocks (note_id, ordinal, text, stable_id)
+            VALUES (:note_id, :ordinal, :text, :stable_id)
+            SQL
+        end
+        FileSettings.new(fork.db, Merkle.new(conn)).set!("guidance_from_home", stable_id, on: conn)
+      end
+    end
+
+    # Home's record of the fork: the same `published_copies` row and
+    # `fork:<copy_id>` pin Save As writes, naming the fork's tree rather
+    # than home's, plus that tree's objects so the pin has something to
+    # keep. One window, so home never holds the row without the pin.
+    private def self.stamp_home!(home : Database, copy_id : String, root : String,
+                                 objects : Array(ObjectRow), edges : Array(EdgeRow)) : Nil
+      WriteTransaction.open(home.db) do |conn|
+        objects.each do |(hash, kind, size, body)|
+          conn.exec("INSERT OR IGNORE INTO objects (hash, kind, size, body) VALUES (:h, :k, :s, :b)",
+            hash, kind, size, body)
+        end
+        edges.each do |(parent, seq, child)|
+          conn.exec("INSERT OR IGNORE INTO object_edges (parent_hash, seq, child_hash) VALUES (:p, :s, :c)",
+            parent, seq, child)
+        end
+        conn.exec(<<-SQL, copy_id, Merkle.bin(root))
+          INSERT INTO published_copies (copy_id, fork_root, is_copy) VALUES (:copy_id, :fork_root, 0)
+          SQL
+        Merkle.new(conn).pin!("fork:#{copy_id}", root)
+      end
+    end
+
+    # The adopted objects stay: nothing roots them once the pin is gone,
+    # so the next compaction collects them.
+    private def self.unstamp_home(home : Database, copy_id : String) : Nil
+      WriteTransaction.open(home.db) do |conn|
+        Merkle.new(conn).unpin!("fork:#{copy_id}")
+        conn.exec("DELETE FROM published_copies WHERE copy_id = :copy_id", copy_id)
+      end
+    rescue ex : SQLite3::Exception
+      # Swallowed for `Database#stamp_fork!`'s reason: the caller's own
+      # failure is already in flight, and a leftover row and pin are a
+      # leak a later forget can retire, never a half state. Said on
+      # stderr so the leftover can be found.
+      STDERR.puts "burl: fork #{copy_id} was not written, and its record here could not be undone: #{ex.message}"
+    end
+  end
+end

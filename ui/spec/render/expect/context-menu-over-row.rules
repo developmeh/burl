@@ -28,6 +28,6 @@ row 0 rendered_as text
 # is 88px taller, the rows underneath it are unchanged, and row 0's
 # band still stops one pixel above its top edge. See that file.
 
-# The parent menu in drawn order (2026-09-24): W5's ten rows, `Delete`
+# The parent menu in drawn order: W5's ten rows and plan 412's Fork..., `Delete`
 # last, and the note's current format and view on the two `>` rows.
-context_menu New sibling, New child, Rename, Icon..., Copy reference >, Format: todotxt >, View: list >, Search in Second ro....., Archive, Delete
+context_menu New sibling, New child, Rename, Icon..., Copy reference >, Fork..., Format: todotxt >, View: list >, Search in Second ro....., Archive, Delete

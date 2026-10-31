@@ -1,4 +1,4 @@
 # Return with nothing highlighted does nothing, and the menu stays open.
 mode ContextMenu
 popup_highlight none
-context_menu New sibling, New child, Rename, Icon..., Copy reference >, Format: todotxt >, View: list >, Search in Second ro....., Archive, Delete
+context_menu New sibling, New child, Rename, Icon..., Copy reference >, Fork..., Format: todotxt >, View: list >, Search in Second ro....., Archive, Delete

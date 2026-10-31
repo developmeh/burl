@@ -168,6 +168,10 @@ module Burl
                                      [--links=relative|absolute] [--base-url=URL]
              burl-backend snapshot PATH DESTINATION
                                      [--without-attachments=true|false]
+             burl-backend fork PATH NOTE DESTINATION
+                                     [--children=true|false] [--depth=N|--depth=all]
+                                     [--links-out=true|false] [--backlinks=true|false]
+                                     [--guidance=true|false]
              burl-backend serve PATH [--bind=ADDRESS] [--port=N]
              burl-backend roots URL --code=NNNNNN [--fingerprint=SHA256:...]
              burl-backend fetch URL DESTINATION --code=NNNNNN
@@ -199,6 +203,15 @@ module Burl
       and never modifies PATH. --without-attachments=true leaves every
       embedded attachment's bytes behind, keeps a handle for each -- name,
       size and content hash -- and compacts what that frees (ADR-0037).
+
+      fork writes a new .burl to DESTINATION, which must not exist,
+      holding NOTE and only the notes chosen with it: its children (every
+      level, or --depth levels), the notes it links to, and, with
+      --backlinks=true, the notes that link to it. A note carried only
+      because it is linked sits in a folder note, "Linked from home".
+      --guidance=true, the default, puts home's guidance for NOTE on the
+      fork's top note, read-only there. PATH records the fork so the file
+      can be imported back later; its notes are not changed.
 
       serve listens until interrupted and prints the code a client needs.
       It binds 127.0.0.1 unless --bind names something else -- reaching
@@ -293,8 +306,8 @@ module Burl
       when "export"
         export(rest, stdout, stderr)
       when "export-html" then export_html(rest, stdout, stderr)
-      when "snapshot"
-        snapshot(rest, stdout, stderr)
+      when "snapshot"    then snapshot(rest, stdout, stderr)
+      when "fork"        then fork(rest, stdout, stderr)
         # The network verbs, for the same reason the read verbs take
         # `rest` whole: their arity is only knowable after the flags are
         # lifted out.
@@ -370,7 +383,7 @@ module Burl
       # `-wal` but no `-shm` there.
 
 
-    rescue e : Import::Error | Conflicts::Error | Database::NotFoundError | Database::AlreadyExistsError | Database::CheckpointBusy | Database::OpenBusy | WriteRefused | Serve::Client::Error | Serve::KnownHosts::Mismatch | Serve::HostKey::Error | Attachments::DigestMismatch | Socket::BindError | BadArgument | HotJournal | ReadOnlyFolder | WalWithoutShm
+    rescue e : Import::Error | Fork::Error | Conflicts::Error | Database::NotFoundError | Database::AlreadyExistsError | Database::CheckpointBusy | Database::OpenBusy | WriteRefused | Serve::Client::Error | Serve::KnownHosts::Mismatch | Serve::HostKey::Error | Attachments::DigestMismatch | Socket::BindError | BadArgument | HotJournal | ReadOnlyFolder | WalWithoutShm
       stderr.puts "burl-backend: #{refusal_line(e)}"
       REFUSED
     end
@@ -1683,6 +1696,49 @@ module Burl
     # checkpoints, and the next burl to open the copy migrates it. The
     # strip runs on the copy, so nothing here can delete an attachment,
     # which was the owner's explicit requirement.
+    # The Fork dialog as a verb (plan 412, F1). Each box is a
+    # `--name=true|false` flag starting where the dialog's box starts.
+    # `--depth` with `--children=false` is refused rather than ignored,
+    # for `export_html`'s reason: a dropped option reads as a different
+    # fork from the one that was written.
+    #
+    # `.with_database`, not `.with_source`: a fork writes home's record
+    # of it into PATH, so PATH has to be opened for writing.
+    private def self.fork(argv : Array(String), stdout : IO, stderr : IO) : Int32
+      positional, opts = options(argv, %w[children depth links-out backlinks guidance])
+      return usage(stderr) unless positional.size == 3
+      path, note_arg, destination = positional
+      # `!= false` is "ticked unless the flag says false": absent and
+      # `=true` both start ticked, as the dialog's boxes do.
+      children = boolean(opts, "children") != false
+      if !children && opts.has_key?("depth")
+        raise BadArgument.new("--depth counts levels of children, and --children=false carries none")
+      end
+      choices = Fork::Choices.new(
+        children: children,
+        links_out: boolean(opts, "links-out") != false,
+        backlinks: boolean(opts, "backlinks") == true,
+        guidance: boolean(opts, "guidance") != false,
+        depth: opts.has_key?("depth") ? depth_of(opts) : Int32::MAX)
+
+      with_database(path) do |db|
+        note = resolve_note(Notes.new(db.db), note_arg)
+        result = Fork.write!(db, note.id, destination, choices)
+        db.save
+        stdout.puts(JSON.build do |json|
+          json.object do
+            json.field "source", path
+            json.field "fork", result.path
+            json.field "note", note.stable_id
+            json.field "notes", result.note_count
+            json.field "bytes", result.bytes
+            json.field "copy_id", result.copy_id
+          end
+        end)
+        OK
+      end
+    end
+
     private def self.snapshot(argv : Array(String), stdout : IO, stderr : IO) : Int32
       positional, flags = options(argv, %w[without-attachments])
       return usage(stderr) unless positional.size == 2

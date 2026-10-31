@@ -107,11 +107,40 @@ module Burl
     # allow-list does not name it. Run on `conn`, inside the caller's
     # write window, so the answer is the one the write lands on.
     def self.check!(conn : DB::Connection | DB::Database, note_id : Int64, write : Write) : Nil
+      check_from_home!(conn, note_id) if write.guidance?
       return if allowed_on_archived?(write)
       row = conn.query_one?("SELECT archived, title FROM notes WHERE id = :id", note_id,
         as: {Bool, String})
       return unless row && row[0]
       raise Refused.new(note_id, row[1], write)
+    end
+
+    # A guidance edit refused because the guidance came from home with a
+    # fork (plan 412). The fork's top note carries home's whole cascade,
+    # flattened, so an agent in the fork follows home's rules. Paul ruled
+    # it read-only on 2026-10-11: it does not drain back, and an edit in
+    # the fork would govern agents there with rules home never wrote.
+    # -7, the next synthetic code after `WriteTransaction`'s -6.
+    class FromHomeRefused < SQLite3::Exception
+      getter note_id : Int64
+      getter title : String
+
+      def initialize(@note_id : Int64, @title : String)
+        @message = %(note #{@note_id} ("#{@title}") carries guidance from home, read-only in this fork: guidance refused. Nothing was changed.)
+        @code = -7
+      end
+    end
+
+    # The note the `guidance_from_home` pin names, refused. A raw row
+    # rather than `FileSettings#get`, for `Guidance#guidance_enabled?`'s
+    # reason: one query on `conn`, inside the caller's window.
+    def self.check_from_home!(conn : DB::Connection | DB::Database, note_id : Int64) : Nil
+      title = conn.query_one?(<<-SQL, note_id, as: String)
+        SELECT n.title FROM notes n
+        JOIN file_settings s ON s.key = 'guidance_from_home' AND s.value = n.stable_id
+        WHERE n.id = :id
+        SQL
+      raise FromHomeRefused.new(note_id, title) if title
     end
 
     # Refuses a new note under `parent_id` when the parent is the Archive

@@ -1,6 +1,6 @@
 # **No `View:` row over a plain note, and no scripted way round it.**
 #
-# `context_menu` has nine rows and no `View:` -- a view is a rendering of
+# `context_menu` has ten rows and no `View:` -- a view is a rendering of
 # tasks, and a plain note has none -- and `view-submenu` dispatched by
 # name opens nothing: `context_submenu none`. The opener looks for the
 # row in the menu as drawn, not in `CONTEXT_MENU_ENTRIES`, and the two
@@ -13,5 +13,5 @@ format plain
 view none
 row 1 title Second root note
 row 1 rendered_as occluded
-context_menu New sibling, New child, Rename, Icon..., Copy reference >, Format: plain >, Search in Second ro....., Archive, Delete
+context_menu New sibling, New child, Rename, Icon..., Copy reference >, Fork..., Format: plain >, Search in Second ro....., Archive, Delete
 context_submenu none

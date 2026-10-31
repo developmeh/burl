@@ -2242,7 +2242,7 @@ module Burl
         @rewrites[sid] = theirs_rows(sid) if change.fields.includes?("body")
         # Theirs changed guidance and mine did not, so theirs' rows land
         # wholesale -- the body's `#theirs_rows` case for its reason.
-        @guidance_rewrites[sid] = theirs_guidance_rows(sid) if change.fields.includes?("guidance")
+        @guidance_rewrites[sid] = theirs_guidance_rows(sid) if change.fields.includes?("guidance") && guidance_writable?(sid)
         plan_annotations(sid, change.base) if change.fields.includes?("annotations")
       end
 
@@ -2289,7 +2289,7 @@ module Burl
           if mine_guidance
             merge_guidance(sid, base_obj)
           else
-            @guidance_rewrites[sid] = theirs_guidance_rows(sid)
+            @guidance_rewrites[sid] = theirs_guidance_rows(sid) if guidance_writable?(sid)
           end
         end
 
@@ -2371,7 +2371,19 @@ module Burl
       # is a structured value no text merge can compose, and guidance is
       # prose for a model. It is the case the carve-out was written to
       # exclude.
+      # A fork's guidance from home is read-only (plan 412; Paul, F1 review
+      # item 1), so a drain INTO the fork keeps it as it is, plans no
+      # rewrite of it and queues nothing about it: a queued row would be a
+      # way to edit it through the resolver. Asked at every arm that plans
+      # a guidance rewrite.
+      private def guidance_writable?(sid : String) : Bool
+        @conn.query_one?(<<-SQL, sid, as: Int64).nil?
+          SELECT 1 FROM file_settings WHERE key = 'guidance_from_home' AND value = :sid
+          SQL
+      end
+
       private def merge_guidance(sid : String, base_obj : Merkle::NoteObject?) : Nil
+        return unless guidance_writable?(sid)
         base_by = {} of String => Merkle::BlockObject
         base_order = [] of String
         base_obj.try &.guidance.try do |guidance_hash|
@@ -2696,7 +2708,7 @@ module Burl
         # and guidance dropped here would be lost silently -- the note
         # would land looking complete, with no conflict, no declined
         # reorder and nothing in the report to read.
-        @guidance_rewrites[sid] = theirs_guidance_rows(sid) unless @guidance_rewrites.has_key?(sid)
+        @guidance_rewrites[sid] = theirs_guidance_rows(sid) if !@guidance_rewrites.has_key?(sid) && guidance_writable?(sid)
         # ADR-0052, the same argument: a note arriving whole arrives with
         # its margin.
         @annotation_notes[sid] ||= {} of String => String

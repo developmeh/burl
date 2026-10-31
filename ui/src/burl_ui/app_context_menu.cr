@@ -146,6 +146,9 @@ module Burl
         {label: "Rename", action: "rename"},
         {label: "Icon...", action: "icon"},
         {label: "Copy reference >", action: CONTEXT_MENU_COPY_REF_ACTION},
+        # Under Copy reference because both hand the note to somewhere
+        # else (plan 412, frame fork-menu-row).
+        {label: "Fork...", action: "fork"},
         {label: CONTEXT_MENU_FORMAT_HEADER, action: CONTEXT_MENU_FORMAT_ACTION},
         {label: CONTEXT_MENU_VIEW_HEADER, action: CONTEXT_MENU_VIEW_ACTION},
         {label: SEARCH_IN_PREFIX, action: "search-in-note"},
