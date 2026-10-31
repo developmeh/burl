@@ -215,7 +215,7 @@ module Burl
         draw_thin_outline(x, y, w, h, merge_preview_border_color)
         record_thin_outline("panel.merge_preview.border", x, y, w, h)
 
-        draw_text("Import from a copy", x + MERGE_PREVIEW_PAD, y + 5,
+        draw_text(merge_preview_title(report), x + MERGE_PREVIEW_PAD, y + 5,
           MENU_FONT_SIZE, Palette.text)
         draw_hrule(x + 1, y + MERGE_PREVIEW_TITLE_H, w - 2, merge_preview_border_color)
 
@@ -276,6 +276,14 @@ module Burl
         # rather than the path, on the footer's own reasoning: the
         # directory is where they just were.
         source = @merge_preview_path.try { |p| File.basename(p) } || "(a copy)"
+        fork = report.fork
+        # A fork also says which note it came from and how much of home
+        # it carried (plan 412 F2, the fork-preview frame). The note's
+        # title is what gets cut, so the file and the count stay whole.
+        if fork
+          source = Footer.truncate_keeping("#{source} - a fork of \"", fork.note_title,
+            "\", #{fork_note_count(fork.carried)}", text_w) { |s| measure_text(s, MENU_FONT_SIZE) }
+        end
         draw_text(source, left, row, MENU_FONT_SIZE, Palette.text)
         row += MERGE_PREVIEW_LINE_H
 
@@ -290,16 +298,21 @@ module Burl
         # rewrites forty lines are the same amount of panel, and giving
         # each list its own cap would let one of them push the base line
         # off the bottom.
+        #
+        # A fork's preview has one more line under the rows, so it lists
+        # one row fewer: the panel's height is fixed, and the base line
+        # must not move down onto the buttons.
+        budget = fork ? MERGE_PREVIEW_MAX_ROWS - 1 : MERGE_PREVIEW_MAX_ROWS
         shown = 0
         report.notes.each do |change|
-          break if shown >= MERGE_PREVIEW_MAX_ROWS
+          break if shown >= budget
           draw_text(merge_preview_row(change.kind, change.title, text_w), left, row,
             MENU_FONT_SIZE, Palette.text)
           row += MERGE_PREVIEW_LINE_H
           shown += 1
         end
         report.blocks.each do |change|
-          break if shown >= MERGE_PREVIEW_MAX_ROWS
+          break if shown >= budget
           draw_text(merge_preview_row(change.kind, "#{change.note_title}: #{change.preview}", text_w),
             left, row, MENU_FONT_SIZE, Palette.text)
           row += MERGE_PREVIEW_LINE_H
@@ -312,8 +325,37 @@ module Burl
         end
 
         row += MERGE_PREVIEW_LINE_H // 2
+        if fork
+          draw_text(fork_outside_line(fork.outside), left, row, MENU_FONT_SIZE, Palette.muted)
+          row += MERGE_PREVIEW_LINE_H
+        end
         draw_text(base_line(report), left, row, MENU_FONT_SIZE, Palette.muted)
         row + MERGE_PREVIEW_LINE_H
+      end
+
+      def merge_preview_title(report : Burl::Import::Report) : String
+        report.fork ? "Import from a fork" : "Import from a copy"
+      end
+
+      # The file line for a fork, whole: what the panel draws before it
+      # cuts the title to fit, and what the manifest records.
+      def fork_line(source : String, fork : Burl::Import::ForkSummary) : String
+        "#{source} - a fork of \"#{fork.note_title}\", #{fork_note_count(fork.carried)}"
+      end
+
+      # The count at the end of the file line, "a fork of "X", N notes".
+      def fork_note_count(carried : Int32) : String
+        carried == 1 ? "1 note" : "#{carried} notes"
+      end
+
+      # The fork-preview frame's line under the rows: the notes the fork
+      # did not carry, which no fork drain can change.
+      def fork_outside_line(outside : Int32) : String
+        if outside == 1
+          "the 1 note outside the fork is not touched"
+        else
+          "the #{outside} notes outside the fork are not touched"
+        end
       end
 
       # #430's three fields, rendered for a person rather than echoed.

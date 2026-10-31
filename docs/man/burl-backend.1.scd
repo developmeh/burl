@@ -75,7 +75,9 @@ assistant: *burl-mcp*(1) offers no tool that merges or resolves.
 
 *copies* _PATH_
 	List the copies _PATH_ knows about and has reintegrated with
-	before, each with the last merge's counts.
+	before, each with the last merge's counts. A fork's line also names
+	the note it was forked from, so a fork whose file never came back
+	can be found and forgotten.
 
 *forget* _PATH_ _COPY_ID_
 	Drop a copy from _PATH_'s history of past merges. Does not touch

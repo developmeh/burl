@@ -336,6 +336,11 @@ module Burl
       kind : String,
       preview : String
 
+    # A fork, as the preview names it: the note it was forked from (home's
+    # title, or the fork's if home deleted it), how many of home's notes
+    # it carried, and how many of home's notes it did not.
+    record ForkSummary, note_title : String, carried : Int32, outside : Int32
+
     # What a drain would do, having done none of it.
     #
     # `base_root` and `theirs_root` are here because they are the two
@@ -359,6 +364,10 @@ module Burl
     # constructs one to exercise `render_report`'s branches -- and
     # because a base whose row has since been pruned is a real state
     # this must render rather than raise on.
+    #
+    # `fork` is set when theirs is a fork (plan 412 F2): the preview names
+    # the note it was forked from and says how many notes it carried and
+    # how many it left alone, as the `fork-preview` frame draws it.
     record Report,
       copy_id : String?,
       base_root : String,
@@ -370,7 +379,8 @@ module Burl
       conflict_count : Int32,
       base_name : String? = nil,
       base_kind : String? = nil,
-      base_created_at : String? = nil do
+      base_created_at : String? = nil,
+      fork : ForkSummary? = nil do
       # Nothing would queue. Deliberately not "nothing would change":
       # most drains change a great deal and ask nothing, which is the
       # answer somebody hovering over the menu item wants.
@@ -998,12 +1008,13 @@ module Burl
       # base was chosen out of these rows, so this is the row that
       # chose it rather than a guess about it (#430).
       chosen = mirror.merkle.named_tree(prepared.base)
+      fork = fork_summary(mirror, source, prepared.base)
       if detail = prepared.consumed_detail
         return Report.new(source.copy_id, prepared.base, source.theirs_root,
           nothing_to_do: true, detail: detail,
           notes: [] of NoteChange, blocks: [] of BlockChange, conflict_count: 0,
           base_name: chosen.try(&.name), base_kind: chosen.try(&.kind),
-          base_created_at: chosen.try(&.created_at))
+          base_created_at: chosen.try(&.created_at), fork: fork)
       end
 
       notes = [] of NoteChange
@@ -1097,7 +1108,7 @@ module Burl
         nothing_to_do: false, detail: nil,
         notes: notes, blocks: blocks, conflict_count: conflicts.size,
         base_name: chosen.try(&.name), base_kind: chosen.try(&.kind),
-        base_created_at: chosen.try(&.created_at))
+        base_created_at: chosen.try(&.created_at), fork: fork)
     end
 
     # The base a drain **would** pick, computed from a *list* of the other
@@ -1323,10 +1334,105 @@ module Burl
                           import_id : String) : Pass
       mine_changes = Merkle::Diff.between_roots(store, base, store, home_live)
       theirs_changes = Merkle::Diff.between_roots(store, base, store, source.theirs_root)
-      pass = Pass.new(conn, store, source, device, import_id,
-        mine_changes.index_by(&.stable_id))
-      theirs_changes.each { |change| pass.plan(change) }
+      pins = theirs_pins(store, source.theirs_root)
+      fork_of = pins["fork_of"]?
+      from_home = pins["guidance_from_home"]?
+      mine_by_sid = mine_changes.compact_map { |change| unplace(change, fork_of, from_home) }
+        .index_by(&.stable_id)
+      pass = Pass.new(conn, store, source, device, import_id, mine_by_sid, from_home, fork_of)
+      theirs_changes.each { |change| unplace(change, fork_of, nil).try { |kept| pass.plan(kept) } }
       pass
+    end
+
+    # Theirs' file pins, read off the tree this drain reads. A drain never
+    # writes file settings; two of theirs are read to plan a fork's drain.
+    # A settings object that cannot be read is no pins, so a drain of a
+    # damaged file plans as it did before forks were read here.
+    private def self.theirs_pins(store : Merkle, root : String) : Hash(String, String)
+      store.root_settings(root).try(&.pairs.to_h) || {} of String => String
+    rescue Merkle::Error
+      {} of String => String
+    end
+
+    # The preview's account of a fork, or nil when theirs is not one.
+    # Carried is the base's notes home has, so the fork-only folder never
+    # counts; outside is the rest of the notes a person sees at home, so
+    # smart views and archived notes count on neither side. Both are read
+    # before the drain, which is what the preview describes.
+    private def self.fork_summary(home : Database, source : Source, base : String) : ForkSummary?
+      store = home.merkle
+      sid = theirs_pins(store, source.theirs_root)["fork_of"]? || return nil
+      at_home = {} of String => String
+      home.db.query("SELECT stable_id, title FROM notes WHERE #{Notes::NOT_A_VIEW} AND archived = 0") do |rs|
+        rs.each { at_home[rs.read(String)] = rs.read(String) }
+      end
+      carried = tree_sids(store, base).count { |each| at_home.has_key?(each) }
+      title = at_home[sid]? || source.notes[sid]?.try(&.title) || return nil
+      ForkSummary.new(title, carried, at_home.size - carried)
+    end
+
+    # Every note's stable id under `root`.
+    private def self.tree_sids(store : Merkle, root : String) : Array(String)
+      sids = [] of String
+      queue = store.root_children(root)
+      while hash = queue.pop?
+        object = store.note_object(hash)
+        sids << object.stable_id
+        queue.concat(object.children)
+      end
+      sids
+    end
+
+    # The fields a fork sets for itself on the forked note: where it sits.
+    FORK_PLACEMENT = %w[parent sort_key]
+
+    # A fork puts the forked note at its top level, and home keeps it
+    # under its parent. Diffed from the fork's own tree as the base, that
+    # reads as home moving the note, a move is an edit, and a deletion in
+    # the fork lost to it: home kept the note and lost its children
+    # (plan 412 F2, measured on `2dae1e75`). Placement the fork gave the
+    # note is not home's edit, so it is left out of mine's change. Any
+    # other field home changed still stands, and still beats a deletion
+    # (Paul, REVIEW 924 item 5). Only when the base has the note at the
+    # top, which is where `Fork.write!` puts it.
+    #
+    # Theirs' placement of that note is as fork-local, and is left out of
+    # theirs' change the same way: a fork that files the note under a
+    # note of its own, or reorders it among its own top-level notes, does
+    # not move home's note (burl-support, F2a break pass; with mine's side
+    # alone set aside it moved silently, where master queued a conflict).
+    #
+    # The guidance the fork carries on that note is home's cascade
+    # flattened, so home's own guidance there differs from the base for
+    # the same reason, and is left out of mine's change on the same terms
+    # when theirs pins the note as `guidance_from_home` (`from_home`).
+    # Theirs' copy of it is refused by `Pass#guidance_writable?`, so
+    # theirs' side passes nil.
+    #
+    # The linked notes in *Linked from home* have the same mismatch, and
+    # whether they get the same arm is question (iii) of plan 412's F2
+    # review. Until Paul rules, a fork's deletion or move of a linked note
+    # still loses to home's placement, as it did before F2.
+    #
+    # The cost: a move home made to the forked note after forking is not
+    # seen either, because the base records no parent at home; and for a
+    # note forked from home's top level, which has no false move to set
+    # aside, a reorder home made after forking is set aside with it. And
+    # a forked note home deleted and the fork edited comes back where the
+    # fork had it (`Pass#create` reads theirs' placement), not under its
+    # old parent at home, which the fork's base never recorded.
+    #
+    # When both sides keep a change to the note, `Pass#plan_both_modified`
+    # merges it field by field from the objects rather than from these
+    # trimmed lists, so it sets the same two fields aside itself
+    # (`Pass#fork_local?`).
+    private def self.unplace(change : Merkle::Diff::Change, sid : String?,
+                             from_home : String?) : Merkle::Diff::Change?
+      return change unless sid && change.stable_id == sid
+      return change unless change.kind.modified? && change.base.try(&.parent_stable_id).nil?
+      fields = change.fields - FORK_PLACEMENT
+      fields -= %w[guidance] if from_home == sid
+      fields.empty? ? nil : change.copy_with(fields: fields)
     end
 
     # ------------------------------------------------------------------
@@ -2305,7 +2411,8 @@ module Burl
 
       def initialize(@conn : DB::Connection, @store : Merkle, @source : Source,
                      @device : String, @import_id : String,
-                     @mine_by_sid : Hash(String, Merkle::Diff::Change))
+                     @mine_by_sid : Hash(String, Merkle::Diff::Change),
+                     @theirs_from_home : String? = nil, @fork_of : String? = nil)
         @conn.query("SELECT stable_id, id FROM notes") do |rs|
           rs.each { @ids[rs.read(String)] = rs.read(Int64) }
         end
@@ -2386,6 +2493,16 @@ module Burl
       # Both sides changed the note: merge field by field, then the body
       # block by block. Scalars that collide keep mine and queue the
       # note itself under its own stable id.
+      # A field the fork set for itself on the forked note, which home
+      # keeps as it is: `Import.unplace`'s rule, for the arm that merges
+      # from the objects. Without it a home edit plus a fork move queued a
+      # "parent" row whose only right answer was home's (burl-support,
+      # F2a re-read).
+      private def fork_local?(sid : String, base_obj : Merkle::NoteObject?, field : String) : Bool
+        sid == @fork_of && FORK_PLACEMENT.includes?(field) &&
+          !base_obj.nil? && base_obj.parent_stable_id.nil?
+      end
+
       private def plan_both_modified(sid : String, base_obj : Merkle::NoteObject?,
                                      mine_obj : Merkle::NoteObject,
                                      theirs_obj : Merkle::NoteObject) : Nil
@@ -2393,6 +2510,7 @@ module Burl
         @scalar_sides[sid] = {base_obj.try(&.hash), theirs_obj.hash}
         colliding = [] of String
         SCALAR_FIELDS.each do |field|
+          next if fork_local?(sid, base_obj, field)
           mine_v = field_of(mine_obj, field)
           theirs_v = field_of(theirs_obj, field)
           next if mine_v == theirs_v
@@ -2513,7 +2631,13 @@ module Burl
       # rewrite of it and queues nothing about it: a queued row would be a
       # way to edit it through the resolver. Asked at every arm that plans
       # a guidance rewrite.
+      #
+      # The other direction, a fork draining home: the note theirs pins as
+      # `guidance_from_home` carries home's cascade flattened, which never
+      # drains back (Paul, 2026-10-11), even when a burl older than F1
+      # let it be edited in the fork. Home's guidance there stays home's.
       private def guidance_writable?(sid : String) : Bool
+        return false if sid == @theirs_from_home
         @conn.query_one?(<<-SQL, sid, as: Int64).nil?
           SELECT 1 FROM file_settings WHERE key = 'guidance_from_home' AND value = :sid
           SQL

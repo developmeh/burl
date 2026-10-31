@@ -1248,6 +1248,13 @@ fork-dialog-open	right-click:120:35,popup-down,popup-down,popup-down,popup-down,
 # ...and Fork: the window stays on home, and the save zone says "forked".
 fork-written	right-click:120:35,popup-down,popup-down,popup-down,popup-down,popup-down,popup-down,popup-enter,browse-confirm
 
+# Plan 412 F2, frame fork-preview: the fork comes back. fork-written's
+# chain writes second-root-note.burl beside the session; the session then
+# opens the fork, edits its one note, goes home, and imports the fork. The
+# panel is titled "Import from a fork" and names the note and the notes it
+# left alone.
+import-fork-preview	right-click:120:35,popup-down,popup-down,popup-down,popup-down,popup-down,popup-down,popup-enter,browse-confirm,open-database,browse-down,browse-down,browse-open,edit-body,select-all,clipboard:edited in the fork,paste,escape,open-database,browse-down,browse-open,import-copy,browse-down,browse-down,browse-open	4	1000x700
+
 # ...and the refusal Paul ruled for a blocked cascade (F1 review item 2,
 # "Refuse, with a line"; frame fork-dialog-guidance-refused). The demo seed
 # gives Another one guidance this machine has not accepted, so its own

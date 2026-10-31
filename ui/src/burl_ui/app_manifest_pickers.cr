@@ -99,6 +99,12 @@ module Burl
               # check the fixture made one before the frame it photographs.
               j.field "declined", report.blocks.count(&.kind.==("declined"))
               j.field "base", base_line(report)
+              # Plan 412 F2: the panel's title, and a fork's two lines
+              # whole, or empty for any other drain.
+              j.field "title", merge_preview_title(report)
+              fork = report.fork
+              j.field "fork", fork ? fork_line(@merge_preview_path.try { |p| File.basename(p) } || "", fork) : ""
+              j.field "outside", fork ? fork_outside_line(fork.outside) : ""
             end
           end
         end

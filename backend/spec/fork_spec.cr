@@ -240,6 +240,8 @@ describe "Burl::Fork and home's guidance" do
       reading(fork_path) do |fork|
         fork.db.scalar("SELECT count(*) FROM guidance_blocks").should eq(0)
         fork.db.scalar("SELECT count(*) FROM file_settings WHERE key = 'guidance_from_home'").should eq(0)
+        # Guidance or not, the fork names the note it was forked from.
+        Burl::FileSettings.new(fork.db, fork.merkle).get("fork_of").should eq(plan.stable_id)
       end
     end
   end
