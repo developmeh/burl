@@ -138,6 +138,10 @@ module Burl
       in_one_window do |conn|
         id = conn.query_one?("SELECT note_id FROM guidance_blocks WHERE stable_id = :sid",
           stable_id, as: Int64) || raise Error.new("no guidance line #{stable_id}")
+        # A fork's guidance from home is refused even here (plan 412). A
+        # drain never queues a conflict on it (`Import#merge_guidance`),
+        # so this refuses an edit and never strands a queued row.
+        ReadOnly.check_from_home!(conn, id)
         conn.exec "UPDATE guidance_blocks SET text = :text WHERE stable_id = :sid", text, stable_id
         @merkle.touch!(id)
       end
@@ -164,6 +168,7 @@ module Burl
       in_one_window do |conn|
         id = conn.query_one?("SELECT note_id FROM guidance_blocks WHERE stable_id = :sid",
           stable_id, as: Int64) || raise Error.new("no guidance line #{stable_id}")
+        ReadOnly.check_from_home!(conn, id) # as the two-argument form
         conn.exec "UPDATE guidance_blocks SET text = :text, rich_spans = :rich_spans WHERE stable_id = :sid",
           text, rich_spans, stable_id
         @merkle.touch!(id)

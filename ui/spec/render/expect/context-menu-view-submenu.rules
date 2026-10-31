@@ -15,5 +15,5 @@ row 1 title Second root note
 row 1 rendered_as occluded
 row 0 title Welcome
 row 0 rendered_as text
-context_menu New sibling, New child, Rename, Icon..., Copy reference >, Format: todotxt >, View: matrix >, Search in Second ro....., Archive, Delete
+context_menu New sibling, New child, Rename, Icon..., Copy reference >, Fork..., Format: todotxt >, View: matrix >, Search in Second ro....., Archive, Delete
 context_submenu [ ] list, [x] matrix, [ ] calendar

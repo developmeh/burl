@@ -1,0 +1,13 @@
+# Plan 412 F1, frame fork-dialog: the file browser with the Fork box
+# section above its list, on Second root note. The name is the note's
+# title, lowercased and hyphenated; the hint says how the fork comes back.
+mode FileBrowser
+field_text second-root-note
+hint Import it back later with File > Import from a copy.
+rows 2
+selected 1
+footer_file scenario.burl - 342.1 KB - 6 notes
+
+# The file browser panel is a modal drawn over the panes, so it covers part of
+# the context column's vertical rule (`App#host_panel_bounds`, app_kit.cr).
+covered_by_design context.rule panel.file_browser 1

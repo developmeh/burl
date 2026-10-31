@@ -796,6 +796,18 @@ module Burl
         "exported #{name}"
       end
 
+      # A fork was written (plan 412, frame fork-written, marks 1 and 2):
+      # the file zone says what and how much, and the save zone says
+      # "forked", as an export says "exported".
+      def self.fork_written(name : String, notes : Int32, bytes : Int64) : String
+        count = notes == 1 ? "1 note" : "#{notes} notes"
+        "wrote #{name}#{SEPARATOR}#{count}#{SEPARATOR}#{human_size(bytes)}"
+      end
+
+      def self.forked(name : String) : String
+        "forked #{name}"
+      end
+
       # S3-3 and P2: an export failed, said with today's sentence.
       def self.export_failed(name : String, message : String?) : String
         "could not write #{name}: #{message}"

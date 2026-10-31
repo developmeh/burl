@@ -1,0 +1,8 @@
+# Plan 412 F1, frame fork-written: Fork wrote the file and the window
+# stayed on home. The save zone says "forked", as an export's says
+# "exported". The file zone's size is left to the golden: it is the
+# written file's size, which nothing here predicts.
+mode Tree
+row 0 title Welcome
+footer_save forked second-root-note.burl
+footer_chip nav

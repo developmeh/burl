@@ -124,6 +124,14 @@ module Burl
             open_file_browser!(BrowsePurpose::ImportCopy)
             nil
           },
+          # The context menu's *Fork...* (plan 412, F1), on the selected
+          # note. With these two because a fork is the third kind of copy:
+          # Save As writes all of it, Import takes one back, and this
+          # writes one note and what was chosen with it.
+          "fork" => -> {
+            open_fork_dialog!
+            nil
+          },
         })
       end
 

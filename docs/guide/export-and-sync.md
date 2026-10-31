@@ -73,6 +73,12 @@ Under each reason, the list says how many recent hosts it tried and that none an
 
 burl keeps the hosts you have pulled from in a file called `recent_hosts`, in burl's settings folder (see [Settings and the command line](settings-and-command-line.md)). It is updated each time a pull finishes. Delete the file to forget them.
 
+## Fork one note
+
+To share one note and what belongs with it, rather than the whole notebook, right-click the note and choose **Fork...**. The dialog lists what goes in the fork, with a count beside each box: the note's children, the notes it links to, the notes that link to it, and this notebook's guidance for the note, including what the notes above it say. It names the notes before anything is written. **Fork** writes a new `.burl` holding only those notes. The window stays on this notebook, and the footer names the file and how many notes it holds.
+
+In the fork, notes that came only because they are linked sit in a folder note, **Linked from home**. Files attached to those notes go with them; a shortcut to a file elsewhere on this computer does not. A link to a note that was left out stays in the text and shows as missing. The guidance sits on the fork's top note and cannot be edited there. No other note is in the file, including in its history. This notebook keeps a record of the fork, so the file can come back later with **Import from a copy...**, below. Command line: `burl-backend fork`.
+
 ## Bring changes back
 
 Menu F10 > **Import from a copy...** and choose a copy of this notebook (one made with **Save as...**, one pulled from a host, or a plain file copy). A preview shows what would change. Nothing merges until you click **Apply**. Changes that cannot be combined are queued; menu F10 > **Resolve conflicts (N)** lets you pick **Keep mine**, **Take theirs**, or edit the text. There is no "keep both" option. Without the window, `burl-backend merge` applies the copy and `burl-backend resolve` takes `mine` or `theirs` for each queued conflict.
@@ -85,6 +91,7 @@ A copy is matched to your notebook by stable ids, and the merge needs a shared e
 
 - How do I export my notes to markdown, HTML or SQL?
 - How do I make a smaller copy without attachments?
+- How do I share one note and its children, without the rest of the notebook?
 - How do I share a notebook with my other computer?
 - What is the six-digit code in the Serve panel?
 - How do I find a burl on my network without typing its address?

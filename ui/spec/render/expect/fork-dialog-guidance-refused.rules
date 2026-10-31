@@ -1,0 +1,13 @@
+# Plan 412 F1, frame fork-dialog-guidance-refused, as Paul ruled it (F1
+# review item 2, "Refuse, with a line"). Another one carries guidance
+# this machine has not accepted, so the hint line is the refusal, in the
+# words a blocked cascade uses, and the panel stays open.
+mode FileBrowser
+field_text another-one
+hint Guidance blocked: this machine has not accepted "Another one"'s guidance.
+rows 6
+selected 4
+
+# The file browser panel is a modal drawn over the panes, so it covers part of
+# the context column's vertical rule (`App#host_panel_bounds`, app_kit.cr).
+covered_by_design context.rule panel.file_browser 1

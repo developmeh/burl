@@ -3,7 +3,7 @@
 #
 # The `[x]` that used to sit in a flat list under `Delete` is inside
 # this box now, on `todotxt`, which is what the fixture's Second root
-# note is. `context_menu` is the parent in drawn order -- ten rows,
+# note is. `context_menu` is the parent in drawn order -- eleven rows,
 # `Delete` last -- and `context_submenu` is the five formats in
 # `CONTEXT_MENU_FORMAT_ORDER`.
 #
@@ -18,5 +18,5 @@ format todotxt
 row 1 title Second root note
 row 1 rendered_as occluded
 row 0 rendered_as text
-context_menu New sibling, New child, Rename, Icon..., Copy reference >, Format: todotxt >, View: list >, Search in Second ro....., Archive, Delete
+context_menu New sibling, New child, Rename, Icon..., Copy reference >, Fork..., Format: todotxt >, View: list >, Search in Second ro....., Archive, Delete
 context_submenu [ ] plain, [ ] markdown, [x] todotxt, [ ] richtext, [ ] code

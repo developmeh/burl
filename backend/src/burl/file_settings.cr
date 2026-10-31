@@ -59,7 +59,7 @@ module Burl
     # guidance OFF for a file they received, and
     # `Guidance#cascade` then reports it present-but-disabled rather
     # than absent -- see `BlockedKind::Disabled`.
-    PORTABLE_KEYS = %w[font_size wrap_at tab_size theme guidance_enable changes_enable]
+    PORTABLE_KEYS = %w[font_size wrap_at tab_size theme guidance_enable changes_enable guidance_from_home]
 
     # Portable keys that are NOT settings values (#525).
     #
@@ -90,6 +90,9 @@ module Burl
     # reads the row directly and no `Settings` field backs it.
     # `changes_enable` (ADR-0053, "what changed since you looked") the
     # same way: `Seen#enabled?` reads the row, and absent is off.
+    # `guidance_from_home` (plan 412) names the note in a fork whose
+    # guidance was flattened from home. `ReadOnly.check!` reads the row
+    # and refuses edits to that guidance; no `Settings` field backs it.
     #
     # **The assertion is exhaustive AND disjoint by construction**, and
     # the second half is free: a key in both lists makes the
@@ -97,7 +100,7 @@ module Burl
     # for a key in neither. "Classified exactly once" comes out of the
     # same line. The instinct on a red will be to append to whichever
     # list clears it; that is what this paragraph is here to stop.
-    NON_SETTINGS_KEYS = %w[guidance_enable changes_enable]
+    NON_SETTINGS_KEYS = %w[guidance_enable changes_enable guidance_from_home]
 
     # The one `theme` value `#set!` refuses. Spelled here rather than
     # read from `ui/`'s `Settings::THEME_OPTIONS` because this shard

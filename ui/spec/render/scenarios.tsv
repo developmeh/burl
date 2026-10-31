@@ -1236,6 +1236,23 @@ export-stripped-browser	export-stripped
 # with an arithmetic claim.
 export-stripped-written	export-stripped,browse-confirm
 
+# Plan 412 F1, frames fork-dialog and fork-written on REVIEW 924. Reached
+# through the menu by key, six Downs to `Fork...` under `Copy reference >`,
+# so the row is what opens the dialog and not only the action's name.
+# Second root note has no children and no links, so the fork is one note
+# and has no Linked from home folder.
+fork-dialog-open	right-click:120:35,popup-down,popup-down,popup-down,popup-down,popup-down,popup-down,popup-enter
+
+# ...and Fork: the window stays on home, and the save zone says "forked".
+fork-written	right-click:120:35,popup-down,popup-down,popup-down,popup-down,popup-down,popup-down,popup-enter,browse-confirm
+
+# ...and the refusal Paul ruled for a blocked cascade (F1 review item 2,
+# "Refuse, with a line"; frame fork-dialog-guidance-refused). The demo seed
+# gives Another one guidance this machine has not accepted, so its own
+# cascade is blocked: the guidance row reads "blocked", the hint line
+# says why in the error ink, and Fork is greyed while the box is ticked.
+fork-dialog-guidance-refused	expand-all,down,down,down,down,fork
+
 # #335: what a stripped `.burl` looks like from the inside, which until
 # now nothing here had ever drawn.
 #

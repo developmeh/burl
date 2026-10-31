@@ -4,4 +4,4 @@ mode ContextMenu
 selected 1
 popup_highlight New sibling
 context_menu_highlight New sibling
-context_menu New sibling, New child, Rename, Icon..., Copy reference >, Format: todotxt >, View: list >, Search in Second ro....., Archive, Delete
+context_menu New sibling, New child, Rename, Icon..., Copy reference >, Fork..., Format: todotxt >, View: list >, Search in Second ro....., Archive, Delete
