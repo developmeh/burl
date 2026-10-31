@@ -2066,6 +2066,26 @@ module Burl
       Merkle.parse_settings(hash, text)
     end
 
+    # Why the note object `hash` does not parse, when the store holds it in
+    # a note tag this build reads; nil otherwise (plan 280, lane-openbad).
+    #
+    # **Present, in our own tag, and unparseable -- nothing wider.** That
+    # is the case Paul ruled on (2026-10-31, "Open it; refuse the note"):
+    # the notebook opens and that note is refused. The rest stay with
+    # their callers, on ADR-0016 rule 4: a missing object, and an object
+    # of another kind in a note's slot (a block, say), still raise from
+    # `#note_object`, and an older or a future note tag has
+    # `Guidance#object_for`'s own answer.
+    def unreadable_note_reason(hash : String) : String?
+      tag = object_tag(hash) || return nil
+      return nil unless NOTE_TAGS.includes?(tag)
+      text = object(hash) || return nil
+      Merkle.parse_note(hash, text, edges_of(hash))
+      nil
+    rescue ex : Error
+      ex.message.to_s
+    end
+
     # #525: the guidance object a note names, or nil for a note carrying
     # none. `#root_settings`' shape one level down.
     def note_guidance(hash : String) : GuidanceObject?

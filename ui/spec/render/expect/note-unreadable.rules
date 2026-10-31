@@ -1,0 +1,19 @@
+# Plan 280 (lane-openbad): frame A of REVIEW note 989, which Paul chose on
+# 2026-10-31. Note 1's stored object does not parse
+# (`seed/note-unreadable.sql`), and the window opens anyway.
+#
+# The note is selected and its text draws from its rows, so the body is
+# what `expanded` shows. Its guidance is not shown, and the footer's file
+# zone says which note cannot be read, in the error colour. The golden
+# holds the colour; nothing in this file can see paint.
+#
+# Before the fix this scenario did not reach a frame: burl-ui died on
+# frame one with `Merkle::Error` and a crash report.
+mode Tree
+rows 6
+selected 0
+row 0 title Welcome
+row 2 title Examples
+row 5 title Second root note
+body_text Start here.
+footer_file note 1 "Welcome" is stored in a form this burl cannot read
