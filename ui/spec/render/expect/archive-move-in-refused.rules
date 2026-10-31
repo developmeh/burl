@@ -1,0 +1,20 @@
+# Plan 280: a live note dragged into the Archive is refused (Paul,
+# 2026-10-31: "Refuse it").
+#
+# The drag takes `Second root note` (row 5, live, at the root) onto
+# `Retired handoff` (row 7, archived, inside the section). **The
+# assertion is that row 5 is still the live root and the section still
+# holds two**, so it fails the moment the move is allowed: the drop puts
+# the note inside the Archive and the rows below row 4 change.
+rows 9
+row 5 title Second root note
+row 5 depth 0
+row 6 title Archive
+row 6 count 2
+row 7 title Retired handoff
+row 8 title Older handoff
+
+# The footer is the create refusal, word for word ("Reuse the create line
+# as is"), and a refused move arms no save.
+footer_file could not create a note - nothing new goes inside the Archive; use Archive on a note
+footer_save saved 14:32

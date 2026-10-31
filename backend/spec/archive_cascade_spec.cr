@@ -19,12 +19,12 @@ private def with_folder(db : Burl::Database, &)
   yield notes, folder, child, grandchild, sibling
 end
 
-# A `Notes` whose first `move` adds a child under `late_parent` before
-# moving, inside whatever window the move runs in.
+# A `Notes` whose first `archive_into!` adds a child under `late_parent`
+# before moving, inside whatever window the move runs in.
 private class LateChildNotes < Burl::Notes
   property late_parent : Int64? = nil
 
-  def move(id : Int64, new_parent_id : Int64?, sort_key : String) : Nil
+  def archive_into!(id : Int64, parent_id : Int64, sort_key : String) : Nil
     if parent = @late_parent
       @late_parent = nil
       create(parent, "Late")
@@ -117,10 +117,10 @@ describe "#564: archiving a folder archives its subtree" do
   end
 
   # The subtree is read inside the write window, so a write that lands
-  # after the lock is taken and before the flags is seen. Modelled by a
-  # `move` that first adds a child under the folder on the window's own
-  # connection: a subtree read before the window misses that child and
-  # leaves it live (burl-support's break pass, A1).
+  # after the lock is taken and before the flags is seen. Modelled by an
+  # `archive_into!` that first adds a child under the folder on the
+  # window's own connection: a subtree read before the window misses that
+  # child and leaves it live (burl-support's break pass, A1).
   it "flags a child that arrives inside the window, before the flags" do
     with_test_db do |db|
       notes = LateChildNotes.new(db.db)

@@ -421,13 +421,13 @@ module Burl
         @notes.delete(id)
         push_edit(Edit.new(
           -> { @notes.delete(id) },
-          # `restore` returns `Note`, not `Nil` -- explicit trailing `nil`
+          # `restore_subtree` returns notes, not `Nil` -- explicit trailing `nil`
           # keeps the proc literal's inferred type matching `Edit`'s
           # `Proc(Nil)` field. Skipping this compiles fine (Crystal
           # target-types `->` literals from the expected param type) but
           # segfaulted at the call site when actually invoked: found by
           # running `redo` after this exact undo, not by reading it.
-          -> { captured.each { |n| @notes.restore(n, blocks: captured_blocks[n.id]?) }; nil },
+          -> { @notes.restore_subtree(captured, captured_blocks); nil },
         ))
       end
 
@@ -616,7 +616,14 @@ module Burl
           end
           nil },
           -> { @notes.atomically do
-            @notes.move(id, old_parent_id, old_sort_key)
+            # Back into the Archive, the one way a live note enters it:
+            # the move and the note's own flag in one call (plan 280,
+            # Paul's "Refuse it" for every other move in).
+            if un_archived && (back = old_parent_id)
+              @notes.archive_into!(id, back, old_sort_key)
+            else
+              @notes.move(id, old_parent_id, old_sort_key)
+            end
             flagged.each { |f| @notes.set_archived(f, true) }
           end
           nil },

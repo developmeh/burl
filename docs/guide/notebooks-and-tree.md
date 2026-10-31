@@ -50,7 +50,7 @@ Ctrl/Cmd+Z undoes the last delete, create, rename, move or archive. Ctrl/Cmd+Shi
 
 ## Archive a note
 
-Right-click a row and choose **Archive**. burl asks first, because the note moves under a single **Archive** section at the top of the tree and becomes read-only, along with every note under it. Drag a note out of the Archive to restore it and everything under it. Searches skip archived notes unless you turn on the `archived` toggle (see [search](search.md)).
+Right-click a row and choose **Archive**. burl asks first, because the note moves under a single **Archive** section at the top of the tree and becomes read-only, along with every note under it. Drag a note out of the Archive to restore it and everything under it. You cannot drag a note into the Archive or under an archived note; archive it instead. Searches skip archived notes unless you turn on the `archived` toggle (see [search](search.md)).
 
 ## Stable ids and history
 

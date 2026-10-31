@@ -8147,6 +8147,8 @@ describe Burl::MCP::Tools do
         other = notes.create(nil, "Live")
         Burl::Archive.archive!(notes, target.id)
         notes.find(target.id).not_nil!.archived?.should be_true
+        doomed = notes.create(nil, "Doomed")
+        deleted = JSON.parse(tools.call("burl_note_delete", args(%({"id":#{doomed.id}}))))
 
         id = target.id
         refused = [] of String
@@ -8157,7 +8159,17 @@ describe Burl::MCP::Tools do
                  when "burl_note_create"
                    %({"parent_id":#{id},"title":"nope"})
                  when "burl_note_restore"
-                   %({"parent_id":#{id},"title":"nope","body":"x"})
+                   # Refused inside the write window by
+                   # `Notes#restore_subtree`, not before dispatch: a
+                   # payload carries each row's parent inside `notes`
+                   # (plan 280). A real delete's payload, its row put
+                   # under the archived note.
+                   row = deleted["notes"][0].as_h.merge({"parent_id" => JSON::Any.new(id)})
+                   payload = {"notes" => [row], "blocks" => deleted["blocks"]}.to_json
+                   message = expect_raises(Burl::ReadOnly::Refused) { tools.call(name, args(payload)) }.message
+                   message.not_nil!.should contain("restored inside the Archive")
+                   refused << name
+                   nil
                  when "burl_note_move"
                    %({"id":#{id},"parent_id":#{other.id}})
                  when "burl_note_set_body"
