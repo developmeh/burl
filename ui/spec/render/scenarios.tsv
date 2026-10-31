@@ -7458,3 +7458,21 @@ tree-divider-stops-at-editor	split-drag:700,expand-all,down,edit-body	4	800x450
 # take hold of it; a press at the remembered 380 would be inside the
 # editor. `split-drag:` presses at the drawn edge, as a pointer would.
 tree-divider-grabbed-where-drawn	split-drag:210	4	570x300
+
+# Plan 285, CONTEXTGRAB: a press is the CONTEXT column's only when it
+# lands on the column's drawn edge. `divider-gesture:` offers a press,
+# a move and a release to the dividers as the live pointer would.
+#
+# A press on a tree row, with the column dragged to this window's limit,
+# then a drag right: the column keeps its width. The limit is
+# window - 200 - 40 - 90, so 470 at 800 and 270 at 600. Not at 500 wide,
+# where the limit is the column's 170 minimum and no gesture can change
+# the width.
+context-grab-tree-press-800	context-split-drag:470,divider-gesture:100:18:450:18	4	800x450
+context-grab-tree-press-600	context-split-drag:270,divider-gesture:100:18:500:18	4	600x400
+# The control for both: the same gesture, pressed on the column's drawn
+# edge at x 330, does move it.
+context-grab-drawn-edge-800	context-split-drag:470,divider-gesture:330:18:450:18	4	800x450
+# At 520 wide the default 220 column is drawn at the 190 limit. A press
+# on its drawn edge at x 330 takes hold of it there.
+context-grab-drawn-edge-squeezed	divider-gesture:330:18:340:18	4	520x300

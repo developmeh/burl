@@ -1,0 +1,5 @@
+# At 520 wide the column remembers 220 and is drawn at 190, the most
+# this window affords. A press on the drawn edge at x 330 takes hold of
+# it, and the move to x 340 leaves it 180 wide (plan 285, CONTEXTGRAB).
+region context 339 0 181 280
+mode Tree

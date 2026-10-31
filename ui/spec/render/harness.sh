@@ -361,7 +361,7 @@ clean() { env -i "${clean_env[@]}" HOME="$instrument_home" "$@"; }
 # `annotate:`, `remote-*:`), a width (`context-split-drag:w`), a time
 # (`tree-release:after`, `wait:`), a path or text are not positions. A
 # new positional step belongs on this list.
-COORDINATE_STEPS=" add-cursor calendar-wheel click context-wheel decorate-pointer drag drag-hover guidance-wheel matrix-drag matrix-drag-hover matrix-wheel pointer read-select right-click select split-drag tree-move tree-press "
+COORDINATE_STEPS=" add-cursor calendar-wheel click context-wheel decorate-pointer divider-gesture drag drag-hover guidance-wheel matrix-drag matrix-drag-hover matrix-wheel pointer read-select right-click select split-drag tree-move tree-press "
 coordinate_steps() {
   local steps step out=""
   IFS=, read -ra steps <<<"$1"
