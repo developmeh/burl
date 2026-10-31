@@ -1,0 +1,10 @@
+# #587: a live write conflict on the second line, then your own edit
+# deletes that line, then Esc. The flush sweeps the conflict row, so
+# nothing is queued or marked any more, and the footer must say so: on
+# master it went on saying "1 marked line", because the count was
+# refreshed only on a flush that collided.
+write_conflicts_queued 0
+write_conflicts_marked 0
+conflicts_queued 0
+# The footer agrees: no "1 marked line" any more.
+footer_file scenario.burl - 342.1 KB - 6 notes

@@ -3473,7 +3473,15 @@ module Burl
         # That is the good outcome and it is also why neither branch
         # above can be trusted to notice: the mark has to be asked for
         # off the count the merge returned.
-        refresh_body_conflicts! if merge.conflicts > 0
+        #
+        # #587: and on any flush while a conflict is standing, because a
+        # flush can also *retire* one -- your own edit deleting the line
+        # sweeps its row (`Blocks#merge_buffer`) -- and the footer kept
+        # saying "1 marked line" until something else refreshed it. Not on
+        # every flush, as `refresh_body_remarks!` below is: the refresh is
+        # two queries, and with nothing standing a flush can only add a
+        # conflict, which `merge.conflicts` reports.
+        refresh_body_conflicts! if merge.conflicts > 0 || @queued_write_conflicts > 0
         # Plan 185 S2a: every flush, not only a colliding one -- a flush
         # that deletes a remarked line retires its remark (the triggers on
         # `blocks`), and the mark has to go with it.
