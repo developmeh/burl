@@ -1,5 +1,13 @@
 version: 2.0
 shards:
+  burl-md:
+    path: ../burl-md
+    version: 0.1.0
+
+  burl-otel:
+    path: ../burl-otel
+    version: 0.1.0
+
   cmark:
     git: https://github.com/amauryt/cr-cmark-gfm.git
     version: 0.1.3

@@ -4,6 +4,14 @@ shards:
     path: ../backend
     version: 0.1.0
 
+  burl-md:
+    path: ../burl-md
+    version: 0.1.0
+
+  burl-otel:
+    path: ../burl-otel
+    version: 0.1.0
+
   clay-cr:
     git: https://git.sr.ht/~ninjapanzer/clay-cr
     version: 0.1.0+git.commit.6c49a50c913a1420863d5007f5256aeddaf3d483
@@ -20,13 +28,13 @@ shards:
     git: https://github.com/ninjapanzer/openssl_ext.git
     version: 2.8.5+git.commit.b1581ed4cd351acc76dc714e51d12df51302c3d6
 
-  raylib-cr:
-    git: https://github.com/sol-vin/raylib-cr.git
-    version: 6.0+git.commit.efaf862aa45a3b0f76b2a27f7b7968feb2c469e5
-
   raylib-compose:
     path: ../raylib-compose
     version: 0.1.0
+
+  raylib-cr:
+    git: https://github.com/sol-vin/raylib-cr.git
+    version: 6.0+git.commit.efaf862aa45a3b0f76b2a27f7b7968feb2c469e5
 
   raylib-widgets:
     path: ../raylib-widgets
@@ -39,3 +47,4 @@ shards:
   todotxt:
     path: ../todotxt
     version: 0.1.0
+

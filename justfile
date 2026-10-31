@@ -708,14 +708,39 @@ _vendored shard:
     [ -d lib ] && farm_target="$(cd lib && pwd -P)"
     missing=()
     fixes=()
+    # A root `lib` can point at a farm other than this checkout's ui/lib,
+    # and lanes have pointed it at the main checkout's. Every item is
+    # tested in that farm, but no fix line writes into it: `shards
+    # install` there would rewrite another checkout's lib and shard.lock,
+    # and the archive copy would write into its lib too. So every fix
+    # line relinks the root `lib` to ui/lib first (`ln -sfn` again is a
+    # no-op) and targets ui/lib. Measured with the farm in a scratch
+    # directory: the .shards.info item used to read ui/lib, so it refused
+    # a complete farm and passed one with nothing installed.
+    #
+    # A real directory named `lib` is its own item, because `ln -sfn`
+    # does not replace a directory: it makes `lib/lib` inside it, and the
+    # relink prefix would fail silently.
+    relink=
+    fix_target=$farm_target
+    if [ -d lib ] && [ "$farm_target" != "$(pwd -P)/ui/lib" ]; then
+      fix_target=ui/lib
+      if [ -L lib ]; then
+        relink="ln -sfn ui/lib lib && "
+      else
+        missing+=("the root lib is a directory, not the symlink to ui/lib it should be")
+        fixes+=("mv lib lib.orig && ln -s ui/lib lib")
+      fi
+    fi
+    install_fix="${relink}( cd ui && shards install --skip-postinstall )"
     # `.shards.info`, not `-d ui/lib`: the directory alone is also what
     # the archive step's `mkdir -p` below creates, and it proved nothing
     # (measured: a failed `shards install` followed by that step passed).
     # `shards install` writes this file; a `cp -a` of a real ui/lib
     # carries it.
-    if [ ! -f ui/lib/.shards.info ]; then
-      missing+=("ui/lib has no .shards.info: no shards are installed in this checkout")
-      fixes+=("( cd ui && shards install --skip-postinstall )")
+    if [ ! -f "$farm_target/.shards.info" ]; then
+      missing+=("$farm_target has no .shards.info: no shards are installed in the farm the root lib reaches")
+      fixes+=("$install_fix")
     fi
     if [ ! -d lib ]; then
       if [ -L lib ]; then
@@ -728,7 +753,7 @@ _vendored shard:
     fi
     if [ ! -f "$farm_target/cmark/ext/libcmark-gfm.a" ] || [ ! -f "$farm_target/cmark/ext/libcmark-gfm-extensions.a" ]; then
       missing+=("$farm_target/cmark/ext/ has no cmark-gfm archives; the shard's postinstall builds them with cmake, which is not on this host, so they are vendored by hand")
-      fixes+=("mkdir -p $farm_target/cmark/ext && cp \"\$(nix build --no-link --print-out-paths nixpkgs#cmark-gfm)\"/lib/libcmark-gfm*.a $farm_target/cmark/ext/")
+      fixes+=("${relink}mkdir -p $fix_target/cmark/ext && cp -f \"\$(nix build --no-link --print-out-paths nixpkgs#cmark-gfm)\"/lib/libcmark-gfm*.a $fix_target/cmark/ext/")
     fi
     # `.shards.info` says shards were installed, not which ones. A farm
     # installed before backend depended on openssl_ext (plan 420) passes
@@ -736,9 +761,9 @@ _vendored shard:
     # `require "openssl_ext/pkey/ed25519"`. Skipped when nothing is
     # installed at all, which the first item already reports with the same
     # fix.
-    if [ -f ui/lib/.shards.info ] && [ ! -d "$farm_target/openssl_ext" ]; then
+    if [ -f "$farm_target/.shards.info" ] && [ ! -d "$farm_target/openssl_ext" ]; then
       missing+=("$farm_target has no openssl_ext, which backend/shard.yml requires (plan 420); this farm was installed before that dependency")
-      fixes+=("( cd ui && shards install --skip-postinstall )")
+      fixes+=("$install_fix")
     fi
     if [ "${#missing[@]}" -gt 0 ]; then
       echo "{{ shard }}: cannot compile in this checkout -- this would fail at a require, not at a spec:" >&2
@@ -814,7 +839,7 @@ _vendored shard:
         echo "ui: lib/clay-cr/ is not installed, so this will fail at" >&2
         echo "  require \"clay-cr/clay_cr\" rather than at a spec:" >&2
         echo >&2
-        echo "    ( cd ui && shards install --skip-postinstall )" >&2
+        echo "    $install_fix" >&2
         echo >&2
         echo "  Or skip all of it and run the suites where they are pinned: just check" >&2
         exit 1
