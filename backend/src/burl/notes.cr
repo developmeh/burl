@@ -1533,6 +1533,30 @@ module Burl
       end
     end
 
+    # Flags every live descendant of `id` archived and returns the notes
+    # it flagged, read as they were before the flag (#564).
+    #
+    # The subtree is read inside the write window, after the lock is
+    # taken: `#on_connection` points `@db` at the window's connection, so
+    # `#subtree` reads what the window writes against, and no other
+    # process can add a child, or move a note in or out, between the read
+    # and the flag. Inside `#atomically` this joins the caller's window.
+    # Archiving only: there is deliberately no clearing counterpart (see
+    # `#set_archived`).
+    def archive_descendants!(id : Int64) : Array(Note)
+      structural_span("archive_descendants") do |span|
+        span.attributes["burl.note.stable_id"] = trace_stable_id(id) if span.recording?
+        in_write_window do |conn|
+          live = subtree(id, Int32::MAX).reject(&.archived?)
+          live.each do |note|
+            conn.exec "UPDATE notes SET archived = 1 WHERE id = :id", note.id
+            @merkle.touch!(note.id)
+          end
+          live
+        end
+      end
+    end
+
     # The root `Archive` section, found by identity or made if this file
     # has never had one (#538).
     #
