@@ -49,6 +49,17 @@ dependencies:
   burl-md:
     path: ../burl-md
 
+  # openssl_ext (plan 420): Ed25519 keys, signing and verifying, for the
+  # identity work in plan 411. Pinned to a commit on Paul's fork, which
+  # carries upstream's unmerged PR #22 underneath the Ed25519 commit: the
+  # shard as released rewrites stdlib's TLS BIO method at program start,
+  # and #22 stops that. `spec/ed25519_spec.cr` checks that it stays stopped.
+  # Require `openssl_ext/pkey/ed25519` alone: `openssl_ext` whole requires
+  # `big`, and so links gmp.
+  openssl_ext:
+    github: ninjapanzer/openssl_ext
+    commit: b1581ed4cd351acc76dc714e51d12df51302c3d6
+
 targets:
   burl-backend:
     main: src/backend.cr
