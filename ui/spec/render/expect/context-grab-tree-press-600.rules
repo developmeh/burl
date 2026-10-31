@@ -1,0 +1,5 @@
+# The column was dragged to 270, this window's limit, and a press on the
+# first tree row moved right to x 500. The press is not on the column's
+# edge at x 330, so the column keeps its 270 (plan 285, CONTEXTGRAB).
+region context 329 0 271 380
+mode Tree

@@ -17,7 +17,7 @@ module Burl
     # cannot be zero-argument table entries -- `click:x:y`, `pointer:x:y`,
     # `right-click:x:y`, `add-cursor:x:y`, `select:`, `drag:`,
     # `drag-hover:`, `tree-press:`, `tree-move:`, `tree-release:`,
-    # `split-drag:`, `context-split-drag:`, `type:`,
+    # `split-drag:`, `context-split-drag:`, `divider-gesture:`, `type:`,
     # `clipboard:`, `wait:`, `attach:`, `remove-attachment:` -- each of
     # which calls the same handler a real mouse or keyboard would
     # reach.
@@ -532,7 +532,7 @@ module Burl
         true
       end
 
-      # The two steps that are a pointer at a body coordinate, in their own
+      # The steps that are a pointer at a window coordinate, in their own
       # method so `#run_script_step` stays under ameba's complexity bound.
       private def run_pointer_step?(step : String) : Bool
         if step.starts_with?("click:")
@@ -562,6 +562,21 @@ module Burl
           # are not links (an embed card's header title, plan 188 slice 3).
           x_s, y_s = step[8..].split(':')
           pin_body_pointer!(x_s.to_i, y_s.to_i)
+        elsif step.starts_with?("divider-gesture:")
+          # "divider-gesture:x1:y1:x2:y2" -- a press at (x1, y1), a move to
+          # (x2, y2) while held, and a release there, each offered to the
+          # dividers as one frame of the live pointer
+          # (`#drive_splitters_at!`). `split-drag:` and `context-split-drag:`
+          # say which divider to take hold of; this one lets the dividers
+          # decide whether the press is theirs, which is the question for
+          # a press somewhere else, such as on a tree row (plan 285,
+          # CONTEXTGRAB). Only the dividers see it: no row is selected and
+          # nothing is dragged.
+          x1, y1, x2, y2 = step[16..].split(':').map(&.to_i)
+          drive_splitters_at!(x1, y1, true, true)
+          drive_splitters_at!(x2, y2, false, true)
+          drive_splitters_at!(x2, y2, false, false)
+          recompute_layout!
         else
           # Plan 185's removal steps, asked here so `#run_script_step`
           # stays under ameba's bound.
@@ -749,30 +764,25 @@ module Burl
           return
         end
         # "context-split-drag:w" -- the same gesture on the CONTEXT
-        # column's divider (#451): press where its edge currently is,
-        # move while held, release. `split-drag:` directly above covers
-        # why this is three `Splitter#update` calls and not an
-        # assignment, and why `recompute_layout!` has to follow.
+        # column's divider (#451): press on its edge as drawn, move while
+        # held, release, through `#drive_context_divider!` as a pointer
+        # would be. `split-drag:` directly above covers why this is three
+        # frames and not an assignment, and why `recompute_layout!` has
+        # to follow.
         #
-        # A **width**, not an x, because `@context_splitter` is driven
-        # in width space -- see its construction in `App#initialize`.
-        # So a scenario that wants a 300px column says
-        # `context-split-drag:300` and never has to know how wide the
-        # window it is being photographed in happens to be, which is
+        # A **width**, not an x, so a scenario that wants a 300px column
+        # says `context-split-drag:300` and never has to know how wide
+        # the window it is being photographed in happens to be, which is
         # what keeps such a scenario readable beside the `800x450` and
-        # `500x300` ones in `scenarios.tsv`.
-        #
-        # Clamped through `#context_pane_ceiling` exactly as the live
-        # pointer is in `#drive_splitters!`, so a scenario cannot
-        # photograph a column this window could not afford and no real
-        # drag could have produced. A step that could do that would be
-        # `split-drag:`'s own objection -- a layout no user can reach --
-        # in a second place.
+        # `500x300` ones in `scenarios.tsv`. The width is turned into the
+        # x that would leave it, and the drag clamps that to what this
+        # window can afford, so a scenario cannot photograph a column no
+        # real drag could have produced (plan 285, CONTEXTGRAB).
         if step.starts_with?("context-split-drag:")
-          w = step[19..].to_i.clamp(0, context_pane_ceiling)
-          @context_splitter.update(@context_splitter.position, true, true)
-          @context_splitter.update(w, false, true)
-          @context_splitter.update(w, false, false)
+          x = @window_w - step[19..].to_i
+          drive_context_divider!(@window_w - effective_context_pane_w, true, true)
+          drive_context_divider!(x, false, true)
+          drive_context_divider!(x, false, false)
           recompute_layout!
           return
         end
@@ -1033,7 +1043,7 @@ module Burl
         end
         unless action = @actions[step]?
           STDERR.puts "burl: unknown script action #{step.inspect}"
-          STDERR.puts "  known actions: #{known_action_names.join(", ")}, or click:x:y / pointer:x:y / right-click:x:y / add-cursor:x:y / select:x1:y1:x2:y2 / drag:x1:y1:x2:y2 / drag-hover:x1:y1:x2:y2 / tree-press:x:y / tree-move:x:y:after / tree-release:after / tree-hover:x:y / tree-wheel:notches / split-drag:x / context-split-drag:width / type:text / clipboard:text / wait:seconds / hold:job / release:job / attach:path / remove-attachment:n / remote-write:row:text / remote-line:id[:text] / annotate:row:text / line-hover:row / remark-toggle:row / remark-begin:row / remark-plus:row / remark-commit / remark-cancel / remote-delete:row"
+          STDERR.puts "  known actions: #{known_action_names.join(", ")}, or click:x:y / pointer:x:y / right-click:x:y / add-cursor:x:y / select:x1:y1:x2:y2 / drag:x1:y1:x2:y2 / drag-hover:x1:y1:x2:y2 / tree-press:x:y / tree-move:x:y:after / tree-release:after / tree-hover:x:y / tree-wheel:notches / split-drag:x / context-split-drag:width / divider-gesture:x1:y1:x2:y2 / type:text / clipboard:text / wait:seconds / hold:job / release:job / attach:path / remove-attachment:n / remote-write:row:text / remote-line:id[:text] / annotate:row:text / line-hover:row / remark-toggle:row / remark-begin:row / remark-plus:row / remark-commit / remark-cancel / remote-delete:row"
           Raylib.close_window
           @db.close
           exit 2

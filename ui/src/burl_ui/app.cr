@@ -1245,8 +1245,8 @@ module Burl
         # The CONTEXT column's own divider (#451), and the one thing to
         # know before reading it anywhere else: **it is driven in width
         # space, not in x**. Its `position` is how wide the column is,
-        # and `#drive_splitters!` feeds it `@window_w - mouse_x` rather than
-        # `mouse_x`.
+        # and `#drive_context_divider!` feeds it `@window_w - mouse_x`
+        # rather than `mouse_x`.
         #
         # That is what lets its `min`/`max` be constants. `Splitter`
         # takes its bounds once and exposes no setter, while the
@@ -2525,14 +2525,23 @@ module Burl
       # bounds stay the constants; the window-dependent limit is applied
       # to the pointer in `#drive_tree_divider!` (plan 285, TREEOVERFLOW).
       #
-      # The column's coordinate is clamped to what this window can
-      # afford *before* it reaches the widget, so a drag on a window too
-      # narrow to grant the width moves the edge the pointer is on
-      # rather than storing a width nothing draws. Merely *resizing* the
-      # window does not go through here and so does not touch the stored
-      # width -- squeezing burl and widening it again returns the column
-      # the person chose.
+      # The column's divider is driven the same way, in
+      # `#drive_context_divider!`: a press is taken only on the edge as
+      # drawn, and a drag is clamped to what this window can afford.
+      # Merely *resizing* the window does not go through here and so does
+      # not touch the stored width -- squeezing burl and widening it again
+      # returns the column the person chose.
       private def drive_splitters! : Nil
+        drive_splitters_at!(Raylib.get_mouse_x, Raylib.get_mouse_y,
+          Raylib::MouseButton::Left.pressed?, Raylib::MouseButton::Left.down?)
+      end
+
+      # One frame of both dividers, from this pointer and button state.
+      # The script's `divider-gesture:` step calls this too, so a scenario
+      # presses where a person would and the dividers decide what the
+      # press is, as they do for a mouse.
+      private def drive_splitters_at!(mouse_x : Int32, mouse_y : Int32,
+                                      pressed : Bool, down : Bool) : Nil
         # Decorate mode repurposes every press (plan 186 slice 9): a press
         # on the divider picks it, it does not start a drag.
         return if decorating? && !@splitter.dragging? && !@context_splitter.dragging?
@@ -2542,10 +2551,6 @@ module Burl
         # nothing either way; this return keeps the dividers out of a
         # thumb drag entirely.
         return if body_scroll_dragging?
-        pressed = Raylib::MouseButton::Left.pressed?
-        down = Raylib::MouseButton::Left.down?
-        mouse_x = Raylib.get_mouse_x
-        mouse_y = Raylib.get_mouse_y
         # `Splitter#near?` tests x alone, over the window's full height,
         # and this runs before any mode's dispatch. So a press on anything
         # drawn across a divider's x -- a panel, the merge editor, a gutter
@@ -2557,15 +2562,55 @@ module Burl
           return if @mode == Mode::MergeEditor
           return if press_owned_elsewhere?(mouse_x, mouse_y)
         end
-        column_coord = (@window_w - mouse_x).clamp(0, context_pane_ceiling)
-
         if @splitter.dragging?
           drive_tree_divider!(mouse_x, pressed, down)
           return
         end
-        @context_splitter.update(column_coord, pressed, down)
+        drive_context_divider!(mouse_x, pressed, down)
         return if @context_splitter.dragging?
         drive_tree_divider!(mouse_x, pressed, down)
+      end
+
+      # One frame of the CONTEXT column's divider, from the pointer's x.
+      # The script's `context-split-drag:` step calls this too.
+      #
+      # `@context_splitter` works in width space, `window_w - x`. The
+      # column is drawn at `effective_context_pane_w`, which is less than
+      # `@context_splitter.position` when the window cannot afford the
+      # width the person dragged to. So, as for the tree divider:
+      #
+      #   - a press near the *drawn* edge rebuilds the splitter there
+      #     before offering it the press, or a squeezed column could not
+      #     be grabbed. The remembered width is given up only then, by the
+      #     person taking hold of the edge;
+      #   - any other press is not offered at all.
+      #
+      # The press is tested against the raw pointer and only then clamped
+      # to `#context_pane_ceiling`, as every dragging frame is, so the
+      # column never stores a width nothing draws. Clamping before the
+      # test would make a press anywhere left of the column read as near
+      # an edge sitting at the ceiling, and a press on a tree row would
+      # start a drag of the column (plan 285, CONTEXTGRAB).
+      private def drive_context_divider!(mouse_x : Int32, pressed : Bool, down : Bool) : Nil
+        width = @window_w - mouse_x
+        unless @context_splitter.dragging?
+          return unless pressed
+          drawn_w = effective_context_pane_w
+          unless @context_splitter.position == drawn_w
+            drawn = context_splitter_at(drawn_w)
+            return unless drawn.near?(width)
+            @context_splitter = drawn
+          end
+          return unless @context_splitter.near?(width)
+        end
+        @context_splitter.update(width.clamp(0, context_pane_ceiling), pressed, down)
+      end
+
+      # A CONTEXT column divider at `width`, with the drag limits every
+      # column divider has.
+      private def context_splitter_at(width : Int32) : RaylibWidgets::Splitter
+        RaylibWidgets::Splitter.new(position: width,
+          min: Settings::MIN_CONTEXT_PANE_W, max: Settings::MAX_CONTEXT_PANE_W)
       end
 
       # One frame of the tree divider, from the pointer's x. The script's
