@@ -449,11 +449,16 @@ module Burl
       # exactly one tool. `mcp_spec` drives the same set, so the red
       # arrives in the suite rather than in somebody's notebook.
       #
-      # Two tools resolve their target through a *parent*, which is the
-      # part worth reading twice: creating a note under an archived one
-      # and restoring a note into an archived one both change what the
-      # archived note contains, and a guard that only looked at `id`
-      # would let both through.
+      # `burl_note_create` resolves its target through a *parent*, which
+      # is the part worth reading twice: creating a note under an
+      # archived one changes what the archived note contains, and a
+      # guard that only looked at `id` would let it through.
+      #
+      # `burl_note_restore` answers `nil` here. Its payload carries each
+      # row's parent inside `notes`, not as an argument, so a
+      # `parent_id` read here was never there. `Notes#restore_subtree`
+      # refuses a live row put back inside the Archive, inside the write
+      # window (plan 280).
       #
       # `burl_shader_set`, `burl_shader_delete`, `burl_view_create`,
       # `burl_binding_set` and `burl_binding_delete` answer `nil`
@@ -470,8 +475,10 @@ module Burl
       # it was.
       private def archived_target(name : String, args : JSON::Any) : Int64?
         case name
-        when "burl_note_create", "burl_note_restore"
+        when "burl_note_create"
           arg_i64?(args, "parent_id")
+        when "burl_note_restore"
+          nil
         when "burl_note_move"
           # Either end: an archived note may not be moved (only a person
           # un-archives), and nothing may be moved into one.
@@ -1387,7 +1394,9 @@ module Burl
           description: "Reparent a note, with its whole subtree. Omit parent_id to make " \
                        "it a root note. Without after_id it becomes the last child; with " \
                        "after_id it is placed directly after that sibling. Moving a note " \
-                       "under its own descendant is refused.",
+                       "under its own descendant is refused, and so is moving one into the " \
+                       "Archive section or under an archived note: burl_note_archive is the " \
+                       "way in.",
           input_schema: <<-JSON
             {"type":"object",
              "properties":{
@@ -1432,7 +1441,9 @@ module Burl
           title: "Undo a delete",
           description: "Reinsert notes returned by burl_note_delete, with their original " \
                        "ids, parents, bodies and styling. Pass the whole payload back " \
-                       "exactly as it came, both arrays, in the same order.",
+                       "exactly as it came, both arrays, in the same order. A live note " \
+                       "whose parent has been archived since is refused, and then nothing " \
+                       "is restored.",
           input_schema: <<-JSON
             {"type":"object",
              "properties":{

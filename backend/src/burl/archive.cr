@@ -183,8 +183,7 @@ module Burl
         # `#archive_descendants!` reads them inside this window.
         flagged = [] of Note
         notes.atomically do
-          notes.move(id, section.id, notes.next_sort_key(section.id))
-          notes.set_archived(id, true)
+          notes.archive_into!(id, section.id, notes.next_sort_key(section.id))
           flagged = notes.archive_descendants!(id)
         end
         # One squash per note this call flagged: the expensive half of a

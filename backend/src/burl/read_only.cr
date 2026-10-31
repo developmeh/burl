@@ -56,10 +56,13 @@ module Burl
     # in `read_only_spec.cr` showing it still lands.
     enum Bypass
       # `Notes#restore`: an undo of a delete puts the row back exactly as
-      # it was, archived and inside the Archive (#558).
+      # it was, archived and inside the Archive (#558). Only an archived
+      # row: a live one is asked `check_enter!`, as a move is.
       Restore
-      # `Notes#set_archived` and `Archive.archive!`: the flag itself, in
-      # both directions. Un-archiving is how a note comes back.
+      # `Notes#set_archived`, `Notes#archive_into!` and `Archive.archive!`:
+      # the flag itself, in both directions, and the one move that takes
+      # a live note into the Archive, by flagging it in the same window.
+      # Un-archiving is how a note comes back.
       Transition
       # `Conflicts.apply_scalars!`'s `Notes` handle and `Guidance#set_line`:
       # a resolution applies a decision about a note that may already be
@@ -77,7 +80,16 @@ module Burl
       Checkout
     end
 
-    # A write refused because its note is archived, or because a new
+    # How a live note would have arrived inside the Archive, for the
+    # refusal's words. All three are refused the same way (Paul, plan
+    # 280, 2026-10-31, on moving and restoring: "Refuse it").
+    enum Entry
+      Create
+      Move
+      Restore
+    end
+
+    # A write refused because its note is archived, or because a live
     # note would land inside the Archive.
     #
     # An `SQLite3::Exception` with a synthetic code, on
@@ -88,16 +100,21 @@ module Burl
     class Refused < SQLite3::Exception
       getter note_id : Int64
       getter title : String
-      # Nil for a create inside the Archive, which is not a write to an
-      # archived note but to the section.
+      # Nil for a live note arriving inside the Archive, which is not a
+      # write to an archived note but to the section. `note_id` and
+      # `title` then name the parent it would have landed under.
       getter write : Write?
+      # How it would have arrived, when `write` is nil.
+      getter entry : Entry
 
-      def initialize(@note_id : Int64, @title : String, @write : Write?)
+      def initialize(@note_id : Int64, @title : String, @write : Write?, @entry : Entry = Entry::Create)
         @message =
           if write = @write
             %(note #{@note_id} ("#{@title}") is archived and read-only: #{write.to_s.underscore.tr("_", " ")} refused. Nothing was changed.)
-          else
+          elsif @entry.create?
             %(no new note can be made inside the Archive ("#{@title}", note #{@note_id}); archive a note to put it there. Nothing was changed.)
+          else
+            %(no live note can be #{@entry.move? ? "moved" : "restored"} inside the Archive ("#{@title}", note #{@note_id}); archive a note to put it there. Nothing was changed.)
           end
         @code = -3
       end
@@ -160,10 +177,20 @@ module Burl
     # at its top level, beside an archived note, or under one). The
     # Archive command is the way in. A root note (`nil`) is never inside.
     def self.check_create!(conn : DB::Connection | DB::Database, parent_id : Int64?) : Nil
+      check_enter!(conn, parent_id, Entry::Create)
+    end
+
+    # Refuses a live note arriving under `parent_id` by `entry` when the
+    # parent is inside the Archive: a create, or a move or restore of a
+    # note that is not archived (Paul, plan 280, 2026-10-31: "Refuse
+    # it"). The caller asks only for a live note. An archived note's move
+    # is `check!`'s `MoveWithin`, and restoring one is a replay. A live
+    # note enters only by being archived, through `Notes#archive_into!`.
+    def self.check_enter!(conn : DB::Connection | DB::Database, parent_id : Int64?, entry : Entry) : Nil
       return unless parent_id
       return unless inside_archive?(conn, parent_id)
       title = conn.query_one?("SELECT title FROM notes WHERE id = :id", parent_id, as: String) || ""
-      raise Refused.new(parent_id, title, nil)
+      raise Refused.new(parent_id, title, nil, entry)
     end
 
     # Is `id` the Archive section, archived, or under either? Walks the

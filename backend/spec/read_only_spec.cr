@@ -191,10 +191,12 @@ describe Burl::ReadOnly do
       with_test_db do |db|
         notes, _, live = archived_fixture(db)
         section = notes.archive_section!
-        # A live note can be inside the section -- a drag into it leaves a
-        # note live until plan 280 slice 1 -- so the question is ancestry,
-        # not the parent's own flag.
-        notes.move(live.id, section.id, notes.next_sort_key(section.id))
+        # A live note can be inside the section -- a file archived before
+        # #564, or a drain's flag-only write -- so the question is
+        # ancestry, not the parent's own flag. A move in is refused now,
+        # so the state is made through a bypassed handle, as a drain's.
+        Burl::Notes.new(db.db, bypass: Burl::ReadOnly::Bypass::Drain)
+          .move(live.id, section.id, notes.next_sort_key(section.id))
         notes.find(live.id).not_nil!.archived?.should be_false
         expect_raises(Burl::ReadOnly::Refused) { notes.create(live.id, "Under a live note in the Archive") }
       end

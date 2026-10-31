@@ -744,14 +744,22 @@ module Burl
     # `'code'` note is in, and an undo that dropped it would hand back a
     # note that still says `code` and has lost its highlighting with
     # nothing on screen explaining why.
+    #
+    # A live row put back inside the Archive is refused, as a move there
+    # is (Paul, plan 280, 2026-10-31: "Refuse it"). An archived row is a
+    # replay and is not asked. `entering: false` says the row's parent
+    # comes back in the same batch, which `#restore_subtree` passes.
     def restore(note : Note, format : String = note.format,
-                blocks : Array(Blocks::Block)? = nil) : Note
+                blocks : Array(Blocks::Block)? = nil, entering : Bool = true) : Note
       structural_span("restore") do |span|
         if span.recording?
           span.attributes["burl.note.stable_id"] = note.stable_id
           span.attributes["burl.note.new_parent_stable_id"] = trace_stable_id(note.parent_id)
         end
         in_write_window do |conn|
+          if guarded? && entering && !note.archived?
+            ReadOnly.check_enter!(conn, note.parent_id, ReadOnly::Entry::Restore)
+          end
           restored = conn.query_one(<<-SQL, note.id, note.parent_id, note.sort_key, Notes.fold_title(note.title), note.body, note.icon, format, note.rich_spans, note.stable_id, note.extension, note.view, note.archived? ? 1 : 0) { |rs| Note.from_result_set(rs) }
             INSERT INTO notes (id, parent_id, sort_key, title, body, icon, format, rich_spans, stable_id, extension, view, archived)
             VALUES (:id, :parent_id, :sort_key, :title, :body, :icon, :format, :rich_spans, :stable_id, :extension, :view, :archived)
@@ -825,6 +833,23 @@ module Burl
           restored
         end
       end
+    end
+
+    # Undoes a delete: puts back `rows` (parent before child, as
+    # `#subtree` lists them) with each note's blocks, in one window, so a
+    # refused row leaves none of them back.
+    #
+    # Only a row whose parent is not in `rows` is asked whether it may
+    # enter the Archive. A live row under a parent restored in the same
+    # batch was there a moment ago: a folder archived before #564 has
+    # live children, and undoing its delete is a replay of that state.
+    def restore_subtree(rows : Array(Note), blocks : Hash(Int64, Array(Blocks::Block))) : Array(Note)
+      ids = rows.map(&.id).to_set
+      restored = [] of Note
+      atomically do
+        restored = rows.map { |n| restore(n, blocks: blocks[n.id]?, entering: !ids.includes?(n.parent_id)) }
+      end
+      restored
     end
 
     # Renaming re-resolves links in both directions, because a title is
@@ -1693,6 +1718,20 @@ module Burl
     # Everything inside goes through `conn` -- `@db` would check out a
     # second connection that is not in this transaction.
     def move(id : Int64, new_parent_id : Int64?, sort_key : String) : Nil
+      reparent(id, new_parent_id, sort_key, archiving: false)
+    end
+
+    # Moves a live note into the Archive and flags it archived, in one
+    # window: the only way a live note enters, since `#move` refuses
+    # that (Paul, plan 280, 2026-10-31: "Refuse it"). Two callers, both
+    # `ReadOnly::Bypass::Transition`: `Archive.archive!`, and the undo
+    # of a move that took a note out of the Archive. `parent_id` must be
+    # inside the Archive; flagging a note anywhere else is #562's split.
+    def archive_into!(id : Int64, parent_id : Int64, sort_key : String) : Nil
+      reparent(id, parent_id, sort_key, archiving: true)
+    end
+
+    private def reparent(id : Int64, new_parent_id : Int64?, sort_key : String, archiving : Bool) : Nil
       structural_span("move") do |span|
         if span.recording?
           span.attributes["burl.note.stable_id"] = trace_stable_id(id)
@@ -1705,10 +1744,14 @@ module Burl
           end
           # An archived note may leave the Archive and may not be moved
           # anywhere inside it (plan 285): `MoveOut` is allowed, `MoveWithin`
-          # is not. A live note's move is not this guard's question.
+          # is not. A live note may not be moved in either, unless this
+          # move archives it.
           if guarded?
             inside = new_parent_id && ReadOnly.inside_archive?(conn, new_parent_id)
             guard!(conn, id, inside ? ReadOnly::Write::MoveWithin : ReadOnly::Write::MoveOut)
+            # Only a live note gets here when `inside`: `guard!` has just
+            # refused an archived note's `MoveWithin`.
+            ReadOnly.check_enter!(conn, new_parent_id, ReadOnly::Entry::Move) if inside && !archiving
           end
           # Read before the write: a move changes *two* paths, and the old
           # one stops being reachable from the note the instant `parent_id`
@@ -1720,6 +1763,7 @@ module Burl
             new_parent_id, sort_key, id
           @merkle.touch!(id)
           @merkle.touch!(previous_parent_id) if previous_parent_id != new_parent_id
+          set_archived(id, true) if archiving
         end
       end
     end

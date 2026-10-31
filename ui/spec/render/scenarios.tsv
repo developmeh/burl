@@ -72,6 +72,11 @@ archive-edit-refused	expand-all,down,down,down,down,down,down,down,edit-body
 archive-rename-refused	expand-all,down,down,down,down,down,down,down,rename
 archive-move-refused	expand-all,drag:60:186:60:164
 archive-unarchived-by-move	expand-all,drag:60:186:20:320
+# Plan 280 (Paul, 2026-10-31: "Refuse it"): a LIVE note dragged into the
+# Archive is refused, as creating one there is, and the footer says so in
+# the create line's own words ("Reuse the create line as is"). Same world;
+# `Second root note` (row 5) is dropped on `Retired handoff` (row 7).
+archive-move-in-refused	expand-all,drag:60:128:60:164
 
 # #538's archive gesture: one press asks, the second archives.
 #

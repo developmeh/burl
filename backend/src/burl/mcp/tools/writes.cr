@@ -838,11 +838,12 @@ module Burl
           )
         end
 
-        restored = rows.map do |row|
+        notes = rows.map do |row|
           object = row.as_h? || raise ToolFailure.new("Each entry in notes must be an object")
-          note = note_from(JSON::Any.new(object))
-          @notes.restore(note, blocks: by_note[note.id]?)
+          note_from(JSON::Any.new(object))
         end
+        # One window: a top row refused inside the Archive puts none back.
+        restored = @notes.restore_subtree(notes, by_note)
 
         JSON.build do |json|
           json.object do
