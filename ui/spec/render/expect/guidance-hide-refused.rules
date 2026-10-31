@@ -1,0 +1,13 @@
+# `[ hide ]` while the guidance editor is open, with the write refused
+# (`guidance-write-fails`, SQLite's BUSY). The leave fails, so the box
+# stays shown with its refusal line and the mode stays `EditGuidance`:
+# a hidden box in that mode takes keys nobody can see (plan 285,
+# GUIDEHIDESTRAND). `region_count` is the assertion that was red --
+# before the fix the box was gone and the mode was still editing it.
+mode EditGuidance
+footer_save guidance not saved
+region_count body.guidance 1
+region_count body.guidance.error 1
+# The text is kept: the typed rule ahead of the seeded ones, read
+# off the manifest (the step's trailing space does not reach it).
+guidance_edit Always name the ticket.Keep examples runnable.\nPrefer the shortest one that still fails.\nName the population an enumeration is over, not just its members.\nA green suite is not evidence that an assertion's premise still holds.

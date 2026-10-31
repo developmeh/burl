@@ -82,8 +82,11 @@ module Burl
             entries << Recovered::Entry.new(%(The new title being typed for "#{selected.title}"), title)
           end
         when Mode::EditGuidance
-          if selected && guidance_differs?(selected.id)
-            entries << Recovered::Entry.new(%(The guidance being edited on "#{selected.title}"), @guidance_editor.text)
+          # The note the box was opened on, not the selection (plan 285,
+          # GUIDEHIDESTRAND); gone from the file counts as different.
+          note_id = @guidance_note_sid.try { |sid| @notes.resolve_stable_id(sid) rescue nil }
+          if @guidance_note_sid && (note_id.nil? || guidance_differs?(note_id))
+            entries << Recovered::Entry.new(%(The guidance being edited on "#{@guidance_note_title}"), @guidance_editor.text)
           end
         end
         if @body_autosaver.dirty? && (id = @body_note_id)

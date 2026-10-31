@@ -82,6 +82,11 @@ module Burl
       def follow_burl_link!(url : String) : Bool
         return false unless target = NoteRef.parse(url)
         return false unless note_id = resolve_burl_note(target)
+        # The guidance box is left before the jump, and a refused leave
+        # keeps it with its line (plan 285, GUIDEHIDESTRAND). True, as a
+        # link that was this window's to take, so a caller does not hand
+        # it to another burl.
+        return true unless guidance_editor_left?(arrival: true)
         follow_to_line!(note_id, target.line? ? resolve_burl_line(target, note_id) : nil)
       end
 

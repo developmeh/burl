@@ -709,8 +709,15 @@ module Burl
       # raygui fires on *release* inside the bounds, from inside the draw
       # call, and this dispatches through `@actions` by name like every
       # other clickable thing here.
+      #
+      # **EditGuidance is excluded too, and is only ever still the mode
+      # here after a refused leave** (plan 285, GUIDEHIDESTRAND). The
+      # press left the editor first (`#guidance_editor_press?`), so a
+      # leave that went made the mode Tree before this release; one that
+      # was refused kept the box, its line and the text, and opening the
+      # menu over them would orphan the text and drop it at quit.
       def footer_menu_pressed : Nil
-        return if @mode == Mode::FileBrowser || @mode == Mode::Rename
+        return if @mode == Mode::FileBrowser || @mode == Mode::Rename || @mode == Mode::EditGuidance
         @actions[@mode == Mode::FileMenu ? "escape" : "file-menu"].call
       end
 

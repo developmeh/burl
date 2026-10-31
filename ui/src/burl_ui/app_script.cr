@@ -541,6 +541,15 @@ module Burl
           # answers the bind panel, exactly as a real press does through
           # `#update_decorate`; it never reaches `#handle_click`'s arms.
           decorating? ? decorate_click(x_s.to_i, y_s.to_i) : handle_click(x_s.to_i, y_s.to_i)
+        elsif step.starts_with?("guidance-press:")
+          # "guidance-press:x:y" -- a press while the guidance box is
+          # being edited, through `#guidance_editor_press?` as a real
+          # press is (plan 285, GUIDEHIDESTRAND); `click:` skips that.
+          # Refuses outside the editor, and a press inside the box, which
+          # is the editor's own and would do nothing here in silence.
+          x_s, y_s = step[15..].split(':')
+          raise "guidance-press: the mode is #{@mode}, not EditGuidance" unless @mode == Mode::EditGuidance
+          raise "guidance-press: (#{x_s}, #{y_s}) is inside the box, the editor's own" unless guidance_editor_press?(x_s.to_i, y_s.to_i)
         elsif step.starts_with?("decorate-pointer:")
           # "decorate-pointer:x:y" -- Decorate mode's pointer at (x, y) for
           # every frame after (plan 186 slice 9): a script cannot move the

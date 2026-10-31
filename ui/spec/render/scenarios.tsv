@@ -6537,6 +6537,24 @@ guidance-not-saved	expand-all,down,toggle-guidance-box,edit-guidance,type:Always
 guidance-not-saved-solarized-light	theme-next,expand-all,down,toggle-guidance-box,edit-guidance,type:Always name the ticket. ,guidance-write-fails,escape	4	1280x800
 guidance-not-saved-one-light	theme-next,theme-next,expand-all,down,toggle-guidance-box,edit-guidance,type:Always name the ticket. ,guidance-write-fails,escape	4	1280x800
 guidance-not-saved-narrow	expand-all,down,toggle-guidance-box,edit-guidance,type:Always name the ticket. ,guidance-write-fails,escape
+# `[ hide ]` after a refused write (plan 285, GUIDEHIDESTRAND). The
+# toggle leaves through `#leave_guidance_editor!`, and a refused leave
+# keeps the mode `EditGuidance`; before the fix the toggle hid the box
+# anyway, so the keys went on into a box nobody could see. Ruled
+# (burl-coordinator, 2026-10-31): the box stays shown with its line.
+guidance-hide-refused	expand-all,down,toggle-guidance-box,edit-guidance,type:Always name the ticket. ,guidance-write-fails,toggle-guidance-box	4	1280x800
+# A press away from the box after a refused write (plan 285,
+# GUIDEHIDESTRAND, burl-support's F1), through `guidance-press:`, the
+# real press's path. Before the fix the click-away went on after the
+# refused leave: a tree row moved the selection under a box still being
+# edited, so it hid and the next good leave wrote this text onto the
+# other note; the body text dropped the buffer into EditBody.
+guidance-click-away-refused-tree	expand-all,down,toggle-guidance-box,edit-guidance,type:Always name the ticket. ,guidance-write-fails,guidance-press:80:128	4	1280x800
+guidance-click-away-refused-body	expand-all,down,toggle-guidance-box,edit-guidance,type:Always name the ticket. ,guidance-write-fails,guidance-press:466:172	4	1280x800
+# The control: the same press with the write not refused saves, leaves
+# and selects the row pressed, so `guidance-press:` is live and the
+# guard does not swallow a press whose leave succeeded.
+guidance-click-away-saved-tree	expand-all,down,toggle-guidance-box,edit-guidance,type:Always name the ticket. ,guidance-press:80:128	4	1280x800
 
 # --- Open 360: a file another process holds, open read-only -----------
 #
