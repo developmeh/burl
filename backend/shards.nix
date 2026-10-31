@@ -79,6 +79,24 @@ let
   # links them, live in nix/cmark-gfm.nix.
   cmark = import ../nix/cmark-gfm.nix { inherit pkgs; };
   cmark-gfm-src = cmark.src;
+  # openssl_ext (plan 420): Ed25519 for plan 411, from Paul's fork at the
+  # commit `shard.yml` pins. Only `src`, `shard.yml` and the MIT `LICENSE`
+  # are vendored. The licence travels with the copy, as it does for every
+  # shard copied whole above (THIRD-PARTY-LICENSES.md relies on that). The
+  # fork also carries specs, CI and a committed `src/openssl_ext/.DS_Store`,
+  # none of which a build reads.
+  openssl-ext-fork = pkgs.fetchFromGitHub {
+    owner = "ninjapanzer";
+    repo = "openssl_ext";
+    rev = "b1581ed4cd351acc76dc714e51d12df51302c3d6"; # lane-420, on PR #22
+    hash = "sha256-UT6abKMjJCMb9jnWeFbAOME+AeMU9ap0NsNs6CsYFgg=";
+  };
+  openssl-ext-src = pkgs.runCommand "openssl_ext-src" { } ''
+    mkdir -p $out
+    cp -r ${openssl-ext-fork}/src ${openssl-ext-fork}/shard.yml ${openssl-ext-fork}/LICENSE $out/
+    chmod -R u+w $out
+    rm -f $out/src/openssl_ext/.DS_Store
+  '';
 in
 {
   # Shell, not a derivation: it runs inside whichever `buildPhase`
@@ -86,12 +104,13 @@ in
   # all relative for that reason -- `checks.burl-coverage` runs it
   # after a `cd backend` from a repo-rooted source.
   vendorShards = ''
-    mkdir -p lib/db lib/sqlite3 lib/cmark lib/todotxt lib/burl-otel lib/burl-md
+    mkdir -p lib/db lib/sqlite3 lib/cmark lib/todotxt lib/burl-otel lib/burl-md lib/openssl_ext
     cp -r ${crystal-db-src}/. lib/db/
     cp -r ${crystal-sqlite3-src}/. lib/sqlite3/
     cp -r ${cmark-gfm-src}/. lib/cmark/
     cp -r ${todotxtSrc}/. lib/todotxt/
     cp -r ${burlOtelSrc}/. lib/burl-otel/
     cp -r ${burlMdSrc}/. lib/burl-md/
+    cp -r ${openssl-ext-src}/. lib/openssl_ext/
   '' + cmark.archives;
 }

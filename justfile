@@ -730,6 +730,16 @@ _vendored shard:
       missing+=("$farm_target/cmark/ext/ has no cmark-gfm archives; the shard's postinstall builds them with cmake, which is not on this host, so they are vendored by hand")
       fixes+=("mkdir -p $farm_target/cmark/ext && cp \"\$(nix build --no-link --print-out-paths nixpkgs#cmark-gfm)\"/lib/libcmark-gfm*.a $farm_target/cmark/ext/")
     fi
+    # `.shards.info` says shards were installed, not which ones. A farm
+    # installed before backend depended on openssl_ext (plan 420) passes
+    # every check above, and `just spec backend` then fails at
+    # `require "openssl_ext/pkey/ed25519"`. Skipped when nothing is
+    # installed at all, which the first item already reports with the same
+    # fix.
+    if [ -f ui/lib/.shards.info ] && [ ! -d "$farm_target/openssl_ext" ]; then
+      missing+=("$farm_target has no openssl_ext, which backend/shard.yml requires (plan 420); this farm was installed before that dependency")
+      fixes+=("( cd ui && shards install --skip-postinstall )")
+    fi
     if [ "${#missing[@]}" -gt 0 ]; then
       echo "{{ shard }}: cannot compile in this checkout -- this would fail at a require, not at a spec:" >&2
       for m in "${missing[@]}"; do echo "  - $m" >&2; done
