@@ -94,34 +94,27 @@ module Burl
     # unpinned history goes (#564).
     # **The one write an archived note accepts.**
     #
-    # It is **not** the only thing that sets the flag true, which this
-    # comment claimed until it was checked: `Conflicts.resolve!` does
-    # too, at `conflicts.cr:945` --
-    # `when "archived" then notes.set_archived(note_id, theirs.archived)`
-    # -- and `archived` is in `Import::SCALAR_FIELDS`, so that arm is
-    # reachable by any drain whose peer archived a note.
+    # It is **not** the only thing that sets the flag. A drain
+    # (`Import::Pass#settle_archive`) and a conflict pick
+    # (`Conflicts.apply_scalars!`) both write it, but each only derives
+    # it from the place, through `.misplaced` below: a pick never takes
+    # theirs' `archived` value (plan 280, slice 2; #562, where Paul
+    # ruled that no writer sets one half alone). A descendant this
+    # method flags is inside the section by ancestry, not as a direct
+    # child of it.
     #
-    # The difference matters to a reader: this method is
-    # reparent-then-flag-then-squash, and the conflict path is **flag
-    # only**. So `archived = 1` does not imply "inside the `Archive`
-    # section", and anything inferring one from the other is wrong.
-    # Filed as https://todo.sr.ht/~ninjapanzer/burl/562. A descendant
-    # this method flags is inside the section by ancestry, not as a
-    # direct child of it.
-    #
-    # **And `Notes#restore` is a third, since #558.** Restoring a
+    # **And `Notes#restore` is another, since #558.** Restoring a
     # deleted archived note has to give the flag back, or the undo
     # silently changes the note and its hash -- so `#restore` sets it
     # from the row it was handed, and `burl_note_restore` reaches that,
     # which means the MCP has a path to an archived note that does not
-    # come through here.
+    # come through here. A restore puts back **both** halves, because it
+    # is replaying a pair it captured rather than deciding either.
     #
-    # It differs from the conflict path in the other direction: a
-    # restore puts back **both** halves, because it is replaying a pair
-    # it captured rather than deciding either. So the three writers are
-    # this one (sets both, decides both), `#restore` (sets both,
-    # decides neither) and `Conflicts.resolve!` (sets one). #562 is
-    # about the third.
+    # The split is still possible in a file: a pick on an older build
+    # wrote the flag alone, and a drain settles only the notes it
+    # touched, so `archived = 1` outside the section can exist. Slice 2's
+    # writer-enumerating guard is still to build.
     #
     # The order is load-bearing in two places. The move has to happen
     # while the note is still writable, because the refusals decline

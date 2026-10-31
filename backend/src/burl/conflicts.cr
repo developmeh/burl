@@ -390,6 +390,10 @@ module Burl
           fields = differing_fields(base_o, mine_o, theirs_o)
           settled = settled_fields(live_o, theirs_o, fields)
           asked = fields - settled
+          # Without `parent`, taking theirs leaves the flag where the
+          # note's place puts it (`#apply_scalars!`), so it is not a
+          # choice this row can offer (plan 280, slice 2).
+          asked -= ["archived"] unless fields.includes?("parent")
           Pending.new(id, import_id, note_sid, title, block_sid, true, false,
             base_o.try { |o| render_fields(o, asked) },
             mine_o.try { |o| render_fields(live_o || o, asked) },
@@ -1034,9 +1038,15 @@ module Burl
         when "extension"  then notes.set_extension(note_id, theirs.extension)
         when "icon"       then notes.set_icon(note_id, theirs.icon)
         when "rich_spans" then notes.set_rich_spans(note_id, theirs.rich_spans)
-        when "archived"   then notes.set_archived(note_id, theirs.archived)
         end
       end
+      # `archived` is never written from theirs: the flag follows the
+      # note's place, and no writer sets one half alone (plan 280, slice
+      # 2; #562). With `parent`, the move below settles it. Without, the
+      # note is archived in theirs by ancestry, and its folder's own row
+      # carries that archive, so the flag stays what the note's place
+      # says here (burl-coordinator's application of Paul's "The place
+      # wins").
 
       # `parent` and `sort_key` are one move rather than two writes: a
       # sort key is only meaningful among one parent's children, so
