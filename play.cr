@@ -16,6 +16,7 @@
 #   crystal run play.cr -- scenarios         run them all
 #   crystal run play.cr -- scenarios <name>  run one
 #   crystal run play.cr -- scenarios --list  what there is
+#   crystal run play.cr -- scenarios ops-random --seed N   one seed of #408's sequence
 #
 # The scenarios build whole `.burl` files under `playground-scenarios/`
 # and leave them there, which is the half a spec cannot give you:
@@ -39,6 +40,18 @@ require "./backend/spec/playground/scenarios"
 # playground.burl: a fresh checkout runs them without seeding anything.
 if (ARGV[0]? || "") == "scenarios"
   root = "#{__DIR__}/playground-scenarios"
+
+  # `--seed N`, anywhere after `scenarios` (#408): the seed a seeded
+  # scenario draws its operations from, in place of the fixed one `just
+  # check` runs. Taken out of ARGV before the name is read, so
+  # `scenarios ops-random --seed 7` and `scenarios --seed 7 ops-random`
+  # mean the same.
+  if at = ARGV.index("--seed")
+    raw = ARGV[at + 1]? || abort "--seed needs a number -- try: crystal run play.cr -- scenarios ops-random --seed 7"
+    seed = raw.to_u64? || abort "--seed #{raw.inspect} is not a non-negative whole number"
+    Burl::Playground.seed = seed
+    ARGV.delete_at(at, 2)
+  end
 
   if ARGV[1]? == "--list"
     Burl::Playground.scenarios.each { |s| puts "  #{s.name.ljust(16)} #{s.summary}" }

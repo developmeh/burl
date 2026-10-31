@@ -1300,6 +1300,8 @@ play:
 #     just scenarios              # all of them
 #     just scenarios gen2-up      # one
 #     just scenarios --list       # what there is
+#     just scenarios ops-random --seed 7   # one seed of #408's sequence
+#                                 # (`just check` runs only the fixed one)
 #
 # The exit code comes straight off `crystal run` -- no pipe, same rule as
 # everywhere else in this file. A failed scenario prints the claim, what

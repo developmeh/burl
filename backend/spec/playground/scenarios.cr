@@ -665,3 +665,6 @@ module Burl::Playground
       parent, "Something at last"
   end
 end
+
+# #408: the seeded operation sequence and its three named pairs.
+require "./sequences"
