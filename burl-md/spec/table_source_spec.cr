@@ -1,5 +1,5 @@
 require "./spec_helper"
-require "../src/burl_ui/table_source"
+require "../src/burl-md/table_source"
 
 # The splitter #213 stands on, on its own.
 #
@@ -12,13 +12,13 @@ require "../src/burl_ui/table_source"
 # that surprised are the ones this file is mostly about: a pipe inside a
 # code span *does* split, and `\\|` at the end of a row *is* a
 # delimiter.
-private alias TS = Burl::UI::TableSource
+private alias TS = BurlMd::TableSource
 
 private def cells_of(line)
   TS.cells(line).map { |(a, b)| line[a...b] }
 end
 
-describe Burl::UI::TableSource do
+describe BurlMd::TableSource do
   describe ".cells" do
     it "treats a leading and trailing pipe as delimiters, not empty cells" do
       cells_of("| a | b |").should eq [" a ", " b "]

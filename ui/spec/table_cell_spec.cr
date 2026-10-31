@@ -119,7 +119,7 @@ describe Burl::UI::TableCell do
       after.lines[2].should eq %q(| Apple | red \| green |)
       # ...and the row still has exactly two cells afterwards, which is
       # the thing the escape exists for.
-      Burl::UI::TableSource.cell_count(after.lines[2]).should eq 2
+      BurlMd::TableSource.cell_count(after.lines[2]).should eq 2
       TC.source(after, 3).should eq %q(red \| green)
     end
 
@@ -150,7 +150,7 @@ describe Burl::UI::TableCell do
     it "empties a cell rather than removing it" do
       after = TC.apply(FIXTURE, 3, "").not_nil!
       after.lines[2].should eq "| Apple |  |"
-      Burl::UI::TableSource.cell_count(after.lines[2]).should eq 2
+      BurlMd::TableSource.cell_count(after.lines[2]).should eq 2
     end
   end
 
