@@ -1975,7 +1975,9 @@
         # The render harness's own refusals, each fired for its own reason
         # (plan 283 slice 3, #423): no screenshot, a stale one in a reused
         # output directory (#422), burl-ui exiting nonzero, a blank frame,
-        # no manifest, no `.rules` (#424), a seed too large for an
+        # no manifest, no `.rules` (#424), a frame not drawn at the
+        # scenario's window size or a golden of another size than the
+        # frame (plan 281, SIZEGUARD), a seed too large for an
         # environment string, and the scenario's own shader log (#137),
         # plus a green case so it cannot pass by refusing everything. It
         # runs the real harness.sh against a stub burl-ui and stub
