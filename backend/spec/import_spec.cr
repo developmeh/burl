@@ -490,7 +490,12 @@ describe Burl::Import do
           when "rich_spans"
             created.rich_spans.should eq(%([{"start":0,"end":1,"kind":"bold"}]))
           when "archived"
-            created.archived?.should be_true
+            # Not carried verbatim any more: a drain gives every note it
+            # creates the flag its place says (plan 280, CASCADEDRAIN;
+            # Paul: "The place wins"), and this note arrives outside the
+            # Archive, so it comes home live whatever the copy's flag
+            # said. Its place is the `parent` arm above.
+            created.archived?.should be_false
           else
             raise "SCALAR_FIELDS grew #{field.inspect} -- teach this spec how a peer-created note should carry it"
           end

@@ -1053,6 +1053,11 @@ module Burl
       # together.
       if fields.includes?("parent")
         notes.move(note_id, parent_id, theirs.sort_key)
+        # The note and everything under it take the flag their new place
+        # says (plan 280, CASCADEDRAIN R): taken under a folder archived
+        # here since, it is flagged rather than refused, and taken out of
+        # the Archive it comes back live (Paul: "The place wins").
+        Archive.misplaced(conn, note_id).each { |(id, archived)| notes.set_archived(id, archived) }
       elsif fields.includes?("sort_key")
         notes.move(note_id, notes.find(note_id).try(&.parent_id), theirs.sort_key)
       end
