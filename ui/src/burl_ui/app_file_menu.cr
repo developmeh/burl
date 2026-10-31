@@ -1643,18 +1643,21 @@ module Burl
             return
           end
         rescue ex
-          # A busy file says what the approved frame P2 says (plan note
-          # 284), in the panel the person is looking at. A drain refused for
-          # a note here that burl cannot read names it with the selection's
-          # sentence, without the parse's reason (plan 280,
-          # lane-unreadactions).
-          cause = ex.is_a?(Burl::Merkle::UnreadableNote) ? ex.sentence : ex.message
-          @browse_error = if open_busy?(ex)
-                            open_failure_text(path, ex)
-                          else
-                            "could not use #{File.basename(path)}: #{cause}"
-                          end
+          @browse_error = could_not_use_text(path, ex)
         end
+      end
+
+      # The line a file the person picked was refused with, said in the
+      # panel they are looking at: the File menu's browser, and the Serve
+      # panel's Pull for the copy it fetched (`#pull_handoff?`). A busy
+      # file says what the approved frame P2 says (plan note 284). A drain
+      # refused for a note here that burl cannot read names it with the
+      # selection's sentence, without the parse's reason (plan 280,
+      # lane-unreadactions).
+      private def could_not_use_text(path : String, ex : Exception) : String
+        return open_failure_text(path, ex) if open_busy?(ex)
+        cause = ex.is_a?(Burl::Merkle::UnreadableNote) ? ex.sentence : ex.message
+        "could not use #{File.basename(path)}: #{cause}"
       end
 
       # Performs a destination purpose against the directory on screen:

@@ -399,9 +399,14 @@ module Burl
       # cannot read, met by `conflicts`, `resolve`, `report`, `merge` or
       # `guidance accept`. Its message names the note and says why (plan
       # 280, lane-unreadactions); a backtrace would bury both.
+      #
+      # `Merkle::Diff::NoProgress` is `merge` or `report` meeting a tree
+      # that names one note twice: the comparison stops rather than loop,
+      # and its message names the note's stable id (REVIEW note 1024;
+      # lane-pullrescue).
 
 
-    rescue e : Import::Error | Fork::Error | Conflicts::Error | Merkle::UnreadableNote | Database::NotFoundError | Database::AlreadyExistsError | Database::CheckpointBusy | Database::OpenBusy | WriteRefused | Serve::Client::Error | Serve::KnownHosts::Mismatch | Serve::HostKey::Error | Attachments::DigestMismatch | Socket::BindError | BadArgument | HotJournal | ReadOnlyFolder | WalWithoutShm
+    rescue e : Import::Error | Fork::Error | Conflicts::Error | Merkle::UnreadableNote | Merkle::Diff::NoProgress | Database::NotFoundError | Database::AlreadyExistsError | Database::CheckpointBusy | Database::OpenBusy | WriteRefused | Serve::Client::Error | Serve::KnownHosts::Mismatch | Serve::HostKey::Error | Attachments::DigestMismatch | Socket::BindError | BadArgument | HotJournal | ReadOnlyFolder | WalWithoutShm
       stderr.puts "burl-backend: #{refusal_line(e)}"
       REFUSED
     end
