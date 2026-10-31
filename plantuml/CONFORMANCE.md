@@ -17,7 +17,7 @@ conformance claim nothing runs is a claim about the day it was written
 -- `todotxt/CONFORMANCE.md`'s sentence, and it is more true here, not
 less, because the thing being claimed about moves. `conformance-check.sh`
 refuses if a row names an example `spec/plantuml_spec.cr` does not have,
-and it runs inside `nix flake check` as `checks.plantuml-conformance`.
+and it runs under `just check plantuml` as `plantumlChecks.plantuml-conformance`.
 Renaming an example without touching this table fails; deleting one
 fails; adding a row for an example that does not exist yet fails.
 
@@ -44,7 +44,7 @@ lean on a scenario that asserts nothing.
 | Oracle | PlantUML **1.2026.8**, commit `149874a`, built 2026-09-05 15:58:49 UTC |
 | Binary | `native-plantuml-linux-amd64-1.2026.8.zip` -- the official GraalVM native image, no JVM |
 | How | run by hand at generation time; every verdict below was read off it, then written down |
-| Check | a build dependency of one check, since 2026-09-26 (plan 193, decision D). `checks.plantuml-oracle` re-runs the `@oracle` scenarios through `oracle.sh` against two builds the flake pins (plan 318, the version switch, 2026-10-15; Paul, 2026-10-11: "1.2026.8 for pictures", decision K for text art). Pictures (`as svg`) run against **1.2026.8** build `149874a`, the release jar fetched by hash (`packages.plantuml-oracle-picture`). Text art, file mode and `-syntax` run against **1.2026.3** build `208af3a`, the nixpkgs binary (`packages.plantuml-oracle`), and so do the scenarios marked `as classic svg`: 1.2026.3's classic-engine SVG, which is parse evidence and not the target picture. It does not re-run this table, whose verdicts were read off the 1.2026.8 native image. No other check depends on it |
+| Check | a build dependency of one check, since 2026-09-26 (plan 193, decision D). `plantumlChecks.plantuml-oracle` re-runs the `@oracle` scenarios through `oracle.sh` against two builds the flake pins (plan 318, the version switch, 2026-10-15; Paul, 2026-10-11: "1.2026.8 for pictures", decision K for text art). Pictures (`as svg`) run against **1.2026.8** build `149874a`, the release jar fetched by hash (`packages.plantuml-oracle-picture`). Text art, file mode and `-syntax` run against **1.2026.3** build `208af3a`, the nixpkgs binary (`packages.plantuml-oracle`), and so do the scenarios marked `as classic svg`: 1.2026.3's classic-engine SVG, which is parse evidence and not the target picture. It does not re-run this table, whose verdicts were read off the 1.2026.8 native image. No other check depends on it |
 
 The version matters more than it usually would, because it is the whole
 citation. When a row says "the reference implementation rejects this",

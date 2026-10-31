@@ -29,7 +29,7 @@
 # PLANTUML names the text-art binary. Unset, it is the flake's own
 # `packages.plantuml-oracle`: the nixpkgs plantuml the flake pins
 # (1.2026.3, build 208af3a) with a fonts.conf naming Noto Sans and Hack, so a
-# hand probe and `checks.plantuml-oracle` run the same build. It used to
+# hand probe and `plantumlChecks.plantuml-oracle` run the same build. It used to
 # be `nix shell nixpkgs#plantuml`, which follows the machine's registry
 # rather than the lock and on 2026-10-04 resolved to 1.2025.10.
 # PLANTUML_PICTURE names the picture binary, and unset is

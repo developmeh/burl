@@ -47,7 +47,7 @@ describe PendingTally do
   # a kind whose pattern stops matching its runner's text is caught here
   # as well as by the suite's own tally.
   {
-    "features 02-participants.feature: a title (@oracle)"                                                                                     => "@oracle: runs in checks.plantuml-oracle, not here",
+    "features 02-participants.feature: a title (@oracle)"                                                                                     => "@oracle: runs in plantumlChecks.plantuml-oracle, not here",
     "features 01-lexical-and-frame.feature: Lines between @pause and @unpause are not part of the diagram (@unmeasured)"                      => "@unmeasured: needs a measurement, not code",
     "features 08-layout.feature: A label is left-aligned (@renderer: no definition yet for Then message 1's label is aligned left)"           => "@renderer: waits on a step definition or a parser step",
     "06-autonumber.feature:1135: Then message 1 is numbered \"500%\" -- message 1: not implemented: percent % (pattern \"0%\")"               => "@renderer: the layout or a fold refuses its diagram by name",

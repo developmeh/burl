@@ -17,7 +17,7 @@
 # committed, and the five checks above `plantuml-oracle` re-derive none
 # of them: they stay free of the 950 MiB `pkgs.plantuml` closure (a JRE
 # and graphviz), which this repo once declined in order to render four
-# text files. `checks.plantuml-oracle` is the exception Paul ruled on
+# text files. `plantumlChecks.plantuml-oracle` is the exception Paul ruled on
 # 2026-09-26 (plan 193, decision D: "the @oracle check may depend on
 # the nix plantuml binary"). It re-runs the `@oracle` scenarios against
 # the binaries the flake pins (1.2026.8 for pictures, 1.2026.3 for text
@@ -154,12 +154,18 @@
         '';
       };
 
+      # PlantUML's checks are `legacyPackages.<system>.plantumlChecks`, not
+      # `checks`, so `nix flake check` leaves them out: nothing burl ships
+      # uses PlantUML yet. `just check` builds them when its dry run says
+      # they changed, and `just check plantuml` builds them on their own
+      # (plan 281, CHECKSPLIT).
+      #
       # `crystal spec` includes `spec/features_spec.cr`, which runs the
       # Gherkin scenarios in `features/` against the parser. `src = ./.`
       # already carries `features/`, so nothing is widened for it -- but
       # like every source here a feature file nix can see is a TRACKED
       # one: an untracked `.feature` silently does not run.
-      checks.plantuml-spec = pkgs.stdenv.mkDerivation {
+      legacyPackages.plantumlChecks.plantuml-spec = pkgs.stdenv.mkDerivation {
         name = "plantuml-spec";
         src = ./.;
         nativeBuildInputs = [ pkgs.crystal ];
@@ -176,7 +182,7 @@
       # oracle ones, which nothing can run yet, to the same vocabulary.
       # `perl` is named because `check.sh` turns README lines into
       # patterns with `pat.pl`.
-      checks.plantuml-features = pkgs.stdenv.mkDerivation {
+      legacyPackages.plantumlChecks.plantuml-features = pkgs.stdenv.mkDerivation {
         name = "plantuml-features";
         src = ./.;
         nativeBuildInputs = [ pkgs.bash pkgs.perl ];
@@ -203,7 +209,7 @@
       #
       # `bash` is named rather than assumed: the script is `#!/usr/bin/
       # env bash` and a nix builder's PATH has only what is listed here.
-      checks.plantuml-conformance = pkgs.stdenv.mkDerivation {
+      legacyPackages.plantumlChecks.plantuml-conformance = pkgs.stdenv.mkDerivation {
         name = "plantuml-conformance";
         src = ./.;
         nativeBuildInputs = [ pkgs.bash ];
@@ -222,7 +228,7 @@
       # to do, a doc comment stating a behaviour is exactly as strong a
       # claim as a row in CONFORMANCE.md, and `Diagram#participants`'
       # example asserts the `order` rule that reads backwards.
-      checks.plantuml-doc-examples = pkgs.stdenv.mkDerivation {
+      legacyPackages.plantumlChecks.plantuml-doc-examples = pkgs.stdenv.mkDerivation {
         name = "plantuml-doc-examples";
         src = ./.;
         nativeBuildInputs = [ pkgs.crystal pkgs.bash ];
@@ -272,7 +278,7 @@
       # not touch prefs, and 03:704 went red at the verify run of
       # b72fd958). So the directory exists before any run. LANG: with no
       # locale the JVM writes utxt's box characters as `?`.
-      checks.plantuml-oracle = pkgs.stdenv.mkDerivation {
+      legacyPackages.plantumlChecks.plantuml-oracle = pkgs.stdenv.mkDerivation {
         name = "plantuml-oracle";
         src = ./.;
         nativeBuildInputs = [ pkgs.crystal pkgs.bash pkgs.plantuml plantumlOracle plantumlPicture ];
@@ -316,7 +322,7 @@
       # from that JDK's source, and HarfBuzz 13.2.1 (the one its
       # libfontmanager links) agreeing on every line of
       # spec/fixtures/shape/ (`shape-check.sh`).
-      checks.plantuml-shape = pkgs.stdenv.mkDerivation {
+      legacyPackages.plantumlChecks.plantuml-shape = pkgs.stdenv.mkDerivation {
         name = "plantuml-shape";
         src = ./.;
         nativeBuildInputs = [ pkgs.crystal pkgs.bash pkgs.gawk ];
@@ -333,7 +339,7 @@
       # unshaped, which resvg and rsvg shape (formal-spec 10 S3; coordinator,
       # 2026-10-15). It runs the picture oracle, so it keeps the JVM's
       # home and preferences directory as `plantuml-oracle` does.
-      checks.plantuml-oracle-png = pkgs.stdenv.mkDerivation {
+      legacyPackages.plantumlChecks.plantuml-oracle-png = pkgs.stdenv.mkDerivation {
         name = "plantuml-oracle-png";
         src = ./.;
         nativeBuildInputs = [ pkgs.crystal pkgs.bash pkgs.gawk pkgs.perl pkgs.imagemagick plantumlPicture ];
@@ -348,7 +354,7 @@
         installPhase = "touch $out";
       };
 
-      checks.plantuml-corpus = pkgs.stdenv.mkDerivation {
+      legacyPackages.plantumlChecks.plantuml-corpus = pkgs.stdenv.mkDerivation {
         name = "plantuml-corpus";
         src = ./.;
         nativeBuildInputs = [ pkgs.crystal pkgs.bash ];
@@ -392,7 +398,7 @@
         program = "${config.packages.plantuml}/bin/plantuml";
       };
 
-      # The built binary, run: `checks.plantuml-spec` holds the command
+      # The built binary, run: `plantumlChecks.plantuml-spec` holds the command
       # line's rules in-process (`spec/cli_spec.cr`), and only this
       # builds the package, so a target that fails to link or an entry
       # point that drops the exit code shows here. Three exits, one each:
@@ -403,7 +409,7 @@
       # 138 minus one each way), and the binary needs no C zlib (ruling L:
       # its DT_NEEDED names no libz, where they do name pcre2, the control
       # that the names are there to be read).
-      checks.plantuml-cli = pkgs.runCommand "plantuml-cli" { } ''
+      legacyPackages.plantumlChecks.plantuml-cli = pkgs.runCommand "plantuml-cli" { } ''
         p=${config.packages.plantuml}/bin/plantuml
         printf '@startuml\nA -> B : one\nnewpage\nA -> B : two\n@enduml\n' > np.puml
         $p -tsvg -pipe < np.puml > np.out
@@ -433,7 +439,7 @@
       # rasterised (`pdf-raster-check.sh`), within Paul's limits of
       # 2026-10-05: 0.1% of pixels, 0.35% on a page with bold. The SVG renderers read the same pinned Noto the oracle
       # measures with; none of these tools is a dependency of the package.
-      checks.plantuml-pdf-raster = pkgs.stdenv.mkDerivation {
+      legacyPackages.plantumlChecks.plantuml-pdf-raster = pkgs.stdenv.mkDerivation {
         name = "plantuml-pdf-raster";
         src = ./.;
         nativeBuildInputs = [ pkgs.crystal pkgs.bash pkgs.perl pkgs.resvg pkgs.librsvg pkgs.poppler-utils pkgs.imagemagick ];
@@ -452,7 +458,7 @@
       # over 12 characters, Paul: "Self-check plus rsvg"), with slice 9's
       # instrument, the limits Paul ruled for the PDF, and a 1 px shift
       # control per comparison. A refused page fails it.
-      checks.plantuml-png-raster = pkgs.stdenv.mkDerivation {
+      legacyPackages.plantumlChecks.plantuml-png-raster = pkgs.stdenv.mkDerivation {
         name = "plantuml-png-raster";
         src = ./.;
         nativeBuildInputs = [ pkgs.crystal pkgs.bash pkgs.perl pkgs.resvg pkgs.librsvg pkgs.poppler-utils pkgs.imagemagick ];
@@ -464,7 +470,7 @@
         installPhase = "touch $out";
       };
 
-      checks.plantuml-pdf = pkgs.runCommand "plantuml-pdf"
+      legacyPackages.plantumlChecks.plantuml-pdf = pkgs.runCommand "plantuml-pdf"
         { nativeBuildInputs = [ pkgs.qpdf pkgs.poppler-utils ]; } ''
         p=${config.packages.plantuml}/bin/plantuml
         printf '@startuml\n!pragma teoz true\nAlice -> Bob : hello\n@enduml\n' > p02.puml

@@ -130,7 +130,8 @@ shell, and every recipe also works without taking that shell:
     nix develop -c just --list           # what there is
     nix shell nixpkgs#just -c just check # or skip the shell entirely
 
-    just check      # refuse on untracked files, flake check, print the counts
+    just check      # refuse on untracked files, build what changed, print the counts
+    just check ui   # only one component's checks (several may be named)
     just spec       # the local Crystal loop: one shard or all of them
     just format     # crystal tool format to a fixed point
     just lint       # ameba, seconds; `just spec` does not lint at all
@@ -147,6 +148,20 @@ Underneath, `nix flake check` runs every suite, the golden renders and
 the macOS bundle check, and `nix build .#burl-ui` links against raylib
 and raygui. The recipes exist because the traps below are the kind a
 paragraph cannot enforce; trust them over habit.
+
+`just check` builds only what your change touched. Nix keeps every
+check's result in the store, keyed by its inputs, so a check whose
+sources did not change is not run again: a change to `claude-mod/` alone
+rebuilds two checks, while one to `backend/src` also rebuilds every `ui/`
+check that links the backend. Before building, it prints how many
+derivations each component would build, 0 for an untouched one. The
+components are ui, backend, mod, mutation, coverage, dist, repo, shards
+and plantuml, and
+[`nix/check-components.tsv`](nix/check-components.tsv) lists which checks
+belong to each; `just check ui backend` runs only those. PlantUML's checks
+are outside `nix flake check`, because nothing burl ships uses PlantUML
+yet: `just check` builds them only when their count is above 0, and
+`just check plantuml` builds them on their own.
 
 `crystal spec` runs outside nix, in milliseconds, for the shards with no
 C dependencies (`todotxt/`, `plantuml/`, `raylib-widgets/`,

@@ -535,5 +535,5 @@ describe PlantUML do
   # The repo's own diagrams are checked by `corpus-check.sh` rather than
   # from here, because they live outside the shard and a spec that
   # reaches up out of its own directory is a spec that only runs from
-  # one place. `checks.plantuml-corpus` hands the script both trees.
+  # one place. `plantumlChecks.plantuml-corpus` hands the script both trees.
 end

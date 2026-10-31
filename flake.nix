@@ -61,6 +61,7 @@
         ./nix/claude-mod/flake-module.nix
         # The non-nix Linux release tarball (plan 282 slice A).
         ./nix/dist/flake-module.nix
+        ./nix/check-components/flake-module.nix
       ];
 
       perSystem = { config, pkgs, lib, system, ... }:
@@ -103,7 +104,7 @@
         # one implementation and moves under it, so a bump there can
         # mean "the oracle moved" as easily as "the API moved".
         # `plantuml/CONFORMANCE.md`'s Oracle row is what tells those
-        # two apart, and `checks.plantuml-conformance` refuses without
+        # two apart, and `plantumlChecks.plantuml-conformance` refuses without
         # it.
         _module.args.burlVersion = lib.fileContents ./VERSION;
         # nixpkgs builds raylib with -DINCLUDE_EVERYTHING=TRUE, which

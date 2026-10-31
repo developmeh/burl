@@ -18,7 +18,7 @@
 # The licences travel with the fonts: Noto's OFL 1.1 verbatim from its
 # source's `fonts/LICENSE`, and Hack's from its own `name` table (ID 0,
 # the copyright, and 13, the licence text: MIT and the Bitstream Vera
-# licence). `checks.plantuml-oracle` reruns this over the pinned files
+# licence). `plantumlChecks.plantuml-oracle` reruns this over the pinned files
 # and fails if anything committed differs.
 
 KEEP = %w(cmap glyf head hhea hmtx loca maxp)

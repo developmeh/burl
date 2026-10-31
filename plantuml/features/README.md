@@ -443,13 +443,13 @@ arm**: every scenario whose one `When` is `run through the oracle` (or
 second time there, with `run through the shard` and `the shard's output
 matches transcript` in the oracle steps' places. Its other `Then`s are
 not run. The arm needs no oracle binary, so it runs under
-`checks.plantuml-spec`.
+`plantumlChecks.plantuml-spec`.
 
 ## Tags
 
 - `@parser` -- runnable against `PlantUML.parse` as it stands.
 - `@renderer` -- needs the renderer; the scenario is the acceptance test for it.
-- `@oracle` -- reproduces a transcript; runs under `checks.plantuml-oracle`, against the pinned binary.
+- `@oracle` -- reproduces a transcript; runs under `plantumlChecks.plantuml-oracle`, against the pinned binary.
 - `@unmeasured` -- the spec sentence behind it says UNMEASURED; the scenario is a hypothesis.
 - `@differs` -- burl deliberately departs from the oracle here; the scenario asserts burl's behaviour and the spec's *Where burl differs* row says why.
 - `@defect` -- burl's parser is WRONG here and nobody chose it: the scenario asserts today's behaviour so that fixing the parser flips exactly one scenario, and a sibling `@oracle` scenario asserts the right answer. The nine areas were written before this tag existed and mark these with `@differs` plus a `# DEFECT` comment; retagging them is the first task of the plan's slice 3.
