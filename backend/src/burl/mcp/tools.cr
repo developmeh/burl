@@ -1040,6 +1040,12 @@ module Burl
                        "on the owner's decision; a non-zero count means somebody is " \
                        "owed an answer about text in it, so say so rather than writing " \
                        "the note again. " \
+                       "unreadable appears only when this note's stored version is " \
+                       "damaged and cannot be read: the text is still right, but a write " \
+                       "sending this hash as base is refused, so say so; " \
+                       "burl_note_append rewrites it. Then guidance.own may be true with " \
+                       "guidance.hash null: the note has guidance of its own that cannot " \
+                       "be read, and burl_guidance_read says it is blocked. " \
                        "A BIG NOTE COMES BACK ONE PAGE AT A TIME AND YOU MUST CHECK next. " \
                        "body is this page's text, blocks is this page's ids, from is the " \
                        "0-based line the page starts at, and line_count is how many lines " \

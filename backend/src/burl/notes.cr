@@ -1252,6 +1252,18 @@ module Burl
     class BaseMismatch < Exception
     end
 
+    # A base that is this note's own object, in a note tag this build
+    # reads, which does not parse (plan 280, lane-unreadname). A
+    # `BaseMismatch`, so every caller that falls back on one still does.
+    # Its message is the sentence burl-ui's footer says, with the parse's
+    # reason; it used to say "is not a note object", which was wrong --
+    # it is one, damaged. `MCP::Tools` adds the way out.
+    class BaseUnreadable < BaseMismatch
+      def initialize(id : Int64, title : String, reason : String)
+        super("#{Merkle.unreadable_note_sentence(id, title)} (#{reason})")
+      end
+    end
+
     # The blocks note `id` had when its content hashed to `base_hash`,
     # ready to hand to `#merge_body` -- or **nil when the object store no
     # longer holds that version**.
@@ -1305,6 +1317,14 @@ module Burl
         begin
           @merkle.note_object?(base_hash)
         rescue ex : Merkle::Error
+          if reason = @merkle.unreadable_note_reason(base_hash)
+            # Named as this note only when it is this note's live object;
+            # an unparseable object cannot say whose version it was.
+            raise BaseUnreadable.new(id, row.title, reason) if @merkle.hash_of(id) == base_hash
+            raise BaseMismatch.new("#{base_hash} is a note object this burl cannot read (#{reason})")
+          end
+          # Now only an object of another kind (a block, say): the one
+          # case where "not a note object" is true.
           raise BaseMismatch.new(
             "#{base_hash} is in the object store but is not a note object (#{ex.message})")
         end

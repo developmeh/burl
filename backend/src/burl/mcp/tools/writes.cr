@@ -283,7 +283,7 @@ module Burl
           begin
             @notes.blocks_at(id, base)
           rescue ex : Notes::BaseMismatch
-            raise ToolFailure.new(ex.message.to_s)
+            raise base_mismatch_failure(ex)
           end
         unless base_blocks
           raise ToolFailure.new(
@@ -372,7 +372,7 @@ module Burl
               begin
                 @notes.blocks_at(id, base)
               rescue ex : Notes::BaseMismatch
-                raise ToolFailure.new(ex.message.to_s)
+                raise base_mismatch_failure(ex)
               end
             unless base_blocks
               raise ToolFailure.new(
@@ -549,7 +549,7 @@ module Burl
                 begin
                   @notes.blocks_at(id, base)
                 rescue ex : Notes::BaseMismatch
-                  raise ToolFailure.new(ex.message.to_s)
+                  raise base_mismatch_failure(ex)
                 end
               unless base_blocks
                 raise ToolFailure.new(

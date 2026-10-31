@@ -142,13 +142,23 @@ module Burl
     # different answers** -- which is the whole of why it is here rather
     # than behind a flag.
     getter body_mismatches : Array(Merkle::BodyMismatch)
+    # Notes whose live object, in a note tag this build reads, does not
+    # parse (plan 280, lane-unreadname): each named by its row, with the
+    # one sentence burl-ui's footer and burl-mcp also say
+    # (`Merkle.unreadable_note_sentence`) and the parse's own reason.
+    # Read off `#body_mismatches`' `Unreadable` rows, so it costs a
+    # second parse only for a note already found damaged. Before this,
+    # one such note made `burl-backend stats` an unhandled exception.
+    record UnreadableNote, note_id : Int64, title : String, message : String, reason : String
+    getter unreadable_notes : Array(UnreadableNote)
 
     def initialize(@path, @schema_version, @file_bytes, @page_size, @page_count,
                    @notes, @blocks, @objects, @roots, @object_edges,
                    @freelist_bytes, @garbage_bytes, @needs_compaction,
                    @compact_min_bytes, @compact_min_ratio,
                    @tag_mismatches = [] of Merkle::TagMismatch,
-                   @body_mismatches = [] of Merkle::BodyMismatch)
+                   @body_mismatches = [] of Merkle::BodyMismatch,
+                   @unreadable_notes = [] of UnreadableNote)
     end
 
     # The SQLite database proper: what `Database#save` truncates the file
@@ -186,6 +196,7 @@ module Burl
 
     def self.of(database : Database) : Stats
       db = database.db
+      mismatches = database.merkle.body_mismatches
       Stats.new(
         path: database.path,
         schema_version: db.scalar("PRAGMA user_version").as(Int64),
@@ -208,8 +219,19 @@ module Burl
         compact_min_bytes: Database::COMPACT_MIN_BYTES,
         compact_min_ratio: Database::COMPACT_MIN_RATIO,
         tag_mismatches: database.merkle.tag_mismatches,
-        body_mismatches: database.merkle.body_mismatches,
+        body_mismatches: mismatches,
+        unreadable_notes: unreadable_notes_of(database, mismatches),
       )
+    end
+
+    private def self.unreadable_notes_of(database : Database,
+                                         mismatches : Array(Merkle::BodyMismatch)) : Array(UnreadableNote)
+      mismatches.select(&.unreadable?).compact_map do |row|
+        hash = row.hash || next
+        reason = database.merkle.unreadable_note_reason(hash) || next
+        title = database.db.query_one?("SELECT title FROM notes WHERE id = ?", row.note_id, as: String) || next
+        UnreadableNote.new(row.note_id, title, Merkle.unreadable_note_sentence(row.note_id, title), reason)
+      end
     end
 
     # `COALESCE`, because `SUM` over a group SQLite found no rows for is

@@ -1192,6 +1192,22 @@ module Burl
               end
             end
           end
+          # Plan 280 (lane-unreadname): each note whose live object does
+          # not parse, named by its row and by the sentence burl-ui's
+          # footer and burl-mcp say. Always emitted, empty in the ordinary
+          # case, on `body_mismatches`' "checked, none" reason.
+          json.field "unreadable_notes" do
+            json.array do
+              stats.unreadable_notes.each do |row|
+                json.object do
+                  json.field "id", row.note_id
+                  json.field "title", row.title
+                  json.field "message", row.message
+                  json.field "reason", row.reason
+                end
+              end
+            end
+          end
         end
       end)
       OK

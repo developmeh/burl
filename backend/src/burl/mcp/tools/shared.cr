@@ -558,6 +558,20 @@ module Burl
           next_id: last < stop ? taken.last?.try(&.stable_id) : nil)
       end
 
+      # A refused base, said as a tool failure. A base that is the note's
+      # own damaged object (`Notes::BaseUnreadable`, plan 280,
+      # lane-unreadname) gets the way out, append first, and force with
+      # what it costs, since force discards a concurrent writer's edits
+      # (burl-coordinator's ruling).
+      private def base_mismatch_failure(ex : Notes::BaseMismatch) : ToolFailure
+        text = ex.message.to_s
+        if ex.is_a?(Notes::BaseUnreadable)
+          text += "; burl_note_append, or a write with force: true (which skips the merge), " \
+                  "rewrites it from its rows"
+        end
+        ToolFailure.new(text)
+      end
+
       private def read_result(note : Note,
                               projection : BlockProjection = BlockProjection::Ids,
                               page : Page? = nil, section : Section? = nil) : String
@@ -569,6 +583,7 @@ module Burl
               body_text: page.try { |p| Blocks.join(p.lines.map(&.text)) })
             json.field "hash", hash
             json.field "write_conflicts", conflicts
+            write_unreadable_field(json, note, hash)
             write_guidance_field(json, note)
             write_merge_field(json, nil, nil)
             write_blocks(json, note.id, projection, page)
@@ -580,6 +595,18 @@ module Burl
             write_section_field(json, section) if section
           end
         end
+      end
+
+      # `unreadable`: the sentence burl-ui's footer says, present only when
+      # this note's live object, in a note tag this build reads, does not
+      # parse (plan 280, lane-unreadname). The read still answers with the
+      # body, which comes from the rows and is intact -- frame A of REVIEW
+      # note 989 -- and `hash` is then the damaged object's, which a
+      # base-relative write refuses with the way out. Absent otherwise,
+      # so a healthy read is unchanged.
+      private def write_unreadable_field(json : JSON::Builder, note : Note, hash : String?) : Nil
+        return unless hash && @db.merkle.unreadable_note_reason(hash)
+        json.field "unreadable", Merkle.unreadable_note_sentence(note.id, note.title)
       end
 
       # #525. **Whether guidance APPLIES here — own or inherited — and
@@ -619,7 +646,15 @@ module Burl
         return unless applies
         json.field "guidance" do
           json.object do
-            json.field "own", !own.nil?
+            # Rows count too (plan 280, lane-unreadname; burl-support):
+            # a note whose own object cannot be read has no object here,
+            # and "own: false" would read to a model as "this note sets no
+            # rules" while the cascade says it is blocked on that note's
+            # rules. The same goes for #525's rows-with-no-object state,
+            # which read "own: false" too and now reads true: its rows are
+            # its own. Any other note's object exists exactly when its rows
+            # do, so its answer is unchanged.
+            json.field "own", !own.nil? || !guidance.of(note.id).empty?
             json.field "hash", own.try(&.hash)
             json.field "accepted", result.complete?
             # **Present-but-disabled says so HERE as well as in the UI.**

@@ -518,12 +518,11 @@ module Burl
 
       # `note 1 "Welcome" is stored in a form this burl cannot read`, while
       # that note is selected and its stored object does not parse (plan
-      # 280, lane-openbad). Paul's words, kept 2026-10-31 and drawn as
-      # frame A on REVIEW note 989; the parse's own reason goes to stderr.
-      # The title as `inspect` spells it, so a quote or a newline in it
-      # cannot break the footer's one line (burl-support's break pass).
+      # 280, lane-openbad; frame A on REVIEW note 989). The sentence is the
+      # backend's, so the footer says exactly what `burl-backend stats` and
+      # burl-mcp say (lane-unreadname).
       def self.unreadable_note(id : Int64, title : String) : String
-        %(note #{id} #{title.inspect} is stored in a form this burl cannot read)
+        Burl::Merkle.unreadable_note_sentence(id, title)
       end
 
       # `un-archived "Q3 notes"` (#538).
