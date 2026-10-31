@@ -5,7 +5,8 @@
 # builds.sr.ht runs every manifest in .builds/ on every push, so the first
 # task ends the build at once (`complete-build`) on anything but a tag.
 # That exit runs before any nix work: a push to master costs a boot and a
-# clone, never a build. CI on push is a separate question, not ruled.
+# clone, never a build. CI on push: Paul ruled "Leave it release-only"
+# (2026-10-31), so nothing builds on a push.
 #
 # To build the distributable WITHOUT releasing (nothing signed, nothing
 # uploaded), submit this manifest by hand with `BURL_BUILD_ONLY: "1"`
