@@ -1236,13 +1236,19 @@ CREATE TABLE published_copies (
 -- through `publish_copy_to`, and none of the consumed-copy rules apply
 -- to them (ADR-0026).
 --
+-- `copy_id` is not a foreign key, since v30 (BUG FORGETFK). A drain's
+-- record outlives the copy record it names: `forget` deletes the
+-- `published_copies` row, and the drain still says which copy it came
+-- from, which is what `audit-drains` prints. Under the key, forget
+-- failed on every copy that had been drained.
+--
 -- One import id names everything an import did -- its fork point, its
 -- pre-import 'history' root, and every conflict it queued -- which is
 -- exactly the handle a revert needs.
 CREATE TABLE imports (
     import_id       TEXT PRIMARY KEY,
     source_kind     TEXT NOT NULL CHECK (source_kind IN ('copy', 'git')),
-    copy_id         TEXT REFERENCES published_copies(copy_id),
+    copy_id         TEXT,
     fork_root       BLOB NOT NULL,
     theirs_root     BLOB NOT NULL,
     pre_import_root BLOB NOT NULL,
@@ -1957,4 +1963,11 @@ CREATE TRIGGER objects_keep_annotated BEFORE DELETE ON objects
 -- altering no existing table, so `Migrate.to_v29` creates them and
 -- nothing rehashes -- 25's shape. This line and
 -- `Migrate::CURRENT_VERSION` moved in the same edit as the table.
-PRAGMA user_version = 29;
+--
+-- **30 is `imports.copy_id` without its foreign key** (BUG FORGETFK,
+-- plan 280): `Migrate.to_v30` rebuilds `imports`, keeping every row and
+-- `merge_conflicts`' key to it. Not hashed, so nothing rehashes. A
+-- build at 29 opens a v30 file and leaves it at 30 (measured with
+-- v1.68.0). This line and `Migrate::CURRENT_VERSION` moved in the same
+-- edit as the table.
+PRAGMA user_version = 30;

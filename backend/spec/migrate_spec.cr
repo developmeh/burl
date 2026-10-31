@@ -3324,3 +3324,156 @@ describe "a file from the future" do
     end
   end
 end
+
+# v30 (BUG FORGETFK, plan 280): `imports.copy_id` loses its key to
+# `published_copies`. The wound puts back the table v29 had, with the key
+# spelled as v29's schema.sql spelled it, over a file holding one real
+# drain that queued one real conflict. `foreign_keys` is off for the
+# wound so the DROP cannot cascade into `merge_conflicts`.
+private V29_IMPORTS_WOUND = [
+  "PRAGMA foreign_keys = OFF",
+  <<-SQL,
+    CREATE TABLE imports_old (
+        import_id       TEXT PRIMARY KEY,
+        source_kind     TEXT NOT NULL CHECK (source_kind IN ('copy', 'git')),
+        copy_id         TEXT REFERENCES published_copies(copy_id),
+        fork_root       BLOB NOT NULL,
+        theirs_root     BLOB NOT NULL,
+        pre_import_root BLOB NOT NULL,
+        merged_root     BLOB,
+        started_at      TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+        finished_at     TEXT
+    ) STRICT
+    SQL
+  "INSERT INTO imports_old SELECT * FROM imports",
+  "DROP TABLE imports",
+  "PRAGMA legacy_alter_table = ON",
+  "ALTER TABLE imports_old RENAME TO imports",
+  "PRAGMA legacy_alter_table = OFF",
+]
+
+private IMPORT_ROWS = "SELECT import_id, source_kind, copy_id, hex(fork_root), hex(theirs_root), " \
+                      "hex(pre_import_root), hex(merged_root), started_at, finished_at " \
+                      "FROM imports ORDER BY import_id"
+
+private def rows_of(db : DB::Database, sql : String, width : Int32) : Array(Array(String?))
+  rows = [] of Array(String?)
+  db.query(sql) do |rs|
+    rs.each { rows << Array(String?).new(width) { rs.read(String?) } }
+  end
+  rows
+end
+
+# Which tables `table`'s foreign keys point at.
+private def keys_of(db : DB::Database, table : String) : Array(String)
+  targets = [] of String
+  db.query("SELECT \"table\" FROM pragma_foreign_key_list(?)", table) do |rs|
+    rs.each { targets << rs.read(String) }
+  end
+  targets
+end
+
+# A home that drained a copy once with one conflict queued, then wounded
+# back to v29's `imports` and stamped `version`. Yields the path and the
+# copy id.
+private def with_v29_drained_home(version : Int32, &)
+  with_scratch_path do |home_path|
+    with_scratch_path do |copy_path|
+      home = Burl::Database.create(home_path)
+      notes = Burl::Notes.new(home.db)
+      alpha = notes.create(nil, "Alpha", body: "one\ntwo\nthree")
+      home.save
+      copy_id = home.publish_copy_to(copy_path)
+      sid = Burl::Blocks.new(home.db).of(alpha.id)[1].stable_id
+      Burl::Blocks.new(home.db).set_text(sid, "MINE")
+      home.save
+      copy = Burl::Database.open(copy_path)
+      Burl::Blocks.new(copy.db).set_text(sid, "THEIRS")
+      copy.save
+      copy.close
+      home.import_from!(copy_path)
+      home.save
+      home.close
+
+      with_raw_db(home_path) do |raw|
+        V29_IMPORTS_WOUND.each { |sql| raw.exec sql }
+        raw.exec "PRAGMA user_version = #{version}"
+      end
+      yield home_path, copy_id
+    end
+  end
+end
+
+describe "Burl::Migrate, imports.copy_id without its key (v30, BUG FORGETFK)" do
+  it "sets up the v29 fixture as a file whose drain blocks forget" do
+    # The negative half: the wound really is v29's key, and it really
+    # refuses the delete forget makes. Without this every example below
+    # could pass on a file that never had the key.
+    with_v29_drained_home(29) do |path, copy_id|
+      with_raw_db(path) do |raw|
+        keys_of(raw, "imports").should eq(["published_copies"])
+        raw.scalar("SELECT COUNT(*) FROM imports WHERE copy_id = ?", copy_id).as(Int64).should eq(1)
+        raw.scalar("SELECT COUNT(*) FROM merge_conflicts").as(Int64).should eq(1)
+      end
+      # The whole handle inside: the failed statement raises again when
+      # the handle closes.
+      expect_raises(SQLite3::Exception, /FOREIGN KEY constraint failed/) do
+        with_raw_db(path) do |raw|
+          raw.using_connection do |conn|
+            conn.exec "PRAGMA foreign_keys = ON"
+            conn.exec "DELETE FROM published_copies WHERE copy_id = ?", copy_id
+          end
+        end
+      end
+      with_raw_db(path) do |raw|
+        raw.scalar("SELECT COUNT(*) FROM published_copies WHERE copy_id = ?", copy_id).as(Int64).should eq(1)
+      end
+      user_version(path).should eq(29)
+    end
+  end
+
+  [29, FOREIGN_VERSION].each do |version|
+    it "drops the key and keeps every drain and conflict, from a file stamped #{version}" do
+      with_v29_drained_home(version) do |path, copy_id|
+        imports = conflicts = [] of Array(String?)
+        with_raw_db(path) do |raw|
+          imports = rows_of(raw, IMPORT_ROWS, 9)
+          conflicts = rows_of(raw, "SELECT CAST(id AS TEXT), import_id, block_stable_id FROM merge_conflicts", 3)
+        end
+        imports.map { |row| row[2] }.should eq([copy_id])
+
+        db = Burl::Database.open(path)
+        begin
+          keys_of(db.db, "imports").should be_empty
+          keys_of(db.db, "merge_conflicts").should eq(["imports"])
+          rows_of(db.db, IMPORT_ROWS, 9).should eq(imports)
+          rows_of(db.db, "SELECT CAST(id AS TEXT), import_id, block_stable_id FROM merge_conflicts", 3)
+            .should eq(conflicts)
+          should_match_a_fresh_schema(db)
+          Burl::Migrate.run(db.db).should be_false
+
+          db.forget_copy!(copy_id).should be_true
+          db.published_copies.map(&.copy_id).should_not contain(copy_id)
+          rows_of(db.db, IMPORT_ROWS, 9).should eq(imports)
+        ensure
+          db.close
+        end
+        user_version(path).should eq(version == 29 ? Burl::Migrate::CURRENT_VERSION : FOREIGN_VERSION)
+      end
+    end
+  end
+
+  it "creates a fresh file without the key, and finds nothing to do" do
+    with_scratch_path do |path|
+      db = Burl::Database.create(path)
+      begin
+        keys_of(db.db, "imports").should be_empty
+        keys_of(db.db, "merge_conflicts").should eq(["imports"])
+        Burl::Migrate.run(db.db).should be_false
+      ensure
+        db.close
+      end
+      user_version(path).should eq(30)
+    end
+  end
+end

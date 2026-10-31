@@ -379,14 +379,14 @@ describe "what is not a fork (plan 412, F2b)" do
     end
   end
 
-  # Pending on a bug on master, found here: `forget_copy!` deletes the
-  # `published_copies` row, which every drain's `imports` row references
-  # (`imports.copy_id`), so forgetting a drained copy raises FOREIGN KEY
-  # constraint failed. No spec forgot a drained copy before this one.
-  pending "forget releases the tree a fork was written as" do
+  # Found here as BUG FORGETFK: until v30 every drain's `imports` row
+  # referenced the `published_copies` row, so forgetting a drained fork
+  # raised FOREIGN KEY constraint failed.
+  it "forget releases the tree a fork was written as" do
     with_fork do |home, fork_path, copy_id|
       in_fork(fork_path) { |fork, _| edit(fork, "Plan child", "child line, edited in the fork") }
       home.import_from!(fork_path)
+      home.merkle.root_hash_named("fork-written:#{copy_id}").should_not be_nil
       home.forget_copy!(copy_id).should be_true
       home.merkle.root_hash_named("fork-written:#{copy_id}").should be_nil
     end
