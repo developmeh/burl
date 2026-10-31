@@ -72,6 +72,18 @@ module Burl
         end
       end
 
+      # The stripped export runs `VACUUM INTO`, which `query_only`
+      # refuses; every other export reads through a `query_only` one.
+      # So the stripped one is opened `read_only` instead: SQLite refuses
+      # every write on that handle and still runs `VACUUM INTO`, which
+      # writes only the new file (plan 285, EXPORTRO; measured on SQLite
+      # 3.53.3). Before, it was the one handle off the frame that could
+      # write the notebook the frame is editing.
+      def self.open_export_reader(request : ExportRequest) : Burl::Database
+        stripped = request.purpose.export_stripped?
+        Burl::Database.open_reader(request.db_path, query_only: !stripped, read_only: stripped)
+      end
+
       # The work, off the frame: a read-only second handle on the notebook
       # (`Database.open_reader`), one snapshot for the three exports that
       # read many times (AC 3), and the stripped one's single `VACUUM INTO`.
@@ -80,10 +92,7 @@ module Burl
         name = File.basename(request.path)
         reader = nil
         begin
-          # The stripped export runs `VACUUM INTO`, which `query_only`
-          # refuses; every other export reads through a `query_only` one.
-          reader = Burl::Database.open_reader(request.db_path,
-            query_only: !request.purpose.export_stripped?)
+          reader = open_export_reader(request)
           narration = nil
           case request.purpose
           when .export_sql?      then reader.snapshot { reader.export_sql(request.path) }
