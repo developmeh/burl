@@ -1943,6 +1943,13 @@ untitled-launch	-
 # covers the saves; this is the screen.
 untitled-stranger	-
 
+# ...and a new in-memory session made by a script step after that
+# launch (plan 285, UNTITLEDOUT). Under BURL_UI_SCREENSHOT ui.cr
+# chdirs into OUT_DIR, which every scenario shares, before the step
+# runs, so `App.untitled_path` asked then used to name OUT_DIR's
+# untitled.burl. It names the scenario's own, where the stranger is.
+untitled-new-after-launch	new-empty-database
+
 # Find-as-you-type (this item). `find` is the same named action Ctrl-K
 # dispatches to, and `type:` is the very same `App#type_char` the real
 # GetCharPressed drain calls -- find made that method a router rather

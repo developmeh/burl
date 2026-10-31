@@ -751,8 +751,11 @@ Burl::UI::CrashReport.inject_fault!("startup")
 # BURL_UI_SCREENSHOT the chdir has to happen here, before the window
 # opens, and the capture below passes only the basename. (`path` was
 # expanded to absolute above so this chdir cannot strand the `.burl`.)
+# Through `App`, so `App.untitled_path` goes on naming the launch
+# directory after it, the scenario's own and not the shared OUT_DIR
+# (plan 285, UNTITLEDOUT).
 if screenshot_path
-  Dir.cd(File.dirname(File.expand_path(screenshot_path)))
+  Burl::UI::App.chdir_keeping_launch_dir!(File.dirname(File.expand_path(screenshot_path)))
 end
 
 # Resizable, and VSyncHint requested before the window exists (raylib's

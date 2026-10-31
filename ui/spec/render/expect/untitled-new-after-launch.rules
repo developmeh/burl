@@ -1,0 +1,14 @@
+# The untitled launch beside a stranger untitled.burl (as
+# untitled-stranger), then `new-empty-database`: a second in-memory
+# session, made after ui.cr has chdir'd into OUT_DIR for the screenshot
+# (plan 285, UNTITLEDOUT). Its path is the scenario's own untitled.burl,
+# the 34-byte stranger. Resolved in OUT_DIR instead, this reads `absent`
+# on a clean OUT_DIR, or the size of whatever another run left there.
+rows 0
+body_text none
+
+footer_file no file - in-memory
+footer_save unsaved -- never written
+footer_chip nav
+
+session_file untitled.burl in-memory 34 B
