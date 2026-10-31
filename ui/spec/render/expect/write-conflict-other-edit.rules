@@ -1,0 +1,9 @@
+# #587's control: a conflict on the first line, then typing at the end of
+# the second, which touches no other block, then Esc. The conflict is
+# real and still standing, so the refresh the fix runs on this flush
+# must find it and keep the count at 1.
+write_conflicts_queued 1
+write_conflicts_marked 1
+conflicts_queued 0
+# And the footer still says so.
+footer_file scenario.burl - 342.1 KB - 6 notes - 1 marked line

@@ -5338,6 +5338,19 @@ context-column-clamped-small	split-drag:200,expand-all,down,edit-body,context-sp
 # S2a every markdown body starts there too (the note here is markdown).
 write-conflict-mark	expand-all,edit-body,select-all,clipboard:base line,paste,escape,edit-body,select-all,clipboard:mine at the desk,paste,remote-write:0:theirs on the train
 
+# #587: your own edit deletes the conflicted line (the second; the
+# collision is on block 1), then Esc. The flush sweeps the conflict
+# row, and the footer has to drop "1 marked line" with it. On master
+# the count was refreshed only on a flush that collided, so it stayed.
+write-conflict-own-delete	expand-all,edit-body,select-all,clipboard:keep this\nbase line,paste,escape,edit-body,select-all,clipboard:keep this\nmine at the desk,paste,remote-write:1:theirs on the train,select-all,clipboard:keep this,paste,escape
+
+# Its control: the conflict on the FIRST line, then typing at the end of
+# the second, which touches no other block, then Esc. The conflict is
+# still standing, so the refresh the fix runs must keep it at 1.
+# (Select-all and paste would not do: it replaces every line's block,
+# which retires the conflict too, and master showed a stale 1 there.)
+write-conflict-other-edit	expand-all,edit-body,select-all,clipboard:base line\nkeep this,paste,escape,edit-body,select-all,clipboard:mine at the desk\nkeep this,paste,remote-write:0:theirs on the train,type: too,escape
+
 # **#457: finding a marked line from somewhere else in the file.**
 # The same conflict `write-conflict-mark` sets up, then the selection
 # moved away, then the footer count clicked -- which is exactly the
