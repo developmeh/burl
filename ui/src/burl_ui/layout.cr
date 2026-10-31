@@ -293,6 +293,33 @@ module Burl
         requested.clamp(column_min, {ceiling, column_min}.max)
       end
 
+      # The width the tree pane may actually take beside a CONTEXT column
+      # `context_w` wide.
+      #
+      # `requested` is where the person dragged the divider; the return
+      # is what this frame draws. The tree stops where the editor still
+      # has `body_min` and both its gaps before the column, so neither
+      # the tree nor the editor is drawn under CONTEXT. Without it,
+      # `#pane_row`'s left group overflows: at 500x300 with the divider
+      # at its 380 default, the tree ran under the column from x 329 and
+      # the editor was 1px wide at x 400, behind it, so no note text
+      # showed at all (Paul, note 919; plan 285, TREEOVERFLOW).
+      #
+      # Pass the column's *effective* width, from `.context_pane_width`.
+      # That clamp assumes the tree at its minimum, so in a window
+      # `MIN_WINDOW_WIDTH` or wider this ceiling is never below the
+      # tree's own minimum. Narrower windows should be unreachable
+      # (`set_window_min_size`); there the floor is burl's usual 1px.
+      #
+      # As with the column, the request is left alone when the two
+      # differ, so a window squeezed and widened again gives back the
+      # divider the person chose.
+      def self.tree_pane_width(window_w : Int32, requested : Int32, context_w : Int32,
+                               divider_gap : Int32, body_min : Int32) : Int32
+        ceiling = {window_w - context_w - 2 * divider_gap - body_min, 1}.max
+        {requested, ceiling}.min
+      end
+
       # The pane row for one frame.
       #
       # Every input is passed in rather than read off a constant here:

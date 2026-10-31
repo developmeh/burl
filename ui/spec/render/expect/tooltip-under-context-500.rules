@@ -1,6 +1,7 @@
-# The control for the CONTEXT pane's overlap: at 500x300 that pane covers
-# the tree from x 329, and a pointer resting there, over row 4's band, is
-# on the CONTEXT pane and not on the row. No tooltip.
+# A pointer on the CONTEXT pane, at row 4's height, is not on the row.
+# No tooltip. At 500x300 the tree stops at x 200 (plan 285,
+# TREEOVERFLOW), so x 350 is on CONTEXT and nothing of the tree is under
+# it.
 mode Tree
 tree_tooltip none
 row 4 rendered_as text

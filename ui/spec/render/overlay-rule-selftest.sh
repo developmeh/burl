@@ -45,6 +45,22 @@
 #
 # give it the `.rules` from #265, run `just render <dir>`, and copy
 # `<dir>/theme-editor-over-guidance-offer.{json,png}` over the fixture.
+#
+# ## The tree and body rectangles are not the PNG's
+#
+# The PNG was rendered when the tree ran under the CONTEXT column. The
+# manifest's `tree` and `body` rectangles are where a 500x300 window
+# draws them now, ending before the column (plan 285, TREEOVERFLOW),
+# because `rules.cr` fails every frame whose tree or editor reaches it,
+# and that would add two failures to both arms. No rule reads the tree's
+# pixels here. One reads the body's: the "body pane has visible content"
+# ink check, live because `body_text` is set. In this PNG it scores the
+# theme editor's ink, as the old [400,0,1,252] scored CONTEXT's, so it
+# passes either way and neither arm depends on it.
+#
+# The `divider` rectangle stays at 379, where the PNG draws it, because
+# the pane-divider rule reads its ink there; at the divider's place
+# now, x 199, the PNG has the theme editor.
 set -uo pipefail
 
 rules="${1:?usage: overlay-rule-selftest.sh <render-rules> <fixture.json> <fixture.png>}"

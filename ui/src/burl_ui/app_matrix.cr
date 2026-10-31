@@ -136,17 +136,13 @@ module Burl
       # could contain it, which is a message that has thrown away the
       # half that said what to do.
       #
-      # **And below that width it threw the same half away (#466).**
-      # This paragraph used to end "`Footer.truncate` still guards the
-      # narrower end, where nothing legible is possible either way",
-      # which was wrong in both halves. `matrix-too-narrow` reaches this
-      # view at a **50px** body pane -- 800 - 490 divider - 40 gaps -
-      # 220 column -- where `Footer.truncate` drew `Too n..`; and the
-      # corpus had recorded that as correct, in
-      # `matrix-too-narrow.rules`' own `body_drawn`. Something legible
-      # was possible there all along. It just had to be a shorter
-      # message rather than a cut one, which is what
-      # `MATRIX_NARROW_LABELS` below is.
+      # **A pane too narrow for these two words gets a shorter message,
+      # never a cut one (#466).** The body is never narrower than 90px
+      # (`Layout.tree_pane_width`), but at a large font `Too narrow` is
+      # wider than that, and `Footer.truncate` would draw `Too n..`,
+      # throwing the same half away. `matrix-too-narrow` reaches it at
+      # 90px two font sizes up. `MATRIX_NARROW_LABELS` below is the
+      # shorter message.
       MATRIX_NARROW_LABEL = "Too narrow"
 
       # The same refusal for panes that will not hold those two words,
@@ -158,7 +154,7 @@ module Burl
       #
       # **`Widen`, and the first three guesses at this rung were all too
       # wide to draw.** `Narrow` was the obvious middle rung and does not
-      # fit: measured at the 50px pane `matrix-too-narrow` reaches, six
+      # fit: measured at a 50px pane at the default font, six
       # letterforms are wider than `Too n..`, whose space and two periods
       # are nearly free. `narrow` does not fit either. That is worth
       # recording because the arithmetic that suggests otherwise --

@@ -1719,15 +1719,18 @@ matrix-wheel-off-the-cells	expand-all,down,down,down,down,down,edit-body,select-
 matrix-drag-across-a-scroll	expand-all,down,down,down,down,down,edit-body,select-all,clipboard:(A) Alpha ike:do\n(A) Bravo ike:do\n(A) Charlie ike:do\n(A) Delta ike:do\n(A) Echo ike:do\n(A) Foxtrot ike:do\n(A) Golf ike:do\n(C) Zulu ike:drop,paste,escape,toggle-matrix-view,matrix-wheel:430:41:1,matrix-drag:430:63:560:261	4	850x450
 
 # The narrow end, and the decision #332 had to make rather than inherit
-# (`MATRIX_MIN_COL_PX`). The divider at 490 leaves a 100px body pane,
-# whose half is 43px -- under the minimum a column is worth drawing a
+# (`MATRIX_MIN_COL_PX`). The divider dragged to 490 stops at 450, where
+# the body keeps its 90px minimum (`Layout.tree_pane_width`), and half
+# of that pane is 38px -- under the minimum a column is worth drawing a
 # task in. The old clamp kept two 48px columns and pushed the vertical
 # rule off the pane's midpoint, which is a trade that no longer exists
 # now that the rule *is* the midpoint.
 #
 # So it refuses, and says so. Two words rather than a sentence because
-# 109px is the widest pane that can ever be in this state.
-matrix-too-narrow	expand-all,down,down,down,down,down,edit-body,select-all,clipboard:(A) Alpha ike:do\n(A) Bravo ike:do\n(A) Charlie ike:do\n(A) Delta ike:do\n(A) Echo ike:do\n(A) Foxtrot ike:do\n(A) Golf ike:do\n(C) Zulu ike:drop,paste,escape,toggle-matrix-view,split-drag:490
+# 109px is the widest pane that can ever be in this state. The two
+# font-increase steps are what make it reach the ladder's middle rung:
+# at the default size and at one step up, `Too narrow` fits in 90px.
+matrix-too-narrow	expand-all,down,down,down,down,down,edit-body,select-all,clipboard:(A) Alpha ike:do\n(A) Bravo ike:do\n(A) Charlie ike:do\n(A) Delta ike:do\n(A) Echo ike:do\n(A) Foxtrot ike:do\n(A) Golf ike:do\n(C) Zulu ike:drop,paste,escape,toggle-matrix-view,split-drag:490,font-increase,font-increase
 
 # Rich text (this item). "Another one" (id 5, row 4 after expand-all) is
 # the richtext fixture -- again an existing, previously-empty note given
@@ -7313,14 +7316,16 @@ guidancebar-enter-end	expand-all,down,toggle-guidance-box,edit-guidance,select-a
 # A key, click or wheel turn hides it, and a script step cannot show
 # that: steps call the app's methods, not raylib's input, which is what
 # the tooltip reads for them. The real-display pass covers dismissal.
+# The 500x300 pair hovers at x 150: the tree there is 200 wide and ends
+# before the CONTEXT column (plan 285, TREEOVERFLOW), so x 200 is the divider.
 tooltip-short-1280	expand-all,tree-hover:90:129,wait:1	4	1280x800
 tooltip-before-delay-1280	expand-all,tree-hover:90:129,wait:0.9	4	1280x800
 tooltip-long-1280	expand-all,tree-hover:200:107,wait:1	4	1280x800
 tooltip-moved-at-once-1280	expand-all,tree-hover:90:129,wait:1,tree-hover:90:85	4	1280x800
 tooltip-hidden-while-renaming-1280	expand-all,tree-hover:90:129,wait:1,rename	4	1280x800
 tooltip-last-row-1280	expand-all,tree-hover:200:767,wait:1	4	1280x800
-tooltip-wrapped-500	expand-all,tree-hover:200:107,wait:1	4	500x300
-tooltip-wrapped-last-row-500	expand-all,tree-hover:200:261,wait:1	4	500x300
+tooltip-wrapped-500	expand-all,tree-hover:150:107,wait:1	4	500x300
+tooltip-wrapped-last-row-500	expand-all,tree-hover:150:261,wait:1	4	500x300
 tooltip-under-context-500	expand-all,tree-hover:350:107,wait:1	4	500x300
 
 # lane-lineedits (plan 285 backlog, burl-3a's sweep): every single-line field
@@ -7422,3 +7427,17 @@ drop-line-depth-left-of-3	expand-all,drag-hover:100:204:53:154
 # the footer says which action failed, and the two steps after it
 # (`escape` closing the rename field, `down` moving the selection) work.
 action-failed-survived	expand-all,down,action-fails:create-sibling,create-sibling,escape,down
+
+# Plan 285, TREEOVERFLOW (Paul, note 919): the tree stops where the
+# editor keeps 90 px and both its gaps before the CONTEXT column, so
+# neither is drawn under it. Every frame checks that through a built-in
+# rule in `rules.cr`; these two pin the divider itself.
+#
+# At 800x450 beside the 220 column the limit is 800 - 220 - 130 = 450,
+# so a drag to 700 stops there.
+tree-divider-stops-at-editor	split-drag:700,expand-all,down,edit-body	4	800x450
+# At 570x300 the window draws the default 380 divider at 220. The divider
+# a person can see is at 220, so that is where the drag must be able to
+# take hold of it; a press at the remembered 380 would be inside the
+# editor. `split-drag:` presses at the drawn edge, as a pointer would.
+tree-divider-grabbed-where-drawn	split-drag:210	4	570x300

@@ -1,8 +1,9 @@
 # The narrow end of #332, and the decision the ticket asked for rather
 # than one inherited from a clamp.
 #
-# The divider at 490 leaves a 100px body pane. Half of that less the
-# gutter is 43px, under `MATRIX_MIN_COL_PX`, and the two possible
+# The divider dragged to 490 stops at 450 and leaves a 90px body pane,
+# the narrowest the tree lets it be (`Layout.tree_pane_width`). Half of
+# that less the gutter is 38px, under `MATRIX_MIN_COL_PX`, and the two possible
 # answers are not both available any more:
 #
 #   - **Keep the minimum.** That is what the code did before #332 --
@@ -11,7 +12,7 @@
 #     *from the columns*, so below this width the cross stopped being
 #     the middle of the pane, which is the entire subject of this
 #     ticket.
-#   - **Keep the cross.** Then the columns are 43px, `#matrix_clamp`
+#   - **Keep the cross.** Then the columns are 38px, `#matrix_clamp`
 #     truncates every task, every header and every count to `..`, and
 #     the pane fills with four boxes of dots -- silently, while
 #     somebody is still dragging the divider. `MATRIX_EMPTY_LABEL`'s
@@ -44,28 +45,23 @@ body_text (A) Alpha ike:do\n(A) 2026-08-23 Bravo ike:do\n(A) 2026-08-23 Charlie 
 # either of them having to ask whether the grid was drawn -- both
 # resolve against a list of cells and the list is empty.
 #
-# **`Widen`, not `Too n..` (#466).** This line read `Too n..` until
-# now, and that is worth stating rather than quietly changing: the
-# corpus had pinned the defect as the expectation. This scenario's body
-# pane is 50px -- 800 - 490 divider - 40 gaps - 220 column -- which is
-# well under the 109px `MATRIX_NARROW_LABEL`'s own comment sizes it
-# against, so `Footer.truncate` cut it, and a frame whose entire
-# subject is burl *saying* it cannot draw the grid recorded burl
-# failing to say it. `MATRIX_NARROW_LABELS` is a ladder now and
+# **`Widen`, not a cut `Too n..` (#466).** At two font sizes up,
+# `Too narrow` is wider than this 90px pane, and a frame whose entire
+# subject is burl *saying* it cannot draw the grid must not draw a
+# prefix of the sentence. `MATRIX_NARROW_LABELS` is a ladder and
 # `Footer.first_fitting` draws the longest rung that fits whole.
 #
-# **`Widen` rather than `Narrow`, because `Narrow` does not fit here** —
-# measured, after this line was first written as `Narrow` and the
-# harness refused it. Six letterforms are wider than `Too n..`, whose
-# space and two periods cost almost nothing, so the obvious shortening
-# of the label is not drawable at the one width that needs it. The rung
+# **`Widen` rather than `Narrow`, because `Narrow` did not fit** — at a
+# 50px pane at the default font, measured. Six letterforms are wider
+# than `Too n..`, whose space and two periods cost almost nothing, so
+# the obvious shortening of the label is not always drawable. The rung
 # that fits says the remedy instead, which this view can do because it
 # refuses on one axis only. See `MATRIX_NARROW_LABELS`.
 #
 # It is the only scenario in the corpus that reaches a middle rung, so
 # it is the only golden that proves the ladder does anything. Do not
-# widen this frame or move its divider to tidy it: at 100px it would
-# draw `Too narrow` and stop testing #466 entirely, which is exactly
+# widen this frame or drop a font step to tidy it: at one step up it
+# draws `Too narrow` and stops testing #466 entirely, which is exactly
 # the way `calendar-too-small` next door stopped exercising it.
 body_drawn Widen
 body_lines 1

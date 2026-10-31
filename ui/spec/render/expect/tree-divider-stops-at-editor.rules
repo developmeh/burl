@@ -1,0 +1,7 @@
+# A drag to 700 at 800x450 stops at 450: the editor keeps 90 px between
+# its two 20 px gaps, and the CONTEXT column starts at 580, its rule one
+# pixel left of that (plan 285, TREEOVERFLOW).
+region tree 0 0 450 430
+region body 470 0 90 430
+region context 579 0 221 430
+mode EditBody

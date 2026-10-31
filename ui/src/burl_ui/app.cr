@@ -2510,13 +2510,11 @@ module Burl
       # window is resized, so it is the harder of the two to grab
       # deliberately.
       #
-      # The alternative considered and rejected: clamp the tree
-      # divider's `max` so the two ranges cannot overlap at all. That
-      # is arguably more honest -- the tree divider has no business
-      # being draggable into the column -- but it changes the tree
-      # divider's behaviour, which is outside this ticket, and it would
-      # make `@splitter`'s bounds window-dependent, which is the exact
-      # thing `@context_splitter` is driven in width space to avoid.
+      # The tree divider cannot be dragged into the column either: it
+      # stops where the editor keeps `BODY_PANE_MIN_WIDTH`, so its edge
+      # is always at least 130px left of the column's. `@splitter`'s own
+      # bounds stay the constants; the window-dependent limit is applied
+      # to the pointer in `#drive_tree_divider!` (plan 285, TREEOVERFLOW).
       #
       # The column's coordinate is clamped to what this window can
       # afford *before* it reaches the widget, so a drag on a window too
@@ -2553,12 +2551,67 @@ module Burl
         column_coord = (@window_w - mouse_x).clamp(0, context_pane_ceiling)
 
         if @splitter.dragging?
-          @splitter.update(mouse_x, pressed, down)
+          drive_tree_divider!(mouse_x, pressed, down)
           return
         end
         @context_splitter.update(column_coord, pressed, down)
         return if @context_splitter.dragging?
-        @splitter.update(mouse_x, pressed, down)
+        drive_tree_divider!(mouse_x, pressed, down)
+      end
+
+      # One frame of the tree divider, from the pointer's x. The script's
+      # `split-drag:` step calls this too, so a scenario grabs the
+      # divider the way a mouse does.
+      #
+      # The divider is drawn at `@tree_pane_width`, which is less than
+      # `@splitter.position` when the window cannot afford the width the
+      # person dragged to (`Layout.tree_pane_width`). `Splitter#near?`
+      # tests the stored position, so in that state:
+      #
+      #   - a press near the *drawn* divider rebuilds the splitter there
+      #     before offering it the press, or the visible divider could
+      #     not be grabbed. The remembered width is given up only then,
+      #     by the person taking hold of the divider;
+      #   - any other press is not offered at all, because the stored
+      #     position is inside the editor or under CONTEXT and a press
+      #     there is not on a divider.
+      #
+      # The press is tested against the raw pointer and only then clamped
+      # to `#tree_pane_ceiling`, as every dragging frame is, so the
+      # divider never stores a width nothing draws. Clamping before the
+      # test would make a press anywhere right of the limit read as near
+      # a divider sitting at it.
+      private def drive_tree_divider!(mouse_x : Int32, pressed : Bool, down : Bool) : Nil
+        unless @splitter.dragging?
+          return unless pressed
+          unless @splitter.position == @tree_pane_width
+            drawn = tree_splitter_at(@tree_pane_width)
+            return unless drawn.near?(mouse_x)
+            @splitter = drawn
+          end
+          return unless @splitter.near?(mouse_x)
+        end
+        @splitter.update(mouse_x.clamp(0, tree_pane_ceiling), pressed, down)
+      end
+
+      # A tree divider at `position`, with the drag limits every tree
+      # divider has.
+      private def tree_splitter_at(position : Int32) : RaylibWidgets::Splitter
+        RaylibWidgets::Splitter.new(position: position,
+          min: TREE_PANE_MIN_WIDTH, max: TREE_PANE_MAX_WIDTH)
+      end
+
+      # The widest the tree may be drawn beside this frame's CONTEXT
+      # column. `Layout.tree_pane_width`'s ceiling, named here because
+      # the drag above and the layout have to agree about it.
+      private def tree_pane_ceiling : Int32
+        Layout.tree_pane_width(
+          window_w: @window_w,
+          requested: Int32::MAX,
+          context_w: effective_context_pane_w,
+          divider_gap: DIVIDER_GAP,
+          body_min: BODY_PANE_MIN_WIDTH,
+        )
       end
 
       # Whether the pointer is over a modal panel or a gutter bar, either
@@ -5306,12 +5359,19 @@ module Burl
       # is drawn, not hit-tested, so nothing can drift out of step with
       # it the way the pane boundaries could.
       private def apply_pane_row!(tree_pane_width : Int32) : Nil
+        context_w = effective_context_pane_w
         @panes = Layout.pane_row(
           window_w: @window_w,
           content_h: content_h,
-          tree_pane_width: tree_pane_width,
+          tree_pane_width: Layout.tree_pane_width(
+            window_w: @window_w,
+            requested: tree_pane_width,
+            context_w: context_w,
+            divider_gap: DIVIDER_GAP,
+            body_min: BODY_PANE_MIN_WIDTH,
+          ),
           divider_gap: DIVIDER_GAP,
-          context_pane_w: effective_context_pane_w,
+          context_pane_w: context_w,
         )
         @tree_pane_width = @panes.tree.w
         @panel_w = @tree_pane_width - 2 * PANEL_X

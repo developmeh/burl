@@ -711,15 +711,18 @@ module Burl
         end
         return if run_wheel_step?(step)
         # "split-drag:x" -- moves the tree/body divider to x, the way a
-        # real mouse moves it: press near the divider where it currently
-        # is, move to x while held, release. Three calls to
-        # `Splitter#update` because that widget is a press-drag-release
-        # state machine and a real drag is three frames of exactly these
-        # arguments (`App#update` makes the same call once per frame with
-        # the live pointer) -- notably *not* `@splitter.position =`,
+        # real mouse moves it: press on the divider where it is drawn,
+        # move to x while held, release. Three calls to
+        # `#drive_tree_divider!`, the method `App#update` calls once per
+        # frame with the live pointer, because a real drag is three frames
+        # of exactly these arguments -- notably *not* `@splitter.position =`,
         # which does not exist and should not: a step that could put the
-        # divider outside `min`/`max` would photograph a layout no user
+        # divider outside its limits would photograph a layout no user
         # can reach, and the clamp is the whole subject of ticket #174.
+        # Pressing at the drawn edge rather than at `@splitter.position`
+        # matters once the window has clamped the tree: the two differ
+        # then, and only the drawn one is under a person's pointer
+        # (plan 285, TREEOVERFLOW).
         #
         # Argument-taking, so it cannot be a zero-argument entry in
         # `@actions` -- the same fact `"click:x:y"` and `"type:"` live
@@ -730,9 +733,9 @@ module Burl
         # against the 380px layout the drag just replaced.
         if step.starts_with?("split-drag:")
           x = step[11..].to_i
-          @splitter.update(@splitter.position, true, true)
-          @splitter.update(x, false, true)
-          @splitter.update(x, false, false)
+          drive_tree_divider!(@tree_pane_width, true, true)
+          drive_tree_divider!(x, false, true)
+          drive_tree_divider!(x, false, false)
           recompute_layout!
           return
         end
