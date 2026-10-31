@@ -95,7 +95,11 @@ assistant: *burl-mcp*(1) offers no tool that merges or resolves.
 
 *stats* _PATH_
 	Print note and attachment counts, database size, and schema
-	version, as one JSON object.
+	version, as one JSON object. Its *unreadable_notes* array lists
+	every note whose stored form this build cannot read, each with its
+	*id*, *title*, a one-line *message*, the *reason*, and a *form* of
+	*damaged*, *older* or *newer*. The array is empty when every note
+	can be read, and *stats* exits 0 either way.
 
 *tasks* _PATH_ [_FILTER_...]
 	List tasks (every non-blank todotxt line, every markdown checkbox

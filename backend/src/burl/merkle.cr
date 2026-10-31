@@ -99,6 +99,30 @@ module Burl
     class FromTheFuture < Error
     end
 
+    # A note's live object, in a note tag this build reads, does not parse
+    # (plan 280, lane-unreadactions). `#note_object` raises it in place of
+    # the parse's own `Error`, which names edge counts and never the note,
+    # so the conflict queue, a drain and guidance acceptance can say which
+    # note it is. Its message is `Merkle.unreadable_note_sentence` with the
+    # reason after it, as `Notes::BaseUnreadable`'s is; burl-ui's footer
+    # says `#sentence` alone.
+    #
+    # A subclass of `Error`, on `FromTheFuture`'s reason: every existing
+    # `rescue Merkle::Error` keeps catching it.
+    class UnreadableNote < Error
+      getter note_id : Int64
+      getter title : String
+      getter reason : String
+
+      def initialize(@note_id : Int64, @title : String, @reason : String)
+        super("#{sentence} (#{reason})")
+      end
+
+      def sentence : String
+        Merkle.unreadable_note_sentence(@note_id, @title)
+      end
+    end
+
     # The `merkle_roots` row naming the current tree. Every other name in
     # that table is a pin somebody else put there (a peer's fork point, a
     # snapshot), and GC treats them all alike.
@@ -1887,10 +1911,11 @@ module Burl
         # Both readable, and the body the rows spell is not the body the
         # object spells. The state #412 closed the window on.
         Differs
-        # The note object is there, in a note tag this build reads, and
-        # does not parse (`#unreadable_note_reason`). Nothing was
-        # compared, and the report goes on rather than raising
-        # (plan 280, lane-unreadname).
+        # The note object is there and this build cannot read it: in a
+        # note tag it reads, it does not parse (plan 280, lane-unreadname),
+        # or it is in an older or a newer note tag (lane-unreadactions).
+        # `#unreadable_note_form` says which. Nothing was compared, and
+        # the report goes on rather than raising.
         Unreadable
       end
 
@@ -1982,9 +2007,9 @@ module Burl
             note_object?(hash)
           rescue ex : Error
             # Asked only on a failure, so a healthy file parses each note
-            # once. Anything other than a damaged note of our own tag --
-            # a block in a note's slot, say -- still raises.
-            raise ex unless unreadable_note_reason(hash)
+            # once. Anything other than a note object this build cannot
+            # read -- a block in a note's slot, say -- still raises.
+            raise ex unless unreadable_note_form(hash)
             found << BodyMismatch.new(id, stable_id, hash, BodyMismatch::Reason::Unreadable)
             next
           end
@@ -2006,7 +2031,38 @@ module Burl
 
     def note_object(hash : String) : NoteObject
       text = object(hash) || raise Error.new("no object #{hash}")
+      parse_naming_note(hash, text)
+    end
+
+    # `.parse_note`, except that a note's live object that does not parse
+    # raises `UnreadableNote`, naming the note (plan 280,
+    # lane-unreadactions). Measured on master eaf0d3c7, the conflict
+    # queue, every drain and `burl_merge_report` reached a damaged note
+    # through `#note_object` and said only "block count 3 is not between 0
+    # and the 0 edge(s) there are". Naming it here covers all of them,
+    # including callers written later.
+    #
+    # Only a note's **live** object can be named. Any other object that
+    # does not parse (a merge base, say) keeps the plain `Error`, for
+    # `Notes::BaseUnreadable`'s reason: an unparseable object cannot say
+    # whose version it was. The extra lookups run only after a parse has
+    # failed, so a healthy read costs what it did.
+    private def parse_naming_note(hash : String, text : String) : NoteObject
       Merkle.parse_note(hash, text, edges_of(hash))
+    rescue ex : Error
+      raise unreadable_note(hash) || ex
+    end
+
+    # The `UnreadableNote` for `hash` when it is a note's live object and
+    # `#unreadable_note_reason` answers for it; nil otherwise. Public for
+    # `Guidance#accept!`, whose read tolerates the damage on purpose.
+    def unreadable_note(hash : String) : UnreadableNote?
+      reason = unreadable_note_reason(hash) || return nil
+      note = @db.query_one?(<<-SQL, Merkle.bin(hash), as: {Int64, String}) || return nil
+        SELECT n.id, n.title FROM note_hashes nh JOIN notes n ON n.id = nh.note_id
+         WHERE nh.hash = :hash
+        SQL
+      UnreadableNote.new(note[0], note[1], reason)
     end
 
     # A note's text, back out of the store: what history and the merge
@@ -2112,8 +2168,61 @@ module Burl
     # here, below all three (plan 280, lane-unreadname). The title is
     # spelled as `inspect` spells it, so a quote or a newline in it cannot
     # break a one-line footer or a JSON reader's line.
-    def self.unreadable_note_sentence(id : Int64, title : String) : String
-      %(note #{id} #{title.inspect} is stored in a form this burl cannot read)
+    #
+    # `form` says which of three things is wrong. `Damaged` is the object
+    # above. `Older` and `Newer` are an object in a note tag this build
+    # does not read, an older or a newer one, which `burl-backend stats`
+    # names too (Paul, 2026-10-31, by question prompt: "Name older/newer";
+    # plan 280, lane-unreadactions).
+    def self.unreadable_note_sentence(id : Int64, title : String,
+                                      form : NoteForm = NoteForm::Damaged) : String
+      %(note #{id} #{title.inspect} is stored in #{form.phrase} this burl cannot read)
+    end
+
+    # How a note's live object is unreadable: see `.unreadable_note_sentence`.
+    enum NoteForm
+      Damaged
+      Older
+      Newer
+
+      def phrase : String
+        case self
+        in Damaged then "a form"
+        in Older   then "an older form"
+        in Newer   then "a newer form"
+        end
+      end
+
+      # `stats`' JSON `form`.
+      def to_json_value : String
+        to_s.downcase
+      end
+    end
+
+    # The form and the reason, when `hash`'s note object is unreadable in
+    # one of `NoteForm`'s three ways; nil for one this build reads, and for
+    # anything that is not a note object at all (a missing hash, a block
+    # in a note's slot), which keep raising from `#note_object`.
+    def unreadable_note_form(hash : String) : {NoteForm, String}?
+      tag = object_tag(hash) || return nil
+      if Merkle.other_note_tag?(tag)
+        form = Merkle.tag_from_the_future?(tag) ? NoteForm::Newer : NoteForm::Older
+        return {form, other_tag_reason(hash)}
+      end
+      reason = unreadable_note_reason(hash) || return nil
+      {NoteForm::Damaged, reason}
+    end
+
+    # The parse's own refusal of an object in another note tag: it names
+    # the tag, and for a newer one says to upgrade. `.parse_note` refuses
+    # every tag outside `NOTE_TAGS` before reading a field, so it always
+    # raises here; the second line is a plain `Exception`, which this
+    # rescue lets through, because reaching it is a bug.
+    private def other_tag_reason(hash : String) : String
+      Merkle.parse_note(hash, object(hash).not_nil!, edges_of(hash))
+      raise "BUG: .parse_note read #{hash}, an object in another note tag"
+    rescue ex : Error
+      ex.message.to_s
     end
 
     # #525: the guidance object a note names, or nil for a note carrying

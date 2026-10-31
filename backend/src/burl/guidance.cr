@@ -647,6 +647,17 @@ module Burl
       @merkle.note_guidance(hash)
     end
 
+    # `#accept!`'s answer when `#object_for` found nothing: a note whose
+    # live object does not parse raises `Merkle::UnreadableNote`, naming
+    # it, and any other note returns nil (plan 280, lane-unreadactions).
+    # `#object_for` cannot raise, being a draw path, so before this the
+    # damaged note came back nil and the CLI said it "carries no guidance;
+    # nothing to accept", which is false: its rows are there.
+    private def refuse_unreadable!(note_id : Int64) : Nil
+      hash = @merkle.hash_of(note_id) || return
+      @merkle.unreadable_note(hash).try { |error| raise error }
+    end
+
     # Once per object, on `.warn_superseded_once`'s reason: the frame asks
     # every frame. Per hash rather than once per process, because two
     # damaged notes are two things to repair.
@@ -714,7 +725,7 @@ module Burl
     # that can accept the guidance it is about to follow has defeated
     # the mechanism.
     def accept!(note_id : Int64) : String?
-      object = object_for(note_id) || return nil
+      object = object_for(note_id) || return refuse_unreadable!(note_id)
       note = Notes.new(@db).find(note_id) || return nil
       # One statement, in one `WriteTransaction` window like every other
       # write here (plan 285, lane-busywrites, 2026-10-07). A bare
