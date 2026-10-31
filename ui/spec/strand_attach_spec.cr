@@ -1,6 +1,7 @@
 require "./spec_helper"
 # Everything, for `App`, on `app_trace_spec.cr`'s precedent.
 require "../src/burl_ui/*"
+require "./support/app_helpers"
 
 # BUG STRANDATTACH (plan 285's backlog, burl-ff's KEEPEDITS pass): a
 # notebook moved away strands what was committed after its last save in
@@ -10,14 +11,6 @@ require "../src/burl_ui/*"
 # silently. The away file now names every attachment committed since the
 # last save, and says which notes had changes it does not keep.
 class Burl::UI::App
-  def sa_select!(id : Int64) : Nil
-    @tree.select_item(id)
-  end
-
-  def sa_step(step : String) : Nil
-    run_script(step)
-  end
-
   # The frame's poll, which finds the notebook away and keeps.
   def sa_poll! : Nil
     notice_replaced_on_disk!
@@ -37,7 +30,7 @@ private def with_saved_note(&)
         note = notes.create(nil, "Typed", "first line\nsecond line", format: "markdown")
         db.save
         app = Burl::UI::App.new(notes, db)
-        app.sa_select!(note.id)
+        app.spec_select!(note.id)
         yield app, db, notes, note.id, parent.id, recovered, dir
       end
     ensure

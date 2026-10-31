@@ -5,6 +5,7 @@ require "./spec_helper"
 # `ui/spec` to compile `App` at all, which is why
 # `checks.burl-ui-spec` grew raylib-cr in the same commit.
 require "../src/burl_ui/*"
+require "./support/app_helpers"
 
 # #563 / ADR-0044 §1 and §3: the four spans `burl-ui` emits, and the
 # rule that none of them may carry a word the person typed.
@@ -44,16 +45,8 @@ require "../src/burl_ui/*"
 # `private` asks. That keeps the production visibility exactly where the
 # rest of the app put it.
 class Burl::UI::App
-  def spec_detect_external_change! : Nil
-    detect_external_change!
-  end
-
   def spec_reload_from_disk! : Bool
     reload_from_disk!
-  end
-
-  def spec_save_or_compact! : Nil
-    save_or_compact!
   end
 end
 

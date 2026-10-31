@@ -1,6 +1,7 @@
 require "./spec_helper"
 # Everything, for `App`, on `app_trace_spec.cr`'s precedent.
 require "../src/burl_ui/*"
+require "./support/app_helpers"
 
 # Plan 285, A4: a session launched with no path, from a directory that
 # already holds an `untitled.burl`.
@@ -15,14 +16,6 @@ require "../src/burl_ui/*"
 class Burl::UI::App
   def us_refresh! : Nil
     refresh_db_file_size
-  end
-
-  def us_select!(id : Int64) : Nil
-    @tree.select_item(id)
-  end
-
-  def us_step(step : String) : Nil
-    run_script(step)
   end
 
   def us_type!(text : String) : Nil
@@ -95,8 +88,8 @@ describe "an in-memory session with an untitled.burl already at its path (plan 2
 
   it "never announces or writes an autosave, and leaves the file alone" do
     with_untitled_stranger do |app, stranger, note|
-      app.us_select!(note.id)
-      app.us_step("edit-body")
+      app.spec_select!(note.id)
+      app.spec_step("edit-body")
       app.us_type!("typed ")
       # Long enough for both autosavers to come due, over enough frames
       # for an announced save to be written.
@@ -109,8 +102,8 @@ describe "an in-memory session with an untitled.burl already at its path (plan 2
 
   it "writes nothing on close, and leaves the file alone" do
     with_untitled_stranger(closes: true) do |app, stranger, note|
-      app.us_select!(note.id)
-      app.us_step("edit-body")
+      app.spec_select!(note.id)
+      app.spec_step("edit-body")
       app.us_type!("typed ")
       app.us_frame!(10.0)
       app.close_database!
@@ -141,8 +134,8 @@ describe "a session whose notebook was replaced on disk (plan 285, A2)" do
         db.save
         app = Burl::UI::App.new(notes, db)
         app.us_refresh!
-        app.us_select!(note.id)
-        app.us_step("edit-body")
+        app.spec_select!(note.id)
+        app.spec_step("edit-body")
 
         replacement = File.join(dir, "replacement.burl")
         # A copy, so the note being edited exists in the file the pool

@@ -1,6 +1,7 @@
 require "./spec_helper"
 # Everything, for `App`, on `app_trace_spec.cr`'s precedent.
 require "../src/burl_ui/*"
+require "./support/app_helpers"
 
 # Plan 285's backlog (Paul, 2026-10-06: "i just feel its unnecessary"):
 # entering the body editor and leaving it with nothing changed writes
@@ -26,19 +27,6 @@ require "../src/burl_ui/*"
 # see it, so a measurement that could not see a write fails there rather
 # than passing here.
 class Burl::UI::App
-  def spec_select!(id : Int64) : Nil
-    @tree.select_item(id)
-  end
-
-  # Through `#run_script`, one step at a time, not `#run_script_step`: the
-  # former is the script path the render harness takes, and its per-step
-  # compare is what marks the saver for a verb's edit. Calling the step
-  # alone skips it, and a paste then looked lost to the gate (measured --
-  # an artefact of the harness, not of burl).
-  def spec_step(step : String) : Nil
-    run_script(step)
-  end
-
   def spec_tail_armed? : Bool
     @tail_autosaver.dirty?
   end
@@ -59,14 +47,6 @@ class Burl::UI::App
     last = @body_editor.line_count - 1
     @body_editor.move_to(RaylibWidgets::TextEditor::Pos.new(last, @body_editor.line(last).size))
     spec_type(text)
-  end
-
-  def spec_detect_external_change! : Nil
-    detect_external_change!
-  end
-
-  def spec_save_or_compact! : Nil
-    save_or_compact!
   end
 end
 
