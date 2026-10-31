@@ -6,3 +6,6 @@ rows 6
 selected 1
 mode Tree
 row 1 title Getting started
+# The box is gone: the control for `guidance-hide-refused`, where a
+# refused write keeps it shown (plan 285, GUIDEHIDESTRAND).
+region_count body.guidance 0

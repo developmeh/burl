@@ -1,0 +1,13 @@
+# A press on the tree after a refused guidance write: the leave was
+# refused, so the press is not acted on. The box stays shown with its
+# line, the mode stays EditGuidance, the selection stays on the note
+# whose guidance is being edited, and the typed text is kept (plan 285,
+# GUIDEHIDESTRAND, burl-support's F1).
+mode EditGuidance
+selected 1
+footer_save guidance not saved
+region_count body.guidance 1
+region_count body.guidance.error 1
+# The text is kept: the typed rule ahead of the seeded ones, read
+# off the manifest (the step's trailing space does not reach it).
+guidance_edit Always name the ticket.Keep examples runnable.\nPrefer the shortest one that still fails.\nName the population an enumeration is over, not just its members.\nA green suite is not evidence that an assertion's premise still holds.

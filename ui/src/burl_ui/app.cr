@@ -1793,6 +1793,10 @@ module Burl
           @raise_requested = true
           return
         end
+        # The guidance box is written before the swap, which resets the
+        # mode, and a refused leave keeps it and opens nothing (plan 285,
+        # GUIDEHIDESTRAND). The body is flushed below; guidance never was.
+        return unless guidance_editor_left?(arrival: true)
         # Waits for the lock, as before the frame's scope existed (plan
         # 285, lane-busywrites). **The outgoing save comes first** (plan
         # 285 (e), lane-busy2): it used to follow the open, so a save the
@@ -2204,13 +2208,16 @@ module Burl
       #
       # The rename and guidance keeps are keyed on the mode, and can be:
       # the footer's menu button refuses to open over a rename, so a
-      # pending rename is always `Mode::Rename` at quit. Guidance needs no
-      # such guard. A press outside the box leaves the editor and writes
-      # (`#update_edit_guidance`), and the menu button fires on the
-      # release, by which time the mode is `Tree`. So the menu never
-      # opens over unwritten guidance: measured 2026-10-16 on a real
-      # display, typed guidance was in the file once the button was
-      # pressed, before Quit or Escape (plan 285, lane-guidemenu).
+      # pending rename is always `Mode::Rename` at quit. Guidance is kept
+      # the same way. A press outside the box leaves the editor and writes
+      # (`#guidance_editor_press?`), and the menu button fires on the
+      # release, by which time the mode is `Tree` when the leave went:
+      # measured 2026-10-16 on a real display, typed guidance was in the
+      # file once the button was pressed, before Quit or Escape (plan
+      # 285, lane-guidemenu). A leave that was refused keeps the mode
+      # `EditGuidance`, and the button refuses to open over that (plan
+      # 285, GUIDEHIDESTRAND), so unwritten guidance is always
+      # `Mode::EditGuidance` at quit.
       #
       # **Nothing is kept from a file that refuses writes** -- one a newer
       # burl wrote (#563, `NewerFileRefused`) or one another program holds

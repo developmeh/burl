@@ -764,8 +764,29 @@ module Burl
       # clipboard dies with the process, so a person who quits after
       # reading this lost the text. Without it, writing that file failed.
       def self.archived_unsaved(title : String, folder : String? = nil) : String
-        kept = folder ? "your text is on the clipboard and in #{folder}" : "your text is on the clipboard"
-        %(not saved: "#{title}" was archived#{SEPARATOR}#{kept})
+        gone_unsaved(title, "archived", folder)
+      end
+
+      # The same line for a note deleted by another program under an open
+      # guidance box (plan 285, GUIDEHIDESTRAND).
+      def self.deleted_unsaved(title : String, folder : String? = nil) : String
+        gone_unsaved(title, "deleted", folder)
+      end
+
+      # `not saved: guidance - it comes from home, read-only in this fork -
+      # your text is ...`: a fork's guidance from home, kept rather than
+      # dropped when a drop, a link or a switch took the window (plan 285,
+      # GUIDEHIDESTRAND). The reason is `#guidance_from_home_refused`'s.
+      def self.from_home_unsaved(folder : String? = nil) : String
+        %(not saved: guidance#{SEPARATOR}#{GUIDANCE_FROM_HOME_REASON}#{SEPARATOR}#{kept_where(folder)})
+      end
+
+      private def self.gone_unsaved(title : String, what : String, folder : String?) : String
+        %(not saved: "#{title}" was #{what}#{SEPARATOR}#{kept_where(folder)})
+      end
+
+      private def self.kept_where(folder : String?) : String
+        folder ? "your text is on the clipboard and in #{folder}" : "your text is on the clipboard"
       end
 
       # The four states of mockup rev 2's "Footer states" strip, in the

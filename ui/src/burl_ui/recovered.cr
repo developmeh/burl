@@ -23,12 +23,17 @@ module Burl
       # says: the notebook was replaced on disk, it was not at its path, or
       # the window closed with remarks being typed (plan 285, BUG KEEPEDITS),
       # which are never written until [add], or another program archived
-      # the note (BUG REFUSEDKEEP), whose title `archived_title` carries.
+      # the note (BUG REFUSEDKEEP) or deleted it under an open guidance box
+      # (plan 285, GUIDEHIDESTRAND), whose title `archived_title` carries,
+      # or a fork's guidance from home was being edited when a drop, a link
+      # or a switch took the window (GUIDEHIDESTRAND).
       enum Why
         Replaced
         Away
         Remarks
         Archived
+        Deleted
+        FromHome
       end
 
       # Overrides the folder, for a test that must not write under the
@@ -116,6 +121,14 @@ module Burl
               io << "\n" << notebook << "-wal holds edits made before the move; put the notebook back at "
               io << notebook << " before opening it elsewhere.\n"
             end
+          in Why::Deleted
+            io << notebook << %(: the note ") << archived_title << %(" was deleted by another program at )
+            io << now.to_s("%Y-%m-%d %H:%M:%S") << ", before this text was written to it. "
+            io << "burl kept it here, and wrote it to no note.\n"
+          in Why::FromHome
+            io << notebook << %(: the guidance of ") << archived_title << %(" comes from home and is read-only )
+            io << "in this fork, so this text could not be written to it. Something else took the window at "
+            io << now.to_s("%Y-%m-%d %H:%M:%S") << ". burl kept it here, and wrote it to no note.\n"
           in Why::Archived
             io << notebook << %(: the note ") << archived_title << %(" was archived by another program at )
             io << now.to_s("%Y-%m-%d %H:%M:%S") << ", before this text was written to it. "

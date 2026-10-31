@@ -1,5 +1,6 @@
 require "./app"
 require "./guidance_write_fault"
+require "./app_guidance_leave"
 
 module Burl
   module UI
@@ -78,6 +79,16 @@ module Burl
       @guidance_write_failed : String? = nil
       # Armed by the `guidance-write-fails` script step only.
       @guidance_write_fault_armed = false
+      # The note the box was opened on, by stable id, and its title then
+      # (plan 285, GUIDEHIDESTRAND). Every write of the box goes to this
+      # note, never to the selection: another program deleting it clamps
+      # the tree's selection onto the next row, and a write to the
+      # selection put this text over that note's guidance.
+      @guidance_note_sid : String? = nil
+      @guidance_note_title = ""
+      # The box's text as it opened: what a keep compares with, so a box
+      # left untouched keeps nothing and leaves the clipboard alone.
+      @guidance_opened_text = ""
 
       def guidance_write_failed : String?
         @guidance_write_failed
@@ -176,9 +187,16 @@ module Burl
       # when the text changed, which he accepted as the cost. Hiding
       # without leaving would strand the mode on a box nobody can see,
       # and leaving without saving would discard what was typed.
+      #
+      # **A refused write keeps the box shown** (plan 285,
+      # GUIDEHIDESTRAND). The leave returns with the mode still
+      # `EditGuidance` and the refusal line under the box, and that line
+      # is the only place the person learns why; hiding here would hide
+      # it and strand the mode. A from-home refusal's second leave drops
+      # the text and leaves, so a second `[ hide ]` does hide.
       def toggle_guidance_box! : Nil
         return unless id = @tree.selected_row.try(&.item.id)
-        leave_guidance_editor! if @mode == Mode::EditGuidance
+        return unless guidance_editor_left?
         @guidance_shown_note = guidance_shown? ? nil : id
       end
 
@@ -821,7 +839,8 @@ module Burl
       # rule belongs to the ancestor that wrote it, and editing it here
       # would write a copy while leaving the original still governing.
       def enter_guidance_editor! : Nil
-        return unless id = @tree.selected_row.try(&.item.id)
+        return unless note = @tree.selected_row.try(&.item)
+        id = note.id
         return if gesture_refused?("edit guidance")
         # A fork's guidance from home is refused before anything is typed
         # (plan 412, F1b), so the box never shows an edit the file will
@@ -833,8 +852,11 @@ module Burl
         end
         @guidance_write_failed = nil
         @guidance_shown_note = id
+        @guidance_note_sid = note.stable_id
+        @guidance_note_title = note.title
         own = Burl::Guidance.new(@db.db).of(id).map(&.text)
-        @guidance_editor = RaylibWidgets::TextEditor.new(own.join("\n"))
+        @guidance_opened_text = own.join("\n")
+        @guidance_editor = RaylibWidgets::TextEditor.new(@guidance_opened_text)
         @mode = Mode::EditGuidance
       end
 
@@ -863,13 +885,19 @@ module Burl
         # this branch would clear the line and save with the text unkept
         # (burl-support, S1).
         if @guidance_write_failed == GUIDANCE_NOT_SAVED_FROM_HOME
-          # Cleared, or the footer's save slot would go on saying
-          # "guidance not saved" about text that is gone.
-          @guidance_write_failed = nil
-          @mode = Mode::Tree
+          close_guidance_editor!
           return
         end
         return unless write_guidance!
+        @mode = Mode::Tree
+      end
+
+      # Out of the editor without a write, with its line cleared, or the
+      # footer's save slot would go on saying "guidance not saved" about
+      # text that is gone or kept elsewhere. Here because this file writes
+      # the mode and the line (`checks.burl-seams`).
+      def close_guidance_editor! : Nil
+        @guidance_write_failed = nil
         @mode = Mode::Tree
       end
 
@@ -880,10 +908,22 @@ module Burl
         @actions["save"].call
       end
 
-      # The write, shared by leaving and by Ctrl+S. False when no note is
-      # selected, so a caller knows nothing was written.
+      # The write, shared by leaving and by Ctrl+S, to the note the box was
+      # opened on. False when the editor was never opened on one, so a
+      # caller knows nothing was written.
       private def write_guidance! : Bool
-        return false unless id = @tree.selected_row.try(&.item.id)
+        return false unless sid = @guidance_note_sid
+        note = (found = @notes.resolve_stable_id(sid)) ? @notes.find(found) : nil
+        # Gone or archived since the box opened: nothing is written to it
+        # or to anything else, and the text is kept as an archived body's
+        # is (`#keep_refused_buffer!`). The leave goes, since no retry can
+        # write it; it used to be refused as "could not be written" on
+        # every leave, so the box could not be left.
+        if note.nil? || note.archived?
+          keep_unwritable_guidance!(note.nil? ? Recovered::Why::Deleted : Recovered::Why::Archived)
+          return true
+        end
+        id = note.id
         lines = @guidance_editor.text.split('\n')
         while lines.last?.try(&.blank?)
           lines.pop
@@ -956,6 +996,7 @@ module Burl
       # What stays here is only what belongs to the box: Escape, the
       # CONTEXT column's `[ hide ]`, and a press outside the box.
       private def update_edit_guidance : Nil
+        return if left_moved_guidance_box?
         if Raylib::KeyboardKey::Escape.pressed?
           # The body's order: extra carets go first, then the editor.
           if @guidance_editor.cursors.size > 1
@@ -966,30 +1007,7 @@ module Burl
           return
         end
         mx, my = Raylib.get_mouse_x, Raylib.get_mouse_y
-        if Raylib::MouseButton::Left.pressed?
-          # **The CONTEXT column's `[ hide ]`, and only that row.** This
-          # mode once read no press at all, so on a real display the
-          # button did nothing while the box was being edited; a scripted
-          # `toggle-guidance-box` dispatches by name and never came
-          # through here, which is why no scenario could see it. The
-          # section's other rows jump to an ancestor, which changes the
-          # selection, and `#write_guidance!` writes to whichever note is
-          # selected -- so a jump here would save this text under another
-          # note. The click-away below leaves first, which is safe.
-          if guidance_context_row_at(mx, my) == guidance_button_row
-            toggle_guidance_box!
-            return
-          end
-          # A press anywhere outside the box saves, leaves, and then does
-          # what was clicked (Paul, 2026-09-24, G2): what a press outside
-          # the body does while a note is being edited. The box's own bar
-          # is in the gutter, outside the box, and its press is a scroll.
-          unless guidance_at?(mx, my) || on_guidance_scrollbar?(mx, my)
-            leave_guidance_editor!
-            handle_click(mx, my)
-            return
-          end
-        end
+        return if Raylib::MouseButton::Left.pressed? && guidance_editor_press?(mx, my)
         update_editor_input(mx, my)
       end
 

@@ -996,6 +996,8 @@ module Burl
           say_refusal!(Footer::IMPORT_LINK_AWAY)
           return
         end
+        # Left first, as a click-away is (plan 285, GUIDEHIDESTRAND).
+        return unless guidance_editor_left?(arrival: true)
         @db_file_size.nil? ? arrive_cold_import_link!(url) : start_link_pull!(url)
       end
 

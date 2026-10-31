@@ -1,0 +1,7 @@
+# The control for guidance-click-away-refused-tree: the write is not
+# refused, so the press saves, leaves and selects "Second root note"
+# (row 5), and its note has no guidance shown.
+mode Tree
+selected 5
+row 5 title Second root note
+region_count body.guidance 0

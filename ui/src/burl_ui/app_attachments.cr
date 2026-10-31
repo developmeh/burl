@@ -1157,6 +1157,10 @@ module Burl
         return if attach_refused?(path)
         return unless id = @body_note_id
         return unless note = @notes.find(id)
+        # A drop lands in the body editor, so the guidance box is left
+        # first, and a refused leave keeps it and drops nothing (plan 285,
+        # GUIDEHIDESTRAND). It used to switch modes over the box's text.
+        return unless guidance_editor_left?(arrival: true)
 
         filename = File.basename(path)
         unless InlineDrops.usable_name?(filename)
