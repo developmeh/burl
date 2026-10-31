@@ -1151,6 +1151,15 @@ module Burl
       # column lists it), but the tag is skipped and the footer says
       # why. Refusing the attachment instead would punish the note for
       # the filesystem's filename.
+      # A drop's own line, unless the drop just kept guidance text and that
+      # line says where (GUIDEHIDESTRAND residual J1): the keep's line is the
+      # one with something to lose, so this one gives way for that frame.
+      private def drop_status!(text : String) : Nil
+        return if guidance_kept_this_frame?
+        @link_status = text
+        @link_status_frame = @frame
+      end
+
       def drop_file!(path : String) : Nil
         # Before anything is written: a drop is two writes, the attachment
         # and the tag in the body, and both must be refused together.
@@ -1164,8 +1173,7 @@ module Burl
 
         filename = File.basename(path)
         unless InlineDrops.usable_name?(filename)
-          @link_status = "could not embed \"#{filename}\" in the note"
-          @link_status_frame = @frame
+          drop_status!("could not embed \"#{filename}\" in the note")
           return
         end
 
@@ -1190,8 +1198,7 @@ module Burl
           # to say nothing: the drop "succeeds" with the existing bytes,
           # which is what re-dropping a file wants.
           last = ex.message.try(&.split('\n').last) || ""
-          @link_status = "could not attach \"#{filename}\": #{last}"
-          @link_status_frame = @frame
+          drop_status!("could not attach \"#{filename}\": #{last}")
           return
         end
 
@@ -1208,8 +1215,7 @@ module Burl
         @body_editor.insert_text(InlineDrops.image_tag(filename))
         flush_body_or_defer!
 
-        @link_status = Footer.attached_file(filename, note.title)
-        @link_status_frame = @frame
+        drop_status!(Footer.attached_file(filename, note.title))
         # Plan 418 slice 1b: last, so the offer opens over the edit the
         # drop just made, and its footer line follows this one.
         attached.try { |svg| offer_svg_pictures!(svg, path) }

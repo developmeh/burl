@@ -851,6 +851,7 @@ module Burl
           return
         end
         @guidance_write_failed = nil
+        @guidance_kept_at_quit = nil
         @guidance_shown_note = id
         @guidance_note_sid = note.stable_id
         @guidance_note_title = note.title
@@ -901,6 +902,21 @@ module Burl
         @mode = Mode::Tree
       end
 
+      # The quit keep's half of `#close_guidance_editor!`: its line goes,
+      # since the text is kept, and the mode stays as the frame showed it
+      # (GUIDEHIDESTRAND residual N2). A quit retried while a lock is held
+      # asks again, and `#write_guidance!` answers from this rather than
+      # keeping a second time (burl-support N1: one file per retry). It is
+      # the TEXT kept, not that a keep happened: frames run while the quit
+      # waits, the box still takes typing, and text typed after the keep
+      # is new text that has to be kept too (burl-support T1).
+      @guidance_kept_at_quit : String? = nil
+
+      def mark_guidance_kept_at_quit! : Nil
+        @guidance_write_failed = nil
+        @guidance_kept_at_quit = @guidance_editor.text
+      end
+
       # Ctrl+S in the box: write the guidance now and keep editing, then
       # save the file the way the body's Ctrl+S does.
       private def save_guidance_in_place! : Nil
@@ -911,8 +927,13 @@ module Burl
       # The write, shared by leaving and by Ctrl+S, to the note the box was
       # opened on. False when the editor was never opened on one, so a
       # caller knows nothing was written.
-      private def write_guidance! : Bool
+      #
+      # `at_quit`: the keep's write without its leave, as every quit keep
+      # is (`#keep_edits_for_quit`): the mode stays what the frame showed
+      # (GUIDEHIDESTRAND residual N2).
+      private def write_guidance!(at_quit : Bool = false) : Bool
         return false unless sid = @guidance_note_sid
+        return true if at_quit && @guidance_kept_at_quit == @guidance_editor.text
         note = (found = @notes.resolve_stable_id(sid)) ? @notes.find(found) : nil
         # Gone or archived since the box opened: nothing is written to it
         # or to anything else, and the text is kept as an archived body's
@@ -920,7 +941,7 @@ module Burl
         # write it; it used to be refused as "could not be written" on
         # every leave, so the box could not be left.
         if note.nil? || note.archived?
-          keep_unwritable_guidance!(note.nil? ? Recovered::Why::Deleted : Recovered::Why::Archived)
+          keep_unwritable_guidance!(note.nil? ? Recovered::Why::Deleted : Recovered::Why::Archived, close: !at_quit)
           return true
         end
         id = note.id

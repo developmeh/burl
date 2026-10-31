@@ -111,6 +111,10 @@ private def kept_on_arrival(app : Burl::UI::App, fork : Burl::Database, switches
     app.guidance_write_failed.should eq(Burl::UI::App::GUIDANCE_NOT_SAVED_FROM_HOME)
     yield
     app.guidance_write_failed.should be_nil
+    # J1 (GUIDEHIDESTRAND residuals): the footer still says where the
+    # text went -- the keep's own line, not the arrival's, in the frame
+    # the arrival happened.
+    app.footer_file_details.should eq(Burl::UI::Footer.from_home_unsaved(Burl::UI::Recovered.dir_for_footer))
     kept = Dir.exists?(folder) ? Dir.children(folder).map { |name| File.read(File.join(folder, name)) }.join : ""
     kept.should contain("loosened")
     kept.should contain("comes from home")
