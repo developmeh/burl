@@ -2143,6 +2143,35 @@ class Rules
       m.menu_overflow.empty?
     end
 
+    # The tree and the editor both end before the CONTEXT column starts,
+    # at every window size and divider position (Paul, note 919; plan
+    # 285, TREEOVERFLOW). Without it a narrow window drew the column
+    # over the tree's right edge and over the whole editor: at 500x300
+    # the editor was 1px wide at x 400, behind the column, and its caret
+    # and scrollbar drew on top of the column instead.
+    #
+    # The `context` region starts one pixel left of the column, where its
+    # rule is drawn (`App#kit_surface_rect`), hence the `+ 1`. The editor
+    # is checked only where one is declared, as `body` or `body.results`;
+    # the tree and the column are declared on every frame that has them.
+    tree_region = m.regions.find { |r| r.name == "tree" }
+    context_region = m.regions.find { |r| r.name == "context" }
+    if tree_region && context_region
+      column_x = context_region.bbox[0] + 1
+      tree_right = tree_region.bbox[0] + tree_region.bbox[2]
+      check "the tree ends before the CONTEXT column " \
+            "(tree right edge #{tree_right}, column at #{column_x})" do
+        tree_right <= column_x
+      end
+      if body_region = m.regions.find { |r| r.name == "body" || r.name == "body.results" }
+        body_right = body_region.bbox[0] + body_region.bbox[2]
+        check "the editor ends before the CONTEXT column " \
+              "(editor right edge #{body_right}, column at #{column_x})" do
+          body_right <= column_x
+        end
+      end
+    end
+
     # ...and the Tracing panel may not say it is on while it is saying
     # nothing is being sent (#563 S6b, ADR-0044 §7).
     #

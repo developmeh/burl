@@ -1,0 +1,5 @@
+# The divider drawn at 220 in a 570x300 window, grabbed there and dragged
+# to 210. If the press were offered only at the remembered 380, it would
+# miss, and the tree would stay at 220 (plan 285, TREEOVERFLOW).
+region tree 0 0 210 280
+mode Tree

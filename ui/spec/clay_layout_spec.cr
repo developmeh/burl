@@ -216,6 +216,27 @@ CONTEXT_WIDTH_CASES = [
   {1440, 100, 170},
 ]
 
+# `{window_w, requested, context_w, want}` for `Layout.tree_pane_width`,
+# gap 20 and editor minimum 90 spelled out as above. The ceiling is
+# `window_w - context_w - 130`.
+TREE_WIDTH_CASES = [
+  # Room to spare: the divider is drawn where it was dragged.
+  {800, 380, 220, 380},
+  {1280, 700, 220, 700},
+  # The boundary at 800 beside the default column: 800 - 220 - 130 = 450.
+  {800, 450, 220, 450},
+  {800, 451, 220, 450},
+  {800, 700, 220, 450},
+  # burl's narrowest window, where the column is at its 170 floor: the
+  # default 380 divider is drawn at the tree's own 200 minimum, and a
+  # 570px window beside the 220 column draws it at 220. These are the
+  # frames on note 919.
+  {500, 380, 170, 200},
+  {570, 380, 220, 220},
+  # Narrower than `MIN_WINDOW_WIDTH`: the 1px floor, not a negative width.
+  {1, 380, 170, 1},
+]
+
 describe Burl::UI::Layout do
   describe ".pane_row" do
     PANE_CASES.each do |(window_w, window_h, tree_pane_width)|
@@ -302,6 +323,40 @@ describe Burl::UI::Layout do
       panes = Burl::UI::Layout.pane_row(window_w: 500, content_h: 280,
         tree_pane_width: 200, divider_gap: 20, context_pane_w: 170)
       panes.body.w.should eq 90
+    end
+  end
+
+  describe ".tree_pane_width" do
+    TREE_WIDTH_CASES.each do |(window_w, requested, context_w, want)|
+      it "draws a divider at #{requested} as #{want} in a #{window_w}px window beside a #{context_w}px column" do
+        Burl::UI::Layout.tree_pane_width(
+          window_w: window_w, requested: requested, context_w: context_w,
+          divider_gap: 20, body_min: 90,
+        ).should eq want
+      end
+    end
+
+    it "keeps the tree and a 90px editor clear of the column at every window width" do
+      # The AC as the layout sees it (Paul, note 919): composed the way
+      # `App#apply_pane_row!` composes them, with the divider dragged to
+      # its 700 limit and the column at its 220 default, every width
+      # from burl's narrowest window up leaves the editor 90 or more,
+      # the gutter clear, and the tree at no less than its 200 minimum.
+      (500..1600).each do |window_w|
+        context_w = Burl::UI::Layout.context_pane_width(
+          window_w: window_w, requested: 220,
+          tree_min: 200, divider_gap: 20, body_min: 90, column_min: 170,
+        )
+        tree_w = Burl::UI::Layout.tree_pane_width(
+          window_w: window_w, requested: 700, context_w: context_w,
+          divider_gap: 20, body_min: 90,
+        )
+        panes = Burl::UI::Layout.pane_row(window_w: window_w, content_h: 280,
+          tree_pane_width: tree_w, divider_gap: 20, context_pane_w: context_w)
+        {window_w, panes.tree.w >= 200}.should eq({window_w, true})
+        {window_w, panes.body.w >= 90}.should eq({window_w, true})
+        {window_w, panes.body.x + panes.body.w + 20 <= panes.context.x}.should eq({window_w, true})
+      end
     end
   end
 

@@ -1,21 +1,21 @@
 # The armed question at 500x300 (#354). Two things this frame holds that
 # the default window cannot:
 #
-# - The tree pane is wider than the space left of the CONTEXT column,
-#   which is drawn over the tree from x 329 (TREEOVERFLOW on plan 285).
-#   The id is right-aligned at that visible edge instead of under it
-#   (coordinator ruling on Paul's option B, 2026-10-30): CONTEXT's
-#   inner edge is x 330, so the id ends at 324 and sits at x 315.
-# - The armed question is shortened to the width before the cut at 307,
-#   so it drops its trailing clause.
+# - The tree stops at x 200, where the body keeps its 90px minimum left
+#   of the CONTEXT column at 329 (`Layout.tree_pane_width`; Paul's
+#   option 2, plan 285 TREEOVERFLOW). The id is right-aligned at the
+#   tree's edge, so it ends at 190 and sits at x 181.
+# - The armed question is shortened to the width before the cut at 173,
+#   so it drops its trailing clause and cuts the title to `Welco..`.
+#   That is the price of the ruling: the editor is visible instead.
 mode Tree
 setting show_note_ids true
 rows 2
 selected 0
 row 0 rendered_as archive_armed
-row 0 text > Archive "Welcome"?
+row 0 text > Archive "Welco.."?
 row 0 id 1
-row 0 id_bbox 315 10 9 18
-row 0 title_clip 307
+row 0 id_bbox 181 10 9 18
+row 0 title_clip 173
 row 1 id 6
-row 1 id_bbox 315 32 9 18
+row 1 id_bbox 181 32 9 18

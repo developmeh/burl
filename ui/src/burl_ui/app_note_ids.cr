@@ -37,14 +37,13 @@ module Burl
       # edge, or nil when ids are off. Walked with `#pen_advance`, as the
       # gutter is, so the glyphs land on the pixel this says.
       #
-      # The visible edge is the panel's, or the CONTEXT column's left edge
-      # when the tree is wider than the space beside it: CONTEXT is drawn
-      # over the tree there, and an id under it could not be read
-      # (coordinator ruling on Paul's option B, 2026-10-30; the overflow
-      # is TREEOVERFLOW on plan 285).
+      # The visible edge is the panel's. The tree always stops at least
+      # 130px short of the CONTEXT column (`Layout.tree_pane_width`), so
+      # the column never covers an id; the render rules check on every
+      # frame that the tree ends before the column (plan 285, TREEOVERFLOW).
       private def note_id_pen_x(row, font_size : Int32) : Float32?
         return nil unless @settings.show_note_ids
-        edge = {PANEL_X + @panel_w, @context_pane_x}.min
+        edge = PANEL_X + @panel_w
         right = edge.to_f32 - NOTE_ID_RIGHT_INSET
         right - pen_advance(row.item.id.to_s, font_size)
       end
