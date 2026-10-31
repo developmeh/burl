@@ -14,6 +14,9 @@ description: >
   heading, a list and a checkbox, and this shard only reads what those
   mean together. A body goes in; its questions, and the line edits an
   answer makes, come out. burl's UI and MCP are adapters over it.
+  The second is the table (plan 1009): a GFM table read as rows of
+  source cells, with the line edit that setting a cell or adding a row
+  makes.
 
 license: MIT
 

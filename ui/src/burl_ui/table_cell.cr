@@ -1,5 +1,5 @@
 require "./markdown"
-require "./table_source"
+require "burl-md/table_source"
 
 module Burl
   module UI
@@ -159,7 +159,7 @@ module Burl
         lines = body.split('\n')
         line = lines[reference.line]?
         return nil unless line
-        TableSource.cell(line, reference.column)
+        BurlMd::TableSource.cell(line, reference.column)
       end
 
       # The one line of `body` that has to change to put `text` in the
@@ -172,7 +172,7 @@ module Burl
       # honest. `.apply` next door is the whole-body version, for specs
       # and for anything that has a string rather than a buffer.
       #
-      # `text` is escaped here (`TableSource.escape`) and stripped
+      # `text` is escaped here (`BurlMd::TableSource.escape`) and stripped
       # first: a bare `|` typed into a cell would end it early and shift
       # every column after it, and leading or trailing spaces are
       # something the parser discards anyway.
@@ -182,7 +182,7 @@ module Burl
         lines = body.split('\n')
         line = lines[reference.line]?
         return nil unless line
-        replaced = TableSource.replace(line, reference.column, TableSource.escape(text.strip))
+        replaced = BurlMd::TableSource.replace(line, reference.column, BurlMd::TableSource.escape(text.strip))
         return nil unless replaced
         {reference.line, replaced}
       end

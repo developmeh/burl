@@ -4,7 +4,7 @@ require "./app_structured_view"
 require "./body_display"
 require "./markdown"
 require "./source_align"
-require "./table_source"
+require "burl-md/table_source"
 
 module Burl
   module UI
@@ -701,7 +701,7 @@ module Burl
         source_cells = rows.map do |row|
           line = Markdown.table_row_line(row)
           text = line ? @md_source_lines[line - 1]? : nil
-          text ? TableSource.cell_count(text) : 0
+          text ? BurlMd::TableSource.cell_count(text) : 0
         end
 
         # Cell contents laid out once, before any width is decided --

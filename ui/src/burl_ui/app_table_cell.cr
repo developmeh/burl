@@ -74,7 +74,7 @@ module Burl
     #
     # Preserving a hand-aligned table's column padding when a cell grows
     # is #214 and is deliberately not attempted here -- see
-    # `TableSource.replace`.
+    # `BurlMd::TableSource.replace`.
     class App
       # How many of a note's table cells get a caret. See the file
       # header; this is `MAX_TODO_TOGGLES`' argument applied to a second
@@ -111,7 +111,7 @@ module Burl
       # which costs nothing and buys arrows, Home/End, selection,
       # backspace-into-the-middle and paste for free; the single-line
       # discipline is enforced at the two doors (`#table_cell_type_char`
-      # never inserts a newline, `TableSource.escape` folds one that
+      # never inserts a newline, `BurlMd::TableSource.escape` folds one that
       # arrives by paste), not by a second editor type.
       @table_cell_editor : RaylibWidgets::TextEditor?
       # The note the focus belongs to. Compared every frame, because a
@@ -542,7 +542,7 @@ module Burl
       # argument that method makes for the rename field and the find
       # box: this is a one-line field, and a `\n` inside it would be an
       # invisible character shifting every measurement after it. The
-      # newline fold in `TableSource.escape` is the second net under
+      # newline fold in `BurlMd::TableSource.escape` is the second net under
       # this one, for a paste that reaches the buffer some other way.
       private def paste_table_cell! : Nil
         editor = @table_cell_editor

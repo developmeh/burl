@@ -156,7 +156,7 @@ module Burl
         # with tens of thousands of them. A row is the only thing #213
         # has to map back, and a general `start_line` would be a field
         # every future caller could reach for without any of them having
-        # argued for the coupling. `Burl::UI::TableSource` does the
+        # argued for the coupling. `BurlMd::TableSource` does the
         # other half of the mapping -- line to characters -- with no
         # parser at all.
         getter table_row_line : Int32
