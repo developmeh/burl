@@ -13,6 +13,7 @@ burl-backend - headless CLI against a .burl notes database
 *burl-backend* *guidance* _PATH_ _NOTE_ (*show*|*accept*|*unaccept*|*stop*|*unstop*|*enable*|*disable*)++
 *burl-backend* *copies* _PATH_++
 *burl-backend* *forget* _PATH_ _COPY_ID_++
+*burl-backend* *audit-drains* _PATH_++
 *burl-backend* *stats* _PATH_++
 *burl-backend* *tasks* _PATH_ [_FILTER_...]++
 *burl-backend* *export* _PATH_ _NOTE_ [--depth=_N_|--depth=all]++
@@ -79,6 +80,16 @@ assistant: *burl-mcp*(1) offers no tool that merges or resolves.
 *forget* _PATH_ _COPY_ID_
 	Drop a copy from _PATH_'s history of past merges. Does not touch
 	the copy itself, and does not undo anything a past merge wrote.
+
+*audit-drains* _PATH_
+	For every merge _PATH_ has recorded, name the notes it deleted that
+	_PATH_ and the copy both still had. No correct merge deletes such a
+	note. Each is listed with whether its text is still kept and whether
+	it is in _PATH_ now. A merge whose trees have since been compacted
+	away is reported as one that cannot be checked, which is not the
+	same as clean. Opens _PATH_ read-only and changes nothing in it,
+	though SQLite may leave an empty _PATH_-wal and a _PATH_-shm beside it.
+	Exits *LOST* (3) when it finds a note that was, or may have been, lost.
 
 *stats* _PATH_
 	Print note and attachment counts, database size, and schema
@@ -252,6 +263,9 @@ fingerprint has been pinned.
 	*report* returns it when the merge would not be clean, *merge*
 	when it queued conflicts, and *conflicts* and *resolve* while any
 	remain queued.
+*3*
+	*audit-drains* found a note a past merge deleted that both sides
+	had, or one that may have been.
 
 # FILES
 

@@ -61,12 +61,51 @@ module Burl
 
       # One side's unmatched objects, and what has already been walked, so
       # nothing is expanded twice.
+      #
+      # Expanding an orphan puts its children among the orphans before
+      # anyone knows whether the orphan will pair up later. When it does,
+      # its children are compared again through its pending pair, so each
+      # child's orphan entry has to go: left in, an unchanged child is
+      # reported Removed (or Added) beside its real comparison, and a
+      # drain deletes it (BUG MERKLEORPHAN, plan 280). `#unorphan`,
+      # `#drop_subtree` and `paired` are how it goes.
       private class Pool
         getter store : Merkle
         getter orphans = {} of String => NoteObject
         getter expanded = Set(String).new
+        # Every stable id already compared with its other side, shared by
+        # both pools. A paired note is never an orphan again, whichever
+        # level it turns up at later.
+        getter paired : Set(String)
+        # The orphans by object hash, so a subtree both sides share can be
+        # found among them without parsing it.
+        @by_hash = {} of String => String
 
-        def initialize(@store : Merkle)
+        def initialize(@store : Merkle, @paired : Set(String))
+        end
+
+        def orphan!(object : NoteObject) : Bool
+          return false if @paired.includes?(object.stable_id) || @orphans.has_key?(object.stable_id)
+          @orphans[object.stable_id] = object
+          @by_hash[object.hash] = object.stable_id
+          true
+        end
+
+        def unorphan(stable_id : String) : NoteObject?
+          object = @orphans.delete(stable_id)
+          @by_hash.delete(object.hash) if object
+          object
+        end
+
+        # `hash` is identical on both sides, so nothing in it changed.
+        # Drops it from the orphans if expansion put it there, and its
+        # descendants that expansion put there below it. A note not
+        # expanded has no descendants among the orphans.
+        def drop_subtree(hash : String) : Nil
+          stable_id = @by_hash[hash]? || return
+          object = unorphan(stable_id).not_nil!
+          return unless @expanded.includes?(hash)
+          object.children.each { |child| drop_subtree(child) }
         end
 
         # Parse the objects at `hashes`, minus the ones the other side has
@@ -99,8 +138,9 @@ module Burl
         changes = [] of Change
         return changes if base_root == other_root
 
-        left = Pool.new(base)
-        right = Pool.new(other)
+        paired = Set(String).new
+        left = Pool.new(base, paired)
+        right = Pool.new(other, paired)
         pending = [{base.root_children(base_root), other.root_children(other_root)}]
 
         loop do
@@ -109,19 +149,20 @@ module Burl
           until pending.empty?
             base_hashes, other_hashes = pending.pop
             shared = base_hashes.to_set & other_hashes.to_set
+            shared.each do |hash|
+              left.drop_subtree(hash)
+              right.drop_subtree(hash)
+            end
             base_objects = left.objects(base_hashes, shared)
             other_objects = right.objects(other_hashes, shared)
             base_objects.each do |stable_id, base_object|
               if other_object = other_objects.delete(stable_id)
-                record(changes, base_object, other_object)
-                pending << {base_object.children, other_object.children}
-                left.expanded << base_object.hash
-                right.expanded << other_object.hash
+                pair(changes, pending, left, right, base_object, other_object)
               else
-                left.orphans[stable_id] = base_object
+                left.orphan!(base_object)
               end
             end
-            other_objects.each { |stable_id, object| right.orphans[stable_id] = object }
+            other_objects.each_value { |object| right.orphan!(object) }
           end
 
           # Phase 2: a note whose parent changed is unmatched on both
@@ -131,12 +172,7 @@ module Burl
           matched = left.orphans.keys.to_set & right.orphans.keys.to_set
           if !matched.empty?
             matched.each do |stable_id|
-              base_object = left.orphans.delete(stable_id).not_nil!
-              other_object = right.orphans.delete(stable_id).not_nil!
-              record(changes, base_object, other_object)
-              pending << {base_object.children, other_object.children}
-              left.expanded << base_object.hash
-              right.expanded << other_object.hash
+              pair(changes, pending, left, right, left.orphans[stable_id], right.orphans[stable_id])
             end
             next
           end
@@ -166,13 +202,42 @@ module Burl
           next if pool.expanded.includes?(object.hash)
           pool.expanded << object.hash
           object.children.each do |child_hash|
-            child = pool.store.note_object(child_hash)
-            next if pool.orphans.has_key?(child.stable_id)
-            pool.orphans[child.stable_id] = child
-            grew = true
+            grew = true if pool.orphan!(pool.store.note_object(child_hash))
           end
         end
         grew
+      end
+
+      # A note offered for pairing a second time. `#between_roots` cannot
+      # finish when that happens, so it stops here instead.
+      class NoProgress < Merkle::Error
+      end
+
+      # The same note found on both sides: compare it, queue its children,
+      # and take it out of both sides' orphans for good.
+      #
+      # This is also why `#between_roots` terminates. Its loop goes round
+      # again only after a pass that paired a note or expanded an object.
+      # `expanded` admits each object once, and this admits each stable id
+      # once, so there are at most as many passes as notes and objects.
+      # A note offered twice raises `NoProgress` rather than looping: one
+      # missing `#unorphan` call made phase 2 pair the same note forever
+      # and grow without bound (27 GB in 80 s, measured 2026-10-31). A
+      # drain that raises here rolls back with nothing applied
+      # (`Import.apply!`'s ROLLBACK).
+      private def self.pair(changes : Array(Change), pending : Array({Array(String), Array(String)}),
+                            left : Pool, right : Pool,
+                            base_object : NoteObject, other_object : NoteObject) : Nil
+        unless left.paired.add?(base_object.stable_id)
+          raise NoProgress.new("note #{base_object.stable_id} was offered for pairing twice; " \
+                               "the tree comparison stopped rather than loop")
+        end
+        left.unorphan(base_object.stable_id)
+        right.unorphan(other_object.stable_id)
+        record(changes, base_object, other_object)
+        pending << {base_object.children, other_object.children}
+        left.expanded << base_object.hash
+        right.expanded << other_object.hash
       end
 
       private def self.record(changes : Array(Change), base : NoteObject, other : NoteObject) : Nil

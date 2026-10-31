@@ -216,6 +216,48 @@ since the first.
 Draining a copy that has not moved is a friendly non-event — the picker
 stays open and says which import consumed it and when.
 
+## Checking whether an earlier drain lost notes
+
+Suppose that on the laptop you made a new note, *Archive*, and moved
+*Plan* under it, and *Plan* had children. Before this was fixed, draining
+the laptop's file deleted every note under *Plan* at home, though home
+and the laptop both still had them. The same happened in the other
+direction, and through `burl-backend merge` and a `burl serve` upload
+as well as the menu.
+
+`burl-backend audit-drains` looks back over every drain your notebook
+has recorded and names the notes lost that way:
+
+    burl-backend audit-drains notes.burl
+
+It opens the notebook read-only and changes nothing. Each drain gets one
+line, and each lost note gets a line under its drain:
+
+    drain 3c39dc3d  2026-10-31T07:38:11.927Z  copy ac7da1a0db13…  lost 3 note(s)
+      01a190e50a2471d9868bd8954fbe2181  "Plan"  text kept in the tree before the drain; not in the notebook now
+    drain ed5b0e81  2026-09-12T18:32:02.436Z  copy (none)  cannot be checked: the pre-import, copy and merged trees are no longer kept
+
+To find a lost note, the audit compares three versions of the notebook
+that every drain keeps: yours just before the drain, the copy's, and
+yours just after. A note in the first two and missing from the third
+was deleted by the drain, and no correct drain deletes a note both
+sides had. "Text kept" means burl still holds that note's text in the
+version from before the drain.
+
+burl clears old versions out when it compacts a notebook, so in time a
+drain's versions are gone. Such a drain is reported as **cannot be
+checked**. That is not a clean result: it means nothing can be said
+about that drain either way. When only the version from just after the
+drain is gone, the audit still lists the notes both sides had that are
+missing from the notebook now. Some of those may have been deleted on
+purpose later, so the line says "deleted by the drain or since".
+
+The last line counts the drains in each state. The command exits `3`
+when it finds a note that was, or may have been, lost, and `0`
+otherwise. A "may have" drain gives `3` too, and an ordinary delete
+made after it is enough to cause one: a note you deleted yourself, or
+one a later drain's copy deleted. Read the lines before acting on it.
+
 ## What this cannot do yet
 
 Named here rather than left to be discovered:
@@ -266,7 +308,7 @@ like, then import.
 ## Driving it without the UI
 
 The whole flow is scriptable, which is how the screenshots above are
-produced. `burl-backend` is the headless end of it — six verbs over the
+produced. `burl-backend` is the headless end of it — seven verbs over the
 same engine the menu drives, with no display and nothing to click:
 
     burl-backend report notes.burl travel.burl  # what a drain would do, writing nothing
@@ -275,6 +317,7 @@ same engine the menu drives, with no display and nothing to click:
     burl-backend resolve notes.burl 17 theirs   # retire one row
     burl-backend copies notes.burl              # copies this database has published
     burl-backend forget notes.burl COPY_ID      # release its pin, permanently
+    burl-backend audit-drains notes.burl        # notes an earlier drain lost, writing nothing
 
 **The exit code is the interface**, not the output: `0` when nothing is
 waiting, `1` when a precondition refused (nothing was written, and the
