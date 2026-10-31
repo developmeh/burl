@@ -229,6 +229,11 @@ module Burl
           end
         end
         write_from_home(fork, ids[selection.note.id], selection.note.stable_id, from_home) if from_home
+        # Every fork says which note it was forked from, so the drain home
+        # can name it and place it (`Import`, plan 412 F2).
+        WriteTransaction.open(fork.db) do |conn|
+          FileSettings.new(fork.db, Merkle.new(conn)).set!("fork_of", selection.note.stable_id, on: conn)
+        end
 
         unless selection.linked.empty?
           fork_notes = Notes.new(fork.db)

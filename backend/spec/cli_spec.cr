@@ -623,6 +623,8 @@ describe Burl::CLI do
         run.stdout.should contain(copy_id)
         run.stdout.should contain("never drained")
         run.stdout.should contain("cannot free")
+        # A Save As copy is the whole notebook, not a fork of one note.
+        run.stdout.should_not contain("fork of")
       end
     end
 
@@ -723,6 +725,94 @@ describe Burl::CLI do
         run.status.should eq(1)
         run.stderr.should contain("no published copy")
         run.stderr.should contain("burl-backend copies")
+      end
+    end
+
+    # Plan 412 F2, Paul's ruling on item 2 ("Command line only"): a fork's
+    # line names the note it was forked from, so a record whose file never
+    # came back can be told apart and forgotten from here.
+    describe "a fork's record" do
+      # Renamed at home after the fork, so home's title and the fork's
+      # differ and the line can only be naming it from home.
+      it "names the note the fork was forked from, as home calls it now" do
+        with_scratch_path do |home_path|
+          with_scratch_path do |fork_path|
+            home = Burl::Database.create(home_path)
+            begin
+              notes = Burl::Notes.new(home.db)
+              plan = notes.create(nil, "Plan", body: "plan line")
+              home.save
+              Burl::Fork.write!(home, plan.id, fork_path)
+              notes.rename(plan.id, "Plan, renamed at home")
+              home.save
+            ensure
+              home.close
+            end
+            stdout = cli("copies", home_path).stdout
+            stdout.should contain(%(fork of "Plan, renamed at home"))
+            stdout.should_not contain("not in this notebook now")
+          end
+        end
+      end
+
+      it "names it from the fork, and says so, when home no longer has the note" do
+        with_scratch_path do |home_path|
+          with_scratch_path do |fork_path|
+            home = Burl::Database.create(home_path)
+            begin
+              notes = Burl::Notes.new(home.db)
+              plan = notes.create(nil, "Plan", body: "plan line")
+              home.save
+              Burl::Fork.write!(home, plan.id, fork_path)
+              notes.delete(plan.id)
+              home.save
+            ensure
+              home.close
+            end
+            cli("copies", home_path).stdout.should contain(%(fork of "Plan" (not in this notebook now)))
+          end
+        end
+      end
+
+      # burl-support on 15bb800c: a drain moves home's pin to the tree it
+      # read, so the tree the fork was written as is held by nothing, and
+      # `compact!` frees it. The record still names its fork, read off
+      # the pin. The fork also moved Plan under a note of its own and home
+      # deleted Plan, so the name comes from deep in the pinned tree.
+      it "still names a drained fork after compaction, from the tree its pin holds" do
+        with_scratch_path do |home_path|
+          with_scratch_path do |fork_path|
+            home = Burl::Database.create(home_path)
+            begin
+              notes = Burl::Notes.new(home.db)
+              plan = notes.create(nil, "Plan", body: "plan line")
+              home.save
+              written = Burl::Fork.write!(home, plan.id, fork_path)
+
+              fork = Burl::Database.open(fork_path)
+              begin
+                fork_notes = Burl::Notes.new(fork.db)
+                folder = fork_notes.create(nil, "Fork's own folder", body: "made in the fork")
+                fork_plan = fork_notes.all.find! { |n| n.title == "Plan" }
+                fork_notes.move(fork_plan.id, folder.id, fork_notes.next_sort_key(folder.id))
+                fork.save
+              ensure
+                fork.close
+              end
+              notes.delete(plan.id)
+              home.save
+              home.import_from!(fork_path)
+              home.save
+              home.compact!(history_keep: 0, history_max_age_days: 0, checkpoint_dense_hours: 0,
+                checkpoint_daily_keep_days: 0, checkpoint_monthly_keep_days: 0, consumed_keep_days: 0)
+              # The fixture fired: the tree the fork was written as is gone.
+              home.db.query_one?("SELECT 1 FROM objects WHERE hash = :h", Burl::Merkle.bin(written.root), as: Int64).should be_nil
+            ensure
+              home.close
+            end
+            cli("copies", home_path).stdout.should contain(%(fork of "Plan" (not in this notebook now)))
+          end
+        end
       end
     end
   end
