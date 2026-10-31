@@ -268,3 +268,62 @@ describe "File > Export off the frame (plan 196 S3)" do
     end
   end
 end
+
+# Plan 285 Backlog, "a read-only `Database` open", its "Not done"
+# sentence (EXPORTRO). The stripped export's reader was opened read-write
+# with `query_only` off, for `VACUUM INTO`, so a write through that one
+# handle would have committed into the notebook the frame is editing.
+# SQLite refuses every write on a READONLY connection and still runs
+# `VACUUM INTO`, which writes only the new file (measured on 3.53.3).
+private def with_stripped_request(&)
+  with_test_dir do |dir|
+    db = Burl::Database.create(File.join(dir, "book.burl"))
+    begin
+      Burl::Notes.new(db.db).create(nil, "Kept", "a line")
+      db.save
+      request = Burl::UI::App::ExportRequest.new(Burl::UI::App::BrowsePurpose::ExportStripped,
+        File.join(dir, "book-light.burl"), db.path, false, nil, nil)
+      yield db, request, dir
+    ensure
+      db.close
+    end
+  end
+end
+
+describe "the stripped export's reader (plan 285, EXPORTRO)" do
+  it "refuses an INSERT, and leaves the notebook's -wal as it was" do
+    with_stripped_request do |db, request, _|
+      wal = "#{db.path}-wal"
+      before = File.exists?(wal) ? File.read(wal).to_slice.dup : nil
+      reader = Burl::UI::App.open_export_reader(request)
+      begin
+        expect_raises(SQLite3::Exception, "attempt to write a readonly database") do
+          reader.db.exec("INSERT INTO notes (title, body, sort_key, stable_id, format) " \
+                         "VALUES ('Written', '', 'z', 'deadbeefdeadbeefdeadbeefdeadbeef', 'markdown')")
+        end
+      ensure
+        reader.close
+      end
+      (File.exists?(wal) ? File.read(wal).to_slice : nil).should eq(before)
+      db.db.scalar("SELECT COUNT(*) FROM notes WHERE title = 'Written'").should eq(0)
+    end
+  end
+
+  # The control for the refusal above: the same reader still does the one
+  # thing it is opened for, and the file is the one a read-write reader
+  # writes, byte for byte.
+  it "still writes the stripped export, the same file a read-write reader writes" do
+    with_stripped_request do |db, request, dir|
+      outcome = Burl::UI::App.export_off_frame(request)
+      outcome.failure.should be_nil
+      reference = File.join(dir, "reference-light.burl")
+      writable = Burl::Database.open_reader(db.path, query_only: false)
+      begin
+        writable.publish_stripped_snapshot_to(reference)
+      ensure
+        writable.close
+      end
+      File.read(request.path).to_slice.should eq(File.read(reference).to_slice)
+    end
+  end
+end
