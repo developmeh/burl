@@ -635,7 +635,27 @@ module Burl
         Guidance.warn_superseded_once(hash)
         return nil
       end
+      # A note object in our own tag that does not parse draws no guidance
+      # either (plan 280, lane-openbad; Paul 2026-10-31, "Open it; refuse
+      # the note"). The note itself still draws from its rows and the
+      # footer names it; `#cascade` reports its rows as unreadable rather
+      # than skipping them, as it does for rows with no object.
+      if reason = @merkle.unreadable_note_reason(hash)
+        Guidance.warn_unreadable_once(hash, reason)
+        return nil
+      end
       @merkle.note_guidance(hash)
+    end
+
+    # Once per object, on `.warn_superseded_once`'s reason: the frame asks
+    # every frame. Per hash rather than once per process, because two
+    # damaged notes are two things to repair.
+    @@warned_unreadable = Set(String).new
+
+    def self.warn_unreadable_once(hash : String, reason : String, io : IO = STDERR) : Bool
+      return false unless @@warned_unreadable.add?(hash)
+      io.puts "burl: note object #{hash[0, 12]}... cannot be read, so its guidance is not shown: #{reason}"
+      true
     end
 
     # Said once per process, not once per frame.

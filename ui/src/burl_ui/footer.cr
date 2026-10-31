@@ -516,6 +516,16 @@ module Burl
         %(archived "#{title}")
       end
 
+      # `note 1 "Welcome" is stored in a form this burl cannot read`, while
+      # that note is selected and its stored object does not parse (plan
+      # 280, lane-openbad). Paul's words, kept 2026-10-31 and drawn as
+      # frame A on REVIEW note 989; the parse's own reason goes to stderr.
+      # The title as `inspect` spells it, so a quote or a newline in it
+      # cannot break the footer's one line (burl-support's break pass).
+      def self.unreadable_note(id : Int64, title : String) : String
+        %(note #{id} #{title.inspect} is stored in a form this burl cannot read)
+      end
+
       # `un-archived "Q3 notes"` (#538).
       #
       # What an undo of the archive gesture says, and it claims nothing

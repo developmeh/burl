@@ -6556,6 +6556,15 @@ settings-guidance-off	settings,disable-guidance
 # `#object_for` parses the note object before it looks for a guidance
 # edge, which is where it died.
 read-only-footer	down
+
+# --- Plan 280 (lane-openbad): a note burl cannot read --------------
+#
+# Note 1's live object is in this build's tag and does not parse. Paul
+# ruled (2026-10-31) that the notebook opens and only that note is
+# refused: its text from its rows, no guidance, and the footer line in
+# frame A of REVIEW note 989. Before the fix the frame never came: the
+# guidance read raised on frame one.
+note-unreadable	expand-all
 # The refusal flash. `rename-commit` is a write, `WriteTransaction`
 # refuses it, and the footer says what just happened for a second. The
 # rescue that catches it is in `ui.cr` **twice** -- the frame loop and

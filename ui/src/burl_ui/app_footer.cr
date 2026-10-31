@@ -321,7 +321,7 @@ module Burl
       # wrongly. `Footer` argues the placement at length.
       def footer_file_details : String
         drag_status_text || live_refusal_text || remark_act_hover_text || citation_hover_text || embed_follow_hover_text || unreadable_text || held_notice_text || serve_notice_text || serving_status_text || link_status_text ||
-          spans_unreadable_text || tracing_notice_text || external_change_text || Footer.file_details(
+          spans_unreadable_text || tracing_notice_text || external_change_text || unreadable_note_text || Footer.file_details(
           file_zone_size ? File.basename(@db.path) : nil, file_zone_size, @note_count,
           @queued_conflicts, @queued_write_conflicts, @remarked_lines, seen_footer_text)
       end
@@ -335,8 +335,45 @@ module Burl
       # The zone is showing a refused write (plan 185, frame R7): the text
       # it shows is the live status, and that status is the last refusal.
       def footer_file_error? : Bool
+        shown = footer_file_details
+        return true if (note_line = unreadable_note_text) && shown == note_line
         refusal = link_status_refusal || return false
-        link_status_text == refusal && footer_file_details == refusal
+        link_status_text == refusal && shown == refusal
+      end
+
+      # The selected note's refusal (plan 280, lane-openbad; Paul,
+      # 2026-10-31: "Open it; refuse the note", then frame A of REVIEW
+      # note 989): its stored object does not parse, so its guidance is not
+      # shown, while its text still draws from its rows.
+      #
+      # Last in the chain, just ahead of the file line it takes the place
+      # of in frame A: every notice and transient status wins its frames
+      # and the line comes back after (burl-support's break pass -- ahead
+      # of them, it hid the held and serving notices, the pairing code and
+      # every status for as long as the note stayed selected). No expiry,
+      # on `unreadable_text`'s rule: a state true of the screen while it
+      # lasts. It goes when the selection moves off the note, or when a
+      # write re-mints the note's object from its rows -- an edit, and also
+      # a rename, move, archive, icon or format change, or any change below
+      # the note, since its object hashes its children's.
+      #
+      # Keyed on the note's live hash, not `observed_version`, which stays
+      # put for this connection's own writes, so the person's own repairing
+      # edit would have left the line up. One indexed lookup a frame, and
+      # the parse only when the hash moves.
+      @unreadable_note_key : {Int64, String}? = nil
+      @unreadable_note_line : String? = nil
+
+      private def unreadable_note_text : String?
+        id = @tree.selected_row.try(&.item.id) || return nil
+        hash = @db.merkle.hash_of(id) || return nil
+        key = {id, hash}
+        unless key == @unreadable_note_key
+          @unreadable_note_key = key
+          reason = @db.merkle.unreadable_note_reason(hash)
+          @unreadable_note_line = reason && @notes.find(id).try { |note| Footer.unreadable_note(id, note.title) }
+        end
+        @unreadable_note_line
       end
 
       # A refused write, while it is still the live status: ahead of the
