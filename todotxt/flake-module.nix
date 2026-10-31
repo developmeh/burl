@@ -13,8 +13,9 @@
 # which is precisely one of the couplings #280 took this file out of.
 { ... }:
 {
-  perSystem = { pkgs, lib, ... }:
+  perSystem = { config, pkgs, lib, ... }:
     let
+      specBinary = import ../nix/spec-binary.nix { inherit pkgs lib; };
       # **This shard's version comes from its own `shard.yml`, and it is
       # the one derivation here that does not take `burlVersion`.**
       #
@@ -82,15 +83,16 @@
         '';
       };
 
-      checks.todotxt-spec = pkgs.stdenv.mkDerivation {
+      # Compiled once and also run under kcov by checks.burl-coverage
+      # (nix/spec-binary.nix).
+      packages.todotxt-spec-binary = specBinary.mkSpecBinary {
+        dir = "todotxt";
+        src = specBinary.suiteSrc { dir = "todotxt"; files = [ "src" "spec" "shard.yml" ]; };
+      };
+      checks.todotxt-spec = specBinary.mkSpecCheck {
         name = "todotxt-spec";
-        src = ./.;
-        nativeBuildInputs = [ pkgs.crystal ];
-        buildPhase = ''
-          export HOME=$TMPDIR
-          crystal spec --no-color
-        '';
-        installPhase = "touch $out";
+        dir = "todotxt";
+        bin = config.packages.todotxt-spec-binary;
       };
 
       # CONFORMANCE.md's citations, checked (ticket #281).

@@ -217,9 +217,22 @@ check:
     echo " \`just format-check\`, about a second each)"
     echo
 
+    # The limit on this box is memory, not cores. Before the CHECKMEM fixes,
+    # quiet-box full checks measured, by max-jobs: 14 (nix.conf) 1762 s and
+    # 28.5 GiB peak used; 4: 1733 s, 21.1 GiB; 2: 2127 s, 16.7 GiB (plan
+    # 281, 2026-10-30). So the default is 4. BURL_CHECK_JOBS overrides it,
+    # and set but empty leaves nix's own setting. BURL_CHECK_CORES, when
+    # set, is passed as --cores.
+    jobs="${BURL_CHECK_JOBS-4}"
+    cores="${BURL_CHECK_CORES-}"
+    limits=()
+    [ -n "$jobs" ] && limits+=(--max-jobs "$jobs")
+    [ -n "$cores" ] && limits+=(--cores "$cores")
+    echo "limits: ${limits[*]:-none, so nix.conf max-jobs and cores}"
+
     # No pipe. The status below is nix's; with `| tee` it would be
     # tee's, which is 0 essentially always.
-    nix flake check --keep-going --print-build-logs >"$log" 2>&1
+    nix flake check --keep-going --print-build-logs "${limits[@]}" >"$log" 2>&1
     status=$?
 
     if [ "$status" -ne 0 ]; then
