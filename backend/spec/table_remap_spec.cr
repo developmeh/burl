@@ -85,6 +85,18 @@ private def trm_add(db : Burl::Database, blocks : Burl::Blocks, cells : Array(St
   blocks.insert(note.id, ins.text, after: lines[ins.after].ordinal, before: lines[ins.after + 1]?.try(&.ordinal))
 end
 
+# Adds a column named *name* at the end of every line of the table, as a
+# hand edit would: the header gains the name, the delimiter `---`, and
+# each row an empty cell.
+private def trm_add_column(db : Burl::Database, blocks : Burl::Blocks, name : String)
+  table = trm_table(db)
+  lines = blocks.of(trm_note(db).id)
+  (table.line..table.last_line).each do |i|
+    cell = i == table.line ? name : (i == table.line + 1 ? "---" : "")
+    blocks.set_text(lines[i].stable_id, "#{lines[i].text} #{cell} |")
+  end
+end
+
 # The table's lines, header to last row, as the note now reads.
 private def trm_lines(db : Burl::Database) : Array(String)
   table = trm_table(db)
@@ -284,9 +296,11 @@ describe "a table's columns moved on one copy (plan 1009, TABLE-REMAP)" do
     end
   end
 
-  it "queues the header and moves no row when the copies moved the columns differently (residual)" do
+  # Plan 1009, TABLE-REMAP-GUARD: a move that meets another change to the
+  # columns on the other copy, merged by column identity (burl-coordinator's
+  # ruling, 2026-11-01; the probe's G1-G4).
+  it "keeps home's column order when the copies moved the columns differently, puts the copy's rows into it, and says so (G1)" do
     trm_fork do |home, cp|
-      header_sid = Burl::Blocks.new(home.db).of(trm_note(home).id)[2].stable_id
       trm_copy(cp) do |c, b|
         trm_swap(c, b, 2, 3)
         trm_add(c, b, ["boards", "open", "2026-11-21", "lane-brd"])
@@ -294,12 +308,107 @@ describe "a table's columns moved on one copy (plan 1009, TABLE-REMAP)" do
       trm_swap(home, Burl::Blocks.new(home.db), 1, 2)
       home.save
 
+      # The preview says so with #357's row, before anything is written.
+      home.import_report(cp).blocks.map(&.kind).should contain("declined")
       result = home.import_from!(cp)
-      Burl::Conflicts.pending(home).map(&.block_stable_id).should contain(header_sid)
-      # Neither order is the table's yet, so the copy's row arrives as
-      # the copy wrote it.
-      trm_lines(home).last.should eq("| boards | open | 2026-11-21 | lane-brd |")
-      result.conflict_count.should be > 0
+      result.conflict_count.should eq(0)
+      result.reorders_declined.should eq(1)
+      trm_lines(home).should eq([
+        "| Version | Owner | Status | Due |",
+        "| --- | --- | --- | --- |",
+        "| v1.69.0 | burl-fb | open | 2026-11-07 |",
+        "| v1.68.1 | Paul | done | 2026-11-01 |",
+        "| tables | lane-tbl | open | 2026-11-14 |",
+        "| boards | lane-brd | open | 2026-11-21 |",
+      ])
+      trm_coherent(home)
+    end
+  end
+
+  it "counts a note once when it declined both the copy's column order and its line order" do
+    trm_fork do |home, cp|
+      trm_copy(cp) do |c, b|
+        trm_swap(c, b, 2, 3)
+        lines = b.of(trm_note(c).id)
+        b.reorder(lines[6].stable_id, after: lines[3].ordinal, before: lines[4].ordinal)
+      end
+      home_blocks = Burl::Blocks.new(home.db)
+      trm_swap(home, home_blocks, 1, 2)
+      lines = home_blocks.of(trm_note(home).id)
+      home_blocks.reorder(lines[4].stable_id, after: lines[6].ordinal, before: lines[7].ordinal)
+      home.save
+
+      home.import_from!(cp).reorders_declined.should eq(1)
+      trm_coherent(home)
+    end
+  end
+
+  it "leaves a row as written when one copy added a column and nothing moved" do
+    # The control that no move means no layout: the line merge's ragged
+    # row stands, byte for byte, as it did before TABLE-REMAP.
+    trm_fork do |home, cp|
+      trm_copy(cp) { |c, b| trm_add_column(c, b, "Notes") }
+      trm_add(home, Burl::Blocks.new(home.db), ["boards", "open", "lane-brd", "2026-11-21"])
+      home.save
+
+      home.import_from!(cp).conflict_count.should eq(0)
+      trm_lines(home)[0].should eq("| Version | Status | Owner | Due | Notes |")
+      trm_lines(home).last.should eq("| boards | open | lane-brd | 2026-11-21 |")
+      trm_coherent(home)
+    end
+  end
+
+  it "merges a column home added with the copy's move, every row under its names (G2)" do
+    trm_fork do |home, cp|
+      trm_copy(cp) { |c, b| trm_swap(c, b, 2, 3) }
+      home_blocks = Burl::Blocks.new(home.db)
+      trm_add_column(home, home_blocks, "Notes")
+      trm_add(home, home_blocks, ["boards", "open", "lane-brd", "2026-11-21", "n"])
+      home.save
+
+      home.import_from!(cp).conflict_count.should eq(0)
+      trm_lines(home).should eq([
+        "| Version | Status | Due | Owner | Notes |",
+        "| --- | --- | --- | --- | --- |",
+        "| v1.69.0 | open | 2026-11-07 | burl-fb |  |",
+        "| v1.68.1 | done | 2026-11-01 | Paul |  |",
+        "| tables | open | 2026-11-14 | lane-tbl |  |",
+        "| boards | open | 2026-11-21 | lane-brd | n |",
+      ])
+      trm_coherent(home)
+    end
+  end
+
+  it "merges a column the copy added with home's move, every row under its names (G3)" do
+    trm_fork do |home, cp|
+      trm_copy(cp) do |c, b|
+        trm_add_column(c, b, "Notes")
+        trm_add(c, b, ["boards", "open", "lane-brd", "2026-11-21", "n"])
+      end
+      trm_swap(home, Burl::Blocks.new(home.db), 2, 3)
+      home.save
+
+      home.import_from!(cp).conflict_count.should eq(0)
+      trm_lines(home)[0].should eq("| Version | Status | Due | Owner | Notes |")
+      trm_lines(home)[2].should eq("| v1.69.0 | open | 2026-11-07 | burl-fb |  |")
+      trm_lines(home).last.should eq("| boards | open | 2026-11-21 | lane-brd | n |")
+      trm_coherent(home)
+    end
+  end
+
+  it "keeps a column home renamed in place under its new name through the copy's move (G4)" do
+    trm_fork do |home, cp|
+      trm_copy(cp) { |c, b| trm_swap(c, b, 2, 3) }
+      home_blocks = Burl::Blocks.new(home.db)
+      header = home_blocks.of(trm_note(home).id)[2]
+      home_blocks.set_text(header.stable_id, "| Version | Status | Owned by | Due |")
+      trm_add(home, home_blocks, ["boards", "open", "lane-brd", "2026-11-21"])
+      home.save
+
+      home.import_from!(cp).conflict_count.should eq(0)
+      trm_lines(home)[0].should eq("| Version | Status | Due | Owned by |")
+      trm_says(home)["boards"]["Owned by"].should eq("lane-brd")
+      trm_says(home)["v1.69.0"]["Owned by"].should eq("burl-fb")
       trm_coherent(home)
     end
   end
@@ -330,47 +439,25 @@ describe "a table's columns moved on one copy (plan 1009, TABLE-REMAP)" do
     end
   end
 
-  # The residuals: tables `TableRemap` leaves to the line merge, where a
-  # row home added still lands in the old order under the copy's new
-  # header (probe C3's misalignment). Each pins today's outcome, so a
-  # change that remaps one shows up here, and column drag must refuse or
-  # warn wherever one applies (plan 1009, slice 11).
-  it "leaves a row in the old order when the move also added a column (residual)" do
+  # The residuals: tables `TableRemap` leaves to the line merge, where
+  # column identity cannot say which cell goes where, so a row can still
+  # land in the old order under a moved header (probe C3's misalignment).
+  # Each pins today's outcome, so a change that lays one out shows up
+  # here. What the import should do with a removed column, or one renamed
+  # by the copy that moved, is Paul's question on plan 1009, and column
+  # drag waits on it (slice 11).
+  it "puts a row home added under its names when the copy's move also added a column" do
     trm_fork do |home, cp|
       trm_copy(cp) do |c, b|
         trm_swap(c, b, 2, 3)
-        table = trm_table(c)
-        lines = b.of(trm_note(c).id)
-        (table.line..table.last_line).each do |i|
-          cell = i == table.line ? "Notes" : (i == table.line + 1 ? "---" : "")
-          b.set_text(lines[i].stable_id, "#{lines[i].text} #{cell} |")
-        end
+        trm_add_column(c, b, "Notes")
       end
       trm_add(home, Burl::Blocks.new(home.db), ["boards", "open", "lane-brd", "2026-11-21"])
       home.save
 
       home.import_from!(cp).conflict_count.should eq(0)
       trm_lines(home)[0].should eq("| Version | Status | Due | Owner | Notes |")
-      trm_lines(home).last.should eq("| boards | open | lane-brd | 2026-11-21 |")
-      trm_coherent(home)
-    end
-  end
-
-  it "leaves a row in the old order when the other copy added a column (residual)" do
-    trm_fork do |home, cp|
-      trm_copy(cp) { |c, b| trm_swap(c, b, 2, 3) }
-      home_blocks = Burl::Blocks.new(home.db)
-      table = trm_table(home)
-      lines = home_blocks.of(trm_note(home).id)
-      (table.line..table.last_line).each do |i|
-        cell = i == table.line ? "Notes" : (i == table.line + 1 ? "---" : "")
-        home_blocks.set_text(lines[i].stable_id, "#{lines[i].text} #{cell} |")
-      end
-      trm_add(home, home_blocks, ["boards", "open", "lane-brd", "2026-11-21", ""])
-      home.save
-
-      home.import_from!(cp)
-      trm_lines(home).last.should eq("| boards | open | lane-brd | 2026-11-21 |  |")
+      trm_lines(home).last.should eq("| boards | open | 2026-11-21 | lane-brd |  |")
       trm_coherent(home)
     end
   end
@@ -391,6 +478,25 @@ describe "a table's columns moved on one copy (plan 1009, TABLE-REMAP)" do
       home.import_from!(cp).conflict_count.should eq(0)
       trm_lines(home)[0].should eq("| Version | Due | Owner |")
       trm_lines(home).last.should eq("| boards | open | lane-brd | 2026-11-21 |")
+      trm_coherent(home)
+    end
+  end
+
+  it "leaves a row as home wrote it when home removed a column while the copy moved them (residual)" do
+    trm_fork do |home, cp|
+      trm_copy(cp) { |c, b| trm_swap(c, b, 2, 3) }
+      home_blocks = Burl::Blocks.new(home.db)
+      table = trm_table(home)
+      lines = home_blocks.of(trm_note(home).id)
+      (table.line..table.last_line).each do |i|
+        cells = lines[i].text.strip.strip('|').split('|').map(&.strip)
+        home_blocks.set_text(lines[i].stable_id, "| " + [cells[0], cells[2], cells[3]].join(" | ") + " |")
+      end
+      trm_add(home, home_blocks, ["boards", "lane-brd", "2026-11-21"])
+      home.save
+
+      home.import_from!(cp)
+      trm_lines(home).last.should eq("| boards | lane-brd | 2026-11-21 |")
       trm_coherent(home)
     end
   end
@@ -475,7 +581,90 @@ describe "a table's columns moved on one copy (plan 1009, TABLE-REMAP)" do
       home.save
 
       home.import_from!(cp).conflict_count.should eq(0)
+      # The example in Paul's question, note 1087: boards reads due
+      # "lane-brd", owned by "2026-11-21".
+      trm_lines(home)[0].should eq("| Version | Status | Due | Owned by |")
       trm_lines(home).last.should eq("| boards | open | lane-brd | 2026-11-21 |")
+      trm_coherent(home)
+    end
+  end
+
+  it "leaves a row in the old order when both copies added a column of one name and one moved them (residual)" do
+    trm_fork do |home, cp|
+      trm_copy(cp) do |c, b|
+        trm_swap(c, b, 2, 3)
+        trm_add_column(c, b, "Notes")
+      end
+      home_blocks = Burl::Blocks.new(home.db)
+      trm_add_column(home, home_blocks, "Notes")
+      trm_add(home, home_blocks, ["boards", "open", "lane-brd", "2026-11-21", "n"])
+      home.save
+
+      home.import_from!(cp)
+      # Worse than a misaligned row: the header gains "Notes" twice, six
+      # cells over a five-cell delimiter, so the text is no table at all.
+      body = trm_note(home).body
+      BurlMd.tables(body).should be_empty
+      body.split('\n')[2..].first(6).should eq([
+        "| Version | Status | Due | Owner | Notes | Notes |",
+        "| --- | --- | --- | --- | --- |",
+        "| v1.69.0 | open | 2026-11-07 | burl-fb |  |  |",
+        "| v1.68.1 | done | 2026-11-01 | Paul |  |  |",
+        "| tables | open | 2026-11-14 | lane-tbl |  |  |",
+        "| boards | open | lane-brd | 2026-11-21 | n |",
+      ])
+      trm_coherent(home)
+    end
+  end
+
+  it "queues a table with no outer pipes line by line when a move meets an added column (residual, burl-support's L2)" do
+    # A line with no closing pipe cannot gain a cell: an empty last cell
+    # after a final `|` is read as the closing delimiter, not a cell. So
+    # `TableSource.layout` refuses, and every line both copies changed
+    # asks, each in its own order.
+    body = <<-MD
+      Release tracker
+
+      Version | Status | Owner | Due
+      --- | --- | --- | ---
+      v1.69.0 | open | burl-fb | 2026-11-07
+      v1.68.1 | done | Paul | 2026-11-01
+
+      After the table.
+      MD
+    trm_fork(body) do |home, cp|
+      trm_copy(cp) do |c, b|
+        lines = b.of(trm_note(c).id)
+        (2..5).each do |i|
+          cells = lines[i].text.split('|').map(&.strip)
+          cells[2], cells[3] = cells[3], cells[2]
+          b.set_text(lines[i].stable_id, cells.join(" | "))
+        end
+      end
+      home_blocks = Burl::Blocks.new(home.db)
+      lines = home_blocks.of(trm_note(home).id)
+      ["Prio", "---", "P-0", "P-1"].each_with_index do |cell, i|
+        home_blocks.set_text(lines[i + 2].stable_id, "#{lines[i + 2].text} | #{cell}")
+      end
+      home.save
+
+      home.import_from!(cp).conflict_count.should eq(3)
+      trm_coherent(home)
+    end
+  end
+
+  it "asks about a row home split out of the table rather than laying it out (burl-support's Q3)" do
+    trm_fork do |home, cp|
+      trm_copy(cp) { |c, b| trm_swap(c, b, 2, 3) }
+      home_blocks = Burl::Blocks.new(home.db)
+      lines = home_blocks.of(trm_note(home).id)
+      home_blocks.insert(trm_note(home).id, "", after: lines[5].ordinal, before: lines[6].ordinal)
+      trm_set(home, home_blocks, 1, "Owner", "Paul")
+      home_blocks.set_text(lines[6].stable_id, "| tables | open | HOMEOWNER | 2026-11-14 |")
+      home.save
+
+      home.import_from!(cp).conflict_count.should eq(1)
+      Burl::Conflicts.pending(home).first.block_stable_id.should eq(lines[6].stable_id)
       trm_coherent(home)
     end
   end
