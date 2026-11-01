@@ -24,5 +24,7 @@ format markdown
 body_text | Shot | Note |\n| --- | --- |\n| ![Test card](test-card.png) | below |\n
 body_images test-card.png:drawn
 body_image_size test-card.png 88 176
-body_lines 9
+# Two more than before plan 1009: the line over the table is two rows in
+# this pane.
+body_lines 11
 attachments test-card.png (3.1 KB)

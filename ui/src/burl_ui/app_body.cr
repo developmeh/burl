@@ -759,7 +759,7 @@ module Burl
       #     the note with what changed put back -- and the generation
       #     moves whenever what changed does, with the buffer standing
       #     still (a flush elsewhere, a leave, the switch).
-      alias StructuredKey = {String?, Int64?, Int32, Int32, Array(RichText::Span), Array(DanglingLink), Hash(Int64, Array(DanglingLink)), UInt64, Int32?, String?, Int32?, Int32?, String?, Int32?, Int32, Bool, String?, Int32, Array(Int32), String, Int32, Array(Attachment), UInt64, Array(Note?)?, {Bool, Int32?, Int32?}, Bool, Int32, Int32}
+      alias StructuredKey = {String?, Int64?, Int32, Int32, Array(RichText::Span), Array(DanglingLink), Hash(Int64, Array(DanglingLink)), UInt64, Int32?, String?, Int32?, Int32?, String?, Int32?, Int32, Bool, String?, Int32, Array(Int32), String, Int32, Array(Attachment), UInt64, Array(Note?)?, {Bool, Int32?, Int32?}, Bool, Int32, Int32, TableViewsKey}
       @body_structured_memo = RaylibWidgets::BodyMemo(Array(StyledLine)?, StructuredKey).new
 
       # Which columns of each logical line are the hidden half of a
@@ -2006,6 +2006,8 @@ module Burl
           table_cell_type_char(ch)
           # Plan 308's field: a no-op unless it has the caret, as above.
           question_field_type_char(ch)
+          # Plan 1009's table filter field, on the same terms.
+          table_filter_type_char(ch)
           # #507's saved-view query row, on `Mode::Tree`'s terms exactly:
           # `#view_query_type_char` is a no-op unless that field has the
           # keyboard, so what this says is that typing while a reference
@@ -3920,9 +3922,11 @@ module Burl
                @body_view, body_visible_rows, matrix_scroll_offsets,
                calendar_month_key, calendar_agenda_offset, @attachments,
                @embed_generation, embed_writes_key, note_find_reveal_key,
-               changes_view?, @seen_generation, svg_generation}
+               changes_view?, @seen_generation, svg_generation, table_views_key}
         # `svg_generation` moves when an SVG's raster lands off the frame
-        # (app_svg_jobs.cr), and nothing else here moves with it.
+        # (app_svg_jobs.cr), and nothing else here moves with it. Plan
+        # 1009's `table_views_key` moves with a table's sort or filter,
+        # which change the drawing and never the buffer.
         @body_structured_memo.get(@body_editor, key) do
           # Ctrl+F's count of hidden done tasks is rebuilt with the lines
           # that showed them (plan 410 slice 2, F8).

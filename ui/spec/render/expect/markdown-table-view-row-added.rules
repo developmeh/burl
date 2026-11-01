@@ -1,0 +1,11 @@
+# Plan 1009, frame T3: [ + row ] appends one line after the table's last
+# row, an empty cell per column, written by BurlMd.add_row and never
+# re-padding the columns, and the caret is in its first cell.
+#
+# The source gains exactly that one line; every other line is as pasted.
+rows 6
+selected 2
+mode Tree
+row 2 title Examples
+format markdown
+body_text # Release tracker\n\n| Version | Status | Owner | Due |\n| --- | --- | --- | --- |\n| v1.69.0 | open | burl-fb | 2026-11-07 |\n| v1.68.1 | done | Paul | 2026-11-01 |\n| tables | open | lane-tbl | 2026-11-14 |\n| boards | blocked | lane-brd | 2026-11-21 |\n|  |  |  |  |\n

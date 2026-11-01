@@ -4592,6 +4592,8 @@ module Burl
         commit_table_cell_on_click!(px, py) if table_cell_focused?
         # Plan 308's field, for the same reason; a no-op with none open.
         commit_question_field_on_click!(px, py)
+        # Plan 1009's table filter field: the filter stays as typed.
+        leave_table_filter_on_click!(px, py)
         # #507 AC 8'"'"'s "or blur", beside #213'"'"'s rule above and for the
         # identical reason: every arm below is somewhere else, and none
         # of them may discard what somebody typed. Committing rather than
@@ -6560,8 +6562,10 @@ module Burl
         # `#handle_click` commits the cell on the way through, which is
         # what makes "click somewhere else" a way of finishing an edit
         # rather than a way of losing it.
-        # Plan 308's short-answer field holds the keyboard the same way.
-        cell_keys = update_table_cell_keys || update_question_field_keys
+        # Plan 308's short-answer field holds the keyboard the same way,
+        # and so does plan 1009's table filter field.
+        settle_table_new_row!
+        cell_keys = update_table_cell_keys || update_question_field_keys || update_table_filter_keys
         # #476: a reading caret with the keys answers the arrows, Enter and
         # Escape before the tree can, the way a focused table cell does.
         read_keys = !cell_keys && update_read_keys

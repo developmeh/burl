@@ -12,4 +12,4 @@ mode Tree
 selected 2
 row 2 title Examples
 format markdown
-body_drawn LinkWhy\nhttps://github.com/ninjapanzer/burl/blob/master/backend/src/burl/serve/host.cr?the\nplain=1#L720-L760serve\nhost\nplaina\nshort\ncell
+body_drawn 2 rows   -   ^ or v beside a name sorts by itfilter:[ + row ]\nLinkWhy^v^v\nhttps://github.com/ninjapanzer/burl/blob/master/backend/src/burl/serve/host.the\ncr?plain=1#L720-L760serve\nhost\nplaina short\ncell

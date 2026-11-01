@@ -22,12 +22,14 @@ body_text | Note | Why |\n| --- | --- |\n| [[Getting started]] | the **fixture**
 # the pane's.
 body_links Getting started, Getting started
 
-# ...and drawn where it is recorded. (420, 60) is in the middle of
+# ...and drawn where it is recorded. (420, 104) is in the middle of
 # `started]]` on the link's second row -- inside column 0, well left of
 # the column rule, and nowhere near where a left-to-right flow with no
 # `x` would have put a second cell's content. A golden cannot say this:
 # it shows blue pixels, not whether a click on them follows anything.
-body_link_covers 420 60 Getting started
+# Two grid rows below where it was before plan 1009, which put the
+# two-row line over the table at this pane's 144px.
+body_link_covers 420 104 Getting started
 
 # The other end of the same fact. `LINKS OUT` is populated from the
 # database (`Notes#links_out`), not from the draw, so this says the
@@ -41,7 +43,7 @@ links_out Getting started
 # column summed rounded run widths while the wrapper measured the pen
 # unrounded, so the cell's own advance overran the width it was given.
 # The column is now sized by the wrapper's own extent, ceiled.
-body_drawn NoteWhy\n[[Gettingthe\nstarted]]fixture\ntarget\nplainan aside\ntextthat is\nlong\nenough\nto wrap\ninside its\nown\ncolumn
+body_drawn 2 rows\nfilter:[ + row ]\nNoteWhy^v^v\n[[Gettingthe\nstarted]]fixture\ntarget\nplainan aside\ntextthat is\nlong\nenough\nto wrap\ninside its\nown\ncolumn
 
 # I1: this table fills the pane, so each row's last cell hit box (zero
 # alpha, half a gutter past its column) reached 6 px past the pane, and

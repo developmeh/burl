@@ -1340,6 +1340,24 @@ module RaylibWidgets
       true
     end
 
+    # A new line at *row*, pushing the line there and every one after it
+    # down, as **one** undo entry (burl plan 1009: a table's `[ + row ]`
+    # adds one line, and one undo of this buffer takes it away). *row*
+    # may be the line count, which appends. The new line has no id until
+    # an owner gives it one, as any typed line has none. Refused on
+    # `#replace_line`'s terms: out of range, or a newline in *text*. The
+    # caret lands at the end of the new line.
+    def add_line(row : Int32, text : String) : Bool
+      return false unless 0 <= row <= @lines.size
+      return false if text.includes?('\n')
+      before = current_snapshot
+      insert_line(row, text)
+      @undo << before
+      @redo.clear
+      move_to(Pos.new(row, text.size))
+      true
+    end
+
     # ------------------------------------------------ line indentation
     #
     # Tab and Shift+Tab over a selection (burl #187). These are the one

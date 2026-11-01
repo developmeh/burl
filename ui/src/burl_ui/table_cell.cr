@@ -136,6 +136,41 @@ module Burl
         nil
       end
 
+      # The ordinal of table *index*'s first cell: every cell of the
+      # tables before it, counted as `.count` counts them.
+      def self.base(document : Markdown::Node, index : Int32) : Int32
+        Markdown.tables(document).first(index).sum do |table|
+          rows = table.children.count { |row| Markdown.table_row?(row) }
+          rows * Markdown.table_grid_columns(table)
+        end
+      end
+
+      # The 0-based line of table *index*'s header row, or nil when the
+      # body has no such table. Plan 1009 matches a drawn table to
+      # `BurlMd.tables`' by this line, since burl-md reads only top-level
+      # tables and this numbering counts every table.
+      def self.header_line(body : String, index : Int32) : Int32?
+        table = Markdown.tables(Markdown.parse(body))[index]?
+        head = table.try &.children.find { |row| Markdown.table_row?(row) }
+        line = head.try { |row| Markdown.table_row_line(row) }
+        line ? line - 1 : nil
+      end
+
+      # The ordinal of column *column* in table *index*'s row on 0-based
+      # source line *line*, or nil when that table has no row there.
+      # `.ref`'s inverse, for a row known by its line: the one `[ + row ]`
+      # just wrote (plan 1009).
+      def self.ordinal_at(body : String, index : Int32, line : Int32, column : Int32) : Int32?
+        document = Markdown.parse(body)
+        table = Markdown.tables(document)[index]?
+        return nil unless table
+        columns = Markdown.table_grid_columns(table)
+        return nil unless 0 <= column < columns
+        rows = table.children.select { |row| Markdown.table_row?(row) }
+        r = rows.index { |row| Markdown.table_row_line(row) == line + 1 }
+        r ? base(document, index) + r * columns + column : nil
+      end
+
       # The `ordinal`-th cell's **source** text, or nil when the source
       # has no such cell.
       #
@@ -199,44 +234,6 @@ module Burl
         lines = body.split('\n')
         lines[change[0]] = change[1]
         lines.join('\n')
-      end
-
-      # The cell Tab (`delta: 1`) or Shift-Tab (`delta: -1`) moves to,
-      # or nil when there is none.
-      #
-      # ## Where it stops
-      #
-      # Inside one table. Row ends wrap for free -- the numbering is
-      # row-major, so the cell after the last of a row is the first of
-      # the next -- and the two ends of the *table* stop rather than
-      # wrapping round or stepping into whatever table comes next. Both
-      # of those would put the caret somewhere nobody was looking, and
-      # Tab past the last cell meaning "make a new row" is the
-      # structural edit this ticket does not do.
-      #
-      # ## What it steps over
-      #
-      # Cells the source row does not have. A three-column table with a
-      # `| 1 |` row draws two padded cells that are not in the file, and
-      # Tab walking into one would either dead-end or have to write a
-      # pipe. Skipped in the direction of travel, so Tab out of `1`
-      # lands on the next *real* cell rather than stopping short.
-      #
-      # `limit` is the caller's cap on how many cells can carry a name
-      # (`App::MAX_TABLE_CELLS`), passed in rather than known here: this
-      # module has no opinion about how many closures a hash should
-      # hold.
-      def self.step(body : String, ordinal : Int32, delta : Int32, limit : Int32) : Int32?
-        here = ref(body, ordinal)
-        return nil unless here
-        target = ordinal + delta
-        while target >= 0 && target < limit
-          there = ref(body, target)
-          return nil unless there && there.table == here.table
-          return target if source(body, target)
-          target += delta
-        end
-        nil
       end
     end
   end
