@@ -2777,8 +2777,8 @@ describe "POST /receive into a notebook whose schema this build does not know (U
       upload = related_upload(home)
       raw = DB.open("sqlite3://#{URI.encode_path(File.expand_path(home.path))}")
       begin
-        raw.exec "ALTER TABLE imports ADD COLUMN state TEXT"
-        raw.exec "CREATE TABLE senders (token TEXT PRIMARY KEY)"
+        raw.exec "ALTER TABLE imports ADD COLUMN mystery_column TEXT"
+        raw.exec "CREATE TABLE mystery_table (token TEXT PRIMARY KEY)"
       ensure
         raw.close
       end

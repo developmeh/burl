@@ -264,7 +264,14 @@ module Burl
     # `forget` on a drained copy stops failing. A table rebuild, since a
     # foreign key cannot be dropped by `ALTER`. Nothing hashed, so no
     # rehash. See `#to_v30`.
-    CURRENT_VERSION = 30
+    #
+    # **31 is ADR-0054's held proposal, and TABLE-RESOLVE's cell** (plan
+    # 280 MR-SCHEMA, plan 1009 slice 10; Paul batched the two into one
+    # format change). `imports` gains a state and a superseding import,
+    # `merge_conflicts` is rebuilt with a cell and three columns for who
+    # answered a row and how to undo it, and `senders` is new. Nothing
+    # here is hashed, so no rehash. See `#to_v31`.
+    CURRENT_VERSION = 31
 
     V1_INSERT = <<-SQL
       INSERT INTO notes_new
@@ -679,6 +686,11 @@ module Burl
               # from older files with the key still in it, and anywhere
               # relative to the rehash: `imports` is not hashed.
               migrated = true if step(span, "v30") { to_v30(conn) }
+              # v31 (ADR-0054, plan 280 MR-SCHEMA; plan 1009 TABLE-RESOLVE):
+              # the merge-request columns and `senders`. Below v30, whose
+              # rebuild of `imports` would drop the columns this adds, and
+              # anywhere relative to the rehash: nothing here is hashed.
+              migrated = true if step(span, "v31") { to_v31(conn) }
               # The `burl-note-v2` -> `burl-note-v3` rehash (ticket #169),
               # and **it has no version number at all** -- not even a
               # skipped one. See `#live_tree_current?` for why the tag on
@@ -3773,6 +3785,133 @@ module Burl
       end
       true
     end
+
+    # ADR-0054 (plan 280, MR-SCHEMA) and TABLE-RESOLVE (plan 1009, slice
+    # 10), one format change because Paul batched them: *"Batch with the
+    # merge-request change"*. Three parts, each probed on what it adds,
+    # so the step is right at every `user_version` and a file that has
+    # some of them gets the rest. schema.sql argues each column beside its
+    # table; the DDL here is spelled as there.
+    #
+    # A finished drain with no `state` becomes a proposal by Paul's rule
+    # (REVIEW 1070, Q2: *"Each drain with questions waiting becomes an open
+    # proposal, in the pane like a new one"*): `open` while any row it
+    # queued is unanswered, otherwise `accepted`. That is the only write
+    # into an existing row, and `Import.apply!` writes the same rule when a
+    # drain finishes.
+    #
+    # It runs on every open, not only when the column is added, because an
+    # older build can still drain into a v31 file: v1.69.0 does, and knows
+    # nothing of `state`, so its row lands NULL (measured by lane-importspec's
+    # compat rig). v1.69.1 refuses that drain, but a file can meet an older
+    # build anywhere. A drain that never finished keeps NULL: it is neither
+    # open nor accepted, and `audit-drains` reports it as unfinished.
+    private def self.to_v31(conn : DB::Connection) : Bool
+      changed = false
+      unless column?(conn, "imports", "state")
+        # `#to_v24`'s shape: `ALTER ... ADD COLUMN` on a populated STRICT
+        # table, rewriting no row. Both columns are nullable, so neither
+        # needs a default.
+        conn.exec "ALTER TABLE imports ADD COLUMN state TEXT " \
+                  "CHECK (state IN ('open', 'accepted', 'declined', 'superseded'))"
+        conn.exec "ALTER TABLE imports ADD COLUMN superseded_by TEXT REFERENCES imports(import_id)"
+        changed = true
+      end
+      # Asked before it is written, as every step here is: a file opened
+      # read-only (an import's source) refuses even an UPDATE that touches
+      # no row.
+      stateless = conn.scalar("SELECT COUNT(*) FROM imports " \
+                              "WHERE state IS NULL AND finished_at IS NOT NULL").as(Int64)
+      if stateless > 0 && table?(conn, "merge_conflicts")
+        conn.exec <<-SQL
+          UPDATE imports SET state = CASE
+              WHEN EXISTS (SELECT 1 FROM merge_conflicts m
+                            WHERE m.import_id = imports.import_id AND m.resolved_at IS NULL)
+              THEN 'open' ELSE 'accepted' END
+           WHERE state IS NULL AND finished_at IS NOT NULL
+          SQL
+        changed = true
+      end
+      changed = true if merge_conflicts_by_cell!(conn)
+      unless table?(conn, "senders")
+        conn.exec SENDERS_DDL
+        conn.exec SENDERS_ONE_PRIMARY
+        changed = true
+      end
+      changed
+    end
+
+    # `merge_conflicts` rebuilt, because its UNIQUE has to take the cell
+    # and a table constraint cannot be changed by `ALTER`. `#to_v30`'s
+    # shape: copy every row, ids included, drop, rename. Nothing
+    # references this table, so the drop cascades nowhere, and its own key
+    # to `imports` is checked by `#run`'s `#check_foreign_keys` after.
+    private def self.merge_conflicts_by_cell!(conn : DB::Connection) : Bool
+      return false unless table?(conn, "merge_conflicts")
+      return false if column?(conn, "merge_conflicts", "cell")
+      conn.exec MERGE_CONFLICTS_V31.sub("CREATE TABLE merge_conflicts (", "CREATE TABLE merge_conflicts_new (")
+      conn.exec <<-SQL
+        INSERT INTO merge_conflicts_new
+            (id, import_id, note_stable_id, block_stable_id, base_hash, mine_hash, theirs_hash,
+             resolved_at, resolution, created_at, block_set)
+        SELECT id, import_id, note_stable_id, block_stable_id, base_hash, mine_hash, theirs_hash,
+               resolved_at, resolution, created_at, block_set
+          FROM merge_conflicts
+        SQL
+      conn.exec "DROP TABLE merge_conflicts"
+      conn.exec "PRAGMA legacy_alter_table = ON"
+      begin
+        conn.exec "ALTER TABLE merge_conflicts_new RENAME TO merge_conflicts"
+      ensure
+        conn.exec "PRAGMA legacy_alter_table = OFF"
+      end
+      conn.exec MERGE_CONFLICTS_ONE_PER_CELL
+      true
+    end
+
+    # Spelled as schema.sql spells them, for `migrate_spec`'s
+    # fresh-against-migrated comparison.
+    MERGE_CONFLICTS_V31 = <<-SQL
+      CREATE TABLE merge_conflicts (
+          id              INTEGER PRIMARY KEY,
+          import_id       TEXT NOT NULL REFERENCES imports(import_id) ON DELETE CASCADE,
+          note_stable_id  TEXT NOT NULL,
+          block_stable_id TEXT NOT NULL,
+          base_hash       BLOB,
+          mine_hash       BLOB,
+          theirs_hash     BLOB NOT NULL,
+          resolved_at     TEXT,
+          resolution      TEXT,
+          created_at      TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+          block_set       TEXT NOT NULL DEFAULT 'body' CHECK (block_set IN ('body', 'guidance')),
+          cell            INTEGER CHECK (cell >= 0),
+          kind            TEXT CHECK (kind IN ('order', 'delete', 'archived_edit')),
+          decided_by      TEXT CHECK (decided_by IN ('person', 'agent', 'sender_wins', 'home_wins', 'primary')),
+          undo_root       TEXT
+      ) STRICT
+      SQL
+
+    MERGE_CONFLICTS_ONE_PER_CELL = <<-SQL
+      CREATE UNIQUE INDEX merge_conflicts_one_per_cell
+          ON merge_conflicts (import_id, block_stable_id, IFNULL(cell, -1))
+      SQL
+
+    SENDERS_DDL = <<-SQL
+      CREATE TABLE senders (
+          token      TEXT PRIMARY KEY,
+          alias      TEXT,
+          trusted    INTEGER NOT NULL DEFAULT 0 CHECK (trusted IN (0, 1)),
+          policy     TEXT NOT NULL DEFAULT 'guarded'
+                     CHECK (policy IN ('guarded', 'sender_wins', 'home_wins', 'primary')),
+          is_primary INTEGER NOT NULL DEFAULT 0 CHECK (is_primary IN (0, 1)),
+          created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+          CHECK (trusted = 1 OR (policy = 'guarded' AND is_primary = 0))
+      ) STRICT
+      SQL
+
+    SENDERS_ONE_PRIMARY = <<-SQL
+      CREATE UNIQUE INDEX senders_one_primary ON senders (is_primary) WHERE is_primary = 1
+      SQL
 
     # ADR-0052's delete guard; schema.sql argues it. Spelled as there.
     OBJECTS_KEEP_ANNOTATED = <<-SQL

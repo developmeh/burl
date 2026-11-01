@@ -717,8 +717,14 @@ module Burl
               rebind_renamed_referrers!(conn, titles_before)
 
               merged_root = store.rebuild!
+              # `state` by `Migrate.to_v31`'s rule (ADR-0054; Paul, REVIEW 1070
+              # Q2): open while a row this drain queued is unanswered. Nothing
+              # closes it yet when the last row is answered; MR-HOLD does.
               conn.exec(<<-SQL, Merkle.bin(merged_root), import_id)
-            UPDATE imports SET merged_root = :merged_root, finished_at = #{NOW_SQL}
+            UPDATE imports SET merged_root = :merged_root, finished_at = #{NOW_SQL},
+                   state = CASE WHEN EXISTS (SELECT 1 FROM merge_conflicts m
+                                              WHERE m.import_id = imports.import_id AND m.resolved_at IS NULL)
+                                THEN 'open' ELSE 'accepted' END
             WHERE import_id = :import_id
             SQL
 

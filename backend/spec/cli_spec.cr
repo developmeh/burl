@@ -1572,8 +1572,8 @@ end
 private def add_unknown_schema(path : String) : Nil
   raw = DB.open("sqlite3://#{URI.encode_path(File.expand_path(path))}")
   begin
-    raw.exec "ALTER TABLE imports ADD COLUMN state TEXT"
-    raw.exec "CREATE TABLE senders (token TEXT PRIMARY KEY)"
+    raw.exec "ALTER TABLE imports ADD COLUMN mystery_column TEXT"
+    raw.exec "CREATE TABLE mystery_table (token TEXT PRIMARY KEY)"
   ensure
     raw.close
   end
