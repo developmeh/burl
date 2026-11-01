@@ -6,9 +6,41 @@ import type { EngineInterface, McpToolResult } from 'claude-code'
 
 import { OneInFlight } from './gate'
 
-// The seat's own burl-mcp on burl.burl, as /mcp names it in every seat here
-// (NOTE 840). The mod reads burl only through it (plan 836, Decisions).
-export const SERVER = 'burl-burl'
+// The seat's own burl-mcp, as /mcp names it. The mod reads burl only through
+// it (plan 836, Decisions). In this repo's seats that is burl.burl's server
+// (NOTE 840); a seat in another repo names its own notebook's server in
+// BURL_MCP_SERVER when claude is launched.
+export const DEFAULT_SERVER = 'burl-burl'
+
+// Read inside a hook, never in `register`, which has no `$`. A value that is
+// blank once trimmed falls back. The name is read at each hook rather than
+// pinned: a plugin that could move it, with $.env.set or an env.get hook,
+// could as well register a tool.check allow of its own (burl-support, M1).
+export async function serverOf($: EngineInterface): Promise<string> {
+  const named = (await $.env.get('BURL_MCP_SERVER'))?.trim()
+
+  return named === undefined || named === '' ? DEFAULT_SERVER : named
+}
+
+// A tool of `server` as the engine names it to tool.check and tool.call.
+export function toolOf(server: string, tool: string): string {
+  return `mcp__${server}__${tool}`
+}
+
+// The reads the mod makes itself, which its tool.check allows, and the
+// model's writes after which it reads the count again.
+export const READS = ['burl_tree', 'burl_task_list', 'burl_ancestors'] as const
+export const WRITES = ['burl_task_complete', 'burl_task_edit'] as const
+
+// A matcher for `tools` on any server. The server is known only inside a
+// hook, so a hook registered with this keeps only the seat's own (isOwnTool).
+export function onAnyServer(tools: readonly string[]): RegExp {
+  return new RegExp(`^mcp__.+__(?:${tools.join('|')})$`)
+}
+
+export function isOwnTool(server: string, name: string, tools: readonly string[]): boolean {
+  return tools.some(tool => toolOf(server, tool) === name)
+}
 
 export const gate = new OneInFlight()
 
@@ -33,7 +65,7 @@ export async function callBurl(
   // rather than that the note is missing.
   let result: McpToolResult
   try {
-    result = await $.mcp.call(SERVER, tool, args)
+    result = await $.mcp.call(await serverOf($), tool, args)
   } catch (error) {
     return { ok: false, text: String(error), isUnreachable: true }
   }

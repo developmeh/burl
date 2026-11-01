@@ -4,7 +4,7 @@ import type { EngineInterface, Register } from 'claude-code'
 import type { Binding } from '../types'
 import { bandRows, type Tone } from './band'
 import { boardStart, boardTurnEnd, registerBoard } from './board-hooks'
-import { callBurl, gate, isInTime, SERVER } from './call'
+import { callBurl, gate, isInTime, isOwnTool, onAnyServer, READS, serverOf, WRITES } from './call'
 import { type SeatFile, seatsDir, sessionsDir, startTimeOf } from './seats'
 import { type OwnSlot, ownSlot, readSlots, slotsDir } from './slots'
 import { type Count, formatClock, laneOf, nextLineOf, sliceOf, sliceRefOf, statusText } from './todo'
@@ -360,14 +360,15 @@ async function bind($: EngineInterface, args: BindArgs): Promise<{ result: strin
   // own text. Only a todo note that binds is named.
   const notTodo = `Note ${noteId} is not a todo note this seat can bind; nothing is bound.`
   type Read = { refusal: string } | { note: { title: string; format: string }; list: TaskList }
-  const late = `${SERVER} did not answer within ${BIND_WAIT_MS / 1000} s. Nothing is bound; try again shortly.`
+  const server = await serverOf($)
+  const late = `${server} did not answer within ${BIND_WAIT_MS / 1000} s. Nothing is bound; try again shortly.`
   let generation = 0
   const started = await $.clock.now()
   const read = gate.run(started, async (): Promise<Read> => {
     generation = ++bindGeneration
     const tree = await callBurl($, 'burl_tree', { id: noteId, depth: 0 })
     if (!tree.ok && tree.isUnreachable) {
-      return { refusal: `${SERVER} could not be reached (${tree.text}). Nothing is bound; try again once it is connected.` }
+      return { refusal: `${server} could not be reached (${tree.text}). Nothing is bound; try again once it is connected.` }
     }
     const note = tree.ok ? (tree.json as { notes: { title: string; format: string }[] }).notes[0] : undefined
     if (note === undefined || note.format !== 'todotxt') return { refusal: notTodo }
@@ -389,7 +390,7 @@ async function bind($: EngineInterface, args: BindArgs): Promise<{ result: strin
     if ((await $.clock.now()) - answer.busy >= STUCK_MS) {
       return { deny: `An earlier call has not returned since ${formatClock(answer.busy)}; reload the mod. Nothing is bound.` }
     }
-    return { deny: `${SERVER} is still answering an earlier call from this mod. Nothing is bound; try again shortly.` }
+    return { deny: `${server} is still answering an earlier call from this mod. Nothing is bound; try again shortly.` }
   }
   if ('refusal' in answer.value) return { deny: answer.value.refusal }
   if (generation !== bindGeneration) return { deny: 'A later bind_todo call replaced this one. Nothing is bound by it.' }
@@ -427,7 +428,8 @@ export const register: Register = on => {
     await $.tool.register({
       name: BIND,
       description:
-        "Binds this session to its todo note in burl.burl, so the status line shows the note's done/total count and the fleet board lists it. " +
+        `Binds this session to its todo note in the notebook ${await serverOf($)} serves, so the status line` +
+        " shows the note's done/total count and the fleet board lists it. " +
         'Call it once, with the TODO note id your brief names. note: the id, or "off" to unbind. ' +
         "worktree: optional; defaults to the note's worktree: pair.",
       inputSchema: {
@@ -464,16 +466,13 @@ export const register: Register = on => {
   // reason: $.mcp.call is put to the session's permission check like the
   // model's own call (measured 2026-10-29 under claude -p in default mode:
   // "you haven't granted it yet"). Only calls this plugin raised, and only
-  // these three read-only tools; the model's own calls go on to the engine.
-  for (const tool of [
-    'mcp__burl-burl__burl_tree',
-    'mcp__burl-burl__burl_task_list',
-    'mcp__burl-burl__burl_ancestors',
-  ] as const) {
-    on('tool.check', { tool }, ($, e, next) =>
-      next.origin.plugin === $.plugin.name ? { decision: 'allow' } : next(e),
-    )
-  }
+  // these three read-only tools on the seat's own server; the model's own
+  // calls go on to the engine.
+  on('tool.check', { tool: onAnyServer(READS) }, async ($, e, next) =>
+    next.origin.plugin === $.plugin.name && isOwnTool(await serverOf($), e.tool, READS)
+      ? { decision: 'allow' }
+      : next(e),
+  )
 
   on('tool.call', { tool: BIND_TOOL }, ($, e) =>
     e.agentId !== undefined
@@ -486,14 +485,14 @@ export const register: Register = on => {
       next.called ? next(e) : { deny: 'bind_todo failed inside the burl mod. Nothing is bound.' },
   )
 
-  for (const tool of ['mcp__burl-burl__burl_task_complete', 'mcp__burl-burl__burl_task_edit'] as const) {
-    on('tool.call', { tool }, async ($, e, next) => {
-      const ran = await next(e)
-      await readWithin($)
+  // A write to another notebook's server leaves the bound note's count as
+  // it was, so only the seat's own is read after.
+  on('tool.call', { tool: onAnyServer(WRITES) }, async ($, e, next) => {
+    const ran = await next(e)
+    if (isOwnTool(await serverOf($), e.tool, WRITES)) await readWithin($)
 
-      return ran
-    })
-  }
+    return ran
+  })
 
   on('turn.complete', async ($, e, next) => {
     const done = await next(e)
