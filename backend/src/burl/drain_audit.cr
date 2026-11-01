@@ -41,10 +41,19 @@ module Burl
       Suspect
       # Begun and never finished: the drain rolled back, or is running.
       Unfinished
+      # A tree the test needs holds an object that does not parse, so the
+      # drain may have lost notes and nothing can say which. `unreadable`
+      # names it (plan 280 backlog (b), lane-auditdamaged).
+      Unreadable
     end
 
     record Finding, import_id : String, started_at : String, copy_id : String?,
-      state : State, lost : Array(Lost), missing : Array(String)
+      state : State, lost : Array(Lost), missing : Array(String), unreadable : String? = nil,
+      partial : Bool = false
+
+    # An object a tree names that the store holds and cannot parse: a
+    # different answer from one that has been collected, which is nil.
+    record Damaged, hash : String
 
     def self.run(db : Database) : Array(Finding)
       store = db.merkle
@@ -69,10 +78,20 @@ module Burl
           next Finding.new(import_id, started_at, copy_id, State::Unfinished, [] of Lost, [] of String)
         end
         trees = {"pre-import" => Merkle.hex(pre), "copy" => Merkle.hex(theirs), "merged" => Merkle.hex(merged)}
-        notes = trees.transform_values { |root| notes_of(store, root) }
-        missing = notes.select { |_, found| found.nil? }.keys
+        read = trees.transform_values { |root| notes_of(store, root) }
+        notes = read.transform_values(&.as?(Hash(String, Merkle::NoteObject)))
         before = notes["pre-import"]
         copy = notes["copy"]
+        if damaged = read.values.compact_map(&.as?(Damaged)).first?
+          # Only the merged tree damaged: the two before it still answer
+          # what the merged-tree-gone case answers, the notes both sides
+          # had that are not here now (burl-support, A1).
+          partial = read["merged"].is_a?(Damaged) && !before.nil? && !copy.nil?
+          gone = partial ? lost_from(store, before.not_nil!, copy.not_nil!, at_home) { |sid| at_home.includes?(sid) } : [] of Lost
+          next Finding.new(import_id, started_at, copy_id, State::Unreadable, gone, [] of String,
+            unreadable_sentence(db, damaged.hash), partial: partial)
+        end
+        missing = notes.select { |_, found| found.nil? }.keys
         if missing == ["merged"] && before && copy
           gone = lost_from(store, before, copy, at_home) { |sid| at_home.includes?(sid) }
           next Finding.new(import_id, started_at, copy_id, State::Suspect, gone, missing)
@@ -96,19 +115,48 @@ module Burl
       end
     end
 
-    # Every note object under `root`, by stable id, or nil when any object
-    # on the way has been collected.
-    private def self.notes_of(store : Merkle, root : String) : Hash(String, Merkle::NoteObject)?
+    # Every note object under `root`, by stable id; `Damaged` naming the
+    # first one the store holds and cannot parse; else nil when any object
+    # on the way has been collected. The two used to be one nil, so a
+    # drain whose trees were all kept read "no longer kept" when one note
+    # in them was damaged (measured, plan 280 backlog (b)). A collected
+    # object does not end the walk, so a damaged one past it is still
+    # found, whatever order the queue visits them in (burl-support, A2).
+    private def self.notes_of(store : Merkle, root : String) : Hash(String, Merkle::NoteObject) | Damaged | Nil
+      store.object(root) || return nil
       found = {} of String => Merkle::NoteObject
-      queue = store.root_children(root)
-      while hash = queue.pop?
-        object = store.note_object?(hash) || return nil
-        found[object.stable_id] = object
-        queue.concat(object.children)
+      collected = false
+      at = root
+      begin
+        queue = store.root_children(root)
+        while hash = queue.pop?
+          at = hash
+          object = store.note_object?(hash)
+          unless object
+            collected = true
+            next
+          end
+          found[object.stable_id] = object
+          queue.concat(object.children)
+        end
+      rescue Merkle::Error
+        return Damaged.new(at)
       end
-      found
-    rescue Merkle::Error
-      nil
+      collected ? nil : found
+    end
+
+    # What burl says of a damaged note everywhere else
+    # (`Merkle.unreadable_note_sentence`), for the note home stores as
+    # `hash`; when no note is stored as it, what is known: its hash.
+    private def self.unreadable_sentence(db : Database, hash : String) : String
+      row = db.db.query_one?("SELECT n.id, n.title FROM note_hashes nh JOIN notes n ON n.id = nh.note_id " \
+                             "WHERE nh.hash = ?", Merkle.bin(hash), as: {Int64, String})
+      unless row
+        return "an object these trees name (#{hash[0, 12]}…) cannot be read, and no note in this " \
+               "notebook is stored as it"
+      end
+      form = db.merkle.unreadable_note_form(hash).try(&.[0]) || Merkle::NoteForm::Damaged
+      Merkle.unreadable_note_sentence(row[0], row[1], form)
     end
 
     private def self.text_of(store : Merkle, object : Merkle::NoteObject) : String?

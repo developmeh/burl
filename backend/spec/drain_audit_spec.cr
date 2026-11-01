@@ -168,3 +168,163 @@ describe "burl-backend audit-drains" do
     end
   end
 end
+
+# Plan 280 backlog (b), lane-auditdamaged: a drain's trees that hold a
+# damaged note. A tree whose object does not parse used to read as one
+# that was collected, so a drain whose trees were all kept was reported
+# "no longer kept", and no note was named.
+
+# The object home stores Second child as, which the fixture's drain never
+# changed, so its pre-import, copy and merged trees all name it.
+private def second_child_hash(home : Burl::Database) : String
+  Burl::Merkle.hex(home.db.query_one("SELECT hash FROM note_hashes WHERE note_id = ?",
+    note_titled(home, "Second child").id, as: Bytes))
+end
+
+# The object's edges dropped, so it no longer parses: the damage
+# `Merkle#unreadable_note_reason` names, in a note tag this build reads.
+private def drop_edges!(home : Burl::Database, hash : String) : Nil
+  home.db.exec("DELETE FROM object_edges WHERE parent_hash = ?", Burl::Merkle.bin(hash))
+  home.merkle.unreadable_note_reason(hash).not_nil!.should contain("edge(s)")
+end
+
+private def roots_held?(home : Burl::Database) : Bool
+  roots = home.db.query_one("SELECT pre_import_root, theirs_root, merged_root FROM imports",
+    as: {Bytes, Bytes, Bytes})
+  roots.all? { |root| home.merkle.object(Burl::Merkle.hex(root)) }
+end
+
+describe "burl-backend audit-drains over a damaged note" do
+  it "names a note the drain's trees hold that cannot be read, and says it may have lost notes" do
+    with_drained_home do |path|
+      id = 0_i64
+      home = Burl::Database.open(path)
+      begin
+        id = note_titled(home, "Second child").id
+        drop_edges!(home, second_child_hash(home))
+        # The fixture fired: the object is damaged and every tree is kept.
+        roots_held?(home).should be_true
+        home.save
+      ensure
+        home.close
+      end
+      run = cli("audit-drains", path)
+      run.stdout.should contain(%(cannot be checked: note #{id} "Second child" is stored in a form this burl cannot read))
+      run.stdout.should_not contain("no longer kept")
+      run.stdout.should contain("0 with lost notes, 1 that may have, 0 clean")
+      run.status.should eq(Burl::CLI::LOST)
+    end
+  end
+
+  it "says what it knows of a damaged object that no note here is stored as" do
+    with_drained_home do |path|
+      home = Burl::Database.open(path)
+      hash = ""
+      begin
+        hash = second_child_hash(home)
+        # Home moves on from that version, so no note is stored as it.
+        Burl::Notes.new(home.db).rename(note_titled(home, "Second child").id, "Second child, renamed")
+        home.db.query_one("SELECT count(*) FROM note_hashes WHERE hash = ?", Burl::Merkle.bin(hash), as: Int64).should eq(0)
+        drop_edges!(home, hash)
+        roots_held?(home).should be_true
+        home.save
+      ensure
+        home.close
+      end
+      run = cli("audit-drains", path)
+      run.stdout.should contain("cannot be checked: an object these trees name (#{hash[0, 12]}…) cannot be read, " \
+                                "and no note in this notebook is stored as it")
+      run.status.should eq(Burl::CLI::LOST)
+    end
+  end
+
+  # The no-standing case: home's live object damaged after the drain,
+  # the way `unreadable_note_actions_spec` damages one. The drain's own
+  # trees still name the intact object, so there is nothing to report.
+  it "control: still reads clean when only home's live object is damaged since" do
+    with_drained_home do |path|
+      home = Burl::Database.open(path)
+      begin
+        id = note_titled(home, "Second child").id
+        body = home.db.query_one("SELECT o.body FROM objects o JOIN note_hashes nh ON nh.hash = o.hash " \
+                                 "WHERE nh.note_id = ?", id, as: String)
+        twin = Burl::Merkle.digest(Burl::Merkle.preimage(body, [] of String))
+        home.db.exec "INSERT INTO objects (hash, kind, size, body) VALUES (?, 'note', ?, ?)",
+          Burl::Merkle.bin(twin), body.bytesize, body
+        home.db.exec "UPDATE note_hashes SET hash = ? WHERE note_id = ?", Burl::Merkle.bin(twin), id
+        home.merkle.update_root!
+        home.merkle.unreadable_note_reason(twin).not_nil!.should contain("edge(s)")
+        home.save
+      ensure
+        home.close
+      end
+      run = cli("audit-drains", path)
+      run.stdout.should contain("1 clean")
+      run.status.should eq(Burl::CLI::OK)
+    end
+  end
+
+  # burl-support's A1: with only the merged tree damaged, the trees before
+  # it still name the notes both sides had that are not here now, as the
+  # merged-tree-gone case does. The copy renames Plan child and home edits
+  # its text, so the drain writes a version of it no earlier tree holds;
+  # home deletes Second child after the drain.
+  it "still names the notes both sides had that are gone now, when only the merged tree is damaged" do
+    with_scratch_path do |path|
+      with_scratch_path do |copy_path|
+        home = Burl::Database.create(path)
+        notes = Burl::Notes.new(home.db)
+        holder = notes.create(nil, "Holder", body: "holder line")
+        plan = notes.create(holder.id, "Plan", body: "plan line")
+        notes.create(plan.id, "Plan child", body: "child line")
+        notes.create(plan.id, "Second child", body: "second line")
+        home.save
+        home.publish_copy_to(copy_path)
+        copy = Burl::Database.open(copy_path)
+        Burl::Notes.new(copy.db).rename(note_titled(copy, "Plan child").id, "Plan child, renamed")
+        copy.save
+        copy.close
+        blocks = Burl::Blocks.new(home.db)
+        blocks.set_text(blocks.of(note_titled(home, "Plan child").id).first.stable_id, "child line, home")
+        home.import_from!(copy_path).conflict_count.should eq(0)
+        merged = note_titled(home, "Plan child, renamed")
+        merged.body.should eq("child line, home")
+        notes.delete(note_titled(home, "Second child").id)
+        drop_edges!(home, Burl::Merkle.hex(home.db.query_one("SELECT hash FROM note_hashes WHERE note_id = ?",
+          merged.id, as: Bytes)))
+        home.save
+        home.close
+
+        run = cli("audit-drains", path)
+        run.stdout.should contain(%(cannot be checked: note #{merged.id} "Plan child, renamed" is stored in a form this burl cannot read; ) +
+                                  "1 note(s) both sides had are not in the notebook now, deleted by the drain or since")
+        run.stdout.should contain(%("Second child"  text kept in the tree before the drain; not in the notebook now))
+        run.status.should eq(Burl::CLI::LOST)
+      end
+    end
+  end
+
+  # burl-support's A2: a collected object earlier in the walk no longer
+  # hides a damaged one after it.
+  it "names a damaged note in a tree that has also lost an object to collection" do
+    with_drained_home do |path|
+      id = 0_i64
+      home = Burl::Database.open(path)
+      begin
+        gone = second_child_hash(home)
+        id = note_titled(home, "Plan child").id
+        Burl::Notes.new(home.db).delete(note_titled(home, "Second child").id)
+        home.db.exec("DELETE FROM objects WHERE hash = ?", Burl::Merkle.bin(gone))
+        home.merkle.object(gone).should be_nil
+        drop_edges!(home, Burl::Merkle.hex(home.db.query_one("SELECT hash FROM note_hashes WHERE note_id = ?",
+          id, as: Bytes)))
+        home.save
+      ensure
+        home.close
+      end
+      run = cli("audit-drains", path)
+      run.stdout.should contain(%(cannot be checked: note #{id} "Plan child" is stored in a form this burl cannot read))
+      run.status.should eq(Burl::CLI::LOST)
+    end
+  end
+end

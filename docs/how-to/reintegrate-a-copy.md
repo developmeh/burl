@@ -252,6 +252,16 @@ drain is gone, the audit still lists the notes both sides had that are
 missing from the notebook now. Some of those may have been deleted on
 purpose later, so the line says "deleted by the drain or since".
 
+A drain is also reported as **cannot be checked** when one of its
+versions holds a note burl cannot read. The line then names that note,
+in the words burl uses for a damaged note everywhere else:
+
+    drain 62e8a41c  2026-11-01T03:09:02.278Z  copy b4a4604552e2…  cannot be checked: note 5 "Second child" is stored in a form this burl cannot read
+
+Its versions are still kept, so this is not the compaction case: the
+drain may have lost notes, and nothing can say which. It counts as a
+drain that may have lost notes.
+
 The last line counts the drains in each state. The command exits `3`
 when it finds a note that was, or may have been, lost, and `0`
 otherwise. A "may have" drain gives `3` too, and an ordinary delete
