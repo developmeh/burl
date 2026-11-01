@@ -3140,7 +3140,7 @@ module Burl
                              clauses : Bool,
                              set : String) : Array(BlockRow)
         if set == GUIDANCE_SET_BODY && !clauses
-          base_by, mine_rows, their_rows = remap_tables(base_by, base_order, mine_rows, their_rows)
+          base_by, mine_rows, their_rows = remap_tables(sid, base_by, base_order, mine_rows, their_rows)
         end
         theirs_by = their_rows.index_by(&.stable_id)
         mine_by = mine_rows.index_by(&.stable_id)
@@ -3193,20 +3193,23 @@ module Burl
         rekey_collisions(kept)
       end
 
-      # A table whose columns one side moved: the other side's added and
-      # rewritten rows, and their bases, in the new column order, so the
-      # tiers in `#merge_rows` merge cell with cell (plan 1009,
-      # TABLE-REMAP; `TableRemap` says which tables and rows). Body only:
+      # A table whose columns a copy moved: its lines on base and both
+      # copies laid out in one column order by column identity, so the
+      # tiers in `#merge_rows` merge cell with cell (plan 1009, TABLE-REMAP
+      # and TABLE-REMAP-GUARD; `TableRemap` says which tables and lines).
+      # Home's column order kept over the copy's is reported with the
+      # declined line orders, once per note. Body only:
       # a smart view's clauses are not tables, and guidance is prose for
       # a model, merged as it was.
-      private def remap_tables(base_by : Hash(String, Merkle::BlockObject), base_order : Array(String),
+      private def remap_tables(sid : String, base_by : Hash(String, Merkle::BlockObject), base_order : Array(String),
                                mine_rows : Array(BlockRow), their_rows : Array(TheirBlock))
         plan = TableRemap.plan(
           base_order.map { |id| b = base_by[id]; {id, b.text, b.rich_spans} },
           mine_rows.map { |r| {r.stable_id, r.text, r.rich_spans} },
           their_rows.map { |r| {r.stable_id, r.text, r.rich_spans} })
+        @declined_reorders << sid if plan.declined
         return {base_by, mine_rows, their_rows} if plan.empty?
-        @remapped.concat(plan.mine.keys).concat(plan.theirs.keys)
+        @remapped.concat(plan.base.keys).concat(plan.mine.keys).concat(plan.theirs.keys)
         {
           base_by.to_h { |id, b| {id, plan.base[id]?.try { |t| b.copy_with(text: t) } || b} },
           mine_rows.map { |r| plan.mine[r.stable_id]?.try { |t| r.copy_with(text: t) } || r },
@@ -3306,7 +3309,7 @@ module Burl
         return true if mine_seq == base_seq
         return false if mine_seq == theirs_seq
 
-        @declined_reorders << sid
+        @declined_reorders << sid unless @declined_reorders.includes?(sid)
         false
       end
 

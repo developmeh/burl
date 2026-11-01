@@ -175,13 +175,33 @@ module BurlMd
     # in an odd run of backslashes: moved anywhere but last, the pipe
     # that follows it would be read as escaped and two cells would merge.
     def self.reorder(line : String, order : Array(Int32)) : String?
+      layout(line, order.map(&.as(Int32 | String)))
+    end
+
+    # `line` laid out as other columns: cell `j` of the answer is cell
+    # `picks[j]` of `line`, moved with its spacing, when that is an index,
+    # and a new cell reading that text, spelled ` text ` as `.replace`
+    # spells one, when it is a string (plan 1009, TABLE-REMAP-GUARD: a
+    # column the other copy added). Nil when the indices do not name
+    # every cell of the line exactly once, so no cell is ever dropped.
+    #
+    # Also nil for a line with no closing pipe that gains a cell, since
+    # the new last cell would need one, and for a last cell with no
+    # closing pipe that ends in an odd run of backslashes: moved anywhere
+    # but last, the pipe that follows it would be read as escaped and two
+    # cells would merge.
+    def self.layout(line : String, picks : Array(Int32 | String)) : String?
       ranges = cells(line)
-      return nil unless ranges.size == order.size && order.sort == (0...ranges.size).to_a
+      return nil if ranges.empty?
+      return nil unless picks.compact_map(&.as?(Int32)).sort! == (0...ranges.size).to_a
       last = ranges.last[1]
       fields = ranges.map { |(from, to)| line[from...to] }
-      open_end = line[last]? != '|'
-      return nil if open_end && order.last != fields.size - 1 && escaped?(fields.last + "|", fields.last.size)
-      "#{line[0...ranges.first[0]]}#{order.map { |i| fields[i] }.join('|')}#{line[last..]}"
+      if line[last]? != '|'
+        return nil if picks.size != fields.size
+        return nil if picks.last != fields.size - 1 && escaped?(fields.last + "|", fields.last.size)
+      end
+      pieces = picks.map { |pick| pick.is_a?(Int32) ? fields[pick] : " #{pick} " }
+      "#{line[0...ranges.first[0]]}#{pieces.join('|')}#{line[last..]}"
     end
 
     # `text` made safe to sit inside a table cell.

@@ -143,6 +143,27 @@ describe BurlMd::TableSource do
     end
   end
 
+  describe ".layout" do
+    it "adds a new cell where a string is picked, spelled with one space either side" do
+      TS.layout("| a |b|", [1, "x", 0]).should eq("|b| x | a |")
+      TS.layout("| a | b |", [0, 1, ""]).should eq("| a | b |  |")
+    end
+
+    it "refuses picks that drop or repeat a cell" do
+      TS.layout("| a | b |", [0, "x"]).should be_nil
+      TS.layout("| a | b |", [0, 0, 1] of Int32 | String).should be_nil
+    end
+
+    it "refuses to add a cell to a line with no closing pipe" do
+      TS.layout("a | b", [0, 1, "x"]).should be_nil
+      TS.layout("a | b", [1, 0] of Int32 | String).should eq(" b|a ")
+    end
+
+    it "has nothing to lay out on a line with no pipe" do
+      TS.layout("plain", ["x"] of Int32 | String).should be_nil
+    end
+  end
+
   describe ".escape" do
     it "escapes a bare pipe so a typed one cannot end the cell" do
       TS.escape("a | b").should eq %q(a \| b)
