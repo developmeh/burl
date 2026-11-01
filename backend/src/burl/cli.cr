@@ -251,8 +251,9 @@ module Burl
       --resume=false, which discards what is parked and starts over.
 
       exit: 0 nothing waiting, 1 refused (nothing written), 2 conflicts waiting
-      audit-drains exits 3 when it finds a lost note, or a drain whose
-      merged tree is gone and whose notes may have been lost.
+      audit-drains exits 3 when it finds a lost note, a drain whose merged
+      tree is gone and whose notes may have been lost, or a drain whose
+      trees hold a note it cannot read.
       TEXT
 
     # The whole program, minus the process. `argv` is `ARGV` — without
@@ -837,10 +838,13 @@ module Burl
             stdout.puts "#{head}  never finished; nothing to check"
           in .unknown?
             stdout.puts "#{head}  cannot be checked: #{trees_gone(finding.missing)}"
+          in .unreadable?
+            # With only the merged tree damaged, the trees before it still
+            # say what the merged-tree-gone case says, in its words.
+            stdout.puts "#{head}  cannot be checked: #{finding.unreadable}#{"; #{both_sides_gone(finding)}" if finding.partial}"
+            audit_lines(finding, stdout)
           in .suspect?
-            stdout.puts "#{head}  #{trees_gone(finding.missing)}; " \
-                        "#{finding.lost.size} note(s) both sides had are not in the notebook now, " \
-                        "deleted by the drain or since"
+            stdout.puts "#{head}  #{trees_gone(finding.missing)}; #{both_sides_gone(finding)}"
             audit_lines(finding, stdout)
           in .lossy?
             stdout.puts "#{head}  lost #{finding.lost.size} note(s)"
@@ -849,14 +853,21 @@ module Burl
         end
         counts = findings.group_by(&.state).transform_values(&.size)
         suspect = findings.count { |f| f.state.suspect? && !f.lost.empty? }
+        # A drain whose trees hold a note that cannot be read may have lost
+        # notes too, so it is counted with those and exits LOST.
+        unreadable = counts[DrainAudit::State::Unreadable]? || 0
         stdout.puts "#{findings.size} drain(s): #{counts[DrainAudit::State::Lossy]? || 0} with lost notes, " \
-                    "#{suspect} that may have, " \
+                    "#{suspect + unreadable} that may have, " \
                     "#{counts[DrainAudit::State::Clean]? || 0} clean, " \
                     "#{(counts[DrainAudit::State::Suspect]? || 0) - suspect} partly checked with nothing missing, " \
                     "#{counts[DrainAudit::State::Unknown]? || 0} cannot be checked, " \
                     "#{counts[DrainAudit::State::Unfinished]? || 0} never finished"
-        counts.has_key?(DrainAudit::State::Lossy) || suspect > 0 ? LOST : OK
+        counts.has_key?(DrainAudit::State::Lossy) || suspect + unreadable > 0 ? LOST : OK
       end
+    end
+
+    private def self.both_sides_gone(finding : DrainAudit::Finding) : String
+      "#{finding.lost.size} note(s) both sides had are not in the notebook now, deleted by the drain or since"
     end
 
     private def self.trees_gone(missing : Array(String)) : String

@@ -89,7 +89,10 @@ assistant: *burl-mcp*(1) offers no tool that merges or resolves.
 	note. Each is listed with whether its text is still kept and whether
 	it is in _PATH_ now. A merge whose trees have since been compacted
 	away is reported as one that cannot be checked, which is not the
-	same as clean. Opens _PATH_ read-only and changes nothing in it,
+	same as clean. A merge whose trees are kept but hold a note this
+	build cannot read is reported as one that cannot be checked too,
+	naming that note, and counts as one that may have lost notes.
+	Opens _PATH_ read-only and changes nothing in it,
 	though SQLite may leave an empty _PATH_-wal and a _PATH_-shm beside it.
 	Exits *LOST* (3) when it finds a note that was, or may have been, lost.
 
