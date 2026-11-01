@@ -285,7 +285,7 @@ hides five of them.** Two labels earn their wording:
   real run that was **10 of 13** so-called survivors, and calling them
   survivors overstates what was measured. The rows carry which in a
   `stage` column.
-- **`by exception ONLY`.** 8 of 19 kills in that run died of a crash
+- **`by exception ONLY`.** 2 of 19 kills in that run died of a crash
   rather than an assertion. **Never quote a kill count without the
   split**: a criterion observing only *"an exception was raised"* cannot
   kill a mutant where both versions raise, and `merkle.cr:606` is the
