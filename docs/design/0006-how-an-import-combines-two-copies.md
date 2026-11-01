@@ -4,7 +4,8 @@ The rules burl follows when a copy of a notebook, edited apart from the
 original, is merged back into it: what the original ends up holding, what
 the preview shows before anything is written, and which spec checks each
 rule. It is for anyone changing the merge engine or judging whether a
-merge did the right thing. The rules are as of master `fbb29aae`.
+merge did the right thing. The rules are the ones burl follows now: a
+commit that changes one changes this page too.
 
 Every row names the spec example that checks it. A row marked
 **untested** has no spec checking it. A rule that has been decided but
@@ -128,8 +129,9 @@ base would not. This is a known limit and is staying as it is.
 Notes are matched by their stable id. Each note has the fields `parent`,
 `sort_key`, `title`, `format`, `extension`, `icon`, `rich_spans` and
 `archived`. Its body, guidance and remarks merge line by line (the next
-three sections). A move and a reorder are both field changes, so both
-count as edits below.
+three sections). A move and a reorder are both field changes, and count
+as edits below, with one exception: against a deletion they count for
+nothing, and the deletion wins.
 
 | The copy did | Home did | Home ends up with | Preview | Checked by |
 |---|---|---|---|---|
@@ -141,14 +143,16 @@ count as edits below.
 | moved N under M | moved M under N | home's arrangement; a cycle conflict queued | conflict | `import_spec`, "tree cycle: queues a note-scalar row whose three hashes are note objects" |
 | reordered N among its siblings | reordered N differently | home's order; a `sort_key` conflict queued | `conflict: sort_key` | **untested**. Lines do the opposite; see the next section |
 | deleted N | nothing to N or to anything under it | N and everything under it deleted | `deleted` | `resurrect_subtree_spec`, "deletes the folder when home changed nothing under it" |
-| deleted N | changed a field of N | N stays | no row for the deletion; `nothing would change` if that was all | `import_spec`, "tree delete-vs-edit: mine edited what theirs deleted, so it survives"; a reorder alone is **untested** |
-| deleted folder F | changed F or a note under it | everything under F kept | one `kept` row for F | `resurrect_subtree_spec`, below |
-| changed N or a note under it | deleted N | N and everything under it back | `created` for each | `resurrect_subtree_spec`, below |
+| deleted N | changed a field of N other than where it sits | N stays | no row for the deletion; `nothing would change` if that was all | `import_spec`, "tree delete-vs-edit: mine edited what theirs deleted, so it survives"; `delete_over_move_spec`, "keeps a note home moved and also edited" |
+| deleted N | only moved N, or only reordered it among its siblings | N deleted | `deleted` | `delete_over_move_spec`, "deletes a note home only moved" and "...only reordered among its siblings" |
+| only moved or reordered N | deleted N | N stays deleted | -- | `delete_over_move_spec`, "leaves deleted a note the copy only moved" and "...only reordered among its siblings" |
+| deleted folder F | changed F or a note under it, other than by a move or reorder | everything under F kept | one `kept` row for F | `resurrect_subtree_spec`, below |
+| changed N or a note under it, other than by a move or reorder | deleted N | N and everything under it back | `created` for each | `resurrect_subtree_spec`, below |
 | moved N under a note home does not have | -- | N and its children kept | `moved` | `merkle_orphan_spec`, "keeps its children at home when the copy did the move, through import_from!" |
 | renamed N | -- | the copy's title; links in home's bodies are re-read from their text and not rebound, so a link home wrote since the copy was made stops resolving | `renamed` | **untested** |
 | gave a title of only control characters | -- | the title folded as `Notes.fold_title` folds it | `renamed` | **untested** |
 
-The last two rows bring a folder back whole. When home deleted N and the
+The two folder rows bring a folder back whole. When home deleted N and the
 copy changed N or anything under it, N and every note under it come back
 where the copy has them, in their order, with the copy's fields and
 lines. In the other direction, when the copy deleted folder F and home
@@ -158,6 +162,21 @@ preview shows one row for F instead of a `deleted` row per note:
 Adding a note inside a folder counts as changing it. Either way, a note
 the changing side deleted itself stays deleted, and the absence control
 holds: a folder with no change under it is deleted with everything in it.
+A move or reorder under the folder is not a change to it here, so it
+neither keeps nor brings back the folder (`delete_over_move_spec`,
+"deletes the folder with everything under it when home only reordered a
+note in it", "...when home only moved the folder", and "leaves the folder
+deleted when the copy only reordered a note in it").
+
+**A deletion wins over a move or reorder.** When one side deleted N and
+the other only moved it or reordered it among its siblings, N is deleted,
+both ways round. Only a change to what N says keeps it: its text, title,
+guidance, remarks, format, icon or archive flag (Paul: *"Deletion
+wins"*). Lines work the same way. A fork follows the same test, so a
+carried or linked note home only moved is deleted when the fork deletes
+it (`fork_linked_spec`, "deletes a carried note home only moved, when the
+fork deletes it" and "deletes a linked note home only moved, when the
+fork deletes it").
 
 `resurrect_subtree_spec` checks both directions: "brings the whole folder
 back when the copy renamed the folder", "...edited one child", "...added
@@ -175,6 +194,12 @@ reads `the fork deleted it`, or `has notes under it the fork never saw`
 when that is the only reason (`fork_import_spec`, "says why it keeps a
 forked note with a home note under it the fork never saw").
 
+One exception to the deletion rule: when home cannot identify a fork's
+*Linked from home* folder, every linked note looks as if home moved it out
+of that folder, though the fork put it there, so the fork's deletion of a
+linked note does not reach home (`fork_linked_spec`, "leaves linked notes
+alone and says so").
+
 Links are re-synced for every note inside the drain's own transaction,
 after the titles land, so a link always resolves against the titles home
 ends up with (`reintegration_refusal_spec`, "leaves every note's links
@@ -184,13 +209,6 @@ matching its body once the lock frees").
 - **A rename rebinds links.** When the copy renamed N, home's links to N
   are rebound as a rename made at home rebinds them, and the preview lists
   the notes whose text changes (Paul: *"Rebind, like a local rename"*).
-- **A deletion wins over a move or reorder.** When one side deleted N and
-  the other only moved or reordered it, N is deleted, both ways round, and
-  the preview shows it as a `deleted` row first. Only a change to what N
-  says keeps it: its text, title, guidance, remarks, format, icon or
-  archive flag (Paul: *"Deletion wins"*). Lines already work this way. The
-  same test applies under a deleted folder: a move or reorder there does
-  not bring the folder back.
 
 ## Lines of a body
 
@@ -205,6 +223,7 @@ Lines are matched by their stable id too.
 | edited a smart view's clause | edited the same clause | a conflict, never a merged clause | `conflict` | `smart_view_import_spec`, "queues a clause changed on both sides, keeps mine live, and never composes it" |
 | deleted L | nothing to L | L gone | `removed` | `import_spec`, "block delete-vs-edit, both directions" |
 | deleted L | edited L | L stays | -- | the same example |
+| deleted L | only reordered L | L gone | `removed` | `delete_over_move_spec`, "removes a line the copy deleted and home only reordered" |
 | edited L | deleted L | L comes back | `added` | the same example |
 | reordered the lines | did not reorder | the copy's order | `moved` | `import_spec`, "357: theirs reordered while mine only edited text, so theirs' order lands" |
 | reordered the lines | reordered them differently | home's order, nothing queued, and the drain says it declined | `declined` | `import_spec`, "357: both sides reordered, so mine's order stands and the drain says so" |

@@ -230,9 +230,11 @@ describe "importing a fork back (plan 412, F2)" do
 
   # The placement is set aside only where a fork put it, at the top of
   # the base. A whole-notebook copy that pins `fork_of` on a nested note
-  # keeps home's real move of that note, which beats the copy's deletion
-  # as it would without the pin.
-  it "keeps home's move of a note the base does not have at its top, even if pinned as forked" do
+  # treats home's real move of that note as it would without the pin.
+  # Since BUG DELETEOVERMOVE a move alone no longer beats the copy's
+  # deletion (Paul, 2026-10-31: "Deletion wins"), so the note goes; the
+  # gate's other arm, both sides changing the note, is the next example.
+  it "deletes a note home only moved when the copy deletes it, even if pinned as forked" do
     with_test_db do |home|
       seed(home)
       with_scratch_path do |copy_path|
@@ -248,10 +250,11 @@ describe "importing a fork back (plan 412, F2)" do
         notes = Burl::Notes.new(home.db)
         product = note_titled(home, "Product")
         notes.move(note_titled(home, "Plan child").id, product.id, notes.next_sort_key(product.id))
+        note_titled(home, "Plan child").parent_id.should eq(product.id)
         home.save
 
         home.import_from!(copy_path)
-        note_titled(home, "Plan child").parent_id.should eq(product.id)
+        Burl::Notes.new(home.db).all.find { |n| n.title == "Plan child" }.should be_nil
       end
     end
   end

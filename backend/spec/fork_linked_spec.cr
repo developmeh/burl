@@ -120,6 +120,36 @@ describe "a fork's linked notes and its folder (plan 412, F2b)" do
     end
   end
 
+  # BUG DELETEOVERMOVE (plan 280): a deletion wins over a move alone
+  # (Paul, 2026-10-31: "Deletion wins").
+  it "deletes a linked note home only moved, when the fork deletes it" do
+    with_fork do |home, fork_path, _|
+      in_fork(fork_path) { |fork, notes| notes.delete(note_titled(fork, "Roadmap").id) }
+      notes = Burl::Notes.new(home.db)
+      left = note_titled(home, "Left out")
+      notes.move(note_titled(home, "Roadmap").id, left.id, notes.next_sort_key(left.id))
+      note_titled(home, "Roadmap").parent_id.should eq(left.id)
+      home.save
+      home.import_report(fork_path).notes.map { |c| {c.kind, c.title} }.should eq([{"deleted", "Roadmap"}])
+      home.import_from!(fork_path)
+      note_titled?(home, "Roadmap").should be_nil
+    end
+  end
+
+  it "deletes a carried note home only moved, when the fork deletes it" do
+    with_fork do |home, fork_path, _|
+      in_fork(fork_path) { |fork, notes| notes.delete(note_titled(fork, "Plan child").id) }
+      notes = Burl::Notes.new(home.db)
+      rules = note_titled(home, "Rules")
+      notes.move(note_titled(home, "Plan child").id, rules.id, notes.next_sort_key(rules.id))
+      note_titled(home, "Plan child").parent_id.should eq(rules.id)
+      home.save
+      home.import_report(fork_path).notes.map { |c| {c.kind, c.title} }.should eq([{"deleted", "Plan child"}])
+      home.import_from!(fork_path)
+      note_titled?(home, "Plan child").should be_nil
+    end
+  end
+
   it "moves a linked note at home when the fork moves it out of the folder" do
     with_fork do |home, fork_path, _|
       in_fork(fork_path) do |fork, notes|
