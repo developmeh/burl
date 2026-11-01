@@ -156,7 +156,11 @@ arch_population "lines in the mcp tool sections" "$work/mcp-lines"
 # 13 since BOARD-MCP added `tools/boards.cr` (burl_board_read,
 # burl_board_move); Paul approved the count on 2026-10-31 (question
 # prompt, relayed by burl-coordinator): "Raise to 13".
-layering_rule3_standing "$mcp_root/tools" "$work/mcp-lines" 13 || exit 2
+# 14 since PAGESTITCH (plan 409) gave `burl_note_read` and its page
+# cursor `tools/note_read.cr`, which no other section uses; Paul approved
+# the count on 2026-10-31 (question prompt, relayed by burl-coordinator):
+# "Raise to 14: note_read.cr".
+layering_rule3_standing "$mcp_root/tools" "$work/mcp-lines" 14 || exit 2
 
 
 layering_rule3_violations "$work/mcp-lines" "$work/rule3" "$root"

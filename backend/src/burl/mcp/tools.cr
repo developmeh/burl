@@ -36,6 +36,7 @@ require "./announcer"
 # about all nine, because a tool name is the one thing that is not any
 # single section's business.
 require "./tools/reads"
+require "./tools/note_read"
 require "./tools/writes"
 require "./tools/attachments"
 require "./tools/tasks"
@@ -1075,19 +1076,26 @@ module Burl
                        "body is this page's text, blocks is this page's ids, from is the " \
                        "0-based line the page starts at, and line_count is how many lines " \
                        "the whole note has. next is ALWAYS PRESENT: null means you have " \
-                       "the whole note, and any other value is a line id to pass back as " \
-                       "after for the following page. A note that fits comes back whole " \
-                       "with next null, so a small note behaves exactly as it always " \
-                       "did. Reading body and ignoring next on a large note gives you a " \
-                       "PREFIX that looks like a whole note. hash is the whole note's " \
-                       "version either way, so it is still what burl_note_set_body takes " \
-                       "as base.",
+                       "the whole note, and any other value is a cursor to pass back, " \
+                       "unchanged, as after for the following page. A note that fits comes " \
+                       "back whole with next null, so a small note behaves exactly as it " \
+                       "always did. Reading body and ignoring next on a large note gives " \
+                       "you a PREFIX that looks like a whole note. EVERY PAGE OF ONE READ " \
+                       "IS THE SAME VERSION: the cursor carries the version the first page " \
+                       "came from, every later page is cut from it, and every page's hash " \
+                       "is that version, so the pages joined in order are one body and " \
+                       "hash is what burl_note_set_body takes as base for it. current_hash " \
+                       "is the note's live version: when it differs from hash, somebody " \
+                       "changed the note since your first page, and a write with hash as " \
+                       "base merges with their change rather than undoing it. A read whose " \
+                       "version can no longer be read is refused and you must start again " \
+                       "without after.",
           input_schema: <<-JSON
             {"type":"object",
              "properties":{
                "id":{"type":"integer","description":"Note id"},
                "blocks":{"type":["string","boolean"],"enum":["full","ids",false],"description":"How much of blocks to return: \\"ids\\" (the default) is the line ids in order, \\"full\\" repeats each line's text beside its id, false omits the field. Ids alone are enough to address a line for writing"},
-               "after":{"type":"string","description":"Resume after this line id, which is what next gave you. Omit for the first page. A line id rather than a position, so a line inserted above it does not move the page -- and if that line has been deleted this refuses rather than returning a plausible wrong one"},
+               "after":{"type":"string","description":"The next the previous page gave you, passed back unchanged. Omit for the first page. It names a line and the version the read began from, so the page continues that version whatever has been written since; a bare line id is refused, because it cannot say which version you were reading"},
                "limit":{"type":"integer","description":"At most this many lines in the page, 1-#{MAX_CHANGE_LIMIT}. Fewer come back when the page would otherwise be too large to send, which is the usual case on a big note: the byte budget is what bounds a page and this is only a cap"},
                "section":{"type":"string","description":"Markdown notes only: read just this heading's section -- the heading and every line before the next heading of the same or a higher level. Name it by its text as the note spells it (\\"Slices\\"), with its #s (\\"## Slices\\", which also fixes the level), or by the heading line's stable_id. A missing or ambiguous heading is refused, listing the candidates and their ids. The answer adds section {heading, level, first, last}; from and line_count stay the whole note's, and next is null at the section's end"}},
              "required":["id"]}
