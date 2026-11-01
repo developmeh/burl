@@ -45,6 +45,7 @@ require "./tools/shaders"
 require "./tools/bindings"
 require "./tools/questions"
 require "./tools/tables"
+require "./tools/boards"
 require "./tools/annotations"
 require "./tools/shared"
 
@@ -361,6 +362,9 @@ module Burl
         # written through the same `#edit_lines` as `burl_note_set_line`,
         # so it owes the same save.
         "burl_table_set_cell", "burl_table_add_row",
+        # Plan 1009, BOARD-MCP: a card move rewrites one line, through
+        # `#edit_lines` as the table writes do, so it owes the same save.
+        "burl_board_move",
         # The archive transition (#538): a `#move` and a column, plus
         # the history squash -- every part of it a write to the served
         # database, so it owes the same save.
@@ -502,7 +506,7 @@ module Burl
         when "burl_attachment_add", "burl_attachment_delete",
              "burl_task_complete", "burl_task_create", "burl_task_edit",
              "burl_task_delete", "burl_task_move", "burl_question_ask",
-             "burl_table_set_cell", "burl_table_add_row"
+             "burl_table_set_cell", "burl_table_add_row", "burl_board_move"
           arg_i64?(args, "note_id")
         when "burl_note_archive"
           # **The one write an archived note's rule does not apply to**,
@@ -684,6 +688,9 @@ module Burl
         when "burl_question_answers"    then question_answers(arguments)
           # Plan 1009, TABLE-MCP: a note's markdown tables, read as rows.
         when "burl_table_read" then table_read(arguments)
+          # Plan 1009, BOARD-MCP: a note's kanban boards, read as columns
+          # of cards.
+        when "burl_board_read" then board_read(arguments)
           # ADR-0052: a person's remarks, read. There is no write arm for
           # them anywhere (plan 185 slice 5 waits on trust).
         when "burl_annotation_list" then annotation_list(arguments)
@@ -727,6 +734,7 @@ module Burl
         when "burl_question_ask"       then question_ask(arguments)
         when "burl_table_set_cell"     then table_set_cell(arguments)
         when "burl_table_add_row"      then table_add_row(arguments)
+        when "burl_board_move"         then board_move(arguments)
         end
       end
 
@@ -2271,6 +2279,57 @@ module Burl
                "base":{"type":"string","description":"The hash of the read the table index came from; the write is merged. Exactly one of base or force"},
                "force":{"type":"boolean","description":"true writes against the note as it is now, discarding concurrent writes. Exactly one of base or force"}},
              "required":["note_id","table","cells"]}
+            JSON
+        ),
+        # Plan 1009, BOARD-MCP: a note's kanban boards, over burl-md.
+        Definition.new(
+          name: "burl_board_read",
+          title: "Read a note's kanban boards",
+          description: "Every kanban board in a markdown note, in order. A board is the section " \
+                       "under a heading ending {board} or {board: Todo, Doing, Done}; its cards " \
+                       "are the checkbox items in that section, and a card's col:<name> pair " \
+                       "says which column it is in. Each board has its index, its heading's " \
+                       "stable_id and title, its columns in order (the ones the marker names, " \
+                       "then any a card names that the marker does not), and unplaced: cards " \
+                       "with no column to sit in, which happens only on a bare {board} whose " \
+                       "cards name none. Each card has its line's stable_id (what " \
+                       "burl_board_move takes as card), its text without the checkbox and the " \
+                       "col: pair, done, its column, placed (false when it sits in the first " \
+                       "column only because it has no col: pair), and how many checkboxes are " \
+                       "nested under it and how many of those are ticked. Cards are in line " \
+                       "order within a column. hash names the version read: pass it as base " \
+                       "to burl_board_move. A note that is not markdown has no boards.",
+          input_schema: <<-JSON
+            {"type":"object",
+             "properties":{"note_id":{"type":"integer","description":"Note whose boards to read"}},
+             "required":["note_id"]}
+            JSON
+        ),
+        Definition.new(
+          name: "burl_board_move",
+          title: "Move a card to another column",
+          description: "Move one card of a kanban board to another column, named by the card's " \
+                       "stable_id (from burl_board_read) and the column's name. The move " \
+                       "rewrites the card's col: pair, or adds one at the end of its line, and " \
+                       "changes nothing else: the line keeps its stable_id, so a remark on the " \
+                       "card stays on it, and the lines nested under it are untouched. The " \
+                       "column is matched ignoring case, with spaces read as hyphens; a name " \
+                       "the board has no column for makes that column. A card already in that " \
+                       "column is not written. Pass exactly one of base (the hash " \
+                       "burl_board_read or burl_note_read returned) or force, as for " \
+                       "burl_note_set_line. The answer is burl_note_set_line's: the note's " \
+                       "hash and the merge verdict. A card's place among its column's cards " \
+                       "is its line order, which this tool does not change; there is no " \
+                       "argument for that yet.",
+          input_schema: <<-JSON
+            {"type":"object",
+             "properties":{
+               "note_id":{"type":"integer","description":"Markdown note holding the board"},
+               "card":{"type":"string","description":"The card's line stable_id, from burl_board_read"},
+               "column":{"type":"string","description":"The column to move the card to, by name"},
+               "base":{"type":"string","description":"The hash of the read the card id came from; the write is merged. Exactly one of base or force"},
+               "force":{"type":"boolean","description":"true writes against the note as it is now, discarding concurrent writes. Exactly one of base or force"}},
+             "required":["note_id","card","column"]}
             JSON
         ),
       ]
