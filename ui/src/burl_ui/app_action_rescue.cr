@@ -37,7 +37,7 @@ module Burl
       # alias of these eight read as `Exception+` and matched everything.
       private def loop_refusal?(ex : Exception) : Bool
         case ex
-        when Burl::NewerFileRefused, Burl::ReadOnly::Refused,
+        when Burl::NewerFileRefused, Burl::UnknownSchemaRefused, Burl::ReadOnly::Refused,
              Burl::HeldElsewhereRefused, Burl::ReplacedRefused,
              Burl::Notes::TitleFoldsEmptyError,
              Burl::WriteRefused, Burl::PathEmptyRefused,

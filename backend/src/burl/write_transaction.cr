@@ -404,20 +404,14 @@ module Burl
   # is behind crystal-db's back only in the sense that `perform_exec`
   # does the same reset one statement at a time.
   module WriteTransaction
-    # Runs `block` inside one write transaction on one connection, and
-    # yields that connection -- everything inside must use it, not the
-    # pool, for the reason `Blocks#deferring` and `Notes#sync_links!`
-    # both spell out: a second checkout is not in this transaction and,
-    # for a `Database.in_memory` (pool pinned to one connection), would
-    # not succeed at all.
-    #
-    # A `DB::Connection` steps aside and simply yields: the caller is
-    # already inside a transaction it owns (`Burl::Migrate` is the one
-    # that does this), and nesting a second `BEGIN` there is an error
-    # rather than a saving.
-    def self.open(session : DB::Database | DB::Connection, &)
-      return yield session if session.is_a?(DB::Connection)
-
+    # Raises the refusal for a write `session` must not take, or returns.
+    # **Every write to a notebook asks this first**: `.open` does, and so
+    # does each write that opens its own `BEGIN IMMEDIATE` -- the drain
+    # (`Import.apply!`) and its adoption of the copy's objects
+    # (`Import.read_source`). A write that skips it writes into a file
+    # whose schema this build does not know, or that a newer burl wrote;
+    # a drain did, until plan 285 UNKNOWNSCHEMA.
+    def self.refuse_unwritable!(session : DB::Database) : Nil
       # Ticket #108, rebuilt per ADR-0025's amendment: refuse before the
       # write lock is even asked for, and before a connection is even
       # checked out, when this database's schema -- asked once, at
@@ -451,6 +445,23 @@ module Burl
       unless (unknown = SchemaKnowledge.unknown_objects_for(session)).empty?
         raise UnknownSchemaRefused.new(unknown)
       end
+    end
+
+    # Runs `block` inside one write transaction on one connection, and
+    # yields that connection -- everything inside must use it, not the
+    # pool, for the reason `Blocks#deferring` and `Notes#sync_links!`
+    # both spell out: a second checkout is not in this transaction and,
+    # for a `Database.in_memory` (pool pinned to one connection), would
+    # not succeed at all.
+    #
+    # A `DB::Connection` steps aside and simply yields: the caller is
+    # already inside a transaction it owns (`Burl::Migrate` is the one
+    # that does this), and nesting a second `BEGIN` there is an error
+    # rather than a saving.
+    def self.open(session : DB::Database | DB::Connection, &)
+      return yield session if session.is_a?(DB::Connection)
+
+      refuse_unwritable!(session)
 
       conn = session.checkout
       # Before anything else: undo whatever an earlier refusal left

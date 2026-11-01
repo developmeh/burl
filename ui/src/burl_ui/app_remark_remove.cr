@@ -285,7 +285,7 @@ module Burl
       rescue ex : Burl::Annotations::Error
         say_refusal!("remark not #{verb}: #{ex.message.to_s.includes?("archived") ? "the note is archived" : ex.message}")
         false
-      rescue ex : Burl::NewerFileRefused | Burl::HeldElsewhereRefused
+      rescue ex : Burl::NewerFileRefused | Burl::UnknownSchemaRefused | Burl::HeldElsewhereRefused
         say_refusal!("remark not #{verb}: #{ex.message}")
         false
       rescue SQLite3::Exception

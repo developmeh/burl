@@ -2283,7 +2283,7 @@ module Burl
         commit_table_cell! if table_cell_focused?
         flush_body! if @body_autosaver.dirty?
         true
-      rescue Burl::NewerFileRefused | Burl::HeldElsewhereRefused | Burl::ReadOnly::Refused | Burl::ReplacedRefused
+      rescue Burl::NewerFileRefused | Burl::UnknownSchemaRefused | Burl::HeldElsewhereRefused | Burl::ReadOnly::Refused | Burl::ReplacedRefused
         true
       rescue Burl::WriteRefused | Burl::Database::CheckpointBusy
         note_write_refused!
@@ -5408,16 +5408,19 @@ module Burl
       end
 
       # Whether the editor may not open on the selected note: it is
-      # archived (#538), another process holds the file (Open 360), or the
-      # file was replaced on disk (plan 285, A1).
+      # archived (#538), another process holds the file (Open 360), the
+      # file was replaced on disk (plan 285, A1), or its schema holds
+      # objects this build does not know (`#unknown_schema?`, plan 285,
+      # UNKNOWNSCHEMA).
       # **The one predicate for "read-only" as the editor means it**, asked
       # by the tree's refusal (`#sync_body_to_selection!`) and by a follow
       # that would enter the editor at a line (`#follow_to_line!`), so the
-      # two doors cannot disagree. A file written by a newer burl (#563,
-      # `#read_only?`) is not in it: that one lets the editor open and
-      # refuses each write with a flash, which is its own design.
+      # two doors cannot disagree. A file whose live tree a newer burl
+      # wrote (#563, `SchemaKnowledge.from_the_future?`) is not in it: that
+      # one lets the editor open and refuses each write with a flash, which
+      # is its own design.
       private def editor_refused? : Bool
-        archived_selection? || held_elsewhere? || replaced_on_disk?
+        archived_selection? || held_elsewhere? || replaced_on_disk? || unknown_schema?
       end
 
       # The pane row, laid out by Clay, and the five ivars that are now
@@ -6225,6 +6228,13 @@ module Burl
         # lock or once it was replaced on disk. Refused here for the archived arm's reason -- the rename
         # would be typed in memory before any write was asked for.
         return if held_elsewhere? || replaced_on_disk?
+        # And a schema this build does not know, where every write is
+        # refused: the title would be typed and then lost (plan 285,
+        # UNKNOWNSCHEMA). It flashes, as `#gesture_refused?` does for it.
+        if unknown_schema?
+          note_read_only_refusal!
+          return
+        end
         @mode = Mode::Rename
         # Arrives selected, so the first keystroke replaces it -- which
         # is what a double-click rename needed and what raygui's box

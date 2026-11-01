@@ -57,7 +57,13 @@ module Burl
 
       # Is this file open read-only because a newer burl wrote it?
       #
-      # Read off `SchemaKnowledge`, which computed it once at
+      # Either its live tree is from a newer burl (`NewerFileRefused`), or
+      # its schema holds tables or columns this build does not know
+      # (`UnknownSchemaRefused`), which in practice is a newer burl's
+      # migration. Both refuse every write, so both are read-only here and
+      # the footer says the same sentence (plan 285, UNKNOWNSCHEMA).
+      #
+      # Read off `SchemaKnowledge`, which computed both once at
       # `Database.open` -- so this is a hash lookup and is safe to call
       # per frame. **Not cached in an ivar here on purpose**: the
       # database can be swapped under a running app (`Save as...`, the
@@ -65,7 +71,15 @@ module Burl
       # that is no longer open. The lookup is keyed on the pool, so it
       # follows the swap for free.
       def read_only? : Bool
-        Burl::SchemaKnowledge.from_the_future?(@db.db)
+        Burl::SchemaKnowledge.from_the_future?(@db.db) || unknown_schema?
+      end
+
+      # Does this file's schema hold objects this build does not know?
+      # The editor does not open on such a file (`#editor_refused?`): every
+      # write to it is refused, and text typed into an editor that can
+      # never save would be dropped at quit.
+      def unknown_schema? : Bool
+        !Burl::SchemaKnowledge.unknown_objects_for(@db.db).empty?
       end
 
       # What the footer actually said this frame, kept for the manifest.
@@ -176,11 +190,16 @@ module Burl
       # does not have. An archived note says so in the footer with
       # `verb`. A held file is silent, as every held write is (Open 360,
       # Paul: "silently ignored"), and so is a notebook replaced on disk
-      # (plan 285, A1).
+      # (plan 285, A1). A notebook whose schema this build does not know
+      # flashes the read-only banner, as a refused write to a newer burl's
+      # file does (plan 285, UNKNOWNSCHEMA).
       private def gesture_refused?(verb : String) : Bool
         if archived_selection?
           title = @tree.selected_row.try(&.item.title) || ""
           say_refusal!(Footer.archived_refused(verb, title))
+          true
+        elsif unknown_schema?
+          note_read_only_refusal!
           true
         else
           held_elsewhere? || replaced_on_disk?

@@ -689,6 +689,10 @@ module Burl
           declined = [] of String
           merged_root = ""
 
+          # This window opens its own `BEGIN IMMEDIATE`, and
+          # `WriteTransaction.open`'s refusals have already been asked:
+          # `.prepare` reached `.read_source`, which asks them before its
+          # adoption, the drain's first write (plan 285, UNKNOWNSCHEMA).
           db.db.using_connection do |conn|
             conn.exec "BEGIN IMMEDIATE"
             begin
@@ -2071,6 +2075,15 @@ module Burl
           # one store. Content-addressed, so OR IGNORE is exact; objects
           # land before edges so `object_edges.parent_hash`'s foreign
           # key always has its target.
+          #
+          # A raw window, so `WriteTransaction.open`'s refusals are asked by
+          # hand, after the source's own checks (plan 285, UNKNOWNSCHEMA). On a
+          # drain `db` is home. On a dry run (`report`) it is a temporary copy
+          # of home, which carries home's schema and live tree, so a preview of
+          # an import that would be refused is refused too. The copy carries no
+          # pool state: a held, replaced or moved-away home still previews, and
+          # the drain itself refuses those.
+          WriteTransaction.refuse_unwritable!(db.db)
           conn.exec "BEGIN IMMEDIATE"
           begin
             conn.exec <<-SQL

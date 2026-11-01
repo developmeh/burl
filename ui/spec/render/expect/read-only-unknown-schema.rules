@@ -1,0 +1,18 @@
+# Plan 285, UNKNOWNSCHEMA. The notebook's schema holds a column and a table
+# this build does not know (`seed/read-only-unknown-schema.sql`), so every
+# write to it is refused. It opens read-only, and the footer says so in
+# the sentence a newer burl's file already gets.
+#
+# The script is the gesture that crashed v1.69.0 (lane-importspec's rig):
+# select Welcome, open the editor, type, Escape. The editor does not open,
+# so the mode stays Tree and Welcome's text is unchanged. Before the fix
+# the editor opened, the save was refused, and quitting crashed. The
+# refused gesture flashes the banner, which is still showing when the
+# frame is captured, as in `read-only-edit-refused`.
+mode Tree
+read_only yes
+read_only_message ! older burl -- nothing was changed
+footer_save ! older burl -- nothing was changed
+footer_chip read-only
+selected 0
+body_text Start here.

@@ -774,7 +774,12 @@ module Burl
 
         begin
           result = @database.import_from!(spool_path)
-        rescue ex : Import::Refused | Merkle::Error
+        rescue ex : Import::Refused | Merkle::Error | UnknownSchemaRefused | NewerFileRefused | HeldElsewhereRefused
+          # A notebook here that this build may not write -- its schema has
+          # objects this build does not know, a newer burl wrote it, or
+          # another process holds it -- refuses the drain before anything is
+          # read, with the refusal's own sentence (plan 285, UNKNOWNSCHEMA).
+          #
           # A store here that the drain cannot read refuses it, nothing
           # written, with the engine's own sentence. A note this build cannot
           # read is named (`Merkle::UnreadableNote`; Paul, 2026-10-31,

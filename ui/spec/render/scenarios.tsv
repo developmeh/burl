@@ -6583,6 +6583,7 @@ settings-guidance-off	settings,disable-guidance
 # `#object_for` parses the note object before it looks for a guidance
 # edge, which is where it died.
 read-only-footer	down
+read-only-unknown-schema	expand-all,edit-body,type:typed,escape
 
 # --- Plan 280 (lane-openbad): a note burl cannot read --------------
 #

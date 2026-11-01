@@ -404,9 +404,16 @@ module Burl
       # that names one note twice: the comparison stops rather than loop,
       # and its message names the note's stable id (REVIEW note 1024;
       # lane-pullrescue).
+      #
+      # The five refusals `WriteTransaction.refuse_unwritable!` raises are
+      # here as a group (plan 285, UNKNOWNSCHEMA): a write to a file whose
+      # schema this build does not know, that a newer burl wrote, that
+      # another process holds, or that was replaced or moved away. Each is a
+      # fact about the file rather than a bug in burl, and each message
+      # names it; a backtrace would bury that sentence.
 
 
-    rescue e : Import::Error | Fork::Error | Conflicts::Error | Merkle::UnreadableNote | Merkle::Diff::NoProgress | Database::NotFoundError | Database::AlreadyExistsError | Database::CheckpointBusy | Database::OpenBusy | WriteRefused | Serve::Client::Error | Serve::KnownHosts::Mismatch | Serve::HostKey::Error | Attachments::DigestMismatch | Socket::BindError | BadArgument | HotJournal | ReadOnlyFolder | WalWithoutShm
+    rescue e : Import::Error | Fork::Error | Conflicts::Error | Merkle::UnreadableNote | Merkle::Diff::NoProgress | Database::NotFoundError | Database::AlreadyExistsError | Database::CheckpointBusy | Database::OpenBusy | WriteRefused | UnknownSchemaRefused | NewerFileRefused | HeldElsewhereRefused | ReplacedRefused | PathEmptyRefused | Serve::Client::Error | Serve::KnownHosts::Mismatch | Serve::HostKey::Error | Attachments::DigestMismatch | Socket::BindError | BadArgument | HotJournal | ReadOnlyFolder | WalWithoutShm
       stderr.puts "burl-backend: #{refusal_line(e)}"
       REFUSED
     end

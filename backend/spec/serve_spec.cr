@@ -2766,3 +2766,36 @@ describe "a host receiving into a notebook that is not at its path" do
     end
   end
 end
+
+# UNKNOWNSCHEMA (plan 285): an upload into a notebook whose schema this
+# build does not know is a drain into it, and is refused as one, with the
+# notebook unchanged. On v1.69.0 the drain's own transaction skipped the
+# write guard, and the refusal escaped the receive handler.
+describe "POST /receive into a notebook whose schema this build does not know (UNKNOWNSCHEMA)" do
+  it "answers 409 naming the schema, and drains nothing" do
+    with_receiving_host do |home, host, gate|
+      upload = related_upload(home)
+      raw = DB.open("sqlite3://#{URI.encode_path(File.expand_path(home.path))}")
+      begin
+        raw.exec "ALTER TABLE imports ADD COLUMN state TEXT"
+        raw.exec "CREATE TABLE senders (token TEXT PRIMARY KEY)"
+      ensure
+        raw.close
+      end
+      Burl::SchemaKnowledge.remember!(home.db)
+      Burl::SchemaKnowledge.unknown_objects_for(home.db).size.should eq(2)
+      root_before = home.merkle.root_hash
+      imports_before = home.db.scalar("SELECT count(*) FROM imports").as(Int64)
+
+      response = HTTP::Client.post("#{host.base_url}#{Burl::Serve::Host::RECEIVE_ROUTE}",
+        headers: HTTP::Headers{Burl::Serve::Host::CODE_HEADER => gate.code},
+        body: upload)
+      response.status_code.should eq(409)
+      response.body.should contain("this build does not recognise")
+
+      home.merkle.root_hash.should eq(root_before)
+      home.db.scalar("SELECT count(*) FROM imports").as(Int64).should eq(imports_before)
+      home.db.scalar("SELECT count(*) FROM notes WHERE title = 'Sent back'").as(Int64).should eq(0)
+    end
+  end
+end
