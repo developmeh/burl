@@ -1,0 +1,9 @@
+# Plan 1009, BOARD-VIEW: frame BR2. A card with no col: pair sits in the first column, drawn as any card there is.
+rows 6
+selected 2
+mode Tree
+row 2 title Examples
+format markdown
+body_text ## Release v1.69 {board: Todo, Doing, Done}\n\n- [ ] cut the v1.69 notes col:Todo\n- [ ] a card with no pair\n- [ ] boards: draw the lanes col:Doing\n  - [x] column headers\n  - [ ] cards\n- [x] fork guidance read-only col:Done
+boards Todo[cut the v1.69 notes; a card with no pair] Doing[boards: draw the lanes] Done[fork guidance read-only]
+board_drag none

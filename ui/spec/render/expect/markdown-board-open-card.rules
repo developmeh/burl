@@ -1,0 +1,7 @@
+# Plan 1009, BOARD-VIEW, review 1098 item 7 ("double click to B"). The second press of a double click on "record the goldens": the note's text in the editor, the caret at the start of that card's line; nothing written.
+rows 6
+selected 2
+mode EditBody
+row 2 title Examples
+format markdown
+body_text ## Release v1.69 {board: Todo, Doing, Done}\n\n- [ ] cut the v1.69 notes col:Todo\n- [ ] tables: burl-md reads rows col:Todo\n- [ ] boards: draw the lanes col:Doing\n  - [x] column headers\n  - [ ] cards\n- [ ] record the goldens col:Doing\n- [x] fork guidance read-only col:Done\n- [x] audit-drains col:Done

@@ -255,6 +255,10 @@ module Burl
           # Plan 1009's row drag, as a pointer cannot be scripted
           # (app_table_drag.cr).
           return run_table_row_step(step)
+        elsif step.starts_with?("board-card-") || step.starts_with?("board-column-") || step.starts_with?("board-name-") ||
+              step.starts_with?("board-scroll-")
+          # Plan 1009's board drags, for the same reason (app_board_drag.cr).
+          return run_board_step(step)
         elsif step.starts_with?("line-hover:")
           # Pins the source editor's line hover, since a script cannot
           # move the pointer -- see `#script_line_hover!`.

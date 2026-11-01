@@ -1,4 +1,6 @@
 require "./app"
+# Plan 1009's boards: their heading is drawn here (`#append_heading`).
+require "./app_board"
 
 module Burl
   module UI
@@ -62,6 +64,16 @@ module Burl
 
       def question_field_caret : Int32?
         @question_field_editor.try &.cursor.col
+      end
+
+      # What a `#markdown_lines` pass reads off the whole note before it
+      # draws a block: slice 6's citation numbers (app_citations.cr), plan
+      # 308's questions, and plan 1009's boards (app_board.cr). One call, so
+      # that pass stays one line per concern.
+      private def arm_markers!(document : Markdown::Node, source : String) : Nil
+        arm_citations!(document, source)
+        arm_questions!(source)
+        arm_boards!(source)
       end
 
       private def arm_questions!(source : String) : Nil
@@ -146,10 +158,15 @@ module Burl
       end
 
       # A heading, for `#append_block`: a question's with its marker hidden
-      # and its tag after it, any other exactly as before.
+      # and its tag after it, a board's the same way with the board under
+      # it (plan 1009, app_board.cr), any other exactly as before.
       private def append_heading(lines : Array(StyledLine), node : Markdown::Node,
                                  heading_size : Int32, face : Fonts::Face, indent : Int32) : Nil
-        if question = question_at_heading(node)
+        if board = board_at_heading(node)
+          spans = inline_spans(without_board_marker(node), Palette.heading, heading_size, face: face)
+          append_tagged_heading(lines, spans, "board", "board", heading_size, indent)
+          defer_board(lines, board, indent)
+        elsif question = question_at_heading(node)
           spans = inline_spans(without_question_marker(node), Palette.heading, heading_size, face: face)
           append_question_heading(lines, spans, question, heading_size, indent)
         else
@@ -219,18 +236,24 @@ module Burl
       # reads as two labels.
       private def append_question_heading(lines : Array(StyledLine), spans : Array(StyledSpan),
                                           q : BurlMd::Question, heading_size : Int32, indent : Int32) : Nil
-        rows = wrapped_spans(spans, indent)
-        size = {heading_size - 6, 10}.max
-        tag = question_tag(q)
-        # Dropped to sit on the heading's baseline rather than its top.
-        dy = heading_size - size - 1
-        last = rows.last?
-        used = last ? last.spans.sum { |s| span_width(s) } : 0
         # Fitted by the LONGEST tag this question can carry, not the one
         # it carries now: otherwise answering it lengthens the tag past
         # the row, the tag drops a row, and every line under it moves --
         # under the pointer that just answered it.
-        longest = question_tag_longest(q)
+        append_tagged_heading(lines, spans, question_tag(q), question_tag_longest(q), heading_size, indent)
+      end
+
+      # A heading's words with a muted *tag* after them, placed as
+      # `#append_question_heading` says, and fitted by *longest*. A board's
+      # heading carries `board` the same way (app_board.cr).
+      private def append_tagged_heading(lines : Array(StyledLine), spans : Array(StyledSpan), tag : String,
+                                        longest : String, heading_size : Int32, indent : Int32) : Nil
+        rows = wrapped_spans(spans, indent)
+        size = {heading_size - 6, 10}.max
+        # Dropped to sit on the heading's baseline rather than its top.
+        dy = heading_size - size - 1
+        last = rows.last?
+        used = last ? last.spans.sum { |s| span_width(s) } : 0
         if last && used + QUESTION_TAG_GAP + measure_text(longest, size) <= body_text_width - indent
           rows[-1] = last.copy_with(spans: last.spans + [StyledSpan.new(tag, Palette.muted, size, x: used + QUESTION_TAG_GAP, dy: dy)])
         else

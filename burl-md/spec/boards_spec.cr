@@ -365,3 +365,237 @@ describe "BurlMd.move" do
     moved.line.should eq 6
   end
 end
+
+# Frame BD1 (Paul, 2026-11-01, review 1079 item 4): "As drawn: the card
+# and its subtasks move, its col: pair untouched".
+describe "BurlMd.reorder" do
+  it "moves a card above another in its column, with its subtasks, rewriting no line" do
+    board = only_board(RELEASE)
+    doing = board.columns[1]
+    shift = BurlMd.reorder(RELEASE, board, doing.cards[1], doing.cards[0]).not_nil!
+    shift.should eq BurlMd::Shift.new(9, 1, 6)
+    after = BurlMd.shift(RELEASE, shift)
+    texts(only_board(after), "Doing").should eq ["record the goldens", "boards: draw the lanes"]
+    after.split('\n').sort.should eq RELEASE.split('\n').sort
+  end
+
+  it "moves a card's subtask lines with it" do
+    board = only_board(RELEASE)
+    doing = board.columns[1]
+    doing.cards[0].last.should eq 8
+    after = BurlMd.shift(RELEASE, BurlMd.reorder(RELEASE, board, doing.cards[0], nil).not_nil!)
+    after.split('\n')[6..9].should eq [
+      "- [ ] record the goldens col:Doing",
+      "- [ ] boards: draw the lanes col:Doing",
+      "  - [x] column headers",
+      "  - [ ] cards",
+    ]
+    only_board(after).columns[1].cards[1].subtasks.should eq 2
+  end
+
+  it "puts a card last in its column when dropped below the last card" do
+    board = only_board(RELEASE)
+    todo = board.columns[0]
+    after = BurlMd.shift(RELEASE, BurlMd.reorder(RELEASE, board, todo.cards[0], nil).not_nil!)
+    texts(only_board(after), "Todo").should eq ["tables: burl-md reads rows", "cut the v1.69 notes"]
+    texts(only_board(after), "Doing").should eq texts(board, "Doing")
+  end
+
+  it "makes no move when the column already has that order" do
+    board = only_board(RELEASE)
+    todo = board.columns[0]
+    BurlMd.reorder(RELEASE, board, todo.cards[0], todo.cards[1]).should be_nil
+    BurlMd.reorder(RELEASE, board, todo.cards[1], nil).should be_nil
+    BurlMd.reorder(RELEASE, board, todo.cards[0], todo.cards[0]).should be_nil
+  end
+
+  it "orders by the column, where another column's cards sit between in the text" do
+    text = body("## B {board: A, B}", "- [ ] one col:A", "- [ ] other col:B", "- [ ] two col:A")
+    board = only_board(text)
+    a = board.columns[0]
+    after = BurlMd.shift(text, BurlMd.reorder(text, board, a.cards[1], a.cards[0]).not_nil!)
+    after.should eq body("## B {board: A, B}", "- [ ] two col:A", "- [ ] one col:A", "- [ ] other col:B")
+    BurlMd.reorder(text, board, a.cards[0], nil).should eq BurlMd::Shift.new(1, 1, 3)
+  end
+
+  it "reorders a card with no col: pair in the first column and leaves it without one" do
+    text = body("## B {board: A}", "- [ ] one col:A", "- [ ] loose")
+    board = only_board(text)
+    after = BurlMd.shift(text, BurlMd.reorder(text, board, board.columns[0].cards[1], board.columns[0].cards[0]).not_nil!)
+    after.should eq body("## B {board: A}", "- [ ] loose", "- [ ] one col:A")
+  end
+
+  it "keeps a blank line after a card's subtasks where it was" do
+    text = body("## B {board: A}", "", "- [ ] one col:A", "  - [ ] sub", "", "- [ ] two col:A", "")
+    board = only_board(text)
+    board.columns[0].cards[0].last.should eq 3
+    after = BurlMd.shift(text, BurlMd.reorder(text, board, board.columns[0].cards[1], board.columns[0].cards[0]).not_nil!)
+    after.should eq body("## B {board: A}", "", "- [ ] two col:A", "- [ ] one col:A", "  - [ ] sub", "", "")
+  end
+
+  it "refuses a card from another column as the one to drop above" do
+    board = only_board(RELEASE)
+    expect_raises(BurlMd::Error, /own column/) do
+      BurlMd.reorder(RELEASE, board, board.columns[0].cards[0], board.columns[1].cards[0])
+    end
+  end
+
+  it "refuses a card that sits in no column" do
+    text = body("## B {board}", "- [ ] one", "- [ ] two")
+    board = only_board(text)
+    expect_raises(BurlMd::Error, /no column/) { BurlMd.reorder(text, board, board.unplaced[1], board.unplaced[0]) }
+  end
+
+  it "refuses a body that has changed under the card or the one it goes above" do
+    board = only_board(RELEASE)
+    doing = board.columns[1]
+    expect_raises(BurlMd::Stale) do
+      BurlMd.reorder(RELEASE.sub("record the goldens", "record all"), board, doing.cards[1], doing.cards[0])
+    end
+    expect_raises(BurlMd::Stale) do
+      BurlMd.reorder(RELEASE.sub("boards: draw", "boards: drew"), board, doing.cards[1], doing.cards[0])
+    end
+  end
+
+  it "refuses an order that would not read back, writing nothing" do
+    # A bullet list may interrupt a paragraph, and an ordered list that
+    # does not start at 1 may not: moved to just under the prose, the
+    # "2." card is the prose's lazy continuation, not a card.
+    text = body("## B {board: A}", "", "para", "- [ ] two col:A", "", "2. [ ] one col:A")
+    board = only_board(text)
+    a = board.columns[0]
+    a.cards.map(&.text).should eq ["two", "one"]
+    expect_raises(BurlMd::Error, /read back/) { BurlMd.reorder(text, board, a.cards[1], a.cards[0]) }
+  end
+end
+
+# *body* with *placement* applied: its pair's edit, then its block move.
+private def placed(body : String, placement : BurlMd::Placement) : String
+  lines = body.split('\n')
+  placement.edits.each { |e| lines[e.line] = e.after }
+  after = lines.join('\n')
+  placement.shift.try { |s| after = BurlMd.shift(after, s) }
+  after
+end
+
+# Paul, review 1098 item 1: a card dropped in another column lands
+# "under the pointer; the pair is written and the card's lines move
+# there".
+describe "BurlMd.place" do
+  it "puts a card above another in the column it goes to: its pair rewritten, its line moved" do
+    board = only_board(RELEASE)
+    record = board.columns[1].cards[1]
+    placement = BurlMd.place(RELEASE, board, record, "Todo", board.columns[0].cards[0])
+    placement.edits.should eq [BurlMd::Edit.new(9, "- [ ] record the goldens col:Doing", "- [ ] record the goldens col:Todo")]
+    placement.shift.should eq BurlMd::Shift.new(9, 1, 4)
+    after = placed(RELEASE, placement)
+    texts(only_board(after), "Todo").should eq ["record the goldens", "cut the v1.69 notes", "tables: burl-md reads rows"]
+    texts(only_board(after), "Doing").should eq ["boards: draw the lanes"]
+  end
+
+  it "moves a card with its subtasks to the end of another column" do
+    board = only_board(RELEASE)
+    boards = board.columns[1].cards[0]
+    after = placed(RELEASE, BurlMd.place(RELEASE, board, boards, "Done", nil))
+    texts(only_board(after), "Done").should eq ["fork guidance read-only", "boards: draw the lanes"]
+    only_board(after).columns[2].cards[1].subtasks.should eq 2
+    after.split('\n')[8..10].should eq ["- [ ] boards: draw the lanes col:Done", "  - [x] column headers", "  - [ ] cards"]
+  end
+
+  it "writes only the pair when the card's line already sits there" do
+    board = only_board(RELEASE)
+    cut = board.columns[0].cards[0]
+    placement = BurlMd.place(RELEASE, board, cut, "Doing", board.columns[1].cards[0])
+    placement.shift.should be_nil
+    texts(only_board(placed(RELEASE, placement)), "Doing").should eq ["cut the v1.69 notes", "boards: draw the lanes", "record the goldens"]
+  end
+
+  it "makes a new column with the card in it, writing only the pair" do
+    board = only_board(RELEASE)
+    placement = BurlMd.place(RELEASE, board, board.columns[1].cards[1], "Blocked", nil)
+    placement.shift.should be_nil
+    texts(only_board(placed(RELEASE, placement)), "Blocked").should eq ["record the goldens"]
+  end
+
+  it "refuses a card to go above from any other column" do
+    board = only_board(RELEASE)
+    expect_raises(BurlMd::Error, /column it goes to/) do
+      BurlMd.place(RELEASE, board, board.columns[1].cards[1], "Todo", board.columns[2].cards[0])
+    end
+  end
+end
+
+# Frame BD2 (Paul, 2026-11-01, review 1079 item 5): "As drawn: a drop
+# rewrites only the heading's list of columns".
+describe "BurlMd.order_columns" do
+  it "rewrites only the heading's list of columns" do
+    board = only_board(RELEASE)
+    BurlMd.order_columns(RELEASE, board, ["Doing", "Todo", "Done"]).should eq [
+      BurlMd::Edit.new(2, "## Release v1.69 {board: Todo, Doing, Done}", "## Release v1.69 {board: Doing, Todo, Done}"),
+    ]
+  end
+
+  it "writes a column only cards name into the list, so the order sticks" do
+    text = body("## B {board: Todo, Doing}", "- [ ] x col:Blocked", "- [ ] y col:Todo")
+    board = only_board(text)
+    names(board).should eq ["Todo", "Doing", "Blocked"]
+    edit = BurlMd.order_columns(text, board, ["Blocked", "Todo", "Doing"])
+    edit.first.after.should eq "## B {board: Blocked, Todo, Doing}"
+    names(only_board(BurlMd.apply(text, edit))).should eq ["Blocked", "Todo", "Doing"]
+  end
+
+  it "gives a bare {board} a list" do
+    text = body("## B {board}", "- [ ] x col:A", "- [ ] y col:B")
+    board = only_board(text)
+    BurlMd.order_columns(text, board, ["B", "A"]).first.after.should eq "## B {board: B, A}"
+  end
+
+  it "writes each column in its own spelling, whatever case or hyphen names it" do
+    text = body("## B {board: To do, In review}", "- [ ] x col:in-review")
+    board = only_board(text)
+    BurlMd.order_columns(text, board, ["in-review", "TO DO"]).first.after.should eq "## B {board: In review, To do}"
+  end
+
+  it "writes a card-only hyphenated column as its cards spell it" do
+    text = body("## B {board: Todo}", "- [ ] x col:In-review")
+    board = only_board(text)
+    BurlMd.order_columns(text, board, ["In-review", "Todo"]).first.after.should eq "## B {board: In-review, Todo}"
+  end
+
+  it "keeps a closing # sequence and a carriage return" do
+    text = "## B {board: A, B} ##\r\n- [ ] x col:A\r\n"
+    board = only_board(text)
+    BurlMd.order_columns(text, board, ["B", "A"]).first.after.should eq "## B {board: B, A} ##\r"
+  end
+
+  it "makes no edit when the heading already lists that order" do
+    board = only_board(RELEASE)
+    BurlMd.order_columns(RELEASE, board, ["Todo", "Doing", "Done"]).should be_empty
+  end
+
+  it "writes the list when the order is the same but a column is only on cards" do
+    text = body("## B {board: A}", "- [ ] x col:B")
+    board = only_board(text)
+    BurlMd.order_columns(text, board, ["A", "B"]).first.after.should eq "## B {board: A, B}"
+  end
+
+  it "refuses an order that leaves out a column, repeats one, or names one the board lacks" do
+    board = only_board(RELEASE)
+    expect_raises(BurlMd::Error, /once/) { BurlMd.order_columns(RELEASE, board, ["Doing", "Todo"]) }
+    expect_raises(BurlMd::Error, /once/) { BurlMd.order_columns(RELEASE, board, ["Doing", "Doing", "Done"]) }
+    expect_raises(BurlMd::Error, /once/) { BurlMd.order_columns(RELEASE, board, ["Doing", "Todo", "Blocked"]) }
+  end
+
+  it "refuses a card-only column whose name the heading's list cannot hold" do
+    text = body("## B {board: A}", "- [ ] x col:b,c")
+    board = only_board(text)
+    expect_raises(BurlMd::Error, /read back/) { BurlMd.order_columns(text, board, ["b,c", "A"]) }
+  end
+
+  it "refuses a heading that has changed since the board was read" do
+    board = only_board(RELEASE)
+    expect_raises(BurlMd::Stale) do
+      BurlMd.order_columns(RELEASE.sub("v1.69", "v1.70"), board, ["Doing", "Todo", "Done"])
+    end
+  end
+end

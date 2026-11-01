@@ -123,6 +123,8 @@ module Burl
         actions.merge!(decorate_actions)
         # Slice 9b (`app_decorate_panels.cr`): the "panels >" list.
         actions.merge!(decorate_panels_actions)
+        # Plan 1009's boards (`app_board_name.cr`).
+        actions.merge!(board_actions)
 
         # "Open recent" (ticket #11), one entry per row the recent menu
         # can draw. `Settings::MAX_RECENT_PATHS` of them, registered up

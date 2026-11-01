@@ -4601,6 +4601,7 @@ module Burl
         commit_question_field_on_click!(px, py)
         # Plan 1009's table filter field: the filter stays as typed.
         leave_table_filter_on_click!(px, py)
+        leave_board_naming_on_click!(px, py)
         # #507 AC 8'"'"'s "or blur", beside #213'"'"'s rule above and for the
         # identical reason: every arm below is somewhere else, and none
         # of them may discard what somebody typed. Committing rather than
@@ -6582,7 +6583,8 @@ module Burl
         # Plan 308's short-answer field holds the keyboard the same way,
         # and so does plan 1009's table filter field.
         settle_table_new_row!
-        cell_keys = update_table_cell_keys || update_question_field_keys || update_table_filter_keys
+        cell_keys = update_table_cell_keys || update_question_field_keys || update_table_filter_keys ||
+                    update_board_naming_keys
         # #476: a reading caret with the keys answers the arrows, Enter and
         # Escape before the tree can, the way a focused table cell does.
         read_keys = !cell_keys && update_read_keys
@@ -6681,7 +6683,7 @@ module Burl
         # proves the action, not this condition.
         # Why: docs/design/app/tree-input.md#escape-armed-archive
         if !cell_keys && Raylib::KeyboardKey::Escape.pressed? &&
-           (@drag_item_id || matrix_dragging? || table_row_dragging? || @armed_attachment ||
+           (@drag_item_id || matrix_dragging? || table_row_dragging? || board_dragging? || @armed_attachment ||
            shader_offer_visible? || @search_open || @armed_archive)
           @actions["escape"].call
           return
@@ -6699,6 +6701,8 @@ module Burl
         return if handle_matrix_mouse(mx, my)
         # Plan 1009's table row drag, on the matrix's terms (app_table_drag.cr).
         return if handle_table_row_mouse(mx, my)
+        # Plan 1009's board drags, on the same terms (app_board_drag.cr).
+        return if handle_board_mouse(mx, my)
 
         # #476: the frames after a press that placed a reading caret. Ahead
         # of the press routing so a held button is answered here, as a
@@ -6804,7 +6808,9 @@ module Burl
         # Plan 308's field takes the wheel over itself first (frame Q3c).
         unless handle_question_field_wheel(mx, my, wheel) ||
                handle_guidance_wheel(mx, my, wheel) || handle_context_wheel(mx, my, wheel)
-          unless handle_matrix_wheel(mx, my, wheel) || handle_calendar_wheel(mx, my, wheel)
+          # Plan 1009: Shift and the wheel over a board scroll it sideways.
+          unless handle_matrix_wheel(mx, my, wheel) || handle_calendar_wheel(mx, my, wheel) ||
+                 handle_board_wheel(mx, my, wheel)
             if PressRoute.wheel_scrolls_body?(mx, my, wheel, @panes, !@body_note_id.nil?)
               @body_scroll.scroll(-(wheel * 3).to_i)
             end

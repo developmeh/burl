@@ -197,11 +197,15 @@ module Burl
         # counters above are armed here to avoid.
         forget_card_margin!
         forget_embed_ticks!
-        # Slice 6's numbers, before any block is drawn (app_citations.cr).
-        arm_citations!(document, source)
-        arm_questions!(source) # plan 308 (app_question.cr)
+        # Slice 6's numbers, plan 308's questions and plan 1009's boards,
+        # before any block is drawn (`#arm_markers!`, app_question.cr).
+        arm_markers!(document, source)
         @md_indent = 0
         Markdown.blocks(document).each_with_index do |block, i|
+          # Plan 1009 (app_board.cr): a board waiting under its heading is
+          # drawn before the block holding its first card, and a list that
+          # held only cards draws nothing, since its cards are on the board.
+          block = board_walk!(lines, block) || next
           # ...unless an embed card just left its margin row here (plan note
           # 188, app_embed.cr): that row already separates the two blocks.
           lines << StyledLine.new([] of StyledSpan, 0) unless i.zero? || @md_card_margin_at == lines.size
