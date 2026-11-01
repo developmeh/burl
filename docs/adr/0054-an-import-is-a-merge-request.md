@@ -1,11 +1,39 @@
-# 0054. An import is a merge request: the incoming tree is held as a proposal, and trust decides whether it applies on arrival
+# 0054. An import is a merge request: the incoming tree is held as a proposal, its clean changes apply on arrival, and trust decides who settles the rest
 
 ## Status
 
-**Proposed — 2026-10-31**, by lane-importspec for plan 280. Written
-against master `0bb3d6fe` before any code; nothing here is built. Claims
-about the tree were read off that commit or measured on it, and each says
-which.
+**Accepted — 2026-10-31**, by Paul, who answered all eight questions of
+its review note (see References) by question prompt that day. Drafted by
+lane-importspec for plan 280 against master `0bb3d6fe` before any code;
+nothing here is built. Claims about the tree were read off that commit or
+measured on it, and each says which.
+
+His answers, which the sections below now state as decisions:
+
+1. **The model is a held proposal** (option 2).
+2. **A sender that is not trusted** has its clean items applied on
+   arrival; only its contested items wait. He chose this over holding the
+   whole proposal, knowing a stranger's file can then add or change notes
+   before anyone has seen it.
+3. **Accepting a note whose parent the proposal creates** accepts that
+   parent with it, and the pane says so as the click lands.
+4. **A proposal never expires.** It stays open until it is accepted,
+   declined or superseded.
+5. **serve's receive and `burl-backend merge`** follow the window's rules,
+   and their reply says what applied and how many items wait.
+6. **Each accept can be undone**, as one step.
+7. **An agent may decide items** through an MCP tool. Each decision is
+   recorded and shown as an agent's, and is undoable like any accept. The
+   Work guidance rule that no MCP tool may drain is rewritten to say so
+   when this is built, and holds until then.
+8. **Policies his own machines can choose**: sender wins, primary machine
+   and home wins, beside the guarded default. Most recent writer is not
+   offered, so the rule that nothing depends on clocks agreeing stands.
+
+On the import spec's review note the same day, he also ruled that **a
+copy's deletion wins over a note the other side only moved or
+reordered**. That replaces his earlier hold, which this record was
+written to answer, so that shape is not contested here.
 
 Ruled before this record, all by Paul on 2026-10-31, relayed by
 burl-coordinator or answered in burl:
@@ -20,13 +48,10 @@ burl-coordinator or answered in burl:
 - **Each queued drain shows who sent it**, by identity once plan 411
   exists.
 
-The questions this record leaves open are in the review note for it
-(see References), one per decision.
-
 This record covers what happens between a copy arriving at home and its
 changes landing there: which arrivals apply at once, which wait, how a
 person or an agent accepts what waits, and what home keeps meanwhile. It
-is for whoever builds the queue and for Paul ruling on its model.
+is for whoever builds the queue.
 
 ## Context and Problem Statement
 
@@ -151,7 +176,7 @@ who sent a drain beyond the copy's lineage id (below).
 
 ## Decision Outcome
 
-Proposed: **option 2.** It is the one that keeps what Paul ruled about a
+Chosen: **option 2**, by Paul. It is the one that keeps what he ruled about a
 drain, adds what he asked for, and is built from pins the tree already
 has. Option 1 keeps the act and cannot hold a note pending. Option 3 holds
 everything, but makes every reader of home ask which branch it means.
@@ -169,9 +194,9 @@ everything, but makes every reader of home ask which branch it means.
 
 Paul's framing is the spine: *"we are heavily visual and promote auto
 resolution instead of explicit pull requests where approval is trust based
-instead of a gate"*. The queue is where three things end up: proposals from
-a sender not trusted, contested items, and anything a person asked to look
-at. It is never a stop every import makes.
+instead of a gate"*. The queue is where two things end up: contested items
+no policy decides, and anything a person asked to look at. It is never a
+stop every import makes.
 
 ### What a proposal is
 
@@ -186,8 +211,15 @@ plans today, and classifies the result:
 - **Clean**: nothing contested and nothing queued.
 - **Contested**: at least one item in the table below.
 
-A clean proposal from a trusted sender is accepted on arrival, which is
-today's drain. Anything else stays open, and home goes on working.
+Clean items apply on arrival, whoever sent them: a clean proposal is
+accepted whole, which is today's drain. A contested item stays open unless
+the sender's policy decides it (below), and home goes on working. Paul
+chose this for a sender that is not trusted too, over holding everything
+such a sender proposes. So trust decides only who may settle a contested
+item without a person.
+
+A proposal never expires. It stays open until every item is accepted or
+declined, or a newer drain from the same copy supersedes it.
 
 ### What queues: the contested shapes
 
@@ -199,7 +231,6 @@ guidance rules that out. What is left is contested:
 
 | Shape | Why identity cannot settle it | Today | Ruled |
 |---|---|---|---|
-| A deletion against a move or reorder | one side's intent is "gone", the other's is "here"; no field both touched | the note stays, silently (I1) | held for this design |
 | A deletion against an edit | as above, with content at stake | the edit wins; since RESURRECTSUBTREE the whole folder comes back | "Whole folder comes back" is the default |
 | Lines reordered differently on both sides | an order has no identity of its own | home's order stays, reported as declined (I3) | no |
 | A note moved or reordered differently on both sides | one place per note | conflict row | today's queue |
@@ -212,6 +243,12 @@ guidance rules that out. What is left is contested:
 A shape already ruled keeps its ruling as its default. The guarded policy
 still lists it for a person when the sender is not trusted to decide it.
 
+A deletion against a move or reorder is not in the table. Today the note
+stays and nothing says so (I1). Paul ruled the deletion wins, both ways
+round: a move or reorder does not count as an edit, and only a change to
+what a note says keeps it. That is how lines already behave. So the
+deletion is a clean item, shown as a `deleted` row before it applies.
+
 ### Accepting, whole or per note
 
 Accepting a proposal, or some of its notes, re-plans it against live home
@@ -222,6 +259,17 @@ off source, not yet measured). So a partially accepted proposal keeps its
 original base, and nothing about the base has to move until the proposal
 closes. Declined items are recorded in the proposal so that a re-plan does
 not offer them again.
+
+Accepting a note whose parent the proposal creates, and that is not
+accepted yet, accepts the parent with it. Accept *Packing*, which the copy
+made inside a new note *Trip*, and *Trip* arrives holding it; *Trip*'s
+other notes stay pending. The pane says so as the click lands, so a
+person who did not want *Trip* can decline it after.
+
+Each accept is one step that can be undone. Home takes a history snapshot
+just before it, pruned as history is, and undoing the accept reverts home
+to that snapshot and returns its items to pending. Undoing an older accept
+also undoes everything done since, as reverting a drain does today.
 
 A proposal closes when every item is accepted or declined. Then the
 consumed record advances to its incoming tree, as a drain advances it
@@ -279,15 +327,14 @@ It is set per alias and lives in the notebook, as ruled, so it travels.
 - **Home wins**: home's side wins, and the item is recorded as declined.
 - **Primary machine**: one alias's side wins whenever it is one of the
   two; otherwise guarded.
-- **Most recent writer**: offered only if Paul overrides the Product
-  rule that nothing depends on clocks agreeing. Its answer depends on the
-  two machines' clocks.
+
+No policy orders edits by time, because the Product rule that nothing
+depends on two machines' clocks agreeing stands.
 
 What each does with each contested shape:
 
 | Shape | Sender wins | Home wins | Primary machine |
 |---|---|---|---|
-| Deletion against a move | the sender's side: deleted or kept | home's side | the primary's side |
 | Deletion against an edit | the sender's side; a kept folder comes back whole | home's side | the primary's side |
 | Lines reordered on both sides | the sender's order | home's order (today) | the primary's order |
 | Note moved or reordered on both sides | the sender's place | home's place | the primary's place |
@@ -295,26 +342,33 @@ What each does with each contested shape:
 | Rename against home's links | rebind (ruled) | rebind (ruled) | rebind (ruled) |
 
 A policy decides a contested item and nothing else. A clean item applies
-for any trusted sender.
+for any sender.
 
 ### No window: serve's receive and `burl-backend merge`
 
-A drain that arrives with nobody watching makes a proposal like any other.
-Receive answers with its state: accepted, or open with the number of items
-waiting. A trusted, clean proposal is accepted on arrival, and so is a
-trusted, contested one whose policy decides every item. `burl-backend
-merge` does the same, and `burl-backend proposals` lists what is open.
+A drain that arrives with nobody watching follows the window's rules. Its
+clean items apply on arrival, from any sender, and so does each contested
+item the sender's policy decides. Receive answers with the proposal's
+state: accepted, or open, with what applied and the number of items
+waiting. `burl-backend merge` prints the same, and `burl-backend
+proposals` lists what is open.
 
 ### Agents
 
 `burl_merge_report` lists open proposals, their items and their overlaps.
-Whether an agent may accept or decide items is Paul's to rule: it changes
-the MCP rule quoted in the drivers.
+A new tool lets an agent accept or decide items. Each decision is recorded
+as made by an agent, shown as such in the pane, and undoable like any
+accept. That rewrites the MCP rule quoted in the drivers, and the Work
+guidance changes with the build. Until then the rule holds.
 
 ## Consequences
 
-- Good: a drain never applies anything a policy did not allow, and nothing
-  waiting blocks home.
+- Good: a contested item never applies unless a policy allows it, and
+  nothing waiting blocks home.
+- Good: any accept, a person's or an agent's, is one undo away.
+- Bad: a clean change from a sender nobody trusts lands before anyone has
+  seen it. Paul chose this, for a collaborator's clean work to land at
+  once.
 - Good: a preview is never stale, because it is re-planned each time it is
   shown.
 - Good: the pins, the conflict queue, retention and revert are reused, not
