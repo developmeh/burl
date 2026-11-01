@@ -142,6 +142,19 @@ awk -F'\t' 'BEGIN{OFS="\t"} NR==1{print;next} $6=="yes" && $9=="KILLED-BY-AFFINE
 expect_ok      'chain: CRASHED is its own term' \
   awk -F"\t" -f "$here/chain.awk" "$tmp/crashed.tsv"
 
+# The runner writes each killer as `kind<TAB>example;`, so the killers
+# column holds tabs and runs across fields 10 to the one before `secs`.
+# Reading `$10` alone saw only the first killer's kind: a kill whose
+# first killer raised and a later one failed an assertion was counted
+# as by exception only. Measured on the e2962e7c baseline: 784 of 3,495
+# kills (plan 310, slice 3).
+{ head -1 "$real"
+  printf '1\tsrc/a.cr\t1\tCMP_NEGATE\t==\tyes\tspec/a_spec.cr\t0\tKILLED-BY-AFFINE\terror\tspec.a raises;failure\tspec.a asserts;\t3\n'
+} > "$tmp/later-failure.tsv"
+expect_ok      'chain: a later failure is by assertion' \
+  bash -c '[ "$(awk -F"\t" -f "$1" "$2" | awk "/by assertion/{a=\$4} /by exception ONLY/{e=\$5} END{print a, e}")" = "1 0" ]' \
+  _ "$here/chain.awk" "$tmp/later-failure.tsv"
+
 # --- a mutant's run: mut_run_outcome (lib.sh) ----------------------------
 #
 # Each case is one branch, on a JUnit directory built to the shape that

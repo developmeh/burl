@@ -114,6 +114,7 @@ try 'fresh: operator set'   'fresh: other operator set' mutation/ratchet.sh   's
 try 'audit: unruled'        'audit: unruled survivors'  mutation/ratchet.sh   's|^  if \[ "\$undecided" -gt 0 \]; then|  if false; then|'
 # The runner's own guards (#532 slice 1, and the build entry).
 try 'chain: CRASHED term'    'chain: CRASHED is its own'  mutation/chain.awk  's| - v\["CRASHED"\]||'
+try 'chain: whole killers'   'chain: a later failure'     mutation/chain.awk  's|; for (i=11; i<NF; i++) k=k "\\t" \$i||'
 try 'outcome: deadline'      'outcome: the deadline'      mutation/lib.sh     's|^  if \[ "\$rc" = "124" \]; then echo DID-NOT-FINISH; return 0; fi|  :|'
 try 'outcome: affine crash'  'outcome: an affine run that' mutation/lib.sh    's|^    if \[ "\$rc" != "0" \]; then$|    if false; then|'
 try 'outcome: baseline count' 'outcome: a full run at the' mutation/lib.sh    's|^    if \[ "\$n" -eq "\$want" \]; then echo RAN; return 0; fi|    :|'

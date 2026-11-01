@@ -3,7 +3,11 @@
     if ($6=="yes") applied++
     if ($9=="KILLED-BY-AFFINE" || $9=="KILLED-BY-SUITE") {
       killed++
-      k=$10; f=0; e=0; m=split(k,parts,";")
+      # Each killer is `kind<TAB>example;`, so the killers run from field
+      # 10 to the one before `secs`, which is always last. `$10` alone
+      # is the first killer's kind and nothing more.
+      k=$10; for (i=11; i<NF; i++) k=k "\t" $i
+      f=0; e=0; m=split(k,parts,";")
       for (i=1;i<=m;i++) { if (parts[i] ~ /^failure/) f++; if (parts[i] ~ /^error/) e++ }
       if (f>0) byassert++; else if (e>0) byexc++; else nokiller++
     }
