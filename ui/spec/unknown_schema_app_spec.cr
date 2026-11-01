@@ -128,12 +128,12 @@ describe "a notebook whose schema this build does not know (UNKNOWNSCHEMA)" do
     end
   end
 
-  # The quit flush's rescue, reached past every refused gesture: a dirty
-  # body on such a file quits without a crash and writes nothing. The text
-  # is not kept: keeping it needs a recovered-folder sentence for this case,
-  # which waits on Paul. In practice nothing can be typed, because every
-  # gesture into an editor refuses.
-  it "quits without a crash when a dirty body cannot be written" do
+  # The quit, reached past every refused gesture: a dirty body on such a
+  # file quits without a crash, writes nothing, and keeps the text in the
+  # recovered folder under the newer-burl sentence (Paul, REVIEW 1083). In
+  # practice nothing can be typed, because every gesture into an editor
+  # refuses.
+  it "keeps a dirty body that cannot be written, and quits without a crash" do
     us_unknown_schema_db do |db, path, _|
       before = File.read(path)
       us_app(db) do |app|
@@ -142,6 +142,13 @@ describe "a notebook whose schema this build does not know (UNKNOWNSCHEMA)" do
         app.mode.should eq(Burl::UI::App::Mode::EditBody) # the seam fired
         app.ready_to_quit?.should be_true
         app.shutdown!
+        recovered = ENV["BURL_UI_RECOVERED_DIR"]
+        files = Dir.exists?(recovered) ? Dir.children(recovered).map { |name| File.join(recovered, name) } : [] of String
+        files.size.should eq(1)
+        text = File.read(files.first)
+        text.should contain("#{path} was written by a newer burl, so burl opened it read-only and could not write this text to it. " \
+                            "burl kept it here, and wrote it to no note.\n")
+        text.should contain("typed past the refusal")
       end
       us_alpha_body(db).should eq("alpha text")
       File.read(path).should eq(before)

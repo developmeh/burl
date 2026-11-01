@@ -26,7 +26,10 @@ module Burl
       # the note (BUG REFUSEDKEEP) or deleted it under an open guidance box
       # (plan 285, GUIDEHIDESTRAND), whose title `archived_title` carries,
       # or a fork's guidance from home was being edited when a drop, a link
-      # or a switch took the window (GUIDEHIDESTRAND).
+      # or a switch took the window (GUIDEHIDESTRAND), or the window closed
+      # on a notebook open read-only because a newer burl wrote it or its
+      # schema is one this build does not know (plan 285, BUG
+      # NEWERQUITLOSS; Paul, REVIEW 1083).
       enum Why
         Replaced
         Away
@@ -34,6 +37,7 @@ module Burl
         Archived
         Deleted
         FromHome
+        Newer
       end
 
       # Overrides the folder, for a test that must not write under the
@@ -133,6 +137,11 @@ module Burl
             io << notebook << %(: the note ") << archived_title << %(" was archived by another program at )
             io << now.to_s("%Y-%m-%d %H:%M:%S") << ", before this text was written to it. "
             io << "burl kept it here, and wrote it to no note.\n"
+          in Why::Newer
+            # Paul's sentence, verbatim (REVIEW 1083), for both kinds of
+            # read-only, as the footer says "written by a newer burl" for both.
+            io << notebook << " was written by a newer burl, so burl opened it read-only "
+            io << "and could not write this text to it. burl kept it here, and wrote it to no note.\n"
           in Why::Replaced
             io << notebook << " was replaced on disk by another file at "
             io << now.to_s("%Y-%m-%d %H:%M:%S") << ", before this text was written to it. "

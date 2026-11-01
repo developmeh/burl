@@ -34,7 +34,7 @@ class Burl::UI::App
   end
 end
 
-private def with_replaced_app(&)
+private def with_replaced_app(body = "first line", &)
   previous = {ENV["BURL_UI_SETTINGS"]?, ENV[Burl::UI::Recovered::DIR_ENV]?}
   with_test_dir do |dir|
     recovered = File.join(dir, "recovered")
@@ -43,7 +43,7 @@ private def with_replaced_app(&)
     begin
       with_test_db do |db|
         notes = Burl::Notes.new(db.db)
-        note = notes.create(nil, "Typed", "first line", format: "markdown")
+        note = notes.create(nil, "Typed", body, format: "markdown")
         db.save
         app = Burl::UI::App.new(notes, db)
         app.rn_select!(note.id)
@@ -446,6 +446,28 @@ describe "an edit refused because the notebook is away" do
       ensure
         File.rename(away, db.path) if File.exists?(away)
       end
+    end
+  end
+end
+
+# The keep's table-cell arm, which BUG NEWERQUITLOSS's fix for burl-support's
+# K1 changed for every reason: a cell being typed is put into the buffer
+# without the flush, which a replacement refuses.
+describe "a table cell being typed in when the notebook is replaced" do
+  it "is kept in the recovered file" do
+    with_replaced_app("| A | B |\n| --- | --- |\n| one | two |\n") do |app, db, recovered|
+      app.rn_step("escape")
+      app.rn_step(Burl::UI::App.table_cell_action(2))
+      app.table_cell_focused?.should be_true # the fixture fired
+      app.rn_step("type:typed into a cell")
+
+      replace_on_disk(db)
+      app.rn_poll!
+
+      app.replaced_on_disk?.should be_true
+      files = files_in(recovered)
+      files.size.should eq(1)
+      File.read(files.first).should contain("typed into a cell")
     end
   end
 end

@@ -295,7 +295,13 @@ module Burl
       # closes the gap itself -- otherwise editing a cell and then
       # clicking a tree row would discard the write with the new text
       # drawn on screen right up until the selection moved.
-      def commit_table_cell! : Nil
+      #
+      # `flush: false` puts the cell into the buffer and stops there, for
+      # `#keep_unwritten_edits!`, which keeps the buffer because no write
+      # can land. On a read-only notebook the flush raises its refusal
+      # rather than returning false, and that left the keep before it read
+      # anything (burl-support's K1 on lane-keepro).
+      def commit_table_cell!(flush : Bool = true) : Nil
         ordinal = @table_cell
         editor = @table_cell_editor
         note = @table_cell_note_id
@@ -344,7 +350,7 @@ module Burl
         # and same reason as `#toggle_todo!`'s.
         sync_rich_spans!(before, after)
         @body_autosaver.edited
-        flush_body_or_defer!
+        flush_body_or_defer! if flush
       end
 
       # Tab and Shift-Tab: commit this cell and take the next one.

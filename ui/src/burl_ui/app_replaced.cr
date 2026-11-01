@@ -39,6 +39,7 @@ module Burl
         @replaced_on_disk = false
         @recovered_path = nil
         @replaced_frame = -1_000_000
+        @read_only_recovered_path = nil
         forget_away_file!
       end
 
@@ -60,15 +61,16 @@ module Burl
       # a write that would be refused; `#update_in_frame` closes the editor
       # in the same frame. Nil when nothing was unwritten or the file
       # could not be written.
-      private def keep_unwritten_edits!(away : Bool = false) : String?
-        commit_table_cell! if table_cell_focused?
+      private def keep_unwritten_edits!(why : Recovered::Why = Recovered::Why::Replaced) : String?
+        commit_table_cell!(flush: false) if table_cell_focused?
         entries = unwritten_entries
         # Away, the remark drafts go in the same file (`#keep_remark_drafts!`
         # leaves them to this one, so a quit while away writes one file).
-        entries += remark_draft_entries + stranded_entries if away
+        entries += remark_draft_entries + stranded_entries if why.away?
         @body_autosaver.saved
         reload_body_from_tree!
-        entries.empty? ? nil : Recovered.write!(@db.path, entries, into: @away_recovered_path, why: away ? Recovered::Why::Away : Recovered::Why::Replaced)
+        into = why.newer? ? @read_only_recovered_path : @away_recovered_path
+        entries.empty? ? nil : Recovered.write!(@db.path, entries, into: into, why: why)
       end
 
       # What `#keep_unwritten_edits!` keeps, read without changing anything.
@@ -103,7 +105,26 @@ module Burl
       # replacement's does (burl-fb's ruling, following Paul's (b) for A1b
       # on 2026-10-17). True: there is nothing left for the quit to wait on.
       private def keep_unwritten_at_quit! : Bool
-        @recovered_path = keep_unwritten_edits!(away: true)
+        @recovered_path = keep_unwritten_edits!(Recovered::Why::Away)
+        true
+      end
+
+      # The file a read-only notebook's quit kept its text in, so a second
+      # keep (the `keep-open-edits` step, then `#shutdown!`'s) overwrites it
+      # rather than writing another: a rename stays `Mode::Rename` once it
+      # is kept, and is read again.
+      @read_only_recovered_path : String? = nil
+
+      # Quitting a notebook open read-only because a newer burl wrote it, or
+      # because its schema is one this build does not know (plan 285, BUG
+      # NEWERQUITLOSS; Paul, REVIEW 1083). No write to it can land, so the
+      # unwritten text goes to the recovered folder, as an absence's does.
+      # It used to be dropped, with nothing said. True: there is nothing
+      # left for the quit to wait on.
+      private def keep_read_only_at_quit! : Bool
+        if path = keep_unwritten_edits!(Recovered::Why::Newer)
+          @recovered_path = @read_only_recovered_path = path
+        end
         true
       end
 
