@@ -518,60 +518,6 @@ module Burl
         end
       end
 
-      # `base` or `force`, the blocks the edit is made against, and the
-      # write: `#note_set_line`'s steps, for the tools that change how
-      # many lines a note has. The block turns the blocks the caller read
-      # (or, under `force`, the note's current blocks) into the note's
-      # whole new line list; its second argument says which it was given.
-      # The block also names the line the edit is anchored to, or nil: it is
-      # refused inside the write if that line is gone. From the block
-      # because `under` finds its anchor in the blocks the block is given.
-      private def edit_lines(args : JSON::Any, id : Int64, tool : String,
-                             & : Array(Blocks::Block), Bool -> {Array({String?, String}), String?}) : String
-        base = arg_s?(args, "base")
-        force = arg_b?(args, "force") || false
-        if base.nil? == !force
-          raise ToolFailure.new(
-            base ? "Pass exactly one of base or force, not both." : "#{tool} needs either base (the hash burl_note_read " \
-                                                                    "returned for the version you read these lines' ids from, so the " \
-                                                                    "write is merged) or force: true (an explicit, unconditional " \
-                                                                    "overwrite of whatever the owner or another assistant wrote since). " \
-                                                                    "Read the note again with burl_note_read and send that read's hash " \
-                                                                    "as base, or pass force: true if you mean to discard concurrent " \
-                                                                    "writes on purpose.")
-        end
-
-        merge =
-          begin
-            if base
-              check_hash(base)
-              base_blocks =
-                begin
-                  @notes.blocks_at(id, base)
-                rescue ex : Notes::BaseMismatch
-                  raise base_mismatch_failure(ex)
-                end
-              unless base_blocks
-                raise ToolFailure.new(
-                  "base #{base} is no longer in this database's object store, so the merge " \
-                  "has no base to work from and this write was NOT applied. That version was " \
-                  "freed by a compaction. Read the note again with burl_note_read, find the " \
-                  "lines you meant in that read's blocks, and send that read's hash as base.")
-              end
-              lines, require_line = yield(base_blocks, false)
-              @notes.merge_body_lines(id, lines, base_blocks, Blocks::Side::Theirs, require_line: require_line)
-            else
-              lines, require_line = yield(@notes.blocks.of(id), true)
-              @notes.set_body_lines(id, lines, require_line: require_line)
-              nil
-            end
-          rescue ex : Notes::LineGone
-            raise ToolFailure.new(line_gone(ex.stable_id))
-          end
-
-        write_result(fetch(id), base, merge)
-      end
-
       # `key` as an array of single lines. The rule is `#note_set_line`'s:
       # a newline would make a line nobody chose to write.
       private def arg_one_line_texts(args : JSON::Any, key : String, tool : String,
@@ -597,12 +543,6 @@ module Burl
         "from a different note's burl_note_read, or from a later read sent with an older " \
         "base, reaches here and is refused rather than guessed at. Read this note with " \
         "burl_note_read and take the ids, and the hash, from that one read."
-      end
-
-      private def line_gone(stable_id : String) : String
-        "#{stable_id} is not in this note now -- it was deleted or rewritten since your read, " \
-        "or belongs to another note -- so nothing was written. Read the note again with " \
-        "burl_note_read and take the line from that read's blocks."
       end
 
       # Refuses any `lines` entry whose `stable_id` is not one of

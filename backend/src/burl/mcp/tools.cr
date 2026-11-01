@@ -44,6 +44,7 @@ require "./tools/databases"
 require "./tools/shaders"
 require "./tools/bindings"
 require "./tools/questions"
+require "./tools/tables"
 require "./tools/annotations"
 require "./tools/shared"
 
@@ -356,6 +357,10 @@ module Burl
         # the same `Notes#append_body` `burl_note_append` uses, so it owes
         # the same save.
         "burl_question_ask",
+        # Plan 1009, TABLE-MCP: a cell or a row is a line of a note body,
+        # written through the same `#edit_lines` as `burl_note_set_line`,
+        # so it owes the same save.
+        "burl_table_set_cell", "burl_table_add_row",
         # The archive transition (#538): a `#move` and a column, plus
         # the history squash -- every part of it a write to the served
         # database, so it owes the same save.
@@ -496,7 +501,8 @@ module Burl
           arg_i64?(args, "id")
         when "burl_attachment_add", "burl_attachment_delete",
              "burl_task_complete", "burl_task_create", "burl_task_edit",
-             "burl_task_delete", "burl_task_move", "burl_question_ask"
+             "burl_task_delete", "burl_task_move", "burl_question_ask",
+             "burl_table_set_cell", "burl_table_add_row"
           arg_i64?(args, "note_id")
         when "burl_note_archive"
           # **The one write an archived note's rule does not apply to**,
@@ -676,6 +682,8 @@ module Burl
         when "burl_shader_list"         then shader_list(arguments)
         when "burl_binding_list"        then binding_list(arguments)
         when "burl_question_answers"    then question_answers(arguments)
+          # Plan 1009, TABLE-MCP: a note's markdown tables, read as rows.
+        when "burl_table_read" then table_read(arguments)
           # ADR-0052: a person's remarks, read. There is no write arm for
           # them anywhere (plan 185 slice 5 waits on trust).
         when "burl_annotation_list" then annotation_list(arguments)
@@ -717,6 +725,8 @@ module Burl
         when "burl_binding_delete"     then binding_delete(arguments)
         when "burl_note_archive"       then note_archive(arguments)
         when "burl_question_ask"       then question_ask(arguments)
+        when "burl_table_set_cell"     then table_set_cell(arguments)
+        when "burl_table_add_row"      then table_add_row(arguments)
         end
       end
 
@@ -2191,6 +2201,76 @@ module Burl
             {"type":"object",
              "properties":{"note_id":{"type":"integer","description":"Note whose questions to read"}},
              "required":["note_id"]}
+            JSON
+        ),
+        # Plan 1009, TABLE-MCP: a note's markdown tables, over burl-md.
+        Definition.new(
+          name: "burl_table_read",
+          title: "Read a note's tables as rows",
+          description: "Every markdown table in a note, in order, as rows. Each table has its " \
+                       "index (what burl_table_add_row takes), the stable_id of its header " \
+                       "line, its column names and alignments, and its rows. Each row has its " \
+                       "line's stable_id (what burl_table_set_cell takes as row), its cells in " \
+                       "column order as written (markup and \\| kept), and by_column, the same " \
+                       "cells keyed by column name. A name two columns share is left out of " \
+                       "by_column and listed in ambiguous_columns. A row may have fewer or " \
+                       "more cells than the table has columns, as it does in the text. hash " \
+                       "names the version read: pass it as base to the table writes. Tables " \
+                       "inside a block quote or a list item are not read, and a note that is " \
+                       "not markdown has none.",
+          input_schema: <<-JSON
+            {"type":"object",
+             "properties":{"note_id":{"type":"integer","description":"Note whose tables to read"}},
+             "required":["note_id"]}
+            JSON
+        ),
+        Definition.new(
+          name: "burl_table_set_cell",
+          title: "Change one cell of a table",
+          description: "Set one cell of a markdown table, named by its row's stable_id (from " \
+                       "burl_table_read) and its column's name or 0-based index. The column " \
+                       "is resolved against the table as you read it, so read again if rows " \
+                       "may have moved between tables since. Only that cell's text in that " \
+                       "one line changes. A cell is one line: the text is trimmed, a | in it " \
+                       "is escaped and a newline becomes a space, as burl's own cell editor " \
+                       "writes it, and columns are never re-padded. A short row gains the " \
+                       "empty cells before the one you set. Pass exactly one of base (the " \
+                       "hash burl_table_read or burl_note_read returned) or force, as for " \
+                       "burl_note_set_line: with base, an edit someone made to another cell " \
+                       "of the same row since your read is kept. The answer is " \
+                       "burl_note_set_line's: the note's hash and the merge verdict.",
+          input_schema: <<-JSON
+            {"type":"object",
+             "properties":{
+               "note_id":{"type":"integer","description":"Markdown note holding the table"},
+               "row":{"type":"string","description":"The row's line stable_id, from burl_table_read"},
+               "column":{"type":["string","integer"],"description":"The column's header name as burl_table_read lists it, or its 0-based index"},
+               "text":{"type":"string","description":"The cell's new text"},
+               "base":{"type":"string","description":"The hash of the read the row id came from; the write is merged. Exactly one of base or force"},
+               "force":{"type":"boolean","description":"true writes against the note as it is now, discarding concurrent writes. Exactly one of base or force"}},
+             "required":["note_id","row","column","text"]}
+            JSON
+        ),
+        Definition.new(
+          name: "burl_table_add_row",
+          title: "Add a row to a table",
+          description: "Add one row after the last row of a markdown table, named by its index " \
+                       "among the note's tables as burl_table_read lists them. cells fills the " \
+                       "columns in order; columns past the cells you give are left empty, and " \
+                       "more cells than the table has columns is refused. Each cell is written " \
+                       "as burl_table_set_cell writes one. If someone else added a row after " \
+                       "the same last row since your read, both rows are kept, and which comes " \
+                       "first is the merge's choice. Pass exactly one of base or force. " \
+                       "The answer is burl_note_set_line's: the note's hash and the merge verdict.",
+          input_schema: <<-JSON
+            {"type":"object",
+             "properties":{
+               "note_id":{"type":"integer","description":"Markdown note holding the table"},
+               "table":{"type":"integer","description":"The table's 0-based index, as burl_table_read lists it"},
+               "cells":{"type":"array","items":{"type":"string"},"description":"The new row's cells, in column order"},
+               "base":{"type":"string","description":"The hash of the read the table index came from; the write is merged. Exactly one of base or force"},
+               "force":{"type":"boolean","description":"true writes against the note as it is now, discarding concurrent writes. Exactly one of base or force"}},
+             "required":["note_id","table","cells"]}
             JSON
         ),
       ]
