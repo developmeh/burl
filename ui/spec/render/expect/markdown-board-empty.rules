@@ -1,0 +1,9 @@
+# Plan 1009, BOARD-VIEW: frame BR7. A board with no columns and no cards says the two ways a column is made.
+rows 6
+selected 2
+mode Tree
+row 2 title Examples
+format markdown
+body_text ## Release v1.70 {board}
+boards (no columns)
+board_drag none

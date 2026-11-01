@@ -1,0 +1,4 @@
+-- Plan 1009, BOARD-VIEW: review 1098 item 3. A board section with an intro sentence before its first card, prose and a plain bullet after, and a lower heading.
+DELETE FROM blocks WHERE note_id = (SELECT id FROM notes WHERE title = 'Examples')
+DELETE FROM links WHERE src_id = (SELECT id FROM notes WHERE title = 'Examples')
+UPDATE notes SET format = 'markdown', body = '## Release v1.69 {board: Todo, Doing, Done}' || char(10) || '' || char(10) || 'What ships in v1.69, and who holds it.' || char(10) || '' || char(10) || '- [ ] cut the v1.69 notes col:Todo' || char(10) || '- [ ] boards: draw the lanes col:Doing' || char(10) || '- [x] fork guidance read-only col:Done' || char(10) || '' || char(10) || 'The drain waits on plan 280.' || char(10) || '' || char(10) || '- a plain bullet, not a card' || char(10) || '' || char(10) || '### Later' || char(10) || '' || char(10) || 'Text under a lower heading.' WHERE id = (SELECT id FROM notes WHERE title = 'Examples')

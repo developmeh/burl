@@ -1379,6 +1379,55 @@ module RaylibWidgets
       true
     end
 
+    # *count* lines from *from* moved together so the first of them ends
+    # at index *to*, as `#move_line` moves one, and as **one** undo entry
+    # (burl plan 1009: a board card dragged within its column takes its
+    # subtask lines with it). Every line keeps its id. Refused when the
+    # block or its new place runs out of range, or *to* is *from*. The
+    # caret lands at the end of the block's first line.
+    def move_lines(from : Int32, count : Int32, to : Int32) : Bool
+      return false unless count > 0 && 0 <= from && from + count <= @lines.size
+      return false unless 0 <= to && to + count <= @lines.size
+      return false if from == to
+      before = current_snapshot
+      block = (from...from + count).map { |i| {@lines[i], @line_ids[i]} }
+      count.times { delete_line(from) }
+      block.each_with_index { |(text, id), i| insert_line(to + i, text, id) }
+      @undo << before
+      @redo.clear
+      move_to(Pos.new(to, block.first[0].size))
+      true
+    end
+
+    # *rows* rewritten in place, then `#move_lines`' block move, as **one**
+    # undo entry (burl plan 1009, Paul on review 1098 item 1: a card
+    # dropped in another column "under the pointer; the pair is written
+    # and the card's lines move there"). Rows are numbered as the buffer
+    # stands before the move. Every line keeps its id. All or nothing:
+    # refused, with nothing written or pushed, when a row or the block is
+    # refused on `#replace_lines`' or `#move_lines`' terms. *to* equal to
+    # *from* is allowed and moves nothing, so a drop that lands where the
+    # line already is still writes its rows. The caret lands at the end
+    # of the block's first line.
+    def rewrite_and_move_lines(rows : Array({Int32, String}), from : Int32, count : Int32, to : Int32) : Bool
+      return false unless rows.all? { |(row, text)| 0 <= row < @lines.size && !text.includes?('\n') }
+      return false unless count > 0 && 0 <= from && from + count <= @lines.size
+      return false unless 0 <= to && to + count <= @lines.size
+      changing = rows.reject { |(row, text)| @lines[row] == text }
+      return false if changing.empty? && from == to
+      before = current_snapshot
+      changing.each { |(row, text)| write_line(row, text) }
+      unless from == to
+        block = (from...from + count).map { |i| {@lines[i], @line_ids[i]} }
+        count.times { delete_line(from) }
+        block.each_with_index { |(text, id), i| insert_line(to + i, text, id) }
+      end
+      @undo << before
+      @redo.clear
+      move_to(Pos.new(to, @lines[to].size))
+      true
+    end
+
     # ------------------------------------------------ line indentation
     #
     # Tab and Shift+Tab over a selection (burl #187). These are the one

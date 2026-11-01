@@ -2173,6 +2173,76 @@ describe RaylibWidgets::TextEditor do
     end
   end
 
+  describe "#move_lines" do
+    # Plan 1009, BOARD-VIEW: a card reordered in its column is its line and
+    # its subtasks' lines moved together, with their identities, as one
+    # undo entry.
+    it "moves a block up, keeping every line's identity, as one undo entry" do
+      ed = ided("alpha\nbeta\ngamma\ndelta")
+      ed.move_lines(2, 2, 0).should be_true
+      ed.text.should eq("gamma\ndelta\nalpha\nbeta")
+      ed.line_ids.should eq(["id2", "id3", "id0", "id1"])
+      ed.cursor.should eq(Pos.new(0, 5))
+      ed.undo
+      ed.text.should eq("alpha\nbeta\ngamma\ndelta")
+      ed.line_ids.should eq(["id0", "id1", "id2", "id3"])
+      ed.can_undo?.should be_false
+    end
+
+    it "moves a block down to the index its first line ends at" do
+      ed = ided("alpha\nbeta\ngamma\ndelta")
+      ed.move_lines(0, 2, 1).should be_true
+      ed.text.should eq("gamma\nalpha\nbeta\ndelta")
+      ed.line_ids.should eq(["id2", "id0", "id1", "id3"])
+    end
+
+    it "refuses a block or a place out of range, an empty block, or no move" do
+      ed = RaylibWidgets::TextEditor.new("alpha\nbeta\ngamma")
+      ed.move_lines(0, 2, 0).should be_false
+      ed.move_lines(0, 2, 2).should be_false
+      ed.move_lines(2, 2, 0).should be_false
+      ed.move_lines(0, 0, 1).should be_false
+      ed.move_lines(-1, 1, 0).should be_false
+      ed.text.should eq("alpha\nbeta\ngamma")
+      ed.can_undo?.should be_false
+    end
+  end
+
+  describe "#rewrite_and_move_lines" do
+    # Plan 1009, BOARD-VIEW (Paul, review 1098 item 1): a card dropped in
+    # another column has its pair rewritten and its lines moved under the
+    # pointer, as one gesture and so one undo entry.
+    it "rewrites a row and moves the block, keeping every id, as one undo entry" do
+      ed = ided("alpha\nbeta col:A\n  sub\ngamma\ndelta")
+      ed.rewrite_and_move_lines([{1, "beta col:B"}], 1, 2, 3).should be_true
+      ed.text.should eq("alpha\ngamma\ndelta\nbeta col:B\n  sub")
+      ed.line_ids.should eq(["id0", "id3", "id4", "id1", "id2"])
+      ed.cursor.should eq(Pos.new(3, 10))
+      ed.undo
+      ed.text.should eq("alpha\nbeta col:A\n  sub\ngamma\ndelta")
+      ed.line_ids.should eq(["id0", "id1", "id2", "id3", "id4"])
+      ed.can_undo?.should be_false
+    end
+
+    it "writes the rows when the block is already where it goes" do
+      ed = ided("alpha\nbeta col:A\ngamma")
+      ed.rewrite_and_move_lines([{1, "beta col:B"}], 1, 1, 1).should be_true
+      ed.text.should eq("alpha\nbeta col:B\ngamma")
+      ed.line_ids.should eq(["id0", "id1", "id2"])
+    end
+
+    it "refuses a bad row, a bad block, or nothing to do, writing and pushing nothing" do
+      ed = RaylibWidgets::TextEditor.new("alpha\nbeta\ngamma")
+      ed.rewrite_and_move_lines([{3, "x"}], 0, 1, 1).should be_false
+      ed.rewrite_and_move_lines([{0, "a\nb"}], 0, 1, 1).should be_false
+      ed.rewrite_and_move_lines([{0, "x"}], 2, 2, 0).should be_false
+      ed.rewrite_and_move_lines([{0, "x"}], 0, 1, 3).should be_false
+      ed.rewrite_and_move_lines([{0, "alpha"}], 1, 1, 1).should be_false
+      ed.text.should eq("alpha\nbeta\ngamma")
+      ed.can_undo?.should be_false
+    end
+  end
+
   describe "#add_line" do
     # Plan 1009: a table's `[ + row ]` is one line and one undo entry.
     it "inserts one line as one undo entry, and one undo takes it away" do

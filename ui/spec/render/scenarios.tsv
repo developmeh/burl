@@ -7581,3 +7581,34 @@ context-grab-drawn-edge-800	context-split-drag:470,divider-gesture:330:18:450:18
 # At 520 wide the default 220 column is drawn at the 190 limit. A press
 # on its drawn edge at x 330 takes hold of it there.
 context-grab-drawn-edge-squeezed	divider-gesture:330:18:340:18	4	520x300
+# --- BOARD-VIEW (plan 1009 slice 7) ---
+# A board in the reading view (frames B1, BR1-BR7, B2, BD1, BD2, BR3 on
+# reviews 1010 and 1079). Each body is set by its seed, since a board
+# heading's column list has commas and a script cannot paste one.
+markdown-board	expand-all,down,down	4	1280x800
+markdown-board-unlisted-column	expand-all,down,down	4	1280x800
+markdown-board-no-pair	expand-all,down,down	4	1280x800
+markdown-board-pair-in-markup	expand-all,down,down	4	1280x800
+markdown-board-name-with-space	expand-all,down,down	4	1280x800
+markdown-board-empty	expand-all,down,down	4	1280x800
+markdown-board-unplaced	expand-all,down,down	4	1280x800
+markdown-board-drag-card	expand-all,down,down,board-card-drag-hover:3:2:0	4	1280x800
+markdown-board-drag-card-dropped	expand-all,down,down,board-card-drag:3:2:0	4	1280x800
+markdown-board-drag-escape	expand-all,down,down,board-card-drag-hover:3:2,escape	4	1280x800
+markdown-board-reorder	expand-all,down,down,board-card-drag-hover:3:1:0	4	1280x800
+markdown-board-reorder-dropped	expand-all,down,down,board-card-drag:3:1:0	4	1280x800
+markdown-board-column-drag	expand-all,down,down,board-column-drag-hover:1:0	4	1280x800
+markdown-board-column-dropped	expand-all,down,down,board-column-drag:1:0	4	1280x800
+markdown-board-new-column	expand-all,down,down,board-card-drag-hover:3:new	4	1280x800
+# --- end BOARD-VIEW ---
+markdown-board-drag-card-top	expand-all,down,down,board-card-drag-hover:3:0:0	4	1280x800
+markdown-board-drag-card-top-dropped	expand-all,down,down,board-card-drag:3:0:0	4	1280x800
+markdown-board-intro	expand-all,down,down	4	1280x800
+markdown-board-name-empty	expand-all,down,down,board-card-drag:3:new	4	1280x800
+markdown-board-name-typed	expand-all,down,down,board-card-drag:3:new,type:Blocked	4	1280x800
+markdown-board-name-refused	expand-all,down,down,board-card-drag:3:new,board-name-commit	4	1280x800
+markdown-board-name-made	expand-all,down,down,board-card-drag:3:new,type:Blocked,board-name-commit	4	1280x800
+markdown-board-open-card	expand-all,down,down,board-card-open:3	4	1280x800
+markdown-board-scrollbar	expand-all,down,down	4	960x700
+markdown-board-scrolled	expand-all,down,down,board-scroll-to:0:312	4	960x700
+markdown-board-drag-edge	expand-all,down,down,board-card-drag-hover:3:2:0,board-card-edge:right:10,board-card-drag-hover:3:new	4	1280x800

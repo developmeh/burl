@@ -73,6 +73,8 @@ module Burl
       def cancel_body_drags : Nil
         cancel_matrix_drag
         cancel_table_row_drag
+        cancel_board_drag
+        cancel_board_naming
       end
 
       # Abandon a drag or a press: Esc's whole answer, and a release's

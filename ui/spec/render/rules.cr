@@ -372,6 +372,10 @@ class Manifest
   # string when no drag is in progress -- and for any manifest that
   # predates the field.
   getter matrix_drag : String
+  # Plan 1009's boards as drawn, and the line under one mid-drag; empty
+  # for a manifest that predates them.
+  getter boards : String
+  getter board_drag : String
   # The tree drop target this frame *drew*, or `nil` when the manifest
   # has no `drag_target` key at all -- which means a burl predating #508
   # wrote it, not that nothing was drawn. #508.
@@ -889,6 +893,8 @@ class Manifest
     @extension = j["extension"]?.try(&.as_s) || ""
     @view = j["view"]?.try(&.as_s) || ""
     @matrix_drag = j["matrix_drag"]?.try(&.as_s) || ""
+    @boards = j["boards"]?.try(&.as_s) || ""
+    @board_drag = j["board_drag"]?.try(&.as_s) || ""
     # Absent only for a manifest a burl older than #508 wrote, which is
     # why this is `nil` rather than an empty `DragTarget`: the rules that
     # read it have to be able to refuse that manifest instead of passing
@@ -3223,6 +3229,26 @@ class Rules
           check "expected drag copy grab #{want_grab.inspect}, got #{got_grab.inspect} (copy #{got_copy.inspect})" do
             got_grab == want_grab
           end
+        end
+      when "boards"
+        # Plan 1009's boards as drawn: `boards Todo[a; b] Doing[c]`, each
+        # column with its cards in drawn order, boards joined by ` || `,
+        # and `none` for a note that drew none. Rest of line, exact, as
+        # `hint` is: a reorder that put a card one place off would draw a
+        # plausible board, and only the order says which.
+        boards_want = line.split(' ', 2)[1]? || ""
+        boards_want = "" if boards_want == "none"
+        check "boards: expected #{boards_want.inspect}, got #{@manifest.boards.inspect}" do
+          @manifest.boards == boards_want
+        end
+      when "board_drag"
+        # The line under a board mid-drag, which is where a release would
+        # drop (`board_drag moving 1 card to Done, above "x" - ...`), or
+        # `board_drag none` with no drag in progress. Rest of line, exact.
+        drag_want = line.split(' ', 2)[1]? || ""
+        drag_want = "" if drag_want == "none"
+        check "board_drag: expected #{drag_want.inspect}, got #{@manifest.board_drag.inspect}" do
+          @manifest.board_drag == drag_want
         end
       when "matrix_drag"
         # Which quadrant #325's drag would drop into (`matrix_drag do`),

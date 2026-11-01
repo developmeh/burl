@@ -1,0 +1,9 @@
+# Plan 1009, BOARD-VIEW: frame BR6. The heading's 'In review' holds the cards whose pair is col:In-review or col:in-review, and is drawn with the heading's spelling.
+rows 6
+selected 2
+mode Tree
+row 2 title Examples
+format markdown
+body_text ## Release v1.69 {board: Todo, In review, Done}\n\n- [ ] cut the v1.69 notes col:Todo\n- [ ] tables: burl-md reads rows col:In-review\n- [ ] boards: draw the lanes col:in-review\n  - [x] column headers\n  - [ ] cards\n- [x] fork guidance read-only col:Done
+boards Todo[cut the v1.69 notes] In review[tables: burl-md reads rows; boards: draw the lanes] Done[fork guidance read-only]
+board_drag none

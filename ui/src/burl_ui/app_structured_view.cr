@@ -320,14 +320,18 @@ module Burl
 
       # One laid-out line: its spans left to right, and the pixel indent
       # its left edge sits at within the body pane.
-      record StyledLine, spans : Array(StyledSpan), indent : Int32
+      # *clip*, when set, is the band of x (from the text's left edge, after
+      # the indent) that this line may draw in and answer clicks in: a
+      # board scrolled sideways (plan 1009, app_board.cr) is cut at the
+      # text's left edge as the pane cuts it at the right.
+      record StyledLine, spans : Array(StyledSpan), indent : Int32, clip : {Int32, Int32}? = nil
 
       # One span at the pixel it is drawn at. The structural view's
       # answer to "where is this actually on screen", produced once per
       # frame by `#place_structured` and consumed by both the drawing
       # and the hit test -- see that method for why those two must not
       # be two computations.
-      record PlacedSpan, span : StyledSpan, x : Int32, y : Int32
+      record PlacedSpan, span : StyledSpan, x : Int32, y : Int32, clip : {Int32, Int32}? = nil
 
       # Draws already-laid-out structural lines, virtualised on exactly
       # the plain path's terms: same `@body_scroll`, same
@@ -415,6 +419,8 @@ module Burl
             x += span_width(span)
             extent = {extent, x}.max if inks?(span)
           end
+          # A clipped line inks no further than its band ends.
+          line.clip.try { |(_, right)| extent = {extent, line.indent + right}.min }
           past << {i, extent, width} if extent > width
         end
         past
@@ -462,7 +468,9 @@ module Burl
         @body_rows_past_pane_memo = rows_past_pane(lines) if stale
         @body_rows_past_pane = @body_rows_past_pane_memo
         @body_scroll.update(lines.size, body_visible_rows)
-        place_structured(lines).each do |placed|
+        # `#each_clipped`: a clipped line (a board scrolled sideways) draws
+        # under its own scissor, inside the body pane's.
+        each_clipped(place_structured(lines)) do |placed|
           span = placed.span
           if (box = span.box) && (image = span.image) && (texture = image.texture)
             # A box with a texture in it is #87's thumbnail, and it is
@@ -618,6 +626,34 @@ module Burl
         end
       end
 
+      # Yields each of *placed* with the scissor its line's clip asks for,
+      # switched only when the clip changes, and puts the body pane's back
+      # after the last if any was narrowed.
+      private def each_clipped(placed : Array(PlacedSpan), & : PlacedSpan ->) : Nil
+        scissored = nil.as({Int32, Int32}?)
+        placed.each do |one|
+          if one.clip != scissored
+            scissor_body_band(one.clip)
+            scissored = one.clip
+          end
+          yield one
+        end
+        scissor_body_band(nil) if scissored
+      end
+
+      # The body pane's scissor narrowed to *clip*'s band of x, or the whole
+      # pane again for nil. Raylib's scissor does not nest, so the pane's
+      # rectangle is restated rather than restored.
+      private def scissor_body_band(clip : {Int32, Int32}?) : Nil
+        left = @body_pane_x
+        right = @body_pane_x + @body_pane_width
+        if band = clip
+          left = {left, band[0]}.max
+          right = {right, band[1]}.min
+        end
+        Raylib.begin_scissor_mode(left, 0, {right - left, 0}.max, content_h)
+      end
+
       # How far the pen advances past `span` -- the one answer both the
       # placement and the hit test use, exactly as `#measure_text` is
       # the one answer the plain path's caret and glyphs use. A box
@@ -679,6 +715,7 @@ module Burl
           # `#rich_toolbar_reserved?`'s bug rotated ninety degrees.
           left = body_text_x + line.indent
           x = left
+          clip = line.clip.try { |(a, b)| {left + a, left + b} }
           line.spans.each do |span|
             # The whole of the layout model ticket #84 added, in two
             # lines: a span with an `x` moves the pen to it first, and
@@ -692,8 +729,14 @@ module Burl
             if pinned = span.x
               x = left + pinned
             end
-            placed << PlacedSpan.new(span, x, y) unless above && span.image.nil?
-            x += span_width(span)
+            w = span_width(span)
+            # A clipped line places only what reaches into its band: a span
+            # wholly scrolled out of it is skipped. Work saved, not a guard --
+            # the scissor stops its ink and `#structured_hit_at` its clicks
+            # (mutant R11, removing this, is equivalent).
+            outside = clip && (x + w <= clip[0] || x >= clip[1])
+            placed << PlacedSpan.new(span, x, y, clip) unless (above && span.image.nil?) || outside
+            x += w
           end
         end
         placed
@@ -771,6 +814,10 @@ module Burl
         hit = place_structured(lines).find do |placed|
           span = placed.span
           next false unless span.link || span.action
+          # A span cut by its line's clip answers only inside the band: a
+          # board card half scrolled past the text's edge is not clickable
+          # in the margin it no longer draws in.
+          next false if (band = placed.clip) && !(band[0] <= px < band[1])
           w = span_width(span)
           top, h = hit_band(span)
           px >= placed.x && px < placed.x + w &&
