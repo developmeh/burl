@@ -473,17 +473,8 @@ module Burl
       # observation, and the caller that suffers is the one that never
       # learns it is holding half a note.
       #
-      # ## Why there is no `fingerprint` here, when #539 has one
-      #
-      # A reader who knows `burl_task_list` will look for one. `offset`
-      # counts **positions**, so it cannot tell a moved population from
-      # a still one and needs a digest beside it to say. `after` names a
-      # **line**: lines inserted before the cursor do not disturb the
-      # page, because it resolves by identity rather than by position,
-      # and a cursor whose line was deleted **cannot resolve at all** —
-      # the read refuses and names the id. Where `offset` could not
-      # tell, this cannot help but tell. The note's `hash` stays and
-      # does the other job: saying the note moved at all.
+      # The cursor `next` names, and why every page of one read is one
+      # version, are `tools/note_read.cr`'s header (PAGESTITCH).
       #
       # ## The budget is bytes; the argument is lines
       #
@@ -502,83 +493,11 @@ module Burl
       # taking at least one line always.
       MAX_PAGE_CHARS = 40_000
 
-      # Lines per page when the caller does not say. Large enough that
-      # `MAX_PAGE_CHARS` is what actually bounds an ordinary note, so
-      # the byte budget is the rule and the line count is the cap.
-      DEFAULT_PAGE_LINES = 2_000
-
       private record Page,
         lines : Array(Blocks::Block),
         from : Int32,
         total : Int32,
         next_id : String?
-
-      # The slice this read answers with, cut from the note's blocks -- or
-      # from one markdown section of them (`section`, plan 409 slice 3),
-      # in which case the page starts at the heading and `next` is null at
-      # the section's last line. `from` and `line_count` stay the whole
-      # note's, so a line number means the same in either read.
-      private def page_of(note_id : Int64, args : JSON::Any, section : Section? = nil,
-                          lines : Array(Blocks::Block)? = nil) : Page
-        blocks = lines || @notes.blocks.of(note_id)
-        wanted = change_limit(args, DEFAULT_PAGE_LINES)
-        stop = section ? section.last + 1 : blocks.size
-
-        start = section ? section.first : 0
-        if after = arg_s?(args, "after")
-          index = blocks.index { |block| block.stable_id == after }
-          unless index
-            raise ToolFailure.new(
-              "after names no line of note #{note_id}: #{after.inspect}. A cursor is a " \
-              "line id and the line it named is gone, so there is no place to resume " \
-              "from -- read the note again from the start. (It is a line id rather than " \
-              "a position precisely so that this is a refusal and not a wrong page.)")
-          end
-          if section && !(section.first..section.last).includes?(index)
-            raise ToolFailure.new(
-              "after (#{after}) is not a line of the section you asked for -- a cursor resumes " \
-              "the read it came from. Read the section again from its heading, without after.")
-          end
-          start = index + 1
-        end
-
-        taken = [] of Blocks::Block
-        chars = 0
-        blocks[start...stop]?.try &.each do |block|
-          # At least one, whatever it costs: an empty page with a cursor
-          # pointing at its own input is an infinite loop.
-          cost = block.text.size + block.stable_id.size + 8
-          break if !taken.empty? && chars + cost > MAX_PAGE_CHARS
-          break if taken.size >= wanted
-          taken << block
-          chars += cost
-        end
-
-        last = start + taken.size
-        Page.new(lines: taken, from: start, total: blocks.size,
-          next_id: last < stop ? taken.last?.try(&.stable_id) : nil)
-      end
-
-      # A note's lines as of the version `hash` names, so a read can answer
-      # with text, ids and a hash that agree. The live lines when there is
-      # no such version to read: the hash is nil, its object was freed by
-      # a compaction, or it does not parse (`Notes::BaseUnreadable`, a
-      # `BaseMismatch`), whose rows are intact and are what a read answers
-      # from (plan 280, lane-unreadname).
-      private def version_blocks(note_id : Int64, hash : String?) : Array(Blocks::Block)
-        begin
-          hash.try { |h| @notes.blocks_at(note_id, h) }
-        rescue Notes::BaseMismatch
-          nil
-        end || @notes.blocks.of(note_id)
-      end
-
-      # A note's snapshot and its lines from the one version the snapshot's
-      # hash names, taken in that order (`#version_blocks`).
-      private def versioned(note : Note) : { {Note, String?, Int32}, Array(Blocks::Block) }
-        snapshot = note_snapshot(note)
-        {snapshot, version_blocks(note.id, snapshot[1])}
-      end
 
       # A refused base, said as a tool failure. A base that is the note's
       # own damaged object (`Notes::BaseUnreadable`, plan 280,
@@ -597,8 +516,10 @@ module Burl
       private def read_result(note : Note,
                               projection : BlockProjection = BlockProjection::Ids,
                               page : Page? = nil, section : Section? = nil,
-                              snapshot : {Note, String?, Int32}? = nil) : String
+                              snapshot : {Note, String?, Int32}? = nil,
+                              current_hash : String? = nil) : String
         note, hash, conflicts = snapshot || note_snapshot(note)
+        current_hash ||= hash
 
         JSON.build do |json|
           json.object do
@@ -613,7 +534,8 @@ module Burl
             if page
               json.field "from", page.from
               json.field "line_count", page.total
-              json.field "next", page.next_id
+              json.field "next", page.next_id.try { |id| "#{id}@#{hash}" }
+              json.field "current_hash", current_hash
             end
             write_section_field(json, section) if section
           end

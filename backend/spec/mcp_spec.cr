@@ -1617,8 +1617,9 @@ describe Burl::MCP::Tools do
         ids.size.should eq(first["body"].as_s.split('\n').size)
         ids.size.should be < 600
         # And the cursor is this page's last line, so `after` resumes
-        # immediately past it.
-        first["next"].as_s.should eq(ids.last)
+        # immediately past it, at the version this page came from
+        # (PAGESTITCH).
+        first["next"].as_s.should eq("#{ids.last}@#{first["hash"].as_s}")
       end
     end
 
@@ -1639,20 +1640,22 @@ describe Burl::MCP::Tools do
     it "511: refuses a cursor whose line is gone rather than returning a plausible page" do
       with_tools do |tools, notes|
         note = notes.create(nil, "Doc", body: "alpha\nbeta\ngamma")
-        ids = JSON.parse(tools.call("burl_note_read",
-          args(%({"id":#{note.id}}))))["blocks"].as_a.map(&.as_s)
+        read = JSON.parse(tools.call("burl_note_read", args(%({"id":#{note.id}}))))
+        ids = read["blocks"].as_a.map(&.as_s)
+        version = read["hash"].as_s
 
         # This is the property `after` has and an offset does not: a
         # position would have returned *a* page, silently the wrong one.
         expect_raises(Burl::MCP::Tools::ToolFailure, /after names no line/) do
           tools.call("burl_note_read",
-            args(%({"id":#{note.id},"after":#{("0" * 32).to_json}})))
+            args(%({"id":#{note.id},"after":#{"#{"0" * 32}@#{version}".to_json}})))
         end
 
-        # And a live id still resolves, so the refusal is about the
-        # line being gone rather than about cursors being refused.
+        # And a line of that version still resolves, so the refusal is
+        # about the line being gone rather than about cursors being
+        # refused.
         resumed = JSON.parse(tools.call("burl_note_read",
-          args(%({"id":#{note.id},"after":#{ids[0].to_json}}))))
+          args(%({"id":#{note.id},"after":#{"#{ids[0]}@#{version}".to_json}}))))
         resumed["body"].as_s.should eq("beta\ngamma")
         resumed["from"].as_i.should eq(1)
       end
