@@ -241,10 +241,27 @@ Lines are matched by their stable id too.
 | reordered the lines | reordered them differently | home's order, nothing queued, and the drain says it declined | `declined` | `import_spec`, "357: both sides reordered, so mine's order stands and the drain says so" |
 | reordered L | deleted L | L stays deleted | `removed` | `import_spec`, "357: a block deleted at home and reordered on the copy still stays deleted" |
 | added a line | added a line at the same position | both lines; the second is re-keyed after its twin, never refused | -- | `import_spec`, "357: mine's own new line survives theirs' reorder, and no ordinal collides" |
+| moved a table's columns, writing every line of the table in a new order of the same names | added a row to that table, or changed one, in the old order | the row in the copy's order, each cell under its own name, with any cell only home changed kept, asking nothing | `merged` | `table_remap_spec`, "puts a row home added into the copy's new column order (probe C3)" and "keeps a cell home edited inside the moved column under its own name, asking nothing (probe C2)" |
+| added a row to a table, or changed one | moved that table's columns | the copy's row in home's order, each cell under its own name | `added` or `merged` | `table_remap_spec`, "puts a row the copy added into home's new column order (C3 the other way)" and "keeps a cell the copy edited under its own name when home moved the column (C2 the other way)" |
+| changed cell C of a table's row, with the columns moved on either side | changed C too | home's row in the moved order; a conflict queued with base, home and the copy all in that order, so taking the copy's writes it | `conflict` | `table_remap_spec`, "asks about a cell both copies changed, every side in the new order, when the copy moved the column" and the same "when home moved the column" |
 
 Notes and lines answer a reorder on both sides differently. Two
 different note orders queue a conflict; two different line orders keep
 home's and say so.
+
+A table counts as moved when one side's header names are base's in
+another order, the other side's header is base's exactly, and no two
+columns share a name. The table is found by its header line's stable
+id, at the top level of the body only. Each row is reordered with the
+spacing around its cells, and so is its base, so the line tiers above
+compare cell with cell. Any other table merges as lines do, so a row
+the other copy added lands in the old order under the moved header,
+asking nothing. That happens when both sides moved the columns (the same
+move merges whole; different moves queue the header), when a column was
+added, removed or renamed on either side alongside the move, when two
+columns share a name, and for a row with formatting or with a cell count
+that differs from the header's. Each is pinned in `table_remap_spec` by
+an example whose name ends "(residual)".
 
 ## Guidance
 

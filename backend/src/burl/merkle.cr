@@ -2074,6 +2074,17 @@ module Burl
       Merkle.parse_block(hash, text)
     end
 
+    # Writes a block object no note holds yet and returns it as
+    # `#block_object` reads it. For an import that queues a conflict over
+    # a line it rewrote before merging (plan 1009, TABLE-REMAP): a queued
+    # row's three hashes must already be in the store (`Import`'s
+    # `.assert_conflict_kinds!`), and the queue keeps them reachable once
+    # they are.
+    def store_block!(stable_id : String, text : String, rich_spans : String?) : BlockObject
+      hash = store(Blob.of("block", Merkle.serialize_block(stable_id, text, rich_spans), [] of String))
+      BlockObject.new(hash, stable_id, text, rich_spans)
+    end
+
     def body_of(note : NoteObject) : String
       Blocks.join(note.blocks.map { |hash| block_object(hash).text })
     end

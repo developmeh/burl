@@ -4,6 +4,7 @@ require "./database"
 require "./merkle"
 require "./merkle_diff"
 require "./diff3"
+require "./table_remap"
 require "./sort_key"
 require "./device_id"
 require "./notes"
@@ -2682,6 +2683,10 @@ module Burl
       # `Conflicts` reads a row whose two stable ids are equal by handing
       # all three to `Merkle#note_object`.
       @scalar_sides = {} of String => Tuple(String?, String)
+      # Lines `TableRemap` put into a moved table's column order before
+      # merging, whose three sides are therefore not in the store yet:
+      # `#queue_block` writes them before it queues one.
+      @remapped = Set(String).new
 
       def initialize(@conn : DB::Connection, @store : Merkle, @source : Source,
                      @device : String, @import_id : String,
@@ -3134,6 +3139,9 @@ module Burl
                              their_rows : Array(TheirBlock),
                              clauses : Bool,
                              set : String) : Array(BlockRow)
+        if set == GUIDANCE_SET_BODY && !clauses
+          base_by, mine_rows, their_rows = remap_tables(base_by, base_order, mine_rows, their_rows)
+        end
         theirs_by = their_rows.index_by(&.stable_id)
         mine_by = mine_rows.index_by(&.stable_id)
 
@@ -3183,6 +3191,27 @@ module Burl
           end
         end
         rekey_collisions(kept)
+      end
+
+      # A table whose columns one side moved: the other side's added and
+      # rewritten rows, and their bases, in the new column order, so the
+      # tiers in `#merge_rows` merge cell with cell (plan 1009,
+      # TABLE-REMAP; `TableRemap` says which tables and rows). Body only:
+      # a smart view's clauses are not tables, and guidance is prose for
+      # a model, merged as it was.
+      private def remap_tables(base_by : Hash(String, Merkle::BlockObject), base_order : Array(String),
+                               mine_rows : Array(BlockRow), their_rows : Array(TheirBlock))
+        plan = TableRemap.plan(
+          base_order.map { |id| b = base_by[id]; {id, b.text, b.rich_spans} },
+          mine_rows.map { |r| {r.stable_id, r.text, r.rich_spans} },
+          their_rows.map { |r| {r.stable_id, r.text, r.rich_spans} })
+        return {base_by, mine_rows, their_rows} if plan.empty?
+        @remapped.concat(plan.mine.keys).concat(plan.theirs.keys)
+        {
+          base_by.to_h { |id, b| {id, plan.base[id]?.try { |t| b.copy_with(text: t) } || b} },
+          mine_rows.map { |r| plan.mine[r.stable_id]?.try { |t| r.copy_with(text: t) } || r },
+          their_rows.map { |r| plan.theirs[r.stable_id]?.try { |t| r.copy_with(text: t) } || r },
+        }
       end
 
       # Whose ordering the blocks both sides still hold end up with —
@@ -3343,6 +3372,17 @@ module Burl
         # queueing one it cannot resolve" is that raise's pin, and it
         # flipping is how this column is known to have taken the path
         # over rather than to be sitting beside it.
+        #
+        # A line `TableRemap` reordered is queued as the merge saw it, all
+        # three sides in the new column order, so the base and theirs a
+        # person is shown line up with the header, and taking theirs
+        # writes the new order. Those objects are written here, because
+        # no note holds them yet.
+        if @remapped.includes?(block_sid)
+          base = base.try { |b| @store.store_block!(block_sid, b.text, b.rich_spans) }
+          @store.store_block!(block_sid, mine.text, mine.rich_spans)
+          @store.store_block!(block_sid, theirs.text, theirs.rich_spans)
+        end
         queue(note_sid, block_sid,
           base.try(&.hash),
           Merkle.digest(Merkle.serialize_block(block_sid, mine.text, mine.rich_spans)),
