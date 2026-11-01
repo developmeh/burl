@@ -162,7 +162,11 @@ describe Burl::Database do
           # `senders_one_primary` are three; `merge_conflicts_one_per_cell`
           # replaces `sqlite_autoindex_merge_conflicts_1`, the UNIQUE the
           # rebuild removed, so it adds none. Counted against the DDL.
-          objects.should eq(87)
+          #
+          # 87 -> 99 with v32 (plan 411 ID1-SCHEMA): six identity tables,
+          # each with the one `sqlite_autoindex_*` its PRIMARY KEY makes.
+          # Measured with sqlite3 on schema.sql: 87 before, 99 after.
+          objects.should eq(99)
         ensure
           db.close
         end

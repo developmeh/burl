@@ -302,6 +302,38 @@ as empty. **Untested**.
 remark and every note a drain makes read-only, and `import_report_spec`'s
 "predicts the drain that follows it, change for change" covers all three.
 
+## Identity rows
+
+The identity tables hold who wrote each line, each machine's and agent's
+public key, alias certificates, cross-signatures and signed roots. Each
+row is a statement nobody edits, so a drain has nothing to merge: it adds
+the copy's rows that home lacks, and a row both files hold stays one row.
+A row is the same row only when every column but its timestamp matches,
+so two rows can share a name, such as one fingerprint with two public
+keys. Nothing is verified on arrival; whatever reads the rows keeps the
+ones that verify.
+
+| The copy holds | Home ends up with | Checked by |
+|---|---|---|
+| rows home lacks, and rows home also holds | home's rows plus the copy's new ones, each once; a second drain adds nothing | `identity_schema_spec`, "drains the copy's rows into home by union, and leaves senders alone" |
+| a cross-signature naming a machine as the same person | the row stored, and `senders` unchanged: no machine becomes trusted | the same example |
+| a key, certificate, cross-signature or signed root under a name home already holds with different contents | both rows | `identity_schema_spec`, "lands a true key and cross-signature beside junk rows home already holds under the same names" |
+| an author for a line home attributed to someone else at the same text | both authors | `identity_schema_spec`, "keeps both authors when two machines give one line the same text" |
+| new rows and no change to any note | the rows, though the drain reports nothing to do | `identity_schema_spec`, "lands identity rows from a copy whose tree has not moved" |
+| rows, in a drain that is refused | none of them | `identity_schema_spec`, "adopts no row from a drain it refuses" |
+| new rows and no change to any note, drained into a home this build cannot write | the drain refused, and none of them | `identity_schema_spec`, "refuses a copy whose tree has not moved, carrying rows home lacks, on a home it cannot write" |
+| rows, in a drain later reverted | the rows still there; the revert undoes the notes only | `identity_schema_spec`, "keeps a reverted drain's identity rows" |
+
+A fork carries every key, certificate and cross-signature, and only the
+attributions of the lines it carries. It carries no signed root, because
+home's roots are not the fork's tree (`identity_schema_spec`, "forks
+every key, certificate and cross-signature, the carried lines'
+attributions, and no root signature").
+
+The preview counts notes, not identity rows. It never mentions them, and
+for a copy whose tree has not moved it says there is nothing to do, though
+the drain then adds the copy's new rows. **Untested**.
+
 ## What does not travel
 
 - **Attachments** are hashed into the note but their bytes are not

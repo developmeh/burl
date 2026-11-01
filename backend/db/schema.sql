@@ -1403,6 +1403,141 @@ CREATE TABLE senders (
 
 CREATE UNIQUE INDEX senders_one_primary ON senders (is_primary) WHERE is_primary = 1;
 
+-- ------------------------------------------ identity (plan 411, v32)
+--
+-- Who wrote what, and the keys that prove it (SLICE ID1, note 1101). Six
+-- tables of statements. Each row is a fact somebody made once, so a row
+-- is never updated, and the same row arriving twice is one row.
+--
+-- **Each table's key is the whole statement**, every column but the
+-- timestamp: a signature and a public key are inside the key, never
+-- beside it. Keyed on a name alone, the first copy to drain a row with
+-- that name would decide it for good, and a junk row from any copy,
+-- a stranger's included, would keep the true one out of this file
+-- forever (burl-support's break pass, Y1). So two rows can share a
+-- name, and a reader keeps only those that verify. **A reader also
+-- checks a public key against its fingerprint before using it**,
+-- because nothing here does.
+--
+-- **Outside the merkle hash, all six.** Two authors writing the same
+-- text must hash the same, or a drain stops being content-addressed
+-- (plan 183's Q14 rule, kept by note 419).
+--
+-- **They travel by union.** A copy carries them whole. A drain adds the
+-- copy's rows to home's with `INSERT OR IGNORE`, in the drain's own
+-- transaction (`Import.union_identity!`). A fork carries every
+-- key, certificate and cross-signature, and only the attributions of
+-- the lines it carries (`Fork.copy_identity`). Each statement takes
+-- effect wherever it arrives (Product guidance, *Everyone else is
+-- offline*).
+--
+-- **No foreign keys between them.** The halves of a link arrive in
+-- whatever order the copies meet. So a reader checks a signature when
+-- it uses a row, never when the row arrives, and a drain checks none.
+--
+-- **Storing a row trusts nobody.** A machine is trusted when it is
+-- cross-signed with this one, and that needs this machine's own half,
+-- signed by its own root, which no copy can forge. So a cross-signature
+-- arriving in a drain is stored and changes nothing in `senders` (Paul,
+-- REVIEW 1102 question 1: *"Just the link"*). Linked trust is computed
+-- from these rows and never stored in `senders.trusted`.
+--
+-- Fingerprints are TEXT in whatever spelling ID1-ROOT picks; nothing
+-- here parses them.
+
+-- One row per write transaction that wrote lines: who wrote them and,
+-- once identity is on, one signature over the transaction's
+-- `line_attributions` rows (one signature per write transaction, not one
+-- per line). An unsigned write, such as an agent with no `--as` (Paul,
+-- REVIEW 1097 item 2), has neither a fingerprint nor a signature, and
+-- the first CHECK refuses a write with only one of the two. `client` is
+-- what made the write (burl-ui, the CLI, burl-mcp, or a drain) and `host`
+-- the machine. A reader needs both, and not only the author: they tell a
+-- person's write from an agent's, and name an unsigned one, as in "burl-mcp
+-- on lenovo" (burl-coordinator's ruling for ID1-NAMES' frames). The key is an
+-- index rather than a PRIMARY KEY because two of its columns can be
+-- NULL, and SQLite counts two NULLs as distinct: `IFNULL` makes an
+-- unsigned write that arrives twice one row. The second CHECK keeps ''
+-- and x'', the index's stand-ins for NULL, out of the table; otherwise a
+-- planted ('', x'') write would take an honest unsigned write's key and
+-- keep it out (burl-support's re-pass, Z1). It is a CHECK of its own
+-- because a NULL `length(signature)` would make one combined expression
+-- NULL, and SQLite passes a CHECK that is NULL.
+CREATE TABLE attribution_writes (
+    write_id        TEXT NOT NULL,
+    author          TEXT NOT NULL,
+    client          TEXT NOT NULL CHECK (client IN ('ui', 'cli', 'mcp', 'import')),
+    host            TEXT NOT NULL CHECK (host <> ''),
+    key_fingerprint TEXT,
+    signature       BLOB,
+    at              TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+    CHECK ((key_fingerprint IS NULL) = (signature IS NULL)),
+    CHECK (key_fingerprint IS NULL OR (key_fingerprint <> '' AND length(signature) > 0))
+) STRICT;
+
+CREATE UNIQUE INDEX attribution_writes_one_statement
+    ON attribution_writes (write_id, author, client, host, IFNULL(key_fingerprint, ''), IFNULL(signature, x''));
+
+-- Who wrote a line's content. Keyed by the line, the content's block
+-- hash, a sequence number and the write, not by the hash alone: a line
+-- that goes A to B to A under two authors keeps both A rows, at seq 0
+-- and seq 1 (note 419's trap). `seq` counts on one machine only, so two
+-- machines giving one line the same text both write seq 0; the write in
+-- the key keeps both authors when they meet.
+CREATE TABLE line_attributions (
+    line_stable_id TEXT NOT NULL,
+    content_hash   BLOB NOT NULL CHECK (length(content_hash) = 32),
+    seq            INTEGER NOT NULL CHECK (seq >= 0),
+    write_id       TEXT NOT NULL,
+    PRIMARY KEY (line_stable_id, content_hash, seq, write_id)
+) STRICT;
+
+-- The public half of each machine root and agent alias: an Ed25519 key,
+-- 32 raw bytes. burl never stores a private half in the notebook.
+CREATE TABLE identity_keys (
+    fingerprint TEXT NOT NULL,
+    public_key  BLOB NOT NULL CHECK (length(public_key) = 32),
+    name        TEXT NOT NULL,
+    kind        TEXT NOT NULL CHECK (kind IN ('root', 'alias')),
+    created_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+    PRIMARY KEY (fingerprint, public_key, name, kind)
+) STRICT;
+
+-- A root's signature over (alias public key, alias name, root
+-- fingerprint), so an agent's writes prove which machine stands behind
+-- them (ID1-ALIAS).
+CREATE TABLE alias_certificates (
+    alias_fingerprint TEXT NOT NULL,
+    root_fingerprint  TEXT NOT NULL,
+    alias_name        TEXT NOT NULL,
+    signature         BLOB NOT NULL,
+    created_at        TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+    PRIMARY KEY (alias_fingerprint, root_fingerprint, alias_name, signature)
+) STRICT;
+
+-- One machine root's signature over another's fingerprint, saying "same
+-- person". A link is complete when both directions are here (ID1-LINK).
+CREATE TABLE cross_signatures (
+    signer_fingerprint TEXT NOT NULL,
+    signed_fingerprint TEXT NOT NULL,
+    signature          BLOB NOT NULL,
+    created_at         TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+    PRIMARY KEY (signer_fingerprint, signed_fingerprint, signature),
+    CHECK (signer_fingerprint <> signed_fingerprint)
+) STRICT;
+
+-- A key's signature over a tree root. A copy signs the root it is
+-- published at, so a drain can name its sender as a key (ID1-SENDER
+-- uses this table and adds no schema of its own). A fork carries none:
+-- home's roots are not the fork's tree.
+CREATE TABLE root_signatures (
+    root_hash       BLOB NOT NULL CHECK (length(root_hash) = 32),
+    key_fingerprint TEXT NOT NULL,
+    signature       BLOB NOT NULL,
+    created_at      TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+    PRIMARY KEY (root_hash, key_fingerprint, signature)
+) STRICT;
+
 -- ------------------------------------------ live-write conflicts (#338)
 --
 -- The *other* kind of conflict, and it is deliberately not the table
@@ -2061,4 +2196,11 @@ CREATE TRIGGER objects_keep_annotated BEFORE DELETE ON objects
 -- drain's `state`: `open` while a row it queued is unanswered, otherwise
 -- `accepted` (Paul, REVIEW 1070 Q2). This line and `Migrate::CURRENT_VERSION` moved in the
 -- same edit as the tables.
-PRAGMA user_version = 31;
+--
+-- **32 is plan 411's identity tables** (SLICE ID1-SCHEMA, note 1103):
+-- `attribution_writes`, `line_attributions`, `identity_keys`,
+-- `alias_certificates`, `cross_signatures` and `root_signatures`, new and
+-- empty. Nothing hashed and no existing table altered, so nothing
+-- rehashes: 29's shape. This line and `Migrate::CURRENT_VERSION` moved in
+-- the same edit as the tables.
+PRAGMA user_version = 32;

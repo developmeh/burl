@@ -271,7 +271,12 @@ module Burl
     # `merge_conflicts` is rebuilt with a cell and three columns for who
     # answered a row and how to undo it, and `senders` is new. Nothing
     # here is hashed, so no rehash. See `#to_v31`.
-    CURRENT_VERSION = 31
+    #
+    # **32 is plan 411's identity tables** (SLICE ID1-SCHEMA): six new
+    # tables of statements -- who wrote a line, the keys, alias
+    # certificates, cross-signatures and signed roots. Outside the hash
+    # and altering nothing, so no rehash. See `#to_v32`.
+    CURRENT_VERSION = 32
 
     V1_INSERT = <<-SQL
       INSERT INTO notes_new
@@ -691,6 +696,9 @@ module Burl
               # rebuild of `imports` would drop the columns this adds, and
               # anywhere relative to the rehash: nothing here is hashed.
               migrated = true if step(span, "v31") { to_v31(conn) }
+              # v32 (plan 411 ID1-SCHEMA): the identity tables. New tables
+              # only, none hashed, so anywhere relative to the rehash.
+              migrated = true if step(span, "v32") { to_v32(conn) }
               # The `burl-note-v2` -> `burl-note-v3` rehash (ticket #169),
               # and **it has no version number at all** -- not even a
               # skipped one. See `#live_tree_current?` for why the tag on
@@ -3840,6 +3848,98 @@ module Burl
       end
       changed
     end
+
+    # Plan 411, SLICE ID1-SCHEMA: the six identity tables. `#to_v29`'s
+    # shape: new tables, none hashed and none altering an existing one, so
+    # nothing rehashes and no existing row is touched. Each is probed on
+    # its own, so a file holding some of them gets the rest. schema.sql
+    # argues each table; the DDL is spelled as there. The index that keys
+    # `attribution_writes` has its own probe, `#to_v27`'s rule that one
+    # object's presence is not proof of another's.
+    private def self.to_v32(conn : DB::Connection) : Bool
+      changed = false
+      IDENTITY_DDL.each do |name, ddl|
+        next if table?(conn, name)
+        conn.exec ddl
+        changed = true
+      end
+      unless index?(conn, "attribution_writes_one_statement")
+        conn.exec ATTRIBUTION_WRITES_ONE_STATEMENT
+        changed = true
+      end
+      changed
+    end
+
+    ATTRIBUTION_WRITES_ONE_STATEMENT = <<-SQL
+      CREATE UNIQUE INDEX attribution_writes_one_statement
+          ON attribution_writes (write_id, author, client, host, IFNULL(key_fingerprint, ''), IFNULL(signature, x''))
+      SQL
+
+    # In schema.sql's order, and spelled as schema.sql spells them, for
+    # `migrate_spec`'s fresh-against-migrated comparison.
+    IDENTITY_DDL = {
+      "attribution_writes" => <<-SQL,
+        CREATE TABLE attribution_writes (
+            write_id        TEXT NOT NULL,
+            author          TEXT NOT NULL,
+            client          TEXT NOT NULL CHECK (client IN ('ui', 'cli', 'mcp', 'import')),
+            host            TEXT NOT NULL CHECK (host <> ''),
+            key_fingerprint TEXT,
+            signature       BLOB,
+            at              TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+            CHECK ((key_fingerprint IS NULL) = (signature IS NULL)),
+            CHECK (key_fingerprint IS NULL OR (key_fingerprint <> '' AND length(signature) > 0))
+        ) STRICT
+        SQL
+      "line_attributions" => <<-SQL,
+        CREATE TABLE line_attributions (
+            line_stable_id TEXT NOT NULL,
+            content_hash   BLOB NOT NULL CHECK (length(content_hash) = 32),
+            seq            INTEGER NOT NULL CHECK (seq >= 0),
+            write_id       TEXT NOT NULL,
+            PRIMARY KEY (line_stable_id, content_hash, seq, write_id)
+        ) STRICT
+        SQL
+      "identity_keys" => <<-SQL,
+        CREATE TABLE identity_keys (
+            fingerprint TEXT NOT NULL,
+            public_key  BLOB NOT NULL CHECK (length(public_key) = 32),
+            name        TEXT NOT NULL,
+            kind        TEXT NOT NULL CHECK (kind IN ('root', 'alias')),
+            created_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+            PRIMARY KEY (fingerprint, public_key, name, kind)
+        ) STRICT
+        SQL
+      "alias_certificates" => <<-SQL,
+        CREATE TABLE alias_certificates (
+            alias_fingerprint TEXT NOT NULL,
+            root_fingerprint  TEXT NOT NULL,
+            alias_name        TEXT NOT NULL,
+            signature         BLOB NOT NULL,
+            created_at        TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+            PRIMARY KEY (alias_fingerprint, root_fingerprint, alias_name, signature)
+        ) STRICT
+        SQL
+      "cross_signatures" => <<-SQL,
+        CREATE TABLE cross_signatures (
+            signer_fingerprint TEXT NOT NULL,
+            signed_fingerprint TEXT NOT NULL,
+            signature          BLOB NOT NULL,
+            created_at         TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+            PRIMARY KEY (signer_fingerprint, signed_fingerprint, signature),
+            CHECK (signer_fingerprint <> signed_fingerprint)
+        ) STRICT
+        SQL
+      "root_signatures" => <<-SQL,
+        CREATE TABLE root_signatures (
+            root_hash       BLOB NOT NULL CHECK (length(root_hash) = 32),
+            key_fingerprint TEXT NOT NULL,
+            signature       BLOB NOT NULL,
+            created_at      TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+            PRIMARY KEY (root_hash, key_fingerprint, signature)
+        ) STRICT
+        SQL
+    }
 
     # `merge_conflicts` rebuilt, because its UNIQUE has to take the cell
     # and a table constraint cannot be changed by `ALTER`. `#to_v30`'s
