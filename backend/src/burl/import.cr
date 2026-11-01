@@ -703,9 +703,13 @@ module Burl
             SQL
 
               pass = plan(conn, store, source, base, home_live, device, import_id)
+              titles_before = rename_before(conn, pass)
               pass.apply!
               conflicts = pass.conflicts
               declined = pass.declined_reorders
+              # Before the rebuild, so the merged root this import records
+              # includes the rebound text.
+              rebind_renamed_referrers!(conn, titles_before)
 
               merged_root = store.rebuild!
               conn.exec(<<-SQL, Merkle.bin(merged_root), import_id)
@@ -1599,6 +1603,47 @@ module Burl
         return change
       end
       fields.empty? ? nil : change.copy_with(fields: fields)
+    end
+
+    # What a drain's rebind reads before the drain applies anything: the
+    # title home has now for each note this plan retitles, and those
+    # titles' referrers as they stand (`Notes#rename_referrers`).
+    record RenameBefore, titles : Hash(String, String), referrers : Notes::RenameReferrers
+
+    private def self.rename_before(conn : DB::Connection, pass : Pass) : RenameBefore
+      titles = {} of String => String
+      pass.retitled.each do |sid|
+        conn.query_one?("SELECT title FROM notes WHERE stable_id = :sid", sid, as: String).try { |t| titles[sid] = t }
+      end
+      RenameBefore.new(titles, Notes.new(conn).rename_referrers(titles.values))
+    end
+
+    # A note whose title this drain changed was renamed by the copy, and
+    # home's links to its old title are bound to it the way `Notes#rename`
+    # binds them at home (plan 280, BUG DRAINRENAMELINKS; Paul, 2026-10-31:
+    # "Rebind, like a local rename"). A local rename binds before it
+    # retitles, while every title still names what it named. A drain knows
+    # which titles changed only once they have landed, so each referrer is
+    # bound once from what home's titles resolved to before the drain
+    # (`Notes#bind_after_drain!`): a swap, or a new title home already had,
+    # binds each link to the note it meant (burl-support, F1 and F2).
+    #
+    # A title both sides changed keeps home's and queues a conflict, so it
+    # is not retitled here; taking the copy's title in the resolver goes
+    # through `Notes#rename`, which binds then. Only lines the drain left as
+    # home had them are bound, so a line the copy wrote arrives as the copy
+    # wrote it (burl-coordinator, 2026-11-01).
+    #
+    # The import preview does not list the notes this rewrites. A local
+    # rename rebinds just as silently, so a drain adds no new kind of
+    # surprise.
+    #
+    # Every title in `before` did change: `Pass#retitled` names only the
+    # notes the plan writes theirs' title onto, and a scalar is written
+    # only where theirs differs from home's.
+    private def self.rebind_renamed_referrers!(conn : DB::Connection, before : RenameBefore) : Nil
+      return if before.titles.empty?
+      Notes.new(conn).bind_after_drain!(before.referrers, before.titles.values)
     end
 
     # ------------------------------------------------------------------
@@ -2658,6 +2703,14 @@ module Burl
       # rather than "those, plus every note arriving whole".
       def rewritten_notes : Array(String)
         @rewrites.keys
+      end
+
+      # The notes this plan writes theirs' title onto, asked by
+      # `Import.rename_before` before the apply, while home's titles are
+      # still the ones its links were written against (BUG
+      # DRAINRENAMELINKS).
+      def retitled : Array(String)
+        @updates.select { |_, fields| fields.has_key?("title") }.keys
       end
 
       # Classify one theirs-side change against what mine did to the

@@ -149,7 +149,7 @@ nothing, and the deletion wins.
 | deleted folder F | changed F or a note under it, other than by a move or reorder | everything under F kept | one `kept` row for F | `resurrect_subtree_spec`, below |
 | changed N or a note under it, other than by a move or reorder | deleted N | N and everything under it back | `created` for each | `resurrect_subtree_spec`, below |
 | moved N under a note home does not have | -- | N and its children kept | `moved` | `merkle_orphan_spec`, "keeps its children at home when the copy did the move, through import_from!" |
-| renamed N | -- | the copy's title; links in home's bodies are re-read from their text and not rebound, so a link home wrote since the copy was made stops resolving | `renamed` | **untested** |
+| renamed N | -- | the copy's title, and home's links to N's old title bound to N, as a rename made at home binds them | `renamed` | `drain_rename_links_spec`, "binds a link home wrote after the copy, exactly as a local rename does" |
 | gave a title of only control characters | -- | the title folded as `Notes.fold_title` folds it | `renamed` | **untested** |
 
 The two folder rows bring a folder back whole. When home deleted N and the
@@ -205,10 +205,22 @@ after the titles land, so a link always resolves against the titles home
 ends up with (`reintegration_refusal_spec`, "leaves every note's links
 matching its body once the lock frees").
 
+A rename rebinds links. When the copy renamed N and home took the copy's
+title, every note home had before the drain that links N's old title is
+bound to N, as a rename made at home would leave it: the link's text
+stays, `::<stable id>` is added, and the note's other links are bound too
+(`drain_rename_links_spec`). Each link is bound to the note its title
+named before the drain, so when the copy swapped two titles, or gave N a
+title home already had, every link stays on the note it meant. Only a line
+the drain left as home had it is bound: a line the copy wrote, in a note
+home had or one the copy made, arrives as the copy wrote it. An archived
+note keeps its text, as it does for a local rename. When
+both sides renamed N, home's title is kept and nothing is bound; taking
+the copy's title in the resolver renames N, and binds then.
+
 *Ruled, not built:*
-- **A rename rebinds links.** When the copy renamed N, home's links to N
-  are rebound as a rename made at home rebinds them, and the preview lists
-  the notes whose text changes (Paul: *"Rebind, like a local rename"*).
+- **The preview lists the notes a rebind changes.** Today it lists the
+  rename and not the notes whose text the rebind changes.
 
 ## Lines of a body
 
@@ -340,9 +352,9 @@ A fork drains by the copy rules, with these additions:
 
 ## After the drain
 
-One transaction records the import, applies the changes, rebuilds the
-tree, writes the pins, records home's consumed state, re-syncs every
-note's links, and commits. Then, if the copy is stamped and writable, the
+One transaction records the import, applies the changes, binds home's
+links to the notes the copy renamed, rebuilds the tree, writes the pins,
+records home's consumed state, re-syncs every note's links, and commits. Then, if the copy is stamped and writable, the
 consumed state is written into the copy too; that write is best effort
 (`import_spec`, "still consumes on the home side when the source is
 read-only"). The record of an import outlives `burl-backend forget`
