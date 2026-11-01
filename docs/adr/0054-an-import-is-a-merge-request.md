@@ -349,11 +349,13 @@ from any sender. So no copy, trusted or not, can change who home trusts.
 Which alias is primary is held beside its policy, so it travels the same
 way.
 
-There is one exception, which needs plan 411's keys. A trust record
-signed by a machine already cross-signed with home takes effect when it
-arrives, a drain included. Paul ruled it on plan 411's identity review
-(REVIEW 1097, item 3, 2026-11-01): *"Yes, if cross-signed"*. Cross-signing
-is in plan 411's first build, so until that lands no such record exists
+There is one exception, which needs plan 411's trust records. A trust
+record signed by a machine already cross-signed with home takes effect
+when it arrives, a drain included. Paul ruled it on plan 411's identity
+review (REVIEW 1097, item 3, 2026-11-01): *"Yes, if cross-signed"*. Trust
+records wait for plan 411's later build. Its first build only makes a
+machine cross-signed with home count as trusted (REVIEW 1102, question 1:
+*"Just the link"*), so until the later build lands no such record exists
 and the rule above holds without exception. The cost he accepted: a
 stolen machine of his can grant trust through any drain until a sibling
 machine revokes it.
