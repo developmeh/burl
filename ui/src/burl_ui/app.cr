@@ -2215,18 +2215,21 @@ module Burl
       # 285, GUIDEHIDESTRAND), so unwritten guidance is always
       # `Mode::EditGuidance` at quit.
       #
-      # **Nothing is kept from a file that refuses writes** -- one a newer
-      # burl wrote (#563, `NewerFileRefused`) or one another program holds
-      # (plan 284 slice 4, `HeldElsewhereRefused`). The frame loop in
-      # `ui.cr` answers both, but this runs after the loop, where nothing
-      # would catch them, and an unhandled one takes the process down on
-      # the way out. So both are rescued here by name, the way `ui.cr`
-      # does, rather than asked about first: the refusal is raised at the
-      # write chokepoint, so a new kind of read-only reaches this rescue
-      # without anyone keeping a list. There is nothing to keep, because
-      # the edit could not have been written.
-      # `Burl::ReadOnly::Refused` (plan 285) joins them for the same
-      # reason: an archived note's pending edit is refused, not kept.
+      # **A file a newer burl wrote, or whose schema this build does not
+      # know, keeps its unwritten text in the recovered folder** (plan 285,
+      # BUG NEWERQUITLOSS; Paul, REVIEW 1083). It is asked about first
+      # (`#read_only?`), before any write, and nothing is written to it.
+      #
+      # **Other refusals are rescued by name** -- one another program holds
+      # (plan 284 slice 4, `HeldElsewhereRefused`), and the two above if a
+      # write reaches them anyway. The frame loop in `ui.cr` answers them,
+      # but this runs after the loop, where nothing would catch them, and
+      # an unhandled one takes the process down on the way out. They are
+      # rescued the way `ui.cr` does: the refusal is raised at the write
+      # chokepoint, so a new kind of refusal reaches this rescue without
+      # anyone keeping a list.
+      # `Burl::ReadOnly::Refused` (plan 285) joins them: an archived note's
+      # pending edit is refused, not kept.
       #
       # **A held lock is waited out, not raised** (plan 285, note 400).
       # The keep is `#ready_to_quit?`'s, which answers false while another
@@ -2272,6 +2275,10 @@ module Burl
         return true if replaced_on_disk?
         # Moved away or deleted: kept in a file now, rather than waited for.
         return keep_unwritten_at_quit! if @db.path_empty?
+        # Read-only for good, so kept in a file now (BUG NEWERQUITLOSS).
+        # Asked first rather than rescued: a refused guidance write is
+        # swallowed by `#write_guidance!`, so it never reaches the rescue.
+        return keep_read_only_at_quit! if read_only?
         case @mode
         when Mode::Rename then write_rename!
         when Mode::EditGuidance
