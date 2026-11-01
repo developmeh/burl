@@ -2,7 +2,7 @@
 # The render harness's refusals, each made to fire for its own reason
 # (plan 283 slice 3, #423).
 #
-#   bash harness-selftest.sh <harness.sh> <diff-pixels.sh> <tempdir-check.sh>
+#   bash harness-selftest.sh <harness.sh> <diff-pixels.sh> <tempdir-check.sh> <parallel.sh>
 #
 # Every refusal in harness.sh was verified once, by hand, when it was
 # written (ADR-0013's "verified to fail"), and nothing repeated it. A
@@ -22,10 +22,15 @@
 # rewrites the log: `norules`, the seed, script and fixture refusals,
 # `untitledseed` and `x.diff` are the cases that see a log left behind.
 #
+# parallel.sh gets three cases at the end: a green run on four workers
+# whose region sweep runs once over every manifest, a failure in the last
+# worker's share, and a worker killed mid-run.
+#
 # What this does NOT cover, said here so nobody reads it as covered:
 # the wrapper refusals in ui/flake-module.nix (`update-render-golden`
-# with `burl_ui=` set, and on darwin), the renderer gate, and the region
-# sweep, all of which live outside harness.sh or need a real render.
+# with `burl_ui=` set, and on darwin), the renderer gate, the region
+# sweep's own logic, and the Xvfbs parallel.sh is handed, all of which
+# live outside these scripts or need a real render.
 #
 # No display, no GL and no Crystal: magick only, to make the stub's
 # frames and for the harness's own colour count and PPM conversion.
@@ -34,7 +39,8 @@ set -uo pipefail
 harness="$1"
 diff_pixels="$2"
 tempdir_check="$3"
-for f in "$harness" "$diff_pixels" "$tempdir_check"; do
+parallel="$4"
+for f in "$harness" "$diff_pixels" "$tempdir_check" "$parallel"; do
   [ -f "$f" ] || { echo "harness-selftest: no such file: $f" >&2; exit 2; }
 done
 command -v magick >/dev/null || { echo "harness-selftest: magick is not on PATH" >&2; exit 2; }
@@ -98,6 +104,11 @@ draw() {
 }
 case "$name" in
   ok|dropped|bigseed-under|mbseed-under|misaimed|rulesred|pixelmoved|pixelplain|goldensize) draw drawn ;;
+  # parallel.sh's cases: ordinary scenarios, and one that kills the
+  # worker running it. The launch is `( cd && exec env -i ... )`, so this
+  # process's parent is that worker's harness.sh.
+  p[0-9]) draw drawn ;;
+  pdie) kill -KILL "$PPID"; exit 9 ;;
   # Drawn at a size the scenario did not ask for (plan 281, SIZEGUARD):
   # in both readings, as a clamped window is, then in the manifest alone
   # and in the frame alone, so each reading is shown to be one the size
@@ -167,7 +178,7 @@ printf '#!%s\nexit 0\n' "$BASH" >"$work/region-drawn-check.sh"
 chmod +x "$work/render-rules" "$work/region-drawn-check.sh"
 : >"$work/regions.cr"
 
-for name in ok dropped noshot nonzero blank nomanifest wrongsize wrongmanifest wrongshot nowindow goldensize stale shaderlog bigseed bigseed-under mbseed mbseed-under untitledseed misaimed rulesred pixelmoved pixelplain fixdir fixflat fixnodir fixnofile fixdots fixbracket fixstar fixslash fixdirstar; do
+for name in ok dropped noshot nonzero blank nomanifest wrongsize wrongmanifest wrongshot nowindow goldensize stale shaderlog bigseed bigseed-under mbseed mbseed-under untitledseed misaimed rulesred pixelmoved pixelplain fixdir fixflat fixnodir fixnofile fixdots fixbracket fixstar fixslash fixdirstar p1 p2 p3 p4 p5 p6 p7 pdie; do
   : >"$work/expect/$name.rules"
   cp "$fix/drawn.png" "$work/golden/$name.png"
 done
@@ -386,6 +397,84 @@ else
   echo "FAIL case dotonly: left in $d:" "$(ls -A "$d" 2>/dev/null | tr '\n' ' ')"
   failures=$((failures + 1))
   sed 's/^/    /' "$work/ok.log"
+fi
+
+# parallel.sh (plan 281, UICHECK): seven scenarios on four workers. The
+# displays are names only, because the stub never opens one. Shares are
+# round-robin, so the fourth scenario is the last worker's whole share
+# and the third is worker 2's first. The region check here counts the
+# manifests it was shown, so the sweep is seen to run once, over every
+# worker's output, and never inside a worker.
+cat >"$work/region-count.sh" <<COUNT
+#!$BASH
+echo "\$(find "\$2" -maxdepth 1 -name '*.json' | wc -l) \${3:-full}" >>"$work/region-calls"
+COUNT
+run_parallel() { # case, golden dir, scenario names...
+  local name="$1" golden="$2"; shift 2
+  local s
+  for s in "$@"; do printf '%s\t-\t4\t40x20\n' "$s"; done >"$work/scenarios-$name.tsv"
+  : >"$work/region-calls"
+  HARNESS="$harness" RENDER_DISPLAYS=":a :b :c :d" \
+    BURL_UI="$work/burl-ui" SCENARIOS="$work/scenarios-$name.tsv" \
+    GOLDEN_DIR="$golden" OUT_DIR="$work/out-$name" EXPECT_DIR="$work/expect" \
+    SEED_DIR="$work/seed" EXTERNAL_DIR="$work/external" RENDER_RULES="$work/render-rules" \
+    REGION_DRAWN_CHECK="$work/region-count.sh" REGIONS_CR="$work/regions.cr" \
+    DIFF_PIXELS="$diff_pixels" TEMPDIR_CHECK="$tempdir_check" FIXTURE_DIR="$work/fixdir" \
+    timeout 60 bash "$parallel" >"$work/$name.log" 2>&1
+}
+parallel_case() { # case, wanted rc (0 or nonzero), lines its output must contain...
+  local name="$1" want="$2" rc=$3 line; shift 3
+  if [ "$want" = 0 ] && [ "$rc" -ne 0 ] || { [ "$want" != 0 ] && [ "$rc" -eq 0 ]; }; then
+    echo "FAIL case $name: parallel.sh exited $rc, wanted $( [ "$want" = 0 ] && echo 0 || echo nonzero)"
+    failures=$((failures + 1)); sed 's/^/    /' "$work/$name.log"; return 1
+  fi
+  for line in "$@"; do
+    if ! grep -qF -- "$line" "$work/$name.log" "$work/region-calls"; then
+      echo "FAIL case $name: no line containing: $line"
+      failures=$((failures + 1)); sed 's/^/    /' "$work/$name.log"; return 1
+    fi
+  done
+  echo "ok   case $name: rc $rc, \"$1\""
+}
+seven=(p1 p2 p3 p4 p5 p6 p7)
+run_parallel parallel "$work/golden" "${seven[@]}"
+parallel_case parallel 0 $? "7 render scenario(s) passed" \
+  "rendering 7 scenario(s) on 4 workers" "--- worker 3 (DISPLAY=:d), exit 0" "ok   p4 (0 pixel(s) differ)" \
+  "GATE 0 scenario(s) compared exactly (FUZZ=0), 7 at"
+if [ "$(cat "$work/region-calls")" != "7 full" ]; then
+  echo "FAIL case parallel: the region sweep ran as [$(tr '\n' '|' <"$work/region-calls")], wanted once over 7 manifests"
+  failures=$((failures + 1))
+fi
+# A failure in the last worker's share fails the run and names it.
+mkdir -p "$work/golden-p4moved" && cp "$work/golden"/p*.png "$work/golden-p4moved/"
+cp "$fix/moved.png" "$work/golden-p4moved/p4.png"
+run_parallel parallel-last "$work/golden-p4moved" "${seven[@]}"
+parallel_case parallel-last 1 $? "FAIL p4: " "1 of 7 render scenario(s) failed"
+# A worker that dies leaves no counts: the run fails, names the worker,
+# and never reports the five scenarios the others judged as the whole.
+run_parallel parallel-die "$work/golden" p1 p2 pdie p4 p5 p6 p7
+parallel_case parallel-die 1 $? "FAIL: worker 2 (DISPLAY=:c) ended with exit 137 and no WORKER line" \
+  "2 of 7 render scenario(s) unaccounted for"
+if grep -qF "render scenario(s) passed" "$work/parallel-die.log"; then
+  echo "FAIL case parallel-die: a run with a dead worker printed a pass line"; failures=$((failures + 1))
+fi
+# A recording goes through parallel.sh too, with one display, and must
+# arrive as a recording: `update-render-golden` once lost its
+# UPDATE_GOLDEN=1 prefix to a line put in front of the command, and ran
+# as a verify. The stub prints no renderer banner, so a real recording
+# ends at the refusal only the recording branch has.
+printf 'p1\t-\t4\t40x20\n' >"$work/scenarios-parallel-record.tsv"
+mkdir -p "$work/golden-record"
+HARNESS="$harness" RENDER_DISPLAYS=":a" UPDATE_GOLDEN=1 RENDERER_FILE="$work/golden-record.renderer" \
+  BURL_UI="$work/burl-ui" SCENARIOS="$work/scenarios-parallel-record.tsv" \
+  GOLDEN_DIR="$work/golden-record" OUT_DIR="$work/out-parallel-record" EXPECT_DIR="$work/expect" \
+  SEED_DIR="$work/seed" EXTERNAL_DIR="$work/external" RENDER_RULES="$work/render-rules" \
+  REGION_DRAWN_CHECK="$work/region-count.sh" REGIONS_CR="$work/regions.cr" \
+  DIFF_PIXELS="$diff_pixels" TEMPDIR_CHECK="$tempdir_check" FIXTURE_DIR="$work/fixdir" \
+  timeout 60 bash "$parallel" >"$work/parallel-record.log" 2>&1
+parallel_case parallel-record 1 $? "FAIL: this recording's renderer could not be read"
+if [ ! -f "$work/golden-record/p1.png" ]; then
+  echo "FAIL case parallel-record: no golden was written, so this was not a recording"; failures=$((failures + 1))
 fi
 
 if [ "$failures" -gt 0 ]; then
