@@ -163,6 +163,24 @@ are outside `nix flake check`, because nothing burl ships uses PlantUML
 yet: `just check` builds them only when their count is above 0, and
 `just check plantuml` builds them on their own.
 
+How long a component takes when none of its checks are in the store yet,
+measured on 2026-10-31. Each component ran alone, with
+`just check <component>`, after a one-line edit in every component's
+sources so that all of its checks had to rebuild. The host had 14 cores
+and 30 GB of memory, and nothing else was building. "Peak memory" is the
+whole machine's used memory at its highest during the run; about 7 GB of
+it was in use before the run started.
+
+| component | derivations built | wall time | peak memory |
+|---|---|---|---|
+| ui | 16 | 17 min | 14.7 GB |
+| backend | 4 | 9 min | 13.7 GB |
+| coverage | 5 | 9 min | 12.3 GB |
+| plantuml | 17 | 7 min | 11.8 GB |
+
+A change that touches one component usually costs much less than this,
+because only the checks whose inputs changed rebuild.
+
 `crystal spec` runs outside nix, in milliseconds, for the shards with no
 C dependencies (`todotxt/`, `plantuml/`, `raylib-widgets/`,
 `raylib-compose/`). `backend/` and `ui/` need `just spec`, which runs them
@@ -503,6 +521,9 @@ license was read and when.
 ## References
 
 Dated decisions: plantuml, 2026-09-26; burl-md, 2026-10-05, in plan 308.
+
+Component timings under "Verifying a change": measured 2026-10-31 at
+commit `2233524d`, one cold `just check <component>` each, in plan 281.
 
 [t571]: https://todo.sr.ht/~ninjapanzer/burl/571
 [t563]: https://todo.sr.ht/~ninjapanzer/burl/563
