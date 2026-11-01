@@ -253,6 +253,20 @@ module Burl
           actions[App.table_cell_action(i)] = -> { focus_table_cell!(i); nil }
         end
 
+        # Plan 1009's table controls, on the same pattern
+        # (app_table_view.cr): a header cell's `^` and `v` by that cell's
+        # ordinal, and each table's filter field and `[ + row ]` by the
+        # table's index. `table-filter-leave` is the field's Enter and Esc.
+        MAX_TABLE_CELLS.times do |i|
+          actions[App.table_sort_action(i, TableView::Direction::Rising)] = -> { sort_table!(i, TableView::Direction::Rising); nil }
+          actions[App.table_sort_action(i, TableView::Direction::Falling)] = -> { sort_table!(i, TableView::Direction::Falling); nil }
+        end
+        MAX_TABLE_VIEWS.times do |i|
+          actions[App.table_filter_action(i)] = -> { focus_table_filter!(i); nil }
+          actions[App.table_add_row_action(i)] = -> { add_table_row!(i); nil }
+        end
+        actions["table-filter-leave"] = -> { leave_table_filter!; nil }
+
         # Plan 308's short-answer fields, on the table cells' pattern:
         # see `App::MAX_QUESTION_FIELDS` (app_question.cr).
         MAX_QUESTION_FIELDS.times do |i|

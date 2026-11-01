@@ -154,36 +154,31 @@ describe Burl::UI::TableCell do
     end
   end
 
-  describe ".step" do
-    it "walks forward across a row end without leaving the table" do
-      # The wrap the ticket asks for, and it is free: the numbering is
-      # row-major, so the cell after the last of a row is the first of
-      # the next.
-      TC.step(FIXTURE, 1, 1, 512).should eq 2
-      TC.step(FIXTURE, 2, -1, 512).should eq 1
+  # Plan 1009's inverses of `.ref`, for a table known by its index and a
+  # row known by its line.
+  describe ".base, .header_line and .ordinal_at" do
+    it "counts every cell of the tables before one" do
+      document = Burl::UI::Markdown.parse(FIXTURE)
+      TC.base(document, 0).should eq 0
+      TC.base(document, 1).should eq 6
     end
 
-    it "stops at the two ends of a table rather than wrapping or crossing" do
-      # Ordinal 5 is table 0's last cell. Tab there commits and stops;
-      # it does not jump into table 1 (nobody was looking there) and it
-      # does not make a new row (that is a structural edit).
-      TC.step(FIXTURE, 5, 1, 512).should be_nil
-      TC.step(FIXTURE, 0, -1, 512).should be_nil
+    it "finds a table's header line" do
+      TC.header_line(FIXTURE, 0).should eq 0
+      TC.header_line(FIXTURE, 1).should eq 7
+      TC.header_line(FIXTURE, 2).should be_nil
     end
 
-    it "steps over a padded cell the source does not have" do
-      # Row `| 1 |` is ordinals 9, 10, 11 and only 9 is real. Tab out of
-      # it lands on 12, the first cell of the next row, rather than
-      # dead-ending on a phantom.
-      TC.step(FIXTURE, 9, 1, 512).should eq 12
-      TC.step(FIXTURE, 12, -1, 512).should eq 9
+    it "numbers a row's cell from its line, as .ref reads it back" do
+      TC.ordinal_at(FIXTURE, 1, 9, 0).should eq 9
+      TC.ref(FIXTURE, 9).should eq TC::Ref.new(table: 1, row: 1, column: 0, line: 9)
+      TC.ordinal_at(FIXTURE, 0, 3, 1).should eq 5
     end
 
-    it "honours the caller's cap" do
-      # `App::MAX_TABLE_CELLS` is what stops a name being put on a cell
-      # that has no registered action; a step must not walk past it into
-      # one either.
-      TC.step(FIXTURE, 1, 1, 2).should be_nil
+    it "is nil for a line the table has no row on, or a column it lacks" do
+      TC.ordinal_at(FIXTURE, 0, 5, 0).should be_nil
+      TC.ordinal_at(FIXTURE, 0, 2, 2).should be_nil
+      TC.ordinal_at(FIXTURE, 3, 2, 0).should be_nil
     end
   end
 

@@ -679,6 +679,13 @@ module Burl
         @md_table_index = table_index + 1
         @md_table_cell_ordinal = base_ordinal + rows.size * columns
 
+        # Plan 1009, TABLE-VIEW (app_table_view.cr): a top-level table gets
+        # the muted line over it and the sort controls in its header, and
+        # draws its rows sorted and filtered. Only the drawing order moves:
+        # every cell keeps its source row's ordinal, so a click on a sorted
+        # row still edits the line it came from.
+        pass = table_view_pass(table, table_index, indent, base_ordinal)
+
         # The focused cell, expressed in this table's own coordinates,
         # or nil when the caret is in some other table or in none.
         focus_row = nil.as(Int32?)
@@ -698,11 +705,7 @@ module Burl
         # Read off the line the row was parsed from
         # (`Node#table_row_line`, #213) rather than out of the tree,
         # because the tree is where the padding is.
-        source_cells = rows.map do |row|
-          line = Markdown.table_row_line(row)
-          text = line ? @md_source_lines[line - 1]? : nil
-          text ? BurlMd::TableSource.cell_count(text) : 0
-        end
+        source_cells = table_source_cell_counts(rows)
 
         # Cell contents laid out once, before any width is decided --
         # measuring a cell means measuring its spans, and its spans are
@@ -772,16 +775,18 @@ module Burl
         #     `[[Getting` sitting on top of the next cell's text.
         natural = Array.new(columns, 0)
         minimum = Array.new(columns, 0)
-        cells.each do |row|
+        cells.each_with_index do |row, r|
+          # The header keeps room for its sort controls at each cell's
+          # right edge (frame T1c), so a name never runs under them.
           row.each_with_index do |spans, k|
             next if k >= columns
             # The wrapper's own measure of the cell on one row, ceiled:
             # summing `#span_width` rounded each run and could fall below
             # where the last glyph is drawn, and `#wrap_rows` then broke
             # the widest cell's last word into a column sized for it.
-            width = wrap_rows_widest(spans, Int32::MAX)[1].ceil.to_i
+            width = wrap_rows_widest(spans, Int32::MAX)[1].ceil.to_i + (r.zero? ? pass.room : 0)
             natural[k] = width if width > natural[k]
-            word = widest_word(spans)
+            word = widest_word(spans) + (r.zero? ? pass.room : 0)
             minimum[k] = word if word > minimum[k]
           end
         end
@@ -876,7 +881,9 @@ module Burl
         header_rule = StyledSpan.new("", md_table_rule_color, size,
           x: 0, box: SpanBox.new(dy: ROW_HEIGHT - 2, w: table_width, h: 1))
 
-        rows.each_with_index do |row, r|
+        append_table_strip(lines, pass, rows, table_index, table_width, size, indent)
+
+        pass.drawn.map { |r| {rows[r], r} }.each do |(row, r)|
           row_cells = cells[r]
           # #213: the focused cell wraps by character offset rather than
           # through `#wrap_rows`, because the caret has to be placed at
@@ -895,7 +902,7 @@ module Burl
               ranges.map { |(a, b)| [StyledSpan.new(caret_text[a...b], Palette.text, size)] }
             else
               spans = row_cells[k]?
-              spans ? wrap_rows(spans, widths[k]) : [] of Array(StyledSpan)
+              spans ? wrap_rows(spans, {widths[k] - (r.zero? ? pass.room : 0), 1}.max) : [] of Array(StyledSpan)
             end
           end
           height = {wrapped.max_of(&.size), 1}.max
@@ -1002,6 +1009,10 @@ module Burl
             # rows under a thumbnail has to repeat them, or the pixels
             # beside a picture would stop taking the caret halfway down
             # the cell they belong to.
+            # Plan 1009's `^` and `v`, before the hit targets so a click on
+            # one sorts and a click anywhere else in the cell still edits
+            # the name (Paul, 2026-10-31).
+            spans.concat(table_header_controls(pass, base_ordinal, source_cells[r], col_x, widths, size)) if header && j.zero?
             hits = [] of StyledSpan
             columns.times do |k|
               next if k >= source_cells[r]
@@ -1067,6 +1078,9 @@ module Burl
             end
           end
         end
+        # Frame T2: while a filter is on, the line under the table says how
+        # many rows it hides, every row included.
+        append_table_hidden(lines, pass, rows.size, size, indent)
       end
 
       # Greedy word wrap over a *plain string*, reported as character

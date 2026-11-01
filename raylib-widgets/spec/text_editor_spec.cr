@@ -2141,6 +2141,40 @@ describe RaylibWidgets::TextEditor do
     end
   end
 
+  describe "#add_line" do
+    # Plan 1009: a table's `[ + row ]` is one line and one undo entry.
+    it "inserts one line as one undo entry, and one undo takes it away" do
+      ed = RaylibWidgets::TextEditor.new("| a |\n| --- |\n| 1 |\nafter")
+      ed.add_line(3, "|  |").should be_true
+      ed.text.should eq("| a |\n| --- |\n| 1 |\n|  |\nafter")
+      ed.cursor.should eq(Pos.new(3, 4))
+      ed.undo
+      ed.text.should eq("| a |\n| --- |\n| 1 |\nafter")
+      ed.can_undo?.should be_false
+    end
+
+    it "keeps every other line's identity, and gives the new one none" do
+      ed = ided("alpha\nbeta")
+      ed.add_line(1, "new")
+      ed.line_ids.should eq(["id0", nil, "id1"])
+    end
+
+    it "appends at the line count" do
+      ed = RaylibWidgets::TextEditor.new("alpha")
+      ed.add_line(1, "beta").should be_true
+      ed.text.should eq("alpha\nbeta")
+    end
+
+    it "refuses a row out of range or a newline, and pushes nothing" do
+      ed = RaylibWidgets::TextEditor.new("alpha")
+      ed.add_line(2, "x").should be_false
+      ed.add_line(-1, "x").should be_false
+      ed.add_line(0, "two\nlines").should be_false
+      ed.text.should eq("alpha")
+      ed.can_undo?.should be_false
+    end
+  end
+
   describe "#replace_line" do
     # Ticket #79. The loop this replaces -- `move_to`, N `delete_backward`,
     # `insert_text` -- is TWO undo entries, and the first undo lands on the

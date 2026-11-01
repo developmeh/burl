@@ -1,0 +1,13 @@
+# Plan 1009: the line over a table in a pane too narrow for it is two
+# rows (Paul, 2026-10-31: "Wrap to two rows"). At 780x450 the first row
+# keeps the count alone -- the hint drops (burl-coordinator's application
+# of the ruling) -- and the field is under its 40px floor, so it drops and
+# [ + row ] stays. Every row stays inside the pane, which is the claim.
+rows 6
+selected 2
+mode Tree
+row 2 title Examples
+format markdown
+body_text | A | B |\n| --- | --- |\n| 1 | 2 |\n
+body_drawn 1 row\n[ + row ]\nAB^v^v\n12
+body_rows_fit

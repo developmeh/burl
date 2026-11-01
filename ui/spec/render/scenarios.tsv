@@ -264,7 +264,7 @@ quit-keeps-guidance	expand-all,down,toggle-guidance-box,click:486:70,type:Kept o
 # (#213): the cell's text reaches the body and the cell's focus is
 # dropped. Escape would have abandoned it; quitting does not (plan 285,
 # lane-guidemenu).
-quit-keeps-table-cell	expand-all,down,down,edit-body,clipboard:| Column | Rows | Notes |\n| --- | --- | --- |\n| first | 1 | a plain cell |\n| second | 22 | another one |\n,paste,escape,click:426:40,type: ripe,keep-open-edits
+quit-keeps-table-cell	expand-all,down,down,edit-body,clipboard:| Column | Rows | Notes |\n| --- | --- | --- |\n| first | 1 | a plain cell |\n| second | 22 | another one |\n,paste,escape,click:426:84,type: ripe,keep-open-edits
 # A merge in progress is NOT written. It is a decision, not an edit, and
 # stays queued exactly as it was: the merge editor still open, one
 # conflict still waiting.
@@ -1447,7 +1447,7 @@ markdown-table-wikilink	expand-all,down,down,edit-body,clipboard:| Note | Why |\
 # at the end of the cell's source. The rest of the table is still
 # rendered, which is the decision the ticket asked to have made -- only
 # the focused cell swaps to source.
-markdown-table-cell-focused	expand-all,down,down,edit-body,clipboard:| Column | Rows | Notes |\n| --- | --- | --- |\n| first | 1 | a plain cell |\n| second | 22 | another one |\n,paste,escape,click:426:40
+markdown-table-cell-focused	expand-all,down,down,edit-body,clipboard:| Column | Rows | Notes |\n| --- | --- | --- |\n| first | 1 | a plain cell |\n| second | 22 | another one |\n,paste,escape,click:426:84
 
 # ...and typing into it. Two claims in one frame, and the second is the
 # one worth the golden: the columns have **not** moved. `#append_table`
@@ -1456,14 +1456,14 @@ markdown-table-cell-focused	expand-all,down,down,edit-body,clipboard:| Column | 
 # frame above, and the text under the caret would slide sideways per
 # keystroke. Compare it against `markdown-table-cell-focused`: the two
 # column rules are at the same x.
-markdown-table-cell-typed	expand-all,down,down,edit-body,clipboard:| Column | Rows | Notes |\n| --- | --- | --- |\n| first | 1 | a plain cell |\n| second | 22 | another one |\n,paste,escape,click:426:40,type: ripe
+markdown-table-cell-typed	expand-all,down,down,edit-body,clipboard:| Column | Rows | Notes |\n| --- | --- | --- |\n| first | 1 | a plain cell |\n| second | 22 | another one |\n,paste,escape,click:426:84,type: ripe
 
 # Enter. The band and the caret are gone, the cell is rendered again,
 # and `body_text` in the expectations is the actual assertion -- the
 # note's markdown, with one field of one line rewritten and the
 # delimiter row untouched. A golden cannot say that; it can only say the
 # pane went back to looking like a table.
-markdown-table-cell-committed	expand-all,down,down,edit-body,clipboard:| Column | Rows | Notes |\n| --- | --- | --- |\n| first | 1 | a plain cell |\n| second | 22 | another one |\n,paste,escape,click:426:40,type: ripe,table-cell-commit
+markdown-table-cell-committed	expand-all,down,down,edit-body,clipboard:| Column | Rows | Notes |\n| --- | --- | --- |\n| first | 1 | a plain cell |\n| second | 22 | another one |\n,paste,escape,click:426:84,type: ripe,table-cell-commit
 
 # Escape, then a click into a different cell. One frame rather than two
 # because a frame of "the table, unchanged" would be the
@@ -1471,7 +1471,7 @@ markdown-table-cell-committed	expand-all,down,down,edit-body,clipboard:| Column 
 # `todotxt-view`'s own comment argues against. What this shows is the
 # caret in `second` while row 1 still reads `first` -- the abandoned
 # edit left nothing behind, which `body_text` then says outright.
-markdown-table-cell-abandoned	expand-all,down,down,edit-body,clipboard:| Column | Rows | Notes |\n| --- | --- | --- |\n| first | 1 | a plain cell |\n| second | 22 | another one |\n,paste,escape,click:426:40,type: ripe,table-cell-cancel,click:426:62
+markdown-table-cell-abandoned	expand-all,down,down,edit-body,clipboard:| Column | Rows | Notes |\n| --- | --- | --- |\n| first | 1 | a plain cell |\n| second | 22 | another one |\n,paste,escape,click:426:84,type: ripe,table-cell-cancel,click:426:106
 
 # Tab, on the wikilink fixture, and this is the frame that says what
 # "the caret edits the source" means. Two `table-cell-next` steps from
@@ -1486,7 +1486,7 @@ markdown-table-cell-abandoned	expand-all,down,down,edit-body,clipboard:| Column 
 # after every text span, so a link inside a cell still wins). A real
 # person clicks the padding either side of it; a scenario has no pixel
 # it can name for that which would survive a font change.
-markdown-table-cell-tabbed	expand-all,down,down,edit-body,clipboard:| Note | Why |\n| --- | --- |\n| [[Getting started]] | the **fixture** target |\n| plain text | an *aside* that is long enough to wrap inside its own column |\n,paste,escape,click:426:20,table-cell-next,table-cell-next
+markdown-table-cell-tabbed	expand-all,down,down,edit-body,clipboard:| Note | Why |\n| --- | --- |\n| [[Getting started]] | the **fixture** target |\n| plain text | an *aside* that is long enough to wrap inside its own column |\n,paste,escape,click:426:64,table-cell-next,table-cell-next
 
 # Open line 331 (Paul, 2026-09-26: "Yes, wrap (P1)", note 258). A
 # focused cell holding a URL wider than its column wraps its SOURCE by
@@ -1496,7 +1496,25 @@ markdown-table-cell-tabbed	expand-all,down,down,edit-body,clipboard:| Note | Why
 # (note 258 frame T1). At 1280x800, the frames' own geometry; the click
 # lands in the cell right of its second row, off the link text (a click
 # ON the link follows it, #17).
-markdown-table-cell-url-wrapped	expand-all,down,down,edit-body,clipboard:| Link | Why |\n| --- | --- |\n| https://github.com/ninjapanzer/burl/blob/master/backend/src/burl/serve/host.cr?plain=1#L720-L760 | the serve host |\n| plain | a short cell |\n,paste,escape,click:616:62	4	1280x800
+markdown-table-cell-url-wrapped	expand-all,down,down,edit-body,clipboard:| Link | Why |\n| --- | --- |\n| https://github.com/ninjapanzer/burl/blob/master/backend/src/burl/serve/host.cr?plain=1#L720-L760 | the serve host |\n| plain | a short cell |\n,paste,escape,click:616:84	4	1280x800
+
+# Plan 1009, TABLE-VIEW: frames T1c, T2c, T3 and T1d (note 1010 and its
+# children), over the frames' own table at the frames' own 1280x800. The
+# muted line over the table, the header's ^ and v, then a sort by Due's ^
+# and a filter typed and left, then [ + row ], then a click on a name.
+# Pasted for `markdown-table`'s reason. Sort and filter never write, so
+# every `.rules` but the row-added one asserts the pasted source byte for
+# byte.
+markdown-table-view	expand-all,down,down,edit-body,clipboard:# Release tracker\n\n| Version | Status | Owner | Due |\n| --- | --- | --- | --- |\n| v1.69.0 | open | burl-fb | 2026-11-07 |\n| v1.68.1 | done | Paul | 2026-11-01 |\n| tables | open | lane-tbl | 2026-11-14 |\n| boards | blocked | lane-brd | 2026-11-21 |\n,paste,escape	4	1280x800
+markdown-table-view-sorted-filtered	expand-all,down,down,edit-body,clipboard:# Release tracker\n\n| Version | Status | Owner | Due |\n| --- | --- | --- | --- |\n| v1.69.0 | open | burl-fb | 2026-11-07 |\n| v1.68.1 | done | Paul | 2026-11-01 |\n| tables | open | lane-tbl | 2026-11-14 |\n| boards | blocked | lane-brd | 2026-11-21 |\n,paste,escape,table-sort-up:3,table-filter:0,type:open,table-filter-leave	4	1280x800
+markdown-table-view-row-added	expand-all,down,down,edit-body,clipboard:# Release tracker\n\n| Version | Status | Owner | Due |\n| --- | --- | --- | --- |\n| v1.69.0 | open | burl-fb | 2026-11-07 |\n| v1.68.1 | done | Paul | 2026-11-01 |\n| tables | open | lane-tbl | 2026-11-14 |\n| boards | blocked | lane-brd | 2026-11-21 |\n,paste,escape,table-add-row:0	4	1280x800
+markdown-table-view-name-edited	expand-all,down,down,edit-body,clipboard:# Release tracker\n\n| Version | Status | Owner | Due |\n| --- | --- | --- | --- |\n| v1.69.0 | open | burl-fb | 2026-11-07 |\n| v1.68.1 | done | Paul | 2026-11-01 |\n| tables | open | lane-tbl | 2026-11-14 |\n| boards | blocked | lane-brd | 2026-11-21 |\n,paste,escape,table-cell:1	4	1280x800
+# A table in a pane too narrow for the line over it (Paul, 2026-10-31:
+# "Wrap to two rows"): at 780x450 the first row keeps the count alone
+# and the field drops, leaving [ + row ] on the second row.
+# `markdown-table-wikilink`, at 800x450, is the wider case where the
+# field shrinks below T1's 130px instead.
+markdown-table-view-narrow	expand-all,down,down,edit-body,clipboard:| A | B |\n| --- | --- |\n| 1 | 2 |\n,paste,escape	4	780x450
 
 # "Second root note" (row 5 after expand-all) is the todo.txt fixture,
 # and this pair does the same job for it. `click-selects-second-root`

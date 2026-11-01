@@ -1,5 +1,6 @@
 require "./app"
 require "./table_cell"
+require "./app_table_view"
 
 module Burl
   module UI
@@ -197,6 +198,17 @@ module Burl
         TableCell.source(body_text, ordinal)
       end
 
+      # How many cells each of *rows* has in its source line, for
+      # `#append_table`: the cells a caret can go in. Reads the lines the
+      # current layout pass is rendering (`@md_source_lines`).
+      private def table_source_cell_counts(rows : Array(Markdown::Node)) : Array(Int32)
+        rows.map do |row|
+          line = Markdown.table_row_line(row)
+          text = line ? @md_source_lines[line - 1]? : nil
+          text ? BurlMd::TableSource.cell_count(text) : 0
+        end
+      end
+
       # --- focus --------------------------------------------------------
 
       # Put the caret in the `ordinal`-th cell. The whole of what a
@@ -354,14 +366,17 @@ module Burl
       # dead-end or have to write a pipe. Skipped, in the direction of
       # travel, so Tab out of `1` lands on the next *real* cell.
       #
-      # `TableCell.step` is that walk, spec'd there. What stays here is
+      # `TableView.step` is that walk, over the rows in the order they
+      # are drawn (plan 1009), and is spec'd there. What stays here is
       # the part that touches the app: no target means commit and stop,
       # which is Tab at the last cell of a table, and it is deliberately
-      # not "wrap round to the first" -- see there.
+      # not "wrap round to the first".
       def step_table_cell!(delta : Int32) : Nil
         ordinal = @table_cell
         return unless ordinal
-        target = TableCell.step(body_text, ordinal, delta, MAX_TABLE_CELLS)
+        # Over the rows as drawn, so Tab in a sorted or filtered table goes
+        # to the row below on screen (plan 1009, app_table_view.cr).
+        target = table_view_step(ordinal, delta)
         if target
           focus_table_cell!(target)
         else
