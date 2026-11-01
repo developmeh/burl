@@ -129,7 +129,9 @@ module Burl
   # namespaces are UUID hex and cannot collide. Deletion loses to edit,
   # in both directions, at both the tree and the block level: ADR-0016
   # §6 states the rule for trees, and the block rule is kept identical
-  # here rather than deciding the same question twice.
+  # here rather than deciding the same question twice. At both levels a
+  # move or reorder alone is not an edit, so a deletion wins over it
+  # (Paul, 2026-10-31: "Deletion wins"; `Change#placement_only?`).
   #
   # Bodies merge block by block (blocks are lines, #40): a block changed
   # on one side takes that side; changed on both, `Diff3` merges
@@ -1522,9 +1524,9 @@ module Burl
 
     # A fork puts the forked note at its top level, and home keeps it
     # under its parent. Diffed from the fork's own tree as the base, that
-    # reads as home moving the note, a move is an edit, and a deletion in
-    # the fork lost to it: home kept the note and lost its children
-    # (plan 412 F2, measured on `2dae1e75`). Placement the fork gave the
+    # reads as home moving the note, a move then counted as an edit, and
+    # a deletion in the fork lost to it: home kept the note and lost its
+    # children (plan 412 F2, measured on `2dae1e75`). Placement the fork gave the
     # note is not home's edit, so it is left out of mine's change. Any
     # other field home changed still stands, and still beats a deletion
     # (Paul, REVIEW 924 item 5). Only when the base has the note at the
@@ -2677,12 +2679,15 @@ module Burl
           end
         in .removed?
           @theirs_removed << sid
-          if mine.nil? && uncarried_children?(sid)
+          # Mine only moved or reordered it: not an edit, so theirs'
+          # deletion wins (Paul, 2026-10-31: "Deletion wins").
+          untouched = mine.nil? || (mine.placement_only? && !phantom_placement?(mine))
+          if untouched && uncarried_children?(sid)
             @kept_linked << sid
-          elsif mine.nil?
+          elsif untouched
             @delete_set << sid
           end
-          # mine removed it too: already gone. mine modified it:
+          # mine removed it too: already gone. mine edited it:
           # deletion loses to edit, theirs' delete drops on the floor.
         in .modified?
           if mine.nil?
@@ -2690,9 +2695,12 @@ module Burl
           elsif mine.kind.removed?
             # Deletion loses to edit in the other direction: theirs
             # edited what mine deleted, so theirs' version comes back
-            # whole.
-            @creates << sid
-            @created << sid
+            # whole. Theirs only moving or reordering it is not an edit,
+            # and mine's deletion stands.
+            unless change.placement_only?
+              @creates << sid
+              @created << sid
+            end
           else
             plan_both_modified(sid, change.base, mine.other.not_nil!, change.other.not_nil!)
           end
@@ -2712,10 +2720,11 @@ module Burl
         keep_folders_home_edited
       end
 
-      # Home deleted the folder; theirs edited, moved or added something
-      # in it. Each note `#plan` brings back, and each note theirs added,
-      # finds the highest note above it, along theirs' tree, that home
-      # deleted. Everything under that note in theirs' tree comes back
+      # Home deleted the folder; theirs edited or added something in it
+      # (a move or reorder alone is not an edit: `#plan` brings nothing
+      # back for one). Each note `#plan` brings back, and each note
+      # theirs added, finds the highest note above it, along theirs'
+      # tree, that home deleted. Everything under that note in theirs' tree comes back
       # with it; `#create` leaves a note home still holds where home has it.
       private def bring_back_deleted_folders : Nil
         deleted_here = @mine_by_sid.select { |_, change| change.kind.removed? }.keys.to_set
@@ -2733,9 +2742,9 @@ module Burl
         end
       end
 
-      # Theirs deleted the folder; home edited, moved or added something
-      # in it. Each note home changed finds the highest note above it, in
-      # home's tree, that theirs deleted, and nothing under that note is
+      # Theirs deleted the folder; home edited or added something in it.
+      # Each note home changed finds the highest note above it, in home's
+      # tree, that theirs deleted, and nothing under that note is
       # deleted.
       private def keep_folders_home_edited : Nil
         return if @theirs_removed.empty?
@@ -2751,6 +2760,8 @@ module Burl
         saved = Set(String).new
         reasons = {} of String => String
         @mine_by_sid.each do |sid, change|
+          # A move or reorder under the folder is not a change to it.
+          next if change.placement_only?
           top = highest_in(@theirs_removed, sid) { |at| parents[at]? } || next
           each_below(top, children) { |below| saved << top if @delete_set.delete(below) }
           # A real change under the folder outranks a note the fork never
@@ -2821,6 +2832,20 @@ module Burl
         # wholesale -- the body's `#theirs_rows` case for its reason.
         @guidance_rewrites[sid] = theirs_guidance_rows(sid) if change.fields.includes?("guidance") && guidance_writable?(sid)
         plan_annotations(sid, change.base) if change.fields.includes?("annotations")
+      end
+
+      # A placement home never made: a fork whose *Linked from home*
+      # folder could not be identified (`ForkShape#unidentified`) has its
+      # linked notes in a folder home does not hold, so each reads as a
+      # note home moved out of it. Their placement stays an edit, and a
+      # fork's deletion of one stays out, as before F2b. It also catches a
+      # carried note home moved out of a folder and then deleted that
+      # folder: its base parent is gone from home too, so that move still
+      # beats the fork's deletion. Rare, and keeping is the safe side.
+      private def phantom_placement?(mine : Merkle::Diff::Change) : Bool
+        return false unless @shape.unidentified
+        parent = mine.base.try(&.parent_stable_id) || return false
+        !@ids.has_key?(parent)
       end
 
       # A linked note that has a note under it at home the fork never

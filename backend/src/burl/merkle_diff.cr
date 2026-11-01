@@ -57,6 +57,14 @@ module Burl
         def reordered? : Bool
           fields.includes?("sort_key")
         end
+
+        # Only where the note sits changed: a move, a reorder, or both,
+        # and nothing it says. An import does not count this as an edit,
+        # so a deletion on the other side wins over it (plan 280, BUG
+        # DELETEOVERMOVE; Paul, 2026-10-31: "Deletion wins").
+        def placement_only? : Bool
+          kind.modified? && fields.all? { |field| field.in?("parent", "sort_key") }
+        end
       end
 
       # One side's unmatched objects, and what has already been walked, so
