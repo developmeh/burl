@@ -518,8 +518,9 @@ module Burl
       # in which case the page starts at the heading and `next` is null at
       # the section's last line. `from` and `line_count` stay the whole
       # note's, so a line number means the same in either read.
-      private def page_of(note_id : Int64, args : JSON::Any, section : Section? = nil) : Page
-        blocks = @notes.blocks.of(note_id)
+      private def page_of(note_id : Int64, args : JSON::Any, section : Section? = nil,
+                          lines : Array(Blocks::Block)? = nil) : Page
+        blocks = lines || @notes.blocks.of(note_id)
         wanted = change_limit(args, DEFAULT_PAGE_LINES)
         stop = section ? section.last + 1 : blocks.size
 
@@ -558,6 +559,27 @@ module Burl
           next_id: last < stop ? taken.last?.try(&.stable_id) : nil)
       end
 
+      # A note's lines as of the version `hash` names, so a read can answer
+      # with text, ids and a hash that agree. The live lines when there is
+      # no such version to read: the hash is nil, its object was freed by
+      # a compaction, or it does not parse (`Notes::BaseUnreadable`, a
+      # `BaseMismatch`), whose rows are intact and are what a read answers
+      # from (plan 280, lane-unreadname).
+      private def version_blocks(note_id : Int64, hash : String?) : Array(Blocks::Block)
+        begin
+          hash.try { |h| @notes.blocks_at(note_id, h) }
+        rescue Notes::BaseMismatch
+          nil
+        end || @notes.blocks.of(note_id)
+      end
+
+      # A note's snapshot and its lines from the one version the snapshot's
+      # hash names, taken in that order (`#version_blocks`).
+      private def versioned(note : Note) : { {Note, String?, Int32}, Array(Blocks::Block) }
+        snapshot = note_snapshot(note)
+        {snapshot, version_blocks(note.id, snapshot[1])}
+      end
+
       # A refused base, said as a tool failure. A base that is the note's
       # own damaged object (`Notes::BaseUnreadable`, plan 280,
       # lane-unreadname) gets the way out, append first, and force with
@@ -574,8 +596,9 @@ module Burl
 
       private def read_result(note : Note,
                               projection : BlockProjection = BlockProjection::Ids,
-                              page : Page? = nil, section : Section? = nil) : String
-        note, hash, conflicts = note_snapshot(note)
+                              page : Page? = nil, section : Section? = nil,
+                              snapshot : {Note, String?, Int32}? = nil) : String
+        note, hash, conflicts = snapshot || note_snapshot(note)
 
         JSON.build do |json|
           json.object do
