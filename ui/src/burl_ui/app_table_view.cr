@@ -111,12 +111,12 @@ module Burl
       # Everything `#append_table` reads from this file, for
       # `@body_structured_memo`'s key: a sort or a typed filter character
       # changes the drawing with the buffer unchanged.
-      alias TableViewsKey = {Array({String, TableView::State}), Int32?, String?, Int32?, {String, Int32}?}
+      alias TableViewsKey = {Array({String, TableView::State}), Int32?, String?, Int32?, {String, Int32}?, TableDragKey}
 
       private def table_views_key : TableViewsKey
         settle_table_views!
         {@table_views.to_a, @table_filter, table_filter_text,
-         @table_filter_editor.try(&.cursor.col), @table_new_row}
+         @table_filter_editor.try(&.cursor.col), @table_new_row, table_drag_key}
       end
 
       # Forget every table's state once another note is on screen.
@@ -341,6 +341,7 @@ module Burl
         state : TableView::State, can_add : Bool
 
       private def table_view_pass(table : Markdown::Node, index : Int32, indent : Int32, base_ordinal : Int32) : TableViewPass
+        forget_table_rows! if index.zero?
         viewed = table_viewed?(table, index, indent.zero? && !@md_embedding, base_ordinal)
         id = table_view_id(table, index)
         drawn = table_drawn_rows(table, index, @md_source_lines, viewed)
@@ -361,9 +362,11 @@ module Burl
       end
 
       # Frame T2: while a filter is on, the line under the table says how
-      # many rows it hides, every row included.
+      # many rows it hides, every row included. Then TABLE-DRAG's line, while
+      # a row of this table is dragged, or hovered while it is sorted.
       private def append_table_hidden(lines : Array(StyledLine), pass : TableViewPass, rows : Int32,
-                                      size : Int32, indent : Int32) : Nil
+                                      size : Int32, indent : Int32, index : Int32) : Nil
+        append_table_drag_line(lines, index, size, indent) if pass.viewed
         return if pass.state.filter.strip.empty?
         lines << table_hidden_line(rows - pass.drawn.size, size, indent)
       end

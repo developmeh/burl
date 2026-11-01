@@ -170,7 +170,9 @@ module Burl
             # reason: a drag that could only ever be committed has one
             # way out of a state it can sit in, and that is not "exactly
             # one way back from every state".
-            cancel_matrix_drag
+            # ...and plan 1009's table row drag, for the same reason: both
+            # body-pane drags, in one call (app_table_drag.cr).
+            cancel_body_drags
             # ...and abandons an armed attachment removal, for the same
             # "exactly one way back from every state" reason: the
             # CONTEXT column's red `remove outline.md?` row is a state

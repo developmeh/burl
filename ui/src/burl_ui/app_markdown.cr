@@ -1009,10 +1009,11 @@ module Burl
             # rows under a thumbnail has to repeat them, or the pixels
             # beside a picture would stop taking the caret halfway down
             # the cell they belong to.
-            # Plan 1009's `^` and `v`, before the hit targets so a click on
-            # one sorts and a click anywhere else in the cell still edits
-            # the name (Paul, 2026-10-31).
-            spans.concat(table_header_controls(pass, base_ordinal, source_cells[r], col_x, widths, size)) if header && j.zero?
+            # Plan 1009's `^` and `v` on the header, and a body row's grab
+            # handle (TABLE-DRAG), before the hit targets so a click on one
+            # sorts or grabs and a click anywhere else in the cell still
+            # edits it (Paul, 2026-10-31).
+            spans.concat(table_row_extras(pass, table_index, base_ordinal, r, header, source_cells[r], col_x, widths, size, lines.size, Markdown.table_row_line(row))) if j.zero?
             hits = [] of StyledSpan
             columns.times do |k|
               next if k >= source_cells[r]
@@ -1080,7 +1081,7 @@ module Burl
         end
         # Frame T2: while a filter is on, the line under the table says how
         # many rows it hides, every row included.
-        append_table_hidden(lines, pass, rows.size, size, indent)
+        append_table_hidden(lines, pass, rows.size, size, indent, table_index)
       end
 
       # Greedy word wrap over a *plain string*, reported as character

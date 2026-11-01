@@ -2141,6 +2141,38 @@ describe RaylibWidgets::TextEditor do
     end
   end
 
+  describe "#move_line" do
+    # Plan 1009, TABLE-DRAG: a dragged table row is one line moved, with
+    # its identity, as one undo entry.
+    it "moves a line up, keeping every line's identity, as one undo entry" do
+      ed = ided("alpha\nbeta\ngamma\ndelta")
+      ed.move_line(2, 0).should be_true
+      ed.text.should eq("gamma\nalpha\nbeta\ndelta")
+      ed.line_ids.should eq(["id2", "id0", "id1", "id3"])
+      ed.cursor.should eq(Pos.new(0, 5))
+      ed.undo
+      ed.text.should eq("alpha\nbeta\ngamma\ndelta")
+      ed.line_ids.should eq(["id0", "id1", "id2", "id3"])
+      ed.can_undo?.should be_false
+    end
+
+    it "moves a line down to the index it ends at" do
+      ed = ided("alpha\nbeta\ngamma\ndelta")
+      ed.move_line(0, 2).should be_true
+      ed.text.should eq("beta\ngamma\nalpha\ndelta")
+      ed.line_ids.should eq(["id1", "id2", "id0", "id3"])
+    end
+
+    it "refuses an index out of range, or a move to where the line already is" do
+      ed = RaylibWidgets::TextEditor.new("alpha\nbeta")
+      ed.move_line(0, 0).should be_false
+      ed.move_line(0, 2).should be_false
+      ed.move_line(-1, 0).should be_false
+      ed.text.should eq("alpha\nbeta")
+      ed.can_undo?.should be_false
+    end
+  end
+
   describe "#add_line" do
     # Plan 1009: a table's `[ + row ]` is one line and one undo entry.
     it "inserts one line as one undo entry, and one undo takes it away" do

@@ -38,6 +38,38 @@ describe Burl::UI::TableView do
     end
   end
 
+  describe ".drop_line" do
+    # Body rows on lines 4-7, drawn in the note's order.
+    drawn = [4, 5, 6, 7]
+
+    it "moves a row up to the first slot, and down to the last" do
+      TV.drop_line(drawn, 6, 0).should eq(4)
+      TV.drop_line(drawn, 4, 4).should eq(7)
+    end
+
+    it "moves a row between two others, ending where the drawing showed it" do
+      TV.drop_line(drawn, 7, 1).should eq(5)
+      TV.drop_line(drawn, 4, 3).should eq(6)
+    end
+
+    it "changes nothing for a drop on either side of the row itself" do
+      TV.drop_line(drawn, 5, 1).should be_nil
+      TV.drop_line(drawn, 5, 2).should be_nil
+    end
+
+    it "lands right after the drawn row above, past no hidden row it need not" do
+      # Filtered: line 5 is hidden.
+      TV.drop_line([4, 6], 4, 2).should eq(6) # after 6; 5 stays between
+      TV.drop_line([4, 6], 6, 0).should eq(4) # before 4; 5 stays after
+    end
+
+    it "refuses a row that is not drawn or a slot out of range" do
+      TV.drop_line(drawn, 9, 0).should be_nil
+      TV.drop_line(drawn, 4, 5).should be_nil
+      TV.drop_line(drawn, 4, -1).should be_nil
+    end
+  end
+
   describe ".step" do
     it "walks forward across a row end and back" do
       TV.step([0, 1, 2], 2, 0, 1, 1) { true }.should eq({1, 0})

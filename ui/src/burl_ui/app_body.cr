@@ -1330,6 +1330,7 @@ module Burl
         ref, action = blocked ? {nil, nil} : body_interaction_at(px, py)
         note_citation_hover(action)
         note_embed_follow_hover(action)
+        note_table_row_hover(action)
         # `#followable_link?` rather than `#dangling_link?` since #156:
         # the two kinds of link have two ways of pointing at nothing (a
         # target that does not resolve, a scheme burl will not hand to
@@ -3394,6 +3395,8 @@ module Burl
           # method would put it into the structural memo's key -- which
           # would relay the whole note on every frame of a gesture.
           draw_matrix_drag
+          # Plan 1009's row drag, for the same reason (app_table_drag.cr).
+          draw_table_row_drag
           return
         end
 

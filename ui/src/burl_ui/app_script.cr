@@ -251,6 +251,10 @@ module Burl
         elsif step == "remark-cancel"
           # What Esc and [cancel] call.
           cancel_remark!
+        elsif step.starts_with?("table-row-")
+          # Plan 1009's row drag, as a pointer cannot be scripted
+          # (app_table_drag.cr).
+          return run_table_row_step(step)
         elsif step.starts_with?("line-hover:")
           # Pins the source editor's line hover, since a script cannot
           # move the pointer -- see `#script_line_hover!`.
