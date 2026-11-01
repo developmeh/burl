@@ -1174,10 +1174,11 @@ module RaylibWidgets
     end
 
     # A line that did not exist before, and therefore has no identity
-    # until an owner gives it one.
-    private def insert_line(row : Int32, text : String) : Nil
+    # until an owner gives it one -- or a line moved from elsewhere in the
+    # buffer, which brings the identity *id* it had there (`#move_line`).
+    private def insert_line(row : Int32, text : String, id : String? = nil) : Nil
       @lines.insert(row, text)
-      @line_ids.insert(row, nil)
+      @line_ids.insert(row, id)
     end
 
     private def delete_line(row : Int32) : Nil
@@ -1355,6 +1356,26 @@ module RaylibWidgets
       @undo << before
       @redo.clear
       move_to(Pos.new(row, text.size))
+      true
+    end
+
+    # Line *from* moved so that it ends at index *to*, the lines between
+    # closing up behind it, as **one** undo entry (burl plan 1009: a table
+    # row dragged to another place). The line keeps its id, as a line
+    # edited in place does, so whatever an owner hangs on that id goes
+    # with it. Refused when either index is out of range or they are
+    # equal. The caret lands at the end of the moved line.
+    def move_line(from : Int32, to : Int32) : Bool
+      return false unless 0 <= from < @lines.size && 0 <= to < @lines.size
+      return false if from == to
+      before = current_snapshot
+      text = @lines[from]
+      id = @line_ids[from]
+      delete_line(from)
+      insert_line(to, text, id)
+      @undo << before
+      @redo.clear
+      move_to(Pos.new(to, text.size))
       true
     end
 

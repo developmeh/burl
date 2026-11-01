@@ -6674,7 +6674,7 @@ module Burl
         # proves the action, not this condition.
         # Why: docs/design/app/tree-input.md#escape-armed-archive
         if !cell_keys && Raylib::KeyboardKey::Escape.pressed? &&
-           (@drag_item_id || matrix_dragging? || @armed_attachment ||
+           (@drag_item_id || matrix_dragging? || table_row_dragging? || @armed_attachment ||
            shader_offer_visible? || @search_open || @armed_archive)
           @actions["escape"].call
           return
@@ -6690,6 +6690,8 @@ module Burl
         # `#handle_tree_mouse` has always made, here for its reason. See
         # `#handle_matrix_mouse`.
         return if handle_matrix_mouse(mx, my)
+        # Plan 1009's table row drag, on the matrix's terms (app_table_drag.cr).
+        return if handle_table_row_mouse(mx, my)
 
         # #476: the frames after a press that placed a reading caret. Ahead
         # of the press routing so a held button is answered here, as a

@@ -1,6 +1,7 @@
 require "./app"
 require "./table_cell"
 require "./app_table_view"
+require "./app_table_drag"
 
 module Burl
   module UI

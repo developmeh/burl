@@ -92,6 +92,25 @@ module Burl
         nil
       end
 
+      # Where a row dropped at *slot* lands: the buffer index its line ends
+      # at, or nil when the drop changes nothing (plan 1009, TABLE-DRAG).
+      # *drawn* is the drawn body rows' source lines in drawing order (a
+      # filter hides rows and never reorders them, and no row drags while
+      # sorted); *moving* is the dragged row's line, one of them. *slot*
+      # is a boundary among the drawn rows: 0 above the first,
+      # `drawn.size` below the last. A drop lands right after the drawn
+      # row above it in the note, or right before the first drawn row at
+      # slot 0, so in a filtered table it passes over no hidden row it
+      # need not (Paul, 2026-10-31: "rows drag while filtered").
+      def self.drop_line(drawn : Array(Int32), moving : Int32, slot : Int32) : Int32?
+        at = drawn.index(moving)
+        return nil unless at && 0 <= slot <= drawn.size
+        return nil if slot == at || slot == at + 1
+        to = slot.zero? ? drawn[0] : drawn[slot - 1] + 1
+        to -= 1 if moving < to
+        to == moving ? nil : to
+      end
+
       NUMBER = /\A[-+]?(\d+(\.\d*)?|\.\d+)\z/
 
       # Two cells in *direction*. Numbers come before text, numbers compare
