@@ -16,7 +16,9 @@ description: >
   answer makes, come out. burl's UI and MCP are adapters over it.
   The second is the table (plan 1009): a GFM table read as rows of
   source cells, with the line edit that setting a cell or adding a row
-  makes.
+  makes. The third is the board: a heading marked `{board}` over a
+  section of checkbox cards, each placed by a `col:` pair, with the
+  line edit that moving a card makes.
 
 license: MIT
 

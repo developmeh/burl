@@ -85,5 +85,40 @@ module BurlMd
     def self.checked?(p : NodeP) : Bool
       Lib.cmark_gfm_extensions_get_tasklist_item_checked(p) > 0
     end
+
+    # cmark's line numbers as indexes into `body.split('\n')`. They
+    # differ when the body holds a lone carriage return: the CommonMark
+    # spec ends a line at LF, CR or CRLF, so cmark counts one more line
+    # for each lone CR, and a burl line (a block) does not. Element *n*
+    # is the burl line cmark's 0-based line *n* is in.
+    def self.line_map(body : String) : Array(Int32)
+      map = [0]
+      burl = 0
+      bytes = body.to_slice
+      i = 0
+      while i < bytes.size
+        case bytes[i]
+        when '\n'.ord
+          burl += 1
+          map << burl
+        when '\r'.ord
+          if bytes[i + 1]? == '\n'.ord
+            i += 1
+            burl += 1
+          end
+          map << burl
+        end
+        i += 1
+      end
+      map
+    end
+
+    # Whether cmark's line *n* is the whole of its burl line, which a
+    # lone carriage return before or after it on that line would break.
+    def self.own_line?(line_of : Array(Int32), n : Int32) : Bool
+      burl = line_of[n]? || return false
+      return false if n > 0 && line_of[n - 1] == burl
+      line_of[n + 1]? != burl
+    end
   end
 end
