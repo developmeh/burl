@@ -25,10 +25,15 @@ module Burl
     # `authfd.c`), so a longer answer is not a message from an agent.
     MAX_MESSAGE = 256 * 1024
 
-    # An agent may ask a person before it signs (`ssh-add -c`), so this is
-    # long enough for someone to answer and short enough that a hung agent
-    # does not hang a write for good.
+    # One request's whole deadline, from the first byte sent to the last
+    # byte read. An agent may ask a person before it signs (`ssh-add -c`),
+    # so this is long enough for someone to answer and short enough that a
+    # hung agent does not hang a write for good.
     TIMEOUT = 60.seconds
+
+    # A request goes out in pieces this size, so the deadline is checked
+    # between them rather than once for the whole write.
+    WRITE_CHUNK = 4096
 
     FAILURE          =  5u8
     SUCCESS          =  6u8
@@ -105,28 +110,26 @@ module Burl
 
     # A connection to one agent. Each request waits for its answer before
     # the next is sent, so one client must not be shared between fibers.
+    #
+    # A request that fails partway (a timeout, a short read, an answer the
+    # client cannot read) leaves the connection out of step: the agent may
+    # still send the answer, and the next request would read it as its own.
+    # So that connection is closed and never used again. A client made by
+    # `connect` opens a new one for its next request; one made from an IO
+    # refuses.
     class Client
       # Connects to the agent `SSH_AUTH_SOCK` names, or to `path` when one
       # is given. Specs always pass a path, so they never reach the agent
       # of the person running them.
-      def self.connect(path : String? = ENV[ENV_VAR]?) : Client
+      def self.connect(path : String? = ENV[ENV_VAR]?, timeout : Time::Span = TIMEOUT) : Client
         if path.nil? || path.empty?
           raise NoAgent.new("#{ENV_VAR} is not set, so there is no ssh-agent to ask. Start one with `eval $(ssh-agent)`, then run ssh-add.")
         end
-        begin
-          socket = UNIXSocket.new(path)
-        rescue ex : Socket::Error | IO::Error | ArgumentError
-          # ArgumentError: a path longer than a socket address holds (107
-          # bytes on Linux), which no agent can be listening on.
-          raise NoAgent.new("No ssh-agent answers on #{path} (#{ENV_VAR}): #{ex.message}")
-        end
-        socket.read_timeout = TIMEOUT
-        socket.write_timeout = TIMEOUT
-        new(socket)
+        new(socket(path), timeout, path)
       end
 
-      def self.open(path : String? = ENV[ENV_VAR]?, &)
-        client = connect(path)
+      def self.open(path : String? = ENV[ENV_VAR]?, timeout : Time::Span = TIMEOUT, &)
+        client = connect(path, timeout)
         begin
           yield client
         ensure
@@ -134,22 +137,54 @@ module Burl
         end
       end
 
-      def initialize(@io : IO)
+      protected def self.socket(path : String) : UNIXSocket
+        socket = UNIXSocket.new(path)
+        # Unbuffered writes, so the request holding a private key is not
+        # copied into a write buffer that `add_ed25519` cannot zero.
+        socket.sync = true
+        socket
+      rescue ex : Socket::Error | IO::Error | ArgumentError
+        # ArgumentError: a path longer than a socket address holds (107
+        # bytes on Linux), which no agent can be listening on.
+        raise NoAgent.new("No ssh-agent answers on #{path} (#{ENV_VAR}): #{ex.message}")
+      end
+
+      CUT_SHORT = "The connection to ssh-agent was closed after a request failed partway; connect again."
+      UNUSABLE  = "The connection to ssh-agent was closed after it sent an answer this client could not use; connect again."
+
+      @io : IO?
+      @closed = false
+      # Why the last connection was closed, said to a client that cannot
+      # open another.
+      @poisoned_by = CUT_SHORT
+
+      def initialize(io : IO, @timeout : Time::Span = TIMEOUT, @path : String? = nil)
+        @io = io
       end
 
       def close : Nil
-        @io.close
+        @closed = true
+        @io.try &.close
+        @io = nil
       end
 
       # Every key the agent holds, Ed25519 or not. A locked agent answers
       # with none.
       def identities : Array(Identity)
-        type, reader = request(Writer.build { |w| w.byte(REQUEST_IDS) })
-        raise refused("would not list its keys") if refusal?(type)
-        expect(type, IDENTITIES, "a list of keys")
-        Array(Identity).new(reader.uint32) do
-          blob = reader.string
-          Identity.new(blob, reader.string_utf8)
+        poisoning do
+          type, reader = request(Writer.frame { |w| w.byte(REQUEST_IDS) })
+          raise refused("would not list its keys") if refusal?(type)
+          expect(type, IDENTITIES, "a list of keys")
+          count = reader.uint32
+          # Each key is at least two empty strings, so a count the rest of
+          # the answer cannot hold is refused before anything is allocated.
+          if count > reader.remaining // 8
+            raise ProtocolError.new("ssh-agent lists #{count} keys with #{reader.remaining} bytes left to hold them")
+          end
+          Array(Identity).new(count.to_i) do
+            blob = reader.string
+            Identity.new(blob, reader.string_utf8)
+          end
         end
       end
 
@@ -161,45 +196,58 @@ module Burl
       # trusting it: this client checks its shape, not its truth.
       def sign(identity : Identity, data : Bytes | String) : Bytes
         identity.public_key # refuses a key that is not Ed25519 before asking
-        type, reader = request(Writer.build do |w|
-          w.byte(SIGN_REQUEST)
-          w.string(identity.blob)
-          w.string(data.to_slice)
-          w.uint32(0)
-        end)
-        if refusal?(type)
-          raise Refused.new("ssh-agent would not sign with #{identity.label}: " \
-                            "the key is not loaded, or the agent is locked. " \
-                            "Run ssh-add to load it, or ssh-add -X to unlock the agent.")
+        poisoning do
+          type, reader = request(Writer.frame do |w|
+            w.byte(SIGN_REQUEST)
+            w.string(identity.blob)
+            w.string(data.to_slice)
+            w.uint32(0)
+          end)
+          if refusal?(type)
+            raise Refused.new("ssh-agent would not sign with #{identity.label}. " \
+                              "The key is not loaded (run ssh-add), the agent is locked (run ssh-add -X), " \
+                              "or the key asks for a confirmation that was declined or could not be shown " \
+                              "(a key added with ssh-add -c needs an askpass program).")
+          end
+          expect(type, SIGN_RESPONSE, "a signature")
+          signature = Reader.new(reader.string)
+          algorithm = signature.string_utf8
+          raise ProtocolError.new("ssh-agent signed with #{algorithm}, not #{ED25519}") unless algorithm == ED25519
+          bytes = signature.string
+          raise ProtocolError.new("an Ed25519 signature is 64 bytes, ssh-agent sent #{bytes.size}") unless bytes.size == 64
+          bytes
         end
-        expect(type, SIGN_RESPONSE, "a signature")
-        signature = Reader.new(reader.string)
-        algorithm = signature.string_utf8
-        raise ProtocolError.new("ssh-agent signed with #{algorithm}, not #{ED25519}") unless algorithm == ED25519
-        bytes = signature.string
-        raise ProtocolError.new("an Ed25519 signature is 64 bytes, ssh-agent sent #{bytes.size}") unless bytes.size == 64
-        bytes
       end
 
       # Adds an Ed25519 key to the agent. `seed` is the 32-byte private key
       # (openssl_ext's `raw_private_key`); SSH's wire form wants the seed
       # followed by the public key.
+      #
+      # The request holding the seed is built in a buffer sized exactly, so
+      # it is never reallocated and leaves no copy behind, and it is zeroed
+      # once sent. The caller's `seed` is the caller's to zero.
       def add_ed25519(seed : Bytes, public_key : Bytes, comment : String) : Nil
         raise ArgumentError.new("an Ed25519 private key is 32 bytes, not #{seed.size}") unless seed.size == 32
         raise ArgumentError.new("an Ed25519 public key is 32 bytes, not #{public_key.size}") unless public_key.size == 32
-        secret = Bytes.new(64)
-        seed.copy_to(secret)
-        public_key.copy_to(secret + 32)
-        type, _ = request(Writer.build do |w|
+        size = 4 + 1 + (4 + ED25519.bytesize) + (4 + 32) + (4 + 64) + (4 + comment.bytesize)
+        message = Writer.frame(size) do |w|
           w.byte(ADD_IDENTITY)
           w.string(ED25519)
           w.string(public_key)
-          w.string(secret)
+          w.uint32(64)
+          w.raw(seed)
+          w.raw(public_key)
           w.string(comment)
-        end)
-        secret.fill(0)
-        raise refused("would not add #{Identity.ed25519(public_key, comment).label}") if refusal?(type)
-        expect(type, SUCCESS, "success")
+        end
+        poisoning do
+          type, _ = begin
+            request(message)
+          ensure
+            message.fill(0)
+          end
+          raise Refused.new("ssh-agent would not add #{Identity.ed25519(public_key, comment).label}. The agent may be locked (run ssh-add -X), or it may not accept this kind of key.") if refusal?(type)
+          expect(type, SUCCESS, "success")
+        end
       end
 
       private def refusal?(type : UInt8) : Bool
@@ -214,20 +262,78 @@ module Burl
         raise ProtocolError.new("ssh-agent answered message type #{type} where #{what} (type #{want}) was expected") unless type == want
       end
 
+      # A request cut short has already closed its connection; one that
+      # failed after a whole answer closes it here.
+      private def poisoning(&)
+        yield
+      rescue ex : ProtocolError
+        poison(UNUSABLE) if @io
+        raise ex
+      end
+
+      private def poison(reason : String) : Nil
+        @io.try &.close
+        @io = nil
+        @poisoned_by = reason
+      end
+
+      private def connection : IO
+        if io = @io
+          return io
+        end
+        raise NoAgent.new("This ssh-agent client was closed.") if @closed
+        path = @path
+        raise NoAgent.new(@poisoned_by) unless path
+        @io = self.class.socket(path)
+      end
+
+      # Sends one framed message and reads one answer, all inside one
+      # deadline. A socket's own timeouts bound each wait, not the request,
+      # so each wait is given only what is left of the deadline.
       private def request(message : Bytes) : {UInt8, Reader}
-        @io.write_bytes(message.size.to_u32, IO::ByteFormat::BigEndian)
-        @io.write(message)
-        @io.flush
-        size = @io.read_bytes(UInt32, IO::ByteFormat::BigEndian)
+        io = connection
+        deadline = Time.instant + @timeout
+        offset = 0
+        while offset < message.size
+          io.as(Socket).write_timeout = left(deadline) if io.is_a?(Socket)
+          chunk = message[offset, Math.min(WRITE_CHUNK, message.size - offset)]
+          io.write(chunk)
+          offset += chunk.size
+        end
+        io.flush
+        header = read(io, Bytes.new(4), deadline)
+        size = IO::ByteFormat::BigEndian.decode(UInt32, header)
         raise ProtocolError.new("ssh-agent sent an empty message") if size == 0
-        raise ProtocolError.new("ssh-agent sent a #{size}-byte message, over the #{MAX_MESSAGE}-byte limit") if size > MAX_MESSAGE
-        answer = Bytes.new(size)
-        @io.read_fully(answer)
+        if size > MAX_MESSAGE
+          # The answer is left unread, so the connection is out of step.
+          poison(CUT_SHORT)
+          raise ProtocolError.new("ssh-agent sent a #{size}-byte message, over the #{MAX_MESSAGE}-byte limit")
+        end
+        answer = read(io, Bytes.new(size), deadline)
         {answer[0], Reader.new(answer + 1)}
-      rescue IO::EOFError
-        raise ProtocolError.new("ssh-agent closed the connection mid-answer")
       rescue IO::TimeoutError
-        raise Refused.new("ssh-agent did not answer within #{TIMEOUT.total_seconds.to_i} s; is it waiting for a confirmation?")
+        poison(CUT_SHORT)
+        raise Refused.new("ssh-agent did not answer within #{@timeout.total_seconds} s; is it waiting for a confirmation?")
+      rescue ex : IO::Error
+        poison(CUT_SHORT)
+        raise ProtocolError.new("ssh-agent closed the connection mid-answer (#{ex.message})")
+      end
+
+      private def read(io : IO, buffer : Bytes, deadline : Time::Instant) : Bytes
+        filled = 0
+        while filled < buffer.size
+          io.as(Socket).read_timeout = left(deadline) if io.is_a?(Socket)
+          count = io.read(buffer + filled)
+          raise IO::EOFError.new if count == 0
+          filled += count
+        end
+        buffer
+      end
+
+      private def left(deadline : Time::Instant) : Time::Span
+        span = deadline - Time.instant
+        raise IO::TimeoutError.new("past the request's deadline") unless span.positive?
+        span
       end
     end
 
@@ -249,6 +355,10 @@ module Burl
         String.new(string)
       end
 
+      def remaining : Int32
+        @bytes.size - @at
+      end
+
       private def take(count : Int64) : Bytes
         if @at + count > @bytes.size
           raise ProtocolError.new("ssh-agent's message ends #{@at + count - @bytes.size} bytes early")
@@ -266,7 +376,22 @@ module Burl
         io.to_slice
       end
 
+      # A whole message, its length first. Given the exact size, the buffer
+      # is never reallocated, so no copy of its contents is left behind.
+      def self.frame(size : Int32 = 64, &) : Bytes
+        io = IO::Memory.new(size)
+        io.write_bytes(0u32)
+        yield new(io)
+        bytes = io.to_slice
+        IO::ByteFormat::BigEndian.encode((bytes.size - 4).to_u32, bytes)
+        bytes
+      end
+
       def initialize(@io : IO::Memory)
+      end
+
+      def raw(bytes : Bytes) : Nil
+        @io.write(bytes)
       end
 
       def byte(value : UInt8) : Nil

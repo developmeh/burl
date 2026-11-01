@@ -16,12 +16,23 @@ class SshAgentSpecAgent
     Process.find_executable(name) || raise "#{name} is not on PATH; the ssh-agent specs need OpenSSH's tools (openssh in the check's nativeBuildInputs)"
   end
 
-  def initialize
+  # `confirm` is the body of the script the agent runs to ask whether a key
+  # added with `ssh-add -c` may sign: exit 0 approves, anything else
+  # declines. Without one the agent has no way to ask, and declines. The
+  # agent gets no DISPLAY either way, so it never reaches the desktop.
+  def initialize(confirm : String? = nil)
     @dir = File.tempname("burl-ssh-agent")
     Dir.mkdir(@dir, 0o700)
     @socket = File.join(@dir, "agent.sock")
     @log = File.open(File.join(@dir, "agent.log"), "w")
-    @process = Process.new(self.class.tool("ssh-agent"), ["-D", "-a", @socket], output: @log, error: @log)
+    agent_env = {"DISPLAY" => nil, "WAYLAND_DISPLAY" => nil, "SSH_ASKPASS" => nil, "SSH_ASKPASS_REQUIRE" => nil} of String => String?
+    if confirm
+      script = File.join(@dir, "confirm.sh")
+      File.write(script, "#!/bin/sh\n#{confirm}\n")
+      File.chmod(script, 0o700)
+      agent_env.merge!({"SSH_ASKPASS" => script, "SSH_ASKPASS_REQUIRE" => "force"})
+    end
+    @process = Process.new(self.class.tool("ssh-agent"), ["-D", "-a", @socket], env: agent_env, output: @log, error: @log)
     deadline = Time.instant + 5.seconds
     until File.exists?(@socket)
       raise "ssh-agent (pid #{@process.pid}) made no socket in 5 s: #{File.read(@log.path)}" if Time.instant > deadline
@@ -49,6 +60,11 @@ class SshAgentSpecAgent
 
   def add(path : String) : Nil
     run("ssh-add", [path])
+  end
+
+  # Adds a key the agent asks about before every signature.
+  def add_confirmed(path : String) : Nil
+    run("ssh-add", ["-c", path])
   end
 
   # ssh-add -x and -X read the password through SSH_ASKPASS, which this
@@ -87,8 +103,34 @@ class SshAgentSpecAgent
   end
 end
 
-def with_ssh_agent(&)
-  agent = SshAgentSpecAgent.new
+# An IO that keeps the slices written to it rather than copies, so a spec
+# can look at the client's own buffer after the client is done with it.
+# Slices of 8 bytes or fewer are not kept: they can point into a stack
+# frame that has since returned.
+class SshAgentSpecCapture < IO
+  getter writes = [] of Bytes
+  getter? sent_seed = false
+
+  def self.holds?(slice : Bytes, needle : Bytes) : Bool
+    (0..slice.size - needle.size).any? { |i| slice[i, needle.size] == needle }
+  end
+
+  def initialize(reply : Bytes, @seed : Bytes)
+    @reply = IO::Memory.new(reply)
+  end
+
+  def read(slice : Bytes) : Int32
+    @reply.read(slice)
+  end
+
+  def write(slice : Bytes) : Nil
+    @sent_seed ||= self.class.holds?(slice, @seed)
+    @writes << slice if slice.size > 8
+  end
+end
+
+def with_ssh_agent(confirm : String? = nil, &)
+  agent = SshAgentSpecAgent.new(confirm)
   begin
     yield agent
   ensure
@@ -159,6 +201,38 @@ describe Burl::SshAgent do
       end
     end
 
+    # A non-blocking AF_UNIX connect to a full backlog fails with EAGAIN
+    # rather than waiting (measured on Linux 6.12 with Crystal 1.21), so an
+    # agent that has stopped accepting cannot hang the connect. If that
+    # changes, the watchdog fails this example instead of hanging it.
+    it "refuses at once when the agent's backlog is full" do
+      dir = File.tempname("burl-backlog")
+      Dir.mkdir(dir, 0o700)
+      path = File.join(dir, "s.sock")
+      server = UNIXServer.new(path, backlog: 1)
+      held = [] of Burl::SshAgent::Client
+      outcomes = Array.new(3) do
+        done = Channel(String).new
+        spawn do
+          held << Burl::SshAgent::Client.connect(path, 300.milliseconds)
+          done.send "connected"
+        rescue ex : Burl::SshAgent::NoAgent
+          done.send "NoAgent: #{ex.message}"
+        end
+        select
+        when outcome = done.receive then outcome
+        when timeout(3.seconds) then "still blocked after 3 s"
+        end
+      end
+      # The backlog holds two connects: the presence control.
+      outcomes[0, 2].should eq ["connected", "connected"]
+      outcomes[2].should match /^NoAgent: No ssh-agent answers on /
+    ensure
+      held.try &.each(&.close)
+      server.try &.close
+      FileUtils.rm_rf(dir) if dir
+    end
+
     it "refuses a socket path too long to be a socket address" do
       long = "/tmp/" + "a" * 120 + "/agent.sock"
       expect_raises(Burl::SshAgent::NoAgent, /No ssh-agent answers on .*maximum size/) { Burl::SshAgent::Client.connect(long) }
@@ -174,9 +248,9 @@ describe Burl::SshAgent do
           agent.lock
 
           client.identities.should be_empty
-          expect_raises(Burl::SshAgent::Refused, /agent is locked.*ssh-add -X/) { client.sign(id, "x") }
+          expect_raises(Burl::SshAgent::Refused, /the agent is locked \(run ssh-add -X\)/) { client.sign(id, "x") }
           key = OpenSSL::PKey::Ed25519.generate
-          expect_raises(Burl::SshAgent::Refused, /locked\? Run ssh-add -X/) do
+          expect_raises(Burl::SshAgent::Refused, /would not add .*may be locked \(run ssh-add -X\)/) do
             client.add_ed25519(key.raw_private_key, key.raw_public_key, "burl spec")
           end
 
@@ -193,7 +267,60 @@ describe Burl::SshAgent do
       other = Burl::SshAgent::Identity.ed25519(OpenSSL::PKey::Ed25519.generate.raw_public_key)
 
       Burl::SshAgent::Client.open(agent.socket) do |client|
-        expect_raises(Burl::SshAgent::Refused, /not loaded.*Run ssh-add to load it/) { client.sign(other, "x") }
+        expect_raises(Burl::SshAgent::Refused, /The key is not loaded \(run ssh-add\)/) { client.sign(other, "x") }
+      end
+    end
+  end
+
+  describe "with a key added with ssh-add -c" do
+    it "signs when the agent's confirmation approves" do
+      with_ssh_agent(confirm: "exit 0") do |agent|
+        agent.add_confirmed(agent.keygen("ed25519", "id_ed25519", "confirmed"))
+        Burl::SshAgent::Client.open(agent.socket) do |client|
+          id = client.ed25519_identities.first
+          OpenSSL::PKey::Ed25519.from_raw_public_key(id.public_key).verify(client.sign(id, "x"), "x").should be_true
+        end
+      end
+    end
+
+    it "says a confirmation was declined or could not be shown" do
+      [{"exit 1", "declined"}, {nil, "no askpass"}].each do |confirm, label|
+        with_ssh_agent(confirm: confirm) do |agent|
+          agent.add_confirmed(agent.keygen("ed25519", "id_ed25519", label))
+          Burl::SshAgent::Client.open(agent.socket) do |client|
+            id = client.ed25519_identities.first
+            expect_raises(Burl::SshAgent::Refused, /asks for a confirmation that was declined or could not be shown \(a key added with ssh-add -c needs an askpass program\)/) do
+              client.sign(id, "x")
+            end
+          end
+        end
+      end
+    end
+
+    # The agent answers a request that timed out once its confirmation
+    # comes back. Read on the same connection, that answer would pass as
+    # the next request's: a signature over the earlier data.
+    it "signs the data it was asked to sign after an earlier request timed out" do
+      slow_first = %(d=$(dirname "$0"); [ -e "$d/asked" ] && exit 0; touch "$d/asked"; sleep 2; exit 0)
+      with_ssh_agent(confirm: slow_first) do |agent|
+        key = agent.keygen("ed25519", "id_ed25519", "slow")
+        agent.add_confirmed(key)
+        client = Burl::SshAgent::Client.connect(agent.socket, timeout: 1.second)
+        id = client.ed25519_identities.first
+        expect_raises(Burl::SshAgent::Refused, /did not answer within/) { client.sign(id, "first") }
+        sleep 2.5.seconds # the agent's late answer to "first" has been sent
+        second = client.sign(id, "second")
+        client.close
+
+        # Ed25519 is deterministic, so an agent holding the same key without
+        # -c gives the bytes each signature must have.
+        with_ssh_agent do |plain|
+          plain.add(key)
+          Burl::SshAgent::Client.open(plain.socket) do |reference|
+            second.should eq reference.sign(id, "second")
+            second.should_not eq reference.sign(id, "first")
+          end
+        end
       end
     end
   end
@@ -238,8 +365,8 @@ describe Burl::SshAgent do
     end
 
     it "refuses a list of keys that ends early" do
-      client = ssh_agent_canned(ssh_agent_message(Burl::SshAgent::IDENTITIES) { |w| w.uint32(1) })
-      expect_raises(Burl::SshAgent::ProtocolError, /ends 4 bytes early/) { client.identities }
+      client = ssh_agent_canned(ssh_agent_message(Burl::SshAgent::IDENTITIES) { |w| w.uint32(1); w.uint32(100); w.uint32(0) })
+      expect_raises(Burl::SshAgent::ProtocolError, /ends 96 bytes early/) { client.identities }
     end
 
     it "says the agent is locked when it will not list its keys" do
@@ -268,7 +395,9 @@ describe Burl::SshAgent do
       expect_raises(Burl::SshAgent::ProtocolError, /type 14 where success \(type 6\)/) { to_add.add_ed25519(Bytes.new(32), Bytes.new(32), "") }
       empty = ssh_agent_canned(Bytes[0, 0, 0, 0])
       expect_raises(Burl::SshAgent::ProtocolError, /an empty message/) { empty.identities }
-      expect_raises(Burl::SshAgent::ProtocolError, /closed the connection/) { ssh_agent_canned(Bytes.empty).identities }
+      cut = ssh_agent_canned(Bytes.empty)
+      expect_raises(Burl::SshAgent::ProtocolError, /closed the connection/) { cut.identities }
+      expect_raises(Burl::SshAgent::NoAgent, /closed after a request failed partway/) { cut.identities }
     end
 
     it "refuses an Ed25519 key that is not 32 bytes" do
@@ -276,15 +405,98 @@ describe Burl::SshAgent do
       expect_raises(Burl::SshAgent::ProtocolError, /32 bytes, this one is 31/) { short.public_key }
     end
 
+    # Each key is at least two empty strings, 8 bytes, so a count the
+    # answer cannot hold is refused before anything is allocated for it.
+    it "refuses a count of keys the answer cannot hold" do
+      [1_000_000u32, UInt32::MAX].each do |count|
+        client = ssh_agent_canned(ssh_agent_message(Burl::SshAgent::IDENTITIES) { |w| w.uint32(count) })
+        expect_raises(Burl::SshAgent::ProtocolError, /lists #{count} keys with 0 bytes left to hold them/) { client.identities }
+      end
+    end
+
     it "gives up on an agent that does not answer" do
       ours, theirs = UNIXSocket.pair
-      ours.read_timeout = 50.milliseconds
-      client = Burl::SshAgent::Client.new(ours)
+      client = Burl::SshAgent::Client.new(ours, 50.milliseconds)
       expect_raises(Burl::SshAgent::Refused, /did not answer within/) { client.identities }
     ensure
       ours.try &.close
       theirs.try &.close
     end
+
+    # One deadline covers the whole request: a timeout per read would be
+    # reset by every byte an agent trickles.
+    it "gives up on an agent that answers one byte at a time" do
+      ours, theirs = UNIXSocket.pair
+      client = Burl::SshAgent::Client.new(ours, 300.milliseconds)
+      spawn do
+        theirs.read(Bytes.new(64))
+        Bytes[0, 0, 0, 5, Burl::SshAgent::IDENTITIES, 0, 0, 0, 0].each do |byte|
+          theirs.write_byte(byte)
+          sleep 80.milliseconds
+        end
+      rescue IO::Error
+      end
+      started = Time.instant
+      expect_raises(Burl::SshAgent::Refused, /did not answer within/) { client.identities }
+      (Time.instant - started).should be < 600.milliseconds
+    ensure
+      ours.try &.close
+      theirs.try &.close
+    end
+
+    # A send buffer this small lets each slow read wake the writer, so the
+    # request takes about 2.5 s to send and no single write ever waits
+    # 300 ms. With the kernel's default buffer a socket becomes writable
+    # only once most of it drains, and a per-write timeout fires anyway.
+    it "gives up on an agent that reads a request slowly" do
+      ours, theirs = UNIXSocket.pair
+      ours.send_buffer_size = 4096
+      client = Burl::SshAgent::Client.new(ours, 300.milliseconds)
+      spawn do
+        chunk = Bytes.new(8192)
+        loop do
+          break if theirs.read(chunk) == 0
+          sleep 100.milliseconds
+        end
+      rescue IO::Error
+      end
+      started = Time.instant
+      expect_raises(Burl::SshAgent::Refused, /did not answer within/) do
+        client.sign(Burl::SshAgent::Identity.ed25519(Bytes.new(32)), Bytes.new(200 * 1024))
+      end
+      (Time.instant - started).should be < 2.seconds
+    ensure
+      ours.try &.close
+      theirs.try &.close
+    end
+
+    it "does not reuse a connection a request failed partway through" do
+      # An answer over the limit is left unread, so the bytes after its
+      # length are not the start of the next answer.
+      client = ssh_agent_canned(Bytes[0, 0x10, 0, 0], ssh_agent_message(Burl::SshAgent::IDENTITIES) { |w| w.uint32(0) })
+      expect_raises(Burl::SshAgent::ProtocolError, /over the 262144-byte limit/) { client.identities }
+      expect_raises(Burl::SshAgent::NoAgent, /closed after a request failed partway; connect again/) { client.identities }
+    end
+
+    # A whole answer of the wrong kind leaves the connection in step, but
+    # it is still not reused, and the refusal says which happened.
+    it "does not reuse a connection that sent an answer it could not use" do
+      client = ssh_agent_canned(ssh_agent_message(Burl::SshAgent::SUCCESS) { }, ssh_agent_message(Burl::SshAgent::IDENTITIES) { |w| w.uint32(0) })
+      expect_raises(Burl::SshAgent::ProtocolError, /type 6 where a list of keys/) { client.identities }
+      expect_raises(Burl::SshAgent::NoAgent, /closed after it sent an answer this client could not use; connect again/) { client.identities }
+    end
+  end
+
+  # The framed request is the one buffer the client makes that holds the
+  # private key, and it is zeroed once sent.
+  it "leaves no copy of the private key in the request it sent" do
+    key = OpenSSL::PKey::Ed25519.generate
+    seed = key.raw_private_key
+    io = SshAgentSpecCapture.new(ssh_agent_message(Burl::SshAgent::SUCCESS) { }, seed)
+    Burl::SshAgent::Client.new(io).add_ed25519(seed, key.raw_public_key, "a comment long enough to grow a buffer")
+
+    io.sent_seed?.should be_true
+    io.writes.none? { |slice| SshAgentSpecCapture.holds?(slice, seed) }.should be_true
   end
 
   it "refuses to add a key whose halves are not 32 bytes each" do
