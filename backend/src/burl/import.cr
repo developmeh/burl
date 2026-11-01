@@ -1924,6 +1924,7 @@ module Burl
     # `SchemaKnowledge`'s header argues for at length: missing is
     # `Migrate`'s business, extra is this one's.
     private def self.read_source(db : Database, scratch : String) : Source
+      refuse_foreign_identity!(scratch)
       # Unconditionally, and before anything reads a row out of it.
       # `Database.open` runs the probes and caches the schema answer;
       # `#close` forgets it, so the question is asked while it is open.
@@ -2254,6 +2255,69 @@ module Burl
           conn.exec "DETACH theirs"
         end
       end
+    end
+
+    # Refuses a source whose identity tables were made under any DDL but
+    # this build's (plan 411, ID1-SCHEMA-GUARD). `Migrate#to_v32` creates
+    # a table only when it is absent, so a table the source already has
+    # keeps whatever DDL made it. A weaker one can hold rows home's CHECKs
+    # refuse: the union skips them, `.identity_missing?` counts them
+    # missing, and every later drain opens a write window for nothing. An
+    # older one lacks columns home reads, and the drain fails on "no such
+    # column" (burl-support's Z2 and L1).
+    #
+    # Read off the raw file before `Database.open`, because migrating such
+    # a file can fail first: `#to_v32` builds the writes index over
+    # columns an older table lacks. A table the source does not have yet
+    # is not refused; the migration creates it as this build defines it.
+    # An index is reported under its table, which is what a person can
+    # find. The sentence is Paul's pick (question prompt, "Shorter, no
+    # blame").
+    #
+    # The comparison is exact. A file made from schema.sql and one
+    # `#to_v32` migrated store the same text, because `<<-SQL` strips the
+    # heredoc's indentation (`identity_schema_spec`, "drains a copy whose
+    # identity tables were made by migrating it from v31"). If the two
+    # spellings drift, every copy made from schema.sql is refused, and
+    # each drain example in that file goes red.
+    #
+    # Three more shapes are refused, each crafted, none reachable from a
+    # file burl wrote (burl-support's pass on this guard, G1-G3):
+    # - Matching DDL can still hold rows its CHECKs refuse, written with
+    #   `PRAGMA ignore_check_constraints`; that is Z2 again. So each table
+    #   present must pass `PRAGMA quick_check`, which reports a CHECK a
+    #   row breaks.
+    # - SQLite names are case-insensitive, so a table named
+    #   `Attribution_Writes` is this one, and is looked up as such. Missed,
+    #   it makes `#to_v32`'s CREATE fail with "already exists".
+    # - `attribution_writes` without its index can hold the same write
+    #   twice, and `#to_v32`'s CREATE UNIQUE INDEX then fails. A file burl
+    #   wrote has both or neither, because both are made in one step.
+    private def self.refuse_foreign_identity!(scratch : String) : Nil
+      expected = Migrate::IDENTITY_DDL.to_a.map { |name, ddl| {name, name, ddl} }
+      expected << {"attribution_writes_one_statement", "attribution_writes", Migrate::ATTRIBUTION_WRITES_ONE_STATEMENT}
+      raw = DB.open("sqlite3://#{URI.encode_path(File.expand_path(scratch))}")
+      begin
+        present = expected.select do |(name, table, ddl)|
+          stored = raw.query_one?("SELECT sql FROM sqlite_schema WHERE name = ? COLLATE NOCASE", name, as: String?)
+          refuse_identity!(table) unless stored.nil? || stored == ddl
+          !stored.nil?
+        end.map(&.[0])
+        refuse_identity!("attribution_writes") if present.includes?("attribution_writes") &&
+                                                  !present.includes?("attribution_writes_one_statement")
+        Migrate::IDENTITY_DDL.each_key do |table|
+          next unless present.includes?(table)
+          verdict = raw.query_all("PRAGMA quick_check(#{table})", as: String)
+          refuse_identity!(table) unless verdict == ["ok"]
+        end
+      ensure
+        raw.close
+      end
+    end
+
+    private def self.refuse_identity!(table : String) : NoReturn
+      raise Refused.new("the source's identity table #{table} is not the one notebook format 32 " \
+                        "defines, so nothing was drained")
     end
 
     # Theirs' rows in the identity tables (plan 411 ID1-SCHEMA), under

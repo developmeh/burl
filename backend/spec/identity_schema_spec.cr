@@ -541,6 +541,132 @@ describe "v32's tables travel by union (plan 411 ID1-SCHEMA)" do
     end
   end
 
+  # ID1-SCHEMA-GUARD (burl-support's Z2 and L1). `#to_v32` keeps a
+  # table that already exists, so a source whose identity tables were
+  # made under other DDL keeps it: a weaker one holds rows home refuses,
+  # which the union skips and every later drain counts as missing, and an
+  # older one lacks columns home reads. Either is refused before anything
+  # is opened or written, naming the table (Paul, question prompt:
+  # "Shorter, no blame").
+  {
+    "a weaker CHECK, holding a row home refuses" => [
+      "DROP INDEX attribution_writes_one_statement",
+      "DROP TABLE attribution_writes",
+      "CREATE TABLE attribution_writes (write_id TEXT NOT NULL, author TEXT NOT NULL, " \
+      "client TEXT NOT NULL CHECK (client IN ('ui', 'cli', 'mcp', 'import')), host TEXT NOT NULL CHECK (host <> ''), " \
+      "key_fingerprint TEXT, signature BLOB, at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')), " \
+      "CHECK ((key_fingerprint IS NULL) = (signature IS NULL))) STRICT",
+      "CREATE UNIQUE INDEX attribution_writes_one_statement ON attribution_writes " \
+      "(write_id, author, client, host, IFNULL(key_fingerprint, ''), IFNULL(signature, x''))",
+      "INSERT INTO attribution_writes (write_id, author, client, host, key_fingerprint, signature) " \
+      "VALUES ('w3', 'paul', 'ui', 'lenovo', '', x'')",
+    ],
+    "no client or host, as an earlier lane build made it" => [
+      "DROP INDEX attribution_writes_one_statement",
+      "DROP TABLE attribution_writes",
+      "CREATE TABLE attribution_writes (write_id TEXT NOT NULL, author TEXT NOT NULL, key_fingerprint TEXT, " \
+      "signature BLOB, at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')), " \
+      "CHECK ((key_fingerprint IS NULL) = (signature IS NULL))) STRICT",
+      "CREATE UNIQUE INDEX attribution_writes_one_statement ON attribution_writes " \
+      "(write_id, author, IFNULL(key_fingerprint, ''), IFNULL(signature, x''))",
+    ],
+    "a key on the name alone and no index, as the first lane build made it" => [
+      "DROP INDEX attribution_writes_one_statement",
+      "DROP TABLE attribution_writes",
+      "CREATE TABLE attribution_writes (write_id TEXT PRIMARY KEY, author TEXT NOT NULL, key_fingerprint TEXT, " \
+      "signature BLOB, at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')), " \
+      "CHECK ((key_fingerprint IS NULL) = (signature IS NULL))) STRICT",
+    ],
+    # burl-support's pass on the guard: G1, G2 and G3.
+    "this build's DDL, but rows its CHECKs refuse, written with the CHECKs switched off" => [
+      "PRAGMA ignore_check_constraints = 1",
+      "INSERT INTO attribution_writes (write_id, author, client, host, key_fingerprint, signature) " \
+      "VALUES ('w1', 'paul', 'ui', 'lenovo', '', x''), ('w2', 'paul', 'web', 'lenovo', NULL, NULL)",
+    ],
+    "its name in another case, under a weaker CHECK" => [
+      "DROP INDEX attribution_writes_one_statement",
+      "DROP TABLE attribution_writes",
+      "CREATE TABLE Attribution_Writes (write_id TEXT NOT NULL, author TEXT NOT NULL, " \
+      "client TEXT NOT NULL, host TEXT NOT NULL, key_fingerprint TEXT, signature BLOB, " \
+      "at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))) STRICT",
+    ],
+    "this build's DDL but no index, holding the same unsigned write twice" => [
+      "DROP INDEX attribution_writes_one_statement",
+      "INSERT INTO attribution_writes (write_id, author, client, host) " \
+      "VALUES ('w1', 'paul', 'ui', 'lenovo'), ('w1', 'paul', 'ui', 'lenovo')",
+    ],
+  }.each do |shape, wound|
+    it "refuses a source whose attribution_writes has #{shape}, naming the table" do
+      with_scratch_path do |home_path|
+        with_scratch_path do |copy_path|
+          with_scratch_path do |control_path|
+            home = Burl::Database.create(home_path)
+            begin
+              Burl::Notes.new(home.db).create(nil, "Alpha", body: "one")
+              home.save
+              home.publish_copy_to(copy_path)
+              home.publish_copy_to(control_path)
+              {copy_path, control_path}.each do |path|
+                copy = Burl::Database.open(path)
+                Burl::Notes.new(copy.db).create(nil, "From #{File.basename(path)}")
+                copy.save
+                copy.close
+              end
+              with_raw(copy_path) { |raw| wound.each { |sql| raw.exec sql } }
+
+              expect_raises(Burl::Import::Refused,
+                "the source's identity table attribution_writes is not the one notebook format 32 defines, " \
+                "so nothing was drained") do
+                home.import_from!(copy_path)
+              end
+              identity_rows(home.db).should be_empty
+              Burl::Notes.new(home.db).all.map(&.title).should_not contain("From #{File.basename(copy_path)}")
+
+              # The control: a copy whose tables are this build's drains.
+              home.import_from!(control_path).nothing_to_do.should be_false
+              Burl::Notes.new(home.db).all.map(&.title).should contain("From #{File.basename(control_path)}")
+            ensure
+              home.close
+            end
+          end
+        end
+      end
+    end
+  end
+
+  # The guard's other side: tables `#to_v32` made, spelled as
+  # `Migrate::IDENTITY_DDL` spells them rather than as schema.sql does,
+  # are this build's, and the copy drains.
+  it "drains a copy whose identity tables were made by migrating it from v31" do
+    with_scratch_path do |home_path|
+      with_scratch_path do |copy_path|
+        home = Burl::Database.create(home_path)
+        begin
+          Burl::Notes.new(home.db).create(nil, "Alpha", body: "one")
+          home.save
+          home.publish_copy_to(copy_path)
+          with_raw(copy_path) do |raw|
+            raw.exec "DROP INDEX attribution_writes_one_statement"
+            IDENTITY_TABLES.each { |table| raw.exec "DROP TABLE #{table}" }
+            raw.exec "PRAGMA user_version = 31"
+          end
+          copy = Burl::Database.open(copy_path)
+          tables_present(copy.db).should eq(IDENTITY_TABLES)
+          plant(copy.db, "copy", 3)
+          Burl::Notes.new(copy.db).create(nil, "From the migrated copy")
+          copy.save
+          copy.close
+
+          home.import_from!(copy_path).nothing_to_do.should be_false
+          count(home.db, "attribution_writes").should eq(1)
+          Burl::Notes.new(home.db).all.map(&.title).should contain("From the migrated copy")
+        ensure
+          home.close
+        end
+      end
+    end
+  end
+
   it "adopts no row from a drain it refuses" do
     with_scratch_path do |home_path|
       with_scratch_path do |stranger_path|
