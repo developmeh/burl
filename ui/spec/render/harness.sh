@@ -124,6 +124,37 @@ gate_fixed=""
 : "${MAX_DIFF_PIXELS:=0}"
 : "${UPDATE_GOLDEN:=0}"
 
+# ## Stages: one run, or one share of a parallel run (plan 281, UICHECK)
+#
+# `all`, the default, is the whole suite in this one process, as it has
+# always been. `parallel.sh` instead runs several `worker`s, each on its
+# own Xvfb and its own share of `$SCENARIOS`, then one `sweep`:
+#
+#   worker  renders and judges its share, then prints one `WORKER` line
+#           with its counts and stops. It skips the output pruning (the
+#           others' outputs share `$OUT_DIR`, and its share does not list
+#           them) and the region sweep (a share cannot draw every
+#           promised name, so the sweep would fail on it by design --
+#           measured: every 49-scenario subset failed it, all ok).
+#   sweep   renders nothing. It prunes against the whole `$SCENARIOS`
+#           when run with `SWEEP_PRUNE_ONLY=1`, before the workers, and
+#           otherwise takes the workers' summed counts from `SWEEP_*` and
+#           runs everything after the loop -- the gate line, the region
+#           sweep over every manifest, the temp-path check, the verdict.
+#
+# Recording stays in `all`: a recording writes `$RENDERER_FILE` from its
+# first frame, and two writers would race for it.
+: "${HARNESS_STAGE:=all}"
+case "$HARNESS_STAGE" in
+  all|worker|sweep) ;;
+  *) echo "FAIL: HARNESS_STAGE=$HARNESS_STAGE; it is all, worker or sweep"; exit 1 ;;
+esac
+if [ "$HARNESS_STAGE" != all ] && [ "$UPDATE_GOLDEN" = "1" ]; then
+  echo "FAIL: UPDATE_GOLDEN=1 records in one process only (HARNESS_STAGE=all)," \
+    "because the renderer fingerprint has one writer"
+  exit 1
+fi
+
 # Everything but the two lines the client prints about itself, which
 # differ per scenario in principle and are read from each one's log.
 host_fingerprint() {
@@ -236,6 +267,14 @@ esac
 # (harness-selftest.sh's `foreign`, `othersonly` and `dotonly` cases run
 # twice).
 out_stamp="$OUT_DIR/.burl-render-out"
+if [ "$HARNESS_STAGE" = worker ] \
+   || { [ "$HARNESS_STAGE" = sweep ] && [ "${SWEEP_PRUNE_ONLY:-0}" != 1 ]; }; then
+  # parallel.sh runs this pruning once, over the whole list, before any
+  # worker starts. Not in a worker, whose share does not list the
+  # others' scenarios, and not in the closing sweep, which would delete
+  # the `<name>.diff.png` of every scenario that just failed.
+  :
+else
 out_is_empty=1
 for out_file in "$OUT_DIR"/* "$OUT_DIR"/.*; do
   case "${out_file##*/}" in .|..) continue ;; esac
@@ -263,9 +302,20 @@ elif [ -r "$SCENARIOS" ]; then
     esac
   done
 fi
+fi
+if [ "$HARNESS_STAGE" = sweep ] && [ "${SWEEP_PRUNE_ONLY:-0}" = 1 ]; then
+  exit 0
+fi
 
 failed=0
 ran=0
+# Every scenario line read, refused ones included, so parallel.sh can
+# check that the shares add up to the whole list.
+listed=0
+# A sweep renders nothing: it reads an empty list, then takes the
+# workers' counts below.
+scenario_input="$SCENARIOS"
+[ "$HARNESS_STAGE" = sweep ] && scenario_input=/dev/null
 
 # Every scenario gets two fresh directories under $TMPDIR: one holding
 # only its database (the file browser lists that directory, so nothing
@@ -407,6 +457,7 @@ while IFS=$'\t' read -r name script frames window || [ -n "${name:-}" ]; do
   cleanup_scenario
   # Skip comments and blanks.
   case "$name" in ''|'#'*) continue ;; esac
+  listed=$((listed + 1))
   actual="$OUT_DIR/$name.png"
   manifest="$OUT_DIR/$name.json"
 
@@ -1194,7 +1245,7 @@ while IFS=$'\t' read -r name script frames window || [ -n "${name:-}" ]; do
 
   echo "ok   $name ($diff_pixels pixel(s) differ)"
   flush_rules
-done < "$SCENARIOS"
+done < "$scenario_input"
 
 # The last scenario's directories, and then the assertion that the
 # cleanup above did what it says: every directory this run created is
@@ -1212,6 +1263,19 @@ done
 if [ "$leaked" -gt 0 ]; then
   echo "FAIL: $leaked scenario temp director(y/ies) survived the run -- the harness leaks (#555)"
   exit 1
+fi
+
+if [ "$HARNESS_STAGE" = worker ]; then
+  # One line, read by parallel.sh, and the last thing a worker prints.
+  echo "WORKER listed=$listed ran=$ran failed=$failed exact=$gate_exact loose=$gate_loose"
+  [ "$failed" -eq 0 ] || exit 1
+  exit 0
+fi
+if [ "$HARNESS_STAGE" = sweep ]; then
+  ran="${SWEEP_RAN:?}"
+  failed="${SWEEP_FAILED:?}"
+  gate_exact="${SWEEP_EXACT:?}"
+  gate_loose="${SWEEP_LOOSE:?}"
 fi
 
 if [ "$ran" -eq 0 ]; then

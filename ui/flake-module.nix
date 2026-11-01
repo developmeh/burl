@@ -313,9 +313,13 @@
         xvfb_log=
         xvfb_display_file=
         xdpyinfo_out=
+        # Every server `start_xvfb` started, and every file it made: the
+        # render check starts one per worker (plan 281, UICHECK).
+        xvfb_pids=()
+        xvfb_files=()
         preamble_cleanup() {
-          if [ -n "$xvfb_pid" ]; then kill "$xvfb_pid" 2>/dev/null || true; fi
-          for f in "$xvfb_log" "$xvfb_display_file" "$xdpyinfo_out"; do
+          for p in "''${xvfb_pids[@]}"; do kill "$p" 2>/dev/null || true; done
+          for f in "''${xvfb_files[@]}"; do
             if [ -n "$f" ]; then rm -f "$f"; fi
           done
           if [ -n "$burl_ui_shim" ]; then rm -rf "$burl_ui_shim"; fi
@@ -395,7 +399,14 @@
           export LD_LIBRARY_PATH="${pkgs.mesa}/lib''${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
           export LIBGL_DRIVERS_PATH="${pkgs.mesa}/lib/dri"
           export LIBGL_ALWAYS_SOFTWARE=1
+          # Starts one Xvfb with software GLX, checks it, and leaves its
+          # display in `started_display` (`:N`). A function so the render
+          # check can start one per worker; `DISPLAY` is set only inside
+          # it, and the caller decides which server is its own.
+          start_xvfb() {
+          local -x DISPLAY
           xvfb_log="$(mktemp)"
+          xvfb_files+=("$xvfb_log")
           # `-displayfd` rather than a hardcoded `:99`: with the DISPLAY
           # gate gone this now also runs on machines that have a desktop
           # session, where a stale `/tmp/.X99-lock` or a second harness
@@ -403,9 +414,11 @@
           # picks a free display itself and writes it to the fd, which is
           # race-free in a way scanning for a lock file is not.
           xvfb_display_file="$(mktemp)"
+          xvfb_files+=("$xvfb_display_file")
           Xvfb -displayfd 3 -screen 0 1280x1024x24 +extension GLX +iglx \
             3>"$xvfb_display_file" >"$xvfb_log" 2>&1 &
           xvfb_pid=$!
+          xvfb_pids+=("$xvfb_pid")
           # Poll rather than sleep a fixed amount: a fixed sleep is either
           # flaky on a loaded builder or wasteful on an idle one.
           for _ in $(seq 1 50); do
@@ -418,7 +431,7 @@
             exit 1
           fi
           xvfb_display="$(cat "$xvfb_display_file")"
-          export DISPLAY=":$xvfb_display"
+          DISPLAY=":$xvfb_display"
           for _ in $(seq 1 50); do
             xdpyinfo >/dev/null 2>&1 && break
             sleep 0.2
@@ -468,6 +481,7 @@
           # did not. The extension list, not all 27KB: the rest is visuals
           # and depths, and this failure has never once been about those.
           xdpyinfo_out="$(mktemp)"
+          xvfb_files+=("$xdpyinfo_out")
           xdpyinfo -queryExtensions >"$xdpyinfo_out" 2>&1
           if ! grep -q '^    GLX' "$xdpyinfo_out"; then
             echo "Xvfb came up without the GLX extension; server log:" >&2
@@ -476,6 +490,10 @@
             sed -n '/number of extensions/,/^default screen/p' "$xdpyinfo_out" >&2
             exit 1
           fi
+          started_display="$DISPLAY"
+          }
+          start_xvfb
+          export DISPLAY="$started_display"
         fi
       '');
 
@@ -552,7 +570,34 @@
       # dependency already runs one way: these two checks read the
       # scripts, and nothing about the scripts depends on being read by
       # a check.
-      harnessInvocation = { outDir, goldenFromArg ? false }: ''
+      #
+      # `workers` above 1 runs the scenarios on that many workers, each on
+      # its own Xvfb, then one region sweep over all of them
+      # (`spec/render/parallel.sh` says how the verdict is put together).
+      # Only under software GL: on the host's display, or on darwin with
+      # no preamble, there is one display and so one worker. Recording
+      # stays at 1, because a recording writes the renderer fingerprint
+      # and that file has one writer.
+      #
+      # **With one worker the text must start with the command itself.**
+      # `update-render-golden` writes `UPDATE_GOLDEN=1 GOLDEN_DIR=... \`
+      # in front of this, and a prefix binds to the first simple command
+      # it reaches: when a `render_displays=` line came first, the prefix
+      # became part of that assignment, and the recording ran as a verify
+      # (shellcheck's SC2034 caught it before anything was recorded). So
+      # the display setup exists only for `workers` above 1, which only
+      # the render check asks for, with nothing in front.
+      harnessInvocation = { outDir, goldenFromArg ? false, workers ? 1 }: lib.optionalString (workers > 1) ''
+        render_displays="''${DISPLAY:-}"
+        if [ "''${use_host_gl:-0}" != 1 ] && declare -F start_xvfb >/dev/null; then
+          for _ in $(seq 2 ${toString workers}); do
+            start_xvfb
+            render_displays="$render_displays $started_display"
+          done
+        fi
+      '' + ''
+        HARNESS=${./spec/render/harness.sh} \
+        RENDER_DISPLAYS="''${render_displays:-''${DISPLAY:-}}" \
         BURL_UI="''${burl_ui:-${config.packages.burl-ui}/bin/burl-ui}" \
         RENDER_GL="''${render_gl:-none}" \
         ${if goldenFromArg
@@ -573,7 +618,7 @@
         DIFF_PIXELS=${./spec/render/diff-pixels.sh} \
         ${lib.optionalString (!goldenFromArg) "GOLDEN_DIR=${./spec/render/golden}"} \
         OUT_DIR=${outDir} \
-        bash ${./spec/render/harness.sh} &
+        bash ${./spec/render/parallel.sh} &
         # In the background and waited for, not in the foreground: `wait`
         # is interrupted by a caught signal, a foreground child is not, so
         # this is what lets `softwareGlPreamble`'s handler pass a TERM on
@@ -1989,7 +2034,8 @@
             bash ${./spec/render/harness-selftest.sh} \
               ${./spec/render/harness.sh} \
               ${./spec/render/diff-pixels.sh} \
-              ${./spec/render/tempdir-check.sh}
+              ${./spec/render/tempdir-check.sh} \
+              ${./spec/render/parallel.sh}
             touch $out
           '';
 
@@ -2354,7 +2400,7 @@
           export HOME=$TMPDIR
           ${softwareGlPreamble { }}
           mkdir -p $out
-          ${harnessInvocation { outDir = "$out"; }}
+          ${harnessInvocation { outDir = "$out"; workers = 4; }}
         '';
 
         # #331's monitor clamp, end to end (#463): the real binary on an
