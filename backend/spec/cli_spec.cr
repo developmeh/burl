@@ -1563,3 +1563,66 @@ describe "report and snapshot on a -wal with no -shm in a read-only folder (plan
     end
   end
 end
+
+# UNKNOWNSCHEMA (plan 285). A notebook whose schema holds tables or columns
+# this build does not know was written by a newer burl, and every write to
+# it is refused. A write verb says so in one line and exits REFUSED, as
+# burl-mcp already does, rather than ending in a backtrace; the file is left
+# as it was.
+private def add_unknown_schema(path : String) : Nil
+  raw = DB.open("sqlite3://#{URI.encode_path(File.expand_path(path))}")
+  begin
+    raw.exec "ALTER TABLE imports ADD COLUMN state TEXT"
+    raw.exec "CREATE TABLE senders (token TEXT PRIMARY KEY)"
+  ensure
+    raw.close
+  end
+end
+
+private def expect_unknown_schema_line(run) : Nil
+  run.status.should eq(Burl::CLI::REFUSED)
+  run.stdout.should be_empty
+  run.stderr.lines.size.should eq(1)
+  run.stderr.should start_with("burl-backend: this file's schema includes 2 objects this build does not recognise")
+end
+
+describe "write verbs on a notebook whose schema this build does not know (UNKNOWNSCHEMA)" do
+  it "refuses resolve in one line, and leaves the conflict queued" do
+    with_queued_conflict do |home_path, _, _|
+      id = reading(home_path) { |home| home.pending_conflicts.first.id }
+      add_unknown_schema(home_path)
+      reading(home_path) { |home| Burl::SchemaKnowledge.unknown_objects_for(home.db).size.should eq(2) }
+      before = File.read(home_path)
+
+      expect_unknown_schema_line(cli("resolve", home_path, id.to_s, "mine"))
+      File.read(home_path).should eq(before)
+      reading(home_path) { |home| home.pending_conflict_count.should eq(1) }
+    end
+  end
+
+  it "refuses merge in one line" do
+    with_fork do |home_path, copy_path, _|
+      sid = reading(home_path) { |db| block_sid(db, "Alpha", 1) }
+      editing(copy_path) { |_, _, blocks| blocks.set_text(sid, "THEIRS on the train") }
+      add_unknown_schema(home_path)
+      before = File.read(home_path)
+
+      expect_unknown_schema_line(cli("merge", home_path, copy_path))
+      File.read(home_path).should eq(before)
+    end
+  end
+
+  # The dry run works on a temporary copy of home and writes nothing to
+  # it, but the import it previews would be refused, so it says so.
+  it "refuses report in one line" do
+    with_fork do |home_path, copy_path, _|
+      sid = reading(home_path) { |db| block_sid(db, "Alpha", 1) }
+      editing(copy_path) { |_, _, blocks| blocks.set_text(sid, "THEIRS on the train") }
+      add_unknown_schema(home_path)
+      before = File.read(home_path)
+
+      expect_unknown_schema_line(cli("report", home_path, copy_path))
+      File.read(home_path).should eq(before)
+    end
+  end
+end

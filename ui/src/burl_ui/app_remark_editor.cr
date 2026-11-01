@@ -218,7 +218,7 @@ module Burl
             # be the same on every run (plan 185 S2c's ruling).
             @notes.annotate(note_id, line, text, Burl::DeviceId.current, at: pinned_remark_at)
           end
-        rescue ex : Burl::Annotations::Error | Burl::NewerFileRefused | Burl::HeldElsewhereRefused
+        rescue ex : Burl::Annotations::Error | Burl::NewerFileRefused | Burl::UnknownSchemaRefused | Burl::HeldElsewhereRefused
           @remark_notice = archived_selection? ? archived_remark_notice : "remark not added: #{ex.message} - your text is kept"
           return false
         rescue Burl::ReplacedRefused

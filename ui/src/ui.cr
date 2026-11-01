@@ -1140,7 +1140,7 @@ run_scripted = ->(script : String) do
   # has a window to flash in.
   begin
     app.run_script(script)
-  rescue Burl::NewerFileRefused
+  rescue Burl::NewerFileRefused | Burl::UnknownSchemaRefused
     app.note_read_only_refusal!
   rescue ex : Burl::ReadOnly::Refused
     # Plan 285: an archived note, or a new note inside the Archive.
@@ -1362,7 +1362,7 @@ until app.leave_frame_loop?(Raylib.close_window?)
   # footer.
   begin
     app.update
-  rescue Burl::NewerFileRefused
+  rescue Burl::NewerFileRefused | Burl::UnknownSchemaRefused
     app.note_read_only_refusal!
   rescue ex : Burl::ReadOnly::Refused
     # Plan 285: an archived note, or a new note inside the Archive.
