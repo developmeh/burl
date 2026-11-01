@@ -2380,6 +2380,74 @@ module Burl
       each_referrer(title) { |id, body| bind_link_ids!(id, body) }
     end
 
+    # What a drain's rebind needs from before the drain (BUG
+    # DRAINRENAMELINKS, plan 280; Paul, 2026-10-31: "Rebind, like a local
+    # rename"): the notes that link one of `titles`, each with its lines as
+    # they are now, and what every unbound link in them resolves to now, by
+    # `LinkIdentity.resolution_key`. Taken before the drain applies
+    # anything, because a local rename binds while every title still names
+    # what it named; after the drain a swapped title, or one the renamed
+    # note now shares, resolves to another note.
+    record RenameReferrers,
+      lines : Hash(Int64, Set({String, String})),
+      resolved : Hash(String, String?),
+      by_title : Hash(String, Array(Int64))
+
+    def rename_referrers(titles : Enumerable(String)) : RenameReferrers
+      lines = {} of Int64 => Set({String, String})
+      resolved = {} of String => String?
+      by_title = {} of String => Array(Int64)
+      titles.each do |title|
+        ids = by_title[title] = [] of Int64
+        each_referrer(title) do |id, body|
+          ids << id
+          next if lines.has_key?(id)
+          lines[id] = blocks.of(id).map { |line| {line.stable_id, line.text} }.to_set
+          WikiLinks.extract(body).each do |ref|
+            next if ref.bound?
+            key = LinkIdentity.resolution_key(ref.target)
+            resolved[key] = resolve_title_stable_id(ref.target) unless resolved.has_key?(key)
+          end
+        end
+      end
+      RenameReferrers.new(lines, resolved, by_title)
+    end
+
+    # `#bind_referrers!` for renames that have already landed: a drain
+    # that took the copy's title for each of `titles` (the old titles).
+    # Each referrer is bound once, every link to what it named before the
+    # drain (`#rename_referrers`), so the body comes out as renames made
+    # at home before the drain would have left it; a title home had no
+    # note for then resolves as it does now.
+    #
+    # Only lines the drain left as home had them are bound, same stable
+    # id and same text (burl-coordinator, 2026-11-01). A line the copy
+    # wrote, in a note home had or one the copy made, is the copy's to
+    # bind: one it wrote before its own rename arrives already bound, and
+    # one it wrote after names a title the copy no longer had, so binding
+    # it here would change what the copy meant.
+    def bind_after_drain!(referrers : RenameReferrers, titles : Enumerable(String)) : Nil
+      titles.flat_map { |title| referrers.by_title[title]? || [] of Int64 }.uniq!.each do |id|
+        kept = referrers.lines[id]? || next
+        body = @db.query_one?("SELECT body FROM notes WHERE id = :id", id, as: String) || next
+        # Each line's first character in `body`, which is the lines joined
+        # by newlines, and whether the drain left it as home had it.
+        starts = [] of Int32
+        unchanged = [] of Bool
+        at = 0
+        blocks.of(id).each do |line|
+          starts << at
+          unchanged << kept.includes?({line.stable_id, line.text})
+          at += line.text.size + 1
+        end
+        bind_link_ids!(id, body) do |ref|
+          line = (starts.bsearch_index { |start| start > ref.start } || starts.size) - 1
+          next nil unless unchanged[line]?
+          referrers.resolved[LinkIdentity.resolution_key(ref.target)]? || resolve_title_stable_id(ref.target)
+        end
+      end
+    end
+
     # Writes `::<stable_id>` into every unbound `[[link]]` in `id`'s body
     # whose target title resolves, returning the rewritten body or nil
     # when nothing changed.
@@ -2429,7 +2497,14 @@ module Burl
     # (It is outside the content hash either way -- ADR-0016 part 5
     # excludes wall-clock time so two devices cannot diverge on nothing.)
     def bind_link_ids!(id : Int64, body : String) : String?
-      bound, insertions = WikiLinks.bind(body) { |ref| resolve_title_stable_id(ref.target) }
+      bind_link_ids!(id, body) { |ref| resolve_title_stable_id(ref.target) }
+    end
+
+    # The same write, with the stable id each link is bound to (or nil to
+    # leave it unbound) answered by the block: a drain's rebind answers
+    # from home's titles before the drain (`#bind_after_drain!`).
+    def bind_link_ids!(id : Int64, body : String, & : WikiLinks::Ref -> String?) : String?
+      bound, insertions = WikiLinks.bind(body) { |ref| yield ref }
       return nil if insertions.empty?
       # An archived referrer keeps its text (plan 285, a rename binding
       # into one was measured writing it): its link stays unbound, and its
