@@ -3015,7 +3015,16 @@ end
 # schema and `ALTER TABLE ADD COLUMN` always appends, so a wound that
 # leaves a later column behind re-adds this one in the wrong position
 # and `should_match_a_fresh_schema` reports the order, correctly.
+#
+# v31's columns are such later columns, so they go too, and their index
+# first, since SQLite will not drop a column an index reads. That is a
+# v23 file's table, and `#to_v31` rebuilds it into schema.sql's order.
 private NO_BLOCK_SET_WOUND = [
+  "DROP INDEX merge_conflicts_one_per_cell",
+  "ALTER TABLE merge_conflicts DROP COLUMN undo_root",
+  "ALTER TABLE merge_conflicts DROP COLUMN decided_by",
+  "ALTER TABLE merge_conflicts DROP COLUMN kind",
+  "ALTER TABLE merge_conflicts DROP COLUMN cell",
   "ALTER TABLE merge_conflicts DROP COLUMN block_set",
 ]
 
@@ -3345,7 +3354,9 @@ private V29_IMPORTS_WOUND = [
         finished_at     TEXT
     ) STRICT
     SQL
-  "INSERT INTO imports_old SELECT * FROM imports",
+  # Named columns: since v31 `imports` has two more than v29 did.
+  "INSERT INTO imports_old SELECT import_id, source_kind, copy_id, fork_root, theirs_root, " \
+  "pre_import_root, merged_root, started_at, finished_at FROM imports",
   "DROP TABLE imports",
   "PRAGMA legacy_alter_table = ON",
   "ALTER TABLE imports_old RENAME TO imports",
@@ -3444,7 +3455,9 @@ describe "Burl::Migrate, imports.copy_id without its key (v30, BUG FORGETFK)" do
 
         db = Burl::Database.open(path)
         begin
-          keys_of(db.db, "imports").should be_empty
+          # Since v31 `imports` keys itself (`superseded_by`); the key v30
+          # removed is the one to `published_copies`.
+          keys_of(db.db, "imports").should eq(["imports"])
           keys_of(db.db, "merge_conflicts").should eq(["imports"])
           rows_of(db.db, IMPORT_ROWS, 9).should eq(imports)
           rows_of(db.db, "SELECT CAST(id AS TEXT), import_id, block_stable_id FROM merge_conflicts", 3)
@@ -3467,13 +3480,313 @@ describe "Burl::Migrate, imports.copy_id without its key (v30, BUG FORGETFK)" do
     with_scratch_path do |path|
       db = Burl::Database.create(path)
       begin
-        keys_of(db.db, "imports").should be_empty
+        keys_of(db.db, "imports").should eq(["imports"])
         keys_of(db.db, "merge_conflicts").should eq(["imports"])
         Burl::Migrate.run(db.db).should be_false
       ensure
         db.close
       end
+      user_version(path).should eq(Burl::Migrate::CURRENT_VERSION)
+    end
+  end
+end
+
+# v31 (ADR-0054, plan 280 MR-SCHEMA; plan 1009 TABLE-RESOLVE): the wound
+# puts back v30's `imports` and `merge_conflicts`, spelled as v30's
+# schema.sql spelled them, and drops `senders`, over a file holding one
+# real drain that queued one real conflict.
+private V30_WOUND = [
+  "PRAGMA foreign_keys = OFF",
+  "DROP TABLE senders",
+  <<-SQL,
+    CREATE TABLE imports_old (
+        import_id       TEXT PRIMARY KEY,
+        source_kind     TEXT NOT NULL CHECK (source_kind IN ('copy', 'git')),
+        copy_id         TEXT,
+        fork_root       BLOB NOT NULL,
+        theirs_root     BLOB NOT NULL,
+        pre_import_root BLOB NOT NULL,
+        merged_root     BLOB,
+        started_at      TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+        finished_at     TEXT
+    ) STRICT
+    SQL
+  "INSERT INTO imports_old SELECT import_id, source_kind, copy_id, fork_root, theirs_root, " \
+  "pre_import_root, merged_root, started_at, finished_at FROM imports",
+  "DROP TABLE imports",
+  <<-SQL,
+    CREATE TABLE merge_conflicts_old (
+        id              INTEGER PRIMARY KEY,
+        import_id       TEXT NOT NULL REFERENCES imports(import_id) ON DELETE CASCADE,
+        note_stable_id  TEXT NOT NULL,
+        block_stable_id TEXT NOT NULL,
+        base_hash       BLOB,
+        mine_hash       BLOB,
+        theirs_hash     BLOB NOT NULL,
+        resolved_at     TEXT,
+        resolution      TEXT,
+        created_at      TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+        block_set       TEXT NOT NULL DEFAULT 'body' CHECK (block_set IN ('body', 'guidance')),
+        UNIQUE (import_id, block_stable_id)
+    ) STRICT
+    SQL
+  "INSERT INTO merge_conflicts_old SELECT id, import_id, note_stable_id, block_stable_id, base_hash, " \
+  "mine_hash, theirs_hash, resolved_at, resolution, created_at, block_set FROM merge_conflicts",
+  "DROP TABLE merge_conflicts",
+  "PRAGMA legacy_alter_table = ON",
+  "ALTER TABLE imports_old RENAME TO imports",
+  "ALTER TABLE merge_conflicts_old RENAME TO merge_conflicts",
+  "PRAGMA legacy_alter_table = OFF",
+]
+
+private V31_CONFLICT_ROWS = "SELECT CAST(id AS TEXT), import_id, note_stable_id, block_stable_id, " \
+                            "hex(base_hash), hex(mine_hash), hex(theirs_hash), resolved_at, resolution, " \
+                            "created_at, block_set FROM merge_conflicts ORDER BY id"
+
+# A home that drained a copy once with one conflict queued, then wounded
+# back to v30's tables and stamped `version`. Yields the path.
+private def with_v30_drained_home(version : Int32, &)
+  with_scratch_path do |home_path|
+    with_scratch_path do |copy_path|
+      home = Burl::Database.create(home_path)
+      notes = Burl::Notes.new(home.db)
+      alpha = notes.create(nil, "Alpha", body: "one\ntwo\nthree")
+      home.save
+      home.publish_copy_to(copy_path)
+      sid = Burl::Blocks.new(home.db).of(alpha.id)[1].stable_id
+      Burl::Blocks.new(home.db).set_text(sid, "MINE")
+      home.save
+      copy = Burl::Database.open(copy_path)
+      Burl::Blocks.new(copy.db).set_text(sid, "THEIRS")
+      copy.save
+      copy.close
+      home.import_from!(copy_path)
+      home.save
+      home.close
+
+      with_raw_db(home_path) do |raw|
+        V30_WOUND.each { |sql| raw.exec sql }
+        raw.exec "PRAGMA user_version = #{version}"
+      end
+      yield home_path
+    end
+  end
+end
+
+# One queued row on the first import of `db`, at `cell`, by `INSERT OR
+# IGNORE` as `Import#insert_conflicts` writes one. Returns how many rows
+# the block now has.
+private def queue_on(db : DB::Database, block : String, cell : Int32?) : Int64
+  import_id = db.scalar("SELECT import_id FROM imports LIMIT 1").as(String)
+  theirs = db.scalar("SELECT theirs_hash FROM merge_conflicts LIMIT 1").as(Bytes)
+  db.exec "INSERT OR IGNORE INTO merge_conflicts " \
+          "(import_id, note_stable_id, block_stable_id, theirs_hash, cell) VALUES (?, ?, ?, ?, ?)",
+    import_id, "note-of-#{block}", block, theirs, cell
+  db.scalar("SELECT COUNT(*) FROM merge_conflicts WHERE block_stable_id = ?", block).as(Int64)
+end
+
+describe "Burl::Migrate, held proposals and the cell (v31, ADR-0054 and TABLE-RESOLVE)" do
+  it "sets up the v30 fixture as v30's tables, holding one drain and its conflict" do
+    # The negative half: without it every example below could pass on a
+    # file the wound never touched.
+    with_v30_drained_home(30) do |path|
+      with_raw_db(path) do |raw|
+        raw.scalar("SELECT COUNT(*) FROM pragma_table_info('imports') WHERE name = 'state'").as(Int64).should eq(0)
+        raw.scalar("SELECT COUNT(*) FROM pragma_table_info('merge_conflicts') WHERE name = 'cell'").as(Int64).should eq(0)
+        raw.scalar("SELECT COUNT(*) FROM sqlite_schema WHERE name IN ('senders', 'merge_conflicts_one_per_cell')")
+          .as(Int64).should eq(0)
+        raw.scalar("SELECT COUNT(*) FROM imports").as(Int64).should eq(1)
+        raw.scalar("SELECT COUNT(*) FROM merge_conflicts").as(Int64).should eq(1)
+      end
       user_version(path).should eq(30)
+    end
+  end
+
+  [30, FOREIGN_VERSION].each do |version|
+    it "adds the columns and senders and keeps every drain and conflict, from a file stamped #{version}" do
+      with_v30_drained_home(version) do |path|
+        imports = conflicts = [] of Array(String?)
+        with_raw_db(path) do |raw|
+          imports = rows_of(raw, IMPORT_ROWS, 9)
+          conflicts = rows_of(raw, V31_CONFLICT_ROWS, 11)
+        end
+        conflicts.size.should eq(1)
+
+        db = Burl::Database.open(path)
+        begin
+          rows_of(db.db, IMPORT_ROWS, 9).should eq(imports)
+          rows_of(db.db, V31_CONFLICT_ROWS, 11).should eq(conflicts)
+          # Paul, REVIEW 1070 Q2: a drain with a question waiting becomes
+          # an open proposal. The fixture's one conflict is unanswered.
+          db.db.query_all("SELECT state FROM imports", as: String?).should eq(["open"])
+          db.db.scalar("SELECT COUNT(*) FROM imports WHERE superseded_by IS NOT NULL").as(Int64).should eq(0)
+          db.db.scalar("SELECT COUNT(*) FROM merge_conflicts WHERE cell IS NOT NULL OR kind IS NOT NULL " \
+                       "OR decided_by IS NOT NULL OR undo_root IS NOT NULL").as(Int64).should eq(0)
+          db.db.scalar("SELECT COUNT(*) FROM senders").as(Int64).should eq(0)
+          keys_of(db.db, "merge_conflicts").should eq(["imports"])
+          should_match_a_fresh_schema(db)
+          Burl::Migrate.run(db.db).should be_false
+        ensure
+          db.close
+        end
+        user_version(path).should eq(version == 30 ? Burl::Migrate::CURRENT_VERSION : FOREIGN_VERSION)
+      end
+    end
+  end
+
+  # UNKNOWNSCHEMA's boundary. v1.69.1 refuses every write to a file holding
+  # an object its schema.sql does not name, and v31's were the first such
+  # objects it met. This build must write to a file it migrated, and refuse
+  # one holding a single object past v31's.
+  it "writes to a file it migrated to v31, and refuses one holding an object v31 does not have" do
+    with_v30_drained_home(30) do |path|
+      db = Burl::Database.open(path)
+      begin
+        db.db.scalar("SELECT COUNT(*) FROM sqlite_schema WHERE name = 'senders'").as(Int64).should eq(1)
+        Burl::SchemaKnowledge.unknown_objects_for(db.db).should be_empty
+        Burl::Notes.new(db.db).create(nil, "Written at v31")
+      ensure
+        db.close
+      end
+
+      with_raw_db(path) do |raw|
+        raw.exec "ALTER TABLE imports ADD COLUMN mystery_column TEXT"
+        raw.exec "PRAGMA user_version = #{FOREIGN_VERSION}"
+      end
+      db = Burl::Database.open(path)
+      begin
+        Burl::SchemaKnowledge.unknown_objects_for(db.db).should eq(["column imports.mystery_column"])
+        expect_raises(Burl::UnknownSchemaRefused, /mystery_column/) do
+          Burl::Notes.new(db.db).create(nil, "Written past v31")
+        end
+      ensure
+        db.close
+      end
+    end
+  end
+
+  it "queues a whole line once, one cell once, and two cells of one line twice" do
+    with_v30_drained_home(30) do |path|
+      db = Burl::Database.open(path)
+      begin
+        queue_on(db.db, "line-a", nil).should eq(1)
+        queue_on(db.db, "line-a", nil).should eq(1)
+        queue_on(db.db, "line-b", 2).should eq(1)
+        queue_on(db.db, "line-b", 2).should eq(1)
+        queue_on(db.db, "line-b", 3).should eq(2)
+      ensure
+        db.close
+      end
+    end
+  end
+
+  it "refuses a policy or the primary mark on a sender that is not trusted, and a second primary" do
+    with_scratch_path do |path|
+      db = Burl::Database.create(path)
+      begin
+        db.db.exec "INSERT INTO senders (token, alias) VALUES ('t1', 'a stranger')"
+        db.db.scalar("SELECT policy FROM senders WHERE token = 't1'").should eq("guarded")
+        expect_raises(SQLite3::Exception, /CHECK constraint failed/) do
+          db.db.exec "UPDATE senders SET policy = 'sender_wins' WHERE token = 't1'"
+        end
+        expect_raises(SQLite3::Exception, /CHECK constraint failed/) do
+          db.db.exec "UPDATE senders SET is_primary = 1 WHERE token = 't1'"
+        end
+        db.db.exec "INSERT INTO senders (token, alias, trusted, policy, is_primary) " \
+                   "VALUES ('t2', 'my laptop', 1, 'sender_wins', 1)"
+        db.db.exec "INSERT INTO senders (token, alias, trusted, policy) VALUES ('t3', 'my phone', 1, 'primary')"
+        expect_raises(SQLite3::Exception, /UNIQUE constraint failed/) do
+          db.db.exec "UPDATE senders SET is_primary = 1 WHERE token = 't3'"
+        end
+        expect_raises(SQLite3::Exception, /CHECK constraint failed/) do
+          db.db.exec "UPDATE senders SET policy = 'most_recent' WHERE token = 't2'"
+        end
+      ensure
+        db.close
+      end
+    end
+  end
+end
+
+describe "Burl::Migrate, a drain's state (v31; Paul, REVIEW 1070 Q2)" do
+  it "makes a drain from before v31 accepted when nothing it queued is waiting" do
+    with_v30_drained_home(30) do |path|
+      with_raw_db(path) do |raw|
+        raw.exec "UPDATE merge_conflicts SET resolved_at = '2026-10-31T00:00:00.000Z', resolution = 'mine'"
+      end
+      db = Burl::Database.open(path)
+      begin
+        db.db.query_all("SELECT state FROM imports", as: String?).should eq(["accepted"])
+      ensure
+        db.close
+      end
+    end
+  end
+
+  # A v1.69.0 build drains into a v31 file (measured, lane-importspec's
+  # compat rig) and does not know `state`, so its row lands NULL. The
+  # column is already there when this build next opens the file, so the
+  # rule has to run outside `#to_v31`'s column probe. A drain that never
+  # finished keeps NULL: it is neither open nor accepted.
+  it "fills in the state of a finished drain an older build wrote into a v31 file, and leaves an unfinished one NULL" do
+    with_v30_drained_home(30) do |path|
+      Burl::Database.open(path).close
+      with_raw_db(path) do |raw|
+        raw.scalar("PRAGMA user_version").as(Int64).should eq(Burl::Migrate::CURRENT_VERSION)
+        columns = "source_kind, copy_id, fork_root, theirs_root, pre_import_root"
+        raw.exec "INSERT INTO imports (import_id, #{columns}, merged_root, finished_at) " \
+                 "SELECT 'older-clean', #{columns}, merged_root, finished_at FROM imports LIMIT 1"
+        raw.exec "INSERT INTO imports (import_id, #{columns}, merged_root, finished_at) " \
+                 "SELECT 'older-waiting', #{columns}, merged_root, finished_at FROM imports LIMIT 1"
+        raw.exec "INSERT INTO merge_conflicts (import_id, note_stable_id, block_stable_id, theirs_hash) " \
+                 "SELECT 'older-waiting', note_stable_id, block_stable_id, theirs_hash FROM merge_conflicts LIMIT 1"
+        raw.exec "INSERT INTO imports (import_id, #{columns}) " \
+                 "SELECT 'older-unfinished', #{columns} FROM imports LIMIT 1"
+        raw.query_all("SELECT IFNULL(state, 'NULL') FROM imports WHERE import_id LIKE 'older-%'", as: String)
+          .should eq(["NULL", "NULL", "NULL"])
+      end
+
+      db = Burl::Database.open(path)
+      begin
+        db.db.query_all("SELECT import_id || '=' || IFNULL(state, 'NULL') FROM imports " \
+                        "WHERE import_id LIKE 'older-%' ORDER BY import_id", as: String)
+          .should eq(["older-clean=accepted", "older-unfinished=NULL", "older-waiting=open"])
+        db.db.scalar("SELECT COUNT(*) FROM imports WHERE state = 'open' AND import_id NOT LIKE 'older-%'")
+          .as(Int64).should eq(1)
+      ensure
+        db.close
+      end
+    end
+  end
+
+  it "writes open on a drain that queues a conflict, and accepted on a clean one" do
+    with_scratch_path do |home_path|
+      with_scratch_path do |copy_path|
+        home = Burl::Database.create(home_path)
+        begin
+          alpha = Burl::Notes.new(home.db).create(nil, "Alpha", body: "one\ntwo\nthree")
+          home.save
+          home.publish_copy_to(copy_path)
+          sid = Burl::Blocks.new(home.db).of(alpha.id)[1].stable_id
+          Burl::Blocks.new(home.db).set_text(sid, "MINE")
+          home.save
+          copy = Burl::Database.open(copy_path)
+          Burl::Blocks.new(copy.db).set_text(sid, "THEIRS")
+          copy.save
+          copy.close
+          home.import_from!(copy_path)
+          home.db.query_all("SELECT state FROM imports ORDER BY rowid", as: String?).should eq(["open"])
+
+          copy = Burl::Database.open(copy_path)
+          Burl::Notes.new(copy.db).create(nil, "Only on the copy")
+          copy.save
+          copy.close
+          home.import_from!(copy_path)
+          home.db.query_all("SELECT state FROM imports ORDER BY rowid", as: String?).should eq(["open", "accepted"])
+        ensure
+          home.close
+        end
+      end
     end
   end
 end

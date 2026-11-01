@@ -86,8 +86,8 @@ private DG_MEMBERS = {
   "UnknownSchemaRefused" => {
     ->(home : Burl::Database) {
       dg_raw(home.path) do |raw|
-        raw.exec "ALTER TABLE imports ADD COLUMN state TEXT"
-        raw.exec "CREATE TABLE senders (token TEXT PRIMARY KEY)"
+        raw.exec "ALTER TABLE imports ADD COLUMN mystery_column TEXT"
+        raw.exec "CREATE TABLE mystery_table (token TEXT PRIMARY KEY)"
       end
       Burl::SchemaKnowledge.remember!(home.db)
       Burl::SchemaKnowledge.unknown_objects_for(home.db).size.should eq(2)

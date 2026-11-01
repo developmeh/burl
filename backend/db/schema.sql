@@ -1245,6 +1245,19 @@ CREATE TABLE published_copies (
 -- One import id names everything an import did -- its fork point, its
 -- pre-import 'history' root, and every conflict it queued -- which is
 -- exactly the handle a revert needs.
+--
+-- **An import is also a proposal, since v31** (ADR-0054). `state` is
+-- `open` while some of its contested items wait, `accepted` or `declined`
+-- once each is answered, and `superseded` when a newer drain from the
+-- same copy replaced it, which `superseded_by` names. A finished drain
+-- with no state becomes `open` if a row it queued is still unanswered and
+-- `accepted` otherwise (Paul, REVIEW 1070 Q2): a finishing drain writes
+-- that rule, and every open writes it into a drain from before v31 or
+-- from an older build that drained into a v31 file without knowing the
+-- column (v1.69.0 does). So NULL is a drain that never finished, or the
+-- dry run's mirror row, which is never read. Both were added by `ALTER`,
+-- so they are nullable and declared last, where `ALTER TABLE ADD COLUMN`
+-- splices a column.
 CREATE TABLE imports (
     import_id       TEXT PRIMARY KEY,
     source_kind     TEXT NOT NULL CHECK (source_kind IN ('copy', 'git')),
@@ -1254,7 +1267,9 @@ CREATE TABLE imports (
     pre_import_root BLOB NOT NULL,
     merged_root     BLOB,
     started_at      TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
-    finished_at     TEXT
+    finished_at     TEXT,
+    state           TEXT CHECK (state IN ('open', 'accepted', 'declined', 'superseded')),
+    superseded_by   TEXT REFERENCES imports(import_id)
 ) STRICT;
 
 -- The conflict queue: a conflict never blocks a merge (ADR-0016 §6) --
@@ -1272,6 +1287,30 @@ CREATE TABLE imports (
 -- them; a text copy would be a second, unhashed truth. Per-block
 -- resolution order is ascending `id` (insertion order), which keeps an
 -- older entry's `mine_hash` describing text that is actually there.
+--
+-- **Since v31 the key is (import, block, cell)**, as the unique index
+-- `merge_conflicts_one_per_cell` (TABLE-RESOLVE, plan 1009). `cell` is a
+-- table cell's index in its row, and NULL is a whole line. The index
+-- reads `IFNULL(cell, -1)` because SQLite counts two NULLs as distinct:
+-- keyed on `cell` itself, one import could queue a whole line twice, and
+-- `Import#insert_conflicts`' `INSERT OR IGNORE` would stop ignoring the
+-- second. An index rather than the table's UNIQUE because a table
+-- constraint cannot hold an expression.
+--
+-- **Who answered a row, and how to undo it** (ADR-0054). `decided_by` is
+-- `person`, `agent` (an MCP tool), or the policy that settled it
+-- (`sender_wins`, `home_wins`, `primary`); NULL while the row is open,
+-- and on every row answered before v31, since nothing recorded who.
+-- `undo_root` names the `history:` root taken just before the answer,
+-- so undoing it is one revert. It is a root's name, not a hash, so it is
+-- TEXT and is not one of `.hash_columns_are_binary?`'s columns.
+--
+-- **`kind` is NULL for the two rows this table always held**: a line,
+-- and a note field, told apart by `block_stable_id = note_stable_id`
+-- (`Pending#scalar?`), for the reason `block_set` has two values and not
+-- three. It names only the shapes ADR-0054 adds to the queue: `order`
+-- (lines reordered on both sides), `delete` (a deletion against an edit)
+-- and `archived_edit` (an edit to a note archived at home, #538).
 --
 -- `block_set` names which block set `block_stable_id` belongs to --
 -- `'body'` or `'guidance'` (#525). A guidance line and a body block are
@@ -1294,8 +1333,9 @@ CREATE TABLE imports (
 -- of that. `Pending#guidance?` carries the `scalar?`-first order so that
 -- no reader has to remember it.
 --
--- Declared last, after `created_at` and before the UNIQUE, because that
--- is where `ALTER TABLE ADD COLUMN` splices a column (measured on sqlite
+-- `block_set` was declared last, after `created_at` and before the
+-- UNIQUE v31 removed, because that is where `ALTER TABLE ADD COLUMN`
+-- splices a column (measured on sqlite
 -- 3.53.3: after the final column definition, not before the closing
 -- paren) and `migrate_spec`'s `should_match_a_fresh_schema` compares the
 -- stored DDL without reordering it.
@@ -1319,8 +1359,49 @@ CREATE TABLE merge_conflicts (
     resolution      TEXT,
     created_at      TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
     block_set       TEXT NOT NULL DEFAULT 'body' CHECK (block_set IN ('body', 'guidance')),
-    UNIQUE (import_id, block_stable_id)
+    cell            INTEGER CHECK (cell >= 0),
+    kind            TEXT CHECK (kind IN ('order', 'delete', 'archived_edit')),
+    decided_by      TEXT CHECK (decided_by IN ('person', 'agent', 'sender_wins', 'home_wins', 'primary')),
+    undo_root       TEXT
 ) STRICT;
+
+CREATE UNIQUE INDEX merge_conflicts_one_per_cell
+    ON merge_conflicts (import_id, block_stable_id, IFNULL(cell, -1));
+
+-- Who sends drains, and what they may settle without a person (ADR-0054,
+-- plan 280 MR-TRUST; Paul, REVIEW 1035 Q8). One row per sender, keyed by
+-- the token a drain carries: the lineage `copy_id` until plan 411's keys
+-- sign it or replace it. It is not security: anyone holding a copy holds
+-- its token. `alias` is the name Paul gives it ("my laptop").
+--
+-- `policy` decides a contested item on arrival: `guarded` (the default)
+-- leaves every one for a person, `sender_wins` and `home_wins` take one
+-- side, and `primary` takes the side of the sender marked `is_primary`
+-- whenever it is one of the two. None orders anything by time: the
+-- Product rule that nothing depends on two clocks agreeing stands, so
+-- "most recent writer" is not a value. Only a trusted sender may hold a
+-- policy other than `guarded` or be primary, which the table's CHECK
+-- says, so no code path can give a stranger the power to settle. At
+-- most one sender is primary (`senders_one_primary`).
+--
+-- **It travels in the file only** (Paul, REVIEW 1071: *"In the file
+-- only"*). A whole copy (a published copy, Save As, `snapshot`) carries
+-- it, and it is in the merkle hash nowhere, so a drain never changes who
+-- this notebook trusts. The primary mark is a column here rather than a
+-- portable file setting because a file setting is hashed and drains: it
+-- would have come home with a drain while the policies never do.
+CREATE TABLE senders (
+    token      TEXT PRIMARY KEY,
+    alias      TEXT,
+    trusted    INTEGER NOT NULL DEFAULT 0 CHECK (trusted IN (0, 1)),
+    policy     TEXT NOT NULL DEFAULT 'guarded'
+               CHECK (policy IN ('guarded', 'sender_wins', 'home_wins', 'primary')),
+    is_primary INTEGER NOT NULL DEFAULT 0 CHECK (is_primary IN (0, 1)),
+    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+    CHECK (trusted = 1 OR (policy = 'guarded' AND is_primary = 0))
+) STRICT;
+
+CREATE UNIQUE INDEX senders_one_primary ON senders (is_primary) WHERE is_primary = 1;
 
 -- ------------------------------------------ live-write conflicts (#338)
 --
@@ -1970,4 +2051,14 @@ CREATE TRIGGER objects_keep_annotated BEFORE DELETE ON objects
 -- build at 29 opens a v30 file and leaves it at 30 (measured with
 -- v1.68.0). This line and `Migrate::CURRENT_VERSION` moved in the same
 -- edit as the table.
-PRAGMA user_version = 30;
+--
+-- **31 is ADR-0054's held proposal and TABLE-RESOLVE's cell**, one step
+-- because Paul batched them (plan 1009 slice 10, plan 280 MR-SCHEMA):
+-- `imports.state` and `.superseded_by` by `ALTER`, `merge_conflicts`
+-- rebuilt with `cell`, `kind`, `decided_by` and `undo_root` and its key
+-- moved to `merge_conflicts_one_per_cell`, and the new `senders`. Nothing
+-- hashed, so nothing rehashes. The one write into an existing row is a
+-- drain's `state`: `open` while a row it queued is unanswered, otherwise
+-- `accepted` (Paul, REVIEW 1070 Q2). This line and `Migrate::CURRENT_VERSION` moved in the
+-- same edit as the tables.
+PRAGMA user_version = 31;

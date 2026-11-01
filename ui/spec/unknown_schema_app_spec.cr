@@ -41,10 +41,11 @@ private def us_unknown_schema_db(&)
     copy.close
     raw = DB.open("sqlite3://#{URI.encode_path(path)}")
     begin
-      # The shape lane-importspec's v31 file has: one column and one table
-      # this build's schema.sql does not name.
-      raw.exec "ALTER TABLE imports ADD COLUMN state TEXT"
-      raw.exec "CREATE TABLE senders (token TEXT PRIMARY KEY)"
+      # The shape a newer burl's file has: one column and one table this
+      # build's schema.sql does not name. Made-up names, because a real
+      # version can come to own one: v31 owns the two first used here.
+      raw.exec "ALTER TABLE imports ADD COLUMN mystery_column TEXT"
+      raw.exec "CREATE TABLE mystery_table (token TEXT PRIMARY KEY)"
     ensure
       raw.close
     end

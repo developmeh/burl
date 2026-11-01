@@ -156,7 +156,13 @@ describe Burl::Database do
           #
           # 83 -> 84 with `note_seen_baseline` (Q11): WITHOUT ROWID, so its
           # PRIMARY KEY is the table's own b-tree and there is no autoindex.
-          objects.should eq(84)
+          #
+          # 84 -> 87 with v31 (ADR-0054, TABLE-RESOLVE): `senders`, its
+          # `sqlite_autoindex_senders_1` (the TEXT PRIMARY KEY) and
+          # `senders_one_primary` are three; `merge_conflicts_one_per_cell`
+          # replaces `sqlite_autoindex_merge_conflicts_1`, the UNIQUE the
+          # rebuild removed, so it adds none. Counted against the DDL.
+          objects.should eq(87)
         ensure
           db.close
         end
