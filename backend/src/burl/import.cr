@@ -504,7 +504,13 @@ module Burl
       # ADR-0052: theirs' remarks, keyed by note stable id. Read off
       # theirs' rows rather than its objects for `guidance`'s reason --
       # one shape for the planner to merge.
-      annotations : Hash(String, Array(Annotations::Annotation)) = Hash(String, Array(Annotations::Annotation)).new
+      annotations : Hash(String, Array(Annotations::Annotation)) = Hash(String, Array(Annotations::Annotation)).new,
+      # Plan 411 ID1-SCHEMA: theirs' rows in v32's identity tables, which
+      # `.union_identity!` adds to home's.
+      identity : IdentityRows = IdentityRows.new
+
+    # Each identity table's column names, with theirs' rows in that order.
+    alias IdentityRows = Hash(String, {Array(String), Array(Array(DB::Any))})
 
     # The scalar note fields the tree pass merges per field. `body` is
     # deliberately absent — bodies merge as blocks — and the vocabulary
@@ -680,6 +686,14 @@ module Burl
             # never reaches the span; `.note_result` emits the counts and
             # the booleans. A `return` out of this block still ends the
             # span -- `Tracer#span` finishes and sinks it in an `ensure`.
+            #
+            # A copy whose tree has not moved can still carry identity rows
+            # home lacks: a cross-signature changes no note (plan 411). They
+            # land in a window of their own, opened only when home lacks
+            # one; the tree has nothing to do.
+            if db.db.using_connection { |conn| identity_missing?(conn, source.identity) }
+              WriteTransaction.open(db.db) { |conn| union_identity!(conn, source.identity) }
+            end
             already = Result.new(nil, nil, 0, nothing_to_do: true, detail: detail)
             note_result(span, already)
             return already
@@ -2235,10 +2249,55 @@ module Burl
           end
 
           Source.new(copy_id, claimed, theirs_root, pin, notes, blocks, discovered, guidance,
-            annotations)
+            annotations, read_identity(conn))
         ensure
           conn.exec "DETACH theirs"
         end
+      end
+    end
+
+    # Theirs' rows in the identity tables (plan 411 ID1-SCHEMA), under
+    # home's column names. The scratch was opened through `Database.open`,
+    # so it has every table; the probe is the defensive half, as the
+    # guidance read's is.
+    private def self.read_identity(conn : DB::Connection) : IdentityRows
+      rows = IdentityRows.new
+      Migrate::IDENTITY_DDL.each_key do |table|
+        next unless conn.query_one?("SELECT 1 FROM theirs.sqlite_master WHERE type = 'table' AND name = ?", table, as: Int32)
+        columns = conn.query_all("SELECT name FROM pragma_table_info(?, 'main') ORDER BY cid", table, as: String)
+        found = [] of Array(DB::Any)
+        conn.query("SELECT #{columns.join(", ")} FROM theirs.#{table}") do |rs|
+          rs.each { found << columns.map { rs.read.as(DB::Any) } }
+        end
+        rows[table] = {columns, found}
+      end
+      rows
+    end
+
+    # Adds the identity rows home lacks. `INSERT OR IGNORE` against each
+    # table's key, which is the whole statement (schema.sql), so a row
+    # both files hold stays one row, and a row that differs from home's in
+    # anything but its timestamp lands beside it. Nothing is verified
+    # here: a reader checks a signature when it uses the row. Returns how
+    # many landed.
+    def self.union_identity!(conn : DB::Connection, rows : IdentityRows) : Int64
+      added = 0_i64
+      rows.each do |table, (columns, found)|
+        sql = "INSERT OR IGNORE INTO #{table} (#{columns.join(", ")}) " \
+              "VALUES (#{Array.new(columns.size, "?").join(", ")})"
+        found.each { |row| added += conn.exec(sql, args: row).rows_affected }
+      end
+      added
+    end
+
+    # Whether home lacks any of `rows`, asked before a write window is
+    # opened for them. A row is held when one matches it in every column
+    # but the timestamp, which is each table's key.
+    def self.identity_missing?(conn : DB::Connection, rows : IdentityRows) : Bool
+      rows.any? do |table, (columns, found)|
+        keyed = columns.each_index.reject { |i| columns[i].in?("at", "created_at") }.to_a
+        sql = "SELECT 1 FROM #{table} WHERE #{keyed.map { |i| "#{columns[i]} IS ?" }.join(" AND ")}"
+        found.any? { |row| conn.query_one?(sql, args: keyed.map { |i| row[i] }, as: Int64).nil? }
       end
     end
 
@@ -3455,6 +3514,7 @@ module Burl
         write_blocks
         write_annotations
         insert_conflicts
+        Import.union_identity!(@conn, @source.identity)
       end
 
       # Every note this pass created, or whose `parent` or `archived` it
