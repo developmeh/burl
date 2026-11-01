@@ -294,7 +294,9 @@ merge engine's job. The four diagrams in [`docs/diagrams/`](docs/diagrams/)
 map it; each is exported from a `.drawio` source beside it, so edit the
 source and run `just diagrams`. The user-facing commands are in
 [Export and sync](docs/guide/export-and-sync.md) and
-[Reintegrate a copy](docs/how-to/reintegrate-a-copy.md).
+[Reintegrate a copy](docs/how-to/reintegrate-a-copy.md). Every rule a
+drain follows, with the spec that checks it, is in
+[How an import combines two copies](docs/design/0006-how-an-import-combines-two-copies.md).
 
 Two files with the same notes hash to the same root. Notes and their
 one-line blocks form a content-addressed merkle forest with rowids and
