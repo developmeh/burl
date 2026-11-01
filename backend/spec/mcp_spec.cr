@@ -8208,6 +8208,8 @@ describe Burl::MCP::Tools do
                    %({"note_id":#{id},"row":"r","column":"a","text":"x","force":true})
                  when "burl_table_add_row"
                    %({"note_id":#{id},"table":0,"cells":["x"],"force":true})
+                 when "burl_board_move"
+                   %({"note_id":#{id},"card":"c","column":"Done","force":true})
                  when "burl_shader_set", "burl_shader_delete", "burl_view_create",
                       "burl_note_archive", "burl_binding_set", "burl_binding_delete"
                    exempt << name
