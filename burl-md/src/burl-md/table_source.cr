@@ -165,6 +165,25 @@ module BurlMd
       "#{line[0...range[0]]} #{text} #{line[range[1]..]}"
     end
 
+    # `line` with its cells in a new order: cell `j` of the answer is
+    # cell `order[j]` of `line`, each moved with the spacing around it,
+    # so the pipes and anything outside them stay where they were (plan
+    # 1009, TABLE-REMAP). Nil when `order` does not name every cell of
+    # the line exactly once.
+    #
+    # Also nil for a last cell, with no closing pipe after it, that ends
+    # in an odd run of backslashes: moved anywhere but last, the pipe
+    # that follows it would be read as escaped and two cells would merge.
+    def self.reorder(line : String, order : Array(Int32)) : String?
+      ranges = cells(line)
+      return nil unless ranges.size == order.size && order.sort == (0...ranges.size).to_a
+      last = ranges.last[1]
+      fields = ranges.map { |(from, to)| line[from...to] }
+      open_end = line[last]? != '|'
+      return nil if open_end && order.last != fields.size - 1 && escaped?(fields.last + "|", fields.last.size)
+      "#{line[0...ranges.first[0]]}#{order.map { |i| fields[i] }.join('|')}#{line[last..]}"
+    end
+
     # `text` made safe to sit inside a table cell.
     #
     # Two things can break the row and both are silent:

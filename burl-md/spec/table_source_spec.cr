@@ -115,6 +115,34 @@ describe BurlMd::TableSource do
     end
   end
 
+  describe ".reorder" do
+    it "moves each cell with its own spacing and leaves the pipes and the line's ends alone" do
+      TS.reorder("  |a| b  |c |\r", [2, 0, 1]).should eq("  |c |a| b  |\r")
+    end
+
+    it "reorders a row with no leading or trailing pipe" do
+      TS.reorder("a | b | c", [1, 0, 2]).should eq(" b |a | c")
+    end
+
+    it "keeps an escaped pipe inside the cell it moves with" do
+      line = TS.reorder(%q(| a\|b | c |), [1, 0]).not_nil!
+      line.should eq(%q(| c | a\|b |))
+      cells_of(line).size.should eq 2
+    end
+
+    it "refuses an order that does not name every cell exactly once" do
+      TS.reorder("| a | b | c |", [1, 0]).should be_nil
+      TS.reorder("| a | b |", [0, 0]).should be_nil
+      TS.reorder("| a | b |", [0, 2]).should be_nil
+    end
+
+    it "refuses to move an open last cell ending in a backslash, which would escape the next pipe" do
+      TS.reorder(%q(| a | b\), [1, 0]).should be_nil
+      # Left last, it still has no pipe after it.
+      TS.reorder(%q(| a | b | c\), [1, 0, 2]).should eq(%q(| b | a | c\))
+    end
+  end
+
   describe ".escape" do
     it "escapes a bare pipe so a typed one cannot end the cell" do
       TS.escape("a | b").should eq %q(a \| b)
