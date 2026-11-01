@@ -200,7 +200,8 @@
           # the path its binary was compiled in.
           dontUnpack = true;
           # crystal: backend's mcp_spec builds a probe at run time.
-          nativeBuildInputs = [ pkgs.crystal pkgs.kcov pkgs.jq pkgs.gnutar ];
+          # openssh: backend's ssh_agent_spec starts a real ssh-agent.
+          nativeBuildInputs = [ pkgs.crystal pkgs.kcov pkgs.jq pkgs.gnutar pkgs.openssh ];
           buildInputs = [ pkgs.sqlite pkgs.cmark-gfm ];
           # pglite-embed's own spec check sets both of these: one spec
           # reads the pinned data image and another the fs manifest.
