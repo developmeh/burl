@@ -89,6 +89,9 @@
         name = "burl-backend-spec";
         dir = "backend";
         bin = config.packages.backend-spec-binary;
+        # openssh: ssh_agent_spec starts a real ssh-agent and makes its
+        # keys with ssh-keygen and ssh-add.
+        nativeBuildInputs = [ pkgs.openssh ];
         buildInputs = [ pkgs.sqlite pkgs.cmark-gfm ];
         preBuild = vendorShards;
       };
