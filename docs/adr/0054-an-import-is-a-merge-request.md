@@ -35,6 +35,21 @@ copy's deletion wins over a note the other side only moved or
 reordered**. That replaces his earlier hold, which this record was
 written to answer, so that shape is not contested here.
 
+He approved the proposal pane's frames on 2026-10-31, on their review note
+(see References), answering each question with the recommended option.
+The pane opens in the main window, in place of the body and the context
+column, with the tree and the footer still showing; it is not a second
+window, which would mean a second burl process (ADR-0019). And no sender
+can be set to hold everything until he looks, so clean items apply from
+every sender.
+
+On the held proposals review the same day he ruled two more. A shape
+he has already ruled lands with his ruling from any sender, listed with
+what applied on arrival and undoable, and never waits. And a drain from
+before proposals that still has a question waiting becomes an open
+proposal. On the senders review he ruled that a sender's trust and
+policy travel in the file only (see *Policies per trust relationship*).
+
 Ruled before this record, all by Paul on 2026-10-31, relayed by
 burl-coordinator or answered in burl:
 
@@ -240,8 +255,9 @@ guidance rules that out. What is left is contested:
 | An archive on one side against a move on the other | flag and place disagree | "the place wins" (CASCADEDRAIN) | ruled |
 | An edit to a note archived at home | read-only at home | applied (Drain A) | queue it (#538, not built) |
 
-A shape already ruled keeps its ruling as its default. The guarded policy
-still lists it for a person when the sender is not trusted to decide it.
+A shape already ruled lands with its ruling, from any sender, and never
+waits: it is listed with what applied on arrival, and undoable like any
+of it (Paul, on the held proposals review).
 
 A deletion against a move or reorder is not in the table. Today the note
 stays and nothing says so (I1). Paul ruled the deletion wins, both ways
@@ -265,6 +281,11 @@ accepted yet, accepts the parent with it. Accept *Packing*, which the copy
 made inside a new note *Trip*, and *Trip* arrives holding it; *Trip*'s
 other notes stay pending. The pane says so as the click lands, so a
 person who did not want *Trip* can decline it after.
+
+Under decision 2 this rule has no case yet: a note the proposal creates
+is a clean item, and so is a new parent, so both apply on arrival and
+nothing new waits. It stays here for if a sender is ever held whole,
+which Paul declined on the pane's review.
 
 Each accept is one step that can be undone. Home takes a history snapshot
 just before it, pruned as history is, and undoing the accept reverts home
@@ -320,7 +341,13 @@ Paul's own machines, as he ruled.
 ### Policies per trust relationship
 
 A policy says, for each contested shape, what happens without a person.
-It is set per alias and lives in the notebook, as ruled, so it travels.
+It is set per alias and lives in the notebook, as ruled, so it travels
+**in the file only** (Paul, on the senders review): a whole copy (a
+published copy, Save As, `snapshot`) carries the senders, their trust,
+their policies and which one is primary, and a drain never changes them,
+from any sender. So no copy, trusted or not, can change who home trusts.
+Which alias is primary is held beside its policy, so it travels the same
+way.
 
 - **Guarded**, the default: every contested item waits for a person.
 - **Sender wins**: the incoming side wins each contested item.
@@ -378,9 +405,11 @@ guidance changes with the build. Until then the rule holds.
 - Bad: every open proposal holds its incoming tree's new objects until it
   closes. That is about one object per changed line (MR5), but a proposal
   nobody closes holds them for good.
-- Bad: the import preview becomes a pane, or a window, of its own. Paul
-  asked for a "full pane diff view or even a 2nd window", and frames come
-  before any code.
+- Bad: the main window gains a proposal pane that hides the body and the
+  context column while it is open, so a note and a proposal cannot be read
+  side by side. Paul asked for a "full pane diff view or even a 2nd
+  window" and chose the pane: a second window means a second burl process
+  holding the same notebook (ADR-0019).
 
 ### Confirmation
 
@@ -432,6 +461,14 @@ guidance changes with the build. Until then the rule holds.
   copies*; I1, I3 and I4 are its inconsistency labels.
 - **The review for this record.** burl note under plan 280, *REVIEW
   2026-10-31 -- an import is a merge request*.
+- **The pane's frames.** burl note under plan 280, *REVIEW 2026-10-31 --
+  the proposal pane: frames*; four frames over the `import-preview-cancelled`
+  golden.
+- **The held proposals review.** burl note under plan 280's SLICE MR,
+  *REVIEW 2026-10-31 -- held proposals: a shape you already ruled, and
+  conflicts waiting at the upgrade*.
+- **The senders review.** burl note under plan 280's SLICE MR, *REVIEW
+  2026-10-31 -- does a sender's trust and policy come home with a drain?*
 - **Probes MR1 to MR5.** Throwaway spec on master `0bb3d6fe`, never
   committed. MR1: disjoint edits, B planned before and after A. MR2: the
   same line, 0 conflicts before A and 1 after. MR3: A deleted and B
@@ -443,7 +480,7 @@ guidance changes with the build. Until then the rule holds.
 - **compact!'s pruning.** `backend/src/burl/database.cr`, `Database#compact!`;
   `CONSUMED_KEEP_DAYS` = 365.
 - **The conflict queue as a root.** #361; `Merkle::REACHABLE_CTE`.
-- **RESURRECTSUBTREE.** Plan 280; branch `lane-resurrect`, `83143c51`.
+- **RESURRECTSUBTREE.** Plan 280; merged in `fbb29aae`.
 - **DRAINRENAMELINKS.** Plan 280's backlog; on hold for this record.
 - **CASCADEDRAIN.** Plan 280; lane-564.
 - **Drain A.** #538; `backend/spec/archive_drain_spec.cr`, pending
