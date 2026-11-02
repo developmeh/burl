@@ -2243,6 +2243,39 @@ describe RaylibWidgets::TextEditor do
     end
   end
 
+  describe "#move_lines_and_insert" do
+    # Plan 1009, BOARD-HEADINGS-DRAG (REVIEW 1100 item 4): a card dropped on
+    # a headings board's "+" target moves its lines and writes the new
+    # lane's heading over them, as one gesture and so one undo entry.
+    it "moves the block, writes the new line above it, and keeps every moved id, as one undo entry" do
+      ed = ided("alpha\nbeta\n  sub\ngamma\ndelta")
+      ed.move_lines_and_insert(1, 2, 3, "### New").should be_true
+      ed.text.should eq("alpha\ngamma\ndelta\n### New\nbeta\n  sub")
+      ed.line_ids.should eq(["id0", "id3", "id4", nil, "id1", "id2"])
+      ed.cursor.should eq(Pos.new(4, 4))
+      ed.undo
+      ed.text.should eq("alpha\nbeta\n  sub\ngamma\ndelta")
+      ed.line_ids.should eq(["id0", "id1", "id2", "id3", "id4"])
+      ed.can_undo?.should be_false
+    end
+
+    it "writes the line when the block is already where it goes" do
+      ed = ided("alpha\nbeta")
+      ed.move_lines_and_insert(1, 1, 1, "### New").should be_true
+      ed.text.should eq("alpha\n### New\nbeta")
+      ed.line_ids.should eq(["id0", nil, "id1"])
+    end
+
+    it "refuses a bad block or a line with a newline, writing and pushing nothing" do
+      ed = RaylibWidgets::TextEditor.new("alpha\nbeta\ngamma")
+      ed.move_lines_and_insert(2, 2, 0, "x").should be_false
+      ed.move_lines_and_insert(0, 1, 3, "x").should be_false
+      ed.move_lines_and_insert(0, 1, 1, "a\nb").should be_false
+      ed.text.should eq("alpha\nbeta\ngamma")
+      ed.can_undo?.should be_false
+    end
+  end
+
   describe "#add_line" do
     # Plan 1009: a table's `[ + row ]` is one line and one undo entry.
     it "inserts one line as one undo entry, and one undo takes it away" do

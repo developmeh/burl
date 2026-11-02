@@ -1,9 +1,0 @@
-# Plan 1009, BOARD-VIEW: frame BR5. A bare {board} whose cards name no column: BR7's sentence, then its cards one under another, not draggable.
-rows 6
-selected 2
-mode Tree
-row 2 title Examples
-format markdown
-body_text ## Ideas {board}\n\n- [ ] ask about the sync story\n- [ ] measure the drain\n- [ ] draw the board
-boards unplaced[ask about the sync story; measure the drain; draw the board]
-board_drag none

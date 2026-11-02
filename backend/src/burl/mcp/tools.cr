@@ -2294,19 +2294,26 @@ module Burl
           name: "burl_board_read",
           title: "Read a note's kanban boards",
           description: "Every kanban board in a markdown note, in order. A board is the section " \
-                       "under a heading ending {board} or {board: Todo, Doing, Done}; its cards " \
-                       "are the checkbox items in that section, and a card's col:<name> pair " \
-                       "says which column it is in. Each board has its index, its heading's " \
-                       "stable_id and title, its columns in order (the ones the marker names, " \
-                       "then any a card names that the marker does not), and unplaced: cards " \
-                       "with no column to sit in, which happens only on a bare {board} whose " \
-                       "cards name none. Each card has its line's stable_id (what " \
-                       "burl_board_move takes as card), its text without the checkbox and the " \
-                       "col: pair, done, its column, placed (false when it sits in the first " \
-                       "column only because it has no col: pair), and how many checkboxes are " \
-                       "nested under it and how many of those are ticked. Cards are in line " \
-                       "order within a column. hash names the version read: pass it as base " \
-                       "to burl_board_move. A note that is not markdown has no boards.",
+                       "under a heading marked {board}, in one of two forms, given as form. " \
+                       "\"list\": the heading lists its columns, as {board: Todo, Doing, Done}, " \
+                       "and a card's col:<name> pair says which column it is in; a card with " \
+                       "none sits in the first column, and a value the list does not name is " \
+                       "a column after the listed ones. \"headings\": a bare {board}, whose " \
+                       "columns are the sub-headings in its section marked {swimlane}, in " \
+                       "order; a card is a checkbox under one, up to the next {swimlane} " \
+                       "heading, and a col: pair there is only words. A checkbox above the " \
+                       "first {swimlane} heading, or on a headings board with none, is not a " \
+                       "card. Each board has its index, form, its heading's stable_id and " \
+                       "title, and its columns in order; a headings board's column also has " \
+                       "its heading's stable_id. Each card has its line's stable_id (what " \
+                       "burl_board_move takes as card), its text without the checkbox (and, " \
+                       "in the list form, without its col: pair), done, its column, placed " \
+                       "(false only in the list form, when it sits in the first column because " \
+                       "it has no col: pair), and how many checkboxes are nested under it and " \
+                       "how many of those are ticked. Cards are in line order within a column. " \
+                       "There is no unplaced field: it was removed in v1.70.0, when a bare " \
+                       "{board} became the headings form. hash names the version read: pass " \
+                       "it as base to burl_board_move. A note that is not markdown has no boards.",
           input_schema: <<-JSON
             {"type":"object",
              "properties":{"note_id":{"type":"integer","description":"Note whose boards to read"}},
@@ -2317,24 +2324,27 @@ module Burl
           name: "burl_board_move",
           title: "Move a card to another column",
           description: "Move one card of a kanban board to another column, named by the card's " \
-                       "stable_id (from burl_board_read) and the column's name. The move " \
+                       "stable_id (from burl_board_read) and the column's name, matched " \
+                       "ignoring case with spaces read as hyphens. On a list board the move " \
                        "rewrites the card's col: pair, or adds one at the end of its line, and " \
-                       "changes nothing else: the line keeps its stable_id, so a remark on the " \
-                       "card stays on it, and the lines nested under it are untouched. The " \
-                       "column is matched ignoring case, with spaces read as hyphens; a name " \
-                       "the board has no column for makes that column. A card already in that " \
-                       "column is not written. Pass exactly one of base (the hash " \
-                       "burl_board_read or burl_note_read returned) or force, as for " \
-                       "burl_note_set_line. The answer is burl_note_set_line's: the note's " \
-                       "hash and the merge verdict. A card's place among its column's cards " \
-                       "is its line order, which this tool does not change; there is no " \
-                       "argument for that yet.",
+                       "changes nothing else; a name the board has no column for makes that " \
+                       "column. On a headings board the move rewrites no line: the card's " \
+                       "line and the lines nested under it move to the end of the lane, " \
+                       "named by its stable_id from burl_board_read or by a name only one " \
+                       "lane has; a name no lane has, or two do, is refused. Either way " \
+                       "every line keeps its stable_id, so a remark on the card stays on it. " \
+                       "A card already in that column is not written. Pass exactly one of " \
+                       "base (the hash burl_board_read or burl_note_read returned) or force, " \
+                       "as for burl_note_set_line. The answer is burl_note_set_line's: the " \
+                       "note's hash and the merge verdict. Where a card sits among its " \
+                       "column's cards is its line order, which this tool sets only by " \
+                       "putting a moved card last; there is no argument for it yet.",
           input_schema: <<-JSON
             {"type":"object",
              "properties":{
                "note_id":{"type":"integer","description":"Markdown note holding the board"},
                "card":{"type":"string","description":"The card's line stable_id, from burl_board_read"},
-               "column":{"type":"string","description":"The column to move the card to, by name"},
+               "column":{"type":"string","description":"The column to move the card to, by name; on a headings board, a lane's stable_id from burl_board_read, or a name only one lane has"},
                "base":{"type":"string","description":"The hash of the read the card id came from; the write is merged. Exactly one of base or force"},
                "force":{"type":"boolean","description":"true writes against the note as it is now, discarding concurrent writes. Exactly one of base or force"}},
              "required":["note_id","card","column"]}

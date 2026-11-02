@@ -7591,7 +7591,22 @@ markdown-board-no-pair	expand-all,down,down	4	1280x800
 markdown-board-pair-in-markup	expand-all,down,down	4	1280x800
 markdown-board-name-with-space	expand-all,down,down	4	1280x800
 markdown-board-empty	expand-all,down,down	4	1280x800
-markdown-board-unplaced	expand-all,down,down	4	1280x800
+# --- BOARD-GRAMMAR and BOARD-HEADINGS-DRAG (plan 1009 slices 15, 16): a bare {board} whose columns are {swimlane} sub-headings ---
+markdown-board-lanes	expand-all,down,down	4	1280x800
+markdown-board-lanes-empty-lane	expand-all,down,down	4	1280x800
+markdown-board-lanes-prose	expand-all,down,down	4	1280x800
+markdown-board-swimlane-stray	expand-all,down,down	4	1280x800
+markdown-board-lanes-checklist-above	expand-all,down,down	4	1280x800
+markdown-board-bare-pairs	expand-all,down,down	4	1280x800
+markdown-board-lanes-drag-card	expand-all,down,down,board-card-drag-hover:3:2:0	4	1280x800
+markdown-board-lanes-drag-card-dropped	expand-all,down,down,board-card-drag:3:2:0	4	1280x800
+markdown-board-lanes-reorder-dropped	expand-all,down,down,board-card-drag:3:1:0	4	1280x800
+markdown-board-lanes-column-drag	expand-all,down,down,board-column-drag-hover:1:0	4	1280x800
+markdown-board-lanes-column-dropped	expand-all,down,down,board-column-drag:1:0	4	1280x800
+markdown-board-lanes-new-column	expand-all,down,down,board-card-drag-hover:3:new	4	1280x800
+markdown-board-lanes-name-made	expand-all,down,down,board-card-drag:3:new,type:Blocked,board-name-commit	4	1280x800
+markdown-board-lanes-prose-held	expand-all,down,down,board-card-drag-hover:1:1:1	4	1280x800
+markdown-board-lanes-prose-dropped	expand-all,down,down,board-card-drag:1:1:1	4	1280x800
 markdown-board-drag-card	expand-all,down,down,board-card-drag-hover:3:2:0	4	1280x800
 markdown-board-drag-card-dropped	expand-all,down,down,board-card-drag:3:2:0	4	1280x800
 markdown-board-drag-escape	expand-all,down,down,board-card-drag-hover:3:2,escape	4	1280x800

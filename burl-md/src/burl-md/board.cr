@@ -14,11 +14,12 @@ module BurlMd
     # card's `col:` pair.
     getter text : String
     getter? checked : Bool
-    # The name of the column the card is in, or nil when the board has
-    # no column to put it in (a bare `{board}` whose cards name none).
+    # The name of the column the card is in. Nil only on a card read and
+    # not yet arranged on its board.
     getter column : String?
-    # Whether a `col:` pair put the card in its column. A card with no
-    # pair sits in the board's first column without one.
+    # Whether a `col:` pair or a lane put the card in its column. A card
+    # of the col: form with no pair sits in the board's first column
+    # without one; every card of the headings form is placed by its lane.
     getter? placed : Bool
     # The checkboxes nested under the card, and how many are ticked.
     getter subtasks : Int32
@@ -38,8 +39,11 @@ module BurlMd
     end
   end
 
-  # One column, by its name as written, with its cards in line order.
-  record Column, name : String, cards : Array(Card)
+  # One column, by its name as written, with its cards in line order. A
+  # lane of the headings form also has its heading: the heading's line,
+  # that line as written, its level, and the last line the lane runs to.
+  record Column, name : String, cards : Array(Card), line : Int32? = nil, raw : String? = nil,
+    level : Int32? = nil, last : Int32? = nil
 
   # Lines moved as one block, keeping each line's identity: *count*
   # lines starting at *from*, put back so the first of them is line *to*
@@ -52,9 +56,23 @@ module BurlMd
   # (`BurlMd.place`).
   record Placement, edits : Array(Edit), shift : Shift?
 
+  # A new lane made by dropping a card on the "+" target of a headings
+  # board: the card's lines moved by *shift*, then *heading* written as a
+  # new line just above them, at line `shift.to` (`BurlMd.new_lane`).
+  record NewLane, shift : Shift, heading : String
+
+  # Which of the two board forms a board is (Paul, 2026-11-01, on plan
+  # 1009's Decisions): `{board: Todo, Doing}` lists its columns and a
+  # card's `col:` pair places it; a bare `{board}`'s columns are the
+  # sub-headings in its section marked `{swimlane}`, and a card sits in
+  # the lane its line is under. The forms do not mix.
+  enum BoardForm
+    List
+    Headings
+  end
+
   # A board: the section under a heading marked `{board}` or
-  # `{board: Todo, Doing, Done}` (Paul, 2026-10-31, review 1010 item 2),
-  # with each card in the column its `col:` pair names (item 1).
+  # `{board: Todo, Doing, Done}` (Paul, 2026-10-31, review 1010 item 2).
   struct Board
     # 0-based line of the marked heading.
     getter line : Int32
@@ -64,16 +82,20 @@ module BurlMd
     getter level : Int32
     # The heading's text, less the marker.
     getter title : String
-    # The columns the marker names, in its order, then any column a card
-    # names that the marker does not, in the order cards first name it,
-    # so no card disappears from the board.
+    # In the col: form, the columns the marker names, in its order, then
+    # any column a card names that the marker does not, in the order
+    # cards first name it, so no card disappears from the board. In the
+    # headings form, its lanes in line order. Either may be empty, and
+    # then the board has no cards: its checkboxes are a checklist.
     getter columns : Array(Column)
-    # Cards with no column to sit in: only on a bare `{board}` whose
-    # cards name none.
-    getter unplaced : Array(Card)
+    getter form : BoardForm
 
     def initialize(@line : Int32, @raw : String, @level : Int32, @title : String, @columns : Array(Column),
-                   @unplaced : Array(Card))
+                   @form : BoardForm = BoardForm::List)
+    end
+
+    def headings? : Bool
+      @form.headings?
     end
   end
 
@@ -81,6 +103,10 @@ module BurlMd
     # The marker at the end of a heading's text, with an optional column
     # list. Lowercase exactly, as `{single}` is.
     MARKER = /(?:\A|\s)(\{board(?::([^{}]*))?\})\z/
+
+    # The marker that makes a sub-heading of a bare `{board}` one of its
+    # lanes (Paul, 2026-11-01).
+    LANE = /(?:\A|\s)(\{swimlane\})\z/
 
     # A card's column: the todo.txt pair `col:<name>`, at the start of a
     # run of plain text or after whitespace in it. Only plain text counts
@@ -105,26 +131,95 @@ module BurlMd
         Doc.children(root) { |c| blocks << c }
         blocks.each_with_index do |node, i|
           next unless Doc.type(node).heading?
-          title, declared = marker(node, lines, line_of) || next
-          level = Doc::Lib.cmark_node_get_heading_level(node).to_i
-          cards = [] of Card
-          blocks[(i + 1)..].each do |block|
-            if Doc.type(block).heading?
-              break if Doc::Lib.cmark_node_get_heading_level(block).to_i <= level
-              break if marker(block, lines, line_of)
-            end
-            next unless Doc.type(block).list?
-            Doc.children(block) do |item|
-              next unless Doc.tasklist_item?(item)
-              card = card(item, lines, line_of)
-              cards << card if card
-            end
-          end
+          title, declared = marker(node, lines, line_of, MARKER) || next
+          level = heading_level(node)
           line = line_of[Doc.line(node)]? || next
-          boards << arrange(line, lines[line], level, title, declared, cards)
+          # The section: every block up to a heading of the board's level
+          # or higher, or another board's heading. *ending* is the first
+          # line after it.
+          section = [] of Doc::NodeP
+          ending = lines.size
+          blocks[(i + 1)..].each do |block|
+            if Doc.type(block).heading? && (heading_level(block) <= level || marker(block, lines, line_of, MARKER))
+              ending = line_of[Doc.line(block)]? || ending
+              break
+            end
+            section << block
+          end
+          boards << if declared
+            arrange(line, lines[line], level, title, declared, section_cards(section, lines, line_of))
+          else
+            lanes(line, lines[line], level, title, section, lines, line_of, ending)
+          end
         end
       end
       boards
+    end
+
+    # Every card of a col: form board's section: the checkbox items of its
+    # top-level lists, under any lower heading.
+    private def self.section_cards(section : Array(Doc::NodeP), lines : Array(String), line_of : Array(Int32)) : Array(Card)
+      cards = [] of Card
+      section.each do |block|
+        next unless Doc.type(block).list?
+        Doc.children(block) do |item|
+          next unless Doc.tasklist_item?(item)
+          card = card(item, lines, line_of)
+          cards << card if card
+        end
+      end
+      cards
+    end
+
+    # A headings board (Paul, 2026-11-01; REVIEW 1117's answers). Each
+    # sub-heading marked `{swimlane}` is a lane, named by its words less
+    # the marker, and runs to the next lane's heading or the section's
+    # end, so a sub-heading without the marker is prose inside the lane
+    # above it (1117 item 4, B). A checkbox in a lane is a card there,
+    # whatever `col:` pair it carries, which is its words (1100 items 1
+    # and 2). One before the first lane is a checklist line (1100 item 3,
+    # B), and so is every checkbox of a board with no lane (1117 item 1).
+    private def self.lanes(line : Int32, raw : String, level : Int32, title : String, section : Array(Doc::NodeP),
+                           lines : Array(String), line_of : Array(Int32), ending : Int32) : Board
+      found = [] of {String, Int32, Int32, Array(Card)}
+      section.each do |block|
+        if Doc.type(block).heading?
+          name = marker(block, lines, line_of, LANE).try(&.[0]) || next
+          at = line_of[Doc.line(block)]? || next
+          found << {name, at, heading_level(block), [] of Card}
+          next
+        end
+        next unless Doc.type(block).list? && (lane = found.last?)
+        Doc.children(block) do |item|
+          next unless Doc.tasklist_item?(item)
+          card = card(item, lines, line_of, pairs: false)
+          lane[3] << card if card
+        end
+      end
+      columns = found.map_with_index do |(name, at, depth, cards), k|
+        # A lane takes the blank lines before the next lane's heading, so
+        # moving it leaves the text spaced as it was; the last lane stops
+        # at the section's last written line.
+        last = found[k + 1]?.try(&.[1].pred) || trim(ending - 1, at, lines)
+        placed = cards.map do |c|
+          Card.new(c.line, c.raw, c.text, c.checked?, name, true, c.subtasks, c.subtasks_done, nil, c.last)
+        end
+        Column.new(name, placed, at, lines[at], depth, last)
+      end
+      Board.new(line, raw, level, title, columns, BoardForm::Headings)
+    end
+
+    private def self.heading_level(node : Doc::NodeP) : Int32
+      Doc::Lib.cmark_node_get_heading_level(node).to_i
+    end
+
+    # *last*, less the blank lines above it, never before *floor*.
+    private def self.trim(last : Int32, floor : Int32, lines : Array(String)) : Int32
+      last = {last, lines.size - 1}.min
+      while last > floor && lines[last].strip.empty?
+        last -= 1
+      end
+      {last, floor}.max
     end
 
     # The edit that moves *card* to the column named *column*: the pair
@@ -136,6 +231,7 @@ module BurlMd
     # written in its own spelling. A name the pair would not carry is
     # refused (below).
     def self.move(body : String, board : Board, card : Card, column : String) : Array(Edit)
+      list!(board)
       raise Error.new("a column needs a name") if column.strip.empty?
       name = board.columns.find { |c| key(c.name) == key(column) }.try(&.name) || column.strip
       return [] of Edit if card.placed? && card.column == name
@@ -202,6 +298,7 @@ module BurlMd
     # *before* from another column, is refused: this never changes a
     # card's column, which is `.move`'s work.
     def self.reorder(body : String, board : Board, card : Card, before : Card?) : Shift?
+      list!(board)
       column = board.columns.find { |c| c.cards.any? { |k| k.line == card.line } }
       raise Error.new("this card is in no column to reorder within") unless column
       if before && column.cards.none? { |k| k.line == before.line }
@@ -249,6 +346,7 @@ module BurlMd
     # written into the list too, so the order sticks. Empty when the
     # heading already lists exactly that.
     def self.order_columns(body : String, board : Board, names : Array(String)) : Array(Edit)
+      list!(board)
       have = board.columns.map(&.name)
       unless names.size == have.size && names.map { |n| key(n) }.sort! == have.map { |n| key(n) }.sort!
         raise Error.new("a column order names each of the board's columns once")
@@ -275,11 +373,12 @@ module BurlMd
       [Edit.new(board.line, raw, after)]
     end
 
-    # *lines* with *shift* applied.
-    def self.shift(lines : Array(String), shift : Shift) : Array(String)
+    # *lines* with *shift* applied: lines of text, or anything carried
+    # line by line, such as a line with its stable id.
+    def self.shift(lines : Array(T), shift : Shift) : Array(T) forall T
       out = lines.dup
       block = out[shift.from, shift.count]
-      out[shift.from, shift.count] = [] of String
+      out[shift.from, shift.count] = [] of T
       out[shift.to, 0] = block
       out
     end
@@ -291,34 +390,38 @@ module BurlMd
       name.strip.gsub(/\s+/, "-").downcase
     end
 
-    # The heading's title and its declared columns, or nil when it is
-    # not marked. cmark's text decides the marker ends the heading; the
-    # raw line decides it is really there, written and not escaped. That
-    # second test also refuses a marker in a code span, whose raw line
-    # ends in a backtick, so unlike `Reader.marker` this needs no check
-    # of the heading's last node (a mutant without it changed nothing).
-    private def self.marker(heading : Doc::NodeP, lines : Array(String), line_of : Array(Int32)) : {String, Array(String)}?
+    # The heading's title and its declared columns, or nil when it does
+    # not end in *pattern*'s marker. The columns are nil when the marker
+    # has no list: a bare `{board}`, or `{swimlane}`. cmark's text decides
+    # the marker ends the heading; the raw line decides it is really
+    # there, written and not escaped. That second test also refuses a
+    # marker in a code span, whose raw line ends in a backtick, so unlike
+    # `Reader.marker` this needs no check of the heading's last node (a
+    # mutant without it changed nothing).
+    private def self.marker(heading : Doc::NodeP, lines : Array(String), line_of : Array(Int32),
+                            pattern : Regex) : {String, Array(String)?}?
       text = text_of(heading)
-      m = MARKER.match(text) || return nil
+      m = pattern.match(text) || return nil
       breaks = 0
       Doc.children(heading) { |c| breaks += 1 if Doc.type(c).softbreak? || Doc.type(c).linebreak? }
       burl = line_of[Doc.line(heading) + breaks]? || return nil
       raw = (lines[burl]? || return nil).rstrip.sub(Reader::ATX_CLOSE, "").rstrip
       return nil if raw.ends_with?("\\#{m[1]}") || !raw.ends_with?(m[1])
-      declared = (m[2]? || "").split(',').map(&.strip).reject(&.empty?)
+      declared = m[2]?.try(&.split(',').map(&.strip).reject(&.empty?))
       {text[0, m.begin(0)].rstrip, declared}
     end
 
     # The card on *item*'s line, or nil when that line is not a whole
     # burl line (a lone carriage return shares it with another of cmark's
     # lines, and a move would write into text that is not the card).
-    private def self.card(item : Doc::NodeP, lines : Array(String), line_of : Array(Int32)) : Card?
+    # Without *pairs*, as in the headings form, a `col:` pair is words.
+    private def self.card(item : Doc::NodeP, lines : Array(String), line_of : Array(Int32), pairs : Bool = true) : Card?
       n = Doc.line(item)
       return nil unless Doc.own_line?(line_of, n)
       line = line_of[n]
       raw = lines[line]? || return nil
       cell = Reader::CHECKBOX.match(raw) || return nil
-      at = pair_in(item, n, raw)
+      at = pairs ? pair_in(item, n, raw) : nil
       value = at.try { |(from, to)| raw[from + 4...to] }
       # The pair is cut with the gap it leaves joined to one space, and
       # nothing else in the card's words is respaced.
@@ -332,12 +435,7 @@ module BurlMd
     # The last burl line of *item*, less the blank lines cmark may count
     # into its end, and never before *line*, its first.
     private def self.last_line(item : Doc::NodeP, lines : Array(String), line_of : Array(Int32), line : Int32) : Int32
-      last = line_of[Doc::Lib.cmark_node_get_end_line(item).to_i - 1]? || line
-      last = {last, lines.size - 1}.min
-      while last > line && lines[last].strip.empty?
-        last -= 1
-      end
-      {last, line}.max
+      trim(line_of[Doc::Lib.cmark_node_get_end_line(item).to_i - 1]? || line, line, lines)
     end
 
     # Where the pair that places the card sits in *raw*: the character
@@ -404,10 +502,12 @@ module BurlMd
       {total, done}
     end
 
-    # The board: declared columns first, then each column a card names
-    # that is not declared, then every card in its column. A card read
-    # here carries its pair's value as written in `column`; the board
-    # gives it the column's own name.
+    # A col: form board: declared columns first, then each column a card
+    # names that is not declared, then every card in its column. A card
+    # read here carries its pair's value as written in `column`; the board
+    # gives it the column's own name. Only `{board:}`, an empty list whose
+    # cards name nothing, has no column, and then its checkboxes are a
+    # checklist, as on a headings board with no lane.
     private def self.arrange(line : Int32, raw : String, level : Int32, title : String, declared : Array(String),
                              cards : Array(Card)) : Board
       # Two declared names that match as one (`Re-test` and `Re test`)
@@ -419,22 +519,15 @@ module BurlMd
         names << value unless names.any? { |n| key(n) == key(value) }
       end
       buckets = names.map { |n| {n, [] of Card} }
-      unplaced = [] of Card
-      cards.each do |card|
-        name = if value = card.column
-                 names.find { |n| key(n) == key(value) }
-               else
-                 names.first?
-               end
-        placed = Card.new(card.line, card.raw, card.text, card.checked?, name, card.placed?,
-          card.subtasks, card.subtasks_done, card.pair, card.last)
-        if name
-          buckets.find! { |(n, _)| n == name }[1] << placed
-        else
-          unplaced << placed
+      unless names.empty?
+        cards.each do |card|
+          value = card.column
+          name = value ? names.find! { |n| key(n) == key(value) } : names.first
+          buckets.find! { |(n, _)| n == name }[1] << Card.new(card.line, card.raw, card.text, card.checked?, name,
+            card.placed?, card.subtasks, card.subtasks_done, card.pair, card.last)
         end
       end
-      Board.new(line, raw, level, title, buckets.map { |(n, c)| Column.new(n, c) }, unplaced)
+      Board.new(line, raw, level, title, buckets.map { |(n, c)| Column.new(n, c) })
     end
 
     # A heading's text, markup stripped, as `Reader.text_of` reads it.

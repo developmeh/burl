@@ -1428,6 +1428,31 @@ module RaylibWidgets
       true
     end
 
+    # `#move_lines`' block move, then *text* written as a new line at
+    # *to*, just above the moved block, as **one** undo entry (burl plan
+    # 1009, REVIEW 1100 item 4: a card dropped on a headings board's "+"
+    # target moves its lines under the new lane's heading). Every moved
+    # line keeps its id; the new line has none. *to* equal to *from* is
+    # allowed and moves nothing. Refused, with nothing written or pushed,
+    # on `#move_lines`' terms or when *text* holds a newline. The caret
+    # lands at the end of the block's first line.
+    def move_lines_and_insert(from : Int32, count : Int32, to : Int32, text : String) : Bool
+      return false unless count > 0 && 0 <= from && from + count <= @lines.size
+      return false unless 0 <= to && to + count <= @lines.size
+      return false if text.includes?('\n')
+      before = current_snapshot
+      unless from == to
+        block = (from...from + count).map { |i| {@lines[i], @line_ids[i]} }
+        count.times { delete_line(from) }
+        block.each_with_index { |(line, id), i| insert_line(to + i, line, id) }
+      end
+      insert_line(to, text)
+      @undo << before
+      @redo.clear
+      move_to(Pos.new(to + 1, @lines[to + 1].size))
+      true
+    end
+
     # ------------------------------------------------ line indentation
     #
     # Tab and Shift+Tab over a selection (burl #187). These are the one

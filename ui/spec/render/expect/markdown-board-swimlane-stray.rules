@@ -1,0 +1,9 @@
+# Plan 1009, BOARD-GRAMMAR and BOARD-HEADINGS-DRAG (slices 15, 16): frame swimlane-stray-in-list-board (REVIEW 1117 item 3, A): a {swimlane} under a {board: Todo, Doing, Done} makes no column and draws as written, marker included.
+rows 6
+selected 2
+mode Tree
+row 2 title Examples
+format markdown
+body_text ## Release {board: Todo, Doing, Done}\n\n### Todo {swimlane}\n\n- [ ] cut the notes\n\n### Doing {swimlane}\n\n- [ ] draw the lanes col:Doing\n\n### Done {swimlane}
+boards Todo[cut the notes] Doing[draw the lanes] Done[]
+board_drag none

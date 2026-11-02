@@ -17,8 +17,11 @@ description: >
   The second is the table (plan 1009): a GFM table read as rows of
   source cells, with the line edit that setting a cell or adding a row
   makes. The third is the board: a heading marked `{board}` over a
-  section of checkbox cards, each placed by a `col:` pair, with the
-  line edit that moving a card makes.
+  section of checkbox cards, in one of two forms. `{board: Todo, Doing}`
+  lists its columns, and each card is placed by a `col:` pair; a bare
+  `{board}`'s columns are its sub-headings marked `{swimlane}`, and a
+  card sits in the lane its line is under. A move comes out as the
+  line edit or the line move it makes.
 
 license: MIT
 

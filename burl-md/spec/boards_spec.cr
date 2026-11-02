@@ -104,8 +104,10 @@ describe "BurlMd.boards" do
     texts(board, "Blocked").should eq ["one"]
   end
 
-  it "reads a bare {board} as columns in the order cards first name them" do
-    board = only_board(body("## B {board}", "- [ ] one col:Doing", "- [ ] two col:Todo", "- [ ] three col:Doing"))
+  it "reads an empty list, {board:}, as columns in the order cards first name them" do
+    # A bare {board} is the headings form (boards_headings_spec.cr); an
+    # empty list is still the col: form.
+    board = only_board(body("## B {board:}", "- [ ] one col:Doing", "- [ ] two col:Todo", "- [ ] three col:Doing"))
     names(board).should eq ["Doing", "Todo"]
   end
 
@@ -115,10 +117,11 @@ describe "BurlMd.boards" do
     board.columns.first.cards.first.placed?.should be_false
   end
 
-  it "has no columns for a bare {board} whose cards name none, and keeps the cards" do
-    board = only_board(body("## B {board}", "- [ ] loose"))
+  it "has no columns and no cards for {board:} whose cards name none" do
+    # Their checkboxes are a checklist, as on a headings board with no
+    # lane (Paul, REVIEW 1117 item 1); there is no unplaced card.
+    board = only_board(body("## B {board:}", "- [ ] loose"))
     board.columns.should be_empty
-    board.unplaced.map(&.text).should eq ["loose"]
   end
 
   it "reads the first col: pair when a card has two, and keeps the second in its text" do
@@ -254,14 +257,6 @@ describe "BurlMd.move" do
     edit = BurlMd.move(RELEASE, board, board.columns[0].cards[0], "On hold")
     edit.first.after.should eq "- [ ] cut the v1.69 notes col:On-hold"
     names(only_board(BurlMd.apply(RELEASE, edit))).should eq ["Todo", "Doing", "Done", "On-hold"]
-  end
-
-  it "places the first card of a bare {board} whose cards name no column" do
-    text = body("## B {board}", "- [ ] loose")
-    board = only_board(text)
-    edit = BurlMd.move(text, board, board.unplaced.first, "Doing")
-    edit.first.after.should eq "- [ ] loose col:Doing"
-    texts(only_board(BurlMd.apply(text, edit)), "Doing").should eq ["loose"]
   end
 
   it "writes a pair when a card with none is moved to the first column it already sits in" do
@@ -440,10 +435,10 @@ describe "BurlMd.reorder" do
     end
   end
 
-  it "refuses a card that sits in no column" do
-    text = body("## B {board}", "- [ ] one", "- [ ] two")
-    board = only_board(text)
-    expect_raises(BurlMd::Error, /no column/) { BurlMd.reorder(text, board, board.unplaced[1], board.unplaced[0]) }
+  it "refuses a card that sits in no column of this board" do
+    text = body("## A {board: X}", "- [ ] one", "## B {board: Y}", "- [ ] two")
+    a, b = BurlMd.boards(text)
+    expect_raises(BurlMd::Error, /no column/) { BurlMd.reorder(text, a, b.columns[0].cards[0], nil) }
   end
 
   it "refuses a body that has changed under the card or the one it goes above" do
@@ -544,8 +539,8 @@ describe "BurlMd.order_columns" do
     names(only_board(BurlMd.apply(text, edit))).should eq ["Blocked", "Todo", "Doing"]
   end
 
-  it "gives a bare {board} a list" do
-    text = body("## B {board}", "- [ ] x col:A", "- [ ] y col:B")
+  it "fills in an empty list" do
+    text = body("## B {board:}", "- [ ] x col:A", "- [ ] y col:B")
     board = only_board(text)
     BurlMd.order_columns(text, board, ["B", "A"]).first.after.should eq "## B {board: B, A}"
   end
