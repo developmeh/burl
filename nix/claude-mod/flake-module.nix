@@ -89,6 +89,21 @@
             fi
           done
 
+          # <data>/burl is also a marketplace, so Claude Code's plugin
+          # manager can install the mod with no clone of the repository.
+          # The repository's manifest serves unchanged: its ./claude-mod is
+          # the link above. The plugin must sit inside the marketplace
+          # folder, because install does not follow a symlink out of it
+          # (measured 2026-11-01, Claude Code 2.1.312: the plugin installed
+          # and then failed to load).
+          mkdir -p "$dir/.claude-plugin"
+          cp ${marketplaceSrc}/.claude-plugin/marketplace.json "$dir/.claude-plugin/.marketplace.json.$$"
+          chmod u+w "$dir/.claude-plugin/.marketplace.json.$$"
+          mv -T "$dir/.claude-plugin/.marketplace.json.$$" "$dir/.claude-plugin/marketplace.json"
+
+          echo "Or install it with Claude Code's plugin manager:"
+          echo "  claude plugin marketplace add $(printf '%q' "$dir")"
+          echo "  claude plugin install burl@burl"
           echo "burl mod ${modVersion} is installed in $dest. Start Claude Code with: claude --plugin-dir $(printf '%q' "$dest")"
         '';
       };
@@ -174,6 +189,20 @@
         PATH=$TMPDIR/stub:$PATH eval "''${last#*with: }"
         [ "$(cat stub.out)" = "$dest" ] || fail "the printed command passes '$(cat stub.out)', not '$dest'"
         echo "claude-mod-publish: the printed command passes the installed folder"
+
+        # The plugin-manager lines it printed install the mod, and Claude
+        # Code loads it. "failed to load" is what a plugin outside the
+        # marketplace folder shows, so the status line is the evidence.
+        cmp ${marketplaceSrc}/.claude-plugin/marketplace.json "$XDG_DATA_HOME/burl/.claude-plugin/marketplace.json" \
+          || fail "the installed marketplace.json differs from the repository's"
+        grep '^  claude plugin ' run2.log > plugin-lines
+        [ "$(wc -l < plugin-lines)" = 2 ] || fail "expected 2 plugin-manager lines, got: $(cat plugin-lines)"
+        while read -r line; do
+          PATH=${claude}/bin:$PATH eval "$line" > plugin.log 2>&1 < /dev/null || { cat plugin.log; fail "'$line' failed"; }
+        done < plugin-lines
+        ${claude}/bin/claude plugin list > plugin-list.log 2>&1
+        grep -A4 'burl@burl' plugin-list.log | grep -q 'enabled' || { cat plugin-list.log; fail "burl@burl is not enabled after the printed install"; }
+        echo "claude-mod-publish: the printed plugin-manager lines install burl@burl, enabled"
 
         # A re-run replaces the copy and leaves one folder behind the link.
         echo old > "$dest/marker"
