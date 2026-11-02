@@ -29,6 +29,7 @@ burl-unreachable	ui
 burl-backend-spec	backend
 burl-discovery-netns	backend
 claude-mod	mod
+claude-mod-publish	mod
 burl-mutation-selftest	mutation
 burl-mutation-entry-backend	mutation
 burl-mutation-entry-ui	mutation

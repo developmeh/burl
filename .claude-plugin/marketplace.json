@@ -1,0 +1,16 @@
+{
+  "name": "burl",
+  "owner": {
+    "name": "Paul Scarrone"
+  },
+  "metadata": {
+    "description": "The burl mod for Claude Code, from burl's own repository"
+  },
+  "plugins": [
+    {
+      "name": "burl",
+      "source": "./claude-mod",
+      "description": "Shows a seat's bound burl todo note in the status line, and publishes the binding for the fleet board"
+    }
+  ]
+}
