@@ -3877,6 +3877,14 @@ module Burl
 
     # In schema.sql's order, and spelled as schema.sql spells them, for
     # `migrate_spec`'s fresh-against-migrated comparison.
+    #
+    # **A migration that alters an identity table changes this, and
+    # schema.sql, in the same commit.** A drain refuses any source whose
+    # stored DDL is not exactly this text (`Import.refuse_foreign_identity!`),
+    # so a step that ALTERs one of these tables and leaves this as it was
+    # makes every drain of a file it migrated refuse. That failure is loud:
+    # each drain example in `identity_schema_spec` goes red (mutant g5,
+    # ID1-SCHEMA-GUARD; burl-support's design note).
     IDENTITY_DDL = {
       "attribution_writes" => <<-SQL,
         CREATE TABLE attribution_writes (
