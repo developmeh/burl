@@ -18,6 +18,13 @@ last line prints the `claude --plugin-dir` line that starts Claude Code
 with it. Running it again replaces the installed copy. It never changes
 `~/.claude` or any Claude Code setting.
 
+The folder above `claude-mod` is also a plugin marketplace, so Claude
+Code's plugin manager can install the mod from it instead. The command
+prints the two lines; on Linux they are:
+
+    claude plugin marketplace add ~/.local/share/burl
+    claude plugin install burl@burl
+
 Claude Code can also install it from this repository as a marketplace,
 over SSH:
 
