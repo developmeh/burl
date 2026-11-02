@@ -1,0 +1,9 @@
+# Plan 1009, BOARD-GRAMMAR and BOARD-HEADINGS-DRAG (slices 15, 16): frame prose-lane-drop-under-prose (REVIEW 1119 item 1, A): the card's line goes just above the card it was dropped over, under ### Notes.
+rows 6
+selected 2
+mode Tree
+row 2 title Examples
+format markdown
+body_text ## Release {board}\n\n### Todo {swimlane}\n\n- [ ] cut the notes\n\n### Doing {swimlane}\n\n- [ ] draw the lanes\n\n### Notes\n\nAsk Paul about the sync story.\n\n- [ ] record the goldens\n- [ ] measure the drain
+boards Todo[cut the notes] Doing[draw the lanes; record the goldens; measure the drain]
+board_drag none

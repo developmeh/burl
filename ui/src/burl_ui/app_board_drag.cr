@@ -16,6 +16,14 @@ module Burl
     # - **The "+" target** after the last column (BR3) appears while a
     #   card is dragged. Releasing on it asks for the new column's name.
     #
+    # On a headings board (plan 1009 slice 16) the gestures and what is
+    # drawn are the same, and only what a drop writes differs: every drop
+    # moves lines and rewrites none (Paul, REVIEW 1100 item 4: "As drawn:
+    # every drop moves lines, none is rewritten"). A card goes to its new
+    # lane as `BurlMd.move_to_lane` names, a lane moves with every line up
+    # to the next one as `BurlMd.move_lane` names, and the "+" target
+    # writes a new `{swimlane}` heading (app_board_name.cr).
+    #
     # The gesture is the table row drag's (app_table_drag.cr), with its
     # traps: the drag holds its card or column by identity (the note, the
     # line's id, its text) and finds it again every frame, so a write
@@ -85,6 +93,7 @@ module Burl
       # column's name is written or given up).
       private def forget_board_held! : Nil
         @board_held = nil
+        @board_held_lane = nil
       end
 
       def board_dragging? : Bool
@@ -97,6 +106,7 @@ module Burl
         # A card being named keeps its identity until the name is written
         # or given up (`#cancel_board_naming`).
         @board_held = nil unless @board_naming
+        @board_held_lane = nil
         @board_slot = nil
         @board_drag_pinned = false
       end
@@ -116,10 +126,37 @@ module Burl
         (@board_drag == BoardDragKind::Card || !@board_naming.nil?) && board_held_line?(line)
       end
 
-      private def board_column_dragged?(heading : Int32, name : String) : Bool
-        return false unless @board_drag == BoardDragKind::Column && board_held_line?(heading)
-        held = @board_held.try(&.[3])
-        !held.nil? && board_key(held) == board_key(name)
+      private def board_column_dragged?(board : BurlMd::Board, c : Int32) : Bool
+        return false unless @board_drag == BoardDragKind::Column && board_held_line?(board.line)
+        board_held_column(board) == c
+      end
+
+      # A held lane of a headings board, by its heading line's id and text,
+      # since two lanes can share a name (burl-support's H1); nil otherwise.
+      @board_held_lane : {String?, String}? = nil
+
+      # The index in *board*'s columns of the held column: a headings
+      # board's by its heading's line, a list board's by its name, which
+      # its list keeps unique.
+      private def board_held_column(board : BurlMd::Board) : Int32?
+        if board.headings?
+          lane = @board_held_lane
+          return nil unless lane
+          return board.columns.index { |c| (at = c.line) && board_line_is?(at, lane) }
+        end
+        name = @board_held.try(&.[3])
+        name ? board.columns.index { |c| board_key(c.name) == board_key(name) } : nil
+      end
+
+      # A line with no id yet (one just typed) is matched by its text, the
+      # rule a held card follows (`#board_held_line?`): two lanes whose
+      # headings read alike, one of them still without an id, resolve to
+      # the first. Accepted by burl-coordinator, 2026-11-01, on
+      # burl-support's re-pass.
+      private def board_line_is?(line : Int32, held : {String?, String}) : Bool
+        return false unless line < @body_editor.line_count
+        id = held[0]
+        id ? @body_editor.line_id(line) == id : @body_editor.line(line) == held[1]
       end
 
       # How a column name is compared, as burl-md compares one.
@@ -202,8 +239,8 @@ module Burl
             %(moving 1 card to #{column.name}#{where} - release to drop, Esc to cancel)
           end
         when BoardDragKind::Column
-          return nil unless (held = @board_held) && board_held_line?(board.line)
-          name = board.columns.find { |c| board_key(c.name) == board_key(held[3] || "") }.try(&.name) || ""
+          return nil unless @board_held && board_held_line?(board.line)
+          name = board_held_column(board).try { |i| board.columns[i].name } || ""
           slot = @board_slot
           return %(moving column "#{name}" - release over the board to drop, Esc to cancel) unless slot
           where = if before = board.columns[slot.column]?
@@ -216,12 +253,11 @@ module Burl
       end
 
       # The manifest's `boards`: each board this pass drew, its columns with
-      # their cards in drawn order, and a bare board's unplaced cards.
+      # their cards in drawn order.
       def boards_summary : String
         return "" unless @body_format == "markdown" && structured_body_lines
         @md_boards.values.sort_by!(&.[0]).map do |(_, board)|
           parts = board.columns.map { |c| "#{c.name}[#{c.cards.map(&.text).join("; ")}]" }
-          parts << "unplaced[#{board.unplaced.map(&.text).join("; ")}]" unless board.unplaced.empty?
           parts.empty? ? "(no columns)" : parts.join(" ")
         end.join(" || ")
       end
@@ -429,6 +465,8 @@ module Burl
         geo, c = found
         return false unless geo.line < @body_editor.line_count
         @board_held = {note, @body_editor.line_id(geo.line), @body_editor.line(geo.line), geo.columns[c]}
+        lane = @md_boards.values.find { |(i, _)| i == geo.index }.try { |(_, b)| b.columns[c]?.try(&.line) }
+        @board_held_lane = lane && lane < @body_editor.line_count ? {@body_editor.line_id(lane), @body_editor.line(lane)} : nil
         true
       end
 
@@ -445,6 +483,7 @@ module Burl
         source = body_text
         board = BurlMd.boards(source)[slot.board]?
         return unless board
+        return drop_on_lanes!(source, board, slot) if board.headings?
         case @board_drag
         when BoardDragKind::Card
           card = board.columns.flat_map(&.cards).find { |k| board_held_line?(k.line) }
@@ -476,6 +515,29 @@ module Burl
         end
       rescue error : BurlMd::Error
         say_refusal!(error.message || "")
+      end
+
+      # A drop on a headings board: lines moved, none rewritten, as one
+      # undo entry; nothing when burl-md says nothing would change.
+      private def drop_on_lanes!(source : String, board : BurlMd::Board, slot : BoardSlot) : Nil
+        case @board_drag
+        when BoardDragKind::Card
+          card = board.columns.flat_map(&.cards).find { |k| board_held_line?(k.line) }
+          column = board.columns[slot.column]?
+          return unless card && column
+          before = slot.before.try { |b| column.cards.find { |k| k.line == b } }
+          board_move_lines!(BurlMd.move_to_lane(source, board, card, column, before), "move a card")
+        when BoardDragKind::Column
+          lane = board_held_column(board).try { |i| board.columns[i] }
+          return unless lane
+          board_move_lines!(BurlMd.move_lane(source, board, lane, board.columns[slot.column]?), "move a column")
+        end
+      end
+
+      private def board_move_lines!(shift : BurlMd::Shift?, verb : String) : Nil
+        return unless shift
+        return if gesture_refused?(verb)
+        board_write! { @body_editor.move_lines(shift.from, shift.count, shift.to) }
       end
 
       private def board_write_edits!(edits : Array(BurlMd::Edit), verb : String) : Nil
@@ -564,10 +626,10 @@ module Burl
       end
 
       private def draw_board_column_drag(geo : BoardGeo, left : Int32) : Nil
-        name = @board_held.try(&.[3])
-        return unless name
-        c = geo.columns.index { |n| board_key(n) == board_key(name) }
+        board = @md_boards.values.find { |(i, _)| i == geo.index }.try(&.[1])
+        c = board.try { |b| board_held_column(b) }
         return unless c
+        name = geo.columns[c]
         # From just above the column's name, which sits BOARD_HEAD_DY above
         # its row, as BD2 draws the outline.
         top = board_row_y(geo.header) + BOARD_HEAD_DY - 2

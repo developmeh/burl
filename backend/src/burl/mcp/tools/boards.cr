@@ -7,11 +7,12 @@
 # line changes and how, and the write goes through `#edit_lines`, so
 # `base` and `force` mean what they mean on `burl_note_set_line`.
 #
-# A move rewrites one line and keeps its stable id, so a remark on the
-# card stays on it. Under the ruled grammar (review 1010, item 1: a
-# card's `col:` pair places it) a move never reorders lines, so the tool
-# takes no position: where a card sits among its column's cards is its
-# line order, which nothing here changes.
+# A move on a list board rewrites one line, its `col:` pair (review 1010,
+# item 1). On a headings board (plan 1009 slice 16) it rewrites none: the
+# card's lines move to the end of the lane, as `BurlMd.move_to_lane` says.
+# Either way every line keeps its stable id, so a remark on the card stays
+# on it. The tool takes no position: where a card sits among its column's
+# cards is its line order, which only a moved card's landing last changes.
 require "burl-md"
 
 module Burl
@@ -56,17 +57,18 @@ module Burl
         json.field "stable_id", ids[board.line]?
         json.field "title", board.title
         json.field "level", board.level
+        json.field "form", board.headings? ? "headings" : "list"
         json.field "columns" do
           json.array do
             board.columns.each do |column|
               json.object do
                 json.field "name", column.name
+                column.line.try { |at| json.field "stable_id", ids[at]? }
                 json.field "cards" { json.array { column.cards.each { |card| write_card(json, card, ids) } } }
               end
             end
           end
         end
-        json.field "unplaced" { json.array { board.unplaced.each { |card| write_card(json, card, ids) } } }
       end
 
       private def write_card(json : JSON::Builder, card : BurlMd::Card, ids : Array(String)) : Nil
@@ -93,7 +95,7 @@ module Burl
           found = nil.as({BurlMd::Board, BurlMd::Card}?)
           if at
             BurlMd.boards(body).each do |board|
-              card = (board.columns.flat_map(&.cards) + board.unplaced).find { |c| c.line == at }
+              card = board.columns.flat_map(&.cards).find { |c| c.line == at }
               break found = {board, card} if card
             end
           end
@@ -103,16 +105,33 @@ module Burl
               "Take a card's stable_id from burl_board_read, with that read's hash as base.")
           end
           board, card = found
-          edits =
-            begin
-              BurlMd.move(body, board, card, column)
-            rescue ex : BurlMd::Error
-              raise ToolFailure.new(ex.message || "the card could not be moved")
-            end
           lines = blocks.map { |block| {block.stable_id.as(String?), block.text} }
-          edits.each { |edit| lines[edit.line] = {blocks[edit.line].stable_id.as(String?), edit.after} }
+          begin
+            if board.headings?
+              # A lane is named by its heading's stable_id, or by a name
+              # only one lane has (burl-support's H1). Each line moves with
+              # its stable id.
+              lane = board.columns.find { |c| c.line.try { |heading| blocks[heading]?.try(&.stable_id) } == column } ||
+                     lane_named(board, column)
+              BurlMd.move_to_lane(body, board, card, lane, nil).try { |shift| lines = BurlMd::Boards.shift(lines, shift) }
+            else
+              BurlMd.move(body, board, card, column).each do |edit|
+                lines[edit.line] = {blocks[edit.line].stable_id.as(String?), edit.after}
+              end
+            end
+          rescue ex : BurlMd::Error
+            raise ToolFailure.new(ex.message || "the card could not be moved")
+          end
           {lines, card_id}
         end
+      end
+
+      private def lane_named(board : BurlMd::Board, name : String) : BurlMd::Column
+        BurlMd.lane_named(board, name)
+      rescue ex : BurlMd::Error
+        message = ex.message || "no such lane"
+        raise ex unless message.includes?("lanes on this board are named")
+        raise ToolFailure.new("#{message}: pass that lane's stable_id, from burl_board_read, as column")
       end
 
       private def board_note!(note_id : Int64) : Nil

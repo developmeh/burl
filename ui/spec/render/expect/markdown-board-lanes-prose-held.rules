@@ -1,0 +1,9 @@
+# Plan 1009, BOARD-GRAMMAR and BOARD-HEADINGS-DRAG (slices 15, 16): frame prose-lane-drop-held (REVIEW 1119 item 1): "record the goldens" held over Doing, above "measure the drain", which sits under the prose heading ### Notes.
+rows 6
+selected 2
+mode Tree
+row 2 title Examples
+format markdown
+body_text ## Release {board}\n\n### Todo {swimlane}\n\n- [ ] cut the notes\n- [ ] record the goldens\n\n### Doing {swimlane}\n\n- [ ] draw the lanes\n\n### Notes\n\nAsk Paul about the sync story.\n\n- [ ] measure the drain
+boards Todo[cut the notes; record the goldens] Doing[draw the lanes; measure the drain]
+board_drag moving 1 card to Doing, above "measure the drain" - release to drop, Esc to cancel

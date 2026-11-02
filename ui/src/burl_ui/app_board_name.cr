@@ -12,7 +12,10 @@ module Burl
       # the card's pair with that name and moves its lines to the end of
       # the new column, as one undo entry; a name the pair cannot carry is
       # refused in burl-md's words and the field stays open. Esc, or a
-      # click anywhere but the field, writes nothing.
+      # click anywhere but the field, writes nothing. On a headings board
+      # Enter writes a new `{swimlane}` heading after the last lane and
+      # moves the card's lines under it, rewriting none (REVIEW 1100 item 4,
+      # frame headings-new-column).
 
       # The field while it holds the keyboard; nil otherwise.
       @board_naming : RaylibWidgets::TextEditor? = nil
@@ -69,6 +72,17 @@ module Burl
         board = BurlMd.boards(source).find { |b| b.columns.flat_map(&.cards).any? { |k| board_held_line?(k.line) } }
         card = board.try(&.columns.flat_map(&.cards).find { |k| board_held_line?(k.line) })
         unless board && card
+          cancel_board_naming
+          return
+        end
+        if board.headings?
+          made = BurlMd.new_lane(source, board, card, editor.text)
+          if gesture_refused?("move a card")
+            cancel_board_naming
+            return
+          end
+          shift = made.shift
+          board_write! { @body_editor.move_lines_and_insert(shift.from, shift.count, shift.to, made.heading) }
           cancel_board_naming
           return
         end

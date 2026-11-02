@@ -21,6 +21,25 @@ private BOARD_MD = <<-MD
   After the board.
   MD
 
+# The headings form (plan 1009 slices 15, 16): a bare {board} whose
+# columns are its {swimlane} sub-headings. Lines numbered from 0.
+private HEADINGS_MD = <<-MD
+  Prose first.
+
+  ## Release v1.69 {board}
+
+  ### Todo {swimlane}
+  - [ ] cut the v1.69 notes
+  - [ ] triage the inbox col:Done
+
+  ### Doing {swimlane}
+  - [ ] boards: draw the lanes
+    - [x] column headers
+    - [ ] cards
+
+  ### Done {swimlane}
+  MD
+
 private def with_board_tools(body : String = BOARD_MD, &)
   with_test_db do |db|
     notes = Burl::Notes.new(db.db)
@@ -40,7 +59,7 @@ end
 # The card whose text is *text*, from a read, in whichever column holds it.
 private def bm_card(read : JSON::Any, text : String) : JSON::Any
   board = read["boards"][0]
-  cards = board["columns"].as_a.flat_map(&.["cards"].as_a) + board["unplaced"].as_a
+  cards = board["columns"].as_a.flat_map(&.["cards"].as_a)
   cards.find { |c| c["text"].as_s == text } || raise "no card #{text.inspect}"
 end
 
@@ -117,12 +136,36 @@ describe "burl_board_read" do
     end
   end
 
-  it "lists a bare board's cards that name no column as unplaced" do
-    with_board_tools("## Inbox {board}\n\n- [ ] one\n- [ ] two") do |tools, _notes, id|
+  it "says a list board's form, and has no unplaced field" do
+    with_board_tools do |tools, _notes, id|
+      board = bm_read(tools, id)["boards"][0]
+      board["form"].as_s.should eq("list")
+      board.as_h.has_key?("unplaced").should be_false
+    end
+  end
+
+  it "reads a bare {board} as the headings form, its {swimlane} sub-headings as columns" do
+    with_board_tools(HEADINGS_MD) do |tools, notes, id|
+      read = bm_read(tools, id)
+      board = read["boards"][0]
+      board["form"].as_s.should eq("headings")
+      board.as_h.has_key?("unplaced").should be_false
+      board["columns"].as_a.map(&.["name"].as_s).should eq(["Todo", "Doing", "Done"])
+      ids = notes.blocks.of(id).map(&.stable_id)
+      board["columns"].as_a.map(&.["stable_id"].as_s).should eq([ids[4], ids[8], ids[13]])
+      bm_column(read, "Todo").should eq(["cut the v1.69 notes", "triage the inbox col:Done"])
+      bm_column(read, "Done").should be_empty
+      # A col: pair in a lane is the card's words; every card is placed.
+      bm_card(read, "triage the inbox col:Done")["column"].as_s.should eq("Todo")
+      bm_card(read, "triage the inbox col:Done")["placed"].as_bool.should be_true
+    end
+  end
+
+  it "reads a bare {board} with no {swimlane} heading as no columns, its checkboxes no cards" do
+    with_board_tools("## Inbox {board}\n\n- [ ] one col:Doing\n- [ ] two") do |tools, _notes, id|
       board = bm_read(tools, id)["boards"][0]
       board["columns"].as_a.should be_empty
-      board["unplaced"].as_a.map(&.["text"].as_s).should eq(["one", "two"])
-      board["unplaced"][0]["column"].raw.should be_nil
+      board.as_h.has_key?("unplaced").should be_false
     end
   end
 
@@ -211,14 +254,68 @@ describe "burl_board_move" do
     end
   end
 
-  it "moves a card a bare board could not place, which makes its first column" do
-    with_board_tools("## Inbox {board}\n\n- [ ] one\n- [ ] two") do |tools, notes, id|
+  it "moves a card on a headings board by moving its lines to the end of the lane, rewriting none" do
+    with_board_tools(HEADINGS_MD) do |tools, notes, id|
+      before = notes.blocks.of(id).map { |b| {b.stable_id, b.text} }
       read = bm_read(tools, id)
-      card = read["boards"][0]["unplaced"][1]["stable_id"].as_s
-      bm_move(tools, id, card, "Doing", read["hash"].as_s)
-      bm_body(notes, id).should eq("## Inbox {board}\n\n- [ ] one\n- [ ] two col:Doing")
-      # The other card, with no pair, now sits in the board's one column.
-      bm_column(bm_read(tools, id), "Doing").should eq(["one", "two"])
+      card = bm_card(read, "boards: draw the lanes")["stable_id"].as_s
+      bm_move(tools, id, card, "done", read["hash"].as_s)
+
+      after = notes.blocks.of(id).map { |b| {b.stable_id, b.text} }
+      # The same lines, each with its own id, only reordered: the card
+      # and its two subtasks now follow ### Done.
+      after.sort.should eq(before.sort)
+      after.map(&.[1])[8..13].should eq(["### Doing {swimlane}", "", "### Done {swimlane}",
+                                         "- [ ] boards: draw the lanes", "  - [x] column headers", "  - [ ] cards"])
+      bm_column(bm_read(tools, id), "Done").should eq(["boards: draw the lanes"])
+    end
+  end
+
+  it "keeps a remark on a headings board's card it moves" do
+    with_board_tools(HEADINGS_MD) do |tools, _notes, id, db|
+      card = bm_card(bm_read(tools, id), "cut the v1.69 notes")["stable_id"].as_s
+      remarks = Burl::Annotations.new(db.db)
+      remark = remarks.annotate(id, card, "which notes?")
+      bm_move(tools, id, card, "Doing", bm_read(tools, id)["hash"].as_s)
+      bm_column(bm_read(tools, id), "Doing").last.should eq("cut the v1.69 notes")
+      kept = remarks.of(id).find { |a| a.stable_id == remark.stable_id }.not_nil!
+      kept.line_stable_id.should eq(card)
+      kept.retired?.should be_false
+    end
+  end
+
+  it "refuses a lane a headings board does not have, writing nothing" do
+    with_board_tools(HEADINGS_MD) do |tools, notes, id|
+      read = bm_read(tools, id)
+      card = bm_card(read, "cut the v1.69 notes")["stable_id"].as_s
+      expect_raises(Burl::MCP::Tools::ToolFailure, /no lane named "Blocked"/) do
+        bm_move(tools, id, card, "Blocked", read["hash"].as_s)
+      end
+      bm_body(notes, id).should eq(HEADINGS_MD)
+    end
+  end
+
+  it "takes a lane's stable_id, and refuses a name two lanes share, writing nothing (burl-support's H1)" do
+    body = "# B {board}\n## Todo {swimlane}\n- [ ] t1\n## Doing {swimlane}\n- [ ] d1\n## Todo {swimlane}\n- [ ] t2"
+    with_board_tools(body) do |tools, notes, id|
+      read = bm_read(tools, id)
+      card = bm_card(read, "d1")["stable_id"].as_s
+      expect_raises(Burl::MCP::Tools::ToolFailure, /2 lanes on this board are named "Todo": pass that lane's stable_id/) do
+        bm_move(tools, id, card, "todo", read["hash"].as_s)
+      end
+      bm_body(notes, id).should eq(body)
+      second = read["boards"][0]["columns"][2]["stable_id"].as_s
+      bm_move(tools, id, card, second, read["hash"].as_s)
+      bm_body(notes, id).should eq("# B {board}\n## Todo {swimlane}\n- [ ] t1\n## Doing {swimlane}\n## Todo {swimlane}\n- [ ] t2\n- [ ] d1")
+    end
+  end
+
+  it "writes nothing when a headings board's card is already last in that lane" do
+    with_board_tools(HEADINGS_MD) do |tools, notes, id|
+      read = bm_read(tools, id)
+      card = bm_card(read, "triage the inbox col:Done")["stable_id"].as_s
+      bm_move(tools, id, card, "Todo", read["hash"].as_s)
+      bm_body(notes, id).should eq(HEADINGS_MD)
     end
   end
 

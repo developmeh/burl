@@ -1,0 +1,9 @@
+# Plan 1009, BOARD-GRAMMAR and BOARD-HEADINGS-DRAG (slices 15, 16): frame headings-column-drag (REVIEW 1100 item 4): the Doing lane's heading and every line up to the next {swimlane} move as one block above ### Todo; no line is rewritten and the board's heading is untouched.
+rows 6
+selected 2
+mode Tree
+row 2 title Examples
+format markdown
+body_text ## Release v1.69 {board}\n\n### Doing {swimlane}\n- [ ] boards: draw the lanes\n  - [x] column headers\n  - [ ] cards\n- [ ] record the goldens\n\n### Todo {swimlane}\n- [ ] cut the v1.69 notes\n- [ ] tables: burl-md reads rows\n\n### Done {swimlane}\n- [x] fork guidance read-only\n- [x] audit-drains
+boards Doing[boards: draw the lanes; record the goldens] Todo[cut the v1.69 notes; tables: burl-md reads rows] Done[fork guidance read-only; audit-drains]
+board_drag none

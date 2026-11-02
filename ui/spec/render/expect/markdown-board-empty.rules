@@ -1,4 +1,4 @@
-# Plan 1009, BOARD-VIEW: frame BR7. A board with no columns and no cards says the two ways a column is made.
+# Plan 1009, BOARD-GRAMMAR and BOARD-HEADINGS-DRAG (slices 15, 16): frame empty-board-sentence-swimlane-only (REVIEW 1119 item 2, B). A board with no columns says how a column is made, naming only the headings form.
 rows 6
 selected 2
 mode Tree

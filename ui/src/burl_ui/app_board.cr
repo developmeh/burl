@@ -43,10 +43,10 @@ module Burl
       BOARD_HEAD_DY = -6
       BOARD_RULE_DY = 14
 
-      # BR7, approved 2026-11-01 (review 1079 item 1), and BR5's tail for
-      # a bare `{board}` whose cards name no column (item 3).
-      BOARD_EMPTY_TEXT    = "No columns yet. Name them in the heading, as {board: Todo, Doing, Done}, or give a card a col: pair."
-      BOARD_UNPLACED_TEXT = " These cards are in no column:"
+      # A board with no columns (BR7), worded for the headings form, the
+      # only one that shows it in practice: a list board names a column
+      # (Paul, 2026-11-01, REVIEW 1119 item 2: "B: headings form only").
+      BOARD_EMPTY_TEXT = "No columns yet. Mark a heading under this one {swimlane} to make one."
 
       # Where one board's cards and columns were laid out by the pass that
       # drew them. `top` is the card's first grid line, `rows` how many it
@@ -65,6 +65,9 @@ module Burl
       # `#arm_boards!` for each `#markdown_lines` pass.
       @md_boards = {} of Int32 => {Int32, BurlMd::Board}
       @md_board_card_lines = Set(Int32).new
+      # The lines of every headings board's `{swimlane}` headings: each is
+      # drawn as its column's name, not as a heading.
+      @md_board_lane_lines = Set(Int32).new
       # The level of the board heading whose section the top-level walk is
       # in, or nil outside one.
       @md_board_section : Int32? = nil
@@ -85,6 +88,7 @@ module Burl
       private def arm_boards!(source : String) : Nil
         @md_boards = {} of Int32 => {Int32, BurlMd::Board}
         @md_board_card_lines = Set(Int32).new
+        @md_board_lane_lines = Set(Int32).new
         @md_board_pending = nil
         @md_board_section = nil
         @board_geo = [] of BoardGeo
@@ -92,7 +96,8 @@ module Burl
         @board_column_ordinals = [] of {Int32, Int32}
         BurlMd.boards(source).each_with_index do |board, i|
           @md_boards[board.line] = {i, board}
-          (board.columns.flat_map(&.cards) + board.unplaced).each { |c| @md_board_card_lines << c.line }
+          board.columns.flat_map(&.cards).each { |c| @md_board_card_lines << c.line }
+          board.columns.each { |c| c.line.try { |at| @md_board_lane_lines << at } }
         end
       end
 
@@ -111,19 +116,24 @@ module Burl
       # the rest below").
       @md_board_pending : {BurlMd::Board, {Int32, BurlMd::Board}, Int32}? = nil
 
-      # Under its heading, a board with no card draws at once; one with
-      # cards waits, so the section's text before its first card draws
-      # between the heading and the board.
+      # Under its heading, a board with nothing to wait for draws at once;
+      # one with cards or lanes waits, so the section's text before its
+      # first card, or before a headings board's first lane, draws between
+      # the heading and the board (on a headings board, the checklist
+      # above the first lane: REVIEW 1100 item 3, B).
       private def defer_board(lines : Array(StyledLine), found : {Int32, BurlMd::Board}, indent : Int32) : Nil
-        if board_first_card_line(found[1])
+        if board_anchor_line(found[1])
           @md_board_pending = {found[1], found, indent}
         else
           append_board(lines, found, indent)
         end
       end
 
-      private def board_first_card_line(board : BurlMd::Board) : Int32?
-        (board.columns.flat_map(&.cards) + board.unplaced).min_of?(&.line)
+      # The line a waiting board is drawn at: a headings board's first
+      # lane heading, or a list board's first card.
+      private def board_anchor_line(board : BurlMd::Board) : Int32?
+        return board.columns.first?.try(&.line) if board.headings?
+        board.columns.flat_map(&.cards).min_of?(&.line)
       end
 
       # One top-level block of the reading view's walk, before it is drawn:
@@ -131,9 +141,10 @@ module Burl
       # card, then the block as the board's section draws it
       # (`#board_section_block`), nil when nothing of it is left to draw.
       # A waiting board is always drawn by the block holding its first
-      # card: every card is a task item of some top-level list, and a list
-      # is placed by its items' own lines as well as its leaves' ranges, so
-      # nothing is left waiting at the note's end.
+      # card or lane heading: every card is a task item of some top-level
+      # list, a list is placed by its items' own lines as well as its
+      # leaves' ranges, and a heading by its text, so nothing is left
+      # waiting at the note's end.
       private def board_walk!(lines : Array(StyledLine), block : Markdown::Node) : Markdown::Node?
         flush_board_before!(lines, block)
         board_section_block(block)
@@ -146,7 +157,7 @@ module Burl
         return unless pending
         board, found, indent = pending
         last = last_source_end(block).try { |e| @md_source[0, e].count('\n') }
-        first = board_first_card_line(board).not_nil!
+        first = board_anchor_line(board).not_nil!
         ends = Markdown.heading?(block) && (block.heading_level <= board.level || board_at_heading(block))
         return unless ends || (last && last >= first) || list_reaches?(block, first)
         @md_board_pending = nil
@@ -175,9 +186,12 @@ module Burl
 
       # A top-level block as the reading view draws it while a board's
       # section is open: the same block, a list with its cards taken out
-      # (they are on the board), or nil for a list that held only cards.
-      # The section ends where burl-md's does, at a heading of the board's
-      # level or higher, or at another board's heading.
+      # (they are on the board), nil for a list that held only cards, or
+      # nil for a lane's `{swimlane}` heading, which the board draws as
+      # its column's name. A sub-heading without the marker is drawn,
+      # below the board, as prose (REVIEW 1117 item 4). The section ends
+      # where burl-md's does, at a heading of the board's level or higher,
+      # or at another board's heading.
       private def board_section_block(block : Markdown::Node) : Markdown::Node?
         if Markdown.heading?(block)
           level = block.heading_level
@@ -186,6 +200,7 @@ module Burl
             @md_board_section = nil
           end
           @md_board_section = board[1].level if board
+          return nil if @md_board_section && board_lane_heading?(block)
           return block
         end
         return block unless @md_board_section && Markdown.list?(block)
@@ -194,6 +209,17 @@ module Burl
         end
         return block if kids.size == block.children.size
         kids.empty? ? nil : block.with_children(kids)
+      end
+
+      # Whether *heading* is one of this pass's lanes. Asked only by the
+      # top-level walk (`#board_section_block`), never while an embed card
+      # lays out another note's line, which goes through `#append_block`
+      # alone; so, unlike `#board_at_heading`, it needs no embed guard (a
+      # mutant without one changed nothing, lane-boardheadings' U8).
+      private def board_lane_heading?(heading : Markdown::Node) : Bool
+        return false if @md_board_lane_lines.empty?
+        start = first_source_start(heading)
+        !start.nil? && start >= 0 && @md_board_lane_lines.includes?(@md_source[0, start].count('\n'))
       end
 
       # `node` without its `{board}` marker: the reading view hides it, as
@@ -209,8 +235,7 @@ module Burl
       end
 
       # The board under its heading: a blank row, then its lanes; or, with
-      # no column to draw, BR7's sentence and BR5's list of the cards that
-      # sit in none.
+      # no column to draw, BR7's sentence.
       private def append_board(lines : Array(StyledLine), found : {Int32, BurlMd::Board}, indent : Int32) : Nil
         index, board = found
         size = @settings.font_size
@@ -230,7 +255,7 @@ module Burl
         board.columns.each_with_index do |column, c|
           ordinal = @board_column_ordinals.size
           @board_column_ordinals << {index, c}
-          head.concat(board_column_header(column, col_x[c], size, ordinal, board_column_dragged?(board.line, column.name)))
+          head.concat(board_column_header(column, col_x[c], size, ordinal, board_column_dragged?(board, c)))
         end
         # The grid's first row is the header, so its line is `header`.
         # Row 0 is the column names; a card's rows follow. A drag may open
@@ -450,20 +475,11 @@ module Burl
         rows
       end
 
-      # BR7: a board with no columns says the two ways a column is made.
-      # BR5: a bare `{board}` whose cards name none lists them under that,
-      # one under another, and they do not drag (Paul, review 1079 item 3:
-      # "Listed under the sentence, not draggable, as BR5 draws").
+      # BR7: a board with no columns says how a column is made. Its
+      # checkboxes, which are no cards, draw under it as the checklist
+      # they are (REVIEW 1117 item 1: "A: no columns; just a checklist").
       private def append_board_empty(lines : Array(StyledLine), board : BurlMd::Board, size : Int32, indent : Int32) : Nil
-        text = board.unplaced.empty? ? BOARD_EMPTY_TEXT : BOARD_EMPTY_TEXT + BOARD_UNPLACED_TEXT
-        append_wrapped(lines, [StyledSpan.new(text, Palette.muted, size)], indent)
-        board.unplaced.each do |card|
-          rows = [] of Array(StyledSpan)
-          board_card_spans(card, 0, size, -1, false) do |_, spans|
-            rows << spans.reject { |s| s.action.try(&.starts_with?("board-card:")) }
-          end
-          rows.each { |spans| lines << StyledLine.new(spans, indent) }
-        end
+        append_wrapped(lines, [StyledSpan.new(BOARD_EMPTY_TEXT, Palette.muted, size)], indent)
       end
     end
   end
