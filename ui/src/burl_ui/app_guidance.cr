@@ -949,12 +949,11 @@ module Burl
         while lines.last?.try(&.blank?)
           lines.pop
         end
-        # **Unchanged text is not written.** `Guidance#set` re-mints every
-        # line's identity, and the object's hash moves with it, so writing
-        # the same text UN-ACCEPTED the guidance: opening the editor and
-        # pressing Escape without typing put the accept strip back. Found
-        # when the scripted `escape` started writing (ADR-0045); the real
-        # key had done it all along.
+        # **Unchanged text is not written.** Opening the editor and
+        # pressing Escape without typing must leave the guidance accepted
+        # (ADR-0045). `Guidance#set` also writes nothing for unchanged
+        # text, so this return now saves a write transaction; the
+        # acceptance would survive without it.
         merkle = @guidance_write_fault_armed ? GuidanceWriteFaultMerkle.new(@db.db) : nil
         guidance = Burl::Guidance.new(@db.db, merkle: merkle)
         return true if guidance.of(id).map(&.text) == lines

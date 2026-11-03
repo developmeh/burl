@@ -18,11 +18,11 @@ require "./spec_helper"
 #
 # `import_spec.cr`'s rule, for its reason: the tiers are defined over
 # **line identity**, so a fixture that minted identities by hand would
-# prove nothing about the drain. `Guidance#set` replaces a document and
-# re-mints every id; `Guidance#set_line` is the editor-shaped edit that
-# keeps one. A merge fixture that reached for `#set` on both sides would
-# leave the two with no line in common, the three-way tiers would never
-# fire, and it would pass while testing nothing.
+# prove nothing about the drain. `Guidance#set` takes a whole document
+# and keeps the id of every line whose text it keeps, pairing a line
+# edited in place with the line it replaced; `Guidance#set_line` edits
+# one line by id. The examples under "a whole-document save" drain two
+# `#set`s; the rest edit by id, so each names the line it means.
 private DEVICE = "guidance-poc-device"
 
 private def with_fork(&)
@@ -516,8 +516,7 @@ describe "#525: guidance as an object hung off a note" do
         #
         #   * `Notes#set_body` on each side **re-mints stable ids**, so
         #     the two have no line in common and the three-way tiers
-        #     never fire. This file's header warns about it for
-        #     `Guidance#set` and it is the same trap one table over.
+        #     never fire.
         #   * Texts that differ from base but agree with each other
         #     structurally MERGE. "mine changed two" against "theirs
         #     changed two" from base "two" is a clean `Diff3` merge, not

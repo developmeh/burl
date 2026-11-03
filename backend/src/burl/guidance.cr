@@ -1,4 +1,5 @@
 require "db"
+require "./seen"
 require "./sort_key"
 require "./device_id"
 require "./write_transaction"
@@ -51,15 +52,14 @@ module Burl
   # on prose silently discards one side's edits. Blocks merge line by
   # line through the machinery `Import` already has.
   #
-  # ## What it does NOT re-mint, and why that matters here
+  # ## Line identity is what a drain merges by
   #
-  # `#set` replaces every line and mints a fresh `stable_id` for each.
-  # For a merge fixture that is the *wrong* verb to reach for by
-  # habit — two sides that each re-mint identities have no line in
-  # common and the three-way tiers never fire. `#set_line` is the
-  # editor-shaped edit that keeps a line's identity, and it is what a
-  # drain spec wants. The same distinction `Blocks#set_body` and
-  # `Blocks#set_text` draw, for the same reason.
+  # `#set` takes a whole document and keeps the `stable_id` of every
+  # line it keeps, by diffing against the rows; only an inserted line
+  # gets a new one. `#set_line` rewrites one line by id. Both keep
+  # identity, because two sides whose lines share no id have nothing
+  # for the three-way tiers to pair, and a drain then keeps both sides'
+  # lines whole (plan 280, BUG GUIDANCEDUP).
   class Guidance
     class Error < Exception; end
 
@@ -108,21 +108,67 @@ module Burl
       of(note_id).map(&.text).join("\n")
     end
 
-    # Replace a note's guidance wholesale. Every line gets a new
-    # `stable_id`: this is the "paste a new document in" verb, not the
-    # "edit a line" one. See the class header on why that matters for a
-    # merge fixture.
+    # Replace a note's guidance with `lines`, keeping the identity of
+    # every line it keeps. Both writers a person or agent can reach call
+    # this: `burl_guidance_write` and the guidance editor.
+    #
+    # The drain merges guidance by line id, so the ids are what decide
+    # whether two copies' saves merge. A save that minted every id afresh
+    # gave the two sides no line in common, and a drain kept every line of
+    # both, interleaved, with no conflict: two saves of the same text gave
+    # each line twice (plan 280, BUG GUIDANCEDUP).
+    #
+    # The new lines are diffed against the current rows. A line whose
+    # text matches a row keeps that row, with its id, ordinal and spans.
+    # Between two matches, the rows that went and the lines that came are
+    # paired by slot, so a line edited in place keeps its id and a drain
+    # can merge or queue it against the other side's edit; only its text
+    # changes, and its spans go because they are offsets into the old
+    # text. What is left over is deleted or inserted. `Seen#diff_gap` pairs
+    # a gap the same way.
+    #
+    # A save that changes no text keeps every row as it was, so the
+    # object's hash, and with it this machine's acceptance, stays put.
     def set(note_id : Int64, lines : Array(String)) : Nil
       in_one_window do |conn|
         # An archived note's guidance is refused like its body (plan 285).
         # `#set_line` is not asked: its only callers are the conflict
         # resolver's, which applies a decision rather than making an edit.
         ReadOnly.check!(conn, note_id, ReadOnly::Write::Guidance)
-        conn.exec "DELETE FROM guidance_blocks WHERE note_id = :id", note_id
+        current = of(note_id)
+        # Only skips the rehash: the matching below would keep every row
+        # of an unchanged save anyway, and its hash with them.
+        next if current.map(&.text) == lines
+
+        # One slot per new line: the row it keeps, or nil for an insert.
+        slots = Array(Line?).new(lines.size, nil)
+        doomed = [] of Line
+        i = j = 0
+        (Seen.text_matches(current.map(&.text), lines) + [{current.size, lines.size}]).each do |(match_i, match_j)|
+          paired = {match_i - i, match_j - j}.min
+          paired.times do |k|
+            row = current[i + k]
+            conn.exec "UPDATE guidance_blocks SET text = :text, rich_spans = NULL WHERE stable_id = :sid",
+              lines[j + k], row.stable_id
+            slots[j + k] = row
+          end
+          doomed.concat(current[(i + paired)...match_i])
+          slots[match_j] = current[match_i] if match_j < lines.size
+          i, j = match_i + 1, match_j + 1
+        end
+        doomed.each { |row| conn.exec "DELETE FROM guidance_blocks WHERE stable_id = :sid", row.stable_id }
+
+        # Inserts take a key between the kept rows either side of them,
+        # so the kept rows never move.
         previous = nil.as(String?)
-        lines.each do |line|
-          previous = SortKey.key_between(previous, nil, @device_id)
-          conn.exec(<<-SQL, note_id, previous, line, UUID.random.hexstring)
+        slots.each_with_index do |slot, at|
+          if slot
+            previous = slot.ordinal
+            next
+          end
+          following = slots[(at + 1)..].find(&.itself).try(&.ordinal)
+          previous = SortKey.key_between(previous, following, @device_id)
+          conn.exec(<<-SQL, note_id, previous, lines[at], UUID.random.hexstring)
             INSERT INTO guidance_blocks (note_id, ordinal, text, stable_id)
             VALUES (:note_id, :ordinal, :text, :stable_id)
             SQL

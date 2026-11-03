@@ -737,23 +737,26 @@ module Burl
       # **Writing guidance is allowed; accepting it is not.** An agent
       # may propose instructions and cannot agree to them on the
       # person's behalf — `Guidance#accept!` is reached from the CLI
-      # only. Writing here re-arms acceptance for free, because the
-      # content hash moves and the stored one stops matching.
+      # only. A write that changes the text re-arms acceptance for free,
+      # because the content hash moves and the stored one stops matching.
+      # A write of the text already there writes nothing and moves no
+      # hash, so acceptance stands (`Guidance#set`).
       private def guidance_write(args : JSON::Any) : String
         note = fetch(arg_i64(args, "id"))
         lines = args["lines"]?.try(&.as_a?).try(&.map(&.as_s)) ||
                 raise ToolFailure.new("guidance_write needs `lines`, an array of strings")
-        Guidance.new(@db.db).set(note.id, lines)
-        object = Guidance.new(@db.db).object_for(note.id)
+        guidance = Guidance.new(@db.db)
+        guidance.set(note.id, lines)
+        object = guidance.object_for(note.id)
         JSON.build do |json|
           json.object do
             json.field "note_id", note.id
             json.field "line_count", lines.size
             json.field "hash", object.try(&.hash)
-            # Always false immediately after a write, and said rather
-            # than implied: the write moved the hash, so whatever this
-            # machine had accepted no longer matches.
-            json.field "accepted", false
+            # Read, not assumed: false after any write that changed the
+            # text, and true only when the text was already there and
+            # this machine had accepted it.
+            json.field "accepted", object.try { |o| guidance.accepted?(note.stable_id, o.hash) } || false
           end
         end
       end
