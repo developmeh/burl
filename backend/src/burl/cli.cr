@@ -6,6 +6,7 @@ require "./notes"
 require "./tasks"
 require "./stats"
 require "./drain_audit"
+require "./guidance_repair"
 # One of two places the serve tree is pulled in -- `ui/src/burl_ui/
 # app_serve.cr` is the other, since #394 -- and `src/burl.cr`, what
 # `ui/`'s shard depends on, still deliberately does not: the listening
@@ -152,6 +153,8 @@ module Burl
     CONFLICTS = 2
     # audit-drains found a note a past drain deleted that neither side had.
     LOST = 3
+    # repair-guidance found a doubled guidance, and wrote nothing.
+    DOUBLED = 3
 
     USAGE = <<-TEXT
       usage: burl-backend (create|open) PATH
@@ -163,6 +166,7 @@ module Burl
              burl-backend copies PATH
              burl-backend forget PATH COPY_ID
              burl-backend audit-drains PATH
+             burl-backend repair-guidance PATH [--keep=HASH]
              burl-backend stats PATH
              burl-backend tasks PATH [--note=ID] [--project=NAME] [--context=NAME]
                                      [--done=true|false] [--due-before=YYYY-MM-DD]
@@ -250,10 +254,20 @@ module Burl
       resumes an interrupted attachment from .PATH.parts/ unless
       --resume=false, which discards what is parked and starts over.
 
+      repair-guidance finds a note whose guidance a drain doubled: two
+      versions, every line of both, interleaved, which a burl older than
+      v1.70.1 could make. Without --keep it changes nothing and prints both
+      versions; it opens PATH read-only and never upgrades its format.
+      --keep=HASH (12 or more lowercase characters of a hash it printed)
+      keeps that version and removes the other's lines, after naming the
+      tree before the repair so it is never thinned away. --keep refuses a
+      file in an older format: upgrade burl first.
+
       exit: 0 nothing waiting, 1 refused (nothing written), 2 conflicts waiting
       audit-drains exits 3 when it finds a lost note, a drain whose merged
       tree is gone and whose notes may have been lost, or a drain whose
       trees hold a note it cannot read.
+      repair-guidance without --keep exits 3 when it finds a doubled guidance.
       TEXT
 
     # The whole program, minus the process. `argv` is `ARGV` — without
@@ -285,8 +299,9 @@ module Burl
       when "resolve"
         return usage(stderr) unless rest.size == 3
         resolve(rest[0], rest[1], rest[2], stdout, stderr)
-      when "copies"       then copies(rest, stdout, stderr)
-      when "audit-drains" then audit_drains(rest, stdout, stderr)
+      when "copies"          then copies(rest, stdout, stderr)
+      when "audit-drains"    then audit_drains(rest, stdout, stderr)
+      when "repair-guidance" then repair_guidance(rest, stdout, stderr)
       when "forget"
         return usage(stderr) unless rest.size == 2
         forget(rest[0], rest[1], stdout, stderr)
@@ -2085,6 +2100,90 @@ module Burl
     # published and handed straight back, with no `imports` row to point
     # at.
     UNMOVED = "the copy has not changed since it was published"
+
+    # `burl-backend repair-guidance PATH [--keep=HASH]` (plan 280, BUG
+    # GUIDANCEDUP AC 3). The dry run reads through `.with_source`, which
+    # does not migrate, so a file a newer build has not yet upgraded keeps
+    # its format and every older burl can still open it. The apply needs
+    # `.with_database`, which would upgrade it one way, so it refuses an
+    # older format first and leaves the upgrade to the person.
+    private def self.repair_guidance(argv : Array(String), stdout : IO, stderr : IO) : Int32
+      positional, flags = options(argv, %w[keep])
+      return usage(stderr) unless positional.size == 1
+      path = positional.first
+      unless keep = flags["keep"]?
+        found = with_source(path) { |db| GuidanceRepair.scan(db) }
+        render_guidance_scan(path, found, stdout)
+        return found.doubled.empty? ? OK : DOUBLED
+      end
+      version = with_source(path) { |db| db.db.scalar("PRAGMA user_version").as(Int64) }
+      if version < Migrate::CURRENT_VERSION
+        raise Import::Refused.new("#{path} is in an older format than this burl writes; " \
+                                  "upgrade burl on this machine first, then run this again")
+      end
+      with_database(path) do |db|
+        applied = GuidanceRepair.apply!(db, keep)
+        # The repair has committed by here. A reader holding the file stops
+        # only the checkpoint into PATH, and CheckpointBusy's own sentence,
+        # "nothing was written", would then be false (burl-support, P5).
+        pending = begin
+          db.save
+          false
+        rescue Database::CheckpointBusy
+          true
+        end
+        stdout.puts "note #{applied.title.inspect}: kept #{applied.kept.hash[0, GuidanceRepair::KEEP_MIN]} " \
+                    "(#{applied.kept.rows.size} lines), removed #{applied.removed} lines; " \
+                    "the tree before is kept as #{applied.pin}"
+        if pending
+          stdout.puts "the repair is written, but another program holds #{path} open, so it waits " \
+                      "in #{path}-wal until a burl saves the file"
+        end
+      end
+      OK
+    end
+
+    private def self.render_guidance_scan(path : String, found : GuidanceRepair::Scan, stdout : IO) : Nil
+      if found.doubled.empty?
+        stdout.puts "no doubled guidance (#{found.carriers} #{found.carriers == 1 ? "note carries" : "notes carry"} guidance)"
+      end
+      found.doubled.each do |doubled|
+        stdout.puts "note #{doubled.note_id} #{doubled.title.inspect} (#{doubled.note_stable_id[0, 8]}…): " \
+                    "guidance is two versions interleaved, #{doubled.line_count} lines"
+        doubled.halves.each do |half|
+          stdout.puts "  #{half.hash[0, GuidanceRepair::KEEP_MIN]}  #{half.rows.size} lines  #{half.origin}" \
+                      "  (accepted here: #{half.accepted ? "yes" : "no"})"
+        end
+        x, y = doubled.halves
+        [{x, y}, {y, x}].each do |(half, other)|
+          only = half.rows.map(&.[1]) - other.rows.map(&.[1])
+          next if only.empty?
+          stdout.puts "  only in #{half.hash[0, GuidanceRepair::KEEP_MIN]}: #{only.size} #{only.size == 1 ? "line" : "lines"}, " \
+                      "first: #{one_line(only.first).inspect}"
+        end
+        stdout.puts "  to keep one: burl-backend repair-guidance #{path} --keep=HASH"
+      end
+      found.ambiguous.each do |ambiguous|
+        stdout.puts "note #{ambiguous.note_id} #{ambiguous.title.inspect}: two different pairs of earlier " \
+                    "versions explain its guidance, so nothing can be repaired automatically"
+      end
+      found.unconfirmed.each do |unconfirmed|
+        stdout.puts "note #{unconfirmed.note_id} #{unconfirmed.title.inspect}: its guidance is the two versions " \
+                    "#{unconfirmed.hashes.map(&.[0, GuidanceRepair::KEEP_MIN]).join(" and ")} that the drain of " \
+                    "#{unconfirmed.joined_at} joined, but the tree before that drain is gone, so a doubling cannot " \
+                    "be told from two real additions; nothing can be repaired automatically"
+      end
+      found.hints.each do |hint|
+        if joined_at = hint.joined_at
+          stdout.puts "note #{hint.note_id} #{hint.title.inspect}: it holds lines of two versions the drain of " \
+                      "#{joined_at} joined, edited since, so nothing can be repaired automatically"
+        else
+          stdout.puts "note #{hint.note_id} #{hint.title.inspect}: #{hint.repeats} non-blank lines repeat; " \
+                      "no two earlier versions explain it, so nothing can be repaired automatically"
+        end
+      end
+      stdout.puts "nothing written"
+    end
 
     private def self.with_database(path : String, &)
       db = Database.open(path)
