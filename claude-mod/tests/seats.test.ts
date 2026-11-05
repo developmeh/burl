@@ -56,7 +56,20 @@ describe('readSeats', () => {
     const rows = await readSeats(disk(live(3604542, '216666348')), HOME, 5000, none)
 
     expect([...rows.keys()]).toEqual([3604542])
-    expect(rows.get(3604542)).toEqual({ seat: seat(3604542, '216666348'), readAt: 5000, isHeld: false })
+    expect(rows.get(3604542)).toEqual({ seat: { ...seat(3604542, '216666348'), waits: [] }, readAt: 5000, isHeld: false })
+  })
+
+  test('keeps the waits a seat published, and leaves out one not spelled as a wait', async () => {
+    const files = live(3604542, '216666348')
+    const good = { kind: 'question', id: 'w1', noteId: 1135, stableId: '01a1aaf232787e6b8d517a3169f2932a', title: 'Item 9b', noteTitle: 'REVIEW' }
+    const text = { kind: 'text', id: 'w2', text: 'your Mac upload' }
+    const bad = { kind: 'question', id: 'w3', noteId: '1135' }
+    files[`${HOME}/.claude/burl-mod/seats/3604542.json`] = JSON.stringify({ ...seat(3604542, '216666348'), waits: [good, bad, text], waitsReadAt: 4000 })
+
+    const rows = await readSeats(disk(files), HOME, 5000, none)
+
+    expect(rows.get(3604542)?.seat.waits).toEqual([good, text])
+    expect(rows.get(3604542)?.seat.waitsReadAt).toBe(4000)
   })
 
   test("drops a kill -9'd seat whose sessions file and per-pid file both remain", async () => {
@@ -93,7 +106,7 @@ describe('readSeats', () => {
     files[path] = (files[path] ?? '').slice(0, 30)
     const second = await readSeats(disk(files), HOME, 9000, first)
 
-    expect(second.get(3604542)).toEqual({ seat: seat(3604542, '216666348'), readAt: 5000, isHeld: true })
+    expect(second.get(3604542)).toEqual({ seat: { ...seat(3604542, '216666348'), waits: [] }, readAt: 5000, isHeld: true })
   })
 
   test('lists nothing for a truncated file it never read whole', async () => {

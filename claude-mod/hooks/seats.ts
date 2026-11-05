@@ -8,6 +8,8 @@
 // `procStart`, and field 22 of `/proc/<pid>/stat` (the process's start time)
 // equals it too.
 
+import { parseWaits, type Wait } from './waits'
+
 export type SeatFile = {
   pid: number
   procStart: string
@@ -16,6 +18,10 @@ export type SeatFile = {
   binding: { noteId: number; title: string; lane: string } | null
   worktree: string | null
   writtenAt: number
+  // What the seat is waiting on, and when it last read its questions
+  // (slice S7). Absent in a file from a mod older than S7.
+  waits?: Wait[]
+  waitsReadAt?: number
 }
 
 // The files `readSeats` touches, so a spec can stand in for the disk. `read`
@@ -53,7 +59,9 @@ export function parseSeat(text: string): SeatFile | null {
       typeof seat.sessionId === 'string' &&
       typeof seat.writtenAt === 'number'
 
-    return isWhole ? (seat as SeatFile) : null
+    // Another seat's file: a wait it does not spell as a wait is left out,
+    // rather than drawn half.
+    return isWhole ? { ...(seat as SeatFile), waits: parseWaits(seat.waits) } : null
   } catch {
     return null
   }

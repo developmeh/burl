@@ -8,6 +8,15 @@ import { callBurl, gate, isInTime, isOwnTool, onAnyServer, READS, serverOf, WRIT
 import { type SeatFile, seatsDir, sessionsDir, startTimeOf } from './seats'
 import { type OwnSlot, ownSlot, readSlots, slotsDir } from './slots'
 import { type Count, formatClock, laneOf, nextLineOf, sliceOf, sliceRefOf, statusText } from './todo'
+import {
+  clearWaits,
+  currentWaits,
+  readOwnWaits,
+  registerWaitTools,
+  waitOff,
+  waitOn,
+  waitsReadAt,
+} from './wait-hooks'
 import { type SliceRef, unboundRows, type WorkLine, type WorkTone, workRows } from './work'
 
 const BIND = 'bind_todo'
@@ -38,6 +47,7 @@ const TONES: Record<Tone, { color: string; weight?: 'bold' }> = {
   dim: { color: '#7a7a7a' },
   text: { color: '#d4d4d4' },
   bar: { color: '#6a9955' },
+  warn: { color: '#d7ba7d' },
 }
 const BAND_BORDER = '#569cd6'
 const BAND_FILL = '#202a33'
@@ -50,9 +60,11 @@ const WORK_TONES: Record<WorkTone, { color: string; weight?: 'bold' }> = {
   text: { color: '#d4d4d4' },
   bar: { color: '#6a9955' },
   warn: { color: '#d7ba7d' },
+  link: { color: '#4fc1ff' },
 }
 const WORK_FILL = '#252526'
 const SUBAGENT_DENY = 'bind_todo binds the seat itself; a subagent cannot call it. Nothing is bound.'
+const WAIT_SUBAGENT_DENY = 'A wait is the seat\'s own; a subagent cannot bind or remove one. Nothing changed.'
 
 const binding = atom({ plugin: 'burl', key: 'binding' } as const, null, {
   shape: 'binding-1',
@@ -152,7 +164,8 @@ async function show($: EngineInterface) {
     return
   }
   const now = await $.clock.now()
-  $.ui.status(statusText(bound.lane, count, now, isStale ? (count?.readAt ?? now) : null))
+  const waiting = (await currentWaits($)).length
+  $.ui.status(statusText(bound.lane, count, now, isStale ? (count?.readAt ?? now) : null, waiting))
   $.ui.invalidate('ui.render')
 }
 
@@ -170,8 +183,10 @@ async function refresh($: EngineInterface, deadline: number, isFull?: boolean) {
     if (list.ok && slice?.noteId !== bound.noteId && (await isInTime($, deadline))) {
       await readSlice($, bound.noteId)
     }
+    // The questions the lane waits on, after its count, while there is time.
+    const dropped = list.ok && (await isInTime($, deadline)) ? await readOwnWaits($, deadline) : false
 
-    return list
+    return { list, dropped }
   })
   if ('busy' in answer) {
     isStale = true
@@ -179,15 +194,17 @@ async function refresh($: EngineInterface, deadline: number, isFull?: boolean) {
   }
   // A read that failed keeps the last count, marked stale, so the line
   // never shows an old count as if it were current.
-  isStale = !answer.value.ok
-  if (answer.value.ok) {
-    const list = answer.value.json as TaskList
+  const { list: listed, dropped } = answer.value
+  isStale = !listed.ok
+  if (listed.ok) {
+    const list = listed.json as TaskList
     const done = list.done.count
     count = { done, total: list.open.count + done, readAt: await $.clock.now() }
     nextLine = nextOf(list)
     lines = isFull ? linesOf(list) : null
   }
   await show($)
+  if (dropped) await publish($)
 }
 
 // Reads from inside one of the mod's hooks, and only there. The engine puts
@@ -284,6 +301,8 @@ async function publish($: EngineInterface) {
     binding: bound && { noteId: bound.noteId, title: bound.title, lane: bound.lane },
     worktree: bound?.worktree ?? null,
     writtenAt: await $.clock.now(),
+    waits: await currentWaits($),
+    waitsReadAt: waitsReadAt() ?? undefined,
   }
   // BURL_MOD_SEATS_DIR moves the file for a test run, so a scratch session
   // does not leave its file where the fleet board reads.
@@ -336,12 +355,20 @@ async function tick($: EngineInterface) {
   await show($)
 }
 
+// After a lane's waits change: redraws, and republishes so the board sees
+// the change at its next listing (slice S7).
+async function changed($: EngineInterface) {
+  await show($)
+  await publish($)
+}
+
 type BindArgs = { note?: unknown; worktree?: unknown }
 
 async function bind($: EngineInterface, args: BindArgs): Promise<{ result: string } | { deny: string }> {
   if (args.note === 'off') {
     ++bindGeneration
     await update($, binding, () => null)
+    await clearWaits($)
     count = null
     nextLine = null
     lines = null
@@ -364,7 +391,7 @@ async function bind($: EngineInterface, args: BindArgs): Promise<{ result: strin
   const late = `${server} did not answer within ${BIND_WAIT_MS / 1000} s. Nothing is bound; try again shortly.`
   let generation = 0
   const started = await $.clock.now()
-  const read = gate.run(started, async (): Promise<Read> => {
+  const reading = gate.run(started, async (): Promise<Read> => {
     generation = ++bindGeneration
     const tree = await callBurl($, 'burl_tree', { id: noteId, depth: 0 })
     if (!tree.ok && tree.isUnreachable) {
@@ -384,7 +411,7 @@ async function bind($: EngineInterface, args: BindArgs): Promise<{ result: strin
   })
   // The read may outlast the wait; the gate holds it until it returns, and
   // its answer is dropped.
-  const answer = await Promise.race([read, $.clock.sleep(BIND_WAIT_MS).then(() => 'late' as const)])
+  const answer = await Promise.race([reading, $.clock.sleep(BIND_WAIT_MS).then(() => 'late' as const)])
   if (answer === 'late') return { deny: late }
   if ('busy' in answer) {
     if ((await $.clock.now()) - answer.busy >= STUCK_MS) {
@@ -400,6 +427,9 @@ async function bind($: EngineInterface, args: BindArgs): Promise<{ result: strin
   const worktree = named ?? tasks.find(task => task.pairs?.worktree)?.pairs?.worktree ?? null
   const now = await $.clock.now()
   const bound: Binding = { noteId, title: note.title, lane: laneOf(note.title), worktree, boundAt: now }
+  // Waits belong to the unit, so binding another todo note clears them;
+  // binding the same one again keeps them (burl-coordinator, 2026-11-05).
+  if ((await read($, binding))?.noteId !== noteId) await clearWaits($)
   await update($, binding, () => bound)
   count = { done: list.done.count, total: list.open.count + list.done.count, readAt: now }
   nextLine = nextOf(list)
@@ -442,6 +472,7 @@ export const register: Register = on => {
       },
       isDeferred: false,
     })
+    await registerWaitTools($)
     await $.command.register({
       name: WORK_PANE,
       description: 'Opens the burl work pane beside the chat',
@@ -460,6 +491,14 @@ export const register: Register = on => {
   // A subagent is not the seat, and binds nothing.
   on('tool.check', { tool: BIND_TOOL }, ($, e) =>
     e.agentId === undefined ? { decision: 'allow' } : { decision: 'deny', reason: SUBAGENT_DENY },
+  )
+
+  // wait_on and wait_off, for the same reason: the lane's own display.
+  on('tool.check', { tool: 'mcp__burl__wait_on' }, ($, e) =>
+    e.agentId === undefined ? { decision: 'allow' } : { decision: 'deny', reason: WAIT_SUBAGENT_DENY },
+  )
+  on('tool.check', { tool: 'mcp__burl__wait_off' }, ($, e) =>
+    e.agentId === undefined ? { decision: 'allow' } : { decision: 'deny', reason: WAIT_SUBAGENT_DENY },
   )
 
   // The mod's own reads of the seat's notebook are allowed for the same
@@ -484,6 +523,16 @@ export const register: Register = on => {
     ($, e, next) =>
       next.called ? next(e) : { deny: 'bind_todo failed inside the burl mod. Nothing is bound.' },
   )
+
+  // The lane's waits (slice S7).
+  on('tool.call', { tool: 'mcp__burl__wait_on' }, async ($, e) =>
+    e.agentId !== undefined
+      ? { deny: WAIT_SUBAGENT_DENY }
+      : waitOn($, e as never, (await read($, binding)) !== null, () => changed($)),
+  ).catch(($, e, next) => (next.called ? next(e) : { deny: 'wait_on failed inside the burl mod. Nothing is waiting.' }))
+  on('tool.call', { tool: 'mcp__burl__wait_off' }, async ($, e) =>
+    e.agentId !== undefined ? { deny: WAIT_SUBAGENT_DENY } : waitOff($, e as never, () => changed($)),
+  ).catch(($, e, next) => (next.called ? next(e) : { deny: 'wait_off failed inside the burl mod. Nothing changed.' }))
 
   // A write to another notebook's server leaves the bound note's count as
   // it was, so only the seat's own is read after.
@@ -522,6 +571,7 @@ export const register: Register = on => {
         next: nextLine,
         now,
         staleSince: isStale ? count.readAt : null,
+        waiting: (await currentWaits($)).length,
       },
       // The frames box the band, so its rows have the band's width less
       // the two border columns.
@@ -560,7 +610,7 @@ export const register: Register = on => {
   // The work pane (frames seat-default.svg, seat-empty.svg, seat-narrow.svg,
   // seat-notodo.svg). The engine scrolls it when it is taller than the dock.
   on('ui.render', { component: 'Pane', requestId: WORK_PANE }, async ($, e) => {
-    const { Box, Text } = $.ui.resolve(e)
+    const { Box, Text, Link } = $.ui.resolve(e)
     const bound = await read($, binding)
     const pane = (await $.env.get('ZELLIJ_PANE_ID')) ?? null
     const cells = e.props.bodyColumns
@@ -579,6 +629,7 @@ export const register: Register = on => {
               now: await $.clock.now(),
               staleSince: isStale && count !== null ? count.readAt : null,
               ownSlot: heldSlot,
+              waits: await currentWaits($),
             },
             cells,
           )
@@ -588,7 +639,13 @@ export const register: Register = on => {
         {rows.map((runs, row) => (
           <Box key={`work-${row}`}>
             <Text wrap="truncate-end" color={WORK_TONES.text.color}>
-              {runs.length === 0 ? ' ' : runs.map(run => <Text {...WORK_TONES[run.tone]}>{run.text}</Text>)}
+              {runs.length === 0
+                ? ' '
+                : runs.map(run => (
+                    <Text {...WORK_TONES[run.tone]}>
+                      {run.href === undefined ? run.text : <Link href={run.href}>{run.text}</Link>}
+                    </Text>
+                  ))}
             </Text>
           </Box>
         ))}
