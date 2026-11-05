@@ -6,6 +6,7 @@ require "./link_identity"
 require "./rich_spans"
 require "./sort_key"
 require "./device_id"
+require "./attribution"
 require "./write_transaction"
 require "./blocks"
 require "./merkle"
@@ -325,8 +326,13 @@ module Burl
     # an assistant's write goes through. The one caller passing one is
     # `Conflicts`, with `ReadOnly::Bypass::ConflictResolver`, whose
     # header says why.
+    #
+    # `writer` is who this handle's body writes are recorded as (plan 411,
+    # ID1-NAMES): the process's writer unless a caller names another, and
+    # nil, which records nothing, when the binary set none.
     def initialize(@db : Merkle::Session, @device_id : String = DeviceId.current,
-                   @bypass : ReadOnly::Bypass? = nil)
+                   @bypass : ReadOnly::Bypass? = nil,
+                   @writer : Attribution::Writer? = Attribution.process)
       @merkle = Merkle.new(@db)
       # One `Merkle`, shared, rather than two views of one store: the read
       # counter `merkle_spec.cr` asserts a bound on is per handle, and two
@@ -415,6 +421,20 @@ module Burl
           end
         end
       end
+    end
+
+    # Records who wrote the lines the block changes (plan 411, ID1-NAMES).
+    # Only the six body writers call it, inside their window, so the rows
+    # commit with the lines. A handle with no writer records nothing.
+    private def attributing(id : Int64, &)
+      writer = @writer
+      return yield unless writer
+      before = Attribution.lines(@blocks.of(id))
+      result = yield
+      WriteTransaction.open(@db) do |conn|
+        Attribution.record!(conn, writer, before, @blocks.of(id), Notes.new_stable_id)
+      end
+      result
     end
 
     # Whether this handle asks `ReadOnly` at all: every handle but one
@@ -691,7 +711,7 @@ module Burl
           # the hash is computed, the window decides *on which connection*
           # (ticket #548).
           @blocks.deferring_hash(note.id) do
-            @blocks.replace_all(note.id, body)
+            attributing(note.id) { @blocks.replace_all(note.id, body) }
             # Both directions of D7, and both are real here: a note can be
             # created with a body already full of links (undo/redo, an import,
             # a template), and its *title* can be what a dozen other notes
@@ -1001,7 +1021,7 @@ module Burl
       # must pay nothing beyond it -- see `#remap_rich_spans!`.
       spans = rich_spans_before(id)
       publishing(id) do
-        @blocks.replace_all(id, body)
+        attributing(id) { @blocks.replace_all(id, body) }
         sync_links!(id, body)
         # *Inside* the window, for the reason `#bind_link_ids!` spells
         # out at the same point: `rich_spans` is covered by
@@ -1040,7 +1060,7 @@ module Burl
       spans = rich_spans_before(id)
       written = [] of String
       publishing(id) do
-        written = @blocks.append_paragraph(id, text)
+        written = attributing(id) { @blocks.append_paragraph(id, text) }
         body = @db.query_one?("SELECT body FROM notes WHERE id = :id", id, as: String) ||
                raise Blocks::Error.new("no note #{id} to append to")
         sync_links!(id, body)
@@ -1112,7 +1132,7 @@ module Burl
       ids = publishing(id) do
         require!(id, require_line)
         resupplied = [] of String
-        written = @blocks.reconcile(id, lines, resupplied)
+        written = attributing(id) { @blocks.reconcile(id, lines, resupplied) }
         # From the same array the blocks were written from, not from a
         # re-read of `notes.body`: they are equal by the materialisation's
         # definition, and deriving it here keeps this method's cost
@@ -1161,7 +1181,7 @@ module Burl
       merged = publishing(id) do
         require!(id, require_line)
         resupplied = [] of String
-        result = @blocks.merge_buffer(id, lines, base, side, resupplied)
+        result = attributing(id) { @blocks.merge_buffer(id, lines, base, side, resupplied) }
         sync_links!(id, result.body)
         resync_id_referrers!(id, resupplied.to_set) unless resupplied.empty?
         result
@@ -1260,7 +1280,7 @@ module Burl
         # deliberate one -- it used to be this caller's line that kept
         # the slot, with the owner's pushed underneath it as an extra
         # line nobody was told about.
-        result = @blocks.merge_buffer(id, lines, base, Blocks::Side::Theirs)
+        result = attributing(id) { @blocks.merge_buffer(id, lines, base, Blocks::Side::Theirs) }
         sync_links!(id, result.body)
         remap_rich_spans!(id, spans, result.body)
         result

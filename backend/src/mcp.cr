@@ -47,11 +47,12 @@ Log.setup do |c|
 end
 
 def usage
-  STDERR.puts "usage: burl-mcp PATH.burl"
+  STDERR.puts "usage: burl-mcp PATH.burl [--as NAME]"
   STDERR.puts "       burl-mcp --version"
   STDERR.puts
   STDERR.puts "Serves the Model Context Protocol over stdin/stdout against"
   STDERR.puts "an existing burl database. Launched by an MCP client, not by hand."
+  STDERR.puts "--as names this agent's writes; without it they are \"burl-mcp on <host>\"."
   exit 1
 end
 
@@ -64,8 +65,13 @@ if ARGV == ["--version"] || ARGV == ["-v"]
   exit 0
 end
 
-path = ARGV[0]?
+as_name, rest = Burl::Attribution.split_as(ARGV) || usage
+path = rest[0]?
 usage unless path
+
+# Plan 411, ID1-NAMES: every body write this process makes names this
+# agent, through each `Notes` handle it opens.
+Burl::Attribution.process = Burl::Attribution.agent(as_name)
 
 unless File.exists?(path)
   STDERR.puts "burl-mcp: no such database: #{path}"
