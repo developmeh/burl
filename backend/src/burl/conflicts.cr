@@ -661,14 +661,14 @@ module Burl
               elsif row.guidance?
                 Guidance.new(conn).set_line(row.block_stable_id, row.theirs_text, row.theirs_rich_spans)
               else
-                Blocks.new(conn).set_text(row.block_stable_id, row.theirs_text, row.theirs_rich_spans)
+                write_line!(conn, row, row.theirs_text, row.theirs_rich_spans, typed: false)
               end
               sync_incoming_links!(conn, row) unless row.guidance?
             elsif resolution.edited?
               if row.guidance?
                 Guidance.new(conn).set_line(row.block_stable_id, edited_text.not_nil!, nil)
               else
-                Blocks.new(conn).set_text(row.block_stable_id, edited_text.not_nil!, nil)
+                write_line!(conn, row, edited_text.not_nil!, nil, typed: true)
               end
               sync_incoming_links!(conn, row) unless row.guidance?
             end
@@ -682,6 +682,21 @@ module Burl
             "recorded; the queue keeps that answer, not this one. Re-read the conflict " \
             "list before deciding again")
         end
+      end
+    end
+
+    # A body line a resolution writes, and who it is recorded as (plan 411,
+    # ID1-NAMES; burl-coordinator's ruling, 2026-11-05). Theirs' line
+    # arrived in the drain, so it is the drain's; an edited one was typed by
+    # the person resolving, so it is this process's writer.
+    private def self.write_line!(conn : DB::Connection, row : Pending, text : String,
+                                 spans : String?, typed : Bool) : Nil
+      Blocks.new(conn).set_text(row.block_stable_id, text, spans)
+      line = [{row.block_stable_id, text, spans}]
+      if typed
+        Attribution.process.try { |writer| Attribution.record_lines!(conn, writer, Notes.new_stable_id, line) }
+      else
+        Attribution.record_import!(conn, row.import_id, line)
       end
     end
 

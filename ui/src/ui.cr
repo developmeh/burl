@@ -693,7 +693,11 @@ end
 # no statements at all. Not under `HoldLock`, which seeded the file before
 # taking its lock: a held pool would refuse the seed.
 Burl::UI::ScenarioSeed.apply!(initial_db) unless hold_lock
-app = Burl::UI::App.new(Burl::Notes.new(initial_db.db), initial_db)
+# Plan 411, ID1-NAMES: every body write burl-ui makes names this machine,
+# through each `Notes` handle it opens, the editor's and the bypasses'. The
+# assignment sets the process's writer and hands it to the first handle; it
+# sits inside that call because this file is at its line limit (burl-shape).
+app = Burl::UI::App.new(Burl::Notes.new(initial_db.db, writer: Burl::Attribution.process = Burl::Attribution.person("ui")), initial_db)
 # The Serve panel's list asks the network only outside the render
 # harness: a golden cannot hold a network, so a scenario draws a fake.
 app.discovery_live = harness_run.nil?

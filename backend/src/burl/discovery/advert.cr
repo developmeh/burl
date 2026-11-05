@@ -1,3 +1,4 @@
+require "./machine"
 require "./name"
 require "./message"
 require "./listing"
@@ -150,8 +151,7 @@ module Burl
                        port : UInt16, address : String) : Advert
         suffix = Listing.suffix(fingerprint)
         raise Refused.new("#{fingerprint.inspect} is not a SHA256 fingerprint") unless suffix && fingerprint.matches?(FINGERPRINT)
-        machine = hostname.partition('.').first
-        raise Refused.new("#{hostname.inspect} has no first label to advertise") if machine.empty?
+        machine = Machine.name(hostname) || raise Refused.new("#{hostname.inspect} has no first label to advertise")
         label = "#{notebook} on #{machine}"
         tail = " (#{suffix})"
         new(

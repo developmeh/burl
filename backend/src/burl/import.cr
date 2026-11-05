@@ -2937,6 +2937,10 @@ module Burl
       # merging, whose three sides are therefore not in the store yet:
       # `#queue_block` writes them before it queues one.
       @remapped = Set(String).new
+      # Body lines this drain built from both sides' edits, which neither
+      # side wrote: `#write_blocks` gives each one `client = 'import'` row
+      # (plan 411, ID1-NAMES). A line taken whole keeps its side's rows.
+      @merged_lines = Set(String).new
 
       def initialize(@conn : DB::Connection, @store : Merkle, @source : Source,
                      @device : String, @import_id : String,
@@ -3426,6 +3430,7 @@ module Burl
               kept << mine.copy_with(ordinal: here)
             elsif base && !clauses && (merged = Diff3.merge(base.text, mine.text, theirs.text))
               kept << BlockRow.new(mine.stable_id, here, merged, nil)
+              @merged_lines << mine.stable_id if set == GUIDANCE_SET_BODY
             else
               queue_block(sid, mine.stable_id, base, mine, theirs, set)
               kept << mine.copy_with(ordinal: here)
@@ -3876,6 +3881,15 @@ module Burl
       # block that moved between two rewritten notes would collide with
       # its old row if inserts started before every delete had run — the
       # trap `Checkout.apply!` documents, met here for the same reason.
+      # The lines this drain merged from both sides, as one
+      # `Attribution.record_import!` write.
+      private def attribute_merged_lines : Nil
+        merged = @rewrites.values.flatten.compact_map do |row|
+          {row.stable_id, row.text, row.rich_spans} if @merged_lines.includes?(row.stable_id)
+        end
+        Attribution.record_import!(@conn, @import_id, merged)
+      end
+
       private def write_blocks : Nil
         @rewrites.each_key do |sid|
           next unless id = @ids[sid]?
@@ -3890,6 +3904,7 @@ module Burl
               SQL
           end
         end
+        attribute_merged_lines
         # #525: the same two phases over the other set, and a
         # separate pair of loops rather than one interleaved with the
         # blocks above -- `guidance_blocks.stable_id` is UNIQUE file-wide
