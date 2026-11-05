@@ -2065,8 +2065,12 @@ module Burl
     # An ordinary write from the file's point of view, exactly as
     # `#revert_to!` is: the autosave/save cycle owns the WAL and the
     # lean tail afterwards.
-    def import_from!(source_path : String) : Import::Result
-      Import.apply!(self, source_path)
+    #
+    # `origin` names the machine a carried shortcut points into (ADR-0055):
+    # a pull passes the host it fetched from, and without it the drain
+    # uses the copy's file name.
+    def import_from!(source_path : String, origin : String? = nil) : Import::Result
+      Import.apply!(self, source_path, origin: origin)
     end
 
     # What `#import_from!` *would* do, having done none of it (#149).

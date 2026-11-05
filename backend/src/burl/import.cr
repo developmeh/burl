@@ -383,7 +383,9 @@ module Burl
       base_name : String? = nil,
       base_kind : String? = nil,
       base_created_at : String? = nil,
-      fork : ForkSummary? = nil do
+      fork : ForkSummary? = nil,
+      attachment_count : Int32 = 0,
+      attachment_bytes : Int64 = 0_i64 do
       # Nothing would queue. Deliberately not "nothing would change":
       # most drains change a great deal and ask nothing, which is the
       # answer somebody hovering over the menu item wants.
@@ -404,7 +406,16 @@ module Burl
       # "Nothing would change" and "nothing is worth saying" are not the
       # same claim, and this is the one place they come apart.
       def empty? : Bool
-        notes.empty? && blocks.empty? && conflict_count.zero?
+        notes.empty? && blocks.empty? && conflict_count.zero? && attachment_count.zero?
+      end
+
+      # The preview's count line (ADR-0055 ruling 5), `3 attachments,
+      # 12 MB`, or nil when the drain changes none. The UI draws it and the
+      # CLI prints it, so both say the same words.
+      def attachment_line : String?
+        return nil if attachment_count.zero?
+        "#{attachment_count} attachment#{attachment_count == 1 ? "" : "s"}, " \
+        "#{Import.attachment_size(attachment_bytes)}"
       end
     end
 
@@ -463,7 +474,12 @@ module Burl
       # collision and the cycle branch -- are about the note's own
       # fields and cannot be about either block set; only
       # `#queue_block` has a set to pass, and it passes its own.
-      block_set : String = "body"
+      block_set : String = "body",
+      # ADR-0055: `"attachment"` for an attachment row, which reads its
+      # three hashes as note objects whatever `block_stable_id` says, and
+      # the file it is about. Nil on every other row.
+      kind : String? = nil,
+      attachment : String? = nil
 
     # One note's hashed fields as a row, for the dry run's before/after
     # comparison. `Merkle::NoteObject`'s field set minus the child and
@@ -507,7 +523,9 @@ module Burl
       annotations : Hash(String, Array(Annotations::Annotation)) = Hash(String, Array(Annotations::Annotation)).new,
       # Plan 411 ID1-SCHEMA: theirs' rows in v32's identity tables, which
       # `.union_identity!` adds to home's.
-      identity : IdentityRows = IdentityRows.new
+      identity : IdentityRows = IdentityRows.new,
+      # ADR-0055: theirs' attachments, keyed by note stable id.
+      attachments : Hash(String, Array(AttachmentRow)) = Hash(String, Array(AttachmentRow)).new
 
     # Each identity table's column names, with theirs' rows in that order.
     alias IdentityRows = Hash(String, {Array(String), Array(Array(DB::Any))})
@@ -520,6 +538,9 @@ module Burl
     # (#525): it is block-structured, so it merges as blocks. A field
     # reaching `#field_of` that is not a scalar raises there, which is
     # the backstop for getting this wrong.
+    #
+    # `attachments` is absent the same way (ADR-0055): the attachment step
+    # merges them per file, in `import_attachments.cr`.
     SCALAR_FIELDS = %w[parent sort_key title format extension icon rich_spans archived]
 
     # Two copies of one remark agree on everything burl never changes
@@ -638,10 +659,13 @@ module Burl
     # exists precisely to carry an incoming side.
     def self.assert_conflict_kinds!(store : Merkle, note_stable_id : String,
                                     block_stable_id : String, base_hash : String?,
-                                    mine_hash : String?, theirs_hash : String) : Nil
+                                    mine_hash : String?, theirs_hash : String,
+                                    attachment : Bool = false) : Nil
       scalar = block_stable_id == note_stable_id
-      want = scalar ? "note" : "block"
-      shape = if scalar
+      want = scalar || attachment ? "note" : "block"
+      shape = if attachment
+                "an attachment conflict (ADR-0055: its three hashes are note objects)"
+              elsif scalar
                 "note-scalar (its block_stable_id is its note_stable_id)"
               else
                 "a block conflict (its block_stable_id names a block)"
@@ -671,7 +695,7 @@ module Burl
     # otherwise applies the merge in one transaction and reports what it
     # did.
     def self.apply!(db : Database, source_path : String,
-                    device : String = DeviceId.current) : Result
+                    device : String = DeviceId.current, origin : String? = nil) : Result
       # Plan 285 (lane-busywrites; the audit, note 404): several windows
       # that must not be cut off part way, so this waits for the lock even
       # inside a caller's refuse-at-once scope (the UI's frame).
@@ -709,32 +733,43 @@ module Burl
           # `.prepare` reached `.read_source`, which asks them before its
           # adoption, the drain's first write (plan 285, UNKNOWNSCHEMA).
           db.db.using_connection do |conn|
-            conn.exec "BEGIN IMMEDIATE"
-            begin
-              store = Merkle.new(conn)
-              require_base!(conn, base)
+            with_theirs(conn, prepared.scratch) do
+              conn.exec "BEGIN IMMEDIATE"
+              begin
+                store = Merkle.new(conn)
+                require_base!(conn, base)
 
-              home_live = store.root_hash
-              store.retain!("import #{import_id}", home_live)
-              conn.exec(<<-SQL, import_id, source.copy_id, Merkle.bin(base), Merkle.bin(source.theirs_root), Merkle.bin(home_live))
-            INSERT INTO imports (import_id, source_kind, copy_id, fork_root, theirs_root, pre_import_root)
-            VALUES (:import_id, 'copy', :copy_id, :fork_root, :theirs_root, :pre_import_root)
+                home_live = store.root_hash
+                store.retain!("import #{import_id}", home_live)
+                conn.exec(<<-SQL, import_id, source.copy_id, Merkle.bin(base), Merkle.bin(source.theirs_root), Merkle.bin(home_live))
+            INSERT INTO imports (import_id, source_kind, copy_id, fork_root, theirs_root, pre_import_root, carried_attachments)
+            VALUES (:import_id, 'copy', :copy_id, :fork_root, :theirs_root, :pre_import_root, 1)
             SQL
 
-              pass = plan(conn, store, source, base, home_live, device, import_id)
-              titles_before = rename_before(conn, pass)
-              pass.apply!
-              conflicts = pass.conflicts
-              declined = pass.declined_reorders
-              # Before the rebuild, so the merged root this import records
-              # includes the rebound text.
-              rebind_renamed_referrers!(conn, titles_before)
+                pass = plan(conn, store, source, base, home_live, device, import_id)
+                pass.attachment_origin = origin || File.basename(source_path, ".burl")
+                settled = mark_skips(conn, store, pass, source, import_id, home_live)
+                titles_before = rename_before(conn, pass)
+                pass.apply!
+                unless pass.skipped.empty?
+                  conn.exec "UPDATE imports SET skipped_attachments = :skipped WHERE import_id = :id",
+                    pass.skipped.to_json, import_id
+                end
+                settled.each do |old, keys|
+                  conn.exec "UPDATE imports SET skipped_attachments = :skipped WHERE import_id = :id",
+                    keys.to_json, old
+                end
+                conflicts = pass.conflicts
+                declined = pass.declined_reorders
+                # Before the rebuild, so the merged root this import records
+                # includes the rebound text.
+                rebind_renamed_referrers!(conn, titles_before)
 
-              merged_root = store.rebuild!
-              # `state` by `Migrate.to_v31`'s rule (ADR-0054; Paul, REVIEW 1070
-              # Q2): open while a row this drain queued is unanswered. Nothing
-              # closes it yet when the last row is answered; MR-HOLD does.
-              conn.exec(<<-SQL, Merkle.bin(merged_root), import_id)
+                merged_root = store.rebuild!
+                # `state` by `Migrate.to_v31`'s rule (ADR-0054; Paul, REVIEW 1070
+                # Q2): open while a row this drain queued is unanswered. Nothing
+                # closes it yet when the last row is answered; MR-HOLD does.
+                conn.exec(<<-SQL, Merkle.bin(merged_root), import_id)
             UPDATE imports SET merged_root = :merged_root, finished_at = #{NOW_SQL},
                    state = CASE WHEN EXISTS (SELECT 1 FROM merge_conflicts m
                                               WHERE m.import_id = imports.import_id AND m.resolved_at IS NULL)
@@ -742,149 +777,150 @@ module Burl
             WHERE import_id = :import_id
             SQL
 
-              # The pin advance — to theirs' drained root, never the merged
-              # root; the module comment carries the argument. A conflicted
-              # import additionally pins base and theirs under its own name,
-              # so both whole trees survive this pin moving again on the next
-              # drain — which is what `Checkout.unwind_imports` needs. It is
-              # *not* what keeps a queued row's three hashes resolvable: the
-              # unresolved row is its own GC root (#361), which is the only
-              # phrasing that also covers mine.
-              #
-              # **Every drain leaves exactly one consumed record, and it is
-              # never one of those two (#375).** For a stamped copy that
-              # record is `fork:<copy_id>`; for a discovered one it is
-              # `import:<id>:consumed`, below. The two conflict pins are a
-              # different lifetime with a different retirer — the table in
-              # `Conflicts.retire_pins_if_drained` is the whole list.
-              if copy_id = source.copy_id
-                # Moving `fork:` on leaves the tree the copy was written as
-                # rooted by nothing. A fork identifies its folder by that
-                # tree on every later drain (`.fork_shape`), so it is kept
-                # under its own name, here at its first drain, whichever
-                # burl wrote the fork. Only a fork: a Save As copy's tree
-                # is the whole notebook, and pinning it would keep that
-                # much history alive for nothing. The cost: the fork's tree
-                # stays reachable until `forget`, and `forget` itself fails
-                # on a drained copy today (BUG FORGETFK, plan 280), so for
-                # now the pin is held until that is fixed.
-                if pass.shape.forked && (written = original_tree(store, conn, copy_id)) &&
-                   store.root_hash_named("fork-written:#{copy_id}").nil?
-                  store.pin!("fork-written:#{copy_id}", written)
-                end
-                store.pin!("fork:#{copy_id}", source.theirs_root)
-              else
-                # A discovered source has no id, so `published_copies` has
-                # nowhere to record what was consumed — the tree has to be
-                # the key instead (#195). This pin is that record: it names
-                # theirs' drained root here, which makes it a root both files
-                # name, so the next discovery over the same bytes finds it,
-                # and `.prepare` answers `nothing_to_do` rather than
-                # replaying the merge. It is also what keeps that tree alive
-                # to be found.
+                # The pin advance — to theirs' drained root, never the merged
+                # root; the module comment carries the argument. A conflicted
+                # import additionally pins base and theirs under its own name,
+                # so both whole trees survive this pin moving again on the next
+                # drain — which is what `Checkout.unwind_imports` needs. It is
+                # *not* what keeps a queued row's three hashes resolvable: the
+                # unresolved row is its own GC root (#361), which is the only
+                # phrasing that also covers mine.
                 #
-                # **Its own name, and #375 is why it is no longer
-                # `import:<id>:theirs`.** Sharing that name was the original
-                # choice and the argument for it was about revert:
-                # `Checkout.unwind_imports` already deletes it, and a
-                # reverted discovered import has to become re-drainable
-                # exactly the way a stamped one does. That was right about
-                # revert and silent about the *other* retirement.
-                # `Conflicts.retire_pins_if_drained` drops
-                # `import:<id>:theirs` the moment the last row of this import
-                # resolves — so a discovered source whose drain queued
-                # anything lost this record as soon as somebody answered the
-                # question, and the next drain of the same bytes fell back to
-                # the fork point and asked it again. One name cannot carry a
-                # conflict lifetime and a consumption lifetime; this is the
-                # second name, and `unwind_imports` deletes it alongside the
-                # other two, which is what keeps the revert argument true.
-                #
-                # **And it advances rather than accumulating (#392).** A
-                # pinned root is a GC root (#361), so a record per drain is
-                # a *retained tree* per drain -- a `cp` workflow draining
-                # the same file daily accretes one tree a day and
-                # `Database#compact!` quietly stops being able to reclaim
-                # anything they reach. The obvious lever is to retire this
-                # pin eagerly, and it is exactly #375: delete the name and
-                # the next drain replays a merge it already did.
-                #
-                # The way out is that a discovered source **does** have an
-                # identity, derived rather than stamped: the tree it was
-                # last drained at. That is what `.discover_base` just
-                # resolved `base` to, on the same "a tree both files name"
-                # test that makes a base honest at all -- so if `base` is
-                # itself a consumed record, it is *this source's* previous
-                # one, and the pin written above supersedes it. Deleting it
-                # here is not eager retirement: the fact it stated is still
-                # recorded, one tree further along, by the row that replaced
-                # it. Nothing is retired at the moment of consumption, which
-                # is the property #375 needs.
-                #
-                # One record per source rather than one per drain, on the
-                # same terms `fork:<copy_id>` already carries for a stamped
-                # lineage -- including the cost, which is the same cost:
-                # a `cp` sibling left behind at the superseded tree drains
-                # from an older base when it comes back. That was accepted
-                # for stamped lineages when the fork pin was made to advance
-                # (this ADR's #218/#224 amendments) and it is accepted here
-                # for the same reason, by Paul 2026-09-08.
-                #
-                # `name <> :self` cannot fire -- `.prepare` returns
-                # `nothing_to_do` when `theirs_root == base`, so the pin
-                # just written never names `base` -- and is there because a
-                # statement that deletes the row it just wrote would be a
-                # very quiet bug.
-                store.pin!("import:#{import_id}:consumed", source.theirs_root)
-                conn.exec(<<-SQL, Merkle.bin(base), "import:#{import_id}:consumed")
+                # **Every drain leaves exactly one consumed record, and it is
+                # never one of those two (#375).** For a stamped copy that
+                # record is `fork:<copy_id>`; for a discovered one it is
+                # `import:<id>:consumed`, below. The two conflict pins are a
+                # different lifetime with a different retirer — the table in
+                # `Conflicts.retire_pins_if_drained` is the whole list.
+                if copy_id = source.copy_id
+                  # Moving `fork:` on leaves the tree the copy was written as
+                  # rooted by nothing. A fork identifies its folder by that
+                  # tree on every later drain (`.fork_shape`), so it is kept
+                  # under its own name, here at its first drain, whichever
+                  # burl wrote the fork. Only a fork: a Save As copy's tree
+                  # is the whole notebook, and pinning it would keep that
+                  # much history alive for nothing. The cost: the fork's tree
+                  # stays reachable until `forget`, and `forget` itself fails
+                  # on a drained copy today (BUG FORGETFK, plan 280), so for
+                  # now the pin is held until that is fixed.
+                  if pass.shape.forked && (written = original_tree(store, conn, copy_id)) &&
+                     store.root_hash_named("fork-written:#{copy_id}").nil?
+                    store.pin!("fork-written:#{copy_id}", written)
+                  end
+                  store.pin!("fork:#{copy_id}", source.theirs_root)
+                else
+                  # A discovered source has no id, so `published_copies` has
+                  # nowhere to record what was consumed — the tree has to be
+                  # the key instead (#195). This pin is that record: it names
+                  # theirs' drained root here, which makes it a root both files
+                  # name, so the next discovery over the same bytes finds it,
+                  # and `.prepare` answers `nothing_to_do` rather than
+                  # replaying the merge. It is also what keeps that tree alive
+                  # to be found.
+                  #
+                  # **Its own name, and #375 is why it is no longer
+                  # `import:<id>:theirs`.** Sharing that name was the original
+                  # choice and the argument for it was about revert:
+                  # `Checkout.unwind_imports` already deletes it, and a
+                  # reverted discovered import has to become re-drainable
+                  # exactly the way a stamped one does. That was right about
+                  # revert and silent about the *other* retirement.
+                  # `Conflicts.retire_pins_if_drained` drops
+                  # `import:<id>:theirs` the moment the last row of this import
+                  # resolves — so a discovered source whose drain queued
+                  # anything lost this record as soon as somebody answered the
+                  # question, and the next drain of the same bytes fell back to
+                  # the fork point and asked it again. One name cannot carry a
+                  # conflict lifetime and a consumption lifetime; this is the
+                  # second name, and `unwind_imports` deletes it alongside the
+                  # other two, which is what keeps the revert argument true.
+                  #
+                  # **And it advances rather than accumulating (#392).** A
+                  # pinned root is a GC root (#361), so a record per drain is
+                  # a *retained tree* per drain -- a `cp` workflow draining
+                  # the same file daily accretes one tree a day and
+                  # `Database#compact!` quietly stops being able to reclaim
+                  # anything they reach. The obvious lever is to retire this
+                  # pin eagerly, and it is exactly #375: delete the name and
+                  # the next drain replays a merge it already did.
+                  #
+                  # The way out is that a discovered source **does** have an
+                  # identity, derived rather than stamped: the tree it was
+                  # last drained at. That is what `.discover_base` just
+                  # resolved `base` to, on the same "a tree both files name"
+                  # test that makes a base honest at all -- so if `base` is
+                  # itself a consumed record, it is *this source's* previous
+                  # one, and the pin written above supersedes it. Deleting it
+                  # here is not eager retirement: the fact it stated is still
+                  # recorded, one tree further along, by the row that replaced
+                  # it. Nothing is retired at the moment of consumption, which
+                  # is the property #375 needs.
+                  #
+                  # One record per source rather than one per drain, on the
+                  # same terms `fork:<copy_id>` already carries for a stamped
+                  # lineage -- including the cost, which is the same cost:
+                  # a `cp` sibling left behind at the superseded tree drains
+                  # from an older base when it comes back. That was accepted
+                  # for stamped lineages when the fork pin was made to advance
+                  # (this ADR's #218/#224 amendments) and it is accepted here
+                  # for the same reason, by Paul 2026-09-08.
+                  #
+                  # `name <> :self` cannot fire -- `.prepare` returns
+                  # `nothing_to_do` when `theirs_root == base`, so the pin
+                  # just written never names `base` -- and is there because a
+                  # statement that deletes the row it just wrote would be a
+                  # very quiet bug.
+                  store.pin!("import:#{import_id}:consumed", source.theirs_root)
+                  conn.exec(<<-SQL, Merkle.bin(base), "import:#{import_id}:consumed")
               DELETE FROM merkle_roots
               WHERE name LIKE 'import:%:consumed'
                 AND hash = :base
                 AND name <> :self
               SQL
-              end
-              unless conflicts.empty?
-                store.pin!("import:#{import_id}:base", base)
-                store.pin!("import:#{import_id}:theirs", source.theirs_root)
-              end
-              if copy_id = source.copy_id
-                # `AND is_copy = 0`: the home-side row of the lineage, never
-                # home's record of being somebody else's copy (#219). An
-                # unscoped update here is what let one sibling drain stamp a
-                # copy's own row consumed and sever it from its publisher.
-                conn.exec(<<-SQL, Merkle.bin(source.theirs_root), copy_id)
+                end
+                unless conflicts.empty?
+                  store.pin!("import:#{import_id}:base", base)
+                  store.pin!("import:#{import_id}:theirs", source.theirs_root)
+                end
+                if copy_id = source.copy_id
+                  # `AND is_copy = 0`: the home-side row of the lineage, never
+                  # home's record of being somebody else's copy (#219). An
+                  # unscoped update here is what let one sibling drain stamp a
+                  # copy's own row consumed and sever it from its publisher.
+                  conn.exec(<<-SQL, Merkle.bin(source.theirs_root), copy_id)
               UPDATE published_copies
               SET consumed_at = #{NOW_SQL}, consumed_root = :consumed_root
               WHERE copy_id = :copy_id AND is_copy = 0
               SQL
+                end
+                # Links last, titles all in place first: the ordering ADR-0016
+                # §6 requires of any merge-shaped write, and the same
+                # discipline `Checkout.revert!` follows. Every note rather than
+                # a computed subset: a renamed note changes which *other*
+                # bodies resolve to it, so the honest touched-set is the file.
+                #
+                # **Inside this window, on its connection** (plan 280 (c),
+                # lane-280cd). They used to run after the COMMIT, one window
+                # per note, so a lock refusing one part way left the remaining
+                # notes' links stale. The copy was already consumed by then, so
+                # applying it again found nothing to drain and nothing ever
+                # re-synced them (`reintegration_refusal_spec.cr`: an empty
+                # links table where the bodies said two links). Here a refusal
+                # refuses the whole apply: nothing written, the copy
+                # unconsumed, and applying again succeeds.
+                linker = Notes.new(conn)
+                linker.all(including_views: true).each { |note| linker.sync_links!(note.id, note.body) }
+                conn.exec "COMMIT"
+              rescue ex
+                begin
+                  conn.exec "ROLLBACK"
+                rescue
+                  # A failure that already aborted the transaction leaves
+                  # nothing to roll back; the original exception is the
+                  # interesting one and must not be replaced by this.
+                end
+                raise ex
               end
-              # Links last, titles all in place first: the ordering ADR-0016
-              # §6 requires of any merge-shaped write, and the same
-              # discipline `Checkout.revert!` follows. Every note rather than
-              # a computed subset: a renamed note changes which *other*
-              # bodies resolve to it, so the honest touched-set is the file.
-              #
-              # **Inside this window, on its connection** (plan 280 (c),
-              # lane-280cd). They used to run after the COMMIT, one window
-              # per note, so a lock refusing one part way left the remaining
-              # notes' links stale. The copy was already consumed by then, so
-              # applying it again found nothing to drain and nothing ever
-              # re-synced them (`reintegration_refusal_spec.cr`: an empty
-              # links table where the bodies said two links). Here a refusal
-              # refuses the whole apply: nothing written, the copy
-              # unconsumed, and applying again succeeds.
-              linker = Notes.new(conn)
-              linker.all(including_views: true).each { |note| linker.sync_links!(note.id, note.body) }
-              conn.exec "COMMIT"
-            rescue ex
-              begin
-                conn.exec "ROLLBACK"
-              rescue
-                # A failure that already aborted the transaction leaves
-                # nothing to roll back; the original exception is the
-                # interesting one and must not be replaced by this.
-              end
-              raise ex
             end
           end
 
@@ -911,6 +947,8 @@ module Burl
             reorders_declined: declined.size)
           note_result(span, result)
           result
+        ensure
+          prepared.try { |p| discard_scratch(p.scratch) }
         end
       end
     end
@@ -1069,6 +1107,8 @@ module Burl
       kept = [] of String
       kept_whole = {} of String => String
       after_notes = {} of String => NoteState
+      attachment_count = 0
+      attachment_bytes = 0_i64
 
       import_id = UUID.random.hexstring
 
@@ -1087,32 +1127,36 @@ module Burl
         before_notes = note_snapshot(conn)
         before_blocks = block_snapshot(conn, rewritten)
 
-        conn.exec "BEGIN IMMEDIATE"
-        begin
-          # The `imports` row, on a mirror that will never be read
-          # again. Not bookkeeping this could skip: `merge_conflicts`
-          # holds a foreign key to it, so a drain that queues anything
-          # needs its import to exist first, and skipping the row here
-          # would make the dry run fail on exactly the drains it is
-          # most needed for. Everything else the real apply writes
-          # around the pass — the retained history root, the pin
-          # advance, the rebuild, the consumed records — is left out,
-          # because none of it changes what the pass does.
-          conn.exec(<<-SQL, import_id, source.copy_id, Merkle.bin(prepared.base), Merkle.bin(source.theirs_root), Merkle.bin(home_live))
+        pass.attachment_origin = File.basename(source_path, ".burl")
+        with_theirs(conn, prepared.scratch) do
+          mark_skips(conn, store, pass, source, import_id, home_live)
+          conn.exec "BEGIN IMMEDIATE"
+          begin
+            # The `imports` row, on a mirror that will never be read
+            # again. Not bookkeeping this could skip: `merge_conflicts`
+            # holds a foreign key to it, so a drain that queues anything
+            # needs its import to exist first, and skipping the row here
+            # would make the dry run fail on exactly the drains it is
+            # most needed for. Everything else the real apply writes
+            # around the pass — the retained history root, the pin
+            # advance, the rebuild, the consumed records — is left out,
+            # because none of it changes what the pass does.
+            conn.exec(<<-SQL, import_id, source.copy_id, Merkle.bin(prepared.base), Merkle.bin(source.theirs_root), Merkle.bin(home_live))
             INSERT INTO imports (import_id, source_kind, copy_id, fork_root, theirs_root, pre_import_root)
             VALUES (:import_id, 'copy', :copy_id, :fork_root, :theirs_root, :pre_import_root)
             SQL
-          pass.apply!
-          conn.exec "COMMIT"
-        rescue ex
-          begin
-            conn.exec "ROLLBACK"
-          rescue
-            # Same reasoning as `.apply!`'s: an already-aborted
-            # transaction has nothing to roll back and the original
-            # exception is the one worth raising.
+            pass.apply!
+            conn.exec "COMMIT"
+          rescue ex
+            begin
+              conn.exec "ROLLBACK"
+            rescue
+              # Same reasoning as `.apply!`'s: an already-aborted
+              # transaction has nothing to roll back and the original
+              # exception is the one worth raising.
+            end
+            raise ex
           end
-          raise ex
         end
 
         after_notes = note_snapshot(conn)
@@ -1123,6 +1167,8 @@ module Burl
         declined = pass.declined_reorders
         kept = pass.kept_linked
         kept_whole = pass.kept_whole
+        attachment_count = pass.attachment_count
+        attachment_bytes = pass.attachment_bytes
       end
 
       # A linked note the fork deleted that stays at home (plan 412 F2b),
@@ -1170,7 +1216,10 @@ module Burl
         nothing_to_do: false, detail: nil,
         notes: notes, blocks: blocks, conflict_count: conflicts.size,
         base_name: chosen.try(&.name), base_kind: chosen.try(&.kind),
-        base_created_at: chosen.try(&.created_at), fork: fork)
+        base_created_at: chosen.try(&.created_at), fork: fork,
+        attachment_count: attachment_count, attachment_bytes: attachment_bytes)
+    ensure
+      prepared.try { |p| discard_scratch(p.scratch) }
     end
 
     # The base a drain **would** pick, computed from a *list* of the other
@@ -1275,10 +1324,16 @@ module Burl
     # `db` is the home database for `.apply!` and a mirror of it for
     # `.report`, which is why every gate here asks the database and none
     # of them asks the path.
+    #
+    # `scratch` is the copy `.read_source` read, kept until the caller is
+    # done with it (ADR-0055): the attachment step copies theirs' bytes out
+    # of it inside the apply's window. The caller deletes it with
+    # `.discard_scratch`, on every path.
     record Prepared,
       source : Source,
       base : String,
-      consumed_detail : String?
+      consumed_detail : String?,
+      scratch : String
 
     private def self.prepare(db : Database, source_path : String) : Prepared
       scratch = File.tempname("burl-import", ".burl")
@@ -1286,14 +1341,19 @@ module Burl
         begin
           File.copy(source_path, scratch)
           read_source(db, scratch)
-        ensure
-          {scratch, "#{scratch}-wal", "#{scratch}-shm"}.each do |leftover|
-            File.delete(leftover) if File.exists?(leftover)
-          end
+        rescue ex
+          discard_scratch(scratch)
+          raise ex
         end
 
       if copy_id = source.copy_id
-        base = stamped_base(db, source_path, source, copy_id)
+        base =
+          begin
+            stamped_base(db, source_path, source, copy_id)
+          rescue ex
+            discard_scratch(scratch)
+            raise ex
+          end
       else
         # Discovered in `.read_source`, before adoption and from root
         # hashes alone. Nothing else is asked of it here: the stamped
@@ -1313,10 +1373,53 @@ module Burl
         # about. `nothing_to_do` is not a refusal: the import ran and
         # correctly found nothing to move, which is a success, and the
         # UI draws it as one (`App#preview_copy!`).
-        return Prepared.new(source, base, "import successful, no changes")
+        return Prepared.new(source, base, "import successful, no changes", scratch)
       end
 
-      Prepared.new(source, base, nil)
+      Prepared.new(source, base, nil, scratch)
+    end
+
+    def self.discard_scratch(scratch : String) : Nil
+      {scratch, "#{scratch}-wal", "#{scratch}-shm", "#{scratch}-journal"}.each do |leftover|
+        File.delete(leftover) if File.exists?(leftover)
+      end
+    end
+
+    # What the attachment step needs to know about the drains before
+    # ADR-0055 (answer 3): the attachments they skipped, from the latest
+    # record on each side and, for an old drain not yet settled, read off
+    # the tree it consumed. Returns each of home's old drains read here
+    # with its set, for the caller to record on it, which settles it
+    # before a later drain moves the pin that holds its tree. Theirs'
+    # scratch is attached.
+    private def self.mark_skips(conn : DB::Connection, store : Merkle, pass : Pass, source : Source,
+                                import_id : String, home_root : String) : Hash(String, Array(SkipKey))
+      kept = Set(SkipKey).new
+      %w[main theirs].each { |schema| kept.concat(recorded_skips(conn, schema, import_id)) }
+      settled = {} of String => Array(SkipKey)
+      mine_rows = attachment_rows(conn, "main")
+      unsettled_old_drains(conn, "main", import_id).each do |id, consumed|
+        keys = skipped_by(store, consumed, home_root, mine_rows) || next
+        settled[id] = keys
+        kept.concat(keys)
+      end
+      unsettled_old_drains(conn, "theirs", import_id).each do |_, consumed|
+        skipped_by(store, consumed, source.theirs_root, source.attachments).try { |keys| kept.concat(keys) }
+      end
+      pass.kept_skipped = kept
+      settled
+    end
+
+    # Theirs' scratch attached as `theirs` for the length of the block, so
+    # the attachment step can copy rows out of it. Outside any transaction,
+    # because SQLite refuses to ATTACH inside one.
+    private def self.with_theirs(conn : DB::Connection, scratch : String, &)
+      conn.exec "ATTACH DATABASE ? AS theirs", scratch
+      begin
+        yield
+      ensure
+        conn.exec "DETACH theirs"
+      end
     end
 
     # The stamped half of `.prepare`: home's own record of the fork, and
@@ -2136,6 +2239,11 @@ module Burl
             "SELECT hash FROM theirs.merkle_roots WHERE name = :name",
             "fork:#{copy_id}", as: Bytes?)) : nil
 
+          # ADR-0055: an unreadable `skipped_attachments` record refuses the
+          # drain here, before the adoption below writes a byte
+          # (burl-coordinator, 2026-11-04).
+          %w[main theirs].each { |schema| Import.recorded_skips(conn, schema, "") }
+
           validate_adoption!(conn, theirs_root)
 
           # Adoption: the whole reason the rest of the engine runs in
@@ -2250,7 +2358,7 @@ module Burl
           end
 
           Source.new(copy_id, claimed, theirs_root, pin, notes, blocks, discovered, guidance,
-            annotations, read_identity(conn))
+            annotations, read_identity(conn), Import.attachment_rows(conn, "theirs"))
         ensure
           conn.exec "DETACH theirs"
         end
@@ -3025,6 +3133,7 @@ module Burl
           # caught this being forgotten.
           next if field == "guidance"
           next if field == "annotations"
+          next if field == "attachments"
           fields[field] = field_of(theirs_obj, field)
         end
         @rewrites[sid] = theirs_rows(sid) if change.fields.includes?("body")
@@ -3032,6 +3141,7 @@ module Burl
         # wholesale -- the body's `#theirs_rows` case for its reason.
         @guidance_rewrites[sid] = theirs_guidance_rows(sid) if change.fields.includes?("guidance") && guidance_writable?(sid)
         plan_annotations(sid, change.base) if change.fields.includes?("annotations")
+        plan_attachments(sid, change.base, theirs_obj) if change.fields.includes?("attachments")
       end
 
       # A placement home never made: a fork whose *Linked from home*
@@ -3145,6 +3255,10 @@ module Burl
         # ADR-0052, above the early `return` for guidance's reason.
         if base_obj.nil? || base_obj.annotations != theirs_obj.annotations
           plan_annotations(sid, base_obj)
+        end
+
+        if base_obj.nil? || base_obj.attached != theirs_obj.attached
+          plan_attachments(sid, base_obj, theirs_obj)
         end
 
         theirs_body = base_obj.nil? || base_obj.blocks != theirs_obj.blocks
@@ -3554,11 +3668,12 @@ module Burl
       # mistake is invisible where it is made.
       private def queue(note_sid : String, key_sid : String, base_hash : String?,
                         mine_hash : String?, theirs_hash : String,
-                        preview : String, set : String = GUIDANCE_SET_BODY) : Nil
+                        preview : String, set : String = GUIDANCE_SET_BODY,
+                        kind : String? = nil, attachment : String? = nil) : Nil
         Import.assert_conflict_kinds!(@store, note_sid, key_sid, base_hash,
-          mine_hash, theirs_hash)
+          mine_hash, theirs_hash, attachment: !attachment.nil?)
         conflicts << Conflict.new(note_sid, key_sid, base_hash, mine_hash,
-          theirs_hash, preview, set)
+          theirs_hash, preview, set, kind, attachment)
       end
 
       # ----------------------------------------------------------------
@@ -3577,6 +3692,7 @@ module Burl
         settle_archive(survivors)
         write_blocks
         write_annotations
+        write_attachments
         insert_conflicts
         Import.union_identity!(@conn, @source.identity)
       end
@@ -3631,6 +3747,9 @@ module Burl
         # ADR-0052, the same argument: a note arriving whole arrives with
         # its margin.
         @annotation_notes[sid] ||= {} of String => String
+        # A note that arrives brings all of theirs' attachments: there is no
+        # home side for them to merge with.
+        @attachment_notes[sid] = {nil, nil}
         id
       end
 
@@ -3869,14 +3988,14 @@ module Burl
         sql = <<-SQL
           INSERT OR IGNORE INTO merge_conflicts
             (import_id, note_stable_id, block_stable_id, base_hash, mine_hash, theirs_hash,
-             block_set)
+             block_set, kind, attachment)
           VALUES (:import_id, :note_stable_id, :block_stable_id, :base_hash, :mine_hash, :theirs_hash,
-                  :block_set)
+                  :block_set, :kind, :attachment)
           SQL
         conflicts.each do |conflict|
           @conn.exec(sql, @import_id, conflict.note_stable_id, conflict.block_stable_id,
             Merkle.bin?(conflict.base_hash), Merkle.bin?(conflict.mine_hash),
-            Merkle.bin(conflict.theirs_hash), conflict.block_set)
+            Merkle.bin(conflict.theirs_hash), conflict.block_set, conflict.kind, conflict.attachment)
         end
       end
 

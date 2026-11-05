@@ -276,7 +276,14 @@ module Burl
     # tables of statements -- who wrote a line, the keys, alias
     # certificates, cross-signatures and signed roots. Outside the hash
     # and altering nothing, so no rehash. See `#to_v32`.
-    CURRENT_VERSION = 32
+    #
+    # **33 is ADR-0055, a drain that carries attachments** (plan 280,
+    # #588). `merge_conflicts` is rebuilt so `kind` admits `attachment`
+    # and gains the `attachment` column naming the file; `shortcuts` gains
+    # `origin` and `imports` gains `carried_attachments` and
+    # `skipped_attachments`, all by `ALTER`.
+    # Attachments were already hashed, so no rehash. See `#to_v33`.
+    CURRENT_VERSION = 33
 
     V1_INSERT = <<-SQL
       INSERT INTO notes_new
@@ -699,6 +706,11 @@ module Burl
               # v32 (plan 411 ID1-SCHEMA): the identity tables. New tables
               # only, none hashed, so anywhere relative to the rehash.
               migrated = true if step(span, "v32") { to_v32(conn) }
+              # v33 (ADR-0055): attachment conflicts, a carried shortcut's
+              # origin and an import's attachment mark. After v31, whose
+              # rebuild of `merge_conflicts` this one supersedes; nothing
+              # here is hashed, so anywhere relative to the rehash.
+              migrated = true if step(span, "v33") { to_v33(conn) }
               # The `burl-note-v2` -> `burl-note-v3` rehash (ticket #169),
               # and **it has no version number at all** -- not even a
               # skipped one. See `#live_tree_current?` for why the tag on
@@ -3870,6 +3882,57 @@ module Burl
       changed
     end
 
+    # ADR-0055: what a drain that carries attachments records. Two columns
+    # by `#to_v31`'s `ALTER` shape and one rebuild by
+    # `.merge_conflicts_by_cell!`'s, each probed on its own. Nothing here
+    # is hashed, so no rehash.
+    private def self.to_v33(conn : DB::Connection) : Bool
+      changed = false
+      if table?(conn, "shortcuts") && !column?(conn, "shortcuts", "origin")
+        conn.exec "ALTER TABLE shortcuts ADD COLUMN origin TEXT"
+        changed = true
+      end
+      if table?(conn, "imports") && !column?(conn, "imports", "carried_attachments")
+        # Every existing drain gets 0, which is the point: none of them
+        # carried an attachment, so every tree they consumed is blind.
+        conn.exec "ALTER TABLE imports ADD COLUMN carried_attachments INTEGER NOT NULL DEFAULT 0 " \
+                  "CHECK (carried_attachments IN (0, 1))"
+        changed = true
+      end
+      if table?(conn, "imports") && !column?(conn, "imports", "skipped_attachments")
+        conn.exec "ALTER TABLE imports ADD COLUMN skipped_attachments TEXT"
+        changed = true
+      end
+      changed = true if merge_conflicts_with_attachments!(conn)
+      changed
+    end
+
+    # `merge_conflicts` rebuilt for the `kind` its CHECK has to admit,
+    # which `ALTER` cannot widen. `.merge_conflicts_by_cell!`'s shape, with
+    # every column it kept.
+    private def self.merge_conflicts_with_attachments!(conn : DB::Connection) : Bool
+      return false unless table?(conn, "merge_conflicts")
+      return false if column?(conn, "merge_conflicts", "attachment")
+      conn.exec MERGE_CONFLICTS_V33.sub("CREATE TABLE merge_conflicts (", "CREATE TABLE merge_conflicts_new (")
+      conn.exec <<-SQL
+        INSERT INTO merge_conflicts_new
+            (id, import_id, note_stable_id, block_stable_id, base_hash, mine_hash, theirs_hash,
+             resolved_at, resolution, created_at, block_set, cell, kind, decided_by, undo_root)
+        SELECT id, import_id, note_stable_id, block_stable_id, base_hash, mine_hash, theirs_hash,
+               resolved_at, resolution, created_at, block_set, cell, kind, decided_by, undo_root
+          FROM merge_conflicts
+        SQL
+      conn.exec "DROP TABLE merge_conflicts"
+      conn.exec "PRAGMA legacy_alter_table = ON"
+      begin
+        conn.exec "ALTER TABLE merge_conflicts_new RENAME TO merge_conflicts"
+      ensure
+        conn.exec "PRAGMA legacy_alter_table = OFF"
+      end
+      conn.exec MERGE_CONFLICTS_ONE_PER_CELL
+      true
+    end
+
     ATTRIBUTION_WRITES_ONE_STATEMENT = <<-SQL
       CREATE UNIQUE INDEX attribution_writes_one_statement
           ON attribution_writes (write_id, author, client, host, IFNULL(key_fingerprint, ''), IFNULL(signature, x''))
@@ -3996,6 +4059,28 @@ module Burl
           kind            TEXT CHECK (kind IN ('order', 'delete', 'archived_edit')),
           decided_by      TEXT CHECK (decided_by IN ('person', 'agent', 'sender_wins', 'home_wins', 'primary')),
           undo_root       TEXT
+      ) STRICT
+      SQL
+
+    # :ditto:, for `#to_v33`.
+    MERGE_CONFLICTS_V33 = <<-SQL
+      CREATE TABLE merge_conflicts (
+          id              INTEGER PRIMARY KEY,
+          import_id       TEXT NOT NULL REFERENCES imports(import_id) ON DELETE CASCADE,
+          note_stable_id  TEXT NOT NULL,
+          block_stable_id TEXT NOT NULL,
+          base_hash       BLOB,
+          mine_hash       BLOB,
+          theirs_hash     BLOB NOT NULL,
+          resolved_at     TEXT,
+          resolution      TEXT,
+          created_at      TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+          block_set       TEXT NOT NULL DEFAULT 'body' CHECK (block_set IN ('body', 'guidance')),
+          cell            INTEGER CHECK (cell >= 0),
+          kind            TEXT CHECK (kind IN ('order', 'delete', 'archived_edit', 'attachment')),
+          decided_by      TEXT CHECK (decided_by IN ('person', 'agent', 'sender_wins', 'home_wins', 'primary')),
+          undo_root       TEXT,
+          attachment      TEXT
       ) STRICT
       SQL
 

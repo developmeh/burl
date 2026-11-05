@@ -305,33 +305,15 @@ module Burl
         # note whose margin moved on one side must not diff into nothing.
         # `Import::Pass#plan_annotations` does the descent.
         fields << "annotations" if base.annotations != other.annotations
-        # ## Attachments are hashed and deliberately not listed (#60)
-        #
-        # The paragraph above says a field entering the hash and not
-        # entering this list is the one way to make the tree right and
-        # the merge wrong. Attachments joined the hash with
-        # `burl-note-v4` and are **not** here, so that warning is being
-        # read and overruled rather than missed.
-        #
-        # What it warns about is a change diffed into nothing and
-        # silently not merged. That is precisely what ADR-0042 chose:
-        # *"It does not make attachments sync. Nothing here drains an
-        # attachment. It makes the difference visible, which is the
-        # prerequisite."* Listing them would put a field into
-        # `Change#fields` that `Pass#take_theirs` would hand to
-        # `field_of`, which raises on anything outside
-        # `Import::SCALAR_FIELDS` -- so naming it here means teaching
-        # the apply path to carry bytes, which is the separate work.
-        #
-        # Measured rather than assumed, on two copies differing only by
-        # one `sqlar` row: `Import.report` answers `nothing_to_do =
-        # false`, so the difference **is** visible to a person deciding
-        # whether to drain; the drain then carries no attachment and
-        # queues no conflict. Visible and not carried, which is the
-        # decision.
-        #
-        # The day attachments do travel, this list is the first thing
-        # that has to grow, and `Import::SCALAR_FIELDS` the second.
+        # ADR-0055, listed for guidance's reason now that attachments
+        # travel. ADR-0042 hashed them and left them off this list on
+        # purpose, so a difference was visible and not carried; listing
+        # them is what carries it. Compared as the whole `Attached`
+        # value, which is the three sorted lists the hash covers.
+        # `Import::Pass#plan_attachments` does the descent, and
+        # `Import::SCALAR_FIELDS` stays as it is: no attachment is a
+        # scalar.
+        fields << "attachments" if base.attached != other.attached
         fields
       end
     end

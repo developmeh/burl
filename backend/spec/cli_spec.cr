@@ -444,6 +444,40 @@ describe Burl::CLI do
       buffer.to_s.should_not contain("copy \n")
     end
 
+    # ADR-0055 ruling 5: the CLI's preview is a preview too, so it prints
+    # the count line the UI draws, under the counts, and none at zero.
+    it "prints the attachment line under the counts, and none when nothing moves" do
+      report = Burl::Import::Report.new(
+        copy_id: nil, base_root: "a" * 64, theirs_root: "b" * 64,
+        nothing_to_do: false, detail: nil,
+        notes: [Burl::Import::NoteChange.new("n1", "Written on the road", "created")],
+        blocks: [] of Burl::Import::BlockChange,
+        conflict_count: 0, attachment_count: 3, attachment_bytes: 12_i64 * 1024 * 1024)
+      buffer = IO::Memory.new
+      Burl::CLI.render_report(report, "home.burl", "copy.burl", buffer)
+      buffer.to_s.should contain("1 note change(s), 0 block change(s), 0 conflict(s)\n" \
+                                 "3 attachments, 12 MB\nnothing was written")
+
+      none = IO::Memory.new
+      Burl::CLI.render_report(report.copy_with(attachment_count: 0, attachment_bytes: 0_i64),
+        "home.burl", "copy.burl", none)
+      none.to_s.should_not contain("attachment")
+    end
+
+    # An attachment-only drain is not empty, so it reaches the counts
+    # rather than "nothing would change".
+    it "prints the attachment line for a drain that changes only an attachment" do
+      report = Burl::Import::Report.new(
+        copy_id: nil, base_root: "a" * 64, theirs_root: "b" * 64,
+        nothing_to_do: false, detail: nil,
+        notes: [] of Burl::Import::NoteChange, blocks: [] of Burl::Import::BlockChange,
+        conflict_count: 0, attachment_count: 1, attachment_bytes: 51_i64)
+      buffer = IO::Memory.new
+      Burl::CLI.render_report(report, "home.burl", "copy.burl", buffer)
+      buffer.to_s.should_not contain("nothing would change")
+      buffer.to_s.should contain("\n1 attachment, 51 B\n")
+    end
+
     it "exits 0 when nothing it found would conflict" do
       report = Burl::Import::Report.new(
         copy_id: "c", base_root: "a" * 64, theirs_root: "b" * 64,

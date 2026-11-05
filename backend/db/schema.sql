@@ -706,12 +706,18 @@ END;
 
 -- ---- shortcuts: a bare filesystem path, no blob (myBase Alt-drag)
 
+-- `origin` (v33, ADR-0055) names the machine a drain carried the shortcut
+-- from, drawn as "on <machine>". NULL on a shortcut attached here. Outside
+-- the hash for `external_path`'s reason: it is about a machine, not the
+-- notebook. Added by `ALTER`, so nullable and declared last.
+
 CREATE TABLE shortcuts (
     id            INTEGER PRIMARY KEY,
     note_id       INTEGER NOT NULL REFERENCES notes(id) ON DELETE CASCADE,
     filename      TEXT NOT NULL,
     external_path TEXT NOT NULL,
-    created_at    TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+    created_at    TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+    origin        TEXT
 ) STRICT;
 
 CREATE INDEX shortcuts_note_id_idx ON shortcuts (note_id);
@@ -1258,6 +1264,18 @@ CREATE TABLE published_copies (
 -- dry run's mirror row, which is never read. Both were added by `ALTER`,
 -- so they are nullable and declared last, where `ALTER TABLE ADD COLUMN`
 -- splices a column.
+--
+-- `carried_attachments` (v33, ADR-0055) is 1 on a drain that carried
+-- attachments. A tree a drain consumed without that mark is an
+-- attachment-blind base: the drain dropped the attachments it listed, so
+-- a later drain from it moves none of them by absence alone. Every row
+-- before v33 is 0, which is the point.
+--
+-- `skipped_attachments` (v33) names, as a JSON array of [note stable id,
+-- filename] pairs, the attachments an older drain skipped that this drain
+-- left on one side only. Only those are protected from a move by absence
+-- (Paul, 2026-11-04, "Narrow it"); every other attachment syncs. NULL
+-- when there are none.
 CREATE TABLE imports (
     import_id       TEXT PRIMARY KEY,
     source_kind     TEXT NOT NULL CHECK (source_kind IN ('copy', 'git')),
@@ -1269,7 +1287,9 @@ CREATE TABLE imports (
     started_at      TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
     finished_at     TEXT,
     state           TEXT CHECK (state IN ('open', 'accepted', 'declined', 'superseded')),
-    superseded_by   TEXT REFERENCES imports(import_id)
+    superseded_by   TEXT REFERENCES imports(import_id),
+    carried_attachments INTEGER NOT NULL DEFAULT 0 CHECK (carried_attachments IN (0, 1)),
+    skipped_attachments TEXT
 ) STRICT;
 
 -- The conflict queue: a conflict never blocks a merge (ADR-0016 §6) --
@@ -1311,6 +1331,10 @@ CREATE TABLE imports (
 -- three. It names only the shapes ADR-0054 adds to the queue: `order`
 -- (lines reordered on both sides), `delete` (a deletion against an edit)
 -- and `archived_edit` (an edit to a note archived at home, #538).
+-- `attachment` (v33, ADR-0055) is both sides changing one attachment, and
+-- the `attachment` column names its file. Its three hashes are note
+-- objects and its `block_stable_id` is derived from the note and the
+-- filename, so `Pending` reads it by `kind`, never by the id rule.
 --
 -- `block_set` names which block set `block_stable_id` belongs to --
 -- `'body'` or `'guidance'` (#525). A guidance line and a body block are
@@ -1360,9 +1384,10 @@ CREATE TABLE merge_conflicts (
     created_at      TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
     block_set       TEXT NOT NULL DEFAULT 'body' CHECK (block_set IN ('body', 'guidance')),
     cell            INTEGER CHECK (cell >= 0),
-    kind            TEXT CHECK (kind IN ('order', 'delete', 'archived_edit')),
+    kind            TEXT CHECK (kind IN ('order', 'delete', 'archived_edit', 'attachment')),
     decided_by      TEXT CHECK (decided_by IN ('person', 'agent', 'sender_wins', 'home_wins', 'primary')),
-    undo_root       TEXT
+    undo_root       TEXT,
+    attachment      TEXT
 ) STRICT;
 
 CREATE UNIQUE INDEX merge_conflicts_one_per_cell
@@ -2203,4 +2228,12 @@ CREATE TRIGGER objects_keep_annotated BEFORE DELETE ON objects
 -- empty. Nothing hashed and no existing table altered, so nothing
 -- rehashes: 29's shape. This line and `Migrate::CURRENT_VERSION` moved in
 -- the same edit as the tables.
-PRAGMA user_version = 32;
+--
+-- **33 is ADR-0055, a drain that carries attachments** (plan 280, #588):
+-- `shortcuts.origin`, `imports.carried_attachments` and
+-- `imports.skipped_attachments` by `ALTER`, and
+-- `merge_conflicts` rebuilt so `kind` admits `attachment`, with the
+-- `attachment` column. Attachments were already hashed, so nothing
+-- rehashes. This line and `Migrate::CURRENT_VERSION` moved in the same
+-- edit as the tables.
+PRAGMA user_version = 33;

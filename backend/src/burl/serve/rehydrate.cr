@@ -40,10 +40,10 @@ module Burl
     #
     # Relatedness answers "may these two files be merged", which is a
     # question about **history**. A re-hydration touches no history: it
-    # writes no root, no `imports` row, no conflict, and -- because
-    # `Merkle#serialize_note` reads no attachment table (ADR-0037's
-    # "stripping is invisible to the merkle store") -- it does not move a
-    # single hash. Requiring a shared root would refuse a host that
+    # writes no root, no `imports` row, no conflict, and it does not move
+    # a single hash. Attachments are hashed (ADR-0042), but by digest and
+    # not by presence, so filling an absent handle changes what is stored
+    # and not what is hashed. Requiring a shared root would refuse a host that
     # holds the bytes but parted before `prune_checkpoints!` got to the
     # tree they parted at, and buy nothing: a *related* host can no more
     # forge a SHA-256 preimage than an unrelated one. The hash is the

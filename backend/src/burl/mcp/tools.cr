@@ -1924,7 +1924,11 @@ module Burl
                        "ancestor to merge from. Reports changed notes (kind: created, deleted, moved, renamed, " \
                        "retitled) and changed blocks (kind: added, removed, merged, conflict), " \
                        "plus clean — true when nothing would conflict — and empty, true when " \
-                       "nothing would change at all. A copy that has not moved since it was last " \
+                       "nothing would change at all. attachment_count is how many attachments the drain " \
+                       "would add, replace, remove or link at home, and attachment_bytes " \
+                       "the size of the bytes that would arrive; a shortcut and a light copy's " \
+                       "absent handle count and bring no bytes. A queued attachment conflict is in " \
+                       "the conflict count, not this one. A copy that has not moved since it was last " \
                        "drained comes back with nothing_to_do true and detail naming the import " \
                        "that consumed it.",
           input_schema: <<-JSON
@@ -1948,7 +1952,10 @@ module Burl
                        "burl's resolver. When scalar is true the row is a note field both sides " \
                        "changed (title, parent, format, icon, sort key) rather than a line of a " \
                        "body, its three texts are rendered field: value lines, and " \
-                       "block_stable_id holds the note's stable id.",
+                       "block_stable_id holds the note's stable id. When attachment is set the " \
+                       "row is a file both sides changed: its three texts name the file and a " \
+                       "short digest, and theirs_present false means the copy did not carry the " \
+                       "bytes, so taking theirs waits for a rehydrate.",
           input_schema: <<-JSON
             {"type":"object",
              "properties":{
