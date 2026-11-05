@@ -359,12 +359,13 @@ describe "#525: guidance as an object hung off a note" do
         row = home.pending_conflicts.first
         row.guidance?.should be_true
 
-        home.db.exec "CREATE TRIGGER inject_rehash_failure BEFORE INSERT ON objects " \
+        # TEMP: a trigger in the file is a schema change the write guard refuses.
+        home.db.exec "CREATE TEMP TRIGGER inject_rehash_failure BEFORE INSERT ON objects " \
                      "BEGIN SELECT RAISE(ABORT, 'injected: the rehash failed'); END"
         expect_raises(Exception, /injected: the rehash failed/) do
           Burl::Conflicts.resolve!(home, row.id, Burl::Conflicts::Resolution::Theirs)
         end
-        home.db.exec "DROP TRIGGER inject_rehash_failure"
+        home.db.exec "DROP TRIGGER temp.inject_rehash_failure"
 
         home.pending_conflicts.map(&.id).should eq([row.id])
         Burl::Guidance.new(home.db).of(note_titled(home, "Alpha").id).find! { |l| l.stable_id == sid }

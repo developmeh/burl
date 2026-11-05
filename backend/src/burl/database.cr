@@ -525,6 +525,20 @@ module Burl
     # Set when the replacement is first seen, until `#save_original!` runs.
     @final_save_owed = false
 
+    # `File.expand_path(path)`, without asking for the working directory
+    # when `path` is already absolute. Crystal's `expand_path` reads
+    # `Dir.current` on every call, even when it does not need it, and
+    # that read raises once the directory the process started in is
+    # deleted. burl-mcp's `#save` span hashed the notebook's absolute
+    # path this way after every commit, so every write answered "Error
+    # getting current directory" while it landed (BUG MCPDEADCWD). The
+    # answer is byte for byte `expand_path`'s, trailing slash included;
+    # a relative path still resolves against the working directory, and
+    # still raises without one.
+    def self.expand_path(path : String) : String
+      File.expand_path(path, Path.new(path).absolute? ? "/" : nil)
+    end
+
     # The device and inode at `path`, or nil if it cannot be `stat`ed.
     def self.file_key(path : String) : {UInt64, UInt64}?
       return nil unless LibC.stat(path, out stat).zero?
@@ -555,7 +569,7 @@ module Burl
     # database, whose path only says where it would be saved.
     def this_file?(path : String) : Bool
       return false if @in_memory
-      return true if File.expand_path(path) == File.expand_path(@path)
+      return true if Database.expand_path(path) == Database.expand_path(@path)
       return false unless key = Database.file_key(path)
       key == Database.file_key(@path)
     end
@@ -2517,7 +2531,7 @@ module Burl
     # still compared for an in-memory database, which `#this_file?`
     # leaves out.
     private def refuse_publishing_onto_self!(path : String) : Nil
-      if this_file?(path) || File.expand_path(path) == File.expand_path(@path)
+      if this_file?(path) || Database.expand_path(path) == Database.expand_path(@path)
         raise ArgumentError.new("#{path} is this database; publish elsewhere")
       end
       return unless Database.held_by_this_process?(path)
@@ -2964,7 +2978,7 @@ module Burl
     # stranded-sidecar reason the two raw-handle helpers below give is a
     # writer's, and does not apply.
     protected def self.tail_of_copy(path : String, & : DB::Database -> T) : T forall T
-      encoded = URI.encode_path(File.expand_path(path))
+      encoded = URI.encode_path(Database.expand_path(path))
       DB.open("sqlite3://#{encoded}?initial_pool_size=1&max_pool_size=1&max_idle_pool_size=1") do |copy|
         copy.exec "PRAGMA query_only = 1"
         yield copy
@@ -3526,7 +3540,7 @@ module Burl
     # `CREATE`. A brand-new notebook's file is made by `.apply_schema`'s own
     # open, which keeps it, before `.create` reaches `.connect`.
     protected def self.pool_on_existing(path : String, params : String, read_only : Bool = false) : DB::Database
-      uri = URI.parse("sqlite3://#{URI.encode_path(File.expand_path(path))}?#{params}")
+      uri = URI.parse("sqlite3://#{URI.encode_path(Database.expand_path(path))}?#{params}")
       query = HTTP::Params.parse(params)
       driver = SQLite3::Driver.new
       options = driver.connection_options(query)

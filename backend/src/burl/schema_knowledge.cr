@@ -80,6 +80,7 @@ module Burl
   module SchemaKnowledge
     @@unknown = {} of UInt64 => Array(String)
     @@from_the_future = {} of UInt64 => Bool
+    @@format = {} of UInt64 => {Int64, Int64}
     @@held_elsewhere = Set(UInt64).new
     @@reference_objects : Set({String, String})? = nil
     @@reference_columns : Hash(String, Set(String))? = nil
@@ -95,7 +96,52 @@ module Burl
       db.using_connection do |conn|
         @@unknown[db.object_id] = unknown_objects(conn)
         @@from_the_future[db.object_id] = Merkle.new(conn).live_tree_from_the_future?
+        @@format[db.object_id] = format_of(conn)
       end
+    end
+
+    # The two cached answers above are taken once, at open, and another
+    # process can change the file under them: v1.70.0 migrated burl.burl
+    # to v32 while a 1.69.1 burl-mcp had it open, and that server kept
+    # writing (BUG MCPFORMATCHECK, plan 284). So `WriteTransaction.open`
+    # calls this on every write, after `BEGIN IMMEDIATE` and on the
+    # connection holding the lock, where nothing can move the file again
+    # before the commit.
+    #
+    # The common case is two PRAGMAs that read the file header, compared
+    # against what open saw. Only when something moved is there more:
+    #
+    # - `user_version` above `Migrate::CURRENT_VERSION` and different
+    #   from open's is a newer burl's migration, and refused. A file that
+    #   *arrived* stamped high is not refused here, because the open does
+    #   not refuse it either (ADR-0025: the number alone is bookkeeping).
+    # - `schema_version` (SQLite's schema cookie, which every DDL moves)
+    #   re-asks the open's own question, `#unknown_objects`, on this
+    #   connection. The incident was this arm: v32 added six tables.
+    #
+    # A refusal leaves the remembered pair alone, so every later write
+    # refuses too. A change that passes is remembered, so a known
+    # migration costs its re-ask once. A tag bump moves neither PRAGMA
+    # and is not caught here; `Merkle#live_tree_from_the_future?` would
+    # catch it, but it reads every note, too much to pay on every write.
+    def self.recheck!(db : DB::Database, conn : DB::Connection) : Nil
+      return unless remembered = @@format[db.object_id]?
+      now = format_of(conn)
+      return if now == remembered
+      user_version, schema_version = now
+      if user_version != remembered[0] && user_version > Migrate::CURRENT_VERSION
+        raise NewerFormatRefused.new(user_version)
+      end
+      if schema_version != remembered[1]
+        unknown = unknown_objects(conn)
+        raise UnknownSchemaRefused.new(unknown) unless unknown.empty?
+      end
+      @@format[db.object_id] = now
+    end
+
+    private def self.format_of(conn : DB::Connection) : {Int64, Int64}
+      {conn.scalar("PRAGMA user_version").as(Int64),
+       conn.scalar("PRAGMA schema_version").as(Int64)}
     end
 
     # Was this file's live tree written by a newer burl than this one?
@@ -142,6 +188,7 @@ module Burl
     def self.forget(db : DB::Database) : Nil
       @@unknown.delete(db.object_id)
       @@from_the_future.delete(db.object_id)
+      @@format.delete(db.object_id)
       @@held_elsewhere.delete(db.object_id)
     end
 

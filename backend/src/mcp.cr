@@ -125,7 +125,10 @@ elsif refusal = resolved.refusal
   STDERR.puts "burl-mcp: tracing not enabled: #{refusal}"
 end
 
-database = Burl::Database.open(path)
+# Absolute now, while the working directory exists: a client may delete
+# the folder it launched this server in, and a relative path would then
+# fail every save after its commit (BUG MCPDEADCWD).
+database = Burl::Database.open(File.expand_path(path))
 
 # #563: this build cannot write to this file, and the path it was
 # launched through may since have become a build that can.

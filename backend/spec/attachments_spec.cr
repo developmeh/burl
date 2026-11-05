@@ -778,7 +778,8 @@ describe "Burl::Attachments#replace" do
       note = Burl::Notes.new(db.db).create(nil, "Root")
       attachments = Burl::Attachments.new(db.db)
       old = attachments.add(note.id, "frame.svg", "<svg>old</svg>".to_slice, "image/svg+xml")
-      db.db.exec "CREATE TRIGGER f4_refuse BEFORE INSERT ON sqlar BEGIN SELECT RAISE(ABORT, 'f4 injected'); END"
+      # TEMP: a trigger in the file is a schema change the write guard refuses.
+      db.db.exec "CREATE TEMP TRIGGER f4_refuse BEFORE INSERT ON sqlar BEGIN SELECT RAISE(ABORT, 'f4 injected'); END"
       raised = false
       begin
         attachments.replace(old, "<svg>new</svg>".to_slice)
@@ -786,7 +787,7 @@ describe "Burl::Attachments#replace" do
         raised = true
         (ex.message || "").should contain("f4 injected")
       end
-      db.db.exec "DROP TRIGGER f4_refuse"
+      db.db.exec "DROP TRIGGER temp.f4_refuse"
       # The fixture fired: the insert really was refused.
       raised.should be_true
       kept = attachments.list(note.id)
