@@ -6,7 +6,28 @@ How to find a note, a line or a task in a burl notebook: jumping to a note by na
 
 ## Jump to a note
 
-Press Ctrl/Cmd+G (menu F10 > **Find**) and type part of a title. Enter opens the highlighted result. Type `#12` to open note 12, or `:40` to jump to line 40 of the open note. Tab cycles the scope chip between `all` (full text), `.re` (regular expression) and `tree` (titles only).
+Press Ctrl/Cmd+G (menu F10 > **Find**) and type a word from the note's title. Enter opens the highlighted result. Type `#12` to open note 12, or `:40` to jump to line 40 of the open note. Tab cycles the scope chip between `all` (full text), `.re` (regular expression) and `tree` (part of a title).
+
+### Search syntax in Find
+
+The `all` scope reads what you type as search syntax. Words match whole and in any case, and a note must hold every word: `pelicans cormorants` finds the notes that hold both.
+
+To search for text with a hyphen, colon, quote or bracket in it, put it in double quotes. `"zero-length"` finds that phrase; typed without the quotes, `zero-length` shows **bad pattern**.
+
+| Type | Finds notes holding |
+|---|---|
+| `pelicans OR kestrel` | either word |
+| `pelicans NOT coast` | pelicans, and not coast |
+| `pelicans AND coast` | both words, as with no operator |
+| `(pelicans OR kestrel) AND field` | field, and either of the grouped words |
+| `pelic*` | a word starting with pelic |
+| `NEAR(pelicans coast, 4)` | both words, with at most 4 words between them |
+| `^pelicans` | pelicans as the first word of the title or the body |
+| `title:pelicans`, `body:pelicans` | the word in the title only, or the body only |
+
+`OR`, `NOT`, `AND` and `NEAR` are operators only in capitals; in lower case they are ordinary words. A partial word without the `*` finds nothing. An unclosed quote or bracket shows **bad pattern** until you close it.
+
+The `.re` scope takes a regular expression instead, and `tree` matches any part of a title.
 
 ## Find in note
 
@@ -39,6 +60,8 @@ See also [keyboard shortcuts](keyboard.md) and [Tasks](tasks.md) for the noteboo
 ## Questions this page answers
 
 - How do I open a note by its title or number?
+- How do I search for a phrase, or a word with a hyphen in it?
+- What do OR, NOT, NEAR and `*` do in Find?
 - How do I search inside the note I am reading?
 - How do I search every note, or only one branch?
 - How do I filter by project, context, priority or due date?
