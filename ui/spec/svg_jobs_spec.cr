@@ -14,6 +14,14 @@ class Burl::UI::SvgTextures
     texture = Raylib::Texture2D.new(id: 0, width: raster.width, height: raster.height, mipmaps: 1, format: 7)
     ImageTexture.new(texture: texture, natural_w: natural[0].round.to_i, natural_h: natural[1].round.to_i)
   end
+
+  # A budget a windowless pane's small rasters can exceed, set by a spec
+  # and put back after it.
+  class_property sj_budget : Int64? = nil
+
+  def budget : Int64
+    self.class.sj_budget || previous_def
+  end
 end
 
 class Burl::UI::App
@@ -41,6 +49,18 @@ class Burl::UI::App
   def sj_draw_wants! : Nil
     begin_svg_wants!
     sj_images.each { |image| image.svg.try { |request| want_svg!(request) } }
+  end
+
+  # What the body's draw does for the pictures at `visible` (indices into
+  # `#sj_images`): a waiting one asks for its raster, and a drawn one says
+  # it is on screen.
+  def sj_draw!(visible : Array(Int32)) : Nil
+    begin_svg_wants!
+    images = sj_images
+    visible.each do |i|
+      images[i].svg.try { |request| want_svg!(request) }
+      images[i].raster.try { |raster| svg_drawn!(raster) }
+    end
   end
 
   def sj_in_flight? : Bool
@@ -145,6 +165,131 @@ describe "SVG rasters for several drawn pictures" do
       app.apply_finished_jobs!(drain: false)
       held.bodies.size.should eq(1) # the second, submitted as the first landed
       app.sj_images.map(&.state).should eq(["drawn", "drawing", "drawing"])
+    end
+  end
+end
+
+# BUG SVGBLINK (plan 418): two SVGs on screen swapped with each other while
+# the note sat still. One frame of the app, as the frame loop runs it: the
+# update submits and lands a job, then the draw lays the body out and
+# draws the pictures at `visible`. Answers each visible picture's state.
+private def sj_frame!(app : Burl::UI::App, held : HeldJobs, visible : Array(Int32)) : Array(String)
+  app.pump_svgs!
+  held.run_next unless held.bodies.empty?
+  app.apply_finished_jobs!(drain: false)
+  app.sj_draw!(visible)
+  images = app.sj_images
+  visible.map { |i| images[i].state }
+end
+
+# Scrolls through every picture top to bottom, a frame or more each, as a
+# reader does, so each one is rasterised and cached in turn.
+private def sj_scroll_through!(app : Burl::UI::App, held : HeldJobs, count : Int32) : Nil
+  count.times do |i|
+    10.times { break if sj_frame!(app, held, [i]) == ["drawn"] }
+    app.sj_images[i].state.should eq("drawn")
+  end
+end
+
+# 1280x1010 frames, the size of note 1135's. On Paul's screen each raster
+# is about 4 MiB and the note's thirteen are over the 32 MiB budget; a
+# windowless pane rasterises them far smaller, so the budget is cut to
+# hold `held` of them, as 32 MiB holds about seven of his.
+SJ_RASTERS_HELD = 5
+
+private def sj_with_frames(count : Int32, &)
+  sj_with_app((1..count).map { |i| {"u#{i}.svg", sj_svg(1280, 1010)} }) do |app, held|
+    Burl::UI::SvgTextures.sj_budget = nil
+    # One raster's cost, off the first picture.
+    sj_frame!(app, held, [0])
+    sj_frame!(app, held, [0])
+    per_raster = app.svg_textures.cost_held
+    per_raster.should be > 0
+    Burl::UI::SvgTextures.sj_budget = per_raster * SJ_RASTERS_HELD
+    yield app, held, per_raster
+  ensure
+    Burl::UI::SvgTextures.sj_budget = nil
+  end
+end
+
+describe "two SVGs on screen when the note's rasters are over budget (BUG SVGBLINK)" do
+  # The predicate: after a reader scrolls to the bottom and back to the top,
+  # the two pictures at the top are drawn on every frame, and no raster is
+  # made again while the note sits still. Before the fix the cache's order
+  # was the body's layout order, so each landing's rebuild evicted the
+  # other picture on screen, which asked for its raster again: forever.
+  it "both stay drawn, frame after frame, and nothing is rasterised again" do
+    count = 12
+    sj_with_frames(count) do |app, held, per_raster|
+      sj_scroll_through!(app, held, count)
+      # The setup was set up: the pictures scrolled through are over the
+      # budget, and the two on screen fit in it.
+      (per_raster * count).should be > app.svg_textures.budget
+      (per_raster * 2).should be <= app.svg_textures.budget
+      app.svg_textures.size.should be < count  # some were evicted
+      3.times { sj_frame!(app, held, [0, 1]) } # back to the top; both land
+      jobs = 0
+      states = (1..10).map do
+        jobs += held.bodies.size
+        sj_frame!(app, held, [0, 1])
+      end
+      states.should eq([["drawn", "drawn"]] * 10)
+      jobs.should eq(0)
+    end
+  end
+
+  # Which arm turns it on: the same two pictures, opened at the top with
+  # no scroll through the rest, were steady on master too.
+  it "both stay drawn when the note was not scrolled through first" do
+    sj_with_frames(12) do |app, held, _|
+      3.times { sj_frame!(app, held, [0, 1]) }
+      jobs = 0
+      states = (1..10).map do
+        jobs += held.bodies.size
+        sj_frame!(app, held, [0, 1])
+      end
+      states.should eq([["drawn", "drawn"]] * 10)
+      jobs.should eq(0)
+    end
+  end
+
+  # More pictures on screen than the budget holds: all are kept while
+  # shown, as #477 keeps one note's photos, and trimmed once scrolled away.
+  it "keeps every picture on screen when they alone are over budget, and trims them after" do
+    count = 12
+    sj_with_frames(count) do |app, held, per_raster|
+      shown = (0...SJ_RASTERS_HELD + 2).to_a
+      (per_raster * shown.size).should be > app.svg_textures.budget
+      sj_scroll_through!(app, held, count)
+      (shown.size * 2).times { sj_frame!(app, held, shown) }
+      jobs = 0
+      states = (1..10).map do
+        jobs += held.bodies.size
+        sj_frame!(app, held, shown)
+      end
+      states.should eq([["drawn"] * shown.size] * 10)
+      jobs.should eq(0)
+      app.svg_textures.cost_held.should be > app.svg_textures.budget
+      # Scrolled to the last picture alone: the rest are given back.
+      3.times { sj_frame!(app, held, [count - 1]) }
+      app.svg_textures.cost_held.should be <= app.svg_textures.budget
+    end
+  end
+
+  # The control: one picture on screen, after the same scroll, is steady.
+  it "one on screen alone is steady" do
+    count = 12
+    sj_with_frames(count) do |app, held, per_raster|
+      sj_scroll_through!(app, held, count)
+      (per_raster * count).should be > app.svg_textures.budget
+      3.times { sj_frame!(app, held, [0]) }
+      jobs = 0
+      states = (1..10).map do
+        jobs += held.bodies.size
+        sj_frame!(app, held, [0])
+      end
+      states.should eq([["drawn"]] * 10)
+      jobs.should eq(0)
     end
   end
 end

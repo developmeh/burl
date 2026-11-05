@@ -65,8 +65,11 @@ module Burl
       # `name` is the attachment's filename, or the destination as
       # written when nothing resolved. It is what the manifest names the
       # image by and what #244/#245 would name a player by.
+      #
+      # `raster` is a drawn SVG's key in `SvgTextures`, which drawing it
+      # reports, so a raster on screen is never evicted (BUG SVGBLINK).
       record SpanImage, name : String, state : String, texture : Raylib::Texture2D? = nil,
-        svg : SvgRequest? = nil
+        svg : SvgRequest? = nil, raster : {InlineImages::Key, Int32}? = nil
 
       # One inline image the body pane drew this frame, at the rectangle
       # it drew it in -- `DrawnLink`'s contract (app_structured_view.cr)
@@ -347,7 +350,8 @@ module Burl
           return
         end
         image = if entry
-                  SpanImage.new(name: attachment.filename, state: IMAGE_STATE_DRAWN, texture: entry.texture)
+                  SpanImage.new(name: attachment.filename, state: IMAGE_STATE_DRAWN, texture: entry.texture,
+                    raster: {key, width})
                 else
                   SpanImage.new(name: attachment.filename, state: IMAGE_STATE_DRAWING,
                     svg: SvgRequest.new(attachment, width, @card_attachments || @attachments, alt))

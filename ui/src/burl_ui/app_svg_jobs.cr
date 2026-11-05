@@ -86,6 +86,13 @@ module Burl
       private def begin_svg_wants! : Nil
         @svg_wanted.clear
         @svg_drawn_generation = @svg_generation
+        @svg_textures.begin_frame
+      end
+
+      # From the body's draw: this drawn picture is on screen, so its
+      # raster is not evicted while it stays there (BUG SVGBLINK).
+      def svg_drawn!(raster : {InlineImages::Key, Int32}) : Nil
+        @svg_textures.shown(raster)
       end
 
       # Submits the next wanted picture, unless one is in flight. Called
