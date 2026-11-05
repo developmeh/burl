@@ -2833,6 +2833,26 @@ module Burl
         SQL
     end
 
+    # `text` as an FTS5 query of plain words: every whitespace-separated
+    # word must appear, and nothing in it is query syntax (BUG
+    # SEARCHQUOTE, plan 409). Each word is quoted, with any quote inside
+    # it doubled, so "zero-length" is a word rather than a column filter
+    # and "AND" is a word rather than an operator.
+    #
+    # A trailing `*` stays outside the quotes, so `pelic*` is still a
+    # prefix search. That is the one piece of syntax kept, because it is
+    # what a person typing a partial word already had: before this, a bare
+    # partial word matched nothing and a starred one matched as a prefix.
+    # A word that is only stars is quoted whole -- an empty phrase, which
+    # FTS5 ignores, where a bare `*` would be a syntax error.
+    def self.fts_words(text : String) : String
+      text.split.map { |word|
+        stem = word.rstrip('*')
+        quoted = %("#{(stem.empty? ? word : stem).gsub('"', %(""))}")
+        stem.empty? || stem == word ? quoted : "#{quoted}*"
+      }.join(' ')
+    end
+
     # Find-as-you-type, ranked. FTS5's MATCH already parses quoted phrases
     # and its own NOT/AND/OR/NEAR operators; unlike Postgres's
     # websearch_to_tsquery it does not treat a leading "-" as exclusion on

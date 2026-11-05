@@ -38,12 +38,16 @@ module Burl
         limit = arg_i32?(args, "limit") || 20
         mode = arg_s?(args, "mode") || "text"
         include_archived = arg_b?(args, SmartView::ARCHIVED) || false
+        # Text mode takes plain words, so "zero-length" and "AND" are
+        # searched for rather than parsed (BUG SEARCHQUOTE, plan 409).
+        # FTS5 syntax is `burl_search_query`'s.
+        words = Notes.fts_words(query)
         rows =
           case mode
           when "text"
-            # FTS5 through `Notes#search`, which is also what Ctrl+F's
+            # FTS5 through `Notes#search`, which is also what Ctrl+G's
             # `all` scope uses.
-            @notes.search(query, limit, include_archived)
+            @notes.search(words, limit, include_archived)
               .map { |hit| {hit.id, hit.title, hit.archived} }
           when "regexp"
             @notes.search_regexp(query, limit, include_archived)
@@ -55,7 +59,7 @@ module Burl
 
         totals =
           case mode
-          when "text"   then @notes.search_totals(query, include_archived)
+          when "text"   then @notes.search_totals(words, include_archived)
           when "regexp" then @notes.search_regexp_totals(query, include_archived)
           else               @notes.search_titles_like_totals(query, include_archived)
           end

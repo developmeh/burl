@@ -239,7 +239,10 @@ Find (Ctrl/Cmd+G):
 
 *Ctrl/Cmd+G*
 	Opens Find: type a title to search, #28 for note 28, or :28 for
-	line 28 of the open note.
+	line 28 of the open note. The all scope takes search syntax: a
+	note must hold every word, OR, NOT, AND and NEAR in capitals are
+	operators, and a trailing star matches a prefix. Quote text with
+	a hyphen, colon or bracket in it, as in "zero-length".
 *Up*, *Down*
 	Move through the results.
 *Enter*

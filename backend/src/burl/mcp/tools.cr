@@ -767,14 +767,19 @@ module Burl
           name: "burl_search",
           title: "Search notes",
           description: "Search the note database. mode \"text\" (default) is a " \
-                       "full-text search over titles and bodies; \"regexp\" matches a " \
-                       "regular expression against title and body; \"titles\" is a " \
-                       "substring match on titles only. Returns ids and titles — read a " \
-                       "note with burl_note_read.",
+                       "full-text search over titles and bodies that takes PLAIN WORDS: " \
+                       "a note must hold every word, whole and in any case, and nothing " \
+                       "in the query is syntax -- \"zero-length\", \"AND\" and \"f(x)\" are " \
+                       "searched for as written. A word ending in * matches as a prefix " \
+                       "(pelic* finds pelicans); without the * a partial word matches " \
+                       "nothing. \"regexp\" matches a regular expression against title " \
+                       "and body; \"titles\" is a substring match on titles only. For " \
+                       "filters, subtrees and any/all grouping use burl_search_query. " \
+                       "Returns ids and titles — read a note with burl_note_read.",
           input_schema: <<-JSON
             {"type":"object",
              "properties":{
-               "query":{"type":"string","description":"Search terms, or a regular expression when mode is regexp"},
+               "query":{"type":"string","description":"Plain words in text mode, where nothing is syntax; a regular expression when mode is regexp; part of a title when mode is titles"},
                "mode":{"type":"string","enum":["text","regexp","titles"],"description":"Search strategy; defaults to text"},
                "limit":{"type":"integer","description":"Maximum results, default 20"},
                "archived":{"type":"boolean","description":"Include archived notes too. Default false: archived notes are settled, history-collapsed facts and a search leaves them out unless asked. When true they come back AFTER the live ones, each row flagged archived, with live_count and archived_count saying where the boundary is."}},
