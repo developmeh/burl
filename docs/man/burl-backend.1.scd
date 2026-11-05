@@ -14,6 +14,7 @@ burl-backend - headless CLI against a .burl notes database
 *burl-backend* *copies* _PATH_++
 *burl-backend* *forget* _PATH_ _COPY_ID_++
 *burl-backend* *audit-drains* _PATH_++
+*burl-backend* *repair-guidance* _PATH_ [--keep=_HASH_]++
 *burl-backend* *stats* _PATH_++
 *burl-backend* *tasks* _PATH_ [_FILTER_...]++
 *burl-backend* *export* _PATH_ _NOTE_ [--depth=_N_|--depth=all]++
@@ -95,6 +96,40 @@ assistant: *burl-mcp*(1) offers no tool that merges or resolves.
 	Opens _PATH_ read-only and changes nothing in it,
 	though SQLite may leave an empty _PATH_-wal and a _PATH_-shm beside it.
 	Exits *LOST* (3) when it finds a note that was, or may have been, lost.
+
+*repair-guidance* _PATH_ [--keep=_HASH_]
+	Find a note whose guidance a merge doubled: two versions of it, every
+	line of both, interleaved. A burl older than 1.70.1 could do this when
+	both copies had saved the guidance. Without *--keep* it changes
+	nothing. It prints each doubled note with its two versions: a hash
+	for each, its line count, where it came from, whether it is accepted
+	on this machine, and the first line only that version has. It opens
+	_PATH_ read-only and never upgrades its format, so an older burl can
+	still open the file afterwards, though SQLite may leave an empty
+	_PATH_-wal and a _PATH_-shm beside it. Exits 3 when it finds a
+	doubled guidance.
+
+	A guidance counts as doubled only when a past merge joined exactly
+	those two versions and both had replaced, whole, guidance the note
+	carried before that merge. Lines two machines each added are a
+	correct merge, and are not reported.
+
+	*--keep=*_HASH_, 12 or more lowercase characters of a hash the dry run
+	printed, keeps that version and removes the other version's lines.
+	The guidance is left exactly as that version was, or nothing is
+	written. The notebook as it was before the repair is kept under the
+	name it prints, so the removed lines can be recovered. When another
+	program has _PATH_ open, the repair is still written and waits in
+	_PATH_-wal until a burl saves the file; it says so. *--keep* refuses a
+	file in an older format than this burl writes: upgrade burl, then run
+	it again. Close the note's guidance editor in burl first: a save from
+	an editor opened before the repair puts the removed lines back.
+
+	Some notes are named and never repaired: one whose two versions match
+	but whose merge record no longer holds the guidance from before the
+	merge, so a doubling cannot be told from two additions; one edited
+	since it was doubled; and one whose repeated lines no merge record
+	explains.
 
 *stats* _PATH_
 	Print note and attachment counts, database size, and schema
@@ -274,7 +309,8 @@ fingerprint has been pinned.
 	remain queued.
 *3*
 	*audit-drains* found a note a past merge deleted that both sides
-	had, or one that may have been.
+	had, or one that may have been. *repair-guidance*, without
+	*--keep*, found a doubled guidance.
 
 # FILES
 
