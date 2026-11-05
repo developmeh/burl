@@ -1,0 +1,12 @@
+# ADR-0055 ruling 1: one attachment row. Base is "(none)" because neither
+# side had `keep.txt` at the split; mine and theirs are the two fixtures,
+# each with its size and the first eight hex of its SHA-256.
+mode Conflicts
+conflicts_queued 1
+conflict_index 0
+conflict_scalar false
+conflict_attachment keep.txt
+conflict_base
+conflict_mine keep.txt  67 B  0fa51505...
+conflict_theirs keep.txt  51 B  9407674e...
+conflict_take_theirs true

@@ -1,0 +1,422 @@
+module Burl
+  # The attachment step of a drain (ADR-0055, plan 280, #588).
+  #
+  # A drain merges attachments three ways, one note at a time, for the
+  # notes the tree diff reports with an `attachments` field. An attachment
+  # is identified by its note and its filename. The digest decides whether
+  # a side changed; which table holds the bytes, and whether they are
+  # present, never counts. Paul's five rulings of 2026-11-03 and his
+  # answers of 2026-11-04 are mapped below, at the point each one acts.
+  module Import
+    # One attachment as the step compares it, on any of the three sides.
+    #
+    # `digest` is nil only for a shortcut, which is compared by name alone
+    # (ADR-0042). `present` is false for a light copy's handle, whose
+    # bytes are elsewhere. `key` says where the row is: the `sqlar` name,
+    # the `files` id, or the `shortcuts` id. A base entry has no row, so
+    # its `key` is empty.
+    record AttachmentRow,
+      filename : String,
+      kind : Attachment::Kind,
+      digest : String?,
+      size : Int64,
+      mime : String?,
+      present : Bool,
+      role : String = "embedded",
+      external_path : String? = nil,
+      key : String = "" do
+      # A shortcut and an embedded file can share a filename on one note;
+      # they are different attachments.
+      def match_key : {String, Bool}
+        {filename, kind.shortcut?}
+      end
+
+      # Same attachment on two sides: both absent, or both present with one
+      # digest. Presence of the bytes is not part of it (ruling 4).
+      def self.same?(a : AttachmentRow?, b : AttachmentRow?) : Bool
+        return a.nil? && b.nil? unless a && b
+        a.digest == b.digest
+      end
+    end
+
+    # Every attachment of every note in one attached database, keyed by
+    # note stable id. `schema` is `main` or `theirs`.
+    def self.attachment_rows(conn : DB::Connection, schema : String,
+                             note_sid : String? = nil) : Hash(String, Array(AttachmentRow))
+      out = Hash(String, Array(AttachmentRow)).new { |h, k| h[k] = [] of AttachmentRow }
+      only = note_sid ? "WHERE n.stable_id = :sid" : ""
+      sql = <<-SQL
+        SELECT n.stable_id, 'sqlar', s.filename, s.content_hash, s.sz, s.mime_type, 1,
+               'embedded', NULL, s.name
+          FROM #{schema}.sqlar s JOIN #{schema}.notes n ON n.id = s.note_id #{only}
+        UNION ALL
+        SELECT n.stable_id, 'chunked', f.name_hint, f.content_hash, f.size_raw, f.mime,
+               CASE WHEN f.size_raw > 0 AND NOT EXISTS
+                      (SELECT 1 FROM #{schema}.file_chunks c WHERE c.file_id = f.id)
+                    THEN 0 ELSE 1 END,
+               nf.role, NULL, CAST(f.id AS TEXT)
+          FROM #{schema}.note_files nf JOIN #{schema}.files f ON f.id = nf.file_id
+          JOIN #{schema}.notes n ON n.id = nf.note_id #{only}
+        UNION ALL
+        SELECT n.stable_id, 'shortcut', sc.filename, NULL, 0, NULL, 1, 'embedded',
+               sc.external_path, CAST(sc.id AS TEXT)
+          FROM #{schema}.shortcuts sc JOIN #{schema}.notes n ON n.id = sc.note_id #{only}
+        SQL
+      args = note_sid ? [note_sid] : [] of String
+      conn.query(sql, args: args) do |rs|
+        rs.each do
+          sid = rs.read(String)
+          out[sid] << AttachmentRow.new(
+            kind: Attachment::Kind.from_sql(rs.read(String)), filename: rs.read(String),
+            digest: rs.read(String?), size: rs.read(Int64), mime: rs.read(String?),
+            present: rs.read(Int64) == 1, role: rs.read(String),
+            external_path: rs.read(String?), key: rs.read(String))
+        end
+      end
+      out
+    end
+
+    # The base's attachments, from its note object. A chunked entry there
+    # has a digest and no filename, so it takes the name of whichever
+    # side's row has that digest; one neither side has is named by its
+    # digest, which no row matches, so it reads as gone on both sides and
+    # moves nothing.
+    def self.base_attachments(base : Merkle::NoteObject,
+                              sides : Array(AttachmentRow)) : Array(AttachmentRow)
+      rows = base.attached.files.map do |e|
+        AttachmentRow.new(e.filename, Attachment::Kind::Sqlar, e.content_hash, 0_i64, e.mime, true)
+      end
+      base.attached.linked.each do |e|
+        named = sides.find { |r| !r.kind.shortcut? && r.digest == e.content_hash }
+        rows << AttachmentRow.new(named.try(&.filename) || "\0#{e.content_hash}",
+          Attachment::Kind::Chunked, e.content_hash, 0_i64, e.mime, true, e.role)
+      end
+      base.attached.shortcuts.each do |e|
+        rows << AttachmentRow.new(e.filename, Attachment::Kind::Shortcut, nil, 0_i64, nil, true)
+      end
+      rows
+    end
+
+    # The digest one side's note object gives `filename`, for a conflict
+    # row read back after the drain: a named entry, or else a chunked one
+    # whose `files` row here carries that name.
+    def self.object_digest(conn, note : Merkle::NoteObject, filename : String) : String?
+      if entry = note.attached.files.find { |e| e.filename == filename }
+        return entry.content_hash
+      end
+      note.attached.linked.each do |e|
+        hint = conn.query_one?("SELECT name_hint FROM files WHERE content_hash = :h",
+          e.content_hash, as: String)
+        return e.content_hash if hint == filename
+      end
+      nil
+    end
+
+    # An attachment conflict's `block_stable_id`: one key per note and
+    # filename, so two rows on one note stay apart under the queue's
+    # one-row-per-key index.
+    def self.attachment_key(note_sid : String, filename : String) : String
+      Digest::SHA256.hexdigest("attachment\0#{note_sid}\0#{filename}")[0, 32]
+    end
+
+    ATTACHMENT_SIZE_UNITS = {"KB", "MB", "GB"}
+
+    # The count line's size, as the wireframe drew it: "12 MB" (Paul,
+    # 2026-11-04), where the UI footer prints "12.0 MB". Bytes under
+    # 1 KB. Above that, the largest unit reached, to one decimal under 10
+    # and whole from 10, with a ".0" dropped. A size that rounds to 1024
+    # of a unit moves up one.
+    def self.attachment_size(bytes : Int64) : String
+      return "#{bytes} B" if bytes < 1024
+      value = attachment_size_round(bytes / 1024.0)
+      unit = 0
+      while value >= 1024 && unit < ATTACHMENT_SIZE_UNITS.size - 1
+        value = attachment_size_round(value / 1024)
+        unit += 1
+      end
+      text = value == value.floor ? value.to_i64.to_s : value.to_s
+      "#{text} #{ATTACHMENT_SIZE_UNITS[unit]}"
+    end
+
+    private def self.attachment_size_round(value : Float64) : Float64
+      value < 10 ? (value * 10).round / 10 : value.round
+    end
+
+    # An attachment by its note's stable id and its filename.
+    alias SkipKey = {String, String}
+
+    # The attachments an older drain skipped, as the latest drain on
+    # `schema`'s side recorded them (`imports.skipped_attachments`). Each
+    # drain records the whole set it read, so the latest
+    # row is the side's current answer, whatever tree a drain later picks
+    # as its base. A record that does not parse refuses the drain rather
+    # than protecting nothing (burl-coordinator's ruling, 2026-11-04):
+    # read as empty, it would let the next drain delete what it named.
+    def self.recorded_skips(conn : DB::Connection, schema : String, current : String) : Array(SkipKey)
+      row = conn.query_one?(<<-SQL, current, as: {String, String?})
+        SELECT import_id, skipped_attachments FROM #{schema}.imports
+         WHERE carried_attachments = 1 AND import_id != :current
+         ORDER BY rowid DESC LIMIT 1
+        SQL
+      return [] of SkipKey unless row && (value = row[1])
+      parse_skips(value) || raise Refused.new(
+        "import #{row[0]} in #{schema == "main" ? "this notebook" : "the notebook being drained"} records " \
+        "skipped_attachments #{value.inspect}, which is not a list of [note, filename] " \
+        "pairs. Nothing was written. Correct or clear that value, then drain again.")
+    end
+
+    private def self.parse_skips(value : String) : Array(SkipKey)?
+      Array(SkipKey).from_json(value)
+    rescue JSON::ParseException | TypeCastError
+      nil
+    end
+
+    # The drains before ADR-0055 on `schema`'s side that have not been
+    # settled: no record, because they recorded nothing, each with the
+    # tree it consumed.
+    def self.unsettled_old_drains(conn : DB::Connection, schema : String,
+                                  current : String) : Array({String, String})
+      conn.query_all(<<-SQL, current, as: {String, Bytes}).map { |id, root| {id, Merkle.hex(root)} }
+        SELECT import_id, theirs_root FROM #{schema}.imports
+         WHERE carried_attachments = 0 AND skipped_attachments IS NULL AND import_id != :current
+        SQL
+    end
+
+    # What an old drain skipped, read off the trees: what the tree it
+    # consumed lists and the side that drained (`rows`, at `side_root`)
+    # lacks now. Diffed rather than walked, so only notes whose
+    # attachments differ are read. Nil when that tree is no longer held.
+    # A superset only where that side deleted such an attachment itself
+    # since, which is then kept where the other side has it.
+    def self.skipped_by(store : Merkle, consumed : String, side_root : String,
+                        rows : Hash(String, Array(AttachmentRow))) : Array(SkipKey)?
+      return nil unless store.object(consumed)
+      out = [] of SkipKey
+      Merkle::Diff.between_roots(store, consumed, store, side_root).each do |change|
+        listed = change.base || next
+        next if change.kind.removed? || !change.fields.includes?("attachments")
+        side = rows[change.stable_id]? || [] of AttachmentRow
+        base_attachments(listed, side).each do |b|
+          out << {change.stable_id, b.filename} if side.none? { |r| r.match_key == b.match_key }
+        end
+      end
+      out
+    end
+
+    private class Pass
+      # What this drain did to attachments, for the preview's count line
+      # (ruling 5): every attachment added, replaced, removed or linked, and
+      # the bytes that arrive. A queued row is not one: it is in the
+      # conflict count, as every other conflict is (Paul, 2026-11-04,
+      # "Only what it changes").
+      getter attachment_count = 0
+      getter attachment_bytes = 0_i64
+
+      # Set by the caller after planning.
+      property attachment_origin : String? = nil
+
+      # The attachments, by note stable id and filename, an older drain
+      # skipped. Only these are kept from moving by their absence on one
+      # side (answer 3; Paul, 2026-11-04, "Narrow it"), whether or not the
+      # base lists them (Paul, "Keep it out"); every other attachment syncs.
+      property kept_skipped = Set(SkipKey).new
+
+      # The protected attachments after this drain, which the caller
+      # records on its import for the next drain: all of them, for good
+      # (Paul, 2026-11-05, "Always ask, never replace"). No drain can tell
+      # that every notebook agrees. Both sides lacking it let a third
+      # notebook's only copy be deleted (the review's F5), and both holding
+      # the same bytes let a third notebook's other bytes be replaced
+      # (burl-support's S1).
+      getter skipped = [] of SkipKey
+
+      @attachment_notes = {} of String => {Merkle::NoteObject?, Merkle::NoteObject?}
+
+      private def plan_attachments(sid : String, base_obj : Merkle::NoteObject?,
+                                   theirs_obj : Merkle::NoteObject?) : Nil
+        @attachment_notes[sid] = {base_obj, theirs_obj}
+      end
+
+      # Run inside the apply's window, with theirs' scratch attached as
+      # `theirs`, which is where every byte that arrives is copied from.
+      private def write_attachments : Nil
+        @attachment_notes.each do |sid, (base_obj, theirs_obj)|
+          next if @delete_set.includes?(sid)
+          note_id = @ids[sid]? || next
+          mine = Import.attachment_rows(@conn, "main", sid)[sid]? || [] of AttachmentRow
+          theirs = @source.attachments[sid]? || [] of AttachmentRow
+          base = base_obj ? Import.base_attachments(base_obj, mine + theirs) : [] of AttachmentRow
+          (base + mine + theirs).map(&.match_key).uniq!.each do |key|
+            b = base.find { |r| r.match_key == key }
+            m = mine.find { |r| r.match_key == key }
+            t = theirs.find { |r| r.match_key == key }
+            merge_attachment(sid, note_id, key[0], b, m, t, base_obj, theirs_obj)
+          end
+        end
+        @skipped = @kept_skipped.to_a.sort!
+      end
+
+      # Whether an older drain skipped this attachment. A tree names a
+      # chunked file by its digest alone, so the side that lacked one could
+      # record it only as "\0<digest>" (`.skipped_by`), which no filename
+      # matches (burl-support's K11). Any row here holding those bytes names
+      # it, and the name is then kept, so the record holds it by name from
+      # this drain on, whatever bytes later sit under it.
+      private def skipped?(sid : String, filename : String, *rows : AttachmentRow?) : Bool
+        return true if @kept_skipped.includes?({sid, filename})
+        return false unless rows.any? { |r| r.try(&.digest).try { |d| @kept_skipped.includes?({sid, "\0#{d}"}) } }
+        @kept_skipped << {sid, filename}
+        true
+      end
+
+      private def merge_attachment(sid : String, note_id : Int64, filename : String,
+                                   b : AttachmentRow?, m : AttachmentRow?, t : AttachmentRow?,
+                                   base_obj : Merkle::NoteObject?,
+                                   theirs_obj : Merkle::NoteObject?) : Nil
+        skipped = skipped?(sid, filename, b, m, t)
+        # Both sides made the same change.
+        return if AttachmentRow.same?(t, m)
+        # One an older drain skipped, on one side only: neither side's
+        # absence is a deletion (answer 3), and it does not arrive either,
+        # even from a base that never listed it (Paul, "Keep it out").
+        # Only those; any other attachment moves (Paul, "Narrow it").
+        return if m.nil? != t.nil? && skipped
+        # One an older drain skipped, with different bytes on both sides:
+        # the side that lacked it never held the base's bytes, so its own
+        # are not a change from them but a second file under the same
+        # name. Mine stays and theirs is queued, whichever side the base
+        # agrees with (the review's U5; Paul, 2026-11-05, "Queue a
+        # conflict", then "Always ask, never replace").
+        return queue_attachment(sid, filename, m, t, base_obj, theirs_obj) if m && t && skipped
+        # Theirs did not change it.
+        return if AttachmentRow.same?(t, b)
+        if t.nil?
+          # Ruling 2: theirs deleted it. Delete if home left it alone;
+          # otherwise home's change stands and nothing queues (answer 4).
+          remove_attachment(note_id, m.not_nil!) if m && AttachmentRow.same?(m, b)
+        elsif m.nil?
+          # Theirs added it, or changed one home deleted, which brings it
+          # back as an edit beats a deletion for notes (reading 1).
+          add_attachment(note_id, t)
+        elsif AttachmentRow.same?(m, b) && (t.present || t.kind.shortcut?)
+          remove_attachment(note_id, m, counted: false)
+          add_attachment(note_id, t)
+        else
+          # Ruling 1, both changed the bytes under one name; or ruling 4, a
+          # light copy changed them to bytes it does not carry, which can
+          # never overwrite home's (answer 5). Mine stays, theirs is parked.
+          queue_attachment(sid, filename, m, t, base_obj, theirs_obj)
+        end
+      end
+
+      private def queue_attachment(sid : String, filename : String, m : AttachmentRow,
+                                   t : AttachmentRow, base_obj : Merkle::NoteObject?,
+                                   theirs_obj : Merkle::NoteObject?) : Nil
+        return if asked_before?(sid, filename, m, t)
+        park_attachment(t)
+        mine_obj = @mine_by_sid[sid]?.try(&.other) || base_obj
+        queue(sid, Import.attachment_key(sid, filename), base_obj.try(&.hash),
+          mine_obj.try(&.hash), theirs_obj.not_nil!.hash, filename,
+          kind: "attachment", attachment: filename)
+      end
+
+      # This notebook already queued these two files under this name,
+      # answered or not, whichever side each is on now: the person's
+      # choice stands and is not asked again (Paul, 2026-11-05, "Always
+      # ask, never replace"; burl-support's S2, where an answered row came
+      # back on every drain). A row's two digests are read off the note
+      # objects it names: mine's is home's tree at that drain, or the base
+      # when home had not changed the note, which then lists the same bytes.
+      private def asked_before?(sid : String, filename : String,
+                                m : AttachmentRow, t : AttachmentRow) : Bool
+        pair = [m.digest, t.digest].sort_by!(&.to_s)
+        rows = @conn.query_all(<<-SQL, sid, filename, as: {Bytes?, Bytes})
+          SELECT mine_hash, theirs_hash FROM main.merge_conflicts
+           WHERE kind = 'attachment' AND note_stable_id = :sid AND attachment = :filename
+          SQL
+        rows.any? do |mine_hash, theirs_hash|
+          asked = [mine_hash, theirs_hash].map do |hash|
+            hash.try { |h| @store.note_object?(Merkle.hex(h)) }.try { |obj| Import.object_digest(@conn, obj, filename) }
+          end
+          asked.sort_by!(&.to_s) == pair
+        end
+      end
+
+      private def remove_attachment(note_id : Int64, m : AttachmentRow, counted : Bool = true) : Nil
+        case m.kind
+        in .sqlar?
+          @conn.exec "DELETE FROM sqlar WHERE name = :name", m.key
+        in .chunked?
+          @conn.exec "DELETE FROM note_files WHERE note_id = :n AND file_id = :f AND role = :r",
+            note_id, m.key.to_i64, m.role
+        in .shortcut?
+          @conn.exec "DELETE FROM shortcuts WHERE id = :id", m.key.to_i64
+        end
+        @attachment_count += 1 if counted
+      end
+
+      private def add_attachment(note_id : Int64, t : AttachmentRow) : Nil
+        @attachment_count += 1
+        case t.kind
+        in .sqlar?
+          # Copied row to row out of the attached scratch, so the bytes
+          # never pass through this process.
+          @conn.exec(<<-SQL, note_id, note_id, t.key)
+            INSERT INTO sqlar (name, note_id, filename, mime_type, mode, mtime, sz, data, content_hash)
+            SELECT 'notes/' || :id || '/' || filename, :note_id, filename, mime_type, mode, mtime,
+                   sz, data, content_hash
+              FROM theirs.sqlar WHERE name = :name
+            SQL
+          @attachment_bytes += t.size
+        in .chunked?
+          file_id = import_file(t)
+          @conn.exec "INSERT OR IGNORE INTO note_files (note_id, file_id, role) VALUES (:n, :f, :r)",
+            note_id, file_id, t.role
+        in .shortcut?
+          # Ruling 3: the path, and the machine it points into. No bytes.
+          @conn.exec(<<-SQL, note_id, @attachment_origin, t.key.to_i64)
+            INSERT INTO shortcuts (note_id, filename, external_path, origin)
+            SELECT :note_id, filename, external_path, :origin FROM theirs.shortcuts WHERE id = :id
+            SQL
+        end
+      end
+
+      # Theirs' `files` row here, by digest: home's own when it already
+      # holds those bytes, otherwise copied with its chunks. A light copy's
+      # handle copies with none, so it arrives absent and a rehydrate can
+      # fill it later (ADR-0038).
+      private def import_file(t : AttachmentRow, counted : Bool = true) : Int64
+        if id = @conn.query_one?("SELECT id FROM files WHERE content_hash = :h", t.digest, as: Int64)
+          return id
+        end
+        id = @conn.scalar(<<-SQL, t.key.to_i64).as(Int64)
+          INSERT INTO files (content_hash, name_hint, mime, size_raw, size_stored, codec)
+          SELECT content_hash, name_hint, mime, size_raw, size_stored, codec
+            FROM theirs.files WHERE id = :id
+          RETURNING id
+          SQL
+        @conn.exec(<<-SQL, id, t.key.to_i64)
+          INSERT INTO file_chunks (file_id, seq, data, size_raw)
+          SELECT :file_id, seq, data, size_raw FROM theirs.file_chunks WHERE file_id = :id
+          SQL
+        @attachment_bytes += t.size if counted && t.present
+        id
+      end
+
+      # Theirs' bytes for a conflict, kept in `files` under their digest
+      # with no `note_files` row, so they outlive the scratch. An `sqlar`
+      # row has to be decoded to be chunked, which is the one place a
+      # drain holds an attachment in memory.
+      private def park_attachment(t : AttachmentRow) : Nil
+        if t.kind.chunked?
+          import_file(t, counted: false)
+          return
+        end
+        data, sz = @conn.query_one("SELECT data, sz FROM theirs.sqlar WHERE name = :name",
+          t.key, as: {Bytes, Int64})
+        bytes = data.size == sz ? data : Attachments.inflate(data)
+        Attachments.store_file(@conn, t.filename, bytes, t.mime)
+      end
+    end
+  end
+end

@@ -579,6 +579,7 @@ class Manifest
   getter merge_preview_conflicts : Int32
   getter merge_preview_declined : Int32
   getter merge_preview_base : String
+  getter merge_preview_attachments : String
   getter merge_preview_title : String
   getter merge_preview_fork : String
   getter merge_preview_outside : String
@@ -610,6 +611,8 @@ class Manifest
   getter conflict_index : Int32
   getter conflict_note : String
   getter conflict_scalar : Bool
+  getter conflict_attachment : String
+  getter conflict_take_theirs : Bool
   getter conflict_base : String
   getter conflict_mine : String
   getter conflict_theirs : String
@@ -991,6 +994,7 @@ class Manifest
     @merge_preview_fork = preview.try(&.["fork"]?.try(&.as_s)) || ""
     @merge_preview_outside = preview.try(&.["outside"]?.try(&.as_s)) || ""
     @merge_preview_linked = preview.try(&.["linked"]?.try(&.as_s)) || ""
+    @merge_preview_attachments = preview.try(&.["attachments"]?.try(&.as_s)) || ""
     find = j["find"]?
     @find_query = find.try(&.["query"].as_s) || ""
     @find_scope = find.try(&.["scope"].as_s) || "all"
@@ -1011,6 +1015,8 @@ class Manifest
     @conflict_index = conflicts.try(&.["index"].as_i) || -1
     @conflict_note = conflicts.try(&.["note"]?.try(&.as_s)) || ""
     @conflict_scalar = conflicts.try(&.["scalar"]?.try(&.as_bool)) || false
+    @conflict_attachment = conflicts.try(&.["attachment"]?.try(&.as_s)) || ""
+    @conflict_take_theirs = conflicts.try(&.["take_theirs"]?.try(&.as_bool)) != false
     @conflict_base = conflicts.try(&.["base"]?.try(&.as_s)) || ""
     @conflict_mine = conflicts.try(&.["mine"]?.try(&.as_s)) || ""
     @conflict_theirs = conflicts.try(&.["theirs"]?.try(&.as_s)) || ""
@@ -2494,6 +2500,22 @@ class Rules
         conflict_scalar_want = parts[1] == "true"
         check "conflict_scalar: expected #{conflict_scalar_want}, got #{@manifest.conflict_scalar}" do
           @manifest.conflict_scalar == conflict_scalar_want
+        end
+      when "conflict_attachment"
+        # `conflict_attachment <filename>` (ADR-0055): the panel is open on
+        # an attachment row about this file. Empty asserts a text row.
+        conflict_attachment_want = line.split(' ', 2)[1]? || ""
+        check "conflict_attachment: expected #{conflict_attachment_want.inspect}, " \
+              "got #{@manifest.conflict_attachment.inspect}" do
+          @manifest.conflict_attachment == conflict_attachment_want
+        end
+      when "conflict_take_theirs"
+        # `conflict_take_theirs <true|false>` (ADR-0055, answer 5): whether
+        # Take theirs is drawn enabled. False is a light copy's row whose
+        # bytes did not travel.
+        conflict_take_want = parts[1] == "true"
+        check "conflict_take_theirs: expected #{conflict_take_want}, got #{@manifest.conflict_take_theirs}" do
+          @manifest.conflict_take_theirs == conflict_take_want
         end
       when "conflict_note", "conflict_base", "conflict_mine", "conflict_theirs"
         # Rest of line, unquoted, for `footer_file`'s reason: these are
@@ -4939,18 +4961,22 @@ class Rules
               "got #{@manifest.merge_preview_base.inspect}" do
           @manifest.merge_preview_base == want
         end
-      when "merge_preview_title", "merge_preview_fork", "merge_preview_outside", "merge_preview_linked"
+      when "merge_preview_title", "merge_preview_fork", "merge_preview_outside", "merge_preview_linked",
+           "merge_preview_attachments"
         # Plan 412 F2: the panel's title, and a fork's file line and the
         # line naming the notes it left alone, each asserted as text for
         # `merge_preview_base`'s reason. The fork line is the whole one,
         # before the panel cuts its title to fit. F2b adds the line a fork
         # whose folder was not found carries.
+        # `merge_preview_attachments` is ADR-0055's count line, and with
+        # nothing after it asserts the panel draws none.
         want = line.split(' ', 2)[1]? || ""
         got = case parts[0]
-              when "merge_preview_title"   then @manifest.merge_preview_title
-              when "merge_preview_fork"    then @manifest.merge_preview_fork
-              when "merge_preview_outside" then @manifest.merge_preview_outside
-              else                              @manifest.merge_preview_linked
+              when "merge_preview_title"       then @manifest.merge_preview_title
+              when "merge_preview_fork"        then @manifest.merge_preview_fork
+              when "merge_preview_outside"     then @manifest.merge_preview_outside
+              when "merge_preview_attachments" then @manifest.merge_preview_attachments
+              else                                  @manifest.merge_preview_linked
               end
         check "#{parts[0]}: expected #{want.inspect}, got #{got.inspect}" do
           got == want

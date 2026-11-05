@@ -1,0 +1,9 @@
+# ADR-0055 ruling 5, "Just a count": a copy whose only change is one
+# attachment. The counts read 0 and the count line says what the drain
+# would carry, which is the line the bug report's frame did not have.
+mode MergePreview
+overlay panel.merge_preview 280 210 440 260
+conflicts_queued 0
+conflict_index -1
+merge_preview scenario-2.burl 0 0 0
+merge_preview_attachments 1 attachment, 51 B

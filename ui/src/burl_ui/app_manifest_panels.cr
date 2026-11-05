@@ -171,9 +171,16 @@ module Burl
               # UI slice gives a script a way to edit guidance, and
               # that is one getter and one `when` clause away.
               j.field "block_set", c.block_set
-              j.field "base", c.base_text || ""
-              j.field "mine", c.mine_text || ""
-              j.field "theirs", c.theirs_text
+              # The three sides as the panel draws them, which for a text
+              # row is the row's own text and for an attachment row
+              # (ADR-0055) the file, size and short digest.
+              j.field "base", conflict_side_text(c, "base") || ""
+              j.field "mine", conflict_side_text(c, "mine") || ""
+              j.field "theirs", conflict_side_text(c, "theirs") || ""
+              # ADR-0055: the file an attachment row is about, and whether
+              # Take theirs is drawn enabled.
+              j.field "attachment", c.attachment || ""
+              j.field "take_theirs", conflict_theirs_takeable?
               # A scalar row's context half (#385), and the reason
               # the three strings above are no longer the whole row.
               # They render the fields still in question; this is

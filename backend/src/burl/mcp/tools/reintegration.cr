@@ -204,6 +204,8 @@ module Burl
             json.field "clean", report.clean?
             json.field "empty", report.empty?
             json.field "conflict_count", report.conflict_count
+            json.field "attachment_count", report.attachment_count
+            json.field "attachment_bytes", report.attachment_bytes
             json.field "note_count", notes.size
             json.field "block_count", blocks.size
             json.field "truncated", notes.size > limit || blocks.size > limit
@@ -318,6 +320,10 @@ module Burl
                     json.field "base", row.base_text
                     json.field "mine", row.mine_text
                     json.field "theirs", row.theirs_text
+                    # ADR-0055: the file an attachment row is about, and
+                    # whether theirs' bytes are here to take.
+                    json.field "attachment", row.attachment
+                    json.field "theirs_present", row.attachment_theirs.try(&.present)
                     # A scalar row's two field lists (#385), empty for a
                     # block row. The three texts above render
                     # `asked_fields` and nothing else: those are the

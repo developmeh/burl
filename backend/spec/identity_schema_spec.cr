@@ -107,7 +107,7 @@ describe "Burl::Migrate, identity tables (v32, plan 411 ID1-SCHEMA)" do
       ensure
         db.close
       end
-      user_version(path).should eq(32)
+      user_version(path).should eq(Burl::Migrate::CURRENT_VERSION)
     end
   end
 
@@ -142,7 +142,7 @@ describe "Burl::Migrate, identity tables (v32, plan 411 ID1-SCHEMA)" do
           every_row(raw).should eq(before)
           raw.query_one("SELECT hex(hash) FROM merkle_roots WHERE name = 'live'", as: String).should eq(root)
         end
-        user_version(path).should eq(version == 31 ? 32 : version)
+        user_version(path).should eq(version == 31 ? Burl::Migrate::CURRENT_VERSION : version)
       end
     end
   end

@@ -7627,3 +7627,20 @@ markdown-board-open-card	expand-all,down,down,board-card-open:3	4	1280x800
 markdown-board-scrollbar	expand-all,down,down	4	960x700
 markdown-board-scrolled	expand-all,down,down,board-scroll-to:0:312	4	960x700
 markdown-board-drag-edge	expand-all,down,down,board-card-drag-hover:3:2:0,board-card-edge:right:10,board-card-drag-hover:3:new	4	1280x800
+
+# ADR-0055 (plan 280, #588), the preview's count line. The copy attaches
+# one file and changes nothing else, so every count reads 0 and the count
+# line is the only thing the panel has to say. Before ADR-0055 this frame
+# drew three zeros over an Apply that carried nothing. `browse-down`
+# counts are `import-preview-open`'s, on the same two files.
+import-preview-attachment	save-as,browse-confirm,attach:%FIXTURE:attach-theirs/keep.txt%,open-database,browse-down,browse-down,browse-open,import-copy,browse-down,browse-open	4	1000x700
+# ADR-0055 ruling 1: both sides attach `keep.txt` to one note, with
+# different bytes, so the drain keeps home's and queues one attachment
+# row. The panel names the file, both sizes and short digests, and has no
+# Edit... button.
+conflict-attachment	save-as,browse-confirm,attach:%FIXTURE:attach-theirs/keep.txt%,open-database,browse-down,browse-down,browse-open,attach:%FIXTURE:attach-mine/keep.txt%,import-copy,browse-down,browse-open,merge-preview-apply	4	1000x700
+# ADR-0055, Paul's answer 5: the same row from a light copy, which carried
+# the handle and not the bytes. Take theirs is drawn disabled, and the
+# panel says to rehydrate. The light copy sorts first in both browsers,
+# so `open-database` needs one more `browse-down` than its sibling.
+conflict-attachment-light	save-as,browse-confirm,attach:%FIXTURE:attach-theirs/keep.txt%,export-stripped,browse-confirm,open-database,browse-down,browse-down,browse-down,browse-open,attach:%FIXTURE:attach-mine/keep.txt%,import-copy,browse-down,browse-open,merge-preview-apply	4	1000x700

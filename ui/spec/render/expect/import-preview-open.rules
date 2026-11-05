@@ -52,3 +52,7 @@ region panel.merge_preview.border 280 210 440 1
 region panel.merge_preview.border 280 469 440 1
 region panel.merge_preview.border 280 211 1 258
 region panel.merge_preview.border 719 211 1 258
+
+# ADR-0055: a drain that carries no attachment draws no count line, so
+# this panel is exactly the one it was before attachments travelled.
+merge_preview_attachments

@@ -313,14 +313,16 @@ module Burl
     # this now.
     def add_sqlar(note_id : Int64, filename : String, bytes : Bytes, mime : String? = nil) : Attachment
       publishing(note_id, ReadOnly::Write::Attach) do |conn|
-        insert_sqlar(conn, note_id, filename, bytes, mime)
+        Attachments.insert_sqlar(conn, note_id, filename, bytes, mime)
       end
     end
 
     # `#add_sqlar`'s insert, on a connection already inside a window, so
-    # `#replace` can put it in the same window as its delete.
-    private def insert_sqlar(conn, note_id : Int64, filename : String, bytes : Bytes, mime : String?) : Attachment
-      compressed = deflate(bytes)
+    # `#replace` can put it in the same window as its delete, and a drain
+    # or the conflict resolver can write on the window they hold
+    # (ADR-0055).
+    def self.insert_sqlar(conn, note_id : Int64, filename : String, bytes : Bytes, mime : String?) : Attachment
+      compressed = Attachments.deflate(bytes)
       data = compressed.size < bytes.size ? compressed : bytes
       # ADR-0042: minted here, from the bytes in hand, rather than
       # computed later from `data`.
@@ -364,6 +366,28 @@ module Burl
     # `#add_chunked`'s writes, on a connection already inside a window, so
     # `#replace` can put them in the same window as its delete.
     private def insert_chunked(cnn, note_id : Int64, filename : String, bytes : Bytes, mime : String?) : Attachment
+      file_id, stored_name, stored_mime, size_raw = Attachments.store_file(cnn, filename, bytes, mime)
+
+      # `RETURNING created_at` only: SQLite forbids subqueries in a
+      # RETURNING clause, so the filename/size half of the row -- which
+      # lives in `files`, not here -- is carried in Crystal from the
+      # values just written (or just read back, on the dedup path)
+      # rather than re-SELECTed.
+      created_at = cnn.scalar(<<-SQL, note_id, file_id).as(String)
+        INSERT INTO note_files (note_id, file_id) VALUES (:note_id, :file_id)
+        RETURNING created_at
+        SQL
+
+      Attachment.new(
+        kind: Attachment::Kind::Chunked, note_id: note_id, filename: stored_name,
+        mime: stored_mime, size: size_raw, created_at: created_at, file_id: file_id)
+    end
+
+    # `#insert_chunked`'s `files` and `file_chunks` half: the bytes stored
+    # under their digest and attached to no note. Returns the row's id,
+    # name hint, mime and size, read back when the bytes were already
+    # here. A drain parks a conflict's incoming bytes this way (ADR-0055).
+    def self.store_file(cnn, filename : String, bytes : Bytes, mime : String?) : {Int64, String, String?, Int64}
       hash = Digest::SHA256.hexdigest(bytes)
 
       existing = cnn.query_one?(
@@ -373,8 +397,8 @@ module Burl
       if existing
         file_id, stored_name, stored_mime, size_raw = existing
       else
-        chunks = chunk(bytes)
-        compressed = chunks.map { |c| deflate(c) }
+        chunks = Attachments.chunk(bytes)
+        compressed = chunks.map { |c| Attachments.deflate(c) }
         # One codec for the whole file, because `files.codec` is one
         # column for the whole file: compression "helped" only if it
         # helped in total, and a mixed file would have no honest value
@@ -401,20 +425,7 @@ module Burl
 
         stored_name, stored_mime, size_raw = filename, mime, bytes.size.to_i64
       end
-
-      # `RETURNING created_at` only: SQLite forbids subqueries in a
-      # RETURNING clause, so the filename/size half of the row -- which
-      # lives in `files`, not here -- is carried in Crystal from the
-      # values just written (or just read back, on the dedup path)
-      # rather than re-SELECTed.
-      created_at = cnn.scalar(<<-SQL, note_id, file_id).as(String)
-        INSERT INTO note_files (note_id, file_id) VALUES (:note_id, :file_id)
-        RETURNING created_at
-        SQL
-
-      Attachment.new(
-        kind: Attachment::Kind::Chunked, note_id: note_id, filename: stored_name,
-        mime: stored_mime, size: size_raw, created_at: created_at, file_id: file_id)
+      {file_id, stored_name, stored_mime, size_raw}
     end
 
     # A path outside the `.burl` file, recorded and nothing else -- myBase's
@@ -619,7 +630,7 @@ module Burl
       publishing(attachment.note_id, ReadOnly::Write::Attach) do |conn|
         delete_row(conn, attachment)
         if bytes.size <= SQLAR_MAX_BYTES
-          insert_sqlar(conn, attachment.note_id, attachment.filename, bytes, attachment.mime)
+          Attachments.insert_sqlar(conn, attachment.note_id, attachment.filename, bytes, attachment.mime)
         else
           insert_chunked(conn, attachment.note_id, attachment.filename, bytes, attachment.mime)
         end
@@ -958,7 +969,7 @@ module Burl
     # inflated copy never exists all at once.
     def sqlar_read(row : SqlarRow, & : Bytes ->) : Nil
       if row.deflated?
-        inflate_stream(row.stored) { |slice| yield slice }
+        Attachments.inflate_stream(row.stored) { |slice| yield slice }
       else
         yield row.stored
       end
@@ -1033,8 +1044,8 @@ module Burl
           "SELECT 1 FROM file_chunks WHERE file_id = :file_id LIMIT 1", handle.file_id, as: Int64)
         next if present
 
-        chunks = chunk(bytes)
-        compressed = chunks.map { |c| deflate(c) }
+        chunks = Attachments.chunk(bytes)
+        compressed = chunks.map { |c| Attachments.deflate(c) }
         stored_total = compressed.sum(&.size)
         use_deflate = stored_total < bytes.size
         stored = use_deflate ? compressed : chunks
@@ -1115,6 +1126,23 @@ module Burl
     # from `CHUNK_BYTES`; a caller that cannot get an answer from
     # `#chunk_start?` passes 0 and walks, which is exactly the old
     # behaviour and is still correct.
+    # A `files` row's bytes, whole, read on a caller's connection; nil when
+    # the row is an absent handle. The conflict resolver's read of bytes a
+    # drain parked (ADR-0055).
+    def self.file_bytes?(conn, file_id : Int64) : Bytes?
+      codec, size_raw = conn.query_one("SELECT codec, size_raw FROM files WHERE id = :id",
+        file_id, as: {String, Int64})
+      out = IO::Memory.new(size_raw)
+      conn.query("SELECT data FROM file_chunks WHERE file_id = :id ORDER BY seq", file_id) do |rs|
+        rs.each do
+          data = rs.read(Bytes)
+          out.write(codec == "deflate" ? Attachments.inflate(data) : data)
+        end
+      end
+      return nil if size_raw > 0 && out.pos.zero?
+      out.to_slice
+    end
+
     private def read_chunks(file_id : Int64, codec : String, from_seq : Int32 = 0,
                             & : Bytes ->) : Nil
       seq = from_seq
@@ -1123,12 +1151,12 @@ module Burl
           "SELECT data FROM file_chunks WHERE file_id = :file_id AND seq = :seq",
           file_id, seq, as: Bytes)
         break unless data
-        yield(codec == "deflate" ? inflate(data) : data)
+        yield(codec == "deflate" ? Attachments.inflate(data) : data)
         seq += 1
       end
     end
 
-    private def chunk(bytes : Bytes) : Array(Bytes)
+    def self.chunk(bytes : Bytes) : Array(Bytes)
       out = [] of Bytes
       offset = 0
       while offset < bytes.size
@@ -1140,15 +1168,15 @@ module Burl
 
     # RFC 1950 (zlib-wrapped), never RFC 1951 (raw) -- see this class's own
     # header for why that distinction is the whole ballgame here.
-    private def deflate(bytes : Bytes) : Bytes
+    def self.deflate(bytes : Bytes) : Bytes
       io = IO::Memory.new
       Compress::Zlib::Writer.open(io) { |writer| writer.write(bytes) }
       io.to_slice
     end
 
-    private def inflate(bytes : Bytes) : Bytes
+    def self.inflate(bytes : Bytes) : Bytes
       out = IO::Memory.new
-      inflate_stream(bytes) { |slice| out.write(slice) }
+      Attachments.inflate_stream(bytes) { |slice| out.write(slice) }
       out.to_slice
     end
 
@@ -1158,7 +1186,7 @@ module Burl
     # two block-frames deep still compiles, and a `break` out of the
     # caller's block through both of them is the kind of thing that is
     # true until it is not. `#copy_to`'s early exit depends on it.
-    private def inflate_stream(bytes : Bytes, & : Bytes ->) : Nil
+    def self.inflate_stream(bytes : Bytes, & : Bytes ->) : Nil
       reader = Compress::Zlib::Reader.new(IO::Memory.new(bytes))
       begin
         buffer = Bytes.new(STREAM_BYTES)

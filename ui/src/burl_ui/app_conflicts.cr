@@ -507,12 +507,12 @@ module Burl
         # person wrote, and a resolver whose Enter key silently picks one
         # is the shape of affordance that gets pressed on the way past.
         @actions["conflict-keep-mine"].call if Raylib::KeyboardKey::M.pressed?
-        @actions["conflict-take-theirs"].call if Raylib::KeyboardKey::T.pressed?
+        @actions["conflict-take-theirs"].call if Raylib::KeyboardKey::T.pressed? && conflict_theirs_takeable?
         # `E` for "Edit..." (ADR-0027, #215), gated to a block conflict
         # the same way the button below is -- a note-scalar row has no
         # three-way diff to open, so the key does nothing rather than
         # opening a mode with nothing in it.
-        if Raylib::KeyboardKey::E.pressed? && (c = current_conflict) && !c.scalar?
+        if Raylib::KeyboardKey::E.pressed? && (c = current_conflict) && !c.scalar? && !c.attachment?
           @actions["conflict-edit"].call
         end
       end
@@ -546,6 +546,8 @@ module Burl
         subject_kind =
           if conflict.scalar?
             "note fields"
+          elsif conflict.attachment?
+            "one attachment"
           elsif conflict.guidance?
             "one guidance line"
           else
@@ -642,9 +644,7 @@ module Burl
             draw_text("either answer just retires the row.",
               x + CONFLICT_PAD, row, MENU_FONT_SIZE, Palette.muted)
           else
-            row = draw_conflict_side(x, row, text_w, "base", conflict.base_text)
-            row = draw_conflict_side(x, row, text_w, "mine", conflict.mine_text)
-            draw_conflict_side(x, row, text_w, "theirs", conflict.theirs_text)
+            draw_conflict_sides(conflict, x, row, text_w)
           end
         else
           draw_text("cannot take theirs", x + CONFLICT_PAD, row, MENU_FONT_SIZE, Palette.muted)
@@ -657,17 +657,88 @@ module Burl
 
         Raygui.set_style(Raygui::Control::Default.value,
           Raygui::DefaultProperty::TextSize.value, MENU_FONT_SIZE)
+        draw_conflict_buttons(conflict)
+      end
+
+      # The three sides, and under them, on a light copy's attachment row,
+      # why Take theirs is off (ADR-0055, answer 5), as the
+      # `conflict-light-copy-bytes-absent` frame draws it.
+      private def draw_conflict_sides(conflict : Burl::Conflicts::Pending, x : Int32, row : Int32,
+                                      text_w : Int32) : Nil
+        row = draw_conflict_side(x, row, text_w, "base", conflict_side_text(conflict, "base"))
+        row = draw_conflict_side(x, row, text_w, "mine", conflict_side_text(conflict, "mine"))
+        row = draw_conflict_side(x, row, text_w, "theirs", conflict_side_text(conflict, "theirs"))
+        return if conflict_theirs_takeable?
+        row += ROW_HEIGHT - 4
+        ATTACHMENT_ABSENT_LINES.each do |line|
+          draw_text(line, x + CONFLICT_PAD, row, MENU_FONT_SIZE, Palette.text)
+          row += ROW_HEIGHT - 4
+        end
+      end
+
+      # The row's answers, along the panel's foot.
+      private def draw_conflict_buttons(conflict : Burl::Conflicts::Pending) : Nil
         # Three buttons for a block conflict, two for a note-scalar one
         # (ADR-0027/#215's "Note-scalar conflicts stay outside this
         # view" -- there is no three-way diff to open on one). The fast
         # path stays reachable either way: this ADR is additive to
         # `Keep mine`/`Take theirs`, not a replacement of them.
-        count = conflict.scalar? ? 2 : 3
+        # An attachment row has two as well (ADR-0055): bytes have no
+        # three-way text to edit.
+        count = conflict.scalar? || conflict.attachment? ? 2 : 3
         @actions["conflict-keep-mine"].call if Raygui.button(conflict_button_bounds(0, count), "Keep mine") != 0
-        @actions["conflict-take-theirs"].call if Raygui.button(conflict_button_bounds(1, count), "Take theirs") != 0
+        # Disabled while theirs' bytes are absent. `GuiSetState`, not
+        # `Raygui.disable`, for `app_todo_context.cr`'s reason, and reset in
+        # an `ensure` because the state is raygui's one global.
+        takeable = conflict_theirs_takeable?
+        take = begin
+          Raygui.set_state(Raygui::State::Disabled.value) unless takeable
+          Raygui.button(conflict_button_bounds(1, count), "Take theirs")
+        ensure
+          Raygui.set_state(Raygui::State::Normal.value) unless takeable
+        end
+        @actions["conflict-take-theirs"].call if takeable && take != 0
         if count == 3
           @actions["conflict-edit"].call if Raygui.button(conflict_button_bounds(2, count), "Edit...") != 0
         end
+      end
+
+      # What a light copy's attachment row says under its sides, as the
+      # `conflict-light-copy-bytes-absent` frame draws it (ADR-0055).
+      ATTACHMENT_ABSENT_LINES = ["Take theirs needs those bytes: rehydrate this notebook",
+                                 "from a machine that has them."]
+
+      # Whether Take theirs can apply the current row. Only an attachment
+      # row whose theirs' bytes did not travel says no (Paul's answer 5,
+      # 2026-11-04); the button is drawn disabled and `T` does nothing.
+      def conflict_theirs_takeable? : Bool
+        return true unless (c = current_conflict) && c.attachment?
+        c.attachment_theirs.try(&.present) != false
+      end
+
+      # One side of the current row as the panel draws it. A text row's
+      # side is its text; an attachment row's is the file, its size and a
+      # short digest -- the digest alone on the base, whose bytes home may
+      # never have held -- as the `conflict-same-name-different-bytes`
+      # frame draws it. The frame's "…" is `Footer::ELLIPSIS`, as the
+      # footer spells every one.
+      def conflict_side_text(conflict : Burl::Conflicts::Pending, side : String) : String?
+        unless conflict.attachment?
+          return case side
+          when "base" then conflict.base_text
+          when "mine" then conflict.mine_text
+          else             conflict.theirs_text
+          end
+        end
+        found = case side
+                when "base" then conflict.attachment_base
+                when "mine" then conflict.attachment_mine
+                else             conflict.attachment_theirs
+                end
+        return nil unless found
+        digest = "#{found.digest[0, 8]}#{Footer::ELLIPSIS}"
+        text = found.size ? "#{found.filename}  #{Footer.human_size(found.size.not_nil!)}  #{digest}" : "#{found.filename}  #{digest}"
+        found.present ? text : "#{text}  (not in this file)"
       end
 
       # One labelled side. Returns the y the next side starts at, so the

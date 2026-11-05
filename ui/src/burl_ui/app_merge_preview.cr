@@ -76,6 +76,9 @@ module Burl
       # report has nothing to show.
       @merge_preview : Burl::Import::Report? = nil
       @merge_preview_path : String? = nil
+      # Where a pulled file came from (ADR-0055), handed to the drain for
+      # the shortcuts it carries. Nil for a copy picked in the browser.
+      @merge_preview_origin : String? = nil
 
       # What the apply had to say beyond the counts: a divergence from
       # the preview, or a refusal. Drawn in the panel it belongs to
@@ -107,7 +110,7 @@ module Burl
       # reasoning `#browse_hint_error?`'s own comment states. Reported
       # twice as "the feature is broken" when the only thing actually
       # wrong was the colour it was drawn in.
-      def preview_copy!(path : String) : Nil
+      def preview_copy!(path : String, origin : String? = nil) : Nil
         flush_body! if @body_autosaver.dirty?
         report = @db.import_report(path)
 
@@ -118,6 +121,7 @@ module Burl
 
         @merge_preview = report
         @merge_preview_path = path
+        @merge_preview_origin = origin
         @merge_preview_note = nil
         close_file_browser!
         @mode = Mode::MergePreview
@@ -128,7 +132,7 @@ module Burl
       def apply_merge_preview! : Nil
         return unless path = @merge_preview_path
         previewed = @merge_preview
-        result = @db.import_from!(path)
+        result = @db.import_from!(path, origin: @merge_preview_origin)
 
         # Read before the tree is rebuilt, because `#reset_to!` is what
         # makes the panel go away and these are the sentences that have to
@@ -191,6 +195,7 @@ module Burl
       def close_merge_preview! : Nil
         @merge_preview = nil
         @merge_preview_path = nil
+        @merge_preview_origin = nil
         @merge_preview_note = nil
       end
 
@@ -291,6 +296,15 @@ module Burl
                   "#{report.blocks.size} block change(s), " \
                   "#{report.conflict_count} conflict(s)"
         draw_text(summary, left, row, MENU_FONT_SIZE, Palette.text)
+        # ADR-0055 ruling 5, "Just a count": the attachments this drain
+        # changes at home and the bytes that arrive, on its own line under
+        # the counts. Left out at zero, so a drain with no attachment
+        # change draws exactly the panel it always did.
+        attachments = attachment_line(report)
+        if attachments
+          row += MERGE_PREVIEW_LINE_H
+          draw_text(attachments, left, row, MENU_FONT_SIZE, Palette.text)
+        end
         row += MERGE_PREVIEW_LINE_H + MERGE_PREVIEW_LINE_H // 2
 
         # Notes then blocks, sharing one budget rather than a budget
@@ -303,7 +317,8 @@ module Burl
         # one row fewer: the panel's height is fixed, and the base line
         # must not move down onto the buttons. A fork whose folder was not
         # found has a second line, and one row fewer again.
-        budget = MERGE_PREVIEW_MAX_ROWS - (fork ? 1 : 0) - (fork.try(&.linked_unidentified) ? 1 : 0)
+        budget = MERGE_PREVIEW_MAX_ROWS - (fork ? 1 : 0) - (fork.try(&.linked_unidentified) ? 1 : 0) -
+                 (attachments ? 1 : 0)
         shown = 0
         report.notes.each do |change|
           break if shown >= budget
@@ -337,6 +352,12 @@ module Burl
         end
         draw_text(base_line(report), left, row, MENU_FONT_SIZE, Palette.muted)
         row + MERGE_PREVIEW_LINE_H
+      end
+
+      # `3 attachments, 12 MB`, or nil when the drain changes none. The
+      # backend words it, so the CLI's preview prints the same line.
+      def attachment_line(report : Burl::Import::Report) : String?
+        report.attachment_line
       end
 
       def merge_preview_title(report : Burl::Import::Report) : String

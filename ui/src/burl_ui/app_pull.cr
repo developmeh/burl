@@ -152,6 +152,10 @@ module Burl
       # only way to speak to the frame loop -- set last, after the file
       # is whole, so a frame that sees it can trust everything above it.
       @pull_destination : String? = nil
+      # The machine the fetched file came from, as a carried shortcut names
+      # it (ADR-0055 ruling 3): the listed row's name, else the address's
+      # host. Set when the fetch starts, read when the preview opens.
+      @pull_origin : String? = nil
       @pull_bytes : Int64 = 0
       @pull_total : Int64? = nil
       @pull_done : Bool = false
@@ -353,6 +357,7 @@ module Burl
         # so the list shows this host by that name next time. Taken now,
         # from the frame's own fiber: the listing is not the fetch's to read.
         name = disc_pull_name
+        @pull_origin = name || pull_host_of(url)
         @pull_bytes = 0
         @pull_total = nil
         @pull_done = false
@@ -414,6 +419,14 @@ module Burl
       # `refuse_existing!` needs, and a file appearing between this
       # choice and the fetch is caught there rather than raced over
       # here.
+      # The host part of a pull address, typed with or without its scheme
+      # and port: `http://laptop:7777` and `laptop:7777` are both `laptop`.
+      private def pull_host_of(url : String) : String?
+        rest = url.sub(%r{^https?://}, "").sub(%r{/.*}, "")
+        host = rest.starts_with?('[') ? rest[1...(rest.index(']') || rest.size)] : rest.split(':').first
+        host.presence
+      end
+
       private def pull_destination_for(url : String) : String
         host = url.sub(%r{^https?://}, "").gsub(/[^A-Za-z0-9._-]/, "-")
         host = host[0, 40] if host.size > 40
@@ -641,7 +654,7 @@ module Burl
         @pull_stage = "ask"
         flush_body! if @body_autosaver.dirty?
         begin
-          preview_copy!(destination)
+          preview_copy!(destination, origin: @pull_origin)
         rescue ex
           pull_failed_back!(could_not_use_text(destination, ex))
           return false

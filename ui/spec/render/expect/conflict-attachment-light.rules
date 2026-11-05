@@ -1,0 +1,10 @@
+# ADR-0055, Paul's answer 5: a light copy changed `keep.txt` to bytes it
+# did not carry. Home's bytes stay, theirs' side says so, and Take theirs
+# is disabled until a rehydrate fetches them.
+mode Conflicts
+conflicts_queued 1
+conflict_index 0
+conflict_attachment keep.txt
+conflict_mine keep.txt  67 B  0fa51505...
+conflict_theirs keep.txt  51 B  9407674e...  (not in this file)
+conflict_take_theirs false
