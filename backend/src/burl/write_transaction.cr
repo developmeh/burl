@@ -196,6 +196,27 @@ module Burl
     end
   end
 
+  # A write refused because another process moved the file's format past
+  # this build's while it was open (BUG MCPFORMATCHECK, plan 284): a
+  # 1.69.1 burl-mcp holding burl.burl kept writing after v1.70.0 migrated
+  # it to v32. `SchemaKnowledge.recheck!` raises it from inside the write
+  # window, so the write rolls back. A `NewerFileRefused`, so every
+  # caller that already answers a file from the future answers this one
+  # too; the message names both formats, because "which version" is the
+  # one thing that refusal leaves out.
+  class NewerFormatRefused < NewerFileRefused
+    getter version : Int64
+
+    def initialize(@version : Int64)
+      super()
+      @message = "this file is now format v#{@version}, and this burl writes up " \
+                 "to v#{Migrate::CURRENT_VERSION}: a newer burl upgraded it while " \
+                 "it was open here. Nothing was written. Upgrade burl, or " \
+                 "restart a long-running burl-mcp so it picks up the current " \
+                 "build, then try again."
+    end
+  end
+
   # A write refused because another process holds this file's write lock
   # and this one opened it to read while it waits (Open 360, note 257:
   # the relaunch during the previous burl's quit tail).
@@ -501,6 +522,8 @@ module Burl
       WriteAudit.enter(conn)
       committed = false
       begin
+        # Inside the window, so a refusal rolls back like any other raise.
+        SchemaKnowledge.recheck!(session, conn)
         result = yield conn
         begin
           conn.exec "COMMIT"

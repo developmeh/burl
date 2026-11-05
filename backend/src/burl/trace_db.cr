@@ -80,7 +80,7 @@ module Burl
       # to separate the handful of `.burl` files one person has open and
       # is not a claim of anything cryptographic.
       def self.path_hash(path : String) : String
-        Digest::SHA256.hexdigest(File.expand_path(path))[0, 16]
+        Digest::SHA256.hexdigest(Database.expand_path(path))[0, 16]
       end
 
       # The method-boundary wrapper for a seam that holds a `Database`.

@@ -213,9 +213,10 @@ describe "Burl::Seen#enable! (Q6 (b))" do
       row = "SELECT hex(seen_hash) FROM note_seen WHERE device = 'device-a'"
       before = db.db.query_one(row, as: String)
       notes.set_body(note.id, "alpha\nBETA")
-      db.db.exec "CREATE TRIGGER snapshot_fails BEFORE INSERT ON note_seen BEGIN SELECT RAISE(ABORT, 'snapshot failed'); END"
+      # TEMP: a trigger in the file is a schema change the write guard refuses.
+      db.db.exec "CREATE TEMP TRIGGER snapshot_fails BEFORE INSERT ON note_seen BEGIN SELECT RAISE(ABORT, 'snapshot failed'); END"
       expect_raises(Exception, "snapshot failed") { seen.enable! }
-      db.db.exec "DROP TRIGGER snapshot_fails"
+      db.db.exec "DROP TRIGGER temp.snapshot_fails"
       seen.enabled?.should be_false
       seen.changes(note.id).should be_nil
       db.db.query_one(row, as: String).should eq before
@@ -277,11 +278,12 @@ describe "Burl::Seen#adopt! (Q11 (b))" do
     seen_fixture do |db, notes, seen|
       note = looked_then_off(notes, seen)
       switch_arrives(db, "2099-01-01T00:00:00.000Z")
-      db.db.exec "CREATE TRIGGER adopt_fails BEFORE INSERT ON note_seen_baseline BEGIN SELECT RAISE(ABORT, 'adopt refused'); END"
+      # TEMP: a trigger in the file is a schema change the write guard refuses.
+      db.db.exec "CREATE TEMP TRIGGER adopt_fails BEFORE INSERT ON note_seen_baseline BEGIN SELECT RAISE(ABORT, 'adopt refused'); END"
       expect_raises(Exception, "adopt refused") { seen.adopt! }
       seen.changes(note.id).should be_nil
       seen.unseen_ids.should be_empty
-      db.db.exec "DROP TRIGGER adopt_fails"
+      db.db.exec "DROP TRIGGER temp.adopt_fails"
       seen.adopt!.should be_true
       seen.changes(note.id).should eq [] of Burl::Seen::Change
     end
