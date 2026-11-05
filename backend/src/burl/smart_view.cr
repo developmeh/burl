@@ -179,13 +179,18 @@ module Burl
     # anybody has asked for, and a key that spells it would be a
     # population invented here rather than named by a person.
     ARCHIVED = "archived"
+    # Plan 369: `question:?open`. A key of its own, so a build older
+    # than the questions kind reports the line as one it does not know
+    # (ADR-0039, "refuse, do not guess") rather than reading the view as
+    # a broader search than it was.
+    QUESTION = "question"
 
-    KEYS = [FIND, MATCH, CASE, KIND, IN, TAG, PAIR, PRIO, GROUP, LINES, ARCHIVED]
+    KEYS = [FIND, MATCH, CASE, KIND, IN, TAG, PAIR, PRIO, QUESTION, GROUP, LINES, ARCHIVED]
 
     # The keys whose value is one `Search::Term`. Written once because
     # `#serialize` and `#parse` both need exactly this set, and a key
     # in one and not the other is a silent half-feature.
-    TERM_KEYS = [TAG, PAIR, PRIO]
+    TERM_KEYS = [TAG, PAIR, PRIO, QUESTION]
 
     MATCH_REGEX = "regex"
 
@@ -305,14 +310,15 @@ module Burl
     end
 
     # The word a kind is written as, and the kind a word names. The same
-    # four words `Burl::UI::SearchDrawer.kind_label` draws, so the drawer
+    # five words `Burl::UI::SearchDrawer.kind_label` draws, so the drawer
     # and the file agree by construction rather than by two tables.
     def self.kind_word(kind : Search::Kind) : String
       case kind
-      in .titles? then "titles"
-      in .body?   then "body"
-      in .tasks?  then "tasks"
-      in .tags?   then "tags"
+      in .titles?    then "titles"
+      in .body?      then "body"
+      in .tasks?     then "tasks"
+      in .tags?      then "tags"
+      in .questions? then "questions"
       end
     end
 
@@ -359,6 +365,7 @@ module Burl
       in Search::PairKey  then PAIR
       in Search::Pair     then PAIR
       in Search::Priority then PRIO
+      in Search::Question then QUESTION
       end
     end
 
@@ -383,6 +390,16 @@ module Burl
       case bare[0]
       when '+' then Search::Tag.new(kind: Search::TagKind::Project, name: bare[1..], exclude: exclude)
       when '@' then Search::Tag.new(kind: Search::TagKind::Context, name: bare[1..], exclude: exclude)
+      when '?'
+        # `?open` and `?done` (plan 369), exactly: the state words are
+        # Paul's, and any other `?` word is refused rather than read as
+        # one of them. Free before this arm, because `?open` has no
+        # colon and so was always refused below.
+        state = case bare[1..]
+                when "open" then Search::QuestionState::Open
+                when "done" then Search::QuestionState::Done
+                end
+        state && Search::Question.new(state: state, exclude: exclude)
       when '('
         # Any single character, not `A`-`Z`: `Priority` takes a `Char`
         # and says nothing about its range, so validating here would
@@ -438,7 +455,7 @@ module Burl
       # Every kind lit is the default and reads back as itself from no
       # `kind:` line at all, so it writes none: a view kept from an
       # untouched drawer is one `find:` line, not five.
-      unless query.kinds == Search::Query::ALL_KINDS
+      unless query.kinds == Search::Query::DEFAULT_KINDS
         query.kinds.each { |kind| lines << "#{KIND}:#{kind_word(kind)}" }
       end
       query.scope.each do |place|
@@ -789,7 +806,7 @@ module Burl
           else
             refused << line
           end
-        when TAG, PAIR, PRIO
+        when TAG, PAIR, PRIO, QUESTION
           # The key says which member the token must be, so `tag:(B)`
           # refuses rather than quietly becoming a priority --
           # ADR-0039's "refuse, do not guess" at token level.
@@ -835,7 +852,7 @@ module Burl
       end
       query = Search::Query.new(
         text: text,
-        kinds: kinds.empty? ? Search::Query::ALL_KINDS : kinds,
+        kinds: kinds.empty? ? Search::Query::DEFAULT_KINDS : kinds,
         match: match, scope: scope, tags: terms, groups: groups,
         case_sensitive: case_flag, context_lines: context,
         include_archived: include_archived)

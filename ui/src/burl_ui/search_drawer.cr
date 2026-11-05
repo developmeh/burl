@@ -88,10 +88,11 @@ module Burl
       # The kind toggles, in `Query::ALL_KINDS`' order, and their words.
       def self.kind_label(kind : Search::Kind) : String
         case kind
-        in .titles? then "titles"
-        in .body?   then "body"
-        in .tasks?  then "tasks"
-        in .tags?   then "tags"
+        in .titles?    then "titles"
+        in .body?      then "body"
+        in .tasks?     then "tasks"
+        in .tags?      then "tags"
+        in .questions? then "questions"
         end
       end
 
@@ -122,7 +123,9 @@ module Burl
         else
           kinds << kind
         end
-        query.copy_with(kinds: kinds)
+        # `#with_kinds`, so turning questions off takes `?open` and
+        # `?done` with it (Paul, 2026-11-05).
+        query.with_kinds(kinds)
       end
 
       def self.step_match(query : Search::Query) : Search::Query

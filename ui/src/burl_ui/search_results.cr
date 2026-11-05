@@ -1,5 +1,6 @@
 require "burl-backend/burl"
 require "./task_list"
+require "./question_tag"
 
 module Burl
   module UI
@@ -111,6 +112,28 @@ module Burl
       # care about the tag gesture.
       NO_TASKS = [] of Burl::Tasks::Task
 
+      # A question's heading line as a result row draws it (plan 369,
+      # frame Q2-r2): the title without its `##` and marker, where that
+      # title starts in the raw line, and the muted tag after it.
+      record Asked, title : String, offset : Int32, tag : String
+
+      NO_ASKED = {} of {Int64, Int32} => Asked
+
+      # The questions in one note's body, keyed as `.rows` looks them up.
+      # `line_ids` are the body's line ids in order, as `Blocks#of`
+      # gives them: the heading's id dates the question.
+      def self.asked_of(note_id : Int64, body : String,
+                        line_ids : Array(String)) : Hash({Int64, Int32}, Asked)
+        lines = Burl::Blocks.split(body)
+        found = {} of {Int64, Int32} => Asked
+        BurlMd.questions(body).each do |q|
+          next unless raw = lines[q.line]?
+          found[{note_id, q.line}] = Asked.new(title: q.title,
+            offset: raw.index(q.title) || 0, tag: QuestionTag.with_asked(q, line_ids[q.line]?))
+        end
+        found
+      end
+
       # A `+project` or `@context` on a task line, and **where it is in
       # the row's text** (#364).
       #
@@ -185,6 +208,10 @@ module Burl
       # gesture read one index from either producer and stop caring
       # which document it is looking at, so #17's "a tag inside a row
       # wins over the row itself" needs no exception for this one.
+      #
+      # `tag` is a question row's muted tail, empty on every other row
+      # (plan 369), and a non-empty one is what makes the row a
+      # question: `#asked?`.
       record Row,
         kind : Kind,
         text : String,
@@ -193,10 +220,17 @@ module Burl
         address : Burl::LineAddress? = nil,
         widening : Burl::Search::Widening? = nil,
         task_index : Int32? = nil,
-        tokens : Array(Token) = NO_TOKENS do
+        tokens : Array(Token) = NO_TOKENS,
+        tag : String = "" do
         # Can clicking this row take somebody somewhere?
         def jumpable? : Bool
           !address.nil?
+        end
+
+        # Is this a question's heading, which a click opens in the
+        # reading view rather than the editor (frame Q6)?
+        def asked? : Bool
+          !tag.empty?
         end
 
         # Is there a task on this row for a tag gesture to consult?
@@ -229,7 +263,8 @@ module Burl
       # draws has an entry" is checked rather than relied on.
       def self.rows(document : Burl::Search::Document,
                     dropped : Dropped? = nil,
-                    tasks : Array(Burl::Tasks::Task) = NO_TASKS) : Array(Row)
+                    tasks : Array(Burl::Tasks::Task) = NO_TASKS,
+                    asked : Hash({Int64, Int32}, Asked) = NO_ASKED) : Array(Row)
         by_line = {} of {Int64, Int32} => {Int32, Burl::Tasks::Task}
         tasks.each_with_index do |task, i|
           by_line[{task.note_id, task.line}] ||= {i, task}
@@ -265,7 +300,7 @@ module Burl
         # rots; a shared *fact* on a document both hold cannot drift.
         if document.archived_band?
           live, archived = split_archived(document)
-          append_sections(rows, live, by_line)
+          append_sections(rows, live, by_line, asked)
           # **No notice here, and that is a reversal of an earlier
           # ruling rather than an omission.**
           #
@@ -283,9 +318,9 @@ module Burl
           rows << Row.new(kind: Kind::Blank, text: "") unless rows.empty?
           rows << Row.new(kind: Kind::ArchivedBand,
             text: archived_band_text(archived.size))
-          append_sections(rows, archived, by_line)
+          append_sections(rows, archived, by_line, asked)
         else
-          append_sections(rows, document.sections, by_line)
+          append_sections(rows, document.sections, by_line, asked)
         end
         rows
       end
@@ -311,11 +346,11 @@ module Burl
       # brings its own blank.
       private def self.append_sections(rows : Array(Row),
                                        sections : Array(Burl::Search::Section),
-                                       by_line) : Nil
+                                       by_line, asked) : Nil
         sections.each_with_index do |section, index|
           rows << Row.new(kind: Kind::Blank, text: "") if index > 0
           rows << section_row(section)
-          section.lines.each { |line| rows << line_row(section, line, by_line) }
+          section.lines.each { |line| rows << line_row(section, line, by_line, asked) }
         end
       end
 
@@ -361,7 +396,12 @@ module Burl
       # vocabulary `TaskList.tag_of_token` can actually consult.
       private def self.line_row(section : Burl::Search::Section,
                                 line : Burl::Search::Line,
-                                by_line : Hash({Int64, Int32}, {Int32, Burl::Tasks::Task})) : Row
+                                by_line : Hash({Int64, Int32}, {Int32, Burl::Tasks::Task}),
+                                asked : Hash({Int64, Int32}, Asked)) : Row
+        if line.reasons.includes?(Burl::Search::Kind::Questions) &&
+           (question = asked[{section.note_id, line.number}]?)
+          return question_row(section, line, question)
+        end
         found = by_line[{section.note_id, line.number}]?
         Row.new(
           kind: line.hit? ? Kind::Hit : Kind::Context,
@@ -372,6 +412,29 @@ module Burl
             note_id: section.note_id, line: line.number, text: line.text),
           task_index: found.try(&.[0]),
           tokens: tokens_of(line.text, found.try(&.[1]).try { |t| t.adopted? ? t.sentinel_todo : nil }))
+      end
+
+      # A question hit as frame Q2-r2 draws it: `3: Keep the 16 px
+      # gutter?` and its tag. The spans move with the title, and any
+      # that fell on the `##` or the marker are dropped, since neither
+      # is drawn. The address keeps the raw line, because that is the
+      # text `Search.reresolve` finds the line by.
+      private def self.question_row(section : Burl::Search::Section,
+                                    line : Burl::Search::Line, question : Asked) : Row
+        size = question.title.size
+        spans = line.spans.compact_map do |span|
+          start = (span.start - question.offset).clamp(0, size)
+          finish = (span.finish - question.offset).clamp(0, size)
+          finish > start ? Burl::Search::Span.new(start: start, size: finish - start) : nil
+        end
+        Row.new(
+          kind: Kind::Hit,
+          text: question.title,
+          gutter: "#{line.display_number}:",
+          spans: spans,
+          address: Burl::LineAddress.new(
+            note_id: section.note_id, line: line.number, text: line.text),
+          tag: question.tag)
       end
 
       # `search the whole notebook (12)` -- the offer and what it would

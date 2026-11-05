@@ -84,6 +84,10 @@ module Burl
         PairKey
         PairValue
         Priority
+        # A question's state (plan 369): `open` or `done`, counted over
+        # the notebook's questions. Frame Q4-filter-typed-r2 draws `?`
+        # offering `?open 3` and `?done 1`.
+        Question
       end
 
       # One word and how many tasks carry it. `name` is the bare word:
@@ -128,6 +132,11 @@ module Burl
           in .pair_value?
             key, sep, value = name.partition(':')
             sep.empty? || key.empty? || value.empty? ? nil : Pair.new(key: key, value: value)
+          in .question?
+            case name
+            when "open" then Question.new(state: QuestionState::Open)
+            when "done" then Question.new(state: QuestionState::Done)
+            end
           end
         end
 
@@ -143,6 +152,7 @@ module Burl
           in .pair_key?   then "#{name}:"
           in .pair_value? then name
           in .priority?   then "(#{name})"
+          in .question?   then "?#{name}"
           end
         end
       end
@@ -154,6 +164,14 @@ module Burl
       def self.of(tasks : Tasks) : Array(Entry)
         counts = Hash({Family, String}, Int32).new(0)
         tasks.all.each do |task|
+          # A question is one task on its heading line (plan 308), and
+          # its state is `Task#done`, the reading the search's
+          # questions arm filters on -- so the count beside `?open` is
+          # the number of rows `?open` lists.
+          if task.question
+            counts[{Family::Question, task.done ? "done" : "open"}] += 1
+            next
+          end
           todo = task.sentinel_todo
           todo.projects.uniq.each { |name| counts[{Family::Project, name}] += 1 }
           todo.contexts.uniq.each { |name| counts[{Family::Context, name}] += 1 }
@@ -212,6 +230,7 @@ module Burl
         when '+' then {Family::Project, text[1..]}
         when '@' then {Family::Context, text[1..]}
         when '(' then {Family::Priority, text[1..].rchop(')')}
+        when '?' then {Family::Question, text[1..]}
         else          {nil, text}
         end
       end

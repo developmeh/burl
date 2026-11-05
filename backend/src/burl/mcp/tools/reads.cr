@@ -652,6 +652,7 @@ module Burl
         in .pair_key?   then "pair_key"
         in .pair_value? then "pair_value"
         in .priority?   then "priority"
+        in .question?   then "question"
         end
       end
 

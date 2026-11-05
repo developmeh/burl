@@ -1,0 +1,9 @@
+# The positive half of `search-toggle-edge-inert`: 358, the `lines`
+# chip's left edge, steps the count. Together the pair pins the edge on
+# both sides, so a shift of row 0 either way turns one of them red
+# rather than quietly clicking a neighbouring chip (plan 369, after the
+# `questions` toggle moved it from 281).
+mode Search
+search_open true
+search_lines lines 2
+search_kinds titles, body, tasks, tags

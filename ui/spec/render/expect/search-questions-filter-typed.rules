@@ -1,0 +1,11 @@
+# Plan 369 slice 1, frame Q4-filter-typed-r2: the questions toggle
+# switched on by hand, `+ filter`, then `?`. The completion offers both
+# states, counted over the notebook's questions -- three open, one
+# answered (seed/search-questions-open.sql) -- open first because it
+# is the larger count.
+mode Search
+search_open true
+search_filter_open true
+search_filter_text ?
+search_kinds titles, body, tasks, tags, questions
+search_picker ?open 3 | ?done 1

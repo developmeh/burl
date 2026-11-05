@@ -1,6 +1,7 @@
 require "./app"
 # Plan 1009's boards: their heading is drawn here (`#append_heading`).
 require "./app_board"
+require "./question_tag"
 
 module Burl
   module UI
@@ -135,26 +136,16 @@ module Burl
       end
 
       # The muted tag that stands in for the marker (frame Q1): what the
-      # question asks for, and once read so, whether it is answered.
+      # question asks for, and once read so, whether it is answered. The
+      # words are `QuestionTag`'s, which a search result row shares.
       private def question_tag(q : BurlMd::Question) : String
-        what = question_tag_what(q)
-        case q.state
-        when .answered? then "#{what} - answered"
-        when .invalid?  then "#{what} - invalid"
-        else                 what
-        end
-      end
-
-      private def question_tag_what(q : BurlMd::Question) : String
-        fields = !q.items.empty? && q.items.all? { |i| i.field? || i.filled? }
-        fields ? "short answer" : (q.kind.single? ? "pick one" : "pick any")
+        QuestionTag.text(q)
       end
 
       # The widest `#question_tag` can be for this question, whatever
       # its state.
       private def question_tag_longest(q : BurlMd::Question) : String
-        what = question_tag_what(q)
-        ["#{what} - answered", "#{what} - invalid"].max_by(&.size)
+        QuestionTag.longest(q)
       end
 
       # A heading, for `#append_block`: a question's with its marker hidden

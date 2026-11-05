@@ -391,6 +391,10 @@ module Burl
         # `#tags` are the same values in the same order, because `tags`
         # is `terms.compact_map` over the identical groups.
         query.terms.each { |term| parts << (term.exclude ? "-#{term.label}" : term.label) }
+        # The questions kind alone is a search with neither (plan 369),
+        # and "Searching 6 notes for " with nothing after it says less
+        # than the toggle did. It names the kind, as the toggle does.
+        parts << "questions" if parts.empty? && query.kinds.includes?(Kind::Questions)
         parts.join(" ")
       end
 
@@ -580,7 +584,12 @@ module Burl
         end
       end
 
-      scan_tasks(note, lines, query, matcher, hits, spans) if query.kinds.any?(&.task_line?)
+      asks = query.kinds.includes?(Kind::Questions)
+      if (query.kinds.any?(&.task_line?) || asks) && Burl::Tasks.reads?(note.format)
+        tasks = Burl::Tasks.of_body(note.id, note.title, note.body, note.format)
+        scan_tasks(tasks, lines, query, matcher, hits, spans) if query.kinds.any?(&.task_line?)
+        scan_questions(tasks, lines, query, matcher, hits, spans) if asks
+      end
 
       return nil if title_spans.empty? && hits.empty?
 
@@ -606,15 +615,13 @@ module Burl
     # `+tokens` are words, and reading them as tags is exactly what
     # #273 refused. The same rule gates the chip filter, so a chip
     # can never match prose.
-    private def self.scan_tasks(note : Burl::Note, lines : Array(String),
+    private def self.scan_tasks(tasks : Array(Burl::Tasks::Task), lines : Array(String),
                                 query : Query, matcher : Matcher?,
                                 hits : Hash(Int32, Array(Kind)),
                                 spans : Hash(Int32, Array(Span))) : Nil
-      return unless Burl::Tasks.reads?(note.format)
-      tasks = Burl::Tasks.of_body(note.id, note.title, note.body, note.format)
       tasks.each do |task|
         vocabulary = task.adopted? ? task.sentinel_todo : nil
-        next unless chips_pass?(query, vocabulary)
+        next unless chips_pass?(query, vocabulary, nil)
         raw = lines[task.line]? || task.raw
 
         if query.kinds.includes?(Kind::Tasks) && matcher
@@ -639,7 +646,11 @@ module Burl
         # tagged +work"), which is a legitimate search and one with
         # nothing to box -- so the hit carries no spans, and that is
         # the honest answer rather than a missing one.
-        if matcher.nil?
+        #
+        # Only when there IS a chip (plan 369): the questions kind
+        # makes a query with neither text nor chips runnable, and that
+        # query lists questions, not every task in the notebook.
+        if matcher.nil? && !query.terms.empty?
           # **Every chip, not only the tags** (#507), the third reader
           # of `query.tags` the `Term` union left behind. `#label` is
           # the literal text of all three members as a task line
@@ -650,6 +661,43 @@ module Burl
           reason = query.kinds.includes?(Kind::Tags) ? Kind::Tags : Kind::Tasks
           record_hit(hits, spans, task.line, reason, found)
         end
+      end
+    end
+
+    # The question half (plan 369, slice 1): a question's heading line,
+    # under `Kind::Questions`.
+    #
+    # The questions are the ones `Burl::Tasks` already reads, because a
+    # question is one task on its heading line (plan 308). Its state is
+    # `Task#done` -- answered or invalid -- which is burl-md's reading
+    # of the text as it stands, so a question answered in burl reads as
+    # done the next time this runs, and one answered on another copy
+    # reads as done once those lines arrive.
+    #
+    # Text matches the **title**, not the raw heading: `single` would
+    # otherwise find every `{single}` question, and the result row
+    # draws the title without its `##` and marker. The spans are
+    # shifted to where the title sits in the raw line, which is what a
+    # `Line`'s spans are measured against.
+    #
+    # With no text, every question that passes the chips is a hit with
+    # nothing to box -- the questions kind alone is a search.
+    private def self.scan_questions(tasks : Array(Burl::Tasks::Task), lines : Array(String),
+                                    query : Query, matcher : Matcher?,
+                                    hits : Hash(Int32, Array(Kind)),
+                                    spans : Hash(Int32, Array(Span))) : Nil
+      tasks.each do |task|
+        next unless asked = task.question
+        next unless chips_pass?(query, nil, task.done)
+        unless matcher
+          record_hit(hits, spans, task.line, Kind::Questions, [] of Span)
+          next
+        end
+        raw = lines[task.line]? || asked.raw
+        title = asked.question.title
+        at = raw.index(title) || next
+        found = matcher.spans(title).map { |span| Span.new(start: span.start + at, size: span.size) }
+        record_hit(hits, spans, task.line, Kind::Questions, found) unless found.empty?
       end
     end
 
@@ -705,8 +753,13 @@ module Burl
     # bears no tag, so it fails any include chip and passes every
     # exclude one, which is the answer `Burl::Tasks#all` gives for
     # the same input.
-    private def self.chips_pass?(query : Query, vocabulary : Todotxt::TodoLine?) : Bool
-      query.groups.all? { |group| group_passes?(group, vocabulary) }
+    #
+    # `done` is a question's state, and nil on every line that is not
+    # being read as a question -- the same shape as a task with no
+    # vocabulary: a `?open` chip fails it, so `?open` narrows the whole
+    # result, task hits included (Paul, 2026-10-11).
+    private def self.chips_pass?(query : Query, vocabulary : Todotxt::TodoLine?, done : Bool?) : Bool
+      query.groups.all? { |group| group_passes?(group, vocabulary, done) }
     end
 
     # One group: `any` of its terms, or `all` of them.
@@ -715,17 +768,17 @@ module Burl
     # appends one for the builder to fill: a row a person has not
     # filled in yet must not exclude every task in the file while
     # they are reaching for the completion.
-    private def self.group_passes?(group : Group, vocabulary : Todotxt::TodoLine?) : Bool
+    private def self.group_passes?(group : Group, vocabulary : Todotxt::TodoLine?, done : Bool?) : Bool
       return true if group.terms.empty?
       case group.join
-      in Join::Any then group.terms.any? { |term| satisfied?(term, vocabulary) }
-      in Join::All then group.terms.all? { |term| satisfied?(term, vocabulary) }
+      in Join::Any then group.terms.any? { |term| satisfied?(term, vocabulary, done) }
+      in Join::All then group.terms.all? { |term| satisfied?(term, vocabulary, done) }
       end
     end
 
     # Does this task answer this one term, exclusion included?
-    private def self.satisfied?(term : Term, vocabulary : Todotxt::TodoLine?) : Bool
-      held = bears?(vocabulary, term)
+    private def self.satisfied?(term : Term, vocabulary : Todotxt::TodoLine?, done : Bool?) : Bool
+      held = bears?(vocabulary, done, term)
       term.exclude ? !held : held
     end
 
@@ -749,7 +802,11 @@ module Burl
     # task that does *not* carry the key, so a filter meaning "has an
     # `ike`" would have returned the tasks without one. Two records
     # make that unwritable rather than merely wrong.
-    private def self.bears?(vocabulary : Todotxt::TodoLine?, term : Term) : Bool
+    #
+    # A `Question` chip is borne only by a line read as a question, and
+    # asks its state, never its vocabulary.
+    private def self.bears?(vocabulary : Todotxt::TodoLine?, done : Bool?, term : Term) : Bool
+      return !done.nil? && term.state.done? == done if term.is_a?(Question)
       return false unless todo = vocabulary
       case term
       in Tag
@@ -760,6 +817,8 @@ module Burl
         todo.pairs[term.key]? == term.value
       in Priority
         todo.priority == term.letter
+      in Question
+        false # answered above; the arm is here so the `case` stays exhaustive
       end
     end
 
@@ -840,9 +899,13 @@ module Burl
         candidates << {WideningKind::DropScope, "search the whole notebook",
                        query.copy_with(scope: [] of Place)}
       end
-      unless query.kinds == Query::ALL_KINDS
+      # Adds the four default kinds to whatever is lit, and never takes
+      # `Questions` away: a questions search that found nothing widens
+      # to "and the rest", which is what the label says.
+      missing = Query::DEFAULT_KINDS - query.kinds
+      unless missing.empty?
         candidates << {WideningKind::AllKinds, "search titles, bodies, tasks and tags",
-                       query.copy_with(kinds: Query::ALL_KINDS)}
+                       query.copy_with(kinds: query.kinds + missing)}
       end
       # **Every chip, not only the tags, and gated on every chip too**
       # (#507). This read `query.tags` on both halves, which was exact

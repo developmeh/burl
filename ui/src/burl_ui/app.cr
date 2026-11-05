@@ -1393,6 +1393,10 @@ module Burl
         # kept beside the picker rather than in `#build_actions`' table --
         # the direction Paul chose for that table on 2026-09-22.
         @actions = build_actions.merge!(import_pick_actions).merge!(svg_offer_actions).merge!(read_actions)
+        # Plan 369: a question result's tint lasts until the next key.
+        # Every key that does anything reaches an action, scripted or
+        # bound, so the table's one observer is where "the next key" is.
+        @actions.observe { |_| clear_asked_tint! }
 
         reset_to!(@notes, @db)
       end
@@ -4588,6 +4592,10 @@ module Burl
       # A click in the body pane hands the caret to the editor *and*
       # positions it in the same gesture; anything else is a tree click.
       def handle_click(px : Int32, py : Int32) : Nil
+        # Plan 369: a question result's tint lasts until the next click,
+        # this one included. First, so the click that opens a question
+        # sets a fresh one after it.
+        clear_asked_tint!
         # #213: a click anywhere that is not the cell the caret is in
         # commits that cell first. Here rather than inside one of the
         # arms below because *every* arm is "somewhere else" -- a tree

@@ -1,0 +1,7 @@
+# Plan 369 slice 1 AC: the saved view reopens with the same result.
+# Kept, closed with Escape, then its row in the views band clicked: the
+# same three rows as search-questions-open, read back from the view's
+# stored body (`kind:questions`, `question:?open`).
+mode Tasks
+views > SEARCH ?open
+body_drawn Searching 6 notes for ?open\nGetting started\n3:Keep the 16 px gutter?pick one - asked 10-06 16:41\n\nA nested note\n1:Ship it?pick one - asked 10-06 16:42\n11:What should the release be called?short answer - asked 10-06 16:44

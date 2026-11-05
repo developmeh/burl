@@ -258,6 +258,7 @@ module Burl
         body.seen_tint
         body.seen_removed
         body.seen_change
+        body.asked_tint
         body.results
         body.note_find
         body.note_find.field

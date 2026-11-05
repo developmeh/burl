@@ -1160,7 +1160,7 @@ module Burl
 
       private def query_kinds(args : JSON::Any) : Array(Search::Kind)
         words = arg_strings?(args, SmartView::KIND)
-        return Search::Query::ALL_KINDS unless words
+        return Search::Query::DEFAULT_KINDS unless words
         # An empty array is refused rather than read as "all four".
         # `Query` takes no kinds to mean no text hits anywhere, which is
         # a state the drawer's toggles can reach and an argument cannot

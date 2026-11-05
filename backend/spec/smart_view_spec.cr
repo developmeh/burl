@@ -82,7 +82,7 @@ describe Burl::SmartView do
       parsed = SV.parse("\nlines:1\n\nfind:burl\n")
       parsed.refused.should be_empty
       parsed.query.text.should eq("burl")
-      parsed.query.kinds.should eq(Q::ALL_KINDS)
+      parsed.query.kinds.should eq(Q::DEFAULT_KINDS)
     end
 
     # **This example's name is wrong and the assertion under it is
@@ -104,7 +104,7 @@ describe Burl::SmartView do
     it "keeps an unknown key and refuses a value it cannot read" do
       parsed = SV.parse("find:burl\ncolour:red\nkind:bodies\nlines:7\nin:abc\ntag:burl\nmatch:fuzzy")
       parsed.query.text.should eq("burl")
-      parsed.query.kinds.should eq(Q::ALL_KINDS)
+      parsed.query.kinds.should eq(Q::DEFAULT_KINDS)
       parsed.refused.should eq(["kind:bodies", "lines:7", "in:abc", "tag:burl", "match:fuzzy"])
     end
 
@@ -614,7 +614,7 @@ describe Burl::SmartView do
       parsed = SV.parse("")
       parsed.refused.should be_empty
       parsed.query.runnable?.should be_false
-      parsed.query.kinds.should eq(Q::ALL_KINDS)
+      parsed.query.kinds.should eq(Q::DEFAULT_KINDS)
       SV.serialize(parsed.query).should be_empty
     end
 
@@ -651,7 +651,7 @@ describe Burl::SmartView do
         # Not stripped and not folded: a trailing space is a legitimate
         # substring to search for.
         text: "due tomorrow ",
-        kinds: [Kind::Body, Kind::Tags],
+        kinds: [Kind::Body, Kind::Tags, Kind::Questions],
         match: Match::Regexp,
         # Non-default *for Regexp*, which is the half a fixture setting
         # `match:` alone would never reach.
@@ -671,6 +671,8 @@ describe Burl::SmartView do
             # which is why it needed no new clause key.
             Burl::Search::PairKey.new(key: "due"),
             Burl::Search::Priority.new(letter: 'B'),
+            # Plan 369: a question state, under its own `question:` key.
+            Burl::Search::Question.new(state: Burl::Search::QuestionState::Done),
           ] of Burl::Search::Term),
           Burl::Search::Group.new(join: Burl::Search::Join::Any, terms: [
             Burl::Search::Tag.new(kind: Burl::Search::TagKind::Project, name: "old", exclude: true),
@@ -688,7 +690,7 @@ describe Burl::SmartView do
       # Field by field as well as by equality, so a field that starts
       # comparing equal for the wrong reason still fails here.
       parsed.query.text.should eq("due tomorrow ")
-      parsed.query.kinds.should eq([Kind::Body, Kind::Tags])
+      parsed.query.kinds.should eq([Kind::Body, Kind::Tags, Kind::Questions])
       parsed.query.match.should eq(Match::Regexp)
       parsed.query.case_sensitive.should be_false
       parsed.query.scope.map(&.exclude).should eq([false, true])

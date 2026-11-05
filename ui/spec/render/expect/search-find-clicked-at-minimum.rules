@@ -15,10 +15,11 @@ search_open true
 search_focus find
 drawer_margin_clear 10
 # Four rows -- no status to give a fifth to -- and the field spans
-# x=376..489, so the click at 396 is inside it. On master it was
-# [376, 416) with `Save as view...` at [353, 462) around it.
+# x=453..492 since plan 369's `questions` toggle (it was 376..489),
+# so the click at 470 is inside it. Pinned, so a further shift of the
+# field fails here rather than clicking the label.
 region drawer 0 174 500 106
-region drawer.search 376 180 114 22
+region drawer.search 453 180 40 22
 
 # #250 coverage: every distinct rectangle set these names take in the
 # corpus is asserted by at least one scenario, and this is the first

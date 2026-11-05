@@ -7,13 +7,15 @@
 # The chip has no lit fill, so a frame diff of a click on it shows only
 # the digit that changed -- an 8x11 box at x 320 -- and a click point
 # derived from that ink put the chip's left edge at 314. The real edge
-# is 281. Measured by bisection against the live binary: 280 leaves
-# `search_lines` at `lines 1` and 281 steps it to `lines 2`. The chip is
-# 33 pixels wider to the left than its own ink.
+# was 281, by bisection against the live binary; since plan 369 added
+# the `questions` toggle it is 358: 357 leaves `search_lines` at
+# `lines 1` and 358 steps it to `lines 2`. The chip is 33 pixels wider
+# to the left than its own ink.
 #
 # An interior point can never say that. `search-toggles-clicked` clicks
-# 310 and would pass with the edge anywhere at or left of 310; this one
-# fails if the rectangle grows leftwards past 280.
+# 385 and would pass with the edge anywhere at or left of 385; this one
+# fails if the rectangle grows leftwards past 357, and its pair
+# `search-toggle-edge-steps` fails if it moves right of 358.
 mode Search
 search_open true
 search_lines lines 1

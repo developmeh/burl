@@ -5679,7 +5679,11 @@ search-drawer-at-minimum	expand-all,down,down,down,down,down,search,type:burl,se
 # y in it moved. That is why this scenario is a guard against the
 # defect returning rather than a photograph of it: the red/green on one
 # set of coordinates is on the ticket, taken before the fix existed.
-search-find-clicked-at-minimum	search,search-focus-next,click:396:190	4	500x300
+# The x is 470, not 396, since plan 369 added the `questions` toggle:
+# the field now starts at x 453 and is 40 px wide at this window, so
+# 396 lands on the `Find` label and leaves `search_focus` on `in`.
+# The rules pin the field rectangle, so a further shift fails here.
+search-find-clicked-at-minimum	search,search-focus-next,click:470:190	4	500x300
 # ...and the ticket's original claim, which was already true: `Save as
 # view...` is reachable at the minimum window. Kept rather than
 # dropped, because "we checked and it was fine" is a measurement.
@@ -5687,14 +5691,18 @@ search-find-clicked-at-minimum	search,search-focus-next,click:396:190	4	500x300
 # `search_open false` and a name in `search_views` are what say the
 # press landed -- an assertion no coordinate inside the strip can fake.
 search-save-clicked-at-minimum	expand-all,down,down,down,down,down,search,type:burl,search-submit,click:400:214	4	500x300
-# The boundary, as a pair. 571 is the last width where row 0's field
-# gets its 40px floor beside the acts; 570 is the first where it does
-# not and they separate. Measured, not chosen: the field is
-# `max(W - 531, 40)` and the acts start at `W - 147`, both confirmed
-# across 500..800. Nothing else differs between these two frames, so a
-# change to any of those constants moves exactly one of them.
-search-drawer-at-fit-boundary	search	4	571x300
-search-drawer-below-fit-boundary	search	4	570x300
+# The boundary, as a pair. 724 is the last width where row 0's field
+# gets its 40px floor beside the acts; 723 is the first where it does
+# not and they separate (the drawer grows from 82 to 106 px). Measured
+# by probing 722..725 after plan 369 added the `questions` toggle: the
+# field is `max(W - 684, 40)` beside the acts. The pair was 571/570
+# when written; #538's archived toggle had already moved the boundary
+# past 571 (the rules say so), and both of those frames drew the
+# separated layout. The rules pin the drawer height and the field
+# rectangle on each side, so a constant that moves the boundary turns
+# one of them red.
+search-drawer-at-fit-boundary	search	4	724x300
+search-drawer-below-fit-boundary	search	4	723x300
 # The kind toggles, and the one rule §14 Q3 hangs on them: with only
 # task kinds lit the `lines` control greys, and the number it held is
 # kept for when a document kind comes back.
@@ -6168,7 +6176,7 @@ search-join-clicked-with-filter-open	search,search-filter,type:+burl,search-filt
 # share one whose comparison is by name, so a red names its own cause.
 # `lines` is clicked while it still applies -- turning titles and body
 # off greys it, and a greyed frame could not report the click landing.
-search-toggles-clicked	search,search-filter,type:+burl,search-filter-accept,click:24:341,click:59:341,click:310:341,click:108:341,click:203:341
+search-toggles-clicked	search,search-filter,type:+burl,search-filter-accept,click:24:341,click:59:341,click:385:341,click:108:341,click:203:341
 # The other two kinds, whose coordinates are the only new claim.
 search-kinds-clicked	search,search-filter,type:+burl,search-filter-accept,click:155:341,click:249:341
 #
@@ -6197,11 +6205,17 @@ search-chip-body-inert	search,search-filter,type:+alpha,search-filter-accept,sea
 # **This exists because the derivation it checks was wrong.** The
 # chip has no lit fill, so a frame diff shows only the digit that
 # changed -- an 8x11 bbox at x 320 -- and a click point derived from
-# that ink put the left edge at 314. The real edge is 281, measured
-# by bisection: 280 does nothing and 281 steps the count. The chip is
+# that ink put the left edge at 314. The real edge was 281, measured
+# by bisection: 280 did nothing and 281 stepped the count. The chip is
 # 33 pixels wider to the left than its ink, and an interior point
 # alone would never have said so.
-search-toggle-edge-inert	search,search-filter,type:+burl,search-filter-accept,click:280:341
+#
+# Since plan 369 added the `questions` toggle the edge is 358, bisected
+# again: 357 does nothing and 358 steps. The pair below pins both
+# sides, so a later shift either way turns one of them red instead of
+# quietly clicking a neighbouring chip.
+search-toggle-edge-inert	search,search-filter,type:+burl,search-filter-accept,click:357:341
+search-toggle-edge-steps	search,search-filter,type:+burl,search-filter-accept,click:358:341
 #
 # `+ group`, whose coordinate could not be measured the way the seven
 # toggles were: clicking it adds a row, so the frame diff is the whole
@@ -7644,3 +7658,25 @@ conflict-attachment	save-as,browse-confirm,attach:%FIXTURE:attach-theirs/keep.tx
 # panel says to rehydrate. The light copy sorts first in both browsers,
 # so `open-database` needs one more `browse-down` than its sibling.
 conflict-attachment-light	save-as,browse-confirm,attach:%FIXTURE:attach-theirs/keep.txt%,export-stripped,browse-confirm,open-database,browse-down,browse-down,browse-down,browse-open,attach:%FIXTURE:attach-mine/keep.txt%,import-copy,browse-down,browse-open,merge-preview-apply	4	1000x700
+
+# Plan 369 slice 1 (SEARCH-QUESTIONS): search finds questions. One
+# world for all eleven, seed/search-questions-open.sql (three open
+# questions, one answered, heading ids pinned to a UUIDv7 time so the
+# "asked" text holds still). The frames are on plan 369: Q4-filter-
+# typed-r2, Q2-r2 (layout), Q5-saved-as-view-r2 and Q6-opened-at-
+# question. The drawer opens with the four default kinds, so a
+# questions-only search switches questions on first -- turning the last
+# lit kind off is a no-op -- and then the other four off. 1280x800, the
+# frames' window. The click at 550:216 is the "11: What should the
+# release be called?" row of search-questions-open.
+search-questions-filter-typed	search,search-kind-questions,search-filter,type:?	4	1280x800
+search-questions-open	search,search-kind-questions,search-kind-titles,search-kind-body,search-kind-tasks,search-kind-tags,search-filter,type:?open,search-filter-accept,search-submit	4	1280x800
+search-questions-done	search,search-kind-questions,search-kind-titles,search-kind-body,search-kind-tasks,search-kind-tags,search-filter,type:?done,search-filter-accept,search-submit	4	1280x800
+search-questions-every	search,search-kind-questions,search-kind-titles,search-kind-body,search-kind-tasks,search-kind-tags,search-submit	4	1280x800
+search-questions-typed-turns-on	search,search-filter,type:?open,search-filter-accept	4	1280x800
+search-questions-toggle-off	search,search-filter,type:?open,search-filter-accept,search-kind-questions	4	1280x800
+search-questions-saved	search,search-kind-questions,search-kind-titles,search-kind-body,search-kind-tasks,search-kind-tags,search-filter,type:?open,search-filter-accept,search-submit,search-keep	4	1280x800
+search-questions-reopened	search,search-kind-questions,search-kind-titles,search-kind-body,search-kind-tasks,search-kind-tags,search-filter,type:?open,search-filter-accept,search-submit,search-keep,escape,click:60:18	4	1280x800
+search-questions-clicked	search,search-kind-questions,search-kind-titles,search-kind-body,search-kind-tasks,search-kind-tags,search-filter,type:?open,search-filter-accept,search-submit,click:550:216	4	1280x800
+search-questions-clicked-idle	search,search-kind-questions,search-kind-titles,search-kind-body,search-kind-tasks,search-kind-tags,search-filter,type:?open,search-filter-accept,search-submit,click:550:216	12	1280x800
+search-questions-clicked-then-key	search,search-kind-questions,search-kind-titles,search-kind-body,search-kind-tasks,search-kind-tags,search-filter,type:?open,search-filter-accept,search-submit,click:550:216,escape	4	1280x800
