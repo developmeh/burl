@@ -1,0 +1,488 @@
+import { expect, mock, test, type TestBody } from 'claude-code/testing'
+import type { On } from 'claude-code'
+
+import { HookWindow } from './hook-window'
+
+// A lane's waits through its hooks (plan 836, slice S7): wait_on and
+// wait_off, the turn-end read that drops an answered or deleted question,
+// and the fleet board's own read of them at the coordinator's turn end.
+
+const HOME = '/home/t'
+const PID = 4242
+const SEATS = `${HOME}/.claude/burl-mod/seats`
+const Q = (n: number) => `${String(n).padStart(2, '0')}a1aaf232787e6b8d517a3169f2932a`.slice(0, 32)
+
+type Question = { stable_id: string; title: string; answered: boolean }
+type Burl = { questions: Record<number, { title: string; questions: Question[] }>; gone: Set<number>; archived: Set<number> }
+
+// burl-mcp as the lane's mod sees it: note 50 is its todo note (two open
+// lines, one done), and `questions` the markdown notes it can wait on. A
+// note in `gone` answers as a deleted one does. `refuse` makes the calls of
+// one tool (or of every tool, given none) fail the way an unreachable server
+// does; `failWith` answers one tool's calls with burl's error `text`.
+function stubBurl(on: On, burl: Burl) {
+  const sent: { tool: string; args: Record<string, unknown> }[] = []
+  const hookWindow = new HookWindow()
+  let refusal: { text: string; tool: string | null } | null = null
+  let failure: { text: string; tool: string } | null = null
+  on('mcp.call', (_, e) => {
+    sent.push({ tool: e.tool, args: e.args })
+    hookWindow.arrived(e.tool)
+    if (refusal !== null && (refusal.tool === null || refusal.tool === e.tool)) throw new Error(refusal.text)
+    if (failure !== null && failure.tool === e.tool) {
+      return { value: { content: [{ type: 'text', text: failure.text }], isError: true } }
+    }
+    const id = Number(e.tool === 'burl_tree' || e.tool === 'burl_ancestors' || e.tool === 'burl_note_read' ? e.args.id : e.args.note_id)
+    const answer = (json: unknown) => ({ value: { content: [{ type: 'text', text: JSON.stringify(json) }], isError: false } })
+    if (e.tool === 'burl_note_read') {
+      if (burl.gone.has(id) || burl.questions[id] === undefined) {
+        return { value: { content: [{ type: 'text', text: `No note with id ${id}` }], isError: true } }
+      }
+      return answer({ id, title: burl.questions[id]!.title, archived: burl.archived.has(id), body: '', next: null })
+    }
+    if (e.tool === 'burl_question_answers') {
+      const note = burl.questions[id]
+      if (burl.gone.has(id) || note === undefined) {
+        return { value: { content: [{ type: 'text', text: `No note with id ${id}` }], isError: true } }
+      }
+      return answer({ note_id: id, title: note.title, questions: note.questions })
+    }
+    if (e.tool === 'burl_tree') return answer({ count: 1, notes: [{ id, title: 'TODO lane-scratch (2026-11-05)', format: 'todotxt' }] })
+    if (e.tool === 'burl_ancestors') return answer({ notes: [{ id: 836, title: 'PLAN -- a burl mod' }, { id, title: 'TODO lane-scratch (2026-11-05)' }] })
+
+    return answer({ open: { count: 2, tasks: [{ text: 'Line two', line: 1 }] }, done: { count: 1, tasks: [] } })
+  })
+
+  return {
+    sent,
+    hookWindow,
+    refuse: (text: string | null, tool: string | null = null) => {
+      refusal = text === null ? null : { text, tool }
+    },
+    failWith: (text: string | null, tool = 'burl_question_answers') => {
+      failure = text === null ? null : { text, tool }
+    },
+  }
+}
+
+const stat = (pid: number, start: string) =>
+  `${pid} (claude) S 1 ${pid} ${pid} 0 -1 4194560 1 2 3 4 5 6 7 8 20 0 12 0 ${start} 999 99`
+
+function stubEngine(on: On, extra: Record<string, string> = {}) {
+  const statuses: (string | undefined)[] = []
+  const written: Record<string, string> = {}
+  const files: Record<string, string> = {
+    '/proc/self/stat': stat(PID, '7'),
+    [`/proc/${PID}/stat`]: stat(PID, '7'),
+    [`${HOME}/.claude/sessions/${PID}.json`]: JSON.stringify({ pid: PID, sessionId: 'session-1', procStart: '7', name: 'coordinator', status: 'idle', entrypoint: 'cli' }),
+    ...extra,
+  }
+  mock.env(on, { HOME })
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('tool.register', (_, e) => ({ value: { tool: `mcp__burl__${e.name}` } }))
+  on('command.register', (_, e) => ({ value: { command: e.name } }))
+  on('session.id', () => ({ value: 'session-1' }))
+  on('session.model', () => ({ value: 'claude-opus-5-5' }))
+  on('ui.log', () => ({ value: undefined }))
+  on('fs.list', (_, e) => ({
+    value: Object.keys(files)
+      .filter(path => path.startsWith(`${e.path}/`))
+      .map(path => ({ name: path.slice(e.path.length + 1), kind: 'file', size: 1, mtimeMs: 0, isLink: false })),
+  }))
+  on('fs.read', (_, e) => {
+    const text = written[e.path] ?? files[e.path]
+    if (text !== undefined) return { value: text }
+    throw new Error(`ENOENT ${e.path}`)
+  })
+  on('fs.write', (_, e) => {
+    written[e.path] = e.text
+    return { value: undefined }
+  })
+  on('ui.panes', () => ({ value: [] }))
+  on('ui.open', () => ({ value: { isPlaced: true } }))
+  on('ui.status', (_, e) => {
+    statuses.push(e.text)
+    return { value: undefined }
+  })
+  on('turn.complete', () => ({ text: '' }))
+
+  return { statuses, written, last: () => statuses.at(-1), seat: () => JSON.parse(written[`${SEATS}/${PID}.json`] ?? 'null') }
+}
+
+const REVIEW = 'REVIEW 2026-11-04 -- notifications'
+
+// Note 1135 holds three questions, the second already answered; note 1142
+// holds one.
+function questions(): Burl {
+  return {
+    questions: {
+      1135: {
+        title: REVIEW,
+        questions: [
+          { stable_id: Q(1), title: 'Item 9b: with tracking off, what happens?', answered: false },
+          { stable_id: Q(2), title: 'Item 9: what do the bell and the view do?', answered: true },
+          { stable_id: Q(3), title: 'Item 10: how is the full view opened?', answered: false },
+        ],
+      },
+      1142: { title: 'REVIEW 2026-11-05 -- waits', questions: [{ stable_id: Q(4), title: 'Item 3: where does the list live?', answered: false }] },
+    },
+    gone: new Set(),
+    archived: new Set(),
+  }
+}
+
+async function bound($: Parameters<TestBody>[0], on: On, { bind = true } = {}) {
+  const clock = mock.clock(on, { now: 0 })
+  const notes = questions()
+  const burl = stubBurl(on, notes)
+  const engine = stubEngine(on)
+  await burl.hookWindow.within(() => $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true }))
+  await clock.settle()
+  if (bind) await burl.hookWindow.within(() => $.tool.call({ tool: 'mcp__burl__bind_todo', note: 50 }))
+  await clock.settle()
+
+  return { clock, burl, engine, notes }
+}
+
+const waitOn = ($: Parameters<TestBody>[0], args: Record<string, unknown>) => $.tool.call({ tool: 'mcp__burl__wait_on', ...args } as never)
+const waitOff = ($: Parameters<TestBody>[0], wait: string) => $.tool.call({ tool: 'mcp__burl__wait_off', wait } as never)
+
+async function endTurn($: Parameters<TestBody>[0], clock: ReturnType<typeof mock.clock>, within: HookWindow['within']) {
+  const ended = within(() => $.turn.complete({ answer: '', durationMs: 1, isAborted: false, turnId: 't' } as never))
+  await clock.advance(3_000)
+  await ended
+  await clock.settle()
+}
+
+// The first test pays the file's cold load (bind.test.tsx says why 60 s).
+test('wait_on a question binds it: the status line and the seat file say so', { timeoutMs: 60_000 }, async ($, on) => {
+  const { engine } = await bound($, on)
+
+  const answer = await waitOn($, { question: `burl://note/1135#${Q(1)}` })
+
+  expect(answer.deny).toBeUndefined()
+  expect(String(answer.result)).toBe('Waiting on Paul (1): w1 Item 9b: with tracking off, what happens?')
+  expect(engine.last()).toBe('lane-scratch 1/3 0s | waiting on Paul (1)')
+  expect(engine.seat().waits).toEqual([
+    { kind: 'question', id: 'w1', noteId: 1135, stableId: Q(1), title: 'Item 9b: with tracking off, what happens?', noteTitle: REVIEW },
+  ])
+})
+
+test('a whole-note link binds every question in it that is unanswered now, and only those', async ($, on) => {
+  const { engine } = await bound($, on)
+
+  await waitOn($, { question: 'burl://note/1135' })
+
+  expect(engine.seat().waits.map((wait: { id: string; stableId: string }) => [wait.id, wait.stableId])).toEqual([
+    ['w1', Q(1)],
+    ['w2', Q(3)],
+  ])
+  expect(engine.last()).toBe('lane-scratch 1/3 0s | waiting on Paul (2)')
+})
+
+test('binding a question already bound adds nothing', async ($, on) => {
+  const { engine } = await bound($, on)
+  await waitOn($, { question: `burl://note/1135#${Q(1)}` })
+
+  const again = await waitOn($, { question: 'burl://note/1135' })
+
+  expect(String(again.result)).toContain('w2 Item 10')
+  expect(engine.seat().waits).toHaveLength(2)
+})
+
+test('a free-text reason binds and counts', async ($, on) => {
+  const { engine } = await bound($, on)
+
+  await waitOn($, { reason: 'your Mac upload of the 2.1.313 frame-stall rig' })
+
+  expect(engine.seat().waits).toEqual([{ kind: 'text', id: 'w1', text: 'your Mac upload of the 2.1.313 frame-stall rig' }])
+  expect(engine.last()).toBe('lane-scratch 1/3 0s | waiting on Paul (1)')
+})
+
+test('a note named by its stable id is refused with the numeric form, and burl is not asked', async ($, on) => {
+  const { burl, engine } = await bound($, on)
+  const before = burl.sent.length
+
+  const refused = await waitOn($, { question: `burl://note/01a1aafdbc857572853b65113916d887#${Q(1)}` })
+
+  expect(refused.deny).toContain('burl://note/<note_id>#<stable_id>')
+  expect(burl.sent.length).toBe(before)
+  expect(engine.last()).toBe('lane-scratch 1/3 0s')
+})
+
+test('an answered question, a missing heading and a missing note are refused without naming the note', async ($, on) => {
+  const { engine } = await bound($, on)
+
+  const answered = await waitOn($, { question: `burl://note/1135#${Q(2)}` })
+  const heading = await waitOn($, { question: `burl://note/1135#${Q(9)}` })
+  const missing = await waitOn($, { question: 'burl://note/999999' })
+
+  expect(answered.deny).toBe('That question is answered already; nothing is waiting.')
+  expect(heading.deny).toBe('Note 1135 has no question that link names; nothing is waiting.')
+  expect(missing.deny).toBe('Note 999999 has no question that link names; nothing is waiting.')
+  expect(engine.last()).toBe('lane-scratch 1/3 0s')
+})
+
+test('wait_on with no todo note bound is refused', async ($, on) => {
+  const { engine } = await bound($, on, { bind: false })
+
+  const refused = await waitOn($, { reason: 'your Mac upload' })
+
+  expect(refused.deny).toBe('Bind your todo note with bind_todo first; nothing is waiting.')
+  expect(engine.statuses.filter(text => text !== undefined)).toEqual([])
+})
+
+test('wait_on given both a question and a reason, or neither, is refused', async ($, on) => {
+  await bound($, on)
+
+  for (const args of [{ question: 'burl://note/1135', reason: 'x' }, {}]) {
+    expect((await waitOn($, args)).deny).toContain('one of the two')
+  }
+})
+
+// Paul answers item 9b in burl. The control is the same read before he
+// does: the wait stays.
+test("an answered question drops at the lane's next turn end, and the seat file follows", async ($, on) => {
+  const { clock, burl, engine, notes } = await bound($, on)
+  await burl.hookWindow.within(() => waitOn($, { question: 'burl://note/1135' }))
+
+  await endTurn($, clock, burl.hookWindow.within)
+  expect(engine.last()).toBe('lane-scratch 1/3 0s | waiting on Paul (2)')
+
+  notes.questions[1135]!.questions[0]!.answered = true
+  await endTurn($, clock, burl.hookWindow.within)
+
+  expect(engine.last()).toBe('lane-scratch 1/3 0s | waiting on Paul (1)')
+  expect(engine.seat().waits.map((wait: { id: string }) => wait.id)).toEqual(['w2'])
+  expect(burl.hookWindow.late).toEqual([])
+})
+
+test("a deleted note's questions drop as if answered, and a failed read drops nothing", async ($, on) => {
+  const { clock, burl, engine, notes } = await bound($, on)
+  await waitOn($, { question: 'burl://note/1135' })
+  await waitOn($, { question: 'burl://note/1142' })
+
+  // Only the question reads fail; the count read before them answers, so
+  // each arm is sure to reach them, and says so by the reads it sent.
+  const questionReads = () => burl.sent.filter(call => call.tool === 'burl_question_answers').length
+  burl.refuse("Claude requested permissions to use mcp__burl-burl__burl_question_answers, but you haven't granted it yet.", 'burl_question_answers')
+  let before = questionReads()
+  await endTurn($, clock, burl.hookWindow.within)
+  expect(questionReads()).toBeGreaterThan(before)
+  expect(engine.seat().waits).toHaveLength(3)
+
+  burl.refuse(null)
+  burl.failWith('Busy')
+  before = questionReads()
+  await endTurn($, clock, burl.hookWindow.within)
+  expect(questionReads()).toBeGreaterThan(before)
+  expect(engine.seat().waits).toHaveLength(3)
+
+  burl.failWith(null)
+  notes.gone.add(1135)
+  await endTurn($, clock, burl.hookWindow.within)
+
+  expect(engine.seat().waits.map((wait: { noteId: number }) => wait.noteId)).toEqual([1142])
+  expect(engine.last()).toBe('lane-scratch 1/3 0s | waiting on Paul (1)')
+})
+
+test('a free-text wait stays through a turn end until wait_off removes it by id', async ($, on) => {
+  const { clock, burl, engine } = await bound($, on)
+  await waitOn($, { reason: 'your Mac upload' })
+  await waitOn($, { question: `burl://note/1142#${Q(4)}` })
+
+  await endTurn($, clock, burl.hookWindow.within)
+  expect(engine.seat().waits).toHaveLength(2)
+
+  const removed = await waitOff($, 'w1')
+
+  expect(String(removed.result)).toBe('Removed 1. Waiting on Paul (1): w2 Item 3: where does the list live?')
+  expect(engine.last()).toBe('lane-scratch 1/3 3s | waiting on Paul (1)')
+})
+
+test('wait_off by link, by a whole note, and all', async ($, on) => {
+  const { engine } = await bound($, on)
+  await waitOn($, { question: 'burl://note/1135' })
+  await waitOn($, { question: 'burl://note/1142' })
+  await waitOn($, { reason: 'your Mac upload' })
+
+  await waitOff($, `burl://note/1135#${Q(1)}`)
+  expect(engine.seat().waits.map((wait: { id: string }) => wait.id)).toEqual(['w2', 'w3', 'w4'])
+  await waitOff($, 'burl://note/1135')
+  expect(engine.seat().waits.map((wait: { id: string }) => wait.id)).toEqual(['w3', 'w4'])
+  const all = await waitOff($, 'all')
+
+  expect(String(all.result)).toBe('Removed 2. Nothing is waiting now.')
+  expect(engine.last()).toBe('lane-scratch 1/3 0s')
+})
+
+test('wait_off of a wait that is not bound is refused, and changes nothing', async ($, on) => {
+  const { engine } = await bound($, on)
+  await waitOn($, { reason: 'your Mac upload' })
+
+  expect((await waitOff($, 'w7')).deny).toContain('No wait is named "w7"')
+  expect((await waitOff($, 'nonsense')).deny).toContain('w<n> id, a question link or "all"')
+  expect(engine.seat().waits).toHaveLength(1)
+})
+
+test("a removed wait's id is never given to the next one", async ($, on) => {
+  const { engine } = await bound($, on)
+  await waitOn($, { reason: 'one' })
+  await waitOff($, 'w1')
+
+  await waitOn($, { reason: 'two' })
+
+  expect(engine.seat().waits).toEqual([{ kind: 'text', id: 'w2', text: 'two' }])
+})
+
+test('bind_todo off clears the waits with the binding', async ($, on) => {
+  const { engine } = await bound($, on)
+  await waitOn($, { reason: 'your Mac upload' })
+
+  await $.tool.call({ tool: 'mcp__burl__bind_todo', note: 'off' })
+  await $.tool.call({ tool: 'mcp__burl__bind_todo', note: 50 })
+
+  expect(engine.seat().waits).toEqual([])
+  expect(engine.last()).toBe('lane-scratch 1/3 0s')
+})
+
+test('wait_on and wait_off answer their own checks with allow, and a subagent is denied both', async ($, on) => {
+  const { engine } = await bound($, on)
+
+  for (const tool of ['mcp__burl__wait_on', 'mcp__burl__wait_off']) {
+    expect(((await $.tool.check({ tool, input: {} } as never)) as { decision?: string }).decision).toBe('allow')
+    expect(((await $.tool.check({ tool, input: {}, agentId: 'a1' } as never)) as { decision?: string }).decision).toBe('deny')
+  }
+  const refused = await $.tool.call({ tool: 'mcp__burl__wait_on', reason: 'x', agentId: 'a1' } as never)
+
+  expect(refused.deny).toContain('a subagent cannot')
+  expect(engine.seat().waits).toEqual([])
+})
+
+test("the mod's own read of burl_question_answers is allowed; the model's is not the mod's to allow", async ($, on) => {
+  on('tool.check', () => ({ decision: 'ask' }))
+
+  const verdict = await $.tool.check({ tool: 'mcp__burl-burl__burl_question_answers', input: { note_id: 1 } } as never)
+
+  expect((verdict as { decision?: string }).decision).toBe('ask')
+})
+
+test('the turn-end read sends its question reads before its hook returns, after the count', async ($, on) => {
+  const { clock, burl } = await bound($, on)
+  await burl.hookWindow.within(() => waitOn($, { question: 'burl://note/1135' }))
+  await burl.hookWindow.within(() => waitOn($, { question: 'burl://note/1142' }))
+  const before = burl.sent.length
+
+  await endTurn($, clock, burl.hookWindow.within)
+
+  expect(burl.sent.slice(before).map(call => call.tool)).toEqual(['burl_task_list', 'burl_note_read', 'burl_question_answers', 'burl_note_read', 'burl_question_answers'])
+  expect(burl.hookWindow.late).toEqual([])
+})
+
+test('with nothing waiting, a turn end sends only the count read', async ($, on) => {
+  const { clock, burl } = await bound($, on)
+  const before = burl.sent.length
+
+  await endTurn($, clock, burl.hookWindow.within)
+
+  expect(burl.sent.slice(before).map(call => call.tool)).toEqual(['burl_task_list'])
+})
+
+// The coordinator's board: lane 5001 has published two waits on note 1135.
+// Paul answers one; the lane is idle and never reads it, so only the board's
+// own turn-end read can drop it.
+test("the board drops a question it read as answered at the coordinator's turn end, with no turn in the lane", async ($, on) => {
+  const clock = mock.clock(on, { now: 0 })
+  const notes = questions()
+  const burl = stubBurl(on, notes)
+  const lane = 5001
+  const files: Record<string, string> = {
+    [`${HOME}/.claude/sessions/${lane}.json`]: JSON.stringify({ pid: lane, procStart: '1', sessionId: 's5001', name: 'lane-x', status: 'idle', entrypoint: 'cli' }),
+    [`/proc/${lane}/stat`]: stat(lane, '1'),
+    [`/proc/${lane}/environ`]: 'ZELLIJ_PANE_ID=9\0',
+    [`${SEATS}/${lane}.json`]: JSON.stringify({
+      pid: lane,
+      procStart: '1',
+      sessionId: 's5001',
+      model: 'claude-opus-5-5',
+      binding: { noteId: 1131, title: 'TODO lane-x (2026-11-05)', lane: 'lane-x' },
+      worktree: null,
+      writtenAt: 0,
+      waits: [
+        { kind: 'question', id: 'w1', noteId: 1135, stableId: Q(1), title: 'Item 9b', noteTitle: REVIEW },
+        { kind: 'question', id: 'w2', noteId: 1135, stableId: Q(3), title: 'Item 10', noteTitle: REVIEW },
+      ],
+      waitsReadAt: 0,
+    }),
+  }
+  stubEngine(on, files)
+  await burl.hookWindow.within(() => $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true }))
+  await burl.hookWindow.within(() => $.command.run({ command: 'burl-fleet', args: '' } as never))
+  await clock.advance(3_000)
+  await clock.settle()
+  expect(await boardText($)).toContain('  waiting on Paul (2)')
+
+  notes.questions[1135]!.questions[0]!.answered = true
+  await endTurn($, clock, burl.hookWindow.within)
+
+  const texts = await boardText($)
+  expect(texts).toContain('  waiting on Paul (1)')
+  expect(texts).toContain('WAITING ON PAUL 1 across 1 lane')
+  expect(texts.some(text => text.startsWith('? Item 9b'))).toBe(false)
+  expect(burl.hookWindow.late).toEqual([])
+})
+
+// burl-support's break pass on 78841c24 (M1), and burl-coordinator's ruling on
+// a rebind. An archived note is read-only, so its questions can never be
+// answered: its waits drop as a deleted note's do. The control is a note
+// archived and then restored, whose wait stays.
+test("a wait on an archived note drops at the next turn end; one unarchived again stays", async ($, on) => {
+  const { clock, burl, engine, notes } = await bound($, on)
+  await burl.hookWindow.within(() => waitOn($, { question: `burl://note/1135#${Q(1)}` }))
+  await burl.hookWindow.within(() => waitOn($, { question: `burl://note/1142#${Q(4)}` }))
+
+  notes.archived.add(1142)
+  notes.archived.add(1135)
+  notes.archived.delete(1135)
+  await endTurn($, clock, burl.hookWindow.within)
+
+  expect(engine.seat().waits.map((wait: { noteId: number }) => wait.noteId)).toEqual([1135])
+  expect(engine.last()).toBe('lane-scratch 1/3 0s | waiting on Paul (1)')
+  expect(burl.hookWindow.late).toEqual([])
+})
+
+test('wait_on refuses a question in an archived note', async ($, on) => {
+  const { engine, notes } = await bound($, on)
+  notes.archived.add(1142)
+
+  const refused = await waitOn($, { question: `burl://note/1142#${Q(4)}` })
+
+  expect(refused.deny).toBe('Note 1142 has no question that can still be answered; nothing is waiting.')
+  expect(engine.seat().waits).toEqual([])
+})
+
+test('binding a different todo note clears the waits; binding the same one again keeps them', async ($, on) => {
+  const { engine } = await bound($, on)
+  await waitOn($, { reason: 'the Mac upload' })
+
+  await $.tool.call({ tool: 'mcp__burl__bind_todo', note: 50 })
+  expect(engine.seat().waits).toHaveLength(1)
+
+  await $.tool.call({ tool: 'mcp__burl__bind_todo', note: 51 })
+  expect(engine.seat().waits).toEqual([])
+  expect(engine.last()).toBe('lane-scratch 1/3 0s')
+})
+
+async function boardText($: Parameters<TestBody>[0]) {
+  const ui = await $.ui.mount({
+    plugin: 'burl',
+    surface: 'terminal',
+    component: 'Pane',
+    requestId: 'burl-fleet',
+    props: { title: 'burl fleet', isFocused: false, bodyColumns: 52, placement: 'dock', scroll: { offset: 0, bodyRows: 58 }, view: {} },
+  } as never)
+  const texts = (await ui.findAll({ type: 'Text' })).map(node => node.text ?? '')
+  await ui.unmount()
+
+  return texts
+}

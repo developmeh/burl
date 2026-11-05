@@ -5,7 +5,7 @@
 
 import type { EngineInterface, On, Timer } from 'claude-code'
 
-import { boardLines, type Tone } from './board'
+import { type AnswerReading, boardLines, type Tone } from './board'
 import { CALL_MARGIN_MS, callBurl, gate } from './call'
 import {
   countStaleSockets,
@@ -18,6 +18,8 @@ import {
 } from './fleet'
 import { type SeatIo, type SeatRow, seatsDir } from './seats'
 import { readSlots, type SlotReading, slotsDir } from './slots'
+import { notesOf } from './waits'
+import { readAnswer } from './wait-hooks'
 
 const BOARD = 'burl-fleet'
 // The AC gives a session 10 s to appear on the board or leave it, so the
@@ -62,6 +64,7 @@ const toneProps: Record<Tone, Record<string, unknown>> = {
   // The frames' amber, fixed rather than named: it is the one color here
   // that must read as a warning on any theme.
   warn: { color: '#d7ba7d' },
+  link: { color: '#4fc1ff', underline: true },
 }
 
 // The names in a directory, or null when it cannot be listed. The readers'
@@ -86,6 +89,9 @@ let listedAt = 0
 let ownPid: number | null = null
 let listing: Timer | null = null
 const notes = new NoteReadings()
+// The questions every listed lane waits on, as the board last read them
+// (slice S7), by note id.
+const answers = new Map<number, AnswerReading>()
 
 async function list($: EngineInterface) {
   const found = await $.env.get('HOME')
@@ -122,7 +128,19 @@ async function readNotes($: EngineInterface) {
 
     return answer.value.ok ? (answer.value.json as FirstTask) : null
   })
-  await Promise.race([reads, $.clock.sleep(READ_WAIT_MS)])
+  // Then the questions each lane waits on, one note at a time, in what is
+  // left of the window: a lane that is idle never reads its own, so without
+  // this an answered question would stay on the board until it next works.
+  const waited = async () => {
+    await reads
+    for (const noteId of notesOf(rows.flatMap(row => row.seat?.seat.waits ?? []))) {
+      if ((await $.clock.now()) >= deadline) return
+      const read = await gate.run(await $.clock.now(), () => readAnswer($, noteId))
+      if ('busy' in read) return
+      if (read.value !== null) answers.set(noteId, { answer: read.value, readAt: await $.clock.now() })
+    }
+  }
+  await Promise.race([waited(), $.clock.sleep(READ_WAIT_MS)])
   $.ui.invalidate('ui.render')
 }
 
@@ -158,9 +176,9 @@ export function registerBoard(on: On) {
   })
 
   on('ui.render', { component: 'Pane', requestId: BOARD }, async ($, e) => {
-    const { Box, Text } = $.ui.resolve(e)
+    const { Box, Text, Link } = $.ui.resolve(e)
     const lines = boardLines(
-      { rows, ownPid, readAt: listedAt, staleSockets, slots, home, note: id => notes.get(id) },
+      { rows, ownPid, readAt: listedAt, staleSockets, slots, home, note: id => notes.get(id), answers },
       e.props.bodyColumns,
       await $.clock.now(),
     )
@@ -169,7 +187,13 @@ export function registerBoard(on: On) {
       <Box flexDirection="column">
         {lines.map(line => (
           <Text wrap="truncate">
-            {line.length === 0 ? ' ' : line.map(segment => <Text {...toneProps[segment.tone]}>{segment.text}</Text>)}
+            {line.length === 0
+              ? ' '
+              : line.map(segment => (
+                  <Text {...toneProps[segment.tone]}>
+                    {segment.href === undefined ? segment.text : <Link href={segment.href}>{segment.text}</Link>}
+                  </Text>
+                ))}
           </Text>
         ))}
       </Box>

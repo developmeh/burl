@@ -12,10 +12,10 @@
 // the room it was given, and the engine's own cut would then take the
 // count and age off the end of the row (measured by burl-support).
 
-import { type Count, formatAge, formatClock } from './todo'
+import { type Count, formatAge, formatClock, waitingText } from './todo'
 
 // How the frames colour each run of a row.
-export type Tone = 'lane' | 'dim' | 'text' | 'bar'
+export type Tone = 'lane' | 'dim' | 'text' | 'bar' | 'warn'
 export type Run = { text: string; tone: Tone }
 
 export type BandInput = {
@@ -28,6 +28,9 @@ export type BandInput = {
   next: string | null
   now: number
   staleSince: number | null
+  // How many waits the lane has bound; row 1 ends with them in amber, and
+  // the slice gives up its room first (slice S7, band-waits.svg).
+  waiting?: number
 }
 
 const BAR_CELLS = 6
@@ -120,6 +123,7 @@ export function bandRows(input: BandInput, cells: number): [Run[], Run[]] {
     { text: ` ${count.done}/${count.total}`, tone: 'text' },
     { text: ` ${age}`, tone: 'dim' },
   ]
+  if ((input.waiting ?? 0) > 0) tail.push({ text: ` | ${waitingText(input.waiting ?? 0)}`, tone: 'warn' })
   const head: Run[] = [{ text: lane, tone: 'lane' }]
   if (slice !== null) {
     const room = cells - cellsOf(lane) - 3 - 1 - width(tail)
@@ -134,4 +138,45 @@ export function bandRows(input: BandInput, cells: number): [Run[], Run[]] {
       : [{ text: 'next ', tone: 'dim' }, { text: next, tone: 'text' }]
 
   return [first, fit(second, cells)]
+}
+
+// The longest start of `text` that fits in `cells`, cut at a word.
+function words(text: string, cells: number): [string, string] {
+  let line = ''
+  const rest = text.split(' ')
+  for (let word = rest[0]; word !== undefined; word = rest[0]) {
+    const next = line === '' ? word : `${line} ${word}`
+    if (cellsOf(next) > cells) break
+    line = next
+    rest.shift()
+  }
+  // A word longer than the row is broken inside it.
+  const whole = rest[0]
+  if (line === '' && whole !== undefined) {
+    let taken = ''
+    for (const glyph of whole) {
+      if (cellsOf(taken + glyph) > cells) break
+      taken += glyph
+    }
+    rest[0] = [...whole].slice([...taken].length).join('')
+    line = taken
+  }
+
+  return [line, rest.join(' ')]
+}
+
+// Word-wraps `text` into at most `max` rows of `cells`; a text that does
+// not fit ends its last row in `~`, as the generator's wrap() does.
+export function wrap(text: string, cells: number, max: number): string[] {
+  const rows: string[] = []
+  let rest = text.trim()
+  while (rest !== '' && rows.length < max) {
+    const [line, after] = words(rest, cells)
+    rows.push(line)
+    rest = after
+  }
+  const last = rows.pop()
+  if (last !== undefined) rows.push(rest === '' ? last : cellsOf(last) < cells ? `${last}~` : cut(`${last}~`, cells))
+
+  return rows
 }

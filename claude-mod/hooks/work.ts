@@ -8,12 +8,16 @@
 // and `~` stand where the frames' generator maps a middle dot, squares,
 // a tick, a circle and an ellipsis.
 
-import { bar, cellsOf, cut, type Run } from './band'
+import { bar, cellsOf, cut, type Run, wrap } from './band'
 import { type OwnSlot, slotText } from './slots'
 import { type Count, formatAge, formatClock } from './todo'
+import { type Wait, waitSection } from './waits'
 
-export type WorkTone = 'head' | 'lane' | 'dim' | 'text' | 'bar' | 'warn'
-export type WorkRun = Omit<Run, 'tone'> & { tone: WorkTone }
+export { wrap }
+
+export type WorkTone = 'head' | 'lane' | 'dim' | 'text' | 'bar' | 'warn' | 'link'
+// `href` makes a run a terminal hyperlink: a waited-on question's link.
+export type WorkRun = Omit<Run, 'tone'> & { tone: WorkTone; href?: string }
 
 // The slice block under the header: the slice's title, then `plan P |
 // note S`, or `plan P` alone when the slice is the plan itself.
@@ -37,6 +41,9 @@ export type WorkInput = {
   // The slot this seat's worktree holds, drawn as seat-check.svg's amber
   // row under the header; null when it holds none.
   ownSlot?: OwnSlot | null
+  // What the lane is waiting on, drawn as work-waits.svg's section under
+  // the todo lines; none, or left out, draws no section (slice S7).
+  waits?: readonly Wait[]
 }
 
 export type UnboundInput = { name: string | null; pane: string | null }
@@ -47,47 +54,6 @@ const FOOTER = 'counts re-read after each turn; age is since read'
 // gives it three. The 110-column dock is 48 wide, the 117-column one 51
 // (measured, plan 836 S3), so the cap changes below 50.
 const NARROW_BELOW = 50
-
-// The longest start of `text` that fits in `cells`, cut at a word.
-function words(text: string, cells: number): [string, string] {
-  let line = ''
-  const rest = text.split(' ')
-  for (let word = rest[0]; word !== undefined; word = rest[0]) {
-    const next = line === '' ? word : `${line} ${word}`
-    if (cellsOf(next) > cells) break
-    line = next
-    rest.shift()
-  }
-  // A word longer than the row is broken inside it.
-  const whole = rest[0]
-  if (line === '' && whole !== undefined) {
-    let taken = ''
-    for (const glyph of whole) {
-      if (cellsOf(taken + glyph) > cells) break
-      taken += glyph
-    }
-    rest[0] = [...whole].slice([...taken].length).join('')
-    line = taken
-  }
-
-  return [line, rest.join(' ')]
-}
-
-// Word-wraps `text` into at most `max` rows of `cells`; a text that does
-// not fit ends its last row in `~`, as the generator's wrap() does.
-export function wrap(text: string, cells: number, max: number): string[] {
-  const rows: string[] = []
-  let rest = text.trim()
-  while (rest !== '' && rows.length < max) {
-    const [line, after] = words(rest, cells)
-    rows.push(line)
-    rest = after
-  }
-  const last = rows.pop()
-  if (last !== undefined) rows.push(rest === '' ? last : cellsOf(last) < cells ? `${last}~` : cut(`${last}~`, cells))
-
-  return rows
-}
 
 function header(name: string | null, lane: string | null, pane: string | null): WorkRun[] {
   const runs: WorkRun[] = []
@@ -174,7 +140,7 @@ export function workRows(input: WorkInput, cells: number): WorkRun[][] {
       for (const row of more) rows.push([{ text: `  ${row}`, tone: 'text' }])
     }
   }
-  rows.push(rule, [{ text: cut(FOOTER, cells), tone: 'dim' }])
+  rows.push(...waitSection(input.waits ?? [], cells), rule, [{ text: cut(FOOTER, cells), tone: 'dim' }])
 
   return rows
 }

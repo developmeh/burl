@@ -149,6 +149,8 @@ describe('every tool name', () => {
       'mcp__burl-aperture__burl_tree',
       'mcp__burl-aperture__burl_task_list',
       'mcp__burl-aperture__burl_ancestors',
+      'mcp__burl-aperture__burl_question_answers',
+      'mcp__burl-aperture__burl_note_read',
     ])
     expect(WRITES.map(tool => toolOf('burl-aperture', tool))).toEqual([
       'mcp__burl-aperture__burl_task_complete',
@@ -172,7 +174,7 @@ describe('every tool name', () => {
     for (const tool of [...READS, ...WRITES]) {
       expect(onAnyServer([...READS, ...WRITES]).test(`mcp__burl-solar__${tool}`)).toBe(true)
     }
-    expect(onAnyServer(READS).test('mcp__burl-burl__burl_note_read')).toBe(false)
+    expect(onAnyServer(READS).test('mcp__burl-burl__burl_note_set_body')).toBe(false)
     expect(onAnyServer(READS).test('mcp__burl-burl__burl_tree_extra')).toBe(false)
     expect(onAnyServer(WRITES).test('mcp__burl-burl__burl_tree')).toBe(false)
   })

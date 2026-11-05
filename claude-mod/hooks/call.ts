@@ -27,9 +27,10 @@ export function toolOf(server: string, tool: string): string {
   return `mcp__${server}__${tool}`
 }
 
-// The reads the mod makes itself, which its tool.check allows, and the
+// The reads the mod makes itself, which its tool.check allows (the last for
+// a lane's waits and whether their notes are archived, slice S7), and the
 // model's writes after which it reads the count again.
-export const READS = ['burl_tree', 'burl_task_list', 'burl_ancestors'] as const
+export const READS = ['burl_tree', 'burl_task_list', 'burl_ancestors', 'burl_question_answers', 'burl_note_read'] as const
 export const WRITES = ['burl_task_complete', 'burl_task_edit'] as const
 
 // A matcher for `tools` on any server. The server is known only inside a

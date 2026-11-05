@@ -10,16 +10,21 @@
 import { cellsOf, cut } from './band'
 import { type FleetRow, type NoteReading, shortModel } from './fleet'
 import { formatElapsed, type Holder, ownerOf, ranges, type SlotReading, slotOf } from './slots'
-import { formatAge, formatClock } from './todo'
+import { formatAge, formatClock, waitingText } from './todo'
+import { type NoteAnswer, notesOf, survivors, type Wait, waitRows } from './waits'
 
 export const NARROW_BELOW = 104
 
 // How a run of text is drawn: the header, ordinary text, dim text, the
-// session reading the board, the green of busy and progress, and the amber
-// of a check slot that is held.
-export type Tone = 'head' | 'text' | 'dim' | 'self' | 'good' | 'warn'
-export type Segment = { text: string; tone: Tone }
+// session reading the board, the green of busy and progress, the amber of a
+// check slot that is held or a lane that is waiting, and a link. `href`
+// makes a run a terminal hyperlink.
+export type Tone = 'head' | 'text' | 'dim' | 'self' | 'good' | 'warn' | 'link'
+export type Segment = { text: string; tone: Tone; href?: string }
 export type Line = Segment[]
+
+// The board's own read of a note's questions, at the coordinator's turn end.
+export type AnswerReading = { answer: NoteAnswer; readAt: number }
 
 export type Board = {
   rows: readonly FleetRow[]
@@ -31,6 +36,9 @@ export type Board = {
   slots: SlotReading | null
   home: string
   note: (noteId: number) => { reading: NoteReading | null; staleSince: number | null }
+  // By note id; a question the board has read as answered or gone is not
+  // drawn, though the lane has not read it yet (slice S7).
+  answers?: ReadonlyMap<number, AnswerReading>
 }
 
 // Pads to `width`, or cuts to it with `~` as the last cell, as the frames do.
@@ -79,7 +87,7 @@ function clip(line: Line, width: number): Line {
     const room = width - used
     if (room <= 0) break
     const text = cellsOf(segment.text) <= room ? segment.text : fit(segment.text, room)
-    out.push({ text, tone: segment.tone })
+    out.push({ ...segment, text })
     used += cellsOf(text)
   }
 
@@ -177,6 +185,68 @@ function staleLine(board: Board, width: number): Line[] {
   return [clip([{ text, tone: 'dim' }], width)]
 }
 
+// A seat's waits as the board draws them: what it published, less any
+// question the board has since read as answered or gone. Only a read at least
+// as new as the seat's file counts: an older one cannot list a question the
+// lane bound after it, and would hide it as gone (burl-support, L1).
+function waitsOf(board: Board, row: FleetRow): Wait[] {
+  const seat = row.seat?.seat
+  const waits = seat?.waits ?? []
+  const reads = [...(board.answers ?? new Map<number, AnswerReading>())]
+  const answers = new Map(reads.flatMap(([id, read]) => (read.readAt >= (seat?.writtenAt ?? 0) ? [[id, read.answer] as const] : [])))
+
+  return survivors(waits, answers)
+}
+
+// fleet-waits.svg's third row under a waiting seat; none when it waits on
+// nothing.
+function waitingLine(board: Board, row: FleetRow, indent: string): Line[] {
+  const count = waitsOf(board, row).length
+
+  return count === 0 ? [] : [[{ text: `${indent}${waitingText(count)}`, tone: 'warn' }]]
+}
+
+// When a lane's waits were last read: by the lane, or by the board when it
+// has read every one of the lane's notes since the seat's file was written,
+// the reads waitsOf counts.
+function waitsReadAt(board: Board, row: FleetRow): number {
+  const seat = row.seat?.seat
+  const own = seat?.waitsReadAt ?? seat?.writtenAt ?? 0
+  const reads = notesOf(seat?.waits ?? []).map(id => board.answers?.get(id)?.readAt)
+  if (reads.length === 0 || reads.some(at => at === undefined || at < (seat?.writtenAt ?? 0))) return own
+
+  return Math.max(own, Math.min(...(reads as number[])))
+}
+
+// fleet-with-list.svg: every lane's waits under its name, pane and the age
+// of their read; fleet-list-empty.svg when no lane waits on anything.
+function waitList(board: Board, rows: readonly FleetRow[], width: number, now: number): Line[] {
+  const waiting = rows.flatMap(row => {
+    const waits = waitsOf(board, row)
+    return waits.length === 0 ? [] : [{ row, waits }]
+  })
+  const total = waiting.reduce((sum, lane) => sum + lane.waits.length, 0)
+  const lines: Line[] = [[{ text: '-'.repeat(width), tone: 'dim' }]]
+  if (total === 0) {
+    lines.push(
+      clip([{ text: 'WAITING ON PAUL ', tone: 'head' }, { text: 'nothing', tone: 'text' }], width),
+      clip([{ text: 'No lane has bound a wait.', tone: 'dim' }], width),
+    )
+    return lines
+  }
+  lines.push(
+    clip([{ text: 'WAITING ON PAUL ', tone: 'head' }, { text: `${total} across ${plural(waiting.length, 'lane', 'lanes')}`, tone: 'text' }], width),
+  )
+  for (const { row, waits } of waiting) {
+    const name = row.seat?.seat.binding?.lane ?? row.name ?? `pid ${row.pid}`
+    const age = formatAge(now - waitsReadAt(board, row))
+    lines.push([], clip([{ text: name, tone: 'self' }, { text: ` | pane ${row.pane ?? '?'} | read ${age} ago`, tone: 'dim' }], width))
+    lines.push(...waitRows(waits, width).map(runs => clip(runs, width)))
+  }
+
+  return lines
+}
+
 const EMPTY = [
   'No other seats.',
   'A seat appears here when its session starts, whether or not the mod runs in it.',
@@ -224,6 +294,7 @@ function wide(board: Board, rows: FleetRow[], width: number, now: number): Line[
     if (next !== undefined && next !== null) {
       lines.push(clip([{ text: `${' '.repeat(23)}next `, tone: 'dim' }, { text: next, tone: 'dim' }], width))
     }
+    lines.push(...waitingLine(board, row, ' '.repeat(23)))
   }
   if (rows.length <= 1) {
     lines.push([], [], ...EMPTY.flatMap(text => wrap(text, width, '  ')).map(text => [{ text, tone: 'dim' as const }]))
@@ -232,6 +303,7 @@ function wide(board: Board, rows: FleetRow[], width: number, now: number): Line[
 
     return lines
   }
+  lines.push(...waitList(board, rows, width, now))
   const unbound = rows.filter(row => row.seat?.seat.binding == null).length
   lines.push([], [{ text: '-'.repeat(width), tone: 'dim' }])
   if (unbound > 0) {
@@ -293,9 +365,12 @@ function narrow(board: Board, rows: FleetRow[], width: number, now: number): Lin
             width,
           ),
     )
+    lines.push(...waitingLine(board, row, '  '))
   }
   if (rows.length <= 1) {
     lines.push([], ...EMPTY.flatMap(text => wrap(text, width, '  ')).map(text => [{ text, tone: 'dim' as const }]))
+  } else {
+    lines.push(...waitList(board, rows, width, now))
   }
   const stale = staleLine(board, width)
   if (stale.length > 0) lines.push([], ...stale)

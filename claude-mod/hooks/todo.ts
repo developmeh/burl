@@ -30,22 +30,28 @@ export function formatClock(epochMs: number): string {
 
 export type Count = { done: number; total: number; readAt: number }
 
+// What every surface says of a lane with waits bound (slice S7).
+export const waitingText = (count: number) => `waiting on Paul (${count})`
+
 // `<lane> <done>/<total> <age>`; `stale since <time>` replaces the age
-// while a read has been pending past one tick (plan 836, slice S1).
+// while a read has been pending past one tick (plan 836, slice S1). A lane
+// waiting on anything adds ` | waiting on Paul (N)` (slice S7).
 export function statusText(
   lane: string,
   count: Count | null,
   now: number,
   staleSince: number | null,
+  waiting = 0,
 ): string {
+  const waits = waiting > 0 ? ` | ${waitingText(waiting)}` : ''
   if (count === null) {
-    return staleSince === null ? `${lane} reading...` : `${lane} ?/? no read yet`
+    return (staleSince === null ? `${lane} reading...` : `${lane} ?/? no read yet`) + waits
   }
   const tally = `${lane} ${count.done}/${count.total}`
 
-  return staleSince === null
+  return (staleSince === null
     ? `${tally} ${formatAge(now - count.readAt)}`
-    : `${tally} stale since ${formatClock(count.readAt)}`
+    : `${tally} stale since ${formatClock(count.readAt)}`) + waits
 }
 
 // A todo line as the band's second row and the fleet board's `next` row
