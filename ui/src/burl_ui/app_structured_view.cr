@@ -480,6 +480,7 @@ module Burl
             # new. See `#draw_span_texture` (app_images.cr) for why the
             # source rectangle is the interesting part.
             draw_span_texture(texture, placed, box)
+            image.raster.try { |raster| svg_drawn!(raster) }
           elsif (box = span.box) && (image = span.image) && (request = image.svg)
             # An SVG whose raster is still being made off the frame
             # (app_svg_jobs.cr): its box is kept at the picture's size,

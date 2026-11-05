@@ -158,11 +158,17 @@ module Burl
         @cost_held = 0_i64
       end
 
-      # Oldest first, never a pinned entry -- so this can stop over
-      # budget, when everything left was fetched by the current pass.
+      # Whether eviction must walk past `key`: a pinned one, and whatever
+      # else a subclass knows is still in use.
+      protected def kept?(key : K) : Bool
+        @pinned.includes?(key)
+      end
+
+      # Oldest first, never a kept entry -- so this can stop over budget,
+      # when everything left was fetched by the current pass.
       private def evict! : Nil
         while @cost_held > budget
-          key = @entries.each_key.find { |k| !@pinned.includes?(k) }
+          key = @entries.each_key.find { |k| !kept?(k) }
           break unless key
           value = @entries.delete(key)
           next unless value

@@ -149,6 +149,38 @@ module Burl
 
       @costs = SvgRaster::CostMemo(InlineImages::Key).new
 
+      # **A raster on screen is never evicted** (BUG SVGBLINK, plan 418).
+      # Pins alone did not keep one: every body rebuild fetches every held
+      # raster in the note, in document order, so the oldest entry at the
+      # rebuild's `#begin_pass` was the picture highest in the note, not
+      # the one least lately seen. With the note's rasters over budget (on
+      # note 1135, thirteen of about 4 MiB each), two pictures on screen
+      # took turns: one landed, the rebuild evicted the other, that one was
+      # asked for again, and so on every frame, with nothing touched.
+      #
+      # So the rasters drawn this frame and the last are kept as well as
+      # the pinned ones, since a rebuild's `#begin_pass` comes before the
+      # draw that shows what it laid out. Pictures on screen that are over
+      # budget by themselves are all kept, and the excess is trimmed once
+      # they leave it: `TextureCache`'s rule for one note's photos (#477).
+      @shown = Set({InlineImages::Key, Int32}).new
+      @shown_before = Set({InlineImages::Key, Int32}).new
+
+      # The body's draw is starting a frame.
+      def begin_frame : Nil
+        @shown_before, @shown = @shown, @shown_before
+        @shown.clear
+      end
+
+      # The body's draw drew this raster, by attachment and width.
+      def shown(raster : {InlineImages::Key, Int32}) : Nil
+        @shown << raster
+      end
+
+      protected def kept?(key : {InlineImages::Key, Int32}) : Bool
+        super || @shown.includes?(key) || @shown_before.includes?(key)
+      end
+
       # The width to draw `key` from: `width`, or, for an SVG that was
       # expensive to rasterise, the width of the raster it already has
       # while that is still held (`SvgRaster::CostMemo`).
@@ -169,6 +201,9 @@ module Burl
                 natural : {Float64, Float64}, took : Time::Span) : ImageEntry
         @costs.record(key, width, took)
         delete!({key, width})
+        # Asked for by a waiting picture on screen, and not drawn until the
+        # rebuild after the one whose `#begin_pass` would evict it.
+        shown({key, width})
         fetch({key, width}) do
           raster ? upload(raster, natural) : ImageFailure::Undecodable
         end
@@ -177,6 +212,8 @@ module Burl
       def clear : Nil
         super
         @costs.clear
+        @shown.clear
+        @shown_before.clear
       end
 
       private def upload(raster : SvgRaster::Raster, natural : {Float64, Float64}) : ImageEntry
