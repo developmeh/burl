@@ -310,6 +310,7 @@ module Burl
         footer.chips
         footer.marked
         footer.changes
+        footer.bell
         footer.mode
         drawer
         drawer.search
@@ -371,6 +372,11 @@ module Burl
         panel.tracing.field_text
         panel.bind
         panel.bind.border
+        panel.bell
+        panel.bell.border
+        panel.bell.row
+        panel.bell.open_updates
+        panel.bell.turn_on
         decorate
         decorate.outline
         decorate.tag

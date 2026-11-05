@@ -1,0 +1,9 @@
+# Plan 369 slice 2, REVIEW 1135 item 4: a note an agent creates after
+# switch-on is an update, every line added, so the bell counts it and the
+# tree bolds it.
+mode Tree
+seen_on true
+bell 1 0
+bell_popup false
+unseen Agent notes
+region_count footer.bell 1

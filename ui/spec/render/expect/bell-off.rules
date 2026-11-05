@@ -1,0 +1,8 @@
+# Plan 369 slice 2, REVIEW 1135 item 9b (frame U12c's bell): tracking off,
+# so the bell has one number, the open questions -- slice 1's seed holds
+# three open and one answered.
+mode Tree
+seen_on false
+bell - 3
+bell_popup false
+region_count footer.bell 1

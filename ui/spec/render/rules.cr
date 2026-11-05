@@ -660,6 +660,11 @@ class Manifest
   getter seen_changes : Int32
   getter seen_view : Bool
   getter unseen_titles : Array(String)
+  # Plan 369 slice 2: the footer bell as the app counted it -- nil when
+  # the manifest has no `bell`, which a `bell*` rule refuses rather than
+  # reading as an idle bell. `changed` is nil with tracking off, where the
+  # bell has one number.
+  getter bell : {changed: Int32?, open: Int32, popup: Bool, rows: Array(String)}? = nil
   # S2c: each open card as drawn, `{row, remarks, rows}`.
   getter remark_cards : Array({Int32, Int32, Int32})
   # Is the pointer being offered a link or a checkbox (#514)?
@@ -1051,6 +1056,10 @@ class Manifest
     @seen_changes = seen.try(&.["changes"].as_i) || 0
     @seen_view = seen.try(&.["view"].as_bool) || false
     @unseen_titles = seen.try(&.["unseen"].as_a.map(&.as_s)) || [] of String
+    @bell = j["bell"]?.try do |b|
+      {changed: b["tracking"].as_bool ? b["changed"].as_i : nil, open: b["open"].as_i,
+       popup: b["popup"].as_bool, rows: b["rows"].as_a.map(&.as_s)}
+    end
     @remark_cards = remarks.try(&.["cards"]?.try(&.as_a.map { |c| {c["row"].as_i, c["remarks"].as_i, c["rows"].as_i} })) || [] of {Int32, Int32, Int32}
     # **Required, not defaulted**, for the reason `body_links`' `dangling`
     # is (#97). `j["body_link_cursor"]?.try(&.as_bool?) || false` makes a
@@ -2422,6 +2431,28 @@ class Rules
         unseen_want = unseen_rest == "-" ? [] of String : unseen_rest.split(" | ")
         check "unseen: expected #{unseen_want.inspect}, got #{@manifest.unseen_titles.inspect}" do
           @manifest.unseen_titles == unseen_want
+        end
+      when "bell"
+        # Plan 369 slice 2: `bell <changed> <open>`, the two numbers the
+        # bell drew, or `bell - <open>` with tracking off, where it has one.
+        bell_want = {parts[1] == "-" ? nil : parts[1].to_i, parts[2].to_i}
+        bell_got = @manifest.bell.try { |b| {b[:changed], b[:open]} }
+        check "bell: expected #{bell_want.inspect}, got #{bell_got.inspect}" do
+          bell_got == bell_want
+        end
+      when "bell_popup"
+        bell_popup_got = @manifest.bell.try(&.[:popup])
+        check "bell_popup: expected #{parts[1]}, got #{bell_popup_got.inspect}" do
+          bell_popup_got == (parts[1] == "true")
+        end
+      when "bell_rows"
+        # The popup's row titles, in drawn order and separated by " | ",
+        # or `bell_rows -` for none -- exact, as `unseen` is.
+        bell_rows_rest = line.split(' ', 2)[1]? || ""
+        bell_rows_want = bell_rows_rest == "-" ? [] of String : bell_rows_rest.split(" | ")
+        bell_rows_got = @manifest.bell.try(&.[:rows])
+        check "bell_rows: expected #{bell_rows_want.inspect}, got #{bell_rows_got.inspect}" do
+          bell_rows_got == bell_rows_want
         end
       when "remark_cards"
         # S2c: how many cards are open and drawn.

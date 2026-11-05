@@ -1,0 +1,7 @@
+# Plan 369 slice 2, REVIEW 1135 item 4: the device catches up on its first
+# refresh, so the note it had no row for ("Another one") is not listed,
+# and the note an agent creates afterwards is.
+mode Tree
+seen_on true
+bell 1 0
+unseen Agent notes

@@ -4,6 +4,8 @@ mode Decorate
 decorate_current context
 decorate_chain context.backlinks < context
 decorate_line context.backlinks < context - [ goes back down - click to bind context - Esc leaves
-region footer.mode 72 782 1065 16
+# Since plan 369 slice 2 the footer bell sits at the chips' left edge, so the
+# mode line ends 40 px sooner, PAD short of the bell (1065 -> 1025).
+region footer.mode 72 782 1025 16
 region_count footer.file 0
 region_count decorate.outline 8

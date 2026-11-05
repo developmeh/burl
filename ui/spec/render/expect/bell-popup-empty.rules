@@ -1,0 +1,9 @@
+# Plan 369 slice 2, frame U5 (REVIEW 1135 item 3): an idle 0 | 0 bell
+# clicked opens the popup's empty state, with no rows.
+mode Bell
+bell 0 0
+bell_popup true
+bell_rows -
+region_count panel.bell 1
+region_count panel.bell.row 0
+region_count panel.bell.open_updates 1

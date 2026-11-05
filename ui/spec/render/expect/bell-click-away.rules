@@ -1,0 +1,7 @@
+# Plan 369 slice 2 (U4's caption): a click outside closes the popup and
+# does nothing else -- the click landed on a tree row, which stays
+# unselected.
+mode Tree
+bell_popup false
+selected 1
+region_count panel.bell 0

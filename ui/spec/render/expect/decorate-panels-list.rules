@@ -6,8 +6,11 @@
 # panel.svg_offer (it was thirteen, 312 tall).
 mode Decorate
 decorate_line choose a panel to decorate - it opens frozen, only its regions live - Esc closes the list
-region decorate.panels 930 446 200 334
-region footer.mode 72 782 1065 16
+# Fifteen since plan 369 slice 2 registered panel.bell (16 x 22 + 4 = 356).
+region decorate.panels 930 424 200 356
+# Since plan 369 slice 2 the footer bell sits at the chips' left edge, so the
+# mode line ends 40 px sooner, PAD short of the bell (1065 -> 1025).
+region footer.mode 72 782 1025 16
 region_count footer.file 0
 region_count decorate.outline 0
 region_count decorate.tag 0

@@ -1,4 +1,6 @@
 require "./app"
+# The footer bell, which `#refresh_seen!` counts for (plan 369 slice 2).
+require "./app_bell"
 
 module Burl
   module UI
@@ -71,12 +73,17 @@ module Burl
         @seen_on = seen.enabled?
         if @seen_on
           adopt_seen_switch!(seen)
-          @seen_unseen = seen.unseen_ids.to_set
+          catch_up_seen!(seen)
+          unseen = seen.unseen_ids
+          @seen_unseen = unseen.to_set
           @seen_changes = @body_note_id.try { |id| seen.changes(id) }
+          # Before the sweep, so the diffs the bell's rows ask for are kept.
+          refresh_bell!(seen, unseen)
           @seen_memo.sweep!
         else
           @seen_unseen = Set(Int64).new
           @seen_changes = nil
+          refresh_bell!(seen, nil)
         end
         @changes_view = false unless changes_chip?
         @seen_generation += 1 if before != {@seen_on, @seen_changes, @changes_view}
@@ -141,6 +148,12 @@ module Burl
       # on screen would explain.
       def toggle_changes_view! : Nil
         @changes_view = changes_chip? && !@changes_view
+      end
+
+      # On, where the chip is offered: a note opened from the bell's popup
+      # opens with its changes shown (plan 369 slice 2, U4).
+      def show_changes_view! : Nil
+        @changes_view = changes_chip?
       end
 
       # The footer's clause, or nil for none (F2g, F4a, F4b). In the source
@@ -317,6 +330,19 @@ module Burl
         return unless @seen_dwell.looked?(id)
         Burl::WriteTransaction.with_busy_timeout(0) { Burl::Seen.new(@db.db, @notes).mark!(id) }
       rescue SQLite3::Exception
+      end
+
+      # The `remote-create:<title>:<body>` script step: an outside write that
+      # creates a top-level note, as `burl_note_create` does -- REVIEW 1135
+      # item 4's fixture, a note created since you looked. Then the
+      # external-change reload, as `#script_remote_lines!` does, and the
+      # refresh the counts read from.
+      def script_remote_create!(title : String, body : String) : Nil
+        flush_body!
+        @notes.create(nil, title, body: body)
+        reload_from_disk!
+        # The open note did not change, so no buffer rebuild refreshes it.
+        refresh_seen!
       end
 
       # The `remote-insert:<row>:<text>`, `remote-set:<row>:<text>` and

@@ -1,0 +1,8 @@
+# Plan 369 slice 2, frame U2: tracking on, nothing changed since you looked
+# and no question open, so the bell reads a muted 0 | 0.
+mode Tree
+seen_on true
+bell 0 0
+bell_popup false
+unseen -
+region_count footer.bell 1

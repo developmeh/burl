@@ -547,6 +547,15 @@ module Burl
       id ? notes.find(id) : nil
     end
 
+    # One note, scanned against `query` exactly as `.run` scans each of
+    # its candidates, for a caller that keeps its own answer per note: the
+    # footer bell re-scans only the notes whose hash moved (plan 369 slice
+    # 2), because the whole notebook took about 300 ms on burl.burl.
+    # Choosing the notes -- places, the archived rule -- is the caller's.
+    def self.scan_note(note : Burl::Note, query : Query) : Section?
+      scan(note, query, Matcher.build(query))
+    end
+
     # One note, scanned -- or nil when nothing in it matched.
     #
     # ## Chips restrict the search to task lines

@@ -4,5 +4,7 @@ mode Decorate
 decorate_current none
 decorate_line point at anything to name it - click picks it - ] climbs to its parent - Esc leaves
 region_count decorate.panels 0
-region footer.mode 72 782 1065 16
+# Since plan 369 slice 2 the footer bell sits at the chips' left edge, so the
+# mode line ends 40 px sooner, PAD short of the bell (1065 -> 1025).
+region footer.mode 72 782 1025 16
 region_count decorate.outline 0

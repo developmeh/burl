@@ -81,6 +81,17 @@ private class FakeHost
     @changes_told += 1
     @changes_rect = rect
   end
+
+  # The bell (plan 369 slice 2), drawn by the host: nil draws none, and
+  # a width draws one that wide, its right edge where it was asked to be.
+  property bell_w : Int32? = nil
+  getter bell_args : {Int32, Int32, Int32}? = nil
+
+  def footer_bell(right : Int32, y : Int32, h : Int32) : Int32?
+    @asked << "bell"
+    @bell_args = {right, y, h}
+    @bell_w.try { |w| right - w }
+  end
 end
 
 # The footer at 800x450: FOOTER_H 20 under a 430px content area.
@@ -106,6 +117,23 @@ describe Burl::UI::FooterSurface do
     room = Burl::UI::FooterSurface.save_room_beside_read_only(800, seven.call("scenario.burl..")) { |s| seven.call(s) }
     host = FakeHost.new
     host.read_only = true
+    host.save = "x" * (room // 7)
+    host.details = "scenario.burl - 1 KB"
+    draw(host)
+    host.drawn.not_nil![0].should eq("scenario.burl..")
+    host.save = "x" * (room // 7 + 1)
+    draw(host)
+    host.drawn.not_nil![0].should eq("scenario.bur..")
+  end
+
+  # The same with the bell beside the chip (plan 369 slice 2): the room
+  # gives up the bell's width and its PAD, and the name still survives.
+  it "leaves the file zone keep_w beside the read-only chip and the bell" do
+    seven = ->(s : String) { s.size * 7 }
+    room = Burl::UI::FooterSurface.save_room_beside_read_only(800, seven.call("scenario.burl.."), 50) { |s| seven.call(s) }
+    host = FakeHost.new
+    host.read_only = true
+    host.bell_w = 50
     host.save = "x" * (room // 7)
     host.details = "scenario.burl - 1 KB"
     draw(host)
@@ -164,7 +192,7 @@ describe Burl::UI::FooterSurface do
     canvas = RecordingCanvas.new
     canvas.button_fires = true
     draw(host, canvas)
-    host.asked.should eq ["menu_pressed", "save", "save_error", "read_only", "chips", "mode_line", "details", "file_error", "marked", "drawn"]
+    host.asked.should eq ["menu_pressed", "save", "save_error", "read_only", "chips", "bell", "mode_line", "details", "file_error", "marked", "drawn"]
   end
 
   # Open 360 (note 257, R1c and A1): one grey chip replaces nav/src, and
@@ -275,5 +303,29 @@ describe "Burl::UI::FooterSurface's changes chip" do
     draw(host).calls.none?(&.includes?("footer.changes")).should be_true
     host.changes_told.should eq 1
     host.changes_rect.should be_nil
+  end
+
+  # Plan 369 slice 2 (frames U2-U3): the bell sits at the chips' left
+  # edge, minus PAD, drawn by the host. The file zone gives up its room.
+  it "asks the host for the bell with its right edge PAD left of the chips, and records footer.bell" do
+    host = FakeHost.new
+    host.bell_w = 50
+    calls = draw(host).calls
+    host.bell_args.should eq({637, 430, 20}) # chips at 645, less PAD
+    calls.should contain "record footer.bell {587, 432, 50, 16}"
+    # The file zone stops PAD short of the bell, as it did of the chips.
+    host.details = "x" * 80
+    draw(host)
+    host.drawn.not_nil![0].size.should be <= (587 - 8 - 72) // 7
+  end
+
+  # The control: no bell, no target, and the file zone keeps the chips'
+  # edge as before.
+  it "records no footer.bell when the host draws none" do
+    host = FakeHost.new
+    draw(host).calls.none?(&.includes?("footer.bell")).should be_true
+    host.details = "x" * 80
+    draw(host)
+    host.drawn.not_nil![0].size.should be > (587 - 8 - 72) // 7
   end
 end

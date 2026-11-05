@@ -190,6 +190,7 @@ module Burl
         in Mode::SectionMenu  then kit_panel(HostPanel::Id::SectionMenu)
         in Mode::SpellMenu    then kit_panel(HostPanel::Id::SpellMenu)
         in Mode::DecorateBind then kit_panel(HostPanel::Id::Bind)
+        in Mode::Bell         then kit_panel(HostPanel::Id::Bell)
           # --- the modes that cover nothing, named rather than defaulted ---
           #
           # **`in` with no `else`, and it is the guard this method's own
@@ -347,7 +348,7 @@ module Burl
         in .section_menu?, .view_menu? then KitLayer::AboveContext
         in .file_browser?              then KitLayer::AboveFooter
         in .icon_picker?, .settings?, .theme_editor?, .conflicts?, .merge_editor?,
-           .serve?, .merge_preview?, .import_pick?, .svg_offer?, .tracing?, .file_menu?, .context_menu?, .bind?
+           .serve?, .merge_preview?, .import_pick?, .svg_offer?, .tracing?, .file_menu?, .context_menu?, .bind?, .bell?
           KitLayer::Floating
         end
       end
@@ -477,6 +478,7 @@ module Burl
         in .section_menu?  then section_menu_bounds
         in .spell_menu?    then popup_bounds(@spell_menu)
         in .bind?          then bind_panel_bounds
+        in .bell?          then bell_panel_bounds
         end
       end
 
@@ -500,6 +502,7 @@ module Burl
         in .section_menu?  then draw_section_menu
         in .spell_menu?    then draw_spell_menu
         in .bind?          then draw_bind_panel
+        in .bell?          then draw_bell_popup
         end
       end
 
@@ -523,6 +526,7 @@ module Burl
         in .section_menu?  then update_section_menu
         in .spell_menu?    then update_spell_menu
         in .bind?          then update_decorate_bind
+        in .bell?          then update_bell
         end
       end
 
