@@ -8,7 +8,9 @@ bind_rows none (undecorated), grain, inkpool, wobble
 bind_selected 0
 binding divider none
 decorate_line divider - choose a shader - Enter binds - Esc cancels
-region footer.mode 72 782 1065 16
+# Since plan 369 slice 2 the footer bell sits at the chips' left edge, so the
+# mode line ends 40 px sooner, PAD short of the bell (1065 -> 1025).
+region footer.mode 72 782 1025 16
 region_count footer.file 0
 region panel.bind 419 249 362 226
 region_count panel.bind.border 4

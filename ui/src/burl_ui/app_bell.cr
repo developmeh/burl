@@ -1,0 +1,497 @@
+require "./app"
+require "./bell_face"
+
+module Burl
+  module UI
+    # The footer bell and its popup (plan 369 slice 2, REVIEW 1135; frames
+    # U2-U5, U12c). Each piece to its frame:
+    #
+    # - **U2 / U3**: at the chips' left edge, minus PAD, a bell drawn from
+    #   filled rectangles, then two numbers, "changed | questions" (item
+    #   2): notes with lines changed since you looked, filled in the lit
+    #   chip's blue, and open questions, outlined in the link colour. A
+    #   zero is drawn muted, so each number keeps its place, and the whole
+    #   bell is muted at 0 | 0. With tracking off there is one number, the
+    #   questions (item 9b).
+    # - **U4**: a click opens a popup above the footer, its right edge on
+    #   the bell's: the count line, then at most 5 notes changed since you
+    #   looked, newest first, each its title, then when · what changed,
+    #   with '? N open' on a note holding an unanswered question. A click
+    #   on a row opens the note with its changes shown.
+    # - **U5**: from an idle bell, the empty state (item 3).
+    # - **U12c**: with tracking off, the notes holding open questions,
+    #   newest asked first, and a one-line strip whose 'Turn it on' opens
+    #   Settings (Paul, 2026-11-05: "Open Settings") and turns nothing on.
+    # - 'Open Updates' is drawn and does nothing until slice 3 builds the
+    #   view (Paul, 2026-11-05: "Drawn, does nothing").
+    #
+    # Esc or a click outside closes the popup, as the frames' captions say.
+    #
+    # **Every rectangle here is computed, never remembered from a draw.** A
+    # script runs its steps before the first frame, so a click target set
+    # while drawing is not there for a scripted `click:` to land on. The
+    # bell anchors to `FooterSurface.chips_left`, the arithmetic the
+    # footer's own draw uses, and the popup's targets come from
+    # `#bell_targets`, which the draw reads too.
+    class App
+      # What the bell counts, from the last refresh; nil before the first.
+      @bell : Burl::Bell::Summary? = nil
+      # The counts' engine, which keeps each note's open questions by its
+      # hash (`Burl::Bell`). It holds the file's database, so a switch to
+      # another file drops it (`#reset_to!`).
+      @bell_engine : Burl::Bell? = nil
+
+      enum BellTarget
+        Row
+        OpenUpdates
+        TurnOn
+      end
+
+      # Where the bell's parts go, right to left from `right` (U3): the
+      # questions' number, the separator and the changed number when
+      # tracking is on, then the glyph at `left`.
+      record BellParts, left : Int32, right : Int32, changed_x : Int32, changed_w : Int32,
+        open_x : Int32, open_w : Int32
+
+      # U2-U5's geometry, read off the frames' generator
+      # (`U-frames-generator-r2.sh`, attached to REVIEW 1135).
+      BELL_FONT      =  11
+      BELL_GLYPH_W   =  14
+      BELL_POPUP_W   = 440
+      BELL_ROW_PITCH =  44
+      BELL_STRIP     = "Changes are not tracked in this notebook."
+      BELL_TURN_ON   = "Turn it on"
+      BELL_OPEN      = "Open Updates →"
+
+      # --- the counts --------------------------------------------------------
+
+      # Called by `#refresh_seen!`, which runs wherever what the counts read
+      # can have moved: a note loaded or left, a flush, an outside write.
+      # `unseen` is the ids that refresh just asked for, nil with tracking
+      # off. A refused read keeps the last answer, as the marks do.
+      #
+      # The open questions are scanned here only up to `BELL_INLINE` notes.
+      # A file just opened has every note to scan, about 560 ms on
+      # burl.burl, so the rest go to a job (plan 196) and the bell keeps
+      # its last count until that lands. An in-memory notebook has no path
+      # to open a second handle on, so it scans everything here.
+      private def refresh_bell!(seen : Burl::Seen, unseen : Array(Int64)?) : Nil
+        engine = @bell_engine ||= Burl::Bell.new(@db.db, @notes)
+        @bell = engine.summary(seen, unseen, budget: @db.in_memory? ? nil : BELL_INLINE)
+        scan_bell_off_frame!(engine) unless engine.unscanned.empty?
+      rescue SQLite3::Exception
+      end
+
+      # About 0.4 ms a note: one edited note, or a few, stay on the frame.
+      BELL_INLINE = 32
+      BELL_JOB    = "bell-questions"
+
+      # One scan at a time. A refresh while it runs leaves its notes for the
+      # refresh that the landing runs.
+      private def scan_bell_off_frame!(engine : Burl::Bell) : Nil
+        return if @jobs.busy?(BELL_JOB)
+        ids = engine.unscanned.dup
+        path = @db.path
+        @jobs.submit(BELL_JOB) do
+          scanned = App.bell_scan_off_frame(path, ids)
+          -> { bell_scan_landed!(engine, scanned) }
+        end
+      end
+
+      # The work, off the frame, on a read-only handle of its own (ADR-0050
+      # B). Each note is read with its hash in one transaction
+      # (`Bell.scan_notes`); a snapshot around it was refused as a nested
+      # transaction, and the rescue below turned that into no answer. A class
+      # method, so it cannot reach an `App` ivar by accident. Nil when the
+      # file could not be read: the count is a hint, and the next refresh
+      # asks again, where a raise would reach the frame (`Jobs#submit`).
+      def self.bell_scan_off_frame(path : String, ids : Array(Int64)) : Hash(Int64, {String, Array(Int32)})?
+        reader = Burl::Database.open_reader(path)
+        begin
+          Burl::Bell.scan_notes(reader.db, ids)
+        ensure
+          reader.close
+        end
+      rescue ex : SQLite3::Exception | Burl::Database::NotFoundError
+        # Said, not swallowed: a quiet nil is how a refused nested
+        # transaction once read as "no open questions".
+        STDERR.puts "burl: the bell could not scan #{ids.size} note(s) for open questions: #{ex.message}"
+        nil
+      end
+
+      # On the frame. Dropped if the file was switched while it ran: the
+      # engine it was for is gone.
+      private def bell_scan_landed!(engine : Burl::Bell, scanned : Hash(Int64, {String, Array(Int32)})?) : Nil
+        return unless scanned && engine.same?(@bell_engine)
+        engine.absorb(scanned)
+        refresh_seen!
+      end
+
+      # REVIEW 1135 item 4's first run on this device, before the refresh
+      # diffs anything: the notes with no baseline are marked seen, once.
+      # Never waits for the lock, as `#adopt_seen_switch!` does not: a busy
+      # file catches up at the next refresh, and until then keeps the old
+      # rule, under which a note with no row shows nothing.
+      private def catch_up_seen!(seen : Burl::Seen) : Nil
+        Burl::WriteTransaction.with_busy_timeout(0) { seen.catch_up! }
+      rescue SQLite3::Exception
+      end
+
+      private def forget_bell! : Nil
+        @bell_engine = nil
+        @bell = nil
+      end
+
+      # --- the bell (U2, U3) -------------------------------------------------
+
+      # The chips' left edge as the footer lays it out, from the same
+      # answers its draw asks for.
+      private def footer_chips_left : Int32
+        save_w = measure_text(footer_save_state, FOOTER_FONT_SIZE)
+        chips = footer_read_only? ? [{Footer::READ_ONLY, true}] : footer_chips
+        widths = chips.map { |(label, _)| measure_text(label, FOOTER_FONT_SIZE) + 2 * FooterSurface::CHIP_PAD }
+        FooterSurface.chips_left(footer_rect, save_w, widths)
+      end
+
+      private def bell_parts(right : Int32) : BellParts?
+        bell = @bell || return nil
+        open_w = measure_text(bell.open.to_s, BELL_FONT, Fonts::Face::Bold) + 8
+        open_x = right - open_w
+        unless bell.tracking
+          return BellParts.new(left: open_x - 4 - BELL_GLYPH_W, right: right,
+            changed_x: open_x, changed_w: 0, open_x: open_x, open_w: open_w)
+        end
+        changed_w = measure_text(bell.changed.to_s, BELL_FONT, Fonts::Face::Bold) + 8
+        changed_x = open_x - 9 - 3 - changed_w
+        BellParts.new(left: changed_x - 4 - BELL_GLYPH_W, right: right,
+          changed_x: changed_x, changed_w: changed_w, open_x: open_x, open_w: open_w)
+      end
+
+      # `footer.bell`, from the layout rather than the last frame.
+      def footer_bell_bounds : Tuple(Int32, Int32, Int32, Int32)?
+        parts = bell_parts(footer_chips_left - FooterSurface::PAD) || return nil
+        footer = footer_rect
+        {parts.left, footer.y + 2, parts.right - parts.left, footer.h - 4}
+      end
+
+      # `FooterSurface::Host`: drawn with its right edge at `right`; its
+      # left edge, or nil before the first refresh.
+      def footer_bell(right : Int32, y : Int32, h : Int32) : Int32?
+        bell = @bell || return nil
+        parts = bell_parts(right) || return nil
+        if bell.tracking
+          draw_bell_number(bell.changed, parts.changed_x, parts.changed_w, y, filled: true)
+          draw_text_centred("|", parts.open_x - 6, y, Chrome.hint, Fonts::Face::Regular)
+        end
+        draw_bell_number(bell.open, parts.open_x, parts.open_w, y, filled: false)
+        draw_bell_glyph(parts.left, y, bell.idle? ? Chrome.hint : Palette.text)
+        parts.left
+      end
+
+      # A count: muted when it is 0; else the changed count filled in the
+      # lit chip's blue with background ink, the questions outlined in the
+      # link colour (U3).
+      private def draw_bell_number(n : Int32, x : Int32, w : Int32, y : Int32, filled : Bool) : Nil
+        text = n.to_s
+        if n.zero?
+          draw_text_centred(text, x + w // 2, y, Chrome.hint, Fonts::Face::Bold)
+        elsif filled
+          Raylib.draw_rectangle(x, y + 3, w, 15, HIGHLIGHT)
+          draw_text_centred(text, x + w // 2, y, Palette.background, Fonts::Face::Bold)
+        else
+          draw_thin_outline(x, y + 3, w, 15, Palette.link)
+          draw_text_centred(text, x + w // 2, y, Palette.link, Fonts::Face::Bold)
+        end
+      end
+
+      # The footer's 11 px text, centred on `cx` in the 15 px band at y + 3.
+      private def draw_text_centred(text : String, cx : Int32, y : Int32, color : Raylib::Color, face : Fonts::Face) : Nil
+        draw_text(text, cx - measure_text(text, BELL_FONT, face) // 2, y + 5, BELL_FONT, color, face)
+      end
+
+      # Filled rectangles only, as the frames draw it: no bell glyph is in
+      # `Fonts::CODEPOINTS`, and `checks.burl-gl-primitives` refuses lines.
+      private def draw_bell_glyph(x : Int32, y : Int32, color : Raylib::Color) : Nil
+        Raylib.draw_rectangle(x + 4, y + 3, 6, 2, color)
+        Raylib.draw_rectangle(x + 2, y + 5, 10, 7, color)
+        Raylib.draw_rectangle(x, y + 12, 14, 2, color)
+        Raylib.draw_rectangle(x + 5, y + 15, 4, 2, color)
+      end
+
+      def in_footer_bell?(px : Int32, py : Int32) : Bool
+        return false unless b = footer_bell_bounds
+        x, y, w, h = b
+        px >= x && px < x + w && py >= y && py < y + h
+      end
+
+      # The held-open footer keeps the notebook's name beside the bell too.
+      # The width alone, laid out against any edge: where the bell sits
+      # depends on the save line, and the held-open save line is the very
+      # text this width is asked for (`#held_failure_text`), so asking
+      # `#footer_bell_bounds` here recursed until the stack ran out.
+      def footer_bell_w : Int32
+        bell_parts(0).try { |parts| parts.right - parts.left } || 0
+      end
+
+      # --- the popup (U4, U5, U12c) -----------------------------------------
+
+      # The bell, clicked: opens the popup, or closes it when it is open.
+      # Through the action table, which writes the mode (`checks.burl-seams`):
+      # "open-bell" opens it, and "escape" closes it as it closes any panel.
+      def toggle_bell! : Nil
+        @actions[@mode == Mode::Bell ? "escape" : "open-bell"].call
+      end
+
+      def close_bell! : Nil
+        @actions["escape"].call if @mode == Mode::Bell
+      end
+
+      def bell_counted? : Bool
+        !@bell.nil?
+      end
+
+      # The popup lists changed notes when there are any to list, and the
+      # notes holding open questions otherwise: with tracking off (item 9b),
+      # and with tracking on and nothing changed (Paul, 2026-11-05: "List the
+      # open questions").
+      private def bell_lists_updates?(bell : Burl::Bell::Summary) : Bool
+        bell.tracking && !bell.updates.empty?
+      end
+
+      private def bell_rows_drawn(bell : Burl::Bell::Summary) : Int32
+        bell_lists_updates?(bell) ? bell.updates.size : bell.asking.size
+      end
+
+      # The popup's height for what it holds: U4 is 188 with two rows, each
+      # row 44 more; U12c's strip adds 30; U5 is 118, and its tracking-off
+      # form 124, for the strip under "No open questions.".
+      private def bell_popup_h(bell : Burl::Bell::Summary) : Int32
+        rows = bell_rows_drawn(bell)
+        return (bell.tracking ? 118 : 124) if rows.zero?
+        144 + (rows - 1) * BELL_ROW_PITCH + (bell.tracking ? 0 : 30)
+      end
+
+      # Above the footer, 4 px clear of it, right edge on the bell's: the box
+      # that is drawn, and that a press inside lands in.
+      #
+      # U4 puts it there "so it stays left of CONTEXT (x 1059)". The bell
+      # moves with the save line, though, and a short one ("saved 14:32")
+      # puts it far enough right that the popup and its shadow would cover
+      # CONTEXT's rule, so the right edge stops left of CONTEXT whatever the
+      # bell does.
+      #
+      # In a narrow window there is less than U4's 440 px left of CONTEXT,
+      # so the popup gives up width, down to `BELL_POPUP_MIN_W`
+      # (burl-coordinator, 2026-11-05). **Below that it does cover CONTEXT**:
+      # it keeps the minimum and starts at the window's left edge.
+      def bell_popup_bounds : Tuple(Int32, Int32, Int32, Int32)
+        right = footer_chips_left - FooterSurface::PAD
+        context = @panes.context
+        right = {right, context.x - 1 - BELL_SHADOW}.min if context.w > 0
+        h = @bell.try { |bell| bell_popup_h(bell) } || 118
+        w = right.clamp(BELL_POPUP_MIN_W, BELL_POPUP_W)
+        {({right - w, 0}.max), content_h - 4 - h, w, h}
+      end
+
+      # The narrowest the popup gets: U12c's one-line strip, "Changes are
+      # not tracked in this notebook. Turn it on", with the box's 10 px
+      # insets, about 336 px at 11 px. A row's title, its '? N open' marker
+      # and its date fit too; what changed is cut with ".." where it runs
+      # out (`#draw_bell_updates`).
+      BELL_POPUP_MIN_W = 340
+
+      # U4 draws a shadow 3 px right and below the box. The panel's
+      # declared rectangle covers it, so the shadow is ink inside a region;
+      # it crosses the gap between the body and CONTEXT, which no pane owns.
+      BELL_SHADOW = 3
+
+      def bell_panel_bounds : Tuple(Int32, Int32, Int32, Int32)
+        x, y, w, h = bell_popup_bounds
+        {x, y, w + BELL_SHADOW, h + BELL_SHADOW}
+      end
+
+      # What a press in the popup can land on, where the draw puts it: each
+      # row's band, the strip's 'Turn it on', and 'Open Updates'.
+      private def bell_targets : Array({BellTarget, Tuple(Int32, Int32, Int32, Int32), Int64?})
+        targets = [] of {BellTarget, Tuple(Int32, Int32, Int32, Int32), Int64?}
+        bell = @bell || return targets
+        x, y, w, h = bell_popup_bounds
+        ids = bell_lists_updates?(bell) ? bell.updates.map(&.note_id) : bell.asking.map(&.note_id)
+        ids.each_with_index do |id, i|
+          targets << {BellTarget::Row, {x + 5, y + 54 + i * BELL_ROW_PITCH, w - 10, BELL_ROW_PITCH}, id}
+        end
+        unless bell.tracking
+          on_x = x + 10 + measure_text(BELL_STRIP, BELL_FONT) + 6
+          targets << {BellTarget::TurnOn, {on_x, y + h - 62, measure_text(BELL_TURN_ON, BELL_FONT), 16}, nil}
+        end
+        targets << {BellTarget::OpenUpdates, {x + 10, y + h - 26, measure_text(BELL_OPEN, 13), 18}, nil}
+        targets
+      end
+
+      # Text at an SVG baseline: the frames place text by baseline, raylib
+      # by the top of its glyph box.
+      private def bell_text(text : String, x : Int32, baseline : Int32, size : Int32, color : Raylib::Color,
+                            face : Fonts::Face = Fonts::Face::Regular) : Int32
+        draw_text(text, x, baseline - size * 4 // 5, size, color, face)
+        measure_text(text, size, face)
+      end
+
+      private def draw_bell_popup : Nil
+        bell = @bell || return
+        x, y, w, h = bell_popup_bounds
+        Raylib.draw_rectangle(x + BELL_SHADOW, y + BELL_SHADOW, w, h, Raylib::Color.new(r: 0, g: 0, b: 0, a: 31))
+        Raylib.draw_rectangle(x, y, w, h, Palette.background)
+        draw_thin_outline(x, y, w, h, Chrome.border)
+        record_thin_outline("panel.bell.border", x, y, w, h)
+        rule = Raylib::Color.new(r: 0xD0, g: 0xD0, b: 0xD0, a: 255)
+        bell_text(bell.tracking ? "UPDATES SINCE YOU LOOKED" : "UPDATES", x + 10, y + 18, 11, Chrome.hint)
+        if bell_rows_drawn(bell).zero?
+          draw_bell_empty(bell, x, y, h)
+        else
+          bell_text(BellFace.count_line(bell.tracking, bell.changed, bell.open), x + 10, y + 40, 13, Palette.text)
+          Raylib.draw_rectangle(x + 10, y + 50, w - 20, 1, rule)
+          bell_lists_updates?(bell) ? draw_bell_updates(bell, x, y, w) : draw_bell_asking(bell, x, y, w)
+          draw_bell_strip(x, y + h - 50) unless bell.tracking
+        end
+        Raylib.draw_rectangle(x + 10, y + h - 34, w - 20, 1, rule)
+        bell_text(BELL_OPEN, x + 10, y + h - 12, 13, Palette.link)
+        bell_targets.each do |(kind, rect, _)|
+          name = case kind
+                 in .row?          then "panel.bell.row"
+                 in .open_updates? then "panel.bell.open_updates"
+                 in .turn_on?      then "panel.bell.turn_on"
+                 end
+          record_region(name, *rect)
+        end
+      end
+
+      # U5, and with tracking off the same state with U12c's strip.
+      private def draw_bell_empty(bell : Burl::Bell::Summary, x : Int32, y : Int32, h : Int32) : Nil
+        if bell.tracking
+          bell_text("Nothing has changed since you looked.", x + 10, y + 46, 13, Palette.text)
+          bell_text("No open questions.", x + 10, y + 66, 12, Chrome.hint)
+        else
+          bell_text("No open questions.", x + 10, y + 46, 13, Palette.text)
+          draw_bell_strip(x, y + h - 50)
+        end
+      end
+
+      private def draw_bell_updates(bell : Burl::Bell::Summary, x : Int32, y : Int32, w : Int32) : Nil
+        bell.updates.each_with_index do |row, i|
+          ry = y + 70 + i * BELL_ROW_PITCH
+          draw_bell_row_title(row.title, row.open, x, ry, w)
+          meta_x = x + 10
+          meta_x += bell_text("#{BellFace.when_label(row.updated_at, CLOCK_OVERRIDE, TODAY_OVERRIDE)}#{BellFace::SEP}", meta_x, ry + 18, 11, Chrome.hint)
+          # In a narrow popup the parts can run past its edge: they stop there,
+          # with "..", as every other line here is cut.
+          limit = x + w - 10
+          BellFace.what_parts(row.added, row.changed, row.removed).each do |(part, kind)|
+            if meta_x + measure_text(part, 11) > limit
+              bell_text("..", meta_x, ry + 18, 11, Chrome.hint)
+              break
+            end
+            color = case kind
+                    in .added?   then Palette.seen_added
+                    in .changed? then Palette.text
+                    in .removed? then Palette.seen_removed
+                    end
+            meta_x += bell_text("#{part} ", meta_x, ry + 18, 11, color)
+          end
+        end
+      end
+
+      private def draw_bell_asking(bell : Burl::Bell::Summary, x : Int32, y : Int32, w : Int32) : Nil
+        bell.asking.each_with_index do |row, i|
+          ry = y + 70 + i * BELL_ROW_PITCH
+          draw_bell_row_title(row.title, row.open, x, ry, w)
+          asked = BellFace.asked_label(row.asked_ms, CLOCK_OVERRIDE, TODAY_OVERRIDE)
+          meta = asked.empty? ? row.question : "#{asked}#{BellFace::SEP}#{row.question}"
+          bell_text(Footer.truncate(meta, w - 20) { |s| measure_text(s, 11) }, x + 10, ry + 18, 11, Chrome.hint)
+        end
+      end
+
+      # A row's title, and its '? N open' marker at the right (U4).
+      private def draw_bell_row_title(title : String, open : Int32, x : Int32, ry : Int32, w : Int32) : Nil
+        marker = BellFace.open_marker(open)
+        room = w - 20 - (marker ? 70 : 0)
+        bell_text(Footer.truncate(title, room) { |s| measure_text(s, 13) }, x + 10, ry, 13, Palette.link)
+        return unless marker
+        draw_thin_outline(x + w - 70, ry - 12, 60, 16, Palette.link)
+        bell_text(marker, x + w - 65, ry, 11, Palette.link)
+      end
+
+      # U12c's strip, on one line, its baseline at `baseline`.
+      private def draw_bell_strip(x : Int32, baseline : Int32) : Nil
+        said = bell_text(BELL_STRIP, x + 10, baseline, BELL_FONT, Palette.text)
+        bell_text(BELL_TURN_ON, x + 10 + said + 6, baseline, BELL_FONT, Palette.link)
+      end
+
+      # --- input ------------------------------------------------------------
+
+      private def update_bell : Nil
+        if Raylib::KeyboardKey::Escape.pressed?
+          @actions["escape"].call
+          return
+        end
+        return unless Raylib::MouseButton::Left.pressed?
+        bell_click(Raylib.get_mouse_x, Raylib.get_mouse_y)
+      end
+
+      # Where a press goes while the popup is open, for the real mouse
+      # (`#update_bell`) and a scripted `click:` (`#handle_click`) alike.
+      # On the bell itself it closes, as the menu trigger closes its menu;
+      # outside the popup it closes and does nothing else; on a target it
+      # does what the target says. 'Open Updates' does nothing until slice
+      # 3 (Paul, 2026-11-05).
+      def bell_click(px : Int32, py : Int32) : Nil
+        x, y, w, h = bell_popup_bounds
+        unless px >= x && px < x + w && py >= y && py < y + h
+          close_bell!
+          return
+        end
+        hit = bell_targets.find do |(_, (tx, ty, tw, th), _)|
+          px >= tx && px < tx + tw && py >= ty && py < ty + th
+        end
+        return unless hit
+        kind, _, note_id = hit
+        case kind
+        in .row?          then open_bell_row!(note_id)
+        in .open_updates? then nil
+        in .turn_on?
+          close_bell!
+          @actions["settings"].call
+        end
+      end
+
+      # A row: the note opened, in the reading view, with its changes
+      # shown when its lines are marked (U4: "click a row: open the note").
+      private def open_bell_row!(note_id : Int64?) : Nil
+        close_bell!
+        id = note_id || return
+        navigate_to!(id)
+        show_changes_view!
+      end
+
+      # --- the manifest -----------------------------------------------------
+
+      private def manifest_bell(j : JSON::Builder) : Nil
+        bell = @bell || return
+        j.field "bell" do
+          j.object do
+            j.field "tracking", bell.tracking
+            j.field "changed", bell.changed
+            j.field "open", bell.open
+            j.field "idle", bell.idle?
+            j.field "popup", @mode == Mode::Bell
+            j.field "rows" do
+              j.array do
+                titles = bell_lists_updates?(bell) ? bell.updates.map(&.title) : bell.asking.map(&.title)
+                titles.each { |t| j.string t }
+              end
+            end
+          end
+        end
+      end
+    end
+  end
+end

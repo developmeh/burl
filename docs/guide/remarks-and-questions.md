@@ -43,11 +43,17 @@ While What changed is on:
   - while the changes view is open: "showing 3 changes since you looked";
   - in the editor: "2 changed - 1 removed since you looked".
 
-A note counts as looked at when you leave it after it has been open for about two seconds. Its highlighting stays while you read it and clears when you move to another note. Arrowing down the tree past a note does not count, so its title stays bold. A note created after What changed was turned on has nothing to compare against, so it is not highlighted until you have looked at it once.
+A note counts as looked at when you leave it after it has been open for about two seconds. Its highlighting stays while you read it and clears when you move to another note. Arrowing down the tree past a note does not count, so its title stays bold. A note created since you last looked counts as changed, with every line new, until you look at it.
 
 The green tint, the red wedge and the changes view are drawn for markdown notes and for todo.txt notes in their list view (see [Tasks](tasks.md)). Notes in the plain, richtext and code formats (see [Writing in a note](writing.md)), and todo.txt's matrix and calendar views, show only the bold title and the footer count.
 
 The What changed setting is saved in the notebook, so a copy of the whole file carries it; merging another copy in does not change it. What you last looked at is kept per device, so each computer keeps its own record for the notebook. The first time a computer opens the notebook with What changed on, it counts every note as seen at that moment, and marks only the changes after it.
+
+## The bell in the footer
+
+At the left of the footer's chips, a bell shows two numbers, such as "2 | 1": the notes that changed since you last looked, then the questions waiting for an answer anywhere in the notebook. Click it for a short list of the five notes that changed most recently, newest first. Each shows when it changed and how many lines were added, changed and removed, and a note holding an unanswered question is marked "? 1 open". Click a note to open it with its changes shown. Esc or a click outside closes the list.
+
+The bell is grey at "0 | 0". In a notebook with What changed off, it shows one number, the open questions, and its list shows the notes holding them, with a **Turn it on** link that opens Settings.
 
 ## When another writer changes a line you have open
 
@@ -63,5 +69,7 @@ Importing a copy queues a different kind of conflict; see [Export, copies and sy
 - Why is a note's title bold in the tree?
 - What do the green tint and the red wedge in the gutter mean?
 - How do I see what an assistant changed in my notes?
+- What do the numbers on the bell in the footer mean?
+- How do I find questions that are still waiting for an answer?
 - What is the mark in the gutter beside a line?
 - What do "marked lines" and "remarked lines" in the footer mean?

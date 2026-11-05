@@ -2,4 +2,6 @@
 # cleanly, with the footer's own "..", before the chips (burl-fb approved
 # the frame on 2026-10-17).
 mode Tree
-footer_file imported scenario-2.burl - 1 note(s) reordered o..
+# Since plan 369 slice 2 the footer bell takes 40 px from this zone; the
+# line still cuts cleanly with the footer's own "..".
+footer_file imported scenario-2.burl - 1 note(s) reor..

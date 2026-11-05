@@ -1,0 +1,11 @@
+# Plan 369 slice 2, frame U4's "click a row: open the note": the second
+# row, Welcome, clicked. The popup closes, Welcome opens in the reading
+# view with its changes shown, and Getting started -- passed without the
+# dwell -- is still bold, so the bell still reads 2 | 1.
+mode Tree
+bell_popup false
+selected 0
+seen_view true
+seen_changes 1
+unseen Welcome | Getting started
+bell 2 1

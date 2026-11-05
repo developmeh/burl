@@ -309,6 +309,13 @@ module Burl
             refresh_settings_menu
             nil
           },
+          # Plan 369 slice 2: the footer bell's popup (`app_bell.cr`). Closed by
+          # "escape", as every panel is. Nothing to open before the bell has
+          # counted anything.
+          "open-bell" => -> {
+            @mode = Mode::Bell if bell_counted?
+            nil
+          },
           # burl-ui(1) (#352), reset to the top every time it opens
           # rather than remembering where a previous visit scrolled to --
           # nothing here is a place scroll position should survive a

@@ -1,0 +1,9 @@
+# Plan 369 slice 2, burl-support's F2: at 640x450 CONTEXT starts at x 419,
+# under U4's 440 px, so the popup gives up width: 359 wide, ending at the
+# bell, it covers nothing of CONTEXT (the overlay rule would name it; a
+# popup kept at 440 does). Both rows still draw.
+mode Bell
+bell 2 1
+bell_popup true
+bell_rows Getting started | Welcome
+region_count panel.bell.row 2

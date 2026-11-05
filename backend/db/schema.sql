@@ -1855,6 +1855,13 @@ CREATE TABLE guidance_acceptance (
 -- reason: a compaction may free the version a row names, and then the
 -- row means "no marks until the next look" (ADR-0053 §7) rather than
 -- pinning the version or losing the row.
+--
+-- **One row per device is not a note**: `note_stable_id` =
+-- `~seen-catch-up-1 (not a note)` (`Seen::CATCH_UP_MARK`), with an empty
+-- `seen_hash`, says the device has caught up with REVIEW 1135 item 4, so a
+-- note with no row reads as created since you looked (ADR-0053 §5,
+-- amended 2026-11-05). A row rather than a schema step, so older builds
+-- still open the file; it joins no `notes` row, being no stable id.
 CREATE TABLE note_seen (
     note_stable_id TEXT NOT NULL,
     device         TEXT NOT NULL,

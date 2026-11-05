@@ -71,6 +71,13 @@ module Burl
         # frame it was not (plan 409 slice 4). Told on every frame, before
         # the file zone, so a frame that drops the chip drops its target.
         abstract def footer_changes_drawn(rect : RaylibCompose::Rect?) : Nil
+        # The bell (plan 369 slice 2, frames U2 and U3), drawn by the host
+        # with its right edge at `right`, in the footer band at `y`, `h`
+        # tall; the left edge it drew to, or nil for no bell. The host
+        # draws it, as it draws the mode line, because the frames' counts
+        # are bold and the questions' outline is the link colour, and the
+        # kit has neither.
+        abstract def footer_bell(right : Int32, y : Int32, h : Int32) : Int32?
       end
 
       # The `☰ menu` trigger's width. Wide enough for the label at
@@ -104,17 +111,40 @@ module Burl
       def initialize(@host : Host, @font_size : Int32)
       end
 
+      # The chips' left edge: the right PAD, the save line, PAD, then the
+      # chips and the gaps between them. `#draw` lays them out with this,
+      # and the bell's popup anchors to it between frames (plan 369 slice
+      # 2), when nothing drawn is there to ask: a script runs its steps
+      # before the first frame.
+      def self.chips_left(footer : RaylibCompose::Rect, save_w : Int32, chip_widths : Array(Int32)) : Int32
+        save_x = footer.x + footer.w - PAD - save_w
+        save_x - PAD - (chip_widths.sum + (chip_widths.size - 1) * CHIP_GAP)
+      end
+
       # The widest save line that still leaves the file zone `keep_w` beside
       # the one `read-only` chip, by `#draw`'s own arithmetic: the right
-      # PAD, the save line, PAD, the chip, PAD, the file zone, PAD, then
-      # the menu trigger. Negative when the window cannot hold both.
-      def self.save_room_beside_read_only(footer_w : Int32, keep_w : Int32, & : String -> Int32) : Int32
+      # PAD, the save line, PAD, the chip, PAD, the bell and PAD when there
+      # is one (`bell_w`, plan 369 slice 2), the file zone, PAD, then the
+      # menu trigger. Negative when the window cannot hold both.
+      def self.save_room_beside_read_only(footer_w : Int32, keep_w : Int32, bell_w : Int32 = 0,
+                                          & : String -> Int32) : Int32
         chip_w = yield(Footer::READ_ONLY) + 2 * CHIP_PAD
-        footer_w - 4 * PAD - chip_w - keep_w - MENU_W
+        bell = bell_w > 0 ? bell_w + PAD : 0
+        footer_w - 4 * PAD - chip_w - bell - keep_w - MENU_W
       end
 
       def name : String
         "footer"
+      end
+
+      # The bell at the chips' left edge, minus PAD, so it moves with them
+      # (plan 369 slice 2, U2), drawn by the host. Where the file zone ends:
+      # the bell's left edge, or the chips' when there is no bell, and the
+      # zone stops PAD short of it either way.
+      private def draw_bell(canvas : RaylibCompose::Canvas, rect : RaylibCompose::Rect, chips_x : Int32) : Int32
+        bell_x = @host.footer_bell(chips_x - PAD, rect.y, rect.h) || return chips_x
+        canvas.record("footer.bell", RaylibCompose::Rect.new(bell_x, rect.y + 2, chips_x - PAD - bell_x, rect.h - 4))
+        bell_x
       end
 
       def draw(canvas : RaylibCompose::Canvas, rect : RaylibCompose::Rect) : Nil
@@ -149,7 +179,7 @@ module Burl
         read_only = @host.footer_read_only?
         chips = read_only ? [{Footer::READ_ONLY, true}] : @host.footer_chips
         widths = chips.map { |(label, _)| canvas.measure(label, @font_size) + 2 * CHIP_PAD }
-        chips_x = save_x - PAD - (widths.sum + (chips.size - 1) * CHIP_GAP)
+        chips_x = FooterSurface.chips_left(rect, save_w, widths)
         x = chips_x
         changes_rect = nil
         chips.each_with_index do |(label, lit), i|
@@ -179,17 +209,19 @@ module Burl
           {x - CHIP_GAP - chips_x, 0}.max, rect.h - 4))
         @host.footer_changes_drawn(changes_rect)
 
+        zone_end = draw_bell(canvas, rect, chips_x)
+
         file_x = menu.w + PAD
         # Decorate mode (plan 186 slice 9, ADR-0024 §10): the mode line
         # replaces the file details, as `footer.mode`, from the file zone's
         # left edge to the chips. `footer.file` is not emitted on these
         # frames, so a decoration bound to it never paints the mode line.
-        if mode_text = @host.footer_mode_line(file_x, text_y, chips_x - PAD - file_x, @font_size)
-          canvas.record("footer.mode", RaylibCompose::Rect.new(file_x, y + 2, chips_x - file_x, rect.h - 4))
+        if mode_text = @host.footer_mode_line(file_x, text_y, zone_end - PAD - file_x, @font_size)
+          canvas.record("footer.mode", RaylibCompose::Rect.new(file_x, y + 2, zone_end - file_x, rect.h - 4))
           @host.footer_drawn(mode_text, save_text, nil)
           return
         end
-        file_text = Footer.truncate(@host.footer_file_details, chips_x - PAD - file_x) do |s|
+        file_text = Footer.truncate(@host.footer_file_details, zone_end - PAD - file_x) do |s|
           canvas.measure(s, @font_size)
         end
         canvas.text(file_text, file_x, text_y, @font_size,

@@ -173,13 +173,22 @@ module Burl
 
       # The footer's click targets, asked before every pane arm in
       # `#handle_click`: #457's marked-line count, and plan 409 slice 4's
-      # `changes` chip (F4a -> F4b). Each is false on a frame that did not
+      # `changes` chip (F4a -> F4b). And plan 369 slice 2's bell, which
+      # opens its popup. Each is false on a frame that did not
       # draw it. True when the press was one of them and has been acted on.
       private def footer_target_clicked!(px : Int32, py : Int32) : Bool
-        if in_footer_marked?(px, py)
+        # Plan 369 slice 2: while the bell's popup is open, a press is its
+        # own -- a row, a link, or a click away -- for a scripted `click:` as
+        # for the real mouse (`#update_bell`). First, so no pane under the
+        # popup takes it.
+        if @mode == Mode::Bell
+          bell_click(px, py)
+        elsif in_footer_marked?(px, py)
           @actions["goto-next-marked-line"].call
         elsif in_footer_changes?(px, py)
           @actions["toggle-changes"].call
+        elsif in_footer_bell?(px, py)
+          toggle_bell!
         else
           return false
         end

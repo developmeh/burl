@@ -1,0 +1,6 @@
+# Plan 369 slice 2: the bell clicked again closes its popup, as the menu
+# trigger closes its menu.
+mode Tree
+bell_popup false
+selected 1
+region_count panel.bell 0

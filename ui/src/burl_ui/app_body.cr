@@ -2165,7 +2165,10 @@ module Burl
           # Asked for both buttons rather than only a press, since the
           # right-button arm above consults it too.
           on_search_surface: (left_pressed || right_pressed) && on_search_surface?(mx, my),
-          on_remark_add: !remark_line.nil?)
+          on_remark_add: !remark_line.nil?,
+          # Plan 369 slice 2: the bell as drawn this frame, before the leave
+          # moves it (`#footer_bell_bounds` reads the footer's current state).
+          on_footer_bell: left_pressed && in_footer_bell?(mx, my))
         in PressRoute::Gesture::ClickRemarkAdd
           # The caret stays where it was, for the gutter's reason: the
           # keyboard goes to the remark, and comes back to the same word.
@@ -2325,6 +2328,11 @@ module Burl
           # for the same reason as the tree pane: a click there means
           # something (open an attachment, press `+ add file`).
           leave_body_editor_then { handle_click(mx, my) }
+          return
+        in PressRoute::Gesture::LeaveAndOpenBell
+          # The bell, asked before the leave; opened after it, wherever the
+          # leave put it.
+          leave_body_editor_then { @actions["open-bell"].call }
           return
         in PressRoute::Gesture::Leave
           # The same click-away, landing somewhere with nothing to route

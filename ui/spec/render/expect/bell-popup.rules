@@ -1,0 +1,12 @@
+# Plan 369 slice 2, frame U4: the bell clicked over bell-count's world.
+# The popup lists the two notes changed since you looked, newest first --
+# Getting started took the question after Welcome's line -- and has no
+# 'Turn it on' strip, since tracking is on.
+mode Bell
+bell 2 1
+bell_popup true
+bell_rows Getting started | Welcome
+region_count panel.bell 1
+region_count panel.bell.row 2
+region_count panel.bell.open_updates 1
+region_count panel.bell.turn_on 0

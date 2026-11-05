@@ -1,0 +1,7 @@
+# Plan 369 slice 2 (U4's caption): Esc closes the popup and changes
+# nothing else.
+mode Tree
+bell_popup false
+selected 1
+bell 2 1
+region_count panel.bell 0

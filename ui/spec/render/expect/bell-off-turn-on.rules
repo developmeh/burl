@@ -1,0 +1,8 @@
+# Plan 369 slice 2, frame U12c's strip: 'Turn it on' closes the popup and
+# opens Settings (Paul, 2026-11-05: "Open Settings"). It turns nothing on:
+# switching on snapshots every note, and that stays a choice made there.
+mode Settings
+seen_on false
+bell - 3
+bell_popup false
+covered_by_design tree.guidance_mark panel.settings 1

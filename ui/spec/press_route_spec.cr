@@ -126,12 +126,12 @@ private def gesture(x : Int32, y : Int32,
                     left_pressed = false, right_pressed = false,
                     in_body_pane = false, on_toolbar = false,
                     in_context_controls = false, on_gutter = false,
-                    on_search_surface = false) : Gesture
+                    on_search_surface = false, on_footer_bell = false) : Gesture
   Burl::UI::PressRoute.body_gesture(x, y,
     left_pressed: left_pressed, right_pressed: right_pressed, panes: PANES,
     in_body_pane: in_body_pane, on_toolbar: on_toolbar,
     in_context_controls: in_context_controls, on_gutter: on_gutter,
-    on_search_surface: on_search_surface)
+    on_search_surface: on_search_surface, on_footer_bell: on_footer_bell)
 end
 
 # The same window with the tree pane dragged narrow.
@@ -765,5 +765,34 @@ describe "the footer's click targets in Mode::Tree (#457)" do
 
   it "does not consume a frame with no button pressed" do
     tree_press(*ON_FOOTER, on_footer_target: true).should eq TreePress::TreeMouse
+  end
+end
+
+# Plan 369 slice 2 (burl-support's F1): a press on the footer bell while a
+# note is being edited. Leaving the editor re-lays the footer out -- the
+# save line shrinks, the changes chip comes back -- and the bell moves, so
+# replaying the click at its x after the leave hit-tested a layout that
+# was never drawn: between the panes it was swallowed (`Leave`), and past
+# CONTEXT's x it landed on whatever moved under it. The bell is asked
+# BEFORE the leave, against the footer as drawn, and opened after it.
+describe "the footer bell in Mode::EditBody (plan 369 slice 2)" do
+  it "opens the bell from between the panes, where a click-away routes nowhere" do
+    gesture(500, FOOTER_Y, left_pressed: true, on_footer_bell: true).should eq Gesture::LeaveAndOpenBell
+  end
+
+  it "opens the bell past CONTEXT's x too, rather than replaying the click there" do
+    gesture(PANES.context.x + 10, FOOTER_Y, left_pressed: true,
+      on_footer_bell: true).should eq Gesture::LeaveAndOpenBell
+  end
+
+  # The controls: the same two points with no bell under them keep the
+  # click-away they had.
+  it "keeps the click-away where there is no bell" do
+    gesture(500, FOOTER_Y, left_pressed: true).should eq Gesture::Leave
+    gesture(PANES.context.x + 10, FOOTER_Y, left_pressed: true).should eq Gesture::LeaveAndClick
+  end
+
+  it "declines a right press on the bell, as on the rest of the footer" do
+    gesture(500, FOOTER_Y, right_pressed: true, on_footer_bell: true).should eq Gesture::Ignore
   end
 end

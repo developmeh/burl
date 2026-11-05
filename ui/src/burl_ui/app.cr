@@ -137,6 +137,10 @@ module Burl
         # inside the editor and the caret has not gone anywhere. See
         # `app_spell_menu.cr`.
         SpellMenu
+        # The footer bell's popup (plan 369 slice 2, `app_bell.cr`): a brief
+        # overview of what changed and what is asked, over the footer. Leaves
+        # by the `"escape"` action, a click outside, or the bell again.
+        Bell
         # The system menu (its entries are `app_file_menu.cr`'s), and the
         # file browser its path-choosing entries lead to. Both are modal
         # overlays over the tree exactly the way `Settings` already is --
@@ -1477,6 +1481,8 @@ module Burl
         # The open note's dwell with it: the next file's note 1 is not this
         # one's, and arriving at it must start from nothing (burl-ff).
         @seen_dwell.reset!
+        # The bell's counts and its per-note memo are the old file's.
+        forget_bell!
         @rich_spans = [] of RichText::Span
         # #545: whether the column this buffer came from could be read at
         # all, the bytes themselves when it could not, and the text its
@@ -5264,6 +5270,10 @@ module Burl
       # subtle for the smallest of three wins was the wrong trade, and
       # `ui.cr` now decides after this returns.
       def update : Nil
+        # Plan 369 slice 2: the bell is counted by `#refresh_seen!`, which a
+        # note loading runs. A notebook with no note open -- empty, or just
+        # created -- loads none, so the first frame counts it here, once.
+        refresh_seen! if @bell.nil?
         # **The frame's scope** (plan 285, lane-busywrites, 2026-10-07):
         # every write a frame reaches refuses at once when another
         # connection holds the write lock, rather than waiting out
@@ -6742,7 +6752,7 @@ module Burl
           panes: @panes,
           in_body_pane: in_body_pane?(mx, my),
           on_search_surface: on_search_surface?(mx, my),
-          on_footer_target: in_footer_marked?(mx, my) || in_footer_changes?(mx, my))
+          on_footer_target: in_footer_marked?(mx, my) || in_footer_changes?(mx, my) || in_footer_bell?(mx, my))
         in PressRoute::TreePress::ClickDrawer
           handle_click(mx, my) if Raylib::MouseButton::Left.pressed?
           handle_right_click(mx, my) if Raylib::MouseButton::Right.pressed?

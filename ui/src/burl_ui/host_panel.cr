@@ -44,6 +44,7 @@ module Burl
         SectionMenu
         SpellMenu
         Bind
+        Bell
       end
 
       # `App`, answering for each panel with the method that did the job
@@ -83,6 +84,7 @@ module Burl
         in .section_menu?  then "section_menu"
         in .spell_menu?    then "spell_menu"
         in .bind?          then "panel.bind"
+        in .bell?          then "panel.bell"
         end
       end
 
@@ -120,7 +122,7 @@ module Burl
         in .icon_picker?, .file_menu?, .context_menu?, .view_menu?, .section_menu?, .spell_menu?
           false
         in .file_browser?, .settings?, .theme_editor?, .conflicts?, .merge_editor?,
-           .line_conflict?, .serve?, .merge_preview?, .import_pick?, .svg_offer?, .tracing?, .bind?
+           .line_conflict?, .serve?, .merge_preview?, .import_pick?, .svg_offer?, .tracing?, .bind?, .bell?
           true
         end
       end
@@ -135,7 +137,7 @@ module Burl
         case @id
         in .icon_picker?, .settings?, .theme_editor?, .line_conflict?, .serve?,
            .merge_preview?, .tracing?, .file_menu?, .context_menu?, .view_menu?,
-           .section_menu?, .spell_menu?, .bind?
+           .section_menu?, .spell_menu?, .bind?, .bell?
           true
         in .file_browser?, .conflicts?, .merge_editor?, .import_pick?, .svg_offer?
           false

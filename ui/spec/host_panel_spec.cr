@@ -50,6 +50,7 @@ private NAMES = {
   Burl::UI::HostPanel::Id::SectionMenu  => "section_menu",
   Burl::UI::HostPanel::Id::SpellMenu    => "spell_menu",
   Burl::UI::HostPanel::Id::Bind         => "panel.bind",
+  Burl::UI::HostPanel::Id::Bell         => "panel.bell",
 }
 
 describe Burl::UI::HostPanel do

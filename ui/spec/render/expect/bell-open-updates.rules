@@ -1,0 +1,8 @@
+# Plan 369 slice 2: 'Open Updates' is drawn and does nothing until slice 3
+# builds the view (Paul, 2026-11-05: "Drawn, does nothing"). The click
+# changes nothing: the popup stays open over the same note. Slice 3's
+# wiring turns this red on purpose.
+mode Bell
+bell_popup true
+selected 1
+bell_rows Getting started | Welcome

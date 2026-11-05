@@ -207,6 +207,11 @@ module Burl
         elsif step.starts_with?("remote-write:")
           row_s, _, text = step[13..].partition(':')
           script_remote_write!(row_s.to_i, text.gsub("\\n", "\n"))
+        elsif step.starts_with?("remote-create:")
+          # Plan 369 slice 2, REVIEW 1135 item 4: an agent creates a note,
+          # a note created since you looked -- see `#script_remote_create!`.
+          title, _, body = step[14..].partition(':')
+          script_remote_create!(title, body.gsub("\\n", "\n"))
         elsif step.starts_with?("remote-move:")
           # #376: an agent moves line `from` to stand before line `before`
           # in the selected note -- see `#script_remote_move!`.

@@ -1,0 +1,10 @@
+# Plan 369 slice 2, burl-support's F2: at 560x400 there is 279 px left of
+# CONTEXT, under the popup's 340 px minimum, so it keeps 340 from the
+# window's left edge and covers CONTEXT's edge (burl-coordinator,
+# 2026-11-05: below the minimum it may overlap). The rows still draw.
+mode Bell
+bell 2 1
+bell_popup true
+bell_rows Getting started | Welcome
+region_count panel.bell.row 2
+covered_by_design context.rule panel.bell 1

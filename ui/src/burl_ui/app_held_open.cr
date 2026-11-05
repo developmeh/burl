@@ -162,7 +162,7 @@ module Burl
       # reason goes, then the name gives way (`Footer.held_failed`).
       private def held_failure_text(reason : String) : String
         keep_w = measure_text("#{File.basename(@db.path)}..", FOOTER_FONT_SIZE)
-        room = FooterSurface.save_room_beside_read_only(@window_w, keep_w) do |s|
+        room = FooterSurface.save_room_beside_read_only(@window_w, keep_w, footer_bell_w) do |s|
           measure_text(s, FOOTER_FONT_SIZE)
         end
         Footer.held_failed(reason, room) { |s| measure_text(s, FOOTER_FONT_SIZE) }

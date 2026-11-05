@@ -7680,3 +7680,51 @@ search-questions-reopened	search,search-kind-questions,search-kind-titles,search
 search-questions-clicked	search,search-kind-questions,search-kind-titles,search-kind-body,search-kind-tasks,search-kind-tags,search-filter,type:?open,search-filter-accept,search-submit,click:550:216	4	1280x800
 search-questions-clicked-idle	search,search-kind-questions,search-kind-titles,search-kind-body,search-kind-tasks,search-kind-tags,search-filter,type:?open,search-filter-accept,search-submit,click:550:216	12	1280x800
 search-questions-clicked-then-key	search,search-kind-questions,search-kind-titles,search-kind-body,search-kind-tasks,search-kind-tags,search-filter,type:?open,search-filter-accept,search-submit,click:550:216,escape	4	1280x800
+
+# Plan 369 slice 2 (BELL), REVIEW 1135 frames U2-U5 and U12c: the footer
+# bell, "changed | questions", and its popup. bell-idle is U2: tracking on,
+# nothing changed, nothing asked. bell-count is U3's sentence from the AC:
+# an agent changes two notes -- a line at the top of Welcome, then, after a
+# pass down to Getting started (no dwell, so not looked at), a question --
+# and the bell reads 2 | 1. bell-off is U12c's bell: tracking off, slice
+# 1's seed with three open questions, one number. bell-new-note is item 4:
+# a note an agent creates after switch-on counts as changed.
+bell-idle	expand-all,enable-changes	4	1280x800
+bell-count	expand-all,enable-changes,remote-insert:-1:An agent added this line.,down,remote-insert:0:,remote-insert:1:## Ship after the check is green? {single},remote-insert:2:,remote-insert:3:- [ ] Yes,remote-insert:4:- [ ] No	4	1280x800
+bell-off	expand-all	4	1280x800
+bell-new-note	expand-all,enable-changes,remote-create:Agent notes:One line.\nTwo lines.	4	1280x800
+# The popup, opened by a click on the bell where the manifests above put
+# it: U4 over bell-count, U5 over bell-idle, U12c over bell-off.
+bell-popup	expand-all,enable-changes,remote-insert:-1:An agent added this line.,down,remote-insert:0:,remote-insert:1:## Ship after the check is green? {single},remote-insert:2:,remote-insert:3:- [ ] Yes,remote-insert:4:- [ ] No,click:970:790	4	1280x800
+bell-popup-empty	expand-all,enable-changes,click:1025:790	4	1280x800
+bell-off-popup	expand-all,click:1110:790	4	1280x800
+# Through the popup, at the targets bell-popup's and bell-off-popup's
+# manifests declare: a row opens its note with its changes shown; 'Open
+# Updates' does nothing until slice 3 builds the view (Paul, 2026-11-05);
+# Esc, a click away and the bell itself close it; and with tracking off,
+# 'Turn it on' opens Settings and turns nothing on (Paul, 2026-11-05).
+bell-row-click	expand-all,enable-changes,remote-insert:-1:An agent added this line.,down,remote-insert:0:,remote-insert:1:## Ship after the check is green? {single},remote-insert:2:,remote-insert:3:- [ ] Yes,remote-insert:4:- [ ] No,click:970:790,click:700:700	4	1280x800
+bell-open-updates	expand-all,enable-changes,remote-insert:-1:An agent added this line.,down,remote-insert:0:,remote-insert:1:## Ship after the check is green? {single},remote-insert:2:,remote-insert:3:- [ ] Yes,remote-insert:4:- [ ] No,click:970:790,click:600:758	4	1280x800
+bell-escape	expand-all,enable-changes,remote-insert:-1:An agent added this line.,down,remote-insert:0:,remote-insert:1:## Ship after the check is green? {single},remote-insert:2:,remote-insert:3:- [ ] Yes,remote-insert:4:- [ ] No,click:970:790,escape	4	1280x800
+bell-click-away	expand-all,enable-changes,remote-insert:-1:An agent added this line.,down,remote-insert:0:,remote-insert:1:## Ship after the check is green? {single},remote-insert:2:,remote-insert:3:- [ ] Yes,remote-insert:4:- [ ] No,click:970:790,click:200:120	4	1280x800
+bell-click-again	expand-all,enable-changes,remote-insert:-1:An agent added this line.,down,remote-insert:0:,remote-insert:1:## Ship after the check is green? {single},remote-insert:2:,remote-insert:3:- [ ] Yes,remote-insert:4:- [ ] No,click:970:790,click:970:790	4	1280x800
+bell-off-turn-on	expand-all,click:1110:790,click:836:720	4	1280x800
+# REVIEW 1135 item 4's first run, in the app: bell-catch-up's seed is a
+# notebook an older build left (rows, no catch-up mark, "Another one" with
+# no row). The first refresh catches up -- "Another one" is marked seen,
+# not listed -- and a note an agent creates after it counts, 1 | 0.
+# Without the catch-up the new note would read under the old rule and the
+# bell would say 0 | 0.
+bell-catch-up	expand-all,remote-create:Agent notes:One line.	4	1280x800
+# Paul, 2026-11-05 ("List the open questions"): tracking on, nothing
+# changed, three questions open -- the bell reads 0 | 3 and its popup
+# lists the notes holding them, with no strip.
+bell-on-questions	expand-all,enable-changes,click:1025:790	4	1280x800
+# Narrow windows (burl-support's F2; burl-coordinator's ruling): left of
+# CONTEXT there is less than U4's 440 px, so the popup gives up width, down
+# to 340 px. At 640x450 CONTEXT starts at x 419 and the popup fits in
+# 359 px, clear of it, where 440 would cover it. At 560x400
+# there is 279 px, under the minimum, so it keeps 340 and covers CONTEXT's
+# edge, which its rules declare.
+bell-narrow-fits	expand-all,enable-changes,remote-insert:-1:An agent added this line.,down,remote-insert:0:,remote-insert:1:## Ship after the check is green? {single},remote-insert:2:,remote-insert:3:- [ ] Yes,remote-insert:4:- [ ] No,click:330:440	4	640x450
+bell-narrow-covers	expand-all,enable-changes,remote-insert:-1:An agent added this line.,down,remote-insert:0:,remote-insert:1:## Ship after the check is green? {single},remote-insert:2:,remote-insert:3:- [ ] Yes,remote-insert:4:- [ ] No,click:250:390	4	560x400

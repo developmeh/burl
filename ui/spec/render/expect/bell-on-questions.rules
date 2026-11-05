@@ -1,0 +1,11 @@
+# Plan 369 slice 2, Paul 2026-11-05 ("List the open questions"): tracking
+# on, nothing changed since the switch-on, slice 1's seed's three open
+# questions. The popup lists the notes holding them, newest asked first,
+# and no 'Turn it on' strip, since tracking is on.
+mode Bell
+seen_on true
+bell 0 3
+bell_popup true
+bell_rows A nested note | Getting started
+region_count panel.bell.row 2
+region_count panel.bell.turn_on 0

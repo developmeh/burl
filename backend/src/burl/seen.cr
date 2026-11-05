@@ -20,6 +20,20 @@ module Burl
   class Seen
     KEY = "changes_enable"
 
+    # The `note_seen` row that says this device has caught up with REVIEW
+    # 1135 item 4's rule (Paul, 2026-11-05): a note with no row is one
+    # created since you looked, with every line added. Before it, a device
+    # keeps the old rule -- no row, no baseline -- because the notes made
+    # before this build have no row either, and listing them all (436 on
+    # burl.burl) is what Paul ruled out.
+    #
+    # A row rather than a schema step (burl-coordinator, 2026-11-05): a
+    # step would refuse every running holder of the file. It cannot be
+    # taken for a note: stable ids are 32 hex digits, and this is not.
+    # Every query that reads rows as notes joins them to `notes`, which
+    # this never matches.
+    CATCH_UP_MARK = "~seen-catch-up-1 (not a note)"
+
     enum Kind
       Added
       Changed
@@ -170,16 +184,55 @@ module Burl
       !recorded.nil? && recorded == switch_on(session)
     end
 
+    # REVIEW 1135 item 4's first run, once per device: every note this
+    # device has no row for is recorded as seen, now, as switch-on records
+    # every note, and the mark goes down. From then on a note with no row
+    # is new. True when it ran.
+    #
+    # Rows are only ever added, never moved. An older build's switch-on
+    # drops the mark with every other row, so this can run again after
+    # it; by then the rows it finds are looks made since, and moving one
+    # would hide a change (burl-coordinator's condition on the mark).
+    def catch_up! : Bool
+      return false if !enabled? || !adopted?(@db) || caught_up?(@db)
+      WriteTransaction.open(@db) do |conn|
+        next false if !adopted?(conn) || caught_up?(conn)
+        conn.exec(<<-SQL, @device, @device)
+          INSERT INTO note_seen (note_stable_id, device, seen_hash)
+          SELECT n.stable_id, ?, h.hash FROM notes n JOIN note_hashes h ON h.note_id = n.id
+          WHERE NOT EXISTS (SELECT 1 FROM note_seen s WHERE s.note_stable_id = n.stable_id AND s.device = ?)
+          SQL
+        put_catch_up_mark!(conn)
+        true
+      end
+    end
+
+    private def caught_up?(session : DB::Database | DB::Connection) : Bool
+      !session.query_one?("SELECT 1 FROM note_seen WHERE note_stable_id = ? AND device = ?",
+        CATCH_UP_MARK, @device, as: Int64).nil?
+    end
+
+    # The mark's hash is empty: no note hashes to it, so `#clock` reads it
+    # as one more row and nothing diffs against it.
+    private def put_catch_up_mark!(conn : DB::Connection) : Nil
+      conn.exec(<<-SQL, CATCH_UP_MARK, @device)
+        INSERT INTO note_seen (note_stable_id, device, seen_hash) VALUES (?, ?, x'')
+        ON CONFLICT(note_stable_id, device) DO NOTHING
+        SQL
+    end
+
     # Every note recorded as seen, now, on this machine, and the switch-on
     # that baseline belongs to. Rows are replaced, not merged: a note with
     # no hash row yet would otherwise keep a row from an earlier time
-    # (burl-ff's edge, read on 56b1b075).
+    # (burl-ff's edge, read on 56b1b075). A snapshot covers every note, so
+    # it is item 4's catch-up too, and puts its mark down.
     private def snapshot!(conn : DB::Connection) : Nil
       conn.exec("DELETE FROM note_seen WHERE device = ?", @device)
       conn.exec(<<-SQL, @device)
         INSERT INTO note_seen (note_stable_id, device, seen_hash)
         SELECT n.stable_id, ?, h.hash FROM notes n JOIN note_hashes h ON h.note_id = n.id
         SQL
+      put_catch_up_mark!(conn)
       switch = switch_on(conn) || return
       conn.exec(<<-SQL, @device, switch)
         INSERT INTO note_seen_baseline (device, switch) VALUES (?, ?)
@@ -212,8 +265,10 @@ module Burl
       true
     end
 
-    # The hash this machine last looked at for the note, or nil.
+    # The hash this machine last looked at for the note, or nil. Nil for
+    # the catch-up mark too, which is not a note.
     def seen_hash(note_stable_id : String) : String?
+      return nil if note_stable_id == CATCH_UP_MARK
       Merkle.hex?(@db.query_one?(
         "SELECT seen_hash FROM note_seen WHERE note_stable_id = ? AND device = ?",
         note_stable_id, @device, as: Bytes))
@@ -226,16 +281,32 @@ module Burl
     # an `#adopt!` refused because the file is held elsewhere, newer, or
     # busy, which the next refresh retries (burl-ff's N1, burl-fb's ruling:
     # the rows then belong to an earlier look, and no marks is the safe
-    # failure); there is no baseline yet; or the version last looked at has
+    # failure); there is no baseline yet, on a device that has not caught
+    # up with item 4 (`#catch_up!`); or the version last looked at has
     # been freed by a compaction (§7). An empty array means the note is as
-    # you left it.
+    # you left it. A note with no row, once caught up, was created since
+    # you looked: every line is added (REVIEW 1135 item 4).
     def changes(note_id : Int64) : Array(Change)?
       return nil unless enabled? && adopted?(@db)
       note, hash = @notes.find_with_hash(note_id) || return nil
-      base_hash = baseline_for(note.stable_id) || return nil
+      base_hash = baseline_for(note.stable_id)
+      return (caught_up?(@db) ? diff_between(note_id, hash, NEW) : nil) unless base_hash
       return [] of Change if hash == base_hash
       diff_between(note_id, hash, base_hash)
     end
+
+    # A new note's lines, every one added. A note whose lines are all
+    # blank (an empty body is one blank line) has nothing to read, so it
+    # is as you left it rather than an update.
+    private def added_whole(blocks : Array(Blocks::Block)) : Array(Change)
+      return [] of Change if blocks.all? { |block| block.text.blank? }
+      Seen.diff([] of Blocks::Block, blocks)
+    end
+
+    # The "looked-at version" of a note created since you looked: none,
+    # so every line it has is added. Never a content hash, which is hex,
+    # so it keys the memo apart from every real version.
+    private NEW = ""
 
     # The diff of the note against one old version of it, through the memo
     # when there is one and the note has a hash to key it by.
@@ -246,6 +317,7 @@ module Burl
     end
 
     private def diff_now(note_id : Int64, base_hash : String) : Array(Change)?
+      return added_whole(@notes.blocks.of(note_id)) if base_hash == NEW
       base = begin
         @notes.blocks_at(note_id, base_hash)
       rescue Notes::BaseMismatch
@@ -269,8 +341,10 @@ module Burl
     # One query narrows it to notes whose hash moved since their row was
     # written, which with Q6 (b)'s snapshot is only what changed after
     # switch-on; each of those is then diffed, because a rename moves the
-    # hash and changes no line (`#unseen?`). A note with no row is not a
-    # candidate: it has no baseline (ADR-0053 §5).
+    # hash and changes no line (`#unseen?`). A note with no row is a
+    # candidate once this device has caught up (REVIEW 1135 item 4): it
+    # was created since you looked. Before that it has no baseline
+    # (ADR-0053 §5), and is not.
     def unseen_ids : Array(Int64)
       return [] of Int64 unless enabled? && adopted?(@db)
       moved = @db.query_all(<<-SQL, @device, as: {Int64, Bytes, Bytes})
@@ -280,16 +354,27 @@ module Burl
         WHERE s.seen_hash != h.hash
         SQL
       # The two hashes come with the id, so a memoised note costs no query.
-      moved.compact_map do |(id, hash, seen)|
+      found = moved.compact_map do |(id, hash, seen)|
         changed = diff_between(id, Merkle.hex(hash), Merkle.hex(seen))
+        id if changed && !changed.empty?
+      end
+      return found unless caught_up?(@db)
+      created = @db.query_all(<<-SQL, @device, as: {Int64, Bytes})
+        SELECT n.id, h.hash FROM notes n
+        JOIN note_hashes h ON h.note_id = n.id
+        WHERE NOT EXISTS (SELECT 1 FROM note_seen s WHERE s.note_stable_id = n.stable_id AND s.device = ?)
+        SQL
+      # A new note with no line has nothing to call added.
+      found + created.compact_map do |(id, hash)|
+        changed = diff_between(id, Merkle.hex(hash), NEW)
         id if changed && !changed.empty?
       end
     end
 
     # ADR-0053 §5: the version to diff against. Q6 (b) puts a row under
     # this device for every note at switch-on (`#enable!`, or `#adopt!` for
-    # one that arrived on, Q11 (b)); a note with no row -- created since --
-    # has no baseline, and nothing is marked until it is first left.
+    # one that arrived on, Q11 (b)). A note with no row was created since;
+    # `#changes` and `#unseen_ids` decide what that means (item 4).
     private def baseline_for(note_stable_id : String) : String?
       seen_hash(note_stable_id)
     end

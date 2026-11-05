@@ -1,0 +1,10 @@
+# Plan 369 slice 2, frame U3 and the AC's sentence: an agent changes two
+# notes and asks one question, and the bell reads 2 | 1 -- notes changed
+# since you looked, then open questions. The two notes are bold in the
+# tree, the same set the left number counts.
+mode Tree
+seen_on true
+bell 2 1
+bell_popup false
+unseen Welcome | Getting started
+region_count footer.bell 1

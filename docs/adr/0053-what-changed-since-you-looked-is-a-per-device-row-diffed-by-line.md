@@ -2,6 +2,10 @@
 
 ## Status
 
+**Amended 2026-11-05**, §5, for plan 369 slice 2: a note created since you
+looked counts as changed, every line added, after a once-per-device
+catch-up (REVIEW 1135 item 4).
+
 **Proposed — 2026-10-14**, by lane-seen (burl-44) for plan 409 slice 4,
 the half with nothing drawn. Written before the code, against master
 `c6c52e29`, as the Work guidance asks of a schema step. Every claim about
@@ -222,10 +226,35 @@ the row verbatim. A drain that keeps a row must not re-stamp it, and
 every note on a revert -- unreachable while nothing calls `revert_to!`
 (burl-ff, read; on plan 409's backlog).
 
-A note with **no** row has no baseline and shows no marks until it is
-first left: a note created after the snapshot. (Q6's other option would
-have made that the rule for every note; Paul chose (b), and Q11 (b)
-applies it to a switch that arrives on, too.)
+**A note with no row was created since you looked, and every line of it
+is added** (Paul, REVIEW 1135 item 4, 2026-11-05). The tree draws it bold,
+the changes view marks every line, and the footer bell counts it, by the
+same `Seen#changes` and `Seen#unseen_ids`. A note whose lines are all
+blank has nothing to read, so it counts as unchanged.
+
+*Amended 2026-11-05 (plan 369 slice 2):* this section said a note with no
+row had no baseline and showed no marks until it was first left. That hid
+most of what agents write: on this repo's burl.burl, 436 of the 483 notes
+created after tracking went on were never marked.
+
+The new rule needs a first run. Before it, every note created since the
+snapshot also has no row, and reading them all as new would open the list
+with every one of them. So each device catches up once (`Seen#catch_up!`):
+it writes a row, at the note's current hash, for every note it has none
+for, and puts down a mark that says it did. Until then the device keeps
+the old rule. A switch-on snapshot (`#enable!`, `#adopt!`) covers every
+note, so it is a catch-up too and puts the mark down.
+
+The mark is a `note_seen` row under the device whose `note_stable_id` is
+`Seen::CATCH_UP_MARK`, `~seen-catch-up-1 (not a note)`, with an empty hash.
+It is a row rather than a schema step because a step would make every
+running burl and burl-mcp older than it refuse the file (burl-coordinator,
+2026-11-05). No note can have that id, since stable ids are 32 hex
+digits, and every query that reads rows as notes joins them to `notes`,
+which the mark never matches. An older build's snapshot drops the mark
+with every other row. The catch-up then runs again, and it only adds rows
+for notes that have none, so a look recorded since is never moved
+(`seen_new_notes_spec.cr`).
 
 ### 6. Leaving a note records it, and does not arm the autosave (Q7)
 
@@ -299,7 +328,8 @@ changed". It is not built here.
   todo.txt list's text right by 16 px, once; with it off, nothing moves.
 - **A file grows by one small row per note per machine**: every note at
   switch-on on the machine that flips it, and each note looked at on any
-  other. Nothing is written while the switch is off.
+  other, plus one catch-up mark per machine (§5). Nothing is written
+  while the switch is off.
 - **Old burls**: a file at version 29 refuses to open writable in a burl
   that knows 28, as every newer-schema file does (`NewerFileRefused`).
 - **Copies carry the rows; drains do not merge them.** A fork handed to

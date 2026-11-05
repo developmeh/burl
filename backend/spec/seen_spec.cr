@@ -23,6 +23,13 @@ private def kinds(changes : Array(Burl::Seen::Change)?) : Array({Burl::Seen::Kin
   changes.try &.map { |change| {change.kind, change.text} }
 end
 
+# The rows that are notes' looks: every row but the catch-up mark
+# (REVIEW 1135 item 4), which a switch-on puts down beside them.
+private def look_rows(db, where = "1") : Int64
+  db.db.query_one("SELECT count(*) FROM note_seen WHERE note_stable_id != ? AND #{where}",
+    Burl::Seen::CATCH_UP_MARK, as: Int64)
+end
+
 describe Burl::Seen do
   it "records nothing and answers nothing while the file's switch is off, which is the default" do
     seen_fixture do |db, notes, seen|
@@ -36,11 +43,14 @@ describe Burl::Seen do
     end
   end
 
-  # Q6 (b) records every note at switch-on; a note made afterwards, or a
-  # machine that has not looked yet, has no row, and nothing is marked.
-  it "marks nothing on a note with no row, such as one created after the switch went on" do
+  # Q6 (b) records every note at switch-on. On a device that has not
+  # caught up with REVIEW 1135 item 4 -- rows an older build wrote -- a
+  # note made afterwards has no row, and nothing is marked. Once caught
+  # up, the same note is new, every line added (seen_new_notes_spec.cr).
+  it "marks nothing on a note with no row, on a device that has not caught up with item 4" do
     seen_fixture do |db, notes, seen|
       seen.enable!
+      db.db.exec("DELETE FROM note_seen WHERE note_stable_id = ?", Burl::Seen::CATCH_UP_MARK)
       note = notes.create(nil, "Doc", body: "alpha\nbeta")
       notes.set_body(note.id, "alpha\nBETA")
       seen.changes(note.id).should be_nil
@@ -55,7 +65,7 @@ describe Burl::Seen do
       seen.mark!(note.id).should be_true
       seen.mark!(note.id).should be_true
       seen.changes(note.id).should eq [] of Burl::Seen::Change
-      db.db.query_one("SELECT count(*) FROM note_seen", as: Int64).should eq 1
+      look_rows(db).should eq 1
     end
   end
 
@@ -156,11 +166,12 @@ describe Burl::Seen do
       switch_on(db)
       note = notes.create(nil, "Doc", body: "alpha")
       Burl::Seen.new(db.db, notes, "device-b").mark!(note.id)
-      seen.changes(note.id).should be_nil
+      # Still new here: device-b's look is not device-a's (item 4).
+      kinds(seen.changes(note.id)).should eq [{Burl::Seen::Kind::Added, "alpha"}]
       seen.mark!(note.id)
       notes.set_body_lines(note.id, lines_of(notes, note.id) + [{nil.as(String?), "beta"}])
       kinds(seen.changes(note.id)).should eq [{Burl::Seen::Kind::Added, "beta"}]
-      db.db.query_one("SELECT count(*) FROM note_seen", as: Int64).should eq 2
+      look_rows(db).should eq 2
     end
   end
 end
@@ -172,8 +183,7 @@ describe "Burl::Seen#enable! (Q6 (b))" do
       second = notes.create(nil, "Second", body: "beta")
       seen.enable!
       seen.enabled?.should be_true
-      db.db.query_one("SELECT count(*) FROM note_seen WHERE device = 'device-a'", as: Int64)
-        .should eq notes.all.size
+      look_rows(db, "device = 'device-a'").should eq notes.all.size
       notes.set_body_lines(first.id, lines_of(notes, first.id) + [{nil.as(String?), "gamma"}])
       kinds(seen.changes(first.id)).should eq [{Burl::Seen::Kind::Added, "gamma"}]
       seen.changes(second.id).should eq [] of Burl::Seen::Change
@@ -210,7 +220,7 @@ describe "Burl::Seen#enable! (Q6 (b))" do
       seen.enable!
       seen.mark!(note.id).should be_true
       seen.disable!
-      row = "SELECT hex(seen_hash) FROM note_seen WHERE device = 'device-a'"
+      row = "SELECT hex(seen_hash) FROM note_seen WHERE device = 'device-a' AND note_stable_id = '#{note.stable_id}'"
       before = db.db.query_one(row, as: String)
       notes.set_body(note.id, "alpha\nBETA")
       # TEMP: a trigger in the file is a schema change the write guard refuses.
@@ -420,9 +430,10 @@ end
 # The tree's bold set (F1 option b). Four notes, one per way a note can
 # stand, so a filter that keyed on the hash alone, or that forgot the
 # device, or answered while off, each puts the wrong id in or leaves the
-# right one out.
+# right one out. "Late", created after switch-on, is new, every line
+# added (REVIEW 1135 item 4).
 describe "Burl::Seen#unseen_ids" do
-  it "names only notes with a changed line since this machine looked: not a rename, not a note with no row" do
+  it "names only notes with a changed line since this machine looked, and new notes: not a rename" do
     seen_fixture do |db, notes, seen|
       edited = notes.create(nil, "Edited", body: "alpha")
       renamed = notes.create(nil, "Renamed", body: "beta")
@@ -433,7 +444,7 @@ describe "Burl::Seen#unseen_ids" do
       notes.set_body_lines(edited.id, lines_of(notes, edited.id) + [{nil.as(String?), "more"}])
       notes.rename(renamed.id, "Renamed again")
       notes.set_body_lines(late.id, lines_of(notes, late.id) + [{nil.as(String?), "more"}])
-      seen.unseen_ids.should eq [edited.id]
+      seen.unseen_ids.should eq [edited.id, late.id]
       # Another machine, once it has adopted the switch (its first refresh,
       # Q11 (b)), sees none of this machine's looks: its own rows are all
       # from now. Unadopted, the N1 guard would answer [] before the join
