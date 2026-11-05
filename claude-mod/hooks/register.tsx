@@ -63,6 +63,7 @@ const WORK_TONES: Record<WorkTone, { color: string; weight?: 'bold' }> = {
   link: { color: '#4fc1ff' },
 }
 const WORK_FILL = '#252526'
+const WORK_OPEN = { id: WORK_PANE, title: 'burl work', backgroundColor: WORK_FILL }
 const SUBAGENT_DENY = 'bind_todo binds the seat itself; a subagent cannot call it. Nothing is bound.'
 const WAIT_SUBAGENT_DENY = 'A wait is the seat\'s own; a subagent cannot bind or remove one. Nothing changed.'
 
@@ -362,6 +363,26 @@ async function changed($: EngineInterface) {
   await publish($)
 }
 
+// Opens the work pane for a bind to a note the seat was not bound to (Paul,
+// 2026-11-05: "Mod opens it on bind"). Nothing else opens it, so a pane the
+// person closed stays closed until the next such bind. A pane already open,
+// drawn or waiting, is left as it is. The open is unasked, so the engine
+// draws it from 110 columns once anyone has opened the pane, and from 144
+// before; below that it waits until the terminal widens or /burl-work, and
+// the bind's answer says so. A person's close takes the pane off the
+// engine's once-opened list, for every seat (measured 2026-11-05, Claude
+// Code 2.1.312). An open a ui.open hook refuses leaves the bind standing.
+async function openOnBind($: EngineInterface): Promise<string> {
+  if ((await $.ui.panes()).some(pane => pane.id === WORK_PANE)) return ''
+  try {
+    const opened = await $.ui.open(WORK_OPEN)
+    await readName($)
+    return opened.isPlaced ? '' : ` The work pane waits (${opened.reason}); type /burl-work to show it.`
+  } catch {
+    return ''
+  }
+}
+
 type BindArgs = { note?: unknown; worktree?: unknown }
 
 async function bind($: EngineInterface, args: BindArgs): Promise<{ result: string } | { deny: string }> {
@@ -429,7 +450,8 @@ async function bind($: EngineInterface, args: BindArgs): Promise<{ result: strin
   const bound: Binding = { noteId, title: note.title, lane: laneOf(note.title), worktree, boundAt: now }
   // Waits belong to the unit, so binding another todo note clears them;
   // binding the same one again keeps them (burl-coordinator, 2026-11-05).
-  if ((await read($, binding))?.noteId !== noteId) await clearWaits($)
+  const isNewNote = (await read($, binding))?.noteId !== noteId
+  if (isNewNote) await clearWaits($)
   await update($, binding, () => bound)
   count = { done: list.done.count, total: list.open.count + list.done.count, readAt: now }
   nextLine = nextOf(list)
@@ -437,6 +459,7 @@ async function bind($: EngineInterface, args: BindArgs): Promise<{ result: strin
   isStale = false
   await show($)
   await publish($)
+  const waits = isNewNote ? await openOnBind($) : ''
   // The slice is read after the bind, in a wait of its own, so the bind
   // stands however slow it is; a turn's end reads it if this one is late.
   await Promise.race([
@@ -447,7 +470,8 @@ async function bind($: EngineInterface, args: BindArgs): Promise<{ result: strin
   return {
     result:
       `Bound to note ${noteId}, ${note.title}: ${count.done}/${count.total} done` +
-      (worktree === null ? ', no worktree.' : `, worktree ${worktree}.`),
+      (worktree === null ? ', no worktree.' : `, worktree ${worktree}.`) +
+      waits,
   }
 }
 
@@ -593,14 +617,15 @@ export const register: Register = on => {
     )
   })
 
-  // Opens the pane only here, in answer to the person's own command, and
-  // never at a session's start: the engine's 110-column floor is kept per
-  // mod and pane id, so an open at start would bring the pane back in every
-  // seat (plan 836, S3). The full list is read now, inside this hook, and
-  // by what the open answered: $.ui.panes() can list the pane as not yet
-  // placed until the hook returns (measured 2026-10-30 at 110x31).
+  // Opens the pane in answer to the person's own command; a bind opens it
+  // too (openOnBind), and a session's start never does: the engine's
+  // 110-column floor is kept per mod and pane id, so an open at start would
+  // bring the pane back in every seat (plan 836, S3). The full list is read
+  // now, inside this hook, and by what the open answered: $.ui.panes() can
+  // list the pane as not yet placed until the hook returns (measured
+  // 2026-10-30 at 110x31).
   on('command.run', { command: WORK_PANE }, async $ => {
-    const opened = await $.ui.open({ id: WORK_PANE, title: 'burl work', backgroundColor: WORK_FILL })
+    const opened = await $.ui.open(WORK_OPEN)
     await readName($)
     await readWithin($, opened.isPlaced)
 

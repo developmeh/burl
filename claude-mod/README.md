@@ -35,6 +35,18 @@ The `https://git.sr.ht/...` address does not work there. Claude Code
 clones an HTTPS address only when it ends in `.git`, and sr.ht does not
 serve the repository at that address.
 
+## The work pane
+
+When a session binds its todo note with `bind_todo`, the mod opens the work
+pane beside the chat, listing the note's lines under the slice it works.
+Binding the same note again, or `off`, opens nothing, and `/burl-work` opens
+the pane at any time. A pane the mod opens by itself is drawn at 110 columns
+or wider once someone has typed `/burl-work`, and closing the pane by hand
+in any session takes that back for every session until `/burl-work` is
+typed again; until then it is drawn only at 144 columns or wider. A pane too
+narrow to draw waits, and the answer to `bind_todo` says to type
+`/burl-work`.
+
 ## Saying what a session is waiting on
 
 A session that has stopped for an answer says so with `wait_on`, a tool the
