@@ -179,12 +179,16 @@ function stubEngine(on: On, env: Record<string, string> = {}, sessionFiles: Sess
   // not yet placed (lane-mod-s3, 2026-10-30, 110x31).
   const panes: { id: string; title: string; isShown: boolean; isFocused: boolean; isPlaced: boolean }[] = []
   const opened: Record<string, unknown>[] = []
+  // A spec sets `open.isRefused` for an engine whose ui.open hook refuses,
+  // and `open.waits` to the reason an unasked open waits undrawn.
+  const open: { isRefused: boolean; waits: string | null } = { isRefused: false, waits: null }
   on('ui.open', (_, e) => {
+    if (open.isRefused) throw new Error('refused')
     opened.push({ ...e })
     if (!panes.some(pane => pane.id === e.id)) {
       panes.push({ id: e.id, title: e.title ?? e.id, isShown: true, isFocused: false, isPlaced: false })
     }
-    return { value: { isPlaced: true } }
+    return { value: open.waits === null ? { isPlaced: true } : { isPlaced: false, reason: open.waits } }
   })
   on('ui.panes', () => ({ value: panes.map(pane => ({ ...pane })) }))
   // The engine's own band, drawn when the mod passes.
@@ -198,7 +202,7 @@ function stubEngine(on: On, env: Record<string, string> = {}, sessionFiles: Sess
     return { value: undefined }
   })
 
-  return { statuses, written, files, listed, panes, opened, session, logs, hold, place: () => panes.forEach(pane => (pane.isPlaced = true)), last: () => statuses.at(-1) }
+  return { statuses, written, files, listed, panes, opened, open, session, logs, hold, place: () => panes.forEach(pane => (pane.isPlaced = true)), last: () => statuses.at(-1) }
 }
 
 const SCRATCH: Record<number, Note> = {
@@ -921,16 +925,86 @@ async function workPane($: Parameters<TestBody>[0], columns: number) {
 
 const RULE_50 = '-'.repeat(50)
 
-test('the mod opens no pane at the start of a session, only on /burl-work', async ($, on) => {
+// The bind opens the pane (Paul, 2026-11-05: "Mod opens it on bind"); the
+// start of a session still opens none.
+test('the start of a session opens no pane, and a bind opens the work pane once', async ($, on) => {
+  const { clock, engine } = await paneSeat(on)
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  await endTurn($, clock)
+  expect(engine.opened).toEqual([])
+
+  await $.tool.call({ tool: 'mcp__burl__bind_todo', note: 60 })
+  await clock.advance(10_000)
+  await endTurn($, clock)
+
+  expect(engine.opened).toEqual([{ id: 'burl-work', title: 'burl work', backgroundColor: '#252526' }])
+})
+
+test('a bind leaves a pane the person already opened as it is', async ($, on) => {
+  const { engine } = await paneSeat(on)
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  await openWork($, engine)
+
+  await $.tool.call({ tool: 'mcp__burl__bind_todo', note: 60 })
+
+  expect(engine.opened.length).toBe(1)
+})
+
+// A close by the person takes the pane off the engine's list, which is the
+// only record the mod reads; the stub's empty list stands for it.
+test('a pane closed by hand stays closed through ticks, turns and a rebind, and a new bind opens it', async ($, on) => {
   const { clock, engine } = await paneSeat(on)
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
   await $.tool.call({ tool: 'mcp__burl__bind_todo', note: 60 })
+  engine.place()
+  engine.panes.length = 0
+
+  await clock.advance(10_000)
+  await clock.advance(10_000)
   await endTurn($, clock)
+  await $.tool.call({ tool: 'mcp__burl__bind_todo', note: 60 })
+  expect(engine.opened.length).toBe(1)
+
+  await $.tool.call({ tool: 'mcp__burl__bind_todo', note: 61 })
+  expect(engine.opened.length).toBe(2)
+})
+
+test('a bind stands when the open is refused', async ($, on) => {
+  const { engine } = await paneSeat(on)
+  engine.open.isRefused = true
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+
+  const bound = await $.tool.call({ tool: 'mcp__burl__bind_todo', note: 60 })
+
+  expect(String(bound.result)).toContain('Bound to note 60')
+  expect(engine.last()).toMatch(/^lane-467 3\/6/)
+})
+
+// Live, after a close by hand, at 117 columns (2026-11-05, Claude Code
+// 2.1.312); the reason is the engine's own words.
+const WAITS = 'unasked below 144 columns (117 now): placed when the person opens it, or when the terminal is widened to 144 columns'
+
+test('a bind whose pane waits undrawn says why and how to show it, and one drawn says nothing', async ($, on) => {
+  const { engine } = await paneSeat(on)
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  const drawn = await $.tool.call({ tool: 'mcp__burl__bind_todo', note: 60 })
+  engine.panes.length = 0
+  engine.open.waits = WAITS
+
+  const waiting = await $.tool.call({ tool: 'mcp__burl__bind_todo', note: 61 })
+
+  expect(String(drawn.result)).not.toContain('work pane')
+  expect(String(waiting.result)).toEndWith(`no worktree. The work pane waits (${WAITS}); type /burl-work to show it.`)
+})
+
+test('bind_todo off opens nothing, and neither does a subagent bind', async ($, on) => {
+  const { engine } = await paneSeat(on)
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+
+  await $.tool.call({ tool: 'mcp__burl__bind_todo', note: 'off' })
+  await $.tool.call({ tool: 'mcp__burl__bind_todo', note: 60, agentId: 'a1' } as never)
 
   expect(engine.opened).toEqual([])
-  await openWork($, engine)
-
-  expect(engine.opened.map(open => open.id)).toEqual(['burl-work'])
 })
 
 test('a bound pane reads as seat-default.svg in a dock 50 cells wide', async ($, on) => {
