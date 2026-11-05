@@ -96,7 +96,7 @@ module Burl
       # numbered ones is a real question and is nobody's ticket yet.
       private def results_lines(document : Burl::Search::Document,
                                 tasks : Array(Burl::Tasks::Task)) : Array(StyledLine)
-        rows = SearchResults.rows(document, results_dropped(document), tasks)
+        rows = SearchResults.rows(document, results_dropped(document), tasks, results_asked(document))
         size = @settings.font_size
         # Measured, never counted. `SearchResults.gutters` returns the
         # strings for exactly this reason -- a character count is only
@@ -176,7 +176,19 @@ module Burl
           i.zero? && text_x > 0 ? span.copy_with(x: text_x) : span
         end
         spans.concat(runs)
+        append_results_tag(spans, row, size, text_x, runs)
         StyledLine.new(spans, 0)
+      end
+
+      # A question row's tag after its title (plan 369, frame Q2-r2), in
+      # the reading view's muted small type and at its gap
+      # (`#append_tagged_heading`), so the two read as one thing.
+      private def append_results_tag(spans : Array(StyledSpan), row : SearchResults::Row,
+                                     size : Int32, text_x : Int32, runs : Array(StyledSpan)) : Nil
+        return unless row.asked?
+        tag_size = {size - 6, 10}.max
+        x = text_x + runs.sum { |s| span_width(s) } + QUESTION_TAG_GAP
+        spans << StyledSpan.new(row.tag, Palette.muted, tag_size, x: x, dy: size - tag_size - 1)
       end
 
       # How many hits went away **with their notes** since the last
@@ -377,9 +389,69 @@ module Burl
         # explains why a script needs it.
         sync_body_to_selection!
         return unless @tree.selected_row
-        @mode = Mode::EditBody
         target = line.clamp(0, {@body_editor.line_count - 1, 0}.max)
+        return open_results_question!(target) if row.asked?
+        @mode = Mode::EditBody
         @body_editor.move_to(RaylibWidgets::TextEditor::Pos.new(target, 0))
+      end
+
+      # The questions behind `document`'s question hits, read from each
+      # note as it stands now: its body for the title and state, its
+      # line ids for when it was asked. Only notes that have a question
+      # hit are read.
+      private def results_asked(document : Burl::Search::Document) : Hash({Int64, Int32}, SearchResults::Asked)
+        found = {} of {Int64, Int32} => SearchResults::Asked
+        document.sections.each do |section|
+          next unless section.lines.any?(&.reasons.includes?(Burl::Search::Kind::Questions))
+          next unless note = @notes.find(section.note_id)
+          ids = @notes.blocks.of(note.id).map(&.stable_id)
+          found.merge!(SearchResults.asked_of(note.id, note.body, ids))
+        end
+        found
+      end
+
+      # A question result opens in the READING view, scrolled to the
+      # question, its heading tinted (plan 369, frame Q6). Not the
+      # editor, where a question is raw markdown: its controls are the
+      # reading view's.
+      #
+      # The tint stays until the next key or click (Paul, 2026-11-05:
+      # *"Stays until you move"*), so it is state rather than a timer:
+      # `@asked_tint` names the line by id, and `#clear_asked_tint!` is
+      # called from every action and every click.
+      private def open_results_question!(target : Int32) : Nil
+        # The strip closes too: Q6 draws the note alone, the search still
+        # listed (dimmed) under SEARCHES for the next click.
+        close_search!
+        @mode = Mode::Tree
+        return unless line_id = @body_editor.line_id(target)
+        scroll_to_remarked_line!(line_id)
+        @asked_tint = {@body_note_id, line_id}
+      end
+
+      # The note and heading line a question result was opened at, while
+      # its tint is up.
+      @asked_tint : {Int64?, String}? = nil
+
+      def clear_asked_tint! : Nil
+        @asked_tint = nil
+      end
+
+      # The tint behind the opened question's heading rows, in the embed
+      # band's blue (frame Q6), under the text. Drawn only while that note
+      # is the one shown in the reading view.
+      private def draw_asked_tint(lines : Array(StyledLine)) : Nil
+        return unless tint = @asked_tint
+        return unless tint[0] == @body_note_id && read_caret_lines.same?(lines)
+        return unless row = annotation_buffer_row(tint[1])
+        from = body_offset_of(RaylibWidgets::TextEditor::Pos.new(row, 0))
+        to = from + @body_editor.line(row).size
+        read_stops(lines).each_with_index do |stops, index|
+          next unless stops.any? { |s| s.offset >= from && s.offset < to }
+          next unless y = read_row_y(index)
+          Raylib.draw_rectangle(body_text_x - 4, y, body_text_width + 8, ROW_HEIGHT, Palette.embed_band)
+          record_region("body.asked_tint", body_text_x - 4, y, body_text_width + 8, ROW_HEIGHT)
+        end
       end
 
       # ASCII, for `task_list.cr`'s reason: the atlas bakes only

@@ -1,0 +1,6 @@
+# Plan 369 slice 1, frame Q5-saved-as-view-r2: the existing Save as view
+# on the `?open` search. The view is in the tree's views band, titled
+# by its query, and its FILTERS read the chip and the kind.
+mode Tasks
+views > SEARCH ?open
+body_drawn Searching 6 notes for ?open\nGetting started\n3:Keep the 16 px gutter?pick one - asked 10-06 16:41\n\nA nested note\n1:Ship it?pick one - asked 10-06 16:42\n11:What should the release be called?short answer - asked 10-06 16:44

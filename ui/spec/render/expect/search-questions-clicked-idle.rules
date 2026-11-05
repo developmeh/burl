@@ -1,0 +1,7 @@
+# Plan 369 slice 1: the tint stays until the next key or click (Paul,
+# 2026-11-05: "Stays until you move"), so it is still up twelve frames
+# after the click with no input -- the no-input hold beside
+# search-questions-clicked-then-key.
+mode Tree
+selected 3
+region_count body.asked_tint 1

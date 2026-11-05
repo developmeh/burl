@@ -3386,6 +3386,8 @@ module Burl
           # rows' background, under Ctrl+F's bands and the selection -- a
           # solid band drawn over them hid a match on a changed line.
           draw_seen_view_rows(structured)
+          # Plan 369 (frame Q6): the question a search result opened at.
+          draw_asked_tint(structured)
           # Ctrl+F's matches under everything else (plan 410 slice 2, F1).
           draw_note_find_reading(structured)
           # #476: the reading selection under the text, its caret over it.

@@ -1,0 +1,10 @@
+# Plan 369 slice 1, frame Q2-r2's layout: the questions kind alone and
+# an `?open` chip. Every unanswered question, grouped by note in tree
+# order (ruled 2026-10-11). Each row is the heading's line number, its
+# title without `##` and marker, and the reading view's tag plus when
+# it was asked -- read off the heading's pinned UUIDv7 id. "Which
+# platforms?" is answered (Linux ticked), so it is not here.
+mode Search
+search_tags ?open
+search_kinds questions
+body_drawn Searching 6 notes for ?open\nGetting started\n3:Keep the 16 px gutter?pick one - asked 10-06 16:41\n\nA nested note\n1:Ship it?pick one - asked 10-06 16:42\n11:What should the release be called?short answer - asked 10-06 16:44

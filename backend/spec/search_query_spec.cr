@@ -81,7 +81,7 @@ describe Burl::Search::Query do
       Q.new(text: "  two words ").text.should eq("  two words ")
     end
 
-    it "does not mutate the ALL_KINDS constant it defaults to" do
+    it "does not mutate the DEFAULT_KINDS constant it defaults to" do
       # `Array#to_a` returns self, so the copy that makes the
       # constructor's `sort_by!` safe is the non-bang `uniq` in front
       # of it -- and `burl-lint` demands that `sort_by!`
@@ -90,7 +90,7 @@ describe Burl::Search::Query do
       # and the bang reorders the shared constant in place, for every
       # later query, in a way no other spec would show.
       Q.new
-      Q::ALL_KINDS.should eq([Kind::Titles, Kind::Body, Kind::Tasks, Kind::Tags])
+      Q::DEFAULT_KINDS.should eq([Kind::Titles, Kind::Body, Kind::Tasks, Kind::Tags])
     end
   end
 
@@ -212,6 +212,7 @@ describe Burl::Search::Query do
     pair = Pair.new(key: "ike", value: "sched")
     pair_key = PairKey.new(key: "due")
     priority = Priority.new(letter: 'B')
+    question = Burl::Search::Question.new(state: Burl::Search::QuestionState::Open)
     grouped = Q.new(text: "x", tags: [project, pair, priority] of Term)
 
     it "reaches all nine overloads" do
@@ -301,8 +302,8 @@ describe Burl::Search::Query do
       # against `grouped` would have reported the `PairKey` arm green
       # while never reaching it. The failure mode of the fixture is the
       # same one this example exists to catch.
-      every = Q.new(text: "x", tags: [project, pair, pair_key, priority] of Term)
-      [project, pair, pair_key, priority].each do |term|
+      every = Q.new(text: "x", tags: [project, pair, pair_key, priority, question] of Term)
+      [project, pair, pair_key, priority, question].each do |term|
         flipped = every.with_exclusion(term, true)
         flipped.terms.find { |held| Q.term_key(held) == Q.term_key(term) }
           .should_not be_nil
@@ -317,12 +318,12 @@ describe Burl::Search::Query do
     end
 
     it "flips every member inside a named group, keeping the group" do
-      one = Q.new(groups: [Group.new(join: Join::All, terms: [pair, pair_key, priority, context] of Term)])
-      [pair, pair_key, priority, context].each do |term|
+      one = Q.new(groups: [Group.new(join: Join::All, terms: [pair, pair_key, priority, context, question] of Term)])
+      [pair, pair_key, priority, context, question].each do |term|
         flipped = one.with_exclusion(0, term, true)
         flipped.groups.size.should eq(1)
         flipped.groups.first.join.should eq(Join::All)
-        flipped.groups.first.terms.size.should eq(4)
+        flipped.groups.first.terms.size.should eq(5)
         flipped.groups.first.terms.find! { |t| Q.term_key(t) == Q.term_key(term) }
           .exclude.should be_true
         # The other two are untouched, which is what "in place" means.
@@ -338,7 +339,8 @@ describe Burl::Search::Query do
       # shape twice in one lane and was caught the second time by
       # somebody else's habit rather than by a guard.
       flipped = ["Burl::Search::Tag", "Burl::Search::Pair",
-                 "Burl::Search::PairKey", "Burl::Search::Priority"]
+                 "Burl::Search::PairKey", "Burl::Search::Priority",
+                 "Burl::Search::Question"]
       grew = term_member_names - flipped
       lost = flipped - term_member_names
       unless grew.empty? && lost.empty?

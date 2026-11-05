@@ -27,7 +27,7 @@ drawer_margin_clear 10
 # competing, where the floor used to hold it at 40 inside `Save as
 # view...`.
 region drawer 0 150 500 130
-region drawer.search 376 156 114 22
+region drawer.search 453 156 40 22
 
 # #250 coverage: every distinct rectangle set these names take in the
 # corpus is asserted by at least one scenario, and this is the first

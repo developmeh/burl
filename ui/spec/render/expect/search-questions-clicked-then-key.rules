@@ -1,0 +1,7 @@
+# Plan 369 slice 1: one key after the click clears the tint. Escape,
+# because it leaves the same note shown in the same view -- so the tint
+# is gone because of the key, not because the question scrolled away
+# or another note was selected.
+mode Tree
+selected 3
+region_count body.asked_tint 0

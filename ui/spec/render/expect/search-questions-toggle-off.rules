@@ -1,0 +1,6 @@
+# Plan 369 slice 1: the mirror of search-questions-typed-turns-on.
+# Switching the questions toggle off takes the `?open` chip with it
+# (Paul, 2026-11-05: "The ?open chip goes too").
+mode Search
+search_tags none
+search_kinds titles, body, tasks, tags

@@ -77,6 +77,15 @@ module Burl
       # matches it only by its vocabulary, so `home` finds `+home`
       # and does not find "buy home insurance".
       Tags
+      # A question's heading line (plan 369, slice 1): a heading marked
+      # `{single}` or `{multi}` over a checkbox list, as burl-md reads
+      # it. Not in `DEFAULT_KINDS`: a fresh drawer asks for the four it
+      # always has, and a person switches this one on.
+      #
+      # It says *where* to look and nothing about state; `?open` and
+      # `?done` (`Question`) say which state (Paul, 2026-10-11: *"a
+      # toggle kind with a filter to constrain to ?open and ?done"*).
+      Questions
 
       # Does this kind only ever produce hits on task lines?
       #
@@ -212,8 +221,33 @@ module Burl
       end
     end
 
+    # Which state a `Question` chip asks for. The words are Paul's
+    # (2026-10-11): `?done`, not `?answered`.
+    enum QuestionState
+      Open
+      Done
+    end
+
+    # A question's state as a filter term: `?open` or `?done` (plan
+    # 369, slice 1).
+    #
+    # A term rather than a field on `Query`, because it behaves as
+    # every chip does (Paul, 2026-10-11: *"?open narrows the whole
+    # result, so other kinds drop out"*). Only a question line can bear
+    # it, so a task or body line fails it the way a question line fails
+    # a `+project`.
+    #
+    # `Done` is answered **or invalid**, `Open` is unanswered: Paul
+    # ruled an invalid question complete on 2026-10-05 (plan 308, Q5c),
+    # and `Tasks::Task#done` is where that rule lives.
+    record Question, state : QuestionState, exclude : Bool = false do
+      def label : String
+        state.open? ? "?open" : "?done"
+      end
+    end
+
     # What a group holds. A `+project`, an `@context`, a `key:value`
-    # pair, a bare `key:` wildcard, or a priority.
+    # pair, a bare `key:` wildcard, a priority, or a question's state.
     #
     # A union rather than one record with a kind discriminator and
     # four half-used fields: each member carries exactly its own
@@ -222,7 +256,7 @@ module Burl
     # and `#exclude`, which is what lets a caller draw a chip or
     # serialise a clause **without asking which kind it is** --
     # Crystal resolves a call on a union when every member has it.
-    alias Term = Tag | Pair | PairKey | Priority
+    alias Term = Tag | Pair | PairKey | Priority | Question
 
     # How the terms of one group combine. Note 81's second pass,
     # entry 13, option B: each group is `any` or `all` over its own
@@ -350,8 +384,14 @@ module Burl
       # enumerating over a population nobody named.
       getter? include_archived : Bool
 
-      # All four, which is what a fresh drawer asks for.
-      ALL_KINDS = [Kind::Titles, Kind::Body, Kind::Tasks, Kind::Tags]
+      # The four a fresh drawer asks for, and what a saved view with no
+      # `kind:` line reads back as. `Questions` is not among them: a
+      # person switches it on (frame Q4-filter-typed-r2).
+      DEFAULT_KINDS = [Kind::Titles, Kind::Body, Kind::Tasks, Kind::Tags]
+
+      # Every kind there is, in declaration order: the drawer's toggle
+      # row and the MCP's advertised kind words.
+      ALL_KINDS = Kind.values
 
       # `tags` and `groups` are two ways to say the same thing and
       # **only one of them is storage**. A caller passing `tags:` is
@@ -361,7 +401,7 @@ module Burl
       # contradicting itself, so the tags are folded in as one more
       # group rather than silently dropped.
       def initialize(@text : String = "",
-                     kinds : Enumerable(Kind) = ALL_KINDS,
+                     kinds : Enumerable(Kind) = DEFAULT_KINDS,
                      @match : Match = Match::Text,
                      scope : Enumerable(Place) = [] of Place,
                      tags : Enumerable(Term) = [] of Term,
@@ -540,6 +580,7 @@ module Burl
         in PairKey  then {2, term.key, ""}
         in Pair     then {3, term.key, term.value}
         in Priority then {4, term.letter.to_s, ""}
+        in Question then {5, term.label, ""}
         end
       end
 
@@ -584,6 +625,7 @@ module Burl
         in PairKey  then PairKey.new(key: term.key, exclude: exclude)
         in Pair     then Pair.new(key: term.key, value: term.value, exclude: exclude)
         in Priority then Priority.new(letter: term.letter, exclude: exclude)
+        in Question then Question.new(state: term.state, exclude: exclude)
         end
       end
 
@@ -702,7 +744,7 @@ module Burl
 
       # Add a term under the default grouping -- placed by its kind.
       def with_term(term : Term) : Query
-        copy_with(groups: Query.default_grouping(terms + [term]))
+        copy_with(groups: Query.default_grouping(terms + [term])).asking_questions_for(term)
       end
 
       # Add a term to one group, by index. Out of range is a no-op
@@ -714,7 +756,43 @@ module Burl
         replaced = @groups.map_with_index do |existing, index|
           index == group ? Group.new(join: existing.join, terms: existing.terms + [term]) : existing
         end
-        copy_with(groups: replaced)
+        copy_with(groups: replaced).asking_questions_for(term)
+      end
+
+      # A `?open` or `?done` chip added while the questions kind is off
+      # turns it on (Paul, 2026-10-11: *"Turns the questions toggle
+      # on"*). Without it the chip would match nothing, silently: only a
+      # question line bears it, and with the kind off no question line
+      # is read. Any other term leaves the kinds alone.
+      protected def asking_questions_for(term : Term) : Query
+        return self unless term.is_a?(Question)
+        return self if @kinds.includes?(Kind::Questions)
+        copy_with(kinds: @kinds + [Kind::Questions])
+      end
+
+      # These kinds, and the mirror of `#asking_questions_for`: turning
+      # the questions kind off takes its `?open` and `?done` chips with
+      # it (Paul, 2026-11-05: *"The ?open chip goes too"*), because a
+      # chip left behind would empty the result with nothing on screen
+      # saying why. What the drawer's kind toggles call.
+      def with_kinds(kinds : Enumerable(Kind)) : Query
+        widened = copy_with(kinds: kinds)
+        return widened if widened.kinds.includes?(Kind::Questions)
+        return widened unless terms.any?(Question)
+        widened.copy_with(groups: @groups.map { |group|
+          Group.new(join: group.join, terms: group.terms.reject(Question).map(&.as(Term)))
+        }.reject(&.terms.empty?))
+      end
+
+      # Every question, or those in one state: the questions kind alone,
+      # with a `?open` or `?done` chip when a state is given. It is
+      # public so a surface other than the search drawer can ask, as the
+      # Updates view's "? open questions" filter will (REVIEW 1135 item
+      # 11: *"built as the search's questions kind plus ?open, so both
+      # share one engine"*).
+      def self.questions(state : QuestionState? = nil) : Query
+        Query.new(kinds: [Kind::Questions],
+          tags: state ? [Question.new(state: state)] of Term : [] of Term)
       end
 
       # Remove a term wherever it is, and drop a group it empties.
@@ -823,8 +901,15 @@ module Burl
       # for the builder to fill, so a query can hold a group and no
       # terms -- that is a row on screen, not a question, and running
       # it would return the whole notebook.
+      #
+      # **The questions kind alone is a search too** (plan 369, slice
+      # 1): switching it on lists every question, and `?open` or `?done`
+      # narrows that (Paul, 2026-10-11: *"Every question; ?open / ?done
+      # narrow it"*). Questions are a population small enough to list,
+      # which a body line is not. The engine lists only questions for
+      # it, however many other kinds are lit.
       def runnable? : Bool
-        !@text.blank? || !terms.empty?
+        !@text.blank? || !terms.empty? || @kinds.includes?(Kind::Questions)
       end
 
       # Is there a text predicate at all, or is this chips-only?
@@ -847,8 +932,15 @@ module Burl
       #
       # False for an empty `kinds`: nothing is not "tasks alone", and
       # a query with no kinds has no document to grey a control over.
+      #
+      # `Questions` counts as a task-line kind here, and nowhere else: a
+      # question is one task on its heading line (plan 308), a row
+      # rather than a place in a document, and frame Q2-r2 draws a
+      # questions-only result with no context rows. It stays out of
+      # `Kind#task_line?` because that predicate also picks which hits
+      # the tag gesture and `burl_search_query`'s task projection read.
       def task_only? : Bool
-        !@kinds.empty? && @kinds.all?(&.task_line?)
+        !@kinds.empty? && @kinds.all? { |kind| kind.task_line? || kind.questions? }
       end
 
       # May the context-lines control be touched at all? Section 14

@@ -39,13 +39,16 @@ Press Ctrl/Cmd+Shift+F (or menu F10 > Search) to open the search drawer along th
 
 The drawer's controls:
 
-- **titles, body, tasks, tags** switch which parts of a note are searched.
+- **titles, body, tasks, tags** switch which parts of a note are searched. **questions** searches the headings of [questions](remarks-and-questions.md#answer-a-question) and is off until you switch it on; with nothing typed, it lists every question in the notebook, grouped by note.
 - **Aa** matches case; **(.\*)** reads the query as a regular expression; **archived** includes [archived notes](notebooks-and-tree.md), which are otherwise left out.
 - **in:** limits the search to named notes and their children. Right-click a chip to exclude that note instead.
 - **+ filter** adds a tag filter: a `+project`, an `@context`, a priority such as `(A)`, or a `key:value` pair such as `due:2026-10-20`. `due:` alone matches any value. Right-click a filter chip to exclude it.
+- **+ filter** also takes `?open`, which keeps only the questions nobody has answered, and `?done`, which keeps only the answered ones (a question marked invalid counts as answered). Either one leaves nothing but questions in the results, and turns **questions** on if it was off; switching **questions** off removes the chip.
 - **+ group** starts another set of filters. Within a group, **any** or **all** (click to flip) says how its filters combine; groups are always combined with "and".
 
 To search one branch, right-click a note in the tree and choose **Search in <note>**.
+
+Click a result to open its note at that line, ready to edit. A question opens in the reading view instead, with its heading tinted until you press a key or click.
 
 ## Keep a search
 
@@ -65,4 +68,5 @@ See also [keyboard shortcuts](keyboard.md) and [Tasks](tasks.md) for the noteboo
 - How do I search inside the note I am reading?
 - How do I search every note, or only one branch?
 - How do I filter by project, context, priority or due date?
+- How do I list the questions still waiting for an answer?
 - How do I save a search?

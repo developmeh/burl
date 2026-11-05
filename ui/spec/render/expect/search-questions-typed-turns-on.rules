@@ -1,0 +1,7 @@
+# Plan 369 slice 1: `?open` accepted while the questions toggle is off
+# turns it on (Paul, 2026-10-11: "Turns the questions toggle on"). The
+# drawer opens with the four default kinds, so the fifth appearing here
+# is the chip's doing.
+mode Search
+search_tags ?open
+search_kinds titles, body, tasks, tags, questions

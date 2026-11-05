@@ -1,0 +1,11 @@
+# Plan 369 slice 1, frame Q6-opened-at-question: a click on "What should
+# the release be called?" opens A nested note in the READING view (the
+# `nav` chip, the question's controls drawn, no raw markdown) rather than
+# the editor `follow_to_line!` enters. The strip closes; the heading is
+# tinted in the embed band's blue.
+mode Tree
+footer_chip nav
+search_open false
+selected 3
+region_count body.asked_tint 1
+body_drawn Ship it?pick one\n\n( ) Yes\n( ) Not yet\n\nWhich platforms?pick any - answered\n\n[x] Linux\n[ ] macOS\n\nWhat should the release be called?short answer\n\n
