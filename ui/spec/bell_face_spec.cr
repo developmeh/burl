@@ -46,15 +46,24 @@ describe Burl::UI::BellFace do
     end
   end
 
-  describe ".count_line" do
-    it "says notes changed and open questions, as U4's header does" do
-      Face.count_line(true, 2, 1).should eq "2 notes changed · 1 open question"
-      Face.count_line(true, 1, 3).should eq "1 note changed · 3 open questions"
+  # BELLTABS (REVIEW 1165): each tab has its own count line (item 2), and
+  # the tabs carry the bell's numbers; with tracking off, Changes has no
+  # number (item 3, option B).
+  describe ".tab_line" do
+    it "says what the lit tab lists: notes changed on Changes, open questions on Questions" do
+      Face.tab_line(Face::Tab::Changes, 2, 1, 1).should eq "2 notes changed since you looked"
+      Face.tab_line(Face::Tab::Changes, 1, 0, 0).should eq "1 note changed since you looked"
+      Face.tab_line(Face::Tab::Questions, 2, 1, 1).should eq "1 open question in 1 note"
+      Face.tab_line(Face::Tab::Questions, 0, 3, 2).should eq "3 open questions in 2 notes"
     end
+  end
 
-    it "says open questions alone with tracking off, as U12c does" do
-      Face.count_line(false, 0, 1).should eq "1 open question"
-      Face.count_line(false, 0, 2).should eq "2 open questions"
+  describe ".tab_label" do
+    it "names each tab with its number, and Changes with none while tracking is off" do
+      Face.tab_label(Face::Tab::Changes, true, 2, 1).should eq "Changes 2"
+      Face.tab_label(Face::Tab::Questions, true, 2, 1).should eq "Questions 1"
+      Face.tab_label(Face::Tab::Changes, false, 0, 3).should eq "Changes"
+      Face.tab_label(Face::Tab::Questions, false, 0, 3).should eq "Questions 3"
     end
   end
 

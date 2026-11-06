@@ -1,0 +1,5 @@
+# Plan 369 slice 3 (U9): a note created inside the window is listed under
+# 'week' too, and says 'new note' (the words are updates_face_spec's).
+updates true
+updates_window week
+updates_rows Agent notes | Getting started | Welcome

@@ -1,5 +1,9 @@
 require "./app"
 require "./bell_face"
+# The full Updates view, which 'Open Updates' opens (plan 369 slice 3).
+require "./app_updates_draw"
+# The popup's Changes and Questions tabs (BELLTABS, REVIEW 1165).
+require "./app_bell_tabs"
 
 module Burl
   module UI
@@ -22,8 +26,7 @@ module Burl
     # - **U12c**: with tracking off, the notes holding open questions,
     #   newest asked first, and a one-line strip whose 'Turn it on' opens
     #   Settings (Paul, 2026-11-05: "Open Settings") and turns nothing on.
-    # - 'Open Updates' is drawn and does nothing until slice 3 builds the
-    #   view (Paul, 2026-11-05: "Drawn, does nothing").
+    # - 'Open Updates' opens the full view (slice 3, `app_updates.cr`).
     #
     # Esc or a click outside closes the popup, as the frames' captions say.
     #
@@ -45,6 +48,8 @@ module Burl
         Row
         OpenUpdates
         TurnOn
+        # A tab in the header row; its payload is the tab's value.
+        Tab
       end
 
       # Where the bell's parts go, right to left from `right` (U3): the
@@ -79,6 +84,9 @@ module Burl
         engine = @bell_engine ||= Burl::Bell.new(@db.db, @notes)
         @bell = engine.summary(seen, unseen, budget: @db.in_memory? ? nil : BELL_INLINE)
         scan_bell_off_frame!(engine) unless engine.unscanned.empty?
+        # The full view's rows read the same refresh, and the same
+        # questions the bell just counted.
+        refresh_updates!(seen)
       rescue SQLite3::Exception
       end
 
@@ -235,13 +243,9 @@ module Burl
 
       # --- the popup (U4, U5, U12c) -----------------------------------------
 
-      # The bell, clicked: opens the popup, or closes it when it is open.
-      # Through the action table, which writes the mode (`checks.burl-seams`):
-      # "open-bell" opens it, and "escape" closes it as it closes any panel.
-      def toggle_bell! : Nil
-        @actions[@mode == Mode::Bell ? "escape" : "open-bell"].call
-      end
-
+      # The bell, clicked, is `#bell_footer_click!` (`app_bell_tabs.cr`):
+      # "open-bell" opens the popup, and "escape" closes it as it closes any
+      # panel.
       def close_bell! : Nil
         @actions["escape"].call if @mode == Mode::Bell
       end
@@ -250,25 +254,28 @@ module Burl
         !@bell.nil?
       end
 
-      # The popup lists changed notes when there are any to list, and the
-      # notes holding open questions otherwise: with tracking off (item 9b),
-      # and with tracking on and nothing changed (Paul, 2026-11-05: "List the
-      # open questions").
-      private def bell_lists_updates?(bell : Burl::Bell::Summary) : Bool
-        bell.tracking && !bell.updates.empty?
+      # Each tab lists its own rows (BELLTABS): Changes the notes changed
+      # since you looked, Questions the notes holding open questions.
+      private def bell_row_ids(bell : Burl::Bell::Summary) : Array(Int64)
+        if @bell_tab.questions?
+          bell.asking.map(&.note_id)
+        else
+          bell.tracking ? bell.updates.map(&.note_id) : [] of Int64
+        end
       end
 
-      private def bell_rows_drawn(bell : Burl::Bell::Summary) : Int32
-        bell_lists_updates?(bell) ? bell.updates.size : bell.asking.size
+      # Changes with tracking off: only why it is empty, and 'Turn it on'
+      # (BT4b).
+      private def bell_untracked_changes?(bell : Burl::Bell::Summary) : Bool
+        @bell_tab.changes? && !bell.tracking
       end
 
-      # The popup's height for what it holds: U4 is 188 with two rows, each
-      # row 44 more; U12c's strip adds 30; U5 is 118, and its tracking-off
-      # form 124, for the strip under "No open questions.".
+      # The popup's height for what the tab holds: U4 is 188 with two rows,
+      # each row 44 more; empty is U5's 118, and BT4b's 124 for 'Turn it on'.
       private def bell_popup_h(bell : Burl::Bell::Summary) : Int32
-        rows = bell_rows_drawn(bell)
-        return (bell.tracking ? 118 : 124) if rows.zero?
-        144 + (rows - 1) * BELL_ROW_PITCH + (bell.tracking ? 0 : 30)
+        rows = bell_row_ids(bell).size
+        return (bell_untracked_changes?(bell) ? 124 : 118) if rows.zero?
+        144 + (rows - 1) * BELL_ROW_PITCH
       end
 
       # Above the footer, 4 px clear of it, right edge on the bell's: the box
@@ -293,11 +300,11 @@ module Burl
         {({right - w, 0}.max), content_h - 4 - h, w, h}
       end
 
-      # The narrowest the popup gets: U12c's one-line strip, "Changes are
-      # not tracked in this notebook. Turn it on", with the box's 10 px
-      # insets, about 336 px at 11 px. A row's title, its '? N open' marker
-      # and its date fit too; what changed is cut with ".." where it runs
-      # out (`#draw_bell_updates`).
+      # The narrowest the popup gets, set for slice 2's one-line strip
+      # (about 336 px at 11 px with the box's insets), which BELLTABS
+      # moved onto two lines. The two tabs fit (BT5). A row's title, its
+      # '? N open' marker and its date fit too; what changed is cut with
+      # ".." where it runs out (`#draw_bell_updates`).
       BELL_POPUP_MIN_W = 340
 
       # U4 draws a shadow 3 px right and below the box. The panel's
@@ -310,19 +317,18 @@ module Burl
         {x, y, w + BELL_SHADOW, h + BELL_SHADOW}
       end
 
-      # What a press in the popup can land on, where the draw puts it: each
-      # row's band, the strip's 'Turn it on', and 'Open Updates'.
+      # What a press in the popup can land on, where the draw puts it: the
+      # two tabs, each row's band, 'Turn it on' and 'Open Updates'.
       private def bell_targets : Array({BellTarget, Tuple(Int32, Int32, Int32, Int32), Int64?})
         targets = [] of {BellTarget, Tuple(Int32, Int32, Int32, Int32), Int64?}
         bell = @bell || return targets
         x, y, w, h = bell_popup_bounds
-        ids = bell_lists_updates?(bell) ? bell.updates.map(&.note_id) : bell.asking.map(&.note_id)
-        ids.each_with_index do |id, i|
+        bell_tab_rects(bell).each { |(tab, _, rect)| targets << {BellTarget::Tab, rect, tab.value.to_i64} }
+        bell_row_ids(bell).each_with_index do |id, i|
           targets << {BellTarget::Row, {x + 5, y + 54 + i * BELL_ROW_PITCH, w - 10, BELL_ROW_PITCH}, id}
         end
-        unless bell.tracking
-          on_x = x + 10 + measure_text(BELL_STRIP, BELL_FONT) + 6
-          targets << {BellTarget::TurnOn, {on_x, y + h - 62, measure_text(BELL_TURN_ON, BELL_FONT), 16}, nil}
+        if bell_untracked_changes?(bell)
+          targets << {BellTarget::TurnOn, {x + 10, y + 54, measure_text(BELL_TURN_ON, BELL_FONT), 16}, nil}
         end
         targets << {BellTarget::OpenUpdates, {x + 10, y + h - 26, measure_text(BELL_OPEN, 13), 18}, nil}
         targets
@@ -344,14 +350,15 @@ module Burl
         draw_thin_outline(x, y, w, h, Chrome.border)
         record_thin_outline("panel.bell.border", x, y, w, h)
         rule = Raylib::Color.new(r: 0xD0, g: 0xD0, b: 0xD0, a: 255)
-        bell_text(bell.tracking ? "UPDATES SINCE YOU LOOKED" : "UPDATES", x + 10, y + 18, 11, Chrome.hint)
-        if bell_rows_drawn(bell).zero?
-          draw_bell_empty(bell, x, y, h)
+        # The tabs, where the title was (REVIEW 1165 item 1).
+        draw_bell_tabs(bell)
+        if bell_row_ids(bell).empty?
+          draw_bell_empty(bell, x, y)
         else
-          bell_text(BellFace.count_line(bell.tracking, bell.changed, bell.open), x + 10, y + 40, 13, Palette.text)
+          line = BellFace.tab_line(@bell_tab, bell.changed, bell.open, bell.holding)
+          bell_text(line, x + 10, y + 40, 13, Palette.text)
           Raylib.draw_rectangle(x + 10, y + 50, w - 20, 1, rule)
-          bell_lists_updates?(bell) ? draw_bell_updates(bell, x, y, w) : draw_bell_asking(bell, x, y, w)
-          draw_bell_strip(x, y + h - 50) unless bell.tracking
+          @bell_tab.questions? ? draw_bell_asking(bell, x, y, w) : draw_bell_updates(bell, x, y, w)
         end
         Raylib.draw_rectangle(x + 10, y + h - 34, w - 20, 1, rule)
         bell_text(BELL_OPEN, x + 10, y + h - 12, 13, Palette.link)
@@ -360,19 +367,23 @@ module Burl
                  in .row?          then "panel.bell.row"
                  in .open_updates? then "panel.bell.open_updates"
                  in .turn_on?      then "panel.bell.turn_on"
+                 in .tab?          then "panel.bell.tab"
                  end
           record_region(name, *rect)
         end
       end
 
-      # U5, and with tracking off the same state with U12c's strip.
-      private def draw_bell_empty(bell : Burl::Bell::Summary, x : Int32, y : Int32, h : Int32) : Nil
-        if bell.tracking
-          bell_text("Nothing has changed since you looked.", x + 10, y + 46, 13, Palette.text)
-          bell_text("No open questions.", x + 10, y + 66, 12, Chrome.hint)
-        else
+      # An empty tab: U5's sentence on Changes, "No open questions." on
+      # Questions (BT3), and with tracking off Changes says why, over 'Turn
+      # it on' (BT4b).
+      private def draw_bell_empty(bell : Burl::Bell::Summary, x : Int32, y : Int32) : Nil
+        if bell_untracked_changes?(bell)
+          bell_text(BELL_STRIP, x + 10, y + 46, 13, Palette.text)
+          bell_text(BELL_TURN_ON, x + 10, y + 66, BELL_FONT, Palette.link)
+        elsif @bell_tab.questions?
           bell_text("No open questions.", x + 10, y + 46, 13, Palette.text)
-          draw_bell_strip(x, y + h - 50)
+        else
+          bell_text("Nothing has changed since you looked.", x + 10, y + 46, 13, Palette.text)
         end
       end
 
@@ -420,12 +431,6 @@ module Burl
         bell_text(marker, x + w - 65, ry, 11, Palette.link)
       end
 
-      # U12c's strip, on one line, its baseline at `baseline`.
-      private def draw_bell_strip(x : Int32, baseline : Int32) : Nil
-        said = bell_text(BELL_STRIP, x + 10, baseline, BELL_FONT, Palette.text)
-        bell_text(BELL_TURN_ON, x + 10 + said + 6, baseline, BELL_FONT, Palette.link)
-      end
-
       # --- input ------------------------------------------------------------
 
       private def update_bell : Nil
@@ -441,9 +446,14 @@ module Burl
       # (`#update_bell`) and a scripted `click:` (`#handle_click`) alike.
       # On the bell itself it closes, as the menu trigger closes its menu;
       # outside the popup it closes and does nothing else; on a target it
-      # does what the target says. 'Open Updates' does nothing until slice
-      # 3 (Paul, 2026-11-05).
+      # does what the target says.
       def bell_click(px : Int32, py : Int32) : Nil
+        # The bell itself: its other number switches tabs, the number of
+        # the tab showing closes the popup (BELLTABS).
+        if in_footer_bell?(px, py)
+          bell_footer_click!(px)
+          return
+        end
         x, y, w, h = bell_popup_bounds
         unless px >= x && px < x + w && py >= y && py < y + h
           close_bell!
@@ -455,8 +465,12 @@ module Burl
         return unless hit
         kind, _, note_id = hit
         case kind
-        in .row?          then open_bell_row!(note_id)
-        in .open_updates? then nil
+        in .row? then open_bell_row!(note_id)
+        in .tab? then note_id.try { |v| pick_bell_tab!(BellFace::Tab.new(v.to_i)) }
+          # The view's filter follows the tab (REVIEW 1165 item 4), with
+          # tracking on only: off, the view opens on the strip, filter off
+          # (Paul, 2026-11-06: "The strip, filter off").
+        in .open_updates? then open_updates!(filter: @bell_tab.questions? && @bell.try(&.tracking) == true)
         in .turn_on?
           close_bell!
           @actions["settings"].call
@@ -483,9 +497,10 @@ module Burl
             j.field "open", bell.open
             j.field "idle", bell.idle?
             j.field "popup", @mode == Mode::Bell
+            j.field "tab", @bell_tab.to_s.downcase
             j.field "rows" do
               j.array do
-                titles = bell_lists_updates?(bell) ? bell.updates.map(&.title) : bell.asking.map(&.title)
+                titles = @bell_tab.questions? ? bell.asking.map(&.title) : (bell.tracking ? bell.updates.map(&.title) : [] of String)
                 titles.each { |t| j.string t }
               end
             end

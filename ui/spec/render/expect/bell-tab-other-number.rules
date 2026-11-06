@@ -1,0 +1,6 @@
+# BELLTABS: with the popup open on Changes, a press on the second number
+# switches it to Questions rather than closing it.
+mode Bell
+bell_popup true
+bell_tab questions
+bell_rows Getting started

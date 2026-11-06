@@ -670,7 +670,10 @@ class Manifest
   # the manifest has no `bell`, which a `bell*` rule refuses rather than
   # reading as an idle bell. `changed` is nil with tracking off, where the
   # bell has one number.
-  getter bell : {changed: Int32?, open: Int32, popup: Bool, rows: Array(String)}? = nil
+  getter bell : {changed: Int32?, open: Int32, popup: Bool, tab: String, rows: Array(String)}? = nil
+  # Plan 369 slice 3: the Updates view as the app held it -- nil when the
+  # manifest has no `updates`, which an `updates*` rule refuses.
+  getter updates : {open: Bool, window: String, filter: Bool, strip: Bool, back: Bool, wrapped: Bool, rows: Array(String)}? = nil
   # S2c: each open card as drawn, `{row, remarks, rows}`.
   getter remark_cards : Array({Int32, Int32, Int32})
   # Is the pointer being offered a link or a checkbox (#514)?
@@ -1064,7 +1067,12 @@ class Manifest
     @unseen_titles = seen.try(&.["unseen"].as_a.map(&.as_s)) || [] of String
     @bell = j["bell"]?.try do |b|
       {changed: b["tracking"].as_bool ? b["changed"].as_i : nil, open: b["open"].as_i,
-       popup: b["popup"].as_bool, rows: b["rows"].as_a.map(&.as_s)}
+       popup: b["popup"].as_bool, tab: b["tab"].as_s, rows: b["rows"].as_a.map(&.as_s)}
+    end
+    @updates = j["updates"]?.try do |u|
+      {open: u["open"].as_bool, window: u["window"].as_s, filter: u["filter"].as_bool,
+       strip: u["strip"].as_bool, back: u["back"].as_bool, wrapped: u["wrapped"].as_bool,
+       rows: u["rows"].as_a.map(&.as_s)}
     end
     @remark_cards = remarks.try(&.["cards"]?.try(&.as_a.map { |c| {c["row"].as_i, c["remarks"].as_i, c["rows"].as_i} })) || [] of {Int32, Int32, Int32}
     # **Required, not defaulted**, for the reason `body_links`' `dangling`
@@ -2479,6 +2487,12 @@ class Rules
         check "bell_popup: expected #{parts[1]}, got #{bell_popup_got.inspect}" do
           bell_popup_got == (parts[1] == "true")
         end
+      when "bell_tab"
+        # BELLTABS: the popup's tab, `changes` or `questions`.
+        bell_tab_got = @manifest.bell.try(&.[:tab])
+        check "bell_tab: expected #{parts[1]}, got #{bell_tab_got.inspect}" do
+          bell_tab_got == parts[1]
+        end
       when "bell_rows"
         # The popup's row titles, in drawn order and separated by " | ",
         # or `bell_rows -` for none -- exact, as `unseen` is.
@@ -2487,6 +2501,39 @@ class Rules
         bell_rows_got = @manifest.bell.try(&.[:rows])
         check "bell_rows: expected #{bell_rows_want.inspect}, got #{bell_rows_got.inspect}" do
           bell_rows_got == bell_rows_want
+        end
+      when "updates", "updates_filter", "updates_strip", "updates_back", "updates_wrapped"
+        # Plan 369 slice 3: `updates true|false`, whether the view is up;
+        # `updates_filter`, the open-questions filter; `updates_strip`, the
+        # tracking-off strip in place of the list (U12); `updates_back`,
+        # whether '← Updates' is offered on the note shown (U11); `updates_wrapped`,
+        # the filter on a line of its own in a narrow pane (F1).
+        updates_flag_got = @manifest.updates.try do |u|
+          case parts[0]
+          when "updates"         then u[:open]
+          when "updates_filter"  then u[:filter]
+          when "updates_strip"   then u[:strip]
+          when "updates_wrapped" then u[:wrapped]
+          else                        u[:back]
+          end
+        end
+        check "#{parts[0]}: expected #{parts[1]}, got #{updates_flag_got.inspect}" do
+          updates_flag_got == (parts[1] == "true")
+        end
+      when "updates_window"
+        # The window tab: looked, day, week or all.
+        updates_window_got = @manifest.updates.try(&.[:window])
+        check "updates_window: expected #{parts[1]}, got #{updates_window_got.inspect}" do
+          updates_window_got == parts[1]
+        end
+      when "updates_rows"
+        # The view's row titles, in drawn order and separated by " | ", or
+        # `updates_rows -` for none -- exact, as `bell_rows` is.
+        updates_rows_rest = line.split(' ', 2)[1]? || ""
+        updates_rows_want = updates_rows_rest == "-" ? [] of String : updates_rows_rest.split(" | ")
+        updates_rows_got = @manifest.updates.try(&.[:rows])
+        check "updates_rows: expected #{updates_rows_want.inspect}, got #{updates_rows_got.inspect}" do
+          updates_rows_got == updates_rows_want
         end
       when "remark_cards"
         # S2c: how many cards are open and drawn.

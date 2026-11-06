@@ -1,0 +1,8 @@
+# Plan 369 slice 3 (U11): '← Updates' returns to the list as it was left.
+# The note was looked at (the wait passes the dwell), so it has left
+# 'since you looked'.
+updates true
+updates_back false
+updates_window looked
+updates_rows Welcome
+bell 1 1

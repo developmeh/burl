@@ -1,0 +1,10 @@
+# BELLTABS (REVIEW 1165, BT2): a press on the bell's second number opens
+# the popup on Questions: the notes holding open questions.
+mode Bell
+bell 2 1
+bell_popup true
+bell_tab questions
+bell_rows Getting started
+region_count panel.bell.tab 2
+region_count panel.bell.row 1
+region_count panel.bell.turn_on 0

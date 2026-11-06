@@ -1,0 +1,7 @@
+# REVIEW 1165 item 4: 'Open Updates' from the Questions tab opens the full
+# view with '? open questions' on.
+mode Tree
+bell_popup false
+updates true
+updates_filter true
+updates_rows Getting started

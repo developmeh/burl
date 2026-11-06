@@ -1,0 +1,6 @@
+# burl-support's F1 at 1000x700 (pane 400-760), where the filter used to be
+# cut at the pane's edge: wrapped, inside the pane.
+updates true
+region_within body.updates.filter body.updates
+region_within body.updates.count body.updates
+updates_wrapped true

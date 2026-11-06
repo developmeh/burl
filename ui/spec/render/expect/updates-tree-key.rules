@@ -1,0 +1,6 @@
+# Plan 369 slice 3: the selection moving by key closes the view as a press
+# in the tree does, and the note it moved to is shown.
+mode Tree
+updates false
+updates_back false
+selected 2

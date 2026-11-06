@@ -996,6 +996,12 @@ module Burl
       # machine, and a copy elsewhere must not carry a dangling local path.
       property svg_origins : Hash(String, String) = {} of String => String
 
+      # The Updates view's window, per notebook (plan 369 slice 3): the
+      # tab last chosen, keyed by the notebook's path. Kept here, not in
+      # the .burl (ruled 2026-11-06, M1): it is what this person last
+      # looked at, which ADR-0040 §1 keeps out of the file.
+      property updates_windows : Hash(String, String) = {} of String => String
+
       def self.svg_origin_key(notebook : String, note_id : Int64, filename : String) : String
         "#{notebook}\t#{note_id}\t#{filename}"
       end

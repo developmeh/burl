@@ -62,12 +62,32 @@ module Burl
         clock
       end
 
-      # The popup's count line: U4's "2 notes changed · 1 open question",
-      # and with tracking off U12c's "1 open question" alone.
-      def self.count_line(tracking : Bool, changed : Int32, open : Int32) : String
-        questions = "#{open} open question#{open == 1 ? "" : "s"}"
-        return questions unless tracking
-        "#{changed} note#{changed == 1 ? "" : "s"} changed#{SEP}#{questions}"
+      # The popup's two tabs (BELLTABS, REVIEW 1165).
+      enum Tab
+        Changes
+        Questions
+      end
+
+      # A tab's label, carrying the bell's number for it; with tracking off
+      # Changes has no number to carry (item 3, option B).
+      def self.tab_label(tab : Tab, tracking : Bool, changed : Int32, open : Int32) : String
+        case tab
+        in .changes?   then tracking ? "Changes #{changed}" : "Changes"
+        in .questions? then "Questions #{open}"
+        end
+      end
+
+      # The line under the tabs, the lit tab's own (item 2): BT1's "2 notes
+      # changed since you looked", BT2's "1 open question in 1 note".
+      def self.tab_line(tab : Tab, changed : Int32, open : Int32, notes : Int32) : String
+        case tab
+        in .changes?   then "#{plural(changed, "note")} changed since you looked"
+        in .questions? then "#{plural(open, "open question")} in #{plural(notes, "note")}"
+        end
+      end
+
+      private def self.plural(n : Int32, word : String) : String
+        "#{n} #{word}#{n == 1 ? "" : "s"}"
       end
 
       # "+1 added", "~1 changed", "-1 removed", each only when it happened.

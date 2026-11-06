@@ -602,6 +602,10 @@ module Burl
       def host_body_region_name : String?
         if virtual_note_shown?
           "body.results"
+        elsif updates_shown?
+          # Plan 369 slice 3: the Updates view, with or without a note
+          # under it.
+          "body.updates"
         elsif @body_note_id
           "body"
         end

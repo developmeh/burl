@@ -1,0 +1,5 @@
+# burl-support's F2: with '← Updates' not drawn in a 90 px pane, Esc still
+# goes back to the list.
+mode Tree
+updates true
+updates_back false

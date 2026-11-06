@@ -131,9 +131,9 @@ module Burl
 
       # F4a: the chip is offered on a note with unseen changes, while
       # reading it, and only where lines are marked. Not over a shown
-      # reference, which is not this note's body.
+      # reference or the Updates view, neither of which is this note's body.
       def changes_chip? : Bool
-        seen_line_marks? && !editing_body? && @shown.nil? && seen_change_count > 0
+        seen_line_marks? && !editing_body? && @shown.nil? && !updates_shown? && seen_change_count > 0
       end
 
       # On, and only while the chip is offered: entering the source view,
@@ -163,6 +163,8 @@ module Burl
       # removed"; reading, it counts lines, as the chip shows them. A note
       # whose lines are not marked counts the way reading does.
       def seen_footer_text : String?
+        # Not over plan 369 slice 3's Updates view (U6): the note is hidden.
+        return nil if updates_shown?
         changes = @seen_changes || return nil
         return nil if changes.empty?
         if editing_body? && seen_line_marks?

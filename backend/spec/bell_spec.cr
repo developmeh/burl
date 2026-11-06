@@ -235,11 +235,12 @@ describe "Burl::Bell#open_questions with a budget" do
   end
 end
 
-# Paul, 2026-11-05 ("List the open questions"): tracking on, nothing
-# changed since you looked, a question open -- the popup lists the notes
-# holding open questions, as with tracking off.
-describe "Burl::Bell.summary, tracking on with nothing changed" do
-  it "lists the notes holding open questions, and none once a note has changed" do
+# Paul, 2026-11-05 ("List the open questions"), then BELLTABS (2026-11-06,
+# REVIEW 1165): the popup's Questions tab lists the notes holding open
+# questions whatever changed, so the summary carries them with tracking on
+# too -- with nothing changed, and with notes changed.
+describe "Burl::Bell.summary, tracking on: the Questions tab's rows" do
+  it "lists the notes holding open questions, before and after a note has changed" do
     bell_fixture do |db, notes, seen|
       asks = notes.create(nil, "Asks", body: "## Q? {single}\n\n- [ ] a\n- [ ] b")
       other = notes.create(nil, "Other", body: "x")
@@ -248,7 +249,10 @@ describe "Burl::Bell.summary, tracking on with nothing changed" do
       {summary.changed, summary.open}.should eq({0, 1})
       summary.asking.map(&.title).should eq ["Asks"]
       bell_append(notes, other.id, "more")
-      bell_summary(db, notes, seen).asking.should be_empty
+      changed = bell_summary(db, notes, seen)
+      changed.updates.map(&.title).should eq ["Other"]
+      changed.asking.map(&.title).should eq ["Asks"]
+      changed.holding.should eq 1 # the Questions tab's "in 1 note"
     end
   end
 end

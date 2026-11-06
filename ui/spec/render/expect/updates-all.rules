@@ -1,0 +1,5 @@
+# Plan 369 slice 3: 'all' lists every live note, newest first, the id
+# breaking the tie between the four aged ones.
+updates true
+updates_window all
+region_count body.updates.row 6

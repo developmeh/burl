@@ -1,0 +1,7 @@
+# burl-support's F3 (ruled by burl-coordinator, 2026-11-06): the same view
+# left open on 'day' for two minutes with nothing written asks again on its
+# one-minute tick, and every note, now more than 24 hours old, leaves it.
+updates true
+updates_window day
+updates_rows -
+region_count body.updates.row 0

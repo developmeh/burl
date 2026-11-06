@@ -1,0 +1,8 @@
+# Plan 369 slice 3 (U12b): the filter works with tracking off, and the
+# strip is not shown while it is on.
+seen_on false
+updates true
+updates_strip false
+updates_filter true
+updates_rows A nested note | Getting started
+region_count body.updates.turn_on 0

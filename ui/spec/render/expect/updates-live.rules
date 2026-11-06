@@ -1,0 +1,4 @@
+# Plan 369 slice 3: the view follows the file. An agent's note created while
+# it is up joins the list, newest first, with no click.
+updates true
+updates_rows Late note | Getting started | Welcome

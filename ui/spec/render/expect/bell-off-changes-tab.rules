@@ -1,0 +1,10 @@
+# REVIEW 1165 item 3 (B, BT4b): with tracking off the popup opens on
+# Questions; Changes, dimmed, still opens, and says only why it is empty
+# with 'Turn it on'.
+mode Bell
+seen_on false
+bell - 3
+bell_tab changes
+bell_rows -
+region_count panel.bell.row 0
+region_count panel.bell.turn_on 1

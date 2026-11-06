@@ -1,0 +1,4 @@
+# Plan 369 slice 3 (accepted 2026-11-06): the view and a held reference
+# take turns in the main pane; the task list replaces the view.
+mode Tasks
+updates false

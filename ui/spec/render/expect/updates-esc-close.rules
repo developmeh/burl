@@ -1,0 +1,7 @@
+# Plan 369 slice 3: Esc in the view closes it, back to the note selected
+# under it, whose changes chip returns.
+mode Tree
+updates false
+updates_back false
+selected 1
+region_count footer.changes 1

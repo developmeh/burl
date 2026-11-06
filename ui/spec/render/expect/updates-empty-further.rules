@@ -1,0 +1,5 @@
+# Plan 369 slice 3 (U10): a wider window offered by the empty state is the
+# same as its tab. 'week' offers only 'all' (P7).
+updates true
+updates_window week
+region_count body.updates.further 1

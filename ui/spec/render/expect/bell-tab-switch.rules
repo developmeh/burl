@@ -1,0 +1,7 @@
+# BELLTABS (BT1, BT2): a tab switches from inside the popup -- opened on
+# Questions by the second number, then Changes by its tab.
+mode Bell
+bell_popup true
+bell_tab changes
+bell_rows Getting started | Welcome
+region_count panel.bell.row 2

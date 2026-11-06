@@ -188,7 +188,7 @@ module Burl
         elsif in_footer_changes?(px, py)
           @actions["toggle-changes"].call
         elsif in_footer_bell?(px, py)
-          toggle_bell!
+          bell_footer_click!(px)
         else
           return false
         end

@@ -1,0 +1,5 @@
+# Plan 369 slice 3: the wheel over the view scrolls its rows, a row a
+# notch: two notches down 'all''s six rows leave four drawn.
+updates true
+updates_window all
+region_count body.updates.row 4

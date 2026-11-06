@@ -1,0 +1,6 @@
+# Plan 369 slice 3 (U9): 'day' lists every note changed in the last 24
+# hours. The four the fixture made 30 days old are not in it.
+updates true
+updates_window day
+updates_rows Getting started | Welcome
+region_count body.updates.row 2
