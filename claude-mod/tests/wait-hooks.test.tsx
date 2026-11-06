@@ -8,6 +8,9 @@ import { HookWindow } from './hook-window'
 // and the fleet board's own read of them at the coordinator's turn end.
 
 const HOME = '/home/t'
+// Our fleet's launch environment: these specs are the fleet's behaviour,
+// which the published mod must keep byte for byte.
+const FLEET_ENV = { BURL_MCP_SERVER: 'burl-burl', BURL_OWNER: 'Paul' }
 const PID = 4242
 const SEATS = `${HOME}/.claude/burl-mod/seats`
 const Q = (n: number) => `${String(n).padStart(2, '0')}a1aaf232787e6b8d517a3169f2932a`.slice(0, 32)
@@ -68,7 +71,7 @@ function stubBurl(on: On, burl: Burl) {
 const stat = (pid: number, start: string) =>
   `${pid} (claude) S 1 ${pid} ${pid} 0 -1 4194560 1 2 3 4 5 6 7 8 20 0 12 0 ${start} 999 99`
 
-function stubEngine(on: On, extra: Record<string, string> = {}) {
+function stubEngine(on: On, extra: Record<string, string> = {}, env: Record<string, string> = FLEET_ENV) {
   const statuses: (string | undefined)[] = []
   const written: Record<string, string> = {}
   const files: Record<string, string> = {
@@ -77,7 +80,7 @@ function stubEngine(on: On, extra: Record<string, string> = {}) {
     [`${HOME}/.claude/sessions/${PID}.json`]: JSON.stringify({ pid: PID, sessionId: 'session-1', procStart: '7', name: 'coordinator', status: 'idle', entrypoint: 'cli' }),
     ...extra,
   }
-  mock.env(on, { HOME })
+  mock.env(on, { HOME, ...env })
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('tool.register', (_, e) => ({ value: { tool: `mcp__burl__${e.name}` } }))
   on('command.register', (_, e) => ({ value: { command: e.name } }))
@@ -131,11 +134,11 @@ function questions(): Burl {
   }
 }
 
-async function bound($: Parameters<TestBody>[0], on: On, { bind = true } = {}) {
+async function bound($: Parameters<TestBody>[0], on: On, { bind = true, env = FLEET_ENV as Record<string, string> } = {}) {
   const clock = mock.clock(on, { now: 0 })
   const notes = questions()
   const burl = stubBurl(on, notes)
-  const engine = stubEngine(on)
+  const engine = stubEngine(on, {}, env)
   await burl.hookWindow.within(() => $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true }))
   await clock.settle()
   if (bind) await burl.hookWindow.within(() => $.tool.call({ tool: 'mcp__burl__bind_todo', note: 50 }))
@@ -486,3 +489,94 @@ async function boardText($: Parameters<TestBody>[0]) {
 
   return texts
 }
+
+// Someone who is not us (Paul's ruling D1, REVIEW 1166 item 1): with no
+// BURL_OWNER, every surface says "you"; BURL_OWNER names someone else.
+test('with no BURL_OWNER, the answer and the status line say "waiting on you"', async ($, on) => {
+  const { engine } = await bound($, on, { env: {} })
+
+  const answer = await waitOn($, { question: `burl://note/1135#${Q(1)}` })
+
+  expect(String(answer.result)).toBe('Waiting on you (1): w1 Item 9b: with tracking off, what happens?')
+  expect(engine.last()).toBe('lane-scratch 1/3 0s | waiting on you (1)')
+})
+
+test('BURL_OWNER names whoever the lane waits on, without its surrounding whitespace', async ($, on) => {
+  const { engine } = await bound($, on, { env: { BURL_OWNER: ' Sam\n' } })
+
+  const answer = await waitOn($, { question: `burl://note/1135#${Q(1)}` })
+
+  expect(String(answer.result)).toBe('Waiting on Sam (1): w1 Item 9b: with tracking off, what happens?')
+  expect(engine.last()).toBe('lane-scratch 1/3 0s | waiting on Sam (1)')
+})
+
+test('a blank BURL_OWNER counts as unset', async ($, on) => {
+  const { engine } = await bound($, on, { env: { BURL_OWNER: '  ' } })
+
+  await waitOn($, { question: `burl://note/1135#${Q(1)}` })
+
+  expect(engine.last()).toBe('lane-scratch 1/3 0s | waiting on you (1)')
+})
+
+// The board reads BURL_OWNER in the coordinator's own session: with none, its
+// rows and its list heading say "you" (REVIEW 1166 item 1).
+test('with no BURL_OWNER, the board says "waiting on you" and WAITING ON YOU', async ($, on) => {
+  const clock = mock.clock(on, { now: 0 })
+  const notes = questions()
+  const burl = stubBurl(on, notes)
+  const lane = 5001
+  const files: Record<string, string> = {
+    [`${HOME}/.claude/sessions/${lane}.json`]: JSON.stringify({ pid: lane, procStart: '1', sessionId: 's5001', name: 'lane-x', status: 'idle', entrypoint: 'cli' }),
+    [`/proc/${lane}/stat`]: stat(lane, '1'),
+    [`/proc/${lane}/environ`]: 'ZELLIJ_PANE_ID=9\0',
+    [`${SEATS}/${lane}.json`]: JSON.stringify({
+      pid: lane,
+      procStart: '1',
+      sessionId: 's5001',
+      model: 'claude-opus-5-5',
+      binding: { noteId: 1131, title: 'TODO lane-x (2026-11-05)', lane: 'lane-x' },
+      worktree: null,
+      writtenAt: 0,
+      waits: [
+        { kind: 'question', id: 'w1', noteId: 1135, stableId: Q(1), title: 'Item 9b', noteTitle: REVIEW },
+        { kind: 'question', id: 'w2', noteId: 1135, stableId: Q(3), title: 'Item 10', noteTitle: REVIEW },
+      ],
+      waitsReadAt: 0,
+    }),
+  }
+  stubEngine(on, files, {})
+  await burl.hookWindow.within(() => $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true }))
+  await burl.hookWindow.within(() => $.command.run({ command: 'burl-fleet', args: '' } as never))
+  await clock.advance(3_000)
+  await clock.settle()
+  const board = await boardText($)
+  expect(board).toContain('  waiting on you (2)')
+  expect(board).toContain('WAITING ON YOU 2 across 1 lane')
+  expect(board.some(text => /paul/i.test(text))).toBe(false)
+})
+
+// The band and /burl-work read BURL_OWNER as the status line does.
+test('with no BURL_OWNER, the band and /burl-work say "waiting on you"', async ($, on) => {
+  await bound($, on, { env: {} })
+  await waitOn($, { question: `burl://note/1135#${Q(1)}` })
+
+  const band = await $.ui.mount({
+    plugin: 'burl',
+    surface: 'terminal',
+    component: 'AbovePrompt',
+    props: { hasSurvey: false, isWorking: false, maxRows: 8, bodyColumns: 112, scroll: { offset: 0, bodyRows: 7 }, view: {} },
+  })
+  expect((await band.find({ key: 'band-0' }))?.text).toEndWith('| waiting on you (1)')
+  await band.unmount()
+  const work = await $.ui.mount({
+    plugin: 'burl',
+    surface: 'terminal',
+    component: 'Pane',
+    requestId: 'burl-work',
+    props: { isFocused: false, bodyColumns: 51, placement: 'dock', scroll: { offset: 0, bodyRows: 24 }, view: {} },
+  } as never)
+  const texts = (await work.findAll({ type: 'Text' })).map(node => node.text ?? '')
+  await work.unmount()
+  expect(texts).toContain('waiting on you (1)')
+  expect(texts.some(text => /paul/i.test(text))).toBe(false)
+})

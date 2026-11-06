@@ -39,6 +39,8 @@ export type Board = {
   // By note id; a question the board has read as answered or gone is not
   // drawn, though the lane has not read it yet (slice S7).
   answers?: ReadonlyMap<number, AnswerReading>
+  // Who the waits are on, as waitOwnerOf reads it.
+  owner: string
 }
 
 // Pads to `width`, or cuts to it with `~` as the last cell, as the frames do.
@@ -139,6 +141,7 @@ function checkText(board: Board, slots: SlotReading, check: Holder, now: number)
 function slotLines(board: Board, width: number, now: number): Line[] {
   const reading = board.slots
   if (reading === null) return [clip([{ text: 'check: ? (cannot list ~/.claude/burl-slots)', tone: 'dim' }], width)]
+  if (reading.isAbsent === true) return []
   const free = reading.slots.flatMap(slot =>
     slot.holder === null && !reading.unreadable.includes(slot.lock) ? [Number(slot.lock.slice(4))] : [],
   )
@@ -203,7 +206,7 @@ function waitsOf(board: Board, row: FleetRow): Wait[] {
 function waitingLine(board: Board, row: FleetRow, indent: string): Line[] {
   const count = waitsOf(board, row).length
 
-  return count === 0 ? [] : [[{ text: `${indent}${waitingText(count)}`, tone: 'warn' }]]
+  return count === 0 ? [] : [[{ text: `${indent}${waitingText(count, board.owner)}`, tone: 'warn' }]]
 }
 
 // When a lane's waits were last read: by the lane, or by the board when it
@@ -229,13 +232,13 @@ function waitList(board: Board, rows: readonly FleetRow[], width: number, now: n
   const lines: Line[] = [[{ text: '-'.repeat(width), tone: 'dim' }]]
   if (total === 0) {
     lines.push(
-      clip([{ text: 'WAITING ON PAUL ', tone: 'head' }, { text: 'nothing', tone: 'text' }], width),
+      clip([{ text: `WAITING ON ${board.owner.toUpperCase()} `, tone: 'head' }, { text: 'nothing', tone: 'text' }], width),
       clip([{ text: 'No lane has bound a wait.', tone: 'dim' }], width),
     )
     return lines
   }
   lines.push(
-    clip([{ text: 'WAITING ON PAUL ', tone: 'head' }, { text: `${total} across ${plural(waiting.length, 'lane', 'lanes')}`, tone: 'text' }], width),
+    clip([{ text: `WAITING ON ${board.owner.toUpperCase()} `, tone: 'head' }, { text: `${total} across ${plural(waiting.length, 'lane', 'lanes')}`, tone: 'text' }], width),
   )
   for (const { row, waits } of waiting) {
     const name = row.seat?.seat.binding?.lane ?? row.name ?? `pid ${row.pid}`

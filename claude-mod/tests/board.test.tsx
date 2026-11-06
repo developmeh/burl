@@ -4,6 +4,9 @@ import type { On } from 'claude-code'
 import { HookWindow } from './hook-window'
 
 const HOME = '/home/t'
+// Our fleet's launch environment: these specs are the fleet's behaviour,
+// which the published mod must keep byte for byte.
+const FLEET_ENV = { BURL_MCP_SERVER: 'burl-burl', BURL_OWNER: 'Paul' }
 const OWN = 4242
 
 const stat = (pid: number, start: string) =>
@@ -13,11 +16,20 @@ const stat = (pid: number, start: string) =>
 // two seats bound to notes 831 and 839.
 function stubFleet(
   on: On,
-  { canListSockets = true, deadSockets = [] as number[], slots = {} as Record<string, string> } = {},
+  {
+    canListSockets = true,
+    deadSockets = [] as number[],
+    slots = {} as Record<string, string>,
+    slotsDir = `${HOME}/.claude/burl-slots` as string | null,
+    env = {} as Record<string, string>,
+  } = {},
 ) {
   const files: Record<string, string> = { '/proc/self/stat': stat(OWN, '1') }
   for (const pid of deadSockets) files[`/run/cc-socks/${pid}.sock`] = ''
-  for (const [lock, line] of Object.entries(slots)) files[`${HOME}/.claude/burl-slots/${lock}`] = line
+  for (const [lock, line] of Object.entries(slots)) files[`${slotsDir}/${lock}`] = line
+  // The folders that exist: the slots folder, unless `slotsDir` is null
+  // (a machine with no burl-buildslot.sh), and every file's own.
+  const folders = new Set(slotsDir === null ? [] : [slotsDir])
   const seats = [
     { pid: OWN, pane: '0', note: null },
     { pid: 5001, pane: '6', note: 831 },
@@ -47,7 +59,7 @@ function stubFleet(
       writtenAt: 0,
     })
   }
-  mock.env(on, { HOME })
+  mock.env(on, { HOME, ...FLEET_ENV, ...env })
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('tool.register', () => ({ value: { tool: 'mcp__burl__bind_todo' } }))
   on('command.register', (_, e) => ({ value: { command: e.name } }))
@@ -62,6 +74,9 @@ function stubFleet(
         .map(path => ({ name: path.slice(e.path.length + 1), kind: 'file', size: 1, mtimeMs: 0, isLink: false })),
     }
   })
+  on('fs.exists', (_, e) => ({
+    value: folders.has(e.path) || Object.keys(files).some(path => path === e.path || path.startsWith(`${e.path}/`)),
+  }))
   on('fs.read', (_, e) => {
     const text = files[e.path]
     if (text !== undefined) return { value: text }
@@ -222,4 +237,35 @@ test('a check from a bound seat\'s worktree shows on the board, and clears when 
   const after = await boardText($)
   expect(after).toContain('check: free | slots 1,4 free')
   expect(after.some(text => (text ?? '').includes('CHECK'))).toBe(false)
+})
+
+// REVIEW 1166 item 5: someone with no burl-buildslot.sh has no slots folder,
+// and their board draws no slot line, rather than one that reads as broken.
+test('with no slots folder the board has no slot line at all', async ($, on) => {
+  await opened($, on, { slotsDir: null })
+
+  const texts = await boardText($)
+  expect(texts.some(text => (text ?? '').startsWith('check:'))).toBe(false)
+  expect(texts.some(text => (text ?? '').includes('burl-slots'))).toBe(false)
+})
+
+// The control: the same fleet with the folder there, and nothing in it.
+test('with an empty slots folder the board says the check is free', async ($, on) => {
+  await opened($, on)
+
+  expect(await boardText($)).toContain('check: free')
+})
+
+test('BURL_MOD_SLOTS_DIR moves the folder the board reads', async ($, on) => {
+  const line = `check 9100 in ${HOME}/repos/burl-lane-831 at ${new Date(0).toISOString().slice(0, 19)}+00:00: sleep 90`
+  const { clock, files } = await opened($, on, {
+    slotsDir: '/srv/slots',
+    slots: { check: line },
+    env: { BURL_MOD_SLOTS_DIR: '/srv/slots' },
+  })
+  files['/proc/9100/cmdline'] = `bash\0${HOME}/.claude/burl-buildslot.sh\0sleep\x0090\0`
+  await clock.advance(5_000)
+  await clock.settle()
+
+  expect((await boardText($)).some(text => (text ?? '').startsWith('check: seat-5001 0:05'))).toBe(true)
 })

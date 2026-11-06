@@ -1,7 +1,7 @@
 import { describe, expect, mock, test } from 'claude-code/testing'
 import type { On } from 'claude-code'
 
-import { DEFAULT_SERVER, isOwnTool, onAnyServer, READS, toolOf, WRITES } from '../hooks/call'
+import { isOwnTool, PLUGIN_SERVER, onAnyServer, READS, toolOf, WRITES } from '../hooks/call'
 
 // A seat with BURL_MCP_SERVER set as `env` says, and a burl-mcp that answers
 // every call for one todo note, 50, recording which server each call named.
@@ -48,29 +48,29 @@ function seat(on: On, env: Record<string, string>, unreachable?: string) {
 const servers = (sent: { server: string }[]) => [...new Set(sent.map(call => call.server))]
 
 describe('the server the mod calls', () => {
-  test('is burl-burl when BURL_MCP_SERVER is unset', async ($, on) => {
+  test("is the mod's own notebook server when BURL_MCP_SERVER is unset", async ($, on) => {
     const { sent } = seat(on, {})
 
     const bound = await $.tool.call({ tool: 'mcp__burl__bind_todo', note: 50 })
 
     expect(String(bound.result)).toContain('Bound to note 50')
-    expect(servers(sent)).toEqual(['burl-burl'])
+    expect(servers(sent)).toEqual([PLUGIN_SERVER])
   })
 
-  test('is burl-burl when BURL_MCP_SERVER is empty', async ($, on) => {
+  test("is the mod's own notebook server when BURL_MCP_SERVER is empty", async ($, on) => {
     const { sent } = seat(on, { BURL_MCP_SERVER: '' })
 
     await $.tool.call({ tool: 'mcp__burl__bind_todo', note: 50 })
 
-    expect(servers(sent)).toEqual(['burl-burl'])
+    expect(servers(sent)).toEqual([PLUGIN_SERVER])
   })
 
-  test('is burl-burl when BURL_MCP_SERVER is only whitespace', async ($, on) => {
+  test("is the mod's own notebook server when BURL_MCP_SERVER is only whitespace", async ($, on) => {
     const { sent } = seat(on, { BURL_MCP_SERVER: ' \t\n' })
 
     await $.tool.call({ tool: 'mcp__burl__bind_todo', note: 50 })
 
-    expect(servers(sent)).toEqual(['burl-burl'])
+    expect(servers(sent)).toEqual([PLUGIN_SERVER])
   })
 
   // As `$(cat file)` or a stray space in a shell line would give it.
@@ -144,7 +144,6 @@ test("a model-origin read on the configured server is not the mod's to allow", a
 // 2.1.312), so the names that check allows are proved on isOwnTool.
 describe('every tool name', () => {
   test('is derived from the server, for the reads the mod allows and the writes it follows', () => {
-    expect(DEFAULT_SERVER).toBe('burl-burl')
     expect(READS.map(tool => toolOf('burl-aperture', tool))).toEqual([
       'mcp__burl-aperture__burl_tree',
       'mcp__burl-aperture__burl_task_list',
@@ -178,4 +177,37 @@ describe('every tool name', () => {
     expect(onAnyServer(READS).test('mcp__burl-burl__burl_tree_extra')).toBe(false)
     expect(onAnyServer(WRITES).test('mcp__burl-burl__burl_tree')).toBe(false)
   })
+})
+
+// The mod's own server is named `plugin:burl:notebook` in /mcp, and its tools
+// reach tool.check and tool.call as `mcp__plugin_burl_notebook__<tool>`: the
+// engine writes every character a tool name cannot hold as `_` (measured
+// 2026-11-06, Claude Code 2.1.312, with --allowedTools on a plugin server).
+describe("the mod's own server", () => {
+  test('is the one plugin.json lists, as /mcp names it', () => {
+    expect(PLUGIN_SERVER).toBe('plugin:burl:notebook')
+  })
+
+  test('has its tools named as the engine spells them', () => {
+    expect(toolOf(PLUGIN_SERVER, 'burl_tree')).toBe('mcp__plugin_burl_notebook__burl_tree')
+    expect(isOwnTool(PLUGIN_SERVER, 'mcp__plugin_burl_notebook__burl_task_complete', WRITES)).toBe(true)
+    expect(isOwnTool(PLUGIN_SERVER, 'mcp__burl-burl__burl_task_complete', WRITES)).toBe(false)
+    expect(onAnyServer(READS).test('mcp__plugin_burl_notebook__burl_tree')).toBe(true)
+  })
+
+  test('leaves a name with nothing to rewrite as it is', () => {
+    expect(toolOf('burl-burl', 'burl_tree')).toBe('mcp__burl-burl__burl_tree')
+    expect(toolOf('burl_aperture-2', 'burl_tree')).toBe('mcp__burl_aperture-2__burl_tree')
+  })
+})
+
+// Our fleet: every session runs with BURL_MCP_SERVER=burl-burl, and reads
+// burl.burl through that server exactly as before the mod found notebooks.
+test('a fleet seat reads through burl-burl and nothing else', async ($, on) => {
+  const { sent } = seat(on, { BURL_MCP_SERVER: 'burl-burl', BURL_OWNER: 'Paul' })
+
+  const bound = await $.tool.call({ tool: 'mcp__burl__bind_todo', note: 50 })
+
+  expect(String(bound.result)).toContain('Bound to note 50')
+  expect(servers(sent)).toEqual(['burl-burl'])
 })

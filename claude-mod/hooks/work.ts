@@ -44,9 +44,21 @@ export type WorkInput = {
   // What the lane is waiting on, drawn as work-waits.svg's section under
   // the todo lines; none, or left out, draws no section (slice S7).
   waits?: readonly Wait[]
+  // Who the waits are on, as waitOwnerOf reads it.
+  owner: string
+  // The notebook served, from the home folder, drawn dim under the header
+  // as work-notebook.svg does; null or left out for none (a fleet seat).
+  notebook?: string | null
 }
 
-export type UnboundInput = { name: string | null; pane: string | null }
+export type UnboundInput = {
+  name: string | null
+  pane: string | null
+  // Why no notebook is served and what to do, as work-none.svg and
+  // work-several.svg draw it, in place of the unbound rows; null or left
+  // out for the unbound rows.
+  unserved?: readonly (readonly [string, WorkTone])[] | null
+}
 
 const SEPARATOR = ' | '
 const FOOTER = 'counts re-read after each turn; age is since read'
@@ -97,6 +109,7 @@ export function workRows(input: WorkInput, cells: number): WorkRun[][] {
   const { count, lines, slice } = input
   const rule: WorkRun[] = [{ text: '-'.repeat(cells), tone: 'dim' }]
   const rows: WorkRun[][] = [fitRow(header(input.name, input.lane, input.pane), cells)]
+  if ((input.notebook ?? null) !== null) rows.push([{ text: cut(`notebook ${input.notebook}`, cells), tone: 'dim' }])
   const own = input.ownSlot ?? null
   if (own !== null) {
     rows.push([{ text: cut(slotText(own, input.now), cells), tone: 'warn' }])
@@ -140,23 +153,25 @@ export function workRows(input: WorkInput, cells: number): WorkRun[][] {
       for (const row of more) rows.push([{ text: `  ${row}`, tone: 'text' }])
     }
   }
-  rows.push(...waitSection(input.waits ?? [], cells), rule, [{ text: cut(FOOTER, cells), tone: 'dim' }])
+  rows.push(...waitSection(input.waits ?? [], cells, input.owner), rule, [{ text: cut(FOOTER, cells), tone: 'dim' }])
 
   return rows
 }
 
 // seat-notodo.svg: a seat with no todo note bound. The frame's line "or works
 // a TODO note with burl_task_*." is not drawn: only bind_todo binds a seat
-// (Paul, plan 836 S3 review item 1, "Drop the line").
+// (Paul, plan 836 S3 review item 1, "Drop the line"). Its last two lines
+// named the coordinator's brief and the support seat until REVIEW 1166
+// item 4 (Paul, 2026-11-06): one pane, right for anyone.
 export function unboundRows(input: UnboundInput, cells: number): WorkRun[][] {
-  const said: [string, WorkTone][] = [
+  const said: readonly (readonly [string, WorkTone])[] = input.unserved ?? [
     ['No todo note is bound to this session.', 'warn'],
     ['', 'dim'],
     ['It binds when its model calls the tool', 'text'],
     ['  bind_todo <note id>', 'lane'],
     ['', 'dim'],
-    ["The coordinator's brief names the note.", 'dim'],
-    ['A support seat has none, by design.', 'dim'],
+    ['Ask the model to call it with the id of a', 'dim'],
+    ['todo.txt note in your notebook.', 'dim'],
   ]
 
   return [

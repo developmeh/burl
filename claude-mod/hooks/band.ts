@@ -31,6 +31,8 @@ export type BandInput = {
   // How many waits the lane has bound; row 1 ends with them in amber, and
   // the slice gives up its room first (slice S7, band-waits.svg).
   waiting?: number
+  // Who the waits are on, as waitOwnerOf reads it.
+  owner: string
 }
 
 const BAR_CELLS = 6
@@ -123,7 +125,7 @@ export function bandRows(input: BandInput, cells: number): [Run[], Run[]] {
     { text: ` ${count.done}/${count.total}`, tone: 'text' },
     { text: ` ${age}`, tone: 'dim' },
   ]
-  if ((input.waiting ?? 0) > 0) tail.push({ text: ` | ${waitingText(input.waiting ?? 0)}`, tone: 'warn' })
+  if ((input.waiting ?? 0) > 0) tail.push({ text: ` | ${waitingText(input.waiting ?? 0, input.owner)}`, tone: 'warn' })
   const head: Run[] = [{ text: lane, tone: 'lane' }]
   if (slice !== null) {
     const room = cells - cellsOf(lane) - 3 - 1 - width(tail)

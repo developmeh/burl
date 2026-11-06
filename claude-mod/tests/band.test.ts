@@ -12,6 +12,7 @@ const SLICE = 'BUG 467 -- the image-scale spinner and its keyboard verbs step by
 const LINE =
   "Correct settings.cr's comment; real-display pass green; gates incl. burl-gl-primitives; full check; one commit with the #467 trailer; sha to burl-fb"
 const AT_831: BandInput = {
+  owner: 'Paul',
   lane: 'lane-467',
   slice: SLICE,
   count: { done: 3, total: 6, readAt: 0 },

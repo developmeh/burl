@@ -16,11 +16,11 @@ describe('statusText', () => {
   const count = { done: 1, total: 3, readAt: 60_000 }
 
   test('reads <lane> <done>/<total> <age>', () => {
-    expect(statusText('lane-scratch', count, 60_000 + 95_000, null)).toBe('lane-scratch 1/3 1m')
+    expect(statusText('lane-scratch', count, 60_000 + 95_000, null, 0, 'Paul')).toBe('lane-scratch 1/3 1m')
   })
 
   test('reads stale since the last good read while one is pending', () => {
-    expect(statusText('lane-scratch', count, 200_000, 70_000)).toBe(
+    expect(statusText('lane-scratch', count, 200_000, 70_000, 0, 'Paul')).toBe(
       `lane-scratch 1/3 stale since ${formatClock(60_000)}`,
     )
   })

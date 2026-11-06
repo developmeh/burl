@@ -10,7 +10,7 @@
     {
       "name": "burl",
       "source": "./claude-mod",
-      "description": "Shows a seat's bound burl todo note in the status line, and publishes the binding for the fleet board"
+      "description": "Binds a Claude Code session to a todo note in a burl notebook it finds by itself, and shows that note in the status line, a work pane and a fleet board"
     }
   ]
 }

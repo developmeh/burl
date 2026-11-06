@@ -42,6 +42,7 @@ const LINES = [
   { done: false, text: 'Hand the slices to burl-coordinator' },
 ]
 const SEAT: WorkInput = {
+  owner: 'Paul',
   name: 'lane-updatesframes',
   pane: '9',
   lane: 'lane-updatesframes',
@@ -106,17 +107,17 @@ describe('/burl-work with waits (work-waits.svg)', () => {
 
 describe('the status line and the band (status-waits.svg, band-waits.svg)', () => {
   test('the status line ends with the count of waits, and has none when nothing waits', () => {
-    expect(statusText('lane-updatesframes', SEAT.count, NOW, null, 3)).toBe('lane-updatesframes 4/6 2m | waiting on Paul (3)')
-    expect(statusText('lane-updatesframes', SEAT.count, NOW, null, 0)).toBe('lane-updatesframes 4/6 2m')
+    expect(statusText('lane-updatesframes', SEAT.count, NOW, null, 3, 'Paul')).toBe('lane-updatesframes 4/6 2m | waiting on Paul (3)')
+    expect(statusText('lane-updatesframes', SEAT.count, NOW, null, 0, 'Paul')).toBe('lane-updatesframes 4/6 2m')
   })
 
   test('a stale count still says what the lane is waiting on', () => {
-    expect(statusText('lane-x', SEAT.count, NOW, NOW - MIN, 1)).toMatch(/^lane-x 4\/6 stale since \d\d:\d\d:\d\d \| waiting on Paul \(1\)$/)
+    expect(statusText('lane-x', SEAT.count, NOW, NOW - MIN, 1, 'Paul')).toMatch(/^lane-x 4\/6 stale since \d\d:\d\d:\d\d \| waiting on Paul \(1\)$/)
   })
 
   test("the band's row 1 ends with it in amber, and the slice gives up the room", () => {
     const [first] = bandRows(
-      { lane: 'lane-updatesframes', slice: SEAT.slice!.title, count: SEAT.count!, next: 'x', now: NOW, staleSince: null, waiting: 3 },
+      { lane: 'lane-updatesframes', slice: SEAT.slice!.title, count: SEAT.count!, next: 'x', now: NOW, staleSince: null, waiting: 3, owner: 'Paul' },
       110,
     )
 
@@ -127,7 +128,7 @@ describe('the status line and the band (status-waits.svg, band-waits.svg)', () =
   })
 
   test('the band with nothing waiting is the band of today', () => {
-    const input = { lane: 'lane-x', slice: 'A slice', count: SEAT.count!, next: null, now: NOW, staleSince: null }
+    const input = { lane: 'lane-x', slice: 'A slice', count: SEAT.count!, next: null, now: NOW, staleSince: null, owner: 'Paul' }
 
     expect(bandRows({ ...input, waiting: 0 }, 110)).toEqual(bandRows(input, 110))
   })
@@ -244,6 +245,7 @@ function fleet(waitsOf: Record<string, Wait[]>, answers = new Map<number, { answ
     rows,
     ownPid: 2144930,
     readAt: NOW,
+    owner: 'Paul',
     staleSockets: 0,
     slots: FREE,
     home: '/home/t',
@@ -297,6 +299,12 @@ describe('/burl-fleet with waits', () => {
 
     expect(lines.slice(-3)).toEqual(['-'.repeat(52), 'WAITING ON PAUL nothing', 'No lane has bound a wait.'])
     expect(lines.filter(line => line.includes('waiting on Paul'))).toEqual([])
+  })
+
+  // REVIEW 1166 item 1: someone with no BURL_OWNER reads "you" in capitals.
+  test('names the owner it is given in the heading, with nothing waiting and with waits', () => {
+    expect(boardLines({ ...fleet({}), owner: 'you' }, 52, NOW).map(textOf)).toContain('WAITING ON YOU nothing')
+    expect(boardLines({ ...fleet(WAITING), owner: 'you' }, 52, NOW).map(textOf).some(line => line.startsWith('WAITING ON YOU 3 across'))).toBe(true)
   })
 
   test("the board's own read of an answered question drops it before the lane reads again", () => {
@@ -365,7 +373,7 @@ describe('after the break pass', () => {
       { ...(Q9B as Extract<Wait, { kind: 'question' }>), title: 'Item\n9b\twith \u001b[31mred\u001b[0m', noteTitle: 'REVIEW\r\nX\u0007' },
       { kind: 'text', id: 'w9', text: 'the\nMac\u009bupload' },
     ]
-    const rows = text(waitSection(raw, 51))
+    const rows = text(waitSection(raw, 51, 'Paul'))
 
     for (const row of rows) expect(row).not.toMatch(/[\u0000-\u001f\u007f-\u009f]/)
     expect(rows).toContain('? Item 9b with  [31mred [0m')

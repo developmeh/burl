@@ -17,6 +17,7 @@ const LINES = [
   { done: false, text: 'Combined run, fold this note, handoff' },
 ]
 const AT_831: WorkInput = {
+  owner: 'Paul',
   name: 'burl-p5-467',
   pane: '5',
   lane: 'lane-467',
@@ -120,7 +121,9 @@ describe('workRows', () => {
 describe('unboundRows', () => {
   // Less the frame's line about burl_task_*, which Paul ruled dropped (plan
   // 836, S3 review item 1): nothing but bind_todo binds a seat.
-  test('reads as seat-notodo.svg, without the burl_task_* line', () => {
+  // REVIEW 1166 item 4: the coordinator and support-seat lines are gone,
+  // for everyone, as work-stranger-unbound.svg draws it.
+  test('reads as work-stranger-unbound.svg, without the burl_task_* line', () => {
     expect(text(unboundRows({ name: 'burl-p0-support', pane: '0' }, 50))).toEqual([
       'burl-p0-support | pane 0',
       '',
@@ -129,8 +132,8 @@ describe('unboundRows', () => {
       'It binds when its model calls the tool',
       '  bind_todo <note id>',
       '',
-      "The coordinator's brief names the note.",
-      'A support seat has none, by design.',
+      'Ask the model to call it with the id of a',
+      'todo.txt note in your notebook.',
     ])
   })
 })
