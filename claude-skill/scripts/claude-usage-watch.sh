@@ -30,7 +30,7 @@ while [ $# -gt 0 ]; do
         --once)        MODE=once ;;
         --json)        MODE=json ;;
         -n|--interval) INTERVAL="$2"; shift ;;
-        -h|--help)     sed -n '2,17p' "$0" | sed 's/^# \?//'; exit 0 ;;
+        -h|--help)     sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
         *)             echo "unknown option: $1" >&2; exit 2 ;;
     esac
     shift
@@ -44,7 +44,7 @@ if [ -z "$JQ_BIN" ]; then
     done < <(nix build --no-link --print-out-paths nixpkgs#jq 2>/dev/null)
 fi
 if [ ! -x "$JQ_BIN" ]; then
-    echo "need jq (install it, or make 'nix build nixpkgs#jq' work)" >&2
+    echo "need jq: brew install jq (macOS), or your distribution's jq package" >&2
     exit 3
 fi
 jq_run() { "$JQ_BIN" "$@"; }
@@ -89,6 +89,12 @@ duration() {
     else                         printf '%dh%02dm' $(( s / 3600 )) $(( (s % 3600) / 60 ))
     fi
 }
+
+# A file's mtime and an epoch's clock time, GNU's spelling first, then
+# BSD's (macOS). GNU's -r reads a file and BSD's -c is not a format, so
+# each falls through to the other on the system it does not fit.
+mtime_of() { stat -c %Y "$1" 2>/dev/null || stat -f %m "$1"; }
+clock_of() { date -d "@$1" '+%H:%M:%S' 2>/dev/null || date -r "$1" '+%H:%M:%S' 2>/dev/null; }
 
 pane_width() {
     local w
@@ -159,7 +165,7 @@ header() {
         right="stale $(duration $(( $(date +%s) - at )))"
         [ "$remain" = "-" ] || right="$right - retry in $(duration "$remain")"
     else
-        right="$(date -d "@$at" '+%H:%M:%S' 2>/dev/null)"
+        right="$(clock_of "$at")"
         [ "$remain" = "-" ] || right="$right - next in $(duration "$remain")"
     fi
     pad=$(( width - ${#left} - ${#right} ))
@@ -182,7 +188,7 @@ case "$MODE" in
             header "$(date +%s)" - no ""
             render "$FETCH_JSON"
         elif [ -s "$CACHE" ]; then
-            header "$(stat -c %Y "$CACHE")" - yes "$FETCH_ERR"
+            header "$(mtime_of "$CACHE")" - yes "$FETCH_ERR"
             render "$(cat "$CACHE")"
             exit 1
         else
@@ -206,7 +212,7 @@ case "$MODE" in
                     fails=$(( fails + 1 )); err="$FETCH_ERR"; stale=yes
                     if [ -z "$bars" ] && [ -s "$CACHE" ]; then
                         bars="$(render "$(cat "$CACHE")")"
-                        got_at="$(stat -c %Y "$CACHE")"
+                        got_at="$(mtime_of "$CACHE")"
                     fi
                     # Back off so one 429 does not turn into a 429 loop.
                     nap=$(( INTERVAL * (1 << (fails < 4 ? fails : 4)) ))

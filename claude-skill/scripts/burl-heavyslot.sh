@@ -31,6 +31,9 @@ n=${BURL_HEAVY_SLOTS:-4}
 export MAGICK_THREAD_LIMIT=1
 dir=${XDG_RUNTIME_DIR:-/tmp}/burl-heavyslot
 mkdir -p "$dir"
+# Without flock no slot can be held, so nothing runs: refuse, and say how
+# to get it. macOS has none; Linux has it in util-linux.
+command -v flock >/dev/null 2>&1 || { echo "burl-heavyslot: needs flock, and there is none on PATH. On macOS: brew install flock. On Linux it is part of util-linux." >&2; exit 127; }
 while :; do
   for i in $(seq 1 "$n"); do
     exec 8>>"$dir/slot$i"

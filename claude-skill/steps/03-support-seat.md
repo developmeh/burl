@@ -11,8 +11,10 @@ rather than staff it from one.
 
 ## Launch it in tab 1
 
+From the main checkout:
+
 ```
-<skill>/scripts/fleet-launch.sh support <project>-support     # from the main checkout
+<skill>/scripts/fleet-launch.sh support <project>-support
 ```
 
 That opens it in tab id 0 beside you, with the mod and the server. Then

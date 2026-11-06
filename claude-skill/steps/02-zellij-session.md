@@ -10,7 +10,7 @@ for about a second, so a key they press lands in the wrong pane.
 
 ## The layout
 
-```
+```text
 Tab 1                                   lanes-1               lanes-2
 +------------------+------------------+  +---------+--------+  +---------+
 |                  | support          |  | lane-a  | lane-b |  | lane-c  |
@@ -45,12 +45,13 @@ zellij action focus-pane-id "$me"
 `claude-usage-watch.sh` polls the plan's usage through the token Claude
 Code already stores and draws bars; it needs `jq`.
 
-A lanes tab, and a session in it (`scripts/fleet-launch.sh` does all of
+A lanes tab, and a session in it, where `list-tabs` gives the new tab's
+TAB_ID (`scripts/fleet-launch.sh` does all of
 this, including choosing the tab):
 
 ```
 zellij action new-tab --no-focus -n lanes-<n> --cwd <repo>
-zellij action list-tabs                      # the new tab's TAB_ID
+zellij action list-tabs
 zellij action new-pane --tab-id <id> --no-focus -n <name> --cwd <repo> -- \
   env -u CLAUDECODE -u CLAUDE_CODE_SESSION_ID -u CLAUDE_CODE_MESSAGING_SOCKET ... \
   BURL_MCP_SERVER=<server> BURL_OWNER=<owner's name> claude -n <name> --permission-mode auto --plugin-dir <mod dir>

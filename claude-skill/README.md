@@ -9,23 +9,39 @@ reading; this file is for whoever installs or changes the skill.
 
 ## Install it
 
-From a checkout of burl:
+The skill installs from burl's git repository, with nix or without it.
 
-    nix run .#publish_skill
-
-Or from anywhere:
+With nix:
 
     nix run 'git+https://git.sr.ht/~ninjapanzer/burl#publish_skill'
 
-The skill is copied to `~/.local/share/burl/claude-skill`
-(`$XDG_DATA_HOME/burl/claude-skill` when that is set). Claude Code finds
+Without nix, clone the repository and let the bootstrap script install
+the skill:
+
+    git clone https://git.sr.ht/~ninjapanzer/burl
+    burl/claude-skill/scripts/bootstrap.sh --install-skill
+
+The script first checks for everything the fleet needs. When a piece is
+missing, it prints the line that installs that piece on your platform
+and installs nothing; [step 0](steps/00-install.md) lists the pieces.
+When everything is there, it installs the fleet scripts, copies the mod
+from the clone, builds the starter notebook with your installed burl,
+and installs the skill. The clone's mod and notebook format should match
+the burl you installed, so clone that release's tag:
+`git clone --branch v<version> https://git.sr.ht/~ninjapanzer/burl`.
+
+Both ways put the skill in `~/.local/share/burl/claude-skill`, or
+`~/Library/Application Support/burl/claude-skill` on macOS, or
+`$XDG_DATA_HOME/burl/claude-skill` when that is set. Claude Code finds
 it through a link at `~/.claude/skills/burl-fleet`, or under
-`$CLAUDE_CONFIG_DIR` when that is set. Running it again replaces the
-copy. It refuses, and changes nothing, when either path already holds
+`$CLAUDE_CONFIG_DIR` when that is set. Running either again replaces the
+copy, and either refuses, changing nothing, when one of those paths holds
 something it did not make.
 
-For claude.ai, the last lines it prints name a `burl-fleet.skill` file to
-upload. `nix build .#burl-fleet-skill-archive` builds the same file.
+From a checkout of burl, `nix run '.#publish_skill'` installs that
+checkout's skill. For claude.ai, the last lines `publish_skill` prints
+name a `burl-fleet.skill` file to upload, and
+`nix build '.#burl-fleet-skill-archive'` builds the same file.
 
 Once it is installed, ask a session to set up a fleet, or read
 `steps/00-install.md`.
@@ -49,7 +65,7 @@ burl's fleet starts with:
 
 ## Checking a change
 
-`just check mod` runs the skill's three checks with the mod's:
+`just check mod` runs the skill's six checks with the mod's:
 
 - `claude-skill`: the package and its archive build, `SKILL.md`'s
   frontmatter parses, every script passes `bash -n` and shellcheck, and
@@ -61,5 +77,15 @@ burl's fleet starts with:
   session without `BURL_MCP_SERVER`.
 - `claude-skill-publish`: `publish_skill` in a scratch home, including its
   refusals.
+- `claude-skill-nonix`: `scripts/bootstrap.sh --install-skill` from a
+  clone, on a PATH with no nix and bash 3.2. It also covers the refusals:
+  nothing is installed while a piece is missing, each platform gets its
+  own install line, and macOS uses its own data folder.
+- `claude-skill-bash32`: every script under bash 3.2, macOS's
+  `/bin/bash`, at each place that used to break or used a GNU-only form;
+  then a sweep for GNU-only forms left in any script.
+- `claude-skill-zsh`: every code line in this README and in `steps/`,
+  and every install line bootstrap prints, pasted into an interactive
+  zsh, with its default options and with `extendedglob`.
 
-All three are in `nix/claude-skill/flake-module.nix`.
+All six are in `nix/claude-skill/flake-module.nix`.

@@ -38,8 +38,11 @@ fi
 
 prompt_line() {
   # The prompt glyph is followed by a NO-BREAK SPACE (U+00A0), which tr's
-  # [:space:] does not strip: drop it explicitly.
-  dump | grep "^❯" | tail -1 | sed 's/^❯//; s/\xc2\xa0//g' | tr -d '[:space:]'
+  # [:space:] does not strip: drop it explicitly. Its bytes come from
+  # printf, because BSD sed reads `\xc2` as two letters.
+  local nbsp
+  nbsp=$(printf '\302\240')
+  dump | grep "^❯" | tail -1 | sed "s/^❯//; s/$nbsp//g" | tr -d '[:space:]'
 }
 
 first=${text:0:1}
