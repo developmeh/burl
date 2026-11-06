@@ -35,8 +35,8 @@ including the fixes its break pass finds.
 - **UI work builds exactly the approved frames.** A state nobody drew:
   stop and ask for a frame.
 - **Iterate cheaply** (targeted tests, lint, format), and run builds
-  through `~/.claude/burl-buildslot.sh`. Heavy processes (JVMs,
-  ImageMagick) go through `~/.claude/burl-heavyslot.sh`.
+  through `~/.claude/burl-buildslot.sh`. Heavy processes (a JVM, an image
+  tool, a browser) go through `~/.claude/burl-heavyslot.sh`.
 - **Tick your TODO lines as you commit**, and add the work you discover.
 - **Questions for the owner** go to the coordinator, or as a burl
   question in your plan's REVIEW note, followed by `wait_on` with its link.

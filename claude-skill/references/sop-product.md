@@ -87,21 +87,21 @@ The coordinator is the tech lead between the two and negotiates both.
   them in front of the owner: today's frame read from a real render, then
   every proposed state (default, toggled, empty, in-between), annotated
   with what each control does. Draw them as SVG files from real geometry
-  (a render, a layout manifest or the code, never recall) at a normal
-  desktop resolution.
+  (a screenshot or the layout code, never recall), at the size people use
+  the product.
 - A lane builds exactly what was drawn, and its brief cites the approved
   frames. A lane that finds a state nobody drew stops and asks for a
   frame. Asking in words about a layout makes the owner build the picture
   in their head, which is where the misreading happens.
 
-## Everyone else is offline
+## The project's own principles
 
-- **Design every interaction between people, machines or agents as
-  desynced.** An operation that involves another party is a record that
-  travels with any copy and takes effect whenever it arrives, in whatever
-  order. Nothing waits for the other party to be online, and nothing
-  depends on wall clocks agreeing. Every such plan writes the offline case
-  into its acceptance criteria.
+- **Each project's standing product principles go in its own Product
+  guidance, and every plan writes them into its acceptance criteria.**
+  burl's are local-first work, records that take effect whenever a copy
+  arrives, and nothing that depends on two machines' clocks agreeing;
+  another project has its own. Add them to the Product guidance in the
+  project's notebook.
 
 ## Plans, bugs and the roadmap
 

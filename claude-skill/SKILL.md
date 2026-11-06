@@ -99,7 +99,7 @@ scripts/
   fleet-launch.sh     start a lane, reviewer or support session in its pane
   fleet-end.sh        end a session by pid and close its pane
   burl-buildslot.sh   build and check slots (one check at a time)
-  burl-heavyslot.sh   a pool of 4 for JVMs, ImageMagick and the like
+  burl-heavyslot.sh   a pool of 4 for anything that runs a core per thread
   burl-diskwatch.sh   disk use per session; --mine before handovers
   zpane.sh            type /clear, /rename or /mcp into an empty prompt
   claude-usage-watch.sh  plan usage bars for a small pane

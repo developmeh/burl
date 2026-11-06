@@ -29,8 +29,9 @@ Once its socket appears (`ListAgents`), send one complete brief:
   a `complete:true` read;
 - the standing rules: detached verify worktrees removed after each merge,
   never commit to a lane branch, push or merge, no full check of its own,
-  heavy jobs through `burl-heavyslot.sh`, real-display work on a private
-  Xvfb only, copies of the notebook read-only and deleted after;
+  heavy jobs through `burl-heavyslot.sh`, real-input work on an instance
+  of its own (a private Xvfb, browser profile or pty), never the owner's,
+  copies of the notebook read-only and deleted after;
 - where everyone is working.
 
 ## Using it
