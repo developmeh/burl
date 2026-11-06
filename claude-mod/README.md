@@ -22,6 +22,10 @@ from. A pane beside the chat lists the lines themselves, and a fleet board
 lists every Claude Code session on the machine with the note each one is
 working.
 
+To run several sessions on one project with the mod, the way burl itself
+is built, install the burl-fleet skill too: `nix run .#publish_skill`
+(see `../claude-skill/README.md`). The skill ships this mod with it.
+
 ## Installing it
 
 Install burl first, as its README's Install section says. On Linux,

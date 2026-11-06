@@ -37,6 +37,8 @@ research.
 | `raylib-compose/` | UI-composition kit (surfaces, panels, actions) with a renderer adapter; specs run outside nix | Crystal |
 | `burl-otel/` | OpenTelemetry exporter sized for a desktop application | Crystal |
 | `hermes-memory-plugin/` | Memory provider that lets the Hermes assistant keep its cross-session memory in a notebook, through `burl-mcp` | Python |
+| [`claude-mod/`](claude-mod/README.md) | The burl mod for Claude Code: binds a session to a todo note, with a status line, a work pane and a fleet board; `nix run .#publish_mod` | TypeScript + shell |
+| [`claude-skill/`](claude-skill/README.md) | The burl-fleet skill for Claude Code: running several sessions on one project the way burl is built; packaged with `claude-mod/` and a starter notebook, `nix run .#publish_skill` | Markdown + shell |
 | [`db/`](db/README.md) | PostgreSQL 19 / SQL-PGQ / native-`libpglite` research; not the shipping path | C (Postgres fork) |
 | `pglite-embed/` | Research: embedded Postgres through PGlite's WASM build; superseded on performance | Crystal + [wasmer](https://wasmer.io/) |
 
@@ -152,8 +154,9 @@ paragraph cannot enforce; trust them over habit.
 `just check` builds only what your change touched. Nix keeps every
 check's result in the store, keyed by its inputs, so a check whose
 sources did not change is not run again: a change to `claude-mod/` alone
-rebuilds two checks, while one to `backend/src` also rebuilds every `ui/`
-check that links the backend. Before building, it prints how many
+rebuilds six checks (the mod's three, and the skill's three, because the
+skill ships the mod) and one to `claude-skill/` rebuilds three, while one
+to `backend/src` also rebuilds every `ui/` check that links the backend. Before building, it prints how many
 derivations each component would build, 0 for an untouched one. The
 components are ui, backend, mod, mutation, coverage, dist, repo, shards
 and plantuml, and

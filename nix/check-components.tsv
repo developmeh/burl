@@ -31,6 +31,9 @@ burl-discovery-netns	backend
 claude-mod	mod
 claude-mod-launcher	mod
 claude-mod-publish	mod
+claude-skill	mod
+claude-skill-bootstrap	mod
+claude-skill-publish	mod
 burl-mutation-selftest	mutation
 burl-mutation-entry-backend	mutation
 burl-mutation-entry-ui	mutation
