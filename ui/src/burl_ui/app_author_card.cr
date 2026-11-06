@@ -215,10 +215,12 @@ module Burl
       end
 
       # Amber is the remark ink, the one amber burl draws with; grey is
-      # `Palette.muted`, as a disabled row's.
+      # `Palette.muted`, as a disabled row's. Green is the changes view's
+      # one green, `Palette.seen_added`.
       private def author_card_ink(tone : AuthorCard::Tone) : Raylib::Color
         case tone
         in .ink?   then Palette.text
+        in .green? then Palette.seen_added
         in .amber? then Palette.remark
         in .grey?  then Palette.muted
         end

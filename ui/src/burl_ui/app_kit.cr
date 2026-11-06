@@ -184,6 +184,7 @@ module Burl
         in Mode::ImportPick   then kit_panel(HostPanel::Id::ImportPick)
         in Mode::SvgOffer     then kit_panel(HostPanel::Id::SvgOffer)
         in Mode::Tracing      then kit_panel(HostPanel::Id::Tracing)
+        in Mode::Identity     then kit_panel(HostPanel::Id::Identity)
         in Mode::FileMenu     then kit_panel(HostPanel::Id::FileMenu)
         in Mode::ContextMenu  then kit_panel(HostPanel::Id::ContextMenu)
         in Mode::ViewMenu     then kit_panel(HostPanel::Id::ViewMenu)
@@ -348,7 +349,7 @@ module Burl
         in .section_menu?, .view_menu? then KitLayer::AboveContext
         in .file_browser?              then KitLayer::AboveFooter
         in .icon_picker?, .settings?, .theme_editor?, .conflicts?, .merge_editor?,
-           .serve?, .merge_preview?, .import_pick?, .svg_offer?, .tracing?, .file_menu?, .context_menu?, .bind?, .bell?
+           .serve?, .merge_preview?, .import_pick?, .svg_offer?, .tracing?, .identity?, .file_menu?, .context_menu?, .bind?, .bell?
           KitLayer::Floating
         end
       end
@@ -472,6 +473,7 @@ module Burl
         in .import_pick?   then import_pick_bounds
         in .svg_offer?     then svg_offer_bounds
         in .tracing?       then tracing_panel_bounds
+        in .identity?      then identity_panel_bounds
         in .file_menu?     then popup_bounds(@file_menu)
         in .context_menu?  then popup_bounds(@context_menu)
         in .view_menu?     then popup_bounds(@view_menu)
@@ -496,6 +498,7 @@ module Burl
         in .import_pick?   then draw_import_pick
         in .svg_offer?     then draw_svg_offer
         in .tracing?       then draw_tracing_panel
+        in .identity?      then draw_identity_panel
         in .file_menu?     then draw_file_menu
         in .context_menu?  then draw_context_menu
         in .view_menu?     then draw_view_menu
@@ -520,6 +523,7 @@ module Burl
         in .import_pick?   then update_import_pick
         in .svg_offer?     then update_svg_offer
         in .tracing?       then update_tracing
+        in .identity?      then update_identity
         in .file_menu?     then update_file_menu
         in .context_menu?  then update_context_menu
         in .view_menu?     then update_view_menu

@@ -19,6 +19,17 @@ describe Burl::UI::AuthorCard do
     card(author(Burl::Attribution::Kind::You, "lenovo")).should eq({Burl::UI::AuthorCard::Tone::Ink, ["you . lenovo"]})
   end
 
+  # 1105's AC: "you . lenovo" in green once identity signs it.
+  it "reads your own write in green when its signature verifies" do
+    signed = Burl::Attribution::LineAuthor.new(Burl::Attribution::Kind::You, "lenovo", "lenovo", true, nil, "2026-11-06T10:00:00.000Z")
+    card(signed).should eq({Burl::UI::AuthorCard::Tone::Green, ["you . lenovo"]})
+  end
+
+  it "keeps another machine's signed write amber, since nothing here trusts its key yet" do
+    signed = Burl::Attribution::LineAuthor.new(Burl::Attribution::Kind::OtherHost, "pauls-mbp", "pauls-mbp", true, nil, "2026-11-06T10:00:00.000Z")
+    card(signed).should eq({Burl::UI::AuthorCard::Tone::Amber, ["pauls-mbp ?"]})
+  end
+
   it "reads an agent's name in amber with a ?" do
     card(author(Burl::Attribution::Kind::Agent, "burl-44")).should eq({Burl::UI::AuthorCard::Tone::Amber, ["burl-44 ?"]})
   end

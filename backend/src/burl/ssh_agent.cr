@@ -58,6 +58,12 @@ module Burl
     class Refused < Error
     end
 
+    # The agent did not answer within the deadline. A `Refused`, so every
+    # caller that already handles a refusal handles this, and one that
+    # can say more (burl-ui: a prompt may be waiting) rescues it first.
+    class Timeout < Refused
+    end
+
     # A key that is not Ed25519, refused before anything is sent.
     class NotEd25519 < Error
     end
@@ -157,6 +163,10 @@ module Burl
       # Why the last connection was closed, said to a client that cannot
       # open another.
       @poisoned_by = CUT_SHORT
+
+      # Each request's whole deadline; a caller with one deadline over
+      # several requests narrows it between them.
+      property timeout : Time::Span
 
       def initialize(io : IO, @timeout : Time::Span = TIMEOUT, @path : String? = nil)
         @io = io
@@ -313,7 +323,7 @@ module Burl
         {answer[0], Reader.new(answer + 1)}
       rescue IO::TimeoutError
         poison(CUT_SHORT)
-        raise Refused.new("ssh-agent did not answer within #{@timeout.total_seconds} s; is it waiting for a confirmation?")
+        raise Timeout.new("ssh-agent did not answer within #{@timeout.total_seconds} s; is it waiting for a confirmation?")
       rescue ex : IO::Error
         poison(CUT_SHORT)
         raise ProtocolError.new("ssh-agent closed the connection mid-answer (#{ex.message})")

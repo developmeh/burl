@@ -331,7 +331,7 @@ module Burl
           begin
             flush_body! if id == @body_note_id && @body_autosaver.dirty?
             @notes.set_icon(id, entry.value)
-          rescue Burl::WriteRefused | Burl::Database::CheckpointBusy
+          rescue ex : Burl::WriteRefused | Burl::Database::CheckpointBusy
             # Plan 285, note 400: a held lock refused the flush or the
             # icon, after step 0 may have installed. What stays is a
             # library shader no note wears yet, which is where
@@ -340,8 +340,8 @@ module Burl
             # install; the footer counts `waiting N s`. And it says so, as
             # every person's write does (plan 285, lane-busy2: probe P1
             # found it refused at once with the footer empty).
-            note_write_refused!
-            refuse_write!("change the icon")
+            note_write_refused!(ex)
+            refuse_write!("change the icon", cause: ex)
             @tail_autosaver.edited if installed
             return
           end

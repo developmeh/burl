@@ -464,14 +464,14 @@ module Burl
             @db.resolve_write_conflict!(block, Burl::WriteConflicts::Resolution::Theirs,
               version: version)
           end
-        rescue SQLite3::Exception
+        rescue ex : SQLite3::Exception
           # `#resolve_current!`'s split, and the top half of it: nothing
           # landed, the row is still unanswered, so the panel holds still
           # with the same versions on it and pressing again *is* the
           # retry. Saying so matters here for that method's reason -- a
           # button that silently does nothing is the worst answer to a
           # deliberate act.
-          refuse_write!("resolve")
+          refuse_write!("resolve", cause: ex)
           return
         end
         retract_refusal!("resolve")

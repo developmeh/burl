@@ -693,11 +693,11 @@ end
 # no statements at all. Not under `HoldLock`, which seeded the file before
 # taking its lock: a held pool would refuse the seed.
 Burl::UI::ScenarioSeed.apply!(initial_db) unless hold_lock
-# Plan 411, ID1-NAMES: every body write burl-ui makes names this machine,
-# through each `Notes` handle it opens, the editor's and the bypasses'. The
-# assignment sets the process's writer and hands it to the first handle; it
-# sits inside that call because this file is at its line limit (burl-shape).
-app = Burl::UI::App.new(Burl::Notes.new(initial_db.db, writer: Burl::Attribution.process = Burl::Attribution.person("ui")), initial_db)
+# Plan 411, ID1-NAMES and ID1-ROOT: every body write burl-ui makes names this
+# machine, and is signed once identity is on, through each `Notes` handle it
+# opens. `person!` sets the writer and identity; it sits inside the first
+# handle's call because this file is at its line limit (burl-shape).
+app = Burl::UI::App.new(Burl::Notes.new(initial_db.db, writer: Burl::Attribution.person!("ui")), initial_db)
 # The Serve panel's list asks the network only outside the render
 # harness: a golden cannot hold a network, so a scenario draws a fake.
 app.discovery_live = harness_run.nil?
@@ -1163,12 +1163,12 @@ run_scripted = ->(script : String) do
     # this is the last line rather than the handling. It raises before
     # anything is written, and says so in the footer.
     app.note_title_refused!
-  rescue Burl::WriteRefused | Burl::PathEmptyRefused | Burl::Database::CheckpointBusy
+  rescue ex : Burl::WriteRefused | Burl::PathEmptyRefused | Burl::Database::CheckpointBusy
     # Plan 285, note 400: the last line, not the handling (see the frame
     # loop's rescue below). A refused write no gesture named says
     # `could not make that change` (lane-busywrites), and the footer counts
     # `waiting N s` only while something is owed.
-    app.note_refused_write!
+    app.note_refused_write!(ex)
   end
   nil
 end
@@ -1385,14 +1385,14 @@ until app.leave_frame_loop?(Raylib.close_window?)
     # this is the last line rather than the handling. It raises before
     # anything is written, and says so in the footer.
     app.note_title_refused!
-  rescue Burl::WriteRefused | Burl::PathEmptyRefused | Burl::Database::CheckpointBusy
+  rescue ex : Burl::WriteRefused | Burl::PathEmptyRefused | Burl::Database::CheckpointBusy
     # Plan 285, note 400: the last line, not the handling (see the
     # paragraph above the loop). A refused write no gesture named says
     # `could not make that change` (lane-busywrites), and the footer counts
     # `waiting N s` only while something is owed.
     # `PathEmptyRefused` is the same refusal from a notebook moved away
     # (F4 on BUG note 666), and it is over once the file is back.
-    app.note_refused_write!
+    app.note_refused_write!(ex)
   end
 
   # #394. `App#start_serving!` is the first `spawn` this codebase has

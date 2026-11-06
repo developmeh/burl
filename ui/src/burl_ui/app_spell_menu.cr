@@ -306,8 +306,8 @@ module Burl
         begin
           @tail_autosaver.edited if @dictionary.learn(word)
           retract_refusal!("learn word")
-        rescue SQLite3::Exception
-          refuse_write!("learn word")
+        rescue ex : SQLite3::Exception
+          refuse_write!("learn word", cause: ex)
         end
       end
 

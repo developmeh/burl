@@ -38,6 +38,7 @@ module Burl
         Deleted
         FromHome
         Newer
+        Unsigned
       end
 
       # Overrides the folder, for a test that must not write under the
@@ -142,6 +143,11 @@ module Burl
             # read-only, as the footer says "written by a newer burl" for both.
             io << notebook << " was written by a newer burl, so burl opened it read-only "
             io << "and could not write this text to it. burl kept it here, and wrote it to no note.\n"
+          in Why::Unsigned
+            # Shown to Paul by burl-coordinator (plan 411, F2 residual).
+            io << notebook << ": burl was closed at " << now.to_s("%Y-%m-%d %H:%M:%S")
+            io << " while ssh-agent could not sign this text, so it was not written to it. "
+            io << "burl kept it here, and wrote it to no note.\n"
           in Why::Replaced
             io << notebook << " was replaced on disk by another file at "
             io << now.to_s("%Y-%m-%d %H:%M:%S") << ", before this text was written to it. "

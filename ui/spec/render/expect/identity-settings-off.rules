@@ -1,0 +1,8 @@
+# Plan 411 ID1-ROOT, j1-settings-identity-off: before anyone opts in. The
+# global row reads "Identity: off" with "set up...", and the file row under
+# "This file" reads "Identity: follows you" with "pin...". No identity.json.
+mode Settings
+identity global off
+identity file follows
+region_count panel.settings.identity_row 1
+region_count panel.settings.identity_pin_row 1

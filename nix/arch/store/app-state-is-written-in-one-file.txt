@@ -96,6 +96,7 @@
 @mode ui/src/burl_ui/app_find.cr multi-writer
 @mode ui/src/burl_ui/app_guidance.cr multi-writer
 @mode ui/src/burl_ui/app_icon_picker.cr multi-writer
+@mode ui/src/burl_ui/app_identity.cr multi-writer
 @mode ui/src/burl_ui/app_matrix.cr multi-writer
 @mode ui/src/burl_ui/app_merge_editor.cr multi-writer
 @mode ui/src/burl_ui/app_merge_preview.cr multi-writer
@@ -190,6 +191,7 @@
 @tasks_tags ui/src/burl_ui/app_tasks.cr multi-writer
 @theme_dropdown_open ui/src/burl_ui/app.cr multi-writer
 @theme_dropdown_open ui/src/burl_ui/app_actions_modes.cr multi-writer
+@theme_dropdown_open ui/src/burl_ui/app_identity.cr multi-writer
 @theme_dropdown_open ui/src/burl_ui/app_settings.cr multi-writer
 @theme_dropdown_open ui/src/burl_ui/app_theme_editor.cr multi-writer
 @theme_dropdown_open ui/src/burl_ui/app_tracing.cr multi-writer
@@ -211,6 +213,7 @@
 @virtual_rows ui/src/burl_ui/app_tasks.cr multi-writer
 @wrap_dropdown_open ui/src/burl_ui/app.cr multi-writer
 @wrap_dropdown_open ui/src/burl_ui/app_actions_modes.cr multi-writer
+@wrap_dropdown_open ui/src/burl_ui/app_identity.cr multi-writer
 @wrap_dropdown_open ui/src/burl_ui/app_settings.cr multi-writer
 @wrap_dropdown_open ui/src/burl_ui/app_theme_editor.cr multi-writer
 @wrap_dropdown_open ui/src/burl_ui/app_tracing.cr multi-writer

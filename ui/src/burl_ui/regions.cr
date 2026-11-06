@@ -346,6 +346,8 @@ module Burl
         panel.settings
         panel.settings.border
         panel.settings.changes_row
+        panel.settings.identity_row
+        panel.settings.identity_pin_row
         panel.theme_editor
         panel.theme_editor.border
         panel.theme_editor.hex_field
@@ -380,6 +382,10 @@ module Burl
         panel.tracing.field
         panel.tracing.caret
         panel.tracing.field_text
+        panel.identity
+        panel.identity.border
+        panel.identity.field
+        panel.identity.caret
         panel.bind
         panel.bind.border
         panel.bell

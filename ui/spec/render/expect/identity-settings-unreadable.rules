@@ -1,0 +1,9 @@
+# burl-support's F3, ruled by burl-coordinator: an identity.json this build
+# cannot read (a newer burl's shape) is identity off, says why in Settings
+# ("Identity: unreadable", still with "set up..."), and is never written
+# over until the walkthrough moves it aside.
+mode Settings
+identity global off
+identity unreadable yes
+identity file follows
+region_count panel.settings.identity_row 1

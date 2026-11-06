@@ -378,8 +378,8 @@ module Burl
         rescue ex : Burl::Conflicts::Refused
           @conflict_refusal = {conflict.id, ex.reason}
           return
-        rescue SQLite3::Exception | Burl::Conflicts::Error
-          refuse_write!("resolve")
+        rescue ex : SQLite3::Exception | Burl::Conflicts::Error
+          refuse_write!("resolve", cause: ex)
           return
         end
         retract_refusal!("resolve")

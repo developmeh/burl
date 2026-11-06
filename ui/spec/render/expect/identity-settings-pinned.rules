@@ -1,0 +1,8 @@
+# Plan 411 ID1-ROOT: this file pinned on this machine, the global choice
+# off. The pin lives in identity.json keyed by the file's path, never in
+# the .burl (Paul, REVIEW 1097 item 1), so the file row reads
+# "Identity: pinned" with "unpin" and the global row stays off.
+mode Settings
+identity global off
+identity file pinned
+region_count panel.settings.identity_pin_row 1

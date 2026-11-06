@@ -72,9 +72,9 @@ elsif refusal = trace_resolved.refusal
   STDERR.puts "burl-backend: tracing not enabled: #{refusal}"
 end
 
-# Plan 411, ID1-NAMES: process state, for this header's reason, so it is
-# set here and not in `.run`.
-Burl::Attribution.process = Burl::Attribution.person("cli")
+# Plan 411, ID1-NAMES and ID1-ROOT: process state, for this header's reason,
+# so it is set here and not in `.run`.
+Burl::Attribution.person!("cli")
 
 status = Burl::CLI.run(ARGV)
 

@@ -53,6 +53,8 @@ module Burl
             # Beside it, because the three keys it reports live in
             # `settings.json` beside `font_size` (ADR-0044 §4).
             manifest_tracing(j)
+            # Plan 411 ID1-ROOT: the two identity rows and the walkthrough.
+            manifest_identity(j)
             manifest_find_and_tasks(j)
             manifest_search(j)
             manifest_pickers(j)

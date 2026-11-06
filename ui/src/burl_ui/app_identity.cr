@@ -1,0 +1,468 @@
+require "raylib-cr/raygui"
+require "raylib-widgets/line_edit"
+require "./app"
+require "./footer"
+require "./app_identity_draw"
+
+module Burl
+  module UI
+    # Turning identity on (plan 411, SLICE ID1-ROOT, note 1105): the two
+    # Settings rows and the walkthrough they open, drawn to REVIEW 1097's
+    # j1 frames as REVIEW 1163 redrew them. The walkthrough sits in the
+    # Serve dialog's place and style, and its steps are: which key (1), put
+    # it in ssh-agent (only when the agent does not hold a key burl just
+    # made), and the name and scope (last).
+    #
+    # **Nothing here reads `~/.ssh` until the walkthrough opens.** The rows
+    # read identity.json only; `Burl::Identity.local_keys` runs on the way
+    # into step 1 and nowhere else (`identity_spec` watches the opens).
+    #
+    # The private half never passes through burl: a new key is written by
+    # ssh-keygen and added by ssh-add, which read it themselves.
+    class App
+      IDENTITY_TITLE_H  =  26
+      IDENTITY_PAD      =  10
+      IDENTITY_LINE_H   =  18
+      IDENTITY_OPTION_H =  46
+      IDENTITY_FIELD_H  =  24
+      IDENTITY_BUTTON_H =  28
+      IDENTITY_BUTTON_W = 100
+      IDENTITY_RADIO_R  =   7
+
+      # `Burl::Attribution.identity` in the app, or a store of its own when
+      # the binary set none (a spec building an `App` directly): every
+      # read here goes through one, so a row and a write never disagree.
+      private def identity_store : Burl::Identity::Store
+        Burl::Attribution.identity ||= Burl::Identity::Store.new
+      end
+
+      # Every change to identity.json from here. An identity.json this build
+      # could not read is moved aside first, never written over, and the
+      # footer says where it went (F3).
+      private def identity_update!(&block : Burl::Identity::Config -> _) : Nil
+        # Turning identity off or on, or changing its key, ends a pause on
+        # the old key's agent (burl-fable item 3).
+        clear_sign_refusal!
+        moved = identity_store.update!(&block) || return
+        say_status!("#{Burl::Identity::FILE} could not be read; kept as #{tilde(moved)}")
+      end
+
+      # The identity.json this build could not read, or nil (F3).
+      def identity_unreadable : String?
+        identity_store.config.unreadable
+      end
+
+      def identity_global : Burl::Identity::Root?
+        identity_store.config.global
+      end
+
+      def identity_pinned? : Bool
+        identity_store.config.pinned?(@db.path)
+      end
+
+      # One option of step 1: a key to make, a key that is there, or the
+      # way back out once identity is on.
+      record IdentityOption, kind : Symbol, label : String, sub : String, key : Burl::Identity::LocalKey? = nil
+
+      @identity_step : String = "key"
+      @identity_for_file : Bool = false
+      @identity_keys : Burl::Identity::LocalKeys = Burl::Identity::LocalKeys.new([] of Burl::Identity::LocalKey, 0)
+      @identity_choice : Int32 = 0
+      @identity_pass_field : RaylibWidgets::LineEdit = RaylibWidgets::LineEdit.new
+      @identity_name_field : RaylibWidgets::LineEdit = RaylibWidgets::LineEdit.new
+      @identity_scope_file : Bool = false
+      @identity_root : Burl::Identity::Root? = nil
+      # The passphrase a key made here was given, kept only until it is
+      # handed to ssh-add on the agent step, then cleared.
+      @identity_made_pass : String = ""
+      @identity_made : Bool = false
+      @identity_error : String? = nil
+
+      # The Serve dialog's place (j1 frames: "in the Serve dialog's place
+      # and style"), read from the one source rather than copied.
+      def identity_panel_bounds : Tuple(Int32, Int32, Int32, Int32)
+        serve_panel_bounds
+      end
+
+      private def in_identity_panel?(px : Int32, py : Int32) : Bool
+        x, y, w, h = identity_panel_bounds
+        px >= x && px < x + w && py >= y && py < y + h
+      end
+
+      # ------------------------------------------------ the walkthrough
+
+      # The door: "set up..." or "change..." (`for_file` false) and
+      # "pin..." (true). Reads `~/.ssh` and asks the agent which keys it
+      # holds, here and only here.
+      def open_identity_panel!(for_file : Bool) : Nil
+        @wrap_dropdown_open = false
+        @theme_dropdown_open = false
+        @settings_menu.close
+        @mode = Mode::Identity
+        arm_identity_press!
+        @identity_for_file = for_file
+        @identity_step = "key"
+        @identity_error = nil
+        @identity_root = nil
+        @identity_made = false
+        @identity_made_pass = ""
+        @identity_pass_field.set("")
+        @identity_scope_file = for_file
+        @identity_agent_silent = false
+        held = identity_held_keys
+        @identity_keys = Burl::Identity.local_keys(Burl::Identity.ssh_dir, held, Burl::Attribution.host)
+        current = identity_current
+        @identity_choice = identity_options.index { |o| o.key.try(&.root.fingerprint) == current.try(&.fingerprint) } || 0
+      end
+
+      # What this door changes: the file's pin from "pin...", else the
+      # global choice.
+      private def identity_current : Burl::Identity::Root?
+        config = identity_store.config
+        @identity_for_file ? config.pins[Burl::Identity.file_key(@db.path)]? : config.global
+      end
+
+      # Step 1's options, in the order j1-walkthrough-key draws them: the
+      # new burl key first while there is none, then each Ed25519 key in
+      # `~/.ssh`, then the way back out once identity is on.
+      def identity_options : Array(IdentityOption)
+        options = [] of IdentityOption
+        unless @identity_keys.ed25519.any? { |k| File.basename(k.root.key_path) == Burl::Identity::BURL_KEY }
+          options << IdentityOption.new(:make, "Make a new key for burl",
+            "writes ~/.ssh/#{Burl::Identity::BURL_KEY}, used for nothing else")
+        end
+        current = identity_current
+        @identity_keys.ed25519.each do |local|
+          in_use = current.try(&.fingerprint) == local.root.fingerprint
+          sub = if @identity_agent_silent
+                  "ssh-agent did not answer: burl cannot tell whether it holds this key"
+                elsif local.in_agent
+                  "in ssh-agent"
+                else
+                  "not in ssh-agent: burl will ask you to run ssh-add"
+                end
+          sub += " - in use" if in_use
+          options << IdentityOption.new(:key, "#{tilde(local.root.key_path)}   #{short_fingerprint(local.root.fingerprint)}", sub, local)
+        end
+        options << IdentityOption.new(:import, "Import a key file...", "an Ed25519 SSH key from elsewhere")
+        if current
+          options << (@identity_for_file ? IdentityOption.new(:off, "Follow the global choice", "this file signs as every other file does") : IdentityOption.new(:off, "Turn identity off", "writes are named by the hostname again, unsigned"))
+        end
+        options
+      end
+
+      private def tilde(path : String) : String
+        home = Path.home.to_s
+        path.starts_with?("#{home}/") ? "~#{path[home.size..]}" : path
+      end
+
+      # `SHA256:Qm9u...7Hk`, as the frames draw it: enough to recognise,
+      # short enough for a row.
+      def short_fingerprint(fingerprint : String) : String
+        return fingerprint if fingerprint.size <= 18
+        "#{fingerprint[0, 11]}...#{fingerprint[-3..]}"
+      end
+
+      def identity_choose_next! : Nil
+        n = identity_options.size
+        @identity_choice = (@identity_choice + 1) % n if n > 0
+        @identity_error = nil
+      end
+
+      def identity_choose_prev! : Nil
+        n = identity_options.size
+        @identity_choice = (@identity_choice - 1) % n if n > 0
+        @identity_error = nil
+      end
+
+      def identity_toggle_scope! : Nil
+        @identity_scope_file = !@identity_scope_file
+      end
+
+      # Next on step 1, Add on the agent step, Turn on on the last: the
+      # one verb the right-hand button runs, whichever step is showing.
+      def identity_next! : Nil
+        @identity_error = nil
+        case @identity_step
+        when "key"   then identity_take_key!
+        when "agent" then identity_add_to_agent!
+        when "name"  then identity_turn_on!
+        end
+      end
+
+      def identity_back! : Nil
+        @identity_error = nil
+        case @identity_step
+        when "agent" then @identity_step = "key"
+        when "name"  then @identity_step = @identity_made && !identity_agent_holds?(@identity_root) ? "agent" : "key"
+        end
+      end
+
+      private def identity_take_key! : Nil
+        option = identity_options[@identity_choice]? || return
+        case option.kind
+        when :off
+          identity_update! do |config|
+            @identity_for_file ? config.unpin!(@db.path) : (config.global = nil)
+          end
+          close_identity_panel!
+        when :make
+          pass = @identity_pass_field.text
+          begin
+            root = Burl::Identity.make_key!(Burl::Identity.ssh_dir, pass, Burl::Attribution.host,
+              "burl@#{Burl::Attribution.host}")
+          rescue ex : Burl::Identity::KeygenFailed
+            @identity_error = ex.message
+            return
+          end
+          @identity_pass_field.set("")
+          @identity_made_pass = pass
+          @identity_made = true
+          identity_to_root!(root)
+          # A key made a moment ago is in no agent yet, unless the agent
+          # read ~/.ssh since (GNOME's reads it only when it starts,
+          # measured on a throwaway agent): so the agent step, once.
+          @identity_step = identity_agent_holds?(root) ? "name" : "agent"
+        when :import
+          open_file_browser!(BrowsePurpose::IdentityKey, Dir.exists?(Burl::Identity.ssh_dir) ? Burl::Identity.ssh_dir : Path.home.to_s)
+        when :key
+          local = option.key.not_nil!
+          identity_to_root!(local.root)
+          # A key that was already there and is not in the agent is
+          # allowed: burl does not know its passphrase, so the first save
+          # that needs it refuses and says to run ssh-add (Q3).
+          @identity_step = "name"
+        end
+      end
+
+      # The file browser's pick for "Import a key file...": a private key
+      # with its `.pub` beside it, or the `.pub` itself. Used where it is
+      # (REVIEW 1163 item 8); burl reads only the public half. Returns why
+      # it cannot be used, or nil once the walkthrough is on its last step.
+      def identity_take_key_file!(path : String) : String?
+        pub = path.ends_with?(".pub") ? path : "#{path}.pub"
+        unless File.file?(pub)
+          return "#{File.basename(path)} has no #{File.basename(pub)} beside it; run ssh-keygen -y -f #{path} > #{pub}"
+        end
+        root = Burl::Identity::Root.from_pub(pub, Burl::Attribution.host)
+        return "#{File.basename(pub)} is not an Ed25519 key: burl signs with Ed25519 only" unless root
+        identity_to_root!(root)
+        @identity_step = "name"
+        @mode = Mode::Identity
+        nil
+      end
+
+      private def identity_to_root!(root : Burl::Identity::Root) : Nil
+        @identity_root = root
+        @identity_name_field.set(identity_current.try(&.name) || root.name)
+      end
+
+      private def identity_agent_holds?(root : Burl::Identity::Root?) : Bool
+        return false unless root
+        identity_held_keys.includes?(root.public_key)
+      end
+
+      # Whether the last list of the agent's keys went unanswered.
+      @identity_agent_silent = false
+
+      # The agent's keys, asked within UI_LIST_TIMEOUT (burl-fable item 2).
+      # Once a list has gone unanswered the walkthrough does not ask again
+      # until it is opened again, so each step costs no second wait.
+      private def identity_held_keys : Array(Bytes)
+        return [] of Bytes if @identity_agent_silent
+        keys = Burl::Identity.held_keys?(identity_store.agent_socket, Burl::Identity::UI_LIST_TIMEOUT)
+        @identity_agent_silent = keys.nil?
+        keys || [] of Bytes
+      end
+
+      private def identity_add_to_agent! : Nil
+        root = @identity_root || return
+        if message = Burl::Identity.add_to_agent!(root.key_path, @identity_made_pass, identity_store.agent_socket)
+          @identity_error = message.empty? ? "ssh-add could not add #{tilde(root.key_path)}" : message
+          return
+        end
+        @identity_made_pass = ""
+        @identity_step = "name"
+      end
+
+      private def identity_turn_on! : Nil
+        chosen = @identity_root || return
+        name = @identity_name_field.text.strip
+        name = Burl::Attribution.host if name.empty?
+        root = Burl::Identity::Root.new(chosen.fingerprint, chosen.public_key, name, chosen.key_path)
+        identity_update! do |config|
+          @identity_scope_file ? config.pin!(@db.path, root) : (config.global = root)
+        end
+        close_identity_panel!
+      end
+
+      def identity_unpin! : Nil
+        identity_update! { |config| config.unpin!(@db.path) }
+      end
+
+      # Back to the Settings panel the walkthrough was opened from, which
+      # now shows the row it changed.
+      private def close_identity_panel! : Nil
+        @identity_made_pass = ""
+        @identity_pass_field.set("")
+        @mode = Mode::Settings
+      end
+
+      def identity_focused_field : RaylibWidgets::LineEdit?
+        case @identity_step
+        when "key"
+          identity_options[@identity_choice]?.try(&.kind) == :make ? @identity_pass_field : nil
+        when "name" then @identity_name_field
+        end
+      end
+
+      def identity_type_char(ch : Char) : Nil
+        identity_focused_field.try &.insert_char(ch)
+      end
+
+      private def update_identity : Nil
+        if Raylib::KeyboardKey::Escape.pressed?
+          @actions["escape"].call
+          return
+        end
+        if @accel_down.call
+          update_text_field_accel
+        else
+          @actions["identity-choose-next"].call if Raylib::KeyboardKey::Down.pressed?
+          @actions["identity-choose-prev"].call if Raylib::KeyboardKey::Up.pressed?
+          @actions["identity-next"].call if Raylib::KeyboardKey::Enter.pressed?
+          update_text_field_keys
+          while (ch = Raylib.get_char_pressed) > 0
+            identity_type_char(ch.chr)
+          end
+        end
+        return unless Raylib::MouseButton::Left.pressed?
+        mx, my = Raylib.get_mouse_x, Raylib.get_mouse_y
+        if i = @identity_option_rects.index { |r| identity_hit?(r, mx, my) }
+          @identity_choice = i
+          @identity_error = nil
+          return
+        end
+        if i = @identity_scope_rects.index { |r| identity_hit?(r, mx, my) }
+          @identity_scope_file = i == 1
+          return
+        end
+        return if in_identity_panel?(mx, my)
+        @actions["escape"].call
+      end
+
+      private def identity_hit?(r : Tuple(Int32, Int32, Int32, Int32), px : Int32, py : Int32) : Bool
+        px >= r[0] && px < r[0] + r[2] && py >= r[1] && py < r[1] + r[3]
+      end
+
+      # ------------------------------------------------ a save it refused
+
+      # The standing refusal to sign, while it lasts: set from a refused
+      # write's own exception, never from a refusal for another reason
+      # (another program writing), and ended only by a write that goes
+      # through, Ctrl+S, or an identity change (burl-fable item 1).
+      @sign_refused : Burl::Identity::SignRefused? = nil
+
+      # The one place a refusal to sign is read, from the exception that
+      # carries it (burl-fable item 1: a global mailbox, read twice, lost the
+      # pause). True when `cause` was one; any other refusal changes nothing.
+      private def note_sign_refusal!(cause : Exception?) : Bool
+        return false unless cause.is_a?(Burl::Identity::SignRefused)
+        @sign_refused = cause
+        true
+      end
+
+      # A write went through, so the refusal it described is over. Called
+      # where the refused-write count resets, so this file stays its writer.
+      private def clear_sign_refusal! : Nil
+        @sign_refused = nil
+      end
+
+      # After an agent that did not answer, the autosave stops asking it
+      # until the next Ctrl+S, which signs whatever this says: one freeze
+      # per save the person asked for, never a repeating one (F2,
+      # burl-coordinator). A write that goes through clears it.
+      def identity_agent_silent? : Bool
+        @identity_agent_silent
+      end
+
+      def sign_paused? : Bool
+        @sign_refused.is_a?(Burl::Identity::AgentSilent)
+      end
+
+      # Every flush but Ctrl+S's, while paused: refused before the agent
+      # is asked, as the silent agent refused, so each caller keeps the
+      # text as it does after any refused flush -- the editor stays open
+      # with it (the held body), and a quit keeps it in the recovered
+      # folder (F2 residual, burl-coordinator). Nothing to write, nothing
+      # refused.
+      private def refuse_while_sign_paused! : Nil
+        refused = @sign_refused
+        return unless refused.is_a?(Burl::Identity::AgentSilent)
+        return unless @body_autosaver.dirty? || body_differs_from_base?
+        again = Burl::Identity::AgentSilent.new(refused.message || "ssh-agent did not answer")
+        raise again
+      end
+
+      private def sign_refusal_line(refusal : Burl::Identity::SignRefused) : String?
+        case refusal
+        when Burl::Identity::KeyNotInAgent then Footer.key_not_in_agent(tilde(refusal.key_path))
+        when Burl::Identity::NoAgent       then Footer.no_agent(tilde(refusal.key_path))
+        when Burl::Identity::AgentSilent   then Footer::AGENT_SILENT
+        end
+      end
+
+      # The footer's line while the autosave is being refused for want of a
+      # signature (j1-save-refused mark 1). It lasts as long as the refusal:
+      # the next write that goes through clears it, by itself.
+      def sign_refusal_text : String?
+        @sign_refused.try { |refusal| sign_refusal_line(refusal) }
+      end
+
+      # The save slot's "not saved" (j1-save-refused mark 2), for every
+      # refusal to sign, the ones whose reason stays on stderr included.
+      def sign_refused? : Bool
+        !@sign_refused.nil?
+      end
+
+      # What a rule reads (`identity <key> <value>`): the two rows' state
+      # always, and the walkthrough's while it is open.
+      def manifest_identity(j : JSON::Builder) : Nil
+        j.field "identity" do
+          j.object do
+            j.field "global", identity_global.try(&.name) || "off"
+            j.field "file", identity_pinned? ? "pinned" : "follows"
+            j.field "unreadable", identity_unreadable ? "yes" : "no"
+            if @mode == Mode::Identity
+              j.field "step", @identity_step
+              j.field "title", identity_title
+              j.field "options", identity_options.map(&.label).join(" | ")
+              j.field "choice", identity_options[@identity_choice]?.try(&.label) || ""
+              j.field "go", identity_go_label
+              j.field "scope", @identity_scope_file ? "file" : "global"
+              j.field "name", @identity_name_field.text
+              j.field "passphrase_length", @identity_pass_field.text.size.to_s
+              j.field "error", @identity_error || ""
+            end
+          end
+        end
+      end
+
+      private def identity_actions : Hash(String, Proc(Nil))
+        verb_table({
+          # The doors, from the two Settings rows and from a script.
+          "identity-set-up" => -> { open_identity_panel!(false) },
+          "identity-pin"    => -> { open_identity_panel!(true) },
+          "identity-unpin"  => -> { identity_unpin! },
+          # The walkthrough's own verbs, named so a scenario can drive every
+          # control a mouse reaches (`tracing_actions`' rule).
+          "identity-choose-next" => -> { identity_choose_next! },
+          "identity-choose-prev" => -> { identity_choose_prev! },
+          "identity-scope"       => -> { identity_toggle_scope! },
+          "identity-next"        => -> { identity_next! },
+          "identity-back"        => -> { identity_back! },
+        })
+      end
+    end
+  end
+end

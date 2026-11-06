@@ -2041,7 +2041,8 @@ module Burl
           # `Mode::ThemeEditor`'s reason one arm up. A field a script
           # cannot type into is a field nothing verifies, and this panel's
           # whole subject is a value somebody types.
-        when Mode::Tracing then tracing_type_char(ch)
+        when Mode::Tracing  then tracing_type_char(ch)
+        when Mode::Identity then identity_type_char(ch)
           # The Serve panel's address and code, through the method
           # `#update_serve` also calls, so a scripted `type:` takes the
           # keyboard's path (serve-small-window-type-hidden).
