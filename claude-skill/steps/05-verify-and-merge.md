@@ -76,11 +76,8 @@ commit is still the release, unless they have said to go ahead.
    release.
 5. **Read the tag message back** (`git tag -l --format='%(contents)' <tag>`)
    against the notes file.
-6. **Verify the artifacts**: checksums, signatures, and an installer run
-   with a scratch `HOME`, scratch `XDG_*` folders and a scratch `PREFIX`,
-   so it can neither read nor write the real ones.
-
-Tell the owner when a release changes the notebook's server: every
-session's `burl-mcp` is then cycled (`references/burl-notebook.md`).
+6. **Verify what users install, the way they install it**, in a scratch
+   environment that can neither read nor write the real one: the same
+   download, the same install command, a scratch home folder.
 
 Next: `steps/06-end-a-session.md`.

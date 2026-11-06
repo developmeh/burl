@@ -52,8 +52,8 @@ two and reads both.
 - **Cap the sessions that are building, not seats.** At most 6 building
   sessions and 1 support session, and **one full check at a time,
   machine-wide** (`burl-buildslot.sh` defaults to one check lock). Nothing
-  heavy runs beside a check: goldens, renders and full test suites queue
-  behind it. The heavy-job pool stays at 4. A session waiting on review or
+  heavy runs beside a check; it queues behind it. The heavy-job pool stays
+  at 4. A session waiting on review or
   on the owner is idle and does not count. When a unit hands over for
   review, start the next one. (Tune the numbers to your machine; measure
   one full check's peak memory first.)
@@ -135,10 +135,11 @@ two and reads both.
 - **Wait on a captured pid with `[ -e /proc/$pid ]`**, never on a
   `pgrep -f`/`pkill -f` pattern: the pattern matches its own shell, the
   neighbours' commands and the briefings. Kill by pid, never by pattern.
-- **Heavy processes outside the check share one pool.** Wrap every JVM,
-  every ImageMagick call and anything else that eats a core per thread in
+- **Heavy processes outside the check share one pool.** Wrap anything
+  that runs a core per thread (a JVM, an image tool, a browser) in
   `burl-heavyslot.sh <cmd...>`: one machine-wide pool of 4 shared by every
-  session, with `MAGICK_THREAD_LIMIT=1` inside it. A harness may run many
+  session. Cap a tool's own threads inside it where the tool allows (for
+  example, ImageMagick's `MAGICK_THREAD_LIMIT=1`). A harness may run many
   workers; the pool is the limit. Quote timings with the load they were
   taken under.
 - **Every agent tracks and cleans up its own disk use.** Run
@@ -149,14 +150,13 @@ two and reads both.
   reads like a code failure in a log, so grep a log for `No space left`
   before quoting a verdict from a window when the disk was full. The
   coordinator runs `burl-diskwatch.sh --loop 300` as the backstop.
-- **Input-facing work gets a real-display pass**: a private Xvfb, never
-  the owner's display; bind to your own window's pid and refuse to fall
-  back; assert geometry before the first click; hold events about 0.3 s;
-  include a no-input hold as the absence control. Scripted input that
-  skips the real event pipeline is blind to bugs that only exist there.
-- **A test fixture may be a copy of the project's own notebook**: copy it
-  read-only (`sqlite3 .backup`), delete the copies when done, and never
-  extend this to the owner's other notebooks.
+- **Input-facing work gets a pass through the real input path**, never
+  the owner's own session: bind to your own instance and refuse to fall
+  back to another; check the layout before the first input; include a
+  no-input hold as the absence control. Scripted input that skips the real
+  event pipeline is blind to bugs that only exist there. For an X11
+  desktop app that is a private Xvfb, events held about 0.3 s; for a web
+  app, a browser profile of its own; for a terminal program, a pty.
 
 ## Instruments and claims
 

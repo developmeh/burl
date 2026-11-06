@@ -29,8 +29,11 @@ and that read.
 - **Never commit to a lane branch, push or merge. Run no full check**: the
   coordinator's check queue is one at a time, machine-wide. Targeted tests
   run under `systemd-run --user --scope -p MemoryMax=4G -p MemorySwapMax=0`.
-- **Heavy jobs** (JVMs, ImageMagick) through `~/.claude/burl-heavyslot.sh`.
-- **Real-display work on a private Xvfb, never the owner's display.**
+- **Heavy jobs** (anything that runs a core per thread: a JVM, an image
+  tool, a browser) through `~/.claude/burl-heavyslot.sh`.
+- **Real-input work on an instance of your own, never the owner's**: a
+  private Xvfb for an X11 desktop app, a browser profile of its own for a
+  web app, a pty for a terminal program.
 - **Copies of the notebook are read-only `sqlite3 .backup`s**, deleted
   when done, and never of the owner's other notebooks.
 - **A positive control for every fix**: the new test should fail on the
