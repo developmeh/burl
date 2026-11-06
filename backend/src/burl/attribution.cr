@@ -126,6 +126,74 @@ module Burl
       "copy #{(copy_id || theirs_root.hexstring)[0, 8]}"
     end
 
+    # Who a line's card names (plan 411, ID1-NAMES; 1104's "The hover
+    # card's reader and its states"). `You` is a person's write from
+    # burl-ui or the CLI on this machine, `OtherHost` the same from
+    # another, `Agent` burl-mcp's, `Merged` a line a drain built from both
+    # sides, and `Theirs` a drain's line kept by a conflict answered
+    # "Theirs" (Paul, REVIEW 1161: its own card).
+    enum Kind
+      You
+      OtherHost
+      Agent
+      Merged
+      Theirs
+    end
+
+    # `name` is what the card's first line names: the host for `You` and
+    # `OtherHost`, the author for the rest. `host` is the write's machine,
+    # `copy` a drain's copy in short form (nil but for `Merged` and
+    # `Theirs`), and `at` when the write was recorded.
+    record LineAuthor, kind : Kind, name : String, host : String, signed : Bool,
+      copy : String?, at : String
+
+    # The author of `stable_id` as it reads now, or nil when nothing
+    # recorded one: a line written before ID1-NAMES, or one a rename's
+    # link rebinding rewrote, which goes through none of the six writers.
+    # One function, so the changes view's card and plan 369's Updates
+    # "who" cannot name a line two ways.
+    #
+    # Keyed by the line and its text's block hash, so a line that changed
+    # since its row was written has no author until its new text gets
+    # one, and a row for a text the line no longer holds never counts.
+    #
+    # Among that text's rows (Paul, 2026-11-06: *"You first, else last
+    # arrived"*): a person's write from this machine, burl-ui or the CLI,
+    # names you whatever else wrote the text. Otherwise the row that
+    # arrived in this file last names the writer. `line_attributions`'
+    # rowid is that order: a write appends its rows, and a drain or a fork
+    # appends theirs in the order they arrived there
+    # (`Import.read_identity`, `Fork.copy_identity`). `seq` counts on one
+    # machine only, so after a drain it says which machine wrote the text
+    # most often, not last; and `at` is the writer's clock. Neither is
+    # read. The rest of the key only makes the answer stable.
+    def self.line_author(db : DB::Database | DB::Connection, stable_id : String, text : String,
+                         rich_spans : String?) : LineAuthor?
+      row = db.query_one?(<<-SQL, stable_id, content_hash(stable_id, text, rich_spans), host,
+        SELECT w.author, w.client, w.host, w.signature IS NOT NULL, w.at, i.copy_id, i.theirs_root,
+               EXISTS (SELECT 1 FROM merge_conflicts c WHERE c.import_id = i.import_id
+                       AND c.block_stable_id = l.line_stable_id AND c.resolution = 'theirs')
+        FROM line_attributions l JOIN attribution_writes w USING (write_id)
+        LEFT JOIN imports i ON w.client = 'import' AND i.import_id = w.write_id
+        WHERE l.line_stable_id = ? AND l.content_hash = ?
+        ORDER BY (w.client IN ('ui', 'cli') AND w.host = ?) DESC, l.rowid DESC, w.author, w.client, w.host
+        LIMIT 1
+        SQL
+        as: {String, String, String, Bool, String, String?, Bytes?, Bool})
+      return nil unless row
+      author, client, host, signed, at, copy_id, theirs_root, kept_theirs = row
+      case client
+      when "import"
+        copy = (copy_id || theirs_root.try(&.hexstring)).try(&.[0, 8])
+        LineAuthor.new(kept_theirs ? Kind::Theirs : Kind::Merged, author, host, signed, copy, at)
+      when "mcp"
+        LineAuthor.new(Kind::Agent, author, host, signed, nil, at)
+      else
+        kind = host == self.host ? Kind::You : Kind::OtherHost
+        LineAuthor.new(kind, host, host, signed, nil, at)
+      end
+    end
+
     # One line's row. `seq` is how many times this line already held this
     # text, so a line that goes A to B to A keeps both A rows.
     #

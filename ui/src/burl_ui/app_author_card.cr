@@ -1,0 +1,289 @@
+require "./author_card"
+require "./tree_tooltip"
+
+module Burl
+  module UI
+    class App
+      # The changes view's author card (plan 411, ID1-NAMES; 1104's "The
+      # hover hook in the changes view"): resting the pointer on a changed
+      # line's tint shows who wrote it. What the card says is
+      # `AuthorCard`'s, and who wrote it is `Attribution.line_author`'s;
+      # this file finds the line under the pointer and draws the card.
+      #
+      # It keeps the tree tooltip's settle rule (burl-coordinator's ruling,
+      # 2026-11-01): the same `TreeTooltip::Hover` timer, a second of rest,
+      # and a frame whose update did not reach `#tick_author_card` hides
+      # it. With nothing hovered it draws nothing, so the changes view is
+      # today's frame (1104's AC).
+      @author_tip = TreeTooltip::Hover(String).new
+      @author_tip_ticked = false
+      @author_tip_changed = false
+
+      # `wait:`'s seconds, kept until a frame finds the pinned pointer on a
+      # line. A script runs before the first frame, when no row has been
+      # drawn yet to find it on.
+      @author_tip_waited = 0.0
+
+      # One changed row as `#draw_seen_view_rows` drew it, bar and tint, with
+      # the line it draws: the hit-test is held to that row, and a removed
+      # row or an unchanged one is never in this list.
+      record DrawnSeenRow, stable_id : String, x : Int32, y : Int32, w : Int32, h : Int32 do
+        def contains?(px : Int32, py : Int32) : Bool
+          px >= x && px < x + w && py >= y && py < y + h
+        end
+      end
+
+      @drawn_seen_rows = [] of DrawnSeenRow
+
+      # Where the pointer was when the card appeared: the card stays there
+      # while the pointer moves along the line, as the tree tooltip does.
+      @author_card_anchor_x = 0
+
+      # What the shown line's card says, read when the line or its text
+      # changes rather than on every frame, and forgotten when the card
+      # hides or the file's rows may have changed (`#forget_author_card!`).
+      @author_card_for : {String, String, String?, AuthorCard::Card}? = nil
+
+      # One drawn row of the card: its text, whether it is the bold first
+      # line, and its measured width, so the manifest can say it fits.
+      record AuthorCardRow, text : String, bold : Bool, w : Int32
+
+      record AuthorCardLayout, stable_id : String, card : AuthorCard::Card, rows : Array(AuthorCardRow),
+        x : Int32, y : Int32, w : Int32, h : Int32 do
+        def bounds : Tuple(Int32, Int32, Int32, Int32)
+          {x, y, w, h}
+        end
+      end
+
+      @author_card_layout : AuthorCardLayout? = nil
+
+      # The frames' card (j4-merged-card): text 8 px in, lines 16 px apart,
+      # 6 px of padding above and below, at least 300 px wide, and its top
+      # 6 px under the hovered row.
+      AUTHOR_CARD_TITLE_SIZE =  14
+      AUTHOR_CARD_LINE_SIZE  =  12
+      AUTHOR_CARD_LINE_H     =  16
+      AUTHOR_CARD_PAD_X      =   8
+      AUTHOR_CARD_PAD_Y      =   6
+      AUTHOR_CARD_GAP        =   6
+      AUTHOR_CARD_MIN_W      = 300
+
+      private def note_seen_row_drawn(stable_id : String, x : Int32, y : Int32, w : Int32, h : Int32) : Nil
+        @drawn_seen_rows << DrawnSeenRow.new(stable_id, x, y, w, h)
+      end
+
+      private def forget_seen_rows_drawn! : Nil
+        @drawn_seen_rows.clear
+      end
+
+      # The line whose card the pointer at (`mx`, `my`) asks for: on a
+      # changed line's tint, last frame, in the changes view.
+      private def author_card_line_at(mx : Int32, my : Int32) : String?
+        return nil unless changes_view?
+        return nil unless @panes.body.contains?(mx, my)
+        @drawn_seen_rows.find(&.contains?(mx, my)).try(&.stable_id)
+      end
+
+      # `pointer:x:y`'s pin, else the real pointer while it is inside the
+      # window (`#cursor_in_window?` says why that check is needed).
+      private def author_card_pointer : {Int32, Int32}?
+        if pinned = @body_pointer_pinned
+          pinned
+        elsif cursor_in_window?
+          {Raylib.get_mouse_x, Raylib.get_mouse_y}
+        end
+      end
+
+      # Called by `#update_tree` beside `#tick_tree_tooltip`.
+      private def tick_author_card : Nil
+        pointer = author_card_pointer
+        line = pointer.try { |(x, y)| author_card_line_at(x, y) }
+        dismiss = !line.nil? && tree_tooltip_dismissed?
+        before = @author_tip.shown
+        @author_tip_changed = @author_tip.tick(line, frame_seconds, dismiss)
+        if line && @author_tip_waited > 0
+          @author_tip_changed = @author_tip.tick(line, @author_tip_waited, false) || @author_tip_changed
+          @author_tip_waited = 0.0
+        end
+        @author_card_anchor_x = pointer.not_nil![0] if @author_tip.shown && @author_tip.shown != before
+        @author_tip_ticked = true
+      end
+
+      private def settle_author_card : Nil
+        @author_tip_changed = @author_tip.tick(nil, 0.0, false) unless @author_tip_ticked
+        @author_tip_ticked = false
+        forget_author_card! unless @author_tip.shown
+      end
+
+      # Forgets what the card read, so the next one reads the rows again
+      # (burl-support's F4: a drain that brings a newer row for the same
+      # text left the card naming the old writer). Called when the card
+      # hides, by `#refresh_seen!` after a write of this session's, and by
+      # `#adopt_external_change_work!` for any other.
+      def forget_author_card! : Nil
+        @author_card_for = nil
+      end
+
+      private def wait_author_card(seconds : Float64) : Nil
+        @author_tip_waited += seconds if @body_pointer_pinned
+      end
+
+      private def author_card_repaint_hint? : Bool
+        @author_tip_changed
+      end
+
+      # What the shown line's card says, for its text as it reads now.
+      private def author_card_for(stable_id : String) : AuthorCard::Card?
+        return nil unless block = @seen_view_blocks[stable_id]?
+        if (memo = @author_card_for) && memo[0] == stable_id && memo[1] == block.text && memo[2] == block.rich_spans
+          return memo[3]
+        end
+        card = AuthorCard.card(Attribution.line_author(@db.db, stable_id, block.text, block.rich_spans))
+        @author_card_for = {stable_id, block.text, block.rich_spans, card}
+        card
+      end
+
+      # Lays the card out against this frame's drawn rows, or records none:
+      # nothing is shown, or the line is no longer drawn. Under the row the
+      # pointer is on (a wrapped line has several), or the line's first.
+      private def lay_out_author_card! : AuthorCardLayout?
+        @author_card_layout = author_card_layout_for
+      end
+
+      private def author_card_layout_for : AuthorCardLayout?
+        return nil unless changes_view?
+        return nil unless id = @author_tip.shown
+        rows = @drawn_seen_rows.select { |r| r.stable_id == id }
+        return nil if rows.empty?
+        return nil unless card = author_card_for(id)
+        py = author_card_pointer.try(&.[1])
+        row = rows.find { |r| py && py >= r.y && py < r.y + r.h } || rows.first
+        max_w = {TreeTooltip.max_text_width(@window_w), @body_pane_width - 4 - 2 * AUTHOR_CARD_PAD_X}.min
+        rows = author_card_rows(card, {max_w, 1}.max, {(content_h - 4 - 2 * AUTHOR_CARD_PAD_Y) // AUTHOR_CARD_LINE_H, 1}.max)
+        text_w = rows.max_of(&.w)
+        right = @body_pane_x + @body_pane_width
+        w = {text_w + 2 * AUTHOR_CARD_PAD_X, AUTHOR_CARD_MIN_W}.max.clamp(1, {@body_pane_width - 4, 1}.max)
+        h = 2 * AUTHOR_CARD_PAD_Y + AUTHOR_CARD_LINE_H * rows.size
+        x = @author_card_anchor_x.clamp(@body_pane_x + 2, {right - w - 2, @body_pane_x + 2}.max)
+        y = row.y + row.h + AUTHOR_CARD_GAP
+        y = row.y - AUTHOR_CARD_GAP - h if y + h > content_h - 2
+        AuthorCardLayout.new(id, card, rows, x, y.clamp(2, {content_h - 2 - h, 2}.max), w, h)
+      end
+
+      # The card's rows: each line wrapped to `max_w` as the tree tooltip
+      # wraps a title (Paul, 2026-11-06: *"Wrap the text"*), at most
+      # `budget` rows in all, so the card fits above the footer; the last
+      # row that fits ends in "..." when a line is cut.
+      private def author_card_rows(card : AuthorCard::Card, max_w : Int32, budget : Int32) : Array(AuthorCardRow)
+        rows = [] of AuthorCardRow
+        card.lines.each_with_index do |line, k|
+          left = budget - rows.size
+          break if left <= 0
+          bold = k == 0
+          size, face = author_card_size(bold), author_card_face(bold)
+          TreeTooltip.wrap(line, max_w, left) { |s| measure_text(s, size, face) }.each do |part|
+            rows << AuthorCardRow.new(part, bold, measure_text(part, size, face))
+          end
+        end
+        rows
+      end
+
+      private def author_card_size(bold : Bool) : Int32
+        bold ? AUTHOR_CARD_TITLE_SIZE : AUTHOR_CARD_LINE_SIZE
+      end
+
+      private def author_card_face(bold : Bool) : Fonts::Face
+        bold ? Fonts::Face::Bold : Fonts::Face::Regular
+      end
+
+      # In the tree tooltip's colours: the page fill and the border outline.
+      private def draw_author_card : Nil
+        return unless tip = lay_out_author_card!
+        Raylib.draw_rectangle(tip.x, tip.y, tip.w, tip.h, Palette.background)
+        draw_thin_outline(tip.x, tip.y, tip.w, tip.h, Chrome.border)
+        each_kit_surface_region(kit_surface(HostSurface::Id::AuthorCard),
+          RaylibCompose::Rect.new(tip.x, tip.y, tip.w, tip.h)) { |name, rx, ry, rw, rh| record_region(name, rx, ry, rw, rh) }
+        record_thin_outline("body.author_card.border", tip.x, tip.y, tip.w, tip.h)
+        ink = author_card_ink(tip.card.tone)
+        tip.rows.each_with_index do |row, k|
+          draw_text(row.text, tip.x + AUTHOR_CARD_PAD_X, tip.y + AUTHOR_CARD_PAD_Y + k * AUTHOR_CARD_LINE_H,
+            author_card_size(row.bold), ink, author_card_face(row.bold))
+        end
+      end
+
+      # Amber is the remark ink, the one amber burl draws with; grey is
+      # `Palette.muted`, as a disabled row's.
+      private def author_card_ink(tone : AuthorCard::Tone) : Raylib::Color
+        case tone
+        in .ink?   then Palette.text
+        in .amber? then Palette.remark
+        in .grey?  then Palette.muted
+        end
+      end
+
+      # The `attribute-all:<client>:<author>:<host>[:<copy id>[:theirs]]`
+      # script step: every attribution row the script's writes recorded,
+      # rewritten as that writer's, so a render scenario can show each card.
+      # The script's own writes are burl-ui's, and a scenario cannot run
+      # burl-mcp or a drain. `none` deletes the rows instead, as before
+      # ID1-NAMES. `import` also gives each write the `imports` row a drain
+      # keys it by, and `theirs` each line the resolved conflict row
+      # "Theirs" leaves (`Conflicts#write_line!`).
+      #
+      # On the app's own connection, as a seed is, so no external change
+      # fires; and before the first frame, so no card has been read yet.
+      def script_attribute_all!(spec : String) : Nil
+        flush_body!
+        conn = @db.db
+        if spec == "none"
+          conn.exec("DELETE FROM line_attributions")
+          conn.exec("DELETE FROM attribution_writes")
+          return
+        end
+        client, author, host, copy, theirs = (spec.split(':') + [""] * 5).first(5)
+        conn.exec("UPDATE attribution_writes SET client = ?, author = ?, host = ?", client, author, host)
+        return unless client == "import"
+        conn.exec(<<-SQL, copy.presence)
+          INSERT OR IGNORE INTO imports (import_id, source_kind, copy_id, fork_root, theirs_root, pre_import_root)
+          SELECT write_id, 'copy', ?, x'01', x'02', x'03' FROM attribution_writes
+          SQL
+        return unless theirs == "theirs"
+        conn.exec(<<-SQL)
+          INSERT OR IGNORE INTO merge_conflicts (import_id, note_stable_id, block_stable_id, theirs_hash, resolved_at, resolution)
+          SELECT l.write_id, n.stable_id, l.line_stable_id, x'09', '2026-11-06T10:00:00.000Z', 'theirs'
+          FROM line_attributions l JOIN blocks b ON b.stable_id = l.line_stable_id JOIN notes n ON n.id = b.note_id
+          SQL
+      end
+
+      # The manifest's `author_card`: null, or the card this frame drew, so a
+      # render rule can assert its text and its tone. `rows` are the rows
+      # drawn, each with where its text starts and its measured width.
+      private def write_author_card_manifest(j : JSON::Builder) : Nil
+        j.field "author_card" do
+          if tip = @author_card_layout
+            j.object do
+              j.field "line", tip.stable_id
+              j.field "tone", tip.card.tone.to_s.downcase
+              card_lines = tip.card.lines
+              j.field "lines" { j.array { card_lines.each { |l| j.string l } } }
+              j.field "bbox" { j.array { tip.bounds.each { |v| j.number v } } }
+              j.field "rows" do
+                j.array do
+                  tip.rows.each do |row|
+                    j.object do
+                      j.field "text", row.text
+                      j.field "x", tip.x + AUTHOR_CARD_PAD_X
+                      j.field "w", row.w
+                    end
+                  end
+                end
+              end
+            end
+          else
+            j.null
+          end
+        end
+      end
+    end
+  end
+end

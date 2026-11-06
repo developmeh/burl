@@ -1,0 +1,8 @@
+# Control: the pointer on the page under the text, off every tint: no card,
+# and the frame is seen-view's.
+mode Tree
+seen_view true
+seen_changes 3
+region_count body.seen_change 4
+author_card none
+region_count body.author_card 0

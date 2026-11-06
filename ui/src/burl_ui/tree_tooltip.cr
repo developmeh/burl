@@ -33,9 +33,13 @@ module Burl
       # click or a wheel turn hides it, and it stays hidden on that row
       # until the pointer leaves the row, so a keypress is not undone a
       # second later by the same resting pointer.
-      class Hover
-        getter shown : Int64? = nil
-        @row : Int64? = nil
+      #
+      # `T` is what a row is keyed by: a tree item's id here, and a changed
+      # line's stable id for the changes view's author card, which follows
+      # this rule too (1104, burl-coordinator's ruling, 2026-11-01).
+      class Hover(T)
+        getter shown : T? = nil
+        @row : T? = nil
         @rested = 0.0
         @dismissed = false
 
@@ -44,7 +48,7 @@ module Burl
         # `dismiss` is a key, click or wheel turn this frame. Answers
         # whether the row shown changed, which is when the frame needs a
         # redraw that input alone would not cause.
-        def tick(row : Int64?, seconds : Float64, dismiss : Bool) : Bool
+        def tick(row : T?, seconds : Float64, dismiss : Bool) : Bool
           before = @shown
           if row.nil?
             @row = nil

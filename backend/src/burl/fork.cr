@@ -415,7 +415,11 @@ module Burl
       chosen.each do |table, (where, args)|
         columns = home.db.query_all("SELECT name FROM pragma_table_info(?) ORDER BY cid", table, as: String)
         found = [] of Array(DB::Any)
-        home.db.query("SELECT #{columns.join(", ")} FROM #{table} WHERE #{where}", args: args) do |rs|
+        # In the order the rows arrived here, so the fork's reader can tell
+        # which arrived last (`Attribution.line_author`). A `WHERE` on the
+        # key reads it through its covering index, in key order, otherwise
+        # (measured: `SEARCH ... USING COVERING INDEX`).
+        home.db.query("SELECT #{columns.join(", ")} FROM #{table} WHERE #{where} ORDER BY rowid", args: args) do |rs|
           rs.each { found << columns.map { rs.read.as(DB::Any) } }
         end
         rows[table] = {columns, found}

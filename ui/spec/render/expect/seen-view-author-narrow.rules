@@ -1,0 +1,12 @@
+# The merged card in a 700x450 window, where its lines are wider than the
+# body pane: each wraps, the card grows taller, and every row it draws fits
+# inside it (burl-support's F2; Paul: "Wrap the text"). The fit is the
+# author card invariant in rules.cr, which every card scenario runs.
+mode Tree
+seen_view true
+author_card tone grey
+author_card lines 3
+author_card line 0 merged from Mac copy
+author_card rows 10
+author_card at 372 102 86 172
+region_count body.author_card 1

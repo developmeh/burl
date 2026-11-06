@@ -68,6 +68,8 @@ module Burl
       # A refused read keeps the last answer: the marks are a hint, and a
       # frame that dropped them for one locked read would flicker.
       def refresh_seen! : Nil
+        # A write can bring rows the author card has to read again.
+        forget_author_card!
         before = {@seen_on, @seen_changes, @changes_view}
         seen = Burl::Seen.new(@db.db, @notes, memo: @seen_memo)
         @seen_on = seen.enabled?

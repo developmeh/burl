@@ -1,0 +1,13 @@
+# The pointer on the change bar at the row's left edge, x 401, of "Write the
+# changelog from the merge bodies": the bar is part of the change, so its
+# card shows there too (burl-coordinator's ruling on burl-support's F3),
+# held 2 px inside the body pane, whose left edge is x 400.
+mode Tree
+seen_view true
+seen_changes 3
+region_count body.seen_change 4
+author_card tone ink
+author_card lines 1
+author_card line 0 you . lenovo
+author_card at 402 146 300 28
+region_count body.author_card 1

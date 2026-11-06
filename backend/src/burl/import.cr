@@ -2438,7 +2438,11 @@ module Burl
         next unless conn.query_one?("SELECT 1 FROM theirs.sqlite_master WHERE type = 'table' AND name = ?", table, as: Int32)
         columns = conn.query_all("SELECT name FROM pragma_table_info(?, 'main') ORDER BY cid", table, as: String)
         found = [] of Array(DB::Any)
-        conn.query("SELECT #{columns.join(", ")} FROM theirs.#{table}") do |rs|
+        # In the order the rows arrived there, so they arrive here in it and
+        # the reader can tell which came last (`Attribution.line_author`).
+        # A bare scan is rowid order today; this keeps it so if a plan ever
+        # reads the key's covering index instead, as a fork's `WHERE` does.
+        conn.query("SELECT #{columns.join(", ")} FROM theirs.#{table} ORDER BY rowid") do |rs|
           rs.each { found << columns.map { rs.read.as(DB::Any) } }
         end
         rows[table] = {columns, found}

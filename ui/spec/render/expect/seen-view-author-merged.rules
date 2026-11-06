@@ -1,0 +1,12 @@
+# The same line written by a drain from "Mac copy" that joined both sides:
+# the grey merged card, as j4-merged-card draws it (REVIEW 1116).
+mode Tree
+seen_view true
+seen_changes 3
+region_count body.seen_change 4
+author_card tone grey
+author_card lines 3
+author_card line 0 merged from Mac copy
+author_card line 1 this import joined both sides' edits to this line
+author_card line 2 on lenovo . copy 3f9a2c1b
+region_count body.author_card 1

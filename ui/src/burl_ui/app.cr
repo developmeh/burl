@@ -3788,6 +3788,9 @@ module Burl
       # The work, one method down so the method above can be the boundary.
       # `#write_body!` sits under `#flush_body!` for the same reason.
       private def adopt_external_change_work!(version : Int64) : Nil
+        # Any outside commit, a drain included, can bring attribution rows
+        # for text that did not change (app_author_card.cr).
+        forget_author_card!
         # The write may have been to `shaders` rather than to `notes`,
         # and `#reload_from_disk!` compares notes -- so it would answer
         # "nothing differed" for a shader that had just been added,
@@ -5958,8 +5961,10 @@ module Burl
           update_mode_answer
         end
         # After the dispatch, so a frame no mode's tree handling reached
-        # hides the tree tooltip (app_tree_tooltip.cr).
+        # hides the tree tooltip (app_tree_tooltip.cr), and the changes
+        # view's author card with it (app_author_card.cr).
         settle_tree_tooltip
+        settle_author_card
 
         # After the mode dispatch, because it describes what a click
         # *would* do and the mode is what decides that (ticket #17):
@@ -6784,6 +6789,7 @@ module Burl
 
         handle_tree_mouse
         tick_tree_tooltip
+        tick_author_card
 
         # Wheel over the body pane scrolls it in `Tree` mode too: it is a
         # real, readable view now, not a pane that only exists while it

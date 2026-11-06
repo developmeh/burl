@@ -242,6 +242,8 @@ module Burl
         body.caret
         body.conflict_hover
         body.conflict_hover.border
+        body.author_card
+        body.author_card.border
         body.line_hover
         body.remark_mark
         body.remark_count

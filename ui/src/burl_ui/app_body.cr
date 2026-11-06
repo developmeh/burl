@@ -3333,6 +3333,7 @@ module Burl
         begin_svg_wants!
         @drawn_body_chips.clear
         @drawn_body_selection.clear
+        forget_seen_rows_drawn!
         forget_read_caret_frame!
         # Drawn whenever a note is selected, in `Tree` mode as much as in
         # `EditBody` -- the body is a view of the selection, and gating it

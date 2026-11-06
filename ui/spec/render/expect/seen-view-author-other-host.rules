@@ -1,0 +1,10 @@
+# The same line written by burl-ui on pauls-mbp: that machine's name in
+# amber with a ?, an unsigned hostname (j4-changes-view-authors' legend).
+mode Tree
+seen_view true
+seen_changes 3
+region_count body.seen_change 4
+author_card tone amber
+author_card lines 1
+author_card line 0 pauls-mbp ?
+region_count body.author_card 1
