@@ -1,8 +1,15 @@
-# Plan 369 slice 2: 'Open Updates' is drawn and does nothing until slice 3
-# builds the view (Paul, 2026-11-05: "Drawn, does nothing"). The click
-# changes nothing: the popup stays open over the same note. Slice 3's
-# wiring turns this red on purpose.
-mode Bell
-bell_popup true
+# Plan 369 slice 3 (U6): the popup's 'Open Updates' opens the full view,
+# which slice 2 pinned as a no-op. The popup closes; the view lists the
+# notes changed since you looked, newest first, over the note selected.
+mode Tree
+bell_popup false
 selected 1
-bell_rows Getting started | Welcome
+updates true
+updates_window looked
+updates_filter false
+updates_rows Getting started | Welcome
+region_count body.updates 1
+region_count body.updates.tab 4
+region_count body.updates.filter 1
+region_count body.updates.row 2
+region_count footer.changes 0

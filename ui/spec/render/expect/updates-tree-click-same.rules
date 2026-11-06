@@ -1,0 +1,5 @@
+# Plan 369 slice 3 (accepted 2026-11-06): a press in the tree closes the
+# view even on the note already selected, where the selection does not move.
+mode Tree
+updates false
+selected 1

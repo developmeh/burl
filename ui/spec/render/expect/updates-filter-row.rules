@@ -1,0 +1,9 @@
+# Plan 369 slice 3 (U8 caption, P5): a filter row opens the note in the
+# reading view at its first open question, tinted, with '← Updates'.
+mode Tree
+updates false
+updates_back true
+selected 1
+seen_view false
+region_count body.asked_tint 1
+region_count body.updates_back 1

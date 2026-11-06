@@ -77,10 +77,13 @@ module Burl
       end
 
       # The line whose card the pointer at (`mx`, `my`) asks for: on a
-      # changed line's tint, last frame, in the changes view.
+      # changed line's tint, last frame, in the changes view. Not under plan
+      # 369's '← Updates', which floats over a first line and is hit-tested
+      # first (burl-coordinator, 2026-11-06).
       private def author_card_line_at(mx : Int32, my : Int32) : String?
         return nil unless changes_view?
         return nil unless @panes.body.contains?(mx, my)
+        return nil if updates_back_at?(mx, my)
         @drawn_seen_rows.find(&.contains?(mx, my)).try(&.stable_id)
       end
 

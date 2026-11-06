@@ -65,7 +65,13 @@ module Burl
           "escape" => -> {
             # Decorate mode's two steps first (plan 186 slice 9): Esc closes
             # the bind panel, then leaves the mode, and does nothing else.
-            return if decorate_escape!
+            #
+            # Plan 369 slice 3's beside it: from the tree, with no reading
+            # caret and the drawer shut, Esc closes the Updates view, or goes
+            # back to it from a note a row opened (U11), and does nothing
+            # else. Never from a panel over it: Esc there closes the panel,
+            # and the bell's popup is one. The guards are in the method.
+            return if decorate_escape! || updates_escape!
             # #476: a reading caret with the keys is the innermost layer in
             # `Tree`, so Escape gives the keys back to the tree first and
             # does nothing else.
@@ -311,9 +317,11 @@ module Burl
           },
           # Plan 369 slice 2: the footer bell's popup (`app_bell.cr`). Closed by
           # "escape", as every panel is. Nothing to open before the bell has
-          # counted anything.
+          # counted anything. It opens on the default tab (BELLTABS:
+          # Changes, or Questions with tracking off); a press on the bell's
+          # second number asks for Questions after (`#open_bell_on!`).
           "open-bell" => -> {
-            @mode = Mode::Bell if bell_counted?
+            (reset_bell_tab!; @mode = Mode::Bell) if bell_counted?
             nil
           },
           # burl-ui(1) (#352), reset to the top every time it opens

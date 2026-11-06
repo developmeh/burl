@@ -26,13 +26,15 @@ module Burl
     record Update, note_id : Int64, title : String, updated_at : String,
       added : Int32, changed : Int32, removed : Int32, open : Int32
 
-    # A note holding open questions, with tracking off (U12c): its newest
+    # A note holding open questions, a row of the Questions tab (U12c): its newest
     # open question, and when that was asked -- the heading line's UUIDv7
     # milliseconds, nil for an id that is not one.
     record Asking, note_id : Int64, title : String, open : Int32,
       question : String, asked_ms : Int64?
 
-    record Summary, tracking : Bool, changed : Int32, open : Int32,
+    # `holding` is how many notes hold an open question: the Questions
+    # tab's count line (BELLTABS), where `asking` stops at `ROWS`.
+    record Summary, tracking : Bool, changed : Int32, open : Int32, holding : Int32,
       updates : Array(Update), asking : Array(Asking) do
       # Idle: nothing to count (U2), or with tracking off, no open
       # question. The popup then shows its empty state (U5).
@@ -59,6 +61,11 @@ module Burl
     # date. The app scans them off the frame (plan 196's jobs).
     getter unscanned = [] of Int64
 
+    # What the last `#open_questions` answered, so the Updates view's
+    # filter (plan 369 slice 3) lists the set the bell just counted
+    # without scanning again.
+    getter last = [] of {Int64, Array(Int32)}
+
     def initialize(@db : DB::Database, @notes : Notes)
     end
 
@@ -70,20 +77,20 @@ module Burl
     # as the app's refresh has, so it is not asked twice. `budget` caps the
     # notes scanned here (`#open_questions`); nil scans every one.
     #
-    # The popup lists open questions when there are no changes to list:
-    # with tracking off (item 9b), and with tracking on and nothing changed
-    # (Paul, 2026-11-05: "List the open questions").
+    # The notes holding open questions are listed whatever changed: they
+    # are the popup's Questions tab (BELLTABS, REVIEW 1165), with tracking
+    # on or off (item 9b).
     def summary(seen : Seen, unseen : Array(Int64)? = nil, budget : Int32? = nil) : Summary
       questions = open_questions(budget)
       open_by_note = questions.map { |(note_id, lines)| {note_id, lines.size} }.to_h
       open = open_by_note.values.sum
+      asking = Bell.asking(@notes, questions)
       unless seen.enabled?
-        return Summary.new(tracking: false, changed: 0, open: open,
-          updates: [] of Update, asking: Bell.asking(@notes, questions))
+        return Summary.new(tracking: false, changed: 0, open: open, holding: open_by_note.size,
+          updates: [] of Update, asking: asking)
       end
       ids = unseen || seen.unseen_ids
-      asking = ids.empty? ? Bell.asking(@notes, questions) : [] of Asking
-      Summary.new(tracking: true, changed: ids.size, open: open,
+      Summary.new(tracking: true, changed: ids.size, open: open, holding: open_by_note.size,
         updates: Bell.updates(@db, @notes, seen, ids, open_by_note), asking: asking)
     end
 
@@ -119,7 +126,14 @@ module Burl
         {id, entry[1]} unless entry[1].empty?
       end
       @open = kept
-      found
+      @last = found
+    end
+
+    # The hash a note was last scanned at, for a reader that keeps its own
+    # answers by the same hash (`Updates.asking`); nil for a note not
+    # scanned yet.
+    def hash_of(note_id : Int64) : String?
+      @open[note_id]?.try(&.[0])
     end
 
     # Scans of notes made elsewhere -- `.scan_notes`, off the frame -- each

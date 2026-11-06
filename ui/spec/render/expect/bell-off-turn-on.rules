@@ -1,4 +1,5 @@
-# Plan 369 slice 2, frame U12c's strip: 'Turn it on' closes the popup and
+# Plan 369 slice 2, frame U12c's strip, on the Changes tab since BELLTABS
+# (REVIEW 1165 item 3, B; BT4b): 'Turn it on' closes the popup and
 # opens Settings (Paul, 2026-11-05: "Open Settings"). It turns nothing on:
 # switching on snapshots every note, and that stays a choice made there.
 mode Settings

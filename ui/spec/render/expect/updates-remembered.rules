@@ -1,0 +1,5 @@
+# Ruled 2026-11-06 (P10, M1): 'Open Updates' reopens on the window last
+# chosen in this notebook, with the filter off.
+updates true
+updates_window all
+updates_filter false

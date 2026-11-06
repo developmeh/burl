@@ -1,0 +1,6 @@
+# Plan 369 slice 3 (U11): Esc on a note a row opened goes back to the list,
+# as the link does.
+updates true
+updates_back false
+updates_rows Welcome
+bell 1 1

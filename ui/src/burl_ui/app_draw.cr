@@ -705,6 +705,9 @@ module Burl
         # pane's edge is clipped rather than becoming ink outside a
         # declared region -- which fails every render scenario at once.
         draw_host_surface(HostSurface::Id::LinkPicker)
+        # Plan 369 slice 3's '← Updates', over the note's first line on a
+        # note a row of the Updates view opened (U11).
+        draw_updates_back
         # The spell menu (#115), inside the same scissor and for the
         # identical reason the link picker is: it is anchored under a
         # pointer that may be near the pane's right edge, and the scissor

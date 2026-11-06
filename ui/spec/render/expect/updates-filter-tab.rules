@@ -1,0 +1,6 @@
+# Ruled 2026-11-06 (P8): a dimmed tab is live. Its click turns the filter
+# off and picks the window.
+updates true
+updates_filter false
+updates_window day
+updates_rows Getting started | Welcome

@@ -1,0 +1,10 @@
+# burl-support's F2 on b155df4f (ruled by burl-coordinator, 2026-11-06): in
+# a 700x450 window the body pane is 90 px, too narrow for '← Updates', so
+# the link is not offered (Esc still goes back), and a press in the tree
+# where the link used to reach, (345, 16), is an ordinary tree press. The
+# wide control is updates-row-click, whose link is drawn.
+mode Tree
+updates false
+updates_back false
+selected 0
+region_count body.updates_back 0

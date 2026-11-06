@@ -1,0 +1,5 @@
+# burl-support's F3 control: every note last changed 23 h 59 min ago is
+# under 'day' while no time passes. updates-day-rolls waits two minutes.
+updates true
+updates_window day
+region_count body.updates.row 6

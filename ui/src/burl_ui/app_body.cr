@@ -2331,8 +2331,10 @@ module Burl
           return
         in PressRoute::Gesture::LeaveAndOpenBell
           # The bell, asked before the leave; opened after it, wherever the
-          # leave put it.
-          leave_body_editor_then { @actions["open-bell"].call }
+          # leave put it. Which tab, too, is asked before the leave moves the
+          # bell (BELLTABS: the second number opens Questions).
+          tab = footer_bell_tab_at(mx)
+          leave_body_editor_then { open_bell_on!(tab) }
           return
         in PressRoute::Gesture::Leave
           # The same click-away, landing somewhere with nothing to route
@@ -3351,6 +3353,12 @@ module Burl
         # declares `body.results` on the same predicate.
         if ref = @shown
           draw_virtual_note(ref)
+          return
+        end
+        # ...and the fourth (plan 369 slice 3): the Updates view, which
+        # hides any reference as it opens, so the two never meet here.
+        if updates_shown?
+          draw_updates_view
           return
         end
         return unless @body_note_id

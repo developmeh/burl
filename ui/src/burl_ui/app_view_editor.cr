@@ -99,6 +99,13 @@ module Burl
         @view_query_focus = id
       end
 
+      # A click anywhere but the query's own row writes the query and gives
+      # up the keyboard. Called from `#handle_click` before it routes, as
+      # `#leave_table_filter_on_click!` is.
+      private def blur_view_query_on_click!(px : Int32, py : Int32) : Nil
+        blur_view_query!(commit: true) if view_query_focused? && !on_view_query_row?(px, py)
+      end
+
       # Give up the keyboard, writing or discarding first.
       #
       # `commit: false` is Escape and is not a lesser version of the

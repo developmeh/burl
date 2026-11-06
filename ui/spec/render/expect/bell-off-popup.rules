@@ -1,12 +1,15 @@
-# Plan 369 slice 2, frame U12c (REVIEW 1135 item 9b): tracking off, the
-# popup lists the notes holding open questions, newest asked first -- A
-# nested note's newest (16:44) after Getting started's (16:41) -- and the
-# one-line strip with 'Turn it on'.
+# Plan 369 slice 2, frame U12c (REVIEW 1135 item 9b), then BELLTABS (REVIEW
+# 1165 item 3, B): tracking off, the bell opens its popup on Questions --
+# the notes holding open questions, newest asked first, A nested note's
+# newest (16:44) after Getting started's (16:41). The 'Turn it on' strip
+# is on the Changes tab now (bell-off-changes-tab), not here.
 mode Bell
 seen_on false
 bell - 3
 bell_popup true
+bell_tab questions
 bell_rows A nested note | Getting started
+region_count panel.bell.tab 2
 region_count panel.bell.row 2
-region_count panel.bell.turn_on 1
+region_count panel.bell.turn_on 0
 region_count panel.bell.open_updates 1

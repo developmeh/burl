@@ -1,0 +1,7 @@
+# Plan 369 slice 3 (U8): the open-questions filter lists the notes holding
+# an open question, however old, and dims the window tabs.
+updates true
+updates_filter true
+updates_window looked
+updates_rows Getting started
+region_count body.updates.row 1

@@ -1,0 +1,7 @@
+# burl-support's F2 (burl-coordinator, 2026-11-06): in a 90 px pane the note
+# a row opened offers its way back, but '← Updates' does not fit and is
+# not drawn. updates-back-narrow-esc shows Esc still going back.
+mode Tree
+updates false
+updates_back true
+region_count body.updates_back 0

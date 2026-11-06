@@ -1,0 +1,8 @@
+# BELLTABS (REVIEW 1165 item 3, B): the open-bell action, which a key or a
+# script reaches without a press on the bell, opens the popup on Questions
+# with tracking off, as a press does.
+mode Bell
+seen_on false
+bell - 3
+bell_tab questions
+bell_rows A nested note | Getting started

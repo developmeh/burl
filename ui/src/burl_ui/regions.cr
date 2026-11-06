@@ -262,6 +262,14 @@ module Burl
         body.seen_change
         body.asked_tint
         body.results
+        body.updates
+        body.updates.tab
+        body.updates.filter
+        body.updates.row
+        body.updates.further
+        body.updates.turn_on
+        body.updates.count
+        body.updates_back
         body.note_find
         body.note_find.field
         body.note_find.field.text
@@ -379,6 +387,7 @@ module Burl
         panel.bell.row
         panel.bell.open_updates
         panel.bell.turn_on
+        panel.bell.tab
         decorate
         decorate.outline
         decorate.tag

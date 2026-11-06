@@ -1,0 +1,7 @@
+# Plan 369 slice 3 (U10): nothing changed since you looked. The view says
+# so and offers the wider windows.
+updates true
+updates_window looked
+updates_rows -
+region_count body.updates.row 0
+region_count body.updates.further 3

@@ -51,9 +51,25 @@ The What changed setting is saved in the notebook, so a copy of the whole file c
 
 ## The bell in the footer
 
-At the left of the footer's chips, a bell shows two numbers, such as "2 | 1": the notes that changed since you last looked, then the questions waiting for an answer anywhere in the notebook. Click it for a short list of the five notes that changed most recently, newest first. Each shows when it changed and how many lines were added, changed and removed, and a note holding an unanswered question is marked "? 1 open". Click a note to open it with its changes shown. Esc or a click outside closes the list.
+At the left of the footer's chips, a bell shows two numbers, such as "2 | 1": the notes that changed since you last looked, then the questions waiting for an answer anywhere in the notebook. Clicking it opens a short list with two tabs:
 
-The bell is grey at "0 | 0". In a notebook with What changed off, it shows one number, the open questions, and its list shows the notes holding them, with a **Turn it on** link that opens Settings.
+- **Changes**: the five notes that changed most recently, newest first. Each shows when it changed and how many lines were added, changed and removed, and a note holding an unanswered question is marked "? 1 open". Click the bell or its first number to open this tab.
+- **Questions**: the notes holding unanswered questions, newest asked first, each with its newest question. Click the bell's second number to open this tab.
+
+Switch between the tabs at the top of the list. Click a note to open it. Esc, a click outside, or a second click on the same number closes the list.
+
+The bell is grey at "0 | 0". In a notebook with What changed off, it shows one number, the open questions, and opens on Questions. Its Changes tab then holds a **Turn it on** link that opens Settings.
+
+## The Updates view
+
+**Open Updates** at the foot of the bell's list fills the main pane with every note that changed since you last looked, with the same line counts. With What changed on, opening it from the Questions tab lists open questions instead.
+
+- **day**, **week** and **all** list every note changed in the last 24 hours, the last 7 days, or ever, including notes you have already read. Each says "changed", or "new note" if it was created in that time. burl remembers your choice for each notebook on this computer.
+- **? open questions** lists every note holding an unanswered question, however old.
+
+Click a row to open the note, with its changes shown, or at its question. **← Updates** at the top right, or Esc, brings you back to the list as you left it. Esc in the list closes it.
+
+In a notebook with What changed off, the view says so and offers **Turn it on**. The questions filter still works.
 
 ## When another writer changes a line you have open
 
@@ -70,6 +86,8 @@ Importing a copy queues a different kind of conflict; see [Export, copies and sy
 - What do the green tint and the red wedge in the gutter mean?
 - How do I see what an assistant changed in my notes?
 - What do the numbers on the bell in the footer mean?
+- How do I see everything that changed this week?
+- How do I get back to the list of updates after opening a note?
 - How do I find questions that are still waiting for an answer?
 - What is the mark in the gutter beside a line?
 - What do "marked lines" and "remarked lines" in the footer mean?

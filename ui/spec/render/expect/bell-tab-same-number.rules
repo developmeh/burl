@@ -1,0 +1,5 @@
+# BELLTABS (burl-coordinator, 2026-11-06): a press on the number of the tab
+# already showing closes the popup, as a press on the bell did.
+mode Tree
+bell_popup false
+region_count panel.bell 0

@@ -1,0 +1,8 @@
+# The control for updates-back-no-card: the same note, the same line, the
+# pointer beside '← Updates' rather than on it, and the card shows.
+mode Tree
+updates_back true
+seen_view true
+region_count body.updates_back 1
+author_card lines 1
+region_count body.author_card 1

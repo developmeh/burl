@@ -1,0 +1,9 @@
+# Plan 369 slice 3 (U12; P1): with tracking off the view opens on the
+# strip, the filter off and the window tabs dimmed.
+seen_on false
+updates true
+updates_strip true
+updates_filter false
+updates_rows -
+region_count body.updates.turn_on 1
+region_count body.updates.row 0

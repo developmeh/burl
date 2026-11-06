@@ -1,11 +1,12 @@
-# Plan 369 slice 2, Paul 2026-11-05 ("List the open questions"): tracking
-# on, nothing changed since the switch-on, slice 1's seed's three open
-# questions. The popup lists the notes holding them, newest asked first,
-# and no 'Turn it on' strip, since tracking is on.
+# Plan 369 slice 2's "List the open questions" (Paul, 2026-11-05), replaced
+# by BELLTABS' "Changes, always" (Paul, 2026-11-06): tracking on, nothing
+# changed, slice 1's seed's three open questions -- a press on the bell
+# opens Changes, empty, and the questions are on the other tab.
 mode Bell
 seen_on true
 bell 0 3
 bell_popup true
-bell_rows A nested note | Getting started
-region_count panel.bell.row 2
+bell_tab changes
+bell_rows -
+region_count panel.bell.row 0
 region_count panel.bell.turn_on 0

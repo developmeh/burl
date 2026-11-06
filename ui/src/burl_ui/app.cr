@@ -4400,6 +4400,10 @@ module Burl
           return
         end
 
+        # Plan 369 slice 3: the Updates view closes when the selection
+        # moves, and '← Updates' stays only on the note a row opened.
+        updates_selection_moved!(id)
+
         # #213: the selection is leaving the note a table cell is being
         # edited in, so the cell is written *now*, while the buffer it
         # was numbered against is still the one loaded. This is the same
@@ -4624,7 +4628,7 @@ module Burl
         # of them may discard what somebody typed. Committing rather than
         # cancelling, for `#commit_table_cell_on_click!`'"'"'s reason -- a
         # person who typed a query and clicked a result meant the query.
-        blur_view_query!(commit: true) if view_query_focused? && !on_view_query_row?(px, py)
+        blur_view_query_on_click!(px, py)
         # #457: the footer's marked-line count, checked before every
         # pane arm because it is in none of them -- the footer is below
         # `content_h`, so a press here would otherwise fall through to
@@ -4690,6 +4694,12 @@ module Burl
           # did nothing.
         elsif @panes.tree.contains?(px, py) && handle_views_band_click(px, py)
           # Consumed by the band.
+          # Plan 369 slice 3's view and its '← Updates', ahead of the body
+          # arms and the guidance box on that box's reasoning: the view has
+          # no note text under it, and the link floats over a note's first
+          # line, which would otherwise take the press. See `#updates_press!`.
+        elsif updates_press!(px, py)
+          # Consumed by the view, its link, or the tree click that closes it.
         elsif @mode == Mode::Find && @panes.tree.contains?(px, py)
           handle_find_click(px, py)
           # ...and the same for the task list (#180), which replaces that
@@ -6705,9 +6715,14 @@ module Burl
         # condition, and no script step presses a key. `archive-disarmed`
         # proves the action, not this condition.
         # Why: docs/design/app/tree-input.md#escape-armed-archive
+        #
+        # ...and plan 369 slice 3's Updates view, and '← Updates' on a note a
+        # row opened: Esc closes the one and goes back from the other (U11).
+        # Found by `updates-gesture.sh`, as this comment says it would be:
+        # every scenario passed with these two missing.
         if !cell_keys && Raylib::KeyboardKey::Escape.pressed? &&
            (@drag_item_id || matrix_dragging? || table_row_dragging? || board_dragging? || @armed_attachment ||
-           shader_offer_visible? || @search_open || @armed_archive)
+           shader_offer_visible? || @search_open || @armed_archive || updates_shown? || updates_back_offered?)
           @actions["escape"].call
           return
         end
@@ -6751,6 +6766,11 @@ module Burl
         # tests any mode, so a scripted `click:x:y` already reaches the
         # drawer in every mode.
         # `ui/tree-press-check.sh` is what fails if this call moves.
+        #
+        # Plan 369 slice 3: a real press in the tree closes the Updates
+        # view first, as a scripted one does in `#handle_click`, even on the
+        # note already selected, where the selection does not move.
+        close_updates! if updates_shown? && Raylib::MouseButton::Left.pressed? && @panes.tree.contains?(mx, my)
         case PressRoute.tree_press(mx, my,
           left_pressed: Raylib::MouseButton::Left.pressed?,
           right_pressed: Raylib::MouseButton::Right.pressed?,
@@ -6790,6 +6810,7 @@ module Burl
         handle_tree_mouse
         tick_tree_tooltip
         tick_author_card
+        tick_updates(frame_seconds)
 
         # Wheel over the body pane scrolls it in `Tree` mode too: it is a
         # real, readable view now, not a pane that only exists while it
@@ -6830,7 +6851,8 @@ module Burl
         # `notes.view` cannot be both values at once.
         wheel = Raylib.get_mouse_wheel_move
         # Plan 308's field takes the wheel over itself first (frame Q3c).
-        unless handle_question_field_wheel(mx, my, wheel) ||
+        # Plan 369 slice 3's view scrolls its own rows, never the note under it.
+        unless handle_updates_wheel(mx, my, wheel) || handle_question_field_wheel(mx, my, wheel) ||
                handle_guidance_wheel(mx, my, wheel) || handle_context_wheel(mx, my, wheel)
           # Plan 1009: Shift and the wheel over a board scroll it sideways.
           unless handle_matrix_wheel(mx, my, wheel) || handle_calendar_wheel(mx, my, wheel) ||

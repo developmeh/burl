@@ -10,3 +10,4 @@ region_count panel.bell 1
 region_count panel.bell.row 2
 region_count panel.bell.open_updates 1
 region_count panel.bell.turn_on 0
+bell_tab changes

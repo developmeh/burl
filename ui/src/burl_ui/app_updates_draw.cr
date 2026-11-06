@@ -1,0 +1,223 @@
+require "./app_updates"
+
+module Burl
+  module UI
+    # The Updates view drawn, and its '← Updates' link (plan 369 slice 3).
+    # What is drawn, and where a press lands, is `app_updates.cr`'s.
+    class App
+      # Text at an SVG baseline, as the frames place it (`#bell_text`).
+      private def updates_text(text : String, x : Int32, baseline : Int32, size : Int32,
+                               color : Raylib::Color) : Int32
+        draw_text(text, x, baseline - size * 4 // 5, size, color)
+        measure_text(text, size)
+      end
+
+      # The line under the control row, cut with ".." at the pane's inset as
+      # the rows are (burl-coordinator, 2026-11-06, with F1), and moved down
+      # with a wrapped filter. Its region is what it drew.
+      private def draw_updates_count(text : String, x : Int32) : Nil
+        baseline = UPDATES_COUNT_Y + updates_dy
+        cut = Footer.truncate(text, updates_right - x) { |s| measure_text(s, UPDATES_LINE_PX) }
+        w = updates_text(cut, x, baseline, UPDATES_LINE_PX, Chrome.hint)
+        record_region("body.updates.count", x, baseline - UPDATES_LINE_PX, w, UPDATES_LINE_PX + 4)
+      end
+
+      # The main pane, as U6-U12 draw it, in place of the note.
+      private def draw_updates_view : Nil
+        draw_updates_header
+        draw_updates_controls
+        x = body_text_x
+        if @updates_filter
+          draw_updates_asking(x)
+        elsif updates_strip?
+          draw_updates_count(UpdatesFace.off_line(@bell.try(&.open) || 0), x)
+          draw_updates_strip(x)
+        else
+          draw_updates_changes(x)
+        end
+        updates_targets.each do |hit|
+          name = case hit.target
+                 in .tab?     then "body.updates.tab"
+                 in .filter?  then "body.updates.filter"
+                 in .row?     then "body.updates.row"
+                 in .further? then "body.updates.further"
+                 in .turn_on? then "body.updates.turn_on"
+                 end
+          record_region(name, *hit.rect)
+        end
+      end
+
+      # "UPDATES  esc", or "UPDATES ?open  esc" with the filter on (U8): the
+      # search's header row (`#draw_virtual_header`).
+      private def draw_updates_header : Nil
+        y = virtual_header_top + (TASKS_HEADER_H - MENU_FONT_SIZE) // 2
+        title = UpdatesFace.title(@updates_filter)
+        draw_text(title, body_text_x, y, MENU_FONT_SIZE, tasks_label_color)
+        hint_x = body_text_x + measure_text(title, MENU_FONT_SIZE) + 2 * TASKS_CHIP_PAD
+        draw_text(UpdatesFace::ESC_HINT, hint_x, y, MENU_FONT_SIZE, tasks_label_color)
+      end
+
+      # "since", the four tabs, and the filter, each lit as the search's
+      # lenses are: a band behind the lit one. Dimmed tabs stay live (P8).
+      private def draw_updates_controls : Nil
+        updates_text(UpdatesFace::SINCE, body_text_x, virtual_lens_y + 15, UPDATES_SINCE_PX, Chrome.hint)
+        each_updates_control do |target, window, label, x, y, w|
+          lit = target.filter? ? @updates_filter : (!updates_tabs_dim? && window == @updates_window)
+          dim = target.tab? && updates_tabs_dim?
+          Raylib.draw_rectangle(x, y, w, TASKS_CHIP_H, HIGHLIGHT) if lit
+          colour = lit ? tasks_chip_on_color : (dim ? tasks_chip_dim_color : tasks_chip_off_color)
+          draw_text(label, x + TASKS_CHIP_PAD, y + (TASKS_CHIP_H - MENU_FONT_SIZE) // 2, MENU_FONT_SIZE, colour)
+        end
+      end
+
+      # U6 and U9's rows, or U10's empty state.
+      private def draw_updates_changes(x : Int32) : Nil
+        if @updates_rows.empty?
+          draw_updates_empty(x)
+          return
+        end
+        open = @bell.try(&.open) || 0
+        draw_updates_count(UpdatesFace.count_line(@updates_window, @updates_rows.size, open), x)
+        each_updates_row_band do |i, y|
+          row = @updates_rows[i]
+          draw_updates_row_title(row.title, row.open, x, y)
+          meta_x = x + updates_text("#{BellFace.when_label(row.updated_at, CLOCK_OVERRIDE, TODAY_OVERRIDE)}#{BellFace::SEP}",
+            x, y + 36, UPDATES_META_PX, Chrome.hint)
+          UpdatesFace.what(row).each do |(part, kind)|
+            meta_x += updates_text("#{part} ", meta_x, y + 36, UPDATES_META_PX, updates_part_color(kind))
+          end
+        end
+      end
+
+      private def updates_part_color(kind : BellFace::Part?) : Raylib::Color
+        case kind
+        in Nil                     then Chrome.hint
+        in BellFace::Part::Added   then Palette.seen_added
+        in BellFace::Part::Changed then Palette.text
+        in BellFace::Part::Removed then Palette.seen_removed
+        end
+      end
+
+      # U10, and the empty windows ruled on 2026-11-06 (P7): the sentence,
+      # then the wider windows when there are any.
+      private def draw_updates_empty(x : Int32) : Nil
+        draw_updates_count(UpdatesFace.empty(@updates_window), x)
+        return if UpdatesFace.wider(@updates_window).empty?
+        updates_text(UpdatesFace::FURTHER, x, 118 + updates_dy, UPDATES_LINE_PX, Palette.text)
+        updates_targets.each do |hit|
+          next unless hit.target.further?
+          updates_text(hit.window.try(&.key) || "", hit.rect[0], 118 + updates_dy, UPDATES_LINE_PX, Palette.link)
+        end
+      end
+
+      # U8 and U12b: a row per note holding open questions, naming its first.
+      private def draw_updates_asking(x : Int32) : Nil
+        if @updates_asking.empty?
+          draw_updates_count(UpdatesFace::NO_OPEN, x)
+          return
+        end
+        line = UpdatesFace.questions_line(@updates_asking.sum(&.open), @updates_asking.size)
+        draw_updates_count(line, x)
+        each_updates_row_band do |i, y|
+          row = @updates_asking[i]
+          draw_updates_row_title(row.title, row.open, x, y)
+          asked = BellFace.asked_label(row.asked_ms, CLOCK_OVERRIDE, TODAY_OVERRIDE)
+          meta = asked.empty? ? row.question : "#{asked}#{BellFace::SEP}#{row.question}"
+          room = updates_right - x
+          updates_text(Footer.truncate(meta, room) { |s| measure_text(s, UPDATES_META_PX) }, x, y + 36, UPDATES_META_PX, Chrome.hint)
+        end
+      end
+
+      # A row's title, and its '? N open' marker at the right (U6, U8).
+      private def draw_updates_row_title(title : String, open : Int32, x : Int32, y : Int32) : Nil
+        marker = BellFace.open_marker(open)
+        marker_w = marker ? measure_text(marker, UPDATES_MARK_PX) + 12 : 0
+        room = updates_right - x - (marker ? marker_w + 8 : 0)
+        updates_text(Footer.truncate(title, room) { |s| measure_text(s, UPDATES_TITLE_PX) }, x, y + 16, UPDATES_TITLE_PX, Palette.link)
+        return unless marker
+        mx = updates_right - marker_w
+        draw_thin_outline(mx, y + 3, marker_w, 17, Palette.link)
+        updates_text(marker, mx + 6, y + 16, UPDATES_MARK_PX, Palette.link)
+      end
+
+      # U12's strip: a grey band holding the sentence and 'Turn it on'.
+      private def draw_updates_strip(x : Int32) : Nil
+        band_x = x - 6
+        Raylib.draw_rectangle(band_x, 100 + updates_dy, updates_right - band_x, 26, updates_strip_band)
+        said = updates_text(UpdatesFace::STRIP, x + 2, 118 + updates_dy, UPDATES_LINE_PX, Palette.text)
+        updates_text(UpdatesFace::TURN_ON, x + 2 + said + 10, 118 + updates_dy, UPDATES_LINE_PX, Palette.link)
+      end
+
+      # U12 fills the strip (232, 232, 232): the page moved 7% toward the
+      # text, mixed here so it follows the theme.
+      private def updates_strip_band : Raylib::Color
+        bg = Palette.background
+        ink = Palette.text
+        mix = ->(a : UInt8, b : UInt8) { (a.to_i + (b.to_i - a.to_i) * 7 // 100).to_u8 }
+        Raylib::Color.new(r: mix.call(bg.r, ink.r), g: mix.call(bg.g, ink.g), b: mix.call(bg.b, ink.b), a: 255)
+      end
+
+      # --- '← Updates' (U11) -------------------------------------------------
+
+      # Offered on the note a row opened, while it is the note shown and is
+      # being read: not over the view itself, a reference, or the editor.
+      def updates_back_offered? : Bool
+        back = @updates_back || return false
+        back == @body_note_id && !@updates_open && @shown.nil? && !editing_body?
+      end
+
+      # Floating at the top right of the pane, over the end of the note's
+      # first line, on a patch of the pane's own background (ruled
+      # 2026-11-06 with U11's position: 908-998 on a 1040 px pane edge).
+      # Kept inside the pane, and nil in a pane too narrow for it, where
+      # only Esc goes back (`UpdatesFace.back_x`; burl-support's F2).
+      def updates_back_bounds : Tuple(Int32, Int32, Int32, Int32)?
+        w = measure_text(UpdatesFace::BACK, UPDATES_META_PX) + 16
+        x = UpdatesFace.back_x(@body_pane_x, @body_pane_width, w) || return nil
+        {x, virtual_header_top, w, ROW_HEIGHT}
+      end
+
+      # A press on the link, and only inside the pane: in a narrow window
+      # the link's old place reached into the tree (F2).
+      def updates_back_at?(px : Int32, py : Int32) : Bool
+        return false unless updates_back_offered? && in_body_pane?(px, py)
+        x, y, w, h = updates_back_bounds || return false
+        px >= x && px < x + w && py >= y && py < y + h
+      end
+
+      private def draw_updates_back : Nil
+        return unless updates_back_offered?
+        x, y, w, h = updates_back_bounds || return
+        Raylib.draw_rectangle(x, y, w, h, Palette.background)
+        updates_text(UpdatesFace::BACK, x + 8, y + 15, UPDATES_META_PX, Palette.link)
+        record_region("body.updates_back", x, y, w, h)
+      end
+
+      # --- the manifest ------------------------------------------------------
+
+      # `updates`: whether the view is up, its window and filter, the rows
+      # it lists by title, and whether '← Updates' is offered.
+      private def manifest_updates(j : JSON::Builder) : Nil
+        j.field "updates" do
+          j.object do
+            j.field "open", @updates_open
+            j.field "window", @updates_window.key
+            j.field "filter", @updates_filter
+            j.field "strip", @updates_open && updates_strip?
+            j.field "back", updates_back_offered?
+            j.field "wrapped", @updates_open && updates_filter_wrapped?
+            j.field "rows" do
+              j.array do
+                if @updates_filter
+                  @updates_asking.each { |row| j.string row.title }
+                elsif !updates_strip?
+                  @updates_rows.each { |row| j.string row.title }
+                end
+              end
+            end
+          end
+        end
+      end
+    end
+  end
+end

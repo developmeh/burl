@@ -1,0 +1,8 @@
+# Plan 369 slice 3 (U11): a row opens the note in the changes view, with
+# '← Updates' at the top right.
+mode Tree
+updates false
+updates_back true
+selected 1
+seen_view true
+region_count body.updates_back 1

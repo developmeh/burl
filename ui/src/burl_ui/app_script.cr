@@ -207,6 +207,12 @@ module Burl
         elsif step.starts_with?("remote-write:")
           row_s, _, text = step[13..].partition(':')
           script_remote_write!(row_s.to_i, text.gsub("\\n", "\n"))
+        elsif step.starts_with?("remote-age:")
+          # Plan 369 slice 3: every note made N days old, or N minutes with
+          # an "m", so a window tab has notes outside it -- see
+          # `#script_remote_age!`.
+          arg = step[11..]
+          script_remote_age!(arg.ends_with?('m') ? arg.rchop.to_i.minutes : arg.to_i.days)
         elsif step.starts_with?("remote-create:")
           # Plan 369 slice 2, REVIEW 1135 item 4: an agent creates a note,
           # a note created since you looked -- see `#script_remote_create!`.
@@ -381,6 +387,14 @@ module Burl
         # copy must stay on the pointer however the tree scrolls under
         # it. Refuses when nothing scrolled, on `guidance-wheel:`'s
         # argument below.
+        # "updates-wheel:x:y:notches" -- plan 369 slice 3's view, a row a
+        # notch, positive down, through `#handle_updates_wheel`, the method
+        # the real wheel reaches. Refuses when nothing scrolled.
+        if step.starts_with?("updates-wheel:")
+          x_s, y_s, n_s = step[14..].split(':')
+          raise "updates-wheel: declined at (#{x_s}, #{y_s})" unless handle_updates_wheel(x_s.to_i, y_s.to_i, -n_s.to_f32)
+          return true
+        end
         if step.starts_with?("tree-wheel:")
           notches = step[11..].to_i
           # Sized here as `#draw_tree_column` sizes it, because a script
@@ -1055,6 +1069,8 @@ module Burl
           # ...and the open note's dwell (plan 409 slice 4), so a scenario
           # can stay on a note long enough for its leave to count.
           @seen_dwell.tick(seconds)
+          # ...and plan 369's Updates view, whose day and week roll (F3).
+          script_updates_wait!(seconds)
           # ...and the tree tooltip's wait, for a `tree-hover:` pointer.
           wait_tree_tooltip(seconds)
           # ...and the author card's, for a `pointer:` one.

@@ -1,0 +1,10 @@
+# Plan 369 slice 3 beside plan 411's author card: '← Updates' floats over
+# the first line of a note a row opened, here Welcome's added line in the
+# changes view, and the pointer resting on the link shows no author card
+# (burl-coordinator, 2026-11-06: the link is hit-tested first).
+# updates-back-card-control is the same hover beside the link, which shows one.
+mode Tree
+updates_back true
+seen_view true
+region_count body.updates_back 1
+author_card none

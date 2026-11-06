@@ -440,6 +440,8 @@ module Burl
 
       # Put a reference in the main pane and give it the keyboard.
       private def show_reference!(ref : VirtualNote::Reference) : Nil
+        # The pane shows one thing: plan 369 slice 3's Updates view goes.
+        close_updates!
         @shown = ref
         @mode = Mode::Tasks
         # The pane's scroll and the matrix's four cells are about *this*
