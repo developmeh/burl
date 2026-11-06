@@ -6,25 +6,39 @@ import type { EngineInterface, McpToolResult } from 'claude-code'
 
 import { OneInFlight } from './gate'
 
-// The seat's own burl-mcp, as /mcp names it. The mod reads burl only through
-// it (plan 836, Decisions). In this repo's seats that is burl.burl's server
-// (NOTE 840); a seat in another repo names its own notebook's server in
-// BURL_MCP_SERVER when claude is launched.
-export const DEFAULT_SERVER = 'burl-burl'
+// The server plugin.json lists, as /mcp names it: bin/burl-notebook, which
+// finds the session's notebook and runs burl-mcp on it.
+export const PLUGIN_SERVER = 'plugin:burl:notebook'
 
-// Read inside a hook, never in `register`, which has no `$`. A value that is
-// blank once trimmed falls back. The name is read at each hook rather than
-// pinned: a plugin that could move it, with $.env.set or an env.get hook,
-// could as well register a tool.check allow of its own (burl-support, M1).
+// The seat's own burl-mcp, which the mod reads burl only through (plan 836,
+// Decisions): the one BURL_MCP_SERVER names when claude is launched, so a
+// session can keep a server it already registers (our fleet's burl-burl),
+// and the mod's own otherwise. Read inside a hook, never in `register`,
+// which has no `$`. A value that is blank once trimmed counts as unset. The
+// name is read at each hook rather than pinned: a plugin that could move
+// it, with $.env.set or an env.get hook, could as well register a
+// tool.check allow of its own (burl-support, M1).
 export async function serverOf($: EngineInterface): Promise<string> {
   const named = (await $.env.get('BURL_MCP_SERVER'))?.trim()
 
-  return named === undefined || named === '' ? DEFAULT_SERVER : named
+  return named === undefined || named === '' ? PLUGIN_SERVER : named
 }
 
-// A tool of `server` as the engine names it to tool.check and tool.call.
+// Who a lane's waits are on, as "waiting on <owner> (N)" names them: the
+// one BURL_OWNER names when claude is launched (our fleet's is Paul), or
+// "you". Read at each hook, as serverOf is; blank once trimmed counts as
+// unset.
+export async function waitOwnerOf($: EngineInterface): Promise<string> {
+  const named = (await $.env.get('BURL_OWNER'))?.trim()
+
+  return named === undefined || named === '' ? 'you' : named
+}
+
+// A tool of `server` as the engine names it to tool.check and tool.call:
+// a character a tool name cannot hold is written `_`, so
+// `plugin:burl:notebook` is `mcp__plugin_burl_notebook__<tool>`.
 export function toolOf(server: string, tool: string): string {
-  return `mcp__${server}__${tool}`
+  return `mcp__${server.replace(/[^A-Za-z0-9_-]/g, '_')}__${tool}`
 }
 
 // The reads the mod makes itself, which its tool.check allows (the last for

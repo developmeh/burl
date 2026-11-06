@@ -4,9 +4,10 @@ import type { EngineInterface, Register } from 'claude-code'
 import type { Binding } from '../types'
 import { bandRows, type Tone } from './band'
 import { boardStart, boardTurnEnd, registerBoard } from './board-hooks'
-import { callBurl, gate, isInTime, isOwnTool, onAnyServer, READS, serverOf, WRITES } from './call'
+import { callBurl, gate, isInTime, isOwnTool, onAnyServer, READS, serverOf, waitOwnerOf, WRITES } from './call'
 import { type SeatFile, seatsDir, sessionsDir, startTimeOf } from './seats'
-import { type OwnSlot, ownSlot, readSlots, slotsDir } from './slots'
+import { notebookPathOf, notebookTailOf, sayIfBothSet, unservedRowsOf, unservedStatusOf } from './notebook'
+import { type OwnSlot, ownSlot, readSlots, slotsDirOf } from './slots'
 import { type Count, formatClock, laneOf, nextLineOf, sliceOf, sliceRefOf, statusText } from './todo'
 import {
   clearWaits,
@@ -160,13 +161,13 @@ async function readSlice($: EngineInterface, noteId: number) {
 async function show($: EngineInterface) {
   const bound = await read($, binding)
   if (bound === null) {
-    $.ui.status(undefined)
+    $.ui.status(await unservedStatusOf($))
     $.ui.invalidate('ui.render')
     return
   }
   const now = await $.clock.now()
   const waiting = (await currentWaits($)).length
-  $.ui.status(statusText(bound.lane, count, now, isStale ? (count?.readAt ?? now) : null, waiting))
+  $.ui.status(statusText(bound.lane, count, now, isStale ? (count?.readAt ?? now) : null, waiting, await waitOwnerOf($)) + (await notebookTailOf($)))
   $.ui.invalidate('ui.render')
 }
 
@@ -334,11 +335,11 @@ async function readOwnSlot($: EngineInterface) {
     }
     let names: string[] | null = null
     try {
-      names = await io.list(slotsDir(home))
+      names = await io.list(await slotsDirOf($, home))
     } catch {
       names = null
     }
-    found = ownSlot(await readSlots(io, home, names), ownPid, bound.worktree, home)
+    found = ownSlot(await readSlots(io, home, names, await slotsDirOf($, home)), ownPid, bound.worktree, home)
   }
   // A held slot redraws every read, for its elapsed time.
   if (found === null && heldSlot === null) return
@@ -502,6 +503,7 @@ export const register: Register = on => {
       description: 'Opens the burl work pane beside the chat',
     })
     await boardStart($)
+    await sayIfBothSet($)
     await publish($)
     await readWithin($)
     $.clock.every(TICK_MS, () => tick($))
@@ -595,7 +597,7 @@ export const register: Register = on => {
         next: nextLine,
         now,
         staleSince: isStale ? count.readAt : null,
-        waiting: (await currentWaits($)).length,
+        waiting: (await currentWaits($)).length, owner: await waitOwnerOf($),
       },
       // The frames box the band, so its rows have the band's width less
       // the two border columns.
@@ -641,7 +643,7 @@ export const register: Register = on => {
     const cells = e.props.bodyColumns
     const rows =
       bound === null
-        ? unboundRows({ name: seatName, pane }, cells)
+        ? unboundRows({ name: seatName, pane, unserved: await unservedRowsOf($) }, cells)
         : workRows(
             {
               name: seatName,
@@ -654,7 +656,7 @@ export const register: Register = on => {
               now: await $.clock.now(),
               staleSince: isStale && count !== null ? count.readAt : null,
               ownSlot: heldSlot,
-              waits: await currentWaits($),
+              waits: await currentWaits($), owner: await waitOwnerOf($), notebook: await notebookPathOf($),
             },
             cells,
           )

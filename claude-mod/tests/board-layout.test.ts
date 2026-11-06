@@ -60,6 +60,7 @@ function board(over: Partial<Board> = {}, readings: Record<number, NoteReading> 
     rows: FLEET,
     ownPid: 8,
     readAt: NOW,
+    owner: 'Paul',
     staleSockets: 0,
     slots: FREE,
     home: '/home/t',

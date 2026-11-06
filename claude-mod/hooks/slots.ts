@@ -22,9 +22,19 @@
 // started from a person's own shell, falls back to the longest bound
 // worktree that holds its directory.
 
+import type { EngineInterface } from 'claude-code'
+
 import { type SeatIo, sessionsDir, startTimeOf } from './seats'
 
 export const slotsDir = (home: string) => `${home}/.claude/burl-slots`
+
+// The folder the slots are read from: BURL_MOD_SLOTS_DIR when it is set, so
+// a wrapper of someone else's can be read, and this machine's otherwise.
+export async function slotsDirOf($: EngineInterface, home: string): Promise<string> {
+  const named = (await $.env.get('BURL_MOD_SLOTS_DIR'))?.trim()
+
+  return named === undefined || named === '' ? slotsDir(home) : named
+}
 
 export type Holder = {
   // The lock file's name: `check`, `check2`, `slot4`.
@@ -56,7 +66,12 @@ export type SlotReading = {
   // Locks whose line is there but does not parse. Such a lock is held by
   // something the reader cannot name, so it is never counted free.
   unreadable: string[]
+  // True when the folder does not exist: a machine with no
+  // burl-buildslot.sh, whose board draws no slot line (REVIEW 1166 item 5).
+  isAbsent?: true
 }
+
+export const SLOTS_ABSENT: SlotReading = { checks: [], slots: [], unreadable: [], isAbsent: true }
 
 // `burl-buildslot.sh` writes `date -Is`, which carries its offset.
 const AT = String.raw`(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d[+-]\d\d:\d\d)`
@@ -167,9 +182,13 @@ async function isWriter(io: SeatIo, line: { pid: number; start: string | null })
 
 // `names` is the slots directory's listing, or null when it could not be
 // listed: that answers null, so it never reads as every slot free.
-export async function readSlots(io: SeatIo, home: string, names: readonly string[] | null): Promise<SlotReading | null> {
+export async function readSlots(
+  io: SeatIo,
+  home: string,
+  names: readonly string[] | null,
+  dir = slotsDir(home),
+): Promise<SlotReading | null> {
   if (names === null) return null
-  const dir = slotsDir(home)
   const checks: Holder[] = []
   const slots: SlotReading['slots'] = []
   const unreadable: string[] = []

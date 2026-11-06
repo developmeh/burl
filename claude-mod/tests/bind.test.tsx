@@ -5,6 +5,9 @@ import { formatClock } from '../hooks/todo'
 import { HookWindow } from './hook-window'
 
 const HOME = '/home/t'
+// Our fleet's launch environment: these specs are the fleet's behaviour,
+// which the published mod must keep byte for byte.
+const FLEET_ENV = { BURL_MCP_SERVER: 'burl-burl', BURL_OWNER: 'Paul' }
 const PID = 4242
 const START = 0
 
@@ -139,7 +142,7 @@ function stubEngine(on: On, env: Record<string, string> = {}, sessionFiles: Sess
     files[`${sessions}/${session.pid}.json`] = JSON.stringify(session)
     if (live) files[`/proc/${session.pid}/stat`] = stat(session.pid, session.procStart)
   }
-  mock.env(on, { HOME, ...env })
+  mock.env(on, { HOME, ...FLEET_ENV, ...env })
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('tool.register', () => ({ value: { tool: 'mcp__burl__bind_todo' } }))
   on('command.register', () => ({ value: { command: 'burl-work' } }))
@@ -892,10 +895,10 @@ async function openWork($: Parameters<TestBody>[0], engine: { place: () => void 
 }
 
 // A session named burl-p5-467 in zellij pane 5, as the frames' seat is.
-async function paneSeat(on: On) {
+async function paneSeat(on: On, env: Record<string, string> = {}) {
   const clock = mock.clock(on, { now: START })
   const burl = stubBurl(on, { ...structuredClone(SCRATCH), ...structuredClone(PANE_NOTES) })
-  const engine = stubEngine(on, { ZELLIJ_PANE_ID: '5' })
+  const engine = stubEngine(on, { ZELLIJ_PANE_ID: '5', ...env })
   on('turn.complete', () => ({ text: '' }))
   const own = `${HOME}/.claude/sessions/${PID}.json`
   engine.files[own] = JSON.stringify({ ...JSON.parse(engine.files[own] ?? '{}'), name: 'burl-p5-467' })
@@ -1250,3 +1253,122 @@ for (const { hook, reads, run } of READERS) {
     expect(late).toEqual([])
   })
 }
+
+// BURL_MOD_SLOTS_DIR moves the folder the seat reads its own check from, as
+// it moves the board's (REVIEW 1166 item 5).
+test("BURL_MOD_SLOTS_DIR moves the folder the pane reads this seat's own check from", async ($, on) => {
+  const { clock, engine } = await paneSeat(on, { BURL_MOD_SLOTS_DIR: '/srv/slots' })
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  await $.tool.call({ tool: 'mcp__burl__bind_todo', note: 60, worktree: '~/repos/burl-lane-467' })
+  await openWork($, engine)
+  const lane = `${HOME}/repos/burl-lane-467`
+  const at = `${new Date(START).toISOString().slice(0, 19)}+00:00`
+  engine.files['/srv/slots/check'] = `check 9100 in ${lane} at ${at}: just check\n`
+  engine.files['/srv/slots/slot4'] = `9100 check in ${lane} at ${at}: just check\n`
+  engine.files['/proc/9100/cmdline'] = `bash\0${HOME}/.claude/burl-buildslot.sh\0just\0check\0`
+  await clock.advance(5_000)
+
+  expect((await workPane($, 50))[1]).toMatch(/^> full check \| slot4 \| /)
+})
+
+// The launcher's hand-off as /proc shows it to the mod: this claude process's
+// thread 100 has one child, the launcher, carrying the two variables.
+function handOff(files: Record<string, string>, state: string, notebook: string) {
+  files['/proc/self/task/100'] = ''
+  files['/proc/self/task/100/children'] = '7002 '
+  files['/proc/7002/environ'] = `PATH=/usr/bin\0BURL_MOD_NOTEBOOK_STATE=${state}\0BURL_MOD_NOTEBOOK=${notebook}\0`
+}
+
+// REVIEW 1166 item 2: a stranger's status line ends with the file's name,
+// and /burl-work names its path under the header.
+test('a bound session served a notebook names it on the status line and in /burl-work', async ($, on) => {
+  const { clock, engine } = await paneSeat(on, { BURL_MCP_SERVER: '', BURL_OWNER: '' })
+  handOff(engine.files, 'served', `${HOME}/code/acme-app/project.burl`)
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  await $.tool.call({ tool: 'mcp__burl__bind_todo', note: 60 })
+  await openWork($, engine)
+  await clock.advance(2_000)
+
+  expect(engine.last()).toMatch(/ \| project\.burl$/)
+  expect((await workPane($, 50))[1]).toBe('notebook ~/code/acme-app/project.burl')
+})
+
+// The fleet's control: a seat with BURL_MCP_SERVER set is handed "aside", and
+// its status line and pane are today's, with no notebook named.
+test('a fleet seat names no notebook', async ($, on) => {
+  const { clock, engine } = await paneSeat(on)
+  handOff(engine.files, 'aside', '')
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  await $.tool.call({ tool: 'mcp__burl__bind_todo', note: 60 })
+  await openWork($, engine)
+  await clock.advance(2_000)
+
+  expect(engine.last()).not.toContain('burl')
+  expect((await workPane($, 50)).some(row => row.startsWith('notebook '))).toBe(false)
+})
+
+// REVIEW 1166 item 3: with no notebook served, the status line says why even
+// with nothing bound, and the unbound /burl-work says what to do. The status line
+// is redrawn at each 10 s tick, so the first one says it.
+test('an unbound session served no notebook says why on the status line and in /burl-work', async ($, on) => {
+  const { clock, engine } = await paneSeat(on, { BURL_MCP_SERVER: '', BURL_OWNER: '' })
+  handOff(engine.files, 'none', `${HOME}/code/acme-app/project.burl`)
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  await $.command.run({ command: 'burl-work', args: '' } as never)
+  engine.place()
+  await clock.advance(10_000)
+
+  expect(engine.last()).toBe('no notebook found; create one with: burl-backend create project.burl')
+  const rows = await workPane($, 51)
+  expect(rows.slice(2, 4)).toEqual(['No notebook found from ~/code/acme-app.', ''])
+  expect(rows).toContain('  burl-backend create project.burl')
+})
+
+test('an unbound fleet seat keeps a blank status line', async ($, on) => {
+  const { clock, engine } = await paneSeat(on)
+  handOff(engine.files, 'aside', '')
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  await clock.advance(10_000)
+
+  expect(engine.last()).toBeUndefined()
+})
+
+// burl-coordinator's ruling on the discovery order: BURL_MCP_SERVER wins over
+// BURL_NOTEBOOK, and a session given both says so once, naming both.
+test('a session given both BURL_MCP_SERVER and BURL_NOTEBOOK says which it reads through, once', async ($, on) => {
+  const { engine } = await paneSeat(on, { BURL_MCP_SERVER: 'burl-burl', BURL_NOTEBOOK: '~/notes/team.burl' })
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+
+  expect(engine.logs.map(log => log.text).filter(text => text.includes('BURL_NOTEBOOK'))).toEqual([
+    'BURL_MCP_SERVER=burl-burl and BURL_NOTEBOOK=~/notes/team.burl are both set: reading through burl-burl, and BURL_NOTEBOOK is not used',
+  ])
+})
+
+test('a session given only one of them logs nothing about either', async ($, on) => {
+  const { engine } = await paneSeat(on, { BURL_MCP_SERVER: 'burl-burl' })
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+
+  expect(engine.logs.some(log => log.text.includes('BURL_NOTEBOOK'))).toBe(false)
+})
+
+// F2 through the hooks: the status line names BURL_NOTEBOOK when the file
+// that is not a notebook came from it, and the file alone when the search
+// found it.
+test('a file that is not a notebook is named on the status line, with BURL_NOTEBOOK when it came from there', async ($, on) => {
+  const { clock, engine } = await paneSeat(on, { BURL_MCP_SERVER: '', BURL_NOTEBOOK: `${HOME}/notes.txt` })
+  handOff(engine.files, 'not-a-notebook', `${HOME}/notes.txt`)
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  await clock.advance(10_000)
+
+  expect(engine.last()).toBe('BURL_NOTEBOOK names ~/notes.txt, which is not a burl notebook')
+})
+
+test('a file the search found that is not a notebook is named alone', async ($, on) => {
+  const { clock, engine } = await paneSeat(on, { BURL_MCP_SERVER: '' })
+  handOff(engine.files, 'not-a-notebook', `${HOME}/code/project.burl`)
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  await clock.advance(10_000)
+
+  expect(engine.last()).toBe('~/code/project.burl is not a burl notebook')
+})

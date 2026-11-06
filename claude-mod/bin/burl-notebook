@@ -1,0 +1,206 @@
+#!/usr/bin/env bash
+# The mod's own MCP server, as Claude Code starts it from plugin.json: it
+# finds the session's notebook and runs burl-mcp on it.
+#
+# Claude Code starts it in the session's starting folder, with the
+# session's environment (measured on 2.1.312). The folder is the physical
+# one, `pwd -P`, so a symlink is followed before anything is looked for.
+# The notebook is, in order:
+#
+#   1. none, when BURL_MCP_SERVER names a server the session already has;
+#      the mod reads through that one instead
+#   2. BURL_NOTEBOOK, relative to the starting folder
+#   3. started below HOME: the starting folder, then each folder above it,
+#      stopping after the first that holds .git and never looking in HOME
+#      itself. Started in HOME or outside it: the starting folder alone.
+#      In each folder looked in, project.burl, else its only *.burl
+#   4. none; the mod says how to create project.burl
+#
+# A notebook in HOME is used only when BURL_NOTEBOOK names it (Paul's
+# ruling on burl-support's F1, 2026-11-06): a session started anywhere
+# under HOME would otherwise be served it, with write tools.
+#
+# A file without SQLite's header (is_notebook) is never handed to burl-mcp,
+# which exits at start on one and writes a header into a 0-byte file.
+#
+# When it serves no notebook it never exits: it runs the stand-in, a server
+# with no tools. Claude Code remembers a server that exits at start and
+# skips it for 15 minutes, so a person who creates the notebook it asked
+# for and restarts would find it skipped (measured on 2.1.312).
+#
+# Either way it exports BURL_MOD_NOTEBOOK_STATE (served, aside, missing,
+# not-a-notebook, several, none or no-burl-mcp) and BURL_MOD_NOTEBOOK (the
+# path, the candidates one per line, or empty) first. The mod reads them
+# off this process's environ.
+
+set -u
+shopt -s nullglob
+
+# publish_mod replaces this line with burl-mcp's store path. Unset, as in a
+# checkout, burl-mcp is found on PATH.
+baked=""
+
+say() { echo "burl-notebook: $*" >&2; }
+
+# The stand-in: answers initialize, an empty tools/list and ping, and
+# "method not found" to every other request. It reads only a message's top
+# level: strings are skipped whole and anything nested, such as params, is
+# passed over, so an "id" or "method" inside params is never taken for the
+# message's own. A message with no top-level id, a notification, gets
+# nothing, as JSON-RPC requires; nor does one whose id is not a number or a
+# string. A numeric id is echoed as sent. It sends no instructions, because
+# those reach the model. Claude Code sends one JSON object per line.
+#
+# One awk pass over each line, in the C locale so a character is a byte.
+# The line is split into its bytes once and walked by index, and the id and
+# method are cut out once at the end: in BWK awk, macOS's lineage, each
+# substr copies from the line's start, and a scan by substr took 46 s on
+# 100 KB (burl-support); split took 41 ms on 40 KB. A line over 64 KB is
+# skipped unanswered first: Claude Code sends nothing that long to a server
+# with no tools.
+stand_in() {
+  LC_ALL=C exec awk '
+    function reply(id, result) {
+      printf "{\"jsonrpc\":\"2.0\",\"id\":%s,%s}\n", id, result
+      fflush()
+    }
+    function word(a, b,    w, k) {
+      w = ""
+      for (k = a; k <= b; k++) w = w ch[k]
+      return w
+    }
+    length($0) > 65536 { next }
+    {
+      n = split($0, ch, ""); depth = 0; phase = "key"; key = ""
+      ida = 0; idb = 0; ma = 0; mb = 0
+      for (i = 1; i <= n; i++) {
+        c = ch[i]
+        if (c == "\"") {
+          start = i
+          for (i++; i <= n; i++) {
+            if (ch[i] == "\\") { i++; continue }
+            if (ch[i] == "\"") break
+          }
+          if (depth == 1 && phase == "key") {
+            key = (i - start == 3 || i - start == 7) ? word(start, i) : ""
+            phase = "colon"
+          } else if (depth == 1 && phase == "value") {
+            if (key == "\"id\"") { ida = start; idb = i }
+            if (key == "\"method\"") { ma = start + 1; mb = i - 1 }
+            phase = "after"
+          }
+        } else if (c == "{" || c == "[") depth++
+        else if (c == "}" || c == "]") depth--
+        else if (c == ":") { if (depth == 1 && phase == "colon") phase = "value" }
+        else if (c == ",") { if (depth == 1) phase = "key" }
+        else if (c != " " && c != "\t" && c != "\r" && depth == 1 && phase == "value") {
+          start = i
+          while (i < n && index(",} \t\r", ch[i + 1]) == 0) i++
+          if (key == "\"id\"") { ida = start; idb = i }
+          phase = "after"
+        }
+      }
+      id = ida ? substr($0, ida, idb - ida + 1) : ""
+      method = ma ? substr($0, ma, mb - ma + 1) : ""
+      if (id !~ /^"/ && id !~ /^-?[0-9]/) next
+      if (method == "initialize")
+        reply(id, "\"result\":{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{\"tools\":{}},\"serverInfo\":{\"name\":\"burl-notebook\",\"version\":\"0\"}}")
+      else if (method == "tools/list") reply(id, "\"result\":{\"tools\":[]}")
+      else if (method == "ping") reply(id, "\"result\":{}")
+      else reply(id, "\"error\":{\"code\":-32601,\"message\":\"Method not found\"}")
+    }
+  '
+}
+
+[ "${1-}" = --stand-in ] && stand_in
+
+# The stand-in runs in a fresh process because /proc/<pid>/environ, which
+# the mod reads, holds the environment a process was exec'd with: an
+# export made after that never shows there.
+empty() {
+  BURL_MOD_NOTEBOOK_STATE=$1 BURL_MOD_NOTEBOOK=$2 exec "$BASH" "${BASH_SOURCE[0]}" --stand-in
+}
+
+# Whether the file starts with "SQLite format 3" and a NUL, as every burl
+# notebook does; only those 16 bytes are read. The version number is not
+# checked: a notebook restored from an old export or through `sqlite3
+# .dump` reads user_version 0 and burl-mcp serves it, deciding by the
+# schema (ADR-0025). So a SQLite database another app made still reaches
+# burl-mcp, which refuses it.
+is_notebook() {
+  [ "$(head -c 16 "$1" 2>/dev/null | od -An -v -tx1 | tr -d ' \n')" = 53514c69746520666f726d6174203300 ]
+}
+
+serve() {
+  if ! is_notebook "$1"; then
+    say "$1 is not a burl notebook, so it is not served."
+    empty not-a-notebook "$1"
+  fi
+  export BURL_MOD_NOTEBOOK_STATE=served BURL_MOD_NOTEBOOK=$1
+  local mcp=$baked
+  if [ -z "$mcp" ] || [ ! -x "$mcp" ]; then
+    mcp=$(command -v burl-mcp) || {
+      say "burl-mcp is not installed, so $1 cannot be served."
+      empty no-burl-mcp "$1"
+    }
+  fi
+  exec "$mcp" "$1"
+}
+
+# Serves the notebook in `dir`, or refuses when it holds several; returns
+# when it holds none.
+look_in() {
+  local dir=$1 candidate
+  if [ -f "$dir/project.burl" ]; then
+    serve "$dir/project.burl"
+  fi
+  found=()
+  for candidate in "$dir"/*.burl; do
+    if [[ $candidate == *$'\n'* ]]; then
+      say "skipped a .burl file in $dir whose name holds a newline."
+      continue
+    fi
+    [ -f "$candidate" ] && found+=("$candidate")
+  done
+  if [ "${#found[@]}" -eq 1 ]; then
+    serve "${found[0]}"
+  elif [ "${#found[@]}" -gt 1 ]; then
+    names=("${found[@]##*/}")
+    say "several notebooks in $dir, so none was chosen: ${names[*]}"
+    empty several "$(IFS=$'\n'; echo "${found[*]}")"
+  fi
+}
+
+server=${BURL_MCP_SERVER:-}
+server=${server//[[:space:]]/}
+if [ -n "$server" ]; then
+  say "BURL_MCP_SERVER=$BURL_MCP_SERVER is set; this server runs empty on purpose."
+  empty aside ""
+fi
+
+start=$(pwd -P)
+
+notebook=${BURL_NOTEBOOK:-}
+if [ -n "${notebook//[[:space:]]/}" ]; then
+  case $notebook in /*) ;; *) notebook=$start/$notebook ;; esac
+  if [ ! -f "$notebook" ]; then
+    say "BURL_NOTEBOOK names $notebook, which does not exist."
+    empty missing "$notebook"
+  fi
+  serve "$notebook"
+fi
+
+home=$(cd "${HOME:-/nonexistent}" 2>/dev/null && pwd -P) || home=''
+if [ -n "$home" ] && [[ $start == "$home"/* ]]; then
+  dir=$start
+  while [ "$dir" != "$home" ]; do
+    look_in "$dir"
+    [ -e "$dir/.git" ] && break
+    dir=${dir%/*}
+  done
+elif [ "$start" != "$home" ]; then
+  look_in "$start"
+fi
+
+say "no notebook found from $start; create one with: burl-backend create project.burl"
+empty none "$start/project.burl"

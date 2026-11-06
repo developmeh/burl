@@ -126,10 +126,10 @@ export function waitRows(waits: readonly Wait[], cells: number): WaitRun[][] {
 
 // The `/burl-work` section under the todo lines: a rule, the count, the
 // waits. Nothing at all when nothing waits, so the pane is as it was.
-export function waitSection(waits: readonly Wait[], cells: number): WaitRun[][] {
+export function waitSection(waits: readonly Wait[], cells: number, owner: string): WaitRun[][] {
   if (waits.length === 0) return []
 
-  return [[{ text: '-'.repeat(cells), tone: 'dim' }], [{ text: waitingText(waits.length), tone: 'warn' }], ...waitRows(waits, cells)]
+  return [[{ text: '-'.repeat(cells), tone: 'dim' }], [{ text: waitingText(waits.length, owner), tone: 'warn' }], ...waitRows(waits, cells)]
 }
 
 // The wait list a seat publishes for the fleet board, and when the seat

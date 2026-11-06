@@ -10,7 +10,7 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface } from 'claude-code'
 
-import { callBurl, gate, isInTime, serverOf } from './call'
+import { callBurl, gate, isInTime, serverOf, waitOwnerOf } from './call'
 import { cut } from './band'
 import { formatClock } from './todo'
 import {
@@ -54,7 +54,7 @@ export async function registerWaitTools($: EngineInterface) {
   await $.tool.register({
     name: WAIT_ON,
     description:
-      'Says this lane is waiting on Paul, so its status line, band, /burl-work and the fleet board show it. ' +
+      'Says this lane is waiting on someone (BURL_OWNER, or the person using this session), so its status line, band, /burl-work and the fleet board show it. ' +
       'question: a burl question as burl://note/<note_id>#<stable_id> (burl_question_ask\'s ask.note_id and ' +
       'ask.stable_id), or burl://note/<note_id> for every question in that note still unanswered now. ' +
       `An answered question, or one whose note is deleted, drops by itself; it is read from ${server}. ` +
@@ -112,11 +112,11 @@ export async function readAnswer($: EngineInterface, noteId: number): Promise<No
 }
 
 // The waits wait_on's answer lists, each with its id.
-function said(waits: readonly Wait[]): string {
+function said(waits: readonly Wait[], owner: string): string {
   if (waits.length === 0) return 'Nothing is waiting now.'
   const each = waits.map(wait => `${wait.id} ${cut(plain(wait.kind === 'question' ? wait.title : wait.text), TITLE_CELLS)}`)
 
-  return `Waiting on Paul (${waits.length}): ${each.join(' | ')}`
+  return `Waiting on ${owner} (${waits.length}): ${each.join(' | ')}`
 }
 
 type Change = { result: string } | { deny: string }
@@ -140,7 +140,7 @@ export async function waitOn(
       nextId: nextId + 1,
     }))
     await afterChange()
-    return { result: said(await currentWaits($)) }
+    return { result: said(await currentWaits($), await waitOwnerOf($)) }
   }
   const parsed = parseLink(args.question as string)
   if ('refusal' in parsed) return { deny: `${parsed.refusal} Nothing is waiting.` }
@@ -168,7 +168,7 @@ export async function waitOn(
     return { deny: parsed.stableId === null ? `Every question in note ${parsed.noteId} is answered; nothing is waiting.` : 'That question is answered already; nothing is waiting.' }
   }
   const fresh = open.filter(q => !bound.has(q.stable_id as string))
-  if (fresh.length === 0) return { result: `Already waiting on that. ${said(await currentWaits($))}` }
+  if (fresh.length === 0) return { result: `Already waiting on that. ${said(await currentWaits($), await waitOwnerOf($))}` }
   const now = await $.clock.now()
   await update($, waitsAtom, ({ waits, nextId }) => ({
     waits: [
@@ -189,7 +189,7 @@ export async function waitOn(
   readAt = now
   await afterChange()
 
-  return { result: said(await currentWaits($)) }
+  return { result: said(await currentWaits($), await waitOwnerOf($)) }
 }
 
 // Removes the waits wait_off names: an id, a link (a note's link removes
@@ -209,11 +209,11 @@ export async function waitOff($: EngineInterface, args: { wait?: unknown }, afte
       wait.kind !== 'question' || wait.noteId !== parsed.noteId || (parsed.stableId !== null && wait.stableId !== parsed.stableId)
   }
   const left = waits.filter(keep)
-  if (left.length === waits.length) return { deny: `No wait is named ${JSON.stringify(name)}. ${said(waits)}` }
+  if (left.length === waits.length) return { deny: `No wait is named ${JSON.stringify(name)}. ${said(waits, await waitOwnerOf($))}` }
   await update($, waitsAtom, state => ({ ...state, waits: state.waits.filter(keep) }))
   await afterChange()
 
-  return { result: `Removed ${waits.length - left.length}. ${said(await currentWaits($))}` }
+  return { result: `Removed ${waits.length - left.length}. ${said(await currentWaits($), await waitOwnerOf($))}` }
 }
 
 export async function clearWaits($: EngineInterface) {

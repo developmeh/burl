@@ -30,20 +30,22 @@ export function formatClock(epochMs: number): string {
 
 export type Count = { done: number; total: number; readAt: number }
 
-// What every surface says of a lane with waits bound (slice S7).
-export const waitingText = (count: number) => `waiting on Paul (${count})`
+// What every surface says of a lane with waits bound (slice S7), `owner`
+// being waitOwnerOf's answer.
+export const waitingText = (count: number, owner: string) => `waiting on ${owner} (${count})`
 
 // `<lane> <done>/<total> <age>`; `stale since <time>` replaces the age
 // while a read has been pending past one tick (plan 836, slice S1). A lane
-// waiting on anything adds ` | waiting on Paul (N)` (slice S7).
+// waiting on anything adds ` | waiting on <owner> (N)` (slice S7).
 export function statusText(
   lane: string,
   count: Count | null,
   now: number,
   staleSince: number | null,
-  waiting = 0,
+  waiting: number,
+  owner: string,
 ): string {
-  const waits = waiting > 0 ? ` | ${waitingText(waiting)}` : ''
+  const waits = waiting > 0 ? ` | ${waitingText(waiting, owner)}` : ''
   if (count === null) {
     return (staleSince === null ? `${lane} reading...` : `${lane} ?/? no read yet`) + waits
   }

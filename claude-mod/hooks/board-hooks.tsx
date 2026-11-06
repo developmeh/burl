@@ -6,7 +6,7 @@
 import type { EngineInterface, On, Timer } from 'claude-code'
 
 import { type AnswerReading, boardLines, type Tone } from './board'
-import { CALL_MARGIN_MS, callBurl, gate } from './call'
+import { CALL_MARGIN_MS, callBurl, gate, waitOwnerOf } from './call'
 import {
   countStaleSockets,
   type FirstTask,
@@ -17,7 +17,7 @@ import {
   socketsDirOf,
 } from './fleet'
 import { type SeatIo, type SeatRow, seatsDir } from './seats'
-import { readSlots, type SlotReading, slotsDir } from './slots'
+import { readSlots, type SlotReading, SLOTS_ABSENT, slotsDirOf } from './slots'
 import { notesOf } from './waits'
 import { readAnswer } from './wait-hooks'
 
@@ -78,6 +78,16 @@ async function namesIn($: EngineInterface, dir: string): Promise<string[] | null
   }
 }
 
+// Whether `dir` exists. A failed check reads as there, so a folder that
+// cannot be looked at still says so on the board rather than vanishing.
+async function isThere($: EngineInterface, dir: string): Promise<boolean> {
+  try {
+    return await $.fs.exists(dir)
+  } catch {
+    return true
+  }
+}
+
 // Module variables, so a reload starts the board closed and empty; the next
 // /burl-fleet fills it again.
 let rows: FleetRow[] = []
@@ -110,7 +120,8 @@ async function list($: EngineInterface) {
   const socketPath = rows.find(row => row.socketPath !== null)?.socketPath ?? null
   const dir = socketPath === null ? null : socketsDirOf(socketPath)
   staleSockets = countStaleSockets(dir === null ? null : await namesIn($, dir), read.livePids)
-  slots = await readSlots(io, home, await namesIn($, slotsDir(home)))
+  const slotDir = await slotsDirOf($, home)
+  slots = (await isThere($, slotDir)) ? await readSlots(io, home, await namesIn($, slotDir), slotDir) : SLOTS_ABSENT
   listedAt = now
   $.ui.invalidate('ui.render')
 }
@@ -178,7 +189,7 @@ export function registerBoard(on: On) {
   on('ui.render', { component: 'Pane', requestId: BOARD }, async ($, e) => {
     const { Box, Text, Link } = $.ui.resolve(e)
     const lines = boardLines(
-      { rows, ownPid, readAt: listedAt, staleSockets, slots, home, note: id => notes.get(id), answers },
+      { rows, ownPid, readAt: listedAt, staleSockets, slots, home, note: id => notes.get(id), answers, owner: await waitOwnerOf($) },
       e.props.bodyColumns,
       await $.clock.now(),
     )
