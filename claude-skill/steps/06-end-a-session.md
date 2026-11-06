@@ -21,8 +21,10 @@ Wait for the handoff note's id **and** for the session to go idle
 
 ## 2. End it and close its pane
 
+The first line shows the session and its pane and changes nothing:
+
 ```
-<skill>/scripts/fleet-end.sh <pid> --dry-run    # shows the session and its pane
+<skill>/scripts/fleet-end.sh <pid> --dry-run
 <skill>/scripts/fleet-end.sh <pid>
 ```
 

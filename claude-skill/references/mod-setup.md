@@ -29,7 +29,8 @@ BURL_MCP_SERVER=<server> BURL_OWNER=<owner's name> claude -n <session name> --pl
 
 - `--plugin-dir <mod dir>` loads the mod from a folder: the skill's
   `assets/claude-mod`, or the copy bootstrap puts in
-  `~/.local/share/burl/claude-mod`.
+  `~/.local/share/burl/claude-mod` (`~/Library/Application Support/burl/claude-mod`
+  on macOS).
 - `BURL_MCP_SERVER=<server>` names the project's MCP server, the one in
   `.mcp.json` (bootstrap registers it as `$BURL_MCP_SERVER`, default
   `burl`). The mod reads the notebook through it, and the session's burl

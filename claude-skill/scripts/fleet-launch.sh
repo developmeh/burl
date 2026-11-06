@@ -20,7 +20,8 @@
 #                      MCP servers by the starting folder, so a session started
 #                      in a worktree does not load the notebook's server. A lane
 #                      makes its own worktree and works there.
-#   FLEET_MOD_DIR      the burl mod's folder (default: <skill>/assets/claude-mod)
+#   FLEET_MOD_DIR      the burl mod's folder (default: <skill>/assets/claude-mod,
+#                      or else the mod bootstrap installs in <data>/burl)
 #   BURL_MCP_SERVER    the notebook's MCP server name, as .mcp.json has it.
 #                      Required: without it the mod looks for a notebook by
 #                      itself, and a checkout holding several finds none.
@@ -42,7 +43,18 @@ server=${BURL_MCP_SERVER:-}
 
 here=$(cd "$(dirname "$0")/.." && pwd)
 cwd=${FLEET_CWD:-$PWD}
-mod=${FLEET_MOD_DIR:-$here/assets/claude-mod}
+# The mod: FLEET_MOD_DIR, then the packaged skill's own copy, then the one
+# bootstrap installs, in the data folder bootstrap uses. A clone of burl
+# and the copy of this script in ~/.claude have no assets/, so they take
+# bootstrap's. A folder counts only if it holds the mod's manifest.
+if [ -n "${XDG_DATA_HOME:-}" ]; then data=$XDG_DATA_HOME
+elif [ "$(uname -s)" = Darwin ]; then data="${HOME:-}/Library/Application Support"
+else data=${HOME:-}/.local/share; fi
+mod=""
+for m in "${FLEET_MOD_DIR:-}" "$here/assets/claude-mod" "$data/burl/claude-mod"; do
+  if [ -n "$m" ] && [ -f "$m/.claude-plugin/plugin.json" ]; then mod=$m; break; fi
+done
+[ -n "$mod" ] || { echo "no burl mod in FLEET_MOD_DIR (${FLEET_MOD_DIR:-unset}), $here/assets/claude-mod or $data/burl/claude-mod: run bootstrap.sh --install, or set FLEET_MOD_DIR" >&2; exit 2; }
 owner_args=(); [ -n "${BURL_OWNER:-}" ] && owner_args=(BURL_OWNER="$BURL_OWNER")
 read -ra extra <<<"${FLEET_CLAUDE_ARGS:---permission-mode auto}"
 me="terminal_${ZELLIJ_PANE_ID:?}"
@@ -75,9 +87,11 @@ else
   fi
 fi
 
+# ${a[@]+"${a[@]}"} for an array that may be empty: bash 3.2, macOS's
+# /bin/bash, stops on "${a[@]}" of an empty array under set -u.
 run zellij action new-pane --tab-id "$tab" --no-focus -n "$name" --cwd "$cwd" -- \
-  env "${unset_args[@]}" BURL_MCP_SERVER="$server" "${owner_args[@]}" \
-  claude -n "$name" "${extra[@]}" --plugin-dir "$mod"
+  env ${unset_args[@]+"${unset_args[@]}"} BURL_MCP_SERVER="$server" ${owner_args[@]+"${owner_args[@]}"} \
+  claude -n "$name" ${extra[@]+"${extra[@]}"} --plugin-dir "$mod"
 
 # A new tab opens with a default shell pane; close it once the session is in.
 if [ -n "$new_shell" ]; then

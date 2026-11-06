@@ -31,33 +31,46 @@ low=${BURL_DISK_LOW_GB:-30}
 grow=${BURL_DISK_GROWTH_GB:-5}
 state=${XDG_RUNTIME_DIR:-/tmp}/burl-diskwatch.prev
 
+# Free GB on /, rounded down. `df -P` is POSIX, so this reads the same on
+# GNU and BSD df; GNU's `-BG --output=avail` is refused by macOS's.
+free_gb() { df -Pk / | awk 'NR == 2 { print int($4 / 1048576) }'; }
+
 owners() {  # TMPDIR -> session name, for every live cc-uds session
   local s p t n
   for s in "${CC_SOCKS_DIR:-${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/cc-socks}"/*.sock; do
-    p=$(basename "$s" .sock); [ -e "/proc/$p" ] || continue
+    p=$(basename "$s" .sock); kill -0 "$p" 2>/dev/null || continue
+    # A session's TMPDIR is read off /proc, which only Linux has; elsewhere
+    # every tree is listed unowned, as "-".
+    [ -r "/proc/$p/environ" ] || continue
     t=$(tr '\0' '\n' < "/proc/$p/environ" 2>/dev/null | sed -n 's/^TMPDIR=//p')
     n=$(tr '\0' '\n' < "/proc/$p/environ" 2>/dev/null | sed -n 's/^CLAUDE_SESSION_NAME=//p')
     [ -n "$t" ] && echo "$t ${n:-pid$p}"
   done
 }
 
+# lookup <key> <table>: the rest of the first line of <table> whose first
+# field is <key>, or nothing. It stands in for an associative array, which
+# bash 3.2 (macOS's /bin/bash) does not have.
+lookup() { awk -v k="$1" '$1 == k { sub(/^[^ ]* /, ""); print; exit }' <<<"$2"; }
+
 sample() {
-  local now free line d kb name gb pgb
-  now=$(date '+%F %T')
-  free=$(df -BG --output=avail / | tail -1 | tr -dc 0-9)
-  declare -A own=(); while read -r t n; do own[$t]=$n; done < <(owners)
-  declare -A prev=(); [ -f "$state" ] && while read -r d kb; do prev[$d]=$kb; done < "$state"
+  local now free line d kb name gb pgb own prev was
+  now=$(date '+%Y-%m-%d %H:%M:%S')
+  free=$(free_gb)
+  own=$(owners)
+  prev=""; [ -f "$state" ] && prev=$(cat "$state")
   line="$now free=${free}G"
   : > "$state.new"
   for d in ${BURL_DISK_TREES:-/tmp/nix-shell.*}; do
     [ -d "$d" ] || continue
     kb=$(du -xsk "$d" 2>/dev/null | cut -f1); kb=${kb:-0}
     echo "$d $kb" >> "$state.new"
-    name=${own[$d]:--}
+    name=$(lookup "$d" "$own"); name=${name:--}
     gb=$(( kb / 1048576 ))
     [ "$gb" -ge 1 ] && line="$line ${d#/tmp/nix-shell.}[$name]=${gb}G"
-    if [ -n "${prev[$d]:-}" ]; then
-      pgb=$(( (kb - prev[$d]) / 1048576 ))
+    was=$(lookup "$d" "$prev")
+    if [ -n "$was" ]; then
+      pgb=$(( (kb - was) / 1048576 ))
       [ "$pgb" -ge "$grow" ] && echo "GROWTH $now ${d} (${name}) +${pgb}G in one interval, now ${gb}G; free ${free}G"
     fi
   done
@@ -86,7 +99,7 @@ mine() {
     kb=$(du -xsk "$p" 2>/dev/null | cut -f1); tot=$(( tot + ${kb:-0} ))
     line="$line $p=$(( ${kb:-0} / 1024 ))M"
   done
-  line="$line total=$(( tot / 1024 ))M (budget ${budget}G); free=$(df -BG --output=avail / | tail -1 | tr -dc 0-9)G"
+  line="$line total=$(( tot / 1024 ))M (budget ${budget}G); free=$(free_gb)G"
   [ -n "$t" ] && [ -d "$t" ] && line="$line; shared temp tree $t=$(du -xsh "$t" 2>/dev/null | cut -f1) (context, not budgeted)"
   echo "$line"
   [ "$tot" -le $(( budget * 1048576 )) ]

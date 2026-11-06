@@ -32,8 +32,11 @@ claude-mod	mod
 claude-mod-launcher	mod
 claude-mod-publish	mod
 claude-skill	mod
+claude-skill-bash32	mod
 claude-skill-bootstrap	mod
+claude-skill-nonix	mod
 claude-skill-publish	mod
+claude-skill-zsh	mod
 burl-mutation-selftest	mutation
 burl-mutation-entry-backend	mutation
 burl-mutation-entry-ui	mutation

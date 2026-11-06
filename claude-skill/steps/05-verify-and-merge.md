@@ -27,12 +27,13 @@ break pass on the findings.
 
 ## 3. The merge recipe
 
-Only after a clean break pass and a green check of the exact tree:
+Only after a clean break pass and a green check of the exact tree. The
+last line prints the merged tree, which must equal the verified tree:
 
 ```
 git checkout <main>
 git merge --no-ff <squashed sha> -m "Merge lane-<name>: <what a person can now do> (<plan>, <unit>)"
-git rev-parse HEAD^{tree}        # must equal the verified tree
+git rev-parse 'HEAD^{tree}'
 ```
 
 - **The squash leaves the tree byte-identical** to the one the check

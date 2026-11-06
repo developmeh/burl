@@ -54,6 +54,9 @@ kind=${BURL_BUILD_KIND:-build}
 # the default unless the mod is changed to match.
 dir=${BURL_SLOT_DIR:-$HOME/.claude/burl-slots}
 mkdir -p "$dir"
+# Without flock no slot can be held, so nothing runs: refuse, and say how
+# to get it. macOS has none; Linux has it in util-linux.
+command -v flock >/dev/null 2>&1 || { echo "burl-buildslot: needs flock, and there is none on PATH. On macOS: brew install flock. On Linux it is part of util-linux." >&2; exit 127; }
 
 # Every line ends ` start=<n>`: this wrapper's start time, field 22 of
 # /proc/$$/stat. A pid alone is not an identity, because a dead holder's
@@ -69,13 +72,26 @@ start_of() {
 }
 start=$(start_of $$)
 
-# Who holds a lock, as the holder itself records it. Checked against
-# /proc rather than trusted: a wrapper can be killed while a child keeps
-# the fd, and that is the one case where the line outlives its process.
-# Its pid may since have been reused, which only the line's start= can
-# show; a line with none, from a wrapper started before the field, is
-# checked for the pid alone. A pid that exits between the two tests reads
-# as reused, and its holder is gone either way.
+# The time a line records, as `date -Is` prints it on GNU: the mod's
+# hooks/slots.ts reads the offset with its colon (+01:00). BSD date has
+# no -I, and %z prints +0100, so the colon goes in here.
+iso_now() {
+  local t
+  t=$(date '+%Y-%m-%dT%H:%M:%S%z')
+  printf '%s:%s' "${t%??}" "${t#"${t%??}"}"
+}
+
+# Whether a pid is a live process, on any Unix. kill -0 is refused for
+# another user's process, so ps decides then.
+alive() { kill -0 "$1" 2>/dev/null || ps -p "$1" >/dev/null 2>&1; }
+
+# Who holds a lock, as the holder itself records it. Checked rather than
+# trusted: a wrapper can be killed while a child keeps the fd, and that
+# is the one case where the line outlives its process. Its pid may since
+# have been reused, which only the line's start= can show, and only where
+# /proc gives a start time (Linux): without it, and for a line with no
+# start=, the pid alone is checked. A pid that exits between the two
+# tests reads as reused, and its holder is gone either way.
 holder_of() {
   local f=$1 line pid want=
   line=$(cat "$f" 2>/dev/null) || return 0
@@ -86,9 +102,9 @@ holder_of() {
   # A line with no pid is printed as it stands. Tested, an empty pid would
   # read /proc//stat, which is /proc/stat, and `self` the waiter's own.
   case $pid in '' | *[!0-9]*) printf '%s' "$line"; return 0 ;; esac
-  if [ ! -e "/proc/$pid" ]; then
+  if ! alive "$pid"; then
     printf '%s (pid gone; a child still holds the fd)' "$line"
-  elif [ -n "$want" ] && [ "$(start_of "$pid")" != "$want" ]; then
+  elif [ -n "$want" ] && [ -n "$start" ] && [ "$(start_of "$pid")" != "$want" ]; then
     printf '%s (pid reused; holder gone)' "$line"
   else
     printf '%s' "$line"
@@ -133,7 +149,7 @@ if [ "$kind" = check ]; then
     fi
   done
   : >"$ckfile"
-  printf 'check %s in %s at %s: %s start=%s\n' "$$" "$PWD" "$(date -Is)" "$*" "$start" >&8
+  printf 'check %s in %s at %s: %s start=%s\n' "$$" "$PWD" "$(iso_now)" "$*" "$start" >&8
   order=$(seq "$slots" -1 1)
 else
   order=$(seq 1 "$slots")
@@ -148,7 +164,7 @@ while :; do
       # Won it. Only now is truncating safe, and it is what keeps a
       # stale holder line from outliving the slot.
       : >"$dir/slot$i"
-      printf '%s %s in %s at %s: %s start=%s\n' "$$" "$kind" "$PWD" "$(date -Is)" "$*" "$start" >&9
+      printf '%s %s in %s at %s: %s start=%s\n' "$$" "$kind" "$PWD" "$(iso_now)" "$*" "$start" >&9
       [ "$waited" -gt 0 ] && echo "burl-buildslot: waited ${waited}s for slot$i" >&2
       "$@"
       rc=$?

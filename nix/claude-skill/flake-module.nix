@@ -99,8 +99,16 @@
           skills="''${CLAUDE_CONFIG_DIR:-$HOME/.claude}/skills"
           link="$skills/${skillName}"
 
-          if [ -e "$dest" ] && [ ! -L "$dest" ]; then
-            echo "$dest is a folder this command did not make; move it away and run again." >&2
+          # A link is this command's only when it names a .claude-skill-*
+          # sibling; anything else there is someone else's.
+          foreign=0
+          if [ -L "$dest" ]; then
+            case $(readlink "$dest") in */*) foreign=1 ;; .claude-skill-*) ;; *) foreign=1 ;; esac
+          elif [ -e "$dest" ]; then
+            foreign=1
+          fi
+          if [ "$foreign" = 1 ]; then
+            echo "$dest was not made by this command; move it away and run again." >&2
             exit 1
           fi
           if { [ -e "$link" ] || [ -L "$link" ]; } && [ "$(readlink "$link")" != "$dest" ]; then
@@ -168,6 +176,58 @@
           1) exit 0 ;;
           *) echo "the scrub's grep failed"; exit 2 ;;
         esac
+      '';
+
+      # bash 3.2, macOS's /bin/bash, which the skill's scripts must run on.
+      # nixpkgs has no bash 3, so this builds GNU's last 3.2 release; a
+      # 2014 source needs gnu89 and the format hardening off to compile
+      # with today's gcc. The hash is the tarball's as first downloaded
+      # (2026-11-06); GNU's .sig was not checked against it.
+      bash32 = pkgs.stdenv.mkDerivation {
+        pname = "bash";
+        version = "3.2.57";
+        src = pkgs.fetchurl {
+          url = "mirror://gnu/bash/bash-3.2.57.tar.gz";
+          hash = "sha256-P6na+F6/NQaPCQzlEoPd7rPHXrW8cLGkp8sFhov+BqQ=";
+        };
+        nativeBuildInputs = [ pkgs.bison ];
+        hardeningDisable = [ "format" "fortify" ];
+        env.NIX_CFLAGS_COMPILE = "-std=gnu89 -Wno-error=implicit-function-declaration -Wno-error=implicit-int -Wno-error=incompatible-pointer-types -Wno-error=int-conversion";
+        configureFlags = [ "--without-bash-malloc" "--disable-nls" ];
+        enableParallelBuilding = false;
+      };
+
+      # A clone of this repository, as far as the skill can see one: the
+      # skill's source with no assets/, the mod beside it, and VERSION.
+      cloneTree = pkgs.runCommand "claude-skill-clone-tree" { } ''
+        mkdir -p $out
+        cp -R ${skillSrc} $out/claude-skill
+        cp -R ${modSrc} $out/claude-mod
+        echo ${burlVersion} > $out/VERSION
+      '';
+
+      # A PATH folder holding only the named commands, each a link: what a
+      # machine without nix has. No nix is linked, and bash is 3.2.
+      toolFarm = pkgs.runCommand "claude-skill-tool-farm" { } ''
+        mkdir -p $out/bin
+        for p in ${lib.concatMapStringsSep " " (p: "${lib.getBin p}/bin") [ pkgs.coreutils pkgs.gnused pkgs.gawk pkgs.gnugrep pkgs.findutils pkgs.diffutils pkgs.git pkgs.jq pkgs.sqlite backend mcp claude ]}; do
+          for f in "$p"/*; do ln -sf "$f" $out/bin/; done
+        done
+        ln -sf ${pkgs.util-linux}/bin/flock $out/bin/flock
+        ln -sf ${bash32}/bin/bash $out/bin/bash
+        rm -f $out/bin/nix*
+      '';
+
+      # The MCP read every check of the starter's guidance makes:
+      # guidance <notebook> <note id> prints complete, true or false.
+      guidanceFn = ''
+        guidance() {
+          printf '%s\n' \
+            '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"check","version":"0"}}}' \
+            '{"jsonrpc":"2.0","method":"notifications/initialized"}' \
+            "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{\"name\":\"burl_guidance_read\",\"arguments\":{\"id\":$2}}}" \
+            | ${mcp}/bin/burl-mcp "$1" 2> /dev/null | ${pkgs.jq}/bin/jq -r 'select(.id == 2) | .result.content[0].text | fromjson | .complete'
+        }
       '';
 
       # Every part of SKILL.md's frontmatter Claude Code reads: the block
@@ -261,7 +321,7 @@
       # publish_mod when BURL_FLAKE is set. Also fleet-launch.sh, which needs
       # BURL_MCP_SERVER and passes BURL_OWNER only when it is set.
       checks.claude-skill-bootstrap = pkgs.runCommand "claude-skill-bootstrap"
-        { nativeBuildInputs = [ pkgs.bash pkgs.coreutils pkgs.gnugrep pkgs.gnused pkgs.gawk pkgs.jq pkgs.sqlite pkgs.git pkgs.diffutils backend mcp claude ]; }
+        { nativeBuildInputs = [ pkgs.bash pkgs.coreutils pkgs.gnugrep pkgs.gnused pkgs.gawk pkgs.jq pkgs.sqlite pkgs.git pkgs.diffutils pkgs.util-linux backend mcp claude ]; }
         ''
           fail() { echo "FAILED claude-skill-bootstrap: $*"; exit 1; }
           ${sandboxHome}
@@ -483,6 +543,520 @@
           ${publishSkill}/bin/burl-publish-skill > run6.log 2>&1 && fail "a foreign $dest was not refused"
           [ ! -e "$link" ] || fail "a refused run made the link"
           echo "claude-skill-publish: a foreign claude-skill folder is refused before the link is made"
+
+          # And a link at claude-skill to anything but a .claude-skill-*
+          # sibling; the re-run above replaced its own link (the control).
+          rm -rf "$dest"
+          mkdir -p "$HOME/dev-skill"
+          ln -s "$HOME/dev-skill" "$dest"
+          ${publishSkill}/bin/burl-publish-skill > run7.log 2>&1 && fail "a link at $dest to $HOME/dev-skill was not refused"
+          grep -q 'move it away' run7.log || { cat run7.log; fail "the refusal of a foreign link does not say what to do"; }
+          [ "$(readlink "$dest")" = "$HOME/dev-skill" ] && [ ! -e "$link" ] || fail "a refused run changed the foreign link or made skills/${skillName}"
+          echo "claude-skill-publish: a claude-skill link to another folder is refused and left as it was"
+
+          touch $out
+        '';
+
+      # bootstrap.sh run from a clone on a machine without nix: PATH is a
+      # folder of single tools with no nix in it, bash is 3.2, and the
+      # skill has no assets/, so the mod comes from the clone and the
+      # starter is built. Then the refusals: nothing is installed while a
+      # piece only the person can install is missing, each platform gets
+      # its own install line, and the skill's two places are guarded as
+      # publish_skill guards them.
+      checks.claude-skill-nonix = pkgs.runCommand "claude-skill-nonix"
+        { nativeBuildInputs = [ pkgs.coreutils pkgs.gnugrep pkgs.findutils pkgs.diffutils pkgs.jq pkgs.sqlite pkgs.git ]; }
+        ''
+          fail() { echo "FAILED claude-skill-nonix: $*"; exit 1; }
+          ${sandboxHome}
+          ${guidanceFn}
+          farm=${toolFarm}/bin
+          cp -R ${cloneTree} clone
+          chmod -R u+w clone
+          mkdir -p stubs
+          printf '%s\n' '#!${bash32}/bin/bash' 'echo "zellij 0.45.1"' > stubs/zellij
+          chmod +x stubs/zellij
+
+          # boot <log> <args...>: bootstrap.sh from <tree> (default the
+          # clone), with only the farm and the stubs on PATH. HOME and the
+          # data and config folders are the caller's; OSR, when set, is the
+          # os-release file it reads, and STUBS the stub folder.
+          boot() {
+            local log=$1; shift
+            local e=(HOME="$HOME" TMPDIR="$TMPDIR" CLAUDE_CONFIG_DIR="$CLAUDE_CONFIG_DIR" PATH="''${STUBS:-$PWD/stubs}:''${FARM:-$farm}" BURL_MCP_SERVER=check-burl)
+            [ -n "''${XDG_DATA_HOME:-}" ] && e+=(XDG_DATA_HOME="$XDG_DATA_HOME")
+            e+=(XDG_CONFIG_HOME="$XDG_CONFIG_HOME" XDG_STATE_HOME="$XDG_STATE_HOME")
+            [ -n "''${OSR:-}" ] && e+=(BURL_OS_RELEASE="$OSR")
+            env -i "''${e[@]}" bash "''${TREE:-clone}/claude-skill/scripts/bootstrap.sh" "$@" > "$log" 2>&1
+          }
+
+          # The controls: the farm has no nix, and its bash is 3.2.
+          env -i PATH="$farm" bash -c 'command -v nix' > /dev/null && fail "CONTROL: nix is on the farm's PATH"
+          [ "$(env -i PATH="$farm" bash -c 'echo $BASH_VERSION')" = "3.2.57(1)-release" ] || fail "CONTROL: the farm's bash is not 3.2"
+          [ ! -e clone/claude-skill/assets/claude-mod ] && [ ! -e clone/claude-skill/assets/starter.burl ] || fail "CONTROL: the clone already has the built assets"
+          echo "claude-skill-nonix: CONTROL the farm has no nix and bash 3.2, and the clone has no built assets"
+
+          # Arm 1: --install-skill --project from the clone installs it all.
+          mkdir -p proj && git -C proj init -q
+          boot boot1.log --install-skill --project proj || { cat boot1.log; fail "--install-skill --project exited non-zero"; }
+          grep -q 'nix not installed, and not needed' boot1.log || { cat boot1.log; fail "a missing nix was not reported as not needed"; }
+          dest=$XDG_DATA_HOME/burl/claude-skill
+          diff -r clone/claude-mod "$XDG_DATA_HOME/burl/claude-mod" || fail "the mod was not copied from the clone's claude-mod/"
+          [ "$(readlink "$CLAUDE_CONFIG_DIR/skills/burl-fleet")" = "$dest" ] || fail "skills/burl-fleet does not link to $dest"
+          [ -L "$dest" ] && [ -f "$dest/SKILL.md" ] || fail "$dest is not a link to the skill"
+          diff -r clone/claude-mod "$dest/assets/claude-mod" || fail "the installed skill's assets/claude-mod is not the clone's mod"
+          [ "$(sqlite3 "$dest/assets/starter.burl" 'pragma integrity_check')" = ok ] || fail "the installed skill's starter is not a sound notebook"
+          nb=$PWD/proj/proj.burl
+          n=0
+          while read -r id; do
+            [ "$(guidance "$nb" "$id")" = true ] || { cat boot1.log; fail "note $id reads complete:$(guidance "$nb" "$id") after bootstrap"; }
+            n=$((n + 1))
+          done < "$dest/assets/starter.burl.guidance-ids"
+          [ "$n" -ge 3 ] || fail "only $n guidance ids in the built starter"
+          [ "$(jq -r '.mcpServers["check-burl"].args[0]' proj/.mcp.json)" = "$nb" ] || fail "proj/.mcp.json does not serve $nb"
+          if grep -q 'note     this clone' boot1.log; then cat boot1.log; fail "CONTROL: a clone at the installed burl's version was warned about"; fi
+          echo "claude-skill-nonix: --install-skill --project from a clone, without nix: mod, skill, link, starter, guidance complete:true, .mcp.json"
+
+          # nix being absent is not missing: the next --check is all present.
+          boot check1.log --check --project proj || { cat check1.log; fail "--check after the install exited non-zero"; }
+          grep -qx 'all present' check1.log || { cat check1.log; fail "--check after the install did not say all present"; }
+          echo "claude-skill-nonix: --check afterwards says all present, with no nix"
+
+          # fleet-launch.sh finds a mod from a clone and from bootstrap's
+          # copy in ~/.claude, both of which have no assets/, by taking
+          # bootstrap's installed mod; inside the packaged skill it takes its
+          # own (the control). With none, it refuses and names all three.
+          mkdir -p lstubs
+          printf '%s\n' '#!${bash32}/bin/bash' 'case "$*" in' \
+            '  "action list-tabs") printf "TAB_ID POSITION NAME\n3 1 lanes-1\n" ;;' \
+            '  "action list-panes --tab") printf "TAB_ID POS NAME PANE_ID TYPE\n" ;;' \
+            '  *) echo "zellij 0.45.1" ;;' 'esac' > lstubs/zellij
+          chmod +x lstubs/zellij
+          launch() {  # launch <log> <fleet-launch.sh> [NAME=value...]
+            local log=$1 s=$2; shift 2
+            env -i HOME="$HOME" XDG_DATA_HOME="''${XDG_DATA_HOME:-}" PATH="$PWD/lstubs:$farm" ZELLIJ=0 ZELLIJ_PANE_ID=1 BURL_MCP_SERVER=x "$@" \
+              bash "$s" lane lane-x --dry-run > "$log" 2>&1
+          }
+          for s in clone/claude-skill/scripts/fleet-launch.sh "$HOME/.claude/fleet-launch.sh"; do
+            launch fl.log "$s" || { cat fl.log; fail "fleet-launch from $s failed"; }
+            grep -qF -- "--plugin-dir $XDG_DATA_HOME/burl/claude-mod" fl.log || { cat fl.log; fail "fleet-launch from $s does not load bootstrap's mod"; }
+          done
+          launch fl.log "$dest/scripts/fleet-launch.sh" || { cat fl.log; fail "fleet-launch from the installed skill failed"; }
+          grep -qF -- "--plugin-dir $dest/assets/claude-mod" fl.log || { cat fl.log; fail "CONTROL: the packaged skill does not load its own assets/claude-mod"; }
+          rc=0; launch fl.log clone/claude-skill/scripts/fleet-launch.sh XDG_DATA_HOME=$TMPDIR/nomod || rc=$?
+          [ "$rc" = 2 ] && grep -qF "$TMPDIR/nomod/burl/claude-mod" fl.log && grep -q 'FLEET_MOD_DIR' fl.log && grep -qF "$PWD/clone/claude-skill/assets/claude-mod" fl.log \
+            || { cat fl.log; fail "with no mod anywhere, fleet-launch exited $rc and did not name the three places"; }
+          echo "claude-skill-nonix: fleet-launch loads bootstrap's mod from a clone and from ~/.claude, its own inside the skill, and refuses with none"
+
+          # Arm 2: a piece only the person can install is missing, so
+          # nothing is installed. zellij is absent (no stub), on Debian.
+          printf 'ID=debian\n' > debian.osr
+          export HOME=$TMPDIR/h2 XDG_DATA_HOME=$TMPDIR/d2 CLAUDE_CONFIG_DIR=$TMPDIR/c2
+          mkdir -p "$HOME" proj2 && git -C proj2 init -q
+          rc=0; OSR=debian.osr STUBS=/nonexistent boot boot2.log --install-skill --project proj2 || rc=$?
+          [ "$rc" = 1 ] || { cat boot2.log; fail "a missing zellij exited $rc, not 1"; }
+          grep -q 'Nothing was installed' boot2.log || { cat boot2.log; fail "the refusal does not say nothing was installed"; }
+          grep -qF 'curl -fsSL https://github.com/zellij-org/zellij/releases/latest/download/zellij-x86_64-unknown-linux-musl.tar.gz | tar -xz -C ~/.local/bin' boot2.log \
+            || { cat boot2.log; fail "the refusal does not give Debian's zellij line"; }
+          [ -z "$(find "$HOME" -mindepth 1)" ] && [ ! -e "$XDG_DATA_HOME" ] && [ ! -e "$CLAUDE_CONFIG_DIR" ] && [ -z "$(ls proj2)" ] \
+            || fail "a refused install wrote: $(find "$HOME" "$XDG_DATA_HOME" "$CLAUDE_CONFIG_DIR" proj2 -mindepth 1 2> /dev/null | head)"
+          echo "claude-skill-nonix: with zellij missing nothing is installed, and Debian's zellij line is printed"
+
+          # And a skill with no mod to copy: no assets/, no claude-mod/ beside it.
+          mkdir -p lone && cp -R clone/claude-skill lone/claude-skill
+          rc=0; TREE=lone boot boot3.log --install --project proj2 || rc=$?
+          [ "$rc" = 1 ] && grep -q 'a mod to copy' boot3.log || { cat boot3.log; fail "a skill with no mod to copy was not refused (exit $rc)"; }
+          [ -z "$(find "$HOME" -mindepth 1)" ] && [ ! -e "$XDG_DATA_HOME" ] && [ -z "$(ls proj2)" ] || fail "the refusal for no mod still wrote"
+          echo "claude-skill-nonix: a skill with no mod beside it or in assets/ is refused, and nothing is written"
+
+          # Arm 3: each platform's zellij line, from --check.
+          printf 'ID=ubuntu\nID_LIKE=debian\n' > ubuntu.osr
+          printf 'ID=fedora\n' > fedora.osr
+          printf 'ID=arch\n' > arch.osr
+          printf 'ID=gentoo\n' > gentoo.osr
+          for p in debian:releases/latest/download ubuntu:releases/latest/download fedora:releases/latest/download gentoo:releases/latest/download 'arch:sudo pacman -S zellij'; do
+            OSR=''${p%%:*}.osr STUBS=/nonexistent boot "plat-''${p%%:*}.log" --check || true
+            grep -qF "''${p#*:}" "plat-''${p%%:*}.log" || { cat "plat-''${p%%:*}.log"; fail "''${p%%:*} does not get the zellij line: ''${p#*:}"; }
+          done
+          grep -q 'sudo dnf install sqlite\|sudo apt install sqlite3' plat-fedora.log plat-debian.log && fail "CONTROL: sqlite3 is on the farm, but a line for it was printed"
+          echo "claude-skill-nonix: Debian, Ubuntu, Fedora and others get zellij's download line, and Arch gets pacman's"
+
+          # macOS: uname says Darwin, so brew's lines, and with no
+          # XDG_DATA_HOME the data folder is ~/Library/Application Support,
+          # where publish_mod puts the mod. The printed --plugin-dir is quoted.
+          mkdir -p darwin && cp stubs/zellij darwin/
+          printf '%s\n' '#!${bash32}/bin/bash' 'case $1 in -m) echo arm64 ;; *) echo Darwin ;; esac' > darwin/uname
+          chmod +x darwin/uname
+          mkdir -p darwin-nozellij && cp darwin/uname darwin-nozellij/
+          export HOME=$TMPDIR/h4 CLAUDE_CONFIG_DIR=$TMPDIR/c4
+          unset XDG_DATA_HOME
+          mkdir -p "$HOME"
+          STUBS=$PWD/darwin-nozellij boot mac0.log --check || true
+          grep -q 'brew install zellij' mac0.log || { cat mac0.log; fail "macOS does not get brew install zellij"; }
+          STUBS=$PWD/darwin boot mac1.log --install || { cat mac1.log; fail "--install on macOS exited non-zero"; }
+          macmod="$HOME/Library/Application Support/burl/claude-mod"
+          diff -r clone/claude-mod "$macmod" || { cat mac1.log; fail "on macOS the mod is not in $macmod"; }
+          grep -qF -- "--plugin-dir \"$macmod\"" mac1.log || { cat mac1.log; fail "the printed --plugin-dir is not quoted"; }
+          [ ! -e "$HOME/.local/share" ] || fail "on macOS something went to ~/.local/share"
+          launch flmac.log clone/claude-skill/scripts/fleet-launch.sh PATH="$PWD/darwin-nozellij:$PWD/lstubs:$farm" || { cat flmac.log; fail "fleet-launch on macOS failed"; }
+          grep -qF -- '--plugin-dir '"$HOME"'/Library/Application\ Support/burl/claude-mod' flmac.log || { cat flmac.log; fail "fleet-launch on macOS does not load the mod from ~/Library/Application Support"; }
+          echo "claude-skill-nonix: on macOS, brew's lines, the mod in ~/Library/Application Support (for fleet-launch too), and the printed path quoted"
+
+          # The burl line where burl ships no binary: Linux on ARM and an
+          # Intel Mac get nix's line; x86_64 Linux and an ARM Mac (the
+          # controls) get install.sh and the zip. No burl on PATH.
+          mkdir -p nob
+          for f in $farm/*; do case ''${f##*/} in burl-*) ;; *) ln -s "$f" nob/ ;; esac; done
+          mkdir -p linux-arm intel-mac
+          printf '%s\n' '#!${bash32}/bin/bash' 'case $1 in -m) echo aarch64 ;; *) echo Linux ;; esac' > linux-arm/uname
+          printf '%s\n' '#!${bash32}/bin/bash' 'case $1 in -m) echo x86_64 ;; *) echo Darwin ;; esac' > intel-mac/uname
+          chmod +x linux-arm/uname intel-mac/uname
+          nixline="nix profile install 'git+https://git.sr.ht/~ninjapanzer/burl#burl-mcp' 'git+https://git.sr.ht/~ninjapanzer/burl#burl-backend'"
+          for p in linux-arm:debian.osr intel-mac:debian.osr; do
+            FARM=$PWD/nob STUBS=$PWD/''${p%%:*} OSR=''${p#*:} boot "burl-''${p%%:*}.log" --check || true
+            grep -qF "$nixline" "burl-''${p%%:*}.log" && grep -q 'ships no binary' "burl-''${p%%:*}.log" \
+              || { cat "burl-''${p%%:*}.log"; fail "''${p%%:*} is not told burl ships no binary there, with nix's line"; }
+            if grep -q 'install.sh\|install-cli' "burl-''${p%%:*}.log"; then cat "burl-''${p%%:*}.log"; fail "''${p%%:*} is given an installer that refuses it"; fi
+          done
+          FARM=$PWD/nob STUBS=/nonexistent OSR=debian.osr boot burl-x86.log --check || true
+          grep -qF 'curl -fsSL https://git.sr.ht/~ninjapanzer/burl/blob/master/install.sh | sh' burl-x86.log || { cat burl-x86.log; fail "CONTROL: x86_64 Linux does not get install.sh"; }
+          FARM=$PWD/nob STUBS=$PWD/darwin-nozellij boot burl-armmac.log --check || true
+          grep -qF '/Applications/burl.app/Contents/MacOS/install-cli' burl-armmac.log || { cat burl-armmac.log; fail "CONTROL: an ARM Mac does not get install-cli"; }
+          echo "claude-skill-nonix: Linux on ARM and an Intel Mac get nix's burl line; x86_64 Linux and an ARM Mac get burl's installers"
+
+          # Arm 4: the installed skill does not install itself over itself.
+          export HOME=$TMPDIR/home XDG_DATA_HOME=$TMPDIR/data CLAUDE_CONFIG_DIR=$TMPDIR/claude-config
+          before=$(readlink "$dest")
+          rc=0; env -i HOME="$HOME" TMPDIR="$TMPDIR" XDG_DATA_HOME="$XDG_DATA_HOME" CLAUDE_CONFIG_DIR="$CLAUDE_CONFIG_DIR" PATH="$PWD/stubs:$farm" \
+            bash "$dest/scripts/bootstrap.sh" --install-skill > self.log 2>&1 || rc=$?
+          [ "$rc" = 1 ] && grep -q 'this is the installed skill' self.log || { cat self.log; fail "--install-skill from the installed skill was not refused (exit $rc)"; }
+          [ "$(readlink "$dest")" = "$before" ] || fail "a refused --install-skill replaced the installed copy"
+          echo "claude-skill-nonix: --install-skill from the installed skill is refused, and the copy is left"
+
+          # And from the clone again it replaces its own link (the control
+          # for arm 5), leaving one copy behind it.
+          boot reinst.log --install-skill || { cat reinst.log; fail "a second --install-skill from the clone failed"; }
+          [ "$(readlink "$dest")" != "$before" ] && [ -f "$dest/SKILL.md" ] || fail "a second --install-skill did not replace its own link"
+          [ "$(find "$XDG_DATA_HOME/burl" -maxdepth 1 -name '.claude-skill-*' | wc -l)" = 1 ] || fail "a second --install-skill left more than one copy"
+          echo "claude-skill-nonix: --install-skill from the clone replaces its own link"
+
+          # Arm 5: a claude-skill folder, or a link to anything but a
+          # .claude-skill-* sibling, that this layout did not make is refused.
+          export XDG_DATA_HOME=$TMPDIR/d5 CLAUDE_CONFIG_DIR=$TMPDIR/c5
+          mkdir -p "$XDG_DATA_HOME/burl/claude-skill"
+          echo mine > "$XDG_DATA_HOME/burl/claude-skill/SKILL.md"
+          rc=0; boot foreign.log --install-skill || rc=$?
+          [ "$rc" = 1 ] && grep -q 'was not made by this layout' foreign.log || { cat foreign.log; fail "a foreign claude-skill folder was not refused (exit $rc)"; }
+          [ "$(cat "$XDG_DATA_HOME/burl/claude-skill/SKILL.md")" = mine ] && [ ! -e "$CLAUDE_CONFIG_DIR/skills" ] || fail "the refused run touched the foreign folder or made the link"
+          export XDG_DATA_HOME=$TMPDIR/d7 CLAUDE_CONFIG_DIR=$TMPDIR/c7
+          mkdir -p "$XDG_DATA_HOME/burl" "$HOME/dev-skill"
+          ln -s "$HOME/dev-skill" "$XDG_DATA_HOME/burl/claude-skill"
+          rc=0; boot foreignlink.log --install-skill || rc=$?
+          [ "$rc" = 1 ] && grep -q 'was not made by this layout' foreignlink.log || { cat foreignlink.log; fail "a claude-skill link to ~/dev-skill was not refused (exit $rc)"; }
+          [ "$(readlink "$XDG_DATA_HOME/burl/claude-skill")" = "$HOME/dev-skill" ] && [ ! -e "$CLAUDE_CONFIG_DIR/skills" ] || fail "the refused run changed the foreign link or made skills/burl-fleet"
+          echo "claude-skill-nonix: a foreign claude-skill folder, and a link to ~/dev-skill, are refused and left as they were"
+
+          # Arm 6: a clone at another version than the installed burl says so.
+          cp -R clone old && chmod -R u+w old && echo 0.0.1 > old/VERSION
+          export XDG_DATA_HOME=$TMPDIR/d6 CLAUDE_CONFIG_DIR=$TMPDIR/c6
+          TREE=old boot old.log --check || true
+          grep -q 'note     this clone is burl 0.0.1' old.log || { cat old.log; fail "a clone at 0.0.1 was not noted against burl ${burlVersion}"; }
+          echo "claude-skill-nonix: a clone at another version than the installed burl is noted"
+
+          touch $out
+        '';
+
+      # The scripts under bash 3.2 (macOS's /bin/bash), each where it used
+      # to break or where a GNU-only form was replaced: fleet-launch's
+      # empty arrays, diskwatch's lookups and free space, buildslot's line
+      # and holder report, the flock refusals, fleet-end without /proc,
+      # usage-watch's BSD fallbacks and zpane's prompt read. Then a sweep
+      # for GNU-only forms left in any script.
+      checks.claude-skill-bash32 = pkgs.runCommand "claude-skill-bash32"
+        { nativeBuildInputs = [ pkgs.coreutils pkgs.gnugrep pkgs.gnused pkgs.gawk pkgs.util-linux pkgs.jq pkgs.sqlite ]; }
+        ''
+          fail() { echo "FAILED claude-skill-bash32: $*"; exit 1; }
+          ${sandboxHome}
+          B=${bash32}/bin/bash
+          S=${skill}/scripts
+          farm=${toolFarm}/bin
+
+          [ "$($B -c 'echo $BASH_VERSION')" = "3.2.57(1)-release" ] || fail "CONTROL: $B is not bash 3.2.57"
+          $B -c 'declare -A a' 2> /dev/null && fail "CONTROL: bash 3.2 accepted declare -A"
+          $B -c 'set -u; a=(); : "''${a[@]}"' 2> /dev/null && fail "CONTROL: bash 3.2 accepted an empty array under set -u"
+          echo "claude-skill-bash32: CONTROL it is bash 3.2.57, and it refuses declare -A and an empty array under set -u"
+
+          # fleet-launch.sh --dry-run, with BURL_OWNER unset, with no CLAUDE*
+          # at all, and with BURL_OWNER set.
+          mkdir -p stubs
+          printf '%s\n' "#!$B" 'case "$*" in' \
+            '  "action list-tabs") printf "TAB_ID POSITION NAME\n3 1 lanes-1\n" ;;' \
+            '  "action list-panes --tab") printf "TAB_ID POS NAME PANE_ID TYPE\n" ;;' \
+            '  *) echo "zellij 0.45.1" ;;' 'esac' > stubs/zellij
+          chmod +x stubs/zellij
+          launch() { env -i PATH="$PWD/stubs:$farm" ZELLIJ=0 ZELLIJ_PANE_ID=1 BURL_MCP_SERVER=x "$@" $B $S/fleet-launch.sh lane lane-x --dry-run; }
+          launch CLAUDE_X=1 > l1.log 2>&1 || { cat l1.log; fail "fleet-launch with BURL_OWNER unset failed under 3.2"; }
+          grep -q -- '-- env -u CLAUDE_X BURL_MCP_SERVER=x claude -n lane-x' l1.log || { cat l1.log; fail "with BURL_OWNER unset the launch line is wrong"; }
+          launch > l2.log 2>&1 || { cat l2.log; fail "fleet-launch with no CLAUDE* failed under 3.2"; }
+          grep -q -- '-- env BURL_MCP_SERVER=x claude -n lane-x' l2.log || { cat l2.log; fail "with no CLAUDE* the launch line is wrong"; }
+          launch CLAUDE_X=1 BURL_OWNER=o FLEET_CLAUDE_ARGS=' ' > l3.log 2>&1 || { cat l3.log; fail "fleet-launch with BURL_OWNER and no claude args failed under 3.2"; }
+          grep -q -- 'BURL_MCP_SERVER=x BURL_OWNER=o claude -n lane-x --plugin-dir' l3.log || { cat l3.log; fail "BURL_OWNER=o, with no extra args, is not on the launch line"; }
+          echo "claude-skill-bash32: fleet-launch launches with BURL_OWNER unset, with no CLAUDE*, and with no extra args"
+
+          # burl-diskwatch.sh: a tree owned by a live session is named after
+          # it, and one whose session is gone is "-"; the free space is a
+          # number within GNU df -BG's rounding.
+          mkdir -p trees/t1 socks rt
+          env TMPDIR=$PWD/trees/t1 CLAUDE_SESSION_NAME=sess sleep 60 &
+          sp=$!
+          touch socks/$sp.sock
+          dw() { env BURL_DISK_TREES="$PWD/trees/t1" CC_SOCKS_DIR=$PWD/socks XDG_RUNTIME_DIR=$PWD/rt BURL_DISK_LOG=$PWD/dw.log \
+            BURL_DISK_GROWTH_GB=0 BURL_DISK_LOW_GB=1000000000 $B $S/burl-diskwatch.sh; }
+          dw > dw1.out 2>&1 || { cat dw1.out; fail "diskwatch sample 1 exited non-zero under 3.2"; }
+          grep -q GROWTH dw1.out && { cat dw1.out; fail "GROWTH with no previous sample"; }
+          grep -qE '^LOW .* free=[0-9]+G' dw1.out || { cat dw1.out; fail "no LOW line with a number in it under 3.2"; }
+          dw > dw2.out 2>&1 || { cat dw2.out; fail "diskwatch sample 2 exited non-zero under 3.2"; }
+          grep -qF "$PWD/trees/t1 (sess) +0G" dw2.out || { cat dw2.out; fail "the second sample does not name the tree's session"; }
+          kill $sp; wait $sp 2> /dev/null || true
+          dw > dw3.out 2>&1 || { cat dw3.out; fail "diskwatch sample 3 exited non-zero under 3.2"; }
+          grep -qF "$PWD/trees/t1 (-) +0G" dw3.out || { cat dw3.out; fail "a tree whose session is gone is not '-'"; }
+          n=$(sed -n 's/^LOW .* free=\([0-9]*\)G .*/\1/p' dw1.out)
+          gnu=$(df -BG --output=avail / | tail -1 | tr -dc 0-9)
+          [ "$n" -le "$gnu" ] && [ "$n" -ge $((gnu - 1)) ] || fail "free_gb read $n G, GNU df -BG $gnu G"
+          echo "claude-skill-bash32: diskwatch names a live session's tree, '-' for a gone one, and reads free space as GNU df does"
+
+          # burl-buildslot.sh: its line has the time as the mod reads it,
+          # offset with a colon.
+          for tz in UTC0=+00:00 IST-5:30=+05:30; do
+            mkdir -p slots
+            off=''${tz#*=}
+            env TZ=''${tz%%=*} BURL_SLOT_DIR=$PWD/slots $B $S/burl-buildslot.sh cat $PWD/slots/slot1 > bs.out 2>&1 || { cat bs.out; fail "buildslot failed under 3.2"; }
+            grep -qE "^[0-9]+ build in .* at [0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\''${off}: cat .* start=[0-9]+$" bs.out \
+              || { cat bs.out; fail "the slot line's time is not the mod's form with offset $off"; }
+          done
+          echo "claude-skill-bash32: buildslot's line carries the time as date -Is prints it, at +00:00 and +05:30"
+
+          # Its holder report: a live holder is never called gone, and a
+          # dead one is. The waiter is stopped by timeout once it has
+          # printed the holders.
+          mkdir -p hs
+          ( exec 9>> hs/slot1; flock -n 9 || exit 3; sleep 30 ) &
+          hp=$!
+          sleep 0.5
+          echo "$hp build in /x at 2026-01-01T00:00:00+00:00: held" > hs/slot1
+          rc=0; env BURL_SLOT_DIR=$PWD/hs BURL_BUILD_SLOTS=1 timeout 3 $B $S/burl-buildslot.sh true 2> w1.log || rc=$?
+          [ "$rc" = 124 ] || { cat w1.log; fail "the waiter exited $rc, not 124 from timeout"; }
+          grep -qF "slot1: $hp build in /x" w1.log || { cat w1.log; fail "the holder line was not printed"; }
+          grep -q 'pid gone' w1.log && { cat w1.log; fail "a live holder was reported gone"; }
+          true & dp=$!; wait $dp
+          echo "$dp build in /x at 2026-01-01T00:00:00+00:00: held" > hs/slot1
+          env BURL_SLOT_DIR=$PWD/hs BURL_BUILD_SLOTS=1 timeout 3 $B $S/burl-buildslot.sh true 2> w2.log || true
+          grep -qF "$dp build in /x at 2026-01-01T00:00:00+00:00: held (pid gone; a child still holds the fd)" w2.log || { cat w2.log; fail "a dead holder was not reported gone"; }
+          kill $hp; wait $hp 2> /dev/null || true
+          echo "claude-skill-bash32: buildslot reports a live holder as it stands and a dead one as gone"
+
+          # Both slot scripts, where flock is not on PATH, refuse and say how
+          # to get it, and run nothing.
+          for s in burl-buildslot.sh burl-heavyslot.sh; do
+            rc=0; env -i HOME=$HOME PATH=${pkgs.coreutils}/bin XDG_RUNTIME_DIR=$PWD/rt BURL_SLOT_DIR=$PWD/nofl ${pkgs.coreutils}/bin/timeout 10 $B $S/$s touch ran-$s > nofl.log 2>&1 || rc=$?
+            [ "$rc" = 127 ] && grep -q 'brew install flock' nofl.log && [ ! -e ran-$s ] || { cat nofl.log; fail "$s without flock exited $rc, ran the command, or did not say how"; }
+          done
+          env XDG_RUNTIME_DIR=$PWD/rt $B $S/burl-heavyslot.sh touch ran-heavy || fail "heavyslot failed under 3.2"
+          [ -e ran-heavy ] || fail "CONTROL: heavyslot with flock did not run its command"
+          echo "claude-skill-bash32: both slot scripts refuse without flock, and heavyslot runs its command with it"
+
+          # make-starter.sh under 3.2.
+          env -i HOME=$HOME PATH="$farm" $B $S/make-starter.sh st.burl > ms.log 2>&1 || { cat ms.log; fail "make-starter failed under 3.2"; }
+          [ "$(sqlite3 st.burl 'pragma integrity_check')" = ok ] && [ "$(wc -l < st.burl.guidance-ids)" = 3 ] || fail "make-starter under 3.2 made no sound starter with 3 guidance ids"
+          echo "claude-skill-bash32: make-starter builds a starter under 3.2"
+
+          # fleet-end.sh with no /proc refuses, saying why; with /proc it
+          # reaches the pane check (the control).
+          rc=0; env BURL_PROC_DIR=$PWD/noproc $B $S/fleet-end.sh 1 > fe1.log 2>&1 || rc=$?
+          [ "$rc" = 1 ] && grep -q 'which this system does not have' fe1.log || { cat fe1.log; fail "fleet-end with no /proc exited $rc or did not say why"; }
+          env -u ZELLIJ_PANE_ID sleep 30 & zp=$!
+          $B $S/fleet-end.sh $zp > fe2.log 2>&1 && fail "CONTROL: fleet-end ended a process with no pane"
+          grep -q 'has no ZELLIJ_PANE_ID' fe2.log || { cat fe2.log; fail "CONTROL: with /proc, fleet-end did not reach the pane check"; }
+          kill $zp; wait $zp 2> /dev/null || true
+          echo "claude-skill-bash32: fleet-end refuses with no /proc, and with /proc reads the pane"
+
+          # claude-usage-watch.sh's file time and clock, on GNU and on BSD.
+          # The BSD stand-ins refuse GNU's flags and answer BSD's.
+          mkdir -p bsd
+          printf '%s\n' "#!$B" 'case $1 in -c) echo "stat: illegal option -- c" >&2; exit 1 ;; -f) exec ${pkgs.coreutils}/bin/stat -c %Y "$3" ;; esac; exit 1' > bsd/stat
+          printf '%s\n' "#!$B" 'case $1 in -d) echo "date: illegal option -- d" >&2; exit 1 ;; -r) exec ${pkgs.coreutils}/bin/date -d "@$2" "$3" ;; esac; exec ${pkgs.coreutils}/bin/date "$@"' > bsd/date
+          chmod +x bsd/*
+          sed -n '/^mtime_of() /p; /^clock_of() /p' $S/claude-usage-watch.sh > fns.sh
+          [ "$(wc -l < fns.sh)" = 2 ] || fail "mtime_of and clock_of are not one line each in claude-usage-watch.sh"
+          touch -d @1000000000 f
+          for p in "$farm" "$PWD/bsd:$farm"; do
+            [ "$(env -i TZ=UTC0 PATH="$p" $B -c '. ./fns.sh; mtime_of f')" = 1000000000 ] || fail "mtime_of is wrong with PATH $p"
+            [ "$(env -i TZ=UTC0 PATH="$p" $B -c '. ./fns.sh; clock_of 3661')" = 01:01:01 ] || fail "clock_of is wrong with PATH $p"
+          done
+          env PATH="$PWD/bsd:$PATH" stat -c %Y f 2> /dev/null && fail "CONTROL: the BSD stat took -c"
+          env PATH="$PWD/bsd:$PATH" date -d @0 2> /dev/null && fail "CONTROL: the BSD date took -d"
+          mkdir -p cache && echo '{"limits":[]}' > cache/claude-usage-watch.json
+          rc=0; env -i HOME=$HOME XDG_CACHE_HOME=$PWD/cache CLAUDE_CREDENTIALS=$PWD/none PATH="$PWD/bsd:$farm" COLUMNS=60 $B $S/claude-usage-watch.sh --once > uw.log 2>&1 || rc=$?
+          [ "$rc" = 1 ] && grep -q 'stale [0-9]' uw.log || { cat uw.log; fail "usage-watch --once on BSD tools did not show the cached reading as stale"; }
+          echo "claude-skill-bash32: usage-watch reads file times and clocks with GNU's tools and with BSD's"
+
+          # zpane.sh: an empty prompt, whose glyph is followed by a no-break
+          # space, takes the text; one holding a draft refuses.
+          for draft in "" x; do
+            mkdir -p zs
+            printf '%s\n' "#!$B" "d='$draft'" 'case "$*" in' \
+              '  *write-chars*) for a; do l=$a; done; printf %s "$l" >> '"$PWD"'/typed ;;' \
+              '  *dump-screen*) printf "top\n\342\235\257\302\240%s%s\n" "$d" "$(cat '"$PWD"'/typed 2>/dev/null)" ;;' \
+              'esac' > zs/zellij
+            chmod +x zs/zellij
+            rm -f typed
+            rc=0; env -i PATH="$PWD/zs:$farm" $B $S/zpane.sh 5 abc > zp.log 2>&1 || rc=$?
+            if [ -z "$draft" ]; then
+              [ "$rc" = 0 ] && grep -q 'typed into terminal_5' zp.log || { cat zp.log; fail "zpane refused an empty prompt"; }
+            else
+              [ "$rc" = 1 ] && grep -q REFUSED zp.log || { cat zp.log; fail "zpane typed into a prompt holding a draft"; }
+            fi
+          done
+          echo "claude-skill-bash32: zpane types into an empty prompt and refuses one holding a draft"
+
+          # The sweep: no GNU-only form is left in a script, outside a
+          # comment, except the GNU half of a GNU-then-BSD fallback. Each
+          # pattern has a planted line.
+          gnu='(df -B|--output=|stat -c|date -d|date -I|sed -i|readlink -f|mv -T|\\x[0-9a-fA-F]{2}|declare -A|mapfile|readarray)'
+          sweep() { grep -HnE "$gnu" "$@" | grep -vE '^[^:]*:[0-9]+:[[:space:]]*#' | grep -vF 'stat -c %Y "$1" 2>/dev/null || stat -f %m' | grep -vF 'date -d "@$1" '"'"'+%H:%M:%S'"'"' 2>/dev/null || date -r'; }
+          for plant in 'df -BG /' 'stat -c %Y f' 'date -d @1' 'date -Is' 'sed -i s/a/b/ f' 'readlink -f x' 'mv -T a b' "sed 's/\\xc2//'" 'declare -A x' 'mapfile -t x'; do
+            printf 'x=1\n%s\n' "$plant" > planted.sh
+            [ -n "$(sweep planted.sh)" ] || fail "CONTROL: the sweep missed '$plant'"
+          done
+          printf '# date -d in a comment\n' > planted.sh
+          [ -z "$(sweep planted.sh)" ] || fail "CONTROL: the sweep flagged a comment"
+          hits=$(sweep $S/*.sh || true)
+          [ -z "$hits" ] || fail "GNU-only forms left in the scripts: $hits"
+          echo "claude-skill-bash32: CONTROL the sweep catches each planted GNU-only form; the scripts have none"
+
+          touch $out
+        '';
+
+      # Every command a person copies, pasted into zsh, macOS's shell: the
+      # code blocks of README.md and steps/*.md, and the install lines
+      # bootstrap.sh prints on each platform. Each runs in an interactive
+      # zsh with no commands on PATH, so nothing executes, and with a
+      # handler that answers every missing command with success, so each
+      # part of an `a && b` line is still expanded (without it, a missing
+      # `a` ended the line before zsh read `b`'s words: measured, a ? in b
+      # went unseen). It runs once with zsh's
+      # defaults and once with extendedglob, and fails on a glob that
+      # matches nothing, a bad pattern, an open quote or a parse error.
+      # A line holding a <placeholder> is a template and is not pasted,
+      # but no copyable line may carry a # comment, which interactive zsh
+      # does not treat as one.
+      checks.claude-skill-zsh = pkgs.runCommand "claude-skill-zsh"
+        { nativeBuildInputs = [ pkgs.coreutils pkgs.gnugrep pkgs.gnused pkgs.gawk ]; }
+        ''
+          fail() { echo "FAILED claude-skill-zsh: $*"; exit 1; }
+          ${sandboxHome}
+          Z=${pkgs.zsh}/bin/zsh
+
+          # blocks <file...>: every copyable line, as <file>:<line>: <text>.
+          # Fenced blocks with no language or a shell one, and indented
+          # blocks; a line ending in \ is joined to the next.
+          blocks() {
+            awk '
+              FNR == 1 { inb = 0; prevblank = 1 }
+              /^ *```/ {
+                if (inb) { inb = 0; next }
+                lang = $0; sub(/^ *```/, "", lang)
+                inb = (lang == "" || lang == "sh" || lang == "bash" || lang == "shell" || lang == "console") ? 1 : 2
+                next
+              }
+              inb == 2 { next }
+              inb == 1 || (prevblank && /^    [^ ]/) || (incode && /^    /) {
+                t = $0; sub(/^ +/, "", t)
+                incode = !inb
+                if (held != "") { t = held " " t; at = heldat } else at = FILENAME ":" FNR
+                if (t ~ /\\$/) { held = substr(t, 1, length(t) - 1); heldat = at; next }
+                held = ""
+                if (t != "") print at ": " t
+                next
+              }
+              { incode = 0; prevblank = ($0 ~ /^[[:space:]]*$/) }
+            ' "$@"
+          }
+
+          # paste <label> <text> [strict]: fails on zsh's errors, or a #
+          # comment. strict also refuses an unquoted <, which zsh reads as a
+          # redirection: what a script prints as a command has to paste as
+          # it stands, so a <placeholder> there is a fault. Without it,
+          # a <placeholder> line is a template and is not pasted.
+          paste() {
+            local stripped out opt
+            stripped=$(printf '%s' "$2" | sed "s/'[^']*'//g; s/\"[^\"]*\"//g")
+            if printf '%s' "$stripped" | grep -qE '(^|[[:space:]])#'; then echo "$1: a # comment in a copyable line: $2"; return 1; fi
+            if [ "''${3:-}" = strict ]; then
+              if printf '%s' "$stripped" | grep -q '<'; then echo "$1: a < that zsh would read as a redirection: $2"; return 1; fi
+            else
+              case $2 in *'<'[A-Za-z]*) return 0 ;; esac
+            fi
+            for opt in "" "setopt extendedglob"; do
+              out=$(printf '%s\n%s\n%s\n' 'command_not_found_handler() { return 0; }' "$opt" "$2" | env -i HOME=$HOME PATH=/nonexistent $Z -f -i 2>&1)
+              if printf '%s' "$out" | grep -qE 'no matches found|bad pattern|unmatched|parse error'; then
+                echo "$1 (''${opt:-defaults}): $2"; printf '%s\n' "$out" | grep -E 'no matches found|bad pattern|unmatched|parse error' | head -2
+                return 1
+              fi
+            done
+            pasted=$((pasted + 1))
+          }
+
+          # The controls: each zsh hazard, planted, fails; a clean line passes.
+          printf '%s\n' '```' 'nix run .#x' '```' > p1.md
+          printf '%s\n' '```' "git rev-parse HEAD^{tree}" '```' > p2.md
+          printf '%s\n' '```' "zellij action list-tabs   # the tab's id" '```' > p3.md
+          printf '%s\n' '```' 'nix run git+https://x/y?ref=z' '```' > p4.md
+          printf '%s\n' '```' 'mkdir -p x && nix run git+https://x/y?ref=z' '```' > p6.md
+          printf '%s\n' 'text' "" "    nix run .#x" > p5.md
+          for p in p1 p2 p3 p4 p5 p6; do
+            l=$(blocks $p.md); [ -n "$l" ] || fail "CONTROL: no copyable line found in $p.md"
+            pasted=0; paste "$p" "''${l#*: }" > /dev/null && fail "CONTROL: $p.md ($l) passed"
+          done
+          printf '%s\n' '```text' '| a | b |' '```' '```' "nix run 'git+https://x/y#z'" '```' > ok.md
+          [ "$(blocks ok.md | wc -l)" = 1 ] || fail "CONTROL: a text block was read as copyable: $(blocks ok.md)"
+          pasted=0; paste ok "$(blocks ok.md | sed 's/^[^ ]* //')" || fail "CONTROL: a clean quoted line failed"
+          [ "$pasted" = 1 ] || fail "CONTROL: the clean line was not pasted"
+          echo "claude-skill-zsh: CONTROL .#, ^{}, a # comment, ?, a ? after &&, and an indented block each fail; a quoted line passes; text blocks are skipped"
+
+          # The skill's own lines.
+          s=${skillSrc}
+          pasted=0; n=0; bad=0
+          while IFS= read -r l; do
+            n=$((n + 1))
+            paste "''${l%%: *}" "''${l#*: }" || bad=$((bad + 1))
+          done < <(blocks $s/README.md $s/steps/*.md)
+          [ "$bad" = 0 ] || fail "$bad lines above fail in zsh"
+          [ "$n" -ge 15 ] && [ "$pasted" -ge 3 ] || fail "only $n copyable lines found and $pasted pasted: the reader found nothing"
+          echo "claude-skill-zsh: $n copyable lines in README.md and steps/, $pasted pasted into zsh with no error"
+
+          # bootstrap.sh's install lines, on each platform, with nothing
+          # installed: every line under a MISSING, placeholders included.
+          # uname stands in for a Mac (ARM and Intel) and for ARM Linux.
+          for u in darwin:arm64:Darwin intel-mac:x86_64:Darwin linux-arm:aarch64:Linux; do
+            mkdir -p ''${u%%:*}
+            printf '%s\n' '#!${pkgs.bash}/bin/bash' "case \$1 in -m) echo $(echo $u | cut -d: -f2) ;; *) echo ''${u##*:} ;; esac" > ''${u%%:*}/uname
+            chmod +x ''${u%%:*}/uname
+          done
+          pasted=0; n=0; bad=0
+          for p in debian fedora arch gentoo darwin intel-mac linux-arm; do
+            printf 'ID=%s\n' $p > $p.osr
+            stubs=/nonexistent; [ -d $p ] && stubs=$PWD/$p
+            env -i HOME=$HOME PATH="$stubs:${lib.makeBinPath [ pkgs.coreutils pkgs.gnused pkgs.gawk pkgs.gnugrep pkgs.diffutils ]}" BURL_OS_RELEASE=$p.osr \
+              ${pkgs.bash}/bin/bash ${skillSrc}/scripts/bootstrap.sh --check > boot-$p.log 2>&1 || true
+            while IFS= read -r l; do
+              n=$((n + 1))
+              paste "bootstrap ($p)" "$l" strict || bad=$((bad + 1))
+            done < <(sed -n 's/^             //p' boot-$p.log)
+          done
+          [ "$bad" = 0 ] || fail "$bad install lines above fail in zsh"
+          [ "$n" -ge 35 ] || fail "only $n install lines across seven platforms: $(cat boot-debian.log)"
+          echo "claude-skill-zsh: $n install lines bootstrap.sh prints across seven platforms, $pasted pasted into zsh with no error"
 
           touch $out
         '';
