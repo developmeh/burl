@@ -1,0 +1,12 @@
+# The same drain's line, kept by a conflict answered "Theirs": its own grey
+# card, as j4-take-theirs-card draws it (REVIEW 1161).
+mode Tree
+seen_view true
+seen_changes 3
+region_count body.seen_change 4
+author_card tone grey
+author_card lines 3
+author_card line 0 theirs, from Mac copy
+author_card line 1 both sides changed this line; theirs was chosen
+author_card line 2 on lenovo . copy 3f9a2c1b
+region_count body.author_card 1

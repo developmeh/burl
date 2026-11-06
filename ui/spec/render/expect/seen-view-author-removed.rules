@@ -1,0 +1,8 @@
+# Control: the pointer on "Push to sr.ht", a removed line. A removed line
+# has no card (Paul, 2026-11-05), so the frame is seen-view's.
+mode Tree
+seen_view true
+seen_changes 3
+region_count body.seen_change 4
+author_card none
+region_count body.author_card 0

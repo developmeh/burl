@@ -336,6 +336,61 @@ describe Burl::Attribution do
     end
   end
 
+  # Arrival order is what the reader reads (Paul, 2026-11-06: "You first,
+  # else last arrived"), so a copy has to keep it. Planted so the order the
+  # rows arrived in and the order of their key disagree: "w-z" arrives
+  # first, "w-a" last, and the key sorts "w-a" first.
+  describe "arrival order" do
+    plant = ->(db : Burl::Database, line : Burl::Blocks::Block) do
+      hash = Burl::Attribution.content_hash(line.stable_id, line.text, line.rich_spans)
+      {"w-z" => "pauls-air", "w-a" => "pauls-mbp"}.each do |write_id, machine|
+        db.db.exec("INSERT INTO attribution_writes (write_id, author, client, host) VALUES (?, ?, 'ui', ?)",
+          write_id, machine, machine)
+        db.db.exec("INSERT INTO line_attributions (line_stable_id, content_hash, seq, write_id) VALUES (?, ?, 0, ?)",
+          line.stable_id, hash, write_id)
+      end
+      nil
+    end
+
+    it "survives a drain: the copy's last-arrived row is still last at home" do
+      with_test_db do |home|
+        with_scratch_path do |copy_path|
+          note = Burl::Notes.new(home.db, writer: nil).create(nil, "Alpha", body: "alpha")
+          home.save
+          home.publish_copy_to(copy_path)
+          copy = Burl::Database.open(copy_path)
+          begin
+            plant.call(copy, Burl::Blocks.new(copy.db).of(note.id).first)
+          ensure
+            copy.save
+            copy.close
+          end
+          home.import_from!(copy_path)
+          line = Burl::Blocks.new(home.db).of(note.id).first
+          Burl::Attribution.line_author(home.db, line.stable_id, line.text, line.rich_spans).not_nil!.name.should eq("pauls-mbp")
+        end
+      end
+    end
+
+    it "survives a fork: home's last-arrived row is still last in the copy" do
+      with_test_db do |home|
+        with_scratch_path do |copy_path|
+          note = Burl::Notes.new(home.db, writer: nil).create(nil, "Alpha", body: "alpha")
+          plant.call(home, Burl::Blocks.new(home.db).of(note.id).first)
+          home.save
+          Burl::Fork.write!(home, note.id, copy_path)
+          copy = Burl::Database.open(copy_path)
+          begin
+            line = Burl::Blocks.new(copy.db).of(note.id).first
+            Burl::Attribution.line_author(copy.db, line.stable_id, line.text, line.rich_spans).not_nil!.name.should eq("pauls-mbp")
+          ensure
+            copy.close
+          end
+        end
+      end
+    end
+  end
+
   describe "a conflict's resolution" do
     {% for res in %w(Theirs Edited Mine) %}
       it "{{ res.id.downcase }}: records what the resolution wrote" do

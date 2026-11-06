@@ -1,0 +1,13 @@
+# seen-view-author-you's card, then an outside write at frame 4 makes the
+# line's only row pauls-mbp's, as a drain that brings a newer row for the
+# same text does. The card shown must read the new row, not the one it
+# read first (burl-support's F4: the card's memo was never cleared).
+mode Tree
+seen_view true
+seen_changes 3
+region_count body.seen_change 4
+author_card tone amber
+author_card lines 1
+author_card line 0 pauls-mbp ?
+author_card at 520 146 300 28
+region_count body.author_card 1

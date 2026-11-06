@@ -67,6 +67,7 @@ module Burl
         return true if replaced_repaint_hint?
         return true if away_repaint_hint?
         return true if tree_tooltip_repaint_hint?
+        return true if author_card_repaint_hint?
         return true if svg_repaint_hint?
         false
       end

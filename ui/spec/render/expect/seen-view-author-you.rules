@@ -1,0 +1,12 @@
+# The pointer resting on "Write the changelog from the merge bodies", a line
+# this machine's burl-ui wrote: the card names you and the machine (plan
+# 411, ID1-NAMES; 1104's AC: "you . lenovo"). Under the row, at the pointer.
+mode Tree
+seen_view true
+seen_changes 3
+region_count body.seen_change 4
+author_card tone ink
+author_card lines 1
+author_card line 0 you . lenovo
+region_count body.author_card 1
+author_card at 520 146 300 28

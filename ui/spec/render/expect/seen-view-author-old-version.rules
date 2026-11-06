@@ -1,0 +1,11 @@
+# Control: the pointer on "Write the changelog", the changed line's old
+# version, struck over its new one. The old version was removed, so it has
+# no card (Paul, 2026-11-05); the new version's card is not shown here
+# either. A removed line's own block is gone, so seen-view-author-removed
+# cannot tell whether a struck row is given the line's id; this row can.
+mode Tree
+seen_view true
+seen_changes 3
+region_count body.seen_change 4
+author_card none
+region_count body.author_card 0

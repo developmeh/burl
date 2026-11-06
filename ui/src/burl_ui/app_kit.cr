@@ -554,7 +554,7 @@ module Burl
             # The cards are handed the body pane they are clipped to --
             # the scissor rectangle `#draw` opens around them -- and
             # place themselves inside it, as they always have.
-          in .link_picker?, .conflict_hover?, .body_pane?
+          in .link_picker?, .conflict_hover?, .author_card?, .body_pane?
             {@body_pane_x, 0, @body_pane_width, content_h}
             # The three panes and the divider (#571 slice 5): the
             # rectangles `#layout_regions` declared them over, unchanged.
@@ -590,6 +590,7 @@ module Burl
         in .body_pane?      then draw_body_surface
         in .context_pane?   then draw_context_pane
         in .tree_tooltip?   then draw_tree_tooltip
+        in .author_card?    then draw_author_card
         end
       end
 

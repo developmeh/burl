@@ -7,7 +7,7 @@ module Burl
       # Revision 1): which row's title is showing, and where this frame
       # drew it. The timing, wrap and placement are `TreeTooltip`'s; this
       # file feeds it the pointer and draws what it answers.
-      @tree_tip = TreeTooltip::Hover.new
+      @tree_tip = TreeTooltip::Hover(Int64).new
 
       # Set by `#tick_tree_tooltip` on a frame `#update_tree` reached it,
       # and read by `#settle_tree_tooltip` after the mode dispatch: a frame

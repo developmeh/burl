@@ -8,13 +8,13 @@ private def ten(text : String) : Int32
   text.size * 10
 end
 
-private def frames(hover : Burl::UI::TreeTooltip::Hover, row : Int64?, seconds : Float64, n : Int32) : Nil
+private def frames(hover : Burl::UI::TreeTooltip::Hover(Int64), row : Int64?, seconds : Float64, n : Int32) : Nil
   n.times { hover.tick(row, seconds, false) }
 end
 
 describe Burl::UI::TreeTooltip::Hover do
   it "shows nothing until the pointer has rested on a row for the delay" do
-    hover = Burl::UI::TreeTooltip::Hover.new
+    hover = Burl::UI::TreeTooltip::Hover(Int64).new
     hover.tick(7_i64, 0.0, false)
     frames(hover, 7_i64, 0.25, 3)
     hover.shown.should be_nil
@@ -23,14 +23,14 @@ describe Burl::UI::TreeTooltip::Hover do
   end
 
   it "keeps counting while the pointer moves along the same row" do
-    hover = Burl::UI::TreeTooltip::Hover.new
+    hover = Burl::UI::TreeTooltip::Hover(Int64).new
     hover.tick(7_i64, 0.0, false)
     frames(hover, 7_i64, 0.5, 2)
     hover.shown.should eq(7_i64)
   end
 
   it "restarts the wait on another row while nothing is showing" do
-    hover = Burl::UI::TreeTooltip::Hover.new
+    hover = Burl::UI::TreeTooltip::Hover(Int64).new
     hover.tick(7_i64, 0.0, false)
     frames(hover, 7_i64, 0.3, 3)
     hover.tick(8_i64, 0.3, false)
@@ -41,7 +41,7 @@ describe Burl::UI::TreeTooltip::Hover do
   end
 
   it "shows another row's at once while one is showing" do
-    hover = Burl::UI::TreeTooltip::Hover.new
+    hover = Burl::UI::TreeTooltip::Hover(Int64).new
     hover.tick(7_i64, 0.0, false)
     frames(hover, 7_i64, 0.5, 2)
     hover.tick(8_i64, 0.0, false).should be_true
@@ -49,7 +49,7 @@ describe Burl::UI::TreeTooltip::Hover do
   end
 
   it "hides when the pointer leaves the rows, and waits again on return" do
-    hover = Burl::UI::TreeTooltip::Hover.new
+    hover = Burl::UI::TreeTooltip::Hover(Int64).new
     hover.tick(7_i64, 0.0, false)
     frames(hover, 7_i64, 0.5, 2)
     hover.tick(nil, 0.0, false).should be_true
@@ -61,7 +61,7 @@ describe Burl::UI::TreeTooltip::Hover do
   end
 
   it "hides on a key, click or wheel turn, and stays hidden on that row" do
-    hover = Burl::UI::TreeTooltip::Hover.new
+    hover = Burl::UI::TreeTooltip::Hover(Int64).new
     hover.tick(7_i64, 0.0, false)
     frames(hover, 7_i64, 0.5, 2)
     hover.tick(7_i64, 0.0, true).should be_true
@@ -71,7 +71,7 @@ describe Burl::UI::TreeTooltip::Hover do
   end
 
   it "after a dismissal, waits the full delay on the next row" do
-    hover = Burl::UI::TreeTooltip::Hover.new
+    hover = Burl::UI::TreeTooltip::Hover(Int64).new
     hover.tick(7_i64, 0.0, false)
     frames(hover, 7_i64, 0.5, 2)
     hover.tick(7_i64, 0.0, true)
@@ -82,7 +82,7 @@ describe Burl::UI::TreeTooltip::Hover do
   end
 
   it "answers false on a frame where nothing it shows changed" do
-    hover = Burl::UI::TreeTooltip::Hover.new
+    hover = Burl::UI::TreeTooltip::Hover(Int64).new
     hover.tick(7_i64, 0.0, false).should be_false
     hover.tick(7_i64, 0.5, false).should be_false
     hover.tick(7_i64, 0.5, false).should be_true

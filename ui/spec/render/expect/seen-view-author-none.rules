@@ -1,0 +1,10 @@
+# The same line with no author recorded: a grey card, the one line alone
+# (Paul, 2026-11-06: "Drop the second line"; 1104, under the 1109 ruling).
+mode Tree
+seen_view true
+seen_changes 3
+region_count body.seen_change 4
+author_card tone grey
+author_card lines 1
+author_card line 0 No author recorded
+region_count body.author_card 1

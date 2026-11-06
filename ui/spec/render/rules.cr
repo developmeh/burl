@@ -273,6 +273,11 @@ end
 # the row it belongs to, the lines it wrapped the title into, and its box.
 record TreeTooltipInfo, row : Int32, title : String, lines : Array(String), bbox : Array(Int32)
 
+# The changes view's author card (plan 411, ID1-NAMES): its tone and lines,
+# and its box.
+record AuthorCardInfo, tone : String, lines : Array(String), bbox : Array(Int32),
+  rows : Array({String, Int32, Int32})
+
 # The floating panel a frame has up, exactly as it claims to be (#191,
 # #256) -- and with none of the border slack the `Region` of the same
 # name carries.
@@ -331,6 +336,7 @@ class Manifest
   getter launch_requests : Array(String) = [] of String
   # The tree tooltip, or nil for none and for a manifest that predates it.
   getter tree_tooltip : TreeTooltipInfo?
+  getter author_card : AuthorCardInfo?
   getter mode : String
   getter body_lines : Int32
   getter body_text : String
@@ -1225,6 +1231,11 @@ class Manifest
     @tree_tooltip = j["tree_tooltip"]?.try(&.as_h?).try do |t|
       TreeTooltipInfo.new(row: t["row"].as_i, title: t["title"].as_s,
         lines: t["lines"].as_a.map(&.as_s), bbox: t["bbox"].as_a.map(&.as_i))
+    end
+    @author_card = j["author_card"]?.try(&.as_h?).try do |c|
+      AuthorCardInfo.new(tone: c["tone"].as_s, lines: c["lines"].as_a.map(&.as_s),
+        bbox: c["bbox"].as_a.map(&.as_i),
+        rows: (c["rows"]?.try(&.as_a?) || [] of JSON::Any).map { |r| {r["text"].as_s, r["x"].as_i, r["w"].as_i} })
     end
     @rows = j["rows"].as_a.map do |r|
       Row.new(
@@ -2139,6 +2150,29 @@ class Rules
       end
     end
 
+    # The changes view's author card (plan 411, ID1-NAMES) stays 2 px inside
+    # the window and above the floor, and has ink, on the tree tooltip's
+    # argument. Locals `acard_`-prefixed for the same capture hazard.
+    if acard = m.author_card
+      acard_x, acard_y, acard_w, acard_h = acard.bbox
+      check "the author card stays 2 px inside the window and above the floor " \
+            "(#{acard.bbox}, window #{m.window_w}, content #{m.content_h}px)" do
+        acard_x >= 2 && acard_y >= 2 && acard_x + acard_w <= m.window_w - 2 && acard_y + acard_h <= m.content_h - 2
+      end
+      acard_ratio = f.ink_ratio(acard_x + 1, acard_y + 1, acard_w - 2, acard_h - 2, m.background)
+      check "the author card has visible text (ink ratio #{acard_ratio.round(4)})" do
+        acard_ratio > 0.01
+      end
+      # And every row it drew fits inside it (burl-support's F2: at 700x450
+      # the merged card read "merged fron" and "this import joine").
+      acard.rows.each do |(acard_text, acard_rx, acard_rw)|
+        check "the author card's row #{acard_text.inspect} fits inside it " \
+              "(x #{acard_rx}, #{acard_rw} px wide, card #{acard.bbox})" do
+          acard_rx >= acard_x && acard_rx + acard_rw <= acard_x + acard_w - 1
+        end
+      end
+    end
+
     # ...and a menu label has to fit the menu it is a row of (#342).
     #
     # The horizontal twin of the invariant above, and it exists for the
@@ -2843,6 +2877,46 @@ class Rules
           end
         else
           check "unknown tree_tooltip expectation #{line.inspect}" { false }
+        end
+      when "author_card"
+        # `author_card none`, `author_card at <x> <y> <w> <h>`, `author_card
+        # tone <ink|amber|grey>`, `author_card lines <K>`, `author_card line
+        # <k> <text>` (the rest of the line, `k` from 0), or `author_card rows
+        # <K>`, the rows drawn once its lines wrap: the changes view's author
+        # card this frame drew (plan 411, ID1-NAMES).
+        ac_card = @manifest.author_card
+        ac_got = ac_card.try { |c| "#{c.tone} at #{c.bbox}, #{c.lines.inspect}" } || "none"
+        case parts[1]?
+        when "none"
+          check "expected no author card, got #{ac_got}" { ac_card.nil? }
+        when "at"
+          ac_bbox = parts[2..5].map(&.to_i)
+          check "expected the author card at #{ac_bbox}, got #{ac_got}" do
+            !ac_card.nil? && ac_card.bbox == ac_bbox
+          end
+        when "tone"
+          check "expected the author card in #{parts[2]?}, got #{ac_got}" do
+            !ac_card.nil? && ac_card.tone == parts[2]?
+          end
+        when "lines"
+          ac_count = parts[2].to_i
+          check "expected the author card in #{ac_count} line(s), got #{ac_got}" do
+            !ac_card.nil? && ac_card.lines.size == ac_count
+          end
+        when "rows"
+          ac_rows = parts[2].to_i
+          check "expected the author card in #{ac_rows} drawn row(s), got #{ac_card.try(&.rows.size) || "none"}" do
+            !ac_card.nil? && ac_card.rows.size == ac_rows
+          end
+        when "line"
+          ac_k = parts[2].to_i
+          ac_want = line.split(' ', 4)[3]? || ""
+          ac_have = ac_card.try(&.lines[ac_k]?)
+          check "expected author card line #{ac_k} #{ac_want.inspect}, got #{ac_have.inspect}" do
+            ac_have == ac_want
+          end
+        else
+          check "unknown author_card expectation #{line.inspect}" { false }
         end
       when "launch_requested"
         # `launch_requested none`, or `launch_requested <args>` (the rest of

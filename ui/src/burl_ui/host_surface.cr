@@ -42,6 +42,7 @@ module Burl
         BodyPane
         ContextPane
         TreeTooltip
+        AuthorCard
       end
 
       module Host
@@ -75,6 +76,7 @@ module Burl
         in .body_pane?      then @host.host_body_region_name || "body"
         in .context_pane?   then "context"
         in .tree_tooltip?   then "tree.tooltip"
+        in .author_card?    then "body.author_card"
         end
       end
 
@@ -105,7 +107,7 @@ module Burl
         in .shader_offer?, .guidance_offer?
           yield name, rect
           yield "panel", rect
-        in .conflict_hover?
+        in .conflict_hover?, .author_card?
           yield name, rect
         in .link_picker?
           nil

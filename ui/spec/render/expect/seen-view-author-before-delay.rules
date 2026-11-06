@@ -1,0 +1,9 @@
+# Control: the pointer on the changed line, resting 0.9 s and the four
+# captured frames (about 0.97 s), short of the tree tooltip's 1 s settle that
+# the card keeps: nothing shows yet.
+mode Tree
+seen_view true
+seen_changes 3
+region_count body.seen_change 4
+author_card none
+region_count body.author_card 0

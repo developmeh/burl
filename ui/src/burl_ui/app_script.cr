@@ -250,6 +250,11 @@ module Burl
           op, _, rest = step[7..].partition(':')
           row_s, _, text = rest.partition(':')
           script_remote_lines!(op, row_s.to_i, text)
+        elsif step.starts_with?("attribute-all:")
+          # Plan 411, ID1-NAMES: the rows the script's writes recorded,
+          # rewritten as another writer's -- see `#script_attribute_all!`
+          # (app_author_card.cr).
+          script_attribute_all!(step[14..])
         elsif step == "remark-commit"
           # What Ctrl+Enter and [add] call.
           commit_remark!
@@ -1052,11 +1057,13 @@ module Burl
           @seen_dwell.tick(seconds)
           # ...and the tree tooltip's wait, for a `tree-hover:` pointer.
           wait_tree_tooltip(seconds)
+          # ...and the author card's, for a `pointer:` one.
+          wait_author_card(seconds)
           return
         end
         unless action = @actions[step]?
           STDERR.puts "burl: unknown script action #{step.inspect}"
-          STDERR.puts "  known actions: #{known_action_names.join(", ")}, or click:x:y / pointer:x:y / right-click:x:y / add-cursor:x:y / select:x1:y1:x2:y2 / drag:x1:y1:x2:y2 / drag-hover:x1:y1:x2:y2 / tree-press:x:y / tree-move:x:y:after / tree-release:after / tree-hover:x:y / tree-wheel:notches / split-drag:x / context-split-drag:width / divider-gesture:x1:y1:x2:y2 / type:text / clipboard:text / wait:seconds / hold:job / release:job / attach:path / remove-attachment:n / remote-write:row:text / remote-line:id[:text] / annotate:row:text / line-hover:row / remark-toggle:row / remark-begin:row / remark-plus:row / remark-commit / remark-cancel / remote-delete:row"
+          STDERR.puts "  known actions: #{known_action_names.join(", ")}, or click:x:y / pointer:x:y / right-click:x:y / add-cursor:x:y / select:x1:y1:x2:y2 / drag:x1:y1:x2:y2 / drag-hover:x1:y1:x2:y2 / tree-press:x:y / tree-move:x:y:after / tree-release:after / tree-hover:x:y / tree-wheel:notches / split-drag:x / context-split-drag:width / divider-gesture:x1:y1:x2:y2 / type:text / clipboard:text / wait:seconds / hold:job / release:job / attach:path / remove-attachment:n / remote-write:row:text / remote-line:id[:text] / annotate:row:text / line-hover:row / remark-toggle:row / remark-begin:row / remark-plus:row / remark-commit / remark-cancel / remote-delete:row / attribute-all:client:author:host[:copy[:theirs]]"
           Raylib.close_window
           @db.close
           exit 2

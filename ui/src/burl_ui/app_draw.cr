@@ -722,6 +722,9 @@ module Burl
         # returns on `Mode::LineConflict`), so the order only has to be
         # *an* order; this one reads in the sequence a person meets them.
         draw_host_surface(HostSurface::Id::ConflictHover)
+        # The changes view's author card (`app_author_card.cr`), inside the
+        # scissor for the same reason: it floats under a row, near any edge.
+        draw_host_surface(HostSurface::Id::AuthorCard)
         draw_open_kit_panel(KitLayer::BodyPanel)
         Raylib.end_scissor_mode
         # Outside the scissor: both bars are in the gutter beside the pane.

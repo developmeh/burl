@@ -935,6 +935,7 @@ while IFS=$'\t' read -r name script frames window || [ -n "${name:-}" ]; do
   if ! (cd "$demo_tmp" && exec env -i "${clean_env[@]}" HOME="$demo_tmp" BURL_UI_SCREENSHOT="$actual" BURL_UI_MANIFEST="$manifest" BURL_UI_SCRIPT="$script" \
        BURL_UI_SETTINGS="$settings" BURL_UI_CLOCK="14:32" BURL_UI_TODAY="2026-08-23" \
        BURL_DEVICE_ID="burl-demo-fixture" \
+       BURL_HOSTNAME="lenovo" \
        BURL_STABLE_ID_SEED="$name" \
        BURL_UI_NO_LAUNCH=1 BURL_UI_FRAME_TIME="0.0166667" \
        BURL_UI_SHADER_TRUST="$shader_trust" \

@@ -1,4 +1,5 @@
 require "./app"
+require "./app_author_card"
 
 module Burl
   module UI
@@ -39,6 +40,17 @@ module Burl
       # layouts.
       @seen_view_rows = [] of SeenRow
 
+      # Each row's line, in step with `@seen_view_rows`: the stable id of
+      # the note line an added row draws, and nil on every other row. A
+      # removed line, or a changed one's old version, has no id here, so it
+      # has no author card (Paul, 2026-11-05: *"1 but we may redesign this
+      # later"*; `app_author_card.cr`).
+      @seen_view_row_ids = [] of String?
+
+      # The note's lines by stable id, as `#seen_view_lines` last laid them
+      # out, so the author card reads the text that was drawn.
+      @seen_view_blocks = {} of String => Burl::Blocks::Block
+
       # The changes view's lines: the note's own producer -- `#markdown_lines`,
       # or `#todotxt_lines` for a todo.txt list (Q9, T4b) -- over the note
       # with what changed put back, each row tagged, and every span made
@@ -50,7 +62,8 @@ module Burl
       private def seen_view_lines(&produce : String -> Array(StyledLine)) : Array(StyledLine)
         changes = @seen_changes || [] of Burl::Seen::Change
         blocks = @body_note_id.try { |id| @notes.blocks.of(id) } || [] of Burl::Blocks::Block
-        text, kinds, at = seen_view_text(blocks, changes)
+        @seen_view_blocks = blocks.to_h { |b| {b.stable_id, b} }
+        text, kinds, at, ids = seen_view_text(blocks, changes)
         # Only while the stored lines are the buffer: an offset into one is
         # then an offset into the other.
         at.fill(nil) unless blocks.join('\n', &.text) == body_text
@@ -58,6 +71,7 @@ module Burl
         text.each_char_with_index { |c, i| starts << i + 1 if c == '\n' }
         lines = [] of StyledLine
         rows = [] of SeenRow
+        row_ids = [] of String?
         produce.call(text).each do |line|
           offset = nil
           line.spans.each do |span|
@@ -66,7 +80,8 @@ module Burl
               break
             end
           end
-          kind = offset ? kinds[(starts.bsearch_index { |s| s > offset } || starts.size) - 1] : SeenRow::Same
+          source = offset.try { |o| (starts.bsearch_index { |s| s > o } || starts.size) - 1 }
+          kind = source ? kinds[source] : SeenRow::Same
           spans = line.spans.map do |span|
             if kind.removed? && span.box.nil? && !span.text.empty?
               span.copy_with(action: nil, src: nil, color: Palette.seen_removed, strike: true)
@@ -76,36 +91,39 @@ module Burl
           end
           lines << StyledLine.new(spans, line.indent)
           rows << kind
+          row_ids << source.try { |s| ids[s] }
         end
         @seen_view_rows = rows
+        @seen_view_row_ids = row_ids
         lines
       end
 
       # The note's current lines with what changed put back in its place:
       # each removed line after the line it now follows, and each changed
-      # line's old text over its new. Returned with each line's kind, and
-      # where in the note's own text it starts -- nil for a line the note no
-      # longer has.
-      private def seen_view_text(blocks : Array(Burl::Blocks::Block), changes : Array(Burl::Seen::Change)) : {String, Array(SeenRow), Array(Int32?)}
+      # line's old text over its new. Returned with each line's kind, where
+      # in the note's own text it starts -- nil for a line the note no
+      # longer has -- and, for an added line, its stable id.
+      private def seen_view_text(blocks : Array(Burl::Blocks::Block), changes : Array(Burl::Seen::Change)) : {String, Array(SeenRow), Array(Int32?), Array(String?)}
         changed = changes.reject(&.kind.removed?).to_h { |c| {c.stable_id, c} }
         removed_after = changes.select(&.kind.removed?).group_by(&.after)
         out = [] of String
         kinds = [] of SeenRow
         at = [] of Int32?
-        emit = ->(text : String, kind : SeenRow, start : Int32?) { out << text; kinds << kind; at << start; nil }
-        removed_after[nil]?.try &.each { |c| emit.call(c.text, SeenRow::Removed, nil) }
+        ids = [] of String?
+        emit = ->(text : String, kind : SeenRow, start : Int32?, id : String?) { out << text; kinds << kind; at << start; ids << id; nil }
+        removed_after[nil]?.try &.each { |c| emit.call(c.text, SeenRow::Removed, nil, nil) }
         start = 0
         blocks.each do |block|
           if change = changed[block.stable_id]?
-            change.before.try { |was| emit.call(was, SeenRow::Removed, nil) }
-            emit.call(block.text, SeenRow::Added, start)
+            change.before.try { |was| emit.call(was, SeenRow::Removed, nil, nil) }
+            emit.call(block.text, SeenRow::Added, start, block.stable_id)
           else
-            emit.call(block.text, SeenRow::Same, start)
+            emit.call(block.text, SeenRow::Same, start, nil)
           end
           start += block.text.size + 1
-          removed_after[block.stable_id]?.try &.each { |c| emit.call(c.text, SeenRow::Removed, nil) }
+          removed_after[block.stable_id]?.try &.each { |c| emit.call(c.text, SeenRow::Removed, nil, nil) }
         end
-        {out.join('\n'), kinds, at}
+        {out.join('\n'), kinds, at, ids}
       end
 
       # A span's source offsets, which index the view's text, moved onto the
@@ -140,6 +158,10 @@ module Burl
           Raylib.draw_rectangle(x0, y, x1 - x0, ROW_HEIGHT, band)
           Raylib.draw_rectangle(bar_x, y, SEEN_BAR_W, ROW_HEIGHT, ink)
           record_region("body.seen_change", bar_x, y, x1 - bar_x, ROW_HEIGHT)
+          # The row, bar and tint, for the author card's hit-test
+          # (`app_author_card.cr`): the bar is part of the change, so a
+          # pointer on it shows the card (burl-coordinator's ruling).
+          @seen_view_row_ids[i]?.try { |id| note_seen_row_drawn(id, bar_x, y, x1 - bar_x, ROW_HEIGHT) }
         end
       end
     end
