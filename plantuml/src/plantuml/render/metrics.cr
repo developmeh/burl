@@ -20,8 +20,11 @@ module PlantUML::Render
     getter upem : Int32
     getter ascent : Int32
     getter descent : Int32
+    # Glyph 0's advance: what Java draws for a codepoint no face in its
+    # composite maps (a trailing VT in a divider label; see `DividerTile`).
+    getter notdef : Int32
 
-    def initialize(@family, @upem, @ascent, @descent, @table : String)
+    def initialize(@family, @upem, @ascent, @descent, @notdef, @table : String)
     end
 
     def advances : Hash(Int32, Int32)
@@ -49,6 +52,8 @@ module PlantUML::Render
     abstract def width(text : String, size : Float64, bold : Bool = false, mono : Bool = false, italic : Bool = false) : Float64
     abstract def ascent(size : Float64, mono : Bool = false) : Float64
     abstract def descent(size : Float64, mono : Bool = false) : Float64
+    abstract def covers?(c : Char, mono : Bool = false) : Bool
+    abstract def notdef_width(size : Float64, bold : Bool = false) : Float64
 
     def line_height(size : Float64, mono : Bool = false) : Float64
       ascent(size, mono) + descent(size, mono)
@@ -117,6 +122,16 @@ module PlantUML::Render
     # Whether `width` can measure `c`: the table has its advance.
     def covers?(c : Char, mono : Bool = false) : Bool
       Text.as_drawn(c.to_s).each_char.all? { |d| font(mono).advances.has_key?(d.ord) }
+    end
+
+    # How wide Java draws a character no face in its composite maps:
+    # Noto Sans's glyph 0, emboldened like any glyph with an advance
+    # (VT after a divider's label is 8.206 bold at 13 pt, 1.2026.8,
+    # 2026-11-07). `width` refuses such a character instead; only a
+    # divider's trailing controls, which the SVG does not draw, use this.
+    def notdef_width(size : Float64, bold : Bool = false) : Float64
+      w = @sans.notdef * scale(size, @sans)
+      bold ? w + size / 32 : w
     end
 
     # The Cf characters Noto Sans has an advance for, but U+00AD: bold

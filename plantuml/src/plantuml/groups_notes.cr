@@ -120,26 +120,31 @@ module PlantUML
   class GroupEnd < Element
   end
 
-  # `== text ==`. `kept_spaces`: every space after the text, which
-  # `CommandDivider`'s greedy group keeps (`CommandDivider.java:56-62`)
-  # and the oracle sizes the box with but does not draw. `== sect ==` keeps
-  # one, `== sect  ==` two, `==sect==` none (both versions; 08 T142,
-  # corrected 2026-10-15: it used to drop the last one and the box added it
-  # back, so a divider with none was sized as if it had one).
+  # `== text ==`.
   class Divider < Element
     getter text : String
     # The label as `CommandDivider`'s group captures it, before any trim:
     # Java's spaces and U+00A0 gone from its front, everything after them
     # kept. 1.2026.3's text art draws this, controls included.
     getter label : String
-    getter kept_spaces : Int32
     # Whether the whitespace after the text holds a tab (`== sect<TAB>==`).
     # 1.2026.8 sizes the box with the tab expanded to its next tab stop
     # (75.04 for `== sect<TAB>==`, 102.08 for `== sect <TAB>==`; burl-ff,
     # 2026-10-16), which is not measured, so the tile refuses it by name.
     getter trailing_tab : Bool
 
-    def initialize(@line_number, @source, @text, @label, @kept_spaces = 0, @trailing_tab = false)
+    def initialize(@line_number, @source, @text, @label, @trailing_tab = false)
+    end
+
+    # What the label keeps after the text: the spaces and C0 controls
+    # `CommandDivider`'s greedy group captures (`CommandDivider.java:56-62`)
+    # and `text` trims. 1.2026.8 sizes the box with every one of them and
+    # draws none: `== sect ==` keeps one space, `==sect==` nothing, and
+    # `== d<VT> ==` a VT and a space. Counting only the spaces at the very
+    # end drew that last one 8.206 too narrow (08 T142; plan 318, BUG
+    # SVGDIVTRIM).
+    def tail : String
+      @label[@text.size..]
     end
   end
 
@@ -264,9 +269,8 @@ module PlantUML
     private def spacing(text, raw, number) : Bool
       case
       when m = DIVIDER.match(text)
-        kept = m[1].size - m[1].rstrip(' ').size
         tab = m[1][m[1].rstrip.size..].includes?('\t')
-        @elements << Divider.new(number, raw, text_trim(m[1]), m[1], kept, tab) unless java_line_break?(raw, number, "a divider")
+        @elements << Divider.new(number, raw, text_trim(m[1]), m[1], tab) unless java_line_break?(raw, number, "a divider")
       when m = DELAY.match(text)
         # `......` stays bare, as the SVG draws it; `...   ...` keeps its
         # label of three spaces, which both oracles draw (D1, 2026-10-05).
