@@ -26,15 +26,18 @@ variable "nixos_release" {
   default = "26.05.13297.fa1373130d5a"
 }
 
-# The types the fleet may launch, each in every zone. All must have the
-# same vCPU count (main.tf checks it), and the 8-vCPU spot quota allows
-# one 8-vCPU box. The default is 64 GiB r types only: the box's memory
-# peak under a full check has not been measured, and the m types' 32 GiB
-# would be licensed only by a full-check peak under about 24 GiB
+# The types the fleet may launch, tried in this order, each in every
+# zone. All must have the same vCPU count (main.tf checks it), and the
+# 8-vCPU on-demand quota (L-1216C47A, read 2026-11-07) allows one 8-vCPU
+# box. The order is cheapest first: on-demand us-east-2 Linux $0.4536,
+# $0.5040, $0.5292 and $0.6086 an hour (AWS's public price map, published
+# 2026-11-07). The default is 64 GiB r types only: the box's memory peak
+# under a full check has not been measured, and the m types' 32 GiB would
+# be licensed only by a full-check peak under about 24 GiB
 # (burl-coordinator, 2026-11-07).
 variable "instance_types" {
   type    = list(string)
-  default = ["r6a.2xlarge", "r6i.2xlarge", "r7a.2xlarge", "r7i.2xlarge"]
+  default = ["r6a.2xlarge", "r6i.2xlarge", "r7i.2xlarge", "r7a.2xlarge"]
 
   validation {
     condition     = length(var.instance_types) > 0

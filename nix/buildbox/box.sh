@@ -69,11 +69,11 @@ fleet_errors() {
     --query 'Fleets[0].Errors[].ErrorCode' --output text 2>&1 | tr '\t' '\n' | sort | uniq -c | tr '\n' ' '
 }
 
-# A launch can find no instance: the spot pools may have no capacity, and
-# the account's 8-vCPU spot quota (L-34B43A08) still counts a box
-# destroyed about 90 s ago, until its spot request settles (measured
-# 2026-11-07). An up straight after a down hits the second. The fleet is
-# then replaced and launched again, for at most three minutes.
+# A launch can find no instance: a zone may have no on-demand capacity
+# for a type, and the account's 8-vCPU on-demand quota (L-1216C47A) can
+# still count a box that is shutting down, so an up straight after a down
+# may be refused. The fleet is then replaced and launched again, for at
+# most three minutes.
 apply_up() {
   local waited=0 pause replace=() log
   log="$(mktemp)"
@@ -83,7 +83,7 @@ apply_up() {
     if apply true "${replace[@]}" 2>&1 | tee "$log"; then
       instance_id >/dev/null && { rm -f "$log"; return 0; }
       echo "box: the fleet launched no instance: $(fleet_errors)"
-    elif grep -qE 'MaxSpotInstanceCountExceeded|InsufficientInstanceCapacity|no instances' "$log"; then
+    elif grep -qE 'VcpuLimitExceeded|InsufficientInstanceCapacity|no instances' "$log"; then
       echo "box: the fleet launch failed on quota or capacity: $(fleet_errors)"
     else
       rm -f "$log"
@@ -113,15 +113,20 @@ describe() {
 # boot. It reaches us over the AWS API, not over the network path SSH
 # uses, so a scanned key that matches it is the box's key. Empty until
 # the console output arrives, a minute or two after boot.
+#
+# The awk filters here and below read all their input rather than exit
+# at the first match. An early exit leaves the command feeding them to
+# die of SIGPIPE, and under `set -o pipefail` that fails the pipeline:
+# a 34 KB console stopped `box up` with exit 141 (2026-11-07).
 console_fingerprint() {
   aws ec2 get-console-output --instance-id "$1" --latest --query Output --output text 2>/dev/null \
     | tr -d '\r' \
     | awk '/BEGIN SSH HOST KEY FINGERPRINTS/ { on = 1; next }
            /END SSH HOST KEY FINGERPRINTS/   { on = 0 }
-           on && $NF == "(ED25519)"          { print $2; exit }'
+           on && $NF == "(ED25519)" && !seen { print $2; seen = 1 }'
 }
 
-fingerprint_of() { ssh-keygen -lf "$1" 2>/dev/null | awk '{ print $2; exit }'; }
+fingerprint_of() { ssh-keygen -lf "$1" 2>/dev/null | awk '!seen { print $2; seen = 1 }'; }
 
 # Every box has a new host key. The trusted key is the one whose
 # fingerprint matches the console's. A file that already matches is left
@@ -133,7 +138,7 @@ trust_host_key() { # address, console fingerprint
   local scanned tmp
   # Only the key line: ssh-keyscan also prints a `# host banner` line on
   # stdout.
-  scanned="$(ssh-keyscan -t ed25519 "$1" 2>/dev/null | awk '$2 == "ssh-ed25519" { print $2, $3; exit }')"
+  scanned="$(ssh-keyscan -t ed25519 "$1" 2>/dev/null | awk '$2 == "ssh-ed25519" && !seen { print $2, $3; seen = 1 }')"
   [ -n "$scanned" ] || return 1
   tmp="$(mktemp "$known_hosts.XXXXXX")"
   echo "buildbox $scanned" > "$tmp"
@@ -149,7 +154,7 @@ trust_host_key() { # address, console fingerprint
 # address, so the alias and known_hosts name the box, not its address.
 #
 # ConnectTimeout keeps a dead address cheap to fall back from: if the
-# alias outlives its box (`down` interrupted, or a spot interruption),
+# alias outlives its box (`down` interrupted, or the instance failed),
 # nix-daemon gives up after five seconds and builds locally.
 write_alias() {
   mkdir -p "$(dirname "$alias_file")"
