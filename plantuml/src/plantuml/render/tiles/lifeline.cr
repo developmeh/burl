@@ -204,7 +204,8 @@ module PlantUML::Render
 
     private def self.bar_rect(layout : Layout, ctx : Context, tiles : Hash(Int32, Tile), col : Column,
                               b : ActivationFold::Bar, start : Int32? = nil, whole : Bool = false) : Rect?
-      y1 = (opened_below(layout, ctx, tiles, b) unless start) || step(layout, ctx, tiles, start || b.from || b.opening.raised)
+      y1 = (opened_below(layout, ctx, tiles, b) unless start) ||
+           step(layout, ctx, tiles, start || noted_open(ctx, b) || b.from || b.opening.raised)
       # A bar still open runs to the body's bottom, past a destroy's cut of
       # the lifeline (both oracles; burl-ff's fuzz, 2026-10-05).
       y2 = (to = b.to) ? step(layout, ctx, tiles, to) : (whole ? col.full_bottom : col.body_bottom)

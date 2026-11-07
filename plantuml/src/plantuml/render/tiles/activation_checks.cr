@@ -169,12 +169,18 @@ module PlantUML::Render
         next unless e.action.activate? && (at = e.attached_to)
         line = ctx.diagram.elements[e.raised].line_number
         # Two activations of one participant on one message are drawn as nested
-        # bars (line 14); with a note between the message and the later
-        # `activate` line, 1.2026.8 opens that bar elsewhere (probes m7, d272,
-        # d348: 10 tall at the next tile), not explained, so refused.
+        # bars (line 14). An `activate` line after a note opens its bar at its
+        # own tile (`ActivationGeometry.noted_open`, T187), except when only
+        # such lines activate the participant there, twice or more: the jar
+        # then also draws a level no bar owns, which is refused.
+        if ActivationGeometry.noted_phantom?(ctx, e)
+          raise Refused.new("a level the jar draws from the message to a note's bottom when two activates follow the note", line)
+        end
+        # A `/` row in place of the note is one `Notes` event to the jar,
+        # which `nextLife` does not pass; unmeasured here, so still refused.
         if act.events.count { |x| x.participant == e.participant && x.attached_to == at && x.action.activate? } >= 2 &&
-           (at + 1...e.raised).any? { |j| ctx.diagram.elements[j].is_a?(Note) }
-          raise Refused.new("an activate after a note on a message that already activates it", line)
+           ActivationGeometry.row_between?(ctx.diagram.elements, at, e.raised)
+          raise Refused.new("an activate after a / note row on a message that already activates it", line)
         end
         # The same on a message of an `&` pair: with a note between, 1.2026.8
         # shifts the note as if the bar opened before it (hunt 338, an4,
