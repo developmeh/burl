@@ -120,4 +120,143 @@ EOF
 chmod +x "$t/run/sh_silent" "$t/run/sh_wrongname"
 arm "a shard drawing no page"        "$t/java" ./shard ./sh_silent    "$PYTHON" "$SVGCMP"
 arm "a shard drawing no first page"  "$t/java" ./shard ./sh_wrongname "$PYTHON" "$SVGCMP"
+
+# lane-puml-judgepage (plan 318): a source of two blocks, the first drawn
+# and the second rejected by both, as c0881 is. The jar draws p0 and its
+# error picture as p1 and exits 200; the shard draws p0, writes its refusal
+# picture as p1, and exits 200. Each page is judged by its own file: `p0 EQ
+# EQ`, `p1 REF REF`, exit 0. When the source's exit status and p0's file
+# judged every page, this read `p0 ERR ERR`, `p1 ERR ERR` and exited 1.
+# A second shard draws p1 where the jar rejected it: DIFF, not svgcmp's ERR
+# on the jar's `<image>`.
+two=$t/two
+mkdir -p "$two/src"
+printf '@startuml\nA -> B : ok\n@enduml\n@startuml\nthis is junk\n@enduml\n' > "$two/src/c.puml"
+echo "$two/src/c.puml" > "$two/list"
+cat > "$two/java" << STUB
+#!/usr/bin/env bash
+shift 4; d=\$1; shift
+for f in "\$@"; do n=\$(basename "\$f" .puml); cp "$page" "\$d/\$n.svg"; cp "$here/controls/jar-error.svg" "\$d/\${n}_001.svg"; done
+exit 200
+STUB
+cat > "$two/shard" << STUB
+#!/usr/bin/env bash
+n=\$(basename "\$4" .puml); mkdir -p "\$3"; cp "$page" "\$3/\$n.svg"; cp "$here/controls/shard-refusal.svg" "\$3/\${n}_001.svg"; exit 200
+STUB
+cat > "$two/shard_drew" << STUB
+#!/usr/bin/env bash
+n=\$(basename "\$4" .puml); mkdir -p "\$3"; cp "$page" "\$3/\$n.svg"; cp "$page" "\$3/\${n}_001.svg"; exit 0
+STUB
+chmod +x "$two/java" "$two/shard" "$two/shard_drew"
+two_arm() { # name new-shard expected-verdicts
+  local d=$two/out-${1// /_}
+  (cd "$two" && JUDGE_COMPOSITE=skip ORACLE_FONTS=/dev/null PLANTUML_JAR=x JAVA=$two/java "$here/judge.sh" "$two/list" "$d" ./shard "$2" > "$d.log" 2>&1); local rc=$?
+  local v
+  v=$(awk '{print $2, $3, $4}' "$d/verdicts" 2> /dev/null | tr '\n' ';')
+  if [ "$rc" = 0 ] && [ "$v" = "$3" ]; then report "$1" ok; else report "$1" "exit $rc, [$v]"; fi
+}
+two_arm "two blocks, the second refused by both" ./shard      "p0 EQ EQ;p1 REF REF;"
+two_arm "a page the jar rejected, drawn"         ./shard_drew "p0 EQ EQ;p1 REF DIFF;"
+# The jar writes p0 only and exits 0, and the shard still writes its
+# refusal picture as p1 and exits 200: a page the oracle has none of, read
+# as the shard refusing it (REF), not as a page it drew (EXTRA).
+cat > "$two/java_p0" << STUB
+#!/usr/bin/env bash
+shift 4; d=\$1; shift
+for f in "\$@"; do cp "$page" "\$d/\$(basename "\$f" .puml).svg"; done
+STUB
+chmod +x "$two/java_p0"
+d=$two/out-extra
+(cd "$two" && JUDGE_COMPOSITE=skip ORACLE_FONTS=/dev/null PLANTUML_JAR=x JAVA=$two/java_p0 "$here/judge.sh" "$two/list" "$d" ./shard ./shard > "$d.log" 2>&1); rc=$?
+v=$(awk '{print $2, $3, $4}' "$d/verdicts" 2> /dev/null | tr '\n' ';')
+if [ "$rc" = 0 ] && [ "$v" = "p0 EQ EQ;p1 REF REF;" ]; then report "a refused page the jar has none of" ok
+else report "a refused page the jar has none of" "exit $rc, [$v]"; fi
+
+# burl-support's break pass on lane-puml-judgepage: the pictures were told
+# apart by their text. A drawn page labelled "burl's plantuml refused this
+# diagram" read REF (j04, never compared) or ERR (j03), and a drawn jar page
+# with `<img:...>` and the version footer in a label read as the jar's error
+# picture. They are told apart by the `<svg>` root now. Each stand-in below
+# writes the pages it is given as p0, p1, ... and exits with the status given.
+pg=$t/pages
+mkdir -p "$pg"
+sed "s/>hi</>burl's plantuml refused this diagram</" "$page" > "$pg/phrase.svg"
+sed "s/>hi</>burl's plantuml refused this diagram, drawn wrong</" "$page" > "$pg/phrase-wrong.svg"
+# The shard's refusal root with its sentence taken out: only a hand-made
+# page has it (svg.cr writes the sentence first on every refusal picture).
+sed 's/<text[^>]*>[^<]*<\/text>//g' "$here/controls/shard-refusal.svg" > "$pg/refused-root.svg"
+# A drawn jar page, typed, with an `<image>` and the footer's text.
+sed -e 's/<svg /<svg data-diagram-type="SEQUENCE" /' -e 's/>hi</>PlantUML version 1.2026.8 \/ x</' \
+  -e 's/<\/svg>$/<?plantuml 1.2026.8?><image height="4" width="4" x="0" y="0" href="data:image\/png;base64,AA=="\/><\/svg>/' "$page" > "$pg/jar-img.svg"
+if ! grep -q '>hi<' "$page" || ! grep -q '<svg data-diagram-type="SEQUENCE" ' "$pg/jar-img.svg" \
+  || ! grep -q '<?plantuml 1.2026.8?><image' "$pg/jar-img.svg" \
+  || grep -q 'refused this diagram' "$pg/refused-root.svg"; then report "page stand-ins" "a sed did not land"; fi
+# The stand-in's own lines are written out literally.
+# shellcheck disable=SC2016
+stub() { # file rc page... : a stand-in writing page i as p<i>
+  local f=$1 rc=$2 n
+  shift 2
+  { echo '#!/usr/bin/env bash'
+    echo 'case $1 in -jar) shift 4 ;; *) shift 2 ;; esac; d=$1; shift; mkdir -p "$d"'
+    echo 'for s in "$@"; do b=$(basename "$s" .puml)'
+    n=0
+    for p in "$@"; do
+      if [ $n = 0 ]; then echo "  cp '$p' \"\$d/\$b.svg\""; else echo "  cp '$p' \"\$d/\${b}_00$n.svg\""; fi
+      n=$((n + 1))
+    done
+    echo "done; exit $rc"
+  } > "$f"
+  chmod +x "$f"
+}
+pg_arm() { # name java old new expected-verdicts expected-exit [svgcmp]
+  local d=$pg/out-${1// /_} rc v
+  (cd "$two" && JUDGE_COMPOSITE=skip ORACLE_FONTS=/dev/null PLANTUML_JAR=x JAVA=$2 SVGCMP=${7:-$SVGCMP} "$here/judge.sh" "$two/list" "$d" "$3" "$4" > "$d.log" 2>&1); rc=$?
+  v=$(awk '{print $2, $3, $4}' "$d/verdicts" 2> /dev/null | tr '\n' ';')
+  if [ "$rc" = "$6" ] && [ "$v" = "$5" ]; then report "$1" ok; else report "$1" "exit $rc, [$v]"; fi
+}
+err=$here/controls/jar-error.svg ref=$here/controls/shard-refusal.svg
+stub "$pg/j-phrase" 0 "$pg/phrase.svg"
+stub "$pg/s-phrase" 0 "$pg/phrase.svg"
+pg_arm "j03: a drawn page saying the refusal sentence" "$pg/j-phrase" "$pg/s-phrase" "$pg/s-phrase" "p0 EQ EQ;" 0
+stub "$pg/j-phrase-err" 200 "$pg/phrase.svg" "$err"
+stub "$pg/s-phrase-ref" 200 "$pg/phrase.svg" "$ref"
+stub "$pg/s-wrong-ref" 200 "$pg/phrase-wrong.svg" "$ref"
+pg_arm "j04: that page, then a refused block" "$pg/j-phrase-err" "$pg/s-phrase-ref" "$pg/s-phrase-ref" "p0 EQ EQ;p1 REF REF;" 0
+pg_arm "j04, drawn wrong" "$pg/j-phrase-err" "$pg/s-phrase-ref" "$pg/s-wrong-ref" "p0 EQ DIFF;p1 REF REF;" 0
+stub "$pg/j-base-err" 200 "$page" "$err"
+stub "$pg/s-root" 200 "$page" "$pg/refused-root.svg"
+pg_arm "a refusal root with no sentence" "$pg/j-base-err" "$pg/s-root" "$pg/s-root" "p0 EQ EQ;p1 REF REF;" 0
+# Refused whole: p1 is missing, so it is read by p0's refusal().
+stub "$pg/j-err-err" 200 "$err" "$err"
+stub "$pg/s-root-only" 200 "$pg/refused-root.svg"
+pg_arm "refused whole, by the root" "$pg/j-err-err" "$pg/s-root-only" "$pg/s-root-only" "p0 REF REF;p1 REF REF;" 0
+# The attribute's own text in a label is not the root's attribute.
+sed 's/>hi</> data-diagram-type="REFUSED"</' "$page" > "$pg/attr-label.svg"
+stub "$pg/attr" 0 "$pg/attr-label.svg"
+pg_arm "a label spelling the refusal root's attribute" "$pg/attr" "$pg/attr" "$pg/attr" "p0 EQ EQ;" 0
+# A drawn jar page with `<image>` and the footer reaches the comparer, not
+# the DIFF of a rejected block. The comparer is a stand-in answering EQ,
+# so the arm reads which branch judged the page, whatever svgcmp makes of
+# an `<image>`.
+printf '#!/usr/bin/env bash\necho EQ\n' > "$pg/cmpeq"
+chmod +x "$pg/cmpeq"
+stub "$pg/j-img" 0 "$pg/jar-img.svg"
+stub "$pg/s-base" 0 "$page"
+pg_arm "a drawn jar page with an image and the footer" "$pg/j-img" "$pg/s-base" "$pg/s-base" "p0 EQ EQ;" 0 "$pg/cmpeq"
+# burl-support's second pass on lane-puml-judgepage: a refusal picture is REF
+# only on exit 200, and an exit 200 must come with one (F4/F5: a 200 with
+# drawn pages only read EQ). OLD behaves; NEW does not.
+stub "$pg/j-base" 0 "$page"
+stub "$pg/s-ref200" 200 "$ref"
+stub "$pg/s-ref0" 0 "$ref"
+pg_arm "a refusal picture on exit 0" "$pg/j-base" "$pg/s-ref200" "$pg/s-ref0" "p0 REF ERR;" 1
+stub "$pg/j-base2" 0 "$page" "$page"
+stub "$pg/s-base2" 0 "$page" "$page"
+stub "$pg/s-drew200" 200 "$page" "$page"
+pg_arm "exit 200 with drawn pages only" "$pg/j-base2" "$pg/s-base2" "$pg/s-drew200" "p0 EQ ERR;p1 EQ ERR;" 1
+# The same on a page the oracle has none of: ERR, not EXTRA.
+pg_arm "exit 200 with drawn pages only, one extra" "$pg/j-base" "$pg/s-base" "$pg/s-drew200" "p0 EQ ERR;p1 - ERR;" 1
+if ! grep -q 'ERR shard b exited 200 on .* with no refusal picture' "$pg/out-exit_200_with_drawn_pages_only.log"; then
+  report "exit 200 with drawn pages only, named" "no message naming the exit-200 rule"
+fi
 exit $fail
