@@ -544,10 +544,35 @@ module PlantUML::Render
       tiles = ctx.top_tiles
       BoxFrame.clear(ctx, tiles)
       solve_x(ctx, tiles)
-      body_h = solve_y(ctx, tiles) + BODY_BOTTOM
+      # The body ends BODY_BOTTOM below its last row, or below the lowest
+      # note on a ref when that hangs further: 10 below a folded note's or
+      # an hnote's outline, 9 below an rnote's rectangle (A13f, measured on
+      # 1.2026.8 over two to five lines each side: r07's lifelines end at
+      # 178.774, its outline's bottom 168.774, where the row alone ends them
+      # at 142.824; in a group too, past the frame).
+      body_h = solve_y(ctx, tiles)
+      hangs = [] of {RefTile, NoteTile, Float64}
+      tiles.each { |t| t.each_tile { |u| u.as?(RefTile).try { |r| r.note_outlines(ctx).each { |(n, b)| hangs << {r, n, b} } } } }
+      hangs.each { |(_, n, b)| body_h = {body_h, n.note.shape.rectangle? ? b - 1 : b}.max }
+      body_h += BODY_BOTTOM
       spans = Pages.spans(tiles, body_h)
       span = spans[@page]? || raise ArgumentError.new("page #{@page} of #{spans.size}")
       layout = canvas(ctx, tiles, body_h, span)
+      # A newpage cuts at its own top, where the next page starts. 1.2026.8
+      # draws again on the next page every text line of a ref's note whose
+      # baseline is past the cut (support's p02: only the last line, `end`,
+      # 10.259 past). A folded note's outline crossing the cut is drawn on
+      # neither page past it (p01, its text all above). The shard draws
+      # neither, so a line past the cut is refused, and so is an hnote's or
+      # rnote's outline past it, whose clipping is unmeasured (h07).
+      spans.each_cons_pair do |(top, _), (cut, _)|
+        hangs.each do |(r, n, b)|
+          next unless top <= r.top < cut
+          past = n.drawn(layout).texts.any? { |t| t.y > layout.cy(cut) }
+          past ||= b > cut unless n.note.shape.folded?
+          raise Refused.new("a note on a ref running past a newpage", n.note.line_number) if past
+        end
+      end
       layout.page, layout.page_count, layout.page_span = @page, spans.size, span
       layout
     end

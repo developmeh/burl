@@ -20,14 +20,7 @@ describe "a note against the last event that carries one (08 A13, T166)" do
     ArrowEndsSpec.transcripts("T166").map(&.name).should eq(%w(n001 n023 n002 n014 n003 n026 n015 n017 k02))
   end
 
-  it "refuses n015 (T166), a note past an activate, by name" do
-    t = ArrowEndsSpec.transcripts("T166").find! { |x| x.name == "n015" }
-    expect_raises(PlantUML::Render::Refused, "a note against a message that is not the tile just before it") do
-      ArrowEndsSpec.prims(t.source)
-    end
-  end
-
-  ArrowEndsSpec.transcripts("T166").reject { |x| x.name == "n015" }.each do |t|
+  ArrowEndsSpec.transcripts("T166").each do |t|
     it "draws every primitive of #{t.name} (T166) as 1.2026.8 does, and nothing else" do
       want = t.geometry.compact_map { |l| ArrowEndsSpec.transcript_line(l) }
       got = ArrowEndsSpec.prims(t.source)
@@ -54,10 +47,10 @@ describe "a note against the last event that carries one (08 A13, T166)" do
     NoteFarSpec.svg("participant A\nparticipant B\nA ->] : out\nnote right : n").should eq(NoteFarSpec.svg("participant A\nparticipant B\nA ->] : out\nnote left : n"))
   end
 
-  {"A -> B ++ : m\ndeactivate B\nnote left : n"             => {"a note against a message that is not the tile just before it", 5},
-   "A -> B : m\nactivate B\nnote left : n"                  => {"a note against a message that is not the tile just before it", 5},
+  {"group g\nA -> B : m\nend\nnote left : n"                => {"a note against a group's end", 6},
+   "A -> B : m\n& B -> C : p\nnote left : n"                => {"a note against a & row", 5},
    "A ->] : out\nnote left : one\nnote left : two"          => {"a second note against an edge message", 5},
-   "A -> B : m\nref over A, B : r\nnote left : n"           => {"a note against a message that is not the tile just before it", 5},
+   "participant C\nA -> B : m\ndestroy C\nnote left : n"    => {"a note after a destroy attached to nothing", 6},
    "A -> A : s\nnote left : one\nnote left : two"           => {"a second note against a self-message", 5},
    "A -> A : s\nrnote left : n"                             => {"an hnote or rnote against a self-message", 4},
    "group g\nA -> A : s\nnote right : n\nend"               => {"a right note against a self-message in a group", 5},
