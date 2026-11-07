@@ -1238,6 +1238,16 @@ message's tile (`LivingSpace.java:151-165`, `goDestroy(y)`; T49: 83.774); strict
 another tile comes between (T103: another participant's free destroy row,
 18 lower);
 **1.2026.3 drew it to the footbox.** Both still draw `X`'s footbox.
+1.2026.8 draws the cross only when nothing but notes and other lifeline
+commands comes between the message and the `destroy` line
+(`LiveBoxes.isNextEventADestroy`, `LiveBoxes.java:212-234`). After a `|||`
+gap (T143), a ref, or a `/ note` merged into the note before it (T183), it
+draws none; Java holds the merged notes as one `Notes` event, not a `Note`.
+If `X` still has a bar open at the `destroy` line, 1.2026.8 runs the bar
+on to the foot of the body, which no rule here places, so the shard
+refuses it by name: "a
+destroy after a ||| gap, at an activation bar" (T143) and "a destroy after
+a ref or a merged note, at an activation bar" (T183).
 `!!` is a destroy attached to its own message: the cross is on that
 message's arrow, and the arrow itself is an ordinary one (T49 `e04`:
 line end 6 short of the lifeline, columns `lw + 24` apart). A `destroy X` with no message to
@@ -15639,6 +15649,130 @@ $ java -jar plantuml-1.2026.8.jar -tsvg (page 2 of) p17.puml   # 1.2026.8 / 1498
   title   x=42.807    y=49.034     14 B  tl=-         fill=#000     '\xa0'
   title   x=40.103    y=68.102     14 B  tl=-         fill=#000     'b'
 ```
+
+### T183. A destroy after a ref, or after a merged note, draws no cross (1.2026.8)
+
+Probes r1, r2, m1, c1-c4, b1-b3, a divider, and burl-support's r02 and r03 on the 1.2026.8 jar (`149874a`), 2026-11-06 (lane-puml-destroyref), each `participant A` / `participant B` and the body shown, all exit 0. They reduce pop25013's `af4e67b4/u8f/src/f466.puml`, where a `destroy` between two `ref`s drew a cross the jar does not. The fault needs neither the `newpage` that source has nor the second ref.
+
+1.2026.8 draws a destroy's cross from the bar history (`LiveBoxes.drawDestroys`), at a step whose message `isNextEventADestroy` (`LiveBoxes.java:212-234`). That walk starts after the message, steps over every `Note` and every `LifeEvent`, and returns false at the first other event. A `destroy` after a ref or a gap is still attached to the message, because `SequenceDiagram.activate` (`SequenceDiagram.java:378-405`) moves its anchor only at a message, a divider or a group `end`. So nothing draws the cross: `LifeEventTile` draws one only for a destroy with no message (`LifeEventTile.java:124-126`).
+
+- `A -> B : x` / `ref over B` / `destroy B` (r1) and the same with `ref over A` (r2): no cross. B's lifeline stops at 132.824, the destroy line's place.
+- `A -> B : x` / `note over A : a` / `/ note over B : b` / `destroy B` (m1): no cross. `/` merges the second note into the first (`SequenceDiagram.addNote`, `tryMerge`), and the merged `Notes` is not a `Note`.
+- The cross is drawn after two notes (c1), after a note and an `&` note beside it (c2), after a lone `/ note` with no note before it to merge with (c3), and after another participant's `activate` (c4).
+- At a bar the jar draws no cross and runs the bar on to the foot of the body: 80.756 tall from y 52.068 after an `activate B` before the message (b1), 57.05 from y 75.774 after `A -> B ++ : x` (b2), and 69.412 from 52.068 with the merged note (b3). No rule here places that end, so the shard refuses it by name: "a destroy after a ref or a merged note, at an activation bar".
+- The bar that counts is the one still open at the `destroy` line. A `deactivate` between the message and the ref closes it there, and the jar draws the bar as usual with no cross (burl-support's break pass, 2026-11-07): `A -> B ++ : m` / `deactivate B` / `ref over A, B : r` / `destroy B` (r03) draws the 13-tall bar at 75.774, and `activate B` / `A -> B : m` / `deactivate B` / the ref / `destroy B` (r02) draws the initial bar 23.706 tall from 52.068.
+- A divider between moves the destroy's anchor, and the jar draws it as a free destroy in its own row, the cross at 129.48-147.48 (`Divider.dealWith` is false); a group `end` does the same, read off `GroupingLeaf` and not probed. A group start or a `newpage` between is already refused by name ("a lifeline command after a group start or else, on the message before it", "... after a newpage, ..."). A delay between is refused by the jar ("You cannot Activate/Deactivate just after a ...").
+- **Before 2026-11-06 the shard drew the cross** at the message's arrow, a silent wrong picture on master. Over burl-3a's 25,013-source population this was the one REF->DIFF when lane-puml-newpagetitle lifted the newpage-title refusal.
+
+Shown through 08's reducer, plus, on lines, polygons and paths, ` w=` a stroke width other than 1 and ` s=` a stroke colour other than #181818, and ` fill=` on polygons:
+
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < r1.puml   # 1.2026.8 / 149874a, run directly, exit 0
+@startuml
+!pragma teoz true
+participant A
+participant B
+A -> B : x
+ref over B
+r
+end ref
+destroy B
+@enduml
+--- geometry (08 Reducer + stroke width, fill, and a stroke colour other than #181818)
+SVG 121 x 187
+-- A
+line 21.473,44.068 -> 21.473,142.824 dashed w=0.5
+-- B
+line 54.496,44.068 -> 54.496,132.824 dashed w=0.5
+rect x=10 y=10 w=22.946 h=33.068
+text x=17 y=31.966 len= fs=14 "A"
+rect x=42.946 y=10 w=23.1 h=33.068
+text x=49.946 y=31.966 len= fs=14 "B"
+rect x=10 y=142.824 w=22.946 h=33.068
+text x=17 y=164.79 len= fs=14 "A"
+rect x=42.946 y=142.824 w=23.1 h=33.068
+text x=49.946 y=164.79 len= fs=14 "B"
+polygon 42.496,71.774,52.496,75.774,42.496,79.774,46.496,75.774 fill=#181818
+line 21.473,75.774 -> 48.496,75.774
+text x=28.473 y=69.965 len= fs=13 "x"
+rect x=44.946 y=83.774 w=63.392 h=44.05
+path M44.946,83.774 L107.946,83.774 L107.946,92.774 L97.946,102.774 L44.946,102.774 L44.946,83.774 w=2 s=#000
+text x=57.946 y=99.671 len=18.392 fs=13 "ref"
+text x=74.164 y=119.602 len= fs=12 "r"
+```
+
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < m1.puml   # 1.2026.8 / 149874a, run directly, exit 0
+@startuml
+!pragma teoz true
+participant A
+participant B
+A -> B : x
+note over A : a
+/ note over B : b
+destroy B
+@enduml
+--- geometry (08 Reducer + stroke width, fill, and a stroke colour other than #181818)
+SVG 98 x 176
+-- A
+line 29.146,44.068 -> 29.146,131.48 dashed w=0.5
+-- B
+line 67.791,44.068 -> 67.791,121.48 dashed w=0.5
+rect x=17.674 y=10 w=22.946 h=33.068
+text x=24.674 y=31.966 len= fs=14 "A"
+rect x=56.241 y=10 w=23.1 h=33.068
+text x=63.241 y=31.966 len= fs=14 "B"
+rect x=17.674 y=131.48 w=22.946 h=33.068
+text x=24.674 y=153.446 len= fs=14 "A"
+rect x=56.241 y=131.48 w=23.1 h=33.068
+text x=63.241 y=153.446 len= fs=14 "B"
+polygon 55.791,71.774,65.791,75.774,55.791,79.774,59.791,75.774 fill=#181818
+line 29.146,75.774 -> 61.791,75.774
+text x=36.146 y=69.965 len= fs=13 "x"
+path M15,88.774 L15,115.774 L43,115.774 L43,98.774 L33,88.774 L15,88.774 w=0.5
+path M33,88.774 L33,98.774 L43,98.774 L33,88.774 w=0.5
+text x=21 y=107.671 len= fs=13 "a"
+path M53.293,88.774 L53.293,115.774 L81.293,115.774 L81.293,98.774 L71.293,88.774 L53.293,88.774 w=0.5
+path M71.293,88.774 L71.293,98.774 L81.293,98.774 L71.293,88.774 w=0.5
+text x=59.293 y=107.671 len= fs=13 "b"
+```
+
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < b1.puml   # 1.2026.8 / 149874a, run directly, exit 0
+@startuml
+!pragma teoz true
+participant A
+participant B
+activate B
+A -> B : x
+ref over A, B : r
+destroy B
+@enduml
+--- geometry (08 Reducer + stroke width, fill, and a stroke colour other than #181818)
+SVG 88 x 187
+-- A
+line 21.473,44.068 -> 21.473,142.824 dashed w=0.5
+-- B
+line 65.842,44.068 -> 65.842,132.824 dashed w=0.5
+-- 
+rect x=60.842 y=52.068 w=10 h=80.756
+rect x=10 y=10 w=22.946 h=33.068
+text x=17 y=31.966 len= fs=14 "A"
+rect x=54.292 y=10 w=23.1 h=33.068
+text x=61.292 y=31.966 len= fs=14 "B"
+rect x=10 y=142.824 w=22.946 h=33.068
+text x=17 y=164.79 len= fs=14 "A"
+rect x=54.292 y=142.824 w=23.1 h=33.068
+text x=61.292 y=164.79 len= fs=14 "B"
+polygon 48.842,71.774,58.842,75.774,48.842,79.774,52.842,75.774 fill=#181818
+line 21.473,75.774 -> 54.842,75.774
+text x=28.473 y=69.965 len= fs=13 "x"
+rect x=12 y=83.774 w=63.392 h=44.05
+path M12,83.774 L75,83.774 L75,92.774 L65,102.774 L12,102.774 L12,83.774 w=2 s=#000
+text x=25 y=99.671 len=18.392 fs=13 "ref"
+text x=41.218 y=119.602 len= fs=12 "r"
+```
+
 
 ## Where burl differs
 

@@ -2833,6 +2833,171 @@ Feature: Layout of a sequence diagram
     When it is laid out
     Then the destroy cross of "B" is not drawn
 
+  # T183 (1.2026.8): a destroy after a ref draws no cross: a ref between the message and the destroy ends LiveBoxes.isNextEventADestroy's walk
+  @oracle
+  Scenario: The oracle's destroy after a ref draws no cross
+    Given the diagram:
+      """
+      @startuml
+      !pragma teoz true
+      participant A
+      participant B
+      A -> B : x
+      ref over B
+      r
+      end ref
+      destroy B
+      @enduml
+      """
+    When it is run through the oracle as svg
+    Then the destroy cross of "B" is not drawn
+
+  # T183 (1.2026.8): a destroy after a ref over another column draws no cross: the ref need not cover the destroyed column
+  @oracle
+  Scenario: The oracle's destroy after a ref over another column draws no cross
+    Given the diagram:
+      """
+      @startuml
+      !pragma teoz true
+      participant A
+      participant B
+      A -> B : x
+      ref over A
+      r
+      end ref
+      destroy B
+      @enduml
+      """
+    When it is run through the oracle as svg
+    Then the destroy cross of "B" is not drawn
+
+  # T183 (1.2026.8): a destroy after a note merged into the note before it draws no cross: the two notes are one Notes event, which is not a Note, so the walk ends there
+  @oracle
+  Scenario: The oracle's destroy after a note merged into the note before it draws no cross
+    Given the diagram:
+      """
+      @startuml
+      !pragma teoz true
+      participant A
+      participant B
+      A -> B : x
+      note over A : a
+      / note over B : b
+      destroy B
+      @enduml
+      """
+    When it is run through the oracle as svg
+    Then the destroy cross of "B" is not drawn
+
+  # T183 (1.2026.8): a destroy after two notes draws its cross: the walk steps over each Note
+  @oracle
+  Scenario: The oracle's destroy after two notes draws its cross
+    Given the diagram:
+      """
+      @startuml
+      !pragma teoz true
+      participant A
+      participant B
+      A -> B : x
+      note over A : a
+      note over B : b
+      destroy B
+      @enduml
+      """
+    When it is run through the oracle as svg
+    Then the destroy cross of "B" is drawn
+
+  # T183 (1.2026.8): a destroy after a note and a note beside it draws its cross: an & note is still a Note
+  @oracle
+  Scenario: The oracle's destroy after a note and a note beside it draws its cross
+    Given the diagram:
+      """
+      @startuml
+      !pragma teoz true
+      participant A
+      participant B
+      A -> B : x
+      note over A : a
+      & note over B : b
+      destroy B
+      @enduml
+      """
+    When it is run through the oracle as svg
+    Then the destroy cross of "B" is drawn
+
+  # T183 (1.2026.8): a destroy after a lone / note draws its cross: a / note with no note before it merges with nothing
+  @oracle
+  Scenario: The oracle's destroy after a lone / note draws its cross
+    Given the diagram:
+      """
+      @startuml
+      !pragma teoz true
+      participant A
+      participant B
+      A -> B : x
+      / note over A : a
+      destroy B
+      @enduml
+      """
+    When it is run through the oracle as svg
+    Then the destroy cross of "B" is drawn
+
+  # T183 (1.2026.8): a destroy after another participant's activate draws its cross: the walk steps over a life event
+  @oracle
+  Scenario: The oracle's destroy after another participant's activate draws its cross
+    Given the diagram:
+      """
+      @startuml
+      !pragma teoz true
+      participant A
+      participant B
+      A -> B : x
+      activate A
+      destroy B
+      @enduml
+      """
+    When it is run through the oracle as svg
+    Then the destroy cross of "B" is drawn
+
+  # T183 (1.2026.8): a bar closed before the ref is not open at the destroy, so the destroy draws no cross and its bar ends at the message (probe r03)
+  @oracle
+  Scenario: The oracle's destroy after a ref, with the bar the message opened already closed, draws no cross
+    Given the diagram:
+      """
+      @startuml
+      !pragma teoz true
+      participant A
+      participant B
+      A -> B ++ : m
+      deactivate B
+      ref over A, B : r
+      destroy B
+      @enduml
+      """
+    When it is run through the oracle as svg
+    Then the destroy cross of "B" is not drawn
+    And the activation bar of "B" at message 1 is 13 pixels tall
+
+  # T183 (1.2026.8): an initial bar closed at the message before the ref: no cross, the bar ends at the message's arrow (probe r02)
+  @oracle
+  Scenario: The oracle's destroy after a ref, with an initial bar closed at the message, draws no cross
+    Given the diagram:
+      """
+      @startuml
+      !pragma teoz true
+      participant A
+      participant B
+      activate B
+      A -> B : m
+      deactivate B
+      ref over A, B : r
+      destroy B
+      @enduml
+      """
+    When it is run through the oracle as svg
+    Then the destroy cross of "B" is not drawn
+    And the activation bar of "B" at message 1 is 23.706 pixels tall
+
   # T145: a right note on a message clears the bars open on its right end, 5 a level (both versions): 15 right of B at depth 2, not 5
   @oracle
   Scenario: The oracle puts a note right of a message clear of the bars on its right end

@@ -317,6 +317,21 @@ describe PlantUML::Render::Layout do
     PlantUML::Render::ActivationGeometry.crosses(one).size.should eq(1)
   end
 
+  # T183 (probes r02, r03): a `deactivate` between the message and the ref
+  # closes the bar, so the destroy after the ref is drawn, with no cross,
+  # rather than refused at a bar. The 08 scenarios cannot say so: a source
+  # the layout refuses drops out of their shard runs instead of failing.
+  {
+    "@startuml\nA -> B ++ : m\ndeactivate B\nref over A, B : r\ndestroy B\n@enduml"          => 13.0,
+    "@startuml\nactivate B\nA -> B : m\ndeactivate B\nref over A, B : r\ndestroy B\n@enduml" => 23.706,
+  }.each do |src, bar|
+    it "draws #{src.lines[1..-2].join(" / ")} with no cross and its bar closed at the message" do
+      layout = PlantUML::Render::Layout.compute(PlantUML.parse(src))
+      PlantUML::Render::ActivationGeometry.crosses(layout).should be_empty
+      PlantUML::Render::ActivationGeometry.bars(layout).map(&.rect.h.round(3)).should eq([bar])
+    end
+  end
+
   # T111-T113 (1.2026.8; 1.2026.3 draws none of these crosses, and the cross
   # ref refuses two): a deactivate and a destroy on one message put the cross
   # where the bars left open say, {dx from the lifeline, y}.
@@ -595,6 +610,9 @@ describe PlantUML::Render::Layout do
     "@startuml\nparticipant A\nparticipant B\nA -> A : q\ndeactivate B\ngroup g\nactivate B\nA -> B : y\nend\n@enduml"                         => "a group edge between a deactivate with nothing active and an activate",
     "@startuml\nC -> A : m1\ngroup g\nactivate A\nC -> A : m2\nend\n@enduml"                                                                   => "a lifeline command after a group start or else, on the message before it",
     "@startuml\nA -> B ++ : x\n|||\ndestroy B\n@enduml"                                                                                        => "a destroy after a ||| gap, at an activation bar",
+    "@startuml\nactivate B\nA -> B : x\nref over A, B : r\ndestroy B\n@enduml"                                                                 => "a destroy after a ref or a merged note, at an activation bar",
+    "@startuml\nA -> B ++ : x\nref over A : r\ndestroy B\n@enduml"                                                                             => "a destroy after a ref or a merged note, at an activation bar",
+    "@startuml\nactivate B\nA -> B : x\nnote over A : a\n/ note over B : b\ndestroy B\n@enduml"                                                => "a destroy after a ref or a merged note, at an activation bar",
     "@startuml\nactivate Bob\n|||\ndestroy Bob\nA -> Bob : m\n@enduml"                                                                         => "a destroy before any message, with something between it and its activate",
     "@startuml\nparticipant C\nA -> B : x\ndestroy C\nactivate C\nA -> C : y\n@enduml"                                                         => "a standalone activate straight after a destroy attached to nothing",
     "@startuml\nA -> C !! : m0\nnote top : n\n@enduml"                                                                                         => "a note above a message whose !! destroys a participant",
