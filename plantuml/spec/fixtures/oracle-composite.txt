@@ -1,0 +1,499 @@
+locale LANG=C.UTF-8 LC_CTYPE=- LC_ALL=- java=en
+style plain
+  slot 0 Noto Sans Regular
+  slot 1 Noto Sans CJK KR
+  slot 2 Noto Sans Bengali Regular
+  slot 3 Noto Sans Adlam Unjoined Regular
+  slot 4 Noto Sans Duployan Regular
+  slot 5 Noto Sans Mongolian Regular
+  slot 6 Noto Sans Warang Citi Regular
+  slot 7 Noto Sans Regular
+  slot 8 Noto Sans Syriac Eastern Regular
+  slot 9 Noto Sans Sinhala Regular
+  slot 10 Noto Kufi Arabic Regular
+  slot 11 Noto Sans Myanmar Regular
+  slot 12 Noto Sans Gujarati Regular
+  slot 13 Noto Sans Malayalam Regular
+  slot 14 Noto Sans Ethiopic Regular
+  slot 15 Noto Sans Symbols 2 Regular
+  slot 16 Noto Sans Armenian Regular
+  slot 17 Noto Sans Newa Regular
+  slot 18 Noto Sans Oriya Regular
+  slot 19 Noto Sans Balinese Regular
+  slot 20 Noto Sans Devanagari Regular
+  slot 21 Noto Sans Kaithi Regular
+  slot 22 Noto Sans Kannada Regular
+  slot 23 Noto Sans Lepcha Regular
+  slot 24 Noto Sans Sharada Regular
+  slot 25 Noto Sans Tifinagh Regular
+  slot 26 Noto Sans Zanabazar Square Regular
+  slot 27 Noto Sans Caucasian Albanian Regular
+  slot 28 Noto Sans Cham Regular
+  slot 29 Noto Sans Grantha Regular
+  slot 30 Noto Sans Javanese Regular
+  slot 31 Noto Sans Khojki Regular
+  slot 32 Noto Sans Limbu Regular
+  slot 33 Noto Sans Manichaean Regular
+  slot 34 Noto Sans Old Hungarian Regular
+  slot 35 Noto Sans Siddham Regular
+  slot 36 Noto Sans SignWriting Regular
+  slot 37 Noto Sans Takri Regular
+  slot 38 Noto Sans Batak Regular
+  slot 39 Noto Sans Brahmi Regular
+  slot 40 Noto Sans Coptic Regular
+  slot 41 Noto Sans Glagolitic Regular
+  slot 42 Noto Sans Gurmukhi Regular
+  slot 43 Noto Sans Kharoshthi Regular
+  slot 44 Noto Sans Khudawadi Regular
+  slot 45 Noto Sans Marchen Regular
+  slot 46 Noto Sans Modi Regular
+  slot 47 Noto Sans NKo Regular
+  slot 48 Noto Sans New Tai Lue Regular
+  slot 49 Noto Sans Old Turkic Regular
+  slot 50 Noto Sans PhagsPa Regular
+  slot 51 Noto Sans Sundanese Regular
+  slot 52 Noto Sans Tai Viet Regular
+  slot 53 Noto Sans Tamil Regular
+  slot 54 Noto Sans Telugu Regular
+  slot 55 Noto Sans Avestan Regular
+  slot 56 Noto Sans Canadian Aboriginal Regular
+  slot 57 Noto Sans Chakma Regular
+  slot 58 Noto Sans Khmer Regular
+  slot 59 Noto Sans Lao Regular
+  slot 60 Noto Sans Mende Kikakui Regular
+  slot 61 Noto Sans Miao Regular
+  slot 62 Noto Sans Symbols Regular
+  slot 63 Noto Sans Tirhuta Regular
+  slot 64 Noto Sans Bamum Regular
+  slot 65 Noto Sans Bhaiksuki Regular
+  slot 66 Noto Sans Cypriot Regular
+  slot 67 Noto Sans Egyptian Hieroglyphs Regular
+  slot 68 Noto Sans Georgian Regular
+  slot 69 Noto Sans Indic Siyaq Numbers Regular
+  slot 70 Noto Sans Linear A Regular
+  slot 71 Noto Sans Linear B Regular
+  slot 72 Noto Sans Meetei Mayek Regular
+  slot 73 Noto Sans Meroitic Regular
+  slot 74 Noto Sans Osage Regular
+  slot 75 Noto Sans Pau Cin Hau Regular
+  slot 76 Noto Sans Runic Regular
+  slot 77 Noto Sans Saurashtra Regular
+  slot 78 Noto Sans Tai Tham Regular
+  slot 79 Noto Sans Yi Regular
+  slot 80 Noto Sans Anatolian Hieroglyphs Regular
+  slot 81 Noto Sans Cherokee Regular
+  slot 82 Noto Sans Cuneiform Regular
+  slot 83 Noto Sans Deseret Regular
+  slot 84 Noto Sans Pahawh Hmong Regular
+  slot 85 Noto Sans Samaritan Regular
+  slot 86 Noto Sans Soyombo Regular
+  slot 87 Noto Sans Tamil Supplement Regular
+  slot 88 Noto Sans Thai Regular
+  slot 89 Noto Sans Vai Regular
+  slot 90 Noto Sans Wancho Regular
+  slot 91 Noto Sans Tangsa Regular
+  slot 92 Noto Sans Cypro Minoan Regular
+  slot 93 Noto Sans Masaram Gondi Regular
+  slot 94 Noto Sans Gunjala Gondi Regular
+  slot 95 Noto Sans Nandinagari Regular
+  slot 96 Noto Sans Nushu Regular
+  slot 97 Noto Sans Medefaidrin Regular
+  slot 98 Noto Sans Vithkuqi Regular
+  slot 99 Noto Sans Kawi Regular
+  slot 100 Hack Regular
+  slot 101 Noto Sans Math Regular
+  slot 102 Noto Serif Tangut Regular
+  slot 103 Noto Serif Tibetan Regular
+  slot 104 Noto Serif Ahom Regular
+  slot 105 Noto Music Regular
+  slot 106 Noto Emoji Regular
+  slot 107 Noto Serif Dogra Regular
+  slot 108 Noto Serif Ottoman Siyaq Regular
+  slot 109 Noto Znamenny Musical Notation Regular
+  slot 110 Noto Serif NP Hmong Regular
+  slot 111 Noto Fangsong KSS Rotated Regular
+  slot 112 Noto Serif Hentaigana Regular
+  slot 113 Noto Serif Todhri Regular
+  U+0041 Noto Sans Regular
+  U+2500 Noto Sans CJK KR
+  U+2605 Noto Sans CJK KR
+  U+2713 Noto Sans CJK KR
+  U+3000 Noto Sans CJK KR
+  U+4E2D Noto Sans CJK KR
+  U+D55C Noto Sans CJK KR
+  U+1F600 Noto Emoji Regular
+  U+1D7CE Noto Sans Math Regular
+style bold
+  slot 0 Noto Sans Regular
+  slot 1 Noto Sans CJK KR Bold
+  slot 2 Noto Sans Regular
+  slot 3 Noto Sans Regular
+  slot 4 Noto Sans Duployan Bold
+  slot 5 Noto Sans Regular
+  slot 6 Noto Sans Regular
+  slot 7 Noto Sans Regular
+  slot 8 Noto Sans Regular
+  slot 9 Noto Sans Regular
+  slot 10 Noto Sans Regular
+  slot 11 Noto Sans Regular
+  slot 12 Noto Sans Regular
+  slot 13 Noto Sans Regular
+  slot 14 Noto Sans Regular
+  slot 15 Noto Sans Regular
+  slot 16 Noto Sans Regular
+  slot 17 Noto Sans Regular
+  slot 18 Noto Sans Regular
+  slot 19 Noto Sans Regular
+  slot 20 Noto Sans Regular
+  slot 21 Noto Sans Regular
+  slot 22 Noto Sans Regular
+  slot 23 Noto Sans Regular
+  slot 24 Noto Sans Regular
+  slot 25 Noto Sans Regular
+  slot 26 Noto Sans Regular
+  slot 27 Noto Sans Regular
+  slot 28 Noto Sans Regular
+  slot 29 Noto Sans Regular
+  slot 30 Noto Sans Regular
+  slot 31 Noto Sans Regular
+  slot 32 Noto Sans Regular
+  slot 33 Noto Sans Regular
+  slot 34 Noto Sans Regular
+  slot 35 Noto Sans Regular
+  slot 36 Noto Sans Regular
+  slot 37 Noto Sans Regular
+  slot 38 Noto Sans Regular
+  slot 39 Noto Sans Regular
+  slot 40 Noto Sans Regular
+  slot 41 Noto Sans Mongolian Regular
+  slot 42 Noto Sans Warang Citi Regular
+  slot 43 Noto Sans Symbols 2 Regular
+  slot 44 Noto Sans Newa Regular
+  slot 45 Noto Sans Kaithi Regular
+  slot 46 Noto Sans Lepcha Regular
+  slot 47 Noto Sans Sharada Regular
+  slot 48 Noto Sans Tifinagh Regular
+  slot 49 Noto Sans Zanabazar Square Regular
+  slot 50 Noto Sans Caucasian Albanian Regular
+  slot 51 Noto Sans Grantha Regular
+  slot 52 Noto Sans Khojki Regular
+  slot 53 Noto Sans Limbu Regular
+  slot 54 Noto Sans Manichaean Regular
+  slot 55 Noto Sans Old Hungarian Regular
+  slot 56 Noto Sans Siddham Regular
+  slot 57 Noto Sans SignWriting Regular
+  slot 58 Noto Sans Takri Regular
+  slot 59 Noto Sans Batak Regular
+  slot 60 Noto Sans Brahmi Regular
+  slot 61 Noto Sans Coptic Regular
+  slot 62 Noto Sans Glagolitic Regular
+  slot 63 Noto Sans Kharoshthi Regular
+  slot 64 Noto Sans Khudawadi Regular
+  slot 65 Noto Sans Marchen Regular
+  slot 66 Noto Sans Modi Regular
+  slot 67 Noto Sans Old Turkic Regular
+  slot 68 Noto Sans PhagsPa Regular
+  slot 69 Noto Sans Tai Viet Regular
+  slot 70 Noto Sans Avestan Regular
+  slot 71 Noto Sans Chakma Regular
+  slot 72 Noto Sans Mende Kikakui Regular
+  slot 73 Noto Sans Miao Regular
+  slot 74 Noto Sans Tirhuta Regular
+  slot 75 Noto Sans Bhaiksuki Regular
+  slot 76 Noto Sans Cypriot Regular
+  slot 77 Noto Sans Egyptian Hieroglyphs Regular
+  slot 78 Noto Sans Indic Siyaq Numbers Regular
+  slot 79 Noto Sans Linear A Regular
+  slot 80 Noto Sans Linear B Regular
+  slot 81 Noto Sans Meroitic Regular
+  slot 82 Noto Sans Osage Regular
+  slot 83 Noto Sans Pau Cin Hau Regular
+  slot 84 Noto Sans Runic Regular
+  slot 85 Noto Sans Saurashtra Regular
+  slot 86 Noto Sans Yi Regular
+  slot 87 Noto Sans Anatolian Hieroglyphs Regular
+  slot 88 Noto Sans Cuneiform Regular
+  slot 89 Noto Sans Deseret Regular
+  slot 90 Noto Sans Pahawh Hmong Regular
+  slot 91 Noto Sans Samaritan Regular
+  slot 92 Noto Sans Soyombo Regular
+  slot 93 Noto Sans Tamil Supplement Regular
+  slot 94 Noto Sans Vai Regular
+  slot 95 Noto Sans Wancho Regular
+  slot 96 Noto Sans Cypro Minoan Regular
+  slot 97 Noto Sans Masaram Gondi Regular
+  slot 98 Noto Sans Nandinagari Regular
+  slot 99 Noto Sans Nushu Regular
+  slot 100 Hack Bold
+  slot 101 Noto Sans Regular
+  slot 102 Noto Sans Regular
+  slot 103 Noto Emoji Regular
+  slot 104 Noto Sans Regular
+  slot 105 Noto Serif Hentaigana Bold
+  slot 106 Noto Sans Math Regular
+  slot 107 Noto Serif Tangut Regular
+  slot 108 Noto Serif Ahom Regular
+  slot 109 Noto Music Regular
+  slot 110 Noto Serif Dogra Regular
+  slot 111 Noto Serif Ottoman Siyaq Regular
+  slot 112 Noto Znamenny Musical Notation Regular
+  slot 113 Noto Fangsong KSS Rotated Regular
+  slot 114 Noto Serif Todhri Regular
+  U+0041 Noto Sans Regular
+  U+2500 Noto Sans CJK KR Bold
+  U+2605 Noto Sans CJK KR Bold
+  U+2713 Noto Sans CJK KR Bold
+  U+3000 Noto Sans CJK KR Bold
+  U+4E2D Noto Sans CJK KR Bold
+  U+D55C Noto Sans CJK KR Bold
+  U+1F600 Noto Emoji Regular
+  U+1D7CE Noto Sans Math Regular
+style italic
+  slot 0 Noto Sans Italic
+  slot 1 Noto Sans CJK KR
+  slot 2 Noto Sans Bengali Regular
+  slot 3 Noto Sans Adlam Unjoined Regular
+  slot 4 Noto Sans Duployan Regular
+  slot 5 Noto Sans Mongolian Regular
+  slot 6 Noto Sans Warang Citi Regular
+  slot 7 Noto Sans Regular
+  slot 8 Noto Sans Syriac Eastern Regular
+  slot 9 Noto Sans Sinhala Regular
+  slot 10 Noto Kufi Arabic Regular
+  slot 11 Noto Sans Myanmar Regular
+  slot 12 Noto Sans Gujarati Regular
+  slot 13 Noto Sans Malayalam Regular
+  slot 14 Noto Sans Ethiopic Regular
+  slot 15 Noto Sans Symbols 2 Regular
+  slot 16 Noto Sans Armenian Regular
+  slot 17 Noto Sans Newa Regular
+  slot 18 Noto Sans Oriya Regular
+  slot 19 Noto Sans Balinese Regular
+  slot 20 Noto Sans Devanagari Regular
+  slot 21 Noto Sans Kaithi Regular
+  slot 22 Noto Sans Kannada Regular
+  slot 23 Noto Sans Lepcha Regular
+  slot 24 Noto Sans Sharada Regular
+  slot 25 Noto Sans Tifinagh Regular
+  slot 26 Noto Sans Zanabazar Square Regular
+  slot 27 Noto Sans Caucasian Albanian Regular
+  slot 28 Noto Sans Cham Regular
+  slot 29 Noto Sans Grantha Regular
+  slot 30 Noto Sans Javanese Regular
+  slot 31 Noto Sans Khojki Regular
+  slot 32 Noto Sans Limbu Regular
+  slot 33 Noto Sans Manichaean Regular
+  slot 34 Noto Sans Old Hungarian Regular
+  slot 35 Noto Sans Siddham Regular
+  slot 36 Noto Sans SignWriting Regular
+  slot 37 Noto Sans Takri Regular
+  slot 38 Noto Sans Batak Regular
+  slot 39 Noto Sans Brahmi Regular
+  slot 40 Noto Sans Coptic Regular
+  slot 41 Noto Sans Glagolitic Regular
+  slot 42 Noto Sans Gurmukhi Regular
+  slot 43 Noto Sans Kharoshthi Regular
+  slot 44 Noto Sans Khudawadi Regular
+  slot 45 Noto Sans Marchen Regular
+  slot 46 Noto Sans Modi Regular
+  slot 47 Noto Sans NKo Regular
+  slot 48 Noto Sans New Tai Lue Regular
+  slot 49 Noto Sans Old Turkic Regular
+  slot 50 Noto Sans PhagsPa Regular
+  slot 51 Noto Sans Sundanese Regular
+  slot 52 Noto Sans Tai Viet Regular
+  slot 53 Noto Sans Tamil Regular
+  slot 54 Noto Sans Telugu Regular
+  slot 55 Noto Sans Avestan Regular
+  slot 56 Noto Sans Canadian Aboriginal Regular
+  slot 57 Noto Sans Chakma Regular
+  slot 58 Noto Sans Khmer Regular
+  slot 59 Noto Sans Lao Regular
+  slot 60 Noto Sans Mende Kikakui Regular
+  slot 61 Noto Sans Miao Regular
+  slot 62 Noto Sans Symbols Regular
+  slot 63 Noto Sans Tirhuta Regular
+  slot 64 Noto Sans Bamum Regular
+  slot 65 Noto Sans Bhaiksuki Regular
+  slot 66 Noto Sans Cypriot Regular
+  slot 67 Noto Sans Egyptian Hieroglyphs Regular
+  slot 68 Noto Sans Georgian Regular
+  slot 69 Noto Sans Indic Siyaq Numbers Regular
+  slot 70 Noto Sans Linear A Regular
+  slot 71 Noto Sans Linear B Regular
+  slot 72 Noto Sans Meetei Mayek Regular
+  slot 73 Noto Sans Meroitic Regular
+  slot 74 Noto Sans Osage Regular
+  slot 75 Noto Sans Pau Cin Hau Regular
+  slot 76 Noto Sans Runic Regular
+  slot 77 Noto Sans Saurashtra Regular
+  slot 78 Noto Sans Tai Tham Regular
+  slot 79 Noto Sans Yi Regular
+  slot 80 Noto Sans Anatolian Hieroglyphs Regular
+  slot 81 Noto Sans Cherokee Regular
+  slot 82 Noto Sans Cuneiform Regular
+  slot 83 Noto Sans Deseret Regular
+  slot 84 Noto Sans Pahawh Hmong Regular
+  slot 85 Noto Sans Samaritan Regular
+  slot 86 Noto Sans Soyombo Regular
+  slot 87 Noto Sans Tamil Supplement Regular
+  slot 88 Noto Sans Thai Regular
+  slot 89 Noto Sans Vai Regular
+  slot 90 Noto Sans Wancho Regular
+  slot 91 Noto Sans Tangsa Regular
+  slot 92 Noto Sans Cypro Minoan Regular
+  slot 93 Noto Sans Masaram Gondi Regular
+  slot 94 Noto Sans Gunjala Gondi Regular
+  slot 95 Noto Sans Nandinagari Regular
+  slot 96 Noto Sans Nushu Regular
+  slot 97 Noto Sans Medefaidrin Regular
+  slot 98 Noto Sans Vithkuqi Regular
+  slot 99 Noto Sans Kawi Regular
+  slot 100 Hack Italic
+  slot 101 Noto Sans Math Regular
+  slot 102 Noto Serif Tangut Regular
+  slot 103 Noto Serif Tibetan Regular
+  slot 104 Noto Serif Ahom Regular
+  slot 105 Noto Music Regular
+  slot 106 Noto Emoji Regular
+  slot 107 Noto Serif Dogra Regular
+  slot 108 Noto Serif Ottoman Siyaq Regular
+  slot 109 Noto Znamenny Musical Notation Regular
+  slot 110 Noto Serif NP Hmong Regular
+  slot 111 Noto Fangsong KSS Rotated Regular
+  slot 112 Noto Serif Hentaigana Regular
+  slot 113 Noto Serif Todhri Regular
+  U+0041 Noto Sans Italic
+  U+2500 Noto Sans CJK KR
+  U+2605 Noto Sans CJK KR
+  U+2713 Noto Sans CJK KR
+  U+3000 Noto Sans CJK KR
+  U+4E2D Noto Sans CJK KR
+  U+D55C Noto Sans CJK KR
+  U+1F600 Noto Emoji Regular
+  U+1D7CE Noto Sans Math Regular
+style bold italic
+  slot 0 Noto Sans Regular
+  slot 1 Noto Sans CJK KR Bold
+  slot 2 Noto Sans Regular
+  slot 3 Noto Sans Regular
+  slot 4 Noto Sans Duployan Bold
+  slot 5 Noto Sans Regular
+  slot 6 Noto Sans Regular
+  slot 7 Noto Sans Regular
+  slot 8 Noto Sans Regular
+  slot 9 Noto Sans Regular
+  slot 10 Noto Sans Regular
+  slot 11 Noto Sans Regular
+  slot 12 Noto Sans Regular
+  slot 13 Noto Sans Regular
+  slot 14 Noto Sans Regular
+  slot 15 Noto Sans Regular
+  slot 16 Noto Sans Regular
+  slot 17 Noto Sans Regular
+  slot 18 Noto Sans Regular
+  slot 19 Noto Sans Regular
+  slot 20 Noto Sans Regular
+  slot 21 Noto Sans Regular
+  slot 22 Noto Sans Regular
+  slot 23 Noto Sans Regular
+  slot 24 Noto Sans Regular
+  slot 25 Noto Sans Regular
+  slot 26 Noto Sans Regular
+  slot 27 Noto Sans Regular
+  slot 28 Noto Sans Regular
+  slot 29 Noto Sans Regular
+  slot 30 Noto Sans Regular
+  slot 31 Noto Sans Regular
+  slot 32 Noto Sans Regular
+  slot 33 Noto Sans Regular
+  slot 34 Noto Sans Regular
+  slot 35 Noto Sans Regular
+  slot 36 Noto Sans Regular
+  slot 37 Noto Sans Regular
+  slot 38 Noto Sans Regular
+  slot 39 Noto Sans Regular
+  slot 40 Noto Sans Regular
+  slot 41 Noto Sans Mongolian Regular
+  slot 42 Noto Sans Warang Citi Regular
+  slot 43 Noto Sans Symbols 2 Regular
+  slot 44 Noto Sans Newa Regular
+  slot 45 Noto Sans Kaithi Regular
+  slot 46 Noto Sans Lepcha Regular
+  slot 47 Noto Sans Sharada Regular
+  slot 48 Noto Sans Tifinagh Regular
+  slot 49 Noto Sans Zanabazar Square Regular
+  slot 50 Noto Sans Caucasian Albanian Regular
+  slot 51 Noto Sans Grantha Regular
+  slot 52 Noto Sans Khojki Regular
+  slot 53 Noto Sans Limbu Regular
+  slot 54 Noto Sans Manichaean Regular
+  slot 55 Noto Sans Old Hungarian Regular
+  slot 56 Noto Sans Siddham Regular
+  slot 57 Noto Sans SignWriting Regular
+  slot 58 Noto Sans Takri Regular
+  slot 59 Noto Sans Batak Regular
+  slot 60 Noto Sans Brahmi Regular
+  slot 61 Noto Sans Coptic Regular
+  slot 62 Noto Sans Glagolitic Regular
+  slot 63 Noto Sans Kharoshthi Regular
+  slot 64 Noto Sans Khudawadi Regular
+  slot 65 Noto Sans Marchen Regular
+  slot 66 Noto Sans Modi Regular
+  slot 67 Noto Sans Old Turkic Regular
+  slot 68 Noto Sans PhagsPa Regular
+  slot 69 Noto Sans Tai Viet Regular
+  slot 70 Noto Sans Avestan Regular
+  slot 71 Noto Sans Chakma Regular
+  slot 72 Noto Sans Mende Kikakui Regular
+  slot 73 Noto Sans Miao Regular
+  slot 74 Noto Sans Tirhuta Regular
+  slot 75 Noto Sans Bhaiksuki Regular
+  slot 76 Noto Sans Cypriot Regular
+  slot 77 Noto Sans Egyptian Hieroglyphs Regular
+  slot 78 Noto Sans Indic Siyaq Numbers Regular
+  slot 79 Noto Sans Linear A Regular
+  slot 80 Noto Sans Linear B Regular
+  slot 81 Noto Sans Meroitic Regular
+  slot 82 Noto Sans Osage Regular
+  slot 83 Noto Sans Pau Cin Hau Regular
+  slot 84 Noto Sans Runic Regular
+  slot 85 Noto Sans Saurashtra Regular
+  slot 86 Noto Sans Yi Regular
+  slot 87 Noto Sans Anatolian Hieroglyphs Regular
+  slot 88 Noto Sans Cuneiform Regular
+  slot 89 Noto Sans Deseret Regular
+  slot 90 Noto Sans Pahawh Hmong Regular
+  slot 91 Noto Sans Samaritan Regular
+  slot 92 Noto Sans Soyombo Regular
+  slot 93 Noto Sans Tamil Supplement Regular
+  slot 94 Noto Sans Vai Regular
+  slot 95 Noto Sans Wancho Regular
+  slot 96 Noto Sans Cypro Minoan Regular
+  slot 97 Noto Sans Masaram Gondi Regular
+  slot 98 Noto Sans Nandinagari Regular
+  slot 99 Noto Sans Nushu Regular
+  slot 100 Hack Bold Italic
+  slot 101 Noto Sans Regular
+  slot 102 Noto Sans Regular
+  slot 103 Noto Emoji Regular
+  slot 104 Noto Sans Regular
+  slot 105 Noto Serif Hentaigana Bold
+  slot 106 Noto Sans Math Regular
+  slot 107 Noto Serif Tangut Regular
+  slot 108 Noto Serif Ahom Regular
+  slot 109 Noto Music Regular
+  slot 110 Noto Serif Dogra Regular
+  slot 111 Noto Serif Ottoman Siyaq Regular
+  slot 112 Noto Znamenny Musical Notation Regular
+  slot 113 Noto Fangsong KSS Rotated Regular
+  slot 114 Noto Serif Todhri Regular
+  U+0041 Noto Sans Regular
+  U+2500 Noto Sans CJK KR Bold
+  U+2605 Noto Sans CJK KR Bold
+  U+2713 Noto Sans CJK KR Bold
+  U+3000 Noto Sans CJK KR Bold
+  U+4E2D Noto Sans CJK KR Bold
+  U+D55C Noto Sans CJK KR Bold
+  U+1F600 Noto Emoji Regular
+  U+1D7CE Noto Sans Math Regular

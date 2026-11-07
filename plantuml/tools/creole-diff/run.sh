@@ -22,7 +22,9 @@
 # line of counts. Everything stays in workdir (a fresh temp dir by
 # default); differences.txt there lists every row that differs.
 #
-# THE ORACLE is the nix plantuml 1.2026.3, by store path. Set PLANTUML= to
+# THE ORACLE is the flake's `plantuml-oracle`: 1.2026.3 from the lock, run
+# under the oracle's fonts and a user.home of its own, so the svg's widths
+# are the ones the checks measure (plan 318, note 1183). Set PLANTUML= to
 # use another, and say so with the result. Do not assume
 # `nix shell nixpkgs#plantuml` gives 1.2026.3: it resolved to 1.2025.10 on
 # 2026-10-04.
@@ -49,7 +51,9 @@
 set -uo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-PLANTUML="${PLANTUML:-/nix/store/rlkpajyz8b8756n2a24s4rk1j5xbp6sb-plantuml-1.2026.3/bin/plantuml}"
+if [ -z "${PLANTUML:-}" ]; then
+  PLANTUML="$(nix build --no-link --print-out-paths "$here/../../..#plantuml-oracle")/bin/plantuml" || { echo "creole-diff: no oracle" >&2; exit 2; }
+fi
 if [ ! -x "$PLANTUML" ]; then
   echo "creole-diff: no oracle at $PLANTUML; set PLANTUML= to one" >&2
   exit 2

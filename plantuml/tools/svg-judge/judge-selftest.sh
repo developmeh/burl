@@ -54,22 +54,22 @@ ls "$t"/src/*.puml > "$t/list"
 fail=0
 report() { if [ "$2" = ok ]; then echo "ok   $1"; else echo "FAIL $1: $2"; fail=1; fi; }
 
-(cd "$t/run" && PLANTUML_JAR=x JAVA=$t/java "$here/judge.sh" "$t/list" out ./shard ./shard > "$t/r1.log" 2>&1); rc=$?
+(cd "$t/run" && JUDGE_COMPOSITE=skip ORACLE_FONTS=/dev/null PLANTUML_JAR=x JAVA=$t/java "$here/judge.sh" "$t/list" out ./shard ./shard > "$t/r1.log" 2>&1); rc=$?
 v=$(awk '{print $3}' "$t/run/out/verdicts" 2> /dev/null | sort -u | tr '\n' ' ')
 if [ "$rc" = 0 ] && [ "$(wc -l < "$t/run/out/verdicts")" = 3 ] && ! grep -q O-REF "$t/run/out/verdicts"; then
   report "relative OUTDIR" ok
 else report "relative OUTDIR" "exit $rc, verdicts [$v]"; fi
 
-(cd "$t/run" && PLANTUML_JAR=x JAVA=$t/blind "$here/judge.sh" "$t/list" "$t/out2" ./shard ./shard > "$t/r2.log" 2>&1); rc=$?
+(cd "$t/run" && JUDGE_COMPOSITE=skip ORACLE_FONTS=/dev/null PLANTUML_JAR=x JAVA=$t/blind "$here/judge.sh" "$t/list" "$t/out2" ./shard ./shard > "$t/r2.log" 2>&1); rc=$?
 if [ "$rc" = 1 ] && grep -q "ERR the oracle failed for 3 of 3 sources" "$t/r2.log"; then
   report "blind oracle" ok
 else report "blind oracle" "exit $rc, $(tail -1 "$t/r2.log")"; fi
-(cd "$t/run" && PLANTUML_JAR=x JAVA=$t/java1 "$here/judge.sh" "$t/list" "$t/out3" ./shard ./shard > "$t/r3.log" 2>&1); rc=$?
+(cd "$t/run" && JUDGE_COMPOSITE=skip ORACLE_FONTS=/dev/null PLANTUML_JAR=x JAVA=$t/java1 "$here/judge.sh" "$t/list" "$t/out3" ./shard ./shard > "$t/r3.log" 2>&1); rc=$?
 if [ "$rc" = 1 ] && [ "$(awk '$3 == "ERR"' "$t/out3/verdicts" | wc -l)" = 3 ]; then
   report "partly blind oracle" ok
 else report "partly blind oracle" "exit $rc, $(awk '{print $3}' "$t/out3/verdicts" | tr '\n' ' ')"; fi
 
-(cd "$t/run" && PLANTUML_JAR=x JAVA=$t/java200 "$here/judge.sh" "$t/list" "$t/out4" ./shard ./shard > "$t/r4.log" 2>&1); rc=$?
+(cd "$t/run" && JUDGE_COMPOSITE=skip ORACLE_FONTS=/dev/null PLANTUML_JAR=x JAVA=$t/java200 "$here/judge.sh" "$t/list" "$t/out4" ./shard ./shard > "$t/r4.log" 2>&1); rc=$?
 if [ "$rc" = 0 ] && [ "$(wc -l < "$t/out4/verdicts")" = 3 ] && ! grep -q ERR "$t/out4/verdicts"; then
   report "a batch that exits 200" ok
 else report "a batch that exits 200" "exit $rc, $(awk '{print $3}' "$t/out4/verdicts" | tr '\n' ' ')"; fi
@@ -79,7 +79,7 @@ else report "a batch that exits 200" "exit $rc, $(awk '{print $3}' "$t/out4/verd
 # - "list with no final newline": `while read` skipped the last source, and
 #   the run passed on two of three.
 printf '%s\n%s\n%s' "$t/src/s1.puml" "$t/src/s2.puml" "$t/src/s3.puml" > "$t/list_noeol"
-(cd "$t/run" && PLANTUML_JAR=x JAVA=$t/java "$here/judge.sh" "$t/list_noeol" "$t/out5" ./shard ./shard > "$t/r5.log" 2>&1); rc=$?
+(cd "$t/run" && JUDGE_COMPOSITE=skip ORACLE_FONTS=/dev/null PLANTUML_JAR=x JAVA=$t/java "$here/judge.sh" "$t/list_noeol" "$t/out5" ./shard ./shard > "$t/r5.log" 2>&1); rc=$?
 if [ "$rc" = 0 ] && [ "$(wc -l < "$t/out5/verdicts")" = 3 ]; then
   report "list with no final newline" ok
 else report "list with no final newline" "exit $rc, $(wc -l < "$t/out5/verdicts") verdicts for 3 sources"; fi
@@ -100,7 +100,7 @@ STUB
 chmod +x "$t/run/shcrash" "$t/cmpcrash" "$t/pyfail" "$t/java0"
 arm() { # name java old new python svgcmp: exit 1 and an ERR verdict
   local d=$t/out-${1// /_}
-  (cd "$t/run" && PLANTUML_JAR=x JAVA=$2 PYTHON=$5 SVGCMP=$6 "$here/judge.sh" "$t/list" "$d" "$3" "$4" > "$d.log" 2>&1); local rc=$?
+  (cd "$t/run" && JUDGE_COMPOSITE=skip ORACLE_FONTS=/dev/null PLANTUML_JAR=x JAVA=$2 PYTHON=$5 SVGCMP=$6 "$here/judge.sh" "$t/list" "$d" "$3" "$4" > "$d.log" 2>&1); local rc=$?
   if [ "$rc" = 1 ] && grep -q ' ERR' "$d/verdicts"; then report "$1" ok
   else report "$1" "exit $rc, $(awk '{print $3, $4}' "$d/verdicts" 2> /dev/null | tr '\n' ';')"; fi
 }

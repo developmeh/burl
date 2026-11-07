@@ -190,13 +190,17 @@ itself.
 ## Oracle transcripts
 
 The probes are `../tools/java2d-shape/Dump.java` and `Link.java`, run
-under the oracle's JVM and fonts:
+under the oracle's JVM and fonts, with a user.home of their own:
 
-    FONTCONFIG_FILE=<plantuml-oracle-fonts.conf> java -Djava.awt.headless=true -cp . Dump < cases.txt
+    h=$(mktemp -d)
+    FONTCONFIG_FILE=<plantuml-oracle-fonts.conf> java -Duser.home=$h -Djava.awt.headless=true -cp . Dump < cases.txt
 
-The oracle wrapper is a compiled C wrapper, so its JVM path is read with
-`strings`: `/nix/store/mxf12821…-openjdk-21.0.12+8/bin/java`. Every JVM
-run went through `~/.claude/burl-heavyslot.sh`.
+The JVM is the lock's `jre`, `/nix/store/mxf12821…-openjdk-21.0.12+8/bin/java`.
+The fresh user.home is needed because the JVM caches its fontconfig answer
+under user.home (not `$HOME`) and reuses it whatever FONTCONFIG_FILE says
+(plan 318, note 1183). The transcripts below are of text Noto Sans covers,
+which every cache on the machine measured from the same Noto Sans file.
+Every JVM run went through `~/.claude/burl-heavyslot.sh`.
 
 `Dump` reads `style size text` lines (text with `\uXXXX` escapes, `_` for
 a space) and prints one line per input. The flag after `|` says which
