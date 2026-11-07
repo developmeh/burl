@@ -157,8 +157,10 @@ module PlantUML::Render
     # constrains, so the pass repeats until no column moves. Every bound
     # only rises as columns move right, so the passes converge on the least
     # placement that meets them all, as 1.2026.8's solver does; the first
-    # pass is the whole answer whenever no such bound binds.
+    # pass is the whole answer whenever no such bound binds. A layout with
+    # a `together` pair is solved by `replay` instead.
     def solve : Nil
+      return replay unless @together.empty?
       PASSES.times do
         moved = false
         @columns.each do |c|
@@ -175,6 +177,54 @@ module PlantUML::Render
     end
 
     PASSES = 100
+
+    # 1.2026.8's own iteration: every registration applied in the order it
+    # was made, from every column at 0, pass after pass until no column
+    # moves. A `together` move depends on where the other pushes have got
+    # to when it is applied, so only this order gives 1.2026.8's answer
+    # (amp2's note-377: `C -> A : a longer label` before the pair left B
+    # 10.48 short when the pair moved after the rest had settled).
+    private def replay : Nil
+      @columns.each { |c| c.left = 0.0 }
+      REPLAYS.times do
+        before = @columns.map(&.left)
+        @log.each(&.call)
+        return check_first_reads if @columns.zip(before).all? { |c, b| (c.left - b).abs <= 1e-9 }
+      end
+      raise Refused.new("a layout whose columns do not settle in #{REPLAYS} passes")
+    end
+
+    REPLAYS = 10_000
+
+    # The middle of columns `lo`'s and `hi`'s centres is at least the body
+    # x `bound` returns. Each application moves both columns right by half
+    # the shortfall, and `replay` repeats it until the middle is met: that
+    # is 1.2026.8's `RealMiddle2`, and not the least placement that would
+    # meet it. Measured 2026-11-07: a `/` note over B and C, pushed by a
+    # wider note over A, moved B and C by 80.273 each, though a message's
+    # label already held C 159.5 right of B and nothing else pushed it
+    # (probe b11, T193). A bound that moves as fast as the middle never
+    # settles, so the caller refuses that case.
+    def together(lo : Int32, hi : Int32, line : Int32, &bound : -> Float64) : Nil
+      @together << {lo, hi, bound}
+      @together_line ||= line
+      @log << -> do
+        d = bound.call - middle(lo, hi)
+        if d > 0
+          @columns[lo].left += d / 2
+          @columns[hi].left += d / 2
+        end
+      end
+    end
+
+    @together = [] of {Int32, Int32, Proc(Float64)}
+
+    # The line of the first `together` pair, or nil for a layout with none.
+    getter together_line : Int32? = nil
+
+    private def middle(lo : Int32, hi : Int32) : Float64
+      (@columns[lo].centre + @columns[hi].centre) / 2
+    end
 
     # Every registration as one application of it, in the order it was
     # made: what 1.2026.8's `RealLine.compile` does on its first pass,
@@ -604,7 +654,23 @@ module PlantUML::Render
       end
       tiles.each { |t| constrain_children_first(t, ctx, x, top: true) }
       tiles.each { |t| t.constrain(ctx, x) if t.is_a?(ParallelRow) }
+      x.together_line.try { |line| refuse_unmeasured_replay(tiles, line) }
       x.solve
+    end
+
+    # A layout with a `together` pair is solved by `XSolver#replay`, in the
+    # order the shard registers its pushes, and with a group in the diagram
+    # that replay disagrees with 1.2026.8 even for a pair that pushes
+    # nothing: T80's `alt y` / `C -> D` / `end` / `& alt x` / `A -> B` /
+    # `end` put C and D 11.5 right, and a group left of the pair, written
+    # after it, moved C and D 0.343 (burl-support-2's y04, z04, z12 and
+    # zg01, 2026-11-07). Which group push lands out of order is not traced,
+    # so a diagram with a pair and any group is refused.
+    private def refuse_unmeasured_replay(tiles : Array(Tile), line : Int32) : Nil
+      group = false
+      tiles.each { |t| t.each_tile { |u| group ||= u.is_a?(GroupTile) } }
+      return unless group
+      raise Refused.new("a / note pair in a diagram with a group (the pair's replay against group pushes is unmeasured)", line)
     end
 
     private def constrain_children_first(t : Tile, ctx : Context, x : XSolver, top = false) : Nil

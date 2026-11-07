@@ -454,7 +454,7 @@ module PlantUML::Render
     def self.walk_stopped?(ctx : Context, tiles : Array(Tile), at : Int32, raised : Int32) : Bool
       between = (at + 1...raised)
       between.any? { |j| (el = ctx.diagram.elements[j]).is_a?(Ref) || (el.is_a?(Spacer) && el.kind.gap?) } ||
-        tiles.any? { |t| t.is_a?(NotesRow) && between.includes?(t.index) }
+        tiles.any? { |t| (t.is_a?(ParallelRow) ? t.children : [t]).any? { |u| u.is_a?(NotesRow) && between.includes?(u.index) } }
     end
 
     # The crosses a page shows: those centred within its clip (n5, n6; T124).

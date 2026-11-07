@@ -1690,7 +1690,9 @@ height, and is never pushed in x (T79). `/ note ...` is not `&`: it
 merges with the note just before it, from one top, the two pushed clear
 of each other, and after anything else is an ordinary note (T81;
 *2026-10-05:* this line said `/` joined the row as `&` does, which T81
-found wrong).
+found wrong). A member over two columns that is pushed moves both of
+its columns by the same amount (T193). A `&` member after a `/` row
+lines up on half the row's height, as after one note (T195).
 
 A group written `& alt ...` joins it too, at the top of the member
 before it, and of two members the one further right is pushed clear of
@@ -21814,6 +21816,530 @@ text x=25.341 y=69.965 len= fs=13 "m"
 path M71.046,57.068 L71.046,84.068 L100.046,84.068 L100.046,67.068 L90.046,57.068 L71.046,57.068 w=0.5
 path M90.046,57.068 L90.046,67.068 L100.046,67.068 L90.046,57.068 w=0.5
 text x=77.046 y=75.965 len= fs=13 "n"
+```
+
+### T193. A `/` note over two columns, right of the note it merges with (1.2026.8)
+
+Probes on the 1.2026.8 jar (`149874a`, through the flake's `plantuml-oracle-picture`), 2026-11-07 (lane-puml-slashnotes). They reduce the 20 sources of burl-ff's `amp2` set in the 25,013-source population that the shard refused as "a / note over two columns, right of the note it merges with".
+
+In a `/` row, of two members the one whose first participant is further right is pushed until its box starts where the other's ends (T81). When that member is a note over two columns, its x is the middle of the two lifelines less half its width (`NotesTile.getX`, `OVER_SEVERAL`), and `RealUtils.middle` makes that middle a `RealMiddle2`. Pushing a `RealMiddle2` moves **both** of its columns by half the shortfall, and the solver applies it again on each pass until the middle is met. So both columns end up moved by the whole shortfall, even where one of them had room to spare. That is not the least placement that meets the push:
+
+- b01: the note over B and C is pushed by the wider note over A. B and C move by the same amount, and C stays at its spacing from B.
+- b11: `B -> C : a label of some length` already holds C 159.5 right of B (209.18 and 368.679 without the `/` note). The pair still moves together, B to 289.453 and C to 448.952, 80.273 each, though nothing but the pair pushes C.
+- b05: the note written `over C, B` draws as `over B, C` does.
+- q07: the note on the left is over A and C, so the push also moves its right end. The left note gains half of what the pair gains each pass, and the push still settles.
+- n377 (amp2's `note-377`): `C -> A : a longer label` is in the row before the pair, and its push lands on D, the pair's right column. Where the pair ends up depends on how far that push has got when the pair is applied: moving the pair after the rest had settled put B 10.48 short. The shard therefore replays 1.2026.8's own iteration whenever a row has such a pair: every push in the order it was registered, each pass, until nothing moves (`XSolver#replay`).
+
+When every column of the note on the left lies inside the pair's span, moving the pair moves that note just as far, so the push can never be met. 1.2026.8 stops with "Infinite Loop?" (probes q01 `note over B` / `/ note over D, A`; q02 `/ note over C, A`; q04, q01 after `A -> B` with a label longer than either note; q06 `note over B, C` / `/ note over D, A`). That is quirk 40's loop with a two-column member, so the shard refuses it by name as the crash: "a / note over two columns, right of a note within its span (1.2026.8 stops: Infinite Loop?)". No population source has it.
+
+Still refused by name, by the old wording, and not measured further:
+
+- A three-member row with another member anchored inside the pair's span (b06, m03, m04, amp2's `note-112`): "a / note over two columns, right of one note, with another on a column it spans". The shard drew m03 19.49 short and m04 1.49 short of the jar.
+- A pair in a group: a `/` row in a group is drawn 19 left of the jar's already, with no pair (T195).
+- A pair in a diagram with any group, wherever it is: "a / note pair in a diagram with a group (the pair's replay against group pushes is unmeasured)". With a pair that pushes nothing, T80's `alt y` / `C -> D` / `end` / `& alt x` / `A -> B` / `end` put C and D 11.5 to 11.9 right (burl-support-2's y04, z04), and a group written after the pair, left of it, moved C and D 0.343 (zg01, zg04, zg05, zg10, zg12, zg13; z12). Only y04 and z04 need the pair: the same diagrams with a one-column `/` note draw EQ. In zg01 the pair's push never binds. The 0.343 belongs with a master bug: a one-column `/` row written before a group, its right note on the column the group pushes, already draws wrong with no pair (v3, v7, and z12 with a one-column note).
+
+Of the 20 sources, 15 draw EQ by svg-judge. Four (`note-54`, `note-60`, `note-170`, `note-371`) now stop at `/` notes on the same column, quirk 40, and `note-112` at the three-member row above. Shown through 08's reducer, plus, on lines, polygons and paths, ` w=` a stroke width other than 1 and ` s=` a stroke colour other than #181818, and ` fill=` on polygons:
+
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < b01.puml   # 1.2026.8 / 149874a, through plantuml-oracle-picture, exit 0
+@startuml
+!pragma teoz true
+participant A
+participant B
+participant C
+participant D
+note over A : a much wider note than this
+/ note over B, C : two
+@enduml
+--- geometry (08 Reducer + stroke width, fill, and a stroke colour other than #181818)
+SVG 312 x 144
+-- A
+line 111.105,44.068 -> 111.105,99.774 dashed w=0.5
+-- B
+line 222.611,44.068 -> 222.611,99.774 dashed w=0.5
+-- C
+line 255.585,44.068 -> 255.585,99.774 dashed w=0.5
+-- D
+line 289.119,44.068 -> 289.119,99.774 dashed w=0.5
+rect x=99.632 y=10 w=22.946 h=33.068
+text x=106.632 y=31.966 len= fs=14 "A"
+rect x=211.061 y=10 w=23.1 h=33.068
+text x=218.061 y=31.966 len= fs=14 "B"
+rect x=244.161 y=10 w=22.848 h=33.068
+text x=251.161 y=31.966 len= fs=14 "C"
+rect x=277.009 y=10 w=24.22 h=33.068
+text x=284.009 y=31.966 len= fs=14 "D"
+rect x=99.632 y=99.774 w=22.946 h=33.068
+text x=106.632 y=121.74 len= fs=14 "A"
+rect x=211.061 y=99.774 w=23.1 h=33.068
+text x=218.061 y=121.74 len= fs=14 "B"
+rect x=244.161 y=99.774 w=22.848 h=33.068
+text x=251.161 y=121.74 len= fs=14 "C"
+rect x=277.009 y=99.774 w=24.22 h=33.068
+text x=284.009 y=121.74 len= fs=14 "D"
+path M15,57.068 L15,84.068 L207,84.068 L207,67.068 L197,57.068 L15,57.068 w=0.5
+path M197,57.068 L197,67.068 L207,67.068 L197,57.068 w=0.5
+text x=21 y=75.965 len=171.21 fs=13 "a much wider note than this"
+path M217.21,57.068 L217.21,84.068 L260.21,84.068 L260.21,67.068 L250.21,57.068 L217.21,57.068 w=0.5
+path M250.21,57.068 L250.21,67.068 L260.21,67.068 L250.21,57.068 w=0.5
+text x=223.21 y=75.965 len=22.776 fs=13 "two"
+```
+
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < b11.puml   # 1.2026.8 / 149874a, through plantuml-oracle-picture, exit 0
+@startuml
+!pragma teoz true
+participant A
+participant B
+participant C
+participant D
+B -> C : a label of some length
+note over A : a very very much wider note than that one is now
+/ note over B, C : two
+@enduml
+--- geometry (08 Reducer + stroke width, fill, and a stroke colour other than #181818)
+SVG 505 x 176
+-- A
+line 176.157,44.068 -> 176.157,131.48 dashed w=0.5
+-- B
+line 289.453,44.068 -> 289.453,131.48 dashed w=0.5
+-- C
+line 448.952,44.068 -> 448.952,131.48 dashed w=0.5
+-- D
+line 482.486,44.068 -> 482.486,131.48 dashed w=0.5
+rect x=164.684 y=10 w=22.946 h=33.068
+text x=171.684 y=31.966 len= fs=14 "A"
+rect x=277.903 y=10 w=23.1 h=33.068
+text x=284.903 y=31.966 len= fs=14 "B"
+rect x=437.528 y=10 w=22.848 h=33.068
+text x=444.528 y=31.966 len= fs=14 "C"
+rect x=470.376 y=10 w=24.22 h=33.068
+text x=477.376 y=31.966 len= fs=14 "D"
+rect x=164.684 y=131.48 w=22.946 h=33.068
+text x=171.684 y=153.446 len= fs=14 "A"
+rect x=277.903 y=131.48 w=23.1 h=33.068
+text x=284.903 y=153.446 len= fs=14 "B"
+rect x=437.528 y=131.48 w=22.848 h=33.068
+text x=444.528 y=153.446 len= fs=14 "C"
+rect x=470.376 y=131.48 w=24.22 h=33.068
+text x=477.376 y=153.446 len= fs=14 "D"
+polygon 436.952,71.774,446.952,75.774,436.952,79.774,440.952,75.774 fill=#181818
+line 289.453,75.774 -> 442.952,75.774
+text x=296.453 y=69.965 len=135.499 fs=13 "a label of some length"
+path M15,88.774 L15,115.774 L337,115.774 L337,98.774 L327,88.774 L15,88.774 w=0.5
+path M327,88.774 L327,98.774 L337,98.774 L327,88.774 w=0.5
+text x=21 y=107.671 len=301.314 fs=13 "a very very much wider note than that one is now"
+path M347.314,88.774 L347.314,115.774 L390.314,115.774 L390.314,98.774 L380.314,88.774 L347.314,88.774 w=0.5
+path M380.314,88.774 L380.314,98.774 L390.314,98.774 L380.314,88.774 w=0.5
+text x=353.314 y=107.671 len=22.776 fs=13 "two"
+```
+
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < b05.puml   # 1.2026.8 / 149874a, through plantuml-oracle-picture, exit 0
+@startuml
+!pragma teoz true
+participant A
+participant B
+participant C
+participant D
+note over A : a much wider note than this
+/ note over C, B : two
+@enduml
+--- geometry (08 Reducer + stroke width, fill, and a stroke colour other than #181818)
+SVG 312 x 144
+-- A
+line 111.105,44.068 -> 111.105,99.774 dashed w=0.5
+-- B
+line 222.611,44.068 -> 222.611,99.774 dashed w=0.5
+-- C
+line 255.585,44.068 -> 255.585,99.774 dashed w=0.5
+-- D
+line 289.119,44.068 -> 289.119,99.774 dashed w=0.5
+rect x=99.632 y=10 w=22.946 h=33.068
+text x=106.632 y=31.966 len= fs=14 "A"
+rect x=211.061 y=10 w=23.1 h=33.068
+text x=218.061 y=31.966 len= fs=14 "B"
+rect x=244.161 y=10 w=22.848 h=33.068
+text x=251.161 y=31.966 len= fs=14 "C"
+rect x=277.009 y=10 w=24.22 h=33.068
+text x=284.009 y=31.966 len= fs=14 "D"
+rect x=99.632 y=99.774 w=22.946 h=33.068
+text x=106.632 y=121.74 len= fs=14 "A"
+rect x=211.061 y=99.774 w=23.1 h=33.068
+text x=218.061 y=121.74 len= fs=14 "B"
+rect x=244.161 y=99.774 w=22.848 h=33.068
+text x=251.161 y=121.74 len= fs=14 "C"
+rect x=277.009 y=99.774 w=24.22 h=33.068
+text x=284.009 y=121.74 len= fs=14 "D"
+path M15,57.068 L15,84.068 L207,84.068 L207,67.068 L197,57.068 L15,57.068 w=0.5
+path M197,57.068 L197,67.068 L207,67.068 L197,57.068 w=0.5
+text x=21 y=75.965 len=171.21 fs=13 "a much wider note than this"
+path M217.21,57.068 L217.21,84.068 L260.21,84.068 L260.21,67.068 L250.21,57.068 L217.21,57.068 w=0.5
+path M250.21,57.068 L250.21,67.068 L260.21,67.068 L250.21,57.068 w=0.5
+text x=223.21 y=75.965 len=22.776 fs=13 "two"
+```
+
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < q07.puml   # 1.2026.8 / 149874a, through plantuml-oracle-picture, exit 0
+@startuml
+!pragma teoz true
+participant A
+participant B
+participant C
+participant D
+note over A, C : wide wide wide wide
+/ note over B, D : two
+@enduml
+--- geometry (08 Reducer + stroke width, fill, and a stroke colour other than #181818)
+SVG 288 x 144
+-- A
+line 21.473,44.068 -> 21.473,99.774 dashed w=0.5
+-- B
+line 198.451,44.068 -> 198.451,99.774 dashed w=0.5
+-- C
+line 231.425,44.068 -> 231.425,99.774 dashed w=0.5
+-- D
+line 264.959,44.068 -> 264.959,99.774 dashed w=0.5
+rect x=10 y=10 w=22.946 h=33.068
+text x=17 y=31.966 len= fs=14 "A"
+rect x=186.901 y=10 w=23.1 h=33.068
+text x=193.901 y=31.966 len= fs=14 "B"
+rect x=220.001 y=10 w=22.848 h=33.068
+text x=227.001 y=31.966 len= fs=14 "C"
+rect x=252.849 y=10 w=24.22 h=33.068
+text x=259.849 y=31.966 len= fs=14 "D"
+rect x=10 y=99.774 w=22.946 h=33.068
+text x=17 y=121.74 len= fs=14 "A"
+rect x=186.901 y=99.774 w=23.1 h=33.068
+text x=193.901 y=121.74 len= fs=14 "B"
+rect x=220.001 y=99.774 w=22.848 h=33.068
+text x=227.001 y=121.74 len= fs=14 "C"
+rect x=252.849 y=99.774 w=24.22 h=33.068
+text x=259.849 y=121.74 len= fs=14 "D"
+path M53.081,57.068 L53.081,84.068 L199.081,84.068 L199.081,67.068 L189.081,57.068 L53.081,57.068 w=0.5
+path M189.081,57.068 L189.081,67.068 L199.081,67.068 L189.081,57.068 w=0.5
+text x=59.081 y=75.965 len=125.736 fs=13 "wide wide wide wide"
+path M209.817,57.068 L209.817,84.068 L252.817,84.068 L252.817,67.068 L242.817,57.068 L209.817,57.068 w=0.5
+path M242.817,57.068 L242.817,67.068 L252.817,67.068 L242.817,57.068 w=0.5
+text x=215.817 y=75.965 len=22.776 fs=13 "two"
+```
+
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < n377.puml   # 1.2026.8 / 149874a, through plantuml-oracle-picture, exit 0
+@startuml
+!pragma teoz true
+participant A
+participant B
+participant C
+participant D
+C -> A : a longer label
+& rnote over A : a much wider over note
+/ note over B, D : two
+@enduml
+--- geometry (08 Reducer + stroke width, fill, and a stroke colour other than #181818)
+SVG 266 x 176
+-- A
+line 91.319,44.068 -> 91.319,131.48 dashed w=0.5
+-- B
+line 156.088,44.068 -> 156.088,131.48 dashed w=0.5
+-- C
+line 198.649,44.068 -> 198.649,131.48 dashed w=0.5
+-- D
+line 242.964,44.068 -> 242.964,131.48 dashed w=0.5
+rect x=79.846 y=10 w=22.946 h=33.068
+text x=86.846 y=31.966 len= fs=14 "A"
+rect x=144.538 y=10 w=23.1 h=33.068
+text x=151.538 y=31.966 len= fs=14 "B"
+rect x=187.225 y=10 w=22.848 h=33.068
+text x=194.225 y=31.966 len= fs=14 "C"
+rect x=230.854 y=10 w=24.22 h=33.068
+text x=237.854 y=31.966 len= fs=14 "D"
+rect x=79.846 y=131.48 w=22.946 h=33.068
+text x=86.846 y=153.446 len= fs=14 "A"
+rect x=144.538 y=131.48 w=23.1 h=33.068
+text x=151.538 y=153.446 len= fs=14 "B"
+rect x=187.225 y=131.48 w=22.848 h=33.068
+text x=194.225 y=153.446 len= fs=14 "C"
+rect x=230.854 y=131.48 w=24.22 h=33.068
+text x=237.854 y=153.446 len= fs=14 "D"
+polygon 102.319,71.774,92.319,75.774,102.319,79.774,98.319,75.774 fill=#181818
+line 96.319,75.774 -> 197.649,75.774
+text x=108.319 y=69.965 len=83.33 fs=13 "a longer label"
+rect x=15 y=88.774 w=152 h=25
+text x=19 y=106.671 len=144.638 fs=13 "a much wider over note"
+path M177.638,88.774 L177.638,115.774 L220.638,115.774 L220.638,98.774 L210.638,88.774 L177.638,88.774 w=0.5
+path M210.638,88.774 L210.638,98.774 L220.638,98.774 L210.638,88.774 w=0.5
+text x=183.638 y=107.671 len=22.776 fs=13 "two"
+```
+
+### T195. A `&` member after a `/` row (1.2026.8)
+
+Probes on the 1.2026.8 jar (`149874a`, through the flake's `plantuml-oracle-picture`), 2026-11-07 (lane-puml-slashnotes). They reduce the 22 sources of burl-ff's `amp2` set in the 25,013-source population that the shard refused as "a parallel message or note after / notes".
+
+1.2026.8 builds a `/` row's `NotesTile` gauge `createWithContact`, its contact at half the row's height, as for a single note (T79). A `&` message or note after the row joins it, and lines up on that contact as it would after one note:
+
+- a01: `& A -> B : m` after two one-line notes;
+- a05: after a row whose first note is three lines tall, the arrow at half the row's height;
+- a04: an `& rnote` over two columns, on the row's contact;
+- a06: two `&` messages after the row;
+- a11: after a `note left of` and a `note right of` row.
+
+A `&` member after a `/` row in a group stays refused: the shard draws a `/` row in a group with its columns 19 left of the jar's, `&` or not (probes g01, g02, both DIFF on master `bef195f7`). A `&` group after a `/` row stays refused as well.
+
+All 22 sources draw EQ by svg-judge.
+
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < a01.puml   # 1.2026.8 / 149874a, through plantuml-oracle-picture, exit 0
+@startuml
+!pragma teoz true
+participant A
+participant B
+participant C
+participant D
+note over A : a
+/ note over C : c
+& A -> B : m
+@enduml
+--- geometry (08 Reducer + stroke width, fill, and a stroke colour other than #181818)
+SVG 154 x 149
+-- A
+line 29.146,44.068 -> 29.146,104.627 dashed w=0.5
+-- B
+line 65.302,44.068 -> 65.302,104.627 dashed w=0.5
+-- C
+line 98.275,44.068 -> 98.275,104.627 dashed w=0.5
+-- D
+line 131.809,44.068 -> 131.809,104.627 dashed w=0.5
+rect x=17.674 y=10 w=22.946 h=33.068
+text x=24.674 y=31.966 len= fs=14 "A"
+rect x=53.752 y=10 w=23.1 h=33.068
+text x=60.752 y=31.966 len= fs=14 "B"
+rect x=86.851 y=10 w=22.848 h=33.068
+text x=93.851 y=31.966 len= fs=14 "C"
+rect x=119.699 y=10 w=24.22 h=33.068
+text x=126.699 y=31.966 len= fs=14 "D"
+rect x=17.674 y=104.627 w=22.946 h=33.068
+text x=24.674 y=126.593 len= fs=14 "A"
+rect x=53.752 y=104.627 w=23.1 h=33.068
+text x=60.752 y=126.593 len= fs=14 "B"
+rect x=86.851 y=104.627 w=22.848 h=33.068
+text x=93.851 y=126.593 len= fs=14 "C"
+rect x=119.699 y=104.627 w=24.22 h=33.068
+text x=126.699 y=126.593 len= fs=14 "D"
+path M15,61.921 L15,88.921 L43,88.921 L43,71.921 L33,61.921 L15,61.921 w=0.5
+path M33,61.921 L33,71.921 L43,71.921 L33,61.921 w=0.5
+text x=21 y=80.818 len= fs=13 "a"
+path M84.655,61.921 L84.655,88.921 L111.655,88.921 L111.655,71.921 L101.655,61.921 L84.655,61.921 w=0.5
+path M101.655,61.921 L101.655,71.921 L111.655,71.921 L101.655,61.921 w=0.5
+text x=90.655 y=80.818 len= fs=13 "c"
+polygon 53.302,71.774,63.302,75.774,53.302,79.774,57.302,75.774 fill=#181818
+line 29.146,75.774 -> 59.302,75.774
+text x=36.146 y=69.965 len= fs=13 "m"
+```
+
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < a05.puml   # 1.2026.8 / 149874a, through plantuml-oracle-picture, exit 0
+@startuml
+!pragma teoz true
+participant A
+participant B
+participant C
+participant D
+note over A
+three
+line
+note
+end note
+/ note over C : c
+& B -> D : m
+@enduml
+--- geometry (08 Reducer + stroke width, fill, and a stroke colour other than #181818)
+SVG 164 x 180
+-- A
+line 41.88,44.068 -> 41.88,135.186 dashed w=0.5
+-- B
+line 74.903,44.068 -> 74.903,135.186 dashed w=0.5
+-- C
+line 107.877,44.068 -> 107.877,135.186 dashed w=0.5
+-- D
+line 141.411,44.068 -> 141.411,135.186 dashed w=0.5
+rect x=30.407 y=10 w=22.946 h=33.068
+text x=37.407 y=31.966 len= fs=14 "A"
+rect x=63.353 y=10 w=23.1 h=33.068
+text x=70.353 y=31.966 len= fs=14 "B"
+rect x=96.453 y=10 w=22.848 h=33.068
+text x=103.453 y=31.966 len= fs=14 "C"
+rect x=129.301 y=10 w=24.22 h=33.068
+text x=136.301 y=31.966 len= fs=14 "D"
+rect x=30.407 y=135.186 w=22.946 h=33.068
+text x=37.407 y=157.152 len= fs=14 "A"
+rect x=63.353 y=135.186 w=23.1 h=33.068
+text x=70.353 y=157.152 len= fs=14 "B"
+rect x=96.453 y=135.186 w=22.848 h=33.068
+text x=103.453 y=157.152 len= fs=14 "C"
+rect x=129.301 y=135.186 w=24.22 h=33.068
+text x=136.301 y=157.152 len= fs=14 "D"
+path M15,57.068 L15,120.068 L68,120.068 L68,67.068 L58,57.068 L15,57.068 w=0.5
+path M58,57.068 L58,67.068 L68,67.068 L58,57.068 w=0.5
+text x=21 y=75.965 len=32.76 fs=13 "three"
+text x=21 y=93.671 len=22.074 fs=13 "line"
+text x=21 y=111.377 len=27.924 fs=13 "note"
+path M94.257,57.068 L94.257,84.068 L121.257,84.068 L121.257,67.068 L111.257,57.068 L94.257,57.068 w=0.5
+path M111.257,57.068 L111.257,67.068 L121.257,67.068 L111.257,57.068 w=0.5
+text x=100.257 y=75.965 len= fs=13 "c"
+polygon 129.411,84.627,139.411,88.627,129.411,92.627,133.411,88.627 fill=#181818
+line 74.903,88.627 -> 135.411,88.627
+text x=81.903 y=82.818 len= fs=13 "m"
+```
+
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < a04.puml   # 1.2026.8 / 149874a, through plantuml-oracle-picture, exit 0
+@startuml
+!pragma teoz true
+participant A
+participant B
+participant C
+participant D
+note over A : a
+/ note over C : c
+& rnote over B, D : two
+@enduml
+--- geometry (08 Reducer + stroke width, fill, and a stroke colour other than #181818)
+SVG 151 x 144
+-- A
+line 29.146,44.068 -> 29.146,99.774 dashed w=0.5
+-- B
+line 62.169,44.068 -> 62.169,99.774 dashed w=0.5
+-- C
+line 95.143,44.068 -> 95.143,99.774 dashed w=0.5
+-- D
+line 128.677,44.068 -> 128.677,99.774 dashed w=0.5
+rect x=17.674 y=10 w=22.946 h=33.068
+text x=24.674 y=31.966 len= fs=14 "A"
+rect x=50.619 y=10 w=23.1 h=33.068
+text x=57.619 y=31.966 len= fs=14 "B"
+rect x=83.719 y=10 w=22.848 h=33.068
+text x=90.719 y=31.966 len= fs=14 "C"
+rect x=116.567 y=10 w=24.22 h=33.068
+text x=123.567 y=31.966 len= fs=14 "D"
+rect x=17.674 y=99.774 w=22.946 h=33.068
+text x=24.674 y=121.74 len= fs=14 "A"
+rect x=50.619 y=99.774 w=23.1 h=33.068
+text x=57.619 y=121.74 len= fs=14 "B"
+rect x=83.719 y=99.774 w=22.848 h=33.068
+text x=90.719 y=121.74 len= fs=14 "C"
+rect x=116.567 y=99.774 w=24.22 h=33.068
+text x=123.567 y=121.74 len= fs=14 "D"
+path M15,57.068 L15,84.068 L43,84.068 L43,67.068 L33,57.068 L15,57.068 w=0.5
+path M33,57.068 L33,67.068 L43,67.068 L33,57.068 w=0.5
+text x=21 y=75.965 len= fs=13 "a"
+path M81.523,57.068 L81.523,84.068 L108.523,84.068 L108.523,67.068 L98.523,57.068 L81.523,57.068 w=0.5
+path M98.523,57.068 L98.523,67.068 L108.523,67.068 L98.523,57.068 w=0.5
+text x=87.523 y=75.965 len= fs=13 "c"
+rect x=55.339 y=58.068 w=80 h=25
+text x=84.035 y=75.965 len=22.776 fs=13 "two"
+```
+
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < a06.puml   # 1.2026.8 / 149874a, through plantuml-oracle-picture, exit 0
+@startuml
+!pragma teoz true
+participant A
+participant B
+participant C
+participant D
+note over A : a
+/ note over C : c
+& A -> B : m
+& C -> D : n
+@enduml
+--- geometry (08 Reducer + stroke width, fill, and a stroke colour other than #181818)
+SVG 154 x 149
+-- A
+line 29.146,44.068 -> 29.146,104.627 dashed w=0.5
+-- B
+line 65.302,44.068 -> 65.302,104.627 dashed w=0.5
+-- C
+line 98.275,44.068 -> 98.275,104.627 dashed w=0.5
+-- D
+line 131.809,44.068 -> 131.809,104.627 dashed w=0.5
+rect x=17.674 y=10 w=22.946 h=33.068
+text x=24.674 y=31.966 len= fs=14 "A"
+rect x=53.752 y=10 w=23.1 h=33.068
+text x=60.752 y=31.966 len= fs=14 "B"
+rect x=86.851 y=10 w=22.848 h=33.068
+text x=93.851 y=31.966 len= fs=14 "C"
+rect x=119.699 y=10 w=24.22 h=33.068
+text x=126.699 y=31.966 len= fs=14 "D"
+rect x=17.674 y=104.627 w=22.946 h=33.068
+text x=24.674 y=126.593 len= fs=14 "A"
+rect x=53.752 y=104.627 w=23.1 h=33.068
+text x=60.752 y=126.593 len= fs=14 "B"
+rect x=86.851 y=104.627 w=22.848 h=33.068
+text x=93.851 y=126.593 len= fs=14 "C"
+rect x=119.699 y=104.627 w=24.22 h=33.068
+text x=126.699 y=126.593 len= fs=14 "D"
+path M15,61.921 L15,88.921 L43,88.921 L43,71.921 L33,61.921 L15,61.921 w=0.5
+path M33,61.921 L33,71.921 L43,71.921 L33,61.921 w=0.5
+text x=21 y=80.818 len= fs=13 "a"
+path M84.655,61.921 L84.655,88.921 L111.655,88.921 L111.655,71.921 L101.655,61.921 L84.655,61.921 w=0.5
+path M101.655,61.921 L101.655,71.921 L111.655,71.921 L101.655,61.921 w=0.5
+text x=90.655 y=80.818 len= fs=13 "c"
+polygon 53.302,71.774,63.302,75.774,53.302,79.774,57.302,75.774 fill=#181818
+line 29.146,75.774 -> 59.302,75.774
+text x=36.146 y=69.965 len= fs=13 "m"
+polygon 119.809,71.774,129.809,75.774,119.809,79.774,123.809,75.774 fill=#181818
+line 98.275,75.774 -> 125.809,75.774
+text x=105.275 y=69.965 len= fs=13 "n"
+```
+
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < a11.puml   # 1.2026.8 / 149874a, through plantuml-oracle-picture, exit 0
+@startuml
+!pragma teoz true
+participant A
+participant B
+participant C
+participant D
+note left of B : l
+/ note right of C : r
+& B -> C : m
+@enduml
+--- geometry (08 Reducer + stroke width, fill, and a stroke colour other than #181818)
+SVG 147 x 149
+-- A
+line 21.473,44.068 -> 21.473,104.627 dashed w=0.5
+-- B
+line 54.496,44.068 -> 54.496,104.627 dashed w=0.5
+-- C
+line 90.651,44.068 -> 90.651,104.627 dashed w=0.5
+-- D
+line 124.185,44.068 -> 124.185,104.627 dashed w=0.5
+rect x=10 y=10 w=22.946 h=33.068
+text x=17 y=31.966 len= fs=14 "A"
+rect x=42.946 y=10 w=23.1 h=33.068
+text x=49.946 y=31.966 len= fs=14 "B"
+rect x=79.227 y=10 w=22.848 h=33.068
+text x=86.227 y=31.966 len= fs=14 "C"
+rect x=112.075 y=10 w=24.22 h=33.068
+text x=119.075 y=31.966 len= fs=14 "D"
+rect x=10 y=104.627 w=22.946 h=33.068
+text x=17 y=126.593 len= fs=14 "A"
+rect x=42.946 y=104.627 w=23.1 h=33.068
+text x=49.946 y=126.593 len= fs=14 "B"
+rect x=79.227 y=104.627 w=22.848 h=33.068
+text x=86.227 y=126.593 len= fs=14 "C"
+rect x=112.075 y=104.627 w=24.22 h=33.068
+text x=119.075 y=126.593 len= fs=14 "D"
+path M25.142,61.921 L25.142,88.921 L49.142,88.921 L49.142,71.921 L39.142,61.921 L25.142,61.921 w=0.5
+path M39.142,61.921 L39.142,71.921 L49.142,71.921 L39.142,61.921 w=0.5
+text x=31.142 y=80.818 len= fs=13 "l"
+path M95.651,61.921 L95.651,88.921 L121.651,88.921 L121.651,71.921 L111.651,61.921 L95.651,61.921 w=0.5
+path M111.651,61.921 L111.651,71.921 L121.651,71.921 L111.651,61.921 w=0.5
+text x=101.651 y=80.818 len= fs=13 "r"
+polygon 78.651,71.774,88.651,75.774,78.651,79.774,82.651,75.774 fill=#181818
+line 54.496,75.774 -> 84.651,75.774
+text x=61.496 y=69.965 len= fs=13 "m"
 ```
 
 ## Where burl differs
