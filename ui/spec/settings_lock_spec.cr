@@ -23,7 +23,7 @@ class Burl::UI::Settings
   class_property sl_enolck = false
 
   protected def self.write_text(io : IO, text : String) : Nil
-    if ENV["BURL_UI_SPEC_SETTINGS_PAUSE"]? && !ENV["BURL_UI_SPEC_SETTINGS_NO_PAUSE"]?
+    if UISpecChild.mode?("pause") && !ENV["BURL_UI_SPEC_SETTINGS_NO_PAUSE"]?
       STDOUT.puts "paused"
       STDOUT.flush
       STDIN.gets
@@ -50,13 +50,6 @@ end
 # The second burl: loads the file, takes the font one size up, saves, and
 # prints the save's result. With `BURL_UI_SPEC_SETTINGS_NO_PAUSE` also set
 # it saves without stopping, for an example that reads its stderr.
-if pause_path = ENV["BURL_UI_SPEC_SETTINGS_PAUSE"]?
-  settings = Burl::UI::Settings.load(pause_path)
-  settings.increase_font!
-  STDOUT.puts settings.save(pause_path)
-  STDOUT.flush
-  LibC._exit(0)
-end
 
 private def with_sl_dir(&)
   dir = File.tempname("burl-settings-lock")
@@ -77,7 +70,7 @@ end
 # leaving an example to pass without the interleaving it is about.
 private def sl_pause_child(path : String) : Process
   child = Process.new(Process.executable_path.not_nil!,
-    env: {"BURL_UI_SPEC_SETTINGS_PAUSE" => path},
+    env: {"BURL_UI_SPEC_MODE" => "pause", "BURL_UI_SPEC_SETTINGS_PAUSE" => path},
     input: Process::Redirect::Pipe, output: Process::Redirect::Pipe,
     error: Process::Redirect::Inherit)
   child.output.gets.should eq("paused")
@@ -239,7 +232,7 @@ describe "Burl::UI::Settings#save, two burls at once" do
       stdout = IO::Memory.new
       stderr = IO::Memory.new
       Process.run(Process.executable_path.not_nil!,
-        env: {"BURL_UI_SPEC_SETTINGS_PAUSE" => path, "BURL_UI_SPEC_SETTINGS_NO_PAUSE" => "1"},
+        env: {"BURL_UI_SPEC_MODE" => "pause", "BURL_UI_SPEC_SETTINGS_PAUSE" => path, "BURL_UI_SPEC_SETTINGS_NO_PAUSE" => "1"},
         output: stdout, error: stderr)
 
       stdout.to_s.should eq("true\n")
@@ -257,7 +250,7 @@ describe "Burl::UI::Settings#save, two burls at once" do
       stderr = IO::Memory.new
       begin
         Process.run(Process.executable_path.not_nil!,
-          env: {"BURL_UI_SPEC_SETTINGS_PAUSE" => path, "BURL_UI_SPEC_SETTINGS_NO_PAUSE" => "1"},
+          env: {"BURL_UI_SPEC_MODE" => "pause", "BURL_UI_SPEC_SETTINGS_PAUSE" => path, "BURL_UI_SPEC_SETTINGS_NO_PAUSE" => "1"},
           output: stdout, error: stderr)
       ensure
         File.chmod(dir, 0o755)

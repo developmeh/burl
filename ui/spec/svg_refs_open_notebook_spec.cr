@@ -11,33 +11,13 @@ require "../src/burl_ui/svg_refs"
 # set, printing the pid that holds SQLite's SHARED region on the file, or
 # 0. It has to be another process: `F_GETLK` never reports the asking
 # process's own locks. `backend/spec/shared_lock_spec.cr` has the same
-# probe; the two spec binaries cannot share it.
-{% if flag?(:darwin) %}
-  UI_SPEC_F_GETLK = 7
-  UI_SPEC_F_WRLCK = 3
-{% else %}
-  UI_SPEC_F_GETLK = 5
-  UI_SPEC_F_WRLCK = 1
-{% end %}
-
-if probe_path = ENV["BURL_UI_SPEC_LOCK_PROBE"]?
-  File.open(probe_path) do |file|
-    lock = LibC::Flock.new
-    lock.l_type = UI_SPEC_F_WRLCK.to_i16
-    lock.l_whence = IO::Seek::Set.value.to_i16
-    lock.l_start = 0x40000002_i64
-    lock.l_len = 510_i64
-    LibC._exit(3) unless LibC.fcntl(file.fd, UI_SPEC_F_GETLK, pointerof(lock)).zero?
-    STDOUT.print(lock.l_type == 2 ? 0 : lock.l_pid)
-    STDOUT.flush
-  end
-  LibC._exit(0)
-end
+# probe; the two spec binaries cannot share it. The probe and its fcntl
+# constants are in spec/support/child_modes.cr.
 
 private def ui_lock_holder(path : String) : Int64
   output = IO::Memory.new
   status = Process.run(Process.executable_path.not_nil!,
-    env: {"BURL_UI_SPEC_LOCK_PROBE" => path}, output: output, error: Process::Redirect::Inherit)
+    env: {"BURL_UI_SPEC_MODE" => "lock_probe", "BURL_UI_SPEC_LOCK_PROBE" => path}, output: output, error: Process::Redirect::Inherit)
   status.success?.should be_true
   output.to_s.to_i64
 end

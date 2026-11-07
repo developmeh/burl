@@ -38,3 +38,5 @@ def with_test_dir(&)
     FileUtils.rm_rf(path) if Dir.exists?(path)
   end
 end
+
+require "./support/child_modes"
