@@ -193,6 +193,10 @@ resource "aws_ec2_fleet" "builder" {
       condition     = length(local.vcpus) == 1
       error_message = "Every instance type must have the same vCPU count, because nix sends the box a fixed number of jobs."
     }
+    precondition {
+      condition     = alltrue([for v in local.vcpus : v <= var.vcpu_quota])
+      error_message = "These instance types have ${join(", ", [for v in local.vcpus : tostring(v)])} vCPUs, above the account's on-demand vCPU quota of ${var.vcpu_quota} (L-1216C47A, var.vcpu_quota). Ask AWS to raise the quota, then set vcpu_quota in terraform.tfvars."
+    }
   }
 
   tags = { Name = "burl-buildbox" }

@@ -1998,10 +1998,12 @@ unreachable:
     cd "{{ justfile_directory() }}"
     bash nix/arch/unreachable-check.sh "$PWD"
 
-# The remote nix builder on AWS (plan 281, BUILDBOX): `just box up`,
-# `down`, `status`, `plan` or `builder-line`. nix/buildbox/box.sh says
-# what each does. `up` creates a box, which costs money until `down`
-# destroys it. Any checkout drives the same box: the state lives in
-# ~/.local/state/burl-buildbox/.
-box action:
-    nix develop "{{ justfile_directory() }}#buildbox" -c bash "{{ justfile_directory() }}/nix/buildbox/box.sh" {{ action }}
+# The remote nix builder on AWS (plan 281, BUILDBOX): `just box up
+# [type...]`, `down`, `status`, `plan [type...]` or `builder-line`.
+# nix/buildbox/box.sh says what each does. `up` creates a box, which
+# costs money until `down` destroys it. Any checkout drives the same box:
+# the state lives in ~/.local/state/burl-buildbox/. The arguments reach
+# box.sh as "$@", each one quoted, so `*` or `$(...)` is passed as text.
+[positional-arguments]
+box action *types:
+    nix develop "{{ justfile_directory() }}#buildbox" -c bash "{{ justfile_directory() }}/nix/buildbox/box.sh" "$@"

@@ -45,6 +45,17 @@ variable "instance_types" {
   }
 }
 
+# The account's on-demand vCPU quota for standard instances (L-1216C47A),
+# read by Paul on 2026-11-07: 8. His request for 32 (e713f9f2…) was then
+# pending. The box's IAM user may not read quotas
+# (servicequotas:GetServiceQuota is denied), so the value is set here, or
+# in terraform.tfvars once the request lands. A box above it fails at
+# plan time, with this quota named, rather than as a fleet error.
+variable "vcpu_quota" {
+  type    = number
+  default = 8
+}
+
 variable "root_volume_gb" {
   type    = number
   default = 200
