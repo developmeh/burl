@@ -1,13 +1,17 @@
 # One NixOS spot instance in us-east-2, used as a remote nix builder for
-# this machine (plan 281, BUILDBOX). `just box up` and `just box down`
-# drive it through ./box.sh; run tofu here directly only to read a plan.
+# this machine (plan 281, BUILDBOX). `just box up` creates it and
+# `just box down` destroys it, disk included, so it costs nothing while
+# down. The key pair, security group and budget stay; they cost nothing.
+# Drive it through ./box.sh rather than tofu directly.
 #
-# The state file is local, in this directory, and gitignored. It is the
-# only record of what was created, so apply from the main checkout
-# (~/repos/burl), never from a lane worktree that is removed at merge.
-# box.sh refuses to apply anywhere else.
+# The state and terraform.tfvars live in ~/.local/state/burl-buildbox/,
+# outside every checkout, so any worktree drives the same box and
+# removing one cannot lose the record of what exists. box.sh passes the
+# path to `tofu init` as backend config; the lock sits beside the state,
+# so two checkouts cannot apply at once.
 
 terraform {
+  backend "local" {}
   required_version = ">= 1.8"
   required_providers {
     aws = {
@@ -88,24 +92,25 @@ resource "aws_security_group" "builder" {
 }
 
 resource "aws_instance" "builder" {
+  count = var.running ? 1 : 0
+
   ami                    = data.aws_ami.nixos.id
   instance_type          = var.instance_type
   subnet_id              = data.aws_subnet.builder.id
   key_name               = aws_key_pair.builder.key_name
   vpc_security_group_ids = [aws_security_group.builder.id]
 
-  # The address changes at every start. box.sh reads it after `up` and
-  # writes it into the `buildbox` SSH alias.
+  # Every box gets a new address. box.sh reads it after `up` and writes
+  # it into the `buildbox` SSH alias.
   associate_public_ip_address = true
 
-  # A persistent spot request that stops on interruption is the only spot
-  # kind that can also be stopped by hand. The root volume then survives
-  # every `box down`, so the store and its cached paths carry over.
+  # A one-time spot request: an interruption terminates the box, and the
+  # next `box up` creates a new one, as after any `box down`.
   instance_market_options {
     market_type = "spot"
     spot_options {
-      spot_instance_type             = "persistent"
-      instance_interruption_behavior = "stop"
+      spot_instance_type             = "one-time"
+      instance_interruption_behavior = "terminate"
     }
   }
 
@@ -117,7 +122,7 @@ resource "aws_instance" "builder" {
 
   # The NixOS image's amazon-init service reads user data that is not a
   # script as /etc/nixos/configuration.nix and runs `nixos-rebuild switch`
-  # on every boot.
+  # at boot.
   user_data = templatefile("${path.module}/configuration.nix.tftpl", {
     channel            = "https://releases.nixos.org/nixos/${split(".", var.nixos_release)[0]}.${split(".", var.nixos_release)[1]}/nixos-${var.nixos_release}"
     state_version      = "${split(".", var.nixos_release)[0]}.${split(".", var.nixos_release)[1]}"
@@ -126,23 +131,7 @@ resource "aws_instance" "builder" {
     max_free_bytes     = var.max_free_gb * 1024 * 1024 * 1024
   })
 
-  # A newer image must not replace a builder that already holds a warm
-  # store. Move to a new image with `tofu apply -replace`.
-  #
-  # associate_public_ip_address reads back false while the instance is
-  # stopped, and a change to it forces replacement. Without this, the
-  # first `box up` after a `box down` would destroy the box and its disk
-  # (a plan against the stopped box, 2026-11-07).
-  lifecycle {
-    ignore_changes = [ami, associate_public_ip_address]
-  }
-
   tags = { Name = "burl-buildbox" }
-}
-
-resource "aws_ec2_instance_state" "builder" {
-  instance_id = aws_instance.builder.id
-  state       = var.running ? "running" : "stopped"
 }
 
 # Alerts only: a budget does not stop anything. Credits are excluded, or

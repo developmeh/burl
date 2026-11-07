@@ -2,19 +2,31 @@
 # Drives the remote builder (plan 281, BUILDBOX). `just box <action>`
 # runs this inside `nix develop .#buildbox`, which carries aws and tofu.
 #
-#   up            create the builder on first run, else start it, then
-#                 point the `buildbox` SSH alias at its new address
-#   down          stop it; the disk and its store are kept
-#   status        instance state, address, and the disk if it is running
+#   up            create the builder, trust its host key, and point the
+#                 `buildbox` SSH alias at its address
+#   down          destroy it, disk included, and remove the alias
+#   status        whether it is up, its address, and its disk
 #   plan          show what `up` would change, and apply nothing
-#   builder-line  the nix `builders` line for this machine
+#   builder-line  the NixOS lines that send this machine's builds to it
 set -euo pipefail
 
 cd "$(dirname "$0")"
 export AWS_PROFILE=burl-buildbox AWS_REGION=us-east-2
 
-# Absolute paths throughout: root's nix-daemon reads the alias too, and
-# `~` would name /root for it.
+# The state and settings live outside every checkout, so any worktree
+# drives the same box (main.tf says why).
+state_dir="$HOME/.local/state/burl-buildbox"
+tfvars="$state_dir/terraform.tfvars"
+
+# Absolute paths throughout: root's nix-daemon reads the key, the
+# known_hosts and the address file, and `~` would name /root for it.
+#
+# Root never reads the alias. ssh refuses an Included config file that is
+# owned by anyone but root or the caller (OpenSSH 10.3p1 readconf.c), so
+# root's `buildbox` is a static block in /etc/ssh/ssh_config that reads
+# the address from addr_file (builder-line prints it). The alias is for
+# `ssh buildbox` as this user. A key or known_hosts owned by another user
+# passes ssh's checks (authfile.c sshkey_perm_ok; hostfile.c has none).
 #
 # config.d holds ssh config and nothing else. ssh parses every file an
 # `Include config.d/*` matches as config, so a known_hosts file in there
@@ -22,17 +34,16 @@ export AWS_PROFILE=burl-buildbox AWS_REGION=us-east-2
 key="$HOME/.ssh/buildbox_ed25519"
 alias_file="$HOME/.ssh/config.d/buildbox"
 known_hosts="$HOME/.ssh/buildbox.known_hosts"
+addr_file="$HOME/.ssh/buildbox.addr"
 user=nixbuilder
 
 die() { echo "box: $*" >&2; exit 1; }
 
-# The state file is the only record of what exists. In a lane worktree it
-# is deleted with the worktree, and the next `up` would create a second
-# builder beside the first.
-require_main_checkout() {
-  # Absolute paths: from a subdirectory, --git-common-dir is relative.
-  [ "$(git rev-parse --path-format=absolute --git-dir)" = "$(git rev-parse --path-format=absolute --git-common-dir)" ] \
-    || die "apply from the main checkout, not a worktree: the state in $PWD would be removed with it"
+# -reconfigure because .terraform/ is per checkout and may remember a
+# different backend path; it costs a second with the providers cached.
+init() {
+  [ -f "$tfvars" ] || die "$tfvars is missing; it sets budget_email, instance_type and availability_zone"
+  tofu init -input=false -reconfigure -backend-config="path=$state_dir/terraform.tfstate" >/dev/null
 }
 
 # SSH is open to one address, re-read on every apply so a changed home
@@ -44,24 +55,87 @@ ssh_cidr() {
 }
 
 apply() {
-  require_main_checkout
-  [ -f terraform.tfvars ] || die "terraform.tfvars is missing; it sets budget_email"
-  [ -d .terraform ] || tofu init -input=false
-  tofu apply -input=false -auto-approve -var "ssh_cidr=$(ssh_cidr)" -var "running=$1"
+  tofu apply -input=false -auto-approve -var-file="$tfvars" -var "ssh_cidr=$(ssh_cidr)" -var "running=$1"
 }
 
-instance_id() { tofu output -raw instance_id 2>/dev/null || die "no builder in this state; run \`just box up\`"; }
+# The account's spot quota is 8 vCPU, the size of one box (measured
+# 2026-11-07, quota L-34B43A08). A box just destroyed keeps counting
+# against it until its spot request settles, about 90 s after the
+# instance terminates, so an `up` straight after a `down` is refused
+# with MaxSpotInstanceCountExceeded. Only that error is retried, for at
+# most three minutes.
+apply_up() {
+  local log waited=0 pause
+  log="$(mktemp)"
+  for pause in 20 30 40 50 40 0; do
+    # Tested in the `if`: under `set -e`, a failing pipeline on its own
+    # line exits the script before the retry is reached.
+    if apply true 2>&1 | tee "$log"; then
+      rm -f "$log"
+      return 0
+    fi
+    grep -q MaxSpotInstanceCountExceeded "$log" && [ "$pause" -gt 0 ] || break
+    echo "box: the spot quota still counts the last box; retrying in ${pause}s (${waited}s waited of 180)"
+    sleep "$pause"
+    waited=$((waited + pause))
+  done
+  rm -f "$log"
+  die "apply failed (see above)"
+}
 
-# The public address is read live: it changes at every start, so the one
-# in the state file is stale after any stop.
+instance_id() {
+  local id
+  id="$(tofu output -raw instance_id 2>/dev/null)" && [ -n "$id" ] || return 1
+  echo "$id"
+}
+
 describe() {
-  aws ec2 describe-instances --instance-ids "$(instance_id)" \
-    --query "Reservations[0].Instances[0].$1" --output text
+  aws ec2 describe-instances --instance-ids "$1" \
+    --query "Reservations[0].Instances[0].$2" --output text
+}
+
+# The ED25519 fingerprint the box prints on its own console at first
+# boot. It reaches us over the AWS API, not over the network path SSH
+# uses, so a scanned key that matches it is the box's key. Empty until
+# the console output arrives, a minute or two after boot.
+console_fingerprint() {
+  aws ec2 get-console-output --instance-id "$1" --latest --query Output --output text 2>/dev/null \
+    | tr -d '\r' \
+    | awk '/BEGIN SSH HOST KEY FINGERPRINTS/ { on = 1; next }
+           /END SSH HOST KEY FINGERPRINTS/   { on = 0 }
+           on && $NF == "(ED25519)"          { print $2; exit }'
+}
+
+fingerprint_of() { ssh-keygen -lf "$1" 2>/dev/null | awk '{ print $2; exit }'; }
+
+# Every box has a new host key. The trusted key is the one whose
+# fingerprint matches the console's. A file that already matches is left
+# alone, so the wait loop does not rewrite it on every try. A scanned key
+# that does not match is refused outright: something other than the box
+# answered at its address.
+trust_host_key() { # address, console fingerprint
+  [ -s "$known_hosts" ] && [ "$(fingerprint_of "$known_hosts")" = "$2" ] && return 0
+  local scanned tmp
+  # Only the key line: ssh-keyscan also prints a `# host banner` line on
+  # stdout.
+  scanned="$(ssh-keyscan -t ed25519 "$1" 2>/dev/null | awk '$2 == "ssh-ed25519" { print $2, $3; exit }')"
+  [ -n "$scanned" ] || return 1
+  tmp="$(mktemp "$known_hosts.XXXXXX")"
+  echo "buildbox $scanned" > "$tmp"
+  if [ "$(fingerprint_of "$tmp")" != "$2" ]; then
+    rm -f "$tmp"
+    die "the key at $1 ($(fingerprint_of <(echo "x $scanned"))) is not the one on the box's console ($2); refusing it"
+  fi
+  mv "$tmp" "$known_hosts"
+  echo "trusted the box's host key $2, matched against its console"
 }
 
 # HostKeyAlias files the host key under `buildbox` rather than under the
-# address. The key lives on the root disk, which outlives every stop, so
-# one trusted entry holds across address changes.
+# address, so the alias and known_hosts name the box, not its address.
+#
+# ConnectTimeout keeps a dead address cheap to fall back from: if the
+# alias outlives its box (`down` interrupted, or a spot interruption),
+# nix-daemon gives up after five seconds and builds locally.
 write_alias() {
   mkdir -p "$(dirname "$alias_file")"
   printf '%s\n' \
@@ -70,25 +144,10 @@ write_alias() {
     "  User $user" \
     "  IdentityFile $key" \
     "  IdentitiesOnly yes" \
+    "  ConnectTimeout 5" \
     "  HostKeyAlias buildbox" \
     "  UserKnownHostsFile $known_hosts" \
     "  StrictHostKeyChecking yes" > "$alias_file"
-}
-
-# Trust on first contact, scripted: the key is scanned once, the first
-# time a box answers, and is never rescanned. A box rebuilt with a new
-# key is refused until the old entry is deleted by hand. The wait loop
-# calls this every try, so the early return is what keeps an existing
-# file untouched.
-trust_host_key() {
-  [ -s "$known_hosts" ] && return 0
-  local scanned
-  # Only the key line: ssh-keyscan also prints a `# host banner` line on
-  # stdout.
-  scanned="$(ssh-keyscan -t ed25519 "$1" 2>/dev/null | awk '$2 == "ssh-ed25519" { print $2, $3; exit }')"
-  [ -n "$scanned" ] || return 1
-  echo "buildbox $scanned" > "$known_hosts"
-  echo "trusted the host key of the new box: $(ssh-keygen -lf "$known_hosts")"
 }
 
 ssh_builder() {
@@ -97,48 +156,80 @@ ssh_builder() {
 
 case "${1:-}" in
   up)
-    apply true
-    addr="$(describe PublicIpAddress)"
+    init
+    apply_up
+    id="$(instance_id)" || die "apply finished but the state names no instance"
+    addr="$(describe "$id" PublicIpAddress)"
     [ "$addr" != None ] || die "the instance has no public address"
     write_alias "$addr"
-    echo "wrote $alias_file (HostName $addr)"
-    # amazon-init runs nixos-rebuild on every boot, and nixbuilder exists
-    # only once it has finished.
-    echo "waiting for $user to accept SSH..."
-    for _ in $(seq 60); do
-      if trust_host_key "$addr" && ssh_builder true 2>/dev/null; then
-        echo "builder up at $addr"
+    echo "$addr" > "$addr_file.tmp" && mv "$addr_file.tmp" "$addr_file"
+    echo "wrote $alias_file and $addr_file ($addr)"
+    # The console fingerprint arrives a minute or two after boot, and
+    # nixbuilder exists only once amazon-init's nixos-rebuild finishes.
+    echo "waiting for the console's host key, then for $user to accept SSH..."
+    fp=""
+    for _ in $(seq 90); do
+      [ -n "$fp" ] || fp="$(console_fingerprint "$id")"
+      if [ -n "$fp" ] && trust_host_key "$addr" "$fp" && ssh_builder true 2>/dev/null; then
+        echo "builder up at $addr, ${SECONDS}s after \`box up\` started"
         grep -qsE '^[[:space:]]*Include[[:space:]].*config\.d/(buildbox|\*)' "$HOME/.ssh/config" \
           || echo "add to ~/.ssh/config, at the top: Include config.d/buildbox"
         exit 0
       fi
       sleep 10
     done
-    die "the instance runs but $user did not accept SSH within 10 minutes"
+    die "$user did not accept SSH within 15 minutes (console fingerprint: ${fp:-none yet})"
     ;;
   down)
+    init
     apply false
+    rm -f "$alias_file" "$known_hosts" "$addr_file"
+    echo "box destroyed; removed $alias_file, $known_hosts and $addr_file"
     ;;
   status)
-    state="$(describe State.Name)"
-    echo "instance $(instance_id): $state, address $(describe PublicIpAddress)"
-    [ "$state" = running ] && ssh_builder df -h /nix/store
+    init
+    id="$(instance_id)" || { echo "down: no box in the state"; exit 0; }
+    echo "instance $id: $(describe "$id" State.Name), address $(describe "$id" PublicIpAddress)"
+    ssh_builder df -h /nix/store || true
     ;;
   plan)
-    [ -f terraform.tfvars ] || die "terraform.tfvars is missing; it sets budget_email"
-    [ -d .terraform ] || tofu init -input=false
-    tofu plan -input=false -var "ssh_cidr=$(ssh_cidr)" -var "running=true"
+    init
+    tofu plan -input=false -var-file="$tfvars" -var "ssh_cidr=$(ssh_cidr)" -var "running=true"
     ;;
   builder-line)
-    [ -s "$known_hosts" ] || die "no trusted host key yet; run \`just box up\`"
+    init
     vcpus="$(tofu output -raw vcpus)"
-    # The fields are: uri, system, key, max jobs, speed factor, supported
-    # features, mandatory features, and the base64 host key.
-    echo "# /etc/nix/machines, or the builders setting in nix.conf:"
-    echo "ssh-ng://buildbox x86_64-linux $key $vcpus 2 big-parallel,benchmark - $(cut -d' ' -f2- "$known_hosts" | base64 -w0)"
-    echo
-    echo "# root's nix-daemon resolves the alias from the system ssh config, so in NixOS:"
-    echo "programs.ssh.extraConfig = \"Include $alias_file\";"
+    # No publicHostKey: every box has a new key, and the daemon checks it
+    # against UserKnownHostsFile, which `up` writes. ConnectTimeout does
+    # not reach a ProxyCommand, so socat carries the connect timeout; it
+    # has no idle timeout, which a quiet build would trip.
+    cat <<EOF
+# NixOS: send this machine's builds to the box, then nixos-rebuild switch.
+# The block is static, so /etc/ssh/ssh_config stays root-owned; the box's
+# current address comes from $addr_file at each connect.
+programs.ssh.extraConfig = ''
+  Host buildbox
+    User $user
+    IdentityFile $key
+    IdentitiesOnly yes
+    HostKeyAlias buildbox
+    UserKnownHostsFile $known_hosts
+    StrictHostKeyChecking yes
+    ProxyCommand \${pkgs.socat}/bin/socat - TCP:\$(cat $addr_file):%p,connect-timeout=5
+'';
+nix.distributedBuilds = true;
+nix.buildMachines = [{
+  hostName = "buildbox";
+  sshUser = "$user";
+  protocol = "ssh-ng";
+  sshKey = "$key";
+  system = "x86_64-linux";
+  maxJobs = $vcpus;
+  speedFactor = 2;
+  supportedFeatures = [ "big-parallel" "benchmark" ];
+}];
+nix.settings.builders-use-substitutes = true;
+EOF
     ;;
   *)
     die "usage: just box up|down|status|plan|builder-line"

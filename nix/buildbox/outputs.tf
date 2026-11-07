@@ -1,5 +1,6 @@
+# null while the box is down.
 output "instance_id" {
-  value = aws_instance.builder.id
+  value = one(aws_instance.builder[*].id)
 }
 
 output "ami" {
