@@ -37,7 +37,7 @@ module PlantUML
       # 2026-10-11: `A –> B : x` is an arrow, `...d–e...` reads as
       # `...d-e...`, and of 712 codepoints in a label only U+2013 is drawn
       # differently in text art).
-      complete = read_frame(preprocess(@source.lines.map { |l| l.lchop('\u{FEFF}').tr("–", "-") }))
+      complete = read_frame(preprocess(PlantUML.source_lines(@source).map { |l| l.lchop('\u{FEFF}').tr("–", "-") }))
       autonumber_refuse_unstarted_resumes
       refuse_activation_errors
 

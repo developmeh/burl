@@ -514,7 +514,7 @@ module PlantUML::Preproc
     # (`ReadLineWithYamlHeader`), and only the first diagram's body when
     # the file holds `@startuml` (`DiagramDetector.extractFromFile`).
     def self.included_lines(text : String, origin : Int32) : Array(Line)
-      lines = text.lines.map { |l| l.lchop('\u{FEFF}') }
+      lines = PlantUML.source_lines(text).map { |l| l.lchop('\u{FEFF}') }
       if (first = lines.first?) && first.strip == "---"
         stop = lines.index(1) { |l| l.strip == "---" } || lines.size - 1
         lines = lines[(stop + 1)..]

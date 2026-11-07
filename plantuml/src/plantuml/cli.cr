@@ -58,7 +58,7 @@ module PlantUML
 
     # A source with no complete block, as one block.
     def self.whole(source : String) : Block
-      Block.new(wrapped(source), 0, source.lines.any? { |l| START.matches?(l.strip) })
+      Block.new(wrapped(source), 0, PlantUML.source_lines(source).any? { |l| START.matches?(l.strip) })
     end
 
     # The line stderr names in pipe mode: counted from the block's
@@ -135,7 +135,7 @@ module PlantUML
     # parser them bare, so `<FEFF><FEFF>@startuml` opens a block there as
     # it does in 1.2026.3; the line count is unchanged, so numbering is.
     def self.blocks(source : String, file : Bool = false) : Array(Block)
-      lines = source.lines
+      lines = PlantUML.source_lines(source)
       marker = file ? ->bare(String) : ->(l : String) { l.strip }
       found = [] of Block
       i = 0
@@ -158,7 +158,7 @@ module PlantUML
     # `@startuml` / `A -> B : one` and nothing more draws, exit 0), and a
     # bare body is already a diagram.
     def self.wrapped(source : String) : String
-      source.lines.any? { |l| START.matches?(l.strip) } ? source.chomp + "\n@enduml\n" : source
+      PlantUML.source_lines(source).any? { |l| START.matches?(l.strip) } ? source.chomp + "\n@enduml\n" : source
     end
 
     # The first refusal in a parsed diagram, or nil when it parses clean.
@@ -243,7 +243,7 @@ module PlantUML
     # - the source is taken as written, less its blank lines at either
     #   end: `  @startuml` and `@enduml   ` keep their spaces.
     def self.png_source(source : String) : String
-      lines = source.lines
+      lines = PlantUML.source_lines(source)
       while lines.first?.try(&.blank?)
         lines.shift
       end
