@@ -236,12 +236,7 @@ module PlantUML::Render
 
     # What no slice draws yet of any message, self and edge ones included.
     def self.check(m : Message) : Nil
-      a = m.arrow
       line = m.line_number
-      # A5d draws a slant on plain, filled and async heads only (T176).
-      if a.inclination != 0 && (a.left_circle? || a.right_circle? || {a.left_head, a.right_head}.any? { |h| h.cross? || h.circle? || h.half_top? || h.half_bottom? || h.thin_half_top? || h.thin_half_bottom? } || a.raw.includes?('_'))
-        raise Refused.new("a slanted arrow with a circle, a cross, a half head or an underscore", line)
-      end
       raise Refused.new("an activation on a message", line) if (m.activation || m.activates? || m.deactivates? || m.creates? || m.destroys?) && !accepts_activation?
       raise Refused.new("a multicast message", line) unless m.multicast.empty?
       raise Refused.new("a message's stereotype or link", line) if m.stereotype || m.url

@@ -24,13 +24,30 @@ describe "a slanted arrow (08 A5d, T176)" do
     end
   end
 
-  # What A5d does not place, refused by name: a circle, a cross or a half
-  # head at either end of a slanted arrow (1.2026.8 draws each, unmeasured
-  # here), and the `_` the parser passes over.
-  {"A x->(10) B : m", "A o->(10) B : m", "A (10)<-o B : m", "A /->(10) B : m", "A \\\\->(10) B : m", "A -_>(10) B : m"}.each do |body|
-    it "refuses #{body.inspect} by name" do
-      src = ArrowEndsSpec.body("participant A\nparticipant B\n#{body}")
-      expect_raises(PlantUML::Render::Refused, /a slanted arrow with a circle, a cross, a half head or an underscore/) { ArrowEndsSpec.prims(src) }
+  # These six were refused by name ("a slanted arrow with a circle, a cross,
+  # a half head or an underscore") until lane-puml-slantdeco measured them:
+  # T179 draws each (d01, d02, d03, d05, d06, d07).
+end
+
+# Plan 318, lane-puml-slantdeco: a slanted arrow with a decoration or half
+# head at its far end (08 A5d, T179). Each end's dressing drops by its
+# end's drop; a circle and a cross do not turn; `_` is stripped.
+describe "a slanted arrow with a decoration or half head (08 A5d, T179)" do
+  it "reads T179's transcripts out of 08" do
+    ArrowEndsSpec.transcripts("T179").map(&.name).should eq(%w(d01 d02 d03 d04 d05 d06 d07 d08 d09 d10 d11 d12 d13 d14 d15 d16 d17 d18 k01 k02 k03 k04 k05))
+  end
+
+  ArrowEndsSpec.transcripts("T179").each do |t|
+    it "draws every primitive of #{t.name} (T179) as 1.2026.8 does, and nothing else" do
+      want = t.geometry.compact_map { |l| ArrowEndsSpec.transcript_line(l) }
+      got = ArrowEndsSpec.prims(t.source)
+      left = got.dup
+      want.each do |w|
+        i = left.index { |g| ArrowEndsSpec.close?(g, w) }
+        fail "#{t.name}: the shard draws no #{w.inspect}; it draws #{left.inspect}" unless i
+        left.delete_at(i)
+      end
+      left.should be_empty
     end
   end
 end
