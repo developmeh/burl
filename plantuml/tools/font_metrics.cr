@@ -163,8 +163,8 @@ end
 
 def table(const : String, font : TTF) : String
   String.build do |io|
-    io << "  # #{font.family}, #{font.version}: #{font.upem} units per em, ascent #{font.ascent}, descent #{font.descent}.\n"
-    io << "  #{const} = FontMetrics.new(#{font.family.inspect}, #{font.upem}, #{font.ascent}, #{font.descent}, <<-TABLE)\n"
+    io << "  # #{font.family}, #{font.version}: #{font.upem} units per em, ascent #{font.ascent}, descent #{font.descent}, .notdef #{font.advance(0)}.\n"
+    io << "  #{const} = FontMetrics.new(#{font.family.inspect}, #{font.upem}, #{font.ascent}, #{font.descent}, #{font.advance(0)}, <<-TABLE)\n"
     runs(font).each { |l| io << "    " << l << '\n' }
     io << "    TABLE\n"
   end

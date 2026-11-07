@@ -9051,6 +9051,15 @@ Until this, the shard sized every divider with at least one space, so `==tight==
 
 **A tab after the label is refused by name** (2026-10-16, plan 318, lane-puml-dividertab; burl-ff's break pass on lane-puml-divider). 1.2026.8 expands a tab before the closing `==` to its next tab stop and sizes the box with it: `== sect<TAB>==` is 75.04 wide, and `== sect <TAB>==` 102.08. The shard counted only spaces (`kept_spaces`) and `text_trim` dropped the tab, so it drew both 74.117 wide. The tab stops are not measured, so `a tab after a divider's label` is refused at its line. A tab inside the label is refused already (the width tables have no U+0009), and a leading tab goes to the regex's first spaces and is drawn right. 61 pages of burl-ff's set (seed 4949, plantuml.burl note 38) drew wrong this way, and no page that drew right has a trailing tab.
 
+**A control character after the label widens the box, and is not drawn** (2026-11-07, plan 318, BUG SVGDIVTRIM; found by lane-puml-txtdivws's 260 probes). `CommandDivider`'s group keeps every character before the closing `==`, and 1.2026.8 sizes the box with all of them while drawing the text without them (measured off its SVG, not read in its source). No face in its composite maps VT, FF or U+0001 to U+001F (read off each face's `cmap`), so each one is measured as Noto Sans's glyph 0 (600 units), emboldened by size / 32: 8.206 at 13 pt bold. Under `A -> B : m` / the divider / `A -> B : n`, 1.2026.8 draws:
+- `==d==` 22.401 wide, and `==d<VT>==` 30.608. FF, U+0001, U+0008, U+000E, U+001B and U+001C to U+001F give 30.608 too.
+- `==d<VT><VT>==` 38.814, two glyph 0s.
+- `== d<VT> ==` and `== d <VT>==` 33.988: a space counts its own 3.38 wherever it falls after the text. `==<FF>d<FF>==` 30.608: a leading control goes to the first `spaces`.
+- `== d<VT> <VT> ==` 45.574, two glyph 0s and two spaces.
+- `==d<NUL>==` 22.401: Noto Sans maps U+0000 to an advance of 0, which bold does not widen.
+- `==d<CR>==`: 1.2026.8 refuses the diagram, and the shard draws it 22.401 wide (plan 318 backlog).
+The text drawn is `d` in every case. Until this, the shard counted only the spaces after the last character that was not one (`kept_spaces`), so it drew all of these 22.401 wide and `== d<VT> ==` 25.781. A control inside the label is still refused by the width tables, which have no glyph for it.
+
 ### T143. A destroy after a gap
 
 `A -> B : x` / `|||` / `destroy B`: 1.2026.8 draws no cross at `x`, though the fold attaches the destroy to it (x1, x3, x5, x7; 1.2026.3 lays this out otherwise). At a bar, 1.2026.8 runs the bar on to the destroy, 33 tall in x8, x9 and x10, where T50 drops it. No rule here places that end, so it is refused by name: "a destroy after a ||| gap, at an activation bar". **Before 2026-10-11 the shard drew the cross**, a silent wrong picture on master.

@@ -5,8 +5,8 @@
 # Each table line is a run of consecutive codepoints: the first in hex,
 # then each one's advance in font units.
 module PlantUML::Render
-  # Noto Sans, Version 2.015: 1000 units per em, ascent 1069, descent 293.
-  NOTO_SANS = FontMetrics.new("Noto Sans", 1000, 1069, 293, <<-TABLE)
+  # Noto Sans, Version 2.015: 1000 units per em, ascent 1069, descent 293, .notdef 600.
+  NOTO_SANS = FontMetrics.new("Noto Sans", 1000, 1069, 293, 600, <<-TABLE)
     0000 0
     000d 260
     0020 260 269 408 646 572 831 732 225 300 300 551 572 268 322 268 372
@@ -229,8 +229,8 @@ module PlantUML::Render
     1df10 534 413 1177 350 782 460 343 668 700 981 258 606 509 481 506
     TABLE
 
-  # Hack, Version 3.003;[3114f1256]-release; ttfautohint (v1.7) -l 6 -r 50 -G 200 -x 10 -H 181 -D latn -f latn -m "Hack-Regular-TA.txt" -w G -W -t -X "": 2048 units per em, ascent 1901, descent 483.
-  HACK = FontMetrics.new("Hack", 2048, 1901, 483, <<-TABLE)
+  # Hack, Version 3.003;[3114f1256]-release; ttfautohint (v1.7) -l 6 -r 50 -G 200 -x 10 -H 181 -D latn -f latn -m "Hack-Regular-TA.txt" -w G -W -t -X "": 2048 units per em, ascent 1901, descent 483, .notdef 1233.
+  HACK = FontMetrics.new("Hack", 2048, 1901, 483, 1233, <<-TABLE)
     0000 0
     000d 1233
     0020 1233 1233 1233 1233 1233 1233 1233 1233 1233 1233 1233 1233 1233 1233 1233 1233

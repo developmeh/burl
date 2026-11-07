@@ -32,8 +32,8 @@ module PlantUML::Render
       ctx.measure.width(@divider.text, ctx.font_size(nil, DIVIDER_SIZE), bold: true)
     end
 
-    # tw': the text as the oracle sizes the box, with the trailing spaces
-    # the label keeps (`Divider#kept_spaces`) and no more
+    # tw': the text as the oracle sizes the box, with what the label keeps
+    # after it (`Divider#tail`) and no more
     # (`ComponentRoseDivider.java:88-99` measures the label as written;
     # 08 T142: `==tight==` 44.8 and `==tight ==` 48.18 on 1.2026.8, and
     # probes v0-v6, burl-ff's u8f `== sect  ==`, 2026-10-11).
@@ -42,7 +42,19 @@ module PlantUML::Render
     # 2026-10-15 on 1.2026.8: `== div ==` 36.552 x 25.706 at 0, 46.552 x
     # 35.706 at 5).
     private def boxed_width(ctx : Context) : Float64
-      text_width(ctx) + @divider.kept_spaces * ctx.measure.width(" ", ctx.font_size(nil, DIVIDER_SIZE)) + 2 * TextPadding.of(ctx.diagram)
+      text_width(ctx) + tail_width(ctx) + 2 * TextPadding.of(ctx.diagram)
+    end
+
+    # The tail, as 1.2026.8 measured each character on 2026-11-07 (plan
+    # 318, BUG SVGDIVTRIM): a space at its own advance, not emboldened;
+    # U+0000 at Noto Sans's advance for it, 0, and so not emboldened; any
+    # other control, which no face maps, as glyph 0 emboldened, 8.206 at
+    # 13 pt. `== d<VT> <VT> ==` is 45.574 wide, `==d==` plus two of each.
+    private def tail_width(ctx : Context) : Float64
+      size = ctx.font_size(nil, DIVIDER_SIZE)
+      @divider.tail.each_char.sum do |c|
+        ctx.measure.covers?(c) ? ctx.measure.width(c.to_s, size) : ctx.measure.notdef_width(size, bold: true)
+      end
     end
 
     def extent(ctx : Context) : {Float64, Float64}?

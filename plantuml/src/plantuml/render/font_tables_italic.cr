@@ -5,8 +5,8 @@
 # Each table line is a run of consecutive codepoints: the first in hex,
 # then each one's advance in font units.
 module PlantUML::Render
-  # Noto Sans, Version 2.015: 1000 units per em, ascent 1069, descent 293.
-  NOTO_SANS_ITALIC = FontMetrics.new("Noto Sans", 1000, 1069, 293, <<-TABLE)
+  # Noto Sans, Version 2.015: 1000 units per em, ascent 1069, descent 293, .notdef 600.
+  NOTO_SANS_ITALIC = FontMetrics.new("Noto Sans", 1000, 1069, 293, 600, <<-TABLE)
     0000 0
     000d 260
     0020 260 261 392 646 551 799 673 220 290 290 551 572 256 313 256 356
