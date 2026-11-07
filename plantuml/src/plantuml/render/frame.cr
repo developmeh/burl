@@ -742,31 +742,6 @@ module PlantUML::Render
 end
 
 module PlantUML::Render
-  # `skinparam Shadowing` (07, T40, T41). Off is the default and changes
-  # nothing (`false`, `0`, `0.0`, any case: the same SVG as none, measured
-  # 2026-10-05). On adds a drop-shadow filter whose id the oracle derives
-  # per diagram, and 3 units of room that move every column unevenly, so
-  # it is refused by name until measured. `noteShadowing` the same way:
-  # off is the plain SVG on both versions, and on draws `Shadowing true`'s
-  # filter and its 3 units of room (canvas 477x545 -> 480x548 on
-  # 1.2026.3, the heads 3 right; measured 2026-10-11, plan 318
-  # lane-puml-geom6).
-  module Shadowing
-    KEYS = %w(shadowing noteshadowing)
-
-    def self.check(d : Diagram) : Nil
-      d.skinparams.each do |k, v|
-        next unless KEYS.includes?(Skinparam.normalize(k))
-        s = v.strip.downcase
-        raise Refused.new("skinparam #{k} #{v}") unless s == "false" || s.to_f? == 0.0
-      end
-    end
-  end
-
-  Shadowing::KEYS.each { |k| DiagramChecks.accept_skinparam(k) }
-end
-
-module PlantUML::Render
   # `scale` and `skinparam dpi` (07, T67-T73): the page drawn larger or
   # smaller, uniformly, after it is laid out (`DL::Document#scaled`).
   # Measured 2026-10-11 under teoz on 1.2026.3 and 1.2026.8, which agree

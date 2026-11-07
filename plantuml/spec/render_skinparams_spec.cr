@@ -62,6 +62,52 @@ describe "skinparam Shadowing off" do
       off.should eq(plain)
     end
   end
+
+  # 1.2026.8 draws each of these byte for byte as the source without the
+  # key: `no` is 0 in any case, and the digits-and-dots values parse to 0
+  # (measured 2026-11-07, plan 318 lane-puml-shadowing). The body reaches
+  # every element a shadow would touch.
+  body = "actor U\nparticipant Alice\ndatabase D\nU -> Alice ++ : hello\nnote right of Alice : a note\n" \
+         "group g [lab]\nAlice -> D : q\nhnote over D : h\nend\n== div ==\nref over U, Alice : r\n" \
+         "Alice --> U -- : ok\n...\nD -> D : self"
+  {"Shadowing no", "Shadowing No", "Shadowing NO", "Shadowing 0abc", "Shadowing -0", "Shadowing 0.",
+   "Shadowing .0", "Shadowing 0.00", "noteShadowing no", "Shadowing off\nskinparam Shadowing no"}.each do |key|
+    it "draws `#{key.lines.last}` exactly as no Shadowing at all" do
+      plain = PlantUML::Render::Svg.render(PlantUML::Render::Layout.compute(PlantUML.parse("@startuml\n#{body}\n@enduml\n")))
+      off = PlantUML::Render::Svg.render(PlantUML::Render::Layout.compute(PlantUML.parse("@startuml\nskinparam #{key}\n#{body}\n@enduml\n")))
+      off.should eq(plain)
+    end
+  end
+end
+
+# A depth above 0 is refused by name until shadows are drawn; a value
+# 1.2026.8 cannot read as a depth crashes it, and the refusal says so
+# (measured 2026-11-07, plan 318 lane-puml-shadowing).
+describe "skinparam Shadowing on, or unreadable" do
+  {
+    "Shadowing yes"     => "skinparam Shadowing yes",
+    "Shadowing off2"    => "skinparam Shadowing off2",
+    "Shadowing -1"      => "skinparam Shadowing -1",
+    "noteShadowing 1"   => "skinparam noteShadowing 1",
+    "Shadowing off"     => "skinparam Shadowing off, which crashes the reference implementation (IllegalArgumentException)",
+    "Shadowing OFF"     => "skinparam Shadowing OFF, which crashes the reference implementation (IllegalArgumentException)",
+    "Shadowing on"      => "skinparam Shadowing on, which crashes the reference implementation (IllegalArgumentException)",
+    "noteShadowing off" => "skinparam noteShadowing off, which crashes the reference implementation (IllegalArgumentException)",
+    "Shadowing 1.2.3"   => "skinparam Shadowing 1.2.3, which crashes the reference implementation (NumberFormatException)",
+    "Shadowing ."       => "skinparam Shadowing ., which crashes the reference implementation (NumberFormatException)",
+  }.each do |key, reason|
+    it "refuses `#{key}`" do
+      expect_raises(PlantUML::Render::Refused, reason) do
+        PlantUML::Render::Layout.compute(PlantUML.parse("@startuml\nskinparam #{key}\nA -> B : x\n@enduml\n"))
+      end
+    end
+  end
+
+  it "reads `true` and `yes` as 3, and keeps only the digits and dots of anything else" do
+    {"true" => 3.0, "Yes" => 3.0, "1e0" => 10.0, "0e5" => 5.0, "x0" => 0.0, "off" => nil, "1.2.3" => nil}.each do |v, depth|
+      PlantUML::Render::Shadowing.depth(v).should eq(depth)
+    end
+  end
 end
 
 # 07's 22 geometric rows, each drawn or refused by name. Drawn: the four
