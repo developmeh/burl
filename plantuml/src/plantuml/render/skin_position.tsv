@@ -1,0 +1,163 @@
+# Where in a source each skinparam takes effect in PlantUML 1.2026.8, by
+# normalised key (`Skinparam.normalize`). Read by `SkinPosition`.
+#
+#   positional  reaches only the elements created after its line
+#   global      reaches the whole diagram wherever it is written
+#   partial     a root key: the legend and boxes as global, every other
+#               element as positional
+#   nodraw      changed nothing on the census diagram, so its position
+#               cannot matter there
+#
+# Measured 2026-11-07 on master ad1deef0 with the 1.2026.8 jar (sha256
+# 5e1ecfa8...c462, `.#plantuml-oracle-picture`), classic and teoz alike.
+# Each key was written first, then last, on one diagram drawing every
+# element, and the jar's SVG was compared with the plain one's, the source
+# comment and `data-source-line` masked: pre equal to plain is nodraw,
+# post equal to pre is global, post equal to plain is positional. The
+# generators (census.sh, census2.sh, census3.sh), classify.sh and the
+# verdicts are on plantuml.burl note 52 (lane-puml-notefill). A
+# stereotype-qualified kind key measured the same as its base key
+# (`participantBackgroundColor<<T>>`, `participantFontColor<<T>>`,
+# `actorBackgroundColor<<S>>`: positional), so the base key's row covers it.
+actorbackgroundcolor	positional
+actorbordercolor	positional
+actorborderstyle	positional
+actorborderthickness	positional
+actorfontcolor	positional
+actorfontsize	positional
+actorroundcorner	nodraw
+actorstereotypefontcolor	positional
+actorstyle	global
+arrowcolor	positional
+arrowfontcolor	positional
+arrowfontsize	positional
+arrowstyle	positional
+arrowthickness	positional
+backgroundcolor	global
+boundarybackgroundcolor	positional
+boundarybordercolor	positional
+boundaryborderstyle	positional
+boundaryborderthickness	positional
+boundaryfontcolor	positional
+boundaryfontsize	positional
+boundaryroundcorner	nodraw
+boundarystereotypefontcolor	positional
+boxpadding	global
+collectionsbackgroundcolor	positional
+collectionsbordercolor	positional
+collectionsborderstyle	positional
+collectionsborderthickness	positional
+collectionsfontcolor	positional
+collectionsfontsize	positional
+collectionsroundcorner	positional
+collectionsstereotypefontcolor	positional
+controlbackgroundcolor	positional
+controlbordercolor	positional
+controlborderstyle	positional
+controlborderthickness	positional
+controlfontcolor	positional
+controlfontsize	positional
+controlroundcorner	nodraw
+controlstereotypefontcolor	positional
+databasebackgroundcolor	positional
+databasebordercolor	positional
+databaseborderstyle	positional
+databaseborderthickness	positional
+databasefontcolor	positional
+databasefontsize	positional
+databaseroundcorner	nodraw
+databasestereotypefontcolor	positional
+defaultfontcolor	partial
+defaultfontsize	partial
+defaulttextalignment	global
+dpi	global
+entitybackgroundcolor	positional
+entitybordercolor	positional
+entityborderstyle	positional
+entityborderthickness	positional
+entityfontcolor	positional
+entityfontsize	positional
+entityroundcorner	nodraw
+entitystereotypefontcolor	positional
+footbox	global
+hnotebackgroundcolor	positional
+hnotebordercolor	positional
+hnoteborderstyle	positional
+hnoteborderthickness	positional
+hnotefontcolor	positional
+hnoteroundcorner	nodraw
+legendbackgroundcolor	global
+legendbordercolor	global
+legendborderroundcorner	global
+legendborderthickness	global
+legendfontcolor	global
+maxasciimessagelength	nodraw
+maxmessagesize	global
+minclasswidth	positional
+monochrome	global
+notebackgroundcolor	positional
+notebordercolor	positional
+noteborderstyle	nodraw
+noteborderthickness	positional
+notefontcolor	positional
+notefontsize	positional
+noteroundcorner	nodraw
+noteshadowing	positional
+padding	global
+participantbackgroundcolor	positional
+participantbordercolor	positional
+participantborderstyle	positional
+participantborderthickness	positional
+participantfontcolor	positional
+participantfontsize	positional
+participant	global
+participantpadding	global
+participantroundcorner	positional
+participantstereotypefontcolor	positional
+queuebackgroundcolor	positional
+queuebordercolor	positional
+queueborderstyle	positional
+queueborderthickness	positional
+queuefontcolor	positional
+queuefontsize	positional
+queueroundcorner	nodraw
+queuestereotypefontcolor	positional
+responsemessagebelowarrow	nodraw
+rnotebackgroundcolor	positional
+rnotebordercolor	positional
+rnoteborderstyle	positional
+rnoteborderthickness	positional
+rnotefontcolor	positional
+rnoteroundcorner	positional
+roundcorner	partial
+sequenceboxbackgroundcolor	global
+sequenceboxbordercolor	global
+sequenceboxfontcolor	global
+sequencedelaybordercolor	global
+sequencedelayfontcolor	positional
+sequencedividerbackgroundcolor	positional
+sequencedividerbordercolor	positional
+sequencedividerborderthickness	positional
+sequencedividerfontcolor	positional
+sequencegroupbackgroundcolor	positional
+sequencegroupbodybackgroundcolor	positional
+sequencegroupbordercolor	positional
+sequencegroupborderthickness	positional
+sequencegroupfontcolor	positional
+sequencegroupfontsize	nodraw
+sequencegroupheaderfontcolor	positional
+sequencelifelinebackgroundcolor	positional
+sequencelifelinebordercolor	global
+sequencemessagealignment	global
+sequencemessagemargin	global
+sequencemessagepadding	global
+sequencepadding	nodraw
+sequencereferencebackgroundcolor	positional
+sequencereferencebordercolor	positional
+sequencereferencefontcolor	positional
+sequencereferenceheaderbackgroundcolor	positional
+sequencestereotypefontcolor	positional
+shadowing	positional
+style	global
+wrapmessagewidth	global
+wrapwidth	positional

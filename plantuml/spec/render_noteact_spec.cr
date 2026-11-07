@@ -47,21 +47,23 @@ describe "a note right of X straight before an activate X (08 A12a, T187)" do
   end
 
   # What the walk passes, and what it does not count: probes e03, e04, e05,
-  # e22, e23 and e24 (a line that makes no event between), e21 (a
+  # e22, e23 and e24 (a line that makes no event between; e04's late
+  # `noteBackgroundColor` is a global `backgroundColor` here, because a
+  # late note colour is refused, and the jar draws both at 72.35), e21 (a
   # `create`), e07 (a message that does not involve B, so the `activate`
   # attaches to nothing), a10 (an `activate` before any message) and e25
   # (a message between, which takes the `activate` and stops the walk),
   # each as the jar draws it.
-  {"activate B\nA -> B : x\nnote right of B : a wider note\nautonumber\nactivate B"                            => 72.35,
-   "activate B\nA -> B : x\nnote right of B : a wider note\nskinparam noteBackgroundColor #eeeeee\nactivate B" => 72.35,
-   "activate B\nA -> B : x\nnote right of B : a wider note\nparticipant D\nactivate B"                         => 72.35,
-   "activate B\nA -> B : x\nnote right of B : a wider note\nautoactivate off\nactivate B"                      => 72.35,
-   "activate B\nA -> B : x\nnote right of B : a wider note\nscale 1\nactivate B"                               => 72.35,
-   "activate B\nA -> B : x\nnote right of B : a wider note\n!pragma teoz true\nactivate B"                     => 72.35,
-   "activate B\nA -> B : x\nnote right of B : a wider note\ncreate C\nactivate B\nB -> C : y"                  => 72.35,
-   "participant C\nactivate B\nA -> C : x\nnote right of B : a wider note\nactivate B"                         => 64.496,
-   "note right of B : n\nactivate B\nA -> B : x"                                                               => 62.35,
-   "activate B\nA -> B : x\nnote right of B : a wider note\nA -> B : y\nactivate B"                            => 67.35}.each do |body, x|
+  {"activate B\nA -> B : x\nnote right of B : a wider note\nautonumber\nactivate B"                        => 72.35,
+   "activate B\nA -> B : x\nnote right of B : a wider note\nskinparam backgroundColor #eeeeee\nactivate B" => 72.35,
+   "activate B\nA -> B : x\nnote right of B : a wider note\nparticipant D\nactivate B"                     => 72.35,
+   "activate B\nA -> B : x\nnote right of B : a wider note\nautoactivate off\nactivate B"                  => 72.35,
+   "activate B\nA -> B : x\nnote right of B : a wider note\nscale 1\nactivate B"                           => 72.35,
+   "activate B\nA -> B : x\nnote right of B : a wider note\n!pragma teoz true\nactivate B"                 => 72.35,
+   "activate B\nA -> B : x\nnote right of B : a wider note\ncreate C\nactivate B\nB -> C : y"              => 72.35,
+   "participant C\nactivate B\nA -> C : x\nnote right of B : a wider note\nactivate B"                     => 64.496,
+   "note right of B : n\nactivate B\nA -> B : x"                                                           => 62.35,
+   "activate B\nA -> B : x\nnote right of B : a wider note\nA -> B : y\nactivate B"                        => 67.35}.each do |body, x|
     it "places the note at #{x}: #{body.lines.join(" / ")}" do
       NoteActSpec.note_x("participant A\nparticipant B\n#{body}").should be_close(x, 0.0015)
     end
