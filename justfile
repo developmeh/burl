@@ -2000,7 +2000,8 @@ unreachable:
 
 # The remote nix builder on AWS (plan 281, BUILDBOX): `just box up`,
 # `down`, `status`, `plan` or `builder-line`. nix/buildbox/box.sh says
-# what each does. `up` and `down` apply, which costs money, and refuse
-# outside the main checkout, because the state lives in it.
+# what each does. `up` creates a box, which costs money until `down`
+# destroys it. Any checkout drives the same box: the state lives in
+# ~/.local/state/burl-buildbox/.
 box action:
     nix develop "{{ justfile_directory() }}#buildbox" -c bash "{{ justfile_directory() }}/nix/buildbox/box.sh" {{ action }}

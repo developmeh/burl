@@ -14,14 +14,13 @@ variable "ssh_cidr" {
 }
 
 variable "running" {
-  description = "true starts the builder, false stops it and keeps its disk."
+  description = "true creates the builder, false destroys it and its disk."
   type        = bool
   default     = true
 }
 
-# A NixOS release as its image names it. Changing it moves the box to a
-# new channel on its next boot. A new image needs `tofu apply -replace`
-# as well, because main.tf ignores AMI changes on an existing box.
+# A NixOS release as its image names it. It sets both the image and the
+# channel the box rebuilds from, and the next `box up` uses it.
 variable "nixos_release" {
   type    = string
   default = "26.05.13297.fa1373130d5a"

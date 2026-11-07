@@ -1,5 +1,6 @@
-# tofu's provider cache, and the state, which names every resource and is
-# kept only on the machine that applied it.
+# tofu's provider cache. The state and terraform.tfvars live in
+# ~/.local/state/burl-buildbox/ (main.tf says why); their names stay
+# ignored so a copy left here is never committed.
 .terraform/
 terraform.tfstate
 terraform.tfstate.backup
