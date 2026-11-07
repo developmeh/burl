@@ -1,0 +1,8 @@
+@startuml
+!pragma teoz true
+skinparam arrowFontColor transparent
+participant A
+participant B
+A -> B : <&star> x
+note left of A : <&star> n
+@enduml

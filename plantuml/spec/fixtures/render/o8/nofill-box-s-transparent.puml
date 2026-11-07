@@ -1,0 +1,9 @@
+@startuml
+!pragma teoz true
+skinparam sequenceBoxFontColor transparent
+box "The box"
+participant A
+end box
+participant B
+A -> B : m
+@enduml

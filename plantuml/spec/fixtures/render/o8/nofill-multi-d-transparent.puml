@@ -1,0 +1,6 @@
+@startuml
+!pragma teoz true
+skinparam defaultFontColor transparent
+participant "two\nlines" as A
+A -> A : one\ntwo
+@enduml

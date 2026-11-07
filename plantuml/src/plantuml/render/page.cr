@@ -149,11 +149,22 @@ module PlantUML::Render
       l << DL::Rect.new(b.x, b.y, b.w, b.h, INVISIBLE)
     end
 
+    # A text whose colour is `transparent`, `none` or `background` writes
+    # nothing, and its room stays: 1.2026.8 drops the `<text>` and leaves
+    # every other byte of the page as the coloured run's page has it, the
+    # viewBox and each head's width included (measured 2026-11-07 on heads,
+    # stereotypes, messages, notes, the legend, groups, dividers, delays,
+    # refs and boxes; plan 318, BUG a NONE-fill text is drawn).
+    #
+    # An OpenIconic icon in the run is still drawn, with fill="none": the jar
+    # keeps its `<path>`, same points, and changes only the fill (measured
+    # the same day on `<&star>` in a message label and a note).
     def self.text(l : Prims, t : TextRun, bold : Bool = t.bold, *, fill : DL::Colour | String = "#000000", decoration : String? = nil) : Nil
       if name = t.icon
         l << OpenIconic.prim(name, t.x, t.y, t.size, fill)
         return
       end
+      return if DL::Colour.from(fill).none?
       l << DL::Text.new(t.text, t.x, t.y, t.size, t.width, weight: bold ? 700 : nil, style: t.italic ? "italic" : nil, decoration: decoration, fill: fill)
     end
 

@@ -26,23 +26,26 @@ end
 # (`#FF0000`), so a three-digit fill is spelled out to six; the colour is
 # unchanged. `SvgGeometry.paint_difference` also compares `font-family`,
 # which 1.2026.8 does not write, so it cannot read these fixtures.
-private def chrome_colour_paint(svg : String) : Array({String, String, String?, String?})
-  SvgGeometry.elements(svg).map do |n|
+private def chrome_colour_paint(nodes : Array(OracleSvg::Node)) : Array({String, String, String?, String?})
+  nodes.map do |n|
     fill = n["fill"]?.try { |f| f.sub(/\A#([0-9A-Fa-f])([0-9A-Fa-f])([0-9A-Fa-f])\z/) { "##{$1 * 2}#{$2 * 2}#{$3 * 2}" }.upcase }
     {n.name, n.text, fill, n["font-weight"]?}
   end
 end
 
-private def chrome_colour_paint_difference(fixture : String, svg : String) : String?
-  a, b = chrome_colour_paint(fixture), chrome_colour_paint(svg)
+# `drop_body_frames: true` reads the fixture without the body rect
+# 1.2026.8 draws for each group (`SvgGeometry.without_body_frames`).
+private def chrome_colour_paint_difference(fixture : String, svg : String, drop_body_frames : Bool = false) : String?
+  a = chrome_colour_paint(drop_body_frames ? SvgGeometry.without_body_frames(fixture) : SvgGeometry.elements(fixture))
+  b = chrome_colour_paint(SvgGeometry.elements(svg))
   return "#{a.size} drawn elements against #{b.size}" unless a.size == b.size
   a.zip(b).each_with_index { |(p, q), i| return "element #{i}: #{p} against #{q}" unless p == q }
   nil
 end
 
-private def chrome_colour_differs(fixture : String, svg : String) : String?
-  SvgGeometry.difference(fixture, svg) || SvgGeometry.size_difference(fixture, svg) ||
-    chrome_colour_paint_difference(fixture, svg)
+private def chrome_colour_differs(fixture : String, svg : String, drop_body_frames : Bool = false) : String?
+  SvgGeometry.difference(fixture, svg, drop_body_frames) || SvgGeometry.size_difference(fixture, svg, drop_body_frames) ||
+    chrome_colour_paint_difference(fixture, svg, drop_body_frames)
 end
 
 # The chrome groups an SVG writes, by class, in order.
@@ -57,7 +60,8 @@ end
 describe "a chrome line with no paint, as 1.2026.8 draws it" do
   names = %w(title header footer caption).flat_map do |e|
     %w(k-transparent k-none k-background dk-transparent kd-transparent k-transparent-mono).map { |v| "#{e}-#{v}" }
-  end + %w(tblock-k-transparent)
+  end + %w(tblock-k-transparent) +
+          %w(title header footer caption).flat_map { |e| %w(transparent none background).map { |v| "#{e}-d-#{v}" } }
   names.each do |name|
     it "draws chrome-col-#{name} as 1.2026.8 does" do
       chrome_colour_differs(chrome_colour_fixture(name), chrome_colour_svg(name)).should be_nil
@@ -98,59 +102,77 @@ private def chrome_colour_page(body : String) : String
   PlantUML::Render::Svg.render(chrome_colour_layout(body))
 end
 
-# Outside the chrome, a text whose colour is no paint is refused by name
-# at the key that set it. 1.2026.8 writes no such text (under
-# `defaultFontColor transparent`, no text at all, the canvas unchanged:
-# the `*-d-transparent` fixtures), and the shard would write it with
-# fill="none" (plan 318 Backlog, "BUG: a NONE-fill text is drawn";
-# burl-support F2). The refusal is raised where a drawn text's colour is
-# resolved (`Paints#font`, `#stereotype_font`), so it covers every key
-# that reaches a text.
-describe "a text other than the chrome's with no paint" do
-  refusal = "a font colour of transparent, none or background on"
+# The texts an SVG writes, in order.
+private def chrome_colour_texts(svg : String) : Array(String)
+  svg.scan(/<text[^>]*>([^<]*)<\/text>/).map(&.[1])
+end
 
-  it "refuses defaultFontColor at transparent, none or background by name, at its line" do
+private def nofill_svg(name : String) : String
+  source = File.read(Path[__DIR__, "fixtures", "render", "o8", "nofill-#{name}.puml"])
+  PlantUML::Render::Svg.render(PlantUML::Render::Layout.compute(PlantUML.parse(source)))
+end
+
+private def nofill_fixture(name : String) : String
+  File.read(Path[__DIR__, "fixtures", "render", "o8", "nofill-#{name}.svg"])
+end
+
+# Outside the chrome, a text whose colour is no paint is not written
+# either, and keeps its room (`Draw.text`). Each fixture is 1.2026.8's own
+# SVG (`fixtures/render/o8/nofill-*.svg` beside its `.puml`, recorded
+# 2026-11-07 from the jar, file mode, teoz), one per kind of text: heads
+# and feet, a stereotype, message labels (a return and a self message
+# among them), notes, the legend, group labels, a divider, a delay, a ref,
+# a box title, autonumber, two-line names and labels, and an OpenIconic
+# icon in a message label and a note. In a name, `d` is
+# `defaultFontColor`, `k` the kind's own key (`a` an actor's, `n` the
+# note's beside a message), and `s` or `sh` its `sequence…FontColor` key.
+# Groups have no `else`, which `SvgGeometry.difference` misreads (plan 318,
+# Instruments).
+describe "a text other than the chrome's with no paint, as 1.2026.8 draws it" do
+  kinds = %w(head stereo msg note legend group divider delay ref box auto multi icon)
+  names = kinds.map { |k| "#{k}-d-transparent" } +
+          %w(msg head).flat_map { |k| %w(none background).map { |v| "#{k}-d-#{v}" } } +
+          %w(head-k head-a stereo-k msg-k note-k legend-k icon-k icon-n
+            group-s group-sh divider-s delay-s ref-s box-s).map { |k| "#{k}-transparent" }
+  names.each do |name|
+    it "draws nofill-#{name} as 1.2026.8 does" do
+      chrome_colour_differs(nofill_fixture(name), nofill_svg(name), name.starts_with?("group")).should be_nil
+    end
+  end
+
+  # The absence controls: the same diagrams with a colour still draw
+  # every text, in that colour.
+  (kinds.map { |k| "#{k}-d-red" } + %w(group-s divider-s delay-s ref-s box-s).map { |k| "#{k}-red" } + %w(group-sh-red)).each do |name|
+    it "draws nofill-#{name} as 1.2026.8 does" do
+      chrome_colour_differs(nofill_fixture(name), nofill_svg(name), name.starts_with?("group")).should be_nil
+    end
+  end
+
+  # Named so CONFORMANCE.md can cite it.
+  it "writes no text whose colour is transparent, none or background, and keeps its room" do
     %w(transparent none background).each do |v|
-      %w(title header footer caption).each do |e|
-        source = File.read(Path[__DIR__, "fixtures", "render", "o8", "chrome-col-#{e}-d-#{v}.puml"])
-        ex = expect_raises(PlantUML::Render::Refused, refusal) { PlantUML::Render::Svg.render(PlantUML::Render::Layout.compute(PlantUML.parse(source))) }
-        ex.line_number.should eq(2)
-      end
+      name = "msg-d-#{v}"
+      svg = nofill_svg(name)
+      chrome_colour_texts(svg).should eq([] of String)
+      SvgGeometry.size_difference(nofill_fixture(name), svg).should be_nil
     end
+    chrome_colour_texts(nofill_svg("msg-d-red")).should eq(%w(A B A B) + ["hello world", "back", "self"])
   end
 
-  # burl-support's t_default_then_title and t_title_then_default: the
-  # title is coloured, and the participants still take the no-paint key.
-  it "refuses defaultFontColor transparent beside a coloured title, in both orders" do
-    {"skinparam defaultFontColor transparent\nskinparam titleFontColor #0000FF",
-     "skinparam titleFontColor #0000FF\nskinparam defaultFontColor transparent"}.each do |keys|
-      expect_raises(PlantUML::Render::Refused, refusal) do
-        chrome_colour_page("#{keys}\ntitle T\nparticipant A\nA -> B : m")
-      end
-    end
+  # Named so CONFORMANCE.md can cite it. The icon is the one part of a run
+  # 1.2026.8 still writes: its path, with fill="none".
+  it "still draws an OpenIconic icon whose colour is no paint, with fill none" do
+    icons = ->(svg : String) { svg.scan(/<path d="M[^"]*" fill="([^"]*)"\/>/).map(&.[1]) }
+    icons.call(nofill_svg("icon-d-transparent")).should eq(%w(none none))
+    icons.call(nofill_svg("icon-d-red")).should eq(%w(#FF0000 #FF0000))
   end
 
-  it "refuses a participant's or an arrow's font colour of transparent by name" do
-    {"participantFontColor" => "participant", "arrowFontColor" => "arrow"}.each do |key, element|
-      expect_raises(PlantUML::Render::Refused, "#{refusal} #{element} text") do
-        chrome_colour_page("skinparam #{key} transparent\nparticipant A\nA -> B : m")
-      end
-    end
-  end
-
-  # A stereotype line resolves its colour apart from the name's
-  # (`Paints#stereotype_font`), so it is refused on its own key too.
-  it "refuses a stereotype's font colour of transparent by name" do
-    expect_raises(PlantUML::Render::Refused, "#{refusal} participant text") do
-      chrome_colour_page("skinparam participantStereotypeFontColor transparent\nparticipant A <<s>>\nA -> B : m")
-    end
-  end
-
-  # The absence controls: a coloured text draws, and a no-paint key whose
-  # element has no text in the diagram draws too (no note here).
-  it "still draws a coloured text, and a no-paint key that reaches no drawn text" do
-    chrome_colour_page("skinparam participantFontColor #0000FF\nskinparam arrowFontColor #00AA00\nparticipant A\nA -> B : m").should contain(%(fill="#0000FF"))
-    chrome_colour_page("skinparam noteFontColor transparent\nparticipant A\nA -> B : m").should contain(">m</text>")
+  # burl-support's t_default_then_title and t_title_then_default: of
+  # defaultFontColor and titleFontColor the title takes the last written,
+  # and every other text takes defaultFontColor.
+  it "writes only the coloured title beside defaultFontColor transparent, in both orders" do
+    chrome_colour_texts(chrome_colour_page("skinparam defaultFontColor transparent\nskinparam titleFontColor #0000FF\ntitle T\nparticipant A\nA -> B : m")).should eq(["T"])
+    chrome_colour_texts(chrome_colour_page("skinparam titleFontColor #0000FF\nskinparam defaultFontColor transparent\ntitle T\nparticipant A\nA -> B : m")).should eq([] of String)
   end
 end
 

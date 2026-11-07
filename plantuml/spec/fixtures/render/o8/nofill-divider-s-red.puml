@@ -1,0 +1,9 @@
+@startuml
+!pragma teoz true
+skinparam sequenceDividerFontColor #FF0000
+participant A
+participant B
+A -> B : m
+== the divider ==
+B -> A : n
+@enduml

@@ -1,0 +1,9 @@
+@startuml
+!pragma teoz true
+skinparam defaultFontColor transparent
+participant A
+participant B
+A -> B : m
+== the divider ==
+B -> A : n
+@enduml

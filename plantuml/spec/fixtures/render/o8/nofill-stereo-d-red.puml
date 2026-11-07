@@ -1,0 +1,6 @@
+@startuml
+!pragma teoz true
+skinparam defaultFontColor #FF0000
+participant Alpha <<svc>>
+Alpha -> Alpha
+@enduml

@@ -1,0 +1,9 @@
+@startuml
+!pragma teoz true
+skinparam sequenceDelayFontColor transparent
+participant A
+participant B
+A -> B : m
+... five minutes ...
+B -> A : n
+@enduml
