@@ -65,26 +65,45 @@ module PlantUML::Render
     def initialize(@title, @caption, @header, @footer)
     end
 
-    # The chrome of page `page`: the title on the first page only, the
-    # rest on every page (C6; a newpage's own title is refused).
+    # The chrome of page `page`. The first page's title is the diagram's;
+    # a later page's is the text of the `newpage` that opens it, and a
+    # bare `newpage` gives none. The rest is on every page (C6, T181).
     def self.of(ctx : Context, page : Int32) : Chrome?
       d = ctx.diagram
-      title = page == 0 ? d.title : nil
+      title = if page == 0
+                block(ctx, TITLE, d.title)
+              else
+                # Page `page` opens at the `page`th newpage: one inside a
+                # group or a `&` is refused before layout, so every one is a
+                # page break, in order.
+                page_title(ctx, d.elements.compact_map(&.as?(Newpage))[page - 1])
+              end
       return nil unless title || d.caption || d.header || d.footer
-      new(block(ctx, TITLE, title), block(ctx, CAPTION, d.caption),
+      new(title, block(ctx, CAPTION, d.caption),
         block(ctx, HEADER, d.header), block(ctx, FOOTER, d.footer))
+    end
+
+    # A newpage's title block, or nil for a bare `newpage`. The newpage's
+    # tile builds it too, so a title the shard refuses refuses the whole
+    # diagram from page 1, in pipe and file mode alike, as a document
+    # title's refusal does; laid out per page, the pages before it would
+    # draw (burl-support F1, 2026-11-06).
+    def self.page_title(ctx : Context, np : Newpage) : Block?
+      np.title.try { |t| block(ctx, TITLE, t, np.line_number, padded: false) }
     end
 
     # One element's block, or nil when the diagram has none. A one-line
     # form's `\n` splits it (C5); creole and an empty line are refused by
-    # name, as in a legend.
-    private def self.block(ctx : Context, style : Style, text : String?) : Block?
+    # name, as in a legend. `line` and `padded` default to the heading's
+    # own; a newpage's title passes its line, and is never a block.
+    private def self.block(ctx : Context, style : Style, text : String?,
+                           line : Int32 = ctx.diagram.heading_lines[style.key]? || 0,
+                           padded : Bool = ctx.diagram.heading_padded.includes?(style.key)) : Block?
       return nil unless text
       d = ctx.diagram
-      line = d.heading_lines[style.key]? || 0
       # A block line's own spaces are measured too, and the parser has
       # trimmed them (C5): refused by name rather than centred wrong.
-      raise Refused.new("a #{style.key} block line with spaces at its start or end", line) if d.heading_padded.includes?(style.key)
+      raise Refused.new("a #{style.key} block line with spaces at its start or end", line) if padded
       lines = text.split('\n').flat_map(&.split("\\n"))
       lines.each do |l|
         raise Refused.new("an empty line in a #{style.key}", line) if l.strip.empty?

@@ -16,9 +16,10 @@ module PlantUML::Render
   # - the separator is `stroke:#181818;stroke-width:0.5;dasharray 2,2`.
   #
   # 1.2026.3 draws page one at the whole diagram's height and no
-  # separator (T46). A page title (`newpage title`) is drawn like a
-  # diagram title, which the renderer refuses, so it is refused here; so
-  # is a `newpage` inside a group, whose frame the page would cut.
+  # separator (T46). A page title (`newpage title`) is the next page's
+  # title, drawn by `Chrome.of` (C6, T181) and checked here, so a refused
+  # one refuses the whole diagram. A `newpage` inside a group is refused,
+  # since the page would cut the group's frame.
   class NewpageTile < Tile
     HEIGHT = 21.0 # 1 + 2 x MARGINY
     LINE   = 10.0 # MARGINY
@@ -35,8 +36,8 @@ module PlantUML::Render
 
   Tiles.register(Newpage) do |el, index, ctx|
     np = el.as(Newpage)
-    raise Refused.new("a newpage title", np.line_number) if np.title
     raise Refused.new("a newpage inside a group", np.line_number) if ctx.nested?
+    Chrome.page_title(ctx, np)
     NewpageTile.new(np, index)
   end
 end

@@ -1157,8 +1157,8 @@ makes a frame 183.219 wide, not the 186.219 the padding would give.
   appear on both pages; heads and footboxes repeat on every page, every
   column on every page; lifelines are clipped 1 past a page's end
   (`PlayingSpaceWithParticipants`, `UClip`), so they reach 1 below that
-  page's footbox. A titled `newpage`, and one inside a group, are refused
-  by name.
+  page's footbox. A titled `newpage` draws its text as the next page's
+  title (C6, T162, T181); one inside a group is refused by name.
 
 ### 8.11 Create and destroy
 
@@ -1600,9 +1600,13 @@ the footer and the caption. The first page draws the title. A page after
 a `newpage` with text draws that text as its title, in the title's
 style; a page after a bare `newpage` draws no title (T162). Each page's
 chrome wraps that page's own canvas, so a page title wider than the
-diagram widens only its page. **The shard keeps refusing a newpage's
-title** (C8), so it draws the first page's title and every page's
-header, footer and caption.
+diagram widens only its page. The text is the one the parser reads (G16), quotes
+kept, and is refused by name for creole or an empty line, as a title is
+(C5). That refusal is the whole diagram's, from page 1, in pipe and file
+mode alike, as a title's is: no page before the title's is drawn. Pipe
+mode prints page 1 alone (T181). The shard draws a newpage's
+title as 1.2026.8 does (Paul, 2026-10-16, REVIEW 706: *"Lift it: draw a
+newpage's title as 1.2026.8 does"*), which lifts Q59's refusal.
 
 **C7. What does not reach the chrome**, each measured against the same
 probe without it (T164): `defaultFontSize` (the header stays 10 and the
@@ -1619,9 +1623,6 @@ always), and `skinparam backgroundColor`.
   skinparams. Each needs its own rule: `titleFontStyle italic`
   *replaces* the title's bold (note 533, `s3`).
 - **Creole and empty lines** (C5).
-- **A newpage's title** (C6): Paul's 2026-10-12 quirk ballot kept it
-  refused (CONFORMANCE.md row 59, Q59), ruled when 1.2026.3, which does
-  not draw it, was the picture's target.
 - **Text art** still refuses all four: its oracle is 1.2026.3's classic
   engine (`Txt::Classic`).
 
@@ -14391,6 +14392,366 @@ line 33.473,75.774 -> 55.628,85.774
 text x=38.473 y=69.965 len= fs=13 "m"
 ```
 
+
+### T181. A newpage text as its page's title: alone, on several pages, with the other chrome, and its text (1.2026.8)
+
+C6, measured 2026-11-06 for Q59 (lane-puml-newpagetitle) on the 1.2026.8 jar
+(sha256 `5e1ecfa8...c462`), file mode (`-tsvg -o out`, one SVG per page).
+Each block lists the canvas, the first head and every text in a `title`,
+`header`, `footer` or `caption` group (its class first). What the probes
+show, beyond T162:
+
+- A newpage title needs no document title (p1), and each page takes the
+  text of the `newpage` that opens it, a bare one giving none (p2, page 3).
+- The text is the title's block in every respect: bold 14, centered, x =
+  15 when it is the widest layer, `\n` splitting it (p7), creole drawn
+  as runs (p6, which the shard refuses by name as C5 does a title).
+- It is the text as the parser reads it (G16): after `newpage`'s `:` (p5), and **with
+  its quotes** (p10: `"Quoted"` is drawn quoted, where `title "..."`
+  drops them, T161). Text with no letter, digit, `_` or `.` is no title
+  (p4, G16). Its own spaces are trimmed (p16), and an empty line in it is
+  drawn as a line of U+00A0, as in a title (p17).
+- The shard checks a newpage title's text as it checks a title's (C5), so
+  the quotes p10 keeps, and p11's `<`, are refused by name, as they are
+  in a `title`; p6's creole and p17's empty line likewise. Each refuses
+  the whole diagram, its page 1 included, in both modes, as a refused
+  `title` does.
+- It widens only its page (p3, 290 wide against page 1's 91), and on a
+  page as wide as the diagram it is centered over it (p15). The header,
+  footer and caption sit round it as round a title (p3, p9), and a legend
+  repeats on every page (p13).
+- Pipe mode (`-tsvg -pipe`) prints page 1 alone, byte-identical to file
+  mode's page 1 apart from the `plantuml-src` line, on all 17 probes. So
+  a newpage title never reaches pipe output.
+- 1.2026.3's text art (`-tutxt`, pipe and file mode) draws one page with
+  the document title only and drops every newpage title, as the shard's
+  text art already does (`spec/txt/newpage_draws_a_rule.puml`).
+
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg p1.puml   # 1.2026.8 / 149874a, through heavyslot, exit 0
+  @startuml
+  A -> B : one
+  newpage second page title
+  A -> B : two
+  @enduml
+  -> canvas 91px x 149px
+  head0 x=10 y=10 w=22.946 h=33.068
+```
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg (page 2 of) p1.puml   # 1.2026.8 / 149874a, through heavyslot, exit 0
+  -> canvas 151px x 191px
+  head0 x=39.92 y=50.068 w=22.946 h=33.068
+  title   x=15        y=29.966     14 B  tl=119.094   fill=#000     'second page title'
+```
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg p2.puml   # 1.2026.8 / 149874a, through heavyslot, exit 0
+  @startuml
+  title T
+  A -> B : one
+  newpage Two
+  A -> B : two
+  newpage
+  A -> B : three
+  newpage Four
+  A -> B : four
+  @enduml
+  -> canvas 100px x 189px
+  head0 x=10 y=50.068 w=22.946 h=33.068
+  title   x=45.281    y=29.966     14 B  tl=-         fill=#000     'T'
+```
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg (page 2 of) p2.puml   # 1.2026.8 / 149874a, through heavyslot, exit 0
+  -> canvas 100px x 202px
+  head0 x=10 y=50.068 w=22.946 h=33.068
+  title   x=35.106    y=29.966     14 B  tl=28.57     fill=#000     'Two'
+```
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg (page 3 of) p2.puml   # 1.2026.8 / 149874a, through heavyslot, exit 0
+  -> canvas 100px x 162px
+  head0 x=10 y=10 w=22.946 h=33.068
+```
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg (page 4 of) p2.puml   # 1.2026.8 / 149874a, through heavyslot, exit 0
+  -> canvas 100px x 191px
+  head0 x=10 y=50.068 w=22.946 h=33.068
+  title   x=33.432    y=29.966     14 B  tl=31.92     fill=#000     'Four'
+```
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg p3.puml   # 1.2026.8 / 149874a, through heavyslot, exit 0
+  @startuml
+  title T
+  header H
+  footer F
+  caption C
+  A -> B : one
+  newpage a much longer second page title here
+  A -> B : two
+  @enduml
+  -> canvas 91px x 241px
+  head0 x=10 y=64.688 w=22.946 h=33.068
+  header  x=76.844    y=15.69      10    tl=-         fill=#888     'H'
+  title   x=40.516    y=44.586     14 B  tl=-         fill=#000     'T'
+  caption x=40.203    y=214.496    14    tl=-         fill=#000     'C'
+  footer  x=42.032    y=231.288    10    tl=-         fill=#888     'F'
+```
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg (page 2 of) p3.puml   # 1.2026.8 / 149874a, through heavyslot, exit 0
+  -> canvas 290px x 243px
+  head0 x=109.589 y=64.688 w=22.946 h=33.068
+  header  x=276.022   y=15.69      10    tl=-         fill=#888     'H'
+  title   x=15        y=44.586     14 B  tl=258.432   fill=#000     'a much longer second page title here'
+  caption x=139.792   y=216.496    14    tl=-         fill=#000     'C'
+  footer  x=141.621   y=233.288    10    tl=-         fill=#888     'F'
+```
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg p4.puml   # 1.2026.8 / 149874a, through heavyslot, exit 0
+  @startuml
+  A -> B : one
+  newpage    
+  A -> B : two
+  @enduml
+  -> canvas 91px x 149px
+  head0 x=10 y=10 w=22.946 h=33.068
+```
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg (page 2 of) p4.puml   # 1.2026.8 / 149874a, through heavyslot, exit 0
+  -> canvas 91px x 151px
+  head0 x=10 y=10 w=22.946 h=33.068
+```
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg p5.puml   # 1.2026.8 / 149874a, through heavyslot, exit 0
+  @startuml
+  A -> B : one
+  newpage : colon title
+  A -> B : two
+  @enduml
+  -> canvas 91px x 149px
+  head0 x=10 y=10 w=22.946 h=33.068
+```
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg (page 2 of) p5.puml   # 1.2026.8 / 149874a, through heavyslot, exit 0
+  -> canvas 101px x 191px
+  head0 x=14.956 y=50.068 w=22.946 h=33.068
+  title   x=15        y=29.966     14 B  tl=69.167    fill=#000     'colon title'
+```
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg p6.puml   # 1.2026.8 / 149874a, through heavyslot, exit 0
+  @startuml
+  A -> B : one
+  newpage **bold** title
+  A -> B : two
+  @enduml
+  -> canvas 91px x 149px
+  head0 x=10 y=10 w=22.946 h=33.068
+```
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg (page 2 of) p6.puml   # 1.2026.8 / 149874a, through heavyslot, exit 0
+  -> canvas 94px x 191px
+  head0 x=11.427 y=50.068 w=22.946 h=33.068
+  title   x=15        y=29.966     14 B  tl=31.052    fill=#000     'bold'
+  title   x=49.692    y=29.966     14 B  tl=27.415    fill=#000     'title'
+```
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg p7.puml   # 1.2026.8 / 149874a, through heavyslot, exit 0
+  @startuml
+  A -> B : one
+  newpage first\nsecond
+  A -> B : two
+  @enduml
+  -> canvas 91px x 149px
+  head0 x=10 y=10 w=22.946 h=33.068
+```
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg (page 2 of) p7.puml   # 1.2026.8 / 149874a, through heavyslot, exit 0
+  -> canvas 91px x 210px
+  head0 x=10 y=69.136 w=22.946 h=33.068
+  title   x=30.548    y=29.966     14 B  tl=28.157    fill=#000     'first'
+  title   x=19.788    y=49.034     14 B  tl=49.679    fill=#000     'second'
+```
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg p8.puml   # 1.2026.8 / 149874a, through heavyslot, exit 0
+  @startuml
+  A -> B : one
+  newpage x
+  A -> B : two
+  @enduml
+  -> canvas 91px x 149px
+  head0 x=10 y=10 w=22.946 h=33.068
+```
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg (page 2 of) p8.puml   # 1.2026.8 / 149874a, through heavyslot, exit 0
+  -> canvas 91px x 191px
+  head0 x=10 y=50.068 w=22.946 h=33.068
+  title   x=40.705    y=29.966     14 B  tl=-         fill=#000     'x'
+```
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg p9.puml   # 1.2026.8 / 149874a, through heavyslot, exit 0
+  @startuml
+  left header L
+  right footer R
+  A -> B : one
+  newpage Page Two
+  A -> B : two
+  @enduml
+  -> canvas 91px x 179px
+  head0 x=10 y=24.62 w=22.946 h=33.068
+  header  x=5         y=15.69      10    tl=-         fill=#888     'L'
+  footer  x=78.034    y=169.152    10    tl=-         fill=#888     'R'
+```
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg (page 2 of) p9.puml   # 1.2026.8 / 149874a, through heavyslot, exit 0
+  -> canvas 98px x 221px
+  head0 x=13.768 y=64.688 w=22.946 h=33.068
+  header  x=5         y=15.69      10    tl=-         fill=#888     'L'
+  title   x=15        y=44.586     14 B  tl=66.79     fill=#000     'Page Two'
+  footer  x=85.57     y=211.22     10    tl=-         fill=#888     'R'
+```
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg p10.puml   # 1.2026.8 / 149874a, through heavyslot, exit 0
+  @startuml
+  title T
+  A -> B : one
+  newpage "Quoted"
+  A -> B : two
+  @enduml
+  -> canvas 91px x 189px
+  head0 x=10 y=50.068 w=22.946 h=33.068
+  title   x=40.516    y=29.966     14 B  tl=-         fill=#000     'T'
+```
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg (page 2 of) p10.puml   # 1.2026.8 / 149874a, through heavyslot, exit 0
+  -> canvas 96px x 191px
+  head0 x=12.643 y=50.068 w=22.946 h=33.068
+  title   x=15        y=29.966     14 B  tl=64.54     fill=#000     '"Quoted"'
+```
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg p11.puml   # 1.2026.8 / 149874a, through heavyslot, exit 0
+  @startuml
+  A -> B : one
+  newpage a & b < c
+  A -> B : two
+  @enduml
+  -> canvas 91px x 149px
+  head0 x=10 y=10 w=22.946 h=33.068
+```
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg (page 2 of) p11.puml   # 1.2026.8 / 149874a, through heavyslot, exit 0
+  -> canvas 91px x 191px
+  head0 x=10 y=50.068 w=22.946 h=33.068
+  title   x=15.533    y=29.966     14 B  tl=58.187    fill=#000     'a & b < c'
+```
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg p12.puml   # 1.2026.8 / 149874a, through heavyslot, exit 0
+  @startuml
+  title
+  multi
+  end title
+  A -> B : one
+  newpage Two
+  A -> B : two
+  @enduml
+  -> canvas 91px x 189px
+  head0 x=10 y=50.068 w=22.946 h=33.068
+  title   x=26.523    y=29.966     14 B  tl=36.207    fill=#000     'multi'
+```
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg (page 2 of) p12.puml   # 1.2026.8 / 149874a, through heavyslot, exit 0
+  -> canvas 91px x 191px
+  head0 x=10 y=50.068 w=22.946 h=33.068
+  title   x=30.342    y=29.966     14 B  tl=28.57     fill=#000     'Two'
+```
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg p13.puml   # 1.2026.8 / 149874a, through heavyslot, exit 0
+  @startuml
+  legend
+  L
+  end legend
+  A -> B : one
+  newpage Two
+  A -> B : two
+  @enduml
+  -> canvas 91px x 203px
+  head0 x=10 y=10 w=22.946 h=33.068
+```
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg (page 2 of) p13.puml   # 1.2026.8 / 149874a, through heavyslot, exit 0
+  -> canvas 91px x 245px
+  head0 x=10 y=50.068 w=22.946 h=33.068
+  title   x=30.342    y=29.966     14 B  tl=28.57     fill=#000     'Two'
+```
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg p14.puml   # 1.2026.8 / 149874a, through heavyslot, exit 0
+  @startuml
+  A -> B : one
+  @newpage Two
+  A -> B : two
+  @enduml
+  -> canvas 91px x 149px
+  head0 x=10 y=10 w=22.946 h=33.068
+```
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg (page 2 of) p14.puml   # 1.2026.8 / 149874a, through heavyslot, exit 0
+  -> canvas 91px x 191px
+  head0 x=10 y=50.068 w=22.946 h=33.068
+  title   x=30.342    y=29.966     14 B  tl=28.57     fill=#000     'Two'
+```
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg p15.puml   # 1.2026.8 / 149874a, through heavyslot, exit 0
+  @startuml
+  A -> B : one
+  newpage Two
+  A -> B : a much longer message than the title
+  newpage W
+  @enduml
+  -> canvas 296px x 149px
+  head0 x=10 y=10 w=22.946 h=33.068
+```
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg (page 2 of) p15.puml   # 1.2026.8 / 149874a, through heavyslot, exit 0
+  -> canvas 296px x 202px
+  head0 x=10 y=50.068 w=22.946 h=33.068
+  title   x=132.769   y=29.966     14 B  tl=28.57     fill=#000     'Two'
+```
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg (page 3 of) p15.puml   # 1.2026.8 / 149874a, through heavyslot, exit 0
+  -> canvas 296px x 160px
+  head0 x=10 y=50.068 w=22.946 h=33.068
+  title   x=140.325   y=29.966     14 B  tl=-         fill=#000     'W'
+```
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg p16.puml   # 1.2026.8 / 149874a, through heavyslot, exit 0
+  @startuml
+  A -> B : one
+  newpage    Two   
+  A -> B : two
+  @enduml
+  -> canvas 91px x 149px
+  head0 x=10 y=10 w=22.946 h=33.068
+```
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg (page 2 of) p16.puml   # 1.2026.8 / 149874a, through heavyslot, exit 0
+  -> canvas 91px x 191px
+  head0 x=10 y=50.068 w=22.946 h=33.068
+  title   x=30.342    y=29.966     14 B  tl=28.57     fill=#000     'Two'
+```
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg p17.puml   # 1.2026.8 / 149874a, through heavyslot, exit 0
+  @startuml
+  A -> B : one
+  newpage a\n\nb
+  A -> B : two
+  @enduml
+  -> canvas 91px x 149px
+  head0 x=10 y=10 w=22.946 h=33.068
+```
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg (page 2 of) p17.puml   # 1.2026.8 / 149874a, through heavyslot, exit 0
+  -> canvas 91px x 230px
+  head0 x=10 y=88.204 w=22.946 h=33.068
+  title   x=40.481    y=29.966     14 B  tl=-         fill=#000     'a'
+  title   x=42.807    y=49.034     14 B  tl=-         fill=#000     '\xa0'
+  title   x=40.103    y=68.102     14 B  tl=-         fill=#000     'b'
+```
 
 ## Where burl differs
 

@@ -45,10 +45,6 @@ describe "refused permanently (Paul, 2026-10-12)" do
     layout_refusal("A -> D : y\ndestroy D\nD --> D ++", "an activation after a destroy")
   end
 
-  it "Q59: keeps refusing a newpage title" do
-    layout_refusal("A -> B : x\nnewpage Second Page\nA -> B : y", "a newpage title")
-  end
-
   it "Q63: refuses in text art a group edge tied between members with different margins" do
     Dir.glob((Path[__DIR__] / "txt" / "unreproducible" / "*.puml").to_s).should_not be_empty
     Dir.glob((Path[__DIR__] / "txt" / "unreproducible" / "*.puml").to_s).each do |puml|
