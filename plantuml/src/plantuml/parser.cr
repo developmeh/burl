@@ -73,6 +73,13 @@ module PlantUML
       s.lstrip { |c| JAVA_SPACE.includes?(c) }.rstrip { |c| c.ord <= 0x20 }
     end
 
+    # A trimmed text, or nil when it is empty. Crystal's `presence` also
+    # drops a text made only of Unicode spaces, and the oracle draws one:
+    # `A -> B : <U+3000>` is labelled U+3000 in 1.2026.8.
+    private def nonempty(s : String?) : String?
+      s.nil? || s.empty? ? nil : s
+    end
+
     # U+000B on a line with no other whitespace (03 T166). `[%s]` takes it,
     # but the oracle tries a command whose pattern has a bare `[%s]+`
     # between its words only on a line holding a space, a tab, CR, LF, FF

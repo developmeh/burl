@@ -271,9 +271,13 @@ module PlantUML
     # took every Unicode space until lane-puml-parse2). A final U+0085,
     # U+2028 or U+2029 goes too: Java's `$` matches before it, so no
     # command sees it (T162; one anywhere else is area 03's
-    # `java_line_break?`, which reads the raw line).
+    # `java_line_break?`, which reads the raw line). Only that one
+    # character goes, after the trim: a space before it stays for the
+    # pattern, so `alt <U+0085>` matches an empty comment and 1.2026.8
+    # draws its guard as `[]`.
     private def command_trim(text : String) : String
-      text.lstrip { |c| c.ord <= 0x20 }.rstrip { |c| c.ord <= 0x20 || c.in?('\u{85}', '\u{2028}', '\u{2029}') }
+      text = text.lstrip { |c| c.ord <= 0x20 }.rstrip { |c| c.ord <= 0x20 }
+      text.ends_with?('\u{85}') || text.ends_with?('\u{2028}') || text.ends_with?('\u{2029}') ? text.rchop : text
     end
 
     # `StringUtils.endsWithBackslash`, on the line as written: a space or

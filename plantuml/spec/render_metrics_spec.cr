@@ -88,7 +88,62 @@ describe PlantUML::Render::TableMeasure do
     (44.0679 + 8 + m.line_height(13.0) + 6).should be_close(75.7739, 0.0001)
   end
 
-  it "refuses a codepoint Noto Sans does not carry, rather than guess at the fallback" do
-    expect_raises(PlantUML::Render::Unmeasurable, /U\+4E2D/) { m.width("中", 13.0) }
+  # The oracle draws a glyph Noto Sans lacks from Noto Sans CJK KR or Noto
+  # Emoji, and the shard measures it there (Paul, 2026-11-06, plan 318
+  # REVIEW 1185: "bring in the missing glyphs"). Every number here is
+  # 1.2026.8's `textLength` at 13 pt, through the oracle's fonts (note 1183).
+  it "measures a glyph Noto Sans lacks in the face the oracle draws it from" do
+    {
+      "中文"     => 26.0,   # CJK at 1 em
+      "한국어"    => 35.88,  # Hangul at 0.92 em
+      "😀"      => 16.504, # Noto Emoji, 2600 of 2048 units
+      "😀😀"     => 33.008,
+      "a😀b"    => 31.792, # the laid-out run is still the sum
+      "a　b"    => 28.288, # U+3000 in CJK, between Noto Sans letters
+      "┌─┐"    => 39.0,   # box drawing is CJK's, not Hack's
+      "ＡＢＣ１２３" => 78.0,
+    }.each do |text, want|
+      {text, m.width(text, 13.0).round(3)}.should eq({text, want})
+    end
+  end
+
+  it "adds bold's size/32 only for a face Java emboldens, not CJK's own bold file" do
+    {
+      "中文"   => 26.0,   # Noto Sans CJK KR Bold, drawn as it is
+      "ab中文" => 42.101, # bold `ab` 16.101, then 26
+      "😀"    => 16.91,  # Noto Emoji has no bold: 16.504 + 0.40625
+    }.each do |text, want|
+      {text, m.width(text, 13.0, bold: true).round(3)}.should eq({text, want})
+    end
+    {"中文" => 26.0, "😀" => 16.504}.each do |text, want|
+      {text, m.width(text, 13.0, italic: true).round(3)}.should eq({text, want})
+    end
+  end
+
+  it "refuses a glyph no measured face draws, and monospace, rather than guess" do
+    {
+      " "         => /U\+1680/,  # no face has it
+      "क"         => /U\+0915/,  # Devanagari's face, not measured
+      "\u{1F44D}" => /U\+1F44D/, # an emoji Noto Sans Symbols 2 draws
+      "\u{20000}" => /U\+20000/, # CJK Extension B: no face here has it
+    }.each do |text, name|
+      expect_raises(PlantUML::Render::Unmeasurable, name) { m.width(text, 13.0) }
+    end
+    expect_raises(PlantUML::Render::Unmeasurable, /U\+4E2D/) { m.width("中", 13.0, mono: true) }
+  end
+
+  # 1.2026.8 draws these narrower than the sum: Noto Emoji joins a
+  # regional indicator pair into one flag and a skin-tone modifier into
+  # the emoji before it (`\u{1F44B}\u{1F3FD}` 16.504, a flag 16.504). A
+  # run Java shapes (a ZWJ, a combining mark) is beyond the table too.
+  it "refuses a run where Noto Emoji joins glyphs, or that Java shapes" do
+    {
+      "\u{1F44B}\u{1F3FD}"  => /may join U\+1F3FD/,
+      "\u{1F1F0}\u{1F1F7}"  => /may join U\+1F1F0/,
+      "\u{1F600}‍\u{1F600}" => /a run Java shapes, beside U\+1F600 from Noto Emoji Regular/,
+      "中́"                  => /a run Java shapes, beside U\+4E2D from Noto Sans CJK KR/,
+    }.each do |text, name|
+      expect_raises(PlantUML::Render::Unmeasurable, name) { m.width(text, 13.0) }
+    end
   end
 end

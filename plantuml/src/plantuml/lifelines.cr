@@ -102,7 +102,7 @@ module PlantUML
       elsif m = LIFELINE_RETURN.match(text)
         return if java_line_break?(raw, number, "a return")
         return if no_such_colour?([m["color"]?], raw, number)
-        @elements << Return.new(number, raw, text_trim(m["label"]).presence,
+        @elements << Return.new(number, raw, nonempty(text_trim(m["label"])),
           m["color"]?, !m["par"]?.nil?)
       elsif m = /\Aautoactivate[ \t\n\x0B\f\r\x{00A0}]+(on|off)\z/i.match(text)
         @elements << Autoactivate.new(number, raw, m[1].downcase == "on")

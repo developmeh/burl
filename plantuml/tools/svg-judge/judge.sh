@@ -76,7 +76,10 @@ if [ -z "${ORACLE_FONTS:-}" ]; then
   ORACLE_FONTS=$(nix build --no-link --print-out-paths "$here/../../..#plantuml-oracle-fonts") || { echo "judge.sh: cannot build the oracle's fonts" >&2; exit 1; }
 fi
 export FONTCONFIG_FILE=$ORACLE_FONTS
-# Through the environment, so JAVA's arguments stay `-jar JAR ...`.
+# Through the environment, so JAVA's arguments stay `-jar JAR ...`. The
+# other two option variables are cleared first: `_JAVA_OPTIONS` outranks
+# this one and could set user.home or user.language back.
+unset _JAVA_OPTIONS JDK_JAVA_OPTIONS
 export JAVA_TOOL_OPTIONS="-Duser.home=$o/home"
 # For the composite check and every batch alike, so the check sees the
 # environment the pages are drawn in.

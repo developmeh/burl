@@ -18,25 +18,47 @@
 # A variable font's `hmtx` is its default instance, which is what the
 # oracle measures with (its bold is synthetic: see `metrics.cr`).
 
-# A TrueType file, read just far enough for metrics.
+# A TrueType or OpenType (CFF) font, read just far enough for metrics. A
+# CFF font keeps its advances in `hmtx` as TrueType does, so nothing here
+# reads outlines of either kind.
 class TTF
   getter upem : Int32 = 0
   getter ascent : Int32 = 0
   getter descent : Int32 = 0
   getter version : String = ""
   getter family : String = ""
+  getter full_name : String = ""
   @tables = {} of String => {Int32, Int32}
   @advances = [] of Int32
 
-  def initialize(@bytes : Bytes)
-    count = u16(4)
+  # `base` is where the font's table directory starts: 0 in a single font,
+  # the face's offset in a collection. Table offsets are from the file's
+  # start either way.
+  def initialize(@bytes : Bytes, base : Int32 = 0)
+    count = u16(base + 4)
     count.times do |i|
-      rec = 12 + 16 * i
+      rec = base + 12 + 16 * i
       @tables[String.new(@bytes[rec, 4])] = {u32(rec + 8).to_i32, u32(rec + 12).to_i32}
     end
     read_head
     read_hhea_hmtx
     read_name
+  end
+
+  # The face named `full_name` (name record 4, the name Java reports for a
+  # composite's slot) in a font collection (`.ttc`), or the font itself.
+  def self.face(bytes : Bytes, full_name : String) : TTF
+    if String.new(bytes[0, 4]) == "ttcf"
+      count = (bytes[8].to_i32 << 24) | (bytes[9].to_i32 << 16) | (bytes[10].to_i32 << 8) | bytes[11].to_i32
+      faces = (0...count).map do |i|
+        at = 12 + 4 * i
+        TTF.new(bytes, (bytes[at].to_i32 << 24) | (bytes[at + 1].to_i32 << 16) | (bytes[at + 2].to_i32 << 8) | bytes[at + 3].to_i32)
+      end
+      faces.find(&.full_name.==(full_name)) || raise "no face #{full_name.inspect} in the collection (#{faces.map(&.full_name).join(", ")})"
+    else
+      font = TTF.new(bytes)
+      font.full_name == full_name ? font : raise "the font is #{font.full_name.inspect}, not #{full_name.inspect}"
+    end
   end
 
   private def u16(at : Int32) : Int32
@@ -73,18 +95,20 @@ class TTF
     @advances[glyph]? || @advances.last
   end
 
-  # Name records 1 (family) and 5 (version), from the Windows Unicode
-  # platform, which every font here carries.
+  # Name records 1 (family), 4 (full name) and 5 (version), from the
+  # Windows Unicode platform in US English, which every font here carries.
+  # Noto Sans CJK also names itself in Japanese, Korean and Chinese.
   private def read_name : Nil
     name = table("name")
     count = u16(name + 2)
     strings = name + u16(name + 4)
     count.times do |i|
       rec = name + 6 + 12 * i
-      next unless u16(rec) == 3 && u16(rec + 2) == 1
+      next unless u16(rec) == 3 && u16(rec + 2) == 1 && u16(rec + 4) == 0x409
       text = String.new(@bytes[strings + u16(rec + 10), u16(rec + 8)], "UTF-16BE")
       case u16(rec + 6)
       when 1 then @family = text
+      when 4 then @full_name = text
       when 5 then @version = text
       end
     end
@@ -179,6 +203,85 @@ HEADER = <<-HEAD
   # then each one's advance in font units.
   module PlantUML::Render
   HEAD
+
+# `--fallback DUMP CJK-Regular.ttc CJK-Bold.ttc NotoEmoji.ttf` writes
+# `font_tables_fallback.cr`: for each glyph Noto Sans lacks that the oracle
+# draws from Noto Sans CJK KR or Noto Emoji (plan 318, note 1183), the
+# face and its advance. DUMP is `tools/oracle-composite/Fallback.java`'s
+# output, read off the oracle's JVM, because fontconfig's order decides
+# the face and the fonts' cmaps alone cannot. A glyph the oracle draws
+# from any other face is left out, so the measure keeps refusing it.
+#
+# Italic falls back exactly as plain does, and bold italic as bold, so the
+# table holds `plain` and `bold` only; a dump where that stops being true
+# is refused rather than written. Runs of codepoints with one face and
+# one advance are written `first-last=advance` (or `cp=advance`), twelve
+# to a line, which keeps the 45,000 codepoints under burl-shape's limit.
+FALLBACK_FACES = ["Noto Sans CJK KR", "Noto Sans CJK KR Bold", "Noto Emoji Regular"]
+
+def fallback(dump : String, files : Array(String)) : String
+  faces = FALLBACK_FACES.zip(files).map { |name, path| TTF.face(File.read(path).to_slice, name) }
+  cmaps = faces.map(&.cmap)
+  styles = Hash(String, Hash(Int32, Int32)).new { |h, k| h[k] = {} of Int32 => Int32 }
+  File.each_line(dump) do |line|
+    style, cp, face = line.split(' ', 3)
+    next unless i = FALLBACK_FACES.index(face)
+    styles[style][cp.to_i(16)] = i
+  end
+  {"italic" => "plain", "bold-italic" => "bold"}.each do |s, like|
+    abort "#{s} falls back unlike #{like}; the table holds #{like} only" unless styles[s] == styles[like]
+  end
+  String.build do |io|
+    faces.each do |f|
+      io << "  # #{f.full_name}, #{f.version}: #{f.upem} units per em.\n"
+    end
+    io << "  FALLBACK = FallbackTable.new([\n"
+    faces.each do |f|
+      io << "    FallbackFace.new(#{f.full_name.inspect}, #{f.upem}, real_bold: #{f.full_name.ends_with?(" Bold")}),\n"
+    end
+    io << "  ], <<-TABLE)\n"
+    {"plain", "bold"}.each do |style|
+      map = styles[style]
+      faces.each_index do |i|
+        cps = map.select { |_, f| f == i }.keys.sort
+        next if cps.empty?
+        advs = cps.map { |c| faces[i].advance(cmaps[i][c]? || abort "#{FALLBACK_FACES[i]} has no glyph for U+#{c.to_s(16)}") }
+        tokens = [] of String
+        j = 0
+        while j < cps.size
+          k = j
+          while k + 1 < cps.size && cps[k + 1] == cps[k] + 1 && advs[k + 1] == advs[j]
+            k += 1
+          end
+          tokens << (k == j ? "#{cps[j].to_s(16)}=#{advs[j]}" : "#{cps[j].to_s(16)}-#{cps[k].to_s(16)}=#{advs[j]}")
+          j = k + 1
+        end
+        tokens.each_slice(12) { |s| io << "    " << style << ' ' << i << ' ' << s.join(' ') << '\n' }
+      end
+    end
+    io << "    TABLE\n"
+  end
+end
+
+FALLBACK_HEADER = <<-HEAD
+  # GENERATED by tools/font_metrics.cr --fallback from the oracle's own JVM
+  # (tools/oracle-composite/Fallback.java) and the faces' files. Do not edit:
+  # plantumlChecks.plantuml-oracle-composite regenerates it and fails on any
+  # difference.
+  #
+  # Each table line is a style (plain, bold), a face's index in the list
+  # below, and runs of codepoints with that face and one advance, in that
+  # face's units: `first-last=advance` or `codepoint=advance`, codepoints
+  # in hex and advances in decimal.
+  module PlantUML::Render
+  HEAD
+
+if ARGV.size == 5 && ARGV[0] == "--fallback"
+  puts FALLBACK_HEADER
+  puts fallback(ARGV[1], ARGV[2..])
+  puts "end"
+  exit
+end
 
 # The italic face is a file of its own, `font_tables_italic.cr`, so that
 # neither generated file passes burl-shape's 500-line limit.
