@@ -46,7 +46,19 @@ module PlantUML::Render
       raw = ActivationFold.fold(els).events
       at = raw.find { |e| e.raised == c.raised && e.participant == c.participant && e.action.deactivate? }.try(&.attached_to)
       return nil unless at
-      p = c.participant
+      stair_hold(ctx, raw, at, c.participant, c.raised) { refuse_close(els, c) }
+    end
+
+    # The element whose step the participant's last life event raised at
+    # `upto` takes, walking `getStairs` (`:276-334 @ 149874a`) from the
+    # message at `at` it is attached to; nil when it takes its own tile.
+    # `held_close` (a close after a gap or a ref, T186) and `noted_open` (an
+    # activate after a note, T187) both read their step off this one walk.
+    # A line it does not model, or a life event it cannot place, yields to
+    # the caller's refusal.
+    def self.stair_hold(ctx : Context, raw : Array(ActivationFold::Event), at : Int32, p : String,
+                        upto : Int32, & : -> NoReturn) : Int32?
+      els = ctx.diagram.elements
       m = els[at].as?(Message)
       position = m && (m.from == p || m.to == p) ? at : nil
       last = at.as(Int32?)
@@ -55,7 +67,7 @@ module PlantUML::Render
       unsure = m.nil?
       seen_act = seen_deact = false
       held = nil.as(Int32?)
-      (at + 1..c.raised).each do |j|
+      (at + 1..upto).each do |j|
         case el = els[j]
         when ParticipantDecl, Skinparam, Autonumber, Autoactivate, Pragma, Scale
           next
@@ -63,7 +75,7 @@ module PlantUML::Render
           position = nil
           unsure = false
         when Note
-          refuse_close(els, c) if el.parallel?
+          yield if el.parallel?
           kind = note_event(els, j)
           next if kind.nil?
           position = nil
@@ -72,7 +84,7 @@ module PlantUML::Render
           last = nil
           seen_act = seen_deact = false
         when Message
-          refuse_close(els, c) if el.parallel?
+          yield if el.parallel?
           unsure = false
           position = el.from == p || el.to == p ? j : nil
           last = j
@@ -80,7 +92,7 @@ module PlantUML::Render
         when Lifeline, BareDeactivate
           raw.each do |e|
             next unless e.raised == j && e.participant == p
-            refuse_close(els, c) if e.action.destroy? || unsure
+            yield if e.action.destroy? || unsure
             if position.nil? || last.nil?
               position, held = j, nil
               next
@@ -95,10 +107,63 @@ module PlantUML::Render
             seen_deact ||= e.action.deactivate?
           end
         else
-          refuse_close(els, c)
+          yield
         end
       end
       held
+    end
+
+    # The element whose step opens bar `b`, when an `activate` line opens it
+    # after a note, on a message that already activates the participant
+    # before that note (08 A12a, T187); nil otherwise. A note ends the
+    # message's run in `getStairs`, so the line steps at its own tile, below
+    # the note. The message's step counts the line all the same (`nextLife`
+    # passes notes), and `drawOneLevel` opens a level only at a step of
+    # exactly that indent, so nothing at the message opens this bar. When
+    # nothing activates the participant before the note, the message's step
+    # opens the top level itself. One `activate` after the note then keeps
+    # its bar at the message (A12a). With two or more, the jar also draws
+    # that level from the message to the note's bottom, which
+    # `ActivationChecks` refuses (`noted_phantom?`).
+    def self.noted_open(ctx : Context, b : ActivationFold::Bar) : Int32?
+      o = b.opening
+      els = ctx.diagram.elements
+      at = o.attached_to
+      return nil unless at && o.action.activate? && els[o.raised].is_a?(Lifeline)
+      first = first_note(els, at, o.raised) || return nil
+      return nil if activates_on(ctx, o.participant, at).none? { |e| e.raised < first }
+      raw = ActivationFold.fold(els).events
+      stair_hold(ctx, raw, at, o.participant, o.raised) {
+        raise Refused.new("an activate after a note, past a line the walk to its step does not read", els[o.raised].line_number)
+      } || o.raised
+    end
+
+    # Whether `activate` line `e` follows a note on a message that activates
+    # its participant only after that note, twice or more. The jar then
+    # draws the top level from the message to the note's bottom, a piece no
+    # bar of the fold owns (probes p05, p06, p20; pop25013's g484), so it is
+    # refused by name.
+    def self.noted_phantom?(ctx : Context, e : ActivationFold::Event) : Bool
+      at = e.attached_to || return false
+      first = first_note(ctx.diagram.elements, at, e.raised) || return false
+      ons = activates_on(ctx, e.participant, at)
+      ons.none? { |x| x.raised < first } && ons.size >= 2
+    end
+
+    # The first note between the message at `at` and element `upto` that
+    # `getStairs` sees as a `Note` (`note_event`), if any.
+    private def self.first_note(els : Array(Element), at : Int32, upto : Int32) : Int32?
+      (at + 1...upto).find { |j| els[j].is_a?(Note) && note_event(els, j) == :note }
+    end
+
+    # Whether a note `getStairs` sees as a `/` row (`note_event`) lies
+    # between the message at `at` and element `upto`.
+    def self.row_between?(els : Array(Element), at : Int32, upto : Int32) : Bool
+      (at + 1...upto).any? { |j| els[j].is_a?(Note) && note_event(els, j) == :row }
+    end
+
+    private def self.activates_on(ctx : Context, p : String, at : Int32) : Array(ActivationFold::Event)
+      ctx.activation.events.select { |e| e.participant == p && e.attached_to == at && e.action.activate? }
     end
 
     # Whether a `destroy` of the bar's participant follows its detached
