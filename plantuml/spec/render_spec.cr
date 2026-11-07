@@ -1521,6 +1521,37 @@ describe "dividers as 1.2026.8 sizes them (T142)" do
   end
 end
 
+# A control character after a divider's label widens the box by Noto
+# Sans's glyph 0, emboldened, and is not drawn (plan 318, BUG SVGDIVTRIM,
+# 2026-11-07). No face in 1.2026.8's composite maps VT, FF or U+0001 to
+# U+001F. The shard trimmed them all and drew `==d<VT>==` 22.401 wide,
+# where the jar draws 30.608. U+0000 is the control: Noto Sans maps it
+# to an advance of 0, which bold does not widen, so it stays 22.401.
+# Each fixture is the jar's own SVG, recorded that day.
+describe "a control after a divider's label (SVGDIVTRIM)" do
+  {
+    "divider-trailing-vt"     => "==d\v==",
+    "divider-trailing-ff"     => "==d\f==",
+    "divider-trailing-01"     => "==d\u0001==",
+    "divider-trailing-1c"     => "==d\u001C==",
+    "divider-trailing-1d"     => "==d\u001D==",
+    "divider-trailing-1e"     => "==d\u001E==",
+    "divider-trailing-1f"     => "==d\u001F==",
+    "divider-trailing-two-vt" => "==d\v\v==",
+    "divider-spaced-vt"       => "== d\v ==",
+    "divider-spaced-1f"       => "== d\u001F ==",
+    "divider-both-ff"         => "==\fd\f==",
+    "divider-space-then-vt"   => "== d \v==",
+    "divider-vt-space-vt"     => "== d\v \v ==",
+    "divider-trailing-nul"    => "==d\u0000==",
+  }.each do |file, line|
+    it "draws #{line.inspect} as 1.2026.8 does (#{file})" do
+      svg = PlantUML::Render::Svg.render(PlantUML::Render::Layout.compute(PlantUML.parse("@startuml\n!pragma teoz true\nA -> B : m1\n#{line}\nA -> B : m3\n@enduml\n")))
+      SvgGeometry.difference(File.read(Path[__DIR__, "fixtures", "render", "o8", "#{file}.svg"]), svg).should be_nil
+    end
+  end
+end
+
 # A tab after a divider's label is refused by name (08 T142, 2026-10-16,
 # plan 318, lane-puml-dividertab): 1.2026.8 expands it to a tab stop that
 # is not measured (75.04 for `== sect<TAB>==` where the shard drew 74.117).
