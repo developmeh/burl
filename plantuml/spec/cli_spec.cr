@@ -357,4 +357,65 @@ describe "the plantuml command line (slice 7)" do
       end
     end
   end
+
+  # Every refusal exits 200 and draws the refusal picture, in pipe and in
+  # file mode, whichever part of the shard refuses (Paul, 2026-10-04: "An
+  # error SVG + exit 200"). The parser, the layout, text art and the PDF
+  # are asserted above; these are the arms that reach the CLI another way.
+  # Each example also checks the reason, so a source that stopped reaching
+  # its arm fails here instead of passing through another one. The tools
+  # that count the drawn share read the exit status alone
+  # (`drawn_share_spec.cr`, `tools/svg-judge/judge.sh`, `control.sh`).
+  describe "exit 200 for every refusal" do
+    {
+      "a preprocessor form outside the subset" => {
+        "@startuml\n!include nothere.puml\nA -> B : one\n@enduml\n",
+        "not in burl's preprocessor subset: an !include of a local file where no files can be read",
+      },
+      "an activation error the oracle refuses" => {
+        "@startuml\nparticipant A\nparticipant B\ncreate C\nA -> B : one\n@enduml\n",
+        "not sequence-diagram syntax: create (the reference implementation refuses the diagram here: ",
+      },
+      "text the width table cannot size" => {
+        "@startuml\nA -> B : 日\n@enduml\n",
+        "not laid out yet: text the measure cannot size: ",
+      },
+    }.each do |arm, (src, reason)|
+      it "exits 200 for #{arm}, piped and as a file" do
+        r = CLISpec.run(["-tsvg", "-pipe"], src)
+        {r.rc, r.stdout.includes?(%(data-diagram-type="REFUSED")), r.stderr.lines[2]?.try(&.starts_with?(reason))}.should eq({200, true, true})
+        CLISpec.in_dir({"r.puml" => src}) do |dir|
+          {CLISpec.run(["-tsvg", File.join(dir, "r.puml")]).rc, File.read(File.join(dir, "r.svg")).includes?(%(data-diagram-type="REFUSED"))}.should eq({200, true})
+        end
+      end
+    end
+
+    # A zero-width joiner after a combining mark lays out and draws in SVG,
+    # but the PNG and PDF writers cannot shape the run: their own refusal,
+    # raised after the layout, is the arm (12 of burl-3a's 25,013 sources,
+    # measured 2026-11-06 at ecbcbf2a). The SVG drawing is what shows the
+    # source still reaches that arm.
+    it "exits 200 when the PNG or the PDF cannot draw what the layout drew, piped and as a file" do
+      src = "@startuml\nA -> B : á‍b\n@enduml\n"
+      CLISpec.run(["-tsvg", "-pipe"], src).rc.should eq(0)
+      {"png" => "PNG", "pdf" => "PDF"}.each do |format, name|
+        r = CLISpec.run(["-t#{format}", "-pipe"], src)
+        {format, r.rc, r.stderr.lines[2]?}.should eq({format, 200, "not drawn in #{name} yet: a default-ignorable codepoint, U+200D, in a run Java shapes"})
+        CLISpec.in_dir({"r.puml" => src}) do |dir|
+          {format, CLISpec.run(["-t#{format}", File.join(dir, "r.puml")]).rc, File.exists?(File.join(dir, "r.#{format}"))}.should eq({format, 200, true})
+        end
+      end
+    end
+
+    # The absence control: a diagram that draws exits 0 in both modes, with
+    # no refusal picture, so a CLI that answered 200 for everything fails.
+    it "exits 0 for a diagram it draws, piped and as a file" do
+      src = "@startuml\nA -> B : one\n@enduml\n"
+      r = CLISpec.run(["-tsvg", "-pipe"], src)
+      {r.rc, r.stdout.includes?("<svg"), r.stdout.includes?("REFUSED"), r.stderr}.should eq({0, true, false, ""})
+      CLISpec.in_dir({"d.puml" => src}) do |dir|
+        {CLISpec.run(["-tsvg", File.join(dir, "d.puml")]).rc, File.read(File.join(dir, "d.svg")).includes?("REFUSED")}.should eq({0, false})
+      end
+    end
+  end
 end
