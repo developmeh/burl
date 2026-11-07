@@ -335,9 +335,12 @@ module PlantUML::Render
     end
 
     # The bars open on X at this note (04's depth fold): A12 puts a note
-    # right of X clear of the innermost one (T34).
+    # right of X clear of the innermost one (T34). An `activate X` written
+    # after the note but attached to the message before it opens its bar
+    # above the note, so it counts too (A12a, T187).
     private def depth(ctx : Context, c : Column) : Int32
-      ActivationFold.fold(ctx.diagram.elements).depth(c.participant.id, index)
+      fold = ActivationFold.fold(ctx.diagram.elements)
+      fold.depth(c.participant.id, index) + activates_after(ctx, fold, c.participant.id)
     end
 
     # The note's x extent, for the canvas and for a group's frame. A note
@@ -615,9 +618,11 @@ module PlantUML::Render
       next ParallelRow.join(ctx, tile, note.line_number) if note.parallel?
       case last
       when NotesRow
+        NoteTile.check_after_row(ctx, index)
         last.join(ctx, tile, note.line_number)
         next nil
       when NoteTile
+        NoteTile.check_after_row(ctx, index)
         NotesRow.new(last).join(ctx, tile, note.line_number).tap { |r| ctx.replace_last(r) }
         next nil
       when ParallelRow
@@ -625,6 +630,7 @@ module PlantUML::Render
         # merged `Notes` is never parallel: the two leave the row and are
         # the next one (`SequenceDiagram.addNote`; `Notes#isParallel`).
         if (prev = last.children.last).is_a?(NoteTile)
+          NoteTile.check_after_row(ctx, index)
           last.children.pop
           ctx.replace_last(last.children.first) if last.children.size == 1
           next NotesRow.new(prev).join(ctx, tile, note.line_number)
