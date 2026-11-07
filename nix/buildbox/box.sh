@@ -2,12 +2,18 @@
 # Drives the remote builder (plan 281, BUILDBOX). `just box <action>`
 # runs this inside `nix develop .#buildbox`, which carries aws and tofu.
 #
-#   up            create the builder, trust its host key, and point the
-#                 `buildbox` SSH alias at its address
-#   down          destroy it, disk included, and remove the alias
-#   status        whether it is up, its address, and its disk
-#   plan          show what `up` would change, and apply nothing
-#   builder-line  the NixOS lines that send this machine's builds to it
+#   up [type...]    create the builder, trust its host key, and point the
+#                   `buildbox` SSH alias at its address
+#   down            destroy it, disk included, and remove the alias
+#   status          whether it is up, its address, and its disk
+#   plan [type...]  show what `up` would change, and apply nothing
+#   builder-line    the NixOS lines that send this machine's builds to it
+#
+# A type (`just box up r6i.4xlarge`, or several, tried in order) replaces
+# instance_types' default for this box, so the box can be sized for the
+# plans being checked (plan 281, BUILDBOX per-plan provisioning). With no
+# type, `up` and `plan` use the types the running box was made with, or
+# the default when none is up.
 set -euo pipefail
 
 cd "$(dirname "$0")"
@@ -17,6 +23,16 @@ export AWS_PROFILE=burl-buildbox AWS_REGION=us-east-2
 # drives the same box (main.tf says why).
 state_dir="$HOME/.local/state/burl-buildbox"
 tfvars="$state_dir/terraform.tfvars"
+# The types the box in the state was made with, one per line, written
+# only once a typed `up` has a box, and removed by `down`. Without it, a
+# plain `up` or `down` after a typed `up` would apply the default types to
+# the running fleet. That plans as an in-place update of
+# aws_ec2_fleet.builder[0] (measured, `plan r6i.2xlarge` against a box
+# made with the defaults); what such an update does to an instant
+# fleet's instance has not been measured.
+types_file="$state_dir/instance_types"
+types=()
+type_vars=()
 
 # Absolute paths throughout: root's nix-daemon reads the key, the
 # known_hosts and the address file, and `~` would name /root for it.
@@ -57,7 +73,31 @@ ssh_cidr() {
 apply() { # running, then any extra tofu arguments
   local running="$1"
   shift
-  tofu apply -input=false -auto-approve -var-file="$tfvars" -var "ssh_cidr=$(ssh_cidr)" -var "running=$running" "$@"
+  tofu apply -input=false -auto-approve -var-file="$tfvars" -var "ssh_cidr=$(ssh_cidr)" -var "running=$running" "${type_vars[@]}" "$@"
+}
+
+# The types this run uses: those given, else the running box's, else
+# none (instance_types' default), and says which. Sets types to the list,
+# a repeat dropped and the order kept, and type_vars to the -var for tofu.
+use_types() {
+  local t list=() from="given"
+  if [ "$#" -eq 0 ] && [ -s "$types_file" ]; then
+    mapfile -t list <"$types_file"
+    from="the running box's, from $types_file"
+  else
+    list=("$@")
+  fi
+  if [ "${#list[@]}" -eq 0 ]; then
+    echo "box: instance types: instance_types' default (variables.tf)"
+    return 0
+  fi
+  types=()
+  for t in "${list[@]}"; do
+    [[ $t =~ ^[a-z][a-z0-9-]*\.[a-z0-9]+$ ]] || die "not an instance type: '$t' (e.g. r6i.4xlarge)"
+    [[ " ${types[*]} " == *" $t "* ]] || types+=("$t")
+  done
+  echo "box: instance types: ${types[*]} ($from)"
+  type_vars=(-var "instance_types=[$(printf '"%s",' "${types[@]}" | sed 's/,$//')]")
 }
 
 # Why the fleet launched nothing, from its own error list: an instant
@@ -176,8 +216,21 @@ ssh_builder() {
 
 case "${1:-}" in
   up)
+    shift
     init
+    use_types "$@"
+    # Different types on a running box plan as an in-place update of its
+    # fleet, whose effect on the instance is unmeasured; it could be
+    # mid-check, so this is refused.
+    if [ "$#" -gt 0 ] && instance_id >/dev/null; then
+      have=""
+      if [ -s "$types_file" ]; then have="$(tr '\n' ' ' <"$types_file" | sed 's/ $//')"; fi
+      [ "${types[*]}" = "$have" ] || die "the box is up as ${have:-the default types}; \`just box down\` first, or \`just box up\` with no type to keep it"
+    fi
     apply_up
+    # Only now: a typed `up` that made no box must leave nothing that a
+    # later plain `up` or `plan` would take for the running box's types.
+    if [ "$#" -gt 0 ]; then printf '%s\n' "${types[@]}" >"$types_file"; fi
     id="$(instance_id)" || die "apply finished but the state names no instance"
     addr="$(describe "$id" PublicIpAddress)"
     [ "$addr" != None ] || die "the instance has no public address"
@@ -203,8 +256,9 @@ case "${1:-}" in
     ;;
   down)
     init
+    use_types
     apply false
-    rm -f "$alias_file" "$known_hosts" "$addr_file"
+    rm -f "$alias_file" "$known_hosts" "$addr_file" "$types_file"
     echo "box destroyed; removed $alias_file, $known_hosts and $addr_file"
     ;;
   status)
@@ -214,8 +268,10 @@ case "${1:-}" in
     ssh_builder df -h /nix/store || true
     ;;
   plan)
+    shift
     init
-    tofu plan -input=false -var-file="$tfvars" -var "ssh_cidr=$(ssh_cidr)" -var "running=true"
+    use_types "$@"
+    tofu plan -input=false -var-file="$tfvars" -var "ssh_cidr=$(ssh_cidr)" -var "running=true" "${type_vars[@]}"
     ;;
   builder-line)
     init
@@ -253,6 +309,6 @@ nix.settings.builders-use-substitutes = true;
 EOF
     ;;
   *)
-    die "usage: just box up|down|status|plan|builder-line"
+    die "usage: just box up [type...]|down|status|plan [type...]|builder-line"
     ;;
 esac
