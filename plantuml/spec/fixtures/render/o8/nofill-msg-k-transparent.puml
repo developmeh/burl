@@ -1,0 +1,9 @@
+@startuml
+!pragma teoz true
+skinparam arrowFontColor transparent
+participant A
+participant B
+A -> B : hello world
+B --> A : back
+A -> A : self
+@enduml

@@ -1,0 +1,9 @@
+@startuml
+!pragma teoz true
+skinparam defaultFontColor transparent
+participant A
+A -> A : m
+legend
+the legend
+endlegend
+@enduml

@@ -1,0 +1,8 @@
+@startuml
+!pragma teoz true
+skinparam defaultFontColor #FF0000
+autonumber
+participant A
+A -> A : m
+A -> A : n
+@enduml

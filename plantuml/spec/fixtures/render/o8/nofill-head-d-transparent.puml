@@ -1,0 +1,9 @@
+@startuml
+!pragma teoz true
+skinparam defaultFontColor transparent
+participant Alpha
+actor Bob
+database Db
+Alpha -> Bob
+Bob -> Db
+@enduml

@@ -1,0 +1,9 @@
+@startuml
+!pragma teoz true
+skinparam defaultFontColor background
+participant A
+participant B
+A -> B : hello world
+B --> A : back
+A -> A : self
+@enduml
