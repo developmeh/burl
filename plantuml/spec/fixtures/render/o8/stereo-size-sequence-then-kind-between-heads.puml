@@ -1,0 +1,8 @@
+@startuml
+!pragma teoz true
+skinparam sequenceStereotypeFontSize 24
+participant X <<sx>>
+skinparam participantStereotypeFontSize 9
+participant Y <<sy>>
+X -> Y : m
+@enduml

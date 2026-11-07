@@ -1,0 +1,31 @@
+@startuml
+!pragma teoz true
+sprite $person #c4#c4_context:person
+sprite $person2 #c4#c4_context:person2
+sprite $robot #c4#c4_context:robot
+sprite $robot2 #c4#c4_context:robot2
+title T
+box "B" #LightBlue
+participant A
+end box
+actor U <<person>>
+autonumber
+A -> U : hello
+activate U
+note left of U : a note
+U --> A : back
+deactivate U
+alt yes
+  A -> A : self
+  hnote over A : h
+end
+== divider ==
+|||
+...
+rnote right of U : r
+A -> U : last
+return done
+legend right
+L
+endlegend
+@enduml

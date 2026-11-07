@@ -170,3 +170,15 @@ style	global
 titlefontcolor	global
 wrapmessagewidth	global
 wrapwidth	positional
+# A head's stereotype size: the last of its kind's key, this one and the
+# two font-size keys written before the head (07 T144; burl-support's o09
+# and o10, lane-puml-c4small's pos/ probes on plantuml.burl note 37).
+actorstereotypefontsize	positional
+boundarystereotypefontsize	positional
+collectionsstereotypefontsize	positional
+controlstereotypefontsize	positional
+databasestereotypefontsize	positional
+entitystereotypefontsize	positional
+participantstereotypefontsize	positional
+queuestereotypefontsize	positional
+sequencestereotypefontsize	positional

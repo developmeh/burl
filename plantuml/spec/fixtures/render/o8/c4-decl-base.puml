@@ -1,0 +1,28 @@
+@startuml
+!pragma teoz true
+
+title T
+box "B" #LightBlue
+participant A
+end box
+actor U <<person>>
+autonumber
+A -> U : hello
+activate U
+note left of U : a note
+U --> A : back
+deactivate U
+alt yes
+  A -> A : self
+  hnote over A : h
+end
+== divider ==
+|||
+...
+rnote right of U : r
+A -> U : last
+return done
+legend right
+L
+endlegend
+@enduml

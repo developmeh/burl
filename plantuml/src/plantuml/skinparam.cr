@@ -195,6 +195,31 @@ module PlantUML
     end
   end
 
+  # `sprite $name #c4#c4_context:<sprite>`, for the four sprites C4
+  # declares (`CommandSpriteStdlib`). A declaration alone draws nothing:
+  # the SVG is the same with it or without, wherever it is written (07
+  # T142). A use, `<$person>`, is still refused where it is written.
+  class SpriteDecl < Element
+    getter name : String
+
+    def initialize(@line_number, @source, @name)
+    end
+  end
+
+  # One of the two `<style>` blocks C4 writes, spelt as C4 spells them:
+  # `referenceHeader { fontcolor white }` and `sequenceDiagram { delay {
+  # FontColor #444444 } }`. `#selector` is `referenceHeader` or `delay`.
+  # Each colours one text and moves nothing (07 T143): the first a ref's
+  # header, the second a delay's text. A diagram without that text draws
+  # as if the block were not there, and the renderer refuses the block
+  # where that text exists.
+  class StyleBlock < Element
+    getter selector : String
+
+    def initialize(@line_number, @source, @selector)
+    end
+  end
+
   # The two `hide`s a sequence diagram accepts that change what is drawn,
   # as the source left them. Each `hide` or `show` of one sets it, and the
   # last line wins wherever it is written (formal-spec 02, transcripts 73
@@ -230,6 +255,14 @@ module PlantUML
     SKINPARAM_LINE = /\Askinparam(?:locked)?[ \t\n\x0B\f\r\x{00A0}]+(#{SKINPARAM_NAME})[ \t\n\x0B\f\r\x{00A0}]+([^{}]*)\z/i
     # The opening line of a block; the name is optional (T17, T18).
     SKINPARAM_OPEN = /\Askinparam[ \t\n\x0B\f\r\x{00A0}]*(?:[ \t\n\x0B\f\r\x{00A0}]+([\w.]*(?:<<.*>>)?[\w.]*))?[ \t\n\x0B\f\r\x{00A0}]*\{\z/i
+    # The sprites C4's stdlib files declare, as `SpriteDecl` reads them.
+    C4_SPRITE = /\A(?i:sprite)[ \t\n\x0B\f\r\x{00A0}]+\$([-\p{L}\p{N}_]+)[ \t\n\x0B\f\r\x{00A0}]*#c4#c4_context:(?:person2?|robot2?)\z/
+    # The bodies of the two `<style>` blocks C4 writes, each line trimmed,
+    # and the selector `StyleBlock` records for each.
+    C4_STYLES = {
+      ["referenceHeader {", "fontcolor white", "}"]                   => "referenceHeader",
+      ["sequenceDiagram {", "delay {", "FontColor #444444", "}", "}"] => "delay",
+    }
     # One line inside a block: `SkinLoader.p1`.
     SKINPARAM_BLOCK_LINE = /\A([\w.]*(?:<<.*>>)?[\w.]*)[ \t\n\x0B\f\r\x{00A0}]+(?:(\{)|(.*))\z/
     SCALE_FORMS          = [
@@ -267,6 +300,8 @@ module PlantUML
         unsupported(number, raw, "skinparam", Unsupported::Reason::OutOfScope, detail)
       when text.starts_with?('<') && (i = style(text, raw, number, lines, index))
         return i
+      when m = C4_SPRITE.match(text)
+        @elements << SpriteDecl.new(number, raw, m[1])
       when m = /\A(hide|show)?[ \t\n\x0B\f\r\x{00A0}]*footbox\z/i.match(text)
         if verb = m[1]?
           footbox_command(verb.downcase == "show")
@@ -374,7 +409,8 @@ module PlantUML
 
     # `<style> ... </style>`, recorded as one element holding the whole
     # block, and refused: a style block changes geometry (T82, T83) and
-    # burl does not read the style language. None of its lines is read as
+    # burl does not read the style language. C4's two blocks are the
+    # exception, recorded as a `StyleBlock`. None of its lines is read as
     # anything else -- its `participant {` is a selector, not a
     # declaration. A second `<style>` closes the block as `</style>`
     # does (T84). Returns nil when the line is not a `<style` form.
@@ -385,6 +421,12 @@ module PlantUML
           s = lines[j].strip
           break if s.starts_with?("@end")
           if s =~ /\A<\/?style>\z/i
+            # C4's two blocks, closed by `</style>`, are read; any other
+            # block is refused whole.
+            if s =~ /\A<\/style>\z/i && (selector = C4_STYLES[lines[index...j].map(&.strip)]?)
+              @elements << StyleBlock.new(number, ([raw] + lines[index..j]).join("\n"), selector)
+              return j + 1
+            end
             unsupported(number, ([raw] + lines[index..j]).join("\n"), "<style>",
               Unsupported::Reason::NotImplemented,
               "a <style> block changes geometry, and burl does not read the style language")

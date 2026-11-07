@@ -595,9 +595,18 @@ module PlantUML::Render
   # element of the diagram is one whose tile reads its size through
   # `Context#font_size` (or carries no text); any other element refuses
   # it by name. A tile kind joins with `FontSizes.honours(Klass)`.
+  #
+  # A head's stereotype line is sized by the last of four keys written
+  # before the head is declared: `<kind>StereotypeFontSize`,
+  # `sequenceStereotypeFontSize`, `<kind>FontSize` and `defaultFontSize`
+  # (07 T144, 1.2026.8, 2026-11-07). With none of them written it is
+  # drawn at 14. The two stereotype keys leave the name's size alone.
+  # `stereotype_size`, which reads them, is in `heads.cr`.
   module FontSizes
-    # The font-size keys drawn: one per head kind, the arrow's, the default.
-    KEYS = (ParticipantKind.values.map { |k| "#{k.to_s.downcase}fontsize" } + ["arrowfontsize", "defaultfontsize"]).to_set
+    # The font-size keys drawn: one per head kind and one per kind's
+    # stereotype, the sequence's stereotype, the arrow's, the default.
+    KEYS = (ParticipantKind.values.flat_map { |k| ["#{k.to_s.downcase}fontsize", "#{k.to_s.downcase}stereotypefontsize"] } +
+            ["sequencestereotypefontsize", "arrowfontsize", "defaultfontsize"]).to_set
 
     HONOURING = Set{"PlantUML::Message", "PlantUML::Autonumber", "PlantUML::GroupEnd", "PlantUML::Newpage",
                     "PlantUML::ParticipantDecl", "PlantUML::Pragma", "PlantUML::Skinparam"}

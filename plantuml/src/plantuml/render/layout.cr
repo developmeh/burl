@@ -507,10 +507,11 @@ module PlantUML::Render
     end
 
     # A head's lines, top first: its stereotype's, in italic, then its
-    # name (`Heads.texts`).
+    # name (`Heads.texts`). The stereotype's size is its own (07 T144).
     private def head_lines(p : Participant) : Array(Heads::Line)
       ps = name_size(p.kind)
-      lines = Heads.stereotype_lines(p, @d.hides.stereotype?).map { |s| Heads::Line.stereotype(s, ps, @measure) }
+      ss = FontSizes.stereotype_size(@d, p, PARTICIPANT_SIZE)
+      lines = Heads.stereotype_lines(p, @d.hides.stereotype?).map { |s| Heads::Line.stereotype(s, ss, @measure) }
       # A display's lines, or a name's `\n`s (11 G1): each read as creole,
       # headings and all; an empty line as one blank, drawn U+00A0.
       p.name.split(/\\n|\n/).each do |l|

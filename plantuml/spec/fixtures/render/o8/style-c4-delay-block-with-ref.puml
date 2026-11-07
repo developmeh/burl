@@ -1,0 +1,13 @@
+@startuml
+!pragma teoz true
+<style>
+sequenceDiagram {
+  delay {
+    FontColor #444444
+  }
+}
+</style>
+A -> B : x
+ref over A, B : r
+B -> A : y
+@enduml
