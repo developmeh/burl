@@ -737,7 +737,10 @@ module PlantUML::Render
     i = tile.index
     sender, target = tile.ends
     least = nil.as(Float64?)
-    base = tile.label_height(ctx) + MessageTile::TILE_EXTRA
+    # A slanted arrow's tile is both its drops taller (08 A5d), and `!!`
+    # cuts at that tile's bottom: `A ->(10) B !!` 10 lower, `A (10)<- B !!`
+    # 20 lower (T179 k01, k02; lane-puml-slantdeco, 2026-10-16).
+    base = tile.label_height(ctx) + MessageTile::TILE_EXTRA + tile.drops(ctx).sum
     if ActivationGeometry.creates?(ctx, tile, target)
       col = ctx.column(target)
       least = col.head_pref

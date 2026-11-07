@@ -170,12 +170,14 @@ module PlantUML::Render
 
     # Marks rotated by `theta` about (`cx`, `cy`), as `UPolygon.rotate` and
     # `ULine.rotate` turn a dressing about its origin, the tip: x' = x cos -
-    # y sin, y' = x sin + y cos, y pointing down. A level arrow's marks come
-    # back as they were.
+    # y sin, y' = x sin + y cos, y pointing down. A cross is not turned: its
+    # two strokes are drawn fixed at the dropped tip (`drawDressing1/2`, T179
+    # d04). A level arrow's marks come back as they were.
     private def self.rotated(marks : Array(Mark), cx : Float64, cy : Float64, theta : Float64) : Array(Mark)
       return marks if theta == 0.0
       c, s = Math.cos(theta), Math.sin(theta)
       marks.map do |mk|
+        next mk if mk.kind.cross?
         Mark.new(mk.kind, mk.points.map { |(px, py)| {cx + (px - cx) * c - (py - cy) * s, cy + (px - cx) * s + (py - cy) * c} })
       end
     end
