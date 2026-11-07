@@ -12,7 +12,8 @@ module PlantUML::Render
     # and in either direction, 2026-10-11 probes s3a-s3m). `++--` is drawn
     # as `++` then a `deactivate`, which is what both versions draw (T139;
     # 25 of 25 of burl-ff's delay `++--` diagrams byte-equal in 1.2026.8,
-    # probes s0-s19).
+    # probes s0-s19). A leftward loop opening or closing a bar at any depth
+    # is drawn too, as `drawLeftSide` places it (T185).
     # Refused, unmeasured: `**`, a two-part `--++` (1.2026.8 starts its bar 8
     # below the return leg and draws the loop unshifted, s18), and closing
     # two bars at once.
@@ -20,27 +21,6 @@ module PlantUML::Render
       if el.creates? || attached.any?(&.action.create?) || el.activation == "--++" ||
          ActivationGeometry.prior_closes(ctx, el.from, i) > 1
         raise Refused.new("a self-message at an activation bar, a create or a destroy", el.line_number)
-      end
-      # A leftward self-message that opens or closes a bar three deep or
-      # more. Opening one: both versions end an earlier arrow at that
-      # participant on the first bar's edge, however deep it is there
-      # (`activate Bob` / `A -> Bob : x` / `activate Bob` / `Bob <- Bob ++`:
-      # 65.473, where the shard ends it 5 further; probes c5, d2-d5,
-      # 2026-10-14; burl-ff's u6f f452). Closing one: the loop's line ends 5
-      # short of the shard's for each level past two (`activate B` /
-      # `B -> B ++ : in1` / `activate B` / `B <- B : left` / `deactivate B`:
-      # 64.473 against 69.473; burl-ff's A1, ng g297, g405 and five more).
-      # Drawn: rightward (c4), two deep (d1, and A1 at depth 2), and three
-      # deep with no bar opened or closed. And opening two bars at once,
-      # at any depth: `A <- A : left` / `activate A` / `activate A` ends
-      # the loop at 53 in 1.2026.8, 58 on the shard (burl-ff's A2, b6 x1-x3
-      # and bb b266, 2026-10-14). One activation (x4) and rightward (x5)
-      # are drawn. Unmeasured as a rule, so refused.
-      if el.arrow.direction.right_to_left? &&
-         (ActivationGeometry.own_activations(ctx, el.from, i) >= 2 ||
-         (ActivationGeometry.depth(ctx, el.from, i) >= 3 &&
-         (ActivationGeometry.own_activations(ctx, el.from, i) > 0 || ActivationGeometry.prior_closes(ctx, el.from, i) > 0)))
-        raise Refused.new("a leftward self-message opening two bars, or opening or closing a bar three deep", el.line_number)
       end
     end
 

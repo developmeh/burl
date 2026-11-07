@@ -590,14 +590,17 @@ A message from a column to itself is a `CommunicationTileSelf`.
   nothing active closes nothing (T102). A destroy on a
   self-message (`!!`, depth 0) is centred on the lifeline at the return
   leg (T93).
-- **right to left at a bar** (T96-T101): the loop is drawn off the
-  innermost bar's **left** edge, which is `C` at depth 0 and
-  `C + 5 (k - 2)` at depth `k` (so `C - 5` at 1 and `C` at 2): the outgoing
-  leg starts 1 left of that edge before the message, the return leg and tip
-  end 2 left of it after any close, and the far leg and the label sit 5
-  further left than T23's whenever the participant is active before the
-  message (at depth 1 and 2 alike, T99). The previous column's `C2` holds
-  this one off (T97), and the loop's 5 extra reach grows the canvas (T99).
+- **right to left at a bar** (T96-T101, T185): the loop's outgoing leg and
+  its return tip are placed by `ComponentRoseSelfArrow.drawLeftSide`
+  (`:176-230`) from two things: L, the bars open before the message, and
+  whether the message opens a bar, closes one or neither. How many bars it
+  opens or closes does not change them. T185's table gives each end. With
+  no bar opened or closed, both sit by the innermost bar's **left** edge,
+  `C` at depth 0 and `C + 5 (k - 2)` at depth `k`: the outgoing leg 1 left
+  of it and the tip 2 left of it. The far leg and the label sit 5 further
+  left than T23's whenever the participant is active before the message
+  (T99). The previous column's `C2` holds this one off (T97), and the
+  loop's 5 extra reach grows the canvas (T99).
 - **width** `W = max(lw + 14, 50)` (`arrowWidth + 5`,
   `ComponentRoseSelfArrow.java:325-327`).
 - **x constraint** (left to right): the next column's `C_{i+1} ≥ C2_i +
@@ -8993,12 +8996,11 @@ text x=33.473 y=146.377 len=6.63 fs=13 "y"
 
 At a bar opened by `activate A`, `A -> A ++-- : s` opens a second bar at the return leg and closes it at once: 13 tall from 120.48 at C, with the outer bar left open. Both versions draw it exactly as `A -> A ++ : s` then `deactivate A` (the 13-tall same-step close, T66). The same holds at depth 0, at depth 2, leftward, dashed, after a delay, and twice in a row (probes s0-s19). It holds in a group and a loop as well, where 1.2026.3 lays the frame out differently and the shard follows 1.2026.8. It also holds over all 25 of burl-ff's delay diagrams that carry a self `++--`, 1.2026.8 drawing the two spellings byte-for-byte alike. `spec/self_plusminus_spec.cr` holds the shard to the same equivalence. The reverse order, `--++`, is not this: 1.2026.8 draws its loop unshifted and starts its bar 8 below the return leg (s18). It stays refused by name.
 
-**A leftward self-message opening two bars, or opening or closing a bar three deep** (2026-10-14, probes c4, c5, d1-d5; burl-ff's u6f f452 and its A1, ng g297, g405 and five more):
-- With `activate Bob` / `A -> Bob : x` / `activate Bob` / `Bob <- Bob ++ : m5`, both versions end x's arrow on the first bar's edge (65.473), however deep the bars nest there (d2: three bars open at x). The shard ends it on the innermost bar (70.473), and master drew that wrong already through the `++` / `deactivate` spelling.
-- **Closing one:** `activate B` / `B -> B ++ : in1` / `activate B` / `B <- B : left` / `deactivate B`. The loop's line ends at 64.473 in 1.2026.8; the shard ends it at 69.473, and 10 further at depth 4 (g405).
-- **Drawn:** rightward (`Bob -> Bob ++`); two deep; three deep with no bar opened or closed on the loop.
-- **Opening two bars at once, at any depth** (burl-ff's A2, b6 x1-x3, bb b266): `A <- A : left` / `activate A` / `activate A` ends the loop at 53 in 1.2026.8 and 58 on the shard. One activation (x4) and rightward (x5) are drawn.
-- It is refused by name: "a leftward self-message opening two bars, or opening or closing a bar three deep".
+**A leftward self-message opening two bars, or opening or closing a bar three deep** (2026-10-14, probes c4, c5, d1-d5; burl-ff's u6f f452 and its A1, ng g297, g405 and five more; drawn since 2026-11-06, T185):
+- Opening a third bar: `activate Bob` / `A -> Bob : x` / `activate Bob` / `Bob <- Bob ++ : m5` ends the loop's outgoing leg at 59 in 1.2026.8, 6 left of the lifeline at 65, however many bars are open before it. The depth after the message would put it 5 further right for each bar past two. x's own arrow is drawn alike in both.
+- **Closing one:** `activate B` / `B -> B ++ : in1` / `activate B` / `B <- B : left` / `deactivate B`. The loop's return tip is at 58 in 1.2026.8, 7 left of the lifeline at 65, whenever two or more bars are open before it.
+- **Opening two bars at once, at any depth** (burl-ff's A2, b6 x1-x3, bb b266): `A <- A : left` / `activate A` / `activate A` ends the loop at 53 in 1.2026.8, where one activation does.
+- All three are `drawLeftSide`'s branches (T185), and the shard draws them as the jar does. Closing two bars at once stays refused, as "a self-message at an activation bar, a create or a destroy", in both directions.
 
 ### T140. A page draws the lifeline pieces of every page, clipped
 
@@ -17238,6 +17240,233 @@ line 55.628,85.774 -> 47.056,79.253
 line 55.628,85.774 -> 44.924,86.963
 line 21.473,75.774 -> 55.628,85.774
 text x=28.473 y=69.965 len= fs=13 "m"
+```
+
+### T185. A leftward self-message that opens or closes a bar two or more deep (1.2026.8)
+
+Probes on the 1.2026.8 jar (`149874a`), 2026-11-06 (lane-puml-leftself), all
+exit 0, each `A -> Bob : x`, L `activate Bob` lines, the self-message, and
+`Bob -> A : z`. Before this, master refused these as "a leftward
+self-message opening two bars, or opening or closing a bar three deep": 144
+first refusals in burl-3a's 25,013-source population, none in the corpus.
+
+`ComponentRoseSelfArrow.drawLeftSide` (`:176-230` at `149874a`) places a
+leftward loop's two horizontal legs from two inputs that
+`CommunicationTileSelf.drawU` (`:129-157`) hands it: the sign of the area's
+`deltaX1`, which is `levelIgnore - levelConsidere`, and `level`, which is
+`levelIgnore`, the bars open before the message. The message opens a bar
+(`++`, or an `activate` after it) when `deltaX1 < 0`. It closes one (`--`, a
+`deactivate` after it) when `deltaX1 > 0`. How many bars it opens or closes
+does not enter. With C the lifeline, L the bars open before the message,
+and the far leg 5 further left whenever L > 0 (T99):
+
+| The message | Top leg ends at | Return tip at |
+|---|---|---|
+| opens a bar | `C - 1` at L = 0, `C - 6` at L >= 1 | `C - 7 + 5 L` |
+| closes a bar | `C - 6` at L = 1, `C - 11 + 5 L` at L >= 2 | `C - 2` at L = 1, `C - 7` at L >= 2 |
+| neither | `C - 1` at L = 0, `C - 6` at L = 1, `C - 11 + 5 L` at L >= 2 | `C - 2` at L = 0, `C - 7` at L = 1, `C - 12 + 5 L` at L >= 2 |
+
+The bars themselves are drawn as any nested bars are (T129). Up to two bars
+before the message, the table agrees with the rule in A5 (T96-T101), which
+reads the edge from the depth after the message. Past that, the two differ:
+opening a third bar, the top leg stays at `C - 6` where the depth rule puts
+it 5 further right for each bar past two, and a loop that opens two bars at
+once ends its tip at `C - 7 + 5 L`, as one bar does. Closing at L >= 2, the
+tip stays at `C - 7`.
+
+Measured over L = 0 to 4 with `++`, `--`, one to three `activate` lines,
+`++` with an `activate`, one `deactivate` and a `return` (45 probes), and at
+L = 2 and 3 with a note left, right or over, in a group and in an `alt`, on
+the first column with a short and a wide label, with a three-line label,
+dotted, with `<<-`, `o<-` and `x<-`, under autonumber, three loops in a row,
+with no label, with `!!`, and a self `return` (44 probes). The shard draws
+every one as the jar does, except the forms it refuses by other names:
+closing two bars at once, a `&` on the self-message, and a note that is not
+against the tile before it.
+
+Shown, through 08's reducer with T151's fields: opening a third bar (ls01),
+opening two bars at depth 0 (ls02), closing at L = 3 (ls03), and opening two
+bars at L = 4 (ls04).
+
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < ls01.puml   # 1.2026.8 / 149874a, run directly, exit 0
+@startuml
+!pragma teoz true
+A -> Bob : x
+activate Bob
+activate Bob
+Bob <- Bob ++ : y
+Bob -> A : z
+@enduml
+--- geometry (08 Reducer + stroke width, fill, and a stroke colour other than #181818)
+SVG 102 x 215
+-- A
+line 21.473,44.068 -> 21.473,170.186 dashed w=0.5
+-- Bob
+line 71.473,44.068 -> 71.473,170.186 dashed w=0.5
+-- 
+rect x=66.473 y=75.774 w=10 h=94.412
+-- 
+rect x=71.473 y=75.774 w=10 h=94.412
+-- 
+rect x=76.473 y=120.48 w=10 h=49.706
+rect x=10 y=10 w=22.946 h=33.068
+text x=17 y=31.966 len= fs=14 "A"
+rect x=51.383 y=10 w=40.18 h=33.068
+text x=58.383 y=31.966 len=26.18 fs=14 "Bob"
+rect x=10 y=170.186 w=22.946 h=33.068
+text x=17 y=192.152 len= fs=14 "A"
+rect x=51.383 y=170.186 w=40.18 h=33.068
+text x=58.383 y=192.152 len=26.18 fs=14 "Bob"
+polygon 59.473,71.774,69.473,75.774,59.473,79.774,63.473,75.774 fill=#181818
+line 21.473,75.774 -> 65.473,75.774
+text x=28.473 y=69.965 len= fs=13 "x"
+line 24.473,107.48 -> 65.473,107.48
+line 24.473,107.48 -> 24.473,120.48
+line 24.473,120.48 -> 74.473,120.48
+polygon 64.473,116.48,74.473,120.48,64.473,124.48,68.473,120.48 fill=#181818
+text x=23.473 y=101.671 len= fs=13 "y"
+polygon 32.473,148.186,22.473,152.186,32.473,156.186,28.473,152.186 fill=#181818
+line 26.473,152.186 -> 75.473,152.186
+text x=38.473 y=146.377 len= fs=13 "z"
+```
+
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < ls02.puml   # 1.2026.8 / 149874a, run directly, exit 0
+@startuml
+!pragma teoz true
+A -> Bob : x
+Bob <- Bob : y
+activate Bob
+activate Bob
+Bob -> A : z
+@enduml
+--- geometry (08 Reducer + stroke width, fill, and a stroke colour other than #181818)
+SVG 102 x 215
+-- A
+line 21.473,44.068 -> 21.473,170.186 dashed w=0.5
+-- Bob
+line 71.473,44.068 -> 71.473,170.186 dashed w=0.5
+-- 
+rect x=66.473 y=120.48 w=10 h=49.706
+-- 
+rect x=71.473 y=120.48 w=10 h=49.706
+rect x=10 y=10 w=22.946 h=33.068
+text x=17 y=31.966 len= fs=14 "A"
+rect x=51.383 y=10 w=40.18 h=33.068
+text x=58.383 y=31.966 len=26.18 fs=14 "Bob"
+rect x=10 y=170.186 w=22.946 h=33.068
+text x=17 y=192.152 len= fs=14 "A"
+rect x=51.383 y=170.186 w=40.18 h=33.068
+text x=58.383 y=192.152 len=26.18 fs=14 "Bob"
+polygon 59.473,71.774,69.473,75.774,59.473,79.774,63.473,75.774 fill=#181818
+line 21.473,75.774 -> 65.473,75.774
+text x=28.473 y=69.965 len= fs=13 "x"
+line 29.473,107.48 -> 70.473,107.48
+line 29.473,107.48 -> 29.473,120.48
+line 29.473,120.48 -> 64.473,120.48
+polygon 54.473,116.48,64.473,120.48,54.473,124.48,58.473,120.48 fill=#181818
+text x=28.473 y=101.671 len= fs=13 "y"
+polygon 32.473,148.186,22.473,152.186,32.473,156.186,28.473,152.186 fill=#181818
+line 26.473,152.186 -> 70.473,152.186
+text x=38.473 y=146.377 len= fs=13 "z"
+```
+
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < ls03.puml   # 1.2026.8 / 149874a, run directly, exit 0
+@startuml
+!pragma teoz true
+A -> Bob : x
+activate Bob
+activate Bob
+activate Bob
+Bob <- Bob : y
+deactivate Bob
+Bob -> A : z
+@enduml
+--- geometry (08 Reducer + stroke width, fill, and a stroke colour other than #181818)
+SVG 102 x 215
+-- A
+line 21.473,44.068 -> 21.473,170.186 dashed w=0.5
+-- Bob
+line 71.473,44.068 -> 71.473,170.186 dashed w=0.5
+-- 
+rect x=66.473 y=75.774 w=10 h=94.412
+-- 
+rect x=71.473 y=75.774 w=10 h=94.412
+-- 
+rect x=76.473 y=75.774 w=10 h=31.706
+rect x=10 y=10 w=22.946 h=33.068
+text x=17 y=31.966 len= fs=14 "A"
+rect x=51.383 y=10 w=40.18 h=33.068
+text x=58.383 y=31.966 len=26.18 fs=14 "Bob"
+rect x=10 y=170.186 w=22.946 h=33.068
+text x=17 y=192.152 len= fs=14 "A"
+rect x=51.383 y=170.186 w=40.18 h=33.068
+text x=58.383 y=192.152 len=26.18 fs=14 "Bob"
+polygon 64.473,71.774,74.473,75.774,64.473,79.774,68.473,75.774 fill=#181818
+line 21.473,75.774 -> 70.473,75.774
+text x=28.473 y=69.965 len= fs=13 "x"
+line 24.473,107.48 -> 75.473,107.48
+line 24.473,107.48 -> 24.473,120.48
+line 24.473,120.48 -> 64.473,120.48
+polygon 54.473,116.48,64.473,120.48,54.473,124.48,58.473,120.48 fill=#181818
+text x=23.473 y=101.671 len= fs=13 "y"
+polygon 32.473,148.186,22.473,152.186,32.473,156.186,28.473,152.186 fill=#181818
+line 26.473,152.186 -> 70.473,152.186
+text x=38.473 y=146.377 len= fs=13 "z"
+```
+
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < ls04.puml   # 1.2026.8 / 149874a, run directly, exit 0
+@startuml
+!pragma teoz true
+A -> Bob : x
+activate Bob
+activate Bob
+activate Bob
+activate Bob
+Bob <- Bob ++ : y
+activate Bob
+Bob -> A : z
+@enduml
+--- geometry (08 Reducer + stroke width, fill, and a stroke colour other than #181818)
+SVG 112 x 215
+-- A
+line 21.473,44.068 -> 21.473,170.186 dashed w=0.5
+-- Bob
+line 71.473,44.068 -> 71.473,170.186 dashed w=0.5
+-- 
+rect x=66.473 y=75.774 w=10 h=94.412
+-- 
+rect x=71.473 y=75.774 w=10 h=94.412
+-- 
+rect x=76.473 y=75.774 w=10 h=94.412
+-- 
+rect x=81.473 y=75.774 w=10 h=94.412
+-- 
+rect x=86.473 y=120.48 w=10 h=49.706
+-- 
+rect x=91.473 y=120.48 w=10 h=49.706
+rect x=10 y=10 w=22.946 h=33.068
+text x=17 y=31.966 len= fs=14 "A"
+rect x=51.383 y=10 w=40.18 h=33.068
+text x=58.383 y=31.966 len=26.18 fs=14 "Bob"
+rect x=10 y=170.186 w=22.946 h=33.068
+text x=17 y=192.152 len= fs=14 "A"
+rect x=51.383 y=170.186 w=40.18 h=33.068
+text x=58.383 y=192.152 len=26.18 fs=14 "Bob"
+polygon 69.473,71.774,79.473,75.774,69.473,79.774,73.473,75.774 fill=#181818
+line 21.473,75.774 -> 75.473,75.774
+text x=28.473 y=69.965 len= fs=13 "x"
+line 24.473,107.48 -> 65.473,107.48
+line 24.473,107.48 -> 24.473,120.48
+line 24.473,120.48 -> 84.473,120.48
+polygon 74.473,116.48,84.473,120.48,74.473,124.48,78.473,120.48 fill=#181818
+text x=23.473 y=101.671 len= fs=13 "y"
+polygon 32.473,148.186,22.473,152.186,32.473,156.186,28.473,152.186 fill=#181818
+line 26.473,152.186 -> 90.473,152.186
+text x=38.473 y=146.377 len= fs=13 "z"
 ```
 
 ## Where burl differs
