@@ -1,0 +1,7 @@
+# Plan 411 ID1-ROOT, j1-save-refused (REVIEW 1163 item 4): identity is on
+# and no agent answers (none reaches a scenario), so Ctrl+S writes nothing
+# and the footer says what to run. The no-agent wording Paul ruled with
+# item 4; the key-not-in-agent wording needs a real agent, so the
+# real-display case shows it.
+footer_file not saved: no ssh-agent is running - start one, then run ssh-add ~/.ssh/burl_ed25519 - your text is kept
+footer_save not saved

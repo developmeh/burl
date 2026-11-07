@@ -99,6 +99,11 @@ let
   '';
 in
 {
+  # The fork's vendored source, for ui/flake-module.nix: burl-ui links
+  # the backend, and the backend verifies signatures with it (plan 411,
+  # ID1-ROOT), so ui/'s flat lib/ needs it too.
+  inherit openssl-ext-src;
+
   # Shell, not a derivation: it runs inside whichever `buildPhase`
   # needs it, with `backend/` as the working directory. The paths are
   # all relative for that reason -- `checks.burl-coverage` runs it

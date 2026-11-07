@@ -1,0 +1,11 @@
+# Plan 411 ID1-ROOT, j1-walkthrough-name-nowords: an existing key picked,
+# so no agent step, and this is 2 of 2. The name defaults to the hostname
+# (the harness pins it to lenovo), the fingerprint alone with no words
+# (REVIEW 1163 item 7), and the scope is every file.
+mode Identity
+identity step name
+identity title Set up identity -- 2 of 2: what others see
+identity name lenovo
+identity scope global
+identity go Turn on
+region_count panel.identity.field 1

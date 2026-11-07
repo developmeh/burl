@@ -699,6 +699,24 @@ module Burl
         hint ? "#{sentence}#{SEPARATOR}#{hint}" : sentence
       end
 
+      # A write refused because it could not be signed (plan 411, ID1-ROOT):
+      # identity is on and ssh-agent does not hold the key, or no agent is
+      # running. Paul's text, REVIEW 1163 item 4: *"As drawn: not saved:
+      # your key is not in ssh-agent - run ssh-add ~/.ssh/burl_ed25519 -
+      # your text is kept"*. `key` is the key identity uses, as the person
+      # would type it.
+      def self.key_not_in_agent(key : String) : String
+        "not saved: your key is not in ssh-agent#{SEPARATOR}run ssh-add #{key}#{SEPARATOR}your text is kept"
+      end
+
+      def self.no_agent(key : String) : String
+        "not saved: no ssh-agent is running#{SEPARATOR}start one, then run ssh-add #{key}#{SEPARATOR}your text is kept"
+      end
+
+      # burl-coordinator's ruling on F2, on the pattern of Paul's approved
+      # line above; shown to Paul by burl-coordinator.
+      AGENT_SILENT = "not saved: ssh-agent did not answer#{SEPARATOR}is a passphrase prompt waiting?#{SEPARATOR}your text is kept"
+
       # `rename-commit failed - see stderr`: an action raised an error no
       # rescue arm lists, and burl kept running (plan 285, rescue per
       # action). `verb` is the name the action table registered it under,

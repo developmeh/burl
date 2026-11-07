@@ -187,8 +187,8 @@ module Burl
         title = note.title
         begin
           dropped = @ctl.archive_selected
-        rescue SQLite3::Exception
-          refuse_write!("archive")
+        rescue ex : SQLite3::Exception
+          refuse_write!("archive", cause: ex)
           return
         end
         return unless dropped

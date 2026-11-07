@@ -160,13 +160,19 @@ module Burl
         # row with the box section `app_fork.cr` draws above the list.
         Fork
 
+        # Plan 411 ID1-ROOT: "Import a key file..." in the identity
+        # walkthrough's step 1. The key is used where it is, through
+        # ssh-agent like a key in ~/.ssh (Paul, REVIEW 1163 item 8: "Use the
+        # key where it is: a file picker, signed through ssh-agent").
+        IdentityKey
+
         # Which files this purpose's browser lists. Exhaustive, so a
         # ninth purpose fails to compile here rather than silently
         # inheriting whichever branch an `else` happened to be.
         def listing : RaylibWidgets::FileBrowser::Listing
           case self
           in OpenDatabase, ImportCopy, ImportTarget then RaylibWidgets::FileBrowser::Listing::Databases
-          in AttachFile                             then RaylibWidgets::FileBrowser::Listing::AnyFile
+          in AttachFile, IdentityKey                then RaylibWidgets::FileBrowser::Listing::AnyFile
           in NewDatabase, SaveAs, ExportSql, ExportMarkdown, ExportHtml,
              ExportStripped, Fork
             RaylibWidgets::FileBrowser::Listing::Directories
@@ -1299,6 +1305,7 @@ module Burl
         in BrowsePurpose::ExportMarkdown then "Export Markdown"
         in BrowsePurpose::ExportHtml     then "Export HTML"
         in BrowsePurpose::AttachFile     then "Attach file"
+        in BrowsePurpose::IdentityKey    then "Use a key file"
           # The panel's title says the whole verb rather than the menu
           # row's shorter one. It is the last surface before the write,
           # and a title bar reading "Export" would have dropped the only
@@ -1322,6 +1329,7 @@ module Burl
         in BrowsePurpose::ExportMarkdown then "Export"
         in BrowsePurpose::ExportHtml     then "Export"
         in BrowsePurpose::AttachFile     then "Attach"
+        in BrowsePurpose::IdentityKey    then "Use"
           # "Export", like its three siblings: the button says which
           # kind of gesture this is, and the panel's title above it has
           # already said which export. A button reading "Export without
@@ -1350,6 +1358,7 @@ module Burl
         in BrowsePurpose::ImportTarget then nil
         in BrowsePurpose::OpenDatabase then nil
         in BrowsePurpose::AttachFile   then nil
+        in BrowsePurpose::IdentityKey  then nil
         in BrowsePurpose::NewDatabase  then {"untitled", RaylibWidgets::FileBrowser::EXTENSION}
           # No `-copy` suffix -- `SaveCopy`, which proposed one, is gone
           # (#196). This is the session getting its real name, and for the
@@ -1635,6 +1644,14 @@ module Burl
             @mode = Mode::Tree
             # Plan 418 slice 1b: an SVG naming local pictures offers them.
             attached.try { |svg| offer_svg_pictures!(svg, path) }
+          in BrowsePurpose::IdentityKey
+            # Back into the walkthrough, or the panel stays open with the
+            # reason when the file is not a key burl can use.
+            if refusal = identity_take_key_file!(path)
+              @browse_error = refusal
+            else
+              close_file_browser!
+            end
           in BrowsePurpose::NewDatabase,
              BrowsePurpose::SaveAs,
              BrowsePurpose::ExportSql, BrowsePurpose::ExportMarkdown,
@@ -1714,7 +1731,7 @@ module Burl
           in BrowsePurpose::Fork then return unless fork_to!(path)
             # Guarded out by the `destination?` check above; spelled here
             # so the `in` stays exhaustive.
-          in BrowsePurpose::AttachFile then return
+          in BrowsePurpose::AttachFile, BrowsePurpose::IdentityKey then return
           end
           close_file_browser!
           @mode = Mode::Tree

@@ -1,0 +1,13 @@
+# Plan 411 ID1-ROOT, j1-walkthrough-key as REVIEW 1163 redrew it: "Make a
+# new key for burl" first and chosen, its optional passphrase field under
+# it, then the Ed25519 key the fixture's ~/.ssh holds, then "Import a key
+# file..." (item 8). The RSA key is not offered.
+mode Identity
+identity step key
+identity title Set up identity -- 1 of 3: which key signs for this machine
+identity options Make a new key for burl | ~/.ssh/github_ed25519   SHA256:fz7U...08A | Import a key file...
+identity choice Make a new key for burl
+identity go Next
+identity passphrase_length 0
+region_count panel.identity 1
+region_count panel.identity.field 1

@@ -7386,6 +7386,7 @@ seen-view-src	expand-all,edit-body,select-all,clipboard:# Release checklist\n- [
 # resting 0.9 s. (`wait:1` also ticks the autosave countdown, so those
 # frames differ from seen-view in that footer digit alone.)
 seen-view-author-you	expand-all,edit-body,select-all,clipboard:# Release checklist\n- [ ] Tag v1.64.0\n- [ ] Write the changelog\n- [ ] Push to sr.ht\n\nShip after the check is green.,paste,escape,save,enable-changes,remote-remove:3,remote-set:2:- [ ] Write the changelog from the merge bodies,remote-insert:0:- [ ] Run just check,toggle-changes,pointer:520:128,wait:1	4	1280x800
+seen-view-author-you-signed	expand-all,edit-body,select-all,clipboard:# Release checklist\n- [ ] Tag v1.64.0\n- [ ] Write the changelog\n- [ ] Push to sr.ht\n\nShip after the check is green.,paste,escape,save,enable-changes,remote-remove:3,remote-set:2:- [ ] Write the changelog from the merge bodies,remote-insert:0:- [ ] Run just check,toggle-changes,pointer:520:128,wait:1	4	1280x800
 seen-view-author-agent	expand-all,edit-body,select-all,clipboard:# Release checklist\n- [ ] Tag v1.64.0\n- [ ] Write the changelog\n- [ ] Push to sr.ht\n\nShip after the check is green.,paste,escape,save,enable-changes,remote-remove:3,remote-set:2:- [ ] Write the changelog from the merge bodies,remote-insert:0:- [ ] Run just check,toggle-changes,attribute-all:mcp:burl-44:lenovo,pointer:520:128,wait:1	4	1280x800
 seen-view-author-other-host	expand-all,edit-body,select-all,clipboard:# Release checklist\n- [ ] Tag v1.64.0\n- [ ] Write the changelog\n- [ ] Push to sr.ht\n\nShip after the check is green.,paste,escape,save,enable-changes,remote-remove:3,remote-set:2:- [ ] Write the changelog from the merge bodies,remote-insert:0:- [ ] Run just check,toggle-changes,attribute-all:ui:pauls-mbp:pauls-mbp,pointer:520:128,wait:1	4	1280x800
 seen-view-author-none	expand-all,edit-body,select-all,clipboard:# Release checklist\n- [ ] Tag v1.64.0\n- [ ] Write the changelog\n- [ ] Push to sr.ht\n\nShip after the check is green.,paste,escape,save,enable-changes,remote-remove:3,remote-set:2:- [ ] Write the changelog from the merge bodies,remote-insert:0:- [ ] Run just check,toggle-changes,attribute-all:none,pointer:520:128,wait:1	4	1280x800
@@ -7789,3 +7790,23 @@ updates-day-holds	expand-all,remote-age:1439m,enable-changes,click:1025:790,clic
 updates-day-rolls	expand-all,remote-age:1439m,enable-changes,click:1025:790,click:680:758,click:555:42,wait:120	4	1280x800
 updates-back-too-narrow	expand-all,remote-age:30,enable-changes,remote-insert:-1:An agent added this line.,down,remote-insert:0:,remote-insert:1:## Ship after the check is green? {single},remote-insert:2:,remote-insert:3:- [ ] Yes,remote-insert:4:- [ ] No,click:386:440,click:40:408,click:400:158	4	700x450
 updates-back-narrow-esc	expand-all,remote-age:30,enable-changes,remote-insert:-1:An agent added this line.,down,remote-insert:0:,remote-insert:1:## Ship after the check is green? {single},remote-insert:2:,remote-insert:3:- [ ] Yes,remote-insert:4:- [ ] No,click:386:440,click:40:408,click:400:158,escape	4	700x450
+# Plan 411 ID1-ROOT: turning identity on. The two Settings rows
+# (j1-settings-identity-off), off, on and pinned; the walkthrough's steps
+# (j1-walkthrough-key, -key-on, -name-nowords as REVIEW 1163 ruled them),
+# in the Serve dialog's place at the Serve dialog's 1000x700; the turn-on
+# landing back on the row; and a save refused for want of a signature
+# (j1-save-refused). `external/<name>.ssh` and `<name>.identity` are the
+# fixtures (harness.sh's ID1-ROOT hook). No agent reaches these, so
+# every key reads as not in ssh-agent and the save is refused for having
+# none.
+identity-settings-off	settings	4	1280x800
+identity-settings-unreadable	settings	4	1280x800
+identity-settings-on	settings	4	1280x800
+identity-settings-pinned	settings	4	1280x800
+identity-walkthrough-key	settings,identity-set-up	4	1000x700
+identity-walkthrough-passphrase	settings,identity-set-up,type:hunter2	4	1000x700
+identity-walkthrough-key-on	settings,identity-set-up	4	1000x700
+identity-walkthrough-name	settings,identity-set-up,identity-choose-next,identity-next	4	1000x700
+identity-walkthrough-name-file	settings,identity-pin,identity-choose-next,identity-next	4	1000x700
+identity-walkthrough-turned-on	settings,identity-set-up,identity-choose-next,identity-next,identity-next	4	1280x800
+identity-save-refused	edit-body,type:x,save	4	1280x800

@@ -62,6 +62,9 @@ module Burl
         # Plan 418 slice 1b's offer, whose state exists only in its mode:
         # the live panel's title, with no SVG to name.
         "panel.svg_offer" => "Copy the SVG's pictures in?",
+        # Plan 411 ID1-ROOT's walkthrough, whose steps exist only in its
+        # mode: the first step's title, with no keys to list.
+        "panel.identity" => "Set up identity",
       }
 
       @decorate_panels_open = false

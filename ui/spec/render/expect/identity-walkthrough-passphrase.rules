@@ -1,0 +1,7 @@
+# Plan 411 ID1-ROOT, REVIEW 1163 item 1: the passphrase field takes typing
+# and draws it masked. An empty ~/.ssh, so the list also says no Ed25519
+# key was found and names ssh-add -X for a locked agent (1105, build notes).
+mode Identity
+identity step key
+identity options Make a new key for burl | Import a key file...
+identity passphrase_length 7

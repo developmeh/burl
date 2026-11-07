@@ -266,6 +266,14 @@ module Burl
         # keeps retrying, and this is the footer saying why it has not
         # happened. Before the two seconds an ordinary contention stays
         # invisible, as #313 wants.
+        # Plan 411 ID1-ROOT, j1-save-refused mark 2: nothing was written,
+        # because nothing could be signed. Ahead of `waiting N s`, which a
+        # run of refused autosaves would otherwise show: nobody else holds
+        # the file, so there is nothing to wait for but ssh-add.
+        if sign_refused?
+          @footer_save_error = true
+          return "not saved"
+        end
         if waited = write_waiting_seconds
           return Footer.waiting(waited)
         end
@@ -329,7 +337,7 @@ module Burl
       # so a notice that expired after 150 frames would be describing it
       # wrongly. `Footer` argues the placement at length.
       def footer_file_details : String
-        drag_status_text || live_refusal_text || remark_act_hover_text || citation_hover_text || embed_follow_hover_text || unreadable_text || held_notice_text || serve_notice_text || serving_status_text || link_status_text ||
+        drag_status_text || sign_refusal_text || live_refusal_text || remark_act_hover_text || citation_hover_text || embed_follow_hover_text || unreadable_text || held_notice_text || serve_notice_text || serving_status_text || link_status_text ||
           spans_unreadable_text || tracing_notice_text || external_change_text || unreadable_note_text || Footer.file_details(
           file_zone_size ? File.basename(@db.path) : nil, file_zone_size, @note_count,
           @queued_conflicts, @queued_write_conflicts, @remarked_lines, seen_footer_text)
@@ -345,6 +353,7 @@ module Burl
       # it shows is the live status, and that status is the last refusal.
       def footer_file_error? : Bool
         shown = footer_file_details
+        return true if (sign = sign_refusal_text) && shown == sign
         return true if (note_line = unreadable_note_text) && shown == note_line
         refusal = link_status_refusal || return false
         link_status_text == refusal && shown == refusal

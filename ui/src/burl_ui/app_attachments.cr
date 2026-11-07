@@ -1033,8 +1033,8 @@ module Burl
         return unless attachment = @attachments[index]?
         begin
           @attachment_store.remove(attachment)
-        rescue SQLite3::Exception
-          refuse_write!("remove attachment")
+        rescue ex : SQLite3::Exception
+          refuse_write!("remove attachment", cause: ex)
           return
         end
         retract_refusal!("remove attachment")

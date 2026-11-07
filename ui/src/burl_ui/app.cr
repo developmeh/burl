@@ -326,6 +326,11 @@ module Burl
         # `Burl::Trace.tracer.health`; installing a tracer is an entry
         # point's job (`Burl::Trace`'s own header). See `app_tracing.cr`.
         Tracing
+        # Plan 411 ID1-ROOT: the identity walkthrough the Settings rows'
+        # "set up...", "change..." and "pin..." open. `Tracing`'s shape: a
+        # modal overlay that leaves by `"escape"` and starts nothing that
+        # outlives it. See `app_identity.cr`.
+        Identity
       end
 
       ROW_HEIGHT = 22
@@ -1362,6 +1367,7 @@ module Burl
         # fact about a file, and the new one has not refused anything.
         @write_refusals = 0
         @write_refused_since = nil
+        clear_sign_refusal!
         @write_retry_frame = 0
         @footer_file_text = ""
         @footer_save_text = ""
@@ -1677,6 +1683,7 @@ module Burl
         # one's contention.
         @write_refusals = 0
         @write_refused_since = nil
+        clear_sign_refusal!
         @write_retry_frame = 0
         # ...and the held-open count and probe (plan note 284, slice 4),
         # which describe the file being left as much as these do.
@@ -1937,6 +1944,8 @@ module Burl
         # opened Save As -- whose open then met the refused switch. What
         # was typed is kept in the away file as a refused flush keeps it.
         return if refuse_while_away!
+        # The one flush that asks a silent agent again (F2; `#sign_paused?`).
+        clear_sign_refusal!
         flush_body! if @body_autosaver.dirty?
         # A session with nowhere to write is not a save that fails, it is
         # a save that has not been told where to go yet -- so ask, rather
@@ -1960,8 +1969,9 @@ module Burl
         @saving = false
         @write_refusals = 0
         @write_refused_since = nil
+        clear_sign_refusal!
         retract_refusal!("save")
-      rescue SQLite3::Exception
+      rescue ex : SQLite3::Exception
         # The other side has the file, exactly as it can have it in
         # `#write_to_database!` -- but this one the person asked for and
         # is waiting on, so it says so (#313). `@tail_autosaver` is left
@@ -1973,7 +1983,7 @@ module Burl
         # is a write, it can be refused by the same lock, and "Ctrl+S did
         # nothing" is the same sentence whichever half of the save was
         # turned away.
-        refuse_write!("save")
+        refuse_write!("save", cause: ex)
       end
 
       # While nothing is at the notebook's path, a save, a switch to
@@ -1997,7 +2007,11 @@ module Burl
       # produced nothing, on a screen where nothing else changed to show
       # it (#313). The two autosaves say nothing when refused;
       # `App::WRITE_RETRY_FRAMES_MIN` gives the reason.
-      private def refuse_write!(verb : String, hint : String? = nil) : Nil
+      private def refuse_write!(verb : String, hint : String? = nil, cause : Exception? = nil) : Nil
+        # A refusal to sign is not another program writing (plan 411,
+        # ID1-ROOT): the footer says what to run instead, for as long as it
+        # lasts (`#sign_refusal_text`).
+        return if note_sign_refusal!(cause)
         say_refusal!(Footer.write_refused(verb, hint))
       end
 
@@ -2023,8 +2037,8 @@ module Burl
         yield
         retract_refusal!(verb, hint)
         true
-      rescue Burl::WriteRefused | Burl::Database::CheckpointBusy
-        refuse_write!(verb, hint)
+      rescue ex : Burl::WriteRefused | Burl::Database::CheckpointBusy
+        refuse_write!(verb, hint, cause: ex)
         false
       end
 
@@ -2043,9 +2057,9 @@ module Burl
       # here, and its title is then only in the field. So the unwritten
       # edits go to the recovered file now, as a refused body flush's do,
       # rather than only at quit (plan 285, BUG KEEPEDITS).
-      def note_refused_write! : Nil
-        refuse_write!("make that change")
-        note_write_refused!
+      def note_refused_write!(cause : Exception? = nil) : Nil
+        refuse_write!("make that change", cause: cause)
+        note_write_refused!(cause)
         keep_away_edits! if @db.path_empty?
       end
 
@@ -2302,8 +2316,13 @@ module Burl
         true
       rescue Burl::NewerFileRefused | Burl::UnknownSchemaRefused | Burl::HeldElsewhereRefused | Burl::ReadOnly::Refused | Burl::ReplacedRefused
         true
-      rescue Burl::WriteRefused | Burl::Database::CheckpointBusy
-        note_write_refused!
+      rescue ex : Burl::Identity::SignRefused
+        # Unsigned text is not waited for at quit: the agent may never
+        # answer. It goes to the recovered folder (F2 residual).
+        note_sign_refusal!(ex)
+        keep_unsigned_at_quit!
+      rescue ex : Burl::WriteRefused | Burl::Database::CheckpointBusy
+        note_write_refused!(ex)
         false
       rescue Burl::PathEmptyRefused
         # Moved away between the check above and a write.
@@ -3370,6 +3389,7 @@ module Burl
       # autosaver's predicate, which is what makes a flush that had
       # nothing to write distinguishable from one that did.
       def flush_body! : Nil
+        refuse_while_sign_paused!
         Burl::Trace.tracer.span("burl.ui.flush_body") do |span|
           span.attributes["burl.ui.body_open"] = !@body_note_id.nil?
           span.attributes["burl.ui.body_dirty"] = @body_autosaver.dirty?
@@ -3396,8 +3416,8 @@ module Burl
       private def flush_body_or_defer! : Bool
         Burl::WriteTransaction.with_busy_timeout(0) { flush_body! }
         true
-      rescue Burl::WriteRefused | Burl::Database::CheckpointBusy
-        note_write_refused!
+      rescue ex : Burl::WriteRefused | Burl::Database::CheckpointBusy
+        note_write_refused!(ex)
         false
       end
 
@@ -3742,7 +3762,11 @@ module Burl
         # bytes that changed under them (plan 418 slice 1b, finding A).
         invalidate_svg_reoffers!
         adopt_external_change!(version)
-      rescue SQLite3::Exception
+      rescue ex : SQLite3::Exception
+        # Adopting flushed first, and the flush was refused for want of a
+        # signature (burl-fable item 1): a refused write, which pauses
+        # signing after a silent agent, and no torn read.
+        return note_write_refused!(ex) if ex.is_a?(Burl::Identity::SignRefused)
         # The other writer is mid-save and the file is briefly not a
         # polyglot (ADR-0011 accepts that; ADR-0017's title concedes it).
         # Nothing is consumed, so the next frame retries.
@@ -4047,7 +4071,14 @@ module Burl
         # `@reload_incomplete` for the next frame, before anything here
         # replaced the tree or the buffer. At the ordinary timeout this
         # froze each frame 5 s while a dirty buffer met a held lock.
-        flushed = @body_autosaver.dirty?
+        #
+        # While signing is paused the body cannot be written until Ctrl+S
+        # (`#sign_paused?`), so the flush is not tried, and its refusal
+        # does not stop every frame's adoption (burl-fable item 4): the
+        # other rows are adopted and the buffer is kept as typed, held for
+        # the flush that merges it against its base (#270).
+        held = sign_paused? && (@body_autosaver.dirty? || body_differs_from_base?)
+        flushed = @body_autosaver.dirty? && !held
         Burl::WriteTransaction.with_busy_timeout(0) { flush_body! } if flushed
 
         # By id, not by index: `replace_items` clamps `@selected` by
@@ -4089,8 +4120,8 @@ module Burl
         # exactly as it does under the caret, and an editor whose line the
         # outside write deleted closes with its draft on the clipboard.
         if @mode == Mode::EditBody || @mode == Mode::EditRemark
-          reload_body_preserving_caret! unless flushed
-        elsif !editing_body?
+          reload_body_preserving_caret! unless flushed || held
+        elsif !editing_body? && !held
           # A write to another note leaves this one's row equal, and a new
           # buffer would re-parse and re-lay out all of it for nothing
           # (BUG REPARSE: twice per outside write, on any note). The
@@ -6108,8 +6139,11 @@ module Burl
         unless write_owed?
           @write_refusals = 0
           @write_refused_since = nil
+          clear_sign_refusal!
         end
         return if @frame < @write_retry_frame
+        # An agent that did not answer waits for Ctrl+S (`#sign_paused?`).
+        return if sign_paused?
 
         # Plan 285 (burl-ff, note 379): both writes refuse at once on a
         # held lock instead of waiting out `busy_timeout` with the window
@@ -6148,7 +6182,7 @@ module Burl
         # Nothing at the path: the edits wait here for the file, and are
         # kept in a recovered file meanwhile (`#keep_away_edits!`).
         keep_away_edits! if ex.is_a?(Burl::PathEmptyRefused)
-        note_write_refused!
+        note_write_refused!(ex)
       end
 
       # A write the file took: the run of refusals is over, so the backoff
@@ -6158,6 +6192,7 @@ module Burl
       private def note_write_accepted! : Nil
         @write_refusals = 0
         @write_refused_since = nil
+        clear_sign_refusal!
         forget_away_file!
       end
 
@@ -6173,7 +6208,10 @@ module Burl
       # means to put them there. The announcement goes back up before the
       # retry, so `writing...` keeps its contract of being on screen for
       # a presented frame before each real attempt.
-      def note_write_refused! : Nil
+      def note_write_refused!(cause : Exception? = nil) : Nil
+        # Plan 411 ID1-ROOT: a refusal to sign says why, in the footer, and
+        # pauses signing when it was a silent agent (`#note_sign_refusal!`).
+        note_sign_refusal!(cause)
         @saving = false
         @write_refusals += 1
         @write_retry_frame = @frame + write_retry_frames(@write_refusals)
@@ -6394,7 +6432,8 @@ module Burl
           # stopped at the edge of its declared `app.cr` exception and
           # handed this over instead of widening it. That was the right
           # call; this is the other half of it.
-        when Mode::Tracing then focused_field.try &.insert(clipboard_single_line)
+        when Mode::Tracing  then focused_field.try &.insert(clipboard_single_line)
+        when Mode::Identity then focused_field.try &.insert(clipboard_single_line)
         end
       end
 

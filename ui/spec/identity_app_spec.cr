@@ -1,0 +1,525 @@
+require "./spec_helper"
+require "../src/burl_ui/*"
+
+# Plan 411 ID1-ROOT: the identity walkthrough and the save it refuses,
+# driven through the same verbs the render scenarios use, against a real
+# OpenSSH ssh-agent and real ssh-keygen in a throwaway HOME. HOME, the
+# config directory and the agent are all this spec's own, so nothing
+# reaches the ~/.ssh, the agent or the identity.json of whoever runs it.
+
+class Burl::UI::App
+  def idapp_step(step : String) : Nil
+    run_script(step)
+  end
+
+  def idapp_type(text : String) : Nil
+    text.each_char { |ch| identity_type_char(ch) }
+  end
+
+  def idapp_state : {String, String}
+    {@identity_step, identity_options[@identity_choice]?.try(&.label) || ""}
+  end
+end
+
+class IdentityAppSpecAgent
+  getter dir : String
+  getter socket : String
+
+  def self.tool(name : String) : String
+    Process.find_executable(name) || raise "#{name} is not on PATH; the identity app specs need OpenSSH's tools"
+  end
+
+  def initialize
+    @dir = File.tempname("burl-idapp")
+    Dir.mkdir(@dir, 0o700)
+    Dir.mkdir(File.join(@dir, ".ssh"), 0o700)
+    @socket = File.join(@dir, "agent.sock")
+    env = {"DISPLAY" => nil, "SSH_ASKPASS" => nil, "SSH_ASKPASS_REQUIRE" => nil} of String => String?
+    @process = Process.new(self.class.tool("ssh-agent"), ["-D", "-a", @socket], env: env,
+      output: Process::Redirect::Close, error: Process::Redirect::Close)
+    deadline = Time.instant + 5.seconds
+    until File.exists?(@socket)
+      raise "ssh-agent made no socket in 5 s" if Time.instant > deadline
+      sleep 10.milliseconds
+    end
+  end
+
+  def ssh(name : String, args : Array(String)) : String
+    buf = IO::Memory.new
+    status = Process.run(self.class.tool(name), args, output: buf, error: buf,
+      env: {"HOME" => @dir, "SSH_AUTH_SOCK" => @socket, "DISPLAY" => nil} of String => String?)
+    raise "#{name} #{args.join(' ')}: #{buf}" unless status.success?
+    buf.to_s
+  end
+
+  def held : Array(Bytes)
+    Burl::Identity.held_keys(@socket)
+  end
+
+  def close : Nil
+    @process.terminate rescue nil
+    @process.wait rescue nil
+    FileUtils.rm_rf(@dir)
+  end
+end
+
+private def with_idapp(&)
+  agent = IdentityAppSpecAgent.new
+  saved = {"HOME" => ENV["HOME"]?, "BURL_UI_SETTINGS" => ENV["BURL_UI_SETTINGS"]?,
+           "BURL_HOSTNAME" => ENV["BURL_HOSTNAME"]?}
+  saved_identity = Burl::Attribution.identity
+  saved_process = Burl::Attribution.process
+  ENV["HOME"] = agent.dir
+  ENV["BURL_UI_SETTINGS"] = File.join(agent.dir, "settings.json")
+  ENV["BURL_HOSTNAME"] = "lenovo"
+  store = Burl::Identity::Store.new(File.join(agent.dir, "config"), agent.socket)
+  Burl::Attribution.identity = store
+  Burl::Attribution.process = Burl::Attribution.person("ui")
+  begin
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      note = notes.create(nil, "Welcome", body: "Start here.")
+      db.save
+      app = Burl::UI::App.new(notes, db)
+      app.idapp_select!(note.id)
+      yield app, agent, store, db
+    end
+  ensure
+    Burl::Attribution.identity = saved_identity
+    Burl::Attribution.process = saved_process
+    saved.each { |k, v| v ? (ENV[k] = v) : ENV.delete(k) }
+    agent.close
+  end
+end
+
+describe "the identity walkthrough" do
+  it "makes a burl key with a passphrase, adds it to the agent, and turns identity on for every file" do
+    with_idapp do |app, agent, store, _|
+      app.idapp_step("settings")
+      app.idapp_step("identity-set-up")
+      app.idapp_state.should eq({"key", "Make a new key for burl"})
+      app.idapp_type("pw-spec")
+      app.idapp_step("identity-next")
+      key = File.join(agent.dir, ".ssh", Burl::Identity::BURL_KEY)
+      File.exists?(key).should be_true
+      # A plain agent does not read ~/.ssh, so the key is not in it yet.
+      app.idapp_state[0].should eq("agent")
+      agent.held.should be_empty
+      app.idapp_step("identity-next")
+      app.idapp_state[0].should eq("name")
+      agent.held.size.should eq(1)
+      app.idapp_step("identity-next")
+      app.mode.should eq(Burl::UI::App::Mode::Settings)
+      root = store.config.global.not_nil!
+      root.name.should eq("lenovo")
+      root.key_path.should eq(key)
+      agent.held.should eq([root.public_key])
+    end
+  end
+
+  it "pins this file from pin..., and leaves the global choice off" do
+    with_idapp do |app, agent, store, db|
+      agent.ssh("ssh-keygen", ["-q", "-t", "ed25519", "-N", "", "-C", "spec", "-f", File.join(agent.dir, ".ssh", "a_ed25519")])
+      app.idapp_step("settings")
+      app.idapp_step("identity-pin")
+      app.idapp_step("identity-choose-next")
+      app.idapp_state[1].should start_with("~/.ssh/a_ed25519")
+      app.idapp_step("identity-next")
+      app.idapp_step("identity-next")
+      store.config.global.should be_nil
+      store.config.pinned?(db.path).should be_true
+      app.identity_pinned?.should be_true
+    end
+  end
+
+  it "turns identity off from change..., the last option of step 1" do
+    with_idapp do |app, agent, store, _|
+      path = File.join(agent.dir, ".ssh", "a_ed25519")
+      agent.ssh("ssh-keygen", ["-q", "-t", "ed25519", "-N", "", "-C", "spec", "-f", path])
+      store.update! { |c| c.global = Burl::Identity::Root.from_pub("#{path}.pub", "lenovo").not_nil! }
+      app.idapp_step("settings")
+      app.idapp_step("identity-set-up")
+      # It opens on the key in use, then the import, then the way out.
+      app.idapp_state[1].should start_with("~/.ssh/a_ed25519")
+      app.idapp_step("identity-choose-next")
+      app.idapp_step("identity-choose-next")
+      app.idapp_state.should eq({"key", "Turn identity off"})
+      app.identity_go_label.should eq("Turn off")
+      app.idapp_step("identity-next")
+      store.config.global.should be_nil
+    end
+  end
+end
+
+describe "a save identity cannot sign" do
+  it "keeps the text, says to run ssh-add in the footer, and goes through once the key is added" do
+    with_idapp do |app, agent, store, db|
+      path = File.join(agent.dir, ".ssh", Burl::Identity::BURL_KEY)
+      agent.ssh("ssh-keygen", ["-q", "-t", "ed25519", "-N", "", "-C", "spec", "-f", path])
+      store.update! { |c| c.global = Burl::Identity::Root.from_pub("#{path}.pub", "lenovo").not_nil! }
+      signed = -> { db.db.scalar("SELECT count(*) FROM attribution_writes WHERE signature IS NOT NULL").as(Int64) }
+      app.idapp_step("edit-body")
+      app.idapp_type_body("x")
+      app.idapp_step("save")
+      app.footer_file_details.should eq(
+        "not saved: your key is not in ssh-agent - run ssh-add ~/.ssh/burl_ed25519 - your text is kept")
+      app.sign_refused?.should be_true
+      signed.call.should eq(0)
+      agent.ssh("ssh-add", [path])
+      app.idapp_step("save")
+      app.sign_refused?.should be_false
+      signed.call.should eq(1)
+    end
+  end
+end
+
+class Burl::UI::App
+  def idapp_select!(id : Int64) : Nil
+    @tree.replace_items(@notes.all)
+    @tree.select_item(id)
+    sync_body_to_selection!
+  end
+
+  def idapp_type_body(text : String) : Nil
+    run_script("type:#{text}")
+  end
+end
+
+class Burl::UI::App
+  # One autosave frame, past the refusal backoff (keep_edits_spec's way).
+  def idapp_body : String
+    body_text
+  end
+
+  def idapp_autosave! : Nil
+    @write_retry_frame = @frame
+    write_to_database!(10.0)
+  end
+end
+
+# A fake agent that fails (burl-support's F1 and F2): `:dies` reads a
+# request and hangs up, `:silent` reads it and never answers. `requests`
+# counts what reached it, so a spec can say no sign was asked for.
+class IdAppFakeAgent
+  getter requests = 0
+
+  def initialize(path : String, mode : Symbol)
+    @server = UNIXServer.new(path)
+    spawn do
+      while client = @server.accept?
+        spawn serve(client, mode)
+      end
+    end
+  end
+
+  private def serve(client : UNIXSocket, mode : Symbol) : Nil
+    header = Bytes.new(4)
+    while client.read_fully?(header)
+      client.read_fully(Bytes.new(IO::ByteFormat::BigEndian.decode(UInt32, header)))
+      @requests += 1
+      break if mode == :dies
+      sleep 5.seconds
+    end
+  ensure
+    client.close rescue nil
+  end
+
+  def close : Nil
+    @server.close rescue nil
+  end
+end
+
+private def idapp_turn_on_with(agent : IdentityAppSpecAgent, socket : String, timeout = Burl::Identity::UI_SIGN_TIMEOUT) : Burl::Identity::Store
+  path = File.join(agent.dir, ".ssh", Burl::Identity::BURL_KEY)
+  agent.ssh("ssh-keygen", ["-q", "-t", "ed25519", "-N", "", "-C", "spec", "-f", path])
+  store = Burl::Identity::Store.new(File.join(agent.dir, "config"), socket, timeout)
+  store.update! { |c| c.global = Burl::Identity::Root.from_pub("#{path}.pub", "lenovo").not_nil! }
+  Burl::Attribution.identity = store
+end
+
+describe "a save the agent fails" do
+  it "keeps burl-ui up and the text kept when the agent dies mid-sign (F1)" do
+    with_idapp do |app, agent, _, db|
+      fake = IdAppFakeAgent.new(File.join(agent.dir, "dies.sock"), :dies)
+      idapp_turn_on_with(agent, File.join(agent.dir, "dies.sock"))
+      app.idapp_step("edit-body")
+      app.idapp_type_body("kept-f1")
+      app.idapp_step("save")
+      fake.requests.should be > 0
+      app.sign_refused?.should be_true
+      app.footer_save_state.should eq("not saved")
+      app.idapp_body.should contain("kept-f1")
+      db.db.scalar("SELECT count(*) FROM attribution_writes WHERE signature IS NOT NULL").as(Int64).should eq(0)
+      fake.close
+    end
+  end
+
+  it "says the agent did not answer, and the autosave asks it no more until Ctrl+S (F2)" do
+    with_idapp do |app, agent, _, _|
+      sock = File.join(agent.dir, "silent.sock")
+      fake = IdAppFakeAgent.new(sock, :silent)
+      idapp_turn_on_with(agent, sock, 0.3.seconds)
+      app.idapp_step("edit-body")
+      app.idapp_type_body("kept-f2")
+      app.idapp_step("save")
+      app.footer_file_details.should eq(
+        "not saved: ssh-agent did not answer - is a passphrase prompt waiting? - your text is kept")
+      app.sign_paused?.should be_true
+      asked = fake.requests
+      asked.should be > 0
+      3.times { app.idapp_autosave! }
+      fake.requests.should eq(asked)
+      app.idapp_body.should contain("kept-f2")
+      # The positive control: Ctrl+S asks again.
+      app.idapp_step("save")
+      fake.requests.should be > asked
+      fake.close
+    end
+  end
+end
+
+describe "an identity.json this build cannot read (F3)" do
+  it "reads as unreadable in Settings, and turning identity on keeps the file aside" do
+    with_idapp do |app, agent, store, _|
+      Dir.mkdir_p(store.dir)
+      file = File.join(store.dir, Burl::Identity::FILE)
+      newer = %({"version": 2, "global": [{"roots": []}]}\n)
+      File.write(file, newer)
+      app.identity_unreadable.should eq(file)
+      app.idapp_step("settings")
+      app.idapp_step("identity-set-up")
+      app.idapp_step("identity-next")
+      app.idapp_step("identity-next")
+      app.idapp_step("identity-next")
+      app.mode.should eq(Burl::UI::App::Mode::Settings)
+      moved = Dir.children(store.dir).find(&.starts_with?("#{Burl::Identity::FILE}.unreadable-")).not_nil!
+      File.read(File.join(store.dir, moved)).should eq(newer)
+      store.config.global.not_nil!.name.should eq("lenovo")
+      app.identity_unreadable.should be_nil
+    end
+  end
+end
+
+class Burl::UI::App
+  @idapp_pressed = false
+
+  # A press outside the body while editing, through the same
+  # `#leave_body_editor_then` a real one takes (`#update_edit_body`);
+  # true when the press went through, which a held leave refuses.
+  def idapp_press_away! : Bool
+    @idapp_pressed = false
+    leave_body_editor_then { @idapp_pressed = true }
+    @idapp_pressed
+  end
+
+  # A gesture's flush (a task ticked, a cell committed): false when refused.
+  def idapp_gesture_flush! : Bool
+    flush_body_or_defer!
+  end
+end
+
+# burl-support's re-run on 4cb7344a, ruled by burl-coordinator: after a
+# sign the agent never answered, no flush asks it again until Ctrl+S;
+# each one is refused before the agent is asked, and the text stays in
+# the editor (the held body), as a refused flush under a held lock keeps it.
+describe "flushes after an agent that did not answer (F2 residual)" do
+  it "asks nothing on Escape, a press away or a gesture flush, keeps the text, and Ctrl+S asks again" do
+    with_idapp do |app, agent, _, _|
+      sock = File.join(agent.dir, "silent.sock")
+      fake = IdAppFakeAgent.new(sock, :silent)
+      idapp_turn_on_with(agent, sock, 0.3.seconds)
+      app.idapp_step("edit-body")
+      app.idapp_type_body("kept-residual")
+      app.idapp_step("save")
+      app.sign_paused?.should be_true
+      asked = fake.requests
+      app.idapp_step("escape")
+      app.mode.should eq(Burl::UI::App::Mode::EditBody)
+      app.idapp_press_away!.should be_false
+      app.idapp_gesture_flush!.should be_false
+      fake.requests.should eq(asked)
+      app.idapp_body.should contain("kept-residual")
+      app.footer_file_details.should eq(Burl::UI::Footer::AGENT_SILENT)
+      app.idapp_step("save")
+      fake.requests.should be > asked
+      fake.close
+    end
+  end
+
+  it "keeps the text in the recovered folder at quit, without asking the agent" do
+    with_idapp do |app, agent, _, _|
+      recovered = File.join(agent.dir, "recovered")
+      saved = ENV[Burl::UI::Recovered::DIR_ENV]?
+      ENV[Burl::UI::Recovered::DIR_ENV] = recovered
+      begin
+        sock = File.join(agent.dir, "silent.sock")
+        fake = IdAppFakeAgent.new(sock, :silent)
+        idapp_turn_on_with(agent, sock, 0.3.seconds)
+        app.idapp_step("edit-body")
+        app.idapp_type_body("kept-at-quit")
+        app.idapp_step("save")
+        asked = fake.requests
+        app.ready_to_quit?.should be_true
+        fake.requests.should eq(asked)
+        kept = Dir.children(recovered).map { |f| File.read(File.join(recovered, f)) }.join
+        kept.should contain("kept-at-quit")
+        fake.close
+      ensure
+        saved ? (ENV[Burl::UI::Recovered::DIR_ENV] = saved) : ENV.delete(Burl::UI::Recovered::DIR_ENV)
+      end
+    end
+  end
+end
+
+describe "an identity.json that is a directory (F3 residual A)" do
+  it "reads as unreadable, and a save goes through unsigned with burl-ui still up" do
+    with_idapp do |app, _, store, db|
+      Dir.mkdir_p(File.join(store.dir, Burl::Identity::FILE))
+      app.identity_unreadable.should eq(File.join(store.dir, Burl::Identity::FILE))
+      app.idapp_step("edit-body")
+      app.idapp_type_body("kept-dir")
+      app.idapp_step("save")
+      app.sign_refused?.should be_false
+      db.db.scalar("SELECT count(*) FROM blocks WHERE text LIKE '%kept-dir%'").as(Int64).should eq(1)
+    end
+  end
+end
+
+class Burl::UI::App
+  # One script step as the frame loop runs it: a refused write leaves the
+  # action as a loop refusal (`#loop_refusal?`), and ui.cr's backstop
+  # answers it with `#note_refused_write!`, as here.
+  def idapp_frame_step(step : String) : Nil
+    run_script(step)
+  rescue ex : Burl::WriteRefused | Burl::PathEmptyRefused | Burl::Database::CheckpointBusy
+    note_refused_write!(ex)
+  end
+
+  def idapp_detect_external! : Nil
+    detect_external_change!
+  end
+
+  def idapp_torn? : Bool
+    !@torn_read_since.nil?
+  end
+
+  # A write from another program: its own connection, as burl-mcp's, so
+  # `PRAGMA data_version` moves for this one.
+  def self.idapp_outside(path : String, &) : Nil
+    other = Burl::Database.open(path)
+    begin
+      yield Burl::Notes.new(other.db, writer: nil)
+    ensure
+      other.close
+    end
+  end
+
+  def idapp_tree_titles : Array(String)
+    @notes.all.map(&.title) & @tree.items.map(&.title)
+  end
+end
+
+private def idapp_paused(app, agent, sock : String, text : String) : IdAppFakeAgent
+  fake = IdAppFakeAgent.new(sock, :silent)
+  idapp_turn_on_with(agent, sock, 0.3.seconds)
+  app.idapp_step("edit-body")
+  app.idapp_type_body(text)
+  app.idapp_frame_step("save")
+  app.sign_paused?.should be_true
+  fake
+end
+
+# burl-fable's pass on 4b4e4a8f, ruled by burl-coordinator.
+describe "the pause after an agent that did not answer (burl-fable)" do
+  it "holds through the frame loop's backstop: resolve-conflicts and an open ask nothing (item 1)" do
+    with_idapp do |app, agent, _, db|
+      fake = idapp_paused(app, agent, File.join(agent.dir, "s.sock"), "kept-1")
+      asked = fake.requests
+      2.times { app.idapp_frame_step("resolve-conflicts") }
+      app.sign_paused?.should be_true
+      other = File.join(agent.dir, "other.burl")
+      Burl::Database.create(other).close
+      begin
+        app.open_database!(other)
+      rescue ex : Burl::WriteRefused
+        app.note_refused_write!(ex)
+      end
+      app.sign_paused?.should be_true
+      fake.requests.should eq(asked)
+      app.idapp_body.should contain("kept-1")
+      fake.close
+    end
+  end
+
+  it "pauses when an outside write's adoption is what the agent did not answer (item 1)" do
+    with_idapp do |app, agent, _, db|
+      fake = IdAppFakeAgent.new(File.join(agent.dir, "s.sock"), :silent)
+      idapp_turn_on_with(agent, File.join(agent.dir, "s.sock"), 0.3.seconds)
+      app.idapp_step("edit-body")
+      app.idapp_type_body("kept-adopt")
+      Burl::UI::App.idapp_outside(db.path) { |notes| notes.create(nil, "From burl-mcp") }
+      app.idapp_detect_external!
+      app.sign_paused?.should be_true
+      app.idapp_torn?.should be_false
+      fake.close
+    end
+  end
+
+  it "adopts an outside rename while paused, and keeps the typed text (item 4)" do
+    with_idapp do |app, agent, _, db|
+      fake = idapp_paused(app, agent, File.join(agent.dir, "s.sock"), "kept-4")
+      asked = fake.requests
+      id = 0_i64
+      Burl::UI::App.idapp_outside(db.path) { |notes| id = notes.create(nil, "Before").id }
+      app.idapp_detect_external!
+      Burl::UI::App.idapp_outside(db.path) { |notes| notes.rename(id, "Renamed by burl-mcp") }
+      app.idapp_detect_external!
+      app.idapp_tree_titles.should contain("Renamed by burl-mcp")
+      app.idapp_body.should contain("kept-4")
+      app.mode.should eq(Burl::UI::App::Mode::EditBody)
+      fake.requests.should eq(asked)
+      fake.close
+    end
+  end
+
+  it "ends when identity is turned off, and the autosave writes the text unsigned (item 3)" do
+    with_idapp do |app, agent, store, db|
+      recovered = File.join(agent.dir, "recovered")
+      saved = ENV[Burl::UI::Recovered::DIR_ENV]?
+      ENV[Burl::UI::Recovered::DIR_ENV] = recovered
+      begin
+        fake = idapp_paused(app, agent, File.join(agent.dir, "s.sock"), "kept-3")
+        app.idapp_step("settings")
+        app.idapp_step("identity-set-up")
+        until app.idapp_state[1] == "Turn identity off"
+          app.idapp_step("identity-choose-next")
+        end
+        app.idapp_step("identity-next")
+        store.config.global.should be_nil
+        app.sign_paused?.should be_false
+        app.idapp_autosave!
+        db.db.scalar("SELECT count(*) FROM blocks WHERE text LIKE '%kept-3%'").as(Int64).should eq(1)
+        app.ready_to_quit?.should be_true
+        Dir.exists?(recovered).should be_false
+        fake.close
+      ensure
+        saved ? (ENV[Burl::UI::Recovered::DIR_ENV] = saved) : ENV.delete(Burl::UI::Recovered::DIR_ENV)
+      end
+    end
+  end
+
+  it "opens the walkthrough within 3 s when the agent does not answer a list, and says so (item 2)" do
+    with_idapp do |app, agent, store, _|
+      sock = File.join(agent.dir, "s.sock")
+      fake = IdAppFakeAgent.new(sock, :silent)
+      Burl::Attribution.identity = Burl::Identity::Store.new(store.dir, sock, Burl::Identity::UI_SIGN_TIMEOUT)
+      app.idapp_step("settings")
+      started = Time.instant
+      app.idapp_step("identity-set-up")
+      (Time.instant - started).should be < 3.seconds
+      app.mode.should eq(Burl::UI::App::Mode::Identity)
+      app.identity_agent_silent?.should be_true
+      fake.close
+    end
+  end
+end

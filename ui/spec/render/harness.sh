@@ -355,8 +355,11 @@ done
 scenario_tmp=""
 demo_tmp=""
 instrument_home=""
+agent_pid=""
 tmp_created=()
 cleanup_scenario() {
+  if [ -n "${agent_pid:-}" ]; then kill "$agent_pid" 2>/dev/null; wait "$agent_pid" 2>/dev/null; fi
+  agent_pid=""
   [ -n "${scenario_tmp:-}" ] && rm -rf "$scenario_tmp"
   [ -n "${demo_tmp:-}" ] && rm -rf "$demo_tmp"
   scenario_tmp=""
@@ -617,6 +620,48 @@ while IFS=$'\t' read -r name script frames window || [ -n "${name:-}" ]; do
     if [ -s "$EXTERNAL_DIR/$name.untitled" ]; then
       cp "$EXTERNAL_DIR/$name.untitled" "$demo_tmp/untitled.burl"
     fi
+  fi
+
+  # Plan 411 ID1-ROOT's two fixtures, beside the launch hooks because they
+  # are the same kind of thing: the machine the app starts on.
+  # `external/<name>.ssh/` becomes this scenario's `~/.ssh` (HOME is
+  # `$demo_tmp`), so the identity walkthrough lists keys that are the same
+  # on every machine; it holds public halves and empty stand-ins, never a
+  # private key. `external/<name>.identity` becomes identity.json in the
+  # config directory burl resolves under this HOME, with `@HOME@` replaced
+  # by `$demo_tmp`, the one path a fixture cannot know. No agent reaches the
+  # app (`clean_env` has no SSH_AUTH_SOCK), so every key reads as not in
+  # ssh-agent. Absence fails closed: no keys and identity off, and the
+  # rules waiting on them go red.
+  if [ -n "${EXTERNAL_DIR:-}" ] && [ -d "$EXTERNAL_DIR/$name.ssh" ]; then
+    cp -r "$EXTERNAL_DIR/$name.ssh" "$demo_tmp/.ssh"
+    chmod 700 "$demo_tmp/.ssh"
+  fi
+  if [ -n "${EXTERNAL_DIR:-}" ] && [ -f "$EXTERNAL_DIR/$name.identity" ]; then
+    mkdir -p "$demo_tmp/.config/burl"
+    sed "s#@HOME@#$demo_tmp#g" "$EXTERNAL_DIR/$name.identity" > "$demo_tmp/.config/burl/identity.json"
+  fi
+  # `external/<name>.agent` (empty) is the one scenario kind that signs:
+  # a throwaway ssh-agent on a socket in `$demo_tmp`, holding a key made
+  # here for this run, and identity.json turned on for it. The key differs
+  # every run and no pixel draws it, so the golden does not move with it.
+  # SSH_AUTH_SOCK reaches the app only here; every other scenario still
+  # has none, which identity-save-refused's "not in ssh-agent" needs.
+  agent_env=()
+  if [ -n "${EXTERNAL_DIR:-}" ] && [ -f "$EXTERNAL_DIR/$name.agent" ]; then
+    mkdir -p "$demo_tmp/.ssh" "$demo_tmp/.config/burl"
+    chmod 700 "$demo_tmp/.ssh"
+    agent_sock="$demo_tmp/agent.sock"
+    env -i PATH="$PATH" HOME="$demo_tmp" ssh-keygen -q -t ed25519 -N "" -C render -f "$demo_tmp/.ssh/burl_ed25519"
+    env -i PATH="$PATH" HOME="$demo_tmp" ssh-agent -D -a "$agent_sock" >/dev/null 2>&1 &
+    agent_pid=$!
+    for _ in $(seq 100); do [ -S "$agent_sock" ] && break; sleep 0.05; done
+    env -i PATH="$PATH" HOME="$demo_tmp" SSH_AUTH_SOCK="$agent_sock" ssh-add -q "$demo_tmp/.ssh/burl_ed25519"
+    fingerprint="$(ssh-keygen -lf "$demo_tmp/.ssh/burl_ed25519.pub" | awk '{print $2}')"
+    public_key="$(awk '{print $2}' "$demo_tmp/.ssh/burl_ed25519.pub" | base64 -d | tail -c 32 | base64)"
+    printf '{"global":{"fingerprint":"%s","public_key":"%s","name":"lenovo","key_path":"%s"},"pins":{}}\n' \
+      "$fingerprint" "$public_key" "$demo_tmp/.ssh/burl_ed25519" > "$demo_tmp/.config/burl/identity.json"
+    agent_env=(SSH_AUTH_SOCK="$agent_sock")
   fi
 
   # #538's fixture seed, and the difference from the hook directly above
@@ -912,6 +957,11 @@ while IFS=$'\t' read -r name script frames window || [ -n "${name:-}" ]; do
   # Seeded with `$name`, so the stream is distinct per scenario and
   # identical between two runs of the same one.
   #
+  # `BURL_HOSTNAME` is the sixth (plan 411 ID1-ROOT): the identity
+  # walkthrough fills the machine's name from it (`Burl::Attribution.host`),
+  # and the sandbox's hostname is not this machine's. "lenovo", as the j1
+  # frames draw it.
+  #
   # `HOME` is this scenario's own directory (#520 S3), for two reasons.
   # The import picker draws a notebook's folder with the home directory
   # as `~`, and the only notebook a scenario has lives in `$demo_tmp`, a
@@ -936,6 +986,7 @@ while IFS=$'\t' read -r name script frames window || [ -n "${name:-}" ]; do
        BURL_UI_SETTINGS="$settings" BURL_UI_CLOCK="14:32" BURL_UI_TODAY="2026-08-23" \
        BURL_DEVICE_ID="burl-demo-fixture" \
        BURL_HOSTNAME="lenovo" \
+       "${agent_env[@]}" \
        BURL_STABLE_ID_SEED="$name" \
        BURL_UI_NO_LAUNCH=1 BURL_UI_FRAME_TIME="0.0166667" \
        BURL_UI_SHADER_TRUST="$shader_trust" \

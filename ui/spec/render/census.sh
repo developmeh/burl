@@ -68,7 +68,10 @@ if [ -d external ]; then
   # hook), on the same terms: one with no scenario is a lock nothing takes.
   # And plan 285's untitled launch, `<name>.untitled`: one with no
   # scenario is a launch nothing makes.
-  ls external | sed -E 's/\.(write|hold|untitled)$//' | sort -u > "$tmp/externals"
+  # Plan 411 ID1-ROOT's `<name>.identity` (an identity.json),
+  # `<name>.ssh` (a ~/.ssh directory) and `<name>.agent` (a throwaway
+  # ssh-agent): one with no scenario is a fixture nothing reads.
+  ls external | sed -E 's/\.(write|hold|untitled|identity|ssh|agent)$//' | sort -u > "$tmp/externals"
 else
   : > "$tmp/externals"
 fi
@@ -135,7 +138,7 @@ if [ -n "$orphan_goldens" ]; then
 fi
 orphan_externals="$(comm -13 "$tmp/scenarios" "$tmp/externals")"
 if [ -n "$orphan_externals" ]; then
-  echo "  external/*.write, *.hold or *.untitled with no scenario -- nothing will ever run these:" >&2
+  echo "  external/*.write, *.hold, *.untitled, *.identity, *.ssh or *.agent with no scenario -- nothing will ever run these:" >&2
   printf '    %s\n' $orphan_externals >&2
   rc=1
 fi

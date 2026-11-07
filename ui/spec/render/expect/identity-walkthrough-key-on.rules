@@ -1,0 +1,9 @@
+# Plan 411 ID1-ROOT, j1-walkthrough-key-on (REVIEW 1163 item 6): "change..."
+# once identity is on. burl_ed25519 exists, so there is no "Make a new key"
+# and it is listed with the others, in use and chosen; the last option turns
+# identity off.
+mode Identity
+identity global lenovo
+identity title Identity -- which key signs for this machine
+identity options ~/.ssh/burl_ed25519   SHA256:Z7cv...R/4 | ~/.ssh/github_ed25519   SHA256:fz7U...08A | Import a key file... | Turn identity off
+identity choice ~/.ssh/burl_ed25519   SHA256:Z7cv...R/4

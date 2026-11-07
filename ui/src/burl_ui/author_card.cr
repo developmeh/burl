@@ -15,8 +15,12 @@ module Burl
       # A line's ink. `Amber` is a name nothing proves (1097's legend:
       # "amber with a ? for an unsigned name"); `Grey` is a card that names
       # no person, which the import's cards and the no-author card are.
+      # `Green` is your own write on this machine whose signature verifies
+      # (1105's AC: "you . lenovo" in green; 1097 item 4 approved green in
+      # the card).
       enum Tone
         Ink
+        Green
         Amber
         Grey
       end
@@ -35,10 +39,10 @@ module Burl
         return Card.new(Tone::Grey, [NO_AUTHOR]) unless author
         case author.kind
         in .you?
-          Card.new(Tone::Ink, ["you . #{author.name}"])
+          Card.new(author.signed ? Tone::Green : Tone::Ink, ["you . #{author.name}"])
         in .other_host?, .agent?
-          # Every write is unsigned until ID1-ROOT signs them, and the
-          # green a signed one gets waits for that slice and its frame.
+          # Amber even when signed: another machine's key proves nothing
+          # here until this machine trusts it, which is a later slice.
           Card.new(Tone::Amber, ["#{author.name} ?"])
         in .merged?
           Card.new(Tone::Grey, ["merged from #{author.name}",

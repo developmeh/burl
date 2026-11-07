@@ -222,7 +222,9 @@
       # to and which is what ticket #74 was; see `softwareGlPreamble`
       # below — so the logic lives in spec/render/harness.sh and these
       # just supply the environment.
-      renderDeps = [ pkgs.imagemagick ]
+      # openssh: a scenario with `external/<name>.agent` signs through a
+      # throwaway ssh-agent (plan 411 ID1-ROOT, harness.sh).
+      renderDeps = [ pkgs.imagemagick pkgs.openssh ]
         ++ lib.optionals isLinux [
         pkgs.xorg-server # Xvfb, built with glx
         pkgs.xdpyinfo # to wait for the server and confirm GLX
@@ -756,8 +758,12 @@
       # `backend/flake-module.nix` argues at length against a second copy
       # of that list, and this is exactly the second copy it means.
       backendVendorShards = (import ../backend/shards.nix { inherit pkgs lib; }).vendorShards;
+      # openssl_ext, from the same import: the backend's identity code
+      # verifies Ed25519 signatures with it (plan 411, ID1-ROOT), and shards
+      # flattens a transitive dependency into ui/'s own lib/.
+      openssl-ext-src = (import ../backend/shards.nix { inherit pkgs lib; }).openssl-ext-src;
       vendorShardsHeadless = ''
-        mkdir -p lib/burl-backend lib/raylib-widgets lib/raylib-compose lib/todotxt lib/burl-otel lib/burl-md lib/db lib/sqlite3 lib/cmark lib/clay-cr
+        mkdir -p lib/burl-backend lib/raylib-widgets lib/raylib-compose lib/todotxt lib/burl-otel lib/burl-md lib/db lib/sqlite3 lib/cmark lib/clay-cr lib/openssl_ext
         cp -r ${backendSrc}/. lib/burl-backend/
         cp -r ${widgetsSrc}/. lib/raylib-widgets/
         cp -r ${composeSrc}/. lib/raylib-compose/
@@ -768,6 +774,7 @@
         cp -r ${crystal-sqlite3-src}/. lib/sqlite3/
         cp -r ${cmark-gfm-src}/. lib/cmark/
         cp -r ${clay-cr-src}/. lib/clay-cr/
+        cp -r ${openssl-ext-src}/. lib/openssl_ext/
       '' + vendorCmarkArchives + buildClayArchive;
       vendorShards = ''
         mkdir -p lib/raylib-cr
@@ -2253,7 +2260,9 @@
               (lib.fileset.unions (uiCode ++ [ ./spec ]))
               ./spec/render;
           };
-          nativeBuildInputs = [ pkgs.crystal pkgs.sqlite pkgs.cmark-gfm pkgs.pkg-config pkgs.gnumake pkgs.scdoc pkgs.mandoc ]
+          # openssh: identity_app_spec (plan 411 ID1-ROOT) runs a real ssh-agent
+          # and makes keys with the real ssh-keygen, as backend/'s ssh_agent_spec does.
+          nativeBuildInputs = [ pkgs.crystal pkgs.sqlite pkgs.cmark-gfm pkgs.pkg-config pkgs.gnumake pkgs.scdoc pkgs.mandoc pkgs.openssh ]
             ++ hunspellInputs;
           # `raylib` and `raygui-lib` are here on `packages.burl-ui`'s
           # terms exactly -- `raylib-cr` declares an unconditional

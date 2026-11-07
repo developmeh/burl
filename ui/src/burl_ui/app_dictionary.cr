@@ -249,8 +249,8 @@ module Burl
         disarm_dictionary!
         begin
           return unless @dictionary.forget(word)
-        rescue SQLite3::Exception
-          refuse_write!("forget word")
+        rescue ex : SQLite3::Exception
+          refuse_write!("forget word", cause: ex)
           return
         end
         retract_refusal!("forget word")

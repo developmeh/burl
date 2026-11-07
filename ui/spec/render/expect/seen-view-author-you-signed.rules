@@ -1,0 +1,14 @@
+# seen-view-author-you with identity on: the save is signed through a
+# throwaway ssh-agent (external/<name>.agent), so the card reads
+# "you . lenovo" in green (1105's AC; 1097 item 4 approved green in the
+# card). Everything but the tone is seen-view-author-you's.
+mode Tree
+seen_view true
+seen_changes 3
+region_count body.seen_change 4
+identity global lenovo
+author_card tone green
+author_card lines 1
+author_card line 0 you . lenovo
+region_count body.author_card 1
+author_card at 520 146 300 28

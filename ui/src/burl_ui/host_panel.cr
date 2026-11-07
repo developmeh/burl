@@ -38,6 +38,7 @@ module Burl
         ImportPick
         SvgOffer
         Tracing
+        Identity
         FileMenu
         ContextMenu
         ViewMenu
@@ -78,6 +79,7 @@ module Burl
         in .import_pick?   then "panel.import_pick"
         in .svg_offer?     then "panel.svg_offer"
         in .tracing?       then "panel.tracing"
+        in .identity?      then "panel.identity"
         in .file_menu?     then "file_menu"
         in .context_menu?  then "context_menu"
         in .view_menu?     then "view_menu"
@@ -122,7 +124,7 @@ module Burl
         in .icon_picker?, .file_menu?, .context_menu?, .view_menu?, .section_menu?, .spell_menu?
           false
         in .file_browser?, .settings?, .theme_editor?, .conflicts?, .merge_editor?,
-           .line_conflict?, .serve?, .merge_preview?, .import_pick?, .svg_offer?, .tracing?, .bind?, .bell?
+           .line_conflict?, .serve?, .merge_preview?, .import_pick?, .svg_offer?, .tracing?, .identity?, .bind?, .bell?
           true
         end
       end
@@ -136,7 +138,7 @@ module Burl
       def clicks_away? : Bool
         case @id
         in .icon_picker?, .settings?, .theme_editor?, .line_conflict?, .serve?,
-           .merge_preview?, .tracing?, .file_menu?, .context_menu?, .view_menu?,
+           .merge_preview?, .tracing?, .identity?, .file_menu?, .context_menu?, .view_menu?,
            .section_menu?, .spell_menu?, .bind?, .bell?
           true
         in .file_browser?, .conflicts?, .merge_editor?, .import_pick?, .svg_offer?

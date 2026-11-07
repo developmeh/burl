@@ -1,0 +1,5 @@
+# Plan 411 ID1-ROOT: "Turn on" writes identity.json and lands back on
+# Settings, whose row now reads "Identity: lenovo" with "change...".
+mode Settings
+identity global lenovo
+identity file follows

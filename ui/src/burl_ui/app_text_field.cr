@@ -144,6 +144,9 @@ module Burl
           # other as an address and a code are.
         when Mode::Tracing
           @tracing_focus == "ca" ? @tracing_ca_field : @tracing_endpoint_field
+          # Plan 411 ID1-ROOT: the passphrase on step 1, the name on the last.
+        when Mode::Identity
+          identity_focused_field
         end
       end
 

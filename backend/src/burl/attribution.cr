@@ -5,8 +5,11 @@ require "./blocks"
 module Burl
   # Who wrote a line (plan 411, ID1-NAMES): one `attribution_writes` row
   # per write that changed lines, and one `line_attributions` row per line
-  # it changed. Nothing here signs; a row names its writer and nothing
-  # proves it (Paul, REVIEW 1097 item 2: *"Client + machine, unsigned"*).
+  # it changed. A row names its writer. Once identity is on for the file
+  # (ID1-ROOT), a person's write from burl-ui or the CLI is also signed by
+  # this machine's root: one signature per write, over all its line rows.
+  # An agent's write stays unsigned (Paul, REVIEW 1097 item 2: *"Client +
+  # machine, unsigned"*), and so does a drain's.
   #
   # `Notes` fills these at its six body writers and nowhere else, so
   # burl-ui, the CLI and burl-mcp are covered in one place, burl-ui's
@@ -29,6 +32,16 @@ module Burl
     # spec that does not ask for attribution get.
     class_property process : Writer? = nil
 
+    # Where this process reads which key signs for which file. burl-ui and
+    # the CLI set it at startup; nil, the default, signs nothing, which is
+    # what burl-mcp and every spec that does not make its own get. So a
+    # spec never reaches the identity of whoever runs it.
+    class_property identity : Identity::Store? = nil
+
+    # The clients whose writes are a person's, and so are signed once
+    # identity is on.
+    SIGNED_CLIENTS = {"ui", "cli"}
+
     # This machine's name, for every write it records, spelt by
     # `Machine.name` as discovery spells it.
     def self.host : String
@@ -44,6 +57,18 @@ module Burl
     def self.person(client : String) : Writer
       host = self.host
       Writer.new(host, client, host)
+    end
+
+    # What burl-ui and the CLI call once at startup: this process writes as
+    # a person, and signs once identity is on for the file it writes
+    # (ID1-ROOT), reading identity.json from `Paths.config_dir`. Sets both
+    # and returns the writer.
+    def self.person!(client : String) : Writer
+      # burl-ui waits UI_SIGN_TIMEOUT for a sign, so a silent agent cannot
+      # hold the window for the agent's whole 60 s (F2).
+      timeout = client == "ui" ? Identity::UI_SIGN_TIMEOUT : SshAgent::TIMEOUT
+      self.identity = Identity::Store.new(sign_timeout: timeout)
+      self.process = person(client)
     end
 
     # An agent's write. With no `--as` it is named for the client and the
@@ -85,15 +110,110 @@ module Burl
     end
 
     # One write row for `writer` and a line row for each of `lines`, or
-    # nothing when `lines` is empty.
+    # nothing when `lines` is empty. When identity is on for this file and
+    # the write is a person's, the write row also carries the root's
+    # fingerprint and one signature over the statement, and the root's
+    # public key goes into `identity_keys`. A refused signature raises
+    # `Identity::SignRefused` here, inside the write's transaction, so
+    # the lines roll back with these rows and nothing is written.
     def self.record_lines!(conn : DB::Connection, writer : Writer, write_id : String,
                            lines : Array(Line)) : Nil
       return if lines.empty?
-      conn.exec(<<-SQL, write_id, writer.author, writer.client, writer.host)
-        INSERT OR IGNORE INTO attribution_writes (write_id, author, client, host)
-        VALUES (?, ?, ?, ?)
+      rows = lines.map do |(stable_id, text, spans)|
+        hash = content_hash(stable_id, text, spans)
+        {stable_id, hash, record_line!(conn, stable_id, hash, write_id)}
+      end
+      if root = signing_root(conn, writer)
+        signature = begin
+          identity.not_nil!.signer(root).sign(statement(write_id, root.name, writer.client, writer.host, root.fingerprint, rows))
+        rescue ex : Identity::SignRefused
+          # The client's own words go to stderr, where they are approved
+          # (1105); burl-ui reads its footer line off the exception itself.
+          STDERR.puts "burl: not saved: #{ex.message}"
+          raise ex
+        end
+        Identity.record_root!(conn, root)
+        conn.exec(<<-SQL, write_id, root.name, writer.client, writer.host, root.fingerprint, signature)
+          INSERT INTO attribution_writes (write_id, author, client, host, key_fingerprint, signature)
+          VALUES (?, ?, ?, ?, ?, ?)
+          SQL
+      else
+        conn.exec(<<-SQL, write_id, writer.author, writer.client, writer.host)
+          INSERT OR IGNORE INTO attribution_writes (write_id, author, client, host)
+          VALUES (?, ?, ?, ?)
+          SQL
+      end
+    end
+
+    # The root `writer`'s write to this connection's file signs with, or
+    # nil when it is not signed.
+    private def self.signing_root(conn : DB::Connection, writer : Writer) : Identity::Root?
+      return nil unless SIGNED_CLIENTS.includes?(writer.client)
+      return nil unless store = identity
+      store.for_file(file_of(conn))
+    end
+
+    # The file this connection writes, as SQLite names it; nil for an
+    # in-memory database, which then follows the global choice.
+    def self.file_of(conn : DB::Connection) : String?
+      conn.query_all("PRAGMA database_list", as: {Int64, String, String?})
+        .find { |(_, name, _)| name == "main" }
+        .try { |(_, _, file)| file.presence }
+    end
+
+    # A line row, as a signature covers it: the line, its content hash
+    # and its `seq`.
+    alias SignedRow = {String, Bytes, Int64}
+
+    # What a signed write's signature covers: every column of its write
+    # row but the time, and every line row it wrote, sorted, so a reader
+    # rebuilds the same bytes from the rows in any order. SSH wire
+    # strings, so no field can run into the next.
+    def self.statement(write_id : String, author : String, client : String, host : String,
+                       fingerprint : String, rows : Array(SignedRow)) : Bytes
+      SshAgent::Writer.build do |w|
+        w.string("burl attribution v1")
+        w.string(write_id)
+        w.string(author)
+        w.string(client)
+        w.string(host)
+        w.string(fingerprint)
+        sorted = rows.sort_by { |(id, hash, seq)| {id, hash.hexstring, seq} }
+        w.uint32(sorted.size)
+        sorted.each do |(id, hash, seq)|
+          w.string(id)
+          w.string(hash)
+          w.uint32(seq)
+        end
+      end
+    end
+
+    # Who wrote `write_id`, proven: the author of the one write row under
+    # it whose signature verifies against a key this file holds under that
+    # row's fingerprint, or nil when none does (unsigned, forged, or its
+    # key not arrived yet). Rebuilds the statement from the line rows as
+    # they stand, so a line row added or changed since makes it fail.
+    def self.verified_author(conn : DB::Connection | DB::Database, write_id : String) : String?
+      writes = conn.query_all(<<-SQL, write_id, as: {String, String, String, String, Bytes})
+        SELECT author, client, host, key_fingerprint, signature FROM attribution_writes
+        WHERE write_id = ? AND key_fingerprint IS NOT NULL
         SQL
-      lines.each { |(stable_id, text, spans)| record_line!(conn, stable_id, content_hash(stable_id, text, spans), write_id) }
+      writes.each do |(author, client, host, fingerprint, signature)|
+        return author if verified?(conn, write_id, author, client, host, fingerprint, signature)
+      end
+      nil
+    end
+
+    # Whether one write row's signature verifies against a key this file
+    # holds under its fingerprint, over its line rows as they stand.
+    def self.verified?(conn : DB::Connection | DB::Database, write_id : String, author : String,
+                       client : String, host : String, fingerprint : String?, signature : Bytes?) : Bool
+      return false unless fingerprint && signature
+      rows = conn.query_all(<<-SQL, write_id, as: {String, Bytes, Int64})
+        SELECT line_stable_id, content_hash, seq FROM line_attributions WHERE write_id = ?
+        SQL
+      bytes = statement(write_id, author, client, host, fingerprint, rows)
+      Identity.keys_for(conn, fingerprint).any? { |key| Identity.verify?(key, bytes, signature) }
     end
 
     # Lines a drain wrote that neither side wrote as they stand: a line it
@@ -143,7 +263,8 @@ module Burl
     # `name` is what the card's first line names: the host for `You` and
     # `OtherHost`, the author for the rest. `host` is the write's machine,
     # `copy` a drain's copy in short form (nil but for `Merged` and
-    # `Theirs`), and `at` when the write was recorded.
+    # `Theirs`), and `at` when the write was recorded. `signed` is that
+    # its signature verifies (`.verified?`), not merely that it has one.
     record LineAuthor, kind : Kind, name : String, host : String, signed : Bool,
       copy : String?, at : String
 
@@ -170,7 +291,7 @@ module Burl
     def self.line_author(db : DB::Database | DB::Connection, stable_id : String, text : String,
                          rich_spans : String?) : LineAuthor?
       row = db.query_one?(<<-SQL, stable_id, content_hash(stable_id, text, rich_spans), host,
-        SELECT w.author, w.client, w.host, w.signature IS NOT NULL, w.at, i.copy_id, i.theirs_root,
+        SELECT w.write_id, w.author, w.client, w.host, w.key_fingerprint, w.signature, w.at, i.copy_id, i.theirs_root,
                EXISTS (SELECT 1 FROM merge_conflicts c WHERE c.import_id = i.import_id
                        AND c.block_stable_id = l.line_stable_id AND c.resolution = 'theirs')
         FROM line_attributions l JOIN attribution_writes w USING (write_id)
@@ -179,9 +300,12 @@ module Burl
         ORDER BY (w.client IN ('ui', 'cli') AND w.host = ?) DESC, l.rowid DESC, w.author, w.client, w.host
         LIMIT 1
         SQL
-        as: {String, String, String, Bool, String, String?, Bytes?, Bool})
+        as: {String, String, String, String, String?, Bytes?, String, String?, Bytes?, Bool})
       return nil unless row
-      author, client, host, signed, at, copy_id, theirs_root, kept_theirs = row
+      write_id, author, client, host, fingerprint, signature, at, copy_id, theirs_root, kept_theirs = row
+      # Signed means proven (1105's reader obligation): a signature that
+      # does not verify, or whose key has not arrived, reads as unsigned.
+      signed = verified?(db, write_id, author, client, host, fingerprint, signature)
       case client
       when "import"
         copy = (copy_id || theirs_root.try(&.hexstring)).try(&.[0, 8])
@@ -201,12 +325,15 @@ module Burl
     # so there is no duplicate to ignore, and `OR IGNORE` would also drop a
     # row that breaks a NOT NULL or a CHECK without a word (measured: a
     # mutant that made `seq` NULL left no rows and raised nothing).
+    #
+    # Returns the `seq` written, which a signature covers.
     def self.record_line!(conn : DB::Connection, stable_id : String, content_hash : Bytes,
-                          write_id : String) : Nil
-      conn.exec(<<-SQL, stable_id, content_hash, stable_id, content_hash, write_id)
+                          write_id : String) : Int64
+      conn.query_one(<<-SQL, stable_id, content_hash, stable_id, content_hash, write_id, as: Int64)
         INSERT INTO line_attributions (line_stable_id, content_hash, seq, write_id)
         VALUES (?, ?, (SELECT COALESCE(MAX(seq) + 1, 0) FROM line_attributions
                        WHERE line_stable_id = ? AND content_hash = ?), ?)
+        RETURNING seq
         SQL
     end
   end

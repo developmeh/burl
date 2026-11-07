@@ -841,6 +841,10 @@ class Manifest
   getter tracing_state : String
   getter tracing_status : String
   getter tracing_focus : String
+  # Plan 411 ID1-ROOT: the two identity rows and, while it is open, the
+  # walkthrough (`App#manifest_identity`), as text keyed by field. Empty
+  # for a manifest written before the field existed.
+  getter identity : Hash(String, String)
   # The live palette, and the theme editor's selection (ticket #166).
   # `theme_slot` is -1 and `theme_hex` empty on every frame the editor
   # is not up, which is the same "empty means it was not there"
@@ -1225,6 +1229,7 @@ class Manifest
     # rather than raising, exactly as `settings_row` above does.
     @tracing_status = tracing.try(&.["status"]?).try(&.as_s) || ""
     @tracing_focus = tracing.try(&.["focus"]?).try(&.as_s) || ""
+    @identity = (j["identity"]?.try(&.as_h) || {} of String => JSON::Any).transform_values(&.as_s)
     @layout_regions = j["layout_regions"]?.try(&.as_i?)
     @regions = j["regions"].as_a.map do |r|
       Region.new(name: r["name"].as_s, bbox: r["bbox"].as_a.map(&.as_i))
@@ -4574,6 +4579,21 @@ class Rules
         check "#{parts[0]}: expected #{tracing_want.inspect}, " \
               "got #{tracing_got.inspect}" do
           tracing_got == tracing_want
+        end
+      when "identity"
+        # `identity <field> <value>` -- one field of `App#manifest_identity`:
+        # `global` ("off" or the name), `file` ("follows" or "pinned"),
+        # and while the walkthrough is open `step`, `title`, `options`
+        # (labels joined by " | "), `choice`, `go`, `scope`, `name`,
+        # `passphrase_length` and `error`. Compared as text; `""` is
+        # written as an empty value. A field the manifest lacks names the
+        # ones it has, so a typo cannot pass.
+        identity_key = parts[1]
+        identity_want = parts[2..].join(' ')
+        identity_want = "" if identity_want == %("")
+        identity_got = @manifest.identity[identity_key]?
+        check "identity #{identity_key}: expected #{identity_want.inspect}, got #{(identity_got || "no such field (have: #{@manifest.identity.keys.join(", ")})").inspect}" do
+          identity_got == identity_want
         end
       when "tracing_state", "tracing_focus"
         # One token each. `tracing_state` is `none` for a process with no

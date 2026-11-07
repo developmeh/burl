@@ -4,6 +4,9 @@ require "./shader_feature"
 # `Footer.truncate`, for the shader row's sentence -- the same shortener
 # the offer strip measures its own message with.
 require "./footer"
+# Plan 411 ID1-ROOT: the identity rows this panel draws, and the
+# walkthrough they open. Here rather than in ui.cr, which is at its limit.
+require "./app_identity"
 
 module Burl
   module UI
@@ -415,7 +418,14 @@ module Burl
       # *follows you* lines tell a person the feature exists" argument
       # is halved. Recorded rather than compensated for -- a second
       # discoverability mechanism is scope nobody asked for.
-      SETTINGS_ROW_THIS_FILE     = SETTINGS_ROW_IMAGE_SCALE + 1
+      # Plan 411 ID1-ROOT: whether this machine signs what it writes, and
+      # the door into the walkthrough that turns it on (REVIEW 1097 item 1,
+      # j1-settings-identity-off mark 1). Appended to the person's rows on
+      # `SETTINGS_ROW_IMAGE_SCALE`'s rule; the frame drew it over another
+      # row "only to show its size". Every row below it moves down one.
+      SETTINGS_ROW_IDENTITY = SETTINGS_ROW_IMAGE_SCALE + 1
+
+      SETTINGS_ROW_THIS_FILE     = SETTINGS_ROW_IDENTITY + 1
       SETTINGS_ROW_PIN_FONT_SIZE = SETTINGS_ROW_THIS_FILE + 1
       SETTINGS_ROW_PIN_WRAP_AT   = SETTINGS_ROW_PIN_FONT_SIZE + 1
       SETTINGS_ROW_PIN_TAB_SIZE  = SETTINGS_ROW_PIN_WRAP_AT + 1
@@ -428,6 +438,13 @@ module Burl
       # golden that shows those rows moves with it, which the frame
       # already showed.
       SETTINGS_ROW_CHANGES = SETTINGS_ROW_PIN_THEME + 1
+      # Plan 411 ID1-ROOT, j1-settings-identity-off mark 2: which identity
+      # this file signs as, "follows you" or pinned. **Not a `Settings`
+      # pin**, whatever its neighbours are: an identity pin is kept on this
+      # machine in identity.json, keyed by the file, and never travels in
+      # the `.burl` (Paul, REVIEW 1097 item 1). Under "What changed", the
+      # last per-file row, so only the section rows below it move.
+      SETTINGS_ROW_PIN_IDENTITY = SETTINGS_ROW_CHANGES + 1
 
       # --- #494: a row per bounded CONTEXT section ----------------------
       #
@@ -456,7 +473,7 @@ module Burl
         context.attachments
         context.links_out
       ]
-      SETTINGS_ROW_SECTION_FIRST = SETTINGS_ROW_CHANGES + 1
+      SETTINGS_ROW_SECTION_FIRST = SETTINGS_ROW_PIN_IDENTITY + 1
       SETTINGS_ROW_SECTION_LAST  = SETTINGS_ROW_SECTION_FIRST +
                                    SETTINGS_SECTION_ROW_IDS.size - 1
 
@@ -1651,6 +1668,8 @@ module Burl
             Pointer(LibC::Char).null, pointerof(image_scale),
             Settings::MIN_IMAGE_SCALE_PERCENT, Settings::MAX_IMAGE_SCALE_PERCENT, false)
           take_image_scale_spinner!(image_scale)
+        when SETTINGS_ROW_IDENTITY
+          draw_settings_identity_row(row)
         when SETTINGS_ROW_THIS_FILE
           draw_settings_label("This file", row)
         when SETTINGS_ROW_PIN_FONT_SIZE
@@ -1681,6 +1700,8 @@ module Burl
             draw_settings_label("What changed: off", row)
             @actions["enable-changes"].call if Raygui.button(control, "turn on") != 0
           end
+        when SETTINGS_ROW_PIN_IDENTITY
+          draw_settings_identity_pin_row(row)
         when SETTINGS_ROW_SECTION_FIRST..SETTINGS_ROW_SECTION_LAST
           draw_settings_section_rows_row(row)
         else

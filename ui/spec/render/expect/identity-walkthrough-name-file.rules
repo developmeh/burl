@@ -1,0 +1,5 @@
+# Plan 411 ID1-ROOT: the same step from the file row's "pin...", so "Only
+# scenario.burl" is chosen.
+mode Identity
+identity step name
+identity scope file

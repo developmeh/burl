@@ -118,6 +118,9 @@ module Burl
         # table no dispatch can reach, and reading it as defined would
         # let exactly the typo that check exists for pass.
         actions.merge!(tracing_actions)
+        # Plan 411 ID1-ROOT's identity walkthrough (`app_identity.cr`),
+        # merged here on the line above's reason.
+        actions.merge!(identity_actions)
         # Plan 186 slice 9 (`app_decorate.cr`): the `decorate` door and the
         # pick, climb and bind verbs a script drives before the flip.
         actions.merge!(decorate_actions)

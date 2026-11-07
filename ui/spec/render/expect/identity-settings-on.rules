@@ -1,0 +1,8 @@
+# Plan 411 ID1-ROOT: identity on for every file (identity.json's global
+# choice, external/identity-settings-on.identity). The global row reads
+# "Identity: lenovo" with "change..." (1097's j1-walkthrough-name legend);
+# the file row still follows it.
+mode Settings
+identity global lenovo
+identity file follows
+region_count panel.settings.identity_row 1

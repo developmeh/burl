@@ -109,6 +109,15 @@ module Burl
         true
       end
 
+      # Quitting with text ssh-agent would not sign (plan 411, F2 residual):
+      # the agent may never answer, so the window does not wait for it, and
+      # the text goes to the recovered folder as an absence's does. True:
+      # there is nothing left for the quit to wait on.
+      private def keep_unsigned_at_quit! : Bool
+        @recovered_path = keep_unwritten_edits!(Recovered::Why::Unsigned)
+        true
+      end
+
       # The file a read-only notebook's quit kept its text in, so a second
       # keep (the `keep-open-edits` step, then `#shutdown!`'s) overwrites it
       # rather than writing another: a rename stays `Mode::Rename` once it
