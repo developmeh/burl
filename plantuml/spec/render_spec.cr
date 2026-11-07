@@ -672,7 +672,6 @@ describe PlantUML::Render::Layout do
     "@startuml\nskinparam BoxPadding wide\nbox\nparticipant A\nend box\nA -> B\n@enduml"                                                       => "skinparam BoxPadding wide",
     "@startuml\nskinparam wrapWidth 0\nA -> B : x\n@enduml"                                                                                    => "skinparam wrapWidth 0",
     "@startuml\nskinparam MinClassWidth wide\nA -> B\n@enduml"                                                                                 => "skinparam MinClassWidth wide",
-    "@startuml\nA -> B : x\nnewpage Second Page\nA -> B : y\n@enduml"                                                                          => "a newpage title",
     "@startuml\ngroup g\nA -> B : x\nnewpage\nA -> B : y\nend\n@enduml"                                                                        => "a newpage inside a group",
   }.each do |src, construct|
     it "refuses what slice 1 does not draw: #{construct}" do

@@ -143,6 +143,35 @@ describe "the plantuml command line (slice 7)" do
       end
     end
 
+    # A newpage title the shard refuses refuses the whole diagram from page
+    # 1, as a document title's does (x2): no page before it is drawn, in
+    # file mode or in pipe mode (C6, T181; burl-support F1, 2026-11-06).
+    # Each checks the reason and its line, the title's or the newpage's, so
+    # a source refused for anything else fails here.
+    {
+      "t08" => {"A -> B : x\nnewpage <b>bold</b>\nA -> B : y", 4},
+      "t22" => {"A -> B : x\nnewpage \"\"mono\"\"\nA -> B : y", 4},
+      "x1"  => {"A -> B : x\nnewpage Second\nA -> B : y\nnewpage\nnewpage\nA -> B : z\nnewpage <b>b</b>\nA -> B : w", 9},
+      "x2"  => {"title <b>b</b>\nA -> B : x\nnewpage\nA -> B : y", 3},
+    }.each do |name, (body, line)|
+      source = "@startuml\n!pragma teoz true\n#{body}\n@enduml\n"
+      reason = "not laid out yet: creole or an escape in a title (line #{line})"
+      it "refuses #{name} whole in file mode: one refusal picture, exit 200" do
+        CLISpec.in_dir({"#{name}.puml" => source}) do |dir|
+          path = File.join(dir, "#{name}.puml")
+          r = CLISpec.run(["-tsvg", path])
+          {r.rc, r.stderr.lines[0]?, r.stderr.lines[1]?}.should eq({200, "Error line #{line} in file: #{path}", reason})
+          Dir.children(dir).sort.should eq(["#{name}.puml", "#{name}.svg"])
+          File.read(File.join(dir, "#{name}.svg")).should contain(%(data-diagram-type="REFUSED"))
+        end
+      end
+
+      it "refuses #{name} in pipe mode, exit 200" do
+        r = CLISpec.run(["-tsvg", "-pipe"], source)
+        {r.rc, r.stderr.lines[2]?, r.stdout.includes?(%(data-diagram-type="REFUSED"))}.should eq({200, reason, true})
+      end
+    end
+
     it "writes the error SVG under the file's name, and the oracle's stderr with the absolute line, exit 200" do
       CLISpec.in_dir({"bad2.puml" => CLISpec::BAD2}) do |dir|
         path = File.join(dir, "bad2.puml")
