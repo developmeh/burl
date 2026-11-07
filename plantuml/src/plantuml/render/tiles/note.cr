@@ -309,8 +309,13 @@ module PlantUML::Render
         # On a creating message it starts at that end's `getPosD`, the right
         # of its head box, whichever end was created and whatever bars are
         # open (`CommunicationTileNoteRight.getNotePosition`, `:96-101 @
-        # 149874a`; A13e, c01-c07, c14, c16).
-        if ctx.activation.creations[message.index]?
+        # 149874a`; A13e, c01-c07, c14, c16). So does a message at
+        # the left edge that took a create, though it moved no head: its
+        # note is drawn here whichever side is written (`attached_left?`).
+        # A note at the right edge takes the left branch earlier in this
+        # method and does not move (T192 t192k-t192m).
+        act = ctx.activation
+        if act.creations[message.index]? || act.exo_creations.includes?(message.index)
           d = ctx.column(right).right
           return {d, d + w, d}
         end
