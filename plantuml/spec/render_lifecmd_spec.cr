@@ -5,7 +5,7 @@ require "./render_notefar_spec"
 # it (08 A10, T186).
 describe "a lifeline command after a gap or a ref (08 A10, T186)" do
   it "reads T186's transcripts out of 08" do
-    ArrowEndsSpec.transcripts("T186").map(&.name).should eq(%w(g01 g02 g03 g04 g05 g06 g07 n01 r01 r02 r03 r04 s3 s3r na1 p01 p02 p03 p04 p05 p06 e08 h01 h02 h03 h04 h05 h06 h07 h09 h10))
+    ArrowEndsSpec.transcripts("T186").map(&.name).should eq(%w(g01 g02 g03 g04 g05 g06 g07 n01 r01 r02 r03 r04 s3 s3r na1 p01 p02 p03 p04 p05 p06 e08 h01 h02 h03 h04 h05 h06 h07 h09 h10 d11 y01 y02 y03 y04 y05 z11 z10 z12 z13 z20 z21 z22 z23 z24))
   end
 
   ArrowEndsSpec.transcripts("T186").each do |t|
