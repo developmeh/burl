@@ -204,10 +204,12 @@ module PlantUML::Render
 
     private def self.bar_rect(layout : Layout, ctx : Context, tiles : Hash(Int32, Tile), col : Column,
                               b : ActivationFold::Bar, start : Int32? = nil, whole : Bool = false) : Rect?
-      y1 = step(layout, ctx, tiles, start || b.from || b.opening.raised)
+      y1 = (opened_below(layout, ctx, tiles, b) unless start) || step(layout, ctx, tiles, start || b.from || b.opening.raised)
       # A bar still open runs to the body's bottom, past a destroy's cut of
       # the lifeline (both oracles; burl-ff's fuzz, 2026-10-05).
       y2 = (to = b.to) ? step(layout, ctx, tiles, to) : (whole ? col.full_bottom : col.body_bottom)
+      x = col.x + BAR_NESTING * (b.level - 1) - BAR_WIDTH / 2
+      return closed_at_close_then_open(b, x, y1, y2) if to && close_then_open?(ctx, to)
       # Closed by a `deactivate` in a run of life-event lines that carries
       # another of the participant's, the bar ends 5 below the close, as a
       # close at its own step does (`crowded_close?`).
@@ -239,7 +241,6 @@ module PlantUML::Render
           y2 = {y2, layout.cy(own.top) + (crowded_close?(ctx, b) ? SAME_STEP_EXTRA : 0.0)}.max
         end
       end
-      x = col.x + BAR_NESTING * (b.level - 1) - BAR_WIDTH / 2
       Rect.new(x, y1, BAR_WIDTH, y2 - y1)
     end
 
@@ -385,18 +386,6 @@ module PlantUML::Render
       when SelfMessageTile then tile.drawn(layout).legs[self_leg(ctx, index)][1]
       else                      layout.cy(tile.top)
       end
-    end
-
-    # The leg a self-message steps its bars at, from what is attached to it
-    # (`CommunicationTileSelf.java:120-125` at 1.2026.8, the same at
-    # 1.2026.3): the return leg when it activates, else the first leg when
-    # it deactivates, else the return leg when it destroys (A10, T17, T66,
-    # T67, T109, T113). Legs are 0 (first) and 2 (return).
-    def self.self_leg(ctx : Context, index : Int32) : Int32
-      attached = ctx.activation.events.select(&.attached_to.==(index))
-      return 2 if attached.any?(&.action.activate?)
-      return 0 if attached.any?(&.action.deactivate?)
-      2
     end
 
     # Every destroy cross: at the arrow of the message the destroy
@@ -719,6 +708,10 @@ module PlantUML::Render
     # A loop that opens a bar draws as if the outer bars it also closes were
     # still open: they end with its own bar (`bar_rect`; k11, k13).
     closes = own > 0 ? 0 : ActivationGeometry.prior_closes(ctx, id, i)
+    # `--++` draws the loop its `--` alone would: the bar it opens is not
+    # counted and the one it closes is, because `LiveBoxes.getLevelAt`
+    # counts the deactivate and stops at the activate (T188).
+    d, own, closes = before, 0, {before, 1}.min if ActivationGeometry.close_then_open?(ctx, i)
     if tile.leftward?
       prev = ctx.column(id).index - 1
       reach = prev >= 0 ? 5.0 * ActivationGeometry.max_depth(ctx, ctx.columns[prev].participant.id) : 0.0

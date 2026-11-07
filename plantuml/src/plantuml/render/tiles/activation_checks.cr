@@ -1,29 +1,9 @@
 module PlantUML::Render
   # What slice 3 does not lay out, refused by name before any tile is
-  # built: a create or a destroy on a found or lost message (§8.6); a
-  # self-message at a bar in any shape not measured -- with `**`, a
-  # two-part spec, or two bars closed at once, in either direction. A
+  # built: a create or a destroy on a found or lost message (§8.6). A
   # created head of every kind is drawn at its row (T68 for its x; probes
   # k-* and kp-*, 2026-10-11, equal to 1.2026.8).
   module ActivationChecks
-    # The loop hook draws T17, T20, T66, T67, T71 and the 2026-10-05 probes
-    # (a plain self-message at a bar; a self-message closing one bar opened
-    # before it, by `deactivate`, `--`, `return` or a destroy, at any depth
-    # and in either direction, 2026-10-11 probes s3a-s3m). `++--` is drawn
-    # as `++` then a `deactivate`, which is what both versions draw (T139;
-    # 25 of 25 of burl-ff's delay `++--` diagrams byte-equal in 1.2026.8,
-    # probes s0-s19). A leftward loop opening or closing a bar at any depth
-    # is drawn too, as `drawLeftSide` places it (T185).
-    # Refused, unmeasured: `**`, a two-part `--++` (1.2026.8 starts its bar 8
-    # below the return leg and draws the loop unshifted, s18), and closing
-    # two bars at once.
-    private def self.self_message_check(ctx : Context, el : Message, i : Int32, attached : Array(ActivationFold::Event)) : Nil
-      if el.creates? || attached.any?(&.action.create?) || el.activation == "--++" ||
-         ActivationGeometry.prior_closes(ctx, el.from, i) > 1
-        raise Refused.new("a self-message at an activation bar, a create or a destroy", el.line_number)
-      end
-    end
-
     def self.check(ctx : Context) : Nil
       create_twice_check(ctx)
       parallel_destroy_check(ctx)
@@ -322,9 +302,12 @@ module PlantUML::Render
             if el.creates? || el.destroys? || act.creations.has_key?(i) || attached.any? { |e| e.action.create? || e.action.destroy? }
               raise Refused.new("a found or lost message that creates or destroys", el.line_number)
             end
-          elsif el.from == el.to
-            self_message_check(ctx, el, i, attached)
           end
+          # A self-message at a bar is drawn in every shape: plain, opening
+          # or closing bars at any depth and in either direction (T17, T71,
+          # T185, T189), `++--` (T139) and `--++` (T188). One that creates
+          # never gets here: the parser refuses it, as 1.2026.8 does
+          # (`refuses a self-create` in render_selfbar2_spec.cr).
         end
       end
     end
