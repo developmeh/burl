@@ -1,4 +1,4 @@
-# One NixOS spot instance in us-east-2, used as a remote nix builder for
+# One NixOS on-demand instance in us-east-2, used as a remote nix builder for
 # this machine (plan 281, BUILDBOX), launched by an instant EC2 fleet that
 # may pick any of several instance types in any of the region's zones.
 # `just box up` creates it and
@@ -141,12 +141,11 @@ resource "aws_launch_template" "builder" {
   tags = { Name = "burl-buildbox" }
 }
 
-# One spot box from whichever (type, zone) pool AWS judges least likely
-# to be reclaimed and cheap. A single r6a.2xlarge pool in us-east-2c ran
-# out of capacity and reclaimed the box mid-check (2026-11-07); with
-# several pools a launch goes to one that has capacity. A box can still
-# be reclaimed: a check that then shows "Nix daemon disconnected" is
-# unverified and reruns (burl-coordinator's ruling).
+# One on-demand box: the first type in instance_types that has capacity
+# in any zone. On-demand is never reclaimed. Spot was, twice in 38
+# minutes, mid-check, and Paul chose on-demand (REVIEW 1221,
+# 2026-11-07). On-demand capacity can still be short in a zone, so the
+# fleet keeps every type and zone to choose from.
 #
 # An instant fleet launches once and then only records what it launched;
 # destroying it terminates the instance.
@@ -166,23 +165,25 @@ resource "aws_ec2_fleet" "builder" {
       content {
         instance_type = override.value[0]
         subnet_id     = override.value[1]
+        # Lower is tried first: the order of instance_types.
+        priority = index(var.instance_types, override.value[0])
       }
     }
   }
 
   target_capacity_specification {
-    default_target_capacity_type = "spot"
+    default_target_capacity_type = "on-demand"
     total_target_capacity        = 1
   }
 
-  # Provider 6.72.0 sends MinTargetCapacity for any spot_options block, 0
-  # when unset (expandSpotOptionsRequest has no zero guard). CreateFleet
-  # takes a minimum only on a single-type or single-AZ fleet, and only 1
-  # or more (both refused live, 2026-11-07). For a one-instance fleet
-  # neither setting removes a choice: the fleet still picks the type and
-  # zone across every pool, and a minimum of 1 is the target.
-  spot_options {
-    allocation_strategy  = "price-capacity-optimized"
+  # Provider 6.72.0 sends MinTargetCapacity for an on_demand_options
+  # block, 0 when unset, as it does for spot (no zero guard in either
+  # expand function). CreateFleet takes a minimum only on a single-type or
+  # single-AZ fleet, and only 1 or more (both refused live for spot,
+  # 2026-11-07). For a one-instance fleet neither setting removes a
+  # choice, and a minimum of 1 is the target.
+  on_demand_options {
+    allocation_strategy  = "prioritized"
     single_instance_type = true
     min_target_capacity  = 1
   }
