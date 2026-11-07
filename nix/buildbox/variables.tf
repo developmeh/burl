@@ -26,15 +26,20 @@ variable "nixos_release" {
   default = "26.05.13297.fa1373130d5a"
 }
 
-variable "instance_type" {
-  description = "Set from the first measured check (plan 281)."
-  type        = string
-  default     = "c6a.4xlarge"
-}
+# The types the fleet may launch, each in every zone. All must have the
+# same vCPU count (main.tf checks it), and the 8-vCPU spot quota allows
+# one 8-vCPU box. The default is 64 GiB r types only: the box's memory
+# peak under a full check has not been measured, and the m types' 32 GiB
+# would be licensed only by a full-check peak under about 24 GiB
+# (burl-coordinator, 2026-11-07).
+variable "instance_types" {
+  type    = list(string)
+  default = ["r6a.2xlarge", "r6i.2xlarge", "r7a.2xlarge", "r7i.2xlarge"]
 
-variable "availability_zone" {
-  type    = string
-  default = "us-east-2a"
+  validation {
+    condition     = length(var.instance_types) > 0
+    error_message = "instance_types needs at least one type."
+  }
 }
 
 variable "root_volume_gb" {

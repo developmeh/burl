@@ -54,33 +54,48 @@ ssh_cidr() {
   echo "${ip}/32"
 }
 
-apply() {
-  tofu apply -input=false -auto-approve -var-file="$tfvars" -var "ssh_cidr=$(ssh_cidr)" -var "running=$1"
+apply() { # running, then any extra tofu arguments
+  local running="$1"
+  shift
+  tofu apply -input=false -auto-approve -var-file="$tfvars" -var "ssh_cidr=$(ssh_cidr)" -var "running=$running" "$@"
 }
 
-# The account's spot quota is 8 vCPU, the size of one box (measured
-# 2026-11-07, quota L-34B43A08). A box just destroyed keeps counting
-# against it until its spot request settles, about 90 s after the
-# instance terminates, so an `up` straight after a `down` is refused
-# with MaxSpotInstanceCountExceeded. Only that error is retried, for at
-# most three minutes.
+# Why the fleet launched nothing, from its own error list: an instant
+# fleet that launches nothing still applies cleanly.
+fleet_errors() {
+  local fleet
+  fleet="$(tofu output -raw fleet_id 2>/dev/null)" && [ -n "$fleet" ] || { echo "no fleet in the state"; return; }
+  aws ec2 describe-fleets --fleet-ids "$fleet" \
+    --query 'Fleets[0].Errors[].ErrorCode' --output text 2>&1 | tr '\t' '\n' | sort | uniq -c | tr '\n' ' '
+}
+
+# A launch can find no instance: the spot pools may have no capacity, and
+# the account's 8-vCPU spot quota (L-34B43A08) still counts a box
+# destroyed about 90 s ago, until its spot request settles (measured
+# 2026-11-07). An up straight after a down hits the second. The fleet is
+# then replaced and launched again, for at most three minutes.
 apply_up() {
-  local log waited=0 pause
+  local waited=0 pause replace=() log
   log="$(mktemp)"
   for pause in 20 30 40 50 40 0; do
     # Tested in the `if`: under `set -e`, a failing pipeline on its own
     # line exits the script before the retry is reached.
-    if apply true 2>&1 | tee "$log"; then
+    if apply true "${replace[@]}" 2>&1 | tee "$log"; then
+      instance_id >/dev/null && { rm -f "$log"; return 0; }
+      echo "box: the fleet launched no instance: $(fleet_errors)"
+    elif grep -qE 'MaxSpotInstanceCountExceeded|InsufficientInstanceCapacity|no instances' "$log"; then
+      echo "box: the fleet launch failed on quota or capacity: $(fleet_errors)"
+    else
       rm -f "$log"
-      return 0
+      die "apply failed (see above)"
     fi
-    grep -q MaxSpotInstanceCountExceeded "$log" && [ "$pause" -gt 0 ] || break
-    echo "box: the spot quota still counts the last box; retrying in ${pause}s (${waited}s waited of 180)"
+    replace=("-replace=aws_ec2_fleet.builder[0]")
+    [ "$pause" -gt 0 ] || break
+    echo "box: launching again in ${pause}s (${waited}s waited of 180)"
     sleep "$pause"
     waited=$((waited + pause))
   done
-  rm -f "$log"
-  die "apply failed (see above)"
+  die "no instance after three minutes of retries"
 }
 
 instance_id() {
@@ -161,6 +176,7 @@ case "${1:-}" in
     id="$(instance_id)" || die "apply finished but the state names no instance"
     addr="$(describe "$id" PublicIpAddress)"
     [ "$addr" != None ] || die "the instance has no public address"
+    echo "the fleet launched $id: $(describe "$id" InstanceType) in $(describe "$id" Placement.AvailabilityZone)"
     write_alias "$addr"
     echo "$addr" > "$addr_file.tmp" && mv "$addr_file.tmp" "$addr_file"
     echo "wrote $alias_file and $addr_file ($addr)"
@@ -189,7 +205,7 @@ case "${1:-}" in
   status)
     init
     id="$(instance_id)" || { echo "down: no box in the state"; exit 0; }
-    echo "instance $id: $(describe "$id" State.Name), address $(describe "$id" PublicIpAddress)"
+    echo "instance $id: $(describe "$id" State.Name), $(describe "$id" InstanceType) in $(describe "$id" Placement.AvailabilityZone), address $(describe "$id" PublicIpAddress)"
     ssh_builder df -h /nix/store || true
     ;;
   plan)
