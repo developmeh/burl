@@ -1,0 +1,10 @@
+@startuml
+A -> B : m
+== d ==
+A -> B : n
+==d==
+A -> B : o
+==d==
+A -> B : p
+==   x y ==
+@enduml

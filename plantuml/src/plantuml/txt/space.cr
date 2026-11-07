@@ -76,10 +76,14 @@ module PlantUML
 
       # `CommandDivider`'s label: everything between the opening `==` and
       # its spaces and the closing `==`, greedily -- so spaces before the
-      # closing `==` are kept (`== Init ==` is `"Init "`).
+      # closing `==` are kept (`== Init ==` is `"Init "`). This is the
+      # parser's capture rather than a second match here: the parser trims
+      # the line and spells `[%s]` as Java does, so a leading U+00A0, VT or
+      # FF is dropped, and a C0 control or a NEL outside the `==` is not
+      # read as label (`spec/txt/divider_label_after_java_space` and the
+      # two `divider_line_*` cases).
       private def divider_event(d : Divider) : DividerEv
-        label = d.source.strip.match(/\A==[ \t]*(.*)==\z/).try(&.[1]) || d.text
-        DividerEv.new(Classic.display(label), d.line_number)
+        DividerEv.new(Classic.display(d.label), d.line_number)
       end
 
       # `GraphicalDelayText.drawInternalU`: centred between the first and
