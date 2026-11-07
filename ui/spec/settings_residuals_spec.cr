@@ -207,6 +207,10 @@ describe "Burl::UI::Settings#save, a dangling settings.json symlink" do
       stderr.should contain("Too many levels of symbolic links")
       sr_entries(dir).should eq(before)
       File.readlink(path).should eq(other)
+    ensure
+      # `FileUtils.rm_rf` cannot remove a directory holding a loop of
+      # links, so `with_sr_dir` would leave this one behind.
+      [path, other].each { |f| File.delete(f) if f && File.symlink?(f) }
     end
   end
 

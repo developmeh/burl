@@ -7,7 +7,9 @@ private def with_temp_path(&)
   begin
     yield path
   ensure
-    File.delete(path) if File.exists?(path)
+    # A save also leaves its lock file beside the settings (`Settings.locked`).
+    lock = File.join(File.dirname(path), ".#{File.basename(path)}.lock")
+    {path, lock}.each { |f| File.delete(f) if File.exists?(f) }
   end
 end
 

@@ -729,7 +729,9 @@ describe "Settings#theme" do
       File.write(path, %({"font_size":14,"theme":"one-light"}))
       Burl::UI::Settings.load(path).custom_theme_hexes.should be_nil
     ensure
-      File.delete(path) if File.exists?(path)
+      # A save also leaves its lock file beside the settings (`Settings.locked`).
+      lock = File.join(File.dirname(path), ".#{File.basename(path)}.lock")
+      {path, lock}.each { |f| File.delete(f) if File.exists?(f) }
     end
   end
 
@@ -754,7 +756,9 @@ describe "Settings#theme" do
       File.write(path, %({"font_size":14}))
       Burl::UI::Settings.load(path).theme.should eq("burl")
     ensure
-      File.delete(path) if File.exists?(path)
+      # A save also leaves its lock file beside the settings (`Settings.locked`).
+      lock = File.join(File.dirname(path), ".#{File.basename(path)}.lock")
+      {path, lock}.each { |f| File.delete(f) if File.exists?(f) }
     end
   end
 end

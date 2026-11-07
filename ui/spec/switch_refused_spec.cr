@@ -63,7 +63,12 @@ private def sr_app(&)
         # Something owed, so the switch has an outgoing save to make.
         app.sr_step("create-sibling")
         app.sr_step("escape")
-        yield app, db, dir
+        begin
+          yield app, db, dir
+        ensure
+          # A switch leaves the window on a connection only this closes.
+          app.db.close unless app.db.same?(db)
+        end
       end
     ensure
       sr_release!

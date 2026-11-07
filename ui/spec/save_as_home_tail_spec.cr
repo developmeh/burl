@@ -45,6 +45,9 @@ describe "Save As leaves home saved (plan 285 backlog, lane-smallfix)" do
           # reads as a number rather than as two byte dumps.
           File.size(home).should eq(size_after_save_as)
           File.read(home).to_slice.should eq(after_save_as)
+        ensure
+          # Save As leaves the window on a connection only this closes.
+          app.try { |a| a.db.close unless a.db.same?(db) }
         end
       ensure
         previous ? (ENV["BURL_UI_SETTINGS"] = previous) : ENV.delete("BURL_UI_SETTINGS")
