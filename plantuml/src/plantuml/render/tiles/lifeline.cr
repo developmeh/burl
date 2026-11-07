@@ -364,8 +364,14 @@ module PlantUML::Render
     end
 
     # The row a message shares with the notes written against it, if any.
-    private def self.row_of(layout : Layout, index : Int32) : AttachedRow?
-      layout.all_tiles.each { |t| return t if t.is_a?(AttachedRow) && t.message.index == index }
+    private def self.row_of(layout : Layout, index : Int32) : Tile?
+      layout.all_tiles.each do |t|
+        return t if t.is_a?(AttachedRow) && t.message.index == index
+        # A note below the message makes the row a stacked one, and a bar
+        # closed under it ends 5 below that row: 60.706 tall under a 37.706
+        # note in 1.2026.8 (A13f, probes b01-b04).
+        return t if t.is_a?(StackedRow) && t.message.index == index
+      end
       nil
     end
 

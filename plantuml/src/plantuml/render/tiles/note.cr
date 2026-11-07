@@ -14,16 +14,6 @@ module PlantUML::Render
   # constraint, so it overlaps the next column and only its extent moves
   # the canvas (A17).
   class NoteTile < Tile
-    # A tile a note against a message looks back past: no event that can
-    # carry a note (`EventWithNote`). Not passed over, so still refused: a
-    # destroy attached to nothing (`FreeDestroyTile`, a row of its own,
-    # unmeasured), a `deactivate`, and an `activate` (whose bar a later
-    # `deactivate` closes 14 tall where 1.2026.8 has 19 once the note sits
-    # in the message's row: burl-3a's notefar sweep, u6f/u10p f141). The jar draws a note before or after
-    # a `deactivate` alike (k01, k06), but the shard draws a note under a
-    # message whose bar a `deactivate` then closes with the bar 14 tall
-    # where 1.2026.8 has 19, already on master (453), so passing over it
-    # would draw it wrong.
     # Marks the side notes in `row` on `tile`'s side as `superseded?`.
     # A right one reaching further right than `tile` is refused: 1.2026.8's
     # canvas still reaches its ink, not its `getMaxX` (rr1: 146, where the
@@ -42,14 +32,16 @@ module PlantUML::Render
       end
     end
 
+    # A tile a note against a message looks back past: no event that can
+    # carry a note (`EventWithNote`): a lifeline command (`activate`,
+    # `deactivate` and a destroy attached to a message; A13f: the bar a
+    # later `deactivate` closes runs to the note's row, a05, a10), a
+    # divider, a delay and a gap. Not passed over, so still refused: a
+    # destroy attached to nothing (`FreeDestroyTile`, a row of its own,
+    # unmeasured).
     def self.passes_over?(tile : Tile) : Bool
       return false if tile.is_a?(FreeDestroyTile)
-      if tile.is_a?(LifeEventTile)
-        el = tile.element
-        return false if el.is_a?(BareDeactivate) || (el.is_a?(Lifeline) && (el.action.deactivate? || el.action.activate?))
-        return true
-      end
-      tile.is_a?(DividerTile) || tile.is_a?(DelayTile) || tile.is_a?(GapTile)
+      tile.is_a?(LifeEventTile) || tile.is_a?(DividerTile) || tile.is_a?(DelayTile) || tile.is_a?(GapTile) || tile.is_a?(NoteTile)
     end
 
     NOTE_SIZE = 13.0 # A11: the note font, in points
@@ -73,6 +65,8 @@ module PlantUML::Render
     # The row of a message with a note above or below it, when this note
     # is one of that message's (`StackedRow`, A13b, A13d).
     property stack : StackedRow? = nil
+    # The ref this note is written against (A13f, `ReferenceTile`).
+    property on_ref : RefTile? = nil
     # A note beside a message with a later note on the same side of it:
     # the later note's wrapper makes its own edge the row's `getMinX`
     # (left) or `getMaxX` (right), not the wider of the two
@@ -281,6 +275,10 @@ module PlantUML::Render
           lo = s.note_x(ctx, self)
           return {lo, lo + w, lo}
         end
+        if r = @on_ref
+          lo, hi = r.bounds(ctx)
+          return @note.position.right? ? {hi, hi + w, hi} : {lo - w, lo, lo - w}
+        end
         side_span(ctx)
       else
         raise Refused.new("a note above or below a message", @note.line_number)
@@ -452,7 +450,7 @@ module PlantUML::Render
     # and `livingSpace1` is the first column written, which is the right
     # one in `note over B, A`.
     def clearance(ctx : Context) : {Column, Float64, Column, Float64}?
-      return nil if @attached_to || @attached_self || @stack || merged_row?
+      return nil if @attached_to || @attached_self || @stack || @on_ref || merged_row?
       unless two_columns?
         lo, hi = extent(ctx).not_nil!
         c = column(ctx, 0)
@@ -481,7 +479,7 @@ module PlantUML::Render
     # D by (u486, measured 2026-10-11 on 1.2026.8: 22.892 for `n1`,
     # 81.246 for a 162-wide note; `note over C, D` gives C none here).
     def left_overflow(ctx : Context, col : Column) : Float64?
-      return nil if @attached_to || @attached_self || @stack || @note.position.across? || column(ctx, 0) != col
+      return nil if @attached_to || @attached_self || @stack || @on_ref || @note.position.across? || column(ctx, 0) != col
       if two_columns?
         a, b = column(ctx, 0), column(ctx, 1)
         packed = 0.0
@@ -501,7 +499,7 @@ module PlantUML::Render
     # anchored on `col` (`NoteTile.getLeftOverhang`): a `note left of`
     # its width, a `note over` one column half of it, any other none.
     def left_overhang(ctx : Context, col : Column) : Float64?
-      return nil if @attached_to || @attached_self || @stack || two_columns? || column(ctx, 0) != col
+      return nil if @attached_to || @attached_self || @stack || @on_ref || two_columns? || column(ctx, 0) != col
       case @note.position
       when .left_of? then preferred_width(ctx)
       when .over?    then preferred_width(ctx) / 2
@@ -653,16 +651,30 @@ module PlantUML::Render
     # A note against a message that already has one above or below it
     # wraps the stacked tile again (A13d, `StackedRow`).
     stacked = last.as?(StackedRow)
+    # A13f: a ref carries its notes itself (`ReferenceTile`). A note above
+    # or below one is dropped with a warning that 1.2026.8 draws as a
+    # banner, "This position is ignored: TOP" (`Reference.addNote`, r05,
+    # r06). Refused.
+    if last.is_a?(RefTile)
+      if note.position.top? || note.position.bottom?
+        raise Refused.new("a note above or below a ref", note.line_number)
+      end
+      last.attach(tile)
+      next nil
+    end
     message = case last
               when AttachedRow then last.message
               when StackedRow  then last.message
               else                  last
               end
     unless message.is_a?(MessageTile) || message.is_a?(SelfMessageTile)
-      # Where the oracle attaches it then (to the last message across a
-      # divider or a note, to a self-message, an edge message or a `&`
-      # row; not at all after a group's `end` under 1.2026.3) is not
-      # drawn here yet.
+      # Not drawn here yet, each by name: a group's `end` carries the note
+      # itself (`GroupingTile.drawNotes`, with its frame clearances), a `&`
+      # row's notes wrap its last member, and a destroy attached to
+      # nothing is a row of its own (unmeasured).
+      raise Refused.new("a note against a group's end", note.line_number) if last.is_a?(GroupTile)
+      raise Refused.new("a note against a & row", note.line_number) if last.is_a?(ParallelRow)
+      raise Refused.new("a note after a destroy attached to nothing", note.line_number) if last.is_a?(FreeDestroyTile)
       raise Refused.new("a note against a message that is not the tile just before it", note.line_number)
     end
     # A note on a message whose own `!!` destroys a participant is drawn as

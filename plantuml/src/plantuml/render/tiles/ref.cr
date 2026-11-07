@@ -35,9 +35,49 @@ module PlantUML::Render
     TILE_EXTRA   =  5.0
 
     getter ref : Ref
+    # The notes written against this ref (A13f, `ReferenceTile`): the last
+    # one on each side; an
+    # earlier one on that side is not drawn at all (the constructor keeps
+    # one component a side). Each stands at the ref's top, the row the
+    # ref's own height.
+    getter note_left : NoteTile? = nil
+    getter note_right : NoteTile? = nil
 
     def initialize(@ref, index)
       super(@ref, index)
+    end
+
+    def attach(note : NoteTile) : Nil
+      note.on_ref = self
+      if note.note.position.right?
+        @note_right.try { |n| @children.delete(n) }
+        @note_right = note
+      else
+        @note_left.try { |n| @children.delete(n) }
+        @note_left = note
+      end
+      @children << note
+    end
+
+    # `getMinX`/`getMaxX` without the notes: the heads' outer edges, the
+    # right one at least the frame's width on (`init`).
+    def bounds(ctx : Context) : {Float64, Float64}
+      left, right = frame_x(ctx)
+      {left - HEAD_INSET, right + HEAD_INSET}
+    end
+
+    def place(ctx : Context, top : Float64) : Float64
+      @top = top
+      @children.each(&.place(ctx, top))
+      height(ctx)
+    end
+
+    # Each note with the bottom of its drawn outline, in body y. The row
+    # stays the ref's height, so a taller note hangs below it, and a later
+    # row starts under the ref, not the note. Only the body's end reaches
+    # past it, and a newpage refuses it (Layout#run; A13f, r07, h07).
+    def note_outlines(ctx : Context) : Array({NoteTile, Float64})
+      [@note_left, @note_right].compact.map { |n| {n, n.top + NoteTile::MARGIN + (n.height(ctx) - 2 * NoteTile::MARGIN).to_i} }
     end
 
     # A blank line is a no-break space a space wide, as a note's is
@@ -102,8 +142,10 @@ module PlantUML::Render
     end
 
     def extent(ctx : Context) : {Float64, Float64}?
-      left, right = frame_x(ctx)
-      {left - HEAD_INSET, right + HEAD_INSET}
+      lo, hi = bounds(ctx)
+      lo -= @note_left.try(&.preferred_width(ctx)) || 0.0
+      hi += @note_right.try(&.preferred_width(ctx)) || 0.0
+      {lo, hi}
     end
 
     def drawn(layout : Layout) : RefDraw
@@ -133,6 +175,7 @@ module PlantUML::Render
 
     def draw(layout : Layout, sink : DL::Sink) : Nil
       Draw.ref(sink.body, drawn(layout), layout.paints)
+      @children.each(&.draw(layout, sink))
     end
 
     def self.check(r : Ref) : Nil
