@@ -491,6 +491,45 @@ describe "area 03: control characters and Java's line breaks (D27, D28)" do
     end
   end
 
+  # A label made only of a space Java keeps (U+3000) is a label, and Java
+  # decides emptiness, not Crystal's Unicode `blank?`: 1.2026.8 draws
+  # `group <U+3000>` with U+3000 as its label, `loop <U+3000>`'s guard as
+  # `[<U+3000>]`, and U+3000 as a message's and a return's label. A final
+  # U+0085 is invisible to the pattern, but the space before it is not, so
+  # `alt <U+0085>` and `else <U+0085>` match an empty comment and draw a
+  # `[]` guard; `alt<U+0085>` has no space and no guard, and an empty
+  # `group` label draws the keyword. An empty message label is the same
+  # picture as none (77x121, like `A -> B :` and `A -> B`). Measured on
+  # 1.2026.8 by lane-puml-glyphs, 2026-11-06 (pop25013 ws/364, ws/414,
+  # ws/439; plantuml.burl note 44).
+  it "D29: a label of only a space Java keeps is kept, and a final line break leaves an empty guard (lane-puml-glyphs)" do
+    texts = ->(src : String) {
+      PlantUML.parse(framed(src)).elements.compact_map do |e|
+        case e
+        when PlantUML::Message    then e.label
+        when PlantUML::GroupStart then e.label
+        when PlantUML::GroupElse  then e.label
+        when PlantUML::Return     then e.label
+        end
+      end
+    }
+    {
+      "A -> B : 　"                                           => ["　"],
+      "A -> B : m\nactivate B\nreturn 　"                     => ["m", "　"],
+      "group 　\nA -> B : m\nend"                             => ["　", "m"],
+      "alt 　\nA -> B : m\nend"                               => ["　", "m"],
+      "loop 　\nA -> B : m\nend"                              => ["　", "m"],
+      "alt \u0085\nA -> B : m\nelse \u0085\nB -> A : r\nend" => ["", "m", "", "r"],
+      "loop \u0085\nA -> B : m\nend"                         => ["", "m"],
+      "alt\u0085\nA -> B : m\nend"                           => ["m"],
+      "group \u0085\nA -> B : m\nend"                        => ["m"],
+      "A -> B : \u0085"                                      => [] of String,
+      "A -> B :"                                             => [] of String,
+    }.each do |src, expected|
+      {src, texts.call(src)}.should eq({src, expected})
+    end
+  end
+
   # T165: Crystal's `\s` is Unicode's (PCRE2 with UCP), Java's ASCII; the
   # parser's patterns now spell Java's `\s` plus U+00A0. One command per
   # family, each with U+2003 (refused by the oracle) and U+00A0 (taken,

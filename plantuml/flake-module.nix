@@ -137,9 +137,12 @@
       # Sans, so plain Latin moves (`Alice` at 14 pt: 30.786 -> 31.234;
       # burl-support, 2026-11-06), whether or not that locale is installed.
       # UTF-8 itself is needed: with no locale the JVM writes text art's box
-      # characters as `?`.
+      # characters as `?`. The JVM's option variables go too: any of them
+      # could set user.language or user.home under the pins
+      # (`_JAVA_OPTIONS` even overrides the command line; burl-support,
+      # 2026-11-06).
       plantumlJarWrapper = jar: pkgs.writeShellScriptBin "plantuml" ''
-        unset LC_ALL LC_CTYPE
+        unset LC_ALL LC_CTYPE _JAVA_OPTIONS JDK_JAVA_OPTIONS JAVA_TOOL_OPTIONS
         export LANG=C.UTF-8
         export FONTCONFIG_FILE=${plantumlOracleFonts}
         export GRAPHVIZ_DOT=${pkgs.graphviz}/bin/dot
@@ -425,7 +428,7 @@
       legacyPackages.plantumlChecks.plantuml-oracle-composite = pkgs.stdenv.mkDerivation {
         name = "plantuml-oracle-composite";
         src = ./.;
-        nativeBuildInputs = [ plantumlPicture ];
+        nativeBuildInputs = [ plantumlPicture pkgs.crystal ];
         buildPhase = ''
           export HOME=$TMPDIR
           export XDG_CACHE_HOME=$TMPDIR/cache
@@ -436,18 +439,38 @@
             tools/oracle-composite/Composite.java > $TMPDIR/composite.txt
           diff -u spec/fixtures/oracle-composite.txt $TMPDIR/composite.txt
 
+          # The renderer measures a glyph Noto Sans lacks from this
+          # composite's faces (plan 318, note 1183): regenerate the table
+          # from the oracle's JVM and the faces' files, and refuse a
+          # committed one that has drifted from them.
+          env -u LC_ALL -u LC_CTYPE LANG=C.UTF-8 \
+            ${pkgs.jre}/bin/java --add-exports java.desktop/sun.font=ALL-UNNAMED -Djava.awt.headless=true \
+            tools/oracle-composite/Fallback.java > $TMPDIR/fallback.txt
+          crystal run tools/font_metrics.cr -- --fallback $TMPDIR/fallback.txt \
+            ${plantumlOracleCjk}/NotoSansCJK-Regular.ttc ${plantumlOracleCjk}/NotoSansCJK-Bold.ttc \
+            ${pkgs.noto-fonts-monochrome-emoji}/share/fonts/noto/NotoEmoji.ttf > $TMPDIR/font_tables_fallback.cr
+          diff -u src/plantuml/render/font_tables_fallback.cr $TMPDIR/font_tables_fallback.cr
+
           printf '@startuml\nparticipant Alice\nAlice -> Bob : hello\n@enduml\n' > $TMPDIR/latin.puml
           env -u LC_ALL -u LC_CTYPE LANG=C.UTF-8 plantuml -tsvg -pipe < $TMPDIR/latin.puml > $TMPDIR/c.svg
           env -u LC_ALL -u LC_CTYPE LANG=ko_KR.UTF-8 plantuml -tsvg -pipe < $TMPDIR/latin.puml > $TMPDIR/lang.svg
           env -u LC_ALL LANG=C.UTF-8 LC_CTYPE=ja_JP.UTF-8 plantuml -tsvg -pipe < $TMPDIR/latin.puml > $TMPDIR/ctype.svg
+          env -u LC_ALL -u LC_CTYPE LANG=C.UTF-8 _JAVA_OPTIONS=-Duser.language=ko plantuml -tsvg -pipe < $TMPDIR/latin.puml > $TMPDIR/opts.svg
           grep -q 'Alice' $TMPDIR/c.svg
           cmp $TMPDIR/c.svg $TMPDIR/lang.svg
           cmp $TMPDIR/c.svg $TMPDIR/ctype.svg
-          mkdir -p $TMPDIR/bare/.java/.userPrefs
+          cmp $TMPDIR/c.svg $TMPDIR/opts.svg
+          mkdir -p $TMPDIR/bare/.java/.userPrefs $TMPDIR/bare2/.java/.userPrefs
           env -u LC_ALL -u LC_CTYPE LANG=ko_KR.UTF-8 ${pkgs.jre}/bin/java -Duser.home=$TMPDIR/bare \
             -jar ${plantumlPictureJar}/lib/plantuml.jar -tsvg -pipe < $TMPDIR/latin.puml > $TMPDIR/bare.svg
           if cmp -s $TMPDIR/c.svg $TMPDIR/bare.svg; then
             echo "plantuml-oracle-composite: the bare jar under a Korean LANG drew the C.UTF-8 picture, so this comparison cannot see the locale" >&2
+            exit 1
+          fi
+          env -u LC_ALL -u LC_CTYPE LANG=C.UTF-8 _JAVA_OPTIONS=-Duser.language=ko ${pkgs.jre}/bin/java -Duser.home=$TMPDIR/bare2 \
+            -jar ${plantumlPictureJar}/lib/plantuml.jar -tsvg -pipe < $TMPDIR/latin.puml > $TMPDIR/bare2.svg
+          if cmp -s $TMPDIR/c.svg $TMPDIR/bare2.svg; then
+            echo "plantuml-oracle-composite: the bare jar under _JAVA_OPTIONS=-Duser.language=ko drew the C.UTF-8 picture, so this comparison cannot see it" >&2
             exit 1
           fi
         '';

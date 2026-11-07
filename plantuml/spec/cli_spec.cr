@@ -414,7 +414,7 @@ describe "the plantuml command line (slice 7)" do
         "not sequence-diagram syntax: create (the reference implementation refuses the diagram here: ",
       },
       "text the width table cannot size" => {
-        "@startuml\nA -> B : 日\n@enduml\n",
+        "@startuml\nA -> B : क\n@enduml\n",
         "not laid out yet: text the measure cannot size: ",
       },
     }.each do |arm, (src, reason)|
@@ -453,6 +453,22 @@ describe "the plantuml command line (slice 7)" do
       CLISpec.in_dir({"d.puml" => src}) do |dir|
         {CLISpec.run(["-tsvg", File.join(dir, "d.puml")]).rc, File.read(File.join(dir, "d.svg")).includes?("REFUSED")}.should eq({0, false})
       end
+    end
+  end
+
+  # The SVG draws a glyph Noto Sans lacks from the face the oracle uses
+  # (formal-spec 10 S14); the PNG and the PDF do not draw one yet, and
+  # say so by name, "not drawn in PNG/PDF yet", staged until plan 318's
+  # GLYPHS-RASTER (burl-coordinator, 2026-11-06).
+  it "draws CJK and emoji in SVG, and refuses them by name in PNG and PDF, not drawn yet" do
+    src = "@startuml\nA -> B : 中文 \u{1F600}\n@enduml\n"
+    r = CLISpec.run(["-tsvg", "-pipe"], src)
+    # The SVG writes the text as character references, at the width the
+    # oracle measures: 26 + a space + 16.504.
+    {r.rc, r.stdout.includes?(%(textLength="45.8839" x="28.473" y="69.9649">&#20013;&#25991; &#128512;)), r.stdout.includes?("REFUSED")}.should eq({0, true, false})
+    {"-tpng" => "PNG", "-tpdf" => "PDF"}.each do |flag, name|
+      r = CLISpec.run([flag, "-pipe"], src)
+      {flag, r.rc, r.stderr.includes?("not drawn in #{name} yet: a character Noto Sans lacks: U+4E2D")}.should eq({flag, 200, true})
     end
   end
 end

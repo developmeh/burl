@@ -202,7 +202,10 @@ module PlantUML
         return
       end
       kw = m["kw"].downcase
-      comment = m["comment"]?.try { |c| text_trim(c) }.presence
+      # Kept when it matched, even empty: `alt <U+0085>` matches an empty
+      # comment (the final line break is invisible to the pattern, the
+      # space before it is not), and 1.2026.8 draws its guard as `[]`.
+      comment = m["comment"]?.try { |c| text_trim(c) }
       unless kw.in?("else", "also", "end")
         @group_depth += 1
         # Counted as open even when refused, so its `end` closes it and
@@ -230,9 +233,12 @@ module PlantUML
       # Only `group` has a second label (G8, T6), split off by
       # `CommandGrouping.java:82-83`'s pattern.
       if word == "group" && comment && (b = /\A(.*\[\[.*\]\].*?|.*?)\[(.*)\]\z/.match(comment))
-        label = text_trim(b[1]).presence
+        label = nonempty(text_trim(b[1]))
         secondary = b[2]
       end
+      # An empty `group` label draws the keyword, where an empty guard on
+      # any other kind draws `[]` (both measured on 1.2026.8).
+      label = nonempty(label) if word == "group"
       @elements << GroupStart.new(number, raw, GROUP_KEYWORDS[word], label, secondary,
         color, body_color, parallel)
     end

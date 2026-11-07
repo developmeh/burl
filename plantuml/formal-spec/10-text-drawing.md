@@ -187,6 +187,32 @@ more than 0.01 px from the width the layout measured. The refusal picture
 writes every such codepoint as `<U+XXXX>`, so that it cannot refuse
 itself.
 
+**S14. A glyph Noto Sans lacks comes from the next face that has it.**
+Java draws PlantUML's `SansSerif` as a composite font: every face
+fontconfig sorts for it under the oracle's `fonts.conf`, Noto Sans in
+slot 0, and each codepoint from the first slot that has it (T17). The
+order is fontconfig's, read off the JVM (`tools/oracle-composite`), not
+anything a font's `cmap` says. Since the oracle's fonts gained Noto Sans
+CJK KR (Regular and Bold) and Noto Emoji (plan 318, REVIEW 1185), CJK,
+Hangul, fullwidth forms, box drawing, ★ and ✓ come from Noto Sans CJK KR
+(slot 1 in every style) and most emoji from Noto Emoji. Each is measured
+at its own face's advance and scale. Bold draws CJK from its own bold
+file, as it is; a face with no bold file (Noto Emoji, Noto Sans) is
+emboldened, `size / 32` wider per glyph. Italic falls back as plain
+does. The line height stays Noto Sans's.
+
+A codepoint past U+FFFF makes `Font.getStringBounds` lay the whole run
+out, because `FontUtilities.isNonSimpleChar` takes any UTF-16 surrogate
+(`FontUtilities.java:214-218`, `Font.java:2637`), not only S3's complex
+codes. Noto Emoji's substitutions then apply: a regional indicator pair
+is one flag, and a skin-tone modifier joins a modifier base before it.
+Elsewhere the laid-out run is the sum of its advances. The shard measures
+Noto Sans CJK KR and Noto Emoji from `font_tables_fallback.cr` and
+refuses, by name, a glyph from any other face, a monospace one, a run
+holding a regional indicator or a skin-tone modifier, and a run S3 would
+shape. The PNG and the PDF do not draw a fallback glyph yet; they refuse
+it by name ("not drawn in PNG yet", plan 318's GLYPHS-RASTER).
+
 ## Oracle transcripts
 
 The probes are `../tools/java2d-shape/Dump.java` and `Link.java`, run
@@ -338,13 +364,17 @@ italic 14 j́       | S 2087@0,0 3017@5.2780,0.0000 end=3.6120
 italic 14 á́̈ | S 163@0,0 3017@8.1340,-3.2200 3014@5.5580,-6.4400
 ```
 
-### T9. The locale changes nothing
+### T9. A Latin or Cyrillic locale changes nothing
 
 `ş́`, `ţá`, `ş` and `б́` give identical lines under
 `LC_ALL=C.UTF-8`, `LC_ALL=ro_RO.UTF-8`, `-Duser.language=ro
 -Duser.country=RO` and `-Duser.language=sr` (Noto Sans has `ROM ` and `SRB `
 language systems, which is where a language would select a `locl`). For example
 `б́ | S 457@0,0 2665@7.9940,-3.2060 end=8.3580` under all four.
+A Korean, Japanese or Chinese locale does change the picture: fontconfig
+then puts Noto Sans CJK KR ahead of Noto Sans, and plain Latin moves
+(`Alice` at 14 pt 30.786 to 31.234). The oracle wrappers and the svg judge
+pin C.UTF-8 (plan 318, note 1183).
 
 ### T10. Bold
 
@@ -461,6 +491,23 @@ All four misses hold U+0340 or U+0343, singleton decompositions to U+0300
 and U+0313, which then compose with a Greek letter into a wider
 precomposed glyph. The control is the same 300 runs with every Mn
 removed: the SVG with S11 is byte-identical to `1564d980`'s in 300 of 300.
+
+### T17. The fallback faces (S14)
+
+1.2026.8's `textLength` at 13 pt, through the oracle wrapper (its
+`fonts.conf`, C.UTF-8, its own `user.home`; plan 318, note 1183, probes
+on plantuml.burl note 44). `Font.getStringBounds` on the oracle's JVM
+gives the same widths.
+```
+中文 26          한국어 35.88       😀 16.504        😀😀 33.008
+a😀b 31.792      a<U+3000>b 28.288  ┌─┐ 39           ＡＢＣ１２３ 78
+bold 中文 26     bold ab中文 42.101  bold 😀 16.91     italic 中文 26   italic 😀 16.504
+👋🏽 16.504 (one glyph; the sum is 33.008)   🇰🇷 16.504 (the sum is 33.008)
+🇰🇷🇯 33.008     😀🏽 33.008 (😀 is no modifier base)   😀<ZWJ>😀 33.008
+```
+Slot 0 and the faces after it, per style, are
+`spec/fixtures/oracle-composite.txt`; `plantuml-oracle-composite`
+regenerates it and the table, and fails on a difference.
 
 ## Where burl differs
 

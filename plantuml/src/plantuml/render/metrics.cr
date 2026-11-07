@@ -1,9 +1,9 @@
 require "../pdf"
 
 module PlantUML::Render
-  # A text the measure cannot size: a codepoint the font does not carry.
-  # The oracle would fall back to another font, by a rule nobody has
-  # measured, so the layout refuses rather than guess (plan 318).
+  # A text the measure cannot size: a codepoint neither the font nor a
+  # measured fallback face carries, or a run mixing a fallback glyph with
+  # one Java shapes. The layout refuses rather than guess (plan 318).
   class Unmeasurable < Exception
   end
 
@@ -42,6 +42,53 @@ module PlantUML::Render
         fields[1..].each_with_index { |adv, i| map[start + i] = adv.to_i }
       end
       map
+    end
+  end
+
+  # A face the oracle draws a glyph Noto Sans lacks from. `real_bold` is
+  # true for a bold file of its own (Noto Sans CJK KR Bold): Java draws
+  # bold from it as it is, where a face with no bold file is emboldened
+  # like Noto Sans, `size / 32` wider per glyph (bold 😀 at 13 pt is
+  # 16.504 + 0.40625; bold 中文 is 26, as regular; plan 318, note 1183).
+  record FallbackFace, name : String, upem : Int32, real_bold : Bool
+
+  # The glyphs Noto Sans lacks that the oracle draws from Noto Sans CJK KR
+  # or Noto Emoji, each with its face and advance, for plain text and for
+  # bold; italic falls back as plain does. `tools/font_metrics.cr
+  # --fallback` generated the table from the oracle's own JVM, because
+  # fontconfig's order over the oracle's fonts decides which face draws a
+  # codepoint (`font_tables_fallback.cr`).
+  class FallbackTable
+    getter faces : Array(FallbackFace)
+
+    def initialize(@faces, @table : String)
+    end
+
+    # The face and advance the oracle draws `cp` with, or nil when it does
+    # not draw it from one of these faces.
+    def lookup(cp : Int32, bold : Bool) : {FallbackFace, Int32}?
+      (bold ? decoded[1] : decoded[0])[cp]?
+    end
+
+    @decoded : {Hash(Int32, {FallbackFace, Int32}), Hash(Int32, {FallbackFace, Int32})}? = nil
+
+    private def decoded
+      @decoded ||= begin
+        plain = {} of Int32 => {FallbackFace, Int32}
+        bold = {} of Int32 => {FallbackFace, Int32}
+        @table.each_line do |line|
+          fields = line.split
+          next if fields.empty?
+          map = fields[0] == "bold" ? bold : plain
+          face = @faces[fields[1].to_i]
+          fields[2..].each do |token|
+            range, adv = token.split('=')
+            first, _, last = range.partition('-')
+            (first.to_i(16)..(last.empty? ? first : last).to_i(16)).each { |c| map[c] = {face, adv.to_i} }
+          end
+        end
+        {plain, bold}
+      end
     end
   end
 
@@ -101,8 +148,17 @@ module PlantUML::Render
   # The fourth decimal is not always the oracle's: `lines here` at 13 pt
   # is 59.7481 here and 59.748 there. Summing in float32 does not explain
   # it (it fixed one case in six), so three decimals is the claim.
+  #
+  # A glyph Noto Sans lacks is measured in the face the oracle draws it
+  # from, when that is Noto Sans CJK KR or Noto Emoji (`FALLBACK`), at that
+  # face's own advance and scale, summed glyph by glyph as Java draws such
+  # a run (`👍🏽` is 13 + 16.504 at 13 pt, and a ZWJ or U+FE0F adds
+  # nothing; plan 318, note 1183). It does not change a line's height:
+  # 中文 and 😀 sit on the line `hello` does. Any other face, and monospace
+  # text, stays refused by name.
   class TableMeasure < TextMeasure
-    def initialize(@sans : FontMetrics = NOTO_SANS, @mono : FontMetrics = HACK, @italic : FontMetrics = NOTO_SANS_ITALIC)
+    def initialize(@sans : FontMetrics = NOTO_SANS, @mono : FontMetrics = HACK, @italic : FontMetrics = NOTO_SANS_ITALIC,
+                   @fallback : FallbackTable = FALLBACK)
     end
 
     def self.default : TableMeasure
@@ -116,10 +172,16 @@ module PlantUML::Render
     end
 
     def scale(size : Float64, font : FontMetrics) : Float64
-      (size * 64 * 65536 / font.upem).round / (64.0 * 65536)
+      scale(size, font.upem)
     end
 
-    # Whether `width` can measure `c`: the table has its advance.
+    def scale(size : Float64, upem : Int32) : Float64
+      (size * 64 * 65536 / upem).round / (64.0 * 65536)
+    end
+
+    # Whether the font's own table has `c`, which is what the PNG and PDF
+    # can draw. `width` measures more than this: a glyph from a fallback
+    # face, which the PNG and PDF do not draw yet.
     def covers?(c : Char, mono : Bool = false) : Bool
       Text.as_drawn(c.to_s).each_char.all? { |d| font(mono).advances.has_key?(d.ord) }
     end
@@ -138,17 +200,45 @@ module PlantUML::Render
     # adds nothing for them. Hack's bold is not measured, so not there.
     FORMAT = [0x200B..0x200F, 0x202A..0x202E, 0x2060..0x2064, 0x2066..0x206F, 0xFEFF..0xFEFF]
 
+    # Regional indicators and skin-tone modifiers: Noto Emoji joins them to
+    # a neighbour, which a sum of advances cannot follow.
+    JOINS = [0x1F1E6..0x1F1FF, 0x1F3FB..0x1F3FF]
+
     def width(text : String, size : Float64, bold : Bool = false, mono : Bool = false, italic : Bool = false) : Float64
       raise ArgumentError.new("no monospace italic") if mono && italic
       f = italic ? @italic : font(mono)
       units = 0
       blank = 0
+      fallback = 0.0
+      from = nil
       drawn = Text.as_drawn(text)
       drawn.each_char do |c|
-        units += f.advances[c.ord]? || raise Unmeasurable.new("#{f.family} has no glyph for U+#{c.ord.to_s(16).upcase.rjust(4, '0')} (#{c.inspect})")
-        blank += 1 if c.whitespace? || c.mark? || (!mono && FORMAT.any?(&.includes?(c.ord)))
+        if adv = f.advances[c.ord]?
+          units += adv
+          blank += 1 if c.whitespace? || c.mark? || (!mono && FORMAT.any?(&.includes?(c.ord)))
+        elsif !mono && (found = @fallback.lookup(c.ord, bold))
+          face, adv = found
+          from ||= {c, face}
+          fallback += adv * scale(size, face.upem)
+          # A bold file of its own is drawn as it is, so it adds nothing.
+          blank += 1 if c.whitespace? || c.mark? || (bold && face.real_bold)
+        else
+          raise Unmeasurable.new("#{f.family} has no glyph for U+#{c.ord.to_s(16).upcase.rjust(4, '0')} (#{c.inspect})")
+        end
       end
-      w = (shaped_units(drawn, f) || units) * scale(size, f)
+      if from && PDF::Shape.shaped?(drawn)
+        raise Unmeasurable.new("a run Java shapes, beside #{Render.codepoint(from[0])} from #{from[1].name}")
+      end
+      # A codepoint past U+FFFF makes `Font.getStringBounds` lay the run out
+      # (`FontUtilities.isNonSimpleChar` takes any surrogate), so Noto
+      # Emoji's own substitutions apply: a regional indicator pair is one
+      # flag (🇰🇷 16.504, three indicators 33.008) and a skin-tone modifier
+      # joins the emoji before it (👋🏽 16.504). Elsewhere the laid-out run
+      # is the sum (😀😀 33.008, `a😀b` 31.792; note 1183).
+      if from && (c = drawn.each_char.find { |d| JOINS.any?(&.includes?(d.ord)) })
+        raise Unmeasurable.new("a run where Noto Emoji may join #{Render.codepoint(c)} to its neighbour")
+      end
+      w = (shaped_units(drawn, f) || units) * scale(size, f) + fallback
       bold ? w + (text.size - blank) * size / 32 : w
     end
 
