@@ -80,6 +80,14 @@ module PlantUML::Render
       [@note_left, @note_right].compact.map { |n| {n, n.top + NoteTile::MARGIN + (n.height(ctx) - 2 * NoteTile::MARGIN).to_i} }
     end
 
+    # The lowest outline among the notes, which can hang below the ref's
+    # row (A13f). An rnote counts 1 less: it is a rectangle, and
+    # `LimitFinder.drawRectangle` bounds one at its height less 1, where a
+    # folded note's or an hnote's points count as drawn.
+    def ink_bottom(ctx : Context) : Float64?
+      note_outlines(ctx).max_of? { |(n, b)| n.note.shape.rectangle? ? b - 1 : b }
+    end
+
     # A blank line is a no-break space a space wide, as a note's is
     # (measured 2026-10-11 on 1.2026.3: `ab` / `` / `cd` draws `&#160;`
     # 3.12 wide, centred as one; 1.2026.8 draws a space there).

@@ -354,6 +354,13 @@ module PlantUML::Render
 
     def draw(layout : Layout, sink : DL::Sink) : Nil
     end
+
+    # The lowest body y this tile draws at, when that can be below its own
+    # bottom, or nil: a multicast's extra arrows (08 A5e) and a ref's notes
+    # (A13f).
+    def ink_bottom(ctx : Context) : Float64?
+      nil
+    end
   end
 
   # The builders, by element class. A builder returns the element's
@@ -544,17 +551,11 @@ module PlantUML::Render
       tiles = ctx.top_tiles
       BoxFrame.clear(ctx, tiles)
       solve_x(ctx, tiles)
-      # The body ends BODY_BOTTOM below its last row, or below the lowest
-      # note on a ref when that hangs further: 10 below a folded note's or
-      # an hnote's outline, 9 below an rnote's rectangle (A13f, measured on
-      # 1.2026.8 over two to five lines each side: r07's lifelines end at
-      # 178.774, its outline's bottom 168.774, where the row alone ends them
-      # at 142.824; in a group too, past the frame).
-      body_h = solve_y(ctx, tiles)
+      body_h = {solve_y(ctx, tiles), ink_bottom(ctx, tiles)}.max + BODY_BOTTOM
+      # The notes each ref carries, with their outlines' bottoms, for the
+      # newpage cut below.
       hangs = [] of {RefTile, NoteTile, Float64}
       tiles.each { |t| t.each_tile { |u| u.as?(RefTile).try { |r| r.note_outlines(ctx).each { |(n, b)| hangs << {r, n, b} } } } }
-      hangs.each { |(_, n, b)| body_h = {body_h, n.note.shape.rectangle? ? b - 1 : b}.max }
-      body_h += BODY_BOTTOM
       spans = Pages.spans(tiles, body_h)
       span = spans[@page]? || raise ArgumentError.new("page #{@page} of #{spans.size}")
       layout = canvas(ctx, tiles, body_h, span)
@@ -605,6 +606,15 @@ module PlantUML::Render
     private def constrain_children_first(t : Tile, ctx : Context, x : XSolver, top = false) : Nil
       t.children.each { |c| constrain_children_first(c, ctx, x) }
       t.constrain(ctx, x) unless top && t.is_a?(ParallelRow)
+    end
+
+    # The body ends 10 below the lower of the last tile's end and the
+    # lowest ink, as `PlayingSpace.getPreferredHeight` takes the larger of
+    # its final y and a `LimitFinder`'s box from 0 (08 A5e).
+    private def ink_bottom(ctx : Context, tiles : Array(Tile)) : Float64
+      ink = 0.0
+      tiles.each { |t| t.each_tile { |c| c.ink_bottom(ctx).try { |y| ink = {ink, y}.max } } }
+      ink
     end
 
     # A2: tiles stack from body y 8; returns where the last one ends.

@@ -112,9 +112,11 @@ module PlantUML::Render
     # `drops`, the left and right ends' (A5d): each end's dressing is drawn
     # at its tip moved down by its drop and rotated about the tip, the left
     # by atan2(-inc1, w) and the right by atan2(inc2, w)
-    # (`ComponentRoseArrow.java:152-154, 212-265`).
+    # (`ComponentRoseArrow.java:152-154, 212-265`). `turn` false leaves the
+    # dressings at their dropped tips unturned, the shape a `LimitFinder`
+    # bounds a filled head by (08 A5e).
     def self.between(x0 : Float64, w : Float64, y : Float64, d1 : ArrowEnd, d2 : ArrowEnd, strict : Bool,
-                     drops : {Float64, Float64} = {0.0, 0.0}) : { {Float64, Float64}, Array(Mark) }
+                     drops : {Float64, Float64} = {0.0, 0.0}, turn : Bool = true) : { {Float64, Float64}, Array(Mark) }
       start = 0.0
       len = w - 1
       pos1 = x0 + 1
@@ -154,7 +156,7 @@ module PlantUML::Render
       end
       left = [] of Mark
       dressing(left, d1, x, y1, 1.0, strict)
-      marks.concat(rotated(left, x, y1, Math.atan2(-inc1, w)))
+      marks.concat(rotated(left, x, y1, turn ? Math.atan2(-inc1, w) : 0.0))
       # drawDressing2 (`:235-270`): the right end, pointing right.
       x = pos2
       y2 = y + inc2
@@ -164,7 +166,7 @@ module PlantUML::Render
       end
       right = [] of Mark
       dressing(right, d2, x, y2, -1.0, strict)
-      marks.concat(rotated(right, x, y2, Math.atan2(inc2, w)))
+      marks.concat(rotated(right, x, y2, turn ? Math.atan2(inc2, w) : 0.0))
       { {x0 + start, x0 + start + len}, marks }
     end
 
