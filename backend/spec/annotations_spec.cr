@@ -120,6 +120,25 @@ describe Burl::Annotations do
       end
     end
 
+    # Two remarks in one millisecond share `at`, and their stable ids are
+    # random past it, so the tie is forced here with the second's id the
+    # smaller: only the row's insertion order can still put "first" first
+    # (plan 281, seen on a fast build box).
+    it "keeps two remarks made in the same millisecond in the order they were made" do
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        note = notes.create(nil, "Alpha", body: "one")
+        line = line_ids(notes, note.id)[0]
+        first = notes.annotate(note.id, line, "first", AUTHOR)
+        second = notes.annotate(note.id, line, "second", AUTHOR)
+        db.db.exec "UPDATE annotations SET at = ? WHERE stable_id IN (?, ?)", first.at, first.stable_id, second.stable_id
+        db.db.exec "UPDATE annotations SET stable_id = ? WHERE stable_id = ?", "f" * 32, first.stable_id
+        db.db.exec "UPDATE annotations SET stable_id = ? WHERE stable_id = ?", "0" * 32, second.stable_id
+        notes.annotations(note.id).map(&.text).should eq(["first", "second"])
+        Burl::Annotations.new(db.db).all.map(&.text).should eq(["first", "second"])
+      end
+    end
+
     it "lists live remarks in line order, retired ones last" do
       with_test_db do |db|
         notes = Burl::Notes.new(db.db)
