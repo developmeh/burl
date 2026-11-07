@@ -128,8 +128,13 @@ resource "aws_instance" "builder" {
 
   # A newer image must not replace a builder that already holds a warm
   # store. Move to a new image with `tofu apply -replace`.
+  #
+  # associate_public_ip_address reads back false while the instance is
+  # stopped, and a change to it forces replacement. Without this, the
+  # first `box up` after a `box down` would destroy the box and its disk
+  # (a plan against the stopped box, 2026-11-07).
   lifecycle {
-    ignore_changes = [ami]
+    ignore_changes = [ami, associate_public_ip_address]
   }
 
   tags = { Name = "burl-buildbox" }
