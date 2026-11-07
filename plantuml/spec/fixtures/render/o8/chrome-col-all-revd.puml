@@ -1,0 +1,10 @@
+@startuml
+skinparam monochrome reverse
+skinparam defaultFontColor #FF0000
+title T
+header H
+footer F
+caption C
+participant A
+A -> B : m
+@enduml

@@ -1,0 +1,6 @@
+@startuml
+skinparam headerFontColor none
+header H
+participant A
+A -> B : m
+@enduml

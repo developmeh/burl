@@ -1,0 +1,6 @@
+@startuml
+skinparam defaultFontColor transparent
+footer F
+participant A
+A -> B : m
+@enduml

@@ -1,0 +1,5 @@
+@startuml
+caption C
+participant A
+A -> B : m
+@enduml

@@ -1,0 +1,6 @@
+@startuml
+skinparam titleFontColor background
+title T
+participant A
+A -> B : m
+@enduml

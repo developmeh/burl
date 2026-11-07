@@ -1,0 +1,9 @@
+@startuml
+skinparam monochrome reverse
+title T
+header H
+footer F
+caption C
+participant A
+A -> B : m
+@enduml

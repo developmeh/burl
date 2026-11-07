@@ -1,0 +1,7 @@
+@startuml
+skinparam monochrome true
+skinparam captionFontColor transparent
+caption C
+participant A
+A -> B : m
+@enduml

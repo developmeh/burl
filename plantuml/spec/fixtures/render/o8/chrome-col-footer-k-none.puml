@@ -1,0 +1,6 @@
+@startuml
+skinparam footerFontColor none
+footer F
+participant A
+A -> B : m
+@enduml
