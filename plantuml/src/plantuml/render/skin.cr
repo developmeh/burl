@@ -161,6 +161,17 @@ module PlantUML::Render
     DEFAULTS[{"legend", THICKNESS}] = "1"
     DEFAULTS[{"legend", ROUND}] = "15"
 
+    # The chrome's text (`document.<element>` in 1.2026.8's style tree,
+    # `FromSkinparamToStyle.addConFont`). The chrome is drawn from the
+    # finished diagram, so these keys and `defaultFontColor` reach it
+    # wherever they are written, the last of them winning (07 T141).
+    CHROME = %w(title caption header footer)
+    CHROME.each { |e| key("#{e}fontcolor", {e, FONT}) }
+    DEFAULTS[{"title", FONT}] = "#000000"
+    DEFAULTS[{"caption", FONT}] = "#000000"
+    DEFAULTS[{"header", FONT}] = "#888888"
+    DEFAULTS[{"footer", FONT}] = "#888888"
+
     key("backgroundcolor", {"document", FILL})
 
     # Keys that reach one property on every element.
@@ -169,7 +180,7 @@ module PlantUML::Render
     DEFAULT_FONT = "#000000"
 
     # The keys the emitter draws, normalised (`Skinparam.normalize`): the
-    # 102 "cosmetic, drawn" keys of 07's *Under teoz: the cosmetic rows, key
+    # 106 "cosmetic, drawn" keys of 07's *Under teoz: the cosmetic rows, key
     # by key* (`sequenceArrowColor` and `arrowColor` are one key here).
     # `KEYS` says what a key reaches; this says which the shard honours.
     # The rest of `KEYS` is refused by name as any undrawn key is: a key
@@ -196,7 +207,8 @@ module PlantUML::Render
       sequencereferencebordercolor sequencereferencebackgroundcolor sequencereferenceheaderbackgroundcolor
       sequencereferencefontcolor sequenceboxbordercolor sequenceboxbackgroundcolor sequenceboxfontcolor
       legendbordercolor legendbackgroundcolor legendfontcolor legendborderthickness legendborderroundcorner
-      backgroundcolor defaultfontcolor roundcorner monochrome participant))
+      backgroundcolor defaultfontcolor roundcorner monochrome participant
+      titlefontcolor captionfontcolor headerfontcolor footerfontcolor))
 
     # Whether the shard draws `key` (as written). A `<<stereotype>>`
     # qualifies a participant kind's own keys, as `addMagic` makes them,
@@ -359,10 +371,10 @@ module PlantUML::Render
     def colour(element : String, prop : Symbol, stereotype : String? = nil) : String?
       v = if el = raw(element, prop, stereotype)
             Colour.parse(el.value, "skinparam #{el.key}", el.line_number)
+          elsif default = DEFAULTS[{element, prop}]?
+            default
           elsif prop == FONT || prop == STEREO_FONT
             DEFAULT_FONT
-          else
-            DEFAULTS[{element, prop}]?
           end
       v && mono(v)
     end

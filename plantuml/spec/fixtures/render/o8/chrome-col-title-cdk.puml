@@ -1,0 +1,7 @@
+@startuml
+title T
+skinparam defaultFontColor #FF0000
+skinparam titleFontColor #00AA00
+participant A
+A -> B : m
+@enduml

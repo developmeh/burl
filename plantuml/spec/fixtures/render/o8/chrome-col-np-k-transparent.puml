@@ -1,0 +1,8 @@
+@startuml
+skinparam titleFontColor transparent
+title T
+participant A
+A -> B : m
+newpage P2
+A -> B : n
+@enduml

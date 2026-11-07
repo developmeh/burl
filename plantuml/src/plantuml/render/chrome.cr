@@ -14,15 +14,15 @@ module PlantUML::Render
     IMAGE_MARGIN = 5.0
 
     # One element's style (C3, `plantuml.skin`'s `document`): its font,
-    # its colour, the text's inset in its block (the style's margin and
-    # padding), and where its lines sit inside the block, whatever the
-    # block's own alignment (C4).
-    record Style, key : String, size : Float64, bold : Bool, colour : String, inset : Float64, lines : LegendHorizontal
+    # the text's inset in its block (the style's margin and padding), and
+    # where its lines sit inside the block, whatever the block's own
+    # alignment (C4). Its colour is the `Skin` role `{key, FONT}`.
+    record Style, key : String, size : Float64, bold : Bool, inset : Float64, lines : LegendHorizontal
 
-    TITLE   = Style.new("title", 14.0, true, "#000000", 10.0, LegendHorizontal::Center)
-    CAPTION = Style.new("caption", 14.0, false, "#000000", 1.0, LegendHorizontal::Center)
-    HEADER  = Style.new("header", 10.0, false, "#888888", 0.0, LegendHorizontal::Right)
-    FOOTER  = Style.new("footer", 10.0, false, "#888888", 0.0, LegendHorizontal::Center)
+    TITLE   = Style.new("title", 14.0, true, 10.0, LegendHorizontal::Center)
+    CAPTION = Style.new("caption", 14.0, false, 1.0, LegendHorizontal::Center)
+    HEADER  = Style.new("header", 10.0, false, 0.0, LegendHorizontal::Right)
+    FOOTER  = Style.new("footer", 10.0, false, 0.0, LegendHorizontal::Center)
 
     # One element's text block: its lines and their widths, its size, and
     # where the block goes across its layer.
@@ -176,20 +176,19 @@ module PlantUML::Render
           TextRun.new(shown, x0 + inset + slack + lead, y0 + inset + m.ascent(b.style.size) + i * b.line_height,
             m.width(shown, b.style.size, bold: b.style.bold), b.style.size, bold: b.style.bold)
         end
-        ChromeDraw.new(b.style.key, runs, b.style.colour, b.line)
+        ChromeDraw.new(b.style.key, runs, b.line)
       end
     end
   end
 
-  # One chrome element as drawn: its class, its lines, their colour, and
-  # its source line (the oracle's `data-source-line`, counted from 0).
+  # One chrome element as drawn: its class, its lines, and its source line
+  # (the oracle's `data-source-line`, counted from 0).
   class ChromeDraw
     getter klass : String
     getter runs : Array(TextRun)
-    getter colour : String
     getter line : Int32
 
-    def initialize(@klass, @runs, @colour, @line)
+    def initialize(@klass, @runs, @line)
     end
 
     # Written before the diagram (the header and the title) or after it.
@@ -203,9 +202,14 @@ module PlantUML::Render
   end
 
   module Draw
-    def self.chrome(l : Prims, d : ChromeDraw) : Nil
+    # A chrome line whose colour is `transparent`, `none` or `background`
+    # writes nothing, not even its group, and keeps its room on the
+    # canvas (07 T141).
+    def self.chrome(l : Prims, d : ChromeDraw, p : Paints) : Nil
+      fill = p.font(d.klass)
+      return if fill.none?
       g = [] of DL::Prim
-      d.runs.each { |t| text(g, t, fill: d.colour) }
+      d.runs.each { |t| text(g, t, fill: fill) }
       l << DL::Group.new(g, klass: d.klass, source_line: d.line - 1)
     end
   end

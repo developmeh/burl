@@ -47,7 +47,22 @@ module PlantUML::Render
     end
 
     def font(element : String, stereotype : String? = nil) : DL::Colour
-      DL::Colour.new(@skin.colour!(element, S::FONT, stereotype))
+      text_colour(element, S::FONT, stereotype)
+    end
+
+    # A text's colour, as drawn. 1.2026.8 writes no text whose colour is
+    # `transparent`, `none` or `background`, where `Draw.text` would write
+    # it with fill="none". The chrome skips such a line (`Draw.chrome`).
+    # Any other text is refused by name, naming the key that set it, until
+    # the text draw learns the same skip (plan 318 Backlog, "BUG: a
+    # NONE-fill text is drawn").
+    private def text_colour(element : String, prop : Symbol, stereotype : String?) : DL::Colour
+      c = DL::Colour.new(@skin.colour!(element, prop, stereotype))
+      return c unless c.none?
+      return c if S::CHROME.includes?(element)
+      key = @skin.raw(element, prop, stereotype)
+      raise Refused.new("a font colour of transparent, none or background on #{element} text " \
+                        "(1.2026.8 draws no such text; plan 318, BUG a NONE-fill text is drawn)", key.try(&.line_number))
     end
 
     # ---- heads
@@ -91,7 +106,7 @@ module PlantUML::Render
     # A head's stereotype line: its own keys or the name's, last written
     # (`Skin#raw`).
     def stereotype_font(kind : ParticipantKind, stereotype : String?) : DL::Colour
-      DL::Colour.new(@skin.colour!(kind.to_s.downcase, S::STEREO_FONT, stereotype))
+      text_colour(kind.to_s.downcase, S::STEREO_FONT, stereotype)
     end
 
     def underline : String?

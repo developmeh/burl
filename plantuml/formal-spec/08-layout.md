@@ -1746,6 +1746,13 @@ Each later line is one line height lower. Checked on all four together
 (T159, `a1`): 137.842 + 14.62 + 40.068 + 22.068 + 14.62 = 229.218,
 canvas 230.
 
+The colour column is the default. `defaultFontColor` and each element's
+own `<element>FontColor` (`titleFontColor`, `captionFontColor`,
+`headerFontColor`, `footerFontColor`) colour it wherever they are
+written, the last of the two written winning, and `monochrome` greys the
+result. A colour that reads as no paint (`transparent`, `none`,
+`background`) writes nothing and keeps the block's room (07 T141).
+
 Under `skinparam padding N` (07 T139), every block is 2N wider and taller
 and its text N further in, as the legend's is (T163: the title's
 baseline 34.966 at N = 5, the header's 20.69).
@@ -1785,16 +1792,18 @@ newpage's title as 1.2026.8 does"*), which lifts Q59's refusal.
 probe without it (T164): `defaultFontSize` (the header stays 10 and the
 title 14), `defaultTextAlignment` (the title and caption stay centred),
 `hide footbox` (the caption and footer follow the diagram's bottom, as
-always), and `skinparam backgroundColor`.
+always), and `skinparam backgroundColor`. Also `RoundCorner` (the chrome
+has no border) and `participantFontColor` (07 T141).
 
 **C8. Refused by name, and why.**
 - **A mainframe**, with or without chrome: the shard draws none
   (1.2026.8 puts the title outside it, 40.068 above).
-- **The chrome's own font skinparams** (`titleFontSize`,
-  `titleFontColor`, `titleFontStyle`, `captionFontSize`,
+- **The chrome's own font skinparams but the colours** (`titleFontSize`,
+  `titleFontStyle`, `titleFontName`, `captionFontSize`,
   `headerFontSize`, `footerFontSize` and their kin), as unknown
   skinparams. Each needs its own rule: `titleFontStyle italic`
-  *replaces* the title's bold (note 533, `s3`).
+  *replaces* the title's bold (note 533, `s3`). The four
+  `<element>FontColor` keys are drawn (C3).
 - **Creole and empty lines** (C5).
 - **Text art** still refuses all four: its oracle is 1.2026.3's classic
   engine (`Txt::Classic`).

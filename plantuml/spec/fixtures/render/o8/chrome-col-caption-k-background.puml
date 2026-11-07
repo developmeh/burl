@@ -1,0 +1,6 @@
+@startuml
+skinparam captionFontColor background
+caption C
+participant A
+A -> B : m
+@enduml

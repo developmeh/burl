@@ -1,0 +1,6 @@
+@startuml
+caption C
+skinparam defaultFontColor #FF0000
+participant A
+A -> B : m
+@enduml

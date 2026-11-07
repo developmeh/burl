@@ -1,0 +1,5 @@
+@startuml
+header H
+participant A
+A -> B : m
+@enduml

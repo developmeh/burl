@@ -474,10 +474,10 @@ plan 318 slice 8. `tools/cosmetic-diff/run.sh` sets each key alone on a
 diagram drawing every element (`corpus1.body`; `corpus2.body` adds what
 the first cannot show: visible stereotypes, a URL, an `else`, a delay
 with text) and compares the oracle's SVG with the plain one, coordinate
-by coordinate and paint by paint. 135 keys; each is in exactly one
-class below.
+by coordinate and paint by paint. 135 keys, and the four chrome colour
+keys measured on 1.2026.8 (T141); each is in exactly one class below.
 
-**Cosmetic, drawn: 102.** No coordinate moves. What each paints:
+**Cosmetic, drawn: 106** (102 measured on 1.2026.3, and the four chrome colour keys on 1.2026.8, T141). No coordinate moves. What each paints:
 
 | keys | paints |
 |---|---|
@@ -494,7 +494,8 @@ class below.
 | `SequenceBox…` BackgroundColor, BorderColor, FontColor (3) | the box's fill, its stroke and its title; `sequencebox<<st>>…` the same for a box with that stereotype (RND-3a, below) |
 | `legend…` BackgroundColor, BorderColor, FontColor, BorderThickness, BorderRoundCorner (5) | the legend; rx = N/2 |
 | `BackgroundColor` (1) | the SVG's `background:`; any colour but white also draws a canvas-sized rect first (an element added); `transparent` drops `background:` |
-| `defaultFontColor` (1) | every text |
+| `defaultFontColor` (1) | every text, the chrome's included (T141) |
+| `titleFontColor`, `captionFontColor`, `headerFontColor`, `footerFontColor` (4; measured on 1.2026.8 and drawn since 2026-11-07, T141) | that chrome line's text; the last written of it and `defaultFontColor` wins |
 | `roundCorner` (1) | rx = N/2 on every rect it reaches (participant, collections, box, legend, divider, rnote, group and ref frames); **arcs into the note outline and fold and the group and ref tabs**, so it is drawn only where none of those is |
 | `monochrome true`, `monochrome reverse` (2) | every colour written, a user's too, to the YIQ grey `(299r + 587g + 114b) / 1000`, or 255 less it; reverse's background is black |
 | `sequenceParticipant underline` (1) | `text-decoration="underline"` on every head and footbox name, and the lifeline's title gains `<u>` |
@@ -3439,6 +3440,48 @@ The shard:
 - refuses `centre` and `middle`, which 1.2026.8 reads as left.
 
 Fixtures: `spec/fixtures/render/o8/box-title-*.svg`.
+
+### T141. 1.2026.8: `defaultFontColor` and `<element>FontColor` colour the chrome wherever they are written
+
+Measured 2026-11-07 (plan 318, lane-puml-chromecolor) on the 1.2026.8 jar (`149874a`), with the oracle's fonts.conf, file mode. Every probe exits 0 as a SEQUENCE diagram. Each probe is one chrome line (`title T`, `header H`, `footer F` or `caption C`), `participant A` and `A -> B : m`, with the skinparams placed as the table says. `D` is `skinparam defaultFontColor #FF0000` and `K` is the element's own key at `#00AA00`: `titleFontColor`, `headerFontColor`, `footerFontColor` or `captionFontColor`.
+
+Java, at `149874a`: `DiagramChromeFactory` draws each chrome line with the style `root.document.<element>` (`DiagramChromeFactory.java:368`, `:388`, `:414`, `:425`). `FromSkinparamToStyle` sends `defaultFontColor` to `root`'s `FontColor` (`:157`) and each `<element>FontColor` to `document.<element>`'s (`addConFont`, `:87-89`, `:170`). The chrome is built after the whole diagram is read, so it sees every key, wherever it was written. `defaultFontSize` goes to `element` (`:91`), which is not in the chrome's signature, so it never reaches the chrome.
+
+The colour each chrome line draws in, the same for all four elements:
+
+| skinparams, in source order | chrome |
+|---|---|
+| none | `#000` for the title and caption, `#888` for the header and footer |
+| `D`, then the chrome line | `#F00` |
+| the chrome line, then `D`, then the participants | `#F00` |
+| the chrome line and the participants, then `D` | `#F00` (the participants stay `#000`) |
+| `K`, then the chrome line | `#0A0` |
+| the chrome line and the participants, then `K` | `#0A0` |
+| `D`, `K` | `#0A0` |
+| `K`, `D` | `#F00` |
+| the chrome line, `D`, `K` | `#0A0` |
+| the chrome line, `K`, `D` | `#F00` |
+| `K`, the chrome line and the participants, then `D` | `#F00` |
+| `D`, the chrome line and the participants, then `K` | `#0A0` |
+| `skinparam defaultFontColor red` | `#F00` |
+| `monochrome true` | unchanged: `#000`, and `#888` is already grey |
+| `monochrome true` with `D`, in either order | `#4C4C4C` |
+| `monochrome true`, `K` | `#636363` |
+| `monochrome reverse` | `#FFF` for the title and caption, `#777` for the header and footer |
+| `monochrome reverse` with `D` | `#B3B3B3` |
+| `participantFontColor #0000FF` | unchanged (the participants are `#00F`) |
+| `defaultFontSize 20`, first or last | unchanged, and the size stays 14 (title, caption) or 10 (header, footer) |
+| `RoundCorner 20` | unchanged (the chrome has no border) |
+| `defaultFontName Hack` | unchanged colour; the chrome is drawn in Hack (refused by ruling J1) |
+| `K` as `transparent`, `none` or `background` | no `<text>` and no `<g class="…">` for that line; the canvas is the same size as with the line coloured |
+| `D`, then `K` as `transparent` | nothing written |
+| `K` as `transparent`, then `D` | `#F00` |
+| `monochrome true`, `K` as `transparent` | nothing written |
+| `D` as `transparent`, `none` or `background` | nothing written for the chrome, nor for any other text in the diagram; the canvas is unchanged |
+
+So between `D` and `K`, the last one written wins, and either one reaches the chrome from any line. A two-line `title` / `end title` block takes `D` on both lines. A newpage's title (08 C6) takes `D` and `titleFontColor` as the first page's title does, including when the key is written after the `newpage`. A colour that reads as no paint (`Colour.parse`'s `transparent`, `none` and `background`) removes the line from the SVG and keeps its room, on a two-line block and a newpage's title too (burl-support F1, probe a19).
+
+The shard draws each chrome line in the `Skin` role `{<element>, FONT}`, which `defaultFontColor` reaches as a root key (`skin.cr`, `ROOT`). The four `<element>FontColor` keys are drawn. The other chrome font keys (`<element>FontSize`, `FontStyle`, `FontName`) stay refused (08 C8). For the chrome, `skin_position.tsv` classes the four keys `global`. It classes `defaultFontColor` `partial`, which is global for the chrome. A `D` written after a participant or a message is still refused, because it would colour them only from its line onward. A `D` written after the chrome line alone draws. A chrome line with no paint is laid out and not written (`Draw.chrome`). Any other text whose colour is no paint, by `D` or by its own element's font key, is refused by name at that key's line (`Paints#font`). `Draw.text` would write it with `fill="none"`, where 1.2026.8 writes nothing (plan 318 Backlog, "BUG: a NONE-fill text is drawn"; burl-support F2). So `D` as no paint refuses every diagram that has a participant. Probes and verdicts: plantuml.burl note 55 (under note 34), lane-puml-chromecolor. Fixtures: `spec/fixtures/render/o8/chrome-col-*.svg`.
 
 
 ## Where burl differs

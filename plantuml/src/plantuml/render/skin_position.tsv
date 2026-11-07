@@ -4,7 +4,8 @@
 #   positional  reaches only the elements created after its line
 #   global      reaches the whole diagram wherever it is written
 #   partial     a root key: the legend and boxes as global, every other
-#               element as positional
+#               element as positional; `defaultFontColor` also reaches
+#               the chrome (title, header, footer, caption) as global
 #   nodraw      changed nothing on the census diagram, so its position
 #               cannot matter there
 #
@@ -19,6 +20,10 @@
 # stereotype-qualified kind key measured the same as its base key
 # (`participantBackgroundColor<<T>>`, `participantFontColor<<T>>`,
 # `actorBackgroundColor<<S>>`: positional), so the base key's row covers it.
+# The four chrome colour keys (`titleFontColor`, `headerFontColor`,
+# `footerFontColor`, `captionFontColor`) were measured on the jar the same
+# day, each written before and after its chrome line and after the whole
+# diagram (formal-spec 07 T141, lane-puml-chromecolor).
 actorbackgroundcolor	positional
 actorbordercolor	positional
 actorborderstyle	positional
@@ -43,6 +48,7 @@ boundaryfontsize	positional
 boundaryroundcorner	nodraw
 boundarystereotypefontcolor	positional
 boxpadding	global
+captionfontcolor	global
 collectionsbackgroundcolor	positional
 collectionsbordercolor	positional
 collectionsborderstyle	positional
@@ -80,6 +86,8 @@ entityfontsize	positional
 entityroundcorner	nodraw
 entitystereotypefontcolor	positional
 footbox	global
+footerfontcolor	global
+headerfontcolor	global
 hnotebackgroundcolor	positional
 hnotebordercolor	positional
 hnoteborderstyle	positional
@@ -159,5 +167,6 @@ sequencereferenceheaderbackgroundcolor	positional
 sequencestereotypefontcolor	positional
 shadowing	positional
 style	global
+titlefontcolor	global
 wrapmessagewidth	global
 wrapwidth	positional

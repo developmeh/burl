@@ -305,14 +305,14 @@ describe "the paint steps on the layout (F2), from the resolver" do
   end
 end
 
-# Which keys the shard will draw (07's tally: 102 keys, 100 once
+# Which keys the shard will draw (07's tally: 106 keys, 104 once
 # normalised -- `sequenceArrowColor` is `arrowColor`, and `monochrome`
 # counts its two values once), and the values and contexts it refuses.
 describe "the keys Skin draws" do
   check = ->(body : String) { PlantUML::Render::Skin.check(PlantUML.parse(ColourSpec.source(body))) }
 
   it "is the tally's drawn class, and every one reaches a role" do
-    PlantUML::Render::Skin::DRAWN.size.should eq(100)
+    PlantUML::Render::Skin::DRAWN.size.should eq(104)
     special = %w(monochrome participant)
     (PlantUML::Render::Skin::DRAWN.to_a - PlantUML::Render::Skin::KEYS.keys - PlantUML::Render::Skin::ROOT.keys - special).should eq([] of String)
   end

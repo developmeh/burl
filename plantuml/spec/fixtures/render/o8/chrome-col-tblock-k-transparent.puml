@@ -1,0 +1,9 @@
+@startuml
+skinparam titleFontColor transparent
+title
+one
+two
+end title
+participant A
+A -> B : m
+@enduml

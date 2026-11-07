@@ -1,0 +1,8 @@
+@startuml
+title T
+skinparam defaultFontColor #FF0000
+participant A
+A -> B : m
+newpage P2
+A -> B : n
+@enduml
