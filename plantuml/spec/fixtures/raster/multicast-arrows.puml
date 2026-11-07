@@ -1,0 +1,11 @@
+@startuml
+!pragma teoz true
+participant A
+participant B
+participant C
+participant D
+activate A
+A -> B & C & D : to three
+D -> C & A : back
+A -[#red]->> B & D : coloured
+@enduml

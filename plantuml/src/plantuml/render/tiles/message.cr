@@ -127,21 +127,79 @@ module PlantUML::Render
       left, right = s <= t ? {sender, target} : {target, sender}
       x0 += edge_circle_inset(left, d1)
       x1 -= edge_circle_inset(right, d2)
-      inc1, inc2 = drops = drops(ctx)
+      drops = drops(ctx)
       shaft, marks = ArrowEnds.between(x0, x1 - x0, y, d1, d2, MessageTile.strict?(ctx), drops)
       label_top = below ? y + BELOW_GAP : top + LABEL_TOP
       runs, box = label_runs(ctx, label_top, label_ends(layout, s, t), ArrowEnds.direction(d1, d2))
-      # A5d's shaft: from the level end to the dropped one, the left drop
-      # first (`ComponentRoseArrow.java:157-162`): to the left end itself,
-      # or to the right head's tip.
-      line = if inc1 != 0.0
-               {shaft[1], y, x0, y + inc1}
-             elsif inc2 != 0.0
-               {shaft[0], y, x1 - 2, y + inc2}
-             else
-               {shaft[0], y, shaft[1], y}
-             end
-      MessageDraw.new(@message, y, shaft, marks, @message.arrow.style.dotted?, runs, box, line, y + inc2)
+      MessageDraw.new(@message, y, shaft, marks, @message.arrow.style.dotted?, runs, box, MessageTile.line(shaft, x0, x1, y, drops), y + drops[1])
+    end
+
+    # A5d's shaft: from the level end to the dropped one, the left drop
+    # first (`ComponentRoseArrow.java:157-162`): to the left end itself, or
+    # to the right head's tip.
+    def self.line(shaft : {Float64, Float64}, x0 : Float64, x1 : Float64, y : Float64, drops : {Float64, Float64}) : {Float64, Float64, Float64, Float64}
+      inc1, inc2 = drops
+      if inc1 != 0.0
+        {shaft[1], y, x0, y + inc1}
+      elsif inc2 != 0.0
+        {shaft[0], y, x1 - 2, y + inc2}
+      else
+        {shaft[0], y, shaft[1], y}
+      end
+    end
+
+    # A5e: the k-th extra receiver of a multicast gets the arrow again, with
+    # no label, this far below the message's own for each k
+    # (`CommunicationTile.drawMulticast`).
+    MULTICAST_STEP = 2.0
+
+    # A5e: one more arrow for each `& X` receiver, in the order written,
+    # from the sender's lifeline to the receiver's. Neither end moves to a
+    # bar's edge: the Java reads both lifelines' `getPosC` with no level.
+    def multicast_drawn(layout : Layout) : Array(MessageDraw)
+      return [] of MessageDraw if @message.multicast.empty?
+      y = drawn(layout).y
+      s = end_x(layout, ends[0])
+      @message.multicast.map_with_index(1) do |id, k|
+        extra(layout.context, s, end_x(layout, id), y + MULTICAST_STEP * k)
+      end
+    end
+
+    # The message's arrow between `s` and `t` at `y`, with no label: its
+    # ends turned round when the receiver is left of the sender, and its
+    # drops read off those ends (A5d). `turn` false leaves each end's
+    # dressing unturned at its dropped tip, for `ink_bottom`.
+    private def extra(ctx : Context, s : Float64, t : Float64, y : Float64, turn = true) : MessageDraw
+      d1, d2 = drawn_ends(s, t)
+      x0, x1 = {s, t}.min, {s, t}.max
+      n = @message.arrow.inclination
+      drops = n == 0 ? {0.0, 0.0} : ArrowEnds.drops(d1, d2, n)
+      shaft, marks = ArrowEnds.between(x0, x1 - x0, y, d1, d2, MessageTile.strict?(ctx), drops, turn)
+      MessageDraw.new(@message, y, shaft, marks, @message.arrow.style.dotted?, [] of TextRun, nil, MessageTile.line(shaft, x0, x1, y, drops), y + drops[1])
+    end
+
+    # A5e: the lowest body y the extra arrows draw at, as 1.2026.8's
+    # `LimitFinder` reads each shape when `PlayingSpace` sizes the body: a
+    # line's ends as drawn, and a filled head's points before they are
+    # turned, since `UPolygon.rotate` keeps the bounds the polygon had.
+    # Java also counts a circle, at its centre + 3, which is always above
+    # the head beside it. Nil when nothing is drawn.
+    def ink_bottom(ctx : Context) : Float64?
+      return nil if @message.multicast.empty? || @message.arrow.hidden?
+      y = @top + contact(ctx)
+      s = ctx.column(ends[0]).centre
+      @message.multicast.each_with_index(1).max_of do |id, k|
+        t = ctx.column(id).centre
+        yk = y + MULTICAST_STEP * k
+        drawn, level = extra(ctx, s, t, yk), extra(ctx, s, t, yk, turn: false)
+        lows = drawn.marks.zip(level.marks).compact_map do |mk, flat|
+          case mk.kind
+          when .head?          then flat.points.max_of(&.[1])
+          when .barb?, .cross? then mk.points.max_of(&.[1])
+          end
+        end
+        (lows + [drawn.line[1], drawn.line[3]]).max
+      end
     end
 
     # The ends as drawn, left then right: the sender's and the receiver's,
@@ -229,8 +287,10 @@ module PlantUML::Render
     # shaft, the label (T1 p02's order).
     # A hidden message is laid out as any other and draws nothing, label
     # included (08 A5c, T155; `ComponentRoseArrow.java:86-87`).
+    # A multicast's extra arrows go first, as `drawU` draws them (A5e).
     def draw(layout : Layout, sink : DL::Sink) : Nil
       return if @message.arrow.hidden?
+      multicast_drawn(layout).each { |m| Draw.message(sink.body, m, layout.paints) }
       Draw.message(sink.body, drawn(layout), layout.paints)
     end
 
@@ -238,7 +298,6 @@ module PlantUML::Render
     def self.check(m : Message) : Nil
       line = m.line_number
       raise Refused.new("an activation on a message", line) if (m.activation || m.activates? || m.deactivates? || m.creates? || m.destroys?) && !accepts_activation?
-      raise Refused.new("a multicast message", line) unless m.multicast.empty?
       raise Refused.new("a message's stereotype or link", line) if m.stereotype || m.url
       label(m.label, line)
     end
@@ -316,7 +375,19 @@ module PlantUML::Render
     m = el.as(Message)
     MessageTile.check(m)
     tile = message_tile(m, index)
+    MessageTile.check_receivers(m, ctx) if tile.is_a?(MessageTile)
     m.parallel? ? ParallelRow.join(ctx, tile, m.line_number) : tile
+  end
+
+  class MessageTile
+    # Under `hide unlinked`, a multicast receiver that no other event names
+    # has no column, and 1.2026.8 throws a NullPointerException in
+    # `drawMulticast` (`LivingSpaces.get` returns null; 08 A5e). A
+    # self-message's tile never reads its receivers, so it is not checked.
+    def self.check_receivers(m : Message, ctx : Context) : Nil
+      return if m.multicast.all? { |id| ctx.columns.any?(&.participant.id.==(id)) }
+      raise Refused.new("a multicast to a participant that hide unlinked leaves out, which crashes the reference implementation", m.line_number)
+    end
   end
 
   def self.message_tile(m : Message, index : Int32) : Tile

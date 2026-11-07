@@ -1,0 +1,10 @@
+@startuml
+!pragma teoz true
+participant A
+participant B
+participant C
+participant D
+participant E
+A ->x B & C & D & E : crossed
+A ->(10) B & C & D & E : slanted
+@enduml
