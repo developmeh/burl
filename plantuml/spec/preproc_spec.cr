@@ -116,10 +116,14 @@ end
 
 # The parser runs the expansion (09 S12, "In the parser").
 describe "the preprocessor in the parser" do
-  it "refuses a C4 diagram at its first line outside the grammar, on the !include that made it" do
+  # Every line C4's `!include` makes is now in the grammar, the sprite
+  # declarations last (07 T142), so what is left to refuse is the
+  # renderer's.
+  it "reads a C4 diagram's included lines, each charged to the !include that made it" do
     d = PlantUML.parse(File.read(PreprocSpec::DIR / "c4-min.puml"))
-    u = d.unsupported.first
-    {u.line_number, u.construct, u.source}.should eq({2, "sprite", "sprite $person #c4#c4_context:person"})
+    d.unsupported.should be_empty
+    sprites = d.elements.select(PlantUML::SpriteDecl)
+    sprites.map { |s| {s.line_number, s.name} }.should eq([{2, "person"}, {2, "person2"}, {2, "robot"}, {2, "robot2"}])
   end
 
   it "refuses a builtin outside the subset at its line, by name (N12)" do

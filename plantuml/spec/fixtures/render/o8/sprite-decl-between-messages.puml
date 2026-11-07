@@ -1,0 +1,7 @@
+@startuml
+!pragma teoz true
+
+A -> B : x
+sprite $person #c4#c4_context:person
+B -> A : y
+@enduml

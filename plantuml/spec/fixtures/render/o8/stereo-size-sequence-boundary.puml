@@ -1,0 +1,7 @@
+@startuml
+!pragma teoz true
+skinparam sequenceStereotypeFontSize 20
+boundary X <<s>>
+participant Y <<s>>
+X -> Y : m
+@enduml

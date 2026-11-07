@@ -186,6 +186,9 @@ style-import ::= "<style" WS* \w+ WS* "=" WS* quote? path quote? ">"
   style (`CommandStyleMultilinesCSS.java`, `executeNow @ 87fe16c`).
 - A `MaximumWidth` in `arrow { }` wraps message labels, as
   `maxMessageSize` does (T5 = T2).
+- C4's two blocks, `referenceHeader { fontcolor white }` and
+  `sequenceDiagram { delay { FontColor #444444 } }`, each colour one text
+  and move nothing (T143).
 - An unterminated block is refused (T87: exit 200, line 2). A property
   with no value crashes the style parser (T88: exit 200, a
   `NullPointerException` in `StyleParser.parse`).
@@ -582,7 +585,8 @@ don't occur there, and box stereotypes aren't drawn**. They are not
 proven inert. The list names keys, not families: a rectangle, person or
 package key C4 does not write stays refused. Of RND-1's other 52, 12
 `sequencebox<<st>>` keys are ignored with box stereotypes (RND-3a), 36
-are box colours, and 4 `…StereotypeFontSize` keys move geometry.
+are box colours, and 4 `…StereotypeFontSize` keys move geometry, which
+the shard draws (T144).
 
 **`packageBackgroundColor` fills a group's frame.** Java converts it to
 the group style's `BackGroundColor` (`FromSkinparamToStyle.java:127`),
@@ -603,7 +607,9 @@ reads as no colour) and a malformed value (filled white) included.
 
 **Geometric: 4.** `actorBorderThickness` grows the actor glyph (+7 down
 at 4); `noteTextAlignment right` moves note text; `noteFontStyle bold`
-and `sequenceStereotypeFontSize` change text metrics. Refused.
+and `sequenceStereotypeFontSize` change text metrics. Refused, except
+`sequenceStereotypeFontSize`, which the shard draws with each kind's
+`StereotypeFontSize` (T144).
 
 **Shape: 2.** `participantDiagonalCorner` and `collectionsDiagonalCorner`
 redraw the rect as a path. Refused.
@@ -618,7 +624,8 @@ shaft, `red;line.dashed` also dashes, `text:blue` colours nothing,
 
 `<style>` colour selectors work on the oracle (`arrow { LineColor red }`
 strokes the arrow, `participant { BackgroundColor blue }` fills the
-heads), but the parser refuses `<style>` whole (G4).
+heads), but the parser refuses `<style>` whole (G4). The exceptions are
+C4's two blocks, read as they are spelt (`StyleBlock`, T143).
 
 ## Oracle transcripts
 
@@ -3483,6 +3490,129 @@ So between `D` and `K`, the last one written wins, and either one reaches the ch
 
 The shard draws each chrome line in the `Skin` role `{<element>, FONT}`, which `defaultFontColor` reaches as a root key (`skin.cr`, `ROOT`). The four `<element>FontColor` keys are drawn. The other chrome font keys (`<element>FontSize`, `FontStyle`, `FontName`) stay refused (08 C8). For the chrome, `skin_position.tsv` classes the four keys `global`. It classes `defaultFontColor` `partial`, which is global for the chrome. A `D` written after a participant or a message is still refused, because it would colour them only from its line onward. A `D` written after the chrome line alone draws. A chrome line with no paint is laid out and not written (`Draw.chrome`). Any other text whose colour is no paint, by `D` or by its own element's font key, is refused by name at that key's line (`Paints#font`). `Draw.text` would write it with `fill="none"`, where 1.2026.8 writes nothing (plan 318 Backlog, "BUG: a NONE-fill text is drawn"; burl-support F2). So `D` as no paint refuses every diagram that has a participant. Probes and verdicts: plantuml.burl note 55 (under note 34), lane-puml-chromecolor. Fixtures: `spec/fixtures/render/o8/chrome-col-*.svg`.
 
+### T142. 1.2026.8: C4's sprite declarations draw nothing
+
+Measured 2026-11-07 (plan 318, note 1191 B1, lane-puml-c4small) on the 1.2026.8 jar (`149874a`), with the oracle's fonts.conf, locale and `user.home`, as judge.sh pins them.
+
+Java, at `149874a`: `CommandSpriteStdlib` reads `sprite $NAME #lib#name` and stores the sprite on the diagram (`system.addSprite`). Nothing is drawn until a text names it as `<$NAME>`.
+
+Every C4 expansion declares the same four:
+
+```
+sprite $person #c4#c4_context:person
+sprite $person2 #c4#c4_context:person2
+sprite $robot #c4#c4_context:robot
+sprite $robot2 #c4#c4_context:robot2
+```
+
+| probe | SVG against the same page without the lines |
+|---|---|
+| the four, on a page with a title, a box, a stereotyped actor, autonumber, an activation, notes, an `alt`, an hnote, an rnote, a divider, `\|\|\|`, `...`, a return and a legend, teoz and classic | the same |
+| `sprite $foo #c4#c4_context:person` (another alias) | the same |
+| one declaration between two messages | the same |
+| `sprite $p #c4#c4_context:nosuch` | the same |
+| the four, then `participant "<$person>" as P` | a 52x52 `<image>` in the head |
+
+"The same" means byte for byte, less the embedded source and each `data-source-line`, which count lines.
+
+The shard:
+- reads the four as `SpriteDecl` (`skinparam.cr`) and draws nothing for them;
+- refuses any other `sprite` line, `nosuch` included, as not sequence-diagram syntax;
+- refuses a use, `<$person>`, where it is written, as creole or an escape.
+
+Fixtures: `spec/fixtures/render/o8/sprite-decl-*.svg`, with `c4-decl-base`.
+
+### T143. 1.2026.8: C4's two `<style>` blocks each colour one text
+
+Measured 2026-11-07 (note 1191 C, lane-puml-c4small), as T142.
+
+The blocks, as C4 writes them:
+
+```
+<style>
+referenceHeader {
+  fontcolor white
+}
+</style>
+<style>
+sequenceDiagram {
+  delay {
+    FontColor #444444
+  }
+}
+</style>
+```
+
+| probe | what changes |
+|---|---|
+| both, on T142's page (a bare `...`, no ref), teoz and classic | nothing |
+| `referenceHeader`, with `ref over A, B : r` | the `ref` header text, `#000` to `#FFF` |
+| `delay`, with `ref over A, B : r` | nothing |
+| `delay`, with `...5 minutes later...` | the delay's text, `#000` to `#444` |
+| `referenceHeader`, with `...5 minutes later...` | nothing |
+
+No geometry moves in any of them.
+
+The shard:
+- reads the two blocks as `StyleBlock` (`skinparam.cr`) when each line, trimmed, is exactly C4's and the block closes on `</style>`;
+- draws nothing for a block where its text is missing;
+- refuses `referenceHeader` with a ref, and `delay` with a delay that has text, by name, until the colours are drawn;
+- still refuses every other `<style>` block whole (G4), C4's spelt with another case or value included.
+
+Fixtures: `spec/fixtures/render/o8/style-c4*.svg`, with `c4-decl-base`, `style-c4-ref-base` and `style-c4-delay-base`.
+
+### T144. 1.2026.8: a head's stereotype font size
+
+Measured 2026-11-07 (note 1191 A, lane-puml-c4small), as T142.
+
+Java, at `149874a`: `FromSkinparamToStyle.addMagic` (`FromSkinparamToStyle.java:270-284`) maps each participant kind's `<kind>StereotypeFontSize` to `FontSize` on the style {`stereotype`, kind}, and `sequenceStereotypeFontSize` to every kind's.
+
+Base: `participant P <<container>>`, `actor A <<person>>`, `database D <<container>>`, `queue Q <<component>>`, `participant N`, three messages. Canvas 416x330, every stereotype at 14.
+
+| skinparams, in order | canvas | P's `«container»` |
+|---|---|---|
+| `participantStereotypeFontSize 12` | 406x330 | 12 |
+| `sequenceStereotypeFontSize 12` | 375x324 | 12, and all four at 12 |
+| the four kinds' keys at 12 | 375x324 | the same SVG as the line above |
+| `sequenceStereotypeFontSize 20` | 538x346 | 20 |
+| `sequenceStereotypeFontSize 20`, then `participantStereotypeFontSize 12` | 497x346 | 12 |
+| `participantStereotypeFontSize 12`, then `sequenceStereotypeFontSize 20` | 538x346 | 20 |
+| `skinparam participant { StereotypeFontSize 12 }`, then `sequenceStereotypeFontSize 20` | 538x346 | 20 |
+| `sequenceStereotypeFontSize 20`, then the same block | 497x346 | 12 |
+| `hide stereotype` and the four kinds' keys | 203x292 | the same SVG as `hide stereotype` alone |
+| `participantStereotypeFontSize 12.5` | 991x542 | 125 |
+
+On `participant P <<container>>` and `actor A <<person>>`:
+
+| skinparams, in order | P's stereotype | P's name |
+|---|---|---|
+| `participantFontSize 20`, then `participantStereotypeFontSize 12` | 12 | 20 |
+| `participantStereotypeFontSize 12`, then `participantFontSize 20` | 20 | 20 |
+| `defaultFontSize 20`, then `participantStereotypeFontSize 12` | 12 | 20 |
+| `participantStereotypeFontSize 12`, then `defaultFontSize 20` | 20 | 20 |
+| `participantStereotypeFontSize 0`, `-3`, `x` | 0, 3, 14 | 14 |
+| `participantStereotypeFontSize<<container>> 9` | 9 | 14 |
+
+`sequenceStereotypeFontSize 20` sizes a boundary's, a control's, an entity's and a collections' stereotype too, and each of those kinds' own keys moves its head. It changes nothing on a box's stereotype, or on a head with none.
+
+**A key reaches only the heads declared after it** (burl-support's o09 and o10, then the pairs below, 2026-11-07):
+- `participant X <<st>>`, `participant Y`, `X -> Y : m`, then `participantStereotypeFontSize 22`: «st» at 14, canvas 90x176, as with no key.
+- `participant X <<st>>`, then the key at 22, then `participant Y <<s2>>`: X's at 14, Y's at 22.
+- For each ordered pair of the four keys, one at 24 before `participant X <<sx>>` and the other at 9 between it and `participant Y <<sy>>`: X's stereotype is 24 and Y's is 9, all 12 pairs.
+- `create participant X <<st>>` counts from its own line: the key before it sizes X, the key after it does not.
+- A re-declaration, `participant X <<st>>` again after the key, keeps X's first position: 14.
+- `<kind>FontSize` and `defaultFontSize` reach the name the same way: written between X and Y, they size Y's name and leave X's at 14.
+
+So a stereotype line is drawn at the last of `<kind>StereotypeFontSize`, `sequenceStereotypeFontSize`, `<kind>FontSize` and `defaultFontSize` written before its head was declared, and at 14 with none. The two stereotype keys leave the name's size alone.
+
+The shard:
+- draws that rule (`FontSizes.stereotype_size`, `render/heads.cr`), counting elements rather than source lines, since every line an `!include` makes carries the include's line. Because it does, a stereotype key written after a head is drawn, not refused (`SkinPosition.honours`);
+- sizes the name from the last `<kind>FontSize` or `defaultFontSize` in the whole diagram (`FontSizes.size`), so it refuses one written after a head by name (`SkinPosition`, row `positional` in `render/skin_position.tsv`);
+- refuses any value that is not a whole number above 0, by name, as for the other font sizes;
+- refuses a stereotype-qualified key by name.
+
+Fixtures: `spec/fixtures/render/o8/stereo-size-*.svg`.
+
 
 ## Where burl differs
 
@@ -3601,7 +3731,7 @@ whose *value* decides. Each row's example is in
 | `hide unlinked`, `hide stereotype`, and the other accepted hides | Accepted, and they change geometry (T104, T109) | Refused by name as not implemented (B20) | FIXED (2026-10-04, lane-puml-gaps-3a; Paul: "Implement all now"). The bare forms are read: `unlinked` and `stereotype` into `Diagram#hides`, the last `hide`/`show` winning (T106, T129-T131), and `unlinked` applied by `UnlinkedFold`. `circle`, `members` and their kin, and `empty description`, are accepted with no effect (T110-T112, T132-T134). Until 2026-10-04 this row was DELIBERATE, per #339: refuse rather than draw wrong. That rule now rests on the renderer honouring `Diagram#hides` (plan 193, slice 5) |
 | A qualified hide: `hide Alice members`, `hide <<S>> stereotype`, `hide empty members` | Accepted; the qualifier is ignored and the portion decides: a qualified `stereotype` hides or shows every stereotype, the rest change nothing (T135-T137) | Read by its last word, as the bare form | FIXED (2026-10-04, lane-puml-07b). Until then DELIBERATE: no transcript measured a qualified form, so burl refused it by name, `NotImplemented` |
 | `hide foo` | Reclassified as a class diagram (T113) | Refused by name | DELIBERATE; the same reasoning as `CONFORMANCE.md`'s reclassification row. The reason is now `OutOfScope` (it is not sequence syntax), where it was `NotImplemented` |
-| `<style>` blocks | Accepted, and they change geometry (T82, T83) | Mostly `Unsupported`, one element per line, but a `participant {` line inside the block is read as a participant declaration (B21) | FIXED (`7e970ed0`): one `Unsupported` `<style>`, `NotImplemented`, holding the whole block, closed by `</style>` or a second `<style>` (T84); none of its lines is read as anything else. A one-line `<style>` (T85, T86), an unterminated block (T87) and `<style file=...>` are `OutOfScope`. The style language is not read |
+| `<style>` blocks | Accepted, and they change geometry (T82, T83) | Mostly `Unsupported`, one element per line, but a `participant {` line inside the block is read as a participant declaration (B21) | FIXED (`7e970ed0`): one `Unsupported` `<style>`, `NotImplemented`, holding the whole block, closed by `</style>` or a second `<style>` (T84); none of its lines is read as anything else. A one-line `<style>` (T85, T86), an unterminated block (T87) and `<style file=...>` are `OutOfScope`. The style language is not read. C4's two blocks are recorded as a `StyleBlock` instead (T143) |
 | `!pragma teoz` and other pragmas | Accepted; teoz changes the layout (T115); an unknown pragma changes nothing (T118) | Refused as a preprocessor directive (B22) | FIXED (this commit, on the ruling that area 07 owns `!pragma`): `preprocessor` (area 09) hands a `!pragma` line to `pragma` in `skinparam.cr`, which records a `Pragma` element. `teoz`, with any value or none, is a no-op: burl has one layout engine, modelled on teoz (`08-layout.md`), so neither value changes what it draws, and the diagram stays renderable. `sequence_message_span` is `#layout?` (T120); every other pragma is recorded and read by nobody, as on the oracle (T118). Refused (`OutOfScope`, naming `!pragma`) where the oracle refuses: a malformed name (09 T128), any `graphviz_dot` (09 T97, T98), and `layout` or `svgsize` with no value (probed: exit 200 for both, the value is dereferenced). 07's scenario is `@parser` again, and 09's "A pragma is refused by name" is rewritten to "A pragma is recorded rather than refused" |
 | `scale` | Scales the image (T69) | `Unsupported` (B23) | FIXED (`7e970ed0`): a `Scale` element, geometric and uniform (`scale 2` = `dpi 192`), which does not make the diagram unrenderable; every `scale` form of G8 (probed: `2 height`, `200*100`, `max 300 height`, `max 200x100` all exit 0). `scale 0` and a zero divisor are refused (T73), and so is a malformed number (probed: `1.2.3`, exit 200); since the pragma commit the reason is `NotImplemented`, per 09's N9: `scale` is sequence syntax, and the error is about its argument |
 | `skin name` | Loads another skin, which moves geometry (T81); an unknown skin is rejected, exit 200 (09 T96) | `Unsupported` `skin`, `OutOfScope`, "not a line of the sequence grammar" | FIXED (this commit): refused by name as `NotImplemented`, per 09's N9: it is sequence syntax, and burl draws in its own theme |

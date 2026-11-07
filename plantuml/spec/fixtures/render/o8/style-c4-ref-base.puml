@@ -1,0 +1,7 @@
+@startuml
+!pragma teoz true
+
+A -> B : x
+ref over A, B : r
+B -> A : y
+@enduml

@@ -355,3 +355,34 @@ end
 module PlantUML::Render
   DiagramChecks.accept_skinparam("actorstyle")
 end
+
+module PlantUML::Render
+  module FontSizes
+    # The size `p`'s stereotype line is drawn at: the last of its kind's
+    # four keys written before `p` was declared, else `default` (07 T144).
+    # A key written later reaches only the heads declared after it, so
+    # this counts elements, not source lines: every line one `!include`
+    # makes carries the include's line number. `create participant X`
+    # declares X where it is written, as a `Lifeline`.
+    def self.stereotype_size(d : Diagram, p : Participant, default : Float64) : Float64
+      kind = p.kind.keyword
+      keys = {"#{kind}stereotypefontsize", "sequencestereotypefontsize", "#{kind}fontsize", "defaultfontsize"}
+      at = d.elements.index { |el| declares?(el, p) } || d.elements.size
+      last = d.elements[0, at].reverse_each.find { |el| el.is_a?(Skinparam) && keys.includes?(Skinparam.normalize(el.key)) }
+      last ? whole(last.as(Skinparam)).to_f : default
+    end
+
+    private def self.declares?(el : Element, p : Participant) : Bool
+      case el
+      when ParticipantDecl then el.participant.same?(p) && !el.redeclaration?
+      when Lifeline        then !!el.declaration.try(&.same?(p))
+      else                      false
+      end
+    end
+  end
+
+  # `stereotype_size` reads each key's last value before the head, so a
+  # late one is drawn where 1.2026.8 draws it.
+  ParticipantKind.values.each { |k| SkinPosition.honours("#{k.keyword}stereotypefontsize") }
+  SkinPosition.honours("sequencestereotypefontsize")
+end

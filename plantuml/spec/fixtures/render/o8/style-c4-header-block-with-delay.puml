@@ -1,0 +1,11 @@
+@startuml
+!pragma teoz true
+<style>
+referenceHeader {
+  fontcolor white
+}
+</style>
+A -> B : x
+...5 minutes later...
+B -> A : y
+@enduml

@@ -1,0 +1,8 @@
+@startuml
+!pragma teoz true
+skinparam participantStereotypeFontSize 12
+skinparam participantFontSize 20
+participant P <<container>>
+actor A <<person>>
+P -> A : m
+@enduml

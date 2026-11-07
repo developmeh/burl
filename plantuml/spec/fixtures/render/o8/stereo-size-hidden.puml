@@ -1,0 +1,16 @@
+@startuml
+!pragma teoz true
+hide stereotype
+skinparam participantStereotypeFontSize 12
+skinparam actorStereotypeFontSize 12
+skinparam databaseStereotypeFontSize 12
+skinparam queueStereotypeFontSize 12
+participant P <<container>>
+actor A <<person>>
+database D <<container>>
+queue Q <<component>>
+participant N
+P -> A : m
+A -> D : m
+D -> Q : m
+@enduml
