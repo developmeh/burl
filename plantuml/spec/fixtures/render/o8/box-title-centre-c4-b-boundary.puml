@@ -1,0 +1,9 @@
+@startuml
+!pragma teoz true
+skinparam defaultTextAlignment center
+box "My System\n<size:12>[system]</size>" <<system_boundary>><<boundary>>
+participant A
+participant C
+end box
+A -> C : m
+@enduml

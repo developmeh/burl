@@ -251,7 +251,10 @@ module PlantUML::Render
       x, y = layout.cx(pos_a) - INSET, TOP + layout.dy + above
       frame = Rect.new(x, y, pos_e - pos_a + 2 * INSET, layout.dy + layout.diagram_height - CANVAS_BOTTOM - y)
       w = title_width(ctx) - 2 * title_pad(ctx)
-      BoxDraw.new(@box, frame, Creole.stacked(title_lines(ctx), x + (frame.w - w) / 2, y + title_pad(ctx), ctx.measure))
+      # 1.2026.8 centres the title block, and within it each line follows
+      # the box style's alignment, the root's (07 T140).
+      centre = w if TextAlignment.default(ctx) == "center"
+      BoxDraw.new(@box, frame, Creole.stacked(title_lines(ctx), x + (frame.w - w) / 2, y + title_pad(ctx), ctx.measure, centre))
     end
   end
 

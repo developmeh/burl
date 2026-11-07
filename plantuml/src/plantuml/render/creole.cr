@@ -127,15 +127,17 @@ module PlantUML::Render
       end
     end
 
-    # Lines drawn left-aligned in a block whose left is `left` and whose
-    # top is `top`, each baseline the last one's plus its descent plus
-    # this line's ascent (11 S5): a box title's and a note's.
-    def self.stacked(lines : Array(Heads::Line), left : Float64, top : Float64, m : TextMeasure) : Array(TextRun)
+    # Lines drawn in a block whose left is `left` and whose top is `top`,
+    # each baseline the last one's plus its descent plus this line's
+    # ascent (11 S5): a box title's and a note's. Left-aligned, or with
+    # `centre` (the block's width) each line centred within it, as a box
+    # title is under `defaultTextAlignment center` (07 T140).
+    def self.stacked(lines : Array(Heads::Line), left : Float64, top : Float64, m : TextMeasure, centre : Float64? = nil) : Array(TextRun)
       baseline, below = top, 0.0
       lines.flat_map do |line|
         baseline += below + line.ascent(m)
         below = line.descent(m)
-        runs(line.pieces, left, baseline, below, m)
+        runs(line.pieces, centre ? left + (centre - line.width) / 2 : left, baseline, below, m)
       end
     end
 

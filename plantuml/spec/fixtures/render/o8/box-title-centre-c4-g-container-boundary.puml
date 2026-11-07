@@ -1,0 +1,8 @@
+@startuml
+!pragma teoz true
+skinparam defaultTextAlignment center
+box "Back end\n<size:12>[container]</size>" <<container_boundary>><<boundary>>
+participant A
+end box
+A -> B : m
+@enduml

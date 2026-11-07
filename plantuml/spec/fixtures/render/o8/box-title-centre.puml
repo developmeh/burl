@@ -1,0 +1,8 @@
+@startuml
+!pragma teoz true
+skinparam defaultTextAlignment center
+box "Wide first line\nnarrow"
+participant A
+end box
+A -> B : m
+@enduml
