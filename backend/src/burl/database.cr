@@ -1987,12 +1987,15 @@ module Burl
     # touches the live root or a sync pin, the same way history pruning
     # never does (ADR-0026's proposed fourth-kind amendment, ticket
     # #195).
+    #
+    # `checkpoint_now` is `Merkle#prune_checkpoints!`'s `now`, for a spec.
     def compact!(history_keep : Int32 = HISTORY_KEEP_COUNT,
                  history_max_age_days : Int32 = HISTORY_KEEP_MAX_DAYS,
                  checkpoint_dense_hours : Int32 = CHECKPOINT_DENSE_HOURS,
                  checkpoint_daily_keep_days : Int32 = CHECKPOINT_DAILY_KEEP_DAYS,
                  checkpoint_monthly_keep_days : Int32 = CHECKPOINT_MONTHLY_KEEP_DAYS,
-                 consumed_keep_days : Int32 = CONSUMED_KEEP_DAYS) : Nil
+                 consumed_keep_days : Int32 = CONSUMED_KEEP_DAYS,
+                 checkpoint_now : String = "now") : Nil
       # `#save`'s argument, in a method whose composition is even less
       # tolerant of an insertion: the span brackets the whole body, so
       # the refusal, the counter and the six-step sequence inside the
@@ -2025,7 +2028,7 @@ module Burl
         with_exclusive_file do |file|
           @merkle.prune_history!(history_keep, history_max_age_days)
           @merkle.prune_checkpoints!(checkpoint_dense_hours, checkpoint_daily_keep_days,
-            checkpoint_monthly_keep_days)
+            checkpoint_monthly_keep_days, checkpoint_now)
           # #392's age bound, here as well as on `#save` for
           # `#prune_history!`'s reason: this is already the moment the
           # file is being rewritten, and a name dropped anywhere else

@@ -91,9 +91,16 @@ describe "an attachment added before the notebook went away (BUG STRANDATTACH)" 
   # The control, with a positive arm so it cannot pass by naming
   # nothing: a save took the first attachment, and only the second is
   # stranded.
+  #
+  # An attachment made in the save's own millisecond is listed as
+  # unsaved (attachments.cr:536), so photo.png is dated 1 ms back before
+  # the save: "attached before the save" then holds however fast the
+  # machine is (plan 281).
   it "names only what was attached after the last save" do
     with_saved_note do |app, db, _notes, id, _parent, recovered, _dir|
       Burl::Attachments.new(db.db).add(id, "photo.png", Bytes[1, 2, 3, 4])
+      db.db.exec "UPDATE sqlar SET created_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-0.001 seconds') " \
+                 "WHERE filename = 'photo.png'"
       db.save
       Burl::Attachments.new(db.db).add(id, "later.png", Bytes[5, 6, 7, 8])
       away(db) do
@@ -101,6 +108,21 @@ describe "an attachment added before the notebook went away (BUG STRANDATTACH)" 
         text = all_text(recovered)
         text.should contain(%("Typed": later.png))
         text.should_not contain("photo.png")
+      end
+    end
+  end
+
+  # The bound errs wide on purpose (attachments.cr:536): an attachment
+  # dated in the save's own millisecond may have landed after the save
+  # read its instant, so it is listed even though this one was saved.
+  it "names an attachment dated in the save's own millisecond" do
+    with_saved_note do |app, db, _notes, id, _parent, recovered, _dir|
+      Burl::Attachments.new(db.db).add(id, "photo.png", Bytes[1, 2, 3, 4])
+      db.save
+      db.db.exec "UPDATE sqlar SET created_at = ? WHERE filename = 'photo.png'", db.saved_at.not_nil!
+      away(db) do
+        app.sa_poll!
+        all_text(recovered).should contain(%("Typed": photo.png))
       end
     end
   end

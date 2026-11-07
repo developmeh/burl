@@ -2903,51 +2903,57 @@ module Burl
     # and cutoff differ, and folding them into one query would mean
     # partitioning by a bucket that does not describe every row it
     # covers.
+    #
+    # `now` is the instant every cutoff counts back from, as an SQLite
+    # time value; production leaves it as SQLite's own `'now'`. Each
+    # cutoff is strict, so a checkpoint written in the prune's own
+    # millisecond is not yet older than 0 hours. A spec that needs
+    # "older" to hold passes a later instant (plan 281).
     def prune_checkpoints!(dense_hours : Int32, daily_keep_days : Int32,
-                           monthly_keep_days : Int32) : Int64
+                           monthly_keep_days : Int32, now : String = "now") : Int64
       # One window over all three passes, not three: the order below is
       # load-bearing (see above), and a peer landing a checkpoint
       # between the daily and monthly passes would be thinned by
       # neither.
       transactional do
-        prune_checkpoints_now!(dense_hours, daily_keep_days, monthly_keep_days)
+        prune_checkpoints_now!(dense_hours, daily_keep_days, monthly_keep_days, now)
       end
     end
 
     private def prune_checkpoints_now!(dense_hours : Int32, daily_keep_days : Int32,
-                                       monthly_keep_days : Int32) : Int64
-      dropped = @db.exec(<<-SQL, dense_hours).rows_affected
+                                       monthly_keep_days : Int32, now : String) : Int64
+      dropped = @db.exec(<<-SQL, now, dense_hours).rows_affected
         DELETE FROM merkle_roots
         WHERE kind = 'checkpoint'
-          AND created_at < strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-' || :hours || ' hours')
+          AND created_at < strftime('%Y-%m-%dT%H:%M:%fZ', :now, '-' || :hours || ' hours')
           AND name NOT IN (
             SELECT name FROM (
               SELECT name, ROW_NUMBER() OVER (
                        PARTITION BY date(created_at) ORDER BY created_at DESC, name DESC) rn
               FROM merkle_roots
               WHERE kind = 'checkpoint'
-                AND created_at < strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-' || :hours || ' hours')
+                AND created_at < strftime('%Y-%m-%dT%H:%M:%fZ', :now, '-' || :hours || ' hours')
             ) WHERE rn = 1
           )
         SQL
-      dropped += @db.exec(<<-SQL, daily_keep_days).rows_affected
+      dropped += @db.exec(<<-SQL, now, daily_keep_days).rows_affected
         DELETE FROM merkle_roots
         WHERE kind = 'checkpoint'
-          AND created_at < strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-' || :days || ' days')
+          AND created_at < strftime('%Y-%m-%dT%H:%M:%fZ', :now, '-' || :days || ' days')
           AND name NOT IN (
             SELECT name FROM (
               SELECT name, ROW_NUMBER() OVER (
                        PARTITION BY strftime('%Y-%m', created_at) ORDER BY created_at DESC, name DESC) rn
               FROM merkle_roots
               WHERE kind = 'checkpoint'
-                AND created_at < strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-' || :days || ' days')
+                AND created_at < strftime('%Y-%m-%dT%H:%M:%fZ', :now, '-' || :days || ' days')
             ) WHERE rn = 1
           )
         SQL
-      dropped += @db.exec(<<-SQL, monthly_keep_days).rows_affected
+      dropped += @db.exec(<<-SQL, now, monthly_keep_days).rows_affected
         DELETE FROM merkle_roots
         WHERE kind = 'checkpoint'
-          AND created_at < strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-' || :days || ' days')
+          AND created_at < strftime('%Y-%m-%dT%H:%M:%fZ', :now, '-' || :days || ' days')
         SQL
       dropped
     end

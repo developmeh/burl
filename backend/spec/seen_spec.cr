@@ -496,7 +496,17 @@ describe "Burl::Seen::Memo" do
       notes.set_body(note.id, "alpha\nbeta")
       seen.changes(note.id).should_not be_nil
 
-      db.compact!(history_keep: 0, history_max_age_days: 0, checkpoint_dense_hours: 0)
+      # The looked-at version is held by the checkpoint its edit wrote,
+      # and the dense cutoff is strict: in the compaction's own
+      # millisecond that checkpoint is not yet older than 0 hours and is
+      # kept. So the prune counts back from 1 ms past the newest one
+      # (plan 281). Still open: a create and compact either side of
+      # midnight UTC keep both checkpoints, each its own day's newest.
+      after = db.db.scalar(<<-SQL).as(String)
+        SELECT strftime('%Y-%m-%dT%H:%M:%fZ', MAX(created_at), '+0.001 seconds')
+        FROM merkle_roots WHERE kind = 'checkpoint'
+        SQL
+      db.compact!(history_keep: 0, history_max_age_days: 0, checkpoint_dense_hours: 0, checkpoint_now: after)
       db.db.scalar("SELECT COUNT(*) FROM objects WHERE hash = ?", looked).should eq 0 # the premise
       seen.changes(note.id).should_not be_nil
       memo.clear!

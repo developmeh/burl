@@ -827,6 +827,24 @@ describe Burl::Merkle do
         end
       end
 
+      # The cutoffs are strict and count back from `now`: a checkpoint
+      # written in the prune's own millisecond is not past a 0-hour dense
+      # window, and is from the next millisecond on (plan 281).
+      it "keeps a checkpoint dated at the prune's instant and thins it from 1 ms later" do
+        with_test_db do |db|
+          notes = Burl::Notes.new(db.db)
+          db.db.exec("DELETE FROM merkle_roots WHERE kind = 'checkpoint'")
+          note = notes.create(nil, "Root", body: "one")
+          notes.set_body(note.id, "two")
+          db.db.exec("UPDATE merkle_roots SET created_at = '2024-03-01T12:00:00.000Z' WHERE kind = 'checkpoint'")
+          notes.merkle.roots("checkpoint").size.should eq(2)
+
+          notes.merkle.prune_checkpoints!(0, 365, 3650, now: "2024-03-01T12:00:00.000Z").should eq(0)
+          notes.merkle.prune_checkpoints!(0, 365, 3650, now: "2024-03-01T12:00:00.001Z").should eq(1)
+          notes.merkle.roots("checkpoint").size.should eq(1)
+        end
+      end
+
       it "collapses multiple same-month, different-day checkpoints past the daily window to one" do
         with_test_db do |db|
           notes = Burl::Notes.new(db.db)

@@ -87,9 +87,17 @@ module Burl
     end
 
     # One note's remarks, in reading order: live ones by their line's
-    # position, then retired ones; each run by `at`, then id. A removed
-    # remark is left out unless asked (ADR-0052 decision 12): every count
-    # the UI draws reads through here.
+    # position, then retired ones; each run by `at`, then by the row's
+    # `id`. `at` is to the millisecond, so two remarks made in one
+    # millisecond tie on it, and `id` keeps them in the order this copy
+    # wrote them; `stable_id` would not, being random past its
+    # millisecond (UUID v7). A revert re-inserts a note's rows in the
+    # merkle tree's `(at, stable_id)` order (checkout.cr's revert pass),
+    # so after one a tie reads in that order. A drain writes the other
+    # copy's new remarks after this copy's own, and a fork copies rows
+    # with no ORDER BY, so two copies can order a tie differently (plan
+    # 281 backlog). A removed remark is left out unless asked (ADR-0052
+    # decision 12): every count the UI draws reads through here.
     def of(note_id : Int64, include_removed : Bool = false) : Array(Annotation)
       note_sid = @db.query_one?("SELECT stable_id FROM notes WHERE id = :id", note_id, as: String)
       return [] of Annotation unless note_sid
@@ -101,7 +109,7 @@ module Burl
         SELECT #{qualified} FROM annotations a
         LEFT JOIN blocks b ON b.stable_id = a.line_stable_id AND a.retired_at IS NULL
         WHERE a.note_stable_id = :sid #{removed_clause(include_removed)}
-        ORDER BY a.retired_at IS NOT NULL, b.ordinal, a.at, a.stable_id
+        ORDER BY a.retired_at IS NOT NULL, b.ordinal, a.at, a.id
         SQL
     end
 
@@ -127,7 +135,7 @@ module Burl
         LEFT JOIN notes n ON n.stable_id = a.note_stable_id
         LEFT JOIN blocks b ON b.stable_id = a.line_stable_id AND a.retired_at IS NULL
         WHERE 1 = 1 #{removed_clause(include_removed)}
-        ORDER BY n.id IS NULL, n.id, a.retired_at IS NOT NULL, b.ordinal, a.at, a.stable_id
+        ORDER BY n.id IS NULL, n.id, a.retired_at IS NOT NULL, b.ordinal, a.at, a.id
         SQL
     end
 
