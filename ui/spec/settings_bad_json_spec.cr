@@ -25,13 +25,6 @@ end
 # `BURL_UI_SPEC_SETTINGS_BAD` set, because the line goes to the real
 # stderr. The child loads, changes one setting, saves, prints the save's
 # result on stdout and exits before any example runs.
-if bad_path = ENV["BURL_UI_SPEC_SETTINGS_BAD"]?
-  settings = Burl::UI::Settings.load(bad_path)
-  settings.increase_font!
-  STDOUT.puts settings.save(bad_path)
-  STDOUT.flush
-  LibC._exit(0)
-end
 
 private def with_sb_dir(&)
   dir = File.tempname("burl-settings-bad")
@@ -63,7 +56,7 @@ private def sb_child_save(path : String) : {String, String}
   stdout = IO::Memory.new
   stderr = IO::Memory.new
   status = Process.run(Process.executable_path.not_nil!,
-    env: {"BURL_UI_SPEC_SETTINGS_BAD" => path}, output: stdout, error: stderr)
+    env: {"BURL_UI_SPEC_MODE" => "bad", "BURL_UI_SPEC_SETTINGS_BAD" => path}, output: stdout, error: stderr)
   status.success?.should be_true
   {stdout.to_s, stderr.to_s}
 end

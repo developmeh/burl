@@ -7,32 +7,32 @@ require "../src/burl_ui/settings"
 # killed during a save left a short file, which loads as the defaults.
 
 # `Settings.write_text`, stopped halfway when asked. The kill example runs
-# this spec binary again as a child with `BURL_UI_SPEC_SETTINGS_HALF` set:
-# the child writes half the text, says "half", and waits to be killed. A
-# kill has to come from another process, because the point is a writer
-# that never reaches its next line. `st_fail_write` makes the write raise
+# this spec binary again as a child, in mode "half" with
+# `BURL_UI_SPEC_SETTINGS_HALF` naming the file (spec/support/child_modes.cr
+# says how a child knows it is one). The child's save writes half the
+# text, says "half" and the file it is writing, and waits to be killed. A kill
+# has to come from another process, because the point is a writer that
+# never reaches its next line. `st_fail_write` makes the write raise
 # instead, in this process.
+#
+# Only a write beside the settings.json named by the variable stops. Any
+# other save the child happens to make goes through whole, so it cannot
+# answer for the one the example is waiting on.
 class Burl::UI::Settings
   class_property st_fail_write = false
 
   protected def self.write_text(io : IO, text : String) : Nil
     raise IO::Error.new("st_fail_write") if st_fail_write
-    if ENV["BURL_UI_SPEC_SETTINGS_HALF"]?
+    if UISpecChild.mode?("half") && (half = ENV["BURL_UI_SPEC_SETTINGS_HALF"]?) &&
+       io.is_a?(File) && File.dirname(io.path) == File.realpath(File.dirname(half))
       io.print(text[0, text.size // 2])
       io.flush
-      STDOUT.puts "half"
+      STDOUT.puts "half #{io.path}"
       STDOUT.flush
       sleep
     end
     previous_def
   end
-end
-
-if half_path = ENV["BURL_UI_SPEC_SETTINGS_HALF"]?
-  settings = Burl::UI::Settings.load(half_path)
-  settings.increase_font!
-  settings.save(half_path)
-  LibC._exit(0)
 end
 
 private def with_st_dir(&)
@@ -69,12 +69,21 @@ describe "Burl::UI::Settings#save, all or nothing" do
       before = File.read(path)
 
       child = Process.new(Process.executable_path.not_nil!,
-        env: {"BURL_UI_SPEC_SETTINGS_HALF" => path},
+        env: {"BURL_UI_SPEC_MODE" => "half", "BURL_UI_SPEC_SETTINGS_HALF" => path},
         output: Process::Redirect::Pipe, error: Process::Redirect::Inherit)
       begin
-        # The child prints "half" only from inside the write, so a child
-        # that never reached it fails here rather than passing below.
-        child.output.gets.should eq("half")
+        # The child prints "half" and its temporary's path only from inside
+        # the write, so a child that never reached it fails here rather than
+        # passing below. A child that never prints anything fails after 30 s
+        # instead of holding the suite.
+        said = Channel(String?).new
+        spawn { said.send(child.output.gets) }
+        line = select
+        when heard = said.receive then heard
+        when timeout(30.seconds) then "nothing from the child in 30 s"
+        end
+        line.to_s.should start_with("half ")
+        File.dirname(line.to_s.lchop("half ")).should eq(File.realpath(dir))
         Process.signal(Signal::KILL, child.pid)
         child.wait.signal_exit?.should be_true
       ensure
