@@ -654,7 +654,7 @@ describe PlantUML::Render::Layout do
     "@startuml\nA -> B : m\n... a --s-- b ...\nA -> B : n\n@enduml"                                                                            => "creole strike-through, a heading or a separator in a delay",
     "@startuml\nA -> B : hi\nlegend\n--s--\nendlegend\n@enduml"                                                                                => "creole strike-through, a heading or a separator in a legend",
     "@startuml\nA -> B : 中文\n@enduml"                                                                                                          => "text the measure cannot size",
-    "@startuml\nautonumber 1 1 \"[000]\"\nA -> B : x\n@enduml"                                                                                 => "an autonumber format other than bold digits",
+    "@startuml\nautonumber \"<font color=red>0\"\nA -> B : x\n@enduml"                                                                         => "an autonumber format with creole other than bold digits",
     "@startuml\nA -> B : hi\nlegend\n**bold**\nendlegend\n@enduml"                                                                             => "creole or an escape in a legend",
     "@startuml\nA -> B : hi\nlegend\nfirst\n\nthird\nendlegend\n@enduml"                                                                       => "an empty line in a legend",
     "@startuml\nparticipant A << (C,#ADD1B2) Svc >>\nA -> B : hi\n@enduml"                                                                     => "a stereotype's spot",

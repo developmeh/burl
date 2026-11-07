@@ -235,7 +235,9 @@ A message between two different columns is one tile (`CommunicationTile`).
 Let `L = (lw, lh)` be `measure(label)` in the message font (13 pt,
 `plantuml.skin:316-320`), with `lh = 0` and `lw = 0` for no label; the
 label is the numbered label when `autonumber` is on, number included
-(T57: `1 x` is wider than `x` by the number's width).
+(T57: `1 x` is wider than `x` by the number's width). The number is
+bold for a `<b>…</b>` format and regular for a format with no creole
+(T180).
 
 **A5 (message tile).**
 
@@ -14391,6 +14393,408 @@ line 33.473,75.774 -> 55.628,85.774
 text x=38.473 y=69.965 len= fs=13 "m"
 ```
 
+### T180. A plain autonumber format draws its number in the label's regular weight (1.2026.8)
+
+§8.3's numbered label. Measured 2026-11-06 by lane-puml-plainnum on the 1.2026.8 jar (sha256 `5e1ecfa8…c462`, `149874a`) through `~/.claude/burl-heavyslot.sh`: 28 probes (p01-p28), every one exit 0. Paul ruled plain formats in scope and quirk 21 kept to creole (REVIEW 707: *"(a) Plain formats in scope, Q21 stays creole"*).
+
+- **A format with no creole tags** (`0`, `000`, `(0)`, `[0]`, `Step 0`, `Msg 0:`, `0.0`, `#,##0`) draws the number as one text, in the label's own font and size, at regular weight. The label's lines start 4 after the number's whole width, its blanks included: `"0 "` puts `m` a space further right (p26). The number follows `arrowFontSize` (p19), is centred on a two-line label (p20), and is padded by `skinparam padding` like a bold one (p23). `#,##0` groups under en-US (p12, 06's D15).
+- **Start, step, stop, resume and inc** change which number is drawn, not how (p09, p10, p27; p11 is `inc A`). A `resume` with a new format draws that format from then on (p27).
+- **A format that is exactly `<b>…</b>`** (the default `<b>0</b>`, `<b>[000]</b>`, and every dotted number) draws the number bold, as before (p13, p14).
+- **Every other creole format is quirk 21, refused permanently**, as "an autonumber format with creole other than bold digits". That includes an unclosed `<b>[000]` (p15), which 1.2026.8 draws as it draws `<b>[000]</b>`, `Step <b>0</b>` (p16), `<b>0</b>:` (p17) and `<font color=red>0` (p18).
+
+The listing is the SVG's size, then every text as its x, y, size, weight (400 or 700) and characters, with `&#160;` and U+00A0 read as a space (1.2026.8 writes U+00A0 raw). The shard must draw the same within 0.0015, text for text. Shown: every plain probe, and the two bold ones as the control.
+
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < p01.puml   # 1.2026.8 / 149874a, through heavyslot, exit 0
+@startuml
+!pragma teoz true
+autonumber "0"
+A -> B : m
+@enduml
+--- texts (x, y, size, weight, characters)
+SVG 91 x 138
+text x=17.000 y=31.966 fs=14 w=400 "A"
+text x=64.514 y=31.966 fs=14 w=400 "B"
+text x=17.000 y=115.740 fs=14 w=400 "A"
+text x=64.514 y=115.740 fs=14 w=400 "B"
+text x=28.473 y=69.965 fs=13 w=400 "1"
+text x=39.909 y=69.965 fs=13 w=400 "m"
+```
+
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < p02.puml   # 1.2026.8 / 149874a, through heavyslot, exit 0
+@startuml
+!pragma teoz true
+autonumber "000"
+A -> B : m
+A -> B : n
+@enduml
+--- texts (x, y, size, weight, characters)
+SVG 106 x 170
+text x=17.000 y=31.966 fs=14 w=400 "A"
+text x=79.386 y=31.966 fs=14 w=400 "B"
+text x=17.000 y=147.446 fs=14 w=400 "A"
+text x=79.386 y=147.446 fs=14 w=400 "B"
+text x=28.473 y=69.965 fs=13 w=400 "001"
+text x=54.781 y=69.965 fs=13 w=400 "m"
+text x=28.473 y=101.671 fs=13 w=400 "002"
+text x=54.781 y=101.671 fs=13 w=400 "n"
+```
+
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < p03.puml   # 1.2026.8 / 149874a, through heavyslot, exit 0
+@startuml
+!pragma teoz true
+autonumber "(0)"
+A -> B : m
+@enduml
+--- texts (x, y, size, weight, characters)
+SVG 99 x 138
+text x=17.000 y=31.966 fs=14 w=400 "A"
+text x=72.314 y=31.966 fs=14 w=400 "B"
+text x=17.000 y=115.740 fs=14 w=400 "A"
+text x=72.314 y=115.740 fs=14 w=400 "B"
+text x=28.473 y=69.965 fs=13 w=400 "(1)"
+text x=47.709 y=69.965 fs=13 w=400 "m"
+```
+
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < p05.puml   # 1.2026.8 / 149874a, through heavyslot, exit 0
+@startuml
+!pragma teoz true
+autonumber "Step 0"
+A -> B : m
+@enduml
+--- texts (x, y, size, weight, characters)
+SVG 122 x 138
+text x=17.000 y=31.966 fs=14 w=400 "A"
+text x=95.051 y=31.966 fs=14 w=400 "B"
+text x=17.000 y=115.740 fs=14 w=400 "A"
+text x=95.051 y=115.740 fs=14 w=400 "B"
+text x=28.473 y=69.965 fs=13 w=400 "Step 1"
+text x=70.446 y=69.965 fs=13 w=400 "m"
+```
+
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < p06.puml   # 1.2026.8 / 149874a, through heavyslot, exit 0
+@startuml
+!pragma teoz true
+autonumber "Msg 0:"
+A -> B : m
+@enduml
+--- texts (x, y, size, weight, characters)
+SVG 124 x 138
+text x=17.000 y=31.966 fs=14 w=400 "A"
+text x=97.391 y=31.966 fs=14 w=400 "B"
+text x=17.000 y=115.740 fs=14 w=400 "A"
+text x=97.391 y=115.740 fs=14 w=400 "B"
+text x=28.473 y=69.965 fs=13 w=400 "Msg 1:"
+text x=72.786 y=69.965 fs=13 w=400 "m"
+```
+
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < p07.puml   # 1.2026.8 / 149874a, through heavyslot, exit 0
+@startuml
+!pragma teoz true
+autonumber "0.0"
+A -> B : m
+@enduml
+--- texts (x, y, size, weight, characters)
+SVG 102 x 138
+text x=17.000 y=31.966 fs=14 w=400 "A"
+text x=75.434 y=31.966 fs=14 w=400 "B"
+text x=17.000 y=115.740 fs=14 w=400 "A"
+text x=75.434 y=115.740 fs=14 w=400 "B"
+text x=28.473 y=69.965 fs=13 w=400 "1.0"
+text x=50.829 y=69.965 fs=13 w=400 "m"
+```
+
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < p08.puml   # 1.2026.8 / 149874a, through heavyslot, exit 0
+@startuml
+!pragma teoz true
+autonumber 1 1 "[000]"
+A -> B : x
+@enduml
+--- texts (x, y, size, weight, characters)
+SVG 109 x 138
+text x=17.000 y=31.966 fs=14 w=400 "A"
+text x=82.662 y=31.966 fs=14 w=400 "B"
+text x=17.000 y=115.740 fs=14 w=400 "A"
+text x=82.662 y=115.740 fs=14 w=400 "B"
+text x=28.473 y=69.965 fs=13 w=400 "[001]"
+text x=63.335 y=69.965 fs=13 w=400 "x"
+```
+
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < p09.puml   # 1.2026.8 / 149874a, through heavyslot, exit 0
+@startuml
+!pragma teoz true
+autonumber 10 5 "0"
+A -> B : m
+A -> B : n
+@enduml
+--- texts (x, y, size, weight, characters)
+SVG 99 x 170
+text x=17.000 y=31.966 fs=14 w=400 "A"
+text x=71.950 y=31.966 fs=14 w=400 "B"
+text x=17.000 y=147.446 fs=14 w=400 "A"
+text x=71.950 y=147.446 fs=14 w=400 "B"
+text x=28.473 y=69.965 fs=13 w=400 "10"
+text x=47.345 y=69.965 fs=13 w=400 "m"
+text x=28.473 y=101.671 fs=13 w=400 "15"
+text x=47.345 y=101.671 fs=13 w=400 "n"
+```
+
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < p10.puml   # 1.2026.8 / 149874a, through heavyslot, exit 0
+@startuml
+!pragma teoz true
+autonumber "0"
+A -> B : m
+autonumber stop
+A -> B : n
+autonumber resume
+A -> B : o
+@enduml
+--- texts (x, y, size, weight, characters)
+SVG 91 x 202
+text x=17.000 y=31.966 fs=14 w=400 "A"
+text x=64.514 y=31.966 fs=14 w=400 "B"
+text x=17.000 y=179.152 fs=14 w=400 "A"
+text x=64.514 y=179.152 fs=14 w=400 "B"
+text x=28.473 y=69.965 fs=13 w=400 "1"
+text x=39.909 y=69.965 fs=13 w=400 "m"
+text x=28.473 y=101.671 fs=13 w=400 "n"
+text x=28.473 y=133.377 fs=13 w=400 "2"
+text x=39.909 y=133.377 fs=13 w=400 "o"
+```
+
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < p11.puml   # 1.2026.8 / 149874a, through heavyslot, exit 0
+@startuml
+!pragma teoz true
+autonumber "0"
+A -> B : m
+autonumber inc A
+A -> B : n
+@enduml
+--- texts (x, y, size, weight, characters)
+SVG 91 x 170
+text x=17.000 y=31.966 fs=14 w=400 "A"
+text x=64.514 y=31.966 fs=14 w=400 "B"
+text x=17.000 y=147.446 fs=14 w=400 "A"
+text x=64.514 y=147.446 fs=14 w=400 "B"
+text x=28.473 y=69.965 fs=13 w=400 "1"
+text x=39.909 y=69.965 fs=13 w=400 "m"
+text x=28.473 y=101.671 fs=13 w=400 "3"
+text x=39.909 y=101.671 fs=13 w=400 "n"
+```
+
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < p12.puml   # 1.2026.8 / 149874a, through heavyslot, exit 0
+@startuml
+!pragma teoz true
+autonumber 1000 1000 "#,##0"
+A -> B : m
+A -> B : n
+@enduml
+--- texts (x, y, size, weight, characters)
+SVG 117 x 170
+text x=17.000 y=31.966 fs=14 w=400 "A"
+text x=90.306 y=31.966 fs=14 w=400 "B"
+text x=17.000 y=147.446 fs=14 w=400 "A"
+text x=90.306 y=147.446 fs=14 w=400 "B"
+text x=28.473 y=69.965 fs=13 w=400 "1,000"
+text x=65.701 y=69.965 fs=13 w=400 "m"
+text x=28.473 y=101.671 fs=13 w=400 "2,000"
+text x=65.701 y=101.671 fs=13 w=400 "n"
+```
+
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < p19.puml   # 1.2026.8 / 149874a, through heavyslot, exit 0
+@startuml
+!pragma teoz true
+autonumber "0"
+skinparam arrowFontSize 20
+A -> B : m
+@enduml
+--- texts (x, y, size, weight, characters)
+SVG 102 x 148
+text x=17.000 y=31.966 fs=14 w=400 "A"
+text x=75.063 y=31.966 fs=14 w=400 "B"
+text x=17.000 y=125.274 fs=14 w=400 "A"
+text x=75.063 y=125.274 fs=14 w=400 "B"
+text x=28.473 y=77.448 fs=20 w=400 "1"
+text x=43.913 y=77.448 fs=20 w=400 "m"
+```
+
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < p20.puml   # 1.2026.8 / 149874a, through heavyslot, exit 0
+@startuml
+!pragma teoz true
+autonumber "0"
+A -> B : m\nsecond line
+@enduml
+--- texts (x, y, size, weight, characters)
+SVG 148 x 156
+text x=17.000 y=31.966 fs=14 w=400 "A"
+text x=121.506 y=31.966 fs=14 w=400 "B"
+text x=17.000 y=133.446 fs=14 w=400 "A"
+text x=121.506 y=133.446 fs=14 w=400 "B"
+text x=28.473 y=78.818 fs=13 w=400 "1"
+text x=39.909 y=69.965 fs=13 w=400 "m"
+text x=39.909 y=87.671 fs=13 w=400 "second line"
+```
+
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < p21.puml   # 1.2026.8 / 149874a, through heavyslot, exit 0
+@startuml
+!pragma teoz true
+autonumber "0"
+A -> A : self
+B <- A : back
+@enduml
+--- texts (x, y, size, weight, characters)
+SVG 107 x 183
+text x=17.000 y=31.966 fs=14 w=400 "A"
+text x=80.829 y=31.966 fs=14 w=400 "B"
+text x=17.000 y=160.446 fs=14 w=400 "A"
+text x=80.829 y=160.446 fs=14 w=400 "B"
+text x=28.473 y=69.965 fs=13 w=400 "1"
+text x=39.909 y=69.965 fs=13 w=400 "self"
+text x=28.473 y=114.671 fs=13 w=400 "2"
+text x=39.909 y=114.671 fs=13 w=400 "back"
+```
+
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < p22.puml   # 1.2026.8 / 149874a, through heavyslot, exit 0
+@startuml
+!pragma teoz true
+autonumber "0"
+A -> B
+@enduml
+--- texts (x, y, size, weight, characters)
+SVG 82 x 138
+text x=17.000 y=31.966 fs=14 w=400 "A"
+text x=55.739 y=31.966 fs=14 w=400 "B"
+text x=17.000 y=115.740 fs=14 w=400 "A"
+text x=55.739 y=115.740 fs=14 w=400 "B"
+text x=28.473 y=69.965 fs=13 w=400 "1"
+text x=39.909 y=69.965 fs=13 w=400 " "
+```
+
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < p23.puml   # 1.2026.8 / 149874a, through heavyslot, exit 0
+@startuml
+!pragma teoz true
+autonumber "0"
+skinparam padding 5
+A -> B : m
+@enduml
+--- texts (x, y, size, weight, characters)
+SVG 326 x 190
+text x=15.000 y=18.641 fs=10 w=400 "Please use CSS style instead of skinparam padding"
+text x=22.000 y=58.607 fs=14 w=400 "A"
+text x=89.514 y=58.607 fs=14 w=400 "B"
+text x=22.000 y=162.380 fs=14 w=400 "A"
+text x=89.514 y=162.380 fs=14 w=400 "B"
+text x=38.473 y=106.606 fs=13 w=400 "1"
+text x=59.909 y=106.606 fs=13 w=400 "m"
+```
+
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < p26.puml   # 1.2026.8 / 149874a, through heavyslot, exit 0
+@startuml
+!pragma teoz true
+autonumber "0 "
+A -> B : m
+@enduml
+--- texts (x, y, size, weight, characters)
+SVG 94 x 138
+text x=17.000 y=31.966 fs=14 w=400 "A"
+text x=67.894 y=31.966 fs=14 w=400 "B"
+text x=17.000 y=115.740 fs=14 w=400 "A"
+text x=67.894 y=115.740 fs=14 w=400 "B"
+text x=28.473 y=69.965 fs=13 w=400 "1"
+text x=43.289 y=69.965 fs=13 w=400 "m"
+```
+
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < p27.puml   # 1.2026.8 / 149874a, through heavyslot, exit 0
+@startuml
+!pragma teoz true
+autonumber "0"
+A -> B : m
+autonumber stop
+A -> B : n
+autonumber resume 5 "[0]"
+A -> B : o
+@enduml
+--- texts (x, y, size, weight, characters)
+SVG 95 x 202
+text x=17.000 y=31.966 fs=14 w=400 "A"
+text x=68.778 y=31.966 fs=14 w=400 "B"
+text x=17.000 y=179.152 fs=14 w=400 "A"
+text x=68.778 y=179.152 fs=14 w=400 "B"
+text x=28.473 y=69.965 fs=13 w=400 "1"
+text x=39.909 y=69.965 fs=13 w=400 "m"
+text x=28.473 y=101.671 fs=13 w=400 "n"
+text x=28.473 y=133.377 fs=13 w=400 "[2]"
+text x=48.463 y=133.377 fs=13 w=400 "o"
+```
+
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < p28.puml   # 1.2026.8 / 149874a, through heavyslot, exit 0
+@startuml
+!pragma teoz true
+autonumber "0"
+skinparam monochrome true
+A -> B : m
+@enduml
+--- texts (x, y, size, weight, characters)
+SVG 91 x 138
+text x=17.000 y=31.966 fs=14 w=400 "A"
+text x=64.514 y=31.966 fs=14 w=400 "B"
+text x=17.000 y=115.740 fs=14 w=400 "A"
+text x=64.514 y=115.740 fs=14 w=400 "B"
+text x=28.473 y=69.965 fs=13 w=400 "1"
+text x=39.909 y=69.965 fs=13 w=400 "m"
+```
+
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < p13.puml   # 1.2026.8 / 149874a, through heavyslot, exit 0
+@startuml
+!pragma teoz true
+autonumber "<b>0</b>"
+A -> B : m
+@enduml
+--- texts (x, y, size, weight, characters)
+SVG 92 x 138
+text x=17.000 y=31.966 fs=14 w=400 "A"
+text x=64.920 y=31.966 fs=14 w=400 "B"
+text x=17.000 y=115.740 fs=14 w=400 "A"
+text x=64.920 y=115.740 fs=14 w=400 "B"
+text x=28.473 y=69.965 fs=13 w=700 "1"
+text x=40.315 y=69.965 fs=13 w=400 "m"
+```
+
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg -pipe < p14.puml   # 1.2026.8 / 149874a, through heavyslot, exit 0
+@startuml
+!pragma teoz true
+autonumber "<b>[000]</b>"
+A -> B : m
+@enduml
+--- texts (x, y, size, weight, characters)
+SVG 117 x 138
+text x=17.000 y=31.966 fs=14 w=400 "A"
+text x=89.971 y=31.966 fs=14 w=400 "B"
+text x=17.000 y=115.740 fs=14 w=400 "A"
+text x=89.971 y=115.740 fs=14 w=400 "B"
+text x=28.473 y=69.965 fs=13 w=700 "[001]"
+text x=65.366 y=69.965 fs=13 w=400 "m"
+```
 
 ## Where burl differs
 

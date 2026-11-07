@@ -18,8 +18,15 @@ describe "refused permanently (Paul, 2026-10-12)" do
     d.unsupported.map(&.construct).should eq ["returnfoo"]
   end
 
-  it "Q21: refuses an autonumber format other than bold digits" do
-    layout_refusal("autonumber 1 1 \"[000]\"\nA -> B : x", "an autonumber format other than bold digits")
+  it "Q21: refuses an autonumber format with creole other than bold digits" do
+    layout_refusal("autonumber \"<font color=red>0\"\nA -> B : x", "an autonumber format with creole other than bold digits")
+  end
+
+  # 1.2026.8 draws an unclosed `<b>` as it draws `<b>…</b>` (08 T180,
+  # p15), but it is creole, and quirk 21 keeps every creole format but
+  # `<b>…</b>` refused (burl-coordinator, 2026-11-06).
+  it "Q21: refuses an unclosed <b> autonumber format" do
+    layout_refusal("autonumber \"<b>[000]\"\nA -> B : x", "an autonumber format with creole other than bold digits (<b>[001])")
   end
 
   it "Q37: refuses a & row whose earlier member 1.2026.8 measures before its columns settle" do
