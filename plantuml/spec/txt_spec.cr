@@ -15,7 +15,7 @@ describe "PlantUML::Txt against recorded oracle output" do
   cases = Dir.glob((dir / "*.puml").to_s).sort
 
   it "finds the recorded cases" do
-    cases.size.should eq(167)
+    cases.size.should eq(168)
   end
 
   cases.each do |puml|
@@ -34,6 +34,23 @@ describe "PlantUML::Txt against recorded oracle output" do
   Dir.glob((dir / "unreproducible" / "*.puml").to_s).sort.each do |puml|
     it "refuses #{File.basename(puml, ".puml")}, which 1.2026.3 draws unreproducibly" do
       expect_raises(PlantUML::Txt::NotDrawn) do
+        PlantUML::Txt.render(PlantUML.parse(File.read(puml)))
+      end
+    end
+  end
+
+  # `spec/txt/crashes/`: diagrams 1.2026.3's text art crashes on (an
+  # exception, and exit 1 in pipe mode). There is no picture to match, so
+  # the text art refuses them by name.
+  crashes = Dir.glob((dir / "crashes" / "*.puml").to_s).sort
+
+  it "finds the crash cases" do
+    crashes.should_not be_empty
+  end
+
+  crashes.each do |puml|
+    it "refuses #{File.basename(puml, ".puml")}, which crashes 1.2026.3's text art" do
+      expect_raises(PlantUML::Txt::NotDrawn, "which crashes the reference implementation's text art") do
         PlantUML::Txt.render(PlantUML.parse(File.read(puml)))
       end
     end

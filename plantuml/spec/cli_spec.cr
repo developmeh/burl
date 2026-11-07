@@ -112,6 +112,14 @@ describe "the plantuml command line (slice 7)" do
       {r.rc, r.stdout}.should eq({0, File.read(Path[__DIR__, "fixtures", "cli", "two.utxt"])})
     end
 
+    # 1.2026.3's text art crashes on this source's divider (exit 1, no
+    # picture), so the shard refuses it (plan 318, BUG TXTNEGCELL).
+    it "refuses text art of a divider too wide for its canvas by name and line, exit 200" do
+      r = CLISpec.run(["-tutxt", "-pipe"], File.read(Path[__DIR__, "fixtures", "raster", "bold-long-divider.puml"]))
+      r.rc.should eq(200)
+      r.stdout.lines[0, 2].should eq(["burl's plantuml refused this diagram", "line 4: a divider label too wide to box inside the canvas, which crashes the reference implementation's text art"])
+    end
+
     it "prints a text-art refusal as plain text, exit 200" do
       r = CLISpec.run(["-tutxt", "-pipe"], CLISpec::BAD)
       r.rc.should eq(200)
