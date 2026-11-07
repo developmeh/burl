@@ -31,7 +31,7 @@ chmod +x "$t/java"
 for i in 1 2 3; do printf '@startuml\nA -> B : %s\n@enduml\n' "$i" > "$t/s$i.puml"; echo "$t/s$i.puml"; done > "$t/list"
 fail=0
 check() { # name OLD NEW expected-old expected-new
-  PLANTUML_JAR=/dev/null JAVA="$t/java" PYTHON="$PYTHON" SVGCMP="$cmp" "$here/../judge.sh" "$t/list" "$t/out-$1" "$2" "$3" > /dev/null 2>&1
+  JUDGE_COMPOSITE=skip ORACLE_FONTS=/dev/null PLANTUML_JAR=/dev/null JAVA="$t/java" PYTHON="$PYTHON" SVGCMP="$cmp" "$here/../judge.sh" "$t/list" "$t/out-$1" "$2" "$3" > /dev/null 2>&1
   got=$(awk '{print $3" "$4}' "$t/out-$1/verdicts" 2> /dev/null | sort -u | tr '\n' ';')
   n=$(wc -l < "$t/out-$1/verdicts" 2> /dev/null || echo 0)
   if [ "$got" = "$4 $5;" ] && [ "$n" = 3 ]; then r=PASS; else r=FAIL; fail=1; fi

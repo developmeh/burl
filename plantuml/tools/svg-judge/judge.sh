@@ -36,10 +36,26 @@
 # batch, and one "nopage <nNNNNN> <path> batch <name> rc <status>" or
 # "badbatch <nNNNNN> <path> batch <name> rc <status>" line per such source.
 #
-# Needs: PLANTUML_JAR (the 1.2026.8 jar, sha256 5e1ecfa8...c462), JAVA,
-# PYTHON (python3), and svgcmp built from svgcmp.cr beside this script
-# (SVGCMP, default ./svgcmp next to it). svgcmp exits 0 with EQ/DIFF, 2 on
-# usage, 3 with "ERR ...".
+# Needs: PLANTUML_JAR (the 1.2026.8 jar, sha256 5e1ecfa8...c462), JAVA (the
+# lock's `jre`, the oracle's own JVM: openjdk-21.0.12+8 at this writing; a
+# different build sorts the composite differently, and the check below
+# stops on it), PYTHON (python3), and svgcmp built from svgcmp.cr beside
+# this script (SVGCMP, default ./svgcmp next to it). svgcmp exits 0 with
+# EQ/DIFF, 2 on usage, 3 with "ERR ...".
+#
+# The jar measures every glyph Noto Sans lacks in the next face of Java's
+# composite font, so it runs under the oracle's own fonts and locale:
+# FONTCONFIG_FILE is the flake's `plantuml-oracle-fonts` (ORACLE_FONTS
+# overrides it), user.home is OUTDIR/home, and the locale is C.UTF-8, as the
+# oracle wrappers pin it. A JVM keeps its fontconfig answer under user.home,
+# not $HOME, and reuses it whatever FONTCONFIG_FILE says, so the person's own
+# home would hand every run whatever composite another session cached last;
+# and a Korean, Japanese or Chinese LANG, LC_CTYPE or LC_ALL puts Noto Sans
+# CJK ahead of Noto Sans, so even Latin moves (plan 318, note 1183). Before
+# any page, JAVA's composite under that same environment is compared with
+# spec/fixtures/oracle-composite.txt, the sandbox's, and the run stops on any
+# difference. JUDGE_COMPOSITE=skip turns that off for the self-tests, whose
+# `java` is a stub.
 set -u
 [ $# = 4 ] || { echo "usage: judge.sh LIST OUTDIR OLD NEW" >&2; exit 2; }
 list=$1; o=$2; old=$3; new=$4
@@ -51,11 +67,31 @@ abs() { case $1 in /*) echo "$1" ;; */*) echo "$PWD/$1" ;; *) echo "$1" ;; esac;
 case $o in /*) ;; *) o=$PWD/$o ;; esac
 old=$(abs "$old"); new=$(abs "$new")
 here=$(cd "$(dirname "$0")" && pwd) || exit 1
-: "${PLANTUML_JAR:?the 1.2026.8 jar}" "${JAVA:?a JDK 21 java}" "${PYTHON:?python3}"
+: "${PLANTUML_JAR:?the 1.2026.8 jar}" "${JAVA:?the lock's jre java, the oracle's own}" "${PYTHON:?python3}"
 cmp=${SVGCMP:-$here/svgcmp}
 [ -x "$cmp" ] || { echo "judge.sh: no svgcmp at $cmp" >&2; exit 1; }
 [ -r "$list" ] || { echo "judge.sh: cannot read $list" >&2; exit 1; }
-rm -rf "$o" && mkdir -p "$o/src" "$o/8" "$o/a" "$o/b" "$o/home" || { echo "judge.sh: cannot make $o" >&2; exit 1; }
+rm -rf "$o" && mkdir -p "$o/src" "$o/8" "$o/a" "$o/b" "$o/home/.java/.userPrefs" || { echo "judge.sh: cannot make $o" >&2; exit 1; }
+if [ -z "${ORACLE_FONTS:-}" ]; then
+  ORACLE_FONTS=$(nix build --no-link --print-out-paths "$here/../../..#plantuml-oracle-fonts") || { echo "judge.sh: cannot build the oracle's fonts" >&2; exit 1; }
+fi
+export FONTCONFIG_FILE=$ORACLE_FONTS
+# Through the environment, so JAVA's arguments stay `-jar JAR ...`.
+export JAVA_TOOL_OPTIONS="-Duser.home=$o/home"
+# For the composite check and every batch alike, so the check sees the
+# environment the pages are drawn in.
+unset LC_ALL LC_CTYPE
+export LANG=C.UTF-8
+if [ "${JUDGE_COMPOSITE:-}" != skip ]; then
+  composite_want=$here/../../spec/fixtures/oracle-composite.txt
+  HOME=$o/home ~/.claude/burl-heavyslot.sh "$JAVA" --add-exports java.desktop/sun.font=ALL-UNNAMED -Djava.awt.headless=true \
+    "$here/../oracle-composite/Composite.java" > "$o/composite.txt" 2> "$o/composite.err"
+  if ! diff -u "$composite_want" "$o/composite.txt" > "$o/composite.diff"; then
+    echo "judge.sh: this JVM's composite font is not the oracle's; every glyph Noto Sans lacks would be measured wrong:" >&2
+    cat "$o/composite.diff" "$o/composite.err" >&2
+    exit 1
+  fi
+fi
 : > "$o/map" || exit 1
 i=0
 # `|| [ -n "$p" ]`: a list with no final newline kept its last source out

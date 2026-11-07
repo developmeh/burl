@@ -79,26 +79,75 @@
       # The cache dir is under XDG_CACHE_HOME, which the check points
       # into its `$TMPDIR`.
       #
-      # On the host, the JVM ignores FONTCONFIG_FILE (measured: the
-      # width stayed 30.7859 under a DejaVu-only config) and takes the
-      # system's own fonts. So a hand probe agrees with the check only
-      # where the host resolves those two families the same way.
+      # These directories are also every fallback font the oracle has.
+      # Java builds `SansSerif` as a composite of every face fontconfig
+      # sorts for it, Noto Sans first, and draws each codepoint from the
+      # first face that has it, so a glyph Noto Sans lacks is measured in
+      # whichever face here comes next. Noto Sans CJK (Regular and Bold
+      # only) and Noto Emoji are here so that CJK, Hangul and emoji draw
+      # as real glyphs rather than empty boxes (Paul, 2026-11-06, plan 318
+      # REVIEW 1185: "bring in the missing glyphs"). They are the static
+      # CJK files because Java gives nixpkgs' variable `NotoSansCJK-VF`
+      # no slot, and the monochrome emoji because the jar writes a colour
+      # emoji from Noto Color Emoji 0 wide. Fontconfig puts CJK at slot 1,
+      # ahead of Hack and the symbol faces, so box drawing, ★ and ✓ are
+      # measured in CJK. `plantuml-oracle-composite` holds that order and
+      # fails on any change to it (plan 318, note 1183).
+      #
+      # On the host, the JVM can ignore this config: it keeps fontconfig's
+      # answer in `<user.home>/.java/fonts/<jdk>/fcinfo-*-<locale>.properties`
+      # and reuses it whatever FONTCONFIG_FILE says, because nix store
+      # directories never change mtime and so never invalidate it.
+      # `user.home` comes from the password database, so HOME=<tmp> does not
+      # move the cache; only -Duser.home does (measured 2026-11-06, note
+      # 1183: this config with the person's own home gave the composite
+      # without CJK, and with a fresh -Duser.home the one with it). A jar
+      # run by hand therefore measures with whichever fonts first wrote
+      # that locale's cache, the host's own fonts included.
+      plantumlOracleCjk = pkgs.runCommand "plantuml-oracle-cjk" { } ''
+        mkdir -p $out
+        ln -s ${pkgs.noto-fonts-cjk-sans-static}/share/fonts/opentype/noto-cjk/NotoSansCJK-{Regular,Bold}.ttc $out/
+      '';
       plantumlOracleFonts = pkgs.writeText "plantuml-oracle-fonts.conf" ''
         <?xml version="1.0"?>
         <!DOCTYPE fontconfig SYSTEM "fonts.dtd">
         <fontconfig>
           <dir>${pkgs.noto-fonts}/share/fonts/noto</dir>
           <dir>${pkgs.hack-font}/share/fonts</dir>
+          <dir>${plantumlOracleCjk}</dir>
+          <dir>${pkgs.noto-fonts-monochrome-emoji}/share/fonts</dir>
           <include ignore_missing="yes">${pkgs.fontconfig.out}/etc/fonts/conf.d</include>
           <alias binding="same"><family>sans-serif</family><prefer><family>Noto Sans</family></prefer></alias>
           <alias binding="same"><family>monospace</family><prefer><family>Hack</family></prefer></alias>
           <cachedir prefix="xdg">fontconfig</cachedir>
         </fontconfig>
       '';
-      plantumlOracle = pkgs.writeShellScriptBin "plantuml" ''
+      # Runs a PlantUML jar as nixpkgs' wrapper does (its JRE, its
+      # graphviz, `-jar`), under the fonts above, with user.home set to a
+      # directory named for this font config. The JVM's cached fontconfig
+      # answer lives under user.home, so a run by hand never reads one cached
+      # under other fonts, and a change of fonts gets a fresh cache. The
+      # preferences directory is made first: a JVM that has to create it
+      # logs "Created user preferences directory" on stderr, which lands in
+      # whichever scenario's run raced it.
+      #
+      # The locale is pinned to C.UTF-8, the checks' own. fontconfig sorts
+      # faces by the language of LC_ALL, LC_CTYPE or LANG, and under a
+      # Korean, Japanese or Chinese one it puts Noto Sans CJK ahead of Noto
+      # Sans, so plain Latin moves (`Alice` at 14 pt: 30.786 -> 31.234;
+      # burl-support, 2026-11-06), whether or not that locale is installed.
+      # UTF-8 itself is needed: with no locale the JVM writes text art's box
+      # characters as `?`.
+      plantumlJarWrapper = jar: pkgs.writeShellScriptBin "plantuml" ''
+        unset LC_ALL LC_CTYPE
+        export LANG=C.UTF-8
         export FONTCONFIG_FILE=${plantumlOracleFonts}
-        exec ${pkgs.plantuml}/bin/plantuml "$@"
+        export GRAPHVIZ_DOT=${pkgs.graphviz}/bin/dot
+        home=''${XDG_CACHE_HOME:-$HOME/.cache}/burl-plantuml-oracle/${builtins.baseNameOf "${plantumlOracleFonts}"}
+        mkdir -p "$home/.java/.userPrefs"
+        exec ${pkgs.jre}/bin/java -Duser.home="$home" -jar ${jar} "$@"
       '';
+      plantumlOracle = plantumlJarWrapper "${pkgs.plantuml}/lib/plantuml.jar";
 
       # The picture oracle (plan 318, the version-switch slice): PlantUML
       # 1.2026.8, which SVG, PDF and PNG target (Paul, 2026-10-11,
@@ -118,10 +167,7 @@
           hash = "sha256-Xh7PqOzTLJCwO787HrbwIJQ/mKsPz0AyvjGgAC7ixGI=";
         };
       });
-      plantumlPicture = pkgs.writeShellScriptBin "plantuml" ''
-        export FONTCONFIG_FILE=${plantumlOracleFonts}
-        exec ${plantumlPictureJar}/bin/plantuml "$@"
-      '';
+      plantumlPicture = plantumlJarWrapper "${plantumlPictureJar}/lib/plantuml.jar";
       # The two files of the JDK source (854 MiB unpacked) that
       # `tools/script_runs.cr` reads, so `plantuml-shape` does not carry
       # the rest.
@@ -260,6 +306,10 @@
       # The picture oracle, 1.2026.8: `oracle.sh svg`'s default binary, and
       # `nix run .#plantuml-oracle-picture -- -tsvg -pipe < x.puml`.
       packages.plantuml-oracle-picture = plantumlPicture;
+      # The fontconfig file both oracles run under, for a tool that starts
+      # the jar itself (`tools/svg-judge/judge.sh`) and must measure with
+      # the same fonts.
+      packages.plantuml-oracle-fonts = plantumlOracleFonts;
 
       # The `@oracle` step layer (plan 193, decision D): every scenario
       # whose `When` runs the oracle, re-run against the pinned binary,
@@ -278,10 +328,14 @@
       # not touch prefs, and 03:704 went red at the verify run of
       # b72fd958). So the directory exists before any run. LANG: with no
       # locale the JVM writes utxt's box characters as `?`.
+      #
+      # The bare `pkgs.plantuml` is not on PATH, so a `plantuml` called by
+      # name is the text-art oracle with its fonts: unwrapped, it would
+      # measure a glyph Noto Sans lacks in fontconfig's default fonts.
       legacyPackages.plantumlChecks.plantuml-oracle = pkgs.stdenv.mkDerivation {
         name = "plantuml-oracle";
         src = ./.;
-        nativeBuildInputs = [ pkgs.crystal pkgs.bash pkgs.plantuml plantumlOracle plantumlPicture ];
+        nativeBuildInputs = [ pkgs.crystal pkgs.bash plantumlOracle plantumlPicture ];
         buildPhase = ''
           export HOME=$TMPDIR
           export XDG_CACHE_HOME=$TMPDIR/cache
@@ -350,6 +404,52 @@
           mkdir -p "$HOME/.java/.userPrefs"
           patchShebangs oracle-png-check.sh
           ./oracle-png-check.sh spec/fixtures/oracle-png ${plantumlPicture}/bin/plantuml $TMPDIR/oracle-png
+        '';
+        installPhase = "touch $out";
+      };
+
+      # Which face the oracle draws each glyph in is decided by
+      # fontconfig's sort over the fonts above, not by anything pinned in
+      # this file (Paul, 2026-11-06: "Leave fontconfig's pick (KR)"). A
+      # lock bump that moves a face, or a codepoint to another face, moves
+      # widths in every diagram that uses it, so this asks the picture
+      # oracle's JVM for its composite and fails with the difference.
+      # On purpose, regenerate the expectation with the command in
+      # `tools/oracle-composite/Composite.java`.
+      #
+      # It then holds the wrappers to their locale pin: a caller whose
+      # LANG, or LC_CTYPE, is Korean or Japanese gets the same picture of
+      # a Latin diagram as under C.UTF-8. The same jar run bare under the
+      # Korean LANG has to differ, or the comparison could not see the
+      # locale at all.
+      legacyPackages.plantumlChecks.plantuml-oracle-composite = pkgs.stdenv.mkDerivation {
+        name = "plantuml-oracle-composite";
+        src = ./.;
+        nativeBuildInputs = [ plantumlPicture ];
+        buildPhase = ''
+          export HOME=$TMPDIR
+          export XDG_CACHE_HOME=$TMPDIR/cache
+          export FONTCONFIG_FILE=${plantumlOracleFonts}
+          mkdir -p "$HOME/.java/.userPrefs"
+          env -u LC_ALL -u LC_CTYPE LANG=C.UTF-8 \
+            ${pkgs.jre}/bin/java --add-exports java.desktop/sun.font=ALL-UNNAMED -Djava.awt.headless=true \
+            tools/oracle-composite/Composite.java > $TMPDIR/composite.txt
+          diff -u spec/fixtures/oracle-composite.txt $TMPDIR/composite.txt
+
+          printf '@startuml\nparticipant Alice\nAlice -> Bob : hello\n@enduml\n' > $TMPDIR/latin.puml
+          env -u LC_ALL -u LC_CTYPE LANG=C.UTF-8 plantuml -tsvg -pipe < $TMPDIR/latin.puml > $TMPDIR/c.svg
+          env -u LC_ALL -u LC_CTYPE LANG=ko_KR.UTF-8 plantuml -tsvg -pipe < $TMPDIR/latin.puml > $TMPDIR/lang.svg
+          env -u LC_ALL LANG=C.UTF-8 LC_CTYPE=ja_JP.UTF-8 plantuml -tsvg -pipe < $TMPDIR/latin.puml > $TMPDIR/ctype.svg
+          grep -q 'Alice' $TMPDIR/c.svg
+          cmp $TMPDIR/c.svg $TMPDIR/lang.svg
+          cmp $TMPDIR/c.svg $TMPDIR/ctype.svg
+          mkdir -p $TMPDIR/bare/.java/.userPrefs
+          env -u LC_ALL -u LC_CTYPE LANG=ko_KR.UTF-8 ${pkgs.jre}/bin/java -Duser.home=$TMPDIR/bare \
+            -jar ${plantumlPictureJar}/lib/plantuml.jar -tsvg -pipe < $TMPDIR/latin.puml > $TMPDIR/bare.svg
+          if cmp -s $TMPDIR/c.svg $TMPDIR/bare.svg; then
+            echo "plantuml-oracle-composite: the bare jar under a Korean LANG drew the C.UTF-8 picture, so this comparison cannot see the locale" >&2
+            exit 1
+          fi
         '';
         installPhase = "touch $out";
       };
