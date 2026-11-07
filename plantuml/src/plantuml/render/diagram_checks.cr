@@ -168,6 +168,7 @@ module PlantUML::Render
         next if ACCEPTED_SKINPARAMS.includes?(Skinparam.normalize(key)) || Skin.drawn?(key) || Skin.ignored?(key)
         raise Refused.new("skinparam #{key}")
       end
+      SkinPosition.check(d)
       UnlinkedFold.columns(d).each { |p| participant(p, d.hides.stereotype?) }
     end
 
