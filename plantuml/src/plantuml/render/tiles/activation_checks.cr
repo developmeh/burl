@@ -104,19 +104,6 @@ module PlantUML::Render
            (at + 1...e.raised).any? { |j| ctx.diagram.elements[j].is_a?(Newpage) }
           raise Refused.new("a lifeline command after a newpage, on the message before it", line)
         end
-        # ... and across a `|||` or `||N||` gap or a `ref`, where 1.2026.8
-        # draws an `activate` at its own place after them (`A -> Bob : m5` /
-        # `||45||` / `activate Bob`: the arrow reaches the lifeline and the bar
-        # starts 53 lower; probes e1, e2, f4, f7, 2026-10-14; burl-ff's u8f
-        # f294), and runs a bar open across the message to a `deactivate`
-        # after them (h1, h3, np508). A `deactivate` of a bar the message
-        # itself opened, or with nothing open, is drawn (e4, f5, h2, h6, h7),
-        # as is a divider or a note between (f1, f3); a destroy is T143's.
-        if (at = e.attached_to) && ctx.diagram.elements[e.raised].is_a?(Lifeline | BareDeactivate) &&
-           (at + 1...e.raised).any? { |j| ctx.diagram.elements[j].is_a?(Spacer | Ref) } &&
-           (e.action.activate? || (e.action.deactivate? && open_across?(ctx, e.participant, at)))
-          raise Refused.new("a lifeline command after a gap or a ref, on the message before it", line)
-        end
         # A `destroy` after a note, on a message that opens the destroyed
         # participant's bar: 1.2026.8 keeps the bar, 45.706 tall, where the
         # shard drops it with T50 (`A -> B ++ : m` / `note over A : n` /
@@ -128,14 +115,6 @@ module PlantUML::Render
           raise Refused.new("a destroy after a note, on a message that opens its bar", line)
         end
       end
-    end
-
-    # Whether a bar of `id` is open at message `at` without that message
-    # having opened it: one open across it, which a `deactivate` anchored
-    # there closes.
-    private def self.open_across?(ctx : Context, id : String, at : Int32) : Bool
-      ActivationGeometry.depth(ctx, id, at) > 0 &&
-        ctx.activation.events.none? { |o| o.participant == id && o.action.activate? && o.attached_to == at }
     end
 
     # A standalone `activate` after a loose unmatched `deactivate` (Paul's

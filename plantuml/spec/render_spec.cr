@@ -332,6 +332,17 @@ describe PlantUML::Render::Layout do
     end
   end
 
+  # T186 (probe na1): a note right of B between a `|||` gap and an
+  # `activate B` clears the bar that activate opens (A12a), and the bar
+  # starts under the note, at the activate's own tile. The 08 scenarios
+  # cannot say so: a source the layout refuses drops out of their shard
+  # runs instead of failing.
+  it "draws a note right of B between a ||| gap and an activate B clear of B's bar (T186 na1)" do
+    layout = PlantUML::Render::Layout.compute(PlantUML.parse("@startuml\n!pragma teoz true\nA -> B : m\n|||\nnote right of B : n\nactivate B\nB -> A : r\n@enduml"))
+    PlantUML::Render::ActivationGeometry.bars(layout).map { |b| {b.rect.x.round(3), b.rect.y.round(3), b.rect.h.round(3)} }.should eq([{52.628, 146.48, 41.706}])
+    PlantUML::Render::Svg.render(layout).should match(/ d="M67\.628,113\.77\d* /)
+  end
+
   # T111-T113 (1.2026.8; 1.2026.3 draws none of these crosses, and the cross
   # ref refuses two): a deactivate and a destroy on one message put the cross
   # where the bars left open say, {dx from the lifeline, y}.
@@ -620,9 +631,6 @@ describe PlantUML::Render::Layout do
     "@startuml\nparticipant A\nparticipant B\nparticipant C\nA -> B : p1\n& B -> C : p2\nnote right of B : n\nactivate B\nA -> B : m\n@enduml" => "an activate after a note on a message of a parallel pair",
     "@startuml\nactivate B\nhnote over B : h\ndeactivate B\nA -> B : x\n@enduml"                                                               => "a deactivate before any message, with something between it and its activate",
     "@startuml\nA -> B --++ : x\nnewpage\nactivate B\nA -> B : y\n@enduml"                                                                     => "a lifeline command after a newpage, on the message before it",
-    "@startuml\nA -> Bob : m5\n||45||\nactivate Bob\nBob -> A : m1\n@enduml"                                                                   => "a lifeline command after a gap or a ref, on the message before it",
-    "@startuml\nA -> Bob : m5\nref over A : r\nactivate Bob\nBob -> A : m1\n@enduml"                                                           => "a lifeline command after a gap or a ref, on the message before it",
-    "@startuml\nA -> Bob ++ : m5\nBob -> A : m6\n|||\ndeactivate Bob\n@enduml"                                                                 => "a lifeline command after a gap or a ref, on the message before it",
     "@startuml\nB -> C : m\ndeactivate A\nactivate A\nA -> A ++ : r\ndeactivate A\n@enduml"                                                    => "a self-message opening a bar closed before a loose bar starts",
     "@startuml\nA -> B ++ : m\nnote over A : n\ndestroy B\n@enduml"                                                                            => "a destroy after a note, on a message that opens its bar",
     "@startuml\nparticipant A\nparticipant B\nactivate B\ndeactivate B\nactivate B\nactivate B\nA -> B : y\n@enduml"                           => "a second activate before a restarted bar starts",
