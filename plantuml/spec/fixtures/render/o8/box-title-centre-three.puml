@@ -1,0 +1,9 @@
+@startuml
+!pragma teoz true
+skinparam defaultTextAlignment center
+box "a\nmuch wider middle line\nbc"
+participant A
+participant C
+end box
+A -> C : m
+@enduml

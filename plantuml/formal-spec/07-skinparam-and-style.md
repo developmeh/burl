@@ -336,7 +336,7 @@ another. Coordinates are SVG user units.
 | `MinClassWidth N` | **geometric** | Every participant box is at least N+14 wide (114 for N=100: N plus the participant padding of 7 each side). Columns spread (canvas 150 -> 254). Mapped to `MinimumWidth` (`FromSkinparamToStyle.java:244`) and read by `Rose.getMinClassWidth` (`Rose.java:139-151, 276`) | 0 | T55 |
 | `SequenceMessagePadding N` | **geometric** | Draws a box around each label, padded by N (label rect 88.12x37.71 for `hello world`), and each row grows by 20. `SkinParam.sequenceDiagramPadder` (`:1214-1228`), used by `AbstractComponentRoseArrow.java:74` | 0 | T56 |
 | `SequenceMessageMargin N` | **geometric** | Draws a label box with a margin of N. Rows grow by 20, as in T56 | 0 | T57 |
-| `defaultTextAlignment center` | **geometric** | Centres each label along its arrow and each line within a multi-line label (`hi` x 34.39 -> 71.74). Mapped to `root.HorizontalAlignment` (`FromSkinparamToStyle.java:158`) | left | T58, T59 |
+| `defaultTextAlignment center` | **geometric** | Centres each label along its arrow and each line within a multi-line label (`hi` x 34.39 -> 71.74), and each line of a box title within the widest (1.2026.8, T140). Mapped to `root.HorizontalAlignment` (`FromSkinparamToStyle.java:158`) | left | T58, T59, T140 |
 | `actorStyle awesome` / `hollow` | **geometric** | Changes the actor figure: canvas 102x220 -> 121x222 (awesome) and 102x166 (hollow). `SkinParam.actorStyle` (`:1230`) | stickman | T60, T61, T62 |
 | `skinparam handwritten true` | cosmetic (jitter) | Rects become polygons and lines become paths; the text x positions are unchanged. Also draws the banner "Please use '!option handwritten true' to enable handwritten" (+21.64 down, width 387). `CommandSkinParam.java:99-100` at `87fe16c` words it differently | false | T63 |
 | `!option handwritten true` | cosmetic (jitter) | The same jittered shapes, with no banner and the canvas unchanged | false | T64 |
@@ -3408,6 +3408,37 @@ Every consequence measured, N = 5 unless said:
 | a legend | 2N wider and taller, the text N in | 25.344 x 29.068 -> 35.344 x 39.068 |
 
 N = 0 (`padding 0`, `00`) is the plain picture. A fractional N pads by that fraction (0.5, 2.5, 7.25 measured; a note's outline is truncated to whole units as it always is). The one-line `skinparam padding N` draws the same and its banner (T138), on every page. Not measured: padding beside `MinClassWidth`, `SequenceMessagePadding` or `SequenceMessageMargin`, each of which also sizes a text's box, and a negative or non-numeric value; the shard refuses those by name. Fixtures: `spec/fixtures/render/o8/padding-*.svg`.
+
+### T140. 1.2026.8: `defaultTextAlignment` aligns each line of a box title
+
+Measured 2026-11-06 (plan 318 BOXTITLECENTRE, lane-puml-boxtitle) on the 1.2026.8 jar (`149874a`), with the oracle's fonts.conf. Every probe exits 0 as a SEQUENCE diagram.
+
+Java, at `149874a`: `defaultTextAlignment` sets the root style's `HorizontalAlignment` (`FromSkinparamToStyle.java:155`). The `box` style sets none of its own (`plantuml.skin:172-177`), so a box title inherits the root's, which is left by default (`plantuml.skin:12`). `ComponentRoseEnglober` builds the title as one text block with that alignment (`AbstractComponent.java:133`, `AbstractTextualComponent.java:81-91`) and draws the block centred over the frame (`ComponentRoseEnglober.java:69`). So the block always sits centred, and each line is aligned within it. The block is as wide as the widest line.
+
+Probe `box "Wide first line\nnarrow"` / `participant A` / `end box` / `A -> B : m`, teoz, under each value:
+
+| `defaultTextAlignment` | `Wide first line` x | `narrow` x |
+|---|---|---|
+| none, `left` | 28 | 28 |
+| `center`, `Center`, `CENTER` | 28 | 49.208 |
+| `right`, `RIGHT` | 28 | 70.416 |
+| `centre`, `middle` | 28 | 28 |
+
+Under `center`, each line sits at the block's left plus (the widest line's width − its own) / 2, measured at the line's own size:
+- `box "API Application\n<size:12>[container]</size>"` draws `[container]` at 44.187, which is 28 + (98.131 − 65.757) / 2.
+- A narrower first line is the one that moves: `box "Back end\n<size:12>[container]</size>"` draws `Back end` at 31.624 and `[container]` at 28.
+- With three lines, `a\nmuch wider middle line\nbc` draws them at 106.204, 34.629 and 102.53.
+- A one-line title is its own widest line and does not move.
+- Stereotypes on the box (`<<container_boundary>><<boundary>>`) change nothing here.
+
+C4_Sequence sets `center` and writes every boundary's title in two lines. Participant names, displays and stereotypes are centred whatever the key, by both.
+
+The shard:
+- draws `center` (`Creole.stacked`'s `centre`, from `BoxFrame#drawn`);
+- refuses `right` by name, as it refuses `defaultTextAlignment right` everywhere;
+- refuses `centre` and `middle`, which 1.2026.8 reads as left.
+
+Fixtures: `spec/fixtures/render/o8/box-title-*.svg`.
 
 
 ## Where burl differs
