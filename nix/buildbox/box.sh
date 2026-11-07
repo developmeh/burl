@@ -15,9 +15,13 @@ export AWS_PROFILE=burl-buildbox AWS_REGION=us-east-2
 
 # Absolute paths throughout: root's nix-daemon reads the alias too, and
 # `~` would name /root for it.
+#
+# config.d holds ssh config and nothing else. ssh parses every file an
+# `Include config.d/*` matches as config, so a known_hosts file in there
+# breaks every ssh on the machine with "Bad configuration option".
 key="$HOME/.ssh/buildbox_ed25519"
 alias_file="$HOME/.ssh/config.d/buildbox"
-known_hosts="$HOME/.ssh/config.d/buildbox.known_hosts"
+known_hosts="$HOME/.ssh/buildbox.known_hosts"
 user=nixbuilder
 
 die() { echo "box: $*" >&2; exit 1; }
@@ -73,7 +77,9 @@ write_alias() {
 
 # Trust on first contact, scripted: the key is scanned once, the first
 # time a box answers, and is never rescanned. A box rebuilt with a new
-# key is refused until the old entry is deleted by hand.
+# key is refused until the old entry is deleted by hand. The wait loop
+# calls this every try, so the early return is what keeps an existing
+# file untouched.
 trust_host_key() {
   [ -s "$known_hosts" ] && return 0
   local scanned
@@ -102,8 +108,8 @@ case "${1:-}" in
     for _ in $(seq 60); do
       if trust_host_key "$addr" && ssh_builder true 2>/dev/null; then
         echo "builder up at $addr"
-        grep -qsE '^[[:space:]]*Include[[:space:]].*config\.d' "$HOME/.ssh/config" \
-          || echo "add to ~/.ssh/config, at the top: Include config.d/*"
+        grep -qsE '^[[:space:]]*Include[[:space:]].*config\.d/(buildbox|\*)' "$HOME/.ssh/config" \
+          || echo "add to ~/.ssh/config, at the top: Include config.d/buildbox"
         exit 0
       fi
       sleep 10

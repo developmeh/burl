@@ -2,8 +2,11 @@
 # instance's user data. amazon-init copies it to
 # /etc/nixos/configuration.nix and switches to it on every boot. The
 # `###` line below sets the root channel it builds from, pinned to one
-# point release, so every boot rebuilds the same system.
-### ${channel}
+# point release, so every boot rebuilds the same system. The trailing
+# `nixos` names the channel. Without it nix-channel names the channel
+# after the URL's last segment, and amazon-init's NIX_PATH, which looks
+# for channels/nixos, finds nothing (box console, 2026-11-07).
+### ${channel} nixos
 { modulesPath, ... }:
 {
   imports = [ "$${modulesPath}/virtualisation/amazon-image.nix" ];
