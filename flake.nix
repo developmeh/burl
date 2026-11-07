@@ -63,6 +63,9 @@
         # The non-nix Linux release tarball (plan 282 slice A).
         ./nix/dist/flake-module.nix
         ./nix/check-components/flake-module.nix
+        # The AWS tools for the remote builder, as a shell of their own
+        # (plan 281, BUILDBOX).
+        ./nix/buildbox/flake-module.nix
       ];
 
       perSystem = { config, pkgs, lib, system, ... }:
