@@ -8,9 +8,11 @@ module PlantUML::Render
   # - `\n` breaks the label; each line is drawn one line height below the
   #   last, and an empty line as a no-break space (`x\n\ny`: `&#160;`,
   #   3.38 wide);
-  # - the number is its own bold text, and the lines start 4 right of it
+  # - the number is its own text, and the lines start 4 right of it
   #   (`1` then `x` at +7.8423 + 4; `10` at +15.6845 + 4; `100` at
-  #   +23.5268 + 4); with no label the line is a no-break space, so an
+  #   +23.5268 + 4). It is bold for a `<b>…</b>` format and regular for
+  #   one with no creole (1.2026.8, 2026-11-06: `"0"` puts `m` at +7.436
+  #   + 4, 08 T180); with no label the line is a no-break space, so an
   #   unlabelled numbered arrow still draws one line;
   # - the number's baseline is centred on the block: first line's
   #   baseline + (lines - 1) × line height / 2 (`first\nsecond`: 69.9649
@@ -28,7 +30,7 @@ module PlantUML::Render
     # Each line, as the pieces drawn on it, left to right: a word of a
     # wrapped line, or a run of one creole style (formal-spec 11).
     getter lines : Array(Array(Creole::Piece))
-    getter number : String?
+    getter number : Creole::Piece?
 
     def initialize(@lines, @number)
     end
@@ -171,7 +173,7 @@ module PlantUML::Render
     end
 
     private def number_width(ctx : Context) : Float64
-      (n = @number) ? ctx.measure.width(n, MessageLabel.size(ctx), bold: true) + NUMBER_GAP + 2 * text_pad(ctx) : 0.0
+      (n = @number) ? MessageLabel.width_of(ctx, n) + NUMBER_GAP + 2 * text_pad(ctx) : 0.0
     end
 
     private def line_width(ctx : Context, line : Array(Creole::Piece)) : Float64
@@ -202,7 +204,8 @@ module PlantUML::Render
         # Lines of one size (`MessageLabel.of` refuses others): centred.
         lh = m.line_height(MessageLabel.size(ctx))
         first = top + m.ascent(MessageLabel.size(ctx))
-        runs << TextRun.new(n, x, first + (@lines.size - 1) * lh / 2, m.width(n, MessageLabel.size(ctx), bold: true), MessageLabel.size(ctx), bold: true)
+        drawn, dx = MessageLabel.trimmed(ctx, n)
+        runs << TextRun.new(drawn, x + dx, first + (@lines.size - 1) * lh / 2, MessageLabel.width_of(ctx, n.copy_with(text: drawn)), n.size, bold: n.bold)
       end
       lx = x + number_width(ctx)
       block = @lines.max_of? { |l| line_width(ctx, l) } || 0.0
@@ -227,11 +230,13 @@ module PlantUML::Render
   class Context
     @numbers : Hash(Int32, AutonumberFold::Number)? = nil
 
-    # The autonumber element `index` takes, as the text drawn, or nil
-    # when numbering is off for it. Slice 2 draws a number whose format
-    # is bold digits (`<b>0</b>`, the default, and dotted numbers);
-    # any other format is refused by name.
-    def number(index : Int32, line : Int32) : String?
+    # The autonumber element `index` takes, as the piece drawn, or nil
+    # when numbering is off for it. A format of bold digits (`<b>0</b>`,
+    # the default, and dotted numbers) draws the number bold, and one
+    # with no creole at all (`0`, `[000]`, `Step 0`) in the label's
+    # regular weight (08 T180). Any other creole is quirk 21, refused
+    # permanently.
+    def number(index : Int32, line : Int32) : Creole::Piece?
       numbers = (@numbers ||= AutonumberFold.fold(@diagram))
       return nil unless n = numbers[index]?
       begin
@@ -239,8 +244,10 @@ module PlantUML::Render
       rescue e : AutonumberFold::NotImplemented
         raise Refused.new("an autonumber format: #{e.message}", line)
       end
-      raise Refused.new("an autonumber format other than bold digits (#{markup})", line) unless markup == "<b>#{text}</b>"
-      text
+      size = MessageLabel.size(self)
+      return Creole::Piece.new(text, size: size) if markup == text
+      return Creole::Piece.new(text, bold: true, size: size) if markup == "<b>#{text}</b>"
+      raise Refused.new("an autonumber format with creole other than bold digits (#{markup})", line)
     end
   end
 
