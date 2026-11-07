@@ -615,6 +615,7 @@ oracle disagree, and each such row is in *Where burl differs*.
 | unicode names and labels (`Ålice`, `日本`) | 0 | T55 | renderable, same ids |
 | tabs as the only whitespace | 0 | T56 | renderable |
 | CRLF line endings | 0 | T57 | renderable |
+| a lone CR (U+000D) inside a line | a line break, as LF: 0 when what follows the CR is a line, 200 at the line it starts when not | T160 | the same: lines split on CR, LF and CRLF |
 | a tab inside a quoted name | 0, the tab kept in the name | T58 | renderable, id `A\tB` |
 | `Alice ->` with no target | 0, **a message to the right edge** | T59 | **refuses `Alice`, "not a line of the sequence grammar"** |
 | `-> Bob : x` | 0, a message from the left edge | T60 | **refuses `->`, "not a line of the sequence grammar"** |
@@ -5793,6 +5794,61 @@ unimplemented builtin as a refused diagram. It keeps
 `%version()` the picture and the text art give different answers, in
 separate outputs: the picture draws `1.2026.8` and the text art refuses.
 Neither draws anything wrong.
+
+### T160. A lone CR (U+000D) ends a line, as LF does (lane-puml-crline)
+
+Oracle `1.2026.8 / 149874a` (the jar, sha256 `5e1ecfa8…c462`, under the
+nix oracle's openjdk-21 and fonts.conf), `-tsvg`, each source run piped
+and as a file argument, 2026-11-07. `<CR>` stands for the byte 0x0D. Each
+probe is `@startuml` / `A -> B : m` / the line shown / `A -> B : n` /
+`@enduml`, one LF after each line, unless the row says otherwise.
+
+The jar reads its source with `BufferedReader.readLine`, so `\r\n`, `\r`
+and `\n` each end a line. A CR is never refused for itself. A diagram is
+refused when the text after a CR is not a line of the grammar, and the
+error names the line that text starts, counting the CR as a line end. The
+same 34 sources gave the same exit in pipe and file mode, and 1.2026.3's
+`-tutxt` gave the same exit on the seven it was run on (`msg_split`,
+`part_split`, `cr_all`, `note_mid`, `comment_split`, `div_end`,
+`crlf_all`).
+
+| probe | line | 1.2026.8 |
+|---|---|---|
+| msg_split | `A -> B : x<CR>A -> B : y` | 0, two messages |
+| part_split | `participant C<CR>participant D` | 0, two participants |
+| group_split | `alt x<CR>A -> B : g` / `end` | 0, the message inside the group |
+| note_split | `note over A : x<CR>note over B : y` | 0, two notes |
+| div_split | `== d ==<CR>== e ==` | 0, two dividers |
+| comment_split | `' x<CR>A -> B : y` | 0, the message after the comment drawn |
+| notem_mid | `note over A` / `x<CR>y` / `end note` | 0, a note of two lines |
+| msg_mid | `A -> B : x<CR>y` | 200, `Syntax Error?` at line 4 (`y`) |
+| note_mid, ref_mid, title_mid, comment_mid | `note over A : x<CR>y` and the like | 200 at line 4 |
+| group_mid | `alt x<CR>y` / `A -> B : g` / `end` | 200 at line 4 |
+| part_mid | `participant C<CR>D` | 200 at line 4 |
+| div_end, div_mid | `==d<CR>==`, `== d<CR>e ==` | 200 at line 3 (`==d` is not a divider) |
+| msgarrow_mid | `A -<CR>> B : x` | 200 at line 3 |
+| delay_mid, delay_end | `...x<CR>y...`, `...x<CR>...` | 0 (`...x` and `y...` draw without a CR too) |
+| msg_end, part_tail, div_after, activate_tl, autonum_tl, skin_mid, groupend_tail | a CR or `<CR> <CR>` at the line's end | 0, as without it |
+| blank_cr | a line holding only `<CR>` | 0 |
+| crcrlf | `A -> B : m<CR><CR>` LF | 0 |
+| crlf_all, crlf_mixed | CRLF on every line, or on two of five | 0 (T57) |
+| cr_all | every line ended by `<CR>` alone, no LF | 0, drawn as the LF file |
+| cr_eof | `@enduml<CR>` as the file's last bytes | 0 |
+| start_cr, start_crx | `@startuml<CR>` LF, `@startuml<CR>A -> B : m` | 0 |
+
+Before this transcript the shard split lines with Crystal's
+`String#lines`, which ends a line at LF only and keeps a lone CR inside
+it. It refused msg_split, part_split, group_split and cr_all, drew
+msg_mid, note_mid, ref_mid, title_mid, comment_mid, group_mid, div_end and
+div_mid, and drew note_split, div_split, notem_mid, comment_split,
+start_crx, delay_mid and delay_end unlike the jar. The shard now splits as the jar does
+(`PlantUML.source_lines`). svg-judge against the jar, master 26b3a58b's
+shard then the fix, over the 24 probes the jar draws: master 13 EQ, 6
+DIFF, 3 REF, 1 ERR (cr_all, exit 100 in file mode); the fix 22 EQ and 2
+REF. The two REF are delay_mid and delay_end, which reach the shard's
+refusal of `...x` as "not a line of the sequence grammar", a refusal the
+shard makes with no CR in the source. The probes and the generator are
+kept on plantuml.burl note 34 (lane-puml-crline).
 
 ## Where burl differs
 

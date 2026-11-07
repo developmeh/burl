@@ -51,4 +51,17 @@ module PlantUML
   def self.parse(source : String) : Diagram
     Parser.new(source).parse
   end
+
+  # A source's lines as the oracle reads them: `\r\n`, `\r` and `\n` each
+  # end a line (`BufferedReader.readLine`), and a terminator at the very
+  # end opens no empty last line. Crystal's `String#lines` ends a line at
+  # `\n` only, so a lone CR would stay inside one. Measured 2026-11-07 on
+  # 1.2026.8 and 1.2026.3, pipe and file mode alike: `A -> B : x<CR>A ->
+  # B : y` draws two messages, `A -> B : x<CR>y` is refused at the line
+  # `y` starts, and a file separated by CR alone draws (09 T160).
+  def self.source_lines(text : String) : Array(String)
+    lines = text.split(/\r\n|\r|\n/)
+    lines.pop if lines.last? == ""
+    lines
+  end
 end
