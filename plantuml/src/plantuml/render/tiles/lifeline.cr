@@ -421,11 +421,8 @@ module PlantUML::Render
         ctx.activation.events.each do |e|
           next unless e.participant == id && e.action.destroy?
           if at = e.attached_to
+            next if walk_stopped?(ctx, layout.all_tiles, at, e.raised)
             next if own_activations(ctx, id, at) > 0
-            # A `destroy` line after a `|||` gap draws no cross at the message
-            # it attaches to (1.2026.8; probes x1, x3, x5, x7, 2026-10-11,
-            # burl-ff's u8f f122 and f55, the same with no activation).
-            next if (at + 1...e.raised).any? { |j| (s = ctx.diagram.elements[j].as?(Spacer)) && s.kind.gap? }
             next unless seen.add?(at)
             d = depth(ctx, id, at)
             closes = ctx.activation.events.count { |x| x.participant == id && x.attached_to == at && (x.action.deactivate? || x.action.destroy?) }
@@ -445,6 +442,20 @@ module PlantUML::Render
         end
       end
       found
+    end
+
+    # Whether something between message `at` and the `destroy` line at
+    # `raised` hides the destroy from 1.2026.8, which then draws no cross
+    # at the message. `LiveBoxes.isNextEventADestroy` walks forward from the
+    # message over notes and life events and gives up at anything else: a
+    # `|||` gap (T143), a ref, or a `/ note` merged into the note before it,
+    # because Java holds the two as one `Notes`, which is not a `Note`
+    # (T183). A group edge, a divider, a delay or a newpage between never
+    # reaches here: the fold detaches the destroy, or the diagram is refused.
+    def self.walk_stopped?(ctx : Context, tiles : Array(Tile), at : Int32, raised : Int32) : Bool
+      between = (at + 1...raised)
+      between.any? { |j| (el = ctx.diagram.elements[j]).is_a?(Ref) || (el.is_a?(Spacer) && el.kind.gap?) } ||
+        tiles.any? { |t| t.is_a?(NotesRow) && between.includes?(t.index) }
     end
 
     # The crosses a page shows: those centred within its clip (n5, n6; T124).
@@ -844,6 +855,19 @@ module PlantUML::Render
 
   Tiles.register(Lifeline) do |el, index, ctx|
     l = el.as(Lifeline)
+    # A destroy that `walk_stopped?` hides from 1.2026.8 is refused when a
+    # bar is still open at the `destroy` line. The jar runs that bar on past
+    # it to the foot of the body, which no rule here places: measured
+    # 2026-11-06, 80.756 tall from an `activate` before the message and
+    # 57.05 from a `++` on it (probes b1 and b2, T183). The depth is read at
+    # the line, not at the message: a `deactivate` between them closes the
+    # bar, and the picture is then drawn (probes r02 and r03, T183). A gap
+    # is refused before layout, as T143 says (`ActivationChecks`). A merged
+    # note shows only once its tiles are built, so the check runs here.
+    if l.action.destroy? && (ev = ctx.activation.events.find { |x| x.raised == index && x.action.destroy? }) && (at = ev.attached_to) &&
+       ActivationGeometry.depth(ctx, ev.participant, index) > 0 && ActivationGeometry.walk_stopped?(ctx, ctx.current_tiles, at, index)
+      raise Refused.new("a destroy after a ref or a merged note, at an activation bar", l.line_number)
+    end
     if l.action.destroy? && ctx.activation.events.any? { |e| e.raised == index && e.action.destroy? && e.attached_to.nil? }
       FreeDestroyTile.new(l, index, l.target)
     else
