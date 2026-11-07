@@ -22,7 +22,7 @@ module PlantUML::Render
         next e unless span.any? { |el| (s = el.as?(Spacer)) ? s.kind.gap? : el.is_a?(Ref) }
         e.copy_with(attachment: ActivationFold::Attachment::Detached, attached_to: nil)
       end
-      ActivationFold::Result.new(events, fold.answers, fold.creations, fold.refusal)
+      ActivationFold::Result.new(events, fold.answers, fold.creations, fold.exo_creations, fold.refusal)
     end
 
     # The element whose step a `deactivate` closing bar `b` after a gap or

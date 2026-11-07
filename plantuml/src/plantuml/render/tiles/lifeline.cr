@@ -415,6 +415,11 @@ module PlantUML::Render
         ctx.activation.events.each do |e|
           next unless e.participant == id && e.action.destroy?
           if at = e.attached_to
+            # A found or lost message draws no cross, though its destroy
+            # still ends the lifeline: `isNextEventADestroy` answers false
+            # for anything but a `Message`, and a `MessageExo` is not one
+            # (`LiveBoxes.java:218`; T192 t192e-t192j).
+            next if tiles[at]?.is_a?(ExoMessageTile)
             next if walk_stopped?(ctx, layout.all_tiles, at, e.raised)
             next if own_activations(ctx, id, at) > 0
             next unless seen.add?(at)
@@ -760,8 +765,9 @@ module PlantUML::Render
   #   message's tile under 1.2026.8 (T49 e04; ruling I), or of the row a
   #   note against it makes (`cut_floor`, A13c); a `destroy` line cuts at
   #   its own tile (LifeEventTile#place).
+  # A found or lost message cuts too, 8 below its arrow as any message
+  # does, and creates nothing, so `creates?` is never true for it (T192).
   MessageTile::ROW_HOOKS << ->(ctx : Context, tile : MessageTile) do
-    return nil if tile.is_a?(ExoMessageTile)
     i = tile.index
     sender, target = tile.ends
     least = nil.as(Float64?)

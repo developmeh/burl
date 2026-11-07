@@ -1,8 +1,8 @@
 module PlantUML::Render
   # What slice 3 does not lay out, refused by name before any tile is
-  # built: a create or a destroy on a found or lost message (§8.6). A
-  # created head of every kind is drawn at its row (T68 for its x; probes
-  # k-* and kp-*, 2026-10-11, equal to 1.2026.8).
+  # built. A created head of every kind is drawn at its row (T68 for its
+  # x; probes k-* and kp-*, 2026-10-11, equal to 1.2026.8), and a create
+  # or a destroy on a found or lost message is drawn too (T192).
   module ActivationChecks
     def self.check(ctx : Context) : Nil
       create_twice_check(ctx)
@@ -12,7 +12,6 @@ module PlantUML::Render
       loose_check(ctx)
       event_checks(ctx)
       colour_check(ctx)
-      element_checks(ctx)
     end
 
     # Refused by name, where the oracles draw what no rule here explains: a
@@ -269,31 +268,6 @@ module PlantUML::Render
       ctx.activation.events.each do |e|
         next unless (c = e.color) && Colour.parse?(c).nil?
         raise Refused.new("a coloured activation #{c}", ctx.diagram.elements[e.raised].line_number)
-      end
-    end
-
-    private def self.element_checks(ctx : Context) : Nil
-      act = ctx.activation
-      ctx.diagram.elements.each_with_index do |el, i|
-        case el
-        when Message
-          edge = {el.from, el.to}.any? { |e| e.starts_with?('[') || e.starts_with?(']') }
-          attached = act.events.select(&.attached_to.==(i))
-          if edge
-            # At a bar, and with `++`, `--` or a `return`, the participant end
-            # takes the §8.7 shift and the edge end stays (probes x5a-x5e,
-            # g1-g14, 2026-10-11). A create or a destroy on one is not
-            # measured: both versions draw it unlike burl (g6-g9, g13).
-            if el.creates? || el.destroys? || act.creations.has_key?(i) || attached.any? { |e| e.action.create? || e.action.destroy? }
-              raise Refused.new("a found or lost message that creates or destroys", el.line_number)
-            end
-          end
-          # A self-message at a bar is drawn in every shape: plain, opening
-          # or closing bars at any depth and in either direction (T17, T71,
-          # T185, T189), `++--` (T139) and `--++` (T188). One that creates
-          # never gets here: the parser refuses it, as 1.2026.8 does
-          # (`refuses a self-create` in render_selfbar2_spec.cr).
-        end
       end
     end
   end

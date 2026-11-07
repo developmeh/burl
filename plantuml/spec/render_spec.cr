@@ -636,7 +636,6 @@ describe PlantUML::Render::Layout do
     "@startuml\nparticipant A\nparticipant B\nactivate B\ndeactivate B\nactivate B\nactivate B\nA -> B : y\n@enduml"                           => "a second activate before a restarted bar starts",
     "@startuml\nA -> B : m\nnote over A : n\nactivate B\nactivate B\n@enduml"                                                                  => "a level the jar draws from the message to a note's bottom when two activates follow the note",
     "@startuml\nA -> B ++ : m\n/ note over A : n\nactivate B\n@enduml"                                                                         => "an activate after a / note row on a message that already activates it",
-    "@startuml\nA -> B : x\n[-> B !! : bye\n@enduml"                                                                                           => "a found or lost message that creates or destroys",
     "@startuml\nA -> B ++ #automatic : x\n@enduml"                                                                                             => "a coloured activation #automatic",
     "@startuml\nA -> B : x\nactivate B #automatic\n@enduml"                                                                                    => "a coloured activation #automatic",
     "@startuml\nA -> B ++ : w\nA -> B ++ : x\ndeactivate B\ndestroy B\n@enduml"                                                                => "a deactivate and a destroy on a message that opens a bar while another is open",

@@ -63,10 +63,17 @@ module PlantUML
       # `Return` it answers.
       getter answers : Hash(Int32, Int32)
       # Creating message's element index => the participant it creates.
+      # A found or lost message is never in it: it moves no head.
       getter creations : Hash(Int32, String)
+      # The found or lost messages that took a create. Their head stays at
+      # the top. A note on one at the left edge, which is always drawn on
+      # the right, is placed as on a creating message
+      # (`CommunicationTileNoteRight.isCreate` asks the message); a note at
+      # the right edge is drawn on the left and does not move.
+      getter exo_creations : Set(Int32)
       getter refusal : Refusal?
 
-      def initialize(@events, @answers, @creations, @refusal)
+      def initialize(@events, @answers, @creations, @exo_creations, @refusal)
       end
 
       # The number of bars of `participant` the arrow of the element at
@@ -203,6 +210,7 @@ module PlantUML
       @events = [] of Event
       @answers = {} of Int32 => Int32
       @creations = {} of Int32 => String
+      @exo_creations = Set(Int32).new
       @index = 0
 
       def run(elements : Array(Element)) : Result
@@ -225,7 +233,7 @@ module PlantUML
             break
           end
         end
-        Result.new(@events, @answers, @creations, refusal)
+        Result.new(@events, @answers, @creations, @exo_creations, refusal)
       end
 
       # LIFE(p, action). `from_line` is true for a lifeline command
@@ -281,7 +289,17 @@ module PlantUML
           unless ok
             raise Refused.new("create", %(After create command, you have to send a message to "#{want}"))
           end
-          @creations[anchor.index] = want
+          # A found or lost message takes the create and moves no head: its
+          # participant's head stays at the top, as if no create were
+          # written. 1.2026.8 attaches the event, but only a message
+          # between two participants moves the head
+          # (`CommunicationTile.java:94`; `CommunicationExoTile` has no
+          # `goCreate`; T192 t192a-t192d).
+          if anchor.kind.exo?
+            @exo_creations << anchor.index
+          else
+            @creations[anchor.index] = want
+          end
         end
       end
 
