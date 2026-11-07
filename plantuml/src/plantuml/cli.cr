@@ -194,7 +194,7 @@ module PlantUML
       end
       Txt.render(d).first.join('\n') + "\n"
     rescue e : Txt::NotDrawn
-      Refusal.new(e.construct, nil, e.message || e.construct)
+      Refusal.new(e.construct, e.line_number, e.message || e.construct)
     end
 
     # Page `page` of a block in `format`, or its refusal. A PDF is drawn

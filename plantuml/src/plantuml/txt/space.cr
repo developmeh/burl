@@ -34,9 +34,10 @@ module PlantUML
       # across the whole canvas.
       class DividerEv
         getter lines : Array(String)
+        getter line_number : Int32
         property y = 0.0
 
-        def initialize(@lines)
+        def initialize(@lines, @line_number)
         end
 
         def height : Int32
@@ -78,7 +79,7 @@ module PlantUML
       # closing `==` are kept (`== Init ==` is `"Init "`).
       private def divider_event(d : Divider) : DividerEv
         label = d.source.strip.match(/\A==[ \t]*(.*)==\z/).try(&.[1]) || d.text
-        DividerEv.new(Classic.display(label))
+        DividerEv.new(Classic.display(label), d.line_number)
       end
 
       # `GraphicalDelayText.drawInternalU`: centred between the first and
@@ -99,6 +100,16 @@ module PlantUML
         g = Translated.new(area, 0, e.y.to_i)
         width = @max_x.to_i
         pos = (width - Width.display(e.lines) - 1).tdiv(2)
+        # The box's left edge is column `pos - 1`, an array index in the
+        # reference implementation, so a label that leaves no column before
+        # it crashes 1.2026.3 (`ArrayIndexOutOfBoundsException` at
+        # `ComponentTextDivider.java:75`). Measured 2026-11-06 under
+        # `A -> B : a`: a 22-character label draws and a 23-character one
+        # crashes (`spec/txt/divider_label_widest_that_draws.puml`,
+        # `spec/txt/crashes/`).
+        if pos < 1
+          raise NotDrawn.new("a divider label too wide to box inside the canvas, which crashes the reference implementation's text art", e.line_number)
+        end
         desc = " " + e.lines[0]
         len = desc.to_utf16.size
         g.h_line('═', 2, 0, width, '│', '╪')

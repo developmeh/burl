@@ -17,11 +17,13 @@ module PlantUML
   # PlantUML::Txt.render(d).first.first # => "     ┌─────┐          ┌───┐"
   # ```
   module Txt
-    # A construct the text art does not draw yet.
+    # A construct the text art does not draw yet. `line_number` is the
+    # source line that holds it, where the refusal can name one.
     class NotDrawn < Exception
       getter construct : String
+      getter line_number : Int32?
 
-      def initialize(@construct : String)
+      def initialize(@construct : String, @line_number : Int32? = nil)
         super("not drawn in text art yet: #{@construct}")
       end
     end

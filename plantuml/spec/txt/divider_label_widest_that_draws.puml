@@ -1,0 +1,5 @@
+@startuml
+A -> B : a
+== xxxxxxxxxxxxxxxxxxxxxx ==
+A -> B : b
+@enduml
