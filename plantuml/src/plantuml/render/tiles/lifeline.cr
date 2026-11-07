@@ -703,13 +703,14 @@ module PlantUML::Render
   # the loop reaches from C2 = C + 5 maxDepth (C pushed to 112.35 = 62.35
   # + 50 in the probe; the canvas in T17, T20, T66, T67).
   #
-  # Right to left (l3a-l3e, ld1, ld2; measured 2026-10-05, both versions):
-  # the outgoing leg starts 1 left of the innermost bar's left edge before
-  # the message, and the return leg and tip end 2 left of it after any close,
-  # that edge being C at depth 0 and C + 5 (k - 2) at depth k (C - 5 at 1, C
-  # at 2, ld1); the far leg and the label sit 5 further left whenever the
-  # participant is active before the message, at depth 1 and 2 alike; and
-  # the previous column's C2 holds this one off (l3b: 55 = 5 + 50).
+  # Right to left, both legs are `ComponentRoseSelfArrow.drawLeftSide`'s
+  # (`:176-230` at 149874a): its x1 and x2 come from L, the bars open
+  # before the message, and from whether the message opens a bar, closes
+  # one or neither, never from how many (08 T185: 89 probes on 1.2026.8,
+  # 2026-11-06, each one the shard draws equal). The far leg and the label
+  # sit 5 further left whenever L > 0 (`getMinX`'s
+  # `liveDeltaWidthAdjustment`, T99), and the previous column's C2 holds
+  # this one off (l3b: 55 = 5 + 50).
   SelfMessageTile::LOOP_HOOKS << ->(ctx : Context, tile : SelfMessageTile) do
     id, i = tile.message.from, tile.index
     d = ActivationGeometry.depth(ctx, id, i)
@@ -721,7 +722,19 @@ module PlantUML::Render
     if tile.leftward?
       prev = ctx.column(id).index - 1
       reach = prev >= 0 ? 5.0 * ActivationGeometry.max_depth(ctx, ctx.columns[prev].participant.id) : 0.0
-      return {-ActivationGeometry.left_edge(before), before > 0 ? 5.0 : 0.0, reach, -ActivationGeometry.left_edge(d - closes)}
+      # The Java's `deltaX1` is negative when the message opens a bar and
+      # positive when it closes one; `level` is `before`.
+      x1 = x2 = 1.0
+      if own > 0
+        x2 += before > 0 ? -5.0 * before : 5.0
+      elsif closes > 0
+        x1 += before > 1 ? 5.0 - 5.0 * before : 0.0
+        x2 += before == 1 ? -5.0 : 0.0
+      elsif before > 1
+        x1 = x2 = 6.0 - 5.0 * before
+      end
+      shift = before > 0 ? 5.0 : 0.0
+      return {shift + x1 - 1.0, shift, reach, shift + x2 - 1.0}
     end
     back = closes > 0 ? 5.0 * (d - closes) - 1.0 : 5.0 * d
     {5.0 * before, 5.0 * d, 5.0 * ActivationGeometry.max_depth(ctx, id), back}
