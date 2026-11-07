@@ -101,6 +101,28 @@ module PlantUML::Render
       held
     end
 
+    # Whether a `destroy` of the bar's participant follows its detached
+    # `deactivate` in the same run of life-event lines, which lands the close
+    # 5 lower as `crowded_close?` does (T186 d11: `A -> B ++ : m` / `ref
+    # over A, B : r` / `deactivate B` / `destroy B`, 62.05 against 57.05).
+    # Another participant's line between keeps it (r6); a message (r4), or
+    # another participant's destroy in its place (r8), does not. It holds
+    # when the fold leaves the destroy on no message, so that it draws its
+    # own free-destroy row, because the message before does not involve the
+    # participant (z22, z24, and z10, z12, z13 with a second bar closing
+    # beside).
+    def self.destroy_follows?(ctx : Context, b : ActivationFold::Bar) : Bool
+      c = b.closing || return false
+      return false unless c.action.deactivate? && c.attachment.detached?
+      j = c.raised + 1
+      while j < ctx.diagram.elements.size && life_line?(ctx.diagram.elements[j])
+        return true if ctx.activation.events.any? { |e| e.raised == j && e.participant == c.participant && e.action.destroy? }
+        break unless quiet_line?(ctx, j)
+        j += 1
+      end
+      false
+    end
+
     # The bar a close held at element `held` draws. It ends at that
     # element's step: its tile, and 5 lower when it is itself a `deactivate`
     # crowded at its own step (`crowded_close?`; h01, two closes after a gap,

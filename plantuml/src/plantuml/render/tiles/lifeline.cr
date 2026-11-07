@@ -214,9 +214,10 @@ module PlantUML::Render
       return held_bar(layout, ctx, tiles, b, x, y1, held) if held
       return closed_at_close_then_open(b, x, y1, y2) if to && close_then_open?(ctx, to)
       # Closed by a `deactivate` in a run of life-event lines that carries
-      # another of the participant's, the bar ends 5 below the close, as a
-      # close at its own step does (`crowded_close?`).
-      y2 += SAME_STEP_EXTRA if to && b.closing.try(&.attachment.detached?) && crowded_close?(ctx, b)
+      # another of the participant's, or a `destroy` of it after the close
+      # (`destroy_follows?`), the bar ends 5 below the close, as a close at
+      # its own step does (`crowded_close?`).
+      y2 += SAME_STEP_EXTRA if to && b.closing.try(&.attachment.detached?) && (crowded_close?(ctx, b) || destroy_follows?(ctx, b))
       # A bar closed on a message that also opens one for the participant ends
       # with that one, 13 tall past the step (both versions: `Bob -> C ++` /
       # `C -> C ++` / `deactivate C` / `deactivate C`, and the same with a
