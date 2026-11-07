@@ -1,6 +1,10 @@
-# null while the box is down.
+# null while the box is down, and when a fleet launched nothing.
 output "instance_id" {
-  value = one(aws_instance.builder[*].id)
+  value = one(flatten([for f in aws_ec2_fleet.builder : f.fleet_instance_set[*].instance_ids]))
+}
+
+output "instance_type" {
+  value = one(flatten([for f in aws_ec2_fleet.builder : f.fleet_instance_set[*].instance_type]))
 }
 
 output "ami" {
@@ -8,5 +12,9 @@ output "ami" {
 }
 
 output "vcpus" {
-  value = data.aws_ec2_instance_type.builder.default_vcpus
+  value = one(local.vcpus)
+}
+
+output "fleet_id" {
+  value = one(aws_ec2_fleet.builder[*].id)
 }
