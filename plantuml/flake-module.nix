@@ -368,6 +368,12 @@
             ${pkgs.hack-font}/share/fonts/truetype/Hack-Regular.ttf \
             ${pkgs.noto-fonts.src}/fonts/LICENSE $TMPDIR/pdf-fonts
           diff -r src/plantuml/pdf/fonts $TMPDIR/pdf-fonts
+          # The OpenIconic icons a label or a note draws are the picture
+          # jar's own, as its own path parser reads them; refuse a committed
+          # table that has drifted from that jar.
+          ${pkgs.jre}/bin/java -cp ${plantumlPictureJar}/lib/plantuml.jar \
+            tools/openiconic/Dump.java > $TMPDIR/openiconic.cr
+          diff -u src/plantuml/render/openiconic.cr $TMPDIR/openiconic.cr
           crystal spec --no-color spec/oracle_features.cr
         '';
         installPhase = "touch $out";

@@ -106,12 +106,18 @@ module PlantUML::Render
                 raise Refused.new("creole in a wrapped label", line) if raw.any? { |l| Creole.markup?(l) }
                 raw.flat_map { |l| wrapped(l, wrap, ctx, line) }.map { |ws| ws.map { |w| Creole::Piece.new(w, size: base) } }
               else
-                raw.map { |l| l.empty? ? [Creole::Piece.new(NBSP, size: base)] : Creole.pieces(l, base, "label", line) }
+                raw.map { |l| l.empty? ? [Creole::Piece.new(NBSP, size: base)] : Creole.pieces(l, base, "label", line, icons: true) }
               end
       # A number is centred on lines of one height; on lines of mixed sizes
       # where it goes is unmeasured.
       if number && lines.any?(&.any?(&.size.!=(base)))
         raise Refused.new("creole <size> in a numbered label", line)
+      end
+      # A line of icons alone is shorter than a line of text, and 1.2026.8
+      # centres it on the number's line (T13, `p21`), a rule this does not
+      # draw.
+      if number && lines.any? { |l| Creole.text_less?(l) }
+        raise Refused.new("an OpenIconic icon alone on a line of a numbered label", line)
       end
       new(lines, number)
     end
@@ -158,11 +164,11 @@ module PlantUML::Render
 
     # A line's largest ascent and descent, over its pieces' sizes (11 S5).
     private def ascent(ctx : Context, line : Array(Creole::Piece)) : Float64
-      line.max_of { |p| ctx.measure.ascent(p.size) }
+      Creole.ascent(ctx.measure, line)
     end
 
     private def descent(ctx : Context, line : Array(Creole::Piece)) : Float64
-      line.max_of { |p| ctx.measure.descent(p.size) }
+      Creole.descent(ctx.measure, line)
     end
 
     # `skinparam padding N` (`TextPadding`): the text's block and the
@@ -216,12 +222,7 @@ module PlantUML::Render
         below = descent(ctx, pieces)
         slack = block - line_width(ctx, pieces)
         tx = lx + (align == "right" ? slack : align == "center" ? slack / 2 : 0.0)
-        pieces.each do |p|
-          drawn, dx = MessageLabel.trimmed(ctx, p)
-          y = baseline + below - m.descent(p.size)
-          runs << TextRun.new(drawn, tx + dx, y, MessageLabel.width_of(ctx, p.copy_with(text: drawn)), p.size, bold: p.bold, italic: p.italic)
-          tx += MessageLabel.width_of(ctx, p)
-        end
+        runs.concat(Creole.runs(pieces, tx, baseline, below, m))
       end
       runs
     end

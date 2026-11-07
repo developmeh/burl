@@ -86,6 +86,7 @@ module PlantUML::Render
     raise Refused.new("an empty divider", d.line_number) if d.text.strip.empty?
     raise Refused.new("a tab after a divider's label", d.line_number) if d.trailing_tab
     raise Refused.new("a multi-line divider", d.line_number) if d.text.includes?("\\n")
+    raise Refused.new("an OpenIconic icon in a divider", d.line_number) if OpenIconic.in?(d.text)
     raise Refused.new("creole or an escape in a divider", d.line_number) if DiagramChecks.creole?(d.text)
     raise Refused.new("creole strike-through or a heading in a divider", d.line_number) if DiagramChecks.creole_marks?(d.text, DiagramChecks::LineMarks::Divider)
     DividerTile.new(d, index)
