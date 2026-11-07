@@ -9,7 +9,7 @@ module PlantUML::Render
     @activation : ActivationFold::Result?
 
     def activation : ActivationFold::Result
-      @activation ||= ActivationFold.fold(diagram.elements)
+      @activation ||= ActivationGeometry.past_gaps(diagram.elements, ActivationFold.fold(diagram.elements))
     end
   end
 
@@ -209,6 +209,9 @@ module PlantUML::Render
       # the lifeline (both oracles; burl-ff's fuzz, 2026-10-05).
       y2 = (to = b.to) ? step(layout, ctx, tiles, to) : (whole ? col.full_bottom : col.body_bottom)
       x = col.x + BAR_NESTING * (b.level - 1) - BAR_WIDTH / 2
+      # A `deactivate` past a gap or a ref may keep an earlier step (T186).
+      held = held_close(ctx, b) if to
+      return held_bar(layout, ctx, tiles, b, x, y1, held) if held
       return closed_at_close_then_open(b, x, y1, y2) if to && close_then_open?(ctx, to)
       # Closed by a `deactivate` in a run of life-event lines that carries
       # another of the participant's, the bar ends 5 below the close, as a
