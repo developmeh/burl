@@ -37,9 +37,10 @@ describe "a leftward self-message opening or closing a bar two or more deep (08 
     end
   end
 
-  it "still refuses a leftward self-message closing two bars at once, by the shared name" do
-    expect_raises(PlantUML::Render::Refused, "a self-message at an activation bar") do
-      ArrowEndsSpec.prims(ArrowEndsSpec.body("A -> Bob : x\nactivate Bob\nactivate Bob\nBob <- Bob : y\ndeactivate Bob\ndeactivate Bob"))
-    end
+  # The jar's tip for two bars closed at once is C - 7, the closing
+  # branch's, however many close (probe L2_deact2; 08 T189).
+  it "closes two bars at once with the tip 7 left of the lifeline" do
+    prims = ArrowEndsSpec.prims(ArrowEndsSpec.body("A -> Bob : x\nactivate Bob\nactivate Bob\nBob <- Bob : y\ndeactivate Bob\ndeactivate Bob"))
+    prims.should contain("line 24.473,120.48 -> 64.473,120.48")
   end
 end

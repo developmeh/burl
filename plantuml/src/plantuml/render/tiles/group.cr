@@ -211,8 +211,11 @@ module PlantUML::Render
         lo, hi = c.leftward? ? {x - loop - reach, x + reach_c2} : {x, x + reach_c2 + reach}
         # ... and the bars the group itself opens frame it as a message's do
         # (a self `++` on the first column frames from C - 5: g13c).
+        # A `--++` leaves as many bars as it found: `depth` counts the one it
+        # opens and not the one it closes (08 T188, t188j and t188k).
         before = from >= 0 ? ActivationGeometry.depth(ctx, c.message.from, from) : 0
-        dg = {ActivationGeometry.depth(ctx, c.message.from, c.index) - before, 0}.max
+        closed = ActivationGeometry.close_then_open?(ctx, c.index) ? {c.level(ctx), 1}.min : 0
+        dg = {ActivationGeometry.depth(ctx, c.message.from, c.index) - before - closed, 0}.max
         {Math.min(lo, x + ActivationGeometry.left_edge(dg)), Math.max(hi, x + ActivationGeometry::BAR_NESTING * dg)}
       when LifeEventTile
         # A lifeline command in the group makes its participant one of the
