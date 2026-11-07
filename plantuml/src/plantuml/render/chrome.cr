@@ -107,6 +107,7 @@ module PlantUML::Render
       lines = text.split('\n').flat_map(&.split("\\n"))
       lines.each do |l|
         raise Refused.new("an empty line in a #{style.key}", line) if l.strip.empty?
+        raise Refused.new("an OpenIconic icon in a #{style.key}", line) if OpenIconic.in?(l)
         raise Refused.new("creole or an escape in a #{style.key}", line) if DiagramChecks.creole?(l)
         raise Refused.new("creole strike-through, a heading or a separator in a #{style.key}", line) if DiagramChecks.creole_marks?(l, DiagramChecks::LineMarks::Block)
       end

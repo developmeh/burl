@@ -17,7 +17,7 @@ module PlantUML::Render
       raise Refused.new("creole in a wrapped note", ln) if ctx.skinparam("wrapwidth")
       raise Refused.new("creole in a centred note", ln) if TextAlignment.default(ctx)
       size = ctx.font_size(nil, NOTE_SIZE)
-      ls.map { |l| Heads::Line.name(Creole.pieces(l == BLANK ? "" : l, size, "note", ln, headings: true), ctx.measure) }
+      ls.map { |l| Heads::Line.name(Creole.pieces(l == BLANK ? "" : l, size, "note", ln, headings: true, icons: true), ctx.measure) }
     end
 
     # A note's text as lines: a block's at its line breaks alone, where its
@@ -56,7 +56,7 @@ module PlantUML::Render
         if l.includes?('\t')
           raise Refused.new("creole or an escape in a note", ln) if DiagramChecks.creole?(l)
         else
-          Creole.pieces(l, NOTE_SIZE, "note", ln, headings: true)
+          Creole.pieces(l, NOTE_SIZE, "note", ln, headings: true, icons: true)
         end
       end
     end

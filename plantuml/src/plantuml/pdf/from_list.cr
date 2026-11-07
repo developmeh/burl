@@ -90,6 +90,7 @@ module PlantUML::PDF
         s.dash.try { |d| @ops << "[" << d.join(' ') { |v| f(v) } << "] 0 d\n" }
       end
       op = fill && stroke ? "B" : fill ? "f" : "S"
+      raise NotDrawn.new(p.refusal) if p.is_a?(DL::Icon) && p.arc?
       case p
       when DL::Rect    then rect(p, op)
       when DL::Line    then @ops << pt(p.x1, p.y1) << " m " << pt(p.x2, p.y2) << " l S\n"

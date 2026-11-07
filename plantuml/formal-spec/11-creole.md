@@ -21,6 +21,11 @@ around them. Everything else creole can do (underline, strike-through,
 colour, fonts, images, icons, tables, bullets, links) is
 pane 8's census, 09's creolegap transcript, and stays refused by name.
 
+One form outside C4's subset is drawn as well: an OpenIconic icon,
+`<&name>`, in a label and in a note (S13, T13). It was the only refusal
+standing between 182 pop25013 sources and a drawing (lane-puml-openiconic,
+2026-11-07, on `c632a0d5`). An icon anywhere else stays refused by name.
+
 This area says how each run is laid out and emitted. How a glyph is
 drawn inside a run is area 10's.
 
@@ -321,6 +326,60 @@ Measured on box titles (burl-p8's probes, plantuml.burl note 36).
 draws as written (`v00`; in a label too). Until CR-4 the reader made it an
 empty bold run and dropped it, a wrong picture in a label since CR-1+2;
 it is now refused there by the escape rule, as `<` is.
+
+**S13. An OpenIconic icon** (lane-puml-openiconic; T13). The Java is
+`CommandCreoleOpenIcon`, `AtomOpenIconic`, and `OpenIconic` with its
+`SvgPath`, at `149874a`.
+- **The form.** `Splitter.openiconPattern`: `<`, an optional `#colour`,
+  `&`, a name of `[-\w]+`, an optional scale or colour (`{scale=2}`,
+  `*2`, `,color=blue`), and `>`. It is a command like `**` (G3), tried
+  after bold, italic and size, so it may sit inside a styled run and on
+  any line of a label or a note. The shard draws the bare `<&name>`
+  only. A colour or a scale is refused by name ("an OpenIconic icon with
+  a colour or a scale in a label"), and so is an icon in a title, header,
+  footer, caption, participant name, box title, group or else label, or
+  divider ("an OpenIconic icon in a group label"). No pop25013 source
+  has either.
+- **The set.** 223 icons, each an 8 x 8 SVG path under the jar's
+  `openiconic/` (the same bytes in 1.2026.3, under
+  `net/sourceforge/plantuml/openiconic/data/`). The jar rewrites each path
+  before drawing it: relative to absolute, `h` and `v` to lines, `s` to a
+  cubic whose first control point is the jar's own, and a `translate` on
+  73 of them added to every point. `render/openiconic.cr` is that rewrite,
+  generated from the jar by `tools/openiconic/Dump.java`, and the
+  `plantuml-oracle` check regenerates it. A name is looked up exactly:
+  `<&Star>` and `<&nosuchicon>` draw nothing and take no width (`p24`,
+  `p11`), and a line left with nothing is one U+00A0 (`p19`).
+- **The size.** The factor is the run's font size / 12 (13 / 12 at a
+  label's 13 points): 24 points gives 2 (`p04`), `arrowFontSize 20`
+  gives 5 / 3 (`p15`). The icon is 8 factors square, and takes 8
+  factors plus 2 of the line, 1 of margin each side (`withMargin(1, 0)`):
+  10.667 at 13 points, so `<&star> icon` draws `icon` at 28.473 +
+  10.667 + a space's 3.38 (`p01`). Bold and italic do not change it
+  (`p03`, `p33`).
+- **The height.** `Sea.doAlign` places every atom of a line by its own
+  starting altitude: a text run's bottom on the line's zero, and an
+  icon's box from 11 factors above that zero to 3 above it
+  (`getStartingAltitude` is -3 factors). So beside text the icon's top
+  is 8.108 above a 13-point baseline and its bottom 0.559 below it, and
+  a line of text is no taller for it. A line of icons alone has no text
+  and is the icons' height: `A -> B : <&star>` is 8.667 tall, 9.04 less
+  than a line of text (`p12`, `p27`, `p28`), and with two sizes it runs
+  from the larger icon's top to the smaller one's bottom (`p22`).
+- **The paint.** A path filled in the run's font colour (`p34`, `p35`)
+  with no stroke, its `Z`s left out, because `SvgGraphics.svgPath` writes
+  nothing for a close. An arc is written as `A` (`beaker`, `p18`; 21 of
+  the 223 icons have one).
+- **A numbered label.** The number is centred on the label's lines as
+  before when each line has text (`p20`, `p29`). A line of icons alone
+  is centred on the number's line instead (`p21`: the star's top at
+  60.588, not 56.068), a rule the shard does not draw, so it is refused
+  by name ("an OpenIconic icon alone on a line of a numbered label").
+- **PNG and PDF** draw an icon as the path it is. They do not draw an
+  arc yet, so an icon with one is refused there by name ("the OpenIconic
+  icon <&beaker>, whose path has an arc"); the SVG draws it.
+- **Text art** (1.2026.3) writes `<&star>` as written, as the shard's
+  text art already does, byte for byte (`p01`, `p02`, `p09`, `p12`).
 
 ## Oracle transcripts
 
@@ -2182,6 +2241,435 @@ A -> A : m
    x=45.136    y=46.879    17 B  tl=15.457  "h<NBSP>"
 ```
 
+### T13. OpenIconic icons (`<&star>`), in labels and notes
+
+Measured 2026-11-07 by lane-puml-openiconic on the picture oracle's jar,
+through `~/.claude/burl-heavyslot.sh`. Each block is reduced from
+1.2026.8's SVG by `tr.pl` (in the lane's set on plantuml.burl note 57):
+the canvas, then in document order every path with a fill and no style
+(an icon) and every text but the heads' 14-point names, as x, y, size,
+`B`/`I` or `-`, and `textLength` (`tl=-` where none is written). Every
+source is `@startuml`, the lines shown, `@enduml`.
+`spec/render_icon_spec.cr` reads these blocks and holds the shard to them.
+
+Drawn by 1.2026.8 and refused by the shard by name, with no block:
+`p05` (`<color:red><&star> icon</color>`, a colour run), `p06`
+(`<&star{scale=2}>`), `p07` (`<#green&star>`), `p08`
+(`<&star,color=blue>`), `p14` (an icon in a title and a participant
+name), `p17` (an icon in a group label and a divider) and `p21`
+(`autonumber`, `A -> B : <&star>`).
+
+`p01`, source:
+
+```
+participant A
+participant B
+A -> B : <&star> icon
+```
+
+```
+   canvas 107 x 138
+   path fill=#000000 M33.806,61.857 L32.723,65.107 L29.473,65.107 L32.181,67.274 L31.098,70.524 L33.806,68.357 L36.515,70.524 L35.431,67.274 L38.14,65.107 L34.89,65.107 L33.806,61.857
+   text x=42.52 y=69.965 13 - tl=25.493 "icon"
+```
+
+`p02`, source:
+
+```
+participant A
+participant B
+A -> B : x<&star>x
+```
+
+```
+   canvas 92 x 138
+   text x=28.473 y=69.965 13 - tl=- "x"
+   path fill=#000000 M40.683,61.857 L39.6,65.107 L36.35,65.107 L39.058,67.274 L37.975,70.524 L40.683,68.357 L43.392,70.524 L42.308,67.274 L45.017,65.107 L41.767,65.107 L40.683,61.857
+   text x=46.017 y=69.965 13 - tl=- "x"
+```
+
+`p03`, source:
+
+```
+participant A
+participant B
+A -> B : **<&star> icon**
+```
+
+```
+   canvas 109 x 138
+   path fill=#000000 M33.806,61.857 L32.723,65.107 L29.473,65.107 L32.181,67.274 L31.098,70.524 L33.806,68.357 L36.515,70.524 L35.431,67.274 L38.14,65.107 L34.89,65.107 L33.806,61.857
+   text x=42.52 y=69.965 13 B tl=27.118 "icon"
+```
+
+`p33`, source:
+
+```
+participant A
+participant B
+A -> B : <i><&star> icon</i>
+```
+
+```
+   canvas 106 x 138
+   path fill=#000000 M33.806,61.857 L32.723,65.107 L29.473,65.107 L32.181,67.274 L31.098,70.524 L33.806,68.357 L36.515,70.524 L35.431,67.274 L38.14,65.107 L34.89,65.107 L33.806,61.857
+   text x=42.52 y=69.965 13 I tl=24.089 "icon"
+```
+
+`p15`, source:
+
+```
+skinparam arrowFontSize 20
+participant A
+participant B
+A -> B : <&star> icon
+```
+
+```
+   canvas 127 x 148
+   path fill=#000000 M36.14,64.975 L34.473,69.975 L29.473,69.975 L33.64,73.308 L31.973,78.308 L36.14,74.975 L40.306,78.308 L38.64,73.308 L42.806,69.975 L37.806,69.975 L36.14,64.975
+   text x=49.006 y=77.448 20 - tl=39.22 "icon"
+```
+
+`p04`, source:
+
+```
+participant A
+participant B
+A -> B : <size:24><&star> icon</size>
+```
+
+```
+   canvas 139 x 153
+   path fill=#000000 M37.473,66.756 L35.473,72.756 L29.473,72.756 L34.473,76.756 L32.473,82.756 L37.473,78.756 L42.473,82.756 L40.473,76.756 L45.473,72.756 L39.473,72.756 L37.473,66.756
+   text x=52.713 y=81.724 24 - tl=47.064 "icon"
+```
+
+`p12`, source:
+
+```
+participant A
+participant B
+A -> B : <&star>
+```
+
+```
+   canvas 78 x 129
+   path fill=#000000 M33.806,56.068 L32.723,59.318 L29.473,59.318 L32.181,61.485 L31.098,64.735 L33.806,62.568 L36.515,64.735 L35.431,61.485 L38.14,59.318 L34.89,59.318 L33.806,56.068
+```
+
+`p22`, source:
+
+```
+participant A
+participant B
+A -> B : <&star><size:24><&star></size>
+```
+
+```
+   canvas 96 x 139
+   path fill=#000000 M33.806,66.151 L32.723,69.401 L29.473,69.401 L32.181,71.568 L31.098,74.818 L33.806,72.651 L36.515,74.818 L35.431,71.568 L38.14,69.401 L34.89,69.401 L33.806,66.151
+   path fill=#000000 M48.14,56.068 L46.14,62.068 L40.14,62.068 L45.14,66.068 L43.14,72.068 L48.14,68.068 L53.14,72.068 L51.14,66.068 L56.14,62.068 L50.14,62.068 L48.14,56.068
+```
+
+`p16`, source:
+
+```
+participant A
+participant B
+A -> B : <&star> icon\n<&star> two
+```
+
+```
+   canvas 107 x 156
+   path fill=#000000 M33.806,61.857 L32.723,65.107 L29.473,65.107 L32.181,67.274 L31.098,70.524 L33.806,68.357 L36.515,70.524 L35.431,67.274 L38.14,65.107 L34.89,65.107 L33.806,61.857
+   text x=42.52 y=69.965 13 - tl=25.493 "icon"
+   path fill=#000000 M33.806,79.563 L32.723,82.813 L29.473,82.813 L32.181,84.98 L31.098,88.23 L33.806,86.063 L36.515,88.23 L35.431,84.98 L38.14,82.813 L34.89,82.813 L33.806,79.563
+   text x=42.52 y=87.671 13 - tl=22.776 "two"
+```
+
+`p27`, source:
+
+```
+participant A
+participant B
+A -> B : x\n<&star>\ny
+```
+
+```
+   canvas 78 x 165
+   text x=28.473 y=69.965 13 - tl=- "x"
+   path fill=#000000 M33.806,73.774 L32.723,77.024 L29.473,77.024 L32.181,79.191 L31.098,82.441 L33.806,80.274 L36.515,82.441 L35.431,79.191 L38.14,77.024 L34.89,77.024 L33.806,73.774
+   text x=28.473 y=96.338 13 - tl=- "y"
+```
+
+`p20`, source:
+
+```
+participant A
+participant B
+autonumber
+A -> B : <&star> icon
+```
+
+```
+   canvas 119 x 138
+   text x=28.473 y=69.965 13 B tl=- "1"
+   path fill=#000000 M45.649,61.857 L44.565,65.107 L41.315,65.107 L44.024,67.274 L42.94,70.524 L45.649,68.357 L48.357,70.524 L47.274,67.274 L49.982,65.107 L46.732,65.107 L45.649,61.857
+   text x=54.362 y=69.965 13 - tl=25.493 "icon"
+```
+
+`p29`, source:
+
+```
+participant A
+participant B
+autonumber
+A -> B : <&star> icon\nsecond
+```
+
+```
+   canvas 123 x 156
+   text x=28.473 y=78.818 13 B tl=- "1"
+   path fill=#000000 M45.649,61.857 L44.565,65.107 L41.315,65.107 L44.024,67.274 L42.94,70.524 L45.649,68.357 L48.357,70.524 L47.274,67.274 L49.982,65.107 L46.732,65.107 L45.649,61.857
+   text x=54.362 y=69.965 13 - tl=25.493 "icon"
+   text x=40.315 y=87.671 13 - tl=43.693 "second"
+```
+
+`p30`, source:
+
+```
+participant A
+participant B
+A -> B : <&star> <&star>
+```
+
+```
+   canvas 92 x 138
+   path fill=#000000 M33.806,61.857 L32.723,65.107 L29.473,65.107 L32.181,67.274 L31.098,70.524 L33.806,68.357 L36.515,70.524 L35.431,67.274 L38.14,65.107 L34.89,65.107 L33.806,61.857
+   text x=39.14 y=69.965 13 - tl=- "<NBSP>"
+   path fill=#000000 M47.853,61.857 L46.77,65.107 L43.52,65.107 L46.228,67.274 L45.145,70.524 L47.853,68.357 L50.561,70.524 L49.478,67.274 L52.186,65.107 L48.936,65.107 L47.853,61.857
+```
+
+`p13`, source:
+
+```
+participant A
+participant B
+A -> B : <&arrow-circle-bottom> <&aperture>
+```
+
+```
+   canvas 92 x 138
+   path fill=#000000 M33.806,61.857 C31.412,61.857 29.473,63.796 29.473,66.191 C29.473,68.585 31.412,70.524 33.806,70.524 C36.2,70.524 38.14,68.585 38.14,66.191 C38.14,63.796 36.2,61.857 33.806,61.857 M32.723,62.941 L34.89,62.941 L34.89,66.191 L37.056,66.191 L33.806,69.441 L30.556,66.191 L32.723,66.191 L32.723,62.941
+   text x=39.14 y=69.965 13 - tl=- "<NBSP>"
+   path fill=#000000 M47.853,61.857 C47.105,61.857 46.401,62.063 45.784,62.399 L49.272,64.934 L50.085,62.496 C49.435,62.106 48.665,61.857 47.853,61.857 M44.874,63.081 C44.05,63.872 43.52,64.966 43.52,66.201 C43.52,66.472 43.541,66.721 43.585,66.981 L46.932,64.576 L44.863,63.081 M50.973,63.222 L49.651,67.285 L52.024,67.285 C52.11,66.938 52.197,66.581 52.197,66.201 C52.197,65.042 51.72,64.002 50.973,63.222 M45.86,66.711 L43.964,68.065 C44.56,69.289 45.697,70.221 47.084,70.47 L45.86,66.711 M47.55,68.368 L48.232,70.502 C49.673,70.372 50.897,69.549 51.58,68.368 L47.55,68.368
+```
+
+`p10`, source:
+
+```
+participant A
+participant B
+A -> B : <&account-login> icon
+```
+
+```
+   canvas 107 x 138
+   path fill=#000000 M32.723,61.857 L32.723,62.941 L37.056,62.941 L37.056,68.357 L32.723,68.357 L32.723,69.441 L38.14,69.441 L38.14,61.857 L32.723,61.857 M33.806,64.024 L33.806,65.107 L29.473,65.107 L29.473,66.191 L33.806,66.191 L33.806,67.274 L35.973,65.649 L33.806,64.024
+   text x=42.52 y=69.965 13 - tl=25.493 "icon"
+```
+
+`p32`, source:
+
+```
+participant A
+participant B
+A -> B : <&badge> icon
+```
+
+```
+   canvas 107 x 138
+   path fill=#000000 M33.806,61.857 C32.615,61.857 31.64,62.832 31.64,64.024 C31.64,65.216 32.615,66.191 33.806,66.191 C34.998,66.191 35.973,65.216 35.973,64.024 C35.973,62.832 34.998,61.857 33.806,61.857 M32.723,67.068 L32.723,70.524 L33.806,69.441 L34.89,70.524 L34.89,67.068 C34.554,67.187 34.185,67.274 33.806,67.274 C33.427,67.274 33.059,67.187 32.723,67.068
+   text x=42.52 y=69.965 13 - tl=25.493 "icon"
+```
+
+`p18`, source:
+
+```
+participant A
+participant B
+A -> B : <&beaker> icon
+```
+
+```
+   canvas 107 x 138
+   path fill=#000000 M30.925,61.857 A0.542,0.542 0 0 0 31.098,62.941 L31.64,62.941 L31.64,64.468 C31.542,64.652 30.34,66.971 29.841,67.816 C29.668,68.097 29.473,68.476 29.473,68.964 C29.473,69.386 29.635,69.798 29.917,70.08 C30.199,70.361 30.61,70.524 31.033,70.524 L36.59,70.524 C37.002,70.524 37.392,70.351 37.674,70.08 L37.706,70.08 C37.988,69.798 38.15,69.386 38.15,68.964 C38.15,68.476 37.945,68.097 37.782,67.816 C37.284,66.971 36.081,64.652 35.984,64.468 L35.984,62.941 L36.525,62.941 A0.542,0.542 0 1 0 36.525,61.857 L31.109,61.857 A0.542,0.542 0 0 0 31.011,61.857 A0.542,0.542 0 0 0 30.946,61.857 M32.723,62.941 L34.89,62.941 L34.89,64.706 L34.955,64.804 C35.637,66.136 35.637,66.136 36.244,67.274 L31.369,67.274 C31.975,66.136 32.658,64.804 32.658,64.804 L32.723,64.706 L32.723,62.941
+   text x=42.52 y=69.965 13 - tl=25.493 "icon"
+```
+
+`p11`, source:
+
+```
+participant A
+participant B
+A -> B : <&nosuchicon> icon
+```
+
+```
+   canvas 96 x 138
+   text x=31.853 y=69.965 13 - tl=25.493 "icon"
+```
+
+`p24`, source:
+
+```
+participant A
+participant B
+A -> B : <&Star> icon
+```
+
+```
+   canvas 96 x 138
+   text x=31.853 y=69.965 13 - tl=25.493 "icon"
+```
+
+`p19`, source:
+
+```
+participant A
+participant B
+A -> B : <&nosuchicon>
+```
+
+```
+   canvas 77 x 138
+   text x=28.473 y=69.965 13 - tl=- "<NBSP>"
+```
+
+`p25`, source:
+
+```
+participant A
+participant B
+A -> A : <&star> icon
+```
+
+```
+   canvas 97 x 151
+   path fill=#000000 M33.806,61.857 L32.723,65.107 L29.473,65.107 L32.181,67.274 L31.098,70.524 L33.806,68.357 L36.515,70.524 L35.431,67.274 L38.14,65.107 L34.89,65.107 L33.806,61.857
+   text x=42.52 y=69.965 13 - tl=25.493 "icon"
+```
+
+`p26`, source:
+
+```
+participant A
+participant B
+A -> B : m
+return <&star> icon
+```
+
+```
+   canvas 107 x 170
+   text x=28.473 y=69.965 13 - tl=- "m"
+   path fill=#000000 M43.806,93.563 L42.723,96.813 L39.473,96.813 L42.181,98.98 L41.098,102.23 L43.806,100.063 L46.515,102.23 L45.431,98.98 L48.14,96.813 L44.89,96.813 L43.806,93.563
+   text x=52.52 y=101.671 13 - tl=25.493 "icon"
+```
+
+`p34`, source:
+
+```
+skinparam arrowFontColor #FF0000
+participant A
+participant B
+A -> B : <&star> icon
+```
+
+```
+   canvas 107 x 138
+   path fill=#ff0000 M33.806,61.857 L32.723,65.107 L29.473,65.107 L32.181,67.274 L31.098,70.524 L33.806,68.357 L36.515,70.524 L35.431,67.274 L38.14,65.107 L34.89,65.107 L33.806,61.857
+   text x=42.52 y=69.965 13 - tl=25.493 "icon"
+```
+
+`p09`, source:
+
+```
+participant A
+participant B
+note left of A : <&star> icon
+```
+
+```
+   canvas 136 x 144
+   path fill=#000000 M26.333,67.857 L25.25,71.107 L22,71.107 L24.708,73.274 L23.625,76.524 L26.333,74.357 L29.042,76.524 L27.958,73.274 L30.667,71.107 L27.417,71.107 L26.333,67.857
+   text x=35.047 y=75.965 13 - tl=25.493 "icon"
+```
+
+`p23`, source:
+
+```
+participant A
+participant B
+note over A : <&star>
+```
+
+```
+   canvas 86 x 135
+   path fill=#000000 M26.333,62.068 L25.25,65.318 L22,65.318 L24.708,67.485 L23.625,70.735 L26.333,68.568 L29.042,70.735 L27.958,67.485 L30.667,65.318 L27.417,65.318 L26.333,62.068
+```
+
+`p28`, source:
+
+```
+participant A
+participant B
+note over A
+x
+<&star>
+y
+end note
+```
+
+```
+   canvas 86 x 171
+   text x=21 y=75.965 13 - tl=- "x"
+   path fill=#000000 M26.333,79.774 L25.25,83.024 L22,83.024 L24.708,85.191 L23.625,88.441 L26.333,86.274 L29.042,88.441 L27.958,85.191 L30.667,83.024 L27.417,83.024 L26.333,79.774
+   text x=21 y=102.338 13 - tl=- "y"
+```
+
+`p31`, source:
+
+```
+participant A
+participant B
+note left of A : <&star> icon\n**bold** <&star>
+```
+
+```
+   canvas 139 x 162
+   path fill=#000000 M26.333,67.857 L25.25,71.107 L22,71.107 L24.708,73.274 L23.625,76.524 L26.333,74.357 L29.042,76.524 L27.958,73.274 L30.667,71.107 L27.417,71.107 L26.333,67.857
+   text x=35.047 y=75.965 13 - tl=25.493 "icon"
+   text x=21 y=93.671 13 B tl=28.834 "bold"
+   text x=49.834 y=93.671 13 - tl=- "<NBSP>"
+   path fill=#000000 M58.547,85.563 L57.464,88.813 L54.214,88.813 L56.922,90.98 L55.839,94.23 L58.547,92.063 L61.256,94.23 L60.172,90.98 L62.881,88.813 L59.631,88.813 L58.547,85.563
+```
+
+`p35`, source:
+
+```
+skinparam noteFontColor #0000FF
+participant A
+participant B
+note over A : <&star> icon
+```
+
+```
+   canvas 100 x 144
+   path fill=#0000ff M26.333,67.857 L25.25,71.107 L22,71.107 L24.708,73.274 L23.625,76.524 L26.333,74.357 L29.042,76.524 L27.958,73.274 L30.667,71.107 L27.417,71.107 L26.333,67.857
+   text x=35.047 y=75.965 13 - tl=25.493 "icon"
+```
+
 ## Where burl differs
 
 With CR-1+2 (lane-puml-creoledraw, on `38b1686e`, after creolegap):
@@ -2202,6 +2690,8 @@ With CR-1+2 (lane-puml-creoledraw, on `38b1686e`, after creolegap):
 | `\n` in a label, plain | lines as S5 | drawn, matching (T4 `L-nl`) | unchanged |
 | bold italic | its own face (S3) | refused, "creole bold italic in a label" | refused until measured |
 | bullets, numbered lists, rules | as G2 | refused; a bullet line in a label is "a creole bullet in a label" | outside C4's subset |
+| `<&name>` in a label (a message, self-message or return) or a note | drawn as S13 | **drawn as 1.2026.8 draws it** (lane-puml-openiconic, `render/icon.cr`, `render/openiconic.cr`; `spec/render_icon_spec.cr` against T13). Refused by name: a line of icons alone in a numbered label; in PNG and PDF, an icon with an arc | done for labels and notes |
+| `<&name>` anywhere else, or with a colour or a scale | drawn as S13 | refused, "an OpenIconic icon in a group label" (title, header, footer, caption, participant name, box title, group and else labels, divider), "an OpenIconic icon with a colour or a scale in a label" | refused until a population needs it |
 
 **Text art** keeps refusing every creole form. Its oracle is 1.2026.3,
 whose text art draws `//W//` as written (09's creolegap transcript), and

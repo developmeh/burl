@@ -176,6 +176,25 @@ module PlantUML::Render
       end
     end
 
+    # An OpenIconic icon's path (`OpenIconic.prim`), drawn as any path is.
+    # PNG and PDF do not draw an arc, so they refuse an icon with one by
+    # its name: 21 of the jar's 223 icons.
+    class Icon < Path
+      getter name : String
+
+      def initialize(@name, segments : Array(Segment), paint : Paint)
+        super(segments, paint)
+      end
+
+      def arc? : Bool
+        segments.any?(&.op.==('A'))
+      end
+
+      def refusal : String
+        "the OpenIconic icon <&#{name}>, whose path has an arc"
+      end
+    end
+
     # A run of text at `x` and its baseline `y`, spread to `width` (SVG's
     # `textLength` with `lengthAdjust="spacing"`), or at its natural width
     # when `width` is nil (the refusal picture's). `weight` and `style`

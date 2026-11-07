@@ -150,6 +150,10 @@ module PlantUML::Render
     end
 
     def self.text(l : Prims, t : TextRun, bold : Bool = t.bold, *, fill : DL::Colour | String = "#000000", decoration : String? = nil) : Nil
+      if name = t.icon
+        l << OpenIconic.prim(name, t.x, t.y, t.size, fill)
+        return
+      end
       l << DL::Text.new(t.text, t.x, t.y, t.size, t.width, weight: bold ? 700 : nil, style: t.italic ? "italic" : nil, decoration: decoration, fill: fill)
     end
 

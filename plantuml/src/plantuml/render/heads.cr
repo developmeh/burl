@@ -199,11 +199,11 @@ module PlantUML::Render
 
       # Its largest ascent and descent over its pieces' sizes (11 S5).
       def ascent(m : TextMeasure) : Float64
-        pieces.max_of { |p| m.ascent(p.size) }
+        Creole.ascent(m, pieces)
       end
 
       def descent(m : TextMeasure) : Float64
-        pieces.max_of { |p| m.descent(p.size) }
+        Creole.descent(m, pieces)
       end
 
       def height(m : TextMeasure) : Float64

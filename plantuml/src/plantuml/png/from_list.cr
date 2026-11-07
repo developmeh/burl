@@ -81,6 +81,7 @@ module PlantUML::PNG
         return
       end
       raise NotDrawn.new("a dashed #{p.class.name.split("::").last.downcase}") if dash && stroke
+      raise NotDrawn.new(p.refusal) if p.is_a?(DL::Icon) && p.arc?
       subpaths = case p
                  when DL::Rect    then [{rect(p), true}]
                  when DL::Poly    then [{p.points.map { |(x, y)| pt(x, y) }, p.closed?}]

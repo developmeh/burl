@@ -6,9 +6,12 @@ module PlantUML::Render
   # its pieces, each one style. What the subset does not hold stays
   # refused by the names `DiagramChecks` gives it, and two forms it does
   # not draw yet are refused by their own: bold italic, whose face is
-  # unmeasured (11 S3), and a bullet line (11 G2).
+  # unmeasured (11 S3), and a bullet line (11 G2). An OpenIconic icon,
+  # `<&name>`, is a piece of its own in a label and a note (11 S13).
   module Creole
-    record Piece, text : String, bold : Bool = false, italic : Bool = false, size : Float64 = 13.0
+    # One run of one style, or with `icon` an icon, whose `text` is then
+    # the markup that named it.
+    record Piece, text : String, bold : Bool = false, italic : Bool = false, size : Float64 = 13.0, icon : String? = nil
 
     # 11 G2, 5 and 6 (`CreoleStripeSimpleParser.java:69-70`): a line that
     # is a bullet before any run is read. `**open` with no close is one.
@@ -40,8 +43,9 @@ module PlantUML::Render
     # A place that is `bold` throughout (a box title) reads every run bold.
     # What is left in a run's text once the markup is read is refused when
     # `escape` says so: `DiagramChecks.creole?` everywhere but a box title,
-    # whose text is markup by a narrower rule (`box_title_creole?`).
-    def self.pieces(line : String, size : Float64, place : String, at : Int32, headings : Bool = false, bold : Bool = false,
+    # whose text is markup by a narrower rule (`box_title_creole?`). Only
+    # a place that passes `icons` draws an icon.
+    def self.pieces(line : String, size : Float64, place : String, at : Int32, headings : Bool = false, bold : Bool = false, icons : Bool = false,
                     escape : String -> Bool = ->(t : String) { DiagramChecks.creole?(t.gsub(LONE_BRACKET, "")) }) : Array(Piece)
       raise Refused.new("a creole bullet in a #{place}", at) if BULLET.matches?(line) || BULLET_HEADER.matches?(line)
       plain = bold
@@ -73,6 +77,16 @@ module PlantUML::Render
       # p6, 1.2026.8, 2026-10-16).
       acc = [] of Piece
       read(text, bold, italic, base, acc)
+      # An icon with a colour or a scale, or in any place but a label or a
+      # note, is unmeasured. An unknown name draws nothing and takes no
+      # room, and the jar's names are case-sensitive: `<&Star>` is unknown
+      # (T13, `p11` and `p24`).
+      acc.reject! do |p|
+        next false unless name = p.icon
+        raise Refused.new("an OpenIconic icon in a #{place}", at) unless icons
+        raise Refused.new("an OpenIconic icon with a colour or a scale in a #{place}", at) unless p.text == "<&#{name}>"
+        !OpenIconic.known?(name)
+      end
       # A line with nothing to draw is one blank in its font: `= ` draws an
       # 18-point bold U+00A0 (1.2026.8, 2026-10-16).
       acc << Piece.new(" ", bold, italic, base) if acc.empty?
@@ -87,6 +101,7 @@ module PlantUML::Render
       end
       acc.each do |p|
         raise Refused.new("creole bold italic in a #{place}", at) if p.bold && p.italic
+        next if p.icon
         raise Refused.new("creole or an escape in a #{place}", at) if escape.call(p.text)
         # `%autonumber%` is replaced by the number (`two [%autonumber%]`
         # under `autonumber 7` draws `two [7]`; corpus c0616, 1.2026.8),
@@ -98,7 +113,33 @@ module PlantUML::Render
 
     # A piece's width in its own size and style.
     def self.width(m : TextMeasure, p : Piece) : Float64
+      return OpenIconic.width(p.size) if p.icon
       m.width(p.text, p.size, bold: p.bold, italic: p.italic)
+    end
+
+    # How far a line reaches above the baseline its text sits on, and
+    # below it (11 S5). Every text run's bottom is on one zero, its
+    # descent below its baseline, and an icon reaches `OpenIconic.top`
+    # above that zero. A line of icons alone has no text, so its bottom is
+    # its lowest icon's, `lift` above the zero, and its descent is
+    # negative: `A -> B : <&star>` is 8.667 tall at 13 points (T13).
+    def self.ascent(m : TextMeasure, pieces : Array(Piece)) : Float64
+      icon = pieces.max_of { |p| p.icon ? OpenIconic.top(p.size) : 0.0 }
+      return icon if text_less?(pieces)
+      {pieces.max_of { |p| p.icon ? 0.0 : m.ascent(p.size) }, icon - descent(m, pieces)}.max
+    end
+
+    def self.descent(m : TextMeasure, pieces : Array(Piece)) : Float64
+      return -lift(pieces) if text_less?(pieces)
+      pieces.max_of { |p| p.icon ? 0.0 : m.descent(p.size) }
+    end
+
+    def self.text_less?(pieces : Array(Piece)) : Bool
+      pieces.all?(&.icon)
+    end
+
+    private def self.lift(pieces : Array(Piece)) : Float64
+      text_less?(pieces) ? pieces.min_of { |p| OpenIconic.lift(p.size) } : 0.0
     end
 
     # A piece as drawn, and how far right of where it is sized from: its
@@ -119,7 +160,13 @@ module PlantUML::Render
     # last one's whole width ended, drawn without its blanks at either end
     # (`trimmed`), and a smaller piece sits on the line's descent.
     def self.runs(pieces : Array(Piece), x : Float64, baseline : Float64, below : Float64, m : TextMeasure) : Array(TextRun)
+      zero = baseline + below + lift(pieces)
       pieces.map do |p|
+        if name = p.icon
+          run = TextRun.new("", x, zero - OpenIconic.top(p.size), width(m, p), p.size, icon: name)
+          x += width(m, p)
+          next run
+        end
         drawn, dx = trimmed(m, p)
         run = TextRun.new(drawn, x + dx, baseline + below - m.descent(p.size), width(m, p.copy_with(text: drawn)), p.size, bold: p.bold, italic: p.italic)
         x += width(m, p)
@@ -144,12 +191,12 @@ module PlantUML::Render
     # Whether `line` holds anything but plain text: then it is drawn as
     # pieces rather than as written.
     def self.markup?(line : String) : Bool
-      line.includes?("**") || line.includes?("//") || line.matches?(/<\/?(?:b|i|size)\b/i)
+      line.includes?("**") || line.includes?("//") || line.matches?(/<\/?(?:b|i|size)\b/i) || line.matches?(OpenIconic::PATTERN)
     end
 
     # `StripeSimple.modifyStripe`: at each position the first command
-    # that matches, in `CommandCreoleBuilder`'s order (bold, italic, then
-    # size), consumes its text, which is read again with its style.
+    # that matches, in `CommandCreoleBuilder`'s order (bold, italic, size,
+    # then an icon), consumes its text, which is read again with its style.
     private def self.read(s : String, bold : Bool, italic : Bool, size : Float64, acc : Array(Piece)) : Nil
       plain = String::Builder.new
       flush = -> {
@@ -171,6 +218,10 @@ module PlantUML::Render
           flush.call
           read(sz[0], bold, italic, sz[2], acc)
           i += sz[1]
+        elsif (ic = OpenIconic::PATTERN.match(s, i)) && ic.begin == i
+          flush.call
+          acc << Piece.new(ic[0], bold, italic, size, icon: ic[2])
+          i += ic[0].size
         else
           plain << s[i]
           i += 1
