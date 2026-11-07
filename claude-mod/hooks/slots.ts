@@ -37,10 +37,10 @@ export async function slotsDirOf($: EngineInterface, home: string): Promise<stri
 }
 
 export type Holder = {
-  // The lock file's name: `check`, `check2`, `slot4`.
+  // The lock file's name: `check`, `check2`, `boxcheck1`, `slot4`.
   lock: string
   pid: number
-  // `check` in a check lock; `build` or `check` in a slot.
+  // `check` in a check or box check lock; `build` or `check` in a slot.
   kind: string
   dir: string
   // When the holder won the lock, in epoch ms.
@@ -59,7 +59,8 @@ export type Holder = {
 }
 
 export type SlotReading = {
-  // The check locks with a line, in order: `check`, then `check2`.
+  // The check locks with a line, in order: `check`, `check2`, then the box
+  // check locks, `boxcheck1` first.
   checks: Holder[]
   // Every slot file, `slot1` first; `holder` is null for an empty one.
   slots: { lock: string; holder: Holder | null }[]
@@ -87,13 +88,19 @@ function splitStart(rest: string): { command: string; start: string | null } {
   return match === null ? { command: rest, start: null } : { command: match[1], start: match[2] }
 }
 
+// A box check is a whole check whose every derivation builds on the build
+// box (plan 281, BUILDBOX). It holds one `boxcheck<n>` lock and no slot
+// here, and writes the same line as a `check` lock.
+const isBoxCheck = (lock: string) => lock.startsWith('boxcheck')
+const isCheckLock = (lock: string) => lock.startsWith('check') || isBoxCheck(lock)
+
 // One lock file's line, or null for an empty file or one it cannot read.
 export function parseLine(
   lock: string,
   text: string | null,
 ): Omit<Holder, 'isLive' | 'ancestors' | 'seatAncestors'> | null {
   const line = text?.split('\n')[0] ?? ''
-  if (lock.startsWith('check')) {
+  if (isCheckLock(lock)) {
     const match = CHECK_LINE.exec(line)
     if (match === null) return null
     const since = Date.parse(match[3])
@@ -111,7 +118,8 @@ export function parseLine(
     : { lock, pid: Number(match[1]), kind: match[2], dir: match[3], since, ...splitStart(match[5]) }
 }
 
-const lockOrder = (name: string) => Number(/\d+$/.exec(name)?.[0] ?? 1)
+// Box check locks sort after the local ones, so `check` stays first.
+const lockOrder = (name: string) => (isBoxCheck(name) ? 1000 : 0) + Number(/\d+$/.exec(name)?.[0] ?? 1)
 
 // How far up the parent chain a holder is followed. A seat's check is two
 // hops below its claude process (measured, above); the bound keeps a chain
@@ -192,7 +200,7 @@ export async function readSlots(
   const checks: Holder[] = []
   const slots: SlotReading['slots'] = []
   const unreadable: string[] = []
-  const sorted = names.filter(name => /^(check\d*|slot\d+)$/.test(name)).sort((a, b) => lockOrder(a) - lockOrder(b))
+  const sorted = names.filter(name => /^(check\d*|boxcheck\d+|slot\d+)$/.test(name)).sort((a, b) => lockOrder(a) - lockOrder(b))
   for (const lock of sorted) {
     const text = await io.read(`${dir}/${lock}`)
     const line = parseLine(lock, text)
@@ -206,7 +214,7 @@ export async function readSlots(
     const isLive = line !== null && lineage !== null && (await isWriter(io, line))
     const holder =
       line === null ? null : { ...line, isLive, ...(isLive && lineage !== null ? lineage : { ancestors: [], seatAncestors: [] }) }
-    if (lock.startsWith('check')) {
+    if (isCheckLock(lock)) {
       if (holder !== null) checks.push(holder)
     } else {
       slots.push({ lock, holder })
@@ -242,8 +250,10 @@ export function ownerOf(holder: Holder, seats: readonly SeatPlace[], home: strin
   return holding[0]?.pid ?? null
 }
 
-// The slot a check holder's build runs in, once it has won one.
+// The slot a check holder's build runs in, once it has won one. A box check
+// never takes a slot here, so its own lock is where it runs.
 export function slotOf(reading: SlotReading, check: Holder): string | null {
+  if (isBoxCheck(check.lock)) return check.lock
   return reading.slots.find(slot => slot.holder?.pid === check.pid)?.lock ?? null
 }
 
