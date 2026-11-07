@@ -90,6 +90,26 @@ describe('readSlots', () => {
     expect(reading?.checks[0]?.isLive).toBe(false)
   })
 
+  // A box check (plan 281, BUILDBOX) holds a boxcheck lock and no slot, and
+  // writes the line a check lock does.
+  test('reads a box check lock as a check, after the local ones, running in its own lock', async () => {
+    const reading = await read({
+      [`${DIR}/boxcheck2`]: CHECK.replace('3330001', '3330002'),
+      [`${DIR}/boxcheck1`]: '',
+      [`${DIR}/check`]: CHECK,
+      [`${DIR}/slot4`]: SLOT,
+      [`/proc/3330001/cmdline`]: WRAPPER,
+      [`/proc/3330002/cmdline`]: WRAPPER,
+    })
+
+    expect(reading?.checks.map(check => [check.lock, check.pid, check.isLive])).toEqual([
+      ['check', 3330001, true],
+      ['boxcheck2', 3330002, true],
+    ])
+    expect(reading?.slots.map(slot => slot.lock)).toEqual(['slot4'])
+    expect(slotOf(reading!, reading!.checks[1]!)).toBe('boxcheck2')
+  })
+
   test('orders slots by number, so slot10 follows slot9', async () => {
     const files = Object.fromEntries([10, 2, 9, 1].map(n => [`${DIR}/slot${n}`, '']))
 
@@ -144,6 +164,15 @@ describe('ownSlot', () => {
       since: Date.parse('2026-10-30T10:15:41-04:00'),
       command: 'just check',
     })
+  })
+
+  test('names a box check by its own lock', async () => {
+    const reading = await read({
+      [`${DIR}/boxcheck1`]: `check 5 in ${LANE} at 2026-10-30T10:15:41-04:00: just check`,
+      '/proc/5/cmdline': WRAPPER,
+    })
+
+    expect(ownSlot(reading, 1, SEAT, HOME)).toMatchObject({ label: 'full check', lock: 'boxcheck1' })
   })
 
   test('names a build when no check runs there', async () => {
