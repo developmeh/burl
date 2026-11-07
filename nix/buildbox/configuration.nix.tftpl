@@ -1,0 +1,40 @@
+# The remote builder's NixOS configuration, rendered by main.tf into the
+# instance's user data. amazon-init copies it to
+# /etc/nixos/configuration.nix and switches to it on every boot. The
+# `###` line below sets the root channel it builds from, pinned to one
+# point release, so every boot rebuilds the same system.
+### ${channel}
+{ modulesPath, ... }:
+{
+  imports = [ "$${modulesPath}/virtualisation/amazon-image.nix" ];
+
+  system.stateVersion = "${state_version}";
+
+  # This machine's nix-daemon logs in as nixbuilder. Being trusted lets it
+  # send store paths without signatures.
+  users.users.nixbuilder = {
+    isNormalUser = true;
+    openssh.authorizedKeys.keys = [ "${builder_public_key}" ];
+  };
+
+  nix.settings = {
+    experimental-features = [ "nix-command" "flakes" ];
+    trusted-users = [ "root" "nixbuilder" ];
+    min-free = ${min_free_bytes};
+    max-free = ${max_free_bytes};
+    extra-substituters = [ "https://ninjapanzer-cache.cachix.org" ];
+    extra-trusted-public-keys = [
+      "ninjapanzer-cache.cachix.org-1:sPCdflcdjPe+rwBsCzY+JqlxIewhH9ktgAeYlbypj2w="
+    ];
+  };
+
+  # min-free only acts during a build. The weekly collection bounds the
+  # disk between builds too.
+  nix.gc = {
+    automatic = true;
+    dates = "weekly";
+    options = "--delete-older-than 7d";
+  };
+
+  services.openssh.settings.PasswordAuthentication = false;
+}

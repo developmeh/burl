@@ -1,0 +1,9 @@
+# tofu's provider cache, and the state, which names every resource and is
+# kept only on the machine that applied it.
+.terraform/
+terraform.tfstate
+terraform.tfstate.backup
+.terraform.tfstate.lock.info
+# budget_email lives here.
+terraform.tfvars
+*.auto.tfvars

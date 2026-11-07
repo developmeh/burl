@@ -1997,3 +1997,10 @@ unreachable:
     set -uo pipefail
     cd "{{ justfile_directory() }}"
     bash nix/arch/unreachable-check.sh "$PWD"
+
+# The remote nix builder on AWS (plan 281, BUILDBOX): `just box up`,
+# `down`, `status`, `plan` or `builder-line`. nix/buildbox/box.sh says
+# what each does. `up` and `down` apply, which costs money, and refuse
+# outside the main checkout, because the state lives in it.
+box action:
+    nix develop "{{ justfile_directory() }}#buildbox" -c bash "{{ justfile_directory() }}/nix/buildbox/box.sh" {{ action }}
