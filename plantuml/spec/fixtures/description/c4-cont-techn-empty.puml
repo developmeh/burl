@@ -1,0 +1,7 @@
+@startuml
+!include <C4/C4_Container>
+Container(a, "A", "", "Description only")
+Container_Ext(b, "B", "Go, gRPC, a quite long technology list that should wrap at some point", "External with a description")
+Rel(a, b, "Label only", "")
+Rel(b, a, "", "techn only")
+@enduml

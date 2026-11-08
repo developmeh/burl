@@ -101,10 +101,11 @@ module PlantUML::Description
 
     def initialize(link : Link, style : Style, @m : Render::TextMeasure)
       @lines = [] of Array(Render::Creole::Piece)
+      EntityImage.check_separators(link.label, PLACE, link.line_number)
       link.label.split("\\n").each do |l|
         raise Render::Refused.new("an empty line in a link's label", link.line_number) if l.empty?
-        pieces = Render::Creole.pieces(l, style.arrow_size, PLACE, link.line_number)
         EntityImage.check_marks(l, PLACE, link.line_number)
+        pieces = Render::Creole.pieces(l, style.arrow_size, PLACE, link.line_number, escape: EntityImage::ESCAPE)
         @lines.concat(EntityImage.wrap(pieces, style.wrap_width, link.line_number, @m, PLACE))
       end
       @width = @lines.max_of { |ps| line_width(ps) } + 2 * MARGIN

@@ -11,8 +11,9 @@ by lane-c4ctx for plan 1277's slice 3, against master `b647bc6d`.
 **Scope.** PlantUML draws C4's Context, Container, Component, Dynamic and
 Deployment views as description diagrams, laid out by Graphviz `dot`
 (plan 1277, NOTEs 1279 and 1280). This area specifies the smallest of
-them: `Person`, `System`, their `_Ext` kinds, and `Rel`, under
-`!include <C4/C4_Context>`. It covers how a source reaches the
+them: `Person`, `System`, `Container`, their `_Ext` kinds, and `Rel`
+with or without a technology, under `!include <C4/C4_Context>` or
+`<C4/C4_Container>` (plan 1277 slices 3 and 4). It covers how a source reaches the
 description grammar, what that grammar reads, the `.dot` text 1.2026.8
 hands to dot, how dot's answer becomes the page, and what is drawn.
 Everything else in a description diagram is refused by name (S11).
@@ -43,11 +44,14 @@ follows it, so its refusal names the direction (S11).
 ```
 G2  element       = "rectangle" , ws+ , '"' , label , '"' , ws+ ,
                     "<<" , stereotype , ">>" , ws+ , "as" , ws+ , alias ;
-    stereotype    = "person" | "system" | "external_person" | "external_system" ;
+    stereotype    = "person" | "system" | "external_person" | "external_system"
+                  | "container" | "external_container" ;
 ```
 `descdiagram/command/CommandCreateElementFull.java:81-110`. The form is
 what C4's `Person`, `System`, `Person_Ext` and `System_Ext` expand to
-(`stdlib/c4/c4_context.puml:170-180, 196-199`). The label holds `\n` as
+(`stdlib/c4/c4_context.puml:170-180, 196-199`). `Container` and `Container_Ext`
+write `<<container>>` and `<<external_container>>` (`stdlib/c4/c4_container.puml:40-43`),
+with their technology as a line `//<size:12>[techn]</size>//` after the name (T12). The label holds `\n` as
 two characters, written by the expansion.
 
 ```
@@ -120,9 +124,10 @@ each as a `<text>` (T9).
 **S5. Text is measured in 16.16 fixed point.** Each Noto Sans glyph's
 advance, `units × scale` with the scale of 10's text measure, is rounded
 to a multiple of 1/65536 px: up for a regular run, to the nearest for a
-bold or an italic one (the italic face's own advances). The page's three
-decimals cannot see the difference; the `.dot` text's sixth decimal of an
-inch can (T4).
+bold or an italic one (the italic face's own advances), a tie going up
+(Java's `Math.round`, not a tie to even). The rounded advances are summed
+in single precision (`float`). The page's three decimals cannot see the
+difference; the `.dot` text's sixth decimal of an inch can (T4, T13).
 
 **S6. Paints.** A rectangle's fill, border and text colors are its
 stereotype's `rectangle<<s>>` skinparams: `BackgroundColor`,
@@ -193,6 +198,32 @@ On the page:
 - text the measure cannot size, such as a tab, as a sequence page refuses
   it ("text the measure cannot size");
 - text art.
+
+**S12. Which text is markup.** A label's line is read as creole (11), and
+what is left in a run once its markup is read is refused as markup by the
+box title's rule (`DiagramChecks.box_title_creole?`, 11), not by the
+wider `DiagramChecks.creole?` a sequence label uses. So `C#`, `a|b`,
+`x^2`, `a > b`, `a < b`, `a\b`, `a_b_c`, `a~b`, a `#` or a `|` at a line's
+start, `a*b` and a named entity (`&amp;`, `&lt;`, `&nbsp;`, `&#x263A;`)
+are drawn as written, in an element's line and in a link's label (T12).
+The rule's markup stays refused, "creole or an escape in a description
+element" (or "in a link's label"): a decimal entity (`&#65;`), a
+`[[link]]`, `~~x~~`, `<<x>>`, `\\`, and a technology written `[x] in
+[y]`, which C4's `[techn]` line makes `[[x] in [y]]`. 1.2026.8 draws each
+of those (2026-11-08). A line's strike-through, rule or misplaced heading
+is checked before its runs are read, so it keeps its own name (S11).
+So is a line that is only `--`, `__`, `..` or `==`: 1.2026.8 draws `--`
+and `__` as a rule (T13).
+
+User text can escape the separators C4 writes around it. A `[[` with no
+`]]` after it opens a link that swallows the line breaks after it, so a
+technology `[beta] Java` (`//<size:12>[[beta] Java]</size>//`, then
+`\n\nDesc`) loses its description in 1.2026.8. A `~` before a line break,
+or before the `**` C4 puts around a Rel's label, escapes it. burl refuses
+each, "an unclosed [[ ahead of a line break" and "a ~ escaping a line
+break or C4's **". At a label's end, after its last line break, neither
+escapes anything, and `a [[b c` as a description and `[beta] HTTPS` as a
+Rel's technology are drawn (T13).
 
 ## Oracle transcripts
 
@@ -332,6 +363,55 @@ m)`: the second link's color is `#00000D` in the `.dot` text and
 `#00000d` in dot's SVG. A hub with three links, and five entities with
 six links, draw EQ too.
 
+### T12. Container, and a technology (`c4-cont-*`, `c4-ctx-rel-techn-wrap`)
+
+```
+@startuml
+!include <C4/C4_Container>
+Person(user, "User", "A user")
+Container(api, "API", "Crystal", "Serves the data")
+Rel(user, api, "Uses", "HTTPS")
+@enduml
+```
+
+Exit 0, `DESCRIPTION`, 142 by 375 (`c4-cont-min`). The expansion
+(`-preproc`):
+
+```
+rectangle "<$person>\n== User\n\nA user" <<person>> as user
+  rectangle "== API\n//<size:12>[Crystal]</size>//\n\nServes the data" <<container>> as api
+user -->> api : **Uses**\n//<size:12>[HTTPS]</size>//
+```
+
+The technology is one more line of the label, italic at 12, so nothing
+new reaches the `.dot` text: `api` is `width=1.685161,height=1.564113`,
+and the label's table `WIDTH="42" HEIGHT="34"`, two lines. The jar draws
+`«container»` at 36.568 and `[Crystal]` at 45.934, 309.924, in a box
+at 7, 248.96, 121.332 by 112.616, fill `#438DD5`; `[HTTPS]` at 68.67,
+215.132, italic, `#666`. An empty technology writes no line
+(`c4-cont-techn-empty`), and a long one wraps under `wrapWidth` like
+any other line (`c4-ctx-rel-techn-wrap`). `C#, ASP.NET Core 2.1 MVC`,
+`a|b`, `a\b` and `x &amp; y` draw as written (S12; `c4-cont-csharp`,
+`c4-cont-pipe`, `c4-cont-backslash`, `c4-cont-amp`). burl draws all
+eight EQ, with the `.dot` text byte for byte.
+
+### T13. An italic technology's measure, and text that escapes C4's separators (`c4-cont-italic-a40`, `-a48`, `c4-cont-close-bracket`, `c4-cont-desc-open-link`, `c4-cont-rel-techn-bracket`)
+
+burl-support's break of the first Container commit (88db8c4e, 2026-11-08)
+found four ways to read DIFF. An italic technology line wide enough to set
+the box (`Container(c, "Api", "aaa…a", "Desc")`, 40 `a`s) was 8e-6 inch
+short: the jar wrote `width=4.161142`, and burl `4.161134`. Italic `a` at
+12 is exactly 446,696.5 units of 1/65536 px, a tie. Over 28 such widths
+(`a`, `e` and `J`, 12 to 64 of each), each glyph rounded half up and summed
+in `float` matches all 28. Ties to even, summed in `double`, matches 17.
+Half up summed in `double` misses the `a`s from 40 up (S5).
+
+The other three are user text that 1.2026.8 reads as markup across C4's own
+separators (S12): a technology `[beta] Java` or `[x](y)` (t03, x49T), a
+Rel label `~` (x40L), and a description `__` or `--` (x41D, x62D). Each is
+refused by name. A technology `Java]`, a description `a [[b c` and a Rel
+technology `[beta] HTTPS` draw EQ, `.dot` byte for byte.
+
 ## Where burl differs
 
 | what | 1.2026.8 | burl | why |
@@ -351,6 +431,5 @@ six links, draw EQ too.
 - **Where 1.2026.8 breaks a line of CJK** under `wrapWidth` (S11).
   Reading `Neutron.isCjkOrJapanese` and the fill that uses it would settle
   it.
-- **A label or a heading with creole beyond `**bold**`,** a `techn` on a
-  `Rel`, the other `Rel_*` directions, boundaries and every other C4
-  element: plan 1277's slice 4.
+- **The other `Rel_*` directions, boundaries, the legend, a title, and
+  every other C4 element:** plan 1277's slice 4.

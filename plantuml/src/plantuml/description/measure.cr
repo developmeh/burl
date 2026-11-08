@@ -16,6 +16,13 @@ module PlantUML::Description
   #   (`«person»`, `«system»`, `«external_person»`, `«external_system»`).
   #   The exact sum misses 2, ceil 3, floor 3.
   #
+  # "To the nearest" is Java's `Math.round`, a tie going up, and not
+  # Crystal's `round`, a tie going to even. Italic `a` at 12 is exactly
+  # 446,696.5 units of 1/65536: over burl-support's 28 italic technology
+  # widths (`a`, `e` and `J`, 12 to 64 of each; 2026-11-08), half up
+  # matches all 28, and ties-to-even misses all 10 `a`s, short by 8e-6
+  # inch at 40 and over.
+  #
   # The difference from the table is under 1e-5 px a glyph, below what a
   # page's three decimals show, so a sequence diagram keeps the table's
   # measure and never moves for this. Why Java rounds this way was not read.
@@ -33,14 +40,14 @@ module PlantUML::Description
       font = italic ? Render::NOTO_SANS_ITALIC : Render::NOTO_SANS
       scale = @table.scale(size, font)
       exact = 0.0
-      fixed = 0.0
+      fixed = 0.0_f32
       drawn.each_char do |c|
         adv = font.advances[c.ord]? || return w
         v = adv * scale
         exact += v
-        fixed += (bold || italic ? (v * UNIT).round : (v * UNIT).ceil) / UNIT
+        fixed += ((bold || italic ? (v * UNIT + 0.5).floor : (v * UNIT).ceil) / UNIT).to_f32
       end
-      w - exact + fixed
+      w - exact + fixed.to_f64
     end
 
     def ascent(size : Float64, mono : Bool = false) : Float64

@@ -21,6 +21,11 @@ module PlantUML::Description
     STEREO_ROOM =  1.0
     SIZE        = 14.0
     PLACE       = "description element"
+    # What is left in a run once its creole is read, refused as markup by
+    # the box title's narrower rule rather than `DiagramChecks.creole?`:
+    # C4's technology lines carry `C#`, `|` and `[x]`, which 1.2026.8 draws
+    # as written in an element's line and a link's label (12 S12).
+    ESCAPE = ->(t : String) { Render::DiagramChecks.box_title_creole?(t) }
 
     record Line, pieces : Array(Render::Creole::Piece), width : Float64, room : Float64, stereotype : Bool
 
@@ -37,6 +42,7 @@ module PlantUML::Description
 
     def self.of(e : Entity, style : Style, sprites : Hash(String, String), m : Render::TextMeasure) : EntityImage
       lines = [] of Line
+      check_separators(e.label, PLACE, e.line_number)
       stereo = "«#{e.stereotype}»"
       lines << Line.new([Render::Creole::Piece.new(stereo, italic: true, size: style.stereotype_size)],
         m.width(stereo, style.stereotype_size, italic: true), STEREO_ROOM, true)
@@ -45,8 +51,8 @@ module PlantUML::Description
           lines << line([Render::Creole::Piece.new(" ", size: SIZE)], m)
           next
         end
-        pieces = Render::Creole.pieces(l, SIZE, PLACE, e.line_number, headings: true, sprites: sprites)
         EntityImage.check_marks(l, PLACE, e.line_number)
+        pieces = Render::Creole.pieces(l, SIZE, PLACE, e.line_number, headings: true, sprites: sprites, escape: ESCAPE)
         if pieces.any?(&.sprite)
           lines << line(pieces, m)
         else
@@ -76,8 +82,33 @@ module PlantUML::Description
     # Refused by name, as a sequence head's name is (`DiagramChecks`).
     def self.check_marks(line : String, place : String, at : Int32) : Nil
       text = (h = Render::Creole::HEADING.match(line)) ? h[2] : line
-      if Render::DiagramChecks.creole_marks?(text, Render::DiagramChecks::LineMarks::Block)
+      if Render::DiagramChecks.creole_marks?(text, Render::DiagramChecks::LineMarks::Block) || SHORT_RULE.matches?(line.strip)
         raise Render::Refused.new("creole strike-through, a heading or a separator in a #{place}", at)
+      end
+    end
+
+    # A line that is only `--` or `__`: 1.2026.8 draws a separator rule for
+    # each (burl-support's x41D and x62D, 2026-11-08), which the four-mark
+    # rule of `creole_marks?` does not catch. `..` and `==` are the same
+    # creole and unmeasured.
+    SHORT_RULE = /\A(?:--|__|\.\.|==)\z/
+
+    # User text that escapes the separators C4 writes around it (12 S12;
+    # burl-support's break of 88db8c4e). A `[[` with no `]]` after it opens a
+    # link that swallows every line break that follows: `Container(c, "Api",
+    # "[beta] Java", "Desc")` writes `//<size:12>[[beta] Java]</size>//\n\nDesc`
+    # and 1.2026.8 drops the description (t03, b1, x49T). A `~` before a line
+    # break, or before the `**` C4 puts around a Rel's label, escapes it
+    # (x40L: `Rel(u, c, "~", "HTTPS")` draws `****` and no technology line).
+    # At a label's end, after its last line break, neither escapes anything,
+    # and both are drawn (`a [[b c` as a description, `[beta] HTTPS` as a
+    # Rel's technology).
+    def self.check_separators(label : String, place : String, at : Int32) : Nil
+      if (i = label.index("[[")) && !label.index("]]", i) && label.index("\\n", i)
+        raise Render::Refused.new("an unclosed [[ ahead of a line break in a #{place}", at)
+      end
+      if label.includes?("~\\n") || label.includes?("~**\\n") || label.ends_with?("~**")
+        raise Render::Refused.new("a ~ escaping a line break or C4's ** in a #{place}", at)
       end
     end
 

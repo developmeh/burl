@@ -15,7 +15,9 @@ module DescriptionSpec
   # two bold headings, which only a per-glyph round does.
   PAGES = %w(c4-ctx-min c4-ctx-wrap c4-ctx-ext c4-ctx-narrow c4-ctx-label-wide c4-ctx-label-short c4-ctx-label-wrap
     measure-regular-a16 measure-regular-system4 measure-bold-the6 measure-bold-a12 measure-spaces20
-    c4-ctx-three c4-ctx-star c4-ctx-five rect-default-corner c4-ctx-cjk)
+    c4-ctx-three c4-ctx-star c4-ctx-five rect-default-corner c4-ctx-cjk
+    c4-ctx-rel-techn-wrap c4-cont-min c4-cont-bank c4-cont-techn-empty c4-cont-csharp c4-cont-pipe c4-cont-backslash c4-cont-amp
+    c4-cont-italic-a40 c4-cont-italic-a48 c4-cont-close-bracket c4-cont-desc-open-link c4-cont-rel-techn-bracket)
 
   def self.source(name : String) : String
     File.read(DIR / "#{name}.puml")
@@ -133,7 +135,7 @@ end
 
 describe "what a description diagram refuses by name (12 S11)" do
   {
-    "rectangle \"a\" <<container>> as a\nrectangle \"b\" <<system>> as b\na -->> b : x"                                  => "burl does not draw this yet: rectangle <<container>> in a description diagram",
+    "rectangle \"a\" <<component>> as a\nrectangle \"b\" <<system>> as b\na -->> b : x"                                  => "burl does not draw this yet: rectangle <<component>> in a description diagram",
     "System(a, \"A\")\nSystem(b, \"B\")\nRel(a, c, \"x\")"                                                               => "burl does not draw this yet: a link to an undeclared c in a description diagram",
     "System(a, \"A\")\nSystem(b, \"B\")\nRel(a, a, \"x\")"                                                               => "burl does not draw this yet: a link from a to itself in a description diagram",
     "System(a, \"A\")\nSystem(b, \"B\")\nRel(a, b, \"x\")\ncomponent c"                                                  => "burl does not draw this yet: component in a description diagram",
@@ -144,6 +146,35 @@ describe "what a description diagram refuses by name (12 S11)" do
   }.each do |body, why|
     it "refuses #{body.lines.last.inspect}" do
       DescriptionSpec.refusal(DescriptionSpec.c4(body)).should eq(why)
+    end
+  end
+
+  # The techn line is `//<size:12>[...]</size>//`, so a techn of
+  # `[x] in [y]` reads `[[x] in [y]]`, a link; and a decimal entity is
+  # creole by the box title's rule (12 S12), where a named one (`&amp;`)
+  # is drawn as written. 1.2026.8 drew both (2026-11-08, lane-c4cont's e7
+  # and f3), so these refusals are burl's gap.
+  {
+    "Container(a, \"A\", \"[x] in [y]\")\nContainer(b, \"B\")\nRel(a, b, \"x\")" => "not laid out yet: creole or an escape in a description element (line 3)",
+    "Container(a, \"A\")\nContainer(b, \"B\")\nRel(a, b, \"x &#65; y\")"         => "not laid out yet: creole or an escape in a link's label (line 5)",
+  }.each do |body, why|
+    it "refuses #{body.lines.last.inspect}, a Container's creole it does not read" do
+      DescriptionSpec.refusal("@startuml\n!include <C4/C4_Container>\n#{body}\n@enduml\n").should eq(why)
+    end
+  end
+
+  # User text that escapes C4's own separators, and the two-mark rules
+  # (12 S12; burl-support's break of 88db8c4e: t03, x49T, x40L, x41D,
+  # x62D, each DIFF there and drawn differently by 1.2026.8).
+  {
+    "Person(u, \"User\")\nContainer(c, \"Api\", \"[beta] Java\", \"Desc\")\nRel(u, c, \"Uses\")"  => "not laid out yet: an unclosed [[ ahead of a line break in a description element (line 4)",
+    "Person(u, \"User\")\nContainer(c, \"Name\", \"[x](y)\", \"Desc\")\nRel(u, c, \"Uses\")"      => "not laid out yet: an unclosed [[ ahead of a line break in a description element (line 4)",
+    "Person(u, \"User\")\nContainer(c, \"Name\", \"Web\", \"Desc\")\nRel(u, c, \"~\", \"HTTPS\")" => "not laid out yet: a ~ escaping a line break or C4's ** in a link's label (line 5)",
+    "Person(u, \"User\")\nContainer(c, \"Name\", \"Web\", \"__\")\nRel(u, c, \"Uses\")"           => "not laid out yet: creole strike-through, a heading or a separator in a description element (line 4)",
+    "Person(u, \"User\")\nContainer(c, \"Name\", \"Web\", \"--\")\nRel(u, c, \"Uses\")"           => "not laid out yet: creole strike-through, a heading or a separator in a description element (line 4)",
+  }.each do |body, why|
+    it "refuses #{body.lines[1].inspect}, whose text escapes C4's separators or is a rule" do
+      DescriptionSpec.refusal("@startuml\n!include <C4/C4_Container>\n#{body}\n@enduml\n").should eq(why)
     end
   end
 
