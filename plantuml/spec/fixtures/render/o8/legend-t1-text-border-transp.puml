@@ -1,0 +1,8 @@
+@startuml
+skinparam LegendBorderColor transparent
+participant A
+A -> A : x
+legend
+plain text
+endlegend
+@enduml

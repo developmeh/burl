@@ -13,9 +13,10 @@ module PlantUML::Render
   module Creole
     # One run of one style, or with `icon` an icon or with `sprite` a C4
     # sprite (its stdlib name, once `pieces` has read it), whose `text` is
-    # then the markup that named it.
+    # then the markup that named it. A `colour` is a `<color:…>` run's, as
+    # `Colour.parse?` writes it; nil draws in the place's own colour.
     record Piece, text : String, bold : Bool = false, italic : Bool = false, size : Float64 = 13.0, icon : String? = nil,
-      underline : Bool = false, sprite : String? = nil
+      underline : Bool = false, sprite : String? = nil, colour : String? = nil
 
     # A `~` that 1.2026.8 draws as written: before a letter, a digit, a
     # blank, another `~` or a `|`, or last (`~a`, `~1`, `x ~ a`, `~~`, `~|`,
@@ -51,6 +52,9 @@ module PlantUML::Render
     # `command/Splitter.java:53`, `CommandCreoleSizeChange.java:56-57`.
     SIZE_OPEN = /\A<size[\s:]+(\d+)[ \t\n\x0B\f\r\x{00A0}]*>/i
 
+    # `<color:X>`, read only where a place passes `colours` (`coloured`).
+    COLOR_OPEN = /\A<color[\s:]+(#[0-9a-fA-F]{6}|#?\w+)[ \t\n\x0B\f\r\x{00A0}]*>/
+
     # 11 G2, 1-4: a rule with or without a title, and 8: a heading, whose
     # order is its `=`s less one (`CreoleStripeSimpleParser.java:66-73`).
     RULE    = /\A(?:--[^-]*--|==[^=]*==|===*==|\.\.[^.]*\.\.)\z/
@@ -76,9 +80,11 @@ module PlantUML::Render
     # (11 S17; 1.2026.8, 2026-11-08, in a label of each kind, wrapped or
     # not). One that passes `sprites`, the diagram's declared names
     # (`Sprite.declared`), draws a bare `<$name>` alone on its line
-    # (11 S15), and a name never declared draws nothing.
+    # (11 S15), and a name never declared draws nothing. One that passes
+    # `colours` reads `<color:X>…</color>` as a run in colour X (11 S18;
+    # 1.2026.8, 2026-11-08, in a legend table's cell).
     def self.pieces(line : String, size : Float64, place : String, at : Int32, headings : Bool = false, bold : Bool = false, icons : Bool = false,
-                    underline : Bool = false, tilde : Bool = false, stars : Bool = false, sprites : Hash(String, String)? = nil,
+                    underline : Bool = false, tilde : Bool = false, stars : Bool = false, colours : Bool = false, sprites : Hash(String, String)? = nil,
                     escape : String -> Bool = ->(t : String) { DiagramChecks.creole?(t.gsub(LONE_BRACKET, "")) }) : Array(Piece)
       raise Refused.new("a creole bullet in a #{place}", at) if BULLET.matches?(line) || BULLET_HEADER.matches?(line)
       raise Refused.new("an empty <u></u> in a #{place}", at) if underline && line.matches?(EMPTY_UNDERLINE)
@@ -114,7 +120,7 @@ module PlantUML::Render
       # two runs, not merged (`x**a****b**` draws `a` and `b`; burl-ff's
       # p6, 1.2026.8, 2026-10-16).
       acc = [] of Piece
-      read(text, bold, italic, false, base, underline, acc)
+      read(text, bold, italic, false, base, underline, acc, colours)
       # An icon with a colour or a scale, or in any place but a label or a
       # note, is unmeasured. An unknown name draws nothing and takes no
       # room, and the jar's names are case-sensitive: `<&Star>` is unknown
@@ -134,10 +140,11 @@ module PlantUML::Render
       # written; a box title's, plain or with a `**` run, as written
       # (2026-10-16). Where it composes is not understood, so a combining
       # mark in a line with markup is refused.
-      styled = acc.any? { |p| p.bold != plain || p.italic || p.underline || p.size != size }
+      styled = acc.any? { |p| p.bold != plain || p.italic || p.underline || p.size != size || p.colour }
       if styled && line.each_char.any?(&.mark?)
         raise Refused.new("a combining mark in a #{place} with creole", at)
       end
+      acc.map! { |p| p.colour.try { |c| p.copy_with(colour: Colour.parse(c, "a creole colour", at)) } || p }
       acc.each do |p|
         raise Refused.new("creole bold italic in a #{place}", at) if p.bold && p.italic
         next if p.icon || p.sprite
@@ -243,7 +250,7 @@ module PlantUML::Render
         end
         drawn, dx = trimmed(m, p)
         run = TextRun.new(drawn, x + dx, baseline + below - m.descent(p.size), width(m, p.copy_with(text: drawn)), p.size, bold: p.bold, italic: p.italic,
-          underline: p.underline)
+          underline: p.underline, fill: p.colour)
         x += width(m, p)
         run
       end
@@ -275,32 +282,38 @@ module PlantUML::Render
     # then an icon, then a sprite), consumes its text, which is read again with its style.
     # `<u>` is read only with `reads_u`, after italic and before size, as
     # the builder registers it (`CommandCreoleBuilder.java:80-89` at
-    # 149874a).
-    private def self.read(s : String, bold : Bool, italic : Bool, under : Bool, size : Float64, reads_u : Bool, acc : Array(Piece)) : Nil
+    # 149874a), and `<color:…>` only with `reads_c`, after size: no two of
+    # them open at one place, so the order decides nothing between them.
+    private def self.read(s : String, bold : Bool, italic : Bool, under : Bool, size : Float64, reads_u : Bool, acc : Array(Piece),
+                          reads_c : Bool = false, colour : String? = nil) : Nil
       plain = String::Builder.new
       flush = -> {
         t = plain.to_s
-        acc << Piece.new(t, bold, italic, size, underline: under) unless t.empty?
+        acc << Piece.new(t, bold, italic, size, underline: under, colour: colour) unless t.empty?
         plain = String::Builder.new
       }
       i = 0
       while i < s.size
         if b = pair(s, i, "**") || tag(s, i, "b")
           flush.call
-          read(b[0], true, italic, under, size, reads_u, acc)
+          read(b[0], true, italic, under, size, reads_u, acc, reads_c, colour)
           i += b[1]
         elsif it = pair(s, i, "//") || tag(s, i, "i")
           flush.call
-          read(it[0], bold, true, under, size, reads_u, acc)
+          read(it[0], bold, true, under, size, reads_u, acc, reads_c, colour)
           i += it[1]
         elsif reads_u && (u = tag(s, i, "u"))
           flush.call
-          read(u[0], bold, italic, true, size, reads_u, acc)
+          read(u[0], bold, italic, true, size, reads_u, acc, reads_c, colour)
           i += u[1]
         elsif sz = sized(s, i)
           flush.call
-          read(sz[0], bold, italic, under, sz[2], reads_u, acc)
+          read(sz[0], bold, italic, under, sz[2], reads_u, acc, reads_c, colour)
           i += sz[1]
+        elsif reads_c && (c = coloured(s, i))
+          flush.call
+          read(c[0], bold, italic, under, size, reads_u, acc, reads_c, c[2])
+          i += c[1]
         elsif (ic = OpenIconic::PATTERN.match(s, i)) && ic.begin == i
           flush.call
           acc << Piece.new(ic[0], bold, italic, size, icon: ic[2], underline: under)
@@ -337,6 +350,21 @@ module PlantUML::Render
       close = s.downcase.index("</#{name}>", start)
       return nil if close.nil? && start == s.size
       close ? {s[start...close], close + name.size + 3 - i} : {s[start..], s.size - i}
+    end
+
+    # `<color:X>…</color>` (lazy), any blanks or a `:` after `color`, X a
+    # `#` and six hex digits or a word (`CommandCreoleColorChange`), the
+    # tag lowercase: `<COLOR:red>` is text (11 G4, a box title's rule).
+    # Only a closed run is read; one open to the line's end, or with
+    # another inside it, is unmeasured and stays text, which the escape
+    # check refuses. The text, the length consumed, and X.
+    private def self.coloured(s : String, i : Int32) : {String, Int32, String}?
+      m = COLOR_OPEN.match(s[i..]) || return nil
+      start = i + m[0].size
+      close = s.index("</color>", start) || return nil
+      inner = s[start...close]
+      return nil if inner.includes?("<color")
+      {inner, close + 8 - i, m[1]}
     end
 
     # `<size:N>…</size>` (lazy), or to the line's end.

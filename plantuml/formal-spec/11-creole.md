@@ -582,8 +582,50 @@ of the run it sits in. Measured on the jar, not read in the Java:
   Both are refused, as before, as "a creole bullet in a label".
 
 Labels of every message kind draw this. A `*` in a note, a participant's
-name, or any other place is still refused, as "creole or an escape in a
-note" and so on, because it has not been measured there.
+name, or the other places that use the label check is still refused, as
+"creole or an escape in a note" and so on, because it has not been
+measured there. A box title already draws it, by its own rule
+(`box_title_creole?`). *Correction, 2026-11-08:* this paragraph first
+said a `*` is refused in "any other place", which was wrong for box
+titles (burl-support-2's break pass on D2).
+
+**S18. A legend written as a one-column table** (lane-puml-c4legend;
+T18). C4's `LAYOUT_WITH_LEGEND` writes its legend as a creole table, one
+row to a line: `|<color:#000000>**Legend**</color> |`, then rows like
+`|<#08427B> person |`. Measured on the jar:
+
+- **Each row is a line of 14-point text, 19.068 high,** with no padding
+  in its cell. The rows start 2 below the legend's padding and end 2
+  above it, so they sit 7 inside the legend's rect, where a line of text
+  sits 5.
+- **The column is as wide as its widest cell, and a cell is as wide as
+  all of its runs,** the blanks at either end included: `|a|` is 7.854,
+  `| a|` and `|a |` are both 11.494, and `|  a  |` is 22.414.
+- **A row that opens with `<#colour>` is filled with it,** a rect as wide
+  as the column with `stroke:none` and no stroke width. A row without one
+  has no rect.
+- **The runs are drawn as a label's are (S4).** A run's blanks at either
+  end take room and are not drawn, and a run of blanks alone is drawn as
+  U+00A0s, at a cell's start too (`| **a** |` draws a blank, a bold `a`
+  and a blank). `<color:X>…</color>` is a run in colour X; every other
+  run is in the legend's font colour.
+- **The grid is in the legend's font colour, never its border's:** a line
+  at every row's edge, then the table's left and right sides.
+- **`defaultTextAlignment` moves no cell.** Under `center` and `right`,
+  the table is drawn exactly as without the key, where a legend's lines of
+  text are centred.
+- **A legend whose fill and border are both `none` writes no rect,** a
+  text legend's as well as a table's, as C4 sets them. With one of the two
+  `none`, the rect is kept, and a `none` border is written `stroke:none;`
+  with no width.
+
+Refused by name, unmeasured, because C4's `LAYOUT_WITH_LEGEND` writes
+none of them: a row with more than one cell, a `|=` header cell, an empty
+cell, text beside the table, and a `<size>` in a cell; around the table,
+`padding`, `legendBorderThickness` and `monochrome`. A `<color:…>` left
+open, or with another inside it, stays text, and the escape check refuses
+it. C4's `SHOW_LEGEND` writes `<#transparent,#transparent>` before its
+first row, refused as "a table-wide colour in a legend table".
 
 ## Oracle transcripts
 
@@ -3966,6 +4008,139 @@ The other fixtures, each drawn by the same rules: `lone-end`,
 `star-and-tilde`, `two-lines`, `teoz-lone` (teoz draws it the same),
 `w-lone` and `w-unclosed`.
 
+### T18. A legend written as a one-column table
+
+Measured 2026-11-08 by lane-puml-c4legend on the picture oracle's jar
+(1.2026.8, sha256 `5e1ecfa8…c462`) under the oracle's fonts, through
+svg-judge's `judge.sh`. The sources and the jar's SVGs are
+`spec/fixtures/render/o8/legend-*.puml` and `.svg`, and
+`spec/render_legend_table_spec.cr` holds the shard to them, faces and
+fills included. Each block is the jar's `<g class="legend">`, reduced: `R`
+a rect, `T` a text (`b` bold, `tl` its textLength, `␣` a U+00A0), `L` a
+line with its style. Every source is `@startuml`, the keys shown,
+`participant A`, `participant B`, `A -> B : x`, `legend right`, the rows
+shown, `endlegend`, `@enduml`. "C4's keys" are the three C4 sets:
+`LegendFontColor #FFFFFF`, `LegendBackgroundColor transparent` and
+`LegendBorderColor transparent`.
+
+`c4-one`: one filled row under C4's keys. The cell is `person` and its
+two blanks, 46.116 + 2 × 3.64, and the text sits one blank in. No rect
+for the legend.
+
+```
+|<#08427B> person |
+--
+R x=22 y=151.842 w=53.396 h=19.068 fill=#08427B stroke:none
+T x=25.64 y=166.808 fill=#FFF tl=46.116 "person"
+L 22,151.842 75.396,151.842 stroke:#FFF;stroke-width:1
+L 22,170.91 75.396,170.91 stroke:#FFF;stroke-width:1
+L 22,151.842 22,170.91 stroke:#FFF;stroke-width:1
+L 75.396,151.842 75.396,170.91 stroke:#FFF;stroke-width:1
+```
+
+`c4-b-trail` and `c4-b-lead`: a trailing blank takes room as a leading
+one does, and only a leading one moves the text.
+
+```
+|a |
+--
+T x=41.552 y=166.808 fill=#FFF "a"
+L 41.552,151.842 53.046,151.842 stroke:#FFF;stroke-width:1
+(the grid's top line only: the cell is 11.494 wide)
+```
+
+```
+| a|
+--
+T x=45.192 y=166.808 fill=#FFF "a"
+L 41.552,151.842 53.046,151.842 stroke:#FFF;stroke-width:1
+(the grid's top line only)
+```
+
+`c4-r-bold`: a run of blanks alone is drawn, at a cell's start too.
+
+```
+| **a** |
+--
+T x=37.474 y=166.808 fill=#FFF "␣"
+T x=41.114 y=166.808 fill=#FFF b "a"
+T x=49.406 y=166.808 fill=#FFF "␣"
+```
+
+`plain-full`: C4's legend under no keys. The rect is 5 wider each side
+and 7 taller top and bottom than the rows, and the header's blank after
+`</color>` is a run of its own.
+
+```
+|<color:#000000>**Legend**</color> |
+|<#08427B> person |
+|<#CCCCCC> external component |
+--
+R x=17 y=144.842 w=150.685 h=71.204 fill=#DDD rx=7.5 stroke:#000;stroke-width:1
+T x=22 y=166.808 fill=#000 b tl=51.625 "Legend"
+T x=73.625 y=166.808 fill=#000 "␣"
+R x=22 y=170.91 w=140.685 h=19.068 fill=#08427B stroke:none
+T x=25.64 y=185.876 fill=#000 tl=46.116 "person"
+R x=22 y=189.978 w=140.685 h=19.068 fill=#CCC stroke:none
+T x=25.64 y=204.944 fill=#000 tl=133.405 "external component"
+L 22,151.842 162.685,151.842 stroke:#000;stroke-width:1
+L 22,170.91 162.685,170.91 stroke:#000;stroke-width:1
+L 22,189.978 162.685,189.978 stroke:#000;stroke-width:1
+L 22,209.046 162.685,209.046 stroke:#000;stroke-width:1
+L 22,151.842 22,209.046 stroke:#000;stroke-width:1
+L 162.685,151.842 162.685,209.046 stroke:#000;stroke-width:1
+```
+
+`g1-font-red-border-blue`: the grid takes the font colour, and the rect
+the border's.
+
+```
+skinparam LegendFontColor red
+skinparam LegendBorderColor blue
+|<#08427B> person |
+| none |
+--
+R x=17 y=144.842 w=63.396 h=52.136 fill=#DDD rx=7.5 stroke:#00F;stroke-width:1
+R x=22 y=151.842 w=53.396 h=19.068 fill=#08427B stroke:none
+T x=25.64 y=166.808 fill=#F00 tl=46.116 "person"
+T x=25.64 y=185.876 fill=#F00 tl=33.67 "none"
+(5 lines, each stroke:#F00;stroke-width:1)
+```
+
+`c2-text-c4`: a text legend under C4's keys writes no rect either.
+
+```
+plain text
+--
+T x=22 y=164.808 fill=#FFF tl=61.39 "plain text"
+```
+
+`k1-c4-centre-right`: under `skinparam defaultTextAlignment center`, each
+cell is drawn where it is without the key.
+
+```
+|<color:#000000>**Legend**</color> |
+|<#08427B> person |
+| a |
+|<#CCCCCC> external component |
+--
+T x=22 y=166.808 fill=#000 b tl=51.625 "Legend"
+T x=73.625 y=166.808 fill=#FFF "␣"
+R x=22 y=170.91 w=140.685 h=19.068 fill=#08427B stroke:none
+T x=25.64 y=185.876 fill=#FFF tl=46.116 "person"
+T x=25.64 y=204.944 fill=#FFF "a"
+R x=22 y=209.046 w=140.685 h=19.068 fill=#CCC stroke:none
+T x=25.64 y=224.012 fill=#FFF tl=133.405 "external component"
+```
+
+The other fixtures, each drawn by the same rules: every blank, fill and
+run form of a cell under C4's keys (`c4-*`) and under none (`plain-*`);
+`c4-rows` (a row without a fill has no rect), `c4-head`, `c4-full`,
+`c4-left`, `c4-top` and `c4-default` (the legend's place); the other
+colour keys, `g2`-`g6`; `k2` and `k3`; `t1-text-border-transp` (a text
+legend whose border alone is `none`, written `stroke:none;`); and
+`c4src-f-layout`, the C4 source, drawn end to end.
+
 ## Where burl differs
 
 With CR-1+2 (lane-puml-creoledraw, on `38b1686e`, after creolegap):
@@ -3977,7 +4152,9 @@ With CR-1+2 (lane-puml-creoledraw, on `38b1686e`, after creolegap):
 | the same in a participant's name, a `\n` name in every kind, and a `participant` display `[ … ]` | drawn as S1-S10 | **drawn as 1.2026.8 draws it** (CR-3, `render/heads.cr`; `spec/render_display_spec.cr` against 36 of its SVGs). Refused by name: a rule line, a heading with italic in it, a bullet, a `[[link]]` | done for names |
 | the same in a note | drawn as S1-S7, S12 | **drawn as 1.2026.8 draws it** (CR-4, `render/tiles/note.cr`; `spec/render_creole_places_spec.cr` against its SVGs). Refused by name: creole beside a tab, under `wrapWidth` or centred, a line of `=`s, a heading after a blank, strike-through, a bullet, bold italic | done for notes |
 | the same in a box title, bold throughout | drawn as S11 | **drawn as 1.2026.8 draws it** (CR-4, `render/box_title.cr`). Refused by name: bold italic (any `//`), a bullet, a rule, `\\`, and what `box_title_creole?` reads | done for box titles |
-| a `*` no command reads (lone, unclosed `**`, `****`), in a label of every kind, wrapped or not | text, in its run's face (S17) | **drawn as 1.2026.8 draws it** (lane-puml-c4legend, `Creole.pieces`' `stars:`; `spec/render_star_spec.cr` against 28 of its SVGs). In a note, a name or any other place it is refused, as "creole or an escape in a note" and so on, because it is unmeasured there | done for labels |
+| a `*` no command reads (lone, unclosed `**`, `****`), in a label of every kind, wrapped or not | text, in its run's face (S17) | **drawn as 1.2026.8 draws it** (lane-puml-c4legend, `Creole.pieces`' `stars:`; `spec/render_star_spec.cr` against 28 of its SVGs). In a note, a participant's name and the other places that use the label check it is refused, as "creole or an escape in a note" and so on, because it is unmeasured there; a box title already draws it (`box_title_creole?`). *Corrected 2026-11-08:* this row first said "any other place" | done for labels |
+| a legend written as a one-column table, as C4's `LAYOUT_WITH_LEGEND` writes it | rows of 14-point runs, `<#colour>` fills, `<color:…>` runs, a grid in the font colour (S18) | **drawn as 1.2026.8 draws it** (lane-puml-c4legend, `render/legend_table.cr`; `spec/render_legend_table_spec.cr` against 54 of its SVGs, c4-f-layout among them). Refused by name: more than one cell, a `|=` header, an empty cell, text beside the table, a `<size>` in a cell, `padding`, `legendBorderThickness`, `monochrome`, and `SHOW_LEGEND`'s table-wide `<#a,#b>` | done for `LAYOUT_WITH_LEGEND` |
+| a legend whose fill and border are both `none` | no rect (S18) | **no rect**; before lane-puml-c4legend, an invisible `fill="none"` rect that svg-judge read DIFF | done |
 | a box title's blanks | kept in its width, dropped from the drawn text (S11) | drawn the same (CR-4); before it, drawn untrimmed at the unshifted x | done |
 | a Cf (U+200B, U+2060, U+FEFF...) in bold text | no bold widening | none (CR-4); before it, widened by size/32 | done |
 | `x<b>` (a tag with nothing after it) | drawn as written | refused, "creole or an escape in a label" (CR-4); before it, drawn `x` alone | refused until measured further |

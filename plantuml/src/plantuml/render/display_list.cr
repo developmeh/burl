@@ -55,18 +55,21 @@ module PlantUML::Render
 
     # A stroke: its colour (or `NONE`, which the oracle writes as
     # `stroke:none` and is not the same as no stroke), width, and dash
-    # pattern, on and off lengths from offset 0.
+    # pattern, on and off lengths from offset 0. A `widthless` one is
+    # written with its colour alone, `stroke:none;`, as 1.2026.8 writes a
+    # creole table's row fills (11 T18).
     struct Stroke
       getter colour : Colour
       getter width : Float64
       getter dash : Array(Float64)?
+      getter? widthless : Bool
 
-      def initialize(colour : Colour | String, @width : Float64, @dash : Array(Float64)? = nil)
+      def initialize(colour : Colour | String, @width : Float64, @dash : Array(Float64)? = nil, @widthless : Bool = false)
         @colour = Colour.from(colour)
       end
 
       def scaled(f : Float64) : Stroke
-        Stroke.new(@colour, @width * f, @dash.try(&.map(&.*(f))))
+        Stroke.new(@colour, @width * f, @dash.try(&.map(&.*(f))), widthless?)
       end
     end
 

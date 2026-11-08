@@ -449,7 +449,9 @@ position words, nothing kept from an earlier one, whatever the two
 forms (T81). An empty block is an error, "No legend defined" (09, T90).
 burl records the text and the written words, nil for each word not
 written (Paul, 2026-10-04: "Record the words"), and draws nothing yet:
-`Diagram#legend`, `#legend_vertical`, `#legend_horizontal`.
+`Diagram#legend`, `#legend_vertical`, `#legend_horizontal`. A legend
+written as a one-column creole table, as C4's `LAYOUT_WITH_LEGEND`
+writes it, is 11 S18 and T18.
 
 **S27. `!exit` ends the diagram.** Lines after it are not read (T76;
 `BlockUmlBuilder.java:110-113`).

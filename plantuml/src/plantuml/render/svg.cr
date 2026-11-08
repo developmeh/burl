@@ -166,7 +166,8 @@ module PlantUML::Render
 
     private def self.style(io : IO, paint : DL::Paint) : Nil
       return unless s = paint.stroke
-      io << %( style="stroke:#{a(s.colour)};stroke-width:#{num(s.width)};)
+      io << %( style="stroke:#{a(s.colour)};)
+      io << "stroke-width:#{num(s.width)};" unless s.widthless?
       s.dash.try { |d| io << "stroke-dasharray:" << d.join(',') { |v| num(v) } << ';' }
       io << '"'
     end

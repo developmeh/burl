@@ -1,0 +1,10 @@
+@startuml
+skinparam LegendBorderColor transparent
+participant A
+participant B
+A -> B : x
+legend right
+|<#08427B> person |
+| none |
+endlegend
+@enduml
