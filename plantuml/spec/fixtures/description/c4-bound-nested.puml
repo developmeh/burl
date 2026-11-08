@@ -1,0 +1,12 @@
+@startuml
+!include <C4/C4_Context>
+Person(u, "User")
+Enterprise_Boundary(e, "Corp") {
+  System(s, "Sys")
+  Boundary(b, "Inner") {
+    System(t, "T")
+  }
+}
+Rel(u, s, "Uses")
+Rel(s, t, "Calls")
+@enduml

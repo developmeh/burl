@@ -1,0 +1,8 @@
+@startuml
+!include <C4/C4_Container>
+Person(u, "User")
+System(s, "S")
+Rel(u, s, "Uses")
+Person(a, "A")
+Person(b, "B")
+@enduml

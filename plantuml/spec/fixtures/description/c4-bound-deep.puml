@@ -1,0 +1,14 @@
+@startuml
+!include <C4/C4_Container>
+Enterprise_Boundary(e, "Corp") {
+  System_Boundary(s, "Sys") {
+    Boundary(b, "Inner", "cluster") {
+      Container(a, "A")
+    }
+    Container(c, "C")
+  }
+  Person(p, "Staff")
+}
+Rel(p, a, "uses")
+Rel(a, c, "calls")
+@enduml

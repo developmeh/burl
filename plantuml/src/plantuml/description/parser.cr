@@ -1,7 +1,14 @@
 module PlantUML::Description
   # A description element, as `rectangle "<label>" <<stereo>> as <alias>`
   # declares it (formal-spec 12 G2).
-  record Entity, alias : String, label : String, stereotype : String, line_number : Int32
+  # `group` is the alias of the boundary it is declared in, or nil at the
+  # top level.
+  record Entity, alias : String, label : String, stereotype : String, line_number : Int32, group : String? = nil
+
+  # A boundary, as `rectangle "<label>" <<kind>><<boundary>> as <alias> {`
+  # opens it and `}` closes it (12 G5): a dot cluster. `parent` is the
+  # boundary it is nested in, or nil.
+  record Group, alias : String, label : String, stereotypes : Array(String), parent : String?, line_number : Int32
 
   # A relation, as `<from> -->> <to> : <label>` writes it (12 G3).
   record Link, from : String, to : String, label : String, line_number : Int32
@@ -13,8 +20,9 @@ module PlantUML::Description
     getter diagram : Diagram
     getter entities : Array(Entity)
     getter links : Array(Link)
+    getter groups : Array(Group)
 
-    def initialize(@diagram, @entities, @links)
+    def initialize(@diagram, @entities, @links, @groups = [] of Group)
     end
   end
 
@@ -40,15 +48,22 @@ module PlantUML::Description
     STEREOS = /\Arectangle#{WS}+"[^"]*"#{WS}+((?:<<[^<>]*>>#{WS}*)+)as#{WS}/i
     # The layout directions C4's `LAYOUT_*` write, refused by name.
     DIRECTION = /\A(?:left#{WS}+to#{WS}+right|top#{WS}+to#{WS}+bottom)#{WS}+direction\z/i
+    # A boundary's opening line, as C4's `System_Boundary`,
+    # `Container_Boundary`, `Enterprise_Boundary` and `Boundary` write it,
+    # and the stereotype lists this subset draws (12 G5).
+    BOUNDARY   = /\Arectangle#{WS}+"([^"]*)"#{WS}+((?:<<[^<>]*>>#{WS}*)+)as#{WS}+([\p{L}\p{N}_]+)#{WS}*\{\z/i
+    BOUNDARIES = [%w(boundary), %w(system_boundary boundary), %w(container_boundary boundary), %w(enterprise_boundary boundary)]
 
     def initialize(source : String)
       super(source)
       @entities = [] of Entity
       @links = [] of Link
+      @groups = [] of Group
+      @open = [] of String
     end
 
     def graph : Graph
-      Graph.new(parse, @entities, @links)
+      Graph.new(parse, @entities, @links, @groups)
     end
 
     # The frame as the sequence parser reads it, less its "empty diagram"
@@ -58,6 +73,10 @@ module PlantUML::Description
       complete = super
       unless @entities.empty?
         @elements.reject! { |e| e.is_a?(Unsupported) && e.construct == "empty diagram" && e.detail.try(&.starts_with?("a diagram with no participants")) }
+      end
+      if name = @open.last?
+        grp = @groups.find! { |x| x.alias == name }
+        gap(grp.line_number, "", "a boundary #{name} that is never closed")
       end
       complete
     end
@@ -71,6 +90,10 @@ module PlantUML::Description
         if i = skinparam_area(text, raw, number, lines, index)
           return i
         end
+      when m = BOUNDARY.match(text)
+        boundary(m, raw, number)
+      when text == "}"
+        close(raw, number)
       when m = ENTITY.match(text)
         entity(m, raw, number)
       when m = LINK.match(text)
@@ -91,16 +114,40 @@ module PlantUML::Description
       unsupported(number, raw, "#{construct} in a description diagram", Unsupported::Reason::NotImplemented)
     end
 
+    private def taken?(name : String) : Bool
+      @entities.any?(&.alias.==(name)) || @groups.any?(&.alias.==(name))
+    end
+
     private def entity(m, raw, number)
       label, stereo, name = m[1], m[2].strip, m[3]
       return gap(number, raw, "rectangle <<#{stereo}>>") unless STEREOTYPES.includes?(stereo)
-      return gap(number, raw, "a second rectangle #{name}") if @entities.any?(&.alias.==(name))
-      @entities << Entity.new(name, label, stereo, number)
+      return gap(number, raw, "a second rectangle #{name}") if taken?(name)
+      @entities << Entity.new(name, label, stereo, number, @open.last?)
+    end
+
+    # A boundary opens a group the lines up to its `}` are declared in. A
+    # group with no entity in it is a leaf to 1.2026.8 (`EMPTY_PACKAGE`,
+    # GraphvizImageBuilder.java:416-418, read at 149874a), refused here.
+    private def boundary(m, raw, number)
+      label, name = m[1], m[3]
+      stereos = m[2].scan(/<<([^<>]*)>>/).map(&.[1].strip)
+      return gap(number, raw, "rectangle #{stereos.map { |s| "<<#{s}>>" }.join} with a body") unless BOUNDARIES.includes?(stereos)
+      return gap(number, raw, "a second rectangle #{name}") if taken?(name)
+      @groups << Group.new(name, label, stereos, @open.last?, number)
+      @open << name
+    end
+
+    private def close(raw, number)
+      name = @open.pop? || return gap(number, raw, "a } with no boundary open")
+      unless @entities.any?(&.group.==(name)) || @groups.any?(&.parent.==(name))
+        gap(number, raw, "an empty boundary #{name}")
+      end
     end
 
     private def link(m, raw, number)
       from, to, label = m[1], m[2], m[3]
       {from, to}.each do |a|
+        return gap(number, raw, "a link to the boundary #{a}") if @groups.any?(&.alias.==(a))
         return gap(number, raw, "a link to an undeclared #{a}") unless @entities.any?(&.alias.==(a))
       end
       return gap(number, raw, "a link from #{from} to itself") if from == to

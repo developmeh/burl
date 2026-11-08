@@ -1,0 +1,12 @@
+@startuml
+!include <C4/C4_Container>
+Person(u, "User")
+System_Boundary(c1, "Sample") {
+  Container(w, "Web", "C#")
+  Container(a, "API", "Go")
+}
+System_Ext(x, "Ext")
+Rel(u, w, "Uses")
+Rel(w, a, "Calls")
+Rel(a, x, "Sends")
+@enduml

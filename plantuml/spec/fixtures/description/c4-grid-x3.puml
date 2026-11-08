@@ -1,0 +1,37 @@
+@startuml
+!include <C4/C4_Container>
+Person(u, "User")
+System_Boundary(s1, "S1") {
+Container(c11, "C11", "x")
+Container(c12, "C12", "x")
+Container(c13, "C13", "x")
+System_Boundary(n1, "N1") {
+Container(d1, "D1", "y")
+}
+}
+System_Boundary(s2, "S2") {
+Container(c21, "C21", "x")
+Container(c22, "C22", "x")
+Container(c23, "C23", "x")
+System_Boundary(n2, "N2") {
+Container(d2, "D2", "y")
+}
+}
+System_Boundary(s3, "S3") {
+Container(c31, "C31", "x")
+Container(c32, "C32", "x")
+Container(c33, "C33", "x")
+System_Boundary(n3, "N3") {
+Container(d3, "D3", "y")
+}
+}
+Rel(u, c11, "a")
+Rel(c31, c12, "l19")
+Rel(c31, c22, "l20")
+Rel(c32, c13, "l22")
+Rel(c32, c23, "l23")
+Rel(c33, c11, "l25")
+Rel(c33, c21, "l26")
+Rel(d1, d3, "dd")
+Rel(c22, d1, "cd")
+@enduml
