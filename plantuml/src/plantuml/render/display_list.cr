@@ -307,6 +307,14 @@ module PlantUML::Render
       def after_lifeline?(column : Int32) : Array(Prim)?
         @after_lifeline[column]?
       end
+
+      # Every primitive drawn so far, replaced by what the block returns
+      # for it, and dropped where that is nil (a page's clip, `Pages.prim`).
+      def clip!(& : Prim -> Prim?) : Nil
+        ([@body, @before_lifelines] + @after_lifeline.values).each do |prims|
+          prims.replace(prims.compact_map { |prim| yield prim })
+        end
+      end
     end
   end
 end

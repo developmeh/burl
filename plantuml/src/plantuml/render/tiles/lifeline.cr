@@ -94,7 +94,7 @@ module PlantUML::Render
     # (measured 2026-10-05: the outer bar's `<g>` before the inner's).
     #
     # `whole` gives every piece of every bar unclipped, on any page: what
-    # 1.2026.8 draws before its page clip trims it (`Draw.clipped_bar`).
+    # 1.2026.8 draws before its page clip trims it (`Pages.prim`).
     def self.bars(layout : Layout, whole : Bool = false) : Array(DrawnBar)
       ctx = layout.context
       tiles = tiles(layout)
@@ -828,21 +828,6 @@ module PlantUML::Render
       l << DL::Group.new(g, title: "")
     end
 
-    # A primitive as a page's clip leaves it (`Pages.line`, `Pages.rect`); a
-    # group keeps its title whatever is left inside.
-    def self.clipped(prim : DL::Prim, clip : {Float64, Float64}) : DL::Prim?
-      case prim
-      when DL::Group
-        DL::Group.new(prim.children.compact_map { |c| clipped(c, clip) }, title: prim.title, klass: prim.klass, source_line: prim.source_line)
-      when DL::Rect
-        Pages.rect(prim.y, prim.h, clip).try { |(y, h)| DL::Rect.new(prim.x, y, prim.w, h, prim.paint) }
-      when DL::Line
-        Pages.line(prim.x1, prim.y1, prim.x2, prim.y2, clip).try { |(x1, y1, x2, y2)| DL::Line.new(x1, y1, x2, y2, prim.paint) }
-      else
-        prim
-      end
-    end
-
     # A destroy cross: two width-2 strokes (`#A80036`, or the lifeline's
     # colour), falling then rising (T49, T69's order).
     def self.cross(l : Prims, x : Float64, y : Float64, p : Paints) : Nil
@@ -863,7 +848,7 @@ module PlantUML::Render
     ActivationGeometry.bars(layout, whole: !clip.nil?).each do |b|
       drawn = [] of DL::Prim
       b.top_open || b.bottom_open ? Draw.bar_piece(drawn, b, layout.paints) : Draw.bar(drawn, b, layout.paints)
-      drawn = drawn.compact_map { |g| Draw.clipped(g, clip) } if clip
+      drawn = drawn.compact_map { |g| Pages.prim(g, clip) } if clip
       sink.after_lifeline(b.column).concat(drawn)
     end
     ActivationGeometry.crosses(layout).each { |c| Draw.cross(sink.after_lifeline(c.column), c.x, c.y, layout.paints) unless c.free }

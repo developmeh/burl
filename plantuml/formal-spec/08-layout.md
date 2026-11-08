@@ -9217,7 +9217,7 @@ On a page of a `newpage` diagram, 1.2026.8 draws every bar of the whole diagram,
 So `A -> B : m0` / `activate B` / `newpage` / `...` / `A -> B : m1` draws, on page 1, the piece the page-2 delay cuts: a rect 29 tall with its left, right and top edges and no bottom. Before 2026-10-11 it was a plain rect 30 tall (np123, np216, np513, f254 of burl-ff's sets, each equal to 1.2026.8 now).
 
 **Refused by name with these, each measured to draw wrong on master with no activation at all, or under one:**
-- "a ref first on a page after a newpage": the ref leaves a 1-px sliver of its frame on the page before, because 1.2026.8 draws every tile on every page;
+- "a ref first on a page after a newpage": the ref leaves a 1-px sliver of its frame on the page before, because 1.2026.8 draws every tile on every page. Drawn since lane-puml-pageclip (T191);
 - "a note on a message whose !! destroys a participant": the lifeline cut is 6 lower, and the note is placed otherwise (dn1, dn2). Drawn since lane-puml-notepos (A13c, T168): the 6 is the note's row;
 - "a destroy before any message, with something between it and its activate": 1.2026.8 draws the bar to the destroy (f252, f489);
 - "a standalone activate straight after a destroy attached to nothing" (f199).
@@ -21390,6 +21390,41 @@ text x=21 y=107.671 len= fs=13 "n"
 polygon 53.672,166.186,63.672,170.186,53.672,174.186,57.672,170.186 fill=#181818
 line 29.517,170.186 -> 59.672,170.186
 text x=36.517 y=164.377 len= fs=13 "z"
+```
+
+### T191. Every tile is drawn on every page, under the page's clip (1.2026.8)
+
+Probes c1-c9, r1-r5 and t1-t9 on the 1.2026.8 jar (`149874a`), 2026-11-07 (lane-puml-pageclip), all exit 0, judged by svg-judge against the shard. They reduce the 58 sources of the 25,013-source population that the shard refused first as "a create in a diagram with newpage" (39: burl-ff's `u8f` 27, `hunt` 12) or "a ref first on a page after a newpage" (19: `u8f` 12, burl-3a's `act` 7).
+
+1.2026.8 lays out the whole diagram once, then draws every tile on every page. The body is translated to the page and clipped by one `UClip` from the page's start to 1 past its end (`PlayingSpaceWithParticipants.drawU`, PlayingSpaceWithParticipants.java:214 at `149874a`; T46). A created head is drawn by its message's tile (CommunicationTile.java:352), so it is under the same clip; every other head and every footbox is not. What the clip leaves of each primitive is its SVG driver's rule (`klimt/drawing/svg/Driver*Svg`, read at `149874a`):
+- a rect is cut in y and dropped when 0 tall or less (`DriverRectangleSvg`; T144);
+- a line is kept, clamped or dropped by `UClip.getClippedLine` (T144);
+- a text is dropped unless its x and baseline are inside (`DriverTextSvg`);
+- a polygon is dropped unless every point is inside (`DriverPolygonSvg`);
+- a path or an ellipse is dropped unless its bounding box is inside (`DriverPathSvg`, `DriverEllipseSvg`). A path's box holds every point of every segment, and only an arc's end point (`UPath`).
+
+So a tile wholly on another page leaves nothing, and a tile that starts at a page's end leaves its rect's top pixel at the foot of that page:
+- **A ref first on a page** leaves a 1-px rect of its frame on the page before, and nothing of its tab or text (r1: `rect x=12 y=104.774 w=63.392 h=1`; the same with a ref of several lines, r4, and on both earlier pages of a three-page diagram, r5). Its own page is drawn as before.
+- **A created head first on a page** leaves a 1-px rect of its box on the page before and drops its name (c2: `rect x=76.046 y=104.774 w=22.848 h=1`), and its stereotype too (c8). An actor's figure, an ellipse and paths, leaves nothing (c9). On a page after its own the head is not drawn, and the created lifeline runs from the page's top (c1, page 2).
+
+Every other tile first on a page leaves nothing on the page before, because its first primitive starts below the clip's extra pixel. That was measured for a note, an hnote, a `note across`, a divider, a delay, a `|||` gap, a group, an `alt` / `else` and a self-message (t1-t9, all equal to the shard before and after this rule). T144's bars are the same rule applied to `LiveBoxesDrawer`'s primitives. A note on a ref hanging past a `newpage` would ride it too (text kept on each page by its baseline), but lane-puml-notepast measured its outline "clipped at the cut" on the first page, which the path rule as read does not explain, so it stays refused (§8.10, plan 318's Backlog).
+
+The shard draws every top-level tile that meets the page's span and its pixel of clip, and passes each primitive it draws, and each created head, through these rules (`Pages.prim`). It draws a created head before the body, where 1.2026.8 draws it with its tile. That order is the shard's on a one-page diagram as well; svgcmp sorts primitives and does not see it.
+
+The primitives after page 1's rule of c2, `A -> B : x` / `newpage` / `create C` / `A -> C : new` / `A -> C : y`, attributes other than geometry dropped:
+
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg c2.puml   # 1.2026.8 / 149874a, file mode, exit 0; page 1 (c2.svg)
+<line x1="10" y1="93.774" x2="98.894" y2="93.774"/>
+<rect x="76.046" y="104.774" width="22.848" height="1"/>
+```
+
+The same for r1, `A -> B : x` / `newpage` / `ref over A, B : r` / `A -> B : y`:
+
+```
+$ java -jar plantuml-1.2026.8.jar -tsvg r1.puml   # 1.2026.8 / 149874a, file mode, exit 0; page 1 (r1.svg)
+<line x1="10" y1="93.774" x2="77.392" y2="93.774"/>
+<rect x="12" y="104.774" width="63.392" height="1"/>
 ```
 
 ### T192. A create or a destroy on a found or lost message (1.2026.8)
