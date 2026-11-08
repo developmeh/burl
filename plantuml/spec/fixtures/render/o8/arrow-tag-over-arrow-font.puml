@@ -1,0 +1,8 @@
+@startuml
+participant u
+participant s
+skinparam arrowFontColor #00f
+skinparam arrow<<a>>Color ;text:green
+u -> s <<a>> : hi
+s -> u : back
+@enduml

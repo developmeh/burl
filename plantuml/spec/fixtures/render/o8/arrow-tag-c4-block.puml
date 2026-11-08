@@ -1,0 +1,9 @@
+@startuml
+skinparam arrow<<async>> {
+    Color ;text:green;line.dashed
+}
+participant u
+participant s
+u -> s <<async>> : hi
+s -> u : back
+@enduml

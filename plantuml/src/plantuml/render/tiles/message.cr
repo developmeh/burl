@@ -298,7 +298,7 @@ module PlantUML::Render
     def self.check(m : Message) : Nil
       line = m.line_number
       raise Refused.new("an activation on a message", line) if (m.activation || m.activates? || m.deactivates? || m.creates? || m.destroys?) && !accepts_activation?
-      raise Refused.new("a message's stereotype or link", line) if m.stereotype || m.url
+      raise Refused.new("a message's link", line) if m.url
       label(m.label, line)
     end
 
@@ -377,12 +377,31 @@ module PlantUML::Render
   Tiles.register(Message) do |el, index, ctx|
     m = el.as(Message)
     MessageTile.check(m)
+    MessageTile.check_tag(m, index, ctx)
     tile = message_tile(m, index)
     MessageTile.check_receivers(m, ctx) if tile.is_a?(MessageTile)
     m.parallel? ? ParallelRow.join(ctx, tile, m.line_number) : tile
   end
 
   class MessageTile
+    # A message's `<<S>>` draws no text of its own, and with no
+    # `arrow<<S>>Color` key it draws as without it, byte for byte; with one
+    # it is drawn by `ArrowTag` (07 T146). (On a message to the diagram's
+    # edge the jar rejects it as a syntax error, and so does the parser.)
+    # A tag is measured on `->`, `-->`, `->>`, `->x`, `<->`, self,
+    # multicast, parallel and slanted messages; on a circle end, a half
+    # head, or a cross under `line.bold` it is refused by name.
+    def self.check_tag(m : Message, index : Int32, ctx : Context) : Nil
+      return unless st = m.stereotype
+      line = m.line_number
+      return unless tag = ArrowTag.for(ctx.diagram, st, index)
+      a = m.arrow
+      heads = {a.left_head, a.right_head}
+      raise Refused.new("a message tag on an arrow with a circle end", line) if a.left_circle? || a.right_circle? || heads.any?(&.circle?)
+      raise Refused.new("a message tag on a half arrowhead", line) if heads.any? { |h| h.half_top? || h.half_bottom? || h.thin_half_top? || h.thin_half_bottom? }
+      raise Refused.new("a message tag's line.bold on an arrow with a cross end", line) if tag.bold && heads.any?(&.cross?)
+    end
+
     # Under `hide unlinked`, a multicast receiver that no other event names
     # has no column, and 1.2026.8 throws a NullPointerException in
     # `drawMulticast` (`LivingSpaces.get` returns null; 08 A5e). A

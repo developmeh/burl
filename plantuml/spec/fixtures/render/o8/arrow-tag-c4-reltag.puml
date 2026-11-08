@@ -1,0 +1,7 @@
+@startuml
+!include <C4/C4_Sequence>
+AddRelTag("async", $textColor="green", $lineStyle=DashedLine())
+Person(u, "User")
+System(s, "System")
+Rel(u, s, "Uses", $tags="async")
+@enduml

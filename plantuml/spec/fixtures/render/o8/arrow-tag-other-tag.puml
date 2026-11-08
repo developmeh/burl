@@ -1,0 +1,7 @@
+@startuml
+skinparam arrow<<sync>>Color #ff0000
+participant u
+participant s
+u -> s <<async>> : hi
+s -> u : back
+@enduml

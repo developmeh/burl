@@ -3648,6 +3648,60 @@ The shard ignores the four keys under `rectangle<<S>>` and `person<<S>>`, for an
 
 Fixtures: `spec/fixtures/render/o8/tag-ignore-*.svg`.
 
+### T146. 1.2026.8: a message's stereotype, and the `arrow<<S>>Color` that styles it
+
+Measured 2026-11-08 (plan 318, c4-c-tags, lane-puml-c4tags), as T142.
+
+C4's `AddRelTag("async", $textColor="green", $lineStyle=DashedLine())` writes
+
+```
+skinparam arrow<<async>> {
+    Color ;text:green;line.dashed
+}
+```
+
+and `Rel(u, s, "Uses", $tags="async")` writes `u -> s <<async>> : **Uses**`.
+
+**The stereotype draws nothing of its own.** `u -> s <<async>> : hi` and `u -> s <<a>><<b>> : hi` are byte for byte `u -> s : hi`, and `u -> s <<async>>` is `u -> s` (the two plain pages differ, as a control). `s<<async>>`, with no space, draws the same arrow and label (read off the page, not compared byte for byte). On a message to the diagram's edge (`u ->] <<a>>`, `[-> u <<a>>`) it is a syntax error.
+
+**The key styles only messages written with its tag, from its line onward.** Base: `participant u`, `participant s`, then the lines shown.
+
+| lines | the tagged arrow's shaft | its head | its label |
+|---|---|---|---|
+| `arrow<<async>>Color #ff0000`, `u -> s <<async>> : hi`, `s -> u : back` | `#F00` | `#F00` | `#000`; `back` all default |
+| `arrow<<async>>Color ;text:green` | `#181818` | `#181818` | `#008000` |
+| `arrow<<async>>Color ;line.dashed` | dash `7,7` | solid | `#000` |
+| `arrow<<a>>Color ;line.dotted` | dash `1,3` | solid | `#000` |
+| `arrow<<a>>Color #00f;line.bold` | width 2 | width 1 | `#000` |
+| `arrow<<a>>Color red;text:blue;line.dotted` | `#F00`, `1,3` | `#F00` | `#00F` |
+| `arrow<<sync>>Color #ff0000` | default | default | default |
+| `u -> s <<async>> : hi`, the key, `s -> u <<async>> : back` | `hi`'s default, `back`'s `#F00` | the same | |
+| `arrow<<ASYNC>>Color #f00` | `#F00` | `#F00` | |
+
+**Each part is read on its own**, the last key written for it winning: `#f00` then `;text:green` draws both; `;line.bold` then `;line.dashed` draws width 2 dashed, and `;line.dotted` then `;line.bold` width 2 at `1,3`; `;line.dashed` then `;line.dotted` draws `1,3`; `#f00;text:blue` then `#0f0` draws `#0F0` with `#00F` text. With no colour part the arrow keeps the unqualified `ArrowColor`: `#F00` under `arrowColor #f00`, and C4's `#666666` in C4. A tag's text beats `ArrowFontColor`, which still colours an untagged message.
+
+**On `<<a>><<b>>`, each part comes from the first label that sets it.** `<<a>>` red and `<<b>>` blue: `<<a>><<b>>` is red, `<<b>><<a>>` blue. `<<a>>` red and `<<b>>` `;text:green`: red with green text, in either order of the keys.
+
+**Against the arrow's own style:**
+- `-[#00f]->` beats the tag's colour; the tag's dash and text still apply.
+- The tag's dash beats `-->`'s 2,2, `-[dotted]->`'s, and `ArrowStyle`'s (`dotted` under `;line.dashed` is `7,7`; `dashed` under `;line.dotted` is `1,3`). With no dash part, `ArrowStyle dashed` stays `7,7`, and `-[dotted]->` 2,2.
+- `line.bold` is width 2 under `arrowThickness 3` and `0.5`; without it the shaft keeps `arrowThickness` (3, dashed).
+- A self-message's three legs take the colour and `line.bold`'s width 2, and never the tag's dash: solid on `->`, 2,2 on `-->`.
+- `->>`'s two barbs take the colour and width 2. `->x`'s two cross strokes take the colour and stay 2 wide. `<->` takes it at both heads.
+- The label's runs all take `text:`: the autonumber `1`, bold runs, and each word under `maxMessageSize`. A `<color:blue>` run stays blue (the shard refuses creole colour in a label, as before).
+- Multicast `u -> s & t <<a>>`: both arrows. A parallel `& s -> t <<a>>`, a slanted `->(10)`, and one with `++`: styled. A `return` from a tagged message: untagged.
+- Teoz draws all of it the same. Under `monochrome true`, `#f00` is `#4C4C4C` and green text `#4B4B4B`.
+
+**Read as nothing:** `TEXT:green;LINE.DASHED` (only the colour drew), `line.wavy`, `back:yellow`. `#f00 ; text:green ; line.dashed`, with spaces, drew a white `#FFF` arrow.
+
+The shard:
+- draws a stereotype with no key as the message without it;
+- reads `arrow<<S>>Color` as `[#c][;text:C][;line.dashed|line.dotted|line.bold]`, each part on its own, newest first, for the first label that sets it, from the keys written before the message (`ArrowTag`), and draws it as above (`Paints#tagged_arrow`, `Paints#arrow_font`);
+- refuses by name any other part, a part in capitals, a space anywhere in the value, and every other key under `arrow<<S>>` (`FontColor`, `Thickness`, ...);
+- refuses a tag on an arrow with a circle end, on a half head (`-\`, `-/`, `-\\`), and `line.bold` on an arrow with a cross end: not measured.
+
+Fixtures: `spec/fixtures/render/o8/arrow-tag-*.svg`.
+
 
 ## Where burl differs
 
