@@ -2,12 +2,10 @@
 # Drives the remote builder (plan 281, BUILDBOX). `just box <action>`
 # runs this inside `nix develop .#buildbox`, which carries aws and tofu.
 #
-#   up [type...]    create the builder, trust its host key and its kwike
-#                   certificate, and point the `buildbox` SSH alias at
-#                   its address; a box the idle auto-down stopped is
-#                   started instead (idle.sh)
-#   down            destroy it, disk included, remove the alias, and stop
-#                   trusting its kwike certificate
+#   up [type...]    create the builder, trust its host key, and point the
+#                   `buildbox` SSH alias at its address; a box the idle
+#                   auto-down stopped is started instead (idle.sh)
+#   down            destroy it, disk included, and remove the alias
 #   status          whether it is up, stopped or gone, its address, and
 #                   its disk
 #   plan [type...]  show what `up` would change, and apply nothing
@@ -59,25 +57,6 @@ known_hosts="$HOME/.ssh/buildbox.known_hosts"
 addr_file="$HOME/.ssh/buildbox.addr"
 user=nixbuilder
 
-# kwike (plan 1272): the box's kwike daemon serves its events over mTLS on
-# kwike_port (variables.tf's kwike_port; box-kwike-spec.sh holds the two
-# equal). This machine's identity is in kwike_tls, and the box's
-# certificate, once trusted, is trusted/buildbox.pem there. The
-# certificate names the box `buildbox`, its hostname, and a reader
-# reaches it under that name with the box's address substituted:
-#
-#   curl --resolve buildbox:18472:$(cat ~/.ssh/buildbox.addr) \
-#     --cert ~/.kwike/tls/cert.pem --key ~/.kwike/tls/key.pem \
-#     --cacert ~/.kwike/tls/trusted/buildbox.pem \
-#     'https://buildbox:18472/events?types=buildbox.stat'
-kwike_tls="$HOME/.kwike/tls"
-kwike_name=buildbox
-kwike_port=18472
-# How many times, 10 s apart, `up` looks for the box's kwike certificate
-# once SSH answers. The daemon starts with the rest of the box's
-# services, so it is usually there at the first look.
-kwike_tries=6
-
 die() { echo "box: $*" >&2; exit 1; }
 
 # Every temp file this run makes is listed here when it is made and
@@ -107,7 +86,6 @@ lock_timeout=-lock-timeout=120s
 # it runs under a lock beside the state.
 init() {
   [ -f "$tfvars" ] || die "$tfvars is missing; it sets budget_email, instance_type and availability_zone"
-  ensure_kwike_identity
   flock "$state_dir/.init.lock" tofu init -input=false -reconfigure -backend-config="path=$state_dir/terraform.tfstate" >/dev/null
 }
 
@@ -264,7 +242,7 @@ wait_for_ssh() { # address, how it got here
   for _ in $(seq 60); do
     if ssh_builder true 2>/dev/null; then
       echo "builder up at $1, ${SECONDS}s after \`box up\` started ($2)"
-      up_done "$1"
+      exit 0
     fi
     read_state_while_waiting
     s=$waited_state
@@ -408,199 +386,6 @@ ssh_builder() {
   ssh -F "$alias_file" -o BatchMode=yes -o ConnectTimeout=10 buildbox "$@"
 }
 
-# kwike for this machine: box.sh makes this machine's identity and
-# trusts and untrusts the box's certificate with it. It is built from the
-# flake's kwik-e-mart input when box.sh first needs it, not carried in the
-# buildbox dev shell. The boxcheck wake enters that shell unattended
-# (~/.claude/burl-buildslot.sh), and a shell that held kwike would have to
-# fetch kwik-e-mart from git.sr.ht to start whenever the store lacked it
-# (after a GC, on a fresh machine). With sr.ht down, every wake would
-# fail, and with it every boxbuild and boxcheck (burl-support-3). Here,
-# the build's out-link is a GC root, so later GCs keep kwike, and a build
-# that fails falls back to the kwike that root holds. With neither, only
-# the kwike steps are skipped, each saying so, and `up` goes on: builds
-# need ssh, not kwike.
-kwike_gcroot="$HOME/.local/state/burl-gcroots/buildbox-kwike"
-kwike_bin=""
-need_kwike() {
-  [ -z "$kwike_bin" ] || return 0
-  local repo sys err
-  repo="$(cd "$(dirname "$self")/../.." && pwd)"
-  err="$(mktemp)"
-  held_tmps+=("$err")
-  mkdir -p "$(dirname "$kwike_gcroot")"
-  if sys="$(nix eval --raw --impure --expr builtins.currentSystem 2>>"$err")" \
-    && nix build --out-link "$kwike_gcroot" "$repo#checks.$sys.burl-buildbox-kwike" 2>>"$err"; then
-    kwike_bin="$kwike_gcroot/bin/kwike"
-    return 0
-  fi
-  if [ -x "$kwike_gcroot/bin/kwike" ]; then
-    echo "box: kwike: WARNING: could not build kwike from the flake input kwik-e-mart (git.sr.ht/~ninjapanzer/kwike, pinned in flake.lock); using the one $kwike_gcroot holds. nix said: $(grep -E 'error' "$err" | tail -1)" >&2
-    kwike_bin="$kwike_gcroot/bin/kwike"
-    return 0
-  fi
-  echo "box: kwike: WARNING: could not build kwike from the flake input kwik-e-mart (git.sr.ht/~ninjapanzer/kwike, pinned in flake.lock), and none was built before. nix said: $(grep -E 'error' "$err" | tail -1)" >&2
-  return 1
-}
-run_kwike() { "$kwike_bin" "$@"; }
-
-# This machine's kwike identity. Its certificate goes into the box's user
-# data (main.tf), so every plan and apply needs it; its key never leaves
-# this machine. Made once: `kwike cert init` leaves an existing identity
-# alone, and so does this, without building kwike to find that out.
-ensure_kwike_identity() {
-  [ -s "$kwike_tls/cert.pem" ] && [ -s "$kwike_tls/key.pem" ] && return 0
-  need_kwike || die "kwike: this machine has no kwike identity in $kwike_tls, and kwike could not be built to make one (above); main.tf needs its certificate"
-  run_kwike cert init --tls-dir "$kwike_tls" >/dev/null
-  echo "box: made this machine's kwike identity in $kwike_tls ($(kwike_fingerprint_of <"$kwike_tls/cert.pem"))"
-}
-
-# kwike's fingerprint of a PEM certificate on stdin: sha256 of its DER,
-# as lower-case hex (internal/cert/cert.go, Fingerprint). Empty, never the
-# hash of nothing, when stdin holds no certificate.
-#
-# This and the two readers below fail quietly, reading as empty: each one
-# ends in `|| true`. trust_kwike, their caller, runs under up_done's
-# `|| true`, which turns `set -e` off for its whole body, so every step
-# there that can fail is checked where it is written, not by `set -e`.
-kwike_fingerprint_of() {
-  { openssl x509 -noout -fingerprint -sha256 2>/dev/null || true; } \
-    | sed -n 's/^.*Fingerprint=//p' | tr -d ':' | tr 'A-F' 'a-f' | sed 's/^/sha256:/'
-}
-
-# The fingerprint the box prints on its console at every boot
-# (configuration.nix.tftpl, kwike-console-fingerprint), the latest one.
-# Like the ssh host key's, it reaches us over the AWS API, not over the
-# network path the certificate does. Empty until the console has it.
-console_kwike_fingerprint() {
-  { aws ec2 get-console-output --instance-id "$1" --latest --query Output --output text 2>/dev/null || true; } \
-    | tr -d '\r' \
-    | awk '/BEGIN KWIKE CERT FINGERPRINT/ { on = 1; next }
-           /END KWIKE CERT FINGERPRINT/   { on = 0 }
-           on && match($0, /sha256:[0-9a-f]+/) { fp = substr($0, RSTART, RLENGTH) }
-           END { print fp }'
-}
-
-# The certificate the box's kwike daemon serves, as PEM, the way
-# ssh-keyscan reads a host key: the server sends it before it asks for
-# ours, so no client certificate is needed to read it. Empty when nothing
-# answers.
-served_kwike_cert() { # address
-  { timeout 10 openssl s_client -connect "$1:$kwike_port" -servername "$kwike_name" </dev/null 2>/dev/null || true; } \
-    | { openssl x509 2>/dev/null || true; }
-}
-
-# Whether the box runs kwike, asked over the ssh `up` has just proven:
-# yes or no from the box, or nothing when ssh itself failed (its 255, or
-# no answer). The question is whether the unit file exists, which NixOS
-# links into /etc/systemd/system for every unit it defines; `systemctl
-# cat` was not used, since it exits 1 both for a missing unit and for a
-# systemd that did not answer (burl-support-3).
-kwike_unit_file=/etc/systemd/system/kwike-daemon.service
-box_runs_kwike() {
-  local out
-  out="$(ssh_builder "if [ -e $kwike_unit_file ]; then echo yes; else echo no; fi" 2>/dev/null)" || out=""
-  case $out in
-    yes | no) echo "$out" ;;
-    *) echo "" ;;
-  esac
-}
-
-# Trusts the box's kwike certificate, as trust_host_key trusts its ssh
-# key: the certificate the box serves is trusted when its fingerprint
-# matches the one on the box's console, and refused outright when it does
-# not. One already trusted that the box still serves (a box started from
-# stopped keeps its disk, and so its certificate) is left alone.
-#
-# Returns 1, with a warning, when no certificate or no console fingerprint
-# turns up in kwike_tries looks, or when kwike cannot be built or cannot
-# trust the certificate. `up` then carries on: builds go over ssh and do
-# not need kwike, and the boxcheck wake must not fail on it.
-trust_kwike() { # address, instance id
-  local pem="" fp="" console="" tmp has seen trusted="$kwike_tls/trusted/$kwike_name.pem"
-  # A box made before kwike (plan 1272) has no daemon and never will
-  # until it is made again: its configuration came with its launch. Each
-  # look below would then wait out a dropped connect, about 20 s, six
-  # times, on every `up` and every boxcheck wake (burl-support-3). So the
-  # box is asked first. Only a clear "no" skips: an ssh that fails here
-  # is not an answer, and the looks go ahead.
-  has="$(box_runs_kwike)"
-  if [ "$has" = no ]; then
-    echo "box: kwike: this box predates kwike (no kwike-daemon unit); nothing to trust until \`just box down\` and \`just box up\` make it again"
-    return 0
-  fi
-  for _ in $(seq "$kwike_tries"); do
-    pem="$(served_kwike_cert "$1")"
-    fp="$(printf '%s\n' "$pem" | kwike_fingerprint_of)"
-    if [ -n "$fp" ]; then
-      if [ -s "$trusted" ] && [ "$(kwike_fingerprint_of <"$trusted")" = "$fp" ]; then
-        echo "box: kwike: the box serves the certificate already trusted ($fp)"
-        return 0
-      fi
-      console="$(console_kwike_fingerprint "$2")"
-      if [ -n "$console" ]; then
-        [ "$console" = "$fp" ] \
-          || die "kwike: the certificate at $1:$kwike_port ($fp) is not the one on the box's console ($console); refusing it"
-        need_kwike || { echo "box: kwike: WARNING: the box's certificate $fp matches its console, but there is no kwike here to trust it with (above)." >&2; return 1; }
-        tmp="$(mktemp)"
-        held_tmps+=("$tmp")
-        printf '%s\n' "$pem" >"$tmp"
-        if ! run_kwike cert trust "$kwike_name" --cert "$tmp" --yes --tls-dir "$kwike_tls" >/dev/null; then
-          echo "box: kwike: WARNING: \`kwike cert trust\` failed for the box's certificate $fp (it matches the console); nothing is trusted." >&2
-          return 1
-        fi
-        echo "box: kwike: trusted the box's certificate $fp, matched against its console"
-        return 0
-      fi
-    fi
-    sleep 10
-  done
-  # What happened, as it happened: the console is read only once the box
-  # serves a certificate to compare it with.
-  if [ -z "$fp" ]; then
-    seen="nothing was served at $1:$kwike_port in $kwike_tries looks, so the console was not read"
-  else
-    seen="the box serves $fp, and its console showed no kwike fingerprint in $kwike_tries looks"
-  fi
-  [ "$has" = yes ] || seen="$seen; asking the box over ssh whether it runs kwike failed, so this fell back to looking anyway"
-  echo "box: kwike: WARNING: the box's kwike certificate was not trusted: $seen. Builds are unaffected; the box's events cannot be read until \`just box up\` trusts it." >&2
-  return 1
-}
-
-# Stops trusting a box's kwike certificate: at `down`, and before `up`
-# makes a new box, whose certificate is new. A failed trust after that
-# leaves nothing trusted, rather than the old box's certificate. Trusting
-# is a file in trusted/, so with no kwike to hand the file is removed
-# directly; a removal that fails is a warning, never the end of `up`.
-untrust_kwike() {
-  local trusted="$kwike_tls/trusted/$kwike_name.pem"
-  [ -e "$trusted" ] || return 0
-  if need_kwike 2>/dev/null && run_kwike cert untrust "$kwike_name" --tls-dir "$kwike_tls" >/dev/null; then
-    :
-  elif ! rm -f "$trusted"; then
-    echo "box: kwike: WARNING: could not stop trusting $trusted" >&2
-    return 0
-  fi
-  echo "box: kwike: no longer trusting the old box's certificate"
-}
-
-# A new box, which has a new kwike certificate: the old box's is
-# untrusted first, so a trust that then fails leaves nothing trusted.
-new_box() { # [-replace=...]
-  untrust_kwike
-  apply_up "$@"
-}
-
-# The end of every `up` that reached the box over SSH.
-up_done() { # address
-  trust_kwike "$1" "$(instance_id)" || true
-  exit 0
-}
-
-# box-kwike-spec.sh sources this file for its functions, with every
-# command they reach stubbed, and runs none of the actions below.
-[ -z "${BOX_SH_FUNCTIONS_ONLY:-}" ] || return 0
-
 case "${1:-}" in
   up)
     shift
@@ -678,7 +463,7 @@ case "${1:-}" in
       # No host key on file (a new checkout of the state): it is trusted
       # off the console, as for a new box, below.
     else
-      new_box "${replace_first[@]}"
+      apply_up "${replace_first[@]}"
       # Only now: a typed `up` that made no box must leave nothing that a
       # later plain `up` or `plan` would take for the running box's types.
       if [ "$#" -gt 0 ]; then
@@ -703,7 +488,7 @@ case "${1:-}" in
         echo "builder up at $addr, ${SECONDS}s after \`box up\` started"
         grep -qsE '^[[:space:]]*Include[[:space:]].*config\.d/(buildbox|\*)' "$HOME/.ssh/config" \
           || echo "add to ~/.ssh/config, at the top: Include config.d/buildbox"
-        up_done "$addr"
+        exit 0
       fi
       # The state is read again each time round: a box that stops while
       # this waits is started, not waited on for the whole 15 minutes.
@@ -722,7 +507,6 @@ case "${1:-}" in
     init
     use_types
     apply false
-    untrust_kwike
     rm -f "$alias_file" "$known_hosts" "$addr_file" "$types_file"
     echo "box destroyed; removed $alias_file, $known_hosts and $addr_file"
     ;;

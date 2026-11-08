@@ -10,15 +10,6 @@
       url = "github:sadjow/claude-code-nix/1ce054c09e8a10c4480c281178ff7e2a737aec17";
       flake = false;
     };
-    # kwike, which the build box runs to report itself (plan 1272). Only
-    # its source: nix/buildbox/kwike.nix builds it, here for box.sh and on
-    # the box at boot, and main.tf reads this lock entry's rev into the
-    # box's configuration. A kwike change can break `box up`, so it moves
-    # only by a deliberate lock change.
-    kwik-e-mart = {
-      url = "git+https://git.sr.ht/~ninjapanzer/kwike?rev=080e8d158f80e1f2933932efb4121d94465af8af";
-      flake = false;
-    };
   };
 
   outputs = inputs@{ flake-parts, ... }:

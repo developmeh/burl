@@ -41,12 +41,9 @@
 # that is not the box (nix/buildbox/idle-spec.sh): BOX_NOW (seconds),
 # UPTIME (the uptime file), BUILDS_DIR, BUSY_DIRS and BUSY_SSH (counts
 # now), BUSY_DIRS_FINAL and BUSY_SSH_FINAL (counts at the final check),
-# IDLE_STATE (the file), the commands POWEROFF, SSHD_STOP and
-# SSHD_START, and for the buildbox.stopping post KWIKE_SOCKET (the kwike
-# daemon's socket) and KWIKE_POST (a command that takes the event on
-# stdin in place of the post). No `set -u`: an input left unset is the
-# normal case on the box, and testing for one needs the dollar-brace
-# form ruled out above.
+# IDLE_STATE (the file), and the commands POWEROFF, SSHD_STOP and
+# SSHD_START. No `set -u`: an input left unset is the normal case on the
+# box, and testing for one needs the dollar-brace form ruled out above.
 set -o pipefail
 
 limit_minutes="$BUILDBOX_IDLE_MINUTES"
@@ -68,23 +65,6 @@ if [ -z "$now" ]; then
   read -r up _ <"$uptime_file"
   now="$(echo "$up" | cut -d. -f1)"
 fi
-
-kwike_socket="$KWIKE_SOCKET"
-[ -n "$kwike_socket" ] || kwike_socket=/var/lib/kwike/.kwike/daemon.sock
-
-# buildbox.stopping, posted to the box's kwike daemon over its socket
-# (configuration.nix.tftpl, kwike-daemon). KWIKE_POST replaces the post
-# for the spec: it is run with the event's JSON on stdin.
-post_stopping() {
-  local event
-  event="$(printf '{"type":"buildbox.stopping","payload":{"idle_s":%s,"limit_minutes":%s,"uptime_s":%s}}' "$idle" "$limit_minutes" "$now")"
-  if [ -n "$KWIKE_POST" ]; then
-    printf '%s' "$event" | $KWIKE_POST
-  else
-    printf '%s' "$event" | curl -sS -o /dev/null -f --max-time 5 --unix-socket "$kwike_socket" \
-      -X POST -H Content-Type:application/json --data-binary @- http://localhost/events
-  fi
-}
 
 build_dirs() { { find "$builds" -mindepth 1 -maxdepth 1 2>/dev/null || true; } | wc -l; }
 ssh_sessions() { { ss -Htn state established '( sport = :22 )' || true; } | wc -l; }
@@ -127,14 +107,6 @@ fi
 
 trap - EXIT
 echo "buildbox-idle: no build and no ssh session for $idle s (limit $limit_minutes min); powering off"
-# Say so over kwike first (plan 1272, slice 3): the laptop's stream gets
-# buildbox.stopping before the power-off ends it, so a reader knows the
-# box went down on purpose rather than dropping. The post is bounded
-# (5 s) and a post that fails is reported and ignored: nothing here may
-# keep the box from powering off.
-if ! post_stopping; then
-  echo "buildbox-idle: could not post buildbox.stopping to kwike; powering off anyway"
-fi
 # A power-off that fails leaves the box up, and it must not be left up
 # with sshd stopped, where nothing could reach it.
 if ! $poweroff; then
