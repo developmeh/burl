@@ -83,6 +83,18 @@ module PlantUML::Render
       super(@note, index)
     end
 
+    # The shape the note is sized and outlined in. One beside a self-message
+    # is folded whatever is written: `CommunicationTileSelfNoteLeft` and
+    # `Right` ask for `ComponentType.NOTE` (`:102`), where the other note
+    # tiles read the note's own (`CommunicationTileNoteLeft.java:106`).
+    # Measured 2026-11-07 on the jar: an hnote and an rnote there draw
+    # byte for byte as a `note` does, both sides, both loop directions.
+    # Its paints stay the written kind's, because the tile passes the
+    # note's own style along (`getUsedStyles()`): see `#draw`.
+    def shape : NoteShape
+      @attached_self ? NoteShape::Folded : @note.shape
+    end
+
     # The note's lines: a block's lines, and a `\n` in either form, which
     # the parser keeps as written and the drawing breaks (05 D25;
     # measured 2026-10-05, `note over B : two\nlines` draws two lines
@@ -129,8 +141,8 @@ module PlantUML::Render
     # Under `defaultTextAlignment center` a folded note's left padding is
     # its right one, 15, so it is 9 wider; the other shapes keep theirs.
     private def padding(ctx : Context) : {Float64, Float64, Float64, Float64}
-      left, right, top, bottom = PADDING[@note.shape]
-      left = right if @note.shape.folded? && centred?(ctx)
+      left, right, top, bottom = PADDING[shape]
+      left = right if shape.folded? && centred?(ctx)
       # `skinparam padding N` (`TextPadding`): the text's block N larger
       # on every side, in every shape (measured 2026-10-15 on 1.2026.8).
       # An empty text is one empty line to the oracle, which it draws as
@@ -169,7 +181,7 @@ module PlantUML::Render
           else
             lines.max_of? { |l| line_width(ctx, l) } || 0.0
           end
-      @note.shape.folded? ? {w, LayoutPass.min_class_width(ctx.diagram)}.max : w
+      shape.folded? ? {w, LayoutPass.min_class_width(ctx.diagram)}.max : w
     end
 
     # `skinparam wrapWidth N` (07, T3): each line cut into words and
@@ -576,7 +588,7 @@ module PlantUML::Render
     end
 
     def draw(layout : Layout, sink : DL::Sink) : Nil
-      Draw.note(sink.body, drawn(layout), @note.shape, layout.paints, NoteTile.colour(@note))
+      Draw.note(sink.body, drawn(layout), shape, layout.paints, NoteTile.colour(@note), @note.shape)
     end
 
     # A note's inline `#colour` as the fill it draws, nil when none is
@@ -702,22 +714,19 @@ module PlantUML::Render
     if message.is_a?(SelfMessageTile) && !ctx.box_frames.empty?
       raise Refused.new("a note against a self-message in a diagram with a box", note.line_number)
     end
-    # An hnote or rnote against a self-message is placed otherwise than the
-    # folded note (probes n005, n009, n027, n031 and their leftward kin, on
-    # the jar 2026-10-16: the shard is 3 to 13 off and draws no shape).
-    # Unmeasured as a rule, so refused.
-    if message.is_a?(SelfMessageTile) && !note.shape.folded?
-      raise Refused.new("an hnote or rnote against a self-message", note.line_number)
-    end
+    side = note.position.left? || note.position.right?
+    SelfNoteCorners.check(ctx, note) if message.is_a?(SelfMessageTile) && side
     # A second note against one self-message: 1.2026.8 casts the tile it
     # wraps to the bare self tile (`TileBuilder.java:104-112`), so it fails
     # (exit 200, probes w019, w038); refused as the oracle refuses it.
-    side = note.position.left? || note.position.right?
     if message.is_a?(SelfMessageTile) && last.is_a?(AttachedRow) && side
       raise Refused.new("a second note against a self-message", note.line_number)
     end
     # ... and so does one beside a self-message after a note above or below
-    # it, whose wrapper is no bare self tile (s33-s36, s45-s48: exit 200).
+    # it, whose wrapper is no bare self tile: `ClassCastException`,
+    # `CommunicationTileNoteTop` (or `Bottom`) cannot be cast to
+    # `CommunicationTileSelf` (s33-s36, s45-s48: exit 200; all 14 of
+    # census 1226's sources, 2026-11-07).
     if message.is_a?(SelfMessageTile) && stacked && side
       raise Refused.new("a note beside a self-message with a note above or below it", note.line_number)
     end
@@ -809,9 +818,12 @@ module PlantUML::Render
     # points sit at the outline's integer half-height; an `rnote` a rect.
     # Then the text, one run per line. Each shape in its own paints
     # (`note…` keys reach all three, `hnote…`/`rnote…` their own); an
-    # inline `#colour` fills the shape instead (`NoteTile.colour`).
-    def self.note(l : Prims, n : NoteDraw, shape : NoteShape, p : Paints, colour : String? = nil) : Nil
-      paint = p.note(shape, colour)
+    # inline `#colour` fills the shape instead (`NoteTile.colour`). `kind`
+    # is the shape whose paints these are, when it is not the one drawn
+    # (`NoteTile#shape`: an hnote beside a self-message is a folded
+    # outline in the hnote's paints).
+    def self.note(l : Prims, n : NoteDraw, shape : NoteShape, p : Paints, colour : String? = nil, kind : NoteShape = shape) : Nil
+      paint = p.note(kind, colour)
       r = n.ink
       x, y, w, h = r.x, r.y, r.w, r.h
       case shape
@@ -828,7 +840,7 @@ module PlantUML::Render
         rx = p.note_radius(shape)
         l << DL::Rect.new(x, y, w, h, paint, rx: rx, ry: rx)
       end
-      n.texts.each { |t| text(l, t, fill: p.note_font(shape)) }
+      n.texts.each { |t| text(l, t, fill: p.note_font(kind)) }
     end
   end
 end
