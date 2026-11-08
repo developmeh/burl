@@ -1,0 +1,10 @@
+@startuml
+!include <C4/C4_Container>
+Person(u, "User")
+System_Boundary(s, "Sys") {
+Container(a, "A", "Go")
+Container(b, "B", "Go")
+}
+Rel_U(a, u, "up", "HTTPS")
+Rel_L(b, a, "left")
+@enduml

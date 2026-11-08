@@ -256,7 +256,7 @@ module PlantUML::Description
     # each boundary (an index into `g.groups`) then its members, depth
     # first, then the top-level entities (an index into `g.entities`); the
     # page draws its boundaries, then its entities, in that order.
-    record Plan, style : Style, images : Array(EntityImage), labels : Array(LinkLabel),
+    record Plan, style : Style, images : Array(EntityImage), labels : Array(LinkLabel?),
       nodes : Array(Dot::Node), edges : Array(Dot::Edge), clusters : Array(Dot::Cluster),
       titles : Array(GroupTitle), order : Array({Symbol, Int32})
 
@@ -307,10 +307,13 @@ module PlantUML::Description
       # `clusters` stays parallel to `g.groups`: siblings are in source
       # order, which is their id order, so `Dot.text` writes them as Svek
       # does.
-      labels = g.links.map { |l| LinkLabel.new(l, style, m) }
+      labels = g.links.map { |l| l.hidden ? nil : LinkLabel.new(l, style, m) }
       edges = g.links.map_with_index do |l, j|
-        Dot::Edge.new(ids[l.from], ids[l.to], next_id + 4 * j, labels[j].width, labels[j].height)
+        inv, length = arrow(l)
+        from, to = inv ? {ids[l.to], ids[l.from]} : {ids[l.from], ids[l.to]}
+        Dot::Edge.new(from, to, next_id + 4 * j, labels[j].try(&.width), labels[j].try(&.height), length - 1, inv)
       end
+      separations(g, labels, edges)
       edges.concat(grid(g, ids, next_id + 4 * edges.size))
       Plan.new(style, images, labels, nodes, edges, clusters, titles, order)
     end
@@ -346,10 +349,60 @@ module PlantUML::Description
       out
     end
 
+    # A link's arrow as Svek reads it (`CommandLinkElement.java:294-337`,
+    # read at 149874a; 12 T15): whether it is inverted (`UP` and `LEFT`
+    # swap its ends), and its length: 1 for `LEFT` and `RIGHT`, whatever
+    # their dashes, otherwise its dashes. `minlen` is the length less 1.
+    def self.arrow(l : Link) : {Bool, Int32}
+      inv = l.direction == "UP" || l.direction == "LEFT"
+      {inv, l.direction == "LEFT" || l.direction == "RIGHT" ? 1 : l.length}
+    end
+
+    # How far a label may reach before it could raise dot's separations
+    # (`DotStringFactory.java:88-129`): a link of length 1 raises `nodesep`
+    # from 35 by its label's width and its heads, beyond about 350 px; any
+    # other link raises `ranksep` from 60 by its height. Neither is computed
+    # here, so a label near either is refused. So is a second link between
+    # two entities that Svek could move up to the first
+    # (`CucaDiagramFileMakerSvek.java:98-114`): one with another link
+    # between them, or either hidden. Two in a row draw as written
+    # (`c4-cont-techn-empty`).
+    NODESEP_ROOM = 300.0
+    RANKSEP_ROOM = 500.0
+
+    private def self.separations(g : Graph, labels : Array(LinkLabel?), edges : Array(Dot::Edge)) : Nil
+      seen = Set({String, String}).new
+      g.links.each_with_index do |l, j|
+        pair = l.from < l.to ? {l.from, l.to} : {l.to, l.from}
+        unless seen.add?(pair)
+          prev = g.links[j - 1]
+          same = (prev.from == l.from && prev.to == l.to) || (prev.from == l.to && prev.to == l.from)
+          unless same
+            raise Render::Refused.new("a second link between #{pair[0]} and #{pair[1]}, not next to the first", l.line_number)
+          end
+          if prev.hidden || l.hidden
+            raise Render::Refused.new("a hidden link on the same pair as another link, #{pair[0]} and #{pair[1]}", l.line_number)
+          end
+        end
+        lb = labels[j] || next
+        if edges[j].minlen == 0 ? lb.width > NODESEP_ROOM : lb.height > RANKSEP_ROOM
+          raise Render::Refused.new("a link's label large enough to widen dot's separation", l.line_number)
+        end
+      end
+    end
+
+    # Which ends of a link's dot path carry a head, {start, end}: an
+    # inverted link's dot path runs from its `to` to its `from`, and keeps
+    # each head on its entity (`Link.getInv`; 12 T15).
+    def self.heads(l : Link, e : Dot::Edge) : {Bool, Bool}
+      return {false, false} if l.hidden
+      e.inverted ? {l.head_to, l.head_from} : {l.head_from, l.head_to}
+    end
+
     def self.page(g : Graph, m : Render::TextMeasure = SvekMeasure.new, dot : String = Dot::PINNED) : Render::DL::Document
       pl = plan(g, m)
       images, labels, nodes, edges, clusters = pl.images, pl.labels, pl.nodes, pl.edges, pl.clusters
-      placed = Dot.read(Dot.run(Dot.text(nodes, edges, clusters), dot), nodes, edges, clusters)
+      placed = Dot.read(Dot.run(Dot.text(nodes, edges, clusters, g.left_to_right?), dot), nodes, edges, clusters)
       h = placed.height.to_f
       flip = ->(p : Point) { {p[0], p[1] + h} }
 
@@ -372,11 +425,21 @@ module PlantUML::Description
       frames.each { |(x, y, w, fh)| boxes << {x - 1, y - 1, x + w - 1, y + fh - 1} }
       links = edges.first(g.links.size)
       paths = links.map { |e| placed.paths[e.id].map { |p| flip.call(p) } }
-      heads = paths.map { |ps| head(ps) }
+      ends = g.links.map_with_index { |l, j| heads(l, edges[j]) }
+      # Each drawn head: at the path's start, `head` of the reversed path.
+      tips = paths.map_with_index do |ps, j|
+        at_start, at_end = ends[j]
+        hs = [] of {Point, Point, Point}
+        hs << head(ps.reverse) if at_start
+        hs << head(ps) if at_end
+        hs
+      end
+      # A hidden link draws nothing, and its path still counts (`ensureVisible`).
       paths.each { |ps| ps.each { |(x, y)| boxes << {x, y, x, y} } }
-      heads.each { |(tip, a, b)| [tip, a, b].each { |(x, y)| boxes << {x - 10, y, x + 10, y} } }
-      label_at = links.map { |e| flip.call(placed.labels[e.id]) }
+      tips.each { |hs| hs.each { |(tip, a, b)| [tip, a, b].each { |(x, y)| boxes << {x - 10, y, x + 10, y} } } }
+      label_at = links.map { |e| e.label_w ? flip.call(placed.labels[e.id]) : {0.0, 0.0} }
       labels.each_with_index do |lb, j|
+        next unless lb
         lb.runs(*label_at[j]).each do |t|
           boxes << {t.x, t.y - m.line_height(t.size) + 1.5, t.x + t.width + 1, t.y + 1.5}
         end
@@ -392,7 +455,7 @@ module PlantUML::Description
       # links: 1.2026.8's order (c4-bound-nested, -deep, -siblings).
       draw_frames(items, g, pl, frames, move)
       draw_entities(items, g, pl, placed, flip, move)
-      draw_links(items, g, pl, paths, label_at, move)
+      draw_links(items, g, pl, paths, ends, label_at, move)
       Render::DL::Document.new(width, height, items, kind: "DESCRIPTION")
     end
 
@@ -430,12 +493,29 @@ module PlantUML::Description
     end
 
     private def self.draw_links(items : Array(Render::DL::Prim), g : Graph, pl : Plan, paths : Array(Array(Point)),
-                                label_at : Array(Point), move : Proc(Point, Point)) : Nil
+                                ends : Array({Bool, Bool}), label_at : Array(Point), move : Proc(Point, Point)) : Nil
       style = pl.style
       g.links.each_with_index do |l, j|
+        next if l.hidden
         ps = paths[j].map { |p| move.call(p) }
-        tip, a, b = head(ps)
-        trimmed = trim(ps)
+        at_start, at_end = ends[j]
+        # A head at the start is the end's rule on the reversed path: the
+        # start and its control point move 8 forward (r2, r5, r6).
+        if at_start
+          if ps.size >= 4 && Math.hypot(ps[3][0] - ps[0][0], ps[3][1] - ps[0][1]) <= HEAD_LENGTH
+            raise Render::Refused.new("a Graphviz path whose first piece is no longer than its arrowhead", l.line_number)
+          end
+        end
+        drawn = [] of {Point, Point, Point}
+        trimmed = ps
+        if at_start
+          drawn << head(trimmed.reverse)
+          trimmed = trim(trimmed.reverse).reverse
+        end
+        if at_end
+          drawn << head(ps)
+          trimmed = trim(trimmed)
+        end
         segs = [Render::DL::Segment.new('M', [trimmed[0][0], trimmed[0][1]])]
         trimmed[1..].each_slice(3) do |c|
           raise Render::Refused.new("a Graphviz path that is not cubic", l.line_number) unless c.size == 3
@@ -443,9 +523,9 @@ module PlantUML::Description
         end
         line = Render::DL::Stroke.new(style.arrow, 1.0)
         items << Render::DL::Path.new(segs, Render::DL::Paint.new(fill: "none", stroke: line))
-        items << Render::DL::Poly.new([tip, a, b, tip], Render::DL::Paint.new(fill: style.arrow, stroke: line))
+        drawn.each { |(tip, a, b)| items << Render::DL::Poly.new([tip, a, b, tip], Render::DL::Paint.new(fill: style.arrow, stroke: line)) }
         lx, ly = move.call(label_at[j])
-        pl.labels[j].runs(lx, ly).each { |t| Render::Draw.text(items, t, fill: style.arrow_font) }
+        pl.labels[j].try &.runs(lx, ly).each { |t| Render::Draw.text(items, t, fill: style.arrow_font) }
       end
     end
 

@@ -1,0 +1,6 @@
+@startuml
+!include <C4/C4_Container>
+System(a, "A")
+System(b, "B")
+Rel_Back_Neighbor(a, b, "bn")
+@enduml

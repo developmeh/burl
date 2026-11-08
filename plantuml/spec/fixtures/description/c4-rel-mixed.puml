@@ -1,0 +1,12 @@
+@startuml
+!include <C4/C4_Container>
+Person(u, "User")
+System(a, "A")
+System(b, "B")
+System(c, "C")
+Rel(u, a, "1")
+Rel_Back(a, b, "2")
+Rel_Neighbor(b, c, "3")
+Rel_L(c, u, "4")
+BiRel(u, b, "5")
+@enduml

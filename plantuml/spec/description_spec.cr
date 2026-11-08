@@ -20,7 +20,10 @@ module DescriptionSpec
     c4-cont-italic-a40 c4-cont-italic-a48 c4-cont-close-bracket c4-cont-desc-open-link c4-cont-rel-techn-bracket
     c4-bound-min c4-bound-two c4-bound-nested c4-bound-short c4-bound-long c4-bound-siblings c4-bound-deep
     c4-grid-n2 c4-grid-p3 c4-grid-p4 c4-grid-q3 c4-grid-t2 c4-grid-t4 c4-grid-u2 c4-grid-u3 c4-grid-u4 c4-grid-u5 c4-grid-u6 c4-grid-x1 c4-grid-x2 c4-grid-x3
-    c4-grid-z1 c4-grid-z2)
+    c4-grid-z1 c4-grid-z2
+    c4-rel-down c4-rel-up c4-rel-right c4-rel-left c4-rel-back c4-birel c4-rel-neighbor c4-lay-right c4-layout-lr c4-layout-td
+    c4-rel-back-neighbor c4-rel-inverted-in-boundary c4-rel-up-twice c4-layout-lr-boundary c4-birel-up c4-lay-mixed c4-lay-distance2
+    c4-rel-right-techn c4-rel-mixed c4-rel-up-shared-start c4-grid-z3-lay)
 
   def self.source(name : String) : String
     File.read(DIR / "#{name}.puml")
@@ -31,8 +34,9 @@ module DescriptionSpec
   end
 
   def self.dot_text(source : String) : String
-    pl = PlantUML::Description::Draw.plan(graph(source))
-    PlantUML::Description::Dot.text(pl.nodes, pl.edges, pl.clusters)
+    g = graph(source)
+    pl = PlantUML::Description::Draw.plan(g)
+    PlantUML::Description::Dot.text(pl.nodes, pl.edges, pl.clusters, g.left_to_right?)
   end
 
   def self.svg(source : String) : String
@@ -136,7 +140,9 @@ describe "the hand-over from the sequence parser (12 G1)" do
   end
 
   it "takes a source whose first catch-all is a layout direction ahead of a rectangle (LAYOUT_LEFT_RIGHT)" do
-    DescriptionSpec.refusal(DescriptionSpec.c4("LAYOUT_LEFT_RIGHT()\nSystem(a, \"A\")\nSystem(b, \"B\")\nRel(a, b, \"x\")")).should eq("burl does not draw this yet: left to right direction in a description diagram")
+    src = DescriptionSpec.c4("LAYOUT_LEFT_RIGHT()\nSystem(a, \"A\")\nSystem(b, \"B\")\nRel(a, b, \"x\")")
+    DescriptionSpec.refusal(src).should be_nil
+    DescriptionSpec.dot_text(src).should contain("rankdir=LR;\n")
   end
 
   it "leaves a layout direction with no rectangle to the sequence parser" do
@@ -154,9 +160,11 @@ describe "what a description diagram refuses by name (12 S11)" do
     "System(a, \"A\")\nSystem(b, \"B\")\nRel(a, c, \"x\")"                                                               => "burl does not draw this yet: a link to an undeclared c in a description diagram",
     "System(a, \"A\")\nSystem(b, \"B\")\nRel(a, a, \"x\")"                                                               => "burl does not draw this yet: a link from a to itself in a description diagram",
     "System(a, \"A\")\nSystem(b, \"B\")\nRel(a, b, \"x\")\ncomponent c"                                                  => "burl does not draw this yet: component in a description diagram",
-    "System(a, \"A\")\nSystem(b, \"B\")\nRel_D(a, b, \"x\")"                                                             => "burl does not draw this yet: a link written -DOWN->> in a description diagram",
+    "System(a, \"A\")\nSystem(b, \"B\")\nSystem(c, \"C\")\nRel(a, b, \"x\")\nRel(b, c, \"y\")\nRel_Back(a, b, \"z\")"    => "not laid out yet: a second link between a and b, not next to the first (line 8)",
+    "System(s, \"S\")\nSystem(u, \"U\")\nRel(s, u, \"x\")\nLay_R(s, u)"                                                  => "not laid out yet: a hidden link on the same pair as another link, s and u (line 6)",
+    "System(a, \"A\")\nSystem(b, \"B\")\nRel_R(a, b, \"#{"W" * 40}\")"                                                   => "not laid out yet: a link's label large enough to widen dot's separation (line 5)",
+    "System(a, \"A\")\nSystem(b, \"B\")\na -[hidden]- b : x\nRel(a, b, \"x\")"                                           => "burl does not draw this yet: a link written -[hidden]- in a description diagram",
     "System(a, \"A\")\nSystem(b, \"B\")\nRel(a, b, \"x\")\ntitle T"                                                      => "burl does not draw this yet: title in a description diagram",
-    "System(a, \"A\")\nSystem(b, \"B\")\nSystem(c, \"C\")\nRel(a, b, \"x\")\nLay_R(b, c)"                                => "burl does not draw this yet: a link written -[hidden]RIGHT- in a description diagram",
     "AddElementTag(\"v1\", $bgColor=\"#d73027\")\nPerson(u, \"User\", $tags=\"v1\")\nSystem(s, \"S\")\nRel(u, s, \"x\")" => "burl does not draw this yet: rectangle <<v1>><<person>> in a description diagram",
   }.each do |body, why|
     it "refuses #{body.lines.last.inspect}" do

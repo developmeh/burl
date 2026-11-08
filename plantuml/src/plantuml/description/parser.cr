@@ -11,7 +11,14 @@ module PlantUML::Description
   record Group, alias : String, label : String, stereotypes : Array(String), parent : String?, line_number : Int32
 
   # A relation, as `<from> -->> <to> : <label>` writes it (12 G3).
-  record Link, from : String, to : String, label : String, line_number : Int32
+  #
+  # Its arrow (12 G3): `length` is its dashes (1 or more; `Lay_Distance`
+  # writes more), `direction` its
+  # word (`UP`, `DOWN`, `LEFT`, `RIGHT`) or nil, `head_to` and `head_from`
+  # its `>>` and `<<`, and `hidden` a `[hidden]` link, which C4's `Lay_*`
+  # write and which has no label.
+  record Link, from : String, to : String, label : String, line_number : Int32,
+    length : Int32 = 2, direction : String? = nil, head_to : Bool = true, head_from : Bool = false, hidden : Bool = false
 
   # A description diagram: the elements the shared frame, preprocessor and
   # skinparam reading produced (its `Diagram`), and its entities and links
@@ -21,8 +28,10 @@ module PlantUML::Description
     getter entities : Array(Entity)
     getter links : Array(Link)
     getter groups : Array(Group)
+    # `left to right direction` (C4's `LAYOUT_LEFT_RIGHT`): dot's `rankdir=LR`.
+    getter? left_to_right : Bool
 
-    def initialize(@diagram, @entities, @links, @groups = [] of Group)
+    def initialize(@diagram, @entities, @links, @groups = [] of Group, @left_to_right = false)
     end
   end
 
@@ -38,7 +47,10 @@ module PlantUML::Description
     # their `_Ext` kinds write (12 T1, T5).
     STEREOTYPES = %w(person system external_person external_system container external_container)
     ENTITY      = /\Arectangle#{WS}+"([^"]*)"#{WS}+<<([^<>]*)>>#{WS}+as#{WS}+([\p{L}\p{N}_]+)\z/i
-    LINK        = /\A([\p{L}\p{N}_]+)#{WS}+-->>#{WS}+([\p{L}\p{N}_]+)#{WS}*:#{WS}*(.*)\z/
+    # A link, as C4's `Rel`, `Rel_U/D/L/R`, `Rel_Back`, `BiRel`, the
+    # `_Neighbor` kinds and `Lay_*` write it: `a -->> b : x`, `a -UP->> b : x`,
+    # `a ->> b : x`, `a <<-- b : x`, `a <<-->> b : x`, `a -[hidden]RIGHT- b`.
+    LINK = /\A([\p{L}\p{N}_]+)#{WS}+(<<)?-(\[hidden\])?(UP|DOWN|LEFT|RIGHT)?(-*)(>>)?#{WS}+([\p{L}\p{N}_]+)(?:#{WS}*:#{WS}*(.*))?\z/
     # A line shaped like a link whose arrow this subset does not draw: named
     # by its arrow, as `a -DOWN->> b` (`Rel_D`) and `a -[hidden]RIGHT- b`
     # (`Lay_R`) are. The arrow starts and ends with `-`, `.`, `=`, `<` or
@@ -60,10 +72,11 @@ module PlantUML::Description
       @links = [] of Link
       @groups = [] of Group
       @open = [] of String
+      @left_to_right = false
     end
 
     def graph : Graph
-      Graph.new(parse, @entities, @links, @groups)
+      Graph.new(parse, @entities, @links, @groups, @left_to_right)
     end
 
     # The frame as the sequence parser reads it, less its "empty diagram"
@@ -103,7 +116,9 @@ module PlantUML::Description
       when m = STEREOS.match(text)
         gap(number, raw, "rectangle #{m[1].strip.split(/#{WS}+/).join(' ')}")
       when DIRECTION.matches?(text)
-        gap(number, raw, text.split(/#{WS}+/).join(' '))
+        # The last direction written wins; `top to bottom` is dot's default
+        # and writes nothing (12 T15).
+        @left_to_right = text.downcase.starts_with?("left")
       else
         gap(number, raw, text.split(/#{WS}+/).first)
       end
@@ -145,13 +160,22 @@ module PlantUML::Description
     end
 
     private def link(m, raw, number)
-      from, to, label = m[1], m[2], m[3]
+      from, to, label = m[1], m[7], m[8]?
+      head_from, hidden, direction, length, head_to = !m[2]?.nil?, !m[3]?.nil?, m[4]?, 1 + m[5].size, !m[6]?.nil?
+      arrow = "#{m[2]?}-#{m[3]?}#{m[4]?}#{m[5]?}#{m[6]?}"
+      # What C4 writes: a hidden link has no head and no label, every other
+      # one has a head and a label (`$getRel`, `Lay_*`).
+      if hidden
+        return gap(number, raw, "a link written #{arrow}") if head_from || head_to || label
+      else
+        return gap(number, raw, "a link written #{arrow}") unless (head_from || head_to) && label
+      end
       {from, to}.each do |a|
         return gap(number, raw, "a link to the boundary #{a}") if @groups.any?(&.alias.==(a))
         return gap(number, raw, "a link to an undeclared #{a}") unless @entities.any?(&.alias.==(a))
       end
       return gap(number, raw, "a link from #{from} to itself") if from == to
-      @links << Link.new(from, to, label, number)
+      @links << Link.new(from, to, label || "", number, length, direction, head_to, head_from, hidden)
     end
   end
 
