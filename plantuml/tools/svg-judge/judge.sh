@@ -16,8 +16,14 @@
 #             recorded, or the source could not be copied. Any ERR fails the
 #             run (exit 1), and so does reading fewer sources than LIST has
 #             lines;
-#   REF       that shard refused the source: exit 200 and its refusal
-#             picture written (any other nonzero exit is ERR);
+#   REF       that shard refused this page: the source exited 200 and the
+#             page is its refusal picture, or the page is missing and p0 is
+#             (any other nonzero exit is ERR). Judged page by page, so a
+#             source whose blocks mix drawn and refused gets svgcmp's verdict
+#             on each drawn page (plan 318, lane-puml-judgepage);
+#   DIFF      also when the shard drew a page the jar rejected (the jar's
+#             error picture, a page whose `<svg>` root names no
+#             data-diagram-type);
 #   NOPAGE    the oracle drew this page, past p0, and the shard did not (a
 #             shard that exits 0 without its p0 page is ERR on it);
 #   EXTRA     the shard drew this page and the oracle did not;
@@ -137,7 +143,76 @@ done
 # drawn-wrong pages (burl-3a, 2026-10-15: a mistyped OLD path read REF on
 # every page).
 refusal() {
-  if [ "$3" = 200 ] && grep -q "refused this diagram" "$o/$1/$2.svg" 2> /dev/null; then echo REF; else echo ERR; fi
+  if [ "$3" = 200 ] && refused_page "$o/$1/$2.svg"; then echo REF; else echo ERR; fi
+}
+
+# The pictures are told apart by their `<svg>` root, never by their text: a
+# drawn page can carry any sentence in a label (burl-support's break pass on
+# lane-puml-judgepage: `A -> B : refused this diagram` read REF and was never
+# compared). The first `<svg` tag is the root, as text writes `<` as `&lt;`.
+svg_root() { grep -o -m1 '<svg[^>]*>' "$1" 2> /dev/null | head -1; }
+# Whether file $1 is a shard's refusal picture: svg.cr writes
+# data-diagram-type="REFUSED" on that picture's root and on no other page.
+refused_page() { case $(svg_root "$1") in *' data-diagram-type="REFUSED"'*) return 0 ;; esac; return 1; }
+# Whether oracle page $1 is the jar's error picture: a 1.2026.8 page (its
+# `<?plantuml 1.2026.8?>`) whose root has no data-diagram-type. Every drawn
+# page of the jar's names its type there, and its error, welcome and crash
+# pictures name none (pop25013: 22,197 typed pages, all drawn, and 3,486
+# untyped, all error pictures). The jar draws one per block it rejects and
+# the blocks around it as usual. Not its `<image>` and version footer: a
+# drawn page with `<img:...>` and that text in a label has both.
+jar_refused() {
+  case $(svg_root "$1") in '' | *' data-diagram-type='*) return 1 ;; esac
+  grep -q '<?plantuml 1\.2026\.8?>' "$1"
+}
+
+# Whether shard $1 exited 200 on source $2 with no refusal picture among
+# its pages. The shard exits 200 because it refused a block, and writes
+# that block's refusal picture; a 200 with drawn pages only is a shard
+# wired or broken some other way, and every page of it is ERR, as the
+# source's status made it before pages were judged one by one (burl-
+# support's F4/F5 on lane-puml-judgepage: those pages read EQ).
+bare200() {
+  local sv
+  [ "$(cat "$o/$1/$2.rc" 2> /dev/null)" = 200 ] || return 1
+  for sv in $(pages_of "$o/$1" "$2"); do refused_page "$o/$1/$sv" && return 1; done
+  return 0
+}
+
+# Shard $1's verdict on page $3 of source $2, given its exit status $4, for
+# a page the oracle drew, judged page by page: a source whose blocks mix
+# drawn and refused writes a page for each, and exits 200 (lane-puml-
+# judgepage, plan 318; c0881 read `p0 ERR ERR`, `p1 ERR ERR` when the
+# source's exit status and p0's file judged every page). A page of its
+# own:
+# - an exit 200 with no refusal picture among its pages is ERR (bare200);
+# - the shard's refusal picture is REF when the source exited 200, else ERR;
+# - a drawn page against the jar's error picture is DIFF: the shard drew a
+#   block the jar rejects;
+# - any other drawn page is svgcmp's, whatever the exit status.
+# A missing page is judged as before: a nonzero exit by p0's refusal, so a
+# source refused whole stays REF on every page.
+verdict() {
+  local f=$o/$1/$3 out crc v
+  # A crash or a binary that cannot run is never a verdict, page or no page.
+  if [ -z "$4" ] || { [ "$4" != 0 ] && [ "$4" != 200 ]; }; then echo ERR
+  elif [ "$4" = 200 ] && bare200 "$1" "$2"; then echo ERR
+  elif [ -f "$f" ] && refused_page "$f"; then if [ "$4" = 200 ]; then echo REF; else echo ERR; fi
+  elif [ -f "$f" ] && jar_refused "$o/8/$3"; then echo DIFF
+  elif [ -f "$f" ]; then
+    if [ "$frc" != 0 ] || [ ! -f "$o/8/$3.fr" ]; then echo ERR; return; fi
+    out=$("$cmp" "$f" "$o/8/$3.fr" 2> /dev/null); crc=$?
+    v=${out%%[ $'\n']*}
+    if [ "$crc" != 0 ] || { [ "$v" != EQ ] && [ "$v" != DIFF ]; }; then v=ERR; fi
+    echo "$v"
+  elif [ "$4" != 0 ]; then refusal "$1" "$2" "$4"
+  # A shard that exits 0 draws its first page: without p0 it drew
+  # nothing it was asked for, and NOPAGE on every page let a mis-wired
+  # binary read clean (burl-ff's judgehard re-check, judgehard2). NOPAGE
+  # stays for a later page the oracle drew and the shard did not.
+  elif [ "$3" = "$2.svg" ]; then echo ERR
+  else echo NOPAGE
+  fi
 }
 
 # The pages in directory $1 for source $2, one file name per line.
@@ -167,6 +242,11 @@ while read -r k p; do
     echo "nopage $k $p $b" >> "$o/oracle.rc"
     continue
   fi
+  for s in a b; do
+    if bare200 "$s" "$k"; then
+      echo "judge.sh: ERR shard $s exited 200 on $p with no refusal picture: 200 means it refused a block, and writes that block's picture" >&2
+    fi
+  done
   for sv in $pages; do
     # An empty oracle page is no picture to judge against: it read DIFF DIFF
     # (burl-ff's judgehard pass, 2026-10-16). ERR on both sides.
@@ -179,22 +259,7 @@ while read -r k p; do
     "$PYTHON" "$here/oracle_frames.py" --oracle-side "$o/8/$sv" "$o/8/$sv.fr"; frc=$?
     vs=""
     for s in a b; do
-      rc=$(cat "$o/$s/$k.rc" 2> /dev/null)
-      if [ -z "$rc" ]; then v=ERR
-      elif [ "$rc" != 0 ]; then v=$(refusal "$s" "$k" "$rc")
-      # A shard that exits 0 draws its first page: without p0 it drew
-      # nothing it was asked for, and NOPAGE on every page let a mis-wired
-      # binary read clean (burl-ff's judgehard re-check, judgehard2). NOPAGE
-      # stays for a later page the oracle drew and the shard did not.
-      elif [ ! -f "$o/$s/$sv" ] && [ "$sv" = "$k.svg" ]; then v=ERR
-      elif [ ! -f "$o/$s/$sv" ]; then v=NOPAGE
-      elif [ "$frc" != 0 ] || [ ! -f "$o/8/$sv.fr" ]; then v=ERR
-      else
-        out=$("$cmp" "$o/$s/$sv" "$o/8/$sv.fr" 2> /dev/null); crc=$?
-        v=${out%%[ $'\n']*}
-        if [ "$crc" != 0 ] || { [ "$v" != EQ ] && [ "$v" != DIFF ]; }; then v=ERR; fi
-      fi
-      vs="$vs $v"
+      vs="$vs $(verdict "$s" "$k" "$sv" "$(cat "$o/$s/$k.rc" 2> /dev/null)")"
     done
     echo "$p $(label "$sv" "$k")$vs" >> "$o/verdicts"
   done
@@ -206,8 +271,12 @@ while read -r k p; do
     for s in a b; do
       rc=$(cat "$o/$s/$k.rc" 2> /dev/null)
       if [ -z "$rc" ]; then v=ERR
-      elif [ "$rc" != 0 ]; then v=$(refusal "$s" "$k" "$rc")
+      elif [ "$rc" = 200 ] && bare200 "$s" "$k"; then v=ERR
+      elif [ -f "$o/$s/$sv" ] && refused_page "$o/$s/$sv"; then
+        if [ "$rc" = 200 ]; then v=REF; else v=ERR; fi
+      elif [ "$rc" != 0 ] && [ "$rc" != 200 ]; then v=ERR
       elif [ -f "$o/$s/$sv" ]; then v=EXTRA
+      elif [ "$rc" != 0 ]; then v=$(refusal "$s" "$k" "$rc")
       else v=-
       fi
       vs="$vs $v"
